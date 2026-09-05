@@ -1,0 +1,25 @@
+{
+  "name": "qtpillo",
+  "private": true,
+  "version": "0.0.0",
+  "description": "QTPillo — foto-detección ciudadana potenciada con IA (Reto 1 Quipux, Retos de Innovación 2026)",
+  "packageManager": "pnpm@10.29.3",
+  "engines": {
+    "node": ">=20.19.0",
+    "pnpm": ">=10"
+  },
+  "scripts": {
+    "db:start": "supabase start",
+    "db:stop": "supabase stop",
+    "db:status": "supabase status",
+    "db:new": "supabase migration new",
+    "db:reset": "supabase db reset",
+    "db:test": "supabase test db",
+    "db:types": "supabase gen types --lang=typescript --local --schema public > packages/contracts/generated/database.types.ts",
+    "db:list": "supabase migration list",
+    "db:push:dry": "supabase db push --dry-run",
+    "db:push": "supabase db push",
+    "lint": "pnpm -r --if-present run lint",
+    "test": "pnpm -r --if-present run test"
+  }
+}

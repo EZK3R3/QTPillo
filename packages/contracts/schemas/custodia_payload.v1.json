@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/custodia_payload.v1.json",
+  "title": "custodia_payload.v1",
+  "description": "Documenta las tres reglas del payload de la cadena de custodia. La validacion REAL la hace la funcion SQL custodia_payload_valido(), porque JSON Schema no puede expresar el recorrido recursivo con lista negra por igualdad exacta de clave ni la prohibicion de numeros no enteros en cualquier profundidad. Este archivo es la referencia legible del contrato, no su implementacion.",
+  "type": "object",
+  "$comment": "Reglas: (1) ninguna clave puede ser exactamente email, correo, nombre, apellido, telefono, celular, documento, cedula, ip, user_agent, direccion, placa, descripcion ni motivo -- por IGUALDAD EXACTA, nunca por subcadena: hash_motivo y motivo_codigo DEBEN pasar; (2) ningun numero puede ser no entero -- los decimales viajan escalados (score_x100, confianza_x10000), lo que elimina toda ambiguedad de coma flotante en el hash; (3) ningun texto puede superar 200 caracteres.",
+  "propertyNames": {
+    "not": {
+      "enum": ["email","correo","nombre","apellido","telefono","celular","documento",
+               "cedula","ip","user_agent","direccion","placa","descripcion","motivo"]
+    }
+  },
+  "additionalProperties": {
+    "anyOf": [
+      { "type": "integer" },
+      { "type": "string", "maxLength": 200 },
+      { "type": "boolean" },
+      { "type": "null" },
+      { "type": "array" },
+      { "type": "object" }
+    ]
+  }
+}

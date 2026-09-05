@@ -1,0 +1,15 @@
+# Raíz del workspace uv de QTPillo. No es un paquete instalable: solo declara los miembros.
+# uv NO está instalado en la máquina de desarrollo (2026-09-03); ver docs/HANDOVER.md §6 para instalarlo.
+# Cada services/* aporta su propio pyproject.toml en su change SDD (sin él, uv no lo reconoce como miembro).
+[project]
+name = "qtpillo-workspace"
+version = "0.0.0"
+description = "Workspace Python de QTPillo (services/api, services/worker, services/mcp)"
+requires-python = ">=3.13"
+dependencies = []
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["services/*"]

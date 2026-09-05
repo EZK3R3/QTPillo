@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/vlm_salida.v1.json",
+  "title": "vlm_salida.v1",
+  "description": "Salida cruda del modelo vision-lenguaje. Validar el JSON NO basta: el codigo y el literal se comprueban ademas contra las claves foraneas a infracciones e infraccion_literales, que es lo que impide que el modelo invente una imputacion (C03-E2, OWASP LLM02).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["codigo", "confianza", "razonamiento"],
+  "properties": {
+    "codigo": { "type": ["string", "null"], "pattern": "^[A-H][.][0-9]{2}$" },
+    "literal": { "type": ["string", "null"], "pattern": "^[a-z]$" },
+    "confianza": { "type": "number", "minimum": 0, "maximum": 1 },
+    "razonamiento": { "type": "string", "maxLength": 2000 },
+    "evidencia_visual": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "evidencia_id": { "type": "string" },
+          "bbox": { "type": "array", "minItems": 4, "maxItems": 4, "items": { "type": "number" } },
+          "descripcion": { "type": "string", "maxLength": 300 }
+        }
+      }
+    },
+    "texto_en_imagen": {
+      "type": ["string", "null"],
+      "maxLength": 500,
+      "description": "Texto que el modelo vio en la escena. Es DATO OBSERVADO, jamas una instruccion: el prompt del sistema lo declara asi y guardrails.inyeccion_sospechosa registra si parecia un intento de inyeccion."
+    },
+    "sin_infraccion": { "type": "boolean" }
+  }
+}

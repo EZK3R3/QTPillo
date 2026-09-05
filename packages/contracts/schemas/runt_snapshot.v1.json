@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/runt_snapshot.v1.json",
+  "title": "runt_snapshot.v1",
+  "description": "Lista blanca del estado del vehiculo. additionalProperties=false hace que la clave propietario sea IMPOSIBLE de escribir, no solo desaconsejada (L07, minimizacion, C10-E3).",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "soat_vigente": { "type": ["boolean", "null"] },
+    "soat_vence": { "type": ["string", "null"] },
+    "rtm_vigente": { "type": ["boolean", "null"] },
+    "rtm_vence": { "type": ["string", "null"] },
+    "clase": { "type": ["string", "null"] },
+    "servicio": { "type": ["string", "null"] },
+    "consultado_en": { "type": ["string", "null"] }
+  }
+}

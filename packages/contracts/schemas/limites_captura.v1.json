@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/limites_captura.v1.json",
+  "title": "limites_captura.v1",
+  "description": "Contrato unico de captura. La PWA reduce ANTES de subir: el original es exactamente el archivo subido y su sha256 cubre esos bytes, no una version recomprimida por el servidor. Debe coincidir con el file_size_limit y los MIME del bucket evidencias-originales.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["max_bytes", "max_px_lado", "max_fotos", "mime"],
+  "properties": {
+    "max_bytes": { "type": "integer", "maximum": 1572864 },
+    "max_px_lado": { "type": "integer" },
+    "max_fotos": { "type": "integer", "minimum": 1, "maximum": 3 },
+    "mime": { "type": "array", "items": { "type": "string" } }
+  }
+}

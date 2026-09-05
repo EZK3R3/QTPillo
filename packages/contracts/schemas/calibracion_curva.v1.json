@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/calibracion_curva.v1.json",
+  "title": "calibracion_curva.v1",
+  "description": "Curvas ROC y PR resumidas a un maximo de 50 puntos cada una. Permite regenerar la grafica del informe sin volver a correr la calibracion, y ver POR QUE se eligio ese corte y no otro. El limite de 16 KB en el CHECK evita que un script vuelque miles de puntos y llene la base del free tier.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["roc", "pr"],
+  "properties": {
+    "roc": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["fpr", "tpr"],
+        "properties": {
+          "fpr": { "type": "number", "minimum": 0, "maximum": 1 },
+          "tpr": { "type": "number", "minimum": 0, "maximum": 1 },
+          "umbral": { "type": "number" }
+        }
+      }
+    },
+    "pr": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["recall", "precision"],
+        "properties": {
+          "recall": { "type": "number", "minimum": 0, "maximum": 1 },
+          "precision": { "type": "number", "minimum": 0, "maximum": 1 },
+          "umbral": { "type": "number" }
+        }
+      }
+    }
+  }
+}

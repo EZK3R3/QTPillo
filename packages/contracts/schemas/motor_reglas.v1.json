@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/motor_reglas.v1.json",
+  "title": "motor_reglas.v1",
+  "description": "Resultado del motor deterministico de pico y placa. regla_verificada es obligatoria: mientras la rotacion del semestre no se coteje con el decreto oficial, la salida declara POR SI MISMA que la regla no esta verificada, el backoffice muestra la advertencia y el validador decide. Nunca se sanciona automaticamente con una regla sin cotejar (L03, L22).",
+  "type": "object",
+  "required": ["regla_verificada", "aplica"],
+  "properties": {
+    "regla_id": { "type": ["string", "null"] },
+    "regla_verificada": { "type": "boolean" },
+    "aplica": { "type": "boolean" },
+    "digito": { "type": ["integer", "null"], "minimum": 0, "maximum": 9 },
+    "posicion_digito": { "type": ["string", "null"], "enum": ["ultimo", "primero", null] },
+    "dia_semana": { "type": ["integer", "null"], "minimum": 1, "maximum": 7 },
+    "hora_local": { "type": ["string", "null"] },
+    "es_dia_habil": { "type": ["boolean", "null"] },
+    "exento": { "type": ["boolean", "null"] },
+    "motivo": { "type": ["string", "null"], "maxLength": 200 }
+  }
+}

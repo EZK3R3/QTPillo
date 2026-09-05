@@ -1,0 +1,729 @@
+# Diseño y marca de QTPillo — sistema de diseño aplicado
+
+**Versión 1** · 2026-09-04 · deriva de `docs/Guia_Marca_Quipux.md` (Manual de Marca Quipux 2026)
+
+| campo | valor |
+|---|---|
+| qué es | La traducción del **manual de marca de Quipux** a un sistema de diseño **ejecutable** para las tres superficies de QTPillo: la PWA ciudadana, el backoffice de validación y la página pública de verificación. |
+| relación con la guía | `docs/Guia_Marca_Quipux.md` es la **fuente normativa** (qué dice la marca). Este documento es la **implementación** (cómo se aplica a un producto de foto-detección) y añade lo que un manual de marca corporativo no cubre: estados de aplicación, accesibilidad medida, modo oscuro y componentes de dominio. |
+| regla de resolución | Si este documento y la guía discrepan sobre un color, una tipografía o el logo, **manda la guía**. Si discrepan sobre un estado de interfaz o un componente, manda este documento, porque la guía no los define. |
+| a quién le sirve | Quien construya `apps/web` (PWA + backoffice) y la vista pública `/verify`. |
+
+---
+
+## Tabla de contenido
+
+- [1. Los tres pilares y qué significan en un producto](#1-los-tres-pilares-y-qué-significan-en-un-producto)
+- [2. Auditoría de contraste de la paleta](#2-auditoría-de-contraste-de-la-paleta-hallazgo-importante)
+- [3. Tokens de diseño](#3-tokens-de-diseño)
+- [4. Tipografía](#4-tipografía)
+- [5. Semántica de color del dominio](#5-semántica-de-color-del-dominio)
+- [6. Logo, isologo y favicon](#6-logo-isologo-y-favicon)
+- [7. Formas, iconografía y elevación](#7-formas-iconografía-y-elevación)
+- [8. Las tres superficies](#8-las-tres-superficies)
+- [9. Componentes de dominio](#9-componentes-de-dominio)
+- [10. Fotografía y tratamiento de la evidencia](#10-fotografía-y-tratamiento-de-la-evidencia)
+- [11. Accesibilidad](#11-accesibilidad)
+- [12. Modo oscuro](#12-modo-oscuro)
+- [13. Microcopy y voz](#13-microcopy-y-voz)
+- [14. Checklist de implementación](#14-checklist-de-implementación)
+- [15. Qué NO hacer](#15-qué-no-hacer)
+
+---
+
+## 1. Los tres pilares y qué significan en un producto
+
+La marca declara tres pilares. Aquí está qué implica cada uno para una app que le pide a un ciudadano fotografiar una infracción y a un funcionario decidir sobre ella.
+
+| pilar | lo que dice la marca | lo que significa en QTPillo |
+|---|---|---|
+| **Simple** | «Cuando todo se enfoca, las ideas se entienden y se vuelven parte de nosotros.» | La PWA ciudadana tiene **una sola acción principal por pantalla**. Capturar una infracción no es un formulario: es apuntar, tocar el vehículo y enviar. Todo lo que no sea eso se difiere o se elimina. |
+| **Memorable** | «Lo que verdaderamente impacta permanece.» | El **score card explicable** es la pieza memorable del producto: no es un número, es un boletín de notas que una persona sin formación técnica puede leer y auditar. Es donde se invierte el diseño. |
+| **Universal** | «Las ideas con propósito trascienden y se adaptan.» | Funciona en un teléfono de gama baja, con una mano, a pleno sol, con conexión intermitente y para alguien que nunca usó la app. La verificación pública funciona **sin sesión**. |
+
+> *«El diseño no es solo lo que se ve y lo que se siente. El diseño es cómo funciona.»* — la cita que la marca escoge es literalmente el criterio de este documento: en QTPillo el diseño **es** la cadena de custodia legible.
+
+**Tono de marca**: cercano, humano, con propósito de largo plazo. Traducción operativa: **nunca acusar al ciudadano**. Un reporte descartado no dice «tu foto es falsa»; dice «no pudimos verificar esta evidencia». Ver §13.
+
+---
+
+## 2. Auditoría de contraste de la paleta (hallazgo importante)
+
+Antes de usar la paleta hay que medirla. Se calculó la relación de contraste de cada color de marca contra blanco `#FFFFFF`, según WCAG 2.1.
+
+| color | HEX | contraste vs. blanco | AA texto normal (4,5:1) | AA texto grande (3:1) | uso permitido |
+|---|---|---|---|---|---|
+| Azul oscuro / marca | `#211C33` | **16,4 : 1** | ✅ AAA | ✅ | Texto, títulos, botones sólidos, fondos oscuros |
+| Morado | `#5B19D1` | **8,4 : 1** | ✅ AAA | ✅ | Texto de acento, enlaces, íconos |
+| Azul eléctrico | `#2E13F5` | **8,3 : 1** | ✅ AAA | ✅ | **Acento principal**: enlaces, foco, botón secundario |
+| Texto de cuerpo | `#3A3A3A` | **11,4 : 1** | ✅ AAA | ✅ | Cuerpo de texto |
+| Naranja | `#F2A341` | **2,1 : 1** | ❌ | ❌ | **Solo relleno y decoración.** Nunca texto sobre blanco |
+| Verde menta | `#5DC99A` | **2,0 : 1** | ❌ | ❌ | **Solo relleno y decoración** |
+| Turquesa | `#61C7D0` | **2,0 : 1** | ❌ | ❌ | **Solo relleno y decoración** |
+| Gris de subtítulo | `#AEABAB` | **2,3 : 1** | ❌ | ❌ | **Solo bordes y separadores.** No sirve para texto |
+
+### 2.1 Las dos conclusiones que cambian la implementación
+
+**Conclusión 1 — el gris de subtítulo de la guía no es usable como texto.** `#AEABAB` está en la guía bajo «colores para tipografía → subtítulos», pero con 2,3:1 sobre blanco **no cumple AA para ningún tamaño de texto**. Se conserva para lo que sí sirve —bordes, separadores, la línea de cobranding que la propia guía define en ese color— y se introduce un gris de texto secundario accesible:
+
+| token nuevo | HEX | contraste | por qué |
+|---|---|---|---|
+| `--qx-text-muted` | `#6B6B6B` | **5,7 : 1** | Texto secundario y metadatos, cumpliendo AA. Mantiene el carácter neutro del `#AEABAB` de la marca |
+| `--qx-border` | `#AEABAB` | — | El `#AEABAB` original, en su uso correcto: bordes y divisores |
+
+**Conclusión 2 — los tres colores secundarios de acento solo funcionan como relleno.** Verde, naranja y turquesa son colores de fondo, de gráfica y de badge con texto oscuro encima. Para el mismo significado en texto o ícono hace falta una variante oscura. Se derivan tres, manteniendo el matiz de marca:
+
+| significado | relleno (marca) | texto / ícono (derivado) | contraste del derivado |
+|---|---|---|---|
+| Éxito / aprobado | `#5DC99A` | **`#1F7A52`** | **5,3 : 1** ✅ |
+| Atención / revisión | `#F2A341` | **`#A66000`** | **4,9 : 1** ✅ |
+| Información / proceso | `#61C7D0` | **`#0F6C77`** | **5,2 : 1** ✅ |
+
+**Conclusión 3 — la marca no tiene rojo, y este producto lo necesita.** Un sistema que rechaza evidencia, marca fraude y reporta cadenas rotas necesita un color de error. No existe en el manual. Se define uno que armoniza con el naranja de marca y cumple AA:
+
+| significado | relleno | texto / ícono | contraste |
+|---|---|---|---|
+| Error / rechazado / fraude | `#FBE3E5` | **`#D92D3C`** | **4,8 : 1** ✅ |
+
+> Esta es una **extensión declarada** del manual, no una desviación silenciosa. Queda registrada aquí para que Comunicaciones pueda validarla o sustituirla por el rojo corporativo si existe uno que el manual no recoge.
+
+---
+
+## 3. Tokens de diseño
+
+Fuente única de verdad. Se copian tal cual al proyecto cuando se decida el framework de `apps/web`.
+
+### 3.1 CSS custom properties
+
+```css
+:root {
+  /* ── Marca: principales ────────────────────────────────── */
+  --qx-dark:        #211C33;   /* azul oscuro de marca   16,4:1 */
+  --qx-cyan:        #61C7D0;   /* turquesa                2,0:1 → relleno */
+  --qx-white:       #FFFFFF;
+
+  /* ── Marca: secundarios ────────────────────────────────── */
+  --qx-blue:        #2E13F5;   /* azul eléctrico          8,3:1 */
+  --qx-purple:      #5B19D1;   /* morado                  8,4:1 */
+  --qx-green:       #5DC99A;   /* verde menta             2,0:1 → relleno */
+  --qx-orange:      #F2A341;   /* naranja                 2,1:1 → relleno */
+
+  /* ── Texto ─────────────────────────────────────────────── */
+  --qx-text:        #211C33;   /* títulos              */
+  --qx-text-body:   #3A3A3A;   /* cuerpo               11,4:1 */
+  --qx-text-muted:  #6B6B6B;   /* secundario  ← derivado 5,7:1 */
+  --qx-text-link:   #2E13F5;   /* enlaces y acento     */
+  --qx-text-invert: #FFFFFF;
+
+  /* ── Superficies ───────────────────────────────────────── */
+  --qx-bg:          #FFFFFF;
+  --qx-bg-subtle:   #F7F7FA;   /* fondo de tarjeta y de lista */
+  --qx-bg-sunken:   #EFEFF4;   /* fondo de zona embebida      */
+  --qx-border:      #AEABAB;   /* ← el gris de la marca, en su uso correcto */
+  --qx-border-soft: #E3E3E9;
+
+  /* ── Estados (extensión declarada del manual) ──────────── */
+  --qx-success:        #1F7A52;  --qx-success-bg: #E4F5EC;  --qx-success-fill: #5DC99A;
+  --qx-warning:        #A66000;  --qx-warning-bg: #FDF0DE;  --qx-warning-fill: #F2A341;
+  --qx-danger:         #D92D3C;  --qx-danger-bg:  #FBE3E5;  --qx-danger-fill:  #E86470;
+  --qx-info:           #0F6C77;  --qx-info-bg:    #E3F4F6;  --qx-info-fill:    #61C7D0;
+  --qx-neutral:        #6B6B6B;  --qx-neutral-bg: #F0F0F3;  --qx-neutral-fill: #AEABAB;
+
+  /* ── Tipografía ────────────────────────────────────────── */
+  --qx-font: 'Lato', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --qx-font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+
+  --qx-size-display: 40px;  --qx-lh-display: 1.15;
+  --qx-size-h1:      32px;  --qx-lh-h1:      1.20;
+  --qx-size-h2:      24px;  --qx-lh-h2:      1.25;
+  --qx-size-h3:      20px;  --qx-lh-h3:      1.30;
+  --qx-size-body:    16px;  --qx-lh-body:    1.55;
+  --qx-size-sm:      14px;  --qx-lh-sm:      1.45;
+  --qx-size-xs:      12px;  --qx-lh-xs:      1.40;
+
+  --qx-weight-regular: 400;
+  --qx-weight-semibold: 600;
+  --qx-weight-bold: 700;
+
+  /* ── Espaciado: escala de 4 px ─────────────────────────── */
+  --qx-space-1: 4px;   --qx-space-2: 8px;   --qx-space-3: 12px;
+  --qx-space-4: 16px;  --qx-space-5: 24px;  --qx-space-6: 32px;
+  --qx-space-7: 48px;  --qx-space-8: 64px;
+
+  /* ── Radios: la guía fija 8 px para botón ──────────────── */
+  --qx-radius-sm:   4px;
+  --qx-radius:      8px;    /* ← valor normativo de la guía */
+  --qx-radius-lg:   12px;
+  --qx-radius-pill: 999px;
+
+  /* ── Elevación: sombras suaves, nunca pesadas ──────────── */
+  --qx-shadow-1: 0 1px 2px rgba(33, 28, 51, .06), 0 1px 3px rgba(33, 28, 51, .04);
+  --qx-shadow-2: 0 2px 8px rgba(33, 28, 51, .08), 0 1px 3px rgba(33, 28, 51, .04);
+  --qx-shadow-3: 0 8px 24px rgba(33, 28, 51, .12);
+
+  /* ── Foco: obligatorio y visible ───────────────────────── */
+  --qx-focus-ring: 0 0 0 3px rgba(46, 19, 245, .35);
+
+  /* ── Layout ────────────────────────────────────────────── */
+  --qx-container:   1200px;
+  --qx-container-narrow: 800px;  /* ← ancho de las plantillas de correo de la guía */
+  --qx-tap-min:     44px;        /* objetivo táctil mínimo */
+}
+```
+
+### 3.2 JSON (para generadores de tema y Tailwind)
+
+```json
+{
+  "color": {
+    "brand":   { "dark": "#211C33", "cyan": "#61C7D0", "blue": "#2E13F5",
+                 "purple": "#5B19D1", "green": "#5DC99A", "orange": "#F2A341" },
+    "text":    { "default": "#211C33", "body": "#3A3A3A", "muted": "#6B6B6B",
+                 "link": "#2E13F5", "invert": "#FFFFFF" },
+    "surface": { "base": "#FFFFFF", "subtle": "#F7F7FA", "sunken": "#EFEFF4" },
+    "border":  { "default": "#AEABAB", "soft": "#E3E3E9" },
+    "state":   {
+      "success": { "fg": "#1F7A52", "bg": "#E4F5EC", "fill": "#5DC99A" },
+      "warning": { "fg": "#A66000", "bg": "#FDF0DE", "fill": "#F2A341" },
+      "danger":  { "fg": "#D92D3C", "bg": "#FBE3E5", "fill": "#E86470" },
+      "info":    { "fg": "#0F6C77", "bg": "#E3F4F6", "fill": "#61C7D0" },
+      "neutral": { "fg": "#6B6B6B", "bg": "#F0F0F3", "fill": "#AEABAB" }
+    }
+  },
+  "font": { "sans": "Lato", "mono": "JetBrains Mono" },
+  "radius": { "sm": 4, "base": 8, "lg": 12, "pill": 999 },
+  "space": [4, 8, 12, 16, 24, 32, 48, 64]
+}
+```
+
+### 3.3 Dónde vivirán
+
+Cuando se decida el framework de `apps/web` (Next.js o SvelteKit):
+
+| archivo | contenido |
+|---|---|
+| `apps/web/src/styles/tokens.css` | El bloque `:root` de §3.1 más el de modo oscuro de §12 |
+| `packages/contracts/design/quipux-tokens.json` | El JSON de §3.2, para que el backoffice y cualquier consumidor futuro compartan la misma fuente |
+| `apps/web/tailwind.config.ts` (si se usa Tailwind) | Mapea el JSON a `theme.extend` |
+
+Mientras tanto **este documento es la fuente**; ningún color se escribe a mano en un componente.
+
+---
+
+## 4. Tipografía
+
+### 4.1 Qué fuente, dónde
+
+| uso | fuente | de dónde sale |
+|---|---|---|
+| **Toda la interfaz web** | **Lato** | La guía la designa explícitamente para «uso web (sitio oficial, plantillas de correo)» |
+| Materiales gráficos (video-pitch, propuesta impresa) | Bw Modelica | Fuente de marca general |
+| Logotipo | Brandon Grotesque | **Solo el logo.** Nunca en cuerpos de texto |
+| Documentos jurídicos y técnicos | Arial | Aplica a la propuesta de 10 páginas si se entrega como documento formal |
+| Datos técnicos monoespaciados | JetBrains Mono | **Extensión declarada**: hashes, placas y números de expediente necesitan ancho fijo, y el manual no cubre el caso |
+
+**Carga de Lato** (solo los pesos que se usan, para no penalizar la PWA en 3G):
+
+```html
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700&display=swap" rel="stylesheet">
+```
+
+El peso 600 (semibold) **no existe en Lato**; donde el sistema pide semibold se usa 700. Está reflejado en los tokens.
+
+### 4.2 Escala
+
+La guía fija H1 32 px, H2 20-28 px, cuerpo 16 px y botón 16 px bold. Se completa hacia arriba y hacia abajo manteniendo la proporción:
+
+| rol | tamaño | peso | color | uso |
+|---|---|---|---|---|
+| Display | 40 / 1,15 | 700 | `--qx-text` | Solo la portada de `/verify` y el título del backoffice |
+| H1 | 32 / 1,20 | 700 | `--qx-text` | Título de pantalla |
+| H2 | 24 / 1,25 | 700 | `--qx-text` | Sección |
+| H3 | 20 / 1,30 | 700 | `--qx-text` | Bloque dentro de una sección |
+| Cuerpo | 16 / 1,55 | 400 | `--qx-text-body` | Texto general. **Nunca menos de 16 px en la PWA**: es el tamaño mínimo que evita el zoom automático de iOS en campos de formulario |
+| Pequeño | 14 / 1,45 | 400 | `--qx-text-muted` | Metadatos, ayudas, pies de tabla |
+| Micro | 12 / 1,40 | 400 | `--qx-text-muted` | Solo etiquetas de badge y leyendas de gráfica |
+| Dato técnico | 14 / 1,40 | 400 | `--qx-text-body` | **Mono.** Hashes, placas, `QTP-2026-000342` |
+
+```css
+h1 { font: var(--qx-weight-bold) var(--qx-size-h1)/var(--qx-lh-h1) var(--qx-font); color: var(--qx-text); }
+h2 { font: var(--qx-weight-bold) var(--qx-size-h2)/var(--qx-lh-h2) var(--qx-font); color: var(--qx-text); }
+p  { font: var(--qx-weight-regular) var(--qx-size-body)/var(--qx-lh-body) var(--qx-font); color: var(--qx-text-body); }
+code, .qx-mono { font-family: var(--qx-font-mono); font-size: var(--qx-size-sm); letter-spacing: -.01em; }
+```
+
+### 4.3 Regla para hashes y expedientes
+
+Un SHA-256 son 64 caracteres que nadie lee de corrido. Se presenta siempre así:
+
+```
+Huella SHA-256   a3f9c1e2…7d4b0f  [copiar]
+                 ─────────────── mono, 14 px, con los 8 primeros y los 6 últimos
+```
+
+El valor completo va en `title` y en el portapapeles; el truncado es visual. **Nunca se parte un hash en dos líneas.**
+
+---
+
+## 5. Semántica de color del dominio
+
+La guía define un uso semántico del color para **comunicación interna** (azul = anuncios, morado = celebraciones, verde = bienestar, naranja = cumpleaños). Ese mapa **no se traslada** a un producto de foto-detección: aquí «naranja» tiene que significar «necesita revisión», no «cumpleaños».
+
+> **Desviación declarada.** Se conserva el principio de la guía —*el color es una categoría, no una decoración*— y se sustituye el diccionario por uno propio del dominio. El azul eléctrico sigue siendo el color por defecto y de acento, tal como manda la guía.
+
+### 5.1 Estados del reporte
+
+Los diez valores de `estado_reporte` mapean así:
+
+| estado | color | relleno de badge | texto del badge | qué le decimos al ciudadano |
+|---|---|---|---|---|
+| `recibido` | info | `--qx-info-bg` | `--qx-info` | Recibido |
+| `en_analisis` | info | `--qx-info-bg` | `--qx-info` | Analizando |
+| `en_revision` | warning | `--qx-warning-bg` | `--qx-warning` | En revisión |
+| `aprobado` | success | `--qx-success-bg` | `--qx-success` | Aprobado |
+| `rechazado` | danger | `--qx-danger-bg` | `--qx-danger` | No procede |
+| `descartado` | neutral | `--qx-neutral-bg` | `--qx-neutral` | No verificable |
+| `duplicado` | neutral | `--qx-neutral-bg` | `--qx-neutral` | Ya reportado |
+| `devuelto` | warning | `--qx-warning-bg` | `--qx-warning` | Reprocesando |
+| `error_analisis` | danger | `--qx-danger-bg` | `--qx-danger` | Error técnico |
+| `purgado` | neutral | `--qx-neutral-bg` | `--qx-neutral` | Archivado |
+
+> **`descartado` es neutro, no rojo.** El sistema descartó por score bajo, sin intervención humana; pintarlo de rojo comunica al ciudadano una acusación de fraude que nadie ha hecho. Es tono de marca aplicado al color: *cercano, humano*.
+
+### 5.2 Bandas de score (solo backoffice)
+
+Recordatorio de seguridad: **el score no se le muestra nunca al ciudadano autor** (§8.3 de `sistema-antifraude.md`). Esta paleta es exclusiva del backoffice.
+
+| banda | rango | color | tratamiento |
+|---|---|---|---|
+| Baja | 0-39 | `--qx-danger` | Barra roja; el reporte ya está descartado |
+| Media | 40-69 | `--qx-warning` | Barra ámbar; requiere revisión reforzada |
+| Alta | 70-100 | `--qx-success` | Barra verde. La etiqueta dice **«IA: evidencia auténtica»**, nunca «aprobado» |
+
+### 5.3 Familias de señal en el score card
+
+Once familias necesitan once matices distinguibles y accesibles. Se usa el eje azul→morado de la marca para las familias de manipulación y el turquesa→verde para las de contexto y captura, con el naranja reservado a lo que suele fallar:
+
+| familia | color de la barra | razón |
+|---|---|---|
+| `ia_generada` | `#2E13F5` azul eléctrico | Es la familia de mayor peso: le corresponde el color principal |
+| `recaptura` | `#5B19D1` morado | Segunda en peso, familia contigua en el eje |
+| `splicing` | `#7C3AED` morado claro | Tercera; misma rama visual que recaptura porque son ambas «manipulación» |
+| `duplicado` | `#0F6C77` turquesa oscuro | Cambio de rama: ya no es manipulación, es reutilización |
+| `gps_hora` | `#0891A8` turquesa medio | Coherencia |
+| `contexto` | `#61C7D0` turquesa | Coherencia |
+| `hash_cliente` | `#1F7A52` verde oscuro | Piso de captura |
+| `captura` | `#5DC99A` verde menta | Piso de captura |
+| `metadatos` | `#A66000` naranja oscuro | Procedencia |
+| `procedencia` | `#F2A341` naranja | Procedencia |
+| `calidad` | `#AEABAB` gris | Informativa, sin peso: se pinta gris a propósito |
+
+**El color nunca es la única señal**: cada barra lleva su etiqueta de familia y su valor numérico. Ver §11.
+
+---
+
+## 6. Logo, isologo y favicon
+
+### 6.1 Reglas heredadas de la guía, sin cambios
+
+| regla | valor |
+|---|---|
+| Área de reserva | El ancho de una «x» del isologo en los 4 lados. Nada gráfico dentro de esa zona |
+| Tamaño mínimo del logo | **194 px** en web |
+| Tamaño mínimo del isologo | **47 px** en web |
+| Versión positiva | Sobre fondo claro |
+| Versión negativa | Solo sobre `#211C33`, `#2E13F5` o `#5B19D1` |
+| Sobre fotografía | **Siempre con contenedor** (caja de contención). El isologo nunca va suelto sobre una foto |
+| Cobranding | Marca aliada al **75 %** del tamaño de QUIPUX, separación mínima 1x, línea divisoria `#AEABAB` de 1 pt |
+
+### 6.2 Aplicación en QTPillo
+
+| dónde | qué se pone |
+|---|---|
+| Header de la PWA y del backoffice | **Logo completo** QUIPUX + el nombre del producto «QTPillo» como texto separado, no como parte del logo |
+| Favicon y ícono de la PWA | **Isologo (la X)**, en `#2E13F5` sobre blanco para el favicon claro y en blanco sobre `#211C33` para el oscuro |
+| Splash de la PWA | Isologo centrado sobre `#211C33`, respetando el área de reserva |
+| Página `/verify` | Logo completo en la franja superior y en la inferior, siguiendo la estructura de las plantillas de correo de la guía (§9 del manual): franja superior con isologo + línea divisoria, contenido, franja inferior con logo completo. Es la superficie más «documento oficial» del producto y por eso adopta esa estructura literalmente |
+| Cobranding con el organismo de tránsito | Franja superior: `QUIPUX │ [logo del organismo]` al 75 %, separados por línea vertical `#AEABAB` de 1 pt |
+
+> **QTPillo no tiene logo propio.** Es un producto dentro de la marca Quipux; darle una marca gráfica propia contradiría la arquitectura de marca y la regla de «no eliminar el isologo». El nombre se compone tipográficamente en Lato 700.
+
+### 6.3 Manifiesto de la PWA
+
+```json
+{
+  "name": "QTPillo — Foto-detección ciudadana",
+  "short_name": "QTPillo",
+  "description": "Reporta una infracción de tránsito con evidencia verificable.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#211C33",
+  "theme_color": "#211C33",
+  "icons": [
+    { "src": "/icons/isologo-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/isologo-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/isologo-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
+```
+
+El ícono `maskable` necesita la X centrada con un 20 % de margen para que Android no la recorte: es el caso en el que el «área de reserva» de la guía y el requisito técnico coinciden.
+
+---
+
+## 7. Formas, iconografía y elevación
+
+La marca define un lenguaje visual de cuatro elementos: **punto, línea, curva, arco**, y un sistema de íconos («Activamente») de líneas finas, formas circulares concéntricas, minimalistas y **sin relleno sólido**.
+
+| decisión | valor |
+|---|---|
+| Familia de íconos | Lineal, trazo **1,5 px**, extremos redondeados, sin relleno, sin sombra. **Lucide** o **Phosphor (regular)** cumplen el criterio; se elige una y no se mezclan |
+| Tamaño base | 20 px en línea de texto, 24 px en botones, 32 px en estados vacíos |
+| Color | Hereda el color del texto (`currentColor`). Nunca un ícono multicolor |
+| Ilustración | Formas geométricas concéntricas derivadas del isologo: círculos que convergen, arcos, puntos. **No** ilustración figurativa ni mascotas |
+| Elevación | Sombras suaves de los tokens. Máximo `--qx-shadow-3` y solo para modales. **Nunca sombras pesadas**: la guía lo prohíbe explícitamente para los íconos y el criterio se extiende a toda la interfaz |
+| Bordes | 1 px `--qx-border-soft` por defecto. Una tarjeta se distingue por su fondo `--qx-bg-subtle`, no por una sombra fuerte |
+
+**El isologo como patrón**: las cuatro puntas que convergen en un centro son la metáfora exacta del ensemble anti-fraude —varias señales que convergen en un score—. Se usa como motivo del diagrama del score card y del estado vacío del backoffice. Es coherente con el concepto declarado: *«el punto donde los caminos se cruzan»*.
+
+---
+
+## 8. Las tres superficies
+
+QTPillo tiene tres superficies con audiencias, densidades y requisitos distintos. Compartir tokens no significa compartir densidad.
+
+| | **PWA ciudadana** | **Backoffice de validación** | **`/verify` público** |
+|---|---|---|---|
+| Quién | Cualquier persona, en la calle, con una mano | Funcionario, escritorio, sesión larga | Cualquiera, incluido un juez o un periodista, **sin sesión** |
+| Objetivo | Capturar y enviar en < 30 s | Decidir con toda la información | Comprobar que un expediente no fue alterado |
+| Densidad | **Baja.** Una acción por pantalla | **Alta.** Tabla, panel, atajos | Media. Documento legible |
+| Ancho | Móvil primero, 1 columna | `--qx-container` 1200 px, 2-3 columnas | `--qx-container-narrow` 800 px, 1 columna |
+| Tamaño mínimo de toque | **44 px** siempre | 32 px aceptable en tabla | 44 px |
+| Color dominante | Blanco con acento `--qx-blue` | Blanco / `--qx-bg-subtle` | Blanco, estructura de documento |
+| Muestra el score | **NUNCA** | Sí, completo | **NO** (solo integridad de la cadena) |
+| Sin conexión | Obligatorio: cola local | No | No |
+
+### 8.1 PWA ciudadana — el flujo de captura
+
+La pantalla de captura es la pieza donde el pilar «Simple» se juega todo.
+
+```
+┌─────────────────────────────────┐
+│  ◀  QTPillo              ⓘ      │  ← barra mínima; el logo va en el menú, no aquí
+├─────────────────────────────────┤
+│                                 │
+│                                 │
+│        VISOR EN VIVO            │  ← getUserMedia a pantalla completa.
+│        (getUserMedia)           │     NO existe botón de galería.
+│                                 │
+│     ╭───────────────╮           │  ← al tocar, se marca el vehículo objetivo
+│     │               │           │     con un retículo de 2 px --qx-blue
+│     ╰───────────────╯           │
+│                                 │
+├─────────────────────────────────┤
+│  ◉ GPS  ±8 m        ⏱ 14:32     │  ← estado en vivo, 14 px, --qx-text-muted
+│                                 │
+│         ╭─────────────╮         │
+│         │      ◉      │         │  ← disparador 72 px, --qx-dark, centrado
+│         ╰─────────────╯         │     alcanzable con el pulgar
+│                                 │
+│   Toca el vehículo antes de     │  ← una sola instrucción, 16 px
+│   disparar                      │
+└─────────────────────────────────┘
+```
+
+**Decisiones de diseño con motivo**:
+
+| decisión | por qué |
+|---|---|
+| **No hay botón de galería** | Es la decisión anti-fraude central: obliga a que la evidencia nazca en vivo y empuja el fraude hacia el canal detectable de la recaptura de pantalla |
+| El disparador está **abajo y centrado**, 72 px | Alcance del pulgar con una mano. La captura ocurre de pie, en la calle, a veces con prisa |
+| El estado de GPS es **visible antes** de disparar | Sin coordenadas no hay reporte; enterarse después de disparar es una frustración evitable |
+| El consentimiento (Ley 1581) se pide **una vez, antes** de la primera captura | No se interrumpe el flujo en cada foto. Se guarda el hash del texto exacto aceptado |
+| Máximo **3 fotos** | Límite del modelo de datos; se muestra como «2 de 3», no como un error al intentar la cuarta |
+| El progreso de subida no bloquea | La cola offline acepta el reporte aunque no haya red; el ciudadano puede irse |
+
+### 8.2 Backoffice — la pantalla de decisión
+
+Dos columnas: evidencia a la izquierda, argumento a la derecha, decisión abajo y siempre visible.
+
+```
+┌────────────────────────────────────┬─────────────────────────────────┐
+│  QTP-2026-000342     [En revisión] │  Score 52/100    [banda media]  │
+├────────────────────────────────────┤  ▓▓▓▓▓▓▓▓▓▓▓░░░░░░░░░           │
+│                                    │                                 │
+│                                    │  ▸ ia_generada        −23,1  ⚠  │
+│         EVIDENCIA REDACTADA        │  ▸ gps_hora            −3,7  ⚠  │
+│         + overlays de detección    │  ▸ recaptura           +20,2    │
+│         + mapa forense (toggle)    │  ▸ duplicado           +14,6    │
+│                                    │  ▸ contexto             +7,9    │
+│                                    │  ▸ captura             +12,3    │
+│  [original] [redactada] [mapa]     │  ▸ …                            │
+│                                    │                                 │
+│  ⓘ Ver el original registra un     │  Omitidas: splicing, osm        │
+│    acceso en la cadena de custodia │  Vetos: ninguno                 │
+├────────────────────────────────────┼─────────────────────────────────┤
+│  Propuesta IA:  C.02 lit. a  (0,84)│  Motor de reglas: no aplica     │
+│  «Vehículo sobre andén…»           │  ⚠ Regla sin cotejar            │
+├────────────────────────────────────┴─────────────────────────────────┤
+│  Código ▾  Literal ▾   Motivo ______   [ Rechazar ]  [ Aprobar ]     │
+└──────────────────────────────────────────────────────────────────────┘
+```
+
+| decisión | por qué |
+|---|---|
+| La **evidencia redactada es la vista por defecto** | Minimización: el validador no necesita ver rostros de terceros para decidir |
+| Ver el original exige un clic **y avisa** que queda registrado | El acceso emite un evento en la cadena de custodia. Que el aviso sea explícito es debido proceso, no fricción |
+| El score card ordena por **penalización descendente** | Lo primero que ve el validador es qué está mal, no una lista alfabética |
+| Las señales omitidas se muestran, no se ocultan | Un score calculado sobre 12 de 17 señales debe declararlo |
+| El botón **Aprobar** exige código y literal confirmados | El VLM propone; la persona imputa. La interfaz no permite «aprobar la propuesta» de un clic |
+| La advertencia «regla sin cotejar» es **ámbar y persistente** | Ninguna sanción automática con una regla no verificada |
+| **Aprobar** y **Rechazar** tienen el mismo peso visual | Un botón de aprobar más grande sesga la decisión |
+
+### 8.3 `/verify` — la superficie pública
+
+Es la única pantalla que se parece a un **documento oficial**, y adopta la estructura de las plantillas de correo de la guía: franja superior con isologo y línea divisoria, contenido a 800 px, franja inferior con el logo completo.
+
+```
+              ╳  (isologo centrado)
+    ──────────────────────────────────────
+    Verificación pública de expediente
+
+    QTP-2026-000342                    ✓ Cadena íntegra
+    Estado: Aprobado · 05 sep 2026
+    Medellín · C.02 · Ley 769/2002 art. 131 lit. C.2
+
+    Evidencias registradas          3
+      #1  original    a3f9c1e2…7d4b0f   1,42 MB   ✓ huella del cliente coincide
+      #2  redactada   7b1d0e55…3c9a21   0,88 MB
+      #3  miniatura   0e4a91cc…88fd10   0,04 MB
+
+    Cadena de custodia
+      9 eventos · génesis 0000…0000 · cabeza 4f7a…c012
+      Sellado en Bitcoin (OpenTimestamps) · confirmado 04 sep 2026
+      Firmado con Ed25519 · huella de clave 8c1f…9a20
+
+    Este expediente no contiene datos personales.
+    ──────────────────────────────────────
+              QUIPUX  (logo completo)
+```
+
+| decisión | por qué |
+|---|---|
+| **Sin datos personales, y se dice explícitamente** | La página es pública y anónima; declararlo es parte de la garantía |
+| La hora se muestra truncada al **minuto**, la fecha de decisión al **día** | Minimización: la hora exacta permitiría correlacionar a la persona |
+| Los hashes se muestran **truncados con copia al portapapeles** | 64 caracteres × 9 eventos es ilegible; el valor completo está a un clic |
+| El resultado de la verificación es **binario y arriba** | ✓ íntegra / ✗ rota. Es la única pregunta que trae al visitante |
+| No hay navegación ni menú | Es un documento, no una app |
+
+---
+
+## 9. Componentes de dominio
+
+Componentes que no existen en un manual de marca corporativo porque son propios de este producto.
+
+### 9.1 `ScoreCard`
+
+La pieza «memorable» del producto. Reglas:
+
+| regla | valor |
+|---|---|
+| Total | Número grande (`--qx-size-display`), con la banda como etiqueta al lado, **nunca** solo |
+| Barra por familia | Barra horizontal apilada con el color de §5.3, ordenada por penalización descendente |
+| Cada línea muestra | familia · señal · valor crudo · puntaje · peso efectivo · **aporta** · **penaliza** |
+| Explicación | La frase en español de la señal, ≤ 300 caracteres, en `--qx-size-sm` |
+| Omitidas y vetos | Bloques aparte, siempre presentes aunque estén vacíos |
+| Verificación aritmética | Se muestra `Σ contribución = score bruto` como pie de tabla. Si no cuadra, la interfaz lo marca en rojo: es un fallo del sistema, no un detalle |
+
+### 9.2 `EvidenceViewer`
+
+| regla | valor |
+|---|---|
+| Vista por defecto | **Redactada** |
+| Pestañas | `redactada` · `original` (con aviso) · `mapa forense` (solo si existe) |
+| Overlays | Se dibujan en cliente desde `evidencias.detecciones`; **no se guarda imagen anotada** |
+| Interacción | Zoom y desplazamiento; el vehículo objetivo se resalta con `--qx-blue` y los demás con `--qx-border` |
+| Mapa forense | Superposición con opacidad regulable, escala de calor de `--qx-info-fill` a `--qx-danger` |
+
+### 9.3 `ChainTimeline`
+
+| regla | valor |
+|---|---|
+| Forma | Línea vertical con un punto por evento — el «punto» y la «línea» del lenguaje de formas de la marca |
+| Cada evento | Secuencia · acción · tipo de actor · hora del servidor · hash truncado |
+| Verificación | Un punto verde si el hash recalculado coincide; rojo con `primera_ruptura` destacada si no |
+| Origen | Los eventos de custodia (encadenados, verificables) se distinguen visualmente de los de auditoría (operativos, sin hash) |
+
+### 9.4 `StateBadge`, `SignalChip`, `PlateTag`
+
+| componente | forma |
+|---|---|
+| `StateBadge` | Píldora `--qx-radius-pill`, fondo `-bg`, texto `-fg` del estado, 12 px, con un punto de 6 px del color `-fill` a la izquierda. **Texto siempre presente**, el color no basta |
+| `SignalChip` | Rectángulo `--qx-radius-sm` con el color de familia como borde izquierdo de 3 px |
+| `PlateTag` | Mono, 14 px, fondo `--qx-bg-sunken`, tracking ligeramente aumentado. Si `placa_legible = false`, se muestra `— ilegible —` en `--qx-text-muted`, nunca una placa a medias |
+
+### 9.5 Estados vacíos, de carga y de error
+
+| estado | tratamiento |
+|---|---|
+| Vacío | Ilustración geométrica concéntrica derivada del isologo + una frase + la acción principal. Nunca solo «No hay datos» |
+| Cargando | **Esqueleto** con la forma del contenido, no un spinner. El spinner solo para acciones puntuales |
+| Error de red en la PWA | «Guardado en tu dispositivo. Se enviará cuando haya conexión.» Con el contador de la cola. **Nunca «Error»** |
+| Error del servidor | Mensaje humano + código corto para soporte. Nunca el mensaje técnico crudo |
+
+---
+
+## 10. Fotografía y tratamiento de la evidencia
+
+La guía pide fotografía **diversa, informal, cotidiana y espontánea**, con personas reales, luz natural y poca postproducción; y prohíbe el stock corporativo posado.
+
+**Distinción crítica de este producto**: hay dos clases de imagen y no se tratan igual.
+
+| clase | qué es | tratamiento |
+|---|---|---|
+| **Imagen de marca** | Las fotos de la landing, la propuesta y el video-pitch | Sigue la guía al pie: diversidad de etnias, edades, géneros y capacidades; luz natural; gente real de Medellín; nada posado |
+| **Evidencia** | Las fotos que sube el ciudadano | **No se estiliza jamás.** Sin filtros, sin recorte automático, sin corrección de color, sin marca de agua. Cualquier retoque destruye el valor probatorio y cambiaría la huella SHA-256 |
+
+Sobre la evidencia solo se permiten dos transformaciones, ambas registradas como **evidencias derivadas** con su propio modelo y su evento de custodia: la **redacción** (difuminado de rostros y placas de terceros) y la **miniatura**. Ninguna toca el original.
+
+> Si en el video-pitch o en la propuesta se muestra una evidencia real, va **redactada** y con el expediente anonimizado. Es la misma minimización que aplica el sistema.
+
+---
+
+## 11. Accesibilidad
+
+No es una capa opcional: la app la usa cualquier persona, en la calle, con una mano, a pleno sol.
+
+| requisito | valor | por qué |
+|---|---|---|
+| Contraste de texto | **AA (4,5:1)** mínimo; los tokens de §3 ya lo cumplen | §2 documenta las excepciones y sus reemplazos |
+| Contraste de componentes | **3:1** para bordes de campo, iconos funcionales y el anillo de foco | |
+| Foco visible | `--qx-focus-ring` **siempre**. Nunca `outline: none` sin sustituto | Navegación por teclado en el backoffice |
+| Objetivo táctil | **44 × 44 px** en la PWA y en `/verify` | Uso a una mano, en movimiento |
+| Tamaño mínimo de texto | **16 px** en la PWA | Evita el zoom automático de iOS en formularios |
+| El color nunca es la única señal | Todo estado lleva **texto**; toda señal del score card lleva **número**; los iconos llevan etiqueta accesible | Daltonismo: rojo y verde son indistinguibles para ~8 % de los hombres |
+| Movimiento | Respetar `prefers-reduced-motion`; sin animaciones de más de 200 ms en transiciones de estado | |
+| Idioma | `lang="es-CO"` | Lectores de pantalla y correctores |
+| Formularios | `label` asociado siempre; el error se anuncia con `aria-live="polite"` | |
+| Cámara | Alternativa textual y mensaje claro si se deniega el permiso, con cómo concederlo | Sin cámara no hay producto: el error tiene que ser accionable |
+
+```css
+:focus-visible { outline: none; box-shadow: var(--qx-focus-ring); border-radius: var(--qx-radius-sm); }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}
+```
+
+---
+
+## 12. Modo oscuro
+
+El manual no lo contempla, pero una app que se usa **de noche en la calle** lo necesita: es el escenario típico de una infracción de estacionamiento. Se define como extensión, respetando el rol de cada color de marca.
+
+**Principio**: no se invierten los colores. El `#211C33` de marca pasa de ser tinta a ser papel, y el acento se aclara lo justo para mantener el contraste sobre fondo oscuro.
+
+```css
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --qx-bg:          #16121F;   /* más oscuro que el de marca, para que #211C33 sirva de superficie */
+    --qx-bg-subtle:   #211C33;   /* ← el azul oscuro de marca, ahora como tarjeta */
+    --qx-bg-sunken:   #0F0C17;
+    --qx-border:      #4A4459;
+    --qx-border-soft: #2E2840;
+
+    --qx-text:        #F5F4F8;
+    --qx-text-body:   #DAD8E2;
+    --qx-text-muted:  #A19CB0;   /* 5,1:1 sobre --qx-bg */
+    --qx-text-link:   #9B8CFF;   /* azul eléctrico aclarado: 7,2:1 sobre --qx-bg */
+    --qx-text-invert: #211C33;
+
+    --qx-success: #6FD9A6;  --qx-success-bg: #10301F;  --qx-success-fill: #5DC99A;
+    --qx-warning: #F5B968;  --qx-warning-bg: #33210A;  --qx-warning-fill: #F2A341;
+    --qx-danger:  #FF8A93;  --qx-danger-bg:  #3A1116;  --qx-danger-fill:  #E86470;
+    --qx-info:    #7FD6E0;  --qx-info-bg:    #0C2A2E;  --qx-info-fill:    #61C7D0;
+    --qx-neutral: #A19CB0;  --qx-neutral-bg: #23202C;  --qx-neutral-fill: #4A4459;
+
+    --qx-shadow-1: 0 1px 2px rgba(0,0,0,.4);
+    --qx-shadow-2: 0 2px 8px rgba(0,0,0,.45);
+    --qx-shadow-3: 0 8px 24px rgba(0,0,0,.55);
+    --qx-focus-ring: 0 0 0 3px rgba(155, 140, 255, .45);
+  }
+}
+:root[data-theme="dark"] { /* mismas declaraciones, para el conmutador manual */ }
+```
+
+| regla del modo oscuro | valor |
+|---|---|
+| Logo | Versión **negativa** (blanco) sobre `--qx-bg`, que es más oscuro que el `#211C33` autorizado. Se pone el logo dentro de una superficie `--qx-bg-subtle` (= `#211C33`) para respetar la regla de fondos autorizados de la guía |
+| Evidencia | **Nunca** se altera. La foto se muestra sobre un fondo neutro `#0F0C17`, sin filtro ni ajuste |
+| Modo por defecto | El del sistema. Con conmutador manual en ajustes |
+
+---
+
+## 13. Microcopy y voz
+
+El sistema de diseño de la marca lista «Microcopy» y «Voz IA» como componentes. Aquí están sus reglas para este producto.
+
+| principio | mal | bien |
+|---|---|---|
+| **No acusar** | «Tu foto es falsa» | «No pudimos verificar esta evidencia» |
+| **Decir qué pasa, no qué falló** | «Error 500» | «No pudimos guardar tu reporte. Lo intentamos de nuevo en un momento» |
+| **La IA sugiere, no dictamina** | «La IA aprobó el reporte» | «La IA propone: C.02 literal a (confianza 0,84). Confirma o corrige» |
+| **Explicar el porqué al validador** | «Score 52» | «Score 52: la probabilidad de imagen generada por IA es alta (0,81 sobre un umbral de 0,65)» |
+| **Sin jerga con el ciudadano** | «Hash SHA-256 verificado» | «Comprobamos que la foto no se modificó desde tu teléfono» |
+| **Con jerga precisa en `/verify`** | «Todo bien» | «Cadena íntegra: 9 eventos, hash de cabeza 4f7a…c012» |
+| **Voz activa y segunda persona** | «El reporte ha sido recibido» | «Recibimos tu reporte» |
+| **Sin signos de admiración** | «¡Reporte enviado!» | «Reporte enviado» |
+
+**Voz de la IA**: cuando una explicación la escribe el sistema (las 300 caracteres de `senales_antifraude.explicacion`), se redacta en tercera persona sobre la evidencia, nunca sobre la persona: *«La imagen presenta un patrón de muaré compatible con una foto de pantalla»*, no *«El usuario fotografió una pantalla»*.
+
+---
+
+## 14. Checklist de implementación
+
+Para el momento en que arranque `apps/web`.
+
+- [ ] **Lato** cargada con pesos 400 y 700, con `display=swap` y `preconnect`.
+- [ ] Tokens de §3 en `tokens.css`; **ningún color escrito a mano** en un componente.
+- [ ] Fondo blanco `#FFFFFF`, texto `#3A3A3A` / `#211C33`, acento principal `#2E13F5`.
+- [ ] Verde, naranja y turquesa **solo como relleno, badge o gráfica**; para texto e íconos, las variantes oscuras de §2.1.
+- [ ] `#AEABAB` **solo en bordes**; para texto secundario, `--qx-text-muted`.
+- [ ] Botones: fondo `#211C33`, texto blanco, radio **8 px**, Lato **700**, 16 px, alto mínimo 44 px.
+- [ ] Isologo como favicon e ícono de la PWA, respetando 47 px mínimos y el área de reserva.
+- [ ] Logo completo solo en header y footer, nunca deformado ni recoloreado.
+- [ ] Íconos de línea, 1,5 px, sin relleno ni sombra, una sola familia.
+- [ ] Jerarquía H1 32 / H2 24 / H3 20 / cuerpo 16, con las alturas de línea de §4.2.
+- [ ] Mono (JetBrains Mono) para hashes, placas y números de expediente; truncado + copiar.
+- [ ] `:focus-visible` con `--qx-focus-ring` en todo elemento interactivo.
+- [ ] Modo oscuro con los tokens de §12 y conmutador manual.
+- [ ] Contraste verificado con una herramienta automática en CI (`axe` o equivalente).
+- [ ] Cobranding, si aplica: 100 % / 75 %, separación 1x, línea `#AEABAB` de 1 pt.
+- [ ] `/verify` con la estructura de franja superior / contenido 800 px / franja inferior.
+- [ ] **Ningún score visible en la PWA ciudadana.**
+- [ ] Evidencia mostrada sin filtro ni recorte, siempre la redactada por defecto.
+
+---
+
+## 15. Qué NO hacer
+
+Reglas duras. Las cinco primeras son de la guía; las cinco siguientes son de este producto.
+
+| # | prohibición | origen |
+|---|---|---|
+| 1 | Cambiar los colores de la versión positiva del logo | Guía §3 |
+| 2 | Usar el logo sobre fondos distintos de `#211C33`, `#2E13F5` o `#5B19D1` en versión negativa | Guía §3 |
+| 3 | Eliminar el isologo (la X) del logotipo | Guía §3 |
+| 4 | Estirar, estrechar o rotar el logo | Guía §3 |
+| 5 | Poner el isologo sobre una fotografía **sin contenedor** | Guía §4 |
+| 6 | Usar `#AEABAB`, `#5DC99A`, `#F2A341` o `#61C7D0` como color de texto sobre blanco | §2 de este documento |
+| 7 | Mostrar el **score** o el score card en la PWA del ciudadano | Decisión de seguridad: permitiría calibrar falsificaciones por ensayo y error |
+| 8 | Aplicar cualquier filtro, recorte o corrección de color a una **evidencia** | Destruye el valor probatorio y cambia la huella SHA-256 |
+| 9 | Ofrecer un botón de «elegir de la galería» en la captura | Es la decisión anti-fraude central del producto |
+| 10 | Comunicar un descarte automático como una acusación de fraude | Nadie lo ha acusado: lo descartó un umbral. Tono de marca: cercano y humano |
+
+---
+
+*Deriva de `docs/Guia_Marca_Quipux.md` (Manual de Marca Quipux 2026, Canales Digitales y Comunicaciones). Las extensiones declaradas —color de error, grises accesibles, variantes oscuras de los secundarios, fuente monoespaciada, modo oscuro y semántica de estados— están marcadas como tales y deberían validarse con Comunicaciones antes de la entrega.*

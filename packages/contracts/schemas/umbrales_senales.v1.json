@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/umbrales_senales.v1.json",
+  "title": "umbrales_senales.v1",
+  "description": "Función de normalización, sus parámetros, el umbral operativo y la regla de veto de cada señal. Lo produce una corrida de `calibraciones`. Valida configuraciones.valor cuando clave = 'umbrales_senales'.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "senales"],
+  "properties": {
+    "version": { "const": 1 },
+    "calibracion_id": {
+      "type": ["string", "null"],
+      "description": "Corrida de calibraciones que justifica estos umbrales. Null SOLO en la versión de arranque sembrada por migración: a partir de la primera calibración real, publicar sin calibracion_id es una decisión que hay que justificar."
+    },
+    "senales": {
+      "type": "object",
+      "propertyNames": { "pattern": "^[a-z][a-z0-9_]{2,39}$" },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["normalizacion", "params"],
+        "properties": {
+          "normalizacion": { "enum": ["rampa", "escalon", "identidad"] },
+          "params": { "$ref": "#/$defs/params" },
+          "umbral": {
+            "type": ["number", "null"],
+            "description": "Corte operativo, en la unidad natural de la señal. Se usa en la frase de la explicación y en el informe de calibración; lo que MUEVE el score son los params."
+          },
+          "veto": {
+            "oneOf": [
+              { "type": "null" },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["valor", "operador", "tope_score"],
+                "properties": {
+                  "valor": { "type": "number" },
+                  "operador": { "enum": ["gte", "lte"] },
+                  "tope_score": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100,
+                    "description": "Techo que impone el veto. 39 fuerza descartar; 69 fuerza revisar. Siempre POR DEBAJO de la banda que quiere forzar, para que un empate no invierta la semántica."
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "params": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["v_bueno", "v_malo"],
+          "properties": {
+            "v_bueno": { "type": "number" },
+            "v_malo": { "type": "number" }
+          },
+          "description": "rampa: p = 100 · clamp((v_malo − v) / (v_malo − v_bueno), 0, 1). Si v_bueno > v_malo la rampa se invierte sola, sin caso especial."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["p_verdadero", "p_falso", "p_nulo"],
+          "properties": {
+            "p_verdadero": { "type": "number", "minimum": 0, "maximum": 100 },
+            "p_falso": { "type": "number", "minimum": 0, "maximum": 100 },
+            "p_nulo": { "type": "number", "minimum": 0, "maximum": 100 }
+          },
+          "description": "escalón de TRES estados. El tercero es lo que permite tratar c2pa_valida correctamente: ausente ≠ falsa. Sin él, una foto sin C2PA (la mayoría) se castigaría igual que una con firma rota (manipulación probada)."
+        },
+        { "type": "object", "maxProperties": 0, "description": "identidad: devuelve siempre 100." }
+      ]
+    }
+  }
+}

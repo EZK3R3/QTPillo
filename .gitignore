@@ -1,0 +1,83 @@
+# ---------------------------------------------------------------------------
+# QTPillo — .gitignore del monorepo
+# Regla del equipo: los archivos del stack de IA son PERSONALES y nunca se
+# commitean (cada persona mantiene su copia fuera de git).
+# ---------------------------------------------------------------------------
+
+# Stack de IA (personal)
+.claude/
+CLAUDE.md
+AGENTS.md
+.mcp.json
+opencode.json
+.engram/
+.opencode/
+.agents/
+.atl/
+
+# Secretos y entorno (se commitea SOLO .env.example)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.age
+claves/
+
+# Node / pnpm
+node_modules/
+.pnpm-store/
+dist/
+build/
+.next/
+.svelte-kit/
+.turbo/
+*.tsbuildinfo
+
+# Python / uv
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+
+# Pesos de modelos (se descargan en build/arranque; nunca al repo)
+*.onnx
+*.pt
+*.pth
+*.safetensors
+*.bin
+*.gguf
+modelos/
+
+# Datasets: binarios fuera de git (solo manifiestos y ground truth CSV)
+datasets/**/*.jpg
+datasets/**/*.jpeg
+datasets/**/*.png
+datasets/**/*.heic
+datasets/**/*.heif
+datasets/**/*.webp
+datasets/**/*.mp4
+datasets/**/*.mov
+datasets/**/*.zip
+
+# Supabase CLI (estado local)
+supabase/.temp/
+supabase/.branches/
+supabase/.env
+
+# Sistema / editores / logs
+.DS_Store
+Thumbs.db
+*.log
+*.swp
+.idea/
+.vscode/*
+!.vscode/extensions.json
+coverage/
+htmlcov/
+
+# Temporales de trabajo de agentes (p. ej. docs/sdd/**/.tmp/)
+**/.tmp/

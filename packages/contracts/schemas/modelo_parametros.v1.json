@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/modelo_parametros.v1.json",
+  "title": "modelo_parametros.v1",
+  "description": "Hiperparametros de invocacion mas la ficha de recursos del componente. Sin esto, dos corridas con la misma version de modelo pero distinta temperatura serian indistinguibles en el expediente, lo que rompe la reproducibilidad que persigue L16.",
+  "type": "object",
+  "properties": {
+    "dispositivo": { "enum": ["cpu", "gpu", "mps", "api", "sql"] },
+    "tamano_mb": { "type": "number" },
+    "parametros_m": { "type": "number", "description": "Millones de parametros" },
+    "resolucion_entrada": { "type": "integer" },
+    "latencia_estimada_ms": { "type": "integer" },
+    "arranque_frio_ms": { "type": "integer" },
+    "temperature": { "type": "number" },
+    "max_tokens": { "type": "integer" },
+    "m": { "type": "integer", "description": "HNSW" },
+    "ef_construction": { "type": "integer", "description": "HNSW" },
+    "bits": { "type": "integer" },
+    "features": { "type": "integer" },
+    "indice": { "type": "string" },
+    "auc_publicada": { "type": "number", "description": "La del autor del modelo, NO la medida en nuestro dataset. Esa vive en calibracion_senales.auc." },
+    "cross_dataset": { "type": "number" },
+    "cv_agrupada": { "type": "number" },
+    "produce_mapa_calor": { "type": "boolean" },
+    "coste_usd_por_mtok_entrada": { "type": "number" },
+    "coste_usd_por_mtok_salida": { "type": "number" },
+    "licencia_fuente": { "type": "string" },
+    "referencia": { "type": "string" },
+    "requiere": { "type": "string" },
+    "proposito": { "type": "string" },
+    "nota": { "type": "string" }
+  }
+}

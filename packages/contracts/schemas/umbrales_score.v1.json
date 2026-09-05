@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/umbrales_score.v1.json",
+  "title": "umbrales_score.v1",
+  "description": "Las tres bandas de decision. aceptar significa que la IA considera la evidencia autentica, NO que este aprobada: igualmente va a revision humana (L22).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["umbral_bajo", "umbral_alto"],
+  "properties": {
+    "umbral_bajo": { "type": "number", "minimum": 0, "maximum": 100 },
+    "umbral_alto": { "type": "number", "minimum": 0, "maximum": 100 }
+  }
+}

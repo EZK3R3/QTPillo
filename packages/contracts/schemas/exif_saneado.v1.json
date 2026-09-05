@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/exif_saneado.v1.json",
+  "title": "exif_saneado.v1",
+  "description": "Lista blanca de 8 etiquetas EXIF. El resto del EXIF se descarta al analizar; el archivo ORIGINAL no se toca (es WORM y su sha256 debe seguir valiendo). El saneamiento vive en esta columna, no en el binario.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "make": { "type": "string" },
+    "model": { "type": "string" },
+    "datetime_original": { "type": "string" },
+    "gps_lat": { "type": "number" },
+    "gps_lon": { "type": "number" },
+    "gps_alt": { "type": "number" },
+    "orientation": { "type": "integer" },
+    "software": { "type": "string" }
+  }
+}

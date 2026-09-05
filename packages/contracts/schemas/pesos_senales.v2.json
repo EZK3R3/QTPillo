@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/pesos_senales.v2.json",
+  "title": "pesos_senales.v2",
+  "description": "Ponderación de DOS NIVELES del ensemble anti-fraude. Nivel 1: peso de cada familia (suman 1,00). Nivel 2: peso de cada señal dentro de su familia (suman 1,00 por familia). El peso nominal de una señal es el producto. Valida configuraciones.valor cuando clave = 'pesos_senales'. Los dos triggers configuraciones_pesos_suman() y configuraciones_pesos_catalogo() comprueban además las sumas exactas en numeric y la existencia de cada clave en senales_catalogo, cosas que JSON Schema no puede expresar.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "familias"],
+  "properties": {
+    "version": { "const": 2 },
+    "familias": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "enum": ["metadatos", "gps_hora", "contexto", "duplicado", "recaptura",
+                 "ia_generada", "splicing", "procedencia", "hash_cliente",
+                 "calidad", "captura"]
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["peso", "senales"],
+        "properties": {
+          "peso": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Peso de la familia en el score. 0 es válido: la familia 'calidad' es informativa y no puntúa."
+          },
+          "senales": {
+            "type": "object",
+            "minProperties": 1,
+            "propertyNames": { "pattern": "^[a-z][a-z0-9_]{2,39}$" },
+            "additionalProperties": { "type": "number", "minimum": 0, "maximum": 1 },
+            "description": "Peso de cada señal DENTRO de la familia. Deben sumar exactamente 1,00."
+          }
+        }
+      }
+    }
+  }
+}
