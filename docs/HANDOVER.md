@@ -242,6 +242,6 @@ Semana en curso: **Semana 1** (arranque 2026-09-03; el roadmap prevé 28 días �
 
 **Verificación final antes del commit** (arnés PG17 local, invocación estricta con `PGCLIENTENCODING=UTF8`): 25 migraciones en orden con 0 errores, idempotentes en 3 pasadas, seed idempotente, smoke 1/2/3 sin errores, `crear_reporte` con una sola firma. Inventario: 32 tablas, 10 vistas, 26 enums, 17 señales.
 
-**Primer commit** en `main` con todo lo anterior. Comprobado que el índice **no** incluye `.claude/`, `CLAUDE.md`, `.env`, `supabase/.temp/` ni pesos de modelos. Sin remoto todavía: añadirlo es el paso 7 de §10.
+**Primer commit** en `main` (`50e5767`, 87 archivos, 18.459 líneas) con todo lo anterior; un segundo commit añade `.gitattributes` (LF uniforme). Comprobado que el índice **no** incluye `.claude/`, `CLAUDE.md`, `.env`, `supabase/.temp/` ni pesos de modelos. Sin remoto todavía: añadirlo es el paso 7 de §10.
 
 **Pendiente inmediato**: Docker Desktop → `supabase start && pnpm db:reset && pnpm db:test && pnpm db:types` (convierte «verificado sobre un arnés» en «verificado») → segundo commit con `database.types.ts`. Después `project_ref` y `db push`.

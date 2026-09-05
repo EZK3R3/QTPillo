@@ -1,0 +1,14 @@
+# Finales de línea uniformes para los dos puestos (Windows y lo que venga): LF en el repo y en el checkout.
+# Evita diffs de archivo completo por CRLF y mantiene válidos los scripts .sh y los SQL leídos por psql.
+* text=auto eol=lf
+*.sh  text eol=lf
+*.sql text eol=lf
+
+# Binarios: nunca normalizar
+*.pdf  binary
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.webp binary
+*.onnx binary
+*.woff2 binary
