@@ -35,7 +35,7 @@ Documento VIVO de traspaso entre personas y entre sesiones de IA. **Sí se commi
 | Bugs encontrados | **13 inconsistencias nuevas (INC-50 a INC-62)**, todas corregidas o documentadas. INC-62: una función partida en dos migraciones rompía la idempotencia (dos sobrecargas). INC-60: el orden de los archivos lo dictan las dependencias reales, no el lote lógico. INC-61: `PGCLIENTENCODING=UTF8` es obligatorio para `psql -f` en Windows. Nueve de ellas eran invisibles a la lectura del documento: solo aparecen al ejecutar el SQL. Ver `modelo-datos.md` §15.14. |
 | Cómo instalarlo | `docs/INSTALACION-MODELO-DATOS.md` — paso a paso, qué comprobar, qué falta por verificar y qué hacer si falla. |
 | Supabase remoto | **Sigue sin linkear**: falta el `project_ref` (GAP 🔴, §4). No bloquea nada local. |
-| Repositorio | **Limpio y con su primer commit** (2026-09-04): fuera los dos documentos de investigación, el de campos del detector, el análisis puntual y ~7.000 líneas de borradores en `docs/sdd/.../versiones/`. Todo lo que dicen sigue vivo en los documentos de `docs/arquitectura/`. Sin remoto todavía. |
+| Repositorio | **Limpio y con su primer commit** (2026-09-04): fuera los dos documentos de investigación, el de campos del detector, el análisis puntual y ~7.000 líneas de borradores en `docs/sdd/.../versiones/`. Todo lo que dicen sigue vivo en los documentos de `docs/arquitectura/`. **Remoto: `https://github.com/EZK3R3/QTPillo` (privado, cuenta EZK3R3, creado 2026-09-05; `main` local = `origin/main`).** Compañero aún sin invitar. |
 
 ## 2-bis. Estado anterior (2026-09-03, se conserva como rastro)
 
@@ -165,7 +165,7 @@ Semana en curso: **Semana 1** (arranque 2026-09-03; el roadmap prevé 28 días �
 | 4 | P5 `db push` al remoto + advisors; P6 auditoría | Persona B / QTPILLO-AUDITOR | Paso 1 |
 | 5 | Instalar `uv`; iniciar changes `reto1-pwa-captura` y `reto1-api-ingesta` | Persona A / Persona B | Modelo de datos aplicado |
 | 6 | Compartir el kit `.claude/` con la otra persona (fuera de git) | Persona B | — |
-| 7 | Añadir el remoto del equipo y hacer `git push -u origin main` (el repo local ya tiene su primer commit) | Persona B | Repositorio remoto creado |
+| ~~7~~ | ~~Añadir el remoto y hacer push~~ **Hecho el 2026-09-05**: `https://github.com/EZK3R3/QTPillo` (privado). Queda invitar al compañero como colaborador (`gh api -X PUT repos/EZK3R3/QTPillo/collaborators/<usuario> -f permission=push`) | Persona B | — |
 
 ## 11. Bitácora (append-only)
 
@@ -245,3 +245,10 @@ Semana en curso: **Semana 1** (arranque 2026-09-03; el roadmap prevé 28 días �
 **Primer commit** en `main` (`50e5767`, 87 archivos, 18.459 líneas) con todo lo anterior; un segundo commit añade `.gitattributes` (LF uniforme). Comprobado que el índice **no** incluye `.claude/`, `CLAUDE.md`, `.env`, `supabase/.temp/` ni pesos de modelos. Sin remoto todavía: añadirlo es el paso 7 de §10.
 
 **Pendiente inmediato**: Docker Desktop → `supabase start && pnpm db:reset && pnpm db:test && pnpm db:types` (convierte «verificado sobre un arnés» en «verificado») → segundo commit con `database.types.ts`. Después `project_ref` y `db push`.
+
+### 2026-09-05 — repositorio publicado en GitHub
+
+- Repo remoto creado por el usuario con la cuenta **EZK3R3**: `https://github.com/EZK3R3/QTPillo`, **privado**, rama por defecto `main`. `gh` quedó con dos cuentas (EZK3R3 activa, ElectusIA inactiva); los push a github.com usan la activa (`gh auth switch --user ...` para cambiar).
+- Verificado tras el push: `main` local y `origin/main` en el mismo commit (`649812c`), árbol de trabajo limpio, 88 archivos publicados, y en el árbol remoto **no** aparecen `.claude/`, `CLAUDE.md`, `.env`, `supabase/.temp/` ni claves.
+- Nota: los dos commits llevan como autor `hector.medina@quipux.com`, correo **no vinculado** a la cuenta EZK3R3, así que GitHub los muestra sin perfil. Se arregla añadiendo ese correo a la cuenta (Settings → Emails) o, si se prefiere otro correo, con `git config user.email` para los commits futuros. No hace falta reescribir historia.
+- Pendiente: invitar al compañero como colaborador; después, el paso 0a-0b de §10 (Docker y la pasada real con Supabase).
