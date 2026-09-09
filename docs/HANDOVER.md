@@ -17,7 +17,7 @@ Leer [desarrollo.md](desarrollo.md) para reglas, fuentes de verdad y secuencia d
 | Aplicación | API, worker, MCP, PWA y paquetes de dominio son scaffolding. El código funcional empieza por PixelGuard. |
 | Automatización | `pnpm verify` valida la base. Workflow de GitHub para verificación estática y Supabase real creado; no ejecutado remotamente en esta sesión. |
 | Documentación para agentes | `docs/desarrollo.md` es compartida y versionada; no hace falta un kit personal para conocer estándares y fronteras. |
-| Git | Cambios de ambas sesiones en `chore/cierre-base-canonica`, sin commit ni push en esta sesión. Remoto: `https://github.com/EZK3R3/QTPillo`. |
+| Git | Entrega publicada en `origin/chore/cierre-base-canonica`. Commit principal `0b584c5f8907c8c788e41b0d3935990bd200e783`; push verificado contra el hash remoto. `main` permanece en la base anterior. Véase la bitácora de publicación al final. |
 
 ## 3. Decisiones operativas
 
@@ -116,3 +116,15 @@ Persona A: captura, auth y backoffice. Persona B: motor, worker, API, custodia e
 - Revisión independiente cerró comparaciones de hechos/catalogálogos/imágenes, identidad de pasos y omisiones explícitas. Las consultas web también contrastan pertenencia y valor de cada hecho.
 - Verificado: `pnpm verify`; 21 archivos pgTAP, 1.209 aprobadas +42 omisiones; 629 JSON válidos; migraciones ×3 y seed ×2. Lotes finales 28–30 repetidos ×3 y pruebas 19/21 nuevamente 48/25 aprobadas. `git diff --check` sin errores.
 - Pendiente: Supabase real, dos consumidores simultáneos y recuperación de lease vencido con procesos reales, adaptadores de red/inferencia y métricas NeuroCNT. No hay worker implementado ni fuentes/modelo LLM de producción habilitados por este cambio. Sin commit, push o despliegue.
+
+### Publicación Git — 2026-09-09
+
+Autorización del responsable: «commit y push documentado».
+
+- Repositorio: `https://github.com/EZK3R3/QTPillo`; rama de entrega y seguimiento: `chore/cierre-base-canonica` → `origin/chore/cierre-base-canonica`.
+- Commit principal: [`0b584c5f8907c8c788e41b0d3935990bd200e783`](https://github.com/EZK3R3/QTPillo/commit/0b584c5f8907c8c788e41b0d3935990bd200e783), `feat: consolidar base canonica e integrar NeuroCNT`. Incluye 134 archivos cambiados: base canónica, NeuroCNT, limpieza, scaffolding y verificación.
+- Push ejecutado: `git push -u origin chore/cierre-base-canonica`. `git ls-remote --heads origin chore/cierre-base-canonica` confirmó el mismo hash que `git rev-parse HEAD`.
+- Verificación previa: `pnpm verify` nuevamente aprobado y `git diff --cached --check` sin errores. Los resultados SQL completos están en [verificacion-base.md](verificacion-base.md). Se excluyeron entornos, caches y archivos personales del asistente; no se detectaron patrones de credenciales privadas en los archivos preparados.
+- Este registro se conserva en un commit documental posterior al principal. Para obtener el cierre exacto: `git log -2 --oneline`; para comprobar sincronización: `git status --short --branch` y `git rev-list --left-right --count HEAD...@{upstream}` (esperado `0 0`).
+- GitHub Actions: el workflow se publicó; su resultado remoto no pudo consultarse con `gh run list` (HTTP 404 con la identidad CLI disponible). No se declara CI remoto aprobado.
+- Sin merge a `main`, PR ni despliegue de Supabase. Para iniciar desarrollo desde esta entrega: `git fetch origin`, `git switch chore/cierre-base-canonica` y `pnpm verify`; crear las siguientes ramas desde esta base.
