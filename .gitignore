@@ -81,3 +81,10 @@ htmlcov/
 
 # Temporales de trabajo de agentes (p. ej. docs/sdd/**/.tmp/)
 **/.tmp/
+
+.opencode/
+.flowtask/
+.temp/
+
+# Graphify outputs and local state
+graphify-out/

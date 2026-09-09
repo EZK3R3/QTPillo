@@ -12,3 +12,4 @@
 *.webp binary
 *.onnx binary
 *.woff2 binary
+graphify-out/graph.json merge=graphify
