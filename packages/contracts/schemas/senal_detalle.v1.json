@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://qtpillo.quipux.com/schemas/senal_detalle.v1.json",
   "title": "senal_detalle.v1",
-  "description": "Contexto estructurado y reproducible de una senal. En la v2 era JSONB libre y por tanto NO era un contrato. additionalProperties=false cierra el dominio: ninguna clave de datos personales puede colarse. El CHECK acota ademas el tamano a 4 KB. La v3c anade confianza, origen_dato, distancia_estacion_km y no_evaluable, adoptados de PixelGuard CA-001.",
+  "description": "Contexto estructurado y reproducible de una senal (antifraude.senales_antifraude.detalle). additionalProperties=false cierra el dominio: ninguna clave de datos personales puede colarse. El CHECK acota ademas el tamano a 4 KB. Incluye confianza de la medicion, origen_dato, distancia_estacion_km y no_evaluable.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -105,7 +105,7 @@
       "type": "number",
       "minimum": 0,
       "maximum": 1,
-      "description": "Cuanto vale la MEDICION que produjo la senal, en 0-1. Es un eje independiente del puntaje: puntaje dice cuanto sospecha la senal, confianza dice cuanto se puede fiar uno del dato con el que sospecha. Open-Meteo consultado a 40 km de la estacion mas cercana no vale lo mismo que a 2 km. Adoptado de PixelGuard CA-001."
+      "description": "Cuanto vale la MEDICION que produjo la senal, en 0-1. Es un eje independiente del puntaje: puntaje dice cuanto sospecha la senal, confianza dice cuanto se puede fiar uno del dato con el que sospecha. Open-Meteo consultado a 40 km de la estacion mas cercana no vale lo mismo que a 2 km."
     },
     "origen_dato": {
       "type": "string",

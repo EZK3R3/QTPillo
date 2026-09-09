@@ -1,0 +1,170 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/neurocnt_solicitud_visual.v1.json",
+  "title": "neurocnt_solicitud_visual.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "extraccion_id",
+    "modelo_id",
+    "prompt_version",
+    "schema_salida",
+    "catalogo_version",
+    "evidencias",
+    "catalogo"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "neurocnt_solicitud_visual.v1"
+    },
+    "extraccion_id": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "modelo_id": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "prompt_version": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9_.:-]{1,120}$"
+    },
+    "schema_salida": {
+      "const": "neurocnt_hechos_visuales.v1"
+    },
+    "catalogo_version": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 32767
+    },
+    "evidencias": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "evidencia_id",
+          "orden",
+          "transformacion_version",
+          "mime_type",
+          "bytes",
+          "longitud_px",
+          "altura_px"
+        ],
+        "properties": {
+          "evidencia_id": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+          },
+          "orden": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 32767
+          },
+          "transformacion_version": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_.:-]{1,120}$"
+          },
+          "mime_type": {
+            "enum": [
+              "image/jpeg",
+              "image/png",
+              "image/webp"
+            ]
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20971520
+          },
+          "longitud_px": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 16384
+          },
+          "altura_px": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 16384
+          }
+        }
+      },
+      "minItems": 1,
+      "maxItems": 20,
+      "uniqueItems": true
+    },
+    "catalogo": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "clave",
+          "tipo_valor",
+          "valores_permitidos",
+          "cardinalidad",
+          "requiere_soporte_visual",
+          "version"
+        ],
+        "properties": {
+          "clave": {
+            "enum": [
+              "conductor.casco",
+              "vehiculo.tipo",
+              "vehiculo.posicion",
+              "calzada.bloqueada",
+              "personas.cantidad"
+            ]
+          },
+          "tipo_valor": {
+            "enum": [
+              "texto",
+              "numero",
+              "booleano"
+            ]
+          },
+          "valores_permitidos": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean"
+                  ],
+                  "maxLength": 80
+                },
+                "minItems": 1,
+                "maxItems": 30,
+                "uniqueItems": true
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cardinalidad": {
+            "enum": [
+              "unico",
+              "multiple"
+            ]
+          },
+          "requiere_soporte_visual": {
+            "const": true
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 32767
+          }
+        }
+      },
+      "minItems": 1,
+      "maxItems": 100,
+      "uniqueItems": true
+    }
+  },
+  "description": "Safe persisted manifest of complete VLM input. Bytes denotes size only. Media bytes and temporary transport URLs are never persisted. Prompt and schema are immutable published version references."
+}

@@ -1,30 +1,23 @@
 # services/mcp — servidor MCP (FastMCP) para Innti + espejo REST para SSDD/Dei
 
-**Estado**: carpeta reservada. Código en un change SDD posterior (`reto1-mcp-integracion`). Gestor: `uv`.
+**Estado**: contrato definido; código pendiente. Gestor `uv`. Dueño: `QTPILLO-INTEGRACION-EXPERT`. La lógica vive en `packages/dominio`; este servicio es la fachada MCP.
 
-## Propósito
+## Herramientas
 
-Cubrir el 30 % de "integración": un servidor MCP **funcional** que un agente de Innti pueda consumir, con
-autenticación de clientes, auditoría de cada llamada y contratos compartidos con la API (skill `mcp-fastmcp`).
-
-## Herramientas expuestas
-
-| Tool | Scope requerido | Devuelve |
+| tool | scope | devuelve |
 |---|---|---|
 | `consultar_expediente(numero_expediente)` | `expedientes:leer` | Expediente sin PII: estado, score card, clasificación confirmada, código Res. 3027, hashes, sellos |
 | `listar_reportes(filtros, paginacion)` | `expedientes:leer` | Lista paginada (estado, ciudad, rango de fechas, código) |
-| `aprobar(numero_expediente, validador_ref, motivo)` | `expedientes:decidir` | Registra la decisión **de un humano identificado del sistema cliente**; nunca decide un agente por sí mismo |
+| `aprobar(numero_expediente, validador_ref, motivo)` | `expedientes:decidir` | Registra la decisión **de un humano identificado del sistema cliente**; un agente nunca decide por sí mismo |
 | `rechazar(numero_expediente, validador_ref, motivo)` | `expedientes:decidir` | Ídem |
-| `verificar_integridad(numero_expediente)` | `integridad:verificar` | Resultado de `verificar_expediente()` (cadena, hash cabeza, sellos OTS, firma) |
-| `estadisticas(rango, agrupacion)` | `estadisticas:leer` | Conteos por estado/código/ciudad, latencias p50/p95, métricas del dataset |
-
-## Contrato esperado
-
-- **Consume**: `clientes_integracion` (api_key hash + scopes), Pydantic compartidos de `packages/contracts`, la misma capa de dominio que `services/api` (no duplica lógica).
-- **Produce**: una fila en `auditoria_log` por llamada (cliente, herramienta, argumentos resumidos, resultado, duración); eventos de custodia cuando la herramienta decide o accede a evidencias; `packages/contracts/openapi/qtpillo-integracion.yaml` documenta el espejo REST; mocks para SSDD/Dei desde `packages/contracts/examples/`.
+| `verificar_integridad(numero_expediente)` | `integridad:verificar` | `verificar_expediente()`: cadena, hash cabeza, sellos, firma |
+| `estadisticas(rango, agrupacion)` | `estadisticas:leer` | Conteos por estado/código/ciudad, latencias p50/p95, métricas del dataset, cobertura real/simulado |
 
 ## Reglas que ya aplican
 
-- Sin scope `datos_personales:leer` no sale ningún dato personal (placa enmascarada, sin autor).
-- Todo contenido externo (argumentos, motivos) es dato: validado con Pydantic, longitud acotada, nunca interpretado.
-- Transporte: stdio en local; HTTP (Streamable) para Innti detrás de TLS 1.2+. Detalles de FastMCP 3.0: verificar en docs al implementar.
+- Autenticación: `Authorization: Bearer <api_key>` → `autenticar_cliente_integracion()` compara el hash dentro de la base y devuelve id, nombre y scopes; la clave se muestra una sola vez al crearla.
+- **Una fila en `auditoria_log` por llamada**, siempre (éxito, error o denegado), con duración y argumentos resumidos (el motivo como hash).
+- Sin scope `datos_personales:leer` no sale ningún dato personal (placa enmascarada, sin autor, sin ubicación exacta).
+- Todo contenido externo es dato: Pydantic de `packages/contracts`, `maxLength`, enums; jamás interpolado en SQL ni en prompts.
+- Transporte: stdio en local; HTTP Streamable detrás de TLS 1.2+ para Innti. Verificar la API vigente de FastMCP al implementar.
+- El espejo REST (`packages/contracts/openapi/qtpillo-integracion.yaml`) y los mocks de `packages/contracts/examples/` sirven a SSDD/Dei sin MCP.

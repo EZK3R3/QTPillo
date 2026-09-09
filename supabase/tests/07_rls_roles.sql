@@ -1,182 +1,425 @@
 -- =============================================================================
 -- QTPillo · test 07 · Row Level Security por rol
--- Cubre C01-E1, C01-E2, C01-E3, C09-E3, C14-E1, C15-E1, C15-E2 · valida el lote 06
+-- Garantia (deny-by-default en las 49 tablas): el ciudadano ve solo lo suyo y NUNCA el
+-- score ni su desglose; la sesion anonima ve menos que la cuenta real (ni configuracion ni
+-- perfiles) pero si limites_captura(); anon solo catalogos; el validador ve el backoffice
+-- pero no lo administrativo; el worker opera por politicas explicitas y NUNCA decide.
 -- =============================================================================
 begin;
 select * from no_plan();
 
--- Tres identidades: dos ciudadanos (para probar el aislamiento entre pares), un validador.
 insert into auth.users (instance_id, id, aud, role, email, created_at, updated_at)
 values
- ('00000000-0000-0000-0000-000000000000','97000000-0000-4000-8000-000000000001','authenticated','authenticated','c1@t07.test',now(),now()),
- ('00000000-0000-0000-0000-000000000000','97000000-0000-4000-8000-000000000002','authenticated','authenticated','c2@t07.test',now(),now()),
- ('00000000-0000-0000-0000-000000000000','97000000-0000-4000-8000-000000000003','authenticated','authenticated','v1@t07.test',now(),now())
+ ('00000000-0000-0000-0000-000000000000','07000000-0000-4000-8000-000000000001','authenticated','authenticated','c1@t07.test',now(),now()),
+ ('00000000-0000-0000-0000-000000000000','07000000-0000-4000-8000-000000000002','authenticated','authenticated','c2@t07.test',now(),now()),
+ ('00000000-0000-0000-0000-000000000000','07000000-0000-4000-8000-000000000003','authenticated','authenticated','v1@t07.test',now(),now())
 on conflict (id) do nothing;
 
--- C01-E1: el perfil lo crea el TRIGGER, no la aplicación.
 select is(
-  (select rol from public.perfiles where id = '97000000-0000-4000-8000-000000000001'),
+  (select rol from public.perfiles where id = '07000000-0000-4000-8000-000000000001'),
   'ciudadano'::public.rol_usuario,
-  'el trigger de auth.users creo el perfil con rol ciudadano (C01-E1)');
+  'el trigger de auth.users creo el perfil con rol ciudadano');
+update public.perfiles set rol = 'validador' where id = '07000000-0000-4000-8000-000000000003';
 
-update public.perfiles set rol = 'validador' where id = '97000000-0000-4000-8000-000000000003';
+-- Helper: reporte + evidencia + corrida completa (senales, score por evidencia, score
+-- oficial) con puntaje uniforme p_puntaje. Devuelve el id del analisis.
+-- Test-only projection of actual persisted measurements into score_card.v3.
+create or replace function pg_temp.card_evidencias(p_analisis uuid) returns jsonb
+language sql as $card$
+ select jsonb_agg(jsonb_build_object(
+ 'evidencia_id', e.evidencia_id, 'orden', f.orden, 'score', e.score,
+ 'score_bruto', e.score_bruto, 'decision_umbral', e.decision_umbral,
+ 'probabilidad_plagio', e.probabilidad_plagio, 'senales_evaluadas', e.senales_evaluadas,
+ 'confianza_media', e.confianza_media, 'vetos', e.vetos_aplicados, 'omitidas', e.senales_omitidas,
+ 'senales', (select jsonb_agg(jsonb_build_object(
+ 'clave', s.clave, 'familia', s.familia, 'estado_evaluacion', s.estado_evaluacion,
+ 'motivo_omision', s.motivo_omision, 'valor', s.valor, 'valor_bool', s.valor_bool,
+ 'puntaje', s.puntaje, 'confianza', s.confianza, 'peso_nominal', s.peso_nominal,
+ 'peso', s.peso, 'contribucion', s.contribucion, 'penalizacion', s.penalizacion,
+ 'umbral_aplicado', s.umbral_aplicado, 'modelo_id', s.modelo_id,
+ 'explicacion', s.explicacion, 'evidencia_salida_id', s.evidencia_salida_id) order by s.clave)
+ from antifraude.senales_antifraude s where s.analisis_id=p_analisis and s.evidencia_id=e.evidencia_id)
+ ) order by f.orden)
+ from antifraude.scores_evidencia e join public.evidencias f on f.id=e.evidencia_id
+ where e.analisis_id=p_analisis
+$card$;
 
--- Un reporte de cada ciudadano.
+create or replace function pg_temp.corrida_completa(
+  p_reporte uuid, p_autor uuid, p_evidencia uuid, p_puntaje numeric, p_real boolean default false)
+returns uuid
+language plpgsql as $$
+declare
+  v_ana    uuid;
+  v_perfil uuid;
+  v_bajo   numeric;
+  v_alto   numeric;
+  v_banda  public.decision_umbral;
+  v_plagio numeric;
+  v_sha    text := repeat(replace(p_evidencia::text, '-', ''), 2);
+begin
+  insert into public.reportes (id, autor_id, ubicacion, aviso_legal_id, consentimiento_hash)
+  values (p_reporte, p_autor,
+    extensions.st_setsrid(extensions.st_makepoint(-75.5812, 6.2442), 4326)::extensions.geography,
+    (select id from public.avisos_legales where vigente_hasta is null),
+    (select sha256 from public.avisos_legales where vigente_hasta is null));
+  insert into public.evidencias (id, reporte_id, tipo, orden, bucket, ruta_storage, mime,
+                                 tamano_bytes, sha256_servidor, hash_cliente)
+  values (p_evidencia, p_reporte, 'original', 1, 'evidencias-originales',
+          p_autor::text || '/' || p_reporte::text || '/' || p_evidencia::text || '.jpg',
+          'image/jpeg', 500000, v_sha, v_sha);
+  insert into public.analisis (reporte_id, version, origen_dato)
+  values (p_reporte, 1, case when p_real then 'real' else 'simulado' end::public.origen_dato)
+  returning id into v_ana;
+  update public.analisis set estado = 'en_proceso', worker_id = 'w-test' where id = v_ana;
+  select a.perfil_ejecucion_id into v_perfil from public.analisis a where a.id = v_ana;
+  select (cb.valor ->> 'umbral_bajo')::numeric, (cb.valor ->> 'umbral_alto')::numeric
+    into v_bajo, v_alto
+    from antifraude.perfiles_ejecucion p
+    join public.configuraciones cb on cb.id = p.configuracion_bandas_id
+   where p.id = v_perfil;
+  insert into antifraude.senales_antifraude
+    (analisis_id, evidencia_id, familia, clave, valor, valor_bool, puntaje, confianza,
+     peso_nominal, peso, modelo_id, explicacion)
+  values
+    (v_ana, p_evidencia, 'ia_generada',  'ia_generada_prob',   0.30, null, p_puntaje, 0.90, 0.2200, 0.25,
+       (select id from public.modelos_ia where clave = 'detector-ia-siglip-dinov2'), 'ia'),
+    (v_ana, p_evidencia, 'recaptura',    'moire_fft',          0.20, null, p_puntaje, 0.90, 0.1800, 0.20,
+       (select id from public.modelos_ia where clave = 'recaptura-fft-gb'), 'moire'),
+    (v_ana, p_evidencia, 'hash_cliente', 'hash_coincide',      null, true, p_puntaje, 1.00, 0.0600, 0.10, null, 'hash'),
+    (v_ana, p_evidencia, 'duplicado',    'embedding_near_dup', 0.50, null, p_puntaje, 0.90, 0.0780, 0.15,
+       (select id from public.modelos_ia where clave = 'embedding-dinov2-base'), 'dup'),
+    (v_ana, p_evidencia, 'duplicado',    'phash_dup',          20,   null, p_puntaje, 0.90, 0.0520, 0.10,
+       (select id from public.modelos_ia where clave = 'hash-phash-imagehash'), 'phash'),
+    (v_ana, p_evidencia, 'gps_hora',     'gps_en_ciudad',      null, true, p_puntaje, 1.00, 0.0385, 0.20, null, 'gps');
+  v_banda  := antifraude.banda_score(p_puntaje, v_bajo, v_alto);
+  v_plagio := round((100 - p_puntaje) / 100, 4);
+  insert into antifraude.scores_evidencia
+    (analisis_id, evidencia_id, score_bruto, score, decision_umbral, probabilidad_plagio,
+     senales_evaluadas, confianza_media)
+  values (v_ana, p_evidencia, p_puntaje, p_puntaje, v_banda, v_plagio, 6, 0.930);
+  insert into antifraude.scores
+    (analisis_id, reporte_id, perfil_ejecucion_id, score_bruto, score, umbral_bajo, umbral_alto,
+     decision_umbral, revision_sugerida, evidencia_determinante_id, probabilidad_plagio,
+     agregacion, score_card)
+  values (v_ana, p_reporte, v_perfil, p_puntaje, p_puntaje, v_bajo, v_alto, v_banda, false,
+          p_evidencia, v_plagio,
+          jsonb_build_object('metodo', 'minimo_con_consenso', 'promedio', p_puntaje,
+                             'divergencia', 0, 'revision_sugerida', false,
+                             'evidencia_determinante_id', p_evidencia::text),
+          jsonb_build_object('version', 3, 'score', p_puntaje, 'score_bruto', p_puntaje,
+                             'decision_umbral', v_banda, 'perfil_id', v_perfil::text,
+                             'calibrado', false, 'umbral_bajo', v_bajo, 'umbral_alto', v_alto,
+                             'perfil_clave', (select clave from antifraude.perfiles_ejecucion where id=v_perfil),
+                             'probabilidad_plagio', v_plagio, 'probabilidad_fraude', null,
+                             'revision_sugerida', false, 'evidencia_determinante_id', p_evidencia,
+                             'senales_evaluadas', 6, 'senales_catalogo', 17,
+                             'evidencias', pg_temp.card_evidencias(v_ana),
+                             'agregacion', jsonb_build_object('metodo', 'minimo_con_consenso',
+                               'promedio', p_puntaje, 'divergencia', 0, 'revision_sugerida', false,
+                               'evidencia_determinante_id', p_evidencia),
+                             'vetos', '[]'::jsonb, 'omitidas', '[]'::jsonb));
+  update public.analisis set estado = 'completado' where id = v_ana;
+  return v_ana;
+end $$;
+
+-- El ciudadano 1 tiene un reporte con corrida completa (score y senales existen); el 2, uno plano.
+select pg_temp.corrida_completa('07000000-0000-4000-8000-0000000000a1',
+  '07000000-0000-4000-8000-000000000001', '07000000-0000-4000-8000-0000000000e1', 55);
 insert into public.reportes (id, autor_id, ubicacion, aviso_legal_id, consentimiento_hash)
-select v.rid, v.uid,
-  extensions.st_setsrid(extensions.st_makepoint(-75.5812, 6.2442), 4326)::extensions.geography,
-  (select id from public.avisos_legales where vigente_hasta is null),
-  (select sha256 from public.avisos_legales where vigente_hasta is null)
-from (values
-  ('97000000-0000-4000-8000-0000000000a1'::uuid,'97000000-0000-4000-8000-000000000001'::uuid),
-  ('97000000-0000-4000-8000-0000000000a2'::uuid,'97000000-0000-4000-8000-000000000002'::uuid)
-) as v(rid, uid);
+values ('07000000-0000-4000-8000-0000000000a2', '07000000-0000-4000-8000-000000000002',
+        extensions.st_setsrid(extensions.st_makepoint(-75.5812, 6.2442), 4326)::extensions.geography,
+        (select id from public.avisos_legales where vigente_hasta is null),
+        (select sha256 from public.avisos_legales where vigente_hasta is null));
 
-insert into public.analisis (id, reporte_id, version)
-values ('97000000-0000-4000-8000-0000000000b1','97000000-0000-4000-8000-0000000000a1',1);
-
-insert into public.scores (analisis_id, reporte_id, configuracion_pesos_id,
-  configuracion_umbrales_id, configuracion_senales_id, score_bruto, score,
-  umbral_bajo, umbral_alto, decision_umbral, score_card)
-select '97000000-0000-4000-8000-0000000000b1','97000000-0000-4000-8000-0000000000a1',
-  (select id from public.configuraciones where clave='pesos_senales'    and vigente_hasta is null),
-  (select id from public.configuraciones where clave='umbrales_score'   and vigente_hasta is null),
-  (select id from public.configuraciones where clave='umbrales_senales' and vigente_hasta is null),
-  55.00, 55.00, 40, 70, 'revisar',
-  '{"version":2,"score":55,"score_bruto":55,"decision_umbral":"revisar","senales":[]}'::jsonb;
+-- ── RLS habilitada en las 49 tablas y 189 politicas ─────────────────────────
+select is(
+  (select count(*)::int from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname in ('public','antifraude') and c.relkind = 'r' and not c.relrowsecurity), 0,
+  'no queda ninguna tabla de public ni antifraude sin RLS habilitada');
+select is(
+  (select count(*)::int from pg_policies where schemaname in ('public','antifraude')), 189,
+  'hay exactamente 189 politicas: una celda vacia de la matriz es una denegacion, no un olvido');
 
 -- ---------------------------------------------------------------------------
--- Ciudadano 1: solo lo suyo
+-- Ciudadano 1: solo lo suyo, y nunca el score
 -- ---------------------------------------------------------------------------
 set local role authenticated;
-set local request.jwt.claims to '{"sub":"97000000-0000-4000-8000-000000000001","role":"authenticated"}';
+set local request.jwt.claims to '{"sub":"07000000-0000-4000-8000-000000000001","role":"authenticated"}';
 
-select is((select count(*)::int from public.reportes), 1,
-  'el ciudadano ve exactamente 1 reporte: el suyo');
-select is((select count(*)::int from public.reportes
-            where id = '97000000-0000-4000-8000-0000000000a2'), 0,
+select is((select count(*)::int from public.reportes), 1, 'el ciudadano ve exactamente 1 reporte: el suyo');
+select is((select count(*)::int from public.reportes where id = '07000000-0000-4000-8000-0000000000a2'), 0,
   'el reporte del otro ciudadano es INVISIBLE, no «prohibido»: RLS filtra filas');
+select is((select count(*)::int from public.evidencias), 1, 've su evidencia');
+select is((select count(*)::int from public.analisis), 1, 've el estado de su corrida');
+select is((select count(*)::int from public.custodia_eventos),
+  (select count(*)::int from public.custodia_eventos where reporte_id = '07000000-0000-4000-8000-0000000000a1'),
+  've la cadena de su reporte y solo la suya');
 
--- D12 / INC-06 / INC-47: el score no se le muestra al autor NI por tabla NI por vista.
-select is((select count(*)::int from public.scores), 0,
-  'el autor NO lee scores: darle un marcador numerico le permitiria calibrar '
-  'falsificaciones por ensayo y error, que es el ataque que el ensemble existe para frenar');
-select is((select count(*)::int from public.senales_antifraude), 0,
-  'el autor tampoco lee senales_antifraude: la suma de contribucion ES el score, asi que '
-  'exponerla anulaba en la practica la decision de no mostrarselo (INC-47)');
+select is((select count(*)::int from antifraude.scores), 0,
+  'el autor NO lee antifraude.scores: un marcador numerico le permitiria calibrar falsificaciones por ensayo y error');
+select is((select count(*)::int from antifraude.scores_evidencia), 0,
+  'ni antifraude.scores_evidencia');
+select is((select count(*)::int from antifraude.senales_antifraude), 0,
+  'ni antifraude.senales_antifraude: la suma de contribucion ES el score');
+select is((select count(*)::int from antifraude.evidencia_embeddings), 0,
+  'ni los vectores: son la superficie de ataque de la busqueda de duplicados');
+select is((select count(*)::int from public.analisis_etapas), 0,
+  'el ciudadano no ve la telemetria del pipeline');
+select is((select count(*)::int from antifraude.calibraciones), 0,
+  'ni las calibraciones');
+select is((select count(*)::int from public.clientes_integracion), 0,
+  'clientes_integracion es invisible para el ciudadano');
+select is((select count(*)::int from public.perfiles), 1, 've solo su propio perfil');
 
--- C14-E1: su única superficie es v_mis_reportes.
-select is((select count(*)::int from public.v_mis_reportes), 1,
-  'v_mis_reportes le devuelve su reporte (C14-E1)');
+-- Su unica superficie sobre el expediente: v_mis_reportes.
+select is((select count(*)::int from public.v_mis_reportes), 1, 'v_mis_reportes le devuelve su reporte');
 select ok(not exists (
     select 1 from information_schema.columns
-     where table_schema='public' and table_name='v_mis_reportes' and column_name='score'),
-  'v_mis_reportes NO expone la columna score (D12)');
+     where table_schema = 'public' and table_name = 'v_mis_reportes' and column_name like '%score%'),
+  'v_mis_reportes NO expone ninguna columna de score');
 select is(
   (select count(*)::int from information_schema.columns
-    where table_schema='public' and table_name='v_mis_reportes'), 10,
+    where table_schema = 'public' and table_name = 'v_mis_reportes'), 10,
   'v_mis_reportes tiene exactamente 10 columnas: es la superficie completa del ciudadano');
+select is((select estado from public.v_mis_reportes), 'en_revision'::public.estado_reporte,
+  'su retroalimentacion es el ESTADO, no un numero');
 
--- C01-E2: nadie se auto-promueve.
+-- Nadie se auto-promueve; el alias si es suyo, el ajeno no.
+select throws_like(
+  $$update public.perfiles set rol = 'administrador' where id = '07000000-0000-4000-8000-000000000001'$$,
+  '%rol_no_autorizado%', 'el ciudadano no puede auto-promoverse a administrador');
+select lives_ok(
+  $$update public.perfiles set alias = 'yo' where id = '07000000-0000-4000-8000-000000000001'$$,
+  'si puede cambiar su alias');
+select lives_ok(
+  $$update public.perfiles set alias = 'hack' where id = '07000000-0000-4000-8000-000000000002'$$,
+  'un UPDATE sobre el perfil ajeno NO lanza error (RLS filtra filas)...');
+
+-- Sin INSERT directo en la cadena ni en los resultados del motor.
 select throws_ok(
-  $$update public.perfiles set rol = 'administrador'
-     where id = '97000000-0000-4000-8000-000000000001'$$,
-  null, 'el ciudadano no puede auto-promoverse a administrador (C01-E2)');
+  $$insert into public.custodia_eventos (reporte_id, accion, actor_tipo)
+    values ('07000000-0000-4000-8000-0000000000a1', 'estado_cambiado', 'ciudadano')$$,
+  '42501', null, 'el ciudadano no inserta en custodia_eventos: solo por funciones SECURITY DEFINER');
+select throws_ok(
+  $$insert into antifraude.scores (analisis_id, reporte_id, perfil_ejecucion_id, score_bruto, score,
+      umbral_bajo, umbral_alto, decision_umbral, agregacion, score_card)
+    values (gen_random_uuid(), '07000000-0000-4000-8000-0000000000a1', gen_random_uuid(),
+            99, 99, 40, 70, 'aceptar', '{}', '{}')$$,
+  '42501', null, 'el ciudadano no inserta scores');
+select throws_ok(
+  $$delete from public.reportes where id = '07000000-0000-4000-8000-0000000000a1'$$,
+  '42501', null, 'nadie borra reportes: no hay DELETE para ningun rol');
 
--- Telemetría interna y vectores: invisibles.
-select is((select count(*)::int from public.analisis_etapas), 0,
-  'el ciudadano no ve la telemetria del pipeline (L07)');
-select is((select count(*)::int from public.evidencia_embeddings), 0,
-  'el ciudadano no ve los vectores: son la superficie de ataque de la busqueda de duplicados');
-select is((select count(*)::int from public.clientes_integracion), 0,
-  'clientes_integracion es invisible para el ciudadano (C15-E1)');
-
--- Catálogos: sí.
+-- Catalogos y configuracion: una cuenta real si.
 select ok((select count(*) from public.infracciones) > 0,
-  'los catalogos normativos si son legibles: el debido proceso llega hasta el ciudadano');
-select ok((select count(*) from public.senales_catalogo) > 0,
-  'senales_catalogo es publico: QUE se mide es parte de la explicabilidad (L15/L16)');
-select ok((select count(*) from public.configuraciones) > 0,
-  'una cuenta REAL si ve la configuracion');
+  'los catalogos normativos son legibles: el debido proceso llega hasta el ciudadano');
+select is((select count(*)::int from antifraude.senales_catalogo), 17,
+  'senales_catalogo es publico: QUE se mide es parte de la explicabilidad');
+select ok((select count(*) from public.configuraciones) > 0, 'una cuenta REAL si ve configuraciones');
+select is((select count(*)::int from antifraude.perfil_vigente()), 1,
+  'una cuenta real puede leer el perfil vigente');
+reset role; set local request.jwt.claims to '';
 
-reset role;
+select is((select alias from public.perfiles where id = '07000000-0000-4000-8000-000000000002'), null,
+  '...y el alias ajeno sigue intacto: el UPDATE no alcanzo ninguna fila');
 
 -- ---------------------------------------------------------------------------
--- C01-E3: la sesión ANÓNIMA de Auth ve menos que una cuenta real
+-- Sesion ANONIMA de Auth: ve menos que una cuenta real
 -- ---------------------------------------------------------------------------
 set local role authenticated;
 set local request.jwt.claims to
-  '{"sub":"97000000-0000-4000-8000-000000000001","role":"authenticated","is_anonymous":true}';
+  '{"sub":"07000000-0000-4000-8000-000000000001","role":"authenticated","is_anonymous":true}';
 
 select is((select count(*)::int from public.configuraciones), 0,
-  'una sesion ANONIMA no ve pesos ni umbrales: son informacion sensible frente al fraude '
-  '(L23, C01-E3)');
-select is((select count(*)::int from public.politicas_retencion), 0,
-  'ni las politicas de retencion');
+  'una sesion ANONIMA no ve pesos ni umbrales: son informacion sensible frente al fraude');
+select is((select count(*)::int from public.politicas_retencion), 0, 'ni las politicas de retencion');
+select is((select count(*)::int from antifraude.perfiles_ejecucion), 0, 'ni los perfiles de ejecucion');
+select is((select count(*)::int from antifraude.perfil_modelos), 0, 'ni sus modelos');
+select is((select count(*)::int from antifraude.perfil_vigente()), 0,
+  'perfil_vigente() devuelve 0 filas a una sesion anonima: es la guarda de la funcion');
+select ok(public.limites_captura() is not null, 'pero SI lee limites_captura(): es el contrato PWA <-> bucket');
+select is(public.limites_captura() ->> 'max_fotos', '3', 'limites_captura declara 3 fotos');
 select is((select count(*)::int from public.reportes), 1,
-  'pero SI ve sus propios reportes: autor_id = auth.uid() vale igual para una sesion anonima');
+  'y SI ve sus propios reportes: autor_id = auth.uid() vale igual para una sesion anonima');
 select throws_ok(
   $$insert into public.auditoria_log (actor_tipo, actor_id, accion)
-    values ('ciudadano','97000000-0000-4000-8000-000000000001','test.anonimo')$$,
-  null, 'una sesion anonima no puede escribir en el log de auditoria (C01-E3)');
-
-reset role;
+    values ('ciudadano', '07000000-0000-4000-8000-000000000001', 'test.anonimo')$$,
+  '42501', null, 'una sesion anonima no puede escribir en el log de auditoria');
+reset role; set local request.jwt.claims to '';
 
 -- ---------------------------------------------------------------------------
--- Validador: ve todo el backoffice, pero no lo administrativo
+-- Validador: todo el backoffice, nada de lo administrativo
 -- ---------------------------------------------------------------------------
 set local role authenticated;
-set local request.jwt.claims to '{"sub":"97000000-0000-4000-8000-000000000003","role":"authenticated"}';
+set local request.jwt.claims to '{"sub":"07000000-0000-4000-8000-000000000003","role":"authenticated"}';
 
-select is((select count(*)::int from public.reportes), 2,
-  'el validador ve los dos reportes');
-select is((select count(*)::int from public.scores), 1,
-  'el validador SI lee el score: el score card explicable es su herramienta de decision (L15)');
-select ok((select count(*) from public.senales_antifraude) >= 0,
-  'y el desglose por senal');
+select is((select count(*)::int from public.reportes
+            where id in ('07000000-0000-4000-8000-0000000000a1','07000000-0000-4000-8000-0000000000a2')), 2,
+  'el validador ve los reportes de ambos ciudadanos');
+select is((select count(*)::int from antifraude.scores), 1,
+  'el validador SI lee el score: el score card explicable es su herramienta de decision');
+select is((select count(*)::int from antifraude.scores_evidencia), 1, 'y el score por evidencia');
+select is((select count(*)::int from antifraude.senales_antifraude), 6, 'y el desglose por senal');
+select ok((select count(*) from public.custodia_eventos) > 3, 'y las cadenas de custodia');
+select lives_ok($$select count(*) from public.v_trazabilidad$$, 'y la linea de tiempo unificada');
+select lives_ok($$select count(*) from antifraude.calibraciones$$,
+  'tiene lectura sobre calibraciones para explicar de donde sale un umbral');
+select lives_ok($$select count(*) from public.dataset_muestras$$, 'y sobre el dataset');
 select is((select count(*)::int from public.clientes_integracion), 0,
-  'clientes_integracion es invisible incluso para el validador (C15-E2)');
-select is((select count(*)::int from public.calibraciones), 0,
-  'sin calibraciones cargadas la tabla esta vacia, pero el validador tiene lectura para '
-  'poder explicar de donde sale un umbral');
-
-reset role;
+  'clientes_integracion es invisible incluso para el validador');
+select is((select count(*)::int from public.auditoria_log where reporte_id is null), 0,
+  'el validador no ve el log administrativo (filas sin reporte_id)');
+select throws_ok(
+  $$update public.reportes set estado = 'aprobado' where id = '07000000-0000-4000-8000-0000000000a1'$$,
+  '42501', null, 'el validador no escribe reportes: decide insertando en decisiones');
+select throws_ok(
+  $$insert into antifraude.senales_antifraude (analisis_id, evidencia_id, familia, clave, puntaje,
+      peso_nominal, peso, explicacion)
+    values (gen_random_uuid(), gen_random_uuid(), 'captura', 'captura_en_vivo', 100, 0, 0, 'x')$$,
+  '42501', null, 'el validador no escribe senales: append-only para todo rol de cliente');
+reset role; set local request.jwt.claims to '';
 
 -- ---------------------------------------------------------------------------
--- anon: solo los catálogos públicos y la verificación
+-- anon: solo catalogos publicos y las dos funciones de verificacion
 -- ---------------------------------------------------------------------------
 set local role anon;
-select is((select count(*)::int from public.reportes), 0, 'anon no ve ningun reporte');
-select ok((select count(*) from public.infracciones) > 0, 'anon si ve el catalogo de infracciones');
-select ok((select count(*) from public.claves_firma) >= 0,
+select is((select count(*)::int from antifraude.senales_catalogo), 17,
+  'anon lee antifraude.senales_catalogo: que se mide es publico');
+select ok((select count(*) from public.infracciones) > 0, 'anon ve el catalogo de infracciones');
+select ok((select count(*) from public.avisos_legales) > 0, 'anon ve el aviso legal: tiene que poder leerlo antes de aceptarlo');
+select lives_ok($$select count(*) from public.claves_firma$$,
   'anon ve claves_firma: sin la clave publica, la verificacion por terceros seria imposible');
-select is((select count(*)::int from public.configuraciones), 0,
-  'anon no ve la configuracion');
-select is((select count(*)::int from public.custodia_eventos), 0,
+select throws_ok($$select count(*) from public.reportes$$, '42501', null,
+  'anon no tiene ni SELECT sobre reportes');
+select throws_ok($$select count(*) from public.configuraciones$$, '42501', null,
+  'anon NO lee configuraciones (sin GRANT)');
+select throws_ok($$select count(*) from antifraude.perfiles_ejecucion$$, '42501', null,
+  'anon NO lee perfiles_ejecucion: cuanto pesa cada senal no es publico');
+select throws_ok($$select count(*) from public.custodia_eventos$$, '42501', null,
   'anon no lee la cadena directamente: llega a ella solo por verificar_expediente()');
-reset role;
+select throws_ok($$select * from antifraude.perfil_vigente()$$, '42501', null,
+  'anon no ejecuta perfil_vigente()');
+select throws_ok($$select public.config_vigente('pipeline')$$, '42501', null,
+  'anon no ejecuta config_vigente()');
+select ok(public.limites_captura() is not null, 'anon SI ejecuta limites_captura()');
+select lives_ok($$select * from public.verificar_cadena(gen_random_uuid())$$,
+  'anon SI ejecuta verificar_cadena()');
+reset role; set local request.jwt.claims to '';
 
 -- ---------------------------------------------------------------------------
--- Sin DELETE en el núcleo, para ningún rol
+-- Worker: opera por politicas explicitas y NUNCA decide
 -- ---------------------------------------------------------------------------
+set local role qtpillo_worker;
+select ok((select count(*) from public.reportes) >= 2, 'el worker lee todos los reportes');
+select ok((select count(*) from antifraude.scores) >= 1, 'y los scores');
+select ok((select count(*) from public.configuraciones) > 0, 'y la configuracion');
+select is((select count(*)::int from antifraude.perfil_vigente()), 1, 'y el perfil vigente');
+select throws_ok(
+  $$insert into public.decisiones (reporte_id, validador_id, accion, motivo, categoria_motivo)
+    values ('07000000-0000-4000-8000-0000000000a1', '07000000-0000-4000-8000-000000000003',
+            'devolver', 'la IA quiere devolver este caso', 'datos_incompletos')$$,
+  '42501', null, 'el worker NO puede insertar en decisiones: ninguna IA decide');
+select throws_ok($$select count(*) from public.decisiones$$, '42501', null,
+  'ni siquiera las lee');
+select throws_ok($$select count(*) from public.perfiles$$, '42501', null,
+  'el worker no lee perfiles: usa app_rol() cuando lo necesita');
+select throws_ok($$select count(*) from antifraude.calibraciones$$, '42501', null,
+  'el worker no lee calibraciones: solo aplica el perfil vigente');
+select throws_ok($$select count(*) from public.clientes_integracion$$, '42501', null,
+  'el worker jamas lee api_key_hash: compara dentro de autenticar_cliente_integracion()');
+select throws_ok($$delete from public.reportes where true$$, '42501', null, 'el worker no borra reportes');
+select throws_ok($$update public.custodia_eventos set firma = null where true$$, '42501', null,
+  'el worker no actualiza la cadena');
+select throws_ok($$select public.recuperar_analisis_colgados()$$, '42501', null,
+  'recuperar_analisis_colgados es solo de pg_cron');
+select throws_ok($$select public.ejecutar_retencion(true)$$, '42501', null,
+  'ejecutar_retencion es solo de pg_cron');
+select throws_ok($$select public.vault_secreto('supabase_url')$$, '42501', null,
+  'vault_secreto es solo de postgres');
+reset role; set local request.jwt.claims to '';
+
+-- ---------------------------------------------------------------------------
+-- qtpillo_api: lee el expediente sin usuario detras, nunca lo escribe ni decide
+-- ---------------------------------------------------------------------------
+set local role qtpillo_api;
+select ok((select count(*) from public.reportes) >= 2, 'qtpillo_api lee todos los reportes');
+select ok((select count(*) from antifraude.scores) >= 1, 'y los scores oficiales');
+select ok((select count(*) from public.custodia_eventos) > 3, 'y las cadenas');
+select ok((select count(*) from public.perfiles) >= 3, 'y los perfiles (para resolver roles al auditar)');
+select lives_ok($$select count(*) from public.v_trazabilidad$$, 'y las vistas de metricas y trazabilidad');
+select lives_ok(
+  $$insert into public.auditoria_log (actor_tipo, accion, resultado) values ('integracion', 'mcp.listar_reportes', 'ok')$$,
+  'su unica escritura es auditoria_log: cada llamada de integracion queda registrada');
+select throws_ok(
+  $$insert into public.decisiones (reporte_id, validador_id, accion, motivo, categoria_motivo)
+    values ('07000000-0000-4000-8000-0000000000a1', '07000000-0000-4000-8000-000000000003',
+            'devolver', 'la API quiere devolver este caso', 'datos_incompletos')$$,
+  '42501', null, 'qtpillo_api NO puede insertar en decisiones: decidir exige el JWT de una persona');
+select throws_ok(
+  $$insert into public.reportes (id, autor_id, ubicacion, aviso_legal_id, consentimiento_hash)
+    values (gen_random_uuid(), '07000000-0000-4000-8000-000000000001',
+            extensions.st_setsrid(extensions.st_makepoint(-75.5812, 6.2442), 4326)::extensions.geography,
+            (select id from public.avisos_legales where vigente_hasta is null),
+            (select sha256 from public.avisos_legales where vigente_hasta is null))$$,
+  '42501', null, 'ni insertar reportes: la ingesta va con el JWT del ciudadano');
+select throws_ok(
+  $$update public.reportes set estado = 'aprobado' where id = '07000000-0000-4000-8000-0000000000a1'$$,
+  '42501', null, 'ni actualizar reportes');
+select throws_ok($$select count(*) from public.configuraciones$$, '42501', null,
+  'ni leer configuraciones: pesos y umbrales no son cosa de la API');
+select throws_ok($$select * from antifraude.perfil_vigente()$$, '42501', null,
+  'ni ejecutar perfil_vigente()');
+select throws_ok($$select count(*) from public.clientes_integracion$$, '42501', null,
+  'ni leer clientes_integracion: autentica por autenticar_cliente_integracion()');
+select lives_ok($$select * from public.autenticar_cliente_integracion('clave-inexistente')$$,
+  'si ejecuta autenticar_cliente_integracion(), que devuelve 0 filas ante una clave invalida');
+reset role; set local request.jwt.claims to '';
+
+-- ---------------------------------------------------------------------------
+-- La lista exacta de politicas en las tablas clave
+-- ---------------------------------------------------------------------------
+select policies_are('public', 'reportes',
+  array['reportes_select_propio','reportes_select_backoffice','reportes_select_worker',
+        'reportes_select_api','reportes_insert_propio','reportes_update_worker'],
+  'reportes: 4 SELECT, 1 INSERT (propio), 1 UPDATE (worker), sin DELETE');
+select policies_are('public', 'decisiones',
+  array['decisiones_select_propio','decisiones_select_backoffice','decisiones_select_api',
+        'decisiones_insert_validador'],
+  'decisiones: solo lectura + INSERT de validador; el worker no aparece');
+select policies_are('antifraude', 'scores',
+  array['scores_select_backoffice','scores_select_worker','scores_select_api','scores_insert_worker'],
+  'antifraude.scores: backoffice, worker y api leen, solo el worker inserta, nadie actualiza');
+select policies_are('public', 'custodia_eventos',
+  array['custodia_eventos_select_propio','custodia_eventos_select_backoffice',
+        'custodia_eventos_select_worker','custodia_eventos_select_api','custodia_eventos_insert_worker'],
+  'custodia_eventos: sin UPDATE ni DELETE para nadie');
+select policies_are('public', 'configuraciones',
+  array['configuraciones_select_cuenta','configuraciones_insert_admin','configuraciones_update_admin'],
+  'configuraciones: lectura solo para cuentas reales, escritura solo administrador');
+
+-- Sin DELETE en el nucleo, para ningun rol.
 select is(
   (select count(*)::int from pg_policies
-    where schemaname='public' and cmd='DELETE'
-      and tablename in ('reportes','evidencias','custodia_eventos','decisiones','scores',
-                        'senales_antifraude','clasificaciones','auditoria_log')), 0,
-  'NINGUNA tabla del nucleo tiene politica DELETE: el olvido se implementa con purgado_en '
-  'y anonimizacion, nunca borrando filas');
-
+    where schemaname in ('public','antifraude') and cmd = 'DELETE'), 1,
+  'existe UNA sola politica DELETE en todo el modelo');
+select is(
+  (select tablename from pg_policies where schemaname in ('public','antifraude') and cmd = 'DELETE'),
+  'dataset_muestras',
+  'y es la de dataset_muestras: material de evaluacion, no expediente');
 select is(
   (select count(*)::int from pg_policies
-    where schemaname='public' and cmd='DELETE' and tablename='dataset_muestras'), 1,
-  'dataset_muestras es la UNICA con DELETE: es material de evaluacion, no expediente');
-
--- RLS habilitada en las 32 tablas.
+    where schemaname = 'public' and tablename = 'decisiones' and 'qtpillo_worker' = any(roles)), 0,
+  'el rol del worker NO tiene ninguna politica sobre decisiones');
 select is(
-  (select count(*)::int from pg_class c join pg_namespace n on n.oid=c.relnamespace
-    where n.nspname='public' and c.relkind='r' and not c.relrowsecurity), 0,
-  'no queda ninguna tabla de public sin RLS habilitada (P7)');
+  (select count(*)::int from pg_policies
+    where schemaname in ('public','antifraude') and 'qtpillo_api' = any(roles)
+      and cmd <> 'SELECT' and not (tablename = 'auditoria_log' and cmd = 'INSERT')), 0,
+  'qtpillo_api solo tiene politicas SELECT (mas el INSERT de auditoria_log)');
+select is(
+  (select count(*)::int from pg_policies
+    where schemaname = 'antifraude' and tablename in ('scores','scores_evidencia','senales_antifraude')
+      and cmd in ('UPDATE','DELETE')), 0,
+  'los resultados del motor son append-only: sin UPDATE ni DELETE para nadie');
 
 select * from finish();
 rollback;

@@ -12,7 +12,11 @@ datasets/
 
 - Los binarios (`*.jpg`, `*.png`, `*.heic`, `*.mp4`, …) están ignorados por `.gitignore`; se guardan en un bucket privado de
   Supabase Storage (cuenta contra el mismo 1 GB: ~75 imágenes ≈ 150 MB) o en una carpeta local compartida por fuera de git.
-- El `sha256` del manifiesto es la llave para cargar `dataset_muestras` y calcular métricas en SQL (`v_metricas_*`):
-  precisión/recall/F1 por categoría de fraude, accuracy del código CNT, exactitud OCR.
+- El `sha256` del manifiesto es la llave para cargar `dataset_muestras` (con `etiqueta_fraude`, `etiqueta_plagio`, `origen_captura`,
+  `anotador_id`, `dataset_version` y `split`) y calcular métricas en SQL (`v_metricas_*`): precisión/recall/F1 por categoría de fraude,
+  accuracy del código CNT, exactitud OCR, latencias p50/p95, integridad de la cadena. Solo cuentan corridas con `origen_dato = 'real'`
+  (`v_cobertura_metricas` dice cuántas hay).
+- El dataset inicial (45-75 imágenes) es el MVP operativo; la calibración estadística (`calibraciones` + `calibracion_senales` con
+  `dataset_hash`, `semilla` y `dataset_version`) es evolución y produce una nueva versión de `umbrales_senales` y un perfil de ejecución nuevo.
 - Datasets públicos reutilizables (CC BY 4.0, Roboflow Universe): Helmet Violation Detection, Bike Helmet Detection,
   Traffic Violation, datasets de placas. Registrar licencia y atribución en el manifiesto.

@@ -1,0 +1,197 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/neurocnt_caso_clasificacion.v1.json",
+  "title": "neurocnt_caso_clasificacion.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "ejecucion_id",
+    "hechos",
+    "contexto",
+    "vehiculo",
+    "capacidades_evaluables",
+    "capacidades_omitidas"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "neurocnt_caso_clasificacion.v1"
+    },
+    "ejecucion_id": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "hechos": {
+      "type": "array",
+      "items": {
+        "$ref": "neurocnt_hechos_visuales.v1.json#/$defs/hecho_canonico"
+      },
+      "minItems": 0,
+      "maxItems": 100,
+      "uniqueItems": true
+    },
+    "contexto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "disponible",
+        "ciudad_id",
+        "fecha_hora_local"
+      ],
+      "properties": {
+        "disponible": {
+          "type": "boolean"
+        },
+        "ciudad_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9_.:-]{1,120}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fecha_hora_local": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 35,
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?(Z|[+-]\\d{2}:\\d{2})$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "disponible": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "ciudad_id": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9_.:-]{1,120}$"
+              },
+              "fecha_hora_local": {
+                "type": "string",
+                "maxLength": 35,
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?(Z|[+-]\\d{2}:\\d{2})$"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "vehiculo": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "vehiculo_id",
+            "tipo",
+            "placa_confianza",
+            "digito_restriccion"
+          ],
+          "properties": {
+            "vehiculo_id": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+            },
+            "tipo": {
+              "enum": [
+                "motocicleta",
+                "automovil",
+                "camion",
+                "bus",
+                "bicicleta",
+                "otro"
+              ]
+            },
+            "placa_confianza": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "digito_restriccion": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "capacidades_evaluables": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "hechos_visuales",
+          "casco",
+          "estacionamiento",
+          "bloqueo_calzada",
+          "restriccion_por_placa"
+        ]
+      },
+      "minItems": 0,
+      "maxItems": 20,
+      "uniqueItems": true
+    },
+    "capacidades_omitidas": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "capacidad",
+          "motivo"
+        ],
+        "properties": {
+          "capacidad": {
+            "enum": [
+              "hechos_visuales",
+              "casco",
+              "estacionamiento",
+              "bloqueo_calzada",
+              "restriccion_por_placa"
+            ]
+          },
+          "motivo": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_.:-]{1,120}$"
+          }
+        }
+      },
+      "minItems": 0,
+      "maxItems": 20,
+      "uniqueItems": true
+    }
+  },
+  "description": "Canonical context, safe OCR projection without full plate. Canonical vehicle and context provenance are checked against SQL records."
+}

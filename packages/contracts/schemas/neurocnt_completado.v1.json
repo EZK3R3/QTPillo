@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/neurocnt_completado.v1.json",
+  "title": "neurocnt_completado.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "ejecucion_id",
+    "analisis_id",
+    "estado",
+    "clasificaciones_ids",
+    "capacidades_omitidas"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "neurocnt_completado.v1"
+    },
+    "ejecucion_id": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "analisis_id": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "estado": {
+      "enum": [
+        "completada",
+        "completada_con_omisiones"
+      ]
+    },
+    "clasificaciones_ids": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+      },
+      "minItems": 0,
+      "maxItems": 50,
+      "uniqueItems": true
+    },
+    "capacidades_omitidas": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "capacidad",
+          "motivo"
+        ],
+        "properties": {
+          "capacidad": {
+            "enum": [
+              "hechos_visuales",
+              "casco",
+              "estacionamiento",
+              "bloqueo_calzada",
+              "restriccion_por_placa"
+            ]
+          },
+          "motivo": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_.:-]{1,120}$"
+          }
+        }
+      },
+      "minItems": 0,
+      "maxItems": 20,
+      "uniqueItems": true
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "estado": {
+            "const": "completada_con_omisiones"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "capacidades_omitidas": {
+            "minItems": 1
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "capacidades_omitidas": {
+            "maxItems": 0
+          }
+        }
+      }
+    }
+  ]
+}

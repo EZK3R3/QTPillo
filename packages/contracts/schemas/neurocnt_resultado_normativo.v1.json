@@ -1,0 +1,173 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/neurocnt_resultado_normativo.v1.json",
+  "title": "neurocnt_resultado_normativo.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "estado",
+    "candidatas",
+    "omisiones"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "neurocnt_resultado_normativo.v1"
+    },
+    "estado": {
+      "enum": [
+        "con_candidatas",
+        "sin_coincidencias",
+        "datos_insuficientes",
+        "fallida"
+      ]
+    },
+    "candidatas": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "codigo",
+          "literal",
+          "confianza",
+          "hechos_ids",
+          "soportes_normativos",
+          "explicacion",
+          "incertidumbres"
+        ],
+        "properties": {
+          "codigo": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_.:-]{1,120}$"
+          },
+          "literal": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9_.:-]{1,120}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "confianza": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "hechos_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+            },
+            "minItems": 1,
+            "maxItems": 100,
+            "uniqueItems": true
+          },
+          "soportes_normativos": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "consulta_id",
+                "resultado_orden"
+              ],
+              "properties": {
+                "consulta_id": {
+                  "type": "string",
+                  "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+                },
+                "resultado_orden": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 32767
+                }
+              }
+            },
+            "minItems": 1,
+            "maxItems": 100,
+            "uniqueItems": true
+          },
+          "explicacion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1200
+          },
+          "incertidumbres": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 240
+            },
+            "minItems": 0,
+            "maxItems": 20,
+            "uniqueItems": true
+          }
+        }
+      },
+      "minItems": 0,
+      "maxItems": 50,
+      "uniqueItems": true
+    },
+    "omisiones": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "capacidad",
+          "motivo"
+        ],
+        "properties": {
+          "capacidad": {
+            "enum": [
+              "hechos_visuales",
+              "casco",
+              "estacionamiento",
+              "bloqueo_calzada",
+              "restriccion_por_placa"
+            ]
+          },
+          "motivo": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_.:-]{1,120}$"
+          }
+        }
+      },
+      "minItems": 0,
+      "maxItems": 20,
+      "uniqueItems": true
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "estado": {
+            "const": "con_candidatas"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "candidatas": {
+            "minItems": 1
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "candidatas": {
+            "maxItems": 0
+          }
+        }
+      }
+    }
+  ],
+  "description": "Grounded recommendations only; concise explanation, no chain-of-thought. SQL verifies delivered facts/fragments and enabled code/literal. Text limits do not guarantee semantic absence of PII."
+}

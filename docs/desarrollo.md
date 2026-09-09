@@ -1,0 +1,60 @@
+# Desarrollo de QTPillo con agentes
+
+Esta guía es compartida y versionada. Un checkout contiene el contexto necesario para trabajar; las configuraciones personales de Claude, Codex u otro asistente son opcionales. El producto usa Python, TypeScript y Supabase PostgreSQL, no QITS Java.
+
+## Lectura y fuentes de verdad
+
+1. `HANDOVER.md`: estado comprobado, limitaciones y siguiente trabajo.
+2. `requisitos.md`: aceptación del producto y trazabilidad L01–L23.
+3. `arquitectura/arquitectura.md`: módulos, dependencias y flujo.
+4. `arquitectura/modelo-datos.md` y `supabase/migrations/`: contrato de persistencia; ante una discrepancia, reproducirla y corregir SQL, pruebas y documento juntos.
+5. `packages/contracts/schemas/`: payloads compartidos; leer el README del módulo a modificar y sus pruebas.
+
+El SQL ejecutado es la evidencia del comportamiento, no una garantía de que todo comportamiento sea correcto. Un test fallido o una contradicción con requisitos se investiga; nunca se elimina una protección para que una fixture pase.
+
+## Fronteras y propiedad de cambios
+
+| Área | Responsabilidad | Dependencias permitidas |
+|---|---|---|
+| `packages/pixelguard` | Señales, normalización, pesos, vetos y agregación | Contratos e interfaces de datos de entrada; sin SQL ni credenciales |
+| `packages/clasificador` | NeuroCNT: hechos visuales y candidatas CNT sustentadas | Contratos, proveedores inyectados; sin persistencia |
+| `packages/dominio` | Casos de uso de expediente, decisión, acceso e integración | Contratos e interfaces de repositorio; sin HTTP ni transporte MCP |
+| `services/worker` | Cola, fuentes externas, inferencia y persistencia | Paquetes puros, PostgreSQL y Storage |
+| `services/api`, `services/mcp` | Autenticación, autorización, transporte y adaptadores | Dominio y contratos; no duplicar decisiones de negocio |
+| `apps/web` | Captura, seguimiento, validación humana y verificación | Contratos y endpoints autorizados |
+| `supabase` | Integridad, RLS, custodia, catálogos, colas y retención | Migraciones correctivas y pruebas con roles reales |
+
+Cada tarea declara archivos bajo su responsabilidad, contrato que consume, salida que produce y prueba que la acepta. Cuando haya agentes concurrentes, asignar archivos distintos y compartir explícitamente cambios de contrato. No revertir trabajo ajeno. Inyectar las reglas relevantes de esta guía en cada delegación; no depender de memoria de otra sesión.
+
+## Reglas obligatorias
+
+- Migraciones aplicadas son inmutables. Añadir un lote correctivo; no reescribir ni borrar historial SQL ya usado. Los catálogos se instalan con migraciones; `seed.sql` contiene únicamente demostración.
+- SQL con nombres españoles `snake_case`, UUID, `timestamptz`, enums y `search_path = ''` en funciones. RLS y grants explícitos son capas independientes. Probar ciudadano propio/ajeno, sesión anónima, validador, administrador, API y worker.
+- Una corrida usa `perfil_ejecucion_id` devuelto por la cola. Cargar ese perfil por ID, aunque esté retirado. Los perfiles publicados, sus configuraciones y modelos deben conservar la reproducibilidad.
+- La cola se opera por funciones autorizadas; nunca escribir estados directamente desde el worker. Cada fase NeuroCNT guarda hijos y cierre en la misma transacción; conserva checkpoints cerrados al reintentar. Las llamadas de red ocurren fuera de transacciones. La posesión del subtrabajo se verifica mediante token y latido.
+- Evidencias, análisis, clasificaciones, scores y decisiones deben pertenecer al mismo reporte. Un UUID válido de otro expediente no es una referencia válida.
+- Ningún score aprueba una infracción. Las decisiones humanas son append-only; el ciudadano no recibe pesos, umbrales ni score interno.
+- No usar `service_role` en consultas de aplicación. Su uso excepcional es Storage: worker para objetos; API para firmar URLs después de registrar acceso; jobs para retención. Nunca enviarlo al cliente o a herramientas MCP.
+- Ningún dato real, secreto, peso de modelo o archivo personal del asistente entra en Git. Pruebas con datos sintéticos. No instalar modelos sin verificar versión, licencia y recursos.
+- Las cifras de score son configuración del perfil. Límites técnicos de seguridad, tamaños de protocolos y constantes matemáticas sí pueden pertenecer al código si se documentan.
+- Contrato antes que implementación: actualizar esquemas, validación SQL, fixtures y consumidores juntos. Los tipos generados proceden de herramientas, nunca de una reconstrucción manual del esquema.
+
+## Secuencia ejecutable de desarrollo
+
+| Paso | Entrega acotada | Evidencia para cerrarla |
+|---|---|---|
+| 1 | PixelGuard: interfaces de entrada, normalización y agregación con proveedores simulados | pytest de casos normales, vetos, señales ausentes y divergencia; salida válida frente a `resultado_antifraude.v1` |
+| 2 | Worker: tomar corrida, cargar perfil fijado, ejecutar y persistir cada fase de forma atómica | Reintento sin fases cerradas parciales, dos consumidores concurrentes, latido, caída y recuperación; score y cadena coherentes |
+| 3 | API + dominio: ingesta, acceso a evidencia y decisiones | Ingesta write-first con JWT, errores de autorización, acceso auditado antes de URL firmada, OpenAPI exportado reproducible |
+| 4 | NeuroCNT: hechos visuales y evaluación normativa con fuentes verificadas | Fixtures con cero/múltiples candidatas, soporte exacto, abstención e inyección; seguir [neurocnt.md](arquitectura/neurocnt.md) |
+| 5 | Web: elegir framework con criterio de equipo y construir captura/backoffice | Flujo e2e real; consentimiento, reintento y decisión humana |
+| 6 | MCP y espejo REST | Mismos casos de uso, scopes por capacidad, mocks y prueba con cliente de integración |
+| 7 | Piloto y entrega | Dataset con procedencia, métricas reales, revisión de seguridad, diagrama, API, video y propuesta |
+
+Los pasos 1 y el diseño de pantallas pueden avanzar sin Supabase remoto. La integración de persistencia exige el gate de Supabase real descrito en `instalacion.md`. No declarar una aplicación disponible mientras solo exista scaffolding.
+
+## Cierre de cada tarea
+
+Ejecutar `pnpm verify` para la base compartida y las pruebas específicas del módulo. Si cambia SQL, ejecutar también `pnpm db:harness:test` y el gate de Supabase real cuando esté disponible. Registrar comandos, resultados y limitaciones en `HANDOVER.md`; actualizar documentos normativos en sitio y guardar contexto persistente si está disponible. La memoria complementa los archivos versionados.
+
+El traspaso indica lo terminado, lo pendiente y el próximo paso concreto; evita copiar conversaciones o conservar planes alternativos obsoletos. Los commits y despliegues siguen la autorización del responsable del repositorio.

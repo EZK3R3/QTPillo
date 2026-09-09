@@ -1,6 +1,6 @@
 # infra — contenedores, CI y despliegue
 
-**Estado**: carpeta reservada. Contenido en changes posteriores (`reto1-infra-ci`, `reto1-despliegue`).
+**Estado**: contiene el arnés local de migraciones (`pg-harness/`, ver su README); contenedores, CI y despliegue llegan en changes posteriores (`reto1-infra-ci`, `reto1-despliegue`).
 
 Previsto (roadmap §4.5):
 
@@ -10,4 +10,4 @@ Previsto (roadmap §4.5):
   → `pytest` por servicio → `pnpm lint`/`test` → validación de contratos (`packages/contracts`).
 - Entrega: Oracle Cloud Always Free ARM (2 OCPU/12 GB desde 18-ago-2026) o Hetzner (~€4/mes) / Fly.io; TLS 1.2+ y HSTS por
   proxy (Cloudflare); desarrollo local expuesto por Cloudflare Tunnel/Tailscale.
-- Anti-pausa del free tier de Supabase: job `pg_cron` diario + visita semanal al dashboard (ver `docs/HANDOVER.md`).
+- Anti-pausa del free tier de Supabase: job `pg_cron` `ping_actividad` cada 6 h + visita semanal al dashboard (ver `docs/HANDOVER.md`).

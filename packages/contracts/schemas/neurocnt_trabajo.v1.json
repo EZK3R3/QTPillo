@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/neurocnt_trabajo.v1.json",
+  "title": "neurocnt_trabajo.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "analisis_id",
+    "reporte_id",
+    "pipeline_version",
+    "idempotency_key"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "neurocnt_trabajo.v1"
+    },
+    "analisis_id": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "reporte_id": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "pipeline_version": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9_.:-]{1,120}$"
+    },
+    "idempotency_key": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9_.:-]{1,120}$"
+    }
+  }
+}

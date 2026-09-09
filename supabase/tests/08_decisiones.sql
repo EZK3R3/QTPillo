@@ -1,172 +1,409 @@
 -- =============================================================================
--- QTPillo · test 08 · decisión humana
--- Cubre C11-E1, C11-E2, C11-E3, C15-E2 · valida el lote 05
+-- QTPillo · test 08 · decision humana
+-- Garantia: aprobado/rechazado/devuelto/duplicado SOLO se alcanzan insertando en
+-- decisiones, firmadas por una persona con rol de validacion distinta del autor, con el
+-- score oficial (antifraude.scores) delante; devolver crea una corrida N+1; las decisiones
+-- son append-only y el worker no tiene ninguna via.
 -- =============================================================================
 begin;
 select * from no_plan();
 
 insert into auth.users (instance_id, id, aud, role, email, created_at, updated_at)
 values
- ('00000000-0000-0000-0000-000000000000','98000000-0000-4000-8000-000000000001','authenticated','authenticated','autor@t08.test',now(),now()),
- ('00000000-0000-0000-0000-000000000000','98000000-0000-4000-8000-000000000002','authenticated','authenticated','val@t08.test',now(),now())
+ ('00000000-0000-0000-0000-000000000000','08000000-0000-4000-8000-000000000001','authenticated','authenticated','autor@t08.test',now(),now()),
+ ('00000000-0000-0000-0000-000000000000','08000000-0000-4000-8000-000000000002','authenticated','authenticated','val@t08.test',now(),now()),
+ ('00000000-0000-0000-0000-000000000000','08000000-0000-4000-8000-000000000003','authenticated','authenticated','otro@t08.test',now(),now())
 on conflict (id) do nothing;
+update public.perfiles set rol = 'validador' where id = '08000000-0000-4000-8000-000000000002';
 
-update public.perfiles set rol = 'validador' where id = '98000000-0000-4000-8000-000000000002';
+-- Helper: reporte + evidencia + corrida completa (senales, score por evidencia, score
+-- oficial) con puntaje uniforme p_puntaje. Devuelve el id del analisis.
+-- Test-only projection of actual persisted measurements into score_card.v3.
+create or replace function pg_temp.card_evidencias(p_analisis uuid) returns jsonb
+language sql as $card$
+ select jsonb_agg(jsonb_build_object(
+ 'evidencia_id', e.evidencia_id, 'orden', f.orden, 'score', e.score,
+ 'score_bruto', e.score_bruto, 'decision_umbral', e.decision_umbral,
+ 'probabilidad_plagio', e.probabilidad_plagio, 'senales_evaluadas', e.senales_evaluadas,
+ 'confianza_media', e.confianza_media, 'vetos', e.vetos_aplicados, 'omitidas', e.senales_omitidas,
+ 'senales', (select jsonb_agg(jsonb_build_object(
+ 'clave', s.clave, 'familia', s.familia, 'estado_evaluacion', s.estado_evaluacion,
+ 'motivo_omision', s.motivo_omision, 'valor', s.valor, 'valor_bool', s.valor_bool,
+ 'puntaje', s.puntaje, 'confianza', s.confianza, 'peso_nominal', s.peso_nominal,
+ 'peso', s.peso, 'contribucion', s.contribucion, 'penalizacion', s.penalizacion,
+ 'umbral_aplicado', s.umbral_aplicado, 'modelo_id', s.modelo_id,
+ 'explicacion', s.explicacion, 'evidencia_salida_id', s.evidencia_salida_id) order by s.clave)
+ from antifraude.senales_antifraude s where s.analisis_id=p_analisis and s.evidencia_id=e.evidencia_id)
+ ) order by f.orden)
+ from antifraude.scores_evidencia e join public.evidencias f on f.id=e.evidencia_id
+ where e.analisis_id=p_analisis
+$card$;
 
-create or replace function pg_temp.reporte_en_revision(p_id uuid) returns uuid
+create or replace function pg_temp.corrida_completa(
+  p_reporte uuid, p_autor uuid, p_evidencia uuid, p_puntaje numeric, p_real boolean default false)
+returns uuid
 language plpgsql as $$
-declare v_ana uuid; v_score uuid;
+declare
+  v_ana    uuid;
+  v_perfil uuid;
+  v_bajo   numeric;
+  v_alto   numeric;
+  v_banda  public.decision_umbral;
+  v_plagio numeric;
+  v_sha    text := repeat(replace(p_evidencia::text, '-', ''), 2);
 begin
   insert into public.reportes (id, autor_id, ubicacion, aviso_legal_id, consentimiento_hash)
-  values (p_id, '98000000-0000-4000-8000-000000000001',
+  values (p_reporte, p_autor,
     extensions.st_setsrid(extensions.st_makepoint(-75.5812, 6.2442), 4326)::extensions.geography,
     (select id from public.avisos_legales where vigente_hasta is null),
     (select sha256 from public.avisos_legales where vigente_hasta is null));
-
-  insert into public.analisis (reporte_id, version) values (p_id, 1) returning id into v_ana;
-
-  insert into public.scores (analisis_id, reporte_id, configuracion_pesos_id,
-    configuracion_umbrales_id, configuracion_senales_id, score_bruto, score,
-    umbral_bajo, umbral_alto, decision_umbral, score_card)
-  select v_ana, p_id,
-    (select id from public.configuraciones where clave='pesos_senales'    and vigente_hasta is null),
-    (select id from public.configuraciones where clave='umbrales_score'   and vigente_hasta is null),
-    (select id from public.configuraciones where clave='umbrales_senales' and vigente_hasta is null),
-    55.00, 55.00, 40, 70, 'revisar',
-    '{"version":2,"score":55,"score_bruto":55,"decision_umbral":"revisar","senales":[]}'::jsonb
-  returning id into v_score;
-
-  update public.reportes set estado = 'en_analisis' where id = p_id;
-  update public.reportes set estado = 'en_revision', score_vigente_id = v_score where id = p_id;
-  return v_score;
+  insert into public.evidencias (id, reporte_id, tipo, orden, bucket, ruta_storage, mime,
+                                 tamano_bytes, sha256_servidor, hash_cliente)
+  values (p_evidencia, p_reporte, 'original', 1, 'evidencias-originales',
+          p_autor::text || '/' || p_reporte::text || '/' || p_evidencia::text || '.jpg',
+          'image/jpeg', 500000, v_sha, v_sha);
+  insert into public.analisis (reporte_id, version, origen_dato)
+  values (p_reporte, 1, case when p_real then 'real' else 'simulado' end::public.origen_dato)
+  returning id into v_ana;
+  update public.analisis set estado = 'en_proceso', worker_id = 'w-test' where id = v_ana;
+  select a.perfil_ejecucion_id into v_perfil from public.analisis a where a.id = v_ana;
+  select (cb.valor ->> 'umbral_bajo')::numeric, (cb.valor ->> 'umbral_alto')::numeric
+    into v_bajo, v_alto
+    from antifraude.perfiles_ejecucion p
+    join public.configuraciones cb on cb.id = p.configuracion_bandas_id
+   where p.id = v_perfil;
+  insert into antifraude.senales_antifraude
+    (analisis_id, evidencia_id, familia, clave, valor, valor_bool, puntaje, confianza,
+     peso_nominal, peso, modelo_id, explicacion)
+  values
+    (v_ana, p_evidencia, 'ia_generada',  'ia_generada_prob',   0.30, null, p_puntaje, 0.90, 0.2200, 0.25,
+       (select id from public.modelos_ia where clave = 'detector-ia-siglip-dinov2'), 'ia'),
+    (v_ana, p_evidencia, 'recaptura',    'moire_fft',          0.20, null, p_puntaje, 0.90, 0.1800, 0.20,
+       (select id from public.modelos_ia where clave = 'recaptura-fft-gb'), 'moire'),
+    (v_ana, p_evidencia, 'hash_cliente', 'hash_coincide',      null, true, p_puntaje, 1.00, 0.0600, 0.10, null, 'hash'),
+    (v_ana, p_evidencia, 'duplicado',    'embedding_near_dup', 0.50, null, p_puntaje, 0.90, 0.0780, 0.15,
+       (select id from public.modelos_ia where clave = 'embedding-dinov2-base'), 'dup'),
+    (v_ana, p_evidencia, 'duplicado',    'phash_dup',          20,   null, p_puntaje, 0.90, 0.0520, 0.10,
+       (select id from public.modelos_ia where clave = 'hash-phash-imagehash'), 'phash'),
+    (v_ana, p_evidencia, 'gps_hora',     'gps_en_ciudad',      null, true, p_puntaje, 1.00, 0.0385, 0.20, null, 'gps');
+  v_banda  := antifraude.banda_score(p_puntaje, v_bajo, v_alto);
+  v_plagio := round((100 - p_puntaje) / 100, 4);
+  insert into antifraude.scores_evidencia
+    (analisis_id, evidencia_id, score_bruto, score, decision_umbral, probabilidad_plagio,
+     senales_evaluadas, confianza_media)
+  values (v_ana, p_evidencia, p_puntaje, p_puntaje, v_banda, v_plagio, 6, 0.930);
+  insert into antifraude.scores
+    (analisis_id, reporte_id, perfil_ejecucion_id, score_bruto, score, umbral_bajo, umbral_alto,
+     decision_umbral, revision_sugerida, evidencia_determinante_id, probabilidad_plagio,
+     agregacion, score_card)
+  values (v_ana, p_reporte, v_perfil, p_puntaje, p_puntaje, v_bajo, v_alto, v_banda, false,
+          p_evidencia, v_plagio,
+          jsonb_build_object('metodo', 'minimo_con_consenso', 'promedio', p_puntaje,
+                             'divergencia', 0, 'revision_sugerida', false,
+                             'evidencia_determinante_id', p_evidencia::text),
+          jsonb_build_object('version', 3, 'score', p_puntaje, 'score_bruto', p_puntaje,
+                             'decision_umbral', v_banda, 'perfil_id', v_perfil::text,
+                             'calibrado', false, 'umbral_bajo', v_bajo, 'umbral_alto', v_alto,
+                             'perfil_clave', (select clave from antifraude.perfiles_ejecucion where id=v_perfil),
+                             'probabilidad_plagio', v_plagio, 'probabilidad_fraude', null,
+                             'revision_sugerida', false, 'evidencia_determinante_id', p_evidencia,
+                             'senales_evaluadas', 6, 'senales_catalogo', 17,
+                             'evidencias', pg_temp.card_evidencias(v_ana),
+                             'agregacion', jsonb_build_object('metodo', 'minimo_con_consenso',
+                               'promedio', p_puntaje, 'divergencia', 0, 'revision_sugerida', false,
+                               'evidencia_determinante_id', p_evidencia),
+                             'vetos', '[]'::jsonb, 'omitidas', '[]'::jsonb));
+  update public.analisis set estado = 'completado' where id = v_ana;
+  return v_ana;
 end $$;
 
--- ── C11-E1: aprobar ─────────────────────────────────────────────────────────
-select pg_temp.reporte_en_revision('98000000-0000-4000-8000-0000000000a1');
+-- Cinco reportes en revision (score 55 = banda revisar) del mismo autor.
+select pg_temp.corrida_completa(('08000000-0000-4000-8000-0000000000a' || n::text)::uuid,
+  '08000000-0000-4000-8000-000000000001', ('08000000-0000-4000-8000-0000000000e' || n::text)::uuid, 55)
+  from generate_series(1, 5) as n;
 
+select is(
+  (select count(*)::int from public.reportes
+    where autor_id = '08000000-0000-4000-8000-000000000001' and estado = 'en_revision'
+      and score_vigente_id is not null), 5,
+  'los cinco reportes estan en revision con score oficial fijado por la base');
+
+-- ── Aprobar ─────────────────────────────────────────────────────────────────
 set local role authenticated;
-set local request.jwt.claims to '{"sub":"98000000-0000-4000-8000-000000000002","role":"authenticated"}';
+set local request.jwt.claims to '{"sub":"08000000-0000-4000-8000-000000000002","role":"authenticated"}';
 
 select lives_ok(
   $$insert into public.decisiones (reporte_id, validador_id, accion, score_id,
       codigo_confirmado, literal_confirmado, motivo)
-    values ('98000000-0000-4000-8000-0000000000a1','98000000-0000-4000-8000-000000000002',
+    values ('08000000-0000-4000-8000-0000000000a1', '08000000-0000-4000-8000-000000000002',
             'aprobar',
-            (select score_vigente_id from public.reportes where id='98000000-0000-4000-8000-0000000000a1'),
-            'C.02','a','Vehiculo claramente sobre el anden, placa legible.')$$,
-  'un validador aprueba un reporte en revision (C11-E1)');
-
-reset role;
+            (select score_vigente_id from public.reportes where id = '08000000-0000-4000-8000-0000000000a1'),
+            'C.02', 'a', 'Vehiculo claramente sobre el anden, placa legible.')$$,
+  'un validador aprueba un reporte en revision citando el score oficial');
+reset role; set local request.jwt.claims to '';
 
 select is(
-  (select estado from public.reportes where id = '98000000-0000-4000-8000-0000000000a1'),
+  (select estado from public.reportes where id = '08000000-0000-4000-8000-0000000000a1'),
   'aprobado'::public.estado_reporte, 'el trigger llevo el reporte a aprobado');
 select ok(
-  (select decision_final_en is not null from public.reportes
-    where id = '98000000-0000-4000-8000-0000000000a1'),
+  (select decision_final_en is not null from public.reportes where id = '08000000-0000-4000-8000-0000000000a1'),
   'aprobar fija el ancla de retencion');
 select is(
   (select fuente from public.clasificaciones c
     join public.reportes r on r.clasificacion_vigente_id = c.id
-   where r.id = '98000000-0000-4000-8000-0000000000a1'),
+   where r.id = '08000000-0000-4000-8000-0000000000a1'),
   'humano'::public.fuente_clasificacion,
   'la clasificacion VIGENTE es la humana: la palabra final es de la persona, no de la IA');
-select is(
-  (select confianza from public.clasificaciones
-    where reporte_id='98000000-0000-4000-8000-0000000000a1' and fuente='humano'),
-  1.0000::numeric, 'la clasificacion humana tiene confianza 1');
+select ok(
+  (select confianza = 1 and codigo_infraccion = 'C.02' and literal = 'a' and creado_por = '08000000-0000-4000-8000-000000000002'
+     from public.clasificaciones where reporte_id = '08000000-0000-4000-8000-0000000000a1' and fuente = 'humano'),
+  'la clasificacion humana tiene confianza 1, el codigo confirmado y la firma del validador');
 select ok(
   exists (select 1 from public.custodia_eventos
-           where reporte_id='98000000-0000-4000-8000-0000000000a1'
-             and accion='decision_registrada'),
-  'la decision deja su evento en la cadena');
+           where reporte_id = '08000000-0000-4000-8000-0000000000a1' and accion = 'decision_registrada'
+             and actor_tipo = 'validador' and actor_id = '08000000-0000-4000-8000-000000000002'),
+  'la decision deja su evento en la cadena, firmado por el validador');
 select ok(
-  (select payload ? 'hash_motivo' from public.custodia_eventos
-    where reporte_id='98000000-0000-4000-8000-0000000000a1' and accion='decision_registrada'),
-  'el motivo va HASHEADO en la cadena: «motivo» es clave prohibida (INC-05)');
-select ok(
-  not (select payload ? 'motivo' from public.custodia_eventos
-        where reporte_id='98000000-0000-4000-8000-0000000000a1' and accion='decision_registrada'),
-  'y el texto del motivo NO aparece en el payload');
-
--- ── Casos negativos ─────────────────────────────────────────────────────────
-select pg_temp.reporte_en_revision('98000000-0000-4000-8000-0000000000a2');
-
-select throws_ok(
-  $$insert into public.decisiones (reporte_id, validador_id, accion, score_id, motivo)
-    values ('98000000-0000-4000-8000-0000000000a2','98000000-0000-4000-8000-000000000001',
-            'rechazar',
-            (select score_vigente_id from public.reportes where id='98000000-0000-4000-8000-0000000000a2'),
-            'No procede porque el vehiculo estaba en movimiento.')$$,
-  null, 'quien no tiene rol de validacion no puede decidir');
-
-update public.perfiles set rol='validador' where id='98000000-0000-4000-8000-000000000001';
-select throws_ok(
-  $$insert into public.decisiones (reporte_id, validador_id, accion, score_id, motivo,
-      categoria_motivo)
-    values ('98000000-0000-4000-8000-0000000000a2','98000000-0000-4000-8000-000000000001',
-            'rechazar',
-            (select score_vigente_id from public.reportes where id='98000000-0000-4000-8000-0000000000a2'),
-            'No procede porque el vehiculo estaba en movimiento.','no_es_infraccion')$$,
-  null, 'NADIE decide sobre su propio reporte, aunque tenga rol de validador');
-update public.perfiles set rol='ciudadano' where id='98000000-0000-4000-8000-000000000001';
-
-select throws_ok(
-  $$insert into public.decisiones (reporte_id, validador_id, accion, score_id, motivo)
-    values ('98000000-0000-4000-8000-0000000000a2','98000000-0000-4000-8000-000000000002',
-            'aprobar',
-            (select score_vigente_id from public.reportes where id='98000000-0000-4000-8000-0000000000a2'),
-            'Motivo suficientemente largo para el CHECK.')$$,
-  null, 'aprobar sin codigo_confirmado se rechaza: la imputacion no puede quedar indeterminada');
-
-select throws_ok(
-  $$insert into public.decisiones (reporte_id, validador_id, accion, score_id, motivo)
-    values ('98000000-0000-4000-8000-0000000000a2','98000000-0000-4000-8000-000000000002',
-            'rechazar',
-            (select score_vigente_id from public.reportes where id='98000000-0000-4000-8000-0000000000a2'),
-            'Motivo suficientemente largo para el CHECK.')$$,
-  null, 'rechazar sin categoria_motivo se rechaza');
-
-select throws_ok(
-  $$insert into public.decisiones (reporte_id, validador_id, accion, score_id,
-      codigo_confirmado, motivo)
-    values ('98000000-0000-4000-8000-0000000000a2','98000000-0000-4000-8000-000000000002',
-            'aprobar',
-            (select score_vigente_id from public.reportes where id='98000000-0000-4000-8000-0000000000a2'),
-            'C.02','corto')$$,
-  null, 'un motivo de menos de 10 caracteres se rechaza');
-
--- ── C11-E3: devolver reabre el caso con una corrida NUEVA ───────────────────
+  (select payload ? 'hash_motivo' and not (payload ? 'motivo') and payload ->> 'score_id' <> ''
+     from public.custodia_eventos
+    where reporte_id = '08000000-0000-4000-8000-0000000000a1' and accion = 'decision_registrada'),
+  'el motivo va HASHEADO (motivo es clave prohibida) y el payload cita el score_id');
 select is(
-  (select count(*)::int from public.analisis where reporte_id='98000000-0000-4000-8000-0000000000a2'), 1,
+  (select array_agg(accion::text order by secuencia) from public.custodia_eventos
+    where reporte_id = '08000000-0000-4000-8000-0000000000a1'
+      and accion in ('clasificacion_generada','decision_registrada','estado_cambiado')
+      and secuencia > (select max(secuencia) from public.custodia_eventos
+                        where reporte_id = '08000000-0000-4000-8000-0000000000a1' and accion = 'expediente_asignado')),
+  array['clasificacion_generada','estado_cambiado','decision_registrada'],
+  'la decision encadena clasificacion_generada, estado_cambiado (-> aprobado) y decision_registrada');
+select ok(
+  exists (select 1 from public.auditoria_log
+           where reporte_id = '08000000-0000-4000-8000-0000000000a1' and accion = 'decision.aprobar'
+             and actor_id = '08000000-0000-4000-8000-000000000002'),
+  'y su entrada en auditoria_log');
+select ok(
+  (select integra from public.verificar_cadena('08000000-0000-4000-8000-0000000000a1')),
+  'la cadena sigue integra tras la decision');
+
+-- ── Quien NO puede decidir ──────────────────────────────────────────────────
+select throws_like(
+  $$insert into public.decisiones (reporte_id, validador_id, accion, score_id, motivo, categoria_motivo)
+    values ('08000000-0000-4000-8000-0000000000a2', '08000000-0000-4000-8000-000000000003',
+            'rechazar',
+            (select score_vigente_id from public.reportes where id = '08000000-0000-4000-8000-0000000000a2'),
+            'No procede porque el vehiculo estaba en movimiento.', 'no_es_infraccion')$$,
+  '%decision_no_autorizada%', 'quien no tiene rol de validacion no puede decidir (aunque lo intente el owner)');
+
+update public.perfiles set rol = 'validador' where id = '08000000-0000-4000-8000-000000000001';
+select throws_like(
+  $$insert into public.decisiones (reporte_id, validador_id, accion, score_id, motivo, categoria_motivo)
+    values ('08000000-0000-4000-8000-0000000000a2', '08000000-0000-4000-8000-000000000001',
+            'rechazar',
+            (select score_vigente_id from public.reportes where id = '08000000-0000-4000-8000-0000000000a2'),
+            'No procede porque el vehiculo estaba en movimiento.', 'no_es_infraccion')$$,
+  '%decision_autoevaluacion%', 'NADIE decide sobre su propio reporte, aunque tenga rol de validador');
+update public.perfiles set rol = 'ciudadano' where id = '08000000-0000-4000-8000-000000000001';
+
+-- Por RLS: un validador solo firma a su propio nombre.
+set local role authenticated;
+set local request.jwt.claims to '{"sub":"08000000-0000-4000-8000-000000000002","role":"authenticated"}';
+select throws_ok(
+  $$insert into public.decisiones (reporte_id, validador_id, accion, score_id, motivo, categoria_motivo)
+    values ('08000000-0000-4000-8000-0000000000a2', '08000000-0000-4000-8000-000000000003',
+            'rechazar',
+            (select score_vigente_id from public.reportes where id = '08000000-0000-4000-8000-0000000000a2'),
+            'Intento de firmar en nombre de otra persona.', 'no_es_infraccion')$$,
+  '42501', null, 'un validador no puede registrar una decision a nombre de otro (RLS)');
+reset role; set local request.jwt.claims to '';
+
+set local role authenticated;
+set local request.jwt.claims to '{"sub":"08000000-0000-4000-8000-000000000003","role":"authenticated"}';
+select throws_ok(
+  $$insert into public.decisiones (reporte_id, validador_id, accion, score_id, motivo, categoria_motivo)
+    values ('08000000-0000-4000-8000-0000000000a2', '08000000-0000-4000-8000-000000000003',
+            'rechazar',
+            (select score_vigente_id from public.reportes where id = '08000000-0000-4000-8000-0000000000a2'),
+            'Un ciudadano intentando decidir.', 'no_es_infraccion')$$,
+  '42501', null, 'un ciudadano con sesion tampoco pasa la politica de INSERT');
+reset role; set local request.jwt.claims to '';
+
+-- ── Los CHECK de la decision ────────────────────────────────────────────────
+select throws_ok(
+  $$insert into public.decisiones (reporte_id, validador_id, accion, score_id, motivo)
+    values ('08000000-0000-4000-8000-0000000000a2', '08000000-0000-4000-8000-000000000002', 'aprobar',
+            (select score_vigente_id from public.reportes where id = '08000000-0000-4000-8000-0000000000a2'),
+            'Motivo suficientemente largo para el CHECK.')$$,
+  '23514', null, 'aprobar sin codigo_confirmado se rechaza: la imputacion no puede quedar indeterminada');
+select throws_ok(
+  $$insert into public.decisiones (reporte_id, validador_id, accion, score_id, motivo)
+    values ('08000000-0000-4000-8000-0000000000a2', '08000000-0000-4000-8000-000000000002', 'rechazar',
+            (select score_vigente_id from public.reportes where id = '08000000-0000-4000-8000-0000000000a2'),
+            'Motivo suficientemente largo para el CHECK.')$$,
+  '23514', null, 'rechazar sin categoria_motivo se rechaza');
+select throws_ok(
+  $$insert into public.decisiones (reporte_id, validador_id, accion, score_id, codigo_confirmado, motivo)
+    values ('08000000-0000-4000-8000-0000000000a2', '08000000-0000-4000-8000-000000000002', 'aprobar',
+            (select score_vigente_id from public.reportes where id = '08000000-0000-4000-8000-0000000000a2'),
+            'C.02', 'corto')$$,
+  '23514', null, 'un motivo de menos de 10 caracteres se rechaza');
+select throws_ok(
+  $$insert into public.decisiones (reporte_id, validador_id, accion, codigo_confirmado, motivo)
+    values ('08000000-0000-4000-8000-0000000000a2', '08000000-0000-4000-8000-000000000002', 'aprobar',
+            'C.02', 'Aprobar sin tener el score delante.')$$,
+  '23514', null, 'aprobar sin score_id se rechaza: la persona decide con el score oficial delante');
+select throws_ok(
+  $$insert into public.decisiones (reporte_id, validador_id, accion, score_id, codigo_confirmado, motivo)
+    values ('08000000-0000-4000-8000-0000000000a2', '08000000-0000-4000-8000-000000000002', 'aprobar',
+            gen_random_uuid(), 'C.02', 'Score inventado que no existe.')$$,
+  '23503', null, 'score_id referencia antifraude.scores: un score inexistente falla por FK');
+select throws_ok(
+  $$insert into public.decisiones (reporte_id, validador_id, accion, score_id, codigo_confirmado,
+      literal_confirmado, motivo)
+    values ('08000000-0000-4000-8000-0000000000a2', '08000000-0000-4000-8000-000000000002', 'aprobar',
+            (select score_vigente_id from public.reportes where id = '08000000-0000-4000-8000-0000000000a2'),
+            'C.02', 'z', 'Literal que no existe para C.02.')$$,
+  '23503', null, 'un literal confirmado inexistente falla por la FK compuesta');
+select throws_ok(
+  $$insert into public.decisiones (reporte_id, validador_id, accion, score_id, motivo, categoria_motivo, via)
+    values ('08000000-0000-4000-8000-0000000000a2', '08000000-0000-4000-8000-000000000002', 'rechazar',
+            (select score_vigente_id from public.reportes where id = '08000000-0000-4000-8000-0000000000a2'),
+            'Decision via MCP sin cliente de integracion.', 'no_es_infraccion', 'mcp')$$,
+  '23514', null, 'via = mcp exige cliente_integracion_id: toda decision externa cita quien la trajo');
+select throws_ok(
+  $$insert into public.decisiones (reporte_id, validador_id, accion, score_id, motivo)
+    values ('08000000-0000-4000-8000-0000000000a2', '08000000-0000-4000-8000-000000000002', 'marcar_duplicado',
+            (select score_vigente_id from public.reportes where id = '08000000-0000-4000-8000-0000000000a2'),
+            'Duplicado sin decir de cual.')$$,
+  '23514', null, 'marcar_duplicado exige reporte_duplicado_de');
+
+-- Estado incorrecto: un reporte recibido no se decide.
+insert into public.reportes (id, autor_id, ubicacion, aviso_legal_id, consentimiento_hash)
+values ('08000000-0000-4000-8000-0000000000b1', '08000000-0000-4000-8000-000000000001',
+        extensions.st_setsrid(extensions.st_makepoint(-75.5812, 6.2442), 4326)::extensions.geography,
+        (select id from public.avisos_legales where vigente_hasta is null),
+        (select sha256 from public.avisos_legales where vigente_hasta is null));
+select throws_like(
+  $$insert into public.decisiones (reporte_id, validador_id, accion, score_id, motivo, categoria_motivo)
+    values ('08000000-0000-4000-8000-0000000000b1', '08000000-0000-4000-8000-000000000002', 'rechazar',
+            (select score_vigente_id from public.reportes where id = '08000000-0000-4000-8000-0000000000a2'),
+            'Rechazar algo que aun no se analizo.', 'no_es_infraccion')$$,
+  '%decision_estado_invalido%', 'rechazar exige el reporte en_revision');
+
+-- ── Devolver reabre el caso con una corrida NUEVA ───────────────────────────
+select is(
+  (select count(*)::int from public.analisis where reporte_id = '08000000-0000-4000-8000-0000000000a2'), 1,
   'antes de devolver hay una sola corrida');
 
-insert into public.decisiones (reporte_id, validador_id, accion, categoria_motivo, motivo)
-values ('98000000-0000-4000-8000-0000000000a2','98000000-0000-4000-8000-000000000002',
-        'devolver','datos_incompletos','Falta el contexto climatico; reprocesar la corrida.');
+set local role authenticated;
+set local request.jwt.claims to '{"sub":"08000000-0000-4000-8000-000000000002","role":"authenticated"}';
+select lives_ok(
+  $$insert into public.decisiones (reporte_id, validador_id, accion, categoria_motivo, motivo)
+    values ('08000000-0000-4000-8000-0000000000a2', '08000000-0000-4000-8000-000000000002',
+            'devolver', 'datos_incompletos', 'Falta el contexto climatico; reprocesar la corrida.')$$,
+  'devolver no exige score_id');
+reset role; set local request.jwt.claims to '';
 
 select is(
-  (select count(*)::int from public.analisis where reporte_id='98000000-0000-4000-8000-0000000000a2'), 2,
-  'devolver crea una corrida version 2: nunca se reabre la anterior (C11-E3)');
+  (select estado from public.reportes where id = '08000000-0000-4000-8000-0000000000a2'),
+  'devuelto'::public.estado_reporte, 'el reporte queda devuelto');
+select is(
+  (select count(*)::int from public.analisis where reporte_id = '08000000-0000-4000-8000-0000000000a2'), 2,
+  'devolver crea una corrida version 2: nunca se reabre la anterior');
 select ok(
-  (select decision_final_en is null from public.reportes
-    where id = '98000000-0000-4000-8000-0000000000a2'),
-  'devolver NO fija el ancla de retencion: el caso vuelve a estar vivo (INC-14)');
+  (select estado = 'pendiente' and perfil_ejecucion_id is not null and intento = 0
+     from public.analisis where reporte_id = '08000000-0000-4000-8000-0000000000a2' and version = 2),
+  'la v2 nace pendiente, con el perfil vigente, lista para el worker');
+select is(
+  (select estado from public.analisis where reporte_id = '08000000-0000-4000-8000-0000000000a2' and version = 1),
+  'completado'::public.estado_analisis, 'la v1 sigue completada: su score es historia');
+select ok(
+  (select decision_final_en is null from public.reportes where id = '08000000-0000-4000-8000-0000000000a2'),
+  'devolver NO fija el ancla de retencion: el caso vuelve a estar vivo');
+select ok(
+  exists (select 1 from public.custodia_eventos
+           where reporte_id = '08000000-0000-4000-8000-0000000000a2' and accion = 'analisis_encolado'
+             and (payload ->> 'version')::int = 2),
+  'la v2 emite analisis_encolado con version 2');
+select throws_like(
+  $$insert into public.decisiones (reporte_id, validador_id, accion, score_id, codigo_confirmado, motivo)
+    values ('08000000-0000-4000-8000-0000000000a2', '08000000-0000-4000-8000-000000000002', 'aprobar',
+            (select score_vigente_id from public.reportes where id = '08000000-0000-4000-8000-0000000000a2'),
+            'C.02', 'Aprobar un reporte devuelto.')$$,
+  '%decision_estado_invalido%', 'un reporte devuelto no se aprueba hasta que vuelva a revision');
+
+-- ── Rechazar y marcar duplicado ─────────────────────────────────────────────
+set local role authenticated;
+set local request.jwt.claims to '{"sub":"08000000-0000-4000-8000-000000000002","role":"authenticated"}';
+select lives_ok(
+  $$insert into public.decisiones (reporte_id, validador_id, accion, score_id, categoria_motivo, motivo)
+    values ('08000000-0000-4000-8000-0000000000a3', '08000000-0000-4000-8000-000000000002', 'rechazar',
+            (select score_vigente_id from public.reportes where id = '08000000-0000-4000-8000-0000000000a3'),
+            'fraude_sospechado', 'La imagen presenta patron de muare compatible con foto de pantalla.')$$,
+  'rechazar con categoria y motivo');
+select lives_ok(
+  $$insert into public.decisiones (reporte_id, validador_id, accion, score_id, reporte_duplicado_de, motivo)
+    values ('08000000-0000-4000-8000-0000000000a4', '08000000-0000-4000-8000-000000000002', 'marcar_duplicado',
+            (select score_vigente_id from public.reportes where id = '08000000-0000-4000-8000-0000000000a4'),
+            '08000000-0000-4000-8000-0000000000a1', 'Misma escena y misma placa que el expediente ya aprobado.')$$,
+  'marcar duplicado citando el original');
+reset role; set local request.jwt.claims to '';
+
+select ok(
+  (select estado = 'rechazado' and decision_final_en is not null and clasificacion_vigente_id is null
+     from public.reportes where id = '08000000-0000-4000-8000-0000000000a3'),
+  'rechazado fija el ancla y no crea clasificacion humana');
+select ok(
+  (select estado = 'duplicado' and duplicado_de = '08000000-0000-4000-8000-0000000000a1'
+      and decision_final_en is not null
+     from public.reportes where id = '08000000-0000-4000-8000-0000000000a4'),
+  'duplicado fija duplicado_de y el ancla de retencion');
+select ok(
+  exists (select 1 from public.custodia_eventos
+           where reporte_id = '08000000-0000-4000-8000-0000000000a4' and accion = 'duplicado_marcado'),
+  'marcar duplicado emite duplicado_marcado');
 
 -- ── Append-only ─────────────────────────────────────────────────────────────
-select throws_ok(
+select throws_like(
   $$update public.decisiones set motivo = 'reescrito por alguien'
-     where reporte_id = '98000000-0000-4000-8000-0000000000a1'$$,
-  null, 'una decision no se edita: corregirla es registrar OTRA, y ambas quedan en la cadena');
-select throws_ok(
-  $$delete from public.decisiones where reporte_id = '98000000-0000-4000-8000-0000000000a1'$$,
-  null, 'y no se borra');
+     where reporte_id = '08000000-0000-4000-8000-0000000000a1'$$,
+  '%mutacion_prohibida%', 'una decision no se edita: corregirla es registrar OTRA, y ambas quedan en la cadena');
+select throws_like(
+  $$delete from public.decisiones where reporte_id = '08000000-0000-4000-8000-0000000000a1'$$,
+  '%mutacion_prohibida%', 'y no se borra');
 
--- ── W no aparece: ninguna IA decide ─────────────────────────────────────────
+set local role authenticated;
+set local request.jwt.claims to '{"sub":"08000000-0000-4000-8000-000000000002","role":"authenticated"}';
+select throws_ok(
+  $$update public.decisiones set motivo = 'reescrito' where reporte_id = '08000000-0000-4000-8000-0000000000a1'$$,
+  '42501', null, 'el validador no tiene UPDATE sobre decisiones (REVOKE)');
+select is((select count(*)::int from public.decisiones), 4, 'el validador ve las cuatro decisiones');
+reset role; set local request.jwt.claims to '';
+
+-- El autor ve las decisiones de sus reportes; otro ciudadano, ninguna.
+set local role authenticated;
+set local request.jwt.claims to '{"sub":"08000000-0000-4000-8000-000000000001","role":"authenticated"}';
+select is((select count(*)::int from public.decisiones), 4, 'el autor ve las decisiones sobre sus reportes');
+select is((select accion from public.decisiones where reporte_id = '08000000-0000-4000-8000-0000000000a1'),
+  'aprobar'::public.accion_decision, 'y sabe que se aprobo');
+reset role; set local request.jwt.claims to '';
+set local role authenticated;
+set local request.jwt.claims to '{"sub":"08000000-0000-4000-8000-000000000003","role":"authenticated"}';
+select is((select count(*)::int from public.decisiones), 0, 'otro ciudadano no ve ninguna');
+reset role; set local request.jwt.claims to '';
+
+-- ── Ninguna IA decide ───────────────────────────────────────────────────────
 select is(
   (select count(*)::int from pg_policies
-    where schemaname='public' and tablename='decisiones' and 'qtpillo_worker' = any(roles)), 0,
-  'el rol del worker NO tiene ninguna politica sobre decisiones: ninguna IA decide (L22)');
+    where schemaname = 'public' and tablename = 'decisiones' and 'qtpillo_worker' = any(roles)), 0,
+  'el rol del worker NO tiene ninguna politica sobre decisiones');
+set local role qtpillo_worker;
+select throws_ok(
+  $$insert into public.decisiones (reporte_id, validador_id, accion, score_id, codigo_confirmado, motivo)
+    values ('08000000-0000-4000-8000-0000000000a5', '08000000-0000-4000-8000-000000000002', 'aprobar',
+            (select score_vigente_id from public.reportes where id = '08000000-0000-4000-8000-0000000000a5'),
+            'C.02', 'La IA aprueba por su cuenta.')$$,
+  '42501', null, 'el worker no puede insertar en decisiones');
+reset role; set local request.jwt.claims to '';
 
 select * from finish();
 rollback;
