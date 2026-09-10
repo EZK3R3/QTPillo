@@ -1,0 +1,213 @@
+# Arquitectura de QTPillo — repositorio, módulos y fronteras
+
+Este documento fija **cómo está organizado el sistema y quién es dueño de qué**. Es la referencia para cualquier persona o agente que vaya a construir un módulo: dice dónde vive cada pieza, qué recibe, qué produce, qué tablas escribe y qué tiene prohibido. El modelo de datos en detalle está en [`modelo-datos.md`](modelo-datos.md); el sistema de detección en [`sistema-antifraude.md`](sistema-antifraude.md).
+
+**Principio rector.** *PixelGuard decide cómo se mide el fraude; QTPillo decide cómo ese resultado se identifica, persiste, protege, audita, retiene y conecta con el expediente.* Una sola base canónica, una sola evidencia original, un solo historial de análisis, un solo score oficial por corrida, una sola cadena de custodia.
+
+---
+
+## 1. Un repositorio, varios módulos: por qué monorepo y no submodules
+
+| opción | qué implica | veredicto |
+|---|---|---|
+| **Monorepo con módulos como paquetes del workspace** (elegida) | Un solo `git`, un solo CI, un solo contexto para los agentes de IA. Cada módulo es una carpeta con su `pyproject.toml`/`package.json`, sus tests y su README de contrato. Un cambio de contrato y su implementación viajan en el mismo commit. | **Sí.** Es lo que un equipo de dos personas con 21 días necesita: cero fricción operativa y trazabilidad atómica entre contrato, base y código. |
+| Git submodule por módulo | Cada módulo es otro repo referenciado por commit. Dos pasos para cada cambio (commit en el submodule, commit del puntero), *detached HEAD* frecuente, CI por repo, los agentes pierden el contexto cruzado. | No. Añade fricción y no aporta aislamiento que no dé un paquete del workspace. |
+| Git subtree | Copia el historial de otro repo dentro de este. Útil para **importar** código que ya vive fuera. | No. El código previo de PixelGuard no se importa: se reescribe contra el modelo canónico (sus 6 tablas dejan de ser fuente). |
+| Multi-repo por servicio | Un repo por servicio con contratos publicados como paquete. | No. El entregable del reto es **un** repositorio y el equipo es de dos personas. |
+
+**Cuándo cambiaría la decisión.** Si PixelGuard tuviera que reutilizarse desde otro producto con su propio ciclo de versiones, se extrae `packages/pixelguard` a su repo y se consume como dependencia. Esa extracción es barata precisamente porque el paquete **no conoce la base de datos**: su único contrato es un JSON de entrada y otro de salida (§5).
+
+**Qué es un «módulo» aquí.** Una carpeta del workspace con dueño, contrato de entrada/salida, tests propios y una regla de dependencia: los `packages/*` no dependen de ningún `services/*`; los `services/*` dependen de `packages/*` y de la base; `apps/web` solo depende de `packages/contracts` y de la API pública. Un módulo puede probarse sin levantar el resto.
+
+---
+
+## 2. Mapa del monorepo
+
+```
+QTPillo/
+├── apps/
+│   └── web/                 PWA de captura + backoffice + /verificar/:expediente (TS)
+├── services/
+│   ├── api/                 FastAPI: ingesta write-first, custodia, decisiones, verificación, espejo REST
+│   ├── worker/              proceso Python: toma la cola, orquesta etapas, PERSISTE resultados
+│   └── mcp/                 servidor MCP (FastMCP) para Innti
+├── packages/
+│   ├── contracts/           JSON Schema + OpenAPI + tipos generados (TS y Pydantic). Fuente de verdad de los payloads
+│   ├── pixelguard/          motor anti-fraude PURO: señales, normalización, score, agregación. Sin base de datos
+│   ├── clasificador/        NeuroCNT: hechos visuales y candidatas CNT sustentadas. Sin base de datos
+│   └── dominio/             lógica compartida por api y mcp: decisiones, custodia, expediente, clientes de integración
+├── supabase/
+│   ├── migrations/          el modelo de datos, en 30 migraciones versionadas (esquemas public y antifraude)
+│   ├── tests/               pruebas pgTAP, una por lote
+│   ├── seed.sql             datos de demostración (solo local)
+│   └── config.toml          Supabase local (PG17; esquemas expuestos: public, antifraude)
+├── infra/
+│   └── pg-harness/          arnés para aplicar migraciones y pruebas sobre un PostgreSQL 17 sin Docker
+├── datasets/                manifiestos y verdad de referencia (los binarios no van a git)
+├── docs/                    requisitos, arquitectura, modelo de datos, anti-fraude, marca, instalación, HANDOVER
+├── package.json             workspace pnpm (apps/*, packages/*)
+└── pyproject.toml           workspace uv (services/*, packages/pixelguard, packages/clasificador, packages/dominio)
+```
+
+**`packages/contracts` no es el modelo de datos.** El modelo de datos son las migraciones. `contracts` define la **forma de los datos que cruzan una frontera**: lo que la PWA envía a la API, lo que el VLM devuelve, lo que PixelGuard entrega al worker, lo que un JSONB debe contener para que Postgres lo acepte, lo que el MCP devuelve a Innti. Un solo archivo por payload, del que se generan los tipos TypeScript y Pydantic y que Postgres valida con `pg_jsonschema`. Cambiar un esquema cambia a la vez la base y el código, y por eso va primero (*contract-first*).
+
+---
+
+## 3. Los módulos, sus fronteras y su dueño
+
+| módulo | responsabilidad | recibe | produce | escribe en la base | prohibido | agente dueño |
+|---|---|---|---|---|---|---|
+| `apps/web` (ciudadano) | Captura en vivo, consentimiento, *tap* del vehículo, hash en cliente, cola offline, «mis reportes» | cámara, GPS, aviso legal vigente | 1..3 originales en Storage + llamada a la API | Storage `evidencias-originales/<uid>/<reporte_id>/…` con el JWT del usuario; nada más | `service_role`; leer el score; insertar en tablas | `QTPILLO-WEB-EXPERT` |
+| `apps/web` (backoffice) | Bandeja, score card explicable, overlays desde `detecciones`, decisión humana | JWT validador/administrador | `decisiones` | `decisiones` (INSERT), `perfiles.rol` (administrador), catálogos y perfiles de ejecución (administrador) | `UPDATE reportes.estado`; leer originales sin pasar por la API | `QTPILLO-WEB-EXPERT` |
+| `apps/web` (público) | `/verificar/:expediente` con QR | número de expediente | página sin datos personales | — | — | `QTPILLO-WEB-EXPERT` |
+| `services/api` | Ingesta write-first, URLs firmadas con registro de acceso, verificación pública, decisiones por HTTP, espejo REST de integración, firma Ed25519 | JWT del usuario (reenviado), api key de integración | eventos de custodia, `auditoria_log` | vía funciones: `crear_reporte()`, `registrar_acceso_evidencia()`, `verificar_expediente()`, `firmar_evento()`; `decisiones` con el JWT del validador | subir o borrar originales con `service_role`; `UPDATE reportes.estado`; comparar api keys fuera de `autenticar_cliente_integracion()` | `QTPILLO-API-EXPERT` |
+| `services/worker` | Tomar análisis de la cola, descargar evidencias, invocar `pixelguard` y `clasificador`, **persistir** todo, redactar, generar derivadas, embeddings, sellos | filas de `analisis` pendientes; perfil fijado por `perfil_ejecucion_id` | filas en `antifraude.*`, `analisis_etapas`, `clasificaciones`, `vehiculos_reporte`, `contexto_reporte`, evidencias derivadas, `sellos_tiempo` | todo lo anterior como `qtpillo_worker` (sin `BYPASSRLS`) | insertar en `decisiones`; llevar un reporte a `aprobado`/`rechazado`; calcular hashes de custodia; usar `service_role` fuera de Storage y retención | `QTPILLO-PIPELINE-EXPERT` |
+| `packages/pixelguard` | Medir las 17 señales, normalizar, ponderar, renormalizar, vetar, agregar por evidencia y por reporte | imágenes + metadatos del reporte + `perfil_por_id(perfil_ejecucion_id)` + vecinos de duplicados | `resultado_antifraude.v1` | **nada** | conocer la base; tener un umbral, un peso o un orden cableado | `QTPILLO-PIPELINE-EXPERT` |
+| `packages/clasificador` | NeuroCNT: extracción visual tipada, consultas controladas y evaluación normativa sustentada | imagen **redactada**, contexto estructurado, reglas de la ciudad, catálogo de infracciones | `neurocnt_*.v1` | **nada** | recibir la imagen original; tratar texto de la imagen como instrucción | `QTPILLO-PIPELINE-EXPERT` |
+| `packages/dominio` | Casos de uso compartidos por API y MCP: registrar decisión, consultar expediente, verificar integridad, autenticar cliente, estadísticas | conexión a la base con la identidad del llamante | objetos de dominio (Pydantic de `contracts`) | las mismas funciones que la API | duplicar lógica en `api` o `mcp` | `QTPILLO-API-EXPERT` |
+| `services/mcp` | Seis herramientas para Innti + auditoría por llamada | api key + scopes; JWT del validador humano para decidir | respuestas sin PII salvo scope | `auditoria_log` (una fila por llamada), `decisiones` vía `dominio` con `via = 'mcp'` | decidir sin validador humano; devolver datos personales sin scope | `QTPILLO-INTEGRACION-EXPERT` |
+| `packages/contracts` | Esquemas, OpenAPI, tipos generados, ejemplos/mocks | — | archivos versionados | — | tipos ad hoc fuera del paquete | `QTPILLO-API-EXPERT` |
+| `supabase/` | Modelo de datos, RLS, triggers, cola, jobs, catálogos, pruebas | — | — | — | editar una migración aplicada | `QTPILLO-SUPABASE-EXPERT` + `QTPILLO-QA-EXPERT` |
+| transversal | Auditoría de seguridad, privacidad, licencias, fidelidad al alcance | — | hallazgos | — | implementar | `QTPILLO-AUDITOR` |
+
+**Un solo dueño por tabla.** La matriz completa rol × tabla × operación está en `modelo-datos.md`. La regla corta: `public` lo escriben la API (a través de funciones), el worker (en las tablas del pipeline) y el backoffice (solo `decisiones` y catálogos); `antifraude` lo escribe **únicamente el worker** con el resultado de PixelGuard, y lo leen el backoffice y las vistas de métricas. La cadena de custodia no la escribe nadie a mano: la emiten triggers.
+
+---
+
+## 4. Flujo de un reporte, extremo a extremo
+
+| # | paso | quién | qué queda escrito |
+|---|---|---|---|
+| 1 | El ciudadano captura en vivo. La PWA genera el `reporte_id` (uuid v4), calcula el SHA-256 de cada foto y sube los originales a `evidencias-originales/<uid>/<reporte_id>/…` con su JWT | PWA | objetos en Storage (bucket INSERT-only) |
+| 2 | La PWA llama a `POST /v1/reportes`; la API recalcula el SHA-256 del objeto ya subido y llama a `crear_reporte()` | API, con el JWT del usuario | **una transacción**: `reportes`, `evidencias` (1..3) y `analisis` versión 1 en estado `pendiente` con el perfil de ejecución vigente. Los eventos `reporte_creado`, `evidencia_recibida` y `analisis_encolado` los emiten triggers: quien inserta no escribe la cadena, así que ningún camino de ingesta puede saltársela |
+| 3 | El worker toma el análisis (`tomar_analisis()` con `SKIP LOCKED`), lo pone `en_proceso`, late cada pocos segundos | worker | `analisis.estado`, `tomado_en`, `latido_en`, `intento`; el reporte pasa a `en_analisis`; evento `analisis_iniciado` |
+| 4 | El worker descarga los originales con `service_role` (única lectura de Storage sin política), consulta `perfil_por_id(perfil_ejecucion_id)` y llama a **PixelGuard** con imágenes, metadatos del reporte, contexto externo y vecinos de `buscar_near_duplicates()` | worker → pixelguard | nada todavía |
+| 5 | PixelGuard devuelve `resultado_antifraude.v1`: por evidencia sus señales (con estado, confianza, peso nominal y efectivo), su score y sus vetos; la agregación «mínimo con consenso» del reporte; las etapas con latencias y omisiones; embeddings y artefactos forenses | pixelguard | nada |
+| 6 | El worker persiste, etapa por etapa: `analisis_etapas`, `contexto_reporte`, `evidencias` derivadas (`redactada`, `miniatura`, `mapa_forense`), `antifraude.evidencia_embeddings`, `antifraude.senales_antifraude`, `antifraude.scores_evidencia` y por último `antifraude.scores` | worker | los triggers verifican que el score se deriva de las señales, que los pesos suman 1, que el reporte vale lo que su foto menos confiable, que no se declara probabilidad sin calibración; fijan `reportes.score_vigente_id`; emiten `score_calculado` |
+| 7 | El worker ejecuta **NeuroCNT**: VLM sobre imágenes redactadas → hechos → consulta institucional → evaluación normativa | worker → clasificador | Fases en `neurocnt_ejecuciones`, extracciones, hechos, consultas y evaluaciones; `clasificaciones` fuente `neurocnt` con soportes; evento `clasificacion_generada` |
+| 8 | El worker cierra la corrida | worker | `analisis.estado = completado` (el trigger exige que exista un score); el reporte pasa a `en_revision` o `descartado` según la banda; número de expediente asignado; evento `analisis_completado` |
+| 9 | Un validador revisa en el backoffice: score card, overlays, propuesta de código; aprueba, rechaza, devuelve o marca duplicado | backoffice (o MCP con validador humano) | `decisiones`; el trigger `decisiones_aplicar` mueve `reportes.estado`, crea la clasificación `humano` al aprobar, fija `decision_final_en`, emite `decision_registrada` y escribe `auditoria_log` |
+| 10 | La API firma el hash cabeza con Ed25519 y solicita el sello OpenTimestamps; el worker confirma los sellos pendientes | API, worker | `custodia_eventos.firma`, `sellos_tiempo`; eventos `sello_solicitado`, `sello_confirmado` |
+| 11 | Cualquiera verifica el expediente por QR | público | `verificar_expediente()` devuelve hashes, cadena, sellos y firma; **nunca** datos personales; deja rastro en `auditoria_log` |
+| 12 | La retención borra originales y anonimiza al vencer los plazos | `pg_cron` como `postgres`, Storage API vía `pg_net` + Vault | eventos `retencion_*` con el hash del archivo borrado; **la cadena sigue íntegra** |
+
+Si en el paso 4-7 falla algo: el worker llama a `reintentar_analisis()` (crash o error) o a `marcar_analisis_incompleto()` (una señal **bloqueante** no pudo calcularse). La base aplica el backoff (120 s tras el primer fallo, 240 s tras el segundo) y, agotados los intentos, deja el reporte en `error_analisis` a la espera de un administrador, que reprocesa insertando `decisiones(accion = 'devolver')`. Si el worker muere sin avisar, el job `analisis_recuperar_colgados` detecta la falta de latido y reencola.
+
+---
+
+## 5. Contratos entre módulos
+
+| frontera | contrato | archivo |
+|---|---|---|
+| PWA → API (ingesta) | multipart con `reporte_id`, ubicación, consentimiento, `origen_captura`, huella del dispositivo, evidencias con `hash_cliente` | `packages/contracts/openapi/qtpillo-api.yaml` (lo exporta FastAPI; CI compara) |
+| API → base | `crear_reporte(...)`, `registrar_acceso_evidencia(...)`, `verificar_expediente(...)`, `firmar_evento(...)` | firmas en `modelo-datos.md` |
+| base → worker | `tomar_analisis(worker_id)` devuelve `{analisis_id, reporte_id, version, intento, perfil_ejecucion_id}`; `perfil_por_id(perfil_ejecucion_id)` devuelve pipeline, pesos, umbrales, bandas, regla de agregación y modelos | `modelo-datos.md` |
+| worker → PixelGuard | imágenes en memoria + `perfil` + metadatos del reporte (`origen_captura`, GPS del navegador, precisión, `capturado_en`, `cliente_version`, `fingerprint_dispositivo`) + contexto externo + vecinos | tipos Pydantic de `packages/pixelguard` (entrada); no es un contrato compartido |
+| **PixelGuard → worker** | `resultado_antifraude.v1` | `packages/contracts/schemas/resultado_antifraude.v1.json` |
+| worker → base (`antifraude`) | filas de `senales_antifraude`, `scores_evidencia`, `scores` con `score_card.v3`; los triggers son la validación | `modelo-datos.md`, `score_card.v3.json`, `senal_detalle.v1.json` |
+| worker → clasificador | imagen redactada + contexto estructurado mínimo + reglas | tipos Pydantic de `packages/clasificador` |
+| clasificador → worker | `neurocnt_*.v1` | `packages/contracts/schemas/` |
+| JSONB de la base | `detecciones.v1`, `exif_saneado.v1`, `runt_snapshot.v1`, `custodia_payload.v1`, `pesos_senales.v2`, `umbrales_senales.v1`, `umbrales_score.v1`, `pipeline.v1`, `limites_captura.v1`, `senal_condicion.v1`, `calibracion_curva.v1`, `modelo_parametros.v1`, `agregacion_multiimagen.v1` | `packages/contracts/schemas/` (los CHECK `pg_jsonschema` son copia literal) |
+| MCP ↔ Innti | seis herramientas con esquemas de `contracts`; espejo REST | `packages/contracts/openapi/qtpillo-integracion.yaml` |
+
+Regla: si dos módulos comparten una forma de dato, existe un archivo en `contracts` y **ninguno** define tipos propios para ella.
+
+---
+
+## 6. La cola de análisis: tabla + `SKIP LOCKED`, sin broker
+
+La cola es la propia tabla `public.analisis`: una fila en estado `pendiente` con `disponible_en <= now()` es un trabajo. No hay pgmq ni broker externo.
+
+| propiedad | cómo se cumple |
+|---|---|
+| Atomicidad con el write-first | La fila de `analisis` nace en la misma transacción que `reportes` y `evidencias`; si la ingesta hace rollback, no hay trabajo fantasma |
+| Un trabajo, un worker | `tomar_analisis()` hace `select … for update skip locked limit 1`; dos workers nunca toman la misma fila |
+| Idempotencia | `unique (reporte_id, version)`; reintentar es reabrir la misma fila con `intento + 1`, no crear otra |
+| Reintento con backoff | `reintentar_analisis()` deja la fila `pendiente` con `disponible_en = now() + 60·2^intento` s; a los 3 intentos el reporte pasa a `error_analisis` |
+| Corrida incompleta | `marcar_analisis_incompleto()` cuando una señal bloqueante no pudo calcularse: mismo backoff, estado distinguible (`incompleto`, no `fallido`) |
+| Worker muerto | `latir_analisis()` cada pocos segundos; el job `analisis_recuperar_colgados` (cada 5 min) reencola lo que lleva 10 min sin latido |
+| Perfil fijado | Al encolar se estampa `perfil_ejecucion_id` con el perfil vigente; la corrida usa **ese** perfil aunque después se publique otro |
+| Trazabilidad | `analisis_encolado`, `analisis_iniciado`, `analisis_completado`, `analisis_fallido`, `analisis_reintentado` en la cadena de custodia; `analisis_etapas` con latencias y motivos de omisión |
+
+pgmq queda como evolución posible sin cambiar el contrato `reporte_id + perfil → analisis + scores`: bastaría con que `tomar_analisis()` leyera de una cola en vez de la tabla.
+
+---
+
+## 7. PixelGuard: el motor anti-fraude como paquete puro
+
+| aspecto | regla |
+|---|---|
+| Entrada | Imágenes, metadatos del reporte, contexto externo ya consultado (clima, sol, OSM) y vecinos de duplicados; **y el perfil de ejecución**: pipeline (orden, compuertas, piso de señales), pesos de dos niveles, umbrales y normalización por señal, bandas, regla de agregación, modelos por etapa |
+| Salida | `resultado_antifraude.v1`: por evidencia, cada señal con `estado_evaluacion` (evaluada, omitida, fallida), `valor`, `puntaje`, `confianza`, `peso_nominal`, `peso` efectivo, `umbral_aplicado`, `modelo_id`, explicación y detalle; el score por evidencia con sus vetos; la agregación del reporte; las etapas con latencias; embeddings y artefactos |
+| Señales de ámbito reporte | Se miden una vez y se **replican por evidencia**: cada foto tiene su propio conjunto de señales evaluadas y por tanto su propia renormalización de pesos; así la base puede comprobar que `Σ contribución = score bruto` de cada foto |
+| Agregación multiimagen («mínimo con consenso») | `score_reporte = min(score_evidencia)`: el reporte vale lo que su foto menos confiable. Si el promedio supera al mínimo en más de `divergencia_max_puntos`, `revision_sugerida = true`. Un veto en cualquier evidencia veta el reporte. La evidencia que fijó el mínimo queda registrada (`evidencia_determinante_id`) |
+| Política de señales | `bloqueante` (puede vetar hasta `descartar`), `degradante` (baja el score; como mucho fuerza `revisar`), `informativa` (se muestra, peso 0). Vive en `senales_catalogo.politica`; la base rechaza un veto sobre una señal informativa y un tope de descarte sobre una degradante |
+| Si falla una señal | `bloqueante` que no se puede calcular → la corrida termina `incompleta` y se reintenta; `degradante`/`informativa` → se omite con motivo, se renormaliza y se traza |
+| Piso de señales | Menos de `minimo_senales` evaluadas o una familia obligatoria sin señal → no hay score (`senales_insuficientes`); un score sobre dos señales no es un ensemble |
+| Score ≠ probabilidad | `probabilidad_fraude` solo puede escribirse si el perfil tiene `calibracion_id`; con el perfil heurístico de arranque queda `NULL` y el score 0-100 es un índice, no una probabilidad |
+| Lo que no hace | Leer o escribir la base; calcular hashes de custodia; decidir sobre el expediente; tener constantes numéricas de scoring en el código |
+
+El detalle de cada frente, señal, función de normalización y fórmula está en `sistema-antifraude.md`.
+
+---
+
+## 8. Clasificador CNT
+
+**NeuroCNT** es la capacidad de clasificación implementada por `packages/clasificador` y orquestada por `services/worker`. Su especificación completa está en [neurocnt.md](neurocnt.md).
+
+El VLM recibe únicamente imágenes redactadas y un catálogo de hechos; devuelve observaciones tipadas, sin códigos legales. El worker consulta fuentes institucionales activas y verificadas y congela sus fragmentos. La evaluación normativa recibe el conjunto exacto de hechos y fragmentos y propone cero o más candidatas CNT con soportes explícitos. Un resultado vacío válido se distingue de un error técnico.
+
+Cada llamada registra entrada, salida, modelo, prompt, esquema y costos. Los hijos y el cierre de fase se confirman juntos; los checkpoints cerrados sobreviven a reintentos. No se mantiene una transacción abierta durante llamadas de red. Las versiones históricas `vlm_salida.v1` y `motor_reglas.v1` siguen disponibles por compatibilidad; la ruta nueva usa `fuente = neurocnt`.
+
+Ninguna candidata decide: una persona escribe la resolución en `decisiones`.
+
+---
+
+## 9. Identidades y seguridad por módulo
+
+| módulo | identidad en la base | identidad en Storage | nunca |
+|---|---|---|---|
+| PWA / backoffice | JWT de Supabase Auth (rol en `perfiles`, incluidas sesiones anónimas) | JWT del usuario | `service_role` |
+| API | JWT del usuario reenviado para todo lo que pertenece al usuario; rol `qtpillo_api` (LOGIN, sin `BYPASSRLS`, solo lectura + `auditoria_log`) para lo que no tiene usuario detrás: autenticar clientes por api key, firmar eventos, consultas de integración; `service_role` **solo** para firmar URLs tras `registrar_acceso_evidencia()` | — | subir/borrar originales; UPDATE de estados; escribir el expediente con `qtpillo_api` |
+| worker | rol `qtpillo_worker` (LOGIN, sin `BYPASSRLS`, políticas explícitas) | `service_role` para leer originales y escribir derivadas | `decisiones`; `aprobado`/`rechazado` |
+| MCP | rol `qtpillo_api` para autenticar la api key (`autenticar_cliente_integracion()`) y leer el expediente según scopes; JWT del validador humano para decidir | — | decidir solo; PII sin scope; `service_role` |
+| pg_cron | `postgres` | Storage API vía `pg_net` + secretos en Vault | — |
+
+Garantías que no dependen de que la aplicación se porte bien: WORM del original por **ausencia** de políticas de UPDATE/DELETE en Storage; cadena de custodia calculada por trigger; `aprobado`/`rechazado` alcanzables solo desde el trigger de `decisiones`; RLS deny-by-default en los dos esquemas; `service_role` sin rastro en PWA, API pública ni MCP.
+
+---
+
+## 10. Cómo se construye con agentes de IA
+
+| orden | change | módulos | agente dueño | gate |
+|---|---|---|---|---|
+| 0 | modelo de datos (este repositorio) | `supabase/`, `packages/contracts` | SUPABASE-EXPERT, QA-EXPERT | `supabase db reset` + `supabase test db` en verde; arnés local mientras no haya Docker |
+| 1 | PixelGuard | `packages/pixelguard` | PIPELINE-EXPERT | pytest contra `resultado_antifraude.v1` con fixtures; sin base |
+| 2 | Worker | `services/worker` | PIPELINE-EXPERT | corrida completa sobre el seed local: `analisis` completado, triggers sin excepciones, `v_latencias_etapas` con datos |
+| 3 | API de ingesta y custodia | `services/api`, `packages/dominio` | API-EXPERT | OpenAPI exportado = commiteado; pytest de ingesta, URL firmada, verificación |
+| 4 | Clasificador | `packages/clasificador` | PIPELINE-EXPERT | evals de código CNT y prueba de inyección de prompt |
+| 5 | PWA + backoffice | `apps/web` | WEB-EXPERT | e2e de captura y decisión sobre Supabase local |
+| 6 | MCP | `services/mcp` | INTEGRACION-EXPERT | Inspector MCP + mocks del espejo REST |
+| 7 | Auditoría | transversal | AUDITOR | 0 hallazgos rojos; advisors de Supabase limpios |
+
+Reglas de trabajo para cualquier agente:
+
+1. **Contrato antes que código.** Si el módulo necesita una forma de dato que no existe en `packages/contracts`, se añade el esquema primero.
+2. **La base valida; el código no la sustituye.** Un trigger que rechaza un score incoherente es la especificación ejecutable; el código del worker debe producir filas que pasen los triggers, no saltárselos.
+3. **Nada cableado.** Umbrales, pesos, orden de etapas, modelos y bandas vienen de `perfil_por_id(perfil_ejecucion_id)`. Una constante numérica de scoring en el código es un error.
+4. **Un módulo se prueba solo.** `pixelguard` y `clasificador` tienen fixtures y no necesitan base; `worker`, `api` y `mcp` corren contra Supabase local (o el arnés).
+5. **Se ejecuta antes de declararlo hecho.** SQL no aplicado y tests no corridos no cuentan como terminados.
+6. **Lo que no está verificado se marca.** Versiones de modelos, licencias, rotaciones de pico y placa y plazos legales llevan marcador hasta que alguien los confirme.
+
+---
+
+## 11. Fuera del piloto (evolución consciente)
+
+| tema | estado | qué lo desbloquea |
+|---|---|---|
+| pgmq u otro broker | no | volumen que haga insuficiente el `SKIP LOCKED`; el contrato no cambia |
+| Webhooks hacia SSDD/Dei | no | un change propio; hoy basta el espejo REST + MCP |
+| `expedientes` 1:N `reportes` | no | consolidar varios reportes en un expediente; el modelo lo admite de forma aditiva (`duplicado_de` ya enlaza) |
+| Calibración estadística completa (volumen, splits, curvas) | dataset de 45 imágenes como MVP operativo | un dataset mayor; el modelo ya guarda todo lo que la calibración necesitará |
+| Aprobación dual (técnico + negocio) de un perfil | un solo aprobador técnico | política del equipo; la tabla ya guarda quién y cuándo |
+| Extraer PixelGuard a su propio repositorio | no | reutilización desde otro producto; el paquete ya está desacoplado |

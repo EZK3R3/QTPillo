@@ -1,0 +1,15 @@
+[project]
+name = "qtpillo-worker"
+version = "0.0.0"
+description = "Worker de QTPillo: toma la cola de análisis, orquesta PixelGuard y el clasificador, y persiste los resultados."
+requires-python = ">=3.13"
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

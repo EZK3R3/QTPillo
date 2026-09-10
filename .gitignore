@@ -82,9 +82,11 @@ htmlcov/
 # Temporales de trabajo de agentes (p. ej. docs/sdd/**/.tmp/)
 **/.tmp/
 
-.opencode/
 .flowtask/
 .temp/
 
 # Graphify outputs and local state
 graphify-out/
+
+# Arnés local de migraciones (descarga de pgTAP y archivos adaptados)
+infra/pg-harness/.cache/

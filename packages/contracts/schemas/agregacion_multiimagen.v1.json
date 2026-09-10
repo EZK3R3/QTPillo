@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/agregacion_multiimagen.v1.json",
+  "title": "agregacion_multiimagen.v1",
+  "description": "Regla con la que el motor anti-fraude convierte los scores de las evidencias de un reporte en el score oficial del reporte. minimo_con_consenso: el reporte vale lo que su foto menos confiable (score = minimo de los scores por evidencia); si el promedio de las evidencias supera al minimo en mas de divergencia_max_puntos, las fotos no se ponen de acuerdo y el score sale con revision_sugerida. confianza_minima_veto: un veto solo se aplica cuando la confianza de la medicion que lo dispara alcanza este valor; por debajo la senal degrada el score pero no lo topa. Valida antifraude.perfiles_ejecucion.regla_agregacion; el trigger scores_coherente() usa divergencia_max_puntos para exigir revision_sugerida.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "metodo", "divergencia_max_puntos", "confianza_minima_veto"],
+  "properties": {
+    "version": { "const": 1 },
+    "metodo": { "enum": ["minimo_con_consenso"] },
+    "divergencia_max_puntos": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100,
+      "description": "Maxima distancia tolerada, en puntos de score, entre el promedio de las evidencias y el minimo. Superada, revision_sugerida = true. Con una sola evidencia la divergencia es 0 y nunca aplica."
+    },
+    "confianza_minima_veto": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "Confianza minima (0-1) de la medicion para que su veto tope el score. Evita que un dato dudoso (clima consultado a 40 km, GPS impreciso) descarte un reporte por si solo."
+    }
+  }
+}

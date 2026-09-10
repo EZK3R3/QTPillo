@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# =============================================================================
+# QTPillo · arnés local: aplica las migraciones sobre un PostgreSQL 17 sin Docker
+# =============================================================================
+# Uso (desde la raíz del repo, en Git Bash):
+#   PGPASSWORD=<pwd> infra/pg-harness/run.sh            # migraciones + seed + idempotencia
+#   PGPASSWORD=<pwd> infra/pg-harness/run.sh --tests    # ... y además las pruebas pgTAP
+#   PGPASSWORD=<pwd> infra/pg-harness/run.sh --keep     # no borra la base al terminar
+# Variables: PGHOST (127.0.0.1) PGPORT (5432) PGUSER (postgres) HARNESS_DB (qtpillo_harness)
+#            HARNESS_PASSES (3) — pasadas de idempotencia
+# Qué verifica y qué no: infra/pg-harness/README.md
+# =============================================================================
+set -euo pipefail
+
+export PGCLIENTENCODING=UTF8          # psql en Windows toma el codepage de consola; sin esto falla con «WIN1252»
+export PGHOST="${PGHOST:-127.0.0.1}"
+export PGPORT="${PGPORT:-5432}"
+export PGUSER="${PGUSER:-postgres}"
+export PGCONNECT_TIMEOUT=5
+DB="${HARNESS_DB:-qtpillo_harness}"
+PASSES="${HARNESS_PASSES:-3}"
+RUN_TESTS=0; KEEP=0
+for a in "$@"; do
+  case "$a" in
+    --tests) RUN_TESTS=1;;
+    --keep) KEEP=1;;
+    *) printf 'Argumento desconocido: %s\n' "$a" >&2; exit 2;;
+  esac
+done
+# Solo bases desechables locales. El nombre también se interpola como identificador SQL.
+[[ "$PGHOST" =~ ^(127\.0\.0\.1|localhost|::1)$ ]] || { echo 'El arnés exige PostgreSQL local.' >&2; exit 2; }
+[[ "$DB" =~ ^qtpillo_harness(_[a-z0-9_]+)?$ ]] || { echo 'HARNESS_DB debe ser qtpillo_harness o qtpillo_harness_<sufijo>.' >&2; exit 2; }
+[[ "$PASSES" =~ ^[1-9][0-9]*$ ]] || { echo 'HARNESS_PASSES debe ser un entero positivo.' >&2; exit 2; }
+PYTHON="${PYTHON:-python}"
+if [ "$RUN_TESTS" = 1 ]; then "$PYTHON" --version >/dev/null; fi
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+HARNESS="$ROOT/infra/pg-harness"
+CACHE="$HARNESS/.cache"
+WORK="$CACHE/work"
+mkdir -p "$WORK"
+
+psql_db() { psql -w -v ON_ERROR_STOP=1 -q -d "$DB" -c "set client_min_messages = warning" "$@"; }
+log() { printf '\n== %s ==\n' "$*"; }
+
+log "Base $DB (recreada)"
+psql -w -v ON_ERROR_STOP=1 -q -d postgres -c "drop database if exists $DB with (force)"
+psql -w -v ON_ERROR_STOP=1 -q -d postgres -c "create database $DB encoding 'UTF8'"
+
+log "Stubs de plataforma"
+psql_db -f "$HARNESS/stubs.sql"
+
+# pgTAP como SQL plano en el esquema `tap` (sin instalar la extensión)
+if [ "$RUN_TESTS" = 1 ]; then
+  PGTAP_SQL="$CACHE/pgtap.sql"
+  if [ ! -f "$PGTAP_SQL" ]; then
+    log "Descargando pgTAP 1.3.3"
+    curl --fail --silent --show-error --location -o "$CACHE/pgtap.zip" https://api.pgxn.org/dist/pgtap/1.3.3/pgtap-1.3.3.zip
+    (cd "$CACHE" && unzip -o -q pgtap.zip)
+    sed -e 's/__OS__/linux/g' -e 's/__VERSION__/1.3/g' "$CACHE/pgtap-1.3.3/sql/pgtap.sql.in" > "$PGTAP_SQL"
+  fi
+  log "pgTAP"
+  psql_db -c "create schema if not exists tap" -c "set search_path = tap, public" -f "$PGTAP_SQL" >/dev/null
+  # Los roles de cliente (set local role ...) tienen que poder resolver ok(), is(), etc.
+  psql_db -c "grant usage on schema tap to public"
+fi
+
+# Migraciones adaptadas
+adapt() { sed -f "$HARNESS/adapt.sed" "$1" > "$WORK/$(basename "$1")"; echo "$WORK/$(basename "$1")"; }
+
+apply_all() {
+  local f
+  for f in "$ROOT"/supabase/migrations/*.sql; do
+    printf '  %s\n' "$(basename "$f")"
+    psql_db -f "$(adapt "$f")" >/dev/null
+  done
+}
+
+for ((p = 1; p <= PASSES; p++)); do
+  log "Migraciones · pasada $p de $PASSES"
+  apply_all
+done
+
+log "Seed de demo (2 pasadas: la segunda debe ser un no-op)"
+psql_db -f "$(adapt "$ROOT/supabase/seed.sql")" >/dev/null
+psql_db -f "$(adapt "$ROOT/supabase/seed.sql")" >/dev/null
+
+log "Inventario"
+psql_db -Atc "select 'tablas ' || n.nspname || ': ' || count(*) from pg_tables t join pg_namespace n on n.nspname = t.schemaname where n.nspname in ('public','antifraude') group by n.nspname order by 1" \
+        -Atc "select 'enums public: ' || count(*) from pg_type t join pg_namespace n on n.oid = t.typnamespace where n.nspname = 'public' and t.typtype = 'e'" \
+        -Atc "select 'vistas: ' || count(*) from pg_views where schemaname in ('public','antifraude')" \
+        -Atc "select 'funciones: ' || count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public','antifraude')" \
+        -Atc "select 'politicas RLS: ' || count(*) from pg_policies where schemaname in ('public','antifraude')" \
+        -Atc "select 'jobs cron: ' || count(*) from cron.job" \
+        -Atc "select 'reportes demo: ' || count(*) from public.reportes"
+
+EXIT_STATUS=0
+if [ "$RUN_TESTS" = 1 ]; then
+  log "Pruebas pgTAP"
+  "$PYTHON" "$ROOT/packages/contracts/check_contracts.py" --export-query > "$WORK/contracts-query.sql"
+  total_ok=0; total_fail=0; failed_files=()
+  for t in "$ROOT"/supabase/tests/*.sql; do
+    # -At: sin alineacion ni cabeceras, para que cada linea TAP empiece en la columna 0.
+    output_file="$WORK/$(basename "$t").tap"
+    export_file="$WORK/$(basename "$t").jsonl"
+    test_file="$WORK/test_$(basename "$t")"
+    "$PYTHON" "$HARNESS/prepare_test.py" "$(adapt "$t")" "$test_file" "$WORK/contracts-query.sql" "$export_file"
+    process_failed=0
+    psql -X -w -q -At -d "$DB" -v ON_ERROR_STOP=1 -c "set search_path = public, tap, extensions" -f "$test_file" >"$output_file" 2>&1 || process_failed=1
+    out="$(cat "$output_file")"
+    ok=$(printf '%s\n' "$out" | grep -c '^ok ' || true)
+    nok=$(printf '%s\n' "$out" | grep -c '^not ok ' || true)
+    # 'ERROR:' con dos puntos: las descripciones de los tests contienen «error_codigo».
+    err=$(printf '%s\n' "$out" | grep -c 'ERROR:' || true)
+    printf '  %-40s ok=%-3s not_ok=%-3s errores=%s\n' "$(basename "$t")" "$ok" "$nok" "$err"
+    total_ok=$((total_ok + ok)); total_fail=$((total_fail + nok))
+    if ! "$PYTHON" "$HARNESS/tap_check.py" "$output_file" >/dev/null || [ "$process_failed" != 0 ] || ! "$PYTHON" "$ROOT/packages/contracts/check_contracts.py" --validate-export "$export_file"; then
+      failed_files+=("$(basename "$t")")
+      EXIT_STATUS=1
+      printf '%s\n' "$out" | tail -40 | sed 's/^/      /'
+    fi
+  done
+  printf '\nTOTAL ok=%s not_ok=%s archivos con fallos=%s\n' "$total_ok" "$total_fail" "${#failed_files[*]}"
+fi
+if [ "$KEEP" = 0 ]; then
+  psql -w -q -d postgres -c "drop database if exists $DB with (force)"
+  log "Base $DB eliminada (usa --keep para conservarla)"
+fi
+exit "$EXIT_STATUS"

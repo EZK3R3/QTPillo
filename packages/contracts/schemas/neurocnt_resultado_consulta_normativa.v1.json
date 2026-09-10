@@ -1,0 +1,371 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/neurocnt_resultado_consulta_normativa.v1.json",
+  "title": "neurocnt_resultado_consulta_normativa.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "consultas"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "neurocnt_resultado_consulta_normativa.v1"
+    },
+    "consultas": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "consulta_id",
+          "fuente_id",
+          "estado",
+          "resultados"
+        ],
+        "properties": {
+          "consulta_id": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+          },
+          "fuente_id": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+          },
+          "estado": {
+            "enum": [
+              "completada",
+              "sin_resultados",
+              "fallida"
+            ]
+          },
+          "resultados": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "orden",
+                "url_final",
+                "titulo",
+                "referencia_detectada",
+                "fragmento_snapshot",
+                "hash_fragmento",
+                "recuperado_en",
+                "puntaje_recuperacion"
+              ],
+              "properties": {
+                "orden": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 32767
+                },
+                "url_final": {
+                  "type": "string",
+                  "maxLength": 2048,
+                  "pattern": "^https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(/[A-Za-z0-9._~/-]*)?$",
+                  "description": "HTTPS canonical document URL; no query, credentials, fragment or encoded secrets. Host allowlist is validated by retrieval adapter and SQL."
+                },
+                "titulo": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 240
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "referencia_detectada": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 240
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "fragmento_snapshot": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 12000
+                },
+                "hash_fragmento": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                },
+                "recuperado_en": {
+                  "type": "string",
+                  "maxLength": 35,
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?(Z|[+-]\\d{2}:\\d{2})$"
+                },
+                "puntaje_recuperacion": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            },
+            "minItems": 0,
+            "maxItems": 30,
+            "uniqueItems": true
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "estado": {
+                  "const": "completada"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "resultados": {
+                  "minItems": 1
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "resultados": {
+                  "maxItems": 0
+                }
+              }
+            }
+          }
+        ]
+      },
+      "minItems": 0,
+      "maxItems": 30,
+      "uniqueItems": true
+    }
+  },
+  "$defs": {
+    "consulta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "consulta_id",
+        "fuente_id",
+        "estado",
+        "resultados"
+      ],
+      "properties": {
+        "consulta_id": {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+        },
+        "fuente_id": {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+        },
+        "estado": {
+          "enum": [
+            "completada",
+            "sin_resultados",
+            "fallida"
+          ]
+        },
+        "resultados": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "orden",
+              "url_final",
+              "titulo",
+              "referencia_detectada",
+              "fragmento_snapshot",
+              "hash_fragmento",
+              "recuperado_en",
+              "puntaje_recuperacion"
+            ],
+            "properties": {
+              "orden": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 32767
+              },
+              "url_final": {
+                "type": "string",
+                "maxLength": 2048,
+                "pattern": "^https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(/[A-Za-z0-9._~/-]*)?$",
+                "description": "HTTPS canonical document URL; no query, credentials, fragment or encoded secrets. Host allowlist is validated by retrieval adapter and SQL."
+              },
+              "titulo": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 240
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "referencia_detectada": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 240
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "fragmento_snapshot": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 12000
+              },
+              "hash_fragmento": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "recuperado_en": {
+                "type": "string",
+                "maxLength": 35,
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?(Z|[+-]\\d{2}:\\d{2})$"
+              },
+              "puntaje_recuperacion": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          },
+          "minItems": 0,
+          "maxItems": 30,
+          "uniqueItems": true
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "estado": {
+                "const": "completada"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "resultados": {
+                "minItems": 1
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "resultados": {
+                "maxItems": 0
+              }
+            }
+          }
+        }
+      ]
+    },
+    "fragmento": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "orden",
+        "url_final",
+        "titulo",
+        "referencia_detectada",
+        "fragmento_snapshot",
+        "hash_fragmento",
+        "recuperado_en",
+        "puntaje_recuperacion"
+      ],
+      "properties": {
+        "orden": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32767
+        },
+        "url_final": {
+          "type": "string",
+          "maxLength": 2048,
+          "pattern": "^https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(/[A-Za-z0-9._~/-]*)?$",
+          "description": "HTTPS canonical document URL; no query, credentials, fragment or encoded secrets. Host allowlist is validated by retrieval adapter and SQL."
+        },
+        "titulo": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 240
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "referencia_detectada": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 240
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fragmento_snapshot": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12000
+        },
+        "hash_fragmento": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "recuperado_en": {
+          "type": "string",
+          "maxLength": 35,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?(Z|[+-]\\d{2}:\\d{2})$"
+        },
+        "puntaje_recuperacion": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

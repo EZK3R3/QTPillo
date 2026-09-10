@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/neurocnt_solicitud_consulta_normativa.v1.json",
+  "title": "neurocnt_solicitud_consulta_normativa.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "ejecucion_id",
+    "fuente_id",
+    "hechos",
+    "jurisdiccion",
+    "fecha",
+    "codigos_habilitados"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "neurocnt_solicitud_consulta_normativa.v1"
+    },
+    "ejecucion_id": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "fuente_id": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "hechos": {
+      "type": "array",
+      "items": {
+        "$ref": "neurocnt_hechos_visuales.v1.json#/$defs/hecho_canonico"
+      },
+      "minItems": 0,
+      "maxItems": 100,
+      "uniqueItems": true
+    },
+    "jurisdiccion": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_.:-]{1,120}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "fecha": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "codigos_habilitados": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-zA-Z0-9_.:-]{1,120}$"
+      },
+      "minItems": 1,
+      "maxItems": 500,
+      "uniqueItems": true
+    }
+  },
+  "description": "Safe legal search request: closed observable facts and filters, no free query, plates, coordinates or personal context. Provider derives terms and uses a verified institutional allowlist."
+}
