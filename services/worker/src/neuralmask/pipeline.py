@@ -1,0 +1,299 @@
+"""NeuralMask: pipeline fijo de proteccion de imagenes por imagen.
+
+Ejecuta siempre ORDEN_ETAPAS en ese orden exacto, sin via de reorden,
+omision ni relajacion por configuracion: confirmar disponibilidad,
+comprobar reutilizacion idempotente, determinar regiones por politica
+cerrada, aplicar pixelado en pixeles, generar previsualizacion reducida
+solo desde los pixeles ya protegidos, confirmar salidas por
+reconciliacion fila-objeto y entregar solo derivadas.
+
+Delega en las primitivas cerradas del modulo de redaccion y en los
+reintentos acotados del modulo de handoff, sin cambiar sus firmas ni
+sus constantes. Observabilidad por etapa sin datos sensibles.
+
+# fuera de alcance: sin OCR/VLM ni lectura de texto (exclusion deliberada).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import time
+import uuid
+
+from .redaccion import (
+    NeuralMaskError,
+    decidir_regiones,
+    error_seguro,
+    log_neuralmask,
+    redactar,
+    resolver_idempotencia,
+    validar_regiones,
+    verificar_reconciliacion,
+)
+
+ORDEN_ETAPAS = (
+    "confirmar_disponibilidad",
+    "comprobar_reutilizacion",
+    "determinar_regiones",
+    "aplicar_blur",
+    "generar_miniatura",
+    "confirmar_salidas",
+    "entregar_protegidas",
+)
+
+
+def _dur_ms(inicio: float) -> float:
+    return (time.perf_counter() - inicio) * 1000.0
+
+
+def _abrir_etapa(ref: str, nombre: str) -> float:
+    log_neuralmask("pipeline:%s" % nombre, ref, "inicio dur_ms=0")
+    return time.perf_counter()
+
+
+def _cerrar_ok(etapas: list, ref: str, nombre: str, inicio: float) -> float:
+    dur = _dur_ms(inicio)
+    log_neuralmask("pipeline:%s" % nombre, ref, "ok dur_ms=%d" % int(dur))
+    etapas.append({"etapa": nombre, "estado": "ok", "dur_ms": dur})
+    return dur
+
+
+def _cerrar_fallo(etapas: list, ref: str, nombre: str, inicio: float) -> float:
+    dur = _dur_ms(inicio)
+    log_neuralmask("pipeline:%s" % nombre, ref, "fallo dur_ms=%d" % int(dur))
+    etapas.append({"etapa": nombre, "estado": "fallida", "dur_ms": dur})
+    return dur
+
+
+def procesar_imagen(
+    original_bytes,
+    detecciones,
+    vehiculos,
+    consultar_derivada,
+    verificar_objeto,
+    original_id=None,
+    modelo_id=None,
+    ref_ejecucion="",
+):
+    """Orquesta ORDEN_ETAPAS para una imagen y entrega solo derivadas.
+
+    Puertos inyectables: consultar_derivada(original_id, modelo_id) y
+    verificar_objeto() (valor o invocable). Falla cerrado con
+    NeuralMaskError; el fallo lleva .etapas con lo ejecutado.
+    """
+    ref = ref_ejecucion or str(uuid.uuid4())
+    etapas: list = []
+    actual = ORDEN_ETAPAS[0]
+    inicio = time.perf_counter()
+    try:
+        inicio = _abrir_etapa(ref, "confirmar_disponibilidad")
+        sin_bytes = not original_bytes
+        if sin_bytes:
+            # Se registra pero no se interrumpe: si existe derivada
+            # valida, comprobar_reutilizacion retorna reuse (primera
+            # gana); si no la hay, se falla cerrado mas abajo.
+            _cerrar_fallo(etapas, ref, "confirmar_disponibilidad", inicio)
+        else:
+            _cerrar_ok(etapas, ref, "confirmar_disponibilidad", inicio)
+
+        actual = "comprobar_reutilizacion"
+        inicio = _abrir_etapa(ref, actual)
+        try:
+            existente = resolver_idempotencia(
+                consultar_derivada, original_id, modelo_id
+            )
+        except NeuralMaskError:
+            _cerrar_fallo(etapas, ref, actual, inicio)
+            raise
+        if existente is not None:
+            dur = _dur_ms(inicio)
+            log_neuralmask(
+                "pipeline:comprobar_reutilizacion",
+                ref,
+                "ok dur_ms=%d" % int(dur),
+            )
+            etapas.append(
+                {"etapa": actual, "estado": "reutilizada", "dur_ms": dur}
+            )
+            for pendiente in ORDEN_ETAPAS[2:]:
+                etapas.append(
+                    {"etapa": pendiente, "estado": "reutilizada", "dur_ms": 0.0}
+                )
+            return {
+                "reutilizada": True,
+                "derivada_id": existente,
+                "ref_ejecucion": ref,
+                "meta": {"etapas": list(etapas)},
+            }
+        if sin_bytes:
+            _cerrar_fallo(etapas, ref, actual, inicio)
+            raise NeuralMaskError("ORIGINAL_NO_EXISTE", False, ref)
+        _cerrar_ok(etapas, ref, actual, inicio)
+
+        actual = "determinar_regiones"
+        inicio = _abrir_etapa(ref, actual)
+        try:
+            regiones = decidir_regiones(detecciones, vehiculos)
+        except NeuralMaskError:
+            _cerrar_fallo(etapas, ref, actual, inicio)
+            raise
+        if not validar_regiones(regiones):
+            _cerrar_fallo(etapas, ref, actual, inicio)
+            raise NeuralMaskError("SALIDA_INVALIDA", False, ref)
+        _cerrar_ok(etapas, ref, actual, inicio)
+
+        # aplicar_blur + generar_miniatura delegan en redactar(), que
+        # pixela el buffer y deriva la miniatura desde el buffer ya
+        # protegido interno, nunca desde el original.
+        actual = "aplicar_blur"
+        inicio = _abrir_etapa(ref, actual)
+        try:
+            redactada, miniatura, regiones_red, meta_base = redactar(
+                original_bytes, detecciones, vehiculos, ref
+            )
+        except NeuralMaskError:
+            _cerrar_fallo(etapas, ref, actual, inicio)
+            raise
+        _cerrar_ok(etapas, ref, actual, inicio)
+
+        actual = "generar_miniatura"
+        inicio = _abrir_etapa(ref, actual)
+        _cerrar_ok(etapas, ref, actual, inicio)
+
+        actual = "confirmar_salidas"
+        inicio = _abrir_etapa(ref, actual)
+        sha = hashlib.sha256(redactada).hexdigest()
+        fila_candidata = {
+            "sha256": sha,
+            "derivada_de": original_id,
+            "tamano_bytes": len(redactada),
+            "purgado_en": None,
+        }
+        try:
+            objeto = (
+                verificar_objeto()
+                if callable(verificar_objeto)
+                else verificar_objeto
+            )
+        except NeuralMaskError:
+            _cerrar_fallo(etapas, ref, actual, inicio)
+            raise
+        if not verificar_reconciliacion(fila_candidata, objeto):
+            _cerrar_fallo(etapas, ref, actual, inicio)
+            raise NeuralMaskError("STORAGE_RECHAZO", True, ref)
+        _cerrar_ok(etapas, ref, actual, inicio)
+
+        actual = "entregar_protegidas"
+        inicio = _abrir_etapa(ref, actual)
+        meta = dict(meta_base)
+        _cerrar_ok(etapas, ref, actual, inicio)
+        meta["etapas"] = list(etapas)
+        return {
+            "reutilizada": False,
+            "redactada": redactada,
+            "miniatura": miniatura,
+            "regiones": regiones_red,
+            "meta": meta,
+            "ref_ejecucion": ref,
+        }
+    except NeuralMaskError as exc:
+        if getattr(exc, "etapas", None) is None:
+            exc.etapas = list(etapas)
+        raise
+    except Exception as exc:
+        try:
+            if not etapas or etapas[-1]["etapa"] != actual:
+                _cerrar_fallo(etapas, ref, actual, inicio)
+        except Exception:
+            pass
+        err = NeuralMaskError("SALIDA_INVALIDA", False, ref)
+        err.etapas = list(etapas)
+        raise err from exc
+
+
+def _fallo_lote(imagen_id, envelope, etapas, demora) -> dict:
+    from .handoff import destino_archivo_agotado
+
+    fallo = {
+        "imagen_id": imagen_id,
+        "ok": False,
+        "ref_ejecucion": envelope.get("ref_ejecucion", ""),
+        "etapas": list(etapas),
+    }
+    fallo.update(envelope)
+    if demora is None:
+        fallo["accion"] = "archivar"
+        fallo.update(destino_archivo_agotado())
+    else:
+        fallo["accion"] = "reintentar"
+        fallo["delay"] = demora
+    return fallo
+
+
+def procesar_lote(
+    imagenes,
+    consultar_derivada_por_id,
+    verificar_objeto_por_id,
+    modelo_id=None,
+    ref_ejecucion="",
+    read_ct_por_id=None,
+):
+    """Procesa un lote con continuidad independiente por imagen.
+
+    imagenes: [{imagen_id, original_bytes, detecciones, vehiculos,
+    original_id}]. consultar_derivada_por_id: dict {imagen_id: id|None}
+    o invocable (imagen_id, original_id, modelo_id). Lo mismo para
+    verificar_objeto_por_id con valores o invocables por imagen.
+    read_ct_por_id: {imagen_id: read_ct} para la decision de reintento.
+    El fallo de una imagen no interrumpe el resto; se retorna la lista
+    en el mismo orden de entrada.
+    """
+    from .handoff import proximo_reintento
+
+    ref_base = ref_ejecucion or str(uuid.uuid4())
+    conteos = dict(read_ct_por_id or {})
+    resultados: list = []
+    for item in imagenes or []:
+        item = dict(item or {})
+        imagen_id = item.get("imagen_id")
+        original_id = item.get("original_id")
+        ref = (
+            "%s:%s" % (ref_base, imagen_id) if imagen_id else ref_base
+        )
+
+        def _consultar(oid, mid, _iid=imagen_id):
+            if isinstance(consultar_derivada_por_id, dict):
+                return consultar_derivada_por_id.get(_iid)
+            return consultar_derivada_por_id(_iid, oid, mid)
+
+        def _verificar(_iid=imagen_id):
+            if isinstance(verificar_objeto_por_id, dict):
+                valor = verificar_objeto_por_id.get(_iid)
+            else:
+                valor = verificar_objeto_por_id(_iid)
+            return valor() if callable(valor) else valor
+
+        try:
+            salida = procesar_imagen(
+                item.get("original_bytes", b""),
+                item.get("detecciones"),
+                item.get("vehiculos"),
+                _consultar,
+                _verificar,
+                original_id=original_id,
+                modelo_id=modelo_id,
+                ref_ejecucion=ref,
+            )
+            resultados.append({"imagen_id": imagen_id, "ok": True, **salida})
+        except NeuralMaskError as exc:
+            etapas = list(getattr(exc, "etapas", []) or [])
+            demora = proximo_reintento(conteos.get(imagen_id, 0))
+            resultados.append(
+                _fallo_lote(imagen_id, exc.envelope(), etapas, demora)
+            )
+        except Exception as exc:
+            etapas = list(getattr(exc, "etapas", []) or [])
+            envelope = error_seguro("SALIDA_INVALIDA", False, ref)
+            demora = proximo_reintento(conteos.get(imagen_id, 0))
+            resultados.append(_fallo_lote(imagen_id, envelope, etapas, demora))
+    return resultados

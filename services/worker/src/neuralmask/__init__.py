@@ -31,9 +31,21 @@ except ImportError:  # T3: handoff se crea en T4; la redaccion no depende de el.
     obtener_para_vlm = None  # type: ignore
     resolver_fallo = None  # type: ignore
 
+try:
+    from .pipeline import (
+        ORDEN_ETAPAS,
+        procesar_imagen,
+        procesar_lote,
+    )
+except ImportError:  # CA blur: pipeline se crea en T1; sin el no hay orquestador.
+    ORDEN_ETAPAS = None  # type: ignore
+    procesar_imagen = None  # type: ignore
+    procesar_lote = None  # type: ignore
+
 __all__ = [
     "CODIGOS_ERROR",
     "NeuralMaskError",
+    "ORDEN_ETAPAS",
     "decidir_regiones",
     "encolar_reintento",
     "error_seguro",
@@ -41,6 +53,8 @@ __all__ = [
     "obtener_para_vlm",
     "preparar_fila_derivada",
     "procesar_con_idempotencia",
+    "procesar_imagen",
+    "procesar_lote",
     "redactar",
     "resolver_fallo",
     "resolver_idempotencia",

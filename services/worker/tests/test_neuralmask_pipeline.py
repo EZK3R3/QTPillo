@@ -1,0 +1,445 @@
+"""Pipeline NeuralMask: arnes del orquestador fijo de 7 etapas.
+
+Cubre orden fijo, observabilidad sin datos sensibles, politica cerrada,
+pixeles, miniatura desde protegida, reutilizacion, reconciliacion,
+continuidad multi-imagen y paridad dev/prod. Estilo unittest para correr
+con `python3 -m unittest` (stdlib; sin dependencias obligatorias).
+
+Fixtures solo sinteticos inline, nunca material real.
+"""
+
+import hashlib
+import inspect
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+
+from neuralmask.pipeline import (  # noqa: E402
+    ORDEN_ETAPAS,
+    procesar_imagen,
+    procesar_lote,
+)
+from neuralmask.redaccion import (  # noqa: E402
+    NeuralMaskError,
+    codificar_fixture,
+    decodificar_fixture,
+    generar_miniatura_rgb,
+    redactar,
+)
+
+ORDEN_ESPERADO = [
+    "confirmar_disponibilidad",
+    "comprobar_reutilizacion",
+    "determinar_regiones",
+    "aplicar_blur",
+    "generar_miniatura",
+    "confirmar_salidas",
+    "entregar_protegidas",
+]
+
+
+def imagen_sintetica(ancho=64, alto=48):
+    buf = bytearray(ancho * alto * 3)
+    for y in range(alto):
+        for x in range(ancho):
+            o = (y * ancho + x) * 3
+            buf[o] = (x * 3 + y * 5) % 256
+            buf[o + 1] = (x * 7 + y * 11) % 256
+            buf[o + 2] = (x * 13 + y * 17) % 256
+    return bytes(buf)
+
+
+def hacer_original(ancho=64, alto=48):
+    return codificar_fixture(ancho, alto, imagen_sintetica(ancho, alto))
+
+
+def objeto_reconciliado(original, detecciones, vehiculos):
+    red_b, _, _, _ = redactar(original, detecciones, vehiculos)
+    return {
+        "tamano_bytes": len(red_b),
+        "sha256": hashlib.sha256(red_b).hexdigest(),
+    }
+
+
+def procesar_ok(original, detecciones, vehiculos, oid="orig-1", mid="mod-1"):
+    objeto = objeto_reconciliado(original, detecciones, vehiculos)
+
+    def consultar(o, m):
+        return None
+
+    def verificar():
+        return dict(objeto)
+
+    return procesar_imagen(
+        original, detecciones, vehiculos, consultar, verificar,
+        original_id=oid, modelo_id=mid, ref_ejecucion="ref-test-1",
+    )
+
+
+def bytes_fuera_iguales(orig, red, ancho, alto, regiones):
+    for y in range(alto):
+        for x in range(ancho):
+            dentro = False
+            for r in regiones:
+                bx, by, bw, bh = r["bbox"]
+                x0, y0 = int(bx * ancho), int(by * alto)
+                x1, y1 = int((bx + bw) * ancho), int((by + bh) * alto)
+                if x0 <= x < x1 and y0 <= y < y1:
+                    dentro = True
+                    break
+            if not dentro:
+                o = (y * ancho + x) * 3
+                if orig[o:o + 3] != red[o:o + 3]:
+                    return False
+    return True
+
+
+def bytes_dentro_cambian(orig, red, ancho, alto, regiones):
+    for r in regiones:
+        bx, by, bw, bh = r["bbox"]
+        x0, y0 = int(bx * ancho), int(by * alto)
+        x1, y1 = int((bx + bw) * ancho), int((by + bh) * alto)
+        for y in range(y0, min(y1, alto)):
+            for x in range(x0, min(x1, ancho)):
+                o = (y * ancho + x) * 3
+                if orig[o:o + 3] != red[o:o + 3]:
+                    return True
+    return False
+
+
+class TestOrdenFijo(unittest.TestCase):
+
+    def test_orden_exact(self):
+        self.assertEqual(list(ORDEN_ETAPAS), ORDEN_ESPERADO)
+        self.assertIsInstance(ORDEN_ETAPAS, tuple)
+
+    def test_meta_etapas_en_orden(self):
+        original = hacer_original()
+        det = [{"clase": "rostro", "bbox": [0.05, 0.05, 0.2, 0.25],
+                "confianza": 0.9}]
+        out = procesar_ok(original, det, None)
+        nombres = [e["etapa"] for e in out["meta"]["etapas"]]
+        self.assertEqual(nombres, ORDEN_ESPERADO)
+        self.assertTrue(all(e["estado"] == "ok" for e in out["meta"]["etapas"]))
+
+    def test_sin_via_reorden(self):
+        for fn in (procesar_imagen, procesar_lote):
+            params = set(inspect.signature(fn).parameters)
+            self.assertTrue(
+                params.isdisjoint(
+                    {"orden", "etapas", "omitir", "saltar", "reordenar"}
+                ),
+                "parametro de reorden en %r" % (fn.__name__,),
+            )
+
+
+class TestObservabilidad(unittest.TestCase):
+
+    def test_etapas_con_forma_y_duracion(self):
+        original = hacer_original()
+        det = [{"clase": "rostro", "bbox": [0.05, 0.05, 0.2, 0.25],
+                "confianza": 0.9}]
+        out = procesar_ok(original, det, None)
+        for e in out["meta"]["etapas"]:
+            self.assertEqual(set(e.keys()), {"etapa", "estado", "dur_ms"})
+            self.assertIn(e["estado"], ("ok", "reutilizada", "fallida"))
+            self.assertIsInstance(e["dur_ms"], (int, float))
+            self.assertGreaterEqual(e["dur_ms"], 0)
+
+    def test_sin_datos_sensibles(self):
+        original = hacer_original()
+        det = [
+            {"clase": "rostro", "bbox": [0.4, 0.1, 0.15, 0.2],
+             "confianza": 0.97},
+            {"clase": "placa", "bbox": [0.6, 0.7, 0.25, 0.12],
+             "confianza": 0.88, "vehiculo_id": "veh-9"},
+        ]
+        out = procesar_ok(
+            original, det, [{"id": "veh-1", "es_objetivo": True}])
+        texto = str(out["meta"])
+        for token in ("placa ", "base64", "http", "eyJh", "nombre"):
+            self.assertNotIn(token, texto)
+        with self.assertRaises(NeuralMaskError) as ctx:
+            procesar_imagen(
+                b"", det, None, lambda o, m: None, False,
+                original_id="orig-x", modelo_id="mod-x",
+                ref_ejecucion="ref-test-2",
+            )
+        self.assertEqual(
+            set(ctx.exception.envelope().keys()),
+            {"codigo", "reintentable", "ref_ejecucion"},
+        )
+
+
+class TestPoliticaVisual(unittest.TestCase):
+
+    def test_rostro_conductor_incluido(self):
+        det = [
+            {"clase": "rostro", "bbox": [0.05, 0.05, 0.2, 0.25],
+             "confianza": 0.98},
+            {"clase": "rostro", "bbox": [0.6, 0.1, 0.18, 0.22],
+             "confianza": 0.95},
+        ]
+        out = procesar_ok(hacer_original(), det, None)
+        self.assertEqual(len(out["regiones"]), 2)
+        self.assertTrue(all(r["tipo"] == "rostro" for r in out["regiones"]))
+
+    def test_objetivo_unico_vinculado_visible(self):
+        det = [
+            {"clase": "placa", "bbox": [0.1, 0.7, 0.25, 0.12],
+             "confianza": 0.9, "vehiculo_id": "veh-1"},
+            {"clase": "placa", "bbox": [0.6, 0.7, 0.25, 0.12],
+             "confianza": 0.88, "vehiculo_id": "veh-9"},
+            {"clase": "rostro", "bbox": [0.4, 0.1, 0.15, 0.2],
+             "confianza": 0.97},
+        ]
+        out = procesar_ok(hacer_original(), det,
+                          [{"id": "veh-1", "es_objetivo": True}])
+        tipos = sorted(r["tipo"] for r in out["regiones"])
+        self.assertEqual(tipos, ["placa", "rostro"])
+        placas = [r for r in out["regiones"] if r["tipo"] == "placa"]
+        self.assertEqual(placas[0]["bbox"], [0.6, 0.7, 0.25, 0.12])
+
+    def test_ambiguo_fail_closed(self):
+        det = [
+            {"clase": "placa", "bbox": [0.1, 0.7, 0.25, 0.12],
+             "confianza": 0.9, "vehiculo_id": "veh-1"},
+            {"clase": "placa", "bbox": [0.6, 0.7, 0.25, 0.12],
+             "confianza": 0.88, "vehiculo_id": "veh-2"},
+        ]
+        variantes = [
+            [{"id": "veh-1", "es_objetivo": True},
+             {"id": "veh-2", "es_objetivo": True}],
+            None,
+            [{"id": "veh-1", "es_objetivo": True}],
+        ]
+        sueltas = [{"clase": "placa", "bbox": [0.1, 0.7, 0.25, 0.12],
+                    "confianza": 0.9}]
+        for vehiculos, d in ((variantes[0], det), (variantes[1], det),
+                             (variantes[2], sueltas)):
+            out = procesar_ok(hacer_original(), d, vehiculos)
+            placas = [r for r in out["regiones"] if r["tipo"] == "placa"]
+            self.assertEqual(len(placas), len(d))
+        grande = [{"clase": "placa", "bbox": [0.3, 0.3, 0.4, 0.3],
+                   "confianza": 0.99}]
+        out = procesar_ok(hacer_original(), grande,
+                          [{"id": "veh-1", "es_objetivo": True}])
+        self.assertEqual(len(out["regiones"]), 1)
+
+    def test_multi_imagen_independiente(self):
+        objetivo = [{"id": "veh-1", "es_objetivo": True}]
+        det_a = [
+            {"clase": "rostro", "bbox": [0.05, 0.05, 0.2, 0.25],
+             "confianza": 0.9},
+            {"clase": "placa", "bbox": [0.1, 0.7, 0.25, 0.12],
+             "confianza": 0.9, "vehiculo_id": "veh-1"},
+        ]
+        det_b = [
+            {"clase": "rostro", "bbox": [0.5, 0.05, 0.2, 0.25],
+             "confianza": 0.9},
+            {"clase": "placa", "bbox": [0.1, 0.7, 0.25, 0.12],
+             "confianza": 0.6},
+        ]
+        out_a = procesar_ok(hacer_original(), det_a, objetivo)
+        out_b = procesar_ok(hacer_original(), det_b, objetivo)
+        self.assertEqual([r["tipo"] for r in out_a["regiones"]], ["rostro"])
+        self.assertEqual(
+            sorted(r["tipo"] for r in out_b["regiones"]), ["placa", "rostro"])
+
+
+class TestPixeles(unittest.TestCase):
+
+    def test_fuera_identico_dentro_cambia(self):
+        ancho, alto = 64, 48
+        original = hacer_original(ancho, alto)
+        det = [
+            {"clase": "rostro", "bbox": [0.05, 0.05, 0.2, 0.25],
+             "confianza": 0.9},
+            {"clase": "placa", "bbox": [0.6, 0.7, 0.25, 0.12],
+             "confianza": 0.88, "vehiculo_id": "veh-9"},
+        ]
+        out = procesar_ok(original, det, None)
+        _, _, rgb_orig = decodificar_fixture(original)
+        ra, ha, rgb_red = decodificar_fixture(out["redactada"])
+        self.assertEqual((ra, ha), (ancho, alto))
+        self.assertTrue(bytes_fuera_iguales(
+            rgb_orig, rgb_red, ancho, alto, out["regiones"]))
+        self.assertTrue(bytes_dentro_cambian(
+            rgb_orig, rgb_red, ancho, alto, out["regiones"]))
+
+    def test_miniatura_desde_protegida(self):
+        ancho, alto = 64, 48
+        original = hacer_original(ancho, alto)
+        det = [{"clase": "rostro", "bbox": [0.0, 0.0, 0.5, 0.5],
+                "confianza": 0.9}]
+        out = procesar_ok(original, det, None)
+        _, _, rgb_orig = decodificar_fixture(original)
+        _, _, rgb_red = decodificar_fixture(out["redactada"])
+        nw, nh, mini_red = generar_miniatura_rgb(ancho, alto, rgb_red)
+        mw, mh, mini_dada = decodificar_fixture(out["miniatura"])
+        self.assertEqual((mw, mh), (nw, nh))
+        self.assertEqual(mini_dada, mini_red)
+        _, _, mini_orig = generar_miniatura_rgb(ancho, alto, rgb_orig)
+        self.assertNotEqual(mini_dada, mini_orig)
+        self.assertLessEqual(max(mw, mh), 256)
+
+
+class TestIdempotencia(unittest.TestCase):
+
+    def test_reuse_no_regenera(self):
+        llamadas = []
+
+        def consultar(oid, mid):
+            llamadas.append((oid, mid))
+            return "derivada-existente-1"
+
+        def verificar():
+            raise AssertionError("no debe verificarse objeto en reuse")
+
+        out = procesar_imagen(
+            b"", [], None, consultar, verificar,
+            original_id="orig-1", modelo_id="mod-1",
+            ref_ejecucion="ref-test-3",
+        )
+        self.assertTrue(out["reutilizada"])
+        self.assertEqual(out["derivada_id"], "derivada-existente-1")
+        self.assertEqual(llamadas, [("orig-1", "mod-1")])
+        nombres = [e["etapa"] for e in out["meta"]["etapas"]]
+        self.assertEqual(nombres, ORDEN_ESPERADO)
+
+    def test_sin_consulta_falla_cerrado(self):
+        with self.assertRaises(NeuralMaskError) as ctx:
+            procesar_imagen(
+                hacer_original(), [], None, None, False,
+                original_id="orig-1", modelo_id="mod-1",
+                ref_ejecucion="ref-test-4",
+            )
+        self.assertEqual(ctx.exception.codigo, "SALIDA_INVALIDA")
+
+
+class TestReconciliacion(unittest.TestCase):
+
+    def test_objeto_ausente_rechaza(self):
+        original = hacer_original()
+        det = [{"clase": "rostro", "bbox": [0.0, 0.0, 0.5, 0.5],
+                "confianza": 0.9}]
+        with self.assertRaises(NeuralMaskError) as ctx:
+            procesar_imagen(
+                original, det, None, lambda o, m: None, False,
+                original_id="orig-1", modelo_id="mod-1",
+                ref_ejecucion="ref-test-5",
+            )
+        self.assertEqual(ctx.exception.codigo, "STORAGE_RECHAZO")
+        self.assertTrue(ctx.exception.reintentable)
+
+    def test_tamano_o_sha_distinto_rechaza(self):
+        original = hacer_original()
+        det = [{"clase": "rostro", "bbox": [0.0, 0.0, 0.5, 0.5],
+                "confianza": 0.9}]
+        red_b, _, _, _ = redactar(original, det, None)
+        sha = hashlib.sha256(red_b).hexdigest()
+        for objeto in ({"tamano_bytes": len(red_b) + 1, "sha256": sha},
+                       {"tamano_bytes": len(red_b), "sha256": "00" * 32}):
+            with self.assertRaises(NeuralMaskError) as ctx:
+                procesar_imagen(
+                    original, det, None, lambda o, m: None, objeto,
+                    original_id="orig-1", modelo_id="mod-1",
+                    ref_ejecucion="ref-test-6",
+                )
+            self.assertEqual(ctx.exception.codigo, "STORAGE_RECHAZO")
+
+    def test_exito_solo_protegido(self):
+        original = hacer_original()
+        det = [{"clase": "rostro", "bbox": [0.0, 0.0, 0.5, 0.5],
+                "confianza": 0.9}]
+        out = procesar_ok(original, det, None)
+        self.assertFalse(out["reutilizada"])
+        self.assertGreaterEqual(
+            set(out.keys()), {"redactada", "miniatura", "regiones", "meta"})
+        self.assertNotIn("original", out)
+        self.assertNotEqual(out["redactada"], original)
+
+
+class TestContinuidad(unittest.TestCase):
+
+    def test_lote_independiente(self):
+        det = [{"clase": "rostro", "bbox": [0.05, 0.05, 0.2, 0.25],
+                "confianza": 0.9}]
+        buenas = hacer_original()
+        imagenes = [
+            {"imagen_id": "a", "original_bytes": buenas,
+             "detecciones": det, "vehiculos": None, "original_id": "o-a"},
+            {"imagen_id": "b", "original_bytes": b"",
+             "detecciones": det, "vehiculos": None, "original_id": "o-b"},
+            {"imagen_id": "c", "original_bytes": buenas,
+             "detecciones": det, "vehiculos": None, "original_id": "o-c"},
+        ]
+        objeto = objeto_reconciliado(buenas, det, None)
+        res = procesar_lote(
+            imagenes, {}, {"a": dict(objeto), "c": dict(objeto)},
+            modelo_id="mod-1", ref_ejecucion="ref-test-7",
+        )
+        self.assertEqual([r["imagen_id"] for r in res], ["a", "b", "c"])
+        self.assertEqual([r["ok"] for r in res], [True, False, True])
+        fallo = res[1]
+        self.assertEqual(
+            set(("codigo" in fallo, "reintentable" in fallo,
+                 "ref_ejecucion" in fallo)), {True})
+        self.assertEqual(fallo["codigo"], "ORIGINAL_NO_EXISTE")
+        self.assertNotIn("redactada", fallo)
+        texto = str(res)
+        for token in ("base64", "http", "eyJh"):
+            self.assertNotIn(token, texto)
+
+    def test_reintento_y_archivo(self):
+        det = [{"clase": "rostro", "bbox": [0.05, 0.05, 0.2, 0.25],
+                "confianza": 0.9}]
+        imagenes = [{"imagen_id": "b", "original_bytes": b"",
+                     "detecciones": det, "vehiculos": None,
+                     "original_id": "o-b"}]
+        res = procesar_lote(
+            imagenes, {}, {}, modelo_id="mod-1",
+            ref_ejecucion="ref-test-8", read_ct_por_id={"b": 0})
+        self.assertEqual(res[0]["accion"], "reintentar")
+        self.assertEqual(res[0]["delay"], 60)
+        res = procesar_lote(
+            imagenes, {}, {}, modelo_id="mod-1",
+            ref_ejecucion="ref-test-9", read_ct_por_id={"b": 99})
+        self.assertEqual(res[0]["accion"], "archivar")
+        self.assertEqual(res[0]["analisis_estado"], "fallido")
+        self.assertEqual(res[0]["reporte_estado"], "error_analisis")
+
+
+class TestParidad(unittest.TestCase):
+
+    def test_mismo_veredicto_simulado_real(self):
+        det = [{"clase": "rostro", "bbox": [0.05, 0.05, 0.2, 0.25],
+                "confianza": 0.9}]
+        veh = [{"id": "veh-1", "es_objetivo": True}]
+        original = hacer_original()
+        objeto = objeto_reconciliado(original, det, veh)
+        salidas = {}
+        previo = os.environ.get("ORIGEN_DATO")
+        try:
+            for origen in ("simulado", "real"):
+                os.environ["ORIGEN_DATO"] = origen
+                salidas[origen] = procesar_ok(
+                    original, det, veh, oid="orig-p", mid="mod-p")
+        finally:
+            if previo is None:
+                os.environ.pop("ORIGEN_DATO", None)
+            else:
+                os.environ["ORIGEN_DATO"] = previo
+        self.assertEqual(salidas["simulado"]["regiones"],
+                         salidas["real"]["regiones"])
+        self.assertFalse(salidas["simulado"]["reutilizada"])
+        self.assertFalse(salidas["real"]["reutilizada"])
+        self.assertEqual(salidas["simulado"]["meta"]["origen_dato"],
+                         "simulado")
+        self.assertEqual(salidas["real"]["meta"]["origen_dato"], "real")
+
+
+if __name__ == "__main__":
+    unittest.main()
