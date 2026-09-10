@@ -1,0 +1,62 @@
+{
+  "version_conjunto": "gen2",
+  "artefactos": [
+    {
+      "funcion": "rostro",
+      "version": "gen2",
+      "formato": "jit",
+      "origen": {
+        "tipo": "oficial",
+        "fuente": null,
+        "evidencia": null,
+        "verificada": false
+      },
+      "aprobacion_excepcional": {
+        "aprobada": false,
+        "aprobada_por": "",
+        "fecha": "",
+        "evidencia": null
+      },
+      "url_directa": null,
+      "tamano_bytes": null,
+      "sha256": null,
+      "licencia": {
+        "spdx": "Apache-2.0",
+        "evidencia_url": null,
+        "verificada": false
+      },
+      "runtime": {
+        "nombre": "egoblur-jit"
+      }
+    },
+    {
+      "funcion": "placa",
+      "version": "gen2",
+      "formato": "jit",
+      "origen": {
+        "tipo": "oficial",
+        "fuente": null,
+        "evidencia": null,
+        "verificada": false
+      },
+      "aprobacion_excepcional": {
+        "aprobada": false,
+        "aprobada_por": "",
+        "fecha": "",
+        "evidencia": null
+      },
+      "url_directa": null,
+      "tamano_bytes": null,
+      "sha256": null,
+      "licencia": {
+        "spdx": "Apache-2.0",
+        "evidencia_url": null,
+        "verificada": false
+      },
+      "runtime": {
+        "nombre": "egoblur-jit"
+      }
+    }
+  ],
+  "_comentario_operador": "Manifiesto inicial pendiente (NO_INVENTAR): el operador debe atestar procedencia oficial por artefacto (origen.fuente y origen.evidencia no nulos, origen.verificada=true), registrar la URL directa de descarga del release oficial, el tamano en bytes y el SHA-256 de los bytes (64 hex minusculas), y la evidencia de licencia permisiva (licencia.evidencia_url no nula, licencia.verificada=true). Sin atestacion completa el par queda NO_APTO (fail-closed) y no habilita activacion. Un mirror solo se acepta con origen.tipo=excepcional mas aprobacion_excepcional completa (aprobada=true, aprobada_por, fecha ISO, evidencia). Procedimiento: 1) obtener los artefactos desde el release oficial; 2) medir tamano y SHA-256 localmente; 3) completar este manifiesto; 4) ejecutar descargar_egoblur.py --check-only y luego --provision; 5) continuar con smoke y evaluacion PWA. El runtime nunca descarga pesos."
+}

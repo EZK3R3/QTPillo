@@ -44,13 +44,31 @@ __pycache__/
 *.egg-info/
 
 # Pesos de modelos (se descargan en build/arranque; nunca al repo)
+# Excepción: modelos/MANIFIESTO.json SÍ se versiona (la negación exige que
+# el directorio padre no esté excluido: se ignoran los contenidos, no el dir)
 *.onnx
 *.pt
 *.pth
 *.safetensors
 *.bin
 *.gguf
-modelos/
+*.jit
+modelos/*
+!modelos/MANIFIESTO.json
+modelos/*.tmp
+
+# Evaluación EgoBlur PWA (fotos, anotaciones con placas e informes locales fuera de git)
+# El script evaluar_egoblur_pwa.py consume <dataset>/anotaciones.json y emite
+# por defecto <dataset>/salida/{informe.json,deteccion-pwa-gen2.md}. Solo la
+# plantilla/documentación de docs/evaluacion/ se versiona.
+evaluacion/egoblur-pwa/fotos/*
+evaluacion/egoblur-pwa/anotaciones.json
+evaluacion/egoblur-pwa/salida/
+evaluacion/**/anotaciones.json
+evaluacion/**/informe.json
+evaluacion/**/deteccion-pwa-gen2.md
+evaluacion/egoblur-pwa/**/*.jit
+evaluacion/egoblur-pwa/**/informe-local.json
 
 # Datasets: binarios fuera de git (solo manifiestos y ground truth CSV)
 datasets/**/*.jpg
