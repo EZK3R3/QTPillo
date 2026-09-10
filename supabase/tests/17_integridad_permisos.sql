@@ -1,5 +1,9 @@
 -- Regresiones de permisos, procedencia y perfiles hist?ricos. Todo revierte.
 begin;
+-- Preparacion exclusiva de pruebas: postgres alojado no es superusuario.
+-- Membresia y acceso a pgTAP se revierten con el ROLLBACK final.
+grant qtpillo_worker, qtpillo_api to postgres;
+grant usage on schema extensions to qtpillo_worker, qtpillo_api;
 select * from no_plan();
 insert into auth.users(instance_id,id,aud,role,email,created_at,updated_at) values
 ('00000000-0000-0000-0000-000000000000','17000000-0000-4000-8000-000000000001','authenticated','authenticated','autor@t17.test',now(),now()),

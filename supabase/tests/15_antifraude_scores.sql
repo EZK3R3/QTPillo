@@ -9,6 +9,10 @@
 -- Caso B: bruto 72 con duplicado 0,96 -> veto 39 -> descartar.
 -- =============================================================================
 begin;
+-- Preparacion exclusiva de pruebas: postgres alojado no es superusuario.
+-- Membresia y acceso a pgTAP se revierten con el ROLLBACK final.
+grant qtpillo_worker, qtpillo_api to postgres;
+grant usage on schema extensions to qtpillo_worker, qtpillo_api;
 select * from no_plan();
 
 insert into auth.users (instance_id, id, aud, role, email, created_at, updated_at)
@@ -37,6 +41,8 @@ language sql as $card$
  from antifraude.scores_evidencia e join public.evidencias f on f.id=e.evidencia_id
  where e.analisis_id=p_analisis
 $card$;
+-- El DEFAULT ahora exige permisos explicitos tambien para helpers temporales.
+grant execute on function pg_temp.card_evidencias(uuid) to qtpillo_worker;
 
 create or replace function pg_temp.corrida_completa(
   p_reporte uuid, p_autor uuid, p_evidencia uuid, p_puntaje numeric, p_real boolean default false)

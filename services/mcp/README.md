@@ -2,7 +2,11 @@
 
 **Estado**: contrato definido; código pendiente. Gestor `uv`. Dueño: `QTPILLO-INTEGRACION-EXPERT`. La lógica vive en `packages/dominio`; este servicio es la fachada MCP.
 
-## Herramientas
+## Estructura base
+
+`src/qtpillo_mcp/` reserva composición, autenticación, herramientas y adaptadores; `tests/` describe la aceptación futura. Solo contiene docstrings: no hay servidor ni herramientas registradas. Se conserva `package = false`; empaquetado y arranque se incorporarán con la implementación. Véase el [mapa de componentes](../../docs/arquitectura/estructura-componentes.md).
+
+## Herramientas previstas
 
 | tool | scope | devuelve |
 |---|---|---|

@@ -4,6 +4,8 @@
 
 ## Propósito
 
+El esqueleto está en `src/qtpillo_worker/`: composición, orquestación de análisis/NeuroCNT/redacción y adaptadores de persistencia, Storage, inferencia y fuentes. `tests/` reserva su aceptación. Son módulos con docstrings, sin consumidor, conexiones ni proceso de arranque; `package = false` se conserva. Véase el [mapa de componentes](../../docs/arquitectura/estructura-componentes.md).
+
 Es el **adaptador entre la cola, los motores y la base**. Toma un análisis pendiente, descarga las evidencias, llama a `packages/pixelguard` y a `packages/clasificador`, y **persiste** todo lo que producen en las tablas del pipeline. Es el único módulo que escribe en el esquema `antifraude`. Corre en CPU (ONNX Runtime); los pesos de los modelos viven fuera de git (`MODELOS_DIR`).
 
 ## Ciclo de una corrida

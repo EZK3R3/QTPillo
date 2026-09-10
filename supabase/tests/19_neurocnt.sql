@@ -1,5 +1,9 @@
 -- NeuroCNT: aislamiento, pertenencia, snapshots, cierre atomico y cola durable.
 begin;
+-- Preparacion exclusiva de pruebas: postgres alojado no es superusuario.
+-- Membresia y acceso a pgTAP se revierten con el ROLLBACK final.
+grant qtpillo_worker, qtpillo_api to postgres;
+grant usage on schema extensions to qtpillo_worker, qtpillo_api;
 select * from no_plan();
 select has_table('public','neurocnt_ejecuciones','cola durable NeuroCNT');
 select has_table('public','evaluacion_consultas','entrada normativa completa');

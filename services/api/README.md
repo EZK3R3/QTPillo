@@ -2,7 +2,11 @@
 
 **Estado**: contrato definido; código pendiente (change tras el worker). Gestor `uv`. Dueño: `QTPILLO-API-EXPERT`. La lógica de negocio vive en `packages/dominio`; este servicio es el transporte HTTP.
 
-## Endpoints (contrato en `packages/contracts/openapi/qtpillo-api.yaml`, exportado por FastAPI y comparado en CI)
+## Estructura base
+
+`src/qtpillo_api/` reserva `composicion.py`, `dependencias.py`, `rutas/` y `adaptadores/`; `tests/` documenta la aceptación futura. Los archivos contienen solo docstrings: no hay aplicación, endpoints registrados ni autenticación funcional. Se mantiene `package = false` y aún no existe comando de arranque. Véase el [mapa de componentes](../../docs/arquitectura/estructura-componentes.md).
+
+## Endpoints previstos (OpenAPI pendiente en `packages/contracts/openapi/qtpillo-api.yaml`)
 
 | método y ruta | identidad | efecto |
 |---|---|---|

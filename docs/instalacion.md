@@ -64,6 +64,8 @@ En Linux/macOS: `PYTHON=.venv/bin/python PGPASSWORD=<contraseña> bash infra/pg-
 
 Solo la persona designada, una a la vez, y únicamente sobre el proyecto del reto.
 
+El proyecto `qtpillo-development` ya está instalado: consultar [verificación del 2026-09-10](VERIFICACION-SUPABASE-2026-09-10.md). No recrearlo ni volver a sembrarlo. Los siguientes comandos también sirven para futuras migraciones, comprobando primero el historial.
+
 ```bash
 supabase login
 supabase link --project-ref <ref>       # pide la contraseña de la BD; guardarla en el gestor del equipo
@@ -86,6 +88,10 @@ Pasos operativos que no viajan en migraciones:
 | Comprobar `bypassrls` | `select rolname, rolbypassrls from pg_roles where rolname in ('postgres','qtpillo_worker');` | el worker debe salir `false` |
 
 `db push` no aplica `seed.sql`, y así debe ser: los catálogos normativos y el perfil de ejecución son migraciones de datos; el seed es solo demostración.
+
+En Supabase alojado, `postgres` no es superusuario ni propietario de `storage.objects`: no intentar cambiar metadatos de esa tabla administrada. Las pruebas que usan roles de servicio preparan membresía y acceso a pgTAP dentro de su propia transacción y los revierten al terminar. Si falta Docker para `supabase test db --linked`, el informe de verificación describe la ejecución equivalente mediante `psql` sobre extensiones reales.
+
+Las funciones nuevas requieren GRANT explícito: desde el lote 31 se revoca EXECUTE predeterminado global y por esquema para `PUBLIC`, `anon` y `authenticated`. Mantener ese cierre y acompañar cada RPC nuevo con su prueba de acceso permitido y denegado.
 
 ## 5. Si algo falla
 

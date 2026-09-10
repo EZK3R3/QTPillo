@@ -10,6 +10,8 @@ Esta guía es compartida y versionada. Un checkout contiene el contexto necesari
 4. `arquitectura/modelo-datos.md` y `supabase/migrations/`: contrato de persistencia; ante una discrepancia, reproducirla y corregir SQL, pruebas y documento juntos.
 5. `packages/contracts/schemas/`: payloads compartidos; leer el README del módulo a modificar y sus pruebas.
 
+El [mapa del esqueleto](arquitectura/estructura-componentes.md) ubica las carpetas y módulos de cada implementación. Los archivos reservados con docstrings/README no son funcionalidades ni pruebas aprobadas.
+
 El SQL ejecutado es la evidencia del comportamiento, no una garantía de que todo comportamiento sea correcto. Un test fallido o una contradicción con requisitos se investiga; nunca se elimina una protección para que una fixture pase.
 
 ## Fronteras y propiedad de cambios

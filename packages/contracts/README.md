@@ -11,16 +11,16 @@ TypeScript (PWA/backoffice) y los modelos Pydantic (API, worker, MCP), y Postgre
 `pg_jsonschema` para rechazar el JSONB que no cumpla. Por eso cambiar un esquema cambia a la vez la base y el código:
 no hay dos definiciones que puedan desalinearse, y un dato personal que el esquema no admite no puede colarse por ningún lado.
 
-**Estado**: `schemas/` tiene los **28 esquemas JSON** (draft 2020-12). `openapi/`, `examples/` y `generated/` llegan con los
-changes de API/worker/MCP (skill `contratos-openapi-jsonschema`).
+**Estado**: `schemas/` tiene los **28 esquemas JSON** (draft 2020-12). `openapi/`, `examples/` y `generated/` contienen
+README de reserva; sus artefactos se incorporarán con API/worker/MCP. El [mapa de componentes](../../docs/arquitectura/estructura-componentes.md) distingue lo existente de lo pendiente.
 
 ```
 packages/contracts/
-  schemas/        18 archivos JSON Schema (tabla abajo). Fuente de verdad de los payloads compartidos.
+  schemas/        28 archivos JSON Schema (18 base + 10 NeuroCNT). Fuente de verdad de los payloads compartidos.
   openapi/        qtpillo-api.yaml (exportado por FastAPI y comparado en CI); qtpillo-integracion.yaml (espejo REST del MCP)
   examples/       ejemplos válidos e inválidos por esquema (se validan en CI; sirven de mocks para SSDD/Dei)
   generated/      database.types.ts (pnpm db:types), ts/ (json-schema-to-typescript), py/ (datamodel-code-generator → Pydantic v2)
-  CHANGELOG.md    cambios de contrato con versión semántica
+  CHANGELOG.md    previsto al iniciar publicación de contratos con versión semántica
 ```
 
 ## Esquemas

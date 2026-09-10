@@ -147,16 +147,19 @@ select has_column('antifraude', 'perfiles_ejecucion', c, 'perfiles_ejecucion.' |
                     'configuracion_umbrales_id','configuracion_bandas_id','calibracion_id',
                     'regla_agregacion','vigencia','aprobacion_origen']) as c;
 
--- Tipos que dependen de extensiones reales.
+-- Tipos que dependen de extensiones reales. format_type omite el esquema
+-- cuando está en search_path; comprobar la identidad y los modificadores aparte.
 select case when exists (select 1 from pg_extension where extname = 'postgis')
-  then is((select format_type(a.atttypid, a.atttypmod) from pg_attribute a
+  then ok((select a.atttypid = to_regtype('extensions.geography')
+                  and regexp_replace(format_type(a.atttypid, a.atttypmod), '^extensions\.', '') = 'geography(Point,4326)' from pg_attribute a
             where a.attrelid = 'public.reportes'::regclass and a.attname = 'ubicacion'),
-          'extensions.geography(Point,4326)', 'reportes.ubicacion es geography(Point,4326)')
+          'reportes.ubicacion es geography(Point,4326)')
   else skip(1, 'requiere postgis real') end;
 select case when exists (select 1 from pg_extension where extname = 'vector')
-  then is((select format_type(a.atttypid, a.atttypmod) from pg_attribute a
+  then ok((select a.atttypid = to_regtype('extensions.vector')
+                  and regexp_replace(format_type(a.atttypid, a.atttypmod), '^extensions\.', '') = 'vector(768)' from pg_attribute a
             where a.attrelid = 'antifraude.evidencia_embeddings'::regclass and a.attname = 'embedding'),
-          'extensions.vector(768)', 'evidencia_embeddings.embedding es vector(768)')
+          'evidencia_embeddings.embedding es vector(768)')
   else skip(1, 'requiere pgvector real') end;
 
 -- Las dos FK circulares hacia reportes.

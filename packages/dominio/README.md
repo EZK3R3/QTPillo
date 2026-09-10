@@ -4,6 +4,8 @@
 
 ## Por qué existe
 
+`src/qtpillo_dominio/` reserva `modelos.py`, `puertos.py` y `casos_uso/` con docstrings; `tests/` describe la aceptación futura. No existen todavía modelos, interfaces ni casos de uso ejecutables. Véase el [mapa de componentes](../../docs/arquitectura/estructura-componentes.md).
+
 La API HTTP y el servidor MCP exponen las **mismas operaciones** por dos transportes. Sin este paquete, «aprobar un reporte» existiría dos veces y divergiría. Aquí vive la lógica; `services/api` y `services/mcp` son fachadas.
 
 | caso de uso | qué hace en la base | identidad |

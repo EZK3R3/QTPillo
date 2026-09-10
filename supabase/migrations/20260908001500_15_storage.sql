@@ -77,6 +77,7 @@ create policy derivadas_select_validador on storage.objects
 -- SIN NINGUNA política: el bucket es invisible para cualquier cliente. Solo lo tocan
 -- el worker y los scripts de evaluación con service_role.
 
-comment on table storage.objects is
-  'QTPillo: evidencias-originales es WORM por AUSENCIA de políticas de escritura y '
-  'lectura, no por convención de la aplicación.';
+-- storage.objects pertenece a supabase_storage_admin en Supabase hospedado.
+-- No modificar sus metadatos con COMMENT ON TABLE desde postgres: requiere ser
+-- propietario y aborta este lote. La garantía WORM la fijan las políticas anteriores;
+-- su documentación permanece en este archivo, no en la tabla de la plataforma.

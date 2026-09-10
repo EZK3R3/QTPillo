@@ -2,6 +2,10 @@
 
 **Estado**: contrato definido; código pendiente. Framework por decidir en su change (Next.js o SvelteKit + shadcn/ui). Una sola aplicación con *route groups*: `/reportar`, `/mis-reportes`, `/backoffice`, `/verificar/:expediente`. Dueño: `QTPILLO-WEB-EXPERT`. Diseño: [`docs/arquitectura/diseno-marca.md`](../../docs/arquitectura/diseno-marca.md).
 
+## Estructura base
+
+`src/funcionalidades/` contiene las reservas de captura, seguimiento, backoffice y verificación; `src/compartido/` reserva UI y clientes. `tests/` describe la aceptación futura. No hay router, framework, componentes ni aplicación arrancable. Véase el [mapa de componentes](../../docs/arquitectura/estructura-componentes.md).
+
 ## Tres superficies
 
 | superficie | qué hace | lee | escribe |

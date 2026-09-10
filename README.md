@@ -7,6 +7,7 @@ Piloto para el **Reto 1 de Quipux (Retos de Innovación 2026)**: el ciudadano ca
 | si quieres… | lee |
 |---|---|
 | Iniciar una tarea con agentes, conocer reglas y gates | [`docs/desarrollo.md`](docs/desarrollo.md) |
+| Ubicar los archivos y carpetas donde implementar cada componente | [`docs/arquitectura/estructura-componentes.md`](docs/arquitectura/estructura-componentes.md) |
 | Entender qué exige el reto y cómo se cubre cada lineamiento | [`docs/requisitos.md`](docs/requisitos.md) |
 | Saber cómo está organizado el sistema, qué hace cada módulo, qué escribe y qué tiene prohibido | [`docs/arquitectura/arquitectura.md`](docs/arquitectura/arquitectura.md) |
 | Entender cada tabla, columna, trigger, política y decisión del modelo de datos | [`docs/arquitectura/modelo-datos.md`](docs/arquitectura/modelo-datos.md) |
@@ -18,12 +19,12 @@ Piloto para el **Reto 1 de Quipux (Retos de Innovación 2026)**: el ciudadano ca
 
 ## Estado
 
-El repositorio contiene el **modelo de datos canónico** (30 migraciones, 21 pruebas pgTAP, 28 contratos JSON) y la **arquitectura de módulos** con el contrato de cada uno. Todavía no hay código de aplicación: cada módulo tiene su carpeta, su `pyproject.toml`/README de contrato y su agente dueño; el orden de construcción está en `arquitectura.md` §10.
+El repositorio contiene el **modelo de datos canónico** (31 migraciones, 22 pruebas pgTAP, 28 contratos JSON) y la **arquitectura de módulos** con el contrato de cada uno. Todavía no hay código de aplicación: cada módulo tiene su carpeta, su `pyproject.toml`/README de contrato y su agente dueño; el orden de construcción está en `arquitectura.md` §10.
 
 | pieza | estado |
 |---|---|
-| `supabase/migrations/` | 30 migraciones: esquemas `public` (expediente, custodia, catálogos, cola) y `antifraude` (motor). Se aplican en orden sin errores y son idempotentes en 3 pasadas sobre el arnés local; pendiente la pasada con `supabase db reset` (Docker) |
-| `supabase/tests/` | 21 pruebas pgTAP (una por tema): regresiones de dominio, permisos y contratos; resultados actuales en `docs/HANDOVER.md`; gate real con `supabase test db` |
+| `supabase/migrations/` | 31 migraciones: esquemas `public` (expediente, custodia, catálogos, cola) y `antifraude` (motor). Aplicadas al proyecto real de desarrollo; el lote 31 cierra permisos heredados de funciones. Evidencia en `docs/VERIFICACION-SUPABASE-2026-09-10.md` |
+| `supabase/tests/` | 22 pruebas pgTAP (una por tema): regresiones de dominio, permisos y contratos; resultados actuales en `docs/HANDOVER.md`; gate real con `supabase test db` |
 | `packages/contracts/schemas/` | 28 esquemas JSON compartidos por PWA, API, worker, MCP y Postgres |
 | Inventario | 49 tablas · 36 enums · 10 vistas · 189 políticas RLS · 4 jobs · 17 señales · 11 modelos · 1 perfil de ejecución |
 | Supabase remoto | Sin linkear: falta el `project_ref` del proyecto del reto |
@@ -62,7 +63,7 @@ La especificación de [NeuroCNT](docs/arquitectura/neurocnt.md) concentra los co
 | `packages/clasificador/` | NeuroCNT: hechos y candidatas CNT sustentadas (sin base de datos) | `QTPILLO-PIPELINE-EXPERT` |
 | `packages/dominio/` | Casos de uso compartidos por API y MCP | `QTPILLO-API-EXPERT` |
 | `packages/contracts/` | JSON Schema + OpenAPI + tipos generados | `QTPILLO-API-EXPERT` |
-| `supabase/` | `config.toml`, 30 migraciones, `seed.sql` (demo), 21 pruebas pgTAP | `QTPILLO-SUPABASE-EXPERT` |
+| `supabase/` | `config.toml`, 31 migraciones, `seed.sql` (demo), 22 pruebas pgTAP | `QTPILLO-SUPABASE-EXPERT` |
 | `infra/pg-harness/` | Arnés para migraciones y pruebas sobre PostgreSQL 17 sin Docker | — |
 | `datasets/` | Manifiestos y verdad de referencia (binarios fuera de git) | — |
 | `docs/` | Requisitos, arquitectura, modelo de datos, anti-fraude, marca, instalación, HANDOVER | — |
@@ -71,7 +72,7 @@ La especificación de [NeuroCNT](docs/arquitectura/neurocnt.md) concentra los co
 
 ```bash
 pnpm install                                # workspace JS
-supabase start && pnpm db:reset             # Supabase local (Docker): 30 migraciones + seed
+supabase start && pnpm db:reset             # Supabase local (Docker): 31 migraciones + seed
 pnpm db:test                                # pgTAP
 pnpm db:types                               # tipos TS (public + antifraude)
 PGPASSWORD=<pwd> pnpm db:harness:test       # sin Docker: arnés sobre el PostgreSQL 17 local

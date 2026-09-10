@@ -23,7 +23,9 @@ PixelGuard **decide cómo se mide el fraude**: implementa los 7 frentes y las 17
 6. **Licencias permisivas** únicamente; prohibido Ultralytics (AGPL). Cada modelo usado tiene fila en `modelos_ia` y su `modelo_id` viaja en cada señal.
 7. Probable sin base: `tests/` usa fixtures de imágenes y perfiles JSON; la validación del resultado contra el esquema forma parte de los tests.
 
-## Estructura prevista
+## Estructura base creada
+
+Los archivos siguientes existen como módulos con docstrings; no implementan cálculo ni tipos todavía. `tests/README.md` describe la aceptación futura, sin pruebas de negocio ejecutables. Véase el [mapa de componentes](../../docs/arquitectura/estructura-componentes.md).
 
 ```
 src/qtpillo_pixelguard/

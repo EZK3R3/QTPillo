@@ -1,6 +1,10 @@
 -- NeuroCNT: retencion privilegiada; grafo sintetico completo sin desactivar triggers.
 -- Fixture equivalente a test19, IDs propios para ejecucion independiente.
 begin;
+-- Preparacion exclusiva de pruebas: postgres alojado no es superusuario.
+-- Membresia y acceso a pgTAP se revierten con el ROLLBACK final.
+grant qtpillo_worker, qtpillo_api to postgres;
+grant usage on schema extensions to qtpillo_worker, qtpillo_api;
 select * from no_plan();
 update public.infracciones set verificado=true where codigo='C.24'; -- catalogo sintetico revisado solo dentro del rollback
 insert into auth.users(instance_id,id,aud,role,email,created_at,updated_at) values

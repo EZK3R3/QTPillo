@@ -10,14 +10,15 @@ Leer [desarrollo.md](desarrollo.md) para reglas, fuentes de verdad y secuencia d
 
 | Pieza | Estado |
 |---|---|
-| Persistencia | 30 migraciones: 49 tablas, 36 enums, 10 vistas, 91 funciones, 189 políticas RLS y 4 jobs. Los lotes 27–30 integran NeuroCNT, contratos y retención. |
+| Persistencia | **31 migraciones** en `supabase/migrations/`: 49 tablas, 36 enums, 10 vistas, 91 funciones, 189 políticas RLS y 4 jobs. El lote 31 corrige el ACL heredado por Supabase alojado (EXECUTE predeterminado a `PUBLIC`/`anon`/`authenticated`) y fija una lista explícita de RPC permitidos. Evidencia y comandos en [VERIFICACION-SUPABASE-2026-09-10.md](VERIFICACION-SUPABASE-2026-09-10.md). |
 | Contratos | 28 JSON Schema, 28 CHECK canónicos generados (21 base +7 NeuroCNT); checker de divergencias y fixtures completas. |
-| Pruebas | 21 archivos pgTAP: **1.209 aserciones ejecutadas aprobadas y 42 omitidas por extensiones reales**, sin fallos; 629 JSON exportados válidos. 20 pruebas Python de contratos y 3 del lector TAP aprobadas. Migraciones ×3 y seed ×2; lotes 28–30 repetidos ×3 adicionales con regresiones 19/21 aprobadas. Evidencia en [verificacion-base.md](verificacion-base.md). |
+| Pruebas | **22 archivos pgTAP**: **1.209 aserciones ejecutadas aprobadas +42 omitidas explícitamente** (sin fallos) sobre el arnés local con 30 migraciones ×3 y seed ×2; el archivo 22 añade regresión contra el ACL real. Las pruebas se ejecutan también con `psql` sobre el proyecto `qtpillo-development` (PostgreSQL 17.6, PostGIS 3.3.7, pgvector 0.8.2, pg_jsonschema 0.3.3, pgcrypto, pg_cron, pg_net). Historial de hallazgos en [verificacion-base.md](verificacion-base.md); informe del gate real en [VERIFICACION-SUPABASE-2026-09-10.md](VERIFICACION-SUPABASE-2026-09-10.md). 20 pruebas Python de contratos y 3 del lector TAP aprobadas. |
 | Python | `uv` instalado, seis miembros de workspace instalables; `uv.lock` fija dependencias. `python -m uv sync --frozen --all-packages --all-extras` reproduce el entorno. |
-| Aplicación | API, worker, MCP, PWA y paquetes de dominio son scaffolding. El código funcional empieza por PixelGuard. |
-| Automatización | `pnpm verify` valida la base. Workflow de GitHub para verificación estática y Supabase real creado; no ejecutado remotamente en esta sesión. |
+| Tipos | `packages/contracts/generated/database.types.ts` generado desde el proyecto `qtpillo-development` por `supabase gen types`. No se reconstruyó manualmente ni desde stubs. El resto del directorio (`schemas/`, `examples/`, `openapi/`) sigue con sus reservas; la publicación de `OpenAPI`/`Pydantic` corresponde a los changes de API, worker y MCP. |
+| Aplicación | Esqueleto físico de API, worker, MCP, web y paquetes de negocio, con módulos de reserva y carpetas de pruebas; [mapa de componentes](arquitectura/estructura-componentes.md). Sin lógica, frameworks nuevos ni servicios arrancables. El código funcional empieza por PixelGuard. |
+| Automatización | `pnpm verify` valida la base. Workflow de GitHub para verificación estática y Supabase real creado; su ejecución remota no fue comprobada en esta sesión (`gh run list` devolvió HTTP 404 con la identidad CLI disponible). |
 | Documentación para agentes | `docs/desarrollo.md` es compartida y versionada; no hace falta un kit personal para conocer estándares y fronteras. |
-| Git | Base canónica integrada y publicada en `origin/development`, rama principal de integración y base de nuevos desarrollos. Merge `ead3a20`, retrospectiva `24d86f1`; aporte del compañero en `b5569f6` conservado como histórico y evaluado en [REVISION-DEVELOPMENT-2026-09-10.md](REVISION-DEVELOPMENT-2026-09-10.md). `main` sigue en la base anterior. |
+| Git | Base canónica integrada y publicada en `origin/development`, rama principal de integración y base de nuevos desarrollos. Merge `ead3a20`, retrospectiva `24d86f1`; aporte del compañero en `b5569f6` conservado como histórico y evaluado en [REVISION-DEVELOPMENT-2026-09-10.md](REVISION-DEVELOPMENT-2026-09-10.md). `main` sigue en la base anterior. El siguiente cierre se construye sobre esta misma `development`, ya con el gate real y el lote 31. |
 
 ## 3. Decisiones operativas
 
@@ -37,9 +38,9 @@ Leer [desarrollo.md](desarrollo.md) para reglas, fuentes de verdad y secuencia d
 
 | Pendiente | Consecuencia / acción |
 |---|---|
-| Docker Desktop no responde | Ejecutar `supabase start`, `pnpm db:reset`, `pnpm db:test` y `pnpm db:types` cuando esté operativo. PostGIS, pgvector, pg_jsonschema y servicios Supabase no están verificados localmente. |
-| `project_ref` del reto no disponible | No hay link ni despliegue remoto. Solo la persona designada vincula el proyecto correcto y hace dry-run/push. Ningún otro proyecto está autorizado. |
-| Tipos DB generados | Pendientes de Supabase real. No generar tipos a partir de stubs ni escribirlos manualmente. |
+| Docker Desktop no responde | `supabase start`, `supabase db reset` y `supabase test db` siguen sin correr Localmente; los gates con extensiones reales se ejecutan con `psql` contra `qtpillo-development` mientras Docker esté ausente. |
+| Proyecto remoto | `qtpillo-development` (ref `tbfavkyhghnxzjtbtedt`, región `us-east-2`, PostgreSQL 17.6) queda instalado con los lotes 01–31 según [VERIFICACION-SUPABASE-2026-09-10.md](VERIFICACION-SUPABASE-2026-09-10.md). Los siguientes cambios se aplican con `supabase db push` desde la persona designada; ningún otro proyecto está autorizado. |
+| Tipos DB generados | `packages/contracts/generated/database.types.ts` proviene del proyecto real. No se regenera desde stubs ni se reescribe a mano; volver a `supabase gen types` cuando cambien las migraciones. |
 | Catálogos normativos y retención | Mantener marcadores de fuente pendiente/verificado=false hasta confirmar decretos, textos legales y plazos con el equipo. |
 | Modelos de inferencia | Resolver marcadores de versión/licencia y probar recursos antes de integrar detectores. No instalar pesos ni asumir calibración a partir del perfil heurístico. |
 | Pruebas del worker | Probar concurrencia real, posesión del intento, persistencia atómica, caída/reintento e idempotencia al implementar el servicio. |
@@ -146,3 +147,10 @@ Autorización del responsable: «commit y push documentado».
 - `git push origin development` publicó el merge `ead3a204767ac5c083af798bd37e74dc0182901e`, avanzando el remoto desde `b5569f6`. Incluye base canónica, retrospectiva, correcciones de integración y diagnóstico histórico con su evaluación.
 - Este registro documental acompaña la publicación en un commit posterior. Para retomar: `git fetch origin`, `git switch development`, `git pull --ff-only origin development`, `pnpm verify`; crear la rama de la siguiente tarea desde esta base. Comprobar sincronización con `git rev-list --left-right --count development...origin/development` (esperado `0 0`).
 - Sigue pendiente el gate de Supabase real y la implementación de servicios. Publicar Git no constituye un despliegue ni acredita CI remoto aprobado.
+
+### Esqueleto de componentes — 2026-09-10
+
+- Solicitud: crear únicamente las ubicaciones de desarrollo, sin implementar lógica. Trabajo local en `chore/esqueleto-componentes`, desde `development` publicado (`122c4cd`); sin commit/push de esta entrega.
+- Creados 37 módulos Python de reserva para PixelGuard, NeuroCNT, dominio, API, worker y MCP. Web con áreas funcionales, UI/clientes y pruebas; contratos con reservas de OpenAPI/ejemplos/generados; infraestructura con reservas de contenedores/despliegue. El [mapa de componentes](arquitectura/estructura-componentes.md) explica los destinos y fronteras.
+- Los servicios mantienen `package = false` y no tienen entrada ejecutable. Frontend sin framework elegido, sin endpoints registrados, tipos inventados ni fixtures que aparenten pruebas aprobadas.
+- Verificación: AST de los 37 Python con solo docstrings, SQL/schemas/manifiestos/locks/CI/scripts sin cambios, `pnpm verify` aprobado (20 pruebas +10 subtests, tres pruebas del lector TAP), documentación y diff sin errores. Revisión independiente sin defectos concretos. No se ejecutó SQL ni se desplegó nada.

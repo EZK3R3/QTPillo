@@ -1,6 +1,6 @@
 # Modelo de datos de QTPillo
 
-Este es el **único documento canónico del modelo de datos**. Describe la base Supabase (PostgreSQL 17) del piloto tal como la definen las 30 migraciones de `supabase/migrations/`: qué tablas existen, qué significa cada columna, qué garantiza cada trigger, quién puede leer y escribir qué, cómo se encola y se ejecuta el análisis, cómo se encadena la custodia, cómo se retiene y se borra, y qué contratos ofrece la base a cada módulo. Dice **qué es** el modelo y **por qué** es así.
+Este es el **único documento canónico del modelo de datos**. Describe la base Supabase (PostgreSQL 17) del piloto tal como la definen las 31 migraciones de `supabase/migrations/`: qué tablas existen, qué significa cada columna, qué garantiza cada trigger, quién puede leer y escribir qué, cómo se encola y se ejecuta el análisis, cómo se encadena la custodia, cómo se retiene y se borra, y qué contratos ofrece la base a cada módulo. Dice **qué es** el modelo y **por qué** es así.
 
 **Para quién.** Para quien construya cualquier módulo que hable con la base: el worker de inferencia, la API, el backoffice, la PWA, el servidor MCP o las pruebas. Este documento orienta la implementación; consultar las firmas y restricciones exactas en las migraciones y pruebas antes de escribir un adaptador. Si algo aquí contradice una migración, manda la migración y este documento tiene un error que hay que corregir.
 
@@ -1990,7 +1990,7 @@ Los nombres de columna de las diez vistas (§5.10) los consumen el informe del e
 
 ## 15. Migraciones y pruebas
 
-### 15.1 Las 30 migraciones
+### 15.1 Las 31 migraciones
 
 Archivos en `supabase/migrations/`, ordenados por su timestamp. Cada uno lleva cabecera con fuente, dependencias e idempotencia, y se puede aplicar tres veces sin error.
 
@@ -2039,8 +2039,9 @@ Reglas:
 | 28 | `28_neurocnt.sql` | 14 tablas, candidatas enlazadas, posesión y cierre, RLS, catálogos y custodia | 27 |
 | 29 | `29_neurocnt_contratos.sql` | 7 CHECK generados desde contratos NeuroCNT; se conservan contratos anteriores | 28 |
 | 30 | `30_neurocnt_retencion.sql` | Anonimización al purgar expediente conservando hashes y pertenencia | 29 |
+| 31 | `31_acl_funciones_supabase.sql` | EXECUTE explícito para RPC permitidos; cierre de ACL heredadas y DEFAULT global/por esquema en Supabase alojado | 30 |
 
-### 15.2 Los 21 archivos pgTAP
+### 15.2 Los 22 archivos pgTAP
 
 En `supabase/tests/`, ejecutados con `supabase test db`. Cada archivo cubre un lote o un mecanismo transversal.
 
@@ -2073,10 +2074,11 @@ En `supabase/tests/`, ejecutados con `supabase test db`. Cada archivo cubre un l
 | `19_neurocnt.sql` | Pertenencia, snapshots exactos, cierres, token/reintentos, catálogos, soportes y permisos NeuroCNT |
 | `20_neurocnt_contratos.sql` | Paridad de siete CHECK y negativos contra pg_jsonschema real |
 | `21_neurocnt_retencion.sql` | Purga de snapshots/textos, autorización y conservación de hashes/custodia |
+| `22_acl_funciones_supabase.sql` | Permisos efectivos y DEFAULT de futuras funciones, conservando RPC públicos y servicios |
 
 ### 15.3 Estado de verificación
 
-El resultado ejecutado, los hallazgos corregidos y las limitaciones se mantienen en [`../verificacion-base.md`](../verificacion-base.md). El inventario estructural lo comprueba `01_estructura.sql`; los comandos de instalación y el gate de Supabase real están en [`../instalacion.md`](../instalacion.md). La validación local de contratos usa además JSON Schema desde Python; no equivale a ejecutar la extensión real dentro de PostgreSQL.
+La instalación real del proyecto de desarrollo se documenta en [VERIFICACION-SUPABASE-2026-09-10.md](../VERIFICACION-SUPABASE-2026-09-10.md). La evidencia histórica del arnés, los hallazgos corregidos y sus limitaciones se mantienen en [`../verificacion-base.md`](../verificacion-base.md). El inventario estructural lo comprueba `01_estructura.sql`; los comandos de instalación están en [`../instalacion.md`](../instalacion.md). La validación local de contratos desde Python y las pruebas con pg_jsonschema real son comprobaciones complementarias.
 
 ---
 

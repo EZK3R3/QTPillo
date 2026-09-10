@@ -14,6 +14,8 @@ opencode.json
 .opencode/
 .agents/
 .atl/
+# Bitácora personal de planes del kit (jamás al repo)
+docs/superpowers/
 
 # Secretos y entorno (se commitea SOLO .env.example)
 .env

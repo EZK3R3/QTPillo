@@ -6,6 +6,8 @@ La especificación vigente es [NeuroCNT](../../docs/arquitectura/neurocnt.md). E
 
 ## Fronteras
 
+El esqueleto `src/qtpillo_clasificador/` reserva contratos, percepción, preparación de consultas, evaluación, validación y puertos. Los módulos contienen solo docstrings; `tests/` documenta la aceptación futura. Véase el [mapa de componentes](../../docs/arquitectura/estructura-componentes.md).
+
 | Fase | Entrada | Salida |
 |---|---|---|
 | Extracción visual | Manifiesto de imágenes redactadas y catálogo versionado de hechos | Hechos observados o indeterminados, con evidencia y cajas válidas; sin códigos legales |

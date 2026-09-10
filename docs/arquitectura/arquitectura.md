@@ -4,6 +4,8 @@ Este documento fija **cómo está organizado el sistema y quién es dueño de qu
 
 **Principio rector.** *PixelGuard decide cómo se mide el fraude; QTPillo decide cómo ese resultado se identifica, persiste, protege, audita, retiene y conecta con el expediente.* Una sola base canónica, una sola evidencia original, un solo historial de análisis, un solo score oficial por corrida, una sola cadena de custodia.
 
+Las ubicaciones concretas para implementar están en el [esqueleto de componentes](estructura-componentes.md). Sus módulos de reserva todavía no implementan los comportamientos descritos aquí.
+
 ---
 
 ## 1. Un repositorio, varios módulos: por qué monorepo y no submodules
