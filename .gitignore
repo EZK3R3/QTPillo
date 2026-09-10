@@ -88,3 +88,5 @@ htmlcov/
 
 # Graphify outputs and local state
 graphify-out/
+
+.worktrees/
