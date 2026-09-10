@@ -1,0 +1,15 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/regiones_redactadas.v1.json",
+  "description": "Ejemplo INVALIDO: tipo 'cabeza' no permitido, bbox fuera de 0..1 y clave 'contenido' prohibida (PII). Debe RECHAZARSE.",
+  "value": [
+    {
+      "tipo": "cabeza",
+      "bbox": [0.0, 0.0, 0.1, 0.1]
+    },
+    {
+      "tipo": "placa",
+      "bbox": [0.3, 0.3, 1.4, 0.3],
+      "contenido": "ABC123"
+    }
+  ]
+}

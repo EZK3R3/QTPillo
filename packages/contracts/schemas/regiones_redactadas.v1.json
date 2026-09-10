@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/regiones_redactadas.v1.json",
+  "title": "regiones_redactadas.v1",
+  "description": "Regiones ocultadas por NeuralMask en la derivada. Solo ubicacion y categoria (rostro|placa) con bbox normalizada 0..1; nunca contenido oculto, base64 ni texto. Overlays se dibujan en cliente desde este JSON.",
+  "type": "array",
+  "maxItems": 64,
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["tipo", "bbox"],
+    "properties": {
+      "tipo": { "type": "string", "enum": ["rostro", "placa"] },
+      "bbox": {
+        "type": "array",
+        "minItems": 4,
+        "maxItems": 4,
+        "items": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    }
+  }
+}

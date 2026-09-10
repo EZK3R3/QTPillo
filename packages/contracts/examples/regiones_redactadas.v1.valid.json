@@ -1,0 +1,18 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/regiones_redactadas.v1.json",
+  "description": "Ejemplo VALIDO: 2 rostros + 1 placa no-objetivo, bbox 0..1.",
+  "value": [
+    {
+      "tipo": "rostro",
+      "bbox": [0.05, 0.05, 0.2, 0.25]
+    },
+    {
+      "tipo": "rostro",
+      "bbox": [0.6, 0.1, 0.18, 0.22]
+    },
+    {
+      "tipo": "placa",
+      "bbox": [0.6, 0.7, 0.25, 0.12]
+    }
+  ]
+}
