@@ -441,5 +441,138 @@ class TestParidad(unittest.TestCase):
         self.assertEqual(salidas["real"]["meta"]["origen_dato"], "real")
 
 
+class TestDeteccionLocal(unittest.TestCase):
+    """T2: detector local dentro de determinar_regiones (detecciones=None)."""
+
+    def test_detector_vacio_valido_end_to_end(self):
+        """Fake vacio valido: regiones == [] y etapa ok."""
+        def fake_vacio(imagen_bytes, ref_ejecucion=""):
+            return []
+
+        original = hacer_original()
+        objeto = objeto_reconciliado(original, [], None)
+
+        def consultar(o, m):
+            return None
+
+        def verificar():
+            return dict(objeto)
+
+        out = procesar_imagen(
+            original, None, None, consultar, verificar,
+            original_id="orig-det-1", modelo_id="mod-1",
+            ref_ejecucion="ref-det-1", detector=fake_vacio,
+        )
+        self.assertFalse(out["reutilizada"])
+        self.assertEqual(out["regiones"], [])
+        etapas = {e["etapa"]: e["estado"] for e in out["meta"]["etapas"]}
+        self.assertEqual(etapas["determinar_regiones"], "ok")
+
+    def test_detector_objeto_con_metodo(self):
+        """Objeto con metodo detectar() tambien es puerto valido."""
+        from neuralmask.deteccion import DetectorRostrosPlacas
+
+        class Fake(DetectorRostrosPlacas):
+            def detectar(self, imagen_bytes, *, ref_ejecucion=""):
+                return []
+
+        original = hacer_original()
+        objeto = objeto_reconciliado(original, [], None)
+        out = procesar_imagen(
+            original, None, None, lambda o, m: None, lambda: dict(objeto),
+            original_id="orig-det-2", modelo_id="mod-1",
+            ref_ejecucion="ref-det-2", detector=Fake(),
+        )
+        self.assertEqual(out["regiones"], [])
+
+    def test_detecciones_explicitas_no_invocan_detector(self):
+        """Con detecciones provistas, el detector no se ejecuta (compat)."""
+        def detector_prohibido(imagen_bytes, ref_ejecucion=""):
+            raise AssertionError("no debe invocarse el detector")
+
+        det = [{"clase": "rostro", "bbox": [0.05, 0.05, 0.2, 0.25],
+                "confianza": 0.9}]
+        out = procesar_ok(hacer_original(), det, None)
+        self.assertEqual(len(out["regiones"]), 1)
+        original = hacer_original()
+        objeto = objeto_reconciliado(original, det, None)
+        out = procesar_imagen(
+            original, det, None, lambda o, m: None, lambda: dict(objeto),
+            original_id="orig-det-3", modelo_id="mod-1",
+            ref_ejecucion="ref-det-3", detector=detector_prohibido,
+        )
+        self.assertEqual(len(out["regiones"]), 1)
+
+    def test_detector_timeout_reintento_y_archivo(self):
+        """Fake TIMEOUT: reintentar (delay 60) y archivar al agotar."""
+        def fake_timeout(imagen_bytes, ref_ejecucion=""):
+            raise NeuralMaskError("TIMEOUT", True, ref_ejecucion)
+
+        original = hacer_original()
+        with self.assertRaises(NeuralMaskError) as ctx:
+            procesar_imagen(
+                original, None, None, lambda o, m: None, False,
+                original_id="orig-det-4", modelo_id="mod-1",
+                ref_ejecucion="ref-det-4", detector=fake_timeout,
+            )
+        self.assertEqual(ctx.exception.codigo, "TIMEOUT")
+        self.assertTrue(ctx.exception.reintentable)
+        etapas = {e["etapa"]: e["estado"] for e in ctx.exception.etapas}
+        self.assertEqual(etapas.get("determinar_regiones"), "fallida")
+
+        imagenes = [{"imagen_id": "b", "original_bytes": original,
+                     "detecciones": None, "vehiculos": None,
+                     "original_id": "o-b"}]
+        res = procesar_lote(
+            imagenes, {}, {}, modelo_id="mod-1",
+            ref_ejecucion="ref-det-5", read_ct_por_id={"b": 0},
+            detector_por_id={"b": fake_timeout})
+        self.assertFalse(res[0]["ok"])
+        self.assertEqual(res[0]["accion"], "reintentar")
+        self.assertEqual(res[0]["delay"], 60)
+        res = procesar_lote(
+            imagenes, {}, {}, modelo_id="mod-1",
+            ref_ejecucion="ref-det-6", read_ct_por_id={"b": 99},
+            detector_por_id=fake_timeout)
+        self.assertEqual(res[0]["accion"], "archivar")
+        self.assertEqual(res[0]["analisis_estado"], "fallido")
+        self.assertEqual(res[0]["reporte_estado"], "error_analisis")
+
+    def test_detector_malformado_salida_invalida(self):
+        """Fake malformado: SALIDA_INVALIDA no reintentable + archiva."""
+        def fake_malo(imagen_bytes, ref_ejecucion=""):
+            return [{"clase": "vehiculo", "bbox": [0.1, 0.1, 0.2, 0.2],
+                     "confianza": 0.9, "modelo_clave": "redaccion-egoblur-gen2",
+                     "modelo_version": "gen2"}]
+
+        original = hacer_original()
+        with self.assertRaises(NeuralMaskError) as ctx:
+            procesar_imagen(
+                original, None, None, lambda o, m: None, False,
+                original_id="orig-det-7", modelo_id="mod-1",
+                ref_ejecucion="ref-det-7", detector=fake_malo,
+            )
+        self.assertEqual(ctx.exception.codigo, "SALIDA_INVALIDA")
+        self.assertFalse(ctx.exception.reintentable)
+        imagenes = [{"imagen_id": "c", "original_bytes": original,
+                     "detecciones": None, "vehiculos": None,
+                     "original_id": "o-c"}]
+        res = procesar_lote(
+            imagenes, {}, {}, modelo_id="mod-1",
+            ref_ejecucion="ref-det-8", read_ct_por_id={"c": 99},
+            detector_por_id={"c": fake_malo})
+        self.assertEqual(res[0]["codigo"], "SALIDA_INVALIDA")
+        self.assertEqual(res[0]["accion"], "archivar")
+
+    def test_orden_sin_parametro_detector_prohibido(self):
+        """El puerto detector no abre via de reorden ni relaja etapas."""
+        for fn in (procesar_imagen, procesar_lote):
+            params = set(inspect.signature(fn).parameters)
+            self.assertTrue(
+                params.isdisjoint(
+                    {"orden", "etapas", "omitir", "saltar", "reordenar"}
+                ))
+
+
 if __name__ == "__main__":
     unittest.main()

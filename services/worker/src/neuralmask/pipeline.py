@@ -46,6 +46,34 @@ def _dur_ms(inicio: float) -> float:
     return (time.perf_counter() - inicio) * 1000.0
 
 
+def _resolver_detector(detector):
+    """Retorna el invocable detector (inyectado o local por defecto).
+
+    Acepta funcion (imagen_bytes, ref_ejecucion=...) u objeto con
+    metodo detectar(). Sin inyectado, usa el detector local EgoBlur
+    Gen2 (import perezoso). Falla cerrado si no hay detector.
+    """
+    if detector is not None:
+        return detector
+    try:
+        from .deteccion import detectar as detectar_local
+    except ImportError:
+        detectar_local = None
+    if detectar_local is None:
+        raise NeuralMaskError("MODELO_NO_DISPONIBLE", True, str(uuid.uuid4()))
+    return detectar_local
+
+
+def _invocar_detector(detector, imagen_bytes, ref):
+    """Invoca funcion u objeto-detector sin exponer contenido."""
+    if hasattr(detector, "detectar") and callable(detector.detectar):
+        return detector.detectar(imagen_bytes, ref_ejecucion=ref)
+    try:
+        return detector(imagen_bytes, ref_ejecucion=ref)
+    except TypeError:
+        return detector(imagen_bytes)
+
+
 def _abrir_etapa(ref: str, nombre: str) -> float:
     log_neuralmask("pipeline:%s" % nombre, ref, "inicio dur_ms=0")
     return time.perf_counter()
@@ -67,19 +95,23 @@ def _cerrar_fallo(etapas: list, ref: str, nombre: str, inicio: float) -> float:
 
 def procesar_imagen(
     original_bytes,
-    detecciones,
-    vehiculos,
-    consultar_derivada,
-    verificar_objeto,
+    detecciones=None,
+    vehiculos=None,
+    consultar_derivada=None,
+    verificar_objeto=None,
     original_id=None,
     modelo_id=None,
     ref_ejecucion="",
+    detector=None,
 ):
     """Orquesta ORDEN_ETAPAS para una imagen y entrega solo derivadas.
 
-    Puertos inyectables: consultar_derivada(original_id, modelo_id) y
-    verificar_objeto() (valor o invocable). Falla cerrado con
-    NeuralMaskError; el fallo lleva .etapas con lo ejecutado.
+    Puertos inyectables: consultar_derivada(original_id, modelo_id),
+    verificar_objeto() (valor o invocable) y detector (funcion u objeto
+    con metodo detectar()). Si detecciones es None, el detector local
+    se ejecuta DENTRO de la etapa determinar_regiones; si se proveen,
+    se usan como antes (compat con el arnes existente). Falla cerrado
+    con NeuralMaskError; el fallo lleva .etapas con lo ejecutado.
     """
     ref = ref_ejecucion or str(uuid.uuid4())
     etapas: list = []
@@ -133,10 +165,25 @@ def procesar_imagen(
         actual = "determinar_regiones"
         inicio = _abrir_etapa(ref, actual)
         try:
-            regiones = decidir_regiones(detecciones, vehiculos)
+            detecciones_efectivas = detecciones
+            if detecciones_efectivas is None:
+                detector_efectivo = _resolver_detector(detector)
+                detecciones_efectivas = _invocar_detector(
+                    detector_efectivo, original_bytes, ref
+                )
+                from .deteccion import validar_detecciones
+
+                if not validar_detecciones(detecciones_efectivas):
+                    raise NeuralMaskError("SALIDA_INVALIDA", False, ref)
+            regiones = decidir_regiones(detecciones_efectivas, vehiculos)
         except NeuralMaskError:
             _cerrar_fallo(etapas, ref, actual, inicio)
             raise
+        except Exception as exc:
+            _cerrar_fallo(etapas, ref, actual, inicio)
+            err = NeuralMaskError("SALIDA_INVALIDA", False, ref)
+            err.etapas = list(etapas)
+            raise err from exc
         if not validar_regiones(regiones):
             _cerrar_fallo(etapas, ref, actual, inicio)
             raise NeuralMaskError("SALIDA_INVALIDA", False, ref)
@@ -149,7 +196,7 @@ def procesar_imagen(
         inicio = _abrir_etapa(ref, actual)
         try:
             redactada, miniatura, regiones_red, meta_base = redactar(
-                original_bytes, detecciones, vehiculos, ref
+                original_bytes, detecciones_efectivas, vehiculos, ref
             )
         except NeuralMaskError:
             _cerrar_fallo(etapas, ref, actual, inicio)
@@ -237,6 +284,7 @@ def procesar_lote(
     modelo_id=None,
     ref_ejecucion="",
     read_ct_por_id=None,
+    detector_por_id=None,
 ):
     """Procesa un lote con continuidad independiente por imagen.
 
@@ -244,6 +292,9 @@ def procesar_lote(
     original_id}]. consultar_derivada_por_id: dict {imagen_id: id|None}
     o invocable (imagen_id, original_id, modelo_id). Lo mismo para
     verificar_objeto_por_id con valores o invocables por imagen.
+    detector_por_id: dict {imagen_id: detector}, invocable
+    (imagen_id) o detector unico; None usa el detector local solo
+    cuando la imagen no trae detecciones.
     read_ct_por_id: {imagen_id: read_ct} para la decision de reintento.
     El fallo de una imagen no interrumpe el resto; se retorna la lista
     en el mismo orden de entrada.
@@ -273,6 +324,30 @@ def procesar_lote(
                 valor = verificar_objeto_por_id(_iid)
             return valor() if callable(valor) else valor
 
+        def _detector(_iid=imagen_id):
+            # dict {imagen_id: detector} -> por imagen; objeto con
+            # .detectar o funcion -> detector unico; invocable que
+            # resuelve a detector/None ante el id -> fabrica por imagen.
+            if detector_por_id is None:
+                return None
+            if isinstance(detector_por_id, dict):
+                return detector_por_id.get(_iid)
+            if hasattr(detector_por_id, "detectar"):
+                return detector_por_id
+            if callable(detector_por_id):
+                try:
+                    resuelto = detector_por_id(_iid)
+                except Exception:
+                    return detector_por_id
+                if (
+                    resuelto is None
+                    or callable(resuelto)
+                    or hasattr(resuelto, "detectar")
+                ):
+                    return resuelto
+                return detector_por_id
+            return detector_por_id
+
         try:
             salida = procesar_imagen(
                 item.get("original_bytes", b""),
@@ -283,6 +358,7 @@ def procesar_lote(
                 original_id=original_id,
                 modelo_id=modelo_id,
                 ref_ejecucion=ref,
+                detector=_detector(),
             )
             resultados.append({"imagen_id": imagen_id, "ok": True, **salida})
         except NeuralMaskError as exc:

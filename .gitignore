@@ -56,6 +56,8 @@ __pycache__/
 modelos/*
 !modelos/MANIFIESTO.json
 modelos/*.tmp
+# Pesos instalados fuera del manifiesto (destino de descargar_egoblur.py)
+modelos-pesos/
 
 # Evaluación EgoBlur PWA (fotos, anotaciones con placas e informes locales fuera de git)
 # El script evaluar_egoblur_pwa.py consume <dataset>/anotaciones.json y emite
@@ -80,6 +82,10 @@ datasets/**/*.webp
 datasets/**/*.mp4
 datasets/**/*.mov
 datasets/**/*.zip
+# Evaluación PWA del detector local (CA deteccion-local; fotos reales + informe local fuera de git; solo docs/ versiona)
+evaluacion/deteccion-pwa/fotos/*
+evaluacion/deteccion-pwa/anotaciones.json
+evaluacion/deteccion-pwa/informe*.json
 
 # Supabase CLI (estado local)
 supabase/.temp/

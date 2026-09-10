@@ -1,0 +1,5 @@
+{
+  "_comentario": "PLANTILLA (sin datos reales). Copiar a anotaciones.json y completar con conteos por foto. Sin texto de placa, sin PII.",
+  "foto-ejemplo-01.jpg": {"rostros_n": 2, "placas_n": 1},
+  "foto-ejemplo-02.jpg": {"rostros_n": 0, "placas_n": 0}
+}

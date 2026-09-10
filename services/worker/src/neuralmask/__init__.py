@@ -42,11 +42,24 @@ except ImportError:  # CA blur: pipeline se crea en T1; sin el no hay orquestado
     procesar_imagen = None  # type: ignore
     procesar_lote = None  # type: ignore
 
+try:
+    from .deteccion import (
+        DetectorRostrosPlacas,
+        detectar,
+        validar_detecciones,
+    )
+except ImportError:  # Sin deteccion local no hay inferencia real.
+    DetectorRostrosPlacas = None  # type: ignore
+    detectar = None  # type: ignore
+    validar_detecciones = None  # type: ignore
+
 __all__ = [
     "CODIGOS_ERROR",
     "NeuralMaskError",
     "ORDEN_ETAPAS",
+    "DetectorRostrosPlacas",
     "decidir_regiones",
+    "detectar",
     "encolar_reintento",
     "error_seguro",
     "obtener_para_ocr",
@@ -58,5 +71,6 @@ __all__ = [
     "redactar",
     "resolver_fallo",
     "resolver_idempotencia",
+    "validar_detecciones",
     "verificar_reconciliacion",
 ]
