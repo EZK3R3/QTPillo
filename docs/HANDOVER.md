@@ -17,7 +17,7 @@ Leer [desarrollo.md](desarrollo.md) para reglas, fuentes de verdad y secuencia d
 | Aplicación | API, worker, MCP, PWA y paquetes de dominio son scaffolding. El código funcional empieza por PixelGuard. |
 | Automatización | `pnpm verify` valida la base. Workflow de GitHub para verificación estática y Supabase real creado; no ejecutado remotamente en esta sesión. |
 | Documentación para agentes | `docs/desarrollo.md` es compartida y versionada; no hace falta un kit personal para conocer estándares y fronteras. |
-| Git | Base canónica integrada localmente en `development`, rama principal de integración y base de nuevos desarrollos. Retrospectiva en `24d86f1`; aporte del compañero en `b5569f6` conservado como histórico y evaluado en [REVISION-DEVELOPMENT-2026-09-10.md](REVISION-DEVELOPMENT-2026-09-10.md). Publicación de esta integración pendiente; `main` sigue en la base anterior. |
+| Git | Base canónica integrada y publicada en `origin/development`, rama principal de integración y base de nuevos desarrollos. Merge `ead3a20`, retrospectiva `24d86f1`; aporte del compañero en `b5569f6` conservado como histórico y evaluado en [REVISION-DEVELOPMENT-2026-09-10.md](REVISION-DEVELOPMENT-2026-09-10.md). `main` sigue en la base anterior. |
 
 ## 3. Decisiones operativas
 
@@ -138,3 +138,11 @@ Autorización del responsable: «commit y push documentado».
 - Revisados íntegramente nueve archivos del aporte del compañero. Diagnóstico parcial sobre v3d; no añadió aplicación ni SQL. Dos hashes incorrectos, conteos desconocidos como cero y totales no reconciliados; evidencia y plan en [REVISION-DEVELOPMENT-2026-09-10.md](REVISION-DEVELOPMENT-2026-09-10.md). Una revisión independiente confirmó el dictamen de integración documental con archivo histórico.
 - Siete archivos trasladados a `docs/historico/diagnostico-supabase-v3d/`, verificados byte a byte contra `b5569f6`, con advertencia separada. `.gitignore` conserva ambas listas sin duplicar `.opencode/`; retirado el atributo Graphify sin configuración compartida. Corregida la celda del worker que decía perfil vigente por el perfil fijado en la corrida.
 - Resultado combinado: `pnpm verify` aprobado (27 documentos, 30 migraciones; 28 schemas/28 CHECK; 20 pruebas +10 subtests; tres pruebas del lector TAP). SQL, contratos, servicios, infraestructura, CI y dependencias idénticos a la rama canónica. Sin nuevo gate SQL, consulta remota, resultado CI remoto ni despliegue.
+
+### Publicación de development — 2026-09-10
+
+- Autorización del responsable: «Aplica todos los cambios y subelos al git para empezar desarrollo».
+- Tras `git fetch origin`, `development` tenía cuatro commits por publicar y ninguno remoto pendiente de integrar. `pnpm verify` volvió a aprobar documentación, contratos, 20 pruebas con diez subtests y tres pruebas del lector TAP; `git diff --check` sin errores.
+- `git push origin development` publicó el merge `ead3a204767ac5c083af798bd37e74dc0182901e`, avanzando el remoto desde `b5569f6`. Incluye base canónica, retrospectiva, correcciones de integración y diagnóstico histórico con su evaluación.
+- Este registro documental acompaña la publicación en un commit posterior. Para retomar: `git fetch origin`, `git switch development`, `git pull --ff-only origin development`, `pnpm verify`; crear la rama de la siguiente tarea desde esta base. Comprobar sincronización con `git rev-list --left-right --count development...origin/development` (esperado `0 0`).
+- Sigue pendiente el gate de Supabase real y la implementación de servicios. Publicar Git no constituye un despliegue ni acredita CI remoto aprobado.
