@@ -1,1 +1,301 @@
-"""Toma de cola, perfil fijado, latido y cierre por RPC; implementación pendiente."""
+"""Toma de cola, perfil fijado, validación pre-persistencia, latido y cierre."""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass, field
+from typing import Any, Callable, Optional
+
+from ..adaptadores.storage import validar_artefacto
+
+CODIGO_REINTENTABLE = "error_ejecucion"
+CODIGO_BLOQUEANTE = "senal_bloqueante_no_calculable"
+CODIGO_RESULTADO_INVALIDO = "resultado_invalido"
+CODIGO_PISO = "senales_insuficientes"
+
+BACKOFF_BASE_S = 60
+MAX_INTENTOS = 3
+
+
+class ResultadoRechazado(Exception):
+    """Validación pre-persistencia fallida: nada se persiste como válido."""
+
+    def __init__(self, codigo: str, mensaje: str, analisis_id: Optional[str] = None,
+                 reporte_id: Optional[str] = None):
+        super().__init__(f"{codigo}: {mensaje}")
+        self.codigo = codigo
+        self.mensaje = mensaje
+        self.analisis_id = analisis_id
+        self.reporte_id = reporte_id
+
+
+def backoff_para_intento(intento: int) -> int:
+    """Backoff de base: 60·2^intento s (120 tras el 1º, 240 tras el 2º)."""
+    if intento < 0:
+        raise ValueError("intento >= 0")
+    return BACKOFF_BASE_S * (2 ** intento)
+
+
+def decidir_tratamiento(error: Exception) -> str:
+    """PixelGuard informa; el worker decide.
+
+    Retorna 'marcar_analisis_incompleto' si una bloqueante no pudo calcularse
+    (piso incumplido), 'reintentar_analisis' en cualquier otro crash/error.
+    Nunca convierte un fallo en válido.
+    """
+    codigo = getattr(error, "codigo", "")
+    mensaje = str(error)
+    if codigo in (CODIGO_BLOQUEANTE, CODIGO_PISO) or "senales_insuficientes" in mensaje:
+        return "marcar_analisis_incompleto"
+    return "reintentar_analisis"
+
+
+def origen_dato_corrida(fuentes: list[str]) -> str:
+    """`real` solo si todas las fuentes respondieron de verdad; si no, `simulado`."""
+    if fuentes and all(f == "real" for f in fuentes):
+        return "real"
+    return "simulado"
+
+
+def _banda(score: float, bajo: float, alto: float) -> str:
+    if score < bajo:
+        return "descartar"
+    if score < alto:
+        return "revisar"
+    return "aceptar"
+
+
+def _ruta_esquemas() -> str:
+    aqui = os.path.dirname(os.path.abspath(__file__))
+    actual = aqui
+    for _ in range(10):
+        prueba = os.path.join(actual, "packages", "contracts", "schemas")
+        if os.path.isdir(prueba):
+            return prueba
+        padre = os.path.dirname(actual)
+        if padre == actual:
+            break
+        actual = padre
+    return os.path.normpath(
+        os.path.join(aqui, "..", "..", "..", "..", "..", "packages", "contracts", "schemas")
+    )
+
+
+def _validar_esquema_completo(
+    resultado: dict[str, Any],
+    analisis_id: Optional[str] = None,
+    reporte_id: Optional[str] = None,
+) -> None:
+    """Valida el objeto completo contra `resultado_antifraude.v1.json`.
+
+    Resuelve el $ref local a `senal_detalle.v1.json` sin red. Rechaza campos
+    extra (`additionalProperties=false`) y cualquier artefacto inválido.
+    """
+    import jsonschema
+
+    def _rechazo(mensaje: str) -> ResultadoRechazado:
+        return ResultadoRechazado(
+            CODIGO_RESULTADO_INVALIDO, mensaje, analisis_id, reporte_id
+        )
+
+    base = _ruta_esquemas()
+    try:
+        with open(
+            os.path.join(base, "resultado_antifraude.v1.json"), encoding="utf-8"
+        ) as fh:
+            esquema = json.load(fh)
+    except FileNotFoundError as exc:
+        raise _rechazo(f"esquema no encontrado: {exc}") from exc
+    try:
+        with open(
+            os.path.join(base, "senal_detalle.v1.json"), encoding="utf-8"
+        ) as fh:
+            detalle = json.load(fh)
+        ref = esquema["$defs"]["senal"]["properties"]["detalle"]
+        if ref.get("$ref") == "senal_detalle.v1.json":
+            esquema["$defs"]["senal"]["properties"]["detalle"] = detalle
+    except (KeyError, FileNotFoundError):
+        pass
+    try:
+        jsonschema.validate(resultado, esquema)
+    except Exception as exc:
+        raise _rechazo(f"esquema resultado_antifraude.v1: {exc}") from exc
+    for arte in resultado.get("artefactos", []) or []:
+        try:
+            validar_artefacto(arte)
+        except Exception as exc:
+            raise _rechazo(f"artefacto inválido: {exc}") from exc
+
+
+def validar_resultado(
+    resultado: dict[str, Any],
+    perfil: Any,
+    analisis_id: Optional[str] = None,
+    reporte_id: Optional[str] = None,
+) -> None:
+    """Validación estricta pre-persistencia. Lanza ResultadoRechazado si no valida.
+
+    Verifica: versión, método, bandas del perfil, Σ contribuciones (±0.05),
+    Σ pesos (=1 ±0.001), vetos, piso y agregación. No mezcla contratos distintos.
+    """
+
+    def _rechazo(codigo: str, mensaje: str) -> ResultadoRechazado:
+        return ResultadoRechazado(codigo, mensaje, analisis_id, reporte_id)
+
+    # Barrera canónica primera: esquema cerrado + artefactos, antes de
+    # cualquier invariante aritmética y antes de toda escritura.
+    _validar_esquema_completo(
+        resultado, analisis_id=analisis_id, reporte_id=reporte_id
+    )
+
+    if resultado.get("version") != 1:
+        raise _rechazo(CODIGO_RESULTADO_INVALIDO, f"version {resultado.get('version')!r} != 1")
+    agregacion = resultado.get("agregacion", {}) or {}
+    if agregacion.get("metodo") != "minimo_con_consenso":
+        raise _rechazo(
+            CODIGO_RESULTADO_INVALIDO,
+            f"metodo {agregacion.get('metodo')!r} != minimo_con_consenso",
+        )
+    if resultado.get("perfil_id") != getattr(perfil, "perfil_id", None):
+        raise _rechazo(
+            CODIGO_RESULTADO_INVALIDO, "perfil_id no es el de la fila (perfil fijado manda)"
+        )
+
+    bajo = float(perfil.umbral_bajo)
+    alto = float(perfil.umbral_alto)
+    evidencias = resultado.get("evidencias", []) or []
+    if not 1 <= len(evidencias) <= 3:
+        raise _rechazo(CODIGO_RESULTADO_INVALIDO, "evidencias: 1..3")
+
+    for ev in evidencias:
+        senales = ev.get("senales", []) or []
+        evaluadas = [s for s in senales if s.get("estado_evaluacion") == "evaluada"]
+        if len(evaluadas) < int(perfil.minimo_senales):
+            raise _rechazo(CODIGO_PISO, "senales_insuficientes en validación")
+        fams = {s.get("familia") for s in evaluadas}
+        for obligatoria in perfil.familias_obligatorias:
+            if obligatoria not in fams:
+                raise _rechazo(CODIGO_PISO, f"familia obligatoria {obligatoria} ausente")
+        suma_contrib = round(sum(float(s.get("contribucion", 0)) for s in evaluadas), 2)
+        if abs(float(ev.get("score_bruto", -1)) - suma_contrib) > 0.05:
+            raise _rechazo(
+                CODIGO_RESULTADO_INVALIDO,
+                f"score_bruto {ev.get('score_bruto')} != Σ contribuciones {suma_contrib}",
+            )
+        suma_pesos = sum(float(s.get("peso", 0)) for s in evaluadas)
+        if abs(suma_pesos - 1.0) > 0.001:
+            raise _rechazo(
+                CODIGO_RESULTADO_INVALIDO, f"pesos_no_renormalizados: suman {suma_pesos}"
+            )
+        vetos = ev.get("vetos_aplicados", []) or []
+        tope = min((v["tope_score"] for v in vetos), default=None)
+        esperado = min(float(ev["score_bruto"]), tope) if tope is not None else float(ev["score_bruto"])
+        if abs(float(ev.get("score", -1)) - esperado) > 0.001:
+            raise _rechazo(
+                CODIGO_RESULTADO_INVALIDO,
+                f"score {ev.get('score')} != min(bruto, topes) {esperado}",
+            )
+        if float(ev["score"]) > float(ev["score_bruto"]) + 0.001:
+            raise _rechazo(CODIGO_RESULTADO_INVALIDO, "score mayor que bruto")
+        if ev.get("decision_umbral") != _banda(float(ev["score"]), bajo, alto):
+            raise _rechazo(CODIGO_RESULTADO_INVALIDO, "decision_umbral incoherente")
+        n_decl = int(ev.get("senales_evaluadas", -1))
+        if n_decl != len(evaluadas):
+            raise _rechazo(CODIGO_RESULTADO_INVALIDO, "senales_evaluadas incoherente")
+
+    scores = [float(e["score"]) for e in evidencias]
+    brutos = [float(e["score_bruto"]) for e in evidencias]
+    if abs(float(resultado.get("score", -1)) - min(scores)) > 0.001:
+        raise _rechazo(CODIGO_RESULTADO_INVALIDO, "score_agregacion_incoherente")
+    if abs(float(resultado.get("score_bruto", -1)) - min(brutos)) > 0.001:
+        raise _rechazo(CODIGO_RESULTADO_INVALIDO, "score_bruto_agregacion_incoherente")
+    promedio = sum(scores) / len(scores)
+    divergencia = promedio - min(scores)
+    revision = bool(len(scores) > 1 and divergencia > float(perfil.divergencia_max_puntos))
+    if bool(resultado.get("revision_sugerida")) != revision:
+        raise _rechazo(CODIGO_RESULTADO_INVALIDO, "revision_sugerida_incoherente")
+    determinante = resultado.get("evidencia_determinante_id")
+    det = next((e for e in evidencias if e["evidencia_id"] == determinante), None)
+    if det is None or abs(float(det["score"]) - min(scores)) > 0.001:
+        raise _rechazo(CODIGO_RESULTADO_INVALIDO, "evidencia_determinante_incoherente")
+    if resultado.get("decision_umbral") != _banda(float(resultado["score"]), bajo, alto):
+        raise _rechazo(CODIGO_RESULTADO_INVALIDO, "decision_umbral del reporte incoherente")
+    plagios = [e.get("probabilidad_plagio") for e in evidencias]
+    validos = [p for p in plagios if p is not None]
+    esperado_plagio = max(validos) if validos else None
+    if resultado.get("probabilidad_plagio") != esperado_plagio and not (
+        resultado.get("probabilidad_plagio") is None and esperado_plagio is None
+    ):
+        if not (
+            isinstance(resultado.get("probabilidad_plagio"), (int, float))
+            and isinstance(esperado_plagio, (int, float))
+            and abs(float(resultado["probabilidad_plagio"]) - float(esperado_plagio)) <= 0.0001
+        ):
+            raise _rechazo(CODIGO_RESULTADO_INVALIDO, "plagio_agregacion_incoherente")
+    if resultado.get("probabilidad_fraude") is not None and not bool(
+        getattr(perfil, "calibrado", False)
+    ):
+        raise _rechazo(CODIGO_RESULTADO_INVALIDO, "probabilidad_sin_calibracion")
+
+
+@dataclass
+class DecisionCierre:
+    accion: str  # completar | reintentar_analisis | marcar_analisis_incompleto
+    codigo: str
+    mensaje: str
+    backoff_s: int = 0
+
+
+def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
+    """Orquesta una corrida con dependencias inyectadas (puertos, sin SQL directo).
+
+    deps: tomar_analisis, perfil_por_id, registrar_acceso, descargar_origen,
+    buscar_vecinos, llamar_pixelguard, validar (default validar_resultado),
+    persistir, completar, reintentar, marcar_incompleto, latir.
+    """
+    tomar = deps["tomar_analisis"]
+    trabajo = tomar()
+    analisis_id = trabajo["analisis_id"]
+    intento = int(trabajo.get("intento", 0))
+    try:
+        perfil = deps["perfil_por_id"](trabajo["perfil_ejecucion_id"])
+        for evidencia_id in trabajo.get("evidencia_ids", []) or []:
+            deps["registrar_acceso"](evidencia_id, "analisis")
+        originales = deps["descargar_origen"](trabajo.get("evidencia_ids", []) or [])
+        vecinos = deps["buscar_vecinos"](trabajo.get("evidencia_ids", []) or [])
+        deps.get("latir", lambda _aid: None)(analisis_id)
+        resultado = deps["llamar_pixelguard"](originales, vecinos, perfil)
+        validador = deps.get("validar", validar_resultado)
+        validador(
+            resultado, perfil,
+            analisis_id=analisis_id, reporte_id=trabajo.get("reporte_id"),
+        )
+        deps["persistir"](resultado, trabajo, perfil)
+        deps["completar"](analisis_id)
+        return DecisionCierre("completar", "ok", "corrida completada")
+    except Exception as exc:  # noqa: BLE001 — el tratamiento operativo decide
+        accion = decidir_tratamiento(exc)
+        codigo = getattr(exc, "codigo", CODIGO_REINTENTABLE)
+        mensaje = _sanear(getattr(exc, "mensaje", str(exc)))
+        backoff = backoff_para_intento(min(intento + 1, 2))
+        if accion == "marcar_analisis_incompleto":
+            deps["marcar_incompleto"](analisis_id, codigo, mensaje)
+        else:
+            deps["reintentar"](analisis_id, codigo, mensaje)
+        return DecisionCierre(accion, codigo, mensaje, backoff)
+
+
+def _sanear(texto: str, max_chars: int = 2000) -> str:
+    import re as _re
+
+    limpio = str(texto)
+    for patron in (
+        _re.compile(r"sk-[A-Za-z0-9\-_]{3,}"),
+        _re.compile(r"BEGIN [A-Z ]*PRIVATE KEY"),
+        _re.compile(r"/(?:home|Users)/[^\s\"']*"),
+        _re.compile(r"\b\d{6,12}\b"),
+        _re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+"),
+    ):
+        limpio = patron.sub("[redactado]", limpio)
+    return limpio[:max_chars]

@@ -1,1 +1,349 @@
-"""Interpretación en memoria del perfil fijado; sin consultar el perfil vigente ni PostgreSQL."""
+"""Interpretación en memoria del perfil fijado; sin consultar el perfil vigente ni PostgreSQL.
+
+El perfil es la única fuente de configuración de la corrida: pipeline, pesos de
+dos niveles, umbrales/normalización, bandas, regla de agregación y modelos por
+etapa. Ausente, inválido o inconsistente → error contractual, sin defaults
+ocultos y sin emitir resultado de negocio válido.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, field_validator
+
+from .contratos import (
+    FAMILIAS_VALIDAS,
+    METODO_AGREGACION,
+    VERSION_RESULTADO,
+    PerfilAusente,
+    PerfilInvalido,
+    validar_clave_senal,
+    validar_uuid,
+)
+
+
+class PerfilEjecucion(BaseModel):
+    """Perfil fijado validado (Pydantic v2, inmutable, extra forbid)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    perfil_id: str
+    pipeline_etapas: tuple[str, ...]
+    compuertas: dict[str, Any]
+    minimo_senales: int
+    familias_obligatorias: tuple[str, ...]
+    pesos_familias: dict[str, float]
+    pesos_intra: dict[str, dict[str, float]]
+    umbrales: dict[str, dict[str, Any]]
+    umbral_bajo: float
+    umbral_alto: float
+    metodo_agregacion: str
+    divergencia_max_puntos: float
+    confianza_minima_veto: float
+    modelos_por_etapa: dict[str, str]
+    calibrado: bool
+    near_dup_umbral: float
+    phash_hamming_max: int
+
+    @field_validator("umbrales")
+    @classmethod
+    def _umbrales_familia_politica(
+        cls, v: dict[str, dict[str, Any]]
+    ) -> dict[str, dict[str, Any]]:
+        for clave, cfg in v.items():
+            familia = cfg.get("familia") if isinstance(cfg, dict) else None
+            politica = cfg.get("politica") if isinstance(cfg, dict) else None
+            if familia not in FAMILIAS_VALIDAS:
+                raise ValueError(
+                    f"perfil.umbrales.{clave}: familia ausente o desconocida {familia!r}"
+                )
+            if politica not in ("bloqueante", "degradante", "informativa"):
+                raise ValueError(
+                    f"perfil.umbrales.{clave}: politica debe ser "
+                    "bloqueante|degradante|informativa"
+                )
+        return v
+
+    def peso_nominal(self, clave: str, familia: str) -> float:
+        return float(self.pesos_familias[familia] * self.pesos_intra[familia][clave])
+
+
+def _exigir(dato: Any, mensaje: str) -> Any:
+    if dato is None:
+        raise PerfilInvalido(mensaje)
+    return dato
+
+
+def cargar_perfil(fijado: Any) -> PerfilEjecucion:
+    """Valida estrictamente el perfil fijado en memoria. Sin defaults ocultos."""
+    if fijado is None:
+        raise PerfilAusente("perfil de ejecución ausente: sin perfil no hay corrida válida")
+    if not isinstance(fijado, dict):
+        raise PerfilInvalido("perfil: debe ser objeto en memoria")
+
+    perfil_id = _exigir(fijado.get("perfil_id"), "perfil: falta perfil_id")
+    validar_uuid(perfil_id, "perfil_id")
+
+    pipeline = _exigir(fijado.get("pipeline"), "perfil: falta pipeline")
+    etapas = _exigir(pipeline.get("etapas"), "perfil.pipeline: faltan etapas")
+    if not isinstance(etapas, list) or not 1 <= len(etapas) <= 16:
+        raise PerfilInvalido("perfil.pipeline.etapas: 1..16")
+    if len(set(etapas)) != len(etapas):
+        raise PerfilInvalido("perfil.pipeline.etapas: duplicadas")
+    if "compuertas" not in pipeline:
+        raise PerfilInvalido("perfil.pipeline: falta compuertas explícitas")
+    compuertas = pipeline.get("compuertas")
+    if not isinstance(compuertas, dict):
+        raise PerfilInvalido("perfil.pipeline.compuertas: debe ser objeto")
+    minimo = pipeline.get("minimo_senales")
+    if not isinstance(minimo, int) or minimo < 1:
+        raise PerfilInvalido("perfil.pipeline.minimo_senales: entero >= 1")
+    if "familias_obligatorias" not in pipeline:
+        raise PerfilInvalido("perfil.pipeline: faltan familias_obligatorias explícitas")
+    obligatorias = pipeline.get("familias_obligatorias")
+    if not isinstance(obligatorias, list):
+        raise PerfilInvalido("perfil.pipeline.familias_obligatorias: debe ser lista")
+    for fam in obligatorias:
+        if fam not in FAMILIAS_VALIDAS:
+            raise PerfilInvalido(f"perfil.pipeline: familia obligatoria desconocida {fam!r}")
+
+    pesos = _exigir(fijado.get("pesos"), "perfil: faltan pesos")
+    familias = _exigir(pesos.get("familias"), "perfil.pesos: faltan familias")
+    if not isinstance(familias, dict) or not familias:
+        raise PerfilInvalido("perfil.pesos.familias: objeto no vacío")
+    pesos_familias: dict[str, float] = {}
+    pesos_intra: dict[str, dict[str, float]] = {}
+    for fam, bloque in familias.items():
+        if fam not in FAMILIAS_VALIDAS:
+            raise PerfilInvalido(f"perfil.pesos: familia desconocida {fam!r}")
+        if not isinstance(bloque, dict):
+            raise PerfilInvalido(f"perfil.pesos.{fam}: debe ser objeto")
+        peso_fam = bloque.get("peso")
+        senales = bloque.get("senales")
+        if not isinstance(peso_fam, (int, float)) or not 0 <= peso_fam <= 1:
+            raise PerfilInvalido(f"perfil.pesos.{fam}.peso: 0..1")
+        if not isinstance(senales, dict) or not senales:
+            raise PerfilInvalido(f"perfil.pesos.{fam}.senales: objeto no vacío")
+        suma_intra = 0.0
+        intra: dict[str, float] = {}
+        for clave, peso in senales.items():
+            try:
+                validar_clave_senal(clave)
+            except Exception as exc:
+                raise PerfilInvalido(f"perfil.pesos.{fam}: {exc}") from exc
+            if not isinstance(peso, (int, float)) or not 0 <= peso <= 1:
+                raise PerfilInvalido(f"perfil.pesos.{fam}.{clave}: 0..1")
+            intra[clave] = float(peso)
+            suma_intra += float(peso)
+        if abs(suma_intra - 1.0) > 0.001:
+            raise PerfilInvalido(
+                f"perfil.pesos.{fam}: intra-familia suma {suma_intra:.4f}, debe ser 1.00"
+            )
+        pesos_familias[fam] = float(peso_fam)
+        pesos_intra[fam] = intra
+    suma_familias = sum(pesos_familias.values())
+    if abs(suma_familias - 1.0) > 0.001:
+        raise PerfilInvalido(
+            f"perfil.pesos: familias suman {suma_familias:.4f}, deben sumar 1.00"
+        )
+    # Informativa pesa 0 y nunca veta (se verifica veto en umbrales).
+    if "calidad" in pesos_familias and pesos_familias["calidad"] != 0:
+        raise PerfilInvalido("perfil.pesos: familia informativa 'calidad' debe pesar 0")
+
+    umbrales_raw = _exigir(fijado.get("umbrales"), "perfil: faltan umbrales")
+    senales_cfg = umbrales_raw.get("senales", umbrales_raw) if isinstance(umbrales_raw, dict) else None
+    if not isinstance(senales_cfg, dict) or not senales_cfg:
+        raise PerfilInvalido("perfil.umbrales.senales: objeto no vacío")
+    umbrales: dict[str, dict[str, Any]] = {}
+    for clave, cfg in senales_cfg.items():
+        try:
+            validar_clave_senal(clave)
+        except Exception as exc:
+            raise PerfilInvalido(f"perfil.umbrales: {exc}") from exc
+        if not isinstance(cfg, dict):
+            raise PerfilInvalido(f"perfil.umbrales.{clave}: debe ser objeto")
+        normalizacion = cfg.get("normalizacion")
+        if normalizacion not in ("rampa", "escalon", "identidad"):
+            raise PerfilInvalido(f"perfil.umbrales.{clave}: normalizacion inválida")
+        params = cfg.get("params", {})
+        if not isinstance(params, dict):
+            raise PerfilInvalido(f"perfil.umbrales.{clave}.params: debe ser objeto")
+        if normalizacion == "rampa" and (
+            "v_bueno" not in params or "v_malo" not in params
+        ):
+            raise PerfilInvalido(f"perfil.umbrales.{clave}: rampa exige v_bueno/v_malo")
+        if normalizacion == "escalon" and not {
+            "p_verdadero",
+            "p_falso",
+            "p_nulo",
+        } <= set(params):
+            raise PerfilInvalido(f"perfil.umbrales.{clave}: escalon exige p_v/p_f/p_n")
+        veto = cfg.get("veto")
+        if veto is not None:
+            if not isinstance(veto, dict):
+                raise PerfilInvalido(f"perfil.umbrales.{clave}.veto: debe ser objeto o null")
+            for req in ("valor", "operador", "tope_score"):
+                if req not in veto:
+                    raise PerfilInvalido(f"perfil.umbrales.{clave}.veto: falta {req}")
+            if veto["operador"] not in ("gte", "lte"):
+                raise PerfilInvalido(f"perfil.umbrales.{clave}.veto: operador gte|lte")
+            tope = veto["tope_score"]
+            if not isinstance(tope, int) or not 0 <= tope <= 100:
+                raise PerfilInvalido(f"perfil.umbrales.{clave}.veto: tope 0..100")
+        familia = _exigir(
+            cfg.get("familia"), f"perfil.umbrales.{clave}: falta familia explícita"
+        )
+        politica = _exigir(
+            cfg.get("politica"), f"perfil.umbrales.{clave}: falta politica explícita"
+        )
+        if familia not in FAMILIAS_VALIDAS:
+            raise PerfilInvalido(
+                f"perfil.umbrales.{clave}: familia desconocida {familia!r}"
+            )
+        if politica not in (
+            "bloqueante",
+            "degradante",
+            "informativa",
+        ):
+            raise PerfilInvalido(
+                f"perfil.umbrales.{clave}: politica debe ser bloqueante|degradante|informativa"
+            )
+        umbrales[clave] = {
+            "normalizacion": normalizacion,
+            "params": params,
+            "umbral": cfg.get("umbral"),
+            "veto": veto,
+            "familia": familia,
+            "politica": politica,
+        }
+
+    bandas = _exigir(fijado.get("bandas"), "perfil: faltan bandas")
+    try:
+        bajo = float(_exigir(bandas.get("umbral_bajo"), "perfil.bandas: falta umbral_bajo"))
+        alto = float(_exigir(bandas.get("umbral_alto"), "perfil.bandas: falta umbral_alto"))
+    except PerfilInvalido:
+        raise
+    except Exception as exc:
+        raise PerfilInvalido(f"perfil.bandas: {exc}") from exc
+    if not alto > bajo:
+        raise PerfilInvalido("perfil.bandas: umbral_alto debe ser > umbral_bajo")
+
+    # Gobierno de vetos: el tope siempre por debajo del umbral que fuerza.
+    for clave, cfg in umbrales.items():
+        veto = cfg.get("veto")
+        if veto is None:
+            continue
+        tope = veto["tope_score"]
+        politica = cfg.get("politica")
+        if politica == "bloqueante" and not tope < bajo:
+            raise PerfilInvalido(
+                f"perfil.umbrales.{clave}: bloqueante con tope {tope} debe ser < umbral_bajo {bajo}"
+            )
+        if politica != "bloqueante" and tope < bajo:
+            raise PerfilInvalido(
+                f"perfil.umbrales.{clave}: {politica} no puede forzar descartar (tope {tope})"
+            )
+        if cfg.get("familia") == "calidad" or politica == "informativa":
+            raise PerfilInvalido(
+                f"perfil.umbrales.{clave}: informativa nunca veta"
+            )
+
+    regla = _exigir(fijado.get("regla_agregacion"), "perfil: falta regla_agregacion")
+    metodo = regla.get("metodo")
+    if metodo != METODO_AGREGACION:
+        raise PerfilInvalido(
+            f"perfil.regla_agregacion.metodo debe ser {METODO_AGREGACION}, no {metodo!r}"
+        )
+    try:
+        div_max = float(_exigir(regla.get("divergencia_max_puntos"), "perfil: falta divergencia_max"))
+        conf_min = float(_exigir(regla.get("confianza_minima_veto"), "perfil: falta confianza_minima"))
+    except PerfilInvalido:
+        raise
+    except Exception as exc:
+        raise PerfilInvalido(f"perfil.regla_agregacion: {exc}") from exc
+    if not 0 <= div_max <= 100:
+        raise PerfilInvalido("perfil.regla_agregacion.divergencia_max_puntos: 0..100")
+    if not 0 <= conf_min <= 1:
+        raise PerfilInvalido("perfil.regla_agregacion.confianza_minima_veto: 0..1")
+
+    # Modelos por etapa: forma real de `perfil_por_id` es `modelos` (array de
+    # {etapa, modelo_id, ...}); también se acepta `modelos_por_etapa` (dict).
+    # Ambas son explícitas: ninguna tiene default oculto.
+    modelos: dict[str, str]
+    if "modelos_por_etapa" in fijado and fijado.get("modelos_por_etapa") is not None:
+        bruto_modelos = fijado.get("modelos_por_etapa")
+        if not isinstance(bruto_modelos, dict):
+            raise PerfilInvalido("perfil.modelos_por_etapa: debe ser objeto")
+        modelos = dict(bruto_modelos)
+    elif "modelos" in fijado and fijado.get("modelos") is not None:
+        bruto_lista = fijado.get("modelos")
+        if not isinstance(bruto_lista, list):
+            raise PerfilInvalido("perfil.modelos: debe ser array de {etapa, modelo_id}")
+        modelos = {}
+        for item in bruto_lista:
+            if not isinstance(item, dict) or "etapa" not in item or "modelo_id" not in item:
+                raise PerfilInvalido("perfil.modelos: cada item exige etapa y modelo_id")
+            modelos[str(item["etapa"])] = str(item["modelo_id"])
+    else:
+        raise PerfilInvalido(
+            "perfil: faltan modelos explícitos (modelos_por_etapa o modelos)"
+        )
+
+    if "calibrado" not in fijado:
+        raise PerfilInvalido("perfil: falta calibrado explícito")
+    calibrado = fijado.get("calibrado")
+    if not isinstance(calibrado, bool):
+        raise PerfilInvalido("perfil.calibrado: debe ser booleano")
+
+    if "near_dup_umbral" not in pipeline:
+        raise PerfilInvalido("perfil.pipeline: falta near_dup_umbral explícito")
+    if "phash_hamming_max" not in pipeline:
+        raise PerfilInvalido("perfil.pipeline: falta phash_hamming_max explícito")
+    try:
+        near_dup = float(pipeline.get("near_dup_umbral"))
+        phash_max = int(pipeline.get("phash_hamming_max"))
+    except Exception as exc:
+        raise PerfilInvalido(f"perfil.pipeline: umbrales de duplicado inválidos ({exc})") from exc
+    if not 0 <= near_dup <= 1:
+        raise PerfilInvalido("perfil.pipeline.near_dup_umbral: 0..1")
+    if not 0 <= phash_max <= 64:
+        raise PerfilInvalido("perfil.pipeline.phash_hamming_max: 0..64")
+
+    # Toda señal con peso nominal > 0 debe tener umbral declarado.
+    for fam, intra in pesos_intra.items():
+        for clave in intra:
+            if clave not in umbrales:
+                raise PerfilInvalido(
+                    f"perfil: señal {clave!r} con peso pero sin umbral declarado"
+                )
+
+    return PerfilEjecucion(
+        perfil_id=perfil_id,
+        pipeline_etapas=tuple(etapas),
+        compuertas=dict(compuertas),
+        minimo_senales=int(minimo),
+        familias_obligatorias=tuple(obligatorias),
+        pesos_familias=pesos_familias,
+        pesos_intra=pesos_intra,
+        umbrales=umbrales,
+        umbral_bajo=bajo,
+        umbral_alto=alto,
+        metodo_agregacion=metodo,
+        divergencia_max_puntos=div_max,
+        confianza_minima_veto=conf_min,
+        modelos_por_etapa=dict(modelos),
+        calibrado=calibrado,
+        near_dup_umbral=near_dup,
+        phash_hamming_max=phash_max,
+    )
+
+
+def verificar_version_toml(version: str) -> str:
+    """Documenta el gate de versión: scaffolding 0.0.0 → sin bump en este CA."""
+    if version != "0.0.0":
+        raise PerfilInvalido(f"versión inesperada de scaffolding: {version!r}")
+    return version
+
+
+__all__ = ["PerfilEjecucion", "cargar_perfil", "verificar_version_toml"]

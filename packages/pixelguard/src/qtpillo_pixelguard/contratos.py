@@ -1,1 +1,476 @@
-"""Tipos de frontera de PixelGuard, pendientes de implementar contra los JSON Schema canónicos."""
+"""Tipos de frontera de PixelGuard, alineados a los JSON Schema canónicos.
+
+Contrato de entrada: imágenes en memoria + metadatos + contexto + vecinos + perfil.
+Contrato de salida: `resultado_antifraude.v1` (version=1, metodo=minimo_con_consenso).
+
+Motor puro: sin base de datos, sin Storage, sin red. Toda configuración llega
+en el perfil de la corrida (perfil.py). Este módulo solo fija formas, constantes
+y errores contractuales; el cálculo vive en normalizacion/score/agregacion/pipeline.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from typing import Any, Optional
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+VERSION_RESULTADO = 1
+METODO_AGREGACION = "minimo_con_consenso"
+
+ETAPAS_VALIDAS = (
+    "integridad",
+    "exif_gps",
+    "contexto",
+    "duplicados",
+    "recaptura",
+    "ia_generada",
+    "splicing",
+    "redaccion",
+    "deteccion",
+    "ocr_placa",
+    "runt",
+    "motor_reglas",
+    "clasificacion_vlm",
+    "embeddings",
+    "miniatura",
+    "score",
+)
+
+FAMILIAS_VALIDAS = (
+    "metadatos",
+    "gps_hora",
+    "contexto",
+    "duplicado",
+    "recaptura",
+    "ia_generada",
+    "splicing",
+    "procedencia",
+    "hash_cliente",
+    "calidad",
+    "captura",
+)
+
+MOTIVOS_OMISION = (
+    "sin_sospecha_previa",
+    "fuente_externa_no_disponible",
+    "dato_ausente",
+    "no_aplica",
+    "desactivada_por_configuracion",
+    "senal_inactiva",
+    "recurso_no_accesible",
+    "error_modelo",
+)
+
+MOTIVOS_OMISION_ETAPA = (
+    "sin_sospecha_previa",
+    "fuente_externa_no_disponible",
+    "dato_ausente",
+    "no_aplica",
+    "desactivada_por_configuracion",
+    "senal_bloqueante_no_calculable",
+    "recurso_no_accesible",
+)
+
+ESTADOS_SENAL = ("evaluada", "omitida", "fallida")
+ESTADOS_ETAPA = ("pendiente", "ok", "fallido", "omitida")
+
+CLAVE_SENAL_RE = re.compile(r"^[a-z][a-z0-9_]{2,39}$")
+UUID_RE = re.compile(
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+)
+
+MAX_ERROR_CHARS = 2000
+MAX_EXPLICACION_CHARS = 300
+MAX_DETALLE_BYTES = 4096
+
+_PII_PATTERNS = (
+    re.compile(r"sk-[A-Za-z0-9\-_]{3,}"),
+    re.compile(r"BEGIN [A-Z ]*PRIVATE KEY"),
+    re.compile(r"/(?:home|Users)/[^\s\"']*"),
+    re.compile(r"\b\d{6,12}\b"),  # documentos/IDs numéricos largos
+    re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+"),  # emails
+)
+
+
+class ErrorContractual(Exception):
+    """Base de errores de frontera: nunca se emite resultado válido junto a él."""
+
+
+class PerfilAusente(ErrorContractual):
+    """No se entregó perfil fijado para la corrida."""
+
+
+class PerfilInvalido(ErrorContractual):
+    """Perfil presente pero inválido o inconsistente."""
+
+
+class SenalesInsuficientes(ErrorContractual):
+    """Piso de señales incumplido: no hay score emitable."""
+
+
+class ResultadoInvalido(ErrorContractual):
+    """Resultado que viola el contrato de salida."""
+
+
+class AgregacionInvalida(ErrorContractual):
+    """Método de agregación distinto del oficial."""
+
+
+def validar_uuid(valor: str, campo: str = "id") -> str:
+    if not isinstance(valor, str) or not UUID_RE.match(valor):
+        raise ResultadoInvalido(f"{campo}: uuid inválido ({valor!r})")
+    return valor
+
+
+def validar_clave_senal(clave: str) -> str:
+    if not isinstance(clave, str) or not CLAVE_SENAL_RE.match(clave):
+        raise ResultadoInvalido(f"clave de señal inválida: {clave!r}")
+    return clave
+
+
+def sanear_texto(texto: str, max_chars: int = MAX_ERROR_CHARS) -> str:
+    """Detalle seguro: quita secretos, rutas sensibles y PII; acota longitud."""
+    if not isinstance(texto, str):
+        texto = str(texto)
+    limpio = texto
+    for patron in _PII_PATTERNS:
+        limpio = patron.sub("[redactado]", limpio)
+    # Rutas absolutas genéricas restantes (c:\..., /tmp/..., /var/...)
+    limpio = re.sub(r"[A-Za-z]:\\[^\s\"']*", "[redactado]", limpio)
+    limpio = re.sub(r"/(?:tmp|var|etc|opt)/[^\s\"']*", "[redactado]", limpio)
+    if len(limpio) > max_chars:
+        limpio = limpio[:max_chars]
+    return limpio
+
+
+def sanear_explicacion(texto: str) -> str:
+    saneado = sanear_texto(texto, MAX_EXPLICACION_CHARS).strip()
+    if not saneado:
+        return "medición registrada"
+    return saneado
+
+
+def validar_detalle_seguro(detalle: dict[str, Any]) -> dict[str, Any]:
+    """Valida claves conocidas implícitas por tamaño y sanea strings (≤4KB)."""
+    if not isinstance(detalle, dict):
+        raise ResultadoInvalido("detalle: debe ser objeto")
+    saneado: dict[str, Any] = {}
+    for clave, valor in detalle.items():
+        if isinstance(valor, str):
+            valor = sanear_texto(valor, 200)
+        saneado[clave] = valor
+    crudo = json.dumps(saneado, ensure_ascii=False).encode("utf-8")
+    if len(crudito := crudo) > MAX_DETALLE_BYTES:
+        raise ResultadoInvalido(
+            f"detalle: supera 4KB ({len(crudito)} bytes)"
+        )
+    return saneado
+
+
+class MetadatosEvidencia(BaseModel):
+    """Metadatos de captura por evidencia (Pydantic v2, extra forbid)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    origen_captura: str
+    capturado_en: Optional[str] = None
+    cliente_version: Optional[str] = None
+    fingerprint_dispositivo: Optional[str] = None
+    hash_cliente: Optional[str] = None
+    gps_lat: Optional[float] = None
+    gps_lon: Optional[float] = None
+    precision_gps_m: Optional[float] = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "origen_captura": self.origen_captura,
+            "capturado_en": self.capturado_en,
+            "cliente_version": self.cliente_version,
+            "fingerprint_dispositivo": (
+                "[redactado]" if self.fingerprint_dispositivo else None
+            ),
+            "hash_cliente": self.hash_cliente,
+            "gps_lat": self.gps_lat,
+            "gps_lon": self.gps_lon,
+            "precision_gps_m": self.precision_gps_m,
+        }
+
+
+class EvidenciaEntrada(BaseModel):
+    """Una evidencia cargada en memoria (Pydantic v2, extra forbid)."""
+
+    model_config = ConfigDict(extra="forbid", arbitrary_types_allowed=True)
+
+    evidencia_id: str
+    imagen_bytes: bytes
+    metadatos: MetadatosEvidencia
+    contexto: dict[str, Any] = Field(default_factory=dict)
+    vecinos: list[dict[str, Any]] = Field(default_factory=list)
+
+    @field_validator("evidencia_id")
+    @classmethod
+    def _uuid_valido(cls, v: str) -> str:
+        return validar_uuid(v, "evidencia_id")
+
+    @field_validator("imagen_bytes")
+    @classmethod
+    def _bytes_en_memoria(cls, v: Any) -> Any:
+        if not isinstance(v, (bytes, bytearray)):
+            raise ValueError("imagen_bytes: debe cargarse en memoria")
+        return bytes(v)
+
+
+class CorridaEntrada(BaseModel):
+    """Entrada de corrida: perfil fijado + 1..3 evidencias (extra forbid)."""
+
+    model_config = ConfigDict(extra="forbid", arbitrary_types_allowed=True)
+
+    perfil: Any
+    evidencias: tuple[EvidenciaEntrada, ...]
+    origen_dato: str = "simulado"
+
+    @field_validator("perfil")
+    @classmethod
+    def _perfil_presente(cls, v: Any) -> Any:
+        if v is None:
+            raise PerfilAusente("corrida sin perfil fijado")
+        return v
+
+    @field_validator("evidencias")
+    @classmethod
+    def _rango_evidencias(
+        cls, v: tuple[EvidenciaEntrada, ...]
+    ) -> tuple[EvidenciaEntrada, ...]:
+        if not 1 <= len(v) <= 3:
+            raise ValueError("evidencias: 1..3 por corrida")
+        return v
+
+    @field_validator("origen_dato")
+    @classmethod
+    def _origen_valido(cls, v: str) -> str:
+        if v not in ("real", "simulado"):
+            raise ValueError("origen_dato: real|simulado")
+        return v
+
+
+# --- Modelos Pydantic del contrato de salida (extra forbid) ---
+
+
+class SenalSalida(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    clave: str
+    familia: str
+    estado_evaluacion: str
+    motivo_omision: Optional[str] = None
+    valor: Optional[float] = None
+    valor_bool: Optional[bool] = None
+    puntaje: Optional[float] = None
+    confianza: Optional[float] = None
+    peso_nominal: float
+    peso: float
+    contribucion: float
+    penalizacion: float
+    umbral_aplicado: Optional[float] = None
+    modelo_id: Optional[str] = None
+    explicacion: str
+    evidencia_salida_id: Optional[str] = None
+    detalle: dict[str, Any] = Field(default_factory=dict)
+
+
+class VetoSalida(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    clave: str
+    valor: float
+    umbral_veto: float
+    tope_score: int
+    operador: str
+
+
+class OmitidaSalida(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    clave: str
+    motivo: str
+
+
+class EvidenciaResultado(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    evidencia_id: str
+    senales: list[SenalSalida]
+    score_bruto: float
+    score: float
+    decision_umbral: str
+    probabilidad_plagio: Optional[float] = None
+    vetos_aplicados: list[VetoSalida] = Field(default_factory=list)
+    senales_omitidas: list[OmitidaSalida] = Field(default_factory=list)
+    senales_evaluadas: int
+    confianza_media: Optional[float] = None
+
+
+class AgregacionResultado(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    metodo: str
+    promedio: float
+    divergencia: float
+    revision_sugerida: bool
+    evidencia_determinante_id: Optional[str] = None
+
+
+class EtapaResultado(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    etapa: str
+    orden: int
+    estado: str
+    iniciado_en: Optional[str] = None
+    finalizado_en: Optional[str] = None
+    motivo_omision: Optional[str] = None
+    error: Optional[str] = None
+    metricas: dict[str, Any] = Field(default_factory=dict)
+    senales_omitidas: list[str] = Field(default_factory=list)
+
+
+class EmbeddingResultado(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    evidencia_id: str
+    modelo_id: str
+    embedding: list[float]
+
+
+class ArtefactoContractual(BaseModel):
+    """DTO contractual del artefacto: sin `derivada_de` (campo interno)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    evidencia_id: str
+    tipo: str
+    ruta_storage: str
+    sha256: str
+    mime: str
+    tamano_bytes: int
+    ancho_px: int
+    alto_px: int
+    modelo_id: Optional[str] = None
+    regiones_redactadas: Optional[list[list[float]]] = None
+
+
+class ResultadoAntifraude(BaseModel):
+    """Contrato único de salida `resultado_antifraude.v1` (extra forbid)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    version: int
+    perfil_id: str
+    origen_dato: str
+    evidencias: list[EvidenciaResultado]
+    agregacion: AgregacionResultado
+    score: float
+    score_bruto: float
+    decision_umbral: str
+    revision_sugerida: bool
+    evidencia_determinante_id: Optional[str] = None
+    probabilidad_plagio: Optional[float] = None
+    probabilidad_fraude: Optional[float] = None
+    etapas: list[EtapaResultado]
+    embeddings: list[EmbeddingResultado] = Field(default_factory=list)
+    artefactos: list[ArtefactoContractual] = Field(default_factory=list)
+
+
+def _ruta_esquemas() -> str:
+    aqui = os.path.dirname(os.path.abspath(__file__))
+    candidato = os.path.normpath(
+        os.path.join(aqui, "..", "..", "..", "..", "packages", "contracts", "schemas")
+    )
+    if os.path.isdir(candidato):
+        return candidato
+    # Fallback: subir hasta hallar packages/contracts/schemas (root del repo).
+    actual = aqui
+    for _ in range(10):
+        prueba = os.path.join(actual, "packages", "contracts", "schemas")
+        if os.path.isdir(prueba):
+            return prueba
+        padre = os.path.dirname(actual)
+        if padre == actual:
+            break
+        actual = padre
+    return candidato
+
+
+def validar_contra_esquema(resultado: dict[str, Any]) -> None:
+    """Valida el objeto completo contra `resultado_antifraude.v1.json`.
+
+    Resuelve el $ref local a `senal_detalle.v1.json` sin red. Lanza
+    ResultadoInvalido ante cualquier violación (campos extra, artefactos
+    inválidos, tipos fuera de rango).
+    """
+    import jsonschema
+
+    base = _ruta_esquemas()
+    with open(
+        os.path.join(base, "resultado_antifraude.v1.json"), encoding="utf-8"
+    ) as fh:
+        esquema = json.load(fh)
+    try:
+        with open(
+            os.path.join(base, "senal_detalle.v1.json"), encoding="utf-8"
+        ) as fh:
+            detalle = json.load(fh)
+        ref = esquema["$defs"]["senal"]["properties"]["detalle"]
+        if ref.get("$ref") == "senal_detalle.v1.json":
+            esquema["$defs"]["senal"]["properties"]["detalle"] = detalle
+    except (KeyError, FileNotFoundError):
+        pass
+    try:
+        jsonschema.validate(resultado, esquema)
+    except Exception as exc:
+        raise ResultadoInvalido(f"esquema resultado_antifraude.v1: {exc}") from exc
+
+
+def validar_forma_resultado(resultado: dict[str, Any]) -> None:
+    """Chequeo estricto del contrato de salida (Pydantic + JSON Schema mandan)."""
+    requeridas = (
+        "version",
+        "perfil_id",
+        "origen_dato",
+        "evidencias",
+        "agregacion",
+        "score",
+        "score_bruto",
+        "decision_umbral",
+        "revision_sugerida",
+        "evidencia_determinante_id",
+        "probabilidad_plagio",
+        "probabilidad_fraude",
+        "etapas",
+        "embeddings",
+        "artefactos",
+    )
+    for clave in requeridas:
+        if clave not in resultado:
+            raise ResultadoInvalido(f"resultado: falta {clave}")
+    if resultado["version"] != VERSION_RESULTADO:
+        raise ResultadoInvalido(
+            f"resultado: version debe ser {VERSION_RESULTADO}"
+        )
+    agregacion = resultado["agregacion"]
+    if agregacion.get("metodo") != METODO_AGREGACION:
+        raise AgregacionInvalida(
+            f"agregacion.metodo debe ser {METODO_AGREGACION}"
+        )
+    if not 1 <= len(resultado["evidencias"]) <= 3:
+        raise ResultadoInvalido("evidencias: 1..3")
+    if not 1 <= len(resultado["etapas"]) <= 16:
+        raise ResultadoInvalido("etapas: 1..16")
+    try:
+        ResultadoAntifraude.model_validate(resultado)
+    except Exception as exc:
+        raise ResultadoInvalido(f"contrato Pydantic: {exc}") from exc
+    validar_contra_esquema(resultado)

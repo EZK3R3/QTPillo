@@ -1,1 +1,40 @@
 """Reserva para inyectar paquetes puros y adaptadores; sin proceso de arranque."""
+
+from __future__ import annotations
+
+from typing import Any, Callable
+
+
+def componer_dependencias(
+    tomar_analisis: Callable[..., Any],
+    perfil_por_id: Callable[..., Any],
+    almacen: Any,
+    repositorio: Any,
+    llamar_pixelguard: Callable[..., Any],
+    completar: Callable[..., Any],
+    reintentar: Callable[..., Any],
+    marcar_incompleto: Callable[..., Any],
+    buscar_vecinos: Callable[..., Any] | None = None,
+    latir: Callable[..., Any] | None = None,
+) -> dict[str, Callable[..., Any]]:
+    """Inyecta paquetes puros + adaptadores para `procesar_corrida`.
+
+    PixelGuard se invoca como callable puro (imágenes en memoria + perfil);
+    el repositorio y el almacén son los únicos que tocan persistencia/Storage.
+    Sin proceso de arranque: solo construcción de objetos.
+    """
+    return {
+        "tomar_analisis": tomar_analisis,
+        "perfil_por_id": perfil_por_id,
+        "registrar_acceso": almacen.registrar_acceso,
+        "descargar_origen": (
+            lambda ids: [almacen.descargar_origen(eid) for eid in ids]
+        ),
+        "buscar_vecinos": buscar_vecinos or (lambda _ids: []),
+        "llamar_pixelguard": llamar_pixelguard,
+        "persistir": repositorio.persistir_resultado,
+        "completar": completar,
+        "reintentar": reintentar,
+        "marcar_incompleto": marcar_incompleto,
+        "latir": latir or (lambda _aid: None),
+    }

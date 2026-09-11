@@ -3,7 +3,10 @@ name = "qtpillo-pixelguard"
 version = "0.0.0"
 description = "Motor anti-fraude de QTPillo: mide las señales, normaliza, pondera, veta y agrega. Sin base de datos."
 requires-python = ">=3.13"
-dependencies = []
+dependencies = [
+  "pydantic>=2.7",
+  "jsonschema>=4.26,<5",
+]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]

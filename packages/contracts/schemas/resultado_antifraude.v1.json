@@ -213,7 +213,17 @@
         "explicacion": { "type": "string", "minLength": 1, "maxLength": 300 },
         "evidencia_salida_id": { "$ref": "#/$defs/uuid_o_nulo" },
         "detalle": { "$ref": "senal_detalle.v1.json", "description": "Contexto reproducible de la medicion; va a senales_antifraude.detalle (maximo 4 KB)." }
-      }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "estado_evaluacion": { "const": "evaluada" } }, "required": ["estado_evaluacion"] },
+          "then": { "properties": { "motivo_omision": { "type": "null" } } }
+        },
+        {
+          "if": { "properties": { "estado_evaluacion": { "enum": ["omitida", "fallida"] } }, "required": ["estado_evaluacion"] },
+          "then": { "properties": { "motivo_omision": { "$ref": "#/$defs/motivo_omision" } }, "required": ["motivo_omision"] }
+        }
+      ]
     },
     "veto": {
       "type": "object",
