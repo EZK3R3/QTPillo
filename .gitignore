@@ -14,6 +14,8 @@ opencode.json
 .opencode/
 .agents/
 .atl/
+# Bitácora personal de planes del kit (jamás al repo)
+docs/superpowers/
 
 # Secretos y entorno (se commitea SOLO .env.example)
 .env
@@ -106,7 +108,6 @@ htmlcov/
 # Temporales de trabajo de agentes (p. ej. docs/sdd/**/.tmp/)
 **/.tmp/
 
-.opencode/
 .flowtask/
 .temp/
 
@@ -114,3 +115,5 @@ htmlcov/
 graphify-out/
 
 .worktrees/
+# Arnés local de migraciones (descarga de pgTAP y archivos adaptados)
+infra/pg-harness/.cache/

@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/neurocnt_error.v1.json",
+  "title": "neurocnt_error.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "ejecucion_id",
+    "codigo",
+    "reintentable",
+    "etapa",
+    "mensaje_seguro"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "neurocnt_error.v1"
+    },
+    "ejecucion_id": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "codigo": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9_.:-]{1,120}$"
+    },
+    "reintentable": {
+      "type": "boolean"
+    },
+    "etapa": {
+      "enum": [
+        "precondiciones",
+        "extraccion_visual",
+        "consulta_normativa",
+        "evaluacion_normativa",
+        "persistencia"
+      ]
+    },
+    "mensaje_seguro": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 240
+    }
+  },
+  "description": "Sanitized error only. No raw provider responses, prompts, credentials or personal data; semantic sanitization required before validation."
+}

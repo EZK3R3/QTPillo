@@ -1,31 +1,54 @@
 -- =============================================================================
--- QTPillo · test 01 · estructura del esquema
--- Gate C17-E1 · valida los lotes 01-05
+-- QTPillo · test 01 · estructura del esquema canonico
+-- Garantia: los 30 lotes dejan EXACTAMENTE el modelo de modelo-datos.md: 40 tablas en
+-- public + 9 en antifraude, 36 enums, 10 vistas con security_invoker, las funciones
+-- clave con la volatilidad correcta, el rol del worker sin bypassrls y la cola viviendo
+-- en public.analisis (sin esquema de mensajeria).
 -- =============================================================================
 begin;
--- no_plan(): el numero de asserciones es dinamico (varias vienen de un unnest),
--- y un plan fijo se rompe cada vez que se anade una tabla o una funcion.
 select * from no_plan();
 
--- ── Extensiones ─────────────────────────────────────────────────────────────
-select has_extension('extensions', 'pgcrypto',      'pgcrypto instalada');
-select has_extension('extensions', 'postgis',       'postgis instalada');
-select has_extension('extensions', 'vector',        'pgvector instalada');
-select has_extension('extensions', 'pg_jsonschema', 'pg_jsonschema instalada');
-select has_extension('pgmq',       'pgmq',          'pgmq instalada');
+-- ── Extensiones y esquemas ──────────────────────────────────────────────────
+select has_extension('extensions', 'pgcrypto', 'pgcrypto instalada en el esquema extensions');
+-- PostGIS, pgvector y pg_jsonschema no existen en el arnes local: se comprueban solo
+-- donde estan de verdad (supabase db reset).
+select case when exists (select 1 from pg_extension where extname = e)
+            then has_extension('extensions', e, 'extension ' || e || ' instalada en extensions')
+            else skip(1, 'requiere ' || e || ' real (el arnes lo sustituye por un stub)') end
+  from unnest(array['postgis', 'vector', 'pg_jsonschema']) as e;
 
--- ── Las 32 tablas (v3) ──────────────────────────────────────────────────────
-select has_table('public', t, 'tabla ' || t || ' existe')
+select has_schema('antifraude', 'existe el esquema antifraude: como se mide el fraude vive aparte');
+select has_schema('extensions', 'existe el esquema extensions');
+select hasnt_schema('pgmq',
+  'NO existe esquema de mensajeria: la cola del worker es la propia tabla public.analisis');
+
+-- ── Las 49 tablas ───────────────────────────────────────────────────────────
+select has_table('public', t, 'tabla public.' || t || ' existe')
   from unnest(array[
     'perfiles','avisos_legales','infracciones','infraccion_literales','parametros_anuales',
     'valores_comparendo','ciudades','reglas_pico_placa','dias_no_habiles','modelos_ia',
     'configuraciones','politicas_retencion','reportes','evidencias','sellos_tiempo',
-    'analisis','analisis_etapas','senales_antifraude','scores','clasificaciones',
-    'vehiculos_reporte','contexto_reporte','evidencia_embeddings','decisiones',
-    'custodia_eventos','auditoria_log','claves_firma','dataset_muestras',
-    'clientes_integracion','senales_catalogo','calibraciones','calibracion_senales']) as t;
+    'analisis','analisis_etapas','clasificaciones','vehiculos_reporte','contexto_reporte',
+    'decisiones','custodia_eventos','auditoria_log','claves_firma','dataset_muestras',
+    'clientes_integracion','neurocnt_ejecuciones','extracciones_visuales','extraccion_evidencias','hechos_catalogo','hechos_visuales','hechos_evidencias','fuentes_normativas','consultas_normativas','consulta_resultados','evaluaciones_normativas','evaluacion_hechos','evaluacion_consultas','clasificacion_hechos','clasificacion_soportes_normativos']) as t;
 
--- ── Los 24 tipos enum ───────────────────────────────────────────────────────
+select has_table('antifraude', t, 'tabla antifraude.' || t || ' existe')
+  from unnest(array[
+    'senales_catalogo','perfiles_ejecucion','perfil_modelos','calibraciones',
+    'calibracion_senales','senales_antifraude','scores_evidencia','scores',
+    'evidencia_embeddings']) as t;
+
+select is((select count(*)::int from pg_tables where schemaname = 'public'), 40,
+  'public tiene exactamente 40 tablas');
+select is((select count(*)::int from pg_tables where schemaname = 'antifraude'), 9,
+  'antifraude tiene exactamente 9 tablas');
+
+-- Ninguna tabla del modelo anterior sobrevive en public.
+select hasnt_table('public', t, 'public.' || t || ' NO existe: vive en antifraude')
+  from unnest(array['senales_antifraude','scores','scores_evidencia','senales_catalogo',
+                    'calibraciones','calibracion_senales','evidencia_embeddings']) as t;
+
+-- ── Los 36 enums ────────────────────────────────────────────────────────────
 select has_type('public', ty, 'enum ' || ty || ' existe')
   from unnest(array[
     'rol_usuario','estado_reporte','tipo_evidencia','estado_analisis','etapa_analisis',
@@ -33,119 +56,208 @@ select has_type('public', ty, 'enum ' || ty || ' existe')
     'tipo_vehiculo','posicion_digito','categoria_infraccion','accion_decision',
     'categoria_motivo','via_decision','actor_tipo','accion_custodia','objetivo_sello',
     'proveedor_sello','estado_sello','accion_retencion','categoria_muestra',
-    'resultado_auditoria']) as ty;
+    'resultado_auditoria','origen_captura','origen_dato','politica_senal','estado_senal',
+    'estado_perfil','estado_neurocnt_ejecucion','estado_extraccion_visual','estado_consulta_normativa','estado_evaluacion_normativa','tipo_valor_hecho','cardinalidad_hecho','tipo_fuente_normativa']) as ty;
 
--- ── Valores de enum añadidos por la v3 (§15.6) ──────────────────────────────
-select ok(
-  'captura' = any (enum_range(null::public.familia_senal)::text[]),
-  'familia_senal incluye captura (v3)');
-select ok(
-  'mapa_forense' = any (enum_range(null::public.tipo_evidencia)::text[]),
-  'tipo_evidencia incluye mapa_forense (v3)');
 select is(
-  array_length(enum_range(null::public.familia_senal), 1), 11,
-  'familia_senal tiene 11 valores');
-select is(
-  array_length(enum_range(null::public.etapa_analisis), 1), 16,
-  'etapa_analisis tiene las 16 etapas');
-select is(
-  array_length(enum_range(null::public.accion_custodia), 1), 22,
-  'accion_custodia tiene los 22 hechos encadenables');
+  (select count(*)::int from pg_type t join pg_namespace n on n.oid = t.typnamespace
+    where n.nspname = 'public' and t.typtype = 'e'), 36,
+  'hay exactamente 36 enums, todos en public (un tipo compartido por dos esquemas vive en uno)');
+
+select is(array_length(enum_range(null::public.estado_reporte), 1), 10, 'estado_reporte: 10 estados');
+select is(array_length(enum_range(null::public.estado_analisis), 1), 6,
+  'estado_analisis: 6 estados, incluido incompleto');
+select ok('incompleto' = any (enum_range(null::public.estado_analisis)::text[]),
+  'estado_analisis incluye incompleto: pipeline entero sin poder decidir es un incidente distinto de reventar');
+select is(array_length(enum_range(null::public.familia_senal), 1), 11, 'familia_senal: 11 familias');
+select is(array_length(enum_range(null::public.etapa_analisis), 1), 16, 'etapa_analisis: 16 etapas');
+select is(array_length(enum_range(null::public.accion_custodia), 1), 23,
+  'accion_custodia: los 23 hechos encadenables');
+select is(enum_range(null::public.politica_senal)::text[], array['bloqueante','degradante','informativa'],
+  'politica_senal: bloqueante, degradante, informativa');
+select is(enum_range(null::public.estado_senal)::text[], array['evaluada','omitida','fallida'],
+  'estado_senal: evaluada, omitida, fallida');
+select is(enum_range(null::public.estado_perfil)::text[], array['borrador','vigente','retirado'],
+  'estado_perfil: borrador, vigente, retirado');
+select is(enum_range(null::public.origen_dato)::text[], array['real','simulado'],
+  'origen_dato: real, simulado');
 
 -- ── El rol del worker: LOGIN y SIN bypassrls ────────────────────────────────
 select has_role('qtpillo_worker', 'el rol qtpillo_worker existe');
-select ok(
-  (select not rolbypassrls from pg_roles where rolname = 'qtpillo_worker'),
-  'qtpillo_worker NO tiene bypassrls: su acceso es por politicas explicitas (P7)');
+select ok((select not rolbypassrls from pg_roles where rolname = 'qtpillo_worker'),
+  'qtpillo_worker NO tiene bypassrls: su acceso es por politicas explicitas');
+select ok((select rolcanlogin from pg_roles where rolname = 'qtpillo_worker'),
+  'qtpillo_worker puede hacer LOGIN: es el rol de servicio del worker');
+select ok((select not rolsuper from pg_roles where rolname = 'qtpillo_worker'),
+  'qtpillo_worker no es superusuario');
 
--- ── Tipos de las columnas críticas ──────────────────────────────────────────
-select is(
-  (select format_type(a.atttypid, a.atttypmod) from pg_attribute a
-    where a.attrelid = 'public.reportes'::regclass and a.attname = 'ubicacion'),
-  'extensions.geography(Point,4326)',
-  'reportes.ubicacion es geography(Point,4326)');
-select col_type_is('public', 'reportes',  'recibido_en', 'timestamp with time zone',
-  'reportes.recibido_en es timestamptz');
-select col_type_is('public', 'evidencias','phash',      'bit(64)',
-  'evidencias.phash es bit(64)');
-select is(
-  (select format_type(a.atttypid, a.atttypmod) from pg_attribute a
-    where a.attrelid = 'public.evidencia_embeddings'::regclass and a.attname = 'embedding'),
-  'extensions.vector(768)',
-  'el embedding es vector(768): comparar vectores de dimensiones distintas no tiene sentido geometrico');
+-- El rol de servicio de la API y del MCP: lectura del expediente sin usuario detras.
+select has_role('qtpillo_api', 'el rol qtpillo_api existe');
+select ok((select not rolbypassrls from pg_roles where rolname = 'qtpillo_api'),
+  'qtpillo_api NO tiene bypassrls: solo ve lo que sus politicas _select_api dejan ver');
+select ok((select rolcanlogin and not rolsuper from pg_roles where rolname = 'qtpillo_api'),
+  'qtpillo_api puede hacer LOGIN y no es superusuario');
 
--- INC-03: purga_request_id es el msg_id que devuelve pg_net; un uuid o un integer
--- romperian la reconciliacion de la purga.
-select has_column('public', 'evidencias', 'purga_request_id',
-  'evidencias.purga_request_id existe (INC-03)');
+-- ── La cola es public.analisis ──────────────────────────────────────────────
+select has_column('public', 'analisis', c, 'analisis.' || c || ' existe (cola en tabla)')
+  from unnest(array['perfil_ejecucion_id','disponible_en','tomado_en','latido_en',
+                    'worker_id','intento','max_intentos','prioridad','origen_dato',
+                    'error_codigo','error_ultimo','duracion_ms']) as c;
+select hasnt_column('public', 'analisis', 'msg_id',
+  'analisis NO tiene msg_id: no hay identificador de mensaje externo que reconciliar');
+select col_type_is('public', 'analisis', 'perfil_ejecucion_id', 'uuid',
+  'analisis.perfil_ejecucion_id es uuid');
+select col_type_is('public', 'analisis', 'disponible_en', 'timestamp with time zone',
+  'analisis.disponible_en es timestamptz: el backoff es una columna');
+select col_not_null('public', 'analisis', 'origen_dato', 'analisis.origen_dato es not null');
+select ok(exists (select 1 from pg_indexes where schemaname = 'public' and indexname = 'analisis_cola_idx'),
+  'existe el indice de la cola (prioridad, disponible_en) where estado = pendiente');
+
+-- ── Columnas del nucleo probatorio y del antifraude ─────────────────────────
+select has_column('public', 'reportes', c, 'reportes.' || c || ' existe')
+  from unnest(array['origen_captura','fingerprint_dispositivo','reporte_externo_id',
+                    'score_vigente_id','clasificacion_vigente_id','decision_final_en',
+                    'purgado_en','numero_expediente','latitud','longitud']) as c;
+select has_column('public', 'evidencias', c, 'evidencias.' || c || ' existe')
+  from unnest(array['hash_coincide','es_principal','purga_request_id','purgado_en',
+                    'integridad_verificada_en','derivada_de','modelo_id']) as c;
 select col_type_is('public', 'evidencias', 'purga_request_id', 'bigint',
-  'evidencias.purga_request_id es bigint (INC-03)');
+  'evidencias.purga_request_id es bigint: el request_id que devuelve pg_net');
+select col_type_is('public', 'evidencias', 'phash', 'bit(64)', 'evidencias.phash es bit(64)');
+select col_type_is('public', 'reportes', 'recibido_en', 'timestamp with time zone',
+  'reportes.recibido_en es timestamptz');
 
--- ── Columnas nuevas de la v3 (§15.5) ────────────────────────────────────────
-select has_column('public', 'senales_antifraude', c, 'senales_antifraude.' || c || ' existe (v3)')
-  from unnest(array['peso_nominal','umbral_aplicado','penalizacion','evidencia_salida_id']) as c;
-select has_column('public', 'scores', c, 'scores.' || c || ' existe (v3)')
-  from unnest(array['score_bruto','vetos_aplicados','senales_omitidas','configuracion_senales_id']) as c;
-select has_column('public', 'analisis_etapas', 'motivo_omision',
-  'analisis_etapas.motivo_omision existe (v3)');
+select has_column('antifraude', 'senales_antifraude', c, 'senales_antifraude.' || c || ' existe')
+  from unnest(array['estado_evaluacion','motivo_omision','peso_nominal','peso','contribucion',
+                    'penalizacion','umbral_aplicado','evidencia_salida_id','confianza']) as c;
+select col_not_null('antifraude', 'senales_antifraude', 'evidencia_id',
+  'senales_antifraude.evidencia_id es not null: SIEMPRE hay evidencia, las de ambito reporte se replican');
+select has_column('antifraude', 'scores_evidencia', c, 'scores_evidencia.' || c || ' existe')
+  from unnest(array['score_bruto','score','decision_umbral','probabilidad_plagio',
+                    'vetos_aplicados','senales_evaluadas','senales_omitidas','confianza_media']) as c;
+select has_column('antifraude', 'scores', c, 'scores.' || c || ' existe')
+  from unnest(array['perfil_ejecucion_id','score_bruto','revision_sugerida',
+                    'evidencia_determinante_id','probabilidad_plagio','probabilidad_fraude',
+                    'agregacion','score_card','vetos_aplicados','senales_omitidas']) as c;
+select hasnt_column('antifraude', 'scores', 'configuracion_pesos_id',
+  'scores ya no cita configuraciones sueltas: cita el perfil de ejecucion');
+select has_column('antifraude', 'senales_catalogo', 'politica', 'senales_catalogo.politica existe');
+select has_column('antifraude', 'perfiles_ejecucion', c, 'perfiles_ejecucion.' || c || ' existe')
+  from unnest(array['estado','configuracion_pipeline_id','configuracion_pesos_id',
+                    'configuracion_umbrales_id','configuracion_bandas_id','calibracion_id',
+                    'regla_agregacion','vigencia','aprobacion_origen']) as c;
 
--- INC-11: los nueve catálogos declaran creado_en not null timestamptz.
-select col_not_null('public', cat, 'creado_en', cat || '.creado_en es not null (INC-11)')
+-- Tipos que dependen de extensiones reales. format_type omite el esquema
+-- cuando está en search_path; comprobar la identidad y los modificadores aparte.
+select case when exists (select 1 from pg_extension where extname = 'postgis')
+  then ok((select a.atttypid = to_regtype('extensions.geography')
+                  and regexp_replace(format_type(a.atttypid, a.atttypmod), '^extensions\.', '') = 'geography(Point,4326)' from pg_attribute a
+            where a.attrelid = 'public.reportes'::regclass and a.attname = 'ubicacion'),
+          'reportes.ubicacion es geography(Point,4326)')
+  else skip(1, 'requiere postgis real') end;
+select case when exists (select 1 from pg_extension where extname = 'vector')
+  then ok((select a.atttypid = to_regtype('extensions.vector')
+                  and regexp_replace(format_type(a.atttypid, a.atttypmod), '^extensions\.', '') = 'vector(768)' from pg_attribute a
+            where a.attrelid = 'antifraude.evidencia_embeddings'::regclass and a.attname = 'embedding'),
+          'evidencia_embeddings.embedding es vector(768)')
+  else skip(1, 'requiere pgvector real') end;
+
+-- Las dos FK circulares hacia reportes.
+select ok(exists (select 1 from pg_constraint
+                   where conname = 'reportes_score_vigente_fk'
+                     and confrelid = 'antifraude.scores'::regclass),
+  'reportes.score_vigente_id referencia antifraude.scores');
+select ok(exists (select 1 from pg_constraint
+                   where conname = 'reportes_clasificacion_vigente_fk'
+                     and confrelid = 'public.clasificaciones'::regclass),
+  'reportes.clasificacion_vigente_id referencia clasificaciones');
+
+-- Los catalogos declaran creado_en not null.
+select col_not_null('public', cat, 'creado_en', cat || '.creado_en es not null')
   from unnest(array[
     'infracciones','infraccion_literales','parametros_anuales','valores_comparendo',
     'ciudades','reglas_pico_placa','dias_no_habiles','modelos_ia','politicas_retencion']) as cat;
 
 -- ── Funciones ───────────────────────────────────────────────────────────────
-select has_function('public', f, 'funcion ' || f || ' existe')
+select has_function('public', f, 'funcion public.' || f || ' existe')
   from unnest(array[
     'app_rol','app_es_validador','app_es_anonimo','vault_secreto','set_actualizado_en',
-    'abortar_mutacion','config_vigente','custodia_hash_canonico','custodia_payload_valido',
-    'custodia_encadenar','custodia_inmutable','firmar_evento','verificar_cadena',
-    'emitir_custodia','crear_reporte','registrar_acceso_evidencia','verificar_expediente',
-    'reportes_antes_insert','reportes_transicion_estado','asignar_numero_expediente',
-    'analisis_transicion_estado','decisiones_aplicar','encolar_analisis',
-    'reintentar_analisis','cancelar_analisis','buscar_near_duplicates',
-    'autenticar_cliente_integracion','ejecutar_retencion','reconciliar_retencion',
-    'ping_actividad','senales_catalogo_coherente','senales_antifraude_coherente',
-    'configuraciones_pesos_suman','configuraciones_pesos_catalogo','scores_coherente']) as f;
+    'abortar_mutacion','config_vigente','limites_captura',
+    'custodia_hash_canonico','custodia_payload_valido','custodia_encadenar',
+    'custodia_inmutable','firmar_evento','verificar_cadena','emitir_custodia',
+    'crear_reporte','registrar_acceso_evidencia','verificar_expediente',
+    'reportes_antes_insert','reportes_transicion_estado','reportes_emitir_custodia',
+    'asignar_numero_expediente','analisis_transicion_estado','analisis_emitir_custodia',
+    'decisiones_aplicar','encolar_analisis','tomar_analisis','latir_analisis',
+    'reintentar_analisis','marcar_analisis_incompleto','cancelar_analisis',
+    'recuperar_analisis_colgados','autenticar_cliente_integracion','ejecutar_retencion',
+    'reconciliar_retencion','ping_actividad','configuraciones_pesos_suman',
+    'configuraciones_pesos_catalogo','configuraciones_umbrales_catalogo',
+    'configuraciones_inmutable','evidencias_write_once','perfiles_rol_guardia']) as f;
 
--- INC-01 (bloqueante): verificar_expediente DEBE ser VOLATILE. Postgres prohibe INSERT
--- en una funcion no volatil, y esta funcion tiene que registrar cada consulta en
--- auditoria_log. Declararla STABLE la haria fallar en el PRIMER llamado.
+select has_function('antifraude', f, 'funcion antifraude.' || f || ' existe')
+  from unnest(array[
+    'perfil_vigente','banda_score','buscar_near_duplicates','senales_catalogo_coherente',
+    'senales_antifraude_coherente','scores_evidencia_coherente','scores_coherente',
+    'scores_emitir_custodia','scores_fijar_vigente','perfiles_ejecucion_coherente',
+    'perfiles_ejecucion_modelos','embeddings_dimension_valida']) as f;
+
+select hasnt_function('public', 'encolar_reporte', 'no queda ninguna funcion de encolado externo');
 select is(
-  (select provolatile from pg_proc p
-    join pg_namespace n on n.oid = p.pronamespace
-   where n.nspname = 'public' and p.proname = 'verificar_expediente'),
-  'v'::"char",
-  'verificar_expediente es VOLATILE (INC-01)');
+  (select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname in ('public','antifraude')), 91,
+  'hay exactamente 91 funciones entre public y antifraude');
+select has_function('public', 'evidencias_emitir_verificada', 'funcion evidencias_emitir_verificada existe');
 
+-- crear_reporte tiene 14 parametros: las tres entradas del detector son parte de la firma.
 select is(
-  (select provolatile from pg_proc p
-    join pg_namespace n on n.oid = p.pronamespace
-   where n.nspname = 'public' and p.proname = 'verificar_cadena'),
-  's'::"char",
-  'verificar_cadena sigue siendo STABLE: solo lee');
+  (select p.pronargs::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.proname = 'crear_reporte'), 14,
+  'crear_reporte recibe 14 parametros (incluye p_origen_captura, p_fingerprint_dispositivo y p_reporte_externo_id)');
+select is(
+  (select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.proname = 'crear_reporte'), 1,
+  'crear_reporte tiene UNA sola sobrecarga: dos volverian ambigua la llamada con defaults');
 
--- ── Las 9 vistas (v3) ───────────────────────────────────────────────────────
-select has_view('public', v, 'vista ' || v || ' existe')
+-- verificar_expediente DEBE ser VOLATILE: inserta en auditoria_log en cada consulta.
+select is(
+  (select provolatile from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.proname = 'verificar_expediente'), 'v'::"char",
+  'verificar_expediente es VOLATILE (registra cada consulta)');
+select is(
+  (select provolatile from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.proname = 'verificar_cadena'), 's'::"char",
+  'verificar_cadena es STABLE: solo lee');
+select is(
+  (select provolatile from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'antifraude' and p.proname = 'banda_score'), 'i'::"char",
+  'banda_score es IMMUTABLE: la misma frontera para triggers y worker');
+select ok(
+  (select prosecdef from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.proname = 'crear_reporte') = false,
+  'crear_reporte es SECURITY INVOKER: las politicas del ciudadano se aplican de verdad');
+
+-- ── Las 10 vistas ───────────────────────────────────────────────────────────
+select has_view('public', v, 'vista public.' || v || ' existe')
   from unnest(array[
     'v_trazabilidad','v_metricas_fraude','v_metricas_clasificacion','v_metricas_ocr',
     'v_latencias_etapas','v_integridad_cadena','v_mis_reportes','v_metricas_guardrails',
-    'v_calibracion_vigente']) as v;
+    'v_cobertura_metricas']) as v;
+select has_view('antifraude', 'v_calibracion_vigente', 'vista antifraude.v_calibracion_vigente existe');
+select is((select count(*)::int from pg_views where schemaname in ('public','antifraude')), 10,
+  'hay exactamente 10 vistas entre public y antifraude');
 
--- Todas con security_invoker: heredan la RLS del consultante.
-select ok(
-  (select count(*) from pg_class c
-    join pg_namespace n on n.oid = c.relnamespace
-   where n.nspname = 'public' and c.relkind = 'v'
-     and c.relname like 'v\_%'
-     and not coalesce((c.reloptions::text like '%security_invoker=true%'), false)) = 0,
-  'todas las vistas v_* declaran security_invoker = true');
+select is(
+  (select count(*)::int from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname in ('public','antifraude') and c.relkind = 'v'
+      and not coalesce((c.reloptions::text like '%security_invoker=true%'), false)), 0,
+  'todas las vistas declaran security_invoker = true: heredan la RLS del consultante');
 
--- ── GAPs verdes de §12.3: disponibles en PG17 ───────────────────────────────
+-- ── Secuencia y disponibilidad de PG17 ──────────────────────────────────────
+select has_sequence('public', 'numero_expediente_seq', 'existe la secuencia del numero de expediente');
 select lives_ok(
   $$select bit_count(B'1010101010101010101010101010101010101010101010101010101010101010')$$,
-  'bit_count sobre bit(64) disponible (PG >= 14)');
+  'bit_count sobre bit(64) disponible');
 
 select * from finish();
 rollback;

@@ -1,13 +1,14 @@
-# infra — contenedores, CI y despliegue
+# infra — ejecución local y despliegue
 
-**Estado**: carpeta reservada. Contenido en changes posteriores (`reto1-infra-ci`, `reto1-despliegue`).
+## Estado
 
-Previsto (roadmap §4.5):
+- [pg-harness](pg-harness/README.md): arnés existente de migraciones y pgTAP con limitaciones de plataforma documentadas.
+- [contenedores](contenedores/README.md): reserva para composición de los futuros servicios, sin Dockerfile/compose funcionales.
+- [despliegue](despliegue/README.md): reserva de configuración por entorno; alojamiento aún por decidir.
+- El workflow de base ya existe en `.github/workflows/base.yml`. Su presencia no demuestra una ejecución remota aprobada.
 
-- `docker-compose.yml` con `api`, `worker`, `mcp` (un `Dockerfile` por servicio; el worker es pesado por ONNX/pesos) apuntando a
-  Supabase local (`supabase start`, fuera de compose) o al proyecto remoto vía `.env`.
-- CI (GitHub Actions): `supabase start` → `supabase db reset` → `supabase test db` (pgTAP) → `supabase gen types` (diff limpio)
-  → `pytest` por servicio → `pnpm lint`/`test` → validación de contratos (`packages/contracts`).
-- Entrega: Oracle Cloud Always Free ARM (2 OCPU/12 GB desde 18-ago-2026) o Hetzner (~€4/mes) / Fly.io; TLS 1.2+ y HSTS por
-  proxy (Cloudflare); desarrollo local expuesto por Cloudflare Tunnel/Tailscale.
-- Anti-pausa del free tier de Supabase: job `pg_cron` diario + visita semanal al dashboard (ver `docs/HANDOVER.md`).
+## Fronteras
+
+Supabase local se gestiona mediante su CLI y el proyecto canónico. API, worker y MCP podrán tener procesos y despliegues separados dentro de este monorepo. No se añaden scripts que arranquen servicios antes de implementar sus entradas, dependencias y pruebas de salud.
+
+Las credenciales, pesos y datos reales permanecen fuera de Git. Los pasos actuales de instalación están en [instalacion.md](../docs/instalacion.md); el alcance de esta entrega está en el [mapa de componentes](../docs/arquitectura/estructura-componentes.md).

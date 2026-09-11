@@ -1,0 +1,3882 @@
+export type Json =
+  | string
+  | number
+  | boolean
+  | null
+  | { [key: string]: Json | undefined }
+  | Json[]
+
+export type Database = {
+  // Allows to automatically instantiate createClient with right options
+  // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
+  __InternalSupabase: {
+    PostgrestVersion: "14.5"
+  }
+  antifraude: {
+    Tables: {
+      calibracion_senales: {
+        Row: {
+          auc: number | null
+          calibracion_id: string
+          clave: string
+          creado_en: string
+          curva: Json
+          f1: number | null
+          fn: number
+          fp: number
+          id: string
+          modelo_id: string | null
+          muestras: number | null
+          notas: string | null
+          params: Json
+          precision: number | null
+          recall: number | null
+          tope_score: number | null
+          umbral: number
+          umbral_veto: number | null
+          vn: number
+          vp: number
+        }
+        Insert: {
+          auc?: number | null
+          calibracion_id: string
+          clave: string
+          creado_en?: string
+          curva?: Json
+          f1?: number | null
+          fn?: number
+          fp?: number
+          id?: string
+          modelo_id?: string | null
+          muestras?: number | null
+          notas?: string | null
+          params?: Json
+          precision?: number | null
+          recall?: number | null
+          tope_score?: number | null
+          umbral: number
+          umbral_veto?: number | null
+          vn?: number
+          vp?: number
+        }
+        Update: {
+          auc?: number | null
+          calibracion_id?: string
+          clave?: string
+          creado_en?: string
+          curva?: Json
+          f1?: number | null
+          fn?: number
+          fp?: number
+          id?: string
+          modelo_id?: string | null
+          muestras?: number | null
+          notas?: string | null
+          params?: Json
+          precision?: number | null
+          recall?: number | null
+          tope_score?: number | null
+          umbral?: number
+          umbral_veto?: number | null
+          vn?: number
+          vp?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "calibracion_senales_calibracion_id_fkey"
+            columns: ["calibracion_id"]
+            isOneToOne: false
+            referencedRelation: "calibraciones"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "calibracion_senales_clave_fkey"
+            columns: ["clave"]
+            isOneToOne: false
+            referencedRelation: "senales_catalogo"
+            referencedColumns: ["clave"]
+          },
+          {
+            foreignKeyName: "calibracion_senales_clave_fkey"
+            columns: ["clave"]
+            isOneToOne: false
+            referencedRelation: "v_calibracion_vigente"
+            referencedColumns: ["clave"]
+          },
+        ]
+      }
+      calibraciones: {
+        Row: {
+          clave: string
+          configuracion_pesos_id: string | null
+          configuracion_umbrales_id: string | null
+          creado_en: string
+          dataset_hash: string
+          dataset_version: string | null
+          ejecutado_en: string
+          ejecutado_por: string | null
+          herramienta: string
+          herramienta_version: string
+          id: string
+          metodo: string
+          muestras_por_categoria: Json
+          muestras_total: number
+          notas: string | null
+          semilla: number | null
+          validacion: string
+        }
+        Insert: {
+          clave: string
+          configuracion_pesos_id?: string | null
+          configuracion_umbrales_id?: string | null
+          creado_en?: string
+          dataset_hash: string
+          dataset_version?: string | null
+          ejecutado_en?: string
+          ejecutado_por?: string | null
+          herramienta: string
+          herramienta_version: string
+          id?: string
+          metodo: string
+          muestras_por_categoria?: Json
+          muestras_total: number
+          notas?: string | null
+          semilla?: number | null
+          validacion?: string
+        }
+        Update: {
+          clave?: string
+          configuracion_pesos_id?: string | null
+          configuracion_umbrales_id?: string | null
+          creado_en?: string
+          dataset_hash?: string
+          dataset_version?: string | null
+          ejecutado_en?: string
+          ejecutado_por?: string | null
+          herramienta?: string
+          herramienta_version?: string
+          id?: string
+          metodo?: string
+          muestras_por_categoria?: Json
+          muestras_total?: number
+          notas?: string | null
+          semilla?: number | null
+          validacion?: string
+        }
+        Relationships: []
+      }
+      evidencia_embeddings: {
+        Row: {
+          creado_en: string
+          embedding: string
+          evidencia_id: string
+          id: string
+          modelo_id: string
+        }
+        Insert: {
+          creado_en?: string
+          embedding: string
+          evidencia_id: string
+          id?: string
+          modelo_id: string
+        }
+        Update: {
+          creado_en?: string
+          embedding?: string
+          evidencia_id?: string
+          id?: string
+          modelo_id?: string
+        }
+        Relationships: []
+      }
+      perfil_modelos: {
+        Row: {
+          etapa: Database["public"]["Enums"]["etapa_analisis"]
+          modelo_id: string
+          perfil_id: string
+        }
+        Insert: {
+          etapa: Database["public"]["Enums"]["etapa_analisis"]
+          modelo_id: string
+          perfil_id: string
+        }
+        Update: {
+          etapa?: Database["public"]["Enums"]["etapa_analisis"]
+          modelo_id?: string
+          perfil_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "perfil_modelos_perfil_id_fkey"
+            columns: ["perfil_id"]
+            isOneToOne: false
+            referencedRelation: "perfiles_ejecucion"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      perfiles_ejecucion: {
+        Row: {
+          actualizado_en: string
+          aprobacion_origen: string | null
+          aprobado_en: string | null
+          aprobado_por: string | null
+          calibracion_id: string | null
+          clave: string
+          configuracion_bandas_id: string
+          configuracion_pesos_id: string
+          configuracion_pipeline_id: string
+          configuracion_umbrales_id: string
+          creado_en: string
+          estado: Database["public"]["Enums"]["estado_perfil"]
+          id: string
+          notas: string | null
+          regla_agregacion: Json
+          vigencia: unknown
+        }
+        Insert: {
+          actualizado_en?: string
+          aprobacion_origen?: string | null
+          aprobado_en?: string | null
+          aprobado_por?: string | null
+          calibracion_id?: string | null
+          clave: string
+          configuracion_bandas_id: string
+          configuracion_pesos_id: string
+          configuracion_pipeline_id: string
+          configuracion_umbrales_id: string
+          creado_en?: string
+          estado?: Database["public"]["Enums"]["estado_perfil"]
+          id?: string
+          notas?: string | null
+          regla_agregacion: Json
+          vigencia?: unknown
+        }
+        Update: {
+          actualizado_en?: string
+          aprobacion_origen?: string | null
+          aprobado_en?: string | null
+          aprobado_por?: string | null
+          calibracion_id?: string | null
+          clave?: string
+          configuracion_bandas_id?: string
+          configuracion_pesos_id?: string
+          configuracion_pipeline_id?: string
+          configuracion_umbrales_id?: string
+          creado_en?: string
+          estado?: Database["public"]["Enums"]["estado_perfil"]
+          id?: string
+          notas?: string | null
+          regla_agregacion?: Json
+          vigencia?: unknown
+        }
+        Relationships: [
+          {
+            foreignKeyName: "perfiles_ejecucion_calibracion_id_fkey"
+            columns: ["calibracion_id"]
+            isOneToOne: false
+            referencedRelation: "calibraciones"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      scores: {
+        Row: {
+          agregacion: Json
+          analisis_id: string
+          calculado_en: string
+          decision_umbral: Database["public"]["Enums"]["decision_umbral"]
+          evidencia_determinante_id: string | null
+          id: string
+          perfil_ejecucion_id: string
+          probabilidad_fraude: number | null
+          probabilidad_plagio: number | null
+          reporte_id: string
+          revision_sugerida: boolean
+          score: number
+          score_bruto: number
+          score_card: Json
+          senales_omitidas: Json
+          umbral_alto: number
+          umbral_bajo: number
+          vetos_aplicados: Json
+        }
+        Insert: {
+          agregacion: Json
+          analisis_id: string
+          calculado_en?: string
+          decision_umbral: Database["public"]["Enums"]["decision_umbral"]
+          evidencia_determinante_id?: string | null
+          id?: string
+          perfil_ejecucion_id: string
+          probabilidad_fraude?: number | null
+          probabilidad_plagio?: number | null
+          reporte_id: string
+          revision_sugerida?: boolean
+          score: number
+          score_bruto: number
+          score_card: Json
+          senales_omitidas?: Json
+          umbral_alto: number
+          umbral_bajo: number
+          vetos_aplicados?: Json
+        }
+        Update: {
+          agregacion?: Json
+          analisis_id?: string
+          calculado_en?: string
+          decision_umbral?: Database["public"]["Enums"]["decision_umbral"]
+          evidencia_determinante_id?: string | null
+          id?: string
+          perfil_ejecucion_id?: string
+          probabilidad_fraude?: number | null
+          probabilidad_plagio?: number | null
+          reporte_id?: string
+          revision_sugerida?: boolean
+          score?: number
+          score_bruto?: number
+          score_card?: Json
+          senales_omitidas?: Json
+          umbral_alto?: number
+          umbral_bajo?: number
+          vetos_aplicados?: Json
+        }
+        Relationships: [
+          {
+            foreignKeyName: "scores_perfil_ejecucion_id_fkey"
+            columns: ["perfil_ejecucion_id"]
+            isOneToOne: false
+            referencedRelation: "perfiles_ejecucion"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      scores_evidencia: {
+        Row: {
+          analisis_id: string
+          calculado_en: string
+          confianza_media: number | null
+          decision_umbral: Database["public"]["Enums"]["decision_umbral"]
+          evidencia_id: string
+          id: string
+          probabilidad_plagio: number | null
+          score: number
+          score_bruto: number
+          senales_evaluadas: number
+          senales_omitidas: Json
+          vetos_aplicados: Json
+        }
+        Insert: {
+          analisis_id: string
+          calculado_en?: string
+          confianza_media?: number | null
+          decision_umbral: Database["public"]["Enums"]["decision_umbral"]
+          evidencia_id: string
+          id?: string
+          probabilidad_plagio?: number | null
+          score: number
+          score_bruto: number
+          senales_evaluadas: number
+          senales_omitidas?: Json
+          vetos_aplicados?: Json
+        }
+        Update: {
+          analisis_id?: string
+          calculado_en?: string
+          confianza_media?: number | null
+          decision_umbral?: Database["public"]["Enums"]["decision_umbral"]
+          evidencia_id?: string
+          id?: string
+          probabilidad_plagio?: number | null
+          score?: number
+          score_bruto?: number
+          senales_evaluadas?: number
+          senales_omitidas?: Json
+          vetos_aplicados?: Json
+        }
+        Relationships: []
+      }
+      senales_antifraude: {
+        Row: {
+          analisis_id: string
+          clave: string
+          confianza: number | null
+          contribucion: number | null
+          creado_en: string
+          detalle: Json
+          estado_evaluacion: Database["public"]["Enums"]["estado_senal"]
+          evidencia_id: string
+          evidencia_salida_id: string | null
+          explicacion: string
+          familia: Database["public"]["Enums"]["familia_senal"]
+          id: string
+          modelo_id: string | null
+          motivo_omision: string | null
+          penalizacion: number | null
+          peso: number
+          peso_nominal: number
+          puntaje: number | null
+          umbral_aplicado: number | null
+          valor: number | null
+          valor_bool: boolean | null
+        }
+        Insert: {
+          analisis_id: string
+          clave: string
+          confianza?: number | null
+          contribucion?: number | null
+          creado_en?: string
+          detalle?: Json
+          estado_evaluacion?: Database["public"]["Enums"]["estado_senal"]
+          evidencia_id: string
+          evidencia_salida_id?: string | null
+          explicacion: string
+          familia: Database["public"]["Enums"]["familia_senal"]
+          id?: string
+          modelo_id?: string | null
+          motivo_omision?: string | null
+          penalizacion?: number | null
+          peso: number
+          peso_nominal: number
+          puntaje?: number | null
+          umbral_aplicado?: number | null
+          valor?: number | null
+          valor_bool?: boolean | null
+        }
+        Update: {
+          analisis_id?: string
+          clave?: string
+          confianza?: number | null
+          contribucion?: number | null
+          creado_en?: string
+          detalle?: Json
+          estado_evaluacion?: Database["public"]["Enums"]["estado_senal"]
+          evidencia_id?: string
+          evidencia_salida_id?: string | null
+          explicacion?: string
+          familia?: Database["public"]["Enums"]["familia_senal"]
+          id?: string
+          modelo_id?: string | null
+          motivo_omision?: string | null
+          penalizacion?: number | null
+          peso?: number
+          peso_nominal?: number
+          puntaje?: number | null
+          umbral_aplicado?: number | null
+          valor?: number | null
+          valor_bool?: boolean | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "senales_antifraude_clave_fkey"
+            columns: ["clave"]
+            isOneToOne: false
+            referencedRelation: "senales_catalogo"
+            referencedColumns: ["clave"]
+          },
+          {
+            foreignKeyName: "senales_antifraude_clave_fkey"
+            columns: ["clave"]
+            isOneToOne: false
+            referencedRelation: "v_calibracion_vigente"
+            referencedColumns: ["clave"]
+          },
+        ]
+      }
+      senales_catalogo: {
+        Row: {
+          activa: boolean
+          actualizado_en: string
+          ambito: string
+          clave: string
+          condicion: Json | null
+          condicional: boolean
+          creado_en: string
+          descripcion: string
+          direccion: string
+          etapa: Database["public"]["Enums"]["etapa_analisis"]
+          explicacion_plantilla: string
+          familia: Database["public"]["Enums"]["familia_senal"]
+          fuente: string | null
+          normalizacion: string
+          orden_score_card: number
+          params_default: Json
+          politica: Database["public"]["Enums"]["politica_senal"]
+          requiere_modelo: boolean
+          tipo_valor: string
+          unidad: string | null
+        }
+        Insert: {
+          activa?: boolean
+          actualizado_en?: string
+          ambito: string
+          clave: string
+          condicion?: Json | null
+          condicional?: boolean
+          creado_en?: string
+          descripcion: string
+          direccion: string
+          etapa: Database["public"]["Enums"]["etapa_analisis"]
+          explicacion_plantilla: string
+          familia: Database["public"]["Enums"]["familia_senal"]
+          fuente?: string | null
+          normalizacion: string
+          orden_score_card?: number
+          params_default?: Json
+          politica?: Database["public"]["Enums"]["politica_senal"]
+          requiere_modelo?: boolean
+          tipo_valor: string
+          unidad?: string | null
+        }
+        Update: {
+          activa?: boolean
+          actualizado_en?: string
+          ambito?: string
+          clave?: string
+          condicion?: Json | null
+          condicional?: boolean
+          creado_en?: string
+          descripcion?: string
+          direccion?: string
+          etapa?: Database["public"]["Enums"]["etapa_analisis"]
+          explicacion_plantilla?: string
+          familia?: Database["public"]["Enums"]["familia_senal"]
+          fuente?: string | null
+          normalizacion?: string
+          orden_score_card?: number
+          params_default?: Json
+          politica?: Database["public"]["Enums"]["politica_senal"]
+          requiere_modelo?: boolean
+          tipo_valor?: string
+          unidad?: string | null
+        }
+        Relationships: []
+      }
+    }
+    Views: {
+      v_calibracion_vigente: {
+        Row: {
+          activa: boolean | null
+          auc: number | null
+          calibracion_clave: string | null
+          calibrada_en: string | null
+          clave: string | null
+          f1: number | null
+          familia: Database["public"]["Enums"]["familia_senal"] | null
+          muestras: number | null
+          normalizacion: string | null
+          params_vigentes: Json | null
+          perfil_clave: string | null
+          peso_nominal: number | null
+          politica: Database["public"]["Enums"]["politica_senal"] | null
+          sin_calibrar: boolean | null
+          tope_veto_vigente: number | null
+          umbral_veto_vigente: number | null
+          umbral_vigente: number | null
+        }
+        Relationships: []
+      }
+    }
+    Functions: {
+      banda_score: {
+        Args: { p_score: number; p_umbral_alto: number; p_umbral_bajo: number }
+        Returns: Database["public"]["Enums"]["decision_umbral"]
+      }
+      buscar_near_duplicates: {
+        Args: { p_evidencia_id: string; p_limite?: number; p_umbral?: number }
+        Returns: {
+          evidencia_id: string
+          reporte_id: string
+          similitud: number
+        }[]
+      }
+      perfil_por_id: {
+        Args: { p_perfil_id: string }
+        Returns: {
+          bandas: Json
+          calibrado: boolean
+          clave: string
+          modelos: Json
+          perfil_id: string
+          pesos: Json
+          pipeline: Json
+          regla_agregacion: Json
+          umbrales: Json
+        }[]
+      }
+      perfil_vigente: {
+        Args: never
+        Returns: {
+          bandas: Json
+          calibrado: boolean
+          clave: string
+          modelos: Json
+          perfil_id: string
+          pesos: Json
+          pipeline: Json
+          regla_agregacion: Json
+          umbrales: Json
+        }[]
+      }
+    }
+    Enums: {
+      [_ in never]: never
+    }
+    CompositeTypes: {
+      [_ in never]: never
+    }
+  }
+  public: {
+    Tables: {
+      analisis: {
+        Row: {
+          creado_en: string
+          disponible_en: string
+          duracion_ms: number | null
+          error_codigo: string | null
+          error_ultimo: string | null
+          estado: Database["public"]["Enums"]["estado_analisis"]
+          finalizado_en: string | null
+          id: string
+          iniciado_en: string | null
+          intento: number
+          latido_en: string | null
+          max_intentos: number
+          origen_dato: Database["public"]["Enums"]["origen_dato"]
+          perfil_ejecucion_id: string | null
+          pipeline_version: string | null
+          prioridad: number
+          reporte_id: string
+          tomado_en: string | null
+          version: number
+          worker_id: string | null
+        }
+        Insert: {
+          creado_en?: string
+          disponible_en?: string
+          duracion_ms?: number | null
+          error_codigo?: string | null
+          error_ultimo?: string | null
+          estado?: Database["public"]["Enums"]["estado_analisis"]
+          finalizado_en?: string | null
+          id?: string
+          iniciado_en?: string | null
+          intento?: number
+          latido_en?: string | null
+          max_intentos?: number
+          origen_dato?: Database["public"]["Enums"]["origen_dato"]
+          perfil_ejecucion_id?: string | null
+          pipeline_version?: string | null
+          prioridad?: number
+          reporte_id: string
+          tomado_en?: string | null
+          version?: number
+          worker_id?: string | null
+        }
+        Update: {
+          creado_en?: string
+          disponible_en?: string
+          duracion_ms?: number | null
+          error_codigo?: string | null
+          error_ultimo?: string | null
+          estado?: Database["public"]["Enums"]["estado_analisis"]
+          finalizado_en?: string | null
+          id?: string
+          iniciado_en?: string | null
+          intento?: number
+          latido_en?: string | null
+          max_intentos?: number
+          origen_dato?: Database["public"]["Enums"]["origen_dato"]
+          perfil_ejecucion_id?: string | null
+          pipeline_version?: string | null
+          prioridad?: number
+          reporte_id?: string
+          tomado_en?: string | null
+          version?: number
+          worker_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "analisis_reporte_id_fkey"
+            columns: ["reporte_id"]
+            isOneToOne: false
+            referencedRelation: "reportes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "analisis_reporte_id_fkey"
+            columns: ["reporte_id"]
+            isOneToOne: false
+            referencedRelation: "v_integridad_cadena"
+            referencedColumns: ["reporte_id"]
+          },
+          {
+            foreignKeyName: "analisis_reporte_id_fkey"
+            columns: ["reporte_id"]
+            isOneToOne: false
+            referencedRelation: "v_mis_reportes"
+            referencedColumns: ["reporte_id"]
+          },
+        ]
+      }
+      analisis_etapas: {
+        Row: {
+          analisis_id: string
+          duracion_ms: number | null
+          error: string | null
+          estado: Database["public"]["Enums"]["estado_etapa"]
+          etapa: Database["public"]["Enums"]["etapa_analisis"]
+          finalizado_en: string | null
+          id: string
+          iniciado_en: string | null
+          metricas: Json
+          modelo_id: string | null
+          motivo_omision: string | null
+          orden: number
+          senales_omitidas: Json
+        }
+        Insert: {
+          analisis_id: string
+          duracion_ms?: number | null
+          error?: string | null
+          estado?: Database["public"]["Enums"]["estado_etapa"]
+          etapa: Database["public"]["Enums"]["etapa_analisis"]
+          finalizado_en?: string | null
+          id?: string
+          iniciado_en?: string | null
+          metricas?: Json
+          modelo_id?: string | null
+          motivo_omision?: string | null
+          orden: number
+          senales_omitidas?: Json
+        }
+        Update: {
+          analisis_id?: string
+          duracion_ms?: number | null
+          error?: string | null
+          estado?: Database["public"]["Enums"]["estado_etapa"]
+          etapa?: Database["public"]["Enums"]["etapa_analisis"]
+          finalizado_en?: string | null
+          id?: string
+          iniciado_en?: string | null
+          metricas?: Json
+          modelo_id?: string | null
+          motivo_omision?: string | null
+          orden?: number
+          senales_omitidas?: Json
+        }
+        Relationships: [
+          {
+            foreignKeyName: "analisis_etapas_analisis_id_fkey"
+            columns: ["analisis_id"]
+            isOneToOne: false
+            referencedRelation: "analisis"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "analisis_etapas_modelo_id_fkey"
+            columns: ["modelo_id"]
+            isOneToOne: false
+            referencedRelation: "modelos_ia"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      auditoria_log: {
+        Row: {
+          accion: string
+          actor_id: string | null
+          actor_tipo: Database["public"]["Enums"]["actor_tipo"]
+          cliente_integracion_id: string | null
+          detalle: Json
+          duracion_ms: number | null
+          id: number
+          ip: unknown
+          objeto_id: string | null
+          objeto_tipo: string | null
+          ocurrido_en: string
+          reporte_id: string | null
+          resultado: Database["public"]["Enums"]["resultado_auditoria"]
+          rol: string | null
+          user_agent: string | null
+        }
+        Insert: {
+          accion: string
+          actor_id?: string | null
+          actor_tipo: Database["public"]["Enums"]["actor_tipo"]
+          cliente_integracion_id?: string | null
+          detalle?: Json
+          duracion_ms?: number | null
+          id?: never
+          ip?: unknown
+          objeto_id?: string | null
+          objeto_tipo?: string | null
+          ocurrido_en?: string
+          reporte_id?: string | null
+          resultado?: Database["public"]["Enums"]["resultado_auditoria"]
+          rol?: string | null
+          user_agent?: string | null
+        }
+        Update: {
+          accion?: string
+          actor_id?: string | null
+          actor_tipo?: Database["public"]["Enums"]["actor_tipo"]
+          cliente_integracion_id?: string | null
+          detalle?: Json
+          duracion_ms?: number | null
+          id?: never
+          ip?: unknown
+          objeto_id?: string | null
+          objeto_tipo?: string | null
+          ocurrido_en?: string
+          reporte_id?: string | null
+          resultado?: Database["public"]["Enums"]["resultado_auditoria"]
+          rol?: string | null
+          user_agent?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "auditoria_cliente_fk"
+            columns: ["cliente_integracion_id"]
+            isOneToOne: false
+            referencedRelation: "clientes_integracion"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "auditoria_log_reporte_id_fkey"
+            columns: ["reporte_id"]
+            isOneToOne: false
+            referencedRelation: "reportes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "auditoria_log_reporte_id_fkey"
+            columns: ["reporte_id"]
+            isOneToOne: false
+            referencedRelation: "v_integridad_cadena"
+            referencedColumns: ["reporte_id"]
+          },
+          {
+            foreignKeyName: "auditoria_log_reporte_id_fkey"
+            columns: ["reporte_id"]
+            isOneToOne: false
+            referencedRelation: "v_mis_reportes"
+            referencedColumns: ["reporte_id"]
+          },
+        ]
+      }
+      avisos_legales: {
+        Row: {
+          contenido_md: string
+          id: string
+          sha256: string | null
+          titulo: string
+          version: string
+          vigente_desde: string
+          vigente_hasta: string | null
+        }
+        Insert: {
+          contenido_md: string
+          id?: string
+          sha256?: string | null
+          titulo: string
+          version: string
+          vigente_desde?: string
+          vigente_hasta?: string | null
+        }
+        Update: {
+          contenido_md?: string
+          id?: string
+          sha256?: string | null
+          titulo?: string
+          version?: string
+          vigente_desde?: string
+          vigente_hasta?: string | null
+        }
+        Relationships: []
+      }
+      ciudades: {
+        Row: {
+          activa: boolean
+          centro: unknown
+          codigo_dane: string
+          creado_en: string
+          departamento: string
+          limite: unknown
+          limite_aproximado: boolean
+          nombre: string
+          timezone: string
+        }
+        Insert: {
+          activa?: boolean
+          centro: unknown
+          codigo_dane: string
+          creado_en?: string
+          departamento: string
+          limite?: unknown
+          limite_aproximado?: boolean
+          nombre: string
+          timezone?: string
+        }
+        Update: {
+          activa?: boolean
+          centro?: unknown
+          codigo_dane?: string
+          creado_en?: string
+          departamento?: string
+          limite?: unknown
+          limite_aproximado?: boolean
+          nombre?: string
+          timezone?: string
+        }
+        Relationships: []
+      }
+      clasificacion_hechos: {
+        Row: {
+          clasificacion_id: string
+          hecho_id: string
+        }
+        Insert: {
+          clasificacion_id: string
+          hecho_id: string
+        }
+        Update: {
+          clasificacion_id?: string
+          hecho_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "clasificacion_hechos_clasificacion_id_fkey"
+            columns: ["clasificacion_id"]
+            isOneToOne: false
+            referencedRelation: "clasificaciones"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clasificacion_hechos_hecho_id_fkey"
+            columns: ["hecho_id"]
+            isOneToOne: false
+            referencedRelation: "hechos_visuales"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      clasificacion_soportes_normativos: {
+        Row: {
+          clasificacion_id: string
+          consulta_id: string
+          resultado_orden: number
+        }
+        Insert: {
+          clasificacion_id: string
+          consulta_id: string
+          resultado_orden: number
+        }
+        Update: {
+          clasificacion_id?: string
+          consulta_id?: string
+          resultado_orden?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "clasificacion_soportes_normati_consulta_id_resultado_orden_fkey"
+            columns: ["consulta_id", "resultado_orden"]
+            isOneToOne: false
+            referencedRelation: "consulta_resultados"
+            referencedColumns: ["consulta_id", "orden"]
+          },
+          {
+            foreignKeyName: "clasificacion_soportes_normativos_clasificacion_id_fkey"
+            columns: ["clasificacion_id"]
+            isOneToOne: false
+            referencedRelation: "clasificaciones"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      clasificaciones: {
+        Row: {
+          analisis_id: string | null
+          codigo_infraccion: string | null
+          confianza: number
+          costo_usd: number | null
+          creado_en: string
+          creado_por: string | null
+          detalle: Json
+          esquema_valido: boolean
+          evaluacion_normativa_id: string | null
+          evidencia_visual: Json
+          fuente: Database["public"]["Enums"]["fuente_clasificacion"]
+          guardrails: Json
+          id: string
+          literal: string | null
+          metodo: string | null
+          modelo_id: string | null
+          neurocnt_ejecucion_id: string | null
+          prompt_version: string | null
+          razonamiento: string
+          reporte_id: string
+          respuesta_cruda: Json | null
+          tokens_entrada: number | null
+          tokens_salida: number | null
+          traza_id: string | null
+        }
+        Insert: {
+          analisis_id?: string | null
+          codigo_infraccion?: string | null
+          confianza: number
+          costo_usd?: number | null
+          creado_en?: string
+          creado_por?: string | null
+          detalle?: Json
+          esquema_valido: boolean
+          evaluacion_normativa_id?: string | null
+          evidencia_visual?: Json
+          fuente: Database["public"]["Enums"]["fuente_clasificacion"]
+          guardrails?: Json
+          id?: string
+          literal?: string | null
+          metodo?: string | null
+          modelo_id?: string | null
+          neurocnt_ejecucion_id?: string | null
+          prompt_version?: string | null
+          razonamiento: string
+          reporte_id: string
+          respuesta_cruda?: Json | null
+          tokens_entrada?: number | null
+          tokens_salida?: number | null
+          traza_id?: string | null
+        }
+        Update: {
+          analisis_id?: string | null
+          codigo_infraccion?: string | null
+          confianza?: number
+          costo_usd?: number | null
+          creado_en?: string
+          creado_por?: string | null
+          detalle?: Json
+          esquema_valido?: boolean
+          evaluacion_normativa_id?: string | null
+          evidencia_visual?: Json
+          fuente?: Database["public"]["Enums"]["fuente_clasificacion"]
+          guardrails?: Json
+          id?: string
+          literal?: string | null
+          metodo?: string | null
+          modelo_id?: string | null
+          neurocnt_ejecucion_id?: string | null
+          prompt_version?: string | null
+          razonamiento?: string
+          reporte_id?: string
+          respuesta_cruda?: Json | null
+          tokens_entrada?: number | null
+          tokens_salida?: number | null
+          traza_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "clasificaciones_analisis_id_fkey"
+            columns: ["analisis_id"]
+            isOneToOne: false
+            referencedRelation: "analisis"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clasificaciones_analisis_reporte_fk"
+            columns: ["analisis_id", "reporte_id"]
+            isOneToOne: false
+            referencedRelation: "analisis"
+            referencedColumns: ["id", "reporte_id"]
+          },
+          {
+            foreignKeyName: "clasificaciones_codigo_infraccion_fkey"
+            columns: ["codigo_infraccion"]
+            isOneToOne: false
+            referencedRelation: "infracciones"
+            referencedColumns: ["codigo"]
+          },
+          {
+            foreignKeyName: "clasificaciones_evaluacion_normativa_id_fkey"
+            columns: ["evaluacion_normativa_id"]
+            isOneToOne: false
+            referencedRelation: "evaluaciones_normativas"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clasificaciones_literal_fk"
+            columns: ["codigo_infraccion", "literal"]
+            isOneToOne: false
+            referencedRelation: "infraccion_literales"
+            referencedColumns: ["codigo_infraccion", "literal"]
+          },
+          {
+            foreignKeyName: "clasificaciones_modelo_id_fkey"
+            columns: ["modelo_id"]
+            isOneToOne: false
+            referencedRelation: "modelos_ia"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clasificaciones_neurocnt_fk"
+            columns: ["neurocnt_ejecucion_id", "analisis_id", "reporte_id"]
+            isOneToOne: false
+            referencedRelation: "neurocnt_ejecuciones"
+            referencedColumns: ["id", "analisis_id", "reporte_id"]
+          },
+          {
+            foreignKeyName: "clasificaciones_reporte_id_fkey"
+            columns: ["reporte_id"]
+            isOneToOne: false
+            referencedRelation: "reportes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "clasificaciones_reporte_id_fkey"
+            columns: ["reporte_id"]
+            isOneToOne: false
+            referencedRelation: "v_integridad_cadena"
+            referencedColumns: ["reporte_id"]
+          },
+          {
+            foreignKeyName: "clasificaciones_reporte_id_fkey"
+            columns: ["reporte_id"]
+            isOneToOne: false
+            referencedRelation: "v_mis_reportes"
+            referencedColumns: ["reporte_id"]
+          },
+        ]
+      }
+      claves_firma: {
+        Row: {
+          algoritmo: string
+          clave_publica: string
+          creado_en: string
+          huella: string
+          id: string
+          nombre: string
+          vigente_desde: string
+          vigente_hasta: string | null
+        }
+        Insert: {
+          algoritmo?: string
+          clave_publica: string
+          creado_en?: string
+          huella: string
+          id?: string
+          nombre: string
+          vigente_desde?: string
+          vigente_hasta?: string | null
+        }
+        Update: {
+          algoritmo?: string
+          clave_publica?: string
+          creado_en?: string
+          huella?: string
+          id?: string
+          nombre?: string
+          vigente_desde?: string
+          vigente_hasta?: string | null
+        }
+        Relationships: []
+      }
+      clientes_integracion: {
+        Row: {
+          activo: boolean
+          api_key_hash: string
+          creado_en: string
+          creado_por: string | null
+          expira_en: string | null
+          id: string
+          nombre: string
+          prefijo_clave: string
+          scopes: string[]
+          ultimo_uso_en: string | null
+        }
+        Insert: {
+          activo?: boolean
+          api_key_hash: string
+          creado_en?: string
+          creado_por?: string | null
+          expira_en?: string | null
+          id?: string
+          nombre: string
+          prefijo_clave: string
+          scopes: string[]
+          ultimo_uso_en?: string | null
+        }
+        Update: {
+          activo?: boolean
+          api_key_hash?: string
+          creado_en?: string
+          creado_por?: string | null
+          expira_en?: string | null
+          id?: string
+          nombre?: string
+          prefijo_clave?: string
+          scopes?: string[]
+          ultimo_uso_en?: string | null
+        }
+        Relationships: []
+      }
+      configuraciones: {
+        Row: {
+          clave: string
+          creado_por: string | null
+          descripcion: string | null
+          id: string
+          valor: Json
+          version: number
+          vigente_desde: string
+          vigente_hasta: string | null
+        }
+        Insert: {
+          clave: string
+          creado_por?: string | null
+          descripcion?: string | null
+          id?: string
+          valor: Json
+          version: number
+          vigente_desde?: string
+          vigente_hasta?: string | null
+        }
+        Update: {
+          clave?: string
+          creado_por?: string | null
+          descripcion?: string | null
+          id?: string
+          valor?: Json
+          version?: number
+          vigente_desde?: string
+          vigente_hasta?: string | null
+        }
+        Relationships: []
+      }
+      consulta_resultados: {
+        Row: {
+          consulta_id: string
+          fragmento_snapshot: string
+          hash_fragmento: string | null
+          orden: number
+          puntaje_recuperacion: number | null
+          recuperado_en: string
+          referencia_detectada: string | null
+          titulo: string | null
+          url_final: string
+        }
+        Insert: {
+          consulta_id: string
+          fragmento_snapshot: string
+          hash_fragmento?: string | null
+          orden: number
+          puntaje_recuperacion?: number | null
+          recuperado_en?: string
+          referencia_detectada?: string | null
+          titulo?: string | null
+          url_final: string
+        }
+        Update: {
+          consulta_id?: string
+          fragmento_snapshot?: string
+          hash_fragmento?: string | null
+          orden?: number
+          puntaje_recuperacion?: number | null
+          recuperado_en?: string
+          referencia_detectada?: string | null
+          titulo?: string | null
+          url_final?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "consulta_resultados_consulta_id_fkey"
+            columns: ["consulta_id"]
+            isOneToOne: false
+            referencedRelation: "consultas_normativas"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      consultas_normativas: {
+        Row: {
+          anonimizado_en: string | null
+          creado_en: string
+          ejecucion_id: string
+          entrada_canonica: Json | null
+          entrada_hash: string | null
+          error_codigo: string | null
+          estado: Database["public"]["Enums"]["estado_consulta_normativa"]
+          finalizado_en: string | null
+          fuente_id: string
+          id: string
+          intento: number
+          paso_clave: string
+          proveedor_version: string
+          terminos_busqueda: string
+          url_solicitada: string
+        }
+        Insert: {
+          anonimizado_en?: string | null
+          creado_en?: string
+          ejecucion_id: string
+          entrada_canonica?: Json | null
+          entrada_hash?: string | null
+          error_codigo?: string | null
+          estado?: Database["public"]["Enums"]["estado_consulta_normativa"]
+          finalizado_en?: string | null
+          fuente_id: string
+          id?: string
+          intento?: number
+          paso_clave?: string
+          proveedor_version: string
+          terminos_busqueda: string
+          url_solicitada: string
+        }
+        Update: {
+          anonimizado_en?: string | null
+          creado_en?: string
+          ejecucion_id?: string
+          entrada_canonica?: Json | null
+          entrada_hash?: string | null
+          error_codigo?: string | null
+          estado?: Database["public"]["Enums"]["estado_consulta_normativa"]
+          finalizado_en?: string | null
+          fuente_id?: string
+          id?: string
+          intento?: number
+          paso_clave?: string
+          proveedor_version?: string
+          terminos_busqueda?: string
+          url_solicitada?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "consultas_normativas_ejecucion_id_fkey"
+            columns: ["ejecucion_id"]
+            isOneToOne: false
+            referencedRelation: "neurocnt_ejecuciones"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "consultas_normativas_fuente_id_fkey"
+            columns: ["fuente_id"]
+            isOneToOne: false
+            referencedRelation: "fuentes_normativas"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      contexto_reporte: {
+        Row: {
+          barrio: string | null
+          calculado_en: string | null
+          clima: Json | null
+          comuna: string | null
+          direccion_aproximada: string | null
+          elevacion_solar_deg: number | null
+          es_dia_habil: boolean | null
+          es_festivo: boolean | null
+          fuentes: Json
+          hora_local: string | null
+          mapillary: Json | null
+          origen_dato: Database["public"]["Enums"]["origen_dato"]
+          osm_tags: Json | null
+          pipeline_version: string | null
+          posicion_sol: string | null
+          reporte_id: string
+        }
+        Insert: {
+          barrio?: string | null
+          calculado_en?: string | null
+          clima?: Json | null
+          comuna?: string | null
+          direccion_aproximada?: string | null
+          elevacion_solar_deg?: number | null
+          es_dia_habil?: boolean | null
+          es_festivo?: boolean | null
+          fuentes?: Json
+          hora_local?: string | null
+          mapillary?: Json | null
+          origen_dato?: Database["public"]["Enums"]["origen_dato"]
+          osm_tags?: Json | null
+          pipeline_version?: string | null
+          posicion_sol?: string | null
+          reporte_id: string
+        }
+        Update: {
+          barrio?: string | null
+          calculado_en?: string | null
+          clima?: Json | null
+          comuna?: string | null
+          direccion_aproximada?: string | null
+          elevacion_solar_deg?: number | null
+          es_dia_habil?: boolean | null
+          es_festivo?: boolean | null
+          fuentes?: Json
+          hora_local?: string | null
+          mapillary?: Json | null
+          origen_dato?: Database["public"]["Enums"]["origen_dato"]
+          osm_tags?: Json | null
+          pipeline_version?: string | null
+          posicion_sol?: string | null
+          reporte_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "contexto_reporte_reporte_id_fkey"
+            columns: ["reporte_id"]
+            isOneToOne: true
+            referencedRelation: "reportes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "contexto_reporte_reporte_id_fkey"
+            columns: ["reporte_id"]
+            isOneToOne: true
+            referencedRelation: "v_integridad_cadena"
+            referencedColumns: ["reporte_id"]
+          },
+          {
+            foreignKeyName: "contexto_reporte_reporte_id_fkey"
+            columns: ["reporte_id"]
+            isOneToOne: true
+            referencedRelation: "v_mis_reportes"
+            referencedColumns: ["reporte_id"]
+          },
+        ]
+      }
+      custodia_eventos: {
+        Row: {
+          accion: Database["public"]["Enums"]["accion_custodia"]
+          actor_id: string | null
+          actor_tipo: Database["public"]["Enums"]["actor_tipo"]
+          clave_firma_id: string | null
+          firma: string | null
+          hash: string
+          hash_anterior: string
+          id: number
+          objeto_id: string | null
+          objeto_tipo: string | null
+          ocurrido_en: string
+          payload: Json
+          reporte_id: string
+          secuencia: number
+        }
+        Insert: {
+          accion: Database["public"]["Enums"]["accion_custodia"]
+          actor_id?: string | null
+          actor_tipo: Database["public"]["Enums"]["actor_tipo"]
+          clave_firma_id?: string | null
+          firma?: string | null
+          hash: string
+          hash_anterior: string
+          id?: never
+          objeto_id?: string | null
+          objeto_tipo?: string | null
+          ocurrido_en?: string
+          payload?: Json
+          reporte_id: string
+          secuencia: number
+        }
+        Update: {
+          accion?: Database["public"]["Enums"]["accion_custodia"]
+          actor_id?: string | null
+          actor_tipo?: Database["public"]["Enums"]["actor_tipo"]
+          clave_firma_id?: string | null
+          firma?: string | null
+          hash?: string
+          hash_anterior?: string
+          id?: never
+          objeto_id?: string | null
+          objeto_tipo?: string | null
+          ocurrido_en?: string
+          payload?: Json
+          reporte_id?: string
+          secuencia?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "custodia_eventos_clave_firma_id_fkey"
+            columns: ["clave_firma_id"]
+            isOneToOne: false
+            referencedRelation: "claves_firma"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "custodia_eventos_reporte_id_fkey"
+            columns: ["reporte_id"]
+            isOneToOne: false
+            referencedRelation: "reportes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "custodia_eventos_reporte_id_fkey"
+            columns: ["reporte_id"]
+            isOneToOne: false
+            referencedRelation: "v_integridad_cadena"
+            referencedColumns: ["reporte_id"]
+          },
+          {
+            foreignKeyName: "custodia_eventos_reporte_id_fkey"
+            columns: ["reporte_id"]
+            isOneToOne: false
+            referencedRelation: "v_mis_reportes"
+            referencedColumns: ["reporte_id"]
+          },
+        ]
+      }
+      dataset_muestras: {
+        Row: {
+          anotador_id: string | null
+          categoria: Database["public"]["Enums"]["categoria_muestra"]
+          codigo_esperado: string | null
+          creado_en: string
+          dataset_version: string | null
+          etiqueta_fraude: boolean | null
+          etiqueta_plagio: boolean
+          etiquetado_en: string | null
+          evidencia_id: string | null
+          fuente: string | null
+          generador: string | null
+          id: string
+          licencia: string
+          literal_esperado: string | null
+          nombre_archivo: string
+          notas: string | null
+          origen_captura: Database["public"]["Enums"]["origen_captura"]
+          placa_esperada: string | null
+          reporte_id: string | null
+          ruta_storage: string | null
+          sha256: string
+          split: string | null
+        }
+        Insert: {
+          anotador_id?: string | null
+          categoria: Database["public"]["Enums"]["categoria_muestra"]
+          codigo_esperado?: string | null
+          creado_en?: string
+          dataset_version?: string | null
+          etiqueta_fraude?: boolean | null
+          etiqueta_plagio?: boolean
+          etiquetado_en?: string | null
+          evidencia_id?: string | null
+          fuente?: string | null
+          generador?: string | null
+          id?: string
+          licencia: string
+          literal_esperado?: string | null
+          nombre_archivo: string
+          notas?: string | null
+          origen_captura?: Database["public"]["Enums"]["origen_captura"]
+          placa_esperada?: string | null
+          reporte_id?: string | null
+          ruta_storage?: string | null
+          sha256: string
+          split?: string | null
+        }
+        Update: {
+          anotador_id?: string | null
+          categoria?: Database["public"]["Enums"]["categoria_muestra"]
+          codigo_esperado?: string | null
+          creado_en?: string
+          dataset_version?: string | null
+          etiqueta_fraude?: boolean | null
+          etiqueta_plagio?: boolean
+          etiquetado_en?: string | null
+          evidencia_id?: string | null
+          fuente?: string | null
+          generador?: string | null
+          id?: string
+          licencia?: string
+          literal_esperado?: string | null
+          nombre_archivo?: string
+          notas?: string | null
+          origen_captura?: Database["public"]["Enums"]["origen_captura"]
+          placa_esperada?: string | null
+          reporte_id?: string | null
+          ruta_storage?: string | null
+          sha256?: string
+          split?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "dataset_literal_fk"
+            columns: ["codigo_esperado", "literal_esperado"]
+            isOneToOne: false
+            referencedRelation: "infraccion_literales"
+            referencedColumns: ["codigo_infraccion", "literal"]
+          },
+          {
+            foreignKeyName: "dataset_muestras_codigo_esperado_fkey"
+            columns: ["codigo_esperado"]
+            isOneToOne: false
+            referencedRelation: "infracciones"
+            referencedColumns: ["codigo"]
+          },
+          {
+            foreignKeyName: "dataset_muestras_evidencia_id_fkey"
+            columns: ["evidencia_id"]
+            isOneToOne: false
+            referencedRelation: "evidencias"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "dataset_muestras_reporte_id_fkey"
+            columns: ["reporte_id"]
+            isOneToOne: true
+            referencedRelation: "reportes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "dataset_muestras_reporte_id_fkey"
+            columns: ["reporte_id"]
+            isOneToOne: true
+            referencedRelation: "v_integridad_cadena"
+            referencedColumns: ["reporte_id"]
+          },
+          {
+            foreignKeyName: "dataset_muestras_reporte_id_fkey"
+            columns: ["reporte_id"]
+            isOneToOne: true
+            referencedRelation: "v_mis_reportes"
+            referencedColumns: ["reporte_id"]
+          },
+        ]
+      }
+      decisiones: {
+        Row: {
+          accion: Database["public"]["Enums"]["accion_decision"]
+          categoria_motivo:
+            | Database["public"]["Enums"]["categoria_motivo"]
+            | null
+          clasificacion_ia_id: string | null
+          cliente_integracion_id: string | null
+          codigo_confirmado: string | null
+          creado_en: string
+          id: string
+          literal_confirmado: string | null
+          motivo: string
+          reporte_duplicado_de: string | null
+          reporte_id: string
+          score_id: string | null
+          validador_id: string
+          via: Database["public"]["Enums"]["via_decision"]
+        }
+        Insert: {
+          accion: Database["public"]["Enums"]["accion_decision"]
+          categoria_motivo?:
+            | Database["public"]["Enums"]["categoria_motivo"]
+            | null
+          clasificacion_ia_id?: string | null
+          cliente_integracion_id?: string | null
+          codigo_confirmado?: string | null
+          creado_en?: string
+          id?: string
+          literal_confirmado?: string | null
+          motivo: string
+          reporte_duplicado_de?: string | null
+          reporte_id: string
+          score_id?: string | null
+          validador_id?: string
+          via?: Database["public"]["Enums"]["via_decision"]
+        }
+        Update: {
+          accion?: Database["public"]["Enums"]["accion_decision"]
+          categoria_motivo?:
+            | Database["public"]["Enums"]["categoria_motivo"]
+            | null
+          clasificacion_ia_id?: string | null
+          cliente_integracion_id?: string | null
+          codigo_confirmado?: string | null
+          creado_en?: string
+          id?: string
+          literal_confirmado?: string | null
+          motivo?: string
+          reporte_duplicado_de?: string | null
+          reporte_id?: string
+          score_id?: string | null
+          validador_id?: string
+          via?: Database["public"]["Enums"]["via_decision"]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "decisiones_clasificacion_ia_id_fkey"
+            columns: ["clasificacion_ia_id"]
+            isOneToOne: false
+            referencedRelation: "clasificaciones"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "decisiones_clasificacion_reporte_fk"
+            columns: ["clasificacion_ia_id", "reporte_id"]
+            isOneToOne: false
+            referencedRelation: "clasificaciones"
+            referencedColumns: ["id", "reporte_id"]
+          },
+          {
+            foreignKeyName: "decisiones_cliente_fk"
+            columns: ["cliente_integracion_id"]
+            isOneToOne: false
+            referencedRelation: "clientes_integracion"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "decisiones_codigo_confirmado_fkey"
+            columns: ["codigo_confirmado"]
+            isOneToOne: false
+            referencedRelation: "infracciones"
+            referencedColumns: ["codigo"]
+          },
+          {
+            foreignKeyName: "decisiones_literal_fk"
+            columns: ["codigo_confirmado", "literal_confirmado"]
+            isOneToOne: false
+            referencedRelation: "infraccion_literales"
+            referencedColumns: ["codigo_infraccion", "literal"]
+          },
+          {
+            foreignKeyName: "decisiones_reporte_duplicado_de_fkey"
+            columns: ["reporte_duplicado_de"]
+            isOneToOne: false
+            referencedRelation: "reportes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "decisiones_reporte_duplicado_de_fkey"
+            columns: ["reporte_duplicado_de"]
+            isOneToOne: false
+            referencedRelation: "v_integridad_cadena"
+            referencedColumns: ["reporte_id"]
+          },
+          {
+            foreignKeyName: "decisiones_reporte_duplicado_de_fkey"
+            columns: ["reporte_duplicado_de"]
+            isOneToOne: false
+            referencedRelation: "v_mis_reportes"
+            referencedColumns: ["reporte_id"]
+          },
+          {
+            foreignKeyName: "decisiones_reporte_id_fkey"
+            columns: ["reporte_id"]
+            isOneToOne: false
+            referencedRelation: "reportes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "decisiones_reporte_id_fkey"
+            columns: ["reporte_id"]
+            isOneToOne: false
+            referencedRelation: "v_integridad_cadena"
+            referencedColumns: ["reporte_id"]
+          },
+          {
+            foreignKeyName: "decisiones_reporte_id_fkey"
+            columns: ["reporte_id"]
+            isOneToOne: false
+            referencedRelation: "v_mis_reportes"
+            referencedColumns: ["reporte_id"]
+          },
+        ]
+      }
+      dias_no_habiles: {
+        Row: {
+          ciudad_id: string | null
+          creado_en: string
+          descripcion: string
+          fecha: string
+          fuente_normativa: string
+          id: string
+          verificado: boolean
+        }
+        Insert: {
+          ciudad_id?: string | null
+          creado_en?: string
+          descripcion: string
+          fecha: string
+          fuente_normativa: string
+          id?: string
+          verificado?: boolean
+        }
+        Update: {
+          ciudad_id?: string | null
+          creado_en?: string
+          descripcion?: string
+          fecha?: string
+          fuente_normativa?: string
+          id?: string
+          verificado?: boolean
+        }
+        Relationships: [
+          {
+            foreignKeyName: "dias_no_habiles_ciudad_id_fkey"
+            columns: ["ciudad_id"]
+            isOneToOne: false
+            referencedRelation: "ciudades"
+            referencedColumns: ["codigo_dane"]
+          },
+        ]
+      }
+      evaluacion_consultas: {
+        Row: {
+          consulta_id: string
+          evaluacion_id: string
+        }
+        Insert: {
+          consulta_id: string
+          evaluacion_id: string
+        }
+        Update: {
+          consulta_id?: string
+          evaluacion_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "evaluacion_consultas_consulta_id_fkey"
+            columns: ["consulta_id"]
+            isOneToOne: false
+            referencedRelation: "consultas_normativas"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "evaluacion_consultas_evaluacion_id_fkey"
+            columns: ["evaluacion_id"]
+            isOneToOne: false
+            referencedRelation: "evaluaciones_normativas"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      evaluacion_hechos: {
+        Row: {
+          evaluacion_id: string
+          hecho_id: string
+        }
+        Insert: {
+          evaluacion_id: string
+          hecho_id: string
+        }
+        Update: {
+          evaluacion_id?: string
+          hecho_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "evaluacion_hechos_evaluacion_id_fkey"
+            columns: ["evaluacion_id"]
+            isOneToOne: false
+            referencedRelation: "evaluaciones_normativas"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "evaluacion_hechos_hecho_id_fkey"
+            columns: ["hecho_id"]
+            isOneToOne: false
+            referencedRelation: "hechos_visuales"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      evaluaciones_normativas: {
+        Row: {
+          anonimizado_en: string | null
+          costo_usd: number | null
+          creado_en: string
+          ejecucion_id: string
+          entrada_canonica: Json | null
+          entrada_hash: string | null
+          estado: Database["public"]["Enums"]["estado_evaluacion_normativa"]
+          finalizado_en: string | null
+          id: string
+          intento: number
+          modelo_id: string
+          paso_clave: string
+          prompt_version: string
+          respuesta_canonica: Json | null
+          respuesta_hash: string | null
+          schema_version: string
+          tokens_entrada: number | null
+          tokens_salida: number | null
+          traza_id: string | null
+        }
+        Insert: {
+          anonimizado_en?: string | null
+          costo_usd?: number | null
+          creado_en?: string
+          ejecucion_id: string
+          entrada_canonica?: Json | null
+          entrada_hash?: string | null
+          estado?: Database["public"]["Enums"]["estado_evaluacion_normativa"]
+          finalizado_en?: string | null
+          id?: string
+          intento?: number
+          modelo_id: string
+          paso_clave?: string
+          prompt_version: string
+          respuesta_canonica?: Json | null
+          respuesta_hash?: string | null
+          schema_version: string
+          tokens_entrada?: number | null
+          tokens_salida?: number | null
+          traza_id?: string | null
+        }
+        Update: {
+          anonimizado_en?: string | null
+          costo_usd?: number | null
+          creado_en?: string
+          ejecucion_id?: string
+          entrada_canonica?: Json | null
+          entrada_hash?: string | null
+          estado?: Database["public"]["Enums"]["estado_evaluacion_normativa"]
+          finalizado_en?: string | null
+          id?: string
+          intento?: number
+          modelo_id?: string
+          paso_clave?: string
+          prompt_version?: string
+          respuesta_canonica?: Json | null
+          respuesta_hash?: string | null
+          schema_version?: string
+          tokens_entrada?: number | null
+          tokens_salida?: number | null
+          traza_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "evaluaciones_normativas_ejecucion_id_fkey"
+            columns: ["ejecucion_id"]
+            isOneToOne: false
+            referencedRelation: "neurocnt_ejecuciones"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "evaluaciones_normativas_modelo_id_fkey"
+            columns: ["modelo_id"]
+            isOneToOne: false
+            referencedRelation: "modelos_ia"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      evidencias: {
+        Row: {
+          alto_px: number | null
+          ancho_px: number | null
+          bucket: string
+          c2pa: Json | null
+          creado_en: string
+          derivada_de: string | null
+          detecciones: Json | null
+          es_principal: boolean | null
+          exif_saneado: Json | null
+          hash_cliente: string | null
+          hash_coincide: boolean | null
+          id: string
+          integridad_verificada_en: string | null
+          mime: string
+          modelo_id: string | null
+          orden: number
+          phash: unknown
+          purga_request_id: number | null
+          purgado_en: string | null
+          regiones_redactadas: Json | null
+          reporte_id: string
+          ruta_storage: string
+          sha256_servidor: string
+          tamano_bytes: number
+          tipo: Database["public"]["Enums"]["tipo_evidencia"]
+        }
+        Insert: {
+          alto_px?: number | null
+          ancho_px?: number | null
+          bucket: string
+          c2pa?: Json | null
+          creado_en?: string
+          derivada_de?: string | null
+          detecciones?: Json | null
+          es_principal?: boolean | null
+          exif_saneado?: Json | null
+          hash_cliente?: string | null
+          hash_coincide?: boolean | null
+          id?: string
+          integridad_verificada_en?: string | null
+          mime: string
+          modelo_id?: string | null
+          orden?: number
+          phash?: unknown
+          purga_request_id?: number | null
+          purgado_en?: string | null
+          regiones_redactadas?: Json | null
+          reporte_id: string
+          ruta_storage: string
+          sha256_servidor: string
+          tamano_bytes: number
+          tipo: Database["public"]["Enums"]["tipo_evidencia"]
+        }
+        Update: {
+          alto_px?: number | null
+          ancho_px?: number | null
+          bucket?: string
+          c2pa?: Json | null
+          creado_en?: string
+          derivada_de?: string | null
+          detecciones?: Json | null
+          es_principal?: boolean | null
+          exif_saneado?: Json | null
+          hash_cliente?: string | null
+          hash_coincide?: boolean | null
+          id?: string
+          integridad_verificada_en?: string | null
+          mime?: string
+          modelo_id?: string | null
+          orden?: number
+          phash?: unknown
+          purga_request_id?: number | null
+          purgado_en?: string | null
+          regiones_redactadas?: Json | null
+          reporte_id?: string
+          ruta_storage?: string
+          sha256_servidor?: string
+          tamano_bytes?: number
+          tipo?: Database["public"]["Enums"]["tipo_evidencia"]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "evidencias_derivada_de_fkey"
+            columns: ["derivada_de"]
+            isOneToOne: false
+            referencedRelation: "evidencias"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "evidencias_derivada_reporte_fk"
+            columns: ["derivada_de", "reporte_id"]
+            isOneToOne: false
+            referencedRelation: "evidencias"
+            referencedColumns: ["id", "reporte_id"]
+          },
+          {
+            foreignKeyName: "evidencias_modelo_id_fkey"
+            columns: ["modelo_id"]
+            isOneToOne: false
+            referencedRelation: "modelos_ia"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "evidencias_reporte_id_fkey"
+            columns: ["reporte_id"]
+            isOneToOne: false
+            referencedRelation: "reportes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "evidencias_reporte_id_fkey"
+            columns: ["reporte_id"]
+            isOneToOne: false
+            referencedRelation: "v_integridad_cadena"
+            referencedColumns: ["reporte_id"]
+          },
+          {
+            foreignKeyName: "evidencias_reporte_id_fkey"
+            columns: ["reporte_id"]
+            isOneToOne: false
+            referencedRelation: "v_mis_reportes"
+            referencedColumns: ["reporte_id"]
+          },
+        ]
+      }
+      extraccion_evidencias: {
+        Row: {
+          evidencia_id: string
+          extraccion_id: string
+          orden: number
+        }
+        Insert: {
+          evidencia_id: string
+          extraccion_id: string
+          orden: number
+        }
+        Update: {
+          evidencia_id?: string
+          extraccion_id?: string
+          orden?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "extraccion_evidencias_evidencia_id_fkey"
+            columns: ["evidencia_id"]
+            isOneToOne: false
+            referencedRelation: "evidencias"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "extraccion_evidencias_extraccion_id_fkey"
+            columns: ["extraccion_id"]
+            isOneToOne: false
+            referencedRelation: "extracciones_visuales"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      extracciones_visuales: {
+        Row: {
+          anonimizado_en: string | null
+          costo_usd: number | null
+          creado_en: string
+          ejecucion_id: string
+          entrada_canonica: Json | null
+          entrada_hash: string | null
+          estado: Database["public"]["Enums"]["estado_extraccion_visual"]
+          finalizado_en: string | null
+          id: string
+          intento: number
+          modelo_id: string
+          paso_clave: string
+          prompt_version: string
+          respuesta_canonica: Json | null
+          respuesta_hash: string | null
+          schema_version: string
+          tokens_entrada: number | null
+          tokens_salida: number | null
+          traza_id: string | null
+        }
+        Insert: {
+          anonimizado_en?: string | null
+          costo_usd?: number | null
+          creado_en?: string
+          ejecucion_id: string
+          entrada_canonica?: Json | null
+          entrada_hash?: string | null
+          estado?: Database["public"]["Enums"]["estado_extraccion_visual"]
+          finalizado_en?: string | null
+          id?: string
+          intento?: number
+          modelo_id: string
+          paso_clave?: string
+          prompt_version: string
+          respuesta_canonica?: Json | null
+          respuesta_hash?: string | null
+          schema_version: string
+          tokens_entrada?: number | null
+          tokens_salida?: number | null
+          traza_id?: string | null
+        }
+        Update: {
+          anonimizado_en?: string | null
+          costo_usd?: number | null
+          creado_en?: string
+          ejecucion_id?: string
+          entrada_canonica?: Json | null
+          entrada_hash?: string | null
+          estado?: Database["public"]["Enums"]["estado_extraccion_visual"]
+          finalizado_en?: string | null
+          id?: string
+          intento?: number
+          modelo_id?: string
+          paso_clave?: string
+          prompt_version?: string
+          respuesta_canonica?: Json | null
+          respuesta_hash?: string | null
+          schema_version?: string
+          tokens_entrada?: number | null
+          tokens_salida?: number | null
+          traza_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "extracciones_visuales_ejecucion_id_fkey"
+            columns: ["ejecucion_id"]
+            isOneToOne: false
+            referencedRelation: "neurocnt_ejecuciones"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "extracciones_visuales_modelo_id_fkey"
+            columns: ["modelo_id"]
+            isOneToOne: false
+            referencedRelation: "modelos_ia"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      fuentes_normativas: {
+        Row: {
+          activa: boolean
+          actualizado_en: string
+          creado_en: string
+          dominio: string
+          id: string
+          jurisdiccion: string | null
+          referencia_oficial: string
+          tipo: Database["public"]["Enums"]["tipo_fuente_normativa"]
+          titulo: string
+          url_base: string
+          verificada: boolean
+          vigente_desde: string | null
+          vigente_hasta: string | null
+        }
+        Insert: {
+          activa?: boolean
+          actualizado_en?: string
+          creado_en?: string
+          dominio: string
+          id?: string
+          jurisdiccion?: string | null
+          referencia_oficial: string
+          tipo: Database["public"]["Enums"]["tipo_fuente_normativa"]
+          titulo: string
+          url_base: string
+          verificada?: boolean
+          vigente_desde?: string | null
+          vigente_hasta?: string | null
+        }
+        Update: {
+          activa?: boolean
+          actualizado_en?: string
+          creado_en?: string
+          dominio?: string
+          id?: string
+          jurisdiccion?: string | null
+          referencia_oficial?: string
+          tipo?: Database["public"]["Enums"]["tipo_fuente_normativa"]
+          titulo?: string
+          url_base?: string
+          verificada?: boolean
+          vigente_desde?: string | null
+          vigente_hasta?: string | null
+        }
+        Relationships: []
+      }
+      hechos_catalogo: {
+        Row: {
+          activo: boolean
+          cardinalidad: Database["public"]["Enums"]["cardinalidad_hecho"]
+          clave: string
+          requiere_soporte_visual: boolean
+          tipo_valor: Database["public"]["Enums"]["tipo_valor_hecho"]
+          valores_permitidos: Json | null
+          version: number
+        }
+        Insert: {
+          activo?: boolean
+          cardinalidad?: Database["public"]["Enums"]["cardinalidad_hecho"]
+          clave: string
+          requiere_soporte_visual?: boolean
+          tipo_valor: Database["public"]["Enums"]["tipo_valor_hecho"]
+          valores_permitidos?: Json | null
+          version: number
+        }
+        Update: {
+          activo?: boolean
+          cardinalidad?: Database["public"]["Enums"]["cardinalidad_hecho"]
+          clave?: string
+          requiere_soporte_visual?: boolean
+          tipo_valor?: Database["public"]["Enums"]["tipo_valor_hecho"]
+          valores_permitidos?: Json | null
+          version?: number
+        }
+        Relationships: []
+      }
+      hechos_evidencias: {
+        Row: {
+          bbox_alto: number
+          bbox_ancho: number
+          bbox_x: number
+          bbox_y: number
+          descripcion: string
+          evidencia_id: string
+          hecho_id: string
+        }
+        Insert: {
+          bbox_alto: number
+          bbox_ancho: number
+          bbox_x: number
+          bbox_y: number
+          descripcion: string
+          evidencia_id: string
+          hecho_id: string
+        }
+        Update: {
+          bbox_alto?: number
+          bbox_ancho?: number
+          bbox_x?: number
+          bbox_y?: number
+          descripcion?: string
+          evidencia_id?: string
+          hecho_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "hechos_evidencias_evidencia_id_fkey"
+            columns: ["evidencia_id"]
+            isOneToOne: false
+            referencedRelation: "evidencias"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "hechos_evidencias_hecho_id_fkey"
+            columns: ["hecho_id"]
+            isOneToOne: false
+            referencedRelation: "hechos_visuales"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      hechos_visuales: {
+        Row: {
+          catalogo_version: number
+          clave: string
+          confianza: number
+          creado_en: string
+          extraccion_id: string
+          id: string
+          indeterminado: boolean
+          orden: number
+          valor_booleano: boolean | null
+          valor_numero: number | null
+          valor_texto: string | null
+        }
+        Insert: {
+          catalogo_version: number
+          clave: string
+          confianza: number
+          creado_en?: string
+          extraccion_id: string
+          id?: string
+          indeterminado?: boolean
+          orden: number
+          valor_booleano?: boolean | null
+          valor_numero?: number | null
+          valor_texto?: string | null
+        }
+        Update: {
+          catalogo_version?: number
+          clave?: string
+          confianza?: number
+          creado_en?: string
+          extraccion_id?: string
+          id?: string
+          indeterminado?: boolean
+          orden?: number
+          valor_booleano?: boolean | null
+          valor_numero?: number | null
+          valor_texto?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "hechos_visuales_clave_catalogo_version_fkey"
+            columns: ["clave", "catalogo_version"]
+            isOneToOne: false
+            referencedRelation: "hechos_catalogo"
+            referencedColumns: ["clave", "version"]
+          },
+          {
+            foreignKeyName: "hechos_visuales_extraccion_id_fkey"
+            columns: ["extraccion_id"]
+            isOneToOne: false
+            referencedRelation: "extracciones_visuales"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      infraccion_literales: {
+        Row: {
+          codigo_infraccion: string
+          creado_en: string
+          descripcion: string
+          fuente_normativa: string
+          literal: string
+          verificado: boolean
+        }
+        Insert: {
+          codigo_infraccion: string
+          creado_en?: string
+          descripcion: string
+          fuente_normativa: string
+          literal: string
+          verificado?: boolean
+        }
+        Update: {
+          codigo_infraccion?: string
+          creado_en?: string
+          descripcion?: string
+          fuente_normativa?: string
+          literal?: string
+          verificado?: boolean
+        }
+        Relationships: [
+          {
+            foreignKeyName: "infraccion_literales_codigo_infraccion_fkey"
+            columns: ["codigo_infraccion"]
+            isOneToOne: false
+            referencedRelation: "infracciones"
+            referencedColumns: ["codigo"]
+          },
+        ]
+      }
+      infracciones: {
+        Row: {
+          articulo_cnt: string
+          categoria: Database["public"]["Enums"]["categoria_infraccion"]
+          codigo: string
+          creado_en: string
+          cuantia_smldv: number
+          descripcion: string
+          fuente_normativa: string
+          inmoviliza: boolean
+          verificado: boolean
+          vigente: boolean
+        }
+        Insert: {
+          articulo_cnt: string
+          categoria: Database["public"]["Enums"]["categoria_infraccion"]
+          codigo: string
+          creado_en?: string
+          cuantia_smldv: number
+          descripcion: string
+          fuente_normativa: string
+          inmoviliza?: boolean
+          verificado?: boolean
+          vigente?: boolean
+        }
+        Update: {
+          articulo_cnt?: string
+          categoria?: Database["public"]["Enums"]["categoria_infraccion"]
+          codigo?: string
+          creado_en?: string
+          cuantia_smldv?: number
+          descripcion?: string
+          fuente_normativa?: string
+          inmoviliza?: boolean
+          verificado?: boolean
+          vigente?: boolean
+        }
+        Relationships: []
+      }
+      modelos_ia: {
+        Row: {
+          activo: boolean
+          clave: string
+          creado_en: string
+          dimension_embedding: number | null
+          id: string
+          licencia: string
+          nombre: string
+          parametros: Json
+          prompt_version: string | null
+          proveedor: string
+          tipo: Database["public"]["Enums"]["tipo_modelo"]
+          version: string
+        }
+        Insert: {
+          activo?: boolean
+          clave: string
+          creado_en?: string
+          dimension_embedding?: number | null
+          id?: string
+          licencia: string
+          nombre: string
+          parametros?: Json
+          prompt_version?: string | null
+          proveedor: string
+          tipo: Database["public"]["Enums"]["tipo_modelo"]
+          version: string
+        }
+        Update: {
+          activo?: boolean
+          clave?: string
+          creado_en?: string
+          dimension_embedding?: number | null
+          id?: string
+          licencia?: string
+          nombre?: string
+          parametros?: Json
+          prompt_version?: string | null
+          proveedor?: string
+          tipo?: Database["public"]["Enums"]["tipo_modelo"]
+          version?: string
+        }
+        Relationships: []
+      }
+      neurocnt_ejecuciones: {
+        Row: {
+          analisis_id: string
+          capacidades_omitidas: Json
+          creado_en: string
+          error_codigo: string | null
+          error_detalle: string | null
+          estado: Database["public"]["Enums"]["estado_neurocnt_ejecucion"]
+          finalizado_en: string | null
+          id: string
+          idempotency_key: string
+          iniciado_en: string | null
+          intento: number
+          latido_en: string | null
+          max_intentos: number
+          perfil_ejecucion_id: string
+          pipeline_version: string
+          reporte_id: string
+          resultado_canonico: Json | null
+          token: string | null
+          version: number
+          worker_id: string | null
+        }
+        Insert: {
+          analisis_id: string
+          capacidades_omitidas?: Json
+          creado_en?: string
+          error_codigo?: string | null
+          error_detalle?: string | null
+          estado?: Database["public"]["Enums"]["estado_neurocnt_ejecucion"]
+          finalizado_en?: string | null
+          id?: string
+          idempotency_key: string
+          iniciado_en?: string | null
+          intento?: number
+          latido_en?: string | null
+          max_intentos?: number
+          perfil_ejecucion_id: string
+          pipeline_version: string
+          reporte_id: string
+          resultado_canonico?: Json | null
+          token?: string | null
+          version?: number
+          worker_id?: string | null
+        }
+        Update: {
+          analisis_id?: string
+          capacidades_omitidas?: Json
+          creado_en?: string
+          error_codigo?: string | null
+          error_detalle?: string | null
+          estado?: Database["public"]["Enums"]["estado_neurocnt_ejecucion"]
+          finalizado_en?: string | null
+          id?: string
+          idempotency_key?: string
+          iniciado_en?: string | null
+          intento?: number
+          latido_en?: string | null
+          max_intentos?: number
+          perfil_ejecucion_id?: string
+          pipeline_version?: string
+          reporte_id?: string
+          resultado_canonico?: Json | null
+          token?: string | null
+          version?: number
+          worker_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "neurocnt_ejecuciones_analisis_id_reporte_id_fkey"
+            columns: ["analisis_id", "reporte_id"]
+            isOneToOne: false
+            referencedRelation: "analisis"
+            referencedColumns: ["id", "reporte_id"]
+          },
+        ]
+      }
+      parametros_anuales: {
+        Row: {
+          anio: number
+          creado_en: string
+          decreto: string
+          fuente_url: string | null
+          smmlv: number
+          valor_smldv: number | null
+          vigente_desde: string
+        }
+        Insert: {
+          anio: number
+          creado_en?: string
+          decreto: string
+          fuente_url?: string | null
+          smmlv: number
+          valor_smldv?: number | null
+          vigente_desde: string
+        }
+        Update: {
+          anio?: number
+          creado_en?: string
+          decreto?: string
+          fuente_url?: string | null
+          smmlv?: number
+          valor_smldv?: number | null
+          vigente_desde?: string
+        }
+        Relationships: []
+      }
+      perfiles: {
+        Row: {
+          activo: boolean
+          actualizado_en: string
+          alias: string | null
+          anonimizado_en: string | null
+          creado_en: string
+          id: string
+          rol: Database["public"]["Enums"]["rol_usuario"]
+        }
+        Insert: {
+          activo?: boolean
+          actualizado_en?: string
+          alias?: string | null
+          anonimizado_en?: string | null
+          creado_en?: string
+          id: string
+          rol?: Database["public"]["Enums"]["rol_usuario"]
+        }
+        Update: {
+          activo?: boolean
+          actualizado_en?: string
+          alias?: string | null
+          anonimizado_en?: string | null
+          creado_en?: string
+          id?: string
+          rol?: Database["public"]["Enums"]["rol_usuario"]
+        }
+        Relationships: []
+      }
+      politicas_retencion: {
+        Row: {
+          accion: Database["public"]["Enums"]["accion_retencion"]
+          activa: boolean
+          actualizado_en: string
+          base_legal: string
+          clave: string
+          creado_en: string
+          desde_evento: string
+          dias: number
+          id: string
+          tipo_dato: string
+        }
+        Insert: {
+          accion: Database["public"]["Enums"]["accion_retencion"]
+          activa?: boolean
+          actualizado_en?: string
+          base_legal: string
+          clave: string
+          creado_en?: string
+          desde_evento: string
+          dias: number
+          id?: string
+          tipo_dato: string
+        }
+        Update: {
+          accion?: Database["public"]["Enums"]["accion_retencion"]
+          activa?: boolean
+          actualizado_en?: string
+          base_legal?: string
+          clave?: string
+          creado_en?: string
+          desde_evento?: string
+          dias?: number
+          id?: string
+          tipo_dato?: string
+        }
+        Relationships: []
+      }
+      reglas_pico_placa: {
+        Row: {
+          aplica_dias_no_habiles: boolean
+          ciudad_id: string
+          creado_en: string
+          dia_semana: number
+          digitos: number[]
+          exenciones: string[]
+          fuente_normativa: string
+          hora_fin: string
+          hora_inicio: string
+          id: string
+          posicion_digito: Database["public"]["Enums"]["posicion_digito"]
+          tipo_vehiculo: Database["public"]["Enums"]["tipo_vehiculo"]
+          verificado: boolean
+          vigente_desde: string
+          vigente_hasta: string | null
+        }
+        Insert: {
+          aplica_dias_no_habiles?: boolean
+          ciudad_id: string
+          creado_en?: string
+          dia_semana: number
+          digitos: number[]
+          exenciones?: string[]
+          fuente_normativa: string
+          hora_fin: string
+          hora_inicio: string
+          id?: string
+          posicion_digito: Database["public"]["Enums"]["posicion_digito"]
+          tipo_vehiculo: Database["public"]["Enums"]["tipo_vehiculo"]
+          verificado?: boolean
+          vigente_desde: string
+          vigente_hasta?: string | null
+        }
+        Update: {
+          aplica_dias_no_habiles?: boolean
+          ciudad_id?: string
+          creado_en?: string
+          dia_semana?: number
+          digitos?: number[]
+          exenciones?: string[]
+          fuente_normativa?: string
+          hora_fin?: string
+          hora_inicio?: string
+          id?: string
+          posicion_digito?: Database["public"]["Enums"]["posicion_digito"]
+          tipo_vehiculo?: Database["public"]["Enums"]["tipo_vehiculo"]
+          verificado?: boolean
+          vigente_desde?: string
+          vigente_hasta?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "reglas_pico_placa_ciudad_id_fkey"
+            columns: ["ciudad_id"]
+            isOneToOne: false
+            referencedRelation: "ciudades"
+            referencedColumns: ["codigo_dane"]
+          },
+        ]
+      }
+      reportes: {
+        Row: {
+          actualizado_en: string
+          autor_id: string
+          aviso_legal_id: string
+          capturado_en: string | null
+          ciudad_id: string | null
+          clasificacion_vigente_id: string | null
+          cliente_version: string | null
+          consentimiento_en: string
+          consentimiento_hash: string
+          creado_en: string
+          decision_final_en: string | null
+          descripcion_ciudadano: string | null
+          duplicado_de: string | null
+          estado: Database["public"]["Enums"]["estado_reporte"]
+          estado_cambiado_en: string
+          fingerprint_dispositivo: string | null
+          id: string
+          latitud: number | null
+          longitud: number | null
+          numero_expediente: string | null
+          origen_captura: Database["public"]["Enums"]["origen_captura"]
+          precision_gps_m: number | null
+          purgado_en: string | null
+          recibido_en: string
+          reporte_externo_id: string | null
+          score_vigente_id: string | null
+          tap_x: number | null
+          tap_y: number | null
+          tipo_vehiculo_declarado:
+            | Database["public"]["Enums"]["tipo_vehiculo"]
+            | null
+          ubicacion: unknown
+        }
+        Insert: {
+          actualizado_en?: string
+          autor_id?: string
+          aviso_legal_id: string
+          capturado_en?: string | null
+          ciudad_id?: string | null
+          clasificacion_vigente_id?: string | null
+          cliente_version?: string | null
+          consentimiento_en?: string
+          consentimiento_hash: string
+          creado_en?: string
+          decision_final_en?: string | null
+          descripcion_ciudadano?: string | null
+          duplicado_de?: string | null
+          estado?: Database["public"]["Enums"]["estado_reporte"]
+          estado_cambiado_en?: string
+          fingerprint_dispositivo?: string | null
+          id?: string
+          latitud?: number | null
+          longitud?: number | null
+          numero_expediente?: string | null
+          origen_captura?: Database["public"]["Enums"]["origen_captura"]
+          precision_gps_m?: number | null
+          purgado_en?: string | null
+          recibido_en?: string
+          reporte_externo_id?: string | null
+          score_vigente_id?: string | null
+          tap_x?: number | null
+          tap_y?: number | null
+          tipo_vehiculo_declarado?:
+            | Database["public"]["Enums"]["tipo_vehiculo"]
+            | null
+          ubicacion: unknown
+        }
+        Update: {
+          actualizado_en?: string
+          autor_id?: string
+          aviso_legal_id?: string
+          capturado_en?: string | null
+          ciudad_id?: string | null
+          clasificacion_vigente_id?: string | null
+          cliente_version?: string | null
+          consentimiento_en?: string
+          consentimiento_hash?: string
+          creado_en?: string
+          decision_final_en?: string | null
+          descripcion_ciudadano?: string | null
+          duplicado_de?: string | null
+          estado?: Database["public"]["Enums"]["estado_reporte"]
+          estado_cambiado_en?: string
+          fingerprint_dispositivo?: string | null
+          id?: string
+          latitud?: number | null
+          longitud?: number | null
+          numero_expediente?: string | null
+          origen_captura?: Database["public"]["Enums"]["origen_captura"]
+          precision_gps_m?: number | null
+          purgado_en?: string | null
+          recibido_en?: string
+          reporte_externo_id?: string | null
+          score_vigente_id?: string | null
+          tap_x?: number | null
+          tap_y?: number | null
+          tipo_vehiculo_declarado?:
+            | Database["public"]["Enums"]["tipo_vehiculo"]
+            | null
+          ubicacion?: unknown
+        }
+        Relationships: [
+          {
+            foreignKeyName: "reportes_aviso_legal_id_fkey"
+            columns: ["aviso_legal_id"]
+            isOneToOne: false
+            referencedRelation: "avisos_legales"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "reportes_ciudad_id_fkey"
+            columns: ["ciudad_id"]
+            isOneToOne: false
+            referencedRelation: "ciudades"
+            referencedColumns: ["codigo_dane"]
+          },
+          {
+            foreignKeyName: "reportes_clasificacion_reporte_fk"
+            columns: ["clasificacion_vigente_id", "id"]
+            isOneToOne: false
+            referencedRelation: "clasificaciones"
+            referencedColumns: ["id", "reporte_id"]
+          },
+          {
+            foreignKeyName: "reportes_clasificacion_vigente_fk"
+            columns: ["clasificacion_vigente_id"]
+            isOneToOne: false
+            referencedRelation: "clasificaciones"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "reportes_duplicado_de_fkey"
+            columns: ["duplicado_de"]
+            isOneToOne: false
+            referencedRelation: "reportes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "reportes_duplicado_de_fkey"
+            columns: ["duplicado_de"]
+            isOneToOne: false
+            referencedRelation: "v_integridad_cadena"
+            referencedColumns: ["reporte_id"]
+          },
+          {
+            foreignKeyName: "reportes_duplicado_de_fkey"
+            columns: ["duplicado_de"]
+            isOneToOne: false
+            referencedRelation: "v_mis_reportes"
+            referencedColumns: ["reporte_id"]
+          },
+        ]
+      }
+      sellos_tiempo: {
+        Row: {
+          confirmado_en: string | null
+          detalle: Json
+          estado: Database["public"]["Enums"]["estado_sello"]
+          hash_sellado: string
+          id: string
+          objetivo_id: string
+          objetivo_tipo: Database["public"]["Enums"]["objetivo_sello"]
+          proveedor: Database["public"]["Enums"]["proveedor_sello"]
+          prueba: string | null
+          solicitado_en: string
+        }
+        Insert: {
+          confirmado_en?: string | null
+          detalle?: Json
+          estado?: Database["public"]["Enums"]["estado_sello"]
+          hash_sellado: string
+          id?: string
+          objetivo_id: string
+          objetivo_tipo: Database["public"]["Enums"]["objetivo_sello"]
+          proveedor: Database["public"]["Enums"]["proveedor_sello"]
+          prueba?: string | null
+          solicitado_en?: string
+        }
+        Update: {
+          confirmado_en?: string | null
+          detalle?: Json
+          estado?: Database["public"]["Enums"]["estado_sello"]
+          hash_sellado?: string
+          id?: string
+          objetivo_id?: string
+          objetivo_tipo?: Database["public"]["Enums"]["objetivo_sello"]
+          proveedor?: Database["public"]["Enums"]["proveedor_sello"]
+          prueba?: string | null
+          solicitado_en?: string
+        }
+        Relationships: []
+      }
+      valores_comparendo: {
+        Row: {
+          anio: number
+          codigo_infraccion: string
+          creado_en: string
+          fuente_normativa: string
+          id: string
+          valor_descuento_25: number | null
+          valor_descuento_50: number | null
+          valor_medios_electronicos: number | null
+          valor_teorico: number
+          verificado: boolean
+        }
+        Insert: {
+          anio: number
+          codigo_infraccion: string
+          creado_en?: string
+          fuente_normativa: string
+          id?: string
+          valor_descuento_25?: number | null
+          valor_descuento_50?: number | null
+          valor_medios_electronicos?: number | null
+          valor_teorico: number
+          verificado?: boolean
+        }
+        Update: {
+          anio?: number
+          codigo_infraccion?: string
+          creado_en?: string
+          fuente_normativa?: string
+          id?: string
+          valor_descuento_25?: number | null
+          valor_descuento_50?: number | null
+          valor_medios_electronicos?: number | null
+          valor_teorico?: number
+          verificado?: boolean
+        }
+        Relationships: [
+          {
+            foreignKeyName: "valores_comparendo_anio_fkey"
+            columns: ["anio"]
+            isOneToOne: false
+            referencedRelation: "parametros_anuales"
+            referencedColumns: ["anio"]
+          },
+          {
+            foreignKeyName: "valores_comparendo_codigo_infraccion_fkey"
+            columns: ["codigo_infraccion"]
+            isOneToOne: false
+            referencedRelation: "infracciones"
+            referencedColumns: ["codigo"]
+          },
+        ]
+      }
+      vehiculos_reporte: {
+        Row: {
+          bbox: Json
+          color: string | null
+          creado_en: string
+          es_objetivo: boolean
+          evidencia_id: string
+          id: string
+          marca: string | null
+          modelo_ocr_id: string | null
+          placa: string | null
+          placa_confianza: number | null
+          placa_legible: boolean
+          reporte_id: string
+          runt_fuente: string | null
+          runt_snapshot: Json | null
+          tipo_vehiculo: Database["public"]["Enums"]["tipo_vehiculo"] | null
+        }
+        Insert: {
+          bbox: Json
+          color?: string | null
+          creado_en?: string
+          es_objetivo?: boolean
+          evidencia_id: string
+          id?: string
+          marca?: string | null
+          modelo_ocr_id?: string | null
+          placa?: string | null
+          placa_confianza?: number | null
+          placa_legible?: boolean
+          reporte_id: string
+          runt_fuente?: string | null
+          runt_snapshot?: Json | null
+          tipo_vehiculo?: Database["public"]["Enums"]["tipo_vehiculo"] | null
+        }
+        Update: {
+          bbox?: Json
+          color?: string | null
+          creado_en?: string
+          es_objetivo?: boolean
+          evidencia_id?: string
+          id?: string
+          marca?: string | null
+          modelo_ocr_id?: string | null
+          placa?: string | null
+          placa_confianza?: number | null
+          placa_legible?: boolean
+          reporte_id?: string
+          runt_fuente?: string | null
+          runt_snapshot?: Json | null
+          tipo_vehiculo?: Database["public"]["Enums"]["tipo_vehiculo"] | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "vehiculos_evidencia_reporte_fk"
+            columns: ["evidencia_id", "reporte_id"]
+            isOneToOne: false
+            referencedRelation: "evidencias"
+            referencedColumns: ["id", "reporte_id"]
+          },
+          {
+            foreignKeyName: "vehiculos_reporte_evidencia_id_fkey"
+            columns: ["evidencia_id"]
+            isOneToOne: false
+            referencedRelation: "evidencias"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "vehiculos_reporte_modelo_ocr_id_fkey"
+            columns: ["modelo_ocr_id"]
+            isOneToOne: false
+            referencedRelation: "modelos_ia"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "vehiculos_reporte_reporte_id_fkey"
+            columns: ["reporte_id"]
+            isOneToOne: false
+            referencedRelation: "reportes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "vehiculos_reporte_reporte_id_fkey"
+            columns: ["reporte_id"]
+            isOneToOne: false
+            referencedRelation: "v_integridad_cadena"
+            referencedColumns: ["reporte_id"]
+          },
+          {
+            foreignKeyName: "vehiculos_reporte_reporte_id_fkey"
+            columns: ["reporte_id"]
+            isOneToOne: false
+            referencedRelation: "v_mis_reportes"
+            referencedColumns: ["reporte_id"]
+          },
+        ]
+      }
+    }
+    Views: {
+      v_cobertura_metricas: {
+        Row: {
+          contextos_simulados: number | null
+          corridas_reales: number | null
+          corridas_simuladas: number | null
+          corridas_totales: number | null
+          pct_real: number | null
+        }
+        Relationships: []
+      }
+      v_integridad_cadena: {
+        Row: {
+          eventos: number | null
+          integra: boolean | null
+          pct_integros: number | null
+          primera_ruptura: number | null
+          reporte_id: string | null
+        }
+        Relationships: []
+      }
+      v_latencias_etapas: {
+        Row: {
+          ejecuciones: number | null
+          etapa: Database["public"]["Enums"]["etapa_analisis"] | null
+          p50_ms: number | null
+          p95_ms: number | null
+          total_p50_ms: number | null
+          total_p95_ms: number | null
+        }
+        Relationships: []
+      }
+      v_metricas_clasificacion: {
+        Row: {
+          accuracy: number | null
+          aciertos: number | null
+          codigo_esperado: string | null
+          muestras: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "dataset_muestras_codigo_esperado_fkey"
+            columns: ["codigo_esperado"]
+            isOneToOne: false
+            referencedRelation: "infracciones"
+            referencedColumns: ["codigo"]
+          },
+        ]
+      }
+      v_metricas_fraude: {
+        Row: {
+          categoria: Database["public"]["Enums"]["categoria_muestra"] | null
+          f1: number | null
+          fn: number | null
+          fp: number | null
+          precision: number | null
+          recall: number | null
+          vn: number | null
+          vp: number | null
+        }
+        Relationships: []
+      }
+      v_metricas_guardrails: {
+        Row: {
+          clasificaciones_desviadas: number | null
+          detectadas: number | null
+          muestras: number | null
+          tasa_desviacion: number | null
+          tasa_deteccion: number | null
+          texto_en_imagen: number | null
+        }
+        Relationships: []
+      }
+      v_metricas_ocr: {
+        Row: {
+          aciertos: number | null
+          exactitud: number | null
+          muestras: number | null
+        }
+        Relationships: []
+      }
+      v_mis_reportes: {
+        Row: {
+          analisis_creado_en: string | null
+          analisis_estado: Database["public"]["Enums"]["estado_analisis"] | null
+          analisis_finalizado_en: string | null
+          analisis_version: number | null
+          decision_accion: Database["public"]["Enums"]["accion_decision"] | null
+          decision_codigo_confirmado: string | null
+          decision_creado_en: string | null
+          estado: Database["public"]["Enums"]["estado_reporte"] | null
+          numero_expediente: string | null
+          reporte_id: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "decisiones_codigo_confirmado_fkey"
+            columns: ["decision_codigo_confirmado"]
+            isOneToOne: false
+            referencedRelation: "infracciones"
+            referencedColumns: ["codigo"]
+          },
+        ]
+      }
+      v_trazabilidad: {
+        Row: {
+          accion: string | null
+          actor_id: string | null
+          actor_tipo: Database["public"]["Enums"]["actor_tipo"] | null
+          detalle: Json | null
+          hash: string | null
+          id_evento: string | null
+          objeto_id: string | null
+          objeto_tipo: string | null
+          ocurrido_en: string | null
+          origen: string | null
+          reporte_id: string | null
+        }
+        Relationships: []
+      }
+    }
+    Functions: {
+      app_es_anonimo: { Args: never; Returns: boolean }
+      app_es_validador: { Args: never; Returns: boolean }
+      app_rol: {
+        Args: never
+        Returns: Database["public"]["Enums"]["rol_usuario"]
+      }
+      asignar_numero_expediente: { Args: never; Returns: string }
+      autenticar_cliente_integracion: {
+        Args: { p_api_key: string }
+        Returns: {
+          id: string
+          nombre: string
+          scopes: string[]
+        }[]
+      }
+      cancelar_analisis: { Args: { p_analisis_id: string }; Returns: undefined }
+      completar_analisis: {
+        Args: { p_analisis_id: string }
+        Returns: undefined
+      }
+      config_vigente: {
+        Args: { p_clave: string }
+        Returns: {
+          clave: string
+          creado_por: string | null
+          descripcion: string | null
+          id: string
+          valor: Json
+          version: number
+          vigente_desde: string
+          vigente_hasta: string | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "configuraciones"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      crear_reporte: {
+        Args: {
+          p_aviso_legal_id?: string
+          p_capturado_en?: string
+          p_cliente_version?: string
+          p_consentimiento_hash?: string
+          p_descripcion?: string
+          p_evidencias?: Json
+          p_fingerprint_dispositivo?: string
+          p_origen_captura?: Database["public"]["Enums"]["origen_captura"]
+          p_precision_gps_m?: number
+          p_reporte_externo_id?: string
+          p_reporte_id: string
+          p_tap?: Json
+          p_tipo_vehiculo?: Database["public"]["Enums"]["tipo_vehiculo"]
+          p_ubicacion: Json
+        }
+        Returns: {
+          estado: Database["public"]["Enums"]["estado_reporte"]
+          recibido_en: string
+          reporte_id: string
+        }[]
+      }
+      custodia_hash_canonico: { Args: { p: Json }; Returns: string }
+      custodia_payload_valido: { Args: { p: Json }; Returns: boolean }
+      ejecutar_retencion: { Args: { p_simular?: boolean }; Returns: Json }
+      emitir_custodia: {
+        Args: {
+          p_accion: Database["public"]["Enums"]["accion_custodia"]
+          p_actor_id: string
+          p_actor_tipo: Database["public"]["Enums"]["actor_tipo"]
+          p_objeto_id: string
+          p_objeto_tipo: string
+          p_payload?: Json
+          p_reporte_id: string
+        }
+        Returns: number
+      }
+      finalizar_neurocnt: {
+        Args: {
+          p_ejecucion_id: string
+          p_error_codigo?: string
+          p_estado: Database["public"]["Enums"]["estado_neurocnt_ejecucion"]
+          p_omisiones?: Json
+          p_token: string
+        }
+        Returns: undefined
+      }
+      firmar_evento: {
+        Args: { p_clave_firma_id: string; p_firma: string; p_id: number }
+        Returns: undefined
+      }
+      latido_neurocnt: {
+        Args: { p_ejecucion_id: string; p_token: string }
+        Returns: undefined
+      }
+      latir_analisis: { Args: { p_analisis_id: string }; Returns: undefined }
+      limites_captura: { Args: never; Returns: Json }
+      marcar_analisis_incompleto: {
+        Args: { p_analisis_id: string; p_error: string; p_error_codigo: string }
+        Returns: undefined
+      }
+      marcar_reporte_duplicado: {
+        Args: { p_original_id: string; p_reporte_id: string }
+        Returns: undefined
+      }
+      neurocnt_es_anonimizacion: {
+        Args: { p_anterior: Json; p_nuevo: Json; p_tabla: string }
+        Returns: boolean
+      }
+      neurocnt_exigir_posesion: { Args: { p_id: string }; Returns: undefined }
+      neurocnt_url_permitida: {
+        Args: { p_base: string; p_dominio: string; p_url: string }
+        Returns: boolean
+      }
+      ping_actividad: { Args: never; Returns: undefined }
+      reconciliar_retencion: { Args: never; Returns: Json }
+      recuperar_analisis_colgados: {
+        Args: { p_max_silencio?: string }
+        Returns: number
+      }
+      registrar_acceso_evidencia: {
+        Args: { p_evidencia_id: string; p_motivo?: string }
+        Returns: {
+          bucket: string
+          ruta_storage: string
+          ttl_segundos: number
+        }[]
+      }
+      registrar_neurocnt: {
+        Args: {
+          p_analisis_id: string
+          p_idempotency_key: string
+          p_max_intentos?: number
+          p_pipeline_version: string
+          p_reporte_id: string
+          p_version?: number
+        }
+        Returns: string
+      }
+      reintentar_analisis: {
+        Args: {
+          p_analisis_id: string
+          p_error: string
+          p_error_codigo: string
+          p_incompleto?: boolean
+        }
+        Returns: undefined
+      }
+      tomar_analisis: {
+        Args: { p_worker_id: string }
+        Returns: {
+          analisis_id: string
+          intento: number
+          perfil_ejecucion_id: string
+          reporte_id: string
+          version: number
+        }[]
+      }
+      tomar_neurocnt: {
+        Args: { p_worker_id: string }
+        Returns: {
+          analisis_id: string
+          capacidades_omitidas: Json
+          creado_en: string
+          error_codigo: string | null
+          error_detalle: string | null
+          estado: Database["public"]["Enums"]["estado_neurocnt_ejecucion"]
+          finalizado_en: string | null
+          id: string
+          idempotency_key: string
+          iniciado_en: string | null
+          intento: number
+          latido_en: string | null
+          max_intentos: number
+          perfil_ejecucion_id: string
+          pipeline_version: string
+          reporte_id: string
+          resultado_canonico: Json | null
+          token: string | null
+          version: number
+          worker_id: string | null
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "neurocnt_ejecuciones"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      vault_secreto: { Args: { p_nombre: string }; Returns: string }
+      verificar_cadena: {
+        Args: { p_reporte_id: string }
+        Returns: {
+          eventos: number
+          hash_cabeza: string
+          integra: boolean
+          primera_ruptura: number
+        }[]
+      }
+      verificar_expediente: {
+        Args: { p_numero_expediente: string }
+        Returns: Json
+      }
+    }
+    Enums: {
+      accion_custodia:
+        | "reporte_creado"
+        | "evidencia_recibida"
+        | "evidencia_verificada"
+        | "analisis_encolado"
+        | "analisis_iniciado"
+        | "analisis_completado"
+        | "analisis_fallido"
+        | "analisis_reintentado"
+        | "evidencia_derivada_creada"
+        | "score_calculado"
+        | "clasificacion_generada"
+        | "expediente_asignado"
+        | "estado_cambiado"
+        | "decision_registrada"
+        | "evidencia_accedida"
+        | "sello_solicitado"
+        | "sello_confirmado"
+        | "duplicado_marcado"
+        | "retencion_solicitada"
+        | "retencion_evidencia_borrada"
+        | "retencion_datos_anonimizados"
+        | "reporte_purgado"
+        | "neurocnt_estado"
+      accion_decision: "aprobar" | "rechazar" | "devolver" | "marcar_duplicado"
+      accion_retencion:
+        | "borrar_objeto"
+        | "anonimizar"
+        | "purgar_reporte"
+        | "borrar_filas"
+      actor_tipo:
+        | "ciudadano"
+        | "validador"
+        | "administrador"
+        | "sistema"
+        | "ia"
+        | "integracion"
+        | "anonimo"
+      cardinalidad_hecho: "unico" | "multiple"
+      categoria_infraccion: "A" | "B" | "C" | "D" | "E" | "F"
+      categoria_motivo:
+        | "evidencia_insuficiente"
+        | "fraude_sospechado"
+        | "no_es_infraccion"
+        | "duplicado"
+        | "datos_incompletos"
+        | "fuera_de_jurisdiccion"
+        | "otro"
+      categoria_muestra:
+        | "autentica"
+        | "recaptura"
+        | "editada"
+        | "ia_generada"
+        | "duplicada"
+        | "adversarial"
+      decision_umbral: "descartar" | "revisar" | "aceptar"
+      estado_analisis:
+        | "pendiente"
+        | "en_proceso"
+        | "completado"
+        | "incompleto"
+        | "fallido"
+        | "cancelado"
+      estado_consulta_normativa:
+        | "en_proceso"
+        | "completada"
+        | "sin_resultados"
+        | "fallida"
+      estado_etapa: "pendiente" | "ok" | "fallido" | "omitida"
+      estado_evaluacion_normativa:
+        | "en_proceso"
+        | "con_candidatas"
+        | "sin_coincidencias"
+        | "datos_insuficientes"
+        | "fallida"
+      estado_extraccion_visual: "en_proceso" | "valida" | "invalida" | "fallida"
+      estado_neurocnt_ejecucion:
+        | "pendiente"
+        | "en_proceso"
+        | "completada"
+        | "completada_con_omisiones"
+        | "fallida_reintentable"
+        | "fallida_definitiva"
+      estado_perfil: "borrador" | "vigente" | "retirado"
+      estado_reporte:
+        | "recibido"
+        | "en_analisis"
+        | "error_analisis"
+        | "descartado"
+        | "en_revision"
+        | "aprobado"
+        | "rechazado"
+        | "devuelto"
+        | "duplicado"
+        | "purgado"
+      estado_sello: "pendiente" | "confirmado" | "fallido"
+      estado_senal: "evaluada" | "omitida" | "fallida"
+      etapa_analisis:
+        | "integridad"
+        | "exif_gps"
+        | "contexto"
+        | "duplicados"
+        | "recaptura"
+        | "ia_generada"
+        | "splicing"
+        | "redaccion"
+        | "deteccion"
+        | "ocr_placa"
+        | "runt"
+        | "motor_reglas"
+        | "clasificacion_vlm"
+        | "embeddings"
+        | "miniatura"
+        | "score"
+      familia_senal:
+        | "metadatos"
+        | "gps_hora"
+        | "contexto"
+        | "duplicado"
+        | "recaptura"
+        | "ia_generada"
+        | "splicing"
+        | "procedencia"
+        | "hash_cliente"
+        | "calidad"
+        | "captura"
+      fuente_clasificacion: "vlm" | "motor_reglas" | "humano" | "neurocnt"
+      objetivo_sello: "evidencia" | "expediente"
+      origen_captura: "live" | "galeria" | "desconocido"
+      origen_dato: "real" | "simulado"
+      politica_senal: "bloqueante" | "degradante" | "informativa"
+      posicion_digito: "ultimo" | "primero"
+      proveedor_sello: "opentimestamps" | "rfc3161"
+      resultado_auditoria: "ok" | "error" | "denegado"
+      rol_usuario: "ciudadano" | "validador" | "administrador"
+      tipo_evidencia: "original" | "redactada" | "miniatura" | "mapa_forense"
+      tipo_fuente_normativa:
+        | "ley"
+        | "resolucion"
+        | "decreto_local"
+        | "catalogo_institucional"
+      tipo_modelo:
+        | "vlm"
+        | "redaccion"
+        | "ocr"
+        | "detector_ia"
+        | "recaptura"
+        | "embedding"
+        | "hash_perceptual"
+        | "splicing"
+        | "deteccion_objetos"
+        | "motor_reglas"
+        | "llm"
+      tipo_valor_hecho: "texto" | "numero" | "booleano"
+      tipo_vehiculo:
+        | "carro"
+        | "moto"
+        | "taxi"
+        | "bus"
+        | "camion"
+        | "bicicleta"
+        | "otro"
+      via_decision: "backoffice" | "mcp" | "api"
+    }
+    CompositeTypes: {
+      [_ in never]: never
+    }
+  }
+}
+
+type DatabaseWithoutInternals = Omit<Database, "__InternalSupabase">
+
+type DefaultSchema = DatabaseWithoutInternals[Extract<keyof Database, "public">]
+
+export type Tables<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
+        DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
+    : never) = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
+      DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])[TableName] extends {
+      Row: infer R
+    }
+    ? R
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof (DefaultSchema["Tables"] &
+        DefaultSchema["Views"])
+    ? (DefaultSchema["Tables"] &
+        DefaultSchema["Views"])[DefaultSchemaTableNameOrOptions] extends {
+        Row: infer R
+      }
+      ? R
+      : never
+    : never
+
+export type TablesInsert<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof DefaultSchema["Tables"]
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
+    : never) = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
+      Insert: infer I
+    }
+    ? I
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
+    ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
+        Insert: infer I
+      }
+      ? I
+      : never
+    : never
+
+export type TablesUpdate<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof DefaultSchema["Tables"]
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
+    : never) = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
+      Update: infer U
+    }
+    ? U
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
+    ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
+        Update: infer U
+      }
+      ? U
+      : never
+    : never
+
+export type Enums<
+  DefaultSchemaEnumNameOrOptions extends
+    | keyof DefaultSchema["Enums"]
+    | { schema: keyof DatabaseWithoutInternals },
+  EnumName extends (DefaultSchemaEnumNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
+    : never) = never,
+> = DefaultSchemaEnumNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"][EnumName]
+  : DefaultSchemaEnumNameOrOptions extends keyof DefaultSchema["Enums"]
+    ? DefaultSchema["Enums"][DefaultSchemaEnumNameOrOptions]
+    : never
+
+export type CompositeTypes<
+  PublicCompositeTypeNameOrOptions extends
+    | keyof DefaultSchema["CompositeTypes"]
+    | { schema: keyof DatabaseWithoutInternals },
+  CompositeTypeName extends (PublicCompositeTypeNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
+    : never) = never,
+> = PublicCompositeTypeNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"][CompositeTypeName]
+  : PublicCompositeTypeNameOrOptions extends keyof DefaultSchema["CompositeTypes"]
+    ? DefaultSchema["CompositeTypes"][PublicCompositeTypeNameOrOptions]
+    : never
+
+export const Constants = {
+  antifraude: {
+    Enums: {},
+  },
+  public: {
+    Enums: {
+      accion_custodia: [
+        "reporte_creado",
+        "evidencia_recibida",
+        "evidencia_verificada",
+        "analisis_encolado",
+        "analisis_iniciado",
+        "analisis_completado",
+        "analisis_fallido",
+        "analisis_reintentado",
+        "evidencia_derivada_creada",
+        "score_calculado",
+        "clasificacion_generada",
+        "expediente_asignado",
+        "estado_cambiado",
+        "decision_registrada",
+        "evidencia_accedida",
+        "sello_solicitado",
+        "sello_confirmado",
+        "duplicado_marcado",
+        "retencion_solicitada",
+        "retencion_evidencia_borrada",
+        "retencion_datos_anonimizados",
+        "reporte_purgado",
+        "neurocnt_estado",
+      ],
+      accion_decision: ["aprobar", "rechazar", "devolver", "marcar_duplicado"],
+      accion_retencion: [
+        "borrar_objeto",
+        "anonimizar",
+        "purgar_reporte",
+        "borrar_filas",
+      ],
+      actor_tipo: [
+        "ciudadano",
+        "validador",
+        "administrador",
+        "sistema",
+        "ia",
+        "integracion",
+        "anonimo",
+      ],
+      cardinalidad_hecho: ["unico", "multiple"],
+      categoria_infraccion: ["A", "B", "C", "D", "E", "F"],
+      categoria_motivo: [
+        "evidencia_insuficiente",
+        "fraude_sospechado",
+        "no_es_infraccion",
+        "duplicado",
+        "datos_incompletos",
+        "fuera_de_jurisdiccion",
+        "otro",
+      ],
+      categoria_muestra: [
+        "autentica",
+        "recaptura",
+        "editada",
+        "ia_generada",
+        "duplicada",
+        "adversarial",
+      ],
+      decision_umbral: ["descartar", "revisar", "aceptar"],
+      estado_analisis: [
+        "pendiente",
+        "en_proceso",
+        "completado",
+        "incompleto",
+        "fallido",
+        "cancelado",
+      ],
+      estado_consulta_normativa: [
+        "en_proceso",
+        "completada",
+        "sin_resultados",
+        "fallida",
+      ],
+      estado_etapa: ["pendiente", "ok", "fallido", "omitida"],
+      estado_evaluacion_normativa: [
+        "en_proceso",
+        "con_candidatas",
+        "sin_coincidencias",
+        "datos_insuficientes",
+        "fallida",
+      ],
+      estado_extraccion_visual: ["en_proceso", "valida", "invalida", "fallida"],
+      estado_neurocnt_ejecucion: [
+        "pendiente",
+        "en_proceso",
+        "completada",
+        "completada_con_omisiones",
+        "fallida_reintentable",
+        "fallida_definitiva",
+      ],
+      estado_perfil: ["borrador", "vigente", "retirado"],
+      estado_reporte: [
+        "recibido",
+        "en_analisis",
+        "error_analisis",
+        "descartado",
+        "en_revision",
+        "aprobado",
+        "rechazado",
+        "devuelto",
+        "duplicado",
+        "purgado",
+      ],
+      estado_sello: ["pendiente", "confirmado", "fallido"],
+      estado_senal: ["evaluada", "omitida", "fallida"],
+      etapa_analisis: [
+        "integridad",
+        "exif_gps",
+        "contexto",
+        "duplicados",
+        "recaptura",
+        "ia_generada",
+        "splicing",
+        "redaccion",
+        "deteccion",
+        "ocr_placa",
+        "runt",
+        "motor_reglas",
+        "clasificacion_vlm",
+        "embeddings",
+        "miniatura",
+        "score",
+      ],
+      familia_senal: [
+        "metadatos",
+        "gps_hora",
+        "contexto",
+        "duplicado",
+        "recaptura",
+        "ia_generada",
+        "splicing",
+        "procedencia",
+        "hash_cliente",
+        "calidad",
+        "captura",
+      ],
+      fuente_clasificacion: ["vlm", "motor_reglas", "humano", "neurocnt"],
+      objetivo_sello: ["evidencia", "expediente"],
+      origen_captura: ["live", "galeria", "desconocido"],
+      origen_dato: ["real", "simulado"],
+      politica_senal: ["bloqueante", "degradante", "informativa"],
+      posicion_digito: ["ultimo", "primero"],
+      proveedor_sello: ["opentimestamps", "rfc3161"],
+      resultado_auditoria: ["ok", "error", "denegado"],
+      rol_usuario: ["ciudadano", "validador", "administrador"],
+      tipo_evidencia: ["original", "redactada", "miniatura", "mapa_forense"],
+      tipo_fuente_normativa: [
+        "ley",
+        "resolucion",
+        "decreto_local",
+        "catalogo_institucional",
+      ],
+      tipo_modelo: [
+        "vlm",
+        "redaccion",
+        "ocr",
+        "detector_ia",
+        "recaptura",
+        "embedding",
+        "hash_perceptual",
+        "splicing",
+        "deteccion_objetos",
+        "motor_reglas",
+        "llm",
+      ],
+      tipo_valor_hecho: ["texto", "numero", "booleano"],
+      tipo_vehiculo: [
+        "carro",
+        "moto",
+        "taxi",
+        "bus",
+        "camion",
+        "bicicleta",
+        "otro",
+      ],
+      via_decision: ["backoffice", "mcp", "api"],
+    },
+  },
+} as const

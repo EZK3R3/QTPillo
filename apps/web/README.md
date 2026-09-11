@@ -1,26 +1,24 @@
-# apps/web — PWA de captura + backoffice de validación
+# apps/web — PWA de captura, backoffice de validación y verificación pública
 
-**Estado**: carpeta reservada. El código llega en un change SDD posterior (`reto1-pwa-captura`, `reto1-backoffice`).
-Framework por decidir en ese change: React/Next.js o SvelteKit + shadcn/ui (roadmap §4.5). Una sola app con
-*route groups* (`/reportar`, `/mis-reportes`, `/backoffice`, `/verificar/:expediente`); si hace falta, se divide en
-`apps/pwa` + `apps/backoffice` (mover un route group en pnpm es barato).
+**Estado**: contrato definido; código pendiente. Framework por decidir en su change (Next.js o SvelteKit + shadcn/ui). Una sola aplicación con *route groups*: `/reportar`, `/mis-reportes`, `/backoffice`, `/verificar/:expediente`. Dueño: `QTPILLO-WEB-EXPERT`. Diseño: [`docs/arquitectura/diseno-marca.md`](../../docs/arquitectura/diseno-marca.md).
 
-## Propósito
+## Estructura base
 
-| Área | Qué hace |
-|---|---|
-| PWA ciudadana | Captura **solo en vivo** (`getUserMedia`, sin galería), geolocalización, aviso legal Ley 1581/2012 con registro de aceptación, *tap* sobre el vehículo objetivo, hash SHA-256 en el cliente (WebCrypto), cola offline en service worker (tolerancia a fallos), pantalla "mis reportes" con estado en tiempo real |
-| Backoffice | Validador/administrador: bandeja por estado, score card explicable (contribución por señal), overlays dibujados en el cliente desde `evidencias.detecciones` (no se almacena imagen anotada), clasificación propuesta (VLM / motor de reglas) y **aprobación/rechazo humano obligatorio** con motivo |
-| Verificación pública | `/verificar/:expediente` (QR "modo evaluador"): muestra hashes, cadena y sellos; nunca PII |
+`src/funcionalidades/` contiene las reservas de captura, seguimiento, backoffice y verificación; `src/compartido/` reserva UI y clientes. `tests/` describe la aceptación futura. No hay router, framework, componentes ni aplicación arrancable. Véase el [mapa de componentes](../../docs/arquitectura/estructura-componentes.md).
 
-## Contrato esperado
+## Tres superficies
 
-- **Consume**: Supabase Auth (anónima con upgrade opcional a email; roles ciudadano/validador/administrador vía RLS), PostgREST sobre `public` (lectura del autor y del backoffice), Supabase Storage (subida **directa** al bucket de originales con el JWT del usuario: política INSERT-only, carpeta = `auth.uid()`), Realtime sobre `reportes.estado`, y `services/api` para el ingest write-first y las URLs firmadas de evidencias.
-- **Produce**: un reporte con 1..3 evidencias originales de ≤ 1,5 MB / ≤ 2 MP (el límite de Storage es 1 GB), el hash cliente por evidencia, el consentimiento (aviso_id + hash + ts servidor) y el punto del *tap*.
-- **Tipos**: `packages/contracts/generated/database.types.ts` (`pnpm db:types`) + tipos TS generados de los JSON Schema compartidos.
+| superficie | qué hace | lee | escribe |
+|---|---|---|---|
+| PWA ciudadana | Captura **solo en vivo** (`getUserMedia`, sin galería), geolocalización, aviso legal (Ley 1581/2012) con hash del texto aceptado, *tap* sobre el vehículo objetivo, SHA-256 en el cliente (WebCrypto), huella no identificativa del dispositivo, cola offline en el service worker, «mis reportes» con estado en vivo | `avisos_legales` vigente, `config_vigente('limites_captura')`, `v_mis_reportes` (10 columnas, **sin score**), Realtime sobre `reportes` | Storage `evidencias-originales/<uid>/<reporte_id>/…` con el JWT del usuario; después `POST /v1/reportes` |
+| Backoffice | Bandeja por estado, expediente con score card explicable (`score_card.v3`: por evidencia y agregado, señales con estado y confianza, vetos, `revision_sugerida`), overlays dibujados en el cliente desde `evidencias.detecciones`, propuesta de código (VLM y motor de reglas), decisión humana con motivo; administración de catálogos y **perfiles de ejecución** (publicar un perfil = fila nueva + vigencia) | `public.*` y `antifraude.*` según RLS de validador/administrador, `v_trazabilidad`, `v_metricas_*`, `antifraude.v_calibracion_vigente` | `decisiones` (INSERT), `perfiles.rol` (administrador), catálogos, `configuraciones` y `antifraude.perfiles_ejecucion` (administrador) |
+| Verificación pública | `/verificar/:expediente` con QR: hashes, cadena, sellos, firma | `GET /v1/verificar/{expediente}` | — |
 
 ## Reglas que ya aplican
 
-- Nunca `service_role` ni secretos en el cliente; solo la clave anon/publishable.
-- La imagen se sube antes de cualquier procesamiento (write-first). Si falla la red, la cola offline reintenta.
-- Los overlays se dibujan desde `detecciones` JSONB; el backoffice no descarga la imagen original sin registrar el acceso (URL firmada emitida por la API → evento `evidencia_accedida` en la cadena).
+- Nunca `service_role` ni secretos en el cliente; solo la clave anon/publishable. La seguridad la da la RLS.
+- El `reporte_id` lo genera el cliente (uuid v4) antes de subir: es lo que permite la cola offline y la ruta `<uid>/<reporte_id>/`.
+- La imagen se sube **antes** de cualquier procesamiento (write-first); si falla la red, la cola offline reintenta.
+- El ciudadano nunca ve el score ni sus señales (evitaría calibrar falsificaciones por ensayo y error); su retroalimentación es el estado.
+- El backoffice no descarga originales sin pasar por la API (URL firmada → evento `evidencia_accedida`).
+- Tipos: `packages/contracts/generated/database.types.ts` (`pnpm db:types`, esquemas `public` y `antifraude`) y los TS generados de los JSON Schema.

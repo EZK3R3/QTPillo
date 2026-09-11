@@ -2,9 +2,10 @@
 -- QTPillo · seed de DEMO — SOLO LOCAL
 -- =============================================================================
 -- Este archivo se ejecuta en `supabase db reset` y NUNCA con `db push`.
--- Los catálogos normativos NO viven aquí: viven en las migraciones de datos de los
--- lotes 10 a 13, porque tienen que llegar al remoto con `db push` y `--include-seed`
--- no es para producción.
+-- Los catálogos normativos, el catálogo de señales, las configuraciones y el perfil
+-- de ejecución NO viven aquí: viven en las migraciones de datos de los lotes 19 a 24,
+-- porque tienen que llegar al remoto con `db push` y `--include-seed` no es para
+-- producción.
 --
 -- Contenido: 3 usuarios de desarrollo y 1 reporte demo con su evidencia y su cadena.
 -- Las contraseñas son de DESARROLLO y solo existen en la base local.
@@ -75,13 +76,13 @@ begin
   insert into public.reportes (
     id, autor_id, ubicacion, precision_gps_m, capturado_en,
     tipo_vehiculo_declarado, descripcion_ciudadano,
-    aviso_legal_id, consentimiento_hash, cliente_version)
+    aviso_legal_id, consentimiento_hash, cliente_version, origen_captura)
   values (
     v_reporte, v_ciudadano,
     extensions.st_setsrid(extensions.st_makepoint(-75.5812, 6.2442), 4326)::extensions.geography,
     8.0, now() - interval '5 minutes',
     'carro', 'Vehículo estacionado sobre el andén frente al parque.',
-    v_aviso, v_sha, 'seed-demo/1.0');
+    v_aviso, v_sha, 'seed-demo/1.0', 'live');
 
   perform public.emitir_custodia(
     v_reporte, 'reporte_creado', 'sistema', null, 'reporte', v_reporte,
@@ -100,8 +101,9 @@ begin
     v_reporte, 'evidencia_recibida', 'sistema', null, 'evidencia', v_evid,
     jsonb_build_object('orden', 1, 'sha256', repeat('a1b2c3d4', 8), 'origen', 'seed_demo'));
 
-  -- El análisis v1 y su mensaje en la cola nacen en la misma transacción, igual que
-  -- en producción: el trigger encolar_analisis se dispara solo.
+  -- El análisis v1 nace pendiente en la misma transacción, igual que en producción:
+  -- la corrida ES el mensaje de la cola. El trigger encolar_analisis le fija el perfil
+  -- de ejecución vigente (sembrado en el lote 24) y emite analisis_encolado.
   insert into public.analisis (reporte_id, version) values (v_reporte, 1);
 
   raise notice 'QTPillo seed: reporte demo % creado con 1 evidencia y su cadena', v_reporte;

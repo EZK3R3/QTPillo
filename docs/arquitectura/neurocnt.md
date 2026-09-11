@@ -1,0 +1,196 @@
+# NeuroCNT — clasificación visual y normativa fundamentada
+
+Referencia única de desarrollo de la capacidad NeuroCNT. Define comportamiento, contratos, persistencia, seguridad y aceptación. La base relacional se implementa mediante migraciones correctivas de `supabase/migrations/`; el inventario global permanece en [modelo-datos.md](modelo-datos.md). No define endpoints, pantallas ni decisiones administrativas.
+
+## 1. Propósito y fronteras
+
+NeuroCNT produce cero, una o varias candidatas CNT trazables. El VLM observa hechos; un LLM distinto lógicamente relaciona esos hechos con contexto y fragmentos institucionales recuperados. Ninguna de las dos llamadas aprueba, sanciona ni sustituye al validador humano.
+
+| Componente | Responsabilidad |
+|---|---|
+| Orquestación QTPillo | Crear análisis y trabajo, conservar datos canónicos y decidir cuándo avanza el proceso transversal |
+| `services/worker` | Ejecutar NeuroCNT, poseer el trabajo, obtener datos/archivos, llamar proveedores y persistir por fases |
+| `packages/clasificador` | Núcleo NeuroCNT: preparar/validar entradas y resultados con proveedores inyectados; sin SQL, credenciales o transporte de cola |
+| VLM | Hechos visuales tipados y soportes; sin código, literal ni explicación jurídica |
+| `ConsultaNormativaWeb` | Acceso institucional controlado, saneamiento y fragmentos verificables |
+| LLM | Candidatas sustentadas en los hechos y fragmentos efectivamente entregados |
+| Validadores y PostgreSQL | Schemas, tipos, referencias, estados, permisos e integridad; no infieren una infracción |
+| Persona validadora | Decisión administrativa mediante el flujo existente de `decisiones` |
+
+NeuroCNT es el nombre de la capacidad. Mantiene el paquete `qtpillo_clasificador` y los adaptadores en el worker existente; no introduce un repositorio, broker ni API propios.
+
+## 2. Flujo y transacciones
+
+```mermaid
+flowchart TD
+  A[Trabajo mínimo QTPillo] --> B[Ejecución idempotente y posesión]
+  B --> C[Derivadas procesables y contexto canónico]
+  C --> D[VLM: hechos visuales]
+  D --> E[Hechos y regiones validados]
+  E --> F[Consulta normativa web permitida]
+  F --> G[Fragmentos congelados y hash]
+  G --> H[LLM: evaluación normativa]
+  H --> I{Resultado válido}
+  I --> J[Cero o varias candidatas y soportes]
+  I --> K[Fallo u omisión trazable]
+  J --> L[Cierre de ejecución]
+  K --> L
+  L --> M[Orquestación y posterior validación humana]
+```
+
+1. Registrar el trabajo por `analisis_id`, `reporte_id`, `pipeline_version` e `idempotency_key`. Reutilizar la clave solo para la misma identidad; cambiar el contenido bajo una clave existente es error.
+2. Reclamar la ejecución con la operación de cola y conservar el token del intento. La configuración corresponde al análisis fijado, nunca a una lectura posterior de «lo último».
+3. Cargar filas canónicas y comprobar derivadas, disponibilidad y capacidades. Un objeto purgado, inexistente o corrupto no puede llegar al VLM.
+4. Confirmar la invocación visual y su manifiesto de entrada antes de llamar al proveedor. Registrar todas las imágenes, incluso si no producen hechos.
+5. En una transacción, validar/persistir hechos y regiones, conservar respuesta canónica y cerrar extracción. Una respuesta inválida no se convierte en hechos: se registra el diagnóstico seguro.
+6. Registrar cada consulta antes de la red. Persistir fragmentos saneados, hash y cierre de la consulta en una transacción.
+7. Confirmar la evaluación, snapshot de contexto y relaciones de entrada antes del LLM. Entregar **todos** los fragmentos de cada consulta cerrada vinculada, ordenados por `orden`; no recortar un subconjunto sin cambiar el contrato.
+8. En una transacción, insertar candidatas, hechos citados y fragmentos citados, guardar respuesta y cerrar evaluación. Las restricciones diferidas comprueban el conjunto completo al confirmar.
+9. Cerrar ejecución cuando las fases iniciadas tengan un desenlace. La orquestación transversal completa el análisis; NeuroCNT no escribe estados administrativos del reporte.
+
+**Frontera de atomicidad:** confirmar cada fase permite reanudar sin perder una extracción o consulta correcta. Cada respuesta y sus filas normalizadas se confirman juntas. No mantener una transacción abierta durante llamadas de red. Un error revierte únicamente la fase no confirmada; los resultados confirmados no se reescriben.
+
+La idempotencia identifica el trabajo y sus pasos lógicos. El worker asigna un `paso_clave` estable por operación y reutiliza el resultado cerrado correcto al reintentar; cambiar esa clave para repetir el mismo trabajo rompe el contrato del adaptador. No garantiza exactamente una invocación a un proveedor externo: una caída entre recibir la respuesta y confirmarla puede obligar a repetirla. Registrar nuevas invocaciones, consumo y motivo; nunca inventar una respuesta para completar la traza.
+
+| Operación de persistencia | Contrato |
+|---|---|
+| `registrar_neurocnt` | Análisis en proceso, reporte y pipeline fijados; clave idempotente, versión y presupuesto de intentos |
+| `tomar_neurocnt` | Reclama un trabajo con `SKIP LOCKED`, rota token e incrementa intento; recupera posesiones vencidas |
+| `latido_neurocnt` | Renueva la posesión del token vigente antes de vencer los diez minutos |
+| Escritura de fase | `SET LOCAL qtpillo.neurocnt_token` dentro de la transacción; IDs de paso estables; cierre junto a hijos |
+| `finalizar_neurocnt` | Estado terminal del intento, motivo de error u omisiones explícitas; construye respuesta desde las filas persistidas |
+| `completar_analisis` | Cierre transversal existente; los subtrabajos registrados deben haber terminado satisfactoriamente |
+
+El presupuesto predeterminado es tres intentos y admite entre uno y diez. No hay broker externo. El runtime controla la espera y el presupuesto de proveedores entre intentos; el lease es una protección de posesión, no una política de backoff de red.
+
+## 3. Evidencia y ejecución parcial
+
+Una imagen procesable tiene fila canónica del reporte, objeto disponible, tipo/formato/tamaño permitido y una derivación de minimización identificable cuyo procesamiento concluyó. El VLM recibe la derivada redactada; el original no sale del worker. El acceso a Storage se registra antes de descargar o firmar la URL temporal; esa URL y los bytes no se persisten en los snapshots.
+
+| Capacidad | Imagen | OCR | Contexto | Fuente normativa |
+|---|---|---|---|---|
+| Hechos generales | Requerida | Opcional | Opcional | No aplica a observar |
+| Casco | Requerida | No requerido | Normalmente opcional | Obligatoria para candidata |
+| Estacionamiento | Requerida | No requerido | Depende de conducta | Obligatoria para candidata |
+| Bloqueo de calzada | Requerida | No requerido | Opcional | Obligatoria para candidata |
+| Restricción por placa | Vehículo observable | Requerido | Ciudad, fecha y hora | Obligatoria, vigente y territorialmente aplicable |
+
+Sin OCR se siguen evaluando capacidades independientes. La omisión conserva capacidad y código de motivo. Sin imágenes procesables o sin soporte suficiente, se cierra sin candidata; no se fuerza una clasificación negativa ni se completan datos por inferencia libre.
+
+Los datos estructurados de pico y placa pueden aportar contexto y comprobar prerrequisitos. El camino nuevo no crea una candidata exclusivamente por una regla determinística: exige evaluación fundamentada y fuentes citadas. `vlm` y `motor_reglas` se conservan como formatos compatibles de filas existentes, no como instrucciones para implementar el nuevo VLM.
+
+## 4. Contratos y reproducibilidad
+
+Los archivos `packages/contracts/schemas/neurocnt_*.v1.json` son los contratos ejecutables. Cada `schema_version` identifica exactamente su contrato publicado. IDs de modelo, versión de prompt y pipeline deben resolver artefactos de despliegue inmutables; un nombre arbitrario sin el artefacto correspondiente no reproduce una llamada.
+
+Antes de inferencia real, registrar el modelo normativo de tipo `llm`, su prompt y versión verificables, y habilitar las fuentes institucionales y códigos aplicables. Los modelos sintéticos de pruebas no son configuración de producción. La migración no elige un proveedor ni da por verificado un texto jurídico.
+
+| Contrato lógico | Productor → consumidor | Contenido / persistencia |
+|---|---|---|
+| TrabajoNeuroCNT | QTPillo → worker | IDs, versión de pipeline y clave idempotente; no duplica imágenes/contexto |
+| SolicitudVisual | Worker → VLM | Manifiesto seguro de imágenes y versión de catálogo/prompt/schema; imágenes por transporte, fuera de BD |
+| HechosVisuales | VLM → worker | Clave, valor o indeterminado, confianza, regiones y descripción limitada; sin CNT |
+| CasoClasificacion | Orquestación interna | IDs y contexto minimizado, vehículo y capacidades; OCR procede de datos canónicos |
+| SolicitudConsultaNormativa | Worker → herramienta | Hechos, fecha, jurisdicción y alcance habilitado; sin placa, imágenes ni datos personales |
+| ResultadoConsultaNormativa | Herramienta → worker | Consultas y fragmentos con orden, URL final, fecha y hash |
+| SolicitudEvaluacionNormativa | Worker → LLM | Hechos, contexto minimizado, catálogo CNT habilitado y todos los fragmentos vinculados |
+| ResultadoNormativo | LLM → worker | Estado, candidatas, referencias exactas, explicación, omisiones e incertidumbres |
+| NeuroCNTCompletado | Worker → QTPillo | IDs persistidos, desenlace y capacidades omitidas |
+| ErrorNeuroCNT | Worker → QTPillo | Código, etapa, reintentabilidad y mensaje seguro; nunca respuesta cruda sin sanear |
+
+Los manifiestos de invocación conservan la entrada permitida completa incluso si no se producen hechos o candidatas. Se registran todas las imágenes del VLM y todos los hechos/consultas del LLM; las relaciones de candidata guardan únicamente lo citado. Un resultado recuperado pero no entregado no se puede citar.
+
+El contexto entregado se minimiza: ciudad y fecha/hora necesarias, referencias a vehículo y dato derivado de restricción cuando corresponda. La placa completa, GPS preciso y descripción ciudadana no se copian a snapshots ni búsquedas web. Si una futura capacidad exige otro dato, cambiar el contrato y su política de retención antes de enviarlo.
+
+## 5. Modelo relacional
+
+Todas las tablas NeuroCNT viven en `public`; referencian `reportes`, `analisis`, `evidencias`, `modelos_ia` y los catálogos CNT existentes. No duplican el expediente ni el score anti-fraude.
+
+| Tabla | Identidad / significado |
+|---|---|
+| `neurocnt_ejecuciones` | Ejecución por análisis/versión; clave idempotente única, pipeline fijado, intentos y posesión |
+| `extracciones_visuales` | Invocación VLM, manifiesto, modelo/prompt/schema, respuesta y consumo |
+| `extraccion_evidencias` | Todas las imágenes entregadas, en orden, aunque no produzcan hechos |
+| `hechos_catalogo` | Clave y versión; tipo, valores permitidos, cardinalidad y obligación de soporte |
+| `hechos_visuales` | Hecho tipado de una extracción; referencia exacta a la versión del catálogo |
+| `hechos_evidencias` | Región de soporte de un hecho en una imagen entregada |
+| `fuentes_normativas` | Fuente institucional permitida; dominio/ruta, ámbito y vigencia conocidos, activación/verificación |
+| `consultas_normativas` | Una consulta a una fuente, su entrada segura y desenlace |
+| `consulta_resultados` | Fragmento exacto por consulta/orden, URL final, recuperación y hash |
+| `evaluaciones_normativas` | Invocación LLM, contexto de entrada, modelo/prompt/schema, respuesta y consumo |
+| `evaluacion_hechos` | Todos los hechos entregados al evaluador |
+| `evaluacion_consultas` | Todas las consultas cerradas cuyos fragmentos completos recibió el evaluador |
+| `clasificacion_hechos` | Subconjunto de hechos citado por una candidata |
+| `clasificacion_soportes_normativos` | Fragmentos exactos citados, por consulta y orden |
+
+`clasificaciones` conserva una fila por candidata. Solo `fuente='neurocnt'` exige `neurocnt_ejecucion_id`, `evaluacion_normativa_id` y `metodo='llm_fundamentado'`; las clasificaciones humanas siguen su contrato existente. La unicidad por evaluación/código/literal considera iguales los literales nulos. Modelo, prompt y pertenencia al análisis/reporte se contrastan con la evaluación.
+
+### Invariantes de percepción
+
+- Hecho determinado: exactamente un `valor_texto`, `valor_numero` o `valor_booleano`, del tipo y dominio de su catálogo. Indeterminado: todos nulos.
+- Confianza perceptiva en 0..1; no expresa confianza jurídica.
+- Cardinalidad única se verifica por extracción/clave; hechos múltiples conservan orden e identidad.
+- Soporte visual pertenece a una imagen de la extracción y al reporte. Caja `x,y,ancho,alto` normalizada, con tamaño positivo y sin exceder bordes.
+- Extracción válida sin hechos es un resultado posible; entrada queda registrada. Extracción inválida/fallida no produce hechos normalizados.
+
+### Invariantes normativas
+
+- Candidata solo desde evaluación `con_candidatas`, con hechos y fragmentos citados existentes y entregados.
+- `sin_coincidencias`, `datos_insuficientes` y `fallida` no contienen candidatas.
+- Código/literal deben pertenecer al catálogo habilitado entregado; la FK de existencia es necesaria, pero no sustituye ese alcance de entrada.
+- Cada fragmento citado identifica `(consulta_id, resultado_orden)` y su consulta pertenece a la misma ejecución/evaluación.
+- Consulta `completada` tiene fragmentos; `sin_resultados` no los tiene. El hash lo calcula PostgreSQL sobre el snapshot, no se acepta una huella arbitraria.
+- Invocaciones cerradas congelan sus relaciones de entrada y salida. Cambiar catálogo o fuente no reinterpreta una llamada ya realizada.
+
+## 6. Consulta institucional y seguridad de red
+
+No hay navegación libre del LLM. La herramienta consulta solo fuentes activas y verificadas; registra una fila por fuente. Se valida jurisdicción y fecha aplicable cuando se conocen. Una recuperación no determina automáticamente la vigencia jurídica del texto.
+
+La BD contrasta HTTPS, host y ruta autorizados de URL solicitada/final. Los parámetros sensibles, credenciales embebidas y URLs temporales no pertenecen a la persistencia. La definición de fuente utilizada queda estable; desactivarla bloquea nuevas consultas, no borra evidencia histórica.
+
+El adaptador HTTP debe además resolver y validar todas las direcciones A/AAAA, bloquear redes privadas/loopback/link-local y acceso a metadatos, mantener la conexión ligada al destino validado, limitar tiempo/tamaño y desactivar redirecciones automáticas. Cada redirección autorizada se revalida. Una expresión regular SQL de URL **no** constituye protección SSRF completa. Referencia técnica: [OWASP SSRF Prevention](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html).
+
+Scripts, navegación e instrucciones de la página no se convierten en instrucciones de sistema. Se sanea antes de guardar y enviar; `fragmento_snapshot` es exactamente ese texto entregable, no la página HTML cruda. Ranking de recuperación no equivale a confianza normativa.
+
+No se habilitan fuentes legales ficticias en los seeds. El administrador debe registrar y verificar las fuentes reales del alcance antes de una clasificación real. La ausencia de fuentes verificadas se trata como limitación explícita, no se evita ampliando la lista a Internet.
+
+## 7. Estados, fallos y conservación
+
+Ejecución: `pendiente → en_proceso → completada | completada_con_omisiones | fallida_reintentable | fallida_definitiva`. Los intentos tienen límite y posesión verificable; un token vencido o sustituido no autoriza nuevas escrituras.
+
+Las invocaciones tienen estados separados: extracción `en_proceso/valida/invalida/fallida`; consulta `en_proceso/completada/sin_resultados/fallida`; evaluación `en_proceso/con_candidatas/sin_coincidencias/datos_insuficientes/fallida`. Un estado terminal exige datos de cierre coherentes. Los timestamps de hechos operativos los asigna la base.
+
+| Fallo | Tratamiento |
+|---|---|
+| Proveedor o fuente transitoriamente indisponible | Registrar fallo seguro y reintentar con límite/backoff de ejecución |
+| JSON inválido | Rechazar; no normalizar ni persistir como resultado válido |
+| Imagen ausente/purgada/corrupta | Omitir la capacidad o terminar sin clasificación |
+| OCR/contexto opcional ausente | Continuar capacidades independientes y registrar omisiones |
+| Fuente/URL no permitida | Bloquear antes de entrega al LLM |
+| Cita ajena/inexistente | Rechazar candidata y conservar diagnóstico |
+| Caída tras fase confirmada | Reusar fase cerrada, nueva llamada si la respuesta anterior no llegó a confirmarse |
+
+Las respuestas son snapshots inmutables durante su conservación. La retención del expediente tiene una excepción controlada para anonimizar contenido identificable manteniendo IDs, hashes y relaciones; no se declara reproducción textual después de purgarlo. La purga de un objeto Storage no elimina la fila de evidencia ni rompe sus referencias.
+
+Los enlaces, hashes y resúmenes seguros permiten auditar una llamada; no se almacena chain-of-thought. Limitar un string o prohibir una clave JSON no detecta toda PII posible: los adaptadores deben sanear y minimizar también el contenido.
+
+## 8. Permisos y comprobación
+
+Worker escribe resultados mediante operaciones autorizadas, catálogos los administra el rol humano autorizado. Ciudadanos y `anon` no leen prompts, hechos internos, consultas ni trazas. Lecturas internas de validador/administrador/API siguen RLS y grants explícitos; no se usa `service_role` contra tablas.
+
+El padre abierto y su manifiesto se confirman antes de la llamada externa. La respuesta, sus hijos y el cierre se confirman en una misma transacción; las condiciones de conjunto se verifican al final mediante restricciones diferidas. Esta elección evita relajar la inmutabilidad para aceptar hijos después de un cierre ya confirmado. Referencia: [PostgreSQL 17, constraint triggers](https://www.postgresql.org/docs/17/sql-createtrigger.html).
+
+La verificación del modelo debe incluir: clave idempotente y colisiones; pertenencia cruzada; estado/reintentos/token vencido; catálogo tipado/versionado; cajas; cero hechos; fuente deshabilitada y URLs engañosas; hash calculado; consultas vacías; candidata sin citas; cita no entregada; literal nulo duplicado; cierre incompleto; append tras cierre; humano compatible; roles de lectura/escritura; purga y conservación de hashes. Los tests se ejecutan con roles reales, no solo como propietario.
+
+## 9. Orden de implementación del runtime
+
+1. Adaptadores de repositorio para el trabajo, llamadas y cierre por fases; prueba con dos consumidores y recuperación de proceso muerto.
+2. VLM con catálogo y salida visual estricta; fixtures de ausencia/indeterminado y múltiples imágenes.
+3. Herramienta normativa con allowlist, DNS/redirecciones, límites, saneamiento y fuente verificada.
+4. LLM fundamentado, entradas congeladas, validación de referencias y cero/múltiples candidatas.
+5. Integración con worker transversal: derivadas listas, capacidades omitidas, estado/custodia y retención.
+6. Pruebas de extremo a extremo con proveedores simulados; después con fuentes/modelos reales y métricas de costo, latencia y exactitud.
+
+Los schemas, migraciones y fixtures constituyen la base de desarrollo, no un worker ejecutable. El gate real de Supabase y las pruebas de red/inferencia deben completarse antes de desplegar. Estado ejecutado: [verificacion-base.md](../verificacion-base.md).
+
+La vista histórica `v_metricas_guardrails` mide la fuente `vlm`. Las evaluaciones del runtime NeuroCNT deben medir extracción, fundamentación, abstención y resistencia a inyección sobre sus llamadas y candidatas; no interpretar esa vista histórica como cobertura de la capacidad nueva.
