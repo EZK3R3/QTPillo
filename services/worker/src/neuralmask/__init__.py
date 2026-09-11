@@ -68,8 +68,11 @@ except ImportError:  # Sin deteccion local no hay inferencia real.
 try:
     from .ocr_placas import (
         ampliar_bbox_con_margen,
+        codificar_crop_jpeg,
         config_ocr_default,
+        consumidor_ocr_cloud_default,
         encolar_reintento_ocr,
+        es_fallo_permanente,
         extraer_crop_desde_derivada,
         interpretar_respuesta_cloud,
         leer_placa_objetivo,
@@ -80,8 +83,11 @@ try:
     )
 except ImportError:  # Sin ocr_placas no hay lectura Cloud (opt-in).
     ampliar_bbox_con_margen = None  # type: ignore
+    codificar_crop_jpeg = None  # type: ignore
     config_ocr_default = None  # type: ignore
+    consumidor_ocr_cloud_default = None  # type: ignore
     encolar_reintento_ocr = None  # type: ignore
+    es_fallo_permanente = None  # type: ignore
     extraer_crop_desde_derivada = None  # type: ignore
     interpretar_respuesta_cloud = None  # type: ignore
     leer_placa_objetivo = None  # type: ignore
@@ -100,13 +106,16 @@ __all__ = [
     "DetectorRostrosPlacas",
     "afirmar_capacidad",
     "ampliar_bbox_con_margen",
+    "codificar_crop_jpeg",
     "config_ocr_default",
+    "consumidor_ocr_cloud_default",
     "decidir_regiones",
     "detectar",
     "emitir_capacidad_derivada",
     "encolar_reintento",
     "encolar_reintento_ocr",
     "error_seguro",
+    "es_fallo_permanente",
     "extraer_crop_desde_derivada",
     "interpretar_respuesta_cloud",
     "leer_placa_objetivo",

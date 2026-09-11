@@ -30,7 +30,9 @@ Env:
 from __future__ import annotations
 
 import os
+import socket
 import uuid
+from urllib.parse import urlparse
 
 from .handoff import (
     LADO_MAX_RECORTE,
@@ -101,13 +103,111 @@ def leer_timeout_ms() -> int:
 
 
 def config_ocr_default() -> dict:
-    """Config operativa sin sensibles (URL/token nunca aqui)."""
+    """Config operativa sin sensibles (URL/token nunca aqui).
+
+    Prod usa consumidor_ocr_cloud_default() para el wiring opt-in
+    (ver procesar_imagen post-preparada, sin nueva etapa).
+    """
     return {
         "margen_rel": leer_margen_rel(),
         "margen_version": OCR_MARGEN_VERSION,
         "confianza_min": leer_confianza_min(),
         "timeout_ms": leer_timeout_ms(),
     }
+
+
+def _adjuntar_diagnostico(exc: NeuralMaskError, etapa: str, http_status=None) -> NeuralMaskError:
+    """Adjunta etapa/http_status sin eco de sensibles (solo diagnostico)."""
+    try:
+        exc.etapa = etapa  # type: ignore[attr-defined]
+        exc.http_status = http_status  # type: ignore[attr-defined]
+    except Exception:
+        pass
+    return exc
+
+
+def _validar_endpoint_cloud(url: str) -> str:
+    """Valida endpoint Cloud: https + host non-empty, sin eco del valor."""
+    from .redaccion import NeuralMaskError as _Err
+
+    ref = str(uuid.uuid4())
+    texto = (url or "").strip()
+    if not texto.startswith("https://"):
+        raise _adjuntar_diagnostico(_Err("SALIDA_INVALIDA", False, ref), "configuracion", None)
+    try:
+        host = urlparse(texto).hostname
+    except Exception:
+        host = None
+    if not host:
+        raise _adjuntar_diagnostico(_Err("SALIDA_INVALIDA", False, ref), "configuracion", None)
+    return texto
+
+
+def codificar_crop_jpeg(rgb: bytes, ancho: int, alto: int) -> bytes:
+    """Codifica RGB crudo post-boundary a JPEG (quality 92, paridad redactar).
+
+    Entra SOLO con raw leido desde RecorteEfimero; nunca acepta JPEG previo
+    ni persiste. Sin PIL -> SALIDA_INVALIDA False etapa codificacion_crop.
+    """
+    from .redaccion import NeuralMaskError as _Err
+
+    ref = str(uuid.uuid4())
+    if not (isinstance(ancho, int) and isinstance(alto, int) and ancho > 0 and alto > 0):
+        raise _adjuntar_diagnostico(_Err("SALIDA_INVALIDA", False, ref), "codificacion_crop", None)
+    if max(ancho, alto) > LADO_MAX_RECORTE:
+        raise _adjuntar_diagnostico(_Err("SALIDA_INVALIDA", False, ref), "codificacion_crop", None)
+    if not isinstance(rgb, (bytes, bytearray)) or len(rgb) != ancho * alto * 3:
+        raise _adjuntar_diagnostico(_Err("SALIDA_INVALIDA", False, ref), "codificacion_crop", None)
+    try:
+        from PIL import Image  # type: ignore
+    except Exception as exc:
+        raise _adjuntar_diagnostico(
+            _Err("SALIDA_INVALIDA", False, ref), "codificacion_crop", None
+        ) from exc
+    try:
+        import io
+
+        img = Image.frombytes("RGB", (ancho, alto), bytes(rgb))
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=92)
+        return buf.getvalue()
+    except Exception as exc:
+        raise _adjuntar_diagnostico(
+            _Err("SALIDA_INVALIDA", False, ref), "codificacion_crop", None
+        ) from exc
+
+
+def es_fallo_permanente(exc: Exception, http_status=None, etapa=None) -> bool:
+    """True si el fallo archiva inmediato sin reintento (401 incluido).
+
+    Permanente: reintentable is False, o etapa config/codificacion, o
+    http in (400,401,403,404,422). Temporal: 429/5xx/timeout/URLError/
+    respuesta vacia (TIMEOUT True sin etapa permanente).
+    """
+    hs = http_status if http_status is not None else getattr(exc, "http_status", None)
+    ep = etapa if etapa is not None else getattr(exc, "etapa", None)
+    if ep in ("configuracion", "codificacion_crop"):
+        return True
+    if hs in (400, 401, 403, 404, 422):
+        return True
+    if isinstance(exc, NeuralMaskError) and exc.reintentable is False:
+        return True
+    return False
+
+
+def _mapear_http_a_error(codigo, ref: str) -> NeuralMaskError:
+    """Mapea codigo HTTP a NeuralMaskError con diagnostico transporte_cloud."""
+    try:
+        codigo_int = int(codigo) if codigo is not None else None
+    except (TypeError, ValueError):
+        codigo_int = None
+    if codigo_int in (429, 500, 502, 503, 504):
+        return _adjuntar_diagnostico(
+            NeuralMaskError("TIMEOUT", True, ref), "transporte_cloud", codigo_int
+        )
+    return _adjuntar_diagnostico(
+        NeuralMaskError("SALIDA_INVALIDA", False, ref), "transporte_cloud", codigo_int
+    )
 
 
 def ampliar_bbox_con_margen(bbox_norm, ancho: int, alto: int, margen_rel=None):
@@ -260,44 +360,90 @@ def leer_placa_objetivo(crop_bytes: bytes, transport, timeout_ms=None, umbral=No
     """Lee el crop via transport inyectable; nunca original/completa.
 
     transport(crop_bytes, timeout_ms)->dict (fake en tests, Cloud en prod).
-    TimeoutError/OSError -> TIMEOUT reintentable. Nunca persiste ni incluye
-    el crop en excepcion/log.
+    HTTPError se mapea primero (hereda OSError): 429/5xx/timeout -> TIMEOUT
+    reintentable; 400/401/403/404/422/otro -> SALIDA_INVALIDA permanente.
+    Timeouts/URLError/OSError -> TIMEOUT. Generica -> SALIDA_INVALIDA
+    sin eco. Nunca persiste ni incluye el crop en excepcion/log.
     """
     ref = ref_ejecucion or str(uuid.uuid4())
     if not crop_bytes:
-        raise NeuralMaskError("SALIDA_INVALIDA", False, ref)
+        raise _adjuntar_diagnostico(
+            NeuralMaskError("SALIDA_INVALIDA", False, ref), "transporte_cloud", None
+        )
     if not callable(transport):
-        raise NeuralMaskError("SALIDA_INVALIDA", False, ref)
+        raise _adjuntar_diagnostico(
+            NeuralMaskError("SALIDA_INVALIDA", False, ref), "transporte_cloud", None
+        )
     if timeout_ms is None:
         timeout_ms = leer_timeout_ms()
     if umbral is None:
         umbral = leer_confianza_min()
     try:
         payload = transport(bytes(crop_bytes), int(timeout_ms))
-    except (TimeoutError, OSError) as exc:
-        raise NeuralMaskError("TIMEOUT", True, ref) from exc
     except NeuralMaskError:
         raise
     except Exception as exc:
-        raise NeuralMaskError("SALIDA_INVALIDA", False, ref) from exc
-    return interpretar_respuesta_cloud(payload, umbral, ref)
+        # HTTPError primero: hereda de URLError/OSError.
+        try:
+            from urllib.error import HTTPError
+        except Exception:
+            HTTPError = None  # type: ignore
+        if HTTPError is not None and isinstance(exc, HTTPError):
+            raise _mapear_http_a_error(getattr(exc, "code", None), ref) from exc
+        try:
+            from urllib.error import URLError
+        except Exception:
+            URLError = None  # type: ignore
+        if isinstance(exc, (TimeoutError, OSError, socket.timeout)) or (
+            URLError is not None and isinstance(exc, URLError)
+        ):
+            raise _adjuntar_diagnostico(
+                NeuralMaskError("TIMEOUT", True, ref), "transporte_cloud", None
+            ) from exc
+        raise _adjuntar_diagnostico(
+            NeuralMaskError("SALIDA_INVALIDA", False, ref), "transporte_cloud", None
+        ) from exc
+    try:
+        return interpretar_respuesta_cloud(payload, umbral, ref)
+    except NeuralMaskError as exc:
+        if getattr(exc, "etapa", None) is None:
+            _adjuntar_diagnostico(exc, "interpretacion_respuesta", getattr(exc, "http_status", None))
+        raise
 
 
 def transport_cloud_default(crop_bytes: bytes, timeout_ms=None) -> dict:
     """Transporte Cloud autorizado (allowlist: unico uso autorizado de urllib/URL Cloud (audit #5303)).
 
     Lee URL/token SOLO de NEURALMASK_PLATE_RECOGNIZER_URL/TOKEN (nunca
-    literal en codigo); POST multipart del crop a Plate Recognizer Cloud.
-    Sin URL/token -> SALIDA_INVALIDA sin exponer secreto. Solo prod, nunca
-    tests. Requiere platerecognizer Cloud configurado via env.
+    literal en codigo); POST multipart del JPEG post-boundary a Plate
+    Recognizer Cloud (campo upload, filename crop.jpg, image/jpeg).
+    Endpoint exige https:// + host; token non-empty. Invalido/vacio ->
+    SALIDA_INVALIDA permanente etapa configuracion, sin request ni eco.
+    HTTPError primero: 429/500/502/503/504 -> TIMEOUT temporal;
+    400/401/403/404/422/otro -> SALIDA_INVALIDA permanente. JSON no-dict ->
+    SALIDA_INVALIDA permanente transporte_cloud. Solo prod, nunca tests.
     """
     import urllib.request  # allowlist: unico uso autorizado de urllib/URL Cloud (audit #5303)
 
     ref = str(uuid.uuid4())
     url = os.environ.get("NEURALMASK_PLATE_RECOGNIZER_URL", "") or ""
     token = os.environ.get("NEURALMASK_PLATE_RECOGNIZER_TOKEN", "") or ""
-    if not url.strip() or not token.strip():
-        raise NeuralMaskError("SALIDA_INVALIDA", False, ref)
+    try:
+        url_ok = _validar_endpoint_cloud(url)
+    except NeuralMaskError:
+        raise
+    except Exception as exc:
+        raise _adjuntar_diagnostico(
+            NeuralMaskError("SALIDA_INVALIDA", False, ref), "configuracion", None
+        ) from exc
+    if not token.strip():
+        raise _adjuntar_diagnostico(
+            NeuralMaskError("SALIDA_INVALIDA", False, ref), "configuracion", None
+        )
+    if not crop_bytes:
+        raise _adjuntar_diagnostico(
+            NeuralMaskError("SALIDA_INVALIDA", False, ref), "transporte_cloud", None
+        )
     if timeout_ms is None:
         timeout_ms = leer_timeout_ms()
     limite = int(timeout_ms) / 1000.0
@@ -305,14 +451,14 @@ def transport_cloud_default(crop_bytes: bytes, timeout_ms=None) -> dict:
     frontera = "nmfrontera%s" % uuid.uuid4().hex
     cuerpo = (
         ("--" + frontera + "\r\n").encode()
-        + b'Content-Disposition: form-data; name="upload"; filename="crop.bin"\r\n'
-        + b"Content-Type: application/octet-stream\r\n\r\n"
+        + b'Content-Disposition: form-data; name="upload"; filename="crop.jpg"\r\n'
+        + b"Content-Type: image/jpeg\r\n\r\n"
         + bytes(crop_bytes)
         + ("\r\n--" + frontera + "--\r\n").encode()
     )
     # allowlist: unico uso autorizado de urllib/URL Cloud (audit #5303)
     peticion = urllib.request.Request(
-        url.strip(),
+        url_ok,
         data=cuerpo,
         headers={
             "Authorization": "Token " + token.strip(),
@@ -326,14 +472,32 @@ def transport_cloud_default(crop_bytes: bytes, timeout_ms=None) -> dict:
             import json
 
             datos = json.loads(respuesta.read().decode("utf-8", "replace"))
-    except (TimeoutError, OSError) as exc:
-        raise NeuralMaskError("TIMEOUT", True, ref) from exc
     except NeuralMaskError:
         raise
     except Exception as exc:
-        raise NeuralMaskError("SALIDA_INVALIDA", False, ref) from exc
+        try:
+            from urllib.error import HTTPError
+        except Exception:
+            HTTPError = None  # type: ignore
+        if HTTPError is not None and isinstance(exc, HTTPError):
+            raise _mapear_http_a_error(getattr(exc, "code", None), ref) from exc
+        try:
+            from urllib.error import URLError
+        except Exception:
+            URLError = None  # type: ignore
+        if isinstance(exc, (TimeoutError, OSError, socket.timeout)) or (
+            URLError is not None and isinstance(exc, URLError)
+        ):
+            raise _adjuntar_diagnostico(
+                NeuralMaskError("TIMEOUT", True, ref), "transporte_cloud", None
+            ) from exc
+        raise _adjuntar_diagnostico(
+            NeuralMaskError("SALIDA_INVALIDA", False, ref), "transporte_cloud", None
+        ) from exc
     if not isinstance(datos, dict):
-        raise NeuralMaskError("SALIDA_INVALIDA", False, ref)
+        raise _adjuntar_diagnostico(
+            NeuralMaskError("SALIDA_INVALIDA", False, ref), "transporte_cloud", None
+        )
     return datos
 
 
@@ -348,6 +512,34 @@ def encolar_reintento_ocr(cola_send, ids, codigo: str, read_ct: int, ref_ejecuci
         cola_send, COLA_OCR, ids, codigo, read_ct, MAX_REINTENTOS,
         ref_ejecucion or str(uuid.uuid4()),
     )
+
+
+def consumidor_ocr_cloud_default(cola_send, ids, read_ct: int = 0, umbral=None, timeout_ms=None) -> dict:
+    """Helper prod para wiring opt-in post-preparada (sin nueva etapa).
+
+    Retorna dict ocr_consumidor para procesar_imagen/procesar_lote con
+    transport_cloud_default (JPEG post-boundary), defaults 0.80/10000.
+    None = cero Cloud (el llamante omite ocr_consumidor). Cola None ok
+    salvo temporal que reintente (falla cerrado al encolar).
+    """
+    if umbral is None:
+        umbral = leer_confianza_min()
+    if timeout_ms is None:
+        timeout_ms = leer_timeout_ms()
+    try:
+        read_ct_int = int(read_ct)
+    except (TypeError, ValueError):
+        read_ct_int = 0
+    if read_ct_int < 0:
+        read_ct_int = 0
+    return {
+        "transport": transport_cloud_default,
+        "umbral": umbral,
+        "timeout_ms": timeout_ms,
+        "cola_send": cola_send,
+        "ids": ids,
+        "read_ct": read_ct_int,
+    }
 
 
 def procesar_ocr_objetivo(
@@ -365,10 +557,18 @@ def procesar_ocr_objetivo(
 
     Pasos: (a) entregas iniciales; (b) crop desde derivada (bbox
     invalida/cubre-toda -> SALIDA_INVALIDA + fallo ocr, sin Cloud);
-    (c) with RecorteEfimero + leer_placa_objetivo; (d) exito -> entrega
-    ocr + ocr_entrega entregada (texto solo en ocr_entrega); (e) error ->
-    fallo aislado ocr (fallida+reintentar o agotada+archivar) + reintento
-    con payload {ids,codigo,ref}. Nunca fallback ni mutacion VLM/backoffice.
+    (c) with RecorteEfimero RGB crudo + lectura post-boundary:
+    leer raw, verificar len, codificar_crop_jpeg(raw) y
+    leer_placa_objetivo(jpeg, transport) (JPEG nunca entra al efimero);
+    (d) exito -> entrega ocr + ocr_entrega entregada (texto solo en
+    ocr_entrega); (e) error -> permanente archiva inmediato sin cola
+    (400/401/403/404/422/otro/JSON-no-dict/config/codec/multiple/baja,
+    via registrar_fallo_consumidor MAX_REINTENTOS) o temporal reintenta
+    finito (429/5xx/timeout/vacia via resolver_fallo_ocr + encolar).
+    Diagnostico {codigo,etapa,ref,timeout_ms,intento,http_status} en
+    ocr_entrega + log_neuralmask, sin sensibles. Prod usa
+    consumidor_ocr_cloud_default() para el wiring. Nunca fallback ni
+    mutacion VLM/backoffice.
     """
     ref = ref_ejecucion or str(uuid.uuid4())
     if umbral is None:
@@ -420,9 +620,50 @@ def procesar_ocr_objetivo(
     try:
         with RecorteEfimero(rgb_crop, w_crop, h_crop, ref) as ruta:
             with open(ruta, "rb") as f:
-                crop_bytes = f.read()
-            lectura = leer_placa_objetivo(crop_bytes, transport, timeout_ms, umbral, ref)
+                raw = f.read()
+            if len(raw) != w_crop * h_crop * 3:
+                raise _adjuntar_diagnostico(
+                    NeuralMaskError("SALIDA_INVALIDA", False, ref),
+                    "codificacion_crop",
+                    None,
+                )
+            jpeg = codificar_crop_jpeg(raw, w_crop, h_crop)
+            lectura = leer_placa_objetivo(jpeg, transport, timeout_ms, umbral, ref)
     except NeuralMaskError as exc:
+        http_status = getattr(exc, "http_status", None)
+        etapa = getattr(exc, "etapa", None) or "transporte_cloud"
+        codigo = exc.codigo
+        intento_orig = int(read_ct) if isinstance(read_ct, int) else 0
+        if es_fallo_permanente(exc, http_status, etapa):
+            resultado = registrar_fallo_consumidor(
+                estados, CONSUMIDOR_OCR, exc, MAX_REINTENTOS, ref
+            )
+            ocr_entrega = {
+                "estado": resultado["estados"]["ocr"]["estado"],
+                "envelope": resultado["envelope"],
+                "accion": "archivar",
+                "ref_ejecucion": ref,
+                "codigo": codigo,
+                "etapa": etapa,
+                "ref": ref,
+                "timeout_ms": int(timeout_ms),
+                "intento": intento_orig,
+                "http_status": http_status,
+            }
+            ocr_entrega.update(destino_archivo_agotado())
+            log_neuralmask(
+                "ocr_placas",
+                ref,
+                "agotados_archivar codigo=%s etapa=%s http=%s timeout_ms=%s intento=%s"
+                % (codigo, etapa, http_status, int(timeout_ms), intento_orig),
+            )
+            return {
+                "ocr_entrega": ocr_entrega,
+                "estados": resultado["estados"],
+                "envelope": resultado["envelope"],
+                "accion": "archivar",
+                "ref_ejecucion": ref,
+            }
         decision = resolver_fallo_ocr(exc, read_ct, ref)
         resultado = registrar_fallo_consumidor(estados, CONSUMIDOR_OCR, exc, read_ct, ref)
         ocr_entrega = {
@@ -430,6 +671,12 @@ def procesar_ocr_objetivo(
             "envelope": decision["envelope"],
             "accion": decision["accion"],
             "ref_ejecucion": ref,
+            "codigo": codigo,
+            "etapa": etapa,
+            "ref": ref,
+            "timeout_ms": int(timeout_ms),
+            "intento": intento_orig,
+            "http_status": http_status,
         }
         if "delay" in decision:
             ocr_entrega["delay"] = decision["delay"]
@@ -451,9 +698,19 @@ def procesar_ocr_objetivo(
                 ids = [str(uuid.uuid4())]
             envio = encolar_reintento_ocr(cola_send, ids, decision["envelope"]["codigo"], read_ct, ref)
             salida["msg_id"] = envio.get("msg_id")
-            log_neuralmask("ocr_placas", ref, "reintento_encolado")
+            log_neuralmask(
+                "ocr_placas",
+                ref,
+                "reintento_encolado codigo=%s etapa=%s http=%s timeout_ms=%s intento=%s"
+                % (codigo, etapa, http_status, int(timeout_ms), intento_orig),
+            )
         else:
-            log_neuralmask("ocr_placas", ref, "agotados_archivar")
+            log_neuralmask(
+                "ocr_placas",
+                ref,
+                "agotados_archivar codigo=%s etapa=%s http=%s timeout_ms=%s intento=%s"
+                % (codigo, etapa, http_status, int(timeout_ms), intento_orig),
+            )
         return salida
     # Exito: solo ocr cambia; texto/confianza solo en ocr_entrega.
     from .handoff import registrar_entrega as _registrar

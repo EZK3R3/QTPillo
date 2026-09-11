@@ -217,7 +217,9 @@ def procesar_imagen(
     salida identica a hoy + ocr_entrega None. Con ocr_consumidor dict, el
     OCR se ejecuta post-preparada en entregar_protegidas sin nueva etapa
     (ver ocr_placas.procesar_ocr_objetivo); el fallo OCR nunca convierte
-    la redaccion ok en error.
+    la redaccion ok en error. Prod construye ese dict con
+    ocr_placas.consumidor_ocr_cloud_default() (transport_cloud_default
+    JPEG post-boundary, defaults 0.80/10000).
     """
     ref = ref_ejecucion or str(uuid.uuid4())
     etapas: list = []

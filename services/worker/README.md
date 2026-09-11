@@ -49,3 +49,48 @@ Registrar el subtrabajo con `registrar_neurocnt`, adquirirlo con `tomar_neurocnt
 Abrir una llamada con su manifiesto exacto antes de contactar al proveedor. Guardar respuesta normalizada, hijos y cierre juntos. No sostener locks durante red. Al reintentar, conservar fases cerradas válidas y resolver llamadas interrumpidas antes de crear otras. La idempotencia del proveedor debe usarse cuando exista: una caída después de responder puede causar un cobro repetido aunque la base evite duplicar el subtrabajo.
 
 El adaptador institucional valida dominio, ruta, DNS, redirecciones, tamaño y tipo de contenido. No envía evidencia a la búsqueda. La ausencia de fuentes verificadas obliga a abstención o resultado incompleto explícito; nunca habilitar fuentes ficticias para desbloquear el flujo.
+
+## NeuralMask OCR Plate Recognizer Cloud (síncrono)
+
+Integración síncrona opt-in sobre derivada/crop disponibles (CA-neuralmask-integracion-plate-recognizer).
+
+**Entradas**: derivada protegida + bbox objetivo 0..1. El crop se extrae
+siempre desde la derivada (`extraer_crop_desde_derivada`); vive como RGB
+crudo en `RecorteEfimero(rgb_crop,w,h)` (wipe+unlink, cero residuos
+`nm_zona_*`). El JPEG (`codificar_crop_jpeg`, quality 92) se genera SOLO
+post-lectura efímera y va al Cloud; nunca entra al efímero.
+
+**Config**: `NEURALMASK_PLATE_RECOGNIZER_URL` (https + host) y
+`NEURALMASK_PLATE_RECOGNIZER_TOKEN` (solo header `Authorization: Token`,
+nunca logs). Vacíos/inválidos → `SALIDA_INVALIDA` permanente etapa
+`configuracion`, sin request. Defaults: `timeout 10000ms`, `confianza
+0.80`, `margen 0.50-v1`, `MAX_REINTENTOS=3`. Solo temporales reintentan
+(`60/120/240`). `Pillow==11.3.0` verificada, sin cambio.
+
+**Consumidor**: prod usa `consumidor_ocr_cloud_default(cola_send,ids,
+read_ct,umbral,timeout)` → dict para `procesar_imagen`/`procesar_lote`
+(`ocr_consumidor`/`ocr_por_id`). `None` = cero Cloud. Permanente archiva
+sin cola; temporal exige cola al reintentar. Sin nueva etapa (7 fijas).
+
+| Clase | Casos | Acción |
+|---|---|---|
+| Temporal (reintentar) | `429/500/502/503/504`, timeouts/`URLError`, respuesta vacía | `fallida/reintentar` delay `60/120/240`; agotado (`read_ct>=3`) archiva |
+| Permanente (archivar inmediato) | `400/401/403/404/422`/otro código, JSON-no-dict, config, codificación, múltiple, baja | `agotada/archivar` + destino, sin `delay`/`msg_id`/cola, aun con `read_ct=0` |
+
+**Diagnóstico** (sin sensibles): `{codigo,etapa,ref,timeout_ms,intento,
+http_status}` en `ocr_entrega` + `log_neuralmask`. Etapas:
+`configuracion|codificacion_crop|transporte_cloud|interpretacion_respuesta`.
+Ejemplo sanitizado:
+`{"estado":"agotada","accion":"archivar","codigo":"SALIDA_INVALIDA",
+"etapa":"transporte_cloud","timeout_ms":10000,"intento":0,"http_status":401}`.
+
+**Smoke live** (fuera de CI): `NEURALMASK_SMOKE_LIVE=1` + URL/TOKEN +
+`--imagen` opcional (`required=False`, ausente → JSON
+`omitido/SMOKE_NO_HABILITADO` exit `3`, nunca `2`). Éxito → exit `0`
+homologado (`texto_len`, sin placa/secreto); fallo → exit `3`.
+Script: `services/worker/scripts/smoke_plate_recognizer_live.py`.
+
+**Aceptación**: 14 criterios del CA cubiertos en
+`test_neuralmask_contrato.py::TestOcrCloudIntegracion` (T5, sin red):
+boundary RGB, multipart `crop.jpg`/`image/jpeg`/`upload`, config
+permanente, mapeo 401-vs-429/timeout/vacía, diagnóstico e higiene.

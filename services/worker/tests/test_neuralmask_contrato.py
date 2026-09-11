@@ -3016,6 +3016,273 @@ class TestOcrPlacas(unittest.TestCase):
                 os.environ["ORIGEN_DATO"] = anterior
 
 
+class TestOcrCloudIntegracion(unittest.TestCase):
+    """CA-neuralmask-integracion-plate-recognizer T5: Cloud sincrono sin red.
+
+    Cubre JPEG post-boundary + multipart, config permanente, mapeo
+    temporal/permanente, diagnostico+higiene y helper defaults.
+    Sin red ni credenciales reales (mock urlopen, env restore).
+    """
+
+    def _derivada_fixture(self, ancho=100, alto=100):
+        from neuralmask.redaccion import codificar_fixture
+
+        return codificar_fixture(ancho, alto, imagen_sintetica(ancho, alto))
+
+    def _sin_residuos(self):
+        import glob
+        import tempfile
+
+        return glob.glob(os.path.join(tempfile.gettempdir(), "nm_zona_*"))
+
+    def _env_cloud(self, url="https://cloud.fake/v1/plate-reader/", token="tk-fake"):
+        anterior_url = os.environ.get("NEURALMASK_PLATE_RECOGNIZER_URL")
+        anterior_tok = os.environ.get("NEURALMASK_PLATE_RECOGNIZER_TOKEN")
+        os.environ["NEURALMASK_PLATE_RECOGNIZER_URL"] = url
+        os.environ["NEURALMASK_PLATE_RECOGNIZER_TOKEN"] = token
+        return anterior_url, anterior_tok
+
+    def _restore_env(self, anterior_url, anterior_tok):
+        if anterior_url is None:
+            os.environ.pop("NEURALMASK_PLATE_RECOGNIZER_URL", None)
+        else:
+            os.environ["NEURALMASK_PLATE_RECOGNIZER_URL"] = anterior_url
+        if anterior_tok is None:
+            os.environ.pop("NEURALMASK_PLATE_RECOGNIZER_TOKEN", None)
+        else:
+            os.environ["NEURALMASK_PLATE_RECOGNIZER_TOKEN"] = anterior_tok
+
+    def _respuesta_ok(self, payload):
+        import io
+        import json
+        from unittest import mock
+
+        cuerpo = json.dumps(payload).encode("utf-8")
+        resp = mock.MagicMock()
+        resp.read.return_value = cuerpo
+        resp.__enter__.return_value = resp
+        resp.__exit__.return_value = False
+        return resp
+
+    def _http_error(self, url, codigo):
+        import io
+        from urllib.error import HTTPError
+
+        return HTTPError(url, codigo, "mock-%s" % codigo, {}, io.BytesIO(b"{}"))
+
+    def test_jpeg_post_boundary_multipart(self):
+        import unittest.mock as mock
+
+        from neuralmask.handoff import RecorteEfimero
+        from neuralmask.ocr_placas import (
+            codificar_crop_jpeg,
+            extraer_crop_desde_derivada,
+            transport_cloud_default,
+        )
+        from neuralmask.redaccion import NeuralMaskError
+
+        try:
+            from PIL import Image  # noqa
+        except Exception:
+            self.skipTest("PIL requerida para JPEG post-boundary")
+        derivada = self._derivada_fixture()
+        rgb_crop, w_c, h_c = extraer_crop_desde_derivada(
+            derivada, [0.4, 0.4, 0.2, 0.2], 0.5, "ref-jpeg")
+        # Boundary acepta RGB crudo.
+        with RecorteEfimero(rgb_crop, w_c, h_c, "ref-jpeg") as ruta:
+            with open(ruta, "rb") as f:
+                raw = f.read()
+            self.assertEqual(len(raw), w_c * h_c * 3)
+            jpeg = codificar_crop_jpeg(raw, w_c, h_c)
+            self.assertTrue(jpeg[:2] == b"\xff\xd8")
+        # JPEG al boundary se rechaza (no es RGB crudo).
+        with self.assertRaises(NeuralMaskError):
+            RecorteEfimero(jpeg, w_c, h_c, "ref-jpeg-neg")
+        # Multipart via mock urlopen.
+        anterior = self._env_cloud()
+        try:
+            with mock.patch("urllib.request.urlopen") as fake_urlopen:
+                fake_urlopen.return_value.__enter__.return_value = self._respuesta_ok(
+                    {"results": []})
+                try:
+                    transport_cloud_default(jpeg, 10000)
+                except NeuralMaskError:
+                    pass
+                self.assertEqual(fake_urlopen.call_count, 1)
+                req = fake_urlopen.call_args[0][0]
+                cuerpo = req.data or b""
+                self.assertIn(b"crop.jpg", cuerpo)
+                self.assertIn(b"image/jpeg", cuerpo)
+                self.assertIn(b'name="upload"', cuerpo)
+                self.assertIn(b"\xff\xd8", cuerpo)
+                self.assertNotIn(b"crop.bin", cuerpo)
+                self.assertNotIn(b"application/octet-stream", cuerpo)
+                self.assertEqual(req.get_header("Authorization"), "Token tk-fake")
+                self.assertTrue(req.full_url.startswith("https://"))
+                _, timeout_kw = fake_urlopen.call_args
+                self.assertEqual(
+                    fake_urlopen.call_args[0][1]
+                    if len(fake_urlopen.call_args[0]) > 1
+                    else timeout_kw.get("timeout"), 10.0)
+        finally:
+            self._restore_env(*anterior)
+        self.assertEqual(self._sin_residuos(), [])
+
+    def test_config_permanente_sin_request(self):
+        import unittest.mock as mock
+        import uuid
+
+        from neuralmask.ocr_placas import (
+            procesar_ocr_objetivo,
+            transport_cloud_default,
+        )
+        from neuralmask.redaccion import NeuralMaskError
+
+        derivada = self._derivada_fixture()
+        bbox = [0.4, 0.4, 0.2, 0.2]
+        for url, token in (("", "tk-fake"),
+                           ("http://cloud.fake/v1/", "tk-fake"),
+                           ("https://cloud.fake/v1/", ""),
+                           ("   ", "   ")):
+            anterior = self._env_cloud(url, token)
+            try:
+                with mock.patch("urllib.request.urlopen") as fake_urlopen:
+                    with self.assertRaises(NeuralMaskError) as ctx:
+                        transport_cloud_default(b"\xff\xd8fake", 10000)
+                    self.assertFalse(ctx.exception.reintentable)
+                    self.assertEqual(getattr(ctx.exception, "etapa", None), "configuracion")
+                    self.assertEqual(fake_urlopen.call_count, 0)
+                    self.assertNotIn("tk-fake", str(ctx.exception) + str(ctx.exception.envelope()))
+                    res = procesar_ocr_objetivo(
+                        derivada, bbox, transport_cloud_default, 0.8, 10000,
+                        None, [str(uuid.uuid4())], 0, str(uuid.uuid4()))
+                    self.assertEqual(res["ocr_entrega"]["estado"], "agotada")
+                    self.assertEqual(res["ocr_entrega"]["accion"], "archivar")
+                    self.assertNotIn("delay", res["ocr_entrega"])
+                    self.assertNotIn("msg_id", res)
+                    self.assertEqual(res["ocr_entrega"]["etapa"], "configuracion")
+            finally:
+                self._restore_env(*anterior)
+        self.assertEqual(self._sin_residuos(), [])
+
+    def test_mapeo_temporal_vs_permanente(self):
+        import unittest.mock as mock
+        import uuid
+        from urllib.error import URLError
+
+        from neuralmask.ocr_placas import (
+            es_fallo_permanente,
+            procesar_ocr_objetivo,
+            transport_cloud_default,
+        )
+        from neuralmask.redaccion import NeuralMaskError
+
+        derivada = self._derivada_fixture()
+        bbox = [0.4, 0.4, 0.2, 0.2]
+        anterior = self._env_cloud()
+        try:
+            # Permanentes 401/403/400/404/422: agotada inmediata sin cola.
+            for codigo in (400, 401, 403, 404, 422):
+                with mock.patch("urllib.request.urlopen") as fake_urlopen:
+                    fake_urlopen.side_effect = self._http_error(
+                        "https://cloud.fake/v1/plate-reader/", codigo)
+                    res = procesar_ocr_objetivo(
+                        derivada, bbox, transport_cloud_default, 0.8, 10000,
+                        None, [str(uuid.uuid4())], 0, str(uuid.uuid4()))
+                    self.assertEqual(res["ocr_entrega"]["estado"], "agotada", "http=%s" % codigo)
+                    self.assertEqual(res["ocr_entrega"]["accion"], "archivar")
+                    self.assertNotIn("delay", res["ocr_entrega"])
+                    self.assertNotIn("msg_id", res)
+                    self.assertEqual(res["ocr_entrega"]["http_status"], codigo)
+                    self.assertTrue(es_fallo_permanente(
+                        NeuralMaskError("SALIDA_INVALIDA", False, "r"), codigo, "transporte_cloud"))
+            # Temporales 429/500/503/timeout/URLError/vacia: reintentar 60 en 0.
+            temporales = [
+                ("http429", self._http_error("https://cloud.fake/v1/plate-reader/", 429)),
+                ("http500", self._http_error("https://cloud.fake/v1/plate-reader/", 500)),
+                ("http503", self._http_error("https://cloud.fake/v1/plate-reader/", 503)),
+                ("timeout", TimeoutError("caido")),
+                ("urlerror", URLError("caido")),
+            ]
+            for nombre, efecto in temporales:
+                with mock.patch("urllib.request.urlopen") as fake_urlopen:
+                    fake_urlopen.side_effect = efecto
+                    enviados = []
+                    res = procesar_ocr_objetivo(
+                        derivada, bbox, transport_cloud_default, 0.8, 10000,
+                        lambda c, p, d: enviados.append((c, p, d)) or "m1",
+                        [str(uuid.uuid4())], 0, str(uuid.uuid4()))
+                    self.assertEqual(
+                        res["ocr_entrega"]["estado"], "fallida", "caso=%s" % nombre)
+                    self.assertEqual(res["ocr_entrega"]["accion"], "reintentar")
+                    self.assertEqual(res["ocr_entrega"]["delay"], 60)
+                    self.assertEqual(len(enviados), 1)
+            # Vacia via mock 200 results=[]: temporal reintentar.
+            with mock.patch("urllib.request.urlopen") as fake_urlopen:
+                fake_urlopen.return_value.__enter__.return_value = self._respuesta_ok(
+                    {"results": []})
+                res = procesar_ocr_objetivo(
+                    derivada, bbox, transport_cloud_default, 0.8, 10000,
+                    lambda c, p, d: "m1", [str(uuid.uuid4())], 0, str(uuid.uuid4()))
+                self.assertEqual(res["ocr_entrega"]["accion"], "reintentar")
+                self.assertEqual(res["ocr_entrega"]["delay"], 60)
+            # Agotado read_ct>=3: temporal archiva con destino.
+            with mock.patch("urllib.request.urlopen") as fake_urlopen:
+                fake_urlopen.side_effect = self._http_error(
+                    "https://cloud.fake/v1/plate-reader/", 503)
+                res = procesar_ocr_objetivo(
+                    derivada, bbox, transport_cloud_default, 0.8, 10000,
+                    lambda c, p, d: "m1", [str(uuid.uuid4())], 99, str(uuid.uuid4()))
+                self.assertEqual(res["ocr_entrega"]["estado"], "agotada")
+                self.assertEqual(res["ocr_entrega"]["accion"], "archivar")
+                self.assertIn("analisis_estado", res["ocr_entrega"])
+        finally:
+            self._restore_env(*anterior)
+        self.assertEqual(self._sin_residuos(), [])
+
+    def test_diagnostico_higiene_y_consumidor(self):
+        import unittest.mock as mock
+        import uuid
+
+        from neuralmask.ocr_placas import (
+            consumidor_ocr_cloud_default,
+            procesar_ocr_objetivo,
+            transport_cloud_default,
+        )
+
+        # Helper defaults.
+        uid = str(uuid.uuid4())
+        helper = consumidor_ocr_cloud_default(None, [uid], 0)
+        self.assertIs(helper["transport"], transport_cloud_default)
+        self.assertEqual(helper["umbral"], 0.80)
+        self.assertEqual(helper["timeout_ms"], 10000)
+        self.assertEqual(helper["read_ct"], 0)
+        self.assertIsNone(helper["cola_send"])
+        derivada = self._derivada_fixture()
+        bbox = [0.4, 0.4, 0.2, 0.2]
+        anterior = self._env_cloud()
+        try:
+            with mock.patch("urllib.request.urlopen") as fake_urlopen:
+                fake_urlopen.side_effect = self._http_error(
+                    "https://cloud.fake/v1/plate-reader/", 401)
+                res = procesar_ocr_objetivo(
+                    derivada, bbox, transport_cloud_default, 0.8, 10000,
+                    None, [uid], 0, str(uuid.uuid4()))
+                entrega = res["ocr_entrega"]
+                for campo in ("codigo", "etapa", "ref", "timeout_ms", "intento", "http_status"):
+                    self.assertIn(campo, entrega)
+                self.assertEqual(entrega["http_status"], 401)
+                self.assertEqual(entrega["etapa"], "transporte_cloud")
+                self.assertEqual(entrega["intento"], 0)
+                self.assertEqual(entrega["timeout_ms"], 10000)
+                texto = str(entrega) + str(res["envelope"])
+                for sensible in ("tk-fake", "cloud.fake", "ABC123", "base64"):
+                    self.assertNotIn(sensible, texto)
+        finally:
+            self._restore_env(*anterior)
+        self.assertEqual(self._sin_residuos(), [])
+
+
 class TestOcrPlacasCA(unittest.TestCase):
     """Integral 13 criterios del CA ocr-placas-redaccion."""
 
