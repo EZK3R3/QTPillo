@@ -13,7 +13,6 @@ from __future__ import annotations
 import math
 import os
 import struct
-import sys
 import time
 import uuid
 
@@ -52,16 +51,33 @@ def _intentar_torch():
 
 
 def resolver_config() -> dict:
-    """Lee la configuracion desde entorno. Backend distinto → SALIDA_INVALIDA."""
+    """Lee la configuracion desde entorno. Backend distinto → SALIDA_INVALIDA.
+
+    Exige EGOBLUR_RUNTIME_DIR (sin default oculto); ausente →
+    MODELO_NO_DISPONIBLE reintentable. EGOBLUR_RUNTIME_PYTHON deriva a
+    <runtime-dir>/.venv/bin/python. NEURALMASK_EGOBLUR_TIMEOUT_MS acepta el
+    alias heredado NEURALMASK_TIMEOUT_MS como alternativa.
+    """
     ref = str(uuid.uuid4())
     backend = os.environ.get("NEURALMASK_EGOBLUR_BACKEND", BACKEND_ESPERADO)
     if backend != BACKEND_ESPERADO:
         log_neuralmask(FUENTE_LOG, ref, "backend rechazado codigo=SALIDA_INVALIDA")
         raise NeuralMaskError("SALIDA_INVALIDA", False, ref)
+    timeout_crudo = os.environ.get("NEURALMASK_EGOBLUR_TIMEOUT_MS")
+    if timeout_crudo is None or not str(timeout_crudo).strip():
+        timeout_crudo = os.environ.get("NEURALMASK_TIMEOUT_MS", "15000")
     try:
-        timeout_ms = int(os.environ.get("NEURALMASK_EGOBLUR_TIMEOUT_MS", "15000"))
+        timeout_ms = int(timeout_crudo)
     except Exception:
         raise NeuralMaskError("SALIDA_INVALIDA", False, ref)
+    runtime_dir = os.environ.get("EGOBLUR_RUNTIME_DIR", "")
+    if not runtime_dir:
+        log_neuralmask(FUENTE_LOG, ref, "runtime ausente codigo=MODELO_NO_DISPONIBLE")
+        raise NeuralMaskError("MODELO_NO_DISPONIBLE", True, ref)
+    runtime_python = os.environ.get(
+        "EGOBLUR_RUNTIME_PYTHON",
+        os.path.join(runtime_dir, ".venv", "bin", "python"),
+    )
     return {
         "rostro_jit": os.environ.get("NEURALMASK_EGOBLUR_ROSTRO_JIT", "./modelos/egoblur-gen2-rostro.jit"),
         "placa_jit": os.environ.get("NEURALMASK_EGOBLUR_PLACA_JIT", "./modelos/egoblur-gen2-placa.jit"),
@@ -69,35 +85,41 @@ def resolver_config() -> dict:
         "manifiesto": os.environ.get("NEURALMASK_EGOBLUR_MANIFIESTO", "./modelos/MANIFIESTO.json"),
         "timeout_ms": timeout_ms,
         "backend": backend,
+        "runtime_dir": runtime_dir,
+        "runtime_python": runtime_python,
     }
 
 
 def leer_versiones_runtime() -> dict:
-    """Estampa las versiones del runtime. Sin torch → MODELO_NO_DISPONIBLE."""
-    ref = str(uuid.uuid4())
-    torch = _intentar_torch()
-    if torch is None:
-        raise NeuralMaskError("MODELO_NO_DISPONIBLE", False, ref)
-    try:
-        torch_version = getattr(torch, "__version__", None)
-    except Exception:
-        torch_version = None
-    egoblur_version = None
-    try:
-        from importlib import metadata as _metadata
+    """Estampa las versiones del runtime AISLADO y exige las oficiales exactas.
 
-        try:
-            egoblur_version = _metadata.version("egoblur")
-        except Exception:
-            egoblur_version = None
+    Interroga a EGOBLUR_RUNTIME_DIR via check.py (nunca importa torch en el
+    worker para esta capacidad). Runtime ausente o versiones distintas de
+    3.12.x/2.0.1/2.9.1/0.24.1 → MODELO_NO_DISPONIBLE reintentable.
+    """
+    from neuralmask.egoblur_frontera_aislada import resolver_runtime, verificar_runtime
+
+    ref = str(uuid.uuid4())
+    try:
+        runtime = resolver_runtime()
+    except NeuralMaskError:
+        raise
     except Exception:
-        egoblur_version = None
-    python_version = "%d.%d.%d" % (sys.version_info[0], sys.version_info[1], sys.version_info[2])
+        raise NeuralMaskError("MODELO_NO_DISPONIBLE", True, ref)
+    try:
+        timeout_crudo = os.environ.get("NEURALMASK_EGOBLUR_TIMEOUT_MS")
+        if timeout_crudo is None or not str(timeout_crudo).strip():
+            timeout_crudo = os.environ.get("NEURALMASK_TIMEOUT_MS", "15000")
+        timeout_ms = int(timeout_crudo)
+    except Exception:
+        timeout_ms = 15000
+    versiones = verificar_runtime(runtime, timeout_ms)
     return {
         "nombre": RUNTIME_NOMBRE,
-        "torch": torch_version,
-        "egoblur": egoblur_version,
-        "python": python_version,
+        "torch": versiones.get("torch"),
+        "egoblur": versiones.get("egoblur"),
+        "python": versiones.get("python"),
+        "torchvision": versiones.get("torchvision"),
     }
 
 
@@ -374,23 +396,131 @@ def _sha16_de_archivo(ruta: str) -> str:
         return "pendiente"
 
 
-def homologar_artefacto(funcion: str, config: dict | None = None) -> dict:
-    """Homologa un artefacto JIT contra entrada sintetica (harness interno).
+def _sonda_bmp_no_sensible(ancho: int = 320, alto: int = 240) -> bytes:
+    """Sonda de imagen determinista no-sensible (gradiente BMP, stdlib puro).
 
-    El fixture crudo solo se usa aqui, solicitado explicitamente con
-    `permitir_fixture=True` (opt-in declarado, independiente de PIL).
-    El modo real (`preparar_entrada` por defecto) nunca lo acepta.
+    Ejerce la ruta oficial real (decodificacion BGR -> resize -> inference)
+    sin fotos reales ni PII: el patron es fijo y no contiene informacion
+    personal. Solo la usa el camino aislado de `homologar_artefacto()`.
+    """
+    import struct as _struct
+
+    fila = bytearray()
+    for y in range(alto):
+        for x in range(ancho):
+            fila.append((x * 3 + y * 5) % 256)
+            fila.append((x * 7 + y * 11) % 256)
+            fila.append((x * 13 + y * 17) % 256)
+        while len(fila) % 4:
+            fila.append(0)
+    # BMP 24-bit bottom-up: las filas se almacenan de abajo hacia arriba.
+    cuerpo = bytes(fila)
+    paso = len(cuerpo) // alto
+    invertido = b"".join(cuerpo[i * paso:(i + 1) * paso] for i in range(alto - 1, -1, -1))
+    tam = 54 + len(invertido)
+    cabecera = _struct.pack("<2sIHHI", b"BM", tam, 0, 0, 54)
+    info = _struct.pack("<IIIHHIIIIII", 40, ancho, alto, 1, 24, 0,
+                        len(invertido), 2835, 2835, 0, 0)
+    return cabecera + info + invertido
+
+
+def homologar_artefacto(funcion: str, config: dict | None = None) -> dict:
+    """Homologa un artefacto JIT via la frontera aislada (ruta oficial real).
+
+    Camino real (defecto): exige el runtime aislado con versiones exactas,
+    verifica identidad de ambos JIT contra el manifiesto operativo y ejecuta
+    la sonda no-sensible por el protocolo oficial (BGR uint8, inference,
+    ScriptedInstances, post oficial + NMS). Sin runtime en entorno ni en
+    config → no_homologado/MODELO_NO_DISPONIBLE sin importar torch en el
+    worker.
+
+    Camino harness (solo tests internos): `config["harness_sintetico"] is
+    True` conserva el recorrido sintético con fixture crudo para fijar el
+    contrato fail-closed sin pesos. Nunca se expone a env/CLI/smoke.
 
     Retorna {funcion, estado, runtime, preparacion, version, sha16, dur_ms}.
-    Jamas usa red: solo lee el JIT local ya provisionado.
+    Jamas usa red: solo lee los JIT locales ya provisionados.
     """
     ref = str(uuid.uuid4())
     inicio = time.perf_counter()
     if funcion not in CLASES_VALIDAS:
         raise NeuralMaskError("SALIDA_INVALIDA", False, ref)
-    cfg = dict(config) if isinstance(config, dict) else resolver_config()
+    try:
+        cfg = dict(config) if isinstance(config, dict) else resolver_config()
+    except NeuralMaskError as exc:
+        dur_ms = (time.perf_counter() - inicio) * 1000.0
+        return {"funcion": funcion, "estado": "no_homologado", "codigo": exc.codigo,
+                "runtime": {"nombre": RUNTIME_NOMBRE}, "preparacion": {},
+                "version": MODELO_VERSION, "sha16": "pendiente",
+                "dur_ms": dur_ms}
     if cfg.get("backend", BACKEND_ESPERADO) != BACKEND_ESPERADO:
         raise NeuralMaskError("SALIDA_INVALIDA", False, ref)
+    if cfg.get("harness_sintetico") is True:
+        return _homologar_harness(funcion, cfg, ref, inicio)
+    return _homologar_aislado(funcion, cfg, ref, inicio)
+
+
+def _homologar_aislado(funcion: str, cfg: dict, ref: str, inicio: float) -> dict:
+    """Veredicto real via frontera aislada con sonda no-sensible."""
+    rostro_jit = cfg.get("rostro_jit") or ""
+    placa_jit = cfg.get("placa_jit") or ""
+    ruta = rostro_jit if funcion == "rostro" else placa_jit
+    version = cfg.get("version", MODELO_VERSION)
+    manifiesto = cfg.get("manifiesto") or ""
+    try:
+        timeout_ms = int(cfg.get("timeout_ms", 15000))
+    except Exception:
+        dur_ms = (time.perf_counter() - inicio) * 1000.0
+        return {"funcion": funcion, "estado": "no_homologado", "codigo": "SALIDA_INVALIDA",
+                "runtime": {"nombre": RUNTIME_NOMBRE}, "preparacion": {},
+                "version": version, "sha16": _sha16_de_archivo(ruta),
+                "dur_ms": dur_ms}
+
+    def _fallo(codigo: str, runtime: dict, preparacion: dict) -> dict:
+        return {"funcion": funcion, "estado": "no_homologado", "codigo": codigo,
+                "runtime": runtime, "preparacion": preparacion,
+                "version": version, "sha16": _sha16_de_archivo(ruta),
+                "dur_ms": (time.perf_counter() - inicio) * 1000.0}
+
+    try:
+        runtime = leer_versiones_runtime()
+    except NeuralMaskError as exc:
+        return _fallo(exc.codigo, {"nombre": RUNTIME_NOMBRE}, {})
+    from neuralmask.egoblur_frontera_aislada import inferir_par
+
+    preparacion = {"decodificacion": "bmp-sonda-no-sensible", "color": "BGR",
+                   "dtype": "uint8",
+                   "resize": "oficial-ResizeShortestEdge-1200",
+                   "via": "frontera-aislada"}
+    try:
+        sonda = _sonda_bmp_no_sensible()
+        detecciones = inferir_par(sonda, rostro_jit=rostro_jit, placa_jit=placa_jit,
+                                  manifiesto=manifiesto, timeout_ms=timeout_ms,
+                                  version=version)
+        propias = [d for d in detecciones if d.get("clase") == funcion]
+        ok = validar_salida(propias, funcion)
+    except NeuralMaskError as exc:
+        return _fallo(exc.codigo, runtime, preparacion)
+    dur_ms = (time.perf_counter() - inicio) * 1000.0
+    if not ok:
+        return {"funcion": funcion, "estado": "no_homologado", "codigo": "SALIDA_INVALIDA",
+                "runtime": runtime, "preparacion": preparacion,
+                "version": version, "sha16": _sha16_de_archivo(ruta),
+                "dur_ms": dur_ms}
+    log_neuralmask(FUENTE_LOG, ref, "homologado artefacto=%s via=frontera-aislada" % funcion)
+    return {"funcion": funcion, "estado": "homologado", "codigo": "ok",
+            "runtime": runtime, "preparacion": preparacion,
+            "version": version, "sha16": _sha16_de_archivo(ruta),
+            "dur_ms": dur_ms}
+
+
+def _homologar_harness(funcion: str, cfg: dict, ref: str, inicio: float) -> dict:
+    """Recorrido sintetico interno (harness): fixture crudo + JIT fake.
+
+    Solo lo usan los tests de contrato via `harness_sintetico=True`
+    (opt-in declarado). Preserva las funciones de compat interna
+    (cargar_artefacto / preparar_entrada / ejecutar_artefacto).
+    """
     ruta = cfg.get("rostro_jit") if funcion == "rostro" else cfg.get("placa_jit")
     version = cfg.get("version", MODELO_VERSION)
     timeout_ms = int(cfg.get("timeout_ms", 15000))

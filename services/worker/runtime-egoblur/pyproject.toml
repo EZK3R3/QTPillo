@@ -1,0 +1,13 @@
+[project]
+name = "qtpillo-runtime-egoblur"
+version = "0.0.0"
+description = "Runtime aislado y reproducible para EgoBlur Gen2 (frontera oficial). NO es parte del workspace: el worker global conserva Python >=3.13 + torch 2.8.0."
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "egoblur==2.0.1",
+  "torch==2.9.1",
+  "torchvision==0.24.1",
+]
+
+[tool.uv]
+package = false

@@ -1,8 +1,10 @@
 """NeuralMask: deteccion local de rostros y placas (CA deteccion-local).
 
-Adaptador sobre la distribucion JIT oficial de EgoBlur Gen2 ejecutada en
-proceso local (CPU). Produce UNICAMENTE detecciones de rostros y placas
-como metadata {clase, bbox, confianza, modelo_clave, modelo_version}.
+Adaptador sobre la distribucion JIT oficial de EgoBlur Gen2 ejecutada en el
+runtime aislado (Python 3.12 + egoblur oficial) via subprocess JSON-stdio.
+El worker nunca importa torch/egoblur en proceso para esta capacidad.
+Produce UNICAMENTE detecciones de rostros y placas como metadata
+{clase, bbox, confianza, modelo_clave, modelo_version}.
 
 Reglas del contrato (no rediseniar):
 - Ejecucion local real en desarrollo y produccion; sin servicio externo.
@@ -259,54 +261,34 @@ def _dimensiones(imagen_bytes: bytes, ref: str):
 
 
 def _inferencia_crudos(ancho: int, alto: int, rgb: bytes, config: dict, ref: str) -> list:
-    """Ejecuta rostro+placa JIT en CPU; retorna crudos sin estampar.
+    """Ejecuta rostro+placa en el runtime aislado; retorna crudos sin estampar.
 
-    Importa torch y el paquete oficial de forma perezosa: si el runtime
-    o los pesos no estan disponibles -> MODELO_NO_DISPONIBLE
-    reintentable. Agotamiento de memoria -> RECURSOS_AGOTADOS
-    reintentable. Otro fallo de inferencia -> MODELO_NO_DISPONIBLE
-    reintentable (el modelo no pudo producir para esta ejecucion).
-    Salida del backend no interpretable -> SALIDA_INVALIDA.
+    Delega a `egoblur_frontera_aislada.inferir_par()` (subprocess con espera
+    acotada, verificacion previa de ambos JIT y protocolo oficial BGR).
+    Los errores de la frontera se propagan sin alterar su codigo
+    (MODELO_NO_DISPONIBLE / TIMEOUT reintentables, SALIDA_INVALIDA no
+    reintentable). La imagen viaja en `config["imagen_bytes"]` (la inyecta
+    `detectar()`); ausente -> SALIDA_INVALIDA.
     """
+    from .egoblur_frontera_aislada import inferir_par
+
+    _ = (ancho, alto, rgb)
+    imagen_bytes = config.get("imagen_bytes")
+    if not imagen_bytes:
+        raise NeuralMaskError("SALIDA_INVALIDA", False, ref)
     try:
-        import torch  # type: ignore
-    except Exception:
-        raise NeuralMaskError("MODELO_NO_DISPONIBLE", True, ref)
-    try:
-        import egoblur  # type: ignore  # paquete oficial (PyPI: egoblur)
-    except Exception:
-        raise NeuralMaskError("MODELO_NO_DISPONIBLE", True, ref)
-    hilos = os.environ.get("ORT_NUM_THREADS", "")
-    try:
-        if hilos.strip():
-            torch.set_num_threads(max(1, int(hilos)))
+        timeout_ms = int(config.get("timeout_ms", TIMEOUT_MS_DEFAULT))
     except (TypeError, ValueError):
-        pass
-    try:
-        mod_cara = torch.jit.load(config["cara_pesos"], map_location="cpu")
-        mod_placa = torch.jit.load(config["placa_pesos"], map_location="cpu")
-        mod_cara.eval()
-        mod_placa.eval()
-        tensor = torch.frombuffer(bytearray(rgb), dtype=torch.uint8).reshape(
-            alto, ancho, 3
-        )
-        with torch.no_grad():
-            sal_cara = mod_cara(tensor)
-            sal_placa = mod_placa(tensor)
-        crudos: list = []
-        crudos.extend(_interpretar_salida(sal_cara, "rostro", ancho, alto, ref))
-        crudos.extend(_interpretar_salida(sal_placa, "placa", ancho, alto, ref))
-        return crudos
-    except NeuralMaskError:
-        raise
-    except MemoryError:
-        raise NeuralMaskError("RECURSOS_AGOTADOS", True, ref)
-    except RuntimeError as exc:
-        if "out of memory" in str(exc).lower():
-            raise NeuralMaskError("RECURSOS_AGOTADOS", True, ref)
-        raise NeuralMaskError("MODELO_NO_DISPONIBLE", True, ref)
-    except Exception:
-        raise NeuralMaskError("MODELO_NO_DISPONIBLE", True, ref)
+        raise NeuralMaskError("SALIDA_INVALIDA", False, ref)
+    contrato = inferir_par(
+        bytes(imagen_bytes),
+        rostro_jit=config.get("cara_pesos", ""),
+        placa_jit=config.get("placa_pesos", ""),
+        manifiesto=config.get("manifiesto", ""),
+        timeout_ms=timeout_ms,
+        version=config.get("version", MODELO_VERSION),
+    )
+    return _interpretar_salida(contrato, ref)
 
 
 def _ejecutar_modelos(ancho: int, alto: int, rgb: bytes, config: dict, ref: str) -> list:
@@ -347,38 +329,38 @@ def _ejecutar_modelos(ancho: int, alto: int, rgb: bytes, config: dict, ref: str)
     return salida
 
 
-def _interpretar_salida(salida, clase: str, ancho: int, alto: int, ref: str) -> list:
-    """Normaliza la salida del backend a crudos {clase, bbox, confianza}.
+def _interpretar_salida(detecciones, ref: str) -> list:
+    """Valida el JSON ya oficial de la frontera y lo reduce a crudos.
 
-    Acepta dict {boxes, scores} o lista de [x0,y0,x1,y1,score] en
-    pixeles absolutos; convierte a [x,y,w,h] 0..1. Si no es
-    interpretable -> SALIDA_INVALIDA (respuesta malformada).
+    La frontera entrega contrato [{clase, bbox, confianza, modelo_clave,
+    modelo_version}] con pares caja+score ya convertidos a 0..1. Cualquier
+    otra forma (dict, bytes, tupla, None, texto) -> SALIDA_INVALIDA
+    (respuesta malformada). Retorna [{clase, bbox, confianza}] para
+    `_aplicar_umbrales()`.
     """
-    try:
-        pares = []
-        if isinstance(salida, dict):
-            cajas = salida.get("boxes")
-            puntajes = salida.get("scores")
-            pares = list(zip(list(cajas), list(puntajes)))
-        elif isinstance(salida, (list, tuple)):
-            for fila in salida:
-                f = list(fila)
-                pares.append((f[:4], f[4]))
-        else:
-            raise ValueError("forma de salida desconocida")
-        crudos = []
-        for caja, puntaje in pares:
-            x0, y0, x1, y1 = (float(v) for v in list(caja)[:4])
-            crudos.append(
-                {
-                    "clase": clase,
-                    "bbox": [x0 / ancho, y0 / alto, (x1 - x0) / ancho, (y1 - y0) / alto],
-                    "confianza": float(puntaje),
-                }
-            )
-        return crudos
-    except (TypeError, ValueError, IndexError):
+    if not isinstance(detecciones, list):
         raise NeuralMaskError("SALIDA_INVALIDA", False, ref)
+    crudos = []
+    for item in detecciones:
+        if not isinstance(item, dict):
+            raise NeuralMaskError("SALIDA_INVALIDA", False, ref)
+        for clave_texto in ("texto", "texto_placa", "ocr", "transcripcion"):
+            if clave_texto in item:
+                raise NeuralMaskError("SALIDA_INVALIDA", False, ref)
+        # Nota: cualquier clave ajena al contrato (vinculos, texto) jamas se
+        # propaga: solo clase/bbox/confianza viajan a los crudos. La frontera
+        # aislada ya rechaza esas claves; aqui el texto se rechaza explicito
+        # por acceptance T4 del CA.
+        clase = item.get("clase")
+        bbox = item.get("bbox")
+        confianza = item.get("confianza")
+        if clase not in CLASES_PERMITIDAS or not _bbox_valida(bbox):
+            raise NeuralMaskError("SALIDA_INVALIDA", False, ref)
+        if not _confianza_valida(confianza):
+            raise NeuralMaskError("SALIDA_INVALIDA", False, ref)
+        crudos.append({"clase": clase, "bbox": [float(v) for v in bbox],
+                       "confianza": float(confianza)})
+    return crudos
 
 
 def informe_fallo(codigo: str, reintentable: bool, ref_ejecucion: str, dur_ms: float) -> dict:
@@ -448,6 +430,9 @@ def detectar(imagen_bytes: bytes, *, ref_ejecucion: str = "") -> list:
         from .redaccion import decodificar_fixture
 
         _a, _h, rgb = decodificar_fixture(imagen_bytes)
+    # La frontera aislada consume los bytes originales (la decodificacion a
+    # RGB solo aporta dimensiones para el contrato local).
+    config = dict(config, imagen_bytes=bytes(imagen_bytes))
     crudos = _ejecutar_modelos(ancho, alto, bytes(rgb), config, ref)
     dur_ms = (time.perf_counter() - inicio) * 1000.0
     # Segunda red: si aun asi se supero el timeout, no se entrega nada.

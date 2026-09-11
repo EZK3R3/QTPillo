@@ -1,27 +1,59 @@
 # Instalación reproducible del par EgoBlur Gen2 (rostro + placa)
 
-Guía operativa del CA `CA-neuralmask-instalacion-egoblur`: deja el blur local
-ejecutable de forma reproducible en cualquier entorno de desarrollo compatible,
-con el par completo rostro+placa bajo la ruta canónica `modelos/`.
+Guía operativa del CA `CA-neuralmask-instalacion-egoblur` + corrección
+`CA-neuralmask-correccion-runtime-egoblur`: deja el blur local ejecutable
+de forma reproducible en cualquier entorno de desarrollo compatible, con
+el par completo rostro+placa bajo la ruta canónica `modelos/` y ejecución
+homologable en el **runtime aislado oficial**.
 
-> Estado honesto a 2026-09-11 (base `60ce47b`): la instalación está
-> **NO APTA (fail-closed)** porque las fuentes oficiales exigen descarga manual
-> con aceptación de licencia y no publican URL directa/SHA-256/tamaño. Este
-> documento describe el procedimiento completo y qué falta para declararla APTA,
-> sin inventar ningún valor. El runtime permanece inactivo hasta entonces.
+> Estado honesto a 2026-09-11 (CA-neuralmask-correccion-runtime-egoblur):
+> la inferencia homologable exige el runtime aislado
+> (Python 3.12.x + egoblur==2.0.1 + torch==2.9.1 + torchvision==0.24.1,
+> `3.12.x + 2.0.1 + 2.9.1 + 0.24.1`) verificado por `check.py`. Sin el
+> runtime provisionado, homologación/detección/smoke cierran fail-closed
+> (`MODELO_NO_DISPONIBLE`, exit 3 en smoke). El manifiesto canónico
+> `modelos/MANIFIESTO.json` sigue NO_APTO a propósito (solo camino
+> fail-closed); el positivo usa el operativo `modelos/MANIFIESTO.local.json`
+> (ignorado por git, nunca se commitea).
 
 No confundir con `docs/instalacion.md` (ámbito Supabase/migraciones): esa guía
 sigue vigente para base de datos y no se toca desde este CA.
 
 ## 1. Requisitos del entorno compatible
 
-| Requisito | Valor | Comprobación |
+| Requisito | Workspace (worker/API/MCP) | Runtime aislado EgoBlur (homologable) |
 |---|---|---|
-| Python | `>=3.13` (fijado en `services/worker/pyproject.toml`) | `python3 --version` |
-| Gestor Python | `uv >=0.12` (verificado con `0.12.13`; ver `docs/instalacion.md`) | `uv --version` |
-| Runtime blur | `torch==2.8.0` (CPU, `map_location="cpu"`) + `Pillow==11.3.0` | `python3 -c "import torch; from PIL import Image"` |
-| SO/arch | Los declarados por el proyecto como desarrollo compatible | — |
-| Red | Solo para la descarga inicial del instalador; **el runtime jamás usa red** | smoke con `red_aislada()` |
+| Python | `>=3.13` (fijado en `services/worker/pyproject.toml`) | `3.12.x` (`>=3.12,<3.13` en `services/worker/runtime-egoblur/pyproject.toml`) |
+| Gestor Python | `uv >=0.12` | `uv >=0.12` (mismo binario, proyecto separado) |
+| Paquetes blur | `torch==2.8.0` (CPU) + `Pillow==11.3.0` — el worker **nunca** importa torch/egoblur en proceso para esta capacidad | `egoblur==2.0.1` + `torch==2.9.1` + `torchvision==0.24.1` (lock propio `services/worker/runtime-egoblur/requirements.lock` con hashes) |
+| Comprobación | `uv lock --check` limpio en la raíz; `torch 2.8.0` intacto en `uv.lock` | `EGOBLUR_RUNTIME_DIR=<dir> <dir>/.venv/bin/python <dir>/check.py` → exit 0 + `{"ok":true,"python":"3.12.x","egoblur":"2.0.1","torch":"2.9.1","torchvision":"0.24.1"}` |
+| Red | Solo para la descarga inicial del instalador; **el runtime jamás usa red** | Solo para `bootstrap.sh` (instalación del lock); inferencia/smoke con `red_aislada()` y sin sockets |
+
+`EGOBLUR_RUNTIME_DIR` es **obligatoria y sin default oculto**: ausente →
+`MODELO_NO_DISPONIBLE` reintentable en homologación, detección y smoke.
+`EGOBLUR_RUNTIME_PYTHON` deriva a `<runtime-dir>/.venv/bin/python`.
+
+### 1.1. Manifiesto dual: canónico vs operativo
+
+La instalación admite dos modos explícitos, sin convertir uno en el otro:
+
+- **Canónico/default fail-closed**: usa `modelos/MANIFIESTO.json`, el
+  sentinela versionado con campos de atestación nulos. Es el modo seguro por
+  defecto: permanece `NO_APTO`, no recibe información ni rutas locales y
+  homologación/smoke terminan sin habilitar el blur.
+- **Local operativo explícito**: usa
+  `modelos/MANIFIESTO.local.json`, ignorado por git, que contiene la
+  atestación y el binding de los artefactos disponibles en el entorno local.
+  Solo este modo puede producir el camino operativo positivo; nunca modifica
+  ni sustituye al sentinela canónico.
+
+| Manifiesto | Rol | Versión en git |
+|---|---|---|
+| `modelos/MANIFIESTO.json` (canónico) | Deliberadamente NO_APTO (tamaños/SHA nulos). Solo camino fail-closed del smoke (exit 3). **Nunca** recibe rutas personales ni hashes locales ni se usa para el positivo. | Sí (única excepción de `modelos/*` en `.gitignore`) |
+| `modelos/MANIFIESTO.local.json` (operativo) | Única entrada válida para smoke positivo (exit 0), homologación real y tests reales. Contiene `tamano_bytes` + SHA-256 medidos localmente (materializado por HF-egoblur-pesos-locales). Si falta, el smoke lo re-materializa en disco midiendo los JIT, sin tocar el canónico. | No (ignorado: `modelos/*` en `.gitignore`) |
+
+Verificar con `git status --porcelain`: no debe listar `modelos/*.jit`,
+`modelos/MANIFIESTO.local.json` ni `services/worker/runtime-egoblur/.venv`.
 
 Nota de compatibilidad (verificada 2026-09-11): `torch==2.8.0` +
 `Pillow==11.3.0` resuelven e instalan sobre Python 3.13.15 con
@@ -38,7 +70,8 @@ instalación — la homologación del blur sigue bloqueada por T1 (sin pesos).
 - Obtención: descarga manual con aceptación en el sitio oficial de Project Aria
   (herramienta EgoBlur). No existe URL directa/SHA-256/tamaño publicados:
   **no se registra ningún valor sin medirlo localmente**.
-- Por artefacto, el operador debe atestar en `modelos/MANIFIESTO.json`:
+- Por artefacto, el operador debe atestar únicamente en
+  `modelos/MANIFIESTO.local.json` (nunca en el canónico):
   `origen.{fuente,evidencia,verificada:true}`, `url_directa` (`https://` o
   `file://` transitoria para medición), `tamano_bytes` (>0), `sha256`
   (64 hex minúsculas), `licencia.{spdx=Apache-2.0,evidencia_url,verificada:true}`,
@@ -54,28 +87,50 @@ instalación — la homologación del blur sigue bloqueada por T1 (sin pesos).
 python -m pip install uv==0.12.12
 uv sync --frozen --all-packages --all-extras
 
+# 0b) Runtime aislado EgoBlur (requiere python3.12 en PATH; con red solo aquí)
+export EGOBLUR_RUNTIME_DIR=$(pwd)/services/worker/runtime-egoblur
+bash services/worker/runtime-egoblur/bootstrap.sh
+# Esperado: exit 0 + {"ok":true,"python":"3.12.x","egoblur":"2.0.1",
+#   "torch":"2.9.1","torchvision":"0.24.1"}. Instala requirements.lock
+# (con hashes) en <runtime-dir>/.venv sin tocar el workspace global.
+
 # 1) Validar el manifiesto (no toca disco fuera de stdout)
 python3 services/worker/scripts/descargar_egoblur.py \
   --check-only --manifiesto ./modelos/MANIFIESTO.json
-# Esperado APTA: exit 0, {"estado":"apto",...}
-# Esperado NO APTA (estado actual): exit 2, {"estado":"no_apto","fallos":[...]}
+# Esperado NO APTA (canónico a propósito): exit 2, {"estado":"no_apto","fallos":[...]}
+# Para el operativo local:
+python3 services/worker/scripts/descargar_egoblur.py \
+  --check-only --manifiesto ./modelos/MANIFIESTO.local.json
+# Esperado con par real: exit 0. Si el local falta, el smoke lo
+# re-materializa (§3b); nunca se edita el canónico a mano con valores locales.
 
-# 2) Provisionar el par completo (única vía de obtención de pesos)
+# 2) Provisionar/reutilizar el par completo (solo con el manifiesto operativo)
+#    El canónico NO_APTO no se completa ni se usa para provisionar.
 python3 services/worker/scripts/descargar_egoblur.py \
   --provision --artefacto todos \
-  --manifiesto ./modelos/MANIFIESTO.json --out-dir ./modelos
+  --manifiesto ./modelos/MANIFIESTO.local.json --out-dir ./modelos
 # Esperado: exit 0 y ambos
 #   modelos/egoblur-gen2-rostro.jit + modelos/egoblur-gen2-placa.jit
 # Reejecutar es idempotente: {"reutilizado":true} sin redescargar.
 
-# 3) Smoke real sin red (ambos artefactos)
+# 3) Smoke real sin red, vía runtime aislado (ambos artefactos, par atómico)
+EGOBLUR_RUNTIME_DIR=$(pwd)/services/worker/runtime-egoblur \
 python3 services/worker/scripts/smoke_egoblur.py \
-  --manifiesto ./modelos/MANIFIESTO.json --modelos-dir ./modelos \
+  --manifiesto ./modelos/MANIFIESTO.local.json --modelos-dir ./modelos \
   --artefacto todos
 # Esperado APTA: exit 0, una línea por artefacto con
 # {"estado":"homologado","bytes_ok":true,"salida_valida":true,
-#  "smoke_ok":true,"homologado":true,"runtime":{"nombre":"egoblur-jit"}}
+#  "smoke_ok":true,"homologado":true,"runtime":{"nombre":"egoblur-jit",...}}
+# Camino fail-closed (canónico): mismo comando con MANIFIESTO.json → exit 3.
 ```
+
+### 3b. Materialización del operativo local (si falta)
+
+Si `./modelos/MANIFIESTO.local.json` no existe y ambos JIT están en
+`--modelos-dir`, el smoke lo crea midiendo `tamano_bytes` + SHA-256 por
+streaming y atestando `origen`/`licencia` (Apache-2.0), sin tocar
+`MANIFIESTO.json` y sin commitearlo (ignorado por `.gitignore`). Si falta
+algún JIT, el smoke sale 3 con `MODELO_NO_DISPONIBLE` sin crear nada.
 
 Reglas que el instalador impone y esta guía no negocia:
 
@@ -101,16 +156,29 @@ Reglas que el instalador impone y esta guía no negocia:
 
 | Comando | Verde | Rojo (fail-closed) |
 |---|---|---|
-| `--check-only` | exit 0 `estado:apto` | exit 2 `estado:no_apto` + `fallos[{artefacto,campo,codigo}]` |
+| `--check-only` (canónico) | — (nunca exit 0) | exit 2 `estado:no_apto` + `fallos[{artefacto,campo,codigo}]` |
 | `--provision --artefacto todos` | exit 0, ambos JIT verifican `verificar_bytes()` | exit 1, destinos previos intactos, sin `*.tmp` |
-| `smoke_egoblur.py --artefacto todos` | exit 0, ambos `homologado` | exit 3, `no_homologado` con `MODELO_NO_DISPONIBLE` (ausente/pendiente) o `SALIDA_INVALIDA` (alterado/mezcla) |
+| `smoke_egoblur.py --manifiesto MANIFIESTO.local.json --artefacto todos` (vía `EGOBLUR_RUNTIME_DIR`) | exit 0, ambos `homologado` | exit 3, `no_homologado` con `MODELO_NO_DISPONIBLE` (ausente/pendiente/sin runtime) o `SALIDA_INVALIDA` (alterado/mezcla) |
+| `smoke_egoblur.py --manifiesto MANIFIESTO.json` (canónico) | — (nunca exit 0) | exit 3, ambos `no_homologado` |
 
-Tests de no-regresión (sintéticos + fixture crudo; fotos reales jamás en repo):
+La vía canónica del smoke es **siempre `--artefacto todos`**.
+`--artefacto rostro|placa` es solo diagnóstico: emite por stderr
+`advertencia: parcial-diagnostico-no-valida` y jamás constituye
+instalación válida ni habilita el blur (sin activación parcial: un solo
+JIT homologado → exit 3 global).
+
+Tests de no-regresión (sintéticos + sonda no-sensible; fotos reales jamás en repo):
 
 ```bash
-python3 -m pytest services/worker/tests/test_egoblur_provision.py \
-  services/worker/tests/test_egoblur_homologacion.py -q
+python3 -m pytest services/worker/tests/test_egoblur_homologacion.py \
+  services/worker/tests/test_egoblur_runtime_aislado.py -q
 ```
+
+Con par real + runtime aislado (solo entorno operativo, vía
+`MODELOS_DIR`, `NEURALMASK_EGOBLUR_MANIFIESTO` y `EGOBLUR_RUNTIME_DIR`),
+los tests de `test_egoblur_runtime_aislado.py` ejercitan el positivo real
+(ambos JIT + sonda no-sensible → homologado); sin esos activos hacen skip
+elegante sin marcar fail.
 
 Observabilidad segura: logs solo vía `log_neuralmask()` con
 `artefacto/campo/codigo` o `sha16` truncado (`[:16]+"…"`). Jamás PII, texto de
@@ -118,15 +186,18 @@ placa, bbox, imagen, URL, hash completo ni secretos.
 
 ## 5. Reproducción en segundo entorno
 
-1. Checkout limpio de `60ce47b` + cambios de este CA.
-2. Seguir §3 al pie de la letra, sin pasos manuales extra.
-3. Comparar: mismas versiones (`torch`, `Pillow` según `uv.lock`), mismos
-   `tamano_bytes` + `SHA-256` por artefacto, mismas rutas
-   `modelos/egoblur-gen2-{rostro,placa}.jit`, mismo smoke exit 0.
+1. Checkout limpio + cambios de este CA.
+2. Seguir §3 al pie de la letra (`bootstrap.sh` con el lock aislado,
+   JIT verificados contra el operativo, local re-materializado si falta),
+   sin pasos manuales extra.
+3. Comparar: mismas versiones (`3.12.x + 2.0.1 + 2.9.1 + 0.24.1` según
+   `check.py`), mismos `tamano_bytes` + `SHA-256` por artefacto (solo
+   `sha16` truncado en logs), mismas rutas
+   `modelos/egoblur-gen2-{rostro,placa}.jit`, mismo smoke operativo exit 0.
 4. Contraprueba de no-estado-oculto:
    ```bash
    MODELOS_DIR=/tmp/modelos-vacio python3 services/worker/scripts/smoke_egoblur.py \
-     --manifiesto ./modelos/MANIFIESTO.json --modelos-dir /tmp/modelos-vacio \
+     --manifiesto ./modelos/MANIFIESTO.local.json --modelos-dir /tmp/modelos-vacio \
      --artefacto todos; echo exit=$?
    # Esperado: exit 3, ambos no_homologado (MODELO_NO_DISPONIBLE):
    # sin la instalación, el runtime permanece inactivo; no hay cache oculta.
@@ -134,25 +205,34 @@ placa, bbox, imagen, URL, hash completo ni secretos.
 
 ## 6. Pendientes declarados (no se ocultan)
 
-- **T1 — Atestación del manifiesto**: pendiente de operador con acceso a la
-  descarga oficial (medir tamaño+SHA-256 y registrar fuente/evidencia/licencia
-  por artefacto). Hasta entonces `modelos/MANIFIESTO.json` queda NO_APTO,
-  `--check-only` sale 2 y el smoke sale 3. Nada de esto habilita el blur.
+- **T1 — Atestación del manifiesto operativo**: pendiente de operador con
+  acceso a la descarga oficial (medir tamaño+SHA-256 y registrar
+  fuente/evidencia/licencia por artefacto) exclusivamente en
+  `modelos/MANIFIESTO.local.json`. `modelos/MANIFIESTO.json` no es un objetivo
+  pendiente: permanece versionado, incompleto y fail-closed como sentinela;
+  `--check-only` sobre él sale 2 y el smoke sale 3. Nada de esto habilita el
+  blur por el modo canónico.
 - **T2 — `uv.lock`**: resuelto y verificado 2026-09-11 —
   `services/worker/pyproject.toml` fija `torch==2.8.0` + `Pillow==11.3.0`,
   `uv.lock` regenerado con `uv lock` (Python 3.13.15, `uv 0.12.13`) y
   `uv sync --frozen --all-packages` + `uv lock --check` en verde;
   `pyproject.toml` + `uv.lock` se versionan juntos.
-- **T5 — Segundo entorno**: pendiente del punto anterior; el procedimiento es
-  el de §5 y el criterio es el del CA §6.
+- **T5 — Segundo entorno**: pendiente de repetir la instalación operativa
+  explícita del punto anterior en otro entorno; el procedimiento es el de §5 y
+  el criterio es el del CA §6. El sentinela canónico no se provisiona ni se
+  completa en ese proceso.
 
 ## 7. Tabla de fallos seguros (qué sale y qué hacer)
 
 | Síntoma | Código | Qué hacer (sin secretos) |
 |---|---|---|
-| Campo del manifiesto pendiente | `MODELO_NO_DISPONIBLE` | Completar el campo indicado en `fallos[].campo`; no inventar valores |
+| Campo del manifiesto operativo pendiente | `MODELO_NO_DISPONIBLE` | Materializar/medir `MANIFIESTO.local.json`; no editar ni completar el canónico |
 | Mezcla de versiones / formato ajeno / backend distinto | `SALIDA_INVALIDA` | Unificar a `gen2`/`jit`/`egoblur-jit`; parcial = NO_APTA |
 | Pesos ausentes / runtime sin torch | `MODELO_NO_DISPONIBLE` | Ejecutar §3 (instalador pre-activación); el runtime nunca descarga |
+| `EGOBLUR_RUNTIME_DIR` ausente o sin `.venv`/binario | `MODELO_NO_DISPONIBLE` (reintentable) | Exportar `EGOBLUR_RUNTIME_DIR` al runtime de §0b; sin default oculto |
+| Runtime con versiones distintas de `3.12.x + 2.0.1 + 2.9.1 + 0.24.1` | `MODELO_NO_DISPONIBLE` (reintentable) | Reejecutar `bootstrap.sh` (lock con hashes); no mezclar con el workspace |
+| `MANIFIESTO.local.json` ausente | `MODELO_NO_DISPONIBLE` + instrucción de materialización | El smoke lo re-materializa solo si ambos JIT existen (§3b); si falta un JIT, proveer el par |
+| Salida no-ScriptedInstances / clases ajenas / NaN / texto-OCR | `SALIDA_INVALIDA` | Revisar JIT (no reserializar) y reejecutar `--provision --artefacto todos`; el par anterior sigue intacto |
 | JIT alterado o corrupto | `SALIDA_INVALIDA` | Reejecutar `--provision --artefacto todos`; el par anterior sigue intacto |
 | Provisión conjunta con un fallo (descarga, verificación o publicación) | exit 1 `no_provisionado` | Revisar el artefacto fallido; nada fue reemplazado (rollback desde `*.bak` si falló la publicación); reintentar el par |
 | Timeout de inferencia | `TIMEOUT` (reintentable) | Reintentar; revisar `NEURALMASK_EGOBLUR_TIMEOUT_MS` y recursos CPU |

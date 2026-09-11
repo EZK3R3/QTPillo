@@ -156,7 +156,7 @@ class TestSalidaIncompatibleFailClosed(unittest.TestCase):
         return {"rostro_jit": "/tmp/no-existe-rostro.jit",
                 "placa_jit": "/tmp/no-existe-placa.jit",
                 "version": "gen2", "timeout_ms": 15000,
-                "backend": "egoblur-jit"}
+                "backend": "egoblur-jit", "harness_sintetico": True}
 
     def test_homologar_rechaza_salida_no_lista(self):
         for salida in (("a", "b"), {"clase": "rostro"}, b"binario",
@@ -327,7 +327,7 @@ class TestModoRealVsFixture(unittest.TestCase):
                 "rostro_jit": "/tmp/no-existe-rostro.jit",
                 "placa_jit": "/tmp/no-existe-placa.jit",
                 "version": "gen2", "timeout_ms": 15000,
-                "backend": "egoblur-jit"})
+                "backend": "egoblur-jit", "harness_sintetico": True})
         finally:
             (h.cargar_artefacto, h.leer_versiones_runtime,
              h.ejecutar_artefacto) = reales
@@ -363,6 +363,12 @@ class TestSmoke(unittest.TestCase):
                 }],
             }
             real = smoke_egoblur.homologar_artefacto
+            real_rt = (smoke_egoblur.resolver_runtime, smoke_egoblur.verificar_runtime)
+            smoke_egoblur.resolver_runtime = lambda: {"dir": tmp, "python_bin": "x",
+                                                      "infer_py": "x", "check_py": "x"}
+            smoke_egoblur.verificar_runtime = lambda runtime, timeout_ms=15000: {
+                "python": "3.12.0", "egoblur": "2.0.1",
+                "torch": "2.9.1", "torchvision": "0.24.1"}
             smoke_egoblur.homologar_artefacto = lambda funcion, config=None: {
                 "funcion": funcion, "estado": "homologado", "codigo": "ok",
                 "runtime": {"nombre": "egoblur-jit"}, "preparacion": {},
@@ -371,6 +377,8 @@ class TestSmoke(unittest.TestCase):
                 resultado = smoke_egoblur.evaluar_un_artefacto("rostro", manifiesto, tmp, 15000)
             finally:
                 smoke_egoblur.homologar_artefacto = real
+                (smoke_egoblur.resolver_runtime,
+                 smoke_egoblur.verificar_runtime) = real_rt
             self.assertEqual(resultado["estado"], "homologado")
             self.assertEqual(resultado["fase"], "smoke")
 
@@ -405,7 +413,17 @@ class TestSmoke(unittest.TestCase):
                     "tamano_bytes": 15,
                 }],
             }
-            resultado = smoke_egoblur.evaluar_un_artefacto("placa", manifiesto, tmp, 15000)
+            real_rt = (smoke_egoblur.resolver_runtime, smoke_egoblur.verificar_runtime)
+            smoke_egoblur.resolver_runtime = lambda: {"dir": tmp, "python_bin": "x",
+                                                      "infer_py": "x", "check_py": "x"}
+            smoke_egoblur.verificar_runtime = lambda runtime, timeout_ms=15000: {
+                "python": "3.12.0", "egoblur": "2.0.1",
+                "torch": "2.9.1", "torchvision": "0.24.1"}
+            try:
+                resultado = smoke_egoblur.evaluar_un_artefacto("placa", manifiesto, tmp, 15000)
+            finally:
+                (smoke_egoblur.resolver_runtime,
+                 smoke_egoblur.verificar_runtime) = real_rt
             self.assertEqual(resultado["estado"], "no_homologado")
             self.assertEqual(resultado["codigo"], "SALIDA_INVALIDA")
 
@@ -426,7 +444,17 @@ class TestSmoke(unittest.TestCase):
                     "tamano_bytes": len(contenido),
                 }],
             }
-            resultado = smoke_egoblur.evaluar_un_artefacto("rostro", manifiesto, tmp, 15000)
+            real_rt = (smoke_egoblur.resolver_runtime, smoke_egoblur.verificar_runtime)
+            smoke_egoblur.resolver_runtime = lambda: {"dir": tmp, "python_bin": "x",
+                                                      "infer_py": "x", "check_py": "x"}
+            smoke_egoblur.verificar_runtime = lambda runtime, timeout_ms=15000: {
+                "python": "3.12.0", "egoblur": "2.0.1",
+                "torch": "2.9.1", "torchvision": "0.24.1"}
+            try:
+                resultado = smoke_egoblur.evaluar_un_artefacto("rostro", manifiesto, tmp, 15000)
+            finally:
+                (smoke_egoblur.resolver_runtime,
+                 smoke_egoblur.verificar_runtime) = real_rt
             self.assertEqual(resultado["estado"], "no_homologado")
             self.assertEqual(resultado["codigo"], "SALIDA_INVALIDA")
             self.assertTrue(resultado["bytes_ok"])
@@ -860,12 +888,20 @@ class TestSmokeGateIntegracion(unittest.TestCase):
                         "sha16": shas[funcion][:16] + "…", "dur_ms": 1.0}
 
             real = smoke_egoblur.homologar_artefacto
+            real_rt = (smoke_egoblur.resolver_runtime, smoke_egoblur.verificar_runtime)
+            smoke_egoblur.resolver_runtime = lambda: {"dir": tmp, "python_bin": "x",
+                                                      "infer_py": "x", "check_py": "x"}
+            smoke_egoblur.verificar_runtime = lambda runtime, timeout_ms=15000: {
+                "python": "3.12.0", "egoblur": "2.0.1",
+                "torch": "2.9.1", "torchvision": "0.24.1"}
             smoke_egoblur.homologar_artefacto = _fake_homologar
             try:
                 salidas = [smoke_egoblur.evaluar_un_artefacto(f, manifiesto, tmp, 15000)
                            for f in ("rostro", "placa")]
             finally:
                 smoke_egoblur.homologar_artefacto = real
+                (smoke_egoblur.resolver_runtime,
+                 smoke_egoblur.verificar_runtime) = real_rt
 
             for salida in salidas:
                 self.assertEqual(salida["estado"], "homologado")
