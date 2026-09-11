@@ -1,19 +1,29 @@
 """Backoffice/acceso a evidencias: default-derivada (T4 del plan).
 
 Reglas del contrato (no rediseniar):
-- VLM y consultas ordinarias usan SOLO la derivada; nunca el original, ni
-  como fallback.
+- VLM y consultas ordinarias usan SOLO la derivada; nunca el original, ni como
+  alternativa (sin retorno al original ante ningun fallo).
 - El backoffice lista/muestra la derivada por defecto. El original solo se
   sirve tras registrar_acceso_evidencia() como administrador con motivo
   codificado (peritaje_judicial|auditoria_custodia|investigacion_fraude).
-- El enlace temporal solo existe DESPUES del evento evidencia_accedida
-  (ver GET /v1/evidencias/{id}/url en services/api/README.md).
+- El enlace temporal solo existe DESPUES del evento evidencia_accedida.
 - TTLs reutilizados: 60s originales / 300s derivadas.
 - Higiene: nunca persistir codificaciones de binarios, enlaces, recortes de
   terceros, texto OCR de placas no-objetivo ni el analisis interno del VLM.
 
+Limite explicito (CA-neuralmask-handoff-seguro-derivadas, intento 3): este
+modulo es logica pura de decision (sin IO/DB) y NO emite ni verifica la
+auditoria. La auditoria efectiva vive en
+public.registrar_acceso_evidencia (migracion 20260909000100): valida rol +
+motivo en transaccion, emite custodia_eventos, inserta auditoria_log y solo
+despues retorna bucket/ruta/TTL (verificado por pgTAP 16). Ningun helper
+Python de este CA afirma auditoria: autorizar_original solo decide
+permitido/denegado y afirmar_evento_antes_de_enlace solo ordena
+(enlace despues de evento); la entrega del original la hace la capa con la
+funcion SQL, nunca este modulo. Este modulo nunca retorna bytes del original.
+
 Este modulo es logica pura (sin IO/DB): decide QUe servir; la emision del
-evento y del enlace la hace la capa HTTP/Storage.
+evento y del enlace la hace la capa con la funcion SQL citada.
 """
 
 from __future__ import annotations
@@ -75,6 +85,10 @@ def ttl_para(tipo: str) -> int:
 
 
 def afirmar_evento_antes_de_enlace(evento_emitido: bool) -> None:
-    """El enlace temporal NO existe antes del evento evidencia_accedida."""
+    """El enlace temporal NO existe antes del evento evidencia_accedida.
+
+    Guardia de orden local, no prueba de auditoria: el evento real lo emite
+    public.registrar_acceso_evidencia (ver limite en el docstring del modulo).
+    """
     if not evento_emitido:
         raise PermissionError("enlace_sin_evento: primero evidencia_accedida")

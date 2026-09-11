@@ -30,6 +30,98 @@ TIPOS_DERIVADA = ("redactada", "miniatura")
 LADO_MAX_RECORTE = 640
 MAX_REINTENTOS = 3
 
+# Sello infalsificable (identidad de objeto, nunca serializado): solo
+# emitir_capacidad_derivada puede crear una capacidad valida. Un dict libre
+# o un objeto fabricado por el llamante nunca porta este sello.
+_SELLO_CAPACIDAD = object()
+
+
+class CapacidadDerivada:
+    """Capacidad protegida que autoriza a preparar un crop desde la derivada.
+
+    La emite solo el pipeline tras reconciliar la derivada (ver
+    emitir_capacidad_derivada). Porta unicamente {evidencia_id, tipo, ref}:
+    nunca bytes, rutas, URLs, bboxes ni contenido. La construccion directa
+    falla cerrada: sin el sello interno no hay capacidad valida.
+    """
+
+    __slots__ = ("evidencia_id", "tipo", "ref_ejecucion", "_sello")
+
+    def __init__(self, evidencia_id, tipo, ref_ejecucion="", _sello=None):
+        if _sello is not _SELLO_CAPACIDAD:
+            raise TypeError(
+                "capacidad_no_emitida_por_pipeline codigo=SALIDA_INVALIDA"
+            )
+        if tipo not in TIPOS_DERIVADA:
+            raise TypeError(
+                "capacidad_solo_derivada codigo=SALIDA_INVALIDA"
+            )
+        self.evidencia_id = evidencia_id
+        self.tipo = tipo
+        self.ref_ejecucion = ref_ejecucion or str(uuid.uuid4())
+        self._sello = _sello
+
+
+def emitir_capacidad_derivada(evidencia: dict, ref_ejecucion: str = ""):
+    """Emite la capacidad protegida para una derivada ya reconciliada.
+
+    Solo la llama el pipeline dentro de entregar_protegidas, despues de
+    verificar_reconciliacion. Evidencia original, desconocida o ausente
+    falla cerrada con TypeError: nunca se emite capacidad sobre el original.
+    """
+    ref = _ref(ref_ejecucion)
+    tipo = (evidencia or {}).get("tipo")
+    if tipo not in TIPOS_DERIVADA:
+        log_neuralmask("handoff", ref, "capacidad_bloqueada tipo_no_derivada")
+        raise TypeError(
+            "handoff_capacidad_solo_derivada ref=%s codigo=%s"
+            % (ref, "SALIDA_INVALIDA")
+        )
+    log_neuralmask("handoff", ref, "capacidad_derivada_ok")
+    return CapacidadDerivada(
+        (evidencia or {}).get("id"), tipo, ref, _sello=_SELLO_CAPACIDAD
+    )
+
+
+def afirmar_capacidad(capacidad, ref_ejecucion: str = ""):
+    """Verifica una capacidad protegida; lo fabricado falla cerrado.
+
+    Un dict libre falla por tipo; un objeto fabricado falla por sello;
+    una capacidad con tipo no-derivada falla por contrato. Nunca se
+    inspeccionan pixeles ni se acepta el original.
+    """
+    ref = _ref(ref_ejecucion)
+    if (
+        not isinstance(capacidad, CapacidadDerivada)
+        or getattr(capacidad, "_sello", None) is not _SELLO_CAPACIDAD
+        or getattr(capacidad, "tipo", None) not in TIPOS_DERIVADA
+    ):
+        log_neuralmask("handoff", ref, "capacidad_bloqueada tipo_no_derivada")
+        raise TypeError(
+            "handoff_capacidad_invalida ref=%s codigo=%s"
+            % (ref, "SALIDA_INVALIDA")
+        )
+    return capacidad
+
+
+def obtener_para_ocr_con_capacidad(capacidad, zona=None, ref_ejecucion: str = ""):
+    """OCR con capacidad protegida: nunca confia en un dict libre.
+
+    - Sin zona: retorna la vista {id, tipo} de la derivada autorizada.
+    - Con zona=(rgb, ancho, alto): retorna un RecorteEfimero con wipe+unlink
+      garantizado en exito y en error (el llamante extrae la zona desde la
+      derivada ya verificada; esta funcion nunca recibe original_bytes).
+    - Capacidad fabricada, dict libre, original o tipo desconocido: TypeError.
+    """
+    ref = _ref(ref_ejecucion)
+    cap = afirmar_capacidad(capacidad, ref)
+    if zona is not None:
+        rgb, ancho, alto = zona
+        log_neuralmask("handoff", ref, "ocr_zona_efimera_ok")
+        return RecorteEfimero(bytes(rgb), int(ancho), int(alto), ref)
+    log_neuralmask("handoff", ref, "ocr_derivada_ok")
+    return {"id": cap.evidencia_id, "tipo": cap.tipo}
+
 
 def _ref(ref_ejecucion: str = "") -> str:
     return ref_ejecucion or str(uuid.uuid4())
@@ -113,20 +205,27 @@ def obtener_para_ocr(evidencia: dict, zona=None, ref_ejecucion: str = ""):
     """OCR sobre derivada o recorte efimero de la zona objetivo.
 
     - Si evidencia es derivada: se retorna tal cual (camino preferido).
-    - Si zona=(rgb, ancho, alto) se entrega un RecorteEfimero (context manager).
+    - Si evidencia es derivada y zona=(rgb, ancho, alto) se entrega un
+      RecorteEfimero (context manager) con bytes de la derivada verificada.
+    - Barrera material de origen: si tipo NO esta en TIPOS_DERIVADA
+      (original, None, desconocido, ausente) se rechaza con TypeError aun
+      cuando se pase zona; nunca se crea un crop desde el original.
+    - Origen del crop: el llamante extrae la zona desde la derivada
+      ya verificada y pasa sus bytes; esta funcion NO recibe original_bytes ni
+      crea recortes desde el original.
     - El original completo nunca se acepta ni se persiste como salida extra.
     """
     ref = _ref(ref_ejecucion)
     tipo = (evidencia or {}).get("tipo")
-    if tipo in TIPOS_DERIVADA:
-        log_neuralmask("handoff", ref, "ocr_derivada_ok")
-        return evidencia
+    if tipo not in TIPOS_DERIVADA:
+        log_neuralmask("handoff", ref, "ocr_bloqueado tipo_no_derivada")
+        raise TypeError("handoff_ocr_solo_derivada ref=%s" % ref)
     if zona is not None:
         rgb, ancho, alto = zona
         log_neuralmask("handoff", ref, "ocr_zona_efimera_ok")
         return RecorteEfimero(bytes(rgb), int(ancho), int(alto), ref)
-    log_neuralmask("handoff", ref, "ocr_bloqueado tipo_no_derivada")
-    raise TypeError("handoff_ocr_solo_derivada ref=%s" % ref)
+    log_neuralmask("handoff", ref, "ocr_derivada_ok")
+    return evidencia
 
 
 def proximo_reintento(read_ct: int, max_intentos: int = MAX_REINTENTOS):
@@ -176,7 +275,7 @@ def resolver_fallo(exc: Exception, read_ct: int, ref_ejecucion: str = "") -> dic
     """Convierte un fallo en decision segura: envelope + reintento o archivo.
 
     Nunca incluye PII (usa envelope_desde_excepcion) y nunca propone el
-    original como alternativa (fail-closed, sin fallback).
+    original como alternativa: solo reintentar o archivar (fail-closed).
     """
     ref = _ref(ref_ejecucion)
     envelope = envelope_desde_excepcion(exc, ref)

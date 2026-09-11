@@ -20,24 +20,36 @@ from .redaccion import (
 
 try:
     from .handoff import (
+        CapacidadDerivada,
+        afirmar_capacidad,
+        emitir_capacidad_derivada,
         encolar_reintento,
         obtener_para_ocr,
+        obtener_para_ocr_con_capacidad,
         obtener_para_vlm,
         resolver_fallo,
     )
 except ImportError:  # T3: handoff se crea en T4; la redaccion no depende de el.
+    CapacidadDerivada = None  # type: ignore
+    afirmar_capacidad = None  # type: ignore
+    emitir_capacidad_derivada = None  # type: ignore
     encolar_reintento = None  # type: ignore
     obtener_para_ocr = None  # type: ignore
+    obtener_para_ocr_con_capacidad = None  # type: ignore
     obtener_para_vlm = None  # type: ignore
     resolver_fallo = None  # type: ignore
 
 try:
     from .pipeline import (
+        CODIGO_ENTREGA_PREPARADA,
+        CONSUMIDORES_MANIFIESTO,
         ORDEN_ETAPAS,
         procesar_imagen,
         procesar_lote,
     )
 except ImportError:  # CA blur: pipeline se crea en T1; sin el no hay orquestador.
+    CODIGO_ENTREGA_PREPARADA = None  # type: ignore
+    CONSUMIDORES_MANIFIESTO = None  # type: ignore
     ORDEN_ETAPAS = None  # type: ignore
     procesar_imagen = None  # type: ignore
     procesar_lote = None  # type: ignore
@@ -55,14 +67,20 @@ except ImportError:  # Sin deteccion local no hay inferencia real.
 
 __all__ = [
     "CODIGOS_ERROR",
+    "CODIGO_ENTREGA_PREPARADA",
+    "CONSUMIDORES_MANIFIESTO",
+    "CapacidadDerivada",
     "NeuralMaskError",
     "ORDEN_ETAPAS",
     "DetectorRostrosPlacas",
+    "afirmar_capacidad",
     "decidir_regiones",
     "detectar",
+    "emitir_capacidad_derivada",
     "encolar_reintento",
     "error_seguro",
     "obtener_para_ocr",
+    "obtener_para_ocr_con_capacidad",
     "obtener_para_vlm",
     "preparar_fila_derivada",
     "procesar_con_idempotencia",

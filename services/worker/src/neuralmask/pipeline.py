@@ -12,6 +12,9 @@ reintentos acotados del modulo de handoff, sin cambiar sus firmas ni
 sus constantes. Observabilidad por etapa sin datos sensibles.
 
 # fuera de alcance: sin OCR/VLM ni lectura de texto (exclusion deliberada).
+# El boundary de este CA termina en la entrega protegida PREPARADA
+# (manifiesto + eventos + capacidad): los proveedores no se invocan aqui,
+# su integracion se difiere. "preparada" nunca afirma consumo ejecutado.
 """
 
 from __future__ import annotations
@@ -93,6 +96,59 @@ def _cerrar_fallo(etapas: list, ref: str, nombre: str, inicio: float) -> float:
     return dur
 
 
+CONSUMIDORES_MANIFIESTO = ("vlm", "ocr", "backoffice")
+CODIGO_ENTREGA_PREPARADA = "derivada_preparada"
+
+
+def _construir_manifiesto_y_eventos(evidencia_id, ref: str, dur_ms: float):
+    """Manifiesto de entregas preparadas + eventos estructurados por consumidor.
+
+    Solo se llama despues de reconciliar la derivada (fresh o reuse). Cada
+    entrada del manifiesto porta {consumidor, codigo, etapa, estado,
+    evidencia_id}: nunca bytes, rutas, URLs, bboxes ni contenido. Cada evento
+    porta {consumidor, codigo, etapa, ref_ejecucion, dur_ms} y ademas se emite
+    a log_neuralmask (linea sin PII). Estado siempre "preparada": no afirma
+    consumidores ejecutados.
+    """
+    manifiesto = [
+        {
+            "consumidor": consumidor,
+            "codigo": CODIGO_ENTREGA_PREPARADA,
+            "etapa": "entregar_protegidas",
+            "estado": "preparada",
+            "evidencia_id": evidencia_id,
+        }
+        for consumidor in CONSUMIDORES_MANIFIESTO
+    ]
+    eventos = []
+    for consumidor in CONSUMIDORES_MANIFIESTO:
+        eventos.append(
+            {
+                "consumidor": consumidor,
+                "codigo": CODIGO_ENTREGA_PREPARADA,
+                "etapa": "entregar_protegidas",
+                "ref_ejecucion": ref,
+                "dur_ms": dur_ms,
+            }
+        )
+        log_neuralmask(
+            "pipeline:entregar_protegidas",
+            ref,
+            "consumidor=%s codigo=%s dur_ms=%d"
+            % (consumidor, CODIGO_ENTREGA_PREPARADA, int(dur_ms)),
+        )
+    return manifiesto, eventos
+
+
+def _capacidad_para_entrega(evidencia_id, ref: str):
+    """Emite la capacidad protegida sobre la derivada ya reconciliada."""
+    from .handoff import emitir_capacidad_derivada
+
+    return emitir_capacidad_derivada(
+        {"id": evidencia_id, "tipo": "redactada"}, ref
+    )
+
+
 def procesar_imagen(
     original_bytes,
     detecciones=None,
@@ -112,6 +168,13 @@ def procesar_imagen(
     se ejecuta DENTRO de la etapa determinar_regiones; si se proveen,
     se usan como antes (compat con el arnes existente). Falla cerrado
     con NeuralMaskError; el fallo lleva .etapas con lo ejecutado.
+
+    Boundary (CA-neuralmask-handoff-seguro-derivadas, intento 3): al cerrar
+    entregar_protegidas tras reconciliar, la salida incluye
+    manifiesto_entregas (vlm/ocr/backoffice, estado preparada), eventos
+    estructurados por consumidor y capacidad_derivada. "preparada" nunca
+    afirma consumo ejecutado. En reuse se emite el mismo boundary sobre la
+    derivada reutilizada.
     """
     ref = ref_ejecucion or str(uuid.uuid4())
     etapas: list = []
@@ -151,11 +214,20 @@ def procesar_imagen(
                 etapas.append(
                     {"etapa": pendiente, "estado": "reutilizada", "dur_ms": 0.0}
                 )
+            # Boundary reuse: la derivada ya estaba reconciliada cuando se
+            # genero; el manifiesto se emite tambien en reuse con estado
+            # preparada (nunca afirma consumo ejecutado).
+            manifiesto, eventos = _construir_manifiesto_y_eventos(
+                existente, ref, 0.0
+            )
             return {
                 "reutilizada": True,
                 "derivada_id": existente,
                 "ref_ejecucion": ref,
                 "meta": {"etapas": list(etapas)},
+                "manifiesto_entregas": manifiesto,
+                "eventos": eventos,
+                "capacidad_derivada": _capacidad_para_entrega(existente, ref),
             }
         if sin_bytes:
             _cerrar_fallo(etapas, ref, actual, inicio)
@@ -233,8 +305,17 @@ def procesar_imagen(
         actual = "entregar_protegidas"
         inicio = _abrir_etapa(ref, actual)
         meta = dict(meta_base)
-        _cerrar_ok(etapas, ref, actual, inicio)
+        dur_entrega = _cerrar_ok(etapas, ref, actual, inicio)
         meta["etapas"] = list(etapas)
+        # Boundary integrado: solo despues de reconciliar la derivada se
+        # genera el manifiesto de entregas preparadas (vlm/ocr/backoffice,
+        # estado preparada) con sus eventos estructurados y la capacidad
+        # protegida. No afirma consumidores ejecutados: su invocacion se
+        # difiere (exclusion deliberada del modulo).
+        evidencia_id = original_id if original_id is not None else ref
+        manifiesto, eventos = _construir_manifiesto_y_eventos(
+            evidencia_id, ref, dur_entrega
+        )
         return {
             "reutilizada": False,
             "redactada": redactada,
@@ -242,6 +323,9 @@ def procesar_imagen(
             "regiones": regiones_red,
             "meta": meta,
             "ref_ejecucion": ref,
+            "manifiesto_entregas": manifiesto,
+            "eventos": eventos,
+            "capacidad_derivada": _capacidad_para_entrega(evidencia_id, ref),
         }
     except NeuralMaskError as exc:
         if getattr(exc, "etapas", None) is None:
