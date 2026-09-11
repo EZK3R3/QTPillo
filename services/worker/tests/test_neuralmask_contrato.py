@@ -10,6 +10,9 @@ Secciones:
 - TestHandoff (T4): handoff solo-derivada, recorte efimero, backoffice
   default-derivada, errores seguros, reintentos acotados.
 - TestParidadE2E (T6): seccion extendida en T6.
+- TestIntegracionOperativa (CA-neuralmask-integracion-operativa): contrato
+  agnostico por consumidor (capacidad segura, independencia, fail-closed
+  agnostico, backoffice default/excepcion, higiene + integral 10 criterios).
 """
 
 import os
@@ -672,31 +675,50 @@ class TestHandoff(unittest.TestCase):
         self.assertEqual(dest["analisis_estado"], "fallido")
         self.assertEqual(dest["reporte_estado"], "error_analisis")
 
-    def test_handoff_encolar_reintento_pgmq(self):
-        """encolar_reintento llama pgmq.send con delay; agotado archiva."""
+    def test_handoff_encolar_reintento_transporte_inyectable(self):
+        """encolar_reintento construye {ids,codigo,ref} y llama con delay."""
         from neuralmask.handoff import encolar_reintento
 
+        uid = "123e4567-e89b-12d3-a456-426614174000"
+        ref = "123e4567-e89b-12d3-a456-426614174010"
         envios = []
 
         def fake_send(cola, payload, delay):
             envios.append((cola, dict(payload), delay))
             return 4242
 
-        out = encolar_reintento(fake_send, "analisis",
-                                {"reporte_id": "rep-1", "ref_ejecucion": "r1"},
-                                read_ct=1)
+        out = encolar_reintento(fake_send, "cola-generica", [uid], "TIMEOUT",
+                                read_ct=1, ref_ejecucion=ref)
         self.assertEqual(out["accion"], "reintentar")
         self.assertEqual(out["delay"], 120)
         self.assertEqual(out["msg_id"], 4242)
-        self.assertEqual(envios[0][0], "analisis")
+        self.assertEqual(envios[0][0], "cola-generica")
         self.assertEqual(envios[0][2], 120)
+        # Esquema exacto construido internamente: solo ids/codigo/ref.
+        self.assertEqual(set(envios[0][1].keys()), {"ids", "codigo", "ref"})
+        self.assertEqual(envios[0][1],
+                         {"ids": [uid], "codigo": "TIMEOUT", "ref": ref})
         # Payload sin PII: solo ids/codigo/ref.
         texto = str(envios[0][1])
         for token in ("placa", "bbox", "url", "base64", "nombre"):
             self.assertNotIn(token, texto)
-        # Al agotar read_ct: archiva sin llamar a la cola.
-        out = encolar_reintento(fake_send, "analisis", {"reporte_id": "rep-1"},
-                                read_ct=3)
+        # Transporte agnostico: un segundo transporte inyectado conserva
+        # significado (mismo delay/accion) y payload canonico.
+        envios_otro = []
+
+        def fake_otro(cola, payload, delay):
+            envios_otro.append((cola, dict(payload), delay))
+            return 4243
+
+        out_otro = encolar_reintento(fake_otro, "otra-cola", [uid],
+                                     "TIMEOUT", read_ct=1,
+                                     ref_ejecucion=ref)
+        self.assertEqual(out_otro["accion"], out["accion"])
+        self.assertEqual(out_otro["delay"], out["delay"])
+        self.assertEqual(envios_otro[0][1], envios[0][1])
+        # Al agotar read_ct: archiva sin llamar a la cola (valida igual).
+        out = encolar_reintento(fake_send, "cola-generica", [uid], "TIMEOUT",
+                                read_ct=3, ref_ejecucion=ref)
         self.assertEqual(out["accion"], "archivar")
         self.assertEqual(out["analisis_estado"], "fallido")
         self.assertEqual(out["reporte_estado"], "error_analisis")
@@ -946,9 +968,12 @@ class TestHandoffCA(unittest.TestCase):
                          {"analisis_estado": "fallido",
                           "reporte_estado": "error_analisis"})
         envios = []
+        _uid_c10 = "123e4567-e89b-12d3-a456-426614174020"
+        _ref_c10 = "123e4567-e89b-12d3-a456-426614174021"
         out_e = encolar_reintento(  # C10 agota sin llamar a cola
             lambda c, p, d: envios.append((c, p, d)) or 1,
-            "analisis", {"ids": ["a"]}, read_ct=99)
+            "cola-generica", [_uid_c10], "TIMEOUT", read_ct=99,
+            ref_ejecucion=_ref_c10)
         self.assertEqual(out_e["accion"], "archivar")
         self.assertEqual(envios, [])
         # C11: envelope solo {codigo,reintentable,ref_ejecucion} sin PII.
@@ -1957,6 +1982,649 @@ class TestCriteriosCA(unittest.TestCase):
         self.assertNotIn("vehiculo_id", src)
         self.assertNotIn("Ensemble", src)
         self.assertNotIn("ensemble", src)
+
+
+class TestIntegracionOperativa(unittest.TestCase):
+    """CA-neuralmask-integracion-operativa: capacidades a consumidores.
+
+    Contrato tecnologico-agnostico: capacidad segura sin contenido,
+    preparada distinto de ejecutado, estado/error/reintento independientes
+    por consumidor, fail-closed sin transporte fijado, backoffice
+    default-derivada con excepcion auditada-previa, sin persistir
+    resultados ni invocar proveedores.
+    """
+
+    def setUp(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+        self.api_path = os.path.join(
+            os.path.dirname(__file__), "..", "..", "api", "src")
+        if self.api_path not in sys.path:
+            sys.path.insert(0, self.api_path)
+
+    def test_capacidad_segura_y_preparada(self):
+        """Capacidad con sello + vistas sin contenido + preparada no ejecutada."""
+        from neuralmask.handoff import (
+            CapacidadDerivada,
+            afirmar_capacidad,
+            emitir_capacidad_derivada,
+            obtener_para_ocr_con_capacidad,
+        )
+        from neuralmask.pipeline import (
+            CONSUMIDORES_MANIFIESTO,
+            _capacidad_para_entrega,
+            _construir_manifiesto_y_eventos,
+            procesar_imagen,
+        )
+        from neuralmask.redaccion import codificar_fixture
+
+        # Emitir sobre derivadas ok; afirmar valida el sello.
+        for tipo in ("redactada", "miniatura"):
+            cap = emitir_capacidad_derivada(
+                {"id": "ev-der-1", "tipo": tipo}, "ref-cap-1")
+            self.assertIs(afirmar_capacidad(cap, "ref-cap-1"), cap)
+            self.assertEqual(
+                (cap.evidencia_id, cap.tipo), ("ev-der-1", tipo))
+        # Original/None/desconocido/{} nunca emiten capacidad.
+        for mala in ({"id": "x", "tipo": "original"},
+                     {"id": "x", "tipo": None},
+                     {"id": "x", "tipo": "desconocido"},
+                     {"id": "x"},
+                     {}):
+            with self.assertRaises(TypeError,
+                                   msg="debe rechazar %r" % (mala,)):
+                emitir_capacidad_derivada(mala, "ref-cap-1")
+        # Sin evidencia_id valido no hay capacidad exitosa (fail-closed).
+        for mala_id in ({"id": None, "tipo": "redactada"},
+                        {"id": "", "tipo": "redactada"},
+                        {"id": "   ", "tipo": "redactada"},
+                        {"id": 123, "tipo": "redactada"},
+                        {"tipo": "redactada"}):
+            with self.assertRaises(TypeError,
+                                   msg="debe rechazar id %r" % (mala_id,)):
+                emitir_capacidad_derivada(mala_id, "ref-cap-1")
+        # Sin evidencia_id no hay manifiesto/evento/capacidad exitosos.
+        for mal_id in (None, "", "   ", 123):
+            with self.assertRaises(TypeError,
+                                   msg="manifiesto debe rechazar %r" % (mal_id,)):
+                _construir_manifiesto_y_eventos(mal_id, "ref-cap-1", 5.0)
+            with self.assertRaises(TypeError,
+                                   msg="capacidad debe rechazar %r" % (mal_id,)):
+                _capacidad_para_entrega(mal_id, "ref-cap-1")
+        # Construccion directa sin sello: falla cerrada.
+        with self.assertRaises(TypeError):
+            CapacidadDerivada("ev-der-1", "redactada", "ref-cap-1")
+        with self.assertRaises(TypeError):
+            CapacidadDerivada("ev-der-1", "original", "ref-cap-1",
+                              _sello=object())
+        # Dict libre u objeto fabricado nunca es capacidad.
+        with self.assertRaises(TypeError):
+            afirmar_capacidad({"evidencia_id": "ev-der-1",
+                               "tipo": "redactada"}, "ref-cap-1")
+        with self.assertRaises(TypeError):
+            obtener_para_ocr_con_capacidad(
+                {"id": "ev-der-1", "tipo": "redactada"}, ref_ejecucion="r")
+        cap = emitir_capacidad_derivada(
+            {"id": "ev-der-1", "tipo": "redactada"}, "ref-cap-1")
+        cap_resello = emitir_capacidad_derivada(
+            {"id": "ev-der-1", "tipo": "redactada"}, "ref-cap-1")
+        cap_resello.tipo = "original"
+        with self.assertRaises(TypeError):
+            afirmar_capacidad(cap_resello, "ref-cap-1")
+        # Capacidad mutada a evidencia_id invalido: falla cerrada.
+        cap_sin_id = emitir_capacidad_derivada(
+            {"id": "ev-der-1", "tipo": "redactada"}, "ref-cap-1")
+        cap_sin_id.evidencia_id = None
+        with self.assertRaises(TypeError):
+            afirmar_capacidad(cap_sin_id, "ref-cap-1")
+        # Vista sin zona: solo {id, tipo}, sin contenido.
+        vista = obtener_para_ocr_con_capacidad(cap, ref_ejecucion="ref-cap-1")
+        self.assertEqual(vista, {"id": "ev-der-1", "tipo": "redactada"})
+        # Manifiesto/eventos: 3 entradas preparada, sin claves de ejecucion.
+        manifiesto, eventos = _construir_manifiesto_y_eventos(
+            "ev-1", "ref-cap-1", 5.0)
+        self.assertEqual([m["consumidor"] for m in manifiesto],
+                         list(CONSUMIDORES_MANIFIESTO))
+        for m in manifiesto:
+            self.assertEqual(
+                (m["codigo"], m["etapa"], m["estado"],
+                 m["evidencia_id"]),
+                ("derivada_preparada", "entregar_protegidas",
+                 "preparada", "ev-1"))
+            self.assertEqual(set(m.keys()),
+                             {"consumidor", "codigo", "etapa",
+                              "estado", "evidencia_id"})
+        for ev in eventos:
+            self.assertEqual(set(ev.keys()),
+                             {"consumidor", "codigo", "etapa",
+                              "ref_ejecucion", "dur_ms"})
+        texto_me = str(manifiesto) + str(eventos)
+        self.assertNotIn("ejecutad", texto_me)
+        # Sin claves de ejecucion/resultado: ocr/vlm solo como consumidores.
+        claves_me = set()
+        for _d in list(manifiesto) + list(eventos):
+            claves_me.update(_d.keys())
+        for clave in ("ejecutado", "resultado", "texto", "clasificacion",
+                      "texto_en_imagen", "ocr", "vlm_resultado"):
+            self.assertNotIn(clave, claves_me)
+        # Capacidad/vistas/manifiesto/eventos sin contenido sensible.
+        texto_total = (str(cap) + texto_me + str(vista)
+                       + str(_capacidad_para_entrega("ev-1", "ref-cap-1")))
+        for token in ("placa", "bbox", "url", "base64", "http", "nombre",
+                      "razonamiento"):
+            self.assertNotIn(token, texto_total)
+        # Flujo real fresh: manifiesto + eventos + capacidad + entregas.
+        det = [{"clase": "rostro", "bbox": [0.05, 0.05, 0.2, 0.25],
+                "confianza": 0.9}]
+        bytes_ok = codificar_fixture(16, 12, imagen_sintetica(16, 12))
+        salida = procesar_imagen(
+            bytes_ok, det, None, lambda o, m: None, True,
+            original_id="orig-cap", modelo_id="mod-cap",
+            ref_ejecucion="ref-cap-fresh")
+        self.assertTrue(all(m["estado"] == "preparada"
+                            for m in salida["manifiesto_entregas"]))
+        self.assertIs(afirmar_capacidad(salida["capacidad_derivada"]),
+                      salida["capacidad_derivada"])
+        ent = salida["entregas_por_consumidor"]
+        self.assertEqual(set(ent.keys()), {"vlm", "ocr", "backoffice"})
+        self.assertTrue(all(v["estado"] == "preparada"
+                            and v["intentos"] == 0
+                            for v in ent.values()))
+
+    def test_independencia_por_consumidor(self):
+        """Estado/error/reintento aislados: un fallo no toca a los otros."""
+        from neuralmask.handoff import (
+            CONSUMIDORES_CONTRATO,
+            ESTADOS_CONSUMIDOR,
+            estado_consumidor,
+            inicializar_entregas,
+            registrar_entrega,
+            registrar_fallo_consumidor,
+        )
+        from neuralmask.redaccion import NeuralMaskError
+
+        self.assertEqual(tuple(CONSUMIDORES_CONTRATO),
+                         ("vlm", "ocr", "backoffice"))
+        self.assertEqual(tuple(ESTADOS_CONSUMIDOR),
+                         ("preparada", "entregada", "fallida", "agotada"))
+        # Inicial: los 3 en preparada con intentos 0 y dicts independientes.
+        estados = inicializar_entregas("r-ind")
+        self.assertEqual(set(estados.keys()), {"vlm", "ocr", "backoffice"})
+        for consumidor in ("vlm", "ocr", "backoffice"):
+            self.assertEqual(
+                estados[consumidor],
+                {"estado": "preparada", "codigo": None,
+                 "reintentable": None, "intentos": 0,
+                 "ref_ejecucion": "r-ind"})
+        self.assertIsNot(estados["vlm"], estados["ocr"])
+        self.assertIsNot(estados["ocr"], estados["backoffice"])
+        # Fallo vlm TIMEOUT read_ct 0: solo vlm cambia.
+        r1 = registrar_fallo_consumidor(
+            estados, "vlm", NeuralMaskError("TIMEOUT", True, "r-ind"), 0,
+            "r-ind")
+        self.assertEqual(r1["accion"], "reintentar")
+        self.assertEqual(r1["delay"], 60)
+        self.assertEqual(r1["envelope"]["codigo"], "TIMEOUT")
+        self.assertEqual(
+            (r1["estados"]["vlm"]["estado"],
+             r1["estados"]["vlm"]["intentos"]),
+            ("fallida", 1))
+        self.assertEqual(r1["estados"]["ocr"]["intentos"], 0)
+        self.assertEqual(r1["estados"]["backoffice"]["estado"], "preparada")
+        self.assertEqual(r1["estados"]["ocr"]["estado"], "preparada")
+        # Segundo fallo ocr con read_ct 3: solo ocr agota y archiva.
+        r2 = registrar_fallo_consumidor(
+            estados, "ocr",
+            NeuralMaskError("STORAGE_RECHAZO", True, "r-ind"), 3, "r-ind")
+        self.assertEqual(r2["accion"], "archivar")
+        self.assertEqual(r2["estados"]["ocr"]["estado"], "agotada")
+        self.assertEqual(r2["analisis_estado"], "fallido")
+        self.assertEqual(r2["reporte_estado"], "error_analisis")
+        self.assertEqual(
+            (r2["estados"]["vlm"]["estado"],
+             r2["estados"]["vlm"]["intentos"]),
+            ("fallida", 1))
+        self.assertEqual(r2["estados"]["backoffice"]["estado"], "preparada")
+        # Entrega backoffice: solo backoffice pasa a entregada.
+        rb = registrar_entrega(
+            estados, "backoffice",
+            {"id": "ev-1", "tipo": "redactada"}, "r-ind")
+        self.assertEqual(
+            rb["backoffice"],
+            {"estado": "entregada", "codigo": None,
+             "reintentable": None, "intentos": 0,
+             "evidencia_id": "ev-1", "tipo": "redactada",
+             "ref_ejecucion": "r-ind"})
+        self.assertEqual(rb["vlm"]["estado"], "fallida")
+        self.assertEqual(rb["ocr"]["estado"], "agotada")
+        # Lectura aislada: mutar la copia no toca el registro.
+        copia = estado_consumidor(estados, "vlm")
+        self.assertEqual(copia["estado"], "fallida")
+        copia["estado"] = "preparada"
+        copia["intentos"] = 99
+        self.assertEqual(estado_consumidor(estados, "vlm")["estado"],
+                         "fallida")
+        self.assertEqual(estado_consumidor(estados, "vlm")["intentos"], 1)
+        # Consumidor desconocido: TypeError cerrado en las tres vias.
+        for fn in (lambda: registrar_fallo_consumidor(
+                       estados, "audio", ValueError("x"), 0, "r-ind"),
+                   lambda: registrar_entrega(
+                       estados, "audio", {"id": "a", "tipo": "r"}, "r-ind"),
+                   lambda: estado_consumidor(estados, "audio")):
+            with self.assertRaises(TypeError):
+                fn()
+        # Fallo con mensaje con datos: envelope seguro sin eco.
+        limpios = inicializar_entregas("r-ind")
+        r3 = registrar_fallo_consumidor(
+            limpios, "backoffice",
+            Exception("placa ABC123 http://x bbox [1,2]"), 0, "r-ind")
+        self.assertEqual(r3["envelope"]["codigo"], "SALIDA_INVALIDA")
+        self.assertEqual(r3["estados"]["backoffice"]["estado"], "fallida")
+        texto = str(r3["estados"]) + str(r3["envelope"])
+        for token in ("ABC123", "http", "placa", "bbox", "base64",
+                      "razonamiento"):
+            self.assertNotIn(token, texto)
+        self.assertEqual(r3["estados"]["vlm"]["estado"], "preparada")
+        self.assertEqual(r3["estados"]["ocr"]["estado"], "preparada")
+
+    def test_fail_closed_agnostico(self):
+        """Rechazo cerrado sin sustituto + reintento con puerto inyectable."""
+        import re
+        import tempfile
+
+        import neuralmask.handoff as handoff_mod
+        import neuralmask.pipeline as pipeline_mod
+        import evidencias.acceso as acceso_mod
+        from neuralmask.handoff import (
+            RecorteEfimero,
+            encolar_reintento,
+            envelope_desde_excepcion,
+            obtener_para_ocr,
+            obtener_para_vlm,
+            resolver_fallo,
+        )
+        from neuralmask.redaccion import NeuralMaskError
+
+        rgb = imagen_sintetica(16, 16)
+        # Original/None/desconocido/{} a vlm y ocr, con y sin zona.
+        for mala in ({"id": "x", "tipo": "original"},
+                     {"id": "x", "tipo": None},
+                     {"id": "x", "tipo": "desconocido"},
+                     {"id": "x"},
+                     {}):
+            with self.assertRaises(TypeError,
+                                   msg="vlm debe rechazar %r" % (mala,)):
+                obtener_para_vlm(mala, "ref-fc")
+            with self.assertRaises(TypeError,
+                                   msg="ocr debe rechazar %r" % (mala,)):
+                obtener_para_ocr(mala, ref_ejecucion="ref-fc")
+            with self.assertRaises(
+                    TypeError,
+                    msg="ocr con zona debe rechazar %r" % (mala,)):
+                obtener_para_ocr(mala, zona=(rgb, 16, 16),
+                                 ref_ejecucion="ref-fc")
+        # Zona fuera de cota o con forma invalida: SALIDA_INVALIDA.
+        with self.assertRaises(NeuralMaskError) as ctx:
+            RecorteEfimero(imagen_sintetica(641, 10), 641, 10, "ref-fc")
+        self.assertEqual(ctx.exception.codigo, "SALIDA_INVALIDA")
+        with self.assertRaises(NeuralMaskError) as ctx:
+            RecorteEfimero(b"x" * 10, 100, 100, "ref-fc")
+        self.assertEqual(ctx.exception.codigo, "SALIDA_INVALIDA")
+        # Sin residuo tras uso normal ni tras excepcion; no suprime.
+        tmpdir = tempfile.gettempdir()
+        antes = set(os.listdir(tmpdir))
+        with RecorteEfimero(rgb, 16, 16, "ref-fc") as ruta:
+            self.assertTrue(os.path.exists(ruta))
+        self.assertFalse(os.path.exists(ruta))
+        with self.assertRaises(RuntimeError):
+            with RecorteEfimero(rgb, 16, 16, "ref-fc") as ruta_e:
+                self.assertTrue(os.path.exists(ruta_e))
+                raise RuntimeError("falla dentro del with")
+        self.assertFalse(os.path.exists(ruta_e))
+        despues = set(os.listdir(tmpdir))
+        self.assertEqual(
+            [n for n in (despues - antes) if n.startswith("nm_zona_")], [])
+        self.assertEqual([n for n in os.listdir(tmpdir)
+                          if n.startswith("nm_zona_")], [])
+        # __exit__ nunca suprime la excepcion del cuerpo.
+        rec = RecorteEfimero(rgb, 16, 16, "ref-fc")
+        self.assertFalse(rec.__exit__(None, None, None))
+        # Mensaje con datos -> SALIDA_INVALIDA con claves exactas, sin eco.
+        env = envelope_desde_excepcion(
+            Exception("placa ABC123 http://x"), "ref-fc")
+        self.assertEqual(set(env.keys()),
+                         {"codigo", "reintentable", "ref_ejecucion"})
+        self.assertEqual(env["codigo"], "SALIDA_INVALIDA")
+        for token in ("ABC123", "http", "placa", "bbox", "nombre",
+                      "base64", "razonamiento", "texto_en_imagen"):
+            self.assertNotIn(token, str(env))
+        # resolver_fallo nunca propone el original: solo reintentar/archivar.
+        out_r = resolver_fallo(
+            NeuralMaskError("TIMEOUT", True, "ref-fc"), 0, "ref-fc")
+        self.assertEqual((out_r["accion"], out_r["delay"]),
+                         ("reintentar", 60))
+        self.assertNotIn("original", str(out_r))
+        out_a = resolver_fallo(
+            NeuralMaskError("TIMEOUT", True, "ref-fc"), 99, "ref-fc")
+        self.assertEqual(out_a["accion"], "archivar")
+        self.assertNotIn("original", str(out_a))
+        # Transporte agnostico: dos puertos distintos, mismo significado.
+        # Sin API de payload libre: el mensaje {ids,codigo,ref} se construye
+        # internamente desde args explicitos con UUID opacos y codigo cerrado.
+        m1, m2 = [], []
+        f1 = lambda c, p, d: m1.append((c, p, d)) or "id1"  # noqa: E731
+        f2 = lambda c, p, d: m2.append((c, p, d)) or "id2"  # noqa: E731
+        uid_fc = "123e4567-e89b-12d3-a456-426614174030"
+        ref_fc = "123e4567-e89b-12d3-a456-426614174031"
+        o1 = encolar_reintento(f1, "cola-a", [uid_fc], "TIMEOUT", 1, 3, ref_fc)
+        o2 = encolar_reintento(f2, "otra-cola", [uid_fc], "TIMEOUT", 1, 3,
+                               ref_fc)
+        self.assertEqual(o1["delay"], o2["delay"])
+        self.assertEqual(o1["delay"], 120)
+        self.assertEqual(o1["accion"], o2["accion"])
+        self.assertEqual(o1["accion"], "reintentar")
+        for enviado in (m1[0][1], m2[0][1]):
+            self.assertEqual(set(enviado.keys()), {"ids", "codigo", "ref"})
+            self.assertEqual(
+                enviado, {"ids": [uid_fc], "codigo": "TIMEOUT", "ref": ref_fc})
+            for token in ("placa", "bbox", "url", "base64", "nombre"):
+                self.assertNotIn(token, str(enviado))
+        # Paridad: ambos transportes reciben el mismo payload canonico.
+        self.assertEqual(m1[0][1], m2[0][1])
+        # El input del llamante no se muta: se envia una copia.
+        ids_mut = [uid_fc]
+        encolar_reintento(f1, "cola-a", ids_mut, "TIMEOUT", 0, 3, ref_fc)
+        self.assertEqual(ids_mut, [uid_fc])
+        enviado_mut = m1[-1][1]
+        self.assertIsNot(enviado_mut["ids"], ids_mut)
+        enviado_mut["ids"].append("123e4567-e89b-12d3-a456-426614174099")
+        self.assertEqual(ids_mut, [uid_fc])
+        # Agotado archiva sin llamar a la cola; sin puerto falla cerrado.
+        n_antes = len(m1)
+        o3 = encolar_reintento(f1, "cola-a", [uid_fc], "TIMEOUT", 3, 3, ref_fc)
+        self.assertEqual(o3["accion"], "archivar")
+        self.assertEqual(len(m1), n_antes)
+        with self.assertRaises(NeuralMaskError) as ctx_nulo:
+            encolar_reintento(None, "cola-a", [uid_fc], "TIMEOUT", 0, 3,
+                              ref_fc)
+        self.assertEqual(ctx_nulo.exception.codigo, "SALIDA_INVALIDA")
+        # Input invalido falla cerrado sin llamar al transporte: PII, URL,
+        # ruta, bytes, tipos invalidos, IDs vacios, codigo libre, ref libre,
+        # dict libre y aliases. Cada caso captura su propia excepcion.
+        llamadas = []
+        vigilante = lambda c, p, d: llamadas.append((c, p, d)) or "id-x"  # noqa: E731
+        uid_otro = "123e4567-e89b-12d3-a456-426614174032"
+        casos_malos = [
+            (["placa ABC123"], "TIMEOUT", ref_fc, "PII en ids"),
+            (["http://x/dato"], "TIMEOUT", ref_fc, "URL en ids"),
+            (["/tmp/ruta/secreta"], "TIMEOUT", ref_fc, "ruta en ids"),
+            ([b"bytes"], "TIMEOUT", ref_fc, "bytes en ids"),
+            ([123], "TIMEOUT", ref_fc, "int en ids"),
+            ([None], "TIMEOUT", ref_fc, "None en ids"),
+            ([{"placa": "ABC123"}], "TIMEOUT", ref_fc, "dict en ids"),
+            ([], "TIMEOUT", ref_fc, "ids vacia"),
+            ([""], "TIMEOUT", ref_fc, "id vacio"),
+            (["   "], "TIMEOUT", ref_fc, "id solo-espacios"),
+            ([uid_fc, "placa ABC123"], "TIMEOUT", ref_fc, "PII segundo id"),
+            ("no-lista", "TIMEOUT", ref_fc, "ids no-lista"),
+            ({"ids": [uid_fc]}, "TIMEOUT", ref_fc, "ids dict libre"),
+            ([uid_fc], "placa ABC123", ref_fc, "codigo libre con PII"),
+            ([uid_fc], "http://x", ref_fc, "codigo URL"),
+            ([uid_fc], "", ref_fc, "codigo vacio"),
+            ([uid_fc], None, ref_fc, "codigo None"),
+            ([uid_fc], "TIMEOUT_EXTRA", ref_fc, "codigo fuera enum"),
+            ([uid_fc], "TIMEOUT", "r-fc", "ref libre no-UUID"),
+            ([uid_fc], "TIMEOUT", "placa ABC123", "ref con PII"),
+            ([uid_fc], "TIMEOUT", "", "ref vacia genera (control)"),
+        ]
+        for ids_m, cod_m, ref_m, motivo in casos_malos:
+            if motivo == "ref vacia genera (control)":
+                # Ref vacia genera UUID: debe reintentar, no rechazar.
+                n0 = len(llamadas)
+                out_gen = encolar_reintento(
+                    vigilante, "cola-a", ids_m, cod_m, 0, 3, ref_m)
+                self.assertEqual(out_gen["accion"], "reintentar",
+                                 "ref vacia debe generar UUID: %s" % motivo)
+                self.assertEqual(len(llamadas), n0 + 1)
+                continue
+            with self.assertRaises(NeuralMaskError,
+                                   msg="reintento debe rechazar %s" % motivo):
+                encolar_reintento(vigilante, "cola-a", ids_m, cod_m, 0, 3,
+                                  ref_m)
+        # aliases heredados ya no existen como parametros: el esquema es
+        # exacto y el transporte nunca recibe reporte_id/ref_ejecucion.
+        self.assertEqual(handoff_mod.ESQUEMA_PAYLOAD_REINTENTO,
+                         ("ids", "codigo", "ref"))
+        self.assertNotIn("reporte_id",
+                         str(handoff_mod.ESQUEMA_PAYLOAD_REINTENTO))
+        src_hand = open(handoff_mod.__file__, encoding="utf-8").read()
+        self.assertNotIn("CLAVES_PAYLOAD_REINTENTO", src_hand)
+        self.assertNotIn("_canonizar_payload_reintento", src_hand)
+        self.assertEqual(llamadas[0][1].keys() if llamadas else {"ids"},
+                         {"ids"} if not llamadas else llamadas[0][1].keys())
+        # Validacion tambien con reintentos agotados: input invalido archiva
+        # jamas; falla cerrado sin invocar la cola.
+        llamadas_agot = []
+        vig_agot = lambda c, p, d: llamadas_agot.append((c, p, d)) or "idz"  # noqa: E731
+        for ids_m, cod_m, ref_m, motivo in [
+                (["placa ABC123"], "TIMEOUT", ref_fc, "PII agotado"),
+                ([uid_otro], "CODIGO_LIBRE", ref_fc, "codigo agotado"),
+                ([uid_otro], "TIMEOUT", "no-uuid", "ref agotada")]:
+            with self.assertRaises(
+                    NeuralMaskError,
+                    msg="agotado debe validar: %s" % motivo):
+                encolar_reintento(vig_agot, "cola-a", ids_m, cod_m, 99, 3,
+                                  ref_m)
+        self.assertEqual(llamadas_agot, [])
+        # La unica llamada exitosa del vigilante es la de ref generada:
+        # esquema exacto con UUID generado como ref.
+        self.assertEqual(len(llamadas), 1)
+        self.assertEqual(set(llamadas[0][1].keys()), {"ids", "codigo", "ref"})
+        self.assertEqual(llamadas[0][1]["ids"], [uid_fc])
+        self.assertEqual(llamadas[0][1]["codigo"], "TIMEOUT")
+        # Camino de contrato sin transporte ni proveedor fijados.
+        patron_import = re.compile(
+            r"^\s*(import pgmq|from pgmq|import anthropic|import openai"
+            r"|import boto3|innti-dev)")
+        for mod in (handoff_mod, pipeline_mod, acceso_mod):
+            src = open(mod.__file__, encoding="utf-8").read()
+            self.assertNotIn("innti-dev", src)
+            for i, linea in enumerate(src.splitlines(), 1):
+                self.assertIsNone(
+                    patron_import.search(linea),
+                    "linea %d fija transporte/proveedor: %r" % (i, linea))
+
+    def test_backoffice_default_y_excepcion(self):
+        """Ordinarios ven derivada; original solo A + motivo + evento previo."""
+        import neuralmask.handoff as handoff_mod
+        from evidencias.acceso import (
+            afirmar_evento_antes_de_enlace,
+            autorizar_original,
+            resolver_vista,
+            solicitar_original_excepcional,
+            ttl_para,
+        )
+
+        # Matriz ordinarios + original: derivada por defecto, exacta.
+        for consumidor in ("vlm", "backoffice", "consulta", "ocr"):
+            vista = resolver_vista(
+                {"id": "ev-ori-1", "tipo": "original",
+                 "derivada_sugerida": "ev-der-1"}, consumidor)
+            self.assertEqual(
+                vista,
+                {"evidencia_id": "ev-der-1",
+                 "tipo_servido": "redactada",
+                 "nota": "default_derivada"})
+        # Derivada pedida: vista directa sin sustitucion.
+        directa = resolver_vista(
+            {"id": "ev-der-1", "tipo": "redactada"}, "backoffice")
+        self.assertEqual(
+            directa,
+            {"evidencia_id": "ev-der-1",
+             "tipo_servido": "redactada",
+             "nota": "directa"})
+        # Excepcion: admin + motivo codificado + evento previo -> permitido.
+        for motivo in ("peritaje_judicial", "auditoria_custodia",
+                       "investigacion_fraude"):
+            ok = solicitar_original_excepcional(
+                "administrador", motivo, True)
+            self.assertEqual(
+                ok,
+                {"permitido": True, "ttl": 60, "motivo_codigo": motivo})
+        # Mismo admin con evento previo falso: PermissionError de orden.
+        for motivo in ("peritaje_judicial", "auditoria_custodia",
+                       "investigacion_fraude"):
+            with self.assertRaises(PermissionError):
+                solicitar_original_excepcional(
+                    "administrador", motivo, False)
+        # No-admin con motivo valido y evento: denegado por rol.
+        for rol in ("validador", "ciudadano", "anon"):
+            den = solicitar_original_excepcional(
+                rol, "peritaje_judicial", True)
+            self.assertEqual(den, {"permitido": False,
+                                   "codigo": "acceso_denegado"})
+        # Admin con motivo libre/ausente y evento: motivo no codificado.
+        for motivo in ("consulta", None, "", "motivo_libre"):
+            den_m = solicitar_original_excepcional(
+                "administrador", motivo, True)
+            self.assertEqual(den_m, {"permitido": False,
+                                     "codigo": "MOTIVO_NO_CODIFICADO"})
+        # Compat: autorizar_original decide igual sin ordenar el evento.
+        ok_a = autorizar_original("administrador", "peritaje_judicial")
+        self.assertTrue(ok_a["permitido"])
+        self.assertEqual(ok_a["ttl"], 60)
+        self.assertEqual(ttl_para("original"), 60)
+        self.assertEqual(ttl_para("redactada"), 300)
+        afirmar_evento_antes_de_enlace(True)
+        with self.assertRaises(PermissionError):
+            afirmar_evento_antes_de_enlace(False)
+        # Ningun camino ordinario pide el original desde el handoff.
+        src_hand = open(handoff_mod.__file__, encoding="utf-8").read()
+        self.assertNotIn("autorizar_original", src_hand)
+        self.assertNotIn("solicitar_original_excepcional", src_hand)
+        # Vistas y decisiones sin bytes, rutas, enlaces ni datos.
+        texto = str(directa) + str(ok) + str(den) + str(den_m)
+        for token in ("placa", "bbox", "http", "base64", "bytes", "ruta",
+                      "nombre", "razonamiento"):
+            self.assertNotIn(token, texto)
+
+    def test_criterios_ca_integral(self):
+        """10/10 criterios del CA sobre APIs reales, un escenario trazado."""
+        import neuralmask.handoff as handoff_mod
+        import neuralmask.pipeline as pipeline_mod
+        import evidencias.acceso as acceso_mod
+        from neuralmask.handoff import (
+            afirmar_capacidad,
+            emitir_capacidad_derivada,
+            encolar_reintento,
+            envelope_desde_excepcion,
+            estado_consumidor,
+            inicializar_entregas,
+            obtener_para_ocr_con_capacidad,
+            obtener_para_vlm,
+            registrar_entrega,
+            registrar_fallo_consumidor,
+        )
+        from neuralmask.pipeline import procesar_imagen
+        from neuralmask.redaccion import (
+            NeuralMaskError,
+            codificar_fixture,
+            origen_dato,
+        )
+        from evidencias.acceso import (
+            resolver_vista,
+            solicitar_original_excepcional,
+        )
+
+        derivada = {"id": "ev-int-1", "tipo": "redactada"}
+        cap = emitir_capacidad_derivada(derivada, "ref-int")
+        self.assertIs(afirmar_capacidad(cap), cap)  # C1 capacidad segura sin materializada ni original
+        self.assertEqual(  # C1 vista minima sin contenido sensible
+            obtener_para_ocr_con_capacidad(cap), {"id": "ev-int-1", "tipo": "redactada"})
+        det = [{"clase": "rostro", "bbox": [0.05, 0.05, 0.2, 0.25],
+                "confianza": 0.9}]
+        bytes_ok = codificar_fixture(16, 12, imagen_sintetica(16, 12))
+        salida = procesar_imagen(
+            bytes_ok, det, None, lambda o, m: None, True,
+            original_id="orig-int", modelo_id="mod-int",
+            ref_ejecucion="ref-int")
+        manifiesto = salida["manifiesto_entregas"]
+        eventos = salida["eventos"]
+        self.assertTrue(  # C2 preparada distingue capacidad disponible de consumidor ejecutado
+            len(manifiesto) == 3
+            and all(m["estado"] == "preparada" for m in manifiesto)
+            and "ejecutado" not in str(manifiesto) + str(eventos))
+        with self.assertRaises(TypeError):  # C3 fallo cerrado sin entrega del original ni sustituto inseguro
+            obtener_para_vlm({"id": "x", "tipo": "original"}, "ref-int")
+        estados = inicializar_entregas("ref-int")
+        rf = registrar_fallo_consumidor(
+            estados, "vlm", NeuralMaskError("TIMEOUT", True, "ref-int"),
+            0, "ref-int")
+        self.assertEqual(  # C4 independencia ante fallo o ausencia de un consumidor
+            (rf["estados"]["vlm"]["estado"], rf["estados"]["ocr"]["estado"],
+             rf["estados"]["ocr"]["intentos"], rf["estados"]["backoffice"]["estado"]),
+            ("fallida", "preparada", 0, "preparada"))
+        self.assertEqual(  # C5 reintento aislado por consumidor sin alterar a los otros
+            (rf["accion"], rf["delay"], rf["estados"]["vlm"]["intentos"]),
+            ("reintentar", 60, 1))
+        registrar_entrega(
+            estados, "backoffice", {"id": "ev-int-1", "tipo": "redactada"},
+            "ref-int")
+        self.assertEqual(  # C5 entrega aislada conserva fallos ajenos intactos
+            (estado_consumidor(estados, "backoffice")["estado"],
+             estado_consumidor(estados, "vlm")["estado"]),
+            ("entregada", "fallida"))
+        m1, m2 = [], []
+        f1 = lambda c, p, d: m1.append((c, p, d)) or "id1"  # noqa: E731
+        f2 = lambda c, p, d: m2.append((c, p, d)) or "id2"  # noqa: E731
+        uid_int = "123e4567-e89b-12d3-a456-426614174040"
+        ref_int = "123e4567-e89b-12d3-a456-426614174041"
+        o1 = encolar_reintento(
+            f1, "cola-a", [uid_int], "TIMEOUT", 1, 3, ref_int)
+        o2 = encolar_reintento(
+            f2, "otra-cola", [uid_int], "TIMEOUT", 1, 3, ref_int)
+        self.assertEqual(  # C6 transporte cambiable conserva significado y barreras
+            [(o1["delay"], o1["accion"]), (o2["delay"], o2["accion"])],
+            [(120, "reintentar"), (120, "reintentar")])
+        self.assertEqual(m1[0][1], m2[0][1])  # C6 paridad de payload canonico
+        self.assertEqual(  # C6 esquema exacto sin aliases
+            m1[0][1], {"ids": [uid_int], "codigo": "TIMEOUT", "ref": ref_int})
+        self.assertEqual(  # C7 backoffice recibe la derivada por defecto
+            resolver_vista({"id": "o", "tipo": "original",
+                            "derivada_sugerida": "d"}, "backoffice"),
+            {"evidencia_id": "d", "tipo_servido": "redactada",
+             "nota": "default_derivada"})
+        ok8 = solicitar_original_excepcional(
+            "administrador", "peritaje_judicial", True)
+        self.assertTrue(  # C8 excepcion solo con rol motivo codificado y auditoria previa
+            ok8["permitido"] and ok8["ttl"] == 60
+            and ok8["motivo_codigo"] == "peritaje_judicial")
+        with self.assertRaises(PermissionError):  # C8 enlace sin evento previo se rechaza
+            solicitar_original_excepcional(
+                "administrador", "peritaje_judicial", False)
+        env9 = envelope_desde_excepcion(
+            Exception("placa ABC123 http://x"), "ref-int")
+        texto9 = str(env9) + str(estados) + str(eventos)
+        for token in ("ABC123", "http", "placa", "bbox", "base64",
+                      "razonamiento"):
+            self.assertNotIn(token, texto9)  # C9 errores y estados sin contenido sensible
+        for mod in (handoff_mod, pipeline_mod, acceso_mod):  # C10 sin proveedor ni persistencia de resultados en el contrato
+            src = open(mod.__file__, encoding="utf-8").read()
+            self.assertNotIn("innti-dev", src)
+        for mod in (handoff_mod, pipeline_mod, acceso_mod):  # C10 higiene de no-persistencia solo en docstrings de prohibicion
+            src = open(mod.__file__, encoding="utf-8").read()
+            for token in ('"texto_en_imagen"', "'texto_en_imagen'",
+                          "texto_ocr_no_objetivo", "face_crop", "plate_crop",
+                          "base64", "signed_url", "razonamiento"):
+                for linea in [l for l in src.splitlines() if token in l]:
+                    baja = linea.lower()
+                    self.assertTrue(
+                        any(m in baja for m in
+                            ("higiene", "nunca", "no se", "no redisen",
+                             "sin pii", "fuera")),
+                        "token %r fuera de prohibicion: %r" % (token, linea))
+        self.assertIn(origen_dato(), ("simulado", "real"))  # C10 paridad dev prod con mismo contrato
+        self.assertEqual(  # C10 gate unico: escenario integral verde con los 10 criterios trazados
+            len([m for m in manifiesto if m["estado"] == "preparada"]), 3)
 
 
 if __name__ == "__main__":

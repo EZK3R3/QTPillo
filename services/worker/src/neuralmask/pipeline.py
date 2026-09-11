@@ -108,8 +108,14 @@ def _construir_manifiesto_y_eventos(evidencia_id, ref: str, dur_ms: float):
     evidencia_id}: nunca bytes, rutas, URLs, bboxes ni contenido. Cada evento
     porta {consumidor, codigo, etapa, ref_ejecucion, dur_ms} y ademas se emite
     a log_neuralmask (linea sin PII). Estado siempre "preparada": no afirma
-    consumidores ejecutados.
+    consumidores ejecutados. Sin evidencia_id valido (None/vacio/no-str)
+    falla cerrado con TypeError: no hay manifiesto/evento exitoso.
     """
+    if not (isinstance(evidencia_id, str) and evidencia_id.strip() != ""):
+        raise TypeError(
+            "manifiesto_sin_evidencia ref=%s codigo=%s"
+            % (ref, "SALIDA_INVALIDA")
+        )
     manifiesto = [
         {
             "consumidor": consumidor,
@@ -137,16 +143,41 @@ def _construir_manifiesto_y_eventos(evidencia_id, ref: str, dur_ms: float):
             "consumidor=%s codigo=%s dur_ms=%d"
             % (consumidor, CODIGO_ENTREGA_PREPARADA, int(dur_ms)),
         )
+    # Contrato operativo (CA-neuralmask-integracion-operativa): preparada
+    # describe capacidad disponible, nunca consumo ejecutado.
+    assert len(manifiesto) == len(CONSUMIDORES_MANIFIESTO) == 3
+    for _m in manifiesto:
+        assert _m["estado"] == "preparada"
+        assert _m["codigo"] == CODIGO_ENTREGA_PREPARADA
+        assert _m["etapa"] == "entregar_protegidas"
+    for _e in eventos:
+        assert set(_e.keys()) == {"consumidor", "codigo", "etapa",
+                                  "ref_ejecucion", "dur_ms"}
     return manifiesto, eventos
+
+
+def _entregas_iniciales(ref: str) -> dict:
+    """Foto inicial aislada por consumidor para trazabilidad (sin IO/DB).
+
+    Delega en handoff.inicializar_entregas sin cambiar ORDEN_ETAPAS ni
+    firmas: los workers futuros registran entregas y fallos sobre su propia
+    copia, sin compartir contadores entre consumidores.
+    """
+    from .handoff import inicializar_entregas
+
+    return inicializar_entregas(ref)
 
 
 def _capacidad_para_entrega(evidencia_id, ref: str):
     """Emite la capacidad protegida sobre la derivada ya reconciliada."""
     from .handoff import emitir_capacidad_derivada
 
-    return emitir_capacidad_derivada(
+    capacidad = emitir_capacidad_derivada(
         {"id": evidencia_id, "tipo": "redactada"}, ref
     )
+    assert capacidad.tipo == "redactada"
+    assert capacidad.evidencia_id == evidencia_id
+    return capacidad
 
 
 def procesar_imagen(
@@ -228,6 +259,7 @@ def procesar_imagen(
                 "manifiesto_entregas": manifiesto,
                 "eventos": eventos,
                 "capacidad_derivada": _capacidad_para_entrega(existente, ref),
+                "entregas_por_consumidor": _entregas_iniciales(ref),
             }
         if sin_bytes:
             _cerrar_fallo(etapas, ref, actual, inicio)
@@ -326,6 +358,7 @@ def procesar_imagen(
             "manifiesto_entregas": manifiesto,
             "eventos": eventos,
             "capacidad_derivada": _capacidad_para_entrega(evidencia_id, ref),
+            "entregas_por_consumidor": _entregas_iniciales(ref),
         }
     except NeuralMaskError as exc:
         if getattr(exc, "etapas", None) is None:

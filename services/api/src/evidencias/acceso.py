@@ -80,6 +80,24 @@ def autorizar_original(rol: str, motivo: str | None) -> dict:
     return {"permitido": True, "ttl": TTL_ORIGINAL, "motivo_codigo": motivo}
 
 
+def solicitar_original_excepcional(
+    rol: str, motivo: str | None, evento_emitido: bool,
+    ref_ejecucion: str = "",
+) -> dict:
+    """Excepcion auditada-previa al original (pura, sin IO/DB).
+
+    Orden estricto: sin evento evidencia_accedida previo no hay decision
+    (PermissionError enlace_sin_evento); luego solo administrador; luego
+    motivo codificado. El evento real lo emite
+    public.registrar_acceso_evidencia: este helper solo ordena (evento antes
+    del enlace) y decide. Nunca retorna bytes, rutas ni enlaces del
+    original: el ok es {permitido, ttl, motivo_codigo}.
+    """
+    if not evento_emitido:
+        raise PermissionError("enlace_sin_evento: primero evidencia_accedida")
+    return autorizar_original(rol, motivo)
+
+
 def ttl_para(tipo: str) -> int:
     return TTL_ORIGINAL if tipo == "original" else TTL_DERIVADA
 
