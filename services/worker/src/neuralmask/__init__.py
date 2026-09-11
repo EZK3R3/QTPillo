@@ -65,6 +65,31 @@ except ImportError:  # Sin deteccion local no hay inferencia real.
     detectar = None  # type: ignore
     validar_detecciones = None  # type: ignore
 
+try:
+    from .ocr_placas import (
+        ampliar_bbox_con_margen,
+        config_ocr_default,
+        encolar_reintento_ocr,
+        extraer_crop_desde_derivada,
+        interpretar_respuesta_cloud,
+        leer_placa_objetivo,
+        normalizar_score,
+        procesar_ocr_objetivo,
+        resolver_fallo_ocr,
+        transport_cloud_default,
+    )
+except ImportError:  # Sin ocr_placas no hay lectura Cloud (opt-in).
+    ampliar_bbox_con_margen = None  # type: ignore
+    config_ocr_default = None  # type: ignore
+    encolar_reintento_ocr = None  # type: ignore
+    extraer_crop_desde_derivada = None  # type: ignore
+    interpretar_respuesta_cloud = None  # type: ignore
+    leer_placa_objetivo = None  # type: ignore
+    normalizar_score = None  # type: ignore
+    procesar_ocr_objetivo = None  # type: ignore
+    resolver_fallo_ocr = None  # type: ignore
+    transport_cloud_default = None  # type: ignore
+
 __all__ = [
     "CODIGOS_ERROR",
     "CODIGO_ENTREGA_PREPARADA",
@@ -74,11 +99,18 @@ __all__ = [
     "ORDEN_ETAPAS",
     "DetectorRostrosPlacas",
     "afirmar_capacidad",
+    "ampliar_bbox_con_margen",
+    "config_ocr_default",
     "decidir_regiones",
     "detectar",
     "emitir_capacidad_derivada",
     "encolar_reintento",
+    "encolar_reintento_ocr",
     "error_seguro",
+    "extraer_crop_desde_derivada",
+    "interpretar_respuesta_cloud",
+    "leer_placa_objetivo",
+    "normalizar_score",
     "obtener_para_ocr",
     "obtener_para_ocr_con_capacidad",
     "obtener_para_vlm",
@@ -86,9 +118,12 @@ __all__ = [
     "procesar_con_idempotencia",
     "procesar_imagen",
     "procesar_lote",
+    "procesar_ocr_objetivo",
     "redactar",
     "resolver_fallo",
+    "resolver_fallo_ocr",
     "resolver_idempotencia",
+    "transport_cloud_default",
     "validar_detecciones",
     "verificar_reconciliacion",
 ]

@@ -190,6 +190,8 @@ def procesar_imagen(
     modelo_id=None,
     ref_ejecucion="",
     detector=None,
+    placa_objetivo_bbox=None,
+    ocr_consumidor=None,
 ):
     """Orquesta ORDEN_ETAPAS para una imagen y entrega solo derivadas.
 
@@ -206,6 +208,16 @@ def procesar_imagen(
     estructurados por consumidor y capacidad_derivada. "preparada" nunca
     afirma consumo ejecutado. En reuse se emite el mismo boundary sobre la
     derivada reutilizada.
+
+    Opt-in OCR (CA ocr-placas-redaccion): placa_objetivo_bbox es la bbox
+    0..1 indicada por el usuario (unica fuente normativa para conservar
+    legible; None conserva la politica historica por vinculo). Solo esa
+    zona permanece legible; el resto se redacta. ocr_consumidor None
+    (default) preserva el camino por defecto: cero invocaciones Cloud y
+    salida identica a hoy + ocr_entrega None. Con ocr_consumidor dict, el
+    OCR se ejecuta post-preparada en entregar_protegidas sin nueva etapa
+    (ver ocr_placas.procesar_ocr_objetivo); el fallo OCR nunca convierte
+    la redaccion ok en error.
     """
     ref = ref_ejecucion or str(uuid.uuid4())
     etapas: list = []
@@ -260,6 +272,7 @@ def procesar_imagen(
                 "eventos": eventos,
                 "capacidad_derivada": _capacidad_para_entrega(existente, ref),
                 "entregas_por_consumidor": _entregas_iniciales(ref),
+                "ocr_entrega": None,
             }
         if sin_bytes:
             _cerrar_fallo(etapas, ref, actual, inicio)
@@ -279,7 +292,15 @@ def procesar_imagen(
 
                 if not validar_detecciones(detecciones_efectivas):
                     raise NeuralMaskError("SALIDA_INVALIDA", False, ref)
-            regiones = decidir_regiones(detecciones_efectivas, vehiculos)
+            from .redaccion import _bbox_valida
+
+            if placa_objetivo_bbox is None:
+                log_neuralmask("pipeline:determinar_regiones", ref, "placa_objetivo_omitida")
+            elif _bbox_valida(placa_objetivo_bbox):
+                log_neuralmask("pipeline:determinar_regiones", ref, "placa_objetivo_ok")
+            else:
+                log_neuralmask("pipeline:determinar_regiones", ref, "placa_objetivo_bloqueada")
+            regiones = decidir_regiones(detecciones_efectivas, vehiculos, placa_objetivo_bbox)
         except NeuralMaskError:
             _cerrar_fallo(etapas, ref, actual, inicio)
             raise
@@ -300,7 +321,8 @@ def procesar_imagen(
         inicio = _abrir_etapa(ref, actual)
         try:
             redactada, miniatura, regiones_red, meta_base = redactar(
-                original_bytes, detecciones_efectivas, vehiculos, ref
+                original_bytes, detecciones_efectivas, vehiculos, ref,
+                placa_objetivo_bbox,
             )
         except NeuralMaskError:
             _cerrar_fallo(etapas, ref, actual, inicio)
@@ -348,6 +370,89 @@ def procesar_imagen(
         manifiesto, eventos = _construir_manifiesto_y_eventos(
             evidencia_id, ref, dur_entrega
         )
+        entregas = _entregas_iniciales(ref)
+        # Rama opt-in OCR post-preparada (CA ocr-placas-redaccion): sin
+        # nueva etapa ni reorden de ORDEN_ETAPAS. Con ocr_consumidor None
+        # (default) el comportamiento es identico al actual: solo
+        # preparada, cero invocaciones Cloud, ocr_entrega None explicito.
+        if ocr_consumidor is None:
+            log_neuralmask(
+                "pipeline:entregar_protegidas", ref, "ocr_consumidor_omitido"
+            )
+            ocr_entrega = None
+        else:
+            from .ocr_placas import procesar_ocr_objetivo as _ocr_objetivo
+
+            if not isinstance(ocr_consumidor, dict):
+                raise TypeError(
+                    "ocr_consumidor_invalido ref=%s codigo=%s"
+                    % (ref, "SALIDA_INVALIDA")
+                )
+            read_ct_ocr = int(ocr_consumidor.get("read_ct", 0) or 0)
+            try:
+                _res_ocr = _ocr_objetivo(
+                    redactada,
+                    placa_objetivo_bbox,
+                    transport=ocr_consumidor.get("transport"),
+                    umbral=ocr_consumidor.get("umbral"),
+                    timeout_ms=ocr_consumidor.get("timeout_ms"),
+                    cola_send=ocr_consumidor.get("cola_send"),
+                    ids=ocr_consumidor.get("ids"),
+                    read_ct=read_ct_ocr,
+                    ref_ejecucion=ref,
+                )
+                entregas = _res_ocr.get("estados", entregas)
+                ocr_entrega = _res_ocr.get("ocr_entrega")
+            except NeuralMaskError as exc_ocr:
+                # Aislamiento OCR: el fallo OCR nunca convierte la redacción
+                # ok en error ni tumba el lote; solo porta ocr_entrega
+                # fallida/agotada con VLM/backoffice intactos.
+                from .handoff import registrar_fallo_consumidor as _reg_fallo
+                from .ocr_placas import resolver_fallo_ocr as _resolver_ocr
+
+                decision = _resolver_ocr(exc_ocr, read_ct_ocr, ref)
+                resultado = _reg_fallo(entregas, "ocr", exc_ocr, read_ct_ocr, ref)
+                ocr_entrega = {
+                    "estado": resultado["estados"]["ocr"]["estado"],
+                    "envelope": decision["envelope"],
+                    "accion": decision["accion"],
+                    "ref_ejecucion": ref,
+                }
+                if "delay" in decision:
+                    ocr_entrega["delay"] = decision["delay"]
+                if decision.get("accion") == "archivar":
+                    from .handoff import destino_archivo_agotado as _destino
+
+                    ocr_entrega.update(_destino())
+                entregas = resultado["estados"]
+                log_neuralmask(
+                    "pipeline:entregar_protegidas", ref, "ocr_fallo_aislado"
+                )
+            except Exception as exc_ocr:
+                # Cualquier error inesperado del transporte OCR se aísla
+                # igual: envelope SALIDA_INVALIDA sin eco de PII.
+                from .handoff import registrar_fallo_consumidor as _reg_fallo
+                from .ocr_placas import resolver_fallo_ocr as _resolver_ocr
+
+                exc_segura = NeuralMaskError("SALIDA_INVALIDA", False, ref)
+                decision = _resolver_ocr(exc_segura, read_ct_ocr, ref)
+                resultado = _reg_fallo(entregas, "ocr", exc_segura, read_ct_ocr, ref)
+                ocr_entrega = {
+                    "estado": resultado["estados"]["ocr"]["estado"],
+                    "envelope": decision["envelope"],
+                    "accion": decision["accion"],
+                    "ref_ejecucion": ref,
+                }
+                if "delay" in decision:
+                    ocr_entrega["delay"] = decision["delay"]
+                if decision.get("accion") == "archivar":
+                    from .handoff import destino_archivo_agotado as _destino
+
+                    ocr_entrega.update(_destino())
+                entregas = resultado["estados"]
+                log_neuralmask(
+                    "pipeline:entregar_protegidas", ref, "ocr_fallo_aislado"
+                )
         return {
             "reutilizada": False,
             "redactada": redactada,
@@ -358,7 +463,8 @@ def procesar_imagen(
             "manifiesto_entregas": manifiesto,
             "eventos": eventos,
             "capacidad_derivada": _capacidad_para_entrega(evidencia_id, ref),
-            "entregas_por_consumidor": _entregas_iniciales(ref),
+            "entregas_por_consumidor": entregas,
+            "ocr_entrega": ocr_entrega,
         }
     except NeuralMaskError as exc:
         if getattr(exc, "etapas", None) is None:
@@ -402,17 +508,22 @@ def procesar_lote(
     ref_ejecucion="",
     read_ct_por_id=None,
     detector_por_id=None,
+    ocr_por_id=None,
 ):
     """Procesa un lote con continuidad independiente por imagen.
 
     imagenes: [{imagen_id, original_bytes, detecciones, vehiculos,
-    original_id}]. consultar_derivada_por_id: dict {imagen_id: id|None}
+    original_id, placa_objetivo_bbox?}]. consultar_derivada_por_id: dict {imagen_id: id|None}
     o invocable (imagen_id, original_id, modelo_id). Lo mismo para
     verificar_objeto_por_id con valores o invocables por imagen.
     detector_por_id: dict {imagen_id: detector}, invocable
     (imagen_id) o detector unico; None usa el detector local solo
     cuando la imagen no trae detecciones.
     read_ct_por_id: {imagen_id: read_ct} para la decision de reintento.
+    ocr_por_id: None | dict {imagen_id: ocr_consumidor} | callable
+    (imagen_id)->ocr_consumidor|None. El OCR es opt-in por imagen: None
+    preserva el camino actual (ocr_entrega None, cero Cloud). El fallo
+    OCR no tumba el lote: va en ocr_entrega con redaccion ok True.
     El fallo de una imagen no interrumpe el resto; se retorna la lista
     en el mismo orden de entrada.
     """
@@ -466,6 +577,12 @@ def procesar_lote(
             return detector_por_id
 
         try:
+            if isinstance(ocr_por_id, dict):
+                ocr_consumidor = ocr_por_id.get(imagen_id)
+            elif callable(ocr_por_id):
+                ocr_consumidor = ocr_por_id(imagen_id)
+            else:
+                ocr_consumidor = None
             salida = procesar_imagen(
                 item.get("original_bytes", b""),
                 item.get("detecciones"),
@@ -476,6 +593,8 @@ def procesar_lote(
                 modelo_id=modelo_id,
                 ref_ejecucion=ref,
                 detector=_detector(),
+                placa_objetivo_bbox=item.get("placa_objetivo_bbox"),
+                ocr_consumidor=ocr_consumidor,
             )
             resultados.append({"imagen_id": imagen_id, "ok": True, **salida})
         except NeuralMaskError as exc:

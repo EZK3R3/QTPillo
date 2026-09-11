@@ -100,12 +100,29 @@ def _bbox_valida(bbox) -> bool:
     )
 
 
-def decidir_regiones(detecciones, vehiculos) -> list:
+def _centro_en_ubicacion(bbox, ubicacion) -> bool:
+    """True si el centro de bbox cae dentro de ubicacion (ambas 0..1)."""
+    try:
+        cx = float(bbox[0]) + float(bbox[2]) / 2.0
+        cy = float(bbox[1]) + float(bbox[3]) / 2.0
+        ux, uy, uw, uh = (float(v) for v in ubicacion)
+        return (ux <= cx <= ux + uw) and (uy <= cy <= uy + uh)
+    except Exception:
+        return False
+
+
+def decidir_regiones(detecciones, vehiculos, ubicacion_objetivo=None) -> list:
     """Decide las regiones a ocultar. Pura (sin IO): testeable sin imagenes.
 
     detecciones: [{clase, bbox [x,y,w,h] 0..1, confianza, vehiculo_id?}].
     vehiculos: None, dict o lista de [{id, es_objetivo}].
-    Retorna [{tipo: rostro|placa, bbox}] (max 64). Nunca incluye contenido.
+    ubicacion_objetivo: None o bbox [x,y,w,h] 0..1 indicada por el usuario
+      (CA ocr-placas-redaccion). Es la unica fuente normativa cuando es
+      valida: la placa cuyo centro cae en ella se conserva legible y el
+      resto se oculta, sin exigir vinculo placa-vehiculo. Si se provee
+      explicita pero invalida, TODAS las placas se ocultan (fail-closed).
+      Si es None (compat), se aplica la politica historica por vinculo
+      vehiculo_id. Retorna [{tipo: rostro|placa, bbox}] (max 64).
     """
     detecciones = list(detecciones or [])
     if isinstance(vehiculos, dict):
@@ -124,6 +141,8 @@ def decidir_regiones(detecciones, vehiculos) -> list:
     )
 
     regiones: list = []
+    ubicacion_explicita = ubicacion_objetivo is not None
+    ubicacion_valida = _bbox_valida(ubicacion_objetivo) if ubicacion_explicita else False
     for det in detecciones:
         if not isinstance(det, dict):
             continue
@@ -136,6 +155,15 @@ def decidir_regiones(detecciones, vehiculos) -> list:
                 regiones.append({"tipo": "rostro", "bbox": [float(v) for v in bbox]})
         elif clase == "placa":
             if not _bbox_valida(bbox):
+                continue
+            if ubicacion_explicita:
+                # Politica por ubicacion-usuario (CA ocr-placas-redaccion):
+                # valida -> se conserva solo la zona indicada (exclusion
+                # exacta por coordenadas via centro); invalida -> todas
+                # ocultas (fail-closed, sin vinculo detector).
+                if ubicacion_valida and _centro_en_ubicacion(bbox, ubicacion_objetivo):
+                    continue
+                regiones.append({"tipo": "placa", "bbox": [float(v) for v in bbox]})
                 continue
             vinculo = det.get("vehiculo_id")
             vinculo_no_vacio = vinculo is not None and (
@@ -353,6 +381,7 @@ def procesar_con_idempotencia(
     original_id=None,
     modelo_id=None,
     ref_ejecucion: str = "",
+    ubicacion_objetivo=None,
 ):
     """Orquesta reuse → redaccion → reconciliacion (sin exito descoordinado).
 
@@ -372,7 +401,7 @@ def procesar_con_idempotencia(
     if existente is not None:
         return {"reutilizada": True, "derivada_id": existente, "ref_ejecucion": ref}
     redactada, miniatura, regiones, meta = redactar(
-        original_bytes, detecciones, vehiculos, ref
+        original_bytes, detecciones, vehiculos, ref, ubicacion_objetivo
     )
     sha = hashlib.sha256(redactada).hexdigest()
     meta = dict(meta, sha256_servidor=sha)
@@ -404,10 +433,14 @@ def _intentar_pil():
         return None
 
 
-def redactar(original_bytes: bytes, detecciones, vehiculos, ref_ejecucion: str = ""):
+def redactar(original_bytes: bytes, detecciones, vehiculos, ref_ejecucion: str = "",
+              ubicacion_objetivo=None):
     """Redacta un original y retorna (redactada, miniatura, regiones, meta).
 
     Fail-closed: original vacio/ilegible -> NeuralMaskError sin fila valida.
+    ubicacion_objetivo (CA ocr-placas-redaccion): bbox 0..1 indicada por el
+      usuario; solo esa zona permanece legible, el resto se redacta. None
+      conserva la politica historica por vinculo; invalida oculta todo.
     Con PIL disponible decodifica jpeg/webp reales y re-encodea; sin PIL usa
     el formato fixture (cabecera + RGB). La decision de regiones es identica
     en ambos caminos (paridad dev/prod: ORIGEN_DATO no la altera).
@@ -415,7 +448,7 @@ def redactar(original_bytes: bytes, detecciones, vehiculos, ref_ejecucion: str =
     ref = ref_ejecucion or str(uuid.uuid4())
     if not original_bytes:
         raise NeuralMaskError("ORIGINAL_NO_EXISTE", False, ref)
-    regiones = decidir_regiones(detecciones, vehiculos)
+    regiones = decidir_regiones(detecciones, vehiculos, ubicacion_objetivo)
     if not validar_regiones(regiones):
         raise NeuralMaskError("SALIDA_INVALIDA", False, ref)
 

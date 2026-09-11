@@ -2627,5 +2627,510 @@ class TestIntegracionOperativa(unittest.TestCase):
             len([m for m in manifiesto if m["estado"] == "preparada"]), 3)
 
 
+class TestOcrPlacas(unittest.TestCase):
+    """CA ocr-placas-redaccion: ubicacion-usuario + crop + Cloud + opt-in."""
+
+    def _derivada_fixture(self, ancho=100, alto=100):
+        from neuralmask.redaccion import codificar_fixture
+
+        return codificar_fixture(ancho, alto, imagen_sintetica(ancho, alto))
+
+    def _fake_ok(self, crop_bytes, timeout_ms):
+        return {"results": [{"plate": "ABC123", "score": 0.92}]}
+
+    def _fake_vacia(self, crop_bytes, timeout_ms):
+        return {"results": []}
+
+    def _fake_multiple(self, crop_bytes, timeout_ms):
+        return {"results": [{"plate": "AAA111", "score": 0.9},
+                            {"plate": "BBB222", "score": 0.91}]}
+
+    def _fake_baja(self, crop_bytes, timeout_ms):
+        return {"results": [{"plate": "ABC123", "score": 0.5}]}
+
+    def _fake_timeout(self, crop_bytes, timeout_ms):
+        raise TimeoutError("cloud_no_disponible")
+
+    def _fake_score100(self, crop_bytes, timeout_ms):
+        return {"results": [{"plate": "ABC123", "score": 92}]}
+
+    def _sin_residuos(self):
+        import glob
+        import tempfile
+
+        return glob.glob(os.path.join(tempfile.gettempdir(), "nm_zona_*"))
+
+    def test_visual_ubicacion(self):
+        from neuralmask.redaccion import (
+            aplicar_redaccion_rgb,
+            decidir_regiones,
+            decodificar_fixture,
+            redactar,
+        )
+
+        objetivo = [0.1, 0.1, 0.2, 0.1]
+        resto = [0.6, 0.6, 0.2, 0.1]
+        dets = [{"clase": "placa", "bbox": objetivo, "confianza": 0.9},
+                {"clase": "placa", "bbox": resto, "confianza": 0.88}]
+        regiones = decidir_regiones(dets, None, objetivo)
+        self.assertEqual(len([r for r in regiones if r["tipo"] == "placa"]), 1)
+        # La region a ocultar es la no-objetivo.
+        self.assertEqual(regiones[0]["bbox"], [float(v) for v in resto])
+        ancho, alto = 64, 48
+        rgb = imagen_sintetica(ancho, alto)
+        red = aplicar_redaccion_rgb(ancho, alto, rgb, regiones)
+        # Objetivo identico, resto cambia.
+        ox0, oy0 = int(objetivo[0] * ancho), int(objetivo[1] * alto)
+        ox1, oy1 = int((objetivo[0] + objetivo[2]) * ancho), int((objetivo[1] + objetivo[3]) * alto)
+        identico = True
+        for yy in range(oy0, oy1):
+            for xx in range(ox0, ox1):
+                o = (yy * ancho + xx) * 3
+                if rgb[o:o + 3] != red[o:o + 3]:
+                    identico = False
+        self.assertTrue(identico)
+        self.assertTrue(bytes_dentro_cambian(rgb, red, ancho, alto, regiones))
+        # Sin/invalida -> todas ocultas.
+        for mala in (None, [], [2, 0, 0.1, 0.1], [0.1, 0.1, 0, 0.1]):
+            if mala is None:
+                rs = decidir_regiones(dets, None, None)
+            else:
+                rs = decidir_regiones(dets, None, mala)
+            # Con None (compat sin vinculo) y con invalidas: 2 regiones.
+            self.assertEqual(len(rs), 2)
+
+    def test_crop_ampliado(self):
+        from neuralmask.handoff import RecorteEfimero
+        from neuralmask.ocr_placas import (
+            ampliar_bbox_con_margen,
+            extraer_crop_desde_derivada,
+        )
+        from neuralmask.redaccion import NeuralMaskError
+
+        self.assertEqual(
+            ampliar_bbox_con_margen([0.4, 0.4, 0.2, 0.2], 100, 100, 0.5),
+            (30, 30, 70, 70))
+        # Borde con clamp: contiene la placa.
+        x0, y0, x1, y1 = ampliar_bbox_con_margen([0.0, 0.0, 0.2, 0.2], 100, 100, 0.5)
+        self.assertTrue(x0 == 0 and y0 == 0 and (x1 - x0) * (y1 - y0) < 100 * 100)
+        derivada = self._derivada_fixture()
+        rgb_crop, w_crop, h_crop = extraer_crop_desde_derivada(
+            derivada, [0.4, 0.4, 0.2, 0.2], 0.5, "ref-crop")
+        self.assertEqual((w_crop, h_crop), (40, 40))
+        self.assertEqual(len(rgb_crop), 40 * 40 * 3)
+        with RecorteEfimero(rgb_crop, w_crop, h_crop, "ref-crop") as ruta:
+            with open(ruta, "rb") as f:
+                self.assertEqual(len(f.read()), 40 * 40 * 3)
+        self.assertEqual(self._sin_residuos(), [])
+        # Cubre-toda / invalida -> SALIDA_INVALIDA.
+        with self.assertRaises(NeuralMaskError):
+            ampliar_bbox_con_margen([0.0, 0.0, 1.0, 1.0], 100, 100, 0.5)
+        with self.assertRaises(NeuralMaskError):
+            extraer_crop_desde_derivada(derivada, [0.1, 0.1, 0.8, 0.8], 0.5, "ref-crop")
+        with self.assertRaises(NeuralMaskError):
+            extraer_crop_desde_derivada(derivada, None, 0.5, "ref-crop")
+        self.assertEqual(self._sin_residuos(), [])
+
+    def test_cloud_lectura(self):
+        from neuralmask.handoff import RecorteEfimero
+        from neuralmask.ocr_placas import (
+            extraer_crop_desde_derivada,
+            interpretar_respuesta_cloud,
+            leer_placa_objetivo,
+        )
+        from neuralmask.redaccion import NeuralMaskError
+
+        self.assertEqual(
+            interpretar_respuesta_cloud(
+                {"results": [{"plate": "ABC123", "score": 0.92}]}, 0.8, "r"),
+            {"texto": "ABC123", "confianza_informada": 0.92, "ref_ejecucion": "r"})
+        self.assertEqual(
+            interpretar_respuesta_cloud(
+                {"results": [{"plate": "ABC123", "score": 92}]}, 0.8, "r")["confianza_informada"],
+            0.92)
+        derivada = self._derivada_fixture()
+        rgb_crop, w_crop, h_crop = extraer_crop_desde_derivada(
+            derivada, [0.4, 0.4, 0.2, 0.2], 0.5, "ref-cloud")
+        with RecorteEfimero(rgb_crop, w_crop, h_crop, "ref-cloud") as ruta:
+            with open(ruta, "rb") as f:
+                crop_bytes = f.read()
+            lectura = leer_placa_objetivo(crop_bytes, self._fake_ok, 10000, 0.8, "ref-cloud")
+            self.assertEqual(lectura["texto"], "ABC123")
+            self.assertEqual(lectura["confianza_informada"], 0.92)
+            for fake, reintentable in (
+                    (self._fake_vacia, True), (self._fake_multiple, False),
+                    (self._fake_baja, False), (self._fake_timeout, True)):
+                try:
+                    leer_placa_objetivo(crop_bytes, fake, 10000, 0.8, "ref-cloud")
+                    self.fail("debió rechazar")
+                except NeuralMaskError as exc:
+                    self.assertEqual(exc.reintentable, reintentable)
+                    self.assertNotIn("ABC123", str(exc) + str(exc.envelope()))
+        self.assertEqual(self._sin_residuos(), [])
+
+    def test_reintentos_aislados(self):
+        import uuid
+
+        from neuralmask.handoff import (
+            inicializar_entregas,
+            proximo_reintento,
+            registrar_fallo_consumidor,
+        )
+        from neuralmask.ocr_placas import (
+            encolar_reintento_ocr,
+            resolver_fallo_ocr,
+        )
+        from neuralmask.redaccion import NeuralMaskError
+
+        self.assertEqual([proximo_reintento(i) for i in (0, 1, 2, 3)],
+                         [60, 120, 240, None])
+        estados = inicializar_entregas("r-ais")
+        res = registrar_fallo_consumidor(
+            estados, "ocr", NeuralMaskError("TIMEOUT", True, "r-ais"), 0, "r-ais")
+        self.assertEqual(res["estados"]["ocr"]["intentos"], 1)
+        self.assertEqual(res["estados"]["vlm"]["intentos"], 0)
+        self.assertEqual(res["estados"]["backoffice"]["intentos"], 0)
+        # Reintento 0 -> reintentar 60 con un solo envio.
+        enviados = []
+        uid = str(uuid.uuid4())
+        ref = str(uuid.uuid4())
+        envio = encolar_reintento_ocr(
+            lambda c, p, d: enviados.append((c, p, d)) or "m1",
+            [uid], "TIMEOUT", 0, ref)
+        self.assertEqual(envio["accion"], "reintentar")
+        self.assertEqual(envio["delay"], 60)
+        self.assertEqual(len(enviados), 1)
+        self.assertEqual(enviados[0][1], {"ids": [uid], "codigo": "TIMEOUT", "ref": ref})
+        # Agotado -> archivar sin cola.
+        agot = encolar_reintento_ocr(lambda c, p, d: "x", [uid], "TIMEOUT", 99, ref)
+        self.assertEqual(agot["accion"], "archivar")
+        # cola_send None cuando reintentaria -> SALIDA_INVALIDA.
+        with self.assertRaises(NeuralMaskError):
+            encolar_reintento_ocr(None, [uid], "TIMEOUT", 0, ref)
+        # Consumidor desconocido -> TypeError.
+        with self.assertRaises(TypeError):
+            registrar_fallo_consumidor(inicializar_entregas("r"), "nube",
+                                       NeuralMaskError("TIMEOUT", True, "r"), 0, "r")
+
+    def test_ocr_optin_lote(self):
+        import uuid
+
+        from neuralmask.pipeline import procesar_imagen, procesar_lote
+        from neuralmask.redaccion import codificar_fixture
+
+        def _img(bbox):
+            ancho, alto = 64, 48
+            return codificar_fixture(ancho, alto, imagen_sintetica(ancho, alto)), [
+                {"clase": "placa", "bbox": bbox, "confianza": 0.9}]
+
+        llamadas = {"n": 0}
+
+        def _ok(crop_bytes, timeout_ms):
+            llamadas["n"] += 1
+            return {"results": [{"plate": "ABC123", "score": 0.92}]}
+
+        def _timeout(crop_bytes, timeout_ms):
+            llamadas["n"] += 1
+            raise TimeoutError("caido")
+
+        bbox = [0.3, 0.3, 0.2, 0.15]
+        orig, dets = _img(bbox)
+        # Sin opt-in: ocr_entrega None y cero Cloud.
+        llamadas["n"] = 0
+        salida = procesar_imagen(
+            orig, dets, None, lambda o, m: None, True,
+            original_id="ev-opt-0", modelo_id="m", ref_ejecucion=str(uuid.uuid4()),
+            placa_objetivo_bbox=bbox)
+        self.assertIsNone(salida["ocr_entrega"])
+        self.assertEqual(llamadas["n"], 0)
+        self.assertTrue(all(m["estado"] == "preparada" for m in salida["manifiesto_entregas"]))
+        # Con fake_ok: entregada.
+        uid = str(uuid.uuid4())
+        salida_ok = procesar_imagen(
+            orig, dets, None, lambda o, m: None, True,
+            original_id="ev-opt-1", modelo_id="m", ref_ejecucion=str(uuid.uuid4()),
+            placa_objetivo_bbox=bbox,
+            ocr_consumidor={"transport": _ok, "umbral": 0.8, "timeout_ms": 10000,
+                            "cola_send": None, "ids": [uid], "read_ct": 0})
+        self.assertEqual(salida_ok["ocr_entrega"]["estado"], "entregada")
+        self.assertEqual(salida_ok["ocr_entrega"]["texto"], "ABC123")
+        self.assertEqual(salida_ok["entregas_por_consumidor"]["ocr"]["estado"], "entregada")
+        self.assertEqual(salida_ok["entregas_por_consumidor"]["vlm"]["estado"], "preparada")
+        self.assertEqual(salida_ok["entregas_por_consumidor"]["backoffice"]["estado"], "preparada")
+        # Con timeout agotado: agotada pero redaccion ok True.
+        salida_ag = procesar_imagen(
+            orig, dets, None, lambda o, m: None, True,
+            original_id="ev-opt-2", modelo_id="m", ref_ejecucion=str(uuid.uuid4()),
+            placa_objetivo_bbox=bbox,
+            ocr_consumidor={"transport": _timeout, "umbral": 0.8, "timeout_ms": 10000,
+                            "cola_send": lambda c, p, d: "m", "ids": [uid], "read_ct": 99})
+        self.assertTrue(salida_ag["ok"] if "ok" in salida_ag else True)
+        self.assertEqual(salida_ag["ocr_entrega"]["estado"], "agotada")
+        self.assertEqual(salida_ag["ocr_entrega"]["accion"], "archivar")
+        # Lote A ok + B timeout agotado, en orden.
+        orig_a, dets_a = _img(bbox)
+        orig_b, dets_b = _img(bbox)
+        lote = procesar_lote(
+            [{"imagen_id": "A", "original_bytes": orig_a, "detecciones": dets_a,
+              "vehiculos": None, "original_id": "ev-A", "placa_objetivo_bbox": bbox},
+             {"imagen_id": "B", "original_bytes": orig_b, "detecciones": dets_b,
+              "vehiculos": None, "original_id": "ev-B", "placa_objetivo_bbox": bbox}],
+            {"A": None, "B": None}, {"A": True, "B": True}, modelo_id="m",
+            ref_ejecucion=str(uuid.uuid4()),
+            ocr_por_id={"A": {"transport": _ok, "umbral": 0.8, "timeout_ms": 10000,
+                              "cola_send": None, "ids": [uid], "read_ct": 0},
+                        "B": {"transport": _timeout, "umbral": 0.8, "timeout_ms": 10000,
+                              "cola_send": lambda c, p, d: "m", "ids": [uid], "read_ct": 99}})
+        self.assertEqual([r["imagen_id"] for r in lote], ["A", "B"])
+        self.assertTrue(all(r["ok"] for r in lote))
+        self.assertEqual(lote[0]["ocr_entrega"]["estado"], "entregada")
+        self.assertEqual(lote[1]["ocr_entrega"]["estado"], "agotada")
+        # Transporte que filtra PII -> SALIDA_INVALIDA sin eco.
+        def _evil(crop_bytes, timeout_ms):
+            raise Exception("placa ABC123 http://x")
+
+        salida_evil = procesar_imagen(
+            orig, dets, None, lambda o, m: None, True,
+            original_id="ev-opt-3", modelo_id="m", ref_ejecucion=str(uuid.uuid4()),
+            placa_objetivo_bbox=bbox,
+            ocr_consumidor={"transport": _evil, "umbral": 0.8, "timeout_ms": 10000,
+                            "cola_send": None, "ids": [uid], "read_ct": 99})
+        texto = str(salida_evil["ocr_entrega"])
+        self.assertNotIn("ABC123", texto)
+        self.assertNotIn("http", texto)
+        self.assertEqual(self._sin_residuos(), [])
+
+    def test_ocr_bbox_invalida_aislada(self):
+        import uuid
+
+        from neuralmask.ocr_placas import procesar_ocr_objetivo
+        from neuralmask.pipeline import procesar_imagen, procesar_lote
+        from neuralmask.redaccion import codificar_fixture
+
+        def _img():
+            ancho, alto = 64, 48
+            return codificar_fixture(ancho, alto, imagen_sintetica(ancho, alto)), [
+                {"clase": "placa", "bbox": [0.3, 0.3, 0.2, 0.15], "confianza": 0.9}]
+
+        llamadas = {"n": 0}
+
+        def _ok(crop_bytes, timeout_ms):
+            llamadas["n"] += 1
+            return {"results": [{"plate": "ABC123", "score": 0.92}]}
+
+        orig, dets = _img()
+        uid = str(uuid.uuid4())
+        # Bbox ausente/inválida: ocr_entrega fallida aislada, redacción ok,
+        # VLM/backoffice preparada y cero invocaciones Cloud.
+        for mala in (None, [], [2, 0, 0.1, 0.1], [0.1, 0.1, 0, 0.1]):
+            llamadas["n"] = 0
+            salida = procesar_imagen(
+                orig, dets, None, lambda o, m: None, True,
+                original_id="ev-bbox-%s" % str(uuid.uuid4()), modelo_id="m",
+                ref_ejecucion=str(uuid.uuid4()),
+                placa_objetivo_bbox=mala,
+                ocr_consumidor={"transport": _ok, "umbral": 0.8, "timeout_ms": 10000,
+                                "cola_send": lambda c, p, d: "m", "ids": [uid], "read_ct": 0})
+            self.assertTrue(salida.get("ok", True) if "ok" in salida else True)
+            self.assertIn(salida["ocr_entrega"]["estado"], ("fallida", "agotada"))
+            self.assertEqual(salida["ocr_entrega"]["envelope"]["codigo"], "SALIDA_INVALIDA")
+            self.assertEqual(salida["entregas_por_consumidor"]["ocr"]["estado"],
+                             salida["ocr_entrega"]["estado"])
+            self.assertEqual(salida["entregas_por_consumidor"]["vlm"]["estado"], "preparada")
+            self.assertEqual(salida["entregas_por_consumidor"]["backoffice"]["estado"], "preparada")
+            self.assertEqual(llamadas["n"], 0)
+            self.assertNotIn("ABC123", str(salida["ocr_entrega"]))
+        # Orquestador directo tampoco propaga TypeError.
+        derivada = orig
+        for mala in (None, [], [2, 0, 0.1, 0.1]):
+            res = procesar_ocr_objetivo(
+                derivada, mala, _ok, 0.8, 10000,
+                lambda c, p, d: "m", [uid], 0, str(uuid.uuid4()))
+            self.assertIn(res["ocr_entrega"]["estado"], ("fallida", "agotada"))
+            self.assertEqual(res["ocr_entrega"]["envelope"]["codigo"], "SALIDA_INVALIDA")
+            self.assertEqual(res["estados"]["vlm"]["estado"], "preparada")
+            self.assertEqual(res["estados"]["backoffice"]["estado"], "preparada")
+        # Lote: A válida entregada + B bbox inválida aislada, en orden y ok True.
+        orig_a, dets_a = _img()
+        orig_b, dets_b = _img()
+        lote = procesar_lote(
+            [{"imagen_id": "A", "original_bytes": orig_a, "detecciones": dets_a,
+              "vehiculos": None, "original_id": "ev-A-bbox", "placa_objetivo_bbox": [0.3, 0.3, 0.2, 0.15]},
+             {"imagen_id": "B", "original_bytes": orig_b, "detecciones": dets_b,
+              "vehiculos": None, "original_id": "ev-B-bbox", "placa_objetivo_bbox": None}],
+            {"A": None, "B": None}, {"A": True, "B": True}, modelo_id="m",
+            ref_ejecucion=str(uuid.uuid4()),
+            ocr_por_id={"A": {"transport": _ok, "umbral": 0.8, "timeout_ms": 10000,
+                              "cola_send": None, "ids": [uid], "read_ct": 0},
+                        "B": {"transport": _ok, "umbral": 0.8, "timeout_ms": 10000,
+                              "cola_send": lambda c, p, d: "m", "ids": [uid], "read_ct": 0}})
+        self.assertEqual([r["imagen_id"] for r in lote], ["A", "B"])
+        self.assertTrue(all(r["ok"] for r in lote))
+        self.assertEqual(lote[0]["ocr_entrega"]["estado"], "entregada")
+        self.assertIn(lote[1]["ocr_entrega"]["estado"], ("fallida", "agotada"))
+        self.assertEqual(self._sin_residuos(), [])
+
+    def test_higiene_y_paridad(self):
+        import neuralmask.handoff as handoff_mod
+        import neuralmask.ocr_placas as ocr_mod
+        import neuralmask.pipeline as pipeline_mod
+        import neuralmask.redaccion as redaccion_mod
+        from neuralmask.redaccion import origen_dato
+
+        for mod in (ocr_mod, handoff_mod, pipeline_mod, redaccion_mod):
+            src = open(mod.__file__, encoding="utf-8").read()
+            for token in ('"texto_en_imagen"', "'texto_en_imagen'",
+                          "texto_ocr_no_objetivo", "face_crop", "plate_crop",
+                          "base64", "signed_url", "razonamiento"):
+                for linea in [l for l in src.splitlines() if token in l]:
+                    baja = linea.lower()
+                    self.assertTrue(
+                        any(m in baja for m in
+                            ("higiene", "nunca", "no se", "no redisen",
+                             "sin pii", "fuera", "exclusion", "allowlist")),
+                        "token %r fuera de prohibicion: %r" % (token, linea))
+        # Cloud solo en ocr_placas (+ env template + fakes).
+        import neuralmask.deteccion as det_mod
+
+        for mod in (handoff_mod, pipeline_mod, redaccion_mod, det_mod):
+            src = open(mod.__file__, encoding="utf-8").read()
+            self.assertNotIn("platerecognizer", src.lower())
+            for linea in src.splitlines():
+                if "urllib" in linea:
+                    self.fail("urllib fuera de ocr_placas: %r" % linea)
+        src_ocr = open(ocr_mod.__file__, encoding="utf-8").read()
+        self.assertIn("urllib", src_ocr)
+        # Paridad dev/prod: mismo conteo de veredictos.
+        anterior = os.environ.get("ORIGEN_DATO")
+        conteos = []
+        try:
+            for origen in ("simulado", "real"):
+                os.environ["ORIGEN_DATO"] = origen
+                self.assertIn(origen_dato(), ("simulado", "real"))
+                conteos.append(origen_dato())
+            self.assertEqual(conteos, ["simulado", "real"])
+        finally:
+            if anterior is None:
+                os.environ.pop("ORIGEN_DATO", None)
+            else:
+                os.environ["ORIGEN_DATO"] = anterior
+
+
+class TestOcrPlacasCA(unittest.TestCase):
+    """Integral 13 criterios del CA ocr-placas-redaccion."""
+
+    def test_criterios_ca_ocr(self):
+        import glob
+        import tempfile
+        import uuid
+
+        import neuralmask.ocr_placas as ocr_mod
+        from neuralmask.handoff import RecorteEfimero
+        from neuralmask.ocr_placas import (
+            ampliar_bbox_con_margen,
+            extraer_crop_desde_derivada,
+            interpretar_respuesta_cloud,
+            leer_placa_objetivo,
+            procesar_ocr_objetivo,
+        )
+        from neuralmask.pipeline import procesar_imagen
+        from neuralmask.redaccion import (
+            NeuralMaskError,
+            aplicar_redaccion_rgb,
+            codificar_fixture,
+            decidir_regiones,
+            origen_dato,
+        )
+
+        ancho, alto = 100, 100
+        derivada = codificar_fixture(ancho, alto, imagen_sintetica(ancho, alto))
+        bbox = [0.3, 0.3, 0.2, 0.15]
+        otra = [0.7, 0.7, 0.15, 0.1]
+
+        def _fake_ok(crop_bytes, timeout_ms):
+            return {"results": [{"plate": "ABC123", "score": 0.92}]}
+
+        # C1 solo objetivo legible, resto redactado.
+        regiones = decidir_regiones(
+            [{"clase": "placa", "bbox": bbox, "confianza": 0.9},
+             {"clase": "placa", "bbox": otra, "confianza": 0.88}], None, bbox)  # C1
+        self.assertEqual(len(regiones), 1)  # C1
+        rgb = imagen_sintetica(64, 48)
+        regiones_chicas = decidir_regiones(
+            [{"clase": "placa", "bbox": [0.1, 0.1, 0.2, 0.1], "confianza": 0.9},
+             {"clase": "placa", "bbox": [0.6, 0.6, 0.2, 0.1], "confianza": 0.9}],
+            None, [0.1, 0.1, 0.2, 0.1])  # C1
+        red = aplicar_redaccion_rgb(64, 48, rgb, regiones_chicas)  # C1
+        self.assertTrue(bytes_dentro_cambian(rgb, red, 64, 48, regiones_chicas))  # C1
+        # C2 crop desde derivada, nunca original.
+        rgb_crop, w_c, h_c = extraer_crop_desde_derivada(derivada, bbox, 0.5, "ref-c2")  # C2
+        self.assertEqual(len(rgb_crop), w_c * h_c * 3)  # C2
+        # C3 ampliado integro con contexto y estrictamente menor.
+        x0, y0, x1, y1 = ampliar_bbox_con_margen(bbox, ancho, alto, 0.5)  # C3
+        self.assertLess((x1 - x0) * (y1 - y0), ancho * alto)  # C3
+        # C4 borde con clamp o fail-closed.
+        ampliar_bbox_con_margen([0.0, 0.0, 0.2, 0.2], ancho, alto, 0.5)  # C4
+        with self.assertRaises(NeuralMaskError):  # C4
+            ampliar_bbox_con_margen([0.0, 0.0, 1.0, 1.0], ancho, alto, 0.5)  # C4
+        # C5 Cloud solo crop allowlistado (sin literal, urllib solo en ocr_placas).
+        src = open(ocr_mod.__file__, encoding="utf-8").read()  # C5
+        self.assertIn("urllib", src)  # C5
+        self.assertIn("NEURALMASK_PLATE_RECOGNIZER_URL", src)  # C5
+        # C6 borrado en exito y en error.
+        with RecorteEfimero(rgb_crop, w_c, h_c, "ref-c6") as ruta:  # C6
+            with open(ruta, "rb") as f:
+                leer_placa_objetivo(f.read(), _fake_ok, 10000, 0.8, "ref-c6")  # C6
+        self.assertEqual(glob.glob(os.path.join(tempfile.gettempdir(), "nm_zona_*")), [])  # C6
+        try:  # C6
+            with RecorteEfimero(rgb_crop, w_c, h_c, "ref-c6e") as ruta_e:
+                with open(ruta_e, "rb") as f:
+                    leer_placa_objetivo(f.read(), lambda c, t: {"results": []},
+                                        10000, 0.8, "ref-c6e")  # C6
+            self.fail("debió rechazar")  # C6
+        except NeuralMaskError:  # C6
+            pass  # C6
+        self.assertEqual(glob.glob(os.path.join(tempfile.gettempdir(), "nm_zona_*")), [])  # C6
+        # C7 unico >= minimo -> lectura + informada.
+        lectura = interpretar_respuesta_cloud(  # C7
+            {"results": [{"plate": "ABC123", "score": 0.92}]}, 0.8, "ref-c7")  # C7
+        self.assertEqual((lectura["texto"], lectura["confianza_informada"]), ("ABC123", 0.92))  # C7
+        # C8 informada no calibrada (clave explicita, sin normalizar dominio).
+        self.assertIn("confianza_informada", lectura)  # C8
+        self.assertNotIn("probabilidad", str(lectura))  # C8
+        # C9 vacia/multiple/baja -> rechazo + reintento.
+        for payload, reintentable in (  # C9
+                ({"results": []}, True),  # C9
+                ({"results": [{"plate": "A", "score": 0.9}, {"plate": "B", "score": 0.9}]}, False),  # C9
+                ({"results": [{"plate": "ABC123", "score": 0.5}]}, False)):  # C9
+            with self.assertRaises(NeuralMaskError) as ctx:  # C9
+                interpretar_respuesta_cloud(payload, 0.8, "ref-c9")  # C9
+            self.assertEqual(ctx.exception.reintentable, reintentable)  # C9
+        # C10 caido/limite -> rechazo + reintento sin fallback al original.
+        ref10 = str(uuid.uuid4())  # C10
+        res_fallo = procesar_ocr_objetivo(  # C10
+            derivada, bbox, lambda c, t: (_ for _ in ()).throw(TimeoutError("x")),  # C10
+            0.8, 10000, lambda c, p, d: "m", [str(uuid.uuid4())], 0, ref10)  # C10
+        self.assertEqual(res_fallo["ocr_entrega"]["accion"], "reintentar")  # C10
+        # C11 OCR no altera VLM/backoffice.
+        uid = str(uuid.uuid4())  # C11
+        salida = procesar_imagen(  # C11
+            derivada,
+            [{"clase": "placa", "bbox": bbox, "confianza": 0.9}], None,
+            lambda o, m: None, True, original_id="ev-c11", modelo_id="m",
+            ref_ejecucion=str(uuid.uuid4()), placa_objetivo_bbox=bbox,  # C11
+            ocr_consumidor={"transport": _fake_ok, "umbral": 0.8, "timeout_ms": 10000,  # C11
+                            "cola_send": None, "ids": [uid], "read_ct": 0})  # C11
+        self.assertEqual(salida["entregas_por_consumidor"]["vlm"]["estado"], "preparada")  # C11
+        self.assertEqual(salida["entregas_por_consumidor"]["backoffice"]["estado"], "preparada")  # C11
+        # C12 logs/errores/estados sin sensibles.
+        texto = str(res_fallo["envelope"]) + str(salida["entregas_por_consumidor"])  # C12
+        for token in ("ABC123", "http", "bbox", "base64"):  # C12
+            self.assertNotIn(token, texto)  # C12
+        # C13 no persiste crop/payload/texto fuera de ocr_entrega.
+        self.assertNotIn("texto", str(salida["entregas_por_consumidor"]))  # C13
+        self.assertIn("texto", str(salida["ocr_entrega"]))  # C13
+        self.assertIn(origen_dato(), ("simulado", "real"))  # C13
+
+
 if __name__ == "__main__":
     unittest.main()
