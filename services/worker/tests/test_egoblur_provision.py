@@ -6,12 +6,14 @@ fotos reales nunca en repo. Sin red, sin PII.
 
 import copy
 import hashlib
+import importlib.util
 import json
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
@@ -197,6 +199,138 @@ class TestProvision(unittest.TestCase):
             self.assertEqual(p2.returncode, 0, p2.stdout + p2.stderr)
             self.assertIn("reutilizado", p2.stdout)
             self.assertIn("true", p2.stdout)
+
+    def test_provision_par_completo_ok_e_idempotente(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = os.path.join(tmp, "out")
+            ruta_m, _m = _escribir_manifiesto_provision(
+                tmp, {"rostro": (b"rostro-jit-1", None), "placa": (b"placa-jit-1", None)})
+            p1 = subprocess.run(
+                [sys.executable, self._script(), "--provision", "--artefacto", "todos",
+                 "--manifiesto", ruta_m, "--out-dir", out],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(p1.returncode, 0, p1.stdout + p1.stderr)
+            for funcion in ("rostro", "placa"):
+                self.assertTrue(os.path.exists(
+                    os.path.join(out, "egoblur-gen2-%s.jit" % funcion)))
+            self.assertNotIn("parcial-diagnostico", p1.stdout)
+            p2 = subprocess.run(
+                [sys.executable, self._script(), "--provision", "--artefacto", "todos",
+                 "--manifiesto", ruta_m, "--out-dir", out],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(p2.returncode, 0, p2.stdout + p2.stderr)
+            self.assertEqual(p2.stdout.count("reutilizado"), 2)
+            self.assertEqual(p2.stdout.count("true"), 2)
+
+    def test_provision_parcial_manifiesto_no_apto(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            m = manifiesto_sintetico_valido()
+            m["artefactos"] = [m["artefactos"][0]]
+            ruta_m = os.path.join(tmp, "m.json")
+            with open(ruta_m, "w", encoding="utf-8") as fh:
+                json.dump(m, fh)
+            proc = subprocess.run(
+                [sys.executable, self._script(), "--check-only", "--manifiesto", ruta_m],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(proc.returncode, 2)
+            self.assertIn("no_apto", proc.stdout)
+
+    def test_provision_fallo_preserva_par_anterior_y_limpia(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = os.path.join(tmp, "out")
+            ruta_ok, _m = _escribir_manifiesto_provision(
+                tmp, {"rostro": (b"rostro-jit-1", None), "placa": (b"placa-jit-1", None)})
+            p1 = subprocess.run(
+                [sys.executable, self._script(), "--provision", "--artefacto", "todos",
+                 "--manifiesto", ruta_ok, "--out-dir", out],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(p1.returncode, 0, p1.stdout + p1.stderr)
+            previos = {}
+            for funcion in ("rostro", "placa"):
+                with open(os.path.join(out, "egoblur-gen2-%s.jit" % funcion), "rb") as fh:
+                    previos[funcion] = fh.read()
+            ruta_m, m = _escribir_manifiesto_provision(
+                tmp, {"rostro": (b"rostro-jit-1", None), "placa": (b"placa-jit-1", None)})
+            m["artefactos"][1]["sha256"] = (
+                ("0" if m["artefactos"][1]["sha256"][0] != "0" else "1")
+                + m["artefactos"][1]["sha256"][1:])
+            with open(ruta_m, "w", encoding="utf-8") as fh:
+                json.dump(m, fh)
+            proc = subprocess.run(
+                [sys.executable, self._script(), "--provision", "--artefacto", "todos",
+                 "--manifiesto", ruta_m, "--out-dir", out],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+            for funcion in ("rostro", "placa"):
+                with open(os.path.join(out, "egoblur-gen2-%s.jit" % funcion), "rb") as fh:
+                    self.assertEqual(fh.read(), previos[funcion])
+                self.assertFalse(os.path.exists(
+                    os.path.join(out, "egoblur-gen2-%s.jit.tmp" % funcion)))
+            self.assertIn("MODELO_NO_DISPONIBLE", proc.stdout + proc.stderr)
+            self.assertNotIn("https://", proc.stdout)
+
+    def test_provision_parcial_diagnostica_lleva_advertencia(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = os.path.join(tmp, "out")
+            ruta_m, _m = _escribir_manifiesto_provision(
+                tmp, {"rostro": (b"rostro-jit-1", None), "placa": (b"placa-jit-1", None)})
+            proc = subprocess.run(
+                [sys.executable, self._script(), "--provision", "--artefacto", "rostro",
+                 "--manifiesto", ruta_m, "--out-dir", out],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            self.assertIn("parcial-diagnostico-no-valida", proc.stdout)
+
+    def test_provision_segundo_replace_falla_hace_rollback(self):
+        """Fallo en el segundo os.replace restaura el par previo sin mezcla.
+
+        Carga _provisionar_par en proceso y falla solo la publicacion de
+        placa (segundo reemplazo): el rostro ya publicado debe restaurarse
+        desde *.bak, sin *.tmp ni *.bak remanentes y con codigo 1.
+        """
+        ruta_script = os.path.join(os.path.dirname(__file__), "..", "scripts", "descargar_egoblur.py")
+        ruta_script = os.path.normpath(ruta_script)
+        espec = importlib.util.spec_from_file_location("descargar_egoblur_rollback", ruta_script)
+        modulo = importlib.util.module_from_spec(espec)
+        espec.loader.exec_module(modulo)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = os.path.join(tmp, "out")
+            os.makedirs(out, exist_ok=True)
+            for funcion, contenido in (("rostro", b"rostro-previo"), ("placa", b"placa-previa")):
+                with open(os.path.join(out, "egoblur-gen2-%s.jit" % funcion), "wb") as fh:
+                    fh.write(contenido)
+            ruta_m, _m = _escribir_manifiesto_provision(
+                tmp, {"rostro": (b"rostro-nuevo-1", None), "placa": (b"placa-nueva-1", None)})
+            with open(ruta_m, "r", encoding="utf-8") as fh:
+                manifiesto = json.load(fh)
+            por_funcion = {a.get("funcion"): a for a in manifiesto.get("artefactos", [])}
+            real_replace = os.replace
+
+            def reemplazo_con_fallo(origen, destino):
+                if origen.endswith("egoblur-gen2-placa.jit.tmp"):
+                    raise OSError("fallo inyectado en segundo reemplazo")
+                return real_replace(origen, destino)
+
+            with mock.patch("os.replace", side_effect=reemplazo_con_fallo):
+                resultados, codigo = modulo._provisionar_par(por_funcion, out)
+            self.assertEqual(codigo, 1)
+            self.assertEqual(
+                {r.get("artefacto") for r in resultados}, {"rostro", "placa"})
+            for r in resultados:
+                self.assertEqual(r.get("estado"), "no_provisionado")
+            for funcion, esperado in (("rostro", b"rostro-previo"), ("placa", b"placa-previa")):
+                with open(os.path.join(out, "egoblur-gen2-%s.jit" % funcion), "rb") as fh:
+                    self.assertEqual(fh.read(), esperado)
+                self.assertFalse(os.path.exists(
+                    os.path.join(out, "egoblur-gen2-%s.jit.tmp" % funcion)))
+                self.assertFalse(os.path.exists(
+                    os.path.join(out, "egoblur-gen2-%s.jit.bak" % funcion)))
 
     def test_provision_hash_alterado_rechaza_y_limpia(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -409,6 +409,61 @@ class TestSmoke(unittest.TestCase):
             self.assertEqual(resultado["estado"], "no_homologado")
             self.assertEqual(resultado["codigo"], "SALIDA_INVALIDA")
 
+    def test_smoke_version_mezclada_no_homologado(self):
+        self._scripts_en_path()
+        import smoke_egoblur
+        import hashlib
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            contenido = b"fake-jit-mezcla"
+            sha = hashlib.sha256(contenido).hexdigest()
+            with open(os.path.join(tmp, "egoblur-gen2-rostro.jit"), "wb") as fh:
+                fh.write(contenido)
+            manifiesto = {
+                "version_conjunto": "gen2",
+                "artefactos": [{
+                    "funcion": "rostro", "version": "gen1", "sha256": sha,
+                    "tamano_bytes": len(contenido),
+                }],
+            }
+            resultado = smoke_egoblur.evaluar_un_artefacto("rostro", manifiesto, tmp, 15000)
+            self.assertEqual(resultado["estado"], "no_homologado")
+            self.assertEqual(resultado["codigo"], "SALIDA_INVALIDA")
+            self.assertTrue(resultado["bytes_ok"])
+            self.assertFalse(resultado["homologado"])
+
+    def test_smoke_manifiesto_pendiente_no_intenta_inferencia(self):
+        self._scripts_en_path()
+        import json as _json
+        import subprocess as _subprocess
+        import sys as _sys
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            ruta_m = os.path.join(tmp, "pendiente.json")
+            with open(ruta_m, "w", encoding="utf-8") as fh:
+                _json.dump({"version_conjunto": "gen2", "artefactos": []}, fh)
+            script = os.path.join(os.path.dirname(__file__), "..", "scripts", "smoke_egoblur.py")
+            proc = _subprocess.run(
+                [_sys.executable, script, "--manifiesto", ruta_m,
+                 "--modelos-dir", tmp, "--artefacto", "todos"],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(proc.returncode, 3, proc.stdout + proc.stderr)
+            lineas = [l for l in proc.stdout.strip().splitlines() if l.strip()]
+            self.assertEqual(len(lineas), 2)
+            for linea in lineas:
+                obj = _json.loads(linea)
+                self.assertEqual(obj["estado"], "no_homologado")
+                self.assertEqual(obj["codigo"], "MODELO_NO_DISPONIBLE")
+                self.assertEqual(obj["dur_ms"], 0.0)
+
+    def test_red_aislada_bloquea_urlopen(self):
+        self._scripts_en_path()
+        import smoke_egoblur
+        import urllib.request
+        with smoke_egoblur.red_aislada():
+            with self.assertRaises(NeuralMaskError) as ctx:
+                urllib.request.urlopen("https://example.invalid/modelo.jit", timeout=1)
     def test_red_aislada_bloquea_socket(self):
         self._scripts_en_path()
         import smoke_egoblur

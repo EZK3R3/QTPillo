@@ -3,7 +3,10 @@ name = "qtpillo-worker"
 version = "0.0.0"
 description = "Worker de QTPillo: toma la cola de análisis, orquesta PixelGuard y el clasificador, y persiste los resultados."
 requires-python = ">=3.13"
-dependencies = []
+dependencies = [
+  "torch==2.8.0",
+  "Pillow==11.3.0",
+]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
