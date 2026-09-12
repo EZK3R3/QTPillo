@@ -4,7 +4,7 @@
 
 ## Qué es y qué no es
 
-PixelGuard **decide cómo se mide el fraude** sobre mediciones preparadas: normalización, ponderación de dos niveles, renormalización, vetos, piso de señales y agregación multiimagen. **No** ejecuta señales reales, modelos, embeddings, runtime ni reintentos; tampoco persiste ni conoce la base de datos. El worker integrador coordina esas responsabilidades.
+PixelGuard **decide cómo se mide el fraude** sobre mediciones preparadas: normalización, ponderación de dos niveles, renormalización, vetos, piso de señales y agregación multiimagen. La evaluación de integridad recibe hechos locales serializables mediante `evaluar_integridad`; no lee bytes ni ejecuta proveedores, modelos, embeddings, runtime ni reintentos. Tampoco persiste ni conoce la base de datos.
 
 ## Contrato
 
@@ -33,10 +33,23 @@ Los módulos implementan únicamente cálculo sobre mediciones preparadas. No ej
 src/qtpillo_pixelguard/
   contratos.py        entrada/salida (Pydantic generados o alineados con contracts)
   perfil.py           lectura y validación del perfil de ejecución
-  senales/            una función por señal (17), cada una devuelve valor crudo + confianza + detalle
+   senales/            evaluadores puros de integridad y coherencia básica
   normalizacion.py    rampa, escalón de tres estados, identidad
   score.py            ponderación de dos niveles, renormalización, vetos, banda
   agregacion.py       mínimo con consenso, evidencia determinante, revision_sugerida
   pipeline.py         orden de etapas, compuertas condicionales, latencias
 tests/
 ```
+
+## Frontera de integridad
+
+`HechosInspeccion` contiene únicamente formato, MIME, tamaño, dimensiones,
+legibilidad, procedencia y metadatos ya recibidos. `evaluar_integridad` produce
+mediciones determinísticas para formato, tamaño, dimensiones, procedencia y
+coherencia. Un original ausente, ilegible o incompatible no se convierte en un
+valor por defecto; el worker debe tratarlo como incompleto o reintentable según
+el tipo de fallo. Los detalles se sanea y acotan antes de entregarlos al motor.
+
+Este CA no añade OCR, Plate Recognizer, otros workers, proveedores externos,
+Storage, persistencia final, runtime especializado, métricas productivas,
+pesos, umbrales ni cambios al schema canónico.

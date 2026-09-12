@@ -8,6 +8,16 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
 from ..adaptadores.storage import validar_artefacto
+from ..adaptadores.fuentes.integridad import (
+    AccesoTransitorio,
+    OriginalInvalido,
+    inspeccionar_evidencias,
+)
+from qtpillo_pixelguard.senales import evaluar_integridad, mediciones_compatibles_con_perfil, origen_de_mediciones
+
+_LIMITES_INTEGRIDAD_FIJOS = frozenset({
+    "formato_valido", "tamano_valido", "dimensiones_validas",
+})
 
 CODIGO_REINTENTABLE = "error_ejecucion"
 CODIGO_BLOQUEANTE = "senal_bloqueante_no_calculable"
@@ -263,9 +273,54 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
         for evidencia_id in trabajo.get("evidencia_ids", []) or []:
             deps["registrar_acceso"](evidencia_id, "analisis")
         originales = deps["descargar_origen"](trabajo.get("evidencia_ids", []) or [])
+        mediciones = None
+        if "inspeccionar_integridad" in deps:
+            metadatos = deps.get("metadatos_por_evidencia", lambda _ids: [])(
+                trabajo.get("evidencia_ids", []) or []
+            )
+            origenes = deps.get("origenes_por_evidencia")
+            origenes = (origenes(trabajo.get("evidencia_ids", []) or [])
+                         if origenes is not None else None)
+            inspeccionar = deps["inspeccionar_integridad"]
+            if origenes is None:
+                hechos = inspeccionar(originales, metadatos)
+            else:
+                hechos = inspeccionar(originales, metadatos, origenes_dato=origenes)
+            for hecho in hechos:
+                if hecho.estado in {"ausente", "ilegible", "incompatible"}:
+                    raise OriginalInvalido("original no válido para la corrida")
+                if hecho.estado == "transitorio":
+                    raise AccesoTransitorio("original no disponible temporalmente")
+            mediciones = {}
+            for eid, hecho in zip(trabajo.get("evidencia_ids", []) or [], hechos):
+                # These are fixed integrity gates, not profile signals. Evaluate
+                # once and block before the profile can filter them out.
+                evaluadas = evaluar_integridad(hecho)
+                limites = {
+                    medicion["clave"]: medicion
+                    for medicion in evaluadas
+                    if medicion["clave"] in _LIMITES_INTEGRIDAD_FIJOS
+                }
+                if (
+                    set(limites) != _LIMITES_INTEGRIDAD_FIJOS
+                    or any(
+                        medicion.get("estado") != "evaluada"
+                        or medicion.get("valor_bool") is not True
+                        for medicion in limites.values()
+                    )
+                ):
+                    raise OriginalInvalido("original no cumple los límites de integridad")
+                mediciones[eid] = mediciones_compatibles_con_perfil(evaluadas, perfil)
+            origen_corrida = origen_dato_corrida([hecho.origen_dato for hecho in hechos])
         vecinos = deps["buscar_vecinos"](trabajo.get("evidencia_ids", []) or [])
         deps.get("latir", lambda _aid: None)(analisis_id)
-        resultado = deps["llamar_pixelguard"](originales, vecinos, perfil)
+        llamar_pixelguard = deps["llamar_pixelguard"]
+        # La cuarta entrada es opt-in para conservar el puerto histórico en
+        # arneses existentes; la composición nueva siempre la inyecta.
+        if "inspeccionar_integridad" in deps:
+            resultado = llamar_pixelguard(originales, vecinos, perfil, mediciones, origen_corrida)
+        else:
+            resultado = llamar_pixelguard(originales, vecinos, perfil)
         validador = deps.get("validar", validar_resultado)
         validador(
             resultado, perfil,

@@ -1,10 +1,19 @@
 # services/worker — el proceso que ejecuta y persiste el análisis
 
-**Estado**: contrato definido; código pendiente (segundo change de implementación, tras `packages/pixelguard`). Gestor `uv`. Dueño: `QTPILLO-PIPELINE-EXPERT`.
+**Estado**: frontera de inspección determinística implementada; el worker coordina el adaptador y entrega hechos al motor. Gestor `uv`. Dueño: `QTPILLO-PIPELINE-EXPERT`.
 
 ## Propósito
 
 El esqueleto está en `src/qtpillo_worker/`: composición, orquestación de análisis/NeuroCNT/redacción y adaptadores de persistencia, Storage, inferencia y fuentes. `tests/` reserva su aceptación. Son módulos con docstrings, sin consumidor, conexiones ni proceso de arranque; `package = false` se conserva. Véase el [mapa de componentes](../../docs/arquitectura/estructura-componentes.md).
+
+La frontera `adaptadores/fuentes/integridad.py` inspecciona bytes entregados
+por una dependencia inyectada usando reglas locales para formato, tamaño y
+dimensiones. Devuelve hechos serializables y conserva `real`/`simulado`; no
+abre Storage, red ni procesos. El mismo inspector se usa para desarrollo y
+producción. Los originales ausentes o ilegibles no producen un resultado válido.
+
+La persistencia final, OCR, Plate Recognizer, otros workers, proveedores,
+runtime especializado y métricas productivas quedan fuera de este CA.
 
 Es el **adaptador entre la cola, los motores y la base**. Toma un análisis pendiente, descarga las evidencias, llama a `packages/pixelguard` y a `packages/clasificador`, y **persiste** todo lo que producen en las tablas del pipeline. Es el único módulo que escribe en el esquema `antifraude`. Corre en CPU (ONNX Runtime); los pesos de los modelos viven fuera de git (`MODELOS_DIR`).
 

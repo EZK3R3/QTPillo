@@ -24,6 +24,7 @@ from test_frontera_contractual import (  # noqa: E402
 )
 from qtpillo_pixelguard.pipeline import construir_resultado  # noqa: E402
 from qtpillo_pixelguard.perfil import cargar_perfil  # noqa: E402
+from qtpillo_pixelguard.contratos import HechosInspeccion  # noqa: E402
 from qtpillo_pixelguard.pipeline import ejecutar_pipeline  # noqa: E402
 from qtpillo_pixelguard.score import calcular_evidencia  # noqa: E402
 from qtpillo_worker.adaptadores.persistencia import (  # noqa: E402
@@ -43,6 +44,11 @@ from qtpillo_worker.orquestacion.analisis import (  # noqa: E402
     procesar_corrida,
     validar_resultado,
 )
+from qtpillo_worker.adaptadores.fuentes.integridad import (  # noqa: E402
+    AccesoTransitorio,
+    inspeccionar_evidencias,
+)
+from qtpillo_pixelguard.senales import MAX_BYTES, mediciones_compatibles_con_perfil  # noqa: E402
 
 ANALISIS_ID = "55555555-5555-4555-8555-555555555555"
 REPORTE_ID = "66666666-6666-4666-8666-666666666666"
@@ -275,12 +281,110 @@ class TestOperativo(unittest.TestCase):
     def test_origen_dato(self):
         self.assertEqual(origen_dato_corrida(["real", "real"]), "real")
         self.assertEqual(origen_dato_corrida(["real", "simulado"]), "simulado")
+        self.assertEqual(origen_dato_corrida(["simulado", "simulado"]), "simulado")
         self.assertEqual(origen_dato_corrida([]), "simulado")
 
     def test_decidir_tratamiento(self):
         self.assertEqual(decidir_tratamiento(RuntimeError("boom")), "reintentar_analisis")
         err = ResultadoRechazado("senales_insuficientes", "piso")
         self.assertEqual(decidir_tratamiento(err), "marcar_analisis_incompleto")
+
+    def test_ruta_inspector_composicion_motor_con_procedencia_real(self):
+        """La inspección se integra sin enviar señales fuera del perfil."""
+        p = perfil()
+        repo = MemoriaRepositorio()
+        llamadas: dict = {}
+        from test_senales_integridad_worker import png  # noqa: PLC0415
+
+        def llamar(originales, _vecinos, perfil_recibido, inspeccionadas, origen):
+            llamadas["origen"] = origen
+            base = {eid: mediciones_evidencia() for eid in (EV1, EV2)}
+            for eid, nuevas in inspeccionadas.items():
+                compatibles = mediciones_compatibles_con_perfil(nuevas, perfil_recibido)
+                base[eid] = [m for m in base[eid] if m["clave"] != "exif_consistente"] + compatibles
+            calc = [calcular_evidencia(eid, meds, perfil_recibido) for eid, meds in base.items()]
+            etapas = ejecutar_pipeline(perfil_recibido, {e: (lambda: {}) for e in perfil_recibido.pipeline_etapas})
+            return construir_resultado(perfil_recibido, calc, etapas, origen_dato=origen)
+
+        deps = {
+            "tomar_analisis": lambda: trabajo_base(),
+            "perfil_por_id": lambda _pid: p,
+            "registrar_acceso": lambda _eid, _mot: None,
+            "descargar_origen": lambda ids: [png() for _ in ids],
+            "metadatos_por_evidencia": lambda _ids: [{"coherentes": True}, {"coherentes": True}],
+            "origenes_por_evidencia": lambda _ids: ["real", "real"],
+            "inspeccionar_integridad": lambda originales, metadatos, **kw: inspeccionar_evidencias(
+                originales, metadatos, **kw
+            ),
+            "buscar_vecinos": lambda _ids: [],
+            "llamar_pixelguard": llamar,
+            "persistir": lambda res, trab, perf: repo.persistir_resultado(res, trab, perf),
+            "completar": lambda aid: llamadas.setdefault("completado", aid),
+            "reintentar": lambda aid, cod, msg: llamadas.update(accion="reintentar_analisis"),
+            "marcar_incompleto": lambda aid, cod, msg: llamadas.update(accion="marcar_analisis_incompleto"),
+            "latir": lambda _aid: None,
+        }
+        decision = procesar_corrida(deps)
+        self.assertEqual(decision.accion, "completar")
+        self.assertEqual(llamadas["completado"], ANALISIS_ID)
+        self.assertEqual(llamadas["origen"], "real")
+
+    def test_inspector_bloqueante_no_persiste_y_transitorio_reintenta(self):
+        p = perfil()
+        llamadas: dict = {"incompleto": 0, "motor": 0, "persistir": 0, "completado": 0}
+        from test_senales_integridad_worker import webp_vp8x_only  # noqa: PLC0415
+
+        def deps_con(inspector):
+            return {
+                "tomar_analisis": lambda: trabajo_base(),
+                "perfil_por_id": lambda _pid: p,
+                "registrar_acceso": lambda _eid, _mot: None,
+                "descargar_origen": lambda ids: [webp_vp8x_only() for _ in ids],
+                "metadatos_por_evidencia": lambda _ids: [],
+                "inspeccionar_integridad": inspector,
+                "buscar_vecinos": lambda _ids: [],
+                "llamar_pixelguard": lambda *_args: (llamadas.update(motor=llamadas["motor"] + 1), (_ for _ in ()).throw(AssertionError("no debe llegar al motor")))[1],
+                "persistir": lambda *_args: (llamadas.update(persistir=llamadas["persistir"] + 1), (_ for _ in ()).throw(AssertionError("no debe persistir")))[1],
+                "completar": lambda *_args: (llamadas.update(completado=llamadas["completado"] + 1), (_ for _ in ()).throw(AssertionError("no debe completar")))[1],
+                "reintentar": lambda aid, cod, msg: llamadas.update(accion="reintentar_analisis"),
+                "marcar_incompleto": lambda aid, cod, msg: llamadas.update(
+                    accion="marcar_analisis_incompleto", incompleto=llamadas["incompleto"] + 1),
+                "latir": lambda _aid: None,
+            }
+
+        bloqueante = procesar_corrida(deps_con(inspeccionar_evidencias))
+        self.assertEqual(bloqueante.accion, "marcar_analisis_incompleto")
+        self.assertEqual(llamadas["incompleto"], 1)
+        self.assertEqual({llamadas[k] for k in ("motor", "persistir", "completado")}, {0})
+        transitorio = procesar_corrida(deps_con(lambda *_args, **_kwargs: (_ for _ in ()).throw(AccesoTransitorio("temporal"))))
+        self.assertEqual(transitorio.accion, "reintentar_analisis")
+        self.assertEqual(llamadas["incompleto"], 1)
+        self.assertEqual({llamadas[k] for k in ("motor", "persistir", "completado")}, {0})
+
+    def test_limite_fijo_bloquea_aunque_el_perfil_no_lo_configure(self):
+        p = perfil()
+        llamadas: dict = {}
+        hechos = [HechosInspeccion(
+            estado="valida", formato="png", tamano_bytes=MAX_BYTES + 1,
+            ancho_px=8, alto_px=6, legible=True, origen_dato="real",
+        ) for _ in trabajo_base()["evidencia_ids"]]
+        deps = {
+            "tomar_analisis": lambda: trabajo_base(),
+            "perfil_por_id": lambda _pid: p,
+            "registrar_acceso": lambda _eid, _mot: None,
+            "descargar_origen": lambda ids: [b"fixture" for _ in ids],
+            "metadatos_por_evidencia": lambda _ids: [],
+            "inspeccionar_integridad": lambda *_args, **_kwargs: hechos,
+            "buscar_vecinos": lambda _ids: [],
+            "llamar_pixelguard": lambda *_args: (_ for _ in ()).throw(AssertionError("no debe llegar al motor")),
+            "persistir": lambda *_args: (_ for _ in ()).throw(AssertionError("no debe persistir")),
+            "completar": lambda *_args: (_ for _ in ()).throw(AssertionError("no debe completar")),
+            "reintentar": lambda *_args: llamadas.update(accion="reintentar_analisis"),
+            "marcar_incompleto": lambda *_args: llamadas.update(accion="marcar_analisis_incompleto"),
+        }
+        decision = procesar_corrida(deps)
+        self.assertEqual(decision.accion, "marcar_analisis_incompleto")
+        self.assertEqual(llamadas["accion"], "marcar_analisis_incompleto")
 
 
 class TestDetalleTrazabilidadVersion(unittest.TestCase):

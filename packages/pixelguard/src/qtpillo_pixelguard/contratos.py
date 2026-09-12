@@ -15,7 +15,7 @@ import os
 import re
 from typing import Any, Optional, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr, field_validator
 
 VERSION_RESULTADO = 1
 METODO_AGREGACION = "minimo_con_consenso"
@@ -86,6 +86,9 @@ MAX_ERROR_CHARS = 2000
 MAX_EXPLICACION_CHARS = 300
 MAX_DETALLE_BYTES = 4096
 
+ORIGENES_DATO = ("real", "simulado")
+ESTADOS_INSPECCION = ("valida", "ausente", "ilegible", "incompatible", "transitorio")
+
 _PII_PATTERNS = (
     re.compile(r"sk-[A-Za-z0-9\-_]{3,}"),
     re.compile(r"BEGIN [A-Z ]*PRIVATE KEY"),
@@ -113,6 +116,57 @@ class SenalesInsuficientes(ErrorContractual):
 
 class ResultadoInvalido(ErrorContractual):
     """Resultado que viola el contrato de salida."""
+
+
+class HechosInspeccion(BaseModel):
+    """Hechos locales, estrictos y serializables sobre un original.
+
+    Es un contrato interno: no contiene bytes, rutas ni contenido libre y no
+    amplía el schema público de resultados.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    estado: Literal["valida", "ausente", "ilegible", "incompatible", "transitorio"]
+    formato: Optional[StrictStr] = None
+    mime: Optional[StrictStr] = None
+    tamano_bytes: Optional[StrictInt] = None
+    ancho_px: Optional[StrictInt] = None
+    alto_px: Optional[StrictInt] = None
+    legible: StrictBool = False
+    origen_dato: Literal["real", "simulado"]
+    metadatos: dict[str, Any] = Field(default_factory=dict)
+    motivo: Optional[StrictStr] = None
+
+    @field_validator("tamano_bytes", "ancho_px", "alto_px")
+    @classmethod
+    def _positivos(cls, value: Optional[int]) -> Optional[int]:
+        if value is not None and value < 1:
+            raise ValueError("las magnitudes deben ser positivas")
+        return value
+
+
+class MedicionIntegridad(BaseModel):
+    """Medición que puede entregarse a `calcular_evidencia`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    clave: StrictStr
+    familia: StrictStr
+    estado: Literal["evaluada", "omitida", "fallida"]
+    motivo_omision: Optional[StrictStr] = None
+    valor: Optional[StrictFloat] = None
+    valor_bool: Optional[StrictBool] = None
+    confianza: Optional[StrictFloat] = None
+    explicacion: StrictStr
+    detalle: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("confianza")
+    @classmethod
+    def _confianza(cls, value: Optional[float]) -> Optional[float]:
+        if value is not None and not 0 <= value <= 1:
+            raise ValueError("confianza debe estar entre 0 y 1")
+        return value
 
 
 class CorridaIncompleta(ResultadoInvalido):

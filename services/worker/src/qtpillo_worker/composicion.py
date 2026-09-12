@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
+from .adaptadores.fuentes.integridad import inspeccionar_evidencias
+
 
 def componer_dependencias(
     tomar_analisis: Callable[..., Any],
@@ -14,6 +16,9 @@ def componer_dependencias(
     completar: Callable[..., Any],
     reintentar: Callable[..., Any],
     marcar_incompleto: Callable[..., Any],
+    inspeccionar: Callable[..., Any] | None = None,
+    metadatos_por_evidencia: Callable[..., Any] | None = None,
+    origenes_por_evidencia: Callable[..., Any] | None = None,
     buscar_vecinos: Callable[..., Any] | None = None,
     latir: Callable[..., Any] | None = None,
 ) -> dict[str, Callable[..., Any]]:
@@ -30,6 +35,9 @@ def componer_dependencias(
         "descargar_origen": (
             lambda ids: [almacen.descargar_origen(eid) for eid in ids]
         ),
+        "inspeccionar_integridad": inspeccionar or inspeccionar_evidencias,
+        "metadatos_por_evidencia": metadatos_por_evidencia or (lambda _ids: []),
+        "origenes_por_evidencia": origenes_por_evidencia,
         "buscar_vecinos": buscar_vecinos or (lambda _ids: []),
         "llamar_pixelguard": llamar_pixelguard,
         "persistir": repositorio.persistir_resultado,

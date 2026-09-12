@@ -16,11 +16,14 @@ from .contratos import (
     ErrorCorrida,
     OutcomeCorrida,
     validar_forma_resultado,
+    HechosInspeccion,
+    MedicionIntegridad,
 )
 from .normalizacion import normalizar
 from .perfil import PerfilEjecucion, cargar_perfil
 from .pipeline import construir_resultado, ejecutar_pipeline, componer_corrida
 from .score import banda_score, calcular_evidencia
+from .senales import evaluar_integridad, origen_de_mediciones
 
 __all__ = [
     "PerfilEjecucion",
@@ -40,4 +43,8 @@ __all__ = [
     "componer_corrida",
     "normalizar",
     "validar_forma_resultado",
+    "HechosInspeccion",
+    "MedicionIntegridad",
+    "evaluar_integridad",
+    "origen_de_mediciones",
 ]
