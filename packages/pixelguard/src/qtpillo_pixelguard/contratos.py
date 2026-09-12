@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import os
 import re
-from typing import Any, Optional
+from typing import Any, Optional, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -115,8 +115,78 @@ class ResultadoInvalido(ErrorContractual):
     """Resultado que viola el contrato de salida."""
 
 
+class CorridaIncompleta(ResultadoInvalido):
+    """Fallo bloqueante: la corrida no tiene score de negocio emitible."""
+
+    def __init__(
+        self,
+        mensaje: str,
+        *,
+        evidencia_id: Optional[str] = None,
+        senal: Optional[str] = None,
+        etapa: Optional[str] = None,
+    ) -> None:
+        super().__init__(mensaje)
+        self.codigo = "corrida_incompleta"
+        self.evidencia_id = evidencia_id
+        self.senal = senal
+        self.etapa = etapa
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "codigo": self.codigo,
+            "mensaje": sanear_texto(str(self), MAX_ERROR_CHARS),
+            "evidencia_id": self.evidencia_id,
+            "senal": self.senal,
+            "etapa": self.etapa,
+        }
+
+
 class AgregacionInvalida(ErrorContractual):
     """Método de agregación distinto del oficial."""
+
+
+class ErrorCorrida(BaseModel):
+    """Error serializable de un outcome incompleto, sin score inventado."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    codigo: str
+    mensaje: str
+    evidencia_id: Optional[str] = None
+    senal: Optional[str] = None
+    etapa: Optional[str] = None
+
+
+class OutcomeCorrida(BaseModel):
+    """Outcome público: éxito canónico o incompletitud contractual."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    estado: Literal["completa", "incompleta"]
+    resultado: Optional[dict[str, Any]] = None
+    error: Optional[ErrorCorrida] = None
+
+    @field_validator("resultado")
+    @classmethod
+    def _resultado_exclusivo(cls, v: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
+        if v is not None and not isinstance(v, dict):
+            raise ValueError("resultado debe ser objeto o null")
+        return v
+
+    @classmethod
+    def completa(cls, resultado: dict[str, Any]) -> "OutcomeCorrida":
+        return cls(estado="completa", resultado=resultado, error=None)
+
+    @classmethod
+    def incompleta(cls, error: ErrorCorrida | dict[str, Any]) -> "OutcomeCorrida":
+        return cls(estado="incompleta", resultado=None, error=error)
+
+    def model_post_init(self, __context: Any) -> None:
+        if self.estado == "completa" and (self.resultado is None or self.error is not None):
+            raise ValueError("outcome completa exige resultado y no error")
+        if self.estado == "incompleta" and (self.resultado is not None or self.error is None):
+            raise ValueError("outcome incompleta exige error y no resultado")
 
 
 def validar_uuid(valor: str, campo: str = "id") -> str:

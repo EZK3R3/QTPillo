@@ -8,6 +8,7 @@ from .contratos import (
     MOTIVOS_OMISION,
     ErrorContractual,
     ResultadoInvalido,
+    CorridaIncompleta,
     SenalesInsuficientes,
     sanear_explicacion,
     validar_detalle_seguro,
@@ -97,6 +98,10 @@ def calcular_evidencia(
         if umbral_cfg is None:
             raise ResultadoInvalido(f"{clave}: sin umbral declarado en el perfil")
         familia_perfil = umbral_cfg.get("familia") or familia
+        if familia is not None and familia != familia_perfil:
+            raise ResultadoInvalido(
+                f"{clave}: familia de medición {familia!r} no coincide con el perfil"
+            )
         try:
             peso_nominal = float(perfil.peso_nominal(clave, familia_perfil))
         except KeyError as exc:
@@ -129,6 +134,12 @@ def calcular_evidencia(
             if med.get("valor") is not None or med.get("valor_bool") is not None:
                 raise ResultadoInvalido(
                     f"{clave}: no evaluada no trae valor ni valor_bool"
+                )
+            if estado == "fallida" and umbral_cfg.get("politica") == "bloqueante":
+                raise CorridaIncompleta(
+                    f"señal bloqueante {clave} fallida: {motivo}",
+                    evidencia_id=evidencia_id,
+                    senal=clave,
                 )
             no_evaluadas.append({"clave": clave, "motivo": motivo, "estado": estado})
 

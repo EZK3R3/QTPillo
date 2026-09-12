@@ -20,9 +20,9 @@ from test_frontera_contractual import (  # noqa: E402
     EV1,
     EV2,
     PERFIL_ID,
-    construir_resultado,
     mediciones_evidencia,
 )
+from qtpillo_pixelguard.pipeline import construir_resultado  # noqa: E402
 from qtpillo_pixelguard.perfil import cargar_perfil  # noqa: E402
 from qtpillo_pixelguard.pipeline import ejecutar_pipeline  # noqa: E402
 from qtpillo_pixelguard.score import calcular_evidencia  # noqa: E402
@@ -417,8 +417,6 @@ class TestFronteraNegativosWorker(unittest.TestCase):
 
 class TestFallidaMotivo(unittest.TestCase):
     def _resultado_con_fallida(self, p, motivo="error_modelo"):
-        from test_frontera_contractual import construir_resultado
-
         from qtpillo_pixelguard.pipeline import ejecutar_pipeline
         from qtpillo_pixelguard.score import calcular_evidencia
 

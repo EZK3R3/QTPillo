@@ -1,10 +1,10 @@
 # packages/pixelguard — motor anti-fraude (paquete Python puro)
 
-**Estado**: contrato definido; código pendiente (primer change de implementación tras el modelo de datos). Paquete `qtpillo_pixelguard`, gestor `uv`. Dueño: `QTPILLO-PIPELINE-EXPERT`.
+**Estado**: núcleo puro con composición pública, fixtures simulados y contrato validado. Paquete `qtpillo_pixelguard`, gestor `uv`. Dueño: `QTPILLO-PIPELINE-EXPERT`.
 
 ## Qué es y qué no es
 
-PixelGuard **decide cómo se mide el fraude**: implementa los 7 frentes y las 17 señales de [`docs/arquitectura/sistema-antifraude.md`](../../docs/arquitectura/sistema-antifraude.md), la normalización, la ponderación de dos niveles, la renormalización, los vetos, el piso de señales y la agregación multiimagen. **No** persiste nada, **no** conoce la base de datos y **no** decide sobre el expediente. Quien lo invoca (el worker) persiste su resultado; la base lo valida con triggers.
+PixelGuard **decide cómo se mide el fraude** sobre mediciones preparadas: normalización, ponderación de dos niveles, renormalización, vetos, piso de señales y agregación multiimagen. **No** ejecuta señales reales, modelos, embeddings, runtime ni reintentos; tampoco persiste ni conoce la base de datos. El worker integrador coordina esas responsabilidades.
 
 ## Contrato
 
@@ -21,11 +21,13 @@ PixelGuard **decide cómo se mide el fraude**: implementa los 7 frentes y las 17
 4. **Piso de señales**: por debajo de `minimo_senales` o sin una familia obligatoria, no se emite score (`senales_insuficientes`).
 5. **Score ≠ probabilidad**: `probabilidad_fraude` solo se rellena si el perfil está calibrado; con el perfil heurístico va `null`.
 6. **Licencias permisivas** únicamente; prohibido Ultralytics (AGPL). Cada modelo usado tiene fila en `modelos_ia` y su `modelo_id` viaja en cada señal.
-7. Probable sin base: `tests/` usa fixtures de imágenes y perfiles JSON; la validación del resultado contra el esquema forma parte de los tests.
+7. `tests/` usa fixtures deterministas en memoria y perfiles JSON; la validación del resultado contra el esquema forma parte de los tests.
+
+La API pública `componer_corrida` conecta etapas, cálculo por evidencia, agregación y validación. Una señal bloqueante fallida devuelve `OutcomeCorrida(estado="incompleta")` con un error saneado y sin score; no se fabrica un resultado parcial.
 
 ## Estructura base creada
 
-Los archivos siguientes existen como módulos con docstrings; no implementan cálculo ni tipos todavía. `tests/README.md` describe la aceptación futura, sin pruebas de negocio ejecutables. Véase el [mapa de componentes](../../docs/arquitectura/estructura-componentes.md).
+Los módulos implementan únicamente cálculo sobre mediciones preparadas. No ejecutan señales, modelos, embeddings, runtime ni acceso a recursos externos. Véase el [mapa de componentes](../../docs/arquitectura/estructura-componentes.md).
 
 ```
 src/qtpillo_pixelguard/

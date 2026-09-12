@@ -14,6 +14,7 @@ import json
 import os
 import sys
 import unittest
+from copy import deepcopy
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
@@ -29,6 +30,7 @@ from qtpillo_pixelguard.contratos import (  # noqa: E402
     SenalesInsuficientes,
     sanear_texto,
     validar_forma_resultado,
+    OutcomeCorrida,
 )
 from qtpillo_pixelguard.normalizacion import (  # noqa: E402
     normalizar_escalon,
@@ -36,6 +38,8 @@ from qtpillo_pixelguard.normalizacion import (  # noqa: E402
 )
 from qtpillo_pixelguard.perfil import cargar_perfil  # noqa: E402
 from qtpillo_pixelguard.pipeline import (  # noqa: E402
+    componer_corrida,
+    construir_resultado,
     ejecutar_pipeline,
     evaluar_compuerta,
 )
@@ -303,43 +307,6 @@ def validar_esquema(instancia: dict, nombre: str = "resultado_antifraude.v1.json
     jsonschema.validate(instancia, esquema)
 
 
-def construir_resultado(perfil, evidencias_calc, etapas) -> dict:
-    from qtpillo_pixelguard.score import banda_score as _banda
-
-    ag = agregar(evidencias_calc, perfil)
-    decision = _banda(ag["score"], perfil.umbral_bajo, perfil.umbral_alto)
-    return {
-        "version": 1,
-        "perfil_id": PERFIL_ID,
-        "origen_dato": "simulado",
-        "evidencias": evidencias_calc,
-        "agregacion": {
-            "metodo": "minimo_con_consenso",
-            "promedio": ag["promedio"],
-            "divergencia": ag["divergencia"],
-            "revision_sugerida": ag["revision_sugerida"],
-            "evidencia_determinante_id": ag["evidencia_determinante_id"],
-        },
-        "score": ag["score"],
-        "score_bruto": ag["score_bruto"],
-        "decision_umbral": decision,
-        "revision_sugerida": ag["revision_sugerida"],
-        "evidencia_determinante_id": ag["evidencia_determinante_id"],
-        "probabilidad_plagio": ag["probabilidad_plagio"],
-        "probabilidad_fraude": None,
-        "etapas": etapas,
-        "embeddings": [
-            {
-                "evidencia_id": e["evidencia_id"],
-                "modelo_id": PERFIL_ID,
-                "embedding": [0.001 * ((i % 7) + 1) for i in range(768)],
-            }
-            for e in evidencias_calc
-        ],
-        "artefactos": [],
-    }
-
-
 class TestContratoPerfil(unittest.TestCase):
     def test_contrato_perfil_happy(self):
         perfil = cargar_perfil(perfil_valido())
@@ -386,6 +353,35 @@ class TestContratoPerfil(unittest.TestCase):
         with self.assertRaises(AgregacionInvalida):
             validar_forma_resultado(mal_metodo)
 
+    def test_composicion_publica_valida_resultado(self):
+        perfil = cargar_perfil(perfil_valido())
+        resultado = componer_corrida(
+            perfil,
+            {EV1: mediciones_evidencia()},
+            {e: (lambda: {}) for e in perfil.pipeline_etapas},
+        )
+        self.assertIsInstance(resultado, dict)
+        validar_forma_resultado(resultado)
+        self.assertEqual(resultado["origen_dato"], "simulado")
+
+    def test_composicion_publica_propaga_incompletitud(self):
+        perfil = cargar_perfil(perfil_valido())
+        mediciones = mediciones_evidencia()
+        bloqueante = next(m for m in mediciones if m["clave"] == "ia_generada_prob")
+        bloqueante.update(
+            estado="fallida", motivo_omision="error_modelo", valor=None,
+            valor_bool=None, confianza=None,
+        )
+        outcome = componer_corrida(
+            perfil,
+            {EV1: mediciones},
+            {e: (lambda: {}) for e in perfil.pipeline_etapas},
+        )
+        self.assertIsInstance(outcome, OutcomeCorrida)
+        self.assertEqual(outcome.estado, "incompleta")
+        self.assertIsNone(outcome.resultado)
+        self.assertEqual(outcome.error.codigo, "corrida_incompleta")
+
     def test_perfil_ausente_invalido(self):
         with self.assertRaises(PerfilAusente):
             cargar_perfil(None)
@@ -413,6 +409,60 @@ class TestContratoPerfil(unittest.TestCase):
         }
         with self.assertRaises(PerfilInvalido):
             cargar_perfil(malo)
+
+    def test_perfil_rechaza_numericos_coercibles_y_no_finitos(self):
+        casos = (
+            ("umbrales.senales.ia_generada_prob.veto.valor", "0.9"),
+            ("umbrales.senales.ia_generada_prob.veto.valor", "no-numero"),
+            ("bandas.umbral_bajo", "40"),
+            ("regla_agregacion.divergencia_max_puntos", "10"),
+            ("pesos.familias.ia_generada.peso", float("inf")),
+        )
+        for ruta, valor in casos:
+            with self.subTest(ruta=ruta, valor=valor):
+                malo = deepcopy(perfil_valido())
+                destino = malo
+                partes = ruta.split(".")
+                for parte in partes[:-1]:
+                    destino = destino[parte]
+                destino[partes[-1]] = valor
+                with self.assertRaises(PerfilInvalido):
+                    cargar_perfil(malo)
+
+    def test_perfil_rechaza_booleanos_en_numericos(self):
+        casos = (
+            ("pipeline.minimo_senales", True),
+            ("pesos.familias.ia_generada.peso", False),
+            ("umbrales.senales.ia_generada_prob.veto.valor", True),
+            ("bandas.umbral_alto", False),
+            ("regla_agregacion.confianza_minima_veto", True),
+        )
+        for ruta, valor in casos:
+            with self.subTest(ruta=ruta):
+                malo = deepcopy(perfil_valido())
+                destino = malo
+                partes = ruta.split(".")
+                for parte in partes[:-1]:
+                    destino = destino[parte]
+                destino[partes[-1]] = valor
+                with self.assertRaises(PerfilInvalido):
+                    cargar_perfil(malo)
+
+    def test_perfil_rechaza_floats_en_campos_enteros(self):
+        for ruta in (
+            "pipeline.minimo_senales",
+            "pipeline.phash_hamming_max",
+            "umbrales.senales.ia_generada_prob.veto.tope_score",
+        ):
+            with self.subTest(ruta=ruta):
+                malo = deepcopy(perfil_valido())
+                destino = malo
+                partes = ruta.split(".")
+                for parte in partes[:-1]:
+                    destino = destino[parte]
+                destino[partes[-1]] = 2.0
+                with self.assertRaises(PerfilInvalido):
+                    cargar_perfil(malo)
 
 
 class TestScore(unittest.TestCase):
@@ -604,6 +654,28 @@ class TestDetalleSeguro(unittest.TestCase):
 
 
 class TestFronteraNegativos(unittest.TestCase):
+    def test_fallo_bloqueante_no_emite_score(self):
+        perfil = cargar_perfil(perfil_valido())
+        meds = mediciones_evidencia()
+        for med in meds:
+            if med["clave"] == "ia_generada_prob":
+                med.update(
+                    estado="fallida",
+                    motivo_omision="error_modelo",
+                    valor=None,
+                    valor_bool=None,
+                    confianza=None,
+                )
+        with self.assertRaisesRegex(ResultadoInvalido, "señal bloqueante"):
+            calcular_evidencia(EV1, meds, perfil)
+
+    def test_familia_de_medicion_no_puede_sobrescribir_perfil(self):
+        perfil = cargar_perfil(perfil_valido())
+        meds = mediciones_evidencia()
+        meds[0]["familia"] = "contexto"
+        with self.assertRaises(ResultadoInvalido):
+            calcular_evidencia(EV1, meds, perfil)
+
     def test_fallida_preservada_no_serializa_omitida(self):
         perfil = cargar_perfil(perfil_valido())
         meds = mediciones_evidencia()
@@ -647,9 +719,10 @@ class TestFronteraNegativos(unittest.TestCase):
             validar_forma_resultado(con_extra)
         with self.assertRaises(Exception):
             validar_esquema(con_extra)
-        ev_extra = dict(calc[0])
-        ev_extra["senales"] = [dict(s, extra_interno="y") for s in calc[0]["senales"]]
-        res2 = construir_resultado(perfil, [ev_extra], etapas)
+        res2 = construir_resultado(perfil, calc, etapas)
+        res2["evidencias"][0]["senales"] = [
+            dict(s, extra_interno="y") for s in res2["evidencias"][0]["senales"]
+        ]
         with self.assertRaises(ResultadoInvalido):
             validar_forma_resultado(res2)
 

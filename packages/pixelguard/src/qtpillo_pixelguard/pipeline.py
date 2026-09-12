@@ -13,7 +13,13 @@ from .contratos import (
     ErrorContractual,
     ResultadoInvalido,
     sanear_texto,
+    CorridaIncompleta,
+    ErrorCorrida,
+    OutcomeCorrida,
+    validar_forma_resultado,
 )
+from .agregacion import agregar
+from .score import banda_score, calcular_evidencia
 
 
 def _ahora_iso() -> str:
@@ -181,3 +187,72 @@ def ejecutar_pipeline(
             )
         )
     return registros
+
+
+def construir_resultado(
+    perfil: Any,
+    evidencias_calc: list[dict[str, Any]],
+    etapas: list[dict[str, Any]],
+    *,
+    origen_dato: str = "simulado",
+) -> dict[str, Any]:
+    """Construye y valida el resultado canónico desde datos ya preparados."""
+    if origen_dato not in ("real", "simulado"):
+        raise ResultadoInvalido("origen_dato: real|simulado")
+    ag = agregar(evidencias_calc, perfil)
+    resultado = {
+        "version": 1,
+        "perfil_id": perfil.perfil_id,
+        "origen_dato": origen_dato,
+        "evidencias": evidencias_calc,
+        "agregacion": {
+            "metodo": ag["metodo"],
+            "promedio": ag["promedio"],
+            "divergencia": ag["divergencia"],
+            "revision_sugerida": ag["revision_sugerida"],
+            "evidencia_determinante_id": ag["evidencia_determinante_id"],
+        },
+        "score": ag["score"],
+        "score_bruto": ag["score_bruto"],
+        "decision_umbral": banda_score(ag["score"], perfil.umbral_bajo, perfil.umbral_alto),
+        "revision_sugerida": ag["revision_sugerida"],
+        "evidencia_determinante_id": ag["evidencia_determinante_id"],
+        "probabilidad_plagio": ag["probabilidad_plagio"],
+        "probabilidad_fraude": None if not perfil.calibrado else None,
+        "etapas": etapas,
+        "embeddings": [],
+        "artefactos": [],
+    }
+    validar_forma_resultado(resultado)
+    return resultado
+
+
+def componer_corrida(
+    perfil: Any,
+    mediciones_por_evidencia: dict[str, list[dict[str, Any]]],
+    ejecutores: dict[str, Callable[[], dict[str, Any]]],
+    valores_para_compuertas: Optional[dict[str, float]] = None,
+    *,
+    origen_dato: str = "simulado",
+) -> dict[str, Any] | OutcomeCorrida:
+    """API pública productiva para componer una corrida preparada.
+
+    En éxito devuelve el resultado canónico. Ante un fallo bloqueante devuelve
+    un outcome estructurado sin score ni agregación parcial.
+    """
+    from .perfil import cargar_perfil
+
+    perfil = cargar_perfil(perfil) if isinstance(perfil, dict) else perfil
+    if perfil is None:
+        raise ResultadoInvalido("perfil ausente")
+    try:
+        etapas = ejecutar_pipeline(perfil, ejecutores, valores_para_compuertas)
+        calculadas = [
+            calcular_evidencia(evidencia_id, mediciones, perfil)
+            for evidencia_id, mediciones in mediciones_por_evidencia.items()
+        ]
+        return construir_resultado(
+            perfil, calculadas, etapas, origen_dato=origen_dato
+        )
+    except CorridaIncompleta as exc:
+        return OutcomeCorrida.incompleta(ErrorCorrida(**exc.to_dict()))

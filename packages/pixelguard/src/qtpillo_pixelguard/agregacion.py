@@ -8,6 +8,7 @@ from .contratos import (
     METODO_AGREGACION,
     AgregacionInvalida,
     ResultadoInvalido,
+    CorridaIncompleta,
 )
 
 
@@ -28,6 +29,18 @@ def agregar(
         )
     if not 1 <= len(evidencias) <= 3:
         raise ResultadoInvalido("agregación: 1..3 evidencias")
+    for evidencia in evidencias:
+        if evidencia.get("estado") == "incompleta" or evidencia.get("outcome") == "incompleta":
+            error = evidencia.get("error") or {
+                "codigo": "corrida_incompleta",
+                "mensaje": "evidencia incompleta",
+            }
+            raise CorridaIncompleta(
+                error.get("mensaje", "evidencia incompleta"),
+                evidencia_id=evidencia.get("evidencia_id"),
+                senal=error.get("senal"),
+                etapa=error.get("etapa"),
+            )
     scores = [float(e["score"]) for e in evidencias]
     brutos = [float(e["score_bruto"]) for e in evidencias]
     score = min(scores)

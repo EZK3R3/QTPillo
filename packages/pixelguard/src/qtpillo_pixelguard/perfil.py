@@ -9,6 +9,7 @@ ocultos y sin emitir resultado de negocio válido.
 from __future__ import annotations
 
 from typing import Any
+import math
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
@@ -75,12 +76,106 @@ def _exigir(dato: Any, mensaje: str) -> Any:
     return dato
 
 
+def _numero_crudo(
+    valor: Any,
+    campo: str,
+    *,
+    entero: bool = False,
+    minimo: float | None = None,
+    maximo: float | None = None,
+) -> None:
+    """Rechaza tipos coercibles antes de canonicalizar el perfil."""
+    if entero:
+        valido = isinstance(valor, int) and not isinstance(valor, bool)
+    else:
+        try:
+            valido = (
+                isinstance(valor, (int, float))
+                and not isinstance(valor, bool)
+                and math.isfinite(float(valor))
+            )
+        except (OverflowError, ValueError):
+            valido = False
+    if not valido:
+        tipo = "entero" if entero else "número finito"
+        raise PerfilInvalido(f"{campo}: debe ser {tipo} sin coerción")
+    numerico = valor if entero else float(valor)
+    if (
+        (minimo is not None and numerico < minimo)
+        or (maximo is not None and numerico > maximo)
+    ):
+        raise PerfilInvalido(f"{campo}: fuera de rango")
+
+
+def _preflight_numericos(fijado: dict[str, Any]) -> None:
+    """Valida números del payload original antes de cualquier float/int."""
+    pipeline = fijado.get("pipeline")
+    if isinstance(pipeline, dict):
+        if "minimo_senales" in pipeline:
+            _numero_crudo(pipeline["minimo_senales"], "perfil.pipeline.minimo_senales", entero=True, minimo=1)
+        if "near_dup_umbral" in pipeline:
+            _numero_crudo(pipeline["near_dup_umbral"], "perfil.pipeline.near_dup_umbral", minimo=0, maximo=1)
+        if "phash_hamming_max" in pipeline:
+            _numero_crudo(pipeline["phash_hamming_max"], "perfil.pipeline.phash_hamming_max", entero=True, minimo=0, maximo=64)
+
+    pesos = fijado.get("pesos")
+    familias = pesos.get("familias") if isinstance(pesos, dict) else None
+    if isinstance(familias, dict):
+        for familia, bloque in familias.items():
+            if not isinstance(bloque, dict):
+                continue
+            if "peso" in bloque:
+                _numero_crudo(bloque["peso"], f"perfil.pesos.familias.{familia}.peso", minimo=0, maximo=1)
+            senales = bloque.get("senales")
+            if isinstance(senales, dict):
+                for clave, valor in senales.items():
+                    _numero_crudo(valor, f"perfil.pesos.familias.{familia}.senales.{clave}", minimo=0, maximo=1)
+
+    umbrales_raw = fijado.get("umbrales")
+    senales_cfg = umbrales_raw.get("senales", umbrales_raw) if isinstance(umbrales_raw, dict) else None
+    if isinstance(senales_cfg, dict):
+        for clave, cfg in senales_cfg.items():
+            if not isinstance(cfg, dict):
+                continue
+            params = cfg.get("params")
+            if isinstance(params, dict):
+                for nombre in ("v_bueno", "v_malo"):
+                    if nombre in params:
+                        _numero_crudo(params[nombre], f"perfil.umbrales.{clave}.params.{nombre}")
+                for nombre in ("p_verdadero", "p_falso", "p_nulo"):
+                    if nombre in params:
+                        _numero_crudo(params[nombre], f"perfil.umbrales.{clave}.params.{nombre}", minimo=0, maximo=100)
+            if "umbral" in cfg and cfg["umbral"] is not None:
+                _numero_crudo(cfg["umbral"], f"perfil.umbrales.{clave}.umbral")
+            veto = cfg.get("veto")
+            if isinstance(veto, dict):
+                if "valor" in veto:
+                    _numero_crudo(veto["valor"], f"perfil.umbrales.{clave}.veto.valor")
+                if "tope_score" in veto:
+                    _numero_crudo(veto["tope_score"], f"perfil.umbrales.{clave}.veto.tope_score", entero=True, minimo=0, maximo=100)
+
+    bandas = fijado.get("bandas")
+    if isinstance(bandas, dict):
+        for nombre in ("umbral_bajo", "umbral_alto"):
+            if nombre in bandas:
+                _numero_crudo(bandas[nombre], f"perfil.bandas.{nombre}", minimo=0, maximo=100)
+
+    regla = fijado.get("regla_agregacion")
+    if isinstance(regla, dict):
+        if "divergencia_max_puntos" in regla:
+            _numero_crudo(regla["divergencia_max_puntos"], "perfil.regla_agregacion.divergencia_max_puntos", minimo=0, maximo=100)
+        if "confianza_minima_veto" in regla:
+            _numero_crudo(regla["confianza_minima_veto"], "perfil.regla_agregacion.confianza_minima_veto", minimo=0, maximo=1)
+
+
 def cargar_perfil(fijado: Any) -> PerfilEjecucion:
     """Valida estrictamente el perfil fijado en memoria. Sin defaults ocultos."""
     if fijado is None:
         raise PerfilAusente("perfil de ejecución ausente: sin perfil no hay corrida válida")
     if not isinstance(fijado, dict):
         raise PerfilInvalido("perfil: debe ser objeto en memoria")
+
+    _preflight_numericos(fijado)
 
     perfil_id = _exigir(fijado.get("perfil_id"), "perfil: falta perfil_id")
     validar_uuid(perfil_id, "perfil_id")
@@ -166,19 +261,35 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
         normalizacion = cfg.get("normalizacion")
         if normalizacion not in ("rampa", "escalon", "identidad"):
             raise PerfilInvalido(f"perfil.umbrales.{clave}: normalizacion inválida")
-        params = cfg.get("params", {})
+        if "params" not in cfg:
+            raise PerfilInvalido(f"perfil.umbrales.{clave}: falta params explícito")
+        params = cfg.get("params")
         if not isinstance(params, dict):
             raise PerfilInvalido(f"perfil.umbrales.{clave}.params: debe ser objeto")
         if normalizacion == "rampa" and (
             "v_bueno" not in params or "v_malo" not in params
         ):
             raise PerfilInvalido(f"perfil.umbrales.{clave}: rampa exige v_bueno/v_malo")
+        if normalizacion == "rampa":
+            for nombre in ("v_bueno", "v_malo"):
+                valor = params[nombre]
+                if isinstance(valor, bool) or not isinstance(valor, (int, float)) or not math.isfinite(float(valor)):
+                    raise PerfilInvalido(f"perfil.umbrales.{clave}.params.{nombre}: número finito")
+            if float(params["v_bueno"]) == float(params["v_malo"]):
+                raise PerfilInvalido(f"perfil.umbrales.{clave}: rampa degenerada")
         if normalizacion == "escalon" and not {
             "p_verdadero",
             "p_falso",
             "p_nulo",
         } <= set(params):
             raise PerfilInvalido(f"perfil.umbrales.{clave}: escalon exige p_v/p_f/p_n")
+        if normalizacion == "escalon":
+            for nombre in ("p_verdadero", "p_falso", "p_nulo"):
+                valor = params[nombre]
+                if isinstance(valor, bool) or not isinstance(valor, (int, float)) or not 0 <= float(valor) <= 100:
+                    raise PerfilInvalido(f"perfil.umbrales.{clave}.params.{nombre}: 0..100")
+        if normalizacion == "identidad" and params:
+            raise PerfilInvalido(f"perfil.umbrales.{clave}.params: identidad no acepta parámetros")
         veto = cfg.get("veto")
         if veto is not None:
             if not isinstance(veto, dict):
@@ -209,10 +320,13 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
             raise PerfilInvalido(
                 f"perfil.umbrales.{clave}: politica debe ser bloqueante|degradante|informativa"
             )
+        umbral = cfg.get("umbral")
+        if umbral is not None and (isinstance(umbral, bool) or not isinstance(umbral, (int, float)) or not math.isfinite(float(umbral))):
+            raise PerfilInvalido(f"perfil.umbrales.{clave}.umbral: null o número finito")
         umbrales[clave] = {
             "normalizacion": normalizacion,
             "params": params,
-            "umbral": cfg.get("umbral"),
+            "umbral": float(umbral) if umbral is not None else None,
             "veto": veto,
             "familia": familia,
             "politica": politica,
@@ -226,7 +340,7 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
         raise
     except Exception as exc:
         raise PerfilInvalido(f"perfil.bandas: {exc}") from exc
-    if not alto > bajo:
+    if not 0 <= bajo <= 100 or not 0 <= alto <= 100 or not alto > bajo:
         raise PerfilInvalido("perfil.bandas: umbral_alto debe ser > umbral_bajo")
 
     # Gobierno de vetos: el tope siempre por debajo del umbral que fuerza.

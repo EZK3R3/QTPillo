@@ -61,7 +61,9 @@ def normalizar(
 ) -> tuple[float, Optional[float]]:
     """Aplica la normalización del perfil. Retorna (puntaje, umbral_aplicado)."""
     modo = umbral_cfg.get("normalizacion")
-    params = umbral_cfg.get("params", {}) or {}
+    if "params" not in umbral_cfg or not isinstance(umbral_cfg["params"], dict):
+        raise ErrorContractual(f"normalizar {clave}: params explícitos requeridos")
+    params = umbral_cfg["params"]
     umbral = umbral_cfg.get("umbral")
     if modo == "rampa":
         if valor is None:
