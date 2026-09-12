@@ -1,0 +1,81 @@
+"""Adaptador psycopg v3: solo invoca las funciones RPC autorizadas."""
+
+from __future__ import annotations
+
+from contextlib import contextmanager
+from typing import Any, Callable, Iterator
+
+
+class PostgresWorker:
+    def __init__(self, database_url: str, *, connect: Callable[..., Any] | None = None):
+        self.database_url = database_url
+        self._connect = connect
+
+    def _factory(self):
+        if self._connect is not None:
+            return self._connect
+        import psycopg
+        return psycopg.connect
+
+    @contextmanager
+    def _call(self, sql: str, params: tuple[Any, ...] = ()) -> Iterator[Any]:
+        with self._factory()(self.database_url) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(sql, params)
+                yield cursor
+            connection.commit()
+
+    @staticmethod
+    def _one(cursor: Any) -> dict[str, Any] | None:
+        row = cursor.fetchone()
+        if row is None:
+            return None
+        if hasattr(row, "keys"):
+            return dict(row)
+        names = [d.name if hasattr(d, "name") else d[0] for d in cursor.description]
+        return dict(zip(names, row))
+
+    def comprobar_disponibilidad(self) -> bool:
+        try:
+            with self._call("select 1") as cur:
+                cur.fetchone()
+            return True
+        except Exception:  # noqa: BLE001
+            return False
+
+    def tomar_analisis(self, worker_id: str) -> dict[str, Any] | None:
+        with self._call("select * from public.tomar_analisis(%s)", (worker_id,)) as cur:
+            return self._one(cur)
+
+    def latir_analisis(self, analisis_id: str) -> None:
+        with self._call("select public.latir_analisis(%s)", (analisis_id,)): pass
+
+    def reintentar_analisis(self, analisis_id: str, codigo: str, mensaje: str) -> None:
+        with self._call("select public.reintentar_analisis(%s,%s,%s)", (analisis_id, codigo, mensaje)): pass
+
+    def marcar_analisis_incompleto(self, analisis_id: str, codigo: str, mensaje: str) -> None:
+        with self._call("select public.marcar_analisis_incompleto(%s,%s,%s)", (analisis_id, codigo, mensaje)): pass
+
+    def completar_analisis(self, analisis_id: str) -> None:
+        with self._call("select public.completar_analisis(%s)", (analisis_id,)): pass
+
+    def perfil_por_id(self, perfil_id: str) -> Any:
+        with self._call("select * from antifraude.perfil_por_id(%s)", (perfil_id,)) as cur:
+            fila = self._one(cur)
+        if fila is None:
+            return None
+        from qtpillo_pixelguard.perfil import cargar_perfil
+        fila = dict(fila)
+        if fila.get("perfil_id") is not None:
+            fila["perfil_id"] = str(fila["perfil_id"])
+        # The RPC returns the contractual `clave`; cargar_perfil normalizes the
+        # nested SQL JSON into the immutable domain profile without discarding it.
+        return cargar_perfil(fila)
+
+    def registrar_acceso(self, evidencia_id: str, motivo: str = "analisis") -> dict[str, Any] | None:
+        with self._call("select * from public.registrar_acceso_evidencia(%s,%s)", (evidencia_id, motivo)) as cur:
+            return self._one(cur)
+
+    def buscar_vecinos(self, evidencia_id: str, umbral: float, limite: int = 5) -> list[dict[str, Any]]:
+        with self._call("select * from antifraude.buscar_near_duplicates(%s,%s,%s)", (evidencia_id, umbral, limite)) as cur:
+            return [dict(row) if hasattr(row, "keys") else dict(zip([d[0] for d in cur.description], row)) for row in cur.fetchall()]

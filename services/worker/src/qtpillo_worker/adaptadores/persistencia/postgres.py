@@ -1,0 +1,285 @@
+"""Persistencia SQL idempotente del resultado PixelGuard.
+
+Cada fase usa una conexión/transacción independiente.  El rol del proceso solo
+recibe permisos sobre las tablas mediante RLS; este adaptador no cambia estados
+de ``analisis`` y nunca usa el service role.
+"""
+
+from __future__ import annotations
+
+import json
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any, Callable, Iterator
+
+from . import ORDEN_FASES, construir_plan, validar_previo_a_escribir
+from ..storage import a_fila_derivada
+
+
+def _valor(obj: Any, clave: str, default: Any = None) -> Any:
+    if isinstance(obj, dict):
+        return obj.get(clave, default)
+    return getattr(obj, clave, default)
+
+
+def _json(valor: Any) -> str:
+    return json.dumps(valor if valor is not None else {}, separators=(",", ":"))
+
+
+class PostgresRepositorio:
+    """Repositorio de las siete fases, con commit y rollback por fase.
+
+    ``connect`` se inyecta para que los tests puedan usar una conexión falsa y
+    para impedir conexiones durante import.  No se mantienen conexiones ni
+    locks mientras el motor o Storage están trabajando.
+    """
+
+    def __init__(self, database_url: str, *, connect: Callable[..., Any] | None = None):
+        self.database_url = database_url
+        self._connect = connect
+
+    def _factory(self) -> Callable[..., Any]:
+        if self._connect is not None:
+            return self._connect
+        import psycopg
+        return psycopg.connect
+
+    def comprobar_disponibilidad(self) -> bool:
+        try:
+            with self._fase("readiness") as cur:
+                self._ejecutar(cur, "select 1", ())
+            return True
+        except Exception:  # noqa: BLE001
+            return False
+
+    @contextmanager
+    def _fase(self, nombre: str) -> Iterator[Any]:
+        """Abre exactamente una transacción para una fase."""
+        conexion = self._factory()(self.database_url)
+        try:
+            cursor = conexion.cursor()
+            try:
+                yield cursor
+            except Exception:
+                conexion.rollback()
+                raise
+            else:
+                conexion.commit()
+            finally:
+                close = getattr(cursor, "close", None)
+                if close:
+                    close()
+        finally:
+            close = getattr(conexion, "close", None)
+            if close:
+                close()
+
+    @staticmethod
+    def _ejecutar(cur: Any, sql: str, params: tuple[Any, ...]) -> None:
+        cur.execute(sql, params)
+
+    def escribir_etapas(self, analisis_id: str, etapas: list[dict[str, Any]]) -> str:
+        with self._fase("analisis_etapas") as cur:
+            for etapa in etapas:
+                self._ejecutar(cur, """
+                    insert into public.analisis_etapas
+                      (analisis_id, etapa, orden, estado, motivo_omision,
+                       senales_omitidas, modelo_id, iniciado_en, finalizado_en,
+                       error, metricas)
+                    values (%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s,%s::jsonb)
+                    on conflict (analisis_id, etapa) do nothing
+                """, (analisis_id, etapa["etapa"], etapa.get("orden", 1),
+                       etapa.get("estado", "ok"), etapa.get("motivo_omision"),
+                       _json(etapa.get("senales_omitidas", [])), etapa.get("modelo_id"),
+                       etapa.get("iniciado_en"), etapa.get("finalizado_en"),
+                       etapa.get("error"), _json(etapa.get("metricas", {}))))
+            if not etapas:
+                self._ejecutar(cur, "select 1", ())
+        return "analisis_etapas"
+
+    def escribir_contexto(self, analisis_id: str, origen_dato: str, **datos: Any) -> str:
+        with self._fase("contexto") as cur:
+            self._ejecutar(cur, """
+                insert into public.contexto_reporte (reporte_id, origen_dato, fuentes,
+                                                     calculado_en, pipeline_version)
+                select reporte_id, %s, %s::jsonb, now(), %s
+                  from public.analisis where id = %s
+                on conflict (reporte_id) do nothing
+            """, (origen_dato, _json(datos.get("fuentes", [])),
+                   datos.get("pipeline_version"), analisis_id))
+        return "contexto"
+
+    def escribir_derivadas(self, analisis_id: str, artefactos: list[dict[str, Any]]) -> str:
+        with self._fase("derivadas") as cur:
+            for arte in artefactos:
+                fila = a_fila_derivada(arte)
+                self._ejecutar(cur, """
+                    insert into public.evidencias
+                      (reporte_id, tipo, orden, bucket, ruta_storage, mime,
+                       tamano_bytes, ancho_px, alto_px, sha256_servidor,
+                       derivada_de, modelo_id, regiones_redactadas)
+                    select reporte_id, %s, %s, 'evidencias-derivadas', %s, %s,
+                           %s, %s, %s, %s, %s, %s, %s::jsonb
+                      from public.analisis where id = %s
+                    on conflict (ruta_storage) do nothing
+                """, (fila["tipo"], fila.get("orden", 1), fila["ruta_storage"],
+                       fila["mime"], fila["tamano_bytes"], fila["ancho_px"],
+                       fila["alto_px"], fila["sha256"], fila["derivada_de"],
+                       fila.get("modelo_id"), _json(fila.get("regiones_redactadas")),
+                       analisis_id))
+            if not artefactos:
+                self._ejecutar(cur, "select 1", ())
+        return "derivadas"
+
+    def escribir_embeddings(self, analisis_id: str, embeddings: list[dict[str, Any]]) -> str:
+        with self._fase("embeddings") as cur:
+            for emb in embeddings:
+                vector = emb.get("embedding", [])
+                if len(vector) != 768:
+                    raise ValueError("embedding_dimension_invalida: se espera 768")
+                self._ejecutar(cur, """
+                    insert into antifraude.evidencia_embeddings (evidencia_id, modelo_id, embedding)
+                    values (%s,%s,%s::extensions.vector)
+                    on conflict (evidencia_id, modelo_id) do nothing
+                """, (emb["evidencia_id"], emb["modelo_id"],
+                       "[" + ",".join(str(float(x)) for x in vector) + "]"))
+            if not embeddings:
+                self._ejecutar(cur, "select 1", ())
+        return "embeddings"
+
+    def escribir_senales(self, analisis_id: str, evidencias: list[dict[str, Any]]) -> str:
+        with self._fase("senales") as cur:
+            for evidencia in evidencias:
+                for senal in evidencia.get("senales", []) or []:
+                    self._ejecutar(cur, """
+                        insert into antifraude.senales_antifraude
+                          (analisis_id,evidencia_id,familia,clave,estado_evaluacion,
+                           motivo_omision,valor,valor_bool,puntaje,confianza,
+                           peso_nominal,peso,umbral_aplicado,modelo_id,
+                           evidencia_salida_id,explicacion,detalle)
+                        values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb)
+                        on conflict (analisis_id,evidencia_id,clave) do nothing
+                    """, (analisis_id, evidencia["evidencia_id"], senal["familia"],
+                           senal["clave"], senal.get("estado_evaluacion", "evaluada"),
+                           senal.get("motivo_omision"), senal.get("valor"),
+                           senal.get("valor_bool"), senal.get("puntaje"),
+                           senal.get("confianza"), senal.get("peso_nominal", senal.get("peso", 0)),
+                           senal.get("peso", 0), senal.get("umbral_aplicado"),
+                           senal.get("modelo_id"), senal.get("evidencia_salida_id"),
+                           senal.get("explicacion", "PixelGuard"), _json(senal.get("detalle", {}))))
+            if not any(e.get("senales") for e in evidencias):
+                self._ejecutar(cur, "select 1", ())
+        return "senales"
+
+    def escribir_scores_evidencia(self, analisis_id: str, evidencias: list[dict[str, Any]]) -> str:
+        with self._fase("scores_evidencia") as cur:
+            for ev in evidencias:
+                self._ejecutar(cur, """
+                    insert into antifraude.scores_evidencia
+                      (analisis_id,evidencia_id,score_bruto,score,decision_umbral,
+                       probabilidad_plagio,vetos_aplicados,senales_evaluadas,
+                       senales_omitidas,confianza_media)
+                    values (%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s::jsonb,%s)
+                    on conflict (analisis_id,evidencia_id) do nothing
+                """, (analisis_id, ev["evidencia_id"], ev["score_bruto"], ev["score"],
+                       ev["decision_umbral"], ev.get("probabilidad_plagio"),
+                       _json(ev.get("vetos_aplicados", [])), ev.get("senales_evaluadas", 0),
+                       _json(ev.get("senales_omitidas", [])), ev.get("confianza_media")))
+            if not evidencias:
+                self._ejecutar(cur, "select 1", ())
+        return "scores_evidencia"
+
+    def escribir_scores(self, analisis_id: str, reporte_id: str, perfil_id: str,
+                        resultado: dict[str, Any], perfil: Any) -> dict[str, Any]:
+        fila = (analisis_id, reporte_id, perfil_id, resultado["score_bruto"], resultado["score"],
+                float(_valor(perfil, "umbral_bajo")), float(_valor(perfil, "umbral_alto")),
+                resultado["decision_umbral"], resultado["revision_sugerida"],
+                resultado.get("evidencia_determinante_id"), resultado.get("probabilidad_plagio"),
+                resultado.get("probabilidad_fraude"), _json(resultado.get("vetos_aplicados", [])),
+                _json(resultado.get("senales_omitidas", [])), _json(resultado["agregacion"]),
+                _json(_construir_score_card(resultado, perfil)))
+        with self._fase("scores") as cur:
+            self._ejecutar(cur, """
+                insert into antifraude.scores
+                  (analisis_id,reporte_id,perfil_ejecucion_id,score_bruto,score,
+                   umbral_bajo,umbral_alto,decision_umbral,revision_sugerida,
+                   evidencia_determinante_id,probabilidad_plagio,probabilidad_fraude,
+                   vetos_aplicados,senales_omitidas,agregacion,score_card)
+                values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb,%s::jsonb,%s::jsonb)
+                on conflict (analisis_id) do nothing
+            """, fila)
+        return {"analisis_id": analisis_id, "reporte_id": reporte_id, "perfil_ejecucion_id": perfil_id,
+                 "score": resultado["score"], "estado": "completado"}
+
+    def persistir_resultado(self, resultado: dict[str, Any], trabajo: dict[str, Any], perfil: Any) -> dict[str, Any]:
+        """Persiste las siete fases, dejando completar al orquestador."""
+        validar_previo_a_escribir(resultado)
+        aid = trabajo["analisis_id"]
+        self.escribir_etapas(aid, resultado.get("etapas", []) or [])
+        self.escribir_contexto(aid, resultado.get("origen_dato", "simulado"))
+        self.escribir_derivadas(aid, resultado.get("artefactos", []) or [])
+        self.escribir_embeddings(aid, resultado.get("embeddings", []) or [])
+        self.escribir_senales(aid, resultado.get("evidencias", []) or [])
+        self.escribir_scores_evidencia(aid, resultado.get("evidencias", []) or [])
+        return self.escribir_scores(
+            aid, trabajo["reporte_id"], trabajo["perfil_ejecucion_id"], resultado, perfil
+        )
+
+
+def _construir_score_card(resultado: dict[str, Any], perfil: Any) -> dict[str, Any]:
+    """Construye y valida el snapshot cerrado exigido por score_card.v3."""
+    evidencias = []
+    vetos = []
+    omitidas = []
+    for orden, evidencia in enumerate(resultado.get("evidencias", []) or [], 1):
+        bloque = {
+            "evidencia_id": evidencia["evidencia_id"], "orden": orden,
+            "score": evidencia["score"], "score_bruto": evidencia["score_bruto"],
+            "decision_umbral": evidencia["decision_umbral"],
+            "probabilidad_plagio": evidencia.get("probabilidad_plagio"),
+            "senales_evaluadas": evidencia.get("senales_evaluadas", 0),
+            "confianza_media": evidencia.get("confianza_media"),
+            "senales": [
+                {clave: senal[clave] for clave in (
+                    "clave", "familia", "estado_evaluacion", "motivo_omision", "valor",
+                    "valor_bool", "puntaje", "confianza", "peso_nominal", "peso",
+                    "contribucion", "penalizacion", "umbral_aplicado", "modelo_id",
+                    "explicacion", "evidencia_salida_id",
+                )}
+                for senal in evidencia.get("senales", []) or []
+            ],
+            "vetos": evidencia.get("vetos_aplicados", []),
+            "omitidas": evidencia.get("senales_omitidas", []),
+        }
+        evidencias.append(bloque)
+        vetos.extend({"evidencia_id": evidencia["evidencia_id"], **v} for v in bloque["vetos"])
+        omitidas.extend(bloque["omitidas"])
+
+    perfil_clave = _valor(perfil, "clave", resultado.get("perfil_clave"))
+    if not perfil_clave:
+        raise ValueError("score_card.v3 requiere perfil.clave")
+    score_card = {
+        "version": 3, "score": resultado["score"], "score_bruto": resultado["score_bruto"],
+        "decision_umbral": resultado["decision_umbral"],
+        "umbral_bajo": float(_valor(perfil, "umbral_bajo")),
+        "umbral_alto": float(_valor(perfil, "umbral_alto")),
+        "perfil_id": resultado["perfil_id"], "perfil_clave": perfil_clave,
+        "calibrado": bool(_valor(perfil, "calibrado")),
+        "probabilidad_plagio": resultado.get("probabilidad_plagio"),
+        "probabilidad_fraude": resultado.get("probabilidad_fraude"),
+        "revision_sugerida": resultado["revision_sugerida"],
+        "evidencia_determinante_id": resultado.get("evidencia_determinante_id"),
+        "evidencias": evidencias, "agregacion": resultado["agregacion"],
+        "vetos": vetos, "omitidas": omitidas,
+        "senales_evaluadas": sum(e["senales_evaluadas"] for e in evidencias),
+        "senales_catalogo": resultado.get("senales_catalogo", len(_valor(perfil, "umbrales", {}) or {})),
+    }
+    import jsonschema
+    schema_path = next(
+        padre / "packages" / "contracts" / "schemas" / "score_card.v3.json"
+        for padre in (Path(__file__).resolve().parent, *Path(__file__).resolve().parents)
+        if (padre / "packages" / "contracts" / "schemas" / "score_card.v3.json").is_file()
+    )
+    with open(schema_path, encoding="utf-8") as fh:
+        jsonschema.validate(score_card, json.load(fh))
+    return score_card

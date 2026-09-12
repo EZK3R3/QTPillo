@@ -266,6 +266,8 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
     """
     tomar = deps["tomar_analisis"]
     trabajo = tomar()
+    if trabajo is None:
+        return DecisionCierre("vacía", "cola_vacia", "cola sin trabajos disponibles")
     analisis_id = trabajo["analisis_id"]
     intento = int(trabajo.get("intento", 0))
     try:

@@ -146,3 +146,8 @@ class AlmacenDerivadas:
         if arte is None:
             raise ReferenciaNoRegistrada(ruta_storage)
         return arte
+
+
+# Importación al final para conservar las primitivas puras disponibles durante
+# la inicialización del adaptador HTTP.
+from .supabase import SupabaseStorage  # noqa: E402,F401

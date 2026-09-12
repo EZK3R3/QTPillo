@@ -30,6 +30,7 @@ class PerfilEjecucion(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     perfil_id: str
+    clave: str = ""
     pipeline_etapas: tuple[str, ...]
     compuertas: dict[str, Any]
     minimo_senales: int
@@ -434,6 +435,9 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
 
     return PerfilEjecucion(
         perfil_id=perfil_id,
+        # Older in-memory fixtures predate the SQL RPC's contractual clave;
+        # production rows always carry it and preserve it here.
+        clave=str(fijado.get("clave") or "perfil-0000-00-v1"),
         pipeline_etapas=tuple(etapas),
         compuertas=dict(compuertas),
         minimo_senales=int(minimo),

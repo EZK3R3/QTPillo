@@ -21,6 +21,7 @@ def componer_dependencias(
     origenes_por_evidencia: Callable[..., Any] | None = None,
     buscar_vecinos: Callable[..., Any] | None = None,
     latir: Callable[..., Any] | None = None,
+    validar: Callable[..., Any] | None = None,
 ) -> dict[str, Callable[..., Any]]:
     """Inyecta paquetes puros + adaptadores para `procesar_corrida`.
 
@@ -28,7 +29,7 @@ def componer_dependencias(
     el repositorio y el almacén son los únicos que tocan persistencia/Storage.
     Sin proceso de arranque: solo construcción de objetos.
     """
-    return {
+    deps = {
         "tomar_analisis": tomar_analisis,
         "perfil_por_id": perfil_por_id,
         "registrar_acceso": almacen.registrar_acceso,
@@ -46,3 +47,6 @@ def componer_dependencias(
         "marcar_incompleto": marcar_incompleto,
         "latir": latir or (lambda _aid: None),
     }
+    if validar is not None:
+        deps["validar"] = validar
+    return deps

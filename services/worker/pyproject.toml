@@ -1,13 +1,14 @@
 [project]
 name = "qtpillo-worker"
 version = "0.0.0"
-description = "Worker de QTPillo: toma la cola de análisis, orquesta PixelGuard y el clasificador, y persiste los resultados."
+description = "Worker productivo de QTPillo para ejecutar PixelGuard."
 requires-python = ">=3.13"
 dependencies = [
   "torch==2.8.0",
   "Pillow==11.3.0",
   "pydantic>=2.7",
   "jsonschema>=4.26,<5",
+  "psycopg[binary]>=3.2,<4",
 ]
 
 [project.optional-dependencies]

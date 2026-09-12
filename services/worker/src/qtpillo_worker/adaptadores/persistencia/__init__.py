@@ -218,6 +218,10 @@ class MemoriaRepositorio:
         self.escribir_scores_evidencia(analisis_id, resultado.get("evidencias", []) or [])
         return self.escribir_scores(analisis_id, reporte_id, perfil_id, resultado, perfil)
 
+    def ya_persistido(self, analisis_id: str) -> bool:
+        """Permite reanudar sin duplicar el score confirmado."""
+        return any(f.get("analisis_id") == analisis_id for f in self.tablas["scores"])
+
     def registrar_fallo(
         self, analisis_id: str, reporte_id: Optional[str], codigo: str, mensaje: str
     ) -> None:
@@ -249,3 +253,8 @@ class MemoriaRepositorio:
         if not cadena["evidencias"]:
             raise ValueError("trazabilidad sin evidencias")
         return cadena
+
+
+# Importación al final: mantiene el arnés puro disponible sin cargar psycopg ni
+# abrir conexiones durante la importación del paquete.
+from .postgres import PostgresRepositorio  # noqa: E402,F401
