@@ -8,12 +8,14 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
 from ..adaptadores.storage import validar_artefacto
+from .redaccion import coordinar_redaccion
 from ..adaptadores.fuentes.integridad import (
     AccesoTransitorio,
     OriginalInvalido,
     inspeccionar_evidencias,
 )
 from qtpillo_pixelguard.senales import evaluar_integridad, mediciones_compatibles_con_perfil, origen_de_mediciones
+from qtpillo_pixelguard.contratos import OutcomeCorrida
 
 _LIMITES_INTEGRIDAD_FIJOS = frozenset({
     "formato_valido", "tamano_valido", "dimensiones_validas",
@@ -314,7 +316,109 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
                     raise OriginalInvalido("original no cumple los límites de integridad")
                 mediciones[eid] = mediciones_compatibles_con_perfil(evaluadas, perfil)
             origen_corrida = origen_dato_corrida([hecho.origen_dato for hecho in hechos])
-        vecinos = deps["buscar_vecinos"](trabajo.get("evidencia_ids", []) or [])
+        # NeuralMask/EgoBlur precede PixelGuard. Cada evidencia tiene su propio
+        # estado: un fallo no interrumpe la preparación de las restantes, pero
+        # tampoco permite cerrar la corrida con un score parcial.
+        evidencias_ids = trabajo.get("evidencia_ids", []) or []
+        redacciones = []
+        redacciones_por_id = {}
+        fallos_redaccion = []
+        modelos_por_etapa = getattr(perfil, "modelos_por_etapa", {}) or {}
+        modelo_redaccion = modelos_por_etapa.get("redaccion") or trabajo.get("modelo_id")
+        originales_por_id = dict(zip(evidencias_ids, originales))
+        # The port is opt-in for legacy unit harnesses; production composition
+        # and the contractual E2E test inject it explicitly.
+        if "coordinar_redaccion" in deps:
+            coord = deps["coordinar_redaccion"]
+            for evidencia_id in evidencias_ids:
+                try:
+                    redaccion = coord(
+                        evidencia_id, originales_por_id[evidencia_id],
+                        modelo_id=modelo_redaccion,
+                        detecciones=deps.get("detecciones_por_evidencia", {}).get(evidencia_id)
+                        if isinstance(deps.get("detecciones_por_evidencia"), dict) else None,
+                        vehiculos=deps.get("vehiculos_por_evidencia", {}).get(evidencia_id)
+                        if isinstance(deps.get("vehiculos_por_evidencia"), dict) else None,
+                        placa_objetivo_bbox=deps.get("placa_objetivo_por_evidencia", {}).get(evidencia_id)
+                        if isinstance(deps.get("placa_objetivo_por_evidencia"), dict) else None,
+                        detector=deps.get("detector"),
+                        consultar_derivada=deps.get("consultar_derivada"),
+                        escribir_derivada=deps.get("escribir_derivada"),
+                        confirmar_registro=deps.get("confirmar_registro"),
+                        ocr_consumidor=deps.get("ocr_por_evidencia", {}).get(evidencia_id)
+                        if isinstance(deps.get("ocr_por_evidencia"), dict) else None,
+                        ref_ejecucion=f"{analisis_id}:{evidencia_id}",
+                    )
+                    redacciones.append(redaccion)
+                    redacciones_por_id[evidencia_id] = redaccion
+                except Exception as exc:  # noqa: BLE001
+                    fallos_redaccion.append((evidencia_id, exc))
+        if fallos_redaccion:
+            tratamientos = []
+            for evidencia_id, exc in fallos_redaccion:
+                accion_evidencia = decidir_tratamiento(exc)
+                codigo_evidencia = getattr(exc, "codigo", CODIGO_REINTENTABLE)
+                mensaje_evidencia = _sanear(getattr(exc, "mensaje", str(exc)))
+                tratamientos.append((accion_evidencia, codigo_evidencia, mensaje_evidencia))
+                registrar_fallo = deps.get("registrar_fallo")
+                if registrar_fallo is not None:
+                    try:
+                        registrar_fallo(
+                            analisis_id, trabajo.get("reporte_id"), evidencia_id,
+                            codigo_evidencia, mensaje_evidencia,
+                            etapa="redaccion", componente="NeuralMask",
+                            accion=accion_evidencia,
+                        )
+                    except TypeError:
+                        try:
+                            registrar_fallo(
+                                analisis_id, trabajo.get("reporte_id"), codigo_evidencia,
+                                _sanear(f"evidencia {evidencia_id}: {mensaje_evidencia}"),
+                            )
+                        except TypeError:
+                            registrar_fallo(evidencia_id, codigo_evidencia, mensaje_evidencia)
+            accion = (
+                "marcar_analisis_incompleto"
+                if any(item[0] == "marcar_analisis_incompleto" for item in tratamientos)
+                else "reintentar_analisis"
+            )
+            codigo = next((item[1] for item in tratamientos if item[0] == accion), tratamientos[0][1])
+            mensajes = "; ".join(
+                f"evidencia {evidencia_id}: {mensaje}"
+                for (evidencia_id, _exc), (_accion, _codigo, mensaje)
+                in zip(fallos_redaccion, tratamientos)
+            )
+            mensaje = _sanear(mensajes)
+            # Las evidencias válidas siguen hasta PixelGuard. El resultado que
+            # produzca esta pasada solo puede alimentar persistencia parcial:
+            # nunca se valida ni se emite un score/cierre global incompleto.
+            validas_ids = [eid for eid in evidencias_ids if eid in redacciones_por_id]
+            if validas_ids:
+                vecinos_validos = deps["buscar_vecinos"](validas_ids)
+                mediciones_validas = (
+                    {eid: mediciones[eid] for eid in validas_ids if eid in mediciones}
+                    if mediciones is not None else None
+                )
+                parcial = deps["llamar_pixelguard"](
+                    [originales_por_id[eid] for eid in validas_ids],
+                    vecinos_validos, perfil, mediciones_validas,
+                    origen_corrida if "inspeccionar_integridad" in deps else "simulado",
+                )
+                if isinstance(parcial, dict):
+                    parcial["artefactos"] = [
+                        artefacto for eid in validas_ids
+                        for artefacto in redacciones_por_id[eid].get("artefactos", [])
+                    ]
+                    # La persistencia parcial es un puerto productivo obligatorio
+                    # cuando hay evidencias validas; sus errores deben propagar.
+                    deps["persistir_parcial"](parcial, trabajo, perfil, validas_ids)
+            if accion == "marcar_analisis_incompleto":
+                deps["marcar_incompleto"](analisis_id, codigo, mensaje)
+            else:
+                deps["reintentar"](analisis_id, codigo, mensaje)
+            return DecisionCierre(accion, codigo, mensaje, backoff_para_intento(min(intento + 1, 2)))
+
+        vecinos = deps["buscar_vecinos"](evidencias_ids)
         deps.get("latir", lambda _aid: None)(analisis_id)
         llamar_pixelguard = deps["llamar_pixelguard"]
         # La cuarta entrada es opt-in para conservar el puerto histórico en
@@ -323,6 +427,23 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
             resultado = llamar_pixelguard(originales, vecinos, perfil, mediciones, origen_corrida)
         else:
             resultado = llamar_pixelguard(originales, vecinos, perfil)
+        if isinstance(resultado, OutcomeCorrida):
+            error = resultado.error.model_dump() if resultado.error is not None else {
+                "codigo": "corrida_incompleta", "mensaje": "corrida incompleta"
+            }
+            mensaje_incompleto = _sanear(error.get("mensaje", "corrida incompleta"))
+            deps["marcar_incompleto"](
+                analisis_id, error.get("codigo", "corrida_incompleta"), mensaje_incompleto
+            )
+            return DecisionCierre(
+                "marcar_analisis_incompleto",
+                error.get("codigo", "corrida_incompleta"),
+                mensaje_incompleto,
+                backoff_para_intento(min(intento + 1, 2)),
+            )
+        artefactos = [a for r in redacciones for a in r.get("artefactos", [])]
+        if artefactos:
+            resultado["artefactos"] = artefactos
         validador = deps.get("validar", validar_resultado)
         validador(
             resultado, perfil,

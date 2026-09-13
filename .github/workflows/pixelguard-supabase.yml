@@ -1,0 +1,46 @@
+name: PixelGuard Supabase contractual gate
+
+on:
+  pull_request:
+    paths:
+      - "supabase/**"
+      - "services/worker/**"
+      - "packages/pixelguard/**"
+      - "packages/contracts/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+  push:
+    paths:
+      - "supabase/**"
+      - "services/worker/**"
+      - "packages/pixelguard/**"
+      - "packages/contracts/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+
+jobs:
+  supabase-contractual:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - name: Setup Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Start local Supabase
+        run: pnpm db:start
+      - name: Reset local database
+        run: pnpm db:reset
+      - name: Run pgTAP contract tests
+        run: pnpm db:test

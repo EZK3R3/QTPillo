@@ -192,11 +192,16 @@ def procesar_imagen(
     detector=None,
     placa_objetivo_bbox=None,
     ocr_consumidor=None,
+    publicar_derivada=None,
+    confirmar_derivada=None,
 ):
     """Orquesta ORDEN_ETAPAS para una imagen y entrega solo derivadas.
 
     Puertos inyectables: consultar_derivada(original_id, modelo_id),
-    verificar_objeto() (valor o invocable) y detector (funcion u objeto
+    publicar_derivada(tipo, bytes, metadata, modelo_id) y
+    confirmar_derivada(artefacto). `verificar_objeto` se conserva para
+    compatibilidad de consumidores antiguos, pero la ruta de publicación
+    nunca lo invoca antes de subir y registrar la derivada. detector (funcion u objeto
     con metodo detectar()). Si detecciones es None, el detector local
     se ejecuta DENTRO de la etapa determinar_regiones; si se proveen,
     se usan como antes (compat con el arnes existente). Falla cerrado
@@ -344,15 +349,28 @@ def procesar_imagen(
             "tamano_bytes": len(redactada),
             "purgado_en": None,
         }
-        try:
-            objeto = (
-                verificar_objeto()
-                if callable(verificar_objeto)
-                else verificar_objeto
-            )
-        except NeuralMaskError:
-            _cerrar_fallo(etapas, ref, actual, inicio)
-            raise
+        artefactos = []
+        if publicar_derivada is not None:
+            metadata = dict(meta_base)
+            metadata["regiones_redactadas"] = regiones_red
+            objeto = publicar_derivada("redactada", redactada, metadata, modelo_id)
+            artefactos.append(objeto)
+            if confirmar_derivada is not None:
+                objeto = confirmar_derivada(objeto)
+            mini_objeto = publicar_derivada("miniatura", miniatura, metadata, modelo_id)
+            artefactos.append(mini_objeto)
+            if confirmar_derivada is not None:
+                confirmar_derivada(mini_objeto)
+        else:
+            try:
+                objeto = (
+                    verificar_objeto()
+                    if callable(verificar_objeto)
+                    else verificar_objeto
+                )
+            except NeuralMaskError:
+                _cerrar_fallo(etapas, ref, actual, inicio)
+                raise
         if not verificar_reconciliacion(fila_candidata, objeto):
             _cerrar_fallo(etapas, ref, actual, inicio)
             raise NeuralMaskError("STORAGE_RECHAZO", True, ref)
@@ -467,6 +485,9 @@ def procesar_imagen(
             "capacidad_derivada": _capacidad_para_entrega(evidencia_id, ref),
             "entregas_por_consumidor": entregas,
             "ocr_entrega": ocr_entrega,
+            "artefactos": artefactos,
+            "derivada_id": objeto.get("id", objeto.get("derivada_id", evidencia_id))
+            if isinstance(objeto, dict) else evidencia_id,
         }
     except NeuralMaskError as exc:
         if getattr(exc, "etapas", None) is None:

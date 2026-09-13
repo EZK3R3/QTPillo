@@ -57,6 +57,42 @@ class TestRepositorioSQL(unittest.TestCase):
         self.assertEqual(self.conexiones[0].commits, 0)
         self.assertEqual(self.conexiones[0].rollbacks, 1)
 
+    def test_parcial_escribe_solo_fases_por_evidencia_validas(self):
+        trabajo = {"analisis_id": "analisis", "reporte_id": "reporte"}
+        resultado = {
+            "evidencias": [
+                {"evidencia_id": "buena", "senales": [{"familia": "metadatos",
+                 "clave": "exif_consistente"}], "score_bruto": 1,
+                 "score": 1, "decision_umbral": "aceptar"},
+                {"evidencia_id": "mala", "senales": [], "score_bruto": 2,
+                 "score": 2, "decision_umbral": "aceptar"},
+            ],
+            "embeddings": [
+                {"evidencia_id": "buena", "modelo_id": "modelo", "embedding": [0] * 768},
+                {"evidencia_id": "mala", "modelo_id": "modelo", "embedding": [0] * 768},
+            ],
+        }
+
+        self.repo.persistir_parcial(resultado, trabajo, object(), ["buena"])
+        sql = [sql.lower() for c in self.conexiones for sql, _ in c.cursor_falso.sentencias]
+        self.assertEqual(len(self.conexiones), 3)
+        self.assertTrue(any("senales_antifraude" in statement for statement in sql))
+        self.assertTrue(any("scores_evidencia" in statement for statement in sql))
+        self.assertTrue(any("evidencia_embeddings" in statement for statement in sql))
+        self.assertFalse(any("insert into antifraude.scores " in statement for statement in sql))
+        self.assertFalse(any("contexto_reporte" in statement for statement in sql))
+
+    def test_parcial_reaplicada_es_idempotente_por_conflicto(self):
+        resultado = {"evidencias": [{"evidencia_id": "e", "senales": [],
+                                     "score_bruto": 1, "score": 1,
+                                     "decision_umbral": "aceptar"}], "embeddings": []}
+        trabajo = {"analisis_id": "a", "reporte_id": "r"}
+        self.repo.persistir_parcial(resultado, trabajo, object(), ["e"])
+        self.repo.persistir_parcial(resultado, trabajo, object(), ["e"])
+        self.assertEqual([c.commits for c in self.conexiones], [1] * 6)
+        self.assertTrue(all("on conflict" in sql.lower() or "select 1" in sql.lower()
+                            for c in self.conexiones for sql, _ in c.cursor_falso.sentencias))
+
 
 if __name__ == "__main__":
     unittest.main()

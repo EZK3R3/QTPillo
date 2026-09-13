@@ -52,6 +52,39 @@ class PostgresRepositorio:
         except Exception:  # noqa: BLE001
             return False
 
+    def consultar_derivada(self, evidencia_id: str, modelo_id: str) -> str | None:
+        """Return only a reconciled derivative id (row + Storage object)."""
+        with self._fase("consultar_derivada") as cur:
+            self._ejecutar(cur, "select public.neuralmask_derivada_valida(%s,%s)",
+                           (evidencia_id, modelo_id))
+            row = cur.fetchone()
+        return None if row is None or row[0] is None else str(row[0])
+
+    def registrar_derivada(self, artefacto: dict[str, Any]) -> dict[str, Any]:
+        """Register an already uploaded derivative before any consumer sees it."""
+        with self._fase("registrar_derivada") as cur:
+            self._ejecutar(cur, """
+                insert into public.evidencias
+                  (reporte_id, tipo, orden, bucket, ruta_storage, mime,
+                   tamano_bytes, ancho_px, alto_px, sha256_servidor,
+                   derivada_de, modelo_id, regiones_redactadas)
+                select reporte_id, %s, 1, 'evidencias-derivadas', %s, %s,
+                       %s, %s, %s, %s, id, %s, %s::jsonb
+                  from public.evidencias where id = %s
+                on conflict (ruta_storage) do nothing
+                returning id
+            """, (artefacto["tipo"], artefacto["ruta_storage"], artefacto["mime"],
+                   artefacto["tamano_bytes"], artefacto["ancho_px"],
+                   artefacto["alto_px"], artefacto["sha256"],
+                   artefacto.get("modelo_id"), _json(artefacto.get("regiones_redactadas")),
+                   artefacto["evidencia_id"]))
+            row = cur.fetchone()
+            if row is None:
+                self._ejecutar(cur, "select id from public.evidencias where ruta_storage = %s",
+                               (artefacto["ruta_storage"],))
+                row = cur.fetchone()
+        return {**artefacto, "id": str(row[0]) if row else artefacto["evidencia_id"]}
+
     @contextmanager
     def _fase(self, nombre: str) -> Iterator[Any]:
         """Abre exactamente una transacción para una fase."""
@@ -224,6 +257,33 @@ class PostgresRepositorio:
         return self.escribir_scores(
             aid, trabajo["reporte_id"], trabajo["perfil_ejecucion_id"], resultado, perfil
         )
+
+    def persistir_parcial(
+        self, resultado: dict[str, Any], trabajo: dict[str, Any],
+        perfil: Any, evidencias_validas: list[str],
+    ) -> dict[str, Any]:
+        """Persiste únicamente datos por evidencia de una corrida incompleta.
+
+        Una parcial nunca crea score global, contexto, etapas ni dispara el
+        cierre del análisis. Los tres escritores son idempotentes y reciben
+        exclusivamente evidencias que terminaron la fase solicitada.
+        """
+        if not isinstance(resultado, dict):
+            raise TypeError("persistir_parcial requiere un resultado materializado")
+        validas = set(evidencias_validas)
+        evidencias = [
+            ev for ev in (resultado.get("evidencias", []) or [])
+            if ev.get("evidencia_id") in validas
+        ]
+        embeddings = [
+            emb for emb in (resultado.get("embeddings", []) or [])
+            if emb.get("evidencia_id") in validas
+        ]
+        aid = trabajo["analisis_id"]
+        self.escribir_senales(aid, evidencias)
+        self.escribir_scores_evidencia(aid, evidencias)
+        self.escribir_embeddings(aid, embeddings)
+        return {"analisis_id": aid, "evidencias": len(evidencias), "estado": "parcial"}
 
 
 def _construir_score_card(resultado: dict[str, Any], perfil: Any) -> dict[str, Any]:

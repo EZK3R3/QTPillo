@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import signal
+import hashlib
 
 from .config import cargar_configuracion
 from .adaptadores.postgres import PostgresWorker
@@ -11,6 +12,8 @@ from .adaptadores.persistencia.postgres import PostgresRepositorio
 from .adaptadores.storage import SupabaseStorage
 from .pixelguard import ejecutar_pixelguard
 from .runtime import WorkerRuntime
+from .orquestacion.redaccion import coordinar_redaccion
+from .adaptadores.fuentes.integridad import inspeccionar_evidencias
 
 
 def main() -> None:
@@ -20,27 +23,56 @@ def main() -> None:
     repositorio = PostgresRepositorio(config.database_url)
     storage = SupabaseStorage(config.supabase_url, config.service_role_key)
 
+    accesos = {}
+
+    def registrar_acceso(evidencia_id, motivo="analisis"):
+        acceso = postgres.registrar_acceso(evidencia_id, motivo)
+        if not acceso:
+            raise RuntimeError("acceso de evidencia no autorizado")
+        accesos[evidencia_id] = acceso
+        return acceso
+
     def descargar(ids):
         originales = []
         for evidencia_id in ids:
-            acceso = postgres.registrar_acceso(evidencia_id, "analisis")
+            acceso = accesos.get(evidencia_id) or registrar_acceso(evidencia_id)
             if not acceso:
                 raise RuntimeError("Storage no devolvió una referencia autorizada")
             originales.append(storage.descargar_origen(acceso["bucket"], acceso["ruta_storage"]))
         return originales
 
+    def escribir_derivada(evidencia_id, tipo, contenido, *, ancho_px, alto_px,
+                          modelo_id, regiones_redactadas=None):
+        ruta = f"{evidencia_id}/{evidencia_id}/{evidencia_id}_{tipo}.jpg"
+        storage.subir_derivada("evidencias-derivadas", ruta, contenido, "image/jpeg")
+        return {
+            "evidencia_id": evidencia_id, "tipo": tipo, "ruta_storage": ruta,
+            "sha256": hashlib.sha256(contenido).hexdigest(),
+            "mime": "image/jpeg", "tamano_bytes": len(contenido),
+            "ancho_px": ancho_px, "alto_px": alto_px,
+            "modelo_id": modelo_id, "regiones_redactadas": regiones_redactadas,
+        }
+
     def corrida():
         return {
             "tomar_analisis": lambda: postgres.tomar_analisis(config.worker_id),
             "perfil_por_id": postgres.perfil_por_id,
-            "registrar_acceso": lambda *_args: None,  # ya registrado antes de HTTP
+            "registrar_acceso": registrar_acceso,
             "descargar_origen": descargar,
+            "inspeccionar_integridad": inspeccionar_evidencias,
+            "metadatos_por_evidencia": postgres.metadatos_por_evidencia,
+            "origenes_por_evidencia": postgres.origenes_por_evidencia,
             "buscar_vecinos": lambda ids: [
                 row for evidencia_id in ids
                 for row in postgres.buscar_vecinos(evidencia_id, 0.92)
             ],
             "llamar_pixelguard": ejecutar_pixelguard,
+            "coordinar_redaccion": coordinar_redaccion,
+            "consultar_derivada": repositorio.consultar_derivada,
+            "escribir_derivada": escribir_derivada,
+            "confirmar_registro": repositorio.registrar_derivada,
             "persistir": repositorio.persistir_resultado,
+            "persistir_parcial": repositorio.persistir_parcial,
             "completar": postgres.completar_analisis,
             "reintentar": postgres.reintentar_analisis,
             "marcar_incompleto": postgres.marcar_analisis_incompleto,
@@ -48,10 +80,17 @@ def main() -> None:
         }
 
     runtime = WorkerRuntime(config, {
+        "readiness_estricta": True,
+        "comprobar_neuralmask": lambda: callable(coordinar_redaccion),
+        "comprobar_storage": storage.comprobar_disponibilidad,
+        "comprobar_persistencia": repositorio.comprobar_disponibilidad,
+        "comprobar_pixelguard": lambda: callable(ejecutar_pixelguard),
         "comprobar_dependencias": lambda: all((
             postgres.comprobar_disponibilidad(),
             storage.comprobar_disponibilidad(),
             repositorio.comprobar_disponibilidad(),
+            callable(coordinar_redaccion),
+            callable(ejecutar_pixelguard),
         )),
         "corrida": corrida,
     })

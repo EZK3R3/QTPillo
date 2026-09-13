@@ -1,1 +1,119 @@
-"""Coordinación de redacción NeuralMask y derivadas antes de NeuroCNT; implementación pendiente."""
+"""Puente del worker hacia NeuralMask/EgoBlur.
+
+Este módulo es deliberadamente un adaptador: NeuralMask produce las derivadas,
+Storage las confirma y el resultado que vuelve a la orquestación no contiene
+bytes. OCR es opt-in y recibe el recorte efímero que prepara NeuralMask.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Callable
+
+from neuralmask.pipeline import procesar_imagen
+from neuralmask.redaccion import NeuralMaskError, clave_modelo
+
+
+def _invocar(resolved: Any, *args: Any) -> Any:
+    return resolved(*args) if callable(resolved) else resolved
+
+
+def coordinar_redaccion(
+    evidencia_id: str,
+    original_bytes: bytes,
+    *,
+    modelo_id: str | None = None,
+    detecciones: Any = None,
+    vehiculos: Any = None,
+    placa_objetivo_bbox: Any = None,
+    detector: Any = None,
+    consultar_derivada: Callable[..., Any] | None = None,
+    escribir_derivada: Callable[..., dict[str, Any]] | None = None,
+    confirmar_registro: Callable[..., dict[str, Any]] | None = None,
+    ocr_consumidor: dict[str, Any] | None = None,
+    ref_ejecucion: str = "",
+) -> dict[str, Any]:
+    """Ejecuta EgoBlur y confirma sus salidas antes de entregarlas.
+
+    La función nunca devuelve la derivada completa al llamante.
+    """
+    modelo = modelo_id or clave_modelo()
+    consultar = consultar_derivada or (lambda *_args: None)
+    existente = _invocar(consultar, evidencia_id, modelo)
+    if existente is not None:
+        return {
+            "evidencia_id": evidencia_id, "derivada_id": existente,
+            "reutilizada": True, "artefactos": [], "ocr_entrega": None,
+        }
+
+    meta = {}
+
+    def publicar(tipo: str, contenido: bytes, metadata: dict[str, Any], mid: Any):
+        if escribir_derivada is None:
+            return {
+                "sha256": __import__("hashlib").sha256(contenido).hexdigest(),
+                "derivada_de": evidencia_id,
+                "tamano_bytes": len(contenido),
+                "id": evidencia_id,
+            }
+        meta.update(metadata)
+        try:
+            return escribir_derivada(
+                evidencia_id, tipo, contenido,
+                ancho_px=int(metadata.get("ancho_px", 1)),
+                alto_px=int(metadata.get("alto_px", 1)), modelo_id=mid,
+                regiones_redactadas=metadata.get("regiones_redactadas", []),
+            )
+        except TypeError:
+            return escribir_derivada(evidencia_id, tipo, contenido, mid)
+
+    def confirmar(artefacto: dict[str, Any]):
+        if confirmar_registro is None:
+            return artefacto
+        try:
+            confirmado = confirmar_registro(artefacto)
+        except TypeError:
+            confirmado = confirmar_registro(artefacto["ruta_storage"])
+        return confirmado or artefacto
+
+    # NeuralMask prepares the pixels, then publishes and registers them. OCR
+    # is deliberately invoked only after this boundary has been confirmed.
+    salida = procesar_imagen(
+        original_bytes, detecciones, vehiculos, consultar_derivada=consultar,
+        original_id=evidencia_id,
+        modelo_id=modelo, ref_ejecucion=ref_ejecucion,
+        detector=detector, placa_objetivo_bbox=placa_objetivo_bbox,
+        ocr_consumidor=None,
+        publicar_derivada=publicar,
+        confirmar_derivada=confirmar,
+    )
+    redactada = salida.pop("redactada", None)
+    miniatura = salida.pop("miniatura", None)
+    if not redactada or not miniatura:
+        raise NeuralMaskError("SALIDA_INVALIDA", False, salida.get("ref_ejecucion", ref_ejecucion))
+
+    artefactos = salida.pop("artefactos", [])
+    derivada_id = salida.get("derivada_id", evidencia_id)
+    ocr_entrega = None
+    if ocr_consumidor is not None:
+        from neuralmask.ocr_placas import procesar_ocr_objetivo
+        ocr_entrega = procesar_ocr_objetivo(
+            redactada,
+            placa_objetivo_bbox,
+            transport=ocr_consumidor.get("transport"),
+            umbral=ocr_consumidor.get("umbral"),
+            timeout_ms=ocr_consumidor.get("timeout_ms"),
+            cola_send=ocr_consumidor.get("cola_send"),
+            ids=ocr_consumidor.get("ids"),
+            read_ct=int(ocr_consumidor.get("read_ct", 0) or 0),
+            ref_ejecucion=salida.get("ref_ejecucion", ref_ejecucion),
+        ).get("ocr_entrega")
+    salida.update({
+        "evidencia_id": evidencia_id, "reutilizada": False,
+        "artefactos": artefactos, "derivada_id": derivada_id,
+        "ocr_entrega": ocr_entrega,
+    })
+    return salida
+
+
+# Alias explícito para consumidores que nombran la operación por evidencia.
+coordinar_evidencia = coordinar_redaccion

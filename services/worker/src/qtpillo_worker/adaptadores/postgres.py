@@ -35,6 +35,16 @@ class PostgresWorker:
         names = [d.name if hasattr(d, "name") else d[0] for d in cursor.description]
         return dict(zip(names, row))
 
+    @staticmethod
+    def _many(cursor: Any) -> list[dict[str, Any]]:
+        rows = cursor.fetchall()
+        if not rows:
+            return []
+        if hasattr(rows[0], "keys"):
+            return [dict(row) for row in rows]
+        names = [d.name if hasattr(d, "name") else d[0] for d in cursor.description]
+        return [dict(zip(names, row)) for row in rows]
+
     def comprobar_disponibilidad(self) -> bool:
         try:
             with self._call("select 1") as cur:
@@ -45,7 +55,42 @@ class PostgresWorker:
 
     def tomar_analisis(self, worker_id: str) -> dict[str, Any] | None:
         with self._call("select * from public.tomar_analisis(%s)", (worker_id,)) as cur:
-            return self._one(cur)
+            trabajo = self._one(cur)
+        if trabajo is None or not trabajo.get("reporte_id"):
+            return trabajo
+        with self._call(
+            """
+            select id from public.evidencias
+             where reporte_id = %s and tipo = 'original'
+             order by orden, id limit 3
+            """,
+            (trabajo["reporte_id"],),
+        ) as cur:
+            trabajo["evidencia_ids"] = [str(row["id"]) for row in self._many(cur)]
+        return trabajo
+
+    def metadatos_por_evidencia(self, evidencia_ids: list[str]) -> list[dict[str, Any]]:
+        """Return stored declarations consumed by the integrity inspector."""
+        resultado = []
+        for evidencia_id in evidencia_ids:
+            with self._call(
+                "select mime, ancho_px, alto_px from public.evidencias where id = %s",
+                (evidencia_id,),
+            ) as cur:
+                fila = self._one(cur) or {}
+            mime = fila.get("mime")
+            formato = {"image/jpeg": "jpeg", "image/png": "png", "image/webp": "webp"}.get(mime)
+            resultado.append({
+                clave: valor for clave, valor in {
+                    "mime": mime, "formato": formato,
+                    "ancho_px": fila.get("ancho_px"), "alto_px": fila.get("alto_px"),
+                }.items() if valor is not None
+            })
+        return resultado
+
+    def origenes_por_evidencia(self, evidencia_ids: list[str]) -> list[str]:
+        """Bytes downloaded through the production Storage adapter are real."""
+        return ["real"] * len(evidencia_ids)
 
     def latir_analisis(self, analisis_id: str) -> None:
         with self._call("select public.latir_analisis(%s)", (analisis_id,)): pass

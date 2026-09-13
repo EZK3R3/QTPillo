@@ -107,25 +107,28 @@ select is((select count(distinct tipo)::int from public.modelos_ia), 10,
 
 -- ── Configuracion ───────────────────────────────────────────────────────────
 select is((select count(distinct clave)::int from public.configuraciones), 5, 'cinco claves de configuracion');
-select is((select count(*)::int from public.configuraciones), 5,
-          'una sola fila por clave: reaplicar las migraciones no duplica versiones');
+select is((select count(*)::int from public.configuraciones), 6,
+          'pipeline tiene v1 historica y v2 E2E: reaplicar no duplica versiones');
 select is((select count(*)::int from public.configuraciones where vigente_hasta is null), 5,
           'exactamente una version vigente por clave');
-select ok((select bool_and(version = 1) from public.configuraciones), 'todas son la version 1');
+select is((select array_agg(version order by version)::int[] from public.configuraciones
+            where clave = 'pipeline'), array[1,2]::int[], 'pipeline declara v1 y v2');
+select is((select version from public.configuraciones where clave = 'pipeline' and vigente_hasta is null), 2,
+          'pipeline v2 es la unica version vigente');
 select is((select valor ->> 'umbral_bajo' from public.configuraciones
             where clave = 'umbrales_score' and vigente_hasta is null), '40', 'umbral bajo = 40');
 select is((select valor ->> 'umbral_alto' from public.configuraciones
             where clave = 'umbrales_score' and vigente_hasta is null), '70', 'umbral alto = 70');
 select is((select (valor ->> 'minimo_senales')::int from public.configuraciones
-            where clave = 'pipeline' and vigente_hasta is null), 6,
-          'el piso de senales son 6');
+             where clave = 'pipeline' and vigente_hasta is null), 1,
+           'el piso de senales del pipeline vigente es 1');
 select is((select jsonb_array_length(valor -> 'etapas') from public.configuraciones
             where clave = 'pipeline' and vigente_hasta is null), 16,
           'el pipeline declara las 16 etapas en orden');
 select is((select valor -> 'familias_obligatorias' from public.configuraciones
-            where clave = 'pipeline' and vigente_hasta is null),
-          '["ia_generada","recaptura","hash_cliente"]'::jsonb,
-          'las familias obligatorias son ia_generada, recaptura y hash_cliente');
+             where clave = 'pipeline' and vigente_hasta is null),
+           '["metadatos"]'::jsonb,
+           'la familia obligatoria del pipeline vigente es metadatos');
 select is((select (valor ->> 'max_bytes')::int from public.configuraciones
             where clave = 'limites_captura' and vigente_hasta is null), 1572864,
           'limites_captura.max_bytes = 1,5 MiB');
@@ -138,16 +141,27 @@ select is((select count(*)::int from antifraude.senales_catalogo), 17, 'diecisie
 select is((select count(*)::int from antifraude.senales_catalogo where activa), 17, 'todas activas');
 
 -- ── Perfil de ejecucion de arranque ─────────────────────────────────────────
-select is((select count(*)::int from antifraude.perfiles_ejecucion), 1, 'un solo perfil sembrado');
+select is((select count(*)::int from antifraude.perfiles_ejecucion), 2, 'perfil productivo y perfil E2E sembrados');
 select ok(
   (select estado = 'vigente' and vigencia @> now() and calibracion_id is null
       and aprobacion_origen = 'migracion' and aprobado_en is not null and aprobado_por is null
      from antifraude.perfiles_ejecucion where clave = 'perfil-2026-09-v1'),
   'perfil-2026-09-v1 esta vigente, aprobado por migracion y sin calibracion');
+select ok((select estado = 'retirado' and not (vigencia @> now())
+             from antifraude.perfiles_ejecucion where clave = 'perfil-2026-09-v2'),
+          'perfil-2026-09-v2 esta retirado y fuera de la cola');
 select is(
   (select count(*)::int from antifraude.perfil_modelos pm
     join antifraude.perfiles_ejecucion p on p.id = pm.perfil_id where p.clave = 'perfil-2026-09-v1'), 12,
   'el perfil declara 12 asignaciones de modelo');
+select is(
+  (select count(*)::int from antifraude.perfil_modelos pm
+    join antifraude.perfiles_ejecucion p on p.id = pm.perfil_id where p.clave = 'perfil-2026-09-v2'), 12,
+  'el perfil E2E hereda 12 asignaciones de modelo');
+select ok(exists (select 1 from antifraude.perfil_modelos pm
+                   join antifraude.perfiles_ejecucion p on p.id = pm.perfil_id
+                  where p.clave = 'perfil-2026-09-v2' and pm.etapa = 'redaccion'),
+          'el perfil E2E conserva el modelo UUID de redaccion');
 select is(
   (select count(distinct pm.etapa)::int from antifraude.perfil_modelos pm
     join antifraude.perfiles_ejecucion p on p.id = pm.perfil_id where p.clave = 'perfil-2026-09-v1'), 10,
