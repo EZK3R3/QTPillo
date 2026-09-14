@@ -1,0 +1,389 @@
+"""Contratos Pydantic del dataset privado y benchmark reproducible de PixelGuard.
+
+Módulo PURO: sin DB, sin Storage, sin red, sin secretos. Define las formas con las
+que el resto del sistema habla del corpus y del benchmark:
+
+- `DeclaracionMuestra`: la línea de un manifiesto (CSV o JSON) que describe UN
+  archivo que el corpus espera incorporar.
+- `EstadoCorpus`: el estado observable de una versión, lo que retorna
+  `dataset_estado_corpus` en SQL y lo que los tests consumen como verdad
+  contractual.
+- `MetricasCandidato`: métricas agregadas de UN candidato en UNA corrida sobre
+  una versión.
+- `ReporteBenchmark`: el reporte canónico de la corrida (alineado a
+  `benchmark_reporte.v1.json`).
+- `AutorizacionProveedor`: autorización de un proveedor remoto (alineado a
+  `proveedor_remoto_autorizacion.v1.json`).
+- `RetiroRecord`: registro no reversible de un retiro coordinado.
+
+Los modelos son contrato público de frontera: cualquier default oculto o byte
+adicional rompe el invariante "el reporte describe el AGREGADO, no la evidencia".
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any, Literal, Optional
+
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr, field_validator
+
+from .contratos import (
+    ErrorContractual,
+    sanear_texto,
+    validar_detalle_seguro,
+)
+
+# Categorías obligatorias del dataset privado (alineadas con public.categoria_muestra).
+CATEGORIAS_MUESTRA: tuple[str, ...] = (
+    "autentica",
+    "recaptura",
+    "editada",
+    "ia_generada",
+    "duplicada",
+    "adversarial",
+)
+
+# Particiones operativas (el reporte también admite "completo" como agregado;
+# cf. contrato benchmark_reporte.v1.json).
+PARTICIONES_VALIDAS: tuple[str, ...] = ("train", "valid", "test")
+
+ESTADOS_VERSION: tuple[str, ...] = ("borrador", "validado", "activo", "retirado")
+ORIGENES_CAPTURA: tuple[str, ...] = ("live", "galeria", "desconocido")
+
+SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+# ---------------------------------------------------------------------------
+# Errores del dataset (jerarquía bajo ErrorContractual para que el motor los
+# registre por igual que los demás).
+# ---------------------------------------------------------------------------
+
+
+class DatasetError(ErrorContractual):
+    """Base de errores contractuales del dataset privado."""
+
+
+class VersionIncompleta(DatasetError):
+    """La versión consultada no cumple los requisitos (esperando corpus)."""
+
+
+class MuestraInvalida(DatasetError):
+    """Una muestra no cumple sha256 / categoría / split / licencia / fuente."""
+
+
+class TransferenciaNoAutorizada(DatasetError):
+    """Se intentó una transferencia sin proveedor autorizado o fuera de límites."""
+
+
+class RetiroIncompleto(DatasetError):
+    """Un derivado no se pudo eliminar: el retiro queda incompleto."""
+
+
+class CorpusNoAccesible(DatasetError):
+    """El bucket privado no está disponible: el benchmark no puede correr."""
+
+
+# ---------------------------------------------------------------------------
+# DeclaracionMuestra — la fila del manifiesto
+# ---------------------------------------------------------------------------
+
+
+class DeclaracionMuestra(BaseModel):
+    """Una declaración de muestra: cómo se incorpora al corpus una imagen.
+
+    model_config extra=forbid cierra el dominio: no se acepta 'evidencia_id',
+    'placa' fuera del campo placa_esperada ni 'coordenadas' en `notas`. La
+    declaración NO contiene bytes ni rutas: describe cómo se incorpora, no la
+    muestra ya incorporada (la fila efectiva vive en `public.dataset_muestras`).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    nombre_archivo: StrictStr = Field(min_length=1, max_length=200)
+    categoria: Literal[
+        "autentica", "recaptura", "editada", "ia_generada", "duplicada", "adversarial"
+    ]
+    etiqueta_fraude: StrictBool
+    etiqueta_plagio: StrictBool = False
+    generador: Optional[StrictStr] = Field(default=None, max_length=80)
+    codigo_esperado: Optional[StrictStr] = Field(default=None, max_length=20)
+    literal_esperado: Optional[StrictStr] = Field(default=None, max_length=120)
+    placa_esperada: Optional[StrictStr] = Field(default=None, max_length=8)
+    licencia: StrictStr = Field(min_length=1, max_length=40)
+    fuente: Optional[StrictStr] = Field(default=None, max_length=120)
+    origen_captura: Literal["live", "galeria", "desconocido"] = "desconocido"
+    dataset_version: StrictStr = Field(
+        min_length=1, max_length=40,
+        pattern=r"^ds-[0-9]{4}-[0-9]{2}-v[0-9]+$",
+    )
+    split: Literal["train", "valid", "test"]
+    sha256: Optional[StrictStr] = Field(default=None, max_length=64)
+    notas: Optional[StrictStr] = Field(default=None, max_length=500)
+
+    @field_validator("categoria")
+    @classmethod
+    def _validar_categoria(cls, value: str) -> str:
+        if value not in CATEGORIAS_MUESTRA:
+            raise ValueError(f"categoria debe estar en {CATEGORIAS_MUESTRA}")
+        return value
+
+    @field_validator("split")
+    @classmethod
+    def _validar_split(cls, value: str) -> str:
+        if value not in PARTICIONES_VALIDAS:
+            raise ValueError(f"split debe estar en {PARTICIONES_VALIDAS}")
+        return value
+
+    @field_validator("sha256")
+    @classmethod
+    def _validar_sha(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        if not SHA256_RE.match(value):
+            raise ValueError("sha256 debe coincidir con ^[0-9a-f]{64}$")
+        return value
+
+    @field_validator("notas")
+    @classmethod
+    def _saneado_notas(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        return sanear_texto(value, max_chars=500)
+
+
+# ---------------------------------------------------------------------------
+# EstadoCorpus — salida de la función pública dataset_estado_corpus()
+# ---------------------------------------------------------------------------
+
+
+class EstadoCorpus(BaseModel):
+    """Estado observable del corpus respecto a una versión."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    estado: Literal["esperando_corpus", "listo", "incompleto"]
+    cantidad_esperada: StrictInt = Field(ge=0)
+    cantidad_encontrada: StrictInt = Field(ge=0)
+    cantidad_valida: StrictInt = Field(ge=0)
+    cantidad_excluida: StrictInt = Field(ge=0)
+    categorias_incompletas: list[StrictStr] = Field(default_factory=list)
+    particiones_incompletas: list[StrictStr] = Field(default_factory=list)
+    declaraciones_faltantes: list[StrictStr] = Field(default_factory=list)
+    referencia_validacion: Optional[StrictStr] = None
+
+    @classmethod
+    def esperando(cls, cantidad_objetivo: int = 45) -> "EstadoCorpus":
+        """Construye el estado de partida: corpus aún no incorporado."""
+        return cls(
+            estado="esperando_corpus",
+            cantidad_esperada=cantidad_objetivo,
+            cantidad_encontrada=0,
+            cantidad_valida=0,
+            cantidad_excluida=0,
+            categorias_incompletas=list(CATEGORIAS_MUESTRA),
+            particiones_incompletas=list(PARTICIONES_VALIDAS),
+            declaraciones_faltantes=list(CATEGORIAS_MUESTRA),
+            referencia_validacion=None,
+        )
+
+
+# ---------------------------------------------------------------------------
+# MetricasCandidato — métricas por candidato en una corrida
+# ---------------------------------------------------------------------------
+
+
+class MetricasCandidato(BaseModel):
+    """Métricas agregadas de UN candidato evaluado sobre UNA versión/partición."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    nombre: StrictStr = Field(min_length=1, max_length=120)
+    tipo: Literal["local", "remoto"]
+    por_categoria: list[dict[str, Any]] = Field(default_factory=list)
+    muestras_procesadas: StrictInt = Field(ge=0)
+    muestras_excluidas: StrictInt = Field(ge=0)
+    muestras_sin_resultado: StrictInt = Field(ge=0)
+    aciertos: StrictInt = Field(ge=0)
+    falsos_positivos: StrictInt = Field(ge=0)
+    falsos_negativos: StrictInt = Field(ge=0)
+    precision: StrictFloat = Field(ge=0, le=1)
+    recall: StrictFloat = Field(ge=0, le=1)
+    f1: Optional[StrictFloat] = Field(default=None, ge=0, le=1)
+    fp_autenticas: StrictInt = Field(ge=0)
+    abstenciones: StrictInt = Field(ge=0)
+    errores: StrictInt = Field(ge=0)
+    cobertura_efectiva: StrictFloat = Field(ge=0, le=1)
+    tiempos_p50_ms: StrictFloat = Field(ge=0)
+    tiempos_p95_ms: StrictFloat = Field(ge=0)
+    costo_usd: StrictFloat = Field(ge=0)
+
+
+# ---------------------------------------------------------------------------
+# ReporteBenchmark y ResultadoBenchmark (alias canónico)
+# ---------------------------------------------------------------------------
+
+
+class _ReporteBenchmarkBase(BaseModel):
+    """Base común: dataset_hash, semilla, candidatos, métricas, estado, MVP."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    version: Literal[1] = 1
+    dataset_version: StrictStr = Field(
+        min_length=1, max_length=40,
+        pattern=r"^ds-[0-9]{4}-[0-9]{2}-v[0-9]+$",
+    )
+    dataset_hash: StrictStr = Field(pattern=r"^[0-9a-f]{64}$")
+    particion: Literal["train", "valid", "test", "completo"]
+    semilla: Optional[StrictInt] = None
+    fecha: StrictStr = Field(min_length=1, max_length=40)
+    estado: Literal["completo", "incompleto"]
+    mvp: StrictBool = False
+    candidatos: list[MetricasCandidato] = Field(default_factory=list)
+
+
+class ReporteBenchmark(_ReporteBenchmarkBase):
+    """Reporte canónico de un benchmark reproducible de PixelGuard."""
+
+    @field_validator("fecha")
+    @classmethod
+    def _saneado_fecha(cls, value: str) -> str:
+        # La fecha puede llevar segundos, milisegundos y zona horaria; nada de
+        # esto es PII, pero aun así saneamos por simetría con el resto del
+        # contrato.
+        return sanear_texto(value, max_chars=40)
+
+
+# Mantener el alias `ResultadoBenchmark` que el plan menciona como forma
+# intermedia del contrato: distintos lectores pueden esperar cualquiera de los
+# dos nombres sin perder compatibilidad.
+ResultadoBenchmark = ReporteBenchmark
+
+
+# ---------------------------------------------------------------------------
+# AutorizacionProveedor — autorización de un proveedor remoto
+# ---------------------------------------------------------------------------
+
+
+class AutorizacionProveedor(BaseModel):
+    """Autorización para que un proveedor REMOTO reciba transferencias."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    version: Literal[1] = 1
+    nombre: StrictStr = Field(min_length=1, max_length=120)
+    autorizado: StrictBool
+    proposito: StrictStr = Field(min_length=1, max_length=500)
+    datos_transferidos: list[StrictStr] = Field(default_factory=list)
+    condiciones_retencion: Optional[StrictStr] = Field(default=None, max_length=500)
+    limite_costo_usd: StrictFloat = Field(ge=0)
+    limite_segundos: StrictInt = Field(ge=1)
+
+    @field_validator("proposito")
+    @classmethod
+    def _saneado_proposito(cls, value: str) -> str:
+        return sanear_texto(value, max_chars=500)
+
+    @field_validator("condiciones_retencion")
+    @classmethod
+    def _saneado_condiciones(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        return sanear_texto(value, max_chars=500)
+
+
+# ---------------------------------------------------------------------------
+# RetiroRecord — registro no reversible de un retiro
+# ---------------------------------------------------------------------------
+
+
+class RetiroRecord(BaseModel):
+    """Registro no reversible de un retiro de muestra.
+
+    El modelo Pydantic es la FORMA: la lógica de verdad (verificar que
+    `constancia` no contiene binarios, coordenadas o placas) vive en
+    `servicios/worker/src/qtpillo_worker/retiro.py`. El consumidor siempre
+    debe aplicar `sanear_reporte_benchmark()` antes de emitir este objeto
+    fuera del worker.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    version_id: StrictStr = Field(min_length=36, max_length=36)
+    muestra_id: StrictStr = Field(min_length=36, max_length=36)
+    retirado_por: StrictStr = Field(min_length=36, max_length=36)
+    retirado_en: StrictStr = Field(min_length=1, max_length=40)
+    plazo_productivo_dias: StrictInt = Field(ge=0)
+    derivados_eliminados: list[StrictStr] = Field(default_factory=list)
+    eliminacion_verificada: StrictBool
+    constancia: dict[str, Any] = Field(default_factory=dict)
+
+
+# ---------------------------------------------------------------------------
+# Saneamiento de reportes — eliminación de cualquier PII o dato sensible
+# ---------------------------------------------------------------------------
+# Aplica a UN reporte entero, no a evidencia individual. Recorre el árbol
+# recursivamente y sanea todo string. Elimina claves que puedan contener
+# imágenes, placas o coordenadas (el reporte es AGREGADO, no detalle).
+# ---------------------------------------------------------------------------
+
+CLAVES_PROHIBIDAS_REPORTE: tuple[str, ...] = (
+    "imagen", "imagenes", "imagen_bytes", "ruta_storage", "bucket",
+    "ruta", "coordenadas", "gps_lat", "gps_lon", "placa", "placas",
+    "evidencia_id", "muestra_id", "evidencia_similar_id", "bytes",
+)
+
+
+def _eliminar_claves_prohibidas(obj: Any) -> Any:
+    if isinstance(obj, dict):
+        return {
+            clave: _eliminar_claves_prohibidas(valor)
+            for clave, valor in obj.items()
+            if clave not in CLAVES_PROHIBIDAS_REPORTE
+        }
+    if isinstance(obj, list):
+        return [_eliminar_claves_prohibidas(item) for item in obj]
+    if isinstance(obj, str):
+        return sanear_texto(obj, max_chars=2000)
+    return obj
+
+
+def sanear_reporte_benchmark(reporte: dict[str, Any]) -> dict[str, Any]:
+    """Elimina PII/rutas de un reporte y aplica sanear_texto a strings.
+
+    Aplana al árbol conservando la forma JSON original, pero eliminando
+    cualquier clave que pueda contener imágenes, coordenadas, placas o
+    rutas internas. Esto cierra la puerta a fugas accidentales por logging
+    o depuración en modo verbose.
+    """
+    if not isinstance(reporte, dict):
+        raise DatasetError("reporte debe ser un objeto JSON")
+    saneado = _eliminar_claves_prohibidas(reporte)
+    validar_detalle_seguro({})
+    return saneado
+
+
+__all__ = [
+    # Constantes
+    "CATEGORIAS_MUESTRA",
+    "PARTICIONES_VALIDAS",
+    "ESTADOS_VERSION",
+    "ORIGENES_CAPTURA",
+    # Errores
+    "DatasetError",
+    "VersionIncompleta",
+    "MuestraInvalida",
+    "TransferenciaNoAutorizada",
+    "RetiroIncompleto",
+    "CorpusNoAccesible",
+    # Modelos
+    "DeclaracionMuestra",
+    "EstadoCorpus",
+    "MetricasCandidato",
+    "ReporteBenchmark",
+    "ResultadoBenchmark",
+    "AutorizacionProveedor",
+    "RetiroRecord",
+    # Saneamiento
+    "sanear_reporte_benchmark",
+]

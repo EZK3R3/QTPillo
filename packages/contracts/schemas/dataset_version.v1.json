@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/dataset_version.v1.json",
+  "title": "dataset_version.v1",
+  "description": "Contrato canónico de la DECLARACIÓN de una versión de dataset privado de PixelGuard: cuánto se espera, qué categorías, con qué semilla, por cuánto tiempo. NO contiene imágenes, hashes ni identificadores individuales: la declaración describe la VERSIÓN, no las muestras que la componen (las muestras viven en dataset_muestras y su contrato es el del lote 12). additionalProperties=false cierra el dominio: un cambio de forma es un cambio de contrato.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "clave", "cantidad_objetivo", "categorias", "semilla", "retention_period_dias"],
+  "properties": {
+    "version": { "const": 1 },
+    "clave": {
+      "type": "string",
+      "pattern": "^ds-[0-9]{4}-[0-9]{2}-v[0-9]+$",
+      "description": "Identificador humano de la versión (e.g. ds-2026-09-v1). El MISMO formato que la constraint dataset_versiones_clave_formato en PostgreSQL."
+    },
+    "cantidad_objetivo": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Cantidad total de muestras válidas esperadas en esta versión. Por defecto el piloto apunta a 45 (rango operativo 45-75)."
+    },
+    "categorias": {
+      "type": "array",
+      "minItems": 6,
+      "maxItems": 6,
+      "description": "Las 6 categorías obligatorias del piloto. Ninguna puede faltar: una versión sin las 6 es rechazada por dataset_activar_version().",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["categoria", "cantidad"],
+        "properties": {
+          "categoria": {
+            "enum": ["autentica", "recaptura", "editada", "ia_generada", "duplicada", "adversarial"],
+            "description": "Mismas 6 que el enum public.categoria_muestra (lote 02)."
+          },
+          "cantidad": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Cantidad DECLARADA en esta categoría. La suma debe coincidir con cantidad_objetivo."
+          }
+        }
+      }
+    },
+    "semilla": {
+      "type": ["integer", "null"],
+      "description": "Semilla del split y de la validación. Sin ella dos corridas sobre la misma versión pueden dar pliegues distintos y métricas distintas sin que nada lo explique."
+    },
+    "retention_period_dias": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Plazo de retención en producción. 0 = piloto o dev = retiro inmediato; >0 = producción (la ausencia en producción es un error bloqueante de dataset_activar_version)."
+    }
+  }
+}

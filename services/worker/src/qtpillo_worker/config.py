@@ -31,6 +31,31 @@ class ConfiguracionWorker:
                     self.heartbeat_interval_s, self.max_run_seconds, self.log_level)
 
 
+@dataclass(frozen=True, slots=True)
+class ConfiguracionDataset:
+    """Configuración del corpus privado y del benchmark reproducible.
+
+    No incluye el bucket como secreto en `__repr__` (es una ruta, no una
+    API key), pero seguimos la disciplina: si en el futuro el bucket
+    contiene tokens en el path, revisar este método.
+    """
+
+    dataset_bucket: str
+    dataset_version_inicial: str = "esperando_corpus"
+    retencion_dias: int = 90
+    benchmark_precision_min: float = 0.85
+    benchmark_recall_min: float = 0.80
+    max_imagenes: int = 75
+
+    def __repr__(self) -> str:
+        return ("ConfiguracionDataset(dataset_version_inicial={!r}, "
+                "retencion_dias={!r}, benchmark_precision_min={!r}, "
+                "benchmark_recall_min={!r}, max_imagenes={!r})").format(
+                    self.dataset_version_inicial, self.retencion_dias,
+                    self.benchmark_precision_min, self.benchmark_recall_min,
+                    self.max_imagenes)
+
+
 def _required(env: Mapping[str, str], name: str) -> str:
     value = env.get(name, "").strip()
     if not value:
@@ -68,4 +93,47 @@ def cargar_configuracion(env: Mapping[str, str] | None = None, *, produccion: bo
         heartbeat_interval_s=heartbeat,
         max_run_seconds=_number(env, "WORKER_MAX_RUN_SECONDS", "540"),
         log_level=env.get("WORKER_LOG_LEVEL", "INFO").upper(),
+    )
+
+
+def cargar_configuracion_dataset(env: Mapping[str, str] | None = None) -> ConfiguracionDataset:
+    """Carga ConfiguracionDataset desde entorno con validaciones.
+
+    Variables leídas:
+    - DATASET_BUCKET (required)
+    - DATASET_VERSION_INICIAL (default "esperando_corpus")
+    - DATASET_RETENCION_DIAS (default 90, integer, > 0)
+    - DATASET_BENCHMARK_PRECISION_MIN (default 0.85)
+    - DATASET_BENCHMARK_RECALL_MIN (default 0.80)
+    - DATASET_MAX_IMAGENES (default 75, integer, rango 45-75)
+
+    El bucket NO es una credencial pero se redacta igualmente en `__repr__`
+    para mantener la disciplina de no loguear rutas de Storage.
+    """
+    env = os.environ if env is None else env
+    bucket = _required(env, "DATASET_BUCKET")
+    if bucket != bucket.strip():
+        bucket = bucket.strip()
+    version_inicial_raw = env.get("DATASET_VERSION_INICIAL", "esperando_corpus").strip()
+    retencion = _number(env, "DATASET_RETENCION_DIAS", "90", integer=True)
+    precision_min = _number(env, "DATASET_BENCHMARK_PRECISION_MIN", "0.85")
+    recall_min = _number(env, "DATASET_BENCHMARK_RECALL_MIN", "0.80")
+    max_imagenes_raw = env.get("DATASET_MAX_IMAGENES", "75")
+    try:
+        max_imagenes = int(max_imagenes_raw)
+    except (TypeError, ValueError) as exc:
+        raise ConfiguracionInvalida("DATASET_MAX_IMAGENES inválido") from exc
+    if max_imagenes < 45 or max_imagenes > 75:
+        raise ConfiguracionInvalida("DATASET_MAX_IMAGENES debe estar entre 45 y 75")
+    if precision_min < 0 or precision_min > 1:
+        raise ConfiguracionInvalida("DATASET_BENCHMARK_PRECISION_MIN debe estar entre 0 y 1")
+    if recall_min < 0 or recall_min > 1:
+        raise ConfiguracionInvalida("DATASET_BENCHMARK_RECALL_MIN debe estar entre 0 y 1")
+    return ConfiguracionDataset(
+        dataset_bucket=bucket,
+        dataset_version_inicial=version_inicial_raw or "esperando_corpus",
+        retencion_dias=retencion,
+        benchmark_precision_min=precision_min,
+        benchmark_recall_min=recall_min,
+        max_imagenes=max_imagenes,
     )

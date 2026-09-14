@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/proveedor_remoto_autorizacion.v1.json",
+  "title": "proveedor_remoto_autorizacion.v1",
+  "description": "Contrato de AUTORIZACIÓN de un proveedor remoto para recibir transferencias del dataset privado. Una autorización sin autorizado=true no transfiere nada: registrar_transferencia() la rechaza antes de invocar al proveedor. La revocación (autorizado=false) NO elimina el registro (trazabilidad obligatoria). additionalProperties=false cierra el dominio: campos sensibles (api keys, rutas) no pueden colarse en este contrato.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "nombre", "autorizado", "proposito", "limite_costo_usd", "limite_segundos"],
+  "properties": {
+    "version": { "const": 1 },
+    "nombre": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120,
+      "description": "Identificador único del proveedor en dataset_proveedores_remotos.nombre."
+    },
+    "autorizado": {
+      "type": "boolean",
+      "description": "true solo si el proveedor tiene abierto el canal de transferencia. false o ausente significa rechazo silencioso en registrar_transferencia()."
+    },
+    "proposito": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500,
+      "description": "Descripción funcional del uso: \"scoring remoto claude-opus-4-5\" o \"validación cruzada con proveedor B\". El propósito se conserva con la autorización aunque se revoque."
+    },
+    "datos_transferidos": {
+      "type": "array",
+      "description": "Tipos de datos que el proveedor está autorizado a recibir (e.g. ['imagen_original', 'metadatos_saneados']). El worker NO envía nada fuera de esta lista: si la corrida necesita otro tipo, primero se modifica este contrato y se vuelve a autorizar.",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 80
+      }
+    },
+    "condiciones_retencion": {
+      "type": "string",
+      "maxLength": 500,
+      "description": "Cómo y por cuánto el proveedor retiene la copia temporal. Condiciones explícitas: una autorización sin condiciones es un problema de auditoría, NO un default razonable."
+    },
+    "limite_costo_usd": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Tope de gasto por transferencia en USD. Cualquier intento que lo supere se rechaza ANTES de gastar dinero."
+    },
+    "limite_segundos": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Tope de duración de la transferencia. Mismo principio que el límite de costo: se mide antes de gastar dinero."
+    }
+  }
+}

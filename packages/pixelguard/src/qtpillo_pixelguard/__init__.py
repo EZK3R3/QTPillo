@@ -19,6 +19,25 @@ from .contratos import (
     HechosInspeccion,
     MedicionIntegridad,
 )
+from .dataset import (
+    AutorizacionProveedor,
+    CATEGORIAS_MUESTRA,
+    CorpusNoAccesible,
+    DeclaracionMuestra,
+    DatasetError,
+    ESTADOS_VERSION,
+    EstadoCorpus,
+    MetricasCandidato,
+    MuestraInvalida,
+    PARTICIONES_VALIDAS,
+    ReporteBenchmark,
+    ResultadoBenchmark,
+    RetiroIncompleto,
+    RetiroRecord,
+    sanear_reporte_benchmark,
+    TransferenciaNoAutorizada,
+    VersionIncompleta,
+)
 from .normalizacion import normalizar
 from .perfil import PerfilEjecucion, cargar_perfil
 from .pipeline import construir_resultado, ejecutar_pipeline, componer_corrida
@@ -47,4 +66,21 @@ __all__ = [
     "MedicionIntegridad",
     "evaluar_integridad",
     "origen_de_mediciones",
+    "AutorizacionProveedor",
+    "CATEGORIAS_MUESTRA",
+    "CorpusNoAccesible",
+    "DeclaracionMuestra",
+    "DatasetError",
+    "ESTADOS_VERSION",
+    "EstadoCorpus",
+    "MetricasCandidato",
+    "MuestraInvalida",
+    "PARTICIONES_VALIDAS",
+    "ReporteBenchmark",
+    "ResultadoBenchmark",
+    "RetiroRecord",
+    "RetiroIncompleto",
+    "sanear_reporte_benchmark",
+    "TransferenciaNoAutorizada",
+    "VersionIncompleta",
 ]

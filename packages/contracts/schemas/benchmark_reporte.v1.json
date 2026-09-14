@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/benchmark_reporte.v1.json",
+  "title": "benchmark_reporte.v1",
+  "description": "Reporte canónico de una corrida de benchmark reproducible de PixelGuard. Describe QUÉ versión se midió, EN QUÉ partición, POR QUÉ candidato y CON QUÉ métricas. NO incluye imágenes, placas ni coordenadas: el reporte es el resumen AGREGADO, no el detalle reproducible (el detalle vive en antifraude.calibracion_senales y antifraude.scores_evidencia). additionalProperties=false cierra el dominio y evita que campos sensibles (rutas, ids de evidencia) se cuelen sin querer.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "dataset_version", "dataset_hash", "particion", "semilla",
+               "candidatos", "fecha", "estado", "mvp"],
+  "properties": {
+    "version": { "const": 1 },
+    "dataset_version": {
+      "type": "string",
+      "pattern": "^ds-[0-9]{4}-[0-9]{2}-v[0-9]+$",
+      "description": "Clave de dataset_versiones.clave sobre la que se corrió el benchmark."
+    },
+    "dataset_hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "SHA-256 de la lista ORDENADA de sha256 de las muestras. Es lo que vuelve a este reporte REPRODUCIBLE: idéntico dataset_hash implica universo comparable."
+    },
+    "particion": {
+      "enum": ["train", "valid", "test", "completo"],
+      "description": "Partición evaluada. Por contrato, las métricas entregadas siempre son sobre test; train/valid aparecen en reportes de calibración, no de resultados finales."
+    },
+    "semilla": {
+      "type": ["integer", "null"],
+      "description": "Semilla del split, identica a dataset_version.semilla."
+    },
+    "candidatos": {
+      "type": "array",
+      "description": "Resultados por cada candidato evaluado. Una corrida típica incluye el modelo oficial + 1..2 baselines.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["nombre", "tipo", "resultados"],
+        "properties": {
+          "nombre": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "Identificador del candidato (e.g. claude-haiku-4-5, baseline_recaptura_v2)."
+          },
+          "tipo": {
+            "enum": ["local", "remoto"],
+            "description": "Origen de ejecución del candidato. remoto implica registrar_transferencia() ANTES del procesamiento."
+          },
+          "resultados": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["por_categoria"],
+            "properties": {
+              "por_categoria": {
+                "type": "array",
+                "description": "Métricas por una de las 6 categorías. La suma de aciertosa + falsos positivos + falsos negativos DEBE ser la cantidad esperada por categoría.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["categoria", "muestras", "aciertos", "falsos_positivos", "falsos_negativos", "precision", "recall", "f1"],
+                  "properties": {
+                    "categoria": {
+                      "enum": ["autentica", "recaptura", "editada", "ia_generada", "duplicada", "adversarial"]
+                    },
+                    "muestras": { "type": "integer", "minimum": 0 },
+                    "aciertos": { "type": "integer", "minimum": 0 },
+                    "falsos_positivos": { "type": "integer", "minimum": 0 },
+                    "falsos_negativos": { "type": "integer", "minimum": 0 },
+                    "precision": { "type": "number", "minimum": 0, "maximum": 1 },
+                    "recall": { "type": "number", "minimum": 0, "maximum": 1 },
+                    "f1": { "type": ["number", "null"], "minimum": 0, "maximum": 1 }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "fecha": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Instante de la corrida (UTC). Es el sello de auditoría del reporte: dos reportes con dataset_hash + semilla idénticos pero fechas distintas son dos corridas comparables."
+    },
+    "estado": {
+      "enum": ["completo", "incompleto"],
+      "description": "completo solo si TODAS las categorías están representadas con muestras suficientes. incompleto si al menos una categoría quedó con 0 muestras o el agregado no se pudo calcular."
+    },
+    "mvp": {
+      "type": "boolean",
+      "description": "true solo para el corpus inicial (45 imágenes MVP): indica que las métricas SON operativas, no estadísticas calibradas."
+    }
+  }
+}
