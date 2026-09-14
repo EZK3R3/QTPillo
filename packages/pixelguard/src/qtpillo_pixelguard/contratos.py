@@ -13,9 +13,10 @@ from __future__ import annotations
 import json
 import os
 import re
-from typing import Any, Optional, Literal
+from dataclasses import dataclass
+from typing import Any, Callable, Optional, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr, conint, field_validator
 
 VERSION_RESULTADO = 1
 METODO_AGREGACION = "minimo_con_consenso"
@@ -76,6 +77,18 @@ MOTIVOS_OMISION_ETAPA = (
 
 ESTADOS_SENAL = ("evaluada", "omitida", "fallida")
 ESTADOS_ETAPA = ("pendiente", "ok", "fallido", "omitida")
+
+CATEGORIAS_FALLO = ("timeout", "salida_invalida", "fallo_productor", "recurso_inaccesible")
+
+MOTIVO_FALLO_SENAL: dict[str, str] = {
+    "timeout": "recurso_no_accesible",
+    "salida_invalida": "error_modelo",
+    "fallo_productor": "error_modelo",
+    "recurso_inaccesible": "recurso_no_accesible",
+}
+
+INSUMOS_AUTORIZADOS = ("original", "metadatos", "vecinos", "resultados_previos")
+MAX_INTENTOS_GLOBAL = 3
 
 CLAVE_SENAL_RE = re.compile(r"^[a-z][a-z0-9_]{2,39}$")
 UUID_RE = re.compile(
@@ -447,6 +460,113 @@ class AgregacionResultado(BaseModel):
     evidencia_determinante_id: Optional[str] = None
 
 
+class ProductorDeclaracion(BaseModel):
+    """Declaración estática de un productor por etapa (identidad, modelo, señales)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    productor_id: StrictStr = Field(min_length=1, max_length=100)
+    modelo_id: StrictStr = Field(min_length=1)
+    senales_esperadas: tuple[str, ...]
+    timeout_ms: Optional[StrictInt] = None
+    insumos: tuple[str, ...] = ()
+
+    @field_validator("productor_id")
+    @classmethod
+    def _productor_id_no_vacio(cls, v: str) -> str:
+        if not v or not v.strip():
+            raise ValueError("productor_id: no puede ser vacío")
+        return v
+
+    @field_validator("insumos")
+    @classmethod
+    def _insumos_autorizados(
+        cls, v: tuple[str, ...]
+    ) -> tuple[str, ...]:
+        invalidos = [k for k in v if k not in INSUMOS_AUTORIZADOS]
+        if invalidos:
+            raise ValueError(
+                f"insumos: {invalidos} no autorizados "
+                f"(permitidos: {list(INSUMOS_AUTORIZADOS)})"
+            )
+        return tuple(dict.fromkeys(v))
+
+
+@dataclass(frozen=True)
+class ProductorEjecutor:
+    """Par (declaración + callable) ejecutado por el runtime sobre todas las evidencias.
+
+    El callable recibe `contextos_por_evidencia: dict[str, dict[str, Any]]`
+    donde cada valor es el contexto de la evidencia ya filtrado a los insumos
+    autorizados por su declaración. Retorna un dict con la forma:
+      {
+        "mediciones_por_evidencia": dict[str, list[dict]],
+        "embeddings": list[dict],
+        "artefactos": list[dict],
+        "metricas": dict[str, Any],
+      }
+    `mediciones_por_evidencia` debe mapear cada `evidence_id` ya conocido al
+    menos con sus mediciones; claves ausentes se tratan como sin producción.
+    """
+
+    declaracion: ProductorDeclaracion
+    callable: Callable[[dict[str, dict[str, Any]]], dict[str, Any]]
+
+
+class TrazabilidadProductor(BaseModel):
+    """Registro verificable de un productor ejecutado dentro de una etapa."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    productor_id: StrictStr = Field(min_length=1, max_length=100)
+    modelo_id: Optional[StrictStr] = None
+    categoria_fallo: Optional[StrictStr] = None
+    duracion_ms: float = Field(ge=0)
+    intento: int = Field(ge=1, le=MAX_INTENTOS_GLOBAL)
+
+    @field_validator("categoria_fallo")
+    @classmethod
+    def _categoria_fallo_valida(
+        cls, v: Optional[str]
+    ) -> Optional[str]:
+        if v is not None and v not in CATEGORIAS_FALLO:
+            raise ValueError(
+                f"categoria_fallo: {v!r} no es uno de {list(CATEGORIAS_FALLO)}"
+            )
+        return v
+
+
+def validar_propiedad_senales(
+    productores_por_etapa: dict[str, Any],
+) -> None:
+    """Rechaza colisión de señales entre productores de la misma etapa.
+
+    Una señal pertenece a un único productor. Si dos productores declaran la
+    misma `senales_esperadas` sin regla de combinación, se rechaza con
+    `PerfilInvalido`. No se crean ensembles ni reglas de combinación.
+
+    Acepta productores ya sea como `ProductorDeclaracion` directa (con
+    `.productor_id` y `.senales_esperadas`) o como envoltorios con
+    `.declaracion` (p. ej. `ProductorEjecutor`).
+    """
+    for etapa, productores in productores_por_etapa.items():
+        if isinstance(productores, dict):
+            # Forma `dict[str, ProductorDeclaracion]` ya pasó por product_id único.
+            continue
+        seen: dict[str, str] = {}
+        for prod in productores:
+            decl = getattr(prod, "declaracion", prod)
+            pid = decl.productor_id
+            for senal in decl.senales_esperadas:
+                if senal in seen and seen[senal] != pid:
+                    raise PerfilInvalido(
+                        f"etapa {etapa}: señal {senal!r} colisiona entre "
+                        f"{seen[senal]!r} y {pid!r} "
+                        "(sin regla de combinación)"
+                    )
+                seen[senal] = pid
+
+
 class EtapaResultado(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -459,6 +579,8 @@ class EtapaResultado(BaseModel):
     error: Optional[str] = None
     metricas: dict[str, Any] = Field(default_factory=dict)
     senales_omitidas: list[str] = Field(default_factory=list)
+    senales_fallidas: list[str] = Field(default_factory=list)
+    trazabilidad: list["TrazabilidadProductor"] = Field(default_factory=list)
 
 
 class EmbeddingResultado(BaseModel):
@@ -593,6 +715,46 @@ def validar_forma_resultado(resultado: dict[str, Any]) -> None:
         raise ResultadoInvalido("evidencias: 1..3")
     if not 1 <= len(resultado["etapas"]) <= 16:
         raise ResultadoInvalido("etapas: 1..16")
+    # Trazabilidad y señales fallidas por etapa: exigidos en el resultado efectivo
+    # (el modelo Pydantic también los valida, pero los chequeamos aquí primero
+    # para mensajes específicos de ResultadoInvalido antes del model_validate).
+    for idx, etapa in enumerate(resultado["etapas"]):
+        if not isinstance(etapa, dict):
+            raise ResultadoInvalido(f"etapas[{idx}]: debe ser objeto")
+        if "senales_fallidas" not in etapa:
+            raise ResultadoInvalido(
+                f"etapas[{idx}]: falta senales_fallidas (obligatorio)"
+            )
+        if "trazabilidad" not in etapa:
+            raise ResultadoInvalido(
+                f"etapas[{idx}]: falta trazabilidad (obligatorio)"
+            )
+        trazabilidad = etapa["trazabilidad"] or []
+        if len(trazabilidad) > 16:
+            raise ResultadoInvalido(
+                f"etapas[{idx}]: trazabilidad > 16 elementos"
+            )
+        for tidx, registro in enumerate(trazabilidad):
+            if not isinstance(registro, dict):
+                raise ResultadoInvalido(
+                    f"etapas[{idx}].trazabilidad[{tidx}]: debe ser objeto"
+                )
+            cat = registro.get("categoria_fallo")
+            if cat is not None and cat not in CATEGORIAS_FALLO:
+                raise ResultadoInvalido(
+                    f"etapas[{idx}].trazabilidad[{tidx}].categoria_fallo "
+                    f"{cat!r} no es uno de {list(CATEGORIAS_FALLO)}"
+                )
+            intento = registro.get("intento")
+            if not isinstance(intento, int) or isinstance(intento, bool):
+                raise ResultadoInvalido(
+                    f"etapas[{idx}].trazabilidad[{tidx}].intento: entero"
+                )
+            if not 1 <= intento <= MAX_INTENTOS_GLOBAL:
+                raise ResultadoInvalido(
+                    f"etapas[{idx}].trazabilidad[{tidx}].intento "
+                    f"{intento} fuera de 1..{MAX_INTENTOS_GLOBAL}"
+                )
     try:
         ResultadoAntifraude.model_validate(resultado)
     except Exception as exc:

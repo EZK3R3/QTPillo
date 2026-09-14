@@ -418,14 +418,129 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
                 deps["reintentar"](analisis_id, codigo, mensaje)
             return DecisionCierre(accion, codigo, mensaje, backoff_para_intento(min(intento + 1, 2)))
 
-        vecinos = deps["buscar_vecinos"](evidencias_ids)
+        # Vecinos: intentar primero; en fallo del puerto, NO emitir como
+        # "sin coincidencias". Las señales de familia `duplicado` se materializan
+        # como `fallida` con motivo `recurso_no_accesible` (lo hace el pipeline
+        # al ejecutar el productor sin `vecinos` autorizado con motivo de fallo).
+        vecinos: list[dict[str, Any]] = []
+        vecinos_ok = True
+        if deps.get("buscar_vecinos") is not None:
+            try:
+                vecinos = deps["buscar_vecinos"](evidencias_ids)
+            except Exception as exc:  # noqa: BLE001
+                vecinos_ok = False
+                codigo_v = getattr(exc, "codigo", "vecinos_no_disponibles")
+                mensaje_v = _sanear(getattr(exc, "mensaje", str(exc)))
+                registrar = deps.get("registrar_fallo")
+                if registrar is not None:
+                    try:
+                        registrar(
+                            analisis_id, trabajo.get("reporte_id"),
+                            None, codigo_v, mensaje_v,
+                            etapa="duplicados", componente="BuscarVecinos",
+                            accion="marcar_analisis_incompleto",
+                        )
+                    except TypeError:
+                        try:
+                            registrar(
+                                analisis_id, trabajo.get("reporte_id"),
+                                codigo_v, mensaje_v,
+                            )
+                        except TypeError:
+                            registrar(None, codigo_v, mensaje_v)
+
+        # Construir `productores` desde el perfil + callables inyectados.
+        # Si el caller no inyecta `productores_por_etapa` (mapa etapa → callable),
+        # el adaptador del worker conserva el flujo legacy (ejecutores).
+        productores_inyectados = deps.get("productores_por_etapa")
+        productores_para_pipeline: dict[str, list[Any]] = {}
+        productores_callables_legado: dict[str, Callable[[], dict[str, Any]]] = {}
+        inyectados: dict[str, list[Any]] = {}
+        if callable(productores_inyectados) or isinstance(
+            productores_inyectados, dict
+        ):
+            try:
+                inyectados = (
+                    productores_inyectados(perfil)
+                    if callable(productores_inyectados) and not isinstance(
+                        productores_inyectados, dict
+                    )
+                    else productores_inyectados
+                ) or {}
+            except Exception:
+                inyectados = {}
+            for etapa, prods in inyectados.items():
+                # Si nos pasaron ejecutores simples, los tratamos como legacy.
+                if all(callable(p) for p in prods):
+                    productores_callables_legado[etapa] = (
+                        lambda p=list(prods): _combinar_legacy(p)
+                    )
+                else:
+                    productores_para_pipeline[etapa] = list(prods)
+
+        # Cuando vecinos falla, no silenciamos: declaramos `VecinosInaccesibles`
+        # en la familia `duplicado` y exigimos al productor que materialice
+        # sus `senales_esperadas` como `fallida` (motivo `recurso_no_accesible`).
+        if not vecinos_ok:
+            vecinos = []
+
+        # Construir `contextos_por_evidencia` (original, metadatos, vecinos,
+        # resultados_previos) para los productores que los requieran.
+        resultados_previos: dict[str, list[dict[str, Any]]] = {}
+        if mediciones is not None:
+            for eid, meds in mediciones.items():
+                resultados_previos[eid] = list(meds)
+        metadatos_por_evidencia = (
+            deps.get("metadatos_por_evidencia", lambda _ids: [])(
+                evidencias_ids
+            )
+        ) or []
+        contextos_por_evidencia: dict[str, dict[str, Any]] = {}
+        originales_por_id_list = list(originales or [])
+        for i, eid in enumerate(evidencias_ids):
+            contextos_por_evidencia[eid] = {
+                "original": (
+                    originales_por_id_list[i]
+                    if i < len(originales_por_id_list) else b""
+                ),
+                "metadatos": (
+                    metadatos_por_evidencia[i]
+                    if i < len(metadatos_por_evidencia) else None
+                ),
+                "vecinos": vecinos,
+                "resultados_previos": dict(resultados_previos.get(eid, {}))
+                if isinstance(resultados_previos.get(eid), dict)
+                else list(resultados_previos.get(eid, [])),
+            }
+
         deps.get("latir", lambda _aid: None)(analisis_id)
         llamar_pixelguard = deps["llamar_pixelguard"]
-        # La cuarta entrada es opt-in para conservar el puerto histórico en
-        # arneses existentes; la composición nueva siempre la inyecta.
+        # `inspeccionar_integridad` se conserva como discriminador de la
+        # nueva vs. la antigua composición. Si no se inyecta, se usa la ruta
+        # legacy (sin productores multi-productor ni intento).
         if "inspeccionar_integridad" in deps:
-            resultado = llamar_pixelguard(originales, vecinos, perfil, mediciones, origen_corrida)
+            # Discriminar modo multi-productor vs legacy según lo inyectado.
+            if productores_para_pipeline or (
+                inyectados and not productores_callables_legado
+            ):
+                resultado = llamar_pixelguard(
+                    originales, vecinos, perfil, mediciones,
+                    origen_corrida,
+                    productores=productores_para_pipeline or inyectados,
+                    contextos_por_evidencia=contextos_por_evidencia,
+                    intento=intento + 1,
+                )
+            else:
+                resultado = llamar_pixelguard(
+                    originales, vecinos, perfil, mediciones, origen_corrida,
+                    ejecutores=productores_callables_legado or {},
+                    intento=intento + 1,
+                )
         else:
+            # Path legacy (sin `inspeccionar_integridad`): argumentos mínimos
+            # para `llamar_pixelguard`. Sin mediciones ni intento — el
+            # orquestador histórico no conocía el flujo multi-productor ni
+            # el intento global explícito.
             resultado = llamar_pixelguard(originales, vecinos, perfil)
         if isinstance(resultado, OutcomeCorrida):
             error = resultado.error.model_dump() if resultado.error is not None else {
@@ -477,3 +592,26 @@ def _sanear(texto: str, max_chars: int = 2000) -> str:
     ):
         limpio = patron.sub("[redactado]", limpio)
     return limpio[:max_chars]
+
+
+def _combinar_legacy(
+    productores: list[Callable[[], dict[str, Any]]],
+) -> dict[str, Any]:
+    """Combina callables legacy en un dict agregado (metricas + omitidas)."""
+    agregado: dict[str, Any] = {"metricas": {}, "senales_omitidas": []}
+    omitidas: set[str] = set()
+    for prod in productores:
+        try:
+            producido = prod() or {}
+        except Exception as exc:  # noqa: BLE001
+            return {
+                "metricas": {"error_legacy": str(exc)[:120]},
+                "senales_omitidas": [],
+            }
+        for k, v in (producido.get("metricas") or {}).items():
+            agregado["metricas"].setdefault(k, v)
+        for o in producido.get("senales_omitidas") or []:
+            if o not in omitidas:
+                omitidas.add(o)
+                agregado["senales_omitidas"].append(o)
+    return agregado

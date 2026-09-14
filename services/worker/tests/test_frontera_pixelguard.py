@@ -57,6 +57,9 @@ REPORTE_ID = "66666666-6666-4666-8666-666666666666"
 def perfil():
     from test_frontera_contractual import perfil_valido
 
+    # CA-pixelguard-runtime-productores-fallos: las etapas con señales
+    # esperadas requieren productor. `perfil_valido()` ya inyecta un
+    # productor por etapa del pipeline para tests heredados.
     return cargar_perfil(perfil_valido())
 
 
@@ -296,7 +299,7 @@ class TestOperativo(unittest.TestCase):
         llamadas: dict = {}
         from test_senales_integridad_worker import png  # noqa: PLC0415
 
-        def llamar(originales, _vecinos, perfil_recibido, inspeccionadas, origen):
+        def llamar(originales, _vecinos, perfil_recibido, inspeccionadas, origen, **kwargs):
             llamadas["origen"] = origen
             base = {eid: mediciones_evidencia() for eid in (EV1, EV2)}
             for eid, nuevas in inspeccionadas.items():
@@ -510,7 +513,7 @@ class TestFronteraNegativosWorker(unittest.TestCase):
         for mutar in (
             lambda d: d["pipeline"].pop("compuertas"),
             lambda d: d["pipeline"].pop("familias_obligatorias"),
-            lambda d: d.pop("modelos_por_etapa"),
+            lambda d: d.pop("modelos"),
             lambda d: d.pop("calibrado"),
         ):
             bruto = perfil_valido()

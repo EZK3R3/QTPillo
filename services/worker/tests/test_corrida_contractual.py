@@ -33,7 +33,14 @@ MODELO_FALLBACK = "22222222-2222-4222-8222-222222222222"
 
 def perfil_e2e():
     bruto = perfil_valido(minimo_senales=1, familias_obligatorias=["metadatos"])
-    bruto["modelos_por_etapa"] = {"redaccion": MODELO_PERFIL}
+    # CA-pixelguard-runtime-productores-fallos: las etapas del pipeline con
+    # señales esperadas en umbrales deben tener productor declarado.
+    # Mantener para los tests existentes el modelo de `redaccion` legado.
+    bruto["modelos"] = [
+        {"etapa": etapa, "modelo_id": MODELO_PERFIL}
+        for etapa in bruto["pipeline"]["etapas"]
+    ]
+    bruto["modelos"].append({"etapa": "redaccion", "modelo_id": MODELO_PERFIL})
     return cargar_perfil(bruto)
 
 
@@ -73,7 +80,7 @@ class ContratoCorrida(unittest.TestCase):
             "coordinar_redaccion": coordinar if coord is None else coord,
             "consultar_derivada": consultar or (lambda _eid, _modelo: None),
             "llamar_pixelguard": pixelguard or (
-                lambda originales, _vecinos, _perfil: {
+                lambda originales, _vecinos, _perfil, *_args, **_kw: {
                     "version": 1,
                     "evidencias": [
                         {"evidencia_id": eid, "linaje": "original->derivada->pixelguard"}
@@ -82,6 +89,35 @@ class ContratoCorrida(unittest.TestCase):
                     "score": 50.0,
                     "agregacion": {"metodo": "minimo_con_consenso"},
                     "origen_dato": "simulado",
+                    # CA-pixelguard-runtime-productores-fallos: el contrato
+                    # exige `etapas` con `senales_fallidas` y `trazabilidad`.
+                    "etapas": [
+                        {
+                            "etapa": etapa,
+                            "orden": i + 1,
+                            "estado": "ok",
+                            "iniciado_en": None,
+                            "finalizado_en": None,
+                            "motivo_omision": None,
+                            "error": None,
+                            "metricas": {},
+                            "senales_omitidas": [],
+                            "senales_fallidas": [],
+                            "trazabilidad": [],
+                        }
+                        for i, etapa in enumerate(getattr(_perfil, "pipeline_etapas", []))
+                    ],
+                    "embeddings": [],
+                    "artefactos": [],
+                    "score_bruto": 50.0,
+                    "decision_umbral": "revisar",
+                    "revision_sugerida": False,
+                    "evidencia_determinante_id": (
+                        evidencias[0] if evidencias else None
+                    ),
+                    "probabilidad_plagio": None,
+                    "probabilidad_fraude": None,
+                    "perfil_id": _perfil.perfil_id,
                 }
             ),
             "validar": lambda *_args, **_kwargs: None,
@@ -115,7 +151,11 @@ class ContratoCorrida(unittest.TestCase):
 
     def test_perfil_sin_redaccion_preserva_fallback(self):
         bruto = perfil_valido(minimo_senales=1, familias_obligatorias=["metadatos"])
-        bruto["modelos_por_etapa"] = {}
+        # Sin redaccion pero con productores para las etapas del pipeline.
+        bruto["modelos"] = [
+            {"etapa": etapa, "modelo_id": MODELO_PERFIL}
+            for etapa in bruto["pipeline"]["etapas"]
+        ]
         perfil = cargar_perfil(bruto)
         observados = []
 

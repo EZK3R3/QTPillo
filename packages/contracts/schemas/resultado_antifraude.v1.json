@@ -64,7 +64,7 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["etapa", "orden", "estado", "iniciado_en", "finalizado_en", "motivo_omision", "error", "metricas", "senales_omitidas"],
+        "required": ["etapa", "orden", "estado", "iniciado_en", "finalizado_en", "motivo_omision", "error", "metricas", "senales_omitidas", "senales_fallidas", "trazabilidad"],
         "properties": {
           "etapa": {
             "enum": ["integridad", "exif_gps", "contexto", "duplicados", "recaptura", "ia_generada", "splicing",
@@ -103,6 +103,35 @@
             "maxItems": 32,
             "items": { "$ref": "#/$defs/clave_senal" },
             "description": "Claves de las senales que esta etapa no pudo producir."
+          },
+          "senales_fallidas": {
+            "type": "array",
+            "maxItems": 32,
+            "items": { "$ref": "#/$defs/clave_senal" },
+            "description": "Claves de las Senales que esta etapa no pudo producir por fallo del productor (timeout, salida invalida, fallo del modelo o recurso inaccesible)."
+          },
+          "trazabilidad": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["productor_id", "modelo_id", "categoria_fallo", "duracion_ms", "intento"],
+              "properties": {
+                "productor_id": { "type": "string", "minLength": 1, "maxLength": 100 },
+                "modelo_id": { "$ref": "#/$defs/uuid_o_nulo" },
+                "categoria_fallo": {
+                  "oneOf": [
+                    { "type": "null" },
+                    { "enum": ["timeout", "salida_invalida", "fallo_productor", "recurso_inaccesible"] }
+                  ],
+                  "description": "null si el productor tuvo exito; uno de los valores del enum si fallo."
+                },
+                "duracion_ms": { "type": "number", "minimum": 0, "description": "Duracion de la invocacion del productor en milisegundos." },
+                "intento": { "type": "integer", "minimum": 1, "maximum": 3, "description": "Numero de intento global (1..3) en el que se ejecuto el productor." }
+              }
+            },
+            "description": "Trazabilidad de cada productor ejecutado en esta etapa: identificador, modelo, categoria de fallo (null si exitoso), duracion e intento global."
           }
         }
       }

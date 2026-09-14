@@ -192,10 +192,18 @@ def perfil_valido(
         fam: {"peso": peso, "senales": dict(INTRA[fam])}
         for fam, peso in FAMILIA_PESOS.items()
     }
+    # Por defecto, declarar un productor por etapa del pipeline (la convención
+    # multi-productor exige productor para etapas con señales esperadas en
+    # umbrales; este helper garantiza que el perfil fijo de los tests cumpla
+    # el nuevo contrato sin alterar los casos que ya declaran `modelos`).
+    etapas_default = ["integridad", "contexto", "duplicados", "score"]
+    modelos_default = [
+        {"etapa": etapa, "modelo_id": PERFIL_ID} for etapa in etapas_default
+    ]
     return {
         "perfil_id": PERFIL_ID,
         "pipeline": {
-            "etapas": ["integridad", "contexto", "duplicados", "score"],
+            "etapas": etapas_default,
             "compuertas": {},
             "minimo_senales": minimo_senales,
             "familias_obligatorias": (
@@ -215,7 +223,7 @@ def perfil_valido(
             "divergencia_max_puntos": divergencia_max,
             "confianza_minima_veto": 0.80,
         },
-        "modelos_por_etapa": {},
+        "modelos": modelos_default,
         "calibrado": False,
     }
 
@@ -737,9 +745,9 @@ class TestFronteraNegativos(unittest.TestCase):
         del malo["pipeline"]["familias_obligatorias"]
         with self.assertRaises(PerfilInvalido):
             cargar_perfil(malo)
-        # Sin modelos explícitos.
+        # Sin modelos explícitos (array vacío o dict ninguno).
         malo = perfil_valido()
-        del malo["modelos_por_etapa"]
+        del malo["modelos"]
         with self.assertRaises(PerfilInvalido):
             cargar_perfil(malo)
         # Sin near_dup/phash explícitos.
@@ -764,19 +772,35 @@ class TestFronteraNegativos(unittest.TestCase):
 
     def test_modelos_array_forma_real_perfil_por_id(self):
         bruto = perfil_valido()
-        del bruto["modelos_por_etapa"]
+        # Cada etapa del pipeline exige productor (con señales esperadas),
+        # así que el array `modelos` cubre las 4 etapas por defecto.
         bruto["modelos"] = [
+            {"etapa": "integridad", "modelo_id": PERFIL_ID,
+             "clave": "emb", "version": "v1"},
+            {"etapa": "contexto", "modelo_id": PERFIL_ID,
+             "clave": "emb", "version": "v1"},
             {"etapa": "duplicados", "modelo_id": PERFIL_ID,
              "clave": "emb", "version": "v1"},
             {"etapa": "score", "modelo_id": EV1,
              "clave": "reglas", "version": "v1"},
         ]
         perfil = cargar_perfil(bruto)
+        # Backward compat: el computed_field `modelos_por_etapa` retorna el
+        # primer modelo escalar por etapa (consumido por `analisis.py:326-327`).
         self.assertEqual(perfil.modelos_por_etapa["duplicados"], PERFIL_ID)
         self.assertEqual(perfil.modelos_por_etapa["score"], EV1)
+        # Multi-productor real preservado en `productores_por_etapa`.
+        self.assertEqual(len(perfil.productores_por_etapa["duplicados"]), 1)
+        self.assertEqual(
+            perfil.productores_por_etapa["duplicados"][0].modelo_id, PERFIL_ID,
+        )
+        self.assertEqual(perfil.productores_por_etapa["score"][0].modelo_id, EV1)
         # Item sin modelo_id → rechazo.
         malo = perfil_valido()
-        del malo["modelos_por_etapa"]
+        del malo["modelos"]
+        with self.assertRaises(PerfilInvalido):
+            cargar_perfil(malo)
+        malo = perfil_valido()
         malo["modelos"] = [{"etapa": "duplicados"}]
         with self.assertRaises(PerfilInvalido):
             cargar_perfil(malo)
@@ -786,7 +810,7 @@ class TestFronteraNegativos(unittest.TestCase):
 
         base = cargar_perfil(perfil_valido()).model_dump()
         for campo in (
-            "modelos_por_etapa",
+            "productores_por_etapa",
             "calibrado",
             "near_dup_umbral",
             "phash_hamming_max",

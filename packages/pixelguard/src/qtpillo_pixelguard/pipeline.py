@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import concurrent.futures
 import time
 from datetime import datetime, timezone
 from typing import Any, Callable, Optional
@@ -10,13 +11,18 @@ from .contratos import (
     ESTADOS_ETAPA,
     ETAPAS_VALIDAS,
     MOTIVOS_OMISION_ETAPA,
+    MOTIVO_FALLO_SENAL,
+    CATEGORIAS_FALLO,
     ErrorContractual,
+    ProductorEjecutor,
     ResultadoInvalido,
     sanear_texto,
     CorridaIncompleta,
     ErrorCorrida,
     OutcomeCorrida,
+    TrazabilidadProductor,
     validar_forma_resultado,
+    MAX_INTENTOS_GLOBAL,
 )
 from .agregacion import agregar
 from .score import banda_score, calcular_evidencia
@@ -83,7 +89,16 @@ def construir_registro_etapa(
     error: Optional[str] = None,
     metricas: Optional[dict[str, Any]] = None,
     senales_omitidas: Optional[list[str]] = None,
+    senales_fallidas: Optional[list[str]] = None,
+    trazabilidad: Optional[list[Any]] = None,
 ) -> dict[str, Any]:
+    """Construye el registro de etapa con campos canónicos.
+
+    `senales_fallidas` y `trazabilidad` son listas: la primera reúne las
+    claves de señales que el productor no pudo producir (timeout, salida
+    inválida, etc.); la segunda conserva el registro verificable por
+    productor (id, modelo, categoría de fallo, duración, intento).
+    """
     if etapa not in ETAPAS_VALIDAS:
         raise ResultadoInvalido(f"etapa desconocida: {etapa!r}")
     if estado not in ESTADOS_ETAPA:
@@ -107,6 +122,34 @@ def construir_registro_etapa(
             raise ResultadoInvalido(f"etapa {etapa}: métrica {clave!r} debe ser escalar")
         if isinstance(valor, str) and len(valor) > 200:
             raise ResultadoInvalido(f"etapa {etapa}: métrica {clave!r} ≤ 200 chars")
+
+    if senales_fallidas is not None:
+        if not isinstance(senales_fallidas, list):
+            raise ResultadoInvalido(f"etapa {etapa}: senales_fallidas debe ser lista")
+        if len(senales_fallidas) > 32:
+            raise ResultadoInvalido(f"etapa {etapa}: senales_fallidas ≤ 32 elementos")
+
+    traz_validada: list[dict[str, Any]] = []
+    traz_input = list(trazabilidad or [])
+    if len(traz_input) > 16:
+        raise ResultadoInvalido(f"etapa {etapa}: trazabilidad ≤ 16 elementos")
+    for idx, registro in enumerate(traz_input):
+        if isinstance(registro, TrazabilidadProductor):
+            traz_validada.append(registro.model_dump())
+            continue
+        if not isinstance(registro, dict):
+            raise ResultadoInvalido(
+                f"etapa {etapa}: trazabilidad[{idx}] debe ser objeto o TrazabilidadProductor"
+            )
+        try:
+            traz_validada.append(
+                TrazabilidadProductor.model_validate(registro).model_dump()
+            )
+        except Exception as exc:
+            raise ResultadoInvalido(
+                f"etapa {etapa}: trazabilidad[{idx}] inválida ({exc})"
+            ) from exc
+
     return {
         "etapa": etapa,
         "orden": orden,
@@ -117,20 +160,482 @@ def construir_registro_etapa(
         "error": sanear_texto(error, 2000) if error else None,
         "metricas": metricas,
         "senales_omitidas": list(senales_omitidas or []),
+        "senales_fallidas": list(senales_fallidas or []),
+        "trazabilidad": traz_validada,
     }
+
+
+def _materializar_senales_fallidas(
+    declaracion: Any,
+    motivo: str,
+    contextos_por_evidencia: dict[str, dict[str, Any]],
+) -> tuple[dict[str, list[dict[str, Any]]], list[str]]:
+    """Genera mediciones `fallida` por cada `senales_esperadas` y por evidencia.
+
+    Retorna:
+      - `mediciones_por_evidencia`: dict[eid, list[medicion]]
+      - `lista_senales`: claves materializadas (sin duplicados)
+    La medición fallida lleva `estado="fallida"` y `motivo_omision=motivo`, que
+    es el contrato para que `calcular_evidencia` la serialice como `fallida`
+    sin colapsar en `omitida` y sin aportar al score nominal.
+    """
+    senales: list[str] = list(declaracion.senales_esperadas)
+    lista_senales: list[str] = []
+    mediciones: dict[str, list[dict[str, Any]]] = {
+        eid: [] for eid in contextos_por_evidencia
+    }
+    for senal in senales:
+        if senal in lista_senales:
+            continue
+        # Recuperar familia/umbral del contexto si está disponible; si no,
+        # usar `contexto` como familia por defecto (calcular_evidencia la
+        # acepta siempre).
+        for eid, contexto in contextos_por_evidencia.items():
+            fam = contexto.get("familias_por_senal", {}).get(senal) if isinstance(contexto, dict) else None
+            mediciones[eid].append(
+                {
+                    "clave": senal,
+                    "familia": fam or "contexto",
+                    "estado": "fallida",
+                    "motivo_omision": motivo,
+                    "valor": None,
+                    "valor_bool": None,
+                    "confianza": None,
+                    "modelo_id": declaracion.modelo_id,
+                    "explicacion": (
+                        f"productor {declaracion.productor_id} "
+                        f"sin producción: {motivo}"
+                    ),
+                    "detalle": {
+                        "productor_id": declaracion.productor_id,
+                        "categoria": "fallo_productor",
+                    },
+                }
+            )
+        lista_senales.append(senal)
+    return mediciones, lista_senales
+
+
+def _ejecutar_productor_con_timeout(
+    productor: ProductorEjecutor,
+    contextos_autorizados: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    """Ejecuta el callable del productor respetando `timeout_ms`.
+
+    Timeout → materializa señales esperadas como fallidas con motivo
+    `recurso_no_accesible` y categoría `timeout`. Excepción no controlada →
+    materializa como fallidas con motivo `error_modelo` y categoría
+    `fallo_productor`. Salida sin `mediciones_por_evidencia` o no dict →
+    `salida_invalida` con motivo `error_modelo`.
+
+    Retorna dict con: `mediciones_por_evidencia`, `embeddings`, `artefactos`,
+    `metricas`, `categoria_fallo` (None si éxito).
+    """
+    decl = productor.declaracion
+    timeout_ms = decl.timeout_ms
+
+    def _success_shape(producido: dict[str, Any]) -> dict[str, Any]:
+        mediciones_por_evidencia = producido.get("mediciones_por_evidencia")
+        if not isinstance(mediciones_por_evidencia, dict):
+            return {
+                "mediciones_por_evidencia": {eid: [] for eid in contextos_autorizados},
+                "embeddings": [],
+                "artefactos": [],
+                "metricas": {},
+                "categoria_fallo": "salida_invalida",
+                "_motivo_senal": MOTIVO_FALLO_SENAL["salida_invalida"],
+            }
+        return {
+            "mediciones_por_evidencia": mediciones_por_evidencia,
+            "embeddings": list(producido.get("embeddings", []) or []),
+            "artefactos": list(producido.get("artefactos", []) or []),
+            "metricas": dict(producido.get("metricas", {}) or {}),
+            "categoria_fallo": None,
+        }
+
+    if timeout_ms is None or timeout_ms <= 0:
+        try:
+            producido = productor.callable(contextos_autorizados) or {}
+            return _success_shape(producido)
+        except Exception as exc:  # noqa: BLE001
+            return {
+                "mediciones_por_evidencia": {},
+                "embeddings": [],
+                "artefactos": [],
+                "metricas": {},
+                "categoria_fallo": "fallo_productor",
+                "_motivo_senal": MOTIVO_FALLO_SENAL["fallo_productor"],
+                "_error": str(exc),
+            }
+
+    # Timeout vía ThreadPoolExecutor.
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+        future = executor.submit(productor.callable, contextos_autorizados)
+        try:
+            producido = future.result(timeout=timeout_ms / 1000.0)
+            return _success_shape(producido or {})
+        except concurrent.futures.TimeoutError:
+            return {
+                "mediciones_por_evidencia": {},
+                "embeddings": [],
+                "artefactos": [],
+                "metricas": {},
+                "categoria_fallo": "timeout",
+                "_motivo_senal": MOTIVO_FALLO_SENAL["timeout"],
+            }
+        except Exception as exc:  # noqa: BLE001
+            return {
+                "mediciones_por_evidencia": {},
+                "embeddings": [],
+                "artefactos": [],
+                "metricas": {},
+                "categoria_fallo": "fallo_productor",
+                "_motivo_senal": MOTIVO_FALLO_SENAL["fallo_productor"],
+                "_error": str(exc),
+            }
 
 
 def ejecutar_pipeline(
     perfil: Any,
-    ejecutores: dict[str, Callable[[], dict[str, Any]]],
+    productores: Any,
+    contextos_por_evidencia: dict[str, dict[str, Any]] | None = None,
+    *,
+    intento: int = 1,
     valores_para_compuertas: Optional[dict[str, float]] = None,
-) -> list[dict[str, Any]]:
-    """Orden real por perfil.pipeline.etapas; compuertas del perfil; latencias.
+) -> list[dict[str, Any]] | tuple[list[dict[str, Any]], dict[str, list[dict[str, Any]]], list[dict[str, Any]], list[dict[str, Any]]]:
+    """Recorre las etapas del pipeline con un productor por etapa (multi-productor permitido).
 
-    ejecutores: etapa → callable que retorna {"metricas": ..., "senales_omitidas": ...}.
-    Si la etapa no tiene ejecutor o su compuerta cierra → `omitida` con motivo
-    `sin_sospecha_previa` y sin latencia de modelo. Los fallos del ejecutor →
-    `fallido` con error saneado (nunca se convierten en válido).
+    `productores` admite dos formas:
+      - Nuevo contrato: `dict[str, list[ProductorEjecutor]]` (multi-productor).
+        Cada productor declara `productor_id`, `senales_esperadas`,
+        `timeout_ms` e `insumos` autorizados.
+      - Legacy: `dict[str, Callable[[], dict]]` (callables por etapa). Se
+        conserva para los tests heredados; emite registros de etapa con
+        `trazabilidad=[]` y `senales_fallidas=[]`.
+
+    Para cada etapa:
+      - Si compuerta cierra → omitida con `sin_sospecha_previa`.
+      - Si no hay productores → omitida con `desactivada_por_configuracion`.
+      - Por cada productor (modo nuevo):
+        * Construye `contextos_autorizados` filtrando por `insumos`.
+        * Ejecuta el callable con timeout.
+        * En éxito: extiende mediciones_por_evidencia, embeddings, artefactos
+          y registra trazabilidad con `categoria_fallo=None`.
+        * En fallo: materializa señales esperadas como `fallida` con motivo
+          mapeado y registra trazabilidad con `categoria_fallo` real.
+
+    Cardinalidad: N evidencias × M etapas = M registros de etapa
+    (uno por etapa, no por evidencia).
+
+    Retorna (multi-productor): `(etapas, mediciones_por_evidencia, embeddings, artefactos)`.
+    Retorna (legacy): `etapas` (lista).
+
+    """
+    if intento is None or not isinstance(intento, int):
+        intento = 1
+    if not 1 <= intento <= MAX_INTENTOS_GLOBAL:
+        raise ResultadoInvalido(f"intento {intento} fuera de 1..{MAX_INTENTOS_GLOBAL}")
+
+    # Detectar modo: `productores` es multi-productor si los valores son
+    # listas de `ProductorEjecutor`. Si los valores son `callable` simples,
+    # es modo legacy y se enruta a `_ejecutar_pipeline_legado`.
+    def _es_multi(d: dict) -> bool:
+        if not isinstance(d, dict) or not d:
+            return False
+        v0 = next(iter(d.values()), None)
+        return isinstance(v0, list) and any(
+            isinstance(v, ProductorEjecutor) for v in v0
+        )
+
+    if not _es_multi(productores):
+        # Modo legacy: retorna solo la lista de etapas (compat histórico).
+        return _ejecutar_pipeline_legado(
+            perfil, productores or {}, valores_para_compuertas
+        )
+
+    contextos_por_evidencia = contextos_por_evidencia or {}
+    valores = dict(valores_para_compuertas or {})
+    registros: list[dict[str, Any]] = []
+    mediciones_por_evidencia: dict[str, list[dict[str, Any]]] = {
+        eid: [] for eid in contextos_por_evidencia
+    }
+    embeddings: list[dict[str, Any]] = []
+    artefactos: list[dict[str, Any]] = []
+
+    for orden, etapa in enumerate(perfil.pipeline_etapas, start=1):
+        if etapa not in ETAPAS_VALIDAS:
+            raise ResultadoInvalido(f"pipeline: etapa desconocida {etapa!r}")
+        compuerta = (perfil.compuertas or {}).get(etapa)
+        if compuerta is not None and not evaluar_compuerta(compuerta, valores):
+            registros.append(
+                construir_registro_etapa(
+                    etapa, orden, "omitida",
+                    iniciado_en=_ahora_iso(), finalizado_en=_ahora_iso(),
+                    motivo_omision="sin_sospecha_previa",
+                )
+            )
+            continue
+        prods_etapa = productores.get(etapa) or []
+        if not prods_etapa:
+            registros.append(
+                construir_registro_etapa(
+                    etapa, orden, "omitida",
+                    iniciado_en=_ahora_iso(), finalizado_en=_ahora_iso(),
+                    motivo_omision="desactivada_por_configuracion",
+                )
+            )
+            continue
+        inicio = _ahora_iso()
+        traz_etapa: list[dict[str, Any]] = []
+        senales_fallidas_etapa: list[str] = []
+        metricas_etapa: dict[str, Any] = {}
+        max_latencia = 0.0
+        error_agregado: Optional[str] = None
+        for productor in prods_etapa:
+            decl = productor.declaracion
+            contextos_autorizados: dict[str, dict[str, Any]] = {}
+            insumos = decl.insumos or ()
+            for eid, ctx in contextos_por_evidencia.items():
+                if not insumos:
+                    contextos_autorizados[eid] = dict(ctx)
+                    continue
+                contextos_autorizados[eid] = {
+                    k: ctx[k] for k in insumos if k in ctx
+                }
+            t0 = time.perf_counter()
+            resultado = _ejecutar_productor_con_timeout(
+                productor, contextos_autorizados
+            )
+            duracion_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+            max_latencia = max(max_latencia, duracion_ms)
+
+            cat_fallo = resultado.get("categoria_fallo")
+            if cat_fallo is None:
+                # Éxito: extender mediciones, embeddings, artefactos.
+                meds_ev = resultado.get("mediciones_por_evidencia") or {}
+                for eid, mediciones in meds_ev.items():
+                    if eid not in mediciones_por_evidencia:
+                        mediciones_por_evidencia[eid] = []
+                    mediciones_por_evidencia[eid].extend(list(mediciones or []))
+                embeddings.extend(resultado.get("embeddings", []) or [])
+                artefactos.extend(resultado.get("artefactos", []) or [])
+                local_metricas = resultado.get("metricas", {}) or {}
+                for k, v in local_metricas.items():
+                    metricas_etapa.setdefault(k, v)
+                traz_etapa.append({
+                    "productor_id": decl.productor_id,
+                    "modelo_id": decl.modelo_id,
+                    "categoria_fallo": None,
+                    "duracion_ms": duracion_ms,
+                    "intento": intento,
+                })
+            else:
+                # Fallo: materializar señales esperadas, medir duracion_ms
+                # ya tomada; categoría según tipo de fallo.
+                motivo = resultado.get("_motivo_senal", "error_modelo")
+                meds_material, lista_senales = _materializar_senales_fallidas(
+                    decl, motivo, contextos_por_evidencia
+                )
+                for eid, mediciones in meds_material.items():
+                    if eid not in mediciones_por_evidencia:
+                        mediciones_por_evidencia[eid] = []
+                    mediciones_por_evidencia[eid].extend(mediciones)
+                for senal in lista_senales:
+                    if senal not in senales_fallidas_etapa:
+                        senales_fallidas_etapa.append(senal)
+                if cat_fallo not in CATEGORIAS_FALLO:
+                    cat_fallo = "fallo_productor"
+                traz_etapa.append({
+                    "productor_id": decl.productor_id,
+                    "modelo_id": decl.modelo_id,
+                    "categoria_fallo": cat_fallo,
+                    "duracion_ms": duracion_ms,
+                    "intento": intento,
+                })
+                if cat_fallo == "fallo_productor" and error_agregado is None:
+                    error_agregado = resultado.get("_error") or "fallo_productor"
+                if cat_fallo == "salida_invalida" and error_agregado is None:
+                    error_agregado = "salida_invalida"
+                if cat_fallo == "timeout" and error_agregado is None:
+                    error_agregado = "timeout_producto"
+
+        metricas_etapa.setdefault("latencia_modelo_ms", round(max_latencia, 2))
+        for k, v in ({"productores_ejecutados": len(traz_etapa)}.items()):
+            metricas_etapa.setdefault(k, v)
+        fin = _ahora_iso()
+        estado = "fallido" if senales_fallidas_etapa else "ok"
+        registros.append(
+            construir_registro_etapa(
+                etapa, orden, estado,
+                iniciado_en=inicio, finalizado_en=fin,
+                error=error_agregado,
+                metricas=metricas_etapa,
+                senales_omitidas=[],
+                senales_fallidas=senales_fallidas_etapa,
+                trazabilidad=traz_etapa,
+            )
+        )
+    return registros, mediciones_por_evidencia, embeddings, artefactos
+
+
+def construir_resultado(
+    perfil: Any,
+    evidencias_calc: list[dict[str, Any]],
+    etapas: list[dict[str, Any]],
+    *,
+    origen_dato: str = "simulado",
+    embeddings: Optional[list[dict[str, Any]]] = None,
+    artefactos: Optional[list[dict[str, Any]]] = None,
+) -> dict[str, Any]:
+    """Construye y valida el resultado canónico desde datos ya preparados.
+
+    `embeddings` y `artefactos` ya no son hardcoded `[]`: se reciben del
+    pipeline y se adjuntan al resultado. Si vienen vacíos o no se pasan, se
+    omiten del dict conservando los defaults del schema (arrays `[]`).
+    """
+    if origen_dato not in ("real", "simulado"):
+        raise ResultadoInvalido("origen_dato: real|simulado")
+    ag = agregar(evidencias_calc, perfil)
+    resultado = {
+        "version": 1,
+        "perfil_id": perfil.perfil_id,
+        "origen_dato": origen_dato,
+        "evidencias": evidencias_calc,
+        "agregacion": {
+            "metodo": ag["metodo"],
+            "promedio": ag["promedio"],
+            "divergencia": ag["divergencia"],
+            "revision_sugerida": ag["revision_sugerida"],
+            "evidencia_determinante_id": ag["evidencia_determinante_id"],
+        },
+        "score": ag["score"],
+        "score_bruto": ag["score_bruto"],
+        "decision_umbral": banda_score(ag["score"], perfil.umbral_bajo, perfil.umbral_alto),
+        "revision_sugerida": ag["revision_sugerida"],
+        "evidencia_determinante_id": ag["evidencia_determinante_id"],
+        "probabilidad_plagio": ag["probabilidad_plagio"],
+        "probabilidad_fraude": None if not perfil.calibrado else None,
+        "etapas": etapas,
+        "embeddings": list(embeddings or []),
+        "artefactos": list(artefactos or []),
+    }
+    validar_forma_resultado(resultado)
+    return resultado
+
+
+def componer_corrida(
+    perfil: Any,
+    mediciones_por_evidencia: dict[str, list[dict[str, Any]]] | None = None,
+    productores: Optional[dict[str, list[ProductorEjecutor]]] = None,
+    contextos_por_evidencia: Optional[dict[str, dict[str, Any]]] = None,
+    *,
+    intento: int = 1,
+    origen_dato: str = "simulado",
+    valores_para_compuertas: Optional[dict[str, float]] = None,
+    ejecutores: Optional[dict[str, Callable[[], dict[str, Any]]]] = None,
+) -> dict[str, Any] | OutcomeCorrida:
+    """API pública productiva para componer una corrida.
+
+    Modos:
+      - ejecutores legado: callable que retorna {"metricas", "senales_omitidas"}.
+        Útil para tests viejos. Las mediciones siguen llegando como parámetro.
+      - productores multi-productor: reciben contextos_por_evidencia y 
+        producen mediciones por evidencia; las mediciones se ignoran si llegan
+        en este modo (el runtime es la fuente). embeddings y artefactos se
+        adjuntan al resultado final sin hardcodear.
+
+    En éxito devuelve el resultado canónico. Ante un fallo bloqueante devuelve
+    un outcome estructurado sin score ni agregación parcial.
+    """
+    from .perfil import cargar_perfil
+
+    perfil = cargar_perfil(perfil) if isinstance(perfil, dict) else perfil
+    if perfil is None:
+        raise ResultadoInvalido("perfil ausente")
+
+    productores = productores or {}
+    ejecutores = ejecutores or {}
+
+    # Detectar modo: `productores` es multi-productor si los valores son
+    # listas (de ProductorEjecutor). `ejecutores` legacy son dict[str, callable].
+    def _es_multi_productor(d: dict) -> bool:
+        if not d:
+            return False
+        v0 = next(iter(d.values()))
+        return isinstance(v0, list)
+
+    def _es_legacy(d: dict) -> bool:
+        if not d:
+            return False
+        return not _es_multi_productor(d)
+
+    if _es_legacy(productores) or _es_legacy(ejecutores):
+        legacy_dict = productores if _es_legacy(productores) else ejecutores
+        if not mediciones_por_evidencia:
+            raise ResultadoInvalido(
+                "componer_corrida: modo ejecutores sin mediciones"
+            )
+        try:
+            etapas_legado = ejecutar_pipeline(
+                perfil, legacy_dict, None,
+                valores_para_compuertas=valores_para_compuertas,
+            )
+            if isinstance(etapas_legado, tuple):
+                etapas_legado = etapas_legado[0]
+            calculadas = [
+                calcular_evidencia(eid, meds, perfil)
+                for eid, meds in mediciones_por_evidencia.items()
+            ]
+            return construir_resultado(
+                perfil, calculadas, etapas_legado, origen_dato=origen_dato,
+            )
+        except CorridaIncompleta as exc:
+            return OutcomeCorrida.incompleta(ErrorCorrida(**exc.to_dict()))
+
+    # Modo productores: la fuente de mediciones es el pipeline.
+    contextos_por_evidencia = contextos_por_evidencia or {}
+    try:
+        etapas, mediciones_pipeline, embeddings, artefactos = ejecutar_pipeline(
+            perfil, productores, contextos_por_evidencia,
+            intento=intento, valores_para_compuertas=valores_para_compuertas,
+        )
+        if isinstance(etapas, list) and not isinstance(
+            etapas_legado if False else None, tuple
+        ) and (
+            not mediciones_pipeline and mediciones_por_evidencia is not None
+        ):
+            mediciones_pipeline = {
+                eid: list(meds) for eid, meds in mediciones_por_evidencia.items()
+            }
+        if not mediciones_pipeline:
+            raise ResultadoInvalido(
+                "componer_corrida: sin mediciones (productores no emitieron y "
+                "no se pasaron mediciones explícitas)"
+            )
+        calculadas = [
+            calcular_evidencia(eid, meds, perfil)
+            for eid, meds in mediciones_pipeline.items()
+        ]
+        return construir_resultado(
+            perfil, calculadas, etapas,
+            origen_dato=origen_dato,
+            embeddings=embeddings, artefactos=artefactos,
+        )
+    except CorridaIncompleta as exc:
+        return OutcomeCorrida.incompleta(ErrorCorrida(**exc.to_dict()))
+
+
+def _ejecutar_pipeline_legado(
+    perfil: Any,
+    ejecutores: dict[str, Callable[[], dict[str, Any]]],
+    valores_para_compuertas: Optional[dict[str, float]],
+) -> list[dict[str, Any]]:
+    """Camino legacy (executores = dict[etapa, callable]).
+
+    Se conserva para tests viejos (`test_frontera_contractual.py` y
+    `test_senales_integridad.py`) que pasan ejecutores lambda. Genera registros
+    de etapa con `senales_fallidas=[]` y `trazabilidad=[]` (sin productores
+    explícitos) — el contrato sólo exige que los campos existan.
     """
     valores = dict(valores_para_compuertas or {})
     registros: list[dict[str, Any]] = []
@@ -161,7 +666,7 @@ def ejecutar_pipeline(
         t0 = time.perf_counter()
         try:
             producido = ejecutor() or {}
-        except Exception as exc:  # noqa: BLE001 — el fallo se traza, no se propaga
+        except Exception as exc:  # noqa: BLE001
             fin = _ahora_iso()
             latencia = round((time.perf_counter() - t0) * 1000.0, 2)
             registros.append(
@@ -187,72 +692,3 @@ def ejecutar_pipeline(
             )
         )
     return registros
-
-
-def construir_resultado(
-    perfil: Any,
-    evidencias_calc: list[dict[str, Any]],
-    etapas: list[dict[str, Any]],
-    *,
-    origen_dato: str = "simulado",
-) -> dict[str, Any]:
-    """Construye y valida el resultado canónico desde datos ya preparados."""
-    if origen_dato not in ("real", "simulado"):
-        raise ResultadoInvalido("origen_dato: real|simulado")
-    ag = agregar(evidencias_calc, perfil)
-    resultado = {
-        "version": 1,
-        "perfil_id": perfil.perfil_id,
-        "origen_dato": origen_dato,
-        "evidencias": evidencias_calc,
-        "agregacion": {
-            "metodo": ag["metodo"],
-            "promedio": ag["promedio"],
-            "divergencia": ag["divergencia"],
-            "revision_sugerida": ag["revision_sugerida"],
-            "evidencia_determinante_id": ag["evidencia_determinante_id"],
-        },
-        "score": ag["score"],
-        "score_bruto": ag["score_bruto"],
-        "decision_umbral": banda_score(ag["score"], perfil.umbral_bajo, perfil.umbral_alto),
-        "revision_sugerida": ag["revision_sugerida"],
-        "evidencia_determinante_id": ag["evidencia_determinante_id"],
-        "probabilidad_plagio": ag["probabilidad_plagio"],
-        "probabilidad_fraude": None if not perfil.calibrado else None,
-        "etapas": etapas,
-        "embeddings": [],
-        "artefactos": [],
-    }
-    validar_forma_resultado(resultado)
-    return resultado
-
-
-def componer_corrida(
-    perfil: Any,
-    mediciones_por_evidencia: dict[str, list[dict[str, Any]]],
-    ejecutores: dict[str, Callable[[], dict[str, Any]]],
-    valores_para_compuertas: Optional[dict[str, float]] = None,
-    *,
-    origen_dato: str = "simulado",
-) -> dict[str, Any] | OutcomeCorrida:
-    """API pública productiva para componer una corrida preparada.
-
-    En éxito devuelve el resultado canónico. Ante un fallo bloqueante devuelve
-    un outcome estructurado sin score ni agregación parcial.
-    """
-    from .perfil import cargar_perfil
-
-    perfil = cargar_perfil(perfil) if isinstance(perfil, dict) else perfil
-    if perfil is None:
-        raise ResultadoInvalido("perfil ausente")
-    try:
-        etapas = ejecutar_pipeline(perfil, ejecutores, valores_para_compuertas)
-        calculadas = [
-            calcular_evidencia(evidencia_id, mediciones, perfil)
-            for evidencia_id, mediciones in mediciones_por_evidencia.items()
-        ]
-        return construir_resultado(
-            perfil, calculadas, etapas, origen_dato=origen_dato
-        )
-    except CorridaIncompleta as exc:
-        return OutcomeCorrida.incompleta(ErrorCorrida(**exc.to_dict()))

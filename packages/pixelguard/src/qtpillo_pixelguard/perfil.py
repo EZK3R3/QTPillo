@@ -1,8 +1,8 @@
 """Interpretación en memoria del perfil fijado; sin consultar el perfil vigente ni PostgreSQL.
 
 El perfil es la única fuente de configuración de la corrida: pipeline, pesos de
-dos niveles, umbrales/normalización, bandas, regla de agregación y modelos por
-etapa. Ausente, inválido o inconsistente → error contractual, sin defaults
+dos niveles, umbrales/normalización, bandas, regla de agregación y productores
+por etapa. Ausente, inválido o inconsistente → error contractual, sin defaults
 ocultos y sin emitir resultado de negocio válido.
 """
 
@@ -11,15 +11,18 @@ from __future__ import annotations
 from typing import Any
 import math
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, computed_field, field_validator
 
 from .contratos import (
+    ETAPAS_VALIDAS,
     FAMILIAS_VALIDAS,
     METODO_AGREGACION,
     VERSION_RESULTADO,
     PerfilAusente,
     PerfilInvalido,
+    ProductorDeclaracion,
     validar_clave_senal,
+    validar_propiedad_senales,
     validar_uuid,
 )
 
@@ -43,10 +46,26 @@ class PerfilEjecucion(BaseModel):
     metodo_agregacion: str
     divergencia_max_puntos: float
     confianza_minima_veto: float
-    modelos_por_etapa: dict[str, str]
+    productores_por_etapa: dict[str, tuple[ProductorDeclaracion, ...]]
     calibrado: bool
     near_dup_umbral: float
     phash_hamming_max: int
+
+    @computed_field  # type: ignore[misc]
+    @property
+    def modelos_por_etapa(self) -> dict[str, str]:
+        """Backward compat: primer `modelo_id` por etapa (escalar str).
+
+        `analisis.py:326-327` consume `perfil.modelos_por_etapa.get("redaccion")`
+        esperando un escalar. El campo real es `productores_por_etapa` (tupla
+        de declaraciones); este computed_field expone un solo `modelo_id` por
+        etapa para los callers que aún lo esperan escalar.
+        """
+        return {
+            etapa: prods[0].modelo_id
+            for etapa, prods in self.productores_por_etapa.items()
+            if prods
+        }
 
     @field_validator("umbrales")
     @classmethod
@@ -385,25 +404,140 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
     # Modelos por etapa: forma real de `perfil_por_id` es `modelos` (array de
     # {etapa, modelo_id, ...}); también se acepta `modelos_por_etapa` (dict).
     # Ambas son explícitas: ninguna tiene default oculto.
-    modelos: dict[str, str]
+    #
+    # Nuevo contrato: cada elemento se convierte en `ProductorDeclaracion` con
+    # identidad propia (`productor_id`), y se acumula en `productores_por_etapa`
+    # permitiendo múltiples productores por etapa. Una señal pertenece a un
+    # único productor: la colisión sin regla de combinación se rechaza en
+    # `validar_propiedad_senales` (PerfilInvalido).
+    _FAMILIAS_POR_ETAPA: dict[str, tuple[str, ...]] = {
+        "integridad": ("metadatos", "hash_cliente"),
+        "exif_gps": ("gps_hora", "metadatos"),
+        "contexto": ("contexto",),
+        "duplicados": ("duplicado",),
+        "recaptura": ("recaptura",),
+        "ia_generada": ("ia_generada",),
+        "splicing": ("splicing",),
+        "redaccion": ("captura",),
+        "deteccion": ("recaptura",),
+        "ocr_placa": ("captura",),
+        "runt": ("metadatos",),
+        "motor_reglas": ("contexto",),
+        "clasificacion_vlm": ("ia_generada",),
+        "embeddings": ("duplicado",),
+        "miniatura": ("captura",),
+        "score": (),
+    }
+
+    productores_por_etapa_dict: dict[str, list[ProductorDeclaracion]] = {}
+
+    def _senales_para_etapa(etapa: str, umbrales_map: dict[str, dict[str, Any]]) -> tuple[str, ...]:
+        familias = _FAMILIAS_POR_ETAPA.get(etapa, ())
+        return tuple(
+            c for c, cfg in umbrales_map.items() if cfg.get("familia") in familias
+        )
+
     if "modelos_por_etapa" in fijado and fijado.get("modelos_por_etapa") is not None:
         bruto_modelos = fijado.get("modelos_por_etapa")
         if not isinstance(bruto_modelos, dict):
             raise PerfilInvalido("perfil.modelos_por_etapa: debe ser objeto")
-        modelos = dict(bruto_modelos)
+        for etapa, modelo_id in bruto_modelos.items():
+            if etapa not in ETAPAS_VALIDAS:
+                raise PerfilInvalido(
+                    f"perfil.modelos_por_etapa: etapa {etapa!r} desconocida"
+                )
+            if not isinstance(modelo_id, str):
+                raise PerfilInvalido(
+                    f"perfil.modelos_por_etapa[{etapa}]: modelo_id debe ser string"
+                )
+            productores_por_etapa_dict.setdefault(etapa, []).append(
+                ProductorDeclaracion(
+                    productor_id=f"{etapa}_{modelo_id}",
+                    modelo_id=modelo_id,
+                    senales_esperadas=_senales_para_etapa(etapa, umbrales),
+                    timeout_ms=None,
+                    insumos=(),
+                )
+            )
     elif "modelos" in fijado and fijado.get("modelos") is not None:
         bruto_lista = fijado.get("modelos")
         if not isinstance(bruto_lista, list):
             raise PerfilInvalido("perfil.modelos: debe ser array de {etapa, modelo_id}")
-        modelos = {}
-        for item in bruto_lista:
-            if not isinstance(item, dict) or "etapa" not in item or "modelo_id" not in item:
-                raise PerfilInvalido("perfil.modelos: cada item exige etapa y modelo_id")
-            modelos[str(item["etapa"])] = str(item["modelo_id"])
-    else:
-        raise PerfilInvalido(
-            "perfil: faltan modelos explícitos (modelos_por_etapa o modelos)"
+        for index, item in enumerate(bruto_lista):
+            if not isinstance(item, dict):
+                raise PerfilInvalido(f"perfil.modelos[{index}]: debe ser objeto")
+            etapa = item.get("etapa")
+            modelo_id = item.get("modelo_id")
+            if not isinstance(etapa, str) or etapa not in ETAPAS_VALIDAS:
+                raise PerfilInvalido(
+                    f"perfil.modelos[{index}].etapa: debe ser etapa válida"
+                )
+            if not isinstance(modelo_id, str):
+                raise PerfilInvalido(
+                    f"perfil.modelos[{index}].modelo_id: debe ser string"
+                )
+            productor_id = item.get("productor_id") or f"{etapa}_{modelo_id}_{index}"
+            if not isinstance(productor_id, str) or not productor_id.strip():
+                raise PerfilInvalido(
+                    f"perfil.modelos[{index}].productor_id: string no vacío"
+                )
+            senales_raw = item.get("senales_esperadas")
+            if senales_raw is None:
+                senales = _senales_para_etapa(etapa, umbrales)
+            elif isinstance(senales_raw, (list, tuple)):
+                senales = tuple(str(s) for s in senales_raw)
+            else:
+                raise PerfilInvalido(
+                    f"perfil.modelos[{index}].senales_esperadas: lista o tupla"
+                )
+            timeout_raw = item.get("timeout_ms")
+            if timeout_raw is not None and not isinstance(timeout_raw, int):
+                raise PerfilInvalido(
+                    f"perfil.modelos[{index}].timeout_ms: entero o null"
+                )
+            insumos_raw = item.get("insumos", ()) or ()
+            if not isinstance(insumos_raw, (list, tuple)):
+                raise PerfilInvalido(
+                    f"perfil.modelos[{index}].insumos: lista o tupla"
+                )
+            productores_por_etapa_dict.setdefault(etapa, []).append(
+                ProductorDeclaracion(
+                    productor_id=productor_id,
+                    modelo_id=modelo_id,
+                    senales_esperadas=senales,
+                    timeout_ms=timeout_raw,
+                    insumos=tuple(str(i) for i in insumos_raw),
+                )
+            )
+    # Si no se declaró nada, `productores_por_etapa_dict == {}` (aceptado;
+    # el chequeo contra el pipeline se hace abajo y rechaza las etapas
+    # con señales esperadas en umbrales pero sin productor).
+
+    # Validar propiedad de señales entre productores de la misma etapa.
+    if productores_por_etapa_dict:
+        validar_propiedad_senales(
+            {
+                etapa: list(prods)
+                for etapa, prods in productores_por_etapa_dict.items()
+            }
         )
+
+    # Etapas del pipeline con señales esperadas deben tener productor.
+    senales_por_etapa_pipeline: dict[str, set[str]] = {
+        etapa_pl: set(_senales_para_etapa(etapa_pl, umbrales))
+        for etapa_pl in etapas
+    }
+    for etapa_pl, senales in senales_por_etapa_pipeline.items():
+        if senales and etapa_pl not in productores_por_etapa_dict:
+            raise PerfilInvalido(
+                f"perfil.pipeline.etapa {etapa_pl}: sin productor declarado "
+                f"para {len(senales)} señales esperadas"
+            )
+
+    productores_por_etapa = {
+        etapa: tuple(prods)
+        for etapa, prods in productores_por_etapa_dict.items()
+    }
 
     if "calibrado" not in fijado:
         raise PerfilInvalido("perfil: falta calibrado explícito")
@@ -450,7 +584,7 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
         metodo_agregacion=metodo,
         divergencia_max_puntos=div_max,
         confianza_minima_veto=conf_min,
-        modelos_por_etapa=dict(modelos),
+        productores_por_etapa=productores_por_etapa,
         calibrado=calibrado,
         near_dup_umbral=near_dup,
         phash_hamming_max=phash_max,
