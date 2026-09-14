@@ -205,8 +205,8 @@ select has_function('antifraude', f, 'funcion antifraude.' || f || ' existe')
 select hasnt_function('public', 'encolar_reporte', 'no queda ninguna funcion de encolado externo');
 select is(
   (select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname in ('public','antifraude')), 91,
-  'hay exactamente 91 funciones entre public y antifraude');
+    where n.nspname in ('public','antifraude')), 92,
+  'hay exactamente 92 funciones entre public y antifraude');
 select has_function('public', 'evidencias_emitir_verificada', 'funcion evidencias_emitir_verificada existe');
 
 -- crear_reporte tiene 14 parametros: las tres entradas del detector son parte de la firma.

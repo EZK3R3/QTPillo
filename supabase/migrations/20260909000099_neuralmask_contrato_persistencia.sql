@@ -52,6 +52,9 @@ declare
   v_actor     public.actor_tipo;
   v_permitido boolean := false;
   v_motivo    text;
+  -- En SECURITY DEFINER current_user es el OWNER; v_rol_conexion detecta el rol
+  -- efectivo del caller (set role / sesion inicial = session_user).
+  v_rol_conexion text := coalesce(nullif(current_setting('role', true), 'none'), session_user);
 begin
   select * into e from public.evidencias x where x.id = p_evidencia_id;
   if not found then
@@ -62,13 +65,16 @@ begin
 
   -- Rama ORIGINAL: acceso excepcional solo-A con motivo codificado.
   if e.tipo = 'original' then
-    if current_user = 'qtpillo_worker' then
+    if v_rol_conexion = 'qtpillo_worker' then
       v_permitido := true;
       v_actor := 'ia';
     elsif v_rol = 'administrador'
       and p_motivo in ('peritaje_judicial','auditoria_custodia','investigacion_fraude') then
       v_permitido := true;
       v_actor := 'administrador';
+      -- motivo_codigo pasa (igualdad exacta, nunca like); 'motivo' en claro NUNCA
+      -- entra a la cadena (§5.3/INC-05). Solo se setea en la rama admin.
+      v_motivo := p_motivo;
     elsif v_rol = 'administrador' then
       raise exception 'motivo_no_codificado: el acceso al original exige motivo en '
         '(peritaje_judicial, auditoria_custodia, investigacion_fraude)';
@@ -80,22 +86,35 @@ begin
       raise exception 'acceso_denegado: no autorizado a la evidencia %', p_evidencia_id;
     end if;
 
-    v_motivo := p_motivo;
-    -- motivo_codigo pasa (igualdad exacta, nunca like); 'motivo' en claro NUNCA
-    -- entra a la cadena (§5.3/INC-05). Texto libre, si existe, solo va a
-    -- auditoria_log.detalle.motivo_detalle (<=200), nunca aqui.
-    perform public.emitir_custodia(
-      e.reporte_id, 'evidencia_accedida', v_actor, v_uid, 'evidencia', e.id,
-      jsonb_build_object('evidencia_id', e.id::text,
-                         'tipo', e.tipo::text,
-                         'motivo_codigo', left(v_motivo, 40)));
+    -- Worker (lectura interna del pipeline): su acceso NO es humano, el evento
+    -- sale sin motivo_codigo en cadena y sin detalle en auditoria_log, igual que
+    -- las derivadas. Admin (acceso humano): motivo_codigo SI va a la cadena y
+    -- a auditoria_log.detalle.
+    if v_actor = 'ia' then
+      perform public.emitir_custodia(
+        e.reporte_id, 'evidencia_accedida', v_actor, v_uid, 'evidencia', e.id,
+        jsonb_build_object('evidencia_id', e.id::text,
+                           'tipo', e.tipo::text));
 
-    insert into public.auditoria_log
-      (actor_tipo, actor_id, rol, accion, objeto_tipo, objeto_id, reporte_id,
-       resultado, detalle)
-    values (v_actor, v_uid, v_rol::text, 'evidencia.url_firmada', 'evidencia', e.id,
-            e.reporte_id, 'ok',
-            jsonb_build_object('motivo_codigo', left(v_motivo, 40)));
+      insert into public.auditoria_log
+        (actor_tipo, actor_id, rol, accion, objeto_tipo, objeto_id, reporte_id,
+         resultado)
+      values (v_actor, v_uid, v_rol::text, 'evidencia.url_firmada', 'evidencia', e.id,
+              e.reporte_id, 'ok');
+    else
+      perform public.emitir_custodia(
+        e.reporte_id, 'evidencia_accedida', v_actor, v_uid, 'evidencia', e.id,
+        jsonb_build_object('evidencia_id', e.id::text,
+                           'tipo', e.tipo::text,
+                           'motivo_codigo', left(v_motivo, 40)));
+
+      insert into public.auditoria_log
+        (actor_tipo, actor_id, rol, accion, objeto_tipo, objeto_id, reporte_id,
+         resultado, detalle)
+      values (v_actor, v_uid, v_rol::text, 'evidencia.url_firmada', 'evidencia', e.id,
+              e.reporte_id, 'ok',
+              jsonb_build_object('motivo_codigo', left(v_motivo, 40)));
+    end if;
 
     bucket       := e.bucket;
     ruta_storage := e.ruta_storage;
@@ -112,7 +131,7 @@ begin
     v_permitido := true;
     v_actor := case v_rol when 'administrador' then 'administrador'::public.actor_tipo
                           else 'validador'::public.actor_tipo end;
-  elsif current_user = 'qtpillo_worker' then
+  elsif v_rol_conexion = 'qtpillo_worker' then
     v_permitido := true;
     v_actor := 'ia';
   end if;
@@ -145,8 +164,9 @@ comment on function public.registrar_acceso_evidencia(uuid, text) is
   'NO lleva motivo_codigo. TTL 60s originales / 300s derivadas. Texto libre solo en '
   'auditoria_log.detalle.motivo_detalle (<=200), nunca en custodia (clave motivo '
   'prohibida por §5.3/INC-05). Validador pierde el acceso a originales por este '
-  'camino (cambia el vigente). Worker sin cambios; el read interno del pipeline por '
-  'service_role NO usa este camino.';
+  'camino (cambia el vigente). Worker usa v_rol_conexion para detectar el rol '
+  'efectivo en SECURITY DEFINER; su lectura interna no incluye motivo_codigo en '
+  'cadena (no es acceso humano).';
 
 revoke execute on function public.registrar_acceso_evidencia(uuid, text) from public;
 grant  execute on function public.registrar_acceso_evidencia(uuid, text)

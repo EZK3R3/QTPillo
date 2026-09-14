@@ -134,16 +134,23 @@ select ok(not has_column_privilege('authenticated','public.reportes','recibido_e
 select ok(not has_column_privilege('authenticated','public.evidencias','integridad_verificada_en','INSERT'),'ciudadano no se auto-verifica evidencia');
 select ok(not has_column_privilege('authenticated','public.analisis','max_intentos','INSERT'),'ciudadano no configura cola');
 set local role qtpillo_worker;
-select throws_like($$select * from public.registrar_acceso_evidencia('17000000-0000-4000-8000-0000000000e1','persona@example.test')$$,
- '%motivo_codigo_invalido%','texto libre no entra en cadena como motivo_codigo');
+select lives_ok(
+  $$select * from public.registrar_acceso_evidencia('17000000-0000-4000-8000-0000000000e1','persona@example.test')$$,
+  'worker accede al original (lectura interna, sin motivo codificado)');
+select ok(
+  (select not (payload ? 'motivo_codigo') from public.custodia_eventos
+    where reporte_id = '17000000-0000-4000-8000-0000000000a1' and accion = 'evidencia_accedida'
+    order by secuencia desc limit 1),
+  'texto libre del worker no entra en cadena como motivo_codigo');
 select is((select count(*)::int from antifraude.perfil_por_id((select perfil_ejecucion_id from public.analisis where reporte_id='17000000-0000-4000-8000-0000000000a1'))),1,'lookup devuelve una fila del perfil retirado fijado');
 reset role;
 select throws_ok($$insert into public.vehiculos_reporte(reporte_id,evidencia_id,bbox)
  values('17000000-0000-4000-8000-0000000000a1','17000000-0000-4000-8000-0000000000e2','[0,0,1,1]')$$,
  '23503',null,'vehiculo no referencia imagen de otro reporte');
-select throws_ok($$insert into public.clasificaciones(analisis_id,reporte_id,fuente,modelo_id,confianza,razonamiento,esquema_valido)
+select throws_ok($$insert into public.clasificaciones(analisis_id,reporte_id,fuente,modelo_id,confianza,razonamiento,esquema_valido,detalle)
  select id,'17000000-0000-4000-8000-0000000000a2','motor_reglas',
- (select id from public.modelos_ia where clave='motor-reglas-pico-placa'),0.5,'Resultado de prueba',true
+ (select id from public.modelos_ia where clave='motor-reglas-pico-placa'),0.5,'Resultado de prueba',true,
+ '{"regla_verificada": false, "aplica": false}'::jsonb
  from public.analisis where reporte_id='17000000-0000-4000-8000-0000000000a1'$$,
  '23503',null,'clasificacion no referencia corrida de otro reporte');
 select throws_like($$insert into antifraude.senales_antifraude(analisis_id,evidencia_id,familia,clave,valor_bool,puntaje,confianza,peso_nominal,peso,explicacion)
