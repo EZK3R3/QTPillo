@@ -5,10 +5,12 @@
 -- ciudadano no ve nada; validador, worker y qtpillo_api ven la cadena completa y
 -- verificar_cadena() y verificar_expediente() siguen íntegros sobre ella;
 -- configuraciones, perfiles_ejecucion, perfil_modelos y perfil_vigente() solo para
--- validador, administrador y worker, con limites_captura() abierta; RLS habilitada y
--- lectura restringida en las cinco tablas dataset_* y EXECUTE de sus cuatro funciones
--- fuera de anon y authenticated; publicar_perfil() atómica y solo de administrador;
--- decision_final_en como fecha de Bogotá sin claves nuevas. Valida lotes 33 y 35.
+-- validador, administrador y worker, con limites_captura() abierta; RLS habilitada,
+-- lectura restringida y ninguna política de escritura sin GRANT en las cinco tablas
+-- dataset_*, y EXECUTE de sus cuatro funciones fuera de anon y authenticated;
+-- publicar_perfil() atómica y solo de administrador; decision_final_en como fecha de
+-- Bogotá sin claves nuevas. Cubre también E2 (sdd/reto1-bo-base-datos/spec).
+-- Valida lotes 33, 35 y 36.
 -- =============================================================================
 begin;
 -- Preparacion exclusiva de pruebas: postgres alojado no es superusuario.
@@ -310,22 +312,23 @@ select ok(has_function_privilege('qtpillo_api', 'public.dataset_estado_corpus(uu
       and not has_function_privilege('qtpillo_api', 'public.dataset_activar_version(uuid)', 'EXECUTE'),
   'qtpillo_api solo consulta estado y hash');
 
+-- E2: lectura de validacion y worker; la escritura de versiones es de funciones, y
+-- ninguna politica queda sin el GRANT que la haria efectiva.
 select policies_are('public', 'dataset_versiones',
-  array['dataset_versiones_select_backoffice','dataset_versiones_select_worker',
-        'dataset_versiones_admin_write','dataset_versiones_insert_worker'],
-  'dataset_versiones: sin lectura abierta a authenticated');
+  array['dataset_versiones_select_backoffice','dataset_versiones_select_worker'],
+  'dataset_versiones: lectura de validacion y worker; se escribe solo por funciones');
 select policies_are('public', 'dataset_distribucion',
   array['dataset_distribucion_select_backoffice','dataset_distribucion_select_worker',
-        'dataset_distribucion_admin_write','dataset_distribucion_worker_write'],
-  'dataset_distribucion: sin lectura abierta a authenticated');
+        'dataset_distribucion_worker_write'],
+  'dataset_distribucion: lectura de validacion y worker; escribe el worker');
 select policies_are('public', 'dataset_retiros',
   array['dataset_retiros_select_backoffice','dataset_retiros_select_worker',
-        'dataset_retiros_admin_write','dataset_retiros_worker_insert'],
-  'dataset_retiros: sin lectura abierta a authenticated');
-select policies_are('public', 'dataset_proveedores_remotos', array['dataset_proveedores_admin_all'],
-  'dataset_proveedores_remotos: solo administrador');
-select policies_are('public', 'dataset_transferencias', array['dataset_transferencias_admin_all'],
-  'dataset_transferencias: solo administrador');
+        'dataset_retiros_worker_insert'],
+  'dataset_retiros: lectura de validacion y worker; inserta el worker');
+select policies_are('public', 'dataset_proveedores_remotos', array[]::name[],
+  'dataset_proveedores_remotos: sin politicas; ningun cliente la lee ni la escribe');
+select policies_are('public', 'dataset_transferencias', array[]::name[],
+  'dataset_transferencias: sin politicas; ningun cliente la lee ni la escribe');
 
 -- =============================================================================
 -- 4. A-03 · publicar_perfil(): atomica y solo de administrador

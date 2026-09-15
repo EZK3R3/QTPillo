@@ -288,6 +288,25 @@ describe('ExpedienteComponent', () => {
     expect(decision.registrar).not.toHaveBeenCalled();
   });
 
+  it('decisión previa con motivo retirado por retención: texto neutral, sin romper la lista (motivo null)', async () => {
+    const d = expediente();
+    const { porTestid, todos } = await montar({
+      ...d,
+      decisiones: [
+        { id: 'd2', accion: 'devolver', categoria: 'datos_incompletos', codigo: null, literal: null, motivo: null, creadoEn: '2026-09-14T16:00:00Z', via: 'backoffice' },
+        { id: 'd1', accion: 'rechazar', categoria: 'otro', codigo: null, literal: null, motivo: 'Motivo sintético vigente de la decisión.', creadoEn: '2026-09-14T15:30:00Z', via: 'backoffice' },
+      ],
+    });
+    const previas = todos('decision-previa');
+    expect(previas).toHaveLength(2);
+    expect(previas[0]?.querySelector('[data-testid="decision-motivo-retirado"]')?.textContent?.trim()).toBe('Motivo retirado por retención de datos');
+    expect(previas[0]?.textContent).not.toContain('null');
+    expect(previas[1]?.querySelector('[data-testid="decision-motivo-retirado"]')).toBeNull();
+    expect(previas[1]?.textContent).toContain('Motivo sintético vigente de la decisión.');
+    expect(todos('decision-motivo-retirado')).toHaveLength(1);
+    expect(porTestid('decision-motivo-retirado')?.classList.contains('nota')).toBe(true);
+  });
+
   it('si la sesión es la autora del reporte, la decisión queda bloqueada con un mensaje humano', async () => {
     const { porTestid } = await montar(expediente(true));
     expect(porTestid('aviso-reporte-propio')?.textContent).toContain('No puedes decidir sobre un reporte que tú mismo creaste.');

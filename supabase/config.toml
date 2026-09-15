@@ -152,9 +152,9 @@ max_indexes = 5
 enabled = true
 # The base URL of your website. Used as an allow-list for redirects and for constructing URLs used
 # in emails.
-site_url = "http://127.0.0.1:3000"
+site_url = "http://localhost:4200"
 # A list of *exact* URLs that auth providers are permitted to redirect to post authentication.
-additional_redirect_urls = ["https://127.0.0.1:3000", "http://localhost:4200"]
+additional_redirect_urls = ["http://localhost:4200", "http://localhost:4200/**"]
 # How long tokens are valid for, in seconds. Defaults to 3600 (1 hour), maximum 604,800 (1 week).
 jwt_expiry = 3600
 # JWT issuer URL. If not set, defaults to the local API URL (http://127.0.0.1:<port>/auth/v1).
@@ -231,6 +231,16 @@ otp_expiry = 3600
 # [auth.email.template.invite]
 # subject = "You have been invited"
 # content_path = "./supabase/templates/invite.html"
+
+# Enlace mágico y código de 6 dígitos para entrar (DA-18).
+[auth.email.template.magic_link]
+subject = "Tu enlace y codigo para entrar a QTPillo"
+content_path = "./supabase/templates/enlace_magico.html"
+
+# Vinculación del correo a la sesión anónima y cambio de correo (DA-18).
+[auth.email.template.email_change]
+subject = "Confirma tu correo en QTPillo"
+content_path = "./supabase/templates/cambio_correo.html"
 
 # Uncomment to customize notification email template
 # [auth.email.notification.password_changed]

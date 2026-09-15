@@ -26,12 +26,30 @@ pnpm verify
 
 ```bash
 supabase start          # levanta Postgres 17, Auth, Storage, Realtime; imprime URL y claves locales
-pnpm db:reset           # aplica las 36 migraciones + seed.sql desde cero
+pnpm db:reset           # aplica las 48 migraciones + seed.sql desde cero
 pnpm db:test            # pruebas pgTAP de supabase/tests/
 pnpm db:types           # tipos TS de los esquemas public y antifraude -> packages/contracts/generated/database.types.ts
 ```
 
-Esperado tras `db:reset`, según el inventario del arnés con las 36 migraciones (no contado con un `db:reset` real): 54 tablas (45 en `public`, 9 en `antifraude`) y 0 sin RLS, 37 enums, 97 funciones, 206 políticas, 10 vistas, 4 jobs en `cron.job`, un perfil de ejecución vigente (`perfil-2026-09-v1`) y un reporte de demostración. `db:test` en verde. El diff de `database.types.ts` se commitea junto con la migración que lo produjo.
+Esperado tras `db:reset`, según la huella del catálogo del arnés con las 48 migraciones (no contado con un `db:reset` real): 56 tablas (47 en `public`, 9 en `antifraude`) y 0 sin RLS, 38 enums, 129 funciones, 234 políticas en `public` y `antifraude` más 3 en `storage.objects`, 87 triggers, 10 vistas, los roles `qtpillo_worker`, `qtpillo_api` y `qtpillo_simulador` con LOGIN y sin `BYPASSRLS`, 4 jobs en `cron.job`, un perfil de ejecución vigente (`perfil-2026-09-v1`) y un reporte de demostración. `db:test` en verde. El diff de `database.types.ts` se commitea junto con la migración que lo produjo.
+
+### 1.1 Auth local: redirecciones y plantillas de correo
+
+`supabase/config.toml` fija la Auth local de la web (DA-18):
+
+| clave | valor | para qué |
+|---|---|---|
+| `[auth] site_url` | `http://localhost:4200` | destino por defecto de los enlaces de correo |
+| `[auth] additional_redirect_urls` | `http://localhost:4200`, `http://localhost:4200/**` | redirecciones admitidas tras entrar |
+| `[auth.email] otp_length` | `6` | código de 6 dígitos junto al enlace |
+| `[auth.email.template.magic_link]` | asunto «Tu enlace y codigo para entrar a QTPillo»; `content_path = "./supabase/templates/enlace_magico.html"` | entrar con enlace mágico o con código |
+| `[auth.email.template.email_change]` | asunto «Confirma tu correo en QTPillo»; `content_path = "./supabase/templates/cambio_correo.html"` | vincular un correo a la sesión anónima y cambiar de correo |
+
+Las dos plantillas son HTML mínimo sin recursos externos: llevan el enlace (`{{ .ConfirmationURL }}`) y el código (`{{ .Token }}`), no revelan si la cuenta existe y no incluyen datos de reportes. Auth las carga al arrancar el stack: tras editar `config.toml` o una plantilla, reiniciar con `supabase stop` y `supabase start` (verificar en Supabase). El arnés no emula el correo de Auth y no las renderiza.
+
+`db push` no lleva `config.toml` al proyecto remoto: la Auth remota se configura aparte por la Management API, leyendo antes la configuración vigente y contrastando con ella los nombres de campo. En `qtpillo-development` están aplicados `site_url = http://localhost:4200`, `uri_allow_list = http://localhost:4200,http://localhost:4200/**` y `mailer_otp_length = 6`.
+
+Las plantillas y los asuntos de correo no son configurables ahí: en el plan gratuito con el proveedor de correo por defecto, la Management API responde HTTP 400 («Email template modification is not available for free tier projects using the default email provider»), y ese rechazo alcanza también a `mailer_subjects_*`. Los correos remotos salen con la plantilla y el asunto por defecto de Supabase —solo el enlace— y el código de 6 dígitos únicamente llega al correo con un SMTP propio; las plantillas de `supabase/templates/` rigen en local a través de `config.toml`. El SMTP integrado de Supabase tiene una cuota baja y solo entrega a destinatarios del equipo del proyecto; un SMTP propio queda fuera del piloto.
 
 ## 2. Vía B: arnés sobre PostgreSQL local (sin Docker)
 
@@ -50,7 +68,32 @@ $env:PYTHON = "$((Get-Location).Path)/.venv/Scripts/python.exe"
 & 'C:/Program Files/Git/bin/bash.exe' infra/pg-harness/run.sh --tests
 ```
 
-En Linux/macOS: `PYTHON=.venv/bin/python PGPASSWORD=<contraseña> bash infra/pg-harness/run.sh --tests`. Solo se aceptan hosts loopback y bases `qtpillo_harness` o `qtpillo_harness_<sufijo>`; esas bases se recrean. Usar un PostgreSQL de desarrollo dedicado: los roles son globales al clúster y las migraciones modifican los dos roles QTPillo.
+En Linux/macOS: `PYTHON=.venv/bin/python PGPASSWORD=<contraseña> bash infra/pg-harness/run.sh --tests`. Solo se aceptan hosts loopback y bases `qtpillo_harness` o `qtpillo_harness_<sufijo>`; esas bases se recrean. Usar un PostgreSQL de desarrollo dedicado: los roles son globales al clúster y las migraciones modifican los tres roles de conexión de QTPillo. No correr dos arneses a la vez sobre el mismo clúster.
+
+### 2.1 Orden de aplicación y huella del catálogo
+
+Una misma lista de migraciones puede dejar catálogos distintos según el orden en que se aplica: `supabase db reset` aplica por nombre, y `supabase db push --include-all` aplica primero lo que el remoto ya tiene y después lo pendiente, aunque su marca de tiempo sea anterior. El arnés reproduce los dos órdenes; el detalle está en [`infra/pg-harness/README.md`](../infra/pg-harness/README.md).
+
+| variable | uso |
+|---|---|
+| `HARNESS_ORDEN` | `estandar` (por defecto, por nombre de archivo) o `remoto` (primero lo aplicado en el remoto, después lo pendiente) |
+| `HARNESS_REMOTO_ULTIMA` | última versión aplicada en el remoto (14 dígitos) |
+| `HARNESS_REMOTO_OMITIDAS` | versiones anteriores a esa que el remoto aún no tiene, separadas por espacio |
+| `HARNESS_HASTA` | última versión que se aplica, en cualquiera de los dos órdenes |
+| `HARNESS_HUELLA` | archivo donde se escribe la huella del catálogo, tras las migraciones y antes del seed |
+
+`HARNESS_REMOTO_ULTIMA` y `HARNESS_REMOTO_OMITIDAS` se toman de `supabase migration list`; si se omiten, `run.sh` usa `20260910000100` y `20260909000099`. Cuando el remoto tiene todo el historial, `HARNESS_REMOTO_OMITIDAS=` (vacía) y los dos órdenes coinciden.
+
+La huella (`infra/pg-harness/huella_catalogo.sql`) es una consulta de solo lectura, sin cuerpos de función ni datos, que lista los roles de conexión, los privilegios de esquema, las tablas y vistas con su RLS, los privilegios de tabla y columna, las políticas, las funciones (firma, SECURITY DEFINER, configuración y EXECUTE), los triggers, los enums y las tablas publicadas. Dos órdenes que dejan la misma huella dejan el mismo catálogo:
+
+```bash
+HARNESS_DB=qtpillo_harness_a HARNESS_HUELLA=<tmp>/huella_estandar.txt PGPASSWORD=… bash infra/pg-harness/run.sh
+HARNESS_DB=qtpillo_harness_b HARNESS_ORDEN=remoto HARNESS_HUELLA=<tmp>/huella_remoto.txt PGPASSWORD=… bash infra/pg-harness/run.sh
+diff <tmp>/huella_estandar.txt <tmp>/huella_remoto.txt   # vacío
+HARNESS_ORDEN=remoto PGPASSWORD=… bash infra/pg-harness/run.sh --tests
+```
+
+Las huellas se guardan fuera del repositorio. La misma consulta sirve contra el proyecto remoto (§4.1); las diferencias esperadas frente al arnés (firmas con `geography`, `geometry` o `vector` y privilegios que Supabase concede por su cuenta) están en el README.
 
 ## 3. Flujo de un cambio de esquema
 
@@ -64,7 +107,7 @@ En Linux/macOS: `PYTHON=.venv/bin/python PGPASSWORD=<contraseña> bash infra/pg-
 
 Solo la persona designada, una a la vez, y únicamente sobre el proyecto del reto.
 
-El proyecto `qtpillo-development` ya está instalado: consultar [verificación del 2026-09-10](VERIFICACION-SUPABASE-2026-09-10.md). No recrearlo ni volver a sembrarlo. Los siguientes comandos también sirven para futuras migraciones, comprobando primero el historial.
+El proyecto `qtpillo-development` ya está instalado con las 48 migraciones: la instalación inicial está en [verificación del 2026-09-10](VERIFICACION-SUPABASE-2026-09-10.md) y la evidencia de los push posteriores, con sus comandos y resultados, en [verificacion-base.md](verificacion-base.md). No recrearlo ni volver a sembrarlo. Los siguientes comandos también sirven para futuras migraciones, comprobando primero el historial.
 
 ```bash
 supabase login
@@ -83,15 +126,42 @@ Pasos operativos que no viajan en migraciones:
 | paso | cómo | por qué |
 |---|---|---|
 | Secretos en Vault | `select vault.create_secret('<service_role_key>', 'service_role_key'); select vault.create_secret('<url>', 'supabase_url');` | `ejecutar_retencion()` los lee para borrar objetos vía `pg_net`; ninguna migración contiene una credencial |
-| Contraseñas de servicios | `alter role qtpillo_worker password '<nueva>';` y `alter role qtpillo_api password '<otra>';` | el lote 25 anula contraseñas preexistentes; provisionar valores distintos y seguros DESPUÉS de aplicar migraciones |
+| Contraseñas de servicios | `alter role qtpillo_worker password '<nueva>';`, `alter role qtpillo_api password '<otra>';` y `alter role qtpillo_simulador password '<otra distinta>';` | el lote 25 anula las de `qtpillo_worker` y `qtpillo_api`, y el lote 42 la de `qtpillo_simulador` cada vez que se aplica; provisionar valores distintos y seguros DESPUÉS de aplicar migraciones |
 | Clave Ed25519 | generar el par fuera del repo; insertar solo la pública en `claves_firma`; la privada en `QTPILLO_FIRMA_PRIVADA_PATH` | rotar = insertar otra fila |
-| Comprobar `bypassrls` | `select rolname, rolbypassrls from pg_roles where rolname in ('postgres','qtpillo_worker');` | el worker debe salir `false` |
+| Comprobar `bypassrls` | `select rolname, rolbypassrls from pg_roles where rolname in ('postgres','qtpillo_worker','qtpillo_api','qtpillo_simulador');` | los tres roles de conexión deben salir `false` |
 
 `db push` no aplica `seed.sql`, y así debe ser: los catálogos normativos y el perfil de ejecución son migraciones de datos; el seed es solo demostración.
 
 En Supabase alojado, `postgres` no es superusuario ni propietario de `storage.objects`: no intentar cambiar metadatos de esa tabla administrada. Las pruebas que usan roles de servicio preparan membresía y acceso a pgTAP dentro de su propia transacción y los revierten al terminar. Si falta Docker para `supabase test db --linked`, el informe de verificación describe la ejecución equivalente mediante `psql` sobre extensiones reales.
 
 Las funciones nuevas requieren GRANT explícito: desde el lote 31 se revoca EXECUTE predeterminado global y por esquema para `PUBLIC`, `anon` y `authenticated`. Mantener ese cierre y acompañar cada RPC nuevo con su prueba de acceso permitido y denegado.
+
+### 4.1 Orden remoto, huella y pgTAP del proyecto
+
+Cuando el remoto no tiene versiones anteriores a la última que aplicó, `supabase db push` exige `--include-all` y las aplica después de las que ya tiene (DA-01). Antes del push:
+
+1. `supabase migration list` y, con su salida, `HARNESS_REMOTO_ULTIMA` y `HARNESS_REMOTO_OMITIDAS` (§2.1).
+2. Arnés con pruebas en los dos órdenes y huellas iguales. Una diferencia significa que un lote de marca anterior deja un permiso u objeto que un lote posterior ya había fijado: se corrige con una migración que fije el estado en ambos órdenes y que viaja en el mismo push (DA-02).
+3. `supabase db push --dry-run --include-all` y leer la lista de versiones; si no es la esperada, no empujar.
+
+Después del push:
+
+| comprobación | cómo |
+|---|---|
+| Historial | `supabase migration list`: local y remoto coinciden |
+| Huella | `psql -X -w -v ON_ERROR_STOP=1 -d "<conexión>" -f infra/pg-harness/huella_catalogo.sql > <tmp>/huella_remoto.txt` y `diff` contra la huella del arnés en orden remoto; la consulta abre una transacción de solo lectura y no imprime secretos |
+| pgTAP | `scripts/pgtap_remoto.sh` (tabla siguiente) |
+| Advisors | seguridad y rendimiento sin errores; las advertencias por funciones SECURITY DEFINER se justifican en [verificacion-base.md](verificacion-base.md) |
+
+`scripts/pgtap_remoto.sh` (Git Bash) corre `supabase/tests/*.sql`, o los archivos que se le pasen, contra el proyecto del reto con las extensiones reales (PostGIS, pgvector, `pg_jsonschema`), sin stubs:
+
+| aspecto | comportamiento |
+|---|---|
+| Proyecto | solo acepta el `project_ref` del reto, fijado en el script (`REF_PERMITIDO`); con otro ref se detiene |
+| Credencial | `SUPABASE_POOL` de `.env.supabase-deploy.local` o, si falta, `SUPABASE_DB_URL` de `.env.supabase-runtime.local` (archivos locales ignorados por git); exige usuario `postgres` del proyecto, host de Supabase y `sslmode` `require`, `verify-ca` o `verify-full`. La contraseña solo pasa al entorno de `psql`: nunca a argumentos ni a pantalla |
+| `--comprobar` | valida la credencial y el ref sin conectar |
+| Ejecución | `psql -X -w -v ON_ERROR_STOP=1 -A -t` por archivo; tras su primer `begin;` añade `create extension if not exists pgtap with schema extensions`, `search_path` y `statement_timeout = '60s'`; cada archivo conserva su transacción y su `rollback` |
+| Resultado | valida la salida con `infra/pg-harness/tap_check.py` (Python de `PYTHON`), imprime `ok` y `not ok` por archivo y el total, y termina con error si algún archivo falla |
 
 ## 5. Si algo falla
 
@@ -103,6 +173,9 @@ Las funciones nuevas requieren GRANT explícito: desde el lote 31 se revoca EXEC
 | Un test pgTAP falla | es información | leer la aserción: cada una dice qué garantía protege |
 | `db push` reporta divergencia | alguien empujó antes | parar; reconciliar con `migration list` |
 | `permission denied for function app_rol` | un `revoke all on all functions` posterior borró un grant | re-conceder en el lote de grants (patrón del lote 14) |
+| `limite_ingesta: se alcanzo el maximo de reportes …` en una prueba | el trigger del lote 38 cuenta los reportes del autor o de la huella en la ventana de la configuración `limites_ingesta` vigente | al inicio del archivo pgTAP, como `postgres`, cerrar la versión vigente e insertar una de prueba (`ventana_minutos` 1, máximos 1000); el `rollback` la revierte. Fuera de pruebas, `publicar_configuracion('limites_ingesta', …)` |
+| `diff` de huellas no vacío entre `estandar` y `remoto` | un lote de marca anterior cambia un permiso u objeto que otro posterior ya fijó | migración que fije el estado en ambos órdenes, en el mismo push (DA-02); repetir §2.1 |
+| `SUPABASE_PROJECT_REF no es …: se detiene.` en `pgtap_remoto.sh` | la credencial local es de otro proyecto | no forzar: corregir el archivo `.env` local con la credencial del proyecto del reto |
 
 Prohibido siempre: editar una migración aplicada; DDL/DML por el SQL Editor sobre el remoto; `db push --include-seed`; aplicar a un proyecto que no sea el del reto; poner una credencial en una migración.
 
@@ -134,7 +207,7 @@ pnpm --filter web entorno                     # regenera los environments tras e
 | `PUBLIC_API_URL` | con `PUBLIC_INGESTA_ADAPTADOR=api`: obligatoria, `https://` (o `http://localhost` / `http://127.0.0.1` en desarrollo) y su origen en `connect-src` de `apps/web/src/index.html`; con `rpc`: opcional y, si se define, `https://` |
 | `PUBLIC_POLLING_MS` | sondeo de respaldo en milisegundos (≥ 1000) |
 
-La guarda (`scripts/generar-environment.mjs`) termina con exit 1 ante nombres de secreto, `PUBLIC_SUPABASE_URL` sin `https://`, claves con aspecto de `service_role` o una `PUBLIC_API_URL` que incumple la regla anterior; si falta el origen en `connect-src`, el mensaje indica cuál añadir. Contra Supabase local, `supabase/config.toml` habilita los inicios de sesión anónimos y admite `http://localhost:4200` como redirección de Auth.
+La guarda (`scripts/generar-environment.mjs`) termina con exit 1 ante nombres de secreto, `PUBLIC_SUPABASE_URL` sin `https://`, claves con aspecto de `service_role` o una `PUBLIC_API_URL` que incumple la regla anterior; si falta el origen en `connect-src`, el mensaje indica cuál añadir. Contra Supabase local, `supabase/config.toml` habilita los inicios de sesión anónimos, usa `http://localhost:4200` como URL del sitio y redirección de Auth y define las plantillas de correo (§1.1).
 
 ### 6.3 Arranque y pruebas
 
@@ -172,7 +245,7 @@ Máximo 3 corridas por hora (30 inicios de sesión por hora por IP). La captura 
 | `apps/web necesita Node ^22.22.3 …` | el `node` del PATH es otro | activar Node 22 en la sesión (§6.1) |
 | `Worker exited unexpectedly` en `ng test` | forks de Vitest que tardan más de 60 s en arrancar bajo carga | no correr suites en paralelo; no subir `maxWorkers` de `vitest-base.config.ts` |
 | Estados vacíos «sin configurar» en la app | `apps/web/.env` ausente o vacío | completar las variables y `pnpm --filter web entorno` |
-| `/mis-reportes` indica «Actualización periódica» | Realtime no se suscribió (el remoto no tiene la migración 34) | esperado hasta el `db push`; el sondeo mantiene el estado |
+| `/mis-reportes` indica «Actualización periódica» | Realtime no se suscribió | comprobar que `PUBLIC_SUPABASE_URL` apunta al proyecto del reto y que `select * from pg_publication_tables where pubname = 'supabase_realtime'` lista `public.reportes`; el sondeo mantiene el estado mientras tanto |
 | e2e omitidos | falta `.env.web-e2e.local` o no hay expedientes en revisión | leer el motivo del `skip` en la salida |
 | Inicios de sesión rechazados en e2e | cuota de inicios de sesión | esperar una hora |
 | Chromium «Target crashed» o workers que terminan con código 3221225794 en e2e | demasiados workers de Playwright para la memoria disponible | limitar `--workers` y correr por grupos (§6.4) |

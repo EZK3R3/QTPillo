@@ -1,7 +1,24 @@
--- Regresión: un proyecto alojado agrega ACL que el arnés local no reproduce.
+-- =============================================================================
+-- QTPillo · test 22 · EXECUTE de funciones en public y antifraude
+-- Cubre E1.3 y E11 (sdd/reto1-bo-base-datos/spec) · valida lotes 31, 36 y 42
+-- Garantia: anon y authenticated ejecutan solo su lista blanca de funciones; una funcion
+-- nueva no hereda EXECUTE para anon, authenticated ni los roles de conexion
+-- (qtpillo_worker, qtpillo_api, qtpillo_simulador); neuralmask_derivada_valida es solo
+-- del worker; qtpillo_api conserva registrar_acceso_evidencia y ejecuta
+-- solicitar_sello_expediente. Un proyecto alojado agrega ACL que el arnes no reproduce:
+-- el resultado tiene que ser el mismo en el orden de aplicacion local y en el remoto.
+-- =============================================================================
 begin;
 select * from no_plan();
 
+-- puede() es NULL si el rol o la firma no existen.
+create function pg_temp.puede(p_rol text, p_firma text) returns boolean
+language sql stable as $f$
+  select case when to_regrole(p_rol) is null or to_regprocedure(p_firma) is null then null
+              else has_function_privilege(p_rol::name, to_regprocedure(p_firma)::oid, 'EXECUTE') end
+$f$;
+
+-- E1.3: fuera de la lista blanca, ni anon ni authenticated ejecutan
 select ok(not has_function_privilege(r.rol, p.oid, 'EXECUTE'),
   r.rol || ' no ejecuta ' || p.oid::regprocedure::text)
 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
@@ -13,28 +30,64 @@ where n.nspname in ('public','antifraude') and p.prokind = 'f'
     'verificar_cadena','verificar_expediente','limites_captura')
   and not (r.rol='authenticated' and p.proname in ('app_rol','app_es_validador',
     'app_es_anonimo','perfil_vigente','perfil_por_id','registrar_acceso_evidencia',
-    'neurocnt_url_permitida','crear_reporte','publicar_perfil'))
+    'neurocnt_url_permitida','crear_reporte','publicar_perfil',
+    'app_es_administrador','mis_reportes','registrar_evaluacion_corrida',
+    'retirar_evaluacion_corrida','evaluaciones_serie','evaluaciones_ultima',
+    'mapa_calor_reportes','serie_reportes','crear_cliente_integracion',
+    'rotar_cliente_integracion','cambiar_activo_cliente_integracion',
+    'crear_borrador_perfil','publicar_configuracion','registrar_clave_firma',
+    'reservar_analisis_simulacion'))
 order by r.rol, n.nspname, p.proname;
 
--- Verificar el comportamiento efectivo del DEFAULT, no su representación.
+-- E11: el comportamiento efectivo del DEFAULT, no su representacion, para todos los roles
 create function public.qtpillo_prueba_acl_futura() returns integer
 language sql as 'select 1';
 create function antifraude.qtpillo_prueba_acl_futura() returns integer
 language sql as 'select 1';
-select ok(not has_function_privilege(r.rol, f.firma, 'EXECUTE'),
+select is(pg_temp.puede(r.rol, f.firma), false,
   r.rol || ' no hereda EXECUTE de futuras funciones en ' || f.firma)
-from (values ('anon'),('authenticated'),('qtpillo_worker'),('qtpillo_api')) r(rol)
+from (values ('anon'),('authenticated'),('qtpillo_worker'),('qtpillo_api'),('qtpillo_simulador')) r(rol)
 cross join (values ('public.qtpillo_prueba_acl_futura()'),
   ('antifraude.qtpillo_prueba_acl_futura()')) f(firma);
 
-select ok(has_function_privilege('anon','public.limites_captura()','EXECUTE'),
-  'anon conserva limites de captura');
-select ok(has_function_privilege('authenticated','public.registrar_acceso_evidencia(uuid,text)','EXECUTE'),
+-- E1.3: neuralmask_derivada_valida es del worker
+select is(pg_temp.puede('authenticated', 'public.neuralmask_derivada_valida(uuid,uuid)'), false,
+  'authenticated no ejecuta neuralmask_derivada_valida');
+select is(pg_temp.puede('anon', 'public.neuralmask_derivada_valida(uuid,uuid)'), false,
+  'anon no ejecuta neuralmask_derivada_valida');
+select is(pg_temp.puede('qtpillo_api', 'public.neuralmask_derivada_valida(uuid,uuid)'), false,
+  'qtpillo_api no ejecuta neuralmask_derivada_valida');
+select is(pg_temp.puede('qtpillo_simulador', 'public.neuralmask_derivada_valida(uuid,uuid)'), false,
+  'qtpillo_simulador no ejecuta neuralmask_derivada_valida');
+select is(pg_temp.puede('qtpillo_worker', 'public.neuralmask_derivada_valida(uuid,uuid)'), true,
+  'qtpillo_worker ejecuta neuralmask_derivada_valida');
+
+-- La lista blanca de authenticated incluye las funciones del backoffice, con su guarda dentro
+select is(pg_temp.puede('authenticated', f), true, 'authenticated ejecuta ' || f)
+from (values ('public.app_es_administrador()'), ('public.mis_reportes()'),
+  ('public.registrar_evaluacion_corrida(jsonb)'), ('public.retirar_evaluacion_corrida(uuid,text)'),
+  ('public.evaluaciones_serie(public.origen_dato,text,text,text,text)'),
+  ('public.evaluaciones_ultima(public.origen_dato,text)'),
+  ('public.mapa_calor_reportes(text,date,date,integer,public.estado_reporte[],text[])'),
+  ('public.serie_reportes(date,date,text,text,public.estado_reporte[],text[])'),
+  ('public.crear_cliente_integracion(text,text[],timestamptz)'),
+  ('public.rotar_cliente_integracion(uuid)'),
+  ('public.cambiar_activo_cliente_integracion(uuid,boolean)'),
+  ('antifraude.crear_borrador_perfil(text,uuid,uuid,uuid,uuid,jsonb,text)'),
+  ('public.publicar_configuracion(text,jsonb,text)'),
+  ('public.registrar_clave_firma(text,text,uuid)'),
+  ('public.reservar_analisis_simulacion(uuid)')) v(f);
+
+select is(pg_temp.puede('anon', 'public.limites_captura()'), true, 'anon conserva limites de captura');
+select is(pg_temp.puede('authenticated', 'public.registrar_acceso_evidencia(uuid,text)'), true,
   'authenticated conserva acceso auditado');
-select ok(has_function_privilege('qtpillo_worker','public.tomar_analisis(text)','EXECUTE'),
-  'worker conserva su cola');
-select ok(has_function_privilege('qtpillo_api','public.autenticar_cliente_integracion(text)','EXECUTE'),
+select is(pg_temp.puede('qtpillo_worker', 'public.tomar_analisis(text)'), true, 'worker conserva su cola');
+select is(pg_temp.puede('qtpillo_api', 'public.autenticar_cliente_integracion(text)'), true,
   'API conserva autenticacion de integraciones');
+select is(pg_temp.puede('qtpillo_api', 'public.registrar_acceso_evidencia(uuid,text)'), true,
+  'API conserva el acceso auditado a derivadas');
+select is(pg_temp.puede('qtpillo_api', 'public.solicitar_sello_expediente(uuid,text,bytea,jsonb)'), true,
+  'API solicita sellos de expediente');
 
 select * from finish();
 rollback;

@@ -47,29 +47,29 @@ values ('98000000-0000-4000-8000-0000000000e2','98000000-0000-4000-8000-00000000
 -- ── Acceso: originales solo-A con motivo; resto denegado ────────────────────
 set local role authenticated;
 set local request.jwt.claims to '{"sub":"98000000-0000-4000-8000-000000000001","role":"authenticated"}';
-select throws_ok(
+select throws_like(
   $$select * from public.registrar_acceso_evidencia('98000000-0000-4000-8000-0000000000e1', null)$$,
-  null, '%acceso_denegado%',
+  '%acceso_denegado%',
   'el autor no obtiene el original propio por este camino');
 reset role;
 
 set local role authenticated;
 set local request.jwt.claims to '{"sub":"98000000-0000-4000-8000-000000000003","role":"authenticated"}';
-select throws_ok(
+select throws_like(
   $$select * from public.registrar_acceso_evidencia('98000000-0000-4000-8000-0000000000e1', 'peritaje_judicial')$$,
-  null, '%acceso_denegado%',
-  'el validador pierde el acceso a originales por este camino (cambia el vigente)');
+  '%acceso_denegado%',
+  'el validador no abre originales, ni con motivo codificado: es un acceso de administracion');
 reset role;
 
 set local role authenticated;
 set local request.jwt.claims to '{"sub":"98000000-0000-4000-8000-000000000004","role":"authenticated"}';
-select throws_ok(
+select throws_like(
   $$select * from public.registrar_acceso_evidencia('98000000-0000-4000-8000-0000000000e1', null)$$,
-  null, '%motivo_no_codificado%',
+  '%motivo_no_codificado%',
   'admin sin motivo -> motivo_no_codificado');
-select throws_ok(
+select throws_like(
   $$select * from public.registrar_acceso_evidencia('98000000-0000-4000-8000-0000000000e1', 'consulta')$$,
-  null, '%motivo_no_codificado%',
+  '%motivo_no_codificado%',
   'admin con motivo libre -> motivo_no_codificado');
 select lives_ok(
   $$select * from public.registrar_acceso_evidencia('98000000-0000-4000-8000-0000000000e1', 'peritaje_judicial')$$,
@@ -210,6 +210,11 @@ values (now() - interval '120 days', 'ciudadano', 'dieciseis.viejo',
        (now() - interval '400 days', 'ciudadano', 'dieciseis.muy_viejo',
         '10.0.0.2', 'agente/2.0');
 
+-- trg_reportes_antes_insert toma autor_id de auth.uid(): los reportes D, B y C se
+-- insertan con los claims del segundo autor para que su autor_id sea ...002.
+select set_config('request.jwt.claims',
+  '{"sub":"98000000-0000-4000-8000-000000000002","role":"authenticated"}', true);
+
 -- ── Reporte D: descartado hace 32 dias (solo politica reporte_descartado) ──
 -- Autor distinto del reporte A: asi el pii_perfil del autor de A no queda
 -- bloqueado por reportes abiertos/recientes ajenos.
@@ -247,11 +252,29 @@ values ('98000000-0000-4000-8000-0000000000b1','98000000-0000-4000-8000-00000000
        ('98000000-0000-4000-8000-0000000000b3','98000000-0000-4000-8000-0000000000ab',
         'original', 3, 'evidencias-originales',
         '98000000-0000-4000-8000-000000000002/98000000-0000-4000-8000-0000000000ab/98000000-0000-4000-8000-0000000000b3.jpg',
-        'image/jpeg', 500002, repeat('ef', 32)),
-       ('98000000-0000-4000-8000-0000000000b4','98000000-0000-4000-8000-0000000000ab',
-        'original', 4, 'evidencias-originales',
-        '98000000-0000-4000-8000-000000000002/98000000-0000-4000-8000-0000000000ab/98000000-0000-4000-8000-0000000000b4.jpg',
+        'image/jpeg', 500002, repeat('ef', 32));
+
+-- Un reporte admite como mucho 3 originales: el cuarto caso de reconciliacion (sin
+-- respuesta) vive en un segundo reporte fresco del mismo autor.
+insert into public.reportes (id, autor_id, ubicacion, aviso_legal_id, consentimiento_hash)
+values ('98000000-0000-4000-8000-0000000000ac','98000000-0000-4000-8000-000000000002',
+        extensions.st_setsrid(extensions.st_makepoint(-75.5812, 6.2442), 4326)::extensions.geography,
+        (select id from public.avisos_legales where vigente_hasta is null),
+        (select sha256 from public.avisos_legales where vigente_hasta is null));
+insert into public.evidencias (id, reporte_id, tipo, orden, bucket, ruta_storage, mime,
+                               tamano_bytes, sha256_servidor)
+values ('98000000-0000-4000-8000-0000000000b4','98000000-0000-4000-8000-0000000000ac',
+        'original', 1, 'evidencias-originales',
+        '98000000-0000-4000-8000-000000000002/98000000-0000-4000-8000-0000000000ac/98000000-0000-4000-8000-0000000000b4.jpg',
         'image/jpeg', 500003, repeat('12', 32));
+select set_config('request.jwt.claims', '', true);
+
+select is(
+  (select count(*)::int from public.reportes
+    where id in ('98000000-0000-4000-8000-0000000000ab','98000000-0000-4000-8000-0000000000ac',
+                 '98000000-0000-4000-8000-0000000000ad')
+      and autor_id = '98000000-0000-4000-8000-000000000002'), 3,
+  'fixture: los reportes B, C y D pertenecen al segundo autor');
 
 -- Envejecer el reporte A 400 dias: lo alcanzan evidencia_original (90),
 -- expediente (365) y pii_perfil (30).

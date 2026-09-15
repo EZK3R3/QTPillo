@@ -15,7 +15,14 @@ const SALIDA = path.join(RAIZ, "generated", "ts");
 
 // Esquemas cuyo tipo TS se commitea (consumidores del front). Anadir aqui cada esquema
 // que la PWA o el backoffice importen; el resto se genera bajo demanda por nombre.
-const PUBLICADOS = ["ingesta_reporte.v1"];
+const PUBLICADOS = [
+  "detecciones.v1",
+  "evaluacion_corrida.v1",
+  "ingesta_reporte.v1",
+  "limites_ingesta.v1",
+  "mapa_calor.v1",
+  "metas_reto.v1",
+];
 
 const BANNER = [
   "/* eslint-disable */",

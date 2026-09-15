@@ -1,9 +1,11 @@
 -- =============================================================================
 -- QTPillo · test 09 · politicas de Storage
+-- Cubre E1.1 (sdd/reto1-bo-base-datos/spec) · valida lotes 15 y 36
 -- Garantia: tres buckets privados con sus limites exactos; el original es WORM por
 -- AUSENCIA de politicas SELECT/UPDATE/DELETE (no por convencion de la aplicacion); la
--- subida exige la propia carpeta con exactamente dos niveles; el bucket dataset es
--- invisible para cualquier cliente.
+-- subida exige la propia carpeta con exactamente dos niveles; el autor lee sus derivadas
+-- por pertenencia al reporte, solo redactada y miniatura no purgadas; el bucket dataset
+-- es invisible para cualquier cliente.
 -- =============================================================================
 begin;
 select * from no_plan();
@@ -117,6 +119,30 @@ select ok(
     where schemaname = 'storage' and tablename = 'objects'
       and policyname = 'derivadas_select_validador'),
   'el validador lee derivadas por app_es_validador(): el rol vive en la tabla, no en el JWT');
+
+-- ── La lectura de derivadas del autor, por pertenencia ──────────────────────
+-- E1.1: la politica une el objeto con su fila de evidencias y el reporte del autor
+select ok(coalesce(
+  (select qual like '%ruta_storage%' and qual like '%reportes%' and qual like '%autor_id%'
+     from pg_policies where schemaname = 'storage' and tablename = 'objects'
+      and policyname = 'derivadas_select_autor'), false),
+  'derivadas_select_autor une el objeto con evidencias.ruta_storage y el autor del reporte');
+select ok(coalesce(
+  (select qual not like '%foldername%' from pg_policies
+    where schemaname = 'storage' and tablename = 'objects' and policyname = 'derivadas_select_autor'), false),
+  'y no depende de la carpeta: sirve la ruta del worker {evidencia_id}/{evidencia_id}/{evidencia_id}_{tipo}.jpg');
+select ok(coalesce(
+  (select qual like '%redactada%' and qual like '%miniatura%' from pg_policies
+    where schemaname = 'storage' and tablename = 'objects' and policyname = 'derivadas_select_autor'), false),
+  'y solo abre redactada y miniatura: el mapa forense queda fuera');
+select ok(coalesce(
+  (select qual like '%purgado_en IS NULL%' from pg_policies
+    where schemaname = 'storage' and tablename = 'objects' and policyname = 'derivadas_select_autor'), false),
+  'y solo derivadas no purgadas');
+select ok(coalesce(
+  (select qual like '%auth.uid()%' and roles = array['authenticated']::name[] from pg_policies
+    where schemaname = 'storage' and tablename = 'objects' and policyname = 'derivadas_select_autor'), false),
+  'y es de authenticated con el uid de la sesion');
 
 select * from finish();
 rollback;

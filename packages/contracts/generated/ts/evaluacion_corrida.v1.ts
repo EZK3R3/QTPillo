@@ -1,0 +1,137 @@
+/* eslint-disable */
+/**
+ * Archivo GENERADO por packages/contracts/scripts/generar_ts.mjs (pnpm contracts:ts).
+ * No editar a mano: cambiar el JSON Schema en packages/contracts/schemas/ y regenerar.
+ */
+
+/**
+ * Conteo acotado para que la suma de cuatro conteos quepa en integer.
+ */
+export type Conteo = number;
+export type Tasa = number | null;
+export type Milisegundos = number;
+
+/**
+ * Corrida de evaluacion de las metricas del reto con su procedencia completa: perfil de ejecucion, version de prompt, dataset (version, hash, particion y semilla), herramienta y commit, origen de los datos y resultados agregados por familia. Es el argumento de public.registrar_evaluacion_corrida(jsonb) y el valor de public.evaluaciones_corridas.payload. Solo lleva conteos y metricas agregadas: ningun identificador de reporte, evidencia o autor, ni placas ni coordenadas. La base comprueba al registrar la coherencia aritmetica (precision, recall y F1 desde vp, fp y fn; accuracy, exactitud y tasas desde sus conteos; p50_ms <= p95_ms) y que categoria, codigo y etapa no se repitan.
+ */
+export interface EvaluacionCorridaV1 {
+  version: 1;
+  /**
+   * Instante UTC en que se ejecuto la corrida.
+   */
+  ejecutada_en: string;
+  /**
+   * antifraude.perfiles_ejecucion.id con el que se evaluo.
+   */
+  perfil_ejecucion_id: string;
+  /**
+   * Version del prompt del VLM; null cuando la corrida no evalua el VLM.
+   */
+  prompt_version: string | null;
+  dataset: {
+    /**
+     * public.dataset_versiones.clave del dataset evaluado.
+     */
+    version: string;
+    /**
+     * SHA-256 de la lista ordenada de sha256 de las muestras.
+     */
+    hash: string;
+    particion: "train" | "valid" | "test" | "completo";
+    semilla: number | null;
+  };
+  /**
+   * Las metricas oficiales solo cuentan real; simulado se muestra etiquetado y nunca se agrega con real.
+   */
+  origen_dato: "real" | "simulado";
+  herramienta: {
+    nombre: string;
+    version: string;
+    commit: string | null;
+  };
+  /**
+   * true para el corpus inicial: metricas operativas, no calibradas.
+   */
+  mvp: boolean;
+  estado: "completo" | "incompleto";
+  resultados: {
+    /**
+     * Una entrada por categoria de fraude, sin repetir. Metrica null = no calculable (denominador 0).
+     *
+     * @maxItems 5
+     */
+    fraude: {
+      categoria: "autentica" | "recaptura" | "editada" | "ia_generada" | "duplicada";
+      vp: Conteo;
+      fp: Conteo;
+      fn: Conteo;
+      vn: Conteo;
+      precision: Tasa;
+      recall: Tasa;
+      f1: Tasa;
+    }[];
+    /**
+     * Una entrada por codigo oficial de infraccion, sin repetir.
+     *
+     * @maxItems 64
+     */
+    clasificacion: {
+      codigo: string;
+      muestras: Conteo;
+      aciertos: Conteo;
+      accuracy: Tasa;
+    }[];
+    ocr: {
+      muestras: Conteo;
+      aciertos: Conteo;
+      exactitud: Tasa;
+    } | null;
+    /**
+     * Una entrada por etapa del pipeline o por el total, sin repetir.
+     *
+     * @maxItems 17
+     */
+    latencias: {
+      etapa:
+        | "integridad"
+        | "exif_gps"
+        | "contexto"
+        | "duplicados"
+        | "recaptura"
+        | "ia_generada"
+        | "splicing"
+        | "redaccion"
+        | "deteccion"
+        | "ocr_placa"
+        | "runt"
+        | "motor_reglas"
+        | "clasificacion_vlm"
+        | "embeddings"
+        | "miniatura"
+        | "score"
+        | "total";
+      ejecuciones: Conteo;
+      p50_ms: Milisegundos;
+      p95_ms: Milisegundos;
+    }[];
+    integridad: {
+      reportes: Conteo;
+      integros: Conteo;
+      rupturas: Conteo;
+      tasa_integridad: Tasa;
+    } | null;
+    guardrails: {
+      muestras: Conteo;
+      detectadas: Conteo;
+      desviadas: Conteo;
+      tasa_deteccion: Tasa;
+      tasa_desviacion: Tasa;
+    } | null;
+    cobertura: {
+      corridas_reales: Conteo;
+      corridas_simuladas: Conteo;
+      tasa_real: Tasa;
+    } | null;
+  };
+  notas?: string | null;
+}

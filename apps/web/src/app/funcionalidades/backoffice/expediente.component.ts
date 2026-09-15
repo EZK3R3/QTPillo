@@ -224,7 +224,12 @@ const TECLAS_DECISION: Readonly<Record<string, AccionDecision>> = { a: 'aprobar'
                       <strong>{{ etiquetaAccion[dec.accion] }}</strong> · {{ fecha(dec.creadoEn) }} · vía {{ dec.via }}
                       @if (dec.codigo) { · {{ dec.codigo }}{{ dec.literal ? ' lit. ' + dec.literal : '' }} }
                       @if (dec.categoria) { · {{ etiquetaCategoria[dec.categoria] }} }
-                      <br /><span class="nota">{{ dec.motivo }}</span>
+                      <br />
+                      @if (dec.motivo !== null) {
+                        <span class="nota">{{ dec.motivo }}</span>
+                      } @else {
+                        <span class="nota" data-testid="decision-motivo-retirado">Motivo retirado por retención de datos</span>
+                      }
                     </p>
                   } @empty {
                     <p class="nota">Todavía no hay decisiones humanas sobre este expediente.</p>

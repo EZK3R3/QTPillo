@@ -1,9 +1,11 @@
 -- =============================================================================
 -- QTPillo · test 11 · verificacion publica del expediente y acceso a evidencias
+-- Cubre E14 (sdd/reto1-bo-base-datos/spec) · valida lotes 18 y 36
 -- Garantia: verificar_expediente() es ejecutable sin sesion, no expone datos personales
 -- ni el payload de la cadena, minimiza las horas, no es un oraculo de enumeracion, registra
 -- cada consulta y sigue funcionando sobre un expediente purgado; la URL firmada de una
--- evidencia solo puede existir DESPUES del evento de acceso.
+-- evidencia solo puede existir DESPUES del evento de acceso; un original solo lo abren el
+-- pipeline (actor ia) y la administracion con motivo codificado.
 -- =============================================================================
 begin;
 -- Preparacion exclusiva de pruebas: postgres alojado no es superusuario.
@@ -15,9 +17,11 @@ select * from no_plan();
 insert into auth.users (instance_id, id, aud, role, email, created_at, updated_at)
 values
  ('00000000-0000-0000-0000-000000000000','11000000-0000-4000-8000-000000000001','authenticated','authenticated','t11@qtpillo.test',now(),now()),
- ('00000000-0000-0000-0000-000000000000','11000000-0000-4000-8000-000000000002','authenticated','authenticated','v11@qtpillo.test',now(),now())
+ ('00000000-0000-0000-0000-000000000000','11000000-0000-4000-8000-000000000002','authenticated','authenticated','v11@qtpillo.test',now(),now()),
+ ('00000000-0000-0000-0000-000000000000','11000000-0000-4000-8000-000000000003','authenticated','authenticated','a11@qtpillo.test',now(),now())
 on conflict (id) do nothing;
 update public.perfiles set rol = 'validador' where id = '11000000-0000-4000-8000-000000000002';
+update public.perfiles set rol = 'administrador' where id = '11000000-0000-4000-8000-000000000003';
 
 insert into public.reportes (id, autor_id, ubicacion, aviso_legal_id, consentimiento_hash, descripcion_ciudadano)
 values ('11000000-0000-4000-8000-0000000000aa', '11000000-0000-4000-8000-000000000001',
@@ -32,6 +36,16 @@ values ('11000000-0000-4000-8000-0000000000e1', '11000000-0000-4000-8000-0000000
         'original', 1, 'evidencias-originales',
         '11000000-0000-4000-8000-000000000001/11000000-0000-4000-8000-0000000000aa/11000000-0000-4000-8000-0000000000e1.jpg',
         'image/jpeg', 500000, repeat('ab', 32), repeat('ab', 32));
+
+-- Derivada redactada en la ruta del worker: {evidencia_id}/{evidencia_id}/{evidencia_id}_{tipo}.jpg
+insert into public.evidencias (id, reporte_id, tipo, orden, bucket, ruta_storage, mime,
+                               tamano_bytes, sha256_servidor, derivada_de, modelo_id, regiones_redactadas)
+values ('11000000-0000-4000-8000-0000000000e2', '11000000-0000-4000-8000-0000000000aa',
+        'redactada', 1, 'evidencias-derivadas',
+        '11000000-0000-4000-8000-0000000000e1/11000000-0000-4000-8000-0000000000e1/11000000-0000-4000-8000-0000000000e1_redactada.jpg',
+        'image/jpeg', 40000, repeat('c1', 32), '11000000-0000-4000-8000-0000000000e1',
+        (select id from public.modelos_ia where clave = 'redaccion-egoblur-gen2'),
+        '[{"tipo":"placa","bbox":[0.1,0.1,0.2,0.1]}]'::jsonb);
 
 select public.emitir_custodia('11000000-0000-4000-8000-0000000000aa', 'reporte_creado',
   'ciudadano', '11000000-0000-4000-8000-000000000001'::uuid, 'reporte',
@@ -129,32 +143,60 @@ select throws_like(
   '%acceso_denegado%', 'el AUTOR no puede pedir el ORIGINAL: solo derivadas de sus propios reportes');
 reset role; set local request.jwt.claims to '';
 
+-- E14 · DA-06: el validador revisa sobre derivadas; un original es un acceso de administracion.
 set local role authenticated;
 set local request.jwt.claims to '{"sub":"11000000-0000-4000-8000-000000000002","role":"authenticated"}';
+select throws_like(
+  $$select public.registrar_acceso_evidencia('11000000-0000-4000-8000-0000000000e1', 'revision')$$,
+  '%acceso_denegado%', 'el VALIDADOR no abre el ORIGINAL: revisa sobre la derivada');
 select is(
-  (select ttl_segundos from public.registrar_acceso_evidencia('11000000-0000-4000-8000-0000000000e1', 'revision')), 60,
-  'el validador si, y el TTL del ORIGINAL es de 60 s');
-select is(
-  (select bucket from public.registrar_acceso_evidencia('11000000-0000-4000-8000-0000000000e1', 'revision')),
-  'evidencias-originales', 'devuelve el bucket y la ruta para que la API firme la URL');
+  (select ttl_segundos from public.registrar_acceso_evidencia('11000000-0000-4000-8000-0000000000e2')), 300,
+  'el validador abre la derivada, con TTL de 300 s');
 select throws_like(
   $$select public.registrar_acceso_evidencia('11000000-0000-4000-8000-00000000dead', 'x')$$,
   '%evidencia_inexistente%', 'una evidencia inexistente falla explicitamente');
 reset role; set local request.jwt.claims to '';
 
+-- E14 · DA-06: la administracion abre el original solo con motivo codificado.
+set local role authenticated;
+set local request.jwt.claims to '{"sub":"11000000-0000-4000-8000-000000000003","role":"authenticated"}';
+select throws_like(
+  $$select public.registrar_acceso_evidencia('11000000-0000-4000-8000-0000000000e1')$$,
+  '%motivo_no_codificado%', 'la administracion sin motivo codificado no abre el original');
+select is(
+  (select ttl_segundos from public.registrar_acceso_evidencia('11000000-0000-4000-8000-0000000000e1', 'peritaje_judicial')), 60,
+  'con peritaje_judicial la administracion abre el ORIGINAL, con TTL de 60 s');
+select is(
+  (select bucket from public.registrar_acceso_evidencia('11000000-0000-4000-8000-0000000000e1', 'peritaje_judicial')),
+  'evidencias-originales', 'devuelve el bucket y la ruta para que la API firme la URL');
+reset role; set local request.jwt.claims to '';
+
 select is(
   (select count(*)::int from public.custodia_eventos
     where reporte_id = '11000000-0000-4000-8000-0000000000aa' and accion = 'evidencia_accedida'
-      and actor_tipo = 'validador' and actor_id = '11000000-0000-4000-8000-000000000002'), 2,
-  'cada acceso emite evidencia_accedida en la CADENA, firmado por quien accedio');
+      and actor_tipo = 'validador' and actor_id = '11000000-0000-4000-8000-000000000002'), 1,
+  'cada acceso concedido emite evidencia_accedida en la CADENA, firmado por quien accedio');
+select is(
+  (select count(*)::int from public.custodia_eventos
+    where reporte_id = '11000000-0000-4000-8000-0000000000aa' and accion = 'evidencia_accedida'
+      and actor_tipo = 'administrador' and actor_id = '11000000-0000-4000-8000-000000000003'), 2,
+  'los dos accesos de la administracion al original quedan en la cadena');
 select ok(
-  (select payload ? 'motivo_codigo' and not (payload ? 'motivo') from public.custodia_eventos
-    where reporte_id = '11000000-0000-4000-8000-0000000000aa' and accion = 'evidencia_accedida' limit 1),
-  'el payload lleva motivo_codigo y NO motivo, que es clave prohibida');
+  (select bool_and(payload ->> 'motivo_codigo' = 'peritaje_judicial' and not (payload ? 'motivo'))
+     from public.custodia_eventos
+    where reporte_id = '11000000-0000-4000-8000-0000000000aa' and accion = 'evidencia_accedida'
+      and actor_tipo = 'administrador'),
+  'el payload del acceso al original lleva motivo_codigo y NO motivo, que es clave prohibida');
+select ok(
+  (select bool_and(not (payload ? 'motivo_codigo'))
+     from public.custodia_eventos
+    where reporte_id = '11000000-0000-4000-8000-0000000000aa' and accion = 'evidencia_accedida'
+      and actor_tipo = 'validador'),
+  'el acceso a la derivada no lleva motivo');
 select is(
   (select count(*)::int from public.auditoria_log
-    where reporte_id = '11000000-0000-4000-8000-0000000000aa' and accion = 'evidencia.url_firmada'), 2,
-  'y cada acceso deja su entrada en auditoria_log');
+    where reporte_id = '11000000-0000-4000-8000-0000000000aa' and accion = 'evidencia.url_firmada'), 3,
+  'cada acceso concedido deja su entrada en auditoria_log; los denegados no');
 
 -- El worker accede como actor ia.
 set local role qtpillo_worker;
@@ -168,17 +210,27 @@ select ok(
              and actor_tipo = 'ia'),
   'el acceso del worker queda como actor ia');
 
--- La API (sin usuario detras) accede como actor integracion.
+-- E3 · E14: la API (sin usuario detras) abre derivadas como actor integracion y ningun original.
 set local role qtpillo_api;
-select lives_ok(
+select is(
+  (select ttl_segundos from public.registrar_acceso_evidencia('11000000-0000-4000-8000-0000000000e2')), 300,
+  'qtpillo_api registra el acceso a una derivada para servir una URL firmada, con TTL de 300 s');
+select throws_like(
   $$select public.registrar_acceso_evidencia('11000000-0000-4000-8000-0000000000e1', 'mcp')$$,
-  'qtpillo_api puede registrar un acceso para servir una URL firmada a un cliente de integracion');
+  '%acceso_denegado%', 'qtpillo_api no abre el ORIGINAL');
 reset role; set local request.jwt.claims to '';
 select ok(
   exists (select 1 from public.custodia_eventos
            where reporte_id = '11000000-0000-4000-8000-0000000000aa' and accion = 'evidencia_accedida'
-             and actor_tipo = 'integracion' and actor_id is null),
+             and actor_tipo = 'integracion' and actor_id is null
+             and payload ->> 'evidencia_id' = '11000000-0000-4000-8000-0000000000e2'),
   'el acceso de la API queda como actor integracion, sin actor_id');
+select ok(
+  not exists (select 1 from public.custodia_eventos
+               where reporte_id = '11000000-0000-4000-8000-0000000000aa' and accion = 'evidencia_accedida'
+                 and actor_tipo = 'integracion'
+                 and payload ->> 'evidencia_id' = '11000000-0000-4000-8000-0000000000e1'),
+  'y ningun acceso de integracion al original llega a la cadena');
 
 -- ── Un expediente PURGADO sigue verificandose ───────────────────────────────
 -- en_revision -> duplicado (con origen) -> purgado; la evidencia se marca purgada.

@@ -1,4 +1,5 @@
 import { Injectable, inject } from '@angular/core';
+import type { Database } from '@contratos/generated/database.types';
 import type { ScoreCardV3 } from '@contratos/generated/ts/score_card.v3';
 
 import { descargarDerivadaRegistrada } from '../../../compartido/clientes/acceso-evidencia';
@@ -72,7 +73,8 @@ export interface DecisionPrevia {
   readonly categoria: CategoriaMotivo | null;
   readonly codigo: string | null;
   readonly literal: string | null;
-  readonly motivo: string;
+  /** Obligatorio al decidir (trigger 23502); `null` solo cuando la retención de datos lo anonimizó. */
+  readonly motivo: Database['public']['Tables']['decisiones']['Row']['motivo'];
   readonly creadoEn: string;
   readonly via: string;
 }

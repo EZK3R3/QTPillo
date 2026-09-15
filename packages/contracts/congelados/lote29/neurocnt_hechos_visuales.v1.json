@@ -1,0 +1,454 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/neurocnt_hechos_visuales.v1.json",
+  "title": "neurocnt_hechos_visuales.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "hechos"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "neurocnt_hechos_visuales.v1"
+    },
+    "hechos": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "clave",
+          "catalogo_version",
+          "valor",
+          "indeterminado",
+          "confianza",
+          "soportes"
+        ],
+        "properties": {
+          "clave": {
+            "enum": [
+              "conductor.casco",
+              "vehiculo.tipo",
+              "vehiculo.posicion",
+              "calzada.bloqueada",
+              "personas.cantidad"
+            ]
+          },
+          "catalogo_version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 32767
+          },
+          "valor": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ],
+            "maxLength": 80
+          },
+          "indeterminado": {
+            "type": "boolean"
+          },
+          "confianza": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "soportes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "evidencia_id",
+                "bbox",
+                "descripcion"
+              ],
+              "properties": {
+                "evidencia_id": {
+                  "type": "string",
+                  "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+                },
+                "bbox": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    {
+                      "type": "number",
+                      "exclusiveMinimum": 0,
+                      "maximum": 1
+                    },
+                    {
+                      "type": "number",
+                      "exclusiveMinimum": 0,
+                      "maximum": 1
+                    }
+                  ],
+                  "items": false,
+                  "minItems": 4,
+                  "maxItems": 4,
+                  "description": "[x,y,width,height]; SQL additionally checks x+width<=1 and y+height<=1."
+                },
+                "descripcion": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 240
+                }
+              }
+            },
+            "minItems": 1,
+            "maxItems": 20,
+            "uniqueItems": true
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "indeterminado": {
+                  "const": true
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "valor": {
+                  "type": "null"
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "valor": {
+                  "not": {
+                    "type": "null"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "clave": {
+                  "const": "conductor.casco"
+                },
+                "indeterminado": {
+                  "const": false
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "valor": {
+                  "enum": [
+                    "presente",
+                    "ausente"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "clave": {
+                  "const": "vehiculo.tipo"
+                },
+                "indeterminado": {
+                  "const": false
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "valor": {
+                  "enum": [
+                    "motocicleta",
+                    "automovil",
+                    "camion",
+                    "bus",
+                    "bicicleta",
+                    "otro"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "clave": {
+                  "const": "vehiculo.posicion"
+                },
+                "indeterminado": {
+                  "const": false
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "valor": {
+                  "enum": [
+                    "calzada",
+                    "anden",
+                    "cicloruta",
+                    "zona_prohibida",
+                    "otro"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "clave": {
+                  "const": "calzada.bloqueada"
+                },
+                "indeterminado": {
+                  "const": false
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "valor": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "clave": {
+                  "const": "personas.cantidad"
+                },
+                "indeterminado": {
+                  "const": false
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "valor": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100
+                }
+              }
+            }
+          }
+        ]
+      },
+      "minItems": 0,
+      "maxItems": 100,
+      "uniqueItems": true
+    }
+  },
+  "description": "Observable facts only. Catalogue v1 keys and typed values; no CNT code, legal reasoning or raw plate. Catalogue membership/version, delivered evidence and bbox sums require relational checks.",
+  "$defs": {
+    "hecho_canonico": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "clave",
+        "catalogo_version",
+        "valor",
+        "indeterminado",
+        "confianza",
+        "hecho_id"
+      ],
+      "properties": {
+        "clave": {
+          "enum": [
+            "conductor.casco",
+            "vehiculo.tipo",
+            "vehiculo.posicion",
+            "calzada.bloqueada",
+            "personas.cantidad"
+          ]
+        },
+        "catalogo_version": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32767
+        },
+        "valor": {
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ],
+          "maxLength": 80
+        },
+        "indeterminado": {
+          "type": "boolean"
+        },
+        "confianza": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "hecho_id": {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "indeterminado": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "valor": {
+                "type": "null"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "valor": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "clave": {
+                "const": "conductor.casco"
+              },
+              "indeterminado": {
+                "const": false
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "valor": {
+                "enum": [
+                  "presente",
+                  "ausente"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "clave": {
+                "const": "vehiculo.tipo"
+              },
+              "indeterminado": {
+                "const": false
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "valor": {
+                "enum": [
+                  "motocicleta",
+                  "automovil",
+                  "camion",
+                  "bus",
+                  "bicicleta",
+                  "otro"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "clave": {
+                "const": "vehiculo.posicion"
+              },
+              "indeterminado": {
+                "const": false
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "valor": {
+                "enum": [
+                  "calzada",
+                  "anden",
+                  "cicloruta",
+                  "zona_prohibida",
+                  "otro"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "clave": {
+                "const": "calzada.bloqueada"
+              },
+              "indeterminado": {
+                "const": false
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "valor": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "clave": {
+                "const": "personas.cantidad"
+              },
+              "indeterminado": {
+                "const": false
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "valor": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -7,6 +7,16 @@
 begin;
 select * from no_plan();
 
+-- Limite de prueba (lote 38): este archivo crea mas reportes por autor que el limite de
+-- ingesta sembrado. La configuracion de prueba se revierte con el ROLLBACK final.
+update public.configuraciones set vigente_hasta = now()
+ where clave = 'limites_ingesta' and vigente_hasta is null;
+insert into public.configuraciones (clave, version, valor, descripcion)
+select 'limites_ingesta', max(version) + 1,
+       '{"version":1,"ventana_minutos":1,"max_por_autor":1000,"max_por_dispositivo":1000}',
+       'limite de prueba'
+  from public.configuraciones where clave = 'limites_ingesta';
+
 insert into auth.users (instance_id, id, aud, role, email, created_at, updated_at)
 values ('00000000-0000-0000-0000-000000000000',
         '03000000-0000-4000-8000-000000000001', 'authenticated', 'authenticated',

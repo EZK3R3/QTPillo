@@ -11,9 +11,8 @@ EXAMPLES = Path(__file__).parent / "examples"
 
 
 def example_files(kind):
-    """examples/<schema>.<valid|valido>.json and .<invalid|invalido>.json (wrapper with `value`)."""
-    suffixes = {"valid": ("valid", "valido"), "invalid": ("invalid", "invalido")}[kind]
-    return sorted(p for p in EXAMPLES.glob("*.json") if p.name.split(".")[-2] in suffixes)
+    """examples/<schema>.valido.json or examples/<schema>.invalido.json (wrapper with `value`)."""
+    return sorted(p for p in EXAMPLES.glob("*.json") if p.name.split(".")[-2] == kind)
 
 
 def example_validator(path):
@@ -22,13 +21,23 @@ def example_validator(path):
     return Draft202012Validator(expand(document, document))
 
 
-@pytest.mark.parametrize("path", example_files("valid"), ids=lambda p: p.name)
+def test_examples_use_spanish_suffixes_in_pairs():
+    kinds = {}
+    for path in EXAMPLES.glob("*.json"):
+        schema_name, kind = ".".join(path.name.split(".")[:-2]), path.name.split(".")[-2]
+        assert kind in ("valido", "invalido"), path.name
+        assert (SCHEMAS / f"{schema_name}.json").exists(), path.name
+        kinds.setdefault(schema_name, set()).add(kind)
+    assert kinds and all(found == {"valido", "invalido"} for found in kinds.values()), kinds
+
+
+@pytest.mark.parametrize("path", example_files("valido"), ids=lambda p: p.name)
 def test_valid_examples_are_accepted(path):
     example = json.loads(path.read_text(encoding="utf-8"))
     example_validator(path).validate(example["value"])
 
 
-@pytest.mark.parametrize("path", example_files("invalid"), ids=lambda p: p.name)
+@pytest.mark.parametrize("path", example_files("invalido"), ids=lambda p: p.name)
 def test_invalid_examples_are_rejected_for_more_than_one_reason(path):
     example = json.loads(path.read_text(encoding="utf-8"))
     errors = list(example_validator(path).iter_errors(example["value"]))

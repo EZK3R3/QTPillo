@@ -19,6 +19,9 @@ Alcance: verificación de la base de datos: esquema de persistencia, contratos, 
 | Reintentos podían duplicar fases o confirmar resultados con posesión antigua | Paso estable, intento, token y lease; cierre por RPC con resultados calculados por servidor | Lote 28, prueba 19 |
 | Snapshots nuevos podían sobrevivir a la purga del expediente | Anonimización privilegiada de textos/trazas preservando hashes y relaciones | Lote 30, prueba 21 |
 | Arnés podía anunciar éxito con fallos o TAP incompleto | Retorno no exitoso, comprobación de plan y proceso, exportación de fixtures JSON | `test_tap.py`, `run.sh`, checker de contratos |
+| La retención no podía anular el motivo de un expediente ya decidido | `decisiones_append_only()` admite una única excepción unidireccional: el owner anula `motivo` hacia null sobre un reporte elegible por una política de purga activa; el hash del motivo permanece en la cadena | Lote 45, pruebas 08 y 10 |
+| Los CHECK de contrato rechazaban toda caja de detección válida | Los esquemas que llegan a un CHECK usan la forma que aplica `pg_jsonschema` (semántica draft-7): tupla como `items` de un solo esquema con `minItems`/`maxItems`, sin `prefixItems` ni `items` booleano; la validación posicional que eso no expresa la hace SQL (`neurocnt_visual_salida_bbox_positiva`) y `check_contracts` rechaza esas palabras clave | Lote 46, pruebas 32 y 33, DA-37 |
+| Una columna de hecho fechada con el reloj de la transacción rechazaba recuperaciones legítimas | Las seis columnas de hecho de NeuroCNT llevan default `clock_timestamp()` y la guarda compara instantes del mismo reloj con ±1 s en los dos extremos | Lote 47, prueba 19 |
 
 Revisión independiente: SQL y contratos revisados por agentes con responsabilidades separadas; correcciones principales reproducidas con pruebas que fallaban antes y pasaban después. La revisión no prueba todas las carreras concurrentes posibles.
 
@@ -26,21 +29,44 @@ Revisión independiente: SQL y contratos revisados por agentes con responsabilid
 
 | Gate | Ejecución | Resultado |
 |---|---|---|
-| Base compartida | `pnpm verify` | Documentación/TOML/fronteras, 33 schemas/28 CHECK, 20 pruebas de contratos y 3 de TAP aprobados |
-| PostgreSQL local | `PYTHON=<python de .venv> PGPASSWORD=<local> bash infra/pg-harness/run.sh --tests --keep` | 36 migraciones ×3 y seed ×2 sin error; `TOTAL ok=1555 not_ok=4`, con 2 archivos con fallos previos y del lote 0099: `11` (error `acceso_denegado`) y `16_neuralmask_contrato` (4 fallos y el error `evidencias_orden`) ([HANDOVER](HANDOVER.md) §4); pasan `01` (292), `07` (101), `22` (187), `23` (11) y `24` (90). Con los lotes 01 a 30 la suite pasaba sin fallos: 1.209 aserciones aprobadas +42 omitidas explícitamente, 21 archivos y 629 valores JSON exportados válidos |
-| Supabase real | `supabase start`, `supabase db reset`, `supabase test db` | No ejecutado: Docker Desktop no responde en esta máquina |
+| Base compartida | `pnpm verify` | Documentación/TOML/fronteras, contratos y lector TAP aprobados: 364 pruebas con 10 subtests |
+| PostgreSQL local, orden estándar | `PGPASSWORD=<local> pnpm db:harness:test` | 48 migraciones ×3 y seed ×2 sin error; `TOTAL ok=2262 not_ok=0 archivos con fallos=0` sobre los 34 archivos pgTAP |
+| PostgreSQL local, orden del remoto | `HARNESS_ORDEN=remoto HARNESS_REMOTO_ULTIMA=20260915001200 HARNESS_REMOTO_OMITIDAS= PGPASSWORD=<local> pnpm db:harness:test` | `TOTAL ok=2262 not_ok=0`; misma huella del catálogo que el orden estándar |
+| Supabase real | `bash scripts/pgtap_remoto.sh` contra `qtpillo-development` | `REMOTO TOTAL ok=2262 not_ok=0 archivos con fallos=0`, con PostGIS, pgvector, `pg_jsonschema`, `pg_cron` y `pg_net` reales |
+| Supabase local con Docker | `supabase start`, `supabase db reset`, `supabase test db` | No ejecutado: Docker Desktop no responde en esta máquina; el gate equivalente son las dos filas anteriores |
 | CI | `.github/workflows/base.yml` | Configurado para la base, Supabase real y la web (`lint`, `check`, `test`, `build`); ejecución remota no comprobada |
 
-El arnés valida los JSON persistidos antes de cada rollback con `jsonschema`. Se omiten 35 negativos de `pg_jsonschema` (21 base y 14 NeuroCNT) y 7 comprobaciones de extensión/índices/JSON de las pruebas base: 42 omisiones en total. No confundir la validación de datos con verificar el rechazo de una escritura dentro de PostgreSQL real.
+El arnés valida los JSON persistidos antes de cada rollback con `jsonschema` y omite las pruebas negativas de `pg_jsonschema` y las comprobaciones que dependen de una extensión real; esas mismas aserciones sí se ejecutan contra Supabase. No confundir la validación de datos desde Python con verificar el rechazo de una escritura dentro de PostgreSQL.
 
-Tras fijar el SQL final, los lotes 28–30 se aplicaron tres veces adicionales sin errores; las regresiones 19 y 21 se repitieron con 48 y 25 aserciones aprobadas. La prueba específica de retención también validó 27 JSON antes de anonimizar. Los 629 del gate completo incluyen fixtures repetidas y valores conservados después de purgar.
+## Verificación en Supabase — 2026-09-15
+
+Las 48 migraciones están aplicadas en `qtpillo-development` (ref `tbfavkyhghnxzjtbtedt`) por tres `db push` de la persona designada. El historial local y el remoto coinciden, sin versiones desalineadas.
+
+| paso | comando | resultado |
+|---|---|---|
+| Historial previo | `supabase migration list` | 31 aplicadas, última `20260910000100`; pendientes `20260909000099` y las 15 versiones de los lotes 32 a 45 |
+| Ensayo del push 1 | `supabase db push --dry-run --include-all` | la lista exacta esperada: `20260909000099` y los lotes 32 a 45 |
+| Push 1 | `supabase db push --include-all` | 46 migraciones locales = 46 remotas; los CHECK del lote 44 se validaron contra las filas existentes (ninguna con `detecciones`) |
+| Push 2 | `supabase db push` | una sola versión, `20260915001100` (lote 46); 47 = 47, última `20260915001100` |
+| Push 3 | `supabase db push` | una sola versión, `20260915001200` (lote 47); 48 = 48, última `20260915001200` |
+| Historial final | `supabase migration list` | 48 locales = 48 remotas, 0 desalineadas |
+| pgTAP remoto | `bash scripts/pgtap_remoto.sh` | `REMOTO TOTAL ok=2262 not_ok=0 archivos con fallos=0`. Secuencia por push: 2.105 aprobadas y 3 fallidas en 8 archivos tras el push 1; 2.191 y 0 con 2 archivos abortados tras el push 2; 2.258 y 2 sin abortos tras el push 3; 2.262 y 0 al corregir las dos aserciones que esperaban el SQLSTATE de un trigger donde responde el CHECK de esquema (`23514`) |
+| Huella del catálogo | `psql -f infra/pg-harness/huella_catalogo.sql` contra el remoto y `diff` contra la del arnés en orden remoto | idéntica salvo el ACL de `storage.objects` para `anon` y `authenticated`, que fija Supabase alojado. `huella_catalogo.sql` no captura restricciones CHECK: una migración que solo cambia un CHECK deja huella idéntica y se evidencia con `pg_get_constraintdef` |
+| Advisors | `get_advisors` de seguridad y de rendimiento | 0 ERROR en los tres push. Total 207 → 197 → 195, sin hallazgos nuevos: los 95 WARN son preexistentes (funciones `SECURITY DEFINER` ejecutables por `authenticated`, inicios de sesión anónimos habilitados, `pg_net` instalada en `public` y protección de contraseñas filtradas desactivada) y la variación son INFO de índices sin uso que la propia corrida pgTAP ejercita |
+| Tipos | `supabase gen types typescript --linked --schema public --schema antifraude` | `packages/contracts/generated/database.types.ts` regenerado tras cada push; coincide con el remoto. Un cambio de default o de CHECK no altera el tipo, así que el diff del push 3 es vacío |
+| Auth | `PATCH https://api.supabase.com/v1/projects/<ref>/config/auth` y `GET` posterior | HTTP 200 con `site_url = http://localhost:4200`, `uri_allow_list = http://localhost:4200,http://localhost:4200/**` y `mailer_otp_length = 6`; ninguna otra clave cambió |
+| Auth: plantillas y asuntos | mismo endpoint, campos `mailer_templates_*` y `mailer_subjects_*` | HTTP 400: el plan gratuito con el proveedor de correo por defecto no admite modificarlos. Los correos remotos salen con la plantilla y el asunto por defecto, solo con el enlace |
+| Deriva del reloj | `select clock_timestamp() - now()` tras recorrer el pooler | 87 ms al inicio de la transacción y 2,9–3,0 s tras 30 viajes: `now()` no sirve para fechar una columna de hecho |
+| Verificación estructural | `pnpm verify` | aprobado, 364 pruebas |
+
+Lo que solo acredita el arnés, porque el remoto aplica cada migración una vez y no recibe el seed: la idempotencia de las 48 migraciones en tres pasadas, la del `seed.sql` de demostración en dos, y la igualdad de la huella del catálogo entre el orden de `db reset` y el orden de `db push --include-all`. Lo demás que antes era exclusivo del arnés está acreditado en Supabase: geofence y mapa de calor con PostGIS, `vector(768)`, los rechazos de los CHECK de contrato con `pg_jsonschema`, los cuatro jobs de `pg_cron` y los permisos efectivos sobre las funciones. Las plantillas y los asuntos de correo de Auth en español no están acreditados en ninguno de los dos entornos: rigen en local por `supabase/config.toml` y en el remoto exigen un SMTP propio.
 
 ## Límites y puesta en marcha
 
 - NeuroCNT: falta probar consumidores simultáneos y recuperación de lease vencido con procesos reales; se verificaron toma única, rotación de token, reintentos finitos y rechazo de escritura sin posesión. Los adaptadores de red/inferencia y métricas nuevas corresponden al runtime pendiente.
-- Falta ejecutar PostGIS, pgvector, `pg_jsonschema`, jobs, Storage y PostgREST reales. Los stubs no demuestran geofence, vecinos, servicios de red ni autorización a través de HTTP. CI prepara parte de ese gate; el despliegue requiere además una prueba de integración de servicios.
-- Los tipos TypeScript de base deben generarse con Supabase real; no se fabricaron tipos a partir de stubs.
-- El proyecto `qtpillo-development` tiene aplicadas 31 de las 36 migraciones; el `db push` pendiente y su gate se registran en [HANDOVER](HANDOVER.md) §4.
+- Los stubs del arnés no demuestran geofence, vecinos, servicios de red ni autorización a través de HTTP; esas garantías se acreditan con la corrida remota. Lo que sigue sin gate propio es Storage con objetos reales, la autorización a través de PostgREST y una prueba de integración de servicios, que el despliegue requerirá.
+- Los tipos TypeScript de base se generan con `supabase gen types … --linked` contra el proyecto real; no se fabrican a partir de stubs ni se editan a mano.
+- La ejecución concurrente de la cola y la recuperación de un lease vencido con procesos reales necesitan el worker; hoy se prueban con transacciones dentro de un mismo clúster.
 - Catálogos con fuente pendiente, plazos legales y licencias/versiones de modelos siguen marcados para validación del equipo. El perfil inicial es heurístico; no representa probabilidad de fraude calibrada.
 - Para iniciar código: seguir `desarrollo.md`; primero PixelGuard con fixtures, luego worker. En NeuroCNT, cada respuesta, sus hijos y el cierre de fase se confirman juntos; los checkpoints cerrados se reutilizan al reintentar. Verificar concurrencia, posesión de la corrida e idempotencia en la implementación del worker.
 

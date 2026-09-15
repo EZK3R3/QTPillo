@@ -6,18 +6,52 @@ Aplica `supabase/migrations/` + `supabase/seed.sql` y corre `supabase/tests/` so
 
 ```bash
 # desde la raíz del repo, en Git Bash
-PGPASSWORD=<contraseña de postgres> infra/pg-harness/run.sh            # migraciones ×3 (idempotencia) + seed ×2
-PGPASSWORD=<contraseña de postgres> infra/pg-harness/run.sh --tests    # además, las pruebas pgTAP
-PGPASSWORD=<contraseña de postgres> infra/pg-harness/run.sh --keep     # conserva la base qtpillo_harness para inspeccionarla
+PGPASSWORD=<contraseña de postgres> bash infra/pg-harness/run.sh            # migraciones ×3 (idempotencia) + seed ×2
+PGPASSWORD=<contraseña de postgres> bash infra/pg-harness/run.sh --tests    # además, las pruebas pgTAP
+PGPASSWORD=<contraseña de postgres> bash infra/pg-harness/run.sh --keep     # conserva la base qtpillo_harness para inspeccionarla
 ```
 
-Variables opcionales: `PGHOST`, `PGPORT`, `PGUSER`, `HARNESS_DB`, `HARNESS_PASSES`, `PYTHON`. `--tests` necesita Python con las dependencias de `uv.lock` (`jsonschema`). Usar `PYTHON=.venv/bin/python` en Linux/macOS o la ruta absoluta de `.venv/Scripts/python.exe` en Windows. La primera ejecución con `--tests` descarga pgTAP 1.3.3 a `infra/pg-harness/.cache/` (ignorado por git) y lo carga como SQL plano en el esquema `tap`.
+El archivo se versiona con modo `100644`: invocarlo siempre como `bash infra/pg-harness/run.sh` (es lo que hacen `pnpm db:harness` y `pnpm db:harness:test`), no por su bit de ejecución.
 
-Solo admite `localhost`, `127.0.0.1` o `::1` y nombres `qtpillo_harness` / `qtpillo_harness_<sufijo>`. La base indicada se recrea; utilizar un clúster local dedicado. Los roles son globales: el lote 25 anula las contraseñas de `qtpillo_worker` y `qtpillo_api`; no ejecutar contra un clúster usado por servicios QTPillo en funcionamiento.
+Variables opcionales: `PGHOST`, `PGPORT`, `PGUSER`, `HARNESS_DB`, `HARNESS_PASSES`, `HARNESS_ORDEN`, `HARNESS_HASTA`, `HARNESS_REMOTO_ULTIMA`, `HARNESS_REMOTO_OMITIDAS`, `HARNESS_HUELLA`, `PYTHON`. `--tests` necesita Python con las dependencias de `uv.lock` (`jsonschema`). Usar `PYTHON=.venv/bin/python` en Linux/macOS o la ruta absoluta de `.venv/Scripts/python.exe` en Windows. La primera ejecución con `--tests` descarga pgTAP 1.3.3 a `infra/pg-harness/.cache/` (ignorado por git) y lo carga como SQL plano en el esquema `tap`.
+
+Solo admite `localhost`, `127.0.0.1` o `::1` y nombres `qtpillo_harness` / `qtpillo_harness_<sufijo>`. La base indicada se recrea; utilizar un clúster local dedicado. Los roles son globales: el lote 25 anula las contraseñas de `qtpillo_worker` y `qtpillo_api`, y el lote 42 la de `qtpillo_simulador`; no ejecutar contra un clúster usado por servicios QTPillo en funcionamiento.
 
 El proceso sale con error si una migración, una consulta, una aserción, el plan TAP o la validación JSON falla. Conserva las salidas por archivo en `.cache/work/`. `test_tap.py` prueba planes incompletos, duplicados, fallos SQL y aserciones fallidas.
 
 Antes del rollback de cada prueba, exporta las columnas JSON sujetas a contratos y las valida con `jsonschema` contra los mismos contratos canónicos. Esto comprueba las fixtures persistidas, pero no sustituye el rechazo transaccional de `pg_jsonschema`: sus 21 pruebas negativas se omiten explícitamente mediante `qtpillo.harness=true`; en Supabase real se ejecutan.
+
+## Orden de aplicación y huella del catálogo
+
+Una misma lista de migraciones puede dejar catálogos distintos según el orden en que se aplica. El arnés reproduce los dos órdenes que existen:
+
+| variable | valores | efecto |
+|---|---|---|
+| `HARNESS_ORDEN` | `estandar` (por defecto) | por nombre de archivo, como `supabase db reset` |
+| | `remoto` | primero las versiones ya aplicadas en el proyecto remoto y después las pendientes, cada grupo por nombre: el orden que deja `supabase db push --include-all` |
+| `HARNESS_REMOTO_ULTIMA` | versión de 14 dígitos; por defecto `20260910000100` | última versión aplicada en el remoto |
+| `HARNESS_REMOTO_OMITIDAS` | versiones separadas por espacio; por defecto `20260909000099`; `HARNESS_REMOTO_OMITIDAS=` (vacía) significa ninguna omitida | versiones anteriores a `HARNESS_REMOTO_ULTIMA` que el remoto aún no tiene |
+| `HARNESS_HASTA` | versión de 14 dígitos | no aplica ninguna versión posterior, en cualquiera de los dos órdenes |
+| `HARNESS_HUELLA` | ruta de archivo | tras las migraciones y antes del seed, escribe ahí la huella del catálogo |
+
+`HARNESS_REMOTO_ULTIMA` y `HARNESS_REMOTO_OMITIDAS` deben reflejar `supabase migration list` del proyecto del reto; cuando el remoto tiene todo el historial, se pasa `HARNESS_REMOTO_OMITIDAS=` y ambos órdenes coinciden.
+
+`huella_catalogo.sql` es una consulta de solo lectura (transacción `read only`, sin cuerpos de función ni datos) que imprime una línea por objeto, ordenada con collation `C`, de `public`, `antifraude` y `storage.objects`: roles `qtpillo_worker`, `qtpillo_api` y `qtpillo_simulador` (login, bypassrls, superuser, membresías), privilegios de esquema, tablas y vistas (RLS, `force_rls`, opciones), privilegios de tabla y columna, políticas (roles, `using` y `with check` con espacios normalizados), funciones (firma, tipo, SECURITY DEFINER, configuración, EXECUTE), triggers, enums y tablas publicadas. Los privilegios se listan para `PUBLIC`, `anon`, `authenticated`, `service_role` y los tres roles de conexión; los objetos de extensiones quedan fuera. La misma consulta sirve contra el proyecto Supabase:
+
+```bash
+psql -X -w -v ON_ERROR_STOP=1 -d "<conexión>" -f infra/pg-harness/huella_catalogo.sql > huella_remoto.txt
+```
+
+Comparar los dos órdenes:
+
+```bash
+HARNESS_DB=qtpillo_harness_a HARNESS_HUELLA=huella_estandar.txt PGPASSWORD=… bash infra/pg-harness/run.sh
+HARNESS_DB=qtpillo_harness_b HARNESS_ORDEN=remoto HARNESS_HUELLA=huella_remoto.txt PGPASSWORD=… bash infra/pg-harness/run.sh
+diff huella_estandar.txt huella_remoto.txt            # vacío: el orden no cambia el catálogo
+HARNESS_ORDEN=remoto PGPASSWORD=… bash infra/pg-harness/run.sh --tests   # pgTAP sobre el catálogo en orden remoto
+```
+
+Límites de la comparación con el remoto: el arnés sustituye `geography`, `geometry` y `vector` por `text` (`adapt.sed`), así que las firmas que usan esos tipos difieren; los privilegios de esquema y de `storage.objects` que Supabase concede por su cuenta no existen en los stubs. Los roles son globales del clúster: una corrida con `HARNESS_HASTA` muestra en la sección `rol` los roles que una corrida anterior creó con migraciones posteriores.
 
 ## Qué emula (`stubs.sql`) y qué sustituye (`adapt.sed`)
 

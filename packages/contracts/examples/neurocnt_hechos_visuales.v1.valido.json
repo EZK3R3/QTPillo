@@ -1,0 +1,29 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/neurocnt_hechos_visuales.v1.json",
+  "description": "Ejemplo VALIDO: dos hechos observables con soporte visual. bbox = [x, y, ancho, alto] desde la esquina superior izquierda, normalizado en [0, 1], con ancho y alto mayores que 0; el segundo soporte toca el borde derecho (x + ancho = 1). Sin codigo CNT, razonamiento legal, placa ni datos personales.",
+  "value": {
+    "schema_version": "neurocnt_hechos_visuales.v1",
+    "hechos": [
+      {
+        "clave": "conductor.casco",
+        "catalogo_version": 1,
+        "valor": "ausente",
+        "indeterminado": false,
+        "confianza": 0.9,
+        "soportes": [
+          { "evidencia_id": "2f3a9c1e-8b47-4d2a-9f31-6c0e5a7b8d90", "bbox": [0.2, 0.1, 0.15, 0.2], "descripcion": "Cabeza del conductor sin casco visible" }
+        ]
+      },
+      {
+        "clave": "vehiculo.tipo",
+        "catalogo_version": 1,
+        "valor": "motocicleta",
+        "indeterminado": false,
+        "confianza": 0.95,
+        "soportes": [
+          { "evidencia_id": "2f3a9c1e-8b47-4d2a-9f31-6c0e5a7b8d90", "bbox": [0.5, 0.3, 0.5, 0.6], "descripcion": "Motocicleta completa sobre la calzada" }
+        ]
+      }
+    ]
+  }
+}

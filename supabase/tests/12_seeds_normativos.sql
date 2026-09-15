@@ -106,10 +106,11 @@ select is((select count(distinct tipo)::int from public.modelos_ia), 10,
           'los 11 modelos cubren los 10 tipos del enum');
 
 -- ── Configuracion ───────────────────────────────────────────────────────────
-select is((select count(distinct clave)::int from public.configuraciones), 5, 'cinco claves de configuracion');
-select is((select count(*)::int from public.configuraciones), 6,
-          'pipeline tiene v1 historica y v2 E2E: reaplicar no duplica versiones');
-select is((select count(*)::int from public.configuraciones where vigente_hasta is null), 5,
+select is((select count(distinct clave)::int from public.configuraciones), 8,
+          'ocho claves de configuracion: las cinco del motor y la captura mas limites_ingesta, mapa_calor y metas_reto');
+select is((select count(*)::int from public.configuraciones), 9,
+          'nueve filas: pipeline tiene v1 historica y v2 E2E y las demas su v1; reaplicar no duplica versiones');
+select is((select count(*)::int from public.configuraciones where vigente_hasta is null), 8,
           'exactamente una version vigente por clave');
 select is((select array_agg(version order by version)::int[] from public.configuraciones
             where clave = 'pipeline'), array[1,2]::int[], 'pipeline declara v1 y v2');

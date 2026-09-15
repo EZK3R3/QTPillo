@@ -62,6 +62,26 @@ set constraints all immediate;
 set constraints all deferred;
 select is((select hash_fragmento from public.consulta_resultados where consulta_id='19000000-0000-4000-8000-000000000080'),encode(extensions.digest('Texto normativo simulado de prueba','sha256'),'hex'),'hash server');
 select throws_ok($$update public.fuentes_normativas set dominio='otro.example.test',url_base='https://otro.example.test/ley' where id='19000000-0000-4000-8000-000000000050'$$,'P0001','neurocnt_fuente_usada','fuente consultada congelada');
+-- Reloj real en las columnas de hecho: now() se congela al abrir la transaccion y
+-- fecharia el hecho antes de ocurrir. La guarda de recuperado_en compara instantes
+-- del mismo reloj y tolera +-1 s de deriva entre el reloj del worker y el de la base.
+create function pg_temp.default19(p_tabla regclass,p_columna text) returns text language sql stable as $$
+ select pg_get_expr(d.adbin,d.adrelid) from pg_attrdef d join pg_attribute a on a.attrelid=d.adrelid and a.attnum=d.adnum where d.adrelid=p_tabla and a.attname=p_columna $$;
+select is(pg_temp.default19('public.consulta_resultados','recuperado_en'),'clock_timestamp()','consulta_resultados.recuperado_en toma el reloj real');
+select is(pg_temp.default19('public.neurocnt_ejecuciones','creado_en'),'clock_timestamp()','neurocnt_ejecuciones.creado_en toma el reloj real');
+select is(pg_temp.default19('public.extracciones_visuales','creado_en'),'clock_timestamp()','extracciones_visuales.creado_en toma el reloj real');
+select is(pg_temp.default19('public.consultas_normativas','creado_en'),'clock_timestamp()','consultas_normativas.creado_en toma el reloj real');
+select is(pg_temp.default19('public.evaluaciones_normativas','creado_en'),'clock_timestamp()','evaluaciones_normativas.creado_en toma el reloj real');
+select is(pg_temp.default19('public.hechos_visuales','creado_en'),'clock_timestamp()','hechos_visuales.creado_en toma el reloj real');
+insert into public.consultas_normativas(id,ejecucion_id,fuente_id,entrada_canonica,terminos_busqueda,url_solicitada,proveedor_version,paso_clave)
+select '19000000-0000-4000-8000-000000000081',ejecucion,'19000000-0000-4000-8000-000000000050',jsonb_build_object('schema_version','neurocnt_solicitud_consulta_normativa.v1','fuente_id','19000000-0000-4000-8000-000000000050','ejecucion_id',ejecucion,'hechos','[]'::jsonb,'jurisdiccion',null,'fecha',null,'codigos_habilitados',jsonb_build_array('C.24')),'casco reloj','https://normativa.example.test/ley/casco','mock.v1','reloj' from ids19;
+select throws_like($$insert into public.consulta_resultados(consulta_id,orden,url_final,fragmento_snapshot,recuperado_en) values('19000000-0000-4000-8000-000000000081',1,'https://normativa.example.test/ley/casco','Fragmento fechado antes de su consulta',clock_timestamp()-interval '5 seconds')$$,'%neurocnt_fecha_recuperacion_invalida%','recuperacion anterior a su consulta fuera de tolerancia');
+select throws_ok($$insert into public.consulta_resultados(consulta_id,orden,url_final,fragmento_snapshot,recuperado_en) values('19000000-0000-4000-8000-000000000081',1,'https://normativa.example.test/ley/casco','Fragmento fechado en el futuro',clock_timestamp()+interval '2 seconds')$$,'P0001','neurocnt_fecha_recuperacion_invalida','recuperacion futura fuera de tolerancia');
+select lives_ok($$insert into public.consulta_resultados(consulta_id,orden,url_final,fragmento_snapshot,recuperado_en) values('19000000-0000-4000-8000-000000000081',1,'https://normativa.example.test/ley/casco','Fragmento con deriva de reloj admitida',clock_timestamp()+interval '500 milliseconds')$$,'deriva de reloj del worker dentro de tolerancia');
+select lives_ok($$insert into public.consulta_resultados(consulta_id,orden,url_final,fragmento_snapshot) values('19000000-0000-4000-8000-000000000081',2,'https://normativa.example.test/ley/casco','Fragmento fechado por el default de la base')$$,'default de recuperado_en aceptado por su propia guarda');
+update public.consultas_normativas set estado='completada' where id='19000000-0000-4000-8000-000000000081';
+set constraints all immediate;
+set constraints all deferred;
 select throws_ok($$insert into public.consultas_normativas(ejecucion_id,fuente_id,entrada_canonica,terminos_busqueda,url_solicitada,proveedor_version,paso_clave) select ejecucion_id,fuente_id,jsonb_set(entrada_canonica,'{hechos,0,valor}','"presente"'),'consulta alterada',url_solicitada,proveedor_version,'adversaria' from public.consultas_normativas where id='19000000-0000-4000-8000-000000000080'$$,'P0001','neurocnt_consulta_hecho_ajeno_o_alterado','web tampoco puede invertir hechos de UUID valido');
 insert into public.evaluaciones_normativas(id,ejecucion_id,modelo_id,prompt_version,schema_version,entrada_canonica)
 select '19000000-0000-4000-8000-000000000090',ejecucion,'19000000-0000-4000-8000-000000000041','normativo.v1','neurocnt_resultado_normativo.v1',
@@ -71,12 +91,22 @@ jsonb_build_object('schema_version','neurocnt_solicitud_evaluacion_normativa.v1'
 'catalogo_habilitado',jsonb_build_array(jsonb_build_object('codigo','C.24','literal',null))) from ids19;
 insert into public.evaluacion_hechos values('19000000-0000-4000-8000-000000000090','19000000-0000-4000-8000-000000000070');
 insert into public.evaluacion_consultas values('19000000-0000-4000-8000-000000000090','19000000-0000-4000-8000-000000000080');
--- Una respuesta con_candidatas no puede cerrar vacía, incluso en transacción.
-create function pg_temp.cierre_vacio19() returns void language plpgsql as $$ begin
- update public.evaluaciones_normativas set estado='con_candidatas',respuesta_canonica='{"schema_version":"neurocnt_resultado_normativo.v1","estado":"con_candidatas","candidatas":[],"omisiones":[]}' where id='19000000-0000-4000-8000-000000000090';
+-- Una respuesta con_candidatas no puede cerrar vacia, incluso en transaccion. Dos capas
+-- responden y el CHECK de esquema, inmediato, actua antes que el trigger diferido: cada capa
+-- se prueba con la carga que solo ella rechaza.
+create function pg_temp.cierre19(p_candidatas jsonb) returns void language plpgsql as $$ begin
+ update public.evaluaciones_normativas set estado='con_candidatas',
+  respuesta_canonica=jsonb_build_object('schema_version','neurocnt_resultado_normativo.v1','estado','con_candidatas','candidatas',p_candidatas,'omisiones','[]'::jsonb)
+  where id='19000000-0000-4000-8000-000000000090';
  set constraints all immediate;
 end $$;
-select throws_ok('select pg_temp.cierre_vacio19()','P0001','neurocnt_candidatas_estado','con_candidatas requiere filas reales');
+-- Capa 1, CHECK neurocnt_evaluacion_salida_esquema: neurocnt_resultado_normativo.v1 ya prohibe
+-- con_candidatas con la lista vacia (solo con pg_jsonschema real).
+select case when exists (select 1 from pg_extension where extname='pg_jsonschema')
+ then throws_ok($v$select pg_temp.cierre19('[]'::jsonb)$v$,'23514',null,'el esquema de salida rechaza con_candidatas con candidatas vacias')
+ else skip(1,'requiere pg_jsonschema real: el arnes acepta cualquier JSON y la carga vacia llegaria al trigger') end;
+-- Capa 2, trigger: candidata valida para el esquema que no tiene fila en clasificaciones.
+select throws_ok($v$select pg_temp.cierre19('[{"codigo":"C.24","literal":null,"confianza":0.86,"hechos_ids":["19000000-0000-4000-8000-000000000070"],"soportes_normativos":[{"consulta_id":"19000000-0000-4000-8000-000000000080","resultado_orden":1}],"explicacion":"Fundamento de prueba","incertidumbres":[]}]'::jsonb)$v$,'P0001','neurocnt_candidatas_estado','con_candidatas requiere filas reales');
 insert into public.clasificaciones(id,analisis_id,reporte_id,fuente,codigo_infraccion,confianza,razonamiento,esquema_valido,modelo_id,prompt_version,neurocnt_ejecucion_id,evaluacion_normativa_id,metodo)
 select '19000000-0000-4000-8000-000000000100','19000000-0000-4000-8000-000000000030','19000000-0000-4000-8000-000000000010','neurocnt','C.24',0.86,'Fundamento de prueba',true,'19000000-0000-4000-8000-000000000041','normativo.v1',ejecucion,'19000000-0000-4000-8000-000000000090','llm_fundamentado' from ids19;
 insert into public.clasificacion_hechos values('19000000-0000-4000-8000-000000000100','19000000-0000-4000-8000-000000000070');
@@ -86,13 +116,16 @@ update public.evaluaciones_normativas set estado='con_candidatas',respuesta_cano
 set constraints all immediate;
 set constraints all deferred;
 -- Mismo UUID de hecho pero valor opuesto y subconjunto de fragmentos falseado.
-create function pg_temp.snapshot_falso19(p_fragmento boolean) returns void language plpgsql as $$
+create function pg_temp.snapshot_falso19(p_modo text) returns void language plpgsql as $$
 declare v_id uuid:=gen_random_uuid(); v_input jsonb;
 begin
  select entrada_canonica into v_input from public.evaluaciones_normativas where id='19000000-0000-4000-8000-000000000090';
  v_input:=jsonb_set(v_input,'{evaluacion_id}',to_jsonb(v_id::text));
- if p_fragmento then v_input:=jsonb_set(v_input,'{consultas,0,resultados}','[]');
- else v_input:=jsonb_set(v_input,'{caso,hechos,0,valor}','"presente"'); end if;
+ case p_modo
+  when 'valor' then v_input:=jsonb_set(v_input,'{caso,hechos,0,valor}','"presente"');
+  when 'fragmento_alterado' then v_input:=jsonb_set(v_input,'{consultas,0,resultados,0,fragmento_snapshot}','"Texto normativo alterado de prueba"');
+  when 'resultados_vacios' then v_input:=jsonb_set(v_input,'{consultas,0,resultados}','[]');
+ end case;
  insert into public.evaluaciones_normativas(id,ejecucion_id,modelo_id,prompt_version,schema_version,entrada_canonica,paso_clave)
  select v_id,ejecucion_id,modelo_id,prompt_version,schema_version,v_input,'prueba_invalida' from public.evaluaciones_normativas where id='19000000-0000-4000-8000-000000000090';
  insert into public.evaluacion_hechos values(v_id,'19000000-0000-4000-8000-000000000070');
@@ -100,8 +133,15 @@ begin
  update public.evaluaciones_normativas set estado='sin_coincidencias',respuesta_canonica='{"schema_version":"neurocnt_resultado_normativo.v1","estado":"sin_coincidencias","candidatas":[],"omisiones":[]}' where id=v_id;
  set constraints all immediate;
 end $$;
-select throws_ok('select pg_temp.snapshot_falso19(false)','P0001','neurocnt_snapshot_hecho_valor','snapshot no puede invertir valor de UUID valido');
-select throws_ok('select pg_temp.snapshot_falso19(true)','P0001','neurocnt_snapshot_fragmentos','consulta entregada incluye todos fragmentos');
+select throws_ok($v$select pg_temp.snapshot_falso19('valor')$v$,'P0001','neurocnt_snapshot_hecho_valor','snapshot no puede invertir valor de UUID valido');
+-- Capa trigger: la consulta entregada conserva su unico fragmento (entrada valida para
+-- neurocnt_solicitud_evaluacion_normativa.v1) pero con el texto alterado.
+select throws_ok($v$select pg_temp.snapshot_falso19('fragmento_alterado')$v$,'P0001','neurocnt_snapshot_fragmentos','consulta entregada incluye todos fragmentos');
+-- Capa CHECK neurocnt_evaluacion_entrada_esquema: una consulta completada sin fragmentos ni
+-- siquiera llega al trigger (solo con pg_jsonschema real).
+select case when exists (select 1 from pg_extension where extname='pg_jsonschema')
+ then throws_ok($v$select pg_temp.snapshot_falso19('resultados_vacios')$v$,'23514',null,'el esquema de entrada rechaza una consulta completada sin fragmentos')
+ else skip(1,'requiere pg_jsonschema real: el arnes acepta cualquier JSON y la consulta vacia llegaria al trigger') end;
 select throws_ok($$insert into public.evaluaciones_normativas(ejecucion_id,modelo_id,prompt_version,schema_version,entrada_canonica) select ejecucion_id,modelo_id,prompt_version,schema_version,entrada_canonica from public.evaluaciones_normativas where id='19000000-0000-4000-8000-000000000090'$$,'P0001','neurocnt_paso_ya_confirmado','paso exitoso no se invoca otra vez');
 select throws_ok($$select public.finalizar_neurocnt((select ejecucion from ids19),(select token from public.neurocnt_ejecuciones where id=(select ejecucion from ids19)),'completada_con_omisiones')$$,'P0001','neurocnt_omisiones_estado','omisiones exige motivo');
 select throws_ok($$select public.finalizar_neurocnt((select ejecucion from ids19),(select token from public.neurocnt_ejecuciones where id=(select ejecucion from ids19)),'fallida_reintentable')$$,'P0001','neurocnt_error_estado','fallo exige codigo seguro');

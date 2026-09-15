@@ -1,0 +1,11 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/limites_ingesta.v1.json",
+  "description": "Ejemplo INVALIDO. Debe RECHAZARSE por tres motivos independientes: (1) ventana_minutos 0 por debajo de 1; (2) max_por_autor es texto, no entero; (3) clave 'fingerprint_dispositivo' prohibida (additionalProperties: false: la configuracion no nombra dispositivos).",
+  "value": {
+    "version": 1,
+    "ventana_minutos": 0,
+    "max_por_autor": "10",
+    "max_por_dispositivo": 20,
+    "fingerprint_dispositivo": "3a7f9c1d2e4b6a8f0c1d2e3f4a5b6c7d"
+  }
+}

@@ -5,13 +5,15 @@
  */
 
 /**
- * Cajas y clases del detector de objetos. NO se guarda imagen anotada: los overlays se dibujan en el cliente desde este JSON, lo que ahorra ~20% de Storage y los hace interactivos. bbox va normalizada 0..1 para no depender de la resolucion.
+ * Cajas y clases del detector de objetos. NO se guarda imagen anotada: los overlays se dibujan en el cliente desde este JSON, lo que ahorra ~20% de Storage y los hace interactivos. bbox = [x, y, ancho, alto] desde la esquina superior izquierda de la imagen, normalizado en [0, 1] para no depender de la resolucion.
  *
  * @maxItems 64
  */
 export type DeteccionesV1 = {
   clase: string;
   /**
+   * [x, y, ancho, alto] desde la esquina superior izquierda de la imagen, normalizado en [0, 1]: x = borde izquierdo, y = borde superior, ancho y alto de la caja. Cuatro numeros con el mismo rango, expresados con items de un solo esquema para que pg_jsonschema los aplique.
+   *
    * @minItems 4
    * @maxItems 4
    */

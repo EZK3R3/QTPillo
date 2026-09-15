@@ -10,6 +10,14 @@ begin;
 -- Membresia y acceso a pgTAP se revierten con el ROLLBACK final.
 grant qtpillo_worker, qtpillo_api to postgres;
 grant usage on schema extensions to qtpillo_worker, qtpillo_api;
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'qtpillo_simulador') then
+    execute 'grant qtpillo_simulador to postgres';
+    execute 'grant usage on schema extensions to qtpillo_simulador';
+  end if;
+end
+$$;
 select * from no_plan();
 
 insert into auth.users (instance_id, id, aud, role, email, created_at, updated_at)
@@ -383,16 +391,20 @@ select throws_ok(
 select is((select count(*)::int from public.decisiones), 4, 'el validador ve las cuatro decisiones');
 reset role; set local request.jwt.claims to '';
 
--- El autor ve las decisiones de sus reportes; otro ciudadano, ninguna.
+-- El autor conoce el resultado de sus reportes por v_mis_reportes; la tabla decisiones, con
+-- el motivo y el validador, no es superficie del ciudadano. Otro ciudadano no ve nada.
 set local role authenticated;
 set local request.jwt.claims to '{"sub":"08000000-0000-4000-8000-000000000001","role":"authenticated"}';
-select is((select count(*)::int from public.decisiones), 4, 'el autor ve las decisiones sobre sus reportes');
-select is((select accion from public.decisiones where reporte_id = '08000000-0000-4000-8000-0000000000a1'),
-  'aprobar'::public.accion_decision, 'y sabe que se aprobo');
+select is((select count(*)::int from public.decisiones), 0,
+  'el autor no lee la tabla decisiones: ni el motivo ni el validador son superficie del ciudadano');
+select is((select decision_accion from public.v_mis_reportes where reporte_id = '08000000-0000-4000-8000-0000000000a1'),
+  'aprobar'::public.accion_decision, 'y sabe por v_mis_reportes que su reporte se aprobo');
 reset role; set local request.jwt.claims to '';
 set local role authenticated;
 set local request.jwt.claims to '{"sub":"08000000-0000-4000-8000-000000000003","role":"authenticated"}';
 select is((select count(*)::int from public.decisiones), 0, 'otro ciudadano no ve ninguna');
+select is((select count(*)::int from public.v_mis_reportes where reporte_id = '08000000-0000-4000-8000-0000000000a1'), 0,
+  'ni el reporte ajeno en v_mis_reportes');
 reset role; set local request.jwt.claims to '';
 
 -- ── Ninguna IA decide ───────────────────────────────────────────────────────
@@ -408,6 +420,156 @@ select throws_ok(
             'C.02', 'La IA aprueba por su cuenta.')$$,
   '42501', null, 'el worker no puede insertar en decisiones');
 reset role; set local request.jwt.claims to '';
+
+-- =============================================================================
+-- E14 · lote 45: decisiones append-only con la unica excepcion de la retencion del motivo
+-- Todo DELETE, TRUNCATE y UPDATE aborta (P0001); solo el owner, sobre un reporte elegible por
+-- una politica purgar_reporte activa, anula el texto del motivo con el resto de la fila
+-- intacto; ningun rol de aplicacion tiene UPDATE/DELETE (42501); el INSERT sin motivo 23502.
+-- =============================================================================
+set local request.jwt.claims to '';
+
+insert into auth.users (instance_id, id, aud, role, email, created_at, updated_at)
+values
+ ('00000000-0000-0000-0000-000000000000','08450000-0000-4000-8000-000000000001','authenticated','authenticated','autor45@t08.test',now(),now()),
+ ('00000000-0000-0000-0000-000000000000','08450000-0000-4000-8000-000000000003','authenticated','authenticated','val45@t08.test',now(),now())
+on conflict (id) do nothing;
+update public.perfiles set rol = 'validador' where id = '08450000-0000-4000-8000-000000000003';
+
+insert into public.reportes (id, autor_id, ubicacion, aviso_legal_id, consentimiento_hash)
+values ('08450000-0000-4000-8000-0000000000aa','08450000-0000-4000-8000-000000000001',
+        extensions.st_setsrid(extensions.st_makepoint(-75.5812, 6.2442), 4326)::extensions.geography,
+        (select id from public.avisos_legales where vigente_hasta is null),
+        (select sha256 from public.avisos_legales where vigente_hasta is null)),
+       ('08450000-0000-4000-8000-0000000000bb','08450000-0000-4000-8000-000000000001',
+        extensions.st_setsrid(extensions.st_makepoint(-75.5812, 6.2442), 4326)::extensions.geography,
+        (select id from public.avisos_legales where vigente_hasta is null),
+        (select sha256 from public.avisos_legales where vigente_hasta is null));
+update public.reportes set estado = 'en_analisis'
+ where id in ('08450000-0000-4000-8000-0000000000aa','08450000-0000-4000-8000-0000000000bb');
+update public.reportes set estado = 'en_revision'
+ where id in ('08450000-0000-4000-8000-0000000000aa','08450000-0000-4000-8000-0000000000bb');
+insert into public.decisiones (id, reporte_id, validador_id, accion, categoria_motivo, motivo)
+values ('08450000-0000-4000-8000-0000000000d1','08450000-0000-4000-8000-0000000000aa',
+        '08450000-0000-4000-8000-000000000003','devolver','evidencia_insuficiente',
+        'Motivo de devolucion del lote 45'),
+       ('08450000-0000-4000-8000-0000000000d2','08450000-0000-4000-8000-0000000000bb',
+        '08450000-0000-4000-8000-000000000003','devolver','evidencia_insuficiente',
+        'Motivo de devolucion del lote 45 (retencion)');
+update public.reportes set estado = 'en_analisis'
+ where id in ('08450000-0000-4000-8000-0000000000aa','08450000-0000-4000-8000-0000000000bb');
+update public.reportes set estado = 'descartado'
+ where id in ('08450000-0000-4000-8000-0000000000aa','08450000-0000-4000-8000-0000000000bb');
+
+select is((select count(*)::int from public.decisiones where id::text like '08450000-%'), 2,
+  'E14 fixture: dos decisiones con motivo sobre reportes descartados hoy');
+
+-- E14: ninguna funcion de guarda es invocable por roles de cliente.
+select ok(not exists (
+    select 1 from pg_proc p
+     cross join lateral aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+     where p.oid in ('public.decisiones_append_only()'::regprocedure,
+                     'public.decisiones_motivo_obligatorio()'::regprocedure)
+       and a.grantee = 0 and a.privilege_type = 'EXECUTE'),
+  'decisiones_append_only y decisiones_motivo_obligatorio sin EXECUTE para PUBLIC');
+select ok(not exists (
+    select 1 from unnest(array['anon','authenticated','service_role']) as r(rol)
+     cross join unnest(array['public.decisiones_append_only()',
+                             'public.decisiones_motivo_obligatorio()']) as f(firma)
+     where to_regrole(r.rol) is not null
+       and has_function_privilege(r.rol, f.firma, 'EXECUTE')),
+  'ni para anon, authenticated ni service_role');
+
+-- E14: fuera de la purga (reporte descartado hoy) toda mutacion aborta, incluso como owner.
+select throws_ok($$update public.decisiones set creado_en = creado_en - interval '1 second' where id = '08450000-0000-4000-8000-0000000000d1'$$,
+  'P0001', 'mutacion_prohibida: la tabla public.decisiones es append-only', 'UPDATE de otra columna aborta (owner)');
+select throws_ok($$update public.decisiones set motivo = 'Otro motivo con mas de diez caracteres' where id = '08450000-0000-4000-8000-0000000000d1'$$,
+  'P0001', 'mutacion_prohibida: la tabla public.decisiones es append-only', 'UPDATE del motivo a otro texto aborta (owner)');
+select throws_ok($$update public.decisiones set motivo = null where id = '08450000-0000-4000-8000-0000000000d1'$$,
+  'P0001', 'mutacion_prohibida: la tabla public.decisiones es append-only', 'UPDATE del motivo a null fuera de la purga aborta (owner)');
+select throws_ok($$delete from public.decisiones where id = '08450000-0000-4000-8000-0000000000d1'$$,
+  'P0001', 'mutacion_prohibida: la tabla public.decisiones es append-only', 'DELETE aborta (owner)');
+select throws_ok($$truncate public.decisiones cascade$$,
+  'P0001', 'mutacion_prohibida: la tabla public.decisiones es append-only', 'TRUNCATE aborta (owner)');
+select throws_ok($$insert into public.decisiones (reporte_id, validador_id, accion, categoria_motivo, motivo)
+                   values ('08450000-0000-4000-8000-0000000000aa','08450000-0000-4000-8000-000000000003','devolver','evidencia_insuficiente', null)$$,
+  '23502', null, 'INSERT sin motivo aborta con 23502');
+select is((select count(*)::int from public.decisiones where id::text like '08450000-%'
+             and motivo is not null), 2,
+  'tras los intentos las dos decisiones siguen intactas');
+
+-- E14: ningun rol de aplicacion tiene UPDATE ni DELETE (REVOKE, 42501).
+set local role authenticated;
+set local request.jwt.claims to '{"sub":"08450000-0000-4000-8000-000000000003","role":"authenticated"}';
+select throws_ok($$update public.decisiones set motivo = null where id = '08450000-0000-4000-8000-0000000000d1'$$,
+  '42501', null, 'authenticated (validador) no tiene UPDATE sobre decisiones');
+select throws_ok($$delete from public.decisiones where id = '08450000-0000-4000-8000-0000000000d1'$$,
+  '42501', null, 'authenticated (validador) no tiene DELETE sobre decisiones');
+reset role; set local request.jwt.claims to '';
+set local role qtpillo_worker;
+select throws_ok($$update public.decisiones set motivo = null where id = '08450000-0000-4000-8000-0000000000d1'$$,
+  '42501', null, 'qtpillo_worker no tiene UPDATE sobre decisiones');
+select throws_ok($$delete from public.decisiones where id = '08450000-0000-4000-8000-0000000000d1'$$,
+  '42501', null, 'qtpillo_worker no tiene DELETE sobre decisiones');
+reset role;
+set local role qtpillo_api;
+select throws_ok($$update public.decisiones set motivo = null where id = '08450000-0000-4000-8000-0000000000d1'$$,
+  '42501', null, 'qtpillo_api no tiene UPDATE sobre decisiones');
+reset role;
+set local role qtpillo_simulador;
+select throws_ok($$update public.decisiones set motivo = null where id = '08450000-0000-4000-8000-0000000000d1'$$,
+  '42501', null, 'qtpillo_simulador no tiene UPDATE sobre decisiones');
+select throws_ok($$delete from public.decisiones where id = '08450000-0000-4000-8000-0000000000d1'$$,
+  '42501', null, 'qtpillo_simulador no tiene DELETE sobre decisiones');
+reset role;
+
+-- E14: reporte elegible (decision final hace 400 dias).
+update public.reportes
+   set decision_final_en = now() - interval '400 days', estado_cambiado_en = now() - interval '400 days'
+ where id in ('08450000-0000-4000-8000-0000000000aa','08450000-0000-4000-8000-0000000000bb');
+
+select throws_ok($$update public.decisiones set motivo = null, creado_en = creado_en - interval '1 second' where id = '08450000-0000-4000-8000-0000000000d1'$$,
+  'P0001', 'mutacion_prohibida: la tabla public.decisiones es append-only', 'elegible: motivo a null con otra columna cambiada aborta');
+select throws_ok($$update public.decisiones set motivo = 'Otro motivo con mas de diez caracteres' where id = '08450000-0000-4000-8000-0000000000d1'$$,
+  'P0001', 'mutacion_prohibida: la tabla public.decisiones es append-only', 'elegible: motivo a otro texto aborta');
+select throws_ok($$delete from public.decisiones where id = '08450000-0000-4000-8000-0000000000d1'$$,
+  'P0001', 'mutacion_prohibida: la tabla public.decisiones es append-only', 'elegible: DELETE aborta');
+
+set local role qtpillo_worker;
+select throws_ok($$update public.decisiones set motivo = null where id = '08450000-0000-4000-8000-0000000000d1'$$,
+  '42501', null, 'elegible: qtpillo_worker sigue sin UPDATE sobre decisiones');
+reset role;
+
+update public.politicas_retencion set activa = false where accion = 'purgar_reporte';
+select throws_ok($$update public.decisiones set motivo = null where id = '08450000-0000-4000-8000-0000000000d1'$$,
+  'P0001', 'mutacion_prohibida: la tabla public.decisiones es append-only', 'elegible por fechas pero sin politica purgar_reporte activa: aborta');
+update public.politicas_retencion set activa = true where accion = 'purgar_reporte';
+
+select lives_ok($$update public.decisiones set motivo = null where id = '08450000-0000-4000-8000-0000000000d1'$$,
+  'elegible: el owner anula solo el motivo');
+select ok((select motivo is null from public.decisiones where id = '08450000-0000-4000-8000-0000000000d1'),
+  'el motivo queda null');
+select throws_ok($$update public.decisiones set motivo = null where id = '08450000-0000-4000-8000-0000000000d1'$$,
+  'P0001', 'mutacion_prohibida: la tabla public.decisiones es append-only', 'un motivo ya null no se vuelve a actualizar');
+select throws_ok($$update public.decisiones set motivo = 'Motivo reescrito tras la purga' where id = '08450000-0000-4000-8000-0000000000d1'$$,
+  'P0001', 'mutacion_prohibida: la tabla public.decisiones es append-only', 'un motivo anulado no se reescribe');
+
+-- E14: retencion de extremo a extremo sobre el segundo expediente. El primero vuelve a no
+-- ser elegible: su motivo ya se anulo arriba, un estado que la retencion nunca deja (anula
+-- y purga en la misma transaccion).
+update public.reportes
+   set decision_final_en = now(), estado_cambiado_en = now()
+ where id = '08450000-0000-4000-8000-0000000000aa';
+select lives_ok($$select public.ejecutar_retencion(true)$$,
+  'ejecutar_retencion(true) purga un expediente con decision sin chocar con el append-only');
+select is((select estado::text from public.reportes where id = '08450000-0000-4000-8000-0000000000bb'),
+  'purgado', 'el expediente con decision queda purgado');
+select ok((select motivo is null from public.decisiones where id = '08450000-0000-4000-8000-0000000000d2'),
+  'la retencion anula el motivo');
+select is((select count(*)::int from public.decisiones where id::text like '08450000-%'), 2,
+  'las decisiones siguen existiendo');
+select ok((select integra from public.verificar_cadena('08450000-0000-4000-8000-0000000000bb'::uuid)),
+  'verificar_cadena sigue integra tras la purga');
 
 select * from finish();
 rollback;

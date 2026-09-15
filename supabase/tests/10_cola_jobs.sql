@@ -10,6 +10,14 @@ begin;
 -- Membresia y acceso a pgTAP se revierten con el ROLLBACK final.
 grant qtpillo_worker, qtpillo_api to postgres;
 grant usage on schema extensions to qtpillo_worker, qtpillo_api;
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'qtpillo_simulador') then
+    execute 'grant qtpillo_simulador to postgres';
+    execute 'grant usage on schema extensions to qtpillo_simulador';
+  end if;
+end
+$$;
 select * from no_plan();
 
 -- ── Los cuatro jobs, y ninguna cola externa ─────────────────────────────────
@@ -365,6 +373,52 @@ select throws_like(
   '%',
   'un rol de aplicacion no puede borrar auditoria (ni por privilegio ni por trigger)');
 reset role;
+
+-- E9 · auditoria_log: ningun rol de aplicacion la modifica, borra ni vacia. La negacion es
+-- de privilegio (REVOKE, 42501), anterior a RLS y al trigger append-only.
+set local request.jwt.claims to '';
+
+select is(
+  (select string_agg(r.rol || ':' || p.priv, ',' order by r.rol, p.priv)
+     from unnest(array['anon','authenticated','qtpillo_api','qtpillo_simulador','qtpillo_worker']) as r(rol)
+    cross join unnest(array['DELETE','TRUNCATE','UPDATE']) as p(priv)
+    where to_regrole(r.rol) is null
+       or has_table_privilege(r.rol, 'public.auditoria_log', p.priv)), null,
+  'ningun rol de aplicacion (anon, authenticated, qtpillo_api, qtpillo_simulador, qtpillo_worker) tiene UPDATE, DELETE ni TRUNCATE sobre auditoria_log');
+
+set local role anon;
+select throws_ok($$update public.auditoria_log set accion = 'x' where accion = 'test.reciente'$$, '42501', null, 'anon: UPDATE sobre auditoria_log 42501');
+select throws_ok($$delete from public.auditoria_log where accion = 'test.reciente'$$, '42501', null, 'anon: DELETE sobre auditoria_log 42501');
+select throws_ok($$truncate public.auditoria_log$$, '42501', null, 'anon: TRUNCATE sobre auditoria_log 42501');
+reset role;
+
+set local role authenticated;
+set local request.jwt.claims to '{"sub":"10000000-0000-4000-8000-000000000002","role":"authenticated"}';
+select throws_ok($$update public.auditoria_log set accion = 'x' where accion = 'test.reciente'$$, '42501', null, 'authenticated: UPDATE sobre auditoria_log 42501');
+select throws_ok($$delete from public.auditoria_log where accion = 'test.reciente'$$, '42501', null, 'authenticated: DELETE sobre auditoria_log 42501');
+select throws_ok($$truncate public.auditoria_log$$, '42501', null, 'authenticated: TRUNCATE sobre auditoria_log 42501');
+reset role; set local request.jwt.claims to '';
+
+set local role qtpillo_worker;
+select throws_ok($$update public.auditoria_log set accion = 'x' where accion = 'test.reciente'$$, '42501', null, 'qtpillo_worker: UPDATE sobre auditoria_log 42501');
+select throws_ok($$delete from public.auditoria_log where accion = 'test.reciente'$$, '42501', null, 'qtpillo_worker: DELETE sobre auditoria_log 42501');
+select throws_ok($$truncate public.auditoria_log$$, '42501', null, 'qtpillo_worker: TRUNCATE sobre auditoria_log 42501');
+reset role;
+
+set local role qtpillo_api;
+select throws_ok($$update public.auditoria_log set accion = 'x' where accion = 'test.reciente'$$, '42501', null, 'qtpillo_api: UPDATE sobre auditoria_log 42501');
+select throws_ok($$delete from public.auditoria_log where accion = 'test.reciente'$$, '42501', null, 'qtpillo_api: DELETE sobre auditoria_log 42501');
+select throws_ok($$truncate public.auditoria_log$$, '42501', null, 'qtpillo_api: TRUNCATE sobre auditoria_log 42501');
+reset role;
+
+set local role qtpillo_simulador;
+select throws_ok($$update public.auditoria_log set accion = 'x' where accion = 'test.reciente'$$, '42501', null, 'qtpillo_simulador: UPDATE sobre auditoria_log 42501');
+select throws_ok($$delete from public.auditoria_log where accion = 'test.reciente'$$, '42501', null, 'qtpillo_simulador: DELETE sobre auditoria_log 42501');
+select throws_ok($$truncate public.auditoria_log$$, '42501', null, 'qtpillo_simulador: TRUNCATE sobre auditoria_log 42501');
+reset role;
+
+select is((select count(*)::int from public.auditoria_log where accion = 'test.reciente'), 1,
+  'tras los intentos la entrada de auditoria sigue ahi, sin cambios');
 
 select * from finish();
 rollback;

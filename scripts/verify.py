@@ -7,7 +7,8 @@ ROOT = Path(__file__).resolve().parents[1]
 CHECKS = (
     ["scripts/verificar_base.py"],
     ["packages/contracts/check_contracts.py", "--check"],
-    ["-m", "pytest", "packages/contracts/test_contracts.py", "packages/contracts/test_neurocnt_contracts.py", "-q"],
+    ["-m", "pytest", "packages/contracts/test_contracts.py", "packages/contracts/test_neurocnt_contracts.py",
+     "packages/contracts/test_backoffice_contracts.py", "packages/contracts/test_pg_jsonschema_contracts.py", "-q"],
     ["-m", "unittest", "discover", "-s", "infra/pg-harness", "-p", "test_*.py"],
 )
 
