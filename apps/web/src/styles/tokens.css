@@ -1,0 +1,176 @@
+/*
+ * Tokens de diseño de QTPillo — copia literal de docs/arquitectura/diseno-marca.md §3.1 (claro)
+ * y §12 (oscuro). Única ubicación permitida para colores hexadecimales en apps/web/src.
+ */
+:root {
+  /* ── Marca: principales ────────────────────────────────── */
+  --qx-dark:        #211C33;   /* azul oscuro de marca   16,4:1 */
+  --qx-cyan:        #61C7D0;   /* turquesa                2,0:1 → relleno */
+  --qx-white:       #FFFFFF;
+
+  /* ── Marca: secundarios ────────────────────────────────── */
+  --qx-blue:        #2E13F5;   /* azul eléctrico          8,3:1 */
+  --qx-purple:      #5B19D1;   /* morado                  8,4:1 */
+  --qx-green:       #5DC99A;   /* verde menta             2,0:1 → relleno */
+  --qx-orange:      #F2A341;   /* naranja                 2,1:1 → relleno */
+
+  /* ── Texto ─────────────────────────────────────────────── */
+  --qx-text:        #211C33;   /* títulos              */
+  --qx-text-body:   #3A3A3A;   /* cuerpo               11,4:1 */
+  --qx-text-muted:  #6B6B6B;   /* secundario  ← derivado 5,3:1 */
+  --qx-text-link:   #2E13F5;   /* enlaces y acento     */
+  --qx-text-invert: #FFFFFF;
+
+  /* ── Superficies ───────────────────────────────────────── */
+  --qx-bg:          #FFFFFF;
+  --qx-bg-subtle:   #F7F7FA;   /* fondo de tarjeta y de lista */
+  --qx-bg-sunken:   #EFEFF4;   /* fondo de zona embebida      */
+  --qx-border:      #AEABAB;   /* ← el gris de la marca, en su uso correcto */
+  --qx-border-soft: #E3E3E9;
+
+  /* ── Estados (extensión declarada del manual) ──────────── */
+  --qx-success:        #1F7A52;  --qx-success-bg: #E4F5EC;  --qx-success-fill: #5DC99A;
+  --qx-warning:        #A05C00;  --qx-warning-bg: #FDF0DE;  --qx-warning-fill: #F2A341;
+  --qx-danger:         #C72432;  --qx-danger-bg:  #FBE3E5;  --qx-danger-fill:  #E86470;
+  --qx-info:           #0F6C77;  --qx-info-bg:    #E3F4F6;  --qx-info-fill:    #61C7D0;
+  --qx-neutral:        #6B6B6B;  --qx-neutral-bg: #F0F0F3;  --qx-neutral-fill: #AEABAB;
+
+  /* ── Tipografía ────────────────────────────────────────── */
+  --qx-font: 'Lato', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --qx-font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+
+  --qx-size-display: 40px;  --qx-lh-display: 1.15;
+  --qx-size-h1:      32px;  --qx-lh-h1:      1.20;
+  --qx-size-h2:      24px;  --qx-lh-h2:      1.25;
+  --qx-size-h3:      20px;  --qx-lh-h3:      1.30;
+  --qx-size-body:    16px;  --qx-lh-body:    1.55;
+  --qx-size-sm:      14px;  --qx-lh-sm:      1.45;
+  --qx-size-xs:      12px;  --qx-lh-xs:      1.40;
+
+  --qx-weight-regular: 400;
+  --qx-weight-semibold: 700;
+  --qx-weight-bold: 700;
+
+  /* ── Espaciado: escala de 4 px ─────────────────────────── */
+  --qx-space-1: 4px;   --qx-space-2: 8px;   --qx-space-3: 12px;
+  --qx-space-4: 16px;  --qx-space-5: 24px;  --qx-space-6: 32px;
+  --qx-space-7: 48px;  --qx-space-8: 64px;
+
+  /* ── Radios: la guía fija 8 px para botón ──────────────── */
+  --qx-radius-sm:   4px;
+  --qx-radius:      8px;    /* ← valor normativo de la guía */
+  --qx-radius-lg:   12px;
+  --qx-radius-pill: 999px;
+
+  /* ── Elevación: sombras suaves, nunca pesadas ──────────── */
+  --qx-shadow-1: 0 1px 2px rgba(33, 28, 51, .06), 0 1px 3px rgba(33, 28, 51, .04);
+  --qx-shadow-2: 0 2px 8px rgba(33, 28, 51, .08), 0 1px 3px rgba(33, 28, 51, .04);
+  --qx-shadow-3: 0 8px 24px rgba(33, 28, 51, .12);
+
+  /* ── Foco: obligatorio y visible ───────────────────────── */
+  --qx-focus-ring: 0 0 0 3px rgba(46, 19, 245, .35);
+
+  /* ── Layout ────────────────────────────────────────────── */
+  --qx-container:   1200px;
+  --qx-container-narrow: 800px;  /* ← ancho de las plantillas de correo de la guía */
+  --qx-tap-min:     44px;        /* objetivo táctil mínimo */
+}
+
+/* ── Modo oscuro (§12): el #211C33 pasa de tinta a papel ─────────────────── */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --qx-bg:          #16121F;   /* más oscuro que el de marca, para que #211C33 sirva de superficie */
+    --qx-bg-subtle:   #211C33;   /* ← el azul oscuro de marca, ahora como tarjeta */
+    --qx-bg-sunken:   #0F0C17;
+    --qx-border:      #4A4459;
+    --qx-border-soft: #2E2840;
+
+    --qx-text:        #F5F4F8;
+    --qx-text-body:   #DAD8E2;
+    --qx-text-muted:  #A19CB0;   /* 6,9:1 sobre --qx-bg */
+    --qx-text-link:   #9B8CFF;   /* azul eléctrico aclarado: 6,7:1 sobre --qx-bg */
+    --qx-text-invert: #211C33;
+
+    --qx-success: #6FD9A6;  --qx-success-bg: #10301F;  --qx-success-fill: #5DC99A;
+    --qx-warning: #F5B968;  --qx-warning-bg: #33210A;  --qx-warning-fill: #F2A341;
+    --qx-danger:  #FF8A93;  --qx-danger-bg:  #3A1116;  --qx-danger-fill:  #E86470;
+    --qx-info:    #7FD6E0;  --qx-info-bg:    #0C2A2E;  --qx-info-fill:    #61C7D0;
+    --qx-neutral: #A19CB0;  --qx-neutral-bg: #23202C;  --qx-neutral-fill: #4A4459;
+
+    --qx-shadow-1: 0 1px 2px rgba(0,0,0,.4);
+    --qx-shadow-2: 0 2px 8px rgba(0,0,0,.45);
+    --qx-shadow-3: 0 8px 24px rgba(0,0,0,.55);
+    --qx-focus-ring: 0 0 0 3px rgba(155, 140, 255, .45);
+  }
+}
+
+/* Mismas declaraciones, para el conmutador manual (data-theme="dark") */
+:root[data-theme="dark"] {
+  --qx-bg:          #16121F;
+  --qx-bg-subtle:   #211C33;
+  --qx-bg-sunken:   #0F0C17;
+  --qx-border:      #4A4459;
+  --qx-border-soft: #2E2840;
+
+  --qx-text:        #F5F4F8;
+  --qx-text-body:   #DAD8E2;
+  --qx-text-muted:  #A19CB0;
+  --qx-text-link:   #9B8CFF;
+  --qx-text-invert: #211C33;
+
+  --qx-success: #6FD9A6;  --qx-success-bg: #10301F;  --qx-success-fill: #5DC99A;
+  --qx-warning: #F5B968;  --qx-warning-bg: #33210A;  --qx-warning-fill: #F2A341;
+  --qx-danger:  #FF8A93;  --qx-danger-bg:  #3A1116;  --qx-danger-fill:  #E86470;
+  --qx-info:    #7FD6E0;  --qx-info-bg:    #0C2A2E;  --qx-info-fill:    #61C7D0;
+  --qx-neutral: #A19CB0;  --qx-neutral-bg: #23202C;  --qx-neutral-fill: #4A4459;
+
+  --qx-shadow-1: 0 1px 2px rgba(0,0,0,.4);
+  --qx-shadow-2: 0 2px 8px rgba(0,0,0,.45);
+  --qx-shadow-3: 0 8px 24px rgba(0,0,0,.55);
+  --qx-focus-ring: 0 0 0 3px rgba(155, 140, 255, .45);
+}
+
+/* ── Familias de señal del score card (§5.3) ─────────────────────────────── */
+:root {
+  --qx-familia-ia-generada:  #2E13F5;
+  --qx-familia-recaptura:    #5B19D1;
+  --qx-familia-splicing:     #7C3AED;
+  --qx-familia-duplicado:    #0F6C77;
+  --qx-familia-gps-hora:     #0891A8;
+  --qx-familia-contexto:     #61C7D0;
+  --qx-familia-hash-cliente: #1F7A52;
+  --qx-familia-captura:      #5DC99A;
+  --qx-familia-metadatos:    #A66000;
+  --qx-familia-procedencia:  #F2A341;
+  --qx-familia-calidad:      #AEABAB;
+}
+
+/* Modo oscuro: variantes aclaradas (derivadas, >= 3:1 sobre --qx-bg oscuro) con el mismo eje de color */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --qx-familia-ia-generada:  #9B8CFF;
+    --qx-familia-recaptura:    #A77BFA;
+    --qx-familia-splicing:     #C4A5FF;
+    --qx-familia-duplicado:    #7FD6E0;
+    --qx-familia-gps-hora:     #38BDD0;
+    --qx-familia-contexto:     #61C7D0;
+    --qx-familia-hash-cliente: #6FD9A6;
+    --qx-familia-captura:      #5DC99A;
+    --qx-familia-metadatos:    #F5B968;
+    --qx-familia-procedencia:  #F2A341;
+    --qx-familia-calidad:      #8A8599;
+  }
+}
+:root[data-theme="dark"] {
+  --qx-familia-ia-generada:  #9B8CFF;
+  --qx-familia-recaptura:    #A77BFA;
+  --qx-familia-splicing:     #C4A5FF;
+  --qx-familia-duplicado:    #7FD6E0;
+  --qx-familia-gps-hora:     #38BDD0;
+  --qx-familia-contexto:     #61C7D0;
+  --qx-familia-hash-cliente: #6FD9A6;
+  --qx-familia-captura:      #5DC99A;
+  --qx-familia-metadatos:    #F5B968;
+  --qx-familia-procedencia:  #F2A341;
+  --qx-familia-calidad:      #8A8599;
+}

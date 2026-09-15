@@ -11,23 +11,26 @@ Piloto para el **Reto 1 de Quipux (Retos de Innovación 2026)**: el ciudadano ca
 | Entender qué exige el reto y cómo se cubre cada lineamiento | [`docs/requisitos.md`](docs/requisitos.md) |
 | Saber cómo está organizado el sistema, qué hace cada módulo, qué escribe y qué tiene prohibido | [`docs/arquitectura/arquitectura.md`](docs/arquitectura/arquitectura.md) |
 | Entender cada tabla, columna, trigger, política y decisión del modelo de datos | [`docs/arquitectura/modelo-datos.md`](docs/arquitectura/modelo-datos.md) |
+| Conocer las decisiones que cruzan módulos, su alternativa descartada y su estado | [`docs/arquitectura/decisiones.md`](docs/arquitectura/decisiones.md) |
 | Construir la detección: 7 frentes, 17 señales, score, vetos, agregación, calibración | [`docs/arquitectura/sistema-antifraude.md`](docs/arquitectura/sistema-antifraude.md) |
-| Instalar el modelo de datos (Docker, arnés sin Docker o remoto) | [`docs/instalacion.md`](docs/instalacion.md) |
+| Instalar el modelo de datos (Docker, arnés sin Docker o remoto) y la aplicación web | [`docs/instalacion.md`](docs/instalacion.md) |
 | Diseñar pantallas con la marca Quipux | [`docs/arquitectura/diseno-marca.md`](docs/arquitectura/diseno-marca.md) |
+| Construir o cambiar la aplicación web: rutas, sesión, ingesta, backoffice, pruebas | [`docs/arquitectura/web.md`](docs/arquitectura/web.md) |
 | Saber en qué estado está el proyecto, quién hace qué y cómo retomar | [`docs/HANDOVER.md`](docs/HANDOVER.md) |
 | Ver la forma de cada dato que cruza una frontera entre módulos | [`packages/contracts/README.md`](packages/contracts/README.md) |
 
 ## Estado
 
-El repositorio contiene el **modelo de datos canónico** (31 migraciones, 22 pruebas pgTAP, 28 contratos JSON) y la **arquitectura de módulos** con el contrato de cada uno. Todavía no hay código de aplicación: cada módulo tiene su carpeta, su `pyproject.toml`/README de contrato y su agente dueño; el orden de construcción está en `arquitectura.md` §10.
+El repositorio contiene el **modelo de datos canónico** (36 migraciones, 25 archivos pgTAP, 33 contratos JSON), la **arquitectura de módulos** con el contrato de cada uno y la **aplicación web** Angular de `apps/web` ([normativa](docs/arquitectura/web.md)). El estado de cada módulo está en su README y en `docs/HANDOVER.md`; el orden de construcción, en `arquitectura.md` §10.
 
 | pieza | estado |
 |---|---|
-| `supabase/migrations/` | 31 migraciones: esquemas `public` (expediente, custodia, catálogos, cola) y `antifraude` (motor). Aplicadas al proyecto real de desarrollo; el lote 31 cierra permisos heredados de funciones. Evidencia en `docs/VERIFICACION-SUPABASE-2026-09-10.md` |
-| `supabase/tests/` | 22 pruebas pgTAP (una por tema): regresiones de dominio, permisos y contratos; resultados actuales en `docs/HANDOVER.md`; gate real con `supabase test db` |
-| `packages/contracts/schemas/` | 28 esquemas JSON compartidos por PWA, API, worker, MCP y Postgres |
-| Inventario | 49 tablas · 36 enums · 10 vistas · 189 políticas RLS · 4 jobs · 17 señales · 11 modelos · 1 perfil de ejecución |
-| Supabase remoto | Sin linkear: falta el `project_ref` del proyecto del reto |
+| `supabase/migrations/` | 36 migraciones: esquemas `public` (expediente, custodia, catálogos, cola) y `antifraude` (motor). El proyecto real de desarrollo tiene 31 aplicadas (faltan 0099, 32, 33, 34 y 35); el lote 31 cierra permisos heredados de funciones. Evidencia en `docs/VERIFICACION-SUPABASE-2026-09-10.md` |
+| `supabase/tests/` | 25 archivos pgTAP (uno por tema): regresiones de dominio, permisos y contratos; resultados actuales en `docs/HANDOVER.md`; gate real con `supabase test db` |
+| `packages/contracts/schemas/` | 33 esquemas JSON compartidos por PWA, API, worker, MCP y Postgres |
+| `apps/web/` | Angular 22: captura write-first con cola offline, seguimiento, infracciones, backoffice y verificación pública; `lint`, `check`, `test`, `build` y `e2e:produccion` en CI; e2e completa contra el proyecto de desarrollo; `sdd-verify` PASS WITH WARNINGS |
+| Inventario (remoto, 31 de 36 migraciones aplicadas) | 49 tablas · 36 enums · 10 vistas · 189 políticas RLS · 4 jobs · 17 señales · 11 modelos · 1 perfil de ejecución |
+| Supabase remoto | `qtpillo-development` con 31 de 36 migraciones aplicadas; `db push` pendiente de 0099, 32, 33, 34 y 35 (`docs/HANDOVER.md` §4) |
 
 La especificación de [NeuroCNT](docs/arquitectura/neurocnt.md) concentra los contratos y decisiones para implementar la nueva clasificación. Las fuentes normativas se habilitan tras verificación; no hay fuentes ficticias activas.
 
@@ -55,7 +58,7 @@ La especificación de [NeuroCNT](docs/arquitectura/neurocnt.md) concentra los co
 
 | carpeta | qué contiene | dueño |
 |---|---|---|
-| `apps/web/` | PWA de captura + backoffice + verificación pública | `QTPILLO-WEB-EXPERT` |
+| `apps/web/` | Angular 22: PWA de captura, backoffice y verificación pública | `QTPILLO-WEB-EXPERT` |
 | `services/api/` | FastAPI: ingesta write-first, custodia, decisiones, verificación, espejo REST | `QTPILLO-API-EXPERT` |
 | `services/worker/` | Toma la cola, orquesta PixelGuard y el clasificador, persiste en `antifraude` | `QTPILLO-PIPELINE-EXPERT` |
 | `services/mcp/` | Servidor MCP (FastMCP) para Innti | `QTPILLO-INTEGRACION-EXPERT` |
@@ -63,7 +66,7 @@ La especificación de [NeuroCNT](docs/arquitectura/neurocnt.md) concentra los co
 | `packages/clasificador/` | NeuroCNT: hechos y candidatas CNT sustentadas (sin base de datos) | `QTPILLO-PIPELINE-EXPERT` |
 | `packages/dominio/` | Casos de uso compartidos por API y MCP | `QTPILLO-API-EXPERT` |
 | `packages/contracts/` | JSON Schema + OpenAPI + tipos generados | `QTPILLO-API-EXPERT` |
-| `supabase/` | `config.toml`, 31 migraciones, `seed.sql` (demo), 22 pruebas pgTAP | `QTPILLO-SUPABASE-EXPERT` |
+| `supabase/` | `config.toml`, 36 migraciones, `seed.sql` (demo), 25 archivos pgTAP | `QTPILLO-SUPABASE-EXPERT` |
 | `infra/pg-harness/` | Arnés para migraciones y pruebas sobre PostgreSQL 17 sin Docker | — |
 | `datasets/` | Manifiestos y verdad de referencia (binarios fuera de git) | — |
 | `docs/` | Requisitos, arquitectura, modelo de datos, anti-fraude, marca, instalación, HANDOVER | — |
@@ -72,12 +75,14 @@ La especificación de [NeuroCNT](docs/arquitectura/neurocnt.md) concentra los co
 
 ```bash
 pnpm install                                # workspace JS
-supabase start && pnpm db:reset             # Supabase local (Docker): 31 migraciones + seed
+supabase start && pnpm db:reset             # Supabase local (Docker): 36 migraciones + seed
 pnpm db:test                                # pgTAP
 pnpm db:types                               # tipos TS (public + antifraude)
 PGPASSWORD=<pwd> pnpm db:harness:test       # sin Docker: arnés sobre el PostgreSQL 17 local
 python -m uv sync --frozen --all-packages --all-extras  # workspace Python reproducible
 pnpm verify                                 # documentación, contratos y regresiones del gate
+pnpm --filter web start                     # web con Node 22: http://localhost:4200
+pnpm --filter web lint && pnpm --filter web check && pnpm --filter web test && pnpm --filter web build
 ```
 
 ## Reglas del repositorio

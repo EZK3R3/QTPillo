@@ -1,0 +1,254 @@
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
+
+import { SesionService } from '../../compartido/clientes/sesion.service';
+import { BotonComponent } from '../../compartido/ui/boton.component';
+import { EsqueletoComponent } from '../../compartido/ui/esqueleto.component';
+import { EstadoVacioComponent } from '../../compartido/ui/estado-vacio.component';
+import { ColaPendientesComponent } from './cola-pendientes.component';
+import { ConsentimientoComponent } from './consentimiento.component';
+import { IndicadorPasosComponent } from './indicador-pasos.component';
+import { construirPayload, type DatosRevision, type DisparoVisor, type FotoCapturada, type Recibo } from './modelo';
+import { ReciboReporteComponent } from './recibo-reporte.component';
+import { RevisionReporteComponent } from './revision-reporte.component';
+import { ColaOfflineService } from './servicios/cola-offline.service';
+import {
+  ConsentimientoService,
+  ErrorConsentimiento,
+  type AvisoLegal,
+  type ConsentimientoGuardado,
+} from './servicios/consentimiento.service';
+import { sha256Hex } from './servicios/hash.service';
+import { HuellaService } from './servicios/huella.service';
+import { ImagenService } from './servicios/imagen.service';
+import { VisorCamaraComponent } from './visor-camara.component';
+
+type Paso = 'cargando' | 'error' | 'consentimiento' | 'captura' | 'revision' | 'recibo';
+
+const NUMERO_PASO: Readonly<Partial<Record<Paso, number>>> = { consentimiento: 1, captura: 2, revision: 3, recibo: 4 };
+
+/**
+ * `/reportar`: consentimiento → captura en vivo → revisión → recibo. El reporte se guarda en el
+ * dispositivo ANTES del primer intento de red; el recibo dice si la base ya lo recibió.
+ */
+@Component({
+  selector: 'qx-reportar',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [
+    BotonComponent,
+    EsqueletoComponent,
+    EstadoVacioComponent,
+    ColaPendientesComponent,
+    ConsentimientoComponent,
+    IndicadorPasosComponent,
+    ReciboReporteComponent,
+    RevisionReporteComponent,
+    VisorCamaraComponent,
+  ],
+  template: `
+    <section class="qx-container-narrow" data-testid="pantalla-reportar" [attr.data-paso]="paso()">
+      <h1 class="qx-visually-hidden">Reportar una infracción de tránsito</h1>
+      <qx-indicador-pasos [paso]="numeroPaso()" />
+      <qx-cola-pendientes />
+
+      @switch (paso()) {
+        @case ('cargando') {
+          <div aria-busy="true" data-testid="captura-cargando"><qx-esqueleto [lineas]="6" /></div>
+        }
+        @case ('error') {
+          <qx-estado-vacio titulo="No pudimos preparar la captura" [frase]="errorCarga()?.mensaje ?? ''" data-testid="error-captura">
+            <div accion class="accion-error">
+              <qx-boton (pulsado)="preparar()">Intentar de nuevo</qx-boton>
+              <span class="codigo">Código {{ errorCarga()?.codigo }}</span>
+            </div>
+          </qx-estado-vacio>
+        }
+        @case ('consentimiento') {
+          @if (aviso(); as a) {
+            <qx-consentimiento [aviso]="a" (aceptado)="aceptarConsentimiento()" />
+          }
+        }
+        @case ('captura') {
+          <h2 class="qx-visually-hidden">Captura en vivo</h2>
+          <qx-visor-camara
+            [fotosTomadas]="fotos().length"
+            [limite]="limite()"
+            [miniatura]="fotos().at(-1)?.url ?? null"
+            (disparo)="alDisparar($event)"
+            (revisar)="paso.set('revision')"
+          />
+          @if (fotos().length) {
+            <qx-boton bloque class="revisar" [variante]="fotos().length >= limite() ? 'primaria' : 'secundaria'" testid="btn-revisar" (pulsado)="paso.set('revision')">
+              Revisar y enviar ({{ fotos().length }})
+            </qx-boton>
+          }
+        }
+        @case ('revision') {
+          <qx-revision-reporte
+            [fotos]="fotos()"
+            [limite]="limite()"
+            [enviando]="enviando()"
+            (quitar)="quitarFoto($event)"
+            (otraFoto)="paso.set('captura')"
+            (enviar)="enviar($event)"
+          />
+        }
+        @case ('recibo') {
+          @if (recibo(); as r) {
+            <qx-recibo-reporte [recibo]="r" (otro)="reportarOtra()" />
+          }
+        }
+      }
+      <p class="qx-visually-hidden" aria-live="polite">{{ anuncio() }}</p>
+    </section>
+  `,
+  styles: `
+    :host { display: block; }
+    .revisar { margin-top: var(--qx-space-4); }
+    .accion-error { display: flex; flex-direction: column; align-items: center; gap: var(--qx-space-2); }
+    .codigo { font-family: var(--qx-font-mono); font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
+  `,
+})
+export class ReportarComponent {
+  private readonly sesion = inject(SesionService);
+  private readonly consentimientos = inject(ConsentimientoService);
+  private readonly cola = inject(ColaOfflineService);
+  private readonly imagen = inject(ImagenService);
+  private readonly huella = inject(HuellaService);
+
+  protected readonly paso = signal<Paso>('cargando');
+  protected readonly aviso = signal<AvisoLegal | null>(null);
+  private readonly consentimiento = signal<ConsentimientoGuardado | null>(null);
+  protected readonly fotos = signal<readonly FotoCapturada[]>([]);
+  protected readonly enviando = signal(false);
+  protected readonly recibo = signal<Recibo | null>(null);
+  protected readonly errorCarga = signal<{ mensaje: string; codigo: string } | null>(null);
+  protected readonly anuncio = signal('');
+
+  protected readonly limite = computed(() => this.imagen.limites().max_fotos);
+  protected readonly numeroPaso = computed(() => NUMERO_PASO[this.paso()] ?? 1);
+
+  constructor() {
+    this.cola.iniciar();
+    void this.imagen.cargarLimites();
+    void this.preparar();
+    inject(DestroyRef).onDestroy(() => this.liberar(this.fotos()));
+  }
+
+  protected async preparar(): Promise<void> {
+    this.paso.set('cargando');
+    this.errorCarga.set(null);
+    try {
+      await this.sesion.asegurarSesion();
+    } catch {
+      this.fallarCarga('Necesitas conexión para empezar tu primer reporte. Conéctate e inténtalo de nuevo.', 'SES-INI');
+      return;
+    }
+    try {
+      const aviso = await this.consentimientos.cargarVigente();
+      this.aviso.set(aviso);
+      if (this.consentimientos.estaAceptado(aviso)) {
+        this.consentimiento.set(this.consentimientos.guardado());
+        this.paso.set('captura');
+      } else {
+        this.paso.set('consentimiento');
+      }
+    } catch (e) {
+      const guardado = this.consentimientos.guardado();
+      if (e instanceof ErrorConsentimiento && e.codigo === 'CON-RED' && guardado) {
+        // Sin red pero con un consentimiento aceptado: se captura; la base lo validará al enviar.
+        this.consentimiento.set(guardado);
+        this.paso.set('captura');
+        return;
+      }
+      const error = e instanceof ErrorConsentimiento ? e : new ErrorConsentimiento('CON-RED');
+      this.fallarCarga(error.mensajeHumano, error.codigo);
+    }
+  }
+
+  protected aceptarConsentimiento(): void {
+    const aviso = this.aviso();
+    if (!aviso) return;
+    const registro = this.consentimientos.aceptar(aviso);
+    this.consentimiento.set(registro);
+    void this.cola.reconsentir(registro.aviso_legal_id, registro.sha256).then((n) => {
+      if (n) void this.cola.procesar({ ignorarEspera: true });
+    });
+    this.paso.set('captura');
+  }
+
+  protected async alDisparar(disparo: DisparoVisor): Promise<void> {
+    const foto: FotoCapturada = {
+      ...disparo,
+      evidencia_id: crypto.randomUUID(),
+      sha256: await sha256Hex(disparo.imagen.blob),
+      url: URL.createObjectURL(disparo.imagen.blob),
+    };
+    this.fotos.update((fotos) => [...fotos, foto]);
+    const n = this.fotos().length;
+    this.anuncio.set(`Foto ${n} de ${this.limite()} tomada`);
+    if (n >= this.limite()) this.paso.set('revision');
+  }
+
+  protected quitarFoto(evidenciaId: string): void {
+    const quitada = this.fotos().filter((f) => f.evidencia_id === evidenciaId);
+    this.liberar(quitada);
+    this.fotos.update((fotos) => fotos.filter((f) => f.evidencia_id !== evidenciaId));
+    this.anuncio.set('Foto quitada');
+    if (!this.fotos().length) this.paso.set('captura');
+  }
+
+  protected async enviar(revision: DatosRevision): Promise<void> {
+    const consentimiento = this.consentimiento();
+    const fotos = this.fotos();
+    if (!consentimiento || !fotos.length || this.enviando()) return;
+    this.enviando.set(true);
+    try {
+      const uid = this.sesion.uid() ?? (await this.sesion.asegurarSesion());
+      const reporte_id = crypto.randomUUID();
+      const { payload, blobs } = construirPayload({
+        reporte_id,
+        uid,
+        fotos,
+        consentimiento,
+        fingerprint: await this.huella.huella(),
+        revision,
+      });
+      await this.cola.encolar({ reporte_id, uid, payload, blobs });
+
+      const resumen = await this.cola.procesar({ ignorarEspera: true });
+      const confirmado = resumen.enviados.find((r) => r.reporte_id === reporte_id);
+      const error = resumen.errores.find((x) => x.reporte_id === reporte_id)?.error;
+      this.recibo.set({
+        reporte_id,
+        envio: confirmado ? 'enviado' : 'pendiente',
+        estado: confirmado?.estado ?? null,
+        recibido_en: confirmado?.recibido_en ?? null,
+        fotos: fotos.length,
+        precision_m: payload.precision_gps_m ?? null,
+        aviso: error && error.tipo !== 'red' ? `${error.mensajeHumano} Código ${error.codigo}.` : null,
+      });
+      this.liberar(fotos);
+      this.fotos.set([]);
+      this.paso.set('recibo');
+      this.anuncio.set(confirmado ? 'Recibimos tu reporte' : 'Guardado en tu dispositivo. Se enviará cuando haya conexión.');
+    } catch {
+      this.anuncio.set('No pudimos guardar tu reporte en este dispositivo. Inténtalo de nuevo.');
+    } finally {
+      this.enviando.set(false);
+    }
+  }
+
+  protected reportarOtra(): void {
+    this.recibo.set(null);
+    this.paso.set('captura');
+  }
+
+  private fallarCarga(mensaje: string, codigo: string): void {
+    this.errorCarga.set({ mensaje, codigo });
+    this.paso.set('error');
+  }
+
+  private liberar(fotos: readonly FotoCapturada[]): void {
+    for (const f of fotos) URL.revokeObjectURL(f.url);
+  }
+}

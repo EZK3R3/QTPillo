@@ -1,12 +1,12 @@
-# Instalación y verificación del modelo de datos
+# Instalación y verificación
 
-Cómo aplicar las migraciones de `supabase/migrations/` y correr las pruebas, en local (con Docker), en el arnés (sin Docker) y en el proyecto remoto del reto.
+Cómo aplicar las migraciones de `supabase/migrations/` y correr las pruebas, en local (con Docker), en el arnés (sin Docker) y en el proyecto remoto del reto, y cómo instalar y probar la aplicación web (§6).
 
 ## 0. Requisitos
 
 | requisito | comprobación |
 |---|---|
-| Node 20 + pnpm 10 | `node -v && pnpm -v` |
+| Node ≥ 20.19 + pnpm 10.29 (raíz); Node `^22.22.3` para `apps/web` | `node -v && pnpm -v` |
 | Supabase CLI | `supabase --version` (actualizar solo entre lotes) |
 | Docker Desktop (solo para la vía A) | `docker ps` responde |
 | PostgreSQL 17 local (solo para la vía B) | `psql --version` y el servicio `postgresql-x64-17` corriendo |
@@ -20,18 +20,18 @@ python -m uv sync --frozen --all-packages --all-extras
 pnpm verify
 ```
 
-`uv.lock` fija el entorno. Los servicios todavía son scaffolding; `pnpm verify` valida la base, no afirma que exista una aplicación funcionando.
+`uv.lock` fija el entorno. `pnpm verify` valida documentación, contratos y el lector TAP; no compila ni prueba `apps/web` (§6).
 
 ## 1. Vía A: Supabase local con Docker (la definitiva)
 
 ```bash
 supabase start          # levanta Postgres 17, Auth, Storage, Realtime; imprime URL y claves locales
-pnpm db:reset           # aplica las 30 migraciones + seed.sql desde cero
+pnpm db:reset           # aplica las 36 migraciones + seed.sql desde cero
 pnpm db:test            # pruebas pgTAP de supabase/tests/
 pnpm db:types           # tipos TS de los esquemas public y antifraude -> packages/contracts/generated/database.types.ts
 ```
 
-Esperado tras `db:reset`: 49 tablas (40 en `public`, 9 en `antifraude`), 36 enums, 10 vistas, 4 jobs en `cron.job`, un perfil de ejecución vigente (`perfil-2026-09-v1`) y un reporte de demostración. `db:test` en verde. El diff de `database.types.ts` se commitea junto con la migración que lo produjo.
+Esperado tras `db:reset`, según el inventario del arnés con las 36 migraciones (no contado con un `db:reset` real): 54 tablas (45 en `public`, 9 en `antifraude`) y 0 sin RLS, 37 enums, 97 funciones, 206 políticas, 10 vistas, 4 jobs en `cron.job`, un perfil de ejecución vigente (`perfil-2026-09-v1`) y un reporte de demostración. `db:test` en verde. El diff de `database.types.ts` se commitea junto con la migración que lo produjo.
 
 ## 2. Vía B: arnés sobre PostgreSQL local (sin Docker)
 
@@ -105,3 +105,91 @@ Las funciones nuevas requieren GRANT explícito: desde el lote 31 se revoca EXEC
 | `permission denied for function app_rol` | un `revoke all on all functions` posterior borró un grant | re-conceder en el lote de grants (patrón del lote 14) |
 
 Prohibido siempre: editar una migración aplicada; DDL/DML por el SQL Editor sobre el remoto; `db push --include-seed`; aplicar a un proyecto que no sea el del reto; poner una credencial en una migración.
+
+## 6. Aplicación web (`apps/web`)
+
+Normativa en [`arquitectura/web.md`](arquitectura/web.md); tabla completa de comandos en [`apps/web/README.md`](../apps/web/README.md).
+
+### 6.1 Requisitos
+
+| requisito | comprobación |
+|---|---|
+| Node `^22.22.3 \|\| ^24.15.0 \|\| >=26` | `node -v`. En Windows con Node 20 por defecto, anteponer `%LOCALAPPDATA%\nvm\v22.23.2` al PATH de la sesión o `nvm use 22.23.2`; no cambiar el Node por defecto |
+| pnpm 10.29.3 | `pnpm -v`; el shim puede imprimir «Unsupported engine» si corre con Node 20: es inofensivo |
+| Chromium de Playwright (solo e2e) | `pnpm --filter web exec playwright install chromium` |
+
+### 6.2 Entorno
+
+```bash
+pnpm install                                  # raíz; el postinstall de web genera src/environments/environment*.ts
+cp apps/web/.env.example apps/web/.env        # completar solo valores públicos
+pnpm --filter web entorno                     # regenera los environments tras editar .env
+```
+
+| variable | valor |
+|---|---|
+| `PUBLIC_SUPABASE_URL` | `https://<ref>.supabase.co`; vacío = la app arranca sin datos |
+| `PUBLIC_SUPABASE_ANON_KEY` | clave anon/publishable del mismo proyecto |
+| `PUBLIC_INGESTA_ADAPTADOR` | `rpc` (por defecto) o `api` |
+| `PUBLIC_API_URL` | con `PUBLIC_INGESTA_ADAPTADOR=api`: obligatoria, `https://` (o `http://localhost` / `http://127.0.0.1` en desarrollo) y su origen en `connect-src` de `apps/web/src/index.html`; con `rpc`: opcional y, si se define, `https://` |
+| `PUBLIC_POLLING_MS` | sondeo de respaldo en milisegundos (≥ 1000) |
+
+La guarda (`scripts/generar-environment.mjs`) termina con exit 1 ante nombres de secreto, `PUBLIC_SUPABASE_URL` sin `https://`, claves con aspecto de `service_role` o una `PUBLIC_API_URL` que incumple la regla anterior; si falta el origen en `connect-src`, el mensaje indica cuál añadir. Contra Supabase local, `supabase/config.toml` habilita los inicios de sesión anónimos y admite `http://localhost:4200` como redirección de Auth.
+
+### 6.3 Arranque y pruebas
+
+```bash
+pnpm --filter web start       # http://localhost:4200
+pnpm --filter web lint
+pnpm --filter web check       # node --test de scripts + contraste + build de producción + tsc
+pnpm --filter web test        # Vitest
+pnpm --filter web build       # apps/web/dist/web/browser
+pnpm --filter web e2e:produccion   # tras build: dist con cabeceras de hosting, rutas públicas sin sesión
+```
+
+Un solo proceso de compilación a la vez sobre `apps/web`: varias suites de Vitest o builds simultáneos compiten por la caché y los forks. El gate de producción no inicia sesión ni consume la cuota; necesita Chromium de Playwright (§6.1).
+
+### 6.4 e2e contra `qtpillo-development`
+
+1. `apps/web/.env` con la URL y la clave anon de `qtpillo-development`.
+2. `.env.web-e2e.local` en la raíz del monorepo (ignorado por git) con las credenciales de los usuarios de prueba `admin@qtpillo.dev`, `validador@qtpillo.dev` y `ciudadano@qtpillo.dev` ([HANDOVER](HANDOVER.md) §4). Nunca copiarlas a otro archivo ni imprimirlas.
+3. Desde `apps/web`, con Node 22 en el PATH y pocos workers:
+
+   ```bash
+   cd apps/web
+   node scripts/requerir-node.mjs
+   node node_modules/@playwright/test/cli.js test --workers=2 --reporter=list
+   ```
+
+   Playwright usa por defecto la mitad de los núcleos lógicos y la suite completa puede agotar la memoria. Si hace falta, correr por grupos pasando los archivos: `inicio`, `infracciones`, `fundamentos` y `verificacion` con `--workers=2`; `acceso`, `backoffice`, `expediente`, `seguimiento` y `sesion-anonima` con `--workers=2`; `captura` con `--workers=1`. `pnpm --filter web e2e -- --workers=N` no pasa la opción a Playwright.
+
+Máximo 3 corridas por hora (30 inicios de sesión por hora por IP). La captura crea reportes sintéticos en el remoto. Los e2e no corren en CI; el job `web` de `.github/workflows/base.yml` ejecuta `lint`, `check`, `test`, `build` y `e2e:produccion`.
+
+### 6.5 Si algo falla
+
+| síntoma | causa | qué hacer |
+|---|---|---|
+| `apps/web necesita Node ^22.22.3 …` | el `node` del PATH es otro | activar Node 22 en la sesión (§6.1) |
+| `Worker exited unexpectedly` en `ng test` | forks de Vitest que tardan más de 60 s en arrancar bajo carga | no correr suites en paralelo; no subir `maxWorkers` de `vitest-base.config.ts` |
+| Estados vacíos «sin configurar» en la app | `apps/web/.env` ausente o vacío | completar las variables y `pnpm --filter web entorno` |
+| `/mis-reportes` indica «Actualización periódica» | Realtime no se suscribió (el remoto no tiene la migración 34) | esperado hasta el `db push`; el sondeo mantiene el estado |
+| e2e omitidos | falta `.env.web-e2e.local` o no hay expedientes en revisión | leer el motivo del `skip` en la salida |
+| Inicios de sesión rechazados en e2e | cuota de inicios de sesión | esperar una hora |
+| Chromium «Target crashed» o workers que terminan con código 3221225794 en e2e | demasiados workers de Playwright para la memoria disponible | limitar `--workers` y correr por grupos (§6.4) |
+| `generar-environment: …` | variable inválida | corregir `apps/web/.env` según el mensaje |
+| `servir-dist: falta dist/web/browser/index.html` | `e2e:produccion` sin build previo | `pnpm --filter web build` y repetir |
+| Estilos sin aplicar en producción y «Executing inline event handler violates … Content Security Policy» | el build volvió a inlinear CSS crítico | `optimization.styles.inlineCritical: false` en `angular.json` ([web.md](arquitectura/web.md) §10); nunca `'unsafe-inline'` en `script-src` |
+
+### 6.6 Despliegue: cabeceras HTTP
+
+`dist/web/browser` es estático: sirve cualquier hosting con HTTPS y fallback SPA a `index.html`. El hosting envía las cabeceras de [web.md](arquitectura/web.md) §10 (fuente: `apps/web/scripts/cabeceras-hosting.mjs`) con el `<ref>` del proyecto:
+
+```http
+Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' blob: data: https://<ref>.supabase.co; connect-src 'self' https://<ref>.supabase.co wss://<ref>.supabase.co; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+Strict-Transport-Security: max-age=63072000; includeSubDomains
+X-Content-Type-Options: nosniff
+Referrer-Policy: no-referrer
+Permissions-Policy: camera=(self), geolocation=(self), microphone=(), payment=(), usb=()
+```
+
+Tras desplegar: `curl -sI https://<host>/ | grep -Ei "content-security|strict-transport|x-content|referrer|permissions"`. Con el adaptador `api`, el origen de `PUBLIC_API_URL` se añade a `connect-src` en la meta y en la cabecera.

@@ -15,4 +15,4 @@ for check in CHECKS:
     result = subprocess.run([sys.executable, *check], cwd=ROOT)
     if result.returncode:
         sys.exit(result.returncode)
-print("Foundation checks passed. Run the database gate separately; no application is implemented yet.")
+print("Foundation checks passed. Run the database gate and the web gates (pnpm --filter web lint|check|test|build) separately.")

@@ -11,16 +11,20 @@ TypeScript (PWA/backoffice) y los modelos Pydantic (API, worker, MCP), y Postgre
 `pg_jsonschema` para rechazar el JSONB que no cumpla. Por eso cambiar un esquema cambia a la vez la base y el código:
 no hay dos definiciones que puedan desalinearse, y un dato personal que el esquema no admite no puede colarse por ningún lado.
 
-**Estado**: `schemas/` tiene los **28 esquemas JSON** (draft 2020-12). `openapi/`, `examples/` y `generated/` contienen
-README de reserva; sus artefactos se incorporarán con API/worker/MCP. El [mapa de componentes](../../docs/arquitectura/estructura-componentes.md) distingue lo existente de lo pendiente.
+**Estado**: `schemas/` tiene **33 esquemas JSON** (draft 2020-12): 18 base, 10 NeuroCNT y 5 de frontera o de
+dataset (`regiones_redactadas.v1`, `benchmark_reporte.v1`, `dataset_version.v1`, `proveedor_remoto_autorizacion.v1`,
+`ingesta_reporte.v1`). `openapi/` contiene README de reserva; sus artefactos se incorporarán con API/worker/MCP.
+`examples/` valida en CI los ejemplos que existen y `generated/ts/` se regenera con `pnpm contracts:ts`.
+El [mapa de componentes](../../docs/arquitectura/estructura-componentes.md) distingue lo existente de lo pendiente.
 
 ```
 packages/contracts/
-  schemas/        28 archivos JSON Schema (18 base + 10 NeuroCNT). Fuente de verdad de los payloads compartidos.
+  schemas/        33 archivos JSON Schema. Fuente de verdad de los payloads compartidos.
   openapi/        qtpillo-api.yaml (exportado por FastAPI y comparado en CI); qtpillo-integracion.yaml (espejo REST del MCP)
-  examples/       ejemplos válidos e inválidos por esquema (se validan en CI; sirven de mocks para SSDD/Dei)
-  generated/      database.types.ts (pnpm db:types), ts/ (json-schema-to-typescript), py/ (datamodel-code-generator → Pydantic v2)
-  CHANGELOG.md    previsto al iniciar publicación de contratos con versión semántica
+  examples/       ejemplos válidos e inválidos por esquema (test_contracts.py los valida; sirven de fixtures y mocks)
+  scripts/        generar_ts.mjs (pnpm contracts:ts): JSON Schema → generated/ts/<esquema>.ts con json-schema-to-typescript
+  generated/      database.types.ts (pnpm db:types), ts/ (pnpm contracts:ts), py/ (datamodel-code-generator → Pydantic v2)
+  CHANGELOG.md    historial de contratos con versión semántica
 ```
 
 ## Esquemas
@@ -45,6 +49,7 @@ packages/contracts/
 | `motor_reglas.v1` | Resultado del motor determinístico de pico y placa, con `regla_verificada` obligatoria | `public.clasificaciones.detalle` (fuente `motor_reglas`) |
 | `runt_snapshot.v1` | Lista blanca del estado del vehículo; la clave `propietario` es imposible de escribir | `public.vehiculos_reporte.runt_snapshot` |
 | `custodia_payload.v1` | Las tres reglas del payload de custodia (sin claves de datos personales, sin decimales, textos ≤ 200); documento legible: la validación real la hace `custodia_payload_valido()` | `public.custodia_eventos.payload` |
+| `ingesta_reporte.v1` | **Entrada de la ingesta write-first**: `reporte_id` (uuid generado por la PWA), `ubicacion {lat, lon}`, `precision_gps_m`, `capturado_en`, `tap {x, y}` 0..1, `tipo_vehiculo`, `descripcion` ≤ 500, `aviso_legal_id`, `consentimiento_hash` hex64, `cliente_version` ≤ 40, `origen_captura`, `fingerprint_dispositivo` hex 16..64, `reporte_externo_id` 1..80 y `evidencias[1..3]` (`ruta_storage` `<uid>/<reporte_id>/<uuid>.<ext>`, `mime` de los 4 admitidos, `tamano_bytes` ≤ 1572864, `ancho_px`/`alto_px` ≤ 2048, `hash_cliente` hex64, `orden` 1..3). Excluye `sha256_servidor`: lo pone el servidor | Frontera PWA → `crear_reporte()` (adaptador `rpc`, que copia `hash_cliente` a `sha256_servidor`) y PWA → `POST /v1/reportes` (adaptador `api`). No respalda ninguna columna ni CHECK: lo validan el tipo TS generado (`generated/ts/ingesta_reporte.v1.ts`, `IngestaReporteV1`) en la PWA y el Pydantic generado en la API. Ejemplos `examples/ingesta_reporte.v1.{valido,invalido}.json` |
 
 ## Reglas
 
@@ -58,12 +63,25 @@ packages/contracts/
 - API y MCP importan los mismos modelos Pydantic generados; la PWA y el backoffice los mismos tipos TS.
 - Cuando este paquete tenga `pyproject.toml`, añadirlo a `[tool.uv.workspace] members` en la raíz.
 
+## Ingesta: de `ingesta_reporte.v1` a `crear_reporte()`
+
+Cada clave del payload es el argumento `p_<clave>` de `public.crear_reporte(...)` con el mismo nombre
+(`reporte_id` → `p_reporte_id`, `ubicacion` → `p_ubicacion`, …, `evidencias` → `p_evidencias`). Las claves ausentes
+se omiten y la función aplica sus `default` (`origen_captura` es obligatorio en el contrato). En cada elemento de
+`evidencias` el adaptador `rpc` añade `sha256_servidor = hash_cliente` (la base marca `hash_coincide`); el adaptador
+`api` envía el payload intacto y `POST /v1/reportes` recalcula `sha256_servidor` sobre el objeto ya subido.
+`ruta_storage` debe empezar por `auth.uid()/<reporte_id>/`; la función lo comprueba y el bucket lo exige por RLS.
+
 ## Verificación reproducible
 
 ```bash
 python -m uv run python packages/contracts/check_contracts.py --check
 python -m uv run pytest packages/contracts/test_contracts.py packages/contracts/test_neurocnt_contracts.py -q
+pnpm contracts:ts        # regenera generated/ts/ desde schemas/ (determinista: dos ejecuciones, mismo archivo)
 ```
+
+`test_contracts.py` valida todo `examples/<esquema>.<valido|valid>.json` contra su esquema y exige que cada
+`examples/<esquema>.<invalido|invalid>.json` falle por al menos dos motivos (documentados en su `description`).
 
 El mapeo explícito en `check_contracts.py` genera 21 CHECK completos (columnas y fragmentos) del lote 26 y su prueba pgTAP. `--check` falla ante divergencias. `--write` solo sirve al preparar ese lote antes de aplicarlo; después, un cambio de contrato exige una migración correctiva nueva y conservar la versión aplicada. `--export-query` y `--validate-export` verifican los JSON persistidos por las pruebas del arnés. El payload de custodia mantiene su validador SQL específico y `resultado_antifraude.v1` se valida en la frontera del motor.
 

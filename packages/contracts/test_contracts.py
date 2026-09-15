@@ -1,8 +1,66 @@
 """Regressions for holes in the former hand-written SQL schema subsets."""
+import json
+from pathlib import Path
+
 import pytest
 from jsonschema import Draft202012Validator
 
-from check_contracts import MAPPINGS, mapped_schema, render
+from check_contracts import MAPPINGS, SCHEMAS, expand, mapped_schema, render
+
+EXAMPLES = Path(__file__).parent / "examples"
+
+
+def example_files(kind):
+    """examples/<schema>.<valid|valido>.json and .<invalid|invalido>.json (wrapper with `value`)."""
+    suffixes = {"valid": ("valid", "valido"), "invalid": ("invalid", "invalido")}[kind]
+    return sorted(p for p in EXAMPLES.glob("*.json") if p.name.split(".")[-2] in suffixes)
+
+
+def example_validator(path):
+    schema_name = ".".join(path.name.split(".")[:-2])
+    document = json.loads((SCHEMAS / f"{schema_name}.json").read_text(encoding="utf-8"))
+    return Draft202012Validator(expand(document, document))
+
+
+@pytest.mark.parametrize("path", example_files("valid"), ids=lambda p: p.name)
+def test_valid_examples_are_accepted(path):
+    example = json.loads(path.read_text(encoding="utf-8"))
+    example_validator(path).validate(example["value"])
+
+
+@pytest.mark.parametrize("path", example_files("invalid"), ids=lambda p: p.name)
+def test_invalid_examples_are_rejected_for_more_than_one_reason(path):
+    example = json.loads(path.read_text(encoding="utf-8"))
+    errors = list(example_validator(path).iter_errors(example["value"]))
+    assert len(errors) >= 2, [e.message for e in errors]
+
+
+def test_examples_exist_for_the_ingest_boundary():
+    names = {p.name for p in EXAMPLES.glob("ingesta_reporte.v1.*.json")}
+    assert names == {"ingesta_reporte.v1.valido.json", "ingesta_reporte.v1.invalido.json"}
+
+
+@pytest.mark.parametrize("mutation,path", [
+    ({"placa": "ABC123"}, ""),
+    ({"ubicacion": {"lat": 95, "lon": 0}}, ""),
+    ({"consentimiento_hash": "abc"}, ""),
+    ({"origen_captura": "camara"}, ""),
+    ({"fingerprint_dispositivo": "zz"}, ""),
+    ({"reporte_externo_id": ""}, ""),
+    ({"descripcion": "x" * 501}, ""),
+    ({"evidencias": []}, ""),
+    ({"mime": "image/gif"}, "evidencias"),
+    ({"tamano_bytes": 1572865}, "evidencias"),
+    ({"ancho_px": 2049}, "evidencias"),
+    ({"orden": 4}, "evidencias"),
+    ({"ruta_storage": "5e8d1c2b-7a6f-4e3d-9c1b-0a2f3e4d5c6b/foto.jpg"}, "evidencias"),
+    ({"sha256_servidor": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}, "evidencias"),
+])
+def test_ingesta_reporte_rejects_each_boundary_violation(mutation, path):
+    valid = json.loads((EXAMPLES / "ingesta_reporte.v1.valido.json").read_text(encoding="utf-8"))["value"]
+    target = valid["evidencias"][0] if path == "evidencias" else valid
+    target.update(mutation)
+    assert not example_validator(EXAMPLES / "ingesta_reporte.v1.valido.json").is_valid(valid)
 
 
 def test_corrective_sql_replaces_every_constraint_on_reapplication():

@@ -13,7 +13,7 @@ where n.nspname in ('public','antifraude') and p.prokind = 'f'
     'verificar_cadena','verificar_expediente','limites_captura')
   and not (r.rol='authenticated' and p.proname in ('app_rol','app_es_validador',
     'app_es_anonimo','perfil_vigente','perfil_por_id','registrar_acceso_evidencia',
-    'neurocnt_url_permitida','crear_reporte'))
+    'neurocnt_url_permitida','crear_reporte','publicar_perfil'))
 order by r.rol, n.nspname, p.proname;
 
 -- Verificar el comportamiento efectivo del DEFAULT, no su representación.

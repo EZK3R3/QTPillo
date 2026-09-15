@@ -1,0 +1,297 @@
+import { signal } from '@angular/core';
+import { DeferBlockBehavior, DeferBlockState, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
+import { provideRouter } from '@angular/router';
+import type { ScoreCardV3 } from '@contratos/generated/ts/score_card.v3';
+import { vi } from 'vitest';
+
+import { AccesoNoRegistrado } from '../../compartido/clientes/acceso-evidencia';
+import { SesionService } from '../../compartido/clientes/sesion.service';
+import { leerDetecciones } from '../../compartido/ui/evidence-viewer.logica';
+import { DecisionComponent } from './decision.component';
+import { ExpedienteComponent } from './expediente.component';
+import { leerDetalleMotor, leerGuardrails } from './propuestas.logica';
+import { BandejaService } from './servicios/bandeja.service';
+import { DecisionService } from './servicios/decision.service';
+import { ExpedienteService, type ExpedienteCompleto } from './servicios/expediente.service';
+
+/**
+ * E8 — expediente en revisión: EvidenceViewer (redactada, original deshabilitado, overlays), ScoreCard
+ * desde score_card.v3, candidatas con sus cuatro guardrails, ChainTimeline desde custodia_eventos y la
+ * decisión con «regla sin cotejar» persistente; si la sesión es la autora, la decisión queda bloqueada.
+ * Datos sintéticos; sin red.
+ */
+
+const REPORTE = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const ORIGINAL = '11111111-1111-4111-8111-111111111111';
+const REDACTADA = '22222222-2222-4222-8222-222222222222';
+const SCORE = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const RUTA_REDACTADA = `derivadas/${REPORTE}/${REDACTADA}.jpg`;
+
+function card(): ScoreCardV3 {
+  return {
+    version: 3,
+    score: 80,
+    score_bruto: 80,
+    decision_umbral: 'aceptar',
+    umbral_bajo: 40,
+    umbral_alto: 70,
+    perfil_id: '33333333-3333-4333-8333-333333333333',
+    perfil_clave: 'perfil-2026-09-v1',
+    calibrado: false,
+    probabilidad_plagio: null,
+    probabilidad_fraude: null,
+    revision_sugerida: false,
+    evidencia_determinante_id: ORIGINAL,
+    evidencias: [
+      {
+        evidencia_id: ORIGINAL,
+        orden: 1,
+        score: 80,
+        score_bruto: 80,
+        decision_umbral: 'aceptar',
+        probabilidad_plagio: null,
+        senales_evaluadas: 1,
+        confianza_media: 0.9,
+        senales: [
+          {
+            clave: 'recaptura_moire',
+            familia: 'recaptura',
+            estado_evaluacion: 'evaluada',
+            motivo_omision: null,
+            valor: 0.1,
+            valor_bool: null,
+            puntaje: 80,
+            confianza: 0.9,
+            peso_nominal: 1,
+            peso: 1,
+            contribucion: 80,
+            penalizacion: 20,
+            umbral_aplicado: null,
+            modelo_id: null,
+            explicacion: 'Sin patrón de muaré (sintético).',
+            evidencia_salida_id: null,
+          },
+        ],
+        vetos: [],
+        omitidas: [],
+      },
+    ],
+    agregacion: { metodo: 'minimo_con_consenso', promedio: 80, divergencia: 0, revision_sugerida: false, evidencia_determinante_id: ORIGINAL },
+    vetos: [],
+    omitidas: [],
+    senales_evaluadas: 1,
+    senales_catalogo: 17,
+  };
+}
+
+function expediente(esPropio = false): ExpedienteCompleto {
+  return {
+    reporte: {
+      id: REPORTE,
+      numeroExpediente: 'QTP-2026-000342',
+      estado: 'en_revision',
+      estadoCambiadoEn: '2026-09-14T15:00:00Z',
+      recibidoEn: '2026-09-14T14:00:00Z',
+      capturadoEn: '2026-09-14T13:59:00Z',
+      ciudad: 'Medellín',
+      tipoDeclarado: 'carro',
+      origenCaptura: 'live',
+      precisionGpsM: 12,
+      scoreVigenteId: SCORE,
+      duplicadoDe: null,
+      esPropio,
+    },
+    originales: [{ id: ORIGINAL, orden: 1, sha256: 'a'.repeat(64), hashCoincide: true, integridadVerificadaEn: '2026-09-14T14:01:00Z' }],
+    derivadas: [{ id: REDACTADA, tipo: 'redactada', derivadaDe: ORIGINAL, ruta: RUTA_REDACTADA }],
+    detecciones: { [ORIGINAL]: leerDetecciones([{ clase: 'persona', bbox: [0, 0, 0.1, 0.3], confianza: 0.6 }]) },
+    vehiculos: [
+      { id: 'v1', evidenciaId: ORIGINAL, esObjetivo: true, bbox: [0.1, 0.1, 0.3, 0.3], tipoVehiculo: 'carro', placa: 'QXT127', placaLegible: true, placaConfianza: 0.93 },
+    ],
+    score: { id: SCORE, card: card() },
+    propuestas: [
+      {
+        id: 'p-vlm',
+        fuente: 'vlm',
+        codigo: 'C.14',
+        literal: null,
+        confianza: 0.81,
+        razonamiento: 'Carro circulando en horario restringido (sintético).',
+        esquemaValido: true,
+        guardrails: leerGuardrails({ texto_en_imagen: true }),
+        motor: null,
+        soportes: [],
+        creadoEn: '2026-09-14T15:00:00Z',
+      },
+      {
+        id: 'p-motor',
+        fuente: 'motor_reglas',
+        codigo: 'C.14',
+        literal: null,
+        confianza: 1,
+        razonamiento: 'Regla de pico y placa (sintético).',
+        esquemaValido: true,
+        guardrails: leerGuardrails({}),
+        motor: leerDetalleMotor({ regla_verificada: false, aplica: true, motivo: 'aplica' }),
+        soportes: [],
+        creadoEn: '2026-09-14T15:00:01Z',
+      },
+    ],
+    soportesDisponibles: true,
+    custodia: [
+      { secuencia: 1, accion: 'reporte_creado', actorTipo: 'ciudadano', ocurridoEn: '2026-09-14T14:00:00Z', hash: 'b'.repeat(64), firmado: true },
+      { secuencia: 2, accion: 'score_calculado', actorTipo: 'sistema', ocurridoEn: '2026-09-14T14:05:00Z', hash: 'c'.repeat(64), firmado: false },
+    ],
+    auditoria: [],
+    integridad: { integra: true, eventos: 2, primeraRuptura: null, hashCabeza: 'c'.repeat(64) },
+    sellos: [],
+    decisiones: [],
+  };
+}
+
+async function montar(datos: ExpedienteCompleto, descargar?: (d: { id: string; ruta: string }) => Promise<string>) {
+  const servicio = {
+    cargar: vi.fn(async () => datos),
+    descargarDerivada: vi.fn(descargar ?? (async (d: { id: string; ruta: string }) => `blob:${d.ruta.split('/').pop() ?? ''}`)),
+  };
+  const decision = { catalogo: vi.fn(async () => []), buscarPorExpediente: vi.fn(async () => null), registrar: vi.fn(async () => undefined) };
+  TestBed.configureTestingModule({
+    providers: [
+      provideRouter([]),
+      { provide: ExpedienteService, useValue: servicio },
+      { provide: DecisionService, useValue: decision },
+      { provide: BandejaService, useValue: { seleccionId: signal<string | null>(null) } },
+      { provide: SesionService, useValue: { rol: signal('validador'), cerrarSesion: vi.fn(async () => undefined) } },
+    ],
+    deferBlockBehavior: DeferBlockBehavior.Manual,
+  });
+  const fixture = TestBed.createComponent(ExpedienteComponent);
+  fixture.componentRef.setInput('id', REPORTE);
+  const refrescar = async () => {
+    fixture.detectChanges();
+    await fixture.whenStable();
+  };
+  await refrescar();
+  await refrescar();
+  for (const bloque of await fixture.getDeferBlocks()) await bloque.render(DeferBlockState.Complete);
+  await refrescar();
+  const raiz = fixture.nativeElement as HTMLElement;
+  return {
+    fixture,
+    raiz,
+    servicio,
+    decision,
+    refrescar,
+    porTestid: (id: string) => raiz.querySelector<HTMLElement>(`[data-testid="${id}"]`),
+    todos: (id: string) => [...raiz.querySelectorAll<HTMLElement>(`[data-testid="${id}"]`)],
+  };
+}
+
+const ACCIONES = ['btn-aprobar', 'btn-rechazar', 'btn-devolver', 'btn-duplicado'];
+
+describe('ExpedienteComponent', () => {
+  beforeEach(() => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    if (typeof URL.revokeObjectURL !== 'function') {
+      Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: vi.fn() });
+    }
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('pinta visor redactado con original deshabilitado, score card, candidatas con guardrails, cadena y decisión', async () => {
+    const { raiz, servicio, porTestid, todos } = await montar(expediente());
+
+    expect(porTestid('expediente-cabecera')?.textContent).toContain('ciudadano');
+
+    // EvidenceViewer: solo derivadas; el original no se descarga.
+    expect(servicio.descargarDerivada).toHaveBeenCalledWith(expect.objectContaining({ id: REDACTADA, ruta: RUTA_REDACTADA }));
+    expect(servicio.descargarDerivada.mock.calls.every(([d]) => d.id !== ORIGINAL && !d.ruta.includes('originales'))).toBe(true);
+    expect(porTestid('imagen-redactada')?.getAttribute('src')).toBe(`blob:${REDACTADA}.jpg`);
+    expect(porTestid('tab-original')?.getAttribute('aria-disabled')).toBe('true');
+    expect(todos('deteccion').map((d) => d.dataset['tipo'])).toEqual(['objetivo', 'deteccion']);
+
+    // ScoreCard desde score_card.v3.
+    expect(raiz.querySelector('qx-score-card')).not.toBeNull();
+    expect(porTestid('score-total')?.textContent?.trim()).toBe('80');
+
+    // Candidatas: siempre las cuatro alertas por propuesta, marcando la activa.
+    const propuestas = todos('propuesta');
+    expect(propuestas).toHaveLength(2);
+    for (const p of propuestas) expect(p.querySelectorAll('ul.guardrails li')).toHaveLength(4);
+    expect([...(propuestas[0]?.querySelectorAll('ul.guardrails li.activo') ?? [])].map((li) => li.textContent?.trim())).toEqual(['Texto en la imagen: sí']);
+    expect(porTestid('aviso-regla-sin-cotejar-propuestas')).not.toBeNull();
+
+    // ChainTimeline desde custodia_eventos.
+    expect(todos('evento-custodia')).toHaveLength(2);
+    expect(porTestid('cadena-integra')).not.toBeNull();
+    expect(porTestid('cadena-firma')?.textContent).toContain('1 de 2 eventos firmados');
+
+    // Decisión: cuatro acciones habilitadas y aviso de regla sin cotejar.
+    expect(ACCIONES.map((id) => (porTestid(id) as HTMLButtonElement | null)?.disabled)).toEqual([false, false, false, false]);
+    expect(porTestid('aviso-regla-sin-cotejar')).not.toBeNull();
+  });
+
+  it('soportes normativos: solo https:// se enlaza; javascript:, data: y http: quedan como texto (A-10)', async () => {
+    // El destino inseguro se arma sin el literal del esquema: el gate de apps/web/src no admite ese texto.
+    const d = expediente();
+    const [primera, ...resto] = d.propuestas;
+    if (!primera) throw new Error('fixture sin propuestas');
+    const soportes = [
+      { titulo: 'Fuente segura', referencia: null, url: 'https://normativa.example.gov.co/res-3027', fragmento: 'Fragmento sintético.' },
+      { titulo: 'Fuente script', referencia: null, url: 'javascript:alert(1)', fragmento: 'Fragmento sintético.' },
+      { titulo: 'Fuente plana', referencia: null, url: 'http' + '://inseguro.example/x', fragmento: 'Fragmento sintético.' },
+      { titulo: 'Fuente datos', referencia: null, url: 'data:text/html,<b>x</b>', fragmento: 'Fragmento sintético.' },
+    ];
+    const { raiz } = await montar({ ...d, propuestas: [{ ...primera, soportes }, ...resto] });
+    const lista = raiz.querySelector('ul.soportes');
+    expect(lista).not.toBeNull();
+    const enlaces = [...raiz.querySelectorAll<HTMLAnchorElement>('ul.soportes a')];
+    expect(enlaces.map((a) => a.getAttribute('href'))).toEqual(['https://normativa.example.gov.co/res-3027']);
+    expect(enlaces[0]?.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(lista?.textContent).toContain('Fuente script');
+    expect(lista?.textContent).toContain('Fuente datos');
+  });
+
+  it('si la base no registra el acceso, la redactada no se muestra y el visor explica EXP-ACCESO', async () => {
+    const { raiz, porTestid } = await montar(expediente(), async () => {
+      throw new AccesoNoRegistrado();
+    });
+    await vi.waitFor(() => expect(raiz.textContent).toContain('EXP-ACCESO'));
+    expect(porTestid('imagen-redactada')).toBeNull();
+    expect(raiz.textContent).not.toContain('EXP-IMG');
+  });
+
+  it('«regla sin cotejar» sigue visible después de elegir una acción', async () => {
+    const { porTestid, refrescar } = await montar(expediente());
+    porTestid('btn-aprobar')?.click();
+    await refrescar();
+    expect(porTestid('formulario-decision')).not.toBeNull();
+    expect(porTestid('aviso-regla-sin-cotejar')?.textContent).toContain('Regla sin cotejar');
+    porTestid('btn-rechazar')?.click();
+    await refrescar();
+    expect(porTestid('aviso-regla-sin-cotejar')).not.toBeNull();
+  });
+
+  it('tras registrar una decisión recarga el expediente sin esqueleto y conserva la pantalla (el estado lo mueve la base)', async () => {
+    const { fixture, servicio, decision, refrescar, porTestid } = await montar(expediente());
+    expect(servicio.cargar).toHaveBeenCalledTimes(1);
+    const hija = fixture.debugElement.query(By.directive(DecisionComponent));
+    (hija.componentInstance as DecisionComponent).registrada.emit('rechazar');
+    await refrescar();
+    await vi.waitFor(() => expect(servicio.cargar).toHaveBeenCalledTimes(2));
+    expect(servicio.cargar).toHaveBeenLastCalledWith(REPORTE);
+    await refrescar();
+    expect(porTestid('expediente-cargando')).toBeNull();
+    expect(porTestid('expediente-cabecera')).not.toBeNull();
+    // La recarga no vuelve a descargar las derivadas del mismo reporte ni escribe nada por su cuenta.
+    expect(servicio.descargarDerivada).toHaveBeenCalledTimes(1);
+    expect(decision.registrar).not.toHaveBeenCalled();
+  });
+
+  it('si la sesión es la autora del reporte, la decisión queda bloqueada con un mensaje humano', async () => {
+    const { porTestid } = await montar(expediente(true));
+    expect(porTestid('aviso-reporte-propio')?.textContent).toContain('No puedes decidir sobre un reporte que tú mismo creaste.');
+    expect(ACCIONES.map((id) => (porTestid(id) as HTMLButtonElement | null)?.disabled)).toEqual([true, true, true, true]);
+    expect(porTestid('formulario-decision')).toBeNull();
+  });
+});

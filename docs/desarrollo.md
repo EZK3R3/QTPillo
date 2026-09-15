@@ -7,8 +7,9 @@ Esta guía es compartida y versionada. Un checkout contiene el contexto necesari
 1. `HANDOVER.md`: estado comprobado, limitaciones y siguiente trabajo.
 2. `requisitos.md`: aceptación del producto y trazabilidad L01–L23.
 3. `arquitectura/arquitectura.md`: módulos, dependencias y flujo.
-4. `arquitectura/modelo-datos.md` y `supabase/migrations/`: contrato de persistencia; ante una discrepancia, reproducirla y corregir SQL, pruebas y documento juntos.
-5. `packages/contracts/schemas/`: payloads compartidos; leer el README del módulo a modificar y sus pruebas.
+4. `arquitectura/decisiones.md`: decisiones que cruzan módulos, con su alternativa descartada y su estado. Una implementación que contradiga una decisión aprobada registra antes una decisión nueva.
+5. `arquitectura/modelo-datos.md` y `supabase/migrations/`: contrato de persistencia; ante una discrepancia, reproducirla y corregir SQL, pruebas y documento juntos.
+6. `packages/contracts/schemas/`: payloads compartidos; leer el README del módulo a modificar y sus pruebas.
 
 El [mapa del esqueleto](arquitectura/estructura-componentes.md) ubica las carpetas y módulos de cada implementación. Los archivos reservados con docstrings/README no son funcionalidades ni pruebas aprobadas.
 
@@ -25,7 +26,7 @@ El SQL ejecutado es la evidencia del comportamiento, no una garantía de que tod
 | `packages/dominio` | Casos de uso de expediente, decisión, acceso e integración | Contratos e interfaces de repositorio; sin HTTP ni transporte MCP |
 | `services/worker` | Cola, fuentes externas, inferencia y persistencia | Paquetes puros, PostgreSQL y Storage |
 | `services/api`, `services/mcp` | Autenticación, autorización, transporte y adaptadores | Dominio y contratos; no duplicar decisiones de negocio |
-| `apps/web` | Captura, seguimiento, validación humana y verificación | Contratos y endpoints autorizados |
+| `apps/web` | Captura write-first con cola offline, seguimiento, infracciones, backoffice de validación y verificación pública ([web.md](arquitectura/web.md)) | Tipos generados de `packages/contracts`, sesión Supabase del usuario (RLS) y `services/api`; sin `service_role` ni conexiones SQL |
 | `supabase` | Integridad, RLS, custodia, catálogos, colas y retención | Migraciones correctivas y pruebas con roles reales |
 
 Cada tarea declara archivos bajo su responsabilidad, contrato que consume, salida que produce y prueba que la acepta. Cuando haya agentes concurrentes, asignar archivos distintos y compartir explícitamente cambios de contrato. No revertir trabajo ajeno. Inyectar las reglas relevantes de esta guía en cada delegación; no depender de memoria de otra sesión.
@@ -43,6 +44,24 @@ Cada tarea declara archivos bajo su responsabilidad, contrato que consume, salid
 - Las cifras de score son configuración del perfil. Límites técnicos de seguridad, tamaños de protocolos y constantes matemáticas sí pueden pertenecer al código si se documentan.
 - Contrato antes que implementación: actualizar esquemas, validación SQL, fixtures y consumidores juntos. Los tipos generados proceden de herramientas, nunca de una reconstrucción manual del esquema.
 
+## Web (`apps/web`)
+
+Normativa completa en [web.md](arquitectura/web.md); comandos y variables en `apps/web/README.md`. Reglas que todo agente aplica al tocar la web:
+
+| tema | regla |
+|---|---|
+| Node | `^22.22.3` (Angular CLI 22) y pnpm 10.29.3. Si el Node por defecto es 20, anteponer la carpeta de Node 22 al PATH de la sesión o `nvm use 22.23.2`. `scripts/requerir-node.mjs` corta con un mensaje accionable; el aviso «Unsupported engine» del shim de pnpm es inofensivo |
+| Comandos | `pnpm install` en la raíz; `pnpm --filter web start`, `lint`, `check`, `test`, `build`, `e2e`, `contraste`, `iconos`, `entorno`. Nunca `pnpm env`, que es un comando propio de pnpm |
+| Gates | `lint`, `check` (contraste, build de producción y `tsc`), `test` y `build` en verde; `grep -RIn "service_role" apps/web/src` y `grep -RIn "http://" apps/web/src \| grep -v "localhost\|127.0.0.1"` vacíos; `pnpm verify` |
+| Tokens y contraste | colores solo en `apps/web/src/styles/tokens.css`, alineados con [diseno-marca.md](arquitectura/diseno-marca.md) §3 y `packages/contracts/design/quipux-tokens.json`; utilidades Tailwind `*-qx-*`; ningún par de texto por debajo de 4,5:1 |
+| Seguridad del cliente | solo clave anon/publishable; la RLS es la barrera y los guards solo ocultan; rol desde `perfiles.rol`; el original nunca se pide desde el front; orígenes nuevos solo si están en la CSP de `src/index.html`; variables `PUBLIC_*` sin secretos |
+| Ciudadano | nunca recibe score, señales, pesos, umbrales ni payload de custodia; placas enmascaradas fuera del backoffice; sin galería |
+| Decisiones | un INSERT en `decisiones` con motivo; nunca UPDATE de `reportes.estado`; nunca editar un perfil de ejecución |
+| Contratos | tipos desde `packages/contracts/generated`; un payload nuevo empieza por su JSON Schema y `pnpm contracts:ts` |
+| Datos de prueba | solo sintéticos; credenciales e2e únicamente en `.env.web-e2e.local` (raíz, ignorado), nunca impresas ni versionadas |
+| Cuota de inicios de sesión | 30 por hora por IP en Supabase: máximo 3 corridas de e2e por hora; los e2e no corren en CI |
+| Agentes concurrentes | los gates que compilan (`ng build`, `ng test`, `ng serve`, Playwright) se ejecutan de uno en uno porque comparten la caché de Angular, los forks de Vitest y el puerto 4200. Un solo agente compila; los demás trabajan en documentación, lectura o greps hasta que termine |
+
 ## Secuencia ejecutable de desarrollo
 
 | Paso | Entrega acotada | Evidencia para cerrarla |
@@ -51,7 +70,7 @@ Cada tarea declara archivos bajo su responsabilidad, contrato que consume, salid
 | 2 | Worker: tomar corrida, cargar perfil fijado, ejecutar y persistir cada fase de forma atómica | Reintento sin fases cerradas parciales, dos consumidores concurrentes, latido, caída y recuperación; score y cadena coherentes |
 | 3 | API + dominio: ingesta, acceso a evidencia y decisiones | Ingesta write-first con JWT, errores de autorización, acceso auditado antes de URL firmada, OpenAPI exportado reproducible |
 | 4 | NeuroCNT: hechos visuales y evaluación normativa con fuentes verificadas | Fixtures con cero/múltiples candidatas, soporte exacto, abstención e inyección; seguir [neurocnt.md](arquitectura/neurocnt.md) |
-| 5 | Web: elegir framework con criterio de equipo y construir captura/backoffice | Flujo e2e real; consentimiento, reintento y decisión humana |
+| 5 | Web Angular: captura, seguimiento, infracciones, backoffice y verificación ([web.md](arquitectura/web.md)) | `pnpm --filter web lint`, `check`, `test` y `build` en verde; e2e Playwright contra `qtpillo-development` con consentimiento, envío sin red y reintento único, seguimiento sin score, acceso por rol y decisión con motivo |
 | 6 | MCP y espejo REST | Mismos casos de uso, scopes por capacidad, mocks y prueba con cliente de integración |
 | 7 | Piloto y entrega | Dataset con procedencia, métricas reales, revisión de seguridad, diagrama, API, video y propuesta |
 
@@ -59,6 +78,6 @@ Los pasos 1 y el diseño de pantallas pueden avanzar sin Supabase remoto. La int
 
 ## Cierre de cada tarea
 
-Ejecutar `pnpm verify` para la base compartida y las pruebas específicas del módulo. Si cambia SQL, ejecutar también `pnpm db:harness:test` y el gate de Supabase real cuando esté disponible. Registrar comandos, resultados y limitaciones en `HANDOVER.md`; actualizar documentos normativos en sitio y guardar contexto persistente si está disponible. La memoria complementa los archivos versionados.
+Ejecutar `pnpm verify` para la base compartida y las pruebas específicas del módulo; en `apps/web`, los gates de la sección Web. Si cambia SQL, ejecutar también `pnpm db:harness:test` y el gate de Supabase real cuando esté disponible. Registrar comandos, resultados y limitaciones en `HANDOVER.md`; actualizar documentos normativos en sitio y guardar contexto persistente si está disponible. La memoria complementa los archivos versionados.
 
 El traspaso indica lo terminado, lo pendiente y el próximo paso concreto; evita copiar conversaciones o conservar planes alternativos obsoletos. Los commits y despliegues siguen la autorización del responsable del repositorio.

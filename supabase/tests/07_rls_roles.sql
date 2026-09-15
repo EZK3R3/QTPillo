@@ -1,8 +1,8 @@
 -- =============================================================================
 -- QTPillo · test 07 · Row Level Security por rol
--- Garantia (deny-by-default en las 49 tablas): el ciudadano ve solo lo suyo y NUNCA el
--- score ni su desglose; la sesion anonima ve menos que la cuenta real (ni configuracion ni
--- perfiles) pero si limites_captura(); anon solo catalogos; el validador ve el backoffice
+-- Garantia (deny-by-default en las 54 tablas): el ciudadano ve solo lo suyo y NUNCA el
+-- score ni su desglose; ni con cuenta ni en sesion anonima ve configuracion o perfiles,
+-- pero si limites_captura(); anon solo catalogos; el validador ve el backoffice
 -- pero no lo administrativo; el worker opera por politicas explicitas y NUNCA decide.
 -- =============================================================================
 begin;
@@ -135,14 +135,14 @@ values ('07000000-0000-4000-8000-0000000000a2', '07000000-0000-4000-8000-0000000
         (select id from public.avisos_legales where vigente_hasta is null),
         (select sha256 from public.avisos_legales where vigente_hasta is null));
 
--- ── RLS habilitada en las 49 tablas y 189 politicas ─────────────────────────
+-- ── RLS habilitada en las 54 tablas y 206 politicas ─────────────────────────
 select is(
   (select count(*)::int from pg_class c join pg_namespace n on n.oid = c.relnamespace
     where n.nspname in ('public','antifraude') and c.relkind = 'r' and not c.relrowsecurity), 0,
   'no queda ninguna tabla de public ni antifraude sin RLS habilitada');
 select is(
-  (select count(*)::int from pg_policies where schemaname in ('public','antifraude')), 189,
-  'hay exactamente 189 politicas: una celda vacia de la matriz es una denegacion, no un olvido');
+  (select count(*)::int from pg_policies where schemaname in ('public','antifraude')), 206,
+  'hay exactamente 206 politicas: una celda vacia de la matriz es una denegacion, no un olvido');
 
 -- ---------------------------------------------------------------------------
 -- Ciudadano 1: solo lo suyo, y nunca el score
@@ -214,21 +214,22 @@ select throws_ok(
   $$delete from public.reportes where id = '07000000-0000-4000-8000-0000000000a1'$$,
   '42501', null, 'nadie borra reportes: no hay DELETE para ningun rol');
 
--- Catalogos y configuracion: una cuenta real si.
+-- Catalogos si; configuracion no, ni siquiera con cuenta real.
 select ok((select count(*) from public.infracciones) > 0,
   'los catalogos normativos son legibles: el debido proceso llega hasta el ciudadano');
 select is((select count(*)::int from antifraude.senales_catalogo), 17,
   'senales_catalogo es publico: QUE se mide es parte de la explicabilidad');
-select ok((select count(*) from public.configuraciones) > 0, 'una cuenta REAL si ve configuraciones');
-select is((select count(*)::int from antifraude.perfil_vigente()), 1,
-  'una cuenta real puede leer el perfil vigente');
+select is((select count(*)::int from public.configuraciones), 0,
+  'una cuenta ciudadana real NO ve configuraciones: pesos y umbrales solo para validacion');
+select is((select count(*)::int from antifraude.perfil_vigente()), 0,
+  'ni el perfil vigente: perfil_vigente() le devuelve 0 filas');
 reset role; set local request.jwt.claims to '';
 
 select is((select alias from public.perfiles where id = '07000000-0000-4000-8000-000000000002'), null,
   '...y el alias ajeno sigue intacto: el UPDATE no alcanzo ninguna fila');
 
 -- ---------------------------------------------------------------------------
--- Sesion ANONIMA de Auth: ve menos que una cuenta real
+-- Sesion ANONIMA de Auth: tampoco ve configuracion ni perfiles
 -- ---------------------------------------------------------------------------
 set local role authenticated;
 set local request.jwt.claims to
@@ -398,8 +399,9 @@ select policies_are('public', 'custodia_eventos',
         'custodia_eventos_select_worker','custodia_eventos_select_api','custodia_eventos_insert_worker'],
   'custodia_eventos: sin UPDATE ni DELETE para nadie');
 select policies_are('public', 'configuraciones',
-  array['configuraciones_select_cuenta','configuraciones_insert_admin','configuraciones_update_admin'],
-  'configuraciones: lectura solo para cuentas reales, escritura solo administrador');
+  array['configuraciones_select_backoffice','configuraciones_select_worker',
+        'configuraciones_insert_admin','configuraciones_update_admin'],
+  'configuraciones: lectura de validacion y worker, escritura solo administrador');
 
 -- Sin DELETE en el nucleo, para ningun rol.
 select is(

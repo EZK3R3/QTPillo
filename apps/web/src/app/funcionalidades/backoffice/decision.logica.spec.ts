@@ -1,0 +1,128 @@
+import {
+  BORRADOR_VACIO,
+  accionesPermitidas,
+  construirInsert,
+  traducirErrorDecision,
+  validarDecision,
+  type BorradorDecision,
+  type ContextoDecision,
+} from './decision.logica';
+
+const REPORTE = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const SCORE = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const ORIGINAL = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+const CLASIFICACION = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+
+const ctx: ContextoDecision = { reporteId: REPORTE, estado: 'en_revision', scoreVigenteId: SCORE, esPropio: false };
+const MOTIVO = 'Vehículo sobre el andén, placa legible y hora coherente.';
+
+const borrador = (parcial: Partial<BorradorDecision>): BorradorDecision => ({ ...BORRADOR_VACIO, motivo: MOTIVO, ...parcial });
+const campos = (b: BorradorDecision, c: ContextoDecision = ctx) => validarDecision(b, c).map((e) => e.campo);
+
+describe('accionesPermitidas (§6.2)', () => {
+  it('en_revision admite las cuatro; error_analisis solo devolver; el resto ninguna', () => {
+    expect(accionesPermitidas('en_revision')).toEqual(['aprobar', 'rechazar', 'devolver', 'marcar_duplicado']);
+    expect(accionesPermitidas('error_analisis')).toEqual(['devolver']);
+    for (const estado of ['recibido', 'en_analisis', 'aprobado', 'rechazado', 'descartado', 'duplicado', 'devuelto', 'purgado'] as const) {
+      expect(accionesPermitidas(estado)).toEqual([]);
+    }
+  });
+});
+
+describe('validarDecision', () => {
+  it('aprobar exige código, literal (si el código tiene literales) y la casilla de confirmación', () => {
+    expect(campos(borrador({ accion: 'aprobar', literalRequerido: true }))).toEqual(['codigo', 'confirmacion']);
+    expect(campos(borrador({ accion: 'aprobar', codigo: 'C.02', literalRequerido: true }))).toEqual(['literal', 'confirmacion']);
+    expect(campos(borrador({ accion: 'aprobar', codigo: 'C.02', literal: 'a', literalRequerido: true }))).toEqual(['confirmacion']);
+    expect(campos(borrador({ accion: 'aprobar', codigo: 'C.02', literal: 'a', literalRequerido: true, confirmaCodigo: true }))).toEqual([]);
+    expect(campos(borrador({ accion: 'aprobar', codigo: 'C.14', literalRequerido: false, confirmaCodigo: true }))).toEqual([]);
+  });
+
+  it('rechazar y devolver exigen categoría', () => {
+    expect(campos(borrador({ accion: 'rechazar' }))).toEqual(['categoria']);
+    expect(campos(borrador({ accion: 'devolver' }))).toEqual(['categoria']);
+    expect(campos(borrador({ accion: 'rechazar', categoria: 'no_es_infraccion' }))).toEqual([]);
+  });
+
+  it('duplicado exige el reporte original y distinto del propio', () => {
+    expect(campos(borrador({ accion: 'marcar_duplicado' }))).toEqual(['duplicado']);
+    expect(campos(borrador({ accion: 'marcar_duplicado', duplicadoDe: REPORTE }))).toEqual(['duplicado']);
+    expect(campos(borrador({ accion: 'marcar_duplicado', duplicadoDe: ORIGINAL }))).toEqual([]);
+  });
+
+  it('motivo entre 10 y 2000 caracteres tras recortar espacios', () => {
+    expect(campos(borrador({ accion: 'rechazar', categoria: 'otro', motivo: '' }))).toEqual(['motivo']);
+    expect(campos(borrador({ accion: 'rechazar', categoria: 'otro', motivo: '   corto   ' }))).toEqual(['motivo']);
+    expect(campos(borrador({ accion: 'rechazar', categoria: 'otro', motivo: '1234567890' }))).toEqual([]);
+    expect(campos(borrador({ accion: 'rechazar', categoria: 'otro', motivo: 'x'.repeat(2001) }))).toEqual(['motivo']);
+  });
+
+  it('sin score vigente solo se puede devolver; el estado y la autoría también bloquean', () => {
+    const sinScore = { ...ctx, scoreVigenteId: null };
+    expect(campos(borrador({ accion: 'rechazar', categoria: 'otro' }), sinScore)).toEqual(['score']);
+    expect(campos(borrador({ accion: 'devolver', categoria: 'datos_incompletos' }), { ...sinScore, estado: 'error_analisis' })).toEqual([]);
+    expect(campos(borrador({ accion: 'aprobar', codigo: 'C.02', confirmaCodigo: true }), { ...ctx, estado: 'error_analisis' })).toEqual(['estado']);
+    expect(campos(borrador({ accion: 'rechazar', categoria: 'otro' }), { ...ctx, esPropio: true })).toEqual(['autor']);
+    expect(campos(borrador({}))).toEqual(['accion']);
+  });
+});
+
+describe('construirInsert', () => {
+  it('aprobar: código, literal, score y propuesta; nunca validador_id ni creado_en', () => {
+    const fila = construirInsert(
+      borrador({ accion: 'aprobar', codigo: 'C.02', literal: 'a', literalRequerido: true, confirmaCodigo: true, clasificacionIaId: CLASIFICACION, motivo: `  ${MOTIVO}  ` }),
+      ctx,
+    );
+    expect(fila).toEqual({
+      reporte_id: REPORTE,
+      accion: 'aprobar',
+      motivo: MOTIVO,
+      score_id: SCORE,
+      clasificacion_ia_id: CLASIFICACION,
+      codigo_confirmado: 'C.02',
+      literal_confirmado: 'a',
+    });
+    expect(fila).not.toHaveProperty('validador_id');
+    expect(fila).not.toHaveProperty('creado_en');
+  });
+
+  it('rechazar lleva categoría y no código', () => {
+    const fila = construirInsert(borrador({ accion: 'rechazar', categoria: 'fraude_sospechado' }), ctx);
+    expect(fila).toEqual({ reporte_id: REPORTE, accion: 'rechazar', motivo: MOTIVO, score_id: SCORE, categoria_motivo: 'fraude_sospechado' });
+  });
+
+  it('devolver desde error_analisis sin score lleva score_id null', () => {
+    const fila = construirInsert(borrador({ accion: 'devolver', categoria: 'datos_incompletos' }), { ...ctx, estado: 'error_analisis', scoreVigenteId: null });
+    expect(fila.score_id).toBeNull();
+    expect(fila.categoria_motivo).toBe('datos_incompletos');
+  });
+
+  it('marcar duplicado lleva el original y la categoría duplicado', () => {
+    const fila = construirInsert(borrador({ accion: 'marcar_duplicado', duplicadoDe: ORIGINAL }), ctx);
+    expect(fila).toMatchObject({ accion: 'marcar_duplicado', reporte_duplicado_de: ORIGINAL, categoria_motivo: 'duplicado', score_id: SCORE });
+  });
+
+  it('lanza con un borrador inválido', () => {
+    expect(() => construirInsert(borrador({ accion: 'aprobar' }), ctx)).toThrow(/decision_invalida/);
+  });
+});
+
+describe('traducirErrorDecision', () => {
+  it.each([
+    [{ code: 'P0001', message: 'decision_autoevaluacion: nadie decide sobre su propio reporte' }, 'DEC-AUTOR'],
+    [{ code: 'P0001', message: 'decision_estado_invalido: el reporte no admite la decision' }, 'DEC-ESTADO'],
+    [{ code: 'P0001', message: 'transicion_no_permitida: aprobado -> aprobado' }, 'DEC-ESTADO'],
+    [{ code: 'P0001', message: 'decision_score_no_vigente: el score debe ser el oficial del reporte' }, 'DEC-SCORE'],
+    [{ code: '42501', message: 'new row violates row-level security policy for table "decisiones"' }, 'DEC-ROL'],
+    [{ code: 'P0001', message: 'decision_no_autorizada: x no tiene rol de validacion' }, 'DEC-ROL'],
+    [{ code: '23503', message: 'insert or update on table "decisiones" violates foreign key constraint "decisiones_literal_fk"' }, 'DEC-LITERAL'],
+    [{ code: '23503', message: 'violates foreign key constraint "decisiones_reporte_duplicado_de_fkey"' }, 'DEC-REF'],
+    [{ code: '23514', message: 'new row violates check constraint "decisiones_motivo_largo"' }, 'DEC-DATOS'],
+    [{ message: 'TypeError: Failed to fetch' }, 'DEC-RED'],
+    [{ code: 'XX000', message: 'algo interno' }, 'DEC-DESC'],
+  ])('%o → %s sin filtrar el texto técnico', (error, esperado) => {
+    const t = traducirErrorDecision(error);
+    expect(t.codigo).toBe(esperado);
+    expect(t.mensaje).not.toMatch(/violates|constraint|P0001|row-level/);
+  });
+});

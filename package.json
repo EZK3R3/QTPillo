@@ -21,8 +21,12 @@
     "db:list": "supabase migration list",
     "db:push:dry": "supabase db push --dry-run",
     "db:push": "supabase db push",
+    "contracts:ts": "node packages/contracts/scripts/generar_ts.mjs",
     "verify": "python -m uv run --frozen python scripts/verify.py",
     "lint": "pnpm verify",
     "test": "pnpm verify"
+  },
+  "devDependencies": {
+    "json-schema-to-typescript": "16.0.0"
   }
 }

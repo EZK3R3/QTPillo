@@ -1,6 +1,6 @@
 # Verificación de la base de desarrollo
 
-Alcance: esquema de persistencia, contratos, permisos, arquitectura compartida y herramientas locales. El repositorio contiene la base de desarrollo; todavía no implementa API, worker, PWA ni MCP.
+Alcance: verificación de la base de datos: esquema de persistencia, contratos, permisos, arquitectura compartida y herramientas locales. La aplicación web y sus pruebas se describen en [arquitectura/web.md](arquitectura/web.md).
 
 ## Hallazgos corregidos
 
@@ -26,10 +26,10 @@ Revisión independiente: SQL y contratos revisados por agentes con responsabilid
 
 | Gate | Ejecución | Resultado |
 |---|---|---|
-| Base compartida | `pnpm verify` | Documentación/TOML/fronteras, 28 schemas/28 CHECK, 20 pruebas de contratos y 3 de TAP aprobados |
-| PostgreSQL local | `PYTHON=<python de .venv> PGPASSWORD=<local> bash infra/pg-harness/run.sh --tests --keep` | 30 migraciones ×3, seed ×2, salida 0; 1.209 aserciones ejecutadas aprobadas +42 omitidas explícitamente =1.251 entradas TAP; 21 archivos sin fallos; 629 valores JSON exportados válidos (incluye fixtures repetidas) |
+| Base compartida | `pnpm verify` | Documentación/TOML/fronteras, 33 schemas/28 CHECK, 20 pruebas de contratos y 3 de TAP aprobados |
+| PostgreSQL local | `PYTHON=<python de .venv> PGPASSWORD=<local> bash infra/pg-harness/run.sh --tests --keep` | 36 migraciones ×3 y seed ×2 sin error; `TOTAL ok=1555 not_ok=4`, con 2 archivos con fallos previos y del lote 0099: `11` (error `acceso_denegado`) y `16_neuralmask_contrato` (4 fallos y el error `evidencias_orden`) ([HANDOVER](HANDOVER.md) §4); pasan `01` (292), `07` (101), `22` (187), `23` (11) y `24` (90). Con los lotes 01 a 30 la suite pasaba sin fallos: 1.209 aserciones aprobadas +42 omitidas explícitamente, 21 archivos y 629 valores JSON exportados válidos |
 | Supabase real | `supabase start`, `supabase db reset`, `supabase test db` | No ejecutado: Docker Desktop no responde en esta máquina |
-| CI | `.github/workflows/base.yml` | Configurado para la base y Supabase real; ejecución remota no realizada en esta sesión |
+| CI | `.github/workflows/base.yml` | Configurado para la base, Supabase real y la web (`lint`, `check`, `test`, `build`); ejecución remota no comprobada |
 
 El arnés valida los JSON persistidos antes de cada rollback con `jsonschema`. Se omiten 35 negativos de `pg_jsonschema` (21 base y 14 NeuroCNT) y 7 comprobaciones de extensión/índices/JSON de las pruebas base: 42 omisiones en total. No confundir la validación de datos con verificar el rechazo de una escritura dentro de PostgreSQL real.
 
@@ -40,7 +40,7 @@ Tras fijar el SQL final, los lotes 28–30 se aplicaron tres veces adicionales s
 - NeuroCNT: falta probar consumidores simultáneos y recuperación de lease vencido con procesos reales; se verificaron toma única, rotación de token, reintentos finitos y rechazo de escritura sin posesión. Los adaptadores de red/inferencia y métricas nuevas corresponden al runtime pendiente.
 - Falta ejecutar PostGIS, pgvector, `pg_jsonschema`, jobs, Storage y PostgREST reales. Los stubs no demuestran geofence, vecinos, servicios de red ni autorización a través de HTTP. CI prepara parte de ese gate; el despliegue requiere además una prueba de integración de servicios.
 - Los tipos TypeScript de base deben generarse con Supabase real; no se fabricaron tipos a partir de stubs.
-- El `project_ref` del reto no está disponible. No se conectó ni modificó ningún proyecto remoto.
+- El proyecto `qtpillo-development` tiene aplicadas 31 de las 36 migraciones; el `db push` pendiente y su gate se registran en [HANDOVER](HANDOVER.md) §4.
 - Catálogos con fuente pendiente, plazos legales y licencias/versiones de modelos siguen marcados para validación del equipo. El perfil inicial es heurístico; no representa probabilidad de fraude calibrada.
 - Para iniciar código: seguir `desarrollo.md`; primero PixelGuard con fixtures, luego worker. En NeuroCNT, cada respuesta, sus hijos y el cierre de fase se confirman juntos; los checkpoints cerrados se reutilizan al reintentar. Verificar concurrencia, posesión de la corrida e idempotencia en la implementación del worker.
 

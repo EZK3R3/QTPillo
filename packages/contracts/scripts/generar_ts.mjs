@@ -1,0 +1,64 @@
+// Genera packages/contracts/generated/ts/<esquema>.ts desde packages/contracts/schemas/<esquema>.json
+// con json-schema-to-typescript. Uso (desde la raiz del monorepo):
+//   pnpm contracts:ts                       -> regenera los esquemas publicados en PUBLICADOS
+//   pnpm contracts:ts ingesta_reporte.v1    -> regenera solo los nombres indicados (sin .json)
+//   pnpm contracts:ts --todos               -> genera todos los esquemas del directorio
+// La salida es determinista (sin fechas ni rutas absolutas): ejecutarlo dos veces no cambia el diff.
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { compile } from "json-schema-to-typescript";
+
+const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const SCHEMAS = path.join(RAIZ, "schemas");
+const SALIDA = path.join(RAIZ, "generated", "ts");
+
+// Esquemas cuyo tipo TS se commitea (consumidores del front). Anadir aqui cada esquema
+// que la PWA o el backoffice importen; el resto se genera bajo demanda por nombre.
+const PUBLICADOS = ["ingesta_reporte.v1"];
+
+const BANNER = [
+  "/* eslint-disable */",
+  "/**",
+  " * Archivo GENERADO por packages/contracts/scripts/generar_ts.mjs (pnpm contracts:ts).",
+  " * No editar a mano: cambiar el JSON Schema en packages/contracts/schemas/ y regenerar.",
+  " */",
+].join("\n");
+
+async function nombresSolicitados(args) {
+  if (args.includes("--todos")) {
+    const archivos = await readdir(SCHEMAS);
+    return archivos.filter((a) => a.endsWith(".json")).map((a) => a.slice(0, -".json".length)).sort();
+  }
+  const nombres = args.filter((a) => !a.startsWith("--")).map((a) => a.replace(/\.json$/, ""));
+  return nombres.length ? nombres : PUBLICADOS;
+}
+
+async function generar(nombre) {
+  const origen = path.join(SCHEMAS, `${nombre}.json`);
+  const schema = JSON.parse(await readFile(origen, "utf8"));
+  if (schema.title !== nombre) {
+    throw new Error(`${nombre}.json: title '${schema.title}' no coincide con el nombre del archivo`);
+  }
+  const ts = await compile(schema, nombre, {
+    cwd: SCHEMAS,
+    bannerComment: BANNER,
+    additionalProperties: false,
+    // minItems/maxItems se validan en runtime (Pydantic/JSON Schema); en TS un array simple
+    // evita tuplas de 1|2|3 elementos que la PWA no puede construir incrementalmente.
+    ignoreMinAndMaxItems: true,
+    strictIndexSignatures: true,
+    unknownAny: true,
+    declareExternallyReferenced: true,
+    style: { semi: true, singleQuote: false, printWidth: 110 },
+  });
+  await mkdir(SALIDA, { recursive: true });
+  const destino = path.join(SALIDA, `${nombre}.ts`);
+  await writeFile(destino, ts, "utf8");
+  return path.relative(RAIZ, destino).replaceAll(path.sep, "/");
+}
+
+const nombres = await nombresSolicitados(process.argv.slice(2));
+for (const nombre of nombres) {
+  console.log(`generado ${await generar(nombre)}`);
+}

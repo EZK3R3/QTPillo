@@ -4,7 +4,7 @@ Este documento fija **cómo está organizado el sistema y quién es dueño de qu
 
 **Principio rector.** *PixelGuard decide cómo se mide el fraude; QTPillo decide cómo ese resultado se identifica, persiste, protege, audita, retiene y conecta con el expediente.* Una sola base canónica, una sola evidencia original, un solo historial de análisis, un solo score oficial por corrida, una sola cadena de custodia.
 
-Las ubicaciones concretas para implementar están en el [esqueleto de componentes](estructura-componentes.md). Sus módulos de reserva todavía no implementan los comportamientos descritos aquí.
+Las ubicaciones concretas para implementar están en el [esqueleto de componentes](estructura-componentes.md). Sus módulos de reserva todavía no implementan los comportamientos descritos aquí; la aplicación web está implementada y su normativa detallada vive en [`web.md`](web.md). Las decisiones que cruzan módulos, con su alternativa descartada y su estado, están en [`decisiones.md`](decisiones.md).
 
 ---
 
@@ -19,7 +19,7 @@ Las ubicaciones concretas para implementar están en el [esqueleto de componente
 
 **Cuándo cambiaría la decisión.** Si PixelGuard tuviera que reutilizarse desde otro producto con su propio ciclo de versiones, se extrae `packages/pixelguard` a su repo y se consume como dependencia. Esa extracción es barata precisamente porque el paquete **no conoce la base de datos**: su único contrato es un JSON de entrada y otro de salida (§5).
 
-**Qué es un «módulo» aquí.** Una carpeta del workspace con dueño, contrato de entrada/salida, tests propios y una regla de dependencia: los `packages/*` no dependen de ningún `services/*`; los `services/*` dependen de `packages/*` y de la base; `apps/web` solo depende de `packages/contracts` y de la API pública. Un módulo puede probarse sin levantar el resto.
+**Qué es un «módulo» aquí.** Una carpeta del workspace con dueño, contrato de entrada/salida, tests propios y una regla de dependencia: los `packages/*` no dependen de ningún `services/*`; los `services/*` dependen de `packages/*` y de la base; `apps/web` solo depende de `packages/contracts`, de la API pública y de Supabase con la sesión del usuario (RLS). Un módulo puede probarse sin levantar el resto.
 
 ---
 
@@ -28,7 +28,7 @@ Las ubicaciones concretas para implementar están en el [esqueleto de componente
 ```
 QTPillo/
 ├── apps/
-│   └── web/                 PWA de captura + backoffice + /verificar/:expediente (TS)
+│   └── web/                 Angular 22: PWA de captura + backoffice + /verificar/:expediente (web.md)
 ├── services/
 │   ├── api/                 FastAPI: ingesta write-first, custodia, decisiones, verificación, espejo REST
 │   ├── worker/              proceso Python: toma la cola, orquesta etapas, PERSISTE resultados
@@ -39,7 +39,7 @@ QTPillo/
 │   ├── clasificador/        NeuroCNT: hechos visuales y candidatas CNT sustentadas. Sin base de datos
 │   └── dominio/             lógica compartida por api y mcp: decisiones, custodia, expediente, clientes de integración
 ├── supabase/
-│   ├── migrations/          el modelo de datos, en 30 migraciones versionadas (esquemas public y antifraude)
+│   ├── migrations/          el modelo de datos, en 36 migraciones versionadas (esquemas public y antifraude)
 │   ├── tests/               pruebas pgTAP, una por lote
 │   ├── seed.sql             datos de demostración (solo local)
 │   └── config.toml          Supabase local (PG17; esquemas expuestos: public, antifraude)
@@ -59,9 +59,9 @@ QTPillo/
 
 | módulo | responsabilidad | recibe | produce | escribe en la base | prohibido | agente dueño |
 |---|---|---|---|---|---|---|
-| `apps/web` (ciudadano) | Captura en vivo, consentimiento, *tap* del vehículo, hash en cliente, cola offline, «mis reportes» | cámara, GPS, aviso legal vigente | 1..3 originales en Storage + llamada a la API | Storage `evidencias-originales/<uid>/<reporte_id>/…` con el JWT del usuario; nada más | `service_role`; leer el score; insertar en tablas | `QTPILLO-WEB-EXPERT` |
+| `apps/web` (ciudadano) | Captura en vivo, consentimiento, *tap* del vehículo, hash en cliente, cola offline, «mis reportes», catálogo de infracciones y pico y placa | cámara, GPS, aviso legal vigente, `limites_captura()` | 1..3 originales en Storage + ingesta write-first | Storage `evidencias-originales/<uid>/<reporte_id>/<evidencia_id>.jpg` con el JWT del usuario; `crear_reporte()` con ese JWT (adaptador `rpc`) o `POST /v1/reportes` (adaptador `api`) | `service_role`; leer el score; insertar en tablas fuera de `crear_reporte()` | `QTPILLO-WEB-EXPERT` |
 | `apps/web` (backoffice) | Bandeja, score card explicable, overlays desde `detecciones`, decisión humana | JWT validador/administrador | `decisiones` | `decisiones` (INSERT), `perfiles.rol` (administrador), catálogos y perfiles de ejecución (administrador) | `UPDATE reportes.estado`; leer originales sin pasar por la API | `QTPILLO-WEB-EXPERT` |
-| `apps/web` (público) | `/verificar/:expediente` con QR | número de expediente | página sin datos personales | — | — | `QTPILLO-WEB-EXPERT` |
+| `apps/web` (público) | `/verificar/:expediente` con QR | número de expediente | documento sin datos personales desde `verificar_expediente()` con la clave anon | — | — | `QTPILLO-WEB-EXPERT` |
 | `services/api` | Ingesta write-first, URLs firmadas con registro de acceso, verificación pública, decisiones por HTTP, espejo REST de integración, firma Ed25519 | JWT del usuario (reenviado), api key de integración | eventos de custodia, `auditoria_log` | vía funciones: `crear_reporte()`, `registrar_acceso_evidencia()`, `verificar_expediente()`, `firmar_evento()`; `decisiones` con el JWT del validador | subir o borrar originales con `service_role`; `UPDATE reportes.estado`; comparar api keys fuera de `autenticar_cliente_integracion()` | `QTPILLO-API-EXPERT` |
 | `services/worker` | Tomar análisis de la cola, descargar evidencias, invocar `pixelguard` y `clasificador`, **persistir** todo, redactar, generar derivadas, embeddings, sellos | filas de `analisis` pendientes; perfil fijado por `perfil_ejecucion_id` | filas en `antifraude.*`, `analisis_etapas`, `clasificaciones`, `vehiculos_reporte`, `contexto_reporte`, evidencias derivadas, `sellos_tiempo` | todo lo anterior como `qtpillo_worker` (sin `BYPASSRLS`) | insertar en `decisiones`; llevar un reporte a `aprobado`/`rechazado`; calcular hashes de custodia; usar `service_role` fuera de Storage y retención | `QTPILLO-PIPELINE-EXPERT` |
 | `packages/pixelguard` | Medir las 17 señales, normalizar, ponderar, renormalizar, vetar, agregar por evidencia y por reporte | imágenes + metadatos del reporte + `perfil_por_id(perfil_ejecucion_id)` + vecinos de duplicados | `resultado_antifraude.v1` | **nada** | conocer la base; tener un umbral, un peso o un orden cableado | `QTPILLO-PIPELINE-EXPERT` |
@@ -81,7 +81,7 @@ QTPillo/
 | # | paso | quién | qué queda escrito |
 |---|---|---|---|
 | 1 | El ciudadano captura en vivo. La PWA genera el `reporte_id` (uuid v4), calcula el SHA-256 de cada foto y sube los originales a `evidencias-originales/<uid>/<reporte_id>/…` con su JWT | PWA | objetos en Storage (bucket INSERT-only) |
-| 2 | La PWA llama a `POST /v1/reportes`; la API recalcula el SHA-256 del objeto ya subido y llama a `crear_reporte()` | API, con el JWT del usuario | **una transacción**: `reportes`, `evidencias` (1..3) y `analisis` versión 1 en estado `pendiente` con el perfil de ejecución vigente. Los eventos `reporte_creado`, `evidencia_recibida` y `analisis_encolado` los emiten triggers: quien inserta no escribe la cadena, así que ningún camino de ingesta puede saltársela |
+| 2 | La PWA guarda el reporte en su cola offline y ejecuta la ingesta con el JWT del usuario: `POST /v1/reportes`, donde la API recalcula el SHA-256 del objeto ya subido y llama a `crear_reporte()`, o `crear_reporte()` por PostgREST con `sha256_servidor = hash_cliente` mientras `services/api` no esté desplegada (el worker comprueba la integridad del objeto al procesar) | API con el JWT del usuario, o la PWA con su JWT (adaptador `rpc`) | **una transacción**: `reportes`, `evidencias` (1..3) y `analisis` versión 1 en estado `pendiente` con el perfil de ejecución vigente. Los eventos `reporte_creado`, `evidencia_recibida` y `analisis_encolado` los emiten triggers: quien inserta no escribe la cadena, así que ningún camino de ingesta puede saltársela |
 | 3 | El worker toma el análisis (`tomar_analisis()` con `SKIP LOCKED`), lo pone `en_proceso`, late cada pocos segundos | worker | `analisis.estado`, `tomado_en`, `latido_en`, `intento`; el reporte pasa a `en_analisis`; evento `analisis_iniciado` |
 | 4 | El worker descarga los originales con `service_role` (única lectura de Storage sin política), consulta `perfil_por_id(perfil_ejecucion_id)` y llama a **PixelGuard** con imágenes, metadatos del reporte, contexto externo y vecinos de `buscar_near_duplicates()` | worker → pixelguard | nada todavía |
 | 5 | PixelGuard devuelve `resultado_antifraude.v1`: por evidencia sus señales (con estado, confianza, peso nominal y efectivo), su score y sus vetos; la agregación «mínimo con consenso» del reporte; las etapas con latencias y omisiones; embeddings y artefactos forenses | pixelguard | nada |
@@ -101,7 +101,7 @@ Si en el paso 4-7 falla algo: el worker llama a `reintentar_analisis()` (crash o
 
 | frontera | contrato | archivo |
 |---|---|---|
-| PWA → API (ingesta) | multipart con `reporte_id`, ubicación, consentimiento, `origen_captura`, huella del dispositivo, evidencias con `hash_cliente` | `packages/contracts/openapi/qtpillo-api.yaml` (lo exporta FastAPI; CI compara) |
+| PWA → ingesta | payload `ingesta_reporte.v1`: reporte, ubicación, consentimiento, huella del dispositivo y evidencias con `hash_cliente` | `packages/contracts/schemas/ingesta_reporte.v1.json`; `packages/contracts/openapi/qtpillo-api.yaml` cuando FastAPI lo exporte (CI compara) |
 | API → base | `crear_reporte(...)`, `registrar_acceso_evidencia(...)`, `verificar_expediente(...)`, `firmar_evento(...)` | firmas en `modelo-datos.md` |
 | base → worker | `tomar_analisis(worker_id)` devuelve `{analisis_id, reporte_id, version, intento, perfil_ejecucion_id}`; `perfil_por_id(perfil_ejecucion_id)` devuelve pipeline, pesos, umbrales, bandas, regla de agregación y modelos | `modelo-datos.md` |
 | worker → PixelGuard | imágenes en memoria + `perfil` + metadatos del reporte (`origen_captura`, GPS del navegador, precisión, `capturado_en`, `cliente_version`, `fingerprint_dispositivo`) + contexto externo + vecinos | tipos Pydantic de `packages/pixelguard` (entrada); no es un contrato compartido |
@@ -187,8 +187,9 @@ Garantías que no dependen de que la aplicación se porte bien: WORM del origina
 | 1 | PixelGuard | `packages/pixelguard` | PIPELINE-EXPERT | pytest contra `resultado_antifraude.v1` con fixtures; sin base |
 | 2 | Worker | `services/worker` | PIPELINE-EXPERT | corrida completa sobre el seed local: `analisis` completado, triggers sin excepciones, `v_latencias_etapas` con datos |
 | 3 | API de ingesta y custodia | `services/api`, `packages/dominio` | API-EXPERT | OpenAPI exportado = commiteado; pytest de ingesta, URL firmada, verificación |
+| 3b | Simulador de corridas | `services/simulador` | PIPELINE-EXPERT | corridas `simulado` persistidas por las funciones del pipeline con el rol `qtpillo_simulador`, sin tomar corridas reales ni importar el worker ([`decisiones.md`](decisiones.md) DA-27 y DA-28) |
 | 4 | Clasificador | `packages/clasificador` | PIPELINE-EXPERT | evals de código CNT y prueba de inyección de prompt |
-| 5 | PWA + backoffice | `apps/web` | WEB-EXPERT | e2e de captura y decisión sobre Supabase local |
+| 5 | PWA + backoffice | `apps/web` | WEB-EXPERT | `pnpm --filter web lint`, `check` (contraste, build de producción y `tsc`), `test`, `build` y `e2e:produccion`, también en CI; e2e Playwright completa contra `qtpillo-development`, fuera de CI ([`web.md`](web.md) §13) |
 | 6 | MCP | `services/mcp` | INTEGRACION-EXPERT | Inspector MCP + mocks del espejo REST |
 | 7 | Auditoría | transversal | AUDITOR | 0 hallazgos rojos; advisors de Supabase limpios |
 
@@ -213,3 +214,7 @@ Reglas de trabajo para cualquier agente:
 | Calibración estadística completa (volumen, splits, curvas) | dataset de 45 imágenes como MVP operativo | un dataset mayor; el modelo ya guarda todo lo que la calibración necesitará |
 | Aprobación dual (técnico + negocio) de un perfil | un solo aprobador técnico | política del equipo; la tabla ya guarda quién y cuándo |
 | Extraer PixelGuard a su propio repositorio | no | reutilización desde otro producto; el paquete ya está desacoplado |
+| Pipeline de despliegue de migraciones | `supabase db push` por una sola persona ([`decisiones.md`](decisiones.md) DA-01) | un proyecto de staging que permita aprobar y aplicar desde CI |
+| Mapa de calor materializado | celdas calculadas en cada consulta (DA-13) | p95 de la consulta por encima del objetivo; agregación diaria con pg_cron |
+| Mapa de calor público | solo validador y administrador (DA-14) | un análisis de privacidad propio de la publicación abierta |
+| Rol técnico separado de la administración | desarrolladores con `administrador` (DA-16) | capacidades distintas entre operación y configuración técnica |

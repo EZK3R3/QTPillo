@@ -1,23 +1,34 @@
 # Esqueleto de los componentes
 
-Mapa de ubicaciones para iniciar desarrollo sobre la [arquitectura acordada](arquitectura.md). Monorepo con workspaces pnpm y uv, sin subtree ni submódulos. La solicitud de esta entrega es únicamente crear la base de archivos y carpetas.
+Mapa de ubicaciones para iniciar desarrollo sobre la [arquitectura acordada](arquitectura.md). Monorepo con workspaces pnpm y uv, sin subtree ni submódulos. `apps/web` está implementada; su normativa vive en [`web.md`](web.md).
 
 Los nuevos módulos Python contienen solo una descripción de responsabilidad. No exportan funciones, modelos, clientes, aplicaciones ni servidores. Los README conservan las carpetas en Git y explican su aceptación futura; no representan pruebas ni artefactos generados. La persistencia y los contratos que ya existían mantienen su comportamiento.
 
 ## Ubicación del código
 
 ```text
-apps/web/
+apps/web/                  Angular 22; normativa en web.md
   src/
-    funcionalidades/
-      captura/             cámara, consentimiento y envío write-first
-      seguimiento/         reportes propios y estados
-      backoffice/          expediente, decisión humana y administración
-      verificacion/        consulta pública por expediente/QR
-    compartido/
-      ui/                  componentes y diseño reutilizables
-      clientes/            API, Auth, Storage ciudadano y Realtime
-  tests/                   aceptación futura de pantallas y recorrido completo
+    index.html             CSP, lang es-CO y manifest
+    styles/tokens.css      tokens de diseno-marca (única ubicación de hex)
+    environments/          forma versionada + archivos generados desde .env
+    app/
+      app.routes.ts        rutas lazy y guards por rol
+      inicio/              portada
+      funcionalidades/
+        captura/           /reportar: consentimiento, cámara, cola offline e ingesta write-first
+        seguimiento/       /mis-reportes: estados, Realtime y sondeo
+        infracciones/      catálogo, pico y placa y transparencia
+        acceso/            /entrar y «sin acceso»
+        backoffice/        bandeja, expediente, decisión humana y administración
+        verificacion/      /verificar: consulta pública por expediente o QR
+      compartido/
+        clientes/          Supabase, sesión y Realtime
+        guards/            rolGuard
+        tema/              claro, oscuro y sistema
+        ui/                componentes qx-* reutilizables
+  e2e/                     Playwright por superficie
+  scripts/                 guarda de Node, entorno, contraste e íconos
 
 services/api/
   src/qtpillo_api/
@@ -78,14 +89,14 @@ packages/dominio/
   tests/
 
 packages/contracts/
-  schemas/                28 JSON Schema existentes
+  schemas/                33 JSON Schema existentes
   openapi/                reserva para especificaciones HTTP exportadas
   examples/               reserva para fixtures de frontera
-  generated/              reserva para tipos realmente generados
+  generated/              database.types.ts y ts/ generados por herramientas
 
 supabase/
-  migrations/             31 migraciones existentes
-  tests/                  22 archivos pgTAP existentes
+  migrations/             36 migraciones existentes
+  tests/                  25 archivos pgTAP existentes
   seed.sql                demostración local existente
 
 infra/
@@ -100,12 +111,13 @@ Los directorios Python incluyen `__init__.py`. No se añaden archivos de entrada
 
 | Componente | Consume | Produce | Límite |
 |---|---|---|---|
-| Web | Contratos públicos y sesión del usuario | Solicitudes y experiencia de usuario | Sin secretos administrativos ni conexiones SQL |
+| Web (`apps/web`) | Tipos generados de `packages/contracts`, tablas y RPC autorizados por RLS con la sesión del usuario, `services/api` cuando exista | Captura, seguimiento, backoffice y verificación; reportes write-first y decisiones humanas | Solo clave anon; sin `service_role`, conexiones SQL ni `http://`; el ciudadano nunca recibe score ([web.md](web.md)) |
 | API/MCP | Transporte, identidad y contratos | Respuestas del mismo dominio | No duplicar casos de uso ni importar un servicio desde el otro |
 | Dominio | Modelos contractuales y puertos | Casos de uso de expediente y decisión | Sin transporte ni clientes concretos |
 | PixelGuard | Imágenes, contexto y perfil fijado | `resultado_antifraude.v1` | Sin red ni persistencia; score no decide el expediente |
 | Clasificador | Derivadas, catálogo, hechos, fragmentos y puertos | Contratos NeuroCNT | Sin originales, SQL ni clientes de proveedor concretos |
 | Worker | Trabajos, perfiles y salidas de paquetes | Fases y resultados persistidos | No escribir decisiones humanas ni recalcular el perfil vigente |
+| Simulador (`services/simulador`, aprobado, sin crear) | Trabajos simulados, perfil fijado y PixelGuard puro | Resultados `simulado` por las mismas funciones y triggers del pipeline | Rol `qtpillo_simulador`; nunca corridas reales, credenciales ni imports del worker ([decisiones.md](decisiones.md) DA-27 y DA-28) |
 
 Los adaptadores de dominio en API y MCP son puntos de integración, no autorización para copiar consultas/casos de uso entre servicios. Al implementar el primer adaptador compartido se decidirá una ubicación reutilizable conforme a sus dependencias; no se crea ahora una biblioteca de infraestructura sin consumidores reales.
 
@@ -113,11 +125,11 @@ NeuralMask queda ubicado como capacidad de redacción coordinada por el worker, 
 
 ## Dependencias y ejecución
 
-- Se conservan los manifiestos y locks existentes. No se incorporan frameworks, modelos ni dependencias de runtime.
+- Los módulos Python de reserva no incorporan frameworks, modelos ni dependencias de runtime; `apps/web` declara las suyas en su `package.json` y en `pnpm-lock.yaml`.
 - Los tres paquetes de negocio ya tienen configuración de construcción con Hatchling. Sus archivos de reserva no constituyen una API pública implementada.
 - Los tres servicios mantienen `tool.uv.package = false`: `uv sync` gestiona sus dependencias, pero no instala sus directorios `src` como paquetes. No se documenta un import o comando de servidor como si ya funcionara. El change de cada servicio añadirá empaquetado/arranque y sus pruebas juntos.
-- Web conserva el framework pendiente. Sus carpetas representan funcionalidades, no rutas registradas de Next.js o SvelteKit. El framework se elegirá antes de introducir `package.json`, router y pipeline frontend.
-- Los tipos DB están generados desde Supabase real en `packages/contracts/generated/database.types.ts`. OpenAPI y los generadores TS/Pydantic de JSON Schema siguen pendientes; no hay contratos ficticios.
+- `apps/web` es una aplicación Angular 22 con rutas lazy y pipeline propio (`lint`, `check`, `test`, `build`, `e2e`); su normativa está en [web.md](web.md).
+- Los tipos DB están generados desde Supabase real en `packages/contracts/generated/database.types.ts`. `pnpm contracts:ts` genera los tipos TypeScript de JSON Schema en `packages/contracts/generated/ts/`; OpenAPI y Pydantic siguen pendientes; no hay contratos ficticios.
 
 ## Cómo tomar una carpeta para desarrollar
 

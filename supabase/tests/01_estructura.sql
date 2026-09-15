@@ -1,7 +1,7 @@
 -- =============================================================================
 -- QTPillo · test 01 · estructura del esquema canonico
--- Garantia: los 30 lotes dejan EXACTAMENTE el modelo de modelo-datos.md: 40 tablas en
--- public + 9 en antifraude, 36 enums, 10 vistas con security_invoker, las funciones
+-- Garantia: los 35 lotes dejan EXACTAMENTE el modelo de modelo-datos.md: 45 tablas en
+-- public + 9 en antifraude, 37 enums, 10 vistas con security_invoker, las funciones
 -- clave con la volatilidad correcta, el rol del worker sin bypassrls y la cola viviendo
 -- en public.analisis (sin esquema de mensajeria).
 -- =============================================================================
@@ -22,7 +22,7 @@ select has_schema('extensions', 'existe el esquema extensions');
 select hasnt_schema('pgmq',
   'NO existe esquema de mensajeria: la cola del worker es la propia tabla public.analisis');
 
--- ── Las 49 tablas ───────────────────────────────────────────────────────────
+-- ── Las 54 tablas ───────────────────────────────────────────────────────────
 select has_table('public', t, 'tabla public.' || t || ' existe')
   from unnest(array[
     'perfiles','avisos_legales','infracciones','infraccion_literales','parametros_anuales',
@@ -30,7 +30,9 @@ select has_table('public', t, 'tabla public.' || t || ' existe')
     'configuraciones','politicas_retencion','reportes','evidencias','sellos_tiempo',
     'analisis','analisis_etapas','clasificaciones','vehiculos_reporte','contexto_reporte',
     'decisiones','custodia_eventos','auditoria_log','claves_firma','dataset_muestras',
-    'clientes_integracion','neurocnt_ejecuciones','extracciones_visuales','extraccion_evidencias','hechos_catalogo','hechos_visuales','hechos_evidencias','fuentes_normativas','consultas_normativas','consulta_resultados','evaluaciones_normativas','evaluacion_hechos','evaluacion_consultas','clasificacion_hechos','clasificacion_soportes_normativos']) as t;
+    'clientes_integracion','neurocnt_ejecuciones','extracciones_visuales','extraccion_evidencias','hechos_catalogo','hechos_visuales','hechos_evidencias','fuentes_normativas','consultas_normativas','consulta_resultados','evaluaciones_normativas','evaluacion_hechos','evaluacion_consultas','clasificacion_hechos','clasificacion_soportes_normativos',
+    'dataset_versiones','dataset_distribucion','dataset_proveedores_remotos',
+    'dataset_transferencias','dataset_retiros']) as t;
 
 select has_table('antifraude', t, 'tabla antifraude.' || t || ' existe')
   from unnest(array[
@@ -38,8 +40,8 @@ select has_table('antifraude', t, 'tabla antifraude.' || t || ' existe')
     'calibracion_senales','senales_antifraude','scores_evidencia','scores',
     'evidencia_embeddings']) as t;
 
-select is((select count(*)::int from pg_tables where schemaname = 'public'), 40,
-  'public tiene exactamente 40 tablas');
+select is((select count(*)::int from pg_tables where schemaname = 'public'), 45,
+  'public tiene exactamente 45 tablas');
 select is((select count(*)::int from pg_tables where schemaname = 'antifraude'), 9,
   'antifraude tiene exactamente 9 tablas');
 
@@ -48,7 +50,7 @@ select hasnt_table('public', t, 'public.' || t || ' NO existe: vive en antifraud
   from unnest(array['senales_antifraude','scores','scores_evidencia','senales_catalogo',
                     'calibraciones','calibracion_senales','evidencia_embeddings']) as t;
 
--- ── Los 36 enums ────────────────────────────────────────────────────────────
+-- ── Los 37 enums ────────────────────────────────────────────────────────────
 select has_type('public', ty, 'enum ' || ty || ' existe')
   from unnest(array[
     'rol_usuario','estado_reporte','tipo_evidencia','estado_analisis','etapa_analisis',
@@ -57,12 +59,13 @@ select has_type('public', ty, 'enum ' || ty || ' existe')
     'categoria_motivo','via_decision','actor_tipo','accion_custodia','objetivo_sello',
     'proveedor_sello','estado_sello','accion_retencion','categoria_muestra',
     'resultado_auditoria','origen_captura','origen_dato','politica_senal','estado_senal',
-    'estado_perfil','estado_neurocnt_ejecucion','estado_extraccion_visual','estado_consulta_normativa','estado_evaluacion_normativa','tipo_valor_hecho','cardinalidad_hecho','tipo_fuente_normativa']) as ty;
+    'estado_perfil','estado_neurocnt_ejecucion','estado_extraccion_visual','estado_consulta_normativa','estado_evaluacion_normativa','tipo_valor_hecho','cardinalidad_hecho','tipo_fuente_normativa',
+    'estado_version']) as ty;
 
 select is(
   (select count(*)::int from pg_type t join pg_namespace n on n.oid = t.typnamespace
-    where n.nspname = 'public' and t.typtype = 'e'), 36,
-  'hay exactamente 36 enums, todos en public (un tipo compartido por dos esquemas vive en uno)');
+    where n.nspname = 'public' and t.typtype = 'e'), 37,
+  'hay exactamente 37 enums, todos en public (un tipo compartido por dos esquemas vive en uno)');
 
 select is(array_length(enum_range(null::public.estado_reporte), 1), 10, 'estado_reporte: 10 estados');
 select is(array_length(enum_range(null::public.estado_analisis), 1), 6,
@@ -200,13 +203,13 @@ select has_function('antifraude', f, 'funcion antifraude.' || f || ' existe')
     'perfil_vigente','banda_score','buscar_near_duplicates','senales_catalogo_coherente',
     'senales_antifraude_coherente','scores_evidencia_coherente','scores_coherente',
     'scores_emitir_custodia','scores_fijar_vigente','perfiles_ejecucion_coherente',
-    'perfiles_ejecucion_modelos','embeddings_dimension_valida']) as f;
+    'perfiles_ejecucion_modelos','embeddings_dimension_valida','publicar_perfil']) as f;
 
 select hasnt_function('public', 'encolar_reporte', 'no queda ninguna funcion de encolado externo');
 select is(
   (select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname in ('public','antifraude')), 92,
-  'hay exactamente 92 funciones entre public y antifraude');
+    where n.nspname in ('public','antifraude')), 97,
+  'hay exactamente 97 funciones entre public y antifraude');
 select has_function('public', 'evidencias_emitir_verificada', 'funcion evidencias_emitir_verificada existe');
 
 -- crear_reporte tiene 14 parametros: las tres entradas del detector son parte de la firma.

@@ -1,0 +1,17 @@
+{
+  "name": "QTPillo — Foto-detección ciudadana",
+  "short_name": "QTPillo",
+  "description": "Reporta una infracción de tránsito con evidencia verificable.",
+  "lang": "es-CO",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#211C33",
+  "theme_color": "#211C33",
+  "icons": [
+    { "src": "/icons/isologo-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/isologo-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/isologo-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

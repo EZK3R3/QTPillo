@@ -1,0 +1,166 @@
+/*
+ * Hoja global de apps/web.
+ * 1. tokens.css: la única fuente de colores (diseno-marca.md §3.1 + §12).
+ * 2. Tailwind 4: @theme inline mapea TODOS los tokens a utilidades (bg-qx-dark, text-qx-muted,
+ *    font-sans, rounded-qx, shadow-qx-2, p-qx-4…). `inline` hace que la utilidad emita var(--qx-*)
+ *    y por tanto siga el modo oscuro sin duplicar valores.
+ * 3. Reglas base de §4.2 (tipografía) y §11 (foco, movimiento reducido, tamaño mínimo 16 px).
+ */
+@import './styles/tokens.css';
+@import 'tailwindcss';
+
+@theme inline {
+  /* Colores de marca y texto */
+  --color-qx-dark: var(--qx-dark);
+  --color-qx-cyan: var(--qx-cyan);
+  --color-qx-white: var(--qx-white);
+  --color-qx-blue: var(--qx-blue);
+  --color-qx-purple: var(--qx-purple);
+  --color-qx-green: var(--qx-green);
+  --color-qx-orange: var(--qx-orange);
+  --color-qx-text: var(--qx-text);
+  --color-qx-body: var(--qx-text-body);
+  --color-qx-muted: var(--qx-text-muted);
+  --color-qx-link: var(--qx-text-link);
+  --color-qx-invert: var(--qx-text-invert);
+
+  /* Superficies y bordes */
+  --color-qx-bg: var(--qx-bg);
+  --color-qx-bg-subtle: var(--qx-bg-subtle);
+  --color-qx-bg-sunken: var(--qx-bg-sunken);
+  --color-qx-border: var(--qx-border);
+  --color-qx-border-soft: var(--qx-border-soft);
+
+  /* Estados */
+  --color-qx-success: var(--qx-success);
+  --color-qx-success-bg: var(--qx-success-bg);
+  --color-qx-success-fill: var(--qx-success-fill);
+  --color-qx-warning: var(--qx-warning);
+  --color-qx-warning-bg: var(--qx-warning-bg);
+  --color-qx-warning-fill: var(--qx-warning-fill);
+  --color-qx-danger: var(--qx-danger);
+  --color-qx-danger-bg: var(--qx-danger-bg);
+  --color-qx-danger-fill: var(--qx-danger-fill);
+  --color-qx-info: var(--qx-info);
+  --color-qx-info-bg: var(--qx-info-bg);
+  --color-qx-info-fill: var(--qx-info-fill);
+  --color-qx-neutral: var(--qx-neutral);
+  --color-qx-neutral-bg: var(--qx-neutral-bg);
+  --color-qx-neutral-fill: var(--qx-neutral-fill);
+
+  /* Tipografía */
+  --font-sans: var(--qx-font);
+  --font-mono: var(--qx-font-mono);
+  --text-display: var(--qx-size-display);
+  --text-display--line-height: var(--qx-lh-display);
+  --text-h1: var(--qx-size-h1);
+  --text-h1--line-height: var(--qx-lh-h1);
+  --text-h2: var(--qx-size-h2);
+  --text-h2--line-height: var(--qx-lh-h2);
+  --text-h3: var(--qx-size-h3);
+  --text-h3--line-height: var(--qx-lh-h3);
+  --text-body: var(--qx-size-body);
+  --text-body--line-height: var(--qx-lh-body);
+  --text-sm: var(--qx-size-sm);
+  --text-sm--line-height: var(--qx-lh-sm);
+  --text-xs: var(--qx-size-xs);
+  --text-xs--line-height: var(--qx-lh-xs);
+  --font-weight-regular: var(--qx-weight-regular);
+  --font-weight-semibold: var(--qx-weight-semibold);
+  --font-weight-bold: var(--qx-weight-bold);
+
+  /* Espaciado (escala de 4 px): p-qx-1 … p-qx-8 */
+  --spacing-qx-1: var(--qx-space-1);
+  --spacing-qx-2: var(--qx-space-2);
+  --spacing-qx-3: var(--qx-space-3);
+  --spacing-qx-4: var(--qx-space-4);
+  --spacing-qx-5: var(--qx-space-5);
+  --spacing-qx-6: var(--qx-space-6);
+  --spacing-qx-7: var(--qx-space-7);
+  --spacing-qx-8: var(--qx-space-8);
+  --spacing-tap: var(--qx-tap-min);
+
+  /* Radios y sombras */
+  --radius-qx-sm: var(--qx-radius-sm);
+  --radius-qx: var(--qx-radius);
+  --radius-qx-lg: var(--qx-radius-lg);
+  --radius-qx-pill: var(--qx-radius-pill);
+  --shadow-qx-1: var(--qx-shadow-1);
+  --shadow-qx-2: var(--qx-shadow-2);
+  --shadow-qx-3: var(--qx-shadow-3);
+  --shadow-qx-focus: var(--qx-focus-ring);
+
+  /* Layout */
+  --container-qx: var(--qx-container);
+  --container-qx-narrow: var(--qx-container-narrow);
+}
+
+/*
+ * Tokens compuestos (sin hex): botón sólido (§14) y su inversión en modo oscuro (§12);
+ * tinta y contenedor del logo (§6.2 positivo en claro; §12 negativo sobre --qx-bg-subtle, el azul oscuro de marca).
+ */
+:root {
+  --qx-btn-bg: var(--qx-dark);
+  --qx-btn-fg: var(--qx-white);
+  --qx-logo-ink: var(--qx-blue);
+  --qx-logo-bg: transparent;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --qx-btn-bg: var(--qx-text);
+    --qx-btn-fg: var(--qx-text-invert);
+    --qx-logo-ink: var(--qx-white);
+    --qx-logo-bg: var(--qx-bg-subtle);
+    color-scheme: dark;
+  }
+}
+:root[data-theme='dark'] {
+  --qx-btn-bg: var(--qx-text);
+  --qx-btn-fg: var(--qx-text-invert);
+  --qx-logo-ink: var(--qx-white);
+  --qx-logo-bg: var(--qx-bg-subtle);
+  color-scheme: dark;
+}
+
+@layer base {
+  html {
+    background: var(--qx-bg);
+    color: var(--qx-text-body);
+    font: var(--qx-weight-regular) var(--qx-size-body) / var(--qx-lh-body) var(--qx-font);
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    min-height: 100dvh;
+    margin: 0;
+    background: var(--qx-bg);
+  }
+  /* §4.2 — jerarquía tipográfica */
+  h1 { font: var(--qx-weight-bold) var(--qx-size-h1) / var(--qx-lh-h1) var(--qx-font); color: var(--qx-text); }
+  h2 { font: var(--qx-weight-bold) var(--qx-size-h2) / var(--qx-lh-h2) var(--qx-font); color: var(--qx-text); }
+  h3 { font: var(--qx-weight-bold) var(--qx-size-h3) / var(--qx-lh-h3) var(--qx-font); color: var(--qx-text); }
+  p  { font: var(--qx-weight-regular) var(--qx-size-body) / var(--qx-lh-body) var(--qx-font); color: var(--qx-text-body); }
+  code, .qx-mono { font-family: var(--qx-font-mono); font-size: var(--qx-size-sm); letter-spacing: -0.01em; }
+  a { color: var(--qx-text-link); text-decoration-thickness: 1px; text-underline-offset: 2px; }
+  small { font-size: var(--qx-size-sm); line-height: var(--qx-lh-sm); color: var(--qx-text-muted); }
+
+  /* §11 — el texto nunca baja de 16 px en la PWA (evita el zoom automático de iOS) */
+  input, select, textarea, button { font: inherit; font-size: max(1em, var(--qx-size-body)); }
+
+  /* §11 — foco visible siempre */
+  :focus-visible { outline: none; box-shadow: var(--qx-focus-ring); border-radius: var(--qx-radius-sm); }
+
+  /* §11 — movimiento reducido */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  }
+}
+
+/* Utilidades de dominio compartidas por las tres superficies */
+@utility qx-container { width: 100%; max-width: var(--qx-container); margin-inline: auto; padding-inline: var(--qx-space-4); }
+@utility qx-container-narrow { width: 100%; max-width: var(--qx-container-narrow); margin-inline: auto; padding-inline: var(--qx-space-4); }
+@utility qx-tap { min-height: var(--qx-tap-min); min-width: var(--qx-tap-min); }
+@utility qx-visually-hidden {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
