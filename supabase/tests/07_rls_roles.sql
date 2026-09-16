@@ -146,8 +146,8 @@ select is(
 -- E1.2 y E11: la cuenta excluye las del simulador, cuya lista se fija por nombre al final.
 select is(
   (select count(*)::int from pg_policies
-    where schemaname in ('public','antifraude') and not ('qtpillo_simulador' = any(roles))), 201,
-  'hay exactamente 201 politicas fuera del simulador: una celda vacia de la matriz es una denegacion, no un olvido');
+    where schemaname in ('public','antifraude') and not ('qtpillo_simulador' = any(roles))), 193,
+  'hay exactamente 193 politicas fuera del simulador: una celda vacia de la matriz es una denegacion, no un olvido');
 
 -- ---------------------------------------------------------------------------
 -- Ciudadano 1: solo lo suyo, y nunca el score
@@ -464,9 +464,8 @@ select policies_are('public', 'custodia_eventos',
         'custodia_eventos_select_worker','custodia_eventos_select_api','custodia_eventos_insert_worker'],
   'custodia_eventos: sin UPDATE ni DELETE para nadie');
 select policies_are('public', 'configuraciones',
-  array['configuraciones_select_backoffice','configuraciones_select_worker',
-        'configuraciones_insert_admin','configuraciones_update_admin'],
-  'configuraciones: lectura de validacion y worker, escritura solo administrador');
+  array['configuraciones_select_backoffice','configuraciones_select_worker'],
+  'configuraciones: lectura de validacion y worker; la escritura solo por publicar_configuracion()');
 
 -- Sin DELETE en el nucleo, para ningun rol.
 select is(

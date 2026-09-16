@@ -228,17 +228,14 @@ select throws_ok($$select * from antifraude.perfil_vigente()$$, '42501', null, '
 reset role;
 
 select policies_are('public', 'configuraciones',
-  array['configuraciones_select_backoffice','configuraciones_select_worker',
-        'configuraciones_insert_admin','configuraciones_update_admin'],
-  'configuraciones: lectura de validacion y worker, escritura de administrador');
+  array['configuraciones_select_backoffice','configuraciones_select_worker'],
+  'configuraciones: lectura de validacion y worker; la escritura solo por publicar_configuracion()');
 select policies_are('antifraude', 'perfiles_ejecucion',
-  array['perfiles_ejecucion_select_backoffice','perfiles_ejecucion_select_worker',
-        'perfiles_ejecucion_insert_admin','perfiles_ejecucion_update_admin'],
-  'perfiles_ejecucion: lectura de validacion y worker, escritura de administrador');
+  array['perfiles_ejecucion_select_backoffice','perfiles_ejecucion_select_worker'],
+  'perfiles_ejecucion: lectura de validacion y worker; la escritura solo por las RPC de perfiles');
 select policies_are('antifraude', 'perfil_modelos',
-  array['perfil_modelos_select_backoffice','perfil_modelos_select_worker',
-        'perfil_modelos_insert_admin','perfil_modelos_update_admin'],
-  'perfil_modelos: lectura de validacion y worker, escritura de administrador');
+  array['perfil_modelos_select_backoffice','perfil_modelos_select_worker'],
+  'perfil_modelos: lectura de validacion y worker; la escritura solo por crear_borrador_perfil()');
 
 -- =============================================================================
 -- 3. P-02 · gobierno del dataset
