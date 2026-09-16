@@ -1,0 +1,377 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/verificacion_expediente.v1.json",
+  "title": "verificacion_expediente.v1",
+  "description": "Proyección pública exacta del expediente, sin payload de custodia ni identidad personal.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "numero_expediente",
+    "estado",
+    "ciudad",
+    "recibido_en",
+    "decision_final_en",
+    "codigo_infraccion",
+    "articulo_cnt",
+    "evidencias",
+    "cadena",
+    "sellos",
+    "firma",
+    "verificado_en"
+  ],
+  "properties": {
+    "numero_expediente": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 15,
+      "pattern": "^QTP-[0-9]{4}-[0-9]{6}$"
+    },
+    "estado": {
+      "type": "string",
+      "enum": [
+        "recibido",
+        "en_analisis",
+        "error_analisis",
+        "descartado",
+        "en_revision",
+        "aprobado",
+        "rechazado",
+        "devuelto",
+        "duplicado",
+        "purgado"
+      ]
+    },
+    "ciudad": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "recibido_en": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 17,
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}Z$"
+    },
+    "decision_final_en": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10,
+          "format": "date"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "codigo_infraccion": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4,
+          "pattern": "^[A-H][.][0-9]{2}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "articulo_cnt": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "evidencias": {
+      "type": "array",
+      "maxItems": 10000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "tipo",
+          "orden",
+          "sha256",
+          "tamano_bytes",
+          "hash_cliente_coincide",
+          "purgada"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 36,
+            "format": "uuid"
+          },
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "original",
+              "redactada",
+              "miniatura",
+              "mapa_forense"
+            ]
+          },
+          "orden": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "sha256": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "tamano_bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "hash_cliente_coincide": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "purgada": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "cadena": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "integra",
+        "eventos",
+        "hash_genesis",
+        "hash_cabeza",
+        "primer_evento_en",
+        "ultimo_evento_en",
+        "eventos_detalle"
+      ],
+      "properties": {
+        "integra": {
+          "type": "boolean"
+        },
+        "eventos": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hash_genesis": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "hash_cabeza": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "primer_evento_en": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 17,
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}Z$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ultimo_evento_en": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 17,
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}Z$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "eventos_detalle": {
+          "type": "array",
+          "maxItems": 10000,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "secuencia",
+              "accion",
+              "actor_tipo",
+              "ocurrido_en",
+              "hash"
+            ],
+            "properties": {
+              "secuencia": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "accion": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60,
+                "pattern": "^[a-z_]+$"
+              },
+              "actor_tipo": {
+                "type": "string",
+                "enum": [
+                  "ciudadano",
+                  "validador",
+                  "administrador",
+                  "sistema",
+                  "ia",
+                  "integracion",
+                  "anonimo"
+                ]
+              },
+              "ocurrido_en": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 17,
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}Z$"
+              },
+              "hash": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            }
+          }
+        }
+      }
+    },
+    "sellos": {
+      "type": "array",
+      "maxItems": 10000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "proveedor",
+          "estado",
+          "hash_sellado",
+          "confirmado_en"
+        ],
+        "properties": {
+          "proveedor": {
+            "type": "string",
+            "enum": [
+              "opentimestamps",
+              "rfc3161"
+            ]
+          },
+          "estado": {
+            "type": "string",
+            "enum": [
+              "pendiente",
+              "confirmado",
+              "fallido"
+            ]
+          },
+          "hash_sellado": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "confirmado_en": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40,
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "firma": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "clave_firma_id",
+        "huella",
+        "eventos_firmados"
+      ],
+      "properties": {
+        "clave_firma_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 36,
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "huella": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "eventos_firmados": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "verificado_en": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "format": "date-time"
+    }
+  }
+}

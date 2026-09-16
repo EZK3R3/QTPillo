@@ -32,6 +32,11 @@ def main() -> int:
         for path in (ROOT / "packages" / package / "src").rglob("*.py"):
             if re.search(r"^(?:from|import)\s+(?:psycopg|sqlalchemy|supabase|qtpillo_api|qtpillo_worker)\b", path.read_text(encoding="utf-8"), re.M):
                 errors.append(f"{path.relative_to(ROOT)}: pure package imports persistence/service")
+    frontera = re.compile(r"^(?:from|import)\s+(?:fastapi|starlette|httpx|psycopg|jwt|cryptography|uvicorn|qtpillo_api|qtpillo_worker|qtpillo_simulador)\b", re.M)
+    for carpeta in ("packages/dominio/src", "packages/contracts/generated/py"):
+        for path in (ROOT / carpeta).rglob("*.py"):
+            if frontera.search(path.read_text(encoding="utf-8")):
+                errors.append(f"{path.relative_to(ROOT)}: domain/contracts import transport, SQL, crypto or a service")
     for error in errors:
         print(error, file=sys.stderr)
     if errors:

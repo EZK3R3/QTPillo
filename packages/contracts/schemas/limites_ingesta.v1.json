@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/limites_ingesta.v1.json",
+  "title": "limites_ingesta.v1",
+  "description": "Maximo de reportes por autor y por huella de dispositivo dentro de una ventana deslizante. Lo lee el trigger public.reportes_limite_ingesta() desde la configuracion vigente de la clave limites_ingesta; al superarlo la base rechaza la insercion con el mensaje limite_ingesta, sin datos personales. Se publica con public.publicar_configuracion y rige al instante.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "ventana_minutos", "max_por_autor", "max_por_dispositivo"],
+  "properties": {
+    "version": { "const": 1 },
+    "ventana_minutos": { "type": "integer", "minimum": 1, "maximum": 1440 },
+    "max_por_autor": { "type": "integer", "minimum": 1, "maximum": 1000 },
+    "max_por_dispositivo": { "type": "integer", "minimum": 1, "maximum": 1000 }
+  }
+}

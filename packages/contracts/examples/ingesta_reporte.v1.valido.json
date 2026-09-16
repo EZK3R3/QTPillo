@@ -1,0 +1,38 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/ingesta_reporte.v1.json",
+  "description": "Ejemplo VALIDO: captura en vivo con dos originales ya subidos a evidencias-originales/<uid>/<reporte_id>/, tap sobre el vehiculo y consentimiento hasheado. Sin datos personales.",
+  "value": {
+    "reporte_id": "2f3a9c1e-8b47-4d2a-9f31-6c0e5a7b8d90",
+    "ubicacion": { "lat": 6.24420, "lon": -75.58120 },
+    "precision_gps_m": 12.5,
+    "capturado_en": "2026-09-14T13:42:07.000Z",
+    "tap": { "x": 0.48, "y": 0.61 },
+    "tipo_vehiculo": "moto",
+    "descripcion": "Moto estacionada sobre el anden frente al parque, bloqueando el paso peatonal.",
+    "aviso_legal_id": "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d",
+    "consentimiento_hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    "cliente_version": "pwa-1.0.0",
+    "origen_captura": "live",
+    "fingerprint_dispositivo": "3a7f9c1d2e4b6a8f0c1d2e3f4a5b6c7d",
+    "evidencias": [
+      {
+        "ruta_storage": "5e8d1c2b-7a6f-4e3d-9c1b-0a2f3e4d5c6b/2f3a9c1e-8b47-4d2a-9f31-6c0e5a7b8d90/7c1e2d3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f.jpg",
+        "mime": "image/jpeg",
+        "tamano_bytes": 734211,
+        "ancho_px": 2048,
+        "alto_px": 1536,
+        "hash_cliente": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "orden": 1
+      },
+      {
+        "ruta_storage": "5e8d1c2b-7a6f-4e3d-9c1b-0a2f3e4d5c6b/2f3a9c1e-8b47-4d2a-9f31-6c0e5a7b8d90/8d2f3e4a-5b6c-4d7e-9f0a-1b2c3d4e5f60.webp",
+        "mime": "image/webp",
+        "tamano_bytes": 512000,
+        "ancho_px": 1920,
+        "alto_px": 1440,
+        "hash_cliente": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
+        "orden": 2
+      }
+    ]
+  }
+}

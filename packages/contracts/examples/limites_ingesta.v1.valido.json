@@ -1,0 +1,10 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/limites_ingesta.v1.json",
+  "description": "Ejemplo VALIDO: los valores iniciales del piloto (10 reportes por autor y 20 por dispositivo en 60 minutos), iguales a la version 1 sembrada.",
+  "value": {
+    "version": 1,
+    "ventana_minutos": 60,
+    "max_por_autor": 10,
+    "max_por_dispositivo": 20
+  }
+}

@@ -1,9 +1,10 @@
 -- =============================================================================
 -- QTPillo · test 01 · estructura del esquema canonico
--- Garantia: los 30 lotes dejan EXACTAMENTE el modelo de modelo-datos.md: 40 tablas en
--- public + 9 en antifraude, 36 enums, 10 vistas con security_invoker, las funciones
--- clave con la volatilidad correcta, el rol del worker sin bypassrls y la cola viviendo
--- en public.analisis (sin esquema de mensajeria).
+-- Garantia: las migraciones dejan EXACTAMENTE el modelo de modelo-datos.md: 47 tablas en
+-- public + 9 en antifraude, 38 enums, 10 vistas con security_invoker, las funciones
+-- clave con la volatilidad correcta, los roles del worker, la API y el simulador sin
+-- bypassrls y la cola viviendo en public.analisis (sin esquema de mensajeria), con su
+-- consumidor declarado.
 -- =============================================================================
 begin;
 select * from no_plan();
@@ -22,7 +23,7 @@ select has_schema('extensions', 'existe el esquema extensions');
 select hasnt_schema('pgmq',
   'NO existe esquema de mensajeria: la cola del worker es la propia tabla public.analisis');
 
--- ── Las 49 tablas ───────────────────────────────────────────────────────────
+-- ── Las 56 tablas ───────────────────────────────────────────────────────────
 select has_table('public', t, 'tabla public.' || t || ' existe')
   from unnest(array[
     'perfiles','avisos_legales','infracciones','infraccion_literales','parametros_anuales',
@@ -30,7 +31,10 @@ select has_table('public', t, 'tabla public.' || t || ' existe')
     'configuraciones','politicas_retencion','reportes','evidencias','sellos_tiempo',
     'analisis','analisis_etapas','clasificaciones','vehiculos_reporte','contexto_reporte',
     'decisiones','custodia_eventos','auditoria_log','claves_firma','dataset_muestras',
-    'clientes_integracion','neurocnt_ejecuciones','extracciones_visuales','extraccion_evidencias','hechos_catalogo','hechos_visuales','hechos_evidencias','fuentes_normativas','consultas_normativas','consulta_resultados','evaluaciones_normativas','evaluacion_hechos','evaluacion_consultas','clasificacion_hechos','clasificacion_soportes_normativos']) as t;
+    'clientes_integracion','neurocnt_ejecuciones','extracciones_visuales','extraccion_evidencias','hechos_catalogo','hechos_visuales','hechos_evidencias','fuentes_normativas','consultas_normativas','consulta_resultados','evaluaciones_normativas','evaluacion_hechos','evaluacion_consultas','clasificacion_hechos','clasificacion_soportes_normativos',
+    'dataset_versiones','dataset_distribucion','dataset_proveedores_remotos',
+    'dataset_transferencias','dataset_retiros',
+    'evaluaciones_corridas','evaluacion_resultados']) as t;
 
 select has_table('antifraude', t, 'tabla antifraude.' || t || ' existe')
   from unnest(array[
@@ -38,8 +42,8 @@ select has_table('antifraude', t, 'tabla antifraude.' || t || ' existe')
     'calibracion_senales','senales_antifraude','scores_evidencia','scores',
     'evidencia_embeddings']) as t;
 
-select is((select count(*)::int from pg_tables where schemaname = 'public'), 40,
-  'public tiene exactamente 40 tablas');
+select is((select count(*)::int from pg_tables where schemaname = 'public'), 47,
+  'public tiene exactamente 47 tablas');
 select is((select count(*)::int from pg_tables where schemaname = 'antifraude'), 9,
   'antifraude tiene exactamente 9 tablas');
 
@@ -48,7 +52,7 @@ select hasnt_table('public', t, 'public.' || t || ' NO existe: vive en antifraud
   from unnest(array['senales_antifraude','scores','scores_evidencia','senales_catalogo',
                     'calibraciones','calibracion_senales','evidencia_embeddings']) as t;
 
--- ── Los 36 enums ────────────────────────────────────────────────────────────
+-- ── Los 38 enums ────────────────────────────────────────────────────────────
 select has_type('public', ty, 'enum ' || ty || ' existe')
   from unnest(array[
     'rol_usuario','estado_reporte','tipo_evidencia','estado_analisis','etapa_analisis',
@@ -57,12 +61,15 @@ select has_type('public', ty, 'enum ' || ty || ' existe')
     'categoria_motivo','via_decision','actor_tipo','accion_custodia','objetivo_sello',
     'proveedor_sello','estado_sello','accion_retencion','categoria_muestra',
     'resultado_auditoria','origen_captura','origen_dato','politica_senal','estado_senal',
-    'estado_perfil','estado_neurocnt_ejecucion','estado_extraccion_visual','estado_consulta_normativa','estado_evaluacion_normativa','tipo_valor_hecho','cardinalidad_hecho','tipo_fuente_normativa']) as ty;
+    'estado_perfil','estado_neurocnt_ejecucion','estado_extraccion_visual','estado_consulta_normativa','estado_evaluacion_normativa','tipo_valor_hecho','cardinalidad_hecho','tipo_fuente_normativa',
+    'estado_version','consumidor_analisis']) as ty;
 
 select is(
   (select count(*)::int from pg_type t join pg_namespace n on n.oid = t.typnamespace
-    where n.nspname = 'public' and t.typtype = 'e'), 36,
-  'hay exactamente 36 enums, todos en public (un tipo compartido por dos esquemas vive en uno)');
+    where n.nspname = 'public' and t.typtype = 'e'), 38,
+  'hay exactamente 38 enums, todos en public (un tipo compartido por dos esquemas vive en uno)');
+select is(enum_range(null::public.consumidor_analisis)::text[], array['worker','simulador'],
+  'consumidor_analisis: worker, simulador');
 
 select is(array_length(enum_range(null::public.estado_reporte), 1), 10, 'estado_reporte: 10 estados');
 select is(array_length(enum_range(null::public.estado_analisis), 1), 6,
@@ -98,11 +105,16 @@ select ok((select not rolbypassrls from pg_roles where rolname = 'qtpillo_api'),
 select ok((select rolcanlogin and not rolsuper from pg_roles where rolname = 'qtpillo_api'),
   'qtpillo_api puede hacer LOGIN y no es superusuario');
 
+-- El rol del simulador: aislado del pipeline real.
+select has_role('qtpillo_simulador', 'el rol qtpillo_simulador existe');
+select ok((select not rolbypassrls and rolcanlogin and not rolsuper from pg_roles where rolname = 'qtpillo_simulador'),
+  'qtpillo_simulador puede hacer LOGIN, NO tiene bypassrls y no es superusuario');
+
 -- ── La cola es public.analisis ──────────────────────────────────────────────
 select has_column('public', 'analisis', c, 'analisis.' || c || ' existe (cola en tabla)')
   from unnest(array['perfil_ejecucion_id','disponible_en','tomado_en','latido_en',
                     'worker_id','intento','max_intentos','prioridad','origen_dato',
-                    'error_codigo','error_ultimo','duracion_ms']) as c;
+                    'error_codigo','error_ultimo','duracion_ms','consumidor']) as c;
 select hasnt_column('public', 'analisis', 'msg_id',
   'analisis NO tiene msg_id: no hay identificador de mensaje externo que reconciliar');
 select col_type_is('public', 'analisis', 'perfil_ejecucion_id', 'uuid',
@@ -193,20 +205,44 @@ select has_function('public', f, 'funcion public.' || f || ' existe')
     'recuperar_analisis_colgados','autenticar_cliente_integracion','ejecutar_retencion',
     'reconciliar_retencion','ping_actividad','configuraciones_pesos_suman',
     'configuraciones_pesos_catalogo','configuraciones_umbrales_catalogo',
-    'configuraciones_inmutable','evidencias_write_once','perfiles_rol_guardia']) as f;
+    'configuraciones_inmutable','evidencias_write_once','perfiles_rol_guardia',
+    'app_es_administrador','mis_reportes','reportes_limite_ingesta',
+    'registrar_evaluacion_corrida','retirar_evaluacion_corrida','evaluaciones_serie',
+    'evaluaciones_ultima','mapa_calor_reportes','serie_reportes','crear_cliente_integracion',
+    'rotar_cliente_integracion','cambiar_activo_cliente_integracion','publicar_configuracion',
+    'registrar_clave_firma','reservar_analisis_simulacion','tomar_analisis_simulado',
+    'latir_analisis_simulado','completar_analisis_simulado','reintentar_analisis_simulado',
+    'marcar_analisis_incompleto_simulado','solicitar_sello_expediente',
+    'registrar_decision_api']) as f;
 
 select has_function('antifraude', f, 'funcion antifraude.' || f || ' existe')
   from unnest(array[
     'perfil_vigente','banda_score','buscar_near_duplicates','senales_catalogo_coherente',
     'senales_antifraude_coherente','scores_evidencia_coherente','scores_coherente',
     'scores_emitir_custodia','scores_fijar_vigente','perfiles_ejecucion_coherente',
-    'perfiles_ejecucion_modelos','embeddings_dimension_valida']) as f;
+    'perfiles_ejecucion_modelos','embeddings_dimension_valida','publicar_perfil',
+    'perfil_por_id','crear_borrador_perfil']) as f;
 
 select hasnt_function('public', 'encolar_reporte', 'no queda ninguna funcion de encolado externo');
 select is(
   (select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname in ('public','antifraude')), 92,
-  'hay exactamente 92 funciones entre public y antifraude');
+    where n.nspname in ('public','antifraude')), 130,
+  'hay exactamente 130 funciones entre public y antifraude');
+
+-- E14 · lote 45: decisiones append-only con la unica excepcion de la retencion del motivo.
+select has_function('public', f, 'funcion public.' || f || ' existe')
+  from unnest(array['decisiones_append_only','decisiones_motivo_obligatorio']) as f;
+select has_trigger('public', 'decisiones', t, 'trigger ' || t || ' existe sobre public.decisiones')
+  from unnest(array['trg_decisiones_append_only','trg_decisiones_motivo_obligatorio',
+                    'trg_decisiones_sin_truncate']) as t;
+select trigger_is('public', 'decisiones', 'trg_decisiones_append_only', 'public', 'decisiones_append_only',
+  'trg_decisiones_append_only ejecuta public.decisiones_append_only()');
+select trigger_is('public', 'decisiones', 'trg_decisiones_motivo_obligatorio', 'public', 'decisiones_motivo_obligatorio',
+  'trg_decisiones_motivo_obligatorio ejecuta public.decisiones_motivo_obligatorio()');
+select trigger_is('public', 'decisiones', 'trg_decisiones_sin_truncate', 'public', 'abortar_mutacion',
+  'trg_decisiones_sin_truncate ejecuta public.abortar_mutacion()');
+select col_is_null('public', 'decisiones', 'motivo',
+  'decisiones.motivo admite null: solo el valor que deja la retencion; el INSERT lo exige por trigger');
 select has_function('public', 'evidencias_emitir_verificada', 'funcion evidencias_emitir_verificada existe');
 
 -- crear_reporte tiene 14 parametros: las tres entradas del detector son parte de la firma.

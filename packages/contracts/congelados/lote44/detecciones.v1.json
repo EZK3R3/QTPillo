@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/detecciones.v1.json",
+  "title": "detecciones.v1",
+  "description": "Cajas y clases del detector de objetos. NO se guarda imagen anotada: los overlays se dibujan en el cliente desde este JSON, lo que ahorra ~20% de Storage y los hace interactivos. bbox = [x, y, ancho, alto] desde la esquina superior izquierda de la imagen, normalizado en [0, 1] para no depender de la resolucion.",
+  "type": "array",
+  "maxItems": 64,
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["clase", "bbox", "confianza"],
+    "properties": {
+      "clase": { "type": "string", "maxLength": 40 },
+      "bbox": {
+        "type": "array",
+        "description": "[x, y, ancho, alto] desde la esquina superior izquierda de la imagen, normalizado en [0, 1].",
+        "minItems": 4,
+        "maxItems": 4,
+        "prefixItems": [
+          { "title": "x", "description": "borde izquierdo normalizado", "type": "number", "minimum": 0, "maximum": 1 },
+          { "title": "y", "description": "borde superior normalizado", "type": "number", "minimum": 0, "maximum": 1 },
+          { "title": "ancho", "description": "ancho normalizado", "type": "number", "minimum": 0, "maximum": 1 },
+          { "title": "alto", "description": "alto normalizado", "type": "number", "minimum": 0, "maximum": 1 }
+        ],
+        "items": false
+      },
+      "confianza": { "type": "number", "minimum": 0, "maximum": 1 },
+      "vehiculo_id": { "type": "string" }
+    }
+  }
+}

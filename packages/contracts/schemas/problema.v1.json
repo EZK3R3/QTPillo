@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/problema.v1.json",
+  "title": "problema.v1",
+  "description": "Error HTTP seguro con código estable, sin datos personales ni detalles internos.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "title",
+    "status",
+    "code"
+  ],
+  "properties": {
+    "type": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "format": "uri",
+      "pattern": "^https://qtpillo[.]quipux[.]com/problemas/[a-z][a-z0-9_]{2,60}$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "status": {
+      "type": "integer",
+      "minimum": 400,
+      "maximum": 599
+    },
+    "code": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 61,
+      "pattern": "^[a-z][a-z0-9_]{2,60}$"
+    },
+    "detail": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300
+    },
+    "instance": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "errores": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ruta",
+          "mensaje"
+        ],
+        "properties": {
+          "ruta": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "mensaje": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      }
+    }
+  }
+}

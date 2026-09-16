@@ -1,0 +1,8 @@
+{
+  "value": {
+    "type": "https://qtpillo.quipux.com/problemas/contrato_invalido",
+    "title": "Solicitud no válida",
+    "status": 422,
+    "code": "contrato_invalido"
+  }
+}

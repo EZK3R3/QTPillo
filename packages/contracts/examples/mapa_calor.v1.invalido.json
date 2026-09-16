@@ -1,0 +1,9 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/mapa_calor.v1.json",
+  "description": "Ejemplo INVALIDO. Debe RECHAZARSE por tres motivos independientes: (1) version 2 no es la constante 1; (2) k_minimo 0 por debajo de 1; (3) clave 'ciudad_id' prohibida (additionalProperties: false).",
+  "value": {
+    "version": 2,
+    "k_minimo": 0,
+    "ciudad_id": "05001"
+  }
+}

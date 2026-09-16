@@ -74,32 +74,14 @@
                 },
                 "bbox": {
                   "type": "array",
-                  "prefixItems": [
-                    {
-                      "type": "number",
-                      "minimum": 0,
-                      "maximum": 1
-                    },
-                    {
-                      "type": "number",
-                      "minimum": 0,
-                      "maximum": 1
-                    },
-                    {
-                      "type": "number",
-                      "exclusiveMinimum": 0,
-                      "maximum": 1
-                    },
-                    {
-                      "type": "number",
-                      "exclusiveMinimum": 0,
-                      "maximum": 1
-                    }
-                  ],
-                  "items": false,
+                  "items": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
                   "minItems": 4,
                   "maxItems": 4,
-                  "description": "[x,y,width,height]; SQL additionally checks x+width<=1 and y+height<=1."
+                  "description": "[x,y,width,height] normalized in [0, 1]; SQL additionally checks width>0 and height>0 (CHECK neurocnt_visual_salida_bbox_positiva), x+width<=1 and y+height<=1."
                 },
                 "descripcion": {
                   "type": "string",

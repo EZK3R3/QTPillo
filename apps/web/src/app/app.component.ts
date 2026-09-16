@@ -1,0 +1,183 @@
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import {
+  NavigationCancel,
+  NavigationEnd,
+  NavigationError,
+  ResolveEnd,
+  Router,
+  RouterLink,
+  RouterLinkActive,
+  RouterOutlet,
+  type ActivatedRouteSnapshot,
+  type Event as EventoRouter,
+} from '@angular/router';
+import { filter, map } from 'rxjs';
+import { NgIcon, provideIcons } from '@ng-icons/core';
+import { lucideBookOpen, lucideCamera, lucideHouse, lucideLayoutDashboard, lucideListChecks } from '@ng-icons/lucide';
+
+import { SesionService } from './compartido/clientes/sesion.service';
+import { IsologoComponent } from './compartido/ui/isologo.component';
+import { TemaToggleComponent } from './compartido/ui/tema-toggle.component';
+
+interface Enlace {
+  readonly ruta: string;
+  readonly etiqueta: string;
+  readonly icono: string;
+  readonly exacto?: boolean;
+}
+
+const ENLACES_BASE: readonly Enlace[] = [
+  { ruta: '/', etiqueta: 'Inicio', icono: 'lucideHouse', exacto: true },
+  { ruta: '/reportar', etiqueta: 'Reportar', icono: 'lucideCamera' },
+  { ruta: '/mis-reportes', etiqueta: 'Mis reportes', icono: 'lucideListChecks' },
+  { ruta: '/infracciones', etiqueta: 'Infracciones', icono: 'lucideBookOpen' },
+];
+
+const ENLACE_BACKOFFICE: Enlace = { ruta: '/backoffice', etiqueta: 'Backoffice', icono: 'lucideLayoutDashboard' };
+
+/** `data.layout` de la ruta hoja activa (p. ej. `'documento'` en `/verificar/:expediente`), o null. */
+export function layoutDeHoja(raiz: ActivatedRouteSnapshot | null | undefined): string | null {
+  let nodo = raiz;
+  while (nodo?.firstChild) nodo = nodo.firstChild;
+  const layout: unknown = nodo?.data['layout'];
+  return typeof layout === 'string' ? layout : null;
+}
+
+type EventoConEstado = ResolveEnd | NavigationEnd | NavigationCancel | NavigationError;
+
+const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
+  e instanceof ResolveEnd || e instanceof NavigationEnd || e instanceof NavigationCancel || e instanceof NavigationError;
+
+/**
+ * Layout raíz: cabecera con isologo + «QUIPUX» + «QTPillo», conmutador de tema, navegación
+ * (barra inferior de 44 px en móvil; enlaces en escritorio), <main> con el router y pie con
+ * «Sin datos personales» y el enlace a la verificación pública.
+ *
+ * Modo documento: si la ruta hoja declara `data.layout = 'documento'`, no se pintan cabecera,
+ * navegación ni pie (el documento aporta sus franjas). Hay un único `<router-outlet>` para que el
+ * cambio de modo no vuelva a crear la pantalla activa.
+ */
+@Component({
+  selector: 'qx-root',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, NgIcon, IsologoComponent, TemaToggleComponent],
+  viewProviders: [provideIcons({ lucideHouse, lucideCamera, lucideListChecks, lucideBookOpen, lucideLayoutDashboard })],
+  template: `
+    <a class="saltar" href="#contenido">Ir al contenido</a>
+    @if (!modoDocumento()) {
+      <header class="cabecera">
+        <div class="qx-container fila">
+          <a routerLink="/" class="marca" data-testid="marca" aria-label="QUIPUX, inicio de QTPillo">
+            <qx-isologo variante="marca" [tamano]="40" etiqueta="" />
+            <!-- Wordmark PROVISIONAL: Brandon Grotesque no está disponible; se compone en Lato 700 -->
+            <span class="wordmark" aria-hidden="true">QUIPUX</span>
+            <span class="producto" aria-hidden="true">QTPillo</span>
+          </a>
+          <nav class="nav nav-escritorio" aria-label="Principal">
+            <ul>
+              @for (enlace of enlaces(); track enlace.ruta) {
+                <li>
+                  <a
+                    [routerLink]="enlace.ruta"
+                    routerLinkActive="activo"
+                    ariaCurrentWhenActive="page"
+                    [routerLinkActiveOptions]="{ exact: !!enlace.exacto }"
+                    [attr.data-testid]="'nav-' + enlace.etiqueta.toLowerCase().replace(' ', '-')"
+                  >
+                    <ng-icon [name]="enlace.icono" size="20" strokeWidth="1.5" aria-hidden="true" />
+                    <span>{{ enlace.etiqueta }}</span>
+                  </a>
+                </li>
+              }
+            </ul>
+          </nav>
+          <qx-tema-toggle />
+        </div>
+      </header>
+    }
+
+    <main id="contenido" class="contenido" [class.documento]="modoDocumento()" tabindex="-1">
+      <router-outlet />
+    </main>
+
+    @if (!modoDocumento()) {
+      <footer class="pie">
+        <div class="qx-container fila">
+          <p class="sin-datos" data-testid="pie-sin-datos">Sin datos personales. Las evidencias se guardan con huella verificable.</p>
+          <a routerLink="/verificar" class="verificar" data-testid="pie-verificar">Verificar un expediente</a>
+        </div>
+      </footer>
+
+      <nav class="nav nav-movil" aria-label="Principal (móvil)">
+        <ul>
+          @for (enlace of enlaces(); track enlace.ruta) {
+            <li>
+              <a
+                [routerLink]="enlace.ruta"
+                routerLinkActive="activo"
+                ariaCurrentWhenActive="page"
+                [routerLinkActiveOptions]="{ exact: !!enlace.exacto }"
+              >
+                <ng-icon [name]="enlace.icono" size="24" strokeWidth="1.5" aria-hidden="true" />
+                <span>{{ enlace.etiqueta }}</span>
+              </a>
+            </li>
+          }
+        </ul>
+      </nav>
+    }
+  `,
+  styles: `
+    :host { display: flex; flex-direction: column; min-height: 100dvh; }
+    .saltar { position: absolute; left: -999px; top: var(--qx-space-2); background: var(--qx-bg); padding: var(--qx-space-2) var(--qx-space-3); border-radius: var(--qx-radius); z-index: 20; }
+    .saltar:focus { left: var(--qx-space-2); }
+    .cabecera { border-bottom: 1px solid var(--qx-border-soft); background: var(--qx-bg); position: sticky; top: 0; z-index: 10; }
+    .fila { display: flex; align-items: center; gap: var(--qx-space-4); min-height: 64px; }
+    .marca { display: inline-flex; align-items: center; gap: var(--qx-space-2); text-decoration: none; color: var(--qx-text); padding: var(--qx-space-1) var(--qx-space-2); border-radius: var(--qx-radius); background: var(--qx-logo-bg); }
+    .wordmark { font: var(--qx-weight-bold) 18px / 1 var(--qx-font); letter-spacing: 0.18em; color: var(--qx-logo-ink); }
+    .producto { font: var(--qx-weight-bold) var(--qx-size-body) / 1 var(--qx-font); color: var(--qx-text); border-left: 1px solid var(--qx-border); padding-left: var(--qx-space-2); }
+    .nav ul { display: flex; list-style: none; margin: 0; padding: 0; gap: var(--qx-space-1); }
+    .nav a { display: inline-flex; align-items: center; gap: var(--qx-space-1); min-height: var(--qx-tap-min); padding: 0 var(--qx-space-3); border-radius: var(--qx-radius); color: var(--qx-text-body); text-decoration: none; font-weight: var(--qx-weight-bold); }
+    .nav a:hover { background: var(--qx-bg-subtle); color: var(--qx-text); }
+    .nav a.activo { color: var(--qx-text-link); }
+    .nav-escritorio { margin-left: auto; }
+    .contenido { flex: 1; padding-block: var(--qx-space-5) var(--qx-space-7); }
+    .contenido:focus { outline: none; }
+    .pie { border-top: 1px solid var(--qx-border-soft); background: var(--qx-bg-subtle); }
+    .pie .fila { flex-wrap: wrap; justify-content: space-between; padding-block: var(--qx-space-3); }
+    .sin-datos { margin: 0; font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
+    .verificar { min-height: var(--qx-tap-min); display: inline-flex; align-items: center; font-weight: var(--qx-weight-bold); }
+    .nav-movil { display: none; }
+    @media (max-width: 767px) {
+      .nav-escritorio { display: none; }
+      .nav-movil { display: block; position: fixed; inset-inline: 0; bottom: 0; z-index: 10; background: var(--qx-bg); border-top: 1px solid var(--qx-border-soft); padding-bottom: env(safe-area-inset-bottom); }
+      .nav-movil ul { justify-content: space-around; }
+      .nav-movil a { flex-direction: column; gap: 2px; padding: var(--qx-space-1) var(--qx-space-2); min-width: var(--qx-tap-min); font-size: var(--qx-size-xs); font-weight: var(--qx-weight-regular); }
+      .contenido { padding-bottom: calc(var(--qx-space-8) + var(--qx-tap-min)); }
+      .pie { padding-bottom: calc(var(--qx-tap-min) + var(--qx-space-3)); }
+      .producto { display: none; }
+    }
+    .contenido.documento { padding: 0; }
+  `,
+})
+export class AppComponent {
+  private readonly sesion = inject(SesionService);
+  private readonly router = inject(Router);
+
+  /**
+   * true cuando la ruta hoja es un documento. Se decide en `ResolveEnd` (estado futuro, antes de
+   * activar la pantalla) y se confirma al terminar, cancelar o fallar la navegación. Sin zone.js.
+   */
+  protected readonly modoDocumento = toSignal(
+    this.router.events.pipe(
+      filter(esEventoConEstado),
+      map((e) => layoutDeHoja(e instanceof ResolveEnd ? e.state.root : this.router.routerState.snapshot.root) === 'documento'),
+    ),
+    { initialValue: false },
+  );
+
+  protected readonly enlaces = computed<readonly Enlace[]>(() =>
+    this.sesion.esBackoffice() ? [...ENLACES_BASE, ENLACE_BACKOFFICE] : ENLACES_BASE,
+  );
+}

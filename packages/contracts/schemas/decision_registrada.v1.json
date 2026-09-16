@@ -1,0 +1,181 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/decision_registrada.v1.json",
+  "title": "decision_registrada.v1",
+  "description": "Decisión confirmada y estado independiente de firma y sello.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "decision_id",
+    "reporte_id",
+    "accion",
+    "estado_reporte",
+    "creado_en",
+    "custodia",
+    "firma",
+    "sello"
+  ],
+  "properties": {
+    "decision_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 36,
+      "format": "uuid"
+    },
+    "reporte_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 36,
+      "format": "uuid"
+    },
+    "accion": {
+      "type": "string",
+      "enum": [
+        "aprobar",
+        "rechazar",
+        "devolver",
+        "marcar_duplicado"
+      ]
+    },
+    "estado_reporte": {
+      "type": "string",
+      "enum": [
+        "recibido",
+        "en_analisis",
+        "error_analisis",
+        "descartado",
+        "en_revision",
+        "aprobado",
+        "rechazado",
+        "devuelto",
+        "duplicado",
+        "purgado"
+      ]
+    },
+    "creado_en": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "format": "date-time"
+    },
+    "custodia": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "evento_id",
+        "secuencia",
+        "hash"
+      ],
+      "properties": {
+        "evento_id": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "secuencia": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hash": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "firma": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "estado",
+        "motivo",
+        "clave_firma_id",
+        "huella"
+      ],
+      "properties": {
+        "estado": {
+          "type": "string",
+          "enum": [
+            "firmada",
+            "pendiente"
+          ]
+        },
+        "motivo": {
+          "enum": [
+            null,
+            "clave_no_configurada",
+            "clave_no_registrada",
+            "error_firma"
+          ]
+        },
+        "clave_firma_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 36,
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "huella": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "sello": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "estado",
+        "sello_id",
+        "proveedor",
+        "enviado_a_calendario"
+      ],
+      "properties": {
+        "estado": {
+          "type": "string",
+          "enum": [
+            "pendiente",
+            "no_solicitado"
+          ]
+        },
+        "sello_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 36,
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "proveedor": {
+          "enum": [
+            null,
+            "opentimestamps"
+          ]
+        },
+        "enviado_a_calendario": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

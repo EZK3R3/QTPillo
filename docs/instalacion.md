@@ -1,12 +1,12 @@
-# Instalación y verificación del modelo de datos
+# Instalación y verificación
 
-Cómo aplicar las migraciones de `supabase/migrations/` y correr las pruebas, en local (con Docker), en el arnés (sin Docker) y en el proyecto remoto del reto.
+Cómo aplicar las migraciones de `supabase/migrations/` y correr las pruebas, en local (con Docker), en el arnés (sin Docker) y en el proyecto remoto del reto; cómo instalar y probar la aplicación web (§6); y cómo arrancar la API de custodia y el simulador en local (§7).
 
 ## 0. Requisitos
 
 | requisito | comprobación |
 |---|---|
-| Node 20 + pnpm 10 | `node -v && pnpm -v` |
+| Node ≥ 20.19 + pnpm 10.29 (raíz); Node `^22.22.3` para `apps/web` | `node -v && pnpm -v` |
 | Supabase CLI | `supabase --version` (actualizar solo entre lotes) |
 | Docker Desktop (solo para la vía A) | `docker ps` responde |
 | PostgreSQL 17 local (solo para la vía B) | `psql --version` y el servicio `postgresql-x64-17` corriendo |
@@ -20,18 +20,36 @@ python -m uv sync --frozen --all-packages --all-extras
 pnpm verify
 ```
 
-`uv.lock` fija el entorno. Los servicios todavía son scaffolding; `pnpm verify` valida la base, no afirma que exista una aplicación funcionando.
+`uv.lock` fija el entorno. `pnpm verify` valida documentación, contratos y el lector TAP; no compila ni prueba `apps/web` (§6).
 
 ## 1. Vía A: Supabase local con Docker (la definitiva)
 
 ```bash
 supabase start          # levanta Postgres 17, Auth, Storage, Realtime; imprime URL y claves locales
-pnpm db:reset           # aplica las 30 migraciones + seed.sql desde cero
+pnpm db:reset           # aplica las 51 migraciones + seed.sql desde cero
 pnpm db:test            # pruebas pgTAP de supabase/tests/
 pnpm db:types           # tipos TS de los esquemas public y antifraude -> packages/contracts/generated/database.types.ts
 ```
 
-Esperado tras `db:reset`: 49 tablas (40 en `public`, 9 en `antifraude`), 36 enums, 10 vistas, 4 jobs en `cron.job`, un perfil de ejecución vigente (`perfil-2026-09-v1`) y un reporte de demostración. `db:test` en verde. El diff de `database.types.ts` se commitea junto con la migración que lo produjo.
+Esperado tras `db:reset`, según la huella del catálogo del arnés con las 51 migraciones (no contado con un `db:reset` real): 56 tablas (47 en `public`, 9 en `antifraude`) y 0 sin RLS, 38 enums, 130 funciones, 225 políticas en `public` y `antifraude` más 3 en `storage.objects`, 87 triggers, 10 vistas, los roles `qtpillo_worker`, `qtpillo_api` y `qtpillo_simulador` con LOGIN y sin `BYPASSRLS`, 4 jobs en `cron.job`, un perfil de ejecución vigente (`perfil-2026-09-v1`) y un reporte de demostración. `db:test` en verde. El diff de `database.types.ts` se commitea junto con la migración que lo produjo.
+
+### 1.1 Auth local: redirecciones y plantillas de correo
+
+`supabase/config.toml` fija la Auth local de la web (DA-18):
+
+| clave | valor | para qué |
+|---|---|---|
+| `[auth] site_url` | `http://localhost:4200` | destino por defecto de los enlaces de correo |
+| `[auth] additional_redirect_urls` | `http://localhost:4200`, `http://localhost:4200/**` | redirecciones admitidas tras entrar |
+| `[auth.email] otp_length` | `6` | código de 6 dígitos junto al enlace |
+| `[auth.email.template.magic_link]` | asunto «Tu enlace y codigo para entrar a QTPillo»; `content_path = "./supabase/templates/enlace_magico.html"` | entrar con enlace mágico o con código |
+| `[auth.email.template.email_change]` | asunto «Confirma tu correo en QTPillo»; `content_path = "./supabase/templates/cambio_correo.html"` | vincular un correo a la sesión anónima y cambiar de correo |
+
+Las dos plantillas son HTML mínimo sin recursos externos: llevan el enlace (`{{ .ConfirmationURL }}`) y el código (`{{ .Token }}`), no revelan si la cuenta existe y no incluyen datos de reportes. Auth las carga al arrancar el stack: tras editar `config.toml` o una plantilla, reiniciar con `supabase stop` y `supabase start` (verificar en Supabase). El arnés no emula el correo de Auth y no las renderiza.
+
+`db push` no lleva `config.toml` al proyecto remoto: la Auth remota se configura aparte por la Management API, leyendo antes la configuración vigente y contrastando con ella los nombres de campo. En `qtpillo-development` están aplicados `site_url = http://localhost:4200`, `uri_allow_list = http://localhost:4200,http://localhost:4200/**` y `mailer_otp_length = 6`.
+
+Las plantillas y los asuntos de correo no son configurables ahí: en el plan gratuito con el proveedor de correo por defecto, la Management API responde HTTP 400 («Email template modification is not available for free tier projects using the default email provider»), y ese rechazo alcanza también a `mailer_subjects_*`. Los correos remotos salen con la plantilla y el asunto por defecto de Supabase —solo el enlace— y el código de 6 dígitos únicamente llega al correo con un SMTP propio; las plantillas de `supabase/templates/` rigen en local a través de `config.toml`. El SMTP integrado de Supabase tiene una cuota baja y solo entrega a destinatarios del equipo del proyecto; un SMTP propio queda fuera del piloto.
 
 ## 2. Vía B: arnés sobre PostgreSQL local (sin Docker)
 
@@ -50,7 +68,32 @@ $env:PYTHON = "$((Get-Location).Path)/.venv/Scripts/python.exe"
 & 'C:/Program Files/Git/bin/bash.exe' infra/pg-harness/run.sh --tests
 ```
 
-En Linux/macOS: `PYTHON=.venv/bin/python PGPASSWORD=<contraseña> bash infra/pg-harness/run.sh --tests`. Solo se aceptan hosts loopback y bases `qtpillo_harness` o `qtpillo_harness_<sufijo>`; esas bases se recrean. Usar un PostgreSQL de desarrollo dedicado: los roles son globales al clúster y las migraciones modifican los dos roles QTPillo.
+En Linux/macOS: `PYTHON=.venv/bin/python PGPASSWORD=<contraseña> bash infra/pg-harness/run.sh --tests`. Solo se aceptan hosts loopback y bases `qtpillo_harness` o `qtpillo_harness_<sufijo>`; esas bases se recrean. Usar un PostgreSQL de desarrollo dedicado: los roles son globales al clúster y las migraciones modifican los tres roles de conexión de QTPillo. No correr dos arneses a la vez sobre el mismo clúster.
+
+### 2.1 Orden de aplicación y huella del catálogo
+
+Una misma lista de migraciones puede dejar catálogos distintos según el orden en que se aplica: `supabase db reset` aplica por nombre, y `supabase db push --include-all` aplica primero lo que el remoto ya tiene y después lo pendiente, aunque su marca de tiempo sea anterior. El arnés reproduce los dos órdenes; el detalle está en [`infra/pg-harness/README.md`](../infra/pg-harness/README.md).
+
+| variable | uso |
+|---|---|
+| `HARNESS_ORDEN` | `estandar` (por defecto, por nombre de archivo) o `remoto` (primero lo aplicado en el remoto, después lo pendiente) |
+| `HARNESS_REMOTO_ULTIMA` | última versión aplicada en el remoto (14 dígitos) |
+| `HARNESS_REMOTO_OMITIDAS` | versiones anteriores a esa que el remoto aún no tiene, separadas por espacio |
+| `HARNESS_HASTA` | última versión que se aplica, en cualquiera de los dos órdenes |
+| `HARNESS_HUELLA` | archivo donde se escribe la huella del catálogo, tras las migraciones y antes del seed |
+
+`HARNESS_REMOTO_ULTIMA` y `HARNESS_REMOTO_OMITIDAS` se toman de `supabase migration list`; si se omiten, `run.sh` usa `20260910000100` y `20260909000099`. Cuando el remoto tiene todo el historial, `HARNESS_REMOTO_OMITIDAS=` (vacía) y los dos órdenes coinciden.
+
+La huella (`infra/pg-harness/huella_catalogo.sql`) es una consulta de solo lectura, sin cuerpos de función ni datos, que lista los roles de conexión, los privilegios de esquema, las tablas y vistas con su RLS, los privilegios de tabla y columna, las políticas, las funciones (firma, SECURITY DEFINER, configuración y EXECUTE), los triggers, los enums y las tablas publicadas. Dos órdenes que dejan la misma huella dejan el mismo catálogo:
+
+```bash
+HARNESS_DB=qtpillo_harness_a HARNESS_HUELLA=<tmp>/huella_estandar.txt PGPASSWORD=… bash infra/pg-harness/run.sh
+HARNESS_DB=qtpillo_harness_b HARNESS_ORDEN=remoto HARNESS_HUELLA=<tmp>/huella_remoto.txt PGPASSWORD=… bash infra/pg-harness/run.sh
+diff <tmp>/huella_estandar.txt <tmp>/huella_remoto.txt   # vacío
+HARNESS_ORDEN=remoto PGPASSWORD=… bash infra/pg-harness/run.sh --tests
+```
+
+Las huellas se guardan fuera del repositorio. La misma consulta sirve contra el proyecto remoto (§4.1); las diferencias esperadas frente al arnés (firmas con `geography`, `geometry` o `vector` y privilegios que Supabase concede por su cuenta) están en el README.
 
 ## 3. Flujo de un cambio de esquema
 
@@ -64,7 +107,7 @@ En Linux/macOS: `PYTHON=.venv/bin/python PGPASSWORD=<contraseña> bash infra/pg-
 
 Solo la persona designada, una a la vez, y únicamente sobre el proyecto del reto.
 
-El proyecto `qtpillo-development` ya está instalado: consultar [verificación del 2026-09-10](VERIFICACION-SUPABASE-2026-09-10.md). No recrearlo ni volver a sembrarlo. Los siguientes comandos también sirven para futuras migraciones, comprobando primero el historial.
+El proyecto `qtpillo-development` ya está instalado con las 51 migraciones: la instalación inicial está en [verificación del 2026-09-10](VERIFICACION-SUPABASE-2026-09-10.md) y la evidencia de los push posteriores, con sus comandos y resultados, en [verificacion-base.md](verificacion-base.md). No recrearlo ni volver a sembrarlo. Los siguientes comandos también sirven para futuras migraciones, comprobando primero el historial.
 
 ```bash
 supabase login
@@ -83,15 +126,42 @@ Pasos operativos que no viajan en migraciones:
 | paso | cómo | por qué |
 |---|---|---|
 | Secretos en Vault | `select vault.create_secret('<service_role_key>', 'service_role_key'); select vault.create_secret('<url>', 'supabase_url');` | `ejecutar_retencion()` los lee para borrar objetos vía `pg_net`; ninguna migración contiene una credencial |
-| Contraseñas de servicios | `alter role qtpillo_worker password '<nueva>';` y `alter role qtpillo_api password '<otra>';` | el lote 25 anula contraseñas preexistentes; provisionar valores distintos y seguros DESPUÉS de aplicar migraciones |
-| Clave Ed25519 | generar el par fuera del repo; insertar solo la pública en `claves_firma`; la privada en `QTPILLO_FIRMA_PRIVADA_PATH` | rotar = insertar otra fila |
-| Comprobar `bypassrls` | `select rolname, rolbypassrls from pg_roles where rolname in ('postgres','qtpillo_worker');` | el worker debe salir `false` |
+| Contraseñas de servicios | `qtpillo_api` y `qtpillo_simulador`: `python -m uv run --frozen python infra/supabase-remoto/provisionar_credencial.py --rol <rol> --salida <archivo .env fuera del repo>` (primero con `--dry-run`), según [`infra/supabase-remoto/README.md`](../infra/supabase-remoto/README.md): genera la contraseña en el cliente, envía solo el verificador SCRAM-SHA-256, escribe la URL en el archivo indicado, verifica la conexión como el rol y en pantalla deja solo rol, `verificado` y la huella SHA-256 de la URL. `qtpillo_worker` se provisiona aparte, con `alter role qtpillo_worker password '<nueva>';` por `psql`, y no se rota desde esa herramienta | el lote 25 anula las de `qtpillo_worker` y `qtpillo_api`, y el lote 42 la de `qtpillo_simulador` cada vez que se aplica; provisionar valores distintos y seguros DESPUÉS de aplicar migraciones (y otra vez tras un `db reset` local); la herramienta exige `--rotar` para reemplazar una contraseña viva |
+| Clave Ed25519 | `services/api/src/qtpillo_api/herramientas/claves.py generar --salida <ruta fuera del repo>/firma.pem`, `publica --privada <ruta>` y `registrar --privada <ruta> --nombre <kid>` con `QTPILLO_ADMIN_EMAIL`/`QTPILLO_ADMIN_PASSWORD` en el entorno (§7.3); registra solo la pública en `claves_firma` por `registrar_clave_firma()`; la privada queda en `QTPILLO_FIRMA_PRIVADA_PATH` | rotar = registrar otra clave, que cierra la anterior; nada se borra |
+| Comprobar `bypassrls` | `select rolname, rolbypassrls from pg_roles where rolname in ('postgres','qtpillo_worker','qtpillo_api','qtpillo_simulador');` | los tres roles de conexión deben salir `false` |
 
 `db push` no aplica `seed.sql`, y así debe ser: los catálogos normativos y el perfil de ejecución son migraciones de datos; el seed es solo demostración.
 
 En Supabase alojado, `postgres` no es superusuario ni propietario de `storage.objects`: no intentar cambiar metadatos de esa tabla administrada. Las pruebas que usan roles de servicio preparan membresía y acceso a pgTAP dentro de su propia transacción y los revierten al terminar. Si falta Docker para `supabase test db --linked`, el informe de verificación describe la ejecución equivalente mediante `psql` sobre extensiones reales.
 
 Las funciones nuevas requieren GRANT explícito: desde el lote 31 se revoca EXECUTE predeterminado global y por esquema para `PUBLIC`, `anon` y `authenticated`. Mantener ese cierre y acompañar cada RPC nuevo con su prueba de acceso permitido y denegado.
+
+### 4.1 Orden remoto, huella y pgTAP del proyecto
+
+Cuando el remoto no tiene versiones anteriores a la última que aplicó, `supabase db push` exige `--include-all` y las aplica después de las que ya tiene (DA-01). Antes del push:
+
+1. `supabase migration list` y, con su salida, `HARNESS_REMOTO_ULTIMA` y `HARNESS_REMOTO_OMITIDAS` (§2.1).
+2. Arnés con pruebas en los dos órdenes y huellas iguales. Una diferencia significa que un lote de marca anterior deja un permiso u objeto que un lote posterior ya había fijado: se corrige con una migración que fije el estado en ambos órdenes y que viaja en el mismo push (DA-02).
+3. `supabase db push --dry-run --include-all` y leer la lista de versiones; si no es la esperada, no empujar.
+
+Después del push:
+
+| comprobación | cómo |
+|---|---|
+| Historial | `supabase migration list`: local y remoto coinciden |
+| Huella | `psql -X -w -v ON_ERROR_STOP=1 -d "<conexión>" -f infra/pg-harness/huella_catalogo.sql > <tmp>/huella_remoto.txt` y `diff` contra la huella del arnés en orden remoto; la consulta abre una transacción de solo lectura y no imprime secretos |
+| pgTAP | `scripts/pgtap_remoto.sh` (tabla siguiente) |
+| Advisors | seguridad y rendimiento sin errores; las advertencias por funciones SECURITY DEFINER se justifican en [verificacion-base.md](verificacion-base.md) |
+
+`scripts/pgtap_remoto.sh` (Git Bash) corre `supabase/tests/*.sql`, o los archivos que se le pasen, contra el proyecto del reto con las extensiones reales (PostGIS, pgvector, `pg_jsonschema`), sin stubs:
+
+| aspecto | comportamiento |
+|---|---|
+| Proyecto | solo acepta el `project_ref` del reto, fijado en el script (`REF_PERMITIDO`); con otro ref se detiene |
+| Credencial | `SUPABASE_POOL` de `.env.supabase-deploy.local` o, si falta, `SUPABASE_DB_URL` de `.env.supabase-runtime.local` (archivos locales ignorados por git); exige usuario `postgres` del proyecto, host de Supabase y `sslmode` `require`, `verify-ca` o `verify-full`. La contraseña solo pasa al entorno de `psql`: nunca a argumentos ni a pantalla |
+| `--comprobar` | valida la credencial y el ref sin conectar |
+| Ejecución | `psql -X -w -v ON_ERROR_STOP=1 -A -t` por archivo; tras su primer `begin;` añade `create extension if not exists pgtap with schema extensions`, `search_path` y `statement_timeout = '60s'`; cada archivo conserva su transacción y su `rollback` |
+| Resultado | valida la salida con `infra/pg-harness/tap_check.py` (Python de `PYTHON`), imprime `ok` y `not ok` por archivo y el total, y termina con error si algún archivo falla |
 
 ## 5. Si algo falla
 
@@ -103,5 +173,181 @@ Las funciones nuevas requieren GRANT explícito: desde el lote 31 se revoca EXEC
 | Un test pgTAP falla | es información | leer la aserción: cada una dice qué garantía protege |
 | `db push` reporta divergencia | alguien empujó antes | parar; reconciliar con `migration list` |
 | `permission denied for function app_rol` | un `revoke all on all functions` posterior borró un grant | re-conceder en el lote de grants (patrón del lote 14) |
+| `limite_ingesta: se alcanzo el maximo de reportes …` en una prueba | el trigger del lote 38 cuenta los reportes del autor o de la huella en la ventana de la configuración `limites_ingesta` vigente | al inicio del archivo pgTAP, como `postgres`, cerrar la versión vigente e insertar una de prueba (`ventana_minutos` 1, máximos 1000); el `rollback` la revierte. Fuera de pruebas, `publicar_configuracion('limites_ingesta', …)` |
+| `diff` de huellas no vacío entre `estandar` y `remoto` | un lote de marca anterior cambia un permiso u objeto que otro posterior ya fijó | migración que fije el estado en ambos órdenes, en el mismo push (DA-02); repetir §2.1 |
+| `SUPABASE_PROJECT_REF no es …: se detiene.` en `pgtap_remoto.sh` | la credencial local es de otro proyecto | no forzar: corregir el archivo `.env` local con la credencial del proyecto del reto |
 
 Prohibido siempre: editar una migración aplicada; DDL/DML por el SQL Editor sobre el remoto; `db push --include-seed`; aplicar a un proyecto que no sea el del reto; poner una credencial en una migración.
+
+## 6. Aplicación web (`apps/web`)
+
+Normativa en [`arquitectura/web.md`](arquitectura/web.md); tabla completa de comandos en [`apps/web/README.md`](../apps/web/README.md).
+
+### 6.1 Requisitos
+
+| requisito | comprobación |
+|---|---|
+| Node `^22.22.3 \|\| ^24.15.0 \|\| >=26` | `node -v`. En Windows con Node 20 por defecto, anteponer `%LOCALAPPDATA%\nvm\v22.23.2` al PATH de la sesión o `nvm use 22.23.2`; no cambiar el Node por defecto |
+| pnpm 10.29.3 | `pnpm -v`; el shim puede imprimir «Unsupported engine» si corre con Node 20: es inofensivo |
+| Chromium de Playwright (solo e2e) | `pnpm --filter web exec playwright install chromium` |
+
+### 6.2 Entorno
+
+```bash
+pnpm install                                  # raíz; el postinstall de web genera src/environments/environment*.ts
+cp apps/web/.env.example apps/web/.env        # completar solo valores públicos
+pnpm --filter web entorno                     # regenera los environments tras editar .env
+```
+
+| variable | valor |
+|---|---|
+| `PUBLIC_SUPABASE_URL` | `https://<ref>.supabase.co`; vacío = la app arranca sin datos |
+| `PUBLIC_SUPABASE_ANON_KEY` | clave anon/publishable del mismo proyecto |
+| `PUBLIC_INGESTA_ADAPTADOR` | `rpc` (por defecto) o `api` |
+| `PUBLIC_API_URL` | vacía, `https://…` con su origen en `connect-src` de `apps/web/src/index.html`, o `http://localhost:8000` / `http://127.0.0.1:8000` para la API local; obligatoria con `PUBLIC_INGESTA_ADAPTADOR=api`. La API local solo vale en desarrollo (`ng serve`, `ng test`, `build --configuration development`): entra por el índice generado `src/index.desarrollo.html` y un build de producción (`check`, `build`) con ella termina con exit 1 |
+| `PUBLIC_DECISION_ADAPTADOR` | vacío (por defecto): `api` cuando hay `PUBLIC_API_URL` y, sin ella, `insert` con aviso (tras la migración 50 ese camino solo produce `DEC-SOLO-API`); `api` explícito exige `PUBLIC_API_URL` (si falta, exit 1); `insert` explícito solo para diagnóstico |
+| `PUBLIC_CAPTCHA_PROVEEDOR` | vacío (por defecto, sin CAPTCHA) o `turnstile` |
+| `PUBLIC_CAPTCHA_SITE_KEY` | vacío o clave **pública** del sitio de Turnstile; va siempre junto con el proveedor |
+| `PUBLIC_POLLING_MS` | sondeo de respaldo en milisegundos (≥ 1000) |
+
+Las variables del proceso prevalecen sobre `apps/web/.env` (aunque estén vacías), igual en `generar-environment.mjs` y `servir-dist.mjs`. La guarda (`scripts/generar-environment.mjs`) termina con exit 1 ante nombres de secreto, `PUBLIC_SUPABASE_URL` sin `https://`, una `PUBLIC_SUPABASE_ANON_KEY` que no sea pública (el payload del JWT debe declarar `role = anon`, o la clave empezar por `sb_publishable_`; se rechazan `sb_secret_` y cualquier otro rol), una `PUBLIC_API_URL` que incumple la regla anterior (si falta el origen en `connect-src`, el mensaje indica cuál añadir), `http://` o `unsafe-eval` en `src/index.html`, o proveedor y clave de CAPTCHA que no van juntos o no coinciden con la CSP. Contra Supabase local, `supabase/config.toml` habilita los inicios de sesión anónimos, usa `http://localhost:4200` como URL del sitio y redirección de Auth y define las plantillas de correo (§1.1).
+
+**Decidir desde la web local.** Ninguna sesión tiene INSERT sobre `decisiones` (lote 50): las decisiones humanas solo entran por la API de custodia. Para aprobar, rechazar, devolver o marcar un duplicado desde `ng serve` hay que arrancar la API en `:8000` (§7) y fijar `PUBLIC_API_URL=http://localhost:8000` en `apps/web/.env`, regenerar el entorno y reiniciar `ng serve`, que lee el índice de desarrollo al arrancar. Sin API, la web muestra `DEC-SOLO-API`. Antes de `check` o `build` de producción, dejar `PUBLIC_API_URL` vacía o con `https://`.
+
+#### CAPTCHA (acción del usuario)
+
+La web integra Cloudflare Turnstile por un puerto y, sin clave, no carga ningún script ni widget ([arquitectura/web.md](arquitectura/web.md) §10, [decisiones.md](arquitectura/decisiones.md) DA-19). Activarlo en `qtpillo-development` lo hace la persona responsable del proyecto:
+
+1. Crear el sitio en Cloudflare Turnstile para el origen de la web y guardar la clave secreta solo en Supabase: Dashboard → Authentication → Attack Protection → CAPTCHA → Turnstile.
+2. En `apps/web/.env`: `PUBLIC_CAPTCHA_PROVEEDOR=turnstile` y `PUBLIC_CAPTCHA_SITE_KEY=<clave pública del sitio>`.
+3. Añadir `https://challenges.cloudflare.com` a `script-src` y `frame-src` de la meta CSP de `apps/web/src/index.html` y de las cabeceras del hosting (§6.6). Sin clave, ese origen no debe estar: la guarda lo comprueba en los dos sentidos.
+4. `pnpm --filter web entorno` y comprobar `/reportar`, `/entrar` y `/mi-cuenta`. Para probar sin tráfico real, Turnstile publica claves de prueba que siempre pasan.
+
+En local, el equivalente es `[auth.captcha]` de `supabase/config.toml`, hoy comentado.
+
+#### Correo de Auth en el proyecto remoto
+
+`qtpillo-development` tiene aplicados `site_url`, `uri_allow_list` y `mailer_otp_length = 6`, pero no las plantillas ni los asuntos: el plan gratuito con el proveedor de correo por defecto rechaza publicarlos. Los correos remotos salen con la plantilla por defecto de Supabase, en inglés y **solo con el enlace mágico, sin el código de 6 dígitos**. La cuenta ciudadana (`/mi-cuenta`) funciona con el enlace; el formulario de código se prueba en local, donde `supabase/config.toml` y `supabase/templates/` incluyen el código, o con Auth interceptado en `e2e/cuenta.spec.ts`. Con un SMTP propio se pueden publicar las plantillas en el remoto ([HANDOVER.md](HANDOVER.md) §4, fila DA-18). El SMTP integrado de Supabase tiene cuota baja y solo entrega al equipo del proyecto.
+
+### 6.3 Arranque y pruebas
+
+```bash
+pnpm --filter web start       # http://localhost:4200
+pnpm --filter web lint
+pnpm --filter web check       # node --test de scripts + contraste + tokens + build de producción + chunks + ngsw + tsc
+pnpm --filter web test        # Vitest
+pnpm --filter web build       # apps/web/dist/web/browser
+pnpm --filter web e2e:produccion   # tras build: dist con cabeceras de hosting, rutas públicas sin sesión
+```
+
+Un solo proceso de compilación a la vez sobre `apps/web`: varias suites de Vitest o builds simultáneos compiten por la caché y los forks. El gate de producción no inicia sesión ni consume la cuota; necesita Chromium de Playwright (§6.1).
+
+### 6.4 e2e contra `qtpillo-development`
+
+1. `apps/web/.env` con la URL y la clave anon de `qtpillo-development`.
+2. `.env.web-e2e.local` en la raíz del monorepo (ignorado por git) con las credenciales de los usuarios de prueba `admin@qtpillo.dev`, `validador@qtpillo.dev` y `ciudadano@qtpillo.dev` ([HANDOVER](HANDOVER.md) §4). Nunca copiarlas a otro archivo ni imprimirlas.
+3. Desde `apps/web`, con Node 22 en el PATH y pocos workers:
+
+   ```bash
+   cd apps/web
+   node scripts/requerir-node.mjs
+   node node_modules/@playwright/test/cli.js test --workers=2 --reporter=list
+   ```
+
+   Playwright usa por defecto la mitad de los núcleos lógicos y la suite completa puede agotar la memoria: correr por grupos pasando los archivos. Los grupos, sus workers, los inicios de sesión que consume cada uno y los specs que necesitan la API local o expedientes designados (`QX_E2E_REPORTE_EN_REVISION`) están en [`apps/web/README.md`](../apps/web/README.md) («e2e contra `qtpillo-development`»). `pnpm --filter web e2e -- --workers=N` no pasa la opción a Playwright.
+
+Máximo 3 corridas por hora (30 inicios de sesión por hora por IP). La captura crea reportes sintéticos en el remoto. Los e2e no corren en CI; el job `web` de `.github/workflows/base.yml` ejecuta `lint`, `check`, `test`, `build` y `e2e:produccion`.
+
+### 6.5 Si algo falla
+
+| síntoma | causa | qué hacer |
+|---|---|---|
+| `apps/web necesita Node ^22.22.3 …` | el `node` del PATH es otro | activar Node 22 en la sesión (§6.1) |
+| `Worker exited unexpectedly` en `ng test` | forks de Vitest que tardan más de 60 s en arrancar bajo carga | no correr suites en paralelo; no subir `maxWorkers` de `vitest-base.config.ts` |
+| Estados vacíos «sin configurar» en la app | `apps/web/.env` ausente o vacío | completar las variables y `pnpm --filter web entorno` |
+| `/mis-reportes` indica «Actualización periódica» | Realtime no se suscribió | comprobar que `PUBLIC_SUPABASE_URL` apunta al proyecto del reto y que `select * from pg_publication_tables where pubname = 'supabase_realtime'` lista `public.reportes`; el sondeo mantiene el estado mientras tanto |
+| e2e omitidos | falta `.env.web-e2e.local` o no hay expedientes en revisión | leer el motivo del `skip` en la salida |
+| Inicios de sesión rechazados en e2e | cuota de inicios de sesión | esperar una hora |
+| Chromium «Target crashed» o workers que terminan con código 3221225794 en e2e | demasiados workers de Playwright para la memoria disponible | limitar `--workers` y correr por grupos (§6.4) |
+| `generar-environment: …` | variable inválida | corregir `apps/web/.env` según el mensaje |
+| La decisión falla con `DEC-SOLO-API` | la web no tiene API: sin `PUBLIC_API_URL` las decisiones caen en `insert` y la base no concede INSERT sobre `decisiones` a las sesiones | arrancar la API (§7), fijar `PUBLIC_API_URL`, regenerar el entorno y reiniciar `ng serve` (§6.2) |
+| La web ve la API local como caída en un e2e headless | Chromium (Local Network Access) deniega el `fetch` a una dirección loopback | conceder el permiso `local-network-access`, como hace `e2e/api-local.spec.ts` |
+| Con clave de CAPTCHA, el widget no aparece o la consola muestra una violación de CSP | falta `https://challenges.cloudflare.com` en `script-src` o `frame-src` | añadirlo en la meta y en las cabeceras del hosting (§6.2, «CAPTCHA») |
+| `servir-dist: falta dist/web/browser/index.html` | `e2e:produccion` sin build previo | `pnpm --filter web build` y repetir |
+| Estilos sin aplicar en producción y «Executing inline event handler violates … Content Security Policy» | el build volvió a inlinear CSS crítico | `optimization.styles.inlineCritical: false` en `angular.json` ([web.md](arquitectura/web.md) §10); nunca `'unsafe-inline'` en `script-src` |
+
+### 6.6 Despliegue: cabeceras HTTP
+
+`dist/web/browser` es estático: sirve cualquier hosting con HTTPS y fallback SPA a `index.html`. El hosting envía las cabeceras de [web.md](arquitectura/web.md) §10 (fuente: `apps/web/scripts/cabeceras-hosting.mjs`) con el `<ref>` del proyecto:
+
+```http
+Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' blob: data: https://<ref>.supabase.co; connect-src 'self' https://<ref>.supabase.co wss://<ref>.supabase.co; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+Strict-Transport-Security: max-age=63072000; includeSubDomains
+X-Content-Type-Options: nosniff
+Referrer-Policy: no-referrer
+Permissions-Policy: camera=(self), geolocation=(self), microphone=(), payment=(), usb=()
+```
+
+Tras desplegar: `curl -sI https://<host>/ | grep -Ei "content-security|strict-transport|x-content|referrer|permissions"`. Con el adaptador `api`, el origen de `PUBLIC_API_URL` se añade a `connect-src` en la meta y en la cabecera.
+
+## 7. API de custodia y simulador en local (`services/api`, `services/simulador`)
+
+Normativa, rutas y variables completas en [`services/api/README.md`](../services/api/README.md) y [`services/simulador/README.md`](../services/simulador/README.md); reglas para agentes en [desarrollo.md](desarrollo.md). Los dos servicios corren con el Python del workspace (`python -m uv sync --frozen --all-packages --all-extras`, §0) y hablan con la base como roles propios, nunca con `service_role` en SQL.
+
+### 7.1 Variables
+
+La plantilla es `.env.example` en la raíz. Las variables de la API viven en `.env.api.local` (raíz, ignorado por git como todo `.env.*`) y las de conexión a la base de los roles de servicio en `.env.supabase-runtime.local`; se cargan en el entorno del proceso sin imprimirlas (Git Bash: `set -a; . ./.env.api.local; set +a`). Ningún valor entra en Git, en `docs/` ni en una migración.
+
+| variable | quién la usa | valor |
+|---|---|---|
+| `SUPABASE_URL`, `SUPABASE_ANON_KEY` | API (PostgREST, Storage y JWKS con el JWT del usuario), simulador (`reservar`, `--derivadas`) | proyecto del reto o `supabase start` |
+| `SUPABASE_SERVICE_ROLE_KEY` | API solo para `POST /storage/v1/object/sign` tras `registrar_acceso_evidencia()`; simulador solo con `--derivadas` | nunca en SQL ni en la web |
+| `SUPABASE_API_DB_URL` | API como `qtpillo_api` (pooler de sesión, usuario `qtpillo_api.<ref>`) | la escribe `provisionar_credencial.py` (§4) |
+| `QTPILLO_SIMULADOR_DB_URL` | simulador como `qtpillo_simulador`; otro `current_user` termina con código 2 | la escribe `provisionar_credencial.py` (§4) |
+| `QTPILLO_API_RECIBO_CLAVE` | HMAC de los recibos de originales | base64 de 32 bytes aleatorios; rotarla invalida los recibos vivos |
+| `QTPILLO_FIRMA_PRIVADA_PATH` | clave privada Ed25519 de la API (PEM PKCS#8), fuera del repositorio | sin ella la API arranca y las decisiones quedan `firma.estado = pendiente` |
+| `OTS_CALENDARS` | calendarios OpenTimestamps | vacío = sin red y `sello.estado = no_solicitado` |
+| `QTPILLO_SUPABASE_REFS_PERMITIDOS` | guarda de ambos servicios | por defecto el ref del reto; `SUPABASE_URL` y las URL de base deben apuntar a un ref de la lista o a loopback |
+| `QTPILLO_ADMIN_EMAIL`, `QTPILLO_ADMIN_PASSWORD` | solo `claves.py registrar` y `simular.py reservar` | sesión de una persona administradora; nunca por argumento ni impresas |
+
+### 7.2 Arranque de la API
+
+```bash
+python -m uv run --frozen uvicorn --app-dir services/api/src qtpillo_api.composicion:crear_app_desde_entorno --factory --host 127.0.0.1 --port 8000
+curl http://127.0.0.1:8000/v1/salud        # {estado, version}
+```
+
+La configuración falla al arrancar si falta una variable obligatoria o si una URL apunta fuera de la guarda; su `repr` no muestra secretos. El contrato es `packages/contracts/openapi/qtpillo-api.yaml`, exportado por FastAPI y comparado en `pnpm verify` (`exportar_openapi.py --check`). Con la web, `PUBLIC_INGESTA_ADAPTADOR=api` y `PUBLIC_API_URL=http://127.0.0.1:8000` (§6.2). Las decisiones llegan a la base por `registrar_decision_api()` como `qtpillo_api` con los claims verificados del JWT ([modelo-datos.md](arquitectura/modelo-datos.md) §7.2).
+
+### 7.3 Clave de firma
+
+El par Ed25519 se genera fuera del repositorio y solo la clave pública se registra en `claves_firma`:
+
+```bash
+python -m uv run --frozen python services/api/src/qtpillo_api/herramientas/claves.py generar --salida <ruta fuera del repo>/firma.pem
+python -m uv run --frozen python services/api/src/qtpillo_api/herramientas/claves.py publica --privada <ruta>/firma.pem
+python -m uv run --frozen python services/api/src/qtpillo_api/herramientas/claves.py registrar --privada <ruta>/firma.pem --nombre <kid>   # con QTPILLO_ADMIN_EMAIL/QTPILLO_ADMIN_PASSWORD en el entorno
+```
+
+`registrar` llama a `registrar_clave_firma()` con la sesión de administración y devuelve el id y la huella (SHA-256 de la clave pública), que es lo único que se documenta; luego `QTPILLO_FIRMA_PRIVADA_PATH` apunta al PEM. La API localiza la fila vigente por la huella. La clave registrada en `qtpillo-development` está en [HANDOVER.md](HANDOVER.md) §8.
+
+### 7.4 Simulador
+
+```bash
+python -m uv run --frozen python services/simulador/simular.py reservar (--analisis-id UUID ... | --autor-id UUID) [--max-corridas N] [--dry-run]
+python -m uv run --frozen python services/simulador/simular.py corridas [--max-corridas N] [--escenario revisar|aceptar|descartar] [--derivadas] [--semilla N] [--dry-run]
+python -m uv run --frozen python services/simulador/simular.py evaluacion generar --particion test --fecha <ISO 8601> --semilla N > corrida.json
+python -m uv run --frozen python services/simulador/simular.py evaluacion registrar --archivo corrida.json
+```
+
+`reservar` retira corridas pendientes del worker de otra persona (`tomar_analisis()` deja de verlas): filtros explícitos, `--max-corridas` y aviso previo. `numero_expediente` sale `null` en la salida de `corridas` cuando la política `reportes_select_simulador` (solo corridas `en_proceso`) ya no deja leer el reporte tras el cierre; es el comportamiento esperado. Códigos de salida `0`, `1` y `2`.
+
+### 7.5 Pruebas
+
+| gate | comando | qué acredita |
+|---|---|---|
+| Unitarias, dentro de `pnpm verify` | `python -m uv run --frozen python -m pytest --import-mode=importlib -m "not integracion" packages/dominio/tests services/api/tests services/simulador/tests infra/supabase-remoto/tests -q` | dominio, API, simulador y herramienta de credenciales sin red ni base |
+| Simulador contra el arnés | `PGPASSWORD=<local> bash infra/pg-harness/run.sh --keep` y después, con `QTPILLO_TEST_PG_URL` apuntando a la base `qtpillo_harness` del PostgreSQL local (usuario `postgres`, puerto 5432, contraseña local; la forma exacta está en `services/simulador/README.md`), `python -m uv run --frozen python -m pytest services/simulador/tests/test_integracion_arnes.py -q -m integracion` | corrida `simulado` completada, reporte `en_revision` con número, `verificar_cadena()` íntegra, rol sin EXECUTE sobre `tomar_analisis` |
+| Humo de la API contra el proyecto del reto | API arrancada con `.env.api.local` y `QTPILLO_API_TEST_INTEGRACION=1 python -m uv run --frozen python -m pytest services/api/tests/test_integracion_remota.py -q` | lo que las pruebas sin red no acreditan (§ Verificar en Supabase de [desarrollo.md](desarrollo.md)); necesita expedientes en revisión |
+
+`--import-mode=importlib` es obligatorio: las suites comparten nombres de módulos de prueba y `conftest.py`, y el modo por defecto de pytest los confunde.

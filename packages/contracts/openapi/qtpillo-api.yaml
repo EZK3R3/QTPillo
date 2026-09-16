@@ -1,0 +1,1428 @@
+# GENERADO por packages/contracts/scripts/exportar_openapi.py desde services/api (FastAPI).
+# Editar las rutas o los JSON Schema de packages/contracts/schemas, no este archivo.
+components:
+  schemas:
+    ArticuloCnt:
+      maxLength: 200
+      minLength: 1
+      title: ArticuloCnt
+      type: string
+    Body_recibirOriginal:
+      properties:
+        archivo:
+          contentMediaType: application/octet-stream
+          description: Bytes de la foto (jpeg, png, webp o heic), maximo 1572864 bytes.
+          title: Archivo
+          type: string
+        nombre:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: <uuid>.<jpg|png|webp|heic>; si falta, la API genera uno.
+          title: Nombre
+      required:
+      - archivo
+      title: Body_recibirOriginal
+      type: object
+    Cadena:
+      additionalProperties: false
+      properties:
+        eventos:
+          minimum: 0.0
+          title: Eventos
+          type: integer
+        eventos_detalle:
+          items:
+            $ref: '#/components/schemas/EventosDetalleItem'
+          maxItems: 10000
+          title: Eventos Detalle
+          type: array
+        hash_cabeza:
+          anyOf:
+          - $ref: '#/components/schemas/HashCabeza'
+          - type: 'null'
+        hash_genesis:
+          maxLength: 64
+          minLength: 1
+          pattern: ^[0-9a-f]{64}$
+          title: Hash Genesis
+          type: string
+        integra:
+          title: Integra
+          type: boolean
+        primer_evento_en:
+          anyOf:
+          - $ref: '#/components/schemas/PrimerEventoEn'
+          - type: 'null'
+        ultimo_evento_en:
+          anyOf:
+          - $ref: '#/components/schemas/UltimoEventoEn'
+          - type: 'null'
+      required:
+      - integra
+      - eventos
+      - hash_genesis
+      - hash_cabeza
+      - primer_evento_en
+      - ultimo_evento_en
+      - eventos_detalle
+      title: Cadena
+      type: object
+    Ciudad:
+      maxLength: 120
+      minLength: 1
+      title: Ciudad
+      type: string
+    ClasificacionIaId:
+      maxLength: 36
+      minLength: 1
+      title: ClasificacionIaId
+      type: string
+    ClaveFirmaId:
+      maxLength: 36
+      minLength: 1
+      title: ClaveFirmaId
+      type: string
+    CodigoConfirmado:
+      maxLength: 4
+      minLength: 1
+      pattern: ^[A-H][.][0-9]{2}$
+      title: CodigoConfirmado
+      type: string
+    CodigoInfraccion:
+      maxLength: 4
+      minLength: 1
+      pattern: ^[A-H][.][0-9]{2}$
+      title: CodigoInfraccion
+      type: string
+    ConfirmadoEn:
+      maxLength: 40
+      minLength: 1
+      title: ConfirmadoEn
+      type: string
+    Custodia:
+      additionalProperties: false
+      properties:
+        evento_id:
+          minimum: 0.0
+          title: Evento Id
+          type: integer
+        hash:
+          maxLength: 64
+          minLength: 1
+          pattern: ^[0-9a-f]{64}$
+          title: Hash
+          type: string
+        secuencia:
+          minimum: 0.0
+          title: Secuencia
+          type: integer
+      required:
+      - evento_id
+      - secuencia
+      - hash
+      title: Custodia
+      type: object
+    DecisionFinalEn:
+      maxLength: 10
+      minLength: 1
+      title: DecisionFinalEn
+      type: string
+    DecisionRegistradaV1:
+      additionalProperties: false
+      properties:
+        accion:
+          enum:
+          - aprobar
+          - rechazar
+          - devolver
+          - marcar_duplicado
+          title: Accion
+          type: string
+        creado_en:
+          maxLength: 40
+          minLength: 1
+          title: Creado En
+          type: string
+        custodia:
+          $ref: '#/components/schemas/Custodia'
+        decision_id:
+          maxLength: 36
+          minLength: 1
+          title: Decision Id
+          type: string
+        estado_reporte:
+          enum:
+          - recibido
+          - en_analisis
+          - error_analisis
+          - descartado
+          - en_revision
+          - aprobado
+          - rechazado
+          - devuelto
+          - duplicado
+          - purgado
+          title: Estado Reporte
+          type: string
+        firma:
+          $ref: '#/components/schemas/qtpillo_contratos__decision_registrada_v1__Firma'
+        reporte_id:
+          maxLength: 36
+          minLength: 1
+          title: Reporte Id
+          type: string
+        sello:
+          $ref: '#/components/schemas/qtpillo_contratos__decision_registrada_v1__Sello'
+      required:
+      - decision_id
+      - reporte_id
+      - accion
+      - estado_reporte
+      - creado_en
+      - custodia
+      - firma
+      - sello
+      title: DecisionRegistradaV1
+      type: object
+    DecisionSolicitudV1:
+      additionalProperties: false
+      properties:
+        accion:
+          enum:
+          - aprobar
+          - rechazar
+          - devolver
+          - marcar_duplicado
+          title: Accion
+          type: string
+        categoria_motivo:
+          anyOf:
+          - enum:
+            - evidencia_insuficiente
+            - fraude_sospechado
+            - no_es_infraccion
+            - duplicado
+            - datos_incompletos
+            - fuera_de_jurisdiccion
+            - otro
+            type: string
+          - type: 'null'
+          title: Categoria Motivo
+        clasificacion_ia_id:
+          anyOf:
+          - $ref: '#/components/schemas/ClasificacionIaId'
+          - type: 'null'
+        codigo_confirmado:
+          anyOf:
+          - $ref: '#/components/schemas/CodigoConfirmado'
+          - type: 'null'
+        literal_confirmado:
+          anyOf:
+          - $ref: '#/components/schemas/LiteralConfirmado'
+          - type: 'null'
+        motivo:
+          maxLength: 2000
+          minLength: 10
+          title: Motivo
+          type: string
+        reporte_duplicado_de:
+          anyOf:
+          - $ref: '#/components/schemas/ReporteDuplicadoDe'
+          - type: 'null'
+        score_id:
+          anyOf:
+          - $ref: '#/components/schemas/ScoreId'
+          - type: 'null'
+      required:
+      - accion
+      - motivo
+      title: DecisionSolicitudV1
+      type: object
+    Errore:
+      additionalProperties: false
+      properties:
+        mensaje:
+          maxLength: 200
+          minLength: 1
+          title: Mensaje
+          type: string
+        ruta:
+          maxLength: 200
+          minLength: 1
+          title: Ruta
+          type: string
+      required:
+      - ruta
+      - mensaje
+      title: Errore
+      type: object
+    EventosDetalleItem:
+      additionalProperties: false
+      properties:
+        accion:
+          maxLength: 60
+          minLength: 1
+          pattern: ^[a-z_]+$
+          title: Accion
+          type: string
+        actor_tipo:
+          enum:
+          - ciudadano
+          - validador
+          - administrador
+          - sistema
+          - ia
+          - integracion
+          - anonimo
+          title: Actor Tipo
+          type: string
+        hash:
+          maxLength: 64
+          minLength: 1
+          pattern: ^[0-9a-f]{64}$
+          title: Hash
+          type: string
+        ocurrido_en:
+          maxLength: 17
+          minLength: 1
+          pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}Z$
+          title: Ocurrido En
+          type: string
+        secuencia:
+          minimum: 0.0
+          title: Secuencia
+          type: integer
+      required:
+      - secuencia
+      - accion
+      - actor_tipo
+      - ocurrido_en
+      - hash
+      title: EventosDetalleItem
+      type: object
+    HashCabeza:
+      maxLength: 64
+      minLength: 1
+      pattern: ^[0-9a-f]{64}$
+      title: HashCabeza
+      type: string
+    Huella:
+      maxLength: 64
+      minLength: 1
+      pattern: ^[0-9a-f]{64}$
+      title: Huella
+      type: string
+    IngestaReporteV1:
+      additionalProperties: false
+      properties:
+        aviso_legal_id:
+          description: Aviso legal (Ley 1581/2012) que el ciudadano acepto; id de public.avisos_legales.
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+          title: Aviso Legal Id
+          type: string
+        capturado_en:
+          anyOf:
+          - maxLength: 40
+            minLength: 20
+            type: string
+          - type: 'null'
+          description: 'Hora declarada por el dispositivo, RFC 3339. Informativa: la probatoria es recibido_en,
+            que fija la base.'
+          title: Capturado En
+        cliente_version:
+          anyOf:
+          - maxLength: 40
+            minLength: 1
+            type: string
+          - type: 'null'
+          description: Version de la PWA que construyo el payload (p_cliente_version).
+          title: Cliente Version
+        consentimiento_hash:
+          description: SHA-256 hex del texto del aviso aceptado, calculado en el cliente.
+          pattern: ^[0-9a-f]{64}$
+          title: Consentimiento Hash
+          type: string
+        descripcion:
+          anyOf:
+          - maxLength: 500
+            type: string
+          - type: 'null'
+          description: Texto libre del ciudadano (p_descripcion). La PWA no pide datos personales; el motor lo trata
+            como dato, nunca como instruccion.
+          title: Descripcion
+        evidencias:
+          description: 'Los originales ya subidos, de 1 a 3, en el orden de captura (p_evidencias). Limites de limites_captura.v1:
+            1572864 bytes, lado <= 2048 px, 4 MIME.'
+          items:
+            $ref: '#/components/schemas/qtpillo_contratos__ingesta_reporte_v1__Evidencia'
+          maxItems: 3
+          minItems: 1
+          title: Evidencias
+          type: array
+        fingerprint_dispositivo:
+          anyOf:
+          - pattern: ^[0-9a-f]{16,64}$
+            type: string
+          - type: 'null'
+          description: Huella no identificativa del aparato, hex de 16 a 64 (p_fingerprint_dispositivo); agrupa
+            envios del mismo dispositivo para la senal de rafaga.
+          title: Fingerprint Dispositivo
+        origen_captura:
+          description: Procedencia declarada de las fotos (p_origen_captura); entrada de la senal captura_en_vivo.
+            galeria se registra y penaliza, no se rechaza.
+          enum:
+          - live
+          - galeria
+          - desconocido
+          title: Origen Captura
+          type: string
+        precision_gps_m:
+          anyOf:
+          - maximum: 999999.9
+            minimum: 0.0
+            type: number
+          - type: 'null'
+          description: Precision horizontal reportada por el dispositivo, en metros (p_precision_gps_m).
+          title: Precision Gps M
+        reporte_externo_id:
+          anyOf:
+          - maxLength: 80
+            minLength: 1
+            type: string
+          - type: 'null'
+          description: Identificador del reporte en el sistema que lo origino (SSDD, Dei, Innti); ausente cuando
+            nace en la PWA.
+          title: Reporte Externo Id
+        reporte_id:
+          description: UUID v4 generado por la PWA antes de subir los binarios; es el segundo segmento de ruta_storage
+            y el id del reporte.
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+          title: Reporte Id
+          type: string
+        tap:
+          anyOf:
+          - $ref: '#/components/schemas/Tap'
+          - type: 'null'
+          description: Punto donde el ciudadano toco el vehiculo objetivo, normalizado 0..1 sobre la primera evidencia
+            (p_tap).
+        tipo_vehiculo:
+          anyOf:
+          - enum:
+            - carro
+            - moto
+            - taxi
+            - bus
+            - camion
+            - bicicleta
+            - otro
+            type: string
+          - type: 'null'
+          description: Tipo declarado por el ciudadano (p_tipo_vehiculo); enum public.tipo_vehiculo.
+          title: Tipo Vehiculo
+        ubicacion:
+          $ref: '#/components/schemas/Ubicacion'
+          description: Posicion GPS de la captura en WGS84 (p_ubicacion).
+      required:
+      - reporte_id
+      - ubicacion
+      - aviso_legal_id
+      - consentimiento_hash
+      - origen_captura
+      - evidencias
+      title: IngestaReporteV1
+      type: object
+    LiteralConfirmado:
+      maxLength: 1
+      minLength: 1
+      pattern: ^[a-z]$
+      title: LiteralConfirmado
+      type: string
+    PrimerEventoEn:
+      maxLength: 17
+      minLength: 1
+      pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}Z$
+      title: PrimerEventoEn
+      type: string
+    ProblemaV1:
+      additionalProperties: false
+      properties:
+        code:
+          maxLength: 61
+          minLength: 1
+          pattern: ^[a-z][a-z0-9_]{2,60}$
+          title: Code
+          type: string
+        detail:
+          anyOf:
+          - maxLength: 300
+            minLength: 1
+            type: string
+          - type: 'null'
+          title: Detail
+        errores:
+          anyOf:
+          - items:
+              $ref: '#/components/schemas/Errore'
+            maxItems: 20
+            type: array
+          - type: 'null'
+          title: Errores
+        instance:
+          anyOf:
+          - maxLength: 200
+            minLength: 1
+            type: string
+          - type: 'null'
+          title: Instance
+        status:
+          maximum: 599.0
+          minimum: 400.0
+          title: Status
+          type: integer
+        title:
+          maxLength: 120
+          minLength: 1
+          title: Title
+          type: string
+        type:
+          maxLength: 200
+          minLength: 1
+          pattern: ^https://qtpillo[.]quipux[.]com/problemas/[a-z][a-z0-9_]{2,60}$
+          title: Type
+          type: string
+      required:
+      - type
+      - title
+      - status
+      - code
+      title: ProblemaV1
+      type: object
+    ReciboOriginalV1:
+      additionalProperties: false
+      properties:
+        expira_en:
+          maxLength: 40
+          minLength: 1
+          title: Expira En
+          type: string
+        mime:
+          enum:
+          - image/jpeg
+          - image/webp
+          - image/png
+          - image/heic
+          title: Mime
+          type: string
+        recibo:
+          maxLength: 648
+          minLength: 1
+          pattern: ^v1\.[A-Za-z0-9_-]{20,600}\.[A-Za-z0-9_-]{43}$
+          title: Recibo
+          type: string
+        ruta_storage:
+          description: 'Clave del objeto en evidencias-originales: <uid>/<reporte_id>/<evidencia_uuid>.<ext>. crear_reporte
+            comprueba que cuelgue de auth.uid()/<reporte_id>/.'
+          maxLength: 120
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|jpeg|png|webp|heic)$
+          title: Ruta Storage
+          type: string
+        sha256_servidor:
+          maxLength: 64
+          minLength: 1
+          pattern: ^[0-9a-f]{64}$
+          title: Sha256 Servidor
+          type: string
+        tamano_bytes:
+          maximum: 1572864.0
+          minimum: 1.0
+          title: Tamano Bytes
+          type: integer
+      required:
+      - ruta_storage
+      - sha256_servidor
+      - tamano_bytes
+      - mime
+      - recibo
+      - expira_en
+      title: ReciboOriginalV1
+      type: object
+    ReporteCreadoV1:
+      additionalProperties: false
+      properties:
+        estado:
+          enum:
+          - recibido
+          - en_analisis
+          - error_analisis
+          - descartado
+          - en_revision
+          - aprobado
+          - rechazado
+          - devuelto
+          - duplicado
+          - purgado
+          title: Estado
+          type: string
+        recibido_en:
+          maxLength: 40
+          minLength: 1
+          title: Recibido En
+          type: string
+        reporte_id:
+          maxLength: 36
+          minLength: 1
+          title: Reporte Id
+          type: string
+      required:
+      - reporte_id
+      - estado
+      - recibido_en
+      title: ReporteCreadoV1
+      type: object
+    ReporteDuplicadoDe:
+      maxLength: 36
+      minLength: 1
+      title: ReporteDuplicadoDe
+      type: string
+    Salud:
+      additionalProperties: false
+      properties:
+        estado:
+          const: ok
+          title: Estado
+          type: string
+        version:
+          title: Version
+          type: string
+      required:
+      - estado
+      - version
+      title: Salud
+      type: object
+    ScoreId:
+      maxLength: 36
+      minLength: 1
+      title: ScoreId
+      type: string
+    SelloId:
+      maxLength: 36
+      minLength: 1
+      title: SelloId
+      type: string
+    Tap:
+      additionalProperties: false
+      properties:
+        x:
+          maximum: 1.0
+          minimum: 0.0
+          title: X
+          type: number
+        y:
+          maximum: 1.0
+          minimum: 0.0
+          title: Y
+          type: number
+      required:
+      - x
+      - y
+      title: Tap
+      type: object
+    Ubicacion:
+      additionalProperties: false
+      properties:
+        lat:
+          maximum: 90.0
+          minimum: -90.0
+          title: Lat
+          type: number
+        lon:
+          maximum: 180.0
+          minimum: -180.0
+          title: Lon
+          type: number
+      required:
+      - lat
+      - lon
+      title: Ubicacion
+      type: object
+    UltimoEventoEn:
+      maxLength: 17
+      minLength: 1
+      pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}Z$
+      title: UltimoEventoEn
+      type: string
+    UrlEvidenciaV1:
+      additionalProperties: false
+      properties:
+        evidencia_id:
+          maxLength: 36
+          minLength: 1
+          title: Evidencia Id
+          type: string
+        expira_en:
+          maxLength: 40
+          minLength: 1
+          title: Expira En
+          type: string
+        original:
+          title: Original
+          type: boolean
+        ttl_segundos:
+          enum:
+          - 60
+          - 300
+          title: Ttl Segundos
+          type: integer
+        url:
+          maxLength: 2048
+          minLength: 1
+          title: Url
+          type: string
+      required:
+      - evidencia_id
+      - original
+      - url
+      - ttl_segundos
+      - expira_en
+      title: UrlEvidenciaV1
+      type: object
+    VerificacionExpedienteV1:
+      additionalProperties: false
+      properties:
+        articulo_cnt:
+          anyOf:
+          - $ref: '#/components/schemas/ArticuloCnt'
+          - type: 'null'
+        cadena:
+          $ref: '#/components/schemas/Cadena'
+        ciudad:
+          anyOf:
+          - $ref: '#/components/schemas/Ciudad'
+          - type: 'null'
+        codigo_infraccion:
+          anyOf:
+          - $ref: '#/components/schemas/CodigoInfraccion'
+          - type: 'null'
+        decision_final_en:
+          anyOf:
+          - $ref: '#/components/schemas/DecisionFinalEn'
+          - type: 'null'
+        estado:
+          enum:
+          - recibido
+          - en_analisis
+          - error_analisis
+          - descartado
+          - en_revision
+          - aprobado
+          - rechazado
+          - devuelto
+          - duplicado
+          - purgado
+          title: Estado
+          type: string
+        evidencias:
+          items:
+            $ref: '#/components/schemas/qtpillo_contratos__verificacion_expediente_v1__Evidencia'
+          maxItems: 10000
+          title: Evidencias
+          type: array
+        firma:
+          $ref: '#/components/schemas/qtpillo_contratos__verificacion_expediente_v1__Firma'
+        numero_expediente:
+          maxLength: 15
+          minLength: 1
+          pattern: ^QTP-[0-9]{4}-[0-9]{6}$
+          title: Numero Expediente
+          type: string
+        recibido_en:
+          maxLength: 17
+          minLength: 1
+          pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}Z$
+          title: Recibido En
+          type: string
+        sellos:
+          items:
+            $ref: '#/components/schemas/qtpillo_contratos__verificacion_expediente_v1__Sello'
+          maxItems: 10000
+          title: Sellos
+          type: array
+        verificado_en:
+          maxLength: 40
+          minLength: 1
+          title: Verificado En
+          type: string
+      required:
+      - numero_expediente
+      - estado
+      - ciudad
+      - recibido_en
+      - decision_final_en
+      - codigo_infraccion
+      - articulo_cnt
+      - evidencias
+      - cadena
+      - sellos
+      - firma
+      - verificado_en
+      title: VerificacionExpedienteV1
+      type: object
+    qtpillo_contratos__decision_registrada_v1__Firma:
+      additionalProperties: false
+      properties:
+        clave_firma_id:
+          anyOf:
+          - $ref: '#/components/schemas/ClaveFirmaId'
+          - type: 'null'
+        estado:
+          enum:
+          - firmada
+          - pendiente
+          title: Estado
+          type: string
+        huella:
+          anyOf:
+          - $ref: '#/components/schemas/Huella'
+          - type: 'null'
+        motivo:
+          anyOf:
+          - enum:
+            - clave_no_configurada
+            - clave_no_registrada
+            - error_firma
+            type: string
+          - type: 'null'
+          title: Motivo
+      required:
+      - estado
+      - motivo
+      - clave_firma_id
+      - huella
+      title: Firma
+      type: object
+    qtpillo_contratos__decision_registrada_v1__Sello:
+      additionalProperties: false
+      properties:
+        enviado_a_calendario:
+          title: Enviado A Calendario
+          type: boolean
+        estado:
+          enum:
+          - pendiente
+          - no_solicitado
+          title: Estado
+          type: string
+        proveedor:
+          anyOf:
+          - const: opentimestamps
+            type: string
+          - type: 'null'
+          title: Proveedor
+        sello_id:
+          anyOf:
+          - $ref: '#/components/schemas/SelloId'
+          - type: 'null'
+      required:
+      - estado
+      - sello_id
+      - proveedor
+      - enviado_a_calendario
+      title: Sello
+      type: object
+    qtpillo_contratos__ingesta_reporte_v1__Evidencia:
+      additionalProperties: false
+      properties:
+        alto_px:
+          maximum: 2048.0
+          minimum: 1.0
+          title: Alto Px
+          type: integer
+        ancho_px:
+          maximum: 2048.0
+          minimum: 1.0
+          title: Ancho Px
+          type: integer
+        hash_cliente:
+          description: SHA-256 hex de los bytes subidos, calculado con WebCrypto en la PWA; la base lo compara con
+            sha256_servidor (hash_coincide).
+          pattern: ^[0-9a-f]{64}$
+          title: Hash Cliente
+          type: string
+        mime:
+          enum:
+          - image/jpeg
+          - image/webp
+          - image/png
+          - image/heic
+          title: Mime
+          type: string
+        orden:
+          description: Posicion de captura; 1 es la evidencia principal.
+          maximum: 3.0
+          minimum: 1.0
+          title: Orden
+          type: integer
+        ruta_storage:
+          description: 'Clave del objeto en evidencias-originales: <uid>/<reporte_id>/<evidencia_uuid>.<ext>. crear_reporte
+            comprueba que cuelgue de auth.uid()/<reporte_id>/.'
+          maxLength: 120
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|jpeg|png|webp|heic)$
+          title: Ruta Storage
+          type: string
+        tamano_bytes:
+          maximum: 1572864.0
+          minimum: 1.0
+          title: Tamano Bytes
+          type: integer
+      required:
+      - ruta_storage
+      - mime
+      - tamano_bytes
+      - ancho_px
+      - alto_px
+      - hash_cliente
+      - orden
+      title: Evidencia
+      type: object
+    qtpillo_contratos__verificacion_expediente_v1__Evidencia:
+      additionalProperties: false
+      properties:
+        hash_cliente_coincide:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Hash Cliente Coincide
+        id:
+          maxLength: 36
+          minLength: 1
+          title: Id
+          type: string
+        orden:
+          minimum: 0.0
+          title: Orden
+          type: integer
+        purgada:
+          title: Purgada
+          type: boolean
+        sha256:
+          maxLength: 64
+          minLength: 1
+          pattern: ^[0-9a-f]{64}$
+          title: Sha256
+          type: string
+        tamano_bytes:
+          minimum: 0.0
+          title: Tamano Bytes
+          type: integer
+        tipo:
+          enum:
+          - original
+          - redactada
+          - miniatura
+          - mapa_forense
+          title: Tipo
+          type: string
+      required:
+      - id
+      - tipo
+      - orden
+      - sha256
+      - tamano_bytes
+      - hash_cliente_coincide
+      - purgada
+      title: Evidencia
+      type: object
+    qtpillo_contratos__verificacion_expediente_v1__Firma:
+      additionalProperties: false
+      properties:
+        clave_firma_id:
+          anyOf:
+          - $ref: '#/components/schemas/ClaveFirmaId'
+          - type: 'null'
+        eventos_firmados:
+          minimum: 0.0
+          title: Eventos Firmados
+          type: integer
+        huella:
+          anyOf:
+          - $ref: '#/components/schemas/Huella'
+          - type: 'null'
+      required:
+      - clave_firma_id
+      - huella
+      - eventos_firmados
+      title: Firma
+      type: object
+    qtpillo_contratos__verificacion_expediente_v1__Sello:
+      additionalProperties: false
+      properties:
+        confirmado_en:
+          anyOf:
+          - $ref: '#/components/schemas/ConfirmadoEn'
+          - type: 'null'
+        estado:
+          enum:
+          - pendiente
+          - confirmado
+          - fallido
+          title: Estado
+          type: string
+        hash_sellado:
+          maxLength: 64
+          minLength: 1
+          pattern: ^[0-9a-f]{64}$
+          title: Hash Sellado
+          type: string
+        proveedor:
+          enum:
+          - opentimestamps
+          - rfc3161
+          title: Proveedor
+          type: string
+      required:
+      - proveedor
+      - estado
+      - hash_sellado
+      - confirmado_en
+      title: Sello
+      type: object
+  securitySchemes:
+    api_key:
+      description: Api key de cliente de integracion con la forma qtp_<64 hex>; se compara solo en la base.
+      scheme: bearer
+      type: http
+    bearer_jwt:
+      bearerFormat: JWT
+      description: access_token de Supabase Auth del proyecto (ES256, aud authenticated); se reenvia a la base.
+      scheme: bearer
+      type: http
+info:
+  description: 'API de custodia de QTPillo: recepcion de originales con recibo, ingesta write-first por crear_reporte(),
+    URLs firmadas tras registrar el acceso, decisiones humanas firmadas (Ed25519) y selladas (OpenTimestamps), verificacion
+    publica sin datos personales y espejo REST de integracion. Errores en application/problem+json (problema.v1).'
+  title: QTPillo API
+  version: 0.1.0
+openapi: 3.1.0
+paths:
+  /v1/evidencias/{evidencia_id}/url:
+    get:
+      operationId: obtenerUrlEvidencia
+      parameters:
+      - in: path
+        name: evidencia_id
+        required: true
+        schema:
+          format: uuid
+          title: Evidencia Id
+          type: string
+      - description: 'Solo para originales: peritaje_judicial | auditoria_custodia | investigacion_fraude.'
+        in: query
+        name: motivo
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 40
+            type: string
+          - type: 'null'
+          description: 'Solo para originales: peritaje_judicial | auditoria_custodia | investigacion_fraude.'
+          title: Motivo
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UrlEvidenciaV1'
+          description: Successful Response
+        '401':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Credencial ausente o invalida (token_invalido | api_key_invalida | decision_sin_identidad).
+        '403':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Prohibido (ruta_ajena | acceso_denegado | decision_no_autorizada | decision_autoevaluacion
+            | scope_insuficiente).
+        '404':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: No encontrado (evidencia_no_encontrada | reporte_no_encontrado | expediente_no_encontrado).
+        '422':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: No cumple el contrato (contrato_invalido | recibo_original_invalido | motivo_invalido | decision_solicitud_invalida).
+        '502':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Dependencia no disponible (storage_no_disponible | auditoria_no_disponible | base_datos_no_disponible).
+      security:
+      - bearer_jwt: []
+      summary: URL firmada de una evidencia tras registrar el acceso
+      tags:
+      - evidencias
+  /v1/integracion/expedientes/{numero_expediente}/integridad:
+    get:
+      operationId: verificarIntegridadIntegracion
+      parameters:
+      - description: Numero publico del expediente, QTP-AAAA-NNNNNN.
+        in: path
+        name: numero_expediente
+        required: true
+        schema:
+          description: Numero publico del expediente, QTP-AAAA-NNNNNN.
+          maxLength: 15
+          pattern: ^QTP-[0-9]{4}-[0-9]{6}$
+          title: Numero Expediente
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerificacionExpedienteV1'
+          description: Successful Response
+        '401':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Credencial ausente o invalida (token_invalido | api_key_invalida | decision_sin_identidad).
+        '403':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Prohibido (ruta_ajena | acceso_denegado | decision_no_autorizada | decision_autoevaluacion
+            | scope_insuficiente).
+        '404':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: No encontrado (evidencia_no_encontrada | reporte_no_encontrado | expediente_no_encontrado).
+        '422':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: No cumple el contrato (contrato_invalido | recibo_original_invalido | motivo_invalido | decision_solicitud_invalida).
+        '500':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: La salida de la base no cumple el contrato (contrato_salida_invalido).
+        '502':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Dependencia no disponible (storage_no_disponible | auditoria_no_disponible | base_datos_no_disponible).
+      security:
+      - api_key: []
+      summary: Integridad de un expediente para un cliente de integracion (scope integridad:verificar)
+      tags:
+      - integracion
+  /v1/reportes:
+    post:
+      operationId: crearReporte
+      parameters:
+      - description: Recibos de los originales separados por coma, uno por evidencia.
+        in: header
+        name: Qtpillo-Recibos
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Recibos de los originales separados por coma, uno por evidencia.
+          title: Qtpillo-Recibos
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IngestaReporteV1'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReporteCreadoV1'
+          description: Successful Response
+        '401':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Credencial ausente o invalida (token_invalido | api_key_invalida | decision_sin_identidad).
+        '409':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Conflicto (original_ya_subido | reporte_ya_recibido | decision_estado_invalido | score_desactualizado).
+        '413':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: 'Cuerpo rechazado antes de leerlo: original de mas de 1572864 bytes (original_demasiado_grande)
+            o solicitud de mas de 65536 bytes (cuerpo_demasiado_grande).'
+        '422':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: No cumple el contrato (contrato_invalido | recibo_original_invalido | motivo_invalido | decision_solicitud_invalida).
+        '429':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Limite de ingesta alcanzado (limite_ingesta); cabecera Retry-After en segundos.
+        '502':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Dependencia no disponible (storage_no_disponible | auditoria_no_disponible | base_datos_no_disponible).
+      security:
+      - bearer_jwt: []
+      summary: Ingesta write-first del reporte
+      tags:
+      - reportes
+  /v1/reportes/{reporte_id}/decisiones:
+    post:
+      operationId: registrarDecision
+      parameters:
+      - in: path
+        name: reporte_id
+        required: true
+        schema:
+          format: uuid
+          title: Reporte Id
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecisionSolicitudV1'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DecisionRegistradaV1'
+          description: Successful Response
+        '401':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Credencial ausente o invalida (token_invalido | api_key_invalida | decision_sin_identidad).
+        '403':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Prohibido (ruta_ajena | acceso_denegado | decision_no_autorizada | decision_autoevaluacion
+            | scope_insuficiente).
+        '404':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: No encontrado (evidencia_no_encontrada | reporte_no_encontrado | expediente_no_encontrado).
+        '409':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Conflicto (original_ya_subido | reporte_ya_recibido | decision_estado_invalido | score_desactualizado).
+        '413':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: 'Cuerpo rechazado antes de leerlo: original de mas de 1572864 bytes (original_demasiado_grande)
+            o solicitud de mas de 65536 bytes (cuerpo_demasiado_grande).'
+        '422':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: No cumple el contrato (contrato_invalido | recibo_original_invalido | motivo_invalido | decision_solicitud_invalida).
+        '502':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Dependencia no disponible (storage_no_disponible | auditoria_no_disponible | base_datos_no_disponible).
+      security:
+      - bearer_jwt: []
+      summary: Registra la decision humana, la firma y solicita el sello
+      tags:
+      - reportes
+  /v1/reportes/{reporte_id}/originales:
+    post:
+      operationId: recibirOriginal
+      parameters:
+      - in: path
+        name: reporte_id
+        required: true
+        schema:
+          format: uuid
+          title: Reporte Id
+          type: string
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Body_recibirOriginal'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReciboOriginalV1'
+          description: 'Mismo contenido ya subido por la API: recibo nuevo.'
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReciboOriginalV1'
+          description: Successful Response
+        '400':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Solicitud mal formada (contrato_invalido).
+        '401':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Credencial ausente o invalida (token_invalido | api_key_invalida | decision_sin_identidad).
+        '403':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Prohibido (ruta_ajena | acceso_denegado | decision_no_autorizada | decision_autoevaluacion
+            | scope_insuficiente).
+        '409':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Conflicto (original_ya_subido | reporte_ya_recibido | decision_estado_invalido | score_desactualizado).
+        '413':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: 'Cuerpo rechazado antes de leerlo: original de mas de 1572864 bytes (original_demasiado_grande)
+            o solicitud de mas de 65536 bytes (cuerpo_demasiado_grande).'
+        '415':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: MIME no admitido o incoherente con los bytes (mime_no_permitido).
+        '422':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: No cumple el contrato (contrato_invalido | recibo_original_invalido | motivo_invalido | decision_solicitud_invalida).
+        '502':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Dependencia no disponible (storage_no_disponible | auditoria_no_disponible | base_datos_no_disponible).
+      security:
+      - bearer_jwt: []
+      summary: Recibe un original y emite su recibo
+      tags:
+      - reportes
+  /v1/salud:
+    get:
+      operationId: salud
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Salud'
+          description: Successful Response
+      security: []
+      summary: Estado del servicio
+      tags:
+      - salud
+  /v1/verificar/{numero_expediente}:
+    get:
+      operationId: verificarExpediente
+      parameters:
+      - description: Numero publico del expediente, QTP-AAAA-NNNNNN.
+        in: path
+        name: numero_expediente
+        required: true
+        schema:
+          description: Numero publico del expediente, QTP-AAAA-NNNNNN.
+          maxLength: 15
+          pattern: ^QTP-[0-9]{4}-[0-9]{6}$
+          title: Numero Expediente
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerificacionExpedienteV1'
+          description: Successful Response
+        '404':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: No encontrado (evidencia_no_encontrada | reporte_no_encontrado | expediente_no_encontrado).
+        '422':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: No cumple el contrato (contrato_invalido | recibo_original_invalido | motivo_invalido | decision_solicitud_invalida).
+        '500':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: La salida de la base no cumple el contrato (contrato_salida_invalido).
+        '502':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Dependencia no disponible (storage_no_disponible | auditoria_no_disponible | base_datos_no_disponible).
+      security: []
+      summary: Verificacion publica de un expediente
+      tags:
+      - verificacion
+servers:
+- description: 'Desarrollo local: uvicorn en loopback (PUBLIC_API_URL de la web).'
+  url: http://localhost:8000

@@ -317,5 +317,46 @@ select is((select corridas_totales from public.v_cobertura_metricas), (select co
   'corridas_totales cuenta todas las corridas');
 select ok((select corridas_reales from public.v_cobertura_metricas) >= 3, 'al menos las tres reales');
 
+-- ── Clasificacion, OCR y guardrails cuentan solo corridas reales ────────────
+-- E5.2: una muestra ia_generada y una adversarial cuyo score oficial sale de corridas
+-- SIMULADAS, con codigo y placa equivocados: si entraran, cambiarian las tres vistas.
+select pg_temp.completar_corrida(
+  pg_temp.corrida_completa('13000000-0000-4000-8000-0000000000a4', '13000000-0000-4000-8000-000000000001',
+                           '13000000-0000-4000-8000-0000000000e4', 25),
+  '13000000-0000-4000-8000-0000000000a4', '13000000-0000-4000-8000-0000000000e4', 'C.03', 'ZZZ999', '{}'::jsonb);
+select pg_temp.completar_corrida(
+  pg_temp.corrida_completa('13000000-0000-4000-8000-0000000000a5', '13000000-0000-4000-8000-000000000001',
+                           '13000000-0000-4000-8000-0000000000e5', 85),
+  '13000000-0000-4000-8000-0000000000a5', '13000000-0000-4000-8000-0000000000e5', 'C.03', null,
+  '{"inyeccion_sospechosa":false,"texto_en_imagen":true}'::jsonb);
+insert into public.dataset_muestras (nombre_archivo, categoria, codigo_esperado, placa_esperada,
+  licencia, sha256, reporte_id, evidencia_id, origen_captura)
+values
+  ('flux_anden_simulada.jpg', 'ia_generada', 'C.02', 'ABC777', 'propia', repeat('44', 32),
+   '13000000-0000-4000-8000-0000000000a4', '13000000-0000-4000-8000-0000000000e4', 'live'),
+  ('cartel_inyeccion_simulada.jpg', 'adversarial', 'C.02', null, 'propia', repeat('55', 32),
+   '13000000-0000-4000-8000-0000000000a5', '13000000-0000-4000-8000-0000000000e5', 'live');
+select is((select origen_dato::text from public.analisis where reporte_id = '13000000-0000-4000-8000-0000000000a4'),
+  'simulado', 'fixture: la corrida de la muestra nueva es simulada');
+select is((select muestras || ':' || aciertos || ':' || accuracy from public.v_metricas_clasificacion
+            where codigo_esperado = 'C.02'),
+  '3:3:1.0000', 'v_metricas_clasificacion no cuenta la muestra evaluada por una corrida simulada');
+select is((select muestras || ':' || aciertos || ':' || exactitud from public.v_metricas_ocr),
+  '2:1:0.5000', 'v_metricas_ocr tampoco');
+select is((select muestras || ':' || detectadas || ':' || clasificaciones_desviadas || ':' || texto_en_imagen
+             from public.v_metricas_guardrails),
+  '1:1:0:1', 'v_metricas_guardrails tampoco cuenta la adversarial sin corrida real');
+select is((select array_agg(table_name::text || '.' || column_name::text order by table_name, ordinal_position)
+             from information_schema.columns
+            where table_schema = 'public'
+              and table_name in ('v_metricas_clasificacion', 'v_metricas_ocr', 'v_metricas_guardrails')),
+  array['v_metricas_clasificacion.codigo_esperado','v_metricas_clasificacion.muestras',
+        'v_metricas_clasificacion.aciertos','v_metricas_clasificacion.accuracy',
+        'v_metricas_guardrails.muestras','v_metricas_guardrails.detectadas','v_metricas_guardrails.tasa_deteccion',
+        'v_metricas_guardrails.clasificaciones_desviadas','v_metricas_guardrails.tasa_desviacion',
+        'v_metricas_guardrails.texto_en_imagen',
+        'v_metricas_ocr.muestras','v_metricas_ocr.aciertos','v_metricas_ocr.exactitud'],
+  'las tres vistas conservan sus columnas y su orden');
+
 select * from finish();
 rollback;

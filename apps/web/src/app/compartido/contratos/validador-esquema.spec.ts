@@ -1,0 +1,170 @@
+import type { OutputUnit } from '@cfworker/json-schema';
+import decisionRegistradaInvalida from '@contratos/examples/decision_registrada.v1.invalido.json';
+import decisionRegistradaValida from '@contratos/examples/decision_registrada.v1.valido.json';
+import corridaInvalida from '@contratos/examples/evaluacion_corrida.v1.invalido.json';
+import corridaValida from '@contratos/examples/evaluacion_corrida.v1.valido.json';
+import limitesIngestaInvalido from '@contratos/examples/limites_ingesta.v1.invalido.json';
+import limitesIngestaValido from '@contratos/examples/limites_ingesta.v1.valido.json';
+import mapaCalorInvalido from '@contratos/examples/mapa_calor.v1.invalido.json';
+import mapaCalorValido from '@contratos/examples/mapa_calor.v1.valido.json';
+import metasInvalidas from '@contratos/examples/metas_reto.v1.invalido.json';
+import metasValidas from '@contratos/examples/metas_reto.v1.valido.json';
+import urlEvidenciaInvalida from '@contratos/examples/url_evidencia.v1.invalido.json';
+import urlEvidenciaValida from '@contratos/examples/url_evidencia.v1.valido.json';
+
+import {
+  MAXIMO_ERRORES,
+  NOMBRES_ESQUEMA,
+  traducirErrores,
+  validadorDe,
+  validarContraEsquema,
+  type NombreEsquema,
+} from './validador-esquema';
+
+describe('validarContraEsquema', () => {
+  it('conoce exactamente los 11 esquemas que la web valida en el navegador', () => {
+    expect([...NOMBRES_ESQUEMA].sort()).toEqual(
+      [
+        'decision_registrada.v1',
+        'evaluacion_corrida.v1',
+        'limites_captura.v1',
+        'limites_ingesta.v1',
+        'mapa_calor.v1',
+        'metas_reto.v1',
+        'pesos_senales.v2',
+        'pipeline.v1',
+        'umbrales_score.v1',
+        'umbrales_senales.v1',
+        'url_evidencia.v1',
+      ].sort(),
+    );
+  });
+
+  it('valida las respuestas de la API de custodia url_evidencia.v1 y decision_registrada.v1 con sus ejemplos', async () => {
+    expect(await validarContraEsquema('url_evidencia.v1', urlEvidenciaValida.value)).toEqual({ valido: true, errores: [] });
+    expect(await validarContraEsquema('decision_registrada.v1', decisionRegistradaValida.value)).toEqual({ valido: true, errores: [] });
+
+    const url = await validarContraEsquema('url_evidencia.v1', urlEvidenciaInvalida.value);
+    expect(url.valido).toBe(false);
+    expect(url.errores.map((e) => e.ruta)).toContain('/campo_ajeno');
+    expect(url.errores.some((e) => e.ruta === '/' && /required property/.test(e.mensaje))).toBe(true);
+
+    const decision = await validarContraEsquema('decision_registrada.v1', decisionRegistradaInvalida.value);
+    expect(decision.valido).toBe(false);
+    expect(decision.errores.map((e) => e.ruta)).toContain('/campo_ajeno');
+
+    // Un estado de firma fuera del enum o un ttl fuera de {60, 300} se señalan en su propia ruta.
+    const firmaRota = { ...decisionRegistradaValida.value, firma: { ...decisionRegistradaValida.value.firma, estado: 'rota' } };
+    expect((await validarContraEsquema('decision_registrada.v1', firmaRota)).errores.map((e) => e.ruta)).toContain('/firma/estado');
+    const ttlAjeno = { ...urlEvidenciaValida.value, ttl_segundos: 120 };
+    expect((await validarContraEsquema('url_evidencia.v1', ttlAjeno)).errores.map((e) => e.ruta)).toContain('/ttl_segundos');
+  });
+
+  it('acepta los ejemplos válidos de packages/contracts', async () => {
+    const casos: [NombreEsquema, unknown][] = [
+      ['evaluacion_corrida.v1', corridaValida.value],
+      ['metas_reto.v1', metasValidas.value],
+      ['mapa_calor.v1', mapaCalorValido.value],
+      ['limites_ingesta.v1', limitesIngestaValido.value],
+    ];
+    for (const [nombre, valor] of casos) {
+      expect(await validarContraEsquema(nombre, valor)).toEqual({ valido: true, errores: [] });
+    }
+  });
+
+  it('rechaza los ejemplos inválidos con la ruta JSON Pointer de cada error', async () => {
+    const corrida = await validarContraEsquema('evaluacion_corrida.v1', corridaInvalida.value);
+    expect(corrida.valido).toBe(false);
+    const rutasCorrida = corrida.errores.map((e) => e.ruta);
+    expect(rutasCorrida).toContain('/version');
+    expect(rutasCorrida).toContain('/origen_dato');
+    expect(rutasCorrida).toContain('/dataset/hash');
+    expect(rutasCorrida).toContain('/resultados/fraude/0/categoria');
+    expect(rutasCorrida).toContain('/resultados/fraude/0/precision');
+    expect(rutasCorrida).toContain('/reporte_id');
+    expect(corrida.errores.find((e) => e.ruta === '/reporte_id')?.mensaje).toMatch(/additional properties/);
+    // Solo hojas útiles: ni envoltorios («does not match schema») ni la marca «adicional» de propiedades declaradas.
+    expect(corrida.errores.every((e) => !/does not match schema\.|False boolean schema|did not match schema/.test(e.mensaje))).toBe(true);
+    expect(rutasCorrida.filter((r) => r === '/version')).toHaveLength(1);
+    expect(corrida.errores.length).toBeLessThanOrEqual(12);
+
+    const metas = await validarContraEsquema('metas_reto.v1', metasInvalidas.value);
+    expect(metas.valido).toBe(false);
+    expect(metas.errores.map((e) => e.ruta)).toEqual(expect.arrayContaining(['/metas/0/familia', '/metas/0/objetivo', '/metas/1/objetivo']));
+
+    const mapa = await validarContraEsquema('mapa_calor.v1', mapaCalorInvalido.value);
+    expect(mapa.errores.map((e) => e.ruta)).toEqual(expect.arrayContaining(['/version', '/k_minimo']));
+
+    const limites = await validarContraEsquema('limites_ingesta.v1', limitesIngestaInvalido.value);
+    expect(limites.errores.map((e) => e.ruta)).toEqual(expect.arrayContaining(['/ventana_minutos', '/max_por_autor']));
+  });
+
+  it('resuelve la referencia relativa senal_condicion.v1.json de pipeline.v1', async () => {
+    const valido = {
+      version: '1',
+      etapas: ['hash', 'exif', 'forense'],
+      compuertas: { forense: { cualquiera: [{ clave: 'score_parcial', operador: 'lte', valor: 40 }] } },
+      minimo_senales: 6,
+    };
+    expect(await validarContraEsquema('pipeline.v1', valido)).toEqual({ valido: true, errores: [] });
+
+    const invalido = { ...valido, compuertas: { forense: { cualquiera: [{ clave: 'score_parcial', operador: 'between', valor: 40 }] } } };
+    const resultado = await validarContraEsquema('pipeline.v1', invalido);
+    expect(resultado.valido).toBe(false);
+    expect(resultado.errores.map((e) => e.ruta)).toContain('/compuertas/forense/cualquiera/0/operador');
+  });
+
+  it('valida umbrales, pesos y límites de captura con sus reglas de rango y tipo', async () => {
+    expect((await validarContraEsquema('umbrales_score.v1', { umbral_bajo: 30, umbral_alto: 70 })).valido).toBe(true);
+    expect((await validarContraEsquema('umbrales_score.v1', { umbral_bajo: 130, umbral_alto: 70 })).valido).toBe(false);
+    expect(
+      (await validarContraEsquema('limites_captura.v1', { max_bytes: 1_572_864, max_px_lado: 2048, max_fotos: 3, mime: ['image/jpeg'] })).valido,
+    ).toBe(true);
+    expect((await validarContraEsquema('limites_captura.v1', { max_bytes: 9_000_000, max_px_lado: 2048, max_fotos: 4, mime: [] })).valido).toBe(
+      false,
+    );
+    expect((await validarContraEsquema('pesos_senales.v2', 'no es un objeto')).valido).toBe(false);
+    expect((await validarContraEsquema('umbrales_senales.v1', null)).valido).toBe(false);
+  });
+
+  it('memoriza el validador por esquema y rechaza nombres desconocidos', async () => {
+    const primero = await validadorDe('metas_reto.v1');
+    const segundo = await validadorDe('metas_reto.v1');
+    expect(segundo).toBe(primero);
+    await expect(validadorDe('inexistente.v9' as NombreEsquema)).rejects.toThrow(/Esquema desconocido/);
+  });
+});
+
+describe('traducirErrores', () => {
+  const unidad = (instanceLocation: string, error: string): OutputUnit => ({
+    keyword: 'type',
+    keywordLocation: '#/properties',
+    instanceLocation,
+    error,
+  });
+
+  it('quita el # inicial, usa / para la raíz, elimina duplicados y corta en MAXIMO_ERRORES', () => {
+    const repetidos = [unidad('#/a', 'x'), unidad('#/a', 'x'), unidad('#', 'raíz')];
+    expect(traducirErrores(repetidos)).toEqual([
+      { ruta: '/a', mensaje: 'x' },
+      { ruta: '/', mensaje: 'raíz' },
+    ]);
+    const muchos = Array.from({ length: MAXIMO_ERRORES + 15 }, (_, i) => unidad(`#/campo/${i}`, `error ${i}`));
+    expect(traducirErrores(muchos)).toHaveLength(MAXIMO_ERRORES);
+  });
+
+  it('omite los envoltorios y sitúa la propiedad no permitida en su ruta; una declarada que falla no se duplica', () => {
+    const salida: OutputUnit[] = [
+      { keyword: 'properties', keywordLocation: '#/properties', instanceLocation: '#', error: 'Property "version" does not match schema.' },
+      { keyword: 'const', keywordLocation: '#/properties/version/const', instanceLocation: '#/version', error: 'Instance does not match 1.' },
+      { keyword: 'additionalProperties', keywordLocation: '#/additionalProperties', instanceLocation: '#', error: 'Property "version" does not match additional properties schema.' },
+      { keyword: 'false', keywordLocation: '#/additionalProperties', instanceLocation: '#/version', error: 'False boolean schema.' },
+      { keyword: 'additionalProperties', keywordLocation: '#/additionalProperties', instanceLocation: '#', error: 'Property "a/b" does not match additional properties schema.' },
+      { keyword: 'false', keywordLocation: '#/additionalProperties', instanceLocation: '#/a~1b', error: 'False boolean schema.' },
+    ];
+    expect(traducirErrores(salida)).toEqual([
+      { ruta: '/version', mensaje: 'Instance does not match 1.' },
+      { ruta: '/a~1b', mensaje: 'Property "a/b" does not match additional properties schema.' },
+    ]);
+  });
+});

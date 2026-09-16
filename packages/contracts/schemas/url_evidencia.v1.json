@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/url_evidencia.v1.json",
+  "title": "url_evidencia.v1",
+  "description": "URL temporal emitida después de registrar el acceso autorizado.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "evidencia_id",
+    "original",
+    "url",
+    "ttl_segundos",
+    "expira_en"
+  ],
+  "properties": {
+    "evidencia_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 36,
+      "format": "uuid"
+    },
+    "original": {
+      "type": "boolean"
+    },
+    "url": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2048,
+      "format": "uri"
+    },
+    "ttl_segundos": {
+      "type": "integer",
+      "enum": [
+        60,
+        300
+      ]
+    },
+    "expira_en": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "format": "date-time"
+    }
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/ingesta_reporte.v1.json",
+  "description": "Ejemplo INVALIDO. Debe RECHAZARSE por cinco motivos independientes: (1) ubicacion.lat = 95 fuera de [-90, 90]; (2) consentimiento_hash no es hex de 64; (3) origen_captura 'camara' fuera del enum live|galeria|desconocido; (4) clave 'placa' prohibida (dato personal; additionalProperties: false); (5) evidencias[0]: mime 'image/gif' fuera del enum, tamano_bytes supera 1572864, ruta_storage con un solo segmento y orden 0.",
+  "value": {
+    "reporte_id": "2f3a9c1e-8b47-4d2a-9f31-6c0e5a7b8d90",
+    "ubicacion": { "lat": 95, "lon": -75.58120 },
+    "aviso_legal_id": "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d",
+    "consentimiento_hash": "abc123",
+    "origen_captura": "camara",
+    "placa": "ABC123",
+    "evidencias": [
+      {
+        "ruta_storage": "foto.gif",
+        "mime": "image/gif",
+        "tamano_bytes": 2097152,
+        "ancho_px": 2048,
+        "alto_px": 1536,
+        "hash_cliente": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "orden": 0
+      }
+    ]
+  }
+}

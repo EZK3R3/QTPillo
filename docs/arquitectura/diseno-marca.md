@@ -7,7 +7,7 @@
 | qué es | La traducción del **manual de marca de Quipux** a un sistema de diseño **ejecutable** para las tres superficies de QTPillo: la PWA ciudadana, el backoffice de validación y la página pública de verificación. |
 | relación con la guía | `docs/Guia_Marca_Quipux.md` es la **fuente normativa** (qué dice la marca). Este documento es la **implementación** (cómo se aplica a un producto de foto-detección) y añade lo que un manual de marca corporativo no cubre: estados de aplicación, accesibilidad medida, modo oscuro y componentes de dominio. |
 | regla de resolución | Si este documento y la guía discrepan sobre un color, una tipografía o el logo, **manda la guía**. Si discrepan sobre un estado de interfaz o un componente, manda este documento, porque la guía no los define. |
-| a quién le sirve | Quien construya `apps/web` (PWA + backoffice) y la vista pública `/verify`. |
+| a quién le sirve | Quien construya `apps/web` (PWA + backoffice) y la vista pública `/verificar`. |
 
 ---
 
@@ -68,22 +68,22 @@ Antes de usar la paleta hay que medirla. Se calculó la relación de contraste d
 
 | token nuevo | HEX | contraste | por qué |
 |---|---|---|---|
-| `--qx-text-muted` | `#6B6B6B` | **5,7 : 1** | Texto secundario y metadatos, cumpliendo AA. Mantiene el carácter neutro del `#AEABAB` de la marca |
+| `--qx-text-muted` | `#6B6B6B` | **5,3 : 1** | Texto secundario y metadatos, cumpliendo AA. Mantiene el carácter neutro del `#AEABAB` de la marca |
 | `--qx-border` | `#AEABAB` | — | El `#AEABAB` original, en su uso correcto: bordes y divisores |
 
-**Conclusión 2 — los tres colores secundarios de acento solo funcionan como relleno.** Verde, naranja y turquesa son colores de fondo, de gráfica y de badge con texto oscuro encima. Para el mismo significado en texto o ícono hace falta una variante oscura. Se derivan tres, manteniendo el matiz de marca:
+**Conclusión 2 — los tres colores secundarios de acento solo funcionan como relleno.** Verde, naranja y turquesa son colores de fondo, de gráfica y de badge con texto oscuro encima. Para el mismo significado en texto o ícono hace falta una variante oscura. Se derivan tres, manteniendo el matiz de marca. Cada derivado se mide con WCAG 2.1 sobre blanco y sobre su fondo de badge (`-bg`), que es donde se pinta como texto de 12 px, y cumple AA (4,5:1) en los dos:
 
-| significado | relleno (marca) | texto / ícono (derivado) | contraste del derivado |
-|---|---|---|---|
-| Éxito / aprobado | `#5DC99A` | **`#1F7A52`** | **5,3 : 1** ✅ |
-| Atención / revisión | `#F2A341` | **`#A66000`** | **4,9 : 1** ✅ |
-| Información / proceso | `#61C7D0` | **`#0F6C77`** | **5,2 : 1** ✅ |
+| significado | relleno (marca) | fondo de badge | texto / ícono (derivado) | contraste sobre blanco | contraste sobre `-bg` |
+|---|---|---|---|---|---|
+| Éxito / aprobado | `#5DC99A` | `#E4F5EC` | **`#1F7A52`** | **5,3 : 1** ✅ | **4,7 : 1** ✅ |
+| Atención / revisión | `#F2A341` | `#FDF0DE` | **`#A05C00`** | **5,2 : 1** ✅ | **4,6 : 1** ✅ |
+| Información / proceso | `#61C7D0` | `#E3F4F6` | **`#0F6C77`** | **6,1 : 1** ✅ | **5,4 : 1** ✅ |
 
-**Conclusión 3 — la marca no tiene rojo, y este producto lo necesita.** Un sistema que rechaza evidencia, marca fraude y reporta cadenas rotas necesita un color de error. No existe en el manual. Se define uno que armoniza con el naranja de marca y cumple AA:
+**Conclusión 3 — la marca no tiene rojo, y este producto lo necesita.** Un sistema que rechaza evidencia, marca fraude y reporta cadenas rotas necesita un color de error. No existe en el manual. Se define uno que armoniza con el naranja de marca y cumple AA sobre blanco y sobre su fondo de badge, medido igual que los derivados:
 
-| significado | relleno | texto / ícono | contraste |
-|---|---|---|---|
-| Error / rechazado / fraude | `#FBE3E5` | **`#D92D3C`** | **4,8 : 1** ✅ |
+| significado | relleno | fondo de badge | texto / ícono | contraste sobre blanco | contraste sobre `-bg` |
+|---|---|---|---|---|---|
+| Error / rechazado / fraude | `#E86470` | `#FBE3E5` | **`#C72432`** | **5,6 : 1** ✅ | **4,6 : 1** ✅ |
 
 > Esta es una **extensión declarada** del manual, no una desviación silenciosa. Queda registrada aquí para que Comunicaciones pueda validarla o sustituirla por el rojo corporativo si existe uno que el manual no recoge.
 
@@ -91,7 +91,7 @@ Antes de usar la paleta hay que medirla. Se calculó la relación de contraste d
 
 ## 3. Tokens de diseño
 
-Fuente única de verdad. Se copian tal cual al proyecto cuando se decida el framework de `apps/web`.
+Fuente única de verdad. Dónde viven en el código y cómo se comprueban: §3.3.
 
 ### 3.1 CSS custom properties
 
@@ -111,7 +111,7 @@ Fuente única de verdad. Se copian tal cual al proyecto cuando se decida el fram
   /* ── Texto ─────────────────────────────────────────────── */
   --qx-text:        #211C33;   /* títulos              */
   --qx-text-body:   #3A3A3A;   /* cuerpo               11,4:1 */
-  --qx-text-muted:  #6B6B6B;   /* secundario  ← derivado 5,7:1 */
+  --qx-text-muted:  #6B6B6B;   /* secundario  ← derivado 5,3:1 */
   --qx-text-link:   #2E13F5;   /* enlaces y acento     */
   --qx-text-invert: #FFFFFF;
 
@@ -124,8 +124,8 @@ Fuente única de verdad. Se copian tal cual al proyecto cuando se decida el fram
 
   /* ── Estados (extensión declarada del manual) ──────────── */
   --qx-success:        #1F7A52;  --qx-success-bg: #E4F5EC;  --qx-success-fill: #5DC99A;
-  --qx-warning:        #A66000;  --qx-warning-bg: #FDF0DE;  --qx-warning-fill: #F2A341;
-  --qx-danger:         #D92D3C;  --qx-danger-bg:  #FBE3E5;  --qx-danger-fill:  #E86470;
+  --qx-warning:        #A05C00;  --qx-warning-bg: #FDF0DE;  --qx-warning-fill: #F2A341;
+  --qx-danger:         #C72432;  --qx-danger-bg:  #FBE3E5;  --qx-danger-fill:  #E86470;
   --qx-info:           #0F6C77;  --qx-info-bg:    #E3F4F6;  --qx-info-fill:    #61C7D0;
   --qx-neutral:        #6B6B6B;  --qx-neutral-bg: #F0F0F3;  --qx-neutral-fill: #AEABAB;
 
@@ -142,7 +142,7 @@ Fuente única de verdad. Se copian tal cual al proyecto cuando se decida el fram
   --qx-size-xs:      12px;  --qx-lh-xs:      1.40;
 
   --qx-weight-regular: 400;
-  --qx-weight-semibold: 600;
+  --qx-weight-semibold: 700;
   --qx-weight-bold: 700;
 
   /* ── Espaciado: escala de 4 px ─────────────────────────── */
@@ -184,8 +184,8 @@ Fuente única de verdad. Se copian tal cual al proyecto cuando se decida el fram
     "border":  { "default": "#AEABAB", "soft": "#E3E3E9" },
     "state":   {
       "success": { "fg": "#1F7A52", "bg": "#E4F5EC", "fill": "#5DC99A" },
-      "warning": { "fg": "#A66000", "bg": "#FDF0DE", "fill": "#F2A341" },
-      "danger":  { "fg": "#D92D3C", "bg": "#FBE3E5", "fill": "#E86470" },
+      "warning": { "fg": "#A05C00", "bg": "#FDF0DE", "fill": "#F2A341" },
+      "danger":  { "fg": "#C72432", "bg": "#FBE3E5", "fill": "#E86470" },
       "info":    { "fg": "#0F6C77", "bg": "#E3F4F6", "fill": "#61C7D0" },
       "neutral": { "fg": "#6B6B6B", "bg": "#F0F0F3", "fill": "#AEABAB" }
     }
@@ -196,17 +196,15 @@ Fuente única de verdad. Se copian tal cual al proyecto cuando se decida el fram
 }
 ```
 
-### 3.3 Dónde vivirán
-
-Cuando se decida el framework de `apps/web` (Next.js o SvelteKit):
+### 3.3 Dónde viven
 
 | archivo | contenido |
 |---|---|
-| `apps/web/src/styles/tokens.css` | El bloque `:root` de §3.1 más el de modo oscuro de §12 |
-| `packages/contracts/design/quipux-tokens.json` | El JSON de §3.2, para que el backoffice y cualquier consumidor futuro compartan la misma fuente |
-| `apps/web/tailwind.config.ts` (si se usa Tailwind) | Mapea el JSON a `theme.extend` |
+| `apps/web/src/styles/tokens.css` | El bloque `:root` de §3.1 y el modo oscuro de §12, declarado con los mismos valores en `@media (prefers-color-scheme: dark)` y en `:root[data-theme="dark"]`. Única ubicación de colores hexadecimales en `apps/web/src` |
+| `apps/web/src/styles.css` | Tailwind CSS 4 en modo CSS-first: `@theme inline` expone cada token como utilidad (`bg-qx-bg-subtle`, `text-qx-muted`, `rounded-qx`) que emite `var(--qx-*)` y sigue el modo oscuro. No existe `tailwind.config.ts` |
+| `packages/contracts/design/quipux-tokens.json` | El JSON de §3.2 con los mismos valores que `tokens.css`; lo consume `apps/web/scripts/generar-iconos.mjs` para los íconos de la PWA |
 
-Mientras tanto **este documento es la fuente**; ningún color se escribe a mano en un componente.
+`apps/web/scripts/auditar-contraste.mjs` (`pnpm --filter web contraste`, incluido en `pnpm --filter web check`) mide los pares de texto sobre `--qx-bg`, `--qx-bg-subtle` y el `-bg` de cada estado en claro y oscuro, exige 4,5:1 y comprueba que los dos bloques oscuros coinciden. Ningún script compara `quipux-tokens.json` con `tokens.css`: un cambio de color actualiza este documento y los dos archivos a la vez. Ningún color se escribe a mano en un componente.
 
 ---
 
@@ -230,7 +228,7 @@ Mientras tanto **este documento es la fuente**; ningún color se escribe a mano 
 <link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700&display=swap" rel="stylesheet">
 ```
 
-El peso 600 (semibold) **no existe en Lato**; donde el sistema pide semibold se usa 700. Está reflejado en los tokens.
+El peso 600 (semibold) **no existe en Lato**; donde el sistema pide semibold se usa 700: por eso `--qx-weight-semibold` vale 700 en §3.1 y en `tokens.css`.
 
 ### 4.2 Escala
 
@@ -238,7 +236,7 @@ La guía fija H1 32 px, H2 20-28 px, cuerpo 16 px y botón 16 px bold. Se comple
 
 | rol | tamaño | peso | color | uso |
 |---|---|---|---|---|
-| Display | 40 / 1,15 | 700 | `--qx-text` | Solo la portada de `/verify` y el título del backoffice |
+| Display | 40 / 1,15 | 700 | `--qx-text` | Solo la portada de `/verificar` y el título del backoffice |
 | H1 | 32 / 1,20 | 700 | `--qx-text` | Título de pantalla |
 | H2 | 24 / 1,25 | 700 | `--qx-text` | Sección |
 | H3 | 20 / 1,30 | 700 | `--qx-text` | Bloque dentro de una sección |
@@ -345,7 +343,7 @@ Once familias necesitan once matices distinguibles y accesibles. Se usa el eje a
 | Header de la PWA y del backoffice | **Logo completo** QUIPUX + el nombre del producto «QTPillo» como texto separado, no como parte del logo |
 | Favicon y ícono de la PWA | **Isologo (la X)**, en `#2E13F5` sobre blanco para el favicon claro y en blanco sobre `#211C33` para el oscuro |
 | Splash de la PWA | Isologo centrado sobre `#211C33`, respetando el área de reserva |
-| Página `/verify` | Logo completo en la franja superior y en la inferior, siguiendo la estructura de las plantillas de correo de la guía (§9 del manual): franja superior con isologo + línea divisoria, contenido, franja inferior con logo completo. Es la superficie más «documento oficial» del producto y por eso adopta esa estructura literalmente |
+| Página `/verificar` | Logo completo en la franja superior y en la inferior, siguiendo la estructura de las plantillas de correo de la guía (§9 del manual): franja superior con isologo + línea divisoria, contenido, franja inferior con logo completo. Es la superficie más «documento oficial» del producto y por eso adopta esa estructura literalmente |
 | Cobranding con el organismo de tránsito | Franja superior: `QUIPUX │ [logo del organismo]` al 75 %, separados por línea vertical `#AEABAB` de 1 pt |
 
 > **QTPillo no tiene logo propio.** Es un producto dentro de la marca Quipux; darle una marca gráfica propia contradiría la arquitectura de marca y la regla de «no eliminar el isologo». El nombre se compone tipográficamente en Lato 700.
@@ -395,7 +393,7 @@ La marca define un lenguaje visual de cuatro elementos: **punto, línea, curva, 
 
 QTPillo tiene tres superficies con audiencias, densidades y requisitos distintos. Compartir tokens no significa compartir densidad.
 
-| | **PWA ciudadana** | **Backoffice de validación** | **`/verify` público** |
+| | **PWA ciudadana** | **Backoffice de validación** | **`/verificar` público** |
 |---|---|---|---|
 | Quién | Cualquier persona, en la calle, con una mano | Funcionario, escritorio, sesión larga | Cualquiera, incluido un juez o un periodista, **sin sesión** |
 | Objetivo | Capturar y enviar en < 30 s | Decidir con toda la información | Comprobar que un expediente no fue alterado |
@@ -483,7 +481,7 @@ Dos columnas: evidencia a la izquierda, argumento a la derecha, decisión abajo 
 | La advertencia «regla sin cotejar» es **ámbar y persistente** | Ninguna sanción automática con una regla no verificada |
 | **Aprobar** y **Rechazar** tienen el mismo peso visual | Un botón de aprobar más grande sesga la decisión |
 
-### 8.3 `/verify` — la superficie pública
+### 8.3 `/verificar` — la superficie pública
 
 Es la única pantalla que se parece a un **documento oficial**, y adopta la estructura de las plantillas de correo de la guía: franja superior con isologo y línea divisoria, contenido a 800 px, franja inferior con el logo completo.
 
@@ -599,10 +597,10 @@ No es una capa opcional: la app la usa cualquier persona, en la calle, con una m
 
 | requisito | valor | por qué |
 |---|---|---|
-| Contraste de texto | **AA (4,5:1)** mínimo; los tokens de §3 ya lo cumplen | §2 documenta las excepciones y sus reemplazos |
+| Contraste de texto | **AA (4,5:1)** mínimo; los tokens de §3 y §12 lo cumplen sobre `--qx-bg`, `--qx-bg-subtle` y el `-bg` de cada estado (`apps/web/scripts/auditar-contraste.mjs` lo comprueba en `pnpm --filter web check`) | §2 documenta las excepciones y sus reemplazos |
 | Contraste de componentes | **3:1** para bordes de campo, iconos funcionales y el anillo de foco | |
 | Foco visible | `--qx-focus-ring` **siempre**. Nunca `outline: none` sin sustituto | Navegación por teclado en el backoffice |
-| Objetivo táctil | **44 × 44 px** en la PWA y en `/verify` | Uso a una mano, en movimiento |
+| Objetivo táctil | **44 × 44 px** en la PWA y en `/verificar` | Uso a una mano, en movimiento |
 | Tamaño mínimo de texto | **16 px** en la PWA | Evita el zoom automático de iOS en formularios |
 | El color nunca es la única señal | Todo estado lleva **texto**; toda señal del score card lleva **número**; los iconos llevan etiqueta accesible | Daltonismo: rojo y verde son indistinguibles para ~8 % de los hombres |
 | Movimiento | Respetar `prefers-reduced-motion`; sin animaciones de más de 200 ms en transiciones de estado | |
@@ -636,8 +634,8 @@ El manual no lo contempla, pero una app que se usa **de noche en la calle** lo n
 
     --qx-text:        #F5F4F8;
     --qx-text-body:   #DAD8E2;
-    --qx-text-muted:  #A19CB0;   /* 5,1:1 sobre --qx-bg */
-    --qx-text-link:   #9B8CFF;   /* azul eléctrico aclarado: 7,2:1 sobre --qx-bg */
+    --qx-text-muted:  #A19CB0;   /* 6,9:1 sobre --qx-bg */
+    --qx-text-link:   #9B8CFF;   /* azul eléctrico aclarado: 6,7:1 sobre --qx-bg */
     --qx-text-invert: #211C33;
 
     --qx-success: #6FD9A6;  --qx-success-bg: #10301F;  --qx-success-fill: #5DC99A;
@@ -654,6 +652,18 @@ El manual no lo contempla, pero una app que se usa **de noche en la calle** lo n
 }
 :root[data-theme="dark"] { /* mismas declaraciones, para el conmutador manual */ }
 ```
+
+Contrastes WCAG 2.1 del modo oscuro, medidos sobre el fondo real de cada uso: el `-bg` del badge, `--qx-bg` (`#16121F`) y `--qx-bg-subtle` (`#211C33`). Todos cumplen AA (4,5:1).
+
+| texto | HEX | sobre `-bg` | sobre `--qx-bg` | sobre `--qx-bg-subtle` |
+|---|---|---|---|---|
+| `--qx-success` | `#6FD9A6` | 8,3 : 1 (`#10301F`) | 10,7 : 1 | 9,5 : 1 |
+| `--qx-warning` | `#F5B968` | 8,8 : 1 (`#33210A`) | 10,5 : 1 | 9,4 : 1 |
+| `--qx-danger` | `#FF8A93` | 7,3 : 1 (`#3A1116`) | 8,2 : 1 | 7,3 : 1 |
+| `--qx-info` | `#7FD6E0` | 9,1 : 1 (`#0C2A2E`) | 11,1 : 1 | 9,9 : 1 |
+| `--qx-neutral` | `#A19CB0` | 6,0 : 1 (`#23202C`) | 6,9 : 1 | 6,2 : 1 |
+| `--qx-text-muted` | `#A19CB0` | — | 6,9 : 1 | 6,2 : 1 |
+| `--qx-text-link` | `#9B8CFF` | — | 6,7 : 1 | 5,9 : 1 |
 
 | regla del modo oscuro | valor |
 |---|---|
@@ -674,7 +684,7 @@ El sistema de diseño de la marca lista «Microcopy» y «Voz IA» como componen
 | **La IA sugiere, no dictamina** | «La IA aprobó el reporte» | «La IA propone: C.02 literal a (confianza 0,84). Confirma o corrige» |
 | **Explicar el porqué al validador** | «Score 52» | «Score 52: la probabilidad de imagen generada por IA es alta (0,81 sobre un umbral de 0,65)» |
 | **Sin jerga con el ciudadano** | «Hash SHA-256 verificado» | «Comprobamos que la foto no se modificó desde tu teléfono» |
-| **Con jerga precisa en `/verify`** | «Todo bien» | «Cadena íntegra: 9 eventos, hash de cabeza 4f7a…c012» |
+| **Con jerga precisa en `/verificar`** | «Todo bien» | «Cadena íntegra: 9 eventos, hash de cabeza 4f7a…c012» |
 | **Voz activa y segunda persona** | «El reporte ha sido recibido» | «Recibimos tu reporte» |
 | **Sin signos de admiración** | «¡Reporte enviado!» | «Reporte enviado» |
 
@@ -701,7 +711,7 @@ Para el momento en que arranque `apps/web`.
 - [ ] Modo oscuro con los tokens de §12 y conmutador manual.
 - [ ] Contraste verificado con una herramienta automática en CI (`axe` o equivalente).
 - [ ] Cobranding, si aplica: 100 % / 75 %, separación 1x, línea `#AEABAB` de 1 pt.
-- [ ] `/verify` con la estructura de franja superior / contenido 800 px / franja inferior.
+- [ ] `/verificar` con la estructura de franja superior / contenido 800 px / franja inferior.
 - [ ] **Ningún score visible en la PWA ciudadana.**
 - [ ] Evidencia mostrada sin filtro ni recorte, siempre la redactada por defecto.
 

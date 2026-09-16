@@ -16,6 +16,8 @@ members = [
   "services/api",
   "services/worker",
   "services/mcp",
+  "services/simulador",
+  "packages/contracts/generated/py",
   "packages/pixelguard",
   "packages/clasificador",
   "packages/dominio",
@@ -23,6 +25,7 @@ members = [
 
 [dependency-groups]
 dev = [
+    "datamodel-code-generator>=0.81.0,<0.82",
     "jsonschema>=4.26,<5",
     "pytest>=8,<10",
 ]

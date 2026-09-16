@@ -1,0 +1,72 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { PATRONES_PROHIBIDOS, bytesIniciales, chunksIniciales, raicesDesdeIndex, violacionesChunks } from './verificar-chunks.mjs';
+
+/**
+ * Metafile mínimo como el de Angular: claves sin prefijo, main importa chunk-comun estáticamente y
+ * chunk-metricas de forma dinámica; el chunk lazy también trae `entryPoint` (así lo marca el builder).
+ */
+function stats({ echartsEn } = {}) {
+  const echarts = { '../../node_modules/.pnpm/echarts@6.1.0/node_modules/echarts/lib/echarts.js': { bytesInOutput: 100 } };
+  return {
+    outputs: {
+      'main-ABC.js': {
+        entryPoint: 'src/main.ts',
+        bytes: 1000,
+        imports: [
+          { path: 'chunk-comun.js', kind: 'import-statement' },
+          { path: 'chunk-metricas.js', kind: 'dynamic-import' },
+        ],
+        inputs: { 'src/main.ts': { bytesInOutput: 10 }, ...(echartsEn === 'main' ? echarts : {}) },
+      },
+      'polyfills-DEF.js': { entryPoint: 'angular:polyfills', bytes: 500, imports: [], inputs: { 'angular:polyfills': { bytesInOutput: 5 } } },
+      'chunk-comun.js': { bytes: 200, imports: [], inputs: { 'src/app/compartido/ui/aviso.component.ts': { bytesInOutput: 5 }, ...(echartsEn === 'comun' ? echarts : {}) } },
+      'chunk-metricas.js': {
+        entryPoint: 'src/app/funcionalidades/backoffice/metricas/metricas.routes.ts',
+        bytes: 3000,
+        imports: [{ path: 'chunk-echarts.js', kind: 'import-statement' }],
+        inputs: { 'src/app/funcionalidades/backoffice/metricas/metricas.component.ts': { bytesInOutput: 5 } },
+      },
+      'chunk-echarts.js': { bytes: 900000, imports: [], inputs: { ...echarts, '../../node_modules/.pnpm/zrender@6.1.0/node_modules/zrender/lib/zrender.js': { bytesInOutput: 5 } } },
+      'styles-XYZ.css': { entryPoint: 'angular:styles/global:styles', bytes: 100, imports: [], inputs: {} },
+    },
+  };
+}
+
+const indexDist = `<!doctype html><html><head>
+<link rel="stylesheet" href="styles-XYZ.css"><link rel="modulepreload" href="chunk-comun.js">
+</head><body><qx-root></qx-root><script src="main-ABC.js" type="module"></script></body></html>`;
+
+test('verificar-chunks: las raíces salen del index construido (script src y modulepreload)', () => {
+  assert.deepEqual(raicesDesdeIndex(indexDist), ['main-ABC.js', 'chunk-comun.js']);
+  assert.deepEqual(raicesDesdeIndex('<html></html>'), []);
+});
+
+test('verificar-chunks: el bundle inicial sigue las importaciones estáticas, no las dinámicas, y un chunk lazy con entryPoint no es raíz', () => {
+  assert.deepEqual(chunksIniciales(stats(), raicesDesdeIndex(indexDist)), ['chunk-comun.js', 'main-ABC.js']);
+  assert.deepEqual(chunksIniciales(stats()), ['chunk-comun.js', 'main-ABC.js', 'polyfills-DEF.js'], 'sin index: main y polyfills');
+  assert.equal(bytesIniciales(stats(), ['main-ABC.js']), 1200);
+});
+
+test('verificar-chunks: echarts en un chunk lazy pasa; en main o en un chunk compartido estático falla', () => {
+  const raices = raicesDesdeIndex(indexDist);
+  assert.deepEqual(violacionesChunks(stats(), raices), []);
+  const enMain = violacionesChunks(stats({ echartsEn: 'main' }), raices);
+  assert.equal(enMain.length, 1);
+  assert.equal(enMain[0].chunk, 'main-ABC.js');
+  assert.match(enMain[0].entradas[0], /node_modules\/echarts\//);
+  assert.deepEqual(violacionesChunks(stats({ echartsEn: 'comun' }), raices).map((v) => v.chunk), ['chunk-comun.js']);
+});
+
+test('verificar-chunks: los patrones cubren echarts, zrender, ngx-echarts y @cfworker con rutas de pnpm o planas', () => {
+  for (const ruta of [
+    'node_modules/.pnpm/echarts@6.1.0/node_modules/echarts/core.js',
+    'node_modules/zrender/lib/zrender.js',
+    'node_modules/.pnpm/ngx-echarts@22.0.0_@angular_11794684edcda0a3a70fc515ad97f4db/node_modules/ngx-echarts/fesm2022/ngx-echarts.mjs',
+    'node_modules/@cfworker/json-schema/dist/esm/index.js',
+  ]) {
+    assert.ok(PATRONES_PROHIBIDOS.some((p) => ruta.includes(p)), ruta);
+  }
+  assert.ok(!PATRONES_PROHIBIDOS.some((p) => 'node_modules/@angular/core/fesm2022/core.mjs'.includes(p)));
+});

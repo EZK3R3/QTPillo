@@ -1,0 +1,46 @@
+{
+  "value": {
+    "numero_expediente": "QTP-2026-000001",
+    "estado": "en_revision",
+    "ciudad": "Medellín",
+    "recibido_en": "2026-09-15T12:00Z",
+    "decision_final_en": null,
+    "codigo_infraccion": null,
+    "articulo_cnt": null,
+    "evidencias": [
+      {
+        "id": "10000000-0000-4000-8000-000000000001",
+        "tipo": "original",
+        "orden": 1,
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "tamano_bytes": 1234,
+        "hash_cliente_coincide": true,
+        "purgada": false
+      }
+    ],
+    "cadena": {
+      "integra": true,
+      "eventos": 1,
+      "hash_genesis": "0000000000000000000000000000000000000000000000000000000000000000",
+      "hash_cabeza": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "primer_evento_en": "2026-09-15T12:00Z",
+      "ultimo_evento_en": "2026-09-15T12:00Z",
+      "eventos_detalle": [
+        {
+          "secuencia": 1,
+          "accion": "reporte_creado",
+          "actor_tipo": "ciudadano",
+          "ocurrido_en": "2026-09-15T12:00Z",
+          "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ]
+    },
+    "sellos": [],
+    "firma": {
+      "clave_firma_id": null,
+      "huella": null,
+      "eventos_firmados": 0
+    },
+    "verificado_en": "2026-09-15T12:00:00Z"
+  }
+}

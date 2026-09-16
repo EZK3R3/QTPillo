@@ -1,0 +1,137 @@
+import { Validator, type OutputUnit, type Schema } from '@cfworker/json-schema';
+
+/**
+ * Validación de JSON Schema (draft 2020-12) en el navegador con `@cfworker/json-schema`: sin `eval` ni
+ * `new Function`, así la CSP sigue sin `unsafe-eval` (DA-29). Los esquemas son los mismos archivos de
+ * `packages/contracts/schemas/` (fuente única, DA-26) y cada uno se carga con `import()` solo cuando una
+ * pantalla lo necesita. La base sigue siendo quien decide: aquí solo se evita una llamada que fallaría.
+ * Los dos últimos son respuestas de la API de custodia (`url_evidencia.v1`, `decision_registrada.v1`): en ejecución
+ * la web las comprueba con las guardas síncronas de `compartido/clientes/api-custodia.logica.ts` y no las valida aquí;
+ * están disponibles para validarlas contra el JSON Schema completo, y `guardas-contrato.spec.ts` ata esas guardas (y
+ * las de `captura/ingesta/ingesta-api.logica.ts`) a los esquemas y ejemplos de `packages/contracts`.
+ */
+export type NombreEsquema =
+  | 'evaluacion_corrida.v1'
+  | 'pipeline.v1'
+  | 'pesos_senales.v2'
+  | 'umbrales_senales.v1'
+  | 'umbrales_score.v1'
+  | 'limites_captura.v1'
+  | 'limites_ingesta.v1'
+  | 'mapa_calor.v1'
+  | 'metas_reto.v1'
+  | 'url_evidencia.v1'
+  | 'decision_registrada.v1';
+
+export interface ErrorEsquema {
+  /** JSON Pointer de la instancia (`/metas/0/objetivo`); `/` para la raíz. */
+  readonly ruta: string;
+  readonly mensaje: string;
+}
+
+export interface ResultadoEsquema {
+  readonly valido: boolean;
+  readonly errores: readonly ErrorEsquema[];
+}
+
+/** Errores que se conservan como máximo: suficientes para corregir, sin inundar la pantalla. */
+export const MAXIMO_ERRORES = 20;
+
+const DRAFT = '2020-12';
+
+type Cargador = () => Promise<Schema>;
+
+const esquemaDe = (modulo: { default: unknown }): Schema => modulo.default as Schema;
+
+const CARGADORES: Readonly<Record<NombreEsquema, Cargador>> = {
+  'evaluacion_corrida.v1': () => import('@contratos/schemas/evaluacion_corrida.v1.json').then(esquemaDe),
+  'pipeline.v1': () => import('@contratos/schemas/pipeline.v1.json').then(esquemaDe),
+  'pesos_senales.v2': () => import('@contratos/schemas/pesos_senales.v2.json').then(esquemaDe),
+  'umbrales_senales.v1': () => import('@contratos/schemas/umbrales_senales.v1.json').then(esquemaDe),
+  'umbrales_score.v1': () => import('@contratos/schemas/umbrales_score.v1.json').then(esquemaDe),
+  'limites_captura.v1': () => import('@contratos/schemas/limites_captura.v1.json').then(esquemaDe),
+  'limites_ingesta.v1': () => import('@contratos/schemas/limites_ingesta.v1.json').then(esquemaDe),
+  'mapa_calor.v1': () => import('@contratos/schemas/mapa_calor.v1.json').then(esquemaDe),
+  'metas_reto.v1': () => import('@contratos/schemas/metas_reto.v1.json').then(esquemaDe),
+  'url_evidencia.v1': () => import('@contratos/schemas/url_evidencia.v1.json').then(esquemaDe),
+  'decision_registrada.v1': () => import('@contratos/schemas/decision_registrada.v1.json').then(esquemaDe),
+};
+
+/** Esquemas que otro referencia con `$ref` relativo; se registran en el validador del que los usa. */
+const DEPENDENCIAS: Readonly<Partial<Record<NombreEsquema, readonly Cargador[]>>> = {
+  'pipeline.v1': [() => import('@contratos/schemas/senal_condicion.v1.json').then(esquemaDe)],
+};
+
+export const NOMBRES_ESQUEMA = Object.keys(CARGADORES) as readonly NombreEsquema[];
+
+const validadores = new Map<NombreEsquema, Promise<Validator>>();
+
+async function construir(nombre: NombreEsquema): Promise<Validator> {
+  const [principal, ...dependencias] = await Promise.all([
+    CARGADORES[nombre](),
+    ...(DEPENDENCIAS[nombre] ?? []).map((cargar) => cargar()),
+  ]);
+  const validador = new Validator(principal, DRAFT, false);
+  for (const dependencia of dependencias) validador.addSchema(dependencia);
+  return validador;
+}
+
+/** Validador memorizado por esquema; si la carga falla, el siguiente intento vuelve a cargar. */
+export function validadorDe(nombre: NombreEsquema): Promise<Validator> {
+  if (!(nombre in CARGADORES)) return Promise.reject(new Error(`Esquema desconocido: ${String(nombre)}`));
+  let pendiente = validadores.get(nombre);
+  if (!pendiente) {
+    pendiente = construir(nombre).catch((error: unknown) => {
+      validadores.delete(nombre);
+      throw error;
+    });
+    validadores.set(nombre, pendiente);
+  }
+  return pendiente;
+}
+
+/**
+ * Palabras clave cuyo error solo envuelve a otro más concreto («Property X does not match schema»,
+ * «Items did not match schema», «A subschema had errors», «False boolean schema»): se omiten y se conserva la hoja.
+ */
+const CONTENEDORES = new Set(['properties', 'items', 'prefixItems', '$ref', 'allOf', 'then', 'else', 'dependentSchemas', 'false']);
+
+const escaparPuntero = (segmento: string): string => segmento.replace(/~/g, '~0').replace(/\//g, '~1');
+
+/**
+ * Salida de `@cfworker/json-schema` → `{ ruta, mensaje }` útil para corregir: solo hojas, sin duplicados y con
+ * tope `MAXIMO_ERRORES`. Con `additionalProperties: false` la librería también marca como «adicional» toda
+ * propiedad declarada que falló su propio esquema; esas se omiten y la propiedad realmente no permitida se
+ * reporta en su propia ruta.
+ */
+export function traducirErrores(errores: readonly OutputUnit[]): ErrorEsquema[] {
+  const hojas = errores.filter((e) => !CONTENEDORES.has(e.keyword));
+  const conErrorPropio = new Set(hojas.filter((e) => e.keyword !== 'additionalProperties').map((e) => e.instanceLocation));
+  const vistos = new Set<string>();
+  const salida: ErrorEsquema[] = [];
+  for (const error of hojas) {
+    let ubicacion = error.instanceLocation;
+    if (error.keyword === 'additionalProperties') {
+      const propiedad = /Property "([^"]+)"/.exec(error.error)?.[1];
+      if (propiedad !== undefined) {
+        const hija = `${ubicacion}/${escaparPuntero(propiedad)}`;
+        if (conErrorPropio.has(hija)) continue;
+        ubicacion = hija;
+      }
+    }
+    const ruta = ubicacion.replace(/^#/, '') || '/';
+    const clave = `${ruta}\u0000${error.error}`;
+    if (vistos.has(clave)) continue;
+    vistos.add(clave);
+    salida.push({ ruta, mensaje: error.error });
+    if (salida.length >= MAXIMO_ERRORES) break;
+  }
+  return salida;
+}
+
+/** Valida `valor` contra el esquema `nombre`. Nunca lanza por un valor inválido: lo describe. */
+export async function validarContraEsquema(nombre: NombreEsquema, valor: unknown): Promise<ResultadoEsquema> {
+  const validador = await validadorDe(nombre);
+  const resultado = validador.validate(valor);
+  return { valido: resultado.valid, errores: resultado.valid ? [] : traducirErrores(resultado.errors) };
+}

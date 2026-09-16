@@ -1,3 +1,25 @@
-# Ejemplos contractuales pendientes
+# Ejemplos contractuales
 
-Reserva de payloads sintéticos válidos e inválidos por versión de schema y por operación. Añadirlos con pruebas que comprueben aceptación/rechazo. Los fixtures existentes en los tests de contratos siguen vigentes; esta carpeta no declara ejemplos nuevos validados.
+Payloads sintéticos por esquema, con el envoltorio `{ "$schema", "description", "value" }`: `<esquema>.valido.json` debe ser aceptado por `schemas/<esquema>.json` y `<esquema>.invalido.json` debe ser rechazado por al menos dos motivos, enumerados en su `description`. Los sufijos son solo `.valido` e `.invalido`, siempre en pareja. `test_contracts.py` (parte de `pnpm verify`) los valida a todos; sirven de fixtures para QA y de mocks para SSDD/Dei. Ningún ejemplo contiene datos personales.
+
+Los ejemplos de los esquemas con CHECK los usan además las pruebas generadas `supabase/tests/32_contratos_backoffice.sql` (migración 44) y `supabase/tests/33_contratos_compatibles_pg_jsonschema.sql` (`detecciones.v1` y `neurocnt_hechos_visuales.v1`, migración 46) para comprobar en pg_jsonschema real que el válido se acepta y el inválido se rechaza; `test_pg_jsonschema_contracts.py` exige el mismo resultado con semántica draft-7, que es la que aplica pg_jsonschema en Supabase. Los ejemplos válidos de `evaluacion_corrida.v1` y `metas_reto.v1` cumplen también las reglas semánticas de `backoffice_contracts.py` (coherencia aritmética y metas sin repetir). Sus cifras son sintéticas: no son resultados ni metas del reto, salvo la meta de integridad sembrada.
+
+| Esquema | Válido | Inválido |
+|---|---|---|
+| `regiones_redactadas.v1` | `regiones_redactadas.v1.valido.json` | `regiones_redactadas.v1.invalido.json` |
+| `ingesta_reporte.v1` | `ingesta_reporte.v1.valido.json` | `ingesta_reporte.v1.invalido.json` |
+| `detecciones.v1` | `detecciones.v1.valido.json` | `detecciones.v1.invalido.json` |
+| `neurocnt_hechos_visuales.v1` | `neurocnt_hechos_visuales.v1.valido.json` | `neurocnt_hechos_visuales.v1.invalido.json` |
+| `evaluacion_corrida.v1` | `evaluacion_corrida.v1.valido.json` | `evaluacion_corrida.v1.invalido.json` |
+| `limites_ingesta.v1` | `limites_ingesta.v1.valido.json` | `limites_ingesta.v1.invalido.json` |
+| `mapa_calor.v1` | `mapa_calor.v1.valido.json` | `mapa_calor.v1.invalido.json` |
+| `metas_reto.v1` | `metas_reto.v1.valido.json` | `metas_reto.v1.invalido.json` |
+| `problema.v1` | `problema.v1.valido.json` | `problema.v1.invalido.json` |
+| `recibo_original.v1` | `recibo_original.v1.valido.json` | `recibo_original.v1.invalido.json` |
+| `reporte_creado.v1` | `reporte_creado.v1.valido.json` | `reporte_creado.v1.invalido.json` |
+| `url_evidencia.v1` | `url_evidencia.v1.valido.json` | `url_evidencia.v1.invalido.json` |
+| `decision_solicitud.v1` | `decision_solicitud.v1.valido.json` | `decision_solicitud.v1.invalido.json` |
+| `decision_registrada.v1` | `decision_registrada.v1.valido.json` | `decision_registrada.v1.invalido.json` |
+| `verificacion_expediente.v1` | `verificacion_expediente.v1.valido.json` | `verificacion_expediente.v1.invalido.json` |
+
+Los siete ejemplos de la API HTTP los valida además `test_api_contracts.py` (jsonschema) y ninguno respalda un CHECK de la base.

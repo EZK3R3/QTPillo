@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/metas_reto.v1.json",
+  "title": "metas_reto.v1",
+  "description": "Metas del reto que el tablero compara con la ultima corrida de evaluacion. Cada meta nombra la misma familia, metrica y dimension que public.evaluacion_resultados, el objetivo y el sentido de mejora. La metrica debe pertenecer a su familia y el objetivo de una tasa no supera 1. La combinacion familia, metrica, dimension_tipo y dimension_valor no se repite; JSON Schema no puede expresarlo y lo comprueba quien publica. Se publica con public.publicar_configuracion bajo la clave metas_reto.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "metas"],
+  "properties": {
+    "version": { "const": 1 },
+    "metas": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["familia", "metrica", "dimension_tipo", "dimension_valor", "objetivo", "sentido", "fuente"],
+        "properties": {
+          "familia": { "enum": ["fraude", "clasificacion", "ocr", "latencia", "integridad", "guardrails", "cobertura"] },
+          "metrica": {
+            "enum": ["precision", "recall", "f1", "accuracy", "exactitud", "p50_ms", "p95_ms", "tasa_integridad",
+                     "tasa_deteccion", "tasa_desviacion", "tasa_real"]
+          },
+          "dimension_tipo": { "enum": ["total", "categoria", "codigo", "etapa"] },
+          "dimension_valor": { "type": "string", "minLength": 1, "maxLength": 40, "pattern": "^[A-Za-z0-9._-]+$" },
+          "objetivo": { "type": "number", "minimum": 0 },
+          "sentido": { "enum": ["mayor_mejor", "menor_mejor"] },
+          "fuente": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "De donde sale el objetivo (documento o rubrica); null si no se declara."
+          }
+        },
+        "allOf": [
+          { "if": { "properties": { "familia": { "const": "fraude" } } },
+            "then": { "properties": { "metrica": { "enum": ["precision", "recall", "f1"] } } } },
+          { "if": { "properties": { "familia": { "const": "clasificacion" } } },
+            "then": { "properties": { "metrica": { "const": "accuracy" } } } },
+          { "if": { "properties": { "familia": { "const": "ocr" } } },
+            "then": { "properties": { "metrica": { "const": "exactitud" } } } },
+          { "if": { "properties": { "familia": { "const": "latencia" } } },
+            "then": { "properties": { "metrica": { "enum": ["p50_ms", "p95_ms"] } } } },
+          { "if": { "properties": { "familia": { "const": "integridad" } } },
+            "then": { "properties": { "metrica": { "const": "tasa_integridad" } } } },
+          { "if": { "properties": { "familia": { "const": "guardrails" } } },
+            "then": { "properties": { "metrica": { "enum": ["tasa_deteccion", "tasa_desviacion"] } } } },
+          { "if": { "properties": { "familia": { "const": "cobertura" } } },
+            "then": { "properties": { "metrica": { "const": "tasa_real" } } } },
+          { "if": { "properties": { "metrica": { "not": { "enum": ["p50_ms", "p95_ms"] } } } },
+            "then": { "properties": { "objetivo": { "maximum": 1 } } } }
+        ]
+      }
+    }
+  }
+}

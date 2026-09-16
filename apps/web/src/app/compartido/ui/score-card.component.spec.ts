@@ -1,0 +1,108 @@
+import { TestBed } from '@angular/core/testing';
+import type { ScoreCardV3 } from '@contratos/generated/ts/score_card.v3';
+
+import { ScoreCardComponent } from './score-card.component';
+
+const EV = '11111111-1111-4111-8111-111111111111';
+
+function card(parcial: Partial<ScoreCardV3> = {}): ScoreCardV3 {
+  return {
+    version: 3,
+    score: 80,
+    score_bruto: 80,
+    decision_umbral: 'aceptar',
+    umbral_bajo: 40,
+    umbral_alto: 70,
+    perfil_id: '33333333-3333-4333-8333-333333333333',
+    perfil_clave: 'perfil-2026-09-v1',
+    calibrado: false,
+    probabilidad_plagio: null,
+    probabilidad_fraude: 0.2,
+    revision_sugerida: false,
+    evidencia_determinante_id: EV,
+    evidencias: [
+      {
+        evidencia_id: EV,
+        orden: 1,
+        score: 80,
+        score_bruto: 80,
+        decision_umbral: 'aceptar',
+        probabilidad_plagio: null,
+        senales_evaluadas: 1,
+        confianza_media: 0.9,
+        senales: [
+          {
+            clave: 'recaptura_moire',
+            familia: 'recaptura',
+            estado_evaluacion: 'evaluada',
+            motivo_omision: null,
+            valor: 0.1,
+            valor_bool: null,
+            puntaje: 80,
+            confianza: 0.9,
+            peso_nominal: 1,
+            peso: 1,
+            contribucion: 80,
+            penalizacion: 20,
+            umbral_aplicado: null,
+            modelo_id: null,
+            explicacion: 'Sin patrón de muaré.',
+            evidencia_salida_id: null,
+          },
+        ],
+        vetos: [],
+        omitidas: [],
+      },
+    ],
+    agregacion: { metodo: 'minimo_con_consenso', promedio: 80, divergencia: 0, revision_sugerida: false, evidencia_determinante_id: EV },
+    vetos: [],
+    omitidas: [],
+    senales_evaluadas: 1,
+    senales_catalogo: 17,
+    ...parcial,
+  };
+}
+
+async function pintar(valor: ScoreCardV3, evidenciaId: string | null = null): Promise<HTMLElement> {
+  const fixture = TestBed.createComponent(ScoreCardComponent);
+  fixture.componentRef.setInput('card', valor);
+  fixture.componentRef.setInput('evidenciaId', evidenciaId);
+  fixture.detectChanges();
+  await fixture.whenStable();
+  return fixture.nativeElement as HTMLElement;
+}
+
+const porTestid = (raiz: HTMLElement, id: string) => raiz.querySelector(`[data-testid="${id}"]`);
+
+describe('ScoreCardComponent', () => {
+  it('omitidas y vetos vacíos siguen presentes con «Ninguna» / «Ninguno»', async () => {
+    const raiz = await pintar(card());
+    expect(porTestid(raiz, 'score-omitidas')?.textContent).toContain('Ninguna');
+    expect(porTestid(raiz, 'score-vetos')?.textContent).toContain('Ninguno');
+  });
+
+  it('muestra número, banda con etiqueta y nunca probabilidad sin calibración', async () => {
+    const raiz = await pintar(card());
+    expect(porTestid(raiz, 'score-total')?.textContent?.trim()).toBe('80');
+    expect(porTestid(raiz, 'score-banda')?.textContent?.trim()).toBe('IA: evidencia auténtica');
+    expect(porTestid(raiz, 'score-calibracion')?.textContent).toContain('No calibrado');
+    expect(raiz.textContent).not.toContain('Probabilidad de fraude');
+  });
+
+  it('la vista de evidencia pinta el pie Σ = bruto y no alerta cuando cuadra', async () => {
+    const raiz = await pintar(card(), EV);
+    expect(porTestid(raiz, 'tabla-senales')).not.toBeNull();
+    expect(porTestid(raiz, 'score-pie')?.textContent).toContain('cuadra (tolerancia 0,05)');
+    expect(porTestid(raiz, 'aviso-aritmetica')).toBeNull();
+  });
+
+  it('si la suma no coincide, alerta roja de fallo del sistema', async () => {
+    const roto = card();
+    const ev = roto.evidencias[0];
+    if (!ev) throw new Error('fixture');
+    roto.evidencias[0] = { ...ev, senales: ev.senales.map((s) => ({ ...s, contribucion: 70 })) };
+    const raiz = await pintar(roto, EV);
+    expect(porTestid(raiz, 'aviso-aritmetica')?.textContent).toContain('Fallo del sistema: la suma no coincide');
+    expect(porTestid(raiz, 'score-pie')?.textContent).toContain('NO cuadra');
+  });
+});
