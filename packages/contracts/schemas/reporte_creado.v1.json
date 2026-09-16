@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/reporte_creado.v1.json",
+  "title": "reporte_creado.v1",
+  "description": "Estado de recepción asignado por la base al reporte.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "reporte_id",
+    "estado",
+    "recibido_en"
+  ],
+  "properties": {
+    "reporte_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 36,
+      "format": "uuid"
+    },
+    "estado": {
+      "type": "string",
+      "enum": [
+        "recibido",
+        "en_analisis",
+        "error_analisis",
+        "descartado",
+        "en_revision",
+        "aprobado",
+        "rechazado",
+        "devuelto",
+        "duplicado",
+        "purgado"
+      ]
+    },
+    "recibido_en": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "format": "date-time"
+    }
+  }
+}

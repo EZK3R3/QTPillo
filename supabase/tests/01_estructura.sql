@@ -212,7 +212,8 @@ select has_function('public', f, 'funcion public.' || f || ' existe')
     'rotar_cliente_integracion','cambiar_activo_cliente_integracion','publicar_configuracion',
     'registrar_clave_firma','reservar_analisis_simulacion','tomar_analisis_simulado',
     'latir_analisis_simulado','completar_analisis_simulado','reintentar_analisis_simulado',
-    'marcar_analisis_incompleto_simulado','solicitar_sello_expediente']) as f;
+    'marcar_analisis_incompleto_simulado','solicitar_sello_expediente',
+    'registrar_decision_api']) as f;
 
 select has_function('antifraude', f, 'funcion antifraude.' || f || ' existe')
   from unnest(array[
@@ -225,8 +226,8 @@ select has_function('antifraude', f, 'funcion antifraude.' || f || ' existe')
 select hasnt_function('public', 'encolar_reporte', 'no queda ninguna funcion de encolado externo');
 select is(
   (select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname in ('public','antifraude')), 129,
-  'hay exactamente 129 funciones entre public y antifraude');
+    where n.nspname in ('public','antifraude')), 130,
+  'hay exactamente 130 funciones entre public y antifraude');
 
 -- E14 · lote 45: decisiones append-only con la unica excepcion de la retencion del motivo.
 select has_function('public', f, 'funcion public.' || f || ' existe')

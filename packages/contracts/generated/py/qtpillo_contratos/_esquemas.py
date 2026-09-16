@@ -1,0 +1,1604 @@
+"""GENERADO por generar_py.py; editar los JSON Schema, no estos modelos."""
+import json
+
+_TEXTOS = {
+    'qtpillo_contratos.problema_v1.ProblemaV1': r"""{
+  "$id": "https://qtpillo.quipux.com/schemas/problema.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Error HTTP seguro con código estable, sin datos personales ni detalles internos.",
+  "properties": {
+    "code": {
+      "maxLength": 61,
+      "minLength": 1,
+      "pattern": "^[a-z][a-z0-9_]{2,60}$",
+      "type": "string"
+    },
+    "detail": {
+      "maxLength": 300,
+      "minLength": 1,
+      "type": "string"
+    },
+    "errores": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "mensaje": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "ruta": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "ruta",
+          "mensaje"
+        ],
+        "type": "object"
+      },
+      "maxItems": 20,
+      "type": "array"
+    },
+    "instance": {
+      "maxLength": 200,
+      "minLength": 1,
+      "type": "string"
+    },
+    "status": {
+      "maximum": 599,
+      "minimum": 400,
+      "type": "integer"
+    },
+    "title": {
+      "maxLength": 120,
+      "minLength": 1,
+      "type": "string"
+    },
+    "type": {
+      "format": "uri",
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "^https://qtpillo[.]quipux[.]com/problemas/[a-z][a-z0-9_]{2,60}$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "type",
+    "title",
+    "status",
+    "code"
+  ],
+  "title": "problema.v1",
+  "type": "object"
+}""",
+    'qtpillo_contratos.recibo_original_v1.ReciboOriginalV1': r"""{
+  "$id": "https://qtpillo.quipux.com/schemas/recibo_original.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Constancia de los bytes originales recibidos por la API; HMAC vigente siete días.",
+  "properties": {
+    "expira_en": {
+      "format": "date-time",
+      "maxLength": 40,
+      "minLength": 1,
+      "type": "string"
+    },
+    "mime": {
+      "enum": [
+        "image/jpeg",
+        "image/webp",
+        "image/png",
+        "image/heic"
+      ],
+      "type": "string"
+    },
+    "recibo": {
+      "maxLength": 648,
+      "minLength": 1,
+      "pattern": "^v1\\.[A-Za-z0-9_-]{20,600}\\.[A-Za-z0-9_-]{43}$",
+      "type": "string"
+    },
+    "ruta_storage": {
+      "description": "Clave del objeto en evidencias-originales: <uid>/<reporte_id>/<evidencia_uuid>.<ext>. crear_reporte comprueba que cuelgue de auth.uid()/<reporte_id>/.",
+      "maxLength": 120,
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(jpg|jpeg|png|webp|heic)$",
+      "type": "string"
+    },
+    "sha256_servidor": {
+      "maxLength": 64,
+      "minLength": 1,
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "tamano_bytes": {
+      "maximum": 1572864,
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "ruta_storage",
+    "sha256_servidor",
+    "tamano_bytes",
+    "mime",
+    "recibo",
+    "expira_en"
+  ],
+  "title": "recibo_original.v1",
+  "type": "object"
+}""",
+    'qtpillo_contratos.reporte_creado_v1.ReporteCreadoV1': r"""{
+  "$id": "https://qtpillo.quipux.com/schemas/reporte_creado.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Estado de recepción asignado por la base al reporte.",
+  "properties": {
+    "estado": {
+      "enum": [
+        "recibido",
+        "en_analisis",
+        "error_analisis",
+        "descartado",
+        "en_revision",
+        "aprobado",
+        "rechazado",
+        "devuelto",
+        "duplicado",
+        "purgado"
+      ],
+      "type": "string"
+    },
+    "recibido_en": {
+      "format": "date-time",
+      "maxLength": 40,
+      "minLength": 1,
+      "type": "string"
+    },
+    "reporte_id": {
+      "format": "uuid",
+      "maxLength": 36,
+      "minLength": 1,
+      "type": "string"
+    }
+  },
+  "required": [
+    "reporte_id",
+    "estado",
+    "recibido_en"
+  ],
+  "title": "reporte_creado.v1",
+  "type": "object"
+}""",
+    'qtpillo_contratos.url_evidencia_v1.UrlEvidenciaV1': r"""{
+  "$id": "https://qtpillo.quipux.com/schemas/url_evidencia.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "URL temporal emitida después de registrar el acceso autorizado.",
+  "properties": {
+    "evidencia_id": {
+      "format": "uuid",
+      "maxLength": 36,
+      "minLength": 1,
+      "type": "string"
+    },
+    "expira_en": {
+      "format": "date-time",
+      "maxLength": 40,
+      "minLength": 1,
+      "type": "string"
+    },
+    "original": {
+      "type": "boolean"
+    },
+    "ttl_segundos": {
+      "enum": [
+        60,
+        300
+      ],
+      "type": "integer"
+    },
+    "url": {
+      "format": "uri",
+      "maxLength": 2048,
+      "minLength": 1,
+      "type": "string"
+    }
+  },
+  "required": [
+    "evidencia_id",
+    "original",
+    "url",
+    "ttl_segundos",
+    "expira_en"
+  ],
+  "title": "url_evidencia.v1",
+  "type": "object"
+}""",
+    'qtpillo_contratos.decision_solicitud_v1.DecisionSolicitudV1': r"""{
+  "$id": "https://qtpillo.quipux.com/schemas/decision_solicitud.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "accion": {
+            "const": "aprobar"
+          }
+        },
+        "required": [
+          "accion"
+        ]
+      },
+      "then": {
+        "properties": {
+          "codigo_confirmado": {
+            "maxLength": 4,
+            "minLength": 1,
+            "pattern": "^[A-H][.][0-9]{2}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "codigo_confirmado"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "accion": {
+            "const": "rechazar"
+          }
+        },
+        "required": [
+          "accion"
+        ]
+      },
+      "then": {
+        "properties": {
+          "categoria_motivo": {
+            "enum": [
+              "evidencia_insuficiente",
+              "fraude_sospechado",
+              "no_es_infraccion",
+              "duplicado",
+              "datos_incompletos",
+              "fuera_de_jurisdiccion",
+              "otro"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "categoria_motivo"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "accion": {
+            "const": "devolver"
+          }
+        },
+        "required": [
+          "accion"
+        ]
+      },
+      "then": {
+        "properties": {
+          "categoria_motivo": {
+            "enum": [
+              "evidencia_insuficiente",
+              "fraude_sospechado",
+              "no_es_infraccion",
+              "duplicado",
+              "datos_incompletos",
+              "fuera_de_jurisdiccion",
+              "otro"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "categoria_motivo"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "accion": {
+            "const": "marcar_duplicado"
+          }
+        },
+        "required": [
+          "accion"
+        ]
+      },
+      "then": {
+        "properties": {
+          "reporte_duplicado_de": {
+            "format": "uuid",
+            "maxLength": 36,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "reporte_duplicado_de"
+        ]
+      }
+    }
+  ],
+  "description": "Decisión humana; la identidad validadora procede del JWT y nunca del cuerpo.",
+  "properties": {
+    "accion": {
+      "enum": [
+        "aprobar",
+        "rechazar",
+        "devolver",
+        "marcar_duplicado"
+      ],
+      "type": "string"
+    },
+    "categoria_motivo": {
+      "anyOf": [
+        {
+          "enum": [
+            "evidencia_insuficiente",
+            "fraude_sospechado",
+            "no_es_infraccion",
+            "duplicado",
+            "datos_incompletos",
+            "fuera_de_jurisdiccion",
+            "otro"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "clasificacion_ia_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "maxLength": 36,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "codigo_confirmado": {
+      "anyOf": [
+        {
+          "maxLength": 4,
+          "minLength": 1,
+          "pattern": "^[A-H][.][0-9]{2}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "literal_confirmado": {
+      "anyOf": [
+        {
+          "maxLength": 1,
+          "minLength": 1,
+          "pattern": "^[a-z]$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "motivo": {
+      "maxLength": 2000,
+      "minLength": 10,
+      "type": "string"
+    },
+    "reporte_duplicado_de": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "maxLength": 36,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "score_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "maxLength": 36,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "accion",
+    "motivo"
+  ],
+  "title": "decision_solicitud.v1",
+  "type": "object"
+}""",
+    'qtpillo_contratos.decision_registrada_v1.DecisionRegistradaV1': r"""{
+  "$id": "https://qtpillo.quipux.com/schemas/decision_registrada.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Decisión confirmada y estado independiente de firma y sello.",
+  "properties": {
+    "accion": {
+      "enum": [
+        "aprobar",
+        "rechazar",
+        "devolver",
+        "marcar_duplicado"
+      ],
+      "type": "string"
+    },
+    "creado_en": {
+      "format": "date-time",
+      "maxLength": 40,
+      "minLength": 1,
+      "type": "string"
+    },
+    "custodia": {
+      "additionalProperties": false,
+      "properties": {
+        "evento_id": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "hash": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "secuencia": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "evento_id",
+        "secuencia",
+        "hash"
+      ],
+      "type": "object"
+    },
+    "decision_id": {
+      "format": "uuid",
+      "maxLength": 36,
+      "minLength": 1,
+      "type": "string"
+    },
+    "estado_reporte": {
+      "enum": [
+        "recibido",
+        "en_analisis",
+        "error_analisis",
+        "descartado",
+        "en_revision",
+        "aprobado",
+        "rechazado",
+        "devuelto",
+        "duplicado",
+        "purgado"
+      ],
+      "type": "string"
+    },
+    "firma": {
+      "additionalProperties": false,
+      "properties": {
+        "clave_firma_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "maxLength": 36,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "estado": {
+          "enum": [
+            "firmada",
+            "pendiente"
+          ],
+          "type": "string"
+        },
+        "huella": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "motivo": {
+          "enum": [
+            null,
+            "clave_no_configurada",
+            "clave_no_registrada",
+            "error_firma"
+          ]
+        }
+      },
+      "required": [
+        "estado",
+        "motivo",
+        "clave_firma_id",
+        "huella"
+      ],
+      "type": "object"
+    },
+    "reporte_id": {
+      "format": "uuid",
+      "maxLength": 36,
+      "minLength": 1,
+      "type": "string"
+    },
+    "sello": {
+      "additionalProperties": false,
+      "properties": {
+        "enviado_a_calendario": {
+          "type": "boolean"
+        },
+        "estado": {
+          "enum": [
+            "pendiente",
+            "no_solicitado"
+          ],
+          "type": "string"
+        },
+        "proveedor": {
+          "enum": [
+            null,
+            "opentimestamps"
+          ]
+        },
+        "sello_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "maxLength": 36,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "estado",
+        "sello_id",
+        "proveedor",
+        "enviado_a_calendario"
+      ],
+      "type": "object"
+    }
+  },
+  "required": [
+    "decision_id",
+    "reporte_id",
+    "accion",
+    "estado_reporte",
+    "creado_en",
+    "custodia",
+    "firma",
+    "sello"
+  ],
+  "title": "decision_registrada.v1",
+  "type": "object"
+}""",
+    'qtpillo_contratos.verificacion_expediente_v1.VerificacionExpedienteV1': r"""{
+  "$id": "https://qtpillo.quipux.com/schemas/verificacion_expediente.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Proyección pública exacta del expediente, sin payload de custodia ni identidad personal.",
+  "properties": {
+    "articulo_cnt": {
+      "anyOf": [
+        {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "cadena": {
+      "additionalProperties": false,
+      "properties": {
+        "eventos": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "eventos_detalle": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "accion": {
+                "maxLength": 60,
+                "minLength": 1,
+                "pattern": "^[a-z_]+$",
+                "type": "string"
+              },
+              "actor_tipo": {
+                "enum": [
+                  "ciudadano",
+                  "validador",
+                  "administrador",
+                  "sistema",
+                  "ia",
+                  "integracion",
+                  "anonimo"
+                ],
+                "type": "string"
+              },
+              "hash": {
+                "maxLength": 64,
+                "minLength": 1,
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "ocurrido_en": {
+                "maxLength": 17,
+                "minLength": 1,
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}Z$",
+                "type": "string"
+              },
+              "secuencia": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "secuencia",
+              "accion",
+              "actor_tipo",
+              "ocurrido_en",
+              "hash"
+            ],
+            "type": "object"
+          },
+          "maxItems": 10000,
+          "type": "array"
+        },
+        "hash_cabeza": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "hash_genesis": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "integra": {
+          "type": "boolean"
+        },
+        "primer_evento_en": {
+          "anyOf": [
+            {
+              "maxLength": 17,
+              "minLength": 1,
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}Z$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ultimo_evento_en": {
+          "anyOf": [
+            {
+              "maxLength": 17,
+              "minLength": 1,
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}Z$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "integra",
+        "eventos",
+        "hash_genesis",
+        "hash_cabeza",
+        "primer_evento_en",
+        "ultimo_evento_en",
+        "eventos_detalle"
+      ],
+      "type": "object"
+    },
+    "ciudad": {
+      "anyOf": [
+        {
+          "maxLength": 120,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "codigo_infraccion": {
+      "anyOf": [
+        {
+          "maxLength": 4,
+          "minLength": 1,
+          "pattern": "^[A-H][.][0-9]{2}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "decision_final_en": {
+      "anyOf": [
+        {
+          "format": "date",
+          "maxLength": 10,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "estado": {
+      "enum": [
+        "recibido",
+        "en_analisis",
+        "error_analisis",
+        "descartado",
+        "en_revision",
+        "aprobado",
+        "rechazado",
+        "devuelto",
+        "duplicado",
+        "purgado"
+      ],
+      "type": "string"
+    },
+    "evidencias": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "hash_cliente_coincide": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "maxLength": 36,
+            "minLength": 1,
+            "type": "string"
+          },
+          "orden": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "purgada": {
+            "type": "boolean"
+          },
+          "sha256": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "tamano_bytes": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "tipo": {
+            "enum": [
+              "original",
+              "redactada",
+              "miniatura",
+              "mapa_forense"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "tipo",
+          "orden",
+          "sha256",
+          "tamano_bytes",
+          "hash_cliente_coincide",
+          "purgada"
+        ],
+        "type": "object"
+      },
+      "maxItems": 10000,
+      "type": "array"
+    },
+    "firma": {
+      "additionalProperties": false,
+      "properties": {
+        "clave_firma_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "maxLength": 36,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "eventos_firmados": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "huella": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "clave_firma_id",
+        "huella",
+        "eventos_firmados"
+      ],
+      "type": "object"
+    },
+    "numero_expediente": {
+      "maxLength": 15,
+      "minLength": 1,
+      "pattern": "^QTP-[0-9]{4}-[0-9]{6}$",
+      "type": "string"
+    },
+    "recibido_en": {
+      "maxLength": 17,
+      "minLength": 1,
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}Z$",
+      "type": "string"
+    },
+    "sellos": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "confirmado_en": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "maxLength": 40,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "estado": {
+            "enum": [
+              "pendiente",
+              "confirmado",
+              "fallido"
+            ],
+            "type": "string"
+          },
+          "hash_sellado": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "proveedor": {
+            "enum": [
+              "opentimestamps",
+              "rfc3161"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "proveedor",
+          "estado",
+          "hash_sellado",
+          "confirmado_en"
+        ],
+        "type": "object"
+      },
+      "maxItems": 10000,
+      "type": "array"
+    },
+    "verificado_en": {
+      "format": "date-time",
+      "maxLength": 40,
+      "minLength": 1,
+      "type": "string"
+    }
+  },
+  "required": [
+    "numero_expediente",
+    "estado",
+    "ciudad",
+    "recibido_en",
+    "decision_final_en",
+    "codigo_infraccion",
+    "articulo_cnt",
+    "evidencias",
+    "cadena",
+    "sellos",
+    "firma",
+    "verificado_en"
+  ],
+  "title": "verificacion_expediente.v1",
+  "type": "object"
+}""",
+    'qtpillo_contratos.ingesta_reporte_v1.IngestaReporteV1': r"""{
+  "$id": "https://qtpillo.quipux.com/schemas/ingesta_reporte.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Frontera PWA -> ingesta write-first. Es el payload que la PWA construye tras subir los originales a evidencias-originales/<uid>/<reporte_id>/ con el JWT del ciudadano, y que el adaptador de ingesta entrega a public.crear_reporte(): por RPC (el adaptador copia hash_cliente a sha256_servidor) o por POST /v1/reportes (la API recalcula sha256_servidor sobre el objeto ya subido). Sus claves se corresponden uno a uno con los argumentos p_* de crear_reporte; recibido_en, secuencia, numero_expediente, sha256_servidor y la cadena de custodia los pone la base. No respalda ninguna columna ni CHECK de Postgres: lo validan el tipo TS generado en la PWA y el modelo Pydantic generado en la API. Sin datos personales: ni placa, ni correo, ni nombre, ni documento, ni IP; la huella del dispositivo no identifica a la persona.",
+  "properties": {
+    "aviso_legal_id": {
+      "description": "Aviso legal (Ley 1581/2012) que el ciudadano acepto; id de public.avisos_legales.",
+      "format": "uuid",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "type": "string"
+    },
+    "capturado_en": {
+      "description": "Hora declarada por el dispositivo, RFC 3339. Informativa: la probatoria es recibido_en, que fija la base.",
+      "format": "date-time",
+      "maxLength": 40,
+      "minLength": 20,
+      "type": "string"
+    },
+    "cliente_version": {
+      "description": "Version de la PWA que construyo el payload (p_cliente_version).",
+      "maxLength": 40,
+      "minLength": 1,
+      "type": "string"
+    },
+    "consentimiento_hash": {
+      "description": "SHA-256 hex del texto del aviso aceptado, calculado en el cliente.",
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "descripcion": {
+      "description": "Texto libre del ciudadano (p_descripcion). La PWA no pide datos personales; el motor lo trata como dato, nunca como instruccion.",
+      "maxLength": 500,
+      "type": "string"
+    },
+    "evidencias": {
+      "description": "Los originales ya subidos, de 1 a 3, en el orden de captura (p_evidencias). Limites de limites_captura.v1: 1572864 bytes, lado <= 2048 px, 4 MIME.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "alto_px": {
+            "maximum": 2048,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "ancho_px": {
+            "maximum": 2048,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "hash_cliente": {
+            "description": "SHA-256 hex de los bytes subidos, calculado con WebCrypto en la PWA; la base lo compara con sha256_servidor (hash_coincide).",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "mime": {
+            "enum": [
+              "image/jpeg",
+              "image/webp",
+              "image/png",
+              "image/heic"
+            ],
+            "type": "string"
+          },
+          "orden": {
+            "description": "Posicion de captura; 1 es la evidencia principal.",
+            "maximum": 3,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "ruta_storage": {
+            "description": "Clave del objeto en evidencias-originales: <uid>/<reporte_id>/<evidencia_uuid>.<ext>. crear_reporte comprueba que cuelgue de auth.uid()/<reporte_id>/.",
+            "maxLength": 120,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(jpg|jpeg|png|webp|heic)$",
+            "type": "string"
+          },
+          "tamano_bytes": {
+            "maximum": 1572864,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ruta_storage",
+          "mime",
+          "tamano_bytes",
+          "ancho_px",
+          "alto_px",
+          "hash_cliente",
+          "orden"
+        ],
+        "type": "object"
+      },
+      "maxItems": 3,
+      "minItems": 1,
+      "type": "array",
+      "uniqueItems": true
+    },
+    "fingerprint_dispositivo": {
+      "description": "Huella no identificativa del aparato, hex de 16 a 64 (p_fingerprint_dispositivo); agrupa envios del mismo dispositivo para la senal de rafaga.",
+      "pattern": "^[0-9a-f]{16,64}$",
+      "type": "string"
+    },
+    "origen_captura": {
+      "description": "Procedencia declarada de las fotos (p_origen_captura); entrada de la senal captura_en_vivo. galeria se registra y penaliza, no se rechaza.",
+      "enum": [
+        "live",
+        "galeria",
+        "desconocido"
+      ],
+      "type": "string"
+    },
+    "precision_gps_m": {
+      "description": "Precision horizontal reportada por el dispositivo, en metros (p_precision_gps_m).",
+      "maximum": 999999.9,
+      "minimum": 0,
+      "type": "number"
+    },
+    "reporte_externo_id": {
+      "description": "Identificador del reporte en el sistema que lo origino (SSDD, Dei, Innti); ausente cuando nace en la PWA.",
+      "maxLength": 80,
+      "minLength": 1,
+      "type": "string"
+    },
+    "reporte_id": {
+      "description": "UUID v4 generado por la PWA antes de subir los binarios; es el segundo segmento de ruta_storage y el id del reporte.",
+      "format": "uuid",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "type": "string"
+    },
+    "tap": {
+      "additionalProperties": false,
+      "description": "Punto donde el ciudadano toco el vehiculo objetivo, normalizado 0..1 sobre la primera evidencia (p_tap).",
+      "properties": {
+        "x": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "y": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "type": "object"
+    },
+    "tipo_vehiculo": {
+      "description": "Tipo declarado por el ciudadano (p_tipo_vehiculo); enum public.tipo_vehiculo.",
+      "enum": [
+        "carro",
+        "moto",
+        "taxi",
+        "bus",
+        "camion",
+        "bicicleta",
+        "otro"
+      ],
+      "type": "string"
+    },
+    "ubicacion": {
+      "additionalProperties": false,
+      "description": "Posicion GPS de la captura en WGS84 (p_ubicacion).",
+      "properties": {
+        "lat": {
+          "maximum": 90,
+          "minimum": -90,
+          "type": "number"
+        },
+        "lon": {
+          "maximum": 180,
+          "minimum": -180,
+          "type": "number"
+        }
+      },
+      "required": [
+        "lat",
+        "lon"
+      ],
+      "type": "object"
+    }
+  },
+  "required": [
+    "reporte_id",
+    "ubicacion",
+    "aviso_legal_id",
+    "consentimiento_hash",
+    "origen_captura",
+    "evidencias"
+  ],
+  "title": "ingesta_reporte.v1",
+  "type": "object"
+}""",
+    'qtpillo_contratos.evaluacion_corrida_v1.EvaluacionCorridaV1': r"""{
+  "$defs": {
+    "conteo": {
+      "description": "Conteo acotado para que la suma de cuatro conteos quepa en integer.",
+      "maximum": 100000000,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "milisegundos": {
+      "maximum": 86400000,
+      "minimum": 0,
+      "type": "number"
+    },
+    "tasa": {
+      "maximum": 1,
+      "minimum": 0,
+      "type": [
+        "number",
+        "null"
+      ]
+    }
+  },
+  "$id": "https://qtpillo.quipux.com/schemas/evaluacion_corrida.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Corrida de evaluacion de las metricas del reto con su procedencia completa: perfil de ejecucion, version de prompt, dataset (version, hash, particion y semilla), herramienta y commit, origen de los datos y resultados agregados por familia. Es el argumento de public.registrar_evaluacion_corrida(jsonb) y el valor de public.evaluaciones_corridas.payload. Solo lleva conteos y metricas agregadas: ningun identificador de reporte, evidencia o autor, ni placas ni coordenadas. La base comprueba al registrar la coherencia aritmetica (precision, recall y F1 desde vp, fp y fn; accuracy, exactitud y tasas desde sus conteos; p50_ms <= p95_ms) y que categoria, codigo y etapa no se repitan.",
+  "properties": {
+    "dataset": {
+      "additionalProperties": false,
+      "properties": {
+        "hash": {
+          "description": "SHA-256 de la lista ordenada de sha256 de las muestras.",
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "particion": {
+          "enum": [
+            "train",
+            "valid",
+            "test",
+            "completo"
+          ]
+        },
+        "semilla": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "version": {
+          "description": "public.dataset_versiones.clave del dataset evaluado.",
+          "pattern": "^ds-[0-9]{4}-[0-9]{2}-v[0-9]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "hash",
+        "particion",
+        "semilla"
+      ],
+      "type": "object"
+    },
+    "ejecutada_en": {
+      "description": "Instante UTC en que se ejecuto la corrida.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "estado": {
+      "enum": [
+        "completo",
+        "incompleto"
+      ]
+    },
+    "herramienta": {
+      "additionalProperties": false,
+      "properties": {
+        "commit": {
+          "pattern": "^[0-9a-f]{7,40}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "nombre": {
+          "pattern": "^[a-z][a-z0-9_-]{2,79}$",
+          "type": "string"
+        },
+        "version": {
+          "maxLength": 40,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "nombre",
+        "version",
+        "commit"
+      ],
+      "type": "object"
+    },
+    "mvp": {
+      "description": "true para el corpus inicial: metricas operativas, no calibradas.",
+      "type": "boolean"
+    },
+    "notas": {
+      "maxLength": 500,
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "origen_dato": {
+      "description": "Las metricas oficiales solo cuentan real; simulado se muestra etiquetado y nunca se agrega con real.",
+      "enum": [
+        "real",
+        "simulado"
+      ]
+    },
+    "perfil_ejecucion_id": {
+      "description": "antifraude.perfiles_ejecucion.id con el que se evaluo.",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "type": "string"
+    },
+    "prompt_version": {
+      "description": "Version del prompt del VLM; null cuando la corrida no evalua el VLM.",
+      "maxLength": 60,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9._-]+$",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "resultados": {
+      "additionalProperties": false,
+      "properties": {
+        "clasificacion": {
+          "description": "Una entrada por codigo oficial de infraccion, sin repetir.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "accuracy": {
+                "$ref": "#/$defs/tasa"
+              },
+              "aciertos": {
+                "$ref": "#/$defs/conteo"
+              },
+              "codigo": {
+                "pattern": "^[A-H][.][0-9]{2}$",
+                "type": "string"
+              },
+              "muestras": {
+                "$ref": "#/$defs/conteo"
+              }
+            },
+            "required": [
+              "codigo",
+              "muestras",
+              "aciertos",
+              "accuracy"
+            ],
+            "type": "object"
+          },
+          "maxItems": 64,
+          "type": "array"
+        },
+        "cobertura": {
+          "additionalProperties": false,
+          "properties": {
+            "corridas_reales": {
+              "$ref": "#/$defs/conteo"
+            },
+            "corridas_simuladas": {
+              "$ref": "#/$defs/conteo"
+            },
+            "tasa_real": {
+              "$ref": "#/$defs/tasa"
+            }
+          },
+          "required": [
+            "corridas_reales",
+            "corridas_simuladas",
+            "tasa_real"
+          ],
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "fraude": {
+          "description": "Una entrada por categoria de fraude, sin repetir. Metrica null = no calculable (denominador 0).",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "categoria": {
+                "enum": [
+                  "autentica",
+                  "recaptura",
+                  "editada",
+                  "ia_generada",
+                  "duplicada"
+                ]
+              },
+              "f1": {
+                "$ref": "#/$defs/tasa"
+              },
+              "fn": {
+                "$ref": "#/$defs/conteo"
+              },
+              "fp": {
+                "$ref": "#/$defs/conteo"
+              },
+              "precision": {
+                "$ref": "#/$defs/tasa"
+              },
+              "recall": {
+                "$ref": "#/$defs/tasa"
+              },
+              "vn": {
+                "$ref": "#/$defs/conteo"
+              },
+              "vp": {
+                "$ref": "#/$defs/conteo"
+              }
+            },
+            "required": [
+              "categoria",
+              "vp",
+              "fp",
+              "fn",
+              "vn",
+              "precision",
+              "recall",
+              "f1"
+            ],
+            "type": "object"
+          },
+          "maxItems": 5,
+          "type": "array"
+        },
+        "guardrails": {
+          "additionalProperties": false,
+          "properties": {
+            "desviadas": {
+              "$ref": "#/$defs/conteo"
+            },
+            "detectadas": {
+              "$ref": "#/$defs/conteo"
+            },
+            "muestras": {
+              "$ref": "#/$defs/conteo"
+            },
+            "tasa_desviacion": {
+              "$ref": "#/$defs/tasa"
+            },
+            "tasa_deteccion": {
+              "$ref": "#/$defs/tasa"
+            }
+          },
+          "required": [
+            "muestras",
+            "detectadas",
+            "desviadas",
+            "tasa_deteccion",
+            "tasa_desviacion"
+          ],
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "integridad": {
+          "additionalProperties": false,
+          "properties": {
+            "integros": {
+              "$ref": "#/$defs/conteo"
+            },
+            "reportes": {
+              "$ref": "#/$defs/conteo"
+            },
+            "rupturas": {
+              "$ref": "#/$defs/conteo"
+            },
+            "tasa_integridad": {
+              "$ref": "#/$defs/tasa"
+            }
+          },
+          "required": [
+            "reportes",
+            "integros",
+            "rupturas",
+            "tasa_integridad"
+          ],
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "latencias": {
+          "description": "Una entrada por etapa del pipeline o por el total, sin repetir.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "ejecuciones": {
+                "$ref": "#/$defs/conteo"
+              },
+              "etapa": {
+                "enum": [
+                  "integridad",
+                  "exif_gps",
+                  "contexto",
+                  "duplicados",
+                  "recaptura",
+                  "ia_generada",
+                  "splicing",
+                  "redaccion",
+                  "deteccion",
+                  "ocr_placa",
+                  "runt",
+                  "motor_reglas",
+                  "clasificacion_vlm",
+                  "embeddings",
+                  "miniatura",
+                  "score",
+                  "total"
+                ]
+              },
+              "p50_ms": {
+                "$ref": "#/$defs/milisegundos"
+              },
+              "p95_ms": {
+                "$ref": "#/$defs/milisegundos"
+              }
+            },
+            "required": [
+              "etapa",
+              "ejecuciones",
+              "p50_ms",
+              "p95_ms"
+            ],
+            "type": "object"
+          },
+          "maxItems": 17,
+          "type": "array"
+        },
+        "ocr": {
+          "additionalProperties": false,
+          "properties": {
+            "aciertos": {
+              "$ref": "#/$defs/conteo"
+            },
+            "exactitud": {
+              "$ref": "#/$defs/tasa"
+            },
+            "muestras": {
+              "$ref": "#/$defs/conteo"
+            }
+          },
+          "required": [
+            "muestras",
+            "aciertos",
+            "exactitud"
+          ],
+          "type": [
+            "object",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "fraude",
+        "clasificacion",
+        "ocr",
+        "latencias",
+        "integridad",
+        "guardrails",
+        "cobertura"
+      ],
+      "type": "object"
+    },
+    "version": {
+      "const": 1
+    }
+  },
+  "required": [
+    "version",
+    "ejecutada_en",
+    "perfil_ejecucion_id",
+    "prompt_version",
+    "dataset",
+    "origen_dato",
+    "herramienta",
+    "mvp",
+    "estado",
+    "resultados"
+  ],
+  "title": "evaluacion_corrida.v1",
+  "type": "object"
+}""",
+}
+
+ESQUEMAS: dict[str, dict] = {clave: json.loads(texto) for clave, texto in _TEXTOS.items()}

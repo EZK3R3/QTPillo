@@ -1,0 +1,10 @@
+{
+  "value": {
+    "ruta_storage": "10000000-0000-4000-8000-000000000001/10000000-0000-4000-8000-000000000001/10000000-0000-4000-8000-000000000001.jpg",
+    "sha256_servidor": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "tamano_bytes": 1234,
+    "mime": "image/jpeg",
+    "recibo": "v1.aaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "expira_en": "2026-09-15T12:00:00Z"
+  }
+}

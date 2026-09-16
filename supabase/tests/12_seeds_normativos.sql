@@ -205,8 +205,15 @@ select ok((select contenido_md like '%Ley 1581 de 2012%' from public.avisos_lega
 
 -- ── Jobs y claves ───────────────────────────────────────────────────────────
 select is((select count(*)::int from cron.job), 4, 'cuatro jobs, sin duplicados tras reaplicar');
-select is((select count(*)::int from public.claves_firma), 0,
-          'claves_firma NO se siembra: la pareja Ed25519 se genera fuera de las migraciones');
+select is((select count(*)::int
+             from public.claves_firma k
+            where not exists (select 1
+                                from public.auditoria_log a
+                               where a.accion = 'clave_firma.registrada'
+                                 and a.objeto_tipo = 'clave_firma'
+                                 and a.objeto_id = k.id)), 0,
+          'claves_firma NO se siembra: toda clave existente la registro la administracion con '
+          'registrar_clave_firma (auditoria clave_firma.registrada); la pareja Ed25519 se genera fuera de las migraciones');
 
 select * from finish();
 rollback;

@@ -3761,6 +3761,17 @@ export type Database = {
         }
         Returns: string
       }
+      registrar_decision_api: {
+        Args: { p_reporte_id: string; p_solicitud: Json }
+        Returns: {
+          creado_en: string
+          decision_id: string
+          estado_reporte: Database["public"]["Enums"]["estado_reporte"]
+          evento_id: number
+          hash: string
+          secuencia: number
+        }[]
+      }
       registrar_evaluacion_corrida: {
         Args: { p_corrida: Json }
         Returns: string

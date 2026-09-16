@@ -1,14 +1,20 @@
-"""One explicit gate for the implemented foundation, not application scaffolding."""
+"""One explicit gate for the implemented foundation, the API contract and the Python suites; not application scaffolding."""
 from pathlib import Path
 import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+PYTEST_SUITES = ["packages/dominio/tests", "services/api/tests", "services/simulador/tests", "infra/supabase-remoto/tests"]
 CHECKS = (
     ["scripts/verificar_base.py"],
     ["packages/contracts/check_contracts.py", "--check"],
+    ["packages/contracts/scripts/generar_py.py", "--check"],
+    ["packages/contracts/scripts/exportar_openapi.py", "--check"],
     ["-m", "pytest", "packages/contracts/test_contracts.py", "packages/contracts/test_neurocnt_contracts.py",
-     "packages/contracts/test_backoffice_contracts.py", "packages/contracts/test_pg_jsonschema_contracts.py", "-q"],
+     "packages/contracts/test_backoffice_contracts.py", "packages/contracts/test_pg_jsonschema_contracts.py",
+     "packages/contracts/test_api_contracts.py", "packages/contracts/test_modelos_py.py", "-q"],
+    ["-m", "pytest", "--import-mode=importlib", "-m", "not integracion", "-p", "no:cacheprovider",
+     *[suite for suite in PYTEST_SUITES if (ROOT / suite).is_dir()], "-q"],
     ["-m", "unittest", "discover", "-s", "infra/pg-harness", "-p", "test_*.py"],
 )
 
@@ -16,4 +22,7 @@ for check in CHECKS:
     result = subprocess.run([sys.executable, *check], cwd=ROOT)
     if result.returncode:
         sys.exit(result.returncode)
-print("Foundation checks passed. Run the database gate and the web gates (pnpm --filter web lint|check|test|build) separately.")
+print("Foundation checks passed. Run the database gate (pnpm db:harness:test) and the web gates "
+      "(pnpm --filter web lint|check|test|build|e2e:produccion) separately; the API integration test needs "
+      "QTPILLO_API_TEST_INTEGRACION=1; packages/contracts/test_generar_py.py (about two minutes) runs with "
+      "pytest packages/contracts.")

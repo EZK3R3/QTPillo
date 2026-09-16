@@ -1,12 +1,14 @@
 -- =============================================================================
 -- QTPillo · test 22 · EXECUTE de funciones en public y antifraude
--- Cubre E1.3 y E11 (sdd/reto1-bo-base-datos/spec) · valida lotes 31, 36 y 42
+-- Cubre E1.3 y E11 (sdd/reto1-bo-base-datos/spec) y E8 (sdd/reto1-api-custodia-conector/spec)
+-- · valida lotes 31, 36, 42 y 48
 -- Garantia: anon y authenticated ejecutan solo su lista blanca de funciones; una funcion
 -- nueva no hereda EXECUTE para anon, authenticated ni los roles de conexion
 -- (qtpillo_worker, qtpillo_api, qtpillo_simulador); neuralmask_derivada_valida es solo
 -- del worker; qtpillo_api conserva registrar_acceso_evidencia y ejecuta
--- solicitar_sello_expediente. Un proyecto alojado agrega ACL que el arnes no reproduce:
--- el resultado tiene que ser el mismo en el orden de aplicacion local y en el remoto.
+-- solicitar_sello_expediente y registrar_decision_api, que ningun otro rol ejecuta. Un
+-- proyecto alojado agrega ACL que el arnes no reproduce: el resultado tiene que ser el
+-- mismo en el orden de aplicacion local y en el remoto.
 -- =============================================================================
 begin;
 select * from no_plan();
@@ -88,6 +90,13 @@ select is(pg_temp.puede('qtpillo_api', 'public.registrar_acceso_evidencia(uuid,t
   'API conserva el acceso auditado a derivadas');
 select is(pg_temp.puede('qtpillo_api', 'public.solicitar_sello_expediente(uuid,text,bytea,jsonb)'), true,
   'API solicita sellos de expediente');
+
+-- E8: el canal de decisiones de la API es solo de qtpillo_api
+select is(pg_temp.puede('qtpillo_api', 'public.registrar_decision_api(uuid,jsonb)'), true,
+  'API registra decisiones con los claims del validador');
+select is(pg_temp.puede(r, 'public.registrar_decision_api(uuid,jsonb)'), false,
+  r || ' no ejecuta registrar_decision_api')
+  from (values ('qtpillo_worker'), ('qtpillo_simulador'), ('service_role')) as v(r);
 
 select * from finish();
 rollback;

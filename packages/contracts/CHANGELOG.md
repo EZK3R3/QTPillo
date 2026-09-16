@@ -7,6 +7,42 @@ el esquema cambia antes que el código; breaking = versión mayor + archivo nuev
 
 ### Added
 
+- `openapi/qtpillo-api.yaml` exportado desde la API (`scripts/exportar_openapi.py --write`, `--check` en `pnpm verify`):
+  siete rutas `/v1` con todos los errores `application/problem+json` (`problema.v1`) y los códigos declarados iguales a los
+  implementados, incluidos `413 original_demasiado_grande` (originales) y `413 cuerpo_demasiado_grande` (JSON > 64 KiB).
+- `generated/py/qtpillo_contratos`: modelos Pydantic de los nueve esquemas raíz con `ContratoValidado` (valida el JSON
+  Schema embebido; errores sin valores) generados por `scripts/generar_py.py` (`--check` en `pnpm verify`).
+- Siete esquemas de la API HTTP (CA-reto1-backoffice-base, change `reto1-api-custodia-conector`), con pareja de
+  ejemplos `.valido`/`.invalido` y tipo TS publicado (`PUBLICADOS` de `scripts/generar_ts.mjs`):
+  - `schemas/problema.v1.json`: error RFC 9457 (`type` URI bajo `https://qtpillo.quipux.com/problemas/<code>`,
+    `title`, `status` 400..599, `code` estable, `detail`, `instance`, `errores[≤ 20]` con `{ruta, mensaje}`).
+  - `schemas/recibo_original.v1.json`: constancia de los bytes originales (`ruta_storage`, `sha256_servidor`,
+    `tamano_bytes`, `mime`, `recibo` `v1.<carga>.<hmac>`, `expira_en`).
+  - `schemas/reporte_creado.v1.json`: `reporte_id`, `estado`, `recibido_en` asignados por la base.
+  - `schemas/url_evidencia.v1.json`: `evidencia_id`, `original`, `url`, `ttl_segundos` 60 | 300, `expira_en`.
+  - `schemas/decision_solicitud.v1.json`: `accion`, `motivo` 10..2000 y el dato exigido por cada acción con
+    `if`/`then` (`codigo_confirmado`, `categoria_motivo`, `reporte_duplicado_de`), más `literal_confirmado`,
+    `clasificacion_ia_id` y `score_id` opcionales.
+  - `schemas/decision_registrada.v1.json`: decisión confirmada con `custodia {evento_id, secuencia, hash}`,
+    `firma {estado, motivo, clave_firma_id, huella}` y `sello {estado, sello_id, proveedor, enviado_a_calendario}`.
+  - `schemas/verificacion_expediente.v1.json`: proyección pública del expediente (`numero_expediente`, `estado`,
+    `ciudad`, instantes al minuto, `codigo_infraccion`, `articulo_cnt`, `evidencias[]`, `cadena` con
+    `eventos_detalle[]`, `sellos[]`, `firma`, `verificado_en`), sin payload de custodia ni identidad personal.
+  Consumidores: API (cuerpos y respuestas), MCP (`aprobar`, `rechazar`, `verificar_integridad`), PWA y backoffice
+  (tipos TS). Ninguno respalda un CHECK de la base. `test_api_contracts.py` los prueba con jsonschema.
+- `generated/py/qtpillo_contratos` (paquete uv `qtpillo-contratos`, miembro del workspace): modelos Pydantic v2 de
+  los nueve contratos publicados (los siete de la API, `ingesta_reporte.v1` y `evaluacion_corrida.v1`), generados
+  por `scripts/generar_py.py` con `datamodel-code-generator` (`--extra-fields forbid`, enums como `Literal`,
+  formatos como `str`). Cada modelo raíz hereda `qtpillo_contratos.base.ContratoValidado`, también generada, que
+  valida el dato crudo contra el JSON Schema embebido en `_esquemas.py` (`Draft202012Validator` +
+  `FormatChecker`, `jsonschema[format-nongpl]`), de modo que `if`/`then`, `anyOf` con `null`, los formatos `uuid`,
+  `date-time`, `date` y `uri` y `additionalProperties` rigen también en Python. El `ValidationError` lleva solo
+  ruta y palabra clave (máximo cinco errores), nunca el valor rechazado; `hide_input_in_errors=True`.
+  `generar_py.py --check` (en `pnpm verify`), `test_modelos_py.py` y `test_generar_py.py`.
+- Dependencias del workspace (`uv.lock`): `packages/dominio` depende de `pydantic` y `qtpillo-contratos`;
+  `services/api` declara `fastapi 0.141.1`, `uvicorn 0.53.0`, `python-multipart 0.0.32`, `httpx 0.28.1`,
+  `pyjwt[crypto] 2.14.0`, `cryptography 50.0.1`, `psycopg[binary] 3.3.5`, `pyyaml 6.0.3`, `qtpillo-contratos` y
+  `qtpillo-dominio`; `services/simulador` añade `qtpillo-contratos`.
 - `schemas/evaluacion_corrida.v1.json` (CA-reto1-backoffice-base, DA-09): corrida de evaluación
   de las métricas del reto con procedencia (`perfil_ejecucion_id`, `prompt_version`,
   `dataset {version, hash, particion, semilla}`, `origen_dato`, `herramienta {nombre, version, commit}`,

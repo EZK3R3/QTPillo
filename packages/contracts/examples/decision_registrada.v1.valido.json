@@ -1,0 +1,26 @@
+{
+  "value": {
+    "decision_id": "10000000-0000-4000-8000-000000000001",
+    "reporte_id": "10000000-0000-4000-8000-000000000001",
+    "accion": "devolver",
+    "estado_reporte": "devuelto",
+    "creado_en": "2026-09-15T12:00:00Z",
+    "custodia": {
+      "evento_id": 1,
+      "secuencia": 1,
+      "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "firma": {
+      "estado": "pendiente",
+      "motivo": "clave_no_configurada",
+      "clave_firma_id": null,
+      "huella": null
+    },
+    "sello": {
+      "estado": "no_solicitado",
+      "sello_id": null,
+      "proveedor": null,
+      "enviado_a_calendario": false
+    }
+  }
+}

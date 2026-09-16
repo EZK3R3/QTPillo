@@ -11,23 +11,28 @@ TypeScript (PWA/backoffice) y los modelos Pydantic (API, worker, MCP), y Postgre
 `pg_jsonschema` para rechazar el JSONB que no cumpla. Por eso cambiar un esquema cambia a la vez la base y el código:
 no hay dos definiciones que puedan desalinearse, y un dato personal que el esquema no admite no puede colarse por ningún lado.
 
-**Estado**: `schemas/` tiene **37 esquemas JSON** (draft 2020-12): 18 base, 10 NeuroCNT, 5 de frontera o de
+**Estado**: `schemas/` tiene **44 esquemas JSON** (draft 2020-12): 18 base, 10 NeuroCNT, 5 de frontera o de
 dataset (`regiones_redactadas.v1`, `benchmark_reporte.v1`, `dataset_version.v1`, `proveedor_remoto_autorizacion.v1`,
-`ingesta_reporte.v1`) y 4 del backoffice (`evaluacion_corrida.v1`, `limites_ingesta.v1`, `mapa_calor.v1`,
-`metas_reto.v1`). `openapi/` contiene README de reserva; sus artefactos se incorporarán con API/worker/MCP.
-`examples/` valida en CI los ejemplos que existen y `generated/ts/` se regenera con `pnpm contracts:ts`.
+`ingesta_reporte.v1`), 4 del backoffice (`evaluacion_corrida.v1`, `limites_ingesta.v1`, `mapa_calor.v1`,
+`metas_reto.v1`) y 7 de la API HTTP (`problema.v1`, `recibo_original.v1`, `reporte_creado.v1`, `url_evidencia.v1`,
+`decision_solicitud.v1`, `decision_registrada.v1`, `verificacion_expediente.v1`). `openapi/` contiene `qtpillo-api.yaml`,
+exportado desde la API con `scripts/exportar_openapi.py --write` y comparado en `pnpm verify` (`--check`). `examples/`
+valida en CI los ejemplos que existen, `generated/ts/` se regenera con `pnpm contracts:ts` y `generated/py/` con
+`scripts/generar_py.py --write`.
 El [mapa de componentes](../../docs/arquitectura/estructura-componentes.md) distingue lo existente de lo pendiente.
 
 ```
 packages/contracts/
-  schemas/        37 archivos JSON Schema. Fuente de verdad de los payloads compartidos.
+  schemas/        44 archivos JSON Schema. Fuente de verdad de los payloads compartidos.
   congelados/     copias byte a byte de esquemas con los que se generó una migración aplicada cuyo CHECK reemplaza otra
                   (lote26/detecciones.v1.json, lote29/neurocnt_hechos_visuales.v1.json, lote44/detecciones.v1.json);
                   los generadores las usan para reproducir las migraciones 26, 29 y 44
-  openapi/        qtpillo-api.yaml (exportado por FastAPI y comparado en CI); qtpillo-integracion.yaml (espejo REST del MCP)
+  openapi/        qtpillo-api.yaml (exportado por FastAPI y comparado en CI); qtpillo-integracion.yaml es alcance del change de integración (MCP)
   examples/       ejemplos .valido/.invalido por esquema (test_contracts.py los valida; sirven de fixtures y mocks)
   scripts/        generar_ts.mjs (pnpm contracts:ts): JSON Schema → generated/ts/<esquema>.ts con json-schema-to-typescript
-  generated/      database.types.ts (pnpm db:types), ts/ (pnpm contracts:ts), py/ (datamodel-code-generator → Pydantic v2)
+                  generar_py.py (--write | --check): JSON Schema → generated/py/qtpillo_contratos con datamodel-code-generator
+                  exportar_openapi.py (--write | --check): aplicación FastAPI → openapi/qtpillo-api.yaml
+  generated/      database.types.ts (pnpm db:types), ts/ (pnpm contracts:ts), py/ (paquete uv `qtpillo-contratos`, Pydantic v2)
   CHANGELOG.md    historial de contratos con versión semántica
 ```
 
@@ -58,6 +63,13 @@ packages/contracts/
 | `limites_ingesta.v1` | Máximo de reportes por autor (`max_por_autor` 1..1000) y por huella de dispositivo (`max_por_dispositivo` 1..1000) en `ventana_minutos` 1..1440 | `public.configuraciones.valor` (clave `limites_ingesta`, CHECK `config_limites_ingesta_esquema`); lo lee el trigger `reportes_limite_ingesta()` |
 | `mapa_calor.v1` | `k_minimo` 1..100: mínimo de reportes por celda publicada. La base aplica `greatest(5, k_minimo)` | `public.configuraciones.valor` (clave `mapa_calor`, CHECK `config_mapa_calor_esquema`); lo lee `mapa_calor_reportes()` |
 | `metas_reto.v1` | Metas del tablero: `familia`, `metrica` de esa familia, `dimension_tipo`, `dimension_valor`, `objetivo` ≥ 0 (≤ 1 en tasas), `sentido` y `fuente`. La combinación familia·métrica·dimensión no se repite (`backoffice_contracts.metas_duplicadas`) | `public.configuraciones.valor` (clave `metas_reto`, CHECK `config_metas_reto_esquema`); se publica con `publicar_configuracion()` |
+| `problema.v1` | **Error HTTP** (RFC 9457): `type` URI bajo `https://qtpillo.quipux.com/problemas/<code>`, `title` ≤ 120, `status` 400..599, `code` estable `[a-z][a-z0-9_]{2,60}`, `detail` ≤ 300, `instance` ≤ 200 y `errores[≤ 20]` con `{ruta, mensaje}` ≤ 200 cada uno. Sin datos personales ni detalles internos | Cuerpo `application/problem+json` de toda respuesta de error de la API; los `errores` de validación llevan ruta y palabra clave, nunca el valor rechazado |
+| `recibo_original.v1` | **Constancia de los bytes originales** recibidos por la API: `ruta_storage` `<uid>/<reporte_id>/<uuid>.<ext>`, `sha256_servidor` hex64, `tamano_bytes` ≤ 1572864, `mime` de los 4 admitidos, `recibo` (`v1.<carga>.<hmac>`) y `expira_en` (date-time; HMAC vigente siete días) | Respuesta de la subida del original a la API y entrada de `POST /v1/reportes` (un recibo por evidencia) |
+| `reporte_creado.v1` | Estado de recepción asignado por la base: `reporte_id` (uuid), `estado` (enum del expediente) y `recibido_en` (date-time) | Respuesta de `POST /v1/reportes`; los tres valores los pone la base, la API solo los proyecta |
+| `url_evidencia.v1` | **URL temporal** de una evidencia: `evidencia_id` (uuid), `original` (booleano), `url` (uri ≤ 2048), `ttl_segundos` 60 o 300 y `expira_en` (date-time) | Respuesta de `GET /v1/evidencias/{id}/url`, emitida después de `registrar_acceso_evidencia()`; nunca una ruta del bucket sin firmar |
+| `decision_solicitud.v1` | **Decisión humana**: `accion` (aprobar, rechazar, devolver, marcar_duplicado), `motivo` 10..2000 y el dato que cada acción exige no nulo (`if`/`then`): `codigo_confirmado` `^[A-H][.][0-9]{2}$` al aprobar (más `literal_confirmado` opcional), `categoria_motivo` al rechazar o devolver, `reporte_duplicado_de` (uuid) al marcar duplicado; `clasificacion_ia_id` y `score_id` opcionales. La identidad validadora procede del JWT, nunca del cuerpo | Cuerpo de `POST /v1/reportes/{id}/decisiones` y de las tools `aprobar`/`rechazar` del MCP; lo aplica `registrar_decision_api()` |
+| `decision_registrada.v1` | **Decisión confirmada** con estado independiente de firma y sello: `decision_id`, `reporte_id`, `accion`, `estado_reporte`, `creado_en`, `custodia {evento_id, secuencia, hash}`, `firma {estado firmada|pendiente, motivo, clave_firma_id, huella}` y `sello {estado pendiente|no_solicitado, sello_id, proveedor, enviado_a_calendario}` | Respuesta de `POST /v1/reportes/{id}/decisiones` (idempotente: la misma decisión devuelve la misma respuesta) y de las tools de decisión del MCP |
+| `verificacion_expediente.v1` | **Proyección pública exacta del expediente**, sin payload de custodia ni identidad personal: `numero_expediente` `QTP-AAAA-NNNNNN`, `estado`, `ciudad`, instantes redondeados al minuto (`recibido_en`, `ocurrido_en`), `codigo_infraccion`, `articulo_cnt`, `evidencias[]` (tipo, orden, sha256, tamaño, `hash_cliente_coincide`, `purgada`), `cadena` (`integra`, `eventos`, `hash_genesis`, `hash_cabeza`, `eventos_detalle[]` con secuencia, acción, tipo de actor, instante y hash), `sellos[]` (proveedor, estado, `hash_sellado`, `confirmado_en`), `firma` (`clave_firma_id`, `huella`, `eventos_firmados`) y `verificado_en` | Respuesta de `GET /v1/verificar/{expediente}` y de la tool `verificar_integridad`; espejo del JSON que devuelve `public.verificar_expediente()` como `anon` |
 
 ## Reglas
 
@@ -71,7 +83,43 @@ packages/contracts/
 - Un esquema que se copia a un `CHECK` usa solo lo que aplica `pg_jsonschema` en Supabase, que evalúa con semántica draft-7 (DA-37): las tuplas de longitud fija se expresan con `items` de un solo esquema más `minItems` y `maxItems`, sin `prefixItems` ni `items` booleano. `check_contracts.py --check` rechaza esas palabras clave (`incompatibilidades_pg_jsonschema`) y la validación posicional que el esquema no expresa la hace SQL.
 - Una migración aplicada no se regenera: si otra migración reemplaza uno de sus CHECK, el esquema con el que se generó queda en `congelados/`.
 - API y MCP importan los mismos modelos Pydantic generados; la PWA y el backoffice los mismos tipos TS.
-- Cuando este paquete tenga `pyproject.toml`, añadirlo a `[tool.uv.workspace] members` en la raíz.
+- Los esquemas que la API expone por HTTP (los 7 de la tabla e `ingesta_reporte.v1`) no respaldan ningún CHECK de
+  la base, pero tampoco usan `prefixItems` ni `items` booleano, así que el lint de `check_contracts.py` los acepta
+  y podrían copiarse a SQL sin cambios.
+
+## Modelos Pydantic: `generated/py/qtpillo_contratos`
+
+`scripts/generar_py.py --write` genera el paquete uv `qtpillo-contratos` (miembro del workspace; `pydantic>=2.13.5,<3` y
+`jsonschema[format-nongpl]>=4.26,<5`, ambas MIT y sin dependencias GPL) con `datamodel-code-generator`; `--check` falla
+ante cualquier deriva, incluida una edición manual. Se publican nueve contratos (`PUBLICADOS_PY`): los 7 de la API,
+`ingesta_reporte.v1` y `evaluacion_corrida.v1`. Cada uno es un módulo `<nombre>_v1.py` con su clase raíz
+(`ProblemaV1`, `ReciboOriginalV1`, `ReporteCreadoV1`, `UrlEvidenciaV1`, `DecisionSolicitudV1`, `DecisionRegistradaV1`,
+`VerificacionExpedienteV1`, `IngestaReporteV1`, `EvaluacionCorridaV1`), reexportada desde `qtpillo_contratos`.
+
+**Validación canónica.** Los tipos Pydantic no expresan todo el JSON Schema (`if`/`then`, `anyOf` con `null`, los
+formatos `uuid`, `date-time`, `date` y `uri`, que se generan como `str`). Por eso cada modelo raíz hereda de
+`qtpillo_contratos.base.ContratoValidado`, también generada, cuyo `model_validator(mode='before')` valida el dato
+crudo contra el JSON Schema literal embebido en `_esquemas.py` (`ESQUEMAS['qtpillo_contratos.<modulo>.<Clase>']`,
+`Draft202012Validator` + `FormatChecker`) antes de la validación de campos. Los modelos anidados y los `RootModel`
+quedan exentos porque su clave no está en `ESQUEMAS`; los modelos anidados ya construidos se serializan
+(`exclude_unset`) antes de validar, así que `ProblemaV1(errores=[Errore(...)])` es válido.
+
+Un dato que incumple el contrato produce un `pydantic.ValidationError` cuyo mensaje lleva solo la ruta y la
+palabra clave de cada error, como máximo cinco (`$/codigo_confirmado: no cumple 'type'; $: no cumple 'required'`;
+`$/evidencias/0/mime: no cumple 'enum'`), nunca el valor rechazado; `hide_input_in_errors=True` en la base evita
+además que Pydantic repita el dato en el texto del error. La API convierte ese mensaje en `problema.v1.errores`.
+
+```python
+from qtpillo_contratos import DecisionSolicitudV1, ProblemaV1
+decision = DecisionSolicitudV1.model_validate(cuerpo)           # dict ya decodificado o model_validate_json(bytes)
+problema = ProblemaV1(type='https://qtpillo.quipux.com/problemas/validacion', title='Cuerpo inválido',
+                      status=422, code='validacion', errores=[{'ruta': '$/motivo', 'mensaje': "no cumple 'minLength'"}])
+```
+
+`test_modelos_py.py` prueba que cada modelo acepta su ejemplo válido, rechaza campos ajenos, aplica las condiciones
+de `decision_solicitud.v1` y los formatos, y que el mensaje no contiene el dato rechazado; `test_generar_py.py`
+comprueba que el generador reproduce el paquete y detecta ediciones manuales (unos dos minutos: no forma parte de
+`pnpm verify`, corre con `pytest packages/contracts`).
 
 ## Ingesta: de `ingesta_reporte.v1` a `crear_reporte()`
 
@@ -88,7 +136,8 @@ se omiten y la función aplica sus `default` (`origen_captura` es obligatorio en
 python -m uv run python packages/contracts/check_contracts.py --check    # incluye el lint pg_jsonschema y los demás generadores
 python -m uv run python packages/contracts/backoffice_contracts.py --check
 python -m uv run python packages/contracts/pg_jsonschema_contracts.py --check
-python -m uv run pytest packages/contracts/test_contracts.py packages/contracts/test_neurocnt_contracts.py packages/contracts/test_backoffice_contracts.py packages/contracts/test_pg_jsonschema_contracts.py -q
+python -m uv run python packages/contracts/scripts/generar_py.py --check  # generated/py sin deriva (--write regenera)
+python -m uv run pytest packages/contracts -q   # los 7 archivos de prueba; pnpm verify omite test_generar_py.py
 pnpm contracts:ts        # regenera generated/ts/ desde schemas/ (determinista: dos ejecuciones, mismo archivo)
 ```
 

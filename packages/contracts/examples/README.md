@@ -14,3 +14,12 @@ Los ejemplos de los esquemas con CHECK los usan además las pruebas generadas `s
 | `limites_ingesta.v1` | `limites_ingesta.v1.valido.json` | `limites_ingesta.v1.invalido.json` |
 | `mapa_calor.v1` | `mapa_calor.v1.valido.json` | `mapa_calor.v1.invalido.json` |
 | `metas_reto.v1` | `metas_reto.v1.valido.json` | `metas_reto.v1.invalido.json` |
+| `problema.v1` | `problema.v1.valido.json` | `problema.v1.invalido.json` |
+| `recibo_original.v1` | `recibo_original.v1.valido.json` | `recibo_original.v1.invalido.json` |
+| `reporte_creado.v1` | `reporte_creado.v1.valido.json` | `reporte_creado.v1.invalido.json` |
+| `url_evidencia.v1` | `url_evidencia.v1.valido.json` | `url_evidencia.v1.invalido.json` |
+| `decision_solicitud.v1` | `decision_solicitud.v1.valido.json` | `decision_solicitud.v1.invalido.json` |
+| `decision_registrada.v1` | `decision_registrada.v1.valido.json` | `decision_registrada.v1.invalido.json` |
+| `verificacion_expediente.v1` | `verificacion_expediente.v1.valido.json` | `verificacion_expediente.v1.invalido.json` |
+
+Los siete ejemplos de la API HTTP los valida además `test_api_contracts.py` (jsonschema) y ninguno respalda un CHECK de la base.

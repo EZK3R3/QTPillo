@@ -16,6 +16,13 @@ const SALIDA = path.join(RAIZ, "generated", "ts");
 // Esquemas cuyo tipo TS se commitea (consumidores del front). Anadir aqui cada esquema
 // que la PWA o el backoffice importen; el resto se genera bajo demanda por nombre.
 const PUBLICADOS = [
+  "problema.v1",
+  "recibo_original.v1",
+  "reporte_creado.v1",
+  "url_evidencia.v1",
+  "decision_solicitud.v1",
+  "decision_registrada.v1",
+  "verificacion_expediente.v1",
   "detecciones.v1",
   "evaluacion_corrida.v1",
   "ingesta_reporte.v1",

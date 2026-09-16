@@ -1,6 +1,6 @@
 # Instalación y verificación
 
-Cómo aplicar las migraciones de `supabase/migrations/` y correr las pruebas, en local (con Docker), en el arnés (sin Docker) y en el proyecto remoto del reto, y cómo instalar y probar la aplicación web (§6).
+Cómo aplicar las migraciones de `supabase/migrations/` y correr las pruebas, en local (con Docker), en el arnés (sin Docker) y en el proyecto remoto del reto; cómo instalar y probar la aplicación web (§6); y cómo arrancar la API de custodia y el simulador en local (§7).
 
 ## 0. Requisitos
 
@@ -26,12 +26,12 @@ pnpm verify
 
 ```bash
 supabase start          # levanta Postgres 17, Auth, Storage, Realtime; imprime URL y claves locales
-pnpm db:reset           # aplica las 48 migraciones + seed.sql desde cero
+pnpm db:reset           # aplica las 49 migraciones + seed.sql desde cero
 pnpm db:test            # pruebas pgTAP de supabase/tests/
 pnpm db:types           # tipos TS de los esquemas public y antifraude -> packages/contracts/generated/database.types.ts
 ```
 
-Esperado tras `db:reset`, según la huella del catálogo del arnés con las 48 migraciones (no contado con un `db:reset` real): 56 tablas (47 en `public`, 9 en `antifraude`) y 0 sin RLS, 38 enums, 129 funciones, 234 políticas en `public` y `antifraude` más 3 en `storage.objects`, 87 triggers, 10 vistas, los roles `qtpillo_worker`, `qtpillo_api` y `qtpillo_simulador` con LOGIN y sin `BYPASSRLS`, 4 jobs en `cron.job`, un perfil de ejecución vigente (`perfil-2026-09-v1`) y un reporte de demostración. `db:test` en verde. El diff de `database.types.ts` se commitea junto con la migración que lo produjo.
+Esperado tras `db:reset`, según la huella del catálogo del arnés con las 49 migraciones (no contado con un `db:reset` real): 56 tablas (47 en `public`, 9 en `antifraude`) y 0 sin RLS, 38 enums, 130 funciones, 234 políticas en `public` y `antifraude` más 3 en `storage.objects`, 87 triggers, 10 vistas, los roles `qtpillo_worker`, `qtpillo_api` y `qtpillo_simulador` con LOGIN y sin `BYPASSRLS`, 4 jobs en `cron.job`, un perfil de ejecución vigente (`perfil-2026-09-v1`) y un reporte de demostración. `db:test` en verde. El diff de `database.types.ts` se commitea junto con la migración que lo produjo.
 
 ### 1.1 Auth local: redirecciones y plantillas de correo
 
@@ -107,7 +107,7 @@ Las huellas se guardan fuera del repositorio. La misma consulta sirve contra el 
 
 Solo la persona designada, una a la vez, y únicamente sobre el proyecto del reto.
 
-El proyecto `qtpillo-development` ya está instalado con las 48 migraciones: la instalación inicial está en [verificación del 2026-09-10](VERIFICACION-SUPABASE-2026-09-10.md) y la evidencia de los push posteriores, con sus comandos y resultados, en [verificacion-base.md](verificacion-base.md). No recrearlo ni volver a sembrarlo. Los siguientes comandos también sirven para futuras migraciones, comprobando primero el historial.
+El proyecto `qtpillo-development` ya está instalado con las 49 migraciones: la instalación inicial está en [verificación del 2026-09-10](VERIFICACION-SUPABASE-2026-09-10.md) y la evidencia de los push posteriores, con sus comandos y resultados, en [verificacion-base.md](verificacion-base.md). No recrearlo ni volver a sembrarlo. Los siguientes comandos también sirven para futuras migraciones, comprobando primero el historial.
 
 ```bash
 supabase login
@@ -126,8 +126,8 @@ Pasos operativos que no viajan en migraciones:
 | paso | cómo | por qué |
 |---|---|---|
 | Secretos en Vault | `select vault.create_secret('<service_role_key>', 'service_role_key'); select vault.create_secret('<url>', 'supabase_url');` | `ejecutar_retencion()` los lee para borrar objetos vía `pg_net`; ninguna migración contiene una credencial |
-| Contraseñas de servicios | `alter role qtpillo_worker password '<nueva>';`, `alter role qtpillo_api password '<otra>';` y `alter role qtpillo_simulador password '<otra distinta>';` | el lote 25 anula las de `qtpillo_worker` y `qtpillo_api`, y el lote 42 la de `qtpillo_simulador` cada vez que se aplica; provisionar valores distintos y seguros DESPUÉS de aplicar migraciones |
-| Clave Ed25519 | generar el par fuera del repo; insertar solo la pública en `claves_firma`; la privada en `QTPILLO_FIRMA_PRIVADA_PATH` | rotar = insertar otra fila |
+| Contraseñas de servicios | `qtpillo_api` y `qtpillo_simulador`: `python -m uv run --frozen python infra/supabase-remoto/provisionar_credencial.py --rol <rol> --salida <archivo .env fuera del repo>` (primero con `--dry-run`), según [`infra/supabase-remoto/README.md`](../infra/supabase-remoto/README.md): genera la contraseña en el cliente, envía solo el verificador SCRAM-SHA-256, escribe la URL en el archivo indicado, verifica la conexión como el rol y en pantalla deja solo rol, `verificado` y la huella SHA-256 de la URL. `qtpillo_worker` se provisiona aparte, con `alter role qtpillo_worker password '<nueva>';` por `psql`, y no se rota desde esa herramienta | el lote 25 anula las de `qtpillo_worker` y `qtpillo_api`, y el lote 42 la de `qtpillo_simulador` cada vez que se aplica; provisionar valores distintos y seguros DESPUÉS de aplicar migraciones (y otra vez tras un `db reset` local); la herramienta exige `--rotar` para reemplazar una contraseña viva |
+| Clave Ed25519 | `services/api/src/qtpillo_api/herramientas/claves.py generar --salida <ruta fuera del repo>/firma.pem`, `publica --privada <ruta>` y `registrar --privada <ruta> --nombre <kid>` con `QTPILLO_ADMIN_EMAIL`/`QTPILLO_ADMIN_PASSWORD` en el entorno (§7.3); registra solo la pública en `claves_firma` por `registrar_clave_firma()`; la privada queda en `QTPILLO_FIRMA_PRIVADA_PATH` | rotar = registrar otra clave, que cierra la anterior; nada se borra |
 | Comprobar `bypassrls` | `select rolname, rolbypassrls from pg_roles where rolname in ('postgres','qtpillo_worker','qtpillo_api','qtpillo_simulador');` | los tres roles de conexión deben salir `false` |
 
 `db push` no aplica `seed.sql`, y así debe ser: los catálogos normativos y el perfil de ejecución son migraciones de datos; el seed es solo demostración.
@@ -266,3 +266,65 @@ Permissions-Policy: camera=(self), geolocation=(self), microphone=(), payment=()
 ```
 
 Tras desplegar: `curl -sI https://<host>/ | grep -Ei "content-security|strict-transport|x-content|referrer|permissions"`. Con el adaptador `api`, el origen de `PUBLIC_API_URL` se añade a `connect-src` en la meta y en la cabecera.
+
+## 7. API de custodia y simulador en local (`services/api`, `services/simulador`)
+
+Normativa, rutas y variables completas en [`services/api/README.md`](../services/api/README.md) y [`services/simulador/README.md`](../services/simulador/README.md); reglas para agentes en [desarrollo.md](desarrollo.md). Los dos servicios corren con el Python del workspace (`python -m uv sync --frozen --all-packages --all-extras`, §0) y hablan con la base como roles propios, nunca con `service_role` en SQL.
+
+### 7.1 Variables
+
+La plantilla es `.env.example` en la raíz. Las variables de la API viven en `.env.api.local` (raíz, ignorado por git como todo `.env.*`) y las de conexión a la base de los roles de servicio en `.env.supabase-runtime.local`; se cargan en el entorno del proceso sin imprimirlas (Git Bash: `set -a; . ./.env.api.local; set +a`). Ningún valor entra en Git, en `docs/` ni en una migración.
+
+| variable | quién la usa | valor |
+|---|---|---|
+| `SUPABASE_URL`, `SUPABASE_ANON_KEY` | API (PostgREST, Storage y JWKS con el JWT del usuario), simulador (`reservar`, `--derivadas`) | proyecto del reto o `supabase start` |
+| `SUPABASE_SERVICE_ROLE_KEY` | API solo para `POST /storage/v1/object/sign` tras `registrar_acceso_evidencia()`; simulador solo con `--derivadas` | nunca en SQL ni en la web |
+| `SUPABASE_API_DB_URL` | API como `qtpillo_api` (pooler de sesión, usuario `qtpillo_api.<ref>`) | la escribe `provisionar_credencial.py` (§4) |
+| `QTPILLO_SIMULADOR_DB_URL` | simulador como `qtpillo_simulador`; otro `current_user` termina con código 2 | la escribe `provisionar_credencial.py` (§4) |
+| `QTPILLO_API_RECIBO_CLAVE` | HMAC de los recibos de originales | base64 de 32 bytes aleatorios; rotarla invalida los recibos vivos |
+| `QTPILLO_FIRMA_PRIVADA_PATH` | clave privada Ed25519 de la API (PEM PKCS#8), fuera del repositorio | sin ella la API arranca y las decisiones quedan `firma.estado = pendiente` |
+| `OTS_CALENDARS` | calendarios OpenTimestamps | vacío = sin red y `sello.estado = no_solicitado` |
+| `QTPILLO_SUPABASE_REFS_PERMITIDOS` | guarda de ambos servicios | por defecto el ref del reto; `SUPABASE_URL` y las URL de base deben apuntar a un ref de la lista o a loopback |
+| `QTPILLO_ADMIN_EMAIL`, `QTPILLO_ADMIN_PASSWORD` | solo `claves.py registrar` y `simular.py reservar` | sesión de una persona administradora; nunca por argumento ni impresas |
+
+### 7.2 Arranque de la API
+
+```bash
+python -m uv run --frozen uvicorn --app-dir services/api/src qtpillo_api.composicion:crear_app_desde_entorno --factory --host 127.0.0.1 --port 8000
+curl http://127.0.0.1:8000/v1/salud        # {estado, version}
+```
+
+La configuración falla al arrancar si falta una variable obligatoria o si una URL apunta fuera de la guarda; su `repr` no muestra secretos. El contrato es `packages/contracts/openapi/qtpillo-api.yaml`, exportado por FastAPI y comparado en `pnpm verify` (`exportar_openapi.py --check`). Con la web, `PUBLIC_INGESTA_ADAPTADOR=api` y `PUBLIC_API_URL=http://127.0.0.1:8000` (§6.2). Las decisiones llegan a la base por `registrar_decision_api()` como `qtpillo_api` con los claims verificados del JWT ([modelo-datos.md](arquitectura/modelo-datos.md) §7.2).
+
+### 7.3 Clave de firma
+
+El par Ed25519 se genera fuera del repositorio y solo la clave pública se registra en `claves_firma`:
+
+```bash
+python -m uv run --frozen python services/api/src/qtpillo_api/herramientas/claves.py generar --salida <ruta fuera del repo>/firma.pem
+python -m uv run --frozen python services/api/src/qtpillo_api/herramientas/claves.py publica --privada <ruta>/firma.pem
+python -m uv run --frozen python services/api/src/qtpillo_api/herramientas/claves.py registrar --privada <ruta>/firma.pem --nombre <kid>   # con QTPILLO_ADMIN_EMAIL/QTPILLO_ADMIN_PASSWORD en el entorno
+```
+
+`registrar` llama a `registrar_clave_firma()` con la sesión de administración y devuelve el id y la huella (SHA-256 de la clave pública), que es lo único que se documenta; luego `QTPILLO_FIRMA_PRIVADA_PATH` apunta al PEM. La API localiza la fila vigente por la huella. La clave registrada en `qtpillo-development` está en [HANDOVER.md](HANDOVER.md) §8.
+
+### 7.4 Simulador
+
+```bash
+python -m uv run --frozen python services/simulador/simular.py reservar (--analisis-id UUID ... | --autor-id UUID) [--max-corridas N] [--dry-run]
+python -m uv run --frozen python services/simulador/simular.py corridas [--max-corridas N] [--escenario revisar|aceptar|descartar] [--derivadas] [--semilla N] [--dry-run]
+python -m uv run --frozen python services/simulador/simular.py evaluacion generar --particion test --fecha <ISO 8601> --semilla N > corrida.json
+python -m uv run --frozen python services/simulador/simular.py evaluacion registrar --archivo corrida.json
+```
+
+`reservar` retira corridas pendientes del worker de otra persona (`tomar_analisis()` deja de verlas): filtros explícitos, `--max-corridas` y aviso previo. `numero_expediente` sale `null` en la salida de `corridas` cuando la política `reportes_select_simulador` (solo corridas `en_proceso`) ya no deja leer el reporte tras el cierre; es el comportamiento esperado. Códigos de salida `0`, `1` y `2`.
+
+### 7.5 Pruebas
+
+| gate | comando | qué acredita |
+|---|---|---|
+| Unitarias, dentro de `pnpm verify` | `python -m uv run --frozen python -m pytest --import-mode=importlib -m "not integracion" packages/dominio/tests services/api/tests services/simulador/tests infra/supabase-remoto/tests -q` | dominio, API, simulador y herramienta de credenciales sin red ni base |
+| Simulador contra el arnés | `PGPASSWORD=<local> bash infra/pg-harness/run.sh --keep` y después, con `QTPILLO_TEST_PG_URL` apuntando a la base `qtpillo_harness` del PostgreSQL local (usuario `postgres`, puerto 5432, contraseña local; la forma exacta está en `services/simulador/README.md`), `python -m uv run --frozen python -m pytest services/simulador/tests/test_integracion_arnes.py -q -m integracion` | corrida `simulado` completada, reporte `en_revision` con número, `verificar_cadena()` íntegra, rol sin EXECUTE sobre `tomar_analisis` |
+| Humo de la API contra el proyecto del reto | API arrancada con `.env.api.local` y `QTPILLO_API_TEST_INTEGRACION=1 python -m uv run --frozen python -m pytest services/api/tests/test_integracion_remota.py -q` | lo que las pruebas sin red no acreditan (§ Verificar en Supabase de [desarrollo.md](desarrollo.md)); necesita expedientes en revisión |
+
+`--import-mode=importlib` es obligatorio: las suites comparten nombres de módulos de prueba y `conftest.py`, y el modo por defecto de pytest los confunde.

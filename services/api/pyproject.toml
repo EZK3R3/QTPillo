@@ -3,7 +3,18 @@ name = "qtpillo-api"
 version = "0.0.0"
 description = "API FastAPI de QTPillo: ingesta write-first, custodia, decisiones, verificación pública y espejo REST de integración."
 requires-python = ">=3.13"
-dependencies = []
+dependencies = [
+  "fastapi>=0.141.1,<0.142",
+  "uvicorn>=0.53.0,<0.54",
+  "python-multipart>=0.0.32,<0.1",
+  "httpx>=0.28.1,<0.29",
+  "pyjwt[crypto]>=2.14.0,<3",
+  "cryptography>=50.0.1,<51",
+  "psycopg[binary]>=3.3.5,<4",
+  "pyyaml>=6.0.3,<7",
+  "qtpillo-contratos",
+  "qtpillo-dominio",
+]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
@@ -11,5 +22,10 @@ dev = ["pytest>=8"]
 [tool.uv]
 package = false
 
+[tool.uv.sources]
+qtpillo-contratos = { workspace = true }
+qtpillo-dominio = { workspace = true }
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["integracion: requiere QTPILLO_API_TEST_INTEGRACION=1 y credenciales del proyecto"]
