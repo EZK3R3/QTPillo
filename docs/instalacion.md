@@ -204,17 +204,37 @@ pnpm --filter web entorno                     # regenera los environments tras e
 | `PUBLIC_SUPABASE_URL` | `https://<ref>.supabase.co`; vacío = la app arranca sin datos |
 | `PUBLIC_SUPABASE_ANON_KEY` | clave anon/publishable del mismo proyecto |
 | `PUBLIC_INGESTA_ADAPTADOR` | `rpc` (por defecto) o `api` |
-| `PUBLIC_API_URL` | con `PUBLIC_INGESTA_ADAPTADOR=api`: obligatoria, `https://` (o `http://localhost` / `http://127.0.0.1` en desarrollo) y su origen en `connect-src` de `apps/web/src/index.html`; con `rpc`: opcional y, si se define, `https://` |
+| `PUBLIC_API_URL` | vacía, `https://…` con su origen en `connect-src` de `apps/web/src/index.html`, o `http://localhost:8000` / `http://127.0.0.1:8000` para la API local; obligatoria con `PUBLIC_INGESTA_ADAPTADOR=api`. La API local solo vale en desarrollo (`ng serve`, `ng test`, `build --configuration development`): entra por el índice generado `src/index.desarrollo.html` y un build de producción (`check`, `build`) con ella termina con exit 1 |
+| `PUBLIC_DECISION_ADAPTADOR` | vacío (por defecto): `api` cuando hay `PUBLIC_API_URL` y, sin ella, `insert` con aviso (tras la migración 50 ese camino solo produce `DEC-SOLO-API`); `api` explícito exige `PUBLIC_API_URL` (si falta, exit 1); `insert` explícito solo para diagnóstico |
+| `PUBLIC_CAPTCHA_PROVEEDOR` | vacío (por defecto, sin CAPTCHA) o `turnstile` |
+| `PUBLIC_CAPTCHA_SITE_KEY` | vacío o clave **pública** del sitio de Turnstile; va siempre junto con el proveedor |
 | `PUBLIC_POLLING_MS` | sondeo de respaldo en milisegundos (≥ 1000) |
 
-La guarda (`scripts/generar-environment.mjs`) termina con exit 1 ante nombres de secreto, `PUBLIC_SUPABASE_URL` sin `https://`, claves con aspecto de `service_role` o una `PUBLIC_API_URL` que incumple la regla anterior; si falta el origen en `connect-src`, el mensaje indica cuál añadir. Contra Supabase local, `supabase/config.toml` habilita los inicios de sesión anónimos, usa `http://localhost:4200` como URL del sitio y redirección de Auth y define las plantillas de correo (§1.1).
+Las variables del proceso prevalecen sobre `apps/web/.env` (aunque estén vacías), igual en `generar-environment.mjs` y `servir-dist.mjs`. La guarda (`scripts/generar-environment.mjs`) termina con exit 1 ante nombres de secreto, `PUBLIC_SUPABASE_URL` sin `https://`, una `PUBLIC_SUPABASE_ANON_KEY` que no sea pública (el payload del JWT debe declarar `role = anon`, o la clave empezar por `sb_publishable_`; se rechazan `sb_secret_` y cualquier otro rol), una `PUBLIC_API_URL` que incumple la regla anterior (si falta el origen en `connect-src`, el mensaje indica cuál añadir), `http://` o `unsafe-eval` en `src/index.html`, o proveedor y clave de CAPTCHA que no van juntos o no coinciden con la CSP. Contra Supabase local, `supabase/config.toml` habilita los inicios de sesión anónimos, usa `http://localhost:4200` como URL del sitio y redirección de Auth y define las plantillas de correo (§1.1).
+
+**Decidir desde la web local.** Ninguna sesión tiene INSERT sobre `decisiones` (lote 50): las decisiones humanas solo entran por la API de custodia. Para aprobar, rechazar, devolver o marcar un duplicado desde `ng serve` hay que arrancar la API en `:8000` (§7) y fijar `PUBLIC_API_URL=http://localhost:8000` en `apps/web/.env`, regenerar el entorno y reiniciar `ng serve`, que lee el índice de desarrollo al arrancar. Sin API, la web muestra `DEC-SOLO-API`. Antes de `check` o `build` de producción, dejar `PUBLIC_API_URL` vacía o con `https://`.
+
+#### CAPTCHA (acción del usuario)
+
+La web integra Cloudflare Turnstile por un puerto y, sin clave, no carga ningún script ni widget ([arquitectura/web.md](arquitectura/web.md) §10, [decisiones.md](arquitectura/decisiones.md) DA-19). Activarlo en `qtpillo-development` lo hace la persona responsable del proyecto:
+
+1. Crear el sitio en Cloudflare Turnstile para el origen de la web y guardar la clave secreta solo en Supabase: Dashboard → Authentication → Attack Protection → CAPTCHA → Turnstile.
+2. En `apps/web/.env`: `PUBLIC_CAPTCHA_PROVEEDOR=turnstile` y `PUBLIC_CAPTCHA_SITE_KEY=<clave pública del sitio>`.
+3. Añadir `https://challenges.cloudflare.com` a `script-src` y `frame-src` de la meta CSP de `apps/web/src/index.html` y de las cabeceras del hosting (§6.6). Sin clave, ese origen no debe estar: la guarda lo comprueba en los dos sentidos.
+4. `pnpm --filter web entorno` y comprobar `/reportar`, `/entrar` y `/mi-cuenta`. Para probar sin tráfico real, Turnstile publica claves de prueba que siempre pasan.
+
+En local, el equivalente es `[auth.captcha]` de `supabase/config.toml`, hoy comentado.
+
+#### Correo de Auth en el proyecto remoto
+
+`qtpillo-development` tiene aplicados `site_url`, `uri_allow_list` y `mailer_otp_length = 6`, pero no las plantillas ni los asuntos: el plan gratuito con el proveedor de correo por defecto rechaza publicarlos. Los correos remotos salen con la plantilla por defecto de Supabase, en inglés y **solo con el enlace mágico, sin el código de 6 dígitos**. La cuenta ciudadana (`/mi-cuenta`) funciona con el enlace; el formulario de código se prueba en local, donde `supabase/config.toml` y `supabase/templates/` incluyen el código, o con Auth interceptado en `e2e/cuenta.spec.ts`. Con un SMTP propio se pueden publicar las plantillas en el remoto ([HANDOVER.md](HANDOVER.md) §4, fila DA-18). El SMTP integrado de Supabase tiene cuota baja y solo entrega al equipo del proyecto.
 
 ### 6.3 Arranque y pruebas
 
 ```bash
 pnpm --filter web start       # http://localhost:4200
 pnpm --filter web lint
-pnpm --filter web check       # node --test de scripts + contraste + build de producción + tsc
+pnpm --filter web check       # node --test de scripts + contraste + tokens + build de producción + chunks + ngsw + tsc
 pnpm --filter web test        # Vitest
 pnpm --filter web build       # apps/web/dist/web/browser
 pnpm --filter web e2e:produccion   # tras build: dist con cabeceras de hosting, rutas públicas sin sesión
@@ -234,7 +254,7 @@ Un solo proceso de compilación a la vez sobre `apps/web`: varias suites de Vite
    node node_modules/@playwright/test/cli.js test --workers=2 --reporter=list
    ```
 
-   Playwright usa por defecto la mitad de los núcleos lógicos y la suite completa puede agotar la memoria. Si hace falta, correr por grupos pasando los archivos: `inicio`, `infracciones`, `fundamentos` y `verificacion` con `--workers=2`; `acceso`, `backoffice`, `expediente`, `seguimiento` y `sesion-anonima` con `--workers=2`; `captura` con `--workers=1`. `pnpm --filter web e2e -- --workers=N` no pasa la opción a Playwright.
+   Playwright usa por defecto la mitad de los núcleos lógicos y la suite completa puede agotar la memoria: correr por grupos pasando los archivos. Los grupos, sus workers, los inicios de sesión que consume cada uno y los specs que necesitan la API local o expedientes designados (`QX_E2E_REPORTE_EN_REVISION`) están en [`apps/web/README.md`](../apps/web/README.md) («e2e contra `qtpillo-development`»). `pnpm --filter web e2e -- --workers=N` no pasa la opción a Playwright.
 
 Máximo 3 corridas por hora (30 inicios de sesión por hora por IP). La captura crea reportes sintéticos en el remoto. Los e2e no corren en CI; el job `web` de `.github/workflows/base.yml` ejecuta `lint`, `check`, `test`, `build` y `e2e:produccion`.
 
@@ -250,6 +270,9 @@ Máximo 3 corridas por hora (30 inicios de sesión por hora por IP). La captura 
 | Inicios de sesión rechazados en e2e | cuota de inicios de sesión | esperar una hora |
 | Chromium «Target crashed» o workers que terminan con código 3221225794 en e2e | demasiados workers de Playwright para la memoria disponible | limitar `--workers` y correr por grupos (§6.4) |
 | `generar-environment: …` | variable inválida | corregir `apps/web/.env` según el mensaje |
+| La decisión falla con `DEC-SOLO-API` | la web no tiene API: sin `PUBLIC_API_URL` las decisiones caen en `insert` y la base no concede INSERT sobre `decisiones` a las sesiones | arrancar la API (§7), fijar `PUBLIC_API_URL`, regenerar el entorno y reiniciar `ng serve` (§6.2) |
+| La web ve la API local como caída en un e2e headless | Chromium (Local Network Access) deniega el `fetch` a una dirección loopback | conceder el permiso `local-network-access`, como hace `e2e/api-local.spec.ts` |
+| Con clave de CAPTCHA, el widget no aparece o la consola muestra una violación de CSP | falta `https://challenges.cloudflare.com` en `script-src` o `frame-src` | añadirlo en la meta y en las cabeceras del hosting (§6.2, «CAPTCHA») |
 | `servir-dist: falta dist/web/browser/index.html` | `e2e:produccion` sin build previo | `pnpm --filter web build` y repetir |
 | Estilos sin aplicar en producción y «Executing inline event handler violates … Content Security Policy» | el build volvió a inlinear CSS crítico | `optimization.styles.inlineCritical: false` en `angular.json` ([web.md](arquitectura/web.md) §10); nunca `'unsafe-inline'` en `script-src` |
 

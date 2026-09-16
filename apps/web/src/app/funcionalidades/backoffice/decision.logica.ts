@@ -182,6 +182,29 @@ export interface ErrorHumano {
   readonly mensaje: string;
 }
 
+/** Error ya traducido para la persona (código corto `DEC-*` + mensaje humano); lo lanzan los adaptadores del puerto. */
+export class ErrorDecisionRegistrada extends Error {
+  constructor(
+    readonly codigo: string,
+    mensaje: string,
+  ) {
+    super(mensaje);
+    this.name = 'ErrorDecisionRegistrada';
+  }
+}
+
+/** Mensaje que ve la persona cuando el entorno sigue en `insert` y la base tiene el INSERT directo revocado (migración 50, DA-22). */
+export const MENSAJE_SOLO_API = 'Este entorno registra decisiones solo por la API de custodia. Pide a administración activar el adaptador api.';
+
+/**
+ * 42501 por privilegio de tabla («permission denied for table decisiones»): el INSERT directo está revocado a las
+ * sesiones (migración 50) y la decisión solo pasa por la API. Distinto del 42501 de una política RLS («violates row-level
+ * security policy»), que sigue significando «sin rol de validación».
+ */
+export function esPermisoDeTablaRevocado(codigo: string, texto: string): boolean {
+  return codigo === '42501' && /permission denied/i.test(texto) && !/row-level security/i.test(texto);
+}
+
 /** Traduce el error de PostgREST/trigger a un mensaje humano con código corto (nunca el texto crudo). */
 export function traducirErrorDecision(error: unknown): ErrorHumano {
   const e = (error ?? {}) as { message?: unknown; code?: unknown; details?: unknown };
@@ -196,6 +219,9 @@ export function traducirErrorDecision(error: unknown): ErrorHumano {
   }
   if (/decision_score_no_vigente/.test(texto)) {
     return { codigo: 'DEC-SCORE', mensaje: 'El score del expediente cambió. Recárgalo antes de decidir.' };
+  }
+  if (esPermisoDeTablaRevocado(codigo, texto)) {
+    return { codigo: 'DEC-SOLO-API', mensaje: MENSAJE_SOLO_API };
   }
   if (/decision_no_autorizada/.test(texto) || codigo === '42501' || /row-level security/i.test(texto)) {
     return { codigo: 'DEC-ROL', mensaje: 'Tu cuenta no tiene rol de validación para registrar decisiones.' };

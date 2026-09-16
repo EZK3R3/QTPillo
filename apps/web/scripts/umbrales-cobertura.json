@@ -1,0 +1,50 @@
+{
+  "$comentario": "Umbrales de cobertura de líneas por capa (DA-31). Solo pueden subir: scripts/umbral-cobertura.mjs falla si un valor baja respecto a los pisos de DA-31 o al JSON commiteado en origin/development. Rutas relativas a apps/web; los patrones admiten *, ** y {a,b}.",
+  "global": { "lineas": 85 },
+  "capas": {
+    "cola": {
+      "modo": "agregada",
+      "lineas": 95,
+      "patrones": [
+        "src/app/funcionalidades/captura/servicios/cola-offline.service.ts",
+        "src/app/funcionalidades/captura/servicios/retencion-cola.ts",
+        "src/app/funcionalidades/captura/servicios/almacen-cola.ts",
+        "src/app/funcionalidades/captura/servicios/purga-arranque.service.ts",
+        "src/app/funcionalidades/captura/cola-pendientes.component.ts"
+      ]
+    },
+    "captura": {
+      "modo": "agregada",
+      "lineas": 85,
+      "patrones": ["src/app/funcionalidades/captura/**"]
+    },
+    "administracion": {
+      "modo": "agregada",
+      "lineas": 95,
+      "patrones": [
+        "src/app/funcionalidades/backoffice/admin/**",
+        "src/app/funcionalidades/backoffice/admin.logica.ts",
+        "src/app/funcionalidades/backoffice/servicios/admin.service.ts",
+        "src/app/funcionalidades/backoffice/servicios/admin-configuracion.service.ts",
+        "src/app/funcionalidades/backoffice/servicios/admin-integracion.service.ts",
+        "src/app/funcionalidades/backoffice/servicios/admin-simulacion.service.ts",
+        "src/app/funcionalidades/backoffice/servicios/auditoria.service.ts"
+      ]
+    },
+    "logica_pura_nueva": {
+      "modo": "por_archivo",
+      "lineas": 95,
+      "patrones": [
+        "src/app/funcionalidades/backoffice/metricas/*.logica.ts",
+        "src/app/funcionalidades/backoffice/mapa/*.logica.ts",
+        "src/app/funcionalidades/backoffice/admin/*.logica.ts",
+        "src/app/funcionalidades/cuenta/*.logica.ts",
+        "src/app/compartido/graficas/tema-graficas.ts",
+        "src/app/compartido/contratos/validador-esquema.ts",
+        "src/app/compartido/captcha/captcha.logica.ts",
+        "src/app/compartido/clientes/api-custodia.logica.ts",
+        "src/app/funcionalidades/captura/ingesta/*.logica.ts"
+      ]
+    }
+  }
+}

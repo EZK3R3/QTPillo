@@ -1,7 +1,13 @@
-import type { EntradaCola } from './almacen-cola';
+import type { AlmacenCola, EntradaCola } from './almacen-cola';
 
 /** Código de una entrada guardada por otra sesión del mismo dispositivo. */
 export const CODIGO_OTRA_SESION = 'COL-UID';
+
+/** Cerrojo compartido por envíos, descartes y purga (esta pestaña y las demás). */
+export const NOMBRE_CERROJO = 'qtpillo-cola-envios';
+
+/** Ejecuta `tarea` solo si nadie más (esta u otra pestaña) la está ejecutando. Devuelve si corrió. */
+export type EjecutorExclusivo = (nombre: string, tarea: () => Promise<void>) => Promise<boolean>;
 
 /**
  * Días que el dispositivo conserva una captura que YA NO puede enviarse desde la sesión actual (de
@@ -17,7 +23,8 @@ export const PLAZO_RETENCION_DISPOSITIVO_MS = PLAZO_RETENCION_DISPOSITIVO_DIAS *
 /**
  * La entrada no puede enviarse desde la sesión actual: pertenece a otra sesión o quedó en error
  * definitivo. Una entrada marcada `COL-UID` cuyo dueño volvió a entrar deja de estar bloqueada (la cola
- * la reactiva). Sin sesión, solo cuenta lo que ya quedó en error.
+ * la reactiva). Sin sesión, solo cuenta lo que ya quedó en error. Una entrada en espera por `limite`
+ * sigue `pendiente`: no está bloqueada.
  */
 export function estaBloqueada(entrada: EntradaCola, uidActual: string | null): boolean {
   if (uidActual === null) return entrada.estado === 'error';
@@ -30,4 +37,27 @@ export function esPurgable(entrada: EntradaCola, uidActual: string | null, ahora
   if (!estaBloqueada(entrada, uidActual)) return false;
   const creada = Date.parse(entrada.creado_en);
   return !Number.isFinite(creada) || ahoraMs - creada > PLAZO_RETENCION_DISPOSITIVO_MS;
+}
+
+/**
+ * Borra del almacén las entradas purgables para `uidActual` en `ahoraMs`, bajo el cerrojo de envíos
+ * (nunca borra lo que otra ejecución está subiendo). Devuelve cuántas borró; 0 si el cerrojo estaba
+ * ocupado. Lógica compartida por `ColaOfflineService.purgarVencidas` y `PurgaColaArranqueService`
+ * (N-05: la purga al arrancar no crea sesión; recibe el uid que haya, o `null`).
+ */
+export async function purgarVencidasEn(
+  almacen: AlmacenCola,
+  uidActual: string | null,
+  ahoraMs: number,
+  ejecutor: EjecutorExclusivo,
+): Promise<number> {
+  let n = 0;
+  await ejecutor(NOMBRE_CERROJO, async () => {
+    for (const entrada of await almacen.listar()) {
+      if (!esPurgable(entrada, uidActual, ahoraMs)) continue;
+      await almacen.borrar(entrada.reporte_id);
+      n++;
+    }
+  });
+  return n;
 }

@@ -2,35 +2,42 @@ import { Dialog } from '@angular/cdk/dialog';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleAlert, lucideCloudOff } from '@ng-icons/lucide';
+import { lucideCircleAlert, lucideClock, lucideCloudOff } from '@ng-icons/lucide';
 
 import { SesionService } from '../../compartido/clientes/sesion.service';
 import { AvisoComponent } from '../../compartido/ui/aviso.component';
 import { BotonComponent } from '../../compartido/ui/boton.component';
 import { abrirConfirmacion } from '../../compartido/ui/dialogo-confirmacion.component';
 import { formatearFechaHora } from './formato';
+import { mensajeErrorIngesta } from './ingesta/puerto-ingesta';
 import type { EntradaCola } from './servicios/almacen-cola';
 import { CODIGO_OTRA_SESION, ColaOfflineService } from './servicios/cola-offline.service';
+import { PurgaColaArranqueService } from './servicios/purga-arranque.service';
 import { PLAZO_RETENCION_DISPOSITIVO_DIAS, estaBloqueada } from './servicios/retencion-cola';
+
+/** Por qué hay entradas en la cola: decide icono, color, texto y si se ofrece «Reintentar». */
+export type MotivoCola = 'red' | 'limite' | 'sesion' | 'consentimiento' | 'validacion';
 
 /**
  * Indicador de la cola del dispositivo (§9.5): «Guardado en tu dispositivo. Se enviará cuando haya
  * conexión.» con el contador. Nunca dice «Error»; si algo espera a la persona, dice qué hacer. Las
  * capturas que no pueden enviarse desde esta sesión se listan con «Descartar del dispositivo»
- * (confirmación) y la purga automática por plazo se avisa con cuántas borró.
+ * (confirmación) y la purga automática por plazo (al arrancar la app y al iniciar la cola) se avisa
+ * con cuántas borró. Una entrada en espera por `limite` (DA-08) se anuncia sin eje, máximo ni ventana
+ * y sin «Reintentar»: la hora la fijó el servidor.
  */
 @Component({
   selector: 'qx-cola-pendientes',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink, NgIcon, AvisoComponent, BotonComponent],
-  viewProviders: [provideIcons({ lucideCloudOff, lucideCircleAlert })],
+  viewProviders: [provideIcons({ lucideCloudOff, lucideCircleAlert, lucideClock })],
   template: `
-    @if (cola.purgadas() > 0) {
+    @if (purgadas() > 0) {
       <qx-aviso tono="info" testid="aviso-purga-cola">{{ textoPurga() }}</qx-aviso>
     }
     @if (cola.pendientes() > 0) {
       <div class="cola" role="status" data-testid="cola-pendientes" [attr.data-cantidad]="cola.pendientes()" [attr.data-motivo]="motivo()">
-        <ng-icon [name]="motivo() === 'red' ? 'lucideCloudOff' : 'lucideCircleAlert'" size="24" strokeWidth="1.5" aria-hidden="true" />
+        <ng-icon [name]="icono()" size="24" strokeWidth="1.5" aria-hidden="true" />
         <div class="texto">
           <p class="titulo">{{ titulo() }}</p>
           <p class="detalle">
@@ -81,21 +88,37 @@ import { PLAZO_RETENCION_DISPOSITIVO_DIAS, estaBloqueada } from './servicios/ret
 })
 export class ColaPendientesComponent {
   protected readonly cola = inject(ColaOfflineService);
+  private readonly arranque = inject(PurgaColaArranqueService);
   private readonly sesion = inject(SesionService);
   private readonly dialog = inject(Dialog);
 
   protected readonly mensaje = signal('');
 
   private readonly bloqueada = computed(() => this.cola.conError()[0] ?? null);
+  private readonly limitada = computed(() => this.cola.enEsperaPorLimite()[0] ?? null);
 
   /** Capturas que no pueden enviarse desde esta sesión: son las que se pueden descartar. */
   protected readonly bloqueadas = computed(() => this.cola.entradas().filter((e) => estaBloqueada(e, this.sesion.uid())));
 
-  protected readonly motivo = computed(() => {
+  /** Purgadas al arrancar la app (N-05) más las purgadas por esta cola. */
+  protected readonly purgadas = computed(() => this.arranque.purgadas() + this.cola.purgadas());
+
+  protected readonly motivo = computed<MotivoCola>(() => {
     const e = this.bloqueada();
-    if (!e) return 'red';
+    if (!e) return this.limitada() ? 'limite' : 'red';
     if (e.ultimo_codigo === CODIGO_OTRA_SESION) return 'sesion';
     return e.ultimo_tipo === 'consentimiento' ? 'consentimiento' : 'validacion';
+  });
+
+  protected readonly icono = computed(() => {
+    switch (this.motivo()) {
+      case 'red':
+        return 'lucideCloudOff';
+      case 'limite':
+        return 'lucideClock';
+      default:
+        return 'lucideCircleAlert';
+    }
   });
 
   protected readonly titulo = computed(() => {
@@ -106,8 +129,10 @@ export class ColaPendientesComponent {
         return 'El aviso de tratamiento de datos cambió. Acéptalo para enviar lo que tienes guardado.';
       case 'validacion':
         return this.bloqueada()?.ultimo_mensaje ?? 'No pudimos aceptar un reporte guardado.';
+      case 'limite':
+        return mensajeErrorIngesta('limite');
       default:
-        return 'Guardado en tu dispositivo. Se enviará cuando haya conexión.';
+        return mensajeErrorIngesta('red');
     }
   });
 
@@ -117,12 +142,12 @@ export class ColaPendientesComponent {
   });
 
   protected readonly codigo = computed(() => {
-    const e = this.bloqueada();
+    const e = this.bloqueada() ?? this.limitada();
     return e && e.ultimo_codigo !== CODIGO_OTRA_SESION ? e.ultimo_codigo : null;
   });
 
   protected readonly textoPurga = computed(() => {
-    const n = this.cola.purgadas();
+    const n = this.purgadas();
     const dias = PLAZO_RETENCION_DISPOSITIVO_DIAS;
     return n === 1
       ? `Borramos de este teléfono 1 captura que llevaba más de ${dias} días sin poder enviarse.`

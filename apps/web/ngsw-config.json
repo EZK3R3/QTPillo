@@ -18,5 +18,21 @@
       }
     }
   ],
+  "dataGroups": [
+    {
+      "name": "catalogos-publicos",
+      "urls": [
+        "https://*.supabase.co/rest/v1/infracciones**",
+        "https://*.supabase.co/rest/v1/infraccion_literales**",
+        "https://*.supabase.co/rest/v1/parametros_anuales**",
+        "https://*.supabase.co/rest/v1/valores_comparendo**",
+        "https://*.supabase.co/rest/v1/ciudades**",
+        "https://*.supabase.co/rest/v1/reglas_pico_placa**",
+        "https://*.supabase.co/rest/v1/dias_no_habiles**",
+        "https://*.supabase.co/rest/v1/avisos_legales**"
+      ],
+      "cacheConfig": { "strategy": "freshness", "timeout": "4s", "maxAge": "7d", "maxSize": 40 }
+    }
+  ],
   "navigationUrls": ["/**", "!/**/*.*", "!/**/*__*", "!/**/*__*/**"]
 }

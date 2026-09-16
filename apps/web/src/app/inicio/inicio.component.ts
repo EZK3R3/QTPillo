@@ -22,6 +22,7 @@ import {
   lucideQrCode,
   lucideScanEye,
   lucideUserCheck,
+  lucideUserRound,
 } from '@ng-icons/lucide';
 
 import { BotonComponent } from '../compartido/ui/boton.component';
@@ -91,6 +92,7 @@ const GARANTIAS: readonly Garantia[] = [
       lucideQrCode,
       lucideScanEye,
       lucideUserCheck,
+      lucideUserRound,
     }),
   ],
   template: `
@@ -118,6 +120,9 @@ const GARANTIAS: readonly Garantia[] = [
           </a>
           <a routerLink="/mis-reportes" data-testid="lnk-mis-reportes">
             <ng-icon name="lucideListChecks" size="20" strokeWidth="1.5" aria-hidden="true" />Mis reportes
+          </a>
+          <a routerLink="/mi-cuenta" data-testid="nav-mi-cuenta">
+            <ng-icon name="lucideUserRound" size="20" strokeWidth="1.5" aria-hidden="true" />Mi cuenta
           </a>
         </nav>
       </section>

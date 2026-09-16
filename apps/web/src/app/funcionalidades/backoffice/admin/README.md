@@ -1,0 +1,85 @@
+# Administración (`/backoffice/admin/**`)
+
+Solo administrador: `rolGuard(['administrador'])` en `backoffice.routes.ts`; con otro rol la ruta hermana pinta
+«sin acceso» en la misma URL y el validador no tiene el enlace `nav-admin`. La RLS es la barrera real: los guards
+solo ocultan. Toda escritura pasa por una confirmación (`qx-dialogo-confirmacion`) y por una RPC auditada de la
+base o, en catálogos y roles, por un UPDATE del campo editado; los errores se traducen a códigos `ADM-*`.
+
+## Archivos
+
+| archivo | qué es |
+|---|---|
+| `admin.routes.ts` | `ADMIN_ROUTES`: `''` → `AdminShellComponent` con hijas `catalogos`, `roles`, `perfiles`, `configuraciones`, `clientes`, `claves`, `simulacion`, `auditoria`; `''` redirige a `catalogos`. `SECCIONES_ADMIN` alimenta la navegación |
+| `admin-shell.component.ts` | `qx-admin-shell`, `pantalla-admin`: navegación del backoffice, título, enlaces `tab-<seccion>` con `aria-current="page"` y `<router-outlet>` anidado |
+| `seccion-admin.component.ts` | `qx-seccion-admin` (`ruta`, `titulo`, `frase`, `descripcion`, `cargando`, `vacio`): `seccion-admin-<ruta>` con `<h2>`, hueco `[cabecera]` (avisos y formularios, siempre visibles), esqueleto mientras carga, `qx-estado-vacio` «Sin datos» sin filas y el contenido proyectado con datos. Sin encapsulación: define una vez, bajo `.qx-seccion-admin`, los estilos de tablas densas, conmutadores y formularios de las ocho secciones |
+| `escritura-admin.service.ts` | `EscrituraAdminService`: `confirmar(datos)`, `exito(texto)`, `fallo(error)` (traduce a `ADM-*` y anuncia por `aria-live`) y `ejecutar(confirmación, acción, textoÉxito, aviso, ocupado)` → `{ hecho, resultado }`. Nada secreto pasa por aquí |
+| `admin-catalogos.component.ts` | infracciones (`vigente`, `verificado`), literales y reglas de pico y placa (`verificado`) con conmutadores `role="switch"`; `AdminService.actualizar*` |
+| `admin-roles.component.ts` | `perfiles.rol` por cuenta; el propio selector está deshabilitado («(tú)»); `puedeCambiarRol` y `AdminService.cambiarRol` |
+| `admin-perfiles.component.ts` | perfiles de ejecución: tabla (vigente resaltado, «Publicar como vigente» solo en borradores) y `form-borrador-perfil` (clave `perfil-AAAA-MM-vN`, cuatro selectores «igual que el vigente (vN)» o una versión de `configuraciones`, notas). Crear = `antifraude.crear_borrador_perfil`; publicar = `antifraude.publicar_perfil`, una sola llamada atómica (A-03). No hay «retirar borrador»: la base no expone esa RPC y DA-17 prohíbe el UPDATE directo |
+| `configuraciones.logica.ts` | `CLAVES_CONFIGURACION` (8), `ESQUEMA_POR_CLAVE`, `ETIQUETA_CLAVE`, `CLAVES_DEL_PERFIL`, `avisoPublicacion(clave)` (al instante o al publicar un perfil), `parsearJson` (`ADM-JSON`), `metasDuplicadas`, `diffJson(anterior, nuevo)` determinista con JSON Pointer, `kBajoPiso` (`mapa_calor` con `k_minimo < 5`), `validarConfiguracion(clave, valor)` (contrato con `compartido/contratos/validador-esquema.ts` + metas duplicadas) |
+| `admin-configuraciones.component.ts` | `select-clave-configuracion`, `tabla-versiones-configuracion`, `editor-configuracion` precargado con la vigente, `btn-revisar-configuracion` (parseo, contrato y diff en el navegador; nada viaja), `errores-configuracion` \| `diff-configuracion` \| `diff-sin-cambios`, `aviso-piso-k`, `input-descripcion-configuracion`, `btn-publicar-configuracion` (solo con revisión válida y cambios) → `publicar_configuracion` |
+| `clientes.logica.ts` | `SCOPES` (los cinco del CHECK `clientes_scopes`; `datos_personales:leer` es `sensible`), `scopesPorDefecto()`, `validarCliente`, `expiracionAIso`, `alternarScope`, `testidScope` |
+| `admin-clientes.component.ts` | `tabla-clientes` (sin `api_key_hash` ni `creado_por`), `form-cliente` (`input-nombre-cliente` 3..80, `chk-scope-<scope con - en vez de :>`, `aviso-scope-sensible`, `input-expira-cliente`), `btn-crear-cliente` → `crear_cliente_integracion`; `btn-rotar-cliente` → `rotar_cliente_integracion`; `btn-activo-cliente` → `cambiar_activo_cliente_integracion` |
+| `clave-emitida.component.ts` | `qx-clave-emitida` (`clave-emitida`): la api key en `<output data-testid="output-api-key">`, `btn-copiar-clave`, casilla `chk-clave-guardada` obligatoria y `btn-cerrar-clave`. La clave vive solo en un signal del componente padre y se borra al cerrar o destruir la vista; nunca se registra, persiste ni se anuncia |
+| `claves-firma.logica.ts` | `decodificarBase64`, `normalizarClavePublica` (32 bytes crudos o SPKI de 44 con o sin PEM «PUBLIC KEY» → 32 bytes), `pareceClavePrivada` (PEM privado, OpenSSH, PKCS #8 Ed25519, semilla+pública), `huellaSha256` (WebCrypto), `validarClaveFirma` (`ADM-CLAVE-PRIVADA`, `ADM-CLAVE-INVALIDA`) |
+| `admin-claves.component.ts` | `tabla-claves` (huella con `qx-hash`, vigencias), `form-clave-firma` (`input-nombre-clave`, `input-clave-publica`, `select-reemplaza-clave` con las vigentes, `huella-clave` calculada en el navegador, `errores-clave`), `btn-registrar-clave` → `registrar_clave_firma`. Una privada se rechaza sin enviarse |
+| `admin-simulacion.component.ts` | `aviso-simulacion` fijo, `tabla-analisis-pendientes` (corridas `pendiente` del `worker` con corrida, expediente, versión y fecha, 25 por página, enlace al expediente; el autor del reporte no sale del servicio, web.md §8), `btn-reservar-simulacion` con confirmación «se procesará como simulada y el worker dejará de verla» → `reservar_analisis_simulacion`; `btn-pagina-anterior` / `btn-pagina-siguiente` |
+| `auditoria.logica.ts` | `SELECT_AUDITORIA` / `COLUMNAS_AUDITORIA` (nunca `ip`, `user_agent`, `actor_id`, `detalle`: `COLUMNAS_EXCLUIDAS_AUDITORIA`), `filtroInicial` (últimos 7 días de Bogotá), `validarRangoAuditoria` (≤ 31 días), `rangoIso`, `prefijoLike`, `etiquetaAccion` |
+| `admin-auditoria.component.ts` | `form-filtros-auditoria` (`input-accion` prefijo, `select-actor-tipo`, `select-resultado`, `input-desde`, `input-hasta`, `error-rango-auditoria`, `btn-filtrar-auditoria`), `tabla-auditoria` de 50 filas y paginación |
+| `cliente-supabase.fixtures.ts`, `pruebas-admin.fixtures.ts` | dobles para specs: cliente Supabase «thenable» que registra consultas y RPC; `Dialog` que confirma o cancela sin abrir nada; `montarComponente` |
+
+Servicios (en `../servicios/`): `admin.service.ts` (catálogos, roles, `perfilesEjecucion`, `crearBorradorPerfil`,
+`publicarPerfil`), `admin-configuracion.service.ts` (`versiones`, `vigente`, `publicar`), `admin-integracion.service.ts`
+(`clientes`, `crearCliente`, `rotarCliente`, `cambiarActivo`, `claves`, `registrarClave`), `admin-simulacion.service.ts`
+(`pendientes`, `reservar`), `auditoria.service.ts` (`pagina`). La lógica común (`ErrorAdmin`, `traducirErrorAdmin`,
+`resolverRespuesta`, `resolverDato`, `argumentosBorrador`, `validarBorrador`) vive en `../admin.logica.ts`.
+
+## Reglas
+
+- **DA-17**: ningún servicio hace INSERT/UPDATE/UPSERT/DELETE sobre `configuraciones`, `perfiles_ejecucion`,
+  `perfil_modelos` ni `claves_firma`; esas tablas solo se leen. Toda escritura es una RPC del lote 41/42
+  (`grep` de la evidencia en el handoff de L3).
+- Un perfil publicado nunca se edita; publicar es atómico en la base (si falla, el vigente sigue vigente).
+- La api key se ve una sola vez y vive únicamente en memoria de la vista; el aviso y `LiveAnnouncer` nunca la
+  reciben. `datos_personales:leer` nunca va marcado por defecto y muestra advertencia.
+- La clave privada de firma nunca sale del navegador: se detecta y se rechaza antes de la RPC.
+- Auditoría sin `ip`, `user_agent`, `actor_id` ni `detalle` (E6.3), ni en la consulta ni en pantalla.
+- Toda corrida reservada queda como simulada: el aviso es fijo y la confirmación lo repite.
+
+## Errores `ADM-*`
+
+`ADM-ROL` (42501, `*_no_autorizado`, RLS), `ADM-SIN-FILA` (`sin_fila`, P0002 `*_inexistente`, sin perfil vigente que
+copiar), `ADM-TRANSICION` (`perfil_no_borrador`), `ADM-INMUTABLE`, `ADM-DATOS` (`perfil_sin_modelos`,
+`perfil_configuracion_incoherente`, 23503, P0001), `ADM-NO-RESERVABLE`, `ADM-CLAVE-INVALIDA`, `ADM-CLAVE-CERRADA`,
+`ADM-CLAVE-PRIVADA` (solo local), `ADM-METAS-DUPLICADAS`, `ADM-CONTRATO` (23514, `configuracion_valor_invalido`),
+`ADM-NOMBRE` (23505), `ADM-VALOR` (22023 restantes, con el detalle de la base), `ADM-SOLAPE`, `ADM-RED`, `ADM-JSON`
+(solo local), `ADM-DESC`.
+
+## `data-testid`
+
+`pantalla-admin`, `tab-<seccion>`, `seccion-admin-<seccion>`, `estado-vacio`, `esqueleto`, `admin-aviso`,
+`tabla-infracciones`, `tabla-literales`, `tabla-reglas`, `tabla-roles`, `btn-aplicar-rol`, `tabla-perfiles-ejecucion`,
+`btn-publicar-perfil`, `form-borrador-perfil`, `input-clave-perfil`, `select-config-pipeline`, `select-config-pesos`,
+`select-config-umbrales`, `select-config-bandas`, `input-notas-perfil`, `errores-borrador`, `btn-crear-borrador`,
+`aviso-sin-vigente`, `select-clave-configuracion`, `tabla-versiones-configuracion`, `form-configuracion`,
+`editor-configuracion`, `input-descripcion-configuracion`, `btn-revisar-configuracion`, `btn-publicar-configuracion`,
+`errores-configuracion`, `diff-configuracion`, `diff-sin-cambios`, `aviso-piso-k`, `tabla-clientes`, `form-cliente`,
+`input-nombre-cliente`, `input-expira-cliente`, `chk-scope-<scope>`, `aviso-scope-sensible`, `errores-cliente`,
+`btn-crear-cliente`, `btn-rotar-cliente`, `btn-activo-cliente`, `clave-emitida`, `aviso-clave-una-vez`,
+`output-api-key`, `btn-copiar-clave`, `chk-clave-guardada`, `btn-cerrar-clave`, `tabla-claves`, `form-clave-firma`,
+`aviso-solo-publica`, `input-nombre-clave`, `input-clave-publica`, `select-reemplaza-clave`, `huella-clave`,
+`errores-clave`, `btn-registrar-clave`, `aviso-simulacion`, `tabla-analisis-pendientes`, `btn-reservar-simulacion`,
+`form-filtros-auditoria`, `input-accion`, `select-actor-tipo`, `select-resultado`, `input-desde`, `input-hasta`,
+`error-rango-auditoria`, `btn-filtrar-auditoria`, `tabla-auditoria`, `btn-pagina-anterior`, `btn-pagina-siguiente`,
+`dialogo-confirmacion`, `dialogo-confirmar`, `dialogo-cancelar`.
+
+## Pruebas
+
+- Unitarias (Vitest): un spec por lógica (`configuraciones`, `clientes`, `claves-firma`, `auditoria`), por servicio
+  (con `cliente-supabase.fixtures.ts`) y por componente (con `pruebas-admin.fixtures.ts`); `admin-shell.component.spec.ts`
+  cubre rutas, redirección y el estado vacío honesto de cada sección. Cobertura de la capa `administracion` ≥ 80 %
+  (`node scripts/umbral-cobertura.mjs --capa administracion`).
+- e2e (`apps/web/e2e/admin.spec.ts`, escritorio, cuenta administradora de `.env.web-e2e.local`): lecturas reales; las
+  escrituras (RPC de administración y cualquier PATCH/POST/DELETE) se interceptan y se responden con datos sintéticos
+  salvo con `QX_E2E_ESCRITURAS_ADMIN=1`. `backoffice.spec.ts` comprueba la redirección a `catalogos` y las tres
+  secciones históricas.

@@ -49,6 +49,10 @@ Thumbs.db
 !.env.example
 /src/environments/environment.ts
 /src/environments/environment.development.ts
+/src/index.desarrollo.html
+
+# Candado de gates de apps/web (un solo agente compila a la vez)
+.gate-lock
 
 # Playwright
 /test-results

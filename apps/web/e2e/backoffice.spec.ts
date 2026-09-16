@@ -95,7 +95,8 @@ test.describe('backoffice (E8a, E8b, E9)', () => {
     test('la bandeja no tiene violaciones serias de axe en modo oscuro', async ({ page }) => {
       test.skip(!tieneCredencial('VALIDADOR'), 'Faltan credenciales del validador e2e');
       await entrar(page, 'VALIDADOR');
-      await expect(page).toHaveURL(/\/backoffice$/);
+      // El inicio de sesión contra el remoto supera los 5 s cuando la suite corre en paralelo.
+      await expect(page).toHaveURL(/\/backoffice$/, { timeout: 20_000 });
       const estado = await esperarBandeja(page);
       test.info().annotations.push({ type: 'bandeja', description: estado });
       expect(await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(true);
@@ -120,7 +121,7 @@ test.describe('backoffice (E8a, E8b, E9)', () => {
     await expect(page.getByTestId('btn-registrar-decision')).toBeDisabled();
   });
 
-  test('el administrador ve administración con catálogos, roles y perfiles (solo lectura)', async ({ page }) => {
+  test('el administrador entra a administración: /backoffice/admin redirige a catálogos y las secciones son rutas hijas (solo lectura)', async ({ page }) => {
     test.skip(!tieneCredencial('ADMIN'), 'Faltan credenciales del administrador e2e');
     const errores = capturarErroresConsola(page);
     await entrar(page, 'ADMIN');
@@ -129,22 +130,27 @@ test.describe('backoffice (E8a, E8b, E9)', () => {
     await expect(page.getByTestId('nav-admin')).toBeVisible();
 
     await page.getByTestId('nav-admin').click();
-    await expect(page).toHaveURL(/\/backoffice\/admin$/);
+    await expect(page).toHaveURL(/\/backoffice\/admin\/catalogos$/);
     await expect(page.getByTestId('pantalla-admin')).toBeVisible();
-    await expect(page.getByTestId('tabla-infracciones')).toBeVisible();
+    await expect(page.getByTestId('seccion-admin-catalogos')).toBeVisible();
+    await expect(page.getByTestId('tabla-infracciones')).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId('tabla-infracciones').locator('tbody tr').first()).toBeVisible();
 
     await page.getByTestId('tab-roles').click();
-    await expect(page.getByTestId('tabla-roles')).toBeVisible();
+    await expect(page).toHaveURL(/\/backoffice\/admin\/roles$/);
+    await expect(page.getByTestId('tab-roles')).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByTestId('tabla-roles')).toBeVisible({ timeout: 20_000 });
     await page.getByTestId('tab-perfiles').click();
-    await expect(page.getByTestId('tabla-perfiles-ejecucion')).toBeVisible();
+    await expect(page).toHaveURL(/\/backoffice\/admin\/perfiles$/);
+    await expect(page.getByTestId('tabla-perfiles-ejecucion')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId('form-borrador-perfil')).toBeVisible();
 
     // Los errores de consola se evalúan ANTES de inyectar axe: axe-core intenta leer las hojas de
     // estilo de terceros con fetch() y eso dispara, a propósito, la CSP (connect-src) de la app.
     expect(errores).toEqual([]);
 
     await page.getByTestId('tab-catalogos').click();
-    await expect(page.getByTestId('tabla-infracciones')).toBeVisible();
+    await expect(page.getByTestId('tabla-infracciones')).toBeVisible({ timeout: 20_000 });
     expect(await violacionesSerias(page)).toEqual([]);
   });
 });

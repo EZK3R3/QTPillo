@@ -15,6 +15,7 @@ test('cabeceras de hosting: CSP con frame-ancestors, sin unsafe-inline en script
   assert.deepEqual(csp.get('connect-src'), ["'self'", 'https://abcdefgh.supabase.co', 'wss://abcdefgh.supabase.co']);
   assert.ok(!csp.get('connect-src').some((f) => f.includes('*')), 'connect-src sin comodines');
   assert.ok(csp.get('img-src').includes('https://abcdefgh.supabase.co'));
+  assert.equal(csp.has('frame-src'), false, 'sin CAPTCHA no hay frame-src: los marcos caen en default-src self');
 });
 
 test('cabeceras de hosting: el origen de la API entra en connect-src; sin Supabase no hay orígenes remotos', () => {
@@ -23,6 +24,15 @@ test('cabeceras de hosting: el origen de la API entra en connect-src; sin Supaba
   const sinNada = directivas(politicaContenido());
   assert.deepEqual(sinNada.get('connect-src'), ["'self'"]);
   assert.equal(origenDe('no es url'), null);
+});
+
+test('cabeceras de hosting: el proveedor de CAPTCHA entra en script-src y frame-src solo cuando se pasa (con clave)', () => {
+  const con = directivas(politicaContenido({ supabaseUrl: 'https://abcdefgh.supabase.co', captchaOrigenes: ['https://challenges.cloudflare.com'] }));
+  assert.deepEqual(con.get('script-src'), ["'self'", 'https://challenges.cloudflare.com']);
+  assert.deepEqual(con.get('frame-src'), ['https://challenges.cloudflare.com']);
+  assert.ok(!con.get('script-src').includes("'unsafe-inline'"));
+  const sin = politicaContenido({ supabaseUrl: 'https://abcdefgh.supabase.co', captchaOrigenes: [] });
+  assert.ok(!sin.includes('challenges.cloudflare.com'));
 });
 
 test('cabeceras de hosting: HSTS, nosniff, Referrer-Policy y Permissions-Policy de cámara y ubicación', () => {

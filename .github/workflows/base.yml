@@ -48,6 +48,10 @@ jobs:
       PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.PUBLIC_SUPABASE_ANON_KEY }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # Historial y origin/development: umbral-cobertura.mjs compara los umbrales con los de la rama de
+          # integración (DA-31: solo suben) y verificar-ngsw.mjs lee supabase/migrations.
+          fetch-depth: 0
       # Sin `version`: toma pnpm 10.29.3 de packageManager en package.json.
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -57,7 +61,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter web lint
       - run: pnpm --filter web check
-      - run: pnpm --filter web test
+      - run: pnpm --filter web exec tsc -p tsconfig.spec.json --noEmit
+      # Suite con cobertura y umbrales por capa (DA-31); `pnpm --filter web test -- --coverage` no pasa la opción.
+      - run: pnpm --filter web exec node scripts/generar-environment.mjs
+      - run: pnpm --filter web exec ng test --coverage
+      - run: pnpm --filter web exec node scripts/umbral-cobertura.mjs
       - run: pnpm --filter web build
       - run: pnpm --filter web exec playwright install --with-deps chromium
       - run: pnpm --filter web e2e:produccion

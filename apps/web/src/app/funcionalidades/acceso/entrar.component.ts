@@ -1,6 +1,7 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal, viewChild } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 
+import { CaptchaComponent, pedidorCaptcha } from '../../compartido/captcha/captcha.component';
 import { SesionService } from '../../compartido/clientes/sesion.service';
 import { SupabaseService } from '../../compartido/clientes/supabase.service';
 import { AvisoComponent } from '../../compartido/ui/aviso.component';
@@ -18,12 +19,13 @@ import {
  * Entrada del personal (validador/administrador): correo + contraseña o enlace mágico solo para
  * cuentas existentes. Los mensajes no revelan si el correo existe. Si en el dispositivo hay una
  * sesión anónima (ciudadano), avisa —con el número de envíos en cola si se puede leer— y exige
- * confirmación antes de reemplazarla.
+ * confirmación antes de reemplazarla. Con el CAPTCHA activo (DA-19) pide un token `contrasena` u `otp`
+ * antes de llamar a Auth; sin clave no hay widget ni token.
  */
 @Component({
   selector: 'qx-entrar',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AvisoComponent, BotonComponent, RouterLink],
+  imports: [AvisoComponent, BotonComponent, CaptchaComponent, RouterLink],
   template: `
     <section class="qx-container-narrow pantalla" data-testid="pantalla-entrar">
       <h1>Entrar al backoffice</h1>
@@ -66,6 +68,7 @@ import {
           <label for="contrasena">Contraseña</label>
           <input id="contrasena" type="password" autocomplete="current-password" required [value]="contrasena()" (input)="contrasena.set(valor($event))" data-testid="input-contrasena" />
         </div>
+        <qx-captcha />
         <p class="error" aria-live="polite" data-testid="error-acceso">
           @if (error(); as e) {
             {{ e.mensaje }} <span class="codigo">({{ e.codigo }})</span>
@@ -111,6 +114,8 @@ export class EntrarComponent {
   private readonly sesion = inject(SesionService);
   private readonly router = inject(Router);
   private readonly almacen = inject(ALMACEN_COLA, { optional: true });
+  private readonly captcha = viewChild(CaptchaComponent);
+  private readonly pedirToken = pedidorCaptcha(() => this.captcha());
 
   protected readonly mensajeEnlace = MENSAJE_ENLACE_ENVIADO;
   protected readonly correo = signal('');
@@ -149,7 +154,8 @@ export class EntrarComponent {
     this.enviando.set('contrasena');
     this.error.set(null);
     try {
-      await this.sesion.entrarConContrasena(email, this.contrasena());
+      const token = await this.pedirToken('contrasena');
+      await this.sesion.entrarConContrasena(email, this.contrasena(), token);
       this.contrasena.set('');
       await this.router.navigateByUrl(this.destino());
     } catch (e) {
@@ -169,7 +175,8 @@ export class EntrarComponent {
     this.enviando.set('enlace');
     this.error.set(null);
     try {
-      await this.sesion.entrarConEnlace(email, new URL(this.destino(), globalThis.location.origin).toString());
+      const token = await this.pedirToken('otp');
+      await this.sesion.entrarConEnlace(email, new URL(this.destino(), globalThis.location.origin).toString(), token);
       this.enlaceEnviado.set(true);
     } catch (e) {
       const traducido = traducirErrorAcceso(e);

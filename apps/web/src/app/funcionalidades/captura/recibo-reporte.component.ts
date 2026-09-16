@@ -12,7 +12,8 @@ import type { Recibo } from './modelo';
 
 /**
  * Recibo del reporte: confirma lo que la base fijó (estado y hora de recepción) o, si quedó en el
- * dispositivo, lo dice sin alarma. Nunca muestra puntajes ni datos técnicos.
+ * dispositivo, lo dice sin alarma. `recibo-aviso` trae el mensaje humano de la ingesta (p. ej. el
+ * límite de ingesta, DA-08) con su código; nunca muestra puntajes ni el detalle técnico.
  */
 @Component({
   selector: 'qx-recibo-reporte',
@@ -30,7 +31,7 @@ import type { Recibo } from './modelo';
         <p>Aquí y en «Mis reportes» verás cada cambio de estado.</p>
       } @else {
         <h2 id="titulo-recibo" tabindex="-1"><ng-icon name="lucideCloudOff" size="28" strokeWidth="1.5" aria-hidden="true" />Guardado en tu dispositivo</h2>
-        <p>{{ recibo().aviso ?? 'Se enviará cuando haya conexión. Puedes cerrar la app.' }}</p>
+        <p data-testid="recibo-aviso">{{ recibo().aviso ?? 'Se enviará cuando haya conexión. Puedes cerrar la app.' }}</p>
       }
       <dl class="datos">
         <div>
@@ -92,7 +93,8 @@ export class ReciboReporteComponent {
   protected readonly precision = computed(() => Math.max(1, Math.round(this.recibo().precision_m ?? 0)));
   protected readonly recibido = computed(() => {
     const r = this.recibo();
-    if (r.envio === 'pendiente') return 'Cuando haya conexión';
+    // Con un aviso de la ingesta (límite, sesión…) la espera no depende de la conexión.
+    if (r.envio === 'pendiente') return r.aviso ? 'Cuando se envíe' : 'Cuando haya conexión';
     return formatearFechaHora(r.recibido_en) ?? 'Ya lo habíamos recibido';
   });
 }

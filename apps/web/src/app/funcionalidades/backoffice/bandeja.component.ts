@@ -62,8 +62,8 @@ export class FilaBandejaDirective implements FocusableOption {
 
 /**
  * Bandeja de validación (E8a): conteos por estado como filtros, búsqueda por expediente, orden por
- * antigüedad, paginación con `range()`, columnas densas y filas navegables por teclado. Se actualiza
- * cada `environment.pollingMs` conservando la selección (el remoto no publica Realtime de reportes).
+ * antigüedad, paginación con `range()`, columnas densas y filas navegables por teclado. Se actualiza por
+ * sondeo cada `environment.pollingMs` (`PUBLIC_POLLING_MS`) conservando la selección.
  */
 @Component({
   selector: 'qx-bandeja',

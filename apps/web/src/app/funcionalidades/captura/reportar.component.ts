@@ -1,5 +1,7 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal, viewChild } from '@angular/core';
 
+import { CaptchaComponent, pedidorCaptcha } from '../../compartido/captcha/captcha.component';
+import { traducirErrorCaptcha } from '../../compartido/captcha/captcha.logica';
 import { SesionService } from '../../compartido/clientes/sesion.service';
 import { BotonComponent } from '../../compartido/ui/boton.component';
 import { EsqueletoComponent } from '../../compartido/ui/esqueleto.component';
@@ -28,13 +30,15 @@ const NUMERO_PASO: Readonly<Partial<Record<Paso, number>>> = { consentimiento: 1
 
 /**
  * `/reportar`: consentimiento → captura en vivo → revisión → recibo. El reporte se guarda en el
- * dispositivo ANTES del primer intento de red; el recibo dice si la base ya lo recibió.
+ * dispositivo ANTES del primer intento de red; el recibo dice si la base ya lo recibió. Sin sesión
+ * persistida y con el CAPTCHA activo (DA-19), pide el token `anonimo` antes de crear la sesión anónima.
  */
 @Component({
   selector: 'qx-reportar',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     BotonComponent,
+    CaptchaComponent,
     EsqueletoComponent,
     EstadoVacioComponent,
     ColaPendientesComponent,
@@ -49,6 +53,7 @@ const NUMERO_PASO: Readonly<Partial<Record<Paso, number>>> = { consentimiento: 1
       <h1 class="qx-visually-hidden">Reportar una infracción de tránsito</h1>
       <qx-indicador-pasos [paso]="numeroPaso()" />
       <qx-cola-pendientes />
+      <qx-captcha />
 
       @switch (paso()) {
         @case ('cargando') {
@@ -114,6 +119,8 @@ export class ReportarComponent {
   private readonly cola = inject(ColaOfflineService);
   private readonly imagen = inject(ImagenService);
   private readonly huella = inject(HuellaService);
+  private readonly captcha = viewChild(CaptchaComponent);
+  private readonly pedirToken = pedidorCaptcha(() => this.captcha());
 
   protected readonly paso = signal<Paso>('cargando');
   protected readonly aviso = signal<AvisoLegal | null>(null);
@@ -138,9 +145,13 @@ export class ReportarComponent {
     this.paso.set('cargando');
     this.errorCarga.set(null);
     try {
-      await this.sesion.asegurarSesion();
-    } catch {
-      this.fallarCarga('Necesitas conexión para empezar tu primer reporte. Conéctate e inténtalo de nuevo.', 'SES-INI');
+      await this.sesion.listo();
+      const token = await this.pedirToken('anonimo', { tieneSesion: this.sesion.tieneSesion() });
+      await this.sesion.asegurarSesion(token);
+    } catch (e) {
+      const captcha = traducirErrorCaptcha(e);
+      if (captcha) this.fallarCarga(captcha.mensajeHumano, captcha.codigo);
+      else this.fallarCarga('Necesitas conexión para empezar tu primer reporte. Conéctate e inténtalo de nuevo.', 'SES-INI');
       return;
     }
     try {

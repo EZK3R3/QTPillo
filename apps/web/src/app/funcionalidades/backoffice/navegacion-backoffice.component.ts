@@ -8,7 +8,7 @@ import { SalidaSesionService } from '../captura/servicios/salida-sesion.service'
 import { MENSAJE_SALIDA_OCUPADA } from '../captura/servicios/salida-sesion.service';
 import { ETIQUETA_ROL } from './admin.logica';
 
-/** Subnavegación del backoffice: bandeja, administración (solo administrador), rol, atajos y salida. */
+/** Subnavegación del backoffice: bandeja, métricas, mapa, administración (solo administrador), rol, atajos y salida. */
 @Component({
   selector: 'qx-navegacion-backoffice',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -20,6 +20,12 @@ import { ETIQUETA_ROL } from './admin.logica';
       <ul>
         <li>
           <a routerLink="/backoffice" routerLinkActive="activo" [routerLinkActiveOptions]="{ exact: true }" ariaCurrentWhenActive="page" data-testid="nav-bandeja">Bandeja</a>
+        </li>
+        <li>
+          <a routerLink="/backoffice/metricas" routerLinkActive="activo" ariaCurrentWhenActive="page" data-testid="nav-metricas">Métricas</a>
+        </li>
+        <li>
+          <a routerLink="/backoffice/mapa" routerLinkActive="activo" ariaCurrentWhenActive="page" data-testid="nav-mapa">Mapa</a>
         </li>
         @if (esAdmin()) {
           <li>
@@ -41,7 +47,7 @@ import { ETIQUETA_ROL } from './admin.logica';
   `,
   styles: `
     .subnav { display: flex; align-items: center; flex-wrap: wrap; gap: var(--qx-space-2); padding-bottom: var(--qx-space-2); margin-bottom: var(--qx-space-3); border-bottom: 1px solid var(--qx-border-soft); font-size: var(--qx-size-sm); }
-    ul { display: flex; gap: var(--qx-space-1); list-style: none; margin: 0; padding: 0; }
+    ul { display: flex; flex-wrap: wrap; gap: var(--qx-space-1); list-style: none; margin: 0; padding: 0; }
     a { display: inline-flex; align-items: center; min-height: 32px; padding: 0 var(--qx-space-3); border-radius: var(--qx-radius); color: var(--qx-text-body); text-decoration: none; font-weight: var(--qx-weight-bold); }
     a.activo { color: var(--qx-text-link); background: var(--qx-bg-subtle); }
     .rol { margin-left: auto; color: var(--qx-text-muted); }

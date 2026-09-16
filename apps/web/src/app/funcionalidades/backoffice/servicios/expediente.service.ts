@@ -104,11 +104,12 @@ export interface ExpedienteCompleto {
 }
 
 /**
- * Carga del expediente con el JWT del validador. Nunca pide el original: las imágenes salen de
+ * Carga del expediente con el JWT del validador. Nunca pide el original por Storage: las imágenes salen de
  * `evidencias-derivadas` (SELECT para V/A) y se descargan como `blob:` solo después de registrar el
- * acceso con `registrar_acceso_evidencia()`. La integridad la calcula la
- * base con `verificar_cadena()`; el cliente no recomputa hashes. Las lecturas accesorias (auditoría,
- * integridad, sellos, soportes) degradan a vacío si fallan en lugar de tumbar la pantalla.
+ * acceso con `registrar_acceso_evidencia()` (el original con motivo va por `EvidenciaOriginalService`). La
+ * integridad la calcula la base con `verificar_cadena()`; la firma se lee de `custodia_eventos.firma`; el
+ * cliente no recomputa hashes. Las lecturas accesorias (auditoría, integridad, sellos, soportes) degradan a
+ * vacío si fallan en lugar de tumbar la pantalla.
  */
 @Injectable({ providedIn: 'root' })
 export class ExpedienteService {
@@ -146,7 +147,7 @@ export class ExpedienteService {
         .order('creado_en', { ascending: false }),
       c
         .from('custodia_eventos')
-        .select('secuencia, accion, actor_tipo, ocurrido_en, hash, clave_firma_id')
+        .select('secuencia, accion, actor_tipo, ocurrido_en, hash, firma, clave_firma_id')
         .eq('reporte_id', id)
         .order('secuencia'),
       c
@@ -247,7 +248,8 @@ export class ExpedienteService {
         actorTipo: e.actor_tipo,
         ocurridoEn: e.ocurrido_en,
         hash: e.hash,
-        firmado: e.clave_firma_id !== null,
+        // La firma Ed25519 se lee de la base (A4): `firma` no nula = evento firmado; la clave es dato accesorio.
+        firmado: e.firma !== null,
       })),
       auditoria: (auditoria.error ? [] : (auditoria.data ?? [])).map((a) => ({
         id: String(a.id),

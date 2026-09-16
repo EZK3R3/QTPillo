@@ -4,7 +4,12 @@ import { vi } from 'vitest';
 import { EvidenceViewerComponent, type VistaEvidencia } from './evidence-viewer.component';
 import { construirCajas } from './evidence-viewer.logica';
 
-/** E8 — EvidenceViewer: redactada por defecto, original visible pero deshabilitado («requiere API») y overlays desde detecciones y bbox. */
+/**
+ * E8 / E9.1 / E10.1 — EvidenceViewer: redactada por defecto; original deshabilitado salvo administración con la
+ * API («solo administración con motivo»), y entonces pide el motivo al dueño y muestra el `blob:` que este le
+ * entrega; el mapa forense solo se pide la primera vez que se abre su pestaña (N-04); overlays desde
+ * detecciones y bbox.
+ */
 
 const EV1 = '11111111-1111-4111-8111-111111111111';
 const EV2 = '22222222-2222-4222-8222-222222222222';
@@ -16,6 +21,8 @@ function vista(parcial: Partial<VistaEvidencia> = {}): VistaEvidencia {
     redactadaUrl: 'blob:redactada-1',
     miniaturaUrl: 'blob:redactada-1',
     mapas: [],
+    mapaCargando: false,
+    mapaError: null,
     cajas: construirCajas(
       [{ clase: 'persona', bbox: [0, 0, 0.1, 0.3], confianza: 0.61 }],
       [{ id: 'v1', bbox: [0.1, 0.1, 0.3, 0.3], esObjetivo: true, tipoVehiculo: 'moto' }],
@@ -26,10 +33,29 @@ function vista(parcial: Partial<VistaEvidencia> = {}): VistaEvidencia {
   };
 }
 
-async function pintar(evidencias: readonly VistaEvidencia[], determinanteId: string | null = null) {
+interface Entradas {
+  determinanteId?: string | null;
+  originalDisponible?: boolean;
+  originalUrl?: string | null;
+  originalCargando?: boolean;
+  originalError?: string | null;
+  originalMotivo?: string | null;
+}
+
+async function pintar(evidencias: readonly VistaEvidencia[], entradas: Entradas = {}) {
   const fixture = TestBed.createComponent(EvidenceViewerComponent);
   fixture.componentRef.setInput('evidencias', evidencias);
-  fixture.componentRef.setInput('determinanteId', determinanteId);
+  fixture.componentRef.setInput('determinanteId', entradas.determinanteId ?? null);
+  fixture.componentRef.setInput('originalDisponible', entradas.originalDisponible ?? false);
+  fixture.componentRef.setInput('originalUrl', entradas.originalUrl ?? null);
+  fixture.componentRef.setInput('originalCargando', entradas.originalCargando ?? false);
+  fixture.componentRef.setInput('originalError', entradas.originalError ?? null);
+  fixture.componentRef.setInput('originalMotivo', entradas.originalMotivo ?? null);
+  const salidas = { mapa: vi.fn(), original: vi.fn(), cerrado: vi.fn(), seleccion: vi.fn() };
+  fixture.componentInstance.mapaSolicitado.subscribe(salidas.mapa);
+  fixture.componentInstance.originalSolicitado.subscribe(salidas.original);
+  fixture.componentInstance.originalCerrado.subscribe(salidas.cerrado);
+  fixture.componentInstance.seleccionCambio.subscribe(salidas.seleccion);
   const refrescar = async () => {
     fixture.detectChanges();
     await fixture.whenStable();
@@ -37,7 +63,7 @@ async function pintar(evidencias: readonly VistaEvidencia[], determinanteId: str
   await refrescar();
   const raiz = fixture.nativeElement as HTMLElement;
   const porTestid = (id: string) => raiz.querySelector<HTMLElement>(`[data-testid="${id}"]`);
-  return { raiz, porTestid, refrescar };
+  return { fixture, raiz, porTestid, refrescar, salidas };
 }
 
 describe('EvidenceViewerComponent', () => {
@@ -47,8 +73,8 @@ describe('EvidenceViewerComponent', () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  it('abre en la versión redactada; la original está deshabilitada y explica que requiere la API de custodia', async () => {
-    const { raiz, porTestid, refrescar } = await pintar([vista()]);
+  it('abre en la versión redactada; la original está deshabilitada y explica que requiere la API de custodia y es solo administración con motivo', async () => {
+    const { raiz, porTestid, refrescar, salidas } = await pintar([vista()]);
     expect(porTestid('tab-redactada')?.getAttribute('aria-selected')).toBe('true');
     expect(porTestid('imagen-redactada')?.getAttribute('src')).toBe('blob:redactada-1');
 
@@ -57,10 +83,12 @@ describe('EvidenceViewerComponent', () => {
     expect(original?.getAttribute('aria-selected')).toBe('false');
     expect(original?.getAttribute('tabindex')).toBe('-1');
     expect(porTestid('aviso-original')?.textContent).toContain('requiere la API de custodia');
+    expect(porTestid('aviso-original')?.textContent).toContain('solo administración con motivo');
 
     original?.click();
     await refrescar();
     expect(porTestid('tab-redactada')?.getAttribute('aria-selected')).toBe('true');
+    expect(salidas.original).not.toHaveBeenCalled();
     expect([...raiz.querySelectorAll('img')].map((i) => i.getAttribute('src'))).toEqual(['blob:redactada-1']);
   });
 
@@ -86,19 +114,124 @@ describe('EvidenceViewerComponent', () => {
     expect(raiz.querySelectorAll('img')).toHaveLength(0);
   });
 
-  it('la pestaña de mapa forense solo existe si hay mapas', async () => {
+  it('la pestaña de mapa forense solo existe si hay mapas, aunque todavía no estén descargados (N-04)', async () => {
     expect((await pintar([vista()])).porTestid('tab-mapa')).toBeNull();
     TestBed.resetTestingModule();
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
-    const conMapa = await pintar([vista({ mapas: [{ id: 'm1', etiqueta: 'Mapa 1', url: 'blob:mapa-1' }] })]);
+    const conMapa = await pintar([vista({ mapas: [{ id: 'm1', etiqueta: 'Mapa 1', url: null }] })]);
     expect(conMapa.porTestid('tab-mapa')).not.toBeNull();
+    expect(conMapa.salidas.mapa).not.toHaveBeenCalled();
+  });
+
+  it('N-04: abrir «mapa» pide el mapa una sola vez por evidencia; reabrirlo no vuelve a pedirlo; con url no pide nada', async () => {
+    const { fixture, porTestid, refrescar, salidas } = await pintar([vista({ mapas: [{ id: 'm1', etiqueta: 'Mapa 1', url: null }], mapaCargando: false })]);
+    porTestid('tab-mapa')?.click();
+    await refrescar();
+    expect(salidas.mapa).toHaveBeenCalledTimes(1);
+    expect(salidas.mapa).toHaveBeenCalledWith(EV1);
+    expect(porTestid('tab-mapa')?.getAttribute('aria-selected')).toBe('true');
+    expect(porTestid('imagen-mapa')).toBeNull();
+
+    fixture.componentRef.setInput('evidencias', [vista({ mapas: [{ id: 'm1', etiqueta: 'Mapa 1', url: null }], mapaCargando: true })]);
+    await refrescar();
+    expect(porTestid('mapa-cargando')).not.toBeNull();
+
+    fixture.componentRef.setInput('evidencias', [vista({ mapas: [{ id: 'm1', etiqueta: 'Mapa 1', url: 'blob:mapa-1' }] })]);
+    await refrescar();
+    expect(porTestid('mapa-cargando')).toBeNull();
+    expect(porTestid('imagen-mapa')?.getAttribute('src')).toBe('blob:mapa-1');
+
+    porTestid('tab-redactada')?.click();
+    await refrescar();
+    porTestid('tab-mapa')?.click();
+    await refrescar();
+    expect(salidas.mapa).toHaveBeenCalledTimes(1);
+  });
+
+  it('N-04: si el mapa falla se muestra el error y «Reintentar» vuelve a pedirlo', async () => {
+    const { fixture, porTestid, refrescar, salidas } = await pintar([vista({ mapas: [{ id: 'm1', etiqueta: 'Mapa 1', url: null }] })]);
+    porTestid('tab-mapa')?.click();
+    await refrescar();
+    fixture.componentRef.setInput('evidencias', [vista({ mapas: [{ id: 'm1', etiqueta: 'Mapa 1', url: null }], mapaError: 'No pudimos descargar el mapa forense (EXP-IMG).' })]);
+    await refrescar();
+    expect(porTestid('mapa-error')?.textContent).toContain('EXP-IMG');
+    porTestid('btn-reintentar-mapa')?.click();
+    await refrescar();
+    expect(salidas.mapa).toHaveBeenCalledTimes(2);
   });
 
   it('con varias evidencias abre la determinante y la marca', async () => {
-    const { porTestid } = await pintar([vista(), vista({ id: EV2, orden: 2, redactadaUrl: 'blob:redactada-2', miniaturaUrl: 'blob:redactada-2' })], EV2);
+    const { porTestid } = await pintar([vista(), vista({ id: EV2, orden: 2, redactadaUrl: 'blob:redactada-2', miniaturaUrl: 'blob:redactada-2' })], { determinanteId: EV2 });
     expect(porTestid('imagen-redactada')?.getAttribute('src')).toBe('blob:redactada-2');
     expect(porTestid('miniatura-2')?.getAttribute('aria-pressed')).toBe('true');
     expect(porTestid('miniatura-2')?.textContent).toContain('determinante');
     expect(porTestid('miniatura-1')?.textContent).not.toContain('determinante');
+  });
+
+  describe('original con motivo (administración con la API)', () => {
+    it('la pestaña queda habilitada y al activarla pide el original al dueño (una vez) y muestra el estado de carga', async () => {
+      const { fixture, porTestid, refrescar, salidas } = await pintar([vista()], { originalDisponible: true });
+      const original = porTestid('tab-original');
+      expect(original?.getAttribute('aria-disabled')).toBeNull();
+      expect(porTestid('aviso-original')?.textContent).toContain('con un motivo');
+
+      original?.click();
+      await refrescar();
+      expect(salidas.original).toHaveBeenCalledTimes(1);
+      expect(salidas.original).toHaveBeenCalledWith(EV1);
+      expect(porTestid('tab-original')?.getAttribute('aria-selected')).toBe('true');
+      expect(porTestid('original-sin-abrir')).not.toBeNull();
+      expect(porTestid('imagen-redactada')).toBeNull();
+
+      fixture.componentRef.setInput('originalCargando', true);
+      await refrescar();
+      expect(porTestid('original-cargando')).not.toBeNull();
+      porTestid('tab-original')?.click();
+      await refrescar();
+      expect(salidas.original).toHaveBeenCalledTimes(1);
+    });
+
+    it('muestra el blob del original con su aviso y, al volver a la redactada o cambiar de evidencia, avisa para revocarlo', async () => {
+      const { fixture, raiz, porTestid, refrescar, salidas } = await pintar(
+        [vista(), vista({ id: EV2, orden: 2, redactadaUrl: 'blob:redactada-2', miniaturaUrl: 'blob:redactada-2' })],
+        { originalDisponible: true },
+      );
+      porTestid('tab-original')?.click();
+      await refrescar();
+      fixture.componentRef.setInput('originalUrl', 'blob:original-1');
+      fixture.componentRef.setInput('originalMotivo', 'Auditoría de custodia');
+      await refrescar();
+      expect(porTestid('imagen-original')?.getAttribute('src')).toBe('blob:original-1');
+      expect(porTestid('aviso-original-abierto')?.textContent).toContain('Auditoría de custodia');
+      expect(porTestid('aviso-original-abierto')?.textContent).toContain('datos personales');
+      expect([...raiz.querySelectorAll('[data-testid="visor-evidencia"] img')].map((i) => i.getAttribute('src'))).toEqual(['blob:original-1']);
+
+      porTestid('tab-redactada')?.click();
+      await refrescar();
+      expect(salidas.cerrado).toHaveBeenCalledTimes(1);
+      expect(porTestid('imagen-original')).toBeNull();
+      expect(porTestid('imagen-redactada')?.getAttribute('src')).toBe('blob:redactada-1');
+
+      porTestid('tab-original')?.click();
+      await refrescar();
+      expect(porTestid('imagen-original')).not.toBeNull();
+      porTestid('miniatura-2')?.click();
+      await refrescar();
+      expect(salidas.cerrado).toHaveBeenCalledTimes(2);
+      expect(porTestid('tab-redactada')?.getAttribute('aria-selected')).toBe('true');
+    });
+
+    it('un error del dueño (API-ACCESO, API-SIN-EVIDENCIA, API-MOTIVO) se muestra en la pestaña y se puede volver a pedir', async () => {
+      const { fixture, porTestid, refrescar, salidas } = await pintar([vista()], { originalDisponible: true });
+      porTestid('tab-original')?.click();
+      await refrescar();
+      fixture.componentRef.setInput('originalError', 'Solo administración con motivo puede abrir el original. (API-ACCESO)');
+      await refrescar();
+      expect(porTestid('original-error')?.textContent).toContain('API-ACCESO');
+      expect(porTestid('imagen-original')).toBeNull();
+      porTestid('btn-reintentar-original')?.click();
+      await refrescar();
+      expect(salidas.original).toHaveBeenCalledTimes(2);
+    });
   });
 });

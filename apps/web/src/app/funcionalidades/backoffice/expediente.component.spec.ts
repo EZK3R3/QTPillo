@@ -1,32 +1,42 @@
+import { Dialog } from '@angular/cdk/dialog';
 import { signal } from '@angular/core';
 import { DeferBlockBehavior, DeferBlockState, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
+import type { DecisionRegistradaV1 } from '@contratos/generated/ts/decision_registrada.v1';
 import type { ScoreCardV3 } from '@contratos/generated/ts/score_card.v3';
+import { of } from 'rxjs';
 import { vi } from 'vitest';
 
 import { AccesoNoRegistrado } from '../../compartido/clientes/acceso-evidencia';
-import { SesionService } from '../../compartido/clientes/sesion.service';
+import { ErrorApi, type MotivoOriginal } from '../../compartido/clientes/api-custodia.logica';
+import { SesionService, type RolUsuario } from '../../compartido/clientes/sesion.service';
 import { leerDetecciones } from '../../compartido/ui/evidence-viewer.logica';
 import { DecisionComponent } from './decision.component';
+import type { ResultadoDecision } from './decision/puerto-decision';
 import { ExpedienteComponent } from './expediente.component';
+import { MotivoOriginalComponent } from './motivo-original.component';
 import { leerDetalleMotor, leerGuardrails } from './propuestas.logica';
 import { BandejaService } from './servicios/bandeja.service';
 import { DecisionService } from './servicios/decision.service';
+import { EvidenciaOriginalService, type OriginalAbierto } from './servicios/evidencia-original.service';
 import { ExpedienteService, type ExpedienteCompleto } from './servicios/expediente.service';
 
 /**
- * E8 — expediente en revisión: EvidenceViewer (redactada, original deshabilitado, overlays), ScoreCard
- * desde score_card.v3, candidatas con sus cuatro guardrails, ChainTimeline desde custodia_eventos y la
- * decisión con «regla sin cotejar» persistente; si la sesión es la autora, la decisión queda bloqueada.
- * Datos sintéticos; sin red.
+ * E8 / E9.1 / E10 — expediente en revisión: EvidenceViewer (redactada, original solo administración con motivo,
+ * overlays), ScoreCard desde score_card.v3, candidatas con sus cuatro guardrails, ChainTimeline desde
+ * custodia_eventos (más la confirmación inmediata de la API) y la decisión con «regla sin cotejar» persistente.
+ * N-04: al cargar solo se registran accesos por las redactadas; el mapa forense suma uno al abrirlo y ninguno al
+ * reabrirlo. Datos sintéticos; sin red.
  */
 
 const REPORTE = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const ORIGINAL = '11111111-1111-4111-8111-111111111111';
 const REDACTADA = '22222222-2222-4222-8222-222222222222';
+const MAPA = '44444444-4444-4444-8444-444444444444';
 const SCORE = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const RUTA_REDACTADA = `derivadas/${REPORTE}/${REDACTADA}.jpg`;
+const RUTA_MAPA = `derivadas/${REPORTE}/${MAPA}.png`;
 
 function card(): ScoreCardV3 {
   return {
@@ -103,7 +113,10 @@ function expediente(esPropio = false): ExpedienteCompleto {
       esPropio,
     },
     originales: [{ id: ORIGINAL, orden: 1, sha256: 'a'.repeat(64), hashCoincide: true, integridadVerificadaEn: '2026-09-14T14:01:00Z' }],
-    derivadas: [{ id: REDACTADA, tipo: 'redactada', derivadaDe: ORIGINAL, ruta: RUTA_REDACTADA }],
+    derivadas: [
+      { id: REDACTADA, tipo: 'redactada', derivadaDe: ORIGINAL, ruta: RUTA_REDACTADA },
+      { id: MAPA, tipo: 'mapa_forense', derivadaDe: ORIGINAL, ruta: RUTA_MAPA },
+    ],
     detecciones: { [ORIGINAL]: leerDetecciones([{ clase: 'persona', bbox: [0, 0, 0.1, 0.3], confianza: 0.6 }]) },
     vehiculos: [
       { id: 'v1', evidenciaId: ORIGINAL, esObjetivo: true, bbox: [0.1, 0.1, 0.3, 0.3], tipoVehiculo: 'carro', placa: 'QXT127', placaLegible: true, placaConfianza: 0.93 },
@@ -149,19 +162,56 @@ function expediente(esPropio = false): ExpedienteCompleto {
   };
 }
 
-async function montar(datos: ExpedienteCompleto, descargar?: (d: { id: string; ruta: string }) => Promise<string>) {
+function registradaApi(): DecisionRegistradaV1 {
+  return {
+    decision_id: '99999999-9999-4999-8999-999999999999',
+    reporte_id: REPORTE,
+    accion: 'rechazar',
+    estado_reporte: 'rechazado',
+    creado_en: '2026-09-14T16:00:00Z',
+    custodia: { evento_id: 41, secuencia: 3, hash: 'd'.repeat(64) },
+    firma: { estado: 'firmada', motivo: null, clave_firma_id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', huella: 'ab'.repeat(16) },
+    sello: { estado: 'pendiente', sello_id: null, proveedor: 'opentimestamps', enviado_a_calendario: false },
+  };
+}
+
+const SIN_FIRMA: ResultadoDecision = { via: 'insert', firma: 'sin_firma', sello: 'sin_sello', registrada: null };
+
+interface Opciones {
+  descargar?: (d: { id: string; ruta: string }) => Promise<string>;
+  rol?: RolUsuario;
+  apiDisponible?: boolean;
+  motivo?: MotivoOriginal | null;
+  abrirOriginal?: (id: string, motivo: MotivoOriginal, alRevocar?: () => void) => Promise<OriginalAbierto>;
+}
+
+async function montar(datos: ExpedienteCompleto, opciones: Opciones = {}) {
   const servicio = {
     cargar: vi.fn(async () => datos),
-    descargarDerivada: vi.fn(descargar ?? (async (d: { id: string; ruta: string }) => `blob:${d.ruta.split('/').pop() ?? ''}`)),
+    descargarDerivada: vi.fn(opciones.descargar ?? (async (d: { id: string; ruta: string }) => `blob:${d.ruta.split('/').pop() ?? ''}`)),
   };
-  const decision = { catalogo: vi.fn(async () => []), buscarPorExpediente: vi.fn(async () => null), registrar: vi.fn(async () => undefined) };
+  const decision = { via: 'insert', catalogo: vi.fn(async () => []), buscarPorExpediente: vi.fn(async () => null), registrar: vi.fn(async () => SIN_FIRMA) };
+  const cerrar = vi.fn();
+  const original = {
+    disponible: opciones.apiDisponible ?? false,
+    abrirOriginal: vi.fn(
+      opciones.abrirOriginal ?? (async (id: string, motivo: MotivoOriginal): Promise<OriginalAbierto> => ({ evidenciaId: id, motivo, objectUrl: 'blob:original', revocarEn: 60_000, cerrar })),
+    ),
+  };
+  const motivo = opciones.motivo === undefined ? 'auditoria_custodia' : opciones.motivo;
+  const dialog = {
+    open: vi.fn((componente: unknown) => ({ closed: of(componente === MotivoOriginalComponent ? motivo : true) })),
+    openDialogs: [] as unknown[],
+  };
   TestBed.configureTestingModule({
     providers: [
       provideRouter([]),
       { provide: ExpedienteService, useValue: servicio },
       { provide: DecisionService, useValue: decision },
+      { provide: EvidenciaOriginalService, useValue: original },
+      { provide: Dialog, useValue: dialog },
       { provide: BandejaService, useValue: { seleccionId: signal<string | null>(null) } },
-      { provide: SesionService, useValue: { rol: signal('validador'), cerrarSesion: vi.fn(async () => undefined) } },
+      { provide: SesionService, useValue: { rol: signal<RolUsuario>(opciones.rol ?? 'validador'), cerrarSesion: vi.fn(async () => undefined) } },
     ],
     deferBlockBehavior: DeferBlockBehavior.Manual,
   });
@@ -181,6 +231,9 @@ async function montar(datos: ExpedienteCompleto, descargar?: (d: { id: string; r
     raiz,
     servicio,
     decision,
+    original,
+    cerrar,
+    dialog,
     refrescar,
     porTestid: (id: string) => raiz.querySelector<HTMLElement>(`[data-testid="${id}"]`),
     todos: (id: string) => [...raiz.querySelectorAll<HTMLElement>(`[data-testid="${id}"]`)],
@@ -203,11 +256,13 @@ describe('ExpedienteComponent', () => {
 
     expect(porTestid('expediente-cabecera')?.textContent).toContain('ciudadano');
 
-    // EvidenceViewer: solo derivadas; el original no se descarga.
+    // EvidenceViewer: solo la redactada al cargar (N-04); el original y el mapa no se descargan.
+    expect(servicio.descargarDerivada).toHaveBeenCalledTimes(1);
     expect(servicio.descargarDerivada).toHaveBeenCalledWith(expect.objectContaining({ id: REDACTADA, ruta: RUTA_REDACTADA }));
     expect(servicio.descargarDerivada.mock.calls.every(([d]) => d.id !== ORIGINAL && !d.ruta.includes('originales'))).toBe(true);
     expect(porTestid('imagen-redactada')?.getAttribute('src')).toBe(`blob:${REDACTADA}.jpg`);
     expect(porTestid('tab-original')?.getAttribute('aria-disabled')).toBe('true');
+    expect(porTestid('tab-mapa')).not.toBeNull();
     expect(todos('deteccion').map((d) => d.dataset['tipo'])).toEqual(['objetivo', 'deteccion']);
 
     // ScoreCard desde score_card.v3.
@@ -221,14 +276,52 @@ describe('ExpedienteComponent', () => {
     expect([...(propuestas[0]?.querySelectorAll('ul.guardrails li.activo') ?? [])].map((li) => li.textContent?.trim())).toEqual(['Texto en la imagen: sí']);
     expect(porTestid('aviso-regla-sin-cotejar-propuestas')).not.toBeNull();
 
-    // ChainTimeline desde custodia_eventos.
+    // ChainTimeline desde custodia_eventos: firma leída de la base, «sin firma» explícito.
     expect(todos('evento-custodia')).toHaveLength(2);
     expect(porTestid('cadena-integra')).not.toBeNull();
     expect(porTestid('cadena-firma')?.textContent).toContain('1 de 2 eventos firmados');
+    expect(todos('evento-sin-firma')).toHaveLength(1);
+    expect(porTestid('evento-custodia-inmediato')).toBeNull();
 
     // Decisión: cuatro acciones habilitadas y aviso de regla sin cotejar.
     expect(ACCIONES.map((id) => (porTestid(id) as HTMLButtonElement | null)?.disabled)).toEqual([false, false, false, false]);
     expect(porTestid('aviso-regla-sin-cotejar')).not.toBeNull();
+  });
+
+  it('N-04: accesos al cargar = número de redactadas; abrir el mapa forense suma uno; reabrirlo no suma', async () => {
+    const { servicio, porTestid, refrescar } = await montar(expediente());
+    expect(servicio.descargarDerivada).toHaveBeenCalledTimes(1);
+
+    porTestid('tab-mapa')?.click();
+    await refrescar();
+    await vi.waitFor(() => expect(servicio.descargarDerivada).toHaveBeenCalledTimes(2));
+    expect(servicio.descargarDerivada).toHaveBeenLastCalledWith(expect.objectContaining({ id: MAPA, ruta: RUTA_MAPA }));
+    await refrescar();
+    await vi.waitFor(() => expect(porTestid('imagen-mapa')?.getAttribute('src')).toBe(`blob:${MAPA}.png`));
+    await refrescar();
+    await vi.waitFor(() => expect(porTestid('mapa-cargando')).toBeNull());
+
+    porTestid('tab-redactada')?.click();
+    await refrescar();
+    porTestid('tab-mapa')?.click();
+    await refrescar();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(servicio.descargarDerivada).toHaveBeenCalledTimes(2);
+  });
+
+  it('N-04: si el mapa no se puede descargar, el visor lo dice sin tocar la redactada', async () => {
+    const { porTestid, refrescar, raiz } = await montar(expediente(), {
+      descargar: async (d) => {
+        if (d.id === MAPA) throw new AccesoNoRegistrado();
+        return `blob:${d.ruta.split('/').pop() ?? ''}`;
+      },
+    });
+    porTestid('tab-mapa')?.click();
+    await refrescar();
+    await vi.waitFor(() => expect(porTestid('mapa-error')?.textContent).toContain('EXP-ACCESO'));
+    expect(porTestid('mapa-error')?.textContent).toContain('mapa forense');
+    expect(porTestid('imagen-redactada')?.getAttribute('src')).toBe(`blob:${REDACTADA}.jpg`);
+    expect(raiz.textContent).not.toContain('EXP-IMG');
   });
 
   it('soportes normativos: solo https:// se enlaza; javascript:, data: y http: quedan como texto (A-10)', async () => {
@@ -253,8 +346,10 @@ describe('ExpedienteComponent', () => {
   });
 
   it('si la base no registra el acceso, la redactada no se muestra y el visor explica EXP-ACCESO', async () => {
-    const { raiz, porTestid } = await montar(expediente(), async () => {
-      throw new AccesoNoRegistrado();
+    const { raiz, porTestid } = await montar(expediente(), {
+      descargar: async () => {
+        throw new AccesoNoRegistrado();
+      },
     });
     await vi.waitFor(() => expect(raiz.textContent).toContain('EXP-ACCESO'));
     expect(porTestid('imagen-redactada')).toBeNull();
@@ -276,7 +371,7 @@ describe('ExpedienteComponent', () => {
     const { fixture, servicio, decision, refrescar, porTestid } = await montar(expediente());
     expect(servicio.cargar).toHaveBeenCalledTimes(1);
     const hija = fixture.debugElement.query(By.directive(DecisionComponent));
-    (hija.componentInstance as DecisionComponent).registrada.emit('rechazar');
+    (hija.componentInstance as DecisionComponent).registrada.emit({ accion: 'rechazar', resultado: SIN_FIRMA });
     await refrescar();
     await vi.waitFor(() => expect(servicio.cargar).toHaveBeenCalledTimes(2));
     expect(servicio.cargar).toHaveBeenLastCalledWith(REPORTE);
@@ -286,6 +381,20 @@ describe('ExpedienteComponent', () => {
     // La recarga no vuelve a descargar las derivadas del mismo reporte ni escribe nada por su cuenta.
     expect(servicio.descargarDerivada).toHaveBeenCalledTimes(1);
     expect(decision.registrar).not.toHaveBeenCalled();
+    // Con `insert` no hay confirmación inmediata de la API que mostrar.
+    expect(porTestid('evento-custodia-inmediato')).toBeNull();
+  });
+
+  it('una decisión por la API se muestra en la cadena como confirmación inmediata con su firma hasta que la base la traiga', async () => {
+    const { fixture, refrescar, porTestid } = await montar(expediente());
+    const hija = fixture.debugElement.query(By.directive(DecisionComponent));
+    const resultado: ResultadoDecision = { via: 'api', firma: 'firmada', sello: 'pendiente', registrada: registradaApi() };
+    (hija.componentInstance as DecisionComponent).registrada.emit({ accion: 'rechazar', resultado });
+    await refrescar();
+    await vi.waitFor(() => expect(porTestid('evento-custodia-inmediato')).not.toBeNull());
+    expect(porTestid('inmediato-firma')?.textContent?.trim()).toBe('Firmada');
+    expect(porTestid('inmediato-sello')?.textContent?.trim()).toBe('Sello de tiempo solicitado');
+    expect(porTestid('evento-custodia-inmediato')?.textContent).toContain('#3');
   });
 
   it('decisión previa con motivo retirado por retención: texto neutral, sin romper la lista (motivo null)', async () => {
@@ -312,5 +421,92 @@ describe('ExpedienteComponent', () => {
     expect(porTestid('aviso-reporte-propio')?.textContent).toContain('No puedes decidir sobre un reporte que tú mismo creaste.');
     expect(ACCIONES.map((id) => (porTestid(id) as HTMLButtonElement | null)?.disabled)).toEqual([true, true, true, true]);
     expect(porTestid('formulario-decision')).toBeNull();
+  });
+
+  describe('original con motivo (E10.1, DA-06)', () => {
+    it('el validador ve la pestaña deshabilitada «solo administración con motivo» y su clic no pide nada, aunque haya API', async () => {
+      const { porTestid, refrescar, original, dialog } = await montar(expediente(), { rol: 'validador', apiDisponible: true });
+      expect(porTestid('tab-original')?.getAttribute('aria-disabled')).toBe('true');
+      expect(porTestid('aviso-original')?.textContent).toContain('solo administración con motivo');
+      porTestid('tab-original')?.click();
+      await refrescar();
+      expect(dialog.open).not.toHaveBeenCalled();
+      expect(original.abrirOriginal).not.toHaveBeenCalled();
+      expect(porTestid('tab-redactada')?.getAttribute('aria-selected')).toBe('true');
+    });
+
+    it('sin PUBLIC_API_URL la pestaña sigue deshabilitada también para administración', async () => {
+      const { porTestid } = await montar(expediente(), { rol: 'administrador', apiDisponible: false });
+      expect(porTestid('tab-original')?.getAttribute('aria-disabled')).toBe('true');
+    });
+
+    it('administración con API: pide el motivo, abre el original por la API como blob y lo revoca al volver a la redactada', async () => {
+      const { porTestid, refrescar, original, cerrar, dialog } = await montar(expediente(), { rol: 'administrador', apiDisponible: true });
+      expect(porTestid('tab-original')?.getAttribute('aria-disabled')).toBeNull();
+
+      porTestid('tab-original')?.click();
+      await refrescar();
+      await vi.waitFor(() => expect(original.abrirOriginal).toHaveBeenCalledTimes(1));
+      expect(dialog.open).toHaveBeenCalledWith(MotivoOriginalComponent, expect.objectContaining({ data: { orden: 1 } }));
+      expect(original.abrirOriginal).toHaveBeenCalledWith(ORIGINAL, 'auditoria_custodia', expect.any(Function));
+      await refrescar();
+      await vi.waitFor(() => expect(porTestid('imagen-original')?.getAttribute('src')).toBe('blob:original'));
+      expect(porTestid('aviso-original-abierto')?.textContent).toContain('Auditoría de custodia');
+      expect(porTestid('imagen-redactada')).toBeNull();
+
+      porTestid('tab-redactada')?.click();
+      await refrescar();
+      expect(cerrar).toHaveBeenCalledTimes(1);
+      expect(porTestid('imagen-original')).toBeNull();
+      expect(porTestid('imagen-redactada')?.getAttribute('src')).toBe(`blob:${REDACTADA}.jpg`);
+    });
+
+    it('cancelar el diálogo de motivo no llama a la API', async () => {
+      const { porTestid, refrescar, original, dialog } = await montar(expediente(), { rol: 'administrador', apiDisponible: true, motivo: null });
+      porTestid('tab-original')?.click();
+      await refrescar();
+      await vi.waitFor(() => expect(dialog.open).toHaveBeenCalledTimes(1));
+      await new Promise((r) => setTimeout(r, 10));
+      expect(original.abrirOriginal).not.toHaveBeenCalled();
+      expect(porTestid('original-sin-abrir')).not.toBeNull();
+    });
+
+    it.each([
+      ['acceso_denegado', 403, 'API-ACCESO'],
+      ['evidencia_no_encontrada', 404, 'API-SIN-EVIDENCIA'],
+      ['motivo_invalido', 422, 'API-MOTIVO'],
+    ])('%s (%i) de la API se muestra como %s sin imagen', async (code, status, esperado) => {
+      const { porTestid, refrescar } = await montar(expediente(), {
+        rol: 'administrador',
+        apiDisponible: true,
+        abrirOriginal: async () => {
+          throw new ErrorApi(code, status);
+        },
+      });
+      porTestid('tab-original')?.click();
+      await refrescar();
+      await vi.waitFor(() => expect(porTestid('original-error')?.textContent).toContain(esperado));
+      expect(porTestid('imagen-original')).toBeNull();
+    });
+
+    it('cuando el blob vence, el original desaparece y la pestaña lo explica (API-VENCIDO)', async () => {
+      let alRevocar: (() => void) | undefined;
+      const cerrar = vi.fn();
+      const { porTestid, refrescar } = await montar(expediente(), {
+        rol: 'administrador',
+        apiDisponible: true,
+        abrirOriginal: async (id, motivo, revocar) => {
+          alRevocar = revocar;
+          return { evidenciaId: id, motivo, objectUrl: 'blob:original', revocarEn: 60_000, cerrar };
+        },
+      });
+      porTestid('tab-original')?.click();
+      await refrescar();
+      await vi.waitFor(() => expect(porTestid('imagen-original')).not.toBeNull());
+      alRevocar?.();
+      await refrescar();
+      expect(porTestid('imagen-original')).toBeNull();
+      expect(porTestid('original-error')?.textContent).toContain('API-VENCIDO');
+    });
   });
 });

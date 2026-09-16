@@ -2,8 +2,11 @@ import { Injectable, inject } from '@angular/core';
 
 import { SupabaseService } from '../../../compartido/clientes/supabase.service';
 import type { EstadoReporte } from '../../../compartido/ui/estados';
-import { traducirErrorDecision, type DecisionInsert } from '../decision.logica';
+import type { DecisionInsert } from '../decision.logica';
+import { PUERTO_DECISION, type ResultadoDecision, type ViaDecision } from '../decision/puerto-decision';
 import { normalizarBusqueda } from './bandeja.service';
+
+export { ErrorDecisionRegistrada } from '../decision.logica';
 
 export interface LiteralCatalogo {
   readonly literal: string;
@@ -24,25 +27,22 @@ export interface ReporteEncontrado {
   readonly estado: EstadoReporte;
 }
 
-/** Error ya traducido para la persona (código corto + mensaje humano). */
-export class ErrorDecisionRegistrada extends Error {
-  constructor(
-    readonly codigo: string,
-    mensaje: string,
-  ) {
-    super(mensaje);
-    this.name = 'ErrorDecisionRegistrada';
-  }
-}
-
 /**
- * Decisión humana: único camino a aprobado/rechazado/devuelto/duplicado. INSERT en `decisiones` con
- * el JWT del validador (política `decisiones_insert_validador`); el trigger `decisiones_aplicar`
- * mueve el estado. Nunca se hace UPDATE de `reportes.estado`.
+ * Decisión humana: único camino a aprobado/rechazado/devuelto/duplicado. El registro pasa por
+ * `PUERTO_DECISION` (DA-22): INSERT en `decisiones` con el JWT del validador (`insert`, sin firma) o
+ * `POST /v1/reportes/{id}/decisiones` (`api`, firmada y con sello). En ambos casos el trigger
+ * `decisiones_aplicar` mueve el estado; nunca se hace UPDATE de `reportes.estado`. Las lecturas de apoyo
+ * (catálogo, búsqueda del original) siguen siendo PostgREST con la RLS del rol.
  */
 @Injectable({ providedIn: 'root' })
 export class DecisionService {
   private readonly supabase = inject(SupabaseService);
+  private readonly puerto = inject(PUERTO_DECISION);
+
+  /** Camino vigente de las decisiones (para avisos de pantalla). */
+  get via(): ViaDecision {
+    return this.puerto.via;
+  }
 
   /** Catálogo vigente de infracciones con sus literales. */
   async catalogo(): Promise<InfraccionCatalogo[]> {
@@ -77,16 +77,8 @@ export class DecisionService {
     return data && data.numero_expediente ? { id: data.id, expediente: data.numero_expediente, estado: data.estado } : null;
   }
 
-  async registrar(fila: DecisionInsert): Promise<void> {
-    let error: unknown = null;
-    try {
-      ({ error } = await this.supabase.cliente.from('decisiones').insert(fila));
-    } catch (e) {
-      error = e;
-    }
-    if (error) {
-      const t = traducirErrorDecision(error);
-      throw new ErrorDecisionRegistrada(t.codigo, t.mensaje);
-    }
+  /** Registra por el puerto vigente; lanza `ErrorDecisionRegistrada` ya traducido (`DEC-*`). */
+  registrar(fila: DecisionInsert): Promise<ResultadoDecision> {
+    return this.puerto.registrar(fila);
   }
 }

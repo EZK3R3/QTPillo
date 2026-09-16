@@ -2,12 +2,17 @@ import { TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 
 import { SesionService } from './sesion.service';
-import { SupabaseService } from './supabase.service';
+import { OPCIONES_AUTH, SupabaseService } from './supabase.service';
 
 interface UsuarioFalso {
   id: string;
   is_anonymous: boolean;
+  email?: string;
+  new_email?: string;
+  email_confirmed_at?: string;
 }
+
+const CODIGO_VALIDO = '123456';
 
 /** Cliente Supabase mínimo: auth + `from('perfiles').select('rol').eq('id', uid).maybeSingle()`. */
 function clienteFalso(opciones: { usuario: UsuarioFalso | null; roles: Record<string, string> }) {
@@ -31,7 +36,10 @@ function clienteFalso(opciones: { usuario: UsuarioFalso | null; roles: Record<st
       data: { user: { id: 'anon-1', is_anonymous: true }, session: null },
       error: null,
     })),
-    updateUser: vi.fn(async () => ({ data: { user: null }, error: null })),
+    updateUser: vi.fn(async ({ email }: { email: string }) => ({
+      data: { user: opciones.usuario ? { ...opciones.usuario, new_email: email } : null },
+      error: null,
+    })),
     signOut: vi.fn(async () => ({ error: null })),
     signInWithPassword: vi.fn(async ({ email }: { email: string; password: string }) =>
       email === 'validador@example.com'
@@ -42,6 +50,17 @@ function clienteFalso(opciones: { usuario: UsuarioFalso | null; roles: Record<st
           },
     ),
     signInWithOtp: vi.fn(async () => ({ data: {}, error: null })),
+    verifyOtp: vi.fn(async ({ email, token, type }: { email: string; token: string; type: string }) =>
+      token === CODIGO_VALIDO
+        ? {
+            data: {
+              user: { id: type === 'email_change' ? (opciones.usuario?.id ?? 'u-otp') : 'u-otp', is_anonymous: false, email, email_confirmed_at: '2026-09-15T10:00:00Z' },
+              session: {},
+            },
+            error: null,
+          }
+        : { data: { user: null, session: null }, error: { message: 'Token has expired or is invalid', status: 403, code: 'otp_expired' } },
+    ),
   };
   return { cliente: { auth, from }, configurado: true, mocks: { auth, from, select, eq, maybeSingle } };
 }
@@ -54,6 +73,10 @@ function configurar(cliente: ReturnType<typeof clienteFalso>): SesionService {
 }
 
 describe('SesionService', () => {
+  it('el cliente declara el flujo implícito y la detección de sesión en la URL (DA-18)', () => {
+    expect(OPCIONES_AUTH).toMatchObject({ flowType: 'implicit', detectSessionInUrl: true, persistSession: true, autoRefreshToken: true });
+  });
+
   it('carga la sesión persistida y lee el rol de perfiles (nunca de los claims)', async () => {
     const falso = clienteFalso({ usuario: { id: 'u-val', is_anonymous: false }, roles: { 'u-val': 'validador' } });
     const sesion = configurar(falso);
@@ -69,7 +92,7 @@ describe('SesionService', () => {
     expect(falso.mocks.eq).toHaveBeenCalledWith('id', 'u-val');
   });
 
-  it('sin sesión no crea nada hasta que una pantalla lo pide; entonces entra anónimo', async () => {
+  it('sin sesión no crea nada hasta que una pantalla lo pide; entonces entra anónimo (sin captchaToken si no hay puerto)', async () => {
     const falso = clienteFalso({ usuario: null, roles: { 'anon-1': 'ciudadano' } });
     const sesion = configurar(falso);
     await sesion.listo();
@@ -81,6 +104,7 @@ describe('SesionService', () => {
     const uid = await sesion.asegurarSesion();
     expect(uid).toBe('anon-1');
     expect(falso.mocks.auth.signInAnonymously).toHaveBeenCalledTimes(1);
+    expect(falso.mocks.auth.signInAnonymously).toHaveBeenCalledWith({ options: {} });
     expect(sesion.esAnonimo()).toBe(true);
     expect(sesion.rol()).toBe('ciudadano');
     expect(sesion.esBackoffice()).toBe(false);
@@ -89,14 +113,39 @@ describe('SesionService', () => {
     expect(falso.mocks.auth.signInAnonymously).toHaveBeenCalledTimes(1);
   });
 
-  it('vincularCorreo actualiza el usuario conservando la sesión (mismo uid)', async () => {
+  it('asegurarSesion con token de CAPTCHA lo envía a signInAnonymously (E8.2)', async () => {
+    const falso = clienteFalso({ usuario: null, roles: {} });
+    const sesion = configurar(falso);
+    await sesion.listo();
+    await sesion.asegurarSesion('tok-anon');
+    expect(falso.mocks.auth.signInAnonymously).toHaveBeenCalledWith({ options: { captchaToken: 'tok-anon' } });
+  });
+
+  it('vincularCorreo actualiza el usuario conservando la sesión (mismo uid), con la URL de vuelta y sin CAPTCHA', async () => {
+    const falso = clienteFalso({ usuario: { id: 'anon-9', is_anonymous: true }, roles: {} });
+    const sesion = configurar(falso);
+    await sesion.listo();
+    await sesion.vincularCorreo('persona@example.com', 'https://app.example/mi-cuenta');
+    expect(falso.mocks.auth.updateUser).toHaveBeenCalledWith({ email: 'persona@example.com' }, { emailRedirectTo: 'https://app.example/mi-cuenta' });
+    expect(falso.mocks.auth.signInAnonymously).not.toHaveBeenCalled();
+    expect(sesion.uid()).toBe('anon-9');
+    // Hasta confirmar sigue siendo anónimo, con el correo pendiente visible para la pantalla de cuenta.
+    expect(sesion.esAnonimo()).toBe(true);
+    expect(sesion.usuario()?.new_email).toBe('persona@example.com');
+    expect(sesion.correoConfirmado()).toBe(false);
+  });
+
+  it('vincularCorreo sin URL de vuelta no pasa opciones y propaga el error de Auth', async () => {
     const falso = clienteFalso({ usuario: { id: 'anon-9', is_anonymous: true }, roles: {} });
     const sesion = configurar(falso);
     await sesion.listo();
     await sesion.vincularCorreo('persona@example.com');
-    expect(falso.mocks.auth.updateUser).toHaveBeenCalledWith({ email: 'persona@example.com' });
-    expect(falso.mocks.auth.signInAnonymously).not.toHaveBeenCalled();
-    expect(sesion.uid()).toBe('anon-9');
+    expect(falso.mocks.auth.updateUser).toHaveBeenCalledWith({ email: 'persona@example.com' }, undefined);
+    falso.mocks.auth.updateUser.mockResolvedValueOnce({
+      data: { user: null },
+      error: { message: 'A user with this email address has already been registered', status: 422, code: 'email_exists' } as never,
+    });
+    await expect(sesion.vincularCorreo('otra@example.com')).rejects.toMatchObject({ code: 'email_exists' });
   });
 
   it('cerrarSesion limpia usuario y rol', async () => {
@@ -121,6 +170,19 @@ describe('SesionService', () => {
     expect(sesion.esAnonimo()).toBe(false);
     expect(sesion.esBackoffice()).toBe(true);
     expect(falso.mocks.eq).toHaveBeenLastCalledWith('id', 'u-val');
+    expect(falso.mocks.auth.signInWithPassword).toHaveBeenCalledWith({ email: 'validador@example.com', password: 'secreto-sintetico', options: {} });
+  });
+
+  it('entrarConContrasena con token de CAPTCHA lo envía en options (E8.2)', async () => {
+    const falso = clienteFalso({ usuario: null, roles: { 'u-val': 'validador' } });
+    const sesion = configurar(falso);
+    await sesion.listo();
+    await sesion.entrarConContrasena('validador@example.com', 'secreto-sintetico', 'tok-pass');
+    expect(falso.mocks.auth.signInWithPassword).toHaveBeenCalledWith({
+      email: 'validador@example.com',
+      password: 'secreto-sintetico',
+      options: { captchaToken: 'tok-pass' },
+    });
   });
 
   it('entrarConContrasena propaga el error de credenciales sin tocar la sesión actual', async () => {
@@ -140,6 +202,69 @@ describe('SesionService', () => {
       email: 'validador@example.com',
       options: { shouldCreateUser: false, emailRedirectTo: 'https://app.example/backoffice' },
     });
+  });
+
+  it('entrarConEnlace con token de CAPTCHA lo añade a options sin perder shouldCreateUser: false (E8.2)', async () => {
+    const falso = clienteFalso({ usuario: null, roles: {} });
+    const sesion = configurar(falso);
+    await sesion.listo();
+    await sesion.entrarConEnlace('persona@example.com', 'https://app.example/mi-cuenta', 'tok-otp');
+    expect(falso.mocks.auth.signInWithOtp).toHaveBeenCalledWith({
+      email: 'persona@example.com',
+      options: { shouldCreateUser: false, emailRedirectTo: 'https://app.example/mi-cuenta', captchaToken: 'tok-otp' },
+    });
+    falso.mocks.auth.signInWithOtp.mockResolvedValueOnce({ data: {}, error: { message: 'Signups not allowed for otp', status: 422, code: 'otp_disabled' } as never });
+    await expect(sesion.entrarConEnlace('nadie@example.com', 'https://app.example/mi-cuenta')).rejects.toMatchObject({ status: 422 });
+  });
+
+  it('verificarCodigo (email) crea la sesión con verifyOtp, relee el rol y marca el correo confirmado', async () => {
+    const falso = clienteFalso({ usuario: null, roles: { 'u-otp': 'ciudadano' } });
+    const sesion = configurar(falso);
+    await sesion.listo();
+    await sesion.verificarCodigo('persona@example.com', CODIGO_VALIDO, 'email', 'tok-ver');
+    expect(falso.mocks.auth.verifyOtp).toHaveBeenCalledWith({
+      email: 'persona@example.com',
+      token: CODIGO_VALIDO,
+      type: 'email',
+      options: { captchaToken: 'tok-ver' },
+    });
+    expect(sesion.uid()).toBe('u-otp');
+    expect(sesion.esAnonimo()).toBe(false);
+    expect(sesion.correoConfirmado()).toBe(true);
+    expect(sesion.rol()).toBe('ciudadano');
+  });
+
+  it('verificarCodigo (email_change) confirma el correo vinculado conservando el uid; sin token no manda captchaToken', async () => {
+    const falso = clienteFalso({ usuario: { id: 'anon-9', is_anonymous: true, new_email: 'persona@example.com' }, roles: { 'anon-9': 'ciudadano' } });
+    const sesion = configurar(falso);
+    await sesion.listo();
+    expect(sesion.correoConfirmado()).toBe(false);
+    await sesion.verificarCodigo('persona@example.com', CODIGO_VALIDO, 'email_change');
+    expect(falso.mocks.auth.verifyOtp).toHaveBeenCalledWith({ email: 'persona@example.com', token: CODIGO_VALIDO, type: 'email_change', options: {} });
+    expect(sesion.uid()).toBe('anon-9');
+    expect(sesion.esAnonimo()).toBe(false);
+    expect(sesion.correoConfirmado()).toBe(true);
+  });
+
+  it('verificarCodigo propaga el error de un código inválido o vencido sin tocar la sesión', async () => {
+    const falso = clienteFalso({ usuario: { id: 'anon-9', is_anonymous: true }, roles: {} });
+    const sesion = configurar(falso);
+    await sesion.listo();
+    await expect(sesion.verificarCodigo('persona@example.com', '000000', 'email')).rejects.toMatchObject({ code: 'otp_expired', status: 403 });
+    expect(sesion.uid()).toBe('anon-9');
+    expect(sesion.esAnonimo()).toBe(true);
+  });
+
+  it('correoConfirmado exige cuenta no anónima, correo y fecha de confirmación', async () => {
+    const sinFecha = clienteFalso({ usuario: { id: 'u-1', is_anonymous: false, email: 'a@example.com' }, roles: {} });
+    const sesionSinFecha = configurar(sinFecha);
+    await sesionSinFecha.listo();
+    expect(sesionSinFecha.correoConfirmado()).toBe(false);
+    TestBed.resetTestingModule();
+    const confirmada = clienteFalso({ usuario: { id: 'u-2', is_anonymous: false, email: 'b@example.com', email_confirmed_at: '2026-09-15T10:00:00Z' }, roles: {} });
+    const sesionConfirmada = configurar(confirmada);
+    await sesionConfirmada.listo();
+    expect(sesionConfirmada.correoConfirmado()).toBe(true);
   });
 
   it('sin Supabase configurado termina de cargar sin tocar la red', async () => {

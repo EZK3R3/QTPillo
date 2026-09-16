@@ -1,21 +1,27 @@
-import { signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import { vi } from 'vitest';
 
+import { PUERTO_CAPTCHA, type PuertoCaptcha } from '../../compartido/captcha/puerto-captcha';
 import { SesionService } from '../../compartido/clientes/sesion.service';
 import { SupabaseService } from '../../compartido/clientes/supabase.service';
-import type { DatosRevision, FotoCapturada } from './modelo';
+import type { DatosRevision, DisparoVisor, FotoCapturada } from './modelo';
 import { ReportarComponent } from './reportar.component';
 import { ColaOfflineService } from './servicios/cola-offline.service';
-import { ConsentimientoService, type AvisoLegal, type ConsentimientoGuardado } from './servicios/consentimiento.service';
+import { ConsentimientoService, ErrorConsentimiento, type AvisoLegal, type ConsentimientoGuardado } from './servicios/consentimiento.service';
 import { HuellaService } from './servicios/huella.service';
 import { ImagenService, LIMITES_RESPALDO } from './servicios/imagen.service';
+import { VisorCamaraComponent } from './visor-camara.component';
 
 /**
  * E2 — `/reportar` crea la sesión al abrirse, antes de pedir el aviso: sin sesión previa llama a
  * `asegurarSesion()` una sola vez y el envío reutiliza ese `uid`; con sesión previa no crea otra.
- * Sin red para crearla, la pantalla lo dice (SES-INI) y no pide el aviso. Servicios simulados; datos sintéticos.
+ * Sin red para crearla, la pantalla lo dice (SES-INI) y no pide el aviso. E5/E6 — consentimiento,
+ * disparos (hash por foto, 1..3), revisión, envío write-first con recibo honesto. E8.2 — token `anonimo`
+ * solo sin sesión persistida. Servicios simulados; datos sintéticos. El visor real se usa donde basta
+ * (en jsdom queda «no disponible»); las pruebas de disparo lo sustituyen por un doble del mismo selector.
  */
 
 const UID_PREVIO = '0e2e0000-0000-4000-8000-000000000001';
@@ -41,19 +47,55 @@ const FOTO: FotoCapturada = {
   url: 'blob:foto-sintetica-1',
 };
 
+const FOTO_2: FotoCapturada = { ...FOTO, evidencia_id: '0e2e0000-0000-4000-8000-0000000000f2', sha256: 'b'.repeat(64), url: 'blob:foto-sintetica-2' };
+
 const REVISION: DatosRevision = { tipo_vehiculo: null, descripcion: 'e2e sintético' };
 
-/** Lo que el componente usa por dentro para enviar; se alcanza sin pasar por el visor de cámara. */
+function disparo(n: number): DisparoVisor {
+  return {
+    imagen: { blob: new Blob([new Uint8Array([0xff, 0xd8, n, 0xd9])], { type: 'image/jpeg' }), ancho: 640, alto: 480, calidad: 0.8 },
+    tap: { x: 0.5, y: 0.5 },
+    posicion: { lat: 6.2442, lon: -75.5812, precision_m: 9 },
+    capturada_en: `2026-09-14T15:0${n}:00Z`,
+  };
+}
+
+/** Doble del visor: mismo selector, entradas y salidas; no toca cámara ni GPS. */
+@Component({
+  selector: 'qx-visor-camara',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `<div data-testid="visor-falso" [attr.data-fotos]="fotosTomadas()" [attr.data-limite]="limite()"></div>`,
+})
+class VisorFalso {
+  readonly fotosTomadas = input(0);
+  readonly limite = input(3);
+  readonly miniatura = input<string | null>(null);
+  readonly disparo = output<DisparoVisor>();
+  readonly revisar = output<void>();
+}
+
+/** Lo que el componente usa por dentro; se alcanza sin pasar por el visor de cámara. */
 interface ReportarInterno {
   readonly consentimiento: { set(valor: ConsentimientoGuardado): void };
-  readonly fotos: { set(valor: readonly FotoCapturada[]): void };
+  readonly fotos: { set(valor: readonly FotoCapturada[]): void; (): readonly FotoCapturada[] };
+  readonly paso: { set(valor: string): void };
+  readonly anuncio: () => string;
   enviar(revision: DatosRevision): Promise<void>;
+  aceptarConsentimiento(): void;
+}
+
+interface ErrorColaSimulado {
+  readonly tipo: string;
+  readonly mensajeHumano: string;
+  readonly codigo: string;
 }
 
 function sesionSimulada(uidPrevio: string | null, falla = false) {
   const uid = signal<string | null>(uidPrevio);
   const creadas: string[] = [];
-  const asegurarSesion = vi.fn(async () => {
+  const tokens: (string | null | undefined)[] = [];
+  const asegurarSesion = vi.fn(async (token?: string | null) => {
+    tokens.push(token);
     const actual = uid();
     if (actual) return actual;
     if (falla) throw new Error('sin red (sintético)');
@@ -61,21 +103,22 @@ function sesionSimulada(uidPrevio: string | null, falla = false) {
     uid.set(UID_NUEVO);
     return UID_NUEVO;
   });
-  return { uid, asegurarSesion, creadas };
+  return { uid, asegurarSesion, creadas, tokens, listo: vi.fn(async () => undefined), tieneSesion: computed(() => uid() !== null) };
 }
 
-function colaSimulada() {
+function colaSimulada(opciones: { error?: ErrorColaSimulado; fallaEncolar?: boolean; reconsentidas?: number } = {}) {
   let ultimo: string | null = null;
   return {
     iniciar: vi.fn(),
-    reconsentir: vi.fn(async () => 0),
+    reconsentir: vi.fn(async () => opciones.reconsentidas ?? 0),
     encolar: vi.fn(async (entrada: { reporte_id: string }) => {
+      if (opciones.fallaEncolar) throw new Error('IndexedDB no disponible (sintético)');
       ultimo = entrada.reporte_id;
     }),
     procesar: vi.fn(async () => ({
       ejecutado: true,
-      enviados: ultimo ? [{ reporte_id: ultimo, estado: 'recibido', recibido_en: '2026-09-14T15:00:00Z', ya_recibido: false }] : [],
-      errores: [],
+      enviados: ultimo && !opciones.error ? [{ reporte_id: ultimo, estado: 'recibido', recibido_en: '2026-09-14T15:00:00Z', ya_recibido: false }] : [],
+      errores: ultimo && opciones.error ? [{ reporte_id: ultimo, error: opciones.error }] : [],
     })),
     pendientes: signal(0),
     conError: signal([]),
@@ -85,35 +128,51 @@ function colaSimulada() {
   };
 }
 
-function consentimientoSimulado() {
+function consentimientoSimulado(opciones: { aceptado?: boolean; guardado?: ConsentimientoGuardado | null; falla?: unknown } = {}) {
   return {
-    cargarVigente: vi.fn(async () => AVISO),
-    estaAceptado: vi.fn(() => false),
-    guardado: vi.fn(() => null),
+    cargarVigente: vi.fn(async () => {
+      if (opciones.falla) throw opciones.falla;
+      return AVISO;
+    }),
+    estaAceptado: vi.fn(() => opciones.aceptado ?? false),
+    guardado: vi.fn(() => opciones.guardado ?? null),
     aceptar: vi.fn(() => ACEPTADO),
   };
 }
 
-function montar(proveedorSesion: { provide: unknown; useValue: unknown } | null, supabase: unknown = null) {
-  const cola = colaSimulada();
-  const consentimientos = consentimientoSimulado();
+interface OpcionesMontaje {
+  sesion?: { provide: unknown; useValue: unknown } | null;
+  supabase?: unknown;
+  cola?: ReturnType<typeof colaSimulada>;
+  consentimientos?: ReturnType<typeof consentimientoSimulado>;
+  puerto?: PuertoCaptcha;
+  /** Sustituye el visor por el doble (solo las pruebas que emiten disparos; el resto usa el visor real). */
+  visorFalso?: boolean;
+}
+
+function montar(op: OpcionesMontaje = {}) {
+  const cola = op.cola ?? colaSimulada();
+  const consentimientos = op.consentimientos ?? consentimientoSimulado();
   TestBed.configureTestingModule({
     providers: [
       provideRouter([]),
-      ...(proveedorSesion ? [proveedorSesion] : []),
-      ...(supabase ? [{ provide: SupabaseService, useValue: supabase }] : []),
+      ...(op.sesion ? [op.sesion] : []),
+      ...(op.supabase ? [{ provide: SupabaseService, useValue: op.supabase }] : []),
+      ...(op.puerto ? [{ provide: PUERTO_CAPTCHA, useValue: op.puerto }] : []),
       { provide: ConsentimientoService, useValue: consentimientos },
       { provide: ColaOfflineService, useValue: cola },
-      { provide: ImagenService, useValue: { cargarLimites: vi.fn(async () => LIMITES_RESPALDO), limites: signal(LIMITES_RESPALDO) } },
+      { provide: ImagenService, useValue: { cargarLimites: vi.fn(async () => LIMITES_RESPALDO), limites: signal(LIMITES_RESPALDO), capturarFotograma: vi.fn() } },
       { provide: HuellaService, useValue: { huella: vi.fn(async () => 'f'.repeat(32)) } },
     ],
   });
+  if (op.visorFalso) TestBed.overrideComponent(ReportarComponent, { remove: { imports: [VisorCamaraComponent] }, add: { imports: [VisorFalso] } });
   const fixture = TestBed.createComponent(ReportarComponent);
   return { fixture, cola, consentimientos };
 }
 
 const raiz = (fixture: ComponentFixture<ReportarComponent>) => fixture.nativeElement as HTMLElement;
 const porTestid = (fixture: ComponentFixture<ReportarComponent>, id: string) => raiz(fixture).querySelector<HTMLElement>(`[data-testid="${id}"]`);
+const interno = (fixture: ComponentFixture<ReportarComponent>) => fixture.componentInstance as unknown as ReportarInterno;
 
 async function esperarPaso(fixture: ComponentFixture<ReportarComponent>, paso: string): Promise<void> {
   await vi.waitFor(async () => {
@@ -124,97 +183,354 @@ async function esperarPaso(fixture: ComponentFixture<ReportarComponent>, paso: s
 }
 
 async function enviarSinVisor(fixture: ComponentFixture<ReportarComponent>): Promise<void> {
-  const interno = fixture.componentInstance as unknown as ReportarInterno;
-  interno.consentimiento.set(ACEPTADO);
-  interno.fotos.set([FOTO]);
-  await interno.enviar(REVISION);
+  const i = interno(fixture);
+  i.consentimiento.set(ACEPTADO);
+  i.fotos.set([FOTO]);
+  await i.enviar(REVISION);
   await esperarPaso(fixture, 'recibo');
 }
 
-describe('ReportarComponent: sesión al abrir (E2)', () => {
+function visorFalso(fixture: ComponentFixture<ReportarComponent>): VisorFalso {
+  return fixture.debugElement.query(By.directive(VisorFalso)).componentInstance as VisorFalso;
+}
+
+describe('ReportarComponent', () => {
+  const originales = { crear: URL.createObjectURL, revocar: URL.revokeObjectURL };
+  let creadas = 0;
+
   beforeEach(() => {
-    if (typeof URL.revokeObjectURL !== 'function') {
-      Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: vi.fn() });
-    }
+    creadas = 0;
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: vi.fn(() => `blob:sintetica-${++creadas}`) });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: vi.fn() });
+  });
+  afterEach(() => {
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: originales.crear });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: originales.revocar });
   });
 
-  it('sin sesión previa: al abrir crea la sesión una sola vez, antes de pedir el aviso, y el envío reutiliza ese uid', async () => {
-    const sesion = sesionSimulada(null);
-    const { fixture, cola, consentimientos } = montar({ provide: SesionService, useValue: sesion });
-    await esperarPaso(fixture, 'consentimiento');
-
-    expect(sesion.asegurarSesion).toHaveBeenCalledTimes(1);
-    expect(sesion.creadas).toEqual([UID_NUEVO]);
-    expect(consentimientos.cargarVigente).toHaveBeenCalledTimes(1);
-    expect(sesion.asegurarSesion.mock.invocationCallOrder[0]).toBeLessThan(consentimientos.cargarVigente.mock.invocationCallOrder[0] ?? 0);
-    expect(porTestid(fixture, 'btn-consentir')).not.toBeNull();
-
-    await enviarSinVisor(fixture);
-    expect(sesion.asegurarSesion).toHaveBeenCalledTimes(1);
-    expect(sesion.creadas).toEqual([UID_NUEVO]);
-    const [entrada] = cola.encolar.mock.calls[0] ?? [];
-    expect(entrada).toMatchObject({ uid: UID_NUEVO });
-    const { payload } = entrada as unknown as { payload: { evidencias: { ruta_storage: string }[] } };
-    expect(payload.evidencias[0]?.ruta_storage.startsWith(`${UID_NUEVO}/`)).toBe(true);
-    expect(porTestid(fixture, 'recibo-reporte')?.getAttribute('data-envio')).toBe('enviado');
-  });
-
-  it('con sesión previa: reutiliza su uid al abrir y al enviar, sin crear otra', async () => {
-    const sesion = sesionSimulada(UID_PREVIO);
-    const { fixture, cola } = montar({ provide: SesionService, useValue: sesion });
-    await esperarPaso(fixture, 'consentimiento');
-    expect(sesion.asegurarSesion).toHaveBeenCalledTimes(1);
-    expect(await sesion.asegurarSesion.mock.results[0]?.value).toBe(UID_PREVIO);
-    expect(sesion.creadas).toEqual([]);
-
-    await enviarSinVisor(fixture);
-    expect(sesion.asegurarSesion).toHaveBeenCalledTimes(1);
-    expect(sesion.creadas).toEqual([]);
-    expect(cola.encolar.mock.calls[0]?.[0]).toMatchObject({ uid: UID_PREVIO });
-  });
-
-  it('si no se puede crear la sesión muestra SES-INI, no pide el aviso y lo reintenta al pulsar', async () => {
-    const sesion = sesionSimulada(null, true);
-    const { fixture, consentimientos } = montar({ provide: SesionService, useValue: sesion });
-    await esperarPaso(fixture, 'error');
-    expect(porTestid(fixture, 'error-captura')?.textContent).toContain('Código SES-INI');
-    expect(consentimientos.cargarVigente).not.toHaveBeenCalled();
-
-    const reintentar = [...raiz(fixture).querySelectorAll('button')].find((b) => b.textContent?.includes('Intentar de nuevo'));
-    reintentar?.click();
-    await esperarPaso(fixture, 'error');
-    expect(sesion.asegurarSesion).toHaveBeenCalledTimes(2);
-    expect(sesion.creadas).toEqual([]);
-  });
-
-  describe('con el SesionService real sobre Supabase Auth simulado', () => {
-    function supabaseSimulado(persistida: { id: string; is_anonymous: boolean } | null) {
-      const maybeSingle = vi.fn(async () => ({ data: { rol: 'ciudadano' }, error: null }));
-      const auth = {
-        getSession: vi.fn(async () => ({ data: { session: persistida ? { user: persistida } : null }, error: null })),
-        onAuthStateChange: vi.fn(() => ({ data: { subscription: { unsubscribe: vi.fn() } } })),
-        signInAnonymously: vi.fn(async () => ({ data: { user: { id: UID_NUEVO, is_anonymous: true }, session: {} }, error: null })),
-      };
-      return { configurado: true, cliente: { auth, from: vi.fn(() => ({ select: () => ({ eq: () => ({ maybeSingle }) }) })) }, auth };
-    }
-
-    it('sin sesión persistida: una sola sesión anónima entre abrir y enviar', async () => {
-      const supabase = supabaseSimulado(null);
-      const { fixture, cola } = montar(null, supabase);
+  describe('sesión al abrir (E2)', () => {
+    it('sin sesión previa: al abrir crea la sesión una sola vez, antes de pedir el aviso, y el envío reutiliza ese uid', async () => {
+      const sesion = sesionSimulada(null);
+      const { fixture, cola, consentimientos } = montar({ sesion: { provide: SesionService, useValue: sesion } });
       await esperarPaso(fixture, 'consentimiento');
-      expect(supabase.auth.signInAnonymously).toHaveBeenCalledTimes(1);
+
+      expect(sesion.asegurarSesion).toHaveBeenCalledTimes(1);
+      expect(sesion.tokens).toEqual([null]);
+      expect(sesion.creadas).toEqual([UID_NUEVO]);
+      expect(consentimientos.cargarVigente).toHaveBeenCalledTimes(1);
+      expect(sesion.asegurarSesion.mock.invocationCallOrder[0]).toBeLessThan(consentimientos.cargarVigente.mock.invocationCallOrder[0] ?? 0);
+      expect(porTestid(fixture, 'btn-consentir')).not.toBeNull();
+      expect(porTestid(fixture, 'captcha')?.getAttribute('data-activo')).toBe('false');
+
       await enviarSinVisor(fixture);
-      expect(supabase.auth.signInAnonymously).toHaveBeenCalledTimes(1);
-      expect(cola.encolar.mock.calls[0]?.[0]).toMatchObject({ uid: UID_NUEVO });
+      expect(sesion.asegurarSesion).toHaveBeenCalledTimes(1);
+      expect(sesion.creadas).toEqual([UID_NUEVO]);
+      const [entrada] = cola.encolar.mock.calls[0] ?? [];
+      expect(entrada).toMatchObject({ uid: UID_NUEVO });
+      const { payload } = entrada as unknown as { payload: { evidencias: { ruta_storage: string }[] } };
+      expect(payload.evidencias[0]?.ruta_storage.startsWith(`${UID_NUEVO}/`)).toBe(true);
+      expect(porTestid(fixture, 'recibo-reporte')?.getAttribute('data-envio')).toBe('enviado');
     });
 
-    it('con sesión persistida: nunca llama a signInAnonymously y envía con el uid persistido', async () => {
-      const supabase = supabaseSimulado({ id: UID_PREVIO, is_anonymous: true });
-      const { fixture, cola } = montar(null, supabase);
+    it('con sesión previa: reutiliza su uid al abrir y al enviar, sin crear otra', async () => {
+      const sesion = sesionSimulada(UID_PREVIO);
+      const { fixture, cola } = montar({ sesion: { provide: SesionService, useValue: sesion } });
       await esperarPaso(fixture, 'consentimiento');
+      expect(sesion.asegurarSesion).toHaveBeenCalledTimes(1);
+      expect(await sesion.asegurarSesion.mock.results[0]?.value).toBe(UID_PREVIO);
+      expect(sesion.creadas).toEqual([]);
+
       await enviarSinVisor(fixture);
-      expect(supabase.auth.signInAnonymously).not.toHaveBeenCalled();
+      expect(sesion.asegurarSesion).toHaveBeenCalledTimes(1);
+      expect(sesion.creadas).toEqual([]);
       expect(cola.encolar.mock.calls[0]?.[0]).toMatchObject({ uid: UID_PREVIO });
+    });
+
+    it('si no se puede crear la sesión muestra SES-INI, no pide el aviso y lo reintenta al pulsar', async () => {
+      const sesion = sesionSimulada(null, true);
+      const { fixture, consentimientos } = montar({ sesion: { provide: SesionService, useValue: sesion } });
+      await esperarPaso(fixture, 'error');
+      expect(porTestid(fixture, 'error-captura')?.textContent).toContain('Código SES-INI');
+      expect(consentimientos.cargarVigente).not.toHaveBeenCalled();
+
+      const reintentar = [...raiz(fixture).querySelectorAll('button')].find((b) => b.textContent?.includes('Intentar de nuevo'));
+      reintentar?.click();
+      await esperarPaso(fixture, 'error');
+      expect(sesion.asegurarSesion).toHaveBeenCalledTimes(2);
+      expect(sesion.creadas).toEqual([]);
+    });
+
+    describe('con el SesionService real sobre Supabase Auth simulado', () => {
+      function supabaseSimulado(persistida: { id: string; is_anonymous: boolean } | null) {
+        const maybeSingle = vi.fn(async () => ({ data: { rol: 'ciudadano' }, error: null }));
+        const auth = {
+          getSession: vi.fn(async () => ({ data: { session: persistida ? { user: persistida } : null }, error: null })),
+          onAuthStateChange: vi.fn(() => ({ data: { subscription: { unsubscribe: vi.fn() } } })),
+          signInAnonymously: vi.fn(async () => ({ data: { user: { id: UID_NUEVO, is_anonymous: true }, session: {} }, error: null })),
+        };
+        return { configurado: true, cliente: { auth, from: vi.fn(() => ({ select: () => ({ eq: () => ({ maybeSingle }) }) })) }, auth };
+      }
+
+      it('sin sesión persistida: una sola sesión anónima entre abrir y enviar', async () => {
+        const supabase = supabaseSimulado(null);
+        const { fixture, cola } = montar({ supabase });
+        await esperarPaso(fixture, 'consentimiento');
+        expect(supabase.auth.signInAnonymously).toHaveBeenCalledTimes(1);
+        expect(supabase.auth.signInAnonymously).toHaveBeenCalledWith({ options: {} });
+        await enviarSinVisor(fixture);
+        expect(supabase.auth.signInAnonymously).toHaveBeenCalledTimes(1);
+        expect(cola.encolar.mock.calls[0]?.[0]).toMatchObject({ uid: UID_NUEVO });
+      });
+
+      it('con sesión persistida: nunca llama a signInAnonymously y envía con el uid persistido', async () => {
+        const supabase = supabaseSimulado({ id: UID_PREVIO, is_anonymous: true });
+        const { fixture, cola } = montar({ supabase });
+        await esperarPaso(fixture, 'consentimiento');
+        await enviarSinVisor(fixture);
+        expect(supabase.auth.signInAnonymously).not.toHaveBeenCalled();
+        expect(cola.encolar.mock.calls[0]?.[0]).toMatchObject({ uid: UID_PREVIO });
+      });
+    });
+  });
+
+  describe('CAPTCHA (E8.1, E8.2)', () => {
+    const puertoActivo = (): PuertoCaptcha => ({ activo: true, obtenerToken: vi.fn(async (accion: string) => `token-${accion}`), reiniciar: vi.fn() });
+
+    it('sin sesión persistida pide el token «anonimo» y lo pasa a asegurarSesion', async () => {
+      const puerto = puertoActivo();
+      const sesion = sesionSimulada(null);
+      const { fixture } = montar({ sesion: { provide: SesionService, useValue: sesion }, puerto });
+      await esperarPaso(fixture, 'consentimiento');
+      expect(puerto.obtenerToken).toHaveBeenCalledWith('anonimo', porTestid(fixture, 'captcha'));
+      expect(sesion.tokens).toEqual(['token-anonimo']);
+      expect(porTestid(fixture, 'captcha')?.getAttribute('data-activo')).toBe('true');
+    });
+
+    it('con sesión persistida no pide token aunque el puerto esté activo', async () => {
+      const puerto = puertoActivo();
+      const sesion = sesionSimulada(UID_PREVIO);
+      const { fixture } = montar({ sesion: { provide: SesionService, useValue: sesion }, puerto });
+      await esperarPaso(fixture, 'consentimiento');
+      expect(puerto.obtenerToken).not.toHaveBeenCalled();
+      expect(sesion.tokens).toEqual([null]);
+    });
+
+    it('si el proveedor no carga, la pantalla lo dice con CAP-CARGA y no crea la sesión', async () => {
+      const puerto: PuertoCaptcha = { activo: true, obtenerToken: vi.fn(async () => Promise.reject({ codigo: 'CAP-CARGA', mensaje: 'x' })), reiniciar: vi.fn() };
+      const sesion = sesionSimulada(null);
+      const { fixture, consentimientos } = montar({ sesion: { provide: SesionService, useValue: sesion }, puerto });
+      await esperarPaso(fixture, 'error');
+      expect(porTestid(fixture, 'error-captura')?.textContent).toContain('Código CAP-CARGA');
+      expect(sesion.asegurarSesion).not.toHaveBeenCalled();
+      expect(consentimientos.cargarVigente).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('consentimiento (E5)', () => {
+    it('con el aviso ya aceptado en el dispositivo pasa directo a la captura con el visor real (sin cámara en jsdom: mensaje accionable, sin selector de archivos)', async () => {
+      const sesion = sesionSimulada(UID_PREVIO);
+      const consentimientos = consentimientoSimulado({ aceptado: true, guardado: ACEPTADO });
+      const { fixture } = montar({ sesion: { provide: SesionService, useValue: sesion }, consentimientos });
+      await esperarPaso(fixture, 'captura');
+      expect(porTestid(fixture, 'btn-consentir')).toBeNull();
+      expect(porTestid(fixture, 'indicador-pasos')?.getAttribute('data-paso')).toBe('2');
+      await vi.waitFor(async () => {
+        fixture.detectChanges();
+        await fixture.whenStable();
+        expect(porTestid(fixture, 'visor-camara')?.getAttribute('data-camara')).toBe('no_disponible');
+      });
+      expect(porTestid(fixture, 'camara-no-disponible')?.textContent).toContain('Intentar de nuevo');
+      expect((porTestid(fixture, 'btn-disparar') as HTMLButtonElement).disabled).toBe(true);
+      expect(raiz(fixture).querySelector('input[type="file"]')).toBeNull();
+      expect(porTestid(fixture, 'btn-revisar')).toBeNull();
+    });
+
+    it('sin red pero con un consentimiento guardado permite capturar; la base lo validará al enviar', async () => {
+      const sesion = sesionSimulada(UID_PREVIO);
+      const consentimientos = consentimientoSimulado({ falla: new ErrorConsentimiento('CON-RED'), guardado: ACEPTADO });
+      const { fixture } = montar({ sesion: { provide: SesionService, useValue: sesion }, consentimientos });
+      await esperarPaso(fixture, 'captura');
+    });
+
+    it('sin red y sin consentimiento guardado muestra CON-RED; sin aviso vigente, CON-SIN-AVISO con su mensaje humano', async () => {
+      const sesion = sesionSimulada(UID_PREVIO);
+      const sinRed = montar({ sesion: { provide: SesionService, useValue: sesion }, consentimientos: consentimientoSimulado({ falla: new ErrorConsentimiento('CON-RED') }) });
+      await esperarPaso(sinRed.fixture, 'error');
+      expect(porTestid(sinRed.fixture, 'error-captura')?.textContent).toContain('Código CON-RED');
+      TestBed.resetTestingModule();
+
+      const sinAviso = montar({ sesion: { provide: SesionService, useValue: sesionSimulada(UID_PREVIO) }, consentimientos: consentimientoSimulado({ falla: new ErrorConsentimiento('CON-SIN-AVISO') }) });
+      await esperarPaso(sinAviso.fixture, 'error');
+      expect(porTestid(sinAviso.fixture, 'error-captura')?.textContent).toContain(new ErrorConsentimiento('CON-SIN-AVISO').mensajeHumano);
+      expect(porTestid(sinAviso.fixture, 'error-captura')?.textContent).toContain('Código CON-SIN-AVISO');
+      TestBed.resetTestingModule();
+
+      const desconocido = montar({ sesion: { provide: SesionService, useValue: sesionSimulada(UID_PREVIO) }, consentimientos: consentimientoSimulado({ falla: new TypeError('Failed to fetch') }) });
+      await esperarPaso(desconocido.fixture, 'error');
+      expect(porTestid(desconocido.fixture, 'error-captura')?.textContent).toContain('Código CON-RED');
+    });
+
+    it('aceptar el aviso guarda el consentimiento, pasa a la captura y, si había envíos que reconsentir, reprocesa la cola', async () => {
+      const sesion = sesionSimulada(UID_PREVIO);
+      const cola = colaSimulada({ reconsentidas: 2 });
+      const { fixture, consentimientos } = montar({ sesion: { provide: SesionService, useValue: sesion }, cola });
+      await esperarPaso(fixture, 'consentimiento');
+      interno(fixture).aceptarConsentimiento();
+      await esperarPaso(fixture, 'captura');
+      expect(consentimientos.aceptar).toHaveBeenCalledWith(AVISO);
+      expect(cola.reconsentir).toHaveBeenCalledWith(ACEPTADO.aviso_legal_id, ACEPTADO.sha256);
+      await vi.waitFor(() => expect(cola.procesar).toHaveBeenCalledWith({ ignorarEspera: true }));
+    });
+  });
+
+  describe('captura, revisión y envío (E5, E6)', () => {
+    async function abrirEnCaptura(cola = colaSimulada(), visor = true) {
+      const sesion = sesionSimulada(UID_PREVIO);
+      const consentimientos = consentimientoSimulado({ aceptado: true, guardado: ACEPTADO });
+      const montado = montar({ sesion: { provide: SesionService, useValue: sesion }, consentimientos, cola, visorFalso: visor });
+      await esperarPaso(montado.fixture, 'captura');
+      return { ...montado, sesion };
+    }
+
+    it('cada disparo se hashea (SHA-256 real de los bytes), se anuncia y a la tercera foto pasa a revisión', async () => {
+      const { fixture } = await abrirEnCaptura();
+      const visor = visorFalso(fixture);
+      visor.disparo.emit(disparo(1));
+      await vi.waitFor(async () => {
+        fixture.detectChanges();
+        await fixture.whenStable();
+        expect(interno(fixture).fotos()).toHaveLength(1);
+      });
+      const [foto] = interno(fixture).fotos();
+      expect(foto?.sha256).toMatch(/^[0-9a-f]{64}$/);
+      expect(foto?.evidencia_id).toMatch(/^[0-9a-f-]{36}$/);
+      expect(foto?.url).toBe('blob:sintetica-1');
+      expect(interno(fixture).anuncio()).toBe(`Foto 1 de ${LIMITES_RESPALDO.max_fotos} tomada`);
+      expect(porTestid(fixture, 'btn-revisar')?.textContent).toContain('Revisar y enviar (1)');
+      expect(porTestid(fixture, 'visor-falso')?.getAttribute('data-fotos')).toBe('1');
+
+      visor.disparo.emit(disparo(2));
+      visor.disparo.emit(disparo(3));
+      await esperarPaso(fixture, 'revision');
+      expect(interno(fixture).fotos()).toHaveLength(3);
+      expect(new Set(interno(fixture).fotos().map((f) => f.sha256)).size).toBe(3);
+    });
+
+    it('quitar fotos en revisión revoca su URL; sin fotos vuelve a la captura', async () => {
+      const { fixture } = await abrirEnCaptura();
+      const visor = visorFalso(fixture);
+      visor.disparo.emit(disparo(1));
+      visor.disparo.emit(disparo(2));
+      await vi.waitFor(async () => {
+        fixture.detectChanges();
+        await fixture.whenStable();
+        expect(interno(fixture).fotos()).toHaveLength(2);
+      });
+      porTestid(fixture, 'btn-revisar')?.click();
+      await esperarPaso(fixture, 'revision');
+      expect(raiz(fixture).querySelectorAll('[data-testid="btn-quitar-foto"]')).toHaveLength(2);
+
+      raiz(fixture).querySelector<HTMLButtonElement>('[data-testid="btn-quitar-foto"]')?.click();
+      await esperarPaso(fixture, 'revision');
+      expect(interno(fixture).fotos()).toHaveLength(1);
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:sintetica-1');
+      expect(interno(fixture).anuncio()).toBe('Foto quitada');
+
+      raiz(fixture).querySelector<HTMLButtonElement>('[data-testid="btn-quitar-foto"]')?.click();
+      await esperarPaso(fixture, 'captura');
+      expect(interno(fixture).fotos()).toHaveLength(0);
+    });
+
+    it('el visor puede pedir volver a revisar y «Tomar otra foto» regresa a la captura', async () => {
+      const { fixture } = await abrirEnCaptura();
+      visorFalso(fixture).disparo.emit(disparo(1));
+      await vi.waitFor(async () => {
+        fixture.detectChanges();
+        await fixture.whenStable();
+        expect(porTestid(fixture, 'btn-revisar')).not.toBeNull();
+      });
+      visorFalso(fixture).revisar.emit();
+      await esperarPaso(fixture, 'revision');
+      porTestid(fixture, 'btn-otra-foto')?.click();
+      await esperarPaso(fixture, 'captura');
+    });
+
+    it('con el visor real: la revisión lista las fotos, quitar una la revoca, «Tomar otra foto» vuelve a la captura con «Revisar y enviar (n)» y este regresa a la revisión', async () => {
+      const { fixture } = await abrirEnCaptura(colaSimulada(), false);
+      const i = interno(fixture);
+      i.fotos.set([FOTO, FOTO_2]);
+      i.paso.set('revision');
+      await esperarPaso(fixture, 'revision');
+      expect(raiz(fixture).querySelectorAll('[data-testid="btn-quitar-foto"]')).toHaveLength(2);
+      expect(raiz(fixture).querySelectorAll('[data-testid="miniaturas"] img')).toHaveLength(2);
+
+      raiz(fixture).querySelector<HTMLButtonElement>('[data-testid="btn-quitar-foto"]')?.click();
+      await esperarPaso(fixture, 'revision');
+      expect(i.fotos().map((f) => f.evidencia_id)).toEqual([FOTO_2.evidencia_id]);
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith(FOTO.url);
+
+      porTestid(fixture, 'btn-otra-foto')?.click();
+      await esperarPaso(fixture, 'captura');
+      expect(porTestid(fixture, 'visor-camara')).not.toBeNull();
+      expect(porTestid(fixture, 'contador-fotos')?.textContent).toContain(`1 de ${LIMITES_RESPALDO.max_fotos}`);
+      expect(porTestid(fixture, 'btn-revisar')?.textContent).toContain('Revisar y enviar (1)');
+
+      porTestid(fixture, 'btn-revisar')?.click();
+      await esperarPaso(fixture, 'revision');
+      expect(porTestid(fixture, 'indicador-pasos')?.getAttribute('data-paso')).toBe('3');
+    });
+
+    it('un error de la ingesta que no es de red deja el reporte en el dispositivo y el recibo lo dice con su código', async () => {
+      const cola = colaSimulada({ error: { tipo: 'validacion', mensajeHumano: 'La base rechazó un dato del reporte.', codigo: 'ING-VAL' } });
+      const { fixture } = await abrirEnCaptura(cola, false);
+      await enviarSinVisor(fixture);
+      const recibo = porTestid(fixture, 'recibo-reporte');
+      expect(recibo?.getAttribute('data-envio')).toBe('pendiente');
+      expect(recibo?.textContent).toContain('La base rechazó un dato del reporte. Código ING-VAL.');
+      expect(interno(fixture).anuncio()).toContain('Guardado en tu dispositivo');
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith(FOTO.url);
+      expect(interno(fixture).fotos()).toHaveLength(0);
+      expect(porTestid(fixture, 'indicador-pasos')?.getAttribute('data-paso')).toBe('4');
+    });
+
+    it('sin red el recibo queda pendiente sin aviso técnico: se enviará cuando haya conexión', async () => {
+      const cola = colaSimulada({ error: { tipo: 'red', mensajeHumano: 'Sin conexión', codigo: 'ING-RED' } });
+      const { fixture } = await abrirEnCaptura(cola, false);
+      await enviarSinVisor(fixture);
+      const recibo = porTestid(fixture, 'recibo-reporte');
+      expect(recibo?.getAttribute('data-envio')).toBe('pendiente');
+      expect(recibo?.textContent).not.toContain('ING-RED');
+      expect(recibo?.textContent).toContain('Se enviará cuando haya conexión');
+    });
+
+    it('si el dispositivo no puede guardar la entrada lo anuncia y no cambia de paso', async () => {
+      const cola = colaSimulada({ fallaEncolar: true });
+      const { fixture } = await abrirEnCaptura(cola, false);
+      const i = interno(fixture);
+      i.consentimiento.set(ACEPTADO);
+      i.fotos.set([FOTO]);
+      await i.enviar(REVISION);
+      fixture.detectChanges();
+      expect(i.anuncio()).toContain('No pudimos guardar tu reporte en este dispositivo');
+      expect(porTestid(fixture, 'pantalla-reportar')?.getAttribute('data-paso')).toBe('captura');
+      expect(cola.procesar).not.toHaveBeenCalled();
+    });
+
+    it('sin fotos no encola nada', async () => {
+      const { fixture, cola } = await abrirEnCaptura(colaSimulada(), false);
+      const i = interno(fixture);
+      i.consentimiento.set(ACEPTADO);
+      i.fotos.set([]);
+      await i.enviar(REVISION);
+      expect(cola.encolar).not.toHaveBeenCalled();
+    });
+
+    it('«Reportar otra» desde el recibo vuelve a la captura', async () => {
+      const { fixture } = await abrirEnCaptura(colaSimulada(), false);
+      await enviarSinVisor(fixture);
+      porTestid(fixture, 'btn-reportar-otra')?.click();
+      await esperarPaso(fixture, 'captura');
+      expect(porTestid(fixture, 'recibo-reporte')).toBeNull();
     });
   });
 });

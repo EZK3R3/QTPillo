@@ -1,15 +1,20 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideChevronLeft } from '@ng-icons/lucide';
 
+import { CaptchaComponent, pedidorCaptcha } from '../../compartido/captcha/captcha.component';
+import { traducirErrorCaptcha } from '../../compartido/captcha/captcha.logica';
 import { SesionService } from '../../compartido/clientes/sesion.service';
+import { AvisoComponent } from '../../compartido/ui/aviso.component';
 import { EsqueletoComponent } from '../../compartido/ui/esqueleto.component';
 import { EstadoVacioComponent } from '../../compartido/ui/estado-vacio.component';
 import { HashComponent } from '../../compartido/ui/hash.component';
 import { QrCodigoComponent } from '../../compartido/ui/qr-codigo.component';
 import { StateBadgeComponent } from '../../compartido/ui/state-badge.component';
 import { formatearFechaHora } from '../captura/formato';
+import { MENSAJE_CORREO_CONFIRMADO } from '../cuenta/cuenta.logica';
+import { alTransitarCuenta } from '../cuenta/transicion-cuenta';
 import { explicarEstado } from './linea-tiempo';
 import { ErrorLectura, ReportesService, type DetalleReporte } from './reportes.service';
 import { VincularCorreoComponent } from './vincular-correo.component';
@@ -17,15 +22,19 @@ import { VincularCorreoComponent } from './vincular-correo.component';
 /**
  * `/mis-reportes/:id`: estado con su explicación, línea de tiempo de la lista blanca, la derivada
  * (redactada o miniatura) si existe y, con expediente, el número en mono y su QR de verificación.
+ * Sin sesión persistida y con el CAPTCHA activo (DA-19) pide el token `anonimo` antes de crear la sesión.
+ * `qx-vincular-correo` solo existe mientras la sesión es anónima: al confirmar el correo desaparece con ella y es esta
+ * pantalla la que, por la transición de la sesión (`alTransitarCuenta`), muestra «Correo confirmado».
  */
 @Component({
   selector: 'qx-detalle-reporte',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, NgIcon, EsqueletoComponent, EstadoVacioComponent, HashComponent, QrCodigoComponent, StateBadgeComponent, VincularCorreoComponent],
+  imports: [RouterLink, NgIcon, AvisoComponent, CaptchaComponent, EsqueletoComponent, EstadoVacioComponent, HashComponent, QrCodigoComponent, StateBadgeComponent, VincularCorreoComponent],
   viewProviders: [provideIcons({ lucideChevronLeft })],
   template: `
     <section class="qx-container-narrow" data-testid="pantalla-detalle-reporte" [attr.data-estado-carga]="carga()">
       <a routerLink="/mis-reportes" class="volver"><ng-icon name="lucideChevronLeft" size="20" strokeWidth="1.5" aria-hidden="true" />Mis reportes</a>
+      <qx-captcha />
 
       @switch (carga()) {
         @case ('cargando') {
@@ -87,6 +96,8 @@ import { VincularCorreoComponent } from './vincular-correo.component';
 
       @if (sesion.esAnonimo() && sesion.tieneSesion() && carga() === 'listo') {
         <qx-vincular-correo />
+      } @else if (correoConfirmado()) {
+        <qx-aviso class="aviso-confirmado" tono="success" testid="aviso-correo-confirmado">{{ mensajeConfirmado }}</qx-aviso>
       }
     </section>
   `,
@@ -113,6 +124,7 @@ import { VincularCorreoComponent } from './vincular-correo.component';
     .linea li:last-child .marca { background: var(--qx-text-link); }
     .texto { color: var(--qx-text); }
     time { font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
+    .aviso-confirmado { margin-top: var(--qx-space-6); }
   `,
 })
 export class DetalleReporteComponent {
@@ -121,11 +133,15 @@ export class DetalleReporteComponent {
 
   protected readonly sesion = inject(SesionService);
   private readonly reportes = inject(ReportesService);
+  private readonly captcha = viewChild(CaptchaComponent);
+  private readonly pedirToken = pedidorCaptcha(() => this.captcha());
 
   protected readonly carga = signal<'cargando' | 'listo' | 'no_encontrado' | 'error'>('cargando');
   protected readonly detalle = signal<DetalleReporte | null>(null);
   protected readonly imagenUrl = signal<string | null>(null);
   protected readonly codigo = signal('');
+  protected readonly correoConfirmado = signal(false);
+  protected readonly mensajeConfirmado = MENSAJE_CORREO_CONFIRMADO;
   protected readonly explicacion = computed(() => explicarEstado(this.detalle()?.fila.estado));
   private solicitud = 0;
 
@@ -135,6 +151,9 @@ export class DetalleReporteComponent {
       untracked(() => void this.cargar(id));
     });
     inject(DestroyRef).onDestroy(() => this.liberarImagen());
+    alTransitarCuenta(this.sesion, (transicion) => {
+      if (transicion === 'correo_confirmado') this.correoConfirmado.set(true);
+    });
   }
 
   private async cargar(id: string): Promise<void> {
@@ -142,7 +161,9 @@ export class DetalleReporteComponent {
     this.carga.set('cargando');
     this.liberarImagen();
     try {
-      await this.sesion.asegurarSesion();
+      await this.sesion.listo();
+      const token = await this.pedirToken('anonimo', { tieneSesion: this.sesion.tieneSesion() });
+      await this.sesion.asegurarSesion(token);
       const detalle = await this.reportes.detalle(id);
       if (n !== this.solicitud) return;
       this.detalle.set(detalle);
@@ -153,7 +174,7 @@ export class DetalleReporteComponent {
       }
     } catch (e) {
       if (n !== this.solicitud) return;
-      this.codigo.set(e instanceof ErrorLectura ? e.codigo : 'LEC-RED');
+      this.codigo.set(e instanceof ErrorLectura ? e.codigo : (traducirErrorCaptcha(e)?.codigo ?? 'LEC-RED'));
       this.carga.set('error');
     }
   }

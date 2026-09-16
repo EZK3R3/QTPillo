@@ -1,14 +1,20 @@
-import { computed } from '@angular/core';
+import { computed, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { vi } from 'vitest';
 
+import { PUERTO_CAPTCHA, type PuertoCaptcha } from '../../compartido/captcha/puerto-captcha';
 import { SesionService } from '../../compartido/clientes/sesion.service';
+import { MENSAJE_CORREO_CONFIRMADO } from '../cuenta/cuenta.logica';
 import { DetalleReporteComponent } from './detalle-reporte.component';
 import { construirLineaTiempo } from './linea-tiempo';
 import { ReportesService, type DetalleReporte, type FilaMisReportes } from './reportes.service';
 
-/** E7 — detalle del ciudadano: estado, derivada redactada si existe, QR a /verificar/:expediente y nunca score ni señales. */
+/**
+ * E7 — detalle del ciudadano: estado, derivada redactada si existe, QR a /verificar/:expediente y nunca score ni
+ * señales. E8.2 — con el CAPTCHA activo pide el token `anonimo` solo sin sesión persistida. E7.2 — al confirmar el
+ * correo la tarjeta de vincular desaparece con la sesión anónima y la pantalla muestra el aviso.
+ */
 
 const ID = '2f3a9c1e-8b47-4d2a-9f31-6c0e5a7b8d90';
 const EXPEDIENTE = 'QTP-2026-000342';
@@ -30,19 +36,31 @@ function detalle(parcial: { numero?: string | null; derivada?: boolean } = {}): 
   };
 }
 
-async function montar(valor: DetalleReporte | null) {
+async function montar(valor: DetalleReporte | null, opciones: { conSesion?: boolean; anonima?: boolean; puerto?: PuertoCaptcha } = {}) {
   const reportes = {
     detalle: vi.fn(async () => valor),
     descargarDerivada: vi.fn(async () => new Blob([new Uint8Array(4)], { type: 'image/jpeg' })),
   };
+  const conSesion = opciones.conSesion ?? true;
+  const anonimo = signal(opciones.anonima ?? false);
+  const uid = signal<string | null>('uid-sintetico');
   const sesion = {
+    anonimo,
+    uid,
+    listo: vi.fn(async () => undefined),
     asegurarSesion: vi.fn(async () => 'uid-sintetico'),
-    esAnonimo: computed(() => false),
-    tieneSesion: computed(() => true),
+    esAnonimo: computed(() => anonimo()),
+    tieneSesion: computed(() => conSesion),
     vincularCorreo: vi.fn(),
+    verificarCodigo: vi.fn(),
   };
   TestBed.configureTestingModule({
-    providers: [provideRouter([]), { provide: SesionService, useValue: sesion }, { provide: ReportesService, useValue: reportes }],
+    providers: [
+      provideRouter([]),
+      { provide: SesionService, useValue: sesion },
+      { provide: ReportesService, useValue: reportes },
+      ...(opciones.puerto ? [{ provide: PUERTO_CAPTCHA, useValue: opciones.puerto }] : []),
+    ],
   });
   const fixture = TestBed.createComponent(DetalleReporteComponent);
   fixture.componentRef.setInput('id', ID);
@@ -52,7 +70,7 @@ async function montar(valor: DetalleReporte | null) {
   };
   for (let i = 0; i < 3; i++) await refrescar();
   const raiz = fixture.nativeElement as HTMLElement;
-  return { raiz, reportes, refrescar, porTestid: (id: string) => raiz.querySelector<HTMLElement>(`[data-testid="${id}"]`) };
+  return { raiz, reportes, sesion, refrescar, porTestid: (id: string) => raiz.querySelector<HTMLElement>(`[data-testid="${id}"]`) };
 }
 
 describe('DetalleReporteComponent', () => {
@@ -104,5 +122,51 @@ describe('DetalleReporteComponent', () => {
     const { porTestid } = await montar(null);
     expect(porTestid('detalle-no-encontrado')).not.toBeNull();
     expect(porTestid('qr-codigo')).toBeNull();
+  });
+
+  it('con la sesión anónima ofrece vincular; al confirmar el correo (mismo uid) la tarjeta se retira y muestra «Correo confirmado» (E7.2)', async () => {
+    const { sesion, porTestid, refrescar } = await montar(detalle({ derivada: false }), { anonima: true });
+    expect(porTestid('vincular-correo')).not.toBeNull();
+    expect(porTestid('aviso-correo-confirmado')).toBeNull();
+    sesion.anonimo.set(false);
+    await refrescar();
+    expect(porTestid('vincular-correo')).toBeNull();
+    expect(porTestid('aviso-correo-confirmado')?.textContent).toContain(MENSAJE_CORREO_CONFIRMADO);
+  });
+
+  it('abrir con una cuenta, o pasar a otra cuenta, no muestra «Correo confirmado»', async () => {
+    const conCuenta = await montar(detalle({ derivada: false }));
+    expect(conCuenta.porTestid('vincular-correo')).toBeNull();
+    expect(conCuenta.porTestid('aviso-correo-confirmado')).toBeNull();
+    TestBed.resetTestingModule();
+    const otra = await montar(detalle({ derivada: false }), { anonima: true });
+    otra.sesion.uid.set('uid-otra-cuenta');
+    otra.sesion.anonimo.set(false);
+    await otra.refrescar();
+    expect(otra.porTestid('vincular-correo')).toBeNull();
+    expect(otra.porTestid('aviso-correo-confirmado')).toBeNull();
+  });
+
+  it('con el CAPTCHA activo y sin sesión persistida pide el token «anonimo» antes de crear la sesión (E8.2)', async () => {
+    const puerto: PuertoCaptcha = { activo: true, obtenerToken: vi.fn(async (accion: string) => `token-${accion}`), reiniciar: vi.fn() };
+    const { sesion, porTestid, refrescar } = await montar(detalle(), { conSesion: false, puerto });
+    // El token del CAPTCHA añade un salto async antes de crear la sesión: se espera a que la carga termine.
+    await vi.waitFor(async () => {
+      await refrescar();
+      expect(porTestid('pantalla-detalle-reporte')?.getAttribute('data-estado-carga')).toBe('listo');
+    });
+    expect(puerto.obtenerToken).toHaveBeenCalledWith('anonimo', porTestid('captcha'));
+    expect(sesion.asegurarSesion).toHaveBeenCalledWith('token-anonimo');
+  });
+
+  it('con sesión persistida no pide token aunque el puerto esté activo; sin puerto la sesión va sin token', async () => {
+    const puerto: PuertoCaptcha = { activo: true, obtenerToken: vi.fn(async () => 'nunca'), reiniciar: vi.fn() };
+    const conSesion = await montar(detalle(), { conSesion: true, puerto });
+    await vi.waitFor(() => expect(conSesion.sesion.asegurarSesion).toHaveBeenCalledWith(null));
+    expect(puerto.obtenerToken).not.toHaveBeenCalled();
+    TestBed.resetTestingModule();
+    const sinPuerto = await montar(detalle(), { conSesion: false });
+    await vi.waitFor(() => expect(sinPuerto.sesion.asegurarSesion).toHaveBeenCalledWith(null));
+    expect(sinPuerto.porTestid('captcha')?.getAttribute('data-activo')).toBe('false');
   });
 });

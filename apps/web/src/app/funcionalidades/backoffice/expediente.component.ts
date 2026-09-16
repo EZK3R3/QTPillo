@@ -12,8 +12,11 @@ import {
   viewChild,
 } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
+import type { DecisionRegistradaV1 } from '@contratos/generated/ts/decision_registrada.v1';
 
 import { AccesoNoRegistrado } from '../../compartido/clientes/acceso-evidencia';
+import { ETIQUETA_MOTIVO_ORIGINAL, traducirErrorApi } from '../../compartido/clientes/api-custodia.logica';
+import { SesionService } from '../../compartido/clientes/sesion.service';
 import { AvisoComponent } from '../../compartido/ui/aviso.component';
 import { ChainTimelineComponent } from '../../compartido/ui/chain-timeline.component';
 import { EsqueletoComponent } from '../../compartido/ui/esqueleto.component';
@@ -27,13 +30,15 @@ import { PlateTagComponent } from '../../compartido/ui/plate-tag.component';
 import { ScoreCardComponent } from '../../compartido/ui/score-card.component';
 import { evidenciaDeterminante } from '../../compartido/ui/score-card.logica';
 import { ATAJOS_EXPEDIENTE, ATAJOS_GENERALES, ATAJOS_VISOR, abrirAyudaAtajos, esTeclaDeAtajo } from './ayuda-atajos.component';
-import { DecisionComponent } from './decision.component';
+import { DecisionComponent, type DecisionRegistradaEvento } from './decision.component';
 import { ETIQUETA_ACCION, ETIQUETA_CATEGORIA, type AccionDecision, type ContextoDecision } from './decision.logica';
 import { EstadoChipComponent } from './estado-chip.component';
+import { abrirMotivoOriginal } from './motivo-original.component';
 import { NavegacionBackofficeComponent } from './navegacion-backoffice.component';
 import { ETIQUETA_FUENTE, fraseProppuesta, hayGuardrailActivo, reglaSinCotejar } from './propuestas.logica';
 import { BandejaService } from './servicios/bandeja.service';
-import { ExpedienteService, type ExpedienteCompleto } from './servicios/expediente.service';
+import { EvidenciaOriginalService, type OriginalAbierto } from './servicios/evidencia-original.service';
+import { ExpedienteService, type EvidenciaDerivada, type ExpedienteCompleto } from './servicios/expediente.service';
 
 type EstadoCarga = 'cargando' | 'listo' | 'no-encontrado' | 'error';
 
@@ -42,7 +47,9 @@ const TECLAS_DECISION: Readonly<Record<string, AccionDecision>> = { a: 'aprobar'
 /**
  * Expediente (E8b) con el layout de §8.2: evidencia a la izquierda, argumento (score card y cadena)
  * a la derecha, decisión abajo y siempre visible. Autor: «ciudadano», nunca su id. Placas en claro
- * solo aquí (V/A) y «— ilegible —» cuando corresponde.
+ * solo aquí (V/A) y «— ilegible —» cuando corresponde. Al cargar solo se descargan las redactadas; el mapa
+ * forense se pide la primera vez que se abre su pestaña (N-04) y el original solo lo abre administración
+ * con motivo por la API de custodia, como `blob:` revocado al vencer, al cambiar de pestaña o al salir (DA-06).
  */
 @Component({
   selector: 'qx-expediente',
@@ -101,7 +108,20 @@ const TECLAS_DECISION: Readonly<Record<string, AccionDecision>> = { a: 'aprobar'
                 <section aria-labelledby="exp-evidencia">
                   <h2 id="exp-evidencia">Evidencia</h2>
                   @defer (on viewport) {
-                    <qx-evidence-viewer [evidencias]="vistas()" [determinanteId]="determinanteId()" [seleccionadaId]="evidenciaVisor()" (seleccionCambio)="alElegirEvidencia($event)" />
+                    <qx-evidence-viewer
+                      [evidencias]="vistas()"
+                      [determinanteId]="determinanteId()"
+                      [seleccionadaId]="evidenciaVisor()"
+                      [originalDisponible]="originalDisponible()"
+                      [originalUrl]="originalUrl()"
+                      [originalCargando]="originalCargando()"
+                      [originalError]="originalError()"
+                      [originalMotivo]="originalMotivo()"
+                      (seleccionCambio)="alElegirEvidencia($event)"
+                      (mapaSolicitado)="cargarMapa($event)"
+                      (originalSolicitado)="solicitarOriginal($event)"
+                      (originalCerrado)="cerrarOriginal()"
+                    />
                   } @placeholder {
                     <qx-esqueleto [lineas]="1" alto="360px" />
                   }
@@ -214,7 +234,7 @@ const TECLAS_DECISION: Readonly<Record<string, AccionDecision>> = { a: 'aprobar'
 
                 <section aria-labelledby="exp-cadena">
                   <h2 id="exp-cadena">Cadena de custodia</h2>
-                  <qx-chain-timeline [eventos]="d.custodia" [auditoria]="d.auditoria" [integridad]="d.integridad" [sellos]="d.sellos" />
+                  <qx-chain-timeline [eventos]="d.custodia" [auditoria]="d.auditoria" [integridad]="d.integridad" [sellos]="d.sellos" [inmediata]="decisionInmediata()" />
                 </section>
 
                 <section aria-labelledby="exp-decisiones">
@@ -239,7 +259,7 @@ const TECLAS_DECISION: Readonly<Record<string, AccionDecision>> = { a: 'aprobar'
             </div>
 
             <div class="barra-decision">
-              <qx-decision [contexto]="contexto()" [propuestas]="d.propuestas" [reglaSinCotejar]="sinCotejar()" (registrada)="alRegistrar()" (volverBandeja)="volverABandeja()" />
+              <qx-decision [contexto]="contexto()" [propuestas]="d.propuestas" [reglaSinCotejar]="sinCotejar()" (registrada)="alRegistrar($event)" (volverBandeja)="volverABandeja()" />
             </div>
           }
         }
@@ -281,6 +301,8 @@ export class ExpedienteComponent {
   readonly id = input.required<string>();
 
   private readonly servicio = inject(ExpedienteService);
+  private readonly originalServicio = inject(EvidenciaOriginalService);
+  private readonly sesion = inject(SesionService);
   private readonly bandeja = inject(BandejaService);
   private readonly dialog = inject(Dialog);
   private readonly router = inject(Router);
@@ -299,10 +321,20 @@ export class ExpedienteComponent {
   protected readonly estadoCarga = signal<EstadoCarga>('cargando');
   protected readonly urls = signal<Readonly<Record<string, string>>>({});
   protected readonly erroresImagen = signal<Readonly<Record<string, string>>>({});
+  /** Evidencias originales cuyo mapa forense se está descargando (N-04). */
+  protected readonly mapasCargando = signal<readonly string[]>([]);
   protected readonly evidenciaVisor = signal<string | null>(null);
   protected readonly evidenciaScore = signal<string | null>(null);
+  /** Original abierto con motivo (uno a la vez); `null` cuando no hay ninguno. */
+  protected readonly original = signal<OriginalAbierto | null>(null);
+  protected readonly originalCargando = signal(false);
+  protected readonly originalError = signal<string | null>(null);
+  /** Respuesta literal de la API tras decidir, hasta que la recarga trae el evento desde la base. */
+  protected readonly decisionInmediata = signal<DecisionRegistradaV1 | null>(null);
 
   private readonly decision = viewChild(DecisionComponent);
+  /** Contador de solicitudes del original: una respuesta de una solicitud vieja se cierra y se descarta. */
+  private solicitudOriginal = 0;
 
   protected readonly determinanteId = computed(() => {
     const card = this.datos()?.score?.card;
@@ -321,15 +353,27 @@ export class ExpedienteComponent {
       esPropio: r?.esPropio ?? false,
     };
   });
+  /** Solo administración con la API de custodia configurada puede pedir el original (DA-06); la RLS y la API son la barrera. */
+  protected readonly originalDisponible = computed(() => this.sesion.rol() === 'administrador' && this.originalServicio.disponible);
+  protected readonly originalUrl = computed(() => {
+    const o = this.original();
+    return o && o.evidenciaId === this.evidenciaVisor() ? o.objectUrl : null;
+  });
+  protected readonly originalMotivo = computed(() => {
+    const o = this.original();
+    return o ? ETIQUETA_MOTIVO_ORIGINAL[o.motivo] : null;
+  });
 
   protected readonly vistas = computed<VistaEvidencia[]>(() => {
     const d = this.datos();
     if (!d) return [];
     const urls = this.urls();
     const errores = this.erroresImagen();
+    const mapasCargando = this.mapasCargando();
     return d.originales.map((o) => {
       const derivadas = d.derivadas.filter((x) => x.derivadaDe === o.id);
       const redactada = derivadas.find((x) => x.tipo === 'redactada');
+      const mapas = derivadas.filter((x) => x.tipo === 'mapa_forense');
       const idsPropios = new Set([o.id, ...derivadas.map((x) => x.id)]);
       const vehiculos = d.vehiculos.filter((v) => idsPropios.has(v.evidenciaId));
       const urlRedactada = redactada ? (urls[redactada.id] ?? null) : null;
@@ -338,9 +382,9 @@ export class ExpedienteComponent {
         orden: o.orden,
         redactadaUrl: urlRedactada,
         miniaturaUrl: urlRedactada,
-        mapas: derivadas
-          .filter((x) => x.tipo === 'mapa_forense' && !!urls[x.id])
-          .map((x, i) => ({ id: x.id, etiqueta: `Mapa ${i + 1}`, url: urls[x.id] ?? '' })),
+        mapas: mapas.map((x, i) => ({ id: x.id, etiqueta: `Mapa ${i + 1}`, url: urls[x.id] ?? null })),
+        mapaCargando: mapasCargando.includes(o.id),
+        mapaError: mapas.map((x) => errores[x.id]).find((e) => !!e) ?? null,
         cajas: construirCajas(
           d.detecciones[o.id] ?? [],
           vehiculos.map((v) => ({ id: v.id, bbox: v.bbox, esObjetivo: v.esObjetivo, tipoVehiculo: v.tipoVehiculo })),
@@ -356,7 +400,10 @@ export class ExpedienteComponent {
       const id = this.id();
       untracked(() => void this.cargar(id, false));
     });
-    this.destroyRef.onDestroy(() => this.liberarUrls());
+    this.destroyRef.onDestroy(() => {
+      this.cerrarOriginal();
+      this.liberarUrls();
+    });
   }
 
   protected recargar(): void {
@@ -364,16 +411,18 @@ export class ExpedienteComponent {
   }
 
   protected alElegirEvidencia(id: string): void {
+    if (this.original() && this.original()?.evidenciaId !== id) this.cerrarOriginal();
     this.evidenciaVisor.set(id);
     this.evidenciaScore.set(id);
   }
 
   protected alElegirEnScore(id: string | null): void {
     this.evidenciaScore.set(id);
-    if (id) this.evidenciaVisor.set(id);
+    if (id) this.alElegirEvidencia(id);
   }
 
-  protected alRegistrar(): void {
+  protected alRegistrar(evento: DecisionRegistradaEvento): void {
+    this.decisionInmediata.set(evento.resultado.registrada);
     void this.cargar(this.id(), true);
   }
 
@@ -405,13 +454,81 @@ export class ExpedienteComponent {
     }
   }
 
+  /**
+   * N-04: el mapa forense de una evidencia se descarga (registrando el acceso) solo cuando alguien abre su
+   * pestaña, y una sola vez: si ya está descargado o en curso no se vuelve a pedir.
+   */
+  protected async cargarMapa(evidenciaId: string): Promise<void> {
+    const datos = this.datos();
+    if (!datos || this.mapasCargando().includes(evidenciaId)) return;
+    const urls = this.urls();
+    const pendientes = datos.derivadas.filter((x) => x.tipo === 'mapa_forense' && x.derivadaDe === evidenciaId && !urls[x.id]);
+    if (!pendientes.length) return;
+    this.mapasCargando.update((lista) => [...lista, evidenciaId]);
+    this.erroresImagen.update((actual) => {
+      const copia = { ...actual };
+      for (const x of pendientes) delete copia[x.id];
+      return copia;
+    });
+    try {
+      await this.descargarDerivadas(datos, pendientes);
+    } finally {
+      this.mapasCargando.update((lista) => lista.filter((x) => x !== evidenciaId));
+    }
+  }
+
+  /** DA-06: diálogo de motivo → API de custodia → `blob:` revocado al vencer, al cambiar de pestaña o al salir. */
+  protected async solicitarOriginal(evidenciaId: string): Promise<void> {
+    if (!this.originalDisponible() || this.originalCargando()) return;
+    const orden = this.datos()?.originales.find((o) => o.id === evidenciaId)?.orden ?? 0;
+    const motivo = await abrirMotivoOriginal(this.dialog, { orden });
+    if (!motivo) return;
+    this.cerrarOriginal();
+    const solicitud = ++this.solicitudOriginal;
+    this.originalCargando.set(true);
+    try {
+      let abierto: OriginalAbierto | null = null;
+      abierto = await this.originalServicio.abrirOriginal(evidenciaId, motivo, () => {
+        if (abierto && this.original() === abierto) {
+          this.original.set(null);
+          this.originalError.set('El original se cerró al vencer la URL temporal (API-VENCIDO). Vuelve a pedirlo con su motivo.');
+        }
+      });
+      if (solicitud !== this.solicitudOriginal || this.evidenciaVisor() !== evidenciaId) {
+        abierto.cerrar();
+        return;
+      }
+      this.original.set(abierto);
+    } catch (e) {
+      if (solicitud === this.solicitudOriginal) {
+        const t = traducirErrorApi(e);
+        this.originalError.set(`${t.mensaje} (${t.codigo})`);
+      }
+    } finally {
+      if (solicitud === this.solicitudOriginal) this.originalCargando.set(false);
+    }
+  }
+
+  /** Revoca el `blob:` del original y descarta cualquier solicitud en curso. Idempotente. */
+  protected cerrarOriginal(): void {
+    this.solicitudOriginal++;
+    this.original()?.cerrar();
+    this.original.set(null);
+    this.originalError.set(null);
+    this.originalCargando.set(false);
+  }
+
   /** `silencioso`: refresca sin esqueleto (tras decidir, para conservar el aviso de resultado). */
   private async cargar(id: string, silencioso: boolean): Promise<void> {
-    if (!silencioso) this.estadoCarga.set('cargando');
+    if (!silencioso) {
+      this.estadoCarga.set('cargando');
+      this.decisionInmediata.set(null);
+    }
     try {
       const datos = await this.servicio.cargar(id);
       if (id !== this.id()) return;
       if (!datos) {
+        this.cerrarOriginal();
         this.liberarUrls();
         this.datos.set(null);
         this.estadoCarga.set('no-encontrado');
@@ -421,6 +538,7 @@ export class ExpedienteComponent {
       this.datos.set(datos);
       this.estadoCarga.set('listo');
       if (!silencioso || anterior?.reporte.id !== datos.reporte.id) {
+        this.cerrarOriginal();
         this.liberarUrls();
         this.evidenciaVisor.set(this.determinanteId() ?? datos.originales[0]?.id ?? null);
         this.evidenciaScore.set(null);
@@ -431,10 +549,18 @@ export class ExpedienteComponent {
     }
   }
 
-  private async descargarImagenes(datos: ExpedienteCompleto): Promise<void> {
-    const objetivos = datos.derivadas.filter((x) => x.tipo === 'redactada' || x.tipo === 'mapa_forense');
+  /** Al cargar solo las redactadas (N-04): el mapa forense espera a que alguien lo pida. */
+  private descargarImagenes(datos: ExpedienteCompleto): Promise<void> {
+    return this.descargarDerivadas(
+      datos,
+      datos.derivadas.filter((x) => x.tipo === 'redactada'),
+    );
+  }
+
+  private async descargarDerivadas(datos: ExpedienteCompleto, objetivos: readonly EvidenciaDerivada[]): Promise<void> {
     await Promise.all(
       objetivos.map(async (x) => {
+        const que = x.tipo === 'mapa_forense' ? 'el mapa forense' : 'la versión redactada';
         try {
           const url = await this.servicio.descargarDerivada(x);
           if (this.datos()?.reporte.id !== datos.reporte.id) {
@@ -447,8 +573,8 @@ export class ExpedienteComponent {
             ...actual,
             [x.id]:
               e instanceof AccesoNoRegistrado
-                ? 'No pudimos registrar el acceso a la imagen en la cadena de custodia y por eso no se muestra. Recarga el expediente (EXP-ACCESO).'
-                : 'No pudimos descargar la versión redactada. Recarga el expediente (EXP-IMG).',
+                ? `No pudimos registrar el acceso a ${que} en la cadena de custodia y por eso no se muestra. Recarga el expediente (EXP-ACCESO).`
+                : `No pudimos descargar ${que}. Recarga el expediente (EXP-IMG).`,
           }));
         }
       }),
@@ -459,5 +585,6 @@ export class ExpedienteComponent {
     for (const url of Object.values(this.urls())) URL.revokeObjectURL(url);
     this.urls.set({});
     this.erroresImagen.set({});
+    this.mapasCargando.set([]);
   }
 }

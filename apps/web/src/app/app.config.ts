@@ -1,4 +1,6 @@
 import {
+  inject,
+  provideAppInitializer,
   provideBrowserGlobalErrorListeners,
   provideZonelessChangeDetection,
   isDevMode,
@@ -8,6 +10,7 @@ import { provideRouter, withComponentInputBinding, withInMemoryScrolling } from 
 import { provideServiceWorker } from '@angular/service-worker';
 
 import { routes } from './app.routes';
+import { PurgaColaArranqueService } from './funcionalidades/captura/servicios/purga-arranque.service';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -21,6 +24,10 @@ export const appConfig: ApplicationConfig = {
     provideServiceWorker('ngsw-worker.js', {
       enabled: !isDevMode(),
       registrationStrategy: 'registerWhenStable:30000',
+    }),
+    // N-05 / DA-32: purga de la cola al arrancar, sin crear sesión y sin bloquear el arranque.
+    provideAppInitializer(() => {
+      void inject(PurgaColaArranqueService).ejecutar();
     }),
   ],
 };

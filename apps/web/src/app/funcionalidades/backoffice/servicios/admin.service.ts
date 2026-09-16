@@ -3,7 +3,9 @@ import type { Database } from '@contratos/generated/database.types';
 
 import type { RolUsuario } from '../../../compartido/clientes/sesion.service';
 import { SupabaseService } from '../../../compartido/clientes/supabase.service';
-import { pasosPublicacion, traducirErrorAdmin } from '../admin.logica';
+import { ErrorAdmin, argumentosBorrador, resolverDato, resolverRespuesta, type BorradorPerfil } from '../admin.logica';
+
+export { ErrorAdmin } from '../admin.logica';
 
 type Publico = Database['public']['Tables'];
 type EstadoPerfil = Database['public']['Enums']['estado_perfil'];
@@ -37,18 +39,10 @@ export interface PerfilEjecucionAdmin {
   readonly aprobacionOrigen: string | null;
   readonly notas: string | null;
   readonly creadoEn: string;
-}
-
-/** Error de escritura ya traducido; `paso` indica en qué llamada de una publicación falló. */
-export class ErrorAdmin extends Error {
-  constructor(
-    readonly codigo: string,
-    mensaje: string,
-    readonly paso: 'retirar' | 'publicar' | null = null,
-  ) {
-    super(mensaje);
-    this.name = 'ErrorAdmin';
-  }
+  readonly pipelineId: string;
+  readonly pesosId: string;
+  readonly umbralesId: string;
+  readonly bandasId: string;
 }
 
 interface RespuestaEscritura {
@@ -58,40 +52,38 @@ interface RespuestaEscritura {
 
 /**
  * Administración con el JWT del administrador: catálogos (`vigente`/`verificado`), `perfiles.rol` y
- * ciclo de vida de `antifraude.perfiles_ejecucion` (nunca su contenido). Cada UPDATE pide `select`
- * para comprobar que tocó una fila: con RLS, un UPDATE sin permiso no da error, afecta 0 filas.
+ * perfiles de ejecución. Catálogos y roles son UPDATE con `select` para comprobar que tocaron una
+ * fila (con RLS, un UPDATE sin permiso no da error: afecta 0 filas). Los perfiles de ejecución nunca
+ * se escriben directamente (DA-17): un borrador nace con `antifraude.crear_borrador_perfil` y se
+ * publica con `antifraude.publicar_perfil`, que retira el vigente en la misma transacción (A-03).
  */
 @Injectable({ providedIn: 'root' })
 export class AdminService {
   private readonly supabase = inject(SupabaseService);
 
   async infracciones(): Promise<InfraccionAdmin[]> {
-    const { data, error } = await this.supabase.cliente
-      .from('infracciones')
-      .select('codigo, descripcion, categoria, vigente, verificado')
-      .order('codigo');
-    if (error) throw error;
+    const data = await resolverRespuesta(
+      this.supabase.cliente.from('infracciones').select('codigo, descripcion, categoria, vigente, verificado').order('codigo'),
+    );
     return data ?? [];
   }
 
   async literales(): Promise<LiteralAdmin[]> {
-    const { data, error } = await this.supabase.cliente
-      .from('infraccion_literales')
-      .select('codigo_infraccion, literal, descripcion, verificado')
-      .order('codigo_infraccion')
-      .order('literal');
-    if (error) throw error;
+    const data = await resolverRespuesta(
+      this.supabase.cliente.from('infraccion_literales').select('codigo_infraccion, literal, descripcion, verificado').order('codigo_infraccion').order('literal'),
+    );
     return data ?? [];
   }
 
   async reglas(): Promise<ReglaAdmin[]> {
-    const { data, error } = await this.supabase.cliente
-      .from('reglas_pico_placa')
-      .select('id, ciudad_id, tipo_vehiculo, dia_semana, posicion_digito, digitos, hora_inicio, hora_fin, vigente_desde, vigente_hasta, verificado, ciudades(nombre)')
-      .order('ciudad_id')
-      .order('tipo_vehiculo')
-      .order('dia_semana');
-    if (error) throw error;
+    const data = await resolverRespuesta(
+      this.supabase.cliente
+        .from('reglas_pico_placa')
+        .select('id, ciudad_id, tipo_vehiculo, dia_semana, posicion_digito, digitos, hora_inicio, hora_fin, vigente_desde, vigente_hasta, verificado, ciudades(nombre)')
+        .order('ciudad_id')
+        .order('tipo_vehiculo')
+        .order('dia_semana'),
+    );
     return (data ?? []).map((r) => ({
       id: r.id,
       ciudad: r.ciudades?.nombre ?? r.ciudad_id,
@@ -108,18 +100,20 @@ export class AdminService {
   }
 
   async perfilesUsuario(): Promise<PerfilUsuarioAdmin[]> {
-    const { data, error } = await this.supabase.cliente.from('perfiles').select('id, alias, rol, activo').order('rol').order('creado_en');
-    if (error) throw error;
+    const data = await resolverRespuesta(this.supabase.cliente.from('perfiles').select('id, alias, rol, activo').order('rol').order('creado_en'));
     return data ?? [];
   }
 
   async perfilesEjecucion(): Promise<PerfilEjecucionAdmin[]> {
-    const { data, error } = await this.supabase.cliente
-      .schema('antifraude')
-      .from('perfiles_ejecucion')
-      .select('id, clave, estado, vigencia, calibracion_id, aprobado_en, aprobacion_origen, notas, creado_en')
-      .order('creado_en', { ascending: false });
-    if (error) throw error;
+    const data = await resolverRespuesta(
+      this.supabase.cliente
+        .schema('antifraude')
+        .from('perfiles_ejecucion')
+        .select(
+          'id, clave, estado, vigencia, calibracion_id, aprobado_en, aprobacion_origen, notas, creado_en, configuracion_pipeline_id, configuracion_pesos_id, configuracion_umbrales_id, configuracion_bandas_id',
+        )
+        .order('creado_en', { ascending: false }),
+    );
     return (data ?? []).map((p) => ({
       id: p.id,
       clave: p.clave,
@@ -130,6 +124,10 @@ export class AdminService {
       aprobacionOrigen: p.aprobacion_origen,
       notas: p.notas,
       creadoEn: p.creado_en,
+      pipelineId: p.configuracion_pipeline_id,
+      pesosId: p.configuracion_pesos_id,
+      umbralesId: p.configuracion_umbrales_id,
+      bandasId: p.configuracion_bandas_id,
     }));
   }
 
@@ -156,40 +154,18 @@ export class AdminService {
     await this.unaFila(this.supabase.cliente.from('perfiles').update({ rol }).eq('id', id).select('id'));
   }
 
-  async retirarPerfil(id: string): Promise<void> {
-    await this.cambiarEstadoPerfil(id, 'retirado');
+  /** Borrador copiado del vigente con las sustituciones indicadas; devuelve su id. */
+  crearBorradorPerfil(borrador: BorradorPerfil): Promise<string> {
+    return resolverDato(this.supabase.cliente.schema('antifraude').rpc('crear_borrador_perfil', argumentosBorrador(borrador)));
   }
 
-  /**
-   * Retira el vigente y pone vigente el borrador: DOS llamadas, no atómicas. Si la segunda falla,
-   * no queda ningún perfil vigente; el error lo indica con `paso = 'publicar'`.
-   */
-  async publicarPerfil(borradorId: string, vigenteId: string | null): Promise<void> {
-    for (const paso of pasosPublicacion(borradorId, vigenteId)) {
-      try {
-        await this.cambiarEstadoPerfil(paso.id, paso.estado);
-      } catch (e) {
-        const base = e instanceof ErrorAdmin ? e : new ErrorAdmin('ADM-DESC', 'No pudimos aplicar el cambio.');
-        throw new ErrorAdmin(base.codigo, base.message, paso.estado === 'retirado' ? 'retirar' : 'publicar');
-      }
-    }
-  }
-
-  private async cambiarEstadoPerfil(id: string, estado: 'vigente' | 'retirado'): Promise<void> {
-    await this.unaFila(this.supabase.cliente.schema('antifraude').from('perfiles_ejecucion').update({ estado }).eq('id', id).select('id'));
+  /** Una sola llamada atómica: retira el vigente y publica el borrador; devuelve el id publicado. */
+  publicarPerfil(borradorId: string): Promise<string> {
+    return resolverDato(this.supabase.cliente.schema('antifraude').rpc('publicar_perfil', { p_borrador_id: borradorId }));
   }
 
   private async unaFila(peticion: PromiseLike<RespuestaEscritura>): Promise<void> {
-    let respuesta: RespuestaEscritura;
-    try {
-      respuesta = await peticion;
-    } catch (e) {
-      const t = traducirErrorAdmin(e);
-      throw new ErrorAdmin(t.codigo, t.mensaje);
-    }
-    if (respuesta.error || !respuesta.data?.length) {
-      const t = traducirErrorAdmin(respuesta.error ?? { message: 'sin_fila' });
-      throw new ErrorAdmin(t.codigo, t.mensaje);
-    }
+    const data = await resolverRespuesta(peticion);
+    if (!data?.length) throw ErrorAdmin.desde({ message: 'sin_fila' });
   }
 }

@@ -10,10 +10,12 @@ import { ALMACEN_COLA, AlmacenColaMemoria, type EntradaCola } from './almacen-co
 import { ColaOfflineService, EJECUTOR_EXCLUSIVO, FABRICA_CANAL_COLA, RELOJ_COLA, type EjecutorExclusivo } from './cola-offline.service';
 import {
   CODIGO_OTRA_SESION,
+  NOMBRE_CERROJO,
   PLAZO_RETENCION_DISPOSITIVO_DIAS,
   PLAZO_RETENCION_DISPOSITIVO_MS,
   esPurgable,
   estaBloqueada,
+  purgarVencidasEn,
 } from './retencion-cola';
 import { SubidaEvidenciasService } from './subida-evidencias.service';
 
@@ -137,5 +139,31 @@ describe('ColaOfflineService — descartar y purga (A-04)', () => {
     await almacen.guardar(entrada('sin-marcar', { diasAtras: 30, uid: OTRO }));
     expect(await cola.purgarVencidas()).toBe(0);
     expect(cola.purgadas()).toBe(0);
+  });
+});
+
+describe('purgarVencidasEn (lógica compartida por la cola y la purga al arrancar)', () => {
+  it('borra bajo el cerrojo solo las bloqueadas vencidas para el uid dado y devuelve cuántas', async () => {
+    const almacen = new AlmacenColaMemoria();
+    await almacen.guardar(entrada('otra-vencida', { diasAtras: 8, uid: OTRO }));
+    await almacen.guardar(entrada('rechazada-vencida', { diasAtras: 10, estado: 'error', ultimo_codigo: 'ING-VAL' }));
+    await almacen.guardar(entrada('propia-pendiente', { diasAtras: 30 }));
+    const nombres: string[] = [];
+    const ejecutor: EjecutorExclusivo = async (nombre, tarea) => {
+      nombres.push(nombre);
+      await tarea();
+      return true;
+    };
+    expect(await purgarVencidasEn(almacen, UID, AHORA, ejecutor)).toBe(2);
+    expect((await almacen.listar()).map((e) => e.reporte_id)).toEqual(['propia-pendiente']);
+    expect(nombres).toEqual([NOMBRE_CERROJO]);
+    expect(await purgarVencidasEn(almacen, UID, AHORA, ejecutor)).toBe(0);
+  });
+
+  it('con el cerrojo ocupado no borra nada y devuelve 0', async () => {
+    const almacen = new AlmacenColaMemoria();
+    await almacen.guardar(entrada('otra-vencida', { diasAtras: 8, uid: OTRO }));
+    expect(await purgarVencidasEn(almacen, UID, AHORA, async () => false)).toBe(0);
+    expect(await almacen.listar()).toHaveLength(1);
   });
 });

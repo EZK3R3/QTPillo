@@ -12,6 +12,7 @@ import {
   CATEGORIAS_MOTIVO,
   ETIQUETA_ACCION,
   ETIQUETA_CATEGORIA,
+  ErrorDecisionRegistrada,
   MOTIVO_MAXIMO,
   MOTIVO_MINIMO,
   accionesPermitidas,
@@ -23,18 +24,21 @@ import {
   type CategoriaMotivo,
   type ContextoDecision,
 } from './decision.logica';
+import { ETIQUETA_FIRMA, ETIQUETA_SELLO, type ResultadoDecision } from './decision/puerto-decision';
 import { ETIQUETA_FUENTE, codigoConLiteral, propuestaPreferida, type PropuestaClasificacion } from './propuestas.logica';
-import {
-  DecisionService,
-  ErrorDecisionRegistrada,
-  type InfraccionCatalogo,
-  type ReporteEncontrado,
-} from './servicios/decision.service';
+import { DecisionService, type InfraccionCatalogo, type ReporteEncontrado } from './servicios/decision.service';
+
+/** Lo que el expediente recibe al registrar: la acción y el resultado del puerto (firma, sello, respuesta de la API). */
+export interface DecisionRegistradaEvento {
+  readonly accion: AccionDecision;
+  readonly resultado: ResultadoDecision;
+}
 
 interface Resultado {
   readonly tono: 'success' | 'danger';
   readonly titulo: string;
   readonly texto: string;
+  readonly registro: ResultadoDecision | null;
 }
 
 const TESTID_ACCION: Readonly<Record<AccionDecision, string>> = {
@@ -46,10 +50,14 @@ const TESTID_ACCION: Readonly<Record<AccionDecision, string>> = {
 
 const TECLA_ACCION: Readonly<Record<AccionDecision, string>> = { aprobar: 'a', rechazar: 'r', devolver: 'd', marcar_duplicado: 'u' };
 
+export const AVISO_SIN_FIRMA =
+  'Decisión registrada sin firma ni sello porque este entorno no usa la API de custodia. Las decisiones exigen la API: pide a administración activar el adaptador api.';
+
 /**
  * Decisión humana (E8c), siempre visible bajo el expediente. Cuatro acciones con el mismo peso
  * visual; formulario dinámico validado con las reglas de la base; resumen en un diálogo que avisa
- * que la decisión queda en la cadena y no se edita; INSERT con el JWT; errores traducidos.
+ * que la decisión queda en la cadena y no se edita; registro por `PUERTO_DECISION` (DA-22): con `insert`
+ * la pantalla dice «sin firma»; con `api` muestra el estado de la firma y del sello; errores traducidos.
  */
 @Component({
   selector: 'qx-decision',
@@ -196,10 +204,19 @@ const TECLA_ACCION: Readonly<Record<AccionDecision, string>> = { aprobar: 'a', r
       @if (resultado(); as r) {
         <qx-aviso [tono]="r.tono" [titulo]="r.titulo" testid="decision-resultado">
           {{ r.texto }}
-          @if (r.tono === 'success') {
+          @if (r.registro; as reg) {
+            @if (reg.via === 'api') {
+              <span class="estado-registro">
+                <span data-testid="decision-firma">{{ etiquetaFirma[reg.firma] }}</span> ·
+                <span data-testid="decision-sello">{{ etiquetaSello[reg.sello] }}</span>
+              </span>
+            }
             <button type="button" class="enlace" (click)="volverBandeja.emit()" data-testid="btn-siguiente-pendiente">Volver a la bandeja: siguiente pendiente</button>
           }
         </qx-aviso>
+        @if (r.registro?.via === 'insert') {
+          <qx-aviso tono="warning" titulo="Sin firma" testid="aviso-sin-firma">{{ avisoSinFirma }}</qx-aviso>
+        }
       }
     </section>
   `,
@@ -224,6 +241,7 @@ const TECLA_ACCION: Readonly<Record<AccionDecision, string>> = { aprobar: 'a', r
     .fila-busqueda { display: flex; gap: var(--qx-space-1); }
     .secundario, .enlace { min-height: 36px; padding: 0 var(--qx-space-3); border: 1px solid var(--qx-text-link); border-radius: var(--qx-radius); background: transparent; color: var(--qx-text-link); cursor: pointer; font-weight: var(--qx-weight-bold); }
     .enlace { margin-top: var(--qx-space-1); }
+    .estado-registro { display: block; margin-top: var(--qx-space-1); font-weight: var(--qx-weight-bold); }
     .mono { font-family: var(--qx-font-mono); }
     .contador { margin: 0; font-size: var(--qx-size-xs); color: var(--qx-text-muted); }
     .contador.insuficiente { color: var(--qx-warning); }
@@ -236,7 +254,7 @@ export class DecisionComponent {
   readonly contexto = input.required<ContextoDecision>();
   readonly propuestas = input<readonly PropuestaClasificacion[]>([]);
   readonly reglaSinCotejar = input(false);
-  readonly registrada = output<AccionDecision>();
+  readonly registrada = output<DecisionRegistradaEvento>();
   readonly volverBandeja = output<void>();
 
   private readonly servicio = inject(DecisionService);
@@ -250,6 +268,9 @@ export class DecisionComponent {
   protected readonly etiquetaAccion = ETIQUETA_ACCION;
   protected readonly etiquetaCategoria = ETIQUETA_CATEGORIA;
   protected readonly etiquetaFuente = ETIQUETA_FUENTE;
+  protected readonly etiquetaFirma = ETIQUETA_FIRMA;
+  protected readonly etiquetaSello = ETIQUETA_SELLO;
+  protected readonly avisoSinFirma = AVISO_SIN_FIRMA;
   protected readonly testidAccion = TESTID_ACCION;
   protected readonly teclaAccion = TECLA_ACCION;
   protected readonly motivoMinimo = MOTIVO_MINIMO;
@@ -375,10 +396,13 @@ export class DecisionComponent {
     const accion = borrador.accion;
     if (!accion) return;
     const fila = construirInsert(borrador, this.contexto());
+    const sinFirma = this.servicio.via === 'insert';
     const confirmado = await abrirConfirmacion(this.dialog, {
       titulo: `Confirmar: ${ETIQUETA_ACCION[accion]}`,
       filas: this.resumen(borrador),
-      aviso: 'Esta decisión queda registrada en la cadena de custodia y no se puede editar.',
+      aviso: sinFirma
+        ? 'Esta decisión queda en la cadena de custodia y no se puede editar. Este entorno no usa la API de custodia, que las decisiones exigen: quedaría sin firma ni sello y la base puede rechazarla.'
+        : 'Esta decisión queda registrada en la cadena de custodia, firmada, y no se puede editar.',
       textoConfirmar: `Registrar «${ETIQUETA_ACCION[accion]}»`,
       peligro: accion !== 'aprobar',
     });
@@ -386,18 +410,22 @@ export class DecisionComponent {
 
     this.enviando.set(true);
     try {
-      await this.servicio.registrar(fila);
+      const registro = await this.servicio.registrar(fila);
       this.resultado.set({
         tono: 'success',
         titulo: 'Decisión registrada',
         texto: `«${ETIQUETA_ACCION[accion]}» quedó en la cadena de custodia.`,
+        registro,
       });
-      this.anunciador.announce(`Decisión registrada: ${ETIQUETA_ACCION[accion]}`, 'polite');
+      this.anunciador.announce(
+        registro.via === 'insert' ? `Decisión registrada sin firma: ${ETIQUETA_ACCION[accion]}` : `Decisión registrada: ${ETIQUETA_ACCION[accion]}. ${ETIQUETA_FIRMA[registro.firma]}.`,
+        'polite',
+      );
       this.limpiar();
-      this.registrada.emit(accion);
+      this.registrada.emit({ accion, resultado: registro });
     } catch (e) {
       const t = e instanceof ErrorDecisionRegistrada ? { codigo: e.codigo, mensaje: e.message } : traducirErrorDecision(e);
-      this.resultado.set({ tono: 'danger', titulo: 'No se registró la decisión', texto: `${t.mensaje} (${t.codigo})` });
+      this.resultado.set({ tono: 'danger', titulo: 'No se registró la decisión', texto: `${t.mensaje} (${t.codigo})`, registro: null });
       this.anunciador.announce(t.mensaje, 'assertive');
     } finally {
       this.enviando.set(false);

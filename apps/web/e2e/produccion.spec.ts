@@ -1,20 +1,48 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import AxeBuilder from '@axe-core/playwright';
 import { expect as expectBase, test, type Page } from '@playwright/test';
 
+import { CIUDAD_SINTETICA, MAPA_CALOR_SINTETICO, claveSesion, interceptarMapa, sesionSintetica as sesionMapa } from './fixtures/mapa-calor';
+import { interceptarMetricas, sesionSintetica as sesionMetricas } from './fixtures/metricas';
+
 /**
  * Gate de producción (`pnpm --filter web e2e:produccion`, tras `build`): sirve `dist/web/browser` con
- * `scripts/servir-dist.mjs` y comprueba, en rutas públicas SIN sesión (no consume inicios de sesión),
- * lo que `ng serve` de desarrollo no puede ver: que la hoja global `styles-*.css` se aplique en
- * pantalla bajo la CSP, que el index no lleve manejadores `on*` ni `<script>` inline, cero violaciones
- * CSP en consola y axe sin violaciones serias en claro y oscuro.
+ * `scripts/servir-dist.mjs` y comprueba lo que `ng serve` de desarrollo no puede ver, sin consumir inicios de
+ * sesión (E11.4):
+ * - rutas públicas sin sesión (`/`, `/infracciones`, `/verificar`, `/mi-cuenta`): la hoja global `styles-*.css`
+ *   se aplica bajo la CSP, el index no lleva manejadores `on*` ni `<script>` inline, cero violaciones CSP en
+ *   consola y axe sin violaciones serias en claro y oscuro;
+ * - `/mi-cuenta` no crea sesión (ningún `POST /auth/v1/signup`) y el CAPTCHA queda inactivo sin script del proveedor (E7, E8.1);
+ * - `/backoffice/metricas` y `/backoffice/mapa` con sesión inyectada y PostgREST interceptado: las gráficas
+ *   (ECharts SVG) y el GeoJSON como objeto se dibujan bajo la CSP sin `unsafe-eval` (E1.5, E3.1, DA-15);
+ * - `/infracciones` sin red: el catálogo sale del `dataGroup` `catalogos-publicos` del service worker (E9.3, DA-32).
  */
 
 const expect = expectBase.configure({ timeout: 20_000 });
-const RUTAS = ['/', '/infracciones', '/verificar'];
+const RUTAS = ['/', '/infracciones', '/verificar', '/mi-cuenta'];
 const IMPACTOS_SERIOS = new Set(['serious', 'critical']);
+const HOSTS_PERMITIDOS = /(^|\.)supabase\.co$|^fonts\.(googleapis|gstatic)\.com$/;
+const CSP = /Content Security Policy|inline event handler|Refused to|unsafe-eval|EvalError/i;
+
+function leerEnv(ruta: string): Record<string, string> {
+  if (!existsSync(ruta)) return {};
+  const valores: Record<string, string> = {};
+  for (const linea of readFileSync(ruta, 'utf8').split(/\r?\n/)) {
+    const limpia = linea.trim();
+    const igual = limpia.indexOf('=');
+    if (!limpia || limpia.startsWith('#') || igual < 1) continue;
+    valores[limpia.slice(0, igual).trim()] = limpia.slice(igual + 1).trim().replace(/^['"]|['"]$/g, '');
+  }
+  return valores;
+}
+
+// Como scripts/generar-environment.mjs: primero apps/web/.env y, si falta (CI o gate con el .env apartado), el entorno del proceso.
+const web = leerEnv(resolve(process.cwd(), '.env'));
+const URL_SUPABASE = web['PUBLIC_SUPABASE_URL'] || process.env['PUBLIC_SUPABASE_URL'] || '';
+const ANON_KEY = web['PUBLIC_SUPABASE_ANON_KEY'] || process.env['PUBLIC_SUPABASE_ANON_KEY'] || '';
+const configurado = Boolean(URL_SUPABASE && ANON_KEY);
 
 /** `--qx-bg` claro de `:root` en tokens.css, como `rgb(r, g, b)`. */
 function fondoClaro(): string {
@@ -25,6 +53,25 @@ function fondoClaro(): string {
   return `rgb(${r}, ${g}, ${b})`;
 }
 
+function capturarErrores(page: Page): string[] {
+  const errores: string[] = [];
+  page.on('console', (m) => {
+    if (m.type() === 'error') errores.push(m.text());
+  });
+  page.on('pageerror', (e) => errores.push(e.message));
+  return errores;
+}
+
+/** Hosts distintos de loopback a los que la página intentó llegar. */
+function vigilarHosts(page: Page): Set<string> {
+  const hosts = new Set<string>();
+  page.on('request', (r) => {
+    const host = new URL(r.url()).hostname;
+    if (!/^(localhost|127\.0\.0\.1)$/.test(host)) hosts.add(host);
+  });
+  return hosts;
+}
+
 async function violacionesSerias(page: Page) {
   const resultado = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
   return resultado.violations
@@ -32,15 +79,20 @@ async function violacionesSerias(page: Page) {
     .map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`);
 }
 
+/** axe en claro y en oscuro; la consola se evalúa antes porque axe-core dispara a propósito la CSP (connect-src). */
+async function axeClaroYOscuro(page: Page) {
+  await page.emulateMedia({ colorScheme: 'light' });
+  expect(await violacionesSerias(page)).toEqual([]);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  expect(await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(true);
+  expect(await violacionesSerias(page)).toEqual([]);
+}
+
 test.use({ serviceWorkers: 'block', colorScheme: 'light' });
 
 for (const ruta of RUTAS) {
   test(`${ruta}: hoja global aplicada, sin manejadores inline ni violaciones CSP, axe sin serias`, async ({ page }) => {
-    const errores: string[] = [];
-    page.on('console', (m) => {
-      if (m.type() === 'error') errores.push(m.text());
-    });
-    page.on('pageerror', (e) => errores.push(e.message));
+    const errores = capturarErrores(page);
 
     const respuesta = await page.goto(ruta, { waitUntil: 'load' });
     expect(respuesta?.status()).toBe(200);
@@ -74,12 +126,152 @@ for (const ruta of RUTAS) {
     expect.soft(estilos.fondo, 'fondo del body = --qx-bg claro').toBe(fondoClaro());
 
     // Consola ANTES de axe: axe-core lee hojas de terceros con fetch() y eso dispara connect-src a propósito.
-    expect.soft(errores.filter((t) => /Content Security Policy|inline event handler|Refused to/i.test(t)), 'violaciones CSP en consola').toEqual([]);
+    expect.soft(errores.filter((t) => CSP.test(t)), 'violaciones CSP en consola').toEqual([]);
     expect(test.info().errors.length, 'comprobaciones de producción fallidas (detalle arriba)').toBe(0);
 
-    expect(await violacionesSerias(page)).toEqual([]);
-    await page.emulateMedia({ colorScheme: 'dark' });
-    expect(await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(true);
-    expect(await violacionesSerias(page)).toEqual([]);
+    await axeClaroYOscuro(page);
   });
 }
+
+test('/mi-cuenta sin sesión: no crea sesión (ningún POST /auth/v1/signup) y el CAPTCHA queda inactivo sin script del proveedor (E7, E8.1)', async ({ page }) => {
+  const errores = capturarErrores(page);
+  const auth: string[] = [];
+  page.on('request', (r) => {
+    const url = new URL(r.url());
+    if (/\/auth\/v1\//.test(url.pathname)) auth.push(`${r.method()} ${url.pathname}`);
+  });
+
+  await page.goto('/mi-cuenta', { waitUntil: 'load' });
+  await expect(page.getByTestId('pantalla-mi-cuenta')).toBeVisible();
+  await expect(page.getByTestId('estado-cuenta')).toHaveAttribute('data-estado', 'sin_sesion');
+  await expect(page.getByTestId('form-entrar-cuenta')).toBeVisible();
+  await expect(page.getByTestId('captcha')).toHaveAttribute('data-activo', 'false');
+  await expect(page.locator('script[src*="challenges.cloudflare.com"]')).toHaveCount(0);
+  await expect(page.locator('iframe')).toHaveCount(0);
+  expect(auth.filter((a) => a.startsWith('POST'))).toEqual([]);
+  expect(await page.evaluate((clave) => localStorage.getItem(clave), configurado ? claveSesion(URL_SUPABASE) : 'sb-sin-configurar-auth-token')).toBeNull();
+  expect(errores.filter((t) => CSP.test(t))).toEqual([]);
+});
+
+test.describe('backoffice con sesión inyectada y PostgREST interceptado (sin inicios de sesión)', () => {
+  test.skip(() => !configurado, 'Falta apps/web/.env (la clave del almacenamiento de la sesión sale de PUBLIC_SUPABASE_URL)');
+  test.skip(({ isMobile }) => isMobile, 'El backoffice se prueba en escritorio');
+
+  test('/backoffice/metricas: estado vacío honesto con real y gráficas ECharts (SVG) simuladas dibujadas bajo la CSP sin unsafe-eval (E1.5, DA-15)', async ({ page }) => {
+    test.setTimeout(90_000);
+    const errores = capturarErrores(page);
+    const hosts = vigilarHosts(page);
+    await page.addInitScript(([k, v]) => localStorage.setItem(k, v), [claveSesion(URL_SUPABASE), JSON.stringify(sesionMetricas('validador'))] as const);
+    const registro = await interceptarMetricas(page, 'validador');
+
+    await page.goto('/backoffice/metricas');
+    await expect(page.getByTestId('pantalla-metricas')).toBeVisible();
+    await expect(page.getByTestId('selector-origen')).toHaveValue('real');
+    await expect(page.getByTestId('estado-vacio-metricas')).toBeVisible();
+    await expect(page.locator('[data-testid^="tarjeta-metrica-"]')).toHaveCount(0);
+
+    await page.getByTestId('selector-origen').selectOption('simulado');
+    await expect(page.getByTestId('aviso-simulado-global')).toBeVisible();
+    await expect(page.locator('[data-testid^="tarjeta-metrica-"]')).toHaveCount(7);
+    for (const grafica of ['grafica-fraude', 'grafica-clasificacion', 'grafica-latencias']) {
+      await expect(page.getByTestId(grafica).locator('svg').first()).toBeVisible();
+      await expect(page.getByTestId(grafica).locator('canvas')).toHaveCount(0);
+    }
+    await expect(page.getByTestId('tab-metricas-corridas')).toHaveCount(0);
+
+    expect(registro.escriturasNoPermitidas).toEqual([]);
+    expect(registro.authRed).toEqual([]);
+    expect(registro.sinFixture).toEqual([]);
+    expect([...hosts].filter((h) => !HOSTS_PERMITIDOS.test(h))).toEqual([]);
+    expect(errores.filter((t) => CSP.test(t)), 'violaciones CSP en consola').toEqual([]);
+    expect(errores).toEqual([]);
+    await axeClaroYOscuro(page);
+  });
+
+  test('/backoffice/mapa: GeoJSON como objeto y mapa SVG bajo la CSP, k_minimo de la base, sin teselas ni hosts externos (E3.1, E3.2, DA-15)', async ({ page }) => {
+    test.setTimeout(90_000);
+    const errores = capturarErrores(page);
+    await page.addInitScript(([k, v]) => localStorage.setItem(k, v), [claveSesion(URL_SUPABASE), JSON.stringify(sesionMapa())] as const);
+    const registro = await interceptarMapa(page);
+
+    await page.goto('/backoffice/mapa');
+    await expect(page.getByTestId('pantalla-mapa')).toBeVisible();
+    await expect(page.getByTestId('filtro-ciudad')).toHaveValue(CIUDAD_SINTETICA.codigo_dane);
+    await page.getByTestId('btn-aplicar-filtros').click();
+
+    await expect(page.getByTestId('k-minimo')).toHaveText(`Celdas con al menos ${MAPA_CALOR_SINTETICO.meta.k_minimo} reportes`);
+    await expect(page.getByTestId('aviso-suprimidas')).toContainText(`${MAPA_CALOR_SINTETICO.meta.celdas_suprimidas} celdas suprimidas`);
+    const mapa = page.getByTestId('mapa-calor');
+    await expect(mapa.locator('svg').first()).toBeVisible();
+    await expect(mapa.locator('img')).toHaveCount(0);
+    await expect(mapa.locator('canvas')).toHaveCount(0);
+    await expect(page.getByTestId('grafica-serie').locator('svg').first()).toBeVisible();
+    expect(registro.mapa).toHaveLength(1);
+    expect(registro.serie).toHaveLength(1);
+
+    expect(registro.escrituras).toEqual([]);
+    expect(registro.authRed).toEqual([]);
+    expect(registro.sinFixture).toEqual([]);
+    expect([...registro.hostsExternos].filter((h) => !HOSTS_PERMITIDOS.test(h))).toEqual([]);
+    expect(errores.filter((t) => CSP.test(t)), 'violaciones CSP en consola').toEqual([]);
+    expect(errores).toEqual([]);
+    await axeClaroYOscuro(page);
+  });
+});
+
+test.describe('catálogo sin red desde el dataGroup catalogos-publicos (E9.3, DA-32)', () => {
+  test.use({ serviceWorkers: 'allow' });
+  test.skip(() => !configurado, 'Falta apps/web/.env: el catálogo se lee del proyecto Supabase');
+  test.skip(({ isMobile }) => !isMobile, 'La PWA ciudadana se prueba en el proyecto móvil');
+
+  test('tras una visita con red, /infracciones vuelve a mostrar los 5 códigos sin conexión y las lecturas salen del service worker', async ({ page, context }) => {
+    test.setTimeout(150_000);
+    const errores = capturarErrores(page);
+
+    // Primera visita con red: catálogo real (clave anon, sin sesión) y registro del service worker.
+    await page.goto('/infracciones', { waitUntil: 'load' });
+    await expect(page.getByTestId('tarjeta-infraccion')).toHaveCount(5, { timeout: 30_000 });
+    await expect
+      .poll(() => page.evaluate(async () => Boolean((await navigator.serviceWorker.getRegistration())?.active)), { timeout: 60_000, message: 'service worker activo' })
+      .toBe(true);
+
+    // Segunda visita, ya controlada por el worker: las lecturas del catálogo pasan por el dataGroup y quedan en su caché.
+    await page.reload({ waitUntil: 'load' });
+    await expect(page.getByTestId('tarjeta-infraccion')).toHaveCount(5, { timeout: 30_000 });
+    await expect
+      .poll(
+        () =>
+          page.evaluate(async () => {
+            const claves = await caches.keys();
+            const datos = claves.find((k) => k.includes('catalogos-publicos'));
+            const app = claves.find((k) => k.includes(':assets:app:cache'));
+            if (!datos || !app) return `sin cachés (datos: ${String(datos)}, app: ${String(app)})`;
+            const enDatos = (await (await caches.open(datos)).keys()).filter((r) => /\/rest\/v1\/infracciones/.test(r.url)).length;
+            const enApp = (await (await caches.open(app)).keys()).some((r) => /\/index\.html$/.test(r.url));
+            return enDatos > 0 && enApp ? 'listo' : `infracciones en caché: ${enDatos}; index.html en la app: ${String(enApp)}`;
+          }),
+        { timeout: 60_000, message: 'caché del dataGroup con infracciones e index.html en la caché de la app' },
+      )
+      .toBe('listo');
+
+    // Sin conexión: la navegación y el catálogo salen del service worker; ninguna respuesta del catálogo viene de la red.
+    const respuestasCatalogo: { url: string; sw: boolean; status: number }[] = [];
+    page.on('response', (r) => {
+      if (/\/rest\/v1\//.test(r.url())) respuestasCatalogo.push({ url: new URL(r.url()).pathname, sw: r.fromServiceWorker(), status: r.status() });
+    });
+    await context.setOffline(true);
+    try {
+      await page.reload({ waitUntil: 'load' });
+      await expect(page.getByTestId('pantalla-infracciones')).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByTestId('tarjeta-infraccion')).toHaveCount(5, { timeout: 30_000 });
+      await expect(page.getByTestId('catalogo-anio')).toContainText('Valores de');
+      const infracciones = respuestasCatalogo.filter((r) => /\/rest\/v1\/infracciones/.test(r.url));
+      expect(infracciones.length, 'lecturas de infracciones sin conexión').toBeGreaterThan(0);
+      for (const r of infracciones) expect(r, `${r.url} servida por el service worker`).toMatchObject({ sw: true, status: 200 });
+    } finally {
+      await context.setOffline(false);
+    }
+    // Sin red los recursos externos (fuentes) fallan con avisos de red, no con violaciones CSP.
+    expect(errores.filter((t) => CSP.test(t)), 'violaciones CSP en consola').toEqual([]);
+  });
+});

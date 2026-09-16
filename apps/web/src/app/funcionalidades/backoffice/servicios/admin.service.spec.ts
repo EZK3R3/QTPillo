@@ -1,101 +1,135 @@
 import { TestBed } from '@angular/core/testing';
 
 import { SupabaseService } from '../../../compartido/clientes/supabase.service';
+import { clienteSupabaseFalso, fallo, filas, type ResponderFalso } from '../admin/cliente-supabase.fixtures';
 import { AdminService } from './admin.service';
 
 /**
- * E9 — administración con el JWT del administrador: publicar un perfil de ejecución cambia solo el
- * `estado` de filas existentes (el borrador pasa a vigente y el vigente a retirado); nunca edita el
- * contenido del perfil vigente. Un UPDATE filtrado por la RLS (0 filas) no se da por aplicado.
+ * E5.1 y A-03 — los perfiles de ejecución se escriben SOLO por RPC: `crear_borrador_perfil` copia el
+ * vigente y `publicar_perfil` retira el vigente y publica el borrador en una transacción de la base.
+ * Catálogos y roles siguen siendo UPDATE con `select`: un UPDATE filtrado por la RLS (0 filas) no se
+ * da por aplicado. Ningún método toca `perfiles_ejecucion` ni `perfil_modelos` con update/insert (DA-17).
  */
-
-interface Escritura {
-  readonly esquema: string;
-  readonly tabla: string;
-  readonly cambios: Readonly<Record<string, unknown>>;
-  readonly filtros: [string, unknown][];
-  select: string | null;
+function montar(responder: ResponderFalso) {
+  const { supabase, consultas } = clienteSupabaseFalso(responder);
+  TestBed.configureTestingModule({ providers: [{ provide: SupabaseService, useValue: supabase }] });
+  return { servicio: TestBed.inject(AdminService), consultas };
 }
 
-type Responder = (escritura: Escritura, numero: number) => { data: unknown[] | null; error: unknown };
-
-function clienteEscrituras(responder: Responder) {
-  const escrituras: Escritura[] = [];
-  const tabla = (esquema: string) => (nombre: string) => ({
-    update: (cambios: Record<string, unknown>) => {
-      const escritura: Escritura = { esquema, tabla: nombre, cambios, filtros: [], select: null };
-      const constructor = {
-        eq: (columna: string, valor: unknown) => {
-          escritura.filtros.push([columna, valor]);
-          return constructor;
-        },
-        select: (columnas: string) => {
-          escritura.select = columnas;
-          escrituras.push(escritura);
-          return Promise.resolve(responder(escritura, escrituras.length));
-        },
-      };
-      return constructor;
-    },
-  });
-  return { cliente: { from: tabla('public'), schema: (esquema: string) => ({ from: tabla(esquema) }) }, escrituras };
-}
-
-function montar(responder: Responder) {
-  const { cliente, escrituras } = clienteEscrituras(responder);
-  TestBed.configureTestingModule({ providers: [{ provide: SupabaseService, useValue: { configurado: true, cliente } }] });
-  return { servicio: TestBed.inject(AdminService), escrituras };
-}
-
-const unaFila: Responder = (e) => ({ data: [{ id: e.filtros[0]?.[1] }], error: null });
+const unaFila: ResponderFalso = (c) => filas(c.operacion === 'rpc' ? 'id-nuevo' : [{ id: c.filtros[0]?.valor }]);
 
 describe('AdminService', () => {
-  it('publicar retira el vigente y pone vigente el borrador: solo cambia estado, nunca el contenido del perfil', async () => {
-    const { servicio, escrituras } = montar(unaFila);
-    await servicio.publicarPerfil('perfil-borrador', 'perfil-vigente');
-    expect(escrituras).toEqual([
-      { esquema: 'antifraude', tabla: 'perfiles_ejecucion', cambios: { estado: 'retirado' }, filtros: [['id', 'perfil-vigente']], select: 'id' },
-      { esquema: 'antifraude', tabla: 'perfiles_ejecucion', cambios: { estado: 'vigente' }, filtros: [['id', 'perfil-borrador']], select: 'id' },
-    ]);
-    for (const e of escrituras) expect(Object.keys(e.cambios)).toEqual(['estado']);
+  it('publicar es UNA llamada a antifraude.publicar_perfil y devuelve el id publicado', async () => {
+    const { servicio, consultas } = montar(unaFila);
+    await expect(servicio.publicarPerfil('perfil-borrador')).resolves.toBe('id-nuevo');
+    expect(consultas).toHaveLength(1);
+    expect(consultas[0]).toMatchObject({ esquema: 'antifraude', rpc: 'publicar_perfil', argumentos: { p_borrador_id: 'perfil-borrador' }, operacion: 'rpc' });
   });
 
-  it('sin perfil vigente publica el borrador en un solo paso', async () => {
-    const { servicio, escrituras } = montar(unaFila);
-    await servicio.publicarPerfil('perfil-borrador', null);
-    expect(escrituras.map((e) => [e.filtros[0]?.[1], e.cambios])).toEqual([['perfil-borrador', { estado: 'vigente' }]]);
+  it('crear borrador llama a crear_borrador_perfil omitiendo lo que se copia del vigente', async () => {
+    const { servicio, consultas } = montar(unaFila);
+    const id = await servicio.crearBorradorPerfil({ clave: 'perfil-2026-10-v1', pipelineId: null, pesosId: 'pesos-2', umbralesId: null, bandasId: null, notas: 'Pesos nuevos' });
+    expect(id).toBe('id-nuevo');
+    expect(consultas[0]).toMatchObject({
+      esquema: 'antifraude',
+      rpc: 'crear_borrador_perfil',
+      argumentos: { p_clave: 'perfil-2026-10-v1', p_configuracion_pesos_id: 'pesos-2', p_notas: 'Pesos nuevos' },
+    });
+    expect(Object.keys(consultas[0]?.argumentos as object)).not.toContain('p_regla_agregacion');
   });
 
-  it('si falla la publicación del borrador, el error indica que el vigente ya se retiró (paso «publicar»)', async () => {
-    const { servicio, escrituras } = montar((e, n) =>
-      n === 2 ? { data: null, error: { code: '23P01', message: 'conflicting key value violates exclusion constraint "perfiles_un_vigente"' } } : unaFila(e, n),
-    );
-    await expect(servicio.publicarPerfil('perfil-borrador', 'perfil-vigente')).rejects.toMatchObject({ paso: 'publicar', codigo: 'ADM-SOLAPE' });
-    expect(escrituras).toHaveLength(2);
+  it('traduce los errores de la RPC de publicación (no borrador, sin modelos, sin permiso, inexistente)', async () => {
+    const casos: [unknown, string][] = [
+      [{ code: 'P0001', message: 'perfil_no_borrador: el perfil x esta en vigente; solo se publica un borrador' }, 'ADM-TRANSICION'],
+      [{ code: 'P0001', message: 'perfil_sin_modelos: el perfil x es vigente sin modelo declarado para ocr_placa' }, 'ADM-DATOS'],
+      [{ code: '42501', message: 'publicar_perfil_no_autorizado: solo un administrador publica perfiles de ejecucion' }, 'ADM-ROL'],
+      [{ code: 'P0002', message: 'perfil_inexistente: x' }, 'ADM-SIN-FILA'],
+    ];
+    for (const [error, codigo] of casos) {
+      TestBed.resetTestingModule();
+      const { servicio } = montar(() => fallo(error));
+      await expect(servicio.publicarPerfil('x')).rejects.toMatchObject({ codigo });
+    }
   });
 
-  it('si falla el retiro del vigente no se intenta publicar (paso «retirar»)', async () => {
-    const { servicio, escrituras } = montar(() => ({ data: null, error: { code: 'P0001', message: 'perfil_transicion_no_permitida: vigente -> retirado' } }));
-    await expect(servicio.publicarPerfil('perfil-borrador', 'perfil-vigente')).rejects.toMatchObject({ paso: 'retirar', codigo: 'ADM-TRANSICION' });
-    expect(escrituras).toHaveLength(1);
+  it('una RPC que responde sin dato no se da por aplicada', async () => {
+    const { servicio } = montar(() => filas(null));
+    await expect(servicio.publicarPerfil('x')).rejects.toMatchObject({ codigo: 'ADM-DESC' });
   });
 
   it('un UPDATE que la RLS filtra (0 filas, sin error) no se da por aplicado: ADM-SIN-FILA', async () => {
-    const { servicio } = montar(() => ({ data: [], error: null }));
+    const { servicio } = montar(() => filas([]));
     await expect(servicio.cambiarRol('perfil-otro', 'validador')).rejects.toMatchObject({ codigo: 'ADM-SIN-FILA' });
   });
 
   it('rol y catálogos escriben solo el campo editado de la fila indicada', async () => {
-    const { servicio, escrituras } = montar(unaFila);
+    const { servicio, consultas } = montar(unaFila);
     await servicio.cambiarRol('perfil-otro', 'validador');
     await servicio.actualizarInfraccion('C.02', { verificado: true });
     await servicio.actualizarLiteral('C.24', 'e', false);
     await servicio.actualizarRegla('regla-1', true);
-    expect(escrituras).toEqual([
-      { esquema: 'public', tabla: 'perfiles', cambios: { rol: 'validador' }, filtros: [['id', 'perfil-otro']], select: 'id' },
-      { esquema: 'public', tabla: 'infracciones', cambios: { verificado: true }, filtros: [['codigo', 'C.02']], select: 'codigo' },
-      { esquema: 'public', tabla: 'infraccion_literales', cambios: { verificado: false }, filtros: [['codigo_infraccion', 'C.24'], ['literal', 'e']], select: 'literal' },
-      { esquema: 'public', tabla: 'reglas_pico_placa', cambios: { verificado: true }, filtros: [['id', 'regla-1']], select: 'id' },
+    expect(consultas.map((c) => [c.esquema, c.tabla, c.operacion, c.cambios, c.filtros.map((f) => [f.columna, f.valor]), c.columnas])).toEqual([
+      ['public', 'perfiles', 'update', { rol: 'validador' }, [['id', 'perfil-otro']], 'id'],
+      ['public', 'infracciones', 'update', { verificado: true }, [['codigo', 'C.02']], 'codigo'],
+      ['public', 'infraccion_literales', 'update', { verificado: false }, [['codigo_infraccion', 'C.24'], ['literal', 'e']], 'literal'],
+      ['public', 'reglas_pico_placa', 'update', { verificado: true }, [['id', 'regla-1']], 'id'],
     ]);
+  });
+
+  it('las lecturas piden solo las columnas que pinta la pantalla y mapean reglas y perfiles', async () => {
+    const { servicio, consultas } = montar((c) => {
+      if (c.tabla === 'reglas_pico_placa') {
+        return filas([
+          {
+            id: 'r1',
+            ciudad_id: 'MDE',
+            tipo_vehiculo: 'particular',
+            dia_semana: 1,
+            posicion_digito: 'ultimo',
+            digitos: [1, 2],
+            hora_inicio: '05:00:00',
+            hora_fin: '20:00:00',
+            vigente_desde: '2026-01-01',
+            vigente_hasta: null,
+            verificado: true,
+            ciudades: { nombre: 'Medellín' },
+          },
+        ]);
+      }
+      if (c.tabla === 'perfiles_ejecucion') {
+        return filas([
+          {
+            id: 'p1',
+            clave: 'perfil-2026-09-v1',
+            estado: 'vigente',
+            vigencia: '["2026-09-08 00:00:00+00",)',
+            calibracion_id: null,
+            aprobado_en: null,
+            aprobacion_origen: 'migracion',
+            notas: null,
+            creado_en: '2026-09-08T00:00:00Z',
+            configuracion_pipeline_id: 'c1',
+            configuracion_pesos_id: 'c2',
+            configuracion_umbrales_id: 'c3',
+            configuracion_bandas_id: 'c4',
+          },
+        ]);
+      }
+      return filas([]);
+    });
+    expect(await servicio.infracciones()).toEqual([]);
+    expect(await servicio.literales()).toEqual([]);
+    expect(await servicio.perfilesUsuario()).toEqual([]);
+    const [regla] = await servicio.reglas();
+    expect(regla).toMatchObject({ id: 'r1', ciudad: 'Medellín', tipoVehiculo: 'particular', digitos: [1, 2], vigenteHasta: null });
+    const [perfil] = await servicio.perfilesEjecucion();
+    expect(perfil).toMatchObject({ id: 'p1', calibrado: false, pipelineId: 'c1', pesosId: 'c2', umbralesId: 'c3', bandasId: 'c4' });
+    expect(consultas.every((c) => c.operacion === 'select')).toBe(true);
+    expect(consultas.find((c) => c.tabla === 'perfiles_ejecucion')).toMatchObject({ esquema: 'antifraude', ordenes: [{ columna: 'creado_en', ascendente: false }] });
+  });
+
+  it('un fallo de lectura llega como ErrorAdmin traducido', async () => {
+    const { servicio } = montar(() => fallo({ message: 'Failed to fetch' }));
+    await expect(servicio.infracciones()).rejects.toMatchObject({ codigo: 'ADM-RED' });
   });
 });

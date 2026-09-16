@@ -5,13 +5,14 @@
  *
  * Uso: node scripts/servir-dist.mjs [--puerto 4321]
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { cabecerasHosting } from './cabeceras-hosting.mjs';
+import { ORIGENES_CAPTCHA, leerEnv, valorEntorno } from './generar-environment.mjs';
 
 const RAIZ_WEB = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const DIST = join(RAIZ_WEB, 'dist', 'web', 'browser');
@@ -30,18 +31,6 @@ const TIPOS = {
   '.txt': 'text/plain; charset=utf-8',
 };
 
-function leerEnv(ruta) {
-  if (!existsSync(ruta)) return {};
-  const valores = {};
-  for (const linea of readFileSync(ruta, 'utf8').split(/\r?\n/)) {
-    const limpia = linea.trim();
-    const igual = limpia.indexOf('=');
-    if (!limpia || limpia.startsWith('#') || igual < 1) continue;
-    valores[limpia.slice(0, igual).trim()] = limpia.slice(igual + 1).trim().replace(/^['"]|['"]$/g, '');
-  }
-  return valores;
-}
-
 const argumentos = process.argv.slice(2);
 const indicePuerto = argumentos.indexOf('--puerto');
 const puerto = Number(indicePuerto >= 0 ? argumentos[indicePuerto + 1] : 4321);
@@ -51,8 +40,11 @@ if (!existsSync(INDICE)) {
   process.exit(1);
 }
 
-const env = { ...leerEnv(join(RAIZ_WEB, '.env')), ...process.env };
-const cabeceras = cabecerasHosting({ supabaseUrl: env.PUBLIC_SUPABASE_URL, apiUrl: env.PUBLIC_API_URL });
+// Misma precedencia que generar-environment.mjs: el proceso manda sobre apps/web/.env.
+const fuentes = { archivo: leerEnv(join(RAIZ_WEB, '.env')), proceso: process.env };
+const variable = (clave) => valorEntorno(clave, fuentes);
+const captchaOrigenes = variable('PUBLIC_CAPTCHA_SITE_KEY') ? ORIGENES_CAPTCHA[variable('PUBLIC_CAPTCHA_PROVEEDOR')] ?? [] : [];
+const cabeceras = cabecerasHosting({ supabaseUrl: variable('PUBLIC_SUPABASE_URL'), apiUrl: variable('PUBLIC_API_URL'), captchaOrigenes });
 
 async function resolverArchivo(rutaUrl) {
   const candidato = resolve(DIST, `.${rutaUrl}`);

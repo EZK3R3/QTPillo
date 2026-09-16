@@ -4,15 +4,16 @@ import { SesionService } from '../../../compartido/clientes/sesion.service';
 import {
   PUERTO_INGESTA,
   clasificarErrorIngesta,
+  esperaTrasLimite,
   type ErrorIngesta,
+  type PersistirEntrada,
   type ResultadoIngesta,
 } from '../ingesta/puerto-ingesta';
-import { ALMACEN_COLA, type EntradaCola } from './almacen-cola';
-import { CODIGO_OTRA_SESION, esPurgable } from './retencion-cola';
+import { ALMACEN_COLA, nombresObjetoDe, type EntradaCola } from './almacen-cola';
+import { CODIGO_OTRA_SESION, NOMBRE_CERROJO, purgarVencidasEn, type EjecutorExclusivo } from './retencion-cola';
 import { SubidaEvidenciasService } from './subida-evidencias.service';
 
-/** Ejecuta `tarea` solo si nadie más (esta u otra pestaña) la está ejecutando. Devuelve si corrió. */
-export type EjecutorExclusivo = (nombre: string, tarea: () => Promise<void>) => Promise<boolean>;
+export { CODIGO_OTRA_SESION, NOMBRE_CERROJO, type EjecutorExclusivo } from './retencion-cola';
 
 let ocupadoSinLocks = false;
 
@@ -53,16 +54,18 @@ export const FABRICA_CANAL_COLA = new InjectionToken<(() => CanalCola) | null>('
 });
 export const RELOJ_COLA = new InjectionToken<() => number>('RelojCola', { providedIn: 'root', factory: () => () => Date.now() });
 
-export { CODIGO_OTRA_SESION } from './retencion-cola';
 export const MENSAJE_OTRA_SESION = 'Esta captura pertenece a otra sesión';
-/** Cerrojo compartido por envíos, descartes y purga (esta pestaña y las demás). */
-export const NOMBRE_CERROJO = 'qtpillo-cola-envios';
 const ESPERA_BASE_MS = 2_000;
 const ESPERA_MAX_MS = 5 * 60_000;
 
 /** Backoff exponencial acotado: 2 s, 4 s, 8 s… hasta 5 min. */
 export function calcularEspera(intentos: number): number {
   return Math.min(ESPERA_MAX_MS, ESPERA_BASE_MS * 2 ** Math.max(0, intentos - 1));
+}
+
+/** Pendiente por `limite` (DA-08): espera fija hasta `proximo_intento_en`; ningún disparador la adelanta. */
+export function esperaPorLimite(entrada: EntradaCola): boolean {
+  return entrada.estado === 'pendiente' && entrada.ultimo_tipo === 'limite';
 }
 
 export interface ResumenProceso {
@@ -73,7 +76,7 @@ export interface ResumenProceso {
 }
 
 export interface OpcionesProceso {
-  /** Ignora el backoff (p. ej. el navegador acaba de recuperar la conexión). */
+  /** Ignora el backoff (p. ej. el navegador acaba de recuperar la conexión). No adelanta una espera por `limite`. */
   readonly ignorarEspera?: boolean;
 }
 
@@ -89,6 +92,8 @@ export type ResultadoDescarte = 'descartada' | 'inexistente' | 'ocupada';
  * Nunca hay dos `procesar()` a la vez: se serializan en la instancia y se excluyen entre pestañas
  * con Web Locks. Una entrada de otra sesión se marca, no se descarta sola: la persona puede
  * descartarla del dispositivo y, bloqueada más de `PLAZO_RETENCION_DISPOSITIVO_DIAS`, se purga al iniciar.
+ * Un rechazo por `limite` (DA-08) deja la entrada `pendiente` hasta `esperaTrasLimite` sin backoff
+ * exponencial y sin que `online`, `focus` ni «Reintentar» la adelanten; la cola sigue con las demás.
  */
 @Injectable()
 export class ColaOfflineService {
@@ -105,6 +110,8 @@ export class ColaOfflineService {
   readonly entradas = this._entradas.asReadonly();
   readonly pendientes = computed(() => this._entradas().length);
   readonly conError = computed(() => this._entradas().filter((e) => e.estado === 'error'));
+  /** Entradas que esperan por `limite` (pendientes, con hora fija de reintento). */
+  readonly enEsperaPorLimite = computed(() => this._entradas().filter(esperaPorLimite));
   readonly procesando = signal(false);
   /** Último lote confirmado por la base (para refrescar listas). */
   readonly ultimoEnvio = signal<readonly ResultadoIngesta[]>([]);
@@ -179,28 +186,20 @@ export class ColaOfflineService {
    * vigentes de la sesión actual. Si otra ejecución tiene el cerrojo, se intenta en el próximo inicio.
    */
   async purgarVencidas(): Promise<number> {
-    const cuenta = { n: 0 };
-    await this.ejecutor(NOMBRE_CERROJO, async () => {
-      const uid = this.sesion.uid();
-      const ahora = this.ahora();
-      for (const entrada of await this.almacen.listar()) {
-        if (!esPurgable(entrada, uid, ahora)) continue;
-        await this.almacen.borrar(entrada.reporte_id);
-        cuenta.n++;
-      }
-    });
-    if (cuenta.n) {
-      this.purgadas.update((n) => n + cuenta.n);
+    const n = await purgarVencidasEn(this.almacen, this.sesion.uid(), this.ahora(), this.ejecutor);
+    if (n) {
+      this.purgadas.update((total) => total + n);
       await this.refrescar();
       this.avisar();
     }
-    return cuenta.n;
+    return n;
   }
 
-  /** Guarda el reporte en el dispositivo. No toca la red. */
+  /** Guarda el reporte en el dispositivo con el nombre estable de cada foto (DA-20). No toca la red. */
   async encolar(nueva: EntradaNueva): Promise<void> {
     await this.almacen.guardar({
       ...nueva,
+      nombres_objeto: nombresObjetoDe(nueva.payload),
       estado: 'pendiente',
       intentos: 0,
       ultimo_codigo: null,
@@ -301,7 +300,9 @@ export class ColaOfflineService {
         entrada = { ...entrada, estado: 'pendiente', ultimo_codigo: null, ultimo_mensaje: null, proximo_intento_en: 0 };
       }
       if (entrada.estado === 'error') continue;
-      if (!opciones.ignorarEspera && entrada.proximo_intento_en > this.ahora()) continue;
+      // La espera por `limite` la fijó el servidor: ni `online` ni «Reintentar» la adelantan.
+      const enEspera = entrada.proximo_intento_en > this.ahora();
+      if (enEspera && (esperaPorLimite(entrada) || !opciones.ignorarEspera)) continue;
 
       const error = await this.enviar(entrada, enviados);
       if (error) {
@@ -311,35 +312,51 @@ export class ColaOfflineService {
     }
   }
 
+  /**
+   * Envía una entrada. Cada avance (foto subida, recibo, nombre nuevo) vuelve por `persistir` y queda en el
+   * dispositivo ANTES del siguiente paso de red; el estado de error se escribe sobre ese último avance.
+   */
   private async enviar(entrada: EntradaCola, enviados: ResultadoIngesta[]): Promise<ErrorIngesta | null> {
     let actual: EntradaCola = { ...entrada, estado: 'enviando' };
     await this.almacen.guardar(actual);
+    const persistir: PersistirEntrada = async (avance) => {
+      actual = { ...avance, estado: 'enviando' };
+      await this.almacen.guardar(actual);
+    };
     try {
-      for (let i = 0; i < actual.blobs.length; i++) {
-        const b = actual.blobs[i];
-        if (!b || b.subido) continue;
-        await this.subidor.subir(b.ruta_storage, b.blob, b.mime);
-        actual = { ...actual, blobs: actual.blobs.map((x, j) => (j === i ? { ...x, subido: true } : x)) };
-        await this.almacen.guardar(actual);
-      }
-      const resultado = await this.ingesta.ingerir(actual.payload);
+      const resultado = this.ingesta.enviar ? await this.ingesta.enviar(actual, persistir) : await this.subirEIngerir(actual, persistir);
       await this.almacen.borrar(actual.reporte_id);
       enviados.push(resultado);
       return null;
     } catch (e) {
       const error = clasificarErrorIngesta(e);
       const intentos = actual.intentos + 1;
+      const ahora = this.ahora();
+      const limite = error.tipo === 'limite';
       await this.almacen.guardar({
         ...actual,
-        estado: error.reintentable ? 'pendiente' : 'error',
+        estado: error.reintentable || limite ? 'pendiente' : 'error',
         intentos,
         ultimo_codigo: error.codigo,
         ultimo_tipo: error.tipo,
         ultimo_mensaje: error.mensajeHumano,
-        proximo_intento_en: this.ahora() + calcularEspera(intentos),
+        proximo_intento_en: ahora + (limite ? esperaTrasLimite(error, ahora) : calcularEspera(intentos)),
       });
       return error;
     }
+  }
+
+  /** Camino sin transporte propio (`rpc`): sube directo a Storage cada original que falte y después ingiere el payload. */
+  private async subirEIngerir(entrada: EntradaCola, persistir: PersistirEntrada): Promise<ResultadoIngesta> {
+    let actual = entrada;
+    for (let i = 0; i < actual.blobs.length; i++) {
+      const b = actual.blobs[i];
+      if (!b || b.subido) continue;
+      await this.subidor.subir(b.ruta_storage, b.blob, b.mime);
+      actual = { ...actual, blobs: actual.blobs.map((x, j) => (j === i ? { ...x, subido: true } : x)) };
+      await persistir(actual);
+    }
+    return this.ingesta.ingerir(actual.payload);
   }
 
   private programarReintento(): void {

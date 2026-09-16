@@ -1,10 +1,13 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideChevronRight } from '@ng-icons/lucide';
+import { lucideChevronRight, lucideUserRound } from '@ng-icons/lucide';
 
+import { CaptchaComponent, pedidorCaptcha } from '../../compartido/captcha/captcha.component';
+import { traducirErrorCaptcha } from '../../compartido/captcha/captcha.logica';
 import { RealtimeService, type Suscripcion } from '../../compartido/clientes/realtime.service';
 import { SesionService } from '../../compartido/clientes/sesion.service';
+import { AvisoComponent } from '../../compartido/ui/aviso.component';
 import { BotonComponent } from '../../compartido/ui/boton.component';
 import { EsqueletoComponent } from '../../compartido/ui/esqueleto.component';
 import { EstadoVacioComponent } from '../../compartido/ui/estado-vacio.component';
@@ -12,26 +15,35 @@ import { StateBadgeComponent } from '../../compartido/ui/state-badge.component';
 import { ColaPendientesComponent } from '../captura/cola-pendientes.component';
 import { formatearFechaHora } from '../captura/formato';
 import { ColaOfflineService } from '../captura/servicios/cola-offline.service';
+import { MENSAJE_CORREO_CONFIRMADO } from '../cuenta/cuenta.logica';
+import { alTransitarCuenta } from '../cuenta/transicion-cuenta';
 import { ErrorLectura, ReportesService, type FilaMisReportes } from './reportes.service';
 import { VincularCorreoComponent } from './vincular-correo.component';
 
 const REFRESCO_MIN_MS = 5_000;
 
-/** `/mis-reportes`: lista propia desde `v_mis_reportes` (solo el estado ciudadano), en vivo o por sondeo. */
+/**
+ * `/mis-reportes`: lista propia desde `v_mis_reportes` (solo el estado ciudadano), en vivo o por sondeo.
+ * Sin sesión persistida y con el CAPTCHA activo (DA-19) pide el token `anonimo` antes de crear la sesión.
+ * `qx-vincular-correo` solo existe mientras la sesión es anónima: al confirmar el correo desaparece con ella y es esta
+ * pantalla la que, por la transición de la sesión (`alTransitarCuenta`), muestra «Correo confirmado».
+ */
 @Component({
   selector: 'qx-mis-reportes',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     RouterLink,
     NgIcon,
+    AvisoComponent,
     BotonComponent,
+    CaptchaComponent,
     EsqueletoComponent,
     EstadoVacioComponent,
     StateBadgeComponent,
     ColaPendientesComponent,
     VincularCorreoComponent,
   ],
-  viewProviders: [provideIcons({ lucideChevronRight })],
+  viewProviders: [provideIcons({ lucideChevronRight, lucideUserRound })],
   template: `
     <section class="qx-container-narrow" data-testid="pantalla-mis-reportes">
       <header class="cabeza">
@@ -39,8 +51,12 @@ const REFRESCO_MIN_MS = 5_000;
         <span class="modo" data-testid="modo-actualizacion" [attr.data-modo]="modo()">
           <span class="punto" aria-hidden="true"></span>{{ textoModo() }}
         </span>
+        <a routerLink="/mi-cuenta" class="cuenta" data-testid="nav-mi-cuenta">
+          <ng-icon name="lucideUserRound" size="20" strokeWidth="1.5" aria-hidden="true" />Mi cuenta
+        </a>
       </header>
       <qx-cola-pendientes />
+      <qx-captcha />
 
       @switch (estado()) {
         @case ('cargando') {
@@ -80,6 +96,8 @@ const REFRESCO_MIN_MS = 5_000;
 
       @if (sesion.esAnonimo() && sesion.tieneSesion()) {
         <qx-vincular-correo />
+      } @else if (correoConfirmado()) {
+        <qx-aviso class="aviso-confirmado" tono="success" testid="aviso-correo-confirmado">{{ mensajeConfirmado }}</qx-aviso>
       }
     </section>
   `,
@@ -89,6 +107,7 @@ const REFRESCO_MIN_MS = 5_000;
     h1 { margin: 0; }
     .modo { display: inline-flex; align-items: center; gap: 6px; font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
     .punto { width: 8px; height: 8px; border-radius: 50%; background: var(--qx-neutral-fill); }
+    .cuenta { display: inline-flex; align-items: center; gap: var(--qx-space-1); min-height: var(--qx-tap-min); font-weight: var(--qx-weight-bold); text-decoration: none; }
     [data-modo='realtime'] .punto { background: var(--qx-success-fill); box-shadow: 0 0 0 3px var(--qx-success-bg); }
     .lista { display: flex; flex-direction: column; gap: var(--qx-space-2); margin: 0; padding: 0; list-style: none; }
     .item { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: var(--qx-space-1) var(--qx-space-3); min-height: 64px; padding: var(--qx-space-3) var(--qx-space-4); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius); background: var(--qx-bg); color: var(--qx-text-body); text-decoration: none; transition: border-color 150ms, box-shadow 150ms; }
@@ -100,6 +119,7 @@ const REFRESCO_MIN_MS = 5_000;
     .cta { display: inline-flex; align-items: center; min-height: var(--qx-tap-min); padding: 0 var(--qx-space-5); border-radius: var(--qx-radius); background: var(--qx-btn-bg); color: var(--qx-btn-fg); font-weight: var(--qx-weight-bold); text-decoration: none; }
     .error-accion { display: flex; flex-direction: column; align-items: center; gap: var(--qx-space-2); }
     .codigo { font-family: var(--qx-font-mono); font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
+    .aviso-confirmado { margin-top: var(--qx-space-6); }
   `,
 })
 export class MisReportesComponent {
@@ -108,10 +128,14 @@ export class MisReportesComponent {
   private readonly realtime = inject(RealtimeService);
   private readonly cola = inject(ColaOfflineService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly captcha = viewChild(CaptchaComponent);
+  private readonly pedirToken = pedidorCaptcha(() => this.captcha());
 
   protected readonly estado = signal<'cargando' | 'listo' | 'error'>('cargando');
   protected readonly filas = signal<readonly FilaMisReportes[]>([]);
   protected readonly codigo = signal('');
+  protected readonly correoConfirmado = signal(false);
+  protected readonly mensajeConfirmado = MENSAJE_CORREO_CONFIRMADO;
   private readonly suscripcion = signal<Suscripcion | null>(null);
   private ultimoRefresco = 0;
 
@@ -132,6 +156,9 @@ export class MisReportesComponent {
   constructor() {
     this.cola.iniciar();
     void this.cargar();
+    alTransitarCuenta(this.sesion, (transicion) => {
+      if (transicion === 'correo_confirmado') this.correoConfirmado.set(true);
+    });
 
     // Un envío confirmado por la cola aparece sin esperar a Realtime ni al sondeo.
     effect(() => {
@@ -154,9 +181,11 @@ export class MisReportesComponent {
     this.estado.set('cargando');
     let uid: string;
     try {
-      uid = await this.sesion.asegurarSesion();
-    } catch {
-      this.codigo.set('SES-INI');
+      await this.sesion.listo();
+      const token = await this.pedirToken('anonimo', { tieneSesion: this.sesion.tieneSesion() });
+      uid = await this.sesion.asegurarSesion(token);
+    } catch (e) {
+      this.codigo.set(traducirErrorCaptcha(e)?.codigo ?? 'SES-INI');
       this.estado.set('error');
       return;
     }

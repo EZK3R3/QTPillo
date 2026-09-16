@@ -24,11 +24,11 @@ import { formatearNumero } from './formato-es-co';
 export interface MapaForense {
   readonly id: string;
   readonly etiqueta: string;
-  /** `blob:` descargado con el JWT del validador desde `evidencias-derivadas`. */
-  readonly url: string;
+  /** `blob:` descargado con el JWT del validador desde `evidencias-derivadas`; `null` hasta que se pide (N-04). */
+  readonly url: string | null;
 }
 
-/** Una evidencia tal como la pinta el visor. Nunca incluye el original. */
+/** Una evidencia tal como la pinta el visor. Nunca incluye el original: ese llega aparte, por la API y con motivo. */
 export interface VistaEvidencia {
   /** id de la evidencia original (la que referencian el score card y los vehículos). */
   readonly id: string;
@@ -36,6 +36,9 @@ export interface VistaEvidencia {
   readonly redactadaUrl: string | null;
   readonly miniaturaUrl: string | null;
   readonly mapas: readonly MapaForense[];
+  /** El mapa forense se está descargando (tras registrar el acceso). */
+  readonly mapaCargando: boolean;
+  readonly mapaError: string | null;
   readonly cajas: readonly CajaOverlay[];
   readonly cargando: boolean;
   readonly error: string | null;
@@ -46,10 +49,11 @@ type Pestana = 'redactada' | 'original' | 'mapa';
 const PASO_DESPLAZAMIENTO = 40;
 
 /**
- * `EvidenceViewer` (§9.2): redactada por defecto; «original» visible pero deshabilitada (solo la API
- * de custodia la sirve tras registrar el acceso); «mapa forense» solo si existe. Zoom y desplazamiento
- * con botones, rueda, arrastre y teclado; overlays en `<canvas>` desde las cajas normalizadas,
- * redibujados al redimensionar. La imagen se muestra sin filtros ni recortes.
+ * `EvidenceViewer` (§9.2): redactada por defecto; «original» solo para administración con motivo por la API de
+ * custodia (deshabilitada para el resto); «mapa forense» solo si existe y se descarga la primera vez que se abre
+ * (N-04: cada acceso queda en la cadena, así que no se pide hasta que alguien lo mira). Zoom y desplazamiento con
+ * botones, rueda, arrastre y teclado; overlays en `<canvas>` desde las cajas normalizadas, redibujados al
+ * redimensionar. La imagen se muestra sin filtros ni recortes.
  */
 @Component({
   selector: 'qx-evidence-viewer',
@@ -66,7 +70,7 @@ const PASO_DESPLAZAMIENTO = 40;
         aria-controls="ev-panel"
         [attr.aria-selected]="pestana() === 'redactada'"
         [attr.tabindex]="pestana() === 'redactada' ? 0 : -1"
-        (click)="pestana.set('redactada')"
+        (click)="seleccionarPestana('redactada')"
         (keydown)="navegarPestanas($event)"
         data-testid="tab-redactada"
       >
@@ -76,10 +80,12 @@ const PASO_DESPLAZAMIENTO = 40;
         type="button"
         role="tab"
         id="ev-tab-original"
-        aria-selected="false"
-        aria-disabled="true"
-        tabindex="-1"
+        aria-controls="ev-panel"
+        [attr.aria-selected]="pestana() === 'original'"
+        [attr.aria-disabled]="originalDisponible() ? null : 'true'"
+        [attr.tabindex]="originalDisponible() && pestana() === 'original' ? 0 : -1"
         aria-describedby="ev-aviso-original"
+        (click)="seleccionarPestana('original')"
         (keydown)="navegarPestanas($event)"
         data-testid="tab-original"
       >
@@ -93,7 +99,7 @@ const PASO_DESPLAZAMIENTO = 40;
           aria-controls="ev-panel"
           [attr.aria-selected]="pestana() === 'mapa'"
           [attr.tabindex]="pestana() === 'mapa' ? 0 : -1"
-          (click)="pestana.set('mapa')"
+          (click)="seleccionarPestana('mapa')"
           (keydown)="navegarPestanas($event)"
           data-testid="tab-mapa"
         >
@@ -102,7 +108,11 @@ const PASO_DESPLAZAMIENTO = 40;
       }
     </div>
     <qx-aviso id="ev-aviso-original" tono="info" testid="aviso-original">
-      Ver el original requiere la API de custodia: el acceso queda registrado en la cadena.
+      @if (originalDisponible()) {
+        El original contiene datos personales: se abre por la API de custodia con un motivo y el acceso queda registrado en la cadena con tu identidad.
+      } @else {
+        Ver el original requiere la API de custodia y es solo administración con motivo: el acceso queda registrado en la cadena.
+      }
     </qx-aviso>
 
     <div class="herramientas">
@@ -139,16 +149,30 @@ const PASO_DESPLAZAMIENTO = 40;
       }
     </div>
 
-    <div id="ev-panel" class="panel" role="tabpanel" [attr.aria-labelledby]="pestana() === 'mapa' ? 'ev-tab-mapa' : 'ev-tab-redactada'">
+    <div id="ev-panel" class="panel" role="tabpanel" [attr.aria-labelledby]="'ev-tab-' + pestana()">
       @if (actual(); as ev) {
-        @if (ev.cargando) {
+        @if (pestana() === 'original' && originalCargando()) {
+          <div data-testid="original-cargando"><qx-esqueleto [lineas]="1" alto="320px" /></div>
+        } @else if (pestana() === 'original' && !originalUrl()) {
+          @if (originalError(); as error) {
+            <qx-aviso tono="danger" titulo="No se abrió el original" testid="original-error">
+              {{ error }}
+              <button type="button" class="enlace" (click)="pedirOriginal()" data-testid="btn-reintentar-original">Volver a pedirlo</button>
+            </qx-aviso>
+          } @else {
+            <p class="ayuda" data-testid="original-sin-abrir">
+              El original se abre con un motivo y queda registrado en la cadena.
+              <button type="button" class="enlace" (click)="pedirOriginal()" data-testid="btn-pedir-original">Elegir motivo</button>
+            </p>
+          }
+        } @else if (pestana() !== 'original' && ev.cargando) {
           <qx-esqueleto [lineas]="1" alto="320px" />
-        } @else if (ev.redactadaUrl) {
+        } @else if (imagenActual(); as src) {
           <div
             class="visor"
             tabindex="0"
             role="group"
-            [attr.aria-label]="'Evidencia ' + ev.orden + ' redactada'"
+            [attr.aria-label]="'Evidencia ' + ev.orden + (pestana() === 'original' ? ' original' : ' redactada')"
             aria-describedby="ev-ayuda-teclado"
             [class.arrastrable]="zoom() > 1"
             (wheel)="alRueda($event)"
@@ -162,18 +186,36 @@ const PASO_DESPLAZAMIENTO = 40;
             <div class="lienzo" [style.transform]="transformacion()">
               <img
                 #imagen
-                [src]="ev.redactadaUrl"
-                [alt]="'Evidencia ' + ev.orden + ', versión redactada'"
+                [src]="src"
+                [alt]="'Evidencia ' + ev.orden + (pestana() === 'original' ? ', original con datos personales' : ', versión redactada')"
                 draggable="false"
                 (load)="dibujar()"
-                data-testid="imagen-redactada"
+                [attr.data-testid]="pestana() === 'original' ? 'imagen-original' : 'imagen-redactada'"
               />
-              @if (pestana() === 'mapa' && mapaActual(); as mapa) {
-                <img class="mapa" [src]="mapa.url" alt="" [style.opacity]="opacidadMapa() / 100" draggable="false" />
+              @if (pestana() === 'mapa' && mapaActual()?.url; as mapaUrl) {
+                <img class="mapa" [src]="mapaUrl" alt="" [style.opacity]="opacidadMapa() / 100" draggable="false" data-testid="imagen-mapa" />
               }
               <canvas #lienzo class="overlay" aria-hidden="true"></canvas>
             </div>
           </div>
+          @if (pestana() === 'original') {
+            <qx-aviso tono="warning" titulo="Original abierto con motivo" testid="aviso-original-abierto">
+              @if (originalMotivo(); as motivo) {
+                Motivo: {{ motivo }}.
+              }
+              Contiene datos personales; se cierra solo al vencer la URL temporal y al cambiar de pestaña o de evidencia. No se guarda en el dispositivo.
+            </qx-aviso>
+          }
+          @if (pestana() === 'mapa') {
+            @if (ev.mapaCargando && !mapaActual()?.url) {
+              <p class="ayuda" role="status" data-testid="mapa-cargando">Cargando el mapa forense: el acceso queda registrado en la cadena.</p>
+            } @else if (ev.mapaError) {
+              <qx-aviso tono="danger" testid="mapa-error">
+                {{ ev.mapaError }}
+                <button type="button" class="enlace" (click)="solicitarMapa(true)" data-testid="btn-reintentar-mapa">Reintentar</button>
+              </qx-aviso>
+            }
+          }
           <p id="ev-ayuda-teclado" class="ayuda">
             + y − para zoom, 0 para restablecer, flechas para desplazar, [ y ] para recorrer detecciones, O para mostrarlas u ocultarlas.
           </p>
@@ -245,6 +287,7 @@ const PASO_DESPLAZAMIENTO = 40;
     .lienzo .mapa { position: absolute; inset: 0; width: 100%; height: 100%; mix-blend-mode: normal; }
     .overlay { position: absolute; inset: 0; pointer-events: none; }
     .ayuda { margin: 0; font-size: var(--qx-size-xs); color: var(--qx-text-muted); }
+    .enlace { margin-left: var(--qx-space-1); border: 0; background: none; color: var(--qx-text-link); text-decoration: underline; cursor: pointer; font-size: inherit; }
     .leyenda, .miniaturas { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--qx-space-1); }
     .leyenda button { min-height: 32px; display: inline-flex; align-items: center; gap: 6px; padding: 0 var(--qx-space-2); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius-sm); background: var(--qx-bg); color: var(--qx-text-body); cursor: pointer; font-size: var(--qx-size-xs); }
     .leyenda button[aria-pressed='true'] { border-color: var(--qx-text); font-weight: var(--qx-weight-bold); }
@@ -261,7 +304,22 @@ export class EvidenceViewerComponent {
   readonly evidencias = input.required<readonly VistaEvidencia[]>();
   readonly determinanteId = input<string | null>(null);
   readonly seleccionadaId = input<string | null>(null);
+  /** true solo para administración con la API de custodia configurada (DA-06). */
+  readonly originalDisponible = input(false);
+  /** `blob:` del original abierto para la evidencia actual; `null` si no hay ninguno abierto. */
+  readonly originalUrl = input<string | null>(null);
+  readonly originalCargando = input(false);
+  readonly originalError = input<string | null>(null);
+  /** Etiqueta del motivo con el que se abrió el original (para el aviso). */
+  readonly originalMotivo = input<string | null>(null);
+
   readonly seleccionCambio = output<string>();
+  /** Primera vez que se activa la pestaña «mapa» de una evidencia (id de la original): el dueño descarga el mapa (N-04). */
+  readonly mapaSolicitado = output<string>();
+  /** La persona administradora pidió el original de la evidencia (id): el dueño abre el diálogo de motivo. */
+  readonly originalSolicitado = output<string>();
+  /** Se salió de la pestaña «original» o cambió la evidencia: el dueño revoca el `blob:`. */
+  readonly originalCerrado = output<void>();
 
   protected readonly fmt = formatearNumero;
   protected readonly pestana = signal<Pestana>('redactada');
@@ -282,6 +340,10 @@ export class EvidenceViewerComponent {
     const mapas = this.actual()?.mapas ?? [];
     return mapas.find((m) => m.id === this.mapaId()) ?? mapas.at(0) ?? null;
   });
+  /** Imagen de fondo del visor: el original abierto en su pestaña; la redactada en las demás. */
+  protected readonly imagenActual = computed<string | null>(() =>
+    this.pestana() === 'original' ? this.originalUrl() : (this.actual()?.redactadaUrl ?? null),
+  );
   protected readonly transformacion = computed(() => {
     const { x, y } = this.desplazamiento();
     return `translate(${x}px, ${y}px) scale(${this.zoom()})`;
@@ -291,6 +353,8 @@ export class EvidenceViewerComponent {
   private readonly imagen = viewChild<ElementRef<HTMLImageElement>>('imagen');
   private readonly lienzo = viewChild<ElementRef<HTMLCanvasElement>>('lienzo');
   private arrastre: { x: number; y: number; inicioX: number; inicioY: number } | null = null;
+  /** Evidencias cuyo mapa ya se pidió: la pestaña «mapa» solo emite la primera vez (N-04). */
+  private readonly mapasSolicitados = new Set<string>();
 
   constructor() {
     afterRenderEffect(() => {
@@ -315,7 +379,12 @@ export class EvidenceViewerComponent {
       untracked(() => {
         this.restablecer();
         this.resaltada.set(-1);
-        if (!this.actual()?.mapas.length && this.pestana() === 'mapa') this.pestana.set('redactada');
+        const pestana = this.pestana();
+        if (pestana === 'mapa' && !this.actual()?.mapas.length) this.pestana.set('redactada');
+        if (pestana === 'original') {
+          this.pestana.set('redactada');
+          this.originalCerrado.emit();
+        }
       });
     });
   }
@@ -323,6 +392,35 @@ export class EvidenceViewerComponent {
   protected elegir(id: string): void {
     this.actualId.set(id);
     this.seleccionCambio.emit(id);
+  }
+
+  /** Cambio de pestaña: «original» pasa por `pedirOriginal`; salir de «original» avisa para revocar el `blob:`. */
+  protected seleccionarPestana(pestana: Pestana): void {
+    if (pestana === 'original') {
+      this.pedirOriginal();
+      return;
+    }
+    const anterior = this.pestana();
+    this.pestana.set(pestana);
+    if (pestana === 'mapa') this.solicitarMapa(false);
+    if (anterior === 'original') this.originalCerrado.emit();
+  }
+
+  /** Solo con `originalDisponible`: abre la pestaña y, si no hay original abierto ni en curso, lo pide al dueño. */
+  protected pedirOriginal(): void {
+    const ev = this.actual();
+    if (!this.originalDisponible() || !ev) return;
+    this.pestana.set('original');
+    if (!this.originalUrl() && !this.originalCargando()) this.originalSolicitado.emit(ev.id);
+  }
+
+  /** Emite `mapaSolicitado` la primera vez por evidencia (o al reintentar tras un error). */
+  protected solicitarMapa(forzar: boolean): void {
+    const ev = this.actual();
+    if (!ev?.mapas.length) return;
+    if (!forzar && (this.mapasSolicitados.has(ev.id) || ev.mapas.some((m) => m.url !== null))) return;
+    this.mapasSolicitados.add(ev.id);
+    this.mapaSolicitado.emit(ev.id);
   }
 
   protected cambiarZoom(delta: number): void {
@@ -394,6 +492,7 @@ export class EvidenceViewerComponent {
     this.arrastre = null;
   }
 
+  /** Flechas entre pestañas: mueven el foco; «original» solo se activa con clic o Enter (pide motivo). */
   protected navegarPestanas(evento: KeyboardEvent): void {
     if (evento.key !== 'ArrowRight' && evento.key !== 'ArrowLeft') return;
     evento.preventDefault();
@@ -401,7 +500,7 @@ export class EvidenceViewerComponent {
     const actual = orden.indexOf(((evento.target as HTMLElement).id.replace('ev-tab-', '') as Pestana) || this.pestana());
     const siguiente = orden[(actual + (evento.key === 'ArrowRight' ? 1 : -1) + orden.length) % orden.length] ?? 'redactada';
     this.host.nativeElement.querySelector<HTMLElement>(`#ev-tab-${siguiente}`)?.focus();
-    if (siguiente !== 'original') this.pestana.set(siguiente);
+    if (siguiente !== 'original') this.seleccionarPestana(siguiente);
   }
 
   protected valor(evento: Event): string {

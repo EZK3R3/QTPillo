@@ -1,7 +1,10 @@
 import {
   BORRADOR_VACIO,
+  ErrorDecisionRegistrada,
+  MENSAJE_SOLO_API,
   accionesPermitidas,
   construirInsert,
+  esPermisoDeTablaRevocado,
   traducirErrorDecision,
   validarDecision,
   type BorradorDecision,
@@ -114,6 +117,7 @@ describe('traducirErrorDecision', () => {
     [{ code: 'P0001', message: 'transicion_no_permitida: aprobado -> aprobado' }, 'DEC-ESTADO'],
     [{ code: 'P0001', message: 'decision_score_no_vigente: el score debe ser el oficial del reporte' }, 'DEC-SCORE'],
     [{ code: '42501', message: 'new row violates row-level security policy for table "decisiones"' }, 'DEC-ROL'],
+    [{ code: '42501', message: 'permission denied for table decisiones' }, 'DEC-SOLO-API'],
     [{ code: 'P0001', message: 'decision_no_autorizada: x no tiene rol de validacion' }, 'DEC-ROL'],
     [{ code: '23503', message: 'insert or update on table "decisiones" violates foreign key constraint "decisiones_literal_fk"' }, 'DEC-LITERAL'],
     [{ code: '23503', message: 'violates foreign key constraint "decisiones_reporte_duplicado_de_fkey"' }, 'DEC-REF'],
@@ -123,6 +127,22 @@ describe('traducirErrorDecision', () => {
   ])('%o → %s sin filtrar el texto técnico', (error, esperado) => {
     const t = traducirErrorDecision(error);
     expect(t.codigo).toBe(esperado);
-    expect(t.mensaje).not.toMatch(/violates|constraint|P0001|row-level/);
+    expect(t.mensaje).not.toMatch(/violates|constraint|P0001|row-level|permission denied/);
+  });
+
+  it('DEC-SOLO-API (42501 por privilegio, migración 50) se distingue de DEC-ROL (42501 de una política RLS)', () => {
+    expect(esPermisoDeTablaRevocado('42501', 'permission denied for table decisiones')).toBe(true);
+    expect(esPermisoDeTablaRevocado('42501', 'new row violates row-level security policy for table "decisiones"')).toBe(false);
+    expect(esPermisoDeTablaRevocado('P0001', 'permission denied')).toBe(false);
+    expect(traducirErrorDecision({ code: '42501', message: 'permission denied for table decisiones' })).toEqual({ codigo: 'DEC-SOLO-API', mensaje: MENSAJE_SOLO_API });
+    expect(MENSAJE_SOLO_API).toContain('solo por la API de custodia');
+  });
+
+  it('ErrorDecisionRegistrada conserva código y mensaje humano', () => {
+    const e = new ErrorDecisionRegistrada('DEC-ESTADO', 'El expediente cambió de estado.');
+    expect(e).toBeInstanceOf(Error);
+    expect(e.name).toBe('ErrorDecisionRegistrada');
+    expect(e.codigo).toBe('DEC-ESTADO');
+    expect(e.message).toBe('El expediente cambió de estado.');
   });
 });

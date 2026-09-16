@@ -6,7 +6,7 @@ import { rolGuard } from './compartido/guards/rol.guard';
 /**
  * Rutas de la única app (lazy por pantalla). El backoffice se oculta por `canMatch` con el rol de
  * `perfiles.rol`; la RLS es la barrera real. Cada pantalla expone `data-testid="pantalla-<ruta>"`
- * para las pruebas.
+ * para las pruebas. `/mi-cuenta` no lleva guard y abrirla no crea sesión.
  */
 export const routes: Routes = [
   {
@@ -23,6 +23,10 @@ export const routes: Routes = [
     path: 'mis-reportes',
     loadChildren: () =>
       import('./funcionalidades/seguimiento/seguimiento.routes').then((m) => m.SEGUIMIENTO_ROUTES),
+  },
+  {
+    path: 'mi-cuenta',
+    loadChildren: () => import('./funcionalidades/cuenta/cuenta.routes').then((m) => m.CUENTA_ROUTES),
   },
   {
     path: 'infracciones',
