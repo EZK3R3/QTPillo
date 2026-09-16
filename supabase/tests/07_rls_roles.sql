@@ -146,8 +146,8 @@ select is(
 -- E1.2 y E11: la cuenta excluye las del simulador, cuya lista se fija por nombre al final.
 select is(
   (select count(*)::int from pg_policies
-    where schemaname in ('public','antifraude') and not ('qtpillo_simulador' = any(roles))), 193,
-  'hay exactamente 193 politicas fuera del simulador: una celda vacia de la matriz es una denegacion, no un olvido');
+    where schemaname in ('public','antifraude') and not ('qtpillo_simulador' = any(roles))), 192,
+  'hay exactamente 192 politicas fuera del simulador: una celda vacia de la matriz es una denegacion, no un olvido');
 
 -- ---------------------------------------------------------------------------
 -- Ciudadano 1: solo lo suyo, y nunca el score
@@ -283,7 +283,7 @@ select is((select count(*)::int from public.auditoria_log where reporte_id is nu
   'el validador no ve el log administrativo (filas sin reporte_id)');
 select throws_ok(
   $$update public.reportes set estado = 'aprobado' where id = '07000000-0000-4000-8000-0000000000a1'$$,
-  '42501', null, 'el validador no escribe reportes: decide insertando en decisiones');
+  '42501', null, 'el validador no escribe reportes: decide por la API (registrar_decision_api)');
 select throws_ok(
   $$insert into antifraude.senales_antifraude (analisis_id, evidencia_id, familia, clave, puntaje,
       peso_nominal, peso, explicacion)
@@ -397,8 +397,8 @@ select policies_are('public', 'reportes',
   'reportes: SELECT de autor, backoffice, worker, api y simulador; INSERT propio; UPDATE de pipeline; sin DELETE');
 -- E1.2: el autor no tiene politica de lectura sobre decisiones, analisis ni clasificaciones
 select policies_are('public', 'decisiones',
-  array['decisiones_select_backoffice','decisiones_select_api','decisiones_insert_validador'],
-  'decisiones: lectura de backoffice y api + INSERT de validador; ni el autor, ni el worker, ni el simulador');
+  array['decisiones_select_backoffice','decisiones_select_api'],
+  'decisiones: solo lectura de backoffice y api; el INSERT entra por registrar_decision_api(); ni el autor, ni el worker, ni el simulador');
 select policies_are('public', 'analisis',
   array['analisis_select_backoffice','analisis_select_worker','analisis_select_api',
         'analisis_insert_propio','analisis_update_worker',

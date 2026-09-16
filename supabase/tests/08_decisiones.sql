@@ -1,9 +1,11 @@
 -- =============================================================================
 -- QTPillo · test 08 · decision humana
--- Garantia: aprobado/rechazado/devuelto/duplicado SOLO se alcanzan insertando en
--- decisiones, firmadas por una persona con rol de validacion distinta del autor, con el
--- score oficial (antifraude.scores) delante; devolver crea una corrida N+1; las decisiones
--- son append-only y el worker no tiene ninguna via.
+-- Garantia: aprobado/rechazado/devuelto/duplicado SOLO se alcanzan con una fila en
+-- decisiones, firmada por una persona con rol de validacion distinta del autor, con el
+-- score oficial (antifraude.scores) delante; esa fila entra por registrar_decision_api()
+-- como qtpillo_api con los claims verificados del validador (ninguna sesion tiene INSERT
+-- directo); devolver crea una corrida N+1; las decisiones son append-only y el worker no
+-- tiene ninguna via.
 -- =============================================================================
 begin;
 -- Preparacion exclusiva de pruebas: postgres alojado no es superusuario.
@@ -141,17 +143,17 @@ select is(
   'los cinco reportes estan en revision con score oficial fijado por la base');
 
 -- ── Aprobar ─────────────────────────────────────────────────────────────────
-set local role authenticated;
+-- La decision entra por la API: transaccion como qtpillo_api con los claims verificados del
+-- validador y registrar_decision_api(); las sesiones no tienen INSERT directo (lote 50).
+set local role qtpillo_api;
 set local request.jwt.claims to '{"sub":"08000000-0000-4000-8000-000000000002","role":"authenticated"}';
 
 select lives_ok(
-  $$insert into public.decisiones (reporte_id, validador_id, accion, score_id,
-      codigo_confirmado, literal_confirmado, motivo)
-    values ('08000000-0000-4000-8000-0000000000a1', '08000000-0000-4000-8000-000000000002',
-            'aprobar',
-            (select score_vigente_id from public.reportes where id = '08000000-0000-4000-8000-0000000000a1'),
-            'C.02', 'a', 'Vehiculo claramente sobre el anden, placa legible.')$$,
-  'un validador aprueba un reporte en revision citando el score oficial');
+  $$select * from public.registrar_decision_api('08000000-0000-4000-8000-0000000000a1',
+      jsonb_build_object('accion', 'aprobar', 'codigo_confirmado', 'C.02', 'literal_confirmado', 'a',
+        'motivo', 'Vehiculo claramente sobre el anden, placa legible.',
+        'score_id', (select score_vigente_id from public.reportes where id = '08000000-0000-4000-8000-0000000000a1')))$$,
+  'un validador aprueba por la API un reporte en revision citando el score oficial');
 reset role; set local request.jwt.claims to '';
 
 select is(
@@ -216,7 +218,8 @@ select throws_like(
   '%decision_autoevaluacion%', 'NADIE decide sobre su propio reporte, aunque tenga rol de validador');
 update public.perfiles set rol = 'ciudadano' where id = '08000000-0000-4000-8000-000000000001';
 
--- Por RLS: un validador solo firma a su propio nombre.
+-- Sin INSERT para las sesiones (lote 50): firmar a nombre de otro, o decidir sin rol, se
+-- rechaza por privilegio antes de que la RLS o los triggers tengan que juzgarlo.
 set local role authenticated;
 set local request.jwt.claims to '{"sub":"08000000-0000-4000-8000-000000000002","role":"authenticated"}';
 select throws_ok(
@@ -225,7 +228,7 @@ select throws_ok(
             'rechazar',
             (select score_vigente_id from public.reportes where id = '08000000-0000-4000-8000-0000000000a2'),
             'Intento de firmar en nombre de otra persona.', 'no_es_infraccion')$$,
-  '42501', null, 'un validador no puede registrar una decision a nombre de otro (RLS)');
+  '42501', null, 'un validador no inserta decisiones directamente, ni a nombre de otro: sin privilegio INSERT');
 reset role; set local request.jwt.claims to '';
 
 set local role authenticated;
@@ -236,7 +239,7 @@ select throws_ok(
             'rechazar',
             (select score_vigente_id from public.reportes where id = '08000000-0000-4000-8000-0000000000a2'),
             'Un ciudadano intentando decidir.', 'no_es_infraccion')$$,
-  '42501', null, 'un ciudadano con sesion tampoco pasa la politica de INSERT');
+  '42501', null, 'un ciudadano con sesion tampoco: ninguna sesion tiene INSERT sobre decisiones');
 reset role; set local request.jwt.claims to '';
 
 -- ── Los CHECK de la decision ────────────────────────────────────────────────
@@ -306,13 +309,12 @@ select is(
   (select count(*)::int from public.analisis where reporte_id = '08000000-0000-4000-8000-0000000000a2'), 1,
   'antes de devolver hay una sola corrida');
 
-set local role authenticated;
+set local role qtpillo_api;
 set local request.jwt.claims to '{"sub":"08000000-0000-4000-8000-000000000002","role":"authenticated"}';
 select lives_ok(
-  $$insert into public.decisiones (reporte_id, validador_id, accion, categoria_motivo, motivo)
-    values ('08000000-0000-4000-8000-0000000000a2', '08000000-0000-4000-8000-000000000002',
-            'devolver', 'datos_incompletos', 'Falta el contexto climatico; reprocesar la corrida.')$$,
-  'devolver no exige score_id');
+  $$select * from public.registrar_decision_api('08000000-0000-4000-8000-0000000000a2',
+      '{"accion":"devolver","categoria_motivo":"datos_incompletos","motivo":"Falta el contexto climatico; reprocesar la corrida."}')$$,
+  'devolver por la API no exige score_id en la solicitud');
 reset role; set local request.jwt.claims to '';
 
 select is(
@@ -344,20 +346,20 @@ select throws_like(
   '%decision_estado_invalido%', 'un reporte devuelto no se aprueba hasta que vuelva a revision');
 
 -- ── Rechazar y marcar duplicado ─────────────────────────────────────────────
-set local role authenticated;
+set local role qtpillo_api;
 set local request.jwt.claims to '{"sub":"08000000-0000-4000-8000-000000000002","role":"authenticated"}';
 select lives_ok(
-  $$insert into public.decisiones (reporte_id, validador_id, accion, score_id, categoria_motivo, motivo)
-    values ('08000000-0000-4000-8000-0000000000a3', '08000000-0000-4000-8000-000000000002', 'rechazar',
-            (select score_vigente_id from public.reportes where id = '08000000-0000-4000-8000-0000000000a3'),
-            'fraude_sospechado', 'La imagen presenta patron de muare compatible con foto de pantalla.')$$,
-  'rechazar con categoria y motivo');
+  $$select * from public.registrar_decision_api('08000000-0000-4000-8000-0000000000a3',
+      jsonb_build_object('accion', 'rechazar', 'categoria_motivo', 'fraude_sospechado',
+        'motivo', 'La imagen presenta patron de muare compatible con foto de pantalla.',
+        'score_id', (select score_vigente_id from public.reportes where id = '08000000-0000-4000-8000-0000000000a3')))$$,
+  'rechazar por la API con categoria y motivo');
 select lives_ok(
-  $$insert into public.decisiones (reporte_id, validador_id, accion, score_id, reporte_duplicado_de, motivo)
-    values ('08000000-0000-4000-8000-0000000000a4', '08000000-0000-4000-8000-000000000002', 'marcar_duplicado',
-            (select score_vigente_id from public.reportes where id = '08000000-0000-4000-8000-0000000000a4'),
-            '08000000-0000-4000-8000-0000000000a1', 'Misma escena y misma placa que el expediente ya aprobado.')$$,
-  'marcar duplicado citando el original');
+  $$select * from public.registrar_decision_api('08000000-0000-4000-8000-0000000000a4',
+      jsonb_build_object('accion', 'marcar_duplicado', 'reporte_duplicado_de', '08000000-0000-4000-8000-0000000000a1',
+        'motivo', 'Misma escena y misma placa que el expediente ya aprobado.',
+        'score_id', (select score_vigente_id from public.reportes where id = '08000000-0000-4000-8000-0000000000a4')))$$,
+  'marcar duplicado por la API citando el original');
 reset role; set local request.jwt.claims to '';
 
 select ok(

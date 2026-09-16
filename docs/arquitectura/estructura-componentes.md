@@ -131,8 +131,8 @@ packages/contracts/
   scripts/                generar_py.py (--write | --check) · exportar_openapi.py (--write | --check) · generar_ts.mjs
 
 supabase/
-  migrations/             50 migraciones existentes
-  tests/                  36 archivos pgTAP existentes
+  migrations/             51 migraciones existentes
+  tests/                  37 archivos pgTAP existentes
   seed.sql                demostración local existente
 
 scripts/

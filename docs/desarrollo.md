@@ -60,7 +60,7 @@ Normativa completa en [web.md](arquitectura/web.md); comandos y variables en `ap
 | Tokens y contraste | colores solo en `apps/web/src/styles/tokens.css`, alineados con [diseno-marca.md](arquitectura/diseno-marca.md) §3 y `packages/contracts/design/quipux-tokens.json`; utilidades Tailwind `*-qx-*`; ningún par de texto por debajo de 4,5:1 |
 | Seguridad del cliente | solo clave anon/publishable; la RLS es la barrera y los guards solo ocultan; rol desde `perfiles.rol`; el original nunca se pide desde el front; orígenes nuevos solo si están en la CSP de `src/index.html`; variables `PUBLIC_*` sin secretos |
 | Ciudadano | nunca recibe score, señales, pesos, umbrales ni payload de custodia; placas enmascaradas fuera del backoffice; sin galería |
-| Decisiones | un INSERT en `decisiones` con motivo; nunca UPDATE de `reportes.estado`; nunca editar un perfil de ejecución |
+| Decisiones | por la API (`POST /v1/reportes/{id}/decisiones`) con motivo; ninguna sesión inserta en `decisiones` (DA-22); nunca UPDATE de `reportes.estado`; nunca editar un perfil de ejecución |
 | Contratos | tipos desde `packages/contracts/generated`; un payload nuevo empieza por su JSON Schema y `pnpm contracts:ts` |
 | Datos de prueba | solo sintéticos; credenciales e2e únicamente en `.env.web-e2e.local` (raíz, ignorado), nunca impresas ni versionadas |
 | Cuota de inicios de sesión | 30 por hora por IP en Supabase: máximo 3 corridas de e2e por hora; los e2e no corren en CI |

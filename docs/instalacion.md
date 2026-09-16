@@ -26,12 +26,12 @@ pnpm verify
 
 ```bash
 supabase start          # levanta Postgres 17, Auth, Storage, Realtime; imprime URL y claves locales
-pnpm db:reset           # aplica las 50 migraciones + seed.sql desde cero
+pnpm db:reset           # aplica las 51 migraciones + seed.sql desde cero
 pnpm db:test            # pruebas pgTAP de supabase/tests/
 pnpm db:types           # tipos TS de los esquemas public y antifraude -> packages/contracts/generated/database.types.ts
 ```
 
-Esperado tras `db:reset`, según la huella del catálogo del arnés con las 50 migraciones (no contado con un `db:reset` real): 56 tablas (47 en `public`, 9 en `antifraude`) y 0 sin RLS, 38 enums, 130 funciones, 226 políticas en `public` y `antifraude` más 3 en `storage.objects`, 87 triggers, 10 vistas, los roles `qtpillo_worker`, `qtpillo_api` y `qtpillo_simulador` con LOGIN y sin `BYPASSRLS`, 4 jobs en `cron.job`, un perfil de ejecución vigente (`perfil-2026-09-v1`) y un reporte de demostración. `db:test` en verde. El diff de `database.types.ts` se commitea junto con la migración que lo produjo.
+Esperado tras `db:reset`, según la huella del catálogo del arnés con las 51 migraciones (no contado con un `db:reset` real): 56 tablas (47 en `public`, 9 en `antifraude`) y 0 sin RLS, 38 enums, 130 funciones, 225 políticas en `public` y `antifraude` más 3 en `storage.objects`, 87 triggers, 10 vistas, los roles `qtpillo_worker`, `qtpillo_api` y `qtpillo_simulador` con LOGIN y sin `BYPASSRLS`, 4 jobs en `cron.job`, un perfil de ejecución vigente (`perfil-2026-09-v1`) y un reporte de demostración. `db:test` en verde. El diff de `database.types.ts` se commitea junto con la migración que lo produjo.
 
 ### 1.1 Auth local: redirecciones y plantillas de correo
 
@@ -107,7 +107,7 @@ Las huellas se guardan fuera del repositorio. La misma consulta sirve contra el 
 
 Solo la persona designada, una a la vez, y únicamente sobre el proyecto del reto.
 
-El proyecto `qtpillo-development` ya está instalado con las 50 migraciones: la instalación inicial está en [verificación del 2026-09-10](VERIFICACION-SUPABASE-2026-09-10.md) y la evidencia de los push posteriores, con sus comandos y resultados, en [verificacion-base.md](verificacion-base.md). No recrearlo ni volver a sembrarlo. Los siguientes comandos también sirven para futuras migraciones, comprobando primero el historial.
+El proyecto `qtpillo-development` ya está instalado con las 51 migraciones: la instalación inicial está en [verificación del 2026-09-10](VERIFICACION-SUPABASE-2026-09-10.md) y la evidencia de los push posteriores, con sus comandos y resultados, en [verificacion-base.md](verificacion-base.md). No recrearlo ni volver a sembrarlo. Los siguientes comandos también sirven para futuras migraciones, comprobando primero el historial.
 
 ```bash
 supabase login
