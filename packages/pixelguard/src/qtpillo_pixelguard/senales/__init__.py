@@ -3,6 +3,11 @@
 from .c2pa import evaluar_c2pa
 from .captura import evaluar_captura
 from .exif import evaluar_exif
+from .duplicados import (
+    evaluar_duplicado_exacto,
+    evaluar_phash,
+    mediciones_compatibles_con_perfil_duplicados,
+)
 from .familia import (
     FAMILIAS_DETERMINISTAS,
     METRICAS_ESTADO_FAMILIA,
@@ -24,6 +29,9 @@ __all__ = [
     "evaluar_c2pa",
     "evaluar_captura",
     "evaluar_exif",
+    "evaluar_duplicado_exacto",
+    "evaluar_phash",
+    "mediciones_compatibles_con_perfil_duplicados",
     # Familia
     "FAMILIAS_DETERMINISTAS",
     "METRICAS_ESTADO_FAMILIA",

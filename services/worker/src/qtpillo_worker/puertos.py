@@ -29,3 +29,11 @@ class RelojPuerto(Protocol):
 
 class BuscarVecinos(Protocol):
     def __call__(self, evidencia_ids: Sequence[str]) -> list[dict[str, Any]]: ...
+
+
+class BuscarVecinosEstructurado(Protocol):
+    def __call__(self, evidencia_id: str, ventana_dias: int, limite: int) -> list[dict[str, Any]]: ...
+
+
+class FijarPhash(Protocol):
+    def __call__(self, evidencia_id: str, phash: str) -> Any: ...

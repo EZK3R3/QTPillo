@@ -63,6 +63,9 @@ from .senales import (
     metricas_estados_familias,
     FAMILIAS_DETERMINISTAS,
     METRICAS_ESTADO_FAMILIA,
+    evaluar_duplicado_exacto,
+    evaluar_phash,
+    mediciones_compatibles_con_perfil_duplicados,
 )
 
 __all__ = [
@@ -103,6 +106,9 @@ __all__ = [
     "metricas_estados_familias",
     "FAMILIAS_DETERMINISTAS",
     "METRICAS_ESTADO_FAMILIA",
+    "evaluar_duplicado_exacto",
+    "evaluar_phash",
+    "mediciones_compatibles_con_perfil_duplicados",
     # Dataset
     "AutorizacionProveedor",
     "CATEGORIAS_MUESTRA",

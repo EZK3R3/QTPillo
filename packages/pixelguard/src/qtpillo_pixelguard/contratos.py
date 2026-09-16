@@ -503,7 +503,7 @@ class EvidenciaEntrada(BaseModel):
     imagen_bytes: bytes
     metadatos: MetadatosEvidencia
     contexto: dict[str, Any] = Field(default_factory=dict)
-    vecinos: list[dict[str, Any]] = Field(default_factory=list)
+    vecinos: dict[str, Any] | list[dict[str, Any]] = Field(default_factory=dict)
 
     @field_validator("evidencia_id")
     @classmethod

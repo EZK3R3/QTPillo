@@ -513,6 +513,24 @@ El write-once del original lo garantizan tres capas independientes: la ausencia 
 
 W/L: INSERT C (solo `tipo = original` de su propio reporte, dentro de `crear_reporte()`), W (solo derivadas); UPDATE W (acotado por el trigger: `phash`, `exif_saneado`, `c2pa`, `detecciones`, `regiones_redactadas`, `ancho_px`, `alto_px`, `modelo_id`, `integridad_verificada_en`); S (`purga_request_id`, `purgado_en`). Lee C (propias), V, A, W. Sin DELETE.
 
+#### Duplicados exactos y vecinos pHash (CA4)
+
+El Worker fija `evidencias.phash` una sola vez mediante `public.fijar_phash(uuid,text)`;
+repetir el mismo hexadecimal es idempotente y cambiarlo falla. La consulta
+`antifraude.buscar_vecinos_estructurado(uuid, integer, integer)` solo devuelve originales
+estrictamente anteriores del mismo `reportes.autor_id`, en una ventana máxima de 365 días y
+hasta 500 candidatos (los límites del perfil pueden ser menores). Excluye el reporte actual,
+derivadas, otros autores y candidatos futuros; ordena SHA exacto primero, luego Hamming,
+fecha descendente e UUID.
+
+`sha256_dup` calcula SHA-256 sobre los bytes originales recibidos y es una señal booleana
+bloqueante: una coincidencia exacta puede llevar el score a descarte y producir
+`probabilidad_plagio = 1`. `phash_dup` conserva la distancia mínima y los IDs de referencia
+en el detalle seguro, pero en el perfil CA4 es **informativa** (peso 0, sin veto): no prueba
+por sí sola falsificación ni sustituye la decisión humana. No hay comparación cross-client,
+backfill histórico ni búsqueda visual amplia; el fallback legacy sin hashes queda no evaluable,
+nunca como un negativo fabricado.
+
 #### `public.sellos_tiempo`
 
 Una fila es una solicitud de sello de tiempo externo (OpenTimestamps o RFC 3161) sobre el hash de una evidencia o de la cabeza de un expediente.

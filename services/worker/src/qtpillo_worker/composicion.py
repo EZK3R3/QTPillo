@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Callable
 
 from .adaptadores.fuentes.integridad import inspeccionar_evidencias
+from .pixelguard import computar_phash, preparar_contextos_duplicados
 
 
 def componer_dependencias(
@@ -22,6 +23,10 @@ def componer_dependencias(
     buscar_vecinos: Callable[..., Any] | None = None,
     latir: Callable[..., Any] | None = None,
     validar: Callable[..., Any] | None = None,
+    calcular_phash: Callable[[bytes], int] | None = None,
+    persistir_phash: Callable[[str, str], Any] | None = None,
+    buscar_vecinos_estructurado: Callable[[str, int, int], list[dict[str, Any]]] | None = None,
+    construir_productores: Callable[..., Any] | None = None,
 ) -> dict[str, Callable[..., Any]]:
     """Inyecta paquetes puros + adaptadores para `procesar_corrida`.
 
@@ -49,4 +54,21 @@ def componer_dependencias(
     }
     if validar is not None:
         deps["validar"] = validar
+    if (
+        callable(persistir_phash)
+        and callable(buscar_vecinos_estructurado)
+    ):
+        deps["preparar_duplicados"] = (
+            lambda ids, originales, perfil, metas=None: preparar_contextos_duplicados(
+                ids,
+                originales,
+                perfil,
+                metadatos=metas,
+                calcular=calcular_phash or computar_phash,
+                persistir=persistir_phash,
+                buscar=buscar_vecinos_estructurado,
+            )
+        )
+    if construir_productores is not None:
+        deps["productores_por_etapa"] = construir_productores
     return deps

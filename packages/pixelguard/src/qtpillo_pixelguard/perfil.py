@@ -50,7 +50,7 @@ SENALES_POR_MODELO_CLAVE: dict[str, tuple[str, ...]] = {
     "splicing-trufor": ("trufor_prob",),
     "splicing-catnet": ("splicing_prob",),
     "embedding-dinov2-base": ("embedding_near_dup",),
-    "hash-phash-imagehash": ("phash_dup",),
+    "hash-phash-imagehash": ("sha256_dup", "phash_dup"),
     "motor-reglas-pico-placa": (
         "gps_en_ciudad",
         "hora_vs_sol",
@@ -79,7 +79,7 @@ _SENALES_POR_ETAPA_CANONICA: dict[str, tuple[str, ...]] = {
     ),
     "exif_gps": ("gps_en_ciudad", "exif_gps_desvio", "exif_consistente"),
     "contexto": ("hora_vs_sol", "clima_coherente", "osm_coherente"),
-    "duplicados": ("embedding_near_dup", "phash_dup"),
+    "duplicados": ("embedding_near_dup", "sha256_dup", "phash_dup"),
     "recaptura": ("moire_fft",),
     "ia_generada": ("ia_generada_prob",),
     "splicing": ("trufor_prob", "splicing_prob"),
@@ -108,8 +108,10 @@ class PerfilEjecucion(BaseModel):
     confianza_minima_veto: float
     productores_por_etapa: dict[str, tuple[ProductorDeclaracion, ...]]
     calibrado: bool
-    near_dup_umbral: float
-    phash_hamming_max: int
+    near_dup_umbral: float | None
+    phash_hamming_max: int | None
+    duplicados_ventana_dias: int | None = None
+    duplicados_limite_candidatos: int | None = None
     captura: Optional[ConfiguracionCaptura] = None
 
     @computed_field  # type: ignore[misc]
@@ -198,6 +200,10 @@ def _preflight_numericos(fijado: dict[str, Any]) -> None:
             _numero_crudo(pipeline["near_dup_umbral"], "perfil.pipeline.near_dup_umbral", minimo=0, maximo=1)
         if "phash_hamming_max" in pipeline:
             _numero_crudo(pipeline["phash_hamming_max"], "perfil.pipeline.phash_hamming_max", entero=True, minimo=0, maximo=64)
+        if "duplicados_ventana_dias" in pipeline:
+            _numero_crudo(pipeline["duplicados_ventana_dias"], "perfil.pipeline.duplicados_ventana_dias", entero=True, minimo=1, maximo=3650)
+        if "duplicados_limite_candidatos" in pipeline:
+            _numero_crudo(pipeline["duplicados_limite_candidatos"], "perfil.pipeline.duplicados_limite_candidatos", entero=True, minimo=1, maximo=1000)
 
     pesos = fijado.get("pesos")
     familias = pesos.get("familias") if isinstance(pesos, dict) else None
@@ -427,10 +433,18 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
     # Gobierno de vetos: el tope siempre por debajo del umbral que fuerza.
     for clave, cfg in umbrales.items():
         veto = cfg.get("veto")
+        politica = cfg.get("politica")
+        familia = cfg.get("familia")
+        if clave == "phash_dup" and politica == "informativa" and (
+            pesos_familias.get(familia, 0.0)
+            * pesos_intra.get(familia, {}).get(clave, 0.0)
+        ) > 0:
+            raise PerfilInvalido(
+                f"perfil.umbrales.{clave}: informativa debe tener peso nominal 0"
+            )
         if veto is None:
             continue
         tope = veto["tope_score"]
-        politica = cfg.get("politica")
         if politica == "bloqueante" and not tope < bajo:
             raise PerfilInvalido(
                 f"perfil.umbrales.{clave}: bloqueante con tope {tope} debe ser < umbral_bajo {bajo}"
@@ -636,19 +650,39 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
     if not isinstance(calibrado, bool):
         raise PerfilInvalido("perfil.calibrado: debe ser booleano")
 
-    if "near_dup_umbral" not in pipeline:
-        raise PerfilInvalido("perfil.pipeline: falta near_dup_umbral explícito")
-    if "phash_hamming_max" not in pipeline:
-        raise PerfilInvalido("perfil.pipeline: falta phash_hamming_max explícito")
-    try:
-        near_dup = float(pipeline.get("near_dup_umbral"))
-        phash_max = int(pipeline.get("phash_hamming_max"))
-    except Exception as exc:
-        raise PerfilInvalido(f"perfil.pipeline: umbrales de duplicado inválidos ({exc})") from exc
-    if not 0 <= near_dup <= 1:
-        raise PerfilInvalido("perfil.pipeline.near_dup_umbral: 0..1")
-    if not 0 <= phash_max <= 64:
-        raise PerfilInvalido("perfil.pipeline.phash_hamming_max: 0..64")
+    # Historical profiles already carrying the legacy pHash signal retain the
+    # explicit near-duplicate controls. The new structured candidate window
+    # and limit are required only when CA4's SHA signal is present.
+    requiere_operativos = "sha256_dup" in umbrales or "phash_dup" in umbrales
+    requiere_ca4 = "sha256_dup" in umbrales
+    near_dup: float | None = None
+    phash_max: int | None = None
+    ventana_dias: int | None = None
+    limite_candidatos: int | None = None
+    if requiere_operativos:
+        for campo in ("near_dup_umbral", "phash_hamming_max"):
+            if campo not in pipeline:
+                raise PerfilInvalido(f"perfil.pipeline: falta {campo} para duplicados")
+        try:
+            near_dup = float(pipeline["near_dup_umbral"])
+            phash_max = int(pipeline["phash_hamming_max"])
+        except Exception as exc:
+            raise PerfilInvalido(f"perfil.pipeline: umbrales de duplicado inválidos ({exc})") from exc
+        if not 0 <= near_dup <= 1:
+            raise PerfilInvalido("perfil.pipeline.near_dup_umbral: 0..1")
+        if not 0 <= phash_max <= 64:
+            raise PerfilInvalido("perfil.pipeline.phash_hamming_max: 0..64")
+        if requiere_ca4 and "duplicados_ventana_dias" not in pipeline:
+            raise PerfilInvalido("perfil.pipeline: falta duplicados_ventana_dias para sha256_dup")
+        if requiere_ca4 and "duplicados_limite_candidatos" not in pipeline:
+            raise PerfilInvalido("perfil.pipeline: falta duplicados_limite_candidatos para sha256_dup")
+        ventana_dias = pipeline.get("duplicados_ventana_dias")
+        limite_candidatos = pipeline.get("duplicados_limite_candidatos")
+    else:
+        if "near_dup_umbral" in pipeline:
+            near_dup = float(pipeline["near_dup_umbral"])
+        if "phash_hamming_max" in pipeline:
+            phash_max = int(pipeline["phash_hamming_max"])
 
     # Toda señal con peso nominal > 0 debe tener umbral declarado.
     for fam, intra in pesos_intra.items():
@@ -741,6 +775,8 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
         calibrado=calibrado,
         near_dup_umbral=near_dup,
         phash_hamming_max=phash_max,
+        duplicados_ventana_dias=ventana_dias,
+        duplicados_limite_candidatos=limite_candidatos,
         captura=captura_config,
     )
 

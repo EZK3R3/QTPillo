@@ -288,6 +288,7 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
             deps["registrar_acceso"](evidencia_id, "analisis")
         originales = deps["descargar_origen"](trabajo.get("evidencia_ids", []) or [])
         mediciones = None
+        metadatos: list[dict[str, Any]] = []
         metricas_deterministicas: dict[str, Any] = {}
         resumenes_deterministicos: list[dict[str, Any]] = []
         origen_corrida = "simulado"
@@ -501,15 +502,48 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
             # nunca se valida ni se emite un score/cierre global incompleto.
             validas_ids = [eid for eid in evidencias_ids if eid in redacciones_por_id]
             if validas_ids:
-                vecinos_validos = deps["buscar_vecinos"](validas_ids)
                 mediciones_validas = (
                     {eid: mediciones[eid] for eid in validas_ids if eid in mediciones}
                     if mediciones is not None else None
                 )
+                preparar = deps.get("preparar_duplicados")
+                ca4_activo = "sha256_dup" in getattr(perfil, "umbrales", {})
+                contextos_validos = None
+                if ca4_activo and callable(preparar):
+                    metas_validas = [
+                        metadatos[evidencias_ids.index(eid)]
+                        for eid in validas_ids
+                        if evidencias_ids.index(eid) < len(metadatos or [])
+                    ]
+                    contextos_validos = preparar(
+                        validas_ids,
+                        [originales_por_id[eid] for eid in validas_ids],
+                        perfil,
+                        metas_validas,
+                    )
+                    vecinos_validos = [
+                        candidato
+                        for contexto in contextos_validos.values()
+                        for candidato in (contexto.get("vecinos", {}).get("candidatos", [])
+                                          if isinstance(contexto.get("vecinos"), dict) else [])
+                    ]
+                else:
+                    vecinos_validos = deps["buscar_vecinos"](validas_ids)
+                productores_parciales = None
+                fabrica = deps.get("productores_por_etapa")
+                if ca4_activo and fabrica is not None:
+                    productores_parciales = (
+                        fabrica(perfil) if callable(fabrica) else fabrica
+                    )
                 parcial = deps["llamar_pixelguard"](
                     [originales_por_id[eid] for eid in validas_ids],
                     vecinos_validos, perfil, mediciones_validas,
                     origen_corrida if "inspeccionar_integridad" in deps else "simulado",
+                    **({
+                        "productores": productores_parciales,
+                        "contextos_por_evidencia": contextos_validos,
+                        "intento": intento + 1,
+                    } if productores_parciales and contextos_validos is not None else {}),
                 )
                 if isinstance(parcial, dict):
                     parcial["artefactos"] = [
@@ -531,7 +565,20 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
         # al ejecutar el productor sin `vecinos` autorizado con motivo de fallo).
         vecinos: list[dict[str, Any]] = []
         vecinos_ok = True
-        if deps.get("buscar_vecinos") is not None:
+        preparar = deps.get("preparar_duplicados")
+        ca4_activo = "sha256_dup" in getattr(perfil, "umbrales", {})
+        contextos_preparados: dict[str, dict[str, Any]] | None = None
+        if ca4_activo and callable(preparar):
+            contextos_preparados = preparar(
+                evidencias_ids, originales, perfil, metadatos
+            )
+            vecinos = [
+                candidato
+                for contexto in contextos_preparados.values()
+                for candidato in (contexto.get("vecinos", {}).get("candidatos", [])
+                                  if isinstance(contexto.get("vecinos"), dict) else [])
+            ]
+        elif deps.get("buscar_vecinos") is not None:
             try:
                 vecinos = deps["buscar_vecinos"](evidencias_ids)
             except Exception as exc:  # noqa: BLE001
@@ -602,24 +649,33 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
         if mediciones is not None:
             for eid, meds in mediciones.items():
                 resultados_previos[eid] = list(meds)
-        metadatos_por_evidencia = (
-            deps.get("metadatos_por_evidencia", lambda _ids: [])(
-                evidencias_ids
-            )
-        ) or []
         contextos_por_evidencia: dict[str, dict[str, Any]] = {}
         originales_por_id_list = list(originales or [])
         for i, eid in enumerate(evidencias_ids):
+            if contextos_preparados is not None and eid in contextos_preparados:
+                contexto = dict(contextos_preparados[eid])
+                contexto["resultados_previos"] = list(resultados_previos.get(eid, []))
+                contextos_por_evidencia[eid] = contexto
+                continue
+            vecinos_contexto: Any = vecinos
+            if ca4_activo:
+                # Legacy neighbors lack the structured hash contract. Preserve
+                # the failure explicitly instead of manufacturing false.
+                vecinos_contexto = {
+                    "estado": "no_evaluable",
+                    "candidatos": [],
+                    "phash_actual": None,
+                }
             contextos_por_evidencia[eid] = {
                 "original": (
                     originales_por_id_list[i]
                     if i < len(originales_por_id_list) else b""
                 ),
                 "metadatos": (
-                    metadatos_por_evidencia[i]
-                    if i < len(metadatos_por_evidencia) else None
+                    metadatos[i]
+                    if i < len(metadatos) else None
                 ),
-                "vecinos": vecinos,
+                "vecinos": vecinos_contexto,
                 "resultados_previos": dict(resultados_previos.get(eid, {}))
                 if isinstance(resultados_previos.get(eid), dict)
                 else list(resultados_previos.get(eid, [])),

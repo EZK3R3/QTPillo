@@ -1,0 +1,176 @@
+"""Cobertura de composición y caminos CA4 sin PostgreSQL ni Storage."""
+
+from types import SimpleNamespace
+
+from qtpillo_worker.composicion import componer_dependencias
+from qtpillo_worker.orquestacion.analisis import procesar_corrida
+
+
+def _componentes():
+    repositorio = SimpleNamespace(
+        persistir_resultado=lambda *_args: None,
+    )
+    almacen = SimpleNamespace(
+        registrar_acceso=lambda *_args: None,
+        descargar_origen=lambda evidencia_id: evidencia_id.encode(),
+    )
+    return almacen, repositorio
+
+
+def _deps_base(perfil, *, preparar, metadata, extras=None):
+    llamadas = []
+    trabajo = {
+        "analisis_id": "analisis-ca4",
+        "reporte_id": "reporte-ca4",
+        "perfil_ejecucion_id": "perfil-ca4",
+        "intento": 0,
+        "evidencia_ids": ["e1", "e2"],
+    }
+    deps = {
+        "tomar_analisis": lambda: trabajo,
+        "perfil_por_id": lambda _perfil_id: perfil,
+        "registrar_acceso": lambda *_args: None,
+        "descargar_origen": lambda _ids: [b"uno", b"dos"],
+        "inspeccionar_integridad": lambda _originales, _metadatos: [],
+        "metadatos_por_evidencia": lambda _ids: metadata,
+        "preparar_duplicados": preparar,
+        "llamar_pixelguard": lambda *_args, **_kwargs: {},
+        "validar": lambda *_args, **_kwargs: None,
+        "persistir": lambda *_args: llamadas.append("persistir"),
+        "completar": lambda _id: llamadas.append("completar"),
+        "reintentar": lambda *_args: llamadas.append("reintentar"),
+        "marcar_incompleto": lambda *_args: llamadas.append("incompleto"),
+        "latir": lambda _id: None,
+    }
+    deps.update(extras or {})
+    return deps, llamadas
+
+
+def test_composicion_inyecta_preparacion_y_fabrica_ca4():
+    almacen, repositorio = _componentes()
+    orden = []
+
+    def calcular(original):
+        orden.append(("calcular", original))
+        return 1
+
+    def persistir(evidencia_id, phash):
+        orden.append(("fijar", evidencia_id, phash))
+
+    def buscar(evidencia_id, ventana, limite):
+        orden.append(("buscar", evidencia_id, ventana, limite))
+        return [{"evidencia_id": f"vecino-{evidencia_id}"}]
+
+    def fabricar(_perfil):
+        return {"duplicados": []}
+
+    deps = componer_dependencias(
+        tomar_analisis=lambda: None,
+        perfil_por_id=lambda _id: None,
+        almacen=almacen,
+        repositorio=repositorio,
+        llamar_pixelguard=lambda *_args: None,
+        completar=lambda _id: None,
+        reintentar=lambda *_args: None,
+        marcar_incompleto=lambda *_args: None,
+        calcular_phash=calcular,
+        persistir_phash=persistir,
+        buscar_vecinos_estructurado=buscar,
+        construir_productores=fabricar,
+    )
+    perfil = SimpleNamespace(duplicados_ventana_dias=3650, duplicados_limite_candidatos=1000)
+
+    contextos = deps["preparar_duplicados"](
+        ["e1", "e2"], [b"a", b"b"], perfil, [{"m": 1}, {"m": 2}]
+    )
+
+    assert "productores_por_etapa" in deps
+    assert deps["productores_por_etapa"] is fabricar
+    assert list(contextos) == ["e1", "e2"]
+    assert orden == [
+        ("calcular", b"a"),
+        ("fijar", "e1", "0000000000000001"),
+        ("buscar", "e1", 3650, 1000),
+        ("calcular", b"b"),
+        ("fijar", "e2", "0000000000000001"),
+        ("buscar", "e2", 3650, 1000),
+    ]
+
+
+def test_camino_normal_reusa_metadatos_y_completa_sin_error_local():
+    perfil = SimpleNamespace(umbrales={"sha256_dup": {}}, modelos_por_etapa={})
+    metadatos = [{"evidencia": "e1"}, {"evidencia": "e2"}]
+    preparados = []
+
+    def preparar(ids, originales, _perfil, metas):
+        preparados.append((list(ids), list(originales), metas))
+        return {
+            evidencia_id: {
+                "original": original,
+                "metadatos": metas[indice],
+                "vecinos": {"estado": "ok", "candidatos": []},
+            }
+            for indice, (evidencia_id, original) in enumerate(zip(ids, originales))
+        }
+
+    deps, llamadas = _deps_base(perfil, preparar=preparar, metadata=metadatos)
+    decision = procesar_corrida(deps)
+
+    assert decision.accion == "completar"
+    assert preparados == [(["e1", "e2"], [b"uno", b"dos"], metadatos)]
+    assert llamadas == ["persistir", "completar"]
+
+
+def test_camino_parcial_prepara_solo_validas_y_no_cierra_global():
+    perfil = SimpleNamespace(umbrales={"sha256_dup": {}}, modelos_por_etapa={})
+    preparados = []
+
+    def preparar(ids, originales, _perfil, metas):
+        preparados.append((list(ids), list(originales), list(metas)))
+        return {
+            "e2": {
+                "original": originales[0],
+                "metadatos": metas[0],
+                "vecinos": {"estado": "ok", "candidatos": []},
+            }
+        }
+
+    parcial = []
+    extras = {
+        "coordinar_redaccion": lambda evidencia_id, *_args, **_kwargs: (
+            (_ for _ in ()).throw(RuntimeError("redaccion fallida"))
+            if evidencia_id == "e1" else {"artefactos": []}
+        ),
+        "persistir_parcial": lambda *_args: parcial.append(True),
+    }
+    deps, llamadas = _deps_base(
+        perfil,
+        preparar=preparar,
+        metadata=[{"evidencia": "e1"}, {"evidencia": "e2"}],
+        extras=extras,
+    )
+
+    decision = procesar_corrida(deps)
+
+    assert decision.accion == "reintentar_analisis"
+    assert preparados == [(["e2"], [b"dos"], [{"evidencia": "e2"}])]
+    assert parcial == [True]
+    assert llamadas == ["reintentar"]
+
+
+def test_fallo_rpc_estructurado_reintenta_y_no_fabrica_false():
+    perfil = SimpleNamespace(umbrales={"sha256_dup": {}}, modelos_por_etapa={})
+
+    def preparar(*_args):
+        raise RuntimeError("RPC estructurado no disponible")
+
+    deps, llamadas = _deps_base(
+        perfil,
+        preparar=preparar,
+        metadata=[{}, {}],
+    )
+
+    decision = procesar_corrida(deps)
+
+    assert decision.accion == "reintentar_analisis"
+    assert llamadas == ["reintentar"]

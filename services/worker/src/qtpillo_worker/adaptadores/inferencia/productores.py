@@ -37,6 +37,13 @@ def construir_productores_por_etapa(
     """
 
     implementaciones = dict(registro or {})
+    # CA4 is a local deterministic producer, not a remote inference adapter.
+    # Register it by both stable producer id and model key so historical and
+    # enriched profile rows resolve to the same implementation.
+    if "duplicados_hashes" not in implementaciones and "hash-phash-imagehash" not in implementaciones:
+        from ...pixelguard import productor_duplicados_hashes
+        implementaciones["duplicados_hashes"] = productor_duplicados_hashes
+        implementaciones["hash-phash-imagehash"] = productor_duplicados_hashes
     salida: dict[str, list[ProductorEjecutor]] = {}
     for etapa, declaraciones in perfil.productores_por_etapa.items():
         ejecutores: list[ProductorEjecutor] = []

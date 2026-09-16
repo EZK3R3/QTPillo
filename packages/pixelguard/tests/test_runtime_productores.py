@@ -19,10 +19,11 @@ Sigue el estilo unittest del repo y corre con `python3 -m unittest` o
 """
 
 import hashlib
+import concurrent.futures
 import unittest
 from copy import deepcopy
 from typing import Any, Callable
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import sys
 import os
@@ -289,6 +290,60 @@ class TestMaterializacionSenales(unittest.TestCase):
         # Las mediciones materializadas tienen motivo de omisión `recurso_no_accesible`.
         for m in mediciones[EV1]:
             self.assertEqual(m["motivo_omision"], "recurso_no_accesible")
+
+    def test_timeout_ca4_publicado_se_materializa_con_un_segundo(self):
+        observados = []
+
+        class Future:
+            def result(self, timeout):
+                observados.append(timeout)
+                raise concurrent.futures.TimeoutError()
+
+        class Executor:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+            def submit(self, _callable, _contextos):
+                return Future()
+
+        prod = ProductorEjecutor(
+            declaracion=ProductorDeclaracion(
+                productor_id="duplicados_hashes",
+                modelo_id="hash-phash-imagehash",
+                senales_esperadas=("sha256_dup", "phash_dup"),
+                insumos=("original", "vecinos"),
+                timeout_ms=1000,
+            ),
+            callable=lambda _ctxs: {"mediciones_por_evidencia": {}},
+        )
+        perfil = type("PerfilCA4", (), {
+            "pipeline_etapas": ("duplicados",),
+            "compuertas": {},
+            "umbrales": {
+                "sha256_dup": {"familia": "duplicado"},
+                "phash_dup": {"familia": "duplicado"},
+            },
+        })()
+        ctxs = {EV1: {"original": b"PNG", "vecinos": {}}}
+        with patch(
+            "qtpillo_pixelguard.pipeline.concurrent.futures.ThreadPoolExecutor",
+            return_value=Executor(),
+        ):
+            etapas, mediciones, _, _ = ejecutar_pipeline(
+                perfil, {"duplicados": [prod]}, ctxs, intento=1,
+            )
+
+        self.assertEqual(observados, [1.0])
+        self.assertEqual(etapas[0]["trazabilidad"][0]["categoria_fallo"], "timeout")
+        self.assertEqual(
+            {med["clave"] for med in mediciones[EV1]},
+            {"sha256_dup", "phash_dup"},
+        )
+        self.assertTrue(all(m["estado"] == "fallida" for m in mediciones[EV1]))
+        self.assertTrue(all(m["motivo_omision"] == "recurso_no_accesible" for m in mediciones[EV1]))
 
     def test_salida_invalida_materializa_error_modelo(self):
         def _mala_salida(ctxs):

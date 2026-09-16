@@ -184,7 +184,14 @@ def calcular_evidencia(
             vetos.append(veto)
         if med.get("confianza") is not None:
             confianzas.append(float(med["confianza"]))
-        if item["familia"] == "duplicado":
+        # pHash is retained in the evidence and score card, but the CA4
+        # profile makes it informational. Historical profiles may still carry
+        # the old blocking policy, so the policy is read from the frozen
+        # profile rather than inferred from the signal name.
+        if (
+            item["familia"] == "duplicado"
+            and umbral_cfg.get("politica") != "informativa"
+        ):
             min_dup = puntaje if min_dup is None else min(min_dup, puntaje)
         detalle = validar_detalle_seguro(dict(med.get("detalle", {}) or {}))
         senales_out.append(

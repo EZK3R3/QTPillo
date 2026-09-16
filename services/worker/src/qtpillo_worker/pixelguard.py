@@ -5,6 +5,9 @@ from __future__ import annotations
 from typing import Any, Callable, Optional
 
 from qtpillo_pixelguard.pipeline import componer_corrida
+from qtpillo_pixelguard.senales import evaluar_duplicado_exacto, evaluar_phash
+
+from .duplicados import computar_phash, phash_a_hex
 
 
 def _construir_contextos_por_evidencia(
@@ -33,6 +36,98 @@ def _construir_contextos_por_evidencia(
             "resultados_previos": {},
         }
     return contextos
+
+
+def _normalizar_vecino(vecino: dict[str, Any]) -> dict[str, Any]:
+    """Conserva solo el contrato estructurado que consume PixelGuard."""
+    salida = {
+        clave: vecino[clave]
+        for clave in (
+            "origen_evidencia_id", "evidencia_id", "reporte_id",
+            "sha256_servidor", "creado_en",
+        )
+        if vecino.get(clave) is not None
+    }
+    phash = vecino.get("phash")
+    if isinstance(phash, int) and 0 <= phash < (1 << 64):
+        salida["phash"] = phash
+    elif isinstance(phash, str) and len(phash) == 16:
+        try:
+            salida["phash"] = int(phash, 16)
+        except ValueError:
+            pass
+    elif isinstance(phash, str) and len(phash) == 64 and set(phash) <= {"0", "1"}:
+        salida["phash"] = int(phash, 2)
+    return salida
+
+
+def preparar_contextos_duplicados(
+    evidencias_ids: list[str],
+    originales: list[bytes],
+    perfil: Any,
+    *,
+    metadatos: Optional[list[dict[str, Any]]] = None,
+    calcular: Callable[[bytes], int] = computar_phash,
+    persistir: Callable[[str, str], Any] | None = None,
+    buscar: Callable[[str, int, int], list[dict[str, Any]]] | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Prepara vecinos independientes: calcular → fijar → consultar."""
+    if persistir is None or buscar is None:
+        raise RuntimeError("dependencias CA4 incompletas para preparar duplicados")
+    ventana = getattr(perfil, "duplicados_ventana_dias", None)
+    limite = getattr(perfil, "duplicados_limite_candidatos", None)
+    if not isinstance(ventana, int) or not isinstance(limite, int):
+        raise RuntimeError("perfil sin ventana/límite de duplicados")
+    metas = metadatos or []
+    contextos: dict[str, dict[str, Any]] = {}
+    for indice, evidencia_id in enumerate(evidencias_ids):
+        original = originales[indice] if indice < len(originales) else b""
+        phash = calcular(original)
+        persistir(evidencia_id, phash_a_hex(phash))
+        filas = buscar(evidencia_id, ventana, limite)
+        if not isinstance(filas, list):
+            raise TypeError("buscar_vecinos_estructurado debe devolver una lista")
+        candidatos = [_normalizar_vecino(fila) for fila in filas if isinstance(fila, dict)]
+        contextos[evidencia_id] = {
+            "original": original,
+            "metadatos": metas[indice] if indice < len(metas) else None,
+            "vecinos": {
+                "estado": "ok",
+                "candidatos": candidatos,
+                "phash_actual": phash,
+            },
+            "resultados_previos": {},
+            "origen_dato": "real",
+        }
+    return contextos
+
+
+def productor_duplicados_hashes(
+    contextos: dict[str, dict[str, Any]], perfil: Any = None,
+) -> dict[str, Any]:
+    """Callable puro del productor CA4, sin Pillow ni acceso a recursos."""
+    mediciones: dict[str, list[dict[str, Any]]] = {}
+    matches_sha = 0
+    distancias: list[int] = []
+    for evidencia_id, contexto in contextos.items():
+        sha = evaluar_duplicado_exacto(contexto, perfil)
+        phash = evaluar_phash(contexto, perfil, evidencia_id)
+        if sha.get("valor_bool") is True:
+            matches_sha += 1
+        if phash.get("valor") is not None:
+            distancias.append(int(phash["valor"]))
+        mediciones[evidencia_id] = [sha, phash]
+    return {
+        "mediciones_por_evidencia": mediciones,
+        "metricas": {
+            "candidatos_consultados": sum(
+                len((ctx.get("vecinos") or {}).get("candidatos", []))
+                for ctx in contextos.values()
+            ),
+            "matches_sha": matches_sha,
+            "hamming_minimo": min(distancias) if distancias else None,
+        },
+    }
 
 
 def ejecutar_pixelguard(

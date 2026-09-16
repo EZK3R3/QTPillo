@@ -5,12 +5,14 @@ from __future__ import annotations
 import logging
 import signal
 import hashlib
+from types import SimpleNamespace
 
 from .config import cargar_configuracion
 from .adaptadores.postgres import PostgresWorker
 from .adaptadores.persistencia.postgres import PostgresRepositorio
 from .adaptadores.storage import SupabaseStorage
-from .pixelguard import ejecutar_pixelguard
+from .pixelguard import computar_phash, ejecutar_pixelguard
+from .composicion import componer_dependencias
 from .runtime import WorkerRuntime
 from .orquestacion.redaccion import coordinar_redaccion
 from .adaptadores.fuentes.integridad import inspeccionar_evidencias
@@ -57,34 +59,42 @@ def main() -> None:
         }
 
     def corrida():
-        return {
-            "tomar_analisis": lambda: postgres.tomar_analisis(config.worker_id),
-            "perfil_por_id": postgres.perfil_por_id,
-            "registrar_acceso": registrar_acceso,
-            "descargar_origen": descargar,
-            "inspeccionar_integridad": inspeccionar_evidencias,
-            "metadatos_por_evidencia": postgres.metadatos_por_evidencia,
-            "origenes_por_evidencia": postgres.origenes_por_evidencia,
-            "extraer_exif_saneado": extraer_exif_saneado,
-            "verificar_c2pa": verificar_c2pa,
-            "productores_por_etapa": construir_productores_por_etapa,
-            "buscar_vecinos": lambda ids: [
+        deps = componer_dependencias(
+            tomar_analisis=lambda: postgres.tomar_analisis(config.worker_id),
+            perfil_por_id=postgres.perfil_por_id,
+            almacen=SimpleNamespace(
+                registrar_acceso=registrar_acceso,
+                descargar_origen=lambda evidencia_id: descargar([evidencia_id])[0],
+            ),
+            repositorio=repositorio,
+            llamar_pixelguard=ejecutar_pixelguard,
+            completar=postgres.completar_analisis,
+            reintentar=postgres.reintentar_analisis,
+            marcar_incompleto=postgres.marcar_analisis_incompleto,
+            inspeccionar=inspeccionar_evidencias,
+            metadatos_por_evidencia=postgres.metadatos_por_evidencia,
+            origenes_por_evidencia=postgres.origenes_por_evidencia,
+            buscar_vecinos=lambda ids: [
                 row for evidencia_id in ids
                 for row in postgres.buscar_vecinos(evidencia_id, 0.92)
             ],
-            "llamar_pixelguard": ejecutar_pixelguard,
+            latir=postgres.latir_analisis,
+            calcular_phash=computar_phash,
+            persistir_phash=postgres.fijar_phash,
+            buscar_vecinos_estructurado=postgres.buscar_vecinos_estructurado,
+            construir_productores=construir_productores_por_etapa,
+        )
+        deps.update({
+            "extraer_exif_saneado": extraer_exif_saneado,
+            "verificar_c2pa": verificar_c2pa,
             "coordinar_redaccion": coordinar_redaccion,
             "consultar_derivada": repositorio.consultar_derivada,
             "escribir_derivada": escribir_derivada,
             "confirmar_registro": repositorio.registrar_derivada,
-            "persistir": repositorio.persistir_resultado,
             "persistir_senales_deterministicas": repositorio.persistir_senales_deterministicas,
             "persistir_parcial": repositorio.persistir_parcial,
-            "completar": postgres.completar_analisis,
-            "reintentar": postgres.reintentar_analisis,
-            "marcar_incompleto": postgres.marcar_analisis_incompleto,
-            "latir": postgres.latir_analisis,
-        }
+        })
+        return deps
 
     runtime = WorkerRuntime(config, {
         "readiness_estricta": True,

@@ -164,3 +164,16 @@ class PostgresWorker:
     def buscar_vecinos(self, evidencia_id: str, umbral: float, limite: int = 5) -> list[dict[str, Any]]:
         with self._call("select * from antifraude.buscar_near_duplicates(%s,%s,%s)", (evidencia_id, umbral, limite)) as cur:
             return [dict(row) if hasattr(row, "keys") else dict(zip([d[0] for d in cur.description], row)) for row in cur.fetchall()]
+
+    def fijar_phash(self, evidencia_id: str, phash: str) -> dict[str, Any] | None:
+        with self._call("select * from public.fijar_phash(%s,%s)", (evidencia_id, phash)) as cur:
+            return self._one(cur)
+
+    def buscar_vecinos_estructurado(
+        self, evidencia_id: str, ventana_dias: int, limite: int,
+    ) -> list[dict[str, Any]]:
+        with self._call(
+            "select * from antifraude.buscar_vecinos_estructurado(%s,%s,%s)",
+            (evidencia_id, ventana_dias, limite),
+        ) as cur:
+            return self._many(cur)

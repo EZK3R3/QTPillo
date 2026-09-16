@@ -11,6 +11,8 @@
     "etapas": { "type": "array", "minItems": 1, "maxItems": 16, "items": { "type": "string" } },
     "near_dup_umbral": { "type": "number", "minimum": 0, "maximum": 1 },
     "phash_hamming_max": { "type": "integer", "minimum": 0, "maximum": 64 },
+    "duplicados_ventana_dias": { "type": "integer", "minimum": 1, "maximum": 3650 },
+    "duplicados_limite_candidatos": { "type": "integer", "minimum": 1, "maximum": 1000 },
     "compuertas": {
       "type": "object",
       "additionalProperties": { "$ref": "senal_condicion.v1.json" }
