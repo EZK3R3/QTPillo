@@ -16,7 +16,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Callable, Optional, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr, conint, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr, conint, field_validator, model_validator
 
 VERSION_RESULTADO = 1
 METODO_AGREGACION = "minimo_con_consenso"
@@ -101,6 +101,13 @@ MAX_DETALLE_BYTES = 4096
 
 ORIGENES_DATO = ("real", "simulado")
 ESTADOS_INSPECCION = ("valida", "ausente", "ilegible", "incompatible", "transitorio")
+ESTADOS_FAMILIA = ("evaluada", "omitida", "fallida")
+
+# Señales de bloqueo fijo: deben estar presentes y evaluadas como True
+# para que la corrida pueda continuar (no delegables a política ni veto)
+SENALES_BLOQUEO_FIJO = frozenset({
+    "formato_valido", "tamano_valido", "dimensiones_validas", "hash_coincide"
+})
 
 _PII_PATTERNS = (
     re.compile(r"sk-[A-Za-z0-9\-_]{3,}"),
@@ -336,6 +343,157 @@ class MetadatosEvidencia(BaseModel):
         }
 
 
+# --- Modelos internos para señales determinísticas (no amplían el DTO público) ---
+
+_SENIAL_BLOQUEO_FIJO_RE = re.compile(r"^[a-z][a-z0-9_]{2,39}$")
+
+
+class HechosCaptura(BaseModel):
+    """Hechos internos de captura (cliente, GPS, hash recibido, hora de servicio).
+
+    Contrato interno: no contiene bytes, rutas ni contenido libre.
+    No amplía el schema público de resultados.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    origen_captura: Optional[Literal["live", "galeria", "desconocido"]] = None
+    cliente_version: Optional[StrictStr] = None
+    hash_cliente: Optional[StrictStr] = None
+    hash_servidor: Optional[StrictStr] = None
+    hash_recibido: Optional[StrictStr] = None
+    gps_lat: Optional[StrictFloat] = None
+    gps_lon: Optional[StrictFloat] = None
+    precision_gps_m: Optional[StrictFloat] = None
+    capturado_en: Optional[StrictStr] = None
+    hora_recepcion_servicio: Optional[StrictStr] = None
+
+    @field_validator("hash_cliente", "hash_servidor", "hash_recibido")
+    @classmethod
+    def _hash_hexadecimal(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        if not isinstance(v, str) or not re.match(r"^[0-9a-f]{64}$", v.lower()):
+            raise ValueError("hash debe ser hexadecimal SHA-256 de 64 caracteres")
+        return v.lower()
+
+    @field_validator("gps_lat")
+    @classmethod
+    def _lat_rango(cls, v: Optional[float]) -> Optional[float]:
+        if v is not None and not -90 <= v <= 90:
+            raise ValueError("gps_lat debe estar entre -90 y 90")
+        return v
+
+    @field_validator("gps_lon")
+    @classmethod
+    def _lon_rango(cls, v: Optional[float]) -> Optional[float]:
+        if v is not None and not -180 <= v <= 180:
+            raise ValueError("gps_lon debe estar entre -180 y 180")
+        return v
+
+    @field_validator("precision_gps_m")
+    @classmethod
+    def _precision_positiva(cls, v: Optional[float]) -> Optional[float]:
+        if v is not None and v < 0:
+            raise ValueError("precision_gps_m debe ser >= 0")
+        return v
+
+
+class HechosExif(BaseModel):
+    """Hechos internos de EXIF saneado (8 campos de la whitelist).
+
+    Contrato interno: solo los 8 campos autorizados en exif_saneado.v1.
+    No compara contra GPS externo ni modifica el binario original.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    estado_fuente: Literal["disponible", "ausente", "fallida"] = "disponible"
+    motivo_fallo: Optional[StrictStr] = None
+    make: Optional[StrictStr] = None
+    model: Optional[StrictStr] = None
+    datetime_original: Optional[StrictStr] = None
+    gps_lat: Optional[StrictFloat] = None
+    gps_lon: Optional[StrictFloat] = None
+    gps_alt: Optional[StrictFloat] = None
+    orientation: Optional[StrictInt] = None
+    software: Optional[StrictStr] = None
+
+    @field_validator("gps_lat")
+    @classmethod
+    def _lat_rango(cls, v: Optional[float]) -> Optional[float]:
+        if v is not None and not -90 <= v <= 90:
+            raise ValueError("gps_lat debe estar entre -90 y 90")
+        return v
+
+    @field_validator("gps_lon")
+    @classmethod
+    def _lon_rango(cls, v: Optional[float]) -> Optional[float]:
+        if v is not None and not -180 <= v <= 180:
+            raise ValueError("gps_lon debe estar entre -180 y 180")
+        return v
+
+    @field_validator("gps_alt")
+    @classmethod
+    def _alt_rango(cls, v: Optional[float]) -> Optional[float]:
+        if v is not None and not -500 <= v <= 9000:
+            raise ValueError("gps_alt debe estar entre -500 y 9000 metros")
+        return v
+
+    @field_validator("orientation")
+    @classmethod
+    def _orientation_rango(cls, v: Optional[int]) -> Optional[int]:
+        if v is not None and not 1 <= v <= 8:
+            raise ValueError("orientation debe estar entre 1 y 8")
+        return v
+
+
+class HechosC2PA(BaseModel):
+    """Hechos internos de resumen C2PA (verificación local).
+
+    Contrato interno: solo campos de resumen seguros.
+    Nunca contiene el manifiesto completo, certificados privados o credenciales.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    estado_verificacion: Literal["evaluada", "fallida"] = "evaluada"
+    presente: StrictBool
+    valida: Optional[StrictBool] = None
+    emisor: Optional[StrictStr] = None
+    claim_generator: Optional[StrictStr] = None
+    fuente: Optional[StrictStr] = None
+    nota: Optional[StrictStr] = None
+    confianza: Optional[StrictFloat] = None
+    origen_dato: Literal["real", "simulado"]
+
+    @field_validator("confianza")
+    @classmethod
+    def _confianza_rango(cls, v: Optional[float]) -> Optional[float]:
+        if v is not None and not 0 <= v <= 1:
+            raise ValueError("confianza debe estar entre 0 y 1")
+        return v
+
+    @field_validator("nota")
+    @classmethod
+    def _nota_longitud(cls, v: Optional[str]) -> Optional[str]:
+        if v is not None and len(v) > 200:
+            raise ValueError("nota no puede superar 200 caracteres")
+        return v
+
+    @model_validator(mode="after")
+    def _estado_coherente(self) -> "HechosC2PA":
+        if self.estado_verificacion == "fallida":
+            if self.valida is not None:
+                raise ValueError("verificación fallida no puede declarar valida")
+            return self
+        if self.presente and self.valida is None:
+            raise ValueError("manifiesto presente exige valida true o false")
+        if not self.presente and self.valida is not None:
+            raise ValueError("manifiesto ausente exige valida null")
+        return self
+
+
 class EvidenciaEntrada(BaseModel):
     """Una evidencia cargada en memoria (Pydantic v2, extra forbid)."""
 
@@ -490,6 +648,75 @@ class ProductorDeclaracion(BaseModel):
                 f"(permitidos: {list(INSUMOS_AUTORIZADOS)})"
             )
         return tuple(dict.fromkeys(v))
+
+
+# --- Configuración de captura determinística ---
+
+class BandaPrecisionGPS(BaseModel):
+    """Banda de precisión GPS para clasificación.
+
+    Define un rango de precisión con un nombre descriptivo.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    nombre: StrictStr = Field(min_length=1, max_length=40)
+    max_m: StrictFloat = Field(ge=0)
+
+    @field_validator("nombre")
+    @classmethod
+    def _nombre_valido(cls, v: str) -> str:
+        if not v or not v.strip():
+            raise ValueError("nombre no puede estar vacío")
+        return v.strip()
+
+
+class ConfiguracionCaptura(BaseModel):
+    """Configuración para señales determinísticas de captura.
+
+    Define clientes compatibles y bandas de precisión GPS.
+    Requerido cuando el perfil declara señales de captura/hash/GPS.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    clientes_compatibles: tuple[str, ...]
+    bandas_precision_gps: tuple[BandaPrecisionGPS, ...]
+
+    @field_validator("clientes_compatibles")
+    @classmethod
+    def _clientes_validos(cls, v: tuple[str, ...]) -> tuple[str, ...]:
+        if not v:
+            raise ValueError("clientes_compatibles no puede estar vacío")
+        clientes = []
+        for cliente in v:
+            if not cliente or not cliente.strip():
+                raise ValueError("cliente no puede estar vacío")
+            cliente_limpio = cliente.strip()
+            if len(cliente_limpio) > 40:
+                raise ValueError(f"cliente {cliente_limpio!r} supera 40 caracteres")
+            clientes.append(cliente_limpio)
+        if len(set(clientes)) != len(clientes):
+            raise ValueError("clientes_compatibles no puede tener duplicados")
+        return tuple(clientes)
+
+    @field_validator("bandas_precision_gps")
+    @classmethod
+    def _bandas_validas(cls, v: tuple[BandaPrecisionGPS, ...]) -> tuple[BandaPrecisionGPS, ...]:
+        if not v:
+            raise ValueError("bandas_precision_gps no puede estar vacío")
+        nombres = [b.nombre for b in v]
+        if len(set(nombres)) != len(nombres):
+            raise ValueError("bandas_precision_gps no puede tener nombres duplicados")
+        # Verificar que los límites son estrictamente crecientes
+        limites = [b.max_m for b in v]
+        for i in range(1, len(limites)):
+            if limites[i] <= limites[i-1]:
+                raise ValueError(
+                    f"bandas_precision_gps debe tener límites estrictamente crecientes: "
+                    f"banda {i} tiene max_m={limites[i]} <= banda {i-1} con max_m={limites[i-1]}"
+                )
+        return v
 
 
 @dataclass(frozen=True)

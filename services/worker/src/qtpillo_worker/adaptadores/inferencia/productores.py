@@ -1,0 +1,57 @@
+"""Fábrica productiva de productores PixelGuard con degradación fail-closed."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from typing import Any
+
+from qtpillo_pixelguard.contratos import ProductorEjecutor
+
+
+class ProductorNoDisponible(RuntimeError):
+    """La implementación registrada para un productor no está disponible."""
+
+
+ProductorCallable = Callable[[dict[str, dict[str, Any]]], dict[str, Any]]
+
+
+def _productor_no_disponible(productor_id: str) -> ProductorCallable:
+    def _fallar(_contextos: dict[str, dict[str, Any]]) -> dict[str, Any]:
+        raise ProductorNoDisponible(
+            f"productor {productor_id!r} no tiene adaptador de inferencia registrado"
+        )
+
+    return _fallar
+
+
+def construir_productores_por_etapa(
+    perfil: Any,
+    registro: Mapping[str, ProductorCallable] | None = None,
+) -> dict[str, list[ProductorEjecutor]]:
+    """Materializa todas las declaraciones del perfil como ejecutores reales.
+
+    El registro se indexa por ``productor_id`` o ``modelo_id``. Una entrada
+    ausente no se reemplaza por un productor vacío: se instala un ejecutor que
+    falla y deja que el pipeline materialice las señales contractuales como
+    ``fallida``. Así el resultado nunca parece válido por omisión de wiring.
+    """
+
+    implementaciones = dict(registro or {})
+    salida: dict[str, list[ProductorEjecutor]] = {}
+    for etapa, declaraciones in perfil.productores_por_etapa.items():
+        ejecutores: list[ProductorEjecutor] = []
+        for declaracion in declaraciones:
+            implementacion = (
+                implementaciones.get(declaracion.productor_id)
+                or implementaciones.get(declaracion.modelo_id)
+                or _productor_no_disponible(declaracion.productor_id)
+            )
+            ejecutores.append(
+                ProductorEjecutor(
+                    declaracion=declaracion,
+                    callable=implementacion,
+                )
+            )
+        if ejecutores:
+            salida[etapa] = ejecutores
+    return salida

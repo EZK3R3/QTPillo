@@ -8,7 +8,7 @@ ocultos y sin emitir resultado de negocio válido.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Optional
 import math
 
 from pydantic import BaseModel, ConfigDict, computed_field, field_validator
@@ -18,6 +18,7 @@ from .contratos import (
     FAMILIAS_VALIDAS,
     METODO_AGREGACION,
     VERSION_RESULTADO,
+    ConfiguracionCaptura,
     PerfilAusente,
     PerfilInvalido,
     ProductorDeclaracion,
@@ -25,6 +26,65 @@ from .contratos import (
     validar_propiedad_senales,
     validar_uuid,
 )
+
+
+# Las señales CA3 se materializan antes del runtime de productores. Nunca son
+# propiedad de una fila de `perfil_modelos`, aunque compartan una etapa pública
+# con productores de inferencia.
+SENALES_DETERMINISTICAS_PREEVALUADAS = frozenset(
+    {
+        "hash_coincide",
+        "captura_en_vivo",
+        "precision_gps",
+        "exif_consistente",
+        "c2pa_valida",
+    }
+)
+
+# Ownership canónico de las señales que sí requieren un productor. La clave de
+# modelo viene del RPC `perfil_por_id`; no se infiere por familia porque una
+# misma etapa puede contener múltiples modelos con salidas distintas.
+SENALES_POR_MODELO_CLAVE: dict[str, tuple[str, ...]] = {
+    "detector-ia-siglip-dinov2": ("ia_generada_prob",),
+    "recaptura-fft-gb": ("moire_fft",),
+    "splicing-trufor": ("trufor_prob",),
+    "splicing-catnet": ("splicing_prob",),
+    "embedding-dinov2-base": ("embedding_near_dup",),
+    "hash-phash-imagehash": ("phash_dup",),
+    "motor-reglas-pico-placa": (
+        "gps_en_ciudad",
+        "hora_vs_sol",
+        "exif_gps_desvio",
+        "clima_coherente",
+        "osm_coherente",
+    ),
+    "deteccion-objetos": ("calidad_imagen",),
+    "redaccion-egoblur-gen2": (),
+    "ocr-fast-alpr": (),
+    "vlm-claude-haiku-4-5": (),
+}
+
+SENALES_REQUIEREN_PRODUCTOR = frozenset(
+    senal
+    for senales in SENALES_POR_MODELO_CLAVE.values()
+    for senal in senales
+)
+
+_SENALES_POR_ETAPA_CANONICA: dict[str, tuple[str, ...]] = {
+    "integridad": (
+        "hash_coincide",
+        "captura_en_vivo",
+        "precision_gps",
+        "c2pa_valida",
+    ),
+    "exif_gps": ("gps_en_ciudad", "exif_gps_desvio", "exif_consistente"),
+    "contexto": ("hora_vs_sol", "clima_coherente", "osm_coherente"),
+    "duplicados": ("embedding_near_dup", "phash_dup"),
+    "recaptura": ("moire_fft",),
+    "ia_generada": ("ia_generada_prob",),
+    "splicing": ("trufor_prob", "splicing_prob"),
+    "deteccion": ("calidad_imagen",),
+}
 
 
 class PerfilEjecucion(BaseModel):
@@ -50,6 +110,7 @@ class PerfilEjecucion(BaseModel):
     calibrado: bool
     near_dup_umbral: float
     phash_hamming_max: int
+    captura: Optional[ConfiguracionCaptura] = None
 
     @computed_field  # type: ignore[misc]
     @property
@@ -410,32 +471,49 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
     # permitiendo múltiples productores por etapa. Una señal pertenece a un
     # único productor: la colisión sin regla de combinación se rechaza en
     # `validar_propiedad_senales` (PerfilInvalido).
-    _FAMILIAS_POR_ETAPA: dict[str, tuple[str, ...]] = {
-        "integridad": ("metadatos", "hash_cliente"),
-        "exif_gps": ("gps_hora", "metadatos"),
-        "contexto": ("contexto",),
-        "duplicados": ("duplicado",),
-        "recaptura": ("recaptura",),
-        "ia_generada": ("ia_generada",),
-        "splicing": ("splicing",),
-        "redaccion": ("captura",),
-        "deteccion": ("recaptura",),
-        "ocr_placa": ("captura",),
-        "runt": ("metadatos",),
-        "motor_reglas": ("contexto",),
-        "clasificacion_vlm": ("ia_generada",),
-        "embeddings": ("duplicado",),
-        "miniatura": ("captura",),
-        "score": (),
-    }
-
     productores_por_etapa_dict: dict[str, list[ProductorDeclaracion]] = {}
+    perfil_rpc_con_claves = False
 
     def _senales_para_etapa(etapa: str, umbrales_map: dict[str, dict[str, Any]]) -> tuple[str, ...]:
-        familias = _FAMILIAS_POR_ETAPA.get(etapa, ())
         return tuple(
-            c for c, cfg in umbrales_map.items() if cfg.get("familia") in familias
+            clave
+            for clave in _SENALES_POR_ETAPA_CANONICA.get(etapa, ())
+            if clave in umbrales_map
+            and clave not in SENALES_DETERMINISTICAS_PREEVALUADAS
         )
+
+    def _senales_para_modelo(
+        item: dict[str, Any], etapa: str
+    ) -> tuple[str, ...]:
+        senales_raw = item.get("senales_esperadas")
+        if senales_raw is not None:
+            if not isinstance(senales_raw, (list, tuple)):
+                raise PerfilInvalido("perfil.modelos.senales_esperadas: lista o tupla")
+            senales = tuple(str(senal) for senal in senales_raw)
+        else:
+            clave_modelo = item.get("clave")
+            if isinstance(clave_modelo, str) and clave_modelo in SENALES_POR_MODELO_CLAVE:
+                # DINOv2 aparece tanto en `duplicados` (produce la señal) como
+                # en `embeddings` (persiste el vector); solo la primera fila es
+                # dueña de `embedding_near_dup`.
+                candidatas = (
+                    ()
+                    if clave_modelo == "embedding-dinov2-base"
+                    and etapa == "embeddings"
+                    else SENALES_POR_MODELO_CLAVE[clave_modelo]
+                )
+                senales = tuple(senal for senal in candidatas if senal in umbrales)
+            else:
+                # Compatibilidad para fixtures/perfiles previos al RPC enriquecido.
+                # El fallback es por etapa exacta, nunca por familia.
+                senales = _senales_para_etapa(etapa, umbrales)
+        colision = set(senales) & SENALES_DETERMINISTICAS_PREEVALUADAS
+        if colision:
+            raise PerfilInvalido(
+                "perfil.modelos: señales determinísticas preevaluadas no pueden "
+                f"pertenecer a productores: {sorted(colision)}"
+            )
+        return senales
 
     if "modelos_por_etapa" in fijado and fijado.get("modelos_por_etapa") is not None:
         bruto_modelos = fijado.get("modelos_por_etapa")
@@ -463,6 +541,10 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
         bruto_lista = fijado.get("modelos")
         if not isinstance(bruto_lista, list):
             raise PerfilInvalido("perfil.modelos: debe ser array de {etapa, modelo_id}")
+        perfil_rpc_con_claves = bool(bruto_lista) and all(
+            isinstance(item, dict) and isinstance(item.get("clave"), str)
+            for item in bruto_lista
+        )
         for index, item in enumerate(bruto_lista):
             if not isinstance(item, dict):
                 raise PerfilInvalido(f"perfil.modelos[{index}]: debe ser objeto")
@@ -481,15 +563,7 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
                 raise PerfilInvalido(
                     f"perfil.modelos[{index}].productor_id: string no vacío"
                 )
-            senales_raw = item.get("senales_esperadas")
-            if senales_raw is None:
-                senales = _senales_para_etapa(etapa, umbrales)
-            elif isinstance(senales_raw, (list, tuple)):
-                senales = tuple(str(s) for s in senales_raw)
-            else:
-                raise PerfilInvalido(
-                    f"perfil.modelos[{index}].senales_esperadas: lista o tupla"
-                )
+            senales = _senales_para_modelo(item, etapa)
             timeout_raw = item.get("timeout_ms")
             if timeout_raw is not None and not isinstance(timeout_raw, int):
                 raise PerfilInvalido(
@@ -509,9 +583,10 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
                     insumos=tuple(str(i) for i in insumos_raw),
                 )
             )
-    # Si no se declaró nada, `productores_por_etapa_dict == {}` (aceptado;
-    # el chequeo contra el pipeline se hace abajo y rechaza las etapas
-    # con señales esperadas en umbrales pero sin productor).
+    else:
+        raise PerfilInvalido(
+            "perfil: faltan modelos explícitos (modelos_por_etapa o modelos)"
+        )
 
     # Validar propiedad de señales entre productores de la misma etapa.
     if productores_por_etapa_dict:
@@ -522,17 +597,33 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
             }
         )
 
-    # Etapas del pipeline con señales esperadas deben tener productor.
-    senales_por_etapa_pipeline: dict[str, set[str]] = {
-        etapa_pl: set(_senales_para_etapa(etapa_pl, umbrales))
-        for etapa_pl in etapas
+    # Ownership global: cada señal de inferencia declarada por el perfil tiene
+    # exactamente un productor. Las determinísticas no participan de este mapa.
+    propietarios: dict[str, list[str]] = {}
+    for prods in productores_por_etapa_dict.values():
+        for prod in prods:
+            for senal in prod.senales_esperadas:
+                propietarios.setdefault(senal, []).append(prod.productor_id)
+    requeridas = {
+        senal
+        for senal in set(umbrales) & SENALES_REQUIEREN_PRODUCTOR
+        if any(
+            senal in senales_etapa and etapa in etapas
+            for etapa, senales_etapa in _SENALES_POR_ETAPA_CANONICA.items()
+        )
     }
-    for etapa_pl, senales in senales_por_etapa_pipeline.items():
-        if senales and etapa_pl not in productores_por_etapa_dict:
-            raise PerfilInvalido(
-                f"perfil.pipeline.etapa {etapa_pl}: sin productor declarado "
-                f"para {len(senales)} señales esperadas"
-            )
+    faltantes = sorted(requeridas - set(propietarios))
+    ambiguas = {
+        senal: ids for senal, ids in propietarios.items() if len(set(ids)) != 1
+    }
+    if faltantes and perfil_rpc_con_claves:
+        raise PerfilInvalido(
+            f"perfil: señales sin productor canónico: {faltantes}"
+        )
+    if ambiguas:
+        raise PerfilInvalido(
+            f"perfil: ownership ambiguo de señales: {ambiguas}"
+        )
 
     productores_por_etapa = {
         etapa: tuple(prods)
@@ -567,6 +658,68 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
                     f"perfil: señal {clave!r} con peso pero sin umbral declarado"
                 )
 
+    # Configuración de captura determinística
+    # Si el perfil declara señales de captura (captura_en_vivo, precision_gps, hash_coincide),
+    # debe tener pipeline.captura con clientes_compatibles y bandas_precision_gps.
+    senales_captura = {"captura_en_vivo", "precision_gps", "hash_coincide"}
+    senales_perfil = set(umbrales.keys())
+    requiere_captura = bool(senales_captura & senales_perfil)
+
+    captura_config: Optional[ConfiguracionCaptura] = None
+
+    if requiere_captura:
+        # El perfil tiene señales de captura, exigir configuración
+        if "captura" not in pipeline:
+            raise PerfilInvalido(
+                "perfil.pipeline: falta configuración 'captura' para señales "
+                f"{sorted(senales_captura & senales_perfil)}"
+            )
+        captura_raw = pipeline.get("captura")
+        if not isinstance(captura_raw, dict):
+            raise PerfilInvalido("perfil.pipeline.captura: debe ser objeto")
+
+        # Validar y construir ConfiguracionCaptura
+        clientes_raw = captura_raw.get("clientes_compatibles")
+        if not isinstance(clientes_raw, list) or not clientes_raw:
+            raise PerfilInvalido("perfil.pipeline.captura.clientes_compatibles: lista no vacía")
+
+        bandas_raw = captura_raw.get("bandas_precision_gps")
+        if not isinstance(bandas_raw, list) or not bandas_raw:
+            raise PerfilInvalido("perfil.pipeline.captura.bandas_precision_gps: lista no vacía")
+
+        for index, cliente in enumerate(clientes_raw):
+            if not isinstance(cliente, str):
+                raise PerfilInvalido(
+                    f"perfil.pipeline.captura.clientes_compatibles[{index}]: string sin coerción"
+                )
+        for index, banda in enumerate(bandas_raw):
+            if not isinstance(banda, dict):
+                raise PerfilInvalido(
+                    f"perfil.pipeline.captura.bandas_precision_gps[{index}]: objeto"
+                )
+            if not isinstance(banda.get("nombre"), str):
+                raise PerfilInvalido(
+                    f"perfil.pipeline.captura.bandas_precision_gps[{index}].nombre: string sin coerción"
+                )
+            _numero_crudo(
+                banda.get("max_m"),
+                f"perfil.pipeline.captura.bandas_precision_gps[{index}].max_m",
+                minimo=0,
+            )
+
+        try:
+            from .contratos import BandaPrecisionGPS
+            bandas = tuple(
+                BandaPrecisionGPS(nombre=b["nombre"], max_m=b["max_m"])
+                for b in bandas_raw
+            )
+            captura_config = ConfiguracionCaptura(
+                clientes_compatibles=tuple(clientes_raw),
+                bandas_precision_gps=bandas,
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            raise PerfilInvalido(f"perfil.pipeline.captura: {exc}") from exc
+
     return PerfilEjecucion(
         perfil_id=perfil_id,
         # Older in-memory fixtures predate the SQL RPC's contractual clave;
@@ -588,6 +741,7 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
         calibrado=calibrado,
         near_dup_umbral=near_dup,
         phash_hamming_max=phash_max,
+        captura=captura_config,
     )
 
 

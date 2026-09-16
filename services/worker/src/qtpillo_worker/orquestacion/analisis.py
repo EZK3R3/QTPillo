@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import hashlib
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
@@ -14,13 +15,22 @@ from ..adaptadores.fuentes.integridad import (
     OriginalInvalido,
     inspeccionar_evidencias,
 )
-from qtpillo_pixelguard.senales import evaluar_integridad, mediciones_compatibles_con_perfil, origen_de_mediciones
+from qtpillo_pixelguard.senales import (
+    evaluar_integridad,
+    evaluar_captura,
+    evaluar_exif,
+    evaluar_c2pa,
+    mediciones_compatibles_con_perfil,
+    origen_de_mediciones,
+    fusionar_mediciones,
+    metricas_estados_familias,
+)
 from qtpillo_pixelguard.contratos import OutcomeCorrida
 
-_LIMITES_INTEGRIDAD_FIJOS = frozenset({
-    "formato_valido", "tamano_valido", "dimensiones_validas",
-})
+from qtpillo_pixelguard.contratos import SENALES_BLOQUEO_FIJO
 
+# Gate fijo: las cuatro señales deben estar presentes y evaluadas como True
+# antes de continuar con productores y score. No delegable a política ni veto.
 CODIGO_REINTENTABLE = "error_ejecucion"
 CODIGO_BLOQUEANTE = "senal_bloqueante_no_calculable"
 CODIGO_RESULTADO_INVALIDO = "resultado_invalido"
@@ -278,6 +288,9 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
             deps["registrar_acceso"](evidencia_id, "analisis")
         originales = deps["descargar_origen"](trabajo.get("evidencia_ids", []) or [])
         mediciones = None
+        metricas_deterministicas: dict[str, Any] = {}
+        resumenes_deterministicos: list[dict[str, Any]] = []
+        origen_corrida = "simulado"
         if "inspeccionar_integridad" in deps:
             metadatos = deps.get("metadatos_por_evidencia", lambda _ids: [])(
                 trabajo.get("evidencia_ids", []) or []
@@ -296,25 +309,119 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
                 if hecho.estado == "transitorio":
                     raise AccesoTransitorio("original no disponible temporalmente")
             mediciones = {}
-            for eid, hecho in zip(trabajo.get("evidencia_ids", []) or [], hechos):
-                # These are fixed integrity gates, not profile signals. Evaluate
-                # once and block before the profile can filter them out.
-                evaluadas = evaluar_integridad(hecho)
-                limites = {
-                    medicion["clave"]: medicion
-                    for medicion in evaluadas
-                    if medicion["clave"] in _LIMITES_INTEGRIDAD_FIJOS
-                }
-                if (
-                    set(limites) != _LIMITES_INTEGRIDAD_FIJOS
-                    or any(
-                        medicion.get("estado") != "evaluada"
-                        or medicion.get("valor_bool") is not True
-                        for medicion in limites.values()
+            mediciones_para_estados: dict[str, list[dict[str, Any]]] = {}
+            evidencias_ids = trabajo.get("evidencia_ids", []) or []
+            for idx, (eid, hecho) in enumerate(zip(evidencias_ids, hechos)):
+                # Estas son señales determinísticas, no de productores configurables.
+                # Se evalúan antes del pipeline y el gate fijo bloquea si fallan.
+                evaluadas_integridad = evaluar_integridad(hecho)
+                mediciones[eid] = list(evaluadas_integridad)
+
+                # Obtener metadatos de esta evidencia
+                metadatos_eid = metadatos[idx] if idx < len(metadatos or []) else None
+                bytes_original = originales[idx] if idx < len(originales) else None
+
+                # Captura siempre materializa hash_coincide; el perfil vigente
+                # debe aportar la configuración explícita, sin defaults ocultos.
+                metadatos_eid = metadatos_eid if isinstance(metadatos_eid, dict) else {}
+                config_captura = getattr(perfil, "captura", None)
+                if config_captura is None:
+                    raise ResultadoRechazado(
+                        CODIGO_BLOQUEANTE,
+                        "perfil sin pipeline.captura para gate fijo",
+                        analisis_id,
+                        trabajo.get("reporte_id"),
                     )
-                ):
-                    raise OriginalInvalido("original no cumple los límites de integridad")
-                mediciones[eid] = mediciones_compatibles_con_perfil(evaluadas, perfil)
+                hash_recibido = (
+                    hashlib.sha256(bytes_original).hexdigest()
+                    if isinstance(bytes_original, bytes) else None
+                )
+                hechos_captura = {
+                    "origen_captura": metadatos_eid.get("origen_captura"),
+                    "cliente_version": metadatos_eid.get("cliente_version"),
+                    "hash_cliente": metadatos_eid.get("hash_cliente"),
+                    "hash_servidor": metadatos_eid.get("hash_servidor"),
+                    "hash_recibido": hash_recibido,
+                    "gps_lat": metadatos_eid.get("gps_lat"),
+                    "gps_lon": metadatos_eid.get("gps_lon"),
+                    "hora_recepcion_servicio": metadatos_eid.get("hora_recepcion_servicio"),
+                    "capturado_en": metadatos_eid.get("capturado_en"),
+                    "precision_gps_m": metadatos_eid.get("precision_gps_m"),
+                }
+                meds_captura = evaluar_captura(hechos_captura, config_captura)
+                mediciones[eid].extend(meds_captura)
+
+                resumen_evidencia: dict[str, Any] = {
+                    "evidencia_id": eid,
+                    "integridad_verificada": True,
+                }
+
+                # Evaluar EXIF si hay adaptador disponible
+                if "extraer_exif_saneado" in deps and bytes_original:
+                    hechos_exif = deps["extraer_exif_saneado"](
+                        bytes_original, origen_dato=hecho.origen_dato
+                    )
+                    mediciones[eid].extend(evaluar_exif(hechos_exif))
+                    if hechos_exif.estado_fuente != "fallida":
+                        resumen_evidencia["exif_saneado"] = {
+                            clave: valor
+                            for clave, valor in hechos_exif.model_dump().items()
+                            if clave not in {"estado_fuente", "motivo_fallo"}
+                            and valor is not None
+                        }
+
+                # Evaluar C2PA si hay adaptador disponible
+                if "verificar_c2pa" in deps and bytes_original:
+                    hechos_c2pa = deps["verificar_c2pa"](
+                        bytes_original, origen_dato=hecho.origen_dato
+                    )
+                    mediciones[eid].extend(evaluar_c2pa(hechos_c2pa))
+                    if hechos_c2pa.estado_verificacion != "fallida":
+                        resumen_evidencia["c2pa"] = {
+                            clave: valor
+                            for clave, valor in hechos_c2pa.model_dump().items()
+                            if clave != "estado_verificacion" and valor is not None
+                        }
+
+                # Gate fijo exacto, independiente de política, veto y pesos.
+                gate_fijo = {
+                    med["clave"]: med
+                    for med in mediciones[eid]
+                    if med["clave"] in SENALES_BLOQUEO_FIJO
+                }
+                if set(gate_fijo) != SENALES_BLOQUEO_FIJO:
+                    faltantes = SENALES_BLOQUEO_FIJO - set(gate_fijo)
+                    raise ResultadoRechazado(
+                        CODIGO_BLOQUEANTE,
+                        f"señales bloqueantes no calculables: {', '.join(sorted(faltantes))}",
+                        analisis_id,
+                        trabajo.get("reporte_id"),
+                    )
+                for clave, med in gate_fijo.items():
+                    if med.get("estado") != "evaluada" or med.get("valor_bool") is not True:
+                        raise ResultadoRechazado(
+                            CODIGO_BLOQUEANTE,
+                            f"señal bloqueante {clave} no evaluada como True",
+                            analisis_id,
+                            trabajo.get("reporte_id"),
+                        )
+
+                mediciones_para_estados[eid] = list(mediciones[eid])
+                resumenes_deterministicos.append(resumen_evidencia)
+                # Compatibilizar con perfil para el pipeline
+                mediciones[eid] = mediciones_compatibles_con_perfil(mediciones[eid], perfil)
+
+            metricas_deterministicas = metricas_estados_familias(
+                mediciones_para_estados
+            )
+            horas = [
+                med.get("valor_bool") is True
+                for meds in mediciones_para_estados.values()
+                for med in meds
+                if med.get("clave") == "hora_recepcion_servicio_confiable"
+            ]
+            if horas:
+                metricas_deterministicas["hora_recepcion_servicio_confiable"] = all(horas)
             origen_corrida = origen_dato_corrida([hecho.origen_dato for hecho in hechos])
         # NeuralMask/EgoBlur precede PixelGuard. Cada evidencia tiene su propio
         # estado: un fallo no interrumpe la preparación de las restantes, pero
@@ -467,8 +574,13 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
                     )
                     else productores_inyectados
                 ) or {}
-            except Exception:
-                inyectados = {}
+            except Exception as exc:
+                raise ResultadoRechazado(
+                    CODIGO_BLOQUEANTE,
+                    f"fábrica de productores no disponible: {_sanear(str(exc))}",
+                    analisis_id,
+                    trabajo.get("reporte_id"),
+                ) from exc
             for etapa, prods in inyectados.items():
                 # Si nos pasaron ejecutores simples, los tratamos como legacy.
                 if all(callable(p) for p in prods):
@@ -529,12 +641,14 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
                     productores=productores_para_pipeline or inyectados,
                     contextos_por_evidencia=contextos_por_evidencia,
                     intento=intento + 1,
+                    metricas_deterministicas=metricas_deterministicas,
                 )
             else:
                 resultado = llamar_pixelguard(
                     originales, vecinos, perfil, mediciones, origen_corrida,
                     ejecutores=productores_callables_legado or {},
                     intento=intento + 1,
+                    metricas_deterministicas=metricas_deterministicas,
                 )
         else:
             # Path legacy (sin `inspeccionar_integridad`): argumentos mínimos
@@ -564,6 +678,9 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
             resultado, perfil,
             analisis_id=analisis_id, reporte_id=trabajo.get("reporte_id"),
         )
+        persistir_deterministas = deps.get("persistir_senales_deterministicas")
+        if persistir_deterministas is not None and resumenes_deterministicos:
+            persistir_deterministas(resumenes_deterministicos)
         deps["persistir"](resultado, trabajo, perfil)
         deps["completar"](analisis_id)
         return DecisionCierre("completar", "ok", "corrida completada")

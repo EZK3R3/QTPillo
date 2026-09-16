@@ -5,6 +5,7 @@ do not regenerate historical SQL. --check compares the frozen correction today.
 """
 import argparse
 import json
+import re
 from pathlib import Path
 
 from jsonschema import Draft202012Validator
@@ -13,6 +14,9 @@ ROOT = Path(__file__).resolve().parents[2]
 SCHEMAS = Path(__file__).parent / "schemas"
 MIGRATION = ROOT / "supabase/migrations/20260909000200_26_contratos.sql"
 SQL_TEST = ROOT / "supabase/tests/18_contratos_canonicos.sql"
+FORWARD_PIPELINE_MIGRATION = (
+    ROOT / "supabase/migrations/20260914000200_34_pixelguard_senales_deterministicas.sql"
+)
 # table, column, constraint, schema, fragment, guard, replace existing
 MAPPINGS = [
     ("public.evidencias", "exif_saneado", "evidencias_exif_esquema", "exif_saneado.v1", "", "exif_saneado is null or ", True),
@@ -60,8 +64,13 @@ def expand(value, document):
     return {k: expand(v, document) for k, v in value.items()}
 
 
-def mapped_schema(mapping):
+def mapped_schema(mapping, *, historical=False):
     document = json.loads((SCHEMAS / (mapping[3] + ".json")).read_text(encoding="utf-8"))
+    if historical and mapping[2] == "config_pipeline_esquema":
+        # Migration 26 is an immutable historical snapshot. Pipeline evolves
+        # forward-only in migration 34, so its original schema is reconstructed
+        # solely for the drift check without rewriting history.
+        document.get("properties", {}).pop("captura", None)
     return expand(pointer(document, mapping[4]), document)
 
 
@@ -76,7 +85,7 @@ def render():
         table, column, constraint, schema, fragment, guard, replace = mapping
         lines.append(f"-- {schema}.json#{fragment} -> {table}.{column}")
         lines.append(f"alter table {table} drop constraint if exists {constraint};")
-        lines.append(f"alter table {table} add constraint {constraint} check ({guard}extensions.json_matches_schema({sql_literal(mapped_schema(mapping))}, {column}::json));")
+        lines.append(f"alter table {table} add constraint {constraint} check ({guard}extensions.json_matches_schema({sql_literal(mapped_schema(mapping, historical=True))}, {column}::json));")
         lines.append("")
     return "\n".join(lines) + "commit;\n"
 
@@ -91,6 +100,25 @@ def render_test():
         lines.append(f"select case when current_setting('qtpillo.harness', true) = 'true' then skip('pg_jsonschema no disponible en arnes; validacion Python separada', 1) else ok(not extensions.json_matches_schema({literal}, 'null'::json), '{constraint}: rejects JSON null') end;")
     lines += ["select * from finish();", "rollback;", ""]
     return "\n".join(lines)
+
+
+def sync_forward_pipeline_constraint(*, write=False):
+    """Keep migration 34 aligned with the current expanded pipeline schema."""
+    mapping = next(m for m in MAPPINGS if m[2] == "config_pipeline_esquema")
+    literal = sql_literal(mapped_schema(mapping))
+    content = FORWARD_PIPELINE_MIGRATION.read_text(encoding="utf-8")
+    pattern = re.compile(
+        r"(config_pipeline_esquema check \(\n"
+        r"  clave <> 'pipeline' or extensions\.json_matches_schema\(\n"
+        r"    )'.*?'::json(,\n    valor::json\n  \)\n\);)",
+        re.DOTALL,
+    )
+    updated, count = pattern.subn(rf"\g<1>{literal}\g<2>", content, count=1)
+    assert count == 1, "Migration 34 pipeline constraint not found"
+    if write:
+        FORWARD_PIPELINE_MIGRATION.write_text(updated, encoding="utf-8", newline="\n")
+    else:
+        assert updated == content, "Migration 34 pipeline contract drift"
 
 
 def main():
@@ -132,8 +160,10 @@ def main():
     if args.write:
         MIGRATION.write_text(expected, encoding="utf-8", newline="\n")
         SQL_TEST.write_text(render_test(), encoding="utf-8", newline="\n")
+        sync_forward_pipeline_constraint(write=True)
     assert MIGRATION.read_text(encoding="utf-8") == expected, "Migration 26 contract drift"
     assert SQL_TEST.read_text(encoding="utf-8") == render_test(), "pgTAP contract drift"
+    sync_forward_pipeline_constraint()
     check_neurocnt()
     print(f"OK: {len(schemas)} schemas; {len(all_mappings)} canonical SQL constraints (21 base + 7 NeuroCNT)")
 

@@ -130,6 +130,47 @@ class PostgresRepositorio:
                 self._ejecutar(cur, "select 1", ())
         return "analisis_etapas"
 
+    def persistir_senales_deterministicas(
+        self, resumenes: list[dict[str, Any]]
+    ) -> str:
+        """Fija EXIF/C2PA seguros y la verificación sin mutar el original.
+
+        La operación es idempotente: solo llena columnas nulas o reaplica el
+        mismo valor. Un resumen distinto previamente fijado no se sobrescribe.
+        Bytes, ruta y hashes no forman parte del UPDATE.
+        """
+        with self._fase("evidencias_deterministicas") as cur:
+            for resumen in resumenes:
+                exif = resumen.get("exif_saneado")
+                c2pa = resumen.get("c2pa")
+                exif_json = _json(exif) if exif is not None else None
+                c2pa_json = _json(c2pa) if c2pa is not None else None
+                self._ejecutar(cur, """
+                    update public.evidencias
+                       set exif_saneado = coalesce(exif_saneado, %s::jsonb),
+                           c2pa = coalesce(c2pa, %s::jsonb),
+                           integridad_verificada_en = case
+                             when %s then coalesce(integridad_verificada_en, now())
+                             else integridad_verificada_en
+                           end
+                     where id = %s
+                       and tipo = 'original'
+                       and (%s::jsonb is null or exif_saneado is null or exif_saneado = %s::jsonb)
+                       and (%s::jsonb is null or c2pa is null or c2pa = %s::jsonb)
+                """, (
+                    exif_json,
+                    c2pa_json,
+                    bool(resumen.get("integridad_verificada")),
+                    resumen["evidencia_id"],
+                    exif_json,
+                    exif_json,
+                    c2pa_json,
+                    c2pa_json,
+                ))
+            if not resumenes:
+                self._ejecutar(cur, "select 1", ())
+        return "evidencias_deterministicas"
+
     def escribir_contexto(self, analisis_id: str, origen_dato: str, **datos: Any) -> str:
         with self._fase("contexto") as cur:
             self._ejecutar(cur, """

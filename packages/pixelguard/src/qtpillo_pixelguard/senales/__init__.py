@@ -1,5 +1,15 @@
 """Señales puras: reciben hechos serializables y no acceden a recursos externos."""
 
+from .c2pa import evaluar_c2pa
+from .captura import evaluar_captura
+from .exif import evaluar_exif
+from .familia import (
+    FAMILIAS_DETERMINISTAS,
+    METRICAS_ESTADO_FAMILIA,
+    calcular_estado_familia,
+    fusionar_mediciones,
+    metricas_estados_familias,
+)
 from .integridad import (
     FORMATOS_VALIDOS,
     MAX_BYTES,
@@ -10,6 +20,21 @@ from .integridad import (
 )
 
 __all__ = [
-    "FORMATOS_VALIDOS", "MAX_BYTES", "MAX_DIMENSION", "evaluar_integridad",
-    "mediciones_compatibles_con_perfil", "origen_de_mediciones",
+    # Evaluadores deterministas
+    "evaluar_c2pa",
+    "evaluar_captura",
+    "evaluar_exif",
+    # Familia
+    "FAMILIAS_DETERMINISTAS",
+    "METRICAS_ESTADO_FAMILIA",
+    "calcular_estado_familia",
+    "fusionar_mediciones",
+    "metricas_estados_familias",
+    # Integridad
+    "FORMATOS_VALIDOS",
+    "MAX_BYTES",
+    "MAX_DIMENSION",
+    "evaluar_integridad",
+    "mediciones_compatibles_con_perfil",
+    "origen_de_mediciones",
 ]

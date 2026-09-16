@@ -26,6 +26,7 @@ from .contratos import (
 )
 from .agregacion import agregar
 from .score import banda_score, calcular_evidencia
+from .senales.familia import fusionar_mediciones
 
 
 def _ahora_iso() -> str:
@@ -169,6 +170,7 @@ def _materializar_senales_fallidas(
     declaracion: Any,
     motivo: str,
     contextos_por_evidencia: dict[str, dict[str, Any]],
+    familias_por_senal: dict[str, str],
 ) -> tuple[dict[str, list[dict[str, Any]]], list[str]]:
     """Genera mediciones `fallida` por cada `senales_esperadas` y por evidencia.
 
@@ -187,15 +189,16 @@ def _materializar_senales_fallidas(
     for senal in senales:
         if senal in lista_senales:
             continue
-        # Recuperar familia/umbral del contexto si está disponible; si no,
-        # usar `contexto` como familia por defecto (calcular_evidencia la
-        # acepta siempre).
+        familia = familias_por_senal.get(senal)
+        if familia is None:
+            raise ResultadoInvalido(
+                f"{senal}: sin familia canónica en el perfil"
+            )
         for eid, contexto in contextos_por_evidencia.items():
-            fam = contexto.get("familias_por_senal", {}).get(senal) if isinstance(contexto, dict) else None
             mediciones[eid].append(
                 {
                     "clave": senal,
-                    "familia": fam or "contexto",
+                    "familia": familia,
                     "estado": "fallida",
                     "motivo_omision": motivo,
                     "valor": None,
@@ -354,6 +357,10 @@ def ejecutar_pipeline(
         )
 
     contextos_por_evidencia = contextos_por_evidencia or {}
+    familias_por_senal = {
+        clave: str(configuracion["familia"])
+        for clave, configuracion in perfil.umbrales.items()
+    }
     valores = dict(valores_para_compuertas or {})
     registros: list[dict[str, Any]] = []
     mediciones_por_evidencia: dict[str, list[dict[str, Any]]] = {
@@ -434,7 +441,7 @@ def ejecutar_pipeline(
                 # ya tomada; categoría según tipo de fallo.
                 motivo = resultado.get("_motivo_senal", "error_modelo")
                 meds_material, lista_senales = _materializar_senales_fallidas(
-                    decl, motivo, contextos_por_evidencia
+                    decl, motivo, contextos_por_evidencia, familias_por_senal
                 )
                 for eid, mediciones in meds_material.items():
                     if eid not in mediciones_por_evidencia:
@@ -523,6 +530,46 @@ def construir_resultado(
     return resultado
 
 
+def _incorporar_metricas_deterministicas(
+    etapas: list[dict[str, Any]],
+    metricas: dict[str, Any] | None,
+) -> list[dict[str, Any]]:
+    """Ubica solo métricas escalares CA3 en las etapas públicas existentes."""
+    if not metricas:
+        return etapas
+    por_etapa = {
+        "integridad": {
+            clave: valor
+            for clave, valor in metricas.items()
+            if clave in {
+                "familia_integridad_estado",
+                "familia_captura_estado",
+                "familia_c2pa_estado",
+                "hora_recepcion_servicio_confiable",
+            }
+        },
+        "exif_gps": {
+            clave: valor
+            for clave, valor in metricas.items()
+            if clave == "familia_exif_estado"
+        },
+    }
+    salida: list[dict[str, Any]] = []
+    for etapa in etapas:
+        actualizada = dict(etapa)
+        adicionales = por_etapa.get(str(etapa.get("etapa")), {})
+        if adicionales:
+            existentes = dict(etapa.get("metricas", {}) or {})
+            colisiones = set(existentes) & set(adicionales)
+            if colisiones:
+                raise ResultadoInvalido(
+                    f"métricas determinísticas reservadas ya presentes: {sorted(colisiones)}"
+                )
+            actualizada["metricas"] = {**existentes, **adicionales}
+        salida.append(actualizada)
+    return salida
+
+
 def componer_corrida(
     perfil: Any,
     mediciones_por_evidencia: dict[str, list[dict[str, Any]]] | None = None,
@@ -533,16 +580,17 @@ def componer_corrida(
     origen_dato: str = "simulado",
     valores_para_compuertas: Optional[dict[str, float]] = None,
     ejecutores: Optional[dict[str, Callable[[], dict[str, Any]]]] = None,
+    metricas_deterministicas: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any] | OutcomeCorrida:
     """API pública productiva para componer una corrida.
 
     Modos:
       - ejecutores legado: callable que retorna {"metricas", "senales_omitidas"}.
         Útil para tests viejos. Las mediciones siguen llegando como parámetro.
-      - productores multi-productor: reciben contextos_por_evidencia y 
-        producen mediciones por evidencia; las mediciones se ignoran si llegan
-        en este modo (el runtime es la fuente). embeddings y artefactos se
-        adjuntan al resultado final sin hardcodear.
+      - productores multi-productor: reciben contextos_por_evidencia y
+        producen mediciones por evidencia; las mediciones determinísticas
+        preevaluadas se fusionan sin sobrescribir claves. embeddings y
+        artefactos se adjuntan al resultado final sin hardcodear.
 
     En éxito devuelve el resultado canónico. Ante un fallo bloqueante devuelve
     un outcome estructurado sin score ni agregación parcial.
@@ -569,7 +617,7 @@ def componer_corrida(
             return False
         return not _es_multi_productor(d)
 
-    if _es_legacy(productores) or _es_legacy(ejecutores):
+    if (not productores and not ejecutores) or _es_legacy(productores) or _es_legacy(ejecutores):
         legacy_dict = productores if _es_legacy(productores) else ejecutores
         if not mediciones_por_evidencia:
             raise ResultadoInvalido(
@@ -582,6 +630,9 @@ def componer_corrida(
             )
             if isinstance(etapas_legado, tuple):
                 etapas_legado = etapas_legado[0]
+            etapas_legado = _incorporar_metricas_deterministicas(
+                etapas_legado, metricas_deterministicas
+            )
             calculadas = [
                 calcular_evidencia(eid, meds, perfil)
                 for eid, meds in mediciones_por_evidencia.items()
@@ -592,26 +643,26 @@ def componer_corrida(
         except CorridaIncompleta as exc:
             return OutcomeCorrida.incompleta(ErrorCorrida(**exc.to_dict()))
 
-    # Modo productores: la fuente de mediciones es el pipeline.
+    # Modo productores: las mediciones determinísticas preevaluadas se fusionan
+    # con las emitidas por productores. Una colisión nunca se sobrescribe.
     contextos_por_evidencia = contextos_por_evidencia or {}
     try:
         etapas, mediciones_pipeline, embeddings, artefactos = ejecutar_pipeline(
             perfil, productores, contextos_por_evidencia,
             intento=intento, valores_para_compuertas=valores_para_compuertas,
         )
-        if isinstance(etapas, list) and not isinstance(
-            etapas_legado if False else None, tuple
-        ) and (
-            not mediciones_pipeline and mediciones_por_evidencia is not None
-        ):
-            mediciones_pipeline = {
-                eid: list(meds) for eid, meds in mediciones_por_evidencia.items()
-            }
+        if mediciones_por_evidencia is not None:
+            mediciones_pipeline = fusionar_mediciones(
+                mediciones_por_evidencia, mediciones_pipeline
+            )
         if not mediciones_pipeline:
             raise ResultadoInvalido(
                 "componer_corrida: sin mediciones (productores no emitieron y "
                 "no se pasaron mediciones explícitas)"
             )
+        etapas = _incorporar_metricas_deterministicas(
+            etapas, metricas_deterministicas
+        )
         calculadas = [
             calcular_evidencia(eid, meds, perfil)
             for eid, meds in mediciones_pipeline.items()

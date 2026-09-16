@@ -16,6 +16,37 @@
       "additionalProperties": { "$ref": "senal_condicion.v1.json" }
     },
     "minimo_senales": { "type": "integer", "minimum": 1 },
-    "familias_obligatorias": { "type": "array", "items": { "type": "string" } }
+    "familias_obligatorias": { "type": "array", "items": { "type": "string" } },
+    "captura": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Configuración para señales determinísticas de captura (clientes compatibles y bandas GPS).",
+      "required": ["clientes_compatibles", "bandas_precision_gps"],
+      "properties": {
+        "clientes_compatibles": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          }
+        },
+        "bandas_precision_gps": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["nombre", "max_m"],
+            "properties": {
+              "nombre": { "type": "string", "minLength": 1, "maxLength": 40 },
+              "max_m": { "type": "number", "minimum": 0 }
+            }
+          }
+        }
+      }
+    }
   }
 }

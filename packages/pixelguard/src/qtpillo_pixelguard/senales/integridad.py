@@ -89,9 +89,12 @@ def mediciones_compatibles_con_perfil(
     la composición hasta que un perfil las declare explícitamente.
     """
     configuradas = set(getattr(perfil, "umbrales", {}))
+    claves_presentes = {m.get("clave") for m in mediciones}
     salida = []
     for medicion in mediciones:
         if medicion["clave"] == "metadatos_coherentes":
+            if "exif_consistente" in claves_presentes:
+                continue
             adaptada = dict(medicion)
             adaptada["clave"] = "exif_consistente"
             adaptada["familia"] = "metadatos"

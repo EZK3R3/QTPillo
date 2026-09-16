@@ -70,22 +70,62 @@ class PostgresWorker:
         return trabajo
 
     def metadatos_por_evidencia(self, evidencia_ids: list[str]) -> list[dict[str, Any]]:
-        """Return stored declarations consumed by the integrity inspector."""
+        """Return stored declarations consumed by the integrity inspector.
+
+        Incluye:
+        - mime, formato, dimensiones (para integridad)
+        - hash_cliente, hash_servidor (para captura/hash_coincide)
+        - origen_captura, cliente_version, capturado_en, precision_gps_m (para captura)
+        - recibido_en del reporte (hora_recepcion_servicio)
+        - exif_saneado, c2pa (para señales determinísticas)
+        """
         resultado = []
         for evidencia_id in evidencia_ids:
             with self._call(
-                "select mime, ancho_px, alto_px from public.evidencias where id = %s",
+                """
+                select
+                    e.mime, e.ancho_px, e.alto_px, e.sha256_servidor,
+                    e.hash_cliente,
+                    r.origen_captura, r.cliente_version,
+                    r.capturado_en, r.precision_gps_m,
+                    r.latitud, r.longitud, r.recibido_en,
+                    e.exif_saneado, e.c2pa
+                from public.evidencias e
+                join public.reportes r on r.id = e.reporte_id
+                where e.id = %s
+                """,
                 (evidencia_id,),
             ) as cur:
                 fila = self._one(cur) or {}
+
             mime = fila.get("mime")
             formato = {"image/jpeg": "jpeg", "image/png": "png", "image/webp": "webp"}.get(mime)
-            resultado.append({
+
+            # Construir metadatos completos
+            metadatos = {
                 clave: valor for clave, valor in {
-                    "mime": mime, "formato": formato,
-                    "ancho_px": fila.get("ancho_px"), "alto_px": fila.get("alto_px"),
+                    # Integridad
+                    "mime": mime,
+                    "formato": formato,
+                    "ancho_px": fila.get("ancho_px"),
+                    "alto_px": fila.get("alto_px"),
+                    # Captura
+                    "hash_cliente": fila.get("hash_cliente"),
+                    "hash_servidor": fila.get("sha256_servidor"),
+                    "origen_captura": fila.get("origen_captura"),
+                    "cliente_version": fila.get("cliente_version"),
+                    "capturado_en": fila.get("capturado_en"),
+                    "gps_lat": float(fila["latitud"]) if fila.get("latitud") is not None else None,
+                    "gps_lon": float(fila["longitud"]) if fila.get("longitud") is not None else None,
+                    "precision_gps_m": float(fila["precision_gps_m"]) if fila.get("precision_gps_m") is not None else None,
+                    # Hora de servicio
+                    "hora_recepcion_servicio": str(fila.get("recibido_en")) if fila.get("recibido_en") else None,
+                    # EXIF/C2PA (JSON)
+                    "exif_saneado": fila.get("exif_saneado"),
+                    "c2pa": fila.get("c2pa"),
                 }.items() if valor is not None
-            })
+            }
+            resultado.append(metadatos)
         return resultado
 
     def origenes_por_evidencia(self, evidencia_ids: list[str]) -> list[str]:

@@ -18,6 +18,14 @@ from .contratos import (
     validar_forma_resultado,
     HechosInspeccion,
     MedicionIntegridad,
+    # Nuevos modelos para señales determinísticas
+    HechosCaptura,
+    HechosExif,
+    HechosC2PA,
+    ConfiguracionCaptura,
+    BandaPrecisionGPS,
+    SENALES_BLOQUEO_FIJO,
+    ESTADOS_FAMILIA,
 )
 from .dataset import (
     AutorizacionProveedor,
@@ -42,7 +50,20 @@ from .normalizacion import normalizar
 from .perfil import PerfilEjecucion, cargar_perfil
 from .pipeline import construir_resultado, ejecutar_pipeline, componer_corrida
 from .score import banda_score, calcular_evidencia
-from .senales import evaluar_integridad, origen_de_mediciones
+from .senales import (
+    evaluar_integridad,
+    origen_de_mediciones,
+    # Evaluadores determinísticos
+    evaluar_captura,
+    evaluar_exif,
+    evaluar_c2pa,
+    # Estados de familia
+    calcular_estado_familia,
+    fusionar_mediciones,
+    metricas_estados_familias,
+    FAMILIAS_DETERMINISTAS,
+    METRICAS_ESTADO_FAMILIA,
+)
 
 __all__ = [
     "PerfilEjecucion",
@@ -64,8 +85,25 @@ __all__ = [
     "validar_forma_resultado",
     "HechosInspeccion",
     "MedicionIntegridad",
+    # Señales determinísticas
+    "HechosCaptura",
+    "HechosExif",
+    "HechosC2PA",
+    "ConfiguracionCaptura",
+    "BandaPrecisionGPS",
+    "SENALES_BLOQUEO_FIJO",
+    "ESTADOS_FAMILIA",
     "evaluar_integridad",
     "origen_de_mediciones",
+    "evaluar_captura",
+    "evaluar_exif",
+    "evaluar_c2pa",
+    "calcular_estado_familia",
+    "fusionar_mediciones",
+    "metricas_estados_familias",
+    "FAMILIAS_DETERMINISTAS",
+    "METRICAS_ESTADO_FAMILIA",
+    # Dataset
     "AutorizacionProveedor",
     "CATEGORIAS_MUESTRA",
     "CorpusNoAccesible",

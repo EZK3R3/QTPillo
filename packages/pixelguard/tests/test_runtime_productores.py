@@ -18,6 +18,7 @@ Sigue el estilo unittest del repo y corre con `python3 -m unittest` o
 `pytest`. No usa las 45 imágenes del benchmark ni publica métricas reales.
 """
 
+import hashlib
 import unittest
 from copy import deepcopy
 from typing import Any, Callable
@@ -258,6 +259,7 @@ class TestMaterializacionSenales(unittest.TestCase):
             for m in meds:
                 self.assertEqual(m["estado"], "fallida")
                 self.assertEqual(m["motivo_omision"], "error_modelo")
+                self.assertEqual(m["familia"], "duplicado")
         # Trazabilidad con categoria_fallo = fallo_productor
         self.assertEqual(etapas[0]["trazabilidad"][0]["categoria_fallo"], "fallo_productor")
         self.assertEqual(etapas[0]["trazabilidad"][0]["intento"], 1)
@@ -565,7 +567,16 @@ class TestOrquestacionVecinos(unittest.TestCase):
         )
         deps["inspeccionar_integridad"] = lambda origs, metas, **kw: hechos
         deps["origenes_por_evidencia"] = lambda ids: ["real"]
-        deps["metadatos_por_evidencia"] = lambda ids: [{"origen_captura": "pwa"}]
+        # Proporcionar metadatos necesarios para el gate fijo (hash_coincide)
+        deps["metadatos_por_evidencia"] = lambda ids: [{
+            "origen_captura": "live",
+            "cliente_version": "qtpillo-pwa",
+            "hash_cliente": hashlib.sha256(b"PNG").hexdigest(),
+            "hash_servidor": hashlib.sha256(b"PNG").hexdigest(),
+            "gps_lat": 6.2442,
+            "gps_lon": -75.5812,
+            "precision_gps_m": 10.0,
+        }]
         deps["llamar_pixelguard"] = (
             lambda *args, **kwargs: {
                 "etapas": [], "medidas": {},

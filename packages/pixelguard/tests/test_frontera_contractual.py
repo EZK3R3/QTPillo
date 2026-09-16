@@ -213,6 +213,14 @@ def perfil_valido(
             ),
             "near_dup_umbral": 0.92,
             "phash_hamming_max": 8,
+            "captura": {
+                "clientes_compatibles": ["qtpillo-pwa"],
+                "bandas_precision_gps": [
+                    {"nombre": "fina", "max_m": 10},
+                    {"nombre": "aceptable", "max_m": 50},
+                    {"nombre": "maxima", "max_m": 200},
+                ],
+            },
         },
         "pesos": {"familias": familias},
         "umbrales": {"senales": _umbrales()},

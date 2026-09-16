@@ -309,12 +309,18 @@ class TestOperativo(unittest.TestCase):
             etapas = ejecutar_pipeline(perfil_recibido, {e: (lambda: {}) for e in perfil_recibido.pipeline_etapas})
             return construir_resultado(perfil_recibido, calc, etapas, origen_dato=origen)
 
+        # Proporcionar metadatos completos con hashes para el gate fijo
+        # Hash SHA-256 de los bytes generados por png()
+        hash_png = "2bccf83d988ac1eec92c1daed239ad9aefdc88171394de939598a81e66871ab4"
         deps = {
             "tomar_analisis": lambda: trabajo_base(),
             "perfil_por_id": lambda _pid: p,
             "registrar_acceso": lambda _eid, _mot: None,
             "descargar_origen": lambda ids: [png() for _ in ids],
-            "metadatos_por_evidencia": lambda _ids: [{"coherentes": True}, {"coherentes": True}],
+            "metadatos_por_evidencia": lambda _ids: [
+                {"coherentes": True, "hash_cliente": hash_png, "hash_servidor": hash_png},
+                {"coherentes": True, "hash_cliente": hash_png, "hash_servidor": hash_png},
+            ],
             "origenes_por_evidencia": lambda _ids: ["real", "real"],
             "inspeccionar_integridad": lambda originales, metadatos, **kw: inspeccionar_evidencias(
                 originales, metadatos, **kw

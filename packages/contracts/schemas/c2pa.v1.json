@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/c2pa.v1.json",
+  "title": "c2pa.v1",
+  "description": "Resumen seguro de verificación C2PA. Solo campos de resumen; nunca el manifiesto completo, certificados privados o credenciales. Ausencia de manifiesto es neutral (no penaliza).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["presente"],
+  "properties": {
+    "presente": {
+      "type": "boolean",
+      "description": "True si existe manifiesto C2PA en la imagen."
+    },
+    "valida": {
+      "type": ["boolean", "null"],
+      "description": "True si manifiesto válido, false si inválido, null si error de verificación."
+    },
+    "emisor": {
+      "type": ["string", "null"],
+      "maxLength": 100,
+      "description": "Emisor del certificado C2PA."
+    },
+    "claim_generator": {
+      "type": ["string", "null"],
+      "maxLength": 100,
+      "description": "Identificador del generador de claims C2PA."
+    },
+    "fuente": {
+      "type": ["string", "null"],
+      "maxLength": 50,
+      "description": "Fuente de la verificación (ej: c2pa-python)."
+    },
+    "nota": {
+      "type": ["string", "null"],
+      "maxLength": 200,
+      "description": "Nota o mensaje de la verificación."
+    },
+    "confianza": {
+      "type": ["number", "null"],
+      "minimum": 0,
+      "maximum": 1,
+      "description": "Confianza de la verificación (0-1)."
+    },
+    "origen_dato": {
+      "type": ["string", "null"],
+      "enum": ["real", "simulado", null],
+      "description": "Origen del dato."
+    }
+  }
+}

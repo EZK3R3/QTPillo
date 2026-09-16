@@ -14,6 +14,9 @@ from .pixelguard import ejecutar_pixelguard
 from .runtime import WorkerRuntime
 from .orquestacion.redaccion import coordinar_redaccion
 from .adaptadores.fuentes.integridad import inspeccionar_evidencias
+from .adaptadores.fuentes.exif import extraer_exif_saneado
+from .adaptadores.fuentes.c2pa import verificar_c2pa
+from .adaptadores.inferencia import construir_productores_por_etapa
 
 
 def main() -> None:
@@ -62,6 +65,9 @@ def main() -> None:
             "inspeccionar_integridad": inspeccionar_evidencias,
             "metadatos_por_evidencia": postgres.metadatos_por_evidencia,
             "origenes_por_evidencia": postgres.origenes_por_evidencia,
+            "extraer_exif_saneado": extraer_exif_saneado,
+            "verificar_c2pa": verificar_c2pa,
+            "productores_por_etapa": construir_productores_por_etapa,
             "buscar_vecinos": lambda ids: [
                 row for evidencia_id in ids
                 for row in postgres.buscar_vecinos(evidencia_id, 0.92)
@@ -72,6 +78,7 @@ def main() -> None:
             "escribir_derivada": escribir_derivada,
             "confirmar_registro": repositorio.registrar_derivada,
             "persistir": repositorio.persistir_resultado,
+            "persistir_senales_deterministicas": repositorio.persistir_senales_deterministicas,
             "persistir_parcial": repositorio.persistir_parcial,
             "completar": postgres.completar_analisis,
             "reintentar": postgres.reintentar_analisis,

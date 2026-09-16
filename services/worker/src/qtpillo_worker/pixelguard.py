@@ -49,6 +49,7 @@ def ejecutar_pixelguard(
     valores_para_compuertas: Optional[dict[str, float]] = None,
     evidencias_ids: Optional[list[str]] = None,
     metadatos: Optional[list[dict[str, Any]]] = None,
+    metricas_deterministicas: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
     """Ejecuta el pipeline con entradas ya inspeccionadas.
 
@@ -82,6 +83,7 @@ def ejecutar_pixelguard(
             intento=intento, origen_dato=origen_dato,
             valores_para_compuertas=valores_para_compuertas,
             ejecutores={},
+            metricas_deterministicas=metricas_deterministicas,
         )
 
     if productores is not None:
@@ -91,6 +93,7 @@ def ejecutar_pixelguard(
             contextos_por_evidencia=contextos_por_evidencia,
             intento=intento, origen_dato=origen_dato,
             valores_para_compuertas=valores_para_compuertas,
+            metricas_deterministicas=metricas_deterministicas,
         )
 
     # ejecutores legacy (path backward compat con tests heredados).
@@ -100,6 +103,7 @@ def ejecutar_pixelguard(
         intento=intento, origen_dato=origen_dato,
         valores_para_compuertas=valores_para_compuertas,
         ejecutores=ejecutores or {},
+        metricas_deterministicas=metricas_deterministicas,
     )
 
 
