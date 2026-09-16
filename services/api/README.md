@@ -1,27 +1,103 @@
-# services/api — FastAPI: ingesta write-first, custodia, decisiones, verificación pública
+# services/api — API de custodia de QTPillo (FastAPI)
 
-**Estado**: contrato definido; código pendiente (change tras el worker). Gestor `uv`. Dueño: `QTPILLO-API-EXPERT`. La lógica de negocio vive en `packages/dominio`; este servicio es el transporte HTTP.
+Transporte HTTP de los casos de uso de [`packages/dominio`](../../packages/dominio/README.md): recepción de originales con recibo, ingesta write-first, URLs firmadas tras registrar el acceso, decisiones humanas firmadas y selladas, verificación pública y espejo REST de integración. Contrato exportado en [`packages/contracts/openapi/qtpillo-api.yaml`](../../packages/contracts/openapi/qtpillo-api.yaml). Dueño: `QTPILLO-API-EXPERT`. Gestor `uv` (`package = false`; el código se importa desde `src`).
 
-## Estructura base
+## Arranque local
 
-`src/qtpillo_api/` reserva `composicion.py`, `dependencias.py`, `rutas/` y `adaptadores/`; `tests/` documenta la aceptación futura. Los archivos contienen solo docstrings: no hay aplicación, endpoints registrados ni autenticación funcional. Se mantiene `package = false` y aún no existe comando de arranque. Véase el [mapa de componentes](../../docs/arquitectura/estructura-componentes.md).
+```bash
+python -m uv run --frozen uvicorn --app-dir services/api/src qtpillo_api.composicion:crear_app_desde_entorno --factory --host 127.0.0.1 --port 8000
+curl http://127.0.0.1:8000/v1/salud
+```
 
-## Endpoints previstos (OpenAPI pendiente en `packages/contracts/openapi/qtpillo-api.yaml`)
+Variables (plantilla en [`.env.example`](../../.env.example); se cargan en el entorno sin imprimirlas):
 
-| método y ruta | identidad | efecto |
+| variable | obligatoria | uso |
 |---|---|---|
-| `POST /v1/reportes` | JWT del ciudadano (incluida sesión anónima) | Recibe el `reporte_id` generado por el cliente y las rutas de los originales ya subidos; recalcula el SHA-256 de cada objeto; llama a `crear_reporte()` → **una transacción**: `reportes`, `evidencias` y `analisis` pendiente con perfil vigente; los eventos de custodia los emiten los triggers de la base, no la API |
-| `GET /v1/reportes/{id}` | autor / validador | Estado y datos que la RLS permita al llamante (al autor nunca el score) |
-| `POST /v1/reportes/{id}/decisiones` | JWT del validador | `packages/dominio.registrar_decision` → `decisiones` (`via = 'api'`) + firma Ed25519 + solicitud de sello |
-| `GET /v1/evidencias/{id}/url` | autor (derivadas) / validador | `registrar_acceso_evidencia()` **y después** URL firmada (60 s original, 300 s derivada) |
-| `GET /v1/verificar/{expediente}` | público | `verificar_expediente()`: hashes, cadena, sellos, firma; sin datos personales |
-| `GET /v1/integracion/*` | api key de integración | Espejo REST de las herramientas MCP (`qtpillo-integracion.yaml`) |
+| `SUPABASE_URL`, `SUPABASE_ANON_KEY` | sí | PostgREST y Storage con el JWT del usuario (`apikey` anon); JWKS en `/auth/v1/.well-known/jwks.json` |
+| `SUPABASE_SERVICE_ROLE_KEY` | sí | **solo** `FirmadorUrlsStorage` (`POST /storage/v1/object/sign/…`), después de `registrar_acceso_evidencia()` |
+| `SUPABASE_API_DB_URL` | sí | psycopg 3 como `qtpillo_api`, conexión por petición, `prepare_threshold=None` |
+| `QTPILLO_API_RECIBO_CLAVE` | sí | HMAC-SHA256 de los recibos de originales; base64 de ≥ 32 bytes |
+| `QTPILLO_FIRMA_PRIVADA_PATH` | no | PEM PKCS#8 Ed25519 fuera del repositorio; sin ella `firma.estado = pendiente` |
+| `OTS_CALENDARS` | no | calendarios OpenTimestamps; vacío = `sello.estado = no_solicitado` y sin red |
+| `QTPILLO_API_CORS_ORIGENES` | no | defecto `http://localhost:4200`; `*` rechazado |
+| `QTPILLO_API_HOST`, `QTPILLO_API_PORT`, `QTPILLO_API_LOG_LEVEL` | no | `127.0.0.1`, `8000`, `INFO` |
+| `QTPILLO_SUPABASE_REFS_PERMITIDOS` | no | defecto `tbfavkyhghnxzjtbtedt`; `SUPABASE_URL` y `SUPABASE_API_DB_URL` deben apuntar a un ref de la lista o a loopback |
+| `QTPILLO_JWT_ALGORITMOS` | no | defecto `ES256`; solo asimétricos (no existe secreto compartido) |
 
-## Reglas que ya aplican
+La configuración falla al arrancar si falta una obligatoria o si una guarda no se cumple; su `repr` nunca muestra secretos.
 
-- La API **reenvía el JWT del usuario** a Postgres/Storage para todo lo que pertenece al usuario; así la RLS y el WORM se conservan y la auditoría registra al actor real.
-- `service_role` únicamente para firmar la URL de una evidencia tras registrar el acceso. Nunca para subir, sobrescribir o borrar originales ni para escribir tablas.
-- La API no inventa el `reporte_id`: si el cliente no lo manda, rechaza la petición.
-- Errores RFC 9457 (`problem+json`); rutas `/v1/`; cambios incompatibles → `/v2/`.
-- Toda llamada deja `auditoria_log`; ninguna respuesta pública contiene PII; placas enmascaradas salvo scope explícito.
-- Clave privada Ed25519 fuera del repositorio (`QTPILLO_FIRMA_PRIVADA_PATH`); la pública en `claves_firma`.
+## Rutas (`/v1`)
+
+| método y ruta | identidad | éxito | errores (`application/problem+json`, `problema.v1`) |
+|---|---|---|---|
+| `GET /salud` | pública | 200 `{estado, version}` | — |
+| `POST /reportes/{reporte_id}/originales` (multipart `archivo`, `nombre` opcional `<uuid>.<jpg\|png\|webp\|heic>`) | JWT (anónimo admitido) | 201 `recibo_original.v1` nuevo · 200 mismo contenido | 400 `contrato_invalido` · 401 `token_invalido` · 403 `ruta_ajena` · 409 `original_ya_subido` · 413 `original_demasiado_grande` · 415 `mime_no_permitido` · 422 (multipart) · 502 `storage_no_disponible\|auditoria_no_disponible` |
+| `POST /reportes` (`ingesta_reporte.v1` + cabecera `Qtpillo-Recibos: r1,r2,r3`) | JWT | 201 `reporte_creado.v1` | 401 · 409 `reporte_ya_recibido` · 413 `cuerpo_demasiado_grande` · 422 `contrato_invalido\|recibo_original_invalido\|evidencias_invalidas\|ruta_storage_invalida` · 429 `limite_ingesta` + `Retry-After` · 502 |
+| `GET /evidencias/{evidencia_id}/url?motivo=` | JWT | 200 `url_evidencia.v1` | 401 · 403 `acceso_denegado` · 404 `evidencia_no_encontrada` · 422 `motivo_invalido` · 502 |
+| `POST /reportes/{reporte_id}/decisiones` (`decision_solicitud.v1`) | JWT validador o administrador | 201 `decision_registrada.v1` | 401 `token_invalido\|decision_sin_identidad` · 403 `decision_no_autorizada\|decision_autoevaluacion` · 404 `reporte_no_encontrado` · 409 `decision_estado_invalido\|score_desactualizado` · 413 `cuerpo_demasiado_grande` · 422 `contrato_invalido\|decision_solicitud_invalida` · 502 |
+| `GET /verificar/{numero_expediente}` (`^QTP-[0-9]{4}-[0-9]{6}$`) | pública | 200 `verificacion_expediente.v1` | 404 `expediente_no_encontrado` · 422 · 500 `contrato_salida_invalido` · 502 |
+| `GET /integracion/expedientes/{numero_expediente}/integridad` | `Authorization: Bearer qtp_<64 hex>` con scope `integridad:verificar` | 200 `verificacion_expediente.v1` | 401 `api_key_invalida` · 403 `scope_insuficiente` · 404 · 422 · 500 · 502 |
+
+CORS: solo los orígenes configurados; `GET, POST, OPTIONS`; cabeceras `Authorization, Content-Type, Accept, Qtpillo-Recibos`; expone `Retry-After`; sin credenciales; `max_age` 600. Rutas desconocidas y métodos no permitidos también responden `problema.v1`; ningún error incluye trazas, SQL ni el valor rechazado (`errores[{ruta, mensaje}]`).
+
+## Topes del cuerpo
+
+El middleware `seguridad/cuerpo.py::LimiteCuerpo` (ASGI puro, por dentro de CORS) rechaza con 413 `problema.v1` todo cuerpo que supere el tope de su ruta **antes de leerlo**; Starlette parsearía el multipart completo (temporales en disco) y FastAPI leería todo el JSON antes de que la ruta viera un byte.
+
+| petición | tope | `code` | `detail` |
+|---|---|---|---|
+| `POST /v1/reportes/{id}/originales` | 1 589 248 bytes = 1 572 864 del original + 16 384 de margen multipart | `original_demasiado_grande` | «El original admite como maximo 1572864 bytes.» |
+| cualquier otra (JSON, o un GET con cuerpo) | 65 536 bytes | `cuerpo_demasiado_grande` | «La solicitud admite como maximo 65536 bytes.» |
+
+- Con `Content-Length` por encima del tope responde sin invocar la aplicación: ni autenticación ni dominio ni Storage. Por eso un cuerpo de 3 MiB sin token recibe **413 y no 401**: la comprobación es más barata que resolver el JWKS y el tope es público en el contrato, así que no revela nada.
+- Sin `Content-Length` (`Transfer-Encoding: chunked`) envuelve `receive` y corta el stream en el mismo tope; la excepción (`ProblemaHttp`, que hereda de la `HTTPException` de Starlette) atraviesa el parseo del cuerpo y el manejador responde el mismo 413. Starlette cierra los temporales del multipart al abortar.
+- Los 413 del tope llevan `Connection: close`, con lo que uvicorn cierra el socket en vez de drenar el resto del cuerpo; los del dominio no la llevan (ya leyeron el cuerpo).
+- `archivo.read(1572864 + 1)` en la ruta de originales sigue como segunda barrera: un original de 1 572 865 bytes cabe en el tope del multipart y lo rechaza el dominio con el mismo `code`.
+- Un `Content-Length` mal formado se ignora (uvicorn ya rechaza los inválidos) y manda el tope sobre el stream.
+
+## Identidades
+
+- **JWT de Supabase Auth**: verificado con el JWKS del proyecto (`ES256`, `aud = authenticated`, `iss = {SUPABASE_URL}/auth/v1`, `exp` con 30 s de margen, `role = authenticated`). Antes de resolver la clave, `seguridad/jwt.py::extraer_bearer` exige esquema `Bearer`, como máximo 4096 bytes y exactamente tres segmentos; lo que no cumpla es 401 `token_invalido` sin consultar el JWKS. El token se reenvía tal cual a PostgREST y Storage (la RLS decide). A la conexión `qtpillo_api` solo llegan los claims mínimos verificados (`sub`, `role`, `aud`, `exp`, `is_anonymous`) mediante `set_config('request.jwt.claims', …, true)` dentro de la transacción de `registrar_decision_api`.
+- **Api key** `qtp_<64 hex>`: forma validada en la API; comparación únicamente en `autenticar_cliente_integracion()`; cada llamada se audita (`integracion.integridad_consultada`), también las rechazadas.
+- **`service_role`**: existe solo en `adaptadores/storage.py::FirmadorUrlsStorage` y solo para `/storage/v1/object/sign/<bucket>/<ruta>`; nunca en SQL, PostgREST ni subidas.
+
+## Decisión, firma y sello
+
+1. `registrar_decision_api(reporte_id, solicitud)` como `qtpillo_api` con los claims en la misma transacción; es la única llamada cuyo error llega al cliente (mapa SQLSTATE + prefijo en `adaptadores/traduccion.py`).
+2. Firma Ed25519 del hash del evento `decision_registrada` con la clave de `QTPILLO_FIRMA_PRIVADA_PATH` y `firmar_evento()`; la fila vigente de `claves_firma` se localiza por la huella (sha256 de la clave pública). Sin clave → `pendiente/clave_no_configurada`; sin fila → `pendiente/clave_no_registrada`; `custodia_inmutable` con el evento ya firmado → `firmada`.
+3. Sello: con `OTS_CALENDARS`, `POST <calendario>/digest` fuera de transacción y `solicitar_sello_expediente()` deja la fila `pendiente` (la confirma el worker). Fallos → `no_solicitado`.
+4. Auditoría `api.decision_firmada | api.firma_pendiente | api.sello_solicitado`. Los fallos de 2–4 nunca deshacen la decisión.
+
+Clave de firma (fuera del repositorio; nunca imprime la privada):
+
+```bash
+python -m uv run --frozen python services/api/src/qtpillo_api/herramientas/claves.py generar --salida <ruta fuera del repo>/firma.pem
+python -m uv run --frozen python services/api/src/qtpillo_api/herramientas/claves.py publica --privada <ruta>/firma.pem
+QTPILLO_ADMIN_EMAIL=… QTPILLO_ADMIN_PASSWORD=… python -m uv run --frozen python services/api/src/qtpillo_api/herramientas/claves.py registrar --privada <ruta>/firma.pem --nombre api-2026
+```
+
+## Estructura
+
+```
+src/qtpillo_api/
+  configuracion.py      Configuracion.desde_entorno() con guardas; repr sin secretos
+  composicion.py        crear_app(config, adaptadores) · crear_app_desde_entorno() · crear_app_para_documentacion()
+  dependencias.py       Adaptadores (puertos inyectados), UsuarioActual, ClienteActual, ServicioPeticion
+  documentacion.py      OpenAPI 3.1 ajustado (errores application/problem+json, security por operación)
+  seguridad/            jwt.py (JWKS, ES256, aud, iss, extraer_bearer) · api_key.py · cuerpo.py (LimiteCuerpo: 413 antes de leer el cuerpo)
+  adaptadores/          postgrest.py · storage.py · postgres.py · recibos.py · firma.py · sellos.py · auditoria.py · traduccion.py · reloj.py · huella.py
+  rutas/                errores.py (problema.v1) · salud · reportes · evidencias · verificacion · integracion
+  herramientas/claves.py
+src/evidencias/acceso.py  lógica pura de acceso a evidencias que importan las pruebas del worker (no se mueve)
+tests/                    TestClient con dobles de todos los puertos, httpx.MockTransport y conexión psycopg falsa
+```
+
+## Gates
+
+```bash
+python -m uv run --frozen python -m pytest services/api -q -m "not integracion" --import-mode=importlib
+python -m uv run --frozen python packages/contracts/scripts/exportar_openapi.py --check
+npx @redocly/cli lint packages/contracts/openapi/qtpillo-api.yaml
+pnpm verify
+QTPILLO_API_TEST_INTEGRACION=1 python -m uv run --frozen python -m pytest services/api/tests/test_integracion_remota.py -q   # con la API en :8000 y credenciales e2e
+```

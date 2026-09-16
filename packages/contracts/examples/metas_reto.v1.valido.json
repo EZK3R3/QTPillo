@@ -1,0 +1,27 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/metas_reto.v1.json",
+  "description": "Ejemplo VALIDO. La primera meta es la de la version 1 sembrada (integridad 100 %). La segunda es sintetica para probar una metrica en milisegundos con sentido menor_mejor: su objetivo no es una meta del reto.",
+  "value": {
+    "version": 1,
+    "metas": [
+      {
+        "familia": "integridad",
+        "metrica": "tasa_integridad",
+        "dimension_tipo": "total",
+        "dimension_valor": "total",
+        "objetivo": 1,
+        "sentido": "mayor_mejor",
+        "fuente": "modelo-datos.md: la meta de integridad es 100 %"
+      },
+      {
+        "familia": "latencia",
+        "metrica": "p95_ms",
+        "dimension_tipo": "etapa",
+        "dimension_valor": "clasificacion_vlm",
+        "objetivo": 5000,
+        "sentido": "menor_mejor",
+        "fuente": null
+      }
+    ]
+  }
+}

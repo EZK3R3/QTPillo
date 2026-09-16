@@ -1,0 +1,23 @@
+[project]
+name = "qtpillo-simulador"
+version = "0.1.0"
+description = "Corridas sintéticas aisladas y evaluaciones reproducibles de QTPillo"
+requires-python = ">=3.13"
+dependencies = [
+  "qtpillo-pixelguard",
+  "qtpillo-contratos",
+  "psycopg[binary]>=3.3.5,<4",
+  "httpx>=0.28.1,<0.29",
+  "jsonschema>=4.26,<5",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+qtpillo-pixelguard = { workspace = true }
+qtpillo-contratos = { workspace = true }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["integracion: requiere PostgreSQL local preparado"]

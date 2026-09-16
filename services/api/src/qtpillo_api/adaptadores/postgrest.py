@@ -1,0 +1,104 @@
+"""PostgREST con el JWT del usuario reenviado (puerto `RepositorioUsuario`): la RLS y las funciones INVOKER deciden.
+
+`POST /rest/v1/rpc/crear_reporte` y `POST /rest/v1/rpc/registrar_acceso_evidencia` con `apikey` anon y
+`Authorization: Bearer <jwt del usuario>`. Los errores de la base llegan como `{code, message, details, hint}`: el
+`code` es el SQLSTATE y `details` el DETAIL de PL/pgSQL [No verificado: PostgREST publica el DETAIL en `details`;
+se leen también `detail` y `hint`]. `limite_ingesta` (P0001) conserva `{eje, ventana_minutos, maximo}` para
+`Retry-After`. Un JWT rechazado por PostgREST (401, `PGRST30x`) es `token_invalido`.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping
+from uuid import UUID
+
+import httpx
+from pydantic import ValidationError
+
+from qtpillo_dominio.errores import ErrorDominio
+from qtpillo_dominio.identidad import Usuario
+from qtpillo_dominio.modelos import AccesoEvidencia, ReporteCreadoV1
+
+from qtpillo_api.adaptadores.traduccion import LISTA_ACCESO_EVIDENCIA, LISTA_CREAR_REPORTE, ListaBlanca, traducir
+
+TIMEOUT = httpx.Timeout(20.0, connect=5.0)
+ACEPTA_OBJETO = "application/vnd.pgrst.object+json"
+
+
+def _json(respuesta: httpx.Response) -> object:
+    try:
+        return respuesta.json()
+    except ValueError:
+        return None
+
+
+class RepositorioPostgrest:
+    def __init__(self, supabase_url: str, anon_key: str, cliente: httpx.Client | None = None) -> None:
+        self._url = supabase_url.rstrip("/")
+        self._anon = anon_key
+        self._cliente = cliente or httpx.Client(timeout=TIMEOUT)
+
+    def _rpc(self, usuario: Usuario, funcion: str, argumentos: Mapping[str, object], *, lista: ListaBlanca, code_duplicado: str) -> Mapping[str, object]:
+        try:
+            respuesta = self._cliente.post(
+                f"{self._url}/rest/v1/rpc/{funcion}",
+                content=json.dumps(argumentos, ensure_ascii=False, default=str).encode("utf-8"),
+                headers={
+                    "apikey": self._anon,
+                    "Authorization": f"Bearer {usuario.jwt}",
+                    "Content-Type": "application/json",
+                    "Accept": ACEPTA_OBJETO,
+                },
+                timeout=TIMEOUT,
+            )
+        except httpx.HTTPError as exc:
+            raise ErrorDominio("base_datos_no_disponible", "dependencia") from exc
+        datos = _json(respuesta)
+        if respuesta.status_code >= 400:
+            raise self._error(respuesta.status_code, datos, lista=lista, code_duplicado=code_duplicado)
+        if isinstance(datos, list):
+            datos = datos[0] if len(datos) == 1 else None
+        if not isinstance(datos, Mapping):
+            raise ErrorDominio("respuesta_invalida", "dependencia")
+        return datos
+
+    @staticmethod
+    def _error(status: int, datos: object, *, lista: ListaBlanca, code_duplicado: str) -> ErrorDominio:
+        cuerpo: Mapping[str, object] = datos if isinstance(datos, Mapping) else {}
+        code = str(cuerpo.get("code") or "")
+        if status == 401 or code.startswith("PGRST30"):
+            return ErrorDominio("token_invalido", "no_autenticado")
+        detalle = cuerpo.get("details")
+        if detalle is None:
+            detalle = cuerpo.get("detail", cuerpo.get("hint"))
+        return traducir(
+            sqlstate=code or None,
+            mensaje=str(cuerpo.get("message") or ""),
+            detalle=detalle,
+            lista=lista,
+            code_duplicado=code_duplicado,
+        )
+
+    def crear_reporte(self, usuario: Usuario, argumentos: Mapping[str, object]) -> ReporteCreadoV1:
+        fila = self._rpc(usuario, "crear_reporte", argumentos, lista=LISTA_CREAR_REPORTE, code_duplicado="reporte_ya_recibido")
+        try:
+            return ReporteCreadoV1.model_validate(dict(fila))
+        except ValidationError as exc:
+            raise ErrorDominio("respuesta_invalida", "dependencia") from exc
+
+    def registrar_acceso_evidencia(self, usuario: Usuario, evidencia_id: UUID, motivo: str | None) -> AccesoEvidencia:
+        fila = self._rpc(
+            usuario,
+            "registrar_acceso_evidencia",
+            {"p_evidencia_id": str(evidencia_id), "p_motivo": motivo},
+            lista=LISTA_ACCESO_EVIDENCIA,
+            code_duplicado="conflicto",
+        )
+        bucket, ruta, ttl = fila.get("bucket"), fila.get("ruta_storage"), fila.get("ttl_segundos")
+        if not isinstance(bucket, str) or not isinstance(ruta, str) or isinstance(ttl, bool) or not isinstance(ttl, int):
+            raise ErrorDominio("respuesta_invalida", "dependencia")
+        return AccesoEvidencia(bucket=bucket, ruta_storage=ruta, ttl_segundos=ttl)
+
+
+__all__ = ["ACEPTA_OBJETO", "RepositorioPostgrest"]

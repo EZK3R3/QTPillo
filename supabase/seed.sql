@@ -73,6 +73,8 @@ begin
 
   -- reportes_antes_insert exige auth.uid(); en el seed corremos como owner, así que se
   -- pasa el autor explícitamente (el trigger solo lo sobrescribe si hay sesión).
+  -- Los eventos reporte_creado y evidencia_recibida los emiten los triggers de
+  -- reportes y evidencias; el seed no escribe la cadena a mano.
   insert into public.reportes (
     id, autor_id, ubicacion, precision_gps_m, capturado_en,
     tipo_vehiculo_declarado, descripcion_ciudadano,
@@ -84,10 +86,6 @@ begin
     'carro', 'Vehículo estacionado sobre el andén frente al parque.',
     v_aviso, v_sha, 'seed-demo/1.0', 'live');
 
-  perform public.emitir_custodia(
-    v_reporte, 'reporte_creado', 'sistema', null, 'reporte', v_reporte,
-    jsonb_build_object('evidencias', 1, 'origen', 'seed_demo'));
-
   insert into public.evidencias (
     id, reporte_id, tipo, orden, bucket, ruta_storage, mime, tamano_bytes,
     ancho_px, alto_px, sha256_servidor, hash_cliente)
@@ -96,10 +94,6 @@ begin
     'image/jpeg', 812345, 2048, 1536,
     -- SHA-256 ficticio, pero con el formato exacto que exige el CHECK.
     repeat('a1b2c3d4', 8), repeat('a1b2c3d4', 8));
-
-  perform public.emitir_custodia(
-    v_reporte, 'evidencia_recibida', 'sistema', null, 'evidencia', v_evid,
-    jsonb_build_object('orden', 1, 'sha256', repeat('a1b2c3d4', 8), 'origen', 'seed_demo'));
 
   -- El análisis v1 nace pendiente en la misma transacción, igual que en producción:
   -- la corrida ES el mensaje de la cola. El trigger encolar_analisis le fija el perfil

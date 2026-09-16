@@ -1,0 +1,17 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/detecciones.v1.json",
+  "description": "Ejemplo INVALIDO. Debe RECHAZARSE por cuatro motivos independientes: (1) [0].bbox con 5 elementos; (2) [0].confianza 1.2 fuera de [0, 1]; (3) [1].bbox y = 1.3 fuera de [0, 1]; (4) [1] con clave 'placa' prohibida (dato personal; additionalProperties: false).",
+  "value": [
+    {
+      "clase": "moto",
+      "bbox": [0.1, 0.2, 0.3, 0.4, 0.5],
+      "confianza": 1.2
+    },
+    {
+      "clase": "carro",
+      "bbox": [0.1, 1.3, 0.2, 0.2],
+      "confianza": 0.5,
+      "placa": "ABC123"
+    }
+  ]
+}

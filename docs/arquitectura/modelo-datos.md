@@ -1,12 +1,12 @@
 # Modelo de datos de QTPillo
 
-Este es el **único documento canónico del modelo de datos**. Describe la base Supabase (PostgreSQL 17) del piloto tal como la definen las 31 migraciones de `supabase/migrations/`: qué tablas existen, qué significa cada columna, qué garantiza cada trigger, quién puede leer y escribir qué, cómo se encola y se ejecuta el análisis, cómo se encadena la custodia, cómo se retiene y se borra, y qué contratos ofrece la base a cada módulo. Dice **qué es** el modelo y **por qué** es así.
+Este es el **único documento canónico del modelo de datos**. Describe la base Supabase (PostgreSQL 17) del piloto tal como la definen las 51 migraciones de `supabase/migrations/`: qué tablas existen, qué significa cada columna, qué garantiza cada trigger, quién puede leer y escribir qué, cómo se encola y se ejecuta el análisis, cómo se encadena la custodia, cómo se retiene y se borra, y qué contratos ofrece la base a cada módulo. Dice **qué es** el modelo y **por qué** es así.
 
 **Para quién.** Para quien construya cualquier módulo que hable con la base: el worker de inferencia, la API, el backoffice, la PWA, el servidor MCP o las pruebas. Este documento orienta la implementación; consultar las firmas y restricciones exactas en las migraciones y pruebas antes de escribir un adaptador. Si algo aquí contradice una migración, manda la migración y este documento tiene un error que hay que corregir.
 
-**Cómo leerlo.** Las secciones 1 a 4 fijan principios, esquemas, extensiones y el mapa entidad-relación. La sección 5 describe las 35 tablas base; la extensión NeuroCNT anterior enlaza las 14 tablas adicionales y sus contratos. Las secciones 6 y 7 son la referencia de enums, máquinas de estado, funciones y triggers. Las secciones 8 a 12 explican los mecanismos transversales (cola, motor anti-fraude, Storage, RLS, retención). Las secciones 13 a 17 cubren los catálogos sembrados, los contratos por módulo, las migraciones y pruebas, las decisiones de diseño y los límites conocidos. Los documentos hermanos son [`arquitectura.md`](arquitectura.md) (módulos, fronteras, flujo extremo a extremo) y [`sistema-antifraude.md`](sistema-antifraude.md) (las 17 señales, la normalización y la fórmula del score); la trazabilidad con los lineamientos L01-L23 está en [`../requisitos.md`](../requisitos.md).
+**Cómo leerlo.** Las secciones 1 a 4 fijan principios, esquemas, extensiones y el mapa entidad-relación. La sección 5 describe las tablas del expediente, del motor, de la operación y de las métricas del reto; la sección «Extensión NeuroCNT» enlaza sus 14 tablas y sus contratos. Las secciones 6 y 7 son la referencia de enums, máquinas de estado, funciones y triggers. Las secciones 8 a 12 explican los mecanismos transversales (cola, motor anti-fraude, Storage, RLS, retención). Las secciones 13 a 17 cubren los catálogos sembrados, los contratos por módulo, las migraciones y pruebas, las decisiones de diseño y los límites conocidos. Los documentos hermanos son [`arquitectura.md`](arquitectura.md) (módulos, fronteras, flujo extremo a extremo) y [`sistema-antifraude.md`](sistema-antifraude.md) (las 17 señales, la normalización y la fórmula del score); la trazabilidad con los lineamientos L01-L23 está en [`../requisitos.md`](../requisitos.md).
 
-**Leyenda de roles.** Se usan seis letras en todo el documento:
+**Leyenda de roles.** Se usan estas siglas en todo el documento:
 
 | letra | rol | identidad en la base |
 |---|---|---|
@@ -14,7 +14,8 @@ Este es el **único documento canónico del modelo de datos**. Describe la base 
 | **V** | validador | JWT con `perfiles.rol = 'validador'`. Rol `authenticated` |
 | **A** | administrador | JWT con `perfiles.rol = 'administrador'`. Superconjunto de V. Rol `authenticated` |
 | **W** | worker | rol de PostgreSQL `qtpillo_worker` (LOGIN, sin `BYPASSRLS`), usado por `services/worker` |
-| **I** | integración | rol de PostgreSQL `qtpillo_api` (LOGIN, sin `BYPASSRLS`), usado por `services/api` y `services/mcp` para lo que no tiene usuario detrás: autenticar clientes por api key, firmar eventos, servir expedientes y listados a un cliente de integración, verificar la cadena. Solo lectura del expediente y escritura en `auditoria_log`; nunca escribe el expediente ni decide |
+| **I** | integración | rol de PostgreSQL `qtpillo_api` (LOGIN, sin `BYPASSRLS`), usado por `services/api` y `services/mcp` para lo que no tiene usuario detrás: autenticar clientes por api key, firmar eventos, servir expedientes y listados a un cliente de integración, verificar la cadena, y registrar con `registrar_decision_api()` la decisión de la persona identificada por los claims verificados del JWT que la API reenvía (DA-36). Solo lectura del expediente y escritura en `auditoria_log`; nunca escribe el expediente ni decide por sí mismo |
+| **Sim** | simulador | rol de PostgreSQL `qtpillo_simulador` (LOGIN, sin `BYPASSRLS`, sin membresía en `qtpillo_worker`), usado por `services/simulador`. Lee y escribe resultados solo de las corridas que la administración reserva para simulación, siempre con `origen_dato = 'simulado'` (DA-27, DA-28; §8.1) |
 | **S** | sistema | `postgres` como owner de las funciones `SECURITY DEFINER`, los triggers, `pg_cron` y `service_role` en Storage. Nunca es un rol de aplicación |
 
 Además, **P** designa al público sin sesión (rol `anon`): solo lee catálogos y verifica expedientes.
@@ -25,7 +26,7 @@ Además, **P** designa al público sin sesión (rol `anon`): solo lee catálogos
 
 ## Extensión NeuroCNT
 
-Los lotes 27–30 integran NeuroCNT sobre el expediente existente. La especificación única de esta capacidad es [neurocnt.md](neurocnt.md): flujo, contratos, 14 tablas nuevas, invariantes, permisos, retención y secuencia de implementación. Sustituye las cuatro propuestas iniciales de `docs/neurocnt-*.md`.
+Los lotes 27–30 integran NeuroCNT sobre el expediente existente. La especificación única de esta capacidad es [neurocnt.md](neurocnt.md): flujo, contratos, sus 14 tablas, invariantes, permisos, retención y secuencia de implementación.
 
 `neurocnt_ejecuciones` pertenece a una corrida y reporte mediante FK compuesta, fija perfil/pipeline y controla intentos con token y latido. Sus extracciones, hechos, consultas y evaluaciones registran el conjunto exacto entregado a cada proveedor, incluso cuando la salida está vacía. Las candidatas `clasificaciones.fuente = neurocnt` requieren ejecución, evaluación, método, hechos y fragmentos normativos del mismo trabajo. Las clasificaciones humanas y los formatos históricos conservan su contrato.
 
@@ -37,13 +38,13 @@ Siete principios gobiernan el modelo. Cada uno tiene una consecuencia concreta e
 
 | # | principio | qué implica en el modelo | dónde se verifica |
 |---|---|---|---|
-| 1 | **Minimización** | Solo se guarda lo que hace falta para probar el hecho y decidir. EXIF a lista blanca de 8 etiquetas; RUNT sin propietario (`additionalProperties: false`); dirección a nivel de vía; alias de 40 caracteres en lugar de nombre; IP y user agent anonimizados a 90 días; sin imagen anotada; el score no se muestra al autor; la salida pública de `verificar_expediente()` redondea horas y prohíbe payloads, ubicación y placas | `11_verificar_expediente`, `07_rls_roles`, `04_evidencias_write_once` |
+| 1 | **Minimización** | Solo se guarda lo que hace falta para probar el hecho y decidir. EXIF a lista blanca de 8 etiquetas; RUNT sin propietario (`additionalProperties: false`); dirección a nivel de vía; alias de 40 caracteres en lugar de nombre; IP y user agent anonimizados a 90 días; sin imagen anotada; el score no se muestra al autor, que ve su expediente solo por `mis_reportes()`; la salida pública de `verificar_expediente()` redondea horas y prohíbe payloads, ubicación y placas | `11_verificar_expediente`, `07_rls_roles`, `04_evidencias_write_once` |
 | 2 | **Write-first** | La evidencia se guarda antes de analizarse. El binario sube a Storage con el JWT del usuario; luego `crear_reporte()` inserta en **una sola transacción** el reporte, sus 1..3 evidencias y la corrida `analisis` versión 1, y los triggers añaden en esa misma transacción los eventos de custodia. Si algo falla, no queda nada a medias; el objeto huérfano lo limpia la retención | `03_reportes_write_first`, `10_cola_jobs` |
 | 3 | **Sin datos personales en la cadena** | `custodia_eventos` no admite claves de datos personales en el payload (`custodia_payload_valido()`), no tiene FK a `auth.users` y nunca se borra. Así la cadena sobrevive intacta a la purga por retención | `06_custodia_cadena`, `10_cola_jobs` |
 | 4 | **Todo verificable** | Cada hecho del expediente deja un evento encadenado por hash SHA-256 con secuencia y hora de servidor; `verificar_cadena()` recomputa la cadena; los sellos de tiempo y la firma Ed25519 anclan la cabeza; la base recomputa el score a partir de las señales que lo sustentan y rechaza el que no cuadre | `06_custodia_cadena`, `15_antifraude_scores` |
-| 5 | **La IA nunca sanciona** | `aprobado`, `rechazado` y `devuelto` solo son alcanzables desde el trigger `decisiones_aplicar`, que exige una persona con rol de validación distinta del autor. El worker no tiene INSERT en `decisiones`. La banda `aceptar` del score significa «la IA considera auténtica la evidencia», nunca «aprobado» | `05_maquina_estados`, `08_decisiones` |
+| 5 | **La IA nunca sanciona** | `aprobado`, `rechazado` y `devuelto` solo son alcanzables desde el trigger `decisiones_aplicar`, que exige una persona con rol de validación distinta del autor. La fila de `decisiones` solo entra por `registrar_decision_api()`: ni el worker ni ninguna sesión tienen INSERT sobre la tabla. La banda `aceptar` del score significa «la IA considera auténtica la evidencia», nunca «aprobado» | `05_maquina_estados`, `08_decisiones` |
 | 6 | **Frugal en el free tier** | Original de hasta 1,5 MB y 2048 px de lado; sin imagen anotada (los overlays se dibujan desde `evidencias.detecciones`); la cola es una tabla, no un broker; los originales se purgan a los 90 días de la decisión; un job `ping_actividad` mitiga la pausa por inactividad | `09_storage_politicas`, `10_cola_jobs` |
-| 7 | **Deny-by-default** | RLS habilitada en las 49 tablas de `public` y `antifraude`; una celda vacía de la matriz rol × tabla × operación es una denegación; `revoke all` seguido de grants mínimos; funciones con `set search_path = ''`; el rol vive en `perfiles`, no en el JWT; `is_anonymous` se trata de forma explícita; los dos roles de servicio (`qtpillo_worker`, `qtpillo_api`) no tienen `BYPASSRLS` | `07_rls_roles`, `01_estructura` |
+| 7 | **Deny-by-default** | RLS habilitada en las 56 tablas de `public` y `antifraude`; una celda vacía de la matriz rol × tabla × operación es una denegación; `revoke all` seguido de grants mínimos; funciones con `set search_path = ''`; el rol vive en `perfiles`, no en el JWT; `is_anonymous` se trata de forma explícita; los tres roles de conexión (`qtpillo_worker`, `qtpillo_api`, `qtpillo_simulador`) no tienen `BYPASSRLS` | `07_rls_roles`, `01_estructura` |
 
 ---
 
@@ -58,11 +59,11 @@ PixelGuard es el módulo anti-fraude (`packages/pixelguard`): un paquete puro qu
 | aspecto | `public` | `antifraude` |
 |---|---|---|
 | qué contiene | identidad, catálogos normativos, configuración, núcleo probatorio (reportes, evidencias, sellos), corrida del análisis y sus resultados no anti-fraude (etapas, clasificaciones, vehículos, contexto), decisión humana, custodia, auditoría, dataset, clientes de integración, vistas de métricas | catálogo de señales, calibraciones, perfiles de ejecución, señales medidas, scores por evidencia, scores por reporte, embeddings |
-| tablas | 26 | 9 |
-| quién escribe | la API a través de funciones (`crear_reporte` con el JWT del usuario; `registrar_acceso_evidencia`, `firmar_evento` también como `qtpillo_api`), el worker en las tablas del pipeline, el backoffice solo en `decisiones` y en catálogos/configuración (A), los triggers en la custodia; `qtpillo_api` solo en `auditoria_log` | únicamente el worker (`qtpillo_worker`) con el resultado de PixelGuard; el administrador en el catálogo, las calibraciones y los perfiles |
+| tablas | 47: 26 del expediente, el motor y la operación; 5 del gobierno del dataset; 2 de métricas del reto; 14 de NeuroCNT | 9 |
+| quién escribe | la API a través de funciones (`crear_reporte` con el JWT del usuario; `registrar_decision_api` como `qtpillo_api` con los claims verificados de la persona que decide; `registrar_acceso_evidencia`, `firmar_evento`, `solicitar_sello_expediente` como `qtpillo_api`), el worker en las tablas del pipeline, el simulador solo en las corridas reservadas, el backoffice en catálogos (A) y, a través de la API, en `decisiones`; para configuración, perfiles de ejecución, claves de firma y clientes de integración, solo por las RPC de administración auditadas, los triggers en la custodia; `qtpillo_api` solo escribe directamente en `auditoria_log` | el worker (`qtpillo_worker`) con el resultado de PixelGuard y el simulador en sus corridas reservadas; el administrador en el catálogo, las calibraciones y los perfiles |
 | quién lee | según la matriz RLS (§11); `qtpillo_api` lee el expediente completo para servirlo a la integración | el backoffice (V, A), el worker, `qtpillo_api` (scores, scores por evidencia y señales, para el MCP), las vistas de métricas; el catálogo de señales es público; el autor del reporte **no** lee sus señales ni su score |
 | expuesto por PostgREST | sí | sí: `[api].schemas = ["public", "graphql_public", "antifraude"]` en `supabase/config.toml`; en el proyecto remoto se añade en *Exposed schemas* |
-| enums | todos los 29 viven en `public`, también los que solo usa `antifraude`, porque un tipo compartido por dos esquemas tiene que vivir en uno solo | ninguno |
+| enums | los 38 viven en `public`, también los que solo usa `antifraude`, porque un tipo compartido por dos esquemas tiene que vivir en uno solo | ninguno |
 
 Un tercer esquema, `extensions`, aloja pgcrypto, PostGIS, pgvector y pg_jsonschema. Todas las funciones del modelo corren con `set search_path = ''`, así que cada referencia a una extensión va calificada: `extensions.digest()`, `extensions.st_contains()`, `net.http_delete()`, `cron.schedule()`, `vault.decrypted_secrets`.
 
@@ -72,13 +73,15 @@ Un tercer esquema, `extensions`, aloja pgcrypto, PostGIS, pgvector y pg_jsonsche
 
 | extensión | esquema | uso en el modelo | sin ella se pierde |
 |---|---|---|---|
-| `pgcrypto` | `extensions` | `digest(…, 'sha256')` para el hash del aviso legal, la cadena de custodia, el hash del motivo de una decisión y el hash de la api key de integración | la cadena de custodia y el consentimiento verificable |
-| `postgis` | `extensions` | `geography(Point, 4326)` en `reportes.ubicacion` y `ciudades.centro`; `geometry(MultiPolygon, 4326)` en `ciudades.limite`; `st_contains` para el geofence en cada inserción; `st_makepoint`/`st_setsrid` para redondear la ubicación al purgar | el geofence de ciudad, la señal `gps_en_ciudad` y la deduplicación espacial |
+| `pgcrypto` | `extensions` | `digest(…, 'sha256')` para el hash del aviso legal, la cadena de custodia, el hash del motivo de una decisión, la api key de integración (`gen_random_bytes`) y su hash, y el SHA-256 del payload de una evaluación de métricas | la cadena de custodia y el consentimiento verificable |
+| `postgis` | `extensions` | `geography(Point, 4326)` en `reportes.ubicacion` y `ciudades.centro`; `geometry(MultiPolygon, 4326)` en `ciudades.limite`; `st_contains` para el geofence en cada inserción; `st_makepoint`/`st_setsrid` para redondear la ubicación al purgar; `st_hexagongrid`, `st_transform` y `st_asgeojson` para el mapa de calor por celdas (§7.2) | el geofence de ciudad, la señal `gps_en_ciudad`, la deduplicación espacial y el mapa de calor |
 | `vector` | `extensions` | `vector(768)` en `antifraude.evidencia_embeddings` con índice HNSW y operador coseno `<=>` | la señal `embedding_near_dup` (near-duplicates por embedding) |
-| `pg_jsonschema` | `extensions` | `json_matches_schema()` en los `CHECK` de todo JSONB contractual (28 esquemas de `packages/contracts`) | la validación de forma de los payloads en la base; la lista blanca del RUNT y del EXIF dejaría de ser una garantía |
+| `pg_jsonschema` | `extensions` | `json_matches_schema()` en los `CHECK` de todo JSONB contractual (32 CHECK generados desde `packages/contracts/schemas/`, que contiene 37 esquemas, más el de `regiones_redactadas` del lote 0099) | la validación de forma de los payloads en la base; la lista blanca del RUNT y del EXIF dejaría de ser una garantía |
 | `pg_cron` | `cron` | los 4 jobs: retención diaria, reconciliación del borrado, recuperación de análisis colgados, ping de actividad | la retención automática (L06) y la recuperación de workers muertos |
 | `pg_net` | `net` | `http_delete` contra la Storage API desde `ejecutar_retencion()`; `_http_response` para reconciliar | el borrado de objetos de Storage desde la base |
 | `supabase_vault` | `vault` | `vault_secreto('supabase_url')` y `vault_secreto('service_role_key')` leídos solo por `postgres` | la retención tendría que llevar un secreto en una migración, lo que está prohibido |
+
+`pg_jsonschema` evalúa con semántica draft-7 (DA-37): un esquema que llega a un `CHECK` expresa las tuplas de longitud fija con `items` de un solo esquema más `minItems` y `maxItems`, y no usa `prefixItems` ni `items` booleano, que la extensión ignora o interpreta como «array vacío». La validación posicional que el esquema deja de expresar la hace SQL: `neurocnt_visual_salida_bbox_positiva` exige, con `jsonb_path_exists`, que el ancho y el alto de cada `bbox` de `extracciones_visuales.respuesta_canonica` sean mayores que cero. `packages/contracts/check_contracts.py` rechaza esas palabras clave en los esquemas destinados a la base.
 
 No hay extensión de colas: la cola de análisis es la propia tabla `public.analisis` con `FOR UPDATE SKIP LOCKED` (§8). La exclusión «un solo perfil vigente» usa los operadores de rango nativos de gist sobre `tstzrange`, sin `btree_gist`.
 
@@ -156,9 +159,12 @@ erDiagram
     clientes_integracion ||--o{ auditoria_log : "cliente_integracion_id"
     politicas_retencion ||--o{ custodia_eventos : "citada en payload retencion_*"
     configuraciones ||--o{ configuraciones : "versiones por clave"
+    perfiles_ejecucion ||--o{ evaluaciones_corridas : "perfil_ejecucion_id"
+    dataset_versiones o|--o{ evaluaciones_corridas : "dataset_version_id"
+    evaluaciones_corridas ||--o{ evaluacion_resultados : "corrida_id"
 ```
 
-Las 49 tablas se distribuyen en 40 de `public` y 9 de `antifraude`. Las 26 tablas base de `public` son (`perfiles`, `avisos_legales`, `infracciones`, `infraccion_literales`, `parametros_anuales`, `valores_comparendo`, `ciudades`, `reglas_pico_placa`, `dias_no_habiles`, `modelos_ia`, `configuraciones`, `politicas_retencion`, `reportes`, `evidencias`, `sellos_tiempo`, `analisis`, `analisis_etapas`, `clasificaciones`, `vehiculos_reporte`, `contexto_reporte`, `decisiones`, `custodia_eventos`, `auditoria_log`, `claves_firma`, `dataset_muestras`, `clientes_integracion`) y 9 en `antifraude` (`senales_catalogo`, `calibraciones`, `calibracion_senales`, `perfiles_ejecucion`, `perfil_modelos`, `senales_antifraude`, `scores_evidencia`, `scores`, `evidencia_embeddings`).
+Las 56 tablas se distribuyen en 47 de `public` y 9 de `antifraude` (cifras de la huella del catálogo, verificadas en el arnés). Las 26 tablas base de `public` son (`perfiles`, `avisos_legales`, `infracciones`, `infraccion_literales`, `parametros_anuales`, `valores_comparendo`, `ciudades`, `reglas_pico_placa`, `dias_no_habiles`, `modelos_ia`, `configuraciones`, `politicas_retencion`, `reportes`, `evidencias`, `sellos_tiempo`, `analisis`, `analisis_etapas`, `clasificaciones`, `vehiculos_reporte`, `contexto_reporte`, `decisiones`, `custodia_eventos`, `auditoria_log`, `claves_firma`, `dataset_muestras`, `clientes_integracion`) y 9 en `antifraude` (`senales_catalogo`, `calibraciones`, `calibracion_senales`, `perfiles_ejecucion`, `perfil_modelos`, `senales_antifraude`, `scores_evidencia`, `scores`, `evidencia_embeddings`). Las 5 tablas del gobierno del dataset (`dataset_versiones`, `dataset_distribucion`, `dataset_proveedores_remotos`, `dataset_transferencias`, `dataset_retiros`) se describen en §5.9, igual que las 2 de métricas del reto (`evaluaciones_corridas`, `evaluacion_resultados`); las 14 de NeuroCNT, en [neurocnt.md](neurocnt.md).
 
 ### 4.1 Relaciones en palabras
 
@@ -187,12 +193,14 @@ Las 49 tablas se distribuyen en 40 de `public` y 9 de `antifraude`. Las 26 tabla
 | `claves_firma` → `custodia_eventos` | 1:N | Un evento firmado cita la clave pública con la que se verifica. Rotar es cerrar `vigente_hasta` e insertar otra; borrar invalidaría firmas históricas |
 | `clientes_integracion` → (`decisiones`, `auditoria_log`) | 1:N | Una decisión `via = 'mcp'` exige cliente; cada llamada de integración deja fila de auditoría con su cliente |
 | `dataset_muestras` → `reportes`, `evidencias` | 1:0..1 | `reporte_id` es único: cada muestra se inyecta una vez y su resultado es el score oficial de ese reporte |
+| `evaluaciones_corridas` → `evaluacion_resultados` | 1:N | Una fila por métrica y dimensión de la corrida, `unique (corrida_id, familia, metrica, dimension_tipo, dimension_valor)`; las dos tablas son append-only |
+| `perfiles_ejecucion`, `dataset_versiones` → `evaluaciones_corridas` | 1:N | La corrida cita siempre el perfil evaluado y, cuando la clave del dataset existe, su `dataset_version_id` |
 
 ---
 
 ## 5. Catálogo de tablas
 
-Convenciones comunes a todas las tablas: identificadores en snake_case español sin tildes; `id uuid primary key default gen_random_uuid()` salvo donde la clave natural es mejor (`infracciones.codigo`, `ciudades.codigo_dane`, `parametros_anuales.anio`, `senales_catalogo.clave`) o donde una secuencia `bigint identity` es más barata (`custodia_eventos`, `auditoria_log`); `creado_en`/`actualizado_en` de tipo `timestamptz`; `actualizado_en` lo fija el trigger `set_actualizado_en` e ignora lo que envíe el cliente; las columnas de hecho (`recibido_en`, `secuencia`, `hash`, `ocurrido_en`, `tomado_en`, `latido_en`, `finalizado_en`, `intento`) las asigna la base en un trigger y el cliente no las manda. En las tablas de columnas, «W/L» abrevia «quién escribe / quién lee» con la leyenda de roles del encabezado. El rol de integración **I** (`qtpillo_api`) tiene SELECT total sobre las 14 tablas del expediente (`reportes`, `evidencias`, `sellos_tiempo`, `analisis`, `analisis_etapas`, `clasificaciones`, `vehiculos_reporte`, `contexto_reporte`, `decisiones`, `custodia_eventos`, `perfiles`, `antifraude.scores`, `antifraude.scores_evidencia`, `antifraude.senales_antifraude`), sobre los catálogos públicos y sobre `auditoria_log` (donde además inserta); se lista en la matriz de §11 y solo se repite en las fichas donde importa.
+Convenciones comunes a todas las tablas: identificadores en snake_case español sin tildes; `id uuid primary key default gen_random_uuid()` salvo donde la clave natural es mejor (`infracciones.codigo`, `ciudades.codigo_dane`, `parametros_anuales.anio`, `senales_catalogo.clave`) o donde una secuencia `bigint identity` es más barata (`custodia_eventos`, `auditoria_log`); `creado_en`/`actualizado_en` de tipo `timestamptz`; `actualizado_en` lo fija el trigger `set_actualizado_en` e ignora lo que envíe el cliente; las columnas de hecho (`recibido_en`, `secuencia`, `hash`, `ocurrido_en`, `tomado_en`, `latido_en`, `finalizado_en`, `intento`, `recuperado_en`) las asigna la base —en un trigger, o en un default cuando no hay trigger— y el cliente no las manda. Toda columna de hecho se fecha con `clock_timestamp()`, nunca con `now()`: `now()` se congela al inicio de la transacción, así que en una transacción larga o a través del pooler fecharía el hecho antes de que ocurra y haría que dos instantes del mismo flujo dejaran de ser comparables. En las tablas de columnas, «W/L» abrevia «quién escribe / quién lee» con la leyenda de roles del encabezado. El rol de integración **I** (`qtpillo_api`) tiene SELECT total sobre las 14 tablas del expediente (`reportes`, `evidencias`, `sellos_tiempo`, `analisis`, `analisis_etapas`, `clasificaciones`, `vehiculos_reporte`, `contexto_reporte`, `decisiones`, `custodia_eventos`, `perfiles`, `antifraude.scores`, `antifraude.scores_evidencia`, `antifraude.senales_antifraude`), sobre los catálogos públicos y sobre `auditoria_log` (donde además inserta); se lista en la matriz de §11 y solo se repite en las fichas donde importa. El simulador (Sim) lee y escribe solo filas de corridas reservadas para simulación: sus políticas `<tabla>_<op>_simulador` están en §11 y el mecanismo en §8.1.
 
 ### 5.1 Identidad y consentimiento
 
@@ -390,7 +398,7 @@ Una fila es una **versión inmutable** de un bloque de configuración identifica
 | columna | tipo | nulabilidad / default | descripción | por qué existe |
 |---|---|---|---|---|
 | `id` | `uuid` | PK | Lo referencian `perfiles_ejecucion` y `calibraciones` por id | |
-| `clave` | `text` | not null, ∈ {`umbrales_score`, `pesos_senales`, `umbrales_senales`, `limites_captura`, `pipeline`} | | Dominio cerrado |
+| `clave` | `text` | not null, ∈ {`umbrales_score`, `pesos_senales`, `umbrales_senales`, `limites_captura`, `pipeline`, `limites_ingesta`, `mapa_calor`, `metas_reto`} | | Dominio cerrado |
 | `version` | `integer` | not null | | `unique (clave, version)` |
 | `valor` | `jsonb` | not null | El bloque, con la forma de su esquema en `packages/contracts` | |
 | `descripcion` | `text` | null | | Lleva `[DEFAULT]` cuando el valor es de arranque |
@@ -398,13 +406,23 @@ Una fila es una **versión inmutable** de un bloque de configuración identifica
 | `vigente_hasta` | `timestamptz` | null | Única columna actualizable | |
 | `creado_por` | `uuid` | null, FK `auth.users` | | |
 
-Restricciones e índices: `configuraciones_clave_dominio`, `configuraciones_clave_version_uq`; índice único parcial `configuraciones_vigente_uq (clave) where vigente_hasta is null` → una sola versión vigente por clave, lo que hace determinista a `config_vigente()`.
+Restricciones e índices: `configuraciones_clave_dominio`, `configuraciones_clave_version_uq`, un CHECK de esquema por clave con contrato (`config_<clave>_esquema`, generados desde `packages/contracts`; los de `limites_ingesta`, `mapa_calor` y `metas_reto` están en el lote 44); índice único parcial `configuraciones_vigente_uq (clave) where vigente_hasta is null` → una sola versión vigente por clave, lo que hace determinista a `config_vigente()`.
 
 Triggers: `trg_configuraciones_inmutable` (BEFORE UPDATE → solo `vigente_hasta`); `trg_configuraciones_1_pesos_suman` (BEFORE INSERT/UPDATE, clave `pesos_senales` → exige `familias`, cada familia del enum, cada familia con ≥ 1 señal cuya suma sea exactamente 1,00, y familias que sumen exactamente 1,00, todo en `numeric`); `trg_configuraciones_2_pesos_catalogo` (misma clave → cada señal existe en `antifraude.senales_catalogo`, está activa, pertenece a la familia declarada, y si es `informativa` su peso efectivo familia × señal es 0); `trg_configuraciones_3_umbrales_catalogo` (clave `umbrales_senales` → exige `senales`, cada señal existe; un veto exige `tope_score`; una señal `informativa` no puede vetar; un veto `degradante` no puede tener `tope_score < umbral_bajo`; un veto `bloqueante` debe tener `tope_score < umbral_bajo`; `umbral_bajo` se lee de `umbrales_score` vigente y, si aún no existe, esa comprobación se omite).
 
 Los tres van numerados a propósito: PostgreSQL dispara los triggers de un mismo evento **por orden alfabético de nombre**, y el número fija la secuencia de validación —primero la estructura y las sumas, después que cada clave exista en el catálogo, y por último la coherencia de los umbrales con la política de cada señal—. Así, quien publica una configuración recibe el error que describe el problema real y no un fallo colateral de una comprobación posterior.
 
-W/L: escribe A. Lee C con cuenta real, V, A, W (`not app_es_anonimo()`): los pesos y umbrales son información sensible frente al fraude (L23), así que una sesión anónima no los ve. El worker lee las configuraciones juntas mediante `antifraude.perfil_por_id(perfil_ejecucion_id)`. La PWA solo obtiene `limites_captura` por la función `limites_captura()`.
+W/L: escribe A solo con `publicar_configuracion()` (§7.2), que cierra la versión vigente, inserta la siguiente y deja `configuracion.publicada` en `auditoria_log`; `authenticated` no tiene INSERT, UPDATE ni DELETE sobre la tabla ni existe política de escritura, de modo que la RPC es la única puerta (DA-17, lote 49). Lee V y A (`configuraciones_select_backoffice`, `app_es_validador()`) y W (`configuraciones_select_worker`): los pesos, los umbrales y los límites son información sensible frente al fraude (L23), y una cuenta ciudadana, anónima o con correo vinculado, no los ve. El worker lee las configuraciones del motor juntas mediante `antifraude.perfil_por_id(perfil_ejecucion_id)`. La PWA solo obtiene `limites_captura` por la función `limites_captura()`.
+
+Cuándo rige cada clave: `limites_captura`, `limites_ingesta`, `mapa_calor` y `metas_reto`, al publicarse; `pipeline`, `pesos_senales`, `umbrales_senales` y `umbrales_score`, al publicar un perfil que las cite (§6.4). Las tres claves del backoffice son claves propias y no campos de las existentes: `limites_captura` es pública por `limites_captura()` y es el contrato entre la PWA y el bucket, y las cuatro del motor pertenecen al perfil (DA-08, DA-11, DA-13).
+
+| clave | contrato | quién la lee | versión 1 (lote 37) |
+|---|---|---|---|
+| `limites_ingesta` | `limites_ingesta.v1`: `ventana_minutos` 1..1440; `max_por_autor` y `max_por_dispositivo` 1..1000 | `trg_reportes_zz_limite_ingesta` (§5.4) | 60 minutos, 10 por autor y 20 por huella de dispositivo: valores iniciales sin datos de uso |
+| `mapa_calor` | `mapa_calor.v1`: `k_minimo` 1..100 | `mapa_calor_reportes()`, que aplica `greatest(5, k_minimo)` | `k_minimo = 5` |
+| `metas_reto` | `metas_reto.v1`: 1..64 metas con `familia`, `metrica`, `dimension_tipo`, `dimension_valor`, `objetivo`, `sentido` (`mayor_mejor`, `menor_mejor`) y `fuente`; la métrica pertenece a su familia y el objetivo de una tasa no supera 1 | el tablero del backoffice, frente a `evaluaciones_ultima()` | la única meta verificable: familia `integridad`, métrica `tasa_integridad`, objetivo 1 |
+
+JSON Schema no expresa que la combinación `familia`, `metrica`, `dimension_tipo`, `dimension_valor` no se repita: la comprueba `publicar_configuracion()` (`22023 metas_reto_duplicadas`), que es la única vía de escritura.
 
 #### `public.politicas_retencion`
 
@@ -460,19 +478,21 @@ Una fila es la **raíz única del expediente**: un hecho reportado por un ciudad
 | `purgado_en` | `timestamptz` | null | Cuándo se purgó | |
 | `creado_en`, `actualizado_en` | `timestamptz` | not null | | |
 
-Restricciones: `reportes_expediente_formato`, `reportes_precision_gps`, `reportes_tap_x`, `reportes_tap_y`, `reportes_descripcion`, `reportes_cliente_version`, `reportes_no_autoduplicado`, `reportes_consentimiento_hex`, `reportes_fingerprint_formato`, `reportes_externo_largo`, FK `reportes_clasificacion_vigente_fk`, FK `reportes_score_vigente_fk`. Índices: `reportes_ubicacion_gix` (gist), `reportes_autor_idx (autor_id, creado_en desc)`, `reportes_ciudad_idx (ciudad_id, recibido_en desc)`, `reportes_estado_abierto_idx (estado) where estado in (recibido, en_analisis, en_revision, error_analisis)`, `reportes_duplicado_idx`, `reportes_fingerprint_idx (fingerprint_dispositivo, recibido_en desc)` (la consulta que necesita una señal de ráfaga: cuántos envíos del mismo aparato en la última ventana), `reportes_externo_idx`.
+Restricciones: `reportes_expediente_formato`, `reportes_precision_gps`, `reportes_tap_x`, `reportes_tap_y`, `reportes_descripcion`, `reportes_cliente_version`, `reportes_no_autoduplicado`, `reportes_consentimiento_hex`, `reportes_fingerprint_formato`, `reportes_externo_largo`, FK `reportes_clasificacion_vigente_fk`, FK `reportes_score_vigente_fk`. Índices: `reportes_ubicacion_gix` (gist), `reportes_autor_idx (autor_id, creado_en desc)`, `reportes_ciudad_idx (ciudad_id, recibido_en desc)`, `reportes_ciudad_recibido_idx (ciudad_id, recibido_en)` (universo del mapa de calor y de las series), `reportes_autor_recibido_idx (autor_id, recibido_en desc)` (eje autor del límite de ingesta), `reportes_estado_abierto_idx (estado) where estado in (recibido, en_analisis, en_revision, error_analisis)`, `reportes_duplicado_idx`, `reportes_fingerprint_idx (fingerprint_dispositivo, recibido_en desc)` (la consulta que necesita una señal de ráfaga: cuántos envíos del mismo aparato en la última ventana), `reportes_externo_idx`.
 
 Triggers:
 
 | trigger | cuándo | qué garantiza |
 |---|---|---|
 | `trg_reportes_antes_insert` | BEFORE INSERT | `recibido_en`, `consentimiento_en`, `estado = recibido` y `estado_cambiado_en` los pone el servidor; `autor_id = auth.uid()` (aborta `autor_desconocido` sin sesión); el `consentimiento_hash` es el del aviso vigente (`aviso_legal_no_vigente`, `consentimiento_invalido`); asigna `ciudad_id` por `st_contains` sobre las ciudades activas con polígono |
+| `trg_reportes_zz_limite_ingesta` | BEFORE INSERT | Límite de ingesta (DA-08). Lee la configuración `limites_ingesta` vigente y cuenta los reportes con el mismo `autor_id` y, si viene, con la misma `fingerprint_dispositivo`, cuyo `recibido_en >= now() − ventana_minutos`; al alcanzar `max_por_autor` o `max_por_dispositivo` aborta con SQLSTATE `P0001`, mensaje con prefijo `limite_ingesta:` y `detail` JSON `{eje: autor \| dispositivo, ventana_minutos, maximo}`, sin uuid, huella ni ubicación. Serializa las inserciones concurrentes del mismo autor o huella con un advisory lock de transacción. Sin configuración vigente no limita: la ingesta write-first no falla por configuración. El prefijo `zz` lo ordena tras `trg_reportes_antes_insert`, que fija autor y hora; aplica a todo camino de ingesta, también a `postgres` |
 | `trg_reportes_emitir_creado` | AFTER INSERT | Emite `reporte_creado` (actor `ciudadano`, `autor_id`) con `aviso_legal_id`, `ciudad_id` y `origen_captura`. El nacimiento del expediente lo escribe la base y no la función de ingesta: el ciudadano no tiene EXECUTE sobre `emitir_custodia` —si lo tuviera podría forjar eventos—, y con el trigger ningún camino de ingesta (la API, una migración, SQL directo) puede saltarse la cadena |
 | `trg_reportes_transicion` | BEFORE UPDATE OF `estado` | Solo las transiciones de §6.2 (`transicion_no_permitida`); `aprobado`/`rechazado`/`devuelto` exigen `pg_trigger_depth() > 1`, es decir, venir de `decisiones_aplicar`; fija `estado_cambiado_en`; asigna `numero_expediente` al entrar en `en_revision` (una vez); fija `decision_final_en` en `descartado` y en `duplicado` marcado por el worker; `duplicado` exige `duplicado_de` (`duplicado_sin_origen`) |
 | `trg_reportes_emitir_custodia` | AFTER UPDATE OF `estado` | Emite `estado_cambiado` (`{de, a}`), `expediente_asignado` cuando nace el número, `duplicado_marcado` y `reporte_purgado`. Va en AFTER y en trigger aparte para no mezclar la validación (que puede abortar) con el registro (que observa un hecho consumado) |
+| `trg_reportes_clasificacion_worker` | BEFORE UPDATE OF `clasificacion_vigente_id` | `qtpillo_worker` y `qtpillo_simulador` no sustituyen la clasificación vigente de un reporte que ya no está `en_analisis` (`clasificacion_fuera_de_analisis`). SECURITY INVOKER para comparar `current_user` |
 | `trg_reportes_actualizado` | BEFORE UPDATE | `actualizado_en = now()` |
 
-W/L: INSERT C (solo con `autor_id = auth.uid()`, y en la práctica solo dentro de `crear_reporte()`); UPDATE W (estado por las funciones de cola y el trigger de análisis; `duplicado_de`); S por triggers (`decisiones_aplicar`, `scores_fijar_vigente`, `ejecutar_retencion`). Lee C (propios), V, A, W. El administrador **no** tiene UPDATE: devolver es insertar en `decisiones`. Sin DELETE.
+W/L: INSERT C (solo con `autor_id = auth.uid()`, y en la práctica solo dentro de `crear_reporte()`); UPDATE W solo de `clasificacion_vigente_id` (grant por columna); el estado y `duplicado_de` cambian por las funciones de la cola, `completar_analisis()`, `marcar_reporte_duplicado()` y los triggers (`decisiones_aplicar`, `scores_fijar_vigente`, `ejecutar_retencion`). Sim: SELECT y UPDATE de `clasificacion_vigente_id` en reportes con una corrida reservada en proceso. Lee C (propios), V, A, W, I. El administrador **no** tiene UPDATE: devolver es insertar en `decisiones`. Sin DELETE.
 
 #### `public.evidencias`
 
@@ -500,18 +520,18 @@ Una fila es un archivo de imagen en Storage: el **original** que subió el ciuda
 | `derivada_de` | `uuid` | null, FK `evidencias` | Original del que deriva | `(tipo = original) = (derivada_de is null)` |
 | `modelo_id` | `uuid` | null, FK `modelos_ia` | Modelo que produjo la derivada | L16 |
 | `regiones_redactadas` | `jsonb` | null | Zonas difuminadas | Explicabilidad de la redacción |
-| `detecciones` | `jsonb` | null, esquema `detecciones.v1` (≤ 64 cajas, `bbox` 0..1) | Cajas del detector | Sin imagen anotada: los overlays se dibujan en el cliente |
+| `detecciones` | `jsonb` | null, esquema `detecciones.v1` (≤ 64 cajas; `bbox = [x, y, ancho, alto]` desde la esquina superior izquierda, normalizado en [0, 1], DA-33; la tupla se expresa con `items` de un solo esquema más `minItems`/`maxItems` 4, DA-37) | Cajas del detector | Sin imagen anotada: los overlays se dibujan en el cliente |
 | `purga_request_id` | `bigint` | null | `request_id` de `net.http_delete` | Solo lo escriben `ejecutar_retencion()` y `reconciliar_retencion()` |
 | `purgado_en` | `timestamptz` | null | Cuándo se confirmó el borrado del objeto | La fila y su `sha256_servidor` permanecen |
 | `creado_en` | `timestamptz` | not null | | |
 
 Restricciones: `evidencias_orden`, `evidencias_bucket`, `evidencias_bucket_tipo`, `evidencias_mime`, `evidencias_tamano`, `evidencias_ancho`, `evidencias_alto`, `evidencias_sha_hex`, `evidencias_hash_cli_hex`, `evidencias_ruta_formato` (regex `^[0-9a-f-]{36}/[0-9a-f-]{36}/[0-9a-f-]{36}(_(redactada|miniatura|mapa_[a-z0-9_]{3,40}))?\.(jpg|jpeg|png|webp|heic)$`), `evidencias_derivada`, `evidencias_exif_esquema`, `evidencias_detecciones_esquema`. Índices: `evidencias_reporte_idx`, `evidencias_sha_idx`, `evidencias_phash_idx where phash is not null`; único parcial `evidencias_reporte_tipo_orden_uq (reporte_id, tipo, orden) where tipo <> 'mapa_forense'` (un original puede tener dos mapas forenses con el mismo orden); único parcial `evidencias_mapa_forense_uq (derivada_de, modelo_id) where tipo = 'mapa_forense'` (la identidad de un mapa forense es «de qué original y con qué modelo»).
 
-Triggers: `trg_evidencias_write_once` (BEFORE UPDATE/DELETE → DELETE siempre aborta; no cambian `reporte_id`, `tipo`, `orden`, `bucket`, `ruta_storage`, `mime`, `tamano_bytes`, `sha256_servidor`, `hash_cliente`, `derivada_de`, `creado_en`; `integridad_verificada_en` no se mueve una vez fijada); `trg_evidencias_verificada` (AFTER UPDATE OF `integridad_verificada_en` → cuando pasa de null a valor emite `evidencia_verificada`, actor `ia`, con `sha256` y `hash_cliente_coincide`: la verificación del objeto por el worker es un hecho del expediente); `trg_evidencias_custodia` (AFTER INSERT → para `tipo = 'original'` emite `evidencia_recibida`, actor `ciudadano` —el autor del reporte—, con `orden`, `sha256`, `tamano_bytes` y `hash_cliente_presente`; para las derivadas emite `evidencia_derivada_creada`, actor `ia`, con `tipo`, `sha256`, `modelo_id` y `derivada_de`. Los dos hechos los escribe la base: quien inserta la evidencia no necesita —ni tiene— derecho a escribir en la cadena).
+Triggers: `trg_aa_simulador_guardia` (BEFORE INSERT, §8.1); `trg_evidencias_write_once` (BEFORE UPDATE/DELETE → DELETE siempre aborta; no cambian `reporte_id`, `tipo`, `orden`, `bucket`, `ruta_storage`, `mime`, `tamano_bytes`, `sha256_servidor`, `hash_cliente`, `derivada_de`, `creado_en`; `integridad_verificada_en` no se mueve una vez fijada); `trg_evidencias_verificada` (AFTER UPDATE OF `integridad_verificada_en` → cuando pasa de null a valor emite `evidencia_verificada`, actor `ia`, con `sha256` y `hash_cliente_coincide`: la verificación del objeto por el worker es un hecho del expediente); `trg_evidencias_custodia` (AFTER INSERT → para `tipo = 'original'` emite `evidencia_recibida`, actor `ciudadano` —el autor del reporte—, con `orden`, `sha256`, `tamano_bytes` y `hash_cliente_presente`; para las derivadas emite `evidencia_derivada_creada`, actor `ia`, con `tipo`, `sha256`, `modelo_id` y `derivada_de`. Los dos hechos los escribe la base: quien inserta la evidencia no necesita —ni tiene— derecho a escribir en la cadena).
 
 El write-once del original lo garantizan tres capas independientes: la ausencia de política UPDATE/DELETE en `storage.objects`, la ausencia de grant DELETE, y este trigger.
 
-W/L: INSERT C (solo `tipo = original` de su propio reporte, dentro de `crear_reporte()`), W (solo derivadas); UPDATE W (acotado por el trigger: `phash`, `exif_saneado`, `c2pa`, `detecciones`, `regiones_redactadas`, `ancho_px`, `alto_px`, `modelo_id`, `integridad_verificada_en`); S (`purga_request_id`, `purgado_en`). Lee C (propias), V, A, W. Sin DELETE.
+W/L: INSERT C (solo `tipo = original` de su propio reporte, dentro de `crear_reporte()`), W (solo derivadas), Sim (`redactada` y `miniatura` de reportes con una corrida reservada en proceso); UPDATE W (acotado por el trigger: `phash`, `exif_saneado`, `c2pa`, `detecciones`, `regiones_redactadas`, `ancho_px`, `alto_px`, `modelo_id`, `integridad_verificada_en`); S (`purga_request_id`, `purgado_en`). Lee C (las de sus reportes salvo `mapa_forense`: política `evidencias_select_propio`, DA-04), V, A, W, I y Sim (reportes en simulación). Sin DELETE.
 
 #### `public.sellos_tiempo`
 
@@ -534,7 +554,7 @@ Restricciones: `sellos_hash_hex`, `sellos_uq unique (objetivo_tipo, objetivo_id,
 
 Triggers: `trg_sellos_validar` (BEFORE INSERT/UPDATE → el objetivo existe (`sello_objetivo_inexistente`); tras `confirmado`, `prueba` y `hash_sellado` no cambian (`sello_inmutable`); fija `confirmado_en`); `trg_sellos_custodia` (AFTER INSERT/UPDATE OF `estado` → emite `sello_solicitado` al insertar y `sello_confirmado` al confirmar, con `sello_id`, `proveedor`, `hash_sellado`).
 
-W/L: INSERT y UPDATE W. Lee C (los de sus reportes, con join polimórfico explícito), V, A, W.
+W/L: INSERT y UPDATE W; I solicita el sello del expediente con `solicitar_sello_expediente()` (§7.2, DA-23), sin grant sobre la tabla. Lee C (los de sus reportes, con join polimórfico explícito), V, A, W, I.
 
 ### 5.5 Análisis y cola
 
@@ -558,13 +578,14 @@ Una fila es una **corrida del motor** sobre un reporte, y a la vez es **la cola 
 | `worker_id` | `text` | null | Quién la tomó | |
 | `pipeline_version` | `text` | null | Telemetría del worker | |
 | `origen_dato` | `origen_dato` | not null, default **`simulado`** | Si la corrida usó fuentes y modelos reales | El default es `simulado` a propósito: olvidar declararlo solo puede dejar una corrida real fuera de las métricas, nunca meter una simulada. Las vistas de métricas filtran a `real` |
+| `consumidor` | `consumidor_analisis` | not null, default `worker` | `worker` o `simulador`: qué proceso toma la corrida | Solo `reservar_analisis_simulacion()` la cambia, de `worker` a `simulador` y con la corrida `pendiente`; una corrida reservada es siempre `simulado` y no vuelve al worker (DA-28, §8.1) |
 | `iniciado_en`, `finalizado_en` | `timestamptz` | null | Los fija el trigger | |
 | `duracion_ms` | `integer` | generada: `finalizado_en − iniciado_en` en ms | Tiempo **extremo a extremo** | No es la suma de etapas (pueden correr en paralelo). Es la métrica «tiempo de procesamiento» del reto |
 | `error_codigo` | `text` | null | Código snake_case del último error | Obligatorio al pasar a `incompleto` o `fallido` |
 | `error_ultimo` | `text` | null, ≤ 2000 | Mensaje | |
 | `creado_en` | `timestamptz` | not null | | |
 
-Restricciones: `analisis_version_uq unique (reporte_id, version)`, `analisis_intentos`, `analisis_error_largo`. Índices: `analisis_cola_idx (prioridad, disponible_en) where estado = 'pendiente'` («el siguiente pendiente, por prioridad y antigüedad»), `analisis_abiertos_idx`, `analisis_reporte_idx (reporte_id, version desc)`.
+Restricciones: `analisis_version_uq unique (reporte_id, version)`, `analisis_intentos`, `analisis_error_largo`. Índices: `analisis_cola_idx (prioridad, disponible_en) where estado = 'pendiente'` («el siguiente pendiente, por prioridad y antigüedad»), `analisis_cola_simulador_idx (prioridad, disponible_en) where estado = 'pendiente' and consumidor = 'simulador'`, `analisis_abiertos_idx`, `analisis_reporte_idx (reporte_id, version desc)`.
 
 Triggers:
 
@@ -572,9 +593,10 @@ Triggers:
 |---|---|---|
 | `trg_encolar_analisis` | AFTER INSERT | Fija `perfil_ejecucion_id` con el perfil vigente si venía null; emite `analisis_encolado` con `version` y `perfil_id` (vacío si no había perfil) |
 | `trg_analisis_transicion` | BEFORE UPDATE | Solo las transiciones de §6.3. Al pasar a `en_proceso`: exige perfil (`analisis_sin_perfil`), fija `iniciado_en` (si era null), `tomado_en`, `latido_en`, `intento + 1`, y arrastra el reporte a `en_analisis` desde `recibido`, `devuelto` o `error_analisis`. Al pasar a `completado`: exige al menos una fila en `antifraude.scores` (`analisis_sin_score`), fija `finalizado_en` y mueve el reporte según `decision_umbral` del score (`descartar` → `descartado`; `revisar`/`aceptar` → `en_revision`) solo si sigue en `en_analisis`. Al pasar a `incompleto`/`fallido`: exige `error_codigo`, fija `finalizado_en`. Al volver a `pendiente`: anula `finalizado_en`, `tomado_en`, `latido_en` |
+| `trg_analisis_consumidor_guardia` | BEFORE INSERT OR UPDATE | `consumidor` solo pasa de `worker` a `simulador` con la corrida `pendiente` y no vuelve (`analisis_consumidor_inmutable`); con `consumidor = 'simulador'`, `origen_dato` debe ser `simulado` (`analisis_simulada_no_real`) |
 | `trg_analisis_custodia` | AFTER UPDATE | Emite `analisis_iniciado`, `analisis_completado`, `analisis_fallido` (también para `incompleto`, con `resultado: incompleto` en el payload) y `analisis_reintentado`, con `version`, `intento`, `error_codigo` |
 
-W/L: INSERT C (solo la fila exacta que crea `crear_reporte()`: `version = 1`, `pendiente`, `intento = 0`, `prioridad = 100`, `perfil_ejecucion_id` null, reporte propio) y S (`decisiones_aplicar` al devolver); UPDATE W (telemetría: `pipeline_version`, `origen_dato`, `worker_id`; el estado solo por las funciones de §8). Lee C (propios), V, A, W.
+W/L: INSERT C (solo la fila exacta que crea `crear_reporte()`: `version = 1`, `pendiente`, `intento = 0`, `prioridad = 100`, `perfil_ejecucion_id` null, reporte propio) y S (`decisiones_aplicar` al devolver); UPDATE W solo de `pipeline_version` y `origen_dato` (grant por columna): el estado, `worker_id` y el cierre pasan por las funciones de §8; S fija `consumidor` en `reservar_analisis_simulacion()`. Sim: SELECT de las corridas con `consumidor = 'simulador'` y UPDATE de `pipeline_version` en las suyas en proceso. Lee V, A, W, I. El autor no lee la tabla: el estado de su última corrida le llega por `mis_reportes()` (DA-03).
 
 #### `public.analisis_etapas`
 
@@ -595,11 +617,11 @@ Una fila es la ejecución de **una etapa** dentro de una corrida: cuánto tardó
 | `error` | `text` | null | | |
 | `metricas` | `jsonb` | not null, default `{}` | Telemetría libre de la etapa | |
 
-Restricciones: `analisis_etapas_uq`, `analisis_etapas_motivo_dominio`, `analisis_etapas_motivo_coherente` (bidireccional: omitida ⇔ motivo), `analisis_etapas_omitidas_esquema`. W/L: INSERT y UPDATE W. Lee V, A, W. El ciudadano **no** la ve (L07: telemetría interna).
+Restricciones: `analisis_etapas_uq`, `analisis_etapas_motivo_dominio`, `analisis_etapas_motivo_coherente` (bidireccional: omitida ⇔ motivo), `analisis_etapas_omitidas_esquema`. W/L: INSERT y UPDATE W; Sim en sus corridas reservadas en proceso. Lee V, A, W, I y Sim (sus corridas). El ciudadano **no** la ve (L07: telemetría interna).
 
 #### `public.clasificaciones`
 
-Una fila es una **propuesta de código de infracción** para un reporte. La ruta nueva es NeuroCNT; se conservan las fuentes históricas VLM y motor de reglas, y la confirmada por una persona.
+Una fila es una **propuesta de código de infracción** para un reporte. La fuente `neurocnt` convive con las fuentes `vlm` y `motor_reglas` y con la clasificación `humano` que confirma una persona.
 
 | columna | tipo | nulabilidad / default | descripción | por qué existe |
 |---|---|---|---|---|
@@ -629,9 +651,9 @@ Una fila es una **propuesta de código de infracción** para un reporte. La ruta
 
 Restricciones: `clasificaciones_literal_fk`, `clasificaciones_confianza`, `clasificaciones_razonamiento`, `clasificaciones_analisis`, `clasificaciones_modelo`, `clasificaciones_prompt`, `clasificaciones_humano`, `clasificaciones_humano_confianza`, `clasificaciones_vlm_esquema`, `clasificaciones_motor_esquema`, `clasificaciones_guardrails_esquema`. Índice `clasificaciones_reporte_idx (reporte_id, creado_en desc)`.
 
-Triggers: `trg_clasificaciones_custodia` (AFTER INSERT → emite `clasificacion_generada` con actor `validador` si `humano` y `ia` si no; payload con `clasificacion_id`, `fuente`, `codigo`, `literal`, `confianza_x10000`, `modelo_id`, `prompt_version`, `esquema_valido`).
+Triggers: `trg_aa_simulador_guardia` (BEFORE INSERT, §8.1); `trg_clasificaciones_custodia` (AFTER INSERT → emite `clasificacion_generada` con actor `validador` si `humano` y `ia` si no; payload con `clasificacion_id`, `fuente`, `codigo`, `literal`, `confianza_x10000`, `modelo_id`, `prompt_version`, `esquema_valido`).
 
-W/L: INSERT W (solo `vlm` y `motor_reglas`), S (`decisiones_aplicar` crea la `humano`). Lee C (solo desde `en_revision` en adelante: no ve la propuesta mientras se analiza), V, A, W. Sin UPDATE ni DELETE.
+W/L: INSERT W y Sim (solo `vlm` y `motor_reglas`; Sim en sus corridas reservadas en proceso), S (`decisiones_aplicar` crea la `humano`). Lee V, A, W, I y Sim (sus corridas). El autor no la lee: el código confirmado le llega por `mis_reportes()` (DA-03). Sin UPDATE ni DELETE.
 
 #### `public.vehiculos_reporte`
 
@@ -677,11 +699,11 @@ Una fila es el **contexto del mundo** en el lugar y la hora del reporte: sol, cl
 | `calculado_en` | `timestamptz` | null | | |
 | `pipeline_version` | `text` | null | | |
 
-Restricciones: `contexto_posicion_sol`. W/L: INSERT y UPDATE W (la única tabla del pipeline donde el UPDATE es normal); S borra la fila al purgar. Lee C (propio), V, A, W.
+Restricciones: `contexto_posicion_sol`. W/L: INSERT y UPDATE W (la única tabla del pipeline donde el UPDATE es normal); INSERT Sim con `origen_dato = 'simulado'` en reportes con una corrida reservada en proceso; S borra la fila al purgar. Lee C (propio), V, A, W, I y Sim.
 
 ### 5.6 Anti-fraude (`antifraude.*`)
 
-Las nueve tablas del motor. Tres son **definición** (catálogo, calibración, perfil), seis son **resultado**. Ninguna tabla de resultado admite UPDATE ni DELETE: una señal o un score registrado no se corrige, se recalcula en otra corrida.
+Las nueve tablas del motor. Tres son **definición** (catálogo, calibración, perfil), seis son **resultado**. Ninguna tabla de resultado admite UPDATE ni DELETE: una señal o un score registrado no se corrige, se recalcula en otra corrida. El simulador inserta y lee `senales_antifraude`, `scores_evidencia` y `scores` solo de sus corridas reservadas en proceso; en esas tres tablas `trg_aa_simulador_guardia` le devuelve `42501` antes de que un trigger de coherencia describa una corrida ajena (§8.1).
 
 #### `antifraude.senales_catalogo`
 
@@ -784,7 +806,7 @@ Restricciones: `perfiles_clave_formato`, `perfiles_aprobacion_origen`, `perfiles
 
 Triggers: `trg_perfiles_ejecucion_coherente` (BEFORE INSERT/UPDATE → cada `configuracion_*_id` apunta a la clave esperada (`perfil_configuracion_incoherente`); si hay calibración, produjo estos umbrales (`perfil_calibracion_incoherente`); transiciones de §6.4 (`perfil_transicion_no_permitida`); al pasar a vigente la vigencia arranca ahora y se estampan `aprobado_en`, `aprobado_por = auth.uid()` y `aprobacion_origen`; un perfil vigente solo admite cambios en `estado`, `vigencia`, `notas` (`perfil_vigente_inmutable`); al retirar se cierra la vigencia; `actualizado_en = now()`); `trg_perfiles_ejecucion_modelos` (constraint trigger AFTER INSERT/UPDATE OF `estado`, **diferido**, `when (new.estado = 'vigente')` → exige modelo en `perfil_modelos` para `ia_generada`, `recaptura`, `duplicados`, `embeddings` (`perfil_sin_modelos`); diferido para que una migración pueda insertar el perfil y sus modelos en la misma transacción).
 
-W/L: escribe A. Lee cuenta real (C no anónimo, V, A) y W. Sin DELETE: un perfil que ya corrió es citado por `scores`.
+W/L: escribe A solo por RPC: `antifraude.crear_borrador_perfil()` crea el borrador copiado del vigente y `antifraude.publicar_perfil()` lo pone vigente; `authenticated` no tiene INSERT, UPDATE ni DELETE ni política de escritura (DA-17, lote 49). Lee V, A (`perfiles_ejecucion_select_backoffice`) y W (`perfiles_ejecucion_select_worker`); una cuenta ciudadana no lo ve. Sin DELETE: un perfil que ya corrió es citado por `scores`.
 
 #### `antifraude.perfil_modelos`
 
@@ -796,7 +818,7 @@ Una fila es la asignación de un modelo (versión exacta de `modelos_ia`) a una 
 | `etapa` | `etapa_analisis` | PK compuesta | |
 | `modelo_id` | `uuid` | PK compuesta, FK `modelos_ia` | |
 
-W/L: escribe A; lee cuenta real y W (por `perfil_vigente()`).
+W/L: escribe A solo a través de `antifraude.crear_borrador_perfil()`, que copia al borrador los modelos del perfil vigente; `authenticated` no tiene INSERT, UPDATE ni DELETE ni política de escritura (DA-17, lote 49). Lee V, A y W.
 
 #### `antifraude.senales_antifraude`
 
@@ -907,24 +929,26 @@ Una fila es la **decisión de una persona** sobre un reporte. Append-only: corre
 |---|---|---|---|---|
 | `id` | `uuid` | PK | | |
 | `reporte_id` | `uuid` | not null, FK `reportes` | | |
-| `validador_id` | `uuid` | not null, default `auth.uid()`, FK `auth.users` | Quien decide | La política exige `= auth.uid()`: nadie firma por otro |
+| `validador_id` | `uuid` | not null, default `auth.uid()`, FK `auth.users` | Quien decide | `registrar_decision_api()` lo fija a `auth.uid()` de los claims verificados: nadie firma por otro |
 | `accion` | `accion_decision` | not null | `aprobar`, `rechazar`, `devolver`, `marcar_duplicado` | |
 | `score_id` | `uuid` | null, FK `antifraude.scores`; obligatorio salvo `devolver` | El score oficial que la persona tuvo delante | Trazabilidad de la decisión frente a la IA |
-| `clasificacion_ia_id` | `uuid` | null, FK `clasificaciones` | La propuesta que vio | |
+| `clasificacion_ia_id` | `uuid` | null, FK compuesta con `reporte_id` a `clasificaciones` | La propuesta que vio | Tiene que ser una clasificación del mismo reporte; la API rechaza otra con `22023` antes de escribir |
 | `codigo_confirmado` | `text` | null, FK `infracciones`; obligatorio al aprobar | | |
 | `literal_confirmado` | `text` | null; FK compuesta | | |
 | `categoria_motivo` | `categoria_motivo` | null; obligatorio al rechazar o devolver | Enum sin datos personales | Sobrevive a la anulación del motivo |
-| `motivo` | `text` | not null, 10..2000 (null tras purga) | Texto libre | Se anula a los 365 días; su hash ya está en la cadena |
-| `reporte_duplicado_de` | `uuid` | null, FK `reportes`; obligatorio al marcar duplicado | | |
+| `motivo` | `text` | 10..2000; la columna admite null, pero `trg_decisiones_motivo_obligatorio` lo exige al insertar (SQLSTATE `23502`) | Texto libre | La purga del expediente lo anula; su hash ya está en la cadena (`hash_motivo`) |
+| `reporte_duplicado_de` | `uuid` | null, FK `reportes`; obligatorio al marcar duplicado; distinto del propio reporte | El original | Un reporte no es duplicado de sí mismo: la API lo rechaza con `22023` y `reportes_no_autoduplicado` lo impide en `reportes` |
 | `via` | `via_decision` | not null, default `backoffice` | `backoffice`, `mcp`, `api` | |
 | `cliente_integracion_id` | `uuid` | null, FK `clientes_integracion`; obligatorio si `via = mcp` | | |
 | `creado_en` | `timestamptz` | not null | | |
 
 Restricciones: `decisiones_literal_fk`, `decisiones_motivo_largo`, `decisiones_score`, `decisiones_aprobar_codigo`, `decisiones_motivo_cat`, `decisiones_duplicado`, `decisiones_mcp_cliente`, `decisiones_cliente_fk`. Índice `decisiones_reporte_idx`.
 
-Triggers: `trg_decisiones_aplicar` (AFTER INSERT; ficha en §7.2: valida rol y no-autoevaluación, exige estado correcto, crea la clasificación `humano` al aprobar, mueve el reporte, fija `decision_final_en`, crea la corrida N+1 al devolver, emite `decision_registrada` con el motivo hasheado y escribe `auditoria_log`); `trg_decisiones_append_only` (BEFORE UPDATE/DELETE → `mutacion_prohibida`). Además `revoke update, delete, truncate` a todos los roles de aplicación.
+Triggers: `trg_decisiones_aplicar` (AFTER INSERT; ficha en §7.2: valida rol y no-autoevaluación, exige estado correcto, crea la clasificación `humano` al aprobar, mueve el reporte, fija `decision_final_en`, crea la corrida N+1 al devolver, emite `decision_registrada` con el motivo hasheado y escribe `auditoria_log`); `trg_decisiones_motivo_obligatorio` (BEFORE INSERT → `23502` sin motivo); `trg_decisiones_referencias`; `trg_decisiones_append_only` (BEFORE UPDATE OR DELETE → `decisiones_append_only()`); `trg_decisiones_sin_truncate` (BEFORE TRUNCATE, por sentencia → `abortar_mutacion()`). Además `revoke update, delete, truncate` a todos los roles de aplicación.
 
-W/L: INSERT V y A (con `validador_id = auth.uid()`); el worker no aparece. Lee C (de sus reportes), V, A. S anula `motivo` al purgar.
+Append-only con una única excepción. Todo DELETE, todo TRUNCATE y todo UPDATE abortan con `mutacion_prohibida: la tabla public.decisiones es append-only`, salvo el UPDATE que cumple a la vez tres condiciones: (a) lo ejecuta el owner de la tabla, que es como corre `ejecutar_retencion()`; (b) `motivo` pasa de un texto a null y el resto de la fila queda idéntico; (c) el reporte cumple en ese instante el predicado con el que `ejecutar_retencion()` elige los reportes de una política `purgar_reporte` activa (`expediente` con `decision_final_en` vencido, o `reporte_descartado` con `estado_cambiado_en` vencido) y aún no está `purgado`. La guarda es SECURITY INVOKER porque compara `current_user`, que dentro de SECURITY DEFINER sería siempre el owner. La condición (c) reproduce el predicado de la retención y no el estado `purgado` porque la purga anula el motivo antes de marcar el reporte; si ese predicado cambia en `ejecutar_retencion()`, la guarda cambia con él.
+
+W/L: escriben V y A solo a través de la API, que inserta con `registrar_decision_api()` (SECURITY DEFINER, EXECUTE solo para I) a nombre de la persona de los claims verificados y con `via = 'api'` (§7.2, DA-22, DA-36). Ni `anon` ni `authenticated` tienen INSERT sobre la tabla ni existe política de INSERT, de modo que un INSERT por PostgREST falla por privilegio (`42501 permission denied for table decisiones`) y toda decisión queda firmada y con su sello solicitado (lote 50); I no tiene INSERT directo; el worker y el simulador no aparecen. Lee V, A, I. El autor no lee la tabla: la acción, el código confirmado y la fecha de su última decisión le llegan por `mis_reportes()` (DA-03). S anula `motivo` al purgar.
 
 ### 5.8 Custodia y auditoría
 
@@ -955,7 +979,7 @@ Restricciones: `custodia_secuencia_uq`, `custodia_objeto_tipo`, `custodia_hash_h
 
 Triggers: `trg_custodia_encadenar` (BEFORE INSERT; §7.3); `trg_custodia_inmutable` (BEFORE UPDATE/DELETE → DELETE siempre aborta «ni por retención»; la única mutación es fijar `firma` y `clave_firma_id` de null a valor). Además `revoke update, delete, truncate` a `anon`, `authenticated`, `qtpillo_worker`.
 
-W/L: INSERT S por `emitir_custodia()` (SECURITY DEFINER; todos los triggers emisores pasan por ella) y W (tiene política y grant INSERT, y EXECUTE sobre `emitir_custodia`). Lee C (de sus reportes), V, A, W, I; P solo a través de `verificar_expediente()`, que nunca expone el payload. I firma eventos con `firmar_evento()`, que es la única mutación admitida.
+W/L: INSERT S por `emitir_custodia()` (SECURITY DEFINER; todos los triggers emisores pasan por ella) y W (tiene política y grant INSERT, y EXECUTE sobre `emitir_custodia`). Lee C de sus reportes solo `reporte_creado`, `evidencia_recibida`, `analisis_encolado`, `analisis_iniciado`, `analisis_completado`, `estado_cambiado` y `decision_registrada`, más sus propios `evidencia_accedida` (`actor_tipo = 'ciudadano'` y `actor_id = auth.uid()`); V, A, W e I leen la cadena completa; P solo a través de `verificar_expediente()`, que nunca expone el payload. I firma eventos con `firmar_evento()`, que es la única mutación admitida.
 
 #### `public.auditoria_log`
 
@@ -978,9 +1002,9 @@ Una fila es una **actividad** del sistema: una llamada, una consulta pública, u
 | `duracion_ms` | `integer` | null | |
 | `detalle` | `jsonb` | not null, default `{}` | |
 
-Índices: `auditoria_ocurrido_idx`, `auditoria_reporte_idx`, `auditoria_actor_idx`, `auditoria_cliente_idx`. Trigger `trg_auditoria_append_only` (BEFORE UPDATE OR DELETE): la tabla es append-only con **una** excepción, anular `ip` y `user_agent`, que es exactamente lo que hace la anonimización a los 90 días. Cualquier otro cambio de columna aborta con `mutacion_prohibida`, y `ip` y `user_agent` solo pueden ir a null, nunca a otro valor: la anonimización no puede usarse para reescribir de quién fue una actividad. El DELETE está reservado a la retención a 365 días: solo pasa si quien ejecuta es el `owner` de la tabla; cualquier otro rol lo tiene bloqueado igual que el UPDATE.
+Índices: `auditoria_ocurrido_idx`, `auditoria_reporte_idx`, `auditoria_actor_idx`, `auditoria_cliente_idx`. Trigger `trg_auditoria_append_only` (BEFORE UPDATE OR DELETE): la tabla es append-only con **una** excepción, anular `ip` y `user_agent`, que es exactamente lo que hace la anonimización a los 90 días. Cualquier otro cambio de columna aborta con `mutacion_prohibida`, y `ip` y `user_agent` solo pueden ir a null, nunca a otro valor: la anonimización no puede usarse para reescribir de quién fue una actividad. El DELETE lo ejecuta solo la retención a 365 días, y su barrera es que ningún rol de aplicación tiene grant DELETE sobre la tabla: la comparación de `current_user` con el owner dentro de `auditoria_append_only()` no distingue llamantes, porque la función es SECURITY DEFINER y en ella `current_user` es siempre el owner.
 
-W/L: INSERT C/V/A con cuenta real (`actor_id = auth.uid()` y no anónimo), W, I (una fila por llamada de integración), S (triggers y funciones). Lee V (solo filas con `reporte_id`), A (todo), I (todo). El único UPDATE es el de `ejecutar_retencion()` como owner, acotado por el trigger a anular `ip` y `user_agent`.
+W/L: INSERT C/V/A con cuenta real (`actor_id = auth.uid()` y no anónimo), W, I (una fila por llamada de integración), Sim (`actor_tipo = 'sistema'`), S (triggers y funciones, incluidas las RPC de administración). Lee V (solo filas con `reporte_id`), A (todo), I (todo). El único UPDATE es el de `ejecutar_retencion()` como owner, acotado por el trigger a anular `ip` y `user_agent`.
 
 #### `public.claves_firma`
 
@@ -996,7 +1020,7 @@ Una fila es una **clave pública** Ed25519 con la que se verifican las firmas de
 | `vigente_desde`, `vigente_hasta` | `timestamptz` | | Rotar es cerrar e insertar otra |
 | `creado_en` | `timestamptz` | not null | |
 
-W/L: escribe A. Lee todos (P incluido: sin lectura anónima la verificación por terceros sería imposible). Sin DELETE: borrar una clave invalidaría firmas históricas.
+W/L: escribe A con `registrar_clave_firma()` (§7.2), que valida la clave pública, calcula la huella, cierra la clave reemplazada y audita; `authenticated` no tiene INSERT, UPDATE ni DELETE ni política de escritura: rotar es registrar otra clave que cierra la anterior (DA-17, lote 49). Lee todos (P incluido: sin lectura anónima la verificación por terceros sería imposible). Sin DELETE: borrar una clave invalidaría firmas históricas.
 
 ### 5.9 Operación
 
@@ -1030,6 +1054,12 @@ Una fila es una **muestra de verdad de referencia** para medir el sistema. Es la
 
 Restricciones: `dataset_literal_fk`, `dataset_placa_formato`, `dataset_sha_hex`, `dataset_licencia_no_agpl`, `dataset_version_largo`, `dataset_split_dominio`. Índice `dataset_muestras_version_idx (dataset_version, split)`. W/L: INSERT/UPDATE A y W; DELETE A. Lee V, A, W.
 
+#### Gobierno del dataset
+
+Cinco tablas acompañan a `dataset_muestras` y, como ella, son material de evaluación y no expediente: `dataset_versiones` (una versión inmutable del corpus: `clave` `ds-YYYY-MM-vN`, `estado` `estado_version` `borrador → validado → activo → retirado`, `dataset_hash` y `retention_period_dias`), `dataset_distribucion` (cantidades declarada, encontrada, válida y excluida por categoría), `dataset_proveedores_remotos` (autorización de transferencia de originales a un proveedor externo), `dataset_transferencias` (cada envío y la verificación de que la copia se eliminó) y `dataset_retiros` (constancia no reversible de un retiro, sin imagen, coordenadas ni placas). Las operan cuatro funciones SECURITY DEFINER: `dataset_estado_corpus(uuid)`, `dataset_calcular_hash(uuid)`, `dataset_validar_version(uuid)` y `dataset_activar_version(uuid)`.
+
+W/L: RLS habilitada en las cinco. `dataset_versiones`, `dataset_distribucion` y `dataset_retiros` las leen V y A (`<tabla>_select_backoffice`) y W (`<tabla>_select_worker`). `dataset_versiones` no admite escritura de clientes: cambia por las funciones, y `trg_dataset_versiones_transicion` (BEFORE UPDATE) exige las transiciones `borrador → borrador | validado`, `validado → validado | activo` y `activo → retirado` (`dataset_version_transicion_invalida`), mantiene inmutables `id`, `clave`, `cantidad_objetivo`, `semilla`, `distribucion_declarada`, `retention_period_dias` y `creado_en` (`dataset_version_inmutable`) y solo deja fijar `dataset_hash` de null a valor al pasar de borrador a validado (`dataset_version_hash_inmutable`); el índice único parcial `dataset_versiones_un_activo` impide dos versiones activas (DA-07). W escribe `dataset_distribucion` (`dataset_distribucion_worker_write`) e inserta `dataset_retiros` (`dataset_retiros_worker_insert`). `dataset_proveedores_remotos` y `dataset_transferencias` no tienen políticas ni GRANT para roles de cliente: las opera `service_role`. Las cuatro funciones no comprueban el rol del llamante y por eso no las ejecutan `anon` ni `authenticated`: `dataset_estado_corpus` y `dataset_calcular_hash`, W, I y `service_role`; `dataset_validar_version`, W y `service_role`; `dataset_activar_version`, solo `service_role`.
+
 #### `public.clientes_integracion`
 
 Una fila es un **cliente de integración** (Innti, SSDD, Dei) con el hash de su api key y sus scopes.
@@ -1047,7 +1077,67 @@ Una fila es un **cliente de integración** (Innti, SSDD, Dei) con el hash de su 
 | `creado_por` | `uuid` | null, FK `auth.users` | | |
 | `creado_en` | `timestamptz` | not null | | |
 
-Restricciones: `clientes_prefijo`, `clientes_hash_hex`, `clientes_scopes`. W/L: escribe A. Lee **solo A**: invisible incluso para el validador; ni el worker ni `qtpillo_api` leen `api_key_hash`: la comparación ocurre dentro de `autenticar_cliente_integracion()`, que es su único camino a esta tabla.
+Restricciones: `clientes_prefijo`, `clientes_hash_hex`, `clientes_scopes`. W/L: escribe A solo con `crear_cliente_integracion()`, `rotar_cliente_integracion()` y `cambiar_activo_cliente_integracion()` (§7.2, DA-17): `authenticated` no tiene grant INSERT ni UPDATE y la tabla no tiene políticas de escritura. La api key se devuelve una sola vez; la base guarda `prefijo_clave` y el SHA-256. Lee **solo A** (`clientes_integracion_select_admin`): invisible incluso para el validador; ni el worker ni `qtpillo_api` leen `api_key_hash`: la comparación ocurre dentro de `autenticar_cliente_integracion()`, que es su único camino a esta tabla.
+
+#### `public.evaluaciones_corridas`
+
+Una fila es una **corrida de evaluación de las métricas del reto**, con la procedencia completa de cada cifra y el payload `evaluacion_corrida.v1` que la describe (DA-09). Append-only: solo admite su retiro, con motivo.
+
+| columna | tipo | nulabilidad / default | descripción | por qué existe |
+|---|---|---|---|---|
+| `id` | `uuid` | PK | | |
+| `ejecutada_en` | `timestamptz` | not null | Instante de la corrida | Orden de las series |
+| `perfil_ejecucion_id` | `uuid` | not null, FK `antifraude.perfiles_ejecucion` | Perfil evaluado | Una cifra sin perfil no es reproducible |
+| `prompt_version` | `text` | null, 1..60 | Versión del prompt del VLM; null si la corrida no evalúa el VLM | |
+| `dataset_version_id` | `uuid` | null, FK `dataset_versiones` | Versión del dataset cuando su clave existe | Enlace con el gobierno del dataset |
+| `dataset_version` | `text` | not null, `^ds-[0-9]{4}-[0-9]{2}-v[0-9]+$` | Clave del dataset evaluado | |
+| `dataset_hash` | `text` | not null, 64 hex | SHA-256 de la lista ordenada de `sha256` de las muestras | Otro universo de muestras da otro hash |
+| `particion` | `text` | not null, ∈ {`train`, `valid`, `test`, `completo`} | | |
+| `semilla` | `integer` | null | | |
+| `origen_dato` | `origen_dato` | not null | `real` o `simulado` | Las métricas oficiales solo cuentan `real` (DA-12) |
+| `herramienta`, `herramienta_version` | `text` | not null; nombre `^[a-z][a-z0-9_-]{2,79}$`, versión 1..40 | | Reproducibilidad |
+| `commit_sha` | `text` | null, `^[0-9a-f]{7,40}$` | | |
+| `mvp` | `boolean` | not null | Corpus inicial: métricas operativas, no calibradas | |
+| `estado` | `text` | not null, ∈ {`completo`, `incompleto`} | | |
+| `payload` | `jsonb` | not null, esquema `evaluacion_corrida.v1` | El documento registrado | Solo conteos y métricas agregadas: ningún identificador de reporte, evidencia o autor, ni placas ni coordenadas |
+| `payload_sha256` | `text` | not null, unique, 64 hex | SHA-256 del payload | Registrar la misma corrida dos veces devuelve la misma fila |
+| `registrada_via` | `text` | not null, ∈ {`backoffice`, `worker`, `simulador`} | Quién la registró | |
+| `registrada_por` | `uuid` | null, FK `auth.users` | La persona administradora, en la vía `backoffice` | |
+| `creado_en` | `timestamptz` | not null | | |
+| `retirada_en`, `retirada_por`, `motivo_retiro` | `timestamptz`, `uuid`, `text` | null; `motivo_retiro` 1..200 y obligatorio con `retirada_en` | Retiro | La corrida retirada permanece y sale de las lecturas |
+
+Restricciones: `evaluaciones_corridas_prompt`, `_dataset_version`, `_dataset_hash`, `_particion`, `_herramienta`, `_herramienta_version`, `_commit`, `_estado`, `_payload_sha`, `_payload_sha_uq`, `_via`, `_motivo`, `_retiro` y `evaluaciones_corridas_payload_esquema` (lote 44). Índice `evaluaciones_corridas_serie_idx (origen_dato, particion, ejecutada_en desc)`. Trigger `trg_evaluaciones_corridas_inmutable` (BEFORE UPDATE OR DELETE → el DELETE aborta con `mutacion_prohibida`; solo cambian `retirada_en`, `retirada_por` y `motivo_retiro` (`evaluacion_inmutable`), y una sola vez (`evaluacion_ya_retirada`)).
+
+W/L: sin INSERT, UPDATE ni DELETE para clientes; escribe S dentro de `registrar_evaluacion_corrida()` (llamada por A, W y Sim) y `retirar_evaluacion_corrida()` (A) (§7.2, DA-10). Lee V y A (`evaluaciones_corridas_select_backoffice`), W (`_select_worker`), I (`_select_api`) y Sim solo las `simulado` (`_select_simulador`). Las lecturas de aplicación pasan por `evaluaciones_serie()` y `evaluaciones_ultima()`, que exigen el origen y la partición.
+
+#### `public.evaluacion_resultados`
+
+Una fila es **una métrica en una dimensión** de una corrida de evaluación. Es genérica: una métrica o una dimensión nueva no exige migración (DA-09). Append-only.
+
+| columna | tipo | nulabilidad / default | descripción |
+|---|---|---|---|
+| `id` | `uuid` | PK | |
+| `corrida_id` | `uuid` | not null, FK `evaluaciones_corridas` | |
+| `familia` | `text` | not null, ∈ {`fraude`, `clasificacion`, `ocr`, `latencia`, `integridad`, `guardrails`, `cobertura`} | |
+| `metrica` | `text` | not null; pertenece a su familia | `precision`, `recall`, `f1` (fraude); `accuracy` (clasificación); `exactitud` (OCR); `p50_ms`, `p95_ms` (latencia); `tasa_integridad`; `tasa_deteccion`, `tasa_desviacion` (guardrails); `tasa_real` (cobertura) |
+| `dimension_tipo` | `text` | not null, ∈ {`total`, `categoria`, `codigo`, `etapa`} | |
+| `dimension_valor` | `text` | not null, default `total`, 1..40 | Categoría de fraude, código de infracción, etapa o `total` |
+| `valor` | `numeric` | null = no calculable (denominador 0); milisegundos ≥ 0; tasas en [0, 1] | |
+| `n` | `integer` | not null, ≥ 0 | Tamaño de la muestra de la que sale el valor |
+
+Restricciones: `evaluacion_resultados_familia`, `_metrica`, `_dimension`, `_valor`, `_n` y `evaluacion_resultados_uq (corrida_id, familia, metrica, dimension_tipo, dimension_valor)`. Trigger `trg_evaluacion_resultados_append_only` (BEFORE UPDATE OR DELETE → `abortar_mutacion()`). Cada fila sale de un bloque del payload:
+
+| bloque de `resultados` | filas | `dimension_tipo` | `n` |
+|---|---|---|---|
+| `fraude[]` | `precision`, `recall`, `f1` por categoría | `categoria` | `vp + fp + fn + vn` |
+| `clasificacion[]` | `accuracy` por código | `codigo` | `muestras` |
+| `ocr` | `exactitud` | `total` | `muestras` |
+| `latencias[]` | `p50_ms`, `p95_ms` por etapa o total | `etapa` o `total` | `ejecuciones` |
+| `integridad` | `tasa_integridad` | `total` | `reportes` |
+| `guardrails` | `tasa_deteccion`, `tasa_desviacion` | `total` | `muestras` |
+| `cobertura` | `tasa_real` | `total` | `corridas_reales + corridas_simuladas` |
+
+W/L: como `evaluaciones_corridas`; Sim lee solo los resultados de corridas `simulado`.
 
 ### 5.10 Vistas
 
@@ -1056,22 +1146,24 @@ Las diez vistas son `security_invoker = true`: heredan la RLS de sus tablas base
 | vista | esquema | qué responde | filtro clave |
 |---|---|---|---|
 | `v_metricas_fraude` | `public` | P/R/F1 por categoría de fraude (`vp`, `fp`, `fn`, `vn`, `precision`, `recall`, `f1`) | Solo `analisis.origen_dato = 'real'`; excluye `adversarial`; el score evaluado es el oficial del reporte; positivo = `decision_umbral <> 'aceptar'` |
-| `v_metricas_clasificacion` | `public` | Accuracy del código por `codigo_esperado` (`muestras`, `aciertos`, `accuracy`) | Contra `clasificacion_vigente_id` |
-| `v_metricas_ocr` | `public` | Exactitud de placa (`muestras`, `aciertos`, `exactitud`) | Solo muestras con `placa_esperada`; contra el vehículo objetivo |
+| `v_metricas_clasificacion` | `public` | Accuracy del código por `codigo_esperado` (`muestras`, `aciertos`, `accuracy`) | Contra `clasificacion_vigente_id`; solo reportes cuyo score oficial viene de una corrida `real` (`score_vigente_id → scores → analisis`) |
+| `v_metricas_ocr` | `public` | Exactitud de placa (`muestras`, `aciertos`, `exactitud`) | Solo muestras con `placa_esperada`; contra el vehículo objetivo; solo reportes cuyo score oficial viene de una corrida `real` |
 | `v_latencias_etapas` | `public` | p50/p95 por etapa y extremo a extremo (`etapa`, `ejecuciones`, `p50_ms`, `p95_ms`, `total_p50_ms`, `total_p95_ms`) | Solo corridas reales; el total es `analisis.duracion_ms`, no la suma de etapas |
 | `v_integridad_cadena` | `public` | Por reporte: `integra`, `eventos`, `primera_ruptura`, `pct_integros` | La meta es 100 %; `hash_cabeza` no se expone aquí (su lugar es `verificar_expediente()`) |
-| `v_mis_reportes` | `public` | La **única** superficie del ciudadano: `reporte_id`, `numero_expediente`, `estado`, `analisis_estado`, `analisis_version`, `analisis_creado_en`, `analisis_finalizado_en`, `decision_accion`, `decision_codigo_confirmado`, `decision_creado_en` | Sin score, sin score card, sin RUNT, sin payload, sin motivo |
-| `v_metricas_guardrails` | `public` | L23: `muestras`, `detectadas`, `tasa_deteccion`, `clasificaciones_desviadas`, `tasa_desviacion`, `texto_en_imagen` | Solo `adversarial`; `tasa_desviacion` es la que importa: no obedecer la inyección |
-| `v_cobertura_metricas` | `public` | `corridas_totales`, `corridas_reales`, `corridas_simuladas`, `pct_real`, `contextos_simulados` | Responde «¿las métricas están vacías porque no hay datos o porque todo es simulado?» |
+| `v_mis_reportes` | `public` | La **única** superficie del ciudadano: `reporte_id`, `numero_expediente`, `estado`, `analisis_estado`, `analisis_version`, `analisis_creado_en`, `analisis_finalizado_en`, `decision_accion`, `decision_codigo_confirmado`, `decision_creado_en` | `select * from mis_reportes()`: la función filtra `autor_id = auth.uid()` y fija la lista blanca (DA-03). Sin score, sin score card, sin RUNT, sin payload, sin motivo, sin validador |
+| `v_metricas_guardrails` | `public` | L23: `muestras`, `detectadas`, `tasa_deteccion`, `clasificaciones_desviadas`, `tasa_desviacion`, `texto_en_imagen` | Solo `adversarial` con al menos una corrida `real`, y la clasificación `vlm` de corridas reales; `tasa_desviacion` es la que importa: no obedecer la inyección |
+| `v_cobertura_metricas` | `public` | `corridas_totales`, `corridas_reales`, `corridas_simuladas`, `pct_real`, `contextos_simulados` | Reales y simuladas en columnas separadas. Responde «¿las métricas están vacías porque no hay datos o porque todo es simulado?» |
 | `v_trazabilidad` | `public` | Línea de tiempo unificada custodia + auditoría (`id_evento`, `origen`, `ocurrido_en`, `reporte_id`, `accion`, `actor_tipo`, `actor_id`, `objeto_tipo`, `objeto_id`, `hash`, `detalle`) | La columna `hash` vacía es la señal visible de que esa entrada no es criptográficamente verificable |
 | `v_calibracion_vigente` | `antifraude` | Por señal: `peso_nominal`, `params_vigentes`, `umbral_vigente`, `umbral_veto_vigente`, `tope_veto_vigente`, `calibracion_clave`, `calibrada_en`, `auc`, `f1`, `muestras`, `sin_calibrar` | Toma pesos y umbrales del **perfil** vigente; `sin_calibrar = true` hace visible la deuda |
 
-Grants: las vistas de métricas, `v_trazabilidad` y `v_calibracion_vigente` a `authenticated` y `qtpillo_worker` (el worker las lee para autoevaluar sus corridas); las siete vistas de métricas y `v_trazabilidad` también a `qtpillo_api` (la herramienta MCP `estadisticas`); `v_mis_reportes` solo a `authenticated`. La RLS de las tablas base decide qué filas ve cada uno.
+Grants: las vistas de métricas, `v_trazabilidad` y `v_calibracion_vigente` a `authenticated` y `qtpillo_worker` (el worker las lee para autoevaluar sus corridas); las siete vistas de métricas y `v_trazabilidad` también a `qtpillo_api` (la herramienta MCP `estadisticas`); `v_mis_reportes` solo a `authenticated`. La RLS de las tablas base decide qué filas ve cada uno, salvo en `v_mis_reportes`, cuyo filtro está en `mis_reportes()`.
+
+Las evaluaciones de métricas no tienen vista: una vista no puede exigir el origen de los datos. Se leen con `evaluaciones_serie()` y `evaluaciones_ultima()` (§7.2, DA-12).
 
 ---
 ## 6. Enums y máquinas de estado
 
-### 6.1 Los 36 enums
+### 6.1 Los 38 enums
 
 Todos viven en `public`. Son **aditivos**: un valor se añade al final con `alter type … add value if not exists`, nunca se reordena ni se elimina. Nunca se ordena por el enum: para ordenar una corrida se usa `analisis_etapas.orden`.
 
@@ -1106,6 +1198,8 @@ Todos viven en `public`. Son **aditivos**: un valor se añade al final con `alte
 | `politica_senal` | `bloqueante`, `degradante`, `informativa` | `senales_catalogo.politica` (§9.5) |
 | `estado_senal` | `evaluada`, `omitida`, `fallida` | `senales_antifraude.estado_evaluacion` |
 | `estado_perfil` | `borrador`, `vigente`, `retirado` | `perfiles_ejecucion.estado` (§6.4) |
+| `estado_version` | `borrador`, `validado`, `activo`, `retirado` | `dataset_versiones.estado` (§5.9) |
+| `consumidor_analisis` | `worker`, `simulador` | `analisis.consumidor` (§8.1) |
 | `estado_neurocnt_ejecucion` | `pendiente`, `en_proceso`, `completada`, `completada_con_omisiones`, `fallida_reintentable`, `fallida_definitiva` | Subtrabajo NeuroCNT |
 | `estado_extraccion_visual` | `en_proceso`, `valida`, `invalida`, `fallida` | Invocación visual |
 | `estado_consulta_normativa` | `en_proceso`, `completada`, `sin_resultados`, `fallida` | Consulta institucional |
@@ -1143,9 +1237,9 @@ La hace cumplir `trg_analisis_transicion` (BEFORE UPDATE). El worker nunca escri
 
 | de | a | quién la dispara | efectos |
 |---|---|---|---|
-| `pendiente` | `en_proceso` | `tomar_analisis()` (W) | exige perfil; `iniciado_en` (si null), `tomado_en`, `latido_en`, `intento + 1`; reporte → `en_analisis`; emite `analisis_iniciado` |
+| `pendiente` | `en_proceso` | `tomar_analisis()` (W); `tomar_analisis_simulado()` (Sim, corridas reservadas) | exige perfil; `iniciado_en` (si null), `tomado_en`, `latido_en`, `intento + 1`; reporte → `en_analisis`; emite `analisis_iniciado` |
 | `pendiente` | `cancelado` | `cancelar_analisis()` (W) | |
-| `en_proceso` | `completado` | UPDATE del worker (política `analisis_update_worker`) | exige fila en `antifraude.scores`; `finalizado_en`; reporte → `descartado` o `en_revision` según la banda; emite `analisis_completado` |
+| `en_proceso` | `completado` | `completar_analisis()` (W); `completar_analisis_simulado()` (Sim) | exige fila en `antifraude.scores`; `finalizado_en`; reporte → `descartado` o `en_revision` según la banda; emite `analisis_completado` |
 | `en_proceso` | `incompleto` | `marcar_analisis_incompleto()` / `reintentar_analisis(…, true)` (W) | exige `error_codigo`; `finalizado_en`; emite `analisis_fallido` con `resultado: incompleto` |
 | `en_proceso` | `fallido` | `reintentar_analisis()` (W); `recuperar_analisis_colgados()` (S) | exige `error_codigo`; `finalizado_en`; emite `analisis_fallido` |
 | `en_proceso` | `cancelado` | `cancelar_analisis()` (W) | |
@@ -1162,11 +1256,11 @@ La hace cumplir `trg_perfiles_ejecucion_coherente`.
 
 | de | a | quién | efectos |
 |---|---|---|---|
-| `borrador` | `vigente` | A (UPDATE) o una migración de datos | `vigencia = [now(), ∞)`; `aprobado_en`, `aprobado_por = auth.uid()`, `aprobacion_origen` (`backoffice` si hay persona, `migracion` si no); el constraint trigger diferido exige modelos para `ia_generada`, `recaptura`, `duplicados`, `embeddings`; la exclusión gist impide dos vigentes solapados |
+| `borrador` | `vigente` | A con `antifraude.publicar_perfil()` o una migración de datos | `vigencia = [now(), ∞)`; `aprobado_en`, `aprobado_por = auth.uid()`, `aprobacion_origen` (`backoffice` si hay persona, `migracion` si no); el constraint trigger diferido exige modelos para `ia_generada`, `recaptura`, `duplicados`, `embeddings`; la exclusión gist impide dos vigentes solapados |
 | `borrador` | `retirado` | A | cierra la vigencia |
 | `vigente` | `retirado` | A | cierra la vigencia en `now()`; el perfil queda inmutable para siempre |
 
-`retirado` es terminal. Un perfil publicado o retirado conserva su definición; el vigente solo admite cambios en `estado`, `vigencia` y `notas`. Para cambiar un peso, un umbral, un modelo o la regla: publicar otra versión de `configuraciones` (o filas de `perfil_modelos`), crear otro perfil y hacer el flip de vigencia en la misma transacción (retirar el viejo, poner vigente el nuevo).
+`retirado` es terminal. Un perfil publicado o retirado conserva su definición; el vigente solo admite cambios en `estado`, `vigencia` y `notas`. Para cambiar un peso, un umbral, un modelo o la regla: publicar otra versión de `configuraciones` (o filas de `perfil_modelos`), crear otro perfil en borrador y publicarlo con `antifraude.publicar_perfil(p_borrador_id)`, que retira el vigente y pone vigente el borrador en una sola transacción; si algo falla, el vigente anterior sigue vigente.
 
 ---
 
@@ -1205,7 +1299,8 @@ funciones con privilegios explícitos en `public` y `antifraude`. «Ejecuta» in
 | `configuraciones_umbrales_catalogo()` | public | trigger | trigger | Cada umbral/veto respeta la política |
 | `perfiles_ejecucion_coherente()` | antifraude | trigger | trigger | Coherencia, transiciones e inmutabilidad del perfil |
 | `perfiles_ejecucion_modelos()` | antifraude | constraint trigger diferido | trigger | Un vigente declara modelos para las etapas del piso |
-| `perfil_vigente()` | antifraude | stable, definer, sql | authenticated, W | El perfil vigente con sus cuatro JSON, la regla y los modelos; cero filas para sesiones anónimas |
+| `perfil_vigente()` | antifraude | stable, definer, sql | authenticated, W | El perfil vigente con sus cuatro JSON, la regla y los modelos; cero filas salvo para W, `postgres`, V y A |
+| `publicar_perfil(uuid)` | antifraude | volatile, definer, plpgsql | authenticated (solo A por `app_es_administrador()`; si no, `42501`) | Retira el vigente y publica el borrador en una transacción; audita `perfil.publicado` |
 | `analisis_transicion_estado()` | public | trigger | trigger | Máquina de estados de la corrida |
 | `analisis_emitir_custodia()` | public | trigger | trigger | Eventos de la corrida |
 | `clasificaciones_emitir_custodia()` | public | trigger | trigger | `clasificacion_generada` |
@@ -1230,7 +1325,7 @@ funciones con privilegios explícitos en `public` y `antifraude`. «Ejecuta» in
 | `decisiones_aplicar()` | public | trigger | trigger | La única vía a aprobado/rechazado/devuelto |
 | `autenticar_cliente_integracion(text)` | public | volatile, definer | W, I | Hash de la key, scopes, `ultimo_uso_en`; 0 filas si inválida |
 | `encolar_analisis()` | public | trigger | trigger | Estampa el perfil vigente; `analisis_encolado` |
-| `tomar_analisis(text)` | public | volatile, definer | W | Reclama una corrida con `SKIP LOCKED` |
+| `tomar_analisis(text)` | public | volatile, definer | W | Reclama con `SKIP LOCKED` una corrida con `consumidor = 'worker'` |
 | `latir_analisis(uuid)` | public | volatile, definer | W | Heartbeat |
 | `reintentar_analisis(uuid, text, text, boolean)` | public | volatile, definer | W | Cierra el intento y reprograma con backoff |
 | `marcar_analisis_incompleto(uuid, text, text)` | public | volatile, definer | W | Azúcar sobre `reintentar_analisis(…, true)` |
@@ -1240,11 +1335,46 @@ funciones con privilegios explícitos en `public` y `antifraude`. «Ejecuta» in
 | `reconciliar_retencion()` | public | volatile, definer | owner (pg_cron) | Cierra el ciclo asíncrono del borrado |
 | `ping_actividad()` | public | volatile, definer | owner (pg_cron) | Fila `sistema.ping` en auditoría |
 | `crear_reporte(…14 parámetros…)` | public | volatile, **invoker** | authenticated | Ingesta write-first en una transacción |
-| `registrar_acceso_evidencia(uuid, text)` | public | volatile, definer | authenticated, W, I | Autoriza, registra y devuelve bucket/ruta/TTL para firmar la URL |
+| `registrar_acceso_evidencia(uuid, text)` | public | volatile, definer | authenticated, W, I | Autoriza por tipo de evidencia y llamante (§7.2), registra y devuelve bucket/ruta/TTL |
 | `verificar_expediente(text)` | public | volatile, definer | P, authenticated, I | La superficie pública sin datos personales |
 | `limites_captura()` | public | stable, definer, sql | P, authenticated | La única puerta pública a `configuraciones` |
+| `dataset_estado_corpus(uuid)` | public | volatile, definer | W, I, `service_role` | Estado observable del corpus de una versión: conteos, categorías y particiones incompletas |
+| `dataset_calcular_hash(uuid)` | public | volatile, definer | W, I, `service_role` | SHA-256 de la lista ordenada de `sha256` de las muestras de la versión |
+| `dataset_validar_version(uuid)` | public | volatile, definer | W, `service_role` | Checklist de aceptación; marca `validado` o devuelve los errores |
+| `dataset_activar_version(uuid)` | public | volatile, definer | `service_role` | Único camino a `activo`; retira la activa anterior en la misma transacción |
+| `dataset_versiones_transicion()` | public | trigger | trigger | Transiciones e identidad inmutable de `dataset_versiones` (DA-07) |
+| `app_es_administrador()` | public | stable, definer, sql | authenticated | Criterio único de administración de las RPC (DA-16) |
+| `neuralmask_derivada_valida(uuid, uuid)` | public | definer | W | Si existe la derivada NeuralMask reconciliada de un original |
+| `mis_reportes()` | public | stable, definer, sql | authenticated | Superficie del autor: diez columnas de sus reportes (DA-03) |
+| `reportes_limite_ingesta()` | public | trigger | trigger | Límite de ingesta por autor y por huella (DA-08) |
+| `reportes_clasificacion_worker_guardia()` | public | trigger, invoker | trigger | El pipeline no sustituye una clasificación cerrada |
+| `completar_analisis(uuid)` | public | volatile, definer | W | Cierre de la corrida: `en_proceso` → `completado` |
+| `marcar_reporte_duplicado(uuid, uuid)` | public | volatile, definer | W | Marca el duplicado y cancela sus corridas abiertas |
+| `registrar_evaluacion_corrida(jsonb)` | public | volatile, definer | authenticated (solo A), W, Sim | Única vía de escritura de métricas del reto |
+| `retirar_evaluacion_corrida(uuid, text)` | public | volatile, definer | authenticated (solo A) | Retiro motivado de una corrida de evaluación |
+| `evaluaciones_serie(origen_dato, text, text, text, text)` | public | stable, invoker, plpgsql | authenticated, W, I | Serie de resultados con origen y partición obligatorios |
+| `evaluaciones_ultima(origen_dato, text)` | public | stable, invoker, plpgsql | authenticated, W, I | Resultados de la última corrida no retirada de un origen y partición |
+| `evaluacion_conteo(jsonb)`, `evaluacion_tasa_coherente(numeric, numeric, jsonb)` | public | immutable, invoker, sql | nadie (uso interno) | Ayudas de la coherencia aritmética |
+| `evaluaciones_corridas_inmutable()` | public | trigger | trigger | Una corrida solo admite su retiro, una vez |
+| `mapa_calor_reportes(text, date, date, integer, estado_reporte[], text[])` | public | stable, definer | authenticated (solo V y A) | Celdas hexagonales con supresión por k |
+| `serie_reportes(date, date, text, text, estado_reporte[], text[])` | public | stable, definer | authenticated (solo V y A) | Conteos por día o semana, estado y código |
+| `crear_cliente_integracion(text, text[], timestamptz)`, `rotar_cliente_integracion(uuid)`, `cambiar_activo_cliente_integracion(uuid, boolean)` | public | volatile, definer | authenticated (solo A) | Clientes de integración auditados |
+| `crear_borrador_perfil(text, uuid, uuid, uuid, uuid, jsonb, text)` | antifraude | volatile, definer | authenticated (solo A) | Borrador copiado del perfil vigente |
+| `publicar_configuracion(text, jsonb, text)` | public | volatile, definer | authenticated (solo A) | Versión siguiente de una clave de configuración |
+| `registrar_clave_firma(text, text, uuid)` | public | volatile, definer | authenticated (solo A) | Clave pública Ed25519 con huella |
+| `reservar_analisis_simulacion(uuid)` | public | volatile, definer | authenticated (solo A) | Reserva una corrida pendiente para el simulador |
+| `analisis_consumidor_guardia()` | public | trigger | trigger | `consumidor` solo pasa de `worker` a `simulador`, y la reservada es simulada |
+| `tomar_analisis_simulado(text)` | public | volatile, definer | Sim | Reclama con `SKIP LOCKED` una corrida reservada |
+| `latir_analisis_simulado(uuid)`, `completar_analisis_simulado(uuid)`, `reintentar_analisis_simulado(uuid, text, text, boolean)`, `marcar_analisis_incompleto_simulado(uuid, text, text)` | public | volatile, definer | Sim | Envoltorios que exigen `consumidor = 'simulador'` y delegan en la función base |
+| `app_analisis_simulado(uuid)`, `app_reporte_en_simulacion(uuid)` | public | stable, definer, sql | Sim | Predicados de las políticas del simulador |
+| `simulador_escritura_guardia()` | public | trigger, invoker | trigger | `42501` al simulador fuera de sus corridas reservadas |
+| `perfil_por_id(uuid)` | antifraude | stable, definer, sql | authenticated (V y A), W, Sim | Perfil fijado en la corrida, vigente o retirado |
+| `solicitar_sello_expediente(uuid, text, bytea, jsonb)` | public | volatile, definer | I | Sello OpenTimestamps pendiente del expediente (DA-23) |
+| `registrar_decision_api(uuid, jsonb)` | public | volatile, definer | I | Única puerta de escritura de `decisiones`: inserta la decisión de la persona identificada por los claims verificados que la API fija en la transacción; devuelve decisión, estado del reporte y evento `decision_registrada` (DA-22, DA-36) |
+| `decisiones_motivo_obligatorio()` | public | trigger, invoker | trigger | `23502` en una decisión sin motivo |
+| `decisiones_append_only()` | public | trigger, invoker | trigger | Append-only con la única excepción de la retención del motivo |
 
-Los 40 triggers están listados tabla por tabla en §5. Todos los triggers son `SECURITY DEFINER` con `set search_path = ''` salvo los dos genéricos (`set_actualizado_en`, `abortar_mutacion`), que son invoker.
+La huella del catálogo cuenta 130 funciones (112 en `public`, 18 en `antifraude`) y 87 triggers en los dos esquemas, incluidos los de NeuroCNT, descritos en [neurocnt.md](neurocnt.md); cifras verificadas en el arnés. Todas las funciones tienen `set search_path = ''`. Los triggers son `SECURITY DEFINER` salvo los dos genéricos (`set_actualizado_en`, `abortar_mutacion`) y `reportes_clasificacion_worker_guardia`, `simulador_escritura_guardia`, `decisiones_motivo_obligatorio`, `decisiones_append_only` y `antifraude.perfil_retirado_inmutable`, que son invoker porque comparan `current_user`, que dentro de SECURITY DEFINER sería siempre el owner.
 
 ### 7.2 Fichas de las funciones contractuales
 
@@ -1283,7 +1413,7 @@ public.tomar_analisis(p_worker_id text)
 returns table (analisis_id uuid, reporte_id uuid, version smallint, intento smallint, perfil_ejecucion_id uuid)
 ```
 
-Quién: W. Toma la corrida `pendiente` más prioritaria y más antigua con `disponible_en <= now()`, con `for update skip locked limit 1`; si nació sin perfil, le asigna el vigente ahora o falla con `sin_perfil_vigente` (la corrida queda pendiente); pone `en_proceso` y `worker_id`. El trigger de transición fija `tomado_en`, `latido_en`, `iniciado_en` e incrementa `intento` (el valor devuelto ya es el incrementado) y arrastra el reporte a `en_analisis`. Devuelve 0 filas si la cola está vacía, sin error. Exige `p_worker_id` no vacío (`worker_id_requerido`).
+Quién: W. Toma la corrida `pendiente` con `consumidor = 'worker'` más prioritaria y más antigua con `disponible_en <= now()` (una corrida reservada para el simulador no se entrega, §8.1), con `for update skip locked limit 1`; si nació sin perfil, le asigna el vigente ahora o falla con `sin_perfil_vigente` (la corrida queda pendiente); pone `en_proceso` y `worker_id`. El trigger de transición fija `tomado_en`, `latido_en`, `iniciado_en` e incrementa `intento` (el valor devuelto ya es el incrementado) y arrastra el reporte a `en_analisis`. Devuelve 0 filas si la cola está vacía, sin error. Exige `p_worker_id` no vacío (`worker_id_requerido`).
 
 #### `latir_analisis`
 
@@ -1333,15 +1463,24 @@ returns table (perfil_id uuid, clave text, calibrado boolean, pipeline jsonb, pe
 language sql stable security definer
 ```
 
-Quién: W (consulta del perfil actualmente publicado) y `authenticated` con cuenta real (el backoffice lo muestra); una sesión anónima recibe cero filas (`not app_es_anonimo()`). Devuelve el perfil `vigente` cuya `vigencia @> now()`, con los cuatro JSON de `configuraciones` (`pipeline`, `pesos_senales`, `umbrales_senales`, `umbrales_score`), la regla de agregación y `modelos` como `[{etapa, modelo_id, clave, version}]`. Una corrida nunca mezcla versiones porque las recibe juntas y por id.
+Quién: W (consulta del perfil actualmente publicado), `postgres` y `authenticated` con rol V o A (el backoffice lo muestra); cualquier otra sesión, ciudadana con cuenta o anónima, recibe cero filas. La guarda está en la consulta, porque la función es SECURITY DEFINER: rol efectivo de la conexión (`qtpillo_worker`, `postgres`) o `app_es_validador()`. Devuelve el perfil `vigente` cuya `vigencia @> now()`, con los cuatro JSON de `configuraciones` (`pipeline`, `pesos_senales`, `umbrales_senales`, `umbrales_score`), la regla de agregación y `modelos` como `[{etapa, modelo_id, clave, version}]`. Una corrida nunca mezcla versiones porque las recibe juntas y por id.
 
 #### Lectura reproducible y operaciones del worker
 
-`antifraude.perfil_por_id(p_perfil_id uuid)` devuelve el mismo conjunto de columnas que `perfil_vigente()`, pero busca el perfil fijado en `analisis.perfil_ejecucion_id`, vigente o retirado. Está autorizado para worker y backoffice; no expone configuración al ciudadano. Publicar otro perfil nunca cambia una corrida encolada.
+`antifraude.perfil_por_id(p_perfil_id uuid)` devuelve el mismo conjunto de columnas que `perfil_vigente()`, pero busca el perfil fijado en `analisis.perfil_ejecucion_id`, vigente o retirado. Está autorizado para worker, simulador y backoffice (V y A); no expone configuración al ciudadano. Publicar otro perfil nunca cambia una corrida encolada.
 
 `public.completar_analisis(p_analisis_id uuid)` es la única transición directa de cierre para el worker: exige `en_proceso` y el trigger exige score. `public.marcar_reporte_duplicado(p_reporte_id uuid, p_original_id uuid)` es la operación controlada de duplicado; no concede UPDATE general sobre el expediente. El worker solo actualiza `reportes.clasificacion_vigente_id` y `analisis.pipeline_version/origen_dato` mediante grants por columna.
 
 Los perfiles publicados y retirados conservan su definición y asociaciones `perfil_modelos`. Una versión nueva requiere otro perfil. Las referencias compuestas vinculan decisiones, scores, clasificaciones, vehículos y evidencias derivadas al reporte correspondiente; no basta con que el UUID exista.
+
+#### `antifraude.publicar_perfil`
+
+```sql
+antifraude.publicar_perfil(p_borrador_id uuid) returns uuid
+language plpgsql volatile security definer
+```
+
+Quién: `authenticated` con `app_es_administrador()`; cualquier otro llamante recibe `42501` `publicar_perfil_no_autorizado`. Bloquea con `for update`, en orden de id, el borrador y el perfil vigente; exige que el perfil exista (`perfil_inexistente`, `P0002`) y esté en `borrador` (`perfil_no_borrador`); retira el vigente y pone vigente el borrador. Valida con los mecanismos de la tabla: `trg_perfiles_ejecucion_coherente` (transición, coherencia de configuraciones, `aprobado_por = auth.uid()`, `aprobacion_origen = 'backoffice'`), `trg_zz_perfil_retirado_inmutable`, la exclusión `perfiles_un_vigente` y `trg_perfiles_ejecucion_modelos` (`perfil_sin_modelos`), que es diferido y la función evalúa en el momento con `set constraints … immediate` antes de devolverlo a diferido. Todo ocurre en la transacción de la llamada: si falla, el perfil vigente anterior sigue vigente. Las vigencias del retirado y del publicado quedan contiguas. Deja `perfil.publicado` en `auditoria_log` y devuelve `p_borrador_id`.
 
 #### `antifraude.buscar_near_duplicates`
 
@@ -1355,11 +1494,25 @@ Quién: W. Evidencias de **otros** reportes con similitud coseno `1 − (embeddi
 #### `registrar_acceso_evidencia`
 
 ```sql
-public.registrar_acceso_evidencia(p_evidencia_id uuid, p_motivo text default 'consulta')
+public.registrar_acceso_evidencia(p_evidencia_id uuid, p_motivo text default null)
 returns table (bucket text, ruta_storage text, ttl_segundos integer)
 ```
 
-Quién: `authenticated`, W e I. Autoriza según el llamante: el **autor** solo puede pedir **derivadas** de sus reportes (actor `ciudadano`); V y A cualquier evidencia (actor `validador`/`administrador`); `qtpillo_worker` cualquiera (actor `ia`); `qtpillo_api` cualquiera (actor `integracion`: un cliente autenticado por api key, sin usuario humano detrás); si no, `acceso_denegado`. Los dos roles de servicio se reconocen por el **rol efectivo de la conexión** (`coalesce(nullif(current_setting('role', true), 'none'), session_user)`), no por `current_user`: dentro de una función SECURITY DEFINER `current_user` es el owner de la función, de modo que ningún rol de servicio pasaría el filtro. Emite `evidencia_accedida` con `evidencia_id`, `tipo` y `motivo_codigo` (≤ 40; el motivo en texto no entra a la cadena porque `motivo` es clave prohibida), escribe `auditoria_log` (`evidencia.url_firmada`) y devuelve lo que la API necesita para firmar la URL con `service_role`: bucket, ruta y TTL (60 s para el original, 300 s para derivadas). La URL firmada **no existe antes del evento**.
+Quién: `authenticated`, W e I. Autoriza según el tipo de la evidencia y quién llama (DA-04, DA-06, DA-34); los rechazos usan SQLSTATE `P0001`:
+
+| tipo | llamante | actor en la cadena | resultado |
+|---|---|---|---|
+| `original` | `qtpillo_worker` | `ia` | TTL 60 s, sin motivo |
+| `original` | A con `p_motivo` ∈ {`peritaje_judicial`, `auditoria_custodia`, `investigacion_fraude`} | `administrador` | TTL 60 s; `motivo_codigo` en la cadena y en `auditoria_log.detalle` |
+| `original` | A sin motivo codificado | — | `motivo_no_codificado` |
+| `original` | cualquier otro: autor, V, I, Sim | — | `acceso_denegado` |
+| `redactada`, `miniatura` | autor del reporte | `ciudadano` | TTL 300 s |
+| cualquier derivada, incluido `mapa_forense` | V o A | `validador` o `administrador` | TTL 300 s |
+| cualquier derivada | `qtpillo_worker` | `ia` | TTL 300 s |
+| cualquier derivada | `qtpillo_api` | `integracion`, sin `actor_id` | TTL 300 s |
+| `mapa_forense` pedido por su autor, o cualquier derivada pedida por otro llamante | — | — | `acceso_denegado` |
+
+En las derivadas `p_motivo` se ignora y el payload no lleva `motivo_codigo`. Los roles de servicio se reconocen por el **rol efectivo de la conexión** (`coalesce(nullif(current_setting('role', true), 'none'), session_user)`), no por `current_user`, que dentro de SECURITY DEFINER es el owner. El mapa forense no llega al autor por ninguna de sus tres barreras: esta función, la fila (`evidencias_select_propio`) y la política de Storage (`derivadas_select_autor`). Emite `evidencia_accedida` (`evidencia_id`, `tipo` y, en su caso, `motivo_codigo`; el motivo en texto no entra a la cadena porque `motivo` es clave prohibida), escribe `auditoria_log` (`evidencia.url_firmada`) y devuelve bucket, ruta y TTL. El evento **existe antes que el binario**: la API firma la URL del original con `service_role` después de la llamada, y el backoffice descarga la derivada con su JWT después de registrarla.
 
 #### `verificar_expediente`
 
@@ -1376,7 +1529,7 @@ Quién: P, `authenticated` e I (la herramienta MCP `verificar_integridad`). Es V
   "estado": "aprobado",
   "ciudad": "Medellín",
   "recibido_en": "2026-09-08T14:32Z",            // al minuto
-  "decision_final_en": "2026-09-09",             // a la fecha
+  "decision_final_en": "2026-09-09",             // fecha en America/Bogota
   "codigo_infraccion": "C.02",                   // solo si aprobado
   "articulo_cnt": "Ley 769/2002 art. 131 …",     // solo si aprobado
   "evidencias": [{"id","tipo","orden","sha256","tamano_bytes","hash_cliente_coincide","purgada"}],
@@ -1389,7 +1542,7 @@ Quién: P, `authenticated` e I (la herramienta MCP `verificar_integridad`). Es V
 }
 ```
 
-Prohibido en la salida: `actor_id`, ubicación, placa, descripción, motivos, alias y el **payload** de los eventos. Un expediente purgado sigue verificándose: los sha256 permanecen y `cadena.integra` sigue siendo true.
+Prohibido en la salida: `actor_id`, ubicación, placa, descripción, motivos, alias y el **payload** de los eventos. Un expediente purgado sigue verificándose: los sha256 permanecen y `cadena.integra` sigue siendo true. `recibido_en` y las horas de la cadena van en UTC al minuto con sufijo `Z`; `decision_final_en` es la fecha en `America/Bogota`, de modo que una decisión registrada de noche en Colombia no aparece con el día siguiente.
 
 #### `verificar_cadena`
 
@@ -1458,6 +1611,139 @@ public.reconciliar_retencion() returns jsonb
 
 Quién: solo `pg_cron`, cada 10 minutos. Para cada evidencia con `purga_request_id` y sin `purgado_en`, lee `net._http_response`: con status 200 (borrado) o 404 (ya no estaba) fija `purgado_en` y emite `retencion_evidencia_borrada` con `evidencia_id`, `sha256` (el hash sobrevive al archivo) y `status`. Otros status se dejan pendientes para el día siguiente. Devuelve `{reconciliadas, ejecutado_en}`.
 
+#### `mis_reportes`
+
+```sql
+public.mis_reportes()
+returns table (reporte_id uuid, numero_expediente text, estado public.estado_reporte,
+               analisis_estado public.estado_analisis, analisis_version smallint,
+               analisis_creado_en timestamptz, analisis_finalizado_en timestamptz,
+               decision_accion public.accion_decision, decision_codigo_confirmado text,
+               decision_creado_en timestamptz)
+language sql stable security definer
+```
+
+Quién: `authenticated`. Devuelve los reportes con `autor_id = auth.uid()`, el estado de su corrida de mayor versión y la acción, el código confirmado y la fecha de su última decisión. Es la lista blanca de lo que ve el autor: sin score, clasificación propuesta, motivo, validador, modelo ni prompt. La RLS filtra filas y no columnas; por eso el autor no tiene políticas de lectura sobre `analisis`, `clasificaciones` ni `decisiones`, y su superficie es esta función, expuesta como `v_mis_reportes` (`security_invoker`) (DA-03).
+
+#### `registrar_evaluacion_corrida`
+
+```sql
+public.registrar_evaluacion_corrida(p_corrida jsonb) returns uuid
+language plpgsql volatile security definer
+```
+
+Quién: `qtpillo_worker` (vía `worker`, actor `ia`), `qtpillo_simulador` (vía `simulador`, actor `sistema`, solo con `origen_dato = 'simulado'`) y `authenticated` con `app_es_administrador()` (vía `backoffice`, `registrada_por = auth.uid()`). Nadie más, tampoco `service_role` (DA-10). Es la única vía de escritura de `evaluaciones_corridas` y `evaluacion_resultados`.
+
+Qué hace, en este orden: (1) identifica al llamante por el rol efectivo de la conexión o por el helper (`42501 evaluacion_no_autorizada`; el simulador con otro origen, `42501 evaluacion_origen_no_permitido`); (2) calcula `payload_sha256` y, si la corrida ya existe, devuelve su id sin auditar de nuevo; (3) comprueba la estructura mínima del contrato, que el perfil exista y que categoría, código y etapa no se repitan (`22023 evaluacion_contrato_invalido`); (4) recalcula la coherencia con tolerancia 0,0005 (`22023 evaluacion_incoherente`); (5) inserta la corrida, con `dataset_version_id` resuelto por la clave del dataset, y sus resultados (§5.9); (6) deja `evaluacion.registrada` en `auditoria_log` con vía, origen y partición, sin el payload. El contrato completo lo valida además `evaluaciones_corridas_payload_esquema`.
+
+| bloque | coherencia exigida |
+|---|---|
+| `fraude` | `precision = vp/(vp+fp)`, `recall = vp/(vp+fn)`, `f1 = 2vp/(2vp+fp+fn)` |
+| `clasificacion`, `ocr` | `accuracy` y `exactitud` = `aciertos/muestras`, con `aciertos <= muestras` |
+| `latencias` | `p50_ms <= p95_ms` |
+| `integridad` | `tasa_integridad = integros/reportes`; `integros` y `rupturas` no superan `reportes` |
+| `guardrails` | `tasa_deteccion = detectadas/muestras`, `tasa_desviacion = desviadas/muestras` |
+| `cobertura` | `tasa_real = corridas_reales/(corridas_reales+corridas_simuladas)` |
+
+Una tasa es null exactamente cuando su denominador es 0.
+
+#### `retirar_evaluacion_corrida`
+
+```sql
+public.retirar_evaluacion_corrida(p_corrida_id uuid, p_motivo text) returns void
+```
+
+Quién: `authenticated` con `app_es_administrador()`. Errores, en este orden: `42501 retirar_evaluacion_corrida_no_autorizado`, `P0002 evaluacion_inexistente`, `22023 evaluacion_ya_retirada`, `22023 motivo_invalido` (1..200 caracteres). Fija `retirada_en`, `retirada_por` y `motivo_retiro`; la corrida y sus resultados permanecen. Audita `evaluacion.retirada`.
+
+#### `evaluaciones_serie` y `evaluaciones_ultima`
+
+```sql
+public.evaluaciones_serie(p_origen public.origen_dato, p_particion text, p_familia text default null,
+                          p_metrica text default null, p_dimension_tipo text default null)
+public.evaluaciones_ultima(p_origen public.origen_dato, p_particion text)
+returns table (corrida_id uuid, ejecutada_en timestamptz, origen_dato public.origen_dato, particion text,
+               mvp boolean, estado_corrida text, perfil_ejecucion_id uuid, perfil_clave text,
+               prompt_version text, dataset_version text, dataset_hash text, familia text, metrica text,
+               dimension_tipo text, dimension_valor text, valor numeric, n integer)
+language plpgsql stable security invoker
+```
+
+Quién: `authenticated`, W e I. Son SECURITY INVOKER: la RLS decide, y una cuenta ciudadana recibe cero filas. Origen y partición son obligatorios (`22023 origen_requerido`, `22023 particion_requerida`): ninguna lectura mezcla `real` con `simulado` (DA-12). Solo cuentan corridas no retiradas. `evaluaciones_serie` ordena por `ejecutada_en, familia, metrica, dimension_valor`; `evaluaciones_ultima` devuelve los resultados de la corrida más reciente de ese origen y partición. `perfil_clave` es null para quien no lee `perfiles_ejecucion` (`qtpillo_api`).
+
+#### `mapa_calor_reportes`
+
+```sql
+public.mapa_calor_reportes(p_ciudad_id text, p_desde date, p_hasta date, p_tamano_celda_m integer default 500,
+                           p_estados public.estado_reporte[] default null, p_codigos text[] default null)
+returns jsonb
+language plpgsql stable security definer
+```
+
+Quién: V y A (DA-14). Errores, en este orden: `42501 mapa_calor_no_autorizado`; `22023 rango_fechas_invalido` (fechas nulas, `p_hasta < p_desde` o más de 366 días); `22023 tamano_celda_no_permitido` (fuera de 250, 500, 1000 y 2000 m); `P0002 ciudad_inexistente`; `22023 ciudad_sin_limite` (ciudad sin polígono).
+
+Universo: reportes de la ciudad con `recibido_en` en los días `[p_desde, p_hasta]` de `America/Bogota`, sin `purgado`, filtrados por estado y por el código de `clasificacion_vigente_id`. Celdas: `st_hexagongrid` en EPSG:3857 (metros) sobre la extensión de los reportes filtrados; cada reporte cuenta en una sola celda. Se publica la celda con `n >= k`, donde `k = greatest(5, k_minimo)` de la configuración `mapa_calor` vigente: el piso de 5 lo impone la base (DA-13). Salida:
+
+```json
+{
+  "type": "FeatureCollection",
+  "features": [{"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[…]]},
+                "properties": {"celda": "i:j", "n": 7}}],
+  "meta": {"ciudad_id": "05001", "desde": "…", "hasta": "…", "tamano_celda_m": 500, "k_minimo": 5,
+           "reportes_filtrados": 40, "reportes_en_celdas_publicadas": 31, "celdas_suprimidas": 3}
+}
+```
+
+La geometría va en EPSG:4326 con 6 decimales. Nunca salen puntos, identificadores, placas ni autores. El cálculo de celdas depende de PostGIS: las guardas están verificadas en el arnés y el camino válido se verifica en Supabase.
+
+#### `serie_reportes`
+
+```sql
+public.serie_reportes(p_desde date, p_hasta date, p_granularidad text default 'dia', p_ciudad_id text default null,
+                      p_estados public.estado_reporte[] default null, p_codigos text[] default null)
+returns table (periodo date, estado public.estado_reporte, codigo_infraccion text, n integer)
+language plpgsql stable security definer
+```
+
+Quién: V y A. Errores: `42501 serie_no_autorizada`; `22023 rango_fechas_invalido`; `22023 granularidad_no_permitida` (distinta de `dia` y `semana`). `periodo` es el día o el inicio de la semana en `America/Bogota`; `codigo_infraccion` es el de la clasificación vigente, o null; excluye `purgado`. Es un agregado temporal sin ubicación y no aplica supresión por k (DA-13).
+
+#### RPC de administración
+
+Todas son SECURITY DEFINER, las ejecuta `authenticated` y su primera sentencia exige `app_es_administrador()` (`42501 <función>_no_autorizado`). Validan sus invariantes en la transacción y dejan una fila en `auditoria_log` (`actor_tipo = 'administrador'`) sin secretos (DA-16, DA-17). A lee toda la auditoría con `auditoria_log_select_admin`.
+
+| función | qué hace | errores propios | auditoría |
+|---|---|---|---|
+| `crear_cliente_integracion(p_nombre text, p_scopes text[], p_expira_en timestamptz default null)` → `(cliente_id, prefijo_clave, api_key)` | Genera `api_key = 'qtp_' + 64 hex`, guarda `prefijo_clave = left(api_key, 8)` y el SHA-256 (el que compara `autenticar_cliente_integracion()`) y devuelve la clave una sola vez | `22023 cliente_integracion_nombre_invalido` (3..80), `cliente_integracion_scopes_invalidos`, `cliente_integracion_expiracion_invalida`; `23505` nombre repetido | `cliente_integracion.creado`, con scopes y prefijo |
+| `rotar_cliente_integracion(p_cliente_id uuid)` → `(prefijo_clave, api_key)` | Sustituye la clave; la anterior deja de autenticar | `P0002 cliente_integracion_inexistente` | `cliente_integracion.rotado` |
+| `cambiar_activo_cliente_integracion(p_cliente_id uuid, p_activo boolean)` | Activa o desactiva el cliente | `22023 activo_requerido`, `P0002 cliente_integracion_inexistente` | `cliente_integracion.activo_cambiado` |
+| `antifraude.crear_borrador_perfil(p_clave text, p_configuracion_pipeline_id uuid, p_configuracion_pesos_id uuid, p_configuracion_umbrales_id uuid, p_configuracion_bandas_id uuid, p_regla_agregacion jsonb, p_notas text)` → `uuid`, todos con default null salvo `p_clave` | Copia el perfil vigente con las sustituciones no nulas y sus modelos por etapa, en `borrador`; conserva la calibración solo si los umbrales no cambian | `P0002 perfil_vigente_inexistente`, `22023 perfil_clave_invalida`, `23505` clave repetida y los de `trg_perfiles_ejecucion_coherente` | `perfil.borrador_creado` |
+| `antifraude.publicar_perfil(p_borrador_id uuid)` | Ficha propia en esta sección | | `perfil.publicado` |
+| `publicar_configuracion(p_clave text, p_valor jsonb, p_descripcion text default null)` → `uuid` | Bloquea la clave, cierra la versión vigente e inserta `version = max + 1` con `creado_por = auth.uid()`; el contrato lo valida `config_<clave>_esquema` | `23514` clave nula o fuera del dominio, `22023 configuracion_valor_invalido`, `22023 metas_reto_duplicadas` | `configuracion.publicada`, con clave y versión |
+| `registrar_clave_firma(p_nombre text, p_clave_publica text, p_reemplaza_id uuid default null)` → `uuid` | Registra una clave pública Ed25519 (32 bytes en base64) con `huella` = SHA-256 de sus bytes y, si se indica, cierra la reemplazada | `22023 clave_firma_nombre_invalido`, `clave_publica_invalida`, `clave_ya_cerrada`; `P0002 clave_firma_inexistente`; `23505` repetida | `clave_firma.registrada`, con la huella |
+| `retirar_evaluacion_corrida`, `reservar_analisis_simulacion` | Fichas en esta sección y en §8.1 | | `evaluacion.retirada`, `analisis.reservado_simulacion` |
+
+#### `solicitar_sello_expediente`
+
+```sql
+public.solicitar_sello_expediente(p_reporte_id uuid, p_hash_sellado text, p_prueba bytea default null,
+                                  p_detalle jsonb default '{}') returns uuid
+language plpgsql volatile security definer
+```
+
+Quién: solo `qtpillo_api`; el EXECUTE es la guarda y ningún otro rol lo tiene (DA-23). Errores `22023`, en este orden: `sello_hash_invalido` (no es SHA-256 hexadecimal en minúsculas), `sello_hash_ajeno` (el hash no es el de un evento de la cadena de ese reporte), `sello_detalle_invalido` (no es objeto, lleva claves distintas de `calendario`, `http_status` y `error`, o supera 1024 bytes) y `sello_prueba_invalida` (más de 8192 bytes). Inserta un sello `expediente`, `opentimestamps`, `pendiente`; repetir la solicitud devuelve el mismo id (`sellos_uq`). `trg_sellos_custodia` emite `sello_solicitado`.
+
+#### `registrar_decision_api`
+
+```sql
+public.registrar_decision_api(p_reporte_id uuid, p_solicitud jsonb)
+returns table (decision_id uuid, creado_en timestamptz, estado_reporte public.estado_reporte,
+               evento_id bigint, secuencia integer, hash text)
+language plpgsql volatile security definer
+```
+
+Quién: solo `qtpillo_api`; `anon`, `authenticated`, `service_role`, `qtpillo_worker` y `qtpillo_simulador` no tienen EXECUTE (DA-36). Es la única puerta de escritura de `decisiones`: ninguna sesión tiene INSERT sobre la tabla (DA-22, lote 50). El EXECUTE es la guarda del llamante; la identidad humana la aportan los claims verificados del JWT que la API fija con `set_config('request.jwt.claims', …, true)` en la misma transacción, de modo que `auth.uid()`, `app_es_validador()` y `app_es_anonimo()` los leen igual que en una sesión de Supabase Auth. `p_solicitud` es un objeto `decision_solicitud.v1` (`accion`, `motivo`, `categoria_motivo`, `codigo_confirmado`, `literal_confirmado`, `reporte_duplicado_de`, `clasificacion_ia_id`, `score_id`).
+
+Rechazos, en este orden, todos previos a cualquier escritura: `42501 decision_sin_identidad` (sin `sub` en los claims), `42501 decision_no_autorizada` (sesión anónima o sin rol de validación), `22023 decision_solicitud_invalida` (no es un objeto, trae claves fuera del contrato, cita en `clasificacion_ia_id` una clasificación que no es de `p_reporte_id` —de otro reporte o inexistente— o cita en `reporte_duplicado_de` el propio reporte; la forma y la pertenencia de la solicitud se juzgan antes de buscar el reporte), `P0002 reporte_no_encontrado`, `P0001 score_desactualizado` (la solicitud cita un `score_id` distinto de `reportes.score_vigente_id`; sin `score_id`, o con `score_id` null, la decisión cita el vigente). Después inserta en `decisiones` con `via = 'api'` y `validador_id = auth.uid()`, y siguen actuando los triggers y CHECK de la tabla: `decisiones_motivo_obligatorio` (`23502`), `decisiones_aplicar` (`P0001 decision_no_autorizada` por `perfiles`, `decision_autoevaluacion`, `decision_estado_invalido`; cambio de estado, corrida N+1, clasificación `humano`, evento `decision_registrada` y auditoría) y los CHECK (`23514`, por ejemplo `decisiones_score`). Ningún rechazo deja huella: ni fila en `decisiones`, ni evento, ni auditoría. Devuelve lo que la API necesita para firmar y sellar sin releer con otro rol: la decisión (`id`, `creado_en`), el estado en que quedó el reporte y el evento `decision_registrada` (`id`, `secuencia`, `hash`) tal como quedaron en `custodia_eventos`. La cadena la emite `decisiones_aplicar`; la función no la escribe. Firma Ed25519 (`firmar_evento()`) y sello (`solicitar_sello_expediente()`) van en transacciones posteriores sin claims y nunca deshacen la decisión (DA-23).
+
 ### 7.3 El algoritmo canónico del hash de custodia
 
 Lo ejecuta `custodia_encadenar` (BEFORE INSERT en `custodia_eventos`) y lo recomputa `verificar_cadena`. Cualquier verificador externo puede reproducirlo con los datos de `verificar_expediente()` más el payload (que solo tienen V, A, W y el autor).
@@ -1510,7 +1796,7 @@ Verificación: recorrer los eventos por `secuencia`; comprobar que la secuencia 
 | `estado_cambiado` | `trg_reportes_emitir_custodia` | sistema | reporte | `de`, `a` |
 | `decision_registrada` | `decisiones_aplicar` | validador / administrador | decision | `decision_id`, `accion`, `codigo_confirmado`, `literal_confirmado`, `categoria`, `score_id`, `via`, `hash_motivo` |
 | `evidencia_accedida` | `registrar_acceso_evidencia()` | ciudadano / validador / administrador / ia / integracion | evidencia | `evidencia_id`, `tipo`, `motivo_codigo` |
-| `sello_solicitado` | `trg_sellos_custodia` | sistema | sello | `sello_id`, `proveedor`, `hash_sellado` |
+| `sello_solicitado` | `trg_sellos_custodia` (también para los sellos de `solicitar_sello_expediente()`) | sistema | sello | `sello_id`, `proveedor`, `hash_sellado` |
 | `sello_confirmado` | `trg_sellos_custodia` | sistema | sello | ídem |
 | `duplicado_marcado` | `trg_reportes_emitir_custodia` | sistema | reporte | `duplicado_de` |
 | `retencion_solicitada` | `ejecutar_retencion()` | sistema | evidencia | `politica_id`, `politica`, `dias`, `sha256` |
@@ -1529,18 +1815,35 @@ La cola es la propia tabla `public.analisis`. No hay broker ni extensión de men
 | propiedad | cómo se cumple |
 |---|---|
 | **Atomicidad con el write-first** | La corrida nace en la misma transacción que `reportes` y `evidencias` dentro de `crear_reporte()`. Si la ingesta hace rollback, no hay trabajo fantasma en ninguna parte. El mensaje y el trabajo son la misma fila: no pueden desincronizarse |
-| **Un trabajo, un worker** | `tomar_analisis()` bloquea el candidato con `FOR UPDATE SKIP LOCKED` y lo actualiza en la misma transacción; dos workers nunca reciben la misma fila |
+| **Un trabajo, un worker** | `tomar_analisis()` bloquea el candidato con `FOR UPDATE SKIP LOCKED` y lo actualiza en la misma transacción; dos workers nunca reciben la misma fila. Solo entrega corridas con `consumidor = 'worker'` (§8.1) |
 | **Orden** | `order by prioridad, disponible_en` sobre el índice parcial `analisis_cola_idx where estado = 'pendiente'` |
 | **Idempotencia** | `unique (reporte_id, version)`: reintentar reabre la misma fila con `intento + 1`; solo devolver un reporte crea la versión N+1 |
 | **Backoff** | `reintentar_analisis()` deja la fila `pendiente` con `disponible_en = now() + 60 · 2^intento` s (120 s, 240 s); es una columna, no un reencolado. Al agotar `max_intentos` (3), el reporte pasa a `error_analisis` y la corrida se queda como cola de mensajes muertos con su `error_codigo` |
 | **Incompleto vs fallido** | `marcar_analisis_incompleto()` cuando una señal **bloqueante** no pudo calcularse: mismo backoff, estado distinguible (`incompleto`). `fallido` es una excepción del worker. Ambos emiten `analisis_fallido`; el payload los distingue |
 | **Latido** | `latir_analisis()` cada pocos segundos; el job `analisis_recuperar_colgados` (cada 5 min) reintenta lo que lleva 10 min sin latido con `error_codigo = worker_sin_latido` |
 | **Perfil estampado al encolar** | `trg_encolar_analisis` fija `perfil_ejecucion_id` con el vigente en ese instante; la corrida usa **ese** perfil aunque después se publique otro. Si no había vigente, queda null y `tomar_analisis()` lo resuelve o falla con `sin_perfil_vigente`: la ingesta nunca falla por configuración, el worker sí |
-| **El worker no toca `estado`** | No tiene política INSERT; su UPDATE directo se usa para telemetría (`pipeline_version`, `origen_dato`, `worker_id`) y para el cierre a `completado`, que el trigger valida (exige score). Tomar, latir, reintentar y cancelar pasan por las funciones SECURITY DEFINER |
+| **El worker no toca `estado`** | No tiene INSERT; su UPDATE directo se limita a `pipeline_version` y `origen_dato` (grant por columna). Tomar, latir, reintentar, cancelar y cerrar pasan por funciones SECURITY DEFINER; el cierre, `completar_analisis()`, exige `en_proceso` y el trigger exige score |
 | **Trazabilidad** | `analisis_encolado`, `analisis_iniciado`, `analisis_completado`, `analisis_fallido`, `analisis_reintentado` en la cadena; `analisis_etapas` con latencias y motivos de omisión |
 | **Cancelación** | `cancelar_analisis()` desde cualquier estado no terminal |
 
-Secuencia típica del worker: `tomar_analisis('w-1')` → bucle de etapas con `latir_analisis(id)` → persistir resultados (§9.2) → `update analisis set estado = 'completado', origen_dato = 'real', pipeline_version = '…' where id = …`. Ante excepción: `reintentar_analisis(id, 'codigo', mensaje)`. Ante señal bloqueante no calculable: `marcar_analisis_incompleto(id, 'senal_bloqueante_no_calculable', mensaje)`.
+Secuencia típica del worker: `tomar_analisis('w-1')` → bucle de etapas con `latir_analisis(id)` → persistir resultados (§9.2) → `update analisis set origen_dato = 'real', pipeline_version = '…' where id = …` → `completar_analisis(id)`. Ante excepción: `reintentar_analisis(id, 'codigo', mensaje)`. Ante señal bloqueante no calculable: `marcar_analisis_incompleto(id, 'senal_bloqueante_no_calculable', mensaje)`.
+
+### 8.1 Corridas reservadas para el simulador
+
+El simulador (`services/simulador`) ejerce los mismos triggers que el worker sin consumir trabajo real ni usar su credencial (DA-27, DA-28). La cola distingue quién toma cada corrida con `analisis.consumidor`:
+
+| pieza | garantía |
+|---|---|
+| Reserva | `reservar_analisis_simulacion(p_analisis_id)`: solo A (`42501 reservar_analisis_simulacion_no_autorizado`); la corrida debe existir (`P0002 analisis_inexistente`) y estar `pendiente` con `consumidor = 'worker'` (`22023 analisis_no_reservable`). Fija `consumidor = 'simulador'` y `origen_dato = 'simulado'` y audita `analisis.reservado_simulacion` |
+| Guarda de la columna | `trg_analisis_consumidor_guardia`: `consumidor` solo pasa de `worker` a `simulador` con la corrida `pendiente` y no vuelve (`analisis_consumidor_inmutable`); una corrida reservada es siempre `simulado` (`analisis_simulada_no_real`) |
+| Toma | `tomar_analisis()` ignora las reservadas. `tomar_analisis_simulado(p_simulador_id)` solo toma reservadas, con la misma lógica (`SKIP LOCKED`, perfil, `sin_perfil_vigente`); exige `p_simulador_id ~ '^[a-z0-9_-]{3,40}$'` (`22023 simulador_id_invalido`) y fija `worker_id = 'simulador:<id>'`. Índice `analisis_cola_simulador_idx` |
+| Resto del ciclo | `latir_analisis_simulado`, `completar_analisis_simulado`, `reintentar_analisis_simulado` y `marcar_analisis_incompleto_simulado` exigen `consumidor = 'simulador'` (`42501 analisis_no_simulado`) y delegan en la función base. El simulador no tiene EXECUTE sobre las funciones base de la cola |
+| Escritura | Políticas `<tabla>_<op>_simulador` con los predicados `app_analisis_simulado(analisis_id)` (corrida reservada `en_proceso`) y `app_reporte_en_simulacion(reporte_id)`: etapas, clasificaciones `vlm` y `motor_reglas`, contexto `simulado`, derivadas `redactada` y `miniatura`, señales, scores por evidencia y score; UPDATE de `analisis.pipeline_version` y de `reportes.clasificacion_vigente_id`; `auditoria_log` con `actor_tipo = 'sistema'` |
+| Primera barrera | `trg_aa_simulador_guardia` (BEFORE INSERT en `analisis_etapas`, `clasificaciones`, `contexto_reporte`, `evidencias`, `senales_antifraude`, `scores_evidencia` y `scores`; SECURITY INVOKER) devuelve `42501 simulador_fuera_de_reserva`. Los triggers de coherencia son SECURITY DEFINER y corren antes que el `WITH CHECK` de la RLS: sin esta guarda, su mensaje describiría una corrida ajena. El prefijo `aa` la ordena primera |
+| Lectura | Los 11 catálogos que lee el worker (`<catalogo>_select_simulador`), `antifraude.perfil_por_id()`, sus corridas y los resultados de ellas, y las evaluaciones `simulado`. Registra métricas con `registrar_evaluacion_corrida()` solo con `origen_dato = 'simulado'` y no ejecuta `evaluaciones_serie()` ni `evaluaciones_ultima()` |
+| Fuera de su alcance | `decisiones`, `sellos_tiempo`, `clientes_integracion`, `configuraciones`, la cadena de custodia, los originales (sin EXECUTE de `registrar_acceso_evidencia()`) y las políticas de Storage. Sube las derivadas sintéticas con `service_role` solo contra la API de Storage (DA-35) |
+
+Una corrida reservada que se devuelve con una decisión crea la versión N+1 con el `consumidor` por defecto, `worker` (§17).
 
 ---
 
@@ -1574,7 +1877,7 @@ El orden importa porque los triggers de coherencia verifican cada fila contra la
 | 8 | Un score por evidencia | `antifraude.scores_evidencia` | los 8 puntos de `scores_evidencia_coherente` |
 | 9 | El score del reporte | `antifraude.scores` | los 8 puntos de `scores_coherente`; emite `score_calculado`; fija `score_vigente_id` |
 | 10 | Clasificaciones `motor_reglas` y `vlm` | `clasificaciones` | esquemas `motor_reglas.v1` y `vlm_salida.v1`; emite `clasificacion_generada` |
-| 11 | Cierre | `analisis` (UPDATE `estado = completado`, `origen_dato`, `pipeline_version`) | exige score; mueve el reporte |
+| 11 | Cierre | `analisis`: UPDATE de `origen_dato` y `pipeline_version`, y `completar_analisis(id)` | exige `en_proceso` y score; mueve el reporte |
 
 Todo lo que el worker escribe en `antifraude.*` y en las tablas del pipeline lo lee, además del backoffice, el rol de integración `qtpillo_api` (solo SELECT) para servir `consultar_expediente`, `listar_reportes` y `estadisticas`; la minimización hacia el cliente externo (placa enmascarada, sin autor) la aplica `packages/dominio` sobre lo que esas políticas dejan ver.
 
@@ -1634,9 +1937,10 @@ La fórmula de normalización de cada señal (rampa, escalón, identidad) y las 
 
 ### 9.7 Ejemplo completo de una corrida
 
-Este script pasa contra la base con el seed local (un reporte demo con una evidencia original). Caso: bruto 72, `embedding_near_dup` 0,96 ≥ 0,95 dispara un veto con tope 39, banda `descartar`. Muestra además dos inserciones que la base **rechaza**.
+Este script pasa contra la base con el seed local (un reporte demo con una evidencia original) ejecutado con psql; los dos rechazos son errores esperados, por eso fija `ON_ERROR_STOP` en off. Caso: bruto 72, `embedding_near_dup` 0,96 ≥ 0,95 dispara un veto con tope 39, banda `descartar`.
 
 ```sql
+\set ON_ERROR_STOP off
 begin;
 set local role qtpillo_worker;
 
@@ -1647,6 +1951,7 @@ select id as m_rec from public.modelos_ia where clave = 'recaptura-fft-gb' \gset
 select id as m_emb from public.modelos_ia where clave = 'embedding-dinov2-base' \gset
 select id as m_ph  from public.modelos_ia where clave = 'hash-phash-imagehash' \gset
 select perfil_id   from antifraude.perfil_vigente() \gset
+select clave as perfil_clave from antifraude.perfiles_ejecucion where id = :'perfil_id' \gset
 
 -- 7 señales: 6 evaluadas (pesos efectivos suman 1,00) y 1 omitida (peso 0, con motivo)
 insert into antifraude.senales_antifraude
@@ -1677,8 +1982,8 @@ insert into antifraude.scores (analisis_id, reporte_id, perfil_ejecucion_id, sco
   umbral_bajo, umbral_alto, decision_umbral, revision_sugerida, evidencia_determinante_id,
   probabilidad_plagio, probabilidad_fraude, vetos_aplicados, senales_omitidas, agregacion, score_card)
 select :'analisis_id', r.id, :'perfil_id', 72, 39, 40, 70, 'descartar', false, :'ev', 1.0, 0.61,
-       format('[{"clave":"embedding_near_dup","evidencia_id":"%s","valor":0.96,"umbral_veto":0.95,"tope_score":39}]', :'ev')::jsonb,
-       '[]', '{"metodo":"minimo_con_consenso","promedio":39,"divergencia":0,"revision_sugerida":false}', '{"version":3}'
+       format('[{"clave":"embedding_near_dup","evidencia_id":"%s","valor":0.96,"umbral_veto":0.95,"tope_score":39,"operador":"gte"}]', :'ev')::jsonb,
+       '[]', format('{"metodo":"minimo_con_consenso","promedio":39,"divergencia":0,"revision_sugerida":false,"evidencia_determinante_id":"%s"}', :'ev')::jsonb, '{"version":3}'
   from public.reportes r;
 rollback to sp1;
 
@@ -1688,26 +1993,43 @@ insert into antifraude.scores (analisis_id, reporte_id, perfil_ejecucion_id, sco
   umbral_bajo, umbral_alto, decision_umbral, revision_sugerida, evidencia_determinante_id,
   probabilidad_plagio, vetos_aplicados, senales_omitidas, agregacion, score_card)
 select :'analisis_id', r.id, :'perfil_id', 72, 45, 40, 70, 'revisar', false, :'ev', 1.0,
-       '[]', '[]', '{"metodo":"minimo_con_consenso","promedio":45,"divergencia":0,"revision_sugerida":false}', '{"version":3}'
+       '[]', '[]', format('{"metodo":"minimo_con_consenso","promedio":45,"divergencia":0,"revision_sugerida":false,"evidencia_determinante_id":"%s"}', :'ev')::jsonb, '{"version":3}'
   from public.reportes r;
 rollback to sp2;
 
--- el score oficial correcto (score_card mínimo válido para el CHECK; el real lleva el desglose completo)
+-- el score oficial correcto, con el score_card completo que exige score_card.v3
 insert into antifraude.scores (analisis_id, reporte_id, perfil_ejecucion_id, score_bruto, score,
   umbral_bajo, umbral_alto, decision_umbral, revision_sugerida, evidencia_determinante_id,
   probabilidad_plagio, probabilidad_fraude, vetos_aplicados, senales_omitidas, agregacion, score_card)
 select :'analisis_id', r.id, :'perfil_id', 72, 39, 40, 70, 'descartar', false, :'ev', 1.0, null,
-       format('[{"clave":"embedding_near_dup","evidencia_id":"%s","valor":0.96,"umbral_veto":0.95,"tope_score":39}]', :'ev')::jsonb,
+       format('[{"clave":"embedding_near_dup","evidencia_id":"%s","valor":0.96,"umbral_veto":0.95,"tope_score":39,"operador":"gte"}]', :'ev')::jsonb,
        '[{"clave":"clima_coherente","motivo":"fuente_externa_no_disponible"}]',
-       '{"metodo":"minimo_con_consenso","promedio":39,"divergencia":0,"revision_sugerida":false}',
-       format('{"version":3,"score":39,"score_bruto":72,"decision_umbral":"descartar","perfil_id":"%s","calibrado":false,
-                "evidencias":[{"evidencia_id":"%s","score":39,"score_bruto":72,"decision_umbral":"descartar"}],
-                "agregacion":{"metodo":"minimo_con_consenso","promedio":39,"divergencia":0,"revision_sugerida":false},
-                "vetos":[],"omitidas":[]}', :'perfil_id', :'ev')::jsonb
+       format('{"metodo":"minimo_con_consenso","promedio":39,"divergencia":0,"revision_sugerida":false,"evidencia_determinante_id":"%s"}', :'ev')::jsonb,
+       format($j${"version":3,"score":39,"score_bruto":72,"decision_umbral":"descartar","umbral_bajo":40,"umbral_alto":70,
+         "perfil_id":"%1$s","perfil_clave":"%3$s","calibrado":false,"probabilidad_plagio":1.0,"probabilidad_fraude":null,
+         "revision_sugerida":false,"evidencia_determinante_id":"%2$s","senales_evaluadas":6,"senales_catalogo":17,
+         "evidencias":[{"evidencia_id":"%2$s","orden":1,"score":39,"score_bruto":72,"decision_umbral":"descartar",
+           "probabilidad_plagio":1.0,"senales_evaluadas":6,"confianza_media":0.95,
+           "senales":[
+             {"clave":"ia_generada_prob","familia":"ia_generada","estado_evaluacion":"evaluada","motivo_omision":null,"valor":0.40,"valor_bool":null,"puntaje":80,"confianza":0.9,"peso_nominal":0.22,"peso":0.25,"contribucion":20,"penalizacion":5,"umbral_aplicado":0.65,"modelo_id":"%4$s","explicacion":"ia","evidencia_salida_id":null},
+             {"clave":"moire_fft","familia":"recaptura","estado_evaluacion":"evaluada","motivo_omision":null,"valor":0.25,"valor_bool":null,"puntaje":90,"confianza":0.9,"peso_nominal":0.18,"peso":0.20,"contribucion":18,"penalizacion":2,"umbral_aplicado":0.55,"modelo_id":"%5$s","explicacion":"moire","evidencia_salida_id":null},
+             {"clave":"hash_coincide","familia":"hash_cliente","estado_evaluacion":"evaluada","motivo_omision":null,"valor":null,"valor_bool":true,"puntaje":100,"confianza":1.0,"peso_nominal":0.06,"peso":0.10,"contribucion":10,"penalizacion":0,"umbral_aplicado":null,"modelo_id":null,"explicacion":"hash","evidencia_salida_id":null},
+             {"clave":"embedding_near_dup","familia":"duplicado","estado_evaluacion":"evaluada","motivo_omision":null,"valor":0.96,"valor_bool":null,"puntaje":0,"confianza":0.98,"peso_nominal":0.078,"peso":0.15,"contribucion":0,"penalizacion":15,"umbral_aplicado":0.92,"modelo_id":"%6$s","explicacion":"dup","evidencia_salida_id":null},
+             {"clave":"phash_dup","familia":"duplicado","estado_evaluacion":"evaluada","motivo_omision":null,"valor":8,"valor_bool":null,"puntaje":40,"confianza":0.9,"peso_nominal":0.052,"peso":0.10,"contribucion":4,"penalizacion":6,"umbral_aplicado":6,"modelo_id":"%7$s","explicacion":"phash","evidencia_salida_id":null},
+             {"clave":"gps_en_ciudad","familia":"gps_hora","estado_evaluacion":"evaluada","motivo_omision":null,"valor":null,"valor_bool":true,"puntaje":100,"confianza":1.0,"peso_nominal":0.0385,"peso":0.20,"contribucion":20,"penalizacion":0,"umbral_aplicado":null,"modelo_id":null,"explicacion":"gps","evidencia_salida_id":null},
+             {"clave":"clima_coherente","familia":"contexto","estado_evaluacion":"omitida","motivo_omision":"fuente_externa_no_disponible","valor":null,"valor_bool":null,"puntaje":null,"confianza":null,"peso_nominal":0.035,"peso":0,"contribucion":0,"penalizacion":0,"umbral_aplicado":null,"modelo_id":null,"explicacion":"clima no disponible","evidencia_salida_id":null}],
+           "vetos":[{"clave":"embedding_near_dup","valor":0.96,"umbral_veto":0.95,"tope_score":39,"operador":"gte"}],
+           "omitidas":[{"clave":"clima_coherente","motivo":"fuente_externa_no_disponible"}]}],
+         "agregacion":{"metodo":"minimo_con_consenso","promedio":39,"divergencia":0,"revision_sugerida":false,"evidencia_determinante_id":"%2$s"},
+         "vetos":[{"clave":"embedding_near_dup","evidencia_id":"%2$s","valor":0.96,"umbral_veto":0.95,"tope_score":39,"operador":"gte"}],
+         "omitidas":[{"clave":"clima_coherente","motivo":"fuente_externa_no_disponible"}]}$j$,
+         :'perfil_id', :'ev', :'perfil_clave', :'m_ia', :'m_rec', :'m_emb', :'m_ph')::jsonb
   from public.reportes r;
 
--- cierre: el trigger exige el score, fija finalizado_en y mueve el reporte a descartado
-update public.analisis set estado = 'completado', origen_dato = 'real' where id = :'analisis_id';
+-- cierre: telemetría por grant de columna; completar_analisis exige en_proceso y el trigger
+-- exige el score, fija finalizado_en y mueve el reporte a descartado
+update public.analisis set origen_dato = 'real' where id = :'analisis_id';
+select public.completar_analisis(:'analisis_id');
 reset role;
 
 select a.estado, r.estado as reporte, r.score_vigente_id is not null as score_vigente,
@@ -1726,7 +2048,8 @@ rollback;
 ### 9.8 Lo que el worker tiene prohibido
 
 - Insertar en `decisiones` o llevar un reporte a `aprobado`, `rechazado` o `devuelto` (sin política, sin grant, y el trigger de transición lo rechaza).
-- Escribir `estado` de `analisis` fuera de las funciones de §8 salvo el cierre a `completado`.
+- Escribir `estado` de `analisis` fuera de las funciones de §8: también el cierre pasa por `completar_analisis()`.
+- Tomar corridas reservadas para el simulador: `tomar_analisis()` no las entrega.
 - Escribir `reportes.score_vigente_id`, `numero_expediente`, `recibido_en`, `decision_final_en` (los fijan triggers).
 - Calcular hashes de custodia o insertar eventos con hash propio (`custodia_encadenar` sobrescribe secuencia, hora, hash anterior y hash).
 - Modificar columnas probatorias de `evidencias` o borrar filas (write-once).
@@ -1745,58 +2068,65 @@ Tres buckets privados, definidos por migración (`storage.buckets`, `on conflict
 | bucket | `file_size_limit` | MIME | políticas | quién hace qué |
 |---|---|---|---|---|
 | `evidencias-originales` | 1 572 864 (1,5 MB) | jpeg, png, webp, heic | **Solo** `originales_insert_propia_carpeta` (INSERT, `authenticated`): `bucket_id = 'evidencias-originales'`, primer segmento de la carpeta = `auth.uid()`, exactamente dos niveles de carpeta | C sube con su JWT (PWA). Nadie lee por política: la API emite una URL firmada con `service_role` **después** de `registrar_acceso_evidencia()`. W lee con `service_role`. Solo `ejecutar_retencion()` borra (Storage API vía `pg_net`) |
-| `evidencias-derivadas` | 2 097 152 (2 MB) | jpeg, webp | `derivadas_select_autor` (SELECT, carpeta = `auth.uid()`), `derivadas_select_validador` (SELECT, `app_es_validador()`) | W escribe y puede sobrescribir con `service_role` (son recomputables, no WORM). C lee las de sus reportes; V y A todas |
+| `evidencias-derivadas` | 2 097 152 (2 MB) | jpeg, webp | `derivadas_select_autor` (SELECT por pertenencia: el objeto se une con su fila de `evidencias` `redactada` o `miniatura`, no purgada, de un reporte del autor; DA-05), `derivadas_select_validador` (SELECT, `app_es_validador()`) | W escribe y puede sobrescribir con `service_role` (son recomputables, no WORM); el simulador sube las sintéticas de sus corridas reservadas con `service_role` solo contra la API de Storage (DA-35). C lee la redactada y la miniatura de sus reportes, nunca el mapa forense (DA-04); V y A todas. El backoffice registra cada acceso con `registrar_acceso_evidencia()` antes de descargar con su JWT |
 | `dataset` | 5 242 880 (5 MB) | jpeg, png, webp | **ninguna** | Invisible para cualquier cliente. Solo W y los scripts de evaluación con `service_role` |
 
-Ruta canónica: `<autor_uid>/<reporte_id>/<evidencia_id>[_sufijo].<ext>`, con sufijos `_redactada`, `_miniatura`, `_mapa_<modelo>` para las derivadas. La política de Storage comprueba carpeta y profundidad (cuando se sube, la fila del reporte todavía no existe); `crear_reporte()` cierra la igualdad exigiendo que toda `ruta_storage` cuelgue de `<auth.uid()>/<p_reporte_id>/`; el CHECK `evidencias_ruta_formato` acopla ruta e identidad.
+Ruta canónica: `<autor_uid>/<reporte_id>/<evidencia_id>[_sufijo].<ext>`, con sufijos `_redactada`, `_miniatura`, `_mapa_<modelo>` para las derivadas. La política de Storage comprueba carpeta y profundidad (cuando se sube, la fila del reporte todavía no existe); `crear_reporte()` cierra la igualdad exigiendo que toda `ruta_storage` cuelgue de `<auth.uid()>/<p_reporte_id>/`; el CHECK `evidencias_ruta_formato` acopla ruta e identidad. La lectura del autor sobre derivadas no depende de la ruta: se apoya en la fila de `evidencias`, así que sirve también la ruta con la que escribe el worker.
 
-Sin política UPDATE no hay upsert: una segunda subida al mismo nombre falla en lugar de reemplazar el original. Sin política SELECT, todo acceso al original queda registrado (`evidencia_accedida` + `auditoria_log`) antes de que exista el enlace, y el enlace vive 60 segundos.
+Sin política UPDATE no hay upsert: una segunda subida al mismo nombre falla en lugar de reemplazar el original. Sin política SELECT, todo acceso al original queda registrado (`evidencia_accedida` + `auditoria_log`) antes de que exista el enlace, y el enlace vive 60 segundos. Las derivadas sí tienen SELECT por política, y en el backoffice su acceso queda registrado igual: `registrar_acceso_evidencia()` se llama antes de pedir el binario.
 
 ---
 
 ## 11. Matriz RLS
 
-RLS está habilitada en las 49 tablas. **Celda vacía = denegado**: no existe política, y sin política la RLS deniega. Las columnas son roles de PostgreSQL y de aplicación: `anon` (P), `authenticated` con rol C, V, A (según `perfiles.rol`), `qtpillo_worker` (W) y `qtpillo_api` (I). `S` (postgres, SECURITY DEFINER, pg_cron) no aparece porque no está sujeto a RLS. Notación en las celdas: `S` = SELECT, `I` = INSERT, `U` = UPDATE, `D` = DELETE; un sufijo aclara el alcance.
+RLS está habilitada en las 56 tablas (verificado en el arnés); esta matriz cubre las tablas de este documento y la de las 14 tablas de NeuroCNT está en [neurocnt.md](neurocnt.md). **Celda vacía = denegado**: no existe política, y sin política la RLS deniega. Las columnas son roles de PostgreSQL y de aplicación: `anon` (P), `authenticated` con rol C, V, A (según `perfiles.rol`), `qtpillo_worker` (W), `qtpillo_api` (I) y `qtpillo_simulador` (Sim). `S` (postgres, SECURITY DEFINER, pg_cron) no aparece porque no está sujeto a RLS. Notación en las celdas: `S` = SELECT, `I` = INSERT, `U` = UPDATE, `D` = DELETE; un sufijo aclara el alcance.
 
-| tabla | P (anon) | C (ciudadano) | V (validador) | A (administrador) | W (worker) | I (`qtpillo_api`) |
-|---|---|---|---|---|---|---|
-| `perfiles` | | S propio · U propio (alias) | S todos | S todos · U todos (rol) | | S |
-| `avisos_legales` | S | S | S | S · I · U | S | S |
-| `infracciones` | S | S | S | S · I · U | S | S |
-| `infraccion_literales` | S | S | S | S · I · U | S | S |
-| `parametros_anuales` | S | S | S | S · I · U | S | S |
-| `valores_comparendo` | S | S | S | S · I · U | S | S |
-| `ciudades` | S | S | S | S · I · U | S | S |
-| `reglas_pico_placa` | S | S | S | S · I · U | S | S |
-| `dias_no_habiles` | S | S | S | S · I · U | S | S |
-| `modelos_ia` | S | S | S | S · I · U | S | S |
-| `configuraciones` | | S (no anónimo) | S | S · I · U | S | |
-| `politicas_retencion` | | S (no anónimo) | S | S · I · U | S | |
-| `reportes` | | S propios · I propio por columnas | S | S | S · U solo clasificacion_vigente_id | S |
-| `evidencias` | | S propias · I original propio | S | S | S · I derivadas · U | S |
-| `sellos_tiempo` | | S de sus reportes | S | S | S · I · U | S |
-| `analisis` | | S propios · I reporte_id/version | S | S | S · U solo pipeline_version/origen_dato | S |
-| `analisis_etapas` | | | S | S | S · I · U | S |
-| `clasificaciones` | | S propias desde `en_revision` | S | S | S · I (vlm, motor_reglas) | S |
-| `vehiculos_reporte` | | S propios | S | S | S · I · U | S |
-| `contexto_reporte` | | S propio | S | S | S · I · U | S |
-| `decisiones` | | S de sus reportes | S · I propia | S · I propia | | S |
-| `custodia_eventos` | | S de sus reportes | S | S | S · I | S |
-| `auditoria_log` | | I (no anónimo, `actor_id = uid`) | S con `reporte_id` · I | S todo · I | I | S · I |
-| `claves_firma` | S | S | S | S · I · U | S | S |
-| `dataset_muestras` | | | S | S · I · U · **D** | S · I · U | |
-| `clientes_integracion` | | | | S · I · U | | |
-| `antifraude.senales_catalogo` | S | S | S | S · I · U | S | S |
-| `antifraude.calibraciones` | | | S | S · I · U | | |
-| `antifraude.calibracion_senales` | | | S | S · I · U | | |
-| `antifraude.perfiles_ejecucion` | | S (no anónimo) | S | S · I · U | S | |
-| `antifraude.perfil_modelos` | | S (no anónimo) | S | S · I · U | S | |
-| `antifraude.senales_antifraude` | | | S | S | S · I | S |
-| `antifraude.scores_evidencia` | | | S | S | S · I | S |
-| `antifraude.scores` | | | S | S | S · I | S |
-| `antifraude.evidencia_embeddings` | | | S | S | S · I | |
+| tabla | P (anon) | C (ciudadano) | V (validador) | A (administrador) | W (worker) | I (`qtpillo_api`) | Sim (`qtpillo_simulador`) |
+|---|---|---|---|---|---|---|---|
+| `perfiles` | | S propio · U propio (alias) | S todos | S todos · U todos (rol) | | S | |
+| `avisos_legales` | S | S | S | S · I · U | S | S | S |
+| `infracciones` | S | S | S | S · I · U | S | S | S |
+| `infraccion_literales` | S | S | S | S · I · U | S | S | S |
+| `parametros_anuales` | S | S | S | S · I · U | S | S | S |
+| `valores_comparendo` | S | S | S | S · I · U | S | S | S |
+| `ciudades` | S | S | S | S · I · U | S | S | S |
+| `reglas_pico_placa` | S | S | S | S · I · U | S | S | S |
+| `dias_no_habiles` | S | S | S | S · I · U | S | S | S |
+| `modelos_ia` | S | S | S | S · I · U | S | S | S |
+| `configuraciones` | | | S | S; escribe solo por `publicar_configuracion()` | S | | |
+| `politicas_retencion` | | S (no anónimo) | S | S · I · U | S | | |
+| `reportes` | | S propios · I propio por columnas | S | S | S · U solo `clasificacion_vigente_id` | S | S · U `clasificacion_vigente_id` (en simulación) |
+| `evidencias` | | S propias salvo `mapa_forense` · I original propio | S | S | S · I derivadas · U | S | S · I `redactada`, `miniatura` (en simulación) |
+| `sellos_tiempo` | | S de sus reportes | S | S | S · I · U | S; inserta por `solicitar_sello_expediente()` | |
+| `analisis` | | I v1 por columnas (`analisis_insert_propio`) | S | S | S · U solo `pipeline_version`, `origen_dato` | S | S reservadas · U `pipeline_version` |
+| `analisis_etapas` | | | S | S | S · I · U | S | S · I · U (reservadas en proceso) |
+| `clasificaciones` | | | S | S | S · I (vlm, motor_reglas) | S | S · I (vlm, motor_reglas; reservadas en proceso) |
+| `vehiculos_reporte` | | S propios | S | S | S · I · U | S | |
+| `contexto_reporte` | | S propio | S | S | S · I · U | S | S · I (`simulado`, en simulación) |
+| `decisiones` | | | S; escribe solo por la API | S; escribe solo por la API | | S; inserta solo por `registrar_decision_api()` | |
+| `custodia_eventos` | | S de sus reportes: 7 acciones sin análisis y sus propios accesos | S | S | S · I | S | |
+| `auditoria_log` | | I (no anónimo, `actor_id = uid`) | S con `reporte_id` · I | S todo · I | I | S · I | I (`actor_tipo = 'sistema'`) |
+| `claves_firma` | S | S | S | S; escribe solo por `registrar_clave_firma()` | S | S | S |
+| `dataset_muestras` | | | S | S · I · U · **D** | S · I · U | | |
+| `dataset_versiones` | | | S | S; cambia por funciones | S | | |
+| `dataset_distribucion` | | | S | S | S · I · U | | |
+| `dataset_proveedores_remotos` | | | | sin política ni GRANT (solo `service_role`) | | | |
+| `dataset_transferencias` | | | | sin política ni GRANT (solo `service_role`) | | | |
+| `dataset_retiros` | | | S | S | S · I | | |
+| `clientes_integracion` | | | | S; escribe por RPC | | | |
+| `evaluaciones_corridas` | | | S | S; escribe por RPC | S | S | S (`simulado`) |
+| `evaluacion_resultados` | | | S | S; escribe por RPC | S | S | S (`simulado`) |
+| `antifraude.senales_catalogo` | S | S | S | S · I · U | S | S | S |
+| `antifraude.calibraciones` | | | S | S · I · U | | | |
+| `antifraude.calibracion_senales` | | | S | S · I · U | | | |
+| `antifraude.perfiles_ejecucion` | | | S | S; escribe solo por `crear_borrador_perfil()` y `publicar_perfil()` | S | | |
+| `antifraude.perfil_modelos` | | | S | S; escribe solo por `crear_borrador_perfil()` | S | | |
+| `antifraude.senales_antifraude` | | | S | S | S · I | S | S · I (reservadas en proceso) |
+| `antifraude.scores_evidencia` | | | S | S | S · I | S | S · I (reservadas en proceso) |
+| `antifraude.scores` | | | S | S | S · I | S | S · I (reservadas en proceso) |
+| `antifraude.evidencia_embeddings` | | | S | S | S · I | | |
 
-Nombres de las 189 políticas: `<tabla>_<operacion>_<alcance>` con alcance `publico`, `cuenta`, `propio`, `backoffice`, `validador`, `admin`, `worker`, `api`. Ejemplos: `reportes_select_propio`, `reportes_select_backoffice`, `reportes_select_worker`, `reportes_select_api`, `reportes_insert_propio`, `reportes_update_worker`, `decisiones_insert_validador`, `auditoria_log_select_validador`, `auditoria_log_insert_cuenta`, `auditoria_log_insert_api`, `dataset_muestras_delete_admin`, `senales_antifraude_insert_worker`, `perfiles_ejecucion_select_cuenta`. Las 11 tablas de lectura pública comparten el patrón `<tabla>_select_publico`, `<tabla>_insert_admin`, `<tabla>_update_admin`. Las 14 tablas del expediente comparten `<tabla>_select_api`: el rol de integración es de solo lectura y su única escritura es `auditoria_log_insert_api`; no toca `clientes_integracion` (solo pasa por `autenticar_cliente_integracion()`), ni la configuración sensible, ni los embeddings.
+Nombres de las 225 políticas de `public` y `antifraude` (verificado en el arnés; incluye las de NeuroCNT): `<tabla>_<operacion>_<alcance>` con alcance `publico`, `cuenta`, `propio`, `backoffice`, `validador`, `admin`, `worker`, `api`, `simulador`. Ejemplos: `reportes_select_propio`, `reportes_select_backoffice`, `reportes_select_worker`, `reportes_select_api`, `reportes_insert_propio`, `reportes_update_worker`, `decisiones_select_backoffice`, `auditoria_log_select_validador`, `auditoria_log_insert_cuenta`, `auditoria_log_insert_api`, `dataset_muestras_delete_admin`, `senales_antifraude_insert_worker`, `perfiles_ejecucion_select_backoffice`. Diez de las 11 tablas de lectura pública comparten el patrón `<tabla>_select_publico`, `<tabla>_insert_admin`, `<tabla>_update_admin`; `claves_firma` solo tiene `claves_firma_select_publico` y `claves_firma_select_simulador`, porque se escribe únicamente por `registrar_clave_firma()`, y `configuraciones`, `perfiles_ejecucion` y `perfil_modelos` solo tienen `<tabla>_select_backoffice` y `<tabla>_select_worker` (DA-17); `decisiones` solo tiene `decisiones_select_backoffice` y `decisiones_select_api`, porque se escribe únicamente por `registrar_decision_api()` (DA-22). Las 14 tablas del expediente comparten `<tabla>_select_api`: el rol de integración es de solo lectura y su única escritura es `auditoria_log_insert_api`; no toca `clientes_integracion` (solo pasa por `autenticar_cliente_integracion()`), ni la configuración sensible, ni los embeddings. Las 33 del simulador son 22 sobre el pipeline y las evaluaciones y 11 `<catalogo>_select_simulador`. Dos escrituras del worker usan otro orden de nombre: `dataset_distribucion_worker_write` y `dataset_retiros_worker_insert`.
 
 ### 11.1 Objetos que no son tablas
 
@@ -1806,19 +2136,20 @@ Nombres de las 189 políticas: `<tabla>_<operacion>_<alcance>` con alcance `publ
 | Vistas | `security_invoker`: heredan la RLS. Grants en §5.10 |
 | Funciones | EXECUTE por función en §7.1. `revoke all on all functions … from anon, authenticated` y re-concesión explícita del mínimo; `alter default privileges … revoke all on functions from public` para objetos futuros |
 | Secuencias | `numero_expediente_seq` USAGE solo para `qtpillo_worker` (y el owner); las columnas identity no necesitan USAGE |
-| Esquemas | USAGE sobre `public` y `antifraude` para `anon`, `authenticated`, `qtpillo_worker`, `qtpillo_api` |
-| `qtpillo_api` | GRANT SELECT sobre las 14 tablas del expediente y `auditoria_log`, INSERT sobre `auditoria_log`, SELECT sobre las siete vistas de métricas y `v_trazabilidad`, EXECUTE sobre `app_rol`, `app_es_validador`, `app_es_anonimo`, `verificar_cadena`, `custodia_hash_canonico`, `custodia_payload_valido`, `autenticar_cliente_integracion`, `firmar_evento`, `registrar_acceso_evidencia`, `verificar_expediente` |
+| Esquemas | USAGE sobre `public` y `antifraude` para `anon`, `authenticated`, `qtpillo_worker`, `qtpillo_api`, `qtpillo_simulador` |
+| `qtpillo_api` | GRANT SELECT sobre las 14 tablas del expediente, `auditoria_log`, `evaluaciones_corridas` y `evaluacion_resultados`; INSERT sobre `auditoria_log`; SELECT sobre las siete vistas de métricas y `v_trazabilidad`; EXECUTE sobre `app_rol`, `app_es_validador`, `app_es_anonimo`, `autenticar_cliente_integracion`, `custodia_hash_canonico`, `custodia_payload_valido`, `dataset_calcular_hash`, `dataset_estado_corpus`, `evaluaciones_serie`, `evaluaciones_ultima`, `firmar_evento`, `neurocnt_url_permitida`, `registrar_acceso_evidencia`, `registrar_decision_api`, `solicitar_sello_expediente`, `verificar_cadena`, `verificar_expediente` |
+| `qtpillo_simulador` | SELECT sobre los 11 catálogos del worker, `reportes`, `evidencias`, `analisis`, `analisis_etapas`, `clasificaciones`, `contexto_reporte`, `evaluaciones_corridas`, `evaluacion_resultados` y las tres tablas de resultados de `antifraude`; INSERT sobre `evidencias`, `analisis_etapas`, `clasificaciones`, `contexto_reporte`, `auditoria_log` y las tres de resultados; UPDATE sobre `analisis_etapas`, `analisis (pipeline_version)` y `reportes (clasificacion_vigente_id)`; EXECUTE sobre `tomar_analisis_simulado`, los cuatro envoltorios `*_simulado`, `app_analisis_simulado`, `app_reporte_en_simulacion`, `antifraude.perfil_por_id` y `registrar_evaluacion_corrida`. Sin membresía en otros roles ni políticas de Storage |
 
 ### 11.2 Principios transversales
 
 - **Grants y políticas son dos capas.** Una política permisiva sin GRANT no concede nada, y un GRANT sin política tampoco. El lote de grants empieza con `revoke all` sobre tablas, secuencias y funciones de los dos esquemas y concede el mínimo; la política decide qué filas.
 - **El rol vive en `perfiles`.** `app_rol()` es SECURITY DEFINER para leer `perfiles` sin quedar atrapada en su propia RLS; las políticas la invocan como `(select app_rol())` para que PostgreSQL la evalúe una vez por sentencia (InitPlan). Null = denegación.
-- **`is_anonymous` explícito.** `app_es_anonimo()` distingue la sesión anónima de la cuenta real; `configuraciones`, `politicas_retencion`, `perfiles_ejecucion`, `perfil_modelos`, `perfil_vigente()` y la escritura en `auditoria_log` exigen cuenta real.
+- **`is_anonymous` explícito.** `app_es_anonimo()` distingue la sesión anónima de la cuenta real; `politicas_retencion` y la escritura en `auditoria_log` exigen cuenta real. `configuraciones`, `perfiles_ejecucion`, `perfil_modelos` y `perfil_vigente()` no dependen de `is_anonymous` sino del rol (V, A y W), porque una sesión anónima que vincula un correo deja de ser anónima sin dejar de ser ciudadana.
 - **Sin `force row level security`.** FORCE sometería al owner (`postgres`) a la RLS. Todas las funciones emisoras (`emitir_custodia`, `decisiones_aplicar`, `ejecutar_retencion`, `reconciliar_retencion`, `tomar_analisis`) son SECURITY DEFINER con owner `postgres`: si `postgres` no tuviera `BYPASSRLS`, FORCE rompería la cadena de custodia; si lo tiene (el caso en Supabase), FORCE es decorativo porque `BYPASSRLS` gana. La protección real la dan los triggers `custodia_inmutable`, `abortar_mutacion`, `auditoria_append_only` y `evidencias_write_once`, que se disparan para **todo** rol, incluido el owner y un rol con `BYPASSRLS`, que es precisamente lo que FORCE no consigue.
-- **`qtpillo_worker` y `qtpillo_api` sin `BYPASSRLS`.** Cada acceso de los dos roles de servicio está en la matriz. Verificación: `select rolname, rolbypassrls from pg_roles where rolname in ('postgres', 'qtpillo_worker', 'qtpillo_api')` → `t`, `f`, `f`.
-- **Dos roles de servicio, dos responsabilidades.** `qtpillo_worker` escribe el pipeline y nunca decide; `qtpillo_api` lee el expediente para la integración y solo escribe auditoría. Lo que tiene usuario detrás (ingesta, decisión, consulta del propio reporte) viaja con el JWT del usuario, no con ninguno de los dos.
-- **El administrador no es omnipotente.** No tiene UPDATE sobre `reportes`, ni INSERT/UPDATE en las tablas de resultados, ni acceso a `custodia_eventos` distinto del SELECT. Devolver un reporte es una decisión registrada.
-- **El ciudadano nunca ve el score.** Ni `scores`, ni `scores_evidencia`, ni `senales_antifraude`, ni `evidencia_embeddings`, ni `analisis_etapas`. El desglose señal por señal es el score: darle SELECT por PostgREST anularía la decisión.
+- **`qtpillo_worker`, `qtpillo_api` y `qtpillo_simulador` sin `BYPASSRLS`.** Cada acceso de los tres roles de conexión está en la matriz. Verificación: `select rolname, rolbypassrls from pg_roles where rolname in ('postgres', 'qtpillo_worker', 'qtpillo_api', 'qtpillo_simulador')`: `postgres` con `t` y los tres roles de conexión con `f`.
+- **Tres roles de conexión, tres responsabilidades.** `qtpillo_worker` escribe el pipeline y nunca decide; `qtpillo_api` lee el expediente para la integración, solicita sellos y solo escribe auditoría; `qtpillo_simulador` escribe resultados simulados solo en las corridas reservadas. Lo que tiene usuario detrás (ingesta, decisión, consulta del propio reporte) viaja con el JWT del usuario, no con ninguno de los dos.
+- **El administrador no es omnipotente.** No tiene UPDATE sobre `reportes`, ni INSERT/UPDATE en las tablas de resultados, ni acceso a `custodia_eventos` distinto del SELECT. Devolver un reporte es una decisión registrada. Las operaciones sensibles (clientes de integración, perfiles, configuraciones, claves de firma, evaluaciones y reservas del simulador) pasan por RPC que exigen `app_es_administrador()` y auditan (DA-16, DA-17). Para `configuraciones`, `perfiles_ejecucion`, `perfil_modelos`, `claves_firma` y `clientes_integracion` esa RPC es la única vía: `authenticated` no tiene INSERT, UPDATE ni DELETE sobre ellas ni existe política de escritura, y la negación es de privilegio (`42501`), anterior a la RLS.
+- **El ciudadano nunca ve el score ni el análisis.** Ni `scores`, ni `scores_evidencia`, ni `senales_antifraude`, ni `evidencia_embeddings`, ni `analisis_etapas`, ni `analisis`, `clasificaciones` o `decisiones`: su superficie es `mis_reportes()` (DA-03). El desglose señal por señal es el score: darle SELECT por PostgREST anularía la decisión. Tampoco a través de la cadena: `custodia_eventos_select_propio` limita al autor a `reporte_creado`, `evidencia_recibida`, `analisis_encolado`, `analisis_iniciado`, `analisis_completado`, `estado_cambiado` y `decision_registrada`, más sus propios `evidencia_accedida`; `score_calculado` y `clasificacion_generada` solo los leen V, A, W e I.
 
 ### 11.3 La política `analisis_insert_propio` y por qué
 
@@ -1846,10 +2177,10 @@ Las seis filas de `politicas_retencion`. La tabla tiene una columna `dias` y una
 | clave | tipo de dato | días | desde | acción | qué hace `ejecutar_retencion()` | base legal |
 |---|---|---|---|---|---|---|
 | `evidencia_original` | objeto Storage original | 90 | `decision_final` | `borrar_objeto` | Por cada original sin `purgado_en` ni `purga_request_id` cuyo reporte tenga `decision_final_en` vencido: emite `retencion_solicitada` (con `politica_id`, `politica`, `dias`, `sha256`), lanza `net.http_delete` a `/storage/v1/object/<bucket>/<ruta>` con el `service_role_key` de Vault y guarda `purga_request_id`. `reconciliar_retencion()` cierra el ciclo | Ley 1581/2012 art. 4 lit. g `[DEFAULT]` |
-| `expediente` | reporte + derivados + contexto + placa + motivo | 365 | `decision_final` | `purgar_reporte` | Borra `contexto_reporte`, anula `vehiculos_reporte.placa`, anula `decisiones.motivo` (su hash ya está en la cadena), emite `retencion_datos_anonimizados` (objeto `politica_retencion`, payload `politica`, `dias`, `campos`), anula `descripcion_ciudadano`, redondea `ubicacion` a 3 decimales (~100 m: sigue situando el hecho, deja de señalar un punto), fija `purgado_en` y estado `purgado` (que emite `reporte_purgado`) | Ley 1581/2012 art. 4 lit. g + caducidad del comparendo (Ley 769/2002 art. 161) `[DEFAULT]` |
+| `expediente` | reporte + derivados + contexto + placa + motivo | 365 | `decision_final` | `purgar_reporte` | Borra `contexto_reporte`, anula `vehiculos_reporte.placa`, anula `decisiones.motivo` (su hash ya está en la cadena; es la única mutación que admite `trg_decisiones_append_only`, §5.7), emite `retencion_datos_anonimizados` (objeto `politica_retencion`, payload `politica`, `dias`, `campos`), anula `descripcion_ciudadano`, redondea `ubicacion` a 3 decimales (~100 m: sigue situando el hecho, deja de señalar un punto), fija `purgado_en` y estado `purgado` (que emite `reporte_purgado`) | Ley 1581/2012 art. 4 lit. g + caducidad del comparendo (Ley 769/2002 art. 161) `[DEFAULT]` |
 | `pii_perfil` | alias del perfil | 30 | `ultimo_reporte_cerrado` | `anonimizar` | Para perfiles con alias, sin reportes abiertos y cuyo último `decision_final_en` (o `creado_en`) venció: `alias = null`, `anonimizado_en = now()`. La fila, el rol y la autoría permanecen | Ley 1581/2012 `[DEFAULT]` |
 | `auditoria_ip_ua_anonimizar` | ip / user_agent de `auditoria_log` | 90 | `creado` | `anonimizar` | `ip = null`, `user_agent = null` en filas anteriores al plazo. Es la **única** mutación que `trg_auditoria_append_only` deja pasar sobre la tabla, y solo en el sentido de anular: el resto de columnas y el DELETE abortan | Ley 1581/2012 `[DEFAULT]` |
-| `auditoria_ip_ua_borrar` | filas de `auditoria_log` | 365 | `creado` | `borrar_filas` | `delete` de filas anteriores al plazo (único DELETE sobre la tabla; `auditoria_append_only()` lo permite solo cuando quien ejecuta es el `owner`) | Ley 1581/2012 `[DEFAULT]` |
+| `auditoria_ip_ua_borrar` | filas de `auditoria_log` | 365 | `creado` | `borrar_filas` | `delete` de filas anteriores al plazo (único DELETE sobre la tabla; ningún rol de aplicación tiene grant DELETE) | Ley 1581/2012 `[DEFAULT]` |
 | `reporte_descartado` | reportes en estado `descartado` | 30 | `estado_cambiado` | `purgar_reporte` | Misma purga que `expediente` (con su `retencion_datos_anonimizados`), anclada en `estado_cambiado_en` | principio de minimización, L07 `[DEFAULT]` |
 
 Las ramas `pii_perfil`, `auditoria_ip_ua_anonimizar` y `auditoria_ip_ua_borrar` no dejan evento de custodia: la cadena es por reporte y esas acciones no pertenecen a ninguno.
@@ -1875,7 +2206,7 @@ Los cuatro corren como `postgres`; ningún rol de aplicación tiene EXECUTE sobr
 
 ## 13. Catálogos sembrados
 
-Las migraciones de datos (19 a 24) son idempotentes (`insert … on conflict do update`, o `do nothing` donde la fila es inmutable) con claves naturales explícitas. Regla de los seeds normativos: toda fila lleva fuente y estado de verificación; `verificado = true` solo tras cotejar el texto **oficial** (no prensa, no roadmap). `supabase/seed.sql` es solo demo local.
+Las migraciones de datos (19 a 24, y la siembra del lote 37) son idempotentes (`insert … on conflict do update`, o `do nothing` donde la fila es inmutable) con claves naturales explícitas. Regla de los seeds normativos: toda fila lleva fuente y estado de verificación; `verificado = true` solo tras cotejar el texto **oficial** (no prensa, no roadmap). `supabase/seed.sql` es solo demo local.
 
 | migración | tabla | filas | contenido | marcadores |
 |---|---|---|---|---|
@@ -1892,8 +2223,9 @@ Las migraciones de datos (19 a 24) son idempotentes (`insert … on conflict do 
 | 23 | `modelos_ia` | 11 | `vlm-claude-haiku-4-5` (prompt v1), `redaccion-egoblur-gen2`, `ocr-fast-alpr`, `detector-ia-siglip-dinov2`, `recaptura-fft-gb`, `splicing-trufor`, `splicing-catnet`, `embedding-dinov2-base` (768), `hash-phash-imagehash`, `deteccion-objetos`, `motor-reglas-pico-placa` | `version` y `licencia` con marcadores `[…-A-FIJAR-EN-APPLY]` / `[LICENCIA-…-A-CONFIRMAR]` en 7 filas |
 | 23 | `configuraciones` | 5 | Versión 1 de `umbrales_score` (40/70), `pesos_senales` (dos niveles, familias suman 1,00), `umbrales_senales` (normalización, umbral y veto por señal; topes 39 para bloqueantes, 69 para degradantes; `calibracion_id` null), `limites_captura` (1,5 MB, 2048 px, 3 fotos, 4 MIME), `pipeline` (16 etapas, `near_dup_umbral` 0,92, `phash_hamming_max` 6, compuerta de splicing, `minimo_senales` 6, `familias_obligatorias`) | `[DEFAULT]` en la descripción; `on conflict do nothing` (versión inmutable) |
 | 24 | `antifraude.perfiles_ejecucion` + `perfil_modelos` | 1 + 12 | `perfil-2026-09-v1`: las cuatro configuraciones versión 1, sin calibración, regla `minimo_con_consenso` (divergencia 25, confianza mínima de veto 0,80), aprobado por `migracion`; 12 asignaciones de modelo por etapa (dos para `splicing`, dos para `duplicados`). Se crea en `borrador`, se asignan los modelos y solo entonces pasa a `vigente` en la misma transacción | Si el perfil ya existe no se toca (inmutable) |
+| 37 | `configuraciones` | 3 | Versión 1 de `limites_ingesta` (60 minutos, 10 por autor, 20 por huella), `mapa_calor` (`k_minimo` 5) y `metas_reto` (integridad 100 %) | `insert … where not exists` por clave y versión; los límites de ingesta son valores iniciales sin datos de uso |
 
-Sin seed: `claves_firma` (la pareja Ed25519 se genera en el despliegue y solo la pública se inserta por SQL operativo), `clientes_integracion`, `calibraciones`. Las contraseñas de `qtpillo_worker` y `qtpillo_api` en la migración son marcadores que se rotan en el despliegue y se guardan en el gestor del equipo.
+Sin seed: `claves_firma` (la pareja Ed25519 se genera en el despliegue y solo la pública se registra, con `registrar_clave_firma()` o SQL operativo), `clientes_integracion`, `calibraciones`, `evaluaciones_corridas`. Las migraciones dejan sin contraseña a `qtpillo_worker`, `qtpillo_api` y `qtpillo_simulador`; las contraseñas se provisionan después de aplicarlas y se guardan en el gestor del equipo.
 
 ---
 
@@ -1904,30 +2236,30 @@ Sin seed: `claves_firma` (la pareja Ed25519 se genera en el despliegue y solo la
 | aspecto | contrato |
 |---|---|
 | identidad | JWT de Supabase Auth (cuenta o sesión anónima) → `authenticated`, rol C |
-| lee | `limites_captura()` (P o C); `avisos_legales` vigente (`sha256`, `contenido_md`); `v_mis_reportes`; catálogos públicos; `verificar_expediente(numero)` para el QR |
-| escribe | Storage `evidencias-originales/<uid>/<reporte_id>/<evidencia_id>.<ext>` con su JWT; luego la API llama a `crear_reporte()` con ese JWT reenviado. Puede cambiar su `alias` en `perfiles` |
-| prohibido | `service_role`; leer el score, las señales, los embeddings o las etapas; insertar directamente en tablas; ver `configuraciones` si la sesión es anónima |
-| retroalimentación | `estado` del reporte por `v_mis_reportes` o Realtime sobre `reportes` (solo filas propias) |
+| lee | `limites_captura()` (P o C); `avisos_legales` vigente (`sha256`, `contenido_md`); `v_mis_reportes`; `custodia_eventos` del reporte propio (`reporte_creado`, `evidencia_recibida`, `analisis_encolado`, `analisis_iniciado`, `analisis_completado`, `estado_cambiado` y `decision_registrada`, más sus propios `evidencia_accedida`) la redactada y la miniatura de sus reportes (fila de `evidencias` y objeto en `evidencias-derivadas`; nunca el mapa forense); catálogos públicos (`infracciones`, `infraccion_literales`, `parametros_anuales`, `valores_comparendo`, `ciudades`, `reglas_pico_placa`, `dias_no_habiles`); `verificar_expediente(numero)` para el QR |
+| escribe | Storage `evidencias-originales/<uid>/<reporte_id>/<evidencia_id>.<ext>` con su JWT; luego `crear_reporte()` con ese mismo JWT, directamente por PostgREST (adaptador `rpc`, con `sha256_servidor = hash_cliente`) o a través de la API, que recalcula el SHA-256 (adaptador `api`). Puede cambiar su `alias` en `perfiles`. La base rechaza con `limite_ingesta` (`P0001`) el reporte que supera el límite por autor o por huella de la ventana vigente (DA-08) |
+| prohibido | `service_role`; leer el score, las señales, los embeddings, las etapas, `analisis`, `clasificaciones` o `decisiones` (su superficie es `v_mis_reportes`); insertar en tablas fuera de `crear_reporte()`; leer `configuraciones`, `perfiles_ejecucion` o `perfil_vigente()`, con cuenta o en sesión anónima |
+| retroalimentación | `estado` del reporte por `v_mis_reportes` o Realtime sobre `reportes` (solo filas propias; requiere `public.reportes` en `supabase_realtime`, lote 34); sin canal suscrito, sondeo periódico de `v_mis_reportes` |
 
 ### 14.2 API (`services/api`)
 
 | aspecto | contrato |
 |---|---|
 | identidad con usuario | JWT del usuario reenviado (anon key + JWT) para todo lo que tiene una persona detrás: ingesta, decisiones, consulta del propio reporte; `service_role` **solo** para firmar URLs tras `registrar_acceso_evidencia()` |
-| identidad de servicio | rol `qtpillo_api` (I) para lo que no tiene usuario: `autenticar_cliente_integracion(key)`, `firmar_evento(id, clave, firma)`, `verificar_cadena(reporte_id)`, `verificar_expediente(numero)`, `registrar_acceso_evidencia()` con actor `integracion`, lectura del expediente para el espejo REST de integración, `auditoria_log` |
-| funciones | `crear_reporte(…)` (recalcula el SHA-256 del objeto ya subido y lo pasa como `sha256_servidor`), `registrar_acceso_evidencia(evidencia_id, motivo)` → firma URL con el TTL devuelto, `verificar_expediente(numero)`, `verificar_cadena(reporte_id)`, `limites_captura()`, `firmar_evento(…)`, `autenticar_cliente_integracion(key)` |
-| escribe | `decisiones` con el JWT del validador (`via = 'api'` o `'backoffice'`); `auditoria_log` con `actor_id = auth.uid()` (JWT) o `actor_tipo = 'integracion'` (`qtpillo_api`) |
-| prohibido | subir o borrar originales con `service_role`; `UPDATE reportes.estado`; comparar api keys fuera de `autenticar_cliente_integracion()`; exponer el payload de custodia al público; escribir el expediente o decidir como `qtpillo_api` |
+| identidad de servicio | rol `qtpillo_api` (I) para lo que no tiene usuario: `autenticar_cliente_integracion(key)`, `firmar_evento(id, clave, firma)`, `verificar_cadena(reporte_id)`, `verificar_expediente(numero)`, `registrar_acceso_evidencia()` con actor `integracion` (solo derivadas), `solicitar_sello_expediente()`, `evaluaciones_serie()` y `evaluaciones_ultima()`, lectura del expediente para el espejo REST de integración, `auditoria_log`; y, con los claims verificados del JWT del validador fijados en la transacción, `registrar_decision_api(reporte_id, solicitud)` (DA-36) |
+| funciones | `crear_reporte(…)` (recalcula el SHA-256 del objeto ya subido y lo pasa como `sha256_servidor`), `registrar_acceso_evidencia(evidencia_id, motivo)` → firma URL con el TTL devuelto, `registrar_decision_api(reporte_id, solicitud)` → firma el hash del evento devuelto y solicita el sello, `verificar_expediente(numero)`, `verificar_cadena(reporte_id)`, `limites_captura()`, `firmar_evento(…)`, `autenticar_cliente_integracion(key)`. Traduce el rechazo `limite_ingesta` a HTTP 429 `problema.v1` con `code` `limite_ingesta`; los rechazos de `registrar_decision_api()` por su prefijo (`decision_sin_identidad` 401, `decision_no_autorizada` y `decision_autoevaluacion` 403, `reporte_no_encontrado` 404, `decision_estado_invalido` y `score_desactualizado` 409, `decision_solicitud_invalida` 422) y los CHECK `23514` a 422 `contrato_invalido` |
+| escribe | `decisiones` solo por `registrar_decision_api()` como `qtpillo_api` con los claims verificados del validador (`via = 'api'`, `validador_id = auth.uid()`), que es el único camino de escritura de la tabla (DA-22); `auditoria_log` con `actor_id = auth.uid()` (JWT) o `actor_tipo = 'integracion'` (`qtpillo_api`) |
+| prohibido | subir o borrar originales con `service_role`; `UPDATE reportes.estado`; INSERT directo en `decisiones`; conectar a la base con el token del usuario; comparar api keys fuera de `autenticar_cliente_integracion()`; exponer el payload de custodia al público; escribir el expediente o decidir como `qtpillo_api` sin los claims verificados de una persona |
 
 ### 14.3 Worker (`services/worker`)
 
 | aspecto | contrato |
 |---|---|
 | identidad | rol `qtpillo_worker` (LOGIN, sin `BYPASSRLS`) por la cadena de conexión; `service_role` solo para leer originales y escribir derivadas en Storage |
-| cola | `tomar_analisis(worker_id)` → `{analisis_id, reporte_id, version, intento, perfil_ejecucion_id}`; `latir_analisis(id)`; `reintentar_analisis(id, codigo, mensaje)`; `marcar_analisis_incompleto(id, codigo, mensaje)`; `cancelar_analisis(id)` |
+| cola | `tomar_analisis(worker_id)` → `{analisis_id, reporte_id, version, intento, perfil_ejecucion_id}`; `latir_analisis(id)`; `reintentar_analisis(id, codigo, mensaje)`; `marcar_analisis_incompleto(id, codigo, mensaje)`; `cancelar_analisis(id)`; `completar_analisis(id)`; `marcar_reporte_duplicado(id, original)`. `tomar_analisis()` no entrega corridas reservadas para el simulador |
 | configuración | `antifraude.perfil_por_id(perfil_ejecucion_id)` (lectura por corrida); `config_vigente('limites_captura')` si necesita el límite |
 | lee | §9.1 |
-| escribe | §9.2, en ese orden; además `sellos_tiempo` (INSERT y UPDATE a `confirmado`), `dataset_muestras` (INSERT/UPDATE para enlazar muestras con reportes), `auditoria_log` (INSERT), `evidencia_verificada` y otros eventos vía `emitir_custodia()`, `firmar_evento()` |
+| escribe | §9.2, en ese orden; además `sellos_tiempo` (INSERT y UPDATE a `confirmado`), `dataset_muestras` (INSERT/UPDATE para enlazar muestras con reportes), `auditoria_log` (INSERT), `evidencia_verificada` y otros eventos vía `emitir_custodia()`, `firmar_evento()`; métricas con `registrar_evaluacion_corrida(jsonb)` (vía `worker`) |
 | prohibido | §9.8 |
 | telemetría obligatoria | `analisis.origen_dato = 'real'` cuando la corrida usó fuentes y modelos reales (el default es `simulado` y las métricas filtran a `real`); `contexto_reporte.origen_dato`; `pipeline_version`; `worker_id` |
 
@@ -1936,9 +2268,9 @@ Sin seed: `claves_firma` (la pareja Ed25519 se genera en el despliegue y solo la
 | aspecto | contrato |
 |---|---|
 | identidad | JWT con rol V o A |
-| lee | todo `public` menos `clientes_integracion` (solo A) y el log administrativo (V solo con `reporte_id`); todo `antifraude` (V y A leen scores, señales, calibraciones, perfiles); `v_trazabilidad`, vistas de métricas, `v_calibracion_vigente`; `registrar_acceso_evidencia()` para ver originales y derivadas |
-| escribe | `decisiones` (INSERT con `validador_id = auth.uid()`; `score_id` obligatorio salvo devolver; `codigo_confirmado` al aprobar; `categoria_motivo` al rechazar o devolver; `reporte_duplicado_de` al marcar duplicado); A además: catálogos, `configuraciones` (INSERT de versiones, UPDATE de `vigente_hasta`), `politicas_retencion`, `perfiles_ejecucion` y `perfil_modelos` (crear borrador, poner vigente, retirar), `calibraciones`, `calibracion_senales`, `dataset_muestras` (incluido DELETE), `clientes_integracion`, `claves_firma`, `perfiles.rol` |
-| prohibido | `UPDATE reportes.estado` (devolver es una decisión); leer originales sin pasar por `registrar_acceso_evidencia()`; decidir sobre un reporte propio; editar un perfil vigente (retirar y crear otro); editar una versión de configuración |
+| lee | todo `public` menos `clientes_integracion` (solo A) y el log administrativo (V solo con `reporte_id`); todo `antifraude` (V y A leen scores, señales, calibraciones, perfiles); `configuraciones` y `perfil_vigente()`; `v_trazabilidad`, vistas de métricas, `v_calibracion_vigente`; `evaluaciones_serie()` y `evaluaciones_ultima()` con origen y partición explícitos (lo simulado se etiqueta y nunca se agrega con lo real, DA-12); `mapa_calor_reportes()` y `serie_reportes()`. Evidencias: el backoffice registra cada acceso a una evidencia —original o derivada— con `registrar_acceso_evidencia()` antes de obtener el binario; las derivadas se descargan después con el JWT (política `derivadas_select_validador`) y los originales solo con URL firmada de la API (el original, solo A con motivo codificado) |
+| escribe | `decisiones` solo a través de `POST /v1/reportes/{id}/decisiones` de la API, que la registra con `registrar_decision_api()`, la firma y solicita su sello (`decision_solicitud.v1`: `score_id` vigente o ausente, obligatorio en la fila salvo al devolver; `codigo_confirmado` al aprobar; `categoria_motivo` al rechazar o devolver; `reporte_duplicado_de`, distinto del propio reporte, al marcar duplicado; `clasificacion_ia_id`, si viene, del mismo reporte); `authenticated` no tiene INSERT sobre `decisiones` ni política de INSERT (DA-22, DA-36, lote 50); A además, por RPC auditadas (§7.2, DA-17): `publicar_configuracion()`, `antifraude.crear_borrador_perfil()` y `antifraude.publicar_perfil()`, `crear_cliente_integracion()`, `rotar_cliente_integracion()` y `cambiar_activo_cliente_integracion()` (única vía para clientes de integración), `registrar_clave_firma()`, `registrar_evaluacion_corrida()` con el archivo validado en el navegador, `retirar_evaluacion_corrida()` y `reservar_analisis_simulacion()`; y por política: catálogos, `politicas_retencion`, `calibraciones`, `calibracion_senales`, `dataset_muestras` (incluido DELETE) y `perfiles.rol`; `configuraciones`, `perfiles_ejecucion`, `perfil_modelos` y `claves_firma` solo por esas RPC, sin INSERT, UPDATE ni DELETE para `authenticated` (lote 49) |
+| prohibido | `UPDATE reportes.estado` (devolver es una decisión); insertar en `decisiones` por PostgREST; escribir `clientes_integracion`, `configuraciones`, `perfiles_ejecucion`, `perfil_modelos`, `claves_firma` o `dataset_versiones` directamente; obtener una evidencia, original o derivada, sin registrar antes el acceso con `registrar_acceso_evidencia()`; decidir sobre un reporte propio; editar un perfil vigente (retirar y crear otro); editar una versión de configuración |
 | score card | `antifraude.scores.score_card` (`score_card.v3`) es el snapshot para pintar; `senales_antifraude` y `scores_evidencia` son la fuente auditable; overlays desde `evidencias.detecciones` y `vehiculos_reporte.bbox` |
 
 ### 14.5 Servidor MCP (`services/mcp`)
@@ -1947,7 +2279,7 @@ Sin seed: `claves_firma` (la pareja Ed25519 se genera en el despliegue y solo la
 |---|---|
 | identidad | rol `qtpillo_api` (I) como conexión del servicio; api key del cliente → `autenticar_cliente_integracion(key)` → `{id, nombre, scopes}`; JWT de un validador humano para `aprobar`/`rechazar` |
 | herramientas y scopes | Cada herramienta exige el scope que declara, y la base solo admite los cinco del CHECK `clientes_scopes`: `consultar_expediente` y `listar_reportes` → `expedientes:leer`; `aprobar` y `rechazar` → `expedientes:decidir` **más** el JWT del validador humano; `verificar_integridad` → `integridad:verificar`; `estadisticas` → `estadisticas:leer`. `datos_personales:leer` es adicional y nunca se concede por defecto: sin él, toda respuesta lleva la placa enmascarada y omite el autor |
-| escribe | `auditoria_log` una fila por llamada con `cliente_integracion_id`, `actor_tipo = 'integracion'` (política `auditoria_log_insert_api`); `decisiones` con `via = 'mcp'` y `cliente_integracion_id` obligatorio, siempre con el JWT del validador |
+| escribe | `auditoria_log` una fila por llamada con `cliente_integracion_id`, `actor_tipo = 'integracion'` (política `auditoria_log_insert_api`); `decisiones` con `via = 'mcp'` y `cliente_integracion_id` obligatorio, siempre con el JWT del validador; como ninguna sesión inserta en la tabla, ese canal necesita su propia función de la base (§17) |
 | lee | como `qtpillo_api`: las 14 tablas del expediente (`reportes`, `evidencias`, `clasificaciones`, `decisiones`, `custodia_eventos`, `antifraude.scores`, …) para `consultar_expediente` y `listar_reportes`; `verificar_expediente()`/`verificar_cadena()` para `verificar_integridad`; `v_metricas_*`, `v_cobertura_metricas`, `v_integridad_cadena` para `estadisticas`. Las políticas `_select_api` dejan ver la fila completa; la minimización hacia el cliente (placa enmascarada, sin autor salvo `datos_personales:leer`) la aplica `packages/dominio` según los scopes devueltos por `autenticar_cliente_integracion()` |
 | prohibido | decidir sin validador humano; devolver datos personales sin `datos_personales:leer`; ejecutar una herramienta sin su scope; leer `api_key_hash`; escribir el expediente |
 
@@ -1955,9 +2287,9 @@ Sin seed: `claves_firma` (la pareja Ed25519 se genera en el despliegue y solo la
 
 Corre como `postgres`. Los cuatro jobs de §12.2. Secretos por nombre desde Vault (`supabase_url`, `service_role_key`) a través de `vault_secreto()`, que nadie más puede ejecutar. Ninguna migración contiene un secreto.
 
-### 14.7 Esquemas JSON de `packages/contracts` y qué columna los respalda
+### 14.7 Esquemas JSON de `packages/contracts` con columna o frontera
 
-Los 18 esquemas (draft 2020-12). Los CHECK canónicos se generan desde JSON Schema mediante `packages/contracts/check_contracts.py`; todas las referencias se resuelven al generar. El gate compara el resultado con el SQL versionado y pgTAP compara el catálogo aplicado.
+`packages/contracts/schemas/` contiene 37 esquemas (draft 2020-12). La tabla lista los 30 que respaldan una columna de la base o una frontera entre módulos; tras ella se nombran los 7 restantes. Los CHECK canónicos se generan desde JSON Schema mediante `packages/contracts/check_contracts.py`, y los del backoffice mediante `packages/contracts/backoffice_contracts.py` (lote 44); todas las referencias se resuelven al generar. Los dos esquemas con tuplas de longitud fija, `detecciones.v1` y `neurocnt_hechos_visuales.v1`, llevan el literal que aplica `pg_jsonschema` y lo genera `packages/contracts/pg_jsonschema_contracts.py` (lote 46, DA-37). El gate compara el resultado con el SQL versionado y pgTAP compara el catálogo aplicado.
 
 | esquema | columna o frontera | validado por |
 |---|---|---|
@@ -1967,18 +2299,32 @@ Los 18 esquemas (draft 2020-12). Los CHECK canónicos se generan desde JSON Sche
 | `umbrales_score.v1` | `configuraciones.valor` (clave `umbrales_score`) | leído por `scores_evidencia_coherente` y `scores_coherente` |
 | `agregacion_multiimagen.v1` | `antifraude.perfiles_ejecucion.regla_agregacion` | CHECK `perfiles_regla_esquema` |
 | `limites_captura.v1` | `configuraciones.valor` (clave `limites_captura`) | consumido por `limites_captura()` |
+| `limites_ingesta.v1` | `configuraciones.valor` (clave `limites_ingesta`) | CHECK `config_limites_ingesta_esquema` (lote 44); consumido por `trg_reportes_zz_limite_ingesta` |
+| `mapa_calor.v1` | `configuraciones.valor` (clave `mapa_calor`) | CHECK `config_mapa_calor_esquema` (lote 44); consumido por `mapa_calor_reportes()` |
+| `metas_reto.v1` | `configuraciones.valor` (clave `metas_reto`) | CHECK `config_metas_reto_esquema` (lote 44); unicidad de la combinación en `publicar_configuracion()` |
+| `evaluacion_corrida.v1` | `evaluaciones_corridas.payload`; argumento de `registrar_evaluacion_corrida()` | CHECK `evaluaciones_corridas_payload_esquema` (lote 44) y coherencia aritmética en la función |
 | `senal_condicion.v1` | `antifraude.senales_catalogo.condicion`; cada entrada de `pipeline.compuertas` | CHECK `senales_catalogo_condicion_esquema` |
 | `senal_detalle.v1` | `antifraude.senales_antifraude.detalle` | CHECK `senales_detalle_esquema` (≤ 4 KB) |
 | `score_card.v3` | `antifraude.scores.score_card` | CHECK `scores_card_esquema` (contrato completo, generado desde JSON Schema) |
 | `resultado_antifraude.v1` | frontera PixelGuard → worker | Pydantic en ambos lados; no lo valida Postgres. De él salen `senales_antifraude`, `scores_evidencia`, `scores`, `analisis_etapas`, `evidencia_embeddings` y las derivadas |
 | `calibracion_curva.v1` | `antifraude.calibracion_senales.curva` | CHECK `calibracion_curva_esquema` |
 | `modelo_parametros.v1` | `modelos_ia.parametros` | sin CHECK en la base (lo valida el paquete) |
-| `detecciones.v1` | `evidencias.detecciones` | CHECK `evidencias_detecciones_esquema` |
+| `detecciones.v1` | `evidencias.detecciones`; overlays del backoffice | CHECK `evidencias_detecciones_esquema` (literal vigente en el lote 46): `bbox = [x, y, ancho, alto]` desde la esquina superior izquierda, normalizado en [0, 1] (DA-33), como `items` de un solo esquema con `minItems`/`maxItems` 4 (DA-37) |
 | `exif_saneado.v1` | `evidencias.exif_saneado` | CHECK `evidencias_exif_esquema` |
 | `vlm_salida.v1` | `clasificaciones.respuesta_cruda` (fuente `vlm`) | CHECK `clasificaciones_vlm_esquema` |
 | `motor_reglas.v1` | `clasificaciones.detalle` (fuente `motor_reglas`) | CHECK `clasificaciones_motor_esquema` |
 | `runt_snapshot.v1` | `vehiculos_reporte.runt_snapshot` | CHECK `vehiculos_runt_esquema` |
 | `custodia_payload.v1` | `custodia_eventos.payload` | `custodia_payload_valido()` (la validación real; el esquema es el documento legible) |
+| `ingesta_reporte.v1` | frontera PWA → `crear_reporte()`/API | validado por Pydantic/TS en los bordes; sin CHECK |
+| `neurocnt_solicitud_visual.v1` | `extracciones_visuales.entrada_canonica` | CHECK generado (lote 29) |
+| `neurocnt_hechos_visuales.v1` | `extracciones_visuales.respuesta_canonica` | CHECK `neurocnt_visual_salida_esquema` (literal vigente en el lote 46, con `bbox` como `items` de un solo esquema y `minItems`/`maxItems` 4) más el CHECK posicional `neurocnt_visual_salida_bbox_positiva` (ancho y alto mayores que cero, DA-37) |
+| `neurocnt_solicitud_consulta_normativa.v1` | `consultas_normativas.entrada_canonica` | CHECK generado (lote 29) |
+| `neurocnt_solicitud_evaluacion_normativa.v1` | `evaluaciones_normativas.entrada_canonica` | CHECK generado (lote 29) |
+| `neurocnt_resultado_normativo.v1` | `evaluaciones_normativas.respuesta_canonica` | CHECK generado (lote 29) |
+| `neurocnt_completado.v1` | `neurocnt_ejecuciones.resultado_canonico` y su fragmento `capacidades_omitidas` | dos CHECK generados (lote 29) |
+| `regiones_redactadas.v1` | `evidencias.regiones_redactadas` de las derivadas de NeuralMask; overlays del cliente | `json_matches_schema` en el lote 0099 |
+
+Sin columna vinculada en la base: `dataset_version.v1`, `benchmark_reporte.v1` y `proveedor_remoto_autorizacion.v1`, contratos del dataset privado a los que se alinea `packages/pixelguard/src/qtpillo_pixelguard/dataset.py`; y `neurocnt_trabajo.v1`, `neurocnt_caso_clasificacion.v1`, `neurocnt_error.v1` y `neurocnt_resultado_consulta_normativa.v1`, sin CHECK ni columna.
 
 Otros JSONB con CHECK inline sin archivo propio: `clasificaciones.guardrails` (cuatro booleanos), `vehiculos_reporte.bbox`, `analisis_etapas.senales_omitidas`, `scores_evidencia.vetos_aplicados` y `senales_omitidas`, `scores.vetos_aplicados`, `senales_omitidas` y `agregacion`.
 
@@ -1986,11 +2332,21 @@ Otros JSONB con CHECK inline sin archivo propio: `clasificaciones.guardrails` (c
 
 Los nombres de columna de las diez vistas (§5.10) los consumen el informe del entregable y la herramienta MCP `estadisticas`. Cambiarlos es un cambio de contrato, no una refactorización. En particular: `v_metricas_fraude(categoria, vp, fp, fn, vn, precision, recall, f1)`, `v_metricas_clasificacion(codigo_esperado, muestras, aciertos, accuracy)`, `v_metricas_ocr(muestras, aciertos, exactitud)`, `v_latencias_etapas(etapa, ejecuciones, p50_ms, p95_ms, total_p50_ms, total_p95_ms)`, `v_integridad_cadena(reporte_id, integra, eventos, primera_ruptura, pct_integros)`, `v_metricas_guardrails(muestras, detectadas, tasa_deteccion, clasificaciones_desviadas, tasa_desviacion, texto_en_imagen)`, `v_cobertura_metricas(corridas_totales, corridas_reales, corridas_simuladas, pct_real, contextos_simulados)`.
 
+### 14.9 Simulador (`services/simulador`)
+
+| aspecto | contrato |
+|---|---|
+| identidad | rol `qtpillo_simulador` (LOGIN, sin `BYPASSRLS`) con su propia credencial, nunca la de `qtpillo_worker`; `service_role` solo contra la API de Storage para las derivadas sintéticas (DA-35) |
+| cola | `tomar_analisis_simulado(simulador_id)`, `latir_analisis_simulado`, `completar_analisis_simulado`, `reintentar_analisis_simulado` y `marcar_analisis_incompleto_simulado`, sobre corridas que A reservó con `reservar_analisis_simulacion()` (§8.1) |
+| configuración | `antifraude.perfil_por_id(perfil_ejecucion_id)` |
+| escribe | los resultados de §9.2 en sus corridas reservadas en proceso, por las mismas tablas y triggers que el worker; `registrar_evaluacion_corrida()` solo con `origen_dato = 'simulado'`; `auditoria_log` con `actor_tipo = 'sistema'` |
+| prohibido | tomar o escribir corridas del worker; `decisiones`, `sellos_tiempo`, `clientes_integracion`, `configuraciones`, la cadena de custodia y los originales; usar `service_role` en consultas SQL |
+
 ---
 
 ## 15. Migraciones y pruebas
 
-### 15.1 Las 31 migraciones
+### 15.1 Las 51 migraciones
 
 Archivos en `supabase/migrations/`, ordenados por su timestamp. Cada uno lleva cabecera con fuente, dependencias e idempotencia, y se puede aplicar tres veces sin error.
 
@@ -2028,11 +2384,12 @@ Reglas:
 3. **Idempotencia.** `create … if not exists`, `create or replace`, `drop policy/trigger if exists` antes de crear, `on conflict`, `cron.unschedule` antes de `cron.schedule`, bloques `do` que comprueban el catálogo. `supabase db reset` aplicado tres veces debe dar el mismo resultado.
 4. **Referencias adelantadas solo en PL/pgSQL.** Los triggers de los lotes 06, 08 y 09 invocan `emitir_custodia()` (lote 10) porque PL/pgSQL resuelve las referencias en ejecución; una función `language sql` las resuelve al crearse y no puede hacerlo.
 5. **El orden de los datos importa.** 22 va antes que 23 porque los triggers de `configuraciones` exigen que las señales existan; dentro de 23, `umbrales_score` va antes que `umbrales_senales` porque el trigger de vetos compara contra `umbral_bajo` vigente.
-6. **Sin secretos.** `grep -RIl "service_role\|eyJ" supabase/migrations` no devuelve nada; Vault se referencia por nombre.
+6. **Sin secretos.** `grep -RIl "eyJ" supabase/migrations` no devuelve nada; `service_role` aparece solo como nombre de rol en `grant` y `revoke` y como nombre del secreto de Vault, que se referencia por nombre.
 7. **Remoto.** `db push` lo hace una sola persona; MCP `apply_migration` siempre espejado en un archivo local y verificado con `migration list`; nunca SQL Editor ni `execute_sql` con DDL/DML sobre el remoto.
 
 | lote | archivo | responsabilidad | depende de |
 |---|---|---|---|
+| 0099 | `20260909000099_neuralmask_contrato_persistencia.sql` | `registrar_acceso_evidencia` ramificada por tipo (su definición vigente es la del lote 36), guardas y unicidad de derivadas NeuralMask (`derivada_de`, `modelo_id`, `regiones`; `neuralmask_derivada_valida()`), conciliación Storage↔fila y defaults de retención; se aplica entre 24 y 25 por su timestamp | 01-24 |
 | 25 | `25_integridad_permisos.sql` | Grants por columna, perfiles históricos, RPC de cierre y duplicado, referencias compuestas y motivos de acceso cerrados; contraseñas de servicio sin valor por defecto | 01-24 |
 | 26 | `26_contratos.sql` | CHECK completos generados desde 18 JSON Schema; 21 vinculaciones entre contratos y columnas/fragmentos | 25 |
 | 27 | `27_neurocnt_tipos.sql` | Tipos de ejecución, extracción, consulta, evaluación, hechos y fuente NeuroCNT | 26 |
@@ -2040,49 +2397,87 @@ Reglas:
 | 29 | `29_neurocnt_contratos.sql` | 7 CHECK generados desde contratos NeuroCNT; se conservan contratos anteriores | 28 |
 | 30 | `30_neurocnt_retencion.sql` | Anonimización al purgar expediente conservando hashes y pertenencia | 29 |
 | 31 | `31_acl_funciones_supabase.sql` | EXECUTE explícito para RPC permitidos; cierre de ACL heredadas y DEFAULT global/por esquema en Supabase alojado | 30 |
+| 32 | `32_perfil_e2e_integridad.sql` | Configuración `pipeline` versión 2 (piso mínimo para la ruta integridad-only) y perfil `perfil-2026-09-v2` con los 12 modelos heredados, creado en borrador y dejado `retirado` (contrato E2E no productivo, fuera de la cola); no toca perfiles previos | 23, 24 |
+| 33 | `33_dataset_gobierno.sql` | `estado_version`, `dataset_versiones` y gobierno del dataset privado con hash reproducible y las 6 categorías obligatorias | 02, 03, 12, 13, 15 |
+| 34 | `34_realtime_reportes.sql` | `public.reportes` en la publicación `supabase_realtime` (INSERT/UPDATE con la RLS de la tabla aplicada al suscriptor); identidad de réplica por PK; crea la publicación solo si no existe | 06, 13, 14 |
+| 35 | `35_seguridad_autor_dataset_perfiles.sql` | El autor lee de su cadena solo las siete acciones sin análisis y sus propios accesos; `configuraciones`, perfiles y `perfil_vigente()` solo para V, A y W; RLS habilitada y lectura restringida en las cinco tablas `dataset_*` y EXECUTE de sus funciones fuera de `anon`/`authenticated`; `antifraude.publicar_perfil()` atómica; `verificar_expediente()` con la fecha de decisión en `America/Bogota` | 07, 10, 13, 18, 25, 31, 33 |
+| 36 | `36_seguridad_autor_acceso_dataset.sql` | `app_es_administrador()`; `neuralmask_derivada_valida()` solo para W; `registrar_acceso_evidencia()` por tipo y llamante (§7.2); `evidencias_select_propio` sin mapa forense; `derivadas_select_autor` por pertenencia; `mis_reportes()` y `v_mis_reportes` sobre ella, sin políticas de lectura del autor en `analisis`, `clasificaciones` ni `decisiones`; `dataset_versiones` por funciones con `trg_dataset_versiones_transicion` y `dataset_versiones_un_activo` | 0099, 12, 13, 15, 31, 33, 35 |
+| 37 | `37_configuraciones_backoffice.sql` | Dominio de 8 claves y versión 1 de `limites_ingesta`, `mapa_calor` y `metas_reto` | 04 |
+| 38 | `38_limite_ingesta.sql` | `reportes_limite_ingesta()`, `trg_reportes_zz_limite_ingesta` y `reportes_autor_recibido_idx` | 06, 37 |
+| 39 | `39_evaluaciones_metricas.sql` | `evaluaciones_corridas`, `evaluacion_resultados`, `registrar_evaluacion_corrida`, `retirar_evaluacion_corrida`, `evaluaciones_serie`, `evaluaciones_ultima`; `v_metricas_clasificacion`, `v_metricas_ocr` y `v_metricas_guardrails` solo sobre corridas reales | 02, 03, 07, 10, 12, 14, 33, 36 |
+| 40 | `40_mapa_calor_series.sql` | `mapa_calor_reportes`, `serie_reportes` y `reportes_ciudad_recibido_idx` | 01, 04, 06, 08, 37 |
+| 41 | `41_administracion.sql` | RPC de clientes de integración, `crear_borrador_perfil`, `publicar_perfil` con `app_es_administrador()` y auditoría, `publicar_configuracion`, `registrar_clave_firma`; sin INSERT ni UPDATE directos en `clientes_integracion` | 04, 07, 10, 12, 13, 35, 36, 37 |
+| 42 | `42_simulador.sql` | Rol `qtpillo_simulador`, `consumidor_analisis` y `analisis.consumidor`, reserva, `tomar_analisis` limitado al worker, toma y envoltorios simulados, `trg_aa_simulador_guardia`, 33 políticas `_simulador`, `perfil_por_id` y guarda de clasificación con el simulador | 08, 09, 13, 14, 16, 25, 36, 39 |
+| 43 | `43_solicitar_sello_expediente.sql` | `solicitar_sello_expediente()` solo para `qtpillo_api` | 06, 10 |
+| 44 | `44_contratos_backoffice.sql` | 5 CHECK generados por `backoffice_contracts.py`: `evaluaciones_corridas_payload_esquema`, `config_limites_ingesta_esquema`, `config_mapa_calor_esquema`, `config_metas_reto_esquema` y `evidencias_detecciones_esquema` | 26, 37, 39 |
+| 45 | `45_decisiones_retencion_motivo.sql` | `decisiones.motivo` obligatorio por trigger; `decisiones_append_only()` con la única excepción de la retención; `trg_decisiones_sin_truncate` | 03, 04, 06, 11, 17 |
+| 46 | `46_contratos_compatibles_pg_jsonschema.sql` | Literales de `evidencias_detecciones_esquema` y `neurocnt_visual_salida_esquema` en la forma que aplica `pg_jsonschema` (tuplas como `items` de un solo esquema con `minItems`/`maxItems`), y el CHECK posicional `neurocnt_visual_salida_bbox_positiva` (`jsonb_path_exists`: ancho y alto mayores que cero), que es la parte del contrato que esa forma de esquema no expresa (DA-37) | 29, 44 |
+| 47 | `47_neurocnt_reloj_recuperacion.sql` | Default `clock_timestamp()` en las seis columnas de hecho de NeuroCNT (`neurocnt_ejecuciones.creado_en`, `extracciones_visuales.creado_en`, `hechos_visuales.creado_en`, `consultas_normativas.creado_en`, `evaluaciones_normativas.creado_en`, `consulta_resultados.recuperado_en`) y guarda `neurocnt_hijo_guardia()` con tolerancia de ±1 s en los dos extremos, de modo que compare instantes del mismo reloj | 28 |
+| 48 | `48_decisiones_canal_api.sql` | `registrar_decision_api(uuid, jsonb)` (§7.2): SECURITY DEFINER con EXECUTE solo para `qtpillo_api`, identidad por los claims verificados de la transacción, rechazos ordenados sin huella, INSERT en `decisiones` con `via = 'api'` y devolución de la decisión, el estado del reporte y el evento `decision_registrada` (DA-22, DA-36) | 03, 06, 10, 11, 45 |
+| 49 | `49_administracion_solo_rpc.sql` | Sin INSERT, UPDATE ni DELETE de `anon` y `authenticated` sobre `configuraciones`, `antifraude.perfiles_ejecucion`, `antifraude.perfil_modelos` y `claves_firma`, y sin sus políticas `_insert_admin` y `_update_admin`: la administración escribe solo por `publicar_configuracion`, `crear_borrador_perfil`, `publicar_perfil` y `registrar_clave_firma`; la lectura y los privilegios de los roles de conexión no cambian; comprobación final del estado que falla si alguna sesión conserva escritura (DA-17) | 04, 07, 10, 13, 14, 35, 41, 42 |
+| 50 | `50_decisiones_solo_api.sql` | Sin INSERT de `anon` y `authenticated` sobre `decisiones` y sin `decisiones_insert_validador`: la decisión humana entra solo por `registrar_decision_api()`; la lectura, la retención del motivo y los privilegios de los roles de conexión no cambian. `registrar_decision_api()` rechaza además con `22023 decision_solicitud_invalida`, antes de escribir, una `clasificacion_ia_id` que no es del reporte y un `reporte_duplicado_de` igual al reporte; firma y ACL sin cambios; comprobación final del estado que falla si alguna sesión conserva escritura (DA-22) | 03, 06, 08, 11, 13, 14, 45, 48 |
 
-### 15.2 Los 22 archivos pgTAP
+### 15.2 Los 37 archivos pgTAP
 
-En `supabase/tests/`, ejecutados con `supabase test db`. Cada archivo cubre un lote o un mecanismo transversal.
+En `supabase/tests/`, ejecutados con `supabase test db`. Cada archivo cubre un lote o un mecanismo transversal. La numeración llega a 35 porque dos archivos comparten el prefijo `16`.
 
 | archivo | qué cubre |
 |---|---|
-| `01_estructura.sql` | Existen los 2 esquemas, las 49 tablas, los 36 enums, las 10 vistas, las 7 extensiones, los roles `qtpillo_worker` y `qtpillo_api` sin `BYPASSRLS`; RLS habilitada en las 49; funciones con `search_path` vacío |
+| `01_estructura.sql` | Existen los 2 esquemas, las 56 tablas, los 38 enums, las 10 vistas, las 7 extensiones, las 130 funciones de `public` y `antifraude`, los roles `qtpillo_worker`, `qtpillo_api` y `qtpillo_simulador` sin `BYPASSRLS`; RLS habilitada en las 56; funciones con `search_path` vacío |
 | `02_catalogos.sql` | Restricciones de catálogo: formato de código, cuantía positiva, `valor_smldv` generado, `valor_teorico` calculado por trigger, `nulls not distinct` en festivos, licencia AGPL rechazada, terna de modelo única, timezone inválida rechazada; inmutabilidad de `configuraciones` y `avisos_legales`; un solo aviso y una sola versión vigente por clave |
 | `03_reportes_write_first.sql` | `crear_reporte()`: exige sesión, 1..3 evidencias, rutas bajo `<uid>/<reporte_id>/`, consentimiento contra el aviso vigente, `recibido_en` de servidor, autor = `auth.uid()`, geofence, corrida v1 pendiente con perfil estampado, eventos `reporte_creado`/`evidencia_recibida`/`analisis_encolado`; rollback total ante fallo |
 | `04_evidencias_write_once.sql` | Trigger write-once (columnas probatorias, DELETE, `integridad_verificada_en`), bucket/tipo coherentes, formato de ruta, lista blanca EXIF, esquema de detecciones, unicidad parcial de mapas forenses, `hash_coincide` generado |
 | `05_maquina_estados.sql` | Transiciones permitidas y prohibidas de `reportes` y de `analisis`; `aprobado`/`rechazado`/`devuelto` solo desde `decisiones_aplicar`; `numero_expediente` una vez; `decision_final_en` por los tres caminos; `duplicado` exige `duplicado_de`; `completado` exige score; `incompleto`/`fallido` exigen `error_codigo` |
 | `06_custodia_cadena.sql` | Génesis, secuencia consecutiva, `hash_anterior`, hash recomputado igual al almacenado, `clock_timestamp`, actor desde `auth.uid()`, payload sin claves prohibidas ni decimales ni textos largos, inmutabilidad (solo firmar), REVOKE, `verificar_cadena` detecta manipulación, `firmar_evento`, `evidencia_verificada` al fijar `integridad_verificada_en` |
-| `07_rls_roles.sql` | La matriz de §11 simulando JWT (`set local role` + `request.jwt.claims`, incluido `is_anonymous`) y los roles `qtpillo_worker` y `qtpillo_api`: cada celda vacía deniega, cada celda llena permite; el autor no ve scores ni señales; el validador no ve el log administrativo; `qtpillo_api` lee el expediente y solo escribe auditoría; `analisis_insert_propio` rechaza cualquier fila distinta de la v1 |
-| `08_decisiones.sql` | Rol de validación, no-autoevaluación, estado requerido, `score_id` obligatorio salvo devolver, clasificación `humano` al aprobar, `decision_final_en`, corrida N+1 al devolver, `hash_motivo` en la cadena, fila de auditoría, append-only |
+| `07_rls_roles.sql` | La matriz de §11 simulando JWT (`set local role` + `request.jwt.claims`, incluido `is_anonymous`) y los roles `qtpillo_worker` y `qtpillo_api`: cada celda vacía deniega, cada celda llena permite; el autor no ve scores ni señales; el validador no ve el log administrativo; `qtpillo_api` lee el expediente y solo escribe auditoría; `decisiones` solo tiene políticas de lectura; `analisis_insert_propio` rechaza cualquier fila distinta de la v1 |
+| `08_decisiones.sql` | Las decisiones entran por `registrar_decision_api()` como `qtpillo_api` con los claims del validador; el INSERT directo de validador y ciudadano falla con `42501`; rol de validación, no-autoevaluación, estado requerido, `score_id` obligatorio salvo devolver, clasificación `humano` al aprobar, `decision_final_en`, corrida N+1 al devolver, `hash_motivo` en la cadena, fila de auditoría, append-only |
 | `09_storage_politicas.sql` | Los 3 buckets con sus límites y MIME; INSERT solo en la propia carpeta con dos niveles; sin SELECT/UPDATE/DELETE en originales; SELECT de derivadas por autor y validador; `dataset` invisible |
 | `10_cola_jobs.sql` | `tomar_analisis` con SKIP LOCKED (dos sesiones no toman la misma), `sin_perfil_vigente`, latido, `reintentar_analisis` con backoff (120 s, 240 s) y `error_analisis` al agotar, `marcar_analisis_incompleto`, `cancelar_analisis`, `recuperar_analisis_colgados`; los 4 jobs registrados en `cron.job`; `ejecutar_retencion(true)` por política con `retencion_solicitada` y `retencion_datos_anonimizados`, y `reconciliar_retencion`; la cadena íntegra tras purgar |
 | `11_verificar_expediente.sql` | Salida sin datos personales (sin `actor_id`, ubicación, placa, descripción, motivo, alias, payload); horas redondeadas; `null` para inexistente con fila `denegado` en auditoría; expediente purgado sigue verificándose; `limites_captura()` público |
-| `12_seeds_normativos.sql` | Idempotencia en tres pasadas; 2026 con `valor_smldv = 58 363,50`; 5 infracciones, 19 literales, 5 valores; 3 ciudades y solo Medellín activa; 10 reglas sin verificar; 18 festivos; toda fila normativa con `fuente_normativa` no nula; conteo de `PENDIENTE:` y `verificado = false` |
-| `13_metricas_vistas.sql` | Las 10 vistas con sus columnas exactas (contrato); `security_invoker`; filtro a `origen_dato = 'real'`; `v_mis_reportes` sin score; `v_integridad_cadena` sin `hash_cabeza`; `v_cobertura_metricas` |
+| `12_seeds_normativos.sql` | Idempotencia en tres pasadas; 2026 con `valor_smldv = 58 363,50`; 5 infracciones, 19 literales, 5 valores; 3 ciudades y solo Medellín activa; 10 reglas sin verificar; 18 festivos; toda fila normativa con `fuente_normativa` no nula; conteo de `PENDIENTE:` y `verificado = false`; ninguna migración siembra `claves_firma` (toda clave existente tiene su `clave_firma.registrada` en `auditoria_log`) |
+| `13_metricas_vistas.sql` | Las 10 vistas con sus columnas exactas (contrato); `security_invoker`; filtro a `origen_dato = 'real'`; `v_mis_reportes` sin score; `v_integridad_cadena` sin `hash_cabeza`; `v_cobertura_metricas`; las vistas en vivo solo sobre corridas reales |
 | `14_antifraude_catalogo_perfiles.sql` | Las 17 señales (6 bloqueantes, 10 degradantes, 1 informativa, 2 condicionales, 11 familias); coherencia del catálogo; pesos de dos niveles que suman 1,00; señal informativa con peso 0; vetos según política; `perfil_vigente()`; un solo vigente (exclusión gist); perfil vigente inmutable; constraint trigger de modelos; `v_calibracion_vigente.sin_calibrar` |
 | `15_antifraude_scores.sql` | Los 8 puntos de `scores_evidencia_coherente` y los 8 de `scores_coherente` con una inserción válida y una rechazada por punto; `senales_antifraude_coherente`; renormalización e identidad Σ contribución = 100 − Σ penalización; `probabilidad_fraude` rechazada sin calibración; `score_vigente_id` fijado por trigger; `score_calculado` en la cadena; dimensión 768; `buscar_near_duplicates` excluye el propio reporte |
+| `16_neuralmask_contrato.sql` | Contrato NeuralMask del lote 0099: acceso ramificado de `registrar_acceso_evidencia`, guardas y unicidad de derivadas, idempotencia, conciliación con Storage y retención |
 | `16_origen_dato_cobertura.sql` | `origen_dato` default `simulado` y not null en `analisis` y `contexto_reporte`; las vistas de métricas excluyen simuladas; `v_cobertura_metricas` cuenta reales y simuladas; `probabilidad_plagio` separada del score y derivada de la familia `duplicado` |
 
 | archivo | qué cubre |
 |---|---|
 | `17_integridad_permisos.sql` | Regresiones de privilegios mínimos, inmutabilidad, referencias entre expedientes y minimización de acceso |
-| `18_contratos_canonicos.sql` | Equivalencia de 21 CHECK con contratos y 21 negativos reales de pg_jsonschema (omitidos explícitamente en el arnés) |
+| `18_contratos_canonicos.sql` | Equivalencia de 20 CHECK del lote 26 con sus contratos y sus negativos reales de pg_jsonschema (omitidos explícitamente en el arnés); `evidencias_detecciones_esquema` se prueba en `32_contratos_backoffice.sql` |
 
 | archivo | qué cubre |
 |---|---|
-| `19_neurocnt.sql` | Pertenencia, snapshots exactos, cierres, token/reintentos, catálogos, soportes y permisos NeuroCNT |
+| `19_neurocnt.sql` | Pertenencia, snapshots exactos, cierres, token/reintentos, catálogos, soportes y permisos NeuroCNT; el default de las seis columnas de hecho es `clock_timestamp()` y la guarda de `recuperado_en` acepta ±1 s y rechaza 5 s de atraso o 2 s de adelanto (lote 47) |
 | `20_neurocnt_contratos.sql` | Paridad de siete CHECK y negativos contra pg_jsonschema real |
 | `21_neurocnt_retencion.sql` | Purga de snapshots/textos, autorización y conservación de hashes/custodia |
 | `22_acl_funciones_supabase.sql` | Permisos efectivos y DEFAULT de futuras funciones, conservando RPC públicos y servicios |
+| `23_realtime_reportes.sql` | `supabase_realtime` existe, publica INSERT/UPDATE y contiene `public.reportes` una sola vez; identidad de réplica por PK; el bloque del lote 34 se reaplica dos veces sin error; `reportes_select_propio` sigue filtrando (B no ve el reporte de A, A sí) |
+| `24_seguridad_autor_dataset_perfiles.sql` | Lista blanca de custodia para el autor con cuenta y en sesión anónima (nunca `score_calculado`, `clasificacion_generada`, accesos ajenos ni `motivo_codigo`), lectura completa de V, W e I y cadena íntegra en `verificar_cadena`/`verificar_expediente`; configuración y perfiles solo para V, A y W con `limites_captura()` abierta; RLS, políticas y EXECUTE del gobierno del dataset; `publicar_perfil()` solo de A, atómica (un fallo conserva el vigente) y con vigencias contiguas; `decision_final_en` en fecha de Bogotá con las 12 claves de salida |
+| `25_seguridad_autor_acceso_dataset.sql` | Mapa forense en sus tres barreras; redactada y miniatura legibles por el autor con la ruta del worker; `v_mis_reportes` con diez columnas, `security_invoker` y solo lo propio; el autor sin filas en `analisis`, `clasificaciones` y `decisiones`; ACL de `neuralmask_derivada_valida`; `qtpillo_api` abre derivadas como `integracion` y, como el validador, no abre originales; escritura de `dataset_versiones` denegada, transiciones e índice de la versión activa; `app_es_administrador()` (lote 36) |
+| `26_configuraciones_limite_ingesta.sql` | Dominio que admite `limites_ingesta`, `mapa_calor` y `metas_reto` y rechaza otra clave, y sus versiones 1; `publicar_configuracion` solo de A (validador, ciudadano y `anon` rechazados), versión siguiente auditada y vigente al instante; valor fuera de esquema rechazado (omitido en el arnés); límite por autor y por huella, ventana deslizante y mensaje sin datos personales, también en `crear_reporte` y sin límite si no hay configuración vigente (lotes 37, 38 y 41) |
+| `27_evaluaciones_metricas.sql` | Registro por administración, worker y simulador (solo simulado); rechazo de validador, ciudadano, `anon` y `service_role`; idempotencia; incoherencias; retiro solo de administración; append-only y auditoría sin payload; `evaluaciones_serie` y `evaluaciones_ultima` exigen origen y partición, no mezclan orígenes y la RLS decide por rol; el simulador sin EXECUTE en las lecturas (lotes 39 y 42) |
+| `28_mapa_calor_series.sql` | Guardas de `serie_reportes` y `mapa_calor_reportes` (rol, rango de hasta 366 días, celda permitida, ciudad con límite); series por día y semana de Bogotá sin purgados, con filtros por estado, código y ciudad; celdas, supresión k y piso `k_minimo` 5 verificados en Supabase (omitidos en el arnés) (lotes 40 y 41) |
+| `29_administracion.sql` | Toda RPC de administración rechaza al validador; api key mostrada una vez y hash compatible; rotación y desactivación; escritura directa de clientes denegada; borrador y publicación de perfiles; `publicar_configuracion` con versión siguiente; `registrar_clave_firma`; auditoría de cada RPC (lotes 36, 39, 41 y 42) |
+| `30_simulador.sql` | Rol sin `BYPASSRLS`; sin EXECUTE de las funciones base de la cola; `tomar_analisis` ignora reservas y `tomar_analisis_simulado` solo las toma; envoltorios que rechazan corridas del worker; escritura fuera de reserva denegada; corrida reservada siempre simulada; reserva solo de administración; `perfil_por_id` legible (lote 42) |
+| `31_solicitar_sello_expediente.sql` | `qtpillo_api` inserta el sello pendiente; idempotencia; hash ajeno o no hexadecimal, detalle con otras claves y prueba grande rechazados; sin EXECUTE para los demás roles; `sello_solicitado`; cadena íntegra y sello visible en `verificar_expediente` (lote 43) |
+| `32_contratos_backoffice.sql` | Paridad exacta de los CHECK del lote 44 con sus contratos; con `pg_jsonschema` real, aceptación del ejemplo válido y rechazo de los inválidos (omitido en el arnés) |
+| `33_contratos_compatibles_pg_jsonschema.sql` | Los dos CHECK del lote 46 coinciden literalmente con su esquema y no contienen `prefixItems` ni `items` booleano; el CHECK posicional `neurocnt_visual_salida_bbox_positiva` rechaza ancho o alto no positivos en cualquier soporte y acepta la caja válida (las cinco aserciones de `jsonpath` son PostgreSQL nativo; las de `pg_jsonschema` se omiten en el arnés) |
+| `34_decisiones_canal_api.sql` | `registrar_decision_api()` existe, es DEFINER y devuelve las seis columnas del contrato; EXECUTE solo para `qtpillo_api` (`anon`, `authenticated`, `service_role`, `qtpillo_worker` y `qtpillo_simulador` rechazados); aprobar, rechazar, devolver y marcar duplicado por la API con `via = 'api'`, `validador_id` igual al `sub` de los claims, `score_id` vigente cuando falta o es null, estado del reporte y evento `decision_registrada` devueltos tal como quedan en `decisiones` y `custodia_eventos`; los cinco rechazos propios en el orden de la función (`decision_sin_identidad`, `decision_no_autorizada`, `decision_solicitud_invalida`, `reporte_no_encontrado`, `score_desactualizado`) y su precedencia; `decisiones_aplicar` sigue juzgando autoría y estado dentro del DEFINER, y el motivo obligatorio y los CHECK siguen siendo la barrera; ningún rechazo deja fila, evento ni auditoría y las cadenas quedan íntegras (lote 48) |
+| `35_administracion_solo_rpc.sql` | Ni `anon` ni `authenticated` tienen INSERT, UPDATE ni DELETE sobre las cuatro tablas y solo quedan políticas de lectura; administrador, validador, ciudadano y `anon` reciben `42501` por privilegio (mensaje de permiso denegado, no de RLS) en cada operación; las cuatro RPC siguen escribiendo como owner y auditando (versión siguiente, borrador con sus modelos, publicación, clave con huella); lecturas intactas de administración, validación, ciudadano (cero filas por RLS), `anon` (`claves_firma`) y worker (`perfil_vigente()`); privilegios de `qtpillo_worker`, `qtpillo_api` y `qtpillo_simulador` sin cambios (lote 49) |
+| `36_decisiones_solo_api.sql` | `anon`, `authenticated`, `qtpillo_api`, `qtpillo_worker` y `qtpillo_simulador` sin INSERT sobre `decisiones` y solo políticas de lectura; validador, administrador, ciudadano, sesión anónima y `anon` reciben `42501` por privilegio (mensaje de permiso denegado, no de RLS) al insertar, incluso a nombre de otro, sin dejar fila, evento ni auditoría; `registrar_decision_api()` sigue aprobando, rechazando, devolviendo y marcando duplicado con `via = 'api'`; rechaza con `22023 decision_solicitud_invalida` una clasificación de otro reporte o inexistente y un `reporte_duplicado_de` igual al reporte, sin huella y con la precedencia de la función (identidad y rol antes; reporte y score después); lectura de backoffice, `qtpillo_api` y autor (por `v_mis_reportes`) intacta; UPDATE y DELETE siguen denegados y la retención del motivo por el owner sigue funcionando; firma, columnas y ACL de la función sin cambios; cadenas íntegras (lote 50) |
 
 ### 15.3 Estado de verificación
 
 La instalación real del proyecto de desarrollo se documenta en [VERIFICACION-SUPABASE-2026-09-10.md](../VERIFICACION-SUPABASE-2026-09-10.md). La evidencia histórica del arnés, los hallazgos corregidos y sus limitaciones se mantienen en [`../verificacion-base.md`](../verificacion-base.md). El inventario estructural lo comprueba `01_estructura.sql`; los comandos de instalación están en [`../instalacion.md`](../instalacion.md). La validación local de contratos desde Python y las pruebas con pg_jsonschema real son comprobaciones complementarias.
 
+Las 51 migraciones están aplicadas en `qtpillo-development` y verificadas en el arnés en los dos órdenes de aplicación (`HARNESS_ORDEN=estandar` y `remoto`) con la misma huella del catálogo, y en Supabase con los 37 archivos pgTAP sobre las extensiones reales; los comandos y los resultados están en [`../verificacion-base.md`](../verificacion-base.md). Con PostGIS, `pg_jsonschema` y `pg_cron` reales quedan acreditados el camino válido de `mapa_calor_reportes()` y los rechazos de los CHECK de contrato, que el arnés omite. Lo que no se puede acreditar en ninguno de los dos entornos son las plantillas y los asuntos de correo de Auth en el remoto: el plan gratuito con el proveedor por defecto los rechaza y exigen un SMTP propio ([`../instalacion.md`](../instalacion.md) §1.1).
+
 ---
 
 ## 16. Decisiones de diseño con su alternativa descartada
+
+Esta tabla recoge las decisiones implementadas en las migraciones. Las que cruzan módulos, y las aprobadas que aún no tienen migración, están en [decisiones.md](decisiones.md).
 
 | decisión | elegida | descartada | por qué |
 |---|---|---|---|
@@ -2094,7 +2489,7 @@ La instalación real del proyecto de desarrollo se documenta en [VERIFICACION-SU
 | Esquemas | Dos: `public` y `antifraude` | Uno solo | La frontera «cómo se mide el fraude» vs «cómo se identifica, persiste, protege, audita, retiene y conecta» queda visible en el nombre; la RLS y los grants se razonan por esquema; el motor se puede extraer sin arrastrar el expediente |
 | Geografía | PostGIS (`geography`, `st_contains`, índice gist) | Latitud/longitud en columnas numéricas y comprobación en código | El geofence corre en cada inserción y debe ser una garantía de la base; las señales de coherencia y la deduplicación espacial necesitan operadores geográficos |
 | Rol | Helper `app_rol()` sobre `perfiles.rol`, invocado como `(select app_rol())` | Rol en los claims del JWT | Un token no puede auto-otorgarse validador; cambiar el rol es un UPDATE auditado por un administrador; el InitPlan evita evaluar la función por fila |
-| Identidades de servicio | Dos roles de PostgreSQL sin `BYPASSRLS`: `qtpillo_worker` (escribe el pipeline) y `qtpillo_api` (lee el expediente para la integración, firma, autentica clientes, audita) | Un solo rol de servicio, o `service_role` para la API y el MCP | `service_role` salta la RLS y no deja rastro de quién hizo qué; un solo rol de servicio mezclaría el derecho de escribir señales con el de servir expedientes a terceros. Con dos roles cada acceso está en la matriz y la API nunca puede escribir el expediente sin un JWT humano |
+| Identidades de servicio | Tres roles de PostgreSQL sin `BYPASSRLS`: `qtpillo_worker` (escribe el pipeline), `qtpillo_api` (lee el expediente para la integración, firma, solicita sellos, autentica clientes, audita) y `qtpillo_simulador` (resultados simulados en corridas reservadas, DA-28) | Un solo rol de servicio, o `service_role` para la API y el MCP | `service_role` salta la RLS y no deja rastro de quién hizo qué; un solo rol de servicio mezclaría el derecho de escribir señales con el de servir expedientes a terceros. Con un rol por responsabilidad cada acceso está en la matriz, la API nunca puede escribir el expediente sin un JWT humano y el simulador no consume trabajo real |
 | Embeddings | `vector(768)` + HNSW coseno (`m = 16`, `ef_construction = 64`) | IVFFlat, o solo pHash | DINOv2-base produce 768; HNSW no necesita entrenamiento previo ni reindexar al crecer; pHash solo no atrapa recorte ni recompresión |
 | Id del reporte | Lo genera el cliente y es el primer parámetro de `crear_reporte()` | Lo genera la base y se devuelve | Una sola llamada, ruta de Storage verificable contra el reporte, cola offline con nombre |
 | Score y autor | El score es invisible para el autor (`v_mis_reportes` solo estado) | Mostrar el score como retroalimentación | Un marcador numérico permite calibrar falsificaciones por ensayo y error hasta cruzar el umbral, que es el ataque exacto que el ensemble frena |
@@ -2110,6 +2505,28 @@ La instalación real del proyecto de desarrollo se documenta en [VERIFICACION-SU
 | Quién emite la custodia de la ingesta | Triggers AFTER INSERT en `reportes`, `evidencias` y `analisis` | Emitirla desde `crear_reporte()` | Emitir desde la función obligaría a dar EXECUTE sobre `emitir_custodia` al ciudadano, que entonces podría forjar eventos en su propia cadena. Con triggers, la cadena la escribe la base y ningún camino de ingesta —la API, una migración, SQL directo— puede saltársela |
 | Append-only de `auditoria_log` | Trigger propio `auditoria_append_only`, con una excepción unidireccional | El trigger genérico `abortar_mutacion` | La anonimización de `ip` y `user_agent` a los 90 días es obligatoria por ley y el trigger genérico la bloquearía. La excepción es mínima: solo esas dos columnas, y solo hacia null |
 | Referencia polimórfica en sellos | `objetivo_tipo` + `objetivo_id` sin FK + trigger | Dos columnas FK nullable | Un sello apunta a una evidencia o a un expediente; el trigger valida la existencia y las políticas hacen el join explícito |
+| Append-only de `decisiones` | Guarda propia `decisiones_append_only()`, SECURITY INVOKER, con una única excepción: anular el motivo durante la purga del expediente | El trigger genérico `abortar_mutacion`; conservar el motivo en texto | La retención exige anular el texto del motivo y el trigger genérico la bloquearía. La excepción es mínima: solo el owner, solo el motivo hacia null con el resto de la fila idéntico y solo sobre un reporte elegible por una política `purgar_reporte` activa; el hash del motivo sigue en la cadena |
+
+Las decisiones de la base que cruzan módulos están en [decisiones.md](decisiones.md); este documento describe su implementación sin repetir la justificación:
+
+| aspecto del modelo | dónde se describe | decisión |
+|---|---|---|
+| Superficie del autor: `mis_reportes()` y `v_mis_reportes` | §5.10, §7.2 | DA-03 |
+| Mapa forense excluido para el autor en fila, Storage y función | §5.4, §7.2, §10 | DA-04 |
+| Lectura de derivadas por pertenencia | §10 | DA-05 |
+| Acceso a evidencias por llamante y TTL | §7.2 | DA-06, DA-34 |
+| Gobierno de `dataset_versiones` | §5.9 | DA-07 |
+| Límite de ingesta | §5.3, §5.4 | DA-08 |
+| Evaluaciones de métricas, vía única de escritura y origen explícito | §5.9, §5.10, §7.2 | DA-09, DA-10, DA-12 |
+| Metas del reto | §5.3 | DA-11 |
+| Mapa de calor, series y su audiencia | §7.2 | DA-13, DA-14 |
+| Helper de administración y RPC auditadas | §7.2, §11 | DA-16, DA-17 |
+| Simulador aislado y sus derivadas sintéticas | §8.1, §10, §14.9 | DA-27, DA-28, DA-35 |
+| Sellos solicitados por la API | §7.2 | DA-23 |
+| Canal de decisiones de la API con claims verificados y EXECUTE solo para `qtpillo_api`; sin INSERT de las sesiones sobre `decisiones` | §5.7, §7.2, §11.1, §14.2 | DA-22, DA-36 |
+| Convención de `bbox` en `detecciones.v1` | §5.4, §14.7 | DA-33 |
+| Forma de los esquemas JSON que llegan a un CHECK y validación posicional en SQL | §3, §14.7, §15.1 | DA-37 |
+| Aplicación al remoto y exposición entre lotes | [instalacion.md](../instalacion.md) §4.1 | DA-01, DA-02 |
 
 ---
 
@@ -2125,7 +2542,14 @@ La instalación real del proyecto de desarrollo se documenta en [VERIFICACION-SU
 | Umbrales y pesos sin calibración | `calibracion_id` null en el perfil de arranque; `v_calibracion_vigente.sin_calibrar = true` en las 17; ningún score declara `probabilidad_fraude` | `antifraude.v_calibracion_vigente` |
 | Retención sin rastro en la cadena para lo que no es un reporte | Las ramas `pii_perfil`, `auditoria_ip_ua_anonimizar` y `auditoria_ip_ua_borrar` de `ejecutar_retencion()` no emiten evento de custodia: la cadena es por reporte y esas acciones no pertenecen a ninguno. Quedan en el resultado JSON del job | `ejecutar_retencion()`, §12.1 |
 | `banda_score` solo es ejecutable por `qtpillo_worker` | El backoffice recomputa la banda a partir de `umbral_bajo`/`umbral_alto` copiados en `scores`, o lee `decision_umbral` | grants |
-| Dos roles de PostgreSQL propios a través del pooler | `qtpillo_worker` y `qtpillo_api` requieren la cadena de conexión del pooler de Supabase con ese usuario y su contraseña rotada en el despliegue; `service_role` solo cubre Storage | HANDOVER |
+| Tres roles de PostgreSQL propios a través del pooler | `qtpillo_worker`, `qtpillo_api` y `qtpillo_simulador` requieren la cadena de conexión del pooler de Supabase con ese usuario y una contraseña provisionada después de aplicar las migraciones, que las dejan sin contraseña; `service_role` solo cubre Storage | [instalacion.md](../instalacion.md) §4 |
+| Mapa de calor: el cálculo de celdas solo se acredita con PostGIS real | El arnés sustituye PostGIS y solo prueba las guardas de `mapa_calor_reportes()`; las celdas, la supresión k y el piso `k_minimo` se verifican en Supabase. La malla se genera sobre la extensión de los reportes filtrados, de modo que el conjunto de reportes consultado determina la malla | `mapa_calor_reportes()`, prueba `28_mapa_calor_series` |
+| La tolerancia de la guarda de NeuroCNT mide deriva de relojes, no latencia | `neurocnt_hijo_guardia()` admite ±1 s entre `consulta_resultados.recuperado_en` y la consulta que lo origina. Con los dos extremos en `clock_timestamp()` ese margen solo cubre la diferencia entre el reloj de quien entregue `recuperado_en` explícito y el de la base; la deriva medida contra el pooler remoto llega a 3 s, así que un `recuperado_en` fechado por un reloj no sincronizado se rechaza. Dejar que el default lo estampe evita el problema | `neurocnt_hijo_guardia()`, §15.1 lote 47 |
+| Límites de ingesta sin datos de uso | 10 reportes por autor y 20 por huella por hora son valores iniciales; se ajustan con `publicar_configuracion()` sin migración | `configuraciones` (`limites_ingesta`) |
+| Reproceso de una corrida reservada | `decisiones_aplicar` crea la versión N+1 con el `consumidor` por defecto (`worker`): devolver un expediente simulado lo entrega al worker | `analisis.consumidor` |
+| Predicado de retención duplicado | `decisiones_append_only()` reproduce el predicado con el que `ejecutar_retencion()` elige los reportes a purgar; si uno cambia, el otro debe cambiar en la misma migración | `decisiones_append_only()`, `ejecutar_retencion()` |
+| Borrado de `auditoria_log` protegido por grants | La comparación con el owner dentro de `auditoria_append_only()` no filtra, porque la función es SECURITY DEFINER; la barrera del DELETE es que ningún rol de aplicación tiene grant DELETE | `auditoria_append_only()` |
+| Decisiones por MCP sin canal en la base | `registrar_decision_api()` inserta siempre con `via = 'api'` y sin `cliente_integracion_id`; como ninguna sesión tiene INSERT sobre `decisiones`, las herramientas `aprobar` y `rechazar` del MCP (`via = 'mcp'`) necesitan una función propia cuando se implemente el change de integración | §5.7, §14.5 |
 | Ping de actividad sin garantía | La actividad de pg_cron puede no contar como uso para el proveedor; la rutina manual semanal es la garantía | `ping_actividad()` |
 | Geofence aproximado | Medellín es una caja envolvente (`limite_aproximado = true`); Bogotá y Cali sin polígono | `ciudades` |
 | Evolución posible sin cambiar contratos | Broker de colas (si el `SKIP LOCKED` quedara corto: `tomar_analisis()` leería de otra fuente), webhooks hacia SSDD/Dei (un cambio propio; hoy basta el espejo REST + MCP), `expedientes` 1:N `reportes` (aditivo), calibración estadística completa (el modelo ya guarda todo lo que necesita), aprobación dual de perfiles (la tabla ya guarda quién y cuándo), extracción de PixelGuard a su propio repositorio (ya está desacoplado) | [`arquitectura.md`](arquitectura.md) §11 |

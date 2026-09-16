@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" stroke="#2E13F5" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Isologo Quipux (provisional)">
+  <!--
+    Isologo PROVISIONAL construido desde la descripción de docs/Guia_Marca_Quipux.md §3-§4:
+    cuatro nodos externos unidos por líneas que convergen en un centro; «expansión» = círculo
+    concéntrico arriba-izquierda; «conexión» = triángulo/flecha abajo-derecha; trazo fino.
+    Sustituir por el archivo oficial de Comunicaciones cuando exista, sin cambiar el viewBox.
+  -->
+  <!-- líneas que convergen -->
+  <line x1="32" y1="32" x2="18.5" y2="18.5"/>
+  <line x1="32" y1="32" x2="48.5" y2="15.5"/>
+  <line x1="32" y1="32" x2="15.5" y2="48.5"/>
+  <line x1="32" y1="32" x2="45.5" y2="45.5"/>
+  <!-- centro: el punto donde los caminos se cruzan -->
+  <circle cx="32" cy="32" r="2.25" fill="#2E13F5" stroke="none"/>
+  <!-- expansión: círculo concéntrico -->
+  <circle cx="13" cy="13" r="7"/>
+  <circle cx="13" cy="13" r="2.25" fill="#2E13F5" stroke="none"/>
+  <!-- nodos -->
+  <circle cx="51" cy="13" r="3"/>
+  <circle cx="13" cy="51" r="3"/>
+  <!-- conexión: triángulo/flecha hacia afuera -->
+  <polygon points="44,50 50,44 56,56"/>
+</svg>

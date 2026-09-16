@@ -1,31 +1,64 @@
-# Esqueleto de los componentes
+# Mapa de los componentes
 
-Mapa de ubicaciones para iniciar desarrollo sobre la [arquitectura acordada](arquitectura.md). Monorepo con workspaces pnpm y uv, sin subtree ni submódulos. La solicitud de esta entrega es únicamente crear la base de archivos y carpetas.
-
-Los nuevos módulos Python contienen solo una descripción de responsabilidad. No exportan funciones, modelos, clientes, aplicaciones ni servidores. Los README conservan las carpetas en Git y explican su aceptación futura; no representan pruebas ni artefactos generados. La persistencia y los contratos que ya existían mantienen su comportamiento.
+Mapa de ubicaciones, pruebas y gates de cada módulo sobre la [arquitectura acordada](arquitectura.md). Monorepo con workspaces pnpm y uv, sin subtree ni submódulos. `apps/web` (normativa en [`web.md`](web.md)), `services/api`, `packages/dominio`, `services/simulador` y `packages/contracts` están implementados y se prueban con los comandos de la sección «Pruebas y gates por componente». `services/mcp`, `infra/contenedores` e `infra/despliegue` conservan solo una descripción de responsabilidad: no exportan funciones, clientes ni servidores, y sus README explican la aceptación futura sin representar pruebas ni artefactos generados. El estado de `services/worker`, `packages/pixelguard` y `packages/clasificador` lo fija el README de cada uno.
 
 ## Ubicación del código
 
 ```text
-apps/web/
+apps/web/                  Angular 22; normativa en web.md
   src/
-    funcionalidades/
-      captura/             cámara, consentimiento y envío write-first
-      seguimiento/         reportes propios y estados
-      backoffice/          expediente, decisión humana y administración
-      verificacion/        consulta pública por expediente/QR
-    compartido/
-      ui/                  componentes y diseño reutilizables
-      clientes/            API, Auth, Storage ciudadano y Realtime
-  tests/                   aceptación futura de pantallas y recorrido completo
+    index.html             CSP, lang es-CO y manifest
+    styles/tokens.css      tokens de diseno-marca (única ubicación de hex)
+    environments/          forma versionada + archivos generados desde .env
+    app/
+      app.routes.ts        rutas lazy y guards por rol
+      inicio/              portada
+      funcionalidades/
+        captura/           /reportar: consentimiento, cámara, cola offline e ingesta write-first
+        seguimiento/       /mis-reportes: estados, Realtime y sondeo
+        infracciones/      catálogo, pico y placa y transparencia
+        acceso/            /entrar y «sin acceso»
+        backoffice/        bandeja, expediente, decisión humana y administración
+        verificacion/      /verificar: consulta pública por expediente o QR
+      compartido/
+        clientes/          Supabase, sesión y Realtime
+        guards/            rolGuard
+        tema/              claro, oscuro y sistema
+        ui/                componentes qx-* reutilizables
+  e2e/                     Playwright por superficie
+  scripts/                 guarda de Node, entorno, contraste e íconos
 
-services/api/
+services/api/              FastAPI; README con rutas, variables, identidades y gates
   src/qtpillo_api/
-    composicion.py         futura creación de app e inyección de dependencias
-    dependencias.py        adaptación de identidad/scopes
-    rutas/                 transporte HTTP de operaciones del dominio
-    adaptadores/           implementaciones de puertos para infraestructura
-  tests/
+    configuracion.py       Configuracion.desde_entorno() con guardas de proyecto, pooler, CORS, algoritmos; repr sin secretos
+    composicion.py         crear_app(config, adaptadores) · crear_app_desde_entorno() (uvicorn --factory) · crear_app_para_documentacion()
+    dependencias.py        Adaptadores (puertos inyectados), UsuarioActual (JWT), ClienteActual (api key), ServicioPeticion
+    documentacion.py       OpenAPI 3.1: errores application/problem+json, seguridad por operación
+    seguridad/             jwt.py (JWKS del proyecto, ES256, aud, iss, exp) · api_key.py (forma qtp_<64 hex>)
+    adaptadores/           postgrest.py (JWT del usuario) · storage.py (subida con JWT; FirmadorUrlsStorage, único uso de service_role)
+                           · postgres.py (psycopg 3 como qtpillo_api; claims en la transacción de registrar_decision_api)
+                           · recibos.py (HMAC) · firma.py (Ed25519) · sellos.py (calendario OTS) · auditoria.py · traduccion.py
+                           (SQLSTATE + prefijo → ErrorDominio) · reloj.py · huella.py
+    rutas/                 errores.py (problema.v1) · salud · reportes (originales, ingesta, decisiones) · evidencias · verificacion · integracion
+    herramientas/claves.py generar · publica · registrar (clave Ed25519 fuera del repositorio)
+  src/evidencias/acceso.py lógica pura de acceso a evidencias que importan las pruebas del worker
+  tests/                   TestClient con dobles de los puertos, JWKS estático, httpx.MockTransport y conexión psycopg falsa
+
+services/simulador/        CLI; README con flujo, variables y supuestos marcados
+  simular.py               punto de entrada: reservar · corridas · evaluacion generar|registrar
+  src/qtpillo_simulador/
+    cli.py                 argumentos, códigos de salida (0, 1, 2) y guardas
+    configuracion.py       variables de entorno, guarda de host, repr sin secretos
+    base.py                conexión psycopg como qtpillo_simulador; termina si current_user es otro
+    reservar.py            sesión JWT de administración (GoTrue) + rpc/reservar_analisis_simulacion (PostgREST)
+    perfil.py              perfil_por_id + senales_catalogo → perfil que carga PixelGuard
+    mediciones.py          mediciones sintéticas deterministas por semilla y escenario
+    corridas.py            ciclo tomar → medir → componer → persistir → completar con las funciones *_simulado
+    persistencia.py        inserciones por fase con on conflict do nothing
+    derivadas.py           redactada y miniatura sintéticas a Storage con service_role (--derivadas)
+    evaluacion.py          evaluacion_corrida.v1 simulado y registrar_evaluacion_corrida
+    esquemas.py            validación jsonschema de score_card.v3 y vlm_salida.v1
+  tests/                   unitarias con conexión falsa y MockTransport; test_integracion_arnes.py (marcador integracion)
 
 services/worker/
   src/qtpillo_worker/
@@ -70,23 +103,41 @@ packages/clasificador/
     puertos.py            interfaces de proveedores inyectados
   tests/
 
-packages/dominio/
+packages/dominio/          librería qtpillo_dominio; README con casos de uso, puertos y códigos de error
   src/qtpillo_dominio/
-    modelos.py            tipos de los casos de uso
-    puertos.py            interfaces de repositorio, custodia y firma
-    casos_uso/            expediente, acceso, decisiones e integración
-  tests/
+    errores.py            ErrorDominio(code, tipo, detalle) y TipoError
+    identidad.py          Usuario (repr sin JWT ni claims) y ClienteIntegracion
+    modelos.py            reexporta los contratos de qtpillo_contratos; DatosRecibo, AccesoEvidencia, EventoCustodia, DecisionBase,
+                          ResultadoCalendario, RegistroAuditoria
+    puertos.py            Protocol: RepositorioUsuario, RepositorioServicio, Auditor, AlmacenOriginales, FirmadorUrls, FirmadorEventos,
+                          CalendarioSellos, Reloj, Huella, EmisorRecibos, VerificadorRecibos
+    casos_uso/
+      comun.py            auditar_sin_fallar
+      ingesta.py          recibir_original · ingerir_reporte
+      evidencias.py       url_evidencia
+      decisiones.py       registrar_decision
+      verificacion.py     verificar_expediente
+      integracion.py      autenticar_cliente · verificar_integridad_integracion
+  tests/                  dobles de todos los puertos (dobles_dominio.py), reloj fijo; test_fronteras.py por AST
 
 packages/contracts/
-  schemas/                28 JSON Schema existentes
-  openapi/                reserva para especificaciones HTTP exportadas
-  examples/               reserva para fixtures de frontera
-  generated/              reserva para tipos realmente generados
+  schemas/                44 JSON Schema (draft 2020-12)
+  openapi/                qtpillo-api.yaml exportado por scripts/exportar_openapi.py y comparado en pnpm verify; README
+  examples/               parejas .valido/.invalido validadas por test_contracts.py
+  generated/
+    database.types.ts     tipos de la base generados desde Supabase real
+    ts/                   14 tipos TypeScript de JSON Schema (pnpm contracts:ts)
+    py/qtpillo_contratos  paquete uv de modelos Pydantic (scripts/generar_py.py): base.py (ContratoValidado), _esquemas.py, un módulo por contrato
+  scripts/                generar_py.py (--write | --check) · exportar_openapi.py (--write | --check) · generar_ts.mjs
 
 supabase/
-  migrations/             31 migraciones existentes
-  tests/                  22 archivos pgTAP existentes
+  migrations/             51 migraciones existentes
+  tests/                  37 archivos pgTAP existentes
   seed.sql                demostración local existente
+
+scripts/
+  verify.py               gate compartido (pnpm verify)
+  verificar_base.py       TOML, enlaces de la documentación, marcas de tiempo de migraciones y fronteras de paquetes
 
 infra/
   pg-harness/             arnés existente
@@ -94,37 +145,50 @@ infra/
   despliegue/             reserva de operación por entorno
 ```
 
-Los directorios Python incluyen `__init__.py`. No se añaden archivos de entrada ejecutables que aparenten iniciar un servidor. `composicion.py` reserva la construcción futura de objetos; no tiene todavía una función pública ni un comando de ejecución.
+Los directorios Python incluyen `__init__.py`. Puntos de entrada: `services/api` arranca con `uvicorn --app-dir services/api/src qtpillo_api.composicion:crear_app_desde_entorno --factory`; `services/simulador` con `services/simulador/simular.py`, que añade `src` al `sys.path`. En `services/mcp`, `composicion.py` reserva la construcción de objetos sin función pública ni comando de ejecución; el arranque de `services/worker` lo documenta su README.
 
 ## Fronteras que debe respetar cada implementación
 
 | Componente | Consume | Produce | Límite |
 |---|---|---|---|
-| Web | Contratos públicos y sesión del usuario | Solicitudes y experiencia de usuario | Sin secretos administrativos ni conexiones SQL |
-| API/MCP | Transporte, identidad y contratos | Respuestas del mismo dominio | No duplicar casos de uso ni importar un servicio desde el otro |
-| Dominio | Modelos contractuales y puertos | Casos de uso de expediente y decisión | Sin transporte ni clientes concretos |
+| Web (`apps/web`) | Tipos generados de `packages/contracts`, tablas y RPC autorizados por RLS con la sesión del usuario, `services/api` con el adaptador `api` (originales con recibo, ingesta, URL de evidencia, decisiones firmadas) | Captura, seguimiento, backoffice y verificación; reportes write-first y decisiones humanas | Solo clave anon; sin `service_role`, conexiones SQL ni `http://`; el ciudadano nunca recibe score ([web.md](web.md)) |
+| API (`services/api`) | JWT verificado con el JWKS del proyecto, api key `qtp_`, contratos generados, puertos del dominio | Siete rutas `/v1`, OpenAPI exportado, errores `problema.v1` | Sin lógica de negocio propia; `service_role` solo en `FirmadorUrlsStorage`; nunca abre originales; sin INSERT directo en `decisiones`; sin `UPDATE reportes`; nunca conecta a la base con el token del usuario ([decisiones.md](decisiones.md) DA-25, DA-34, DA-36) |
+| MCP (`services/mcp`, reservado) | Transporte, identidad y contratos | Respuestas del mismo dominio | No duplicar casos de uso ni importar `services/api` |
+| Dominio (`packages/dominio`) | `qtpillo_contratos` y puertos (`Protocol`) | Siete casos de uso y `ErrorDominio` | Solo `pydantic` y `qtpillo_contratos`; sin transporte, SQL ni criptografía (`tests/test_fronteras.py` y `scripts/verificar_base.py`) |
+| Contratos generados (`packages/contracts/generated/py`) | JSON Schema de `schemas/` | Modelos Pydantic que validan el dato crudo contra su esquema | Generado, no se edita; sin imports de servicios (`verificar_base.py`) |
 | PixelGuard | Imágenes, contexto y perfil fijado | `resultado_antifraude.v1` | Sin red ni persistencia; score no decide el expediente |
 | Clasificador | Derivadas, catálogo, hechos, fragmentos y puertos | Contratos NeuroCNT | Sin originales, SQL ni clientes de proveedor concretos |
 | Worker | Trabajos, perfiles y salidas de paquetes | Fases y resultados persistidos | No escribir decisiones humanas ni recalcular el perfil vigente |
+| Simulador (`services/simulador`) | Corridas reservadas, `perfil_por_id`, `senales_catalogo`, identificadores de evidencias y PixelGuard puro | Resultados `simulado` por las funciones `*_simulado` y los mismos triggers del pipeline; evaluaciones simuladas | Rol `qtpillo_simulador` (el proceso termina si `current_user` es otro); nunca corridas reales, credenciales del worker, originales, `service_role` en SQL ni imports del worker ([decisiones.md](decisiones.md) DA-27, DA-28, DA-35) |
 
-Los adaptadores de dominio en API y MCP son puntos de integración, no autorización para copiar consultas/casos de uso entre servicios. Al implementar el primer adaptador compartido se decidirá una ubicación reutilizable conforme a sus dependencias; no se crea ahora una biblioteca de infraestructura sin consumidores reales.
+Los adaptadores de `services/api` (`src/qtpillo_api/adaptadores`) implementan los puertos del dominio para PostgREST, Storage, PostgreSQL, recibos, firma, sellos y auditoría; el MCP implementará los suyos sobre los mismos puertos. Una biblioteca de infraestructura compartida se decide cuando exista el segundo consumidor, no antes.
 
 NeuralMask queda ubicado como capacidad de redacción coordinada por el worker, con proveedor en `adaptadores/inferencia`. Si se implementa una transformación propia, deberá ser testeable sin Storage ni PostgreSQL. Extraer un paquete reutilizable requiere una necesidad concreta; el nombre de la capacidad no crea por sí solo otro microservicio.
 
+## Pruebas y gates por componente
+
+| Componente | Pruebas | Comando | Gate que lo cubre |
+|---|---|---|---|
+| `packages/dominio` | 171 unitarias con dobles de todos los puertos y reloj fijo; `test_fronteras.py` por AST | `python -m uv run --frozen python -m pytest --import-mode=importlib -m "not integracion" packages/dominio/tests -q` | `pnpm verify`; fronteras también en `scripts/verificar_base.py` |
+| `services/api` | 207 unitarias (`TestClient`, JWKS estático, `MockTransport`, conexión falsa) + 5 de integración en `test_integracion_remota.py` (marcador `integracion`) | unitarias: `python -m uv run --frozen python -m pytest --import-mode=importlib -m "not integracion" services/api/tests -q`; integración: `QTPILLO_API_TEST_INTEGRACION=1` con la API en `QTPILLO_API_URL` y credenciales e2e | `pnpm verify`; `exportar_openapi.py --check`; `npx @redocly/cli lint packages/contracts/openapi/qtpillo-api.yaml` |
+| `services/simulador` | 102 unitarias (conexión falsa, `MockTransport`, perfil del seed) + 3 de integración en `test_integracion_arnes.py` (marcador `integracion`) | unitarias: `python -m uv run --frozen python -m pytest --import-mode=importlib -m "not integracion" services/simulador/tests -q`; integración: `QTPILLO_TEST_PG_URL` contra el arnés (`README` del simulador) | `pnpm verify` |
+| `packages/contracts/generated/py` | `test_modelos_py.py` (validación por esquema, sin valores en los errores); `test_generar_py.py` (regeneración sin deriva, fuera de `pnpm verify`) | `python -m uv run --frozen python packages/contracts/scripts/generar_py.py --check`; `python -m uv run pytest packages/contracts -q` | `pnpm verify` (`generar_py.py --check`, `test_modelos_py.py`) |
+| `packages/contracts/openapi` | `services/api/tests/test_openapi.py` (3.1.0, siete rutas, seguridad por operación, igual al YAML) | `python -m uv run --frozen python packages/contracts/scripts/exportar_openapi.py --check` | `pnpm verify` |
+| los tres juntos | 480 unitarias | `python -m uv run --frozen python -m pytest --import-mode=importlib -m "not integracion" packages/dominio/tests services/api/tests services/simulador/tests -q` | `pnpm verify` (`scripts/verify.py`) |
+
 ## Dependencias y ejecución
 
-- Se conservan los manifiestos y locks existentes. No se incorporan frameworks, modelos ni dependencias de runtime.
-- Los tres paquetes de negocio ya tienen configuración de construcción con Hatchling. Sus archivos de reserva no constituyen una API pública implementada.
-- Los tres servicios mantienen `tool.uv.package = false`: `uv sync` gestiona sus dependencias, pero no instala sus directorios `src` como paquetes. No se documenta un import o comando de servidor como si ya funcionara. El change de cada servicio añadirá empaquetado/arranque y sus pruebas juntos.
-- Web conserva el framework pendiente. Sus carpetas representan funcionalidades, no rutas registradas de Next.js o SvelteKit. El framework se elegirá antes de introducir `package.json`, router y pipeline frontend.
-- Los tipos DB están generados desde Supabase real en `packages/contracts/generated/database.types.ts`. OpenAPI y los generadores TS/Pydantic de JSON Schema siguen pendientes; no hay contratos ficticios.
+- `services/api`, `services/simulador`, `services/worker` y `services/mcp` mantienen `tool.uv.package = false`: `uv sync` resuelve sus dependencias y el código se importa desde `src` (`--app-dir services/api/src`; `simular.py` añade `src` al `sys.path`). `packages/dominio`, `packages/pixelguard`, `packages/clasificador` y `packages/contracts/generated/py` son librerías Hatchling instaladas en el entorno del workspace. Las versiones quedan fijadas en `uv.lock` (`uv lock --check`).
+- Dependencias de runtime: la API declara `fastapi`, `uvicorn`, `python-multipart`, `httpx`, `pyjwt[crypto]`, `cryptography`, `psycopg[binary]`, `pyyaml`, `qtpillo-contratos` y `qtpillo-dominio`; el dominio solo `pydantic` y `qtpillo-contratos`; el simulador `qtpillo-pixelguard`, `qtpillo-contratos`, `psycopg[binary]`, `httpx` y `jsonschema`. `services/mcp` no incorpora frameworks ni dependencias de runtime.
+- `apps/web` es una aplicación Angular 22 con rutas lazy y pipeline propio (`lint`, `check`, `test`, `build`, `e2e`); declara sus dependencias en su `package.json` y en `pnpm-lock.yaml`; su normativa está en [web.md](web.md).
+- Artefactos generados, nunca escritos a mano: `packages/contracts/generated/database.types.ts` desde Supabase real; `generated/ts/` con `pnpm contracts:ts`; `generated/py/` con `scripts/generar_py.py --write`; `openapi/qtpillo-api.yaml` con `scripts/exportar_openapi.py --write`. Los tres `--check` corren en `pnpm verify`.
 
 ## Cómo tomar una carpeta para desarrollar
 
-1. Leer el README del componente y sus contratos; partir de `development` actualizado cuando este esqueleto esté integrado.
+1. Leer el README del componente y sus contratos; partir de `development` actualizado.
 2. Delimitar el caso de uso y los archivos de la tarea. Abrir una rama corta y usar otro worktree si hay agentes simultáneos.
-3. Definir tipos/puertos con datos canónicos antes de implementar consumidores. Los nombres de módulos de esta guía no fijan firmas Python todavía.
-4. Añadir pruebas con escenarios reales de aceptación. Los README de `tests/` indican el objetivo; no son tests aprobados ni deben sustituirse por tests vacíos.
+3. Definir tipos/puertos con datos canónicos antes de implementar consumidores. En los módulos reservados, los nombres de esta guía no fijan firmas Python.
+4. Añadir pruebas con escenarios reales de aceptación. Los README de `tests/` de los módulos reservados indican el objetivo; no son tests aprobados ni deben sustituirse por tests vacíos.
 5. Ejecutar `pnpm verify` y las pruebas del comportamiento añadido. Actualizar la documentación del módulo con estado y comando de ejecución comprobados.
 
-La primera entrega de código sigue siendo PixelGuard con fixtures y contrato de salida; la integración temprana conecta el recorrido completo. El esquema preparado no obliga a implementar todas las carpetas antes de demostrar un caso funcional.
+Los módulos reservados se implementan con sus pruebas y su README juntos; el mapa no obliga a completarlos para demostrar el recorrido extremo a extremo.

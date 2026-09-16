@@ -68,7 +68,7 @@ El corazón es la **§4, el catálogo de señales**. Todo lo demás existe para 
 ```
 PWA en vivo ─► hash + GPS ─► write-first SHA-256 + WORM ─► cola durable (tabla analisis)
    └─► 7 frentes por foto ─► score por foto (pesos + vetos) ─► mínimo con consenso ─► expediente + hash-chain
-        └─► validación humana obligatoria ─► MCP / OpenAPI ─► /verify por QR
+        └─► validación humana obligatoria ─► MCP / OpenAPI ─► /verificar por QR
 ```
 
 ### 1.2 El criterio transferible (la regla para cualquier caso nuevo)
@@ -1263,7 +1263,7 @@ Todos quedan registrados en `public.modelos_ia` con su clave, versión, licencia
 | semanas | qué |
 |---|---|
 | 1-3 | 100 % local + Supabase free. Se cura el dataset y se calibran los umbrales (§8) |
-| 4 | Video-pitch con túnel Cloudflare mostrando el flujo real y `/verify` por QR. Se deja desplegado en Oracle o Hetzner **solo si hay capacidad**; si no, se entrega el repo con Docker, las instrucciones y la URL de túnel bajo demanda |
+| 4 | Video-pitch con túnel Cloudflare mostrando el flujo real y `/verificar` por QR. Se deja desplegado en Oracle o Hetzner **solo si hay capacidad**; si no, se entrega el repo con Docker, las instrucciones y la URL de túnel bajo demanda |
 
 **Riesgo del free tier de Supabase**: 500 MB de base, 1 GB de Storage, 5 GB de egreso, 50 000 usuarios activos, y **pausa a los 7 días de inactividad**. Mitigación doble: el job `ping_actividad` cada 6 horas **y** una visita manual semanal al dashboard, porque la actividad interna de `pg_cron` puede no contar como uso para el proveedor. No es una garantía formal.
 

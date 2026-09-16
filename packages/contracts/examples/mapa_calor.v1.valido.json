@@ -1,0 +1,8 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/mapa_calor.v1.json",
+  "description": "Ejemplo VALIDO: k_minimo 5, igual a la version 1 sembrada y al piso que impone la base.",
+  "value": {
+    "version": 1,
+    "k_minimo": 5
+  }
+}

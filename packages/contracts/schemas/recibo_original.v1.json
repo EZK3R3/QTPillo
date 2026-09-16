@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/recibo_original.v1.json",
+  "title": "recibo_original.v1",
+  "description": "Constancia de los bytes originales recibidos por la API; HMAC vigente siete días.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "ruta_storage",
+    "sha256_servidor",
+    "tamano_bytes",
+    "mime",
+    "recibo",
+    "expira_en"
+  ],
+  "properties": {
+    "ruta_storage": {
+      "description": "Clave del objeto en evidencias-originales: <uid>/<reporte_id>/<evidencia_uuid>.<ext>. crear_reporte comprueba que cuelgue de auth.uid()/<reporte_id>/.",
+      "type": "string",
+      "maxLength": 120,
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.(jpg|jpeg|png|webp|heic)$"
+    },
+    "sha256_servidor": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "tamano_bytes": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1572864
+    },
+    "mime": {
+      "type": "string",
+      "enum": [
+        "image/jpeg",
+        "image/webp",
+        "image/png",
+        "image/heic"
+      ]
+    },
+    "recibo": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 648,
+      "pattern": "^v1\\.[A-Za-z0-9_-]{20,600}\\.[A-Za-z0-9_-]{43}$"
+    },
+    "expira_en": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "format": "date-time"
+    }
+  }
+}

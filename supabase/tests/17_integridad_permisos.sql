@@ -157,8 +157,28 @@ select throws_like($$insert into antifraude.senales_antifraude(analisis_id,evide
  select id,'17000000-0000-4000-8000-0000000000e2','hash_cliente','hash_coincide',true,55,1,0.1,0.1,'Prueba de referencia'
  from public.analisis where reporte_id='17000000-0000-4000-8000-0000000000a1'$$,
  '%senal_reporte_incoherente%','senal no usa evidencia de otro reporte');
-select ok((select bool_and(rolpassword is null) from pg_authid where rolname in ('qtpillo_worker','qtpillo_api')),
- 'roles de servicio nacen sin contrasena publica');
+-- Contrasenas de los roles de servicio. Las migraciones no fijan ninguna: la anulan
+-- (alter role ... password null), de modo que en una base recien migrada rolpassword es
+-- nulo. Un despliegue si provisiona credenciales por fuera de las migraciones, y la
+-- garantia que se verifica aqui no depende de eso: exista o no contrasena, el verificador
+-- almacenado solo puede ser SCRAM-SHA-256 (nunca texto plano ni md5) y pg_authid no es
+-- legible por ningun rol de aplicacion.
+select ok((select bool_and(rolpassword is null or starts_with(rolpassword, 'SCRAM-SHA-256$'))
+             from pg_authid
+            where rolname in ('qtpillo_worker','qtpillo_api','qtpillo_simulador')),
+ 'roles de servicio: sin contrasena o con verificador SCRAM-SHA-256, nunca texto plano ni md5');
+select is((select count(*)::int from pg_authid
+            where rolname in ('qtpillo_worker','qtpillo_api','qtpillo_simulador')
+              and rolpassword in ('cambiar_en_p5','cambiar_en_despliegue')), 0,
+ 'ningun rol de servicio conserva en claro el marcador de contrasena de las migraciones');
+set local role qtpillo_worker;
+select throws_ok($pw$select rolpassword from pg_authid where rolname = 'qtpillo_api'$pw$,
+ '42501', null, 'qtpillo_worker no lee pg_authid: el verificador nunca es publico');
+reset role;
+set local role authenticated;
+select throws_ok($pw$select rolpassword from pg_authid where rolname = 'qtpillo_worker'$pw$,
+ '42501', null, 'authenticated no lee pg_authid: el verificador nunca es publico');
+reset role;
 select throws_like($$update public.modelos_ia set version=version||'-alterada' where clave='embedding-dinov2-base'$$,
  '%modelo_publicado_inmutable%','version de modelo publicado permanece reproducible tras retiro');
 select throws_like($$update public.modelos_ia set parametros=parametros||'{"cambio":true}' where clave='embedding-dinov2-base'$$,

@@ -1,1 +1,160 @@
-"""Interfaces de repositorio, custodia y firma; sin HTTP, MCP ni clientes concretos."""
+"""Puertos (`typing.Protocol`) que la API y el MCP implementan con sus adaptadores; el dominio solo los invoca.
+
+Convenciones para los adaptadores:
+- Cuando la base responde con un error conocido (prefijo `^([a-z_]{3,60}):`, SQLSTATE de la lista de la ruta), el
+  adaptador lanza `ErrorDominio(code, tipo)`; el dominio lo propaga o decide sobre él. Otras excepciones se dejan pasar
+  y el dominio las envuelve solo donde el anexo lo fija (Storage, constancia, firma y sello).
+- `RepositorioUsuario` actúa con el JWT de `Usuario` reenviado (RLS decide); `RepositorioServicio` es la conexión
+  `qtpillo_api`; `FirmadorUrls` es el único punto que usa `service_role` y solo en `/storage/v1/object/sign`.
+- La criptografía (HMAC del recibo, sha256, Ed25519) vive fuera: `EmisorRecibos`, `VerificadorRecibos`, `Huella`,
+  `FirmadorEventos`.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from datetime import datetime
+from typing import Literal, Protocol
+from uuid import UUID
+
+from qtpillo_dominio.identidad import ClienteIntegracion, Usuario
+from qtpillo_dominio.modelos import (
+    AccesoEvidencia,
+    DatosRecibo,
+    DecisionBase,
+    RegistroAuditoria,
+    ReporteCreadoV1,
+    ResultadoCalendario,
+)
+
+ResultadoSubida = Literal["creado", "existente"]
+
+
+class RepositorioUsuario(Protocol):
+    """PostgREST con el JWT del usuario: `rpc/crear_reporte` y `rpc/registrar_acceso_evidencia`."""
+
+    def crear_reporte(self, usuario: Usuario, argumentos: Mapping[str, object]) -> ReporteCreadoV1:
+        """Argumentos `p_*` de `crear_reporte`; errores conocidos → `reporte_ya_recibido`, `limite_ingesta` (detalle)."""
+        ...
+
+    def registrar_acceso_evidencia(self, usuario: Usuario, evidencia_id: UUID, motivo: str | None) -> AccesoEvidencia:
+        """Emite `evidencia_accedida`; errores → `evidencia_no_encontrada`, `acceso_denegado`, `motivo_invalido`."""
+        ...
+
+
+class RepositorioServicio(Protocol):
+    """Conexión `qtpillo_api` (psycopg). Solo `registrar_decision` lleva los claims del JWT en su transacción."""
+
+    def registrar_decision(self, usuario: Usuario, reporte_id: UUID, solicitud: Mapping[str, object]) -> DecisionBase:
+        """`set_config('request.jwt.claims', …, true)` + `registrar_decision_api(reporte_id, solicitud::jsonb)`."""
+        ...
+
+    def verificar_expediente(self, numero: str) -> Mapping[str, object] | None:
+        """`select public.verificar_expediente(numero)`; `None` cuando la función devuelve null."""
+        ...
+
+    def autenticar_cliente(self, api_key: str) -> ClienteIntegracion | None:
+        """`select * from public.autenticar_cliente_integracion(api_key)`; `None` sin filas."""
+        ...
+
+    def clave_firma_vigente(self, huella: str) -> UUID | None:
+        """Id de `claves_firma` vigente para la huella de la clave pública; `None` si no está registrada."""
+        ...
+
+    def firmar_evento(self, evento_id: int, clave_firma_id: UUID, firma: bytes) -> None:
+        """`select public.firmar_evento(evento_id, clave_firma_id, firma)`; ya firmado → `custodia_inmutable`."""
+        ...
+
+    def evento_firmado(self, evento_id: int) -> bool:
+        """`True` si `custodia_eventos.firma` ya tiene valor."""
+        ...
+
+    def solicitar_sello(self, reporte_id: UUID, hash_sellado: str, prueba: bytes | None, detalle: Mapping[str, object]) -> UUID:
+        """`select public.solicitar_sello_expediente(reporte_id, hash_sellado, prueba, detalle::jsonb)`."""
+        ...
+
+    def constancia_original(self, uid: UUID, ruta_sha256: str) -> str | None:
+        """sha256 registrado en la última constancia `api.original_recibido` del uid para esa ruta; `None` si no hay."""
+        ...
+
+    def registrar_constancia_original(self, uid: UUID, *, sha256: str, ruta_sha256: str, tamano: int, mime: str) -> None:
+        """Inserta la constancia `api.original_recibido` en `auditoria_log` (actor `sistema`, `actor_id = uid`)."""
+        ...
+
+    def auditar(self, registro: RegistroAuditoria) -> None:
+        """Inserta en `auditoria_log` (transacción sin claims)."""
+        ...
+
+
+class Auditor(Protocol):
+    """Subconjunto de `RepositorioServicio` que los casos de uso necesitan para dejar rastro."""
+
+    def auditar(self, registro: RegistroAuditoria) -> None: ...
+
+
+class AlmacenOriginales(Protocol):
+    """`POST /storage/v1/object/evidencias-originales/<ruta>` con el JWT del usuario y `x-upsert: false`."""
+
+    def subir(self, usuario: Usuario, ruta: str, contenido: bytes, mime: str) -> ResultadoSubida:
+        """`creado` si Storage aceptó el objeto; `existente` ante conflicto; 403 → `ErrorDominio('ruta_ajena')`."""
+        ...
+
+
+class FirmadorUrls(Protocol):
+    """`POST /storage/v1/object/sign/<bucket>/<ruta>` con `service_role`; única excepción a la regla del JWT."""
+
+    def firmar(self, bucket: str, ruta: str, ttl_segundos: int) -> str: ...
+
+
+class FirmadorEventos(Protocol):
+    """Clave Ed25519 privada cargada desde `QTPILLO_FIRMA_PRIVADA_PATH`; `huella` = sha256 hex de la clave pública."""
+
+    huella: str
+
+    def firmar(self, mensaje: bytes) -> bytes: ...
+
+
+class CalendarioSellos(Protocol):
+    """Calendario OpenTimestamps por HTTP mínimo (`OTS_CALENDARS`); se invoca fuera de cualquier transacción."""
+
+    def enviar(self, hash_hex: str) -> ResultadoCalendario: ...
+
+
+class Reloj(Protocol):
+    """Hora actual con zona; en pruebas, fija."""
+
+    def ahora(self) -> datetime: ...
+
+
+class Huella(Protocol):
+    """sha256 hex de un contenido (`hashlib` en el adaptador)."""
+
+    def sha256_hex(self, contenido: bytes) -> str: ...
+
+
+class EmisorRecibos(Protocol):
+    """Recibo HMAC-SHA256 `v1.<b64url(json)>.<b64url(mac)>` con `QTPILLO_API_RECIBO_CLAVE` (§5)."""
+
+    def emitir(self, datos: DatosRecibo) -> str: ...
+
+
+class VerificadorRecibos(Protocol):
+    """Verifica MAC y estructura; devuelve los datos o lanza `ErrorDominio('recibo_original_invalido', 'invalido')`."""
+
+    def verificar(self, recibo: str, ahora: datetime) -> DatosRecibo: ...
+
+
+__all__ = [
+    "AlmacenOriginales",
+    "Auditor",
+    "CalendarioSellos",
+    "EmisorRecibos",
+    "FirmadorEventos",
+    "FirmadorUrls",
+    "Huella",
+    "Reloj",
+    "RepositorioServicio",
+    "RepositorioUsuario",
+    "ResultadoSubida",
+    "VerificadorRecibos",
+]

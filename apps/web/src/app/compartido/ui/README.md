@@ -1,0 +1,27 @@
+# Interfaz compartida (`compartido/ui`)
+
+Componentes standalone, `OnPush`, con `input()`/`output()` de signals y prefijo `qx-`. Todos toman
+sus colores de `src/styles/tokens.css` a través de `var(--qx-*)`; ningún hex se escribe aquí.
+
+| componente | selector | entradas | `data-testid` |
+|---|---|---|---|
+| Botón (§14: 44 px, radio 8 px, Lato 700) | `qx-boton` | `variante` (`primaria`/`secundaria`/`peligro`/`fantasma`), `tipo`, `deshabilitado`, `ocupado` (`aria-busy`), `grande`, `etiqueta`, `testid` (se aplica al `<button>` interno); salida `pulsado` | el que se pase en `testid` |
+| Badge de estado (§5.1, §9.4) | `qx-state-badge` | `estado` (valor de `estado_reporte`; desconocido/nulo → neutro) | `badge-estado` |
+| Hash / expediente (§4.3) | `qx-hash` | `valor` (obligatorio), `etiqueta`, `copiable` | `hash-valor`, `hash-copiar` |
+| Isologo (provisional) | `qx-isologo` | `variante` (`marca`/`positivo`/`negativo`/`heredado`), `tamano` (47 px mínimo si va solo), `etiqueta` (vacía = decorativo) | — |
+| Estado vacío (§9.5) | `qx-estado-vacio` | `titulo`, `frase` (obligatoria); proyección `[accion]` | `estado-vacio` |
+| Esqueleto (§9.5) | `qx-esqueleto` | `lineas`, `alto`, `ancho` | `esqueleto` |
+| Conmutador de tema (§12) | `qx-tema-toggle` | — (usa `TemaService`) | `tema-toggle` |
+
+Funciones puras exportadas (con spec): `presentarEstado()` y `PRESENTACION_ESTADOS` en `estados.ts`;
+`truncarHash()` en `truncar-hash.ts`.
+
+Íconos: `@ng-icons/core` + `@ng-icons/lucide`, registrados por componente con
+`viewProviders: [provideIcons({ lucideX })]` y usados como `<ng-icon name="lucideX" size="20|24|32" strokeWidth="1.5" aria-hidden="true" />`.
+Una sola familia (Lucide); tamaño 20 en línea, 24 en botones, 32 en estados vacíos.
+
+Tailwind 4 expone los tokens como utilidades (`bg-qx-bg-subtle`, `text-qx-muted`, `rounded-qx`,
+`shadow-qx-2`, `p-qx-4`, `font-mono`) vía `@theme inline` en `src/styles.css`; las utilidades de dominio
+`qx-container`, `qx-container-narrow`, `qx-tap` y `qx-visually-hidden` también viven ahí.
+
+Diálogo de confirmación (`dialogo-confirmacion.component.ts`, `@angular/cdk/dialog`): `abrirConfirmacion(dialog, datos)` resuelve `true` solo al confirmar; `abrirEleccion(dialog, { ...datos, textoAlternativa })` añade una tercera acción y resuelve `confirmar`, `alternativa` o `cancelar` (botón, Escape o fondo). `data-testid`: `dialogo-confirmacion`, `dialogo-cancelar`, `dialogo-alternativa`, `dialogo-confirmar`, `dialogo-aviso`.

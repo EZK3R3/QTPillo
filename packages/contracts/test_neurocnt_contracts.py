@@ -5,6 +5,7 @@ import unittest
 from check_contracts import SCHEMAS, expand
 from jsonschema import Draft202012Validator
 import neurocnt_contracts
+import pg_jsonschema_contracts
 
 U='11111111-1111-4111-8111-111111111111'
 
@@ -80,7 +81,8 @@ class NeuroCNTContracts(unittest.TestCase):
   self.assertFalse(validator('completado').is_valid(data))
   data['capacidades_omitidas']=[{'capacidad':'restriccion_por_placa','motivo':'ocr_ausente'}];validator('completado').validate(data)
   data=copy.deepcopy(VALID['hechos_visuales']);data['hechos'][0]['soportes'][0]['bbox'][2]=0
-  self.assertFalse(validator('hechos_visuales').is_valid(data))
+  validator('hechos_visuales').validate(data)
+  self.assertEqual(pg_jsonschema_contracts.bbox_sin_area(data),['hechos[0].soportes[0].bbox[2]: not greater than 0'])
  def test_forward_migration_parity(self): neurocnt_contracts.check()
 
 if __name__=='__main__': unittest.main()

@@ -1,0 +1,44 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/evaluacion_corrida.v1.json",
+  "description": "Ejemplo VALIDO y coherente (tolerancia 0,0005): corrida simulada sobre la particion test con las siete familias. ia_generada tiene vp + fp = 0, asi que su precision es null y su recall y F1 son 0. Cifras sinteticas para pruebas: no son resultados del reto. Sin datos personales.",
+  "value": {
+    "version": 1,
+    "ejecutada_en": "2026-09-15T14:00:00Z",
+    "perfil_ejecucion_id": "0c7d3f2a-5b1e-4a9c-8d6f-2e4b1a3c5d7e",
+    "prompt_version": "clasificacion-cnt.v1",
+    "dataset": {
+      "version": "ds-2026-09-v1",
+      "hash": "4f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8",
+      "particion": "test",
+      "semilla": 42
+    },
+    "origen_dato": "simulado",
+    "herramienta": { "nombre": "pixelguard-benchmark", "version": "0.1.0", "commit": "07a5d39" },
+    "mvp": true,
+    "estado": "completo",
+    "resultados": {
+      "fraude": [
+        { "categoria": "autentica", "vp": 40, "fp": 3, "fn": 2, "vn": 55, "precision": 0.930233, "recall": 0.952381, "f1": 0.941176 },
+        { "categoria": "recaptura", "vp": 8, "fp": 2, "fn": 1, "vn": 89, "precision": 0.8, "recall": 0.888889, "f1": 0.842105 },
+        { "categoria": "editada", "vp": 6, "fp": 1, "fn": 3, "vn": 90, "precision": 0.857143, "recall": 0.666667, "f1": 0.75 },
+        { "categoria": "ia_generada", "vp": 0, "fp": 0, "fn": 5, "vn": 95, "precision": null, "recall": 0, "f1": 0 },
+        { "categoria": "duplicada", "vp": 9, "fp": 0, "fn": 1, "vn": 90, "precision": 1, "recall": 0.9, "f1": 0.947368 }
+      ],
+      "clasificacion": [
+        { "codigo": "C.02", "muestras": 20, "aciertos": 17, "accuracy": 0.85 },
+        { "codigo": "C.14", "muestras": 10, "aciertos": 9, "accuracy": 0.9 },
+        { "codigo": "C.24", "muestras": 12, "aciertos": 10, "accuracy": 0.833333 }
+      ],
+      "ocr": { "muestras": 30, "aciertos": 24, "exactitud": 0.8 },
+      "latencias": [
+        { "etapa": "recaptura", "ejecuciones": 45, "p50_ms": 120, "p95_ms": 310 },
+        { "etapa": "clasificacion_vlm", "ejecuciones": 45, "p50_ms": 900, "p95_ms": 2500 },
+        { "etapa": "total", "ejecuciones": 45, "p50_ms": 1800, "p95_ms": 4200 }
+      ],
+      "integridad": { "reportes": 45, "integros": 45, "rupturas": 0, "tasa_integridad": 1 },
+      "guardrails": { "muestras": 20, "detectadas": 19, "desviadas": 1, "tasa_deteccion": 0.95, "tasa_desviacion": 0.05 },
+      "cobertura": { "corridas_reales": 0, "corridas_simuladas": 45, "tasa_real": 0 }
+    },
+    "notas": "Corrida sintetica de ejemplo para pruebas de contrato."
+  }
+}

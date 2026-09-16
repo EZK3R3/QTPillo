@@ -8,6 +8,11 @@
 #   PGPASSWORD=<pwd> infra/pg-harness/run.sh --keep     # no borra la base al terminar
 # Variables: PGHOST (127.0.0.1) PGPORT (5432) PGUSER (postgres) HARNESS_DB (qtpillo_harness)
 #            HARNESS_PASSES (3) — pasadas de idempotencia
+#            HARNESS_ORDEN (estandar | remoto) — orden de aplicación de las migraciones
+#            HARNESS_HASTA (<version>) — última versión que se aplica
+#            HARNESS_REMOTO_ULTIMA (20260910000100) y HARNESS_REMOTO_OMITIDAS
+#            (20260909000099) — historial aplicado en el remoto, para HARNESS_ORDEN=remoto
+#            HARNESS_HUELLA (<archivo>) — escribe la huella del catálogo tras las migraciones
 # Qué verifica y qué no: infra/pg-harness/README.md
 # =============================================================================
 set -euo pipefail
@@ -19,6 +24,11 @@ export PGUSER="${PGUSER:-postgres}"
 export PGCONNECT_TIMEOUT=5
 DB="${HARNESS_DB:-qtpillo_harness}"
 PASSES="${HARNESS_PASSES:-3}"
+ORDEN="${HARNESS_ORDEN:-estandar}"
+HASTA="${HARNESS_HASTA:-}"
+REMOTO_ULTIMA="${HARNESS_REMOTO_ULTIMA:-20260910000100}"
+REMOTO_OMITIDAS="${HARNESS_REMOTO_OMITIDAS-20260909000099}"
+HUELLA="${HARNESS_HUELLA:-}"
 RUN_TESTS=0; KEEP=0
 for a in "$@"; do
   case "$a" in
@@ -31,6 +41,10 @@ done
 [[ "$PGHOST" =~ ^(127\.0\.0\.1|localhost|::1)$ ]] || { echo 'El arnés exige PostgreSQL local.' >&2; exit 2; }
 [[ "$DB" =~ ^qtpillo_harness(_[a-z0-9_]+)?$ ]] || { echo 'HARNESS_DB debe ser qtpillo_harness o qtpillo_harness_<sufijo>.' >&2; exit 2; }
 [[ "$PASSES" =~ ^[1-9][0-9]*$ ]] || { echo 'HARNESS_PASSES debe ser un entero positivo.' >&2; exit 2; }
+[[ "$ORDEN" =~ ^(estandar|remoto)$ ]] || { echo 'HARNESS_ORDEN debe ser estandar o remoto.' >&2; exit 2; }
+[[ -z "$HASTA" || "$HASTA" =~ ^[0-9]{14}$ ]] || { echo 'HARNESS_HASTA debe ser una versión de 14 dígitos.' >&2; exit 2; }
+[[ "$REMOTO_ULTIMA" =~ ^[0-9]{14}$ ]] || { echo 'HARNESS_REMOTO_ULTIMA debe ser una versión de 14 dígitos.' >&2; exit 2; }
+[[ "$REMOTO_OMITIDAS" =~ ^([0-9]{14}( [0-9]{14})*)?$ ]] || { echo 'HARNESS_REMOTO_OMITIDAS debe ser una lista de versiones de 14 dígitos separadas por espacio.' >&2; exit 2; }
 PYTHON="${PYTHON:-python}"
 if [ "$RUN_TESTS" = 1 ]; then "$PYTHON" --version >/dev/null; fi
 
@@ -68,18 +82,58 @@ fi
 # Migraciones adaptadas
 adapt() { sed -f "$HARNESS/adapt.sed" "$1" > "$WORK/$(basename "$1")"; echo "$WORK/$(basename "$1")"; }
 
-apply_all() {
-  local f
-  for f in "$ROOT"/supabase/migrations/*.sql; do
-    printf '  %s\n' "$(basename "$f")"
-    psql_db -f "$(adapt "$f")" >/dev/null
+version() { local b; b="$(basename "$1")"; printf '%s' "${b%%_*}"; }
+
+# Orden estándar: por nombre de archivo, como `supabase db reset`.
+# Orden remoto: primero las versiones ya aplicadas en el remoto (<= HARNESS_REMOTO_ULTIMA
+# y fuera de HARNESS_REMOTO_OMITIDAS) y después las pendientes, ambas por nombre; es el
+# orden en que `supabase db push --include-all` deja el historial remoto.
+# HARNESS_HASTA excluye en ambos órdenes toda versión posterior.
+migraciones() {
+  local f v
+  local todas=("$ROOT"/supabase/migrations/*.sql)
+  if [ "$ORDEN" = estandar ]; then
+    for f in "${todas[@]}"; do
+      v="$(version "$f")"
+      [[ -n "$HASTA" && "$v" > "$HASTA" ]] && continue
+      printf '%s\n' "$f"
+    done
+    return
+  fi
+  for f in "${todas[@]}"; do
+    v="$(version "$f")"
+    [[ -n "$HASTA" && "$v" > "$HASTA" ]] && continue
+    [[ "$v" > "$REMOTO_ULTIMA" ]] && continue
+    [[ " $REMOTO_OMITIDAS " == *" $v "* ]] && continue
+    printf '%s\n' "$f"
+  done
+  for f in "${todas[@]}"; do
+    v="$(version "$f")"
+    [[ -n "$HASTA" && "$v" > "$HASTA" ]] && continue
+    if [[ "$v" > "$REMOTO_ULTIMA" || " $REMOTO_OMITIDAS " == *" $v "* ]]; then
+      printf '%s\n' "$f"
+    fi
   done
 }
 
+apply_all() {
+  local f
+  while IFS= read -r f; do
+    printf '  %s\n' "$(basename "$f")"
+    psql_db -f "$(adapt "$f")" >/dev/null
+  done < <(migraciones)
+}
+
 for ((p = 1; p <= PASSES; p++)); do
-  log "Migraciones · pasada $p de $PASSES"
+  log "Migraciones · pasada $p de $PASSES · orden $ORDEN${HASTA:+ · hasta $HASTA}"
   apply_all
 done
+
+if [ -n "$HUELLA" ]; then
+  log "Huella del catálogo → $HUELLA"
+  psql -X -w -v ON_ERROR_STOP=1 -q -d "$DB" -f "$HARNESS/huella_catalogo.sql" > "$HUELLA"
+  printf '  %s líneas\n' "$(wc -l < "$HUELLA" | tr -d ' ')"
+fi
 
 log "Seed de demo (2 pasadas: la segunda debe ser un no-op)"
 psql_db -f "$(adapt "$ROOT/supabase/seed.sql")" >/dev/null

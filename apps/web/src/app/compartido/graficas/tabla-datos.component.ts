@@ -1,0 +1,114 @@
+import { ChangeDetectionStrategy, Component, input, signal } from '@angular/core';
+
+import { formatearNumero } from '../ui/formato-es-co';
+
+export type FormatoColumna = 'porcentaje' | 'entero' | 'ms' | 'texto';
+
+export interface ColumnaTabla {
+  readonly clave: string;
+  readonly etiqueta: string;
+  readonly formato?: FormatoColumna;
+}
+
+export type FilaTabla = Readonly<Record<string, string | number | null | undefined>>;
+
+/** Celda en es-CO: tasas 0..1 como «83,3 %», enteros con punto de miles, milisegundos con unidad; vacío → «—». */
+export function formatearCelda(valor: string | number | null | undefined, formato: FormatoColumna = 'texto'): string {
+  if (valor === null || valor === undefined || valor === '') return '—';
+  if (typeof valor !== 'number') return String(valor);
+  switch (formato) {
+    case 'porcentaje':
+      return Number.isFinite(valor) ? `${formatearNumero(valor * 100, 1)} %` : '—';
+    case 'entero':
+      return formatearNumero(valor, 0);
+    case 'ms':
+      return `${formatearNumero(valor, 0)} ms`;
+    default:
+      return String(valor);
+  }
+}
+
+let contador = 0;
+
+/**
+ * Tabla accesible asociada a una gráfica: los mismos datos, en texto, detrás de «Ver como tabla» con
+ * `aria-expanded`. Es el camino que tiene una persona con lector de pantalla (o sin ver el gráfico) para
+ * leer las cifras exactas; la gráfica solo resume.
+ */
+@Component({
+  selector: 'qx-tabla-datos',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <div class="tabla-datos" [attr.data-testid]="testid()">
+      <button
+        type="button"
+        class="alternar"
+        [attr.aria-expanded]="abierta()"
+        [attr.aria-controls]="id"
+        [attr.data-testid]="testid() + '-alternar'"
+        (click)="abierta.set(!abierta())"
+      >
+        {{ abierta() ? 'Ocultar tabla' : 'Ver como tabla' }}
+      </button>
+      @if (abierta()) {
+        <div class="envoltura" [id]="id">
+          <table>
+            <caption>{{ caption() }}</caption>
+            <thead>
+              <tr>
+                @for (c of columnas(); track c.clave) {
+                  <th scope="col" [class.num]="esNumerica(c)">{{ c.etiqueta }}</th>
+                }
+              </tr>
+            </thead>
+            <tbody>
+              @for (f of filas(); track $index) {
+                <tr>
+                  @for (c of columnas(); track c.clave) {
+                    <td [class.num]="esNumerica(c)">{{ celda(f, c) }}</td>
+                  }
+                </tr>
+              } @empty {
+                <tr>
+                  <td class="vacio" [attr.colspan]="columnas().length">Sin datos</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </div>
+  `,
+  styles: `
+    :host { display: block; }
+    .alternar {
+      min-height: var(--qx-tap-min); padding: 0 var(--qx-space-3); border: 1px solid var(--qx-border-soft);
+      border-radius: var(--qx-radius); background: var(--qx-bg); color: var(--qx-text-link);
+      font-size: var(--qx-size-sm); font-weight: var(--qx-weight-bold); cursor: pointer;
+    }
+    .envoltura { overflow-x: auto; margin-top: var(--qx-space-2); }
+    table { width: 100%; border-collapse: collapse; font-size: var(--qx-size-sm); line-height: var(--qx-lh-sm); }
+    caption { text-align: left; padding: var(--qx-space-2) 0; color: var(--qx-text-muted); }
+    th, td { padding: var(--qx-space-1) var(--qx-space-2); border-bottom: 1px solid var(--qx-border-soft); text-align: left; color: var(--qx-text-body); }
+    th { color: var(--qx-text); font-weight: var(--qx-weight-bold); }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .vacio { text-align: center; color: var(--qx-text-muted); }
+  `,
+})
+export class TablaDatosComponent {
+  readonly caption = input.required<string>();
+  readonly columnas = input.required<readonly ColumnaTabla[]>();
+  readonly filas = input.required<readonly FilaTabla[]>();
+  readonly testid = input('tabla-datos');
+
+  protected readonly abierta = signal(false);
+  protected readonly id = `qx-tabla-datos-${++contador}`;
+
+  protected celda(fila: FilaTabla, columna: ColumnaTabla): string {
+    return formatearCelda(fila[columna.clave], columna.formato);
+  }
+
+  protected esNumerica(columna: ColumnaTabla): boolean {
+    return columna.formato !== undefined && columna.formato !== 'texto';
+  }
+}

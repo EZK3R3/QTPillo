@@ -1,0 +1,9 @@
+{
+  "value": {
+    "evidencia_id": "10000000-0000-4000-8000-000000000001",
+    "original": false,
+    "url": "https://example.test/objeto-firmado",
+    "ttl_segundos": 300,
+    "expira_en": "2026-09-15T12:00:00Z"
+  }
+}

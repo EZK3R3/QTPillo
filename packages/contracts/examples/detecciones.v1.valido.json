@@ -1,0 +1,17 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/detecciones.v1.json",
+  "description": "Ejemplo VALIDO: una moto y una persona. bbox = [x, y, ancho, alto] desde la esquina superior izquierda, normalizado en [0, 1]; la segunda caja toca el borde derecho (x + ancho = 1). Sin datos personales.",
+  "value": [
+    {
+      "clase": "moto",
+      "bbox": [0.12, 0.30, 0.25, 0.40],
+      "confianza": 0.91,
+      "vehiculo_id": "v1"
+    },
+    {
+      "clase": "persona",
+      "bbox": [0.80, 0.05, 0.20, 0.60],
+      "confianza": 0.77
+    }
+  ]
+}

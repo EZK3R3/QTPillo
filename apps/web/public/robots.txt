@@ -1,0 +1,4 @@
+User-agent: *
+Disallow: /backoffice
+Disallow: /mis-reportes
+Allow: /

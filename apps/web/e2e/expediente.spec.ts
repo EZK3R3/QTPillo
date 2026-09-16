@@ -1,0 +1,323 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+import AxeBuilder from '@axe-core/playwright';
+import { expect as expectBase, test, type Page } from '@playwright/test';
+import sharp from 'sharp';
+
+import { scoreCardSintetica } from '../src/app/compartido/ui/score-card.fixtures';
+
+/**
+ * E1 y E8 — expediente en revisión (`/backoffice/:id`) SIN datos reales y SIN iniciar sesión.
+ * La sesión del validador se inyecta en localStorage con un JWT sintético (nunca llega a Supabase) y
+ * `rolGuard` decide igual que siempre: espera la sesión persistida y lee `perfiles.rol`, que aquí
+ * responde la intercepción. Todas las lecturas de PostgREST y Storage se responden con fixtures
+ * sintéticos; cualquier escritura (incluido un POST a `decisiones`) y cualquier petición del original
+ * se abortan y se registran. `rpc/registrar_acceso_evidencia` responde como la base para derivadas y
+ * el spec exige que cada GET de Storage llegue DESPUÉS del registro de acceso de esa evidencia (L09). Comprueba el visor redactado con el original deshabilitado, la score card,
+ * la cadena, las cuatro acciones del mismo tamaño y axe en claro y oscuro.
+ */
+
+const expect = expectBase.configure({ timeout: 20_000 });
+const IMPACTOS_SERIOS = new Set(['serious', 'critical']);
+
+function leerEnv(ruta: string): Record<string, string> {
+  if (!existsSync(ruta)) return {};
+  const valores: Record<string, string> = {};
+  for (const linea of readFileSync(ruta, 'utf8').split(/\r?\n/)) {
+    const limpia = linea.trim();
+    const igual = limpia.indexOf('=');
+    if (!limpia || limpia.startsWith('#') || igual < 1) continue;
+    valores[limpia.slice(0, igual).trim()] = limpia.slice(igual + 1).trim().replace(/^['"]|['"]$/g, '');
+  }
+  return valores;
+}
+
+const web = leerEnv(resolve(process.cwd(), '.env'));
+const URL_SUPABASE = web['PUBLIC_SUPABASE_URL'] ?? '';
+const configurado = Boolean(URL_SUPABASE && web['PUBLIC_SUPABASE_ANON_KEY']);
+
+// ── Identificadores y datos sintéticos ────────────────────────────────────────────────────
+const VALIDADOR = '0e2e0000-0000-4000-8000-0000000000b1';
+const AUTOR = '0e2e0000-0000-4000-8000-0000000000c1';
+const REPORTE = '0e2e0000-0000-4000-8000-0000000000d1';
+const SCORE = '0e2e0000-0000-4000-8000-0000000000e1';
+const ORIGINAL_1 = '0e2e0000-0000-4000-8000-000000000101';
+const ORIGINAL_2 = '0e2e0000-0000-4000-8000-000000000102';
+const REDACTADA_1 = '0e2e0000-0000-4000-8000-000000000201';
+const REDACTADA_2 = '0e2e0000-0000-4000-8000-000000000202';
+const RUTA_REDACTADA_1 = `${REPORTE}/${REDACTADA_1}.jpg`;
+const RUTA_REDACTADA_2 = `${REPORTE}/${REDACTADA_2}.jpg`;
+const EXPEDIENTE = 'QTP-2026-000342';
+const CARD = scoreCardSintetica([ORIGINAL_1, ORIGINAL_2], [80, 74]);
+
+const b64url = (valor: unknown) => Buffer.from(JSON.stringify(valor)).toString('base64url');
+
+/** Sesión con la forma que persiste supabase-js; el token es sintético y su firma no es válida. */
+function sesionSintetica() {
+  const ahora = Math.floor(Date.now() / 1000);
+  const correo = 'validador.sintetico@example.test';
+  const token = [
+    b64url({ alg: 'HS256', typ: 'JWT' }),
+    b64url({ sub: VALIDADOR, role: 'authenticated', aud: 'authenticated', is_anonymous: false, email: correo, iat: ahora, exp: ahora + 3600 }),
+    Buffer.from('firma-sintetica').toString('base64url'),
+  ].join('.');
+  const user = {
+    id: VALIDADOR,
+    aud: 'authenticated',
+    role: 'authenticated',
+    email: correo,
+    is_anonymous: false,
+    app_metadata: { provider: 'email' },
+    user_metadata: {},
+    created_at: '2026-09-01T00:00:00Z',
+  };
+  return { access_token: token, token_type: 'bearer', expires_in: 3600, expires_at: ahora + 3600, refresh_token: 'refresco-sintetico', user };
+}
+
+const hash = (c: string) => c.repeat(64);
+
+/** Respuestas de PostgREST por recurso (lo que devolvería la base con la RLS del validador). */
+const RESPUESTAS: Readonly<Record<string, unknown[]>> = {
+  perfiles: [{ rol: 'validador' }],
+  reportes: [
+    {
+      id: REPORTE,
+      autor_id: AUTOR,
+      numero_expediente: EXPEDIENTE,
+      estado: 'en_revision',
+      estado_cambiado_en: '2026-09-14T15:05:00Z',
+      recibido_en: '2026-09-14T15:00:00Z',
+      capturado_en: '2026-09-14T14:59:30Z',
+      tipo_vehiculo_declarado: 'carro',
+      origen_captura: 'live',
+      precision_gps_m: 12,
+      score_vigente_id: SCORE,
+      duplicado_de: null,
+      ciudades: { nombre: 'Medellín' },
+    },
+  ],
+  evidencias: [
+    { id: ORIGINAL_1, tipo: 'original', orden: 1, derivada_de: null, ruta_storage: `${AUTOR}/${REPORTE}/${ORIGINAL_1}.jpg`, sha256_servidor: hash('a'), hash_coincide: true, integridad_verificada_en: '2026-09-14T15:00:05Z', detecciones: null },
+    { id: ORIGINAL_2, tipo: 'original', orden: 2, derivada_de: null, ruta_storage: `${AUTOR}/${REPORTE}/${ORIGINAL_2}.jpg`, sha256_servidor: hash('b'), hash_coincide: true, integridad_verificada_en: '2026-09-14T15:00:06Z', detecciones: null },
+    { id: REDACTADA_1, tipo: 'redactada', orden: 1, derivada_de: ORIGINAL_1, ruta_storage: RUTA_REDACTADA_1, sha256_servidor: hash('c'), hash_coincide: null, integridad_verificada_en: null, detecciones: [{ clase: 'persona', bbox: [0.05, 0.1, 0.12, 0.35], confianza: 0.71 }] },
+    { id: REDACTADA_2, tipo: 'redactada', orden: 2, derivada_de: ORIGINAL_2, ruta_storage: RUTA_REDACTADA_2, sha256_servidor: hash('d'), hash_coincide: null, integridad_verificada_en: null, detecciones: [] },
+  ],
+  vehiculos_reporte: [
+    { id: '0e2e0000-0000-4000-8000-000000000301', evidencia_id: ORIGINAL_1, es_objetivo: true, bbox: [0.3, 0.35, 0.4, 0.3], tipo_vehiculo: 'carro', placa: 'QXT127', placa_legible: true, placa_confianza: 0.93 },
+    { id: '0e2e0000-0000-4000-8000-000000000302', evidencia_id: ORIGINAL_2, es_objetivo: true, bbox: [0.28, 0.4, 0.42, 0.28], tipo_vehiculo: 'carro', placa: null, placa_legible: false, placa_confianza: null },
+  ],
+  clasificaciones: [
+    {
+      id: '0e2e0000-0000-4000-8000-000000000401',
+      fuente: 'vlm',
+      codigo_infraccion: 'C.02',
+      literal: null,
+      confianza: 0.81,
+      razonamiento: 'Carro detenido sobre el andén peatonal (sintético).',
+      esquema_valido: true,
+      guardrails: { texto_en_imagen: true },
+      detalle: {},
+      creado_en: '2026-09-14T15:04:00Z',
+    },
+    {
+      id: '0e2e0000-0000-4000-8000-000000000402',
+      fuente: 'motor_reglas',
+      codigo_infraccion: 'C.02',
+      literal: null,
+      confianza: 1,
+      razonamiento: 'Regla de estacionamiento prohibido (sintético).',
+      esquema_valido: true,
+      guardrails: {},
+      detalle: { regla_verificada: false, aplica: true, motivo: 'aplica' },
+      creado_en: '2026-09-14T15:04:01Z',
+    },
+  ],
+  custodia_eventos: [
+    { secuencia: 1, accion: 'reporte_creado', actor_tipo: 'ciudadano', ocurrido_en: '2026-09-14T15:00:00Z', hash: hash('1'), clave_firma_id: '0e2e0000-0000-4000-8000-000000000501' },
+    { secuencia: 2, accion: 'evidencia_recibida', actor_tipo: 'sistema', ocurrido_en: '2026-09-14T15:00:05Z', hash: hash('2'), clave_firma_id: null },
+    { secuencia: 3, accion: 'score_calculado', actor_tipo: 'ia', ocurrido_en: '2026-09-14T15:03:00Z', hash: hash('3'), clave_firma_id: null },
+    { secuencia: 4, accion: 'estado_cambiado', actor_tipo: 'sistema', ocurrido_en: '2026-09-14T15:05:00Z', hash: hash('4'), clave_firma_id: null },
+  ],
+  auditoria_log: [],
+  'rpc/verificar_cadena': [{ integra: true, eventos: 4, primera_ruptura: null, hash_cabeza: hash('4') }],
+  decisiones: [],
+  scores: [{ id: SCORE, score_card: CARD }],
+  sellos_tiempo: [],
+  infracciones: [{ codigo: 'C.02', descripcion: 'Estacionar en sitios prohibidos (sintético)', verificado: true }],
+  infraccion_literales: [],
+};
+
+interface Registro {
+  /** Orden real de `rpc:<evidencia_id>` y `storage:<ruta>` (registro de acceso y descarga). */
+  readonly accesos: string[];
+  readonly escrituras: string[];
+  readonly storageNoPermitido: string[];
+  readonly authRed: string[];
+  readonly sinFixture: string[];
+}
+
+async function interceptar(page: Page): Promise<Registro> {
+  const registro: Registro = { accesos: [], escrituras: [], storageNoPermitido: [], authRed: [], sinFixture: [] };
+  const imagenes: Record<string, Buffer> = {
+    [RUTA_REDACTADA_1]: await sharp({ create: { width: 960, height: 720, channels: 3, background: { r: 92, g: 108, b: 128 } } }).jpeg({ quality: 70 }).toBuffer(),
+    [RUTA_REDACTADA_2]: await sharp({ create: { width: 960, height: 720, channels: 3, background: { r: 120, g: 96, b: 84 } } }).jpeg({ quality: 70 }).toBuffer(),
+  };
+
+  // Auth: la sesión inyectada no debe tocar la red; si lo hace, se registra y se aborta.
+  await page.route('**/auth/v1/**', async (route) => {
+    registro.authRed.push(`${route.request().method()} ${new URL(route.request().url()).pathname}`);
+    await route.abort('blockedbyclient');
+  });
+
+  await page.route('**/rest/v1/**', async (route) => {
+    const peticion = route.request();
+    const recurso = new URL(peticion.url()).pathname.replace(/^.*\/rest\/v1\//, '');
+    const metodo = peticion.method();
+    if (metodo === 'POST' && recurso === 'rpc/registrar_acceso_evidencia') {
+      const cuerpoRpc = (peticion.postDataJSON() ?? {}) as { p_evidencia_id?: string; p_motivo?: string };
+      const fila = (RESPUESTAS['evidencias'] as { id: string; tipo: string; bucket?: string; ruta_storage: string }[]).find(
+        (e) => e.id === cuerpoRpc.p_evidencia_id,
+      );
+      if (!fila || fila.tipo === 'original' || cuerpoRpc.p_motivo !== 'consulta') {
+        registro.escrituras.push(`${metodo} ${recurso} ${cuerpoRpc.p_evidencia_id ?? '?'} ${cuerpoRpc.p_motivo ?? '?'}`);
+        await route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ code: 'P0001', message: 'acceso_denegado' }) });
+        return;
+      }
+      registro.accesos.push(`rpc:${fila.id}`);
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json; charset=utf-8',
+        body: JSON.stringify([{ bucket: 'evidencias-derivadas', ruta_storage: fila.ruta_storage, ttl_segundos: 300 }]),
+      });
+      return;
+    }
+    const esLectura = metodo === 'GET' || metodo === 'HEAD' || (metodo === 'POST' && recurso === 'rpc/verificar_cadena');
+    if (!esLectura) {
+      registro.escrituras.push(`${metodo} ${recurso}`);
+      await route.abort('blockedbyclient');
+      return;
+    }
+    const filas = RESPUESTAS[recurso];
+    if (!filas) registro.sinFixture.push(recurso);
+    const objeto = (peticion.headers()['accept'] ?? '').includes('vnd.pgrst.object');
+    const cuerpo = objeto ? (filas?.[0] ?? null) : (filas ?? []);
+    await route.fulfill({ status: 200, contentType: 'application/json; charset=utf-8', body: JSON.stringify(cuerpo) });
+  });
+
+  await page.route('**/storage/v1/**', async (route) => {
+    const ruta = decodeURIComponent(new URL(route.request().url()).pathname);
+    const derivada = ruta.split('/object/evidencias-derivadas/')[1];
+    const cuerpo = route.request().method() === 'GET' && derivada ? imagenes[derivada] : undefined;
+    if (cuerpo) {
+      registro.accesos.push(`storage:${derivada}`);
+      await route.fulfill({ status: 200, contentType: 'image/jpeg', body: cuerpo });
+      return;
+    }
+    registro.storageNoPermitido.push(`${route.request().method()} ${ruta}`);
+    await route.abort('blockedbyclient');
+  });
+  return registro;
+}
+
+async function violacionesSerias(page: Page) {
+  const resultado = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
+  return resultado.violations
+    .filter((v) => IMPACTOS_SERIOS.has(v.impact ?? ''))
+    .map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`);
+}
+
+test.describe('expediente en revisión con datos interceptados (E1, E8)', () => {
+  test.skip(() => !configurado, 'Falta apps/web/.env (la clave del almacenamiento de la sesión sale de PUBLIC_SUPABASE_URL)');
+  test.skip(({ isMobile }) => isMobile, 'El backoffice se prueba en escritorio');
+
+  test('visor redactado, score card, cadena y decisión con acciones del mismo tamaño; axe en claro y oscuro; sin escrituras', async ({ page }) => {
+    // Dos pasadas completas de axe sobre el expediente (DOM grande en `ng serve`) superan los 30 s por defecto con la suite en paralelo.
+    test.setTimeout(120_000);
+    const errores: string[] = [];
+    page.on('console', (m) => {
+      if (m.type() === 'error') errores.push(m.text());
+    });
+    page.on('pageerror', (e) => errores.push(e.message));
+
+    const clave = `sb-${new URL(URL_SUPABASE).hostname.split('.')[0]}-auth-token`;
+    await page.addInitScript(([k, v]) => localStorage.setItem(k, v), [clave, JSON.stringify(sesionSintetica())] as const);
+    const registro = await interceptar(page);
+
+    await page.goto(`/backoffice/${REPORTE}`);
+    const cabecera = page.getByTestId('expediente-cabecera');
+    await expect(cabecera).toBeVisible();
+    await expect(cabecera).toContainText(EXPEDIENTE);
+    await expect(cabecera).toContainText('ciudadano');
+    await expect(page.getByTestId('rol-actual')).toHaveText('Validador');
+
+    // Visor: pestaña redactada activa, original deshabilitado, imagen como blob: y overlays.
+    await page.locator('#exp-evidencia').scrollIntoViewIfNeeded();
+    const visor = page.getByTestId('evidence-viewer');
+    await expect(visor).toBeVisible();
+    await expect(page.getByTestId('tab-redactada')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByTestId('tab-original')).toHaveAttribute('aria-disabled', 'true');
+    await expect(page.getByTestId('tab-original')).toHaveAttribute('aria-selected', 'false');
+    await expect(page.getByTestId('imagen-redactada')).toHaveAttribute('src', /^blob:/);
+    await expect(page.getByTestId('deteccion').first()).toBeVisible();
+
+    // Score card con el total agregado (mínimo de las evidencias) y sin fallo aritmético.
+    await page.locator('#exp-score').scrollIntoViewIfNeeded();
+    await expect(page.getByTestId('score-card')).toBeVisible();
+    await expect(page.getByTestId('score-total')).toHaveText(String(CARD.score));
+    await expect(page.getByTestId('aviso-aritmetica')).toHaveCount(0);
+
+    // Cadena de custodia íntegra y propuestas con sus cuatro guardrails.
+    await page.locator('#exp-cadena').scrollIntoViewIfNeeded();
+    await expect(page.getByTestId('chain-timeline')).toBeVisible();
+    await expect(page.getByTestId('evento-custodia')).toHaveCount(4);
+    await expect(page.getByTestId('cadena-integra')).toBeVisible();
+    await expect(page.getByTestId('propuesta')).toHaveCount(2);
+    for (const propuesta of await page.getByTestId('propuesta').all()) await expect(propuesta.locator('ul.guardrails li')).toHaveCount(4);
+
+    // Decisión: cuatro acciones habilitadas con el mismo tamaño en píxeles.
+    const acciones = ['btn-aprobar', 'btn-rechazar', 'btn-devolver', 'btn-duplicado'].map((id) => page.getByTestId(id));
+    for (const accion of acciones) await expect(accion).toBeEnabled();
+    const cajas = await Promise.all(acciones.map((a) => a.boundingBox()));
+    const [primera] = cajas;
+    expect(primera?.width ?? 0).toBeGreaterThanOrEqual(44);
+    expect(primera?.height ?? 0).toBeGreaterThanOrEqual(44);
+    for (const caja of cajas) {
+      expect(Math.abs((caja?.width ?? 0) - (primera?.width ?? -1))).toBeLessThanOrEqual(0.5);
+      expect(Math.abs((caja?.height ?? 0) - (primera?.height ?? -1))).toBeLessThanOrEqual(0.5);
+    }
+
+    // Elegir una acción no escribe nada y registrar sigue bloqueado sin motivo.
+    await page.getByTestId('btn-rechazar').click();
+    await expect(page.getByTestId('btn-registrar-decision')).toBeDisabled();
+
+    // Los errores de consola se evalúan ANTES de inyectar axe: axe-core intenta leer las hojas de
+    // estilo de terceros con fetch() y eso dispara, a propósito, la CSP (connect-src) de la app.
+    expect(errores).toEqual([]);
+
+    await page.emulateMedia({ colorScheme: 'light' });
+    expect(await violacionesSerias(page)).toEqual([]);
+    await page.emulateMedia({ colorScheme: 'dark' });
+    expect(await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(true);
+    expect(await violacionesSerias(page)).toEqual([]);
+
+    // Custodia (L09): cada descarga de una derivada va precedida del registro de acceso de ESA evidencia.
+    const rutaAId = new Map(
+      (RESPUESTAS['evidencias'] as { id: string; ruta_storage: string }[]).map((e) => [e.ruta_storage, e.id] as const),
+    );
+    const descargas = registro.accesos.filter((a) => a.startsWith('storage:'));
+    expect(descargas.length).toBeGreaterThanOrEqual(2);
+    for (const descarga of descargas) {
+      const indice = registro.accesos.indexOf(descarga);
+      const id = rutaAId.get(descarga.slice('storage:'.length));
+      expect(id, `ruta sin evidencia: ${descarga}`).toBeTruthy();
+      expect(registro.accesos.slice(0, indice), `${descarga} sin registro de acceso previo`).toContain(`rpc:${id}`);
+    }
+    expect(registro.accesos.filter((a) => a.startsWith('rpc:')).sort()).toEqual([`rpc:${REDACTADA_1}`, `rpc:${REDACTADA_2}`]);
+
+    expect(registro.escrituras).toEqual([]);
+    expect(registro.storageNoPermitido).toEqual([]);
+    expect(registro.authRed).toEqual([]);
+    expect(registro.sinFixture).toEqual([]);
+  });
+});

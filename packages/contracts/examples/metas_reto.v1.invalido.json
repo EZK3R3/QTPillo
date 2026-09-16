@@ -1,0 +1,28 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/metas_reto.v1.json",
+  "description": "Ejemplo INVALIDO. Debe RECHAZARSE por cinco motivos independientes: (1) metas[0].familia 'velocidad' fuera del enum; (2) metas[0].objetivo -1 negativo; (3) metas[0] con clave 'responsable' prohibida (additionalProperties: false); (4) metas[1]: la familia ocr solo admite la metrica exactitud, no f1; (5) metas[1].objetivo 1.5 supera 1 en una tasa.",
+  "value": {
+    "version": 1,
+    "metas": [
+      {
+        "familia": "velocidad",
+        "metrica": "p95_ms",
+        "dimension_tipo": "total",
+        "dimension_valor": "total",
+        "objetivo": -1,
+        "sentido": "menor_mejor",
+        "fuente": null,
+        "responsable": "equipo"
+      },
+      {
+        "familia": "ocr",
+        "metrica": "f1",
+        "dimension_tipo": "total",
+        "dimension_valor": "total",
+        "objetivo": 1.5,
+        "sentido": "mayor_mejor",
+        "fuente": null
+      }
+    ]
+  }
+}

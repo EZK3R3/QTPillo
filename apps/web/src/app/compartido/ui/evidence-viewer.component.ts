@@ -1,0 +1,564 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  afterRenderEffect,
+  computed,
+  effect,
+  inject,
+  input,
+  linkedSignal,
+  output,
+  signal,
+  untracked,
+  viewChild,
+} from '@angular/core';
+import { NgIcon, provideIcons } from '@ng-icons/core';
+import { lucideEye, lucideLock, lucideRotateCcw, lucideZoomIn, lucideZoomOut } from '@ng-icons/lucide';
+
+import { AvisoComponent } from './aviso.component';
+import { EsqueletoComponent } from './esqueleto.component';
+import { acotarZoom, bboxARect, indiceEnPunto, type CajaOverlay } from './evidence-viewer.logica';
+import { formatearNumero } from './formato-es-co';
+
+export interface MapaForense {
+  readonly id: string;
+  readonly etiqueta: string;
+  /** `blob:` descargado con el JWT del validador desde `evidencias-derivadas`; `null` hasta que se pide (N-04). */
+  readonly url: string | null;
+}
+
+/** Una evidencia tal como la pinta el visor. Nunca incluye el original: ese llega aparte, por la API y con motivo. */
+export interface VistaEvidencia {
+  /** id de la evidencia original (la que referencian el score card y los vehículos). */
+  readonly id: string;
+  readonly orden: number;
+  readonly redactadaUrl: string | null;
+  readonly miniaturaUrl: string | null;
+  readonly mapas: readonly MapaForense[];
+  /** El mapa forense se está descargando (tras registrar el acceso). */
+  readonly mapaCargando: boolean;
+  readonly mapaError: string | null;
+  readonly cajas: readonly CajaOverlay[];
+  readonly cargando: boolean;
+  readonly error: string | null;
+}
+
+type Pestana = 'redactada' | 'original' | 'mapa';
+
+const PASO_DESPLAZAMIENTO = 40;
+
+/**
+ * `EvidenceViewer` (§9.2): redactada por defecto; «original» solo para administración con motivo por la API de
+ * custodia (deshabilitada para el resto); «mapa forense» solo si existe y se descarga la primera vez que se abre
+ * (N-04: cada acceso queda en la cadena, así que no se pide hasta que alguien lo mira). Zoom y desplazamiento con
+ * botones, rueda, arrastre y teclado; overlays en `<canvas>` desde las cajas normalizadas, redibujados al
+ * redimensionar. La imagen se muestra sin filtros ni recortes.
+ */
+@Component({
+  selector: 'qx-evidence-viewer',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [NgIcon, AvisoComponent, EsqueletoComponent],
+  viewProviders: [provideIcons({ lucideZoomIn, lucideZoomOut, lucideRotateCcw, lucideLock, lucideEye })],
+  host: { 'data-testid': 'evidence-viewer' },
+  template: `
+    <div class="pestanas" role="tablist" aria-label="Versión de la evidencia">
+      <button
+        type="button"
+        role="tab"
+        id="ev-tab-redactada"
+        aria-controls="ev-panel"
+        [attr.aria-selected]="pestana() === 'redactada'"
+        [attr.tabindex]="pestana() === 'redactada' ? 0 : -1"
+        (click)="seleccionarPestana('redactada')"
+        (keydown)="navegarPestanas($event)"
+        data-testid="tab-redactada"
+      >
+        Redactada
+      </button>
+      <button
+        type="button"
+        role="tab"
+        id="ev-tab-original"
+        aria-controls="ev-panel"
+        [attr.aria-selected]="pestana() === 'original'"
+        [attr.aria-disabled]="originalDisponible() ? null : 'true'"
+        [attr.tabindex]="originalDisponible() && pestana() === 'original' ? 0 : -1"
+        aria-describedby="ev-aviso-original"
+        (click)="seleccionarPestana('original')"
+        (keydown)="navegarPestanas($event)"
+        data-testid="tab-original"
+      >
+        <ng-icon name="lucideLock" size="16" strokeWidth="1.5" aria-hidden="true" /> Original
+      </button>
+      @if (actual()?.mapas.length) {
+        <button
+          type="button"
+          role="tab"
+          id="ev-tab-mapa"
+          aria-controls="ev-panel"
+          [attr.aria-selected]="pestana() === 'mapa'"
+          [attr.tabindex]="pestana() === 'mapa' ? 0 : -1"
+          (click)="seleccionarPestana('mapa')"
+          (keydown)="navegarPestanas($event)"
+          data-testid="tab-mapa"
+        >
+          Mapa forense
+        </button>
+      }
+    </div>
+    <qx-aviso id="ev-aviso-original" tono="info" testid="aviso-original">
+      @if (originalDisponible()) {
+        El original contiene datos personales: se abre por la API de custodia con un motivo y el acceso queda registrado en la cadena con tu identidad.
+      } @else {
+        Ver el original requiere la API de custodia y es solo administración con motivo: el acceso queda registrado en la cadena.
+      }
+    </qx-aviso>
+
+    <div class="herramientas">
+      <button type="button" (click)="cambiarZoom(-0.25)" [disabled]="zoom() <= 1" aria-label="Alejar" data-testid="btn-alejar">
+        <ng-icon name="lucideZoomOut" size="20" strokeWidth="1.5" aria-hidden="true" />
+      </button>
+      <span class="zoom" aria-live="polite">{{ fmt(zoom() * 100, 0) }} %</span>
+      <button type="button" (click)="cambiarZoom(0.25)" [disabled]="zoom() >= 4" aria-label="Acercar" data-testid="btn-acercar">
+        <ng-icon name="lucideZoomIn" size="20" strokeWidth="1.5" aria-hidden="true" />
+      </button>
+      <button type="button" (click)="restablecer()" aria-label="Restablecer zoom" data-testid="btn-restablecer-zoom">
+        <ng-icon name="lucideRotateCcw" size="20" strokeWidth="1.5" aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        role="switch"
+        [attr.aria-checked]="mostrarOverlays()"
+        (click)="mostrarOverlays.set(!mostrarOverlays())"
+        data-testid="toggle-overlays"
+      >
+        <ng-icon name="lucideEye" size="20" strokeWidth="1.5" aria-hidden="true" /> Detecciones
+      </button>
+      @if (pestana() === 'mapa' && actual()?.mapas.length) {
+        @if ((actual()?.mapas.length ?? 0) > 1) {
+          <label class="control" for="ev-mapa">Mapa</label>
+          <select id="ev-mapa" (change)="mapaId.set(valor($event))">
+            @for (m of actual()?.mapas ?? []; track m.id) {
+              <option [value]="m.id" [selected]="mapaActual()?.id === m.id">{{ m.etiqueta }}</option>
+            }
+          </select>
+        }
+        <label class="control" for="ev-opacidad">Opacidad {{ opacidadMapa() }} %</label>
+        <input id="ev-opacidad" type="range" min="0" max="100" step="5" [value]="opacidadMapa()" (input)="opacidadMapa.set(+valor($event))" />
+      }
+    </div>
+
+    <div id="ev-panel" class="panel" role="tabpanel" [attr.aria-labelledby]="'ev-tab-' + pestana()">
+      @if (actual(); as ev) {
+        @if (pestana() === 'original' && originalCargando()) {
+          <div data-testid="original-cargando"><qx-esqueleto [lineas]="1" alto="320px" /></div>
+        } @else if (pestana() === 'original' && !originalUrl()) {
+          @if (originalError(); as error) {
+            <qx-aviso tono="danger" titulo="No se abrió el original" testid="original-error">
+              {{ error }}
+              <button type="button" class="enlace" (click)="pedirOriginal()" data-testid="btn-reintentar-original">Volver a pedirlo</button>
+            </qx-aviso>
+          } @else {
+            <p class="ayuda" data-testid="original-sin-abrir">
+              El original se abre con un motivo y queda registrado en la cadena.
+              <button type="button" class="enlace" (click)="pedirOriginal()" data-testid="btn-pedir-original">Elegir motivo</button>
+            </p>
+          }
+        } @else if (pestana() !== 'original' && ev.cargando) {
+          <qx-esqueleto [lineas]="1" alto="320px" />
+        } @else if (imagenActual(); as src) {
+          <div
+            class="visor"
+            tabindex="0"
+            role="group"
+            [attr.aria-label]="'Evidencia ' + ev.orden + (pestana() === 'original' ? ' original' : ' redactada')"
+            aria-describedby="ev-ayuda-teclado"
+            [class.arrastrable]="zoom() > 1"
+            (wheel)="alRueda($event)"
+            (keydown)="alTeclado($event)"
+            (pointerdown)="alPresionar($event)"
+            (pointermove)="alMoverPuntero($event)"
+            (pointerup)="alSoltar()"
+            (pointerleave)="alSalir()"
+            data-testid="visor-evidencia"
+          >
+            <div class="lienzo" [style.transform]="transformacion()">
+              <img
+                #imagen
+                [src]="src"
+                [alt]="'Evidencia ' + ev.orden + (pestana() === 'original' ? ', original con datos personales' : ', versión redactada')"
+                draggable="false"
+                (load)="dibujar()"
+                [attr.data-testid]="pestana() === 'original' ? 'imagen-original' : 'imagen-redactada'"
+              />
+              @if (pestana() === 'mapa' && mapaActual()?.url; as mapaUrl) {
+                <img class="mapa" [src]="mapaUrl" alt="" [style.opacity]="opacidadMapa() / 100" draggable="false" data-testid="imagen-mapa" />
+              }
+              <canvas #lienzo class="overlay" aria-hidden="true"></canvas>
+            </div>
+          </div>
+          @if (pestana() === 'original') {
+            <qx-aviso tono="warning" titulo="Original abierto con motivo" testid="aviso-original-abierto">
+              @if (originalMotivo(); as motivo) {
+                Motivo: {{ motivo }}.
+              }
+              Contiene datos personales; se cierra solo al vencer la URL temporal y al cambiar de pestaña o de evidencia. No se guarda en el dispositivo.
+            </qx-aviso>
+          }
+          @if (pestana() === 'mapa') {
+            @if (ev.mapaCargando && !mapaActual()?.url) {
+              <p class="ayuda" role="status" data-testid="mapa-cargando">Cargando el mapa forense: el acceso queda registrado en la cadena.</p>
+            } @else if (ev.mapaError) {
+              <qx-aviso tono="danger" testid="mapa-error">
+                {{ ev.mapaError }}
+                <button type="button" class="enlace" (click)="solicitarMapa(true)" data-testid="btn-reintentar-mapa">Reintentar</button>
+              </qx-aviso>
+            }
+          }
+          <p id="ev-ayuda-teclado" class="ayuda">
+            + y − para zoom, 0 para restablecer, flechas para desplazar, [ y ] para recorrer detecciones, O para mostrarlas u ocultarlas.
+          </p>
+        } @else {
+          <qx-aviso tono="warning" titulo="Sin versión redactada" testid="sin-redactada">
+            {{ ev.error ?? 'Aún no hay una versión redactada de esta evidencia. El original solo se consulta por la API de custodia.' }}
+          </qx-aviso>
+        }
+
+        @if (ev.cajas.length) {
+          <ul class="leyenda" aria-label="Detecciones de la evidencia">
+            @for (caja of ev.cajas; track caja.id; let i = $index) {
+              <li>
+                <button
+                  type="button"
+                  [attr.data-tipo]="caja.tipo"
+                  [attr.aria-pressed]="resaltada() === i"
+                  (mouseenter)="resaltada.set(i)"
+                  (focus)="resaltada.set(i)"
+                  (click)="resaltada.set(resaltada() === i ? -1 : i)"
+                  data-testid="deteccion"
+                >
+                  <span class="muestra" aria-hidden="true"></span>
+                  {{ caja.etiqueta }}@if (caja.confianza !== null) { · {{ fmt(caja.confianza, 2) }} }
+                </button>
+              </li>
+            }
+          </ul>
+        } @else {
+          <p class="ayuda">Sin detecciones registradas para esta evidencia.</p>
+        }
+      }
+    </div>
+
+    @if (evidencias().length > 1) {
+      <ul class="miniaturas" aria-label="Evidencias del reporte">
+        @for (ev of evidencias(); track ev.id) {
+          <li>
+            <button type="button" [attr.aria-pressed]="actual()?.id === ev.id" (click)="elegir(ev.id)" [attr.data-testid]="'miniatura-' + ev.orden">
+              @if (ev.miniaturaUrl) {
+                <img [src]="ev.miniaturaUrl" alt="" draggable="false" />
+              }
+              <span>Evidencia {{ ev.orden }}</span>
+              @if (ev.id === determinanteId()) {
+                <span class="determinante">determinante</span>
+              }
+            </button>
+          </li>
+        }
+      </ul>
+    }
+  `,
+  styles: `
+    :host { display: flex; flex-direction: column; gap: var(--qx-space-2); }
+    .pestanas { display: flex; gap: var(--qx-space-1); border-bottom: 1px solid var(--qx-border-soft); }
+    [role='tab'] { min-height: 32px; padding: 0 var(--qx-space-3); border: 0; border-bottom: 2px solid transparent; background: none; color: var(--qx-text-body); cursor: pointer; font-size: var(--qx-size-sm); display: inline-flex; align-items: center; gap: 4px; }
+    [role='tab'][aria-selected='true'] { border-bottom-color: var(--qx-text-link); color: var(--qx-text-link); font-weight: var(--qx-weight-bold); }
+    [role='tab'][aria-disabled='true'] { color: var(--qx-text-muted); cursor: not-allowed; }
+    .herramientas { display: flex; align-items: center; flex-wrap: wrap; gap: var(--qx-space-1); font-size: var(--qx-size-sm); }
+    .herramientas button, .herramientas select { min-height: 32px; min-width: 32px; display: inline-flex; align-items: center; gap: 4px; padding: 0 var(--qx-space-2); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius-sm); background: var(--qx-bg); color: var(--qx-text-body); cursor: pointer; font-size: var(--qx-size-sm); }
+    .herramientas button:disabled { opacity: 0.5; cursor: not-allowed; }
+    [role='switch'][aria-checked='true'] { border-color: var(--qx-text-link); color: var(--qx-text-link); }
+    .zoom { min-width: 3.5rem; text-align: center; font-variant-numeric: tabular-nums; }
+    .control { color: var(--qx-text-muted); }
+    .visor { position: relative; overflow: hidden; border-radius: var(--qx-radius); background: var(--qx-bg-sunken); touch-action: none; }
+    .visor.arrastrable { cursor: grab; }
+    .lienzo { position: relative; transform-origin: center center; }
+    .lienzo img { display: block; width: 100%; height: auto; max-height: 70vh; object-fit: contain; user-select: none; }
+    .lienzo .mapa { position: absolute; inset: 0; width: 100%; height: 100%; mix-blend-mode: normal; }
+    .overlay { position: absolute; inset: 0; pointer-events: none; }
+    .ayuda { margin: 0; font-size: var(--qx-size-xs); color: var(--qx-text-muted); }
+    .enlace { margin-left: var(--qx-space-1); border: 0; background: none; color: var(--qx-text-link); text-decoration: underline; cursor: pointer; font-size: inherit; }
+    .leyenda, .miniaturas { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--qx-space-1); }
+    .leyenda button { min-height: 32px; display: inline-flex; align-items: center; gap: 6px; padding: 0 var(--qx-space-2); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius-sm); background: var(--qx-bg); color: var(--qx-text-body); cursor: pointer; font-size: var(--qx-size-xs); }
+    .leyenda button[aria-pressed='true'] { border-color: var(--qx-text); font-weight: var(--qx-weight-bold); }
+    .muestra { width: 14px; height: 10px; border: 2px solid var(--qx-border); border-radius: 2px; }
+    [data-tipo='objetivo'] .muestra { border-color: var(--qx-blue); }
+    [data-tipo='deteccion'] .muestra { border-style: dashed; }
+    .miniaturas button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: var(--qx-space-1); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius-sm); background: var(--qx-bg); color: var(--qx-text-body); cursor: pointer; font-size: var(--qx-size-xs); }
+    .miniaturas button[aria-pressed='true'] { border-color: var(--qx-text-link); }
+    .miniaturas img { width: 96px; height: 64px; object-fit: contain; background: var(--qx-bg-sunken); }
+    .determinante { padding: 0 4px; border-radius: var(--qx-radius-sm); background: var(--qx-info-bg); color: var(--qx-info); }
+  `,
+})
+export class EvidenceViewerComponent {
+  readonly evidencias = input.required<readonly VistaEvidencia[]>();
+  readonly determinanteId = input<string | null>(null);
+  readonly seleccionadaId = input<string | null>(null);
+  /** true solo para administración con la API de custodia configurada (DA-06). */
+  readonly originalDisponible = input(false);
+  /** `blob:` del original abierto para la evidencia actual; `null` si no hay ninguno abierto. */
+  readonly originalUrl = input<string | null>(null);
+  readonly originalCargando = input(false);
+  readonly originalError = input<string | null>(null);
+  /** Etiqueta del motivo con el que se abrió el original (para el aviso). */
+  readonly originalMotivo = input<string | null>(null);
+
+  readonly seleccionCambio = output<string>();
+  /** Primera vez que se activa la pestaña «mapa» de una evidencia (id de la original): el dueño descarga el mapa (N-04). */
+  readonly mapaSolicitado = output<string>();
+  /** La persona administradora pidió el original de la evidencia (id): el dueño abre el diálogo de motivo. */
+  readonly originalSolicitado = output<string>();
+  /** Se salió de la pestaña «original» o cambió la evidencia: el dueño revoca el `blob:`. */
+  readonly originalCerrado = output<void>();
+
+  protected readonly fmt = formatearNumero;
+  protected readonly pestana = signal<Pestana>('redactada');
+  protected readonly mostrarOverlays = signal(true);
+  protected readonly resaltada = signal(-1);
+  protected readonly zoom = signal(1);
+  protected readonly desplazamiento = signal({ x: 0, y: 0 });
+  protected readonly opacidadMapa = signal(60);
+  protected readonly mapaId = signal<string | null>(null);
+
+  protected readonly actualId = linkedSignal(
+    () => this.seleccionadaId() ?? this.determinanteId() ?? this.evidencias()[0]?.id ?? null,
+  );
+  protected readonly actual = computed<VistaEvidencia | null>(
+    () => this.evidencias().find((e) => e.id === this.actualId()) ?? this.evidencias().at(0) ?? null,
+  );
+  protected readonly mapaActual = computed<MapaForense | null>(() => {
+    const mapas = this.actual()?.mapas ?? [];
+    return mapas.find((m) => m.id === this.mapaId()) ?? mapas.at(0) ?? null;
+  });
+  /** Imagen de fondo del visor: el original abierto en su pestaña; la redactada en las demás. */
+  protected readonly imagenActual = computed<string | null>(() =>
+    this.pestana() === 'original' ? this.originalUrl() : (this.actual()?.redactadaUrl ?? null),
+  );
+  protected readonly transformacion = computed(() => {
+    const { x, y } = this.desplazamiento();
+    return `translate(${x}px, ${y}px) scale(${this.zoom()})`;
+  });
+
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly imagen = viewChild<ElementRef<HTMLImageElement>>('imagen');
+  private readonly lienzo = viewChild<ElementRef<HTMLCanvasElement>>('lienzo');
+  private arrastre: { x: number; y: number; inicioX: number; inicioY: number } | null = null;
+  /** Evidencias cuyo mapa ya se pidió: la pestaña «mapa» solo emite la primera vez (N-04). */
+  private readonly mapasSolicitados = new Set<string>();
+
+  constructor() {
+    afterRenderEffect(() => {
+      this.actual();
+      this.resaltada();
+      this.mostrarOverlays();
+      this.pestana();
+      this.imagen();
+      this.dibujar();
+    });
+
+    effect((alLimpiar) => {
+      const img = this.imagen()?.nativeElement;
+      if (!img || typeof ResizeObserver === 'undefined') return;
+      const observador = new ResizeObserver(() => this.dibujar());
+      observador.observe(img);
+      alLimpiar(() => observador.disconnect());
+    });
+
+    effect(() => {
+      this.actualId();
+      untracked(() => {
+        this.restablecer();
+        this.resaltada.set(-1);
+        const pestana = this.pestana();
+        if (pestana === 'mapa' && !this.actual()?.mapas.length) this.pestana.set('redactada');
+        if (pestana === 'original') {
+          this.pestana.set('redactada');
+          this.originalCerrado.emit();
+        }
+      });
+    });
+  }
+
+  protected elegir(id: string): void {
+    this.actualId.set(id);
+    this.seleccionCambio.emit(id);
+  }
+
+  /** Cambio de pestaña: «original» pasa por `pedirOriginal`; salir de «original» avisa para revocar el `blob:`. */
+  protected seleccionarPestana(pestana: Pestana): void {
+    if (pestana === 'original') {
+      this.pedirOriginal();
+      return;
+    }
+    const anterior = this.pestana();
+    this.pestana.set(pestana);
+    if (pestana === 'mapa') this.solicitarMapa(false);
+    if (anterior === 'original') this.originalCerrado.emit();
+  }
+
+  /** Solo con `originalDisponible`: abre la pestaña y, si no hay original abierto ni en curso, lo pide al dueño. */
+  protected pedirOriginal(): void {
+    const ev = this.actual();
+    if (!this.originalDisponible() || !ev) return;
+    this.pestana.set('original');
+    if (!this.originalUrl() && !this.originalCargando()) this.originalSolicitado.emit(ev.id);
+  }
+
+  /** Emite `mapaSolicitado` la primera vez por evidencia (o al reintentar tras un error). */
+  protected solicitarMapa(forzar: boolean): void {
+    const ev = this.actual();
+    if (!ev?.mapas.length) return;
+    if (!forzar && (this.mapasSolicitados.has(ev.id) || ev.mapas.some((m) => m.url !== null))) return;
+    this.mapasSolicitados.add(ev.id);
+    this.mapaSolicitado.emit(ev.id);
+  }
+
+  protected cambiarZoom(delta: number): void {
+    const nuevo = acotarZoom(this.zoom() + delta);
+    this.zoom.set(nuevo);
+    if (nuevo === 1) this.desplazamiento.set({ x: 0, y: 0 });
+    else this.desplazar(0, 0);
+  }
+
+  protected restablecer(): void {
+    this.zoom.set(1);
+    this.desplazamiento.set({ x: 0, y: 0 });
+  }
+
+  protected alRueda(evento: WheelEvent): void {
+    evento.preventDefault();
+    this.cambiarZoom(evento.deltaY < 0 ? 0.25 : -0.25);
+  }
+
+  protected alTeclado(evento: KeyboardEvent): void {
+    const cajas = this.actual()?.cajas ?? [];
+    const acciones: Record<string, () => void> = {
+      '+': () => this.cambiarZoom(0.25),
+      '=': () => this.cambiarZoom(0.25),
+      '-': () => this.cambiarZoom(-0.25),
+      '0': () => this.restablecer(),
+      ArrowLeft: () => this.desplazar(PASO_DESPLAZAMIENTO, 0),
+      ArrowRight: () => this.desplazar(-PASO_DESPLAZAMIENTO, 0),
+      ArrowUp: () => this.desplazar(0, PASO_DESPLAZAMIENTO),
+      ArrowDown: () => this.desplazar(0, -PASO_DESPLAZAMIENTO),
+      o: () => this.mostrarOverlays.set(!this.mostrarOverlays()),
+      ']': () => cajas.length && this.resaltada.set((this.resaltada() + 1) % cajas.length),
+      '[': () => cajas.length && this.resaltada.set((this.resaltada() - 1 + cajas.length) % cajas.length),
+      Escape: () => this.resaltada.set(-1),
+    };
+    const accion = acciones[evento.key];
+    if (!accion || evento.ctrlKey || evento.metaKey || evento.altKey) return;
+    evento.preventDefault();
+    evento.stopPropagation();
+    accion();
+  }
+
+  protected alPresionar(evento: PointerEvent): void {
+    if (this.zoom() <= 1) return;
+    const { x, y } = this.desplazamiento();
+    this.arrastre = { x, y, inicioX: evento.clientX, inicioY: evento.clientY };
+    (evento.currentTarget as HTMLElement | null)?.setPointerCapture?.(evento.pointerId);
+  }
+
+  protected alMoverPuntero(evento: PointerEvent): void {
+    if (this.arrastre) {
+      const { x, y, inicioX, inicioY } = this.arrastre;
+      this.desplazamiento.set(this.acotarDesplazamiento(x + evento.clientX - inicioX, y + evento.clientY - inicioY));
+      return;
+    }
+    const img = this.imagen()?.nativeElement;
+    const cajas = this.actual()?.cajas ?? [];
+    if (!img || !cajas.length || !this.mostrarOverlays()) return;
+    const rect = img.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    this.resaltada.set(indiceEnPunto(cajas, (evento.clientX - rect.left) / rect.width, (evento.clientY - rect.top) / rect.height));
+  }
+
+  protected alSoltar(): void {
+    this.arrastre = null;
+  }
+
+  protected alSalir(): void {
+    this.arrastre = null;
+  }
+
+  /** Flechas entre pestañas: mueven el foco; «original» solo se activa con clic o Enter (pide motivo). */
+  protected navegarPestanas(evento: KeyboardEvent): void {
+    if (evento.key !== 'ArrowRight' && evento.key !== 'ArrowLeft') return;
+    evento.preventDefault();
+    const orden: Pestana[] = this.actual()?.mapas.length ? ['redactada', 'original', 'mapa'] : ['redactada', 'original'];
+    const actual = orden.indexOf(((evento.target as HTMLElement).id.replace('ev-tab-', '') as Pestana) || this.pestana());
+    const siguiente = orden[(actual + (evento.key === 'ArrowRight' ? 1 : -1) + orden.length) % orden.length] ?? 'redactada';
+    this.host.nativeElement.querySelector<HTMLElement>(`#ev-tab-${siguiente}`)?.focus();
+    if (siguiente !== 'original') this.seleccionarPestana(siguiente);
+  }
+
+  protected valor(evento: Event): string {
+    return (evento.target as HTMLInputElement | HTMLSelectElement).value;
+  }
+
+  /** Redibuja las cajas al tamaño renderizado de la imagen (el zoom escala lienzo e imagen juntos). */
+  protected dibujar(): void {
+    const canvas = this.lienzo()?.nativeElement;
+    const img = this.imagen()?.nativeElement;
+    if (!canvas || !img) return;
+    const ancho = img.clientWidth;
+    const alto = img.clientHeight;
+    const ratio = globalThis.devicePixelRatio || 1;
+    canvas.width = Math.max(1, Math.round(ancho * ratio));
+    canvas.height = Math.max(1, Math.round(alto * ratio));
+    canvas.style.width = `${ancho}px`;
+    canvas.style.height = `${alto}px`;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.clearRect(0, 0, ancho, alto);
+    if (!this.mostrarOverlays()) return;
+
+    const estilos = getComputedStyle(this.host.nativeElement);
+    const color = (variable: string) => estilos.getPropertyValue(variable).trim();
+    const azul = color('--qx-blue');
+    const borde = color('--qx-border');
+    const foco = color('--qx-text');
+    const resaltada = this.resaltada();
+
+    (this.actual()?.cajas ?? []).forEach((caja, i) => {
+      const r = bboxARect(caja.bbox, ancho, alto);
+      if (!r) return;
+      ctx.setLineDash(caja.tipo === 'deteccion' ? [6, 4] : []);
+      ctx.lineWidth = caja.tipo === 'objetivo' ? 2 : 1.5;
+      ctx.strokeStyle = caja.tipo === 'objetivo' ? azul : borde;
+      ctx.strokeRect(r.x, r.y, r.ancho, r.alto);
+      if (i === resaltada) {
+        ctx.setLineDash([]);
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = foco;
+        ctx.strokeRect(r.x - 3, r.y - 3, r.ancho + 6, r.alto + 6);
+      }
+    });
+  }
+
+  private desplazar(dx: number, dy: number): void {
+    if (this.zoom() <= 1) return;
+    const { x, y } = this.desplazamiento();
+    this.desplazamiento.set(this.acotarDesplazamiento(x + dx, y + dy));
+  }
+
+  private acotarDesplazamiento(x: number, y: number): { x: number; y: number } {
+    const img = this.imagen()?.nativeElement;
+    const zoom = this.zoom();
+    const maxX = img ? (img.clientWidth * (zoom - 1)) / 2 : 0;
+    const maxY = img ? (img.clientHeight * (zoom - 1)) / 2 : 0;
+    return { x: Math.max(-maxX, Math.min(maxX, x)), y: Math.max(-maxY, Math.min(maxY, y)) };
+  }
+}

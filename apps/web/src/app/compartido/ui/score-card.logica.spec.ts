@@ -1,0 +1,295 @@
+import type { ScoreCardV3, Senal } from '@contratos/generated/ts/score_card.v3';
+import esquema from '@contratos/schemas/score_card.v3.json';
+
+import { scoreCardSintetica } from './score-card.fixtures';
+import {
+  TOLERANCIA_SCORE_BRUTO,
+  bandaDeScore,
+  esScoreCardV3,
+  evidenciaDeterminante,
+  frasePrincipal,
+  ordenarPorPenalizacion,
+  presentarBanda,
+  presentarDecisionUmbral,
+  resumirFamilias,
+  variableFamilia,
+  verificarAritmetica,
+} from './score-card.logica';
+
+// ── Validador mínimo de JSON Schema (subconjunto usado por score_card.v3) ──────────────────
+type Esquema = Record<string, unknown>;
+
+function resolver(nodo: Esquema, raiz: Esquema): Esquema {
+  const ref = nodo['$ref'];
+  if (typeof ref === 'string' && ref.startsWith('#/$defs/')) {
+    return resolver((raiz['$defs'] as Record<string, Esquema>)[ref.slice(8)] as Esquema, raiz);
+  }
+  return nodo;
+}
+
+function tipoDe(valor: unknown): string {
+  if (valor === null) return 'null';
+  if (Array.isArray(valor)) return 'array';
+  if (typeof valor === 'number') return Number.isInteger(valor) ? 'integer' : 'number';
+  return typeof valor;
+}
+
+function validar(valor: unknown, nodoCrudo: Esquema, raiz: Esquema, ruta = '$'): string[] {
+  const nodo = resolver(nodoCrudo, raiz);
+  const errores: string[] = [];
+  if (Array.isArray(nodo['oneOf'])) {
+    const ok = (nodo['oneOf'] as Esquema[]).filter((alt) => validar(valor, alt, raiz, ruta).length === 0);
+    return ok.length === 1 ? [] : [`${ruta}: oneOf coincide ${ok.length} veces`];
+  }
+  if (nodo['const'] !== undefined && valor !== nodo['const']) errores.push(`${ruta}: const`);
+  if (Array.isArray(nodo['enum']) && !(nodo['enum'] as unknown[]).includes(valor)) errores.push(`${ruta}: enum`);
+  const tipo = nodo['type'];
+  if (tipo !== undefined) {
+    const tipos = Array.isArray(tipo) ? (tipo as string[]) : [tipo as string];
+    const real = tipoDe(valor);
+    if (!tipos.includes(real) && !(real === 'integer' && tipos.includes('number'))) errores.push(`${ruta}: tipo ${real}`);
+  }
+  if (typeof valor === 'number') {
+    if (typeof nodo['minimum'] === 'number' && valor < nodo['minimum']) errores.push(`${ruta}: minimum`);
+    if (typeof nodo['maximum'] === 'number' && valor > nodo['maximum']) errores.push(`${ruta}: maximum`);
+  }
+  if (typeof valor === 'string' && typeof nodo['pattern'] === 'string' && !new RegExp(nodo['pattern']).test(valor)) {
+    errores.push(`${ruta}: pattern`);
+  }
+  if (Array.isArray(valor) && nodo['items']) {
+    valor.forEach((v, i) => errores.push(...validar(v, nodo['items'] as Esquema, raiz, `${ruta}[${i}]`)));
+  }
+  if (tipoDe(valor) === 'object') {
+    const objeto = valor as Record<string, unknown>;
+    const propiedades = (nodo['properties'] ?? {}) as Record<string, Esquema>;
+    for (const requerida of (nodo['required'] ?? []) as string[]) {
+      if (!(requerida in objeto)) errores.push(`${ruta}.${requerida}: requerida`);
+    }
+    for (const [clave, v] of Object.entries(objeto)) {
+      if (propiedades[clave]) errores.push(...validar(v, propiedades[clave], raiz, `${ruta}.${clave}`));
+      else if (nodo['additionalProperties'] === false) errores.push(`${ruta}.${clave}: no permitida`);
+    }
+  }
+  return errores;
+}
+
+// ── Fixtures sintéticos ────────────────────────────────────────────────────────────────────
+const EV1 = '11111111-1111-4111-8111-111111111111';
+const EV2 = '22222222-2222-4222-8222-222222222222';
+
+function senal(parcial: Partial<Senal> & Pick<Senal, 'clave' | 'familia'>): Senal {
+  return {
+    estado_evaluacion: 'evaluada',
+    motivo_omision: null,
+    valor: 0.5,
+    valor_bool: null,
+    puntaje: 50,
+    confianza: 0.9,
+    peso_nominal: 0.1,
+    peso: 0.1,
+    contribucion: 5,
+    penalizacion: 5,
+    umbral_aplicado: 0.65,
+    modelo_id: null,
+    explicacion: 'Explicación sintética de la señal.',
+    evidencia_salida_id: null,
+    ...parcial,
+  };
+}
+
+function fixture(): ScoreCardV3 {
+  return {
+    version: 3,
+    score: 52.4,
+    score_bruto: 52.4,
+    decision_umbral: 'revisar',
+    umbral_bajo: 40,
+    umbral_alto: 70,
+    perfil_id: '33333333-3333-4333-8333-333333333333',
+    perfil_clave: 'perfil-2026-09-v1',
+    calibrado: false,
+    probabilidad_plagio: 0.1,
+    probabilidad_fraude: null,
+    revision_sugerida: false,
+    evidencia_determinante_id: EV1,
+    evidencias: [
+      {
+        evidencia_id: EV1,
+        orden: 1,
+        score: 52.4,
+        score_bruto: 52.4,
+        decision_umbral: 'revisar',
+        probabilidad_plagio: 0.1,
+        senales_evaluadas: 3,
+        confianza_media: 0.85,
+        senales: [
+          senal({ clave: 'ia_generada_prob', familia: 'ia_generada', puntaje: 19, peso: 0.5, contribucion: 9.5, penalizacion: 40.5, explicacion: 'La probabilidad de imagen generada por IA es alta (0,81 sobre un umbral de 0,65).' }),
+          senal({ clave: 'recaptura_moire', familia: 'recaptura', puntaje: 96, peso: 0.3, contribucion: 28.8, penalizacion: 1.2 }),
+          senal({ clave: 'duplicado_phash', familia: 'duplicado', puntaje: 70.5, peso: 0.2, contribucion: 14.1, penalizacion: 5.9 }),
+          senal({ clave: 'splicing_trufor', familia: 'splicing', estado_evaluacion: 'omitida', motivo_omision: 'sin_sospecha_previa', valor: null, puntaje: null, confianza: null, peso: 0, contribucion: 0, penalizacion: 0 }),
+        ],
+        vetos: [],
+        omitidas: [{ clave: 'splicing_trufor', motivo: 'sin_sospecha_previa' }],
+      },
+      {
+        evidencia_id: EV2,
+        orden: 2,
+        score: 60,
+        score_bruto: 60,
+        decision_umbral: 'revisar',
+        probabilidad_plagio: null,
+        senales_evaluadas: 2,
+        confianza_media: null,
+        senales: [
+          senal({ clave: 'ia_generada_prob', familia: 'ia_generada', puntaje: 40, peso: 0.5, contribucion: 20, penalizacion: 30, confianza: null }),
+          senal({ clave: 'recaptura_moire', familia: 'recaptura', puntaje: 80, peso: 0.5, contribucion: 40, penalizacion: 10, confianza: null }),
+        ],
+        vetos: [],
+        omitidas: [],
+      },
+    ],
+    agregacion: { metodo: 'minimo_con_consenso', promedio: 56.2, divergencia: 3.8, revision_sugerida: false, evidencia_determinante_id: EV1 },
+    vetos: [],
+    omitidas: [{ clave: 'splicing_trufor', motivo: 'sin_sospecha_previa' }],
+    senales_evaluadas: 5,
+    senales_catalogo: 17,
+  };
+}
+
+function conBruto(card: ScoreCardV3, indice: number, bruto: number): ScoreCardV3 {
+  const evidencias = card.evidencias.map((e, i) => (i === indice ? { ...e, score_bruto: bruto, score: bruto } : e));
+  const minimo = Math.min(...evidencias.map((e) => e.score_bruto));
+  return { ...card, evidencias, score_bruto: minimo, score: minimo };
+}
+
+describe('fixtures contra score_card.v3.json', () => {
+  it('el fixture sintético cumple el esquema del contrato', () => {
+    expect(validar(fixture(), esquema as Esquema, esquema as Esquema)).toEqual([]);
+  });
+
+  it('el validador del test detecta una clave fuera del contrato', () => {
+    const invalido = { ...fixture(), placa: 'ABC123' };
+    expect(validar(invalido, esquema as Esquema, esquema as Esquema)).toContain('$.placa: no permitida');
+  });
+
+  it('la tarjeta sintética de los e2e (score-card.fixtures.ts) cumple el esquema, cuadra y agrega por el mínimo', () => {
+    const ids = ['0e2e0000-0000-4000-8000-000000000101', '0e2e0000-0000-4000-8000-000000000102'];
+    const card = scoreCardSintetica(ids, [80, 74]);
+    expect(validar(card, esquema as Esquema, esquema as Esquema)).toEqual([]);
+    expect(esScoreCardV3(card)).toBe(true);
+    const aritmetica = verificarAritmetica(card);
+    expect(aritmetica.evidencias.every((e) => e.cuadra)).toBe(true);
+    expect(aritmetica.agregado.cuadra).toBe(true);
+    expect(aritmetica.cuadra).toBe(true);
+    expect(card.score).toBe(74);
+    expect(evidenciaDeterminante(card)?.evidencia_id).toBe(ids[1]);
+  });
+});
+
+describe('verificarAritmetica (tolerancia del trigger scores_evidencia_coherente)', () => {
+  it('cuadra cuando Σ contribución de las evaluadas = score bruto y el reporte es el mínimo', () => {
+    const r = verificarAritmetica(fixture());
+    expect(r.cuadra).toBe(true);
+    expect(r.evidencias.map((e) => e.suma)).toEqual([52.4, 60]);
+    expect(r.agregado.cuadra).toBe(true);
+  });
+
+  it('las omitidas no suman aunque traigan contribución distinta de cero por error', () => {
+    const card = fixture();
+    const ev = card.evidencias[1];
+    if (!ev) throw new Error('fixture');
+    ev.senales.push(senal({ clave: 'captura_en_vivo', familia: 'captura', estado_evaluacion: 'fallida', motivo_omision: 'error_modelo', contribucion: 99, peso: 0 }));
+    expect(verificarAritmetica(card).evidencias[1]?.suma).toBe(60);
+  });
+
+  it('no cuadra cuando la suma difiere del bruto', () => {
+    const r = verificarAritmetica(conBruto(fixture(), 1, 59.4));
+    expect(r.evidencias[1]?.cuadra).toBe(false);
+    expect(r.evidencias[1]?.diferencia).toBe(0.6);
+    expect(r.cuadra).toBe(false);
+  });
+
+  it('en el borde: diferencia exactamente igual a la tolerancia cuadra; un centésimo más, no', () => {
+    expect(TOLERANCIA_SCORE_BRUTO).toBe(0.05);
+    expect(verificarAritmetica(conBruto(fixture(), 1, 60.05)).evidencias[1]?.cuadra).toBe(true);
+    expect(verificarAritmetica(conBruto(fixture(), 1, 59.95)).evidencias[1]?.cuadra).toBe(true);
+    expect(verificarAritmetica(conBruto(fixture(), 1, 60.06)).evidencias[1]?.cuadra).toBe(false);
+  });
+
+  it('no cuadra si el score del reporte no es el mínimo por evidencia', () => {
+    const r = verificarAritmetica({ ...fixture(), score: 60, score_bruto: 60 });
+    expect(r.agregado.cuadra).toBe(false);
+    expect(r.cuadra).toBe(false);
+  });
+});
+
+describe('ordenarPorPenalizacion', () => {
+  it('evaluadas por penalización descendente y luego omitidas/fallidas', () => {
+    const orden = ordenarPorPenalizacion(fixture().evidencias[0]?.senales ?? []).map((s) => s.clave);
+    expect(orden).toEqual(['ia_generada_prob', 'duplicado_phash', 'recaptura_moire', 'splicing_trufor']);
+  });
+
+  it('no muta la lista original', () => {
+    const senales = fixture().evidencias[0]?.senales ?? [];
+    const copia = senales.map((s) => s.clave);
+    ordenarPorPenalizacion(senales);
+    expect(senales.map((s) => s.clave)).toEqual(copia);
+  });
+});
+
+describe('bandas (§5.2)', () => {
+  it('sigue la regla de antifraude.banda_score con los umbrales del perfil', () => {
+    expect(bandaDeScore(39.99, 40, 70)).toBe('baja');
+    expect(bandaDeScore(40, 40, 70)).toBe('media');
+    expect(bandaDeScore(69.99, 40, 70)).toBe('media');
+    expect(bandaDeScore(70, 40, 70)).toBe('alta');
+    expect(bandaDeScore(55, 30, 50)).toBe('alta');
+  });
+
+  it('la banda alta dice «IA: evidencia auténtica» y ninguna etiqueta dice «aprobado»', () => {
+    expect(presentarBanda(85).etiqueta).toBe('IA: evidencia auténtica');
+    for (const score of [10, 50, 90]) {
+      const p = presentarBanda(score);
+      expect(`${p.etiqueta} ${p.detalle}`.toLowerCase()).not.toContain('aprobad');
+    }
+    expect(presentarDecisionUmbral('descartar').tono).toBe('danger');
+    expect(presentarDecisionUmbral('revisar').tono).toBe('warning');
+    expect(presentarDecisionUmbral('aceptar').tono).toBe('success');
+  });
+});
+
+describe('familias, determinante y frase', () => {
+  it('resume por familia ignorando omitidas y ordena por penalización', () => {
+    const resumen = resumirFamilias(fixture().evidencias[0]?.senales ?? []);
+    expect(resumen.map((f) => f.familia)).toEqual(['ia_generada', 'duplicado', 'recaptura']);
+    expect(resumen[0]).toEqual({ familia: 'ia_generada', contribucion: 9.5, penalizacion: 40.5, senales: 1 });
+    expect(variableFamilia('hash_cliente')).toBe('var(--qx-familia-hash-cliente)');
+  });
+
+  it('la evidencia determinante es la declarada o, si falta, la de menor score', () => {
+    expect(evidenciaDeterminante(fixture())?.evidencia_id).toBe(EV1);
+    expect(evidenciaDeterminante({ ...fixture(), evidencia_determinante_id: null })?.orden).toBe(1);
+  });
+
+  it('la frase explica el score con la señal que más penaliza', () => {
+    expect(frasePrincipal(fixture())).toBe(
+      'Score 52: La probabilidad de imagen generada por IA es alta (0,81 sobre un umbral de 0,65).',
+    );
+  });
+
+  it('con veto, la frase explica el tope aplicado', () => {
+    const card = {
+      ...fixture(),
+      score: 39,
+      vetos: [{ clave: 'duplicado_phash', evidencia_id: EV1, valor: 0.96, umbral_veto: 0.9, tope_score: 39, operador: 'gte' as const }],
+    };
+    expect(frasePrincipal(card)).toContain('un veto de «duplicado_phash» limitó el score bruto de 52 a 39');
+  });
+
+  it('esScoreCardV3 acepta el fixture y rechaza formas ajenas', () => {
+    expect(esScoreCardV3(fixture())).toBe(true);
+    expect(esScoreCardV3({ ...fixture(), version: 2 })).toBe(false);
+    expect(esScoreCardV3({ version: 3, score: 1 })).toBe(false);
+    expect(esScoreCardV3(null)).toBe(false);
+  });
+});

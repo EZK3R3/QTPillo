@@ -1,0 +1,272 @@
+import type {
+  DecisionUmbral,
+  Familia,
+  MotivoOmision,
+  ScoreCardV3,
+  Senal,
+} from '@contratos/generated/ts/score_card.v3';
+
+import { formatearNumero } from './formato-es-co';
+
+export type EvidenciaScore = ScoreCardV3['evidencias'][number];
+
+/**
+ * Tolerancia de `antifraude.scores_evidencia_coherente` (lote 09):
+ * `abs(score_bruto − Σ contribucion) > 0.05` aborta el INSERT. La interfaz usa la MISMA cifra:
+ * si la base aceptó el score, el pie cuadra; si no cuadra, el snapshot no es el que validó la base.
+ */
+export const TOLERANCIA_SCORE_BRUTO = 0.05;
+
+/** El score del reporte es el MÍNIMO por evidencia (igualdad exacta en `scores_coherente`); numeric(5,2). */
+const EPSILON_AGREGADO = 0.005;
+
+const redondear = (valor: number, decimales: number) => {
+  const factor = 10 ** decimales;
+  return Math.round(valor * factor) / factor;
+};
+
+export interface AritmeticaEvidencia {
+  readonly evidenciaId: string;
+  readonly orden: number;
+  /** Σ contribucion de las señales evaluadas, redondeada a 2 decimales. */
+  readonly suma: number;
+  readonly scoreBruto: number;
+  readonly diferencia: number;
+  readonly cuadra: boolean;
+}
+
+export interface ResultadoAritmetica {
+  /** true solo si cuadran todas las evidencias y la agregación. */
+  readonly cuadra: boolean;
+  readonly evidencias: readonly AritmeticaEvidencia[];
+  readonly agregado: {
+    readonly minimoBruto: number | null;
+    readonly minimoScore: number | null;
+    readonly cuadra: boolean;
+  };
+}
+
+/** Comprueba `Σ contribución = score bruto` por evidencia y `score/score_bruto = mínimo por evidencia` en el reporte. */
+export function verificarAritmetica(card: ScoreCardV3): ResultadoAritmetica {
+  const evidencias = card.evidencias.map<AritmeticaEvidencia>((ev) => {
+    const suma = redondear(
+      ev.senales.filter((s) => s.estado_evaluacion === 'evaluada').reduce((total, s) => total + s.contribucion, 0),
+      2,
+    );
+    const diferencia = redondear(Math.abs(ev.score_bruto - suma), 4);
+    return {
+      evidenciaId: ev.evidencia_id,
+      orden: ev.orden,
+      suma,
+      scoreBruto: ev.score_bruto,
+      diferencia,
+      cuadra: diferencia <= TOLERANCIA_SCORE_BRUTO,
+    };
+  });
+
+  const minimoBruto = card.evidencias.length ? Math.min(...card.evidencias.map((e) => e.score_bruto)) : null;
+  const minimoScore = card.evidencias.length ? Math.min(...card.evidencias.map((e) => e.score)) : null;
+  const agregadoCuadra =
+    minimoBruto !== null &&
+    minimoScore !== null &&
+    Math.abs(card.score_bruto - minimoBruto) <= EPSILON_AGREGADO &&
+    Math.abs(card.score - minimoScore) <= EPSILON_AGREGADO;
+
+  return {
+    cuadra: agregadoCuadra && evidencias.every((e) => e.cuadra),
+    evidencias,
+    agregado: { minimoBruto, minimoScore, cuadra: agregadoCuadra },
+  };
+}
+
+/**
+ * Orden del score card (§8.2): primero lo que está mal. Evaluadas por penalización descendente
+ * (desempate: menor contribución, luego clave); después omitidas y fallidas por clave.
+ */
+export function ordenarPorPenalizacion(senales: readonly Senal[]): Senal[] {
+  const evaluadas = senales
+    .filter((s) => s.estado_evaluacion === 'evaluada')
+    .sort((a, b) => b.penalizacion - a.penalizacion || a.contribucion - b.contribucion || a.clave.localeCompare(b.clave));
+  const resto = senales
+    .filter((s) => s.estado_evaluacion !== 'evaluada')
+    .sort((a, b) => a.clave.localeCompare(b.clave));
+  return [...evaluadas, ...resto];
+}
+
+export type Banda = 'baja' | 'media' | 'alta';
+
+export interface PresentacionBanda {
+  readonly banda: Banda;
+  readonly tono: 'danger' | 'warning' | 'success';
+  /** Etiqueta corta junto al número. La alta dice «IA: evidencia auténtica», nunca «aprobado». */
+  readonly etiqueta: string;
+  readonly detalle: string;
+}
+
+const PRESENTACION_BANDA: Readonly<Record<Banda, PresentacionBanda>> = {
+  baja: {
+    banda: 'baja',
+    tono: 'danger',
+    etiqueta: 'Banda baja',
+    detalle: 'Por debajo del umbral bajo: el sistema la descarta sin decisión humana',
+  },
+  media: {
+    banda: 'media',
+    tono: 'warning',
+    etiqueta: 'Banda media',
+    detalle: 'Requiere revisión reforzada',
+  },
+  alta: {
+    banda: 'alta',
+    tono: 'success',
+    etiqueta: 'IA: evidencia auténtica',
+    detalle: 'La IA no encontró motivos para dudar de la evidencia; la decisión sigue siendo humana',
+  },
+};
+
+/** Misma regla que `antifraude.banda_score`: `< bajo` → baja; `< alto` → media; resto → alta. Por defecto §5.2 (40/70). */
+export function bandaDeScore(score: number, umbralBajo = 40, umbralAlto = 70): Banda {
+  if (score < umbralBajo) return 'baja';
+  if (score < umbralAlto) return 'media';
+  return 'alta';
+}
+
+export function presentarBanda(score: number, umbralBajo?: number, umbralAlto?: number): PresentacionBanda {
+  return PRESENTACION_BANDA[bandaDeScore(score, umbralBajo, umbralAlto)];
+}
+
+const BANDA_DE_DECISION: Readonly<Record<DecisionUmbral, Banda>> = {
+  descartar: 'baja',
+  revisar: 'media',
+  aceptar: 'alta',
+};
+
+/** Presentación a partir de la `decision_umbral` que ya fijó la base (bandeja). */
+export function presentarDecisionUmbral(decision: DecisionUmbral): PresentacionBanda {
+  return PRESENTACION_BANDA[BANDA_DE_DECISION[decision]];
+}
+
+/** Las once familias en el orden de §5.3 (de mayor a menor peso visual). */
+export const FAMILIAS: readonly Familia[] = [
+  'ia_generada',
+  'recaptura',
+  'splicing',
+  'duplicado',
+  'gps_hora',
+  'contexto',
+  'hash_cliente',
+  'captura',
+  'metadatos',
+  'procedencia',
+  'calidad',
+];
+
+export const ETIQUETA_FAMILIA: Readonly<Record<Familia, string>> = {
+  ia_generada: 'IA generada',
+  recaptura: 'Recaptura',
+  splicing: 'Edición',
+  duplicado: 'Duplicado',
+  gps_hora: 'GPS y hora',
+  contexto: 'Contexto',
+  hash_cliente: 'Huella del cliente',
+  captura: 'Captura',
+  metadatos: 'Metadatos',
+  procedencia: 'Procedencia',
+  calidad: 'Calidad',
+};
+
+export const ETIQUETA_MOTIVO_OMISION: Readonly<Record<MotivoOmision, string>> = {
+  sin_sospecha_previa: 'Sin sospecha previa',
+  fuente_externa_no_disponible: 'Fuente externa no disponible',
+  dato_ausente: 'Dato ausente',
+  no_aplica: 'No aplica',
+  desactivada_por_configuracion: 'Desactivada por configuración',
+  senal_inactiva: 'Señal inactiva',
+  recurso_no_accesible: 'Recurso no accesible',
+  error_modelo: 'Error del modelo',
+};
+
+/** Variable CSS del color de familia (tokens.css, §5.3): `--qx-familia-ia-generada`. */
+export function variableFamilia(familia: Familia): string {
+  return `var(--qx-familia-${familia.replaceAll('_', '-')})`;
+}
+
+export interface ResumenFamilia {
+  readonly familia: Familia;
+  readonly contribucion: number;
+  readonly penalizacion: number;
+  readonly senales: number;
+}
+
+/** Aporte y penalización por familia (solo evaluadas con peso), por penalización descendente. */
+export function resumirFamilias(senales: readonly Senal[]): ResumenFamilia[] {
+  const acumulado = new Map<Familia, { contribucion: number; penalizacion: number; senales: number }>();
+  for (const s of senales) {
+    if (s.estado_evaluacion !== 'evaluada' || s.peso <= 0) continue;
+    const actual = acumulado.get(s.familia) ?? { contribucion: 0, penalizacion: 0, senales: 0 };
+    actual.contribucion += s.contribucion;
+    actual.penalizacion += s.penalizacion;
+    actual.senales += 1;
+    acumulado.set(s.familia, actual);
+  }
+  return [...acumulado.entries()]
+    .map(([familia, v]) => ({
+      familia,
+      contribucion: redondear(v.contribucion, 2),
+      penalizacion: redondear(v.penalizacion, 2),
+      senales: v.senales,
+    }))
+    .sort((a, b) => b.penalizacion - a.penalizacion || FAMILIAS.indexOf(a.familia) - FAMILIAS.indexOf(b.familia));
+}
+
+/** La evidencia que fijó el mínimo (la que el validador debe mirar primero). */
+export function evidenciaDeterminante(card: ScoreCardV3): EvidenciaScore | null {
+  if (!card.evidencias.length) return null;
+  const porId = card.evidencias.find((e) => e.evidencia_id === card.evidencia_determinante_id);
+  if (porId) return porId;
+  return card.evidencias.reduce((min, e) => (e.score < min.score ? e : min));
+}
+
+/**
+ * Titular explicado (§13): «Score 52: <explicación de la señal que más penaliza la evidencia determinante>».
+ * Nunca un número solo.
+ */
+export function frasePrincipal(card: ScoreCardV3): string {
+  const numero = `Score ${formatearNumero(card.score, 0)}`;
+  const determinante = evidenciaDeterminante(card);
+  const peor = determinante
+    ? ordenarPorPenalizacion(determinante.senales).find((s) => s.estado_evaluacion === 'evaluada' && s.penalizacion > 0)
+    : undefined;
+  if (card.score < card.score_bruto && card.vetos.length) {
+    const veto = card.vetos.reduce((min, v) => (v.tope_score < min.tope_score ? v : min));
+    return `${numero}: un veto de «${veto.clave}» limitó el score bruto de ${formatearNumero(card.score_bruto, 0)} a ${formatearNumero(veto.tope_score, 0)}`;
+  }
+  if (!peor) return `${numero}: ninguna señal evaluada penaliza la evidencia determinante`;
+  return `${numero}: ${peor.explicacion}`;
+}
+
+/** Guarda de forma para el JSONB `antifraude.scores.score_card` antes de pintarlo. */
+export function esScoreCardV3(valor: unknown): valor is ScoreCardV3 {
+  if (!valor || typeof valor !== 'object') return false;
+  const c = valor as Partial<Record<keyof ScoreCardV3, unknown>>;
+  return (
+    c.version === 3 &&
+    typeof c.score === 'number' &&
+    typeof c.score_bruto === 'number' &&
+    typeof c.calibrado === 'boolean' &&
+    Array.isArray(c.evidencias) &&
+    c.evidencias.length > 0 &&
+    c.evidencias.every(
+      (e) =>
+        !!e &&
+        typeof e === 'object' &&
+        Array.isArray((e as EvidenciaScore).senales) &&
+        Array.isArray((e as EvidenciaScore).vetos) &&
+        Array.isArray((e as EvidenciaScore).omitidas),
+    ) &&
+    Array.isArray(c.vetos) &&
+    Array.isArray(c.omitidas) &&
+    !!c.agregacion &&
+    typeof c.agregacion === 'object'
+  );
+}

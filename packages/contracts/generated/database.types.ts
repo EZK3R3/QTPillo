@@ -590,6 +590,18 @@ export type Database = {
           similitud: number
         }[]
       }
+      crear_borrador_perfil: {
+        Args: {
+          p_clave: string
+          p_configuracion_bandas_id?: string
+          p_configuracion_pesos_id?: string
+          p_configuracion_pipeline_id?: string
+          p_configuracion_umbrales_id?: string
+          p_notas?: string
+          p_regla_agregacion?: Json
+        }
+        Returns: string
+      }
       perfil_por_id: {
         Args: { p_perfil_id: string }
         Returns: {
@@ -618,6 +630,7 @@ export type Database = {
           umbrales: Json
         }[]
       }
+      publicar_perfil: { Args: { p_borrador_id: string }; Returns: string }
     }
     Enums: {
       [_ in never]: never
@@ -630,6 +643,7 @@ export type Database = {
     Tables: {
       analisis: {
         Row: {
+          consumidor: Database["public"]["Enums"]["consumidor_analisis"]
           creado_en: string
           disponible_en: string
           duracion_ms: number | null
@@ -652,6 +666,7 @@ export type Database = {
           worker_id: string | null
         }
         Insert: {
+          consumidor?: Database["public"]["Enums"]["consumidor_analisis"]
           creado_en?: string
           disponible_en?: string
           duracion_ms?: number | null
@@ -674,6 +689,7 @@ export type Database = {
           worker_id?: string | null
         }
         Update: {
+          consumidor?: Database["public"]["Enums"]["consumidor_analisis"]
           creado_en?: string
           disponible_en?: string
           duracion_ms?: number | null
@@ -708,13 +724,6 @@ export type Database = {
             columns: ["reporte_id"]
             isOneToOne: false
             referencedRelation: "v_integridad_cadena"
-            referencedColumns: ["reporte_id"]
-          },
-          {
-            foreignKeyName: "analisis_reporte_id_fkey"
-            columns: ["reporte_id"]
-            isOneToOne: false
-            referencedRelation: "v_mis_reportes"
             referencedColumns: ["reporte_id"]
           },
         ]
@@ -854,13 +863,6 @@ export type Database = {
             columns: ["reporte_id"]
             isOneToOne: false
             referencedRelation: "v_integridad_cadena"
-            referencedColumns: ["reporte_id"]
-          },
-          {
-            foreignKeyName: "auditoria_log_reporte_id_fkey"
-            columns: ["reporte_id"]
-            isOneToOne: false
-            referencedRelation: "v_mis_reportes"
             referencedColumns: ["reporte_id"]
           },
         ]
@@ -1135,13 +1137,6 @@ export type Database = {
             columns: ["reporte_id"]
             isOneToOne: false
             referencedRelation: "v_integridad_cadena"
-            referencedColumns: ["reporte_id"]
-          },
-          {
-            foreignKeyName: "clasificaciones_reporte_id_fkey"
-            columns: ["reporte_id"]
-            isOneToOne: false
-            referencedRelation: "v_mis_reportes"
             referencedColumns: ["reporte_id"]
           },
         ]
@@ -1434,13 +1429,6 @@ export type Database = {
             referencedRelation: "v_integridad_cadena"
             referencedColumns: ["reporte_id"]
           },
-          {
-            foreignKeyName: "contexto_reporte_reporte_id_fkey"
-            columns: ["reporte_id"]
-            isOneToOne: true
-            referencedRelation: "v_mis_reportes"
-            referencedColumns: ["reporte_id"]
-          },
         ]
       }
       custodia_eventos: {
@@ -1514,12 +1502,43 @@ export type Database = {
             referencedRelation: "v_integridad_cadena"
             referencedColumns: ["reporte_id"]
           },
+        ]
+      }
+      dataset_distribucion: {
+        Row: {
+          actualizado_en: string
+          cantidad_declarada: number
+          cantidad_encontrada: number
+          cantidad_excluida: number
+          cantidad_valida: number
+          categoria: Database["public"]["Enums"]["categoria_muestra"]
+          version_id: string
+        }
+        Insert: {
+          actualizado_en?: string
+          cantidad_declarada: number
+          cantidad_encontrada?: number
+          cantidad_excluida?: number
+          cantidad_valida?: number
+          categoria: Database["public"]["Enums"]["categoria_muestra"]
+          version_id: string
+        }
+        Update: {
+          actualizado_en?: string
+          cantidad_declarada?: number
+          cantidad_encontrada?: number
+          cantidad_excluida?: number
+          cantidad_valida?: number
+          categoria?: Database["public"]["Enums"]["categoria_muestra"]
+          version_id?: string
+        }
+        Relationships: [
           {
-            foreignKeyName: "custodia_eventos_reporte_id_fkey"
-            columns: ["reporte_id"]
+            foreignKeyName: "dataset_distribucion_version_id_fkey"
+            columns: ["version_id"]
             isOneToOne: false
-            referencedRelation: "v_mis_reportes"
-            referencedColumns: ["reporte_id"]
+            referencedRelation: "dataset_versiones"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -1632,14 +1651,206 @@ export type Database = {
             referencedRelation: "v_integridad_cadena"
             referencedColumns: ["reporte_id"]
           },
+        ]
+      }
+      dataset_proveedores_remotos: {
+        Row: {
+          autorizado: boolean
+          autorizado_en: string | null
+          autorizado_por: string | null
+          condiciones_retencion: string | null
+          creado_en: string
+          datos_transferidos: string[] | null
+          id: string
+          limite_costo_usd: number
+          limite_segundos: number
+          nombre: string
+          proposito: string | null
+        }
+        Insert: {
+          autorizado?: boolean
+          autorizado_en?: string | null
+          autorizado_por?: string | null
+          condiciones_retencion?: string | null
+          creado_en?: string
+          datos_transferidos?: string[] | null
+          id?: string
+          limite_costo_usd?: number
+          limite_segundos?: number
+          nombre: string
+          proposito?: string | null
+        }
+        Update: {
+          autorizado?: boolean
+          autorizado_en?: string | null
+          autorizado_por?: string | null
+          condiciones_retencion?: string | null
+          creado_en?: string
+          datos_transferidos?: string[] | null
+          id?: string
+          limite_costo_usd?: number
+          limite_segundos?: number
+          nombre?: string
+          proposito?: string | null
+        }
+        Relationships: []
+      }
+      dataset_retiros: {
+        Row: {
+          constancia: Json
+          derivados_eliminados: Json
+          eliminacion_verificada: boolean
+          id: string
+          muestra_id: string
+          plazo_productivo_dias: number
+          retirado_en: string
+          retirado_por: string | null
+          version_id: string
+        }
+        Insert: {
+          constancia?: Json
+          derivados_eliminados?: Json
+          eliminacion_verificada?: boolean
+          id?: string
+          muestra_id: string
+          plazo_productivo_dias?: number
+          retirado_en?: string
+          retirado_por?: string | null
+          version_id: string
+        }
+        Update: {
+          constancia?: Json
+          derivados_eliminados?: Json
+          eliminacion_verificada?: boolean
+          id?: string
+          muestra_id?: string
+          plazo_productivo_dias?: number
+          retirado_en?: string
+          retirado_por?: string | null
+          version_id?: string
+        }
+        Relationships: [
           {
-            foreignKeyName: "dataset_muestras_reporte_id_fkey"
-            columns: ["reporte_id"]
-            isOneToOne: true
-            referencedRelation: "v_mis_reportes"
-            referencedColumns: ["reporte_id"]
+            foreignKeyName: "dataset_retiros_muestra_id_fkey"
+            columns: ["muestra_id"]
+            isOneToOne: false
+            referencedRelation: "dataset_muestras"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "dataset_retiros_version_id_fkey"
+            columns: ["version_id"]
+            isOneToOne: false
+            referencedRelation: "dataset_versiones"
+            referencedColumns: ["id"]
           },
         ]
+      }
+      dataset_transferencias: {
+        Row: {
+          costo_usd: number | null
+          eliminacion_verificada: boolean
+          eliminado_en: string | null
+          id: string
+          muestra_id: string | null
+          proveedor_id: string
+          resultado: string
+          transferido_en: string
+          version_id: string
+          volumen_bytes: number | null
+        }
+        Insert: {
+          costo_usd?: number | null
+          eliminacion_verificada?: boolean
+          eliminado_en?: string | null
+          id?: string
+          muestra_id?: string | null
+          proveedor_id: string
+          resultado: string
+          transferido_en?: string
+          version_id: string
+          volumen_bytes?: number | null
+        }
+        Update: {
+          costo_usd?: number | null
+          eliminacion_verificada?: boolean
+          eliminado_en?: string | null
+          id?: string
+          muestra_id?: string | null
+          proveedor_id?: string
+          resultado?: string
+          transferido_en?: string
+          version_id?: string
+          volumen_bytes?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "dataset_transferencias_muestra_id_fkey"
+            columns: ["muestra_id"]
+            isOneToOne: false
+            referencedRelation: "dataset_muestras"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "dataset_transferencias_proveedor_id_fkey"
+            columns: ["proveedor_id"]
+            isOneToOne: false
+            referencedRelation: "dataset_proveedores_remotos"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "dataset_transferencias_version_id_fkey"
+            columns: ["version_id"]
+            isOneToOne: false
+            referencedRelation: "dataset_versiones"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      dataset_versiones: {
+        Row: {
+          activado_en: string | null
+          cantidad_objetivo: number
+          clave: string
+          creado_en: string
+          dataset_hash: string | null
+          distribucion_declarada: Json
+          estado: Database["public"]["Enums"]["estado_version"]
+          id: string
+          retention_period_dias: number
+          retirado_en: string | null
+          semilla: number | null
+          validado_en: string | null
+        }
+        Insert: {
+          activado_en?: string | null
+          cantidad_objetivo?: number
+          clave: string
+          creado_en?: string
+          dataset_hash?: string | null
+          distribucion_declarada?: Json
+          estado?: Database["public"]["Enums"]["estado_version"]
+          id?: string
+          retention_period_dias?: number
+          retirado_en?: string | null
+          semilla?: number | null
+          validado_en?: string | null
+        }
+        Update: {
+          activado_en?: string | null
+          cantidad_objetivo?: number
+          clave?: string
+          creado_en?: string
+          dataset_hash?: string | null
+          distribucion_declarada?: Json
+          estado?: Database["public"]["Enums"]["estado_version"]
+          id?: string
+          retention_period_dias?: number
+          retirado_en?: string | null
+          semilla?: number | null
+          validado_en?: string | null
+        }
+        Relationships: []
       }
       decisiones: {
         Row: {
@@ -1653,7 +1864,7 @@ export type Database = {
           creado_en: string
           id: string
           literal_confirmado: string | null
-          motivo: string
+          motivo: string | null
           reporte_duplicado_de: string | null
           reporte_id: string
           score_id: string | null
@@ -1671,7 +1882,7 @@ export type Database = {
           creado_en?: string
           id?: string
           literal_confirmado?: string | null
-          motivo: string
+          motivo?: string | null
           reporte_duplicado_de?: string | null
           reporte_id: string
           score_id?: string | null
@@ -1689,7 +1900,7 @@ export type Database = {
           creado_en?: string
           id?: string
           literal_confirmado?: string | null
-          motivo?: string
+          motivo?: string | null
           reporte_duplicado_de?: string | null
           reporte_id?: string
           score_id?: string | null
@@ -1747,13 +1958,6 @@ export type Database = {
             referencedColumns: ["reporte_id"]
           },
           {
-            foreignKeyName: "decisiones_reporte_duplicado_de_fkey"
-            columns: ["reporte_duplicado_de"]
-            isOneToOne: false
-            referencedRelation: "v_mis_reportes"
-            referencedColumns: ["reporte_id"]
-          },
-          {
             foreignKeyName: "decisiones_reporte_id_fkey"
             columns: ["reporte_id"]
             isOneToOne: false
@@ -1765,13 +1969,6 @@ export type Database = {
             columns: ["reporte_id"]
             isOneToOne: false
             referencedRelation: "v_integridad_cadena"
-            referencedColumns: ["reporte_id"]
-          },
-          {
-            foreignKeyName: "decisiones_reporte_id_fkey"
-            columns: ["reporte_id"]
-            isOneToOne: false
-            referencedRelation: "v_mis_reportes"
             referencedColumns: ["reporte_id"]
           },
         ]
@@ -1870,6 +2067,133 @@ export type Database = {
             columns: ["hecho_id"]
             isOneToOne: false
             referencedRelation: "hechos_visuales"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      evaluacion_resultados: {
+        Row: {
+          corrida_id: string
+          dimension_tipo: string
+          dimension_valor: string
+          familia: string
+          id: string
+          metrica: string
+          n: number
+          valor: number | null
+        }
+        Insert: {
+          corrida_id: string
+          dimension_tipo: string
+          dimension_valor?: string
+          familia: string
+          id?: string
+          metrica: string
+          n: number
+          valor?: number | null
+        }
+        Update: {
+          corrida_id?: string
+          dimension_tipo?: string
+          dimension_valor?: string
+          familia?: string
+          id?: string
+          metrica?: string
+          n?: number
+          valor?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "evaluacion_resultados_corrida_id_fkey"
+            columns: ["corrida_id"]
+            isOneToOne: false
+            referencedRelation: "evaluaciones_corridas"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      evaluaciones_corridas: {
+        Row: {
+          commit_sha: string | null
+          creado_en: string
+          dataset_hash: string
+          dataset_version: string
+          dataset_version_id: string | null
+          ejecutada_en: string
+          estado: string
+          herramienta: string
+          herramienta_version: string
+          id: string
+          motivo_retiro: string | null
+          mvp: boolean
+          origen_dato: Database["public"]["Enums"]["origen_dato"]
+          particion: string
+          payload: Json
+          payload_sha256: string
+          perfil_ejecucion_id: string
+          prompt_version: string | null
+          registrada_por: string | null
+          registrada_via: string
+          retirada_en: string | null
+          retirada_por: string | null
+          semilla: number | null
+        }
+        Insert: {
+          commit_sha?: string | null
+          creado_en?: string
+          dataset_hash: string
+          dataset_version: string
+          dataset_version_id?: string | null
+          ejecutada_en: string
+          estado: string
+          herramienta: string
+          herramienta_version: string
+          id?: string
+          motivo_retiro?: string | null
+          mvp: boolean
+          origen_dato: Database["public"]["Enums"]["origen_dato"]
+          particion: string
+          payload: Json
+          payload_sha256: string
+          perfil_ejecucion_id: string
+          prompt_version?: string | null
+          registrada_por?: string | null
+          registrada_via: string
+          retirada_en?: string | null
+          retirada_por?: string | null
+          semilla?: number | null
+        }
+        Update: {
+          commit_sha?: string | null
+          creado_en?: string
+          dataset_hash?: string
+          dataset_version?: string
+          dataset_version_id?: string | null
+          ejecutada_en?: string
+          estado?: string
+          herramienta?: string
+          herramienta_version?: string
+          id?: string
+          motivo_retiro?: string | null
+          mvp?: boolean
+          origen_dato?: Database["public"]["Enums"]["origen_dato"]
+          particion?: string
+          payload?: Json
+          payload_sha256?: string
+          perfil_ejecucion_id?: string
+          prompt_version?: string | null
+          registrada_por?: string | null
+          registrada_via?: string
+          retirada_en?: string | null
+          retirada_por?: string | null
+          semilla?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "evaluaciones_corridas_dataset_version_id_fkey"
+            columns: ["dataset_version_id"]
+            isOneToOne: false
+            referencedRelation: "dataset_versiones"
             referencedColumns: ["id"]
           },
         ]
@@ -2071,13 +2395,6 @@ export type Database = {
             columns: ["reporte_id"]
             isOneToOne: false
             referencedRelation: "v_integridad_cadena"
-            referencedColumns: ["reporte_id"]
-          },
-          {
-            foreignKeyName: "evidencias_reporte_id_fkey"
-            columns: ["reporte_id"]
-            isOneToOne: false
-            referencedRelation: "v_mis_reportes"
             referencedColumns: ["reporte_id"]
           },
         ]
@@ -2879,13 +3196,6 @@ export type Database = {
             referencedRelation: "v_integridad_cadena"
             referencedColumns: ["reporte_id"]
           },
-          {
-            foreignKeyName: "reportes_duplicado_de_fkey"
-            columns: ["duplicado_de"]
-            isOneToOne: false
-            referencedRelation: "v_mis_reportes"
-            referencedColumns: ["reporte_id"]
-          },
         ]
       }
       sellos_tiempo: {
@@ -3069,13 +3379,6 @@ export type Database = {
             referencedRelation: "v_integridad_cadena"
             referencedColumns: ["reporte_id"]
           },
-          {
-            foreignKeyName: "vehiculos_reporte_reporte_id_fkey"
-            columns: ["reporte_id"]
-            isOneToOne: false
-            referencedRelation: "v_mis_reportes"
-            referencedColumns: ["reporte_id"]
-          },
         ]
       }
     }
@@ -3173,15 +3476,7 @@ export type Database = {
           numero_expediente: string | null
           reporte_id: string | null
         }
-        Relationships: [
-          {
-            foreignKeyName: "decisiones_codigo_confirmado_fkey"
-            columns: ["decision_codigo_confirmado"]
-            isOneToOne: false
-            referencedRelation: "infracciones"
-            referencedColumns: ["codigo"]
-          },
-        ]
+        Relationships: []
       }
       v_trazabilidad: {
         Row: {
@@ -3201,8 +3496,17 @@ export type Database = {
       }
     }
     Functions: {
+      app_analisis_simulado: {
+        Args: { p_analisis_id: string }
+        Returns: boolean
+      }
+      app_es_administrador: { Args: never; Returns: boolean }
       app_es_anonimo: { Args: never; Returns: boolean }
       app_es_validador: { Args: never; Returns: boolean }
+      app_reporte_en_simulacion: {
+        Args: { p_reporte_id: string }
+        Returns: boolean
+      }
       app_rol: {
         Args: never
         Returns: Database["public"]["Enums"]["rol_usuario"]
@@ -3216,8 +3520,16 @@ export type Database = {
           scopes: string[]
         }[]
       }
+      cambiar_activo_cliente_integracion: {
+        Args: { p_activo: boolean; p_cliente_id: string }
+        Returns: undefined
+      }
       cancelar_analisis: { Args: { p_analisis_id: string }; Returns: undefined }
       completar_analisis: {
+        Args: { p_analisis_id: string }
+        Returns: undefined
+      }
+      completar_analisis_simulado: {
         Args: { p_analisis_id: string }
         Returns: undefined
       }
@@ -3239,6 +3551,14 @@ export type Database = {
           isOneToOne: true
           isSetofReturn: false
         }
+      }
+      crear_cliente_integracion: {
+        Args: { p_expira_en?: string; p_nombre: string; p_scopes: string[] }
+        Returns: {
+          api_key: string
+          cliente_id: string
+          prefijo_clave: string
+        }[]
       }
       crear_reporte: {
         Args: {
@@ -3265,6 +3585,10 @@ export type Database = {
       }
       custodia_hash_canonico: { Args: { p: Json }; Returns: string }
       custodia_payload_valido: { Args: { p: Json }; Returns: boolean }
+      dataset_activar_version: { Args: { p_version_id: string }; Returns: Json }
+      dataset_calcular_hash: { Args: { p_version_id: string }; Returns: string }
+      dataset_estado_corpus: { Args: { p_version_id: string }; Returns: Json }
+      dataset_validar_version: { Args: { p_version_id: string }; Returns: Json }
       ejecutar_retencion: { Args: { p_simular?: boolean }; Returns: Json }
       emitir_custodia: {
         Args: {
@@ -3277,6 +3601,64 @@ export type Database = {
           p_reporte_id: string
         }
         Returns: number
+      }
+      evaluacion_conteo: { Args: { p: Json }; Returns: number }
+      evaluacion_tasa_coherente: {
+        Args: { p_declarada: Json; p_parte: number; p_total: number }
+        Returns: boolean
+      }
+      evaluaciones_serie: {
+        Args: {
+          p_dimension_tipo?: string
+          p_familia?: string
+          p_metrica?: string
+          p_origen: Database["public"]["Enums"]["origen_dato"]
+          p_particion: string
+        }
+        Returns: {
+          corrida_id: string
+          dataset_hash: string
+          dataset_version: string
+          dimension_tipo: string
+          dimension_valor: string
+          ejecutada_en: string
+          estado_corrida: string
+          familia: string
+          metrica: string
+          mvp: boolean
+          n: number
+          origen_dato: Database["public"]["Enums"]["origen_dato"]
+          particion: string
+          perfil_clave: string
+          perfil_ejecucion_id: string
+          prompt_version: string
+          valor: number
+        }[]
+      }
+      evaluaciones_ultima: {
+        Args: {
+          p_origen: Database["public"]["Enums"]["origen_dato"]
+          p_particion: string
+        }
+        Returns: {
+          corrida_id: string
+          dataset_hash: string
+          dataset_version: string
+          dimension_tipo: string
+          dimension_valor: string
+          ejecutada_en: string
+          estado_corrida: string
+          familia: string
+          metrica: string
+          mvp: boolean
+          n: number
+          origen_dato: Database["public"]["Enums"]["origen_dato"]
+          particion: string
+          perfil_clave: string
+          perfil_ejecucion_id: string
+          prompt_version: string
+          valor: number
+        }[]
       }
       finalizar_neurocnt: {
         Args: {
@@ -3297,14 +3679,52 @@ export type Database = {
         Returns: undefined
       }
       latir_analisis: { Args: { p_analisis_id: string }; Returns: undefined }
+      latir_analisis_simulado: {
+        Args: { p_analisis_id: string }
+        Returns: undefined
+      }
       limites_captura: { Args: never; Returns: Json }
+      mapa_calor_reportes: {
+        Args: {
+          p_ciudad_id: string
+          p_codigos?: string[]
+          p_desde: string
+          p_estados?: Database["public"]["Enums"]["estado_reporte"][]
+          p_hasta: string
+          p_tamano_celda_m?: number
+        }
+        Returns: Json
+      }
       marcar_analisis_incompleto: {
+        Args: { p_analisis_id: string; p_error: string; p_error_codigo: string }
+        Returns: undefined
+      }
+      marcar_analisis_incompleto_simulado: {
         Args: { p_analisis_id: string; p_error: string; p_error_codigo: string }
         Returns: undefined
       }
       marcar_reporte_duplicado: {
         Args: { p_original_id: string; p_reporte_id: string }
         Returns: undefined
+      }
+      mis_reportes: {
+        Args: never
+        Returns: {
+          analisis_creado_en: string
+          analisis_estado: Database["public"]["Enums"]["estado_analisis"]
+          analisis_finalizado_en: string
+          analisis_version: number
+          decision_accion: Database["public"]["Enums"]["accion_decision"]
+          decision_codigo_confirmado: string
+          decision_creado_en: string
+          estado: Database["public"]["Enums"]["estado_reporte"]
+          numero_expediente: string
+          reporte_id: string
+        }[]
+      }
+      neuralmask_derivada_valida: {
+        Args: { p_modelo_id: string; p_original_id: string }
+        Returns: string
       }
       neurocnt_es_anonimizacion: {
         Args: { p_anterior: Json; p_nuevo: Json; p_tabla: string }
@@ -3316,6 +3736,10 @@ export type Database = {
         Returns: boolean
       }
       ping_actividad: { Args: never; Returns: undefined }
+      publicar_configuracion: {
+        Args: { p_clave: string; p_descripcion?: string; p_valor: Json }
+        Returns: string
+      }
       reconciliar_retencion: { Args: never; Returns: Json }
       recuperar_analisis_colgados: {
         Args: { p_max_silencio?: string }
@@ -3328,6 +3752,29 @@ export type Database = {
           ruta_storage: string
           ttl_segundos: number
         }[]
+      }
+      registrar_clave_firma: {
+        Args: {
+          p_clave_publica: string
+          p_nombre: string
+          p_reemplaza_id?: string
+        }
+        Returns: string
+      }
+      registrar_decision_api: {
+        Args: { p_reporte_id: string; p_solicitud: Json }
+        Returns: {
+          creado_en: string
+          decision_id: string
+          estado_reporte: Database["public"]["Enums"]["estado_reporte"]
+          evento_id: number
+          hash: string
+          secuencia: number
+        }[]
+      }
+      registrar_evaluacion_corrida: {
+        Args: { p_corrida: Json }
+        Returns: string
       }
       registrar_neurocnt: {
         Args: {
@@ -3349,8 +3796,67 @@ export type Database = {
         }
         Returns: undefined
       }
+      reintentar_analisis_simulado: {
+        Args: {
+          p_analisis_id: string
+          p_error: string
+          p_error_codigo: string
+          p_incompleto?: boolean
+        }
+        Returns: undefined
+      }
+      reservar_analisis_simulacion: {
+        Args: { p_analisis_id: string }
+        Returns: undefined
+      }
+      retirar_evaluacion_corrida: {
+        Args: { p_corrida_id: string; p_motivo: string }
+        Returns: undefined
+      }
+      rotar_cliente_integracion: {
+        Args: { p_cliente_id: string }
+        Returns: {
+          api_key: string
+          prefijo_clave: string
+        }[]
+      }
+      serie_reportes: {
+        Args: {
+          p_ciudad_id?: string
+          p_codigos?: string[]
+          p_desde: string
+          p_estados?: Database["public"]["Enums"]["estado_reporte"][]
+          p_granularidad?: string
+          p_hasta: string
+        }
+        Returns: {
+          codigo_infraccion: string
+          estado: Database["public"]["Enums"]["estado_reporte"]
+          n: number
+          periodo: string
+        }[]
+      }
+      solicitar_sello_expediente: {
+        Args: {
+          p_detalle?: Json
+          p_hash_sellado: string
+          p_prueba?: string
+          p_reporte_id: string
+        }
+        Returns: string
+      }
       tomar_analisis: {
         Args: { p_worker_id: string }
+        Returns: {
+          analisis_id: string
+          intento: number
+          perfil_ejecucion_id: string
+          reporte_id: string
+          version: number
+        }[]
+      }
+      tomar_analisis_simulado: {
+        Args: { p_simulador_id: string }
         Returns: {
           analisis_id: string
           intento: number
@@ -3461,6 +3967,7 @@ export type Database = {
         | "ia_generada"
         | "duplicada"
         | "adversarial"
+      consumidor_analisis: "worker" | "simulador"
       decision_umbral: "descartar" | "revisar" | "aceptar"
       estado_analisis:
         | "pendiente"
@@ -3503,6 +4010,7 @@ export type Database = {
         | "purgado"
       estado_sello: "pendiente" | "confirmado" | "fallido"
       estado_senal: "evaluada" | "omitida" | "fallida"
+      estado_version: "borrador" | "validado" | "activo" | "retirado"
       etapa_analisis:
         | "integridad"
         | "exif_gps"
@@ -3759,6 +4267,7 @@ export const Constants = {
         "duplicada",
         "adversarial",
       ],
+      consumidor_analisis: ["worker", "simulador"],
       decision_umbral: ["descartar", "revisar", "aceptar"],
       estado_analisis: [
         "pendiente",
@@ -3806,6 +4315,7 @@ export const Constants = {
       ],
       estado_sello: ["pendiente", "confirmado", "fallido"],
       estado_senal: ["evaluada", "omitida", "fallida"],
+      estado_version: ["borrador", "validado", "activo", "retirado"],
       etapa_analisis: [
         "integridad",
         "exif_gps",

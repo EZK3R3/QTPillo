@@ -15,14 +15,19 @@
     "db:new": "supabase migration new",
     "db:reset": "supabase db reset",
     "db:test": "supabase test db",
-    "db:types": "supabase gen types --lang=typescript --local --schema public --schema antifraude > packages/contracts/generated/database.types.ts",
+    "db:types": "supabase gen types typescript --linked --schema public --schema antifraude > packages/contracts/generated/database.types.ts",
+    "db:types:local": "supabase gen types typescript --local --schema public --schema antifraude > packages/contracts/generated/database.types.ts",
     "db:harness": "bash infra/pg-harness/run.sh",
     "db:harness:test": "bash infra/pg-harness/run.sh --tests",
     "db:list": "supabase migration list",
     "db:push:dry": "supabase db push --dry-run",
     "db:push": "supabase db push",
+    "contracts:ts": "node packages/contracts/scripts/generar_ts.mjs",
     "verify": "python -m uv run --frozen python scripts/verify.py",
     "lint": "pnpm verify",
     "test": "pnpm verify"
+  },
+  "devDependencies": {
+    "json-schema-to-typescript": "16.0.0"
   }
 }

@@ -1,0 +1,21 @@
+{
+  "$comment": "Tokens de diseño de QTPillo (docs/arquitectura/diseno-marca.md §3.2). Fuente compartida por apps/web y cualquier consumidor futuro; apps/web/src/styles/tokens.css es su copia CSS.",
+  "color": {
+    "brand":   { "dark": "#211C33", "cyan": "#61C7D0", "blue": "#2E13F5",
+                 "purple": "#5B19D1", "green": "#5DC99A", "orange": "#F2A341" },
+    "text":    { "default": "#211C33", "body": "#3A3A3A", "muted": "#6B6B6B",
+                 "link": "#2E13F5", "invert": "#FFFFFF" },
+    "surface": { "base": "#FFFFFF", "subtle": "#F7F7FA", "sunken": "#EFEFF4" },
+    "border":  { "default": "#AEABAB", "soft": "#E3E3E9" },
+    "state":   {
+      "success": { "fg": "#1F7A52", "bg": "#E4F5EC", "fill": "#5DC99A" },
+      "warning": { "fg": "#A05C00", "bg": "#FDF0DE", "fill": "#F2A341" },
+      "danger":  { "fg": "#C72432", "bg": "#FBE3E5", "fill": "#E86470" },
+      "info":    { "fg": "#0F6C77", "bg": "#E3F4F6", "fill": "#61C7D0" },
+      "neutral": { "fg": "#6B6B6B", "bg": "#F0F0F3", "fill": "#AEABAB" }
+    }
+  },
+  "font": { "sans": "Lato", "mono": "JetBrains Mono" },
+  "radius": { "sm": 4, "base": 8, "lg": 12, "pill": 999 },
+  "space": [4, 8, 12, 16, 24, 32, 48, 64]
+}

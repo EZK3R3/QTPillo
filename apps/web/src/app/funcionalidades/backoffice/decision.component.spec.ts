@@ -1,0 +1,220 @@
+import { Dialog } from '@angular/cdk/dialog';
+import { TestBed } from '@angular/core/testing';
+import type { DecisionRegistradaV1 } from '@contratos/generated/ts/decision_registrada.v1';
+import { of } from 'rxjs';
+import { vi } from 'vitest';
+
+import { AVISO_SIN_FIRMA, DecisionComponent, type DecisionRegistradaEvento } from './decision.component';
+import { ErrorDecisionRegistrada, type ContextoDecision } from './decision.logica';
+import type { ResultadoDecision, ViaDecision } from './decision/puerto-decision';
+import { DecisionService } from './servicios/decision.service';
+
+/**
+ * E8c / E10.2 — `qx-decision`: cuatro acciones del mismo peso, validación previa a la red, confirmación explícita
+ * y resultado según el puerto: con `insert` la decisión se anuncia «sin firma» (`aviso-sin-firma`); con `api`
+ * muestra `firma.estado` y `sello.estado`; un `DEC-SOLO-API` (INSERT revocado) se lee tal cual. Servicio y
+ * diálogo simulados (el diálogo confirma siempre).
+ */
+
+const CONTEXTO: ContextoDecision = {
+  reporteId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  estado: 'en_revision',
+  scoreVigenteId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+  esPropio: false,
+};
+
+const SIN_FIRMA: ResultadoDecision = { via: 'insert', firma: 'sin_firma', sello: 'sin_sello', registrada: null };
+
+function registradaApi(): DecisionRegistradaV1 {
+  return {
+    decision_id: '99999999-9999-4999-8999-999999999999',
+    reporte_id: CONTEXTO.reporteId,
+    accion: 'rechazar',
+    estado_reporte: 'rechazado',
+    creado_en: '2026-09-15T10:00:01Z',
+    custodia: { evento_id: 41, secuencia: 7, hash: 'f'.repeat(64) },
+    firma: { estado: 'firmada', motivo: null, clave_firma_id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', huella: 'ab'.repeat(16) },
+    sello: { estado: 'pendiente', sello_id: null, proveedor: 'opentimestamps', enviado_a_calendario: false },
+  };
+}
+
+const FIRMADA: ResultadoDecision = { via: 'api', firma: 'firmada', sello: 'pendiente', registrada: registradaApi() };
+
+async function montar(contexto: ContextoDecision = CONTEXTO, opciones: { via?: ViaDecision; registrar?: () => Promise<ResultadoDecision> } = {}) {
+  const servicio = {
+    via: opciones.via ?? 'insert',
+    catalogo: vi.fn(async () => [
+      { codigo: 'C.02', descripcion: 'Estacionar en sitios prohibidos', verificado: true, literales: [{ literal: 'a', descripcion: 'Sobre andenes', verificado: true }] },
+    ]),
+    buscarPorExpediente: vi.fn(async () => null),
+    registrar: vi.fn(opciones.registrar ?? (async () => SIN_FIRMA)),
+  };
+  const dialog = { open: vi.fn(() => ({ closed: of(true) })), openDialogs: [] as unknown[] };
+  TestBed.configureTestingModule({
+    providers: [
+      { provide: DecisionService, useValue: servicio },
+      { provide: Dialog, useValue: dialog },
+    ],
+  });
+  const fixture = TestBed.createComponent(DecisionComponent);
+  fixture.componentRef.setInput('contexto', contexto);
+  const registradas: DecisionRegistradaEvento[] = [];
+  fixture.componentInstance.registrada.subscribe((e) => registradas.push(e));
+  fixture.detectChanges();
+  await fixture.whenStable();
+  const raiz = fixture.nativeElement as HTMLElement;
+  const porTestid = <T extends HTMLElement>(id: string) => raiz.querySelector<T>(`[data-testid="${id}"]`);
+  const refrescar = async () => {
+    fixture.detectChanges();
+    await fixture.whenStable();
+  };
+  /** Rechazar con categoría y motivo válidos, y pulsar «Registrar decisión» (el diálogo simulado confirma). */
+  const rechazar = async () => {
+    porTestid<HTMLButtonElement>('btn-rechazar')?.click();
+    await refrescar();
+    const categoria = porTestid<HTMLSelectElement>('select-categoria');
+    const motivo = porTestid<HTMLTextAreaElement>('input-motivo');
+    if (!categoria || !motivo) throw new Error('formulario incompleto');
+    categoria.value = 'no_es_infraccion';
+    categoria.dispatchEvent(new Event('change'));
+    motivo.value = 'No hay vehículo en la zona señalada por el ciudadano.';
+    motivo.dispatchEvent(new Event('input'));
+    await refrescar();
+    porTestid<HTMLButtonElement>('btn-registrar-decision')?.click();
+    await refrescar();
+    await vi.waitFor(() => expect(servicio.registrar).toHaveBeenCalledTimes(1));
+    await refrescar();
+  };
+  return { fixture, raiz, porTestid, refrescar, servicio, dialog, registradas, rechazar };
+}
+
+describe('DecisionComponent', () => {
+  it('las cuatro acciones tienen el mismo peso visual y están habilitadas en revisión', async () => {
+    const { porTestid } = await montar();
+    const botones = ['btn-aprobar', 'btn-rechazar', 'btn-devolver', 'btn-duplicado'].map((id) => porTestid<HTMLButtonElement>(id));
+    expect(botones.every((b) => b !== null && !b.disabled)).toBe(true);
+    expect(new Set(botones.map((b) => b?.className)).size).toBe(1);
+  });
+
+  it('registrar queda deshabilitado sin motivo y se habilita al completar categoría y motivo', async () => {
+    const { porTestid, refrescar } = await montar();
+    porTestid<HTMLButtonElement>('btn-rechazar')?.click();
+    await refrescar();
+
+    const registrar = () => porTestid<HTMLButtonElement>('btn-registrar-decision');
+    expect(registrar()?.disabled).toBe(true);
+
+    const categoria = porTestid<HTMLSelectElement>('select-categoria');
+    if (!categoria) throw new Error('sin select de categoría');
+    categoria.value = 'no_es_infraccion';
+    categoria.dispatchEvent(new Event('change'));
+    await refrescar();
+    expect(registrar()?.disabled).toBe(true);
+    expect(porTestid('decision-pendientes')?.textContent).toContain('motivo');
+
+    const motivo = porTestid<HTMLTextAreaElement>('input-motivo');
+    if (!motivo) throw new Error('sin motivo');
+    motivo.value = 'corto';
+    motivo.dispatchEvent(new Event('input'));
+    await refrescar();
+    expect(registrar()?.disabled).toBe(true);
+
+    motivo.value = 'No hay vehículo en la zona señalada por el ciudadano.';
+    motivo.dispatchEvent(new Event('input'));
+    await refrescar();
+    expect(registrar()?.disabled).toBe(false);
+  });
+
+  it('aprobar no se habilita sin la casilla de confirmación explícita', async () => {
+    const { porTestid, refrescar } = await montar();
+    porTestid<HTMLButtonElement>('btn-aprobar')?.click();
+    await refrescar();
+    const codigo = porTestid<HTMLSelectElement>('select-codigo');
+    const motivo = porTestid<HTMLTextAreaElement>('input-motivo');
+    if (!codigo || !motivo) throw new Error('formulario incompleto');
+    codigo.value = 'C.02';
+    codigo.dispatchEvent(new Event('change'));
+    await refrescar();
+    const literal = porTestid<HTMLSelectElement>('select-literal');
+    if (!literal) throw new Error('sin literal');
+    literal.value = 'a';
+    literal.dispatchEvent(new Event('change'));
+    motivo.value = 'Vehículo sobre el andén con placa legible.';
+    motivo.dispatchEvent(new Event('input'));
+    await refrescar();
+    expect(porTestid<HTMLButtonElement>('btn-registrar-decision')?.disabled).toBe(true);
+
+    const casilla = porTestid<HTMLInputElement>('chk-confirmo-codigo');
+    if (!casilla) throw new Error('sin casilla');
+    casilla.checked = true;
+    casilla.dispatchEvent(new Event('change'));
+    await refrescar();
+    expect(porTestid<HTMLButtonElement>('btn-registrar-decision')?.disabled).toBe(false);
+  });
+
+  it('fuera de revisión solo permite devolver desde error_analisis', async () => {
+    const { porTestid } = await montar({ ...CONTEXTO, estado: 'error_analisis', scoreVigenteId: null });
+    expect(porTestid<HTMLButtonElement>('btn-devolver')?.disabled).toBe(false);
+    expect(porTestid<HTMLButtonElement>('btn-aprobar')?.disabled).toBe(true);
+    expect(porTestid<HTMLButtonElement>('btn-rechazar')?.disabled).toBe(true);
+    expect(porTestid<HTMLButtonElement>('btn-duplicado')?.disabled).toBe(true);
+  });
+
+  it('camino insert: confirma avisando «sin firma», registra la fila de construirInsert y muestra aviso-sin-firma; emite el resultado', async () => {
+    const { porTestid, servicio, dialog, registradas, rechazar } = await montar();
+    await rechazar();
+
+    expect(dialog.open).toHaveBeenCalledTimes(1);
+    const datosDialogo = (dialog.open.mock.calls[0] as unknown[])[1] as { data: { aviso: string } };
+    expect(datosDialogo.data.aviso).toContain('sin firma');
+    expect(servicio.registrar).toHaveBeenCalledWith({
+      reporte_id: CONTEXTO.reporteId,
+      accion: 'rechazar',
+      motivo: 'No hay vehículo en la zona señalada por el ciudadano.',
+      score_id: CONTEXTO.scoreVigenteId,
+      categoria_motivo: 'no_es_infraccion',
+    });
+    expect(porTestid('decision-resultado')?.textContent).toContain('quedó en la cadena de custodia');
+    expect(porTestid('aviso-sin-firma')?.textContent).toContain(AVISO_SIN_FIRMA);
+    expect(porTestid('decision-firma')).toBeNull();
+    expect(porTestid('decision-sello')).toBeNull();
+    expect(registradas).toEqual([{ accion: 'rechazar', resultado: SIN_FIRMA }]);
+    expect(porTestid('formulario-decision')).toBeNull();
+  });
+
+  it('camino api: muestra firma.estado y sello.estado de decision_registrada.v1 y no avisa «sin firma»', async () => {
+    const { porTestid, dialog, registradas, rechazar } = await montar(CONTEXTO, { via: 'api', registrar: async () => FIRMADA });
+    await rechazar();
+
+    const datosDialogo = (dialog.open.mock.calls[0] as unknown[])[1] as { data: { aviso: string } };
+    expect(datosDialogo.data.aviso).toContain('firmada');
+    expect(porTestid('decision-firma')?.textContent?.trim()).toBe('Firmada');
+    expect(porTestid('decision-sello')?.textContent?.trim()).toBe('Sello de tiempo solicitado');
+    expect(porTestid('aviso-sin-firma')).toBeNull();
+    expect(registradas[0]?.resultado.registrada?.custodia.secuencia).toBe(7);
+  });
+
+  it('camino api con firma pendiente y sello no solicitado lo dice tal cual', async () => {
+    const pendiente: ResultadoDecision = { via: 'api', firma: 'pendiente', sello: 'no_solicitado', registrada: registradaApi() };
+    const { porTestid, rechazar } = await montar(CONTEXTO, { via: 'api', registrar: async () => pendiente });
+    await rechazar();
+    expect(porTestid('decision-firma')?.textContent?.trim()).toBe('Firma pendiente');
+    expect(porTestid('decision-sello')?.textContent?.trim()).toBe('Sello de tiempo no solicitado');
+  });
+
+  it('DEC-SOLO-API (INSERT revocado) se muestra con su mensaje y no emite registrada', async () => {
+    const { porTestid, registradas, rechazar } = await montar(CONTEXTO, {
+      registrar: async () => {
+        throw new ErrorDecisionRegistrada('DEC-SOLO-API', 'Este entorno registra decisiones solo por la API de custodia. Pide a administración activar el adaptador api.');
+      },
+    });
+    await rechazar();
+    const resultado = porTestid('decision-resultado');
+    expect(resultado?.getAttribute('data-tono')).toBe('danger');
+    expect(resultado?.textContent).toContain('solo por la API de custodia');
+    expect(resultado?.textContent).toContain('(DEC-SOLO-API)');
+    expect(porTestid('aviso-sin-firma')).toBeNull();
+    expect(registradas).toEqual([]);
+    expect(porTestid('formulario-decision')).not.toBeNull();
+  });
+});
