@@ -22,8 +22,21 @@
     },
     "similitud": {
       "type": "number",
-      "minimum": 0,
+      "minimum": -1,
       "maximum": 1
+    },
+    "revision_modelo": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "candidatos": {
+      "type": "array", "maxItems": 5,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["evidencia_similar_id", "reporte_similar_id", "similitud"],
+        "properties": {
+          "evidencia_similar_id": { "type": "string" },
+          "reporte_similar_id": { "type": "string" },
+          "similitud": { "type": "number", "minimum": -1, "maximum": 1 }
+        }
+      }
     },
     "modelo": {
       "type": "string"

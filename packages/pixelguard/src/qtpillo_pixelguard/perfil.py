@@ -50,6 +50,7 @@ SENALES_POR_MODELO_CLAVE: dict[str, tuple[str, ...]] = {
     "splicing-trufor": ("trufor_prob",),
     "splicing-catnet": ("splicing_prob",),
     "embedding-dinov2-base": ("embedding_near_dup",),
+    "embedding-dinov2-base-f9e44c8": ("embedding_near_dup",),
     "hash-phash-imagehash": ("sha256_dup", "phash_dup"),
     "motor-reglas-pico-placa": (
         "gps_en_ciudad",
@@ -112,6 +113,7 @@ class PerfilEjecucion(BaseModel):
     phash_hamming_max: int | None
     duplicados_ventana_dias: int | None = None
     duplicados_limite_candidatos: int | None = None
+    embeddings: dict[str, dict[str, int]] | None = None
     captura: Optional[ConfiguracionCaptura] = None
 
     @computed_field  # type: ignore[misc]
@@ -278,6 +280,28 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
     compuertas = pipeline.get("compuertas")
     if not isinstance(compuertas, dict):
         raise PerfilInvalido("perfil.pipeline.compuertas: debe ser objeto")
+    embeddings_config = pipeline.get("embeddings")
+    version_pipeline = pipeline.get("version")
+    if "embedding_near_dup" in (fijado.get("umbrales", {}).get("senales", fijado.get("umbrales", {})) or {}) and version_pipeline == "v5":
+        if not isinstance(embeddings_config, dict):
+            raise PerfilInvalido("perfil.pipeline.embeddings: configuración requerida para CA5")
+        for nombre in ("generacion_timeout_ms", "busqueda_timeout_ms"):
+            bloque = embeddings_config.get(nombre)
+            if not isinstance(bloque, dict) or set(bloque) != {"desarrollo", "produccion"}:
+                raise PerfilInvalido(f"perfil.pipeline.embeddings.{nombre}: desarrollo/produccion requeridos")
+            for entorno, valor in bloque.items():
+                _numero_crudo(valor, f"perfil.pipeline.embeddings.{nombre}.{entorno}", entero=True, minimo=1)
+        embeddings_config = {
+            nombre: {entorno: int(embeddings_config[nombre][entorno]) for entorno in ("desarrollo", "produccion")}
+            for nombre in ("generacion_timeout_ms", "busqueda_timeout_ms")
+        }
+        senal_embedding = fijado["umbrales"].get("senales", {}).get("embedding_near_dup")
+        umbral_pipeline = pipeline.get("near_dup_umbral")
+        umbral_senal = senal_embedding.get("umbral") if isinstance(senal_embedding, dict) else None
+        if umbral_pipeline != umbral_senal:
+            raise PerfilInvalido(
+                "perfil: near_dup_umbral debe coincidir con el umbral de embedding_near_dup"
+            )
     minimo = pipeline.get("minimo_senales")
     if not isinstance(minimo, int) or minimo < 1:
         raise PerfilInvalido("perfil.pipeline.minimo_senales: entero >= 1")
@@ -595,6 +619,7 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
                     senales_esperadas=senales,
                     timeout_ms=timeout_raw,
                     insumos=tuple(str(i) for i in insumos_raw),
+                    revision_modelo=item.get("version") if isinstance(item.get("version"), str) else None,
                 )
             )
     else:
@@ -777,6 +802,7 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
         phash_hamming_max=phash_max,
         duplicados_ventana_dias=ventana_dias,
         duplicados_limite_candidatos=limite_candidatos,
+        embeddings=embeddings_config,
         captura=captura_config,
     )
 

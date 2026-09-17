@@ -21,16 +21,16 @@ Piloto para el **Reto 1 de Quipux (Retos de Innovación 2026)**: el ciudadano ca
 
 ## Estado
 
-El repositorio contiene el **modelo de datos canónico** (36 migraciones, 25 archivos pgTAP, 33 contratos JSON), la **arquitectura de módulos** con el contrato de cada uno y la **aplicación web** Angular de `apps/web` ([normativa](docs/arquitectura/web.md)). El estado de cada módulo está en su README y en `docs/HANDOVER.md`; el orden de construcción, en `arquitectura.md` §10.
+El repositorio contiene el **modelo de datos canónico** (65 migraciones actuales, 43 archivos pgTAP, 45 contratos JSON), la **arquitectura de módulos** con el contrato de cada uno y la **aplicación web** Angular de `apps/web` ([normativa](docs/arquitectura/web.md)). Las cifras históricas se conservan en `docs/HANDOVER.md`; el estado de cada módulo está en su README y el orden de construcción, en `arquitectura.md` §10.
 
 | pieza | estado |
 |---|---|
-| `supabase/migrations/` | 36 migraciones: esquemas `public` (expediente, custodia, catálogos, cola) y `antifraude` (motor). El proyecto real de desarrollo tiene 31 aplicadas (faltan 0099, 32, 33, 34 y 35); el lote 31 cierra permisos heredados de funciones. Evidencia en `docs/VERIFICACION-SUPABASE-2026-09-10.md` |
-| `supabase/tests/` | 25 archivos pgTAP (uno por tema): regresiones de dominio, permisos y contratos; resultados actuales en `docs/HANDOVER.md`; gate real con `supabase test db` |
-| `packages/contracts/schemas/` | 33 esquemas JSON compartidos por PWA, API, worker, MCP y Postgres |
+| `supabase/migrations/` | 65 migraciones actuales: historial y correcciones forward CA3/CA4/CA5 hasta identidad exacta 58; nunca se reescriben 35/36 |
+| `supabase/tests/` | 43 archivos pgTAP actuales: regresiones de dominio, permisos, contratos y CA5; cifras históricas en `docs/HANDOVER.md` |
+| `packages/contracts/schemas/` | 45 esquemas JSON compartidos por PWA, API, worker, MCP y Postgres |
 | `apps/web/` | Angular 22: captura write-first con cola offline, seguimiento, infracciones, backoffice y verificación pública; `lint`, `check`, `test`, `build` y `e2e:produccion` en CI; e2e completa contra el proyecto de desarrollo; `sdd-verify` PASS WITH WARNINGS |
 | Inventario (remoto, 31 de 36 migraciones aplicadas) | 49 tablas · 36 enums · 10 vistas · 189 políticas RLS · 4 jobs · 17 señales · 11 modelos · 1 perfil de ejecución |
-| Supabase remoto | `qtpillo-development` con 31 de 36 migraciones aplicadas; `db push` pendiente de 0099, 32, 33, 34 y 35 (`docs/HANDOVER.md` §4) |
+| Supabase remoto | `qtpillo-development` con baseline CA5 reconciliado y guards 56/57 activados; forward 58 solo después de gates locales y backup read-only |
 
 La especificación de [NeuroCNT](docs/arquitectura/neurocnt.md) concentra los contratos y decisiones para implementar la nueva clasificación. Las fuentes normativas se habilitan tras verificación; no hay fuentes ficticias activas.
 
@@ -79,7 +79,8 @@ supabase start && pnpm db:reset             # Supabase local (Docker): 36 migrac
 pnpm db:test                                # pgTAP
 pnpm db:types                               # tipos TS (public + antifraude)
 PGPASSWORD=<pwd> pnpm db:harness:test       # sin Docker: arnés sobre el PostgreSQL 17 local
-python -m uv sync --frozen --all-packages --all-extras  # workspace Python reproducible
+uv sync --frozen --all-packages --all-extras      # workspace Python reproducible
+uv run --frozen --directory services/worker python scripts/descargar_dinov2.py --check-only --model-dir "$DINOV2_MODELO_DIR"
 pnpm verify                                 # documentación, contratos y regresiones del gate
 pnpm --filter web start                     # web con Node 22: http://localhost:4200
 pnpm --filter web lint && pnpm --filter web check && pnpm --filter web test && pnpm --filter web build

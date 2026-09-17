@@ -27,6 +27,8 @@ def _productor_no_disponible(productor_id: str) -> ProductorCallable:
 def construir_productores_por_etapa(
     perfil: Any,
     registro: Mapping[str, ProductorCallable] | None = None,
+    *,
+    dinov2_modelo_dir: str | None = None,
 ) -> dict[str, list[ProductorEjecutor]]:
     """Materializa todas las declaraciones del perfil como ejecutores reales.
 
@@ -37,6 +39,24 @@ def construir_productores_por_etapa(
     """
 
     implementaciones = dict(registro or {})
+    if dinov2_modelo_dir and "dinov2_embeddings" not in implementaciones:
+        from .dinov2 import DinoV2Inferencia
+        adaptador = DinoV2Inferencia(dinov2_modelo_dir)
+
+        def _embeddings(ctxs: dict[str, dict[str, Any]]) -> dict[str, Any]:
+            resultado = adaptador(ctxs)
+            modelo_id = next(
+                (prod.modelo_id for prod in perfil.productores_por_etapa.get("embeddings", ())
+                 if prod.productor_id == "dinov2_embeddings"),
+                None,
+            )
+            for item in resultado.get("embeddings", []):
+                if item.get("modelo_id") is None:
+                    item["modelo_id"] = modelo_id
+            return resultado
+
+        implementaciones["dinov2_embeddings"] = _embeddings
+        implementaciones.setdefault("dinov2_near_duplicates", _productor_near_duplicates)
     # CA4 is a local deterministic producer, not a remote inference adapter.
     # Register it by both stable producer id and model key so historical and
     # enriched profile rows resolve to the same implementation.
@@ -62,3 +82,17 @@ def construir_productores_por_etapa(
         if ejecutores:
             salida[etapa] = ejecutores
     return salida
+
+
+def _productor_near_duplicates(
+    contextos: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    from qtpillo_pixelguard.senales import evaluar_near_duplicates
+    mediciones = {
+        evidencia_id: [evaluar_near_duplicates(ctx, None, evidencia_id)]
+        for evidencia_id, ctx in contextos.items()
+    }
+    return {"mediciones_por_evidencia": mediciones,
+            "metricas": {"candidatos_consultados": sum(
+                len((ctx.get("near_duplicates") or {}).get("candidatos", []))
+                for ctx in contextos.values())}}

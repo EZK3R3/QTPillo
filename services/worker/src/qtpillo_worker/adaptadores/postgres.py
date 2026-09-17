@@ -5,6 +5,8 @@ from __future__ import annotations
 from contextlib import contextmanager
 from typing import Any, Callable, Iterator
 
+from ..errores import traducir_error_sql
+
 
 class PostgresWorker:
     def __init__(self, database_url: str, *, connect: Callable[..., Any] | None = None):
@@ -19,11 +21,14 @@ class PostgresWorker:
 
     @contextmanager
     def _call(self, sql: str, params: tuple[Any, ...] = ()) -> Iterator[Any]:
-        with self._factory()(self.database_url) as connection:
-            with connection.cursor() as cursor:
-                cursor.execute(sql, params)
-                yield cursor
-            connection.commit()
+        try:
+            with self._factory()(self.database_url) as connection:
+                with connection.cursor() as cursor:
+                    cursor.execute(sql, params)
+                    yield cursor
+                connection.commit()
+        except Exception as exc:  # noqa: BLE001
+            raise traducir_error_sql(exc, fase="persistencia") from exc
 
     @staticmethod
     def _one(cursor: Any) -> dict[str, Any] | None:
@@ -177,3 +182,57 @@ class PostgresWorker:
             (evidencia_id, ventana_dias, limite),
         ) as cur:
             return self._many(cur)
+
+    @staticmethod
+    def _vector(vector: list[float]) -> str:
+        if len(vector) != 768:
+            raise ValueError("embedding_dimension_invalida: se espera 768")
+        return "[" + ",".join(str(float(value)) for value in vector) + "]"
+
+    def fijar_embedding_ca5(self, evidencia_id: str, modelo_id: str, perfil_id: str,
+                            revision: str, embedding: list[float]) -> dict[str, Any] | None:
+        with self._call(
+            "select * from antifraude.fijar_embedding_ca5(%s,%s,%s,%s,%s::extensions.vector)",
+            (evidencia_id, modelo_id, perfil_id, revision, self._vector(embedding)),
+        ) as cur:
+            return self._one(cur)
+
+    def obtener_embedding_ca5(self, evidencia_id: str, modelo_id: str, perfil_id: str,
+                              revision: str) -> dict[str, Any] | None:
+        with self._call(
+            "select * from antifraude.obtener_embedding_ca5(%s,%s,%s,%s)",
+            (evidencia_id, modelo_id, perfil_id, revision),
+        ) as cur:
+            return self._one(cur)
+
+    def buscar_near_duplicates_ca5(self, evidencia_id: str, modelo_id: str,
+                                   perfil_id: str, revision: str, limite: int,
+                                   timeout_ms: int = 1000) -> list[dict[str, Any]]:
+        try:
+            with self._factory()(self.database_url) as connection:
+                with connection.cursor() as cursor:
+                    cursor.execute("set local statement_timeout = %s", (int(timeout_ms),))
+                    cursor.execute(
+                        "select * from antifraude.buscar_near_duplicates_ca5(%s,%s,%s,%s,%s)",
+                        (evidencia_id, modelo_id, perfil_id, revision, limite),
+                    )
+                    rows = cursor.fetchall()
+                    if rows and hasattr(rows[0], "keys"):
+                        result = [dict(row) for row in rows]
+                    elif rows:
+                        names = [d.name if hasattr(d, "name") else d[0] for d in cursor.description]
+                        result = [dict(zip(names, row)) for row in rows]
+                    else:
+                        result = []
+                connection.commit()
+            return result
+        except Exception as exc:  # noqa: BLE001
+            raise traducir_error_sql(exc, fase="busqueda",
+                                     codigo_por_defecto="embedding_busqueda_fallida") from exc
+
+    def marcar_analisis_incompleto_definitivo(self, analisis_id: str, codigo: str, mensaje: str) -> None:
+        with self._call(
+            "select public.marcar_analisis_incompleto_definitivo(%s,%s,%s)",
+            (analisis_id, codigo, mensaje),
+        ):
+            pass

@@ -2,7 +2,10 @@
 
 from types import SimpleNamespace
 
-from qtpillo_worker.composicion import componer_dependencias
+from qtpillo_worker.composicion import (
+    componer_dependencias,
+    construir_productores_configurados,
+)
 from qtpillo_worker.orquestacion.analisis import procesar_corrida
 
 
@@ -95,6 +98,35 @@ def test_composicion_inyecta_preparacion_y_fabrica_ca4():
         ("fijar", "e2", "0000000000000001"),
         ("buscar", "e2", 3650, 1000),
     ]
+
+
+def test_composicion_productiva_propaga_directorio_dinov2(monkeypatch):
+    llamadas = {}
+
+    def fabrica(perfil, *, registro, dinov2_modelo_dir):
+        llamadas.update(
+            perfil=perfil,
+            registro=registro,
+            dinov2_modelo_dir=dinov2_modelo_dir,
+        )
+        return {}
+
+    monkeypatch.setattr(
+        "qtpillo_worker.adaptadores.inferencia.construir_productores_por_etapa",
+        fabrica,
+    )
+    perfil = object()
+    registro = {"dinov2_embeddings": object()}
+    config = SimpleNamespace(dinov2_modelo_dir="/srv/modelos/dinov2-base-f9e44c8")
+
+    assert construir_productores_configurados(
+        perfil, registro=registro, configuracion_worker=config
+    ) == {}
+    assert llamadas == {
+        "perfil": perfil,
+        "registro": registro,
+        "dinov2_modelo_dir": "/srv/modelos/dinov2-base-f9e44c8",
+    }
 
 
 def test_camino_normal_reusa_metadatos_y_completa_sin_error_local():

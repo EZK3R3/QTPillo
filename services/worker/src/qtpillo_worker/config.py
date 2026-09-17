@@ -22,6 +22,8 @@ class ConfiguracionWorker:
     heartbeat_interval_s: float = 30
     max_run_seconds: float = 540
     log_level: str = "INFO"
+    entorno: str = "produccion"
+    dinov2_modelo_dir: str = ""
 
     def __repr__(self) -> str:  # never expose credentials in diagnostics
         return ("ConfiguracionWorker(worker_id={!r}, concurrency={!r}, "
@@ -83,6 +85,12 @@ def cargar_configuracion(env: Mapping[str, str] | None = None, *, produccion: bo
     heartbeat = _number(env, "WORKER_HEARTBEAT_INTERVAL_S", "30")
     if heartbeat >= 600:
         raise ConfiguracionInvalida("WORKER_HEARTBEAT_INTERVAL_S debe ser menor que 600")
+    entorno = env.get("QTPILLO_ENTORNO", "produccion").strip().lower()
+    if entorno not in {"desarrollo", "produccion"}:
+        raise ConfiguracionInvalida("QTPILLO_ENTORNO debe ser desarrollo|produccion")
+    modelo_dir = env.get("DINOV2_MODELO_DIR", "").strip()
+    if entorno == "produccion" and not modelo_dir:
+        raise ConfiguracionInvalida("DINOV2_MODELO_DIR requerido")
     return ConfiguracionWorker(
         worker_id=_required(env, "QTPILLO_WORKER_ID"),
         database_url=_required(env, "QTPILLO_DATABASE_URL"),
@@ -93,6 +101,8 @@ def cargar_configuracion(env: Mapping[str, str] | None = None, *, produccion: bo
         heartbeat_interval_s=heartbeat,
         max_run_seconds=_number(env, "WORKER_MAX_RUN_SECONDS", "540"),
         log_level=env.get("WORKER_LOG_LEVEL", "INFO").upper(),
+        entorno=entorno,
+        dinov2_modelo_dir=modelo_dir,
     )
 
 

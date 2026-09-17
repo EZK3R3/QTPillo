@@ -12,21 +12,31 @@ from .adaptadores.postgres import PostgresWorker
 from .adaptadores.persistencia.postgres import PostgresRepositorio
 from .adaptadores.storage import SupabaseStorage
 from .pixelguard import computar_phash, ejecutar_pixelguard
-from .composicion import componer_dependencias
+from .composicion import componer_dependencias, construir_productores_configurados
 from .runtime import WorkerRuntime
 from .orquestacion.redaccion import coordinar_redaccion
 from .adaptadores.fuentes.integridad import inspeccionar_evidencias
 from .adaptadores.fuentes.exif import extraer_exif_saneado
 from .adaptadores.fuentes.c2pa import verificar_c2pa
-from .adaptadores.inferencia import construir_productores_por_etapa
+from .adaptadores.inferencia.dinov2 import DinoV2Inferencia, validar_snapshot
+
+
+def comprobar_dinov2_listo(config, adaptador) -> bool:
+    """Readiness verifica el mismo directorio configurado que usa el adaptador."""
+    return bool(
+        adaptador is not None
+        and callable(adaptador)
+        and validar_snapshot(config.dinov2_modelo_dir)
+    )
 
 
 def main() -> None:
     config = cargar_configuracion()
     logging.basicConfig(level=getattr(logging, config.log_level, logging.INFO), format="%(levelname)s %(message)s")
     postgres = PostgresWorker(config.database_url)
-    repositorio = PostgresRepositorio(config.database_url)
+    repositorio = PostgresRepositorio(config.database_url, fijar_embedding_ca5=postgres.fijar_embedding_ca5)
     storage = SupabaseStorage(config.supabase_url, config.service_role_key)
+    dinov2 = DinoV2Inferencia(config.dinov2_modelo_dir) if config.dinov2_modelo_dir else None
 
     accesos = {}
 
@@ -59,6 +69,7 @@ def main() -> None:
         }
 
     def corrida():
+        registro_inferencia = {"dinov2_embeddings": dinov2} if dinov2 is not None else None
         deps = componer_dependencias(
             tomar_analisis=lambda: postgres.tomar_analisis(config.worker_id),
             perfil_por_id=postgres.perfil_por_id,
@@ -70,7 +81,7 @@ def main() -> None:
             llamar_pixelguard=ejecutar_pixelguard,
             completar=postgres.completar_analisis,
             reintentar=postgres.reintentar_analisis,
-            marcar_incompleto=postgres.marcar_analisis_incompleto,
+            marcar_incompleto=postgres.marcar_analisis_incompleto_definitivo,
             inspeccionar=inspeccionar_evidencias,
             metadatos_por_evidencia=postgres.metadatos_por_evidencia,
             origenes_por_evidencia=postgres.origenes_por_evidencia,
@@ -82,7 +93,14 @@ def main() -> None:
             calcular_phash=computar_phash,
             persistir_phash=postgres.fijar_phash,
             buscar_vecinos_estructurado=postgres.buscar_vecinos_estructurado,
-            construir_productores=construir_productores_por_etapa,
+            construir_productores=lambda perfil: construir_productores_configurados(
+                perfil, registro=registro_inferencia, configuracion_worker=config,
+            ),
+            obtener_embedding_ca5=postgres.obtener_embedding_ca5,
+            fijar_embedding_ca5=postgres.fijar_embedding_ca5,
+            buscar_near_duplicates_ca5=postgres.buscar_near_duplicates_ca5,
+            generar_embeddings_ca5=dinov2,
+            configuracion_worker=config,
         )
         deps.update({
             "extraer_exif_saneado": extraer_exif_saneado,
@@ -96,18 +114,23 @@ def main() -> None:
         })
         return deps
 
+    def comprobar_dinov2() -> bool:
+        return comprobar_dinov2_listo(config, dinov2)
+
     runtime = WorkerRuntime(config, {
         "readiness_estricta": True,
         "comprobar_neuralmask": lambda: callable(coordinar_redaccion),
         "comprobar_storage": storage.comprobar_disponibilidad,
         "comprobar_persistencia": repositorio.comprobar_disponibilidad,
         "comprobar_pixelguard": lambda: callable(ejecutar_pixelguard),
+        "comprobar_dinov2": comprobar_dinov2,
         "comprobar_dependencias": lambda: all((
             postgres.comprobar_disponibilidad(),
             storage.comprobar_disponibilidad(),
             repositorio.comprobar_disponibilidad(),
             callable(coordinar_redaccion),
             callable(ejecutar_pixelguard),
+            comprobar_dinov2(),
         )),
         "corrida": corrida,
     })

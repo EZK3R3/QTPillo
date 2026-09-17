@@ -1,4 +1,8 @@
+import os
+import subprocess
+import sys
 import unittest
+from pathlib import Path
 
 from qtpillo_worker.config import ConfiguracionWorker
 from qtpillo_worker.runtime import WorkerRuntime
@@ -26,3 +30,21 @@ class TestRuntime(unittest.TestCase):
         runtime = WorkerRuntime(self.cfg(), {"comprobar_dependencias": lambda: False})
         self.assertFalse(runtime.run_once())
         self.assertFalse(runtime.readiness())
+
+    def test_comando_dinov2_documentado_funciona_sin_pythonpath_manual(self):
+        """The documented clean-environment command reaches the real gate."""
+        root = Path(__file__).resolve().parents[3]
+        env = {"PATH": os.environ["PATH"], "HOME": os.environ.get("HOME", "")}
+        result = subprocess.run(
+            ["uv", "run", "--frozen", "--directory", "services/worker", "python",
+             "scripts/descargar_dinov2.py", "--check-only",
+             "--model-dir", str(root / ".tmp-missing-dinov2")],
+            cwd=root,
+            env=env,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn("ModuleNotFoundError", result.stderr + result.stdout)
+        self.assertNotIn("PYTHONPATH", result.stderr + result.stdout)

@@ -258,7 +258,7 @@ Dos señales con alcances distintos, y ahí está el punto:
 | `phash_dup` | **pHash** de 64 bits, distancia de Hamming | El reenvío exacto o casi exacto | Un recorte del 10 % ya lo despista |
 | `embedding_near_dup` | **DINOv2** (`facebook/dinov2-base`) → vector de **768** dimensiones → **pgvector** con similitud coseno | Recortes, reencuadres, recompresiones, cambios de brillo | Escenas genuinamente parecidas (dos carros iguales en la misma calle) |
 
-**Flujo**: `imagen → DINOv2 → vector[768] → antifraude.buscar_near_duplicates(evidencia, 0.92) → bandera de reciclaje`. La función excluye las evidencias del **propio reporte**: dos fotos del mismo expediente no son un duplicado.
+**Flujo CA5**: `original → DINOv2 local (revisión exacta) → validar → antifraude.fijar_embedding_ca5 → antifraude.buscar_near_duplicates_ca5 → PixelGuard`. La búsqueda excluye el propio reporte, derivadas, preactivación, otras revisiones y otros propietarios. La función `buscar_near_duplicates(...)` sin sufijo queda preservada para perfiles históricos. La identidad del modelo es exacta (clave, nombre, proveedor, tipo, revisión, dimensión 768, licencia y parámetros JSON sin claves extra); la migración forward 58 valida esa identidad y su guard de activación.
 
 **pgvector no es un modelo**: es la extensión de PostgreSQL que guarda esos vectores (`antifraude.evidencia_embeddings`) e implementa la búsqueda por similitud. El índice es **HNSW** con `vector_cosine_ops`, que hace la búsqueda aproximada viable en tiempo de pipeline en vez de un escaneo completo.
 
@@ -268,7 +268,9 @@ Dos señales con alcances distintos, y ahí está el punto:
 
 **Plagio, aparte del fraude.** De esta familia se deriva `probabilidad_plagio = 1 − min(puntaje de la familia duplicado) / 100`, que se guarda separada del score porque **reciclar no es falsificar**: son dos acusaciones distintas y el validador las ve por separado.
 
-> **Nota sobre el orden.** La etapa `duplicados` necesita el vector, pero la etapa `embeddings` está más adelante en el pipeline. Se resuelve así: la etapa `duplicados` **calcula el vector de la evidencia actual en memoria** y consulta contra los vectores ya persistidos; la etapa `embeddings` es la que **persiste** el vector de este reporte, para que sirva de referencia a los futuros. Ambas usan el mismo modelo (`perfil_modelos` lo declara dos veces) para no calcular dos vectores distintos.
+> **Nota sobre el orden CA5.** Antes de ejecutar el pipeline definitivo, el worker completa la fase durable `generación → fijación` para las 1..3 evidencias. Solo después consulta `buscar_near_duplicates_ca5` y entrega sus candidatos a `evaluar_near_duplicates`. La ejecución final recibe `embeddings_reutilizados` y no vuelve a inferir; la generación no tiene acceso a DB, Storage ni red.
+
+Los errores CA5 usan una política única en `services/worker/src/qtpillo_worker/errores.py`: un código determinístico exacto (en particular `embedding_inmutable`) prevalece sobre metadata transitoria y siempre cierra sin retry, búsqueda ni score; timeout/I/O se reintenta. Los mensajes operativos se reducen a códigos saneados.
 
 ---
 
@@ -669,7 +671,7 @@ Cada señal declara en `antifraude.senales_catalogo.politica` qué puede hacer c
 | `c2pa_valida` | degradante | Sin manifiesto: se evalúa con `p_nulo = 85` (ausente es neutro) |
 | `calidad_imagen` | informativa | Omitida sin consecuencia |
 
-**Cómo se propaga.** Una señal degradante o informativa que no se puede calcular se registra como `omitida` o `fallida` con su motivo, su etapa queda en `analisis_etapas` con `senales_omitidas`, los pesos se renormalizan (§5.4) y la corrida sigue. Una señal **bloqueante** que no se puede calcular deja al ensemble sin una de sus patas imprescindibles: el motor no emite score, el worker llama a `marcar_analisis_incompleto(analisis_id, 'senal_bloqueante_no_calculable', …)`, la corrida pasa a `incompleto` (distinguible de `fallido` en la telemetría: «no pudo medir lo imprescindible» no es «se cayó») y vuelve a `pendiente` con backoff (§9.5). Agotados los intentos, el reporte queda en `error_analisis` esperando a una persona.
+**Cómo se propaga.** Una señal degradante o informativa que no se puede calcular se registra como `omitida` o `fallida` con su motivo, su etapa queda en `analisis_etapas` con `senales_omitidas`, los pesos se renormalizan (§5.4) y la corrida sigue. Una señal **bloqueante** que no se puede calcular deja al ensemble sin una de sus patas imprescindibles: el motor no emite score. Los fallos transitorios llaman a `reintentar_analisis`; una revisión, dimensión o conflicto de embedding determinístico llama a `marcar_analisis_incompleto_definitivo` y no vuelve a `pendiente`. Agotados los intentos transitorios, el reporte queda en `error_analisis` esperando a una persona.
 
 **Por qué no simplemente omitir la bloqueante y renormalizar.** Porque un reporte sin `ia_generada_prob` renormalizado sobre las demás señales podría cruzar los 70 con la foto más sintética del mundo. El piso de señales (§5.4) exige las familias `ia_generada`, `recaptura` y `hash_cliente` justamente por eso, y la política es la forma de decir *antes* de llegar al piso que esa ausencia no se tolera.
 
@@ -799,7 +801,7 @@ Reglas del perfil, impuestas por la base:
 | 1 | `integridad` | Re-descarga el objeto de Storage, recalcula SHA-256, compara con `sha256_servidor`, valida C2PA y evalúa el piso de captura | `hash_coincide`, `captura_en_vivo`, `precision_gps`, `c2pa_valida` | no |
 | 2 | `exif_gps` | Extrae y sanea EXIF contra la lista blanca (`exif_saneado.v1`); contrasta el GPS del EXIF con el del navegador y con el polígono de la ciudad | `exif_consistente`, `exif_gps_desvio`, `gps_en_ciudad` | no |
 | 3 | `contexto` | Consulta Open-Meteo, `astral` y Overpass; escribe `contexto_reporte` con sus `fuentes` y `origen_dato` | `hora_vs_sol`, `clima_coherente`, `osm_coherente` | no |
-| 4 | `duplicados` | pHash + `buscar_near_duplicates` contra los embeddings ya persistidos de **otros** reportes | `phash_dup`, `embedding_near_dup` | no |
+| 4 | `duplicados` | pHash + candidatos de `buscar_near_duplicates_ca5` contra embeddings ya persistidos de **otros** reportes | `phash_dup`, `embedding_near_dup` | no |
 | 5 | `recaptura` | FFT + Gradient Boosting sobre 76 características | `moire_fft` | no |
 | 6 | `ia_generada` | Detector SigLIP2 + DINOv2 → P(AI) | `ia_generada_prob` | no |
 | 7 | `splicing` | TruFor + CAT-Net; genera el **mapa forense** | `trufor_prob`, `splicing_prob` | **sí** (compuerta) |
@@ -809,7 +811,7 @@ Reglas del perfil, impuestas por la base:
 | 11 | `runt` | Estado del vehículo; solo SOAT/RTM/clase/servicio, **jamás propietario** | — | sí (si hay placa legible) |
 | 12 | `motor_reglas` | Pico y placa determinístico contra `reglas_pico_placa` y `dias_no_habiles` | — | sí (si hay ciudad con reglas) |
 | 13 | `clasificacion_vlm` | Claude Haiku 4.5 propone código y literal de la Res. 3027 | — | no |
-| 14 | `embeddings` | **Persiste** el vector de 768 dimensiones para futuros duplicados | — | no |
+| 14 | `embeddings` | Reutiliza el checkpoint CA5 ya fijado; la persistencia ocurre antes del pipeline definitivo | — | no |
 | 15 | `miniatura` | Genera la miniatura a partir de la redactada | — | no |
 | 16 | `score` | Por evidencia: pesos, renormalización, vetos, banda. Por reporte: mínimo con consenso | — | no |
 
@@ -823,6 +825,7 @@ Las etapas 1-7 corren **por evidencia** (hasta tres veces); las señales de ámb
 | `splicing` va **después** de `recaptura`, `ia_generada` y `duplicados` | Su compuerta condicional lee los valores crudos de esas tres |
 | `redaccion` va **antes** de `clasificacion_vlm` | El VLM ve la imagen **redactada**, nunca los rostros de terceros. Es minimización de datos personales, no una optimización |
 | `score` es **siempre la última** | Necesita que todas las señales estén escritas; sin ella el análisis no puede pasar a `completado` (el trigger exige una fila en `antifraude.scores`) |
+| CA5 fija embeddings antes de consultar | Ninguna búsqueda ni score puede comenzar mientras falte una de las 1..3 huellas; un reintento reutiliza las ya confirmadas |
 
 ### 9.4 Paralelismo y medición del tiempo
 
@@ -848,7 +851,7 @@ cualquiera ─► cancelado
 | `encolar_analisis()` (trigger) | La base, al insertar la corrida | Estampa el perfil vigente y emite `analisis_encolado` en la cadena |
 | `tomar_analisis(worker_id)` | El worker, en su loop | `select … for update skip locked limit 1` por prioridad y antigüedad; devuelve `analisis_id`, `reporte_id`, `version`, `intento`, `perfil_ejecucion_id`. Dos workers nunca reciben la misma fila. El trigger fija `tomado_en`, `latido_en`, `iniciado_en`, `intento + 1` y arrastra el reporte a `en_analisis` |
 | `latir_analisis(analisis_id)` | El worker, cada pocos segundos mientras procesa | Actualiza `latido_en`; es lo que distingue una corrida lenta de un worker muerto |
-| `marcar_analisis_incompleto(id, codigo, error)` | El worker, cuando una señal **bloqueante** no pudo calcularse | Estado `incompleto` + reintento con backoff |
+| `marcar_analisis_incompleto_definitivo(id, codigo, error)` | El worker, ante revisión/dimensión/conflicto determinístico | Estado `incompleto` definitivo, sin reencolar |
 | `reintentar_analisis(id, codigo, error, incompleto=false)` | El worker, ante cualquier otro fallo | Estado `fallido` + reintento con backoff; `error_codigo` en snake_case obligatorio |
 | `cancelar_analisis(id)` | Un administrador | La corrida deja de ser tomable |
 | `recuperar_analisis_colgados()` | pg_cron (`analisis_recuperar_colgados`, cada 5 min) | Una corrida `en_proceso` sin latido durante 10 min es de un worker que murió: se reintenta con `worker_sin_latido` |
@@ -860,7 +863,7 @@ cualquiera ─► cancelado
 | situación | qué pasa |
 |---|---|
 | Una etapa degradante falla | `analisis_etapas.estado = 'fallido'` con el mensaje **sin datos personales**; sus señales quedan `fallida`; la corrida sigue y renormaliza |
-| Una señal bloqueante no se puede calcular | La corrida termina `incompleto` con `senal_bloqueante_no_calculable` y se reintenta |
+| Una señal bloqueante no se puede calcular | La corrida termina `incompleto` con `senal_bloqueante_no_calculable` y se reintenta si el fallo es transitorio |
 | Falla la redacción o no hay evidencia | La corrida termina `fallido`: sin imagen redactada no hay VLM, y sin evidencia no hay nada que medir |
 | El worker muere a mitad | La corrida queda `en_proceso` sin latido; el job la recupera en ≤ 10 min. Una etapa con `iniciado_en` no nulo y `finalizado_en` nulo es el síntoma visible |
 
@@ -886,7 +889,7 @@ Esta sección es el puente entre la detección y la base de datos. Cada dato que
 | `scores` | El **score oficial del reporte** en una corrida: mínimo, banda, `revision_sugerida`, evidencia determinante, plagio máximo, `probabilidad_fraude` (solo con calibración), vetos con `evidencia_id`, omitidas, resumen de agregación y `score_card` congelado (`score_card.v3`) | Worker, append-only; validado por `scores_coherente`; fija `reportes.score_vigente_id` por trigger |
 | `evidencia_embeddings` | El vector de 768 dimensiones de una evidencia original con un modelo; índice HNSW coseno | Worker (etapa `embeddings`) |
 
-Funciones y vistas del esquema: `perfil_por_id(perfil_ejecucion_id)`, `banda_score()`, `buscar_near_duplicates()`, `v_calibracion_vigente`.
+Funciones y vistas del esquema: `perfil_por_id(perfil_ejecucion_id)`, `banda_score()`, `fijar_embedding_ca5()`, `buscar_near_duplicates_ca5()`, `v_calibracion_vigente`. `buscar_near_duplicates()` sin sufijo se conserva como función legacy.
 
 ### 10.2 Mapa señal → almacenamiento
 

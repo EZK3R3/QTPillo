@@ -70,9 +70,11 @@ services/worker/
     adaptadores/
       persistencia/        RPC y transacciones con rol limitado
       storage/             acceso auditado y objetos derivados
-      inferencia/          clientes de modelos, incluida redacción
+      inferencia/          clientes de modelos, incluida DINOv2 offline y redacción
       fuentes/             fuentes externas e institucionales
   tests/
+    test_dinov2.py · test_dinov2_provision.py · test_dinov2_runtime_aislado.py
+    test_dinov2_smoke.py · test_embeddings_durables.py
 
 services/mcp/
   src/qtpillo_mcp/
@@ -86,7 +88,8 @@ packages/pixelguard/
   src/qtpillo_pixelguard/
     contratos.py          tipos alineados con los schemas canónicos
     perfil.py             interpretación del perfil recibido en memoria
-    senales/              medición de señales
+    senales/              medición de señales y near-duplicates
+    embeddings.py         validación y fase pura de huellas, sin I/O
     normalizacion.py      normalización configurada
     score.py              pesos, renormalización y vetos
     agregacion.py         resultado multiimagen
@@ -131,8 +134,8 @@ packages/contracts/
   scripts/                generar_py.py (--write | --check) · exportar_openapi.py (--write | --check) · generar_ts.mjs
 
 supabase/
-  migrations/             51 migraciones existentes
-  tests/                  37 archivos pgTAP existentes
+  migrations/             65 migraciones actuales (incluye forward CA5 58; 35/36 históricos intactos)
+  tests/                  43 archivos pgTAP actuales (incluye CA5 activación e identidad)
   seed.sql                demostración local existente
 
 scripts/

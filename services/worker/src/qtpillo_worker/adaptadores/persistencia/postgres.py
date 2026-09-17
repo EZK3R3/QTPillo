@@ -14,6 +14,7 @@ from typing import Any, Callable, Iterator
 
 from . import ORDEN_FASES, construir_plan, validar_previo_a_escribir
 from ..storage import a_fila_derivada
+from ...errores import traducir_error_sql
 
 
 def _valor(obj: Any, clave: str, default: Any = None) -> Any:
@@ -34,9 +35,11 @@ class PostgresRepositorio:
     locks mientras el motor o Storage están trabajando.
     """
 
-    def __init__(self, database_url: str, *, connect: Callable[..., Any] | None = None):
+    def __init__(self, database_url: str, *, connect: Callable[..., Any] | None = None,
+                 fijar_embedding_ca5: Callable[..., Any] | None = None):
         self.database_url = database_url
         self._connect = connect
+        self._fijar_embedding_ca5 = fijar_embedding_ca5
 
     def _factory(self) -> Callable[..., Any]:
         if self._connect is not None:
@@ -93,11 +96,19 @@ class PostgresRepositorio:
             cursor = conexion.cursor()
             try:
                 yield cursor
-            except Exception:
+            except Exception as exc:
                 conexion.rollback()
-                raise
+                # Contract validation errors originate in this adapter, not in
+                # SQL. Preserve their public exception type; SQL/driver
+                # failures still go through the single safe policy.
+                if isinstance(exc, ValueError):
+                    raise
+                raise traducir_error_sql(exc, fase="persistencia") from exc
             else:
-                conexion.commit()
+                try:
+                    conexion.commit()
+                except Exception as exc:  # noqa: BLE001
+                    raise traducir_error_sql(exc, fase="persistencia") from exc
             finally:
                 close = getattr(cursor, "close", None)
                 if close:
@@ -205,18 +216,28 @@ class PostgresRepositorio:
                 self._ejecutar(cur, "select 1", ())
         return "derivadas"
 
-    def escribir_embeddings(self, analisis_id: str, embeddings: list[dict[str, Any]]) -> str:
+    def escribir_embeddings(self, analisis_id: str, embeddings: list[dict[str, Any]],
+                            perfil_id: str | None = None) -> str:
         with self._fase("embeddings") as cur:
             for emb in embeddings:
                 vector = emb.get("embedding", [])
                 if len(vector) != 768:
                     raise ValueError("embedding_dimension_invalida: se espera 768")
-                self._ejecutar(cur, """
-                    insert into antifraude.evidencia_embeddings (evidencia_id, modelo_id, embedding)
-                    values (%s,%s,%s::extensions.vector)
-                    on conflict (evidencia_id, modelo_id) do nothing
-                """, (emb["evidencia_id"], emb["modelo_id"],
-                       "[" + ",".join(str(float(x)) for x in vector) + "]"))
+                perfil = perfil_id or emb.get("perfil_id", "")
+                revision = emb.get("revision_modelo", "")
+                if self._fijar_embedding_ca5 is not None:
+                    self._fijar_embedding_ca5(
+                        emb["evidencia_id"], emb["modelo_id"], perfil, revision, vector,
+                    )
+                else:
+                    parametros = (
+                        emb["evidencia_id"], emb["modelo_id"], perfil, revision,
+                        "[" + ",".join(str(float(x)) for x in vector) + "]",
+                    )
+                    self._ejecutar(cur, """
+                        select * from antifraude.fijar_embedding_ca5(
+                          %s,%s,%s,%s,%s::extensions.vector)
+                    """, parametros)
             if not embeddings:
                 self._ejecutar(cur, "select 1", ())
         return "embeddings"
@@ -292,7 +313,8 @@ class PostgresRepositorio:
         self.escribir_etapas(aid, resultado.get("etapas", []) or [])
         self.escribir_contexto(aid, resultado.get("origen_dato", "simulado"))
         self.escribir_derivadas(aid, resultado.get("artefactos", []) or [])
-        self.escribir_embeddings(aid, resultado.get("embeddings", []) or [])
+        self.escribir_embeddings(aid, resultado.get("embeddings", []) or [],
+                                 trabajo.get("perfil_ejecucion_id"))
         self.escribir_senales(aid, resultado.get("evidencias", []) or [])
         self.escribir_scores_evidencia(aid, resultado.get("evidencias", []) or [])
         return self.escribir_scores(
@@ -323,7 +345,7 @@ class PostgresRepositorio:
         aid = trabajo["analisis_id"]
         self.escribir_senales(aid, evidencias)
         self.escribir_scores_evidencia(aid, evidencias)
-        self.escribir_embeddings(aid, embeddings)
+        self.escribir_embeddings(aid, embeddings, trabajo.get("perfil_ejecucion_id"))
         return {"analisis_id": aid, "evidencias": len(evidencias), "estado": "parcial"}
 
 

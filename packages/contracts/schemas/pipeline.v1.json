@@ -49,6 +49,35 @@
           }
         }
       }
+    },
+    "embeddings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["generacion_timeout_ms", "busqueda_timeout_ms"],
+      "properties": {
+        "generacion_timeout_ms": {
+          "type": "object", "additionalProperties": false,
+          "required": ["desarrollo", "produccion"],
+          "properties": {
+            "desarrollo": { "type": "integer", "exclusiveMinimum": 0 },
+            "produccion": { "type": "integer", "exclusiveMinimum": 0 }
+          }
+        },
+        "busqueda_timeout_ms": {
+          "type": "object", "additionalProperties": false,
+          "required": ["desarrollo", "produccion"],
+          "properties": {
+            "desarrollo": { "type": "integer", "exclusiveMinimum": 0 },
+            "produccion": { "type": "integer", "exclusiveMinimum": 0 }
+          }
+        }
+      }
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "version": { "const": "v5" } } },
+      "then": { "required": ["embeddings"] }
+    }
+  ]
 }

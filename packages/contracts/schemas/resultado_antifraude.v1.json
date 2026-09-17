@@ -142,10 +142,11 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["evidencia_id", "modelo_id", "embedding"],
+        "required": ["evidencia_id", "modelo_id", "revision_modelo", "embedding"],
         "properties": {
           "evidencia_id": { "$ref": "#/$defs/uuid" },
           "modelo_id": { "$ref": "#/$defs/uuid" },
+          "revision_modelo": { "type": "string", "minLength": 1, "maxLength": 200 },
           "embedding": { "type": "array", "minItems": 768, "maxItems": 768, "items": { "type": "number" } }
         }
       }

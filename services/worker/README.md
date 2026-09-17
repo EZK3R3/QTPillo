@@ -21,23 +21,42 @@ Es el **adaptador entre la cola, PixelGuard, Storage y la base**. Toma un análi
 
 Variables requeridas: `QTPILLO_WORKER_ID`, `QTPILLO_DATABASE_URL` y
 `SUPABASE_URL`; `SUPABASE_SERVICE_ROLE_KEY` es obligatoria en producción y se
-usa solo en Storage. `WORKER_CONCURRENCY` vale `1` por defecto (máximo `8`),
+usa solo en Storage. `DINOV2_MODELO_DIR` es obligatoria en producción y debe
+apuntar al snapshot local validado por `scripts/descargar_dinov2.py`.
+`QTPILLO_ENTORNO` puede ser `desarrollo` o `produccion`; `WORKER_CONCURRENCY` vale `1` por defecto (máximo `8`),
 `WORKER_POLL_INTERVAL_S` vale `5`, `WORKER_HEARTBEAT_INTERVAL_S` vale `30` y
 `WORKER_MAX_RUN_SECONDS` vale `540`. No se imprimen secretos al cargar la
 configuración.
 
 Arranque: `uv run --directory services/worker python -m qtpillo_worker`.
-Readiness es falso hasta que las dependencias estén disponibles; una cola
-vacía es saludable. SIGTERM/SIGINT detiene nuevas adquisiciones y deja la
-corrida activa recuperable por `recuperar_analisis_colgados`.
+Readiness es falso hasta que Postgres, Storage, PixelGuard, NeuralMask y el
+snapshot DINOv2 (manifiesto, revisión, checksums y carga offline) estén
+disponibles; una cola vacía es saludable. SIGTERM/SIGINT detiene nuevas
+adquisiciones y deja la corrida activa recuperable por
+`recuperar_analisis_colgados`.
 
 Los errores temporales se delegan a `reintentar_analisis` (backoff 60/120/240,
-máximo tres intentos). Un original inválido usa
-`marcar_analisis_incompleto`; nunca se persiste un score parcial.
+máximo tres intentos). Una dimensión, revisión o conflicto de embedding
+inválido usa `marcar_analisis_incompleto_definitivo`, sin reencolar. Nunca se
+persiste un score parcial.
 
-Para rollback, detener el proceso, conservar la base y Storage, corregir la
-versión/configuración y arrancar nuevamente. Las fases confirmadas son
-reutilizables; no se deben cambiar estados directamente desde Python.
+Para rollback, detener el proceso, conservar la base y Storage, desactivar el
+perfil v5 mediante una migración forward y arrancar con un perfil basado en v4.
+Las huellas confirmadas no se borran y las fases son reutilizables; no se deben
+cambiar estados directamente desde Python.
+
+### Activación CA5
+
+1. Provisionar fuera del repositorio y verificar sin red:
+   `uv run --directory services/worker python scripts/descargar_dinov2.py --check-only --model-dir "$DINOV2_MODELO_DIR"`.
+2. Ejecutar el smoke real con `pytest -m model` cuando el snapshot esté
+   configurado; CI usa dobles sintéticos para no descargar pesos.
+3. Aplicar en orden las migraciones 51/52, los fixes forward 53/54/55 y las
+   guards de activación 56/57; comprobar readiness antes de activar jobs.
+
+CA5 no hace backfill: solo genera y compara originales creados después de la
+activación del modelo y del perfil. Para revertir, detener el worker y publicar
+un perfil forward basado en v4; no se ejecutan down migrations destructivas.
 
 ## Ciclo de una corrida
 
@@ -47,12 +66,20 @@ reutilizables; no se deben cambiar estados directamente desde Python.
 | 2 | `select * from antifraude.perfil_por_id(perfil_ejecucion_id)` | Pipeline, pesos, umbrales, bandas, regla de agregación y modelos por etapa. Se lee una vez por corrida (el perfil de la fila manda si difiere) |
 | 3 | `registrar_acceso_evidencia(id, 'analisis')` y Storage con `service_role` | Registra el acceso y luego descarga los originales |
 | 4 | `public.latir_analisis(:analisis_id)` | Cada pocos segundos mientras corre; sin latido 10 min, la base reencola |
-| 5 | `antifraude.buscar_near_duplicates(...)` | Vecinos para las señales de duplicado |
-| 6 | PixelGuard | Devuelve `resultado_antifraude.v1` |
-| 7 | Persistir por etapa | `analisis_etapas` (abrir/cerrar cada etapa con `orden`, `iniciado_en`, `finalizado_en`, `motivo_omision`, `senales_omitidas`), `contexto_reporte`, evidencias derivadas (`redactada`, `miniatura`, `mapa_forense`) en el bucket de derivadas, `antifraude.evidencia_embeddings`, `antifraude.senales_antifraude` (una fila por evidencia y señal), `antifraude.scores_evidencia`, y por último `antifraude.scores` (con `score_card.v3`) |
-| 8 | `public.completar_analisis(:analisis_id)` | El cierre ocurre solo después del score PixelGuard y las fases confirmadas |
+| 5 | `obtener_embedding_ca5` → DINOv2 local → `fijar_embedding_ca5` | Genera solo faltantes, valida revisión/768/L2 y confirma cada checkpoint antes de consultar |
+| 6 | `buscar_near_duplicates_ca5(evidencia, modelo, perfil, revision, 5)` | Búsqueda aislada por revisión y propietario; timeout de `busqueda_timeout_ms` por evidencia |
+| 7 | PixelGuard | Reutiliza los embeddings confirmados y evalúa `embedding_near_dup` desde `near_duplicates` |
+| 8 | Persistir por etapa | `analisis_etapas` (abrir/cerrar cada etapa con `orden`, `iniciado_en`, `finalizado_en`, `motivo_omision`, `senales_omitidas`), `contexto_reporte`, evidencias derivadas (`redactada`, `miniatura`, `mapa_forense`) en el bucket de derivadas, `antifraude.evidencia_embeddings`, `antifraude.senales_antifraude` (una fila por evidencia y señal), `antifraude.scores_evidencia`, y por último `antifraude.scores` (con `score_card.v3`) |
+| 9 | `public.completar_analisis(:analisis_id)` | El cierre ocurre solo después del score PixelGuard y las fases confirmadas |
 | error | `public.reintentar_analisis(id, codigo, mensaje)` | Crash o error: backoff en la base |
-| bloqueante no calculable | `public.marcar_analisis_incompleto(id, codigo, mensaje)` | Estado `incompleto` distinguible; mismo backoff |
+| fallo determinístico | `public.marcar_analisis_incompleto_definitivo(id, codigo, mensaje)` | Estado `incompleto` definitivo, sin reintento |
+
+La generación de las huellas usa `generacion_timeout_ms` (30 s en desarrollo,
+10 s en producción) mediante una fase pura con deadline; un resultado tardío se
+descarta y no puede persistirse. Un timeout de acceso, persistencia o búsqueda
+es transitorio y retoma desde el último checkpoint. El flujo anterior
+`antifraude.buscar_near_duplicates(...)` queda únicamente para perfiles
+históricos y no participa en CA5.
 
 Sellos de tiempo: el worker consulta `sellos_tiempo` en estado `pendiente` y los confirma contra OpenTimestamps (no hay cola aparte).
 

@@ -4,6 +4,7 @@ Task 6 del plan CA-pixelguard-senales-deterministicas.
 """
 
 import pytest
+from copy import deepcopy
 
 from qtpillo_pixelguard.contratos import ConfiguracionCaptura, BandaPrecisionGPS
 from qtpillo_pixelguard.perfil import cargar_perfil, PerfilInvalido
@@ -445,4 +446,19 @@ def test_perfil_rechaza_productor_dueño_de_senal_deterministica():
         }
     ]
     with pytest.raises(PerfilInvalido, match="determinísticas preevaluadas"):
+        cargar_perfil(payload)
+
+
+def test_perfil_v5_rechaza_drift_entre_umbral_pipeline_y_senal():
+    payload = deepcopy(perfil_valido())
+    payload["pipeline"]["version"] = "v5"
+    payload["pipeline"]["embeddings"] = {
+        "generacion_timeout_ms": {"desarrollo": 30000, "produccion": 10000},
+        "busqueda_timeout_ms": {"desarrollo": 1000, "produccion": 1000},
+    }
+    payload["umbrales"]["senales"]["embedding_near_dup"]["umbral"] = 0.92
+    assert cargar_perfil(payload).embeddings["generacion_timeout_ms"]["produccion"] == 10000
+
+    payload["pipeline"]["near_dup_umbral"] = 0.91
+    with pytest.raises(PerfilInvalido, match="debe coincidir"):
         cargar_perfil(payload)

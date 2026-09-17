@@ -20,6 +20,12 @@ Leer [desarrollo.md](desarrollo.md) para reglas, fuentes de verdad y secuencia d
 | Documentación para agentes | `docs/desarrollo.md` es compartida y versionada; no hace falta un kit personal para conocer estándares y fronteras. |
 | Git | `origin/development` es la rama de integración del equipo: contiene la base canónica, el gate real y el lote 31. `main` sigue en la base anterior. La aplicación web, los lotes 34 y 35 y su documentación están en un commit de la rama local `CA-reto1-web-pwa`; los lotes 36 a 47 y sus pruebas, en el commit `fb28229` de la rama local `CA-reto1-backoffice-base`; la API de custodia, el dominio, el simulador, `infra/supabase-remoto`, el lote 48 y la prueba 34, en el commit `d09c6dc`; el lote 49 y la prueba 35, en `a585bbf`; el lote 50, la prueba 36, los cambios en curso de la aplicación web y esta documentación están en el árbol de esa rama sin commit. Ninguna de las dos ramas tiene push ni merge: esperan la autorización del usuario. El aporte del compañero (`b5569f6`) se conserva como histórico y está evaluado en [REVISION-DEVELOPMENT-2026-09-10.md](REVISION-DEVELOPMENT-2026-09-10.md). |
 
+### Estado CA5 vigente — 2026-09-17
+
+El árbol de trabajo contiene **65 migraciones** y **43 pruebas pgTAP**. La cifra histórica de 51 migraciones y 37 pruebas de la tabla anterior no se borra: corresponde al baseline previo a CA5. El Worker ahora es un paquete instalable del workspace con dependencia explícita de `qtpillo-pixelguard`; el comando DINOv2 documentado se ejecuta con `uv run --directory services/worker` sin `PYTHONPATH` manual. Las migraciones 51/52 y fixes 53–57 ya fueron reconciliados en `qtpillo-development`; el forward 58 valida la identidad completa del modelo y el guard de activación y debe aplicarse solo después del backup read-only y de los gates locales.
+
+La política de errores CA5 vive en `services/worker/src/qtpillo_worker/errores.py`: códigos determinísticos exactos preceden a transitorios, metadata y fallback I/O; `embedding_inmutable` siempre es cierre definitivo sin retry, búsqueda ni score. El procedimiento de cierre debe separar los fallos heredados 34 y 67/98 de los gates CA5 37/38/39, activation y smoke DINOv2.
+
 ## 3. Decisiones operativas
 
 - `development` concentra la integración del equipo. Las nuevas tareas parten de su versión actualizada y registran el SHA; diagnósticos históricos no cambian el contrato canónico.

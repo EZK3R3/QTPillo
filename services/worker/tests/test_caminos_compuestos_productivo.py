@@ -98,6 +98,20 @@ class TestCaminosCompuestosProductivo(unittest.TestCase):
         self.assertEqual([c.commits for c in conexiones[:6]], [1] * 6)
         self.assertEqual(conexiones[6].rollbacks, 1)
 
+    def test_fallo_de_persistencia_embeddings_es_transitorio_y_saneado(self):
+        repo = PostgresRepositorio(
+            "postgres://test", connect=lambda _url: Conexion(fallo=True)
+        )
+        with self.assertRaises(RuntimeError) as raised:
+            repo.escribir_embeddings(
+                "analisis", [{"evidencia_id": "e", "modelo_id": "m",
+                               "perfil_id": "p", "revision_modelo": "r",
+                               "embedding": [0.0] * 768}],
+            )
+        self.assertEqual(raised.exception.codigo, "postgres_io")
+        self.assertTrue(raised.exception.reintentable)
+        self.assertEqual(str(raised.exception), "postgres_io")
+
     def test_repetir_callback_es_idempotente_por_upsert(self):
         p = perfil()
         conexiones = []

@@ -172,6 +172,7 @@ export type Database = {
           evidencia_id: string
           id: string
           modelo_id: string
+          revision_modelo: string
         }
         Insert: {
           creado_en?: string
@@ -179,6 +180,7 @@ export type Database = {
           evidencia_id: string
           id?: string
           modelo_id: string
+          revision_modelo: string
         }
         Update: {
           creado_en?: string
@@ -186,6 +188,7 @@ export type Database = {
           evidencia_id?: string
           id?: string
           modelo_id?: string
+          revision_modelo?: string
         }
         Relationships: []
       }
@@ -588,6 +591,48 @@ export type Database = {
           evidencia_id: string
           reporte_id: string
           similitud: number
+        }[]
+      }
+      buscar_near_duplicates_ca5: {
+        Args: {
+          p_evidencia_id: string
+          p_limite: number
+          p_modelo_id: string
+          p_perfil_id: string
+          p_revision: string
+        }
+        Returns: {
+          creado_en: string
+          evidencia_similar_id: string
+          modelo_id: string
+          reporte_similar_id: string
+          revision_modelo: string
+          similitud: number
+        }[]
+      }
+      fijar_embedding_ca5: {
+        Args: {
+          p_evidencia_id: string
+          p_embedding: string
+          p_modelo_id: string
+          p_perfil_id: string
+          p_revision: string
+        }
+        Returns: {
+          estado: string
+          evidencia_id: string
+          modelo_id: string
+          revision_modelo: string
+        }[]
+      }
+      obtener_embedding_ca5: {
+        Args: { p_evidencia_id: string; p_modelo_id: string; p_perfil_id: string; p_revision: string }
+        Returns: {
+          creado_en: string
+          embedding: string
+          evidencia_id: string
+          modelo_id: string
+          revision_modelo: string
         }[]
       }
       crear_borrador_perfil: {
@@ -3696,6 +3741,10 @@ export type Database = {
         Returns: Json
       }
       marcar_analisis_incompleto: {
+        Args: { p_analisis_id: string; p_error: string; p_error_codigo: string }
+        Returns: undefined
+      }
+      marcar_analisis_incompleto_definitivo: {
         Args: { p_analisis_id: string; p_error: string; p_error_codigo: string }
         Returns: undefined
       }

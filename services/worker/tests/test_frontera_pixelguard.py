@@ -292,6 +292,12 @@ class TestOperativo(unittest.TestCase):
         err = ResultadoRechazado("senales_insuficientes", "piso")
         self.assertEqual(decidir_tratamiento(err), "marcar_analisis_incompleto")
 
+    def test_embedding_inmutable_no_reintenta_ni_busca(self):
+        err = RuntimeError("embedding_inmutable")
+        err.codigo = "embedding_inmutable"
+        err.reintentable = True
+        self.assertEqual(decidir_tratamiento(err), "marcar_analisis_incompleto")
+
     def test_ruta_inspector_composicion_motor_con_procedencia_real(self):
         """La inspección se integra sin enviar señales fuera del perfil."""
         p = perfil()

@@ -8,6 +8,22 @@ from .adaptadores.fuentes.integridad import inspeccionar_evidencias
 from .pixelguard import computar_phash, preparar_contextos_duplicados
 
 
+def construir_productores_configurados(
+    perfil: Any,
+    *,
+    registro: Any,
+    configuracion_worker: Any,
+) -> dict[str, list[Any]]:
+    """Puente único de composición: config → fábrica → adaptador DINOv2."""
+    from .adaptadores.inferencia import construir_productores_por_etapa
+
+    return construir_productores_por_etapa(
+        perfil,
+        registro=registro,
+        dinov2_modelo_dir=getattr(configuracion_worker, "dinov2_modelo_dir", None),
+    )
+
+
 def componer_dependencias(
     tomar_analisis: Callable[..., Any],
     perfil_por_id: Callable[..., Any],
@@ -27,6 +43,11 @@ def componer_dependencias(
     persistir_phash: Callable[[str, str], Any] | None = None,
     buscar_vecinos_estructurado: Callable[[str, int, int], list[dict[str, Any]]] | None = None,
     construir_productores: Callable[..., Any] | None = None,
+    obtener_embedding_ca5: Callable[..., Any] | None = None,
+    fijar_embedding_ca5: Callable[..., Any] | None = None,
+    buscar_near_duplicates_ca5: Callable[..., Any] | None = None,
+    generar_embeddings_ca5: Callable[..., Any] | None = None,
+    configuracion_worker: Any | None = None,
 ) -> dict[str, Callable[..., Any]]:
     """Inyecta paquetes puros + adaptadores para `procesar_corrida`.
 
@@ -71,4 +92,14 @@ def componer_dependencias(
         )
     if construir_productores is not None:
         deps["productores_por_etapa"] = construir_productores
+    for nombre, callable_ in (
+        ("obtener_embedding_ca5", obtener_embedding_ca5),
+        ("fijar_embedding_ca5", fijar_embedding_ca5),
+        ("buscar_near_duplicates_ca5", buscar_near_duplicates_ca5),
+        ("generar_embeddings_ca5", generar_embeddings_ca5),
+    ):
+        if callable(callable_):
+            deps[nombre] = callable_
+    if configuracion_worker is not None:
+        deps["configuracion_worker"] = configuracion_worker
     return deps

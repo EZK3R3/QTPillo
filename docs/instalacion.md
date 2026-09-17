@@ -12,6 +12,19 @@ Cómo aplicar las migraciones de `supabase/migrations/` y correr las pruebas, en
 | PostgreSQL 17 local (solo para la vía B) | `psql --version` y el servicio `postgresql-x64-17` corriendo |
 | Python 3.13 + uv (servicios) | `uv --version` |
 
+Para habilitar CA5, provisionar el snapshot local aprobado sin red en runtime:
+
+```bash
+uv run --directory services/worker --frozen python scripts/descargar_dinov2.py \
+  --provision --model-dir <directorio-fuera-del-repo>
+export DINOV2_MODELO_DIR=<directorio-fuera-del-repo>
+export QTPILLO_ENTORNO=desarrollo   # o produccion
+```
+
+El manifiesto debe conservar `facebook/dinov2-base`, la revisión
+`f9e44c814b77203eaa57a6bdbbd535f21ede1415` y licencia Apache-2.0. El worker
+rechaza snapshots ausentes, alterados o con otra revisión.
+
 `pnpm install --frozen-lockfile` en la raíz deja los scripts `db:*` disponibles. Para Python:
 
 ```bash
@@ -20,18 +33,18 @@ python -m uv sync --frozen --all-packages --all-extras
 pnpm verify
 ```
 
-`uv.lock` fija el entorno. `pnpm verify` valida documentación, contratos y el lector TAP; no compila ni prueba `apps/web` (§6).
+`uv.lock` fija el entorno. Worker es un paquete instalable del workspace y declara `qtpillo-pixelguard`; por eso el comando documentado no necesita `PYTHONPATH`. `pnpm verify` valida documentación, contratos y el lector TAP; no compila ni prueba `apps/web` (§6).
 
 ## 1. Vía A: Supabase local con Docker (la definitiva)
 
 ```bash
 supabase start          # levanta Postgres 17, Auth, Storage, Realtime; imprime URL y claves locales
-pnpm db:reset           # aplica las 51 migraciones + seed.sql desde cero
+pnpm db:reset           # aplica las 65 migraciones + seed.sql desde cero
 pnpm db:test            # pruebas pgTAP de supabase/tests/
 pnpm db:types           # tipos TS de los esquemas public y antifraude -> packages/contracts/generated/database.types.ts
 ```
 
-Esperado tras `db:reset`, según la huella del catálogo del arnés con las 51 migraciones (no contado con un `db:reset` real): 56 tablas (47 en `public`, 9 en `antifraude`) y 0 sin RLS, 38 enums, 130 funciones, 225 políticas en `public` y `antifraude` más 3 en `storage.objects`, 87 triggers, 10 vistas, los roles `qtpillo_worker`, `qtpillo_api` y `qtpillo_simulador` con LOGIN y sin `BYPASSRLS`, 4 jobs en `cron.job`, un perfil de ejecución vigente (`perfil-2026-09-v1`) y un reporte de demostración. `db:test` en verde. El diff de `database.types.ts` se commitea junto con la migración que lo produjo.
+Esperado tras `db:reset`: el catálogo incluye el modelo, ownership, RPCs y perfil v5 de CA5 además de la huella base. `db:test` debe quedar en verde. El diff de `database.types.ts` se commitea junto con la migración que lo produjo.
 
 ### 1.1 Auth local: redirecciones y plantillas de correo
 
@@ -107,7 +120,7 @@ Las huellas se guardan fuera del repositorio. La misma consulta sirve contra el 
 
 Solo la persona designada, una a la vez, y únicamente sobre el proyecto del reto.
 
-El proyecto `qtpillo-development` ya está instalado con las 51 migraciones: la instalación inicial está en [verificación del 2026-09-10](VERIFICACION-SUPABASE-2026-09-10.md) y la evidencia de los push posteriores, con sus comandos y resultados, en [verificacion-base.md](verificacion-base.md). No recrearlo ni volver a sembrarlo. Los siguientes comandos también sirven para futuras migraciones, comprobando primero el historial.
+El proyecto `qtpillo-development` conserva el historial inicial de 51 migraciones y los lotes forward CA5 ya reconciliados; el árbol local actual contiene 65 migraciones y el forward 58 se aplica solo tras validación. La instalación inicial está en [verificación del 2026-09-10](VERIFICACION-SUPABASE-2026-09-10.md) y la evidencia de los push posteriores, con sus comandos y resultados, en [verificacion-base.md](verificacion-base.md). No recrearlo ni volver a sembrarlo.
 
 ```bash
 supabase login
@@ -157,10 +170,14 @@ Después del push:
 
 | aspecto | comportamiento |
 |---|---|
-| Proyecto | solo acepta el `project_ref` del reto, fijado en el script (`REF_PERMITIDO`); con otro ref se detiene |
-| Credencial | `SUPABASE_POOL` de `.env.supabase-deploy.local` o, si falta, `SUPABASE_DB_URL` de `.env.supabase-runtime.local` (archivos locales ignorados por git); exige usuario `postgres` del proyecto, host de Supabase y `sslmode` `require`, `verify-ca` o `verify-full`. La contraseña solo pasa al entorno de `psql`: nunca a argumentos ni a pantalla |
+| Entorno | `QTPILLO_ENV_DIR` apunta al directorio externo que contiene `.env.supabase-deploy.local`/`.env.supabase-runtime.local`; por defecto es `.temp/QTPillo-env`. Nunca se copian secretos al repo |
+| Proyecto | acepta solo el ref principal y los refs explícitos de `QTPILLO_SUPABASE_REFS_PERMITIDOS` (lista cerrada separada por comas); cada ref conserva las guardas de host/usuario. Un ref arbitrario se detiene |
+| Credencial | `SUPABASE_POOL` o, si falta, `SUPABASE_DB_URL`; exige usuario `postgres` del proyecto, host de Supabase y `sslmode` `require`, `verify-ca` o `verify-full`. Conserva `sslrootcert` para `verify-full`. La contraseña y el CA solo pasan al entorno de `psql`: nunca a argumentos, memoria persistente ni pantalla |
+| TLS | informa por separado `tls_transport`, `tls_identity` y `ssl_enforcement`; `pg_stat_ssl` se reporta como `backend_tls` y no se usa como prueba exclusiva del TLS cliente detrás de pooler |
 | `--comprobar` | valida la credencial y el ref sin conectar |
-| Ejecución | `psql -X -w -v ON_ERROR_STOP=1 -A -t` por archivo; tras su primer `begin;` añade `create extension if not exists pgtap with schema extensions`, `search_path` y `statement_timeout = '60s'`; cada archivo conserva su transacción y su `rollback` |
+| Gates | `--preflight --gate database` valida conexión/esquema CA5; `--preflight --gate pgtap` valida pgTAP sin exigir snapshot DINOv2; `--preflight --gate activation` exige readiness remoto, `--check-only`, smoke real y snapshot local. La migración 58 exige identidad completa y JSON exacto |
+| pgTAP | `strict` (por defecto) exige la extensión prehabilitada y no ejecuta DDL. `isolated-transactional` solo se habilita explícitamente con `QTPILLO_PGTAP_ALLOW_INSTALL=1`, fuera de producción, y revierte la instalación junto con cada transacción |
+| Ejecución | `psql -X -w -v ON_ERROR_STOP=1 -A -t` por archivo; añade `search_path` y `statement_timeout = '60s'`; solo el modo explícito `isolated-transactional` añade `create extension if not exists pgtap`; cada archivo conserva su transacción y su `rollback` |
 | Resultado | valida la salida con `infra/pg-harness/tap_check.py` (Python de `PYTHON`), imprime `ok` y `not ok` por archivo y el total, y termina con error si algún archivo falla |
 
 ## 5. Si algo falla
@@ -175,7 +192,7 @@ Después del push:
 | `permission denied for function app_rol` | un `revoke all on all functions` posterior borró un grant | re-conceder en el lote de grants (patrón del lote 14) |
 | `limite_ingesta: se alcanzo el maximo de reportes …` en una prueba | el trigger del lote 38 cuenta los reportes del autor o de la huella en la ventana de la configuración `limites_ingesta` vigente | al inicio del archivo pgTAP, como `postgres`, cerrar la versión vigente e insertar una de prueba (`ventana_minutos` 1, máximos 1000); el `rollback` la revierte. Fuera de pruebas, `publicar_configuracion('limites_ingesta', …)` |
 | `diff` de huellas no vacío entre `estandar` y `remoto` | un lote de marca anterior cambia un permiso u objeto que otro posterior ya fijó | migración que fije el estado en ambos órdenes, en el mismo push (DA-02); repetir §2.1 |
-| `SUPABASE_PROJECT_REF no es …: se detiene.` en `pgtap_remoto.sh` | la credencial local es de otro proyecto | no forzar: corregir el archivo `.env` local con la credencial del proyecto del reto |
+| `SUPABASE_PROJECT_REF … fuera de la lista cerrada` en `pgtap_remoto.sh` | la credencial local apunta a un ref no autorizado | no forzar: corregir `SUPABASE_PROJECT_REF` o ampliar explícitamente `QTPILLO_SUPABASE_REFS_PERMITIDOS` con un ref preview/staging válido |
 
 Prohibido siempre: editar una migración aplicada; DDL/DML por el SQL Editor sobre el remoto; `db push --include-seed`; aplicar a un proyecto que no sea el del reto; poner una credencial en una migración.
 

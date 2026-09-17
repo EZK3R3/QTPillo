@@ -11,6 +11,7 @@ y errores contractuales; el cálculo vive en normalizacion/score/agregacion/pipe
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 from dataclasses import dataclass
@@ -87,7 +88,9 @@ MOTIVO_FALLO_SENAL: dict[str, str] = {
     "recurso_inaccesible": "recurso_no_accesible",
 }
 
-INSUMOS_AUTORIZADOS = ("original", "metadatos", "vecinos", "resultados_previos")
+INSUMOS_AUTORIZADOS = (
+    "original", "metadatos", "vecinos", "resultados_previos", "near_duplicates",
+)
 MAX_INTENTOS_GLOBAL = 3
 
 CLAVE_SENAL_RE = re.compile(r"^[a-z][a-z0-9_]{2,39}$")
@@ -571,6 +574,7 @@ class SenalSalida(BaseModel):
     penalizacion: float
     umbral_aplicado: Optional[float] = None
     modelo_id: Optional[str] = None
+    revision_modelo: Optional[str] = None
     explicacion: str
     evidencia_salida_id: Optional[str] = None
     detalle: dict[str, Any] = Field(default_factory=dict)
@@ -628,6 +632,7 @@ class ProductorDeclaracion(BaseModel):
     senales_esperadas: tuple[str, ...]
     timeout_ms: Optional[StrictInt] = None
     insumos: tuple[str, ...] = ()
+    revision_modelo: Optional[StrictStr] = None
 
     @field_validator("productor_id")
     @classmethod
@@ -815,7 +820,39 @@ class EmbeddingResultado(BaseModel):
 
     evidencia_id: str
     modelo_id: str
+    revision_modelo: str
     embedding: list[float]
+
+    @field_validator("evidencia_id", "modelo_id")
+    @classmethod
+    def _uuid(cls, value: str, info: Any) -> str:
+        return validar_uuid(value, info.field_name)
+
+    @field_validator("revision_modelo")
+    @classmethod
+    def _revision(cls, value: str) -> str:
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError("revision_modelo no puede estar vacía")
+        return value.strip()
+
+    @field_validator("embedding", mode="before")
+    @classmethod
+    def _vector_numerico(cls, value: Any) -> Any:
+        if not isinstance(value, list) or len(value) != 768:
+            raise ValueError("embedding debe tener exactamente 768 valores")
+        if any(isinstance(item, bool) or not isinstance(item, (int, float)) for item in value):
+            raise ValueError("embedding debe contener números")
+        if any(not math.isfinite(float(item)) for item in value):
+            raise ValueError("embedding debe contener valores finitos")
+        return [float(item) for item in value]
+
+    @field_validator("embedding")
+    @classmethod
+    def _norma_l2(cls, value: list[float]) -> list[float]:
+        norma = math.sqrt(sum(item * item for item in value))
+        if not math.isfinite(norma) or abs(norma - 1.0) > 1e-5:
+            raise ValueError("embedding debe estar normalizado L2")
+        return value
 
 
 class ArtefactoContractual(BaseModel):
@@ -855,6 +892,15 @@ class ResultadoAntifraude(BaseModel):
     etapas: list[EtapaResultado]
     embeddings: list[EmbeddingResultado] = Field(default_factory=list)
     artefactos: list[ArtefactoContractual] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _embeddings_unicos(self) -> "ResultadoAntifraude":
+        if len(self.embeddings) > 3:
+            raise ValueError("embeddings: máximo 3")
+        claves = [(item.evidencia_id, item.modelo_id) for item in self.embeddings]
+        if len(claves) != len(set(claves)):
+            raise ValueError("embeddings: claves evidencia/modelo duplicadas")
+        return self
 
 
 def _ruta_esquemas() -> str:

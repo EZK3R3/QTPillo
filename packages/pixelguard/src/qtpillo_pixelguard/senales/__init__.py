@@ -6,6 +6,8 @@ from .exif import evaluar_exif
 from .duplicados import (
     evaluar_duplicado_exacto,
     evaluar_phash,
+    evaluar_near_duplicates,
+    evaluar_embedding_near_dup,
     mediciones_compatibles_con_perfil_duplicados,
 )
 from .familia import (
@@ -31,6 +33,8 @@ __all__ = [
     "evaluar_exif",
     "evaluar_duplicado_exacto",
     "evaluar_phash",
+    "evaluar_near_duplicates",
+    "evaluar_embedding_near_dup",
     "mediciones_compatibles_con_perfil_duplicados",
     # Familia
     "FAMILIAS_DETERMINISTAS",

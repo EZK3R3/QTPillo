@@ -305,6 +305,7 @@ def ejecutar_pipeline(
     *,
     intento: int = 1,
     valores_para_compuertas: Optional[dict[str, float]] = None,
+    embeddings_reutilizados: Optional[list[dict[str, Any]]] = None,
 ) -> list[dict[str, Any]] | tuple[list[dict[str, Any]], dict[str, list[dict[str, Any]]], list[dict[str, Any]], list[dict[str, Any]]]:
     """Recorre las etapas del pipeline con un productor por etapa (multi-productor permitido).
 
@@ -389,6 +390,25 @@ def ejecutar_pipeline(
                     etapa, orden, "omitida",
                     iniciado_en=_ahora_iso(), finalizado_en=_ahora_iso(),
                     motivo_omision="desactivada_por_configuracion",
+                )
+            )
+            continue
+        if etapa == "embeddings" and embeddings_reutilizados is not None:
+            from .embeddings import validar_embeddings
+            reutilizados = validar_embeddings(
+                list(embeddings_reutilizados), list(contextos_por_evidencia),
+                modelo_id=prods_etapa[0].declaracion.modelo_id,
+                revision_modelo=embeddings_reutilizados[0].get("revision_modelo", "")
+                if embeddings_reutilizados else "",
+            )
+            embeddings.extend(reutilizados)
+            registros.append(
+                construir_registro_etapa(
+                    etapa, orden, "ok", iniciado_en=_ahora_iso(),
+                    finalizado_en=_ahora_iso(),
+                    metricas={"embeddings_reutilizados": len(reutilizados),
+                              "productores_ejecutados": 0},
+                    trazabilidad=[],
                 )
             )
             continue
@@ -581,6 +601,7 @@ def componer_corrida(
     valores_para_compuertas: Optional[dict[str, float]] = None,
     ejecutores: Optional[dict[str, Callable[[], dict[str, Any]]]] = None,
     metricas_deterministicas: Optional[dict[str, Any]] = None,
+    embeddings_reutilizados: Optional[list[dict[str, Any]]] = None,
 ) -> dict[str, Any] | OutcomeCorrida:
     """API pública productiva para componer una corrida.
 
@@ -650,6 +671,7 @@ def componer_corrida(
         etapas, mediciones_pipeline, embeddings, artefactos = ejecutar_pipeline(
             perfil, productores, contextos_por_evidencia,
             intento=intento, valores_para_compuertas=valores_para_compuertas,
+            embeddings_reutilizados=embeddings_reutilizados,
         )
         if mediciones_por_evidencia is not None:
             mediciones_pipeline = fusionar_mediciones(

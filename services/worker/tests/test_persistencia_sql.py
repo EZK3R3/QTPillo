@@ -57,6 +57,19 @@ class TestRepositorioSQL(unittest.TestCase):
         self.assertEqual(self.conexiones[0].commits, 0)
         self.assertEqual(self.conexiones[0].rollbacks, 1)
 
+    def test_embeddings_delega_en_rpc_ca5_autoritativa(self):
+        llamadas = []
+        repo = PostgresRepositorio(
+            "postgres://test", connect=lambda _url: ConexionFalsa(),
+            fijar_embedding_ca5=lambda *args: llamadas.append(args),
+        )
+        vector = [1.0] + [0.0] * 767
+        repo.escribir_embeddings(
+            "analisis", [{"evidencia_id": "e", "modelo_id": "m",
+                          "revision_modelo": "revision", "embedding": vector}], "perfil",
+        )
+        assert llamadas == [("e", "m", "perfil", "revision", vector)]
+
     def test_parcial_escribe_solo_fases_por_evidencia_validas(self):
         trabajo = {"analisis_id": "analisis", "reporte_id": "reporte"}
         resultado = {
@@ -78,7 +91,7 @@ class TestRepositorioSQL(unittest.TestCase):
         self.assertEqual(len(self.conexiones), 3)
         self.assertTrue(any("senales_antifraude" in statement for statement in sql))
         self.assertTrue(any("scores_evidencia" in statement for statement in sql))
-        self.assertTrue(any("evidencia_embeddings" in statement for statement in sql))
+        self.assertTrue(any("fijar_embedding_ca5" in statement for statement in sql))
         self.assertFalse(any("insert into antifraude.scores " in statement for statement in sql))
         self.assertFalse(any("contexto_reporte" in statement for statement in sql))
 

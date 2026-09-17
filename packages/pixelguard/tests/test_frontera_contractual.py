@@ -44,6 +44,7 @@ from qtpillo_pixelguard.pipeline import (  # noqa: E402
     evaluar_compuerta,
 )
 from qtpillo_pixelguard.score import banda_score, calcular_evidencia  # noqa: E402
+from qtpillo_pixelguard.senales.duplicados import evaluar_near_duplicates  # noqa: E402
 
 ESQUEMAS = os.path.join(
     os.path.dirname(__file__), "..", "..", "contracts", "schemas"
@@ -482,6 +483,29 @@ class TestContratoPerfil(unittest.TestCase):
 
 
 class TestScore(unittest.TestCase):
+    def test_frontera_ca5_maximo_y_detalle_no_expone_vector_ni_owner(self):
+        modelo = "55555555-5555-4555-8555-555555555555"
+        resultado = evaluar_near_duplicates({
+            "origen_dato": "real",
+            "near_duplicates": {
+                "estado": "ok", "modelo_id": modelo,
+                "revision_modelo": "f9e44c814b77203eaa57a6bdbbd535f21ede1415",
+                "candidatos": [
+                    {"evidencia_similar_id": EV2, "reporte_similar_id": EV3,
+                     "similitud": 0.93, "owner": "no-debe-cruzar",
+                     "vector": [1.0]},
+                    {"evidencia_similar_id": EV3, "reporte_similar_id": EV1,
+                     "similitud": 0.97, "owner": "no-debe-cruzar",
+                     "vector": [1.0]},
+                ],
+            },
+        }, None, EV1)
+        self.assertEqual(resultado["valor"], 0.97)
+        detalle = resultado["detalle"]
+        self.assertNotIn("owner", repr(detalle))
+        self.assertNotIn("vector", repr(detalle))
+        self.assertLessEqual(len(detalle["candidatos"]), 5)
+
     def test_score_happy(self):
         perfil = cargar_perfil(perfil_valido())
         meds = mediciones_evidencia(

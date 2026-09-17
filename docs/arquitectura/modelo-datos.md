@@ -1,6 +1,6 @@
 # Modelo de datos de QTPillo
 
-Este es el **único documento canónico del modelo de datos**. Describe la base Supabase (PostgreSQL 17) del piloto tal como la definen las 51 migraciones de `supabase/migrations/`: qué tablas existen, qué significa cada columna, qué garantiza cada trigger, quién puede leer y escribir qué, cómo se encola y se ejecuta el análisis, cómo se encadena la custodia, cómo se retiene y se borra, y qué contratos ofrece la base a cada módulo. Dice **qué es** el modelo y **por qué** es así.
+Este es el **único documento canónico del modelo de datos**. Describe la base Supabase (PostgreSQL 17) del piloto tal como la definen las 65 migraciones actuales de `supabase/migrations/` (el baseline histórico de 51 se conserva en HANDOVER): qué tablas existen, qué significa cada columna, qué garantiza cada trigger, quién puede leer y escribir qué, cómo se encola y se ejecuta el análisis, cómo se encadena la custodia, cómo se retiene y se borra, y qué contratos ofrece la base a cada módulo. Dice **qué es** el modelo y **por qué** es así.
 
 **Para quién.** Para quien construya cualquier módulo que hable con la base: el worker de inferencia, la API, el backoffice, la PWA, el servidor MCP o las pruebas. Este documento orienta la implementación; consultar las firmas y restricciones exactas en las migraciones y pruebas antes de escribir un adaptador. Si algo aquí contradice una migración, manda la migración y este documento tiene un error que hay que corregir.
 
@@ -932,10 +932,18 @@ Una fila es el vector de 768 dimensiones de una evidencia calculado por un model
 | `id` | `uuid` | PK | |
 | `evidencia_id` | `uuid` | not null, FK `evidencias` | `unique (evidencia_id, modelo_id)` |
 | `modelo_id` | `uuid` | not null, FK `modelos_ia` | Debe declarar `dimension_embedding = 768` |
+| `revision_modelo` | `text` | not null | Revisión inmutable del snapshot que produjo el vector |
 | `embedding` | `vector(768)` | not null | |
 | `creado_en` | `timestamptz` | not null | |
 
 Índice `evidencia_embeddings_hnsw` (HNSW, `vector_cosine_ops`, `m = 16`, `ef_construction = 64`). Trigger `trg_embeddings_dimension` (BEFORE INSERT → `embedding_dimension_invalida` si el modelo no declara 768). W/L: INSERT W. Lee V, A, W. El autor no los ve: en conjunto permiten inferencias sobre evidencias ajenas y son la superficie de ataque de la búsqueda de duplicados.
+
+En CA5, `antifraude.fijar_embedding_ca5()` es append-only e idempotente: solo
+acepta originales no derivados creados después de la activación del modelo y
+del perfil vigente; un cambio de vector o revisión se rechaza. Las RPC CA5
+separan el perfil y la revisión exacta de `buscar_near_duplicates()` legacy y
+restringen candidatos al mismo `cliente_integracion_id` o, si no existe, al
+mismo propietario lógico. El worker es el único rol con EXECUTE.
 
 ### 5.7 Decisión humana
 
@@ -1258,7 +1266,7 @@ La hace cumplir `trg_analisis_transicion` (BEFORE UPDATE). El worker nunca escri
 | `pendiente` | `en_proceso` | `tomar_analisis()` (W); `tomar_analisis_simulado()` (Sim, corridas reservadas) | exige perfil; `iniciado_en` (si null), `tomado_en`, `latido_en`, `intento + 1`; reporte → `en_analisis`; emite `analisis_iniciado` |
 | `pendiente` | `cancelado` | `cancelar_analisis()` (W) | |
 | `en_proceso` | `completado` | `completar_analisis()` (W); `completar_analisis_simulado()` (Sim) | exige fila en `antifraude.scores`; `finalizado_en`; reporte → `descartado` o `en_revision` según la banda; emite `analisis_completado` |
-| `en_proceso` | `incompleto` | `marcar_analisis_incompleto()` / `reintentar_analisis(…, true)` (W) | exige `error_codigo`; `finalizado_en`; emite `analisis_fallido` con `resultado: incompleto` |
+| `en_proceso` | `incompleto` | `marcar_analisis_incompleto_definitivo()` (W; CA5 determinístico) | exige `error_codigo`; `finalizado_en`; emite `analisis_fallido` con `resultado: incompleto` |
 | `en_proceso` | `fallido` | `reintentar_analisis()` (W); `recuperar_analisis_colgados()` (S) | exige `error_codigo`; `finalizado_en`; emite `analisis_fallido` |
 | `en_proceso` | `cancelado` | `cancelar_analisis()` (W) | |
 | `incompleto` | `pendiente` | dentro de `reintentar_analisis()` si quedan intentos | anula `finalizado_en`, `tomado_en`, `latido_en`; `disponible_en` en el futuro; emite `analisis_reintentado` |
@@ -1837,14 +1845,14 @@ La cola es la propia tabla `public.analisis`. No hay broker ni extensión de men
 | **Orden** | `order by prioridad, disponible_en` sobre el índice parcial `analisis_cola_idx where estado = 'pendiente'` |
 | **Idempotencia** | `unique (reporte_id, version)`: reintentar reabre la misma fila con `intento + 1`; solo devolver un reporte crea la versión N+1 |
 | **Backoff** | `reintentar_analisis()` deja la fila `pendiente` con `disponible_en = now() + 60 · 2^intento` s (120 s, 240 s); es una columna, no un reencolado. Al agotar `max_intentos` (3), el reporte pasa a `error_analisis` y la corrida se queda como cola de mensajes muertos con su `error_codigo` |
-| **Incompleto vs fallido** | `marcar_analisis_incompleto()` cuando una señal **bloqueante** no pudo calcularse: mismo backoff, estado distinguible (`incompleto`). `fallido` es una excepción del worker. Ambos emiten `analisis_fallido`; el payload los distingue |
+| **Incompleto vs fallido** | `marcar_analisis_incompleto_definitivo()` para fallos determinísticos de CA5; `reintentar_analisis()` para fallos transitorios. `fallido` es una excepción del worker. Ambos emiten `analisis_fallido`; el payload los distingue |
 | **Latido** | `latir_analisis()` cada pocos segundos; el job `analisis_recuperar_colgados` (cada 5 min) reintenta lo que lleva 10 min sin latido con `error_codigo = worker_sin_latido` |
 | **Perfil estampado al encolar** | `trg_encolar_analisis` fija `perfil_ejecucion_id` con el vigente en ese instante; la corrida usa **ese** perfil aunque después se publique otro. Si no había vigente, queda null y `tomar_analisis()` lo resuelve o falla con `sin_perfil_vigente`: la ingesta nunca falla por configuración, el worker sí |
 | **El worker no toca `estado`** | No tiene INSERT; su UPDATE directo se limita a `pipeline_version` y `origen_dato` (grant por columna). Tomar, latir, reintentar, cancelar y cerrar pasan por funciones SECURITY DEFINER; el cierre, `completar_analisis()`, exige `en_proceso` y el trigger exige score |
 | **Trazabilidad** | `analisis_encolado`, `analisis_iniciado`, `analisis_completado`, `analisis_fallido`, `analisis_reintentado` en la cadena; `analisis_etapas` con latencias y motivos de omisión |
 | **Cancelación** | `cancelar_analisis()` desde cualquier estado no terminal |
 
-Secuencia típica del worker: `tomar_analisis('w-1')` → bucle de etapas con `latir_analisis(id)` → persistir resultados (§9.2) → `update analisis set origen_dato = 'real', pipeline_version = '…' where id = …` → `completar_analisis(id)`. Ante excepción: `reintentar_analisis(id, 'codigo', mensaje)`. Ante señal bloqueante no calculable: `marcar_analisis_incompleto(id, 'senal_bloqueante_no_calculable', mensaje)`.
+Secuencia típica del worker: `tomar_analisis('w-1')` → descargar y validar originales → generar y fijar los embeddings CA5 faltantes con `fijar_embedding_ca5` → consultar `buscar_near_duplicates_ca5` → bucle de etapas con `latir_analisis(id)` → persistir y completar (§9.2). Ante excepción transitoria: `reintentar_analisis(id, 'codigo', mensaje)`. Ante revisión, dimensión o conflicto determinístico: `marcar_analisis_incompleto_definitivo(id, 'codigo', mensaje)`.
 
 ### 8.1 Corridas reservadas para el simulador
 
@@ -1875,7 +1883,7 @@ Una corrida reservada que se devuelve con una decisión crea la versión N+1 con
 | El catálogo de señales | `antifraude.senales_catalogo` | Familia, ámbito, tipo de valor, dirección, normalización, `params_default`, política, `explicacion_plantilla`, condición |
 | El reporte y sus evidencias | `reportes`, `evidencias` (SELECT total para W) | Metadatos (`origen_captura`, GPS, precisión, `capturado_en`, `cliente_version`, `fingerprint_dispositivo`), rutas de Storage, hashes |
 | Los originales | Storage con `service_role` (única lectura de Storage sin política) | Las imágenes |
-| Vecinos de duplicados | `antifraude.buscar_near_duplicates(evidencia_id, umbral, limite)` tras insertar el embedding | Señal `embedding_near_dup` |
+| Vecinos de duplicados CA5 | `antifraude.buscar_near_duplicates_ca5(evidencia_id, modelo, perfil, revision, limite)` después de confirmar el checkpoint | Señal `embedding_near_dup`; `buscar_near_duplicates` sin sufijo permanece para perfiles históricos |
 | Catálogos | `ciudades`, `reglas_pico_placa`, `dias_no_habiles`, `infracciones`, `infraccion_literales`, `modelos_ia` | Motor de reglas y validación del VLM |
 | Sellos pendientes | `sellos_tiempo where estado = 'pendiente'` | Confirmar sellos |
 
@@ -1889,7 +1897,7 @@ El orden importa porque los triggers de coherencia verifican cada fila contra la
 | 2 | Contexto del mundo | `contexto_reporte` (INSERT o UPDATE) | |
 | 3 | Derivadas: redactada, miniatura, mapas forenses (objeto en `evidencias-derivadas` con `service_role` y fila) | `evidencias` | bucket/tipo coherentes; emite `evidencia_derivada_creada` |
 | 4 | Datos del original: `phash`, `exif_saneado`, `c2pa`, `detecciones`, `regiones_redactadas`, `integridad_verificada_en` | `evidencias` (UPDATE) | write-once de las columnas probatorias |
-| 5 | Vector | `antifraude.evidencia_embeddings` | dimensión 768 |
+| 5 | Vector, mediante `fijar_embedding_ca5` append-only | `antifraude.evidencia_embeddings` | dimensión 768, revisión exacta y una fila por evidencia/modelo |
 | 6 | Vehículos detectados, placa, RUNT | `vehiculos_reporte` | un objetivo; lista blanca RUNT |
 | 7 | **Todas** las señales, por evidencia (las de ámbito reporte replicadas), con `peso_nominal`, `peso` renormalizado, `puntaje`, `confianza`, `explicacion`, `detalle` | `antifraude.senales_antifraude` | `senales_antifraude_coherente` |
 | 8 | Un score por evidencia | `antifraude.scores_evidencia` | los 8 puntos de `scores_evidencia_coherente` |
@@ -2274,7 +2282,7 @@ Sin seed: `claves_firma` (la pareja Ed25519 se genera en el despliegue y solo la
 | aspecto | contrato |
 |---|---|
 | identidad | rol `qtpillo_worker` (LOGIN, sin `BYPASSRLS`) por la cadena de conexión; `service_role` solo para leer originales y escribir derivadas en Storage |
-| cola | `tomar_analisis(worker_id)` → `{analisis_id, reporte_id, version, intento, perfil_ejecucion_id}`; `latir_analisis(id)`; `reintentar_analisis(id, codigo, mensaje)`; `marcar_analisis_incompleto(id, codigo, mensaje)`; `cancelar_analisis(id)`; `completar_analisis(id)`; `marcar_reporte_duplicado(id, original)`. `tomar_analisis()` no entrega corridas reservadas para el simulador |
+| cola | `tomar_analisis(worker_id)` → `{analisis_id, reporte_id, version, intento, perfil_ejecucion_id}`; `latir_analisis(id)`; `reintentar_analisis(id, codigo, mensaje)`; `marcar_analisis_incompleto_definitivo(id, codigo, mensaje)`; `cancelar_analisis(id)`; `completar_analisis(id)`; `marcar_reporte_duplicado(id, original)`. `tomar_analisis()` no entrega corridas reservadas para el simulador |
 | configuración | `antifraude.perfil_por_id(perfil_ejecucion_id)` (lectura por corrida); `config_vigente('limites_captura')` si necesita el límite |
 | lee | §9.1 |
 | escribe | §9.2, en ese orden; además `sellos_tiempo` (INSERT y UPDATE a `confirmado`), `dataset_muestras` (INSERT/UPDATE para enlazar muestras con reportes), `auditoria_log` (INSERT), `evidencia_verificada` y otros eventos vía `emitir_custodia()`, `firmar_evento()`; métricas con `registrar_evaluacion_corrida(jsonb)` (vía `worker`) |
@@ -2364,7 +2372,7 @@ Los nombres de columna de las diez vistas (§5.10) los consumen el informe del e
 
 ## 15. Migraciones y pruebas
 
-### 15.1 Las 51 migraciones
+### 15.1 Las 65 migraciones actuales (baseline histórico de 51 conservado)
 
 Archivos en `supabase/migrations/`, ordenados por su timestamp. Cada uno lleva cabecera con fuente, dependencias e idempotencia, y se puede aplicar tres veces sin error.
 
@@ -2435,7 +2443,7 @@ Reglas:
 | 49 | `49_administracion_solo_rpc.sql` | Sin INSERT, UPDATE ni DELETE de `anon` y `authenticated` sobre `configuraciones`, `antifraude.perfiles_ejecucion`, `antifraude.perfil_modelos` y `claves_firma`, y sin sus políticas `_insert_admin` y `_update_admin`: la administración escribe solo por `publicar_configuracion`, `crear_borrador_perfil`, `publicar_perfil` y `registrar_clave_firma`; la lectura y los privilegios de los roles de conexión no cambian; comprobación final del estado que falla si alguna sesión conserva escritura (DA-17) | 04, 07, 10, 13, 14, 35, 41, 42 |
 | 50 | `50_decisiones_solo_api.sql` | Sin INSERT de `anon` y `authenticated` sobre `decisiones` y sin `decisiones_insert_validador`: la decisión humana entra solo por `registrar_decision_api()`; la lectura, la retención del motivo y los privilegios de los roles de conexión no cambian. `registrar_decision_api()` rechaza además con `22023 decision_solicitud_invalida`, antes de escribir, una `clasificacion_ia_id` que no es del reporte y un `reporte_duplicado_de` igual al reporte; firma y ACL sin cambios; comprobación final del estado que falla si alguna sesión conserva escritura (DA-22) | 03, 06, 08, 11, 13, 14, 45, 48 |
 
-### 15.2 Los 37 archivos pgTAP
+### 15.2 Los 43 archivos pgTAP actuales (baseline histórico de 37 conservado)
 
 En `supabase/tests/`, ejecutados con `supabase test db`. Cada archivo cubre un lote o un mecanismo transversal. La numeración llega a 35 porque dos archivos comparten el prefijo `16`.
 
@@ -2489,7 +2497,7 @@ En `supabase/tests/`, ejecutados con `supabase test db`. Cada archivo cubre un l
 
 La instalación real del proyecto de desarrollo se documenta en [VERIFICACION-SUPABASE-2026-09-10.md](../VERIFICACION-SUPABASE-2026-09-10.md). La evidencia histórica del arnés, los hallazgos corregidos y sus limitaciones se mantienen en [`../verificacion-base.md`](../verificacion-base.md). El inventario estructural lo comprueba `01_estructura.sql`; los comandos de instalación están en [`../instalacion.md`](../instalacion.md). La validación local de contratos desde Python y las pruebas con pg_jsonschema real son comprobaciones complementarias.
 
-Las 51 migraciones están aplicadas en `qtpillo-development` y verificadas en el arnés en los dos órdenes de aplicación (`HARNESS_ORDEN=estandar` y `remoto`) con la misma huella del catálogo, y en Supabase con los 37 archivos pgTAP sobre las extensiones reales; los comandos y los resultados están en [`../verificacion-base.md`](../verificacion-base.md). Con PostGIS, `pg_jsonschema` y `pg_cron` reales quedan acreditados el camino válido de `mapa_calor_reportes()` y los rechazos de los CHECK de contrato, que el arnés omite. Lo que no se puede acreditar en ninguno de los dos entornos son las plantillas y los asuntos de correo de Auth en el remoto: el plan gratuito con el proveedor por defecto los rechaza y exigen un SMTP propio ([`../instalacion.md`](../instalacion.md) §1.1).
+Las 65 migraciones actuales se verifican localmente en los dos órdenes de aplicación (`HARNESS_ORDEN=estandar` y `remoto`); el remoto conserva la evidencia histórica de 51/37 en [`../verificacion-base.md`](../verificacion-base.md). CA5 añade el guard de identidad completa 58: no repara filas con `ON CONFLICT`, rechaza drift y no reinterpreta 35/36. Con PostGIS, `pg_jsonschema` y `pg_cron` reales quedan acreditados el camino válido de `mapa_calor_reportes()` y los rechazos de los CHECK de contrato, que el arnés omite. Lo que no se puede acreditar en ninguno de los dos entornos son las plantillas y los asuntos de correo de Auth en el remoto: el plan gratuito con el proveedor por defecto los rechaza y exigen un SMTP propio ([`../instalacion.md`](../instalacion.md) §1.1).
 
 ---
 

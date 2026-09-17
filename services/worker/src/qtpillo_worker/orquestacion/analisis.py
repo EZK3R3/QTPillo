@@ -26,8 +26,14 @@ from qtpillo_pixelguard.senales import (
     metricas_estados_familias,
 )
 from qtpillo_pixelguard.contratos import OutcomeCorrida
+from qtpillo_pixelguard.embeddings import (
+    EmbeddingError,
+    ejecutar_fase_embeddings,
+    validar_embeddings,
+)
 
 from qtpillo_pixelguard.contratos import SENALES_BLOQUEO_FIJO
+from ..errores import EmbeddingStageError, clasificar_error, decidir_accion
 
 # Gate fijo: las cuatro señales deben estar presentes y evaluadas como True
 # antes de continuar con productores y score. No delegable a política ni veto.
@@ -40,6 +46,43 @@ BACKOFF_BASE_S = 60
 MAX_INTENTOS = 3
 
 
+def _envolver_error_embedding(
+    error: Exception,
+    *,
+    fase: str,
+    codigo_por_defecto: str,
+) -> EmbeddingError | EmbeddingStageError:
+    """Conserva el contrato de error y nunca transporta el mensaje crudo."""
+    if isinstance(error, EmbeddingError) and error.fase == fase:
+        return clasificar_error(error, fase=fase, codigo_por_defecto=codigo_por_defecto)
+    return clasificar_error(error, fase=fase, codigo_por_defecto=codigo_por_defecto)
+
+
+def _registrar_fallo_embedding(
+    deps: dict[str, Callable[..., Any]],
+    trabajo: dict[str, Any],
+    error: Exception,
+    accion: str,
+) -> None:
+    """Registra fase/código/acción sin IDs de evidencia, rutas ni mensajes crudos."""
+    registrar = deps.get("registrar_fallo")
+    if registrar is None:
+        return
+    codigo = getattr(error, "codigo", CODIGO_REINTENTABLE)
+    mensaje = _sanear(getattr(error, "mensaje", str(codigo)))
+    fase = getattr(error, "fase", "generacion")
+    try:
+        registrar(
+            trabajo["analisis_id"], trabajo.get("reporte_id"), None,
+            codigo, mensaje, etapa=fase, componente="EmbeddingsCA5", accion=accion,
+        )
+    except TypeError:
+        try:
+            registrar(trabajo["analisis_id"], trabajo.get("reporte_id"), codigo, mensaje)
+        except TypeError:
+            registrar(None, codigo, mensaje)
+
+
 class ResultadoRechazado(Exception):
     """Validación pre-persistencia fallida: nada se persiste como válido."""
 
@@ -50,6 +93,139 @@ class ResultadoRechazado(Exception):
         self.mensaje = mensaje
         self.analisis_id = analisis_id
         self.reporte_id = reporte_id
+
+
+def _fila_embedding(fila: Any) -> dict[str, Any] | None:
+    if not isinstance(fila, dict):
+        return None
+    embedding = fila.get("embedding")
+    if isinstance(embedding, str):
+        try:
+            embedding = json.loads(embedding)
+        except json.JSONDecodeError:
+            try:
+                embedding = [float(x) for x in embedding.strip("[]").split(",") if x.strip()]
+            except ValueError:
+                embedding = None
+    return {**fila, "embedding": embedding} if embedding is not None else None
+
+
+def _preparar_embeddings_ca5(
+    deps: dict[str, Callable[..., Any]], trabajo: dict[str, Any], perfil: Any,
+    originales: list[bytes], metadatos: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+    """Completa el checkpoint CA5 antes de permitir cualquier búsqueda."""
+    declaraciones = getattr(perfil, "productores_por_etapa", {}).get("embeddings", ())
+    declaracion = next((d for d in declaraciones if d.productor_id == "dinov2_embeddings"), None)
+    if declaracion is None:
+        declaracion = next(iter(declaraciones), None)
+    if declaracion is None or not declaracion.modelo_id:
+        raise ResultadoRechazado(CODIGO_BLOQUEANTE, "perfil sin productor DINOv2 de embeddings",
+                                 trabajo["analisis_id"], trabajo.get("reporte_id"))
+    modelo_id = declaracion.modelo_id
+    revision = declaracion.revision_modelo
+    if not revision:
+        from qtpillo_worker.adaptadores.inferencia.dinov2 import REVISION_DINOV2
+        revision = REVISION_DINOV2
+    ids = list(trabajo.get("evidencia_ids", []) or [])
+    getter = deps.get("obtener_embedding_ca5")
+    setter = deps.get("fijar_embedding_ca5")
+    presentes: dict[str, dict[str, Any]] = {}
+    if getter is not None:
+        for eid in ids:
+            try:
+                crudo = getter(eid, modelo_id, trabajo["perfil_ejecucion_id"], revision)
+            except Exception as exc:  # noqa: BLE001
+                raise _envolver_error_embedding(
+                    exc, fase="persistencia", codigo_por_defecto="embedding_lectura_fallida"
+                ) from exc
+            fila = _fila_embedding(crudo)
+            if fila is not None:
+                fila.update({"evidencia_id": eid, "modelo_id": modelo_id,
+                             "revision_modelo": revision})
+                presentes[eid] = fila
+    faltantes = [eid for eid in ids if eid not in presentes]
+    if faltantes:
+        generar = deps.get("generar_embeddings_ca5")
+        if generar is None:
+            raise ResultadoRechazado(CODIGO_BLOQUEANTE, "productor DINOv2 no disponible",
+                                     trabajo["analisis_id"], trabajo.get("reporte_id"))
+        contextos = {
+            eid: {"original": originales[ids.index(eid)], "metadatos": metadatos[ids.index(eid)]
+                  if ids.index(eid) < len(metadatos) else None,
+                  "modelo_id": modelo_id, "revision_modelo": revision}
+            for eid in faltantes
+        }
+        config = getattr(perfil, "embeddings", None) or {}
+        entorno = getattr(deps.get("configuracion_worker"), "entorno", "produccion")
+        timeout = int((config.get("generacion_timeout_ms") or {}).get(entorno, 10000))
+        producido = ejecutar_fase_embeddings(
+            contextos,
+            generar,
+            modelo_id=modelo_id,
+            revision_modelo=revision,
+            timeout_ms=timeout,
+        )
+        items = producido["embeddings"]
+        nuevos = validar_embeddings(items, faltantes, modelo_id=modelo_id, revision_modelo=revision)
+        for item in nuevos:
+            if setter is None:
+                raise ResultadoRechazado(CODIGO_BLOQUEANTE, "checkpoint CA5 no disponible",
+                                         trabajo["analisis_id"], trabajo.get("reporte_id"))
+            try:
+                setter(item["evidencia_id"], modelo_id, trabajo["perfil_ejecucion_id"], revision,
+                       item["embedding"])
+            except Exception as exc:  # noqa: BLE001
+                raise _envolver_error_embedding(
+                    exc, fase="persistencia", codigo_por_defecto="embedding_fijacion_fallida"
+                ) from exc
+            presentes[item["evidencia_id"]] = item
+    completos = validar_embeddings(
+        [presentes[eid] for eid in ids], ids,
+        modelo_id=modelo_id, revision_modelo=revision,
+    )
+    contextos_ca5 = {
+        eid: {"estado": "ok", "modelo_id": modelo_id, "revision_modelo": revision,
+              "candidatos": []}
+        for eid in ids
+    }
+    buscar = deps.get("buscar_near_duplicates_ca5")
+    if buscar is None:
+        raise ResultadoRechazado(CODIGO_BLOQUEANTE, "búsqueda CA5 no disponible",
+                                 trabajo["analisis_id"], trabajo.get("reporte_id"))
+    config = getattr(perfil, "embeddings", None) or {}
+    entorno = getattr(deps.get("configuracion_worker"), "entorno", "produccion")
+    timeout = int((config.get("busqueda_timeout_ms") or {}).get(entorno, 1000))
+    for eid in ids:
+        try:
+            filas = buscar(eid, modelo_id, trabajo["perfil_ejecucion_id"], revision, 5, timeout)
+        except TypeError:
+            try:
+                filas = buscar(eid, modelo_id, trabajo["perfil_ejecucion_id"], revision, 5)
+            except Exception as exc:  # noqa: BLE001
+                raise _envolver_error_embedding(
+                    exc, fase="busqueda", codigo_por_defecto="embedding_busqueda_fallida"
+                ) from exc
+        except Exception as exc:  # noqa: BLE001
+            raise _envolver_error_embedding(
+                exc, fase="busqueda", codigo_por_defecto="embedding_busqueda_fallida"
+            ) from exc
+        if not isinstance(filas, list):
+            raise EmbeddingStageError(
+                "embedding_busqueda_salida_invalida",
+                "busqueda",
+                reintentable=False,
+                mensaje="búsqueda CA5 devolvió una forma inválida",
+            )
+        contextos_ca5[eid]["candidatos"] = [
+            {"evidencia_similar_id": row.get("evidencia_similar_id", row.get("evidencia_id")),
+             "reporte_similar_id": row.get("reporte_similar_id", row.get("reporte_id")),
+             "similitud": row.get("similitud"), "creado_en": row.get("creado_en"),
+             "modelo_id": modelo_id,
+             "revision_modelo": revision}
+            for row in filas if isinstance(row, dict)
+        ]
+    return completos, contextos_ca5
 
 
 def backoff_para_intento(intento: int) -> int:
@@ -66,11 +242,9 @@ def decidir_tratamiento(error: Exception) -> str:
     (piso incumplido), 'reintentar_analisis' en cualquier otro crash/error.
     Nunca convierte un fallo en válido.
     """
-    codigo = getattr(error, "codigo", "")
-    mensaje = str(error)
-    if codigo in (CODIGO_BLOQUEANTE, CODIGO_PISO) or "senales_insuficientes" in mensaje:
+    if getattr(error, "codigo", None) in {CODIGO_BLOQUEANTE, CODIGO_PISO}:
         return "marcar_analisis_incompleto"
-    return "reintentar_analisis"
+    return decidir_accion(error)
 
 
 def origen_dato_corrida(fuentes: list[str]) -> str:
@@ -559,6 +733,17 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
                 deps["reintentar"](analisis_id, codigo, mensaje)
             return DecisionCierre(accion, codigo, mensaje, backoff_para_intento(min(intento + 1, 2)))
 
+        # CA5: el checkpoint de embeddings se confirma antes de cualquier
+        # búsqueda. Las huellas presentes se reutilizan sin inferencia.
+        embeddings_reutilizados: list[dict[str, Any]] | None = None
+        contextos_ca5: dict[str, dict[str, Any]] = {}
+        declaraciones_embeddings = getattr(perfil, "productores_por_etapa", {}).get("embeddings", ())
+        if any(d.productor_id == "dinov2_embeddings" or d.modelo_id == "embedding-dinov2-base-f9e44c8"
+               for d in declaraciones_embeddings):
+            embeddings_reutilizados, contextos_ca5 = _preparar_embeddings_ca5(
+                deps, trabajo, perfil, originales, metadatos,
+            )
+
         # Vecinos: intentar primero; en fallo del puerto, NO emitir como
         # "sin coincidencias". Las señales de familia `duplicado` se materializan
         # como `fallida` con motivo `recurso_no_accesible` (lo hace el pipeline
@@ -655,6 +840,8 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
             if contextos_preparados is not None and eid in contextos_preparados:
                 contexto = dict(contextos_preparados[eid])
                 contexto["resultados_previos"] = list(resultados_previos.get(eid, []))
+                if eid in contextos_ca5:
+                    contexto["near_duplicates"] = contextos_ca5[eid]
                 contextos_por_evidencia[eid] = contexto
                 continue
             vecinos_contexto: Any = vecinos
@@ -680,6 +867,8 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
                 if isinstance(resultados_previos.get(eid), dict)
                 else list(resultados_previos.get(eid, [])),
             }
+            if eid in contextos_ca5:
+                contextos_por_evidencia[eid]["near_duplicates"] = contextos_ca5[eid]
 
         deps.get("latir", lambda _aid: None)(analisis_id)
         llamar_pixelguard = deps["llamar_pixelguard"]
@@ -698,6 +887,7 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
                     contextos_por_evidencia=contextos_por_evidencia,
                     intento=intento + 1,
                     metricas_deterministicas=metricas_deterministicas,
+                    embeddings_reutilizados=embeddings_reutilizados,
                 )
             else:
                 resultado = llamar_pixelguard(
@@ -742,6 +932,8 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
         return DecisionCierre("completar", "ok", "corrida completada")
     except Exception as exc:  # noqa: BLE001 — el tratamiento operativo decide
         accion = decidir_tratamiento(exc)
+        if getattr(exc, "fase", None) in {"generacion", "persistencia", "busqueda", "evaluacion"}:
+            _registrar_fallo_embedding(deps, trabajo, exc, accion)
         codigo = getattr(exc, "codigo", CODIGO_REINTENTABLE)
         mensaje = _sanear(getattr(exc, "mensaje", str(exc)))
         backoff = backoff_para_intento(min(intento + 1, 2))
