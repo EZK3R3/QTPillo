@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from qtpillo_worker.contexto import construir_contexto
+from qtpillo_worker.contexto import construir_contexto_geotemporal_reporte
 from qtpillo_worker.orquestacion.contexto import CoordinadorContexto
 
 
@@ -24,4 +24,4 @@ def test_contexto_se_consulta_una_vez_y_queda_cerrado():
 
 
 def test_contexto_invalido_no_fabrica_temporal():
-    assert construir_contexto({"capturado_en": "no"}, fuentes=[])["instante_objetivo"] is None
+    assert construir_contexto_geotemporal_reporte({"capturado_en": "no"}, fuentes=[])["instante_objetivo"] is None

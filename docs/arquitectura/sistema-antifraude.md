@@ -137,12 +137,12 @@ Se conservan porque son la **prueba de aceptación cualitativa** del score: si e
 | **WebCrypto** | Librería del navegador que calcula ese hash **en el celular**, antes de enviar el archivo. |
 | **OpenTimestamps (OTS)** | Notaría gratuita anclada en Bitcoin: prueba que un hash **ya existía** antes de cierto bloque, sin autoridad central. |
 | **RFC 3161** | La alternativa clásica: autoridad de sellado de tiempo con certificado X.509. |
-| **OSM / Overpass** | OpenStreetMap actual consultado mediante Overpass; CA6 no usa Nominatim ni reconstruye el mapa histórico. |
+| **OSM / Overpass** | OpenStreetMap actual consultado mediante Overpass; el contexto geotemporal no usa Nominatim ni reconstruye el mapa histórico. |
 | **Overpass** | Lenguaje de consulta sobre OpenStreetMap: permite preguntar «¿hay una ciclorruta registrada a 30 m de este punto?». |
 | **Veto** | Regla que pone un **techo** al score cuando una señal cruza su umbral crítico, aunque el resto esté limpio. |
 | **Política de señal** | Qué puede hacer una señal con el score: **bloqueante** (puede vetar hasta descartar), **degradante** (baja el score; como mucho fuerza revisión) o **informativa** (se muestra, pesa 0). Vive en `antifraude.senales_catalogo.politica` (§7). |
 | **Perfil de ejecución** | La combinación aprobada y atómica de pipeline, pesos, umbrales, bandas, regla de agregación, calibración y modelos por etapa con la que corre el motor. Una fila de `antifraude.perfiles_ejecucion`; solo uno vigente a la vez (§9.1). |
-| **Confianza de una medición** | Cuánto vale el dato con el que una señal sospecha, en 0-1. Es un eje independiente del puntaje; CA6 registra la procedencia del contexto aunque sus señales visuales aún no se evalúan. |
+| **Confianza de una medición** | Cuánto vale el dato con el que una señal sospecha, en 0-1. Es un eje independiente del puntaje; el contexto geotemporal registra la procedencia aunque sus señales visuales aún no se evalúan. |
 | **Consenso entre fotos** | Que los scores de las fotos de un mismo reporte no se alejen demasiado entre sí. Cuando se alejan, el reporte sale con `revision_sugerida` (§6.3). |
 | **ONNX** | Formato estándar para ejecutar modelos ya entrenados sin arrastrar el framework en que se entrenaron. Es lo que permite correr el motor en CPU. |
 
@@ -293,22 +293,22 @@ Los errores CA5 usan una política única en `services/worker/src/qtpillo_worker
 
 ### 3.6 Frente 6 — Coherencia con el mundo
 
-**Qué se pregunta**: CA6 conserva el contexto del lugar y del instante para reproducibilidad. No determina todavía si la escena de la foto encaja con la luz, el clima o el mapa: esas comprobaciones requieren observaciones visuales de un CA futuro.
+**Qué se pregunta**: El contexto geotemporal conserva el contexto del lugar y del instante para reproducibilidad. No determina todavía si la escena de la foto encaja con la luz, el clima o el mapa: esas comprobaciones requieren observaciones visuales de un CA futuro.
 
 | sub-chequeo | fuente externa | cómo se valida | señal |
 |---|---|---|---|
 | **¿El GPS cae en la ciudad?** | Polígono de `ciudades.limite` (PostGIS) | `ST_Contains(limite, ubicacion)` | `gps_en_ciudad` |
 | **¿El GPS del EXIF coincide con el de la PWA?** | EXIF saneado vs. `reportes.ubicacion` | Distancia en metros entre ambos puntos; **desvío > 200 m = bandera** | `exif_gps_desvio` |
-| **¿La luz de la foto encaja con la posición del sol?** | `astral` local | CA6 calcula y persiste la posición solar; el contraste con la luminosidad de la imagen queda **futuro** | `hora_vs_sol` (omitida) |
-| **¿El clima declarado encaja?** | **Open-Meteo** histórico | CA6 persiste el resumen meteorológico permitido; el contraste con lo visible en la imagen queda **futuro** | `clima_coherente` (omitida) |
-| **¿La semántica del lugar encaja?** | **Overpass** sobre OpenStreetMap actual | CA6 recopila tags viales/administrativos minimizados; la comparación con la imagen queda **futura** | `osm_coherente` (omitida) |
-| *(apoyo visual, sin señal en CA6)* | **Observaciones visuales** | CA futuro separado; Mapillary no se consulta ni se persiste | — |
+| **¿La luz de la foto encaja con la posición del sol?** | `astral` local | El contexto geotemporal calcula y persiste la posición solar; el contraste con la luminosidad de la imagen queda **futuro** | `hora_vs_sol` (omitida) |
+| **¿El clima declarado encaja?** | **Open-Meteo** histórico | El contexto geotemporal persiste el resumen meteorológico permitido; el contraste con lo visible en la imagen queda **futuro** | `clima_coherente` (omitida) |
+| **¿La semántica del lugar encaja?** | **Overpass** sobre OpenStreetMap actual | El contexto geotemporal recopila tags viales/administrativos minimizados; la comparación con la imagen queda **futura** | `osm_coherente` (omitida) |
+| *(apoyo visual, sin señal en el contexto geotemporal)* | **Observaciones visuales** | CA futuro separado; Mapillary no se consulta ni se persiste | — |
 
-**Frontera geotemporal CA6.** La ubicación canónica es el GPS del reporte; EXIF no lo sustituye. La dirección aproximada, si existe, solo contiene el nombre saneado de una vía. No se consulta Nominatim ni Mapillary. Open-Meteo y Overpass pueden degradarse de forma independiente y `hora_vs_sol`, `clima_coherente` y `osm_coherente` permanecen no evaluables sin observación visual.
+**Frontera geotemporal del reporte.** La ubicación canónica es el GPS del reporte; EXIF no lo sustituye. La dirección aproximada, si existe, solo contiene el nombre saneado de una vía. No se consulta Nominatim ni Mapillary. Open-Meteo y Overpass pueden degradarse de forma independiente y `hora_vs_sol`, `clima_coherente` y `osm_coherente` permanecen no evaluables sin observación visual.
 
-**La confianza de la medición importa aquí más que en ningún otro frente.** CA6 conserva la procedencia (`fuentes`, disponibilidad y realidad) por fuente. Las señales `hora_vs_sol`, `clima_coherente` y `osm_coherente` se registran como no evaluables con `observacion_visual_ausente`; no se fabrican valores neutrales ni se altera el score hasta el CA futuro de observaciones visuales.
+**La confianza de la medición importa aquí más que en ningún otro frente.** El contexto geotemporal conserva la procedencia (`fuentes`, disponibilidad y realidad) por fuente. Las señales `hora_vs_sol`, `clima_coherente` y `osm_coherente` se registran como no evaluables con `observacion_visual_ausente`; no se fabrican valores neutrales ni se altera el score hasta el CA futuro de observaciones visuales.
 
-`gps_en_ciudad` y `exif_gps_desvio` siguen siendo señales activas del frente. En CA6 las tres señales que requieren observación visual (`hora_vs_sol`, `clima_coherente` y `osm_coherente`) no son concluyentes ni degradan el score: quedan explícitamente omitidas hasta su change futuro.
+`gps_en_ciudad` y `exif_gps_desvio` siguen siendo señales activas del frente. En el contexto geotemporal las tres señales que requieren observación visual (`hora_vs_sol`, `clima_coherente` y `osm_coherente`) no son concluyentes ni degradan el score: quedan explícitamente omitidas hasta su change futuro.
 
 ---
 
@@ -359,10 +359,10 @@ Esta tabla es el **contrato ejecutable**. Cada fila corresponde exactamente a un
 | 5 | `embedding_near_dup` | `duplicado` | 0,13 | 0,60 | `duplicados` | evidencia | similitud coseno · ↑peor | rampa | B | 0,92 | ≥ 0,95 → **39** |
 | 6 | `phash_dup` | `duplicado` | 0,13 | 0,40 | `duplicados` | evidencia | distancia Hamming · ↓peor | rampa | B | 6 | ≤ 2 → **39** |
 | 7 | `gps_en_ciudad` | `gps_hora` | 0,11 | 0,35 | `exif_gps` | reporte | booleana | escalón | D | — | falso → **69** |
-| 8 | `hora_vs_sol` | `gps_hora` | 0,11 | 0,35 | `contexto` | reporte | reservada; no evaluada en CA6 | — | — | futuro | — |
+| 8 | `hora_vs_sol` | `gps_hora` | 0,11 | 0,35 | `contexto` | reporte | reservada; no evaluada en el contexto geotemporal | — | — | futuro | — |
 | 9 | `exif_gps_desvio` | `gps_hora` | 0,11 | 0,30 | `exif_gps` | evidencia | metros · ↑peor | rampa | D | 200 | ≥ 2000 → **69** |
-| 10 | `clima_coherente` | `contexto` | 0,07 | 0,50 | `contexto` | reporte | reservada; no evaluada en CA6 | — | — | futuro | — |
-| 11 | `osm_coherente` | `contexto` | 0,07 | 0,50 | `contexto` | reporte | reservada; no evaluada en CA6 | — | — | futuro | — |
+| 10 | `clima_coherente` | `contexto` | 0,07 | 0,50 | `contexto` | reporte | reservada; no evaluada en el contexto geotemporal | — | — | futuro | — |
+| 11 | `osm_coherente` | `contexto` | 0,07 | 0,50 | `contexto` | reporte | reservada; no evaluada en el contexto geotemporal | — | — | futuro | — |
 | 12 | `hash_coincide` | `hash_cliente` | 0,06 | 1,00 | `integridad` | evidencia | booleana | escalón | B | — | falso → **39** |
 | 13 | `captura_en_vivo` | `captura` | 0,05 | 0,60 | `integridad` | reporte | booleana | escalón | D | — | — |
 | 14 | `precision_gps` | `captura` | 0,05 | 0,40 | `integridad` | reporte | metros · ↑peor | rampa | D | 50 | — |
@@ -370,7 +370,7 @@ Esta tabla es el **contrato ejecutable**. Cada fila corresponde exactamente a un
 | 16 | `c2pa_valida` | `procedencia` | 0,02 | 1,00 | `integridad` | evidencia | booleana 3 estados | escalón | D | — | — |
 | 17 | `calidad_imagen` | `calidad` | **0,00** | 1,00 | `deteccion` | evidencia | índice 0-1 · ↓peor | rampa | I | 0,40 | — |
 
-> Son **17 filas de catálogo**. Cada evidencia recibe **una fila por señal** en `antifraude.senales_antifraude` (17 filas por foto, con `estado_evaluacion` evaluada / omitida / fallida). En el pipeline CA6, `hora_vs_sol`, `clima_coherente` y `osm_coherente` quedan omitidas con `observacion_visual_ausente`; la tabla conserva la numeración histórica y no implica que todas las señales se evalúen.
+> Son **17 filas de catálogo**. Cada evidencia recibe **una fila por señal** en `antifraude.senales_antifraude` (17 filas por foto, con `estado_evaluacion` evaluada / omitida / fallida). En el pipeline geotemporal, `hora_vs_sol`, `clima_coherente` y `osm_coherente` quedan omitidas con `observacion_visual_ausente`; la tabla conserva la numeración histórica y no implica que todas las señales se evalúen.
 
 Las señales 1-6 exigen `modelo_id` (`requiere_modelo = true` en el catálogo): la base rechaza una fila evaluada de esas señales sin decir qué versión de modelo la produjo.
 
@@ -387,10 +387,10 @@ Los valores `v_bueno` / `v_malo` de la rampa y los `p_*` del escalón son lo que
 | `embedding_near_dup` | `rampa` | `v_bueno 0.80`, `v_malo 0.96` | similitud ≤ 0,80 → 100 pts; ≥ 0,96 → 0 |
 | `phash_dup` | `rampa` | `v_bueno 16`, `v_malo 2` | invertida: 16 bits de diferencia → 100 pts; 2 → 0 |
 | `gps_en_ciudad` | `escalón` | `v 100`, `f 0`, `n 50` | fuera de la ciudad activa → 0 pts |
-| `hora_vs_sol` | futura | — | CA6 persiste el dato solar, pero no estima luminosidad visual ni puntúa esta señal |
+| `hora_vs_sol` | futura | — | El contexto geotemporal persiste el dato solar, pero no estima luminosidad visual ni puntúa esta señal |
 | `exif_gps_desvio` | `rampa` | `v_bueno 50`, `v_malo 2000` | 50 m de desvío es ruido de GPS; 2 km es otra ciudad |
-| `clima_coherente` | futura | — | CA6 persiste Open-Meteo cuando está disponible; no compara la imagen |
-| `osm_coherente` | futura | — | CA6 persiste Overpass actual; no compara la imagen |
+| `clima_coherente` | futura | — | El contexto geotemporal persiste Open-Meteo cuando está disponible; no compara la imagen |
+| `osm_coherente` | futura | — | El contexto geotemporal persiste Overpass actual; no compara la imagen |
 | `hash_coincide` | `escalón` | `v 100`, `f 0`, `n 40` | ausente = la PWA no envió hash → 40, penaliza |
 | `captura_en_vivo` | `escalón` | `v 100`, `f 10`, `n 40` | |
 | `precision_gps` | `rampa` | `v_bueno 10`, `v_malo 200` | 10 m es GPS fino; 200 m es triangulación por antena |
@@ -527,9 +527,9 @@ score = min( score_bruto , min{ tope_i } )
 | techo | efecto operativo | señales que lo aplican |
 |---|---|---|
 | **39** | Fuerza `descartar`: el reporte muere sin llegar a un humano | `ia_generada_prob ≥ 0,90` · `moire_fft ≥ 0,90` · `trufor_prob ≥ 0,92` · `embedding_near_dup ≥ 0,95` · `phash_dup ≤ 2` · `hash_coincide = falso` (todas **bloqueantes**) |
-| **69** | Fuerza `revisar`: impide la aceptación automática, pero **no** descarta | `gps_en_ciudad = falso` · `exif_gps_desvio ≥ 2000 m` (degradantes; `hora_vs_sol` queda reservada en CA6) |
+| **69** | Fuerza `revisar`: impide la aceptación automática, pero **no** descarta | `gps_en_ciudad = falso` · `exif_gps_desvio ≥ 2000 m` (degradantes; `hora_vs_sol` queda reservada en el contexto geotemporal) |
 
-**Por qué dos techos y no uno.** Los vetos a 39 son afirmaciones sobre el **archivo**: si es sintético, es de pantalla, es un reenvío o se alteró en tránsito, no hay nada que un humano pueda rescatar. Los vetos a 69 son afirmaciones sobre señales contextuales que ya tienen observación independiente. CA6 no activa un veto de coherencia solar, climática u OSM: esas tres señales permanecen omitidas hasta el CA futuro de observaciones visuales. La distinción entre archivo y contexto sigue siendo la que la **política** de cada señal codifica (§7): solo una bloqueante puede tener tope por debajo de `umbral_bajo`; el trigger `configuraciones_umbrales_catalogo` rechaza lo contrario.
+**Por qué dos techos y no uno.** Los vetos a 39 son afirmaciones sobre el **archivo**: si es sintético, es de pantalla, es un reenvío o se alteró en tránsito, no hay nada que un humano pueda rescatar. Los vetos a 69 son afirmaciones sobre señales contextuales que ya tienen observación independiente. El contexto geotemporal no activa un veto de coherencia solar, climática u OSM: esas tres señales permanecen omitidas hasta el CA futuro de observaciones visuales. La distinción entre archivo y contexto sigue siendo la que la **política** de cada señal codifica (§7): solo una bloqueante puede tener tope por debajo de `umbral_bajo`; el trigger `configuraciones_umbrales_catalogo` rechaza lo contrario.
 
 **La confianza mínima del veto.** `confianza_minima_veto` (0,80 en el perfil de arranque, regla `agregacion_multiimagen.v1`) evita que un dato dudoso descarte un reporte por sí solo: si la medición que dispara el veto declara `confianza < 0,80`, la señal **degrada** el score con su puntaje pero **no lo topa**. Lo aplica el motor; la base verifica después que `score = min(score_bruto, topes de los vetos declarados)`.
 
@@ -553,7 +553,7 @@ Umbrales 40/70 son **[DEFAULT]** y viven en `configuraciones('umbrales_score')`,
 
 ### 5.7 Ejemplo de score card de una evidencia
 
-> Este ejemplo conserva una salida histórica anterior a CA6. En el perfil CA6 las tres señales de coherencia visual aparecen siempre omitidas y no se presentan como mediciones efectivas.
+> Este ejemplo conserva una salida histórica anterior al contexto geotemporal. En el perfil geotemporal las tres señales de coherencia visual aparecen siempre omitidas y no se presentan como mediciones efectivas.
 
 ```
 Expediente QTP-2026-000342 · foto 1 de 1 — score 52 / 100  ·  banda: revisión humana
@@ -663,10 +663,10 @@ Cada señal declara en `antifraude.senales_catalogo.politica` qué puede hacer c
 | `hash_coincide` | bloqueante | Sin hash del cliente: se evalúa con el tercer estado del escalón (`p_nulo = 40`), no falla. Si el objeto no se puede descargar: **incompleta** (`recurso_no_accesible`) |
 | `splicing_prob` | degradante | Omitida con `error_modelo` (o `sin_sospecha_previa`); se renormaliza; TruFor sigue contando |
 | `gps_en_ciudad` | degradante | Omitida `dato_ausente`; se renormaliza |
-| `hora_vs_sol` | reservada en CA6 | Siempre omitida `observacion_visual_ausente`; no puntúa ni renormaliza |
+| `hora_vs_sol` | reservada en el contexto geotemporal | Siempre omitida `observacion_visual_ausente`; no puntúa ni renormaliza |
 | `exif_gps_desvio` | degradante | Sin GPS en el EXIF: omitida `dato_ausente`; se renormaliza |
-| `clima_coherente` | reservada en CA6 | Siempre omitida `observacion_visual_ausente`; si falta la fuente, la causa de fuente queda en el contexto |
-| `osm_coherente` | reservada en CA6 | Siempre omitida `observacion_visual_ausente`; si falta la fuente, la causa de fuente queda en el contexto |
+| `clima_coherente` | reservada en el contexto geotemporal | Siempre omitida `observacion_visual_ausente`; si falta la fuente, la causa de fuente queda en el contexto |
+| `osm_coherente` | reservada en el contexto geotemporal | Siempre omitida `observacion_visual_ausente`; si falta la fuente, la causa de fuente queda en el contexto |
 | `captura_en_vivo` | degradante | Se evalúa siempre (los datos vienen del reporte); nulo → `p_nulo` |
 | `precision_gps` | degradante | Sin precisión declarada: omitida `dato_ausente` |
 | `exif_consistente` | degradante | Sin EXIF: se evalúa con `p_nulo = 70` (ausente es normal) |
@@ -802,7 +802,7 @@ Reglas del perfil, impuestas por la base:
 |---|---|---|---|---|
 | 1 | `integridad` | Re-descarga el objeto de Storage, recalcula SHA-256, compara con `sha256_servidor`, valida C2PA y evalúa el piso de captura | `hash_coincide`, `captura_en_vivo`, `precision_gps`, `c2pa_valida` | no |
 | 2 | `exif_gps` | Extrae y sanea EXIF contra la lista blanca (`exif_saneado.v1`); contrasta el GPS del EXIF con el del navegador y con el polígono de la ciudad | `exif_consistente`, `exif_gps_desvio`, `gps_en_ciudad` | no |
-| 3 | `contexto` | Consulta calendario/solar local, Open-Meteo y Overpass; escribe `contexto_reporte` con procedencia independiente | `hora_vs_sol`, `clima_coherente`, `osm_coherente` quedan no evaluables en CA6 | no |
+| 3 | `contexto` | Consulta calendario/solar local, Open-Meteo y Overpass; escribe `contexto_reporte` con procedencia independiente | `hora_vs_sol`, `clima_coherente`, `osm_coherente` quedan no evaluables en el contexto geotemporal | no |
 | 4 | `duplicados` | pHash + candidatos de `buscar_near_duplicates_ca5` contra embeddings ya persistidos de **otros** reportes | `phash_dup`, `embedding_near_dup` | no |
 | 5 | `recaptura` | FFT + Gradient Boosting sobre 76 características | `moire_fft` | no |
 | 6 | `ia_generada` | Detector SigLIP2 + DINOv2 → P(AI) | `ia_generada_prob` | no |
@@ -1001,9 +1001,9 @@ El repositorio añade diez contratos NeuroCNT a los dieciocho contratos base des
 | `runt_snapshot.v1` | Lista blanca del estado del vehículo; `propietario` imposible | `vehiculos_reporte.runt_snapshot` |
 | `custodia_payload.v1` | Reglas del payload de custodia (sin PII, sin decimales, textos ≤ 200) | `custodia_eventos.payload` |
 
-### 11.2 `pesos_senales.v2` (snapshot histórico; no implica evaluación visual CA6)
+### 11.2 `pesos_senales.v2` (snapshot histórico; no implica evaluación visual del contexto geotemporal)
 
-El bloque siguiente conserva la configuración histórica para documentar la forma del contrato. En el perfil CA6, `hora_vs_sol`, `clima_coherente` y `osm_coherente` siguen declaradas como señales reservadas, pero el productor las emite siempre como omitidas y con peso efectivo cero hasta que exista el CA de observaciones visuales.
+El bloque siguiente conserva la configuración histórica para documentar la forma del contrato. En el perfil geotemporal, `hora_vs_sol`, `clima_coherente` y `osm_coherente` siguen declaradas como señales reservadas, pero el productor las emite siempre como omitidas y con peso efectivo cero hasta que exista el CA de observaciones visuales.
 
 ```json
 {
@@ -1106,13 +1106,13 @@ Contexto reproducible de una medición, con lista blanca de claves. Formas típi
 ```json
 { "phash_dup":          { "evidencia_similar_id": "…", "reporte_similar_id": "…", "hamming": 6, "umbral": 6 },
   "embedding_near_dup": { "evidencia_similar_id": "…", "reporte_similar_id": "…", "similitud": 0.9430, "modelo": "…" },
-  "hora_vs_sol":        { "no_evaluable": true, "nota": "requiere observacion visual; CA6 no la evalua" },
+  "hora_vs_sol":        { "no_evaluable": true, "nota": "requiere observacion visual; el contexto geotemporal no la evalua" },
   "exif_gps_desvio":    { "lat_exif": 6.2441, "lon_exif": -75.5812, "distancia_m": 450.2, "confianza": 0.70 },
-  "clima_coherente":    { "no_evaluable": true, "nota": "requiere observacion visual; CA6 no la evalua" },
+  "clima_coherente":    { "no_evaluable": true, "nota": "requiere observacion visual; el contexto geotemporal no la evalua" },
   "moire_fft":          { "peak_strength": 0.89, "periodicidad": 0.72, "banding": 0.41, "glare": 0.33, "features_top5": [] },
   "trufor_prob":        { "score_global": 0.71, "confiabilidad": 0.88, "mapa_evidencia_id": "…", "area_sospechosa_pct": 4.2 },
   "c2pa_valida":        { "presente": true, "valida": true, "emisor": "…", "claim_generator": "…" },
-  "osm_coherente":      { "no_evaluable": true, "nota": "requiere observacion visual; CA6 no la evalua" } }
+  "osm_coherente":      { "no_evaluable": true, "nota": "requiere observacion visual; el contexto geotemporal no la evalua" } }
 ```
 
 Se limita a **4 KB por fila** y, al ser cerrado, ninguna clave de datos personales puede colarse. `confianza` y `origen_dato` tienen además columna propia en `senales_antifraude` (`confianza`) y en `analisis` / `contexto_reporte` (`origen_dato`) cuando aplican a toda la corrida; en el detalle van cuando aplican a esa medición concreta.
@@ -1299,7 +1299,7 @@ Todos quedan registrados en `public.modelos_ia` con su clave, versión, licencia
 | El perfil de arranque es heurístico | `score ≠ probabilidad`; `calibrado = false` en todo score card | Decirlo en el informe; el backoffice muestra el índice sin porcentaje |
 | Dataset pequeño | Intervalos de confianza amplios; una señal puede parecer perfecta o inútil por azar | Reportar siempre el denominador; una señal por debajo del azar recibe peso 0 en el siguiente perfil, no se borra |
 | Las señales de contexto dependen de fuentes externas gratuitas | Open-Meteo y Overpass pueden no responder; la señal se omite y se renormaliza | `confianza` y `origen_dato` por medición; `v_cobertura_metricas` |
-| **Futuro:** `hora_vs_sol` podrá contrastar la luminosidad de la escena cuando exista una observación visual | Escenas bajo techo o con iluminación artificial fuerte pueden dar falsos positivos | CA6 no evalúa ni veta esta señal; cualquier activación futura requerirá su propio CA |
+| **Futuro:** `hora_vs_sol` podrá contrastar la luminosidad de la escena cuando exista una observación visual | Escenas bajo techo o con iluminación artificial fuerte pueden dar falsos positivos | El contexto geotemporal no evalúa ni veta esta señal; cualquier activación futura requerirá su propio CA |
 | El mínimo con consenso es conservador | Una foto de relleno mal tomada (borrosa, oscura) puede bajar el score de un reporte legítimo | `calidad_imagen` es informativa y no puntúa; el validador ve la foto determinante primero; la PWA orienta a tomar fotos útiles |
 | La compuerta forense se abre por sospecha previa | Un splicing sutil sin ninguna otra señal puede no analizarse | Es una decisión de coste explícita; `motivo_omision` lo deja trazado, y la compuerta es un dato del perfil que se puede abrir más |
 

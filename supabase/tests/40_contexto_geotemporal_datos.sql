@@ -1,5 +1,5 @@
 -- =============================================================================
--- QTPillo · test 40 · contrato, RPC, ACL e idempotencia conductual CA6
+-- QTPillo · test 40 · contrato, RPC, ACL e idempotencia del contexto geotemporal
 -- contexto_reporte.v1 sha256:c2d7e59cd00461071ab27104361957a3811c27fa137db953f77bbe76509cd2f3
 -- packages/contracts/contexto_geotemporal_contracts.py --check
 -- =============================================================================
@@ -14,10 +14,10 @@ select has_column('public','contexto_reporte','azimut_solar_deg','contexto: azim
 select has_column('public','contexto_reporte','fuentes_disponibles','contexto: fuentes disponibles');
 select has_column('public','contexto_reporte','fuentes_reales','contexto: fuentes reales');
 select has_column('public','contexto_reporte','contexto_version','contexto: versión');
-select has_function('public','preparar_contexto_ca6', ARRAY['uuid'],'preparar_contexto_ca6 existe');
-select has_function('public','fijar_contexto_ca6', ARRAY['uuid','jsonb'],'fijar_contexto_ca6 existe');
+select has_function('public','obtener_contexto_geotemporal_reporte', ARRAY['uuid'],'obtener_contexto_geotemporal_reporte existe');
+select has_function('public','persistir_contexto_geotemporal_reporte', ARRAY['uuid','jsonb'],'persistir_contexto_geotemporal_reporte existe');
 select is((select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-           where n.nspname='public' and p.proname='fijar_contexto_ca6'), 1::bigint,
+           where n.nspname='public' and p.proname='persistir_contexto_geotemporal_reporte'), 1::bigint,
           'una RPC de fijación');
 select ok(has_table_privilege('qtpillo_worker','public.contexto_reporte','SELECT'),
           'worker conserva SELECT para reconstruir el contexto previo');
@@ -25,9 +25,9 @@ select ok(not has_table_privilege('qtpillo_worker','public.contexto_reporte','IN
           'worker no inserta directamente contexto');
 select ok(not has_table_privilege('qtpillo_worker','public.contexto_reporte','UPDATE'),
           'worker no actualiza directamente contexto');
-select ok(has_function_privilege('qtpillo_worker','public.preparar_contexto_ca6(uuid)','EXECUTE'),
+select ok(has_function_privilege('qtpillo_worker','public.obtener_contexto_geotemporal_reporte(uuid)','EXECUTE'),
           'worker puede preparar por RPC');
-select ok(has_function_privilege('qtpillo_worker','public.fijar_contexto_ca6(uuid,jsonb)','EXECUTE'),
+select ok(has_function_privilege('qtpillo_worker','public.persistir_contexto_geotemporal_reporte(uuid,jsonb)','EXECUTE'),
           'worker puede fijar por RPC');
 
 insert into auth.users (instance_id,id,aud,role,email,created_at,updated_at)
@@ -102,23 +102,23 @@ begin
 end $$;
 
 set local role qtpillo_worker;
-select is((select timezone from public.preparar_contexto_ca6(
+select is((select timezone from public.obtener_contexto_geotemporal_reporte(
   '40000000-0000-4000-8000-000000000011')),'America/Bogota',
   'preparar devuelve la timezone de la ciudad activa');
-select is((select capturado_en from public.preparar_contexto_ca6(
+select is((select capturado_en from public.obtener_contexto_geotemporal_reporte(
   '40000000-0000-4000-8000-000000000011')),
   (select capturado_en from public.reportes where id='40000000-0000-4000-8000-000000000010'),
   'preparar devuelve el instante canónico del reporte');
-select ok((select contexto_previo is null from public.preparar_contexto_ca6(
+select ok((select contexto_previo is null from public.obtener_contexto_geotemporal_reporte(
   '40000000-0000-4000-8000-000000000011')),
   'preparar distingue una fila previa inexistente');
-select is((select estado from public.fijar_contexto_ca6(
+select is((select estado from public.persistir_contexto_geotemporal_reporte(
   '40000000-0000-4000-8000-000000000011',current_setting('qtpillo.t40_partial')::jsonb)),
   'insertado','retry inicial persiste contexto parcial');
-select is((select estado from public.fijar_contexto_ca6(
+select is((select estado from public.persistir_contexto_geotemporal_reporte(
   '40000000-0000-4000-8000-000000000011',current_setting('qtpillo.t40_partial')::jsonb)),
   'conservado','payload idéntico es idempotente');
-select is((select estado from public.fijar_contexto_ca6(
+select is((select estado from public.persistir_contexto_geotemporal_reporte(
   '40000000-0000-4000-8000-000000000011',current_setting('qtpillo.t40_payload')::jsonb)),
   'actualizado','retry completo mejora el contexto parcial');
 select is((select count(*)::int from public.contexto_reporte
@@ -133,27 +133,27 @@ select is((select fuentes_reales::int from public.contexto_reporte
 select is((select mapillary from public.contexto_reporte
            where reporte_id='40000000-0000-4000-8000-000000000010'),null::jsonb,
           'mapillary permanece nulo');
-select is((select estado from public.fijar_contexto_ca6(
+select is((select estado from public.persistir_contexto_geotemporal_reporte(
   '40000000-0000-4000-8000-000000000011',current_setting('qtpillo.t40_partial')::jsonb)),
   'conservado','un retry con menor completitud no hace downgrade');
 
-select throws_like($$select * from public.fijar_contexto_ca6(
+select throws_like($$select * from public.persistir_contexto_geotemporal_reporte(
   '40000000-0000-4000-8000-000000000011',
   current_setting('qtpillo.t40_payload')::jsonb || '{"campo_personal":"no"}'::jsonb)$$,
   '%contexto_payload_invalido%','una clave top-level desconocida se rechaza');
-select throws_like($$select * from public.fijar_contexto_ca6(
+select throws_like($$select * from public.persistir_contexto_geotemporal_reporte(
   '40000000-0000-4000-8000-000000000011',
   jsonb_set(current_setting('qtpillo.t40_payload')::jsonb,'{clima,campo_extra}','1'::jsonb))$$,
   '%contexto_payload_invalido%','una clave de clima desconocida se rechaza');
-select throws_like($$select * from public.fijar_contexto_ca6(
+select throws_like($$select * from public.persistir_contexto_geotemporal_reporte(
   '40000000-0000-4000-8000-000000000011',
   jsonb_set(current_setting('qtpillo.t40_payload')::jsonb,'{fuentes_disponibles}','3'::jsonb))$$,
   '%contexto_invariantes_fuentes_invalidas%','los conteos no pueden ser declarativos');
-select throws_like($$select * from public.fijar_contexto_ca6(
+select throws_like($$select * from public.persistir_contexto_geotemporal_reporte(
   '40000000-0000-4000-8000-000000000011',
   jsonb_set(current_setting('qtpillo.t40_payload')::jsonb,'{instante_objetivo}',to_jsonb('2025-01-01T00:00:00Z'::text)))$$,
   '%contexto_objetivo_no_canonico%','un instante objetivo falso se rechaza');
-select throws_like($$select * from public.fijar_contexto_ca6(
+select throws_like($$select * from public.persistir_contexto_geotemporal_reporte(
   '40000000-0000-4000-8000-000000000011',
   jsonb_set(current_setting('qtpillo.t40_payload')::jsonb,'{mapillary}','{}'::jsonb))$$,
   '%contexto_payload_invalido%','mapillary no puede activarse');
@@ -162,7 +162,7 @@ reset role;
 update public.analisis set estado='fallido', error_codigo='t40_cerrado'
  where id='40000000-0000-4000-8000-000000000011';
 set local role qtpillo_worker;
-select throws_like($$select * from public.fijar_contexto_ca6(
+select throws_like($$select * from public.persistir_contexto_geotemporal_reporte(
   '40000000-0000-4000-8000-000000000011',current_setting('qtpillo.t40_payload')::jsonb)$$,
   '%analisis_inexistente_o_cerrado%','una corrida cerrada no admite reprocesamiento');
 reset role;

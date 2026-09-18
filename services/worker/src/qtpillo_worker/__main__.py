@@ -41,7 +41,7 @@ def main() -> None:
     repositorio = PostgresRepositorio(
         config.database_url,
         fijar_embedding_ca5=postgres.fijar_embedding_ca5,
-        fijar_contexto_ca6=postgres.fijar_contexto_ca6,
+        persistir_contexto_geotemporal_reporte=postgres.persistir_contexto_geotemporal_reporte,
     )
     storage = SupabaseStorage(config.supabase_url, config.service_role_key)
     dinov2 = DinoV2Inferencia(config.dinov2_modelo_dir) if config.dinov2_modelo_dir else None
@@ -121,9 +121,9 @@ def main() -> None:
             buscar_near_duplicates_ca5=postgres.buscar_near_duplicates_ca5,
             generar_embeddings_ca5=dinov2,
             configuracion_worker=config,
-            preparar_contexto_ca6=postgres.preparar_contexto_ca6,
+            obtener_contexto_geotemporal_reporte=postgres.obtener_contexto_geotemporal_reporte,
             coordinar_contexto=coordinador.preparar,
-            confirmar_contexto_ca6=postgres.fijar_contexto_ca6,
+            persistir_contexto_geotemporal_reporte=postgres.persistir_contexto_geotemporal_reporte,
         )
         deps.update({
             "extraer_exif_saneado": extraer_exif_saneado,

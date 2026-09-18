@@ -230,11 +230,11 @@ Reglas de trabajo para cualquier agente:
 | Mapa de calor público | solo validador y administrador (DA-14) | un análisis de privacidad propio de la publicación abierta |
 | Rol técnico separado de la administración | desarrolladores con `administrador` (DA-16) | capacidades distintas entre operación y configuración técnica |
 
-## Contexto geotemporal CA6
+## Contexto geotemporal del reporte
 
 El Worker adquiere una única instantánea `contexto_reporte.v1` por reporte y la
 comparte con sus 1..3 evidencias. Solar y calendario son locales; Open-Meteo y
 Overpass son proveedores best-effort con allowlist, caché y degradación
-independiente. La persistencia pasa por `preparar_contexto_ca6` y
-`fijar_contexto_ca6`; nunca se reabre una corrida cerrada. No participan
+independiente. La persistencia pasa por `obtener_contexto_geotemporal_reporte` y
+`persistir_contexto_geotemporal_reporte`; nunca se reabre una corrida cerrada. No participan
 Nominatim, Mapillary, OSM histórico ni observadores visuales.

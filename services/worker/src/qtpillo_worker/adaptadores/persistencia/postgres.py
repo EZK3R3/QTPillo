@@ -37,11 +37,11 @@ class PostgresRepositorio:
 
     def __init__(self, database_url: str, *, connect: Callable[..., Any] | None = None,
                  fijar_embedding_ca5: Callable[..., Any] | None = None,
-                 fijar_contexto_ca6: Callable[..., Any] | None = None):
+                 persistir_contexto_geotemporal_reporte: Callable[..., Any] | None = None):
         self.database_url = database_url
         self._connect = connect
         self._fijar_embedding_ca5 = fijar_embedding_ca5
-        self._fijar_contexto_ca6 = fijar_contexto_ca6
+        self._persistir_contexto_geotemporal_reporte = persistir_contexto_geotemporal_reporte
 
     def _factory(self) -> Callable[..., Any]:
         if self._connect is not None:
@@ -197,13 +197,13 @@ class PostgresRepositorio:
             return "contexto"
         payload = contexto or {"origen_dato": origen_dato, **datos}
         if not payload:
-            raise ValueError("contexto_ca6_ausente")
-        if self._fijar_contexto_ca6 is not None:
-            confirmacion = self._fijar_contexto_ca6(analisis_id, payload)
+            raise ValueError("contexto_geotemporal_reporte_ausente")
+        if self._persistir_contexto_geotemporal_reporte is not None:
+            confirmacion = self._persistir_contexto_geotemporal_reporte(analisis_id, payload)
             _validar_confirmacion_contexto(confirmacion)
             return "contexto"
         with self._fase("contexto") as cur:
-            self._ejecutar(cur, "select public.fijar_contexto_ca6(%s,%s::jsonb)", (analisis_id, _json(payload)))
+            self._ejecutar(cur, "select public.persistir_contexto_geotemporal_reporte(%s,%s::jsonb)", (analisis_id, _json(payload)))
             confirmacion = _fila_cursor(cur)
         _validar_confirmacion_contexto(confirmacion)
         return "contexto"
@@ -325,10 +325,10 @@ class PostgresRepositorio:
         validar_previo_a_escribir(resultado)
         if contexto is None:
             contexto = trabajo.get("contexto")
-        from ...contexto import perfil_requiere_contexto_ca6
-        requiere_contexto = perfil_requiere_contexto_ca6(perfil)
+        from ...contexto import perfil_requiere_contexto_geotemporal_reporte
+        requiere_contexto = perfil_requiere_contexto_geotemporal_reporte(perfil)
         if contexto is None and requiere_contexto:
-            raise ValueError("contexto_ca6_ausente")
+            raise ValueError("contexto_geotemporal_reporte_ausente")
         if contexto is not None:
             from ...contexto import validar_contexto
             validar_contexto(contexto)
@@ -449,8 +449,8 @@ def _fila_cursor(cur: Any) -> dict[str, Any] | None:
 
 def _validar_confirmacion_contexto(confirmacion: Any) -> None:
     if not isinstance(confirmacion, dict):
-        raise ValueError("contexto_ca6_confirmacion_invalida")
+        raise ValueError("contexto_geotemporal_reporte_confirmacion_invalida")
     if confirmacion.get("estado") not in {"insertado", "actualizado", "conservado"}:
-        raise ValueError("contexto_ca6_confirmacion_invalida")
+        raise ValueError("contexto_geotemporal_reporte_confirmacion_invalida")
     if confirmacion.get("reporte_id") is None:
-        raise ValueError("contexto_ca6_confirmacion_invalida")
+        raise ValueError("contexto_geotemporal_reporte_confirmacion_invalida")

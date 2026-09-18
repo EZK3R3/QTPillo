@@ -1,4 +1,4 @@
-from qtpillo_pixelguard.senales.contexto import evaluar_contexto_geotemporal, productor_contexto_geotemporal_ca6
+from qtpillo_pixelguard.senales.contexto import evaluar_contexto_geotemporal, productor_contexto_geotemporal_reporte
 
 
 def fuente(nombre, estado):
@@ -22,6 +22,6 @@ def test_fuente_caida_no_se_confunde_con_observacion():
 
 
 def test_productor_comparte_contexto_por_evidencia():
-    salida = productor_contexto_geotemporal_ca6({"a": {"fuentes": []}, "b": {"fuentes": []}})
+    salida = productor_contexto_geotemporal_reporte({"a": {"fuentes": []}, "b": {"fuentes": []}})
     assert len(salida["mediciones_por_evidencia"]) == 2
     assert all(len(valor) == 3 for valor in salida["mediciones_por_evidencia"].values())

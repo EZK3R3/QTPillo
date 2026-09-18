@@ -3777,7 +3777,7 @@ export type Database = {
           valor: number
         }[]
       }
-      fijar_contexto_ca6: {
+      persistir_contexto_geotemporal_reporte: {
         Args: { p_analisis_id: string; p_payload: Json }
         Returns: {
           estado: string
@@ -3870,7 +3870,7 @@ export type Database = {
         Returns: boolean
       }
       ping_actividad: { Args: never; Returns: undefined }
-      preparar_contexto_ca6: {
+      obtener_contexto_geotemporal_reporte: {
         Args: { p_analisis_id: string }
         Returns: {
           analisis_id: string
@@ -4540,4 +4540,3 @@ export const Constants = {
     },
   },
 } as const
-

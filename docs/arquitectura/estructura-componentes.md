@@ -64,7 +64,7 @@ services/worker/
   src/qtpillo_worker/
     composicion.py         futura composición del proceso y sus dependencias
     orquestacion/
-      analisis.py          cola, perfil fijado, contexto CA6 y ciclo de corrida
+      analisis.py          cola, perfil fijado, contexto geotemporal y ciclo de corrida
       neurocnt.py          posesión, manifiestos y checkpoints por fase
       redaccion.py         coordinación de NeuralMask y evidencia derivada
     adaptadores/

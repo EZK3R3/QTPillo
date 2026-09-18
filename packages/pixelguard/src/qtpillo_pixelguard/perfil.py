@@ -56,7 +56,7 @@ SENALES_POR_MODELO_CLAVE: dict[str, tuple[str, ...]] = {
         "gps_en_ciudad",
         "exif_gps_desvio",
     ),
-    "contexto-geotemporal-ca6": (
+    "contexto-geotemporal-reporte": (
         "hora_vs_sol",
         "clima_coherente",
         "osm_coherente",
@@ -646,7 +646,7 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
             for senal in prod.senales_esperadas:
                 propietarios.setdefault(senal, []).append(prod.productor_id)
     # Los perfiles anteriores al pipeline v6 pueden mencionar la etapa
-    # `contexto` sin declarar todavía el productor CA6. El ownership estricto
+    # `contexto` sin declarar todavía el productor geotemporal del reporte. El ownership estricto
     # de sus tres señales solo aplica al perfil que activa ese pipeline.
     requeridas = {
         senal

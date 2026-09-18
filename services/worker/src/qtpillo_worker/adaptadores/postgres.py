@@ -162,13 +162,13 @@ class PostgresWorker:
         # nested SQL JSON into the immutable domain profile without discarding it.
         return cargar_perfil(fila)
 
-    def preparar_contexto_ca6(self, analisis_id: str) -> dict[str, Any] | None:
-        """Prepara el único snapshot de reporte permitido para CA6."""
-        with self._call("select * from public.preparar_contexto_ca6(%s)", (analisis_id,)) as cur:
+    def obtener_contexto_geotemporal_reporte(self, analisis_id: str) -> dict[str, Any] | None:
+        """Obtiene el único snapshot de contexto permitido para el reporte."""
+        with self._call("select * from public.obtener_contexto_geotemporal_reporte(%s)", (analisis_id,)) as cur:
             return self._one(cur)
 
-    def fijar_contexto_ca6(self, analisis_id: str, payload: dict[str, Any]) -> dict[str, Any] | None:
-        with self._call("select * from public.fijar_contexto_ca6(%s,%s::jsonb)", (analisis_id, __import__("json").dumps(payload, separators=(",", ":")))) as cur:
+    def persistir_contexto_geotemporal_reporte(self, analisis_id: str, payload: dict[str, Any]) -> dict[str, Any] | None:
+        with self._call("select * from public.persistir_contexto_geotemporal_reporte(%s,%s::jsonb)", (analisis_id, __import__("json").dumps(payload, separators=(",", ":")))) as cur:
             return self._one(cur)
 
     def registrar_acceso(self, evidencia_id: str, motivo: str = "analisis") -> dict[str, Any] | None:

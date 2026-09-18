@@ -102,9 +102,9 @@ def test_composicion_inyecta_preparacion_y_fabrica_ca4():
     ]
 
 
-def test_composicion_productiva_no_autodescubre_puertos_ca6():
+def test_composicion_productiva_no_autodescubre_puertos_contexto_geotemporal():
     almacen, repositorio = _componentes()
-    with pytest.raises(ValueError, match="puertos_ca6_no_inyectados"):
+    with pytest.raises(ValueError, match="puertos_contexto_geotemporal_no_inyectados"):
         componer_dependencias(
             tomar_analisis=lambda: None,
             perfil_por_id=lambda _id: None,

@@ -48,9 +48,9 @@ def componer_dependencias(
     buscar_near_duplicates_ca5: Callable[..., Any] | None = None,
     generar_embeddings_ca5: Callable[..., Any] | None = None,
     configuracion_worker: Any | None = None,
-    preparar_contexto_ca6: Callable[..., Any] | None = None,
+    obtener_contexto_geotemporal_reporte: Callable[..., Any] | None = None,
     coordinar_contexto: Callable[..., Any] | None = None,
-    confirmar_contexto_ca6: Callable[..., Any] | None = None,
+    persistir_contexto_geotemporal_reporte: Callable[..., Any] | None = None,
 ) -> dict[str, Callable[..., Any]]:
     """Inyecta paquetes puros + adaptadores para `procesar_corrida`.
 
@@ -105,27 +105,27 @@ def componer_dependencias(
             deps[nombre] = callable_
     if configuracion_worker is not None:
         deps["configuracion_worker"] = configuracion_worker
-        puertos_ca6 = (
-            preparar_contexto_ca6,
+        puertos_contexto_geotemporal = (
+            obtener_contexto_geotemporal_reporte,
             coordinar_contexto,
-            confirmar_contexto_ca6,
+            persistir_contexto_geotemporal_reporte,
         )
-        if any(puerto is not None for puerto in puertos_ca6) and not all(
-            callable(puerto) for puerto in puertos_ca6
+        if any(puerto is not None for puerto in puertos_contexto_geotemporal) and not all(
+            callable(puerto) for puerto in puertos_contexto_geotemporal
         ):
-            raise ValueError("puertos_ca6_incompletos")
-        if not all(callable(puerto) for puerto in puertos_ca6):
-            raise ValueError("puertos_ca6_no_inyectados")
-    if preparar_contexto_ca6 is not None:
-        if not callable(preparar_contexto_ca6):
-            raise ValueError("preparar_contexto_ca6_invalido")
-        deps["preparar_contexto_ca6"] = preparar_contexto_ca6
+            raise ValueError("puertos_contexto_geotemporal_incompletos")
+        if not all(callable(puerto) for puerto in puertos_contexto_geotemporal):
+            raise ValueError("puertos_contexto_geotemporal_no_inyectados")
+    if obtener_contexto_geotemporal_reporte is not None:
+        if not callable(obtener_contexto_geotemporal_reporte):
+            raise ValueError("obtener_contexto_geotemporal_reporte_invalido")
+        deps["obtener_contexto_geotemporal_reporte"] = obtener_contexto_geotemporal_reporte
     if coordinar_contexto is not None:
         if not callable(coordinar_contexto):
             raise ValueError("coordinar_contexto_invalido")
         deps["coordinar_contexto"] = coordinar_contexto
-    if confirmar_contexto_ca6 is not None:
-        if not callable(confirmar_contexto_ca6):
-            raise ValueError("confirmar_contexto_ca6_invalido")
-        deps["confirmar_contexto_ca6"] = confirmar_contexto_ca6
+    if persistir_contexto_geotemporal_reporte is not None:
+        if not callable(persistir_contexto_geotemporal_reporte):
+            raise ValueError("persistir_contexto_geotemporal_reporte_invalido")
+        deps["persistir_contexto_geotemporal_reporte"] = persistir_contexto_geotemporal_reporte
     return deps

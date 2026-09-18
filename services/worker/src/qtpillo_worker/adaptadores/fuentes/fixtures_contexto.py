@@ -1,4 +1,4 @@
-"""Fixtures CA6 explícitas, nunca fallback de producción."""
+"""Fixtures de contexto geotemporal explícitas, nunca fallback de producción."""
 
 from __future__ import annotations
 

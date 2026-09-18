@@ -80,15 +80,15 @@ def test_corrida_vertical_persistencia_score_y_completar_comparten_un_contexto()
     trabajo = {
         "analisis_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
         "reporte_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
-        "perfil_ejecucion_id": "perfil-ca6",
+        "perfil_ejecucion_id": "perfil-contexto-geotemporal",
         "evidencia_ids": ["e1", "e2", "e3"],
     }
-    declaracion_ca6 = SimpleNamespace(
-        productor_id="contexto_geotemporal_ca6",
-        modelo_id="contexto-geotemporal-ca6",
+    declaracion_contexto = SimpleNamespace(
+        productor_id="contexto_geotemporal_reporte",
+        modelo_id="contexto-geotemporal-reporte",
     )
     perfil = SimpleNamespace(
-        umbrales={}, modelos_por_etapa={}, productores_por_etapa={"contexto": [declaracion_ca6]}
+        umbrales={}, modelos_por_etapa={}, productores_por_etapa={"contexto": [declaracion_contexto]}
     )
 
     def coordinar(_datos):
@@ -102,7 +102,7 @@ def test_corrida_vertical_persistencia_score_y_completar_comparten_un_contexto()
                 "evidencia_determinante_id": None, "probabilidad_plagio": None,
                 "probabilidad_fraude": None, "agregacion": {"metodo": "minimo_con_consenso"},
                 "origen_dato": "simulado", "etapas": [], "embeddings": [],
-                "artefactos": [], "perfil_id": "perfil-ca6"}
+                "artefactos": [], "perfil_id": "perfil-contexto-geotemporal"}
 
     def persistir(resultado, _trabajo, _perfil, payload):
         assert payload is contexto
@@ -121,9 +121,9 @@ def test_corrida_vertical_persistencia_score_y_completar_comparten_un_contexto()
         "descargar_origen": lambda ids: [eid.encode() for eid in ids],
         "inspeccionar_integridad": lambda _originales, _metadatos: [],
         "metadatos_por_evidencia": lambda _ids: [],
-        "preparar_contexto_ca6": lambda _aid: (eventos.append("preparar") or {"capturado_en": objetivo, "timezone": "America/Bogota"}),
+        "obtener_contexto_geotemporal_reporte": lambda _aid: (eventos.append("preparar") or {"capturado_en": objetivo, "timezone": "America/Bogota"}),
         "coordinar_contexto": coordinar,
-        "confirmar_contexto_ca6": confirmar,
+        "persistir_contexto_geotemporal_reporte": confirmar,
         "productores_por_etapa": {"contexto": [object()]},
         "llamar_pixelguard": llamar_pixelguard,
         "validar": lambda *_args, **_kwargs: None,
@@ -140,14 +140,14 @@ def test_corrida_vertical_persistencia_score_y_completar_comparten_un_contexto()
     assert contextos == [contexto, contexto, contexto]
 
 
-def test_forma_invalida_o_rpc_ca6_impiden_completar():
+def test_forma_invalida_o_rpc_contexto_geotemporal_impiden_completar():
     objetivo = datetime(2026, 9, 17, 17, tzinfo=timezone.utc)
-    declaracion_ca6 = SimpleNamespace(
-        productor_id="contexto_geotemporal_ca6",
-        modelo_id="contexto-geotemporal-ca6",
+    declaracion_contexto = SimpleNamespace(
+        productor_id="contexto_geotemporal_reporte",
+        modelo_id="contexto-geotemporal-reporte",
     )
-    perfil = SimpleNamespace(umbrales={}, modelos_por_etapa={}, productores_por_etapa={"contexto": [declaracion_ca6]})
-    trabajo = {"analisis_id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc", "reporte_id": "dddddddd-dddd-4ddd-8ddd-dddddddddddd", "perfil_ejecucion_id": "perfil-ca6", "evidencia_ids": ["e1"]}
+    perfil = SimpleNamespace(umbrales={}, modelos_por_etapa={}, productores_por_etapa={"contexto": [declaracion_contexto]})
+    trabajo = {"analisis_id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc", "reporte_id": "dddddddd-dddd-4ddd-8ddd-dddddddddddd", "perfil_ejecucion_id": "perfil-contexto-geotemporal", "evidencia_ids": ["e1"]}
 
     def ejecutar(preparar, coordinar):
         eventos = []
@@ -158,9 +158,9 @@ def test_forma_invalida_o_rpc_ca6_impiden_completar():
             "descargar_origen": lambda _ids: [b"original"],
             "inspeccionar_integridad": lambda _originales, _metadatos: [],
             "metadatos_por_evidencia": lambda _ids: [],
-        "preparar_contexto_ca6": preparar,
+        "obtener_contexto_geotemporal_reporte": preparar,
         "coordinar_contexto": coordinar,
-        "confirmar_contexto_ca6": lambda *_args: {
+        "persistir_contexto_geotemporal_reporte": lambda *_args: {
             "estado": "insertado",
             "reporte_id": trabajo["reporte_id"],
         },
@@ -181,21 +181,21 @@ def test_forma_invalida_o_rpc_ca6_impiden_completar():
     assert decision.accion == "reintentar_analisis" and eventos == ["reintentar"]
 
 
-def _deps_fallo_redaccion_ca6(contexto, eventos, confirmacion):
+def _deps_fallo_redaccion_contexto_geotemporal(contexto, eventos, confirmacion):
     objetivo = datetime(2026, 9, 17, 17, tzinfo=timezone.utc)
-    declaracion_ca6 = SimpleNamespace(
-        productor_id="contexto_geotemporal_ca6",
-        modelo_id="contexto-geotemporal-ca6",
+    declaracion_contexto = SimpleNamespace(
+        productor_id="contexto_geotemporal_reporte",
+        modelo_id="contexto-geotemporal-reporte",
     )
     perfil = SimpleNamespace(
         umbrales={},
         modelos_por_etapa={},
-        productores_por_etapa={"contexto": [declaracion_ca6]},
+        productores_por_etapa={"contexto": [declaracion_contexto]},
     )
     trabajo = {
         "analisis_id": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
         "reporte_id": "ffffffff-ffff-4fff-8fff-ffffffffffff",
-        "perfil_ejecucion_id": "perfil-ca6",
+        "perfil_ejecucion_id": "perfil-contexto-geotemporal",
         "evidencia_ids": ["e1", "e2", "e3"],
     }
 
@@ -222,9 +222,9 @@ def _deps_fallo_redaccion_ca6(contexto, eventos, confirmacion):
         "registrar_acceso": lambda *_args: None,
         "descargar_origen": lambda ids: [eid.encode() for eid in ids],
         "coordinar_redaccion": coordinar_redaccion,
-        "preparar_contexto_ca6": lambda _aid: {"capturado_en": objetivo},
+        "obtener_contexto_geotemporal_reporte": lambda _aid: {"capturado_en": objetivo},
         "coordinar_contexto": lambda _datos: contexto,
-        "confirmar_contexto_ca6": confirmar,
+        "persistir_contexto_geotemporal_reporte": confirmar,
         "buscar_vecinos": lambda _ids: [],
         "llamar_pixelguard": llamar_pixelguard,
         "persistir_parcial": lambda *_args: eventos.append("parcial"),
@@ -238,7 +238,7 @@ def _deps_fallo_redaccion_ca6(contexto, eventos, confirmacion):
 def test_fallo_redaccion_confirma_contexto_antes_de_pixelguard_y_parcial():
     contexto = _contexto_e2e(datetime(2026, 9, 17, 17, tzinfo=timezone.utc))
     eventos = []
-    deps = _deps_fallo_redaccion_ca6(
+    deps = _deps_fallo_redaccion_contexto_geotemporal(
         contexto,
         eventos,
         {"estado": "insertado", "reporte_id": "ffffffff-ffff-4fff-8fff-ffffffffffff"},
@@ -254,7 +254,7 @@ def test_fallo_redaccion_confirma_contexto_antes_de_pixelguard_y_parcial():
 def test_contexto_no_confirmado_bloquea_pixelguard_parcial_y_cierre():
     contexto = _contexto_e2e(datetime(2026, 9, 17, 17, tzinfo=timezone.utc))
     eventos = []
-    deps = _deps_fallo_redaccion_ca6(contexto, eventos, None)
+    deps = _deps_fallo_redaccion_contexto_geotemporal(contexto, eventos, None)
 
     decision = procesar_corrida(deps)
 
@@ -264,13 +264,13 @@ def test_contexto_no_confirmado_bloquea_pixelguard_parcial_y_cierre():
     assert "completar" not in eventos
 
 
-def test_perfil_ca6_sin_puertos_no_completa_ni_ejecuta_pixelguard():
-    declaracion_ca6 = SimpleNamespace(
-        productor_id="contexto_geotemporal_ca6",
-        modelo_id="contexto-geotemporal-ca6",
+def test_perfil_contexto_geotemporal_sin_puertos_no_completa_ni_ejecuta_pixelguard():
+    declaracion_contexto = SimpleNamespace(
+        productor_id="contexto_geotemporal_reporte",
+        modelo_id="contexto-geotemporal-reporte",
     )
     perfil = SimpleNamespace(
-        productores_por_etapa={"contexto": [declaracion_ca6]},
+        productores_por_etapa={"contexto": [declaracion_contexto]},
         umbrales={},
         modelos_por_etapa={},
     )
@@ -288,11 +288,11 @@ def test_perfil_ca6_sin_puertos_no_completa_ni_ejecuta_pixelguard():
     })
 
     assert decision.accion == "marcar_analisis_incompleto"
-    assert decision.codigo == "contexto_ca6_puertos_incompletos"
+    assert decision.codigo == "contexto_geotemporal_reporte_puertos_incompletos"
     assert eventos == ["incompleto"]
 
 
-def test_perfil_v5_no_adquiere_ca6_aunque_los_puertos_existan():
+def test_perfil_v5_no_adquiere_contexto_geotemporal_aunque_los_puertos_existan():
     declaracion_v5 = SimpleNamespace(
         productor_id="motor-reglas-pico-placa",
         modelo_id="motor-reglas-pico-placa",
@@ -311,7 +311,7 @@ def test_perfil_v5_no_adquiere_ca6_aunque_los_puertos_existan():
         "perfil_por_id": lambda _pid: perfil,
         "registrar_acceso": lambda *_args: None,
         "descargar_origen": lambda ids: [b"original" for _ in ids],
-        "preparar_contexto_ca6": lambda _aid: eventos.append("preparar"),
+        "obtener_contexto_geotemporal_reporte": lambda _aid: eventos.append("preparar"),
         "coordinar_contexto": lambda _datos: eventos.append("coordinar"),
         "llamar_pixelguard": lambda *_args, **_kwargs: resultado,
         "validar": lambda *_args, **_kwargs: None,

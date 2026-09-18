@@ -1,4 +1,4 @@
-"""Señales geotemporales CA6: explícitamente no evaluables sin observación visual."""
+"""Señales geotemporales del reporte: no evaluables sin observación visual."""
 
 from __future__ import annotations
 
@@ -45,12 +45,12 @@ def _medicion(clave: str, contexto: dict[str, Any]) -> dict[str, Any]:
 
 
 def evaluar_contexto_geotemporal(contexto: dict[str, Any] | None, perfil: Any = None, evidencia_id: str | None = None) -> list[dict[str, Any]]:
-    """Produce exactamente las tres señales CA6, siempre omitidas."""
+    """Produce exactamente las tres señales geotemporales, siempre omitidas."""
     del perfil, evidencia_id
     return [_medicion(clave, contexto if isinstance(contexto, dict) else {}) for clave in _SENALES]
 
 
-def productor_contexto_geotemporal_ca6(contextos: dict[str, dict[str, Any]]) -> dict[str, Any]:
+def productor_contexto_geotemporal_reporte(contextos: dict[str, dict[str, Any]]) -> dict[str, Any]:
     return {"mediciones_por_evidencia": {
         evidencia_id: evaluar_contexto_geotemporal(contexto)
         for evidencia_id, contexto in contextos.items()
@@ -59,4 +59,4 @@ def productor_contexto_geotemporal_ca6(contextos: dict[str, dict[str, Any]]) -> 
 
 evaluar_contexto = evaluar_contexto_geotemporal
 
-__all__ = ["evaluar_contexto_geotemporal", "productor_contexto_geotemporal_ca6", "evaluar_contexto"]
+__all__ = ["evaluar_contexto_geotemporal", "productor_contexto_geotemporal_reporte", "evaluar_contexto"]

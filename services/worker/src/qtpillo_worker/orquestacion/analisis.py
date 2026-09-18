@@ -34,7 +34,7 @@ from qtpillo_pixelguard.embeddings import (
 
 from qtpillo_pixelguard.contratos import SENALES_BLOQUEO_FIJO
 from ..errores import EmbeddingStageError, clasificar_error, decidir_accion
-from ..contexto import perfil_requiere_contexto_ca6
+from ..contexto import perfil_requiere_contexto_geotemporal_reporte
 
 # Gate fijo: las cuatro señales deben estar presentes y evaluadas como True
 # antes de continuar con productores y score. No delegable a política ni veto.
@@ -42,7 +42,7 @@ CODIGO_REINTENTABLE = "error_ejecucion"
 CODIGO_BLOQUEANTE = "senal_bloqueante_no_calculable"
 CODIGO_RESULTADO_INVALIDO = "resultado_invalido"
 CODIGO_PISO = "senales_insuficientes"
-CODIGO_CONTEXTO_CA6_NO_CONFIGURADO = "contexto_ca6_puertos_incompletos"
+CODIGO_CONTEXTO_GEOTEMPORAL_NO_CONFIGURADO = "contexto_geotemporal_reporte_puertos_incompletos"
 
 BACKOFF_BASE_S = 60
 MAX_INTENTOS = 3
@@ -245,7 +245,7 @@ def decidir_tratamiento(error: Exception) -> str:
     Nunca convierte un fallo en válido.
     """
     if getattr(error, "codigo", None) in {
-        CODIGO_BLOQUEANTE, CODIGO_PISO, CODIGO_CONTEXTO_CA6_NO_CONFIGURADO,
+        CODIGO_BLOQUEANTE, CODIGO_PISO, CODIGO_CONTEXTO_GEOTEMPORAL_NO_CONFIGURADO,
     }:
         return "marcar_analisis_incompleto"
     return decidir_accion(error)
@@ -462,21 +462,21 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
     intento = int(trabajo.get("intento", 0))
     try:
         perfil = deps["perfil_por_id"](trabajo["perfil_ejecucion_id"])
-        requiere_contexto_ca6 = perfil_requiere_contexto_ca6(perfil)
-        if requiere_contexto_ca6:
+        requiere_contexto_geotemporal = perfil_requiere_contexto_geotemporal_reporte(perfil)
+        if requiere_contexto_geotemporal:
             faltantes = [
                 nombre
                 for nombre in (
-                    "preparar_contexto_ca6",
+                    "obtener_contexto_geotemporal_reporte",
                     "coordinar_contexto",
-                    "confirmar_contexto_ca6",
+                    "persistir_contexto_geotemporal_reporte",
                 )
                 if not callable(deps.get(nombre))
             ]
             if faltantes:
                 raise ResultadoRechazado(
-                    CODIGO_CONTEXTO_CA6_NO_CONFIGURADO,
-                    "puertos CA6 no configurados: " + ", ".join(faltantes),
+                    CODIGO_CONTEXTO_GEOTEMPORAL_NO_CONFIGURADO,
+                    "puertos de contexto geotemporal no configurados: " + ", ".join(faltantes),
                     analisis_id,
                     trabajo.get("reporte_id"),
                 )
@@ -658,18 +658,18 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
                 except Exception as exc:  # noqa: BLE001
                     fallos_redaccion.append((evidencia_id, exc))
 
-        # CA6 es una precondición común a la corrida, no a cada evidencia.
+        # El contexto geotemporal es una precondición común a la corrida, no a cada evidencia.
         # Debe quedar adquirido, validado y confirmado antes de cualquier rama
         # que pueda ejecutar PixelGuard, incluida la persistencia parcial.
         contexto_reporte: dict[str, Any] | None = None
-        if requiere_contexto_ca6:
-            preparar_contexto = deps["preparar_contexto_ca6"]
-            datos_contexto = preparar_contexto(analisis_id)
+        if requiere_contexto_geotemporal:
+            obtener_contexto = deps["obtener_contexto_geotemporal_reporte"]
+            datos_contexto = obtener_contexto(analisis_id)
             contexto_reporte = deps["coordinar_contexto"](datos_contexto)
             if not isinstance(contexto_reporte, dict):
                 raise ResultadoRechazado(
                     CODIGO_RESULTADO_INVALIDO,
-                    "contexto_ca6_forma_invalida",
+                    "contexto_geotemporal_reporte_forma_invalida",
                     analisis_id,
                     trabajo.get("reporte_id"),
                 )
@@ -679,11 +679,11 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
             except Exception as exc:  # noqa: BLE001 - safe public code below
                 raise ResultadoRechazado(
                     CODIGO_RESULTADO_INVALIDO,
-                    "contexto_ca6_contrato_invalido",
+                    "contexto_geotemporal_reporte_contrato_invalido",
                     analisis_id,
                     trabajo.get("reporte_id"),
                 ) from exc
-            confirmacion = deps["confirmar_contexto_ca6"](
+            confirmacion = deps["persistir_contexto_geotemporal_reporte"](
                 analisis_id, contexto_reporte
             )
             if not isinstance(confirmacion, dict) or (
@@ -693,7 +693,7 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
             ):
                 raise ResultadoRechazado(
                     CODIGO_RESULTADO_INVALIDO,
-                    "contexto_ca6_confirmacion_invalida",
+                    "contexto_geotemporal_reporte_confirmacion_invalida",
                     analisis_id,
                     trabajo.get("reporte_id"),
                 )

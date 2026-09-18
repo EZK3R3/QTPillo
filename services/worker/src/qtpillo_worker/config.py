@@ -101,7 +101,7 @@ def cargar_configuracion(env: Mapping[str, str] | None = None, *, produccion: bo
             open_meteo = validar_destino(open_meteo, ("https://archive-api.open-meteo.com/v1/archive",), produccion=True)
             overpass = validar_destino(overpass, ("https://overpass-api.de/api/interpreter",), produccion=True)
         except ValueError as exc:
-            raise ConfiguracionInvalida("destinos CA6 inválidos") from exc
+            raise ConfiguracionInvalida("destinos de contexto geotemporal inválidos") from exc
     return ConfiguracionWorker(
         worker_id=_required(env, "QTPILLO_WORKER_ID"),
         database_url=_required(env, "QTPILLO_DATABASE_URL"),

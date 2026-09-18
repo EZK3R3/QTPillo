@@ -34,4 +34,4 @@ build-backend = "hatchling.build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["model: smoke test requiring the provisioned local DINOv2 snapshot", "integracion: smoke live CA6 opt-in"]
+markers = ["model: smoke test requiring the provisioned local DINOv2 snapshot", "integracion: smoke live de contexto geotemporal opt-in"]

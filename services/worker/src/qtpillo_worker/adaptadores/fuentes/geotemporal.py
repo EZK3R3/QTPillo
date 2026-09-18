@@ -1,4 +1,4 @@
-"""Primitivas compartidas para HTTP seguro, caché y procedencia CA6."""
+"""Primitivas compartidas para HTTP seguro, caché y procedencia geotemporal."""
 
 from __future__ import annotations
 
@@ -95,7 +95,7 @@ def respuesta_http_segura(response: httpx.Response, max_bytes: int) -> Any:
     """Consume a response progressively and parse only after the cap passes.
 
     ``response.content`` buffers the entire body before callers can enforce a
-    limit.  The CA6 boundary must stop at ``max_bytes + 1`` so an oversized
+    limit.  The geotemporal boundary must stop at ``max_bytes + 1`` so an oversized
     provider response cannot become a memory allocation or a logged payload.
     """
     cuerpo = bytearray()

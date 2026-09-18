@@ -12,7 +12,7 @@ from qtpillo_worker.orquestacion.contexto import CoordinadorContexto
 @pytest.mark.integracion
 def test_contexto_live_opt_in_no_expone_payload():
     if os.getenv("PIXELGUARD_CONTEXTO_SMOKE_LIVE") != "1":
-        pytest.skip("smoke live CA6 opt-in")
+        pytest.skip("smoke live de contexto geotemporal opt-in")
     objetivo = datetime(2026, 1, 15, 17, tzinfo=timezone.utc)
     contexto = CoordinadorContexto(
         open_meteo=OpenMeteoClient(), overpass=OverpassClient(),

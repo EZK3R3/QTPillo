@@ -6,7 +6,7 @@ import concurrent.futures
 from datetime import datetime, timezone
 from typing import Any, Callable
 
-from ..contexto import FUENTES, construir_contexto, evaluar_precondiciones, fuente_vacia
+from ..contexto import FUENTES, construir_contexto_geotemporal_reporte, evaluar_precondiciones, fuente_vacia
 from ..adaptadores.fuentes.solar import calcular_posicion_solar, evaluar_calendario, hora_local
 from ..adaptadores.fuentes.geotemporal import ahora_utc, procedencia
 
@@ -104,7 +104,7 @@ class CoordinadorContexto:
         # OSM is independent from the capture instant.
         if not estado["ubicacion_valida"]:
             datos_contexto.update({"hora_local": None, "es_dia_habil": None, "es_festivo": None})
-        contexto = construir_contexto(datos_contexto, posicion=posicion, clima=clima, osm=osm, fuentes=list(fuentes.values()), calculado_en=self.reloj())
+        contexto = construir_contexto_geotemporal_reporte(datos_contexto, posicion=posicion, clima=clima, osm=osm, fuentes=list(fuentes.values()), calculado_en=self.reloj())
         self.log({"etapa": "contexto", "fuentes": [{"nombre": f["nombre"], "estado": f["estado"], "causa": f["causa"], "intentos": f["intentos"], "cache_usada": f["cache_usada"], "cache_edad_s": f["cache_edad_s"]} for f in contexto["fuentes"]], "pipeline_version": contexto["pipeline_version"], "presupuesto_agotado": presupuesto_agotado, "metricas": {"presupuesto_agotado": int(presupuesto_agotado)}})
         return contexto
 

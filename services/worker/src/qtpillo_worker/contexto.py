@@ -1,4 +1,4 @@
-"""Tipos y normalización del contexto CA6 en la frontera Worker→persistencia."""
+"""Tipos y normalización del contexto geotemporal del reporte en la frontera Worker→persistencia."""
 
 from __future__ import annotations
 
@@ -14,8 +14,8 @@ VERSION = "contexto_reporte.v1"
 FUENTES = ("solar", "calendario", "open_meteo", "osm_overpass")
 
 
-def perfil_requiere_contexto_ca6(perfil: Any) -> bool:
-    """Devuelve si el perfil declara el productor CA6 en la etapa contexto.
+def perfil_requiere_contexto_geotemporal_reporte(perfil: Any) -> bool:
+    """Devuelve si el perfil declara el productor geotemporal del reporte.
 
     La obligación se deriva únicamente de la declaración fijada del perfil. Se
     aceptan ambas identidades contractuales para tolerar la proyección del RPC:
@@ -42,7 +42,7 @@ def perfil_requiere_contexto_ca6(perfil: Any) -> bool:
             if isinstance(declaracion, dict)
             else getattr(declaracion, "modelo_id", None)
         )
-        if productor_id == "contexto_geotemporal_ca6" or modelo_id == "contexto-geotemporal-ca6":
+        if productor_id == "contexto_geotemporal_reporte" or modelo_id == "contexto-geotemporal-reporte":
             return True
     return False
 
@@ -160,7 +160,7 @@ def fuente_vacia(nombre: str, causa: str, objetivo: datetime | None = None) -> d
     return procedencia(nombre, "qtpillo", "no_aplicable", causa, objetivo=objetivo)
 
 
-def construir_contexto(datos: dict[str, Any], *, posicion: dict[str, Any] | None = None, clima: dict[str, Any] | None = None, osm: dict[str, Any] | None = None, fuentes: list[dict[str, Any]] | None = None, calculado_en: datetime | None = None) -> dict[str, Any]:
+def construir_contexto_geotemporal_reporte(datos: dict[str, Any], *, posicion: dict[str, Any] | None = None, clima: dict[str, Any] | None = None, osm: dict[str, Any] | None = None, fuentes: list[dict[str, Any]] | None = None, calculado_en: datetime | None = None) -> dict[str, Any]:
     """Construye una forma cerrada; las claves no previstas se descartan aquí."""
     objetivo = None
     try:
@@ -196,6 +196,6 @@ def construir_contexto(datos: dict[str, Any], *, posicion: dict[str, Any] | None
 
 
 __all__ = [
-    "PIPELINE_VERSION", "VERSION", "FUENTES", "perfil_requiere_contexto_ca6",
-    "evaluar_precondiciones", "precondiciones", "construir_contexto", "validar_contexto",
+    "PIPELINE_VERSION", "VERSION", "FUENTES", "perfil_requiere_contexto_geotemporal_reporte",
+    "evaluar_precondiciones", "precondiciones", "construir_contexto_geotemporal_reporte", "validar_contexto",
 ]

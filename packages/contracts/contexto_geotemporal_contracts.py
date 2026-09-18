@@ -82,7 +82,7 @@ def validar_migracion_y_pgtap() -> None:
         raise AssertionError("pgTAP 40 no está fijado al schema actual")
     for fragment in (
         "set local role qtpillo_worker",
-        "fijar_contexto_ca6(",
+        "persistir_contexto_geotemporal_reporte(",
         "analisis_inexistente_o_cerrado",
         "contexto_reporte.v1 sha256:",
     ):

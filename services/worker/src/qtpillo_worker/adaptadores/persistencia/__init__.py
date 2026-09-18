@@ -208,10 +208,10 @@ class MemoriaRepositorio:
         """
         validar_previo_a_escribir(resultado)
         contexto = contexto if contexto is not None else trabajo.get("contexto")
-        from ...contexto import perfil_requiere_contexto_ca6
-        requiere_contexto = perfil_requiere_contexto_ca6(perfil)
+        from ...contexto import perfil_requiere_contexto_geotemporal_reporte
+        requiere_contexto = perfil_requiere_contexto_geotemporal_reporte(perfil)
         if contexto is None and requiere_contexto:
-            raise ValueError("contexto_ca6_ausente")
+            raise ValueError("contexto_geotemporal_reporte_ausente")
         if contexto is not None:
             from ...contexto import validar_contexto
             validar_contexto(contexto)

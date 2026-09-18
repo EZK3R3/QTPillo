@@ -64,10 +64,10 @@ def construir_productores_por_etapa(
         from ...pixelguard import productor_duplicados_hashes
         implementaciones["duplicados_hashes"] = productor_duplicados_hashes
         implementaciones["hash-phash-imagehash"] = productor_duplicados_hashes
-    if "contexto_geotemporal_ca6" not in implementaciones and "contexto-geotemporal-ca6" not in implementaciones:
-        from qtpillo_pixelguard.senales import productor_contexto_geotemporal_ca6
-        implementaciones["contexto_geotemporal_ca6"] = productor_contexto_geotemporal_ca6
-        implementaciones["contexto-geotemporal-ca6"] = productor_contexto_geotemporal_ca6
+    if "contexto_geotemporal_reporte" not in implementaciones and "contexto-geotemporal-reporte" not in implementaciones:
+        from qtpillo_pixelguard.senales import productor_contexto_geotemporal_reporte
+        implementaciones["contexto_geotemporal_reporte"] = productor_contexto_geotemporal_reporte
+        implementaciones["contexto-geotemporal-reporte"] = productor_contexto_geotemporal_reporte
     salida: dict[str, list[ProductorEjecutor]] = {}
     for etapa, declaraciones in perfil.productores_por_etapa.items():
         ejecutores: list[ProductorEjecutor] = []

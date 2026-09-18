@@ -99,7 +99,7 @@ pnpm --filter web lint && pnpm --filter web check && pnpm --filter web test && p
 
 ## Licencias de modelos y componentes
 
-Solo componentes con licencia permisiva: EgoBlur Gen2 (Apache-2.0), RF-DETR / D-FINE (Apache-2.0), fast-alpr + fast-plate-ocr (MIT), detectores de IA-generada con licencia verificada, `python-opentimestamps` (LGPL3, enlazado dinámico), Open-Meteo / Overpass (datos abiertos; atribución). **No se usa Ultralytics YOLO (AGPL-3.0)** ni APIs comerciales de detección; la base lo impide con un `CHECK` sobre la licencia del modelo. Nominatim y Mapillary no participan en el contexto geotemporal CA6. Datasets públicos reutilizados: CC BY 4.0 (Roboflow Universe) con atribución en `datasets/manifiestos/`.
+Solo componentes con licencia permisiva: EgoBlur Gen2 (Apache-2.0), RF-DETR / D-FINE (Apache-2.0), fast-alpr + fast-plate-ocr (MIT), detectores de IA-generada con licencia verificada, `python-opentimestamps` (LGPL3, enlazado dinámico), Open-Meteo / Overpass (datos abiertos; atribución). **No se usa Ultralytics YOLO (AGPL-3.0)** ni APIs comerciales de detección; la base lo impide con un `CHECK` sobre la licencia del modelo. Nominatim y Mapillary no participan en el contexto geotemporal del reporte. Datasets públicos reutilizados: CC BY 4.0 (Roboflow Universe) con atribución en `datasets/manifiestos/`.
 
 ## Normativa de referencia
 

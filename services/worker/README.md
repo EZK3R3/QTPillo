@@ -1,6 +1,6 @@
 # services/worker — el proceso que ejecuta y persiste el análisis
 
-**Estado**: worker PixelGuard productivo con contexto geotemporal CA6, configuración validada, RPCs, Storage auditado, runtime recuperable y tests deterministas. Gestor `uv`.
+**Estado**: worker PixelGuard productivo con contexto geotemporal del reporte, configuración validada, RPCs, Storage auditado, runtime recuperable y tests deterministas. Gestor `uv`.
 
 ## Propósito
 
@@ -54,7 +54,7 @@ cambiar estados directamente desde Python.
 3. Aplicar en orden las migraciones 51/52, los fixes forward 53/54/55 y las
    guards de activación 56/57; comprobar readiness antes de activar jobs.
 
-### Contexto geotemporal CA6
+### Contexto geotemporal del reporte
 
 La etapa `contexto` prepara una sola vez por reporte el instante `capturado_en`,
 hora local/calendario y posición solar local con Astral 3.2. Open-Meteo histórico
