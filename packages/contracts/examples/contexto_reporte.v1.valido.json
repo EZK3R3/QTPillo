@@ -1,0 +1,30 @@
+{
+  "value": {
+    "version": "contexto_reporte.v1",
+  "direccion_aproximada": "Carrera 43A",
+  "barrio": "La Candelaria",
+  "comuna": "La Candelaria",
+  "es_dia_habil": true,
+  "es_festivo": false,
+  "hora_local": "12:00:00",
+  "posicion_sol": "dia",
+  "elevacion_solar_deg": 58.2,
+  "azimut_solar_deg": 180.1,
+  "clima": {"weather_code": 2, "cloud_cover": 20, "precipitation": 0, "rain": 0, "snowfall": 0},
+  "osm_tags": {"name": "Carrera 43A", "highway": "tertiary"},
+  "mapillary": null,
+  "fuentes": [
+    {"nombre":"solar","proveedor":"astral","estado":"real","causa":"ok","instante_objetivo":"2026-09-17T17:00:00Z","consultado_en":"2026-09-17T17:00:00Z","dato_fuente_en":null,"desfase_s":0,"intentos":1,"latencias_ms":[1],"cache_usada":false,"cache_edad_s":null},
+    {"nombre":"calendario","proveedor":"qtpillo","estado":"real","causa":"ok","instante_objetivo":"2026-09-17T17:00:00Z","consultado_en":"2026-09-17T17:00:00Z","dato_fuente_en":null,"desfase_s":0,"intentos":1,"latencias_ms":[1],"cache_usada":false,"cache_edad_s":null},
+    {"nombre":"open_meteo","proveedor":"open-meteo","estado":"real","causa":"ok","instante_objetivo":"2026-09-17T17:00:00Z","consultado_en":"2026-09-17T17:00:01Z","dato_fuente_en":"2026-09-17T17:00:00Z","desfase_s":1,"intentos":1,"latencias_ms":[20],"cache_usada":false,"cache_edad_s":null},
+    {"nombre":"osm_overpass","proveedor":"overpass","estado":"real","causa":"ok","instante_objetivo":"2026-09-17T17:00:00Z","consultado_en":"2026-09-17T17:00:02Z","dato_fuente_en":null,"desfase_s":2,"intentos":1,"latencias_ms":[30],"cache_usada":false,"cache_edad_s":null}
+  ],
+  "origen_dato": "real",
+  "calculado_en": "2026-09-17T17:00:02Z",
+  "pipeline_version": "contexto-geotemporal.v1",
+  "instante_objetivo": "2026-09-17T17:00:00Z",
+  "timezone": "America/Bogota",
+  "fuentes_disponibles": 4,
+    "fuentes_reales": 4
+  }
+}

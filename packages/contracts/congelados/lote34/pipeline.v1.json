@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/pipeline.v1.json",
+  "title": "pipeline.v1",
+  "description": "Orden de las 16 etapas, umbrales de duplicado, compuertas de las etapas condicionales y piso de senales. minimo_senales y familias_obligatorias son la garantia de que un score sobre dos senales NO se emita: seria silencioso y con apariencia de normalidad, que es el peor fallo posible del sistema.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "etapas"],
+  "properties": {
+    "version": { "type": "string" },
+    "etapas": { "type": "array", "minItems": 1, "maxItems": 16, "items": { "type": "string" } },
+    "near_dup_umbral": { "type": "number", "minimum": 0, "maximum": 1 },
+    "phash_hamming_max": { "type": "integer", "minimum": 0, "maximum": 64 },
+    "compuertas": { "type": "object", "additionalProperties": { "$ref": "../schemas/senal_condicion.v1.json" } },
+    "minimo_senales": { "type": "integer", "minimum": 1 },
+    "familias_obligatorias": { "type": "array", "items": { "type": "string" } },
+    "captura": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Configuración para señales determinísticas de captura (clientes compatibles y bandas GPS).",
+      "required": ["clientes_compatibles", "bandas_precision_gps"],
+      "properties": {
+        "clientes_compatibles": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1, "maxLength": 40 }
+        },
+        "bandas_precision_gps": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["nombre", "max_m"],
+            "properties": {
+              "nombre": { "type": "string", "minLength": 1, "maxLength": 40 },
+              "max_m": { "type": "number", "minimum": 0 }
+            }
+          }
+        }
+      }
+    }
+  }
+}

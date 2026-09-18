@@ -33,7 +33,7 @@ Los módulos implementan únicamente cálculo sobre mediciones preparadas. No ej
 src/qtpillo_pixelguard/
   contratos.py        entrada/salida (Pydantic generados o alineados con contracts)
   perfil.py           lectura y validación del perfil de ejecución
-    senales/            evaluadores puros de integridad y near-duplicates
+     senales/            evaluadores puros de integridad, contexto y near-duplicates
     embeddings.py       validación y fase pura de huellas (sin I/O)
   normalizacion.py    rampa, escalón de tres estados, identidad
   score.py            ponderación de dos niveles, renormalización, vetos, banda

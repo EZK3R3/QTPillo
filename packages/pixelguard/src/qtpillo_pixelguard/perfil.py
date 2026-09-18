@@ -54,8 +54,10 @@ SENALES_POR_MODELO_CLAVE: dict[str, tuple[str, ...]] = {
     "hash-phash-imagehash": ("sha256_dup", "phash_dup"),
     "motor-reglas-pico-placa": (
         "gps_en_ciudad",
-        "hora_vs_sol",
         "exif_gps_desvio",
+    ),
+    "contexto-geotemporal-ca6": (
+        "hora_vs_sol",
         "clima_coherente",
         "osm_coherente",
     ),
@@ -643,9 +645,17 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
         for prod in prods:
             for senal in prod.senales_esperadas:
                 propietarios.setdefault(senal, []).append(prod.productor_id)
+    # Los perfiles anteriores al pipeline v6 pueden mencionar la etapa
+    # `contexto` sin declarar todavía el productor CA6. El ownership estricto
+    # de sus tres señales solo aplica al perfil que activa ese pipeline.
     requeridas = {
         senal
         for senal in set(umbrales) & SENALES_REQUIEREN_PRODUCTOR
+        if version_pipeline == "v6" or senal not in {
+            "hora_vs_sol",
+            "clima_coherente",
+            "osm_coherente",
+        }
         if any(
             senal in senales_etapa and etapa in etapas
             for etapa, senales_etapa in _SENALES_POR_ETAPA_CANONICA.items()

@@ -24,6 +24,8 @@ class ConfiguracionWorker:
     log_level: str = "INFO"
     entorno: str = "produccion"
     dinov2_modelo_dir: str = ""
+    open_meteo_base_url: str = "https://archive-api.open-meteo.com/v1/archive"
+    overpass_url: str = "https://overpass-api.de/api/interpreter"
 
     def __repr__(self) -> str:  # never expose credentials in diagnostics
         return ("ConfiguracionWorker(worker_id={!r}, concurrency={!r}, "
@@ -91,6 +93,15 @@ def cargar_configuracion(env: Mapping[str, str] | None = None, *, produccion: bo
     modelo_dir = env.get("DINOV2_MODELO_DIR", "").strip()
     if entorno == "produccion" and not modelo_dir:
         raise ConfiguracionInvalida("DINOV2_MODELO_DIR requerido")
+    open_meteo = env.get("OPEN_METEO_BASE_URL", "https://archive-api.open-meteo.com/v1/archive").strip()
+    overpass = env.get("OVERPASS_URL", "https://overpass-api.de/api/interpreter").strip()
+    if entorno == "produccion":
+        from .adaptadores.fuentes.geotemporal import validar_destino
+        try:
+            open_meteo = validar_destino(open_meteo, ("https://archive-api.open-meteo.com/v1/archive",), produccion=True)
+            overpass = validar_destino(overpass, ("https://overpass-api.de/api/interpreter",), produccion=True)
+        except ValueError as exc:
+            raise ConfiguracionInvalida("destinos CA6 inválidos") from exc
     return ConfiguracionWorker(
         worker_id=_required(env, "QTPILLO_WORKER_ID"),
         database_url=_required(env, "QTPILLO_DATABASE_URL"),
@@ -103,6 +114,8 @@ def cargar_configuracion(env: Mapping[str, str] | None = None, *, produccion: bo
         log_level=env.get("WORKER_LOG_LEVEL", "INFO").upper(),
         entorno=entorno,
         dinov2_modelo_dir=modelo_dir,
+        open_meteo_base_url=open_meteo,
+        overpass_url=overpass,
     )
 
 

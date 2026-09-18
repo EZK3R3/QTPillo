@@ -64,14 +64,14 @@ services/worker/
   src/qtpillo_worker/
     composicion.py         futura composición del proceso y sus dependencias
     orquestacion/
-      analisis.py          cola, perfil fijado y ciclo de corrida
+      analisis.py          cola, perfil fijado, contexto CA6 y ciclo de corrida
       neurocnt.py          posesión, manifiestos y checkpoints por fase
       redaccion.py         coordinación de NeuralMask y evidencia derivada
     adaptadores/
       persistencia/        RPC y transacciones con rol limitado
       storage/             acceso auditado y objetos derivados
       inferencia/          clientes de modelos, incluida DINOv2 offline y redacción
-      fuentes/             fuentes externas e institucionales
+      fuentes/             Astral, Open-Meteo y Overpass con caché/allowlist
   tests/
     test_dinov2.py · test_dinov2_provision.py · test_dinov2_runtime_aislado.py
     test_dinov2_smoke.py · test_embeddings_durables.py
@@ -88,7 +88,7 @@ packages/pixelguard/
   src/qtpillo_pixelguard/
     contratos.py          tipos alineados con los schemas canónicos
     perfil.py             interpretación del perfil recibido en memoria
-    senales/              medición de señales y near-duplicates
+    senales/              medición de señales de contexto y near-duplicates
     embeddings.py         validación y fase pura de huellas, sin I/O
     normalizacion.py      normalización configurada
     score.py              pesos, renormalización y vetos
@@ -124,7 +124,7 @@ packages/dominio/          librería qtpillo_dominio; README con casos de uso, p
   tests/                  dobles de todos los puertos (dobles_dominio.py), reloj fijo; test_fronteras.py por AST
 
 packages/contracts/
-  schemas/                44 JSON Schema (draft 2020-12)
+  schemas/                45 JSON Schema (draft 2020-12), incluido contexto_reporte.v1
   openapi/                qtpillo-api.yaml exportado por scripts/exportar_openapi.py y comparado en pnpm verify; README
   examples/               parejas .valido/.invalido validadas por test_contracts.py
   generated/

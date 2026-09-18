@@ -698,7 +698,7 @@ Restricciones: `vehiculos_placa_formato`, `vehiculos_placa_conf`, `vehiculos_run
 
 #### `public.contexto_reporte`
 
-Una fila es el **contexto del mundo** en el lugar y la hora del reporte: sol, clima, vía según OpenStreetMap, día hábil. Es derivado y recomputable.
+Una fila es el **contexto del mundo** en el lugar y la hora del reporte: sol, clima, vía según Overpass/OSM actual y día hábil. Es derivado y recomputable. CA6 lo fija una sola vez por análisis en proceso mediante `public.fijar_contexto_ca6`; una corrida cerrada no se reabre.
 
 | columna | tipo | nulabilidad / default | descripción | por qué existe |
 |---|---|---|---|---|
@@ -710,9 +710,14 @@ Una fila es el **contexto del mundo** en el lugar y la hora del reporte: sol, cl
 | `posicion_sol` | `text` | null, ∈ {`dia`, `crepusculo`, `noche`} | | Señal `hora_vs_sol` |
 | `elevacion_solar_deg` | `numeric(5,2)` | null | | |
 | `clima` | `jsonb` | null | Open-Meteo histórico | Señal `clima_coherente` |
-| `osm_tags` | `jsonb` | null | Overpass | Señal `osm_coherente` |
-| `mapillary` | `jsonb` | null | | |
-| `fuentes` | `jsonb` | not null, default `[]` | Qué fuentes respondieron | |
+| `osm_tags` | `jsonb` | null | Overpass actual, minimizado | Señal futura `osm_coherente`; no guarda respuesta cruda |
+| `mapillary` | `jsonb` | null | Siempre `null` en CA6 | Reservado para un CA futuro de observación visual |
+| `fuentes` | `jsonb` | not null, default `[]` | Exactamente solar, calendario, `open_meteo` y `osm_overpass` | Procedencia por fuente, sin URLs ni coordenadas duplicadas |
+| `instante_objetivo` | `timestamptz` | null | Copia validada de `reportes.capturado_en` | Evita sustituir el hecho por `recibido_en` o procesamiento |
+| `timezone` | `text` | null | Zona horaria canónica de la ciudad | Reconstrucción de hora local |
+| `azimut_solar_deg` | `numeric(6,2)` | null | Azimut solar local | Contexto solar reproducible |
+| `fuentes_disponibles`, `fuentes_reales` | `smallint` | null | Conteos entre 0 y 4 | Degradación independiente y métricas de cobertura |
+| `contexto_version` | `text` | null | `contexto_reporte.v1` | Contrato cerrado CA6 |
 | `origen_dato` | `origen_dato` | not null, default `simulado` | Procedencia de las consultas externas | Una corrida real puede traer contexto simulado; son dos hechos distintos y se marcan por separado de `analisis.origen_dato` |
 | `calculado_en` | `timestamptz` | null | | |
 | `pipeline_version` | `text` | null | | |

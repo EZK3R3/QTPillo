@@ -22,9 +22,26 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any
 
-from qtpillo_pixelguard.perfil import PerfilEjecucion, cargar_perfil
+from qtpillo_pixelguard.perfil import (
+    SENALES_DETERMINISTICAS_PREEVALUADAS,
+    PerfilEjecucion,
+    cargar_perfil,
+)
 
 MOTOR_LOCAL = "motor-local-sin-modelo"
+
+# The simulator still reconstructs ``perfil-2026-09-v1`` from the pre-CA3
+# migration snapshot.  Keep that fixture usable at this adapter boundary while
+# the production profile remains unchanged; the PixelGuard loader correctly
+# requires the explicit block for any newer profile carrying capture signals.
+_CAPTURA_LEGACY_V1 = {
+    "clientes_compatibles": ["qtpillo-pwa"],
+    "bandas_precision_gps": [
+        {"nombre": "fina", "max_m": 10},
+        {"nombre": "aceptable", "max_m": 50},
+        {"nombre": "maxima", "max_m": 200},
+    ],
+}
 
 
 class PerfilNoAdaptable(ValueError):
@@ -158,7 +175,15 @@ def preparar_perfil(fila: dict[str, Any], catalogo: dict[str, SenalCatalogo]) ->
         cfg.setdefault("familia", senal.familia)
         cfg.setdefault("politica", senal.politica)
 
-    etapas_pipeline = list((fila.get("pipeline") or {}).get("etapas") or [])
+    pipeline = fila.get("pipeline") or {}
+    if (
+        pipeline.get("version") == "v1"
+        and "captura" not in pipeline
+        and {"captura_en_vivo", "precision_gps", "hash_coincide"} & set(senales_cfg)
+    ):
+        pipeline["captura"] = deepcopy(_CAPTURA_LEGACY_V1)
+
+    etapas_pipeline = list(pipeline.get("etapas") or [])
     modelos_crudos = list(fila.get("modelos") or [])
     for m in modelos_crudos:
         m["modelo_id"] = str(m["modelo_id"])
@@ -170,7 +195,10 @@ def preparar_perfil(fila: dict[str, Any], catalogo: dict[str, SenalCatalogo]) ->
     modelos_decl: list[dict[str, Any]] = []
     for etapa, modelos in modelos_por_etapa.items():
         senales_etapa = sorted(
-            c for c, cfg in senales_cfg.items() if catalogo[c].etapa == etapa
+            c
+            for c, cfg in senales_cfg.items()
+            if catalogo[c].etapa == etapa
+            and c not in SENALES_DETERMINISTICAS_PREEVALUADAS
         )
         reparto = _senales_por_modelo(etapa, modelos, senales_etapa)
         for indice, m in enumerate(modelos):

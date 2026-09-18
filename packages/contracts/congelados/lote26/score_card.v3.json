@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/score_card.v3.json",
+  "title": "score_card.v3",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "score", "score_bruto", "decision_umbral", "umbral_bajo", "umbral_alto", "perfil_id", "perfil_clave", "calibrado", "probabilidad_plagio", "probabilidad_fraude", "revision_sugerida", "evidencia_determinante_id", "evidencias", "agregacion", "vetos", "omitidas", "senales_evaluadas", "senales_catalogo"],
+  "properties": {
+    "version": { "const": 3 },
+    "score": { "type": "number", "minimum": 0, "maximum": 100 },
+    "score_bruto": { "type": "number", "minimum": 0, "maximum": 100 },
+    "decision_umbral": { "enum": ["descartar", "revisar", "aceptar"] },
+    "umbral_bajo": { "type": "number" }, "umbral_alto": { "type": "number" },
+    "perfil_id": { "type": "string" }, "perfil_clave": { "type": "string" }, "calibrado": { "type": "boolean" },
+    "probabilidad_plagio": { "type": ["number", "null"] }, "probabilidad_fraude": { "type": ["number", "null"] },
+    "revision_sugerida": { "type": "boolean" }, "evidencia_determinante_id": { "type": ["string", "null"] },
+    "evidencias": { "type": "array" }, "agregacion": { "type": "object" }, "vetos": { "type": "array" }, "omitidas": { "type": "array" },
+    "senales_evaluadas": { "type": "integer" }, "senales_catalogo": { "type": "integer" }
+  }
+}

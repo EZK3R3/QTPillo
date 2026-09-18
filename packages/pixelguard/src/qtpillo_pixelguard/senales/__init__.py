@@ -25,6 +25,7 @@ from .integridad import (
     mediciones_compatibles_con_perfil,
     origen_de_mediciones,
 )
+from .contexto import evaluar_contexto_geotemporal, productor_contexto_geotemporal_ca6
 
 __all__ = [
     # Evaluadores deterministas
@@ -49,4 +50,6 @@ __all__ = [
     "evaluar_integridad",
     "mediciones_compatibles_con_perfil",
     "origen_de_mediciones",
+    "evaluar_contexto_geotemporal",
+    "productor_contexto_geotemporal_ca6",
 ]

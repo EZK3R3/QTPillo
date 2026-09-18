@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/contexto_reporte.v1.json",
+  "title": "contexto_reporte.v1",
+  "description": "Contexto geotemporal minimizado, reproducible e idempotente de un reporte.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "direccion_aproximada", "barrio", "comuna", "es_dia_habil", "es_festivo", "hora_local", "posicion_sol", "elevacion_solar_deg", "azimut_solar_deg", "clima", "osm_tags", "mapillary", "fuentes", "origen_dato", "calculado_en", "pipeline_version", "instante_objetivo", "timezone", "fuentes_disponibles", "fuentes_reales"],
+  "properties": {
+    "version": { "const": "contexto_reporte.v1" },
+    "direccion_aproximada": { "type": ["string", "null"], "maxLength": 120 },
+    "barrio": { "type": ["string", "null"], "maxLength": 100 },
+    "comuna": { "type": ["string", "null"], "maxLength": 100 },
+    "es_dia_habil": { "type": ["boolean", "null"] },
+    "es_festivo": { "type": ["boolean", "null"] },
+    "hora_local": { "type": ["string", "null"], "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$" },
+    "posicion_sol": { "enum": ["dia", "crepusculo", "noche", null] },
+    "elevacion_solar_deg": { "type": ["number", "null"], "minimum": -90, "maximum": 90 },
+    "azimut_solar_deg": { "type": ["number", "null"], "minimum": 0, "exclusiveMaximum": 360 },
+    "clima": {
+      "oneOf": [
+        { "type": "null" },
+        { "type": "object", "additionalProperties": false, "properties": {
+          "weather_code": { "type": ["integer", "null"], "minimum": 0, "maximum": 99 },
+          "cloud_cover": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+          "precipitation": { "type": ["number", "null"], "minimum": 0 },
+          "rain": { "type": ["number", "null"], "minimum": 0 },
+          "snowfall": { "type": ["number", "null"], "minimum": 0 }
+        }, "required": ["weather_code", "cloud_cover", "precipitation", "rain", "snowfall"] }
+      ]
+    },
+    "osm_tags": {
+      "oneOf": [
+        { "type": "null" },
+        { "type": "object", "additionalProperties": false, "properties": {
+          "name": { "type": ["string", "null"], "maxLength": 120 },
+          "highway": { "type": ["string", "null"], "maxLength": 60 },
+          "cycleway": { "type": ["string", "null"], "maxLength": 60 },
+          "cycleway:left": { "type": ["string", "null"], "maxLength": 60 },
+          "cycleway:right": { "type": ["string", "null"], "maxLength": 60 },
+          "busway": { "type": ["string", "null"], "maxLength": 60 },
+          "sidewalk": { "type": ["string", "null"], "maxLength": 60 },
+          "surface": { "type": ["string", "null"], "maxLength": 60 },
+          "lit": { "type": ["string", "null"], "maxLength": 20 },
+          "lanes": { "type": ["string", "null"], "maxLength": 20 },
+          "oneway": { "type": ["string", "null"], "maxLength": 20 },
+          "maxspeed": { "type": ["string", "null"], "maxLength": 20 }
+        } }
+      ]
+    },
+    "mapillary": { "const": null },
+    "fuentes": {
+      "type": "array", "minItems": 4, "maxItems": 4, "uniqueItems": true,
+      "x-uniqueItemsBy": ["nombre"],
+      "items": { "$ref": "#/$defs/fuente" }
+    },
+    "origen_dato": { "enum": ["real", "simulado"] },
+    "calculado_en": { "type": "string", "format": "date-time" },
+    "pipeline_version": { "const": "contexto-geotemporal.v1" },
+    "instante_objetivo": { "type": ["string", "null"], "format": "date-time" },
+    "timezone": { "type": ["string", "null"], "maxLength": 80 },
+    "fuentes_disponibles": { "type": "integer", "minimum": 0, "maximum": 4 },
+    "fuentes_reales": { "type": "integer", "minimum": 0, "maximum": 4 }
+  },
+  "$defs": {
+    "fuente": {
+      "type": "object", "additionalProperties": false,
+      "required": ["nombre", "proveedor", "estado", "causa", "instante_objetivo", "consultado_en", "dato_fuente_en", "desfase_s", "intentos", "latencias_ms", "cache_usada", "cache_edad_s"],
+      "properties": {
+        "nombre": { "enum": ["solar", "calendario", "open_meteo", "osm_overpass"] },
+        "proveedor": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "estado": { "enum": ["real", "simulada", "no_disponible", "no_aplicable"] },
+        "causa": { "enum": ["ok", "precondicion_ubicacion", "precondicion_instante", "ciudad_no_disponible", "fuera_cobertura", "respuesta_vacia", "fecha_no_soportada", "ubicacion_no_soportada", "timeout", "conectividad", "http_transitorio", "http_invalido", "salida_invalida", "presupuesto_agotado", "cache"] },
+        "instante_objetivo": { "type": ["string", "null"], "format": "date-time" },
+        "consultado_en": { "type": ["string", "null"], "format": "date-time" },
+        "dato_fuente_en": { "type": ["string", "null"], "format": "date-time" },
+        "desfase_s": { "type": ["number", "null"] },
+        "intentos": { "type": "integer", "minimum": 0, "maximum": 2 },
+        "latencias_ms": { "type": "array", "maxItems": 2, "items": { "type": "number", "minimum": 0 } },
+        "cache_usada": { "type": "boolean" },
+        "cache_edad_s": { "type": ["number", "null"], "minimum": 0 }
+      }
+    }
+  }
+}

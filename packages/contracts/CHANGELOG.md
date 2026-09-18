@@ -7,6 +7,9 @@ el esquema cambia antes que el código; breaking = versión mayor + archivo nuev
 
 ### Added
 
+- `contexto_reporte.v1`: contrato cerrado para contexto geotemporal minimizado
+  (solar, calendario, Open-Meteo y Overpass), con procedencia por fuente y
+  `mapillary: null`; publicado en Pydantic y fijado por las RPCs CA6.
 - `openapi/qtpillo-api.yaml` exportado desde la API (`scripts/exportar_openapi.py --write`, `--check` en `pnpm verify`):
   siete rutas `/v1` con todos los errores `application/problem+json` (`problema.v1`) y los códigos declarados iguales a los
   implementados, incluidos `413 original_demasiado_grande` (originales) y `413 cuerpo_demasiado_grande` (JSON > 64 KiB).

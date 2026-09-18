@@ -34,6 +34,7 @@ from qtpillo_pixelguard.embeddings import (
 
 from qtpillo_pixelguard.contratos import SENALES_BLOQUEO_FIJO
 from ..errores import EmbeddingStageError, clasificar_error, decidir_accion
+from ..contexto import perfil_requiere_contexto_ca6
 
 # Gate fijo: las cuatro señales deben estar presentes y evaluadas como True
 # antes de continuar con productores y score. No delegable a política ni veto.
@@ -41,6 +42,7 @@ CODIGO_REINTENTABLE = "error_ejecucion"
 CODIGO_BLOQUEANTE = "senal_bloqueante_no_calculable"
 CODIGO_RESULTADO_INVALIDO = "resultado_invalido"
 CODIGO_PISO = "senales_insuficientes"
+CODIGO_CONTEXTO_CA6_NO_CONFIGURADO = "contexto_ca6_puertos_incompletos"
 
 BACKOFF_BASE_S = 60
 MAX_INTENTOS = 3
@@ -242,7 +244,9 @@ def decidir_tratamiento(error: Exception) -> str:
     (piso incumplido), 'reintentar_analisis' en cualquier otro crash/error.
     Nunca convierte un fallo en válido.
     """
-    if getattr(error, "codigo", None) in {CODIGO_BLOQUEANTE, CODIGO_PISO}:
+    if getattr(error, "codigo", None) in {
+        CODIGO_BLOQUEANTE, CODIGO_PISO, CODIGO_CONTEXTO_CA6_NO_CONFIGURADO,
+    }:
         return "marcar_analisis_incompleto"
     return decidir_accion(error)
 
@@ -458,6 +462,24 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
     intento = int(trabajo.get("intento", 0))
     try:
         perfil = deps["perfil_por_id"](trabajo["perfil_ejecucion_id"])
+        requiere_contexto_ca6 = perfil_requiere_contexto_ca6(perfil)
+        if requiere_contexto_ca6:
+            faltantes = [
+                nombre
+                for nombre in (
+                    "preparar_contexto_ca6",
+                    "coordinar_contexto",
+                    "confirmar_contexto_ca6",
+                )
+                if not callable(deps.get(nombre))
+            ]
+            if faltantes:
+                raise ResultadoRechazado(
+                    CODIGO_CONTEXTO_CA6_NO_CONFIGURADO,
+                    "puertos CA6 no configurados: " + ", ".join(faltantes),
+                    analisis_id,
+                    trabajo.get("reporte_id"),
+                )
         for evidencia_id in trabajo.get("evidencia_ids", []) or []:
             deps["registrar_acceso"](evidencia_id, "analisis")
         originales = deps["descargar_origen"](trabajo.get("evidencia_ids", []) or [])
@@ -635,6 +657,48 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
                     redacciones_por_id[evidencia_id] = redaccion
                 except Exception as exc:  # noqa: BLE001
                     fallos_redaccion.append((evidencia_id, exc))
+
+        # CA6 es una precondición común a la corrida, no a cada evidencia.
+        # Debe quedar adquirido, validado y confirmado antes de cualquier rama
+        # que pueda ejecutar PixelGuard, incluida la persistencia parcial.
+        contexto_reporte: dict[str, Any] | None = None
+        if requiere_contexto_ca6:
+            preparar_contexto = deps["preparar_contexto_ca6"]
+            datos_contexto = preparar_contexto(analisis_id)
+            contexto_reporte = deps["coordinar_contexto"](datos_contexto)
+            if not isinstance(contexto_reporte, dict):
+                raise ResultadoRechazado(
+                    CODIGO_RESULTADO_INVALIDO,
+                    "contexto_ca6_forma_invalida",
+                    analisis_id,
+                    trabajo.get("reporte_id"),
+                )
+            try:
+                from ..contexto import validar_contexto
+                validar_contexto(contexto_reporte)
+            except Exception as exc:  # noqa: BLE001 - safe public code below
+                raise ResultadoRechazado(
+                    CODIGO_RESULTADO_INVALIDO,
+                    "contexto_ca6_contrato_invalido",
+                    analisis_id,
+                    trabajo.get("reporte_id"),
+                ) from exc
+            confirmacion = deps["confirmar_contexto_ca6"](
+                analisis_id, contexto_reporte
+            )
+            if not isinstance(confirmacion, dict) or (
+                confirmacion.get("estado")
+                not in {"insertado", "actualizado", "conservado"}
+                or confirmacion.get("reporte_id") is None
+            ):
+                raise ResultadoRechazado(
+                    CODIGO_RESULTADO_INVALIDO,
+                    "contexto_ca6_confirmacion_invalida",
+                    analisis_id,
+                    trabajo.get("reporte_id"),
+                )
+            deps.get("latir", lambda _aid: None)(analisis_id)
+
         if fallos_redaccion:
             tratamientos = []
             for evidencia_id, exc in fallos_redaccion:
@@ -703,21 +767,30 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
                     ]
                 else:
                     vecinos_validos = deps["buscar_vecinos"](validas_ids)
+                if contexto_reporte is not None:
+                    if contextos_validos is None:
+                        contextos_validos = {}
+                    for evidencia_id in validas_ids:
+                        contextos_validos.setdefault(evidencia_id, {})[
+                            "contexto"
+                        ] = contexto_reporte
                 productores_parciales = None
                 fabrica = deps.get("productores_por_etapa")
                 if ca4_activo and fabrica is not None:
                     productores_parciales = (
                         fabrica(perfil) if callable(fabrica) else fabrica
                     )
+                kwargs_parcial: dict[str, Any] = {}
+                if contextos_validos is not None:
+                    kwargs_parcial["contextos_por_evidencia"] = contextos_validos
+                    kwargs_parcial["intento"] = intento + 1
+                if productores_parciales is not None:
+                    kwargs_parcial["productores"] = productores_parciales
                 parcial = deps["llamar_pixelguard"](
                     [originales_por_id[eid] for eid in validas_ids],
                     vecinos_validos, perfil, mediciones_validas,
                     origen_corrida if "inspeccionar_integridad" in deps else "simulado",
-                    **({
-                        "productores": productores_parciales,
-                        "contextos_por_evidencia": contextos_validos,
-                        "intento": intento + 1,
-                    } if productores_parciales and contextos_validos is not None else {}),
+                    **kwargs_parcial,
                 )
                 if isinstance(parcial, dict):
                     parcial["artefactos"] = [
@@ -842,6 +915,8 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
                 contexto["resultados_previos"] = list(resultados_previos.get(eid, []))
                 if eid in contextos_ca5:
                     contexto["near_duplicates"] = contextos_ca5[eid]
+                if contexto_reporte is not None:
+                    contexto["contexto"] = contexto_reporte
                 contextos_por_evidencia[eid] = contexto
                 continue
             vecinos_contexto: Any = vecinos
@@ -867,6 +942,8 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
                 if isinstance(resultados_previos.get(eid), dict)
                 else list(resultados_previos.get(eid, [])),
             }
+            if contexto_reporte is not None:
+                contextos_por_evidencia[eid]["contexto"] = contexto_reporte
             if eid in contextos_ca5:
                 contextos_por_evidencia[eid]["near_duplicates"] = contextos_ca5[eid]
 
@@ -927,7 +1004,11 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
         persistir_deterministas = deps.get("persistir_senales_deterministicas")
         if persistir_deterministas is not None and resumenes_deterministicos:
             persistir_deterministas(resumenes_deterministicos)
-        deps["persistir"](resultado, trabajo, perfil)
+        persistir = deps["persistir"]
+        if contexto_reporte is not None:
+            persistir(resultado, trabajo, perfil, contexto_reporte)
+        else:
+            persistir(resultado, trabajo, perfil)
         deps["completar"](analisis_id)
         return DecisionCierre("completar", "ok", "corrida completada")
     except Exception as exc:  # noqa: BLE001 — el tratamiento operativo decide

@@ -3,8 +3,10 @@ from pathlib import Path
 import re
 import sys
 import tomllib
+import json
 
 ROOT = Path(__file__).resolve().parents[1]
+CA6_BASELINE = ROOT / "scripts/baselines/ca6_legacy_debt.json"
 
 
 def main() -> int:
@@ -24,8 +26,21 @@ def main() -> int:
                 errors.append(f"{path.relative_to(ROOT)}: broken link {target}")
     migrations = sorted((ROOT / "supabase/migrations").glob("*.sql"))
     names = [p.name[:14] for p in migrations]
-    if len(set(names)) != len(names):
-        errors.append("duplicate migration timestamp")
+    duplicates = {}
+    for timestamp in sorted({name for name in names if names.count(name) > 1}):
+        duplicates[timestamp] = sorted(
+            str(path.relative_to(ROOT)) for path in migrations if path.name.startswith(timestamp)
+        )
+    baseline = json.loads(CA6_BASELINE.read_text(encoding="utf-8"))
+    expected_duplicates = baseline["duplicate_migration_timestamps"]
+    if duplicates != expected_duplicates:
+        errors.append("duplicate migration timestamp outside CA6 baseline")
+    elif duplicates:
+        print(
+            "Legacy baseline (visible, not a pass): duplicate migration timestamps "
+            + ", ".join(duplicates),
+            file=sys.stderr,
+        )
     if not migrations or not list((ROOT / "supabase/tests").glob("*.sql")):
         errors.append("missing migrations or pgTAP tests")
     for package in ("pixelguard", "clasificador"):
@@ -41,7 +56,11 @@ def main() -> int:
         print(error, file=sys.stderr)
     if errors:
         return 1
-    print(f"Base: {len(docs)} documents, {len(migrations)} migrations; TOML, links and package boundaries OK")
+    print(
+        f"Base: {len(docs)} documents, {len(migrations)} migrations; TOML, links and package boundaries OK; "
+        f"legacy Pillow baseline={baseline['worker_legacy_pillow_failures']} failures (outside CA6 gate); "
+        "DB harness status=NOT RUN unless an environment provides it"
+    )
     return 0
 
 

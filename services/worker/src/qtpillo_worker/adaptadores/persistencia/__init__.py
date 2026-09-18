@@ -126,10 +126,10 @@ class MemoriaRepositorio:
         for etapa in etapas:
             self.tablas["analisis_etapas"].append({"analisis_id": analisis_id, **etapa})
 
-    def escribir_contexto(self, analisis_id: str, origen_dato: str) -> None:
+    def escribir_contexto(self, analisis_id: str, origen_dato: str, contexto: dict[str, Any] | None = None) -> None:
         self._fase("contexto")
         self.tablas["contexto"].append(
-            {"analisis_id": analisis_id, "origen_dato": origen_dato}
+            {"analisis_id": analisis_id, "origen_dato": origen_dato, "contexto": contexto}
         )
 
     def escribir_derivadas(self, analisis_id: str, artefactos: list[dict]) -> None:
@@ -199,7 +199,7 @@ class MemoriaRepositorio:
         return fila
 
     def persistir_resultado(
-        self, resultado: dict[str, Any], trabajo: dict[str, Any], perfil: Any
+        self, resultado: dict[str, Any], trabajo: dict[str, Any], perfil: Any, contexto: dict[str, Any] | None = None
     ) -> dict[str, Any]:
         """Escritura ordenada y validante de un resultado ya validado.
 
@@ -207,11 +207,22 @@ class MemoriaRepositorio:
         nunca alcanza persistencia aunque se invoque este método directo.
         """
         validar_previo_a_escribir(resultado)
+        contexto = contexto if contexto is not None else trabajo.get("contexto")
+        from ...contexto import perfil_requiere_contexto_ca6
+        requiere_contexto = perfil_requiere_contexto_ca6(perfil)
+        if contexto is None and requiere_contexto:
+            raise ValueError("contexto_ca6_ausente")
+        if contexto is not None:
+            from ...contexto import validar_contexto
+            validar_contexto(contexto)
         analisis_id = trabajo["analisis_id"]
         reporte_id = trabajo["reporte_id"]
         perfil_id = trabajo["perfil_ejecucion_id"]
         self.escribir_etapas(analisis_id, resultado.get("etapas", []) or [])
-        self.escribir_contexto(analisis_id, resultado.get("origen_dato", "simulado"))
+        if contexto is None:
+            self.escribir_contexto(analisis_id, resultado.get("origen_dato", "simulado"))
+        else:
+            self.escribir_contexto(analisis_id, contexto.get("origen_dato", resultado.get("origen_dato", "simulado")), contexto)
         self.escribir_derivadas(analisis_id, resultado.get("artefactos", []) or [])
         self.escribir_embeddings(analisis_id, resultado.get("embeddings", []) or [])
         self.escribir_senales(analisis_id, resultado.get("evidencias", []) or [])

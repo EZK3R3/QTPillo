@@ -29,3 +29,6 @@ dev = [
     "jsonschema>=4.26,<5",
     "pytest>=8,<10",
 ]
+
+[tool.pytest.ini_options]
+markers = ["integracion: smoke live opt-in; nunca es un gate CI"]

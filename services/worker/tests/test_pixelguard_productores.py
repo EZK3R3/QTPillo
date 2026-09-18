@@ -2,6 +2,8 @@
 
 from types import SimpleNamespace
 
+import pytest
+
 from qtpillo_worker.composicion import (
     componer_dependencias,
     construir_productores_configurados,
@@ -98,6 +100,22 @@ def test_composicion_inyecta_preparacion_y_fabrica_ca4():
         ("fijar", "e2", "0000000000000001"),
         ("buscar", "e2", 3650, 1000),
     ]
+
+
+def test_composicion_productiva_no_autodescubre_puertos_ca6():
+    almacen, repositorio = _componentes()
+    with pytest.raises(ValueError, match="puertos_ca6_no_inyectados"):
+        componer_dependencias(
+            tomar_analisis=lambda: None,
+            perfil_por_id=lambda _id: None,
+            almacen=almacen,
+            repositorio=repositorio,
+            llamar_pixelguard=lambda *_args: None,
+            completar=lambda _id: None,
+            reintentar=lambda *_args: None,
+            marcar_incompleto=lambda *_args: None,
+            configuracion_worker=SimpleNamespace(entorno="produccion"),
+        )
 
 
 def test_composicion_productiva_propaga_directorio_dinov2(monkeypatch):

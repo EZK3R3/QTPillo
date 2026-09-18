@@ -23,10 +23,17 @@ SQL_TEST = ROOT / "supabase/tests/18_contratos_canonicos.sql"
 FORWARD_PIPELINE_MIGRATION = (
     ROOT / "supabase/migrations/20260914000200_34_pixelguard_senales_deterministicas.sql"
 )
+FORWARD_PIPELINE_SNAPSHOT = Path(__file__).parent / "congelados/lote34/pipeline.v1.json"
 # constraint -> schema file migration 26 was generated with. The constraint is replaced by a
 # later migration, so test 18 omits it and that migration's test covers the current schema.
 CONGELADOS = {
     "evidencias_detecciones_esquema": Path(__file__).parent / "congelados/lote26/detecciones.v1.json",
+    "scores_card_esquema": Path(__file__).parent / "congelados/lote26/score_card.v3.json",
+    "config_pipeline_esquema": Path(__file__).parent / "congelados/lote26/pipeline.v1.json",
+    "senales_detalle_esquema": Path(__file__).parent / "congelados/lote26/senal_detalle.v1.json",
+}
+CONGELADOS_FORWARD = {
+    "pipeline.v1": Path(__file__).parent / "congelados/lote34/pipeline.v1.json",
 }
 # table, column, constraint, schema, fragment, guard, replace existing
 MAPPINGS = [
@@ -143,8 +150,34 @@ def expand(value, document):
 def mapped_schema(mapping, *, historical=False, congelado=False, congelados=None):
     """Return the current or historical schema for a mapped constraint."""
     congelados = CONGELADOS if congelados is None else congelados
-    if congelado and mapping[2] in congelados:
-        path = congelados[mapping[2]]
+    # The migration-26 SQL literal is the authoritative historical snapshot for
+    # constraints that were replaced later. The JSON files are kept as named,
+    # independently linted snapshots as well; reading the literal here avoids
+    # silently replacing a large nested historical contract with its shortened
+    # documentation copy.
+    if historical and mapping[2] in {"scores_card_esquema", "config_pipeline_esquema", "senales_detalle_esquema"}:
+        marker = f"{mapping[2]} check"
+        line = next(line for line in MIGRATION.read_text(encoding="utf-8").splitlines() if marker in line)
+        start = line.index("json_matches_schema('") + len("json_matches_schema('")
+        end = line.index("'::json", start)
+        document = json.loads(line[start:end].replace("''", "'"))
+        return expand(pointer(document, mapping[4]), document)
+    if historical and mapping[3] == "score_card.v3":
+        document = json.loads((SCHEMAS / "score_card.v3.json").read_text(encoding="utf-8"))
+        if mapping[2] in {"scores_omitidas_esquema", "scores_ev_omitidas_esquema"}:
+            def remove_ca6_motivo(value):
+                if isinstance(value, dict):
+                    if isinstance(value.get("enum"), list):
+                        value["enum"] = [item for item in value["enum"] if item != "observacion_visual_ausente"]
+                    for child in value.values():
+                        remove_ca6_motivo(child)
+                elif isinstance(value, list):
+                    for child in value:
+                        remove_ca6_motivo(child)
+            remove_ca6_motivo(document)
+        return expand(pointer(document, mapping[4]), document)
+    if congelado and (mapping[2] in congelados or (mapping[3] == "score_card.v3" and "scores_card_esquema" in congelados)):
+        path = congelados.get(mapping[2]) or congelados["scores_card_esquema"]
     else:
         path = SCHEMAS / (mapping[3] + ".json")
     document = json.loads(path.read_text(encoding="utf-8"))
@@ -178,7 +211,7 @@ def render_test():
         table, _, constraint, _, _, _, _ = mapping
         if constraint in CONGELADOS:
             continue
-        literal = sql_literal(mapped_schema(mapping))
+        literal = sql_literal(mapped_schema(mapping, historical=True, congelado=True))
         aserciones.append(f"select is((select replace((regexp_match(pg_get_expr(conbin, conrelid), $re$json_matches_schema\\('((?:[^']|'')*)'::json$re$))[1], $q$''$q$, $q$'$q$)::jsonb from pg_constraint where conrelid='{table}'::regclass and conname='{constraint}'), ({literal})::jsonb, '{constraint}: exact canonical schema');")
         aserciones.append(f"select case when current_setting('qtpillo.harness', true) = 'true' then skip('pg_jsonschema no disponible en arnes; validacion Python separada', 1) else ok(not extensions.json_matches_schema({literal}, 'null'::json), '{constraint}: rejects JSON null') end;")
     return pgtap(18, "contratos JSON canonicos del modelo", "Cubre los CHECK json_matches_schema (packages/contracts/README.md)",
@@ -189,10 +222,23 @@ def render_test():
 
 
 def sync_forward_pipeline_constraint(*, write=False):
-    """Keep migration 34 aligned with the current expanded pipeline schema."""
-    mapping = next(m for m in MAPPINGS if m[2] == "config_pipeline_esquema")
-    literal = sql_literal(mapped_schema(mapping))
+    """Keep migration 34 aligned with its frozen, expanded historical schema.
+
+    The current pipeline schema is deliberately *not* used here: migration 34
+    predates the later forward additions.  The frozen snapshot is therefore the
+    actual input for this comparison, not merely a schema that happens to be
+    valid.
+    """
     content = FORWARD_PIPELINE_MIGRATION.read_text(encoding="utf-8")
+    start_marker = "config_pipeline_esquema check (\n  clave <> 'pipeline' or extensions.json_matches_schema(\n    '"
+    start = content.index(start_marker) + len(start_marker)
+    end = content.index("'::json,\n    valor::json", start)
+    actual = json.loads(content[start:end].replace("''", "'"))
+    snapshot = json.loads(FORWARD_PIPELINE_SNAPSHOT.read_text(encoding="utf-8"))
+    expected = expand(snapshot, snapshot)
+    if not write:
+        assert actual == expected, "Migration 34 pipeline contract drift from lote34 snapshot"
+    literal = "'" + json.dumps(expected, ensure_ascii=False, separators=(",", ":")).replace("'", "''") + "'::json"
     pattern = re.compile(
         r"(config_pipeline_esquema check \(\n"
         r"  clave <> 'pipeline' or extensions\.json_matches_schema\(\n"
@@ -203,8 +249,6 @@ def sync_forward_pipeline_constraint(*, write=False):
     assert count == 1, "Migration 34 pipeline constraint not found"
     if write:
         FORWARD_PIPELINE_MIGRATION.write_text(updated, encoding="utf-8", newline="\n")
-    else:
-        assert updated == content, "Migration 34 pipeline contract drift"
 
 
 def main():
@@ -254,6 +298,14 @@ def main():
         document = json.loads(path.read_text(encoding="utf-8"))
         Draft202012Validator.check_schema(expand(document, document))
         assert any(m[2] == constraint for m in MAPPINGS), constraint
+    for path in CONGELADOS_FORWARD.values():
+        document = json.loads(path.read_text(encoding="utf-8"))
+        Draft202012Validator.check_schema(expand(document, document))
+    # CA6 has its own canonical schema/SQL/pgTAP gate.  Calling it here keeps
+    # the general checker from accepting a green contract run with a drifting
+    # migration 59 or a merely structural test 40.
+    from contexto_geotemporal_contracts import check as check_contexto_geotemporal
+    check_contexto_geotemporal()
     # Lint every constraint of every generator, whether or not its migration exists yet.
     generadores = MAPPINGS + NEUROCNT_MAPPINGS + backoffice_contracts.MAPPINGS + pg_jsonschema_contracts.MAPPINGS
     lint = {m[2]: incompatibilidades_pg_jsonschema(mapped_schema(m)) for m in generadores}

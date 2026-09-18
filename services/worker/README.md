@@ -1,6 +1,6 @@
 # services/worker — el proceso que ejecuta y persiste el análisis
 
-**Estado**: worker PixelGuard productivo con configuración validada, RPCs, Storage auditado, runtime recuperable y tests deterministas. Gestor `uv`.
+**Estado**: worker PixelGuard productivo con contexto geotemporal CA6, configuración validada, RPCs, Storage auditado, runtime recuperable y tests deterministas. Gestor `uv`.
 
 ## Propósito
 
@@ -54,6 +54,18 @@ cambiar estados directamente desde Python.
 3. Aplicar en orden las migraciones 51/52, los fixes forward 53/54/55 y las
    guards de activación 56/57; comprobar readiness antes de activar jobs.
 
+### Contexto geotemporal CA6
+
+La etapa `contexto` prepara una sola vez por reporte el instante `capturado_en`,
+hora local/calendario y posición solar local con Astral 3.2. Open-Meteo histórico
+y Overpass actual son fuentes independientes best-effort; en desarrollo se usan
+fixtures explícitas y en producción no existe fallback simulado. La procedencia
+se limita a `contexto_reporte.v1`, con radio Overpass de 75 m, body máximo de
+1 MiB, dos intentos como máximo y cachés en memoria. Nominatim, Mapillary, OSM
+histórico y reprocesamiento poscierre no participan. `hora_vs_sol`,
+`clima_coherente` y `osm_coherente` permanecen omitidas hasta el CA futuro de
+observaciones visuales.
+
 CA5 no hace backfill: solo genera y compara originales creados después de la
 activación del modelo y del perfil. Para revertir, detener el worker y publicar
 un perfil forward basado en v4; no se ejecutan down migrations destructivas.
@@ -97,7 +109,9 @@ Conexión Postgres directa como `qtpillo_worker` (sin `BYPASSRLS`; políticas ex
 
 ## Marca de procedencia del dato
 
-`analisis.origen_dato` y `contexto_reporte.origen_dato` nacen `simulado`. El worker los pone en `real` **solo** cuando todos los modelos y fuentes externas respondieron de verdad. Las vistas de métricas solo cuentan corridas reales.
+`analisis.origen_dato` y `contexto_reporte.origen_dato` son hechos independientes.
+Una fixture marca el contexto como `simulado`; una fuente no disponible no fabrica
+un valor neutral. Las vistas de métricas solo cuentan corridas reales.
 
 ## Fronteras excluidas
 

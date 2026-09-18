@@ -72,7 +72,24 @@
           }
         }
       }
+    },
+    "contexto_geotemporal": {
+      "type": "object", "additionalProperties": false,
+      "required": ["version", "pipeline_version", "precision_gps_max_m", "captura_futuro_tolerancia_s", "calendario_anios_confiables", "presupuesto_global_ms", "reintento_espera_ms", "solar", "open_meteo", "overpass", "destinos_permitidos"],
+      "properties": {
+        "version": {"const": 1}, "pipeline_version": {"const": "contexto-geotemporal.v1"},
+        "precision_gps_max_m": {"const": 100}, "captura_futuro_tolerancia_s": {"const": 300},
+        "calendario_anios_confiables": {"type":"array","items":{"type":"integer"},"minItems":1},
+        "presupuesto_global_ms": {"type":"object","additionalProperties":false,"required":["desarrollo","produccion"],"properties":{"desarrollo":{"const":7000},"produccion":{"const":7000}}},
+        "reintento_espera_ms": {"const":250},
+        "solar": {"type":"object","additionalProperties":false,"required":["dia_min","crepusculo_min"],"properties":{"dia_min":{"const":0},"crepusculo_min":{"const":-6}}},
+        "open_meteo": {"$ref":"#/$defs/proveedor"}, "overpass": {"$ref":"#/$defs/proveedor"},
+        "destinos_permitidos": {"type":"object","additionalProperties":false,"required":["open_meteo","overpass"],"properties":{"open_meteo":{"type":"array","items":{"type":"string","format":"uri"}},"overpass":{"type":"array","items":{"type":"string","format":"uri"}}}}
+      }
     }
+  },
+  "$defs": {
+    "proveedor": {"type":"object","additionalProperties":false,"required":["timeout_ms","cache_ttl_s","cache_max_entries","concurrencia_max","intervalo_minimo_ms"],"properties":{"timeout_ms":{"type":"object","additionalProperties":false,"required":["desarrollo","produccion"],"properties":{"desarrollo":{"type":"integer","exclusiveMinimum":0},"produccion":{"type":"integer","exclusiveMinimum":0}}},"cache_ttl_s":{"type":"integer","exclusiveMinimum":0},"cache_max_entries":{"const":512},"concurrencia_max":{"type":"integer","exclusiveMinimum":0},"intervalo_minimo_ms":{"type":"integer","minimum":0}}}
   },
   "allOf": [
     {

@@ -1,0 +1,15 @@
+{
+  "value": {
+    "version": "contexto_reporte.v1",
+  "direccion_aproximada": "Calle 1 # 2-3",
+  "mapillary": {"token": "secret"},
+  "fuentes": [{"nombre":"solar","proveedor":"astral","estado":"real","causa":"ok","intentos":1}],
+  "origen_dato": "real",
+  "calculado_en": "no-es-fecha",
+  "pipeline_version": "contexto-geotemporal.v1",
+  "instante_objetivo": null,
+  "timezone": null,
+  "fuentes_disponibles": 1,
+    "fuentes_reales": 1
+  }
+}

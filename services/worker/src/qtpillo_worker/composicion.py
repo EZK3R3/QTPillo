@@ -48,6 +48,9 @@ def componer_dependencias(
     buscar_near_duplicates_ca5: Callable[..., Any] | None = None,
     generar_embeddings_ca5: Callable[..., Any] | None = None,
     configuracion_worker: Any | None = None,
+    preparar_contexto_ca6: Callable[..., Any] | None = None,
+    coordinar_contexto: Callable[..., Any] | None = None,
+    confirmar_contexto_ca6: Callable[..., Any] | None = None,
 ) -> dict[str, Callable[..., Any]]:
     """Inyecta paquetes puros + adaptadores para `procesar_corrida`.
 
@@ -102,4 +105,27 @@ def componer_dependencias(
             deps[nombre] = callable_
     if configuracion_worker is not None:
         deps["configuracion_worker"] = configuracion_worker
+        puertos_ca6 = (
+            preparar_contexto_ca6,
+            coordinar_contexto,
+            confirmar_contexto_ca6,
+        )
+        if any(puerto is not None for puerto in puertos_ca6) and not all(
+            callable(puerto) for puerto in puertos_ca6
+        ):
+            raise ValueError("puertos_ca6_incompletos")
+        if not all(callable(puerto) for puerto in puertos_ca6):
+            raise ValueError("puertos_ca6_no_inyectados")
+    if preparar_contexto_ca6 is not None:
+        if not callable(preparar_contexto_ca6):
+            raise ValueError("preparar_contexto_ca6_invalido")
+        deps["preparar_contexto_ca6"] = preparar_contexto_ca6
+    if coordinar_contexto is not None:
+        if not callable(coordinar_contexto):
+            raise ValueError("coordinar_contexto_invalido")
+        deps["coordinar_contexto"] = coordinar_contexto
+    if confirmar_contexto_ca6 is not None:
+        if not callable(confirmar_contexto_ca6):
+            raise ValueError("confirmar_contexto_ca6_invalido")
+        deps["confirmar_contexto_ca6"] = confirmar_contexto_ca6
     return deps

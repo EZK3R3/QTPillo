@@ -18,7 +18,11 @@ from .orquestacion.redaccion import coordinar_redaccion
 from .adaptadores.fuentes.integridad import inspeccionar_evidencias
 from .adaptadores.fuentes.exif import extraer_exif_saneado
 from .adaptadores.fuentes.c2pa import verificar_c2pa
+from .adaptadores.fuentes.open_meteo import OpenMeteoClient
+from .adaptadores.fuentes.overpass import OverpassClient
+from .adaptadores.fuentes.fixtures_contexto import cargar_fixtures_desarrollo
 from .adaptadores.inferencia.dinov2 import DinoV2Inferencia, validar_snapshot
+from .orquestacion.contexto import CoordinadorContexto
 
 
 def comprobar_dinov2_listo(config, adaptador) -> bool:
@@ -34,9 +38,19 @@ def main() -> None:
     config = cargar_configuracion()
     logging.basicConfig(level=getattr(logging, config.log_level, logging.INFO), format="%(levelname)s %(message)s")
     postgres = PostgresWorker(config.database_url)
-    repositorio = PostgresRepositorio(config.database_url, fijar_embedding_ca5=postgres.fijar_embedding_ca5)
+    repositorio = PostgresRepositorio(
+        config.database_url,
+        fijar_embedding_ca5=postgres.fijar_embedding_ca5,
+        fijar_contexto_ca6=postgres.fijar_contexto_ca6,
+    )
     storage = SupabaseStorage(config.supabase_url, config.service_role_key)
     dinov2 = DinoV2Inferencia(config.dinov2_modelo_dir) if config.dinov2_modelo_dir else None
+    entorno = config.entorno
+    # Provider wrappers own the process-wide LRU, semaphore and rate limiter.
+    # Coordinadores remain per corrida so transient report state is not shared.
+    open_meteo = OpenMeteoClient(config.open_meteo_base_url, entorno=entorno)
+    overpass = OverpassClient(config.overpass_url, entorno=entorno)
+    fixtures_contexto = cargar_fixtures_desarrollo() if entorno == "desarrollo" else None
 
     accesos = {}
 
@@ -70,6 +84,12 @@ def main() -> None:
 
     def corrida():
         registro_inferencia = {"dinov2_embeddings": dinov2} if dinov2 is not None else None
+        coordinador = CoordinadorContexto(
+            open_meteo=open_meteo,
+            overpass=overpass,
+            entorno=entorno,
+            fixtures=fixtures_contexto,
+        )
         deps = componer_dependencias(
             tomar_analisis=lambda: postgres.tomar_analisis(config.worker_id),
             perfil_por_id=postgres.perfil_por_id,
@@ -101,6 +121,9 @@ def main() -> None:
             buscar_near_duplicates_ca5=postgres.buscar_near_duplicates_ca5,
             generar_embeddings_ca5=dinov2,
             configuracion_worker=config,
+            preparar_contexto_ca6=postgres.preparar_contexto_ca6,
+            coordinar_contexto=coordinador.preparar,
+            confirmar_contexto_ca6=postgres.fijar_contexto_ca6,
         )
         deps.update({
             "extraer_exif_saneado": extraer_exif_saneado,

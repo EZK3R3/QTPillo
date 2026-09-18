@@ -64,6 +64,7 @@ MOTIVOS_OMISION = (
     "senal_inactiva",
     "recurso_no_accesible",
     "error_modelo",
+    "observacion_visual_ausente",
 )
 
 MOTIVOS_OMISION_ETAPA = (
@@ -90,6 +91,7 @@ MOTIVO_FALLO_SENAL: dict[str, str] = {
 
 INSUMOS_AUTORIZADOS = (
     "original", "metadatos", "vecinos", "resultados_previos", "near_duplicates",
+    "contexto",
 )
 MAX_INTENTOS_GLOBAL = 3
 

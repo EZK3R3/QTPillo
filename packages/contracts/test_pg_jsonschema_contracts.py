@@ -23,7 +23,11 @@ PAQUETE = Path(__file__).parent
 # sha256 of each frozen copy: the schema file its applied migration was generated with.
 CONGELADOS_SHA256 = {
     "congelados/lote26/detecciones.v1.json": "b5c1779cc30210d04caf6334d73d364c80654623543fdacdd88bb54273433cf8",
+    "congelados/lote26/pipeline.v1.json": "1318b77a49f9fa56a762a0a76174655b175bfbcf5d73d7c4987ab9e6a3d4b3fe",
+    "congelados/lote26/score_card.v3.json": "9ccbc205b082e92855a3a46ab9982836b486e847c52c68292561e12406fa6d86",
+    "congelados/lote26/senal_detalle.v1.json": "a4bedf7165e5a6fc22731e0b4ca09fae0dfd8c5250705bcfcaedc971b2954078",
     "congelados/lote29/neurocnt_hechos_visuales.v1.json": "6b868cf74f1897b041b879f2c315e34c4f14ec776009a9eeca7b3da447ed5d71",
+    "congelados/lote34/pipeline.v1.json": "db7f71222cb6c94183afbd33e5be17d316988a0d015231fe7e26a4a7dc0d7905",
     "congelados/lote44/detecciones.v1.json": "82a687ecacf59d4859745485d084e6e1a24471d2583fda611ad1cdfc0e56833d",
 }
 VALORES = [-0.5, 0, 0.25, 1, 1.5, "0.5", None, True, [0.5]]
@@ -59,7 +63,12 @@ def test_congelados_byte_a_byte():
     assert {str(p.relative_to(PAQUETE)).replace("\\", "/") for p in PAQUETE.glob("congelados/*/*.json")} == set(CONGELADOS_SHA256)
     for ruta, sha in CONGELADOS_SHA256.items():
         assert hashlib.sha256((PAQUETE / ruta).read_bytes()).hexdigest() == sha, ruta
-    assert check_contracts.CONGELADOS == {"evidencias_detecciones_esquema": PAQUETE / "congelados/lote26/detecciones.v1.json"}
+    assert check_contracts.CONGELADOS == {
+        "evidencias_detecciones_esquema": PAQUETE / "congelados/lote26/detecciones.v1.json",
+        "scores_card_esquema": PAQUETE / "congelados/lote26/score_card.v3.json",
+        "config_pipeline_esquema": PAQUETE / "congelados/lote26/pipeline.v1.json",
+        "senales_detalle_esquema": PAQUETE / "congelados/lote26/senal_detalle.v1.json",
+    }
     assert neurocnt_contracts.CONGELADOS == {"neurocnt_visual_salida_esquema": PAQUETE / "congelados/lote29/neurocnt_hechos_visuales.v1.json"}
     assert backoffice_contracts.CONGELADOS == {"evidencias_detecciones_esquema": PAQUETE / "congelados/lote44/detecciones.v1.json"}
 

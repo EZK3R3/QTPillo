@@ -5,6 +5,7 @@ description = "Worker productivo de QTPillo para ejecutar PixelGuard."
 requires-python = ">=3.13"
 dependencies = [
   "qtpillo-pixelguard",
+  "qtpillo-contratos",
   "torch==2.8.0",
   "transformers==5.17.0",
   "huggingface-hub==1.7.2",
@@ -12,6 +13,8 @@ dependencies = [
   "c2pa-python==0.37.10",
   "pydantic>=2.7",
   "jsonschema>=4.26,<5",
+  "astral==3.2",
+  "httpx==0.28.1",
   "psycopg[binary]>=3.2,<4",
 ]
 
@@ -23,6 +26,7 @@ package = true
 
 [tool.uv.sources]
 qtpillo-pixelguard = { workspace = true }
+qtpillo-contratos = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]
@@ -30,4 +34,4 @@ build-backend = "hatchling.build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["model: smoke test requiring the provisioned local DINOv2 snapshot"]
+markers = ["model: smoke test requiring the provisioned local DINOv2 snapshot", "integracion: smoke live CA6 opt-in"]

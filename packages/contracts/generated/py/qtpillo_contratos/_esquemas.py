@@ -1599,6 +1599,424 @@ _TEXTOS = {
   "title": "evaluacion_corrida.v1",
   "type": "object"
 }""",
+    'qtpillo_contratos.contexto_reporte_v1.ContextoReporteV1': r"""{
+  "$defs": {
+    "fuente": {
+      "additionalProperties": false,
+      "properties": {
+        "cache_edad_s": {
+          "minimum": 0,
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cache_usada": {
+          "type": "boolean"
+        },
+        "causa": {
+          "enum": [
+            "ok",
+            "precondicion_ubicacion",
+            "precondicion_instante",
+            "ciudad_no_disponible",
+            "fuera_cobertura",
+            "respuesta_vacia",
+            "fecha_no_soportada",
+            "ubicacion_no_soportada",
+            "timeout",
+            "conectividad",
+            "http_transitorio",
+            "http_invalido",
+            "salida_invalida",
+            "presupuesto_agotado",
+            "cache"
+          ]
+        },
+        "consultado_en": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dato_fuente_en": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "desfase_s": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "estado": {
+          "enum": [
+            "real",
+            "simulada",
+            "no_disponible",
+            "no_aplicable"
+          ]
+        },
+        "instante_objetivo": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "intentos": {
+          "maximum": 2,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "latencias_ms": {
+          "items": {
+            "minimum": 0,
+            "type": "number"
+          },
+          "maxItems": 2,
+          "type": "array"
+        },
+        "nombre": {
+          "enum": [
+            "solar",
+            "calendario",
+            "open_meteo",
+            "osm_overpass"
+          ]
+        },
+        "proveedor": {
+          "maxLength": 100,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "nombre",
+        "proveedor",
+        "estado",
+        "causa",
+        "instante_objetivo",
+        "consultado_en",
+        "dato_fuente_en",
+        "desfase_s",
+        "intentos",
+        "latencias_ms",
+        "cache_usada",
+        "cache_edad_s"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://qtpillo.quipux.com/schemas/contexto_reporte.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Contexto geotemporal minimizado, reproducible e idempotente de un reporte.",
+  "properties": {
+    "azimut_solar_deg": {
+      "exclusiveMaximum": 360,
+      "minimum": 0,
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "barrio": {
+      "maxLength": 100,
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "calculado_en": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "clima": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "cloud_cover": {
+              "maximum": 100,
+              "minimum": 0,
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "precipitation": {
+              "minimum": 0,
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "rain": {
+              "minimum": 0,
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "snowfall": {
+              "minimum": 0,
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "weather_code": {
+              "maximum": 99,
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "weather_code",
+            "cloud_cover",
+            "precipitation",
+            "rain",
+            "snowfall"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "comuna": {
+      "maxLength": 100,
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "direccion_aproximada": {
+      "maxLength": 120,
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "elevacion_solar_deg": {
+      "maximum": 90,
+      "minimum": -90,
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "es_dia_habil": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "es_festivo": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "fuentes": {
+      "items": {
+        "$ref": "#/$defs/fuente"
+      },
+      "maxItems": 4,
+      "minItems": 4,
+      "type": "array",
+      "uniqueItems": true,
+      "x-uniqueItemsBy": [
+        "nombre"
+      ]
+    },
+    "fuentes_disponibles": {
+      "maximum": 4,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "fuentes_reales": {
+      "maximum": 4,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "hora_local": {
+      "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "instante_objetivo": {
+      "format": "date-time",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "mapillary": {
+      "const": null
+    },
+    "origen_dato": {
+      "enum": [
+        "real",
+        "simulado"
+      ]
+    },
+    "osm_tags": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "busway": {
+              "maxLength": 60,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "cycleway": {
+              "maxLength": 60,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "cycleway:left": {
+              "maxLength": 60,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "cycleway:right": {
+              "maxLength": 60,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "highway": {
+              "maxLength": 60,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "lanes": {
+              "maxLength": 20,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "lit": {
+              "maxLength": 20,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "maxspeed": {
+              "maxLength": 20,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "maxLength": 120,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "oneway": {
+              "maxLength": 20,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "sidewalk": {
+              "maxLength": 60,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "surface": {
+              "maxLength": 60,
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "type": "object"
+        }
+      ]
+    },
+    "pipeline_version": {
+      "const": "contexto-geotemporal.v1"
+    },
+    "posicion_sol": {
+      "enum": [
+        "dia",
+        "crepusculo",
+        "noche",
+        null
+      ]
+    },
+    "timezone": {
+      "maxLength": 80,
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "version": {
+      "const": "contexto_reporte.v1"
+    }
+  },
+  "required": [
+    "version",
+    "direccion_aproximada",
+    "barrio",
+    "comuna",
+    "es_dia_habil",
+    "es_festivo",
+    "hora_local",
+    "posicion_sol",
+    "elevacion_solar_deg",
+    "azimut_solar_deg",
+    "clima",
+    "osm_tags",
+    "mapillary",
+    "fuentes",
+    "origen_dato",
+    "calculado_en",
+    "pipeline_version",
+    "instante_objetivo",
+    "timezone",
+    "fuentes_disponibles",
+    "fuentes_reales"
+  ],
+  "title": "contexto_reporte.v1",
+  "type": "object"
+}""",
 }
 
 ESQUEMAS: dict[str, dict] = {clave: json.loads(texto) for clave, texto in _TEXTOS.items()}

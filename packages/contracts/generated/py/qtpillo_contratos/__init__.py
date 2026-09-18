@@ -10,3 +10,4 @@ from .decision_registrada_v1 import DecisionRegistradaV1 as DecisionRegistradaV1
 from .verificacion_expediente_v1 import VerificacionExpedienteV1 as VerificacionExpedienteV1
 from .ingesta_reporte_v1 import IngestaReporteV1 as IngestaReporteV1
 from .evaluacion_corrida_v1 import EvaluacionCorridaV1 as EvaluacionCorridaV1
+from .contexto_reporte_v1 import ContextoReporteV1 as ContextoReporteV1

@@ -36,10 +36,12 @@ class PostgresRepositorio:
     """
 
     def __init__(self, database_url: str, *, connect: Callable[..., Any] | None = None,
-                 fijar_embedding_ca5: Callable[..., Any] | None = None):
+                 fijar_embedding_ca5: Callable[..., Any] | None = None,
+                 fijar_contexto_ca6: Callable[..., Any] | None = None):
         self.database_url = database_url
         self._connect = connect
         self._fijar_embedding_ca5 = fijar_embedding_ca5
+        self._fijar_contexto_ca6 = fijar_contexto_ca6
 
     def _factory(self) -> Callable[..., Any]:
         if self._connect is not None:
@@ -182,16 +184,28 @@ class PostgresRepositorio:
                 self._ejecutar(cur, "select 1", ())
         return "evidencias_deterministicas"
 
-    def escribir_contexto(self, analisis_id: str, origen_dato: str, **datos: Any) -> str:
+    def escribir_contexto(self, analisis_id: str, origen_dato: str, contexto: dict[str, Any] | None = None, **datos: Any) -> str:
+        if contexto is None:
+            with self._fase("contexto") as cur:
+                self._ejecutar(cur, """
+                    insert into public.contexto_reporte (reporte_id, origen_dato, fuentes,
+                                                         calculado_en, pipeline_version)
+                    select reporte_id, %s, %s::jsonb, now(), %s
+                      from public.analisis where id = %s
+                    on conflict (reporte_id) do nothing
+                """, (origen_dato, _json(datos.get("fuentes", [])), datos.get("pipeline_version"), analisis_id))
+            return "contexto"
+        payload = contexto or {"origen_dato": origen_dato, **datos}
+        if not payload:
+            raise ValueError("contexto_ca6_ausente")
+        if self._fijar_contexto_ca6 is not None:
+            confirmacion = self._fijar_contexto_ca6(analisis_id, payload)
+            _validar_confirmacion_contexto(confirmacion)
+            return "contexto"
         with self._fase("contexto") as cur:
-            self._ejecutar(cur, """
-                insert into public.contexto_reporte (reporte_id, origen_dato, fuentes,
-                                                     calculado_en, pipeline_version)
-                select reporte_id, %s, %s::jsonb, now(), %s
-                  from public.analisis where id = %s
-                on conflict (reporte_id) do nothing
-            """, (origen_dato, _json(datos.get("fuentes", [])),
-                   datos.get("pipeline_version"), analisis_id))
+            self._ejecutar(cur, "select public.fijar_contexto_ca6(%s,%s::jsonb)", (analisis_id, _json(payload)))
+            confirmacion = _fila_cursor(cur)
+        _validar_confirmacion_contexto(confirmacion)
         return "contexto"
 
     def escribir_derivadas(self, analisis_id: str, artefactos: list[dict[str, Any]]) -> str:
@@ -306,12 +320,24 @@ class PostgresRepositorio:
         return {"analisis_id": analisis_id, "reporte_id": reporte_id, "perfil_ejecucion_id": perfil_id,
                  "score": resultado["score"], "estado": "completado"}
 
-    def persistir_resultado(self, resultado: dict[str, Any], trabajo: dict[str, Any], perfil: Any) -> dict[str, Any]:
+    def persistir_resultado(self, resultado: dict[str, Any], trabajo: dict[str, Any], perfil: Any, contexto: dict[str, Any] | None = None) -> dict[str, Any]:
         """Persiste las siete fases, dejando completar al orquestador."""
         validar_previo_a_escribir(resultado)
+        if contexto is None:
+            contexto = trabajo.get("contexto")
+        from ...contexto import perfil_requiere_contexto_ca6
+        requiere_contexto = perfil_requiere_contexto_ca6(perfil)
+        if contexto is None and requiere_contexto:
+            raise ValueError("contexto_ca6_ausente")
+        if contexto is not None:
+            from ...contexto import validar_contexto
+            validar_contexto(contexto)
         aid = trabajo["analisis_id"]
         self.escribir_etapas(aid, resultado.get("etapas", []) or [])
-        self.escribir_contexto(aid, resultado.get("origen_dato", "simulado"))
+        if contexto is None:
+            self.escribir_contexto(aid, resultado.get("origen_dato", "simulado"))
+        else:
+            self.escribir_contexto(aid, contexto.get("origen_dato", resultado.get("origen_dato", "simulado")), contexto)
         self.escribir_derivadas(aid, resultado.get("artefactos", []) or [])
         self.escribir_embeddings(aid, resultado.get("embeddings", []) or [],
                                  trabajo.get("perfil_ejecucion_id"))
@@ -406,3 +432,25 @@ def _construir_score_card(resultado: dict[str, Any], perfil: Any) -> dict[str, A
     with open(schema_path, encoding="utf-8") as fh:
         jsonschema.validate(score_card, json.load(fh))
     return score_card
+
+
+def _fila_cursor(cur: Any) -> dict[str, Any] | None:
+    """Materializa el retorno de una RPC para validar su confirmación."""
+    fetchone = getattr(cur, "fetchone", None)
+    fila = fetchone() if callable(fetchone) else None
+    if fila is None:
+        return None
+    if hasattr(fila, "keys"):
+        return dict(fila)
+    descripcion = getattr(cur, "description", ()) or ()
+    nombres = [dato.name if hasattr(dato, "name") else dato[0] for dato in descripcion]
+    return dict(zip(nombres, fila))
+
+
+def _validar_confirmacion_contexto(confirmacion: Any) -> None:
+    if not isinstance(confirmacion, dict):
+        raise ValueError("contexto_ca6_confirmacion_invalida")
+    if confirmacion.get("estado") not in {"insertado", "actualizado", "conservado"}:
+        raise ValueError("contexto_ca6_confirmacion_invalida")
+    if confirmacion.get("reporte_id") is None:
+        raise ValueError("contexto_ca6_confirmacion_invalida")

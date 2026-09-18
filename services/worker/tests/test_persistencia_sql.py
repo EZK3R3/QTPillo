@@ -70,6 +70,29 @@ class TestRepositorioSQL(unittest.TestCase):
         )
         assert llamadas == [("e", "m", "perfil", "revision", vector)]
 
+    def test_confirmacion_ca6_invalida_bloquea_la_fase(self):
+        repo = PostgresRepositorio(
+            "postgres://test",
+            connect=lambda _url: ConexionFalsa(),
+            fijar_contexto_ca6=lambda *_args: None,
+        )
+        with self.assertRaisesRegex(ValueError, "contexto_ca6_confirmacion_invalida"):
+            repo.escribir_contexto(
+                "analisis", "real", {"pipeline_version": "contexto-geotemporal.v1"}
+            )
+
+    def test_confirmacion_ca6_valida_se_acepta(self):
+        repo = PostgresRepositorio(
+            "postgres://test",
+            fijar_contexto_ca6=lambda *_args: {"estado": "insertado", "reporte_id": "reporte"},
+        )
+        self.assertEqual(
+            repo.escribir_contexto(
+                "analisis", "real", {"pipeline_version": "contexto-geotemporal.v1"}
+            ),
+            "contexto",
+        )
+
     def test_parcial_escribe_solo_fases_por_evidencia_validas(self):
         trabajo = {"analisis_id": "analisis", "reporte_id": "reporte"}
         resultado = {

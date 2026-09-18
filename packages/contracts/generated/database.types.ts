@@ -7,11 +7,6 @@ export type Json =
   | Json[]
 
 export type Database = {
-  // Allows to automatically instantiate createClient with right options
-  // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
-  __InternalSupabase: {
-    PostgrestVersion: "14.5"
-  }
   antifraude: {
     Tables: {
       calibracion_senales: {
@@ -581,6 +576,19 @@ export type Database = {
       }
     }
     Functions: {
+      _ca5_modelo_perfil: {
+        Args: { p_modelo_id: string; p_perfil_id: string; p_revision: string }
+        Returns: boolean
+      }
+      _ca5_validar_contexto: {
+        Args: {
+          p_evidencia_id: string
+          p_modelo_id: string
+          p_perfil_id: string
+          p_revision: string
+        }
+        Returns: undefined
+      }
       banda_score: {
         Args: { p_score: number; p_umbral_alto: number; p_umbral_bajo: number }
         Returns: Database["public"]["Enums"]["decision_umbral"]
@@ -610,29 +618,20 @@ export type Database = {
           similitud: number
         }[]
       }
-      fijar_embedding_ca5: {
+      buscar_vecinos_estructurado: {
         Args: {
           p_evidencia_id: string
-          p_embedding: string
-          p_modelo_id: string
-          p_perfil_id: string
-          p_revision: string
+          p_limite: number
+          p_ventana_dias: number
         }
         Returns: {
-          estado: string
-          evidencia_id: string
-          modelo_id: string
-          revision_modelo: string
-        }[]
-      }
-      obtener_embedding_ca5: {
-        Args: { p_evidencia_id: string; p_modelo_id: string; p_perfil_id: string; p_revision: string }
-        Returns: {
           creado_en: string
-          embedding: string
+          distancia_hamming: number
           evidencia_id: string
-          modelo_id: string
-          revision_modelo: string
+          origen_evidencia_id: string
+          phash: unknown
+          reporte_id: string
+          sha256_servidor: string
         }[]
       }
       crear_borrador_perfil: {
@@ -646,6 +645,36 @@ export type Database = {
           p_regla_agregacion?: Json
         }
         Returns: string
+      }
+      fijar_embedding_ca5: {
+        Args: {
+          p_embedding: string
+          p_evidencia_id: string
+          p_modelo_id: string
+          p_perfil_id: string
+          p_revision: string
+        }
+        Returns: {
+          estado: string
+          evidencia_id: string
+          modelo_id: string
+          revision_modelo: string
+        }[]
+      }
+      obtener_embedding_ca5: {
+        Args: {
+          p_evidencia_id: string
+          p_modelo_id: string
+          p_perfil_id: string
+          p_revision: string
+        }
+        Returns: {
+          creado_en: string
+          embedding: string
+          evidencia_id: string
+          modelo_id: string
+          revision_modelo: string
+        }[]
       }
       perfil_por_id: {
         Args: { p_perfil_id: string }
@@ -675,7 +704,12 @@ export type Database = {
           umbrales: Json
         }[]
       }
+      politica_senal_perfil: {
+        Args: { p_clave: string; p_perfil_id: string }
+        Returns: Database["public"]["Enums"]["politica_senal"]
+      }
       publicar_perfil: { Args: { p_borrador_id: string }; Returns: string }
+      validar_activacion_ca5: { Args: never; Returns: undefined }
     }
     Enums: {
       [_ in never]: never
@@ -1406,58 +1440,76 @@ export type Database = {
       }
       contexto_reporte: {
         Row: {
+          azimut_solar_deg: number | null
           barrio: string | null
           calculado_en: string | null
           clima: Json | null
           comuna: string | null
+          contexto_version: string | null
           direccion_aproximada: string | null
           elevacion_solar_deg: number | null
           es_dia_habil: boolean | null
           es_festivo: boolean | null
           fuentes: Json
+          fuentes_disponibles: number | null
+          fuentes_reales: number | null
           hora_local: string | null
+          instante_objetivo: string | null
           mapillary: Json | null
           origen_dato: Database["public"]["Enums"]["origen_dato"]
           osm_tags: Json | null
           pipeline_version: string | null
           posicion_sol: string | null
           reporte_id: string
+          timezone: string | null
         }
         Insert: {
+          azimut_solar_deg?: number | null
           barrio?: string | null
           calculado_en?: string | null
           clima?: Json | null
           comuna?: string | null
+          contexto_version?: string | null
           direccion_aproximada?: string | null
           elevacion_solar_deg?: number | null
           es_dia_habil?: boolean | null
           es_festivo?: boolean | null
           fuentes?: Json
+          fuentes_disponibles?: number | null
+          fuentes_reales?: number | null
           hora_local?: string | null
+          instante_objetivo?: string | null
           mapillary?: Json | null
           origen_dato?: Database["public"]["Enums"]["origen_dato"]
           osm_tags?: Json | null
           pipeline_version?: string | null
           posicion_sol?: string | null
           reporte_id: string
+          timezone?: string | null
         }
         Update: {
+          azimut_solar_deg?: number | null
           barrio?: string | null
           calculado_en?: string | null
           clima?: Json | null
           comuna?: string | null
+          contexto_version?: string | null
           direccion_aproximada?: string | null
           elevacion_solar_deg?: number | null
           es_dia_habil?: boolean | null
           es_festivo?: boolean | null
           fuentes?: Json
+          fuentes_disponibles?: number | null
+          fuentes_reales?: number | null
           hora_local?: string | null
+          instante_objetivo?: string | null
           mapillary?: Json | null
           origen_dato?: Database["public"]["Enums"]["origen_dato"]
           osm_tags?: Json | null
           pipeline_version?: string | null
           posicion_sol?: string | null
           reporte_id?: string
+          timezone?: string | null
         }
         Relationships: [
           {
@@ -3103,6 +3155,7 @@ export type Database = {
           capturado_en: string | null
           ciudad_id: string | null
           clasificacion_vigente_id: string | null
+          cliente_integracion_id: string | null
           cliente_version: string | null
           consentimiento_en: string
           consentimiento_hash: string
@@ -3137,6 +3190,7 @@ export type Database = {
           capturado_en?: string | null
           ciudad_id?: string | null
           clasificacion_vigente_id?: string | null
+          cliente_integracion_id?: string | null
           cliente_version?: string | null
           consentimiento_en?: string
           consentimiento_hash: string
@@ -3171,6 +3225,7 @@ export type Database = {
           capturado_en?: string | null
           ciudad_id?: string | null
           clasificacion_vigente_id?: string | null
+          cliente_integracion_id?: string | null
           cliente_version?: string | null
           consentimiento_en?: string
           consentimiento_hash?: string
@@ -3225,6 +3280,13 @@ export type Database = {
             columns: ["clasificacion_vigente_id"]
             isOneToOne: false
             referencedRelation: "clasificaciones"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "reportes_cliente_integracion_id_fkey"
+            columns: ["cliente_integracion_id"]
+            isOneToOne: false
+            referencedRelation: "clientes_integracion"
             referencedColumns: ["id"]
           },
           {
@@ -3597,6 +3659,16 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      contexto_completitud_derivada: {
+        Args: { p_disponibles: Json; p_fuentes: Json; p_reales: Json }
+        Returns: boolean
+      }
+      contexto_estados_coherentes: {
+        Args: { p_payload: Json }
+        Returns: boolean
+      }
+      contexto_fuentes_unicas: { Args: { p_fuentes: Json }; Returns: boolean }
+      contexto_reporte_v1_schema: { Args: never; Returns: Json }
       crear_cliente_integracion: {
         Args: { p_expira_en?: string; p_nombre: string; p_scopes: string[] }
         Returns: {
@@ -3705,6 +3777,19 @@ export type Database = {
           valor: number
         }[]
       }
+      fijar_contexto_ca6: {
+        Args: { p_analisis_id: string; p_payload: Json }
+        Returns: {
+          estado: string
+          fuentes_disponibles: number
+          fuentes_reales: number
+          reporte_id: string
+        }[]
+      }
+      fijar_phash: {
+        Args: { p_evidencia_id: string; p_phash: string }
+        Returns: unknown
+      }
       finalizar_neurocnt: {
         Args: {
           p_ejecucion_id: string
@@ -3785,6 +3870,22 @@ export type Database = {
         Returns: boolean
       }
       ping_actividad: { Args: never; Returns: undefined }
+      preparar_contexto_ca6: {
+        Args: { p_analisis_id: string }
+        Returns: {
+          analisis_id: string
+          calendario: Json
+          capturado_en: string
+          ciudad_id: string
+          contexto_previo: Json
+          latitud: number
+          longitud: number
+          precision_gps_m: number
+          recibido_en: string
+          reporte_id: string
+          timezone: string
+        }[]
+      }
       publicar_configuracion: {
         Args: { p_clave: string; p_descripcion?: string; p_valor: Json }
         Returns: string
@@ -4439,3 +4540,4 @@ export const Constants = {
     },
   },
 } as const
+

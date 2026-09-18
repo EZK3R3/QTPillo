@@ -101,7 +101,7 @@
                "procedencia", "hash_cliente", "calidad", "captura"]
     },
     "motivo_omision": {
-      "enum": ["sin_sospecha_previa", "fuente_externa_no_disponible", "dato_ausente", "no_aplica",
+      "enum": ["sin_sospecha_previa", "fuente_externa_no_disponible", "dato_ausente", "no_aplica", "observacion_visual_ausente",
                "desactivada_por_configuracion", "senal_inactiva", "recurso_no_accesible", "error_modelo"]
     },
     "senal": {
