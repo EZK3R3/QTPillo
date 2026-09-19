@@ -45,12 +45,26 @@ MAPA_MAX_LADO_PX = 1024
 CORTE_LOCALIZACION = 0.5
 CATEGORIAS_FORENSES = ("splicing", "copy_move")
 
+# Margen que el productor debe dejar al resto del Worker y presupuesto mínimo
+# por debajo del cual no se inventa una corrida acotada: CAT se desactiva.
+MARGEN_WORKER_MS = 90000
+PRESUPUESTO_MINIMO_MS = 1000
+
+# Runtime congelado aprobado: el padre exige que la atestación local lo declare
+# exactamente así antes de inferir (Python 3.6.x, torch 1.1.0, torchvision
+# 0.3.0, CPU-only). No se autoriza rama flotante ni versión distinta.
+FREEZE_PYTHON = "3.6."
+FREEZE_TORCH = "1.1.0"
+FREEZE_TORCHVISION = "0.3.0"
+
 # Códigos cerrados y seguros: nunca se colapsan entre sí ni se ocultan como
 # resultado favorable.
 CODS = {
     "desactivada": "desactivada_por_configuracion",
     "revision_no_autorizada": "revision_no_autorizada",
     "dependencia_incompatible": "dependencia_incompatible",
+    "runtime_no_verificado": "runtime_no_verificado",
+    "presupuesto_incompatible": "presupuesto_incompatible",
     "original_ausente": "original_ausente",
     "formato_no_soportado": "formato_no_soportado_catnet",
     "timeout": "timeout",
@@ -85,10 +99,76 @@ class ConfiguracionCATNet:
     timeout_ms: int = TIMEOUT_MS_POR_EVIDENCIA
     timeout_ms_corrida: int = TIMEOUT_MS_CORRIDA
     num_threads: int = 4
+    # Causa estable cuando el presupuesto no puede respetar el margen del Worker.
+    # No vacío = productor desactivado: nunca se corre con un timeout por encima
+    # del margen ni se degrada silenciosamente a un valor fabricado.
+    motivo_presupuesto: str = ""
 
     @property
     def activa(self) -> bool:
-        return bool(self.runtime_dir and self.source_dir and self.pesos and self.manifiesto)
+        return bool(
+            self.runtime_dir and self.source_dir and self.pesos and self.manifiesto
+            and not self.motivo_presupuesto
+        )
+
+
+def presupuesto_catnet(
+    timeout_ms: int, *, max_run_seconds: float | int | str | None,
+) -> tuple[int, str]:
+    """Presupuesto efectivo (por evidencia y por corrida) y causa si no es apto.
+
+    El presupuesto nunca excede ``TIMEOUT_MS_CORRIDA`` ni
+    ``WORKER_MAX_RUN_SECONDS*1000 - MARGEN_WORKER_MS``. Si el margen del Worker
+    deja menos de ``PRESUPUESTO_MINIMO_MS`` devuelve ``(0, causa)`` para que la
+    frontera quede desactivada en vez de correr por encima del margen.
+    """
+    try:
+        limite = min(
+            TIMEOUT_MS_CORRIDA,
+            int(float(max_run_seconds) * 1000) - MARGEN_WORKER_MS,
+        )
+    except (TypeError, ValueError):
+        limite = TIMEOUT_MS_CORRIDA
+    if limite < PRESUPUESTO_MINIMO_MS:
+        return 0, CODS["presupuesto_incompatible"]
+    try:
+        solicitado = int(timeout_ms)
+    except (TypeError, ValueError):
+        solicitado = TIMEOUT_MS_POR_EVIDENCIA
+    if solicitado <= 0:
+        solicitado = TIMEOUT_MS_POR_EVIDENCIA
+    return min(solicitado, limite), ""
+
+
+def configuracion_validada(
+    *,
+    runtime_dir: str = "",
+    runtime_python: str = "",
+    source_dir: str = "",
+    pesos: str = "",
+    manifiesto: str = "",
+    timeout_ms: int = TIMEOUT_MS_POR_EVIDENCIA,
+    num_threads: int = 4,
+    max_run_seconds: float | int | str | None = None,
+) -> ConfiguracionCATNet:
+    """Única construcción validada de la configuración productiva de CAT-Net.
+
+    El resolver de entorno y el wiring del worker pasan por aquí: el presupuesto
+    se acota contra el margen del Worker *antes* de habilitar el productor y un
+    presupuesto incompatible lo deja desactivado con causa estable.
+    """
+    presupuesto, motivo = presupuesto_catnet(timeout_ms, max_run_seconds=max_run_seconds)
+    try:
+        threads = int(num_threads)
+    except (TypeError, ValueError):
+        threads = 4
+    efectivo = presupuesto or TIMEOUT_MS_POR_EVIDENCIA
+    return ConfiguracionCATNet(
+        runtime_dir=runtime_dir, runtime_python=runtime_python, source_dir=source_dir,
+        pesos=pesos, manifiesto=manifiesto, timeout_ms=efectivo,
+        timeout_ms_corrida=efectivo, num_threads=max(1, min(8, threads)),
+        motivo_presupuesto=motivo,
+    )
 
 
 def resolver_configuracion(env: Mapping[str, str] | None = None) -> ConfiguracionCATNet:
@@ -105,27 +185,35 @@ def resolver_configuracion(env: Mapping[str, str] | None = None) -> Configuracio
         timeout = int(env.get("CATNET_TIMEOUT_MS", str(TIMEOUT_MS_POR_EVIDENCIA)))
     except (TypeError, ValueError):
         timeout = TIMEOUT_MS_POR_EVIDENCIA
-    # El presupuesto del productor no puede exceder el de corrida ni comerse el
-    # margen de 90 s del resto del Worker (WORKER_MAX_RUN_SECONDS - 90 s).
-    limite_total = TIMEOUT_MS_CORRIDA
-    try:
-        max_run_s = int(env.get("WORKER_MAX_RUN_SECONDS", "540"))
-        if max_run_s > 0:
-            limite_total = min(limite_total, max_run_s * 1000 - 90000)
-    except (TypeError, ValueError):
-        pass
-    limite_total = max(1000, limite_total)
-    timeout = max(1000, min(timeout, limite_total))
     try:
         threads = int(env.get("CATNET_NUM_THREADS", "4"))
     except (TypeError, ValueError):
         threads = 4
-    return ConfiguracionCATNet(
+    return configuracion_validada(
         runtime_dir=runtime_dir, runtime_python=python_bin, source_dir=source_dir,
         pesos=pesos, manifiesto=manifiesto, timeout_ms=timeout,
-        timeout_ms_corrida=TIMEOUT_MS_CORRIDA,
-        num_threads=max(1, min(8, threads)),
+        num_threads=threads, max_run_seconds=env.get("WORKER_MAX_RUN_SECONDS", "540"),
     )
+
+
+def validar_runtime_freeze(freeze: Mapping[str, Any]) -> str:
+    """Causa estable si el freeze atestado no es el runtime aprobado.
+
+    Vacío/ausente -> ``runtime_no_verificado`` (no hay atestación que exigir).
+    Presente pero discordante -> ``dependencia_incompatible``. Cadena vacía =
+    el runtime congelado es exactamente el aprobado.
+    """
+    if not isinstance(freeze, Mapping) or not freeze:
+        return CODS["runtime_no_verificado"]
+    if not str(freeze.get("python", "")).strip().startswith(FREEZE_PYTHON):
+        return CODS["dependencia_incompatible"]
+    if str(freeze.get("torch", "")).strip() != FREEZE_TORCH:
+        return CODS["dependencia_incompatible"]
+    if str(freeze.get("torchvision", "")).strip() != FREEZE_TORCHVISION:
+        return CODS["dependencia_incompatible"]
+    if bool(freeze.get("cuda", False)):
+        return CODS["dependencia_incompatible"]
+    return ""
 
 
 @dataclass(frozen=True)
@@ -217,11 +305,18 @@ class FronteraCATNet:
 
     def verificar(self) -> ManifiestoCATNet:
         cfg = self.configuracion
+        if cfg.motivo_presupuesto:
+            raise CATNetError(cfg.motivo_presupuesto, estado="desactivada")
         if not cfg.activa:
             raise CATNetError(CODS["desactivada"], estado="desactivada")
         if not os.path.isfile(cfg.manifiesto):
             raise CATNetError(CODS["revision_no_autorizada"], estado="desactivada")
         manifiesto = self.manifiesto_loader(cfg.manifiesto)
+        # El runtime aislado no se autoriza por confianza: la atestación local
+        # debe declarar exactamente el freeze aprobado antes de inferir.
+        causa_freeze = validar_runtime_freeze(manifiesto.runtime_freeze)
+        if causa_freeze:
+            raise CATNetError(causa_freeze, estado="desactivada")
         if not os.path.isfile(cfg.pesos):
             raise CATNetError(CODS["dependencia_incompatible"], estado="desactivada")
         if os.path.getsize(cfg.pesos) != manifiesto.pesos_tamano_bytes:
@@ -565,18 +660,26 @@ __all__ = [
     "ConfiguracionCATNet",
     "CORTE_LOCALIZACION",
     "EXPLICACION",
+    "FREEZE_PYTHON",
+    "FREEZE_TORCH",
+    "FREEZE_TORCHVISION",
     "FronteraCATNet",
     "MAPA_MAX_LADO_PX",
+    "MARGEN_WORKER_MS",
     "MAX_MAPA_BYTES",
     "MODELO_CLAVE",
     "ManifiestoCATNet",
     "PESOS_CLAVE",
+    "PRESUPUESTO_MINIMO_MS",
     "PRODUCTOR_ID",
     "REVISION_CODIGO",
     "SHIM_CONTRATO",
     "SHIM_NOMBRE",
     "TIMEOUT_MS_CORRIDA",
     "TIMEOUT_MS_POR_EVIDENCIA",
+    "configuracion_validada",
+    "presupuesto_catnet",
     "productor_catnet_desactivado",
     "resolver_configuracion",
+    "validar_runtime_freeze",
 ]

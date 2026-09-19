@@ -20,6 +20,7 @@ import importlib.util
 import io
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -245,12 +246,28 @@ class TestFronteraRuntime:
         assert completa.activa is True
         assert completa.num_threads == 8
         assert completa.timeout_ms == 450000  # tope de corrida
+        assert completa.timeout_ms_corrida == 450000
         acotada = resolver_configuracion({
             "CATNET_RUNTIME_DIR": "/rt", "CATNET_SOURCE_DIR": "/src",
             "CATNET_PESOS": "/p.pth.tar", "CATNET_MANIFIESTO": "/m.json",
             "CATNET_TIMEOUT_MS": "999999", "WORKER_MAX_RUN_SECONDS": "200",
         })
         assert acotada.timeout_ms == 110000  # 200 s - 90 s de margen
+        # El presupuesto de corrida tambien se acota: no queda en 450 s.
+        assert acotada.timeout_ms_corrida == 110000
+        assert acotada.activa is True
+
+    def test_presupuesto_incompatible_desactiva(self):
+        from qtpillo_worker.adaptadores.inferencia.catnet import resolver_configuracion
+
+        # 30 s - 90 s de margen < 1000 ms: no se inventa presupuesto.
+        cfg = resolver_configuracion({
+            "CATNET_RUNTIME_DIR": "/rt", "CATNET_SOURCE_DIR": "/src",
+            "CATNET_PESOS": "/p.pth.tar", "CATNET_MANIFIESTO": "/m.json",
+            "WORKER_MAX_RUN_SECONDS": "30",
+        })
+        assert cfg.activa is False
+        assert cfg.motivo_presupuesto == "presupuesto_incompatible"
 
     def test_runtime_vacio_desactiva_sin_subprocess(self):
         from qtpillo_worker.adaptadores.inferencia.catnet import (
@@ -279,7 +296,8 @@ class TestFronteraRuntime:
 # ---------------------------------------------------------------------------
 
 
-def _tarball_code(tmp: Path, contenido: bytes = b"class Arbitrary: pass\n") -> tuple[Path, str]:
+def _tarball_code(tmp: Path, contenido: bytes = b"class Arbitrary: pass\n",
+                  enlace: str | None = None) -> tuple[Path, str]:
     ruta = tmp / "catnet.tar.gz"
     with tarfile.open(ruta, "w:gz") as archivo:
         info = tarfile.TarInfo("Splicing/data/dataset_arbitrary.py")
@@ -288,13 +306,18 @@ def _tarball_code(tmp: Path, contenido: bytes = b"class Arbitrary: pass\n") -> t
         marcador = tarfile.TarInfo("lib/__init__.py")
         marcador.size = 0
         archivo.addfile(marcador, io.BytesIO(b""))
+        if enlace is not None:
+            symlink = tarfile.TarInfo("lib/link.py")
+            symlink.type = tarfile.SYMTYPE
+            symlink.linkname = enlace
+            archivo.addfile(symlink)
     return ruta, hashlib.sha256(ruta.read_bytes()).hexdigest()
 
 
 def _manifiesto_provision(tmp: Path, shim_path: Path, *, corromper_shim: bool = False,
-                          tarball_seguro: bool = True) -> Path:
+                          tarball_seguro: bool = True, enlace: str | None = None) -> Path:
     shim_bytes = shim_path.read_bytes()
-    tarball, codigo_sha = _tarball_code(tmp)
+    tarball, codigo_sha = _tarball_code(tmp, enlace=enlace)
     if not tarball_seguro:
         inseguro = tmp / "catnet-inseguro.tar.gz"
         with tarfile.open(inseguro, "w:gz") as archivo:
@@ -385,6 +408,58 @@ class TestProvision:
         assert proc.returncode == 2
         assert not (tmp_path / "CAT-Net").exists()
         assert not (tmp_path / "evil.py").exists()
+
+    def test_tarball_con_enlace_rechazado(self, tmp_path):
+        shim_copia = tmp_path / "catnet_shim.py"
+        shim_copia.write_bytes(SHIM_PATH.read_bytes())
+        manifiesto = _manifiesto_provision(
+            tmp_path, shim_copia, enlace="../../afuera.py",
+        )
+        proc = _ejecutar_provision(
+            "--provision", "--manifiesto", str(manifiesto),
+            "--source-dir", str(tmp_path / "CAT-Net"),
+            "--pesos", str(tmp_path / "CAT_full_v2.pth.tar"),
+            "--shim", str(shim_copia), "--out-dir", str(tmp_path / "modelos"),
+        )
+        assert proc.returncode == 2
+        assert not (tmp_path / "CAT-Net").exists()
+        assert not (tmp_path / "afuera.py").exists()
+
+    def test_publicacion_fallida_preserva_conjunto_previo(self, tmp_path, monkeypatch):
+        modulo = _cargar_modulo("provisionar_catnet_bajo_test", PROVISION_PATH)
+        out = tmp_path / "modelos"
+        source = tmp_path / "CAT-Net"
+        pesos = tmp_path / "CAT_full_v2.pth.tar"
+        source.mkdir(parents=True)
+        (source / "previo.txt").write_text("previo", encoding="utf-8")
+        pesos.write_bytes(b"pesos-previos")
+
+        staging = tmp_path / "staging"
+        staging.mkdir()
+        source_tmp = staging / "source"
+        source_tmp.mkdir()
+        (source_tmp / "nuevo.txt").write_text("nuevo", encoding="utf-8")
+        pesos_staging = staging / "CAT_full_v2.pth.tar"
+        pesos_staging.write_bytes(b"pesos-nuevos")
+
+        mover_real = shutil.move
+
+        def mover_fallido(origen, destino):
+            if str(origen) == str(pesos_staging):
+                raise OSError("fallo simulado de publicacion")
+            return mover_real(origen, destino)
+
+        monkeypatch.setattr(modulo.shutil, "move", mover_fallido)
+        with pytest.raises(OSError):
+            modulo._publicar_conjunto(
+                out_dir=out, source_dir=source, source_tmp=source_tmp,
+                pesos=pesos, pesos_staging=pesos_staging,
+            )
+        # El conjunto previo queda intacto y no se publica nada parcial.
+        assert (source / "previo.txt").read_text(encoding="utf-8") == "previo"
+        assert not (source / "nuevo.txt").exists()
+        assert pesos.read_bytes() == b"pesos-previos"
+        assert not list(tmp_path.glob("catnet-respaldo-*"))
 
     def test_pesos_alterado_preserva_previo(self, tmp_path):
         shim_copia = tmp_path / "catnet_shim.py"

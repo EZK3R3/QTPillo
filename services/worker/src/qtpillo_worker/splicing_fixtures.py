@@ -176,14 +176,20 @@ def _rectangulo_disjunto(ancho, alto, destino, rng):
 
 def _emitir(imagen, objetivo, *, tipo, zona, semilla, variante, ancho, alto, sha256_fuente):
     imagen = _aplicar_variante(imagen, variante)
+    # La zona se registra contra la imagen realmente emitida: primero se
+    # transforma con la variante y recién después se normaliza con sus
+    # dimensiones post-variante.
+    ancho_variante, alto_variante = imagen.size
+    zona_emitida = zona_variante(
+        *zona, ancho, alto, ancho_variante, alto_variante, variante,
+    )
     contenido = _codificar_jpeg(imagen)
     sha = hashlib.sha256(contenido).hexdigest()
     nombre = f"{tipo}-{variante}-{sha[:16]}.jpg"
     return ManipulacionGenerada(
         nombre_archivo=nombre, contenido=contenido, categoria="editada",
-        tipo=tipo, zona=zona_normalizada(*zona, ancho, alto), semilla=semilla,
-        variante=variante, sha256=sha, sha256_objetivo=objetivo.sha256,
-        sha256_fuente=sha256_fuente,
+        tipo=tipo, zona=zona_emitida, semilla=semilla, variante=variante,
+        sha256=sha, sha256_objetivo=objetivo.sha256, sha256_fuente=sha256_fuente,
     )
 
 
@@ -203,6 +209,30 @@ def _aplicar_variante(imagen, variante: str):
         left, top = (w - cw) // 2, (h - ch) // 2
         return imagen.crop((left, top, left + cw, top + ch))
     raise ValueError(f"variante desconocida: {variante!r}")
+
+
+def zona_variante(
+    x: int, y: int, w: int, h: int, ancho: int, alto: int,
+    ancho_variante: int, alto_variante: int, variante: str,
+) -> dict[str, float]:
+    """Normaliza la zona contra la imagen *emitida* tras aplicar la variante.
+
+    La zona etiquetada debe describir la manipulación tal como sale del
+    generador, no la previa a la variante. `redimensionado_075` y la
+    recompresión conservan la fracción normalizada; `recorte_centrado_090`
+    compensa el desplazamiento del recorte centrado. Nunca redondea píxeles: la
+    aritmética es en fracciones para no sesgar la geometría.
+    """
+    if variante == "recorte_centrado_090":
+        left = (ancho - ancho_variante) // 2
+        top = (alto - alto_variante) // 2
+        return {
+            "x": round((x - left) / ancho_variante, 6),
+            "y": round((y - top) / alto_variante, 6),
+            "ancho": round(w / ancho_variante, 6),
+            "alto": round(h / alto_variante, 6),
+        }
+    return zona_normalizada(x, y, w, h, ancho, alto)
 
 
 def _variante_conserva_zona(zona_norm: dict[str, float], variante: str) -> bool:
@@ -309,4 +339,5 @@ __all__ = [
     "rectangulo_valido",
     "semilla_derivada",
     "zona_normalizada",
+    "zona_variante",
 ]

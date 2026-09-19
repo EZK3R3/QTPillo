@@ -2,10 +2,12 @@
 """Provisiona el codigo y los pesos de CAT-Net v2 fuera del runtime productivo.
 
 Unica via de obtencion de codigo/pesos. Descarga a *staging*, verifica
-tamano y SHA-256 de ambos artefactos y publica el conjunto de forma atomica:
-si uno de los dos no verifica, no se publica ninguno. Un checkout/pesos previos
-validos no se reemplazan. Timeout de 120 s por descarga. Nunca imprime URL,
-hash completo ni ruta absoluta: solo estado y hash abreviado.
+tamano y SHA-256 de ambos artefactos y publica source+pesos como un unico
+conjunto con rollback: si uno de los dos no verifica no se publica ninguno, y
+un fallo a mitad de publicacion restaura el conjunto previo valido en vez de
+dejarlo inconsistente. La extraccion del tarball rechaza enlaces, rutas
+absolutas y `..` antes de escribir. Timeout de 120 s por descarga. Nunca
+imprime URL, hash completo ni ruta absoluta: solo estado y hash abreviado.
 """
 
 from __future__ import annotations
@@ -111,6 +113,77 @@ def _escribir_marcador(source_dir: Path, datos: dict) -> None:
     )
 
 
+def _extraer_seguro(archivo: tarfile.TarFile, destino_dir: Path) -> None:
+    """Extrae solo miembros regulares dentro del staging.
+
+    Rechaza symlinks/hardlinks, rutas absolutas y `..` *antes* de escribir. Usa
+    `filter="data"` cuando el interprete lo soporta; si no, la validacion
+    explicita previa es la barrera.
+    """
+    raiz = destino_dir.resolve()
+    raiz_str = str(raiz) + os.sep
+    miembros = archivo.getmembers()
+    if not miembros:
+        raise ProvisionIncompleta("tarball sin archivos")
+    for miembro in miembros:
+        if miembro.issym() or miembro.islnk():
+            raise ProvisionIncompleta("tarball con enlaces")
+        if not (miembro.isfile() or miembro.isdir()):
+            raise ProvisionIncompleta("tarball con miembros no soportados")
+        nombre = miembro.name
+        if not nombre or os.path.isabs(nombre) or nombre.startswith(("/", "\\")):
+            raise ProvisionIncompleta("tarball con rutas absolutas")
+        if ".." in Path(nombre).parts:
+            raise ProvisionIncompleta("tarball con rutas inseguras")
+        resuelto = (destino_dir / nombre).resolve()
+        if resuelto != raiz and not str(resuelto).startswith(raiz_str):
+            raise ProvisionIncompleta("tarball con rutas inseguras")
+    try:
+        archivo.extractall(destino_dir, filter="data")
+    except TypeError:  # interpretes sin soporte de `filter=`
+        archivo.extractall(destino_dir)
+
+
+def _publicar_conjunto(*, out_dir: Path, source_dir: Path, source_tmp: Path,
+                       pesos: Path, pesos_staging: Path) -> None:
+    """Publica source+pesos como un unico conjunto, con rollback del previo.
+
+    No destruye el conjunto vivo antes de que el reemplazo este listo: lo aparta
+    a un respaldo y restaura si la publicacion falla a mitad. Un fallo intermedio
+    nunca deja source y pesos de revisiones distintas ni pierde el set previo.
+    """
+    out_dir.mkdir(parents=True, exist_ok=True)
+    respaldo = Path(tempfile.mkdtemp(prefix="catnet-respaldo-", dir=str(out_dir.parent)))
+    prev_source = source_dir.exists()
+    prev_pesos = pesos.exists()
+    nuevo_source = False
+    nuevo_pesos = False
+    try:
+        if prev_source:
+            shutil.move(str(source_dir), str(respaldo / "source"))
+        if prev_pesos:
+            shutil.move(str(pesos), str(respaldo / "pesos"))
+        shutil.move(str(source_tmp), str(source_dir))
+        nuevo_source = True
+        shutil.move(str(pesos_staging), str(pesos))
+        nuevo_pesos = True
+    except BaseException:
+        if nuevo_pesos and pesos.exists():
+            if pesos.is_dir():
+                shutil.rmtree(pesos, ignore_errors=True)
+            else:
+                pesos.unlink(missing_ok=True)
+        if nuevo_source and source_dir.exists():
+            shutil.rmtree(source_dir, ignore_errors=True)
+        if prev_source and (respaldo / "source").exists():
+            shutil.move(str(respaldo / "source"), str(source_dir))
+        if prev_pesos and (respaldo / "pesos").exists():
+            shutil.move(str(respaldo / "pesos"), str(pesos))
+        shutil.rmtree(respaldo, ignore_errors=True)
+        raise
+    shutil.rmtree(respaldo, ignore_errors=True)
+
+
 def provisionar(*, out_dir: Path, source_dir: Path, pesos: Path, shim: Path,
                 manifiesto: Path | None = None) -> None:
     datos = _leer_manifiesto(manifiesto)
@@ -139,23 +212,14 @@ def provisionar(*, out_dir: Path, source_dir: Path, pesos: Path, shim: Path,
         source_tmp = staging / "source"
         source_tmp.mkdir()
         with tarfile.open(tarball) as archivo:
-            miembros = [m for m in archivo.getmembers() if m.isfile()]
-            if not miembros:
-                raise ProvisionIncompleta("tarball sin archivos")
-            raiz = str(source_tmp.resolve()) + os.sep
-            for miembro in miembros:
-                destino = (source_tmp / miembro.name).resolve()
-                if not (str(destino) == str(source_tmp.resolve()) or str(destino).startswith(raiz)):
-                    raise ProvisionIncompleta("tarball con rutas inseguras")
-            archivo.extractall(source_tmp)
+            _extraer_seguro(archivo, source_tmp)
         _escribir_marcador(source_tmp, datos)
 
-        # Publicacion atomica del conjunto: ambos ya verificaron.
-        out_dir.mkdir(parents=True, exist_ok=True)
-        if source_dir.exists():
-            shutil.rmtree(source_dir)
-        shutil.move(str(source_tmp), str(source_dir))
-        shutil.move(str(pesos_staging), str(pesos))
+        # Publicacion transaccional del conjunto: ambos ya verificaron.
+        _publicar_conjunto(
+            out_dir=out_dir, source_dir=source_dir, source_tmp=source_tmp,
+            pesos=pesos, pesos_staging=pesos_staging,
+        )
         print("CAT-Net provisionado y verificado (sha=%s)" % _hash_abreviado(pesos))
     finally:
         shutil.rmtree(staging, ignore_errors=True)

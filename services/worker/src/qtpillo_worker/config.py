@@ -38,8 +38,11 @@ class ConfiguracionWorker:
     catnet_source_dir: str = ""
     catnet_pesos: str = ""
     catnet_manifiesto: str = ""
-    # Presupuesto total del productor (se acota por evidencia a 150 s en la
-    # frontera). El default coincide con `.env.example` y con el límite de corrida.
+    # Presupuesto solicitado del productor. No se usa crudo: la construcción
+    # validada de la frontera (`configuracion_validada`) lo acota a 150 s por
+    # evidencia, al límite de corrida y al margen del Worker
+    # (`WORKER_MAX_RUN_SECONDS - 90 s`); si no alcanza, CAT queda desactivado.
+    # El default coincide con `.env.example`.
     catnet_timeout_ms: int = 450000
     catnet_num_threads: int = 4
 

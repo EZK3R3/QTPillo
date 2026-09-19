@@ -26,7 +26,7 @@ from .adaptadores.inferencia.ia_generada import (
     GobiernoIA,
     SERVICIO_IA_GENERADA,
 )
-from .adaptadores.inferencia.catnet import ConfiguracionCATNet, FronteraCATNet
+from .adaptadores.inferencia.catnet import FronteraCATNet, configuracion_validada
 from .orquestacion.contexto import CoordinadorContexto
 
 
@@ -186,7 +186,11 @@ def main() -> None:
             construir_productores=lambda perfil: construir_productores_configurados(
                 perfil, registro=registro_inferencia, configuracion_worker=config,
                 proveedores_ia=proveedores_ia,
-                catnet=FronteraCATNet(configuracion=ConfiguracionCATNet(
+                # La ruta productiva no construye ConfiguracionCATNet directo:
+                # pasa por la construcción validada que acota el presupuesto al
+                # margen del Worker (WORKER_MAX_RUN_SECONDS - 90 s) y desactiva
+                # CAT si el presupuesto es incompatible.
+                catnet=FronteraCATNet(configuracion=configuracion_validada(
                     runtime_dir=config.catnet_runtime_dir,
                     runtime_python=config.catnet_runtime_python,
                     source_dir=config.catnet_source_dir,
@@ -194,6 +198,7 @@ def main() -> None:
                     manifiesto=config.catnet_manifiesto,
                     timeout_ms=config.catnet_timeout_ms,
                     num_threads=config.catnet_num_threads,
+                    max_run_seconds=config.max_run_seconds,
                 )),
                 catnet_callbacks={
                     "escribir_derivada": escribir_derivada,

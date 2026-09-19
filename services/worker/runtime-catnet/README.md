@@ -46,7 +46,14 @@ deliberadamente `NO_APTO`: sin URL/fuente, tamaño, SHA-256, evidencia de
 licencia, aprobador y revisión exacta, el productor queda desactivado y no se
 descarga ni carga nada.
 
-Además del checkout y los pesos, el manifiesto local debe atestar el SHA-256 del
+Además del checkout y los pesos, el manifiesto local debe atestar el
+`runtime_freeze` (Python `3.6.x`, torch `1.1.0`, torchvision `0.3.0`,
+CPU-only). La frontera padre lo **exige** antes de inferir: ausente o vacío
+→ CAT desactivado con `runtime_no_verificado`; presente pero discordante
+→ `dependencia_incompatible`. `check.py` imprime el objeto exacto a copiar en
+ese campo.
+
+También debe atestar el SHA-256 del
 shim versionado (`shim_sha256`). `catnet_shim.py` es **código propio del repo**
 (no se descarga); es el único lugar que conoce la API del upstream fijado
 (`CAT_full_v2`, `softmax(dim=0)[1]`). La frontera padre (`catnet.py`) y
@@ -65,8 +72,9 @@ versionado nunca se rellena y permanece `NO_APTO`.
 ejecutado con el intérprete aislado imprime una línea JSON y sale 0 solo si el
 runtime es exactamente Python `3.6.x`, torch `1.1.0`, torchvision `0.3.0`,
 CPU-only y con las dependencias del freeze presentes. No se invoca desde la
-suite normal ni desde el CI; el padre verifica el runtime por entorno antes de
-cada corrida. Uso:
+suite normal ni desde el CI. El padre tampoco lo ejecuta en cada corrida:
+exige, antes de inferir, que el `runtime_freeze` atestado en el manifiesto
+local declare exactamente esas versiones. Uso:
 
 ```
 services/worker/runtime-catnet/.venv/bin/python services/worker/runtime-catnet/check.py

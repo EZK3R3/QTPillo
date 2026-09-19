@@ -3,8 +3,11 @@
 """Verifica el runtime aislado aprobado de CAT-Net v2 (Python 3.6 / torch 1.1).
 
 Imprime una unica linea JSON y sale 0 si el runtime es exactamente el aprobado.
-El padre (Python >=3.13) jamas confia en estas versiones para autorizar: las
-exige. Cualquier discrepancia -> ok=false, codigo dependencia_incompatible.
+Es el gate operativo del aprovisionamiento: su campo ``runtime_freeze`` es el
+que debe copiarse tal cual en ``modelos/CATNET_MANIFIESTO.local.json``. El padre
+(Python >=3.13) jamas confia en estas versiones para autorizar: exige, antes de
+inferir, que el ``runtime_freeze`` atestado sea exactamente el aprobado.
+Cualquier discrepancia -> ok=false, codigo dependencia_incompatible.
 """
 from __future__ import print_function
 
@@ -54,6 +57,14 @@ def main():
         "torch": str(torch.__version__),
         "torchvision": str(torchvision.__version__),
         "cuda": False,
+        # Copiar tal cual en `runtime_freeze` del manifiesto local: el padre
+        # exige exactamente estos valores antes de inferir.
+        "runtime_freeze": {
+            "python": version_python,
+            "torch": str(torch.__version__),
+            "torchvision": str(torchvision.__version__),
+            "cuda": False,
+        },
     })
 
 

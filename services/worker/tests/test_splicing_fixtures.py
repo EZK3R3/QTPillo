@@ -81,8 +81,14 @@ class TestSplicing:
         assert item.tipo == "splicing"
         assert item.sha256_fuente == fuente.sha256
 
+    def _rect_copy_move(self, objetivo, semilla: int):
+        desde = semilla_derivada(semilla, objetivo.sha256, objetivo.sha256, "copy_move")
+        return rectangulo_valido(128, 128, random.Random(desde))
+
     def test_variantes_cerradas(self):
         objetivo = _objetivo((10, 20, 30), "a.jpg")
+        rect = self._rect_copy_move(objetivo, 5)
+        assert rect is not None
         for variante in (
             "sin_variante", "recompresion_jpeg_q85", "redimensionado_075", "recorte_centrado_090",
         ):
@@ -91,6 +97,39 @@ class TestSplicing:
             assert item.variante == variante
             for valor in item.zona.values():
                 assert 0 <= valor <= 1
+            # La zona contiene la manipulacion en la imagen realmente emitida.
+            assert item.zona["x"] + item.zona["ancho"] <= 1 + 1e-9
+            assert item.zona["y"] + item.zona["alto"] <= 1 + 1e-9
+            with Image.open(io.BytesIO(item.contenido)) as imagen:
+                ancho_v, alto_v = imagen.size
+            if variante == "recorte_centrado_090":
+                left, top = (128 - ancho_v) // 2, (128 - alto_v) // 2
+                esperado = {
+                    "x": round((rect[0] - left) / ancho_v, 6),
+                    "y": round((rect[1] - top) / alto_v, 6),
+                    "ancho": round(rect[2] / ancho_v, 6),
+                    "alto": round(rect[3] / alto_v, 6),
+                }
+            else:
+                esperado = zona_normalizada(*rect, 128, 128)
+            assert item.zona == esperado
+
+    def test_recorte_centrado_desplaza_zona(self):
+        objetivo = _objetivo((10, 20, 30), "a.jpg")
+        rect = self._rect_copy_move(objetivo, 5)
+        item = generar_copy_move(objetivo, semilla=5, variante="recorte_centrado_090")
+        assert item is not None
+        with Image.open(io.BytesIO(item.contenido)) as imagen:
+            assert imagen.size == (115, 115)
+        left = top = (128 - 115) // 2
+        assert item.zona == {
+            "x": round((rect[0] - left) / 115, 6),
+            "y": round((rect[1] - top) / 115, 6),
+            "ancho": round(rect[2] / 115, 6),
+            "alto": round(rect[3] / 115, 6),
+        }
+        # Desplazamiento real: la zona emitida difiere de la pre-variante.
+        assert item.zona != zona_normalizada(*rect, 128, 128)
 
 
 class TestManifiesto:

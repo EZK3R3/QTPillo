@@ -58,6 +58,10 @@ def _config(tmp_path: Path) -> ConfiguracionCATNet:
         "evidencia_licencia": "https://example.invalid/licencia",
         "aprobador": "responsable",
         "aprobado_en": "2026-09-19",
+        "runtime_freeze": {
+            "python": "3.6.15", "torch": "1.1.0",
+            "torchvision": "0.3.0", "cuda": False,
+        },
     }), encoding="utf-8")
     return ConfiguracionCATNet(
         runtime_dir=str(runtime), runtime_python=str(python_bin),
@@ -142,6 +146,63 @@ class TestFrontera:
         with pytest.raises(CATNetError) as exc:
             frontera.inferir(JPEG, mime="image/jpeg")
         assert exc.value.codigo == "revision_no_autorizada"
+
+    def _sin_runtime_freeze(self, tmp_path):
+        cfg = _config(tmp_path)
+        datos = json.loads(Path(cfg.manifiesto).read_text(encoding="utf-8"))
+        datos.pop("runtime_freeze", None)
+        Path(cfg.manifiesto).write_text(json.dumps(datos), encoding="utf-8")
+        return cfg
+
+    def test_runtime_freeze_ausente_desactiva(self, tmp_path):
+        frontera = FronteraCATNet(
+            configuracion=self._sin_runtime_freeze(tmp_path),
+            runner=lambda *_: _respuesta(),
+        )
+        with pytest.raises(CATNetError) as exc:
+            frontera.inferir(JPEG, mime="image/jpeg")
+        assert exc.value.codigo == "runtime_no_verificado"
+        assert exc.value.estado == "desactivada"
+
+    def test_runtime_freeze_discordante_desactiva(self, tmp_path):
+        cfg = _config(tmp_path)
+        datos = json.loads(Path(cfg.manifiesto).read_text(encoding="utf-8"))
+        datos["runtime_freeze"] = {
+            "python": "3.11.9", "torch": "2.8.0",
+            "torchvision": "0.23.0", "cuda": False,
+        }
+        Path(cfg.manifiesto).write_text(json.dumps(datos), encoding="utf-8")
+        frontera = FronteraCATNet(configuracion=cfg, runner=lambda *_: _respuesta())
+        with pytest.raises(CATNetError) as exc:
+            frontera.inferir(JPEG, mime="image/jpeg")
+        assert exc.value.codigo == "dependencia_incompatible"
+
+    def test_presupuesto_incompatible_desactiva_ruta_productiva(self, tmp_path):
+        """La construcción productiva (no el helper) desactiva CAT fail-closed."""
+        from qtpillo_worker.adaptadores.inferencia.catnet import configuracion_validada
+
+        cfg = _config(tmp_path)
+        llamado = {"n": 0}
+
+        def runner(_pedido, _timeout):
+            llamado["n"] += 1
+            return _respuesta()
+
+        # WORKER_MAX_RUN_SECONDS=30 deja 30000 - 90000 < 1000 ms: incompatible.
+        validada = configuracion_validada(
+            runtime_dir=cfg.runtime_dir, runtime_python=cfg.runtime_python,
+            source_dir=cfg.source_dir, pesos=cfg.pesos, manifiesto=cfg.manifiesto,
+            timeout_ms=cfg.timeout_ms, num_threads=cfg.num_threads,
+            max_run_seconds=30,
+        )
+        assert validada.activa is False
+        assert validada.motivo_presupuesto == "presupuesto_incompatible"
+        frontera = FronteraCATNet(configuracion=validada, runner=runner)
+        with pytest.raises(CATNetError) as exc:
+            frontera.inferir(JPEG, mime="image/jpeg")
+        assert exc.value.codigo == "presupuesto_incompatible"
+        assert exc.value.estado == "desactivada"
+        assert llamado["n"] == 0
 
 
 class _StorageFake:
