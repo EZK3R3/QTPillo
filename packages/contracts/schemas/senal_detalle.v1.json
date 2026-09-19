@@ -26,6 +26,17 @@
       "maximum": 1
     },
     "revision_modelo": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "estado_detector": { "enum": ["evaluada", "no_evaluable", "desactivada", "abstencion", "fallida"] },
+    "causa": { "type": ["string", "null"], "maxLength": 80 },
+    "modo": { "enum": ["shadow", "desactivado"] },
+    "pipeline": { "type": "string", "maxLength": 40 },
+    "productor_id": { "type": "string", "maxLength": 100 },
+    "categorias": {
+      "type": "array", "maxItems": 4,
+      "items": { "enum": ["moire", "cuadricula_pixeles", "bandas_refresco", "reflejos"] }
+    },
+    "duracion_ms": { "type": "number", "minimum": 0 },
+    "vistas_validas": { "type": "integer", "minimum": 0, "maximum": 5 },
     "candidatos": {
       "type": "array", "maxItems": 5,
       "items": {

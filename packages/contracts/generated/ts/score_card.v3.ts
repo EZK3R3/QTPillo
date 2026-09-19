@@ -7,6 +7,60 @@
 export type DecisionUmbral = "descartar" | "revisar" | "aceptar";
 export type Uuid = string;
 export type ProbabilidadONulo = null | number;
+/**
+ * Una fila de antifraude.senales_antifraude sin ids de fila. Si estado_evaluacion no es evaluada: puntaje, valor y valor_bool son null, peso es 0 y motivo_omision es obligatorio.
+ */
+export type Senal = {
+  clave: ClaveSenal;
+  familia: Familia;
+  estado_evaluacion: "evaluada" | "shadow" | "omitida" | "fallida";
+  motivo_omision: null | MotivoOmision;
+  valor: number | null;
+  valor_bool: boolean | null;
+  puntaje: null | number;
+  /**
+   * Confianza de la MEDICION, eje independiente del puntaje.
+   */
+  confianza: null | number;
+  /**
+   * familia.peso x senal.peso de pesos_senales.
+   */
+  peso_nominal: number;
+  /**
+   * Peso efectivo tras renormalizar entre las senales evaluadas de la evidencia; 0 si no evaluada.
+   */
+  peso: number;
+  /**
+   * round(puntaje x peso, 2).
+   */
+  contribucion: number;
+  /**
+   * round((100 - puntaje) x peso, 2): cuanto le costo esta senal al score.
+   */
+  penalizacion: number;
+  umbral_aplicado: number | null;
+  modelo_id: string | null;
+  explicacion: string;
+  /**
+   * Mapa forense generado por la senal, si lo hay.
+   */
+  evidencia_salida_id: null | string;
+  detalle?: {
+    estado_detector?: "evaluada" | "no_evaluable" | "desactivada" | "abstencion" | "fallida";
+    causa?: string | null;
+    modo?: "shadow" | "desactivado";
+    pipeline?: string;
+    productor_id?: string;
+    revision_modelo?: string;
+    origen_dato?: "real" | "simulado";
+    /**
+     * @maxItems 4
+     */
+    categorias?: ("moire" | "cuadricula_pixeles" | "bandas_refresco" | "reflejos")[];
+    duracion_ms?: number;
+    vistas_validas?: number;
+  };
+};
 export type ClaveSenal = string;
 export type Familia =
   | "metadatos"
@@ -25,6 +79,7 @@ export type MotivoOmision =
   | "fuente_externa_no_disponible"
   | "dato_ausente"
   | "no_aplica"
+  | "observacion_visual_ausente"
   | "desactivada_por_configuracion"
   | "senal_inactiva"
   | "recurso_no_accesible"
@@ -132,45 +187,6 @@ export interface ScoreCardV3 {
    * Senales activas del catalogo cuando corrio el analisis.
    */
   senales_catalogo: number;
-}
-/**
- * Una fila de antifraude.senales_antifraude sin ids de fila. Si estado_evaluacion no es evaluada: puntaje, valor y valor_bool son null, peso es 0 y motivo_omision es obligatorio.
- */
-export interface Senal {
-  clave: ClaveSenal;
-  familia: Familia;
-  estado_evaluacion: "evaluada" | "omitida" | "fallida";
-  motivo_omision: null | MotivoOmision;
-  valor: number | null;
-  valor_bool: boolean | null;
-  puntaje: null | number;
-  /**
-   * Confianza de la MEDICION, eje independiente del puntaje.
-   */
-  confianza: null | number;
-  /**
-   * familia.peso x senal.peso de pesos_senales.
-   */
-  peso_nominal: number;
-  /**
-   * Peso efectivo tras renormalizar entre las senales evaluadas de la evidencia; 0 si no evaluada.
-   */
-  peso: number;
-  /**
-   * round(puntaje x peso, 2).
-   */
-  contribucion: number;
-  /**
-   * round((100 - puntaje) x peso, 2): cuanto le costo esta senal al score.
-   */
-  penalizacion: number;
-  umbral_aplicado: number | null;
-  modelo_id: UuidONulo;
-  explicacion: string;
-  /**
-   * Mapa forense generado por la senal, si lo hay.
-   */
-  evidencia_salida_id: null | string;
 }
 export interface Veto {
   clave: ClaveSenal;

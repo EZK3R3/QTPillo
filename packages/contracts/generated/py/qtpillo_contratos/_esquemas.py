@@ -1207,10 +1207,88 @@ _TEXTOS = {
       "minimum": 0,
       "type": "integer"
     },
+    "corte_recaptura": {
+      "additionalProperties": false,
+      "properties": {
+        "abstenciones": {
+          "$ref": "#/$defs/conteo"
+        },
+        "cobertura": {
+          "$ref": "#/$defs/tasa"
+        },
+        "corte": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "fallos": {
+          "$ref": "#/$defs/conteo"
+        },
+        "fn": {
+          "$ref": "#/$defs/conteo"
+        },
+        "fp": {
+          "$ref": "#/$defs/conteo"
+        },
+        "no_evaluables": {
+          "$ref": "#/$defs/conteo"
+        },
+        "tn": {
+          "$ref": "#/$defs/conteo"
+        },
+        "tp": {
+          "$ref": "#/$defs/conteo"
+        }
+      },
+      "required": [
+        "corte",
+        "tp",
+        "fp",
+        "fn",
+        "tn",
+        "abstenciones",
+        "no_evaluables",
+        "fallos",
+        "cobertura"
+      ],
+      "type": "object"
+    },
     "milisegundos": {
       "maximum": 86400000,
       "minimum": 0,
       "type": "number"
+    },
+    "segmento_recaptura": {
+      "additionalProperties": false,
+      "properties": {
+        "cobertura": {
+          "$ref": "#/$defs/tasa"
+        },
+        "eje": {
+          "maxLength": 40,
+          "minLength": 1,
+          "type": "string"
+        },
+        "evaluadas": {
+          "$ref": "#/$defs/conteo"
+        },
+        "muestras": {
+          "$ref": "#/$defs/conteo"
+        },
+        "valor": {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "eje",
+        "valor",
+        "muestras",
+        "evaluadas",
+        "cobertura"
+      ],
+      "type": "object"
     },
     "tasa": {
       "maximum": 1,
@@ -1567,6 +1645,97 @@ _TEXTOS = {
             "object",
             "null"
           ]
+        },
+        "recaptura_shadow": {
+          "additionalProperties": false,
+          "properties": {
+            "causas_no_oficialidad": {
+              "items": {
+                "maxLength": 120,
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "cobertura": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "corte_reporte": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "cortes": {
+              "items": {
+                "$ref": "#/$defs/corte_recaptura"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            "latencias_ms": {
+              "additionalProperties": {
+                "minimum": 0,
+                "type": "number"
+              },
+              "type": "object"
+            },
+            "modelo_id": {
+              "maxLength": 120,
+              "minLength": 1,
+              "type": "string"
+            },
+            "modo": {
+              "const": "shadow"
+            },
+            "muestras_esperadas": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "muestras_evaluadas": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "oficialidad": {
+              "enum": [
+                "oficial",
+                "no_oficial"
+              ]
+            },
+            "origen_dato": {
+              "enum": [
+                "real",
+                "simulado"
+              ]
+            },
+            "revision": {
+              "maxLength": 120,
+              "minLength": 1,
+              "type": "string"
+            },
+            "segmentos": {
+              "items": {
+                "$ref": "#/$defs/segmento_recaptura"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "modelo_id",
+            "revision",
+            "modo",
+            "origen_dato",
+            "cortes",
+            "corte_reporte",
+            "cobertura",
+            "latencias_ms",
+            "segmentos",
+            "muestras_esperadas",
+            "muestras_evaluadas",
+            "oficialidad",
+            "causas_no_oficialidad"
+          ],
+          "type": "object"
         }
       },
       "required": [

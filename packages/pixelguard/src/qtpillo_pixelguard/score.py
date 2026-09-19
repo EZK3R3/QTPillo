@@ -92,7 +92,7 @@ def calcular_evidencia(
         familia = med.get("familia")
         estado = med.get("estado", "evaluada")
         motivo = med.get("motivo_omision")
-        if estado not in ("evaluada", "omitida", "fallida"):
+        if estado not in ("evaluada", "shadow", "omitida", "fallida"):
             raise ResultadoInvalido(f"{clave}: estado {estado!r} inválido")
         umbral_cfg = perfil.umbrales.get(clave)
         if umbral_cfg is None:
@@ -110,6 +110,36 @@ def calcular_evidencia(
         if confianza is not None and not 0 <= float(confianza) <= 1:
             raise ResultadoInvalido(f"{clave}: confianza 0..1")
 
+        if estado == "shadow":
+            if motivo is not None:
+                raise ResultadoInvalido(f"{clave}: shadow no lleva motivo")
+            modelo_id = med.get("modelo_id")
+            validar_uuid(modelo_id, f"{clave}.modelo_id")
+            detalle = validar_detalle_seguro(dict(med.get("detalle", {}) or {}))
+            senales_out.append(
+                {
+                    "clave": clave,
+                    "familia": familia_perfil,
+                    "estado_evaluacion": "shadow",
+                    "motivo_omision": None,
+                    "valor": med.get("valor"),
+                    "valor_bool": med.get("valor_bool"),
+                    "puntaje": None,
+                    "confianza": med.get("confianza"),
+                    "peso_nominal": 0.0,
+                    "peso": 0.0,
+                    "contribucion": 0.0,
+                    "penalizacion": 0.0,
+                    "umbral_aplicado": None,
+                    "modelo_id": modelo_id,
+                    "explicacion": sanear_explicacion(
+                        str(med.get("explicacion") or f"señal {clave} shadow")
+                    ),
+                    "evidencia_salida_id": med.get("evidencia_salida_id"),
+                    "detalle": detalle,
+                }
+            )
+            continue
         if estado == "evaluada":
             if motivo is not None:
                 raise ResultadoInvalido(f"{clave}: evaluada no lleva motivo")
@@ -176,7 +206,8 @@ def calcular_evidencia(
         if valor_crudo is None and med.get("valor_bool") is not None:
             valor_crudo = med.get("valor_bool")
         veto = _evaluar_veto(
-            valor_crudo, umbral_cfg.get("veto"),
+            valor_crudo,
+            umbral_cfg.get("veto") if umbral_cfg.get("politica") == "bloqueante" else None,
             med.get("confianza"), perfil.confianza_minima_veto,
         )
         if veto is not None:
@@ -246,7 +277,9 @@ def calcular_evidencia(
             }
         )
 
-    score_bruto = round(score_bruto, 2)
+    # Rounded contributions can overshoot the contractual 100 ceiling by a
+    # few hundredths even when every individual puntaje is within range.
+    score_bruto = min(100.0, round(score_bruto, 2))
     tope = min((v["tope_score"] for v in vetos), default=None)
     score = round(min(score_bruto, tope) if tope is not None else score_bruto, 2)
     if not score <= score_bruto:

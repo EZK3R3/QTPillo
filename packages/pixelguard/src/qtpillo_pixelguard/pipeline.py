@@ -271,31 +271,36 @@ def _ejecutar_productor_con_timeout(
                 "_error": str(exc),
             }
 
-    # Timeout vía ThreadPoolExecutor.
-    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
-        future = executor.submit(productor.callable, contextos_autorizados)
-        try:
-            producido = future.result(timeout=timeout_ms / 1000.0)
-            return _success_shape(producido or {})
-        except concurrent.futures.TimeoutError:
-            return {
-                "mediciones_por_evidencia": {},
-                "embeddings": [],
-                "artefactos": [],
-                "metricas": {},
-                "categoria_fallo": "timeout",
-                "_motivo_senal": MOTIVO_FALLO_SENAL["timeout"],
-            }
-        except Exception as exc:  # noqa: BLE001
-            return {
-                "mediciones_por_evidencia": {},
-                "embeddings": [],
-                "artefactos": [],
-                "metricas": {},
-                "categoria_fallo": "fallo_productor",
-                "_motivo_senal": MOTIVO_FALLO_SENAL["fallo_productor"],
-                "_error": str(exc),
-            }
+    # Timeout vía ThreadPoolExecutor.  Nunca usar el context manager aquí:
+    # __exit__ espera a un productor tardío y puede bloquear indefinidamente
+    # el cierre de la corrida.
+    executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    future = executor.submit(productor.callable, contextos_autorizados)
+    try:
+        producido = future.result(timeout=timeout_ms / 1000.0)
+        return _success_shape(producido or {})
+    except concurrent.futures.TimeoutError:
+        future.cancel()
+        return {
+            "mediciones_por_evidencia": {},
+            "embeddings": [],
+            "artefactos": [],
+            "metricas": {},
+            "categoria_fallo": "timeout",
+            "_motivo_senal": MOTIVO_FALLO_SENAL["timeout"],
+        }
+    except Exception as exc:  # noqa: BLE001
+        return {
+            "mediciones_por_evidencia": {},
+            "embeddings": [],
+            "artefactos": [],
+            "metricas": {},
+            "categoria_fallo": "fallo_productor",
+            "_motivo_senal": MOTIVO_FALLO_SENAL["fallo_productor"],
+            "_error": str(exc),
+        }
+    finally:
+        executor.shutdown(wait=False, cancel_futures=True)
 
 
 def ejecutar_pipeline(
@@ -443,7 +448,14 @@ def ejecutar_pipeline(
                 for eid, mediciones in meds_ev.items():
                     if eid not in mediciones_por_evidencia:
                         mediciones_por_evidencia[eid] = []
-                    mediciones_por_evidencia[eid].extend(list(mediciones or []))
+                    for medicion in mediciones or []:
+                        # La declaración del perfil es la única autoridad para
+                        # la identidad persistible. Copiar evita mutar la salida
+                        # del productor y retirar claves internas de resolución.
+                        normalizada = dict(medicion)
+                        normalizada.pop("modelo_clave", None)
+                        normalizada["modelo_id"] = decl.modelo_id
+                        mediciones_por_evidencia[eid].append(normalizada)
                 embeddings.extend(resultado.get("embeddings", []) or [])
                 artefactos.extend(resultado.get("artefactos", []) or [])
                 local_metricas = resultado.get("metricas", {}) or {}

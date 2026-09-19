@@ -8,6 +8,10 @@ from qtpillo_worker.composicion import (
     componer_dependencias,
     construir_productores_configurados,
 )
+from qtpillo_worker.adaptadores.inferencia.productores import (
+    construir_productores_por_etapa,
+)
+from qtpillo_pixelguard.contratos import ProductorDeclaracion
 from qtpillo_worker.orquestacion.analisis import procesar_corrida
 
 
@@ -100,6 +104,39 @@ def test_composicion_inyecta_preparacion_y_fabrica_ca4():
         ("fijar", "e2", "0000000000000001"),
         ("buscar", "e2", 3650, 1000),
     ]
+
+
+def test_fabrica_resuelve_productor_clave_y_modelo_en_precedencia():
+    declaracion = ProductorDeclaracion(
+        productor_id="productor-preferido",
+        modelo_id="22222222-2222-4222-8222-222222222222",
+        modelo_clave="modelo-preferido",
+        senales_esperadas=(),
+    )
+    perfil = type("Perfil", (), {"productores_por_etapa": {"recaptura": (declaracion,)}, "recaptura": None})()
+    por_productor = lambda _ctx: {"mediciones_por_evidencia": {}}
+    por_clave = lambda _ctx: {"mediciones_por_evidencia": {}}
+    por_modelo = lambda _ctx: {"mediciones_por_evidencia": {}}
+
+    ejecutores = construir_productores_por_etapa(
+        perfil,
+        registro={
+            declaracion.productor_id: por_productor,
+            declaracion.modelo_clave: por_clave,
+            declaracion.modelo_id: por_modelo,
+        },
+    )
+    assert ejecutores["recaptura"][0].callable is por_productor
+
+    solo_clave = construir_productores_por_etapa(
+        perfil, registro={declaracion.modelo_clave: por_clave}
+    )
+    assert solo_clave["recaptura"][0].callable is por_clave
+
+    solo_modelo = construir_productores_por_etapa(
+        perfil, registro={declaracion.modelo_id: por_modelo}
+    )
+    assert solo_modelo["recaptura"][0].callable is por_modelo
 
 
 def test_composicion_productiva_no_autodescubre_puertos_contexto_geotemporal():

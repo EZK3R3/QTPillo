@@ -119,6 +119,7 @@ class DeclaracionMuestra(BaseModel):
     split: Literal["train", "valid", "test"]
     sha256: Optional[StrictStr] = Field(default=None, max_length=64)
     notas: Optional[StrictStr] = Field(default=None, max_length=500)
+    etiquetas_recaptura: Optional["EtiquetasRecaptura"] = None
 
     @field_validator("categoria")
     @classmethod
@@ -149,6 +150,38 @@ class DeclaracionMuestra(BaseModel):
         if value is None:
             return None
         return sanear_texto(value, max_chars=500)
+
+
+class EtiquetasRecaptura(BaseModel):
+    """Etiquetas opcionales y cerradas para segmentar el benchmark CA7."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    dispositivo_captura: Optional[StrictStr] = Field(default=None, max_length=80)
+    tipo_pantalla: Optional[StrictStr] = Field(default=None, max_length=80)
+    resolucion: Optional[StrictStr] = Field(default=None, max_length=40)
+    iluminacion: Optional[StrictStr] = Field(default=None, max_length=80)
+    artefactos: list[StrictStr] = Field(default_factory=list, max_length=12)
+    variante: Optional[StrictStr] = Field(default=None, max_length=80)
+
+    @field_validator(
+        "dispositivo_captura", "tipo_pantalla", "resolucion",
+        "iluminacion", "variante",
+    )
+    @classmethod
+    def _sanear_etiqueta(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        return sanear_texto(value, max_chars=80).strip() or None
+
+    @field_validator("artefactos")
+    @classmethod
+    def _sanear_artefactos(cls, value: list[str]) -> list[str]:
+        saneados = [sanear_texto(item, max_chars=80).strip() for item in value]
+        saneados = [item for item in saneados if item]
+        if len(set(saneados)) != len(saneados):
+            raise ValueError("artefactos no puede tener duplicados")
+        return saneados
 
 
 # ---------------------------------------------------------------------------
@@ -218,6 +251,54 @@ class MetricasCandidato(BaseModel):
     costo_usd: StrictFloat = Field(ge=0)
 
 
+class CorteRecaptura(BaseModel):
+    """Matriz binaria de un corte de reporte, sin identificadores de muestras."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    corte: StrictFloat = Field(ge=0, le=1)
+    tp: StrictInt = Field(ge=0)
+    fp: StrictInt = Field(ge=0)
+    fn: StrictInt = Field(ge=0)
+    tn: StrictInt = Field(ge=0)
+    abstenciones: StrictInt = Field(ge=0)
+    no_evaluables: StrictInt = Field(ge=0)
+    fallos: StrictInt = Field(ge=0)
+    cobertura: StrictFloat = Field(ge=0, le=1)
+
+
+class SegmentoRecaptura(BaseModel):
+    """Métrica agregada de un eje de etiquetas presente en el corpus."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    eje: StrictStr = Field(min_length=1, max_length=40)
+    valor: StrictStr = Field(min_length=1, max_length=80)
+    muestras: StrictInt = Field(ge=0)
+    evaluadas: StrictInt = Field(ge=0)
+    cobertura: StrictFloat = Field(ge=0, le=1)
+
+
+class ReporteRecapturaShadow(BaseModel):
+    """Bloque agregado del benchmark específico de recaptura."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    modelo_id: StrictStr = Field(min_length=1, max_length=120)
+    revision: StrictStr = Field(min_length=1, max_length=120)
+    modo: Literal["shadow"] = "shadow"
+    origen_dato: Literal["real", "simulado"]
+    cortes: list[CorteRecaptura]
+    corte_reporte: StrictFloat = Field(ge=0, le=1)
+    cobertura: StrictFloat = Field(ge=0, le=1)
+    latencias_ms: dict[str, StrictFloat] = Field(default_factory=dict)
+    segmentos: list[SegmentoRecaptura] = Field(default_factory=list)
+    muestras_esperadas: StrictInt = Field(ge=0)
+    muestras_evaluadas: StrictInt = Field(ge=0)
+    oficialidad: Literal["oficial", "no_oficial"]
+    causas_no_oficialidad: list[StrictStr] = Field(default_factory=list)
+
+
 # ---------------------------------------------------------------------------
 # ReporteBenchmark y ResultadoBenchmark (alias canónico)
 # ---------------------------------------------------------------------------
@@ -240,6 +321,7 @@ class _ReporteBenchmarkBase(BaseModel):
     estado: Literal["completo", "incompleto"]
     mvp: StrictBool = False
     candidatos: list[MetricasCandidato] = Field(default_factory=list)
+    recaptura_shadow: Optional[ReporteRecapturaShadow] = None
 
 
 class ReporteBenchmark(_ReporteBenchmarkBase):
@@ -378,7 +460,11 @@ __all__ = [
     "CorpusNoAccesible",
     # Modelos
     "DeclaracionMuestra",
+    "EtiquetasRecaptura",
     "EstadoCorpus",
+    "CorteRecaptura",
+    "SegmentoRecaptura",
+    "ReporteRecapturaShadow",
     "MetricasCandidato",
     "ReporteBenchmark",
     "ResultadoBenchmark",

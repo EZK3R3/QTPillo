@@ -1,0 +1,106 @@
+/* eslint-disable */
+/**
+ * Archivo GENERADO por packages/contracts/scripts/generar_ts.mjs (pnpm contracts:ts).
+ * No editar a mano: cambiar el JSON Schema en packages/contracts/schemas/ y regenerar.
+ */
+
+/**
+ * Reporte canónico de una corrida de benchmark reproducible de PixelGuard. Describe QUÉ versión se midió, EN QUÉ partición, POR QUÉ candidato y CON QUÉ métricas. NO incluye imágenes, placas ni coordenadas: el reporte es el resumen AGREGADO, no el detalle reproducible (el detalle vive en antifraude.calibracion_senales y antifraude.scores_evidencia). additionalProperties=false cierra el dominio y evita que campos sensibles (rutas, ids de evidencia) se cuelen sin querer.
+ */
+export interface BenchmarkReporteV1 {
+  version: 1;
+  /**
+   * Clave de dataset_versiones.clave sobre la que se corrió el benchmark.
+   */
+  dataset_version: string;
+  /**
+   * SHA-256 de la lista ORDENADA de sha256 de las muestras. Es lo que vuelve a este reporte REPRODUCIBLE: idéntico dataset_hash implica universo comparable.
+   */
+  dataset_hash: string;
+  /**
+   * Partición evaluada. Por contrato, las métricas entregadas siempre son sobre test; train/valid aparecen en reportes de calibración, no de resultados finales.
+   */
+  particion: "train" | "valid" | "test" | "completo";
+  /**
+   * Semilla del split, identica a dataset_version.semilla.
+   */
+  semilla: number | null;
+  /**
+   * Resultados por cada candidato evaluado. Una corrida típica incluye el modelo oficial + 1..2 baselines.
+   */
+  candidatos: {
+    /**
+     * Identificador del candidato (e.g. claude-haiku-4-5, baseline_recaptura_v2).
+     */
+    nombre: string;
+    /**
+     * Origen de ejecución del candidato. remoto implica registrar_transferencia() ANTES del procesamiento.
+     */
+    tipo: "local" | "remoto";
+    resultados: {
+      /**
+       * Métricas por una de las 6 categorías. La suma de aciertosa + falsos positivos + falsos negativos DEBE ser la cantidad esperada por categoría.
+       */
+      por_categoria: {
+        categoria: "autentica" | "recaptura" | "editada" | "ia_generada" | "duplicada" | "adversarial";
+        muestras: number;
+        aciertos: number;
+        falsos_positivos: number;
+        falsos_negativos: number;
+        precision: number;
+        recall: number;
+        f1: number | null;
+      }[];
+    };
+  }[];
+  /**
+   * Instante de la corrida (UTC). Es el sello de auditoría del reporte: dos reportes con dataset_hash + semilla idénticos pero fechas distintas son dos corridas comparables.
+   */
+  fecha: string;
+  /**
+   * completo solo si TODAS las categorías están representadas con muestras suficientes. incompleto si al menos una categoría quedó con 0 muestras o el agregado no se pudo calcular.
+   */
+  estado: "completo" | "incompleto";
+  /**
+   * true solo para el corpus inicial (45 imágenes MVP): indica que las métricas SON operativas, no estadísticas calibradas.
+   */
+  mvp: boolean;
+  recaptura_shadow?: {
+    modelo_id: string;
+    revision: string;
+    modo: "shadow";
+    origen_dato: "real" | "simulado";
+    /**
+     * @minItems 1
+     */
+    cortes: CorteRecaptura[];
+    corte_reporte: number;
+    cobertura: number;
+    latencias_ms: {
+      [k: string]: number | undefined;
+    };
+    segmentos: SegmentoRecaptura[];
+    muestras_esperadas: number;
+    muestras_evaluadas: number;
+    oficialidad: "oficial" | "no_oficial";
+    causas_no_oficialidad: string[];
+  };
+}
+export interface CorteRecaptura {
+  corte: number;
+  tp: number;
+  fp: number;
+  fn: number;
+  tn: number;
+  abstenciones: number;
+  no_evaluables: number;
+  fallos: number;
+  cobertura: number;
+}
+export interface SegmentoRecaptura {
+  eje: string;
+  valor: string;
+  muestras: number;
+  evaluadas: number;
+  cobertura: number;
+}

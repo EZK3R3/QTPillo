@@ -31,6 +31,7 @@ MAPPINGS = [
 # constraint -> schema file migration 44 was generated with; migration 46 replaces the constraint.
 CONGELADOS = {
     "evidencias_detecciones_esquema": Path(__file__).parent / "congelados/lote44/detecciones.v1.json",
+    "evaluaciones_corridas_payload_esquema": Path(__file__).parent / "congelados/lote44/evaluacion_corrida.v1.json",
 }
 # Tolerance registrar_evaluacion_corrida() applies when recomputing declared metrics.
 TOLERANCIA = 0.0005
@@ -127,7 +128,13 @@ def render_test():
         table, _, constraint, name, _, _, _ = m
         if constraint in CONGELADOS:
             continue
-        literal = sql_literal(mapped_schema(m))
+        literal = sql_literal(
+            mapped_schema(
+                m,
+                congelado=m[2] in CONGELADOS,
+                congelados=CONGELADOS,
+            )
+        )
         aserciones.append(f"select is((select replace((regexp_match(pg_get_expr(conbin, conrelid), $re$json_matches_schema\\('((?:[^']|'')*)'::json$re$))[1], $q$''$q$, $q$'$q$)::jsonb from pg_constraint where conrelid='{table}'::regclass and conname='{constraint}'), ({literal})::jsonb, '{constraint}: exact canonical schema');")
         for value, accepted, label in [(None, False, "rejects JSON null"),
                                        (example(name, "valido"), True, f"accepts examples/{name}.valido.json"),

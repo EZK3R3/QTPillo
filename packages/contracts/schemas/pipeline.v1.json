@@ -86,6 +86,18 @@
         "open_meteo": {"$ref":"#/$defs/proveedor"}, "overpass": {"$ref":"#/$defs/proveedor"},
         "destinos_permitidos": {"type":"object","additionalProperties":false,"required":["open_meteo","overpass"],"properties":{"open_meteo":{"type":"array","items":{"type":"string","format":"uri"}},"overpass":{"type":"array","items":{"type":"string","format":"uri"}}}}
       }
+    },
+    "recaptura": {
+      "type": "object", "additionalProperties": false,
+      "required": ["modo", "revision_autorizada", "categorias_visibles", "timeout_ms_por_evidencia", "timeout_ms_corrida", "licencia_aprobada"],
+      "properties": {
+        "modo": { "enum": ["shadow", "desactivado"] },
+        "revision_autorizada": { "const": "recaptura_fft_cpu.v1" },
+        "categorias_visibles": { "type": "array", "minItems": 1, "maxItems": 4, "uniqueItems": true, "items": { "enum": ["moire", "cuadricula_pixeles", "bandas_refresco", "reflejos"] } },
+        "timeout_ms_por_evidencia": { "const": 500 },
+        "timeout_ms_corrida": { "const": 1500 },
+        "licencia_aprobada": { "const": true }
+      }
     }
   },
   "$defs": {
@@ -95,6 +107,10 @@
     {
       "if": { "properties": { "version": { "const": "v5" } } },
       "then": { "required": ["embeddings"] }
+    },
+    {
+      "if": { "properties": { "version": { "const": "v7" } } },
+      "then": { "required": ["recaptura"] }
     }
   ]
 }

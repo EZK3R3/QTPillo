@@ -11,14 +11,11 @@ alter function public.preparar_contexto_ca6(uuid)
 alter function public.fijar_contexto_ca6(uuid, jsonb)
   rename to persistir_contexto_geotemporal_reporte;
 
-update public.modelos_ia
-   set clave = 'contexto-geotemporal-reporte',
-       nombre = 'Contexto geotemporal del reporte'
- where clave = 'contexto-geotemporal-ca6';
-
 -- La migración 60 materializó estas proyecciones con la clave histórica del
--- modelo. Al renombrarla, se conserva el contrato completo de la proyección
--- actualizando únicamente las condiciones funcionales del modelo geotemporal.
+-- modelo en una instalación histórica. En esta secuencia limpia, la migración
+-- 60 ya publica la clave funcional para respetar la inmutabilidad del modelo
+-- una vez asociado a un perfil publicado. Se conserva el contrato completo de
+-- la proyección actualizando únicamente las condiciones funcionales del modelo.
 create or replace function antifraude.perfil_vigente()
 returns table (perfil_id uuid, clave text, calibrado boolean, pipeline jsonb, pesos jsonb, umbrales jsonb, bandas jsonb, regla_agregacion jsonb, modelos jsonb)
 language sql stable security definer set search_path = '' as $$

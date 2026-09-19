@@ -1,0 +1,20 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/evaluacion_corrida.v1.json",
+  "description": "Ejemplo invalido: el bloque shadow intenta transportar un identificador de evidencia.",
+  "value": {
+    "version": 1,
+    "ejecutada_en": "2026-09-19T12:00:00Z",
+    "perfil_ejecucion_id": "0c7d3f2a-5b1e-4a9c-8d6f-2e4b1a3c5d7e",
+    "prompt_version": null,
+    "dataset": { "version": "ds-2026-09-v1", "hash": "4f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8", "particion": "test", "semilla": null },
+    "origen_dato": "simulado",
+    "herramienta": { "nombre": "pixelguard-benchmark", "version": "1.0.0", "commit": null },
+    "mvp": false,
+    "estado": "incompleto",
+    "resultados": {
+      "fraude": [], "clasificacion": [], "ocr": null, "latencias": [],
+      "integridad": null, "guardrails": null, "cobertura": null,
+      "recaptura_shadow": { "evidencia_id": "2f3a9c1e-8b47-4d2a-9f31-6c0e5a7b8d90" }
+    }
+  }
+}

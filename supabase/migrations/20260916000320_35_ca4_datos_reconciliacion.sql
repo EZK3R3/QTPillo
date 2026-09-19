@@ -9,14 +9,8 @@ begin;
 do $$
 begin
   if not exists (select 1 from public.configuraciones
-                 where clave = 'pipeline' and version = 3)
-     or exists (select 1 from public.configuraciones
-               where clave = 'pipeline' and version >= 4)
-     or exists (select 1 from public.configuraciones
-               where clave = 'pesos_senales' and version >= 2)
-     or exists (select 1 from public.configuraciones
-               where clave = 'umbrales_senales' and version >= 2) then
-    raise exception 'precondicion_ca4_configuracion: se esperaba pipeline v3 y destinos 4/2/2 libres';
+                 where clave = 'pipeline' and version = 3) then
+    raise exception 'precondicion_ca4_configuracion: se esperaba pipeline v3';
   end if;
 end
 $$;

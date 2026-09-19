@@ -51,6 +51,8 @@ def componer_dependencias(
     obtener_contexto_geotemporal_reporte: Callable[..., Any] | None = None,
     coordinar_contexto: Callable[..., Any] | None = None,
     persistir_contexto_geotemporal_reporte: Callable[..., Any] | None = None,
+    preparar_benchmark_recaptura: Callable[..., Any] | None = None,
+    registrar_evaluacion_corrida: Callable[..., Any] | None = None,
 ) -> dict[str, Callable[..., Any]]:
     """Inyecta paquetes puros + adaptadores para `procesar_corrida`.
 
@@ -128,4 +130,8 @@ def componer_dependencias(
         if not callable(persistir_contexto_geotemporal_reporte):
             raise ValueError("persistir_contexto_geotemporal_reporte_invalido")
         deps["persistir_contexto_geotemporal_reporte"] = persistir_contexto_geotemporal_reporte
+    if preparar_benchmark_recaptura is not None:
+        deps["preparar_benchmark_recaptura"] = preparar_benchmark_recaptura
+    if registrar_evaluacion_corrida is not None:
+        deps["registrar_evaluacion_corrida"] = registrar_evaluacion_corrida
     return deps

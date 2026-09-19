@@ -1649,6 +1649,7 @@ export type Database = {
           etiqueta_fraude: boolean | null
           etiqueta_plagio: boolean
           etiquetado_en: string | null
+          etiquetas_recaptura: Json | null
           evidencia_id: string | null
           fuente: string | null
           generador: string | null
@@ -1673,6 +1674,7 @@ export type Database = {
           etiqueta_fraude?: boolean | null
           etiqueta_plagio?: boolean
           etiquetado_en?: string | null
+          etiquetas_recaptura?: Json | null
           evidencia_id?: string | null
           fuente?: string | null
           generador?: string | null
@@ -1697,6 +1699,7 @@ export type Database = {
           etiqueta_fraude?: boolean | null
           etiqueta_plagio?: boolean
           etiquetado_en?: string | null
+          etiquetas_recaptura?: Json | null
           evidencia_id?: string | null
           fuente?: string | null
           generador?: string | null
@@ -3777,15 +3780,6 @@ export type Database = {
           valor: number
         }[]
       }
-      persistir_contexto_geotemporal_reporte: {
-        Args: { p_analisis_id: string; p_payload: Json }
-        Returns: {
-          estado: string
-          fuentes_disponibles: number
-          fuentes_reales: number
-          reporte_id: string
-        }[]
-      }
       fijar_phash: {
         Args: { p_evidencia_id: string; p_phash: string }
         Returns: unknown
@@ -3869,7 +3863,6 @@ export type Database = {
         Args: { p_base: string; p_dominio: string; p_url: string }
         Returns: boolean
       }
-      ping_actividad: { Args: never; Returns: undefined }
       obtener_contexto_geotemporal_reporte: {
         Args: { p_analisis_id: string }
         Returns: {
@@ -3884,6 +3877,32 @@ export type Database = {
           recibido_en: string
           reporte_id: string
           timezone: string
+        }[]
+      }
+      persistir_contexto_geotemporal_reporte: {
+        Args: { p_analisis_id: string; p_payload: Json }
+        Returns: {
+          estado: string
+          fuentes_disponibles: number
+          fuentes_reales: number
+          reporte_id: string
+        }[]
+      }
+      ping_actividad: { Args: never; Returns: undefined }
+      preparar_benchmark_recaptura: {
+        Args: { p_particion: string; p_version: string }
+        Returns: {
+          categoria: Database["public"]["Enums"]["categoria_muestra"]
+          dataset_activo: boolean
+          dataset_estado: string
+          dataset_hash: string
+          dataset_version: string
+          etiquetas_recaptura: Json
+          muestra_id: string
+          particion: string
+          ruta_storage: string
+          semilla: number
+          sha256: string
         }[]
       }
       publicar_configuracion: {
@@ -3923,6 +3942,10 @@ export type Database = {
         }[]
       }
       registrar_evaluacion_corrida: {
+        Args: { p_corrida: Json }
+        Returns: string
+      }
+      registrar_evaluacion_corrida_v1: {
         Args: { p_corrida: Json }
         Returns: string
       }
@@ -4046,6 +4069,10 @@ export type Database = {
           isSetofReturn: true
         }
       }
+      validar_recaptura_shadow: {
+        Args: { p_corrida: Json }
+        Returns: undefined
+      }
       vault_secreto: { Args: { p_nombre: string }; Returns: string }
       verificar_cadena: {
         Args: { p_reporte_id: string }
@@ -4159,7 +4186,7 @@ export type Database = {
         | "duplicado"
         | "purgado"
       estado_sello: "pendiente" | "confirmado" | "fallido"
-      estado_senal: "evaluada" | "omitida" | "fallida"
+      estado_senal: "evaluada" | "omitida" | "fallida" | "shadow"
       estado_version: "borrador" | "validado" | "activo" | "retirado"
       etapa_analisis:
         | "integridad"
@@ -4464,7 +4491,7 @@ export const Constants = {
         "purgado",
       ],
       estado_sello: ["pendiente", "confirmado", "fallido"],
-      estado_senal: ["evaluada", "omitida", "fallida"],
+      estado_senal: ["evaluada", "omitida", "fallida", "shadow"],
       estado_version: ["borrador", "validado", "activo", "retirado"],
       etapa_analisis: [
         "integridad",

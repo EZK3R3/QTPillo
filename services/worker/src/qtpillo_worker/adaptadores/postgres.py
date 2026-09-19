@@ -119,7 +119,7 @@ class PostgresWorker:
                     "hash_servidor": fila.get("sha256_servidor"),
                     "origen_captura": fila.get("origen_captura"),
                     "cliente_version": fila.get("cliente_version"),
-                    "capturado_en": fila.get("capturado_en"),
+                    "capturado_en": str(fila.get("capturado_en")) if fila.get("capturado_en") else None,
                     "gps_lat": float(fila["latitud"]) if fila.get("latitud") is not None else None,
                     "gps_lon": float(fila["longitud"]) if fila.get("longitud") is not None else None,
                     "precision_gps_m": float(fila["precision_gps_m"]) if fila.get("precision_gps_m") is not None else None,

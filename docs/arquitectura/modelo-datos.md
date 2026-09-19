@@ -1,6 +1,6 @@
 # Modelo de datos de QTPillo
 
-Este es el **único documento canónico del modelo de datos**. Describe la base Supabase (PostgreSQL 17) del piloto tal como la definen las 65 migraciones actuales de `supabase/migrations/` (el baseline histórico de 51 se conserva en HANDOVER): qué tablas existen, qué significa cada columna, qué garantiza cada trigger, quién puede leer y escribir qué, cómo se encola y se ejecuta el análisis, cómo se encadena la custodia, cómo se retiene y se borra, y qué contratos ofrece la base a cada módulo. Dice **qué es** el modelo y **por qué** es así.
+Este es el **único documento canónico del modelo de datos**. Describe la base Supabase (PostgreSQL 17) del piloto tal como la definen los 72 archivos de migración actuales de `supabase/migrations/` (el baseline histórico de 51 se conserva en HANDOVER): qué tablas existen, qué significa cada columna, qué garantiza cada trigger, quién puede leer y escribir qué, cómo se encola y se ejecuta el análisis, cómo se encadena la custodia, cómo se retiene y se borra, y qué contratos ofrece la base a cada módulo. Dice **qué es** el modelo y **por qué** es así.
 
 **Para quién.** Para quien construya cualquier módulo que hable con la base: el worker de inferencia, la API, el backoffice, la PWA, el servidor MCP o las pruebas. Este documento orienta la implementación; consultar las firmas y restricciones exactas en las migraciones y pruebas antes de escribir un adaptador. Si algo aquí contradice una migración, manda la migración y este documento tiene un error que hay que corregir.
 
@@ -76,7 +76,7 @@ Un tercer esquema, `extensions`, aloja pgcrypto, PostGIS, pgvector y pg_jsonsche
 | `pgcrypto` | `extensions` | `digest(…, 'sha256')` para el hash del aviso legal, la cadena de custodia, el hash del motivo de una decisión, la api key de integración (`gen_random_bytes`) y su hash, y el SHA-256 del payload de una evaluación de métricas | la cadena de custodia y el consentimiento verificable |
 | `postgis` | `extensions` | `geography(Point, 4326)` en `reportes.ubicacion` y `ciudades.centro`; `geometry(MultiPolygon, 4326)` en `ciudades.limite`; `st_contains` para el geofence en cada inserción; `st_makepoint`/`st_setsrid` para redondear la ubicación al purgar; `st_hexagongrid`, `st_transform` y `st_asgeojson` para el mapa de calor por celdas (§7.2) | el geofence de ciudad, la señal `gps_en_ciudad`, la deduplicación espacial y el mapa de calor |
 | `vector` | `extensions` | `vector(768)` en `antifraude.evidencia_embeddings` con índice HNSW y operador coseno `<=>` | la señal `embedding_near_dup` (near-duplicates por embedding) |
-| `pg_jsonschema` | `extensions` | `json_matches_schema()` en los `CHECK` de todo JSONB contractual (32 CHECK generados desde `packages/contracts/schemas/`, que contiene 37 esquemas, más el de `regiones_redactadas` del lote 0099) | la validación de forma de los payloads en la base; la lista blanca del RUNT y del EXIF dejaría de ser una garantía |
+| `pg_jsonschema` | `extensions` | `json_matches_schema()` en los `CHECK` de todo JSONB contractual (32 CHECK generados desde `packages/contracts/schemas/`, que contiene 46 esquemas, más el de `regiones_redactadas` del lote 0099) | la validación de forma de los payloads en la base; la lista blanca del RUNT y del EXIF dejaría de ser una garantía |
 | `pg_cron` | `cron` | los 4 jobs: retención diaria, reconciliación del borrado, recuperación de análisis colgados, ping de actividad | la retención automática (L06) y la recuperación de workers muertos |
 | `pg_net` | `net` | `http_delete` contra la Storage API desde `ejecutar_retencion()`; `_http_response` para reconciliar | el borrado de objetos de Storage desde la base |
 | `supabase_vault` | `vault` | `vault_secreto('supabase_url')` y `vault_secreto('service_role_key')` leídos solo por `postgres` | la retención tendría que llevar un secreto en una migración, lo que está prohibido |
@@ -1958,7 +1958,7 @@ En el catálogo de arranque son bloqueantes `ia_generada_prob`, `moire_fft`, `tr
 
 ### 9.6 Piso de señales, renormalización e identidades
 
-- **Piso.** `pipeline.minimo_senales` (6) evaluadas por evidencia y cada familia de `familias_obligatorias` (`ia_generada`, `recaptura`, `hash_cliente`) con al menos una evaluada. Por debajo, no hay score: el motor no debe llegar a insertar y, si llega, la base falla con `senales_insuficientes`. Un score sobre dos señales no es un ensemble.
+- **Piso.** En perfiles históricos aplica `pipeline.minimo_senales` y sus familias obligatorias. En v7, `recaptura` se retira de `familias_obligatorias` y `moire_fft` de las compuertas: el shadow no puede bloquear, alterar el score ni impedir el cierre. El motor conserva la fila de trazabilidad con peso/contribución cero.
 - **Renormalización.** `peso_nominal = peso_familia × peso_señal` del perfil. `peso = peso_nominal / Σ peso_nominal de las evaluadas de esta evidencia`, de modo que Σ `peso` = 1. Una señal omitida o fallida tiene `peso = 0`. Omitir no regala ni quita puntos.
 - **Identidades por evidencia.** `score_bruto = Σ contribucion = Σ puntaje × peso`; `Σ contribucion = 100 − Σ penalizacion` porque los pesos efectivos suman 1. Las columnas `contribucion` y `penalizacion` son generadas.
 - **Bandas.** `banda_score(score, umbral_bajo, umbral_alto)`: `< bajo` → `descartar`; `< alto` → `revisar`; si no, `aceptar`. Arranque 40/70. Los topes de veto (39 y 69) quedan por debajo de las bandas para que un empate nunca invierta la semántica.
@@ -1978,6 +1978,7 @@ set local role qtpillo_worker;
 select analisis_id from public.tomar_analisis('w-humo') \gset
 select id as ev   from public.evidencias where tipo = 'original' limit 1 \gset
 select id as m_ia  from public.modelos_ia where clave = 'detector-ia-siglip-dinov2' \gset
+-- Histórico excluido de v7; el perfil vigente usa recaptura-qtpillo-fft-v1.
 select id as m_rec from public.modelos_ia where clave = 'recaptura-fft-gb' \gset
 select id as m_emb from public.modelos_ia where clave = 'embedding-dinov2-base' \gset
 select id as m_ph  from public.modelos_ia where clave = 'hash-phash-imagehash' \gset
@@ -2251,7 +2252,7 @@ Las migraciones de datos (19 a 24, y la siembra del lote 37) son idempotentes (`
 | 21 | `reglas_pico_placa` | 10 | Medellín 2026-II (03-ago a 31-dic), 05:00-20:00, lunes a viernes; carros por **último** dígito (1-7, 0-3, 4-6, 5-9, 2-8), motos por **primer** dígito con la misma rotación; exentos `electrico`, `hibrido` | `verificado = false` en las 10: la rotación es un marcador hasta cotejar el decreto; el motor escribe `regla_verificada = false` y nunca se sanciona automáticamente con una regla sin cotejar |
 | 21 | `dias_no_habiles` | 18 | Festivos nacionales 2026 (`ciudad_id` null) | 5 de cálculo litúrgico con `PENDIENTE:` y `verificado = false`; 13 con Ley 51/1983 |
 | 22 | `antifraude.senales_catalogo` | 17 | Las 17 señales con familia, etapa, ámbito, normalización, `params_default`, política, condición y plantilla: 6 bloqueantes (`ia_generada_prob`, `moire_fft`, `trufor_prob`, `embedding_near_dup`, `phash_dup`, `hash_coincide`), 10 degradantes, 1 informativa (`calidad_imagen`); `trufor_prob` y `splicing_prob` condicionales a la compuerta de splicing | `params_default` son valores de arranque; `v_calibracion_vigente.sin_calibrar = true` para las 17 |
-| 23 | `modelos_ia` | 11 | `vlm-claude-haiku-4-5` (prompt v1), `redaccion-egoblur-gen2`, `ocr-fast-alpr`, `detector-ia-siglip-dinov2`, `recaptura-fft-gb`, `splicing-trufor`, `splicing-catnet`, `embedding-dinov2-base` (768), `hash-phash-imagehash`, `deteccion-objetos`, `motor-reglas-pico-placa` | `version` y `licencia` con marcadores `[…-A-FIJAR-EN-APPLY]` / `[LICENCIA-…-A-CONFIRMAR]` en 7 filas |
+| 23/63 | `modelos_ia` | 12 | Catálogo histórico más `recaptura-qtpillo-fft-v1` (propio, `recaptura_fft_cpu.v1`, CPU, solo shadow); `recaptura-fft-gb` queda histórico y no se asocia al perfil v7 | La identidad persistible es el UUID; la clave solo resuelve catálogo/benchmark |
 | 23 | `configuraciones` | 5 | Versión 1 de `umbrales_score` (40/70), `pesos_senales` (dos niveles, familias suman 1,00), `umbrales_senales` (normalización, umbral y veto por señal; topes 39 para bloqueantes, 69 para degradantes; `calibracion_id` null), `limites_captura` (1,5 MB, 2048 px, 3 fotos, 4 MIME), `pipeline` (16 etapas, `near_dup_umbral` 0,92, `phash_hamming_max` 6, compuerta de splicing, `minimo_senales` 6, `familias_obligatorias`) | `[DEFAULT]` en la descripción; `on conflict do nothing` (versión inmutable) |
 | 24 | `antifraude.perfiles_ejecucion` + `perfil_modelos` | 1 + 12 | `perfil-2026-09-v1`: las cuatro configuraciones versión 1, sin calibración, regla `minimo_con_consenso` (divergencia 25, confianza mínima de veto 0,80), aprobado por `migracion`; 12 asignaciones de modelo por etapa (dos para `splicing`, dos para `duplicados`). Se crea en `borrador`, se asignan los modelos y solo entonces pasa a `vigente` en la misma transacción | Si el perfil ya existe no se toca (inmutable) |
 | 37 | `configuraciones` | 3 | Versión 1 de `limites_ingesta` (60 minutos, 10 por autor, 20 por huella), `mapa_calor` (`k_minimo` 5) y `metas_reto` (integridad 100 %) | `insert … where not exists` por clave y versión; los límites de ingesta son valores iniciales sin datos de uso |
@@ -2320,7 +2321,7 @@ Corre como `postgres`. Los cuatro jobs de §12.2. Secretos por nombre desde Vaul
 
 ### 14.7 Esquemas JSON de `packages/contracts` con columna o frontera
 
-`packages/contracts/schemas/` contiene 37 esquemas (draft 2020-12). La tabla lista los 30 que respaldan una columna de la base o una frontera entre módulos; tras ella se nombran los 7 restantes. Los CHECK canónicos se generan desde JSON Schema mediante `packages/contracts/check_contracts.py`, y los del backoffice mediante `packages/contracts/backoffice_contracts.py` (lote 44); todas las referencias se resuelven al generar. Los dos esquemas con tuplas de longitud fija, `detecciones.v1` y `neurocnt_hechos_visuales.v1`, llevan el literal que aplica `pg_jsonschema` y lo genera `packages/contracts/pg_jsonschema_contracts.py` (lote 46, DA-37). El gate compara el resultado con el SQL versionado y pgTAP compara el catálogo aplicado.
+`packages/contracts/schemas/` contiene 46 esquemas (draft 2020-12). Los CHECK canónicos se generan desde JSON Schema mediante `packages/contracts/check_contracts.py`, y los del backoffice mediante `packages/contracts/backoffice_contracts.py` (lote 44); todas las referencias se resuelven al generar. Los dos esquemas con tuplas de longitud fija, `detecciones.v1` y `neurocnt_hechos_visuales.v1`, llevan el literal que aplica `pg_jsonschema` y lo genera `packages/contracts/pg_jsonschema_contracts.py` (lote 46, DA-37). El gate compara el resultado con el SQL versionado y pgTAP compara el catálogo aplicado.
 
 | esquema | columna o frontera | validado por |
 |---|---|---|
@@ -2377,7 +2378,7 @@ Los nombres de columna de las diez vistas (§5.10) los consumen el informe del e
 
 ## 15. Migraciones y pruebas
 
-### 15.1 Las 65 migraciones actuales (baseline histórico de 51 conservado)
+### 15.1 Los 72 archivos de migración actuales (baseline histórico de 51 conservado)
 
 Archivos en `supabase/migrations/`, ordenados por su timestamp. Cada uno lleva cabecera con fuente, dependencias e idempotencia, y se puede aplicar tres veces sin error.
 
@@ -2448,7 +2449,7 @@ Reglas:
 | 49 | `49_administracion_solo_rpc.sql` | Sin INSERT, UPDATE ni DELETE de `anon` y `authenticated` sobre `configuraciones`, `antifraude.perfiles_ejecucion`, `antifraude.perfil_modelos` y `claves_firma`, y sin sus políticas `_insert_admin` y `_update_admin`: la administración escribe solo por `publicar_configuracion`, `crear_borrador_perfil`, `publicar_perfil` y `registrar_clave_firma`; la lectura y los privilegios de los roles de conexión no cambian; comprobación final del estado que falla si alguna sesión conserva escritura (DA-17) | 04, 07, 10, 13, 14, 35, 41, 42 |
 | 50 | `50_decisiones_solo_api.sql` | Sin INSERT de `anon` y `authenticated` sobre `decisiones` y sin `decisiones_insert_validador`: la decisión humana entra solo por `registrar_decision_api()`; la lectura, la retención del motivo y los privilegios de los roles de conexión no cambian. `registrar_decision_api()` rechaza además con `22023 decision_solicitud_invalida`, antes de escribir, una `clasificacion_ia_id` que no es del reporte y un `reporte_duplicado_de` igual al reporte; firma y ACL sin cambios; comprobación final del estado que falla si alguna sesión conserva escritura (DA-22) | 03, 06, 08, 11, 13, 14, 45, 48 |
 
-### 15.2 Los 43 archivos pgTAP actuales (baseline histórico de 37 conservado)
+### 15.2 Los 48 archivos pgTAP actuales (baseline histórico de 37 conservado)
 
 En `supabase/tests/`, ejecutados con `supabase test db`. Cada archivo cubre un lote o un mecanismo transversal. La numeración llega a 35 porque dos archivos comparten el prefijo `16`.
 
@@ -2502,7 +2503,7 @@ En `supabase/tests/`, ejecutados con `supabase test db`. Cada archivo cubre un l
 
 La instalación real del proyecto de desarrollo se documenta en [VERIFICACION-SUPABASE-2026-09-10.md](../VERIFICACION-SUPABASE-2026-09-10.md). La evidencia histórica del arnés, los hallazgos corregidos y sus limitaciones se mantienen en [`../verificacion-base.md`](../verificacion-base.md). El inventario estructural lo comprueba `01_estructura.sql`; los comandos de instalación están en [`../instalacion.md`](../instalacion.md). La validación local de contratos desde Python y las pruebas con pg_jsonschema real son comprobaciones complementarias.
 
-Las 65 migraciones actuales se verifican localmente en los dos órdenes de aplicación (`HARNESS_ORDEN=estandar` y `remoto`); el remoto conserva la evidencia histórica de 51/37 en [`../verificacion-base.md`](../verificacion-base.md). CA5 añade el guard de identidad completa 58: no repara filas con `ON CONFLICT`, rechaza drift y no reinterpreta 35/36. Con PostGIS, `pg_jsonschema` y `pg_cron` reales quedan acreditados el camino válido de `mapa_calor_reportes()` y los rechazos de los CHECK de contrato, que el arnés omite. Lo que no se puede acreditar en ninguno de los dos entornos son las plantillas y los asuntos de correo de Auth en el remoto: el plan gratuito con el proveedor por defecto los rechaza y exigen un SMTP propio ([`../instalacion.md`](../instalacion.md) §1.1).
+Los 72 archivos de migración actuales se verifican localmente en los dos órdenes de aplicación (`HARNESS_ORDEN=estandar` y `remoto`); el remoto conserva la evidencia histórica de 51/37 en [`../verificacion-base.md`](../verificacion-base.md). CA7 añade los forwards 62–65 sin reescribir 09/26 ni los propios 62–64. Con PostGIS, `pg_jsonschema` y `pg_cron` reales quedan acreditados el camino válido de `mapa_calor_reportes()` y los rechazos de los CHECK de contrato, que el arnés omite. Lo que no se puede acreditar en ninguno de los dos entornos son las plantillas y los asuntos de correo de Auth en el remoto: el plan gratuito con el proveedor por defecto los rechaza y exigen un SMTP propio ([`../instalacion.md`](../instalacion.md) §1.1).
 
 ---
 

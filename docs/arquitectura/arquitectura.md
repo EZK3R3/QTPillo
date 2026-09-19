@@ -40,8 +40,8 @@ QTPillo/
 │   ├── clasificador/        NeuroCNT: hechos visuales y candidatas CNT sustentadas. Sin base de datos
 │   └── dominio/             casos de uso compartidos por api y mcp: original, ingesta, acceso a evidencia, decisión, verificación, integración
 ├── supabase/
-│   ├── migrations/          el modelo de datos, en 65 migraciones versionadas (forward-only; incluye CA5 58)
-│   ├── tests/               43 archivos pgTAP, por tema
+│   ├── migrations/          el modelo de datos, en 72 archivos de migración versionados (forward-only)
+│   ├── tests/               48 archivos pgTAP, por tema
 │   ├── seed.sql             datos de demostración (solo local)
 │   └── config.toml          Supabase local (PG17; esquemas expuestos: public, antifraude)
 ├── infra/
@@ -54,6 +54,15 @@ QTPillo/
 ```
 
 **`packages/contracts` no es el modelo de datos.** El modelo de datos son las migraciones. `contracts` define la **forma de los datos que cruzan una frontera**: lo que la PWA envía a la API y lo que la API responde, lo que el VLM devuelve, lo que PixelGuard entrega al worker, lo que un JSONB debe contener para que Postgres lo acepte, lo que el MCP devuelve a Innti. Un solo archivo por payload, del que se generan los tipos TypeScript (`generated/ts`) y Pydantic (`generated/py/qtpillo_contratos`, cuyos modelos raíz validan el dato contra su propio JSON Schema) y que Postgres valida con `pg_jsonschema`. El OpenAPI de la API (`openapi/qtpillo-api.yaml`) lo exporta FastAPI y `pnpm verify` lo compara con el commiteado. Cambiar un esquema cambia a la vez la base y el código, y por eso va primero (*contract-first*).
+
+### Recaptura v7: frontera shadow
+
+El perfil `perfil-2026-09-v7` ejecuta `recaptura-qtpillo-fft-v1` como observación
+`shadow`. `modelo_id` es siempre el UUID del perfil; `modelo_clave` solo sirve para
+resolver el callable y el benchmark; `productor_id` identifica el adaptador. La
+señal no participa en score, veto, compuerta, piso ni decisión. La migración 65
+reemplaza de forma forward-only los CHECK de `senal_detalle.v1` y `score_card.v3`
+como una unidad inseparable; las migraciones 09, 26 y 62–64 permanecen protegidas.
 
 ---
 
@@ -192,7 +201,7 @@ Garantías que no dependen de que la aplicación se porte bien: WORM del origina
 
 | orden | change | módulos | agente dueño | gate | estado en el repositorio |
 |---|---|---|---|---|---|
-| 0 | modelo de datos (este repositorio) | `supabase/`, `packages/contracts` | SUPABASE-EXPERT, QA-EXPERT | `supabase db reset` + `supabase test db` en verde; arnés local (`pnpm db:harness:test`) mientras no haya Docker | 65 migraciones y 43 archivos pgTAP actuales; el baseline histórico de 51/37 se conserva en `HANDOVER.md` |
+| 0 | modelo de datos (este repositorio) | `supabase/`, `packages/contracts` | SUPABASE-EXPERT, QA-EXPERT | `supabase db reset` + `supabase test db`; arnés local (`pnpm db:harness:test`) mientras no haya Docker | 72 archivos de migración y 48 archivos pgTAP actuales; el baseline histórico de 51/37 se conserva en `HANDOVER.md` |
 | 1 | PixelGuard | `packages/pixelguard` | PIPELINE-EXPERT | pytest contra `resultado_antifraude.v1` con fixtures; sin base | implementado (estado en su README) |
 | 2 | Worker | `services/worker` | PIPELINE-EXPERT | corrida completa sobre el seed local: `analisis` completado, triggers sin excepciones, `v_latencias_etapas` con datos | lo fija su README y su responsable |
 | 3 | API de custodia y dominio | `services/api`, `packages/dominio`, `packages/contracts/generated/py`, `openapi/qtpillo-api.yaml` | API-EXPERT | `exportar_openapi.py --check` y `generar_py.py --check` sin deriva; pytest de dominio (171) y de la API (207) sin red, dentro de `pnpm verify`; `test_integracion_remota.py` con `QTPILLO_API_TEST_INTEGRACION=1` contra el proyecto del reto | implementado: siete rutas `/v1`, siete casos de uso, siete esquemas |

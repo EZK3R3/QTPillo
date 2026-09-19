@@ -32,13 +32,32 @@ def construir_productores_por_etapa(
 ) -> dict[str, list[ProductorEjecutor]]:
     """Materializa todas las declaraciones del perfil como ejecutores reales.
 
-    El registro se indexa por ``productor_id`` o ``modelo_id``. Una entrada
+    El registro se indexa por ``productor_id``, ``modelo_clave`` o ``modelo_id``.
+    La resolución sigue ese orden exacto. Una entrada
     ausente no se reemplaza por un productor vacío: se instala un ejecutor que
     falla y deja que el pipeline materialice las señales contractuales como
     ``fallida``. Así el resultado nunca parece válido por omisión de wiring.
     """
 
     implementaciones = dict(registro or {})
+    recaptura_config = getattr(perfil, "recaptura", None) or {}
+    if recaptura_config.get("modo") == "shadow":
+        from .recaptura import RecapturaDetectorCPU
+        detector_recaptura = RecapturaDetectorCPU(
+            revision=recaptura_config["revision_autorizada"],
+            licencia_aprobada=recaptura_config["licencia_aprobada"],
+            timeout_ms_por_evidencia=recaptura_config["timeout_ms_por_evidencia"],
+            timeout_ms_corrida=recaptura_config["timeout_ms_corrida"],
+        )
+        implementaciones.setdefault("recaptura_pantalla_shadow", detector_recaptura)
+        implementaciones.setdefault("recaptura-qtpillo-fft-v1", detector_recaptura)
+    elif recaptura_config.get("modo") == "desactivado":
+        implementaciones.setdefault(
+            "recaptura_pantalla_shadow", _productor_recaptura_desactivado
+        )
+        implementaciones.setdefault(
+            "recaptura-qtpillo-fft-v1", _productor_recaptura_desactivado
+        )
     if dinov2_modelo_dir and "dinov2_embeddings" not in implementaciones:
         from .dinov2 import DinoV2Inferencia
         adaptador = DinoV2Inferencia(dinov2_modelo_dir)
@@ -72,11 +91,17 @@ def construir_productores_por_etapa(
     for etapa, declaraciones in perfil.productores_por_etapa.items():
         ejecutores: list[ProductorEjecutor] = []
         for declaracion in declaraciones:
-            implementacion = (
-                implementaciones.get(declaracion.productor_id)
-                or implementaciones.get(declaracion.modelo_id)
-                or _productor_no_disponible(declaracion.productor_id)
-            )
+            implementacion = None
+            for clave in (
+                declaracion.productor_id,
+                declaracion.modelo_clave,
+                declaracion.modelo_id,
+            ):
+                if clave and clave in implementaciones:
+                    implementacion = implementaciones[clave]
+                    break
+            if implementacion is None:
+                implementacion = _productor_no_disponible(declaracion.productor_id)
             ejecutores.append(
                 ProductorEjecutor(
                     declaracion=declaracion,
@@ -86,6 +111,31 @@ def construir_productores_por_etapa(
         if ejecutores:
             salida[etapa] = ejecutores
     return salida
+
+
+def _productor_recaptura_desactivado(
+    contextos: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    return {
+        "mediciones_por_evidencia": {
+            evidencia_id: [{
+                "clave": "moire_fft", "familia": "recaptura", "estado": "omitida",
+                "motivo_omision": "desactivada_por_configuracion", "valor": None,
+                "valor_bool": None, "confianza": None,
+                "modelo_clave": "recaptura-qtpillo-fft-v1",
+                "explicacion": "recaptura desactivada por configuración",
+                "detalle": {
+                    "estado_detector": "desactivada", "causa": "desactivada_por_configuracion",
+                    "modo": "desactivado", "revision_modelo": "recaptura_fft_cpu.v1",
+                    "productor_id": "recaptura_pantalla_shadow", "pipeline": "v7",
+                    "origen_dato": str(ctx.get("origen_dato", "real")),
+                },
+            }]
+            for evidencia_id, ctx in contextos.items()
+        },
+        "embeddings": [], "artefactos": [],
+        "metricas": {"estado_detector": "desactivada"},
+    }
 
 
 def _productor_near_duplicates(

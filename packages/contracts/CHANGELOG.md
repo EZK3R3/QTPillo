@@ -7,6 +7,15 @@ el esquema cambia antes que el código; breaking = versión mayor + archivo nuev
 
 ### Added
 
+- CA7 recaptura shadow: `recaptura_contracts.py` genera la migración forward 65 y
+  pgTAP 44 desde `senal_detalle.v1`; el contrato vigente conserva v1 y rechaza
+  `modelo_id`, `modelo_clave` y `estado_evaluacion` dentro de `detalle`.
+  La misma migración sincroniza `scores_card_esquema` con `score_card.v3` para
+  aceptar una tarjeta que contiene señales `shadow`; ambos CHECK son inseparables.
+- Tipos TypeScript publicados para `senal_detalle.v1`, `resultado_antifraude.v1`,
+  `score_card.v3`, `pipeline.v1` y `benchmark_reporte.v1`; la lista canónica pasa a
+  18 outputs y separa UUID de clave de catálogo.
+
 - `contexto_reporte.v1`: contrato cerrado para contexto geotemporal minimizado
   (solar, calendario, Open-Meteo y Overpass), con procedencia por fuente y
   `mapillary: null`; publicado en Pydantic y fijado por las RPCs CA6.

@@ -447,6 +447,13 @@ def limpiar_copias_temporales(
     return True
 
 
+def ejecutar_benchmark_recaptura(*args: Any, **kwargs: Any) -> ReporteBenchmark:
+    """Punto de entrada estable para el benchmark específico de recaptura."""
+    from .benchmark_recaptura import ejecutar_benchmark_recaptura as ejecutar
+
+    return ejecutar(*args, **kwargs)
+
+
 __all__ = [
     "TIPOS_VARIANTE",
     "TIPOS_ARTEFACTO",
@@ -456,4 +463,5 @@ __all__ = [
     "generar_reporte",
     "limpiar_copias_temporales",
     "verificar_corpus_accesible",
+    "ejecutar_benchmark_recaptura",
 ]

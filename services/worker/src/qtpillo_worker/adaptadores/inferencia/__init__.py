@@ -4,5 +4,20 @@ from .productores import (
     ProductorNoDisponible,
     construir_productores_por_etapa,
 )
+from .recaptura import (
+    MODELO_RECAPTURA,
+    PRODUCTOR_RECAPTURA,
+    REVISION_RECAPTURA,
+    RecapturaDetectorCPU,
+    RecapturaError,
+)
 
-__all__ = ["ProductorNoDisponible", "construir_productores_por_etapa"]
+__all__ = [
+    "MODELO_RECAPTURA",
+    "PRODUCTOR_RECAPTURA",
+    "REVISION_RECAPTURA",
+    "ProductorNoDisponible",
+    "RecapturaDetectorCPU",
+    "RecapturaError",
+    "construir_productores_por_etapa",
+]

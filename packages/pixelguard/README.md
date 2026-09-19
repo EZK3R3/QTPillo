@@ -54,3 +54,12 @@ el tipo de fallo. Los detalles se sanea y acotan antes de entregarlos al motor.
 Este CA no añade OCR, Plate Recognizer, otros workers, proveedores externos,
 Storage, persistencia final, runtime especializado, métricas productivas,
 pesos, umbrales ni cambios al schema canónico.
+
+## Recaptura v7: shadow sin influencia
+
+`moire_fft` es una señal observable del productor Worker propio
+`recaptura_fft_cpu.v1`. PixelGuard acepta `estado_evaluacion=shadow` con causa
+solo en `detalle`; `motivo_omision` permanece `null` y todos los campos de score
+son cero/nulos. La matriz metamórfica de indicador alto, bajo, abstención, fallo
+y ausencia exige score, pesos participantes, vetos, banda, agregación y revisión
+idénticos. CA7 no calibra ni activa la señal: CA10 decide esa transición.

@@ -22,6 +22,7 @@ from typing import Any
 
 from qtpillo_pixelguard.dataset import (
     DeclaracionMuestra,
+    EtiquetasRecaptura,
     EstadoCorpus,
     MuestraInvalida,
 )
@@ -302,6 +303,28 @@ class TestIncorporarMuestras(unittest.TestCase):
         self.assertEqual(len(recibidas), 1)
         self.assertIn("sha256", recibidas[0])
         self.assertEqual(recibidas[0].get("muestra_id"), "uuid-generado")
+
+    def test_persistir_callback_conserva_etiquetas_recaptura(self) -> None:
+        decl = DeclaracionMuestra(
+            nombre_archivo="EJ-001.jpg", categoria="recaptura",
+            etiqueta_fraude=True, etiqueta_plagio=False, licencia="CC-BY-4.0",
+            fuente="pilotointerno", origen_captura="live",
+            dataset_version="ds-2026-09-v1", split="test",
+            etiquetas_recaptura=EtiquetasRecaptura(
+                dispositivo_captura="telefono",
+                artefactos=["moire", "reflejo"],
+            ),
+        )
+        recibidas: list[dict[str, Any]] = []
+        inc = IncorporadorMuestras(
+            version_id="ds-2026-09-v1", cantidad_objetivo=6,
+            persistir=recibidas.append,
+        )
+        inc.incorporar_una(decl, str(self.privada / "EJ-001.jpg"))
+        self.assertEqual(
+            recibidas[0]["etiquetas_recaptura"],
+            {"dispositivo_captura": "telefono", "artefactos": ["moire", "reflejo"]},
+        )
 
     def test_actualizar_distribucion_se_llama_en_consolidar(self) -> None:
         decl = DeclaracionMuestra(

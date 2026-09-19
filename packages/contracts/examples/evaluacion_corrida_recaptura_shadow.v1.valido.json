@@ -1,0 +1,54 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/evaluacion_corrida.v1.json",
+  "description": "Corrida shadow contractual valida; no es una calibracion ni activa CA10.",
+  "value": {
+    "version": 1,
+    "ejecutada_en": "2026-09-19T12:00:00Z",
+    "perfil_ejecucion_id": "0c7d3f2a-5b1e-4a9c-8d6f-2e4b1a3c5d7e",
+    "prompt_version": null,
+    "dataset": {
+      "version": "ds-2026-09-v1",
+      "hash": "4f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8",
+      "particion": "test",
+      "semilla": 42
+    },
+    "origen_dato": "simulado",
+    "herramienta": { "nombre": "pixelguard-benchmark", "version": "1.0.0", "commit": null },
+    "mvp": false,
+    "estado": "incompleto",
+    "resultados": {
+      "fraude": [],
+      "clasificacion": [],
+      "ocr": null,
+      "latencias": [{ "etapa": "recaptura", "ejecuciones": 2, "p50_ms": 10, "p95_ms": 20 }],
+      "integridad": null,
+      "guardrails": null,
+      "cobertura": { "corridas_reales": 0, "corridas_simuladas": 1, "tasa_real": 0 },
+      "recaptura_shadow": {
+        "modelo_id": "recaptura-qtpillo-fft-v1",
+        "revision": "recaptura_fft_cpu.v1",
+        "modo": "shadow",
+        "origen_dato": "simulado",
+        "cortes": [
+          { "corte": 0.1, "tp": 1, "fp": 0, "fn": 0, "tn": 1, "abstenciones": 0, "no_evaluables": 0, "fallos": 0, "cobertura": 1 },
+          { "corte": 0.2, "tp": 1, "fp": 0, "fn": 0, "tn": 1, "abstenciones": 0, "no_evaluables": 0, "fallos": 0, "cobertura": 1 },
+          { "corte": 0.3, "tp": 1, "fp": 0, "fn": 0, "tn": 1, "abstenciones": 0, "no_evaluables": 0, "fallos": 0, "cobertura": 1 },
+          { "corte": 0.4, "tp": 1, "fp": 0, "fn": 0, "tn": 1, "abstenciones": 0, "no_evaluables": 0, "fallos": 0, "cobertura": 1 },
+          { "corte": 0.5, "tp": 1, "fp": 0, "fn": 0, "tn": 1, "abstenciones": 0, "no_evaluables": 0, "fallos": 0, "cobertura": 1 },
+          { "corte": 0.6, "tp": 1, "fp": 0, "fn": 0, "tn": 1, "abstenciones": 0, "no_evaluables": 0, "fallos": 0, "cobertura": 1 },
+          { "corte": 0.7, "tp": 1, "fp": 0, "fn": 0, "tn": 1, "abstenciones": 0, "no_evaluables": 0, "fallos": 0, "cobertura": 1 },
+          { "corte": 0.8, "tp": 1, "fp": 0, "fn": 0, "tn": 1, "abstenciones": 0, "no_evaluables": 0, "fallos": 0, "cobertura": 1 },
+          { "corte": 0.9, "tp": 1, "fp": 0, "fn": 0, "tn": 1, "abstenciones": 0, "no_evaluables": 0, "fallos": 0, "cobertura": 1 }
+        ],
+        "corte_reporte": 0.5,
+        "cobertura": 1,
+        "latencias_ms": { "p50": 10, "p95": 20, "max": 20 },
+        "segmentos": [{ "eje": "tipo_pantalla", "valor": "lcd", "muestras": 2, "evaluadas": 2, "cobertura": 1 }],
+        "muestras_esperadas": 2,
+        "muestras_evaluadas": 2,
+        "oficialidad": "no_oficial",
+        "causas_no_oficialidad": ["origen_no_real"]
+      }
+    }
+  }
+}

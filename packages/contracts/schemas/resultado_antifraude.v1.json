@@ -228,7 +228,7 @@
       "properties": {
         "clave": { "$ref": "#/$defs/clave_senal" },
         "familia": { "$ref": "#/$defs/familia" },
-        "estado_evaluacion": { "enum": ["evaluada", "omitida", "fallida"] },
+         "estado_evaluacion": { "enum": ["evaluada", "shadow", "omitida", "fallida"] },
         "motivo_omision": { "oneOf": [ { "type": "null" }, { "$ref": "#/$defs/motivo_omision" } ] },
         "valor": { "type": ["number", "null"] },
         "valor_bool": { "type": ["boolean", "null"] },
@@ -239,7 +239,7 @@
         "contribucion": { "type": "number", "minimum": 0, "maximum": 100 },
         "penalizacion": { "type": "number", "minimum": 0, "maximum": 100 },
         "umbral_aplicado": { "type": ["number", "null"] },
-        "modelo_id": { "$ref": "#/$defs/uuid_o_nulo" },
+         "modelo_id": { "type": ["string", "null"], "maxLength": 120 },
         "explicacion": { "type": "string", "minLength": 1, "maxLength": 300 },
         "evidencia_salida_id": { "$ref": "#/$defs/uuid_o_nulo" },
         "detalle": { "$ref": "senal_detalle.v1.json", "description": "Contexto reproducible de la medicion; va a senales_antifraude.detalle (maximo 4 KB)." }
@@ -249,10 +249,19 @@
           "if": { "properties": { "estado_evaluacion": { "const": "evaluada" } }, "required": ["estado_evaluacion"] },
           "then": { "properties": { "motivo_omision": { "type": "null" } } }
         },
-        {
-          "if": { "properties": { "estado_evaluacion": { "enum": ["omitida", "fallida"] } }, "required": ["estado_evaluacion"] },
-          "then": { "properties": { "motivo_omision": { "$ref": "#/$defs/motivo_omision" } }, "required": ["motivo_omision"] }
-        }
+         {
+           "if": { "properties": { "estado_evaluacion": { "enum": ["omitida", "fallida"] } }, "required": ["estado_evaluacion"] },
+           "then": { "properties": { "motivo_omision": { "$ref": "#/$defs/motivo_omision" } }, "required": ["motivo_omision"] }
+         },
+         {
+           "if": { "properties": { "estado_evaluacion": { "const": "shadow" } }, "required": ["estado_evaluacion"] },
+           "then": { "properties": {
+             "motivo_omision": { "type": "null" }, "puntaje": { "type": "null" },
+             "peso_nominal": { "const": 0 }, "peso": { "const": 0 },
+             "contribucion": { "const": 0 }, "penalizacion": { "const": 0 },
+             "umbral_aplicado": { "type": "null" }
+           }}
+         }
       ]
     },
     "veto": {

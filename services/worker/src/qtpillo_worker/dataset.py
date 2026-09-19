@@ -186,6 +186,7 @@ def _payload_desde_fila(fila: dict[str, Any]) -> dict[str, Any]:
         "split": str(fila["split"]).strip(),
         "sha256": fila.get("sha256"),
         "notas": fila.get("notas"),
+        "etiquetas_recaptura": fila.get("etiquetas_recaptura"),
     }
     return out
 
@@ -378,6 +379,11 @@ class IncorporadorMuestras:
             "mime": metadatos.get("mime"),
             "ruta_storage": ruta_binario,
             "notas": declaracion.notas,
+            "etiquetas_recaptura": (
+                declaracion.etiquetas_recaptura.model_dump(exclude_none=True)
+                if declaracion.etiquetas_recaptura is not None
+                else None
+            ),
         }
         muestra_id: Optional[str] = None
         if self._persistir is not None:

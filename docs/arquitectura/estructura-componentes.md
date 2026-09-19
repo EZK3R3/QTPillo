@@ -124,18 +124,18 @@ packages/dominio/          librería qtpillo_dominio; README con casos de uso, p
   tests/                  dobles de todos los puertos (dobles_dominio.py), reloj fijo; test_fronteras.py por AST
 
 packages/contracts/
-  schemas/                45 JSON Schema (draft 2020-12), incluido contexto_reporte.v1
+  schemas/                46 JSON Schema (draft 2020-12), incluido contexto_reporte.v1
   openapi/                qtpillo-api.yaml exportado por scripts/exportar_openapi.py y comparado en pnpm verify; README
   examples/               parejas .valido/.invalido validadas por test_contracts.py
   generated/
     database.types.ts     tipos de la base generados desde Supabase real
-    ts/                   14 tipos TypeScript de JSON Schema (pnpm contracts:ts)
+    ts/                   18 tipos TypeScript publicados de JSON Schema (pnpm contracts:ts)
     py/qtpillo_contratos  paquete uv de modelos Pydantic (scripts/generar_py.py): base.py (ContratoValidado), _esquemas.py, un módulo por contrato
   scripts/                generar_py.py (--write | --check) · exportar_openapi.py (--write | --check) · generar_ts.mjs
 
 supabase/
-  migrations/             65 migraciones actuales (incluye forward CA5 58; 35/36 históricos intactos)
-  tests/                  43 archivos pgTAP actuales (incluye CA5 activación e identidad)
+  migrations/             72 archivos de migración actuales (incluye forward CA7; historia protegida)
+  tests/                  48 archivos pgTAP actuales (incluye CA7 recaptura shadow)
   seed.sql                demostración local existente
 
 scripts/
@@ -162,6 +162,13 @@ Los directorios Python incluyen `__init__.py`. Puntos de entrada: `services/api`
 | PixelGuard | Imágenes, contexto y perfil fijado | `resultado_antifraude.v1` | Sin red ni persistencia; score no decide el expediente |
 | Clasificador | Derivadas, catálogo, hechos, fragmentos y puertos | Contratos NeuroCNT | Sin originales, SQL ni clientes de proveedor concretos |
 | Worker | Trabajos, perfiles y salidas de paquetes | Fases y resultados persistidos | No escribir decisiones humanas ni recalcular el perfil vigente |
+
+La recaptura v7 es una señal `shadow`: el detector conserva `modelo_clave` solo
+en su salida interna y la frontera del pipeline inyecta el UUID `modelo_id` de la
+declaración del perfil antes del score. Un original válido pero no evaluable no
+fabrica valor ni confianza; conserva la causa en `detalle` y puede cerrar porque
+la señal no es participante. El caso de rollback de un payload prohibido debe
+dejar cero señales/scores para esa fase y no llamar al cierre.
 | Simulador (`services/simulador`) | Corridas reservadas, `perfil_por_id`, `senales_catalogo`, identificadores de evidencias y PixelGuard puro | Resultados `simulado` por las funciones `*_simulado` y los mismos triggers del pipeline; evaluaciones simuladas | Rol `qtpillo_simulador` (el proceso termina si `current_user` es otro); nunca corridas reales, credenciales del worker, originales, `service_role` en SQL ni imports del worker ([decisiones.md](decisiones.md) DA-27, DA-28, DA-35) |
 
 Los adaptadores de `services/api` (`src/qtpillo_api/adaptadores`) implementan los puertos del dominio para PostgREST, Storage, PostgreSQL, recibos, firma, sellos y auditoría; el MCP implementará los suyos sobre los mismos puertos. Una biblioteca de infraestructura compartida se decide cuando exista el segundo consumidor, no antes.

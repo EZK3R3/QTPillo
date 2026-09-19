@@ -23,9 +23,9 @@ begin
   -- Replay must inspect the destination before requiring the v4 source.  A
   -- complete v5 publication is a verified no-op; a partial destination is an
   -- error, never an implicit repair.
-  select count(*), min(id) into v_count, v_pipeline5
+  select count(*), (array_agg(id order by id))[1] into v_count, v_pipeline5
     from public.configuraciones where clave='pipeline' and version=5;
-  select count(*), min(id) into v_count, v_perfil5
+  select count(*), (array_agg(id order by id))[1] into v_count, v_perfil5
     from antifraude.perfiles_ejecucion where clave='perfil-2026-09-v5';
   if v_pipeline5 is not null or v_perfil5 is not null then
     if v_pipeline5 is null or v_perfil5 is null
@@ -54,7 +54,7 @@ begin
   -- Every guard runs before the first UPDATE/INSERT.  A rerun is a verified
   -- no-op only when the complete v5 state is already published; a partial or
   -- malformed destination aborts instead of repairing it implicitly.
-  select count(*), min(id) into v_count, v_pipeline4
+  select count(*), (array_agg(id order by id))[1] into v_count, v_pipeline4
     from public.configuraciones
    where clave='pipeline' and version=4;
   if v_count <> 1 or not exists (
@@ -71,7 +71,7 @@ begin
      or (select count(*) from public.modelos_ia where clave='embedding-dinov2-base-f9e44c8') <> 1 then
     raise exception 'precondicion_ca5_perfil_incompleta';
   end if;
-  select count(*), min(id) into v_count, v_perfil4
+  select count(*), (array_agg(id order by id))[1] into v_count, v_perfil4
     from antifraude.perfiles_ejecucion where clave='perfil-2026-09-v4';
   if v_count <> 1 or not exists (
     select 1 from antifraude.perfiles_ejecucion
@@ -86,9 +86,9 @@ begin
     raise exception 'precondicion_ca5_perfil_v4_modelos_invalida';
   end if;
 
-  select count(*), min(id) into v_count, v_pipeline5
+  select count(*), (array_agg(id order by id))[1] into v_count, v_pipeline5
     from public.configuraciones where clave='pipeline' and version=5;
-  select count(*), min(id) into v_count, v_perfil5
+  select count(*), (array_agg(id order by id))[1] into v_count, v_perfil5
     from antifraude.perfiles_ejecucion where clave='perfil-2026-09-v5';
   if v_pipeline5 is not null or v_perfil5 is not null then
     if v_pipeline5 is null or v_perfil5 is null

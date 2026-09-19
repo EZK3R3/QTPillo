@@ -132,6 +132,44 @@ export interface EvaluacionCorridaV1 {
       corridas_simuladas: Conteo;
       tasa_real: Tasa;
     } | null;
+    recaptura_shadow?: {
+      modelo_id: string;
+      revision: string;
+      modo: "shadow";
+      origen_dato: "real" | "simulado";
+      /**
+       * @minItems 1
+       */
+      cortes: CorteRecaptura[];
+      corte_reporte: number;
+      cobertura: number;
+      latencias_ms: {
+        [k: string]: number | undefined;
+      };
+      segmentos: SegmentoRecaptura[];
+      muestras_esperadas: number;
+      muestras_evaluadas: number;
+      oficialidad: "oficial" | "no_oficial";
+      causas_no_oficialidad: string[];
+    };
   };
   notas?: string | null;
+}
+export interface CorteRecaptura {
+  corte: number;
+  tp: Conteo;
+  fp: Conteo;
+  fn: Conteo;
+  tn: Conteo;
+  abstenciones: Conteo;
+  no_evaluables: Conteo;
+  fallos: Conteo;
+  cobertura: Tasa;
+}
+export interface SegmentoRecaptura {
+  eje: string;
+  valor: string;
+  muestras: Conteo;
+  evaluadas: Conteo;
+  cobertura: Tasa;
 }

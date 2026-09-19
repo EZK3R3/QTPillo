@@ -30,6 +30,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from functools import cache
 from typing import Any
+from urllib.parse import urlparse
 
 from jsonschema import Draft202012Validator, FormatChecker
 from jsonschema.exceptions import ValidationError as ErrorDeEsquema
@@ -39,12 +40,21 @@ from pydantic_core import to_jsonable_python
 from ._esquemas import ESQUEMAS
 
 MAX_ERRORES = {MAX_ERRORES}
+FORMAT_CHECKER = FormatChecker()
+
+
+@FORMAT_CHECKER.checks('uri')
+def _uri(value: Any) -> bool:
+    if not isinstance(value, str) or any(char.isspace() for char in value):
+        return False
+    parsed = urlparse(value)
+    return bool(parsed.scheme and (parsed.netloc or parsed.scheme in {'mailto', 'urn'}))
 
 
 @cache
 def validador(clave: str) -> Draft202012Validator:
     """Validador 2020-12 del contrato `clave` con verificación de formatos (uuid, date-time, date, uri)."""
-    return Draft202012Validator(ESQUEMAS[clave], format_checker=FormatChecker())
+    return Draft202012Validator(ESQUEMAS[clave], format_checker=FORMAT_CHECKER)
 
 
 def ruta(error: ErrorDeEsquema) -> str:

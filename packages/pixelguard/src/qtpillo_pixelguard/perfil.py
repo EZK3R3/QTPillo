@@ -47,6 +47,7 @@ SENALES_DETERMINISTICAS_PREEVALUADAS = frozenset(
 SENALES_POR_MODELO_CLAVE: dict[str, tuple[str, ...]] = {
     "detector-ia-siglip-dinov2": ("ia_generada_prob",),
     "recaptura-fft-gb": ("moire_fft",),
+    "recaptura-qtpillo-fft-v1": ("moire_fft",),
     "splicing-trufor": ("trufor_prob",),
     "splicing-catnet": ("splicing_prob",),
     "embedding-dinov2-base": ("embedding_near_dup",),
@@ -117,6 +118,7 @@ class PerfilEjecucion(BaseModel):
     duplicados_limite_candidatos: int | None = None
     embeddings: dict[str, dict[str, int]] | None = None
     captura: Optional[ConfiguracionCaptura] = None
+    recaptura: dict[str, Any] | None = None
 
     @computed_field  # type: ignore[misc]
     @property
@@ -284,6 +286,29 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
         raise PerfilInvalido("perfil.pipeline.compuertas: debe ser objeto")
     embeddings_config = pipeline.get("embeddings")
     version_pipeline = pipeline.get("version")
+    recaptura_config = pipeline.get("recaptura")
+    if version_pipeline == "v7":
+        if not isinstance(recaptura_config, dict):
+            raise PerfilInvalido("perfil.pipeline.recaptura: bloque requerido en v7")
+        requeridas_recaptura = {
+            "modo", "revision_autorizada", "categorias_visibles",
+            "timeout_ms_por_evidencia", "timeout_ms_corrida", "licencia_aprobada",
+        }
+        if set(recaptura_config) != requeridas_recaptura:
+            raise PerfilInvalido("perfil.pipeline.recaptura: claves cerradas requeridas")
+        if recaptura_config["modo"] not in ("shadow", "desactivado"):
+            raise PerfilInvalido("recaptura_activa_requiere_ca10")
+        if recaptura_config["revision_autorizada"] != "recaptura_fft_cpu.v1":
+            raise PerfilInvalido("perfil.pipeline.recaptura.revision_autorizada inválida")
+        if recaptura_config["categorias_visibles"] != [
+            "moire", "cuadricula_pixeles", "bandas_refresco", "reflejos"
+        ]:
+            raise PerfilInvalido("perfil.pipeline.recaptura.categorias_visibles inválidas")
+        if recaptura_config["timeout_ms_por_evidencia"] != 500 or recaptura_config["timeout_ms_corrida"] != 1500:
+            raise PerfilInvalido("perfil.pipeline.recaptura.presupuesto inválido")
+        if recaptura_config["licencia_aprobada"] is not True:
+            raise PerfilInvalido("perfil.pipeline.recaptura.licencia_aprobada requerida")
+        recaptura_config = dict(recaptura_config)
     if "embedding_near_dup" in (fijado.get("umbrales", {}).get("senales", fijado.get("umbrales", {})) or {}) and version_pipeline == "v5":
         if not isinstance(embeddings_config, dict):
             raise PerfilInvalido("perfil.pipeline.embeddings: configuración requerida para CA5")
@@ -433,6 +458,10 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
             raise PerfilInvalido(
                 f"perfil.umbrales.{clave}: politica debe ser bloqueante|degradante|informativa"
             )
+        if version_pipeline == "v7" and clave == "moire_fft" and politica == "bloqueante":
+            raise PerfilInvalido(
+                "perfil.umbrales.moire_fft: shadow v7 requiere política no bloqueante"
+            )
         umbral = cfg.get("umbral")
         if umbral is not None and (isinstance(umbral, bool) or not isinstance(umbral, (int, float)) or not math.isfinite(float(umbral))):
             raise PerfilInvalido(f"perfil.umbrales.{clave}.umbral: null o número finito")
@@ -475,10 +504,16 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
             raise PerfilInvalido(
                 f"perfil.umbrales.{clave}: bloqueante con tope {tope} debe ser < umbral_bajo {bajo}"
             )
-        if politica != "bloqueante" and tope < bajo:
-            raise PerfilInvalido(
-                f"perfil.umbrales.{clave}: {politica} no puede forzar descartar (tope {tope})"
-            )
+        # A non-blocking policy is authoritative over any legacy veto payload
+        # still present in a shared thresholds configuration. The scorer ignores
+        # that veto; only a blocking policy may constrain the score floor.
+        if politica != "bloqueante":
+            if tope < bajo and not (version_pipeline == "v7" and clave == "moire_fft"):
+                raise PerfilInvalido(
+                    f"perfil.umbrales.{clave}: veto no bloqueante con tope {tope} "
+                    f"no puede forzar descarte bajo umbral_bajo {bajo}"
+                )
+            continue
         if cfg.get("familia") == "calidad" or politica == "informativa":
             raise PerfilInvalido(
                 f"perfil.umbrales.{clave}: informativa nunca veta"
@@ -526,27 +561,33 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
         item: dict[str, Any], etapa: str
     ) -> tuple[str, ...]:
         senales_raw = item.get("senales_esperadas")
-        if senales_raw is not None:
+        clave_modelo = item.get("clave")
+        if (
+            senales_raw is not None
+            and (senales_raw or clave_modelo not in SENALES_POR_MODELO_CLAVE)
+        ):
             if not isinstance(senales_raw, (list, tuple)):
                 raise PerfilInvalido("perfil.modelos.senales_esperadas: lista o tupla")
             senales = tuple(str(senal) for senal in senales_raw)
+        elif isinstance(clave_modelo, str) and clave_modelo in SENALES_POR_MODELO_CLAVE:
+            # DINOv2 aparece tanto en `duplicados` (produce la señal) como
+            # en `embeddings` (persiste el vector); solo la primera fila es
+            # dueña de `embedding_near_dup`. Aceptamos las dos claves
+            # publicadas históricamente para el mismo productor.
+            candidatas = (
+                ()
+                if clave_modelo in {
+                    "embedding-dinov2-base",
+                    "embedding-dinov2-base-f9e44c8",
+                }
+                and etapa == "embeddings"
+                else SENALES_POR_MODELO_CLAVE[clave_modelo]
+            )
+            senales = tuple(senal for senal in candidatas if senal in umbrales)
         else:
-            clave_modelo = item.get("clave")
-            if isinstance(clave_modelo, str) and clave_modelo in SENALES_POR_MODELO_CLAVE:
-                # DINOv2 aparece tanto en `duplicados` (produce la señal) como
-                # en `embeddings` (persiste el vector); solo la primera fila es
-                # dueña de `embedding_near_dup`.
-                candidatas = (
-                    ()
-                    if clave_modelo == "embedding-dinov2-base"
-                    and etapa == "embeddings"
-                    else SENALES_POR_MODELO_CLAVE[clave_modelo]
-                )
-                senales = tuple(senal for senal in candidatas if senal in umbrales)
-            else:
-                # Compatibilidad para fixtures/perfiles previos al RPC enriquecido.
-                # El fallback es por etapa exacta, nunca por familia.
-                senales = _senales_para_etapa(etapa, umbrales)
+            # Compatibilidad para fixtures/perfiles previos al RPC enriquecido.
+            # El fallback es por etapa exacta, nunca por familia.
+            senales = _senales_para_etapa(etapa, umbrales)
         colision = set(senales) & SENALES_DETERMINISTICAS_PREEVALUADAS
         if colision:
             raise PerfilInvalido(
@@ -572,6 +613,7 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
                 ProductorDeclaracion(
                     productor_id=f"{etapa}_{modelo_id}",
                     modelo_id=modelo_id,
+                    modelo_clave=None,
                     senales_esperadas=_senales_para_etapa(etapa, umbrales),
                     timeout_ms=None,
                     insumos=(),
@@ -604,6 +646,18 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
                     f"perfil.modelos[{index}].productor_id: string no vacío"
                 )
             senales = _senales_para_modelo(item, etapa)
+            modelo_clave = item.get("clave")
+            if version_pipeline == "v7" and etapa == "recaptura":
+                if modelo_clave != "recaptura-qtpillo-fft-v1":
+                    raise PerfilInvalido(
+                        "perfil.modelos.recaptura: modelo_clave debe ser recaptura-qtpillo-fft-v1"
+                    )
+                try:
+                    validar_uuid(modelo_id, "perfil.modelos.recaptura.modelo_id")
+                except Exception as exc:
+                    raise PerfilInvalido(
+                        "perfil.modelos.recaptura.modelo_id debe ser UUID"
+                    ) from exc
             timeout_raw = item.get("timeout_ms")
             if timeout_raw is not None and not isinstance(timeout_raw, int):
                 raise PerfilInvalido(
@@ -614,10 +668,32 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
                 raise PerfilInvalido(
                     f"perfil.modelos[{index}].insumos: lista o tupla"
                 )
+            # The SQL projection appends an object to the JSON inputs array.
+            # Keep only authorized string inputs and recover timeout metadata
+            # without changing the protected RPC shape.
+            metadata = [valor for valor in insumos_raw if isinstance(valor, dict)]
+            if metadata:
+                if any(set(valor) - {"timeout_ms"} for valor in metadata):
+                    raise PerfilInvalido(
+                        f"perfil.modelos[{index}].insumos: metadatos no autorizados"
+                    )
+                timeout_values = [valor["timeout_ms"] for valor in metadata if "timeout_ms" in valor]
+                if timeout_raw is None and timeout_values:
+                    if any(not isinstance(valor, int) for valor in timeout_values):
+                        raise PerfilInvalido(
+                            f"perfil.modelos[{index}].timeout_ms: entero o null"
+                        )
+                    if len(set(timeout_values)) != 1:
+                        raise PerfilInvalido(
+                            f"perfil.modelos[{index}].timeout_ms: metadatos inconsistentes"
+                        )
+                    timeout_raw = timeout_values[0]
+                insumos_raw = tuple(valor for valor in insumos_raw if isinstance(valor, str))
             productores_por_etapa_dict.setdefault(etapa, []).append(
                 ProductorDeclaracion(
                     productor_id=productor_id,
                     modelo_id=modelo_id,
+                    modelo_clave=modelo_clave,
                     senales_esperadas=senales,
                     timeout_ms=timeout_raw,
                     insumos=tuple(str(i) for i in insumos_raw),
@@ -814,6 +890,7 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
         duplicados_limite_candidatos=limite_candidatos,
         embeddings=embeddings_config,
         captura=captura_config,
+        recaptura=recaptura_config,
     )
 
 

@@ -110,11 +110,11 @@
       "description": "Una fila de antifraude.senales_antifraude sin ids de fila. Si estado_evaluacion no es evaluada: puntaje, valor y valor_bool son null, peso es 0 y motivo_omision es obligatorio.",
       "required": ["clave", "familia", "estado_evaluacion", "motivo_omision", "valor", "valor_bool", "puntaje",
                    "confianza", "peso_nominal", "peso", "contribucion", "penalizacion", "umbral_aplicado",
-                   "modelo_id", "explicacion", "evidencia_salida_id"],
+                    "modelo_id", "explicacion", "evidencia_salida_id"],
       "properties": {
         "clave": { "$ref": "#/$defs/clave_senal" },
         "familia": { "$ref": "#/$defs/familia" },
-        "estado_evaluacion": { "enum": ["evaluada", "omitida", "fallida"] },
+         "estado_evaluacion": { "enum": ["evaluada", "shadow", "omitida", "fallida"] },
         "motivo_omision": { "oneOf": [ { "type": "null" }, { "$ref": "#/$defs/motivo_omision" } ] },
         "valor": { "type": ["number", "null"] },
         "valor_bool": { "type": ["boolean", "null"] },
@@ -125,10 +125,79 @@
         "contribucion": { "type": "number", "minimum": 0, "maximum": 100, "description": "round(puntaje x peso, 2)." },
         "penalizacion": { "type": "number", "minimum": 0, "maximum": 100, "description": "round((100 - puntaje) x peso, 2): cuanto le costo esta senal al score." },
         "umbral_aplicado": { "type": ["number", "null"] },
-        "modelo_id": { "$ref": "#/$defs/uuid_o_nulo" },
-        "explicacion": { "type": "string", "minLength": 1, "maxLength": 300 },
-        "evidencia_salida_id": { "$ref": "#/$defs/uuid_o_nulo", "description": "Mapa forense generado por la senal, si lo hay." }
-      }
+         "modelo_id": { "type": ["string", "null"], "maxLength": 120 },
+         "explicacion": { "type": "string", "minLength": 1, "maxLength": 300 },
+         "evidencia_salida_id": { "$ref": "#/$defs/uuid_o_nulo", "description": "Mapa forense generado por la senal, si lo hay." },
+          "detalle": {
+            "type": "object", "additionalProperties": false,
+            "properties": {
+              "evidencia_similar_id": { "type": "string" },
+              "reporte_similar_id": { "type": "string" },
+              "hamming": { "type": "integer", "minimum": 0, "maximum": 64 },
+              "umbral": { "type": "number" },
+              "similitud": { "type": "number", "minimum": -1, "maximum": 1 },
+              "estado_detector": { "enum": ["evaluada", "no_evaluable", "desactivada", "abstencion", "fallida"] },
+              "causa": { "type": ["string", "null"], "maxLength": 80 },
+              "modo": { "enum": ["shadow", "desactivado"] }, "pipeline": { "type": "string", "maxLength": 40 },
+              "productor_id": { "type": "string", "maxLength": 100 }, "revision_modelo": { "type": "string", "maxLength": 200 },
+              "origen_dato": { "enum": ["real", "simulado"] },
+              "categorias": { "type": "array", "maxItems": 4, "items": { "enum": ["moire", "cuadricula_pixeles", "bandas_refresco", "reflejos"] } },
+              "duracion_ms": { "type": "number", "minimum": 0 }, "vistas_validas": { "type": "integer", "minimum": 0, "maximum": 5 },
+              "candidatos": {
+                "type": "array", "maxItems": 5,
+                "items": {
+                  "type": "object", "additionalProperties": false,
+                  "required": ["evidencia_similar_id", "reporte_similar_id", "similitud"],
+                  "properties": {
+                    "evidencia_similar_id": { "type": "string" },
+                    "reporte_similar_id": { "type": "string" },
+                    "similitud": { "type": "number", "minimum": -1, "maximum": 1 }
+                  }
+                }
+              },
+              "modelo": { "type": "string" },
+              "elevacion_solar_deg": { "type": "number" },
+              "azimut_deg": { "type": "number" },
+              "esperado": { "type": "string" },
+              "observado": { "type": "string" },
+              "lat_exif": { "type": "number" },
+              "lon_exif": { "type": "number" },
+              "distancia_m": { "type": "number" },
+              "peak_strength": { "type": "number" },
+              "periodicidad": { "type": "number" },
+              "banding": { "type": "number" },
+              "glare": { "type": "number" },
+              "features_top5": {
+                "type": "array", "maxItems": 5,
+                "items": { "type": "array", "minItems": 2, "maxItems": 2 }
+              },
+              "score_global": { "type": "number" },
+              "confiabilidad": { "type": "number" },
+              "mapa_evidencia_id": { "type": "string" },
+              "area_sospechosa_pct": { "type": "number" },
+              "presente": { "type": "boolean" },
+              "valida": { "type": "boolean" },
+              "emisor": { "type": "string" },
+              "claim_generator": { "type": "string" },
+              "fuente": { "type": "string" },
+              "nota": { "type": "string", "maxLength": 200 },
+              "confianza": { "type": "number", "minimum": 0, "maximum": 1 },
+              "distancia_estacion_km": { "type": "number" },
+              "no_evaluable": { "type": "boolean" }
+            }
+          }
+       },
+       "allOf": [
+         {
+           "if": { "properties": { "estado_evaluacion": { "const": "shadow" } }, "required": ["estado_evaluacion"] },
+           "then": { "properties": {
+             "motivo_omision": { "type": "null" }, "puntaje": { "type": "null" },
+             "peso_nominal": { "const": 0 }, "peso": { "const": 0 },
+             "contribucion": { "const": 0 }, "penalizacion": { "const": 0 },
+             "umbral_aplicado": { "type": "null" }
+           }}
+         }
+       ]
     },
     "veto": {
       "type": "object",

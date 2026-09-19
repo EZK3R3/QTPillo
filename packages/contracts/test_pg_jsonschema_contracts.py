@@ -29,6 +29,7 @@ CONGELADOS_SHA256 = {
     "congelados/lote29/neurocnt_hechos_visuales.v1.json": "6b868cf74f1897b041b879f2c315e34c4f14ec776009a9eeca7b3da447ed5d71",
     "congelados/lote34/pipeline.v1.json": "db7f71222cb6c94183afbd33e5be17d316988a0d015231fe7e26a4a7dc0d7905",
     "congelados/lote44/detecciones.v1.json": "82a687ecacf59d4859745485d084e6e1a24471d2583fda611ad1cdfc0e56833d",
+    "congelados/lote44/evaluacion_corrida.v1.json": "0a7598bcaa6ace122f54608d9700288e0bd0cb103f052c58b0f1f0c7b03b8c66",
 }
 VALORES = [-0.5, 0, 0.25, 1, 1.5, "0.5", None, True, [0.5]]
 
@@ -70,7 +71,10 @@ def test_congelados_byte_a_byte():
         "senales_detalle_esquema": PAQUETE / "congelados/lote26/senal_detalle.v1.json",
     }
     assert neurocnt_contracts.CONGELADOS == {"neurocnt_visual_salida_esquema": PAQUETE / "congelados/lote29/neurocnt_hechos_visuales.v1.json"}
-    assert backoffice_contracts.CONGELADOS == {"evidencias_detecciones_esquema": PAQUETE / "congelados/lote44/detecciones.v1.json"}
+    assert backoffice_contracts.CONGELADOS == {
+        "evidencias_detecciones_esquema": PAQUETE / "congelados/lote44/detecciones.v1.json",
+        "evaluaciones_corridas_payload_esquema": PAQUETE / "congelados/lote44/evaluacion_corrida.v1.json",
+    }
 
 
 @pytest.mark.parametrize("generador", [neurocnt_contracts, backoffice_contracts], ids=["migracion_29", "migracion_44"])

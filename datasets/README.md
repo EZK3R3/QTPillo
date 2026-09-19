@@ -20,3 +20,12 @@ datasets/
   `dataset_hash`, `semilla` y `dataset_version`) es evolución y produce una nueva versión de `umbrales_senales` y un perfil de ejecución nuevo.
 - Datasets públicos reutilizables (CC BY 4.0, Roboflow Universe): Helmet Violation Detection, Bike Helmet Detection,
   Traffic Violation, datasets de placas. Registrar licencia y atribución en el manifiesto.
+
+## Recaptura shadow v7
+
+Las muestras de recaptura pueden declarar `etiquetas_recaptura` con metadatos
+acotados (`dispositivo_captura`, `tipo_pantalla`, `resolucion`, `iluminacion`,
+`artefactos` y `variante`). El benchmark de `recaptura-qtpillo-fft-v1` usa solo
+la partición `test`, conserva los agregados en `evaluacion_corrida.v1` y es
+`no_oficial` salvo que dataset, hash, licencia, revisión y cobertura real estén
+completos. CA7 no calibra ni activa la señal; eso pertenece a CA10.

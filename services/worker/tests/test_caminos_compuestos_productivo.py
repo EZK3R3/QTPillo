@@ -74,14 +74,14 @@ class TestCaminosCompuestosProductivo(unittest.TestCase):
         normalizado = cargar_perfil(bruto)
         self.assertEqual(normalizado.clave, "perfil-2026-09-v1")
 
-    def test_schema_v3_proyecta_senales_sin_detalle(self):
+    def test_schema_v3_proyecta_senales_con_detalle(self):
         p = perfil()
         resultado = resultado_valido(p)
         conexiones = []
         repo = PostgresRepositorio("postgres://test", connect=lambda _url: conexiones.append(Conexion()) or conexiones[-1])
         repo.persistir_resultado(resultado, trabajo_base(), p)
         score_sql = conexiones[-1].cursor_falso.sentencias[0][1][-1]
-        self.assertNotIn('"detalle"', score_sql)
+        self.assertIn('"detalle"', score_sql)
 
     def test_fallo_de_fase_conserva_commits_previos_y_hace_rollback(self):
         p = perfil()

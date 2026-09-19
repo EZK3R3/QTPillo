@@ -8,6 +8,9 @@ from jsonschema import Draft202012Validator
 from check_contracts import MAPPINGS, SCHEMAS, expand, mapped_schema, render
 
 EXAMPLES = Path(__file__).parent / "examples"
+EXAMPLE_SCHEMA_ALIASES = {
+    "evaluacion_corrida_recaptura_shadow.v1": "evaluacion_corrida.v1",
+}
 
 
 def example_files(kind):
@@ -17,6 +20,7 @@ def example_files(kind):
 
 def example_validator(path):
     schema_name = ".".join(path.name.split(".")[:-2])
+    schema_name = EXAMPLE_SCHEMA_ALIASES.get(schema_name, schema_name)
     document = json.loads((SCHEMAS / f"{schema_name}.json").read_text(encoding="utf-8"))
     return Draft202012Validator(expand(document, document))
 
@@ -26,6 +30,7 @@ def test_examples_use_spanish_suffixes_in_pairs():
     for path in EXAMPLES.glob("*.json"):
         schema_name, kind = ".".join(path.name.split(".")[:-2]), path.name.split(".")[-2]
         assert kind in ("valido", "invalido"), path.name
+        schema_name = EXAMPLE_SCHEMA_ALIASES.get(schema_name, schema_name)
         assert (SCHEMAS / f"{schema_name}.json").exists(), path.name
         kinds.setdefault(schema_name, set()).add(kind)
     assert kinds and all(found == {"valido", "invalido"} for found in kinds.values()), kinds

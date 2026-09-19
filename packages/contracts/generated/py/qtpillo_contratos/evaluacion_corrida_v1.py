@@ -36,6 +36,14 @@ class Herramienta(ContratoValidado):
     commit: str | None = Field(..., pattern='^[0-9a-f]{7,40}$')
 
 
+class LatenciasMs(RootModel[float]):
+    root: float = Field(..., ge=0.0)
+
+
+class CausasNoOficialidadItem(RootModel[str]):
+    root: str = Field(..., max_length=120)
+
+
 class Conteo(RootModel[int]):
     root: int = Field(
         ...,
@@ -51,6 +59,32 @@ class Tasa(RootModel[float | None]):
 
 class Milisegundos(RootModel[float]):
     root: float = Field(..., ge=0.0, le=86400000.0)
+
+
+class CorteRecaptura(ContratoValidado):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    corte: float = Field(..., ge=0.0, le=1.0)
+    tp: Conteo
+    fp: Conteo
+    fn: Conteo
+    tn: Conteo
+    abstenciones: Conteo
+    no_evaluables: Conteo
+    fallos: Conteo
+    cobertura: Tasa | None
+
+
+class SegmentoRecaptura(ContratoValidado):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    eje: str = Field(..., max_length=40, min_length=1)
+    valor: str = Field(..., max_length=80, min_length=1)
+    muestras: Conteo
+    evaluadas: Conteo
+    cobertura: Tasa | None
 
 
 class FraudeItem(ContratoValidado):
@@ -126,6 +160,25 @@ class Cobertura(ContratoValidado):
     tasa_real: Tasa | None
 
 
+class RecapturaShadow(ContratoValidado):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    modelo_id: str = Field(..., max_length=120, min_length=1)
+    revision: str = Field(..., max_length=120, min_length=1)
+    modo: Literal['shadow']
+    origen_dato: Literal['real', 'simulado']
+    cortes: list[CorteRecaptura] = Field(..., min_length=1)
+    corte_reporte: float = Field(..., ge=0.0, le=1.0)
+    cobertura: float = Field(..., ge=0.0, le=1.0)
+    latencias_ms: dict[str, LatenciasMs]
+    segmentos: list[SegmentoRecaptura]
+    muestras_esperadas: int = Field(..., ge=0)
+    muestras_evaluadas: int = Field(..., ge=0)
+    oficialidad: Literal['oficial', 'no_oficial']
+    causas_no_oficialidad: list[CausasNoOficialidadItem]
+
+
 class Resultados(ContratoValidado):
     model_config = ConfigDict(
         extra='forbid',
@@ -149,6 +202,7 @@ class Resultados(ContratoValidado):
     integridad: Integridad | None
     guardrails: Guardrails | None
     cobertura: Cobertura | None
+    recaptura_shadow: RecapturaShadow | None = None
 
 
 class EvaluacionCorridaV1(ContratoValidado):

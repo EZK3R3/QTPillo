@@ -6,25 +6,62 @@ Documento vivo para personas y agentes. El estado se actualiza en sitio; la bit�
 
 Leer [desarrollo.md](desarrollo.md) para reglas, fuentes de verdad y secuencia de implementación; [requisitos.md](requisitos.md) para aceptación del reto. Entrega prevista: 29 de septiembre de 2026; equipo de dos personas.
 
-## 2. Estado actual — 2026-09-16
+## 2. Estado actual — 2026-09-19
 
 | Pieza | Estado |
 |---|---|
-| Persistencia | **51 migraciones** en `supabase/migrations/`, **todas aplicadas en `qtpillo-development`** (ref `tbfavkyhghnxzjtbtedt`) por seis `db push`: el primero con `--include-all` para `20260909000099` y los lotes 32 a 45, el segundo con el lote 46, el tercero con el 47, el cuarto con el 48 (`registrar_decision_api`, canal de decisiones de la API, DA-36) el quinto con el 49 (administración solo por RPC, DA-17) y el sexto con el 50 (decisiones solo por la API y validación de referencias de la solicitud, DA-22), cada uno precedido de un `db push --dry-run` que listó exactamente la versión esperada. `supabase migration list` da 51 locales = 51 remotas, sin divergencia. Inventario: 56 tablas (47 en `public`, 9 en `antifraude`) con RLS en todas, 38 enums, 10 vistas, 130 funciones, 225 políticas más 3 en `storage.objects`, 87 triggers, 4 jobs de `pg_cron`, 3 buckets privados y `perfil-2026-09-v1` vigente. Comandos y resultados en [verificacion-base.md](verificacion-base.md); el modelo, en [modelo-datos.md](arquitectura/modelo-datos.md). |
-| Contratos | 44 JSON Schema en `packages/contracts/schemas/` (incluidos los siete de la API: `recibo_original.v1`, `reporte_creado.v1`, `url_evidencia.v1`, `decision_solicitud.v1`, `decision_registrada.v1`, `verificacion_expediente.v1`, `problema.v1`) y 32 CHECK canónicos generados (base, NeuroCNT y backoffice), más el CHECK posicional `neurocnt_visual_salida_bbox_positiva`; checker de divergencias, fixtures y lint que impide que un esquema destinado a la base use palabras clave que `pg_jsonschema` no aplica (DA-37). `ingesta_reporte.v1` fija la frontera PWA → ingesta. `openapi/qtpillo-api.yaml` lo exporta FastAPI y `pnpm verify` lo compara con el commiteado. |
-| Pruebas | **37 archivos pgTAP** (numerados 01 a 36; dos comparten el prefijo `16`). Arnés con 51 migraciones ×3 y seed ×2, en los dos órdenes de aplicación: `ok=2457 not_ok=0` y misma huella del catálogo. Contra Supabase real, `scripts/pgtap_remoto.sh` con los 37 archivos: `ok=2457 not_ok=0`, 0 archivos con fallos (`36_decisiones_solo_api.sql` 65/0). `pnpm verify`: 421 pruebas de contratos con 10 subtests y 528 de dominio (171), API (207), simulador (102) e `infra/supabase-remoto` (48). Integración del simulador contra el arnés: 3 aprobadas. Web (Node 22.23.2): `lint`, `check`, `test`, cobertura con umbrales, e2e por grupos y `e2e:produccion` en verde; las cifras de la última corrida viven solo en [web.md](arquitectura/web.md) §13, fila «Cifras vigentes». Evidencia en [verificacion-base.md](verificacion-base.md). |
+| Persistencia | **72 archivos de migración** en `supabase/migrations/`, incluidos los forwards CA7 62–65. Este worktree no acredita que 62–65 estén aplicadas en `qtpillo-development`; el reset local sí aplicó 01–65 (ver evidencia CA7 abajo). El baseline remoto/histórico de 51 migraciones se conserva en [verificacion-base.md](verificacion-base.md); el modelo vigente, en [modelo-datos.md](arquitectura/modelo-datos.md). |
+| Contratos | **46 JSON Schema** en `packages/contracts/schemas/` y 32 CHECK canónicos reportados por `check_contracts.py --check` (base, NeuroCNT y backoffice), más los CHECK de CA7 generados desde `senal_detalle.v1`. `ingesta_reporte.v1` fija la frontera PWA → ingesta. La validación local equivalente de `pnpm verify` compara OpenAPI y contratos sin deriva; el comando exacto requiere un ejecutable `python` en PATH. |
+| Pruebas | **48 archivos pgTAP** actuales. `pnpm db:test` post-cambio ejecutó 48 archivos/2538 aserciones y terminó rc=1; las 76 firmas exactas de fallo ya estaban en el baseline 47/2531 y permanecen idénticas, sin suite global verde. Los gates Python/equivalentes y sus limitaciones están en la matriz CA7 de abajo. |
 | Python | `uv` instalado, seis miembros de workspace instalables; `uv.lock` fija dependencias. `python -m uv sync --frozen --all-packages --all-extras` reproduce el entorno. Licencias del entorno: 74 distribuciones, sin GPL ni AGPL (LGPL solo `psycopg`, DA-24). |
 | Tipos | `packages/contracts/generated/database.types.ts` regenerado con `supabase gen types typescript --linked --schema public --schema antifraude` tras cada push; los de los lotes 49 y 50 dejan el archivo idéntico, porque revocar privilegios, retirar políticas y redefinir una función con la misma firma no alteran los tipos; coincide con el remoto. `generated/ts/` contiene tipos TypeScript generados con `pnpm contracts:ts` (`ingesta_reporte.v1`, `score_card.v3`, `detecciones.v1`); `generated/py/qtpillo_contratos` los Pydantic de `generar_py.py`. Nada se reconstruye a mano ni desde stubs. |
 | Aplicación | `apps/web` implementada en Angular 22: captura write-first con cola offline e ingesta `rpc` o por la API, seguimiento con Realtime y sondeo, cuenta ciudadana opcional con enlace o código de 6 dígitos, CAPTCHA por puerto (inactivo sin clave), infracciones y pico y placa (catálogo también sin conexión), acceso del personal, backoffice (bandeja; expediente con el original por la API; decisión por la API con firma y sello; métricas del reto; mapa de calor; administración por RPC) y verificación pública. El expediente trata `decisiones.motivo` como nullable y muestra «Motivo retirado por retención de datos» cuando la purga lo anuló. Normativa en [web.md](arquitectura/web.md). **`services/api`** implementada (FastAPI): siete rutas `/v1` (salud, originales con recibo HMAC, ingesta, URL de evidencia tras registrar el acceso, decisiones firmadas Ed25519 y selladas, verificación pública, integridad para integración) sobre los siete casos de uso de **`packages/dominio`**; errores `problema.v1`. **`services/simulador`** implementado: `reservar`, `corridas` y `evaluacion generar∣registrar` como `qtpillo_simulador`. README de cada módulo; arranque en [instalacion.md](instalacion.md) §7. El resto de módulos conserva el estado de su README; [mapa de componentes](arquitectura/estructura-componentes.md). |
-| Automatización | `pnpm verify` valida documentación, contratos, Pydantic y OpenAPI sin deriva, las suites pytest de dominio, API, simulador e `infra/supabase-remoto` y el lector TAP; `pnpm db:harness:test` es el gate de base sin Docker y `scripts/pgtap_remoto.sh` el gate contra el proyecto real. `.github/workflows/base.yml` tiene los jobs de verificación estática, Supabase real y `web`: `lint`, `check`, `test`, `build` y `e2e:produccion` (con Chromium de Playwright), con las acciones fijadas por SHA. El job `web` nunca se ha ejecutado en GitHub y no corre la e2e con sesión. |
+| Automatización | `uv run --frozen python scripts/verify.py` pasó (432 + 60 + 16 + 548 pruebas y 3 tests del arnés Python), `uv lock --check` y `git diff --check` pasaron. `pnpm verify` exacto no arrancó porque el entorno no tiene `python` (solo `python3`). `pnpm db:test` y `pnpm db:harness:test` quedan clasificados en la matriz CA7; no se afirma suite global verde. |
 | Documentación para agentes | `docs/desarrollo.md` es compartida y versionada; no hace falta un kit personal para conocer estándares y fronteras. |
 | Git | `origin/development` es la rama de integración del equipo: contiene la base canónica, el gate real y el lote 31. `main` sigue en la base anterior. La aplicación web, los lotes 34 y 35 y su documentación están en un commit de la rama local `CA-reto1-web-pwa`; los lotes 36 a 47 y sus pruebas, en el commit `fb28229` de la rama local `CA-reto1-backoffice-base`; la API de custodia, el dominio, el simulador, `infra/supabase-remoto`, el lote 48 y la prueba 34, en el commit `d09c6dc`; el lote 49 y la prueba 35, en `a585bbf`; el lote 50, la prueba 36, los cambios en curso de la aplicación web y esta documentación están en el árbol de esa rama sin commit. Ninguna de las dos ramas tiene push ni merge: esperan la autorización del usuario. El aporte del compañero (`b5569f6`) se conserva como histórico y está evaluado en [REVISION-DEVELOPMENT-2026-09-10.md](REVISION-DEVELOPMENT-2026-09-10.md). |
 
 ### Estado CA5 vigente — 2026-09-17
 
-El árbol de trabajo contiene **65 migraciones** y **43 pruebas pgTAP**. La cifra histórica de 51 migraciones y 37 pruebas de la tabla anterior no se borra: corresponde al baseline previo a CA5. El Worker ahora es un paquete instalable del workspace con dependencia explícita de `qtpillo-pixelguard`; el comando DINOv2 documentado se ejecuta con `uv run --directory services/worker` sin `PYTHONPATH` manual. Las migraciones 51/52 y fixes 53–57 ya fueron reconciliados en `qtpillo-development`; el forward 58 valida la identidad completa del modelo y el guard de activación y debe aplicarse solo después del backup read-only y de los gates locales.
+El árbol de trabajo contiene **72 archivos de migración** y **48 pruebas pgTAP**. Las cifras históricas de 51 migraciones y 37 pruebas de la tabla anterior no se borran: corresponden al baseline previo a CA5. El Worker ahora es un paquete instalable del workspace con dependencia explícita de `qtpillo-pixelguard`; el comando DINOv2 documentado se ejecuta con `uv run --directory services/worker` sin `PYTHONPATH` manual. Los forwards 62–65 de CA7 son locales en este worktree y no se declara despliegue remoto.
 
 La política de errores CA5 vive en `services/worker/src/qtpillo_worker/errores.py`: códigos determinísticos exactos preceden a transitorios, metadata y fallback I/O; `embedding_inmutable` siempre es cierre definitivo sin retry, búsqueda ni score. El procedimiento de cierre debe separar los fallos heredados 34 y 67/98 de los gates CA5 37/38/39, activation y smoke DINOv2.
+
+### Estado CA7 recaptura shadow — 2026-09-18
+
+La implementación vigente conserva `senal_detalle.v1` y separa tres identidades:
+el UUID de `modelo_id` para persistencia, `modelo_clave` para lookup/benchmark y
+`productor_id` para el callable. El perfil v7 ejecuta
+`recaptura-qtpillo-fft-v1` (`recaptura_fft_cpu.v1`) como `shadow`; la señal tiene
+peso, contribución, penalización y efecto de score cero. La migración forward 65
+y pgTAP 44 se generan desde `senal_detalle.v1` y sincronizan inseparablemente los
+CHECK de detalle y `score_card.v3`, cuyo contrato acepta señales shadow.
+
+La corrección se trabajó contra #5952, #5961, #5962, #6036 y #6045. El tercer ciclo
+solo cerró documentación y evidencia; no modificó código funcional ni migraciones
+protegidas.
+
+#### Evidencia del tercer ciclo — 2026-09-19
+
+| Área | Comando / evidencia | Resultado real y clasificación |
+|---|---|---|
+| Reset | `/tmp/ca7-reset-after.log` | Aplicó localmente 01–65, incluido 65; no es evidencia de despliegue remoto. |
+| TAP global pre/post | `pnpm db:test`; baseline `/tmp/ca7-db-before.tap`, post `/tmp/ca7-db-after.tap` | Baseline: rc=1, 47 archivos/2531 aserciones. Post: rc=1, 48/2538. Comparación exacta `archivo + descripción TAP`: 76 firmas antes, 76 después, 0 nuevas, 0 resueltas. Las 17 suites con fallos están fuera de 42/43/44; se clasifican como deuda legacy según la regla del plan, no como suite verde. 42/43/44 pasan. |
+| Harness | `pnpm db:harness:test`; `/tmp/ca7-harness-before.tap`, `/tmp/ca7-harness-after.tap` | Baseline no ejecutable: `python: command not found`. Post con shim temporal `python → python3`: rc=2, PostgreSQL local rechaza `role "postgres" does not exist`. Resultado: **NO VERIFICADO**, no se oculta como legacy. |
+| Contratos/generación | `uv run --frozen python packages/contracts/recaptura_contracts.py --check`; `.../check_contracts.py --check`; `.../generar_py.py --check`; comparación de los dos logs `pnpm contracts:ts` | Todos rc=0. `check_contracts` reporta 46 schemas y lint limpio; Python sin deriva; los logs de 18 outputs TS son idénticos. |
+| Gates finales | `uv run --frozen python scripts/verify.py`; `uv lock --check`; `git diff --check` | Equivalente de verify rc=0 (432, 60, 16, 548 pruebas y 3 tests del arnés Python); lock y diff rc=0. `pnpm verify` exacto rc=1 por ausencia de `python` en PATH. Esto no afirma suite global verde. |
+| Migraciones protegidas | `git diff --name-status HEAD --` sobre 09/26/62–64; `/tmp/ca7-protected-diff.txt` | 09 y 26 tienen diff vacío contra HEAD. 62–64 son archivos `??` sin contraparte en HEAD; por ello no se inventa un diff vacío ni se afirma no-verificabilidad resuelta. Se registran sus hashes SHA-256 en el log. |
+
+**Matriz CA7 vs legacy:**
+
+| Evidencia | Resultado | CA7 | Legacy / limitación |
+|---|---|---:|---|
+| Reset 01–65 | Aplicado | ✅ | — |
+| pgTAP 42/43/44 | 3 archivos pasan en el TAP post | ✅ | — |
+| Suite DB global | 76 firmas exactas idénticas pre/post; ninguna nueva ni incrementada | ✅ sin regresión atribuible | ✅ deuda legacy fuera de 42/43/44; la suite completa sigue rc=1 |
+| Harness | No arranca por `role "postgres" does not exist` | ⚠️ no verificable | No clasificar como legacy |
+| Contratos/generación | Checks y generadores rc=0; 18 TS deterministas | ✅ | — |
+| `pnpm verify` exacto | `python: command not found`; equivalente `uv run ...` rc=0 | ⚠️ limitación de PATH | No es evidencia de suite global |
+| Migraciones protegidas 09/26/62–64 | 09/26 sin diff; 62–64 sin baseline HEAD | ⚠️ parcialmente verificable | No afirmar diff vacío de 62–64 |
 
 ## 3. Decisiones operativas
 
@@ -46,7 +83,7 @@ La política de errores CA5 vive en `services/worker/src/qtpillo_worker/errores.
 
 | Pendiente | Consecuencia / acción |
 |---|---|
-| Docker Desktop no responde | `supabase start`, `supabase db reset` y `supabase test db` no corren en esta máquina. Los gates equivalentes son el arnés sin Docker (`pnpm db:harness:test`, en los dos órdenes de aplicación) y `scripts/pgtap_remoto.sh` contra el proyecto real. |
+| Entorno DB local | Supabase local estuvo disponible para reset y `pnpm db:test` en este ciclo. El arnés (`pnpm db:harness:test`) no quedó ejecutable: primero faltó `python` en PATH y, con un shim temporal, el PostgreSQL local rechazó `role "postgres"`. No se usa ese fallo para afirmar verde ni para clasificar deuda legacy. |
 | Proyecto remoto | `qtpillo-development` (ref `tbfavkyhghnxzjtbtedt`, región `us-east-2`, PostgreSQL 17.6) es el único proyecto autorizado. Los cambios se aplican con `supabase db push` desde la persona designada, nunca por SQL Editor ni `execute_sql`; tras cada push, `supabase gen types … --linked` y las comprobaciones de [instalacion.md](instalacion.md) §4.1. |
 | Credenciales de los roles de servicio | Los tres roles tienen contraseña en `qtpillo-development` (§8). Un `db reset` local o una reaplicación del lote 25 o 42 las anula: volver a provisionar con `infra/supabase-remoto/provisionar_credencial.py` (`qtpillo_api`, `qtpillo_simulador`) o por `psql` (`qtpillo_worker`), nunca por SQL Editor. |
 | Corridas reservadas para simulación (G.4) | `tomar_analisis()` ignora las corridas con `consumidor = 'simulador'`: un worker que ejecute otra persona deja de verlas en cuanto la administración las reserva; es el comportamiento diseñado (DA-27, DA-28). La primera reserva en el remoto (hasta 3 corridas, `corridas --derivadas`, 2 evaluaciones simuladas) queda **condicionada al aviso del usuario a la persona del worker**; hasta entonces no hay expedientes simulados en `qtpillo-development` ([modelo-datos.md](arquitectura/modelo-datos.md) §8.1). |

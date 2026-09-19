@@ -1,16 +1,7 @@
 {
   "version": 1,
   "ca": "CA-pixelguard-contexto-geotemporal",
-  "duplicate_migration_timestamps": {
-    "20260914000200": [
-      "supabase/migrations/20260914000200_34_pixelguard_senales_deterministicas.sql",
-      "supabase/migrations/20260914000200_34_realtime_reportes.sql"
-    ],
-    "20260914000300": [
-      "supabase/migrations/20260914000300_35_duplicados_phash_datos.sql",
-      "supabase/migrations/20260914000300_35_seguridad_autor_dataset_perfiles.sql"
-    ]
-  },
+  "duplicate_migration_timestamps": {},
   "worker_legacy_pillow_failures": 34,
   "database_harness": "not_run_without Docker/harness database; never counted as pass"
 }

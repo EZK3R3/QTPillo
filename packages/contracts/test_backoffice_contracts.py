@@ -14,7 +14,7 @@ from check_contracts import SCHEMAS, expand, mapped_schema, sql_literal
 
 EXAMPLES = Path(__file__).parent / "examples"
 NUEVOS = ["evaluacion_corrida.v1", "limites_ingesta.v1", "mapa_calor.v1", "metas_reto.v1"]
-OPCIONALES = {"evaluacion_corrida.v1": {"notas"}, "detecciones.v1": {"vehiculo_id"}}
+OPCIONALES = {"evaluacion_corrida.v1": {"notas", "recaptura_shadow"}, "detecciones.v1": {"vehiculo_id"}}
 # sha256 of detecciones.v1.json as migration 26 was generated with it.
 SHA256_DETECCIONES_LOTE26 = "b5c1779cc30210d04caf6334d73d364c80654623543fdacdd88bb54273433cf8"
 ETAPAS = ["integridad", "exif_gps", "contexto", "duplicados", "recaptura", "ia_generada", "splicing", "redaccion",
@@ -80,7 +80,11 @@ def test_esquema_con_identidad_cerrado_y_required_explicito(nombre):
     cerrados = list(objetos(expand(d, d)))
     assert cerrados
     for ruta, sub in cerrados:
-        assert sub.get("additionalProperties") is False, ruta
+        # `latencias_ms` is a bounded-value map keyed by dynamic stage names;
+        # unlike the other objects, its additional properties are intentional.
+        if sub.get("additionalProperties") is not False:
+            assert ruta.endswith("/latencias_ms") and isinstance(sub["additionalProperties"], dict), ruta
+            continue
         assert set(sub.get("required", [])) <= set(sub["properties"]), ruta
         assert set(sub["properties"]) - set(sub.get("required", [])) <= OPCIONALES.get(nombre, set()), ruta
 
@@ -383,7 +387,7 @@ def test_migracion_44_reemplaza_cada_restriccion_una_vez_con_el_esquema_con_que_
         add = f"alter table {table} add constraint {constraint} check ({guard}extensions.json_matches_schema({literal}, {column}::json));"
         assert sql.count(drop) == 1 and sql.count(add) == 1 and sql.index(drop) < sql.index(add)
     # Migration 44 installed detecciones.v1 with prefixItems; migration 46 replaces that CHECK.
-    assert '"prefixItems"' in sql and set(backoffice_contracts.CONGELADOS) == {"evidencias_detecciones_esquema"}
+    assert '"prefixItems"' in sql and set(backoffice_contracts.CONGELADOS) == {"evidencias_detecciones_esquema", "evaluaciones_corridas_payload_esquema"}
 
 
 def test_prueba_32_paridad_null_valido_e_invalido_con_skip_en_arnes():

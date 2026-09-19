@@ -11,11 +11,8 @@ TypeScript (PWA/backoffice) y los modelos Pydantic (API, worker, MCP), y Postgre
 `pg_jsonschema` para rechazar el JSONB que no cumpla. Por eso cambiar un esquema cambia a la vez la base y el código:
 no hay dos definiciones que puedan desalinearse, y un dato personal que el esquema no admite no puede colarse por ningún lado.
 
-**Estado**: `schemas/` tiene **44 esquemas JSON** (draft 2020-12): 18 base, 10 NeuroCNT, 5 de frontera o de
-dataset (`regiones_redactadas.v1`, `benchmark_reporte.v1`, `dataset_version.v1`, `proveedor_remoto_autorizacion.v1`,
-`ingesta_reporte.v1`), 4 del backoffice (`evaluacion_corrida.v1`, `limites_ingesta.v1`, `mapa_calor.v1`,
-`metas_reto.v1`) y 7 de la API HTTP (`problema.v1`, `recibo_original.v1`, `reporte_creado.v1`, `url_evidencia.v1`,
-`decision_solicitud.v1`, `decision_registrada.v1`, `verificacion_expediente.v1`). `openapi/` contiene `qtpillo-api.yaml`,
+**Estado**: `schemas/` tiene **46 esquemas JSON** (draft 2020-12). El inventario vigente es el contenido de ese
+directorio; incluye contratos base, NeuroCNT, backoffice, frontera/dataset y API HTTP. `openapi/` contiene `qtpillo-api.yaml`,
 exportado desde la API con `scripts/exportar_openapi.py --write` y comparado en `pnpm verify` (`--check`). `examples/`
 valida en CI los ejemplos que existen, `generated/ts/` se regenera con `pnpm contracts:ts` y `generated/py/` con
 `scripts/generar_py.py --write`.
@@ -23,7 +20,7 @@ El [mapa de componentes](../../docs/arquitectura/estructura-componentes.md) dist
 
 ```
 packages/contracts/
-  schemas/        44 archivos JSON Schema. Fuente de verdad de los payloads compartidos.
+  schemas/        46 archivos JSON Schema. Fuente de verdad de los payloads compartidos.
   congelados/     copias byte a byte de esquemas con los que se generó una migración aplicada cuyo CHECK reemplaza otra
                   (lote26/detecciones.v1.json, lote29/neurocnt_hechos_visuales.v1.json, lote44/detecciones.v1.json);
                   los generadores las usan para reproducir las migraciones 26, 29 y 44
@@ -47,7 +44,7 @@ packages/contracts/
 | `agregacion_multiimagen.v1` | Regla que convierte los scores por evidencia en el score del reporte: método `minimo_con_consenso`, `divergencia_max_puntos`, `confianza_minima_veto` | `antifraude.perfiles_ejecucion.regla_agregacion`; la lee `scores_coherente()` para exigir `revision_sugerida` |
 | `limites_captura.v1` | Tamaño, lado máximo, número de fotos y MIME que la PWA acepta antes de subir | `public.configuraciones.valor` (clave `limites_captura`); la PWA lo lee vía `limites_captura()` (única puerta pública a `configuraciones`) |
 | `senal_condicion.v1` | Compuerta de activación de una señal condicional (cláusulas `cualquiera` / `todas`) | `antifraude.senales_catalogo.condicion` y cada entrada de `pipeline.compuertas` |
-| `senal_detalle.v1` | Contexto reproducible de una medición (hamming, similitud, elevación solar, confianza, `origen_dato`, `no_evaluable`…); lista blanca sin datos personales, máximo 4 KB | `antifraude.senales_antifraude.detalle`; dentro de `resultado_antifraude.v1` (`evidencias[].senales[].detalle`) |
+| `senal_detalle.v1` | Contexto reproducible de una medición; lista blanca sin datos personales, máximo 4 KB. Recaptura v7 usa `modo=shadow` sin `modelo_id`, `modelo_clave` ni `estado_evaluacion` redundantes | `antifraude.senales_antifraude.detalle`; CHECK vigente reemplazado forward-only por migración 65, sincronizado inseparablemente con `scores_card_esquema` de `score_card.v3` |
 | `score_card.v3` | Snapshot congelado y explicable del score de un reporte: perfil, `calibrado`, un bloque por evidencia (señales con `estado_evaluacion` y `confianza`, vetos, omitidas), `agregacion` y vetos del reporte con `evidencia_id` | `antifraude.scores.score_card`; lo consumen API, backoffice y MCP sin rehacer el join |
 | `resultado_antifraude.v1` | **Salida del módulo anti-fraude**: evidencias con sus señales y score, agregación, score del reporte, etapas con métricas, embeddings (768) y artefactos derivados (redactada, miniatura, mapa forense) | Frontera PixelGuard → worker. No lo valida Postgres: lo validan el módulo al emitirlo y el worker (Pydantic) al recibirlo, y de él salen las filas de `senales_antifraude`, `scores_evidencia`, `scores`, `analisis_etapas`, `evidencia_embeddings` y `evidencias` derivadas |
 | `contexto_reporte.v1` | Contexto geotemporal minimizado: sol local, calendario, Open-Meteo, Overpass actual y procedencia por fuente. `mapillary` es siempre null y las señales de coherencia esperan un CA futuro de observaciones visuales. | `public.contexto_reporte`, fijado únicamente por `public.persistir_contexto_geotemporal_reporte()` |
@@ -60,7 +57,7 @@ packages/contracts/
 | `runt_snapshot.v1` | Lista blanca del estado del vehículo; la clave `propietario` es imposible de escribir | `public.vehiculos_reporte.runt_snapshot` |
 | `custodia_payload.v1` | Las tres reglas del payload de custodia (sin claves de datos personales, sin decimales, textos ≤ 200); documento legible: la validación real la hace `custodia_payload_valido()` | `public.custodia_eventos.payload` |
 | `ingesta_reporte.v1` | **Entrada de la ingesta write-first**: `reporte_id` (uuid generado por la PWA), `ubicacion {lat, lon}`, `precision_gps_m`, `capturado_en`, `tap {x, y}` 0..1, `tipo_vehiculo`, `descripcion` ≤ 500, `aviso_legal_id`, `consentimiento_hash` hex64, `cliente_version` ≤ 40, `origen_captura`, `fingerprint_dispositivo` hex 16..64, `reporte_externo_id` 1..80 y `evidencias[1..3]` (`ruta_storage` `<uid>/<reporte_id>/<uuid>.<ext>`, `mime` de los 4 admitidos, `tamano_bytes` ≤ 1572864, `ancho_px`/`alto_px` ≤ 2048, `hash_cliente` hex64, `orden` 1..3). Excluye `sha256_servidor`: lo pone el servidor | Frontera PWA → `crear_reporte()` (adaptador `rpc`, que copia `hash_cliente` a `sha256_servidor`) y PWA → `POST /v1/reportes` (adaptador `api`). No respalda ninguna columna ni CHECK: lo validan el tipo TS generado (`generated/ts/ingesta_reporte.v1.ts`, `IngestaReporteV1`) en la PWA y el Pydantic generado en la API. Ejemplos `examples/ingesta_reporte.v1.{valido,invalido}.json` |
-| `evaluacion_corrida.v1` | **Corrida de evaluación de las métricas del reto** con procedencia (`perfil_ejecucion_id`, `prompt_version`, `dataset {version, hash, particion, semilla}`, `origen_dato`, `herramienta {nombre, version, commit}`, `mvp`, `estado`) y `resultados` por familia: `fraude` por categoría (vp, fp, fn, vn, precision, recall, f1), `clasificacion` por código (accuracy), `ocr` (exactitud), `latencias` por etapa o total (p50_ms, p95_ms), `integridad`, `guardrails` y `cobertura`. Métrica null = no calculable. Sin identificadores de reportes ni datos personales | Argumento de `public.registrar_evaluacion_corrida(jsonb)` y `public.evaluaciones_corridas.payload` (CHECK `evaluaciones_corridas_payload_esquema`). La coherencia aritmética (tolerancia 0,0005) y la unicidad de categoría, código y etapa las define `backoffice_contracts.incoherencias_evaluacion` y las aplica la RPC |
+| `evaluacion_corrida.v1` | **Corrida de evaluación de las métricas del reto** con procedencia (`perfil_ejecucion_id`, `prompt_version`, `dataset {version, hash, particion, semilla}`, `origen_dato`, `herramienta {nombre, version, commit}`, `mvp`, `estado`) y `resultados` por familia, más `recaptura_shadow` opcional con curva 0,10..0,90, cobertura, latencias, segmentos y oficialidad. Nunca contiene IDs, rutas, imágenes ni features | Argumento de `public.registrar_evaluacion_corrida(jsonb)` y `public.evaluaciones_corridas.payload` (CHECK `evaluaciones_corridas_payload_esquema`). La RPC idempotente valida aritmética, cobertura, latencias, segmentos, dataset activo/listo/hash, licencia y revisión |
 | `limites_ingesta.v1` | Máximo de reportes por autor (`max_por_autor` 1..1000) y por huella de dispositivo (`max_por_dispositivo` 1..1000) en `ventana_minutos` 1..1440 | `public.configuraciones.valor` (clave `limites_ingesta`, CHECK `config_limites_ingesta_esquema`); lo lee el trigger `reportes_limite_ingesta()` |
 | `mapa_calor.v1` | `k_minimo` 1..100: mínimo de reportes por celda publicada. La base aplica `greatest(5, k_minimo)` | `public.configuraciones.valor` (clave `mapa_calor`, CHECK `config_mapa_calor_esquema`); lo lee `mapa_calor_reportes()` |
 | `metas_reto.v1` | Metas del tablero: `familia`, `metrica` de esa familia, `dimension_tipo`, `dimension_valor`, `objetivo` ≥ 0 (≤ 1 en tasas), `sentido` y `fuente`. La combinación familia·métrica·dimensión no se repite (`backoffice_contracts.metas_duplicadas`) | `public.configuraciones.valor` (clave `metas_reto`, CHECK `config_metas_reto_esquema`); se publica con `publicar_configuracion()` |
@@ -83,7 +80,12 @@ packages/contracts/
   `resultado_antifraude.v1` → `senal_detalle.v1`) se resuelven inlinando el esquema referido cuando se copia al SQL.
 - Un esquema que se copia a un `CHECK` usa solo lo que aplica `pg_jsonschema` en Supabase, que evalúa con semántica draft-7 (DA-37): las tuplas de longitud fija se expresan con `items` de un solo esquema más `minItems` y `maxItems`, sin `prefixItems` ni `items` booleano. `check_contracts.py --check` rechaza esas palabras clave (`incompatibilidades_pg_jsonschema`) y la validación posicional que el esquema no expresa la hace SQL.
 - Una migración aplicada no se regenera: si otra migración reemplaza uno de sus CHECK, el esquema con el que se generó queda en `congelados/`.
+- La implementación v7 de recaptura es forward-only (migraciones 62–65). Las menciones
+  a `recaptura-fft-gb` en documentación, seeds o schemas históricos son historia y
+  no representan el perfil vigente: producción usa solo `recaptura-qtpillo-fft-v1`
+  en `shadow`; CA10 conserva la decisión de activación.
 - API y MCP importan los mismos modelos Pydantic generados; la PWA y el backoffice los mismos tipos TS.
+- En recaptura, `modelo_id` es el UUID de `modelos_ia`, `modelo_clave` es `recaptura-qtpillo-fft-v1` para lookup/benchmark y `productor_id` es `recaptura_pantalla_shadow`; la clave nunca se persiste como UUID.
 - Los esquemas que la API expone por HTTP (los 7 de la tabla e `ingesta_reporte.v1`) no respaldan ningún CHECK de
   la base, pero tampoco usan `prefixItems` ni `items` booleano, así que el lint de `check_contracts.py` los acepta
   y podrían copiarse a SQL sin cambios.
@@ -142,7 +144,7 @@ python -m uv run pytest packages/contracts -q   # los 7 archivos de prueba; pnpm
 pnpm contracts:ts        # regenera generated/ts/ desde schemas/ (determinista: dos ejecuciones, mismo archivo)
 ```
 
-`test_contracts.py` exige que cada ejemplo use los sufijos `.valido`/`.invalido` en pareja, valida todo
+`recaptura_contracts.py --write` genera la migración 65 y pgTAP 44 desde `schemas/senal_detalle.v1.json`; ambos CHECK (`senales_detalle_esquema` y `scores_card_esquema`) se actualizan juntos para conservar el estado `shadow` del score card. `--check` detecta deriva y mantiene 09/26/62–64 como snapshots protegidos. `test_contracts.py` exige que cada ejemplo use los sufijos `.valido`/`.invalido` en pareja, valida todo
 `examples/<esquema>.valido.json` contra su esquema y exige que cada `examples/<esquema>.invalido.json` falle por al
 menos dos motivos (documentados en su `description`).
 

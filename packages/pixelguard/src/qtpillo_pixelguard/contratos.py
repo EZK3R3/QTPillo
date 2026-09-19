@@ -77,7 +77,7 @@ MOTIVOS_OMISION_ETAPA = (
     "recurso_no_accesible",
 )
 
-ESTADOS_SENAL = ("evaluada", "omitida", "fallida")
+ESTADOS_SENAL = ("evaluada", "shadow", "omitida", "fallida")
 ESTADOS_ETAPA = ("pendiente", "ok", "fallido", "omitida")
 
 CATEGORIAS_FALLO = ("timeout", "salida_invalida", "fallo_productor", "recurso_inaccesible")
@@ -631,6 +631,7 @@ class ProductorDeclaracion(BaseModel):
 
     productor_id: StrictStr = Field(min_length=1, max_length=100)
     modelo_id: StrictStr = Field(min_length=1)
+    modelo_clave: Optional[StrictStr] = Field(default=None, min_length=1, max_length=200)
     senales_esperadas: tuple[str, ...]
     timeout_ms: Optional[StrictInt] = None
     insumos: tuple[str, ...] = ()

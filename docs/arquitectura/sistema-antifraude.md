@@ -227,21 +227,28 @@ Cuatro huellas que deja fotografiar una pantalla:
 | **Banding** | Líneas horizontales por el refresco de la pantalla, invisibles al ojo y visibles a la cámara. |
 | **Glare** | Brillo y reflejos del vidrio. |
 
-**Método**: se aplica **FFT** para convertir la imagen a un mapa de frecuencias, donde los patrones de pantalla aparecen como picos periódicos claros, y se extraen **76 números** sobre tres vistas (magnitud espectral, periodicidad, color):
+**Implementación vigente v7**: `recaptura_fft_cpu.v1` es un detector propio,
+determinista y CPU-only. Aplica FFT sobre luminancia centrada con ventana Hann,
+analiza el frame completo y hasta cinco ventanas fijas de 512×512, y conserva
+solo el indicador, confianza, categorías generales, causa y latencia. No usa
+pesos, red, GPU, aleatoriedad ni features persistidas.
 
 | grupo | ~cuántos | qué miden |
 |---|---|---|
-| FFT | ~30 | altura del pico dominante (`peak_strength`), distancia entre picos, energía de alta vs. baja frecuencia |
-| pixel-grid / banding | ~20 | periodicidad de la cuadrícula, grosor de las bandas |
-| color / glare | ~26 | brillo, saturación, reflejo |
+| FFT | agregado | picos periódicos robustos y pares ortogonales |
+| pixel-grid / banding | agregado | energía periódica por filas y columnas |
+| color / glare | agregado | cobertura de altas luces desaturadas |
 
-Esos 76 números entran a un **Gradient Boosting (XGBoost)**: un bosque de árboles de decisión que votan y van aprendiendo de los errores de los anteriores. Un **árbol** es una cadena de preguntas sí/no («¿pico > 0,8 **y** brillo > 50? → recaptura»). Salida: `0` = real, `1` = recaptura. **No hay aprendizaje profundo aquí**, y por eso es barato.
+El indicador es una heurística shadow monotónica, no una probabilidad ni un
+umbral productivo. La salida `moire_fft` conserva `valor` y `confianza` cuando
+es evaluable; en abstención, ilegibilidad, dependencia ausente o timeout, la
+causa queda en `detalle` y `motivo_omision=null`. La política v7 es no
+bloqueante y la señal nunca participa en score, piso, veto, compuerta o revisión.
 
-**Implementación**: `Trishgupta44/Real-Photo-Vs-Recapture-Photo` — 94,7 % en validación cruzada agrupada (*grouped 5-fold CV*), **~0,5 s por imagen de 12 MP en CPU** y ~3 s de arranque en frío. **[Con fuente: repo, fetch 2026-09-02]**
-
-**Salida → señal**: `moire_fft`. Umbral inicial **0,55** **[Inferencia]**. Política **bloqueante**. Es el **filtro barato que se ejecuta antes del VLM**: si aquí ya sabemos que es una pantalla, no gastamos tokens de Claude.
-
-**Veto**: `moire_fft` ≥ **0,90** ⇒ techo **39**.
+> **Historia, no implementación vigente:** una versión anterior documentó
+> `recaptura-fft-gb`/`Trishgupta44/Real-Photo-Vs-Recapture-Photo` y 76 features.
+> Ese candidato no se descarga, copia, empaqueta ni declara como dependencia de
+> v7. Las referencias históricas se conservan únicamente para trazabilidad.
 
 > **Por qué bloquear la galería encarece el fraude.** Si la PWA solo permite `getUserMedia` (§3.7), el tramposo que quiera subir una imagen ajena o generada **tiene que fotografiar su pantalla** — y eso activa este frente. Bloquear la galería no impide el fraude: lo **empuja a un canal detectable**. Ese es todo el diseño.
 
@@ -509,11 +516,21 @@ En todos los casos, **el peso nominal de la señal ausente se redistribuye propo
 
 La alternativa —puntuar 100 a la señal ausente— habría regalado 13 puntos gratis a cada reporte sin etapa forense, que es la mayoría, y habría corrompido la calibración de forma invisible.
 
+**Excepción v7 shadow:** `moire_fft` no es una señal ausente ni evaluada para
+score. Su fila conserva estado, causa y trazabilidad, pero peso nominal,
+renormalización, contribución, penalización y piso son cero/nulos; sus estados
+alto, bajo, abstención, fallo o ausencia deben producir exactamente el mismo
+resultado con las señales participantes.
+
 Se guardan **ambos pesos**: `peso_nominal` (el del perfil) y `peso` (el efectivo, sobre el que se calcula la contribución). `scores_evidencia.senales_omitidas` guarda la lista de las ausentes con su motivo, para que el score card pueda decir «la etapa forense no corrió y por eso las demás señales pesan un 15 % más».
 
 **Por qué las señales de ámbito `reporte` se replican por evidencia.** `gps_en_ciudad` se mide una vez, pero se escribe una fila por foto con el mismo valor. Así cada foto tiene su propio conjunto completo de señales y su propia renormalización, y la base puede comprobar `Σ contribución = score_bruto` de cada foto sin cruzar tablas. Es redundancia a propósito, y es lo que permite que dos fotos del mismo reporte tengan scores distintos por lo que **sí** difiere entre ellas.
 
-**Piso de señales.** Si en una evidencia quedan **menos de 6 señales** evaluadas o falta cualquiera de las familias `ia_generada`, `recaptura` o `hash_cliente` (`pipeline.minimo_senales` y `pipeline.familias_obligatorias` del perfil), el score de esa evidencia **no se emite**, y por tanto tampoco el del reporte. Como las tres familias obligatorias son bloqueantes, la causa normal es que una señal bloqueante no se pudo calcular: la corrida termina **incompleta** y se reintenta (§7.2). Si el piso falla por cualquier otra razón, la corrida termina `fallida` con `error_codigo = 'senales_insuficientes'`. El trigger `scores_evidencia_coherente` es la última barrera: rechaza un `scores_evidencia` que no cumpla el piso. Un score calculado sobre dos señales no es un ensemble, es una opinión.
+**Piso de señales.** En perfiles históricos v1–v6, el piso y las familias
+obligatorias son los que declara cada perfil. En v7, `recaptura` se retira de
+`familias_obligatorias` y `moire_fft` de todas las compuertas: el shadow no
+puede bloquear ni completar por sí solo una corrida. El trigger
+`scores_evidencia_coherente` sigue siendo la última barrera contractual.
 
 ### 5.5 Vetos: ninguna señal fuerte se diluye
 
@@ -804,7 +821,7 @@ Reglas del perfil, impuestas por la base:
 | 2 | `exif_gps` | Extrae y sanea EXIF contra la lista blanca (`exif_saneado.v1`); contrasta el GPS del EXIF con el del navegador y con el polígono de la ciudad | `exif_consistente`, `exif_gps_desvio`, `gps_en_ciudad` | no |
 | 3 | `contexto` | Consulta calendario/solar local, Open-Meteo y Overpass; escribe `contexto_reporte` con procedencia independiente | `hora_vs_sol`, `clima_coherente`, `osm_coherente` quedan no evaluables en el contexto geotemporal | no |
 | 4 | `duplicados` | pHash + candidatos de `buscar_near_duplicates_ca5` contra embeddings ya persistidos de **otros** reportes | `phash_dup`, `embedding_near_dup` | no |
-| 5 | `recaptura` | FFT + Gradient Boosting sobre 76 características | `moire_fft` | no |
+| 5 | `recaptura` | **v7:** `recaptura_fft_cpu.v1`, FFT CPU propia y determinista, solo `shadow` | `moire_fft` | no |
 | 6 | `ia_generada` | Detector SigLIP2 + DINOv2 → P(AI) | `ia_generada_prob` | no |
 | 7 | `splicing` | TruFor + CAT-Net; genera el **mapa forense** | `trufor_prob`, `splicing_prob` | **sí** (compuerta) |
 | 8 | `redaccion` | EgoBlur difumina rostros y placas de terceros; crea la evidencia `redactada` con `regiones_redactadas` | — | no |
@@ -1228,7 +1245,8 @@ Todos quedan registrados en `public.modelos_ia` con su clave, versión, licencia
 | clave en `modelos_ia` | modelo | tipo | etapas (perfil de arranque) | licencia | recursos |
 |---|---|---|---|---|---|
 | `detector-ia-siglip-dinov2` | Bombek1/ai-image-detector-siglip-dinov2 | `detector_ia` | `ia_generada` | **MIT** **[Con fuente: ficha HF 2026-09-02; confirmar en el apply]** | ~740 M parámetros, ~2,8 GB en disco, entrada 392×392. CPU: varios segundos por foto |
-| `recaptura-fft-gb` | Trishgupta44/Real-Photo-Vs-Recapture-Photo | `recaptura` | `recaptura` | **[según repo, confirmar en el apply]** | Sin aprendizaje profundo. ~0,5 s por imagen de 12 MP en CPU; ~3 s de arranque en frío |
+| `recaptura-qtpillo-fft-v1` | Detector propio QTPillo `recaptura_fft_cpu.v1` | `motor_reglas` | `recaptura` | propia | CPU, 500 ms por evidencia / 1500 ms por corrida; solo observación shadow |
+| `recaptura-fft-gb` | Trishgupta44/Real-Photo-Vs-Recapture-Photo (**histórico, excluido de v7**) | `recaptura` | ninguna en el perfil vigente | no autorizado | No se descarga, copia, empaqueta ni usa en producción |
 | `splicing-trufor` | GRIP-UNINA/TruFor | `splicing` | `splicing` | **[según repo, confirmar en el apply]** | Transformer, peso medio-alto. Viable en CPU para pocas imágenes |
 | `splicing-catnet` | mjkwon2021/CAT-Net v2 | `splicing` | `splicing` | **CC-BY 4.0** **[Con fuente: repo]** | Requiere `pytorch==1.1.0` + pesos; CPU viable para el piloto |
 | `embedding-dinov2-base` | facebook/dinov2-base | `embedding` | `duplicados`, `embeddings` | **Apache-2.0** | Vector de 768 dimensiones |

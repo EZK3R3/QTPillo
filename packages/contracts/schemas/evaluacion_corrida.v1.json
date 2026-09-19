@@ -167,6 +167,24 @@
             "corridas_simuladas": { "$ref": "#/$defs/conteo" },
             "tasa_real": { "$ref": "#/$defs/tasa" }
           }
+        },
+        "recaptura_shadow": {
+          "type": "object", "additionalProperties": false,
+          "required": ["modelo_id", "revision", "modo", "origen_dato", "cortes", "corte_reporte", "cobertura", "latencias_ms", "segmentos", "muestras_esperadas", "muestras_evaluadas", "oficialidad", "causas_no_oficialidad"],
+          "properties": {
+            "modelo_id": { "type": "string", "minLength": 1, "maxLength": 120 },
+            "revision": { "type": "string", "minLength": 1, "maxLength": 120 },
+            "modo": { "const": "shadow" }, "origen_dato": { "enum": ["real", "simulado"] },
+            "cortes": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/corte_recaptura" } },
+            "corte_reporte": { "type": "number", "minimum": 0, "maximum": 1 },
+            "cobertura": { "type": "number", "minimum": 0, "maximum": 1 },
+            "latencias_ms": { "type": "object", "additionalProperties": { "type": "number", "minimum": 0 } },
+            "segmentos": { "type": "array", "items": { "$ref": "#/$defs/segmento_recaptura" } },
+            "muestras_esperadas": { "type": "integer", "minimum": 0 },
+            "muestras_evaluadas": { "type": "integer", "minimum": 0 },
+            "oficialidad": { "enum": ["oficial", "no_oficial"] },
+            "causas_no_oficialidad": { "type": "array", "items": { "type": "string", "maxLength": 120 } }
+          }
         }
       }
     },
@@ -180,6 +198,23 @@
       "description": "Conteo acotado para que la suma de cuatro conteos quepa en integer."
     },
     "tasa": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
-    "milisegundos": { "type": "number", "minimum": 0, "maximum": 86400000 }
+    "milisegundos": { "type": "number", "minimum": 0, "maximum": 86400000 },
+    "corte_recaptura": {
+      "type": "object", "additionalProperties": false,
+      "required": ["corte", "tp", "fp", "fn", "tn", "abstenciones", "no_evaluables", "fallos", "cobertura"],
+      "properties": {
+        "corte": { "type": "number", "minimum": 0, "maximum": 1 },
+        "tp": { "$ref": "#/$defs/conteo" }, "fp": { "$ref": "#/$defs/conteo" }, "fn": { "$ref": "#/$defs/conteo" }, "tn": { "$ref": "#/$defs/conteo" },
+        "abstenciones": { "$ref": "#/$defs/conteo" }, "no_evaluables": { "$ref": "#/$defs/conteo" }, "fallos": { "$ref": "#/$defs/conteo" }, "cobertura": { "$ref": "#/$defs/tasa" }
+      }
+    },
+    "segmento_recaptura": {
+      "type": "object", "additionalProperties": false,
+      "required": ["eje", "valor", "muestras", "evaluadas", "cobertura"],
+      "properties": {
+        "eje": { "type": "string", "minLength": 1, "maxLength": 40 }, "valor": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "muestras": { "$ref": "#/$defs/conteo" }, "evaluadas": { "$ref": "#/$defs/conteo" }, "cobertura": { "$ref": "#/$defs/tasa" }
+      }
+    }
   }
 }

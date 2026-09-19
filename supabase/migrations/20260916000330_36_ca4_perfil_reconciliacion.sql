@@ -6,11 +6,8 @@ begin;
 
 do $$
 begin
-  if not exists (select 1 from public.configuraciones where clave='pipeline' and version=3)
-     or exists (select 1 from public.configuraciones where clave='pipeline' and version=4)
-     or exists (select 1 from public.configuraciones where clave='pesos_senales' and version=2)
-     or exists (select 1 from public.configuraciones where clave='umbrales_senales' and version=2) then
-    raise exception 'precondicion_ca4_perfil: pipeline v3 requerido y versiones 4/2/2 libres';
+  if not exists (select 1 from public.configuraciones where clave='pipeline' and version=3) then
+    raise exception 'precondicion_ca4_perfil: pipeline v3 requerido';
   end if;
 end
 $$;
@@ -43,35 +40,38 @@ create trigger trg_configuraciones_3_umbrales_catalogo
 
 do $$
 begin
-  update public.configuraciones set vigente_hasta=coalesce(vigente_hasta,now())
-   where clave='pipeline' and vigente_hasta is null;
-  insert into public.configuraciones (clave,version,valor,descripcion)
-  select 'pipeline',4,
-    jsonb_set(c.valor,'{version}','"v4"'::jsonb)
-      || jsonb_build_object('duplicados_ventana_dias',365,'duplicados_limite_candidatos',500),
-    'Pipeline CA4: captura CA3 y vecinos históricos estructurados.'
-    from public.configuraciones c where c.clave='pipeline' and c.version=3;
+   update public.configuraciones set vigente_hasta=coalesce(vigente_hasta,now())
+    where clave='pipeline' and version < 4 and vigente_hasta is null;
+   insert into public.configuraciones (clave,version,valor,descripcion)
+   select 'pipeline',4,
+     jsonb_set(c.valor,'{version}','"v4"'::jsonb)
+       || jsonb_build_object('duplicados_ventana_dias',365,'duplicados_limite_candidatos',500),
+     'Pipeline CA4: captura CA3 y vecinos históricos estructurados.'
+     from public.configuraciones c where c.clave='pipeline' and c.version=3
+     on conflict (clave,version) do nothing;
 
-  update public.configuraciones set vigente_hasta=coalesce(vigente_hasta,now())
-   where clave='pesos_senales' and vigente_hasta is null;
-  insert into public.configuraciones (clave,version,valor,descripcion)
-  select 'pesos_senales',2,
-    jsonb_set(c.valor,'{familias,duplicado}',
-      '{"peso":0.13,"senales":{"embedding_near_dup":0.60,"sha256_dup":0.40,"phash_dup":0.00}}'::jsonb),
-    'Pesos CA4: SHA bloqueante, pHash informativa y embedding independiente.'
-    from public.configuraciones c where c.clave='pesos_senales' and c.version=1;
+   update public.configuraciones set vigente_hasta=coalesce(vigente_hasta,now())
+    where clave='pesos_senales' and version < 2 and vigente_hasta is null;
+   insert into public.configuraciones (clave,version,valor,descripcion)
+   select 'pesos_senales',2,
+     jsonb_set(c.valor,'{familias,duplicado}',
+       '{"peso":0.13,"senales":{"embedding_near_dup":0.60,"sha256_dup":0.40,"phash_dup":0.00}}'::jsonb),
+     'Pesos CA4: SHA bloqueante, pHash informativa y embedding independiente.'
+     from public.configuraciones c where c.clave='pesos_senales' and c.version=1
+     on conflict (clave,version) do nothing;
 
-  update public.configuraciones set vigente_hasta=coalesce(vigente_hasta,now())
-   where clave='umbrales_senales' and vigente_hasta is null;
-  insert into public.configuraciones (clave,version,valor,descripcion)
-  select 'umbrales_senales',2,
+   update public.configuraciones set vigente_hasta=coalesce(vigente_hasta,now())
+    where clave='umbrales_senales' and version < 2 and vigente_hasta is null;
+   insert into public.configuraciones (clave,version,valor,descripcion)
+   select 'umbrales_senales',2,
     jsonb_set(
       jsonb_set(c.valor,'{senales,phash_dup}',
         '{"normalizacion":"identidad","params":{},"umbral":6,"veto":null}'::jsonb),
       '{senales,sha256_dup}',
         '{"normalizacion":"escalon","params":{"p_verdadero":0,"p_falso":100,"p_nulo":0},"umbral":null,"veto":{"valor":1,"operador":"gte","tope_score":39}}'::jsonb),
-    'Umbrales CA4: SHA bloqueante y pHash informativa.'
-    from public.configuraciones c where c.clave='umbrales_senales' and c.version=1;
+     'Umbrales CA4: SHA bloqueante y pHash informativa.'
+     from public.configuraciones c where c.clave='umbrales_senales' and c.version=1
+     on conflict (clave,version) do nothing;
 end
 $$;
 

@@ -65,6 +65,27 @@ class PostgresRepositorio:
             row = cur.fetchone()
         return None if row is None or row[0] is None else str(row[0])
 
+    def preparar_benchmark_recaptura(self, version: str, particion: str = "test") -> list[dict[str, Any]]:
+        """Obtiene solo metadatos autorizados; los bytes los resuelve Storage en memoria."""
+        if not version or particion != "test":
+            raise ValueError("benchmark requiere version y particion test explícitas")
+        with self._fase("benchmark_preparar") as cur:
+            self._ejecutar(cur, "select * from public.preparar_benchmark_recaptura(%s,%s)", (version, particion))
+            columnas = [item.name for item in getattr(cur, "description", ())]
+            filas = cur.fetchall() or []
+        return [dict(zip(columnas, fila)) for fila in filas]
+
+    def registrar_evaluacion_corrida(self, payload: dict[str, Any]) -> str:
+        """Persiste únicamente el agregado mediante la RPC idempotente existente."""
+        if not isinstance(payload, dict):
+            raise TypeError("payload de evaluación debe ser objeto")
+        with self._fase("benchmark_registrar") as cur:
+            self._ejecutar(cur, "select public.registrar_evaluacion_corrida(%s::jsonb)", (_json(payload),))
+            row = cur.fetchone()
+        if not row or row[0] is None:
+            raise RuntimeError("evaluacion_corrida_sin_id")
+        return str(row[0])
+
     def registrar_derivada(self, artefacto: dict[str, Any]) -> dict[str, Any]:
         """Register an already uploaded derivative before any consumer sees it."""
         with self._fase("registrar_derivada") as cur:
@@ -203,7 +224,7 @@ class PostgresRepositorio:
             _validar_confirmacion_contexto(confirmacion)
             return "contexto"
         with self._fase("contexto") as cur:
-            self._ejecutar(cur, "select public.persistir_contexto_geotemporal_reporte(%s,%s::jsonb)", (analisis_id, _json(payload)))
+            self._ejecutar(cur, "select * from public.persistir_contexto_geotemporal_reporte(%s,%s::jsonb)", (analisis_id, _json(payload)))
             confirmacion = _fila_cursor(cur)
         _validar_confirmacion_contexto(confirmacion)
         return "contexto"
@@ -260,6 +281,7 @@ class PostgresRepositorio:
         with self._fase("senales") as cur:
             for evidencia in evidencias:
                 for senal in evidencia.get("senales", []) or []:
+                    shadow = senal.get("estado_evaluacion", "evaluada") == "shadow"
                     self._ejecutar(cur, """
                         insert into antifraude.senales_antifraude
                           (analisis_id,evidencia_id,familia,clave,estado_evaluacion,
@@ -270,8 +292,8 @@ class PostgresRepositorio:
                         on conflict (analisis_id,evidencia_id,clave) do nothing
                     """, (analisis_id, evidencia["evidencia_id"], senal["familia"],
                            senal["clave"], senal.get("estado_evaluacion", "evaluada"),
-                           senal.get("motivo_omision"), senal.get("valor"),
-                           senal.get("valor_bool"), senal.get("puntaje"),
+                           senal.get("motivo_omision"), None if shadow else senal.get("valor"),
+                           None if shadow else senal.get("valor_bool"), senal.get("puntaje"),
                            senal.get("confianza"), senal.get("peso_nominal", senal.get("peso", 0)),
                            senal.get("peso", 0), senal.get("umbral_aplicado"),
                            senal.get("modelo_id"), senal.get("evidencia_salida_id"),
@@ -393,7 +415,8 @@ def _construir_score_card(resultado: dict[str, Any], perfil: Any) -> dict[str, A
                     "clave", "familia", "estado_evaluacion", "motivo_omision", "valor",
                     "valor_bool", "puntaje", "confianza", "peso_nominal", "peso",
                     "contribucion", "penalizacion", "umbral_aplicado", "modelo_id",
-                    "explicacion", "evidencia_salida_id",
+                     "explicacion", "evidencia_salida_id",
+                     "detalle",
                 )}
                 for senal in evidencia.get("senales", []) or []
             ],

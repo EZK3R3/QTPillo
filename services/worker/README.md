@@ -117,3 +117,28 @@ un valor neutral. Las vistas de métricas solo cuentan corridas reales.
 
 Este worker no registra ni espera subtrabajos NeuroCNT, clasificador, OCR,
 Plate Recognizer o NeuralMask. Esos resultados pertenecen a otros workers/CAs.
+
+## Recaptura v7 (operación shadow)
+
+El productor `recaptura_pantalla_shadow` ejecuta únicamente el detector propio
+`recaptura-qtpillo-fft-v1` (`recaptura_fft_cpu.v1`) sobre `contextos_por_evidencia.original`
+en memoria. `moire_fft` conserva su causa en el detalle cerrado y siempre sale con
+`motivo_omision=null`, peso y contribución cero; no entra en score, piso,
+renormalización, veto, compuerta, decisión ni revisión. Los presupuestos son 500 ms
+por evidencia y 1500 ms por corrida; un timeout es visible y no espera un executor
+tardío. Producción nunca instala fixtures ni el histórico externo
+`recaptura-fft-gb`.
+
+El benchmark se prepara solo para una versión activa, lista, con hash válido y
+muestras no retiradas de `test`; persiste únicamente el agregado convertido a
+`evaluacion_corrida.v1` mediante `public.registrar_evaluacion_corrida(jsonb)`.
+`oficial` exige dataset/hash/revisión/licencia/cobertura real completos y no activa
+CA7: la calibración y activación pertenecen a CA10. El rollback es forward:
+publicar un perfil posterior basado en v6 con recaptura desactivada.
+
+Comando controlado:
+
+```text
+uv run --directory services/worker python -m qtpillo_worker.benchmark_recaptura_cli \
+  --version ds-YYYY-MM-vN --particion test --perfil-ejecucion-id <uuid>
+```
