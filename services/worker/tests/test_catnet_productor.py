@@ -1,0 +1,338 @@
+"""Tests del productor CAT-Net (CA9, Task 3): frontera y productor shadow.
+
+Sin torch, sin pesos reales y sin red: el runner del child, el reloj, Storage y
+el registro se inyectan. Solo se valida el contrato cerrado y la neutralidad.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import os
+import stat
+from pathlib import Path
+
+import pytest
+
+from qtpillo_worker.adaptadores.inferencia.catnet import (
+    CAMPOS_EXITO,
+    CATNetError,
+    CATNetProductor,
+    ConfiguracionCATNet,
+    FronteraCATNet,
+    REVISION_CODIGO,
+    productor_catnet_desactivado,
+)
+
+EV1 = "22222222-2222-4222-8222-222222222222"
+EV2 = "33333333-3333-4333-8333-333333333333"
+EV3 = "44444444-4444-4444-8444-444444444444"
+MODELO = "11111111-1111-4111-8111-111111111111"
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"payload"
+JPEG = b"\xff\xd8\xff\xe0" + b"jpeg-bytes"
+
+
+def _config(tmp_path: Path) -> ConfiguracionCATNet:
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    (runtime / "infer.py").write_text("# child\n", encoding="utf-8")
+    shim = runtime / "catnet_shim.py"
+    shim.write_text('CONTRATO = "catnet_shim.v1"\n', encoding="utf-8")
+    python_bin = runtime / "python"
+    python_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+    python_bin.chmod(python_bin.stat().st_mode | stat.S_IEXEC)
+    pesos = tmp_path / "CAT_full_v2.pth.tar"
+    pesos.write_bytes(b"pesos")
+    sha = hashlib.sha256(b"pesos").hexdigest()
+    shim_sha = hashlib.sha256(shim.read_bytes()).hexdigest()
+    manifiesto = tmp_path / "CATNET_MANIFIESTO.local.json"
+    manifiesto.write_text(json.dumps({
+        "revision_codigo": REVISION_CODIGO,
+        "pesos_sha256": sha,
+        "pesos_tamano_bytes": len(b"pesos"),
+        "shim_sha256": shim_sha,
+        "licencia_codigo": "Apache-2.0",
+        "licencia_pesos": "CC-BY-4.0",
+        "evidencia_licencia": "https://example.invalid/licencia",
+        "aprobador": "responsable",
+        "aprobado_en": "2026-09-19",
+    }), encoding="utf-8")
+    return ConfiguracionCATNet(
+        runtime_dir=str(runtime), runtime_python=str(python_bin),
+        source_dir=str(tmp_path / "source"), pesos=str(pesos),
+        manifiesto=str(manifiesto),
+    )
+
+
+def _respuesta(**overrides):
+    base = {
+        "ok": True,
+        "revision_codigo": REVISION_CODIGO,
+        "revision_pesos_sha256": hashlib.sha256(b"pesos").hexdigest(),
+        "indicador": 0.77,
+        "area_sospechosa_pct": 12.5,
+        "mapa_png_b64": base64.b64encode(PNG).decode("ascii"),
+        "ancho_px": 512,
+        "alto_px": 512,
+        "duracion_ms": 1.0,
+    }
+    base.update(overrides)
+    return base
+
+
+class TestFrontera:
+    def test_salida_valida_cierra_contrato(self, tmp_path):
+        frontera = FronteraCATNet(
+            configuracion=_config(tmp_path),
+            runner=lambda _pedido, _timeout: _respuesta(),
+        )
+        salida = frontera.inferir(JPEG, mime="image/jpeg")
+        assert salida["indicador"] == 0.77
+        assert salida["mapa_png"] == PNG
+        assert salida["revision_pesos_sha256"] == hashlib.sha256(b"pesos").hexdigest()
+
+    def test_mime_no_jpeg_es_no_evaluable(self, tmp_path):
+        frontera = FronteraCATNet(configuracion=_config(tmp_path), runner=lambda *_: _respuesta())
+        with pytest.raises(CATNetError) as exc:
+            frontera.inferir(b"png", mime="image/png")
+        assert exc.value.codigo == "formato_no_soportado_catnet"
+        assert exc.value.estado == "no_evaluable"
+
+    def test_campo_extra_es_salida_invalida(self, tmp_path):
+        frontera = FronteraCATNet(
+            configuracion=_config(tmp_path),
+            runner=lambda *_: {**_respuesta(), "extra": 1},
+        )
+        with pytest.raises(CATNetError) as exc:
+            frontera.inferir(JPEG, mime="image/jpeg")
+        assert exc.value.codigo == "salida_invalida"
+
+    def test_nan_es_salida_invalida(self, tmp_path):
+        frontera = FronteraCATNet(
+            configuracion=_config(tmp_path),
+            runner=lambda *_: _respuesta(indicador=float("nan")),
+        )
+        with pytest.raises(CATNetError):
+            frontera.inferir(JPEG, mime="image/jpeg")
+
+    def test_manifiesto_no_apto_desactiva(self, tmp_path):
+        cfg = _config(tmp_path)
+        Path(cfg.manifiesto).write_text(json.dumps({
+            "estado": "NO_APTO",
+            "revision_codigo": "NO_APTO",
+            "pesos_sha256": "NO_APTO",
+            "pesos_tamano_bytes": 0,
+        }), encoding="utf-8")
+        frontera = FronteraCATNet(configuracion=cfg, runner=lambda *_: _respuesta())
+        with pytest.raises(CATNetError) as exc:
+            frontera.inferir(JPEG, mime="image/jpeg")
+        assert exc.value.codigo == "revision_no_autorizada"
+
+    def test_shim_alterado_o_ausente_desactiva(self, tmp_path):
+        cfg = _config(tmp_path)
+        shim = Path(cfg.runtime_dir) / "catnet_shim.py"
+        shim.write_text("CONTRATO = 'catnet_shim.v0'\n", encoding="utf-8")
+        frontera = FronteraCATNet(configuracion=cfg, runner=lambda *_: _respuesta())
+        with pytest.raises(CATNetError) as exc:
+            frontera.inferir(JPEG, mime="image/jpeg")
+        assert exc.value.codigo == "revision_no_autorizada"
+        shim.unlink()
+        with pytest.raises(CATNetError) as exc:
+            frontera.inferir(JPEG, mime="image/jpeg")
+        assert exc.value.codigo == "revision_no_autorizada"
+
+
+class _StorageFake:
+    def __init__(self, fallar_registro=False):
+        self.subidos: dict[str, bytes] = {}
+        self.borrados: list[str] = []
+        self.fallar_registro = fallar_registro
+
+    def escribir(self, evidencia_id, tipo, contenido, *, ancho_px, alto_px,
+                 modelo_id, mime, sufijo):
+        ruta = f"{evidencia_id}/{evidencia_id}/{evidencia_id}_{tipo}.{sufijo}"
+        self.subidos[ruta] = contenido
+        return {
+            "evidencia_id": evidencia_id, "tipo": tipo, "ruta_storage": ruta,
+            "sha256": hashlib.sha256(contenido).hexdigest(), "mime": mime,
+            "tamano_bytes": len(contenido), "ancho_px": ancho_px,
+            "alto_px": alto_px, "modelo_id": modelo_id, "regiones_redactadas": None,
+        }
+
+    def confirmar(self, artefacto):
+        if self.fallar_registro:
+            raise RuntimeError("registro fallido")
+        return {**artefacto, "id": f"aaaaaaaa-aaaa-4aaa-8aaa-{artefacto['evidencia_id'][-12:]}"}
+
+    def borrar(self, ruta):
+        self.borrados.append(ruta)
+
+
+def _productor(tmp_path, storage, respuestas):
+    respuestas = list(respuestas)
+
+    def runner(_pedido, _timeout):
+        return respuestas.pop(0)
+
+    frontera = FronteraCATNet(configuracion=_config(tmp_path), runner=runner)
+    return CATNetProductor(
+        frontera=frontera, modelo_id=MODELO,
+        escribir_derivada=storage.escribir,
+        confirmar_registro=storage.confirmar,
+        borrar_derivada=storage.borrar,
+    )
+
+
+def _ctx(mime="image/jpeg"):
+    return {"original": JPEG, "metadatos": {"mime": mime}, "origen_dato": "real"}
+
+
+class TestProductor:
+    def test_tres_jpeg_mapas_confirmados(self, tmp_path):
+        storage = _StorageFake()
+        productor = _productor(tmp_path, storage, [_respuesta() for _ in range(3)])
+        salida = productor({EV1: _ctx(), EV2: _ctx(), EV3: _ctx()})
+        assert len(salida["artefactos"]) == 3
+        ids = set()
+        for eid in (EV1, EV2, EV3):
+            medicion = salida["mediciones_por_evidencia"][eid][0]
+            assert medicion["estado"] == "shadow"
+            assert medicion["valor"] is not None
+            assert medicion["detalle"]["mapa_evidencia_id"]
+            assert medicion["evidencia_salida_id"]
+            ids.add(medicion["detalle"]["mapa_evidencia_id"])
+        assert len(ids) == 3
+
+    def test_fallo_registro_compensa_y_falla(self, tmp_path):
+        storage = _StorageFake(fallar_registro=True)
+        productor = _productor(tmp_path, storage, [_respuesta()])
+        salida = productor({EV1: _ctx()})
+        medicion = salida["mediciones_por_evidencia"][EV1][0]
+        assert medicion["estado"] == "fallida"
+        assert medicion["valor"] is None
+        assert storage.borrados, "debe compensar el objeto subido"
+
+    def test_no_jpeg_no_invoca_child(self, tmp_path):
+        llamado = {"n": 0}
+
+        def runner(_pedido, _timeout):
+            llamado["n"] += 1
+            return _respuesta()
+
+        frontera = FronteraCATNet(configuracion=_config(tmp_path), runner=runner)
+        productor = CATNetProductor(frontera=frontera, modelo_id=MODELO)
+        salida = productor({EV1: _ctx(mime="image/png")})
+        medicion = salida["mediciones_por_evidencia"][EV1][0]
+        assert medicion["estado"] == "no_evaluable"
+        assert medicion["detalle"]["causa"] == "formato_no_soportado_catnet"
+        assert llamado["n"] == 0
+
+    def test_desactivado_nunca_fabrica_cero(self):
+        salida = productor_catnet_desactivado({EV1: _ctx()})
+        medicion = salida["mediciones_por_evidencia"][EV1][0]
+        assert medicion["estado"] == "desactivada"
+        assert medicion["valor"] is None
+        assert medicion["detalle"]["causa"] == "desactivada_por_configuracion"
+
+    def test_timeout_reporta_causa_segura(self, tmp_path):
+        storage = _StorageFake()
+
+        def runner(_pedido, _timeout):
+            raise CATNetError("timeout")
+
+        frontera = FronteraCATNet(configuracion=_config(tmp_path), runner=runner)
+        productor = CATNetProductor(
+            frontera=frontera, modelo_id=MODELO,
+            escribir_derivada=storage.escribir, confirmar_registro=storage.confirmar,
+        )
+        salida = productor({EV1: _ctx()})
+        medicion = salida["mediciones_por_evidencia"][EV1][0]
+        assert medicion["estado"] == "fallida"
+        assert medicion["detalle"]["causa"] == "timeout"
+        assert medicion["valor"] is None
+
+    def test_presupuesto_de_corrida_agotado_marca_timeout(self, tmp_path):
+        storage = _StorageFake()
+        pasos = iter([0.0, 0.1, 0.1, 0.2, 500.0])
+        frontera = FronteraCATNet(
+            configuracion=_config(tmp_path), runner=lambda *_: _respuesta(),
+            reloj=lambda: next(pasos),
+        )
+        productor = CATNetProductor(
+            frontera=frontera, modelo_id=MODELO,
+            escribir_derivada=storage.escribir, confirmar_registro=storage.confirmar,
+        )
+        salida = productor({EV1: _ctx(), EV2: _ctx()})
+        assert salida["mediciones_por_evidencia"][EV1][0]["estado"] == "shadow"
+        segunda = salida["mediciones_por_evidencia"][EV2][0]
+        assert segunda["estado"] == "fallida"
+        assert segunda["detalle"]["causa"] == "timeout"
+        assert segunda["valor"] is None
+        assert salida["metricas"]["fallidas"] == 1
+
+
+class _PerfilFake:
+    """Perfil mínimo con etapa splicing para la fábrica de productores."""
+
+    def __init__(self, modelos, splicing=None):
+        self.productores_por_etapa = modelos
+        self.splicing = splicing or {"modo": "shadow"}
+        self.recaptura = None
+        self.ia_generada = None
+
+
+class TestWiring:
+    def test_sin_callbacks_catnet_queda_desactivado(self):
+        from qtpillo_pixelguard.contratos import ProductorDeclaracion
+        from qtpillo_worker.adaptadores.inferencia.productores import (
+            construir_productores_por_etapa,
+        )
+
+        perfil = _PerfilFake({"splicing": [
+            ProductorDeclaracion(
+                productor_id="catnet_splicing_shadow", modelo_id=MODELO,
+                modelo_clave="splicing-catnet", senales_esperadas=("splicing_prob",),
+            ),
+            ProductorDeclaracion(
+                productor_id="splicing_trufor_shadow", modelo_id=MODELO,
+                modelo_clave="splicing-trufor", senales_esperadas=("trufor_prob",),
+            ),
+        ]})
+        fabricados = construir_productores_por_etapa(perfil, {})
+        salida = fabricados["splicing"][0].callable({EV1: _ctx()})
+        medicion = salida["mediciones_por_evidencia"][EV1][0]
+        assert medicion["clave"] == "splicing_prob"
+        assert medicion["estado"] == "desactivada"
+        # TruFor se mantiene visible pero inactivo por licencia.
+        trufor = fabricados["splicing"][1].callable({EV1: _ctx()})
+        assert trufor["mediciones_por_evidencia"][EV1][0]["clave"] == "trufor_prob"
+        assert trufor["mediciones_por_evidencia"][EV1][0]["detalle"]["causa"] == "licencia_no_aprobada"
+
+    def test_con_callbacks_se_construye_productor_catnet(self, tmp_path):
+        from qtpillo_pixelguard.contratos import ProductorDeclaracion
+        from qtpillo_worker.adaptadores.inferencia.productores import (
+            construir_productores_por_etapa,
+        )
+
+        storage = _StorageFake()
+        frontera = FronteraCATNet(
+            configuracion=_config(tmp_path), runner=lambda *_: _respuesta()
+        )
+        perfil = _PerfilFake({"splicing": [
+            ProductorDeclaracion(
+                productor_id="catnet_splicing_shadow", modelo_id=MODELO,
+                modelo_clave="splicing-catnet", senales_esperadas=("splicing_prob",),
+            ),
+        ]})
+        fabricados = construir_productores_por_etapa(
+            perfil, {}, catnet=frontera,
+            catnet_callbacks={
+                "escribir_derivada": storage.escribir,
+                "confirmar_registro": storage.confirmar,
+                "borrar_derivada": storage.borrar,
+            },
+        )
+        salida = fabricados["splicing"][0].callable({EV1: _ctx()})
+        assert salida["mediciones_por_evidencia"][EV1][0]["estado"] == "shadow"

@@ -31,6 +31,9 @@ CONGELADOS_SHA256 = {
     "congelados/lote44/detecciones.v1.json": "82a687ecacf59d4859745485d084e6e1a24471d2583fda611ad1cdfc0e56833d",
     "congelados/lote44/evaluacion_corrida.v1.json": "0a7598bcaa6ace122f54608d9700288e0bd0cb103f052c58b0f1f0c7b03b8c66",
     "congelados/lote65/senal_detalle.v1.json": "a553aa71f811facb347a7b7e14a2a4cee7038edfba1c18d202a59dda844c8b00",
+    "congelados/lote65/score_card.v3.json": "d14845cbca883d1c483cda3b5878ecf84d4401cbac387524b6f857f489725091",
+    "congelados/lote68/senal_detalle.v1.json": "209b0563cee54d29747c940603b8744254b85d05dc3cad94587395f9b8c10e6f",
+    "congelados/lote68/score_card.v3.json": "d14845cbca883d1c483cda3b5878ecf84d4401cbac387524b6f857f489725091",
 }
 VALORES = [-0.5, 0, 0.25, 1, 1.5, "0.5", None, True, [0.5]]
 

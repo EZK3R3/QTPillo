@@ -203,14 +203,37 @@ Dos modelos complementarios porque miran huellas distintas:
 **Son señales SECUNDARIAS y CONDICIONALES.** Son los dos modelos más caros en CPU, y correrlos en todas las fotos gastaría el presupuesto de cómputo del piloto sin ganancia. Se activan **solo si otra señal ya sospecha**:
 
 ```
-si  ia_generada_prob ≥ 0.40  ó  moire_fft ≥ 0.40  ó  embedding_near_dup ≥ 0.85
-entonces  ejecutar etapa `splicing` (TruFor + CAT-Net)
+si  embedding_near_dup ≥ pipeline.near_dup_umbral
+entonces  ejecutar etapa `splicing` (CAT-Net v2 local)
 si no     etapa `splicing` = omitida, motivo_omision = 'sin_sospecha_previa'
 ```
 
-La compuerta vive en dos sitios que dicen lo mismo: en `senales_catalogo.condicion` de cada señal condicional y en `pipeline.compuertas` del perfil de ejecución vigente (esquema `senal_condicion.v1`). Es un dato versionado, no código. Cuando la etapa se omite, **el peso de la familia `splicing` se redistribuye entre las familias que sí se evaluaron** (§5.4): omitirla no regala ni quita puntos.
+**Implementación vigente v9** (CA-pixelguard-splicing-copy-move): la única
+condición auditable es `embedding_near_dup gte near_dup_umbral`, idéntica en
+`pipeline.compuertas` del perfil y en la proyección RPC. Las señales shadow
+crudas (`ia_generada_prob`, `moire_fft`) **no** abren la etapa. La compuerta vive
+en el perfil versionado (`senal_condicion.v1`), no en código.
 
-**Salida → señales**: `trufor_prob` (política **bloqueante**, con veto a 39) y `splicing_prob` (CAT-Net, política **degradante**, sin veto), ambas ∈ [0, 1]. Además, **TruFor produce un mapa de calor** que se guarda como una evidencia derivada de tipo `mapa_forense` y se muestra superpuesta en el score card del backoffice.
+CAT-Net v2 se ejecuta **aislado**: el worker Python 3.13 nunca importa `torch`;
+invoca `runtime-catnet/infer.py` (Python 3.6 / torch 1.1.0 / torchvision 0.3.0)
+por subprocess CPU-only y sin red, con revisión de código y pesos atestadas en
+`modelos/CATNET_MANIFIESTO.local.json` (ignorado por Git; sin él queda
+desactivado). El indicador `splicing_prob` es el **percentil 99** del mapa de
+manipulación por píxel, sin calibrar. **TruFor permanece visible pero inactivo**
+(`trufor_prob` omitida con `licencia_no_aprobada`): no se descarga ni activa.
+
+**Salida → señales**: `splicing_prob` ∈ [0, 1] en **shadow** (peso, contribución
+y veto nulos; el score no cambia), y `trufor_prob` omitida. El mapa de
+manipulación se persiste como evidencia derivada `mapa_forense` (PNG lossless,
+lado ≤ 1024) referenciado desde la señal. La UI de superposición en el score
+card **no** pertenece a este CA: la referencia queda disponible en el contrato.
+
+**Benchmark gobernado**: CAT-Net local obligatorio; candidatos remotos
+(`turbolens`) y TruFor quedan en `candidatos_excluidos` hasta que existan
+términos/licencia verificables. TP/TN/FP/FN se calculan con el corte técnico
+fijo 0.5 (`corte_evaluacion`), nunca como umbral productivo. Las fixtures
+splicing/copy-move se generan de forma controlada sobre auténticas autorizadas y
+son `simulado`/`no_oficial`; CA10 conserva calibración y activación.
 
 ---
 

@@ -1201,6 +1201,31 @@ _TEXTOS = {
 }""",
     'qtpillo_contratos.evaluacion_corrida_v1.EvaluacionCorridaV1': r"""{
   "$defs": {
+    "candidato_excluido": {
+      "additionalProperties": false,
+      "properties": {
+        "candidato": {
+          "enum": [
+            "turbolens",
+            "splicing-trufor"
+          ]
+        },
+        "causa": {
+          "enum": [
+            "terminos_no_verificados",
+            "autorizacion_ausente",
+            "aceptacion_pendiente",
+            "adaptador_no_disponible",
+            "licencia_no_aprobada"
+          ]
+        }
+      },
+      "required": [
+        "candidato",
+        "causa"
+      ],
+      "type": "object"
+    },
     "categoria_ia": {
       "additionalProperties": false,
       "properties": {
@@ -1215,6 +1240,58 @@ _TEXTOS = {
             "ia_generada",
             "duplicada",
             "adversarial"
+          ]
+        },
+        "evaluadas": {
+          "$ref": "#/$defs/conteo"
+        },
+        "fallos": {
+          "$ref": "#/$defs/conteo"
+        },
+        "fn": {
+          "$ref": "#/$defs/conteo"
+        },
+        "fp": {
+          "$ref": "#/$defs/conteo"
+        },
+        "muestras": {
+          "$ref": "#/$defs/conteo"
+        },
+        "no_evaluables": {
+          "$ref": "#/$defs/conteo"
+        },
+        "tn": {
+          "$ref": "#/$defs/conteo"
+        },
+        "tp": {
+          "$ref": "#/$defs/conteo"
+        }
+      },
+      "required": [
+        "categoria",
+        "muestras",
+        "evaluadas",
+        "tp",
+        "tn",
+        "fp",
+        "fn",
+        "abstenciones",
+        "no_evaluables",
+        "fallos"
+      ],
+      "type": "object"
+    },
+    "categoria_splicing": {
+      "additionalProperties": false,
+      "properties": {
+        "abstenciones": {
+          "$ref": "#/$defs/conteo"
+        },
+        "categoria": {
+          "enum": [
+            "autentica",
+            "splicing",
+            "copy_move"
           ]
         },
         "evaluadas": {
@@ -1308,6 +1385,34 @@ _TEXTOS = {
       ],
       "type": "object"
     },
+    "localizacion_splicing": {
+      "additionalProperties": false,
+      "properties": {
+        "cobertura_mapa": {
+          "$ref": "#/$defs/tasa"
+        },
+        "iou_media": {
+          "$ref": "#/$defs/tasa"
+        },
+        "iou_p50": {
+          "$ref": "#/$defs/tasa"
+        },
+        "muestras_con_mapa": {
+          "$ref": "#/$defs/conteo"
+        },
+        "muestras_con_zona": {
+          "$ref": "#/$defs/conteo"
+        }
+      },
+      "required": [
+        "muestras_con_mapa",
+        "muestras_con_zona",
+        "cobertura_mapa",
+        "iou_media",
+        "iou_p50"
+      ],
+      "type": "object"
+    },
     "milisegundos": {
       "maximum": 86400000,
       "minimum": 0,
@@ -1387,6 +1492,98 @@ _TEXTOS = {
         "costo_usd",
         "volumen_bytes",
         "por_categoria"
+      ],
+      "type": "object"
+    },
+    "resultado_candidato_splicing": {
+      "additionalProperties": false,
+      "properties": {
+        "abstenciones": {
+          "$ref": "#/$defs/conteo"
+        },
+        "candidato": {
+          "maxLength": 120,
+          "minLength": 1,
+          "type": "string"
+        },
+        "cobertura": {
+          "$ref": "#/$defs/tasa"
+        },
+        "corte_evaluacion": {
+          "const": 0.5
+        },
+        "costo_usd": {
+          "minimum": 0,
+          "type": "number"
+        },
+        "fallos": {
+          "$ref": "#/$defs/conteo"
+        },
+        "fn": {
+          "$ref": "#/$defs/conteo"
+        },
+        "fp": {
+          "$ref": "#/$defs/conteo"
+        },
+        "latencias_ms": {
+          "additionalProperties": {
+            "minimum": 0,
+            "type": "number"
+          },
+          "type": "object"
+        },
+        "localizacion": {
+          "$ref": "#/$defs/localizacion_splicing"
+        },
+        "no_evaluables": {
+          "$ref": "#/$defs/conteo"
+        },
+        "por_categoria": {
+          "items": {
+            "$ref": "#/$defs/categoria_splicing"
+          },
+          "type": "array"
+        },
+        "por_variante": {
+          "items": {
+            "$ref": "#/$defs/segmento_recaptura"
+          },
+          "type": "array"
+        },
+        "tipo": {
+          "enum": [
+            "local",
+            "remoto"
+          ]
+        },
+        "tn": {
+          "$ref": "#/$defs/conteo"
+        },
+        "tp": {
+          "$ref": "#/$defs/conteo"
+        },
+        "volumen_bytes": {
+          "$ref": "#/$defs/conteo"
+        }
+      },
+      "required": [
+        "candidato",
+        "tipo",
+        "corte_evaluacion",
+        "tp",
+        "tn",
+        "fp",
+        "fn",
+        "abstenciones",
+        "no_evaluables",
+        "fallos",
+        "cobertura",
+        "latencias_ms",
+        "costo_usd",
+        "volumen_bytes",
+        "por_categoria",
+        "por_variante",
+        "localizacion"
       ],
       "type": "object"
     },
@@ -1546,6 +1743,12 @@ _TEXTOS = {
     "resultados": {
       "additionalProperties": false,
       "properties": {
+        "candidatos_excluidos": {
+          "items": {
+            "$ref": "#/$defs/candidato_excluido"
+          },
+          "type": "array"
+        },
         "clasificacion": {
           "description": "Una entrada por codigo oficial de infraccion, sin repetir.",
           "items": {
@@ -1927,6 +2130,85 @@ _TEXTOS = {
             "muestras_evaluadas",
             "oficialidad",
             "causas_no_oficialidad"
+          ],
+          "type": "object"
+        },
+        "splicing_shadow": {
+          "additionalProperties": false,
+          "properties": {
+            "candidatos_excluidos": {
+              "items": {
+                "$ref": "#/$defs/candidato_excluido"
+              },
+              "type": "array"
+            },
+            "causas_no_oficialidad": {
+              "items": {
+                "maxLength": 120,
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "corte_evaluacion": {
+              "const": 0.5
+            },
+            "localizacion": {
+              "$ref": "#/$defs/localizacion_splicing"
+            },
+            "modo": {
+              "const": "shadow"
+            },
+            "oficialidad": {
+              "enum": [
+                "oficial",
+                "no_oficial"
+              ]
+            },
+            "origen_dato": {
+              "enum": [
+                "real",
+                "simulado"
+              ]
+            },
+            "resultados": {
+              "items": {
+                "$ref": "#/$defs/resultado_candidato_splicing"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            "revision": {
+              "maxLength": 120,
+              "minLength": 1,
+              "type": "string"
+            },
+            "revision_pesos_sha256": {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "servicio": {
+              "const": "splicing-catnet"
+            },
+            "variantes": {
+              "items": {
+                "$ref": "#/$defs/segmento_recaptura"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "servicio",
+            "revision",
+            "revision_pesos_sha256",
+            "modo",
+            "origen_dato",
+            "corte_evaluacion",
+            "resultados",
+            "variantes",
+            "localizacion",
+            "oficialidad",
+            "causas_no_oficialidad",
+            "candidatos_excluidos"
           ],
           "type": "object"
         }

@@ -1,0 +1,18 @@
+{
+  "estado": "NO_APTO",
+  "revision_codigo": "331b8059c3f55efec1d9075de79dd153413f2061",
+  "pesos_clave": "CAT_full_v2",
+  "fuente_codigo_url": null,
+  "codigo_sha256": null,
+  "pesos_url": null,
+  "pesos_sha256": null,
+  "pesos_tamano_bytes": null,
+  "shim_sha256": null,
+  "licencia_codigo": null,
+  "licencia_pesos": null,
+  "evidencia_licencia": null,
+  "aprobador": null,
+  "aprobado_en": null,
+  "runtime_freeze": null,
+  "_comentario_operador": "Sentinela canónico versionado y fail-closed del productor CAT-Net v2 (splicing/copy-move). Conserva deliberadamente la atestación sin completar y jamás se rellena con hashes, URLs ni rutas locales. La ejecución real exige modelos/CATNET_MANIFIESTO.local.json, ignorado por Git; sin él el productor queda desactivado y no se descarga ni carga nada."
+}

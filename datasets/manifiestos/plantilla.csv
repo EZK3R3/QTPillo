@@ -1,2 +1,2 @@
-id,archivo,sha256,categoria_fraude,fuente,licencia,ciudad,fecha_captura,split,dataset_version,variantes,notas
-EJ-001,ejemplo.jpg,<sha256-placeholder>,autentica_calle,pilotointerno,CC-BY-4.0,Medellin,2026-01-01,test,ds-2026-09-v1,,sin_notas
+id,nombre_archivo,categoria,etiqueta_fraude,etiqueta_plagio,licencia,fuente,origen_captura,dataset_version,split,sha256,variantes,notas
+EJ-001,ejemplo.jpg,autentica,false,false,CC-BY-4.0,pilotointerno,desconocido,ds-2026-09-v1,test,0000000000000000000000000000000000000000000000000000000000000000,,sin_notas

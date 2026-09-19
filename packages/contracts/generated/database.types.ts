@@ -1704,6 +1704,7 @@ export type Database = {
           etiquetado_en: string | null
           etiquetas_ia_generada: Json | null
           etiquetas_recaptura: Json | null
+          etiquetas_splicing: Json | null
           evidencia_id: string | null
           fuente: string | null
           generador: string | null
@@ -1730,6 +1731,7 @@ export type Database = {
           etiquetado_en?: string | null
           etiquetas_ia_generada?: Json | null
           etiquetas_recaptura?: Json | null
+          etiquetas_splicing?: Json | null
           evidencia_id?: string | null
           fuente?: string | null
           generador?: string | null
@@ -1756,6 +1758,7 @@ export type Database = {
           etiquetado_en?: string | null
           etiquetas_ia_generada?: Json | null
           etiquetas_recaptura?: Json | null
+          etiquetas_splicing?: Json | null
           evidencia_id?: string | null
           fuente?: string | null
           generador?: string | null
@@ -3794,12 +3797,37 @@ export type Database = {
         }
         Returns: string
       }
+      autorizar_proveedor_splicing: {
+        Args: {
+          p_autorizado_por: string
+          p_datos: string[]
+          p_destino_base_url: string
+          p_limite_costo_usd: number
+          p_limite_segundos: number
+          p_nombre: string
+          p_proposito: string
+          p_retencion_dias: number
+          p_retencion_modo: string
+          p_retencion_vigencia: string
+        }
+        Returns: string
+      }
       cambiar_activo_cliente_integracion: {
         Args: { p_activo: boolean; p_cliente_id: string }
         Returns: undefined
       }
       cancelar_analisis: { Args: { p_analisis_id: string }; Returns: undefined }
       cerrar_transferencia_ia_generada: {
+        Args: {
+          p_costo_usd: number
+          p_eliminacion_verificada: boolean
+          p_id: string
+          p_resultado: string
+          p_volumen_bytes: number
+        }
+        Returns: undefined
+      }
+      cerrar_transferencia_splicing: {
         Args: {
           p_costo_usd: number
           p_eliminacion_verificada: boolean
@@ -3835,6 +3863,24 @@ export type Database = {
           isOneToOne: true
           isSetofReturn: false
         }
+      }
+      consultar_aceptacion_proveedor_ia_generada: {
+        Args: {
+          p_modelo: string
+          p_prompt: string
+          p_revision: string
+          p_servicio: string
+        }
+        Returns: boolean
+      }
+      consultar_aceptacion_proveedor_splicing: {
+        Args: {
+          p_modelo: string
+          p_prompt: string
+          p_revision: string
+          p_servicio: string
+        }
+        Returns: boolean
       }
       consultar_autorizacion_proveedor_ia_generada: {
         Args: { p_nombre: string }
@@ -4176,6 +4222,18 @@ export type Database = {
         }
         Returns: string
       }
+      registrar_aceptacion_proveedor_splicing: {
+        Args: {
+          p_imagen_sha256: string
+          p_modelo: string
+          p_prompt: string
+          p_proveedor_id: string
+          p_revision: string
+          p_servicio: string
+          p_transferencia_id: string
+        }
+        Returns: string
+      }
       registrar_clave_firma: {
         Args: {
           p_clave_publica: string
@@ -4200,6 +4258,10 @@ export type Database = {
         Returns: string
       }
       registrar_evaluacion_corrida_ca7: {
+        Args: { p_corrida: Json }
+        Returns: string
+      }
+      registrar_evaluacion_corrida_ca8: {
         Args: { p_corrida: Json }
         Returns: string
       }
@@ -4241,6 +4303,21 @@ export type Database = {
         Returns: undefined
       }
       reservar_transferencia_ia_generada: {
+        Args: {
+          p_contexto: string
+          p_costo_estimado: number
+          p_datos: string[]
+          p_modelo: string
+          p_muestra_id: string
+          p_prompt: string
+          p_proveedor_nombre: string
+          p_revision: string
+          p_servicio: string
+          p_version: string
+        }
+        Returns: string
+      }
+      reservar_transferencia_splicing: {
         Args: {
           p_contexto: string
           p_costo_estimado: number
@@ -4342,6 +4419,14 @@ export type Database = {
           isSetofReturn: true
         }
       }
+      transferencias_ia_generadas_abiertas: {
+        Args: { p_version: string }
+        Returns: boolean
+      }
+      transferencias_splicing_abiertas: {
+        Args: { p_version: string }
+        Returns: boolean
+      }
       validar_ia_generada_shadow: {
         Args: { p_corrida: Json }
         Returns: undefined
@@ -4350,6 +4435,7 @@ export type Database = {
         Args: { p_corrida: Json }
         Returns: undefined
       }
+      validar_splicing_shadow: { Args: { p_corrida: Json }; Returns: undefined }
       vault_secreto: { Args: { p_nombre: string }; Returns: string }
       verificar_cadena: {
         Args: { p_reporte_id: string }

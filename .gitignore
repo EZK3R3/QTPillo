@@ -57,7 +57,13 @@ __pycache__/
 *.jit
 modelos/*
 !modelos/MANIFIESTO.json
+!modelos/CATNET_MANIFIESTO.json
 modelos/*.tmp
+# CAT-Net (CA9): la atestación local, el checkout provisionado y los pesos
+# nunca se versionan; solo el sentinela NO_APTO CATNET_MANIFIESTO.json.
+modelos/CATNET_MANIFIESTO.local.json
+modelos/CAT_full_v2.pth.tar
+modelos/CAT-Net/
 # Pesos instalados fuera del manifiesto (destino de descargar_egoblur.py)
 modelos-pesos/
 

@@ -30,6 +30,8 @@ def construir_productores_por_etapa(
     *,
     dinov2_modelo_dir: str | None = None,
     proveedores_ia: Mapping[str, Any] | None = None,
+    catnet: Any | None = None,
+    catnet_callbacks: Mapping[str, Any] | None = None,
 ) -> dict[str, list[ProductorEjecutor]]:
     """Materializa todas las declaraciones del perfil como ejecutores reales.
 
@@ -84,6 +86,39 @@ def construir_productores_por_etapa(
         from .ia_generada import productor_ia_generada_desactivado
         implementaciones.setdefault("ia_generada_remota_shadow", productor_ia_generada_desactivado)
         implementaciones.setdefault("innti-dev", productor_ia_generada_desactivado)
+    splicing_config = getattr(perfil, "splicing", None) or {}
+    if splicing_config:
+        from .catnet import (
+            CATNetProductor,
+            FronteraCATNet,
+            productor_catnet_desactivado,
+        )
+        modelo_catnet = _modelo_id_de(perfil, "splicing", "splicing-catnet")
+        if splicing_config.get("modo") == "shadow" and catnet_callbacks:
+            frontera = (
+                catnet if catnet is not None and hasattr(catnet, "inferir")
+                else FronteraCATNet(configuracion=catnet)
+            )
+            productor_catnet = CATNetProductor(
+                frontera=frontera,
+                modelo_id=modelo_catnet,
+                escribir_derivada=catnet_callbacks.get("escribir_derivada"),
+                confirmar_registro=catnet_callbacks.get("confirmar_registro"),
+                borrar_derivada=catnet_callbacks.get("borrar_derivada"),
+                log=catnet_callbacks.get("log"),
+            )
+            implementaciones.setdefault("catnet_splicing_shadow", productor_catnet)
+            implementaciones.setdefault("splicing-catnet", productor_catnet)
+        elif splicing_config.get("modo") == "shadow":
+            # Sin callbacks de Storage/registro no se publica ni se mide: fail-closed.
+            implementaciones.setdefault("catnet_splicing_shadow", productor_catnet_desactivado)
+            implementaciones.setdefault("splicing-catnet", productor_catnet_desactivado)
+        else:
+            implementaciones.setdefault("catnet_splicing_shadow", productor_catnet_desactivado)
+            implementaciones.setdefault("splicing-catnet", productor_catnet_desactivado)
+        # TruFor permanece visible pero inactivo: causa licencia no aprobada.
+        implementaciones.setdefault("splicing_trufor_shadow", _productor_trufor_desactivado)
+        implementaciones.setdefault("splicing-trufor", _productor_trufor_desactivado)
     if dinov2_modelo_dir and "dinov2_embeddings" not in implementaciones:
         from .dinov2 import DinoV2Inferencia
         adaptador = DinoV2Inferencia(dinov2_modelo_dir)
@@ -176,3 +211,37 @@ def _productor_near_duplicates(
             "metricas": {"candidatos_consultados": sum(
                 len((ctx.get("near_duplicates") or {}).get("candidatos", []))
                 for ctx in contextos.values())}}
+
+
+def _modelo_id_de(perfil: Any, etapa: str, modelo_clave: str) -> str:
+    for declaracion in perfil.productores_por_etapa.get(etapa, ()):
+        if getattr(declaracion, "modelo_clave", None) == modelo_clave:
+            return str(declaracion.modelo_id)
+    return "00000000-0000-4000-8000-000000000000"
+
+
+def _productor_trufor_desactivado(
+    contextos: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    """Stub explícito de TruFor: visible, inactivo y sin valor neutral fabricado."""
+    mediciones = {
+        evidencia_id: [{
+            "clave": "trufor_prob", "familia": "splicing", "estado": "omitida",
+            "motivo_omision": "desactivada_por_configuracion", "valor": None,
+            "valor_bool": None, "confianza": None,
+            "modelo_clave": "splicing-trufor",
+            "explicacion": "splicing-trufor desactivada: licencia no aprobada",
+            "detalle": {
+                "estado_detector": "desactivada", "causa": "licencia_no_aprobada",
+                "modo": "desactivado", "pipeline": "v9",
+                "productor_id": "splicing_trufor_shadow",
+                "origen_dato": str(ctx.get("origen_dato", "real")),
+            },
+        }]
+        for evidencia_id, ctx in contextos.items()
+    }
+    return {
+        "mediciones_por_evidencia": mediciones,
+        "embeddings": [], "artefactos": [],
+        "metricas": {"estado_detector": "desactivada"},
+    }

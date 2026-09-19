@@ -102,24 +102,34 @@ class AlmacenDerivadas:
         self, evidencia_id: str, tipo: str, contenido: bytes,
         ancho_px: int = 64, alto_px: int = 48,
         modelo_id: Optional[str] = None,
+        *,
+        mime: str = "image/jpeg",
+        sufijo: str = "jpg",
     ) -> dict[str, Any]:
         """Escribe en el bucket de derivadas; queda pendiente hasta el registro.
 
         Retorna el DTO contractual (sin `derivada_de`). La fila interna se
-        construye con `a_fila_derivada`.
+        construye con `a_fila_derivada`. El MIME/sufijo se declaran explícitos:
+        el mapa forense es PNG lossless y no se puede confirmar como JPEG.
         """
         if tipo not in TIPOS_VALIDOS:
             raise ValueError(f"derivada: tipo {tipo!r} inválido")
+        if mime not in MIMES_VALIDOS:
+            raise ValueError(f"derivada: mime {mime!r} inválido")
+        if sufijo not in ("jpg", "jpeg", "png", "webp", "heic"):
+            raise ValueError(f"derivada: sufijo {sufijo!r} inválido")
+        if tipo == "mapa_forense" and mime != "image/png":
+            raise ValueError("derivada: mapa_forense debe publicarse como PNG")
+        if tipo == "mapa_forense" and max(ancho_px, alto_px) > 1024:
+            raise ValueError("derivada: mapa_forense supera 1024 px")
         digest = hashlib.sha256(contenido).hexdigest()
-        ruta = f"{evidencia_id}/{evidencia_id}/{evidencia_id}_{tipo}.jpg"
-        # Las rutas del esquema exigen UUIDs; el arnés usa ids sintéticos con
-        # forma UUID en los tests de frontera (véase test).
+        ruta = f"{evidencia_id}/{evidencia_id}/{evidencia_id}_{tipo}.{sufijo}"
         arte = {
             "evidencia_id": evidencia_id,
             "tipo": tipo,
             "ruta_storage": ruta,
             "sha256": digest,
-            "mime": "image/jpeg",
+            "mime": mime,
             "tamano_bytes": len(contenido),
             "ancho_px": ancho_px,
             "alto_px": alto_px,
@@ -146,6 +156,11 @@ class AlmacenDerivadas:
         if arte is None:
             raise ReferenciaNoRegistrada(ruta_storage)
         return arte
+
+    def borrar_derivada(self, ruta_storage: str) -> None:
+        """Compensación: descarta un objeto subido que no llegó a registrarse."""
+        self.pendientes.pop(ruta_storage, None)
+        self.registradas.pop(ruta_storage, None)
 
 
 # Importación al final para conservar las primitivas puras disponibles durante

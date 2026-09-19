@@ -79,6 +79,27 @@ class TestPostgres(unittest.TestCase):
         self.assertIn("%s", sql)
         self.assertEqual(params, ("worker",))
 
+    def test_rpcs_de_splicing_parametrizadas(self):
+        """CA9: el worker solo invoca las RPCs de gobierno por nombre."""
+        connection = _Connection()
+        pg = PostgresWorker("postgres://ignored", connect=lambda _url: connection)
+        reserva = pg.reservar_transferencia_splicing(
+            "ds-2026-09-v1", "turbolens", "benchmark", None, "turbolens",
+            "model", "rev", "prompt", 0.0, ["imagen_original"],
+        )
+        self.assertEqual(reserva, "id")
+        sql, params = connection.cursor_obj.executed
+        self.assertIn("public.reservar_transferencia_splicing", sql)
+        self.assertEqual(params[1], "turbolens")
+        self.assertTrue(pg.transferencias_splicing_abiertas("ds-2026-09-v1"))
+        self.assertIn("public.transferencias_splicing_abiertas",
+                      connection.cursor_obj.executed[0])
+        self.assertTrue(pg.consultar_aceptacion_proveedor_splicing(
+            "turbolens", "model", "rev", "prompt"))
+        pg.cerrar_transferencia_splicing("id", "exito", 10, 0.0, True)
+        self.assertIn("public.cerrar_transferencia_splicing",
+                      connection.cursor_obj.executed[0])
+
 
 class TestProductorIAGeneradaConfigurado(unittest.TestCase):
     """CA8: la fábrica resuelve el productor remoto sin abrir red por omisión."""

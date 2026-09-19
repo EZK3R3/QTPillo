@@ -103,6 +103,41 @@ class CategoriaIa(ContratoValidado):
     fallos: Conteo
 
 
+class CandidatoExcluido(ContratoValidado):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    candidato: Literal['turbolens', 'splicing-trufor']
+    causa: Literal['terminos_no_verificados', 'autorizacion_ausente', 'aceptacion_pendiente', 'adaptador_no_disponible', 'licencia_no_aprobada']
+
+
+class LocalizacionSplicing(ContratoValidado):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    muestras_con_mapa: Conteo
+    muestras_con_zona: Conteo
+    cobertura_mapa: Tasa | None
+    iou_media: Tasa | None
+    iou_p50: Tasa | None
+
+
+class CategoriaSplicing(ContratoValidado):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    categoria: Literal['autentica', 'splicing', 'copy_move']
+    muestras: Conteo
+    evaluadas: Conteo
+    tp: Conteo
+    tn: Conteo
+    fp: Conteo
+    fn: Conteo
+    abstenciones: Conteo
+    no_evaluables: Conteo
+    fallos: Conteo
+
+
 class FraudeItem(ContratoValidado):
     model_config = ConfigDict(
         extra='forbid',
@@ -215,6 +250,29 @@ class ResultadoCandidatoIa(ContratoValidado):
     por_categoria: list[CategoriaIa]
 
 
+class ResultadoCandidatoSplicing(ContratoValidado):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    candidato: str = Field(..., max_length=120, min_length=1)
+    tipo: Literal['local', 'remoto']
+    corte_evaluacion: float
+    tp: Conteo
+    tn: Conteo
+    fp: Conteo
+    fn: Conteo
+    abstenciones: Conteo
+    no_evaluables: Conteo
+    fallos: Conteo
+    cobertura: Tasa | None
+    latencias_ms: dict[str, LatenciasMs]
+    costo_usd: float = Field(..., ge=0.0)
+    volumen_bytes: Conteo
+    por_categoria: list[CategoriaSplicing]
+    por_variante: list[SegmentoRecaptura]
+    localizacion: LocalizacionSplicing
+
+
 class IaGeneradaShadow(ContratoValidado):
     model_config = ConfigDict(
         extra='forbid',
@@ -227,6 +285,24 @@ class IaGeneradaShadow(ContratoValidado):
     variantes: list[SegmentoRecaptura]
     oficialidad: Literal['oficial', 'no_oficial']
     causas_no_oficialidad: list[CausasNoOficialidadItem]
+
+
+class SplicingShadow(ContratoValidado):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    servicio: Literal['splicing-catnet']
+    revision: str = Field(..., max_length=120, min_length=1)
+    revision_pesos_sha256: str = Field(..., pattern='^[0-9a-f]{64}$')
+    modo: Literal['shadow']
+    origen_dato: Literal['real', 'simulado']
+    corte_evaluacion: float
+    resultados: list[ResultadoCandidatoSplicing] = Field(..., min_length=1)
+    variantes: list[SegmentoRecaptura]
+    localizacion: LocalizacionSplicing
+    oficialidad: Literal['oficial', 'no_oficial']
+    causas_no_oficialidad: list[CausasNoOficialidadItem]
+    candidatos_excluidos: list[CandidatoExcluido]
 
 
 class Resultados(ContratoValidado):
@@ -254,6 +330,8 @@ class Resultados(ContratoValidado):
     cobertura: Cobertura | None
     recaptura_shadow: RecapturaShadow | None = None
     ia_generada_shadow: IaGeneradaShadow | None = None
+    splicing_shadow: SplicingShadow | None = None
+    candidatos_excluidos: list[CandidatoExcluido] | None = None
 
 
 class EvaluacionCorridaV1(ContratoValidado):

@@ -1,1 +1,42 @@
-[{"id":"EJ-001","archivo":"ejemplo.jpg","sha256":"<placeholder>","categoria_fraude":"autentica_calle","fuente":"pilotointerno","licencia":"CC-BY-4.0","ciudad":"Medellin","fecha_captura":"2026-01-01","split":"test","dataset_version":"ds-2026-09-v1","variantes":[],"notas":"sin_notas"}]
+[
+  {
+    "id": "EJ-001",
+    "nombre_archivo": "ejemplo-autentica.jpg",
+    "categoria": "autentica",
+    "etiqueta_fraude": false,
+    "etiqueta_plagio": false,
+    "licencia": "CC-BY-4.0",
+    "fuente": "pilotointerno",
+    "origen_captura": "desconocido",
+    "dataset_version": "ds-2026-09-v1",
+    "split": "test",
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "variantes": [],
+    "notas": "sin_notas"
+  },
+  {
+    "id": "EJ-002",
+    "nombre_archivo": "ejemplo-splicing.jpg",
+    "categoria": "editada",
+    "etiqueta_fraude": true,
+    "etiqueta_plagio": false,
+    "licencia": "CC-BY-4.0",
+    "fuente": "pilotointerno",
+    "origen_captura": "desconocido",
+    "dataset_version": "ds-2026-09-v1",
+    "split": "test",
+    "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+    "variantes": [],
+    "etiquetas_splicing": {
+      "tipo": "splicing",
+      "metodo": "splicing-controlado.v1",
+      "semilla": 42,
+      "zona": {"x": 0.2, "y": 0.3, "ancho": 0.25, "alto": 0.2},
+      "variante": "recompresion_jpeg_q85",
+      "origen_dato": "simulado",
+      "sha256_objetivo": "1111111111111111111111111111111111111111111111111111111111111111",
+      "sha256_fuente": "2222222222222222222222222222222222222222222222222222222222222222"
+    },
+    "notas": "manipulacion simulada para benchmark shadow CA9"
+  }
+]

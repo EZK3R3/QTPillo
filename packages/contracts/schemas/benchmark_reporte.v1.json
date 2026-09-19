@@ -121,9 +121,102 @@
         "oficialidad": { "enum": ["oficial", "no_oficial"] },
         "causas_no_oficialidad": { "type": "array", "items": { "type": "string", "maxLength": 120 } }
       }
+    },
+    "splicing_shadow": {
+      "type": "object", "additionalProperties": false,
+      "description": "Benchmark gobernado de CAT-Net local (splicing/copy-move) en shadow. Reporta aciertos, localizacion y candidatos excluidos; nunca elige ganador, umbral productivo ni activacion.",
+      "required": ["servicio", "revision", "revision_pesos_sha256", "modo", "origen_dato", "corte_evaluacion", "resultados", "variantes", "localizacion", "oficialidad", "causas_no_oficialidad", "candidatos_excluidos"],
+      "properties": {
+        "servicio": { "const": "splicing-catnet" },
+        "revision": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "revision_pesos_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "modo": { "const": "shadow" },
+        "origen_dato": { "enum": ["real", "simulado"] },
+        "corte_evaluacion": { "const": 0.5 },
+        "resultados": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/resultado_candidato_splicing" } },
+        "variantes": { "type": "array", "items": { "$ref": "#/$defs/segmento_splicing" } },
+        "localizacion": { "$ref": "#/$defs/localizacion_splicing" },
+        "oficialidad": { "enum": ["oficial", "no_oficial"] },
+        "causas_no_oficialidad": { "type": "array", "items": { "type": "string", "maxLength": 120 } },
+        "candidatos_excluidos": { "type": "array", "items": { "$ref": "#/$defs/candidato_excluido" } }
+      }
+    },
+    "candidatos_excluidos": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/candidato_excluido" },
+      "description": "Candidatos que no participaron por causa gobernada y estable."
     }
   },
   "$defs": {
+    "candidato_excluido": {
+      "type": "object", "additionalProperties": false,
+      "required": ["candidato", "causa"],
+      "properties": {
+        "candidato": { "enum": ["turbolens", "splicing-trufor"] },
+        "causa": { "enum": ["terminos_no_verificados", "autorizacion_ausente", "aceptacion_pendiente", "adaptador_no_disponible", "licencia_no_aprobada"] }
+      }
+    },
+    "localizacion_splicing": {
+      "type": "object", "additionalProperties": false,
+      "required": ["muestras_con_mapa", "muestras_con_zona", "cobertura_mapa", "iou_media", "iou_p50"],
+      "properties": {
+        "muestras_con_mapa": { "type": "integer", "minimum": 0 },
+        "muestras_con_zona": { "type": "integer", "minimum": 0 },
+        "cobertura_mapa": { "type": "number", "minimum": 0, "maximum": 1 },
+        "iou_media": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "iou_p50": { "type": ["number", "null"], "minimum": 0, "maximum": 1 }
+      }
+    },
+    "resultado_candidato_splicing": {
+      "type": "object", "additionalProperties": false,
+      "required": ["candidato", "tipo", "corte_evaluacion", "tp", "tn", "fp", "fn", "abstenciones", "no_evaluables", "fallos", "cobertura", "latencias_ms", "costo_usd", "volumen_bytes", "por_categoria", "por_variante", "localizacion"],
+      "properties": {
+        "candidato": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "tipo": { "enum": ["local", "remoto"] },
+        "corte_evaluacion": { "const": 0.5 },
+        "tp": { "type": "integer", "minimum": 0 },
+        "tn": { "type": "integer", "minimum": 0 },
+        "fp": { "type": "integer", "minimum": 0 },
+        "fn": { "type": "integer", "minimum": 0 },
+        "abstenciones": { "type": "integer", "minimum": 0 },
+        "no_evaluables": { "type": "integer", "minimum": 0 },
+        "fallos": { "type": "integer", "minimum": 0 },
+        "cobertura": { "type": "number", "minimum": 0, "maximum": 1 },
+        "latencias_ms": { "type": "object", "additionalProperties": { "type": "number", "minimum": 0 } },
+        "costo_usd": { "type": "number", "minimum": 0 },
+        "volumen_bytes": { "type": "integer", "minimum": 0 },
+        "por_categoria": { "type": "array", "items": { "$ref": "#/$defs/categoria_splicing" } },
+        "por_variante": { "type": "array", "items": { "$ref": "#/$defs/segmento_splicing" } },
+        "localizacion": { "$ref": "#/$defs/localizacion_splicing" }
+      }
+    },
+    "categoria_splicing": {
+      "type": "object", "additionalProperties": false,
+      "required": ["categoria", "muestras", "evaluadas", "tp", "tn", "fp", "fn", "abstenciones", "no_evaluables", "fallos"],
+      "properties": {
+        "categoria": { "enum": ["autentica", "splicing", "copy_move"] },
+        "muestras": { "type": "integer", "minimum": 0 },
+        "evaluadas": { "type": "integer", "minimum": 0 },
+        "tp": { "type": "integer", "minimum": 0 },
+        "tn": { "type": "integer", "minimum": 0 },
+        "fp": { "type": "integer", "minimum": 0 },
+        "fn": { "type": "integer", "minimum": 0 },
+        "abstenciones": { "type": "integer", "minimum": 0 },
+        "no_evaluables": { "type": "integer", "minimum": 0 },
+        "fallos": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "segmento_splicing": {
+      "type": "object", "additionalProperties": false,
+      "required": ["eje", "valor", "muestras", "evaluadas", "cobertura"],
+      "properties": {
+        "eje": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "valor": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "muestras": { "type": "integer", "minimum": 0 },
+        "evaluadas": { "type": "integer", "minimum": 0 },
+        "cobertura": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    },
     "resultado_candidato_ia": {
       "type": "object", "additionalProperties": false,
       "required": ["candidato", "tipo", "tp", "tn", "fp", "fn", "abstenciones", "no_evaluables", "fallos", "cobertura", "latencias_ms", "costo_usd", "volumen_bytes", "por_categoria"],

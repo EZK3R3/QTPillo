@@ -165,6 +165,24 @@ export interface EvaluacionCorridaV1 {
       oficialidad: "oficial" | "no_oficial";
       causas_no_oficialidad: string[];
     };
+    splicing_shadow?: {
+      servicio: "splicing-catnet";
+      revision: string;
+      revision_pesos_sha256: string;
+      modo: "shadow";
+      origen_dato: "real" | "simulado";
+      corte_evaluacion: 0.5;
+      /**
+       * @minItems 1
+       */
+      resultados: ResultadoCandidatoSplicing[];
+      variantes: SegmentoRecaptura[];
+      localizacion: LocalizacionSplicing;
+      oficialidad: "oficial" | "no_oficial";
+      causas_no_oficialidad: string[];
+      candidatos_excluidos: CandidatoExcluido[];
+    };
+    candidatos_excluidos?: CandidatoExcluido[];
   };
   notas?: string | null;
 }
@@ -215,4 +233,53 @@ export interface CategoriaIa {
   abstenciones: Conteo;
   no_evaluables: Conteo;
   fallos: Conteo;
+}
+export interface ResultadoCandidatoSplicing {
+  candidato: string;
+  tipo: "local" | "remoto";
+  corte_evaluacion: 0.5;
+  tp: Conteo;
+  tn: Conteo;
+  fp: Conteo;
+  fn: Conteo;
+  abstenciones: Conteo;
+  no_evaluables: Conteo;
+  fallos: Conteo;
+  cobertura: Tasa;
+  latencias_ms: {
+    [k: string]: number | undefined;
+  };
+  costo_usd: number;
+  volumen_bytes: Conteo;
+  por_categoria: CategoriaSplicing[];
+  por_variante: SegmentoRecaptura[];
+  localizacion: LocalizacionSplicing;
+}
+export interface CategoriaSplicing {
+  categoria: "autentica" | "splicing" | "copy_move";
+  muestras: Conteo;
+  evaluadas: Conteo;
+  tp: Conteo;
+  tn: Conteo;
+  fp: Conteo;
+  fn: Conteo;
+  abstenciones: Conteo;
+  no_evaluables: Conteo;
+  fallos: Conteo;
+}
+export interface LocalizacionSplicing {
+  muestras_con_mapa: Conteo;
+  muestras_con_zona: Conteo;
+  cobertura_mapa: Tasa;
+  iou_media: Tasa;
+  iou_p50: Tasa;
+}
+export interface CandidatoExcluido {
+  candidato: "turbolens" | "splicing-trufor";
+  causa:
+    | "terminos_no_verificados"
+    | "autorizacion_ausente"
+    | "aceptacion_pendiente"
+    | "adaptador_no_disponible"
+    | "licencia_no_aprobada";
 }

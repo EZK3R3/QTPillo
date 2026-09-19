@@ -92,6 +92,13 @@ export type Senal = {
     confiabilidad?: number;
     mapa_evidencia_id?: string;
     area_sospechosa_pct?: number;
+    /**
+     * @maxItems 2
+     */
+    categorias_forenses?: ("splicing" | "copy_move")[];
+    indicador_agregacion?: "percentil_99";
+    formato_entrada?: "jpeg";
+    revision_pesos_sha256?: string;
     presente?: boolean;
     valida?: boolean;
     emisor?: string;

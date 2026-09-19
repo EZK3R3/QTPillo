@@ -44,7 +44,9 @@ def test_phash_minimo_y_politica_informativa_no_afecta_plagio():
     med = evaluar_phash(ctx, _perfil(), EVIDENCIA)
     assert med["valor"] == 2.0
     assert med["detalle"]["hamming"] == 2
-    assert med["detalle"]["evidencia_similar_id"] == "[redactado]-0000-4000-8000-[redactado]"
+    # CA9: el UUID de referencia es un identificador contractual, no PII; el
+    # detalle seguro lo preserva para no romper el enlace registro↔derivada.
+    assert med["detalle"]["evidencia_similar_id"] == VECINO
 
 
 def test_phash_sin_candidatos_es_omitida():

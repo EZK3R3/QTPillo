@@ -57,3 +57,15 @@ class SupabaseStorage:
             self._request(req, timeout=30).read()
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             raise AccesoTransitorio("Storage no disponible temporalmente") from exc
+
+    def borrar_derivada(self, bucket: str, ruta: str) -> None:
+        """Compensación best-effort: elimina un objeto subido sin registro."""
+        validar_ruta_storage(ruta)
+        req = urllib.request.Request(
+            f"{self.url}/storage/v1/object/{bucket}/{ruta}", method="DELETE",
+            headers={"Authorization": f"Bearer {self._key}", "apikey": self._key},
+        )
+        try:
+            self._request(req, timeout=30).read()
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            raise AccesoTransitorio("Storage no disponible temporalmente") from exc

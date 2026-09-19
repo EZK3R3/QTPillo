@@ -101,6 +101,30 @@ export interface BenchmarkReporteV1 {
     oficialidad: "oficial" | "no_oficial";
     causas_no_oficialidad: string[];
   };
+  /**
+   * Benchmark gobernado de CAT-Net local (splicing/copy-move) en shadow. Reporta aciertos, localizacion y candidatos excluidos; nunca elige ganador, umbral productivo ni activacion.
+   */
+  splicing_shadow?: {
+    servicio: "splicing-catnet";
+    revision: string;
+    revision_pesos_sha256: string;
+    modo: "shadow";
+    origen_dato: "real" | "simulado";
+    corte_evaluacion: 0.5;
+    /**
+     * @minItems 1
+     */
+    resultados: ResultadoCandidatoSplicing[];
+    variantes: SegmentoSplicing[];
+    localizacion: LocalizacionSplicing;
+    oficialidad: "oficial" | "no_oficial";
+    causas_no_oficialidad: string[];
+    candidatos_excluidos: CandidatoExcluido[];
+  };
+  /**
+   * Candidatos que no participaron por causa gobernada y estable.
+   */
+  candidatos_excluidos?: CandidatoExcluido[];
 }
 export interface CorteRecaptura {
   corte: number;
@@ -156,4 +180,60 @@ export interface SegmentoIa {
   muestras: number;
   evaluadas: number;
   cobertura: number;
+}
+export interface ResultadoCandidatoSplicing {
+  candidato: string;
+  tipo: "local" | "remoto";
+  corte_evaluacion: 0.5;
+  tp: number;
+  tn: number;
+  fp: number;
+  fn: number;
+  abstenciones: number;
+  no_evaluables: number;
+  fallos: number;
+  cobertura: number;
+  latencias_ms: {
+    [k: string]: number | undefined;
+  };
+  costo_usd: number;
+  volumen_bytes: number;
+  por_categoria: CategoriaSplicing[];
+  por_variante: SegmentoSplicing[];
+  localizacion: LocalizacionSplicing;
+}
+export interface CategoriaSplicing {
+  categoria: "autentica" | "splicing" | "copy_move";
+  muestras: number;
+  evaluadas: number;
+  tp: number;
+  tn: number;
+  fp: number;
+  fn: number;
+  abstenciones: number;
+  no_evaluables: number;
+  fallos: number;
+}
+export interface SegmentoSplicing {
+  eje: string;
+  valor: string;
+  muestras: number;
+  evaluadas: number;
+  cobertura: number;
+}
+export interface LocalizacionSplicing {
+  muestras_con_mapa: number;
+  muestras_con_zona: number;
+  cobertura_mapa: number;
+  iou_media: number | null;
+  iou_p50: number | null;
+}
+export interface CandidatoExcluido {
+  candidato: "turbolens" | "splicing-trufor";
+  causa:
+    | "terminos_no_verificados"
+    | "autorizacion_ausente"
+    | "aceptacion_pendiente"
+    | "adaptador_no_disponible"
+    | "licencia_no_aprobada";
 }

@@ -162,6 +162,25 @@
       "maxItems": 8,
       "items": { "type": "string", "maxLength": 80 },
       "description": "Categorias generales devueltas por el servicio remoto. No contiene texto libre del modelo."
+    },
+    "categorias_forenses": {
+      "type": "array",
+      "maxItems": 2,
+      "items": { "enum": ["splicing", "copy_move"] },
+      "description": "Vocabulario forense cerrado de la localizacion CAT-Net. Nunca texto libre del modelo."
+    },
+    "indicador_agregacion": {
+      "const": "percentil_99",
+      "description": "Semantica fija con la que se resume el mapa por pixel en un unico indicador continuo."
+    },
+    "formato_entrada": {
+      "enum": ["jpeg"],
+      "description": "Unico formato evaluable por CAT-Net: recomprimir otro formato fabricaria la huella medida."
+    },
+    "revision_pesos_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "SHA-256 exacto de los pesos autorizados que produjeron la medicion."
     }
   }
 }

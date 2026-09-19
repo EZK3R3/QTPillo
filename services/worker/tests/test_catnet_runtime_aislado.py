@@ -1,0 +1,410 @@
+"""Tests de frontera/runtime aislado CAT-Net v2 (CA9, artefacto #12).
+
+Cubren, sin torch 1.1, sin pesos reales y sin red:
+
+- el contrato explícito del shim versionado ``catnet_shim.v1`` y su núcleo puro
+  ``softmax(dim=0)[1]`` contra fixtures deterministas;
+- el fail-closed del shim cuando falta upstream/pesos/source;
+- los helpers puros del child ``infer.py`` (PNG lossless, límites, red);
+- la resolución de configuración y la desactivación de la frontera sin runtime;
+- el provisionador ``provisionar_catnet.py``: ``--check-only``, atestación del
+  shim, verificación de hashes, publicación atómica e idempotencia.
+
+La suite normal no requiere CAT-Net real, pesos, Docker ni red.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import io
+import json
+import os
+import socket
+import subprocess
+import sys
+import tarfile
+import tempfile
+from pathlib import Path
+
+import pytest
+
+RUNTIME_DIR = Path(__file__).resolve().parents[1] / "runtime-catnet"
+SHIM_PATH = RUNTIME_DIR / "catnet_shim.py"
+INFER_PATH = RUNTIME_DIR / "infer.py"
+PROVISION_PATH = Path(__file__).resolve().parents[1] / "scripts" / "provisionar_catnet.py"
+ROOT = Path(__file__).resolve().parents[3]
+
+REVISION = "331b8059c3f55efec1d9075de79dd153413f2061"
+
+
+def _cargar_modulo(nombre: str, ruta: Path):
+    espec = importlib.util.spec_from_file_location(nombre, ruta)
+    modulo = importlib.util.module_from_spec(espec)
+    espec.loader.exec_module(modulo)
+    return modulo
+
+
+shim = _cargar_modulo("catnet_shim_bajo_test", SHIM_PATH)
+
+
+# ---------------------------------------------------------------------------
+# Shim versionado: contrato, núcleo puro y fail-closed
+# ---------------------------------------------------------------------------
+
+
+class TestShimContrato:
+    def test_identidad_y_contrato_explicitos(self):
+        assert shim.CONTRATO == "catnet_shim.v1"
+        assert shim.REVISION_UPSTREAM == REVISION
+        assert shim.CONFIGURACION == "CAT_full_v2"
+        assert shim.RUTA_CONFIG_UPSTREAM == "experiments/CAT_full.yaml"
+        assert shim.BLOQUES_ENTRADA == ("RGB", "DCTvol", "qtable")
+        assert callable(shim.cargar_modelo) and callable(shim.mapa_manipulacion)
+        assert callable(shim.postprocesar_logits)
+
+    def test_postprocesar_logits_es_softmax_canal_1(self):
+        import numpy as np
+
+        # (2, 1, 2): canal 0 = [0, 0]; canal 1 = [8, 8] => canal 1 domina.
+        logits = np.array([[[0.0, 0.0]], [[8.0, 8.0]]], dtype=np.float64)
+        mapa = shim.postprocesar_logits(logits)
+        assert mapa.shape == (1, 2)
+        esperado = 1.0 / (1.0 + np.exp(-8.0))
+        assert np.allclose(mapa, esperado, atol=1e-12)
+
+        # Fixture asimétrico: softmax queda idéntica a la referencia manual.
+        logits = np.array([[[1.0, 2.0], [3.0, 4.0]],
+                           [[0.5, -1.0], [2.0, 0.0]]], dtype=np.float64)
+        exponenciales = np.exp(logits - logits.max(axis=0, keepdims=True))
+        referencia = exponenciales / exponenciales.sum(axis=0, keepdims=True)
+        assert np.allclose(shim.postprocesar_logits(logits), referencia[1])
+
+    def test_postprocesar_logits_acepta_batch_unitario(self):
+        import numpy as np
+
+        logits = np.array([[[[0.0]], [[5.0]]]], dtype=np.float64)  # (1,2,1,1)
+        assert shim.postprocesar_logits(logits).shape == (1, 1)
+
+    @pytest.mark.parametrize("malos", [
+        [[0.1, 0.2], [0.3, 0.4]],                      # ndim 2
+        [[[0.0]], [[1.0]], [[2.0]]],                   # 3 canales
+    ])
+    def test_forma_invalida_fail_closed(self, malos):
+        import numpy as np
+
+        with pytest.raises(shim.ShimIncompatible) as exc:
+            shim.postprocesar_logits(np.array(malos, dtype=np.float64))
+        assert exc.value.codigo == "dependencia_incompatible"
+
+    def test_mapa_no_finito_fail_closed(self):
+        import numpy as np
+
+        logits = np.array([[[np.inf]], [[0.0]]], dtype=np.float64)
+        with pytest.raises(shim.ShimIncompatible):
+            shim.postprocesar_logits(logits)
+
+    def test_cargar_modelo_sin_upstream_fail_closed(self, tmp_path):
+        # No usar mock.patch.dict(sys.modules): al restaurar el snapshot
+        # descartaría un torch recién importado y su reimportación falla.
+        pesos = tmp_path / "CAT_full_v2.pth.tar"
+        pesos.write_bytes(b"pesos")
+        source = tmp_path / "source"
+        source.mkdir()
+        sys.modules["lib"] = None
+        try:
+            with pytest.raises(shim.ShimIncompatible) as exc:
+                shim.cargar_modelo(str(pesos), "cpu", str(source))
+        finally:
+            sys.modules.pop("lib", None)
+        assert exc.value.codigo == "dependencia_incompatible"
+
+    def test_cargar_modelo_pesos_o_source_ausente_fail_closed(self, tmp_path):
+        source = tmp_path / "source"
+        source.mkdir()
+        with pytest.raises(shim.ShimIncompatible):
+            shim.cargar_modelo(str(tmp_path / "no.pth.tar"), "cpu", str(source))
+        pesos = tmp_path / "CAT_full_v2.pth.tar"
+        pesos.write_bytes(b"pesos")
+        with pytest.raises(shim.ShimIncompatible):
+            shim.cargar_modelo(str(pesos), "cpu", str(tmp_path / "no-source"))
+
+    def test_mapa_manipulacion_con_fixture_inferir(self, tmp_path):
+        import numpy as np
+
+        jpeg = tmp_path / "evidencia.jpg"
+        jpeg.write_bytes(b"\xff\xd8\xff\xe0jpeg")
+        handle = {"modelo": object(), "device": "cpu"}
+        logits = np.array([[[0.0]], [[6.0]]], dtype=np.float64)
+        mapa = shim.mapa_manipulacion(
+            handle, str(jpeg), "cpu", _inferir=lambda *_a: logits,
+        )
+        assert np.allclose(mapa, 1.0 / (1.0 + np.exp(-6.0)))
+
+    def test_mapa_manipulacion_handle_y_origen_invalidos(self, tmp_path):
+        with pytest.raises(shim.ShimIncompatible):
+            shim.mapa_manipulacion("no-dict", "/tmp/x.jpg", "cpu")
+        with pytest.raises(shim.ShimIncompatible):
+            shim.mapa_manipulacion({"modelo": object()}, str(tmp_path / "no.jpg"), "cpu")
+
+
+# ---------------------------------------------------------------------------
+# Child aislado: helpers puros de infer.py
+# ---------------------------------------------------------------------------
+
+
+class TestChildRuntime:
+    def test_contrato_shim_declarado_y_carga(self):
+        infer = _cargar_modulo("catnet_infer_bajo_test", INFER_PATH)
+        assert infer.CONTRATO_SHIM == "catnet_shim.v1"
+        sys.path.insert(0, str(RUNTIME_DIR))
+        try:
+            modulo = infer._cargar_modulo()
+        finally:
+            sys.path.remove(str(RUNTIME_DIR))
+            sys.modules.pop("catnet_shim", None)
+        assert modulo is not None and getattr(modulo, "CONTRATO", None) == "catnet_shim.v1"
+
+    def test_codificar_png_lossless_y_determinista(self):
+        np = pytest.importorskip("numpy")
+        infer = _cargar_modulo("catnet_infer_png", INFER_PATH)
+        mapa = np.linspace(0.0, 1.0, 16, dtype=np.float64).reshape(4, 4)
+        primero = infer._codificar_png(mapa, 1024)
+        segundo = infer._codificar_png(mapa, 1024)
+        assert primero == segundo
+        assert primero.startswith(b"\x89PNG\r\n\x1a\n")
+
+    def test_codificar_png_reduce_lado_maximo(self):
+        np = pytest.importorskip("numpy")
+        from PIL import Image
+
+        infer = _cargar_modulo("catnet_infer_png_max", INFER_PATH)
+        mapa = np.zeros((100, 2048), dtype=np.float64)
+        png = infer._codificar_png(mapa, 1024)
+        with Image.open(io.BytesIO(png)) as imagen:
+            assert max(imagen.size) <= 1024
+        assert len(png) <= 2 * 1024 * 1024
+
+    def test_limitar_threads_acota_rango(self):
+        infer = _cargar_modulo("catnet_infer_threads", INFER_PATH)
+        anterior = {clave: os.environ.get(clave) for clave in ("OMP_NUM_THREADS", "MKL_NUM_THREADS")}
+        try:
+            assert infer._limitar_threads(64) == 8
+            assert infer._limitar_threads(1) == 1
+            assert os.environ["OMP_NUM_THREADS"] == "1"
+        finally:
+            for clave, valor in anterior.items():
+                if valor is None:
+                    os.environ.pop(clave, None)
+                else:
+                    os.environ[clave] = valor
+
+    def test_bloquear_red_deja_socket_inutilizable(self):
+        infer = _cargar_modulo("catnet_infer_red", INFER_PATH)
+        socket_original = socket.socket
+        conexion_original = socket.create_connection
+        try:
+            infer._bloquear_red()
+            with pytest.raises(Exception):
+                socket.socket()
+            with pytest.raises(Exception):
+                socket.create_connection(("example.invalid", 80))
+        finally:
+            socket.socket = socket_original
+            socket.create_connection = conexion_original
+
+    def test_sha256_de_bytes_conocidos(self):
+        infer = _cargar_modulo("catnet_infer_sha", INFER_PATH)
+        with tempfile.NamedTemporaryFile("wb", delete=False) as tmp:
+            tmp.write(b"catnet")
+            ruta = tmp.name
+        try:
+            assert infer._sha256(ruta) == hashlib.sha256(b"catnet").hexdigest()
+        finally:
+            os.unlink(ruta)
+
+
+# ---------------------------------------------------------------------------
+# Frontera padre: configuración y desactivación
+# ---------------------------------------------------------------------------
+
+
+class TestFronteraRuntime:
+    def test_resolver_configuracion_sin_defaults_ocultos(self):
+        from qtpillo_worker.adaptadores.inferencia.catnet import resolver_configuracion
+
+        vacia = resolver_configuracion({})
+        assert vacia.activa is False
+        assert vacia.timeout_ms == 150000
+        completa = resolver_configuracion({
+            "CATNET_RUNTIME_DIR": "/rt", "CATNET_RUNTIME_PYTHON": "/rt/python",
+            "CATNET_SOURCE_DIR": "/src", "CATNET_PESOS": "/p.pth.tar",
+            "CATNET_MANIFIESTO": "/m.json", "CATNET_TIMEOUT_MS": "999999",
+            "CATNET_NUM_THREADS": "64",
+        })
+        assert completa.activa is True
+        assert completa.num_threads == 8
+        assert completa.timeout_ms == 450000  # tope de corrida
+        acotada = resolver_configuracion({
+            "CATNET_RUNTIME_DIR": "/rt", "CATNET_SOURCE_DIR": "/src",
+            "CATNET_PESOS": "/p.pth.tar", "CATNET_MANIFIESTO": "/m.json",
+            "CATNET_TIMEOUT_MS": "999999", "WORKER_MAX_RUN_SECONDS": "200",
+        })
+        assert acotada.timeout_ms == 110000  # 200 s - 90 s de margen
+
+    def test_runtime_vacio_desactiva_sin_subprocess(self):
+        from qtpillo_worker.adaptadores.inferencia.catnet import (
+            CATNetError,
+            ConfiguracionCATNet,
+            FronteraCATNet,
+        )
+
+        llamado = {"n": 0}
+
+        def runner(_pedido, _timeout):
+            llamado["n"] += 1
+            return {}
+
+        frontera = FronteraCATNet(
+            configuracion=ConfiguracionCATNet(), runner=runner,
+        )
+        with pytest.raises(CATNetError) as exc:
+            frontera.inferir(b"\xff\xd8\xff\xe0jpeg", mime="image/jpeg")
+        assert exc.value.codigo == "desactivada_por_configuracion"
+        assert llamado["n"] == 0
+
+
+# ---------------------------------------------------------------------------
+# Provisionador: atestación del shim, hashes y publicación atómica
+# ---------------------------------------------------------------------------
+
+
+def _tarball_code(tmp: Path, contenido: bytes = b"class Arbitrary: pass\n") -> tuple[Path, str]:
+    ruta = tmp / "catnet.tar.gz"
+    with tarfile.open(ruta, "w:gz") as archivo:
+        info = tarfile.TarInfo("Splicing/data/dataset_arbitrary.py")
+        info.size = len(contenido)
+        archivo.addfile(info, io.BytesIO(contenido))
+        marcador = tarfile.TarInfo("lib/__init__.py")
+        marcador.size = 0
+        archivo.addfile(marcador, io.BytesIO(b""))
+    return ruta, hashlib.sha256(ruta.read_bytes()).hexdigest()
+
+
+def _manifiesto_provision(tmp: Path, shim_path: Path, *, corromper_shim: bool = False,
+                          tarball_seguro: bool = True) -> Path:
+    shim_bytes = shim_path.read_bytes()
+    tarball, codigo_sha = _tarball_code(tmp)
+    if not tarball_seguro:
+        inseguro = tmp / "catnet-inseguro.tar.gz"
+        with tarfile.open(inseguro, "w:gz") as archivo:
+            info = tarfile.TarInfo("../evil.py")
+            info.size = 4
+            archivo.addfile(info, io.BytesIO(b"evil"))
+        tarball = inseguro
+        codigo_sha = hashlib.sha256(inseguro.read_bytes()).hexdigest()
+    pesos = tmp / "CAT_full_v2.pth.tar"
+    pesos.write_bytes(b"pesos-sinteticos")
+    shim_sha = hashlib.sha256(shim_bytes).hexdigest()
+    if corromper_shim:
+        shim_sha = ("0" if shim_sha[0] != "0" else "1") + shim_sha[1:]
+    manifiesto = tmp / "CATNET_MANIFIESTO.local.json"
+    manifiesto.write_text(json.dumps({
+        "revision_codigo": REVISION,
+        "fuente_codigo_url": tarball.resolve().as_uri(),
+        "codigo_sha256": codigo_sha,
+        "pesos_url": pesos.resolve().as_uri(),
+        "pesos_sha256": hashlib.sha256(pesos.read_bytes()).hexdigest(),
+        "pesos_tamano_bytes": len(pesos.read_bytes()),
+        "shim_sha256": shim_sha,
+        "licencia_codigo": "Apache-2.0",
+        "licencia_pesos": "CC-BY-4.0",
+        "evidencia_licencia": "acta del operador",
+        "aprobador": "responsable",
+        "aprobado_en": "2026-09-19",
+    }), encoding="utf-8")
+    return manifiesto
+
+
+def _ejecutar_provision(*argumentos: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [sys.executable, str(PROVISION_PATH), *argumentos],
+        capture_output=True, text=True,
+    )
+
+
+class TestProvision:
+    def test_check_only_sin_manifiesto_exit_2(self, tmp_path):
+        proc = _ejecutar_provision(
+            "--check-only", "--manifiesto", str(tmp_path / "no-existe.json"),
+            "--source-dir", str(tmp_path / "src"), "--pesos", str(tmp_path / "p"),
+            "--shim", str(SHIM_PATH),
+        )
+        assert proc.returncode == 2
+
+    def test_publica_conjunto_y_es_idempotente(self, tmp_path):
+        shim_copia = tmp_path / "catnet_shim.py"
+        shim_copia.write_bytes(SHIM_PATH.read_bytes())
+        manifiesto = _manifiesto_provision(tmp_path, shim_copia)
+        out = tmp_path / "modelos"
+        source = tmp_path / "CAT-Net"
+        pesos = tmp_path / "CAT_full_v2.pth.tar"
+        base = ["--manifiesto", str(manifiesto), "--source-dir", str(source),
+                "--pesos", str(pesos), "--shim", str(shim_copia),
+                "--out-dir", str(out)]
+        primero = _ejecutar_provision("--provision", *base)
+        assert primero.returncode == 0, primero.stdout + primero.stderr
+        assert (source / ".catnet_source.json").is_file()
+        assert pesos.is_file()
+        segundo = _ejecutar_provision("--provision", *base)
+        assert segundo.returncode == 0, segundo.stdout + segundo.stderr
+        assert "sin cambios" in segundo.stdout
+        assert _ejecutar_provision("--check-only", *base).returncode == 0
+
+    def test_shim_no_atestado_rechaza(self, tmp_path):
+        manifiesto = _manifiesto_provision(tmp_path, SHIM_PATH, corromper_shim=True)
+        proc = _ejecutar_provision(
+            "--provision", "--manifiesto", str(manifiesto),
+            "--source-dir", str(tmp_path / "CAT-Net"),
+            "--pesos", str(tmp_path / "CAT_full_v2.pth.tar"),
+            "--shim", str(SHIM_PATH), "--out-dir", str(tmp_path / "modelos"),
+        )
+        assert proc.returncode == 2
+        assert not (tmp_path / "CAT-Net").exists()
+
+    def test_tarball_con_ruta_insegura_rechazado(self, tmp_path):
+        shim_copia = tmp_path / "catnet_shim.py"
+        shim_copia.write_bytes(SHIM_PATH.read_bytes())
+        manifiesto = _manifiesto_provision(tmp_path, shim_copia, tarball_seguro=False)
+        proc = _ejecutar_provision(
+            "--provision", "--manifiesto", str(manifiesto),
+            "--source-dir", str(tmp_path / "CAT-Net"),
+            "--pesos", str(tmp_path / "CAT_full_v2.pth.tar"),
+            "--shim", str(shim_copia), "--out-dir", str(tmp_path / "modelos"),
+        )
+        assert proc.returncode == 2
+        assert not (tmp_path / "CAT-Net").exists()
+        assert not (tmp_path / "evil.py").exists()
+
+    def test_pesos_alterado_preserva_previo(self, tmp_path):
+        shim_copia = tmp_path / "catnet_shim.py"
+        shim_copia.write_bytes(SHIM_PATH.read_bytes())
+        manifiesto = _manifiesto_provision(tmp_path, shim_copia)
+        out = tmp_path / "modelos"
+        source = tmp_path / "CAT-Net"
+        pesos = tmp_path / "CAT_full_v2.pth.tar"
+        base = ["--manifiesto", str(manifiesto), "--source-dir", str(source),
+                "--pesos", str(pesos), "--shim", str(shim_copia), "--out-dir", str(out)]
+        assert _ejecutar_provision("--provision", *base).returncode == 0
+        previo = pesos.read_bytes()
+        datos = json.loads(manifiesto.read_text(encoding="utf-8"))
+        datos["pesos_sha256"] = ("0" if datos["pesos_sha256"][0] != "0" else "1") + datos["pesos_sha256"][1:]
+        manifiesto.write_text(json.dumps(datos), encoding="utf-8")
+        proc = _ejecutar_provision("--provision", *base)
+        assert proc.returncode == 2
+        assert pesos.read_bytes() == previo
+        assert not (out / "CAT_full_v2.pth.tar.tmp").exists()
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-q"]))

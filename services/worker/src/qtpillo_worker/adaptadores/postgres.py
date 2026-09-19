@@ -353,3 +353,74 @@ class PostgresWorker:
         ) as cur:
             fila = self._one(cur)
         return bool(next(iter(fila.values()))) if fila else False
+
+    # --- Gobierno del productor local de splicing/copy-move (CA9) -------------
+    # Mismo patrón RPC-only que CA8: el worker solo invoca funciones
+    # SECURITY DEFINER; nunca toca las tablas de proveedores/transferencias.
+    def autorizar_proveedor_splicing(
+        self, nombre: str, proposito: str, destino_base_url: str, datos: list[str],
+        retencion_modo: str | None, retencion_dias: int | None,
+        retencion_vigencia: str | None, limite_costo_usd: float,
+        limite_segundos: int, autorizado_por: str | None,
+    ) -> str | None:
+        with self._call(
+            "select * from public.autorizar_proveedor_splicing(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+            (nombre, proposito, destino_base_url, datos, retencion_modo,
+             retencion_dias, retencion_vigencia, limite_costo_usd,
+             limite_segundos, autorizado_por),
+        ) as cur:
+            fila = self._one(cur)
+        return None if fila is None else str(next(iter(fila.values())))
+
+    def registrar_aceptacion_proveedor_splicing(
+        self, proveedor_id: str, servicio: str, modelo: str, revision: str,
+        prompt: str, imagen_sha256: str, transferencia_id: str | None,
+    ) -> str | None:
+        with self._call(
+            "select * from public.registrar_aceptacion_proveedor_splicing(%s,%s,%s,%s,%s,%s,%s)",
+            (proveedor_id, servicio, modelo, revision, prompt, imagen_sha256,
+             transferencia_id),
+        ) as cur:
+            fila = self._one(cur)
+        return None if fila is None else str(next(iter(fila.values())))
+
+    def consultar_aceptacion_proveedor_splicing(
+        self, servicio: str, modelo: str, revision: str, prompt: str,
+    ) -> bool:
+        with self._call(
+            "select public.consultar_aceptacion_proveedor_splicing(%s,%s,%s,%s)",
+            (servicio, modelo, revision, prompt),
+        ) as cur:
+            fila = self._one(cur)
+        return bool(next(iter(fila.values()))) if fila else False
+
+    def reservar_transferencia_splicing(
+        self, version: str, proveedor_nombre: str, contexto: str,
+        muestra_id: str | None, servicio: str, modelo: str, revision: str,
+        prompt: str, costo_estimado: float | None, datos: list[str],
+    ) -> str | None:
+        with self._call(
+            "select * from public.reservar_transferencia_splicing(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+            (version, proveedor_nombre, contexto, muestra_id, servicio, modelo,
+             revision, prompt, costo_estimado, datos),
+        ) as cur:
+            fila = self._one(cur)
+        return None if fila is None else str(next(iter(fila.values())))
+
+    def cerrar_transferencia_splicing(
+        self, transferencia_id: str, resultado: str, volumen_bytes: int | None,
+        costo_usd: float | None, eliminacion_verificada: bool,
+    ) -> None:
+        with self._call(
+            "select public.cerrar_transferencia_splicing(%s,%s,%s,%s,%s)",
+            (transferencia_id, resultado, volumen_bytes, costo_usd,
+             eliminacion_verificada),
+        ):
+            pass
+
+    def transferencias_splicing_abiertas(self, version: str) -> bool:
+        with self._call(
+            "select public.transferencias_splicing_abiertas(%s)", (version,)
+        ) as cur:
+            fila = self._one(cur)
+        return bool(next(iter(fila.values()))) if fila else False

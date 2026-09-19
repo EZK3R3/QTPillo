@@ -14,6 +14,8 @@ def construir_productores_configurados(
     registro: Any,
     configuracion_worker: Any,
     proveedores_ia: Any = None,
+    catnet: Any = None,
+    catnet_callbacks: Any = None,
 ) -> dict[str, list[Any]]:
     """Puente único de composición: config → fábrica → adaptador DINOv2."""
     from .adaptadores.inferencia import construir_productores_por_etapa
@@ -24,6 +26,10 @@ def construir_productores_configurados(
     }
     if proveedores_ia is not None:
         kwargs["proveedores_ia"] = proveedores_ia
+    if catnet is not None:
+        kwargs["catnet"] = catnet
+    if catnet_callbacks is not None:
+        kwargs["catnet_callbacks"] = catnet_callbacks
     return construir_productores_por_etapa(perfil, **kwargs)
 
 

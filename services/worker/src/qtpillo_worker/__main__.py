@@ -26,6 +26,7 @@ from .adaptadores.inferencia.ia_generada import (
     GobiernoIA,
     SERVICIO_IA_GENERADA,
 )
+from .adaptadores.inferencia.catnet import ConfiguracionCATNet, FronteraCATNet
 from .orquestacion.contexto import CoordinadorContexto
 
 
@@ -136,16 +137,20 @@ def main() -> None:
         return originales
 
     def escribir_derivada(evidencia_id, tipo, contenido, *, ancho_px, alto_px,
-                          modelo_id, regiones_redactadas=None):
-        ruta = f"{evidencia_id}/{evidencia_id}/{evidencia_id}_{tipo}.jpg"
-        storage.subir_derivada("evidencias-derivadas", ruta, contenido, "image/jpeg")
+                          modelo_id, regiones_redactadas=None,
+                          mime="image/jpeg", sufijo="jpg"):
+        ruta = f"{evidencia_id}/{evidencia_id}/{evidencia_id}_{tipo}.{sufijo}"
+        storage.subir_derivada("evidencias-derivadas", ruta, contenido, mime)
         return {
             "evidencia_id": evidencia_id, "tipo": tipo, "ruta_storage": ruta,
             "sha256": hashlib.sha256(contenido).hexdigest(),
-            "mime": "image/jpeg", "tamano_bytes": len(contenido),
+            "mime": mime, "tamano_bytes": len(contenido),
             "ancho_px": ancho_px, "alto_px": alto_px,
             "modelo_id": modelo_id, "regiones_redactadas": regiones_redactadas,
         }
+
+    def borrar_derivada(ruta_storage):
+        storage.borrar_derivada("evidencias-derivadas", ruta_storage)
 
     def corrida():
         registro_inferencia = {"dinov2_embeddings": dinov2} if dinov2 is not None else None
@@ -181,6 +186,20 @@ def main() -> None:
             construir_productores=lambda perfil: construir_productores_configurados(
                 perfil, registro=registro_inferencia, configuracion_worker=config,
                 proveedores_ia=proveedores_ia,
+                catnet=FronteraCATNet(configuracion=ConfiguracionCATNet(
+                    runtime_dir=config.catnet_runtime_dir,
+                    runtime_python=config.catnet_runtime_python,
+                    source_dir=config.catnet_source_dir,
+                    pesos=config.catnet_pesos,
+                    manifiesto=config.catnet_manifiesto,
+                    timeout_ms=config.catnet_timeout_ms,
+                    num_threads=config.catnet_num_threads,
+                )),
+                catnet_callbacks={
+                    "escribir_derivada": escribir_derivada,
+                    "confirmar_registro": repositorio.registrar_derivada,
+                    "borrar_derivada": borrar_derivada,
+                },
             ),
             obtener_embedding_ca5=postgres.obtener_embedding_ca5,
             fijar_embedding_ca5=postgres.fijar_embedding_ca5,

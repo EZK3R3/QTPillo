@@ -111,6 +111,22 @@
         "timeout_ms_por_evidencia": { "const": 10000 },
         "timeout_ms_corrida": { "const": 30000 }
       }
+    },
+    "splicing": {
+      "type": "object", "additionalProperties": false,
+      "description": "Productor local CAT-Net v2 aislado de splicing/copy-move. Solo shadow o desactivado: la compuerta de este CA nunca se abre con senales shadow crudas y la activacion productiva queda para CA10.",
+      "required": ["modo", "revision_autorizada", "pesos_clave", "timeout_ms_por_evidencia", "timeout_ms_corrida", "indicador_agregacion", "corte_localizacion", "mapa_max_lado_px", "categorias_visibles"],
+      "properties": {
+        "modo": { "enum": ["shadow", "desactivado"] },
+        "revision_autorizada": { "const": "331b8059c3f55efec1d9075de79dd153413f2061" },
+        "pesos_clave": { "const": "CAT_full_v2" },
+        "timeout_ms_por_evidencia": { "const": 150000 },
+        "timeout_ms_corrida": { "const": 450000 },
+        "indicador_agregacion": { "const": "percentil_99" },
+        "corte_localizacion": { "const": 0.5 },
+        "mapa_max_lado_px": { "const": 1024 },
+        "categorias_visibles": { "type": "array", "minItems": 1, "maxItems": 2, "uniqueItems": true, "items": { "enum": ["splicing", "copy_move"] } }
+      }
     }
   },
   "$defs": {
@@ -128,6 +144,10 @@
     {
       "if": { "properties": { "version": { "const": "v8" } } },
       "then": { "required": ["recaptura", "ia_generada"] }
+    },
+    {
+      "if": { "properties": { "version": { "const": "v9" } } },
+      "then": { "required": ["recaptura", "ia_generada", "splicing"] }
     }
   ]
 }

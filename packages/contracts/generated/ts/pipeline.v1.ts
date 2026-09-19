@@ -97,6 +97,24 @@ export type PipelineV1 = {
     timeout_ms_por_evidencia: 10000;
     timeout_ms_corrida: 30000;
   };
+  /**
+   * Productor local CAT-Net v2 aislado de splicing/copy-move. Solo shadow o desactivado: la compuerta de este CA nunca se abre con senales shadow crudas y la activacion productiva queda para CA10.
+   */
+  splicing?: {
+    modo: "shadow" | "desactivado";
+    revision_autorizada: "331b8059c3f55efec1d9075de79dd153413f2061";
+    pesos_clave: "CAT_full_v2";
+    timeout_ms_por_evidencia: 150000;
+    timeout_ms_corrida: 450000;
+    indicador_agregacion: "percentil_99";
+    corte_localizacion: 0.5;
+    mapa_max_lado_px: 1024;
+    /**
+     * @minItems 1
+     * @maxItems 2
+     */
+    categorias_visibles: ("splicing" | "copy_move")[];
+  };
 };
 /**
  * @minItems 1

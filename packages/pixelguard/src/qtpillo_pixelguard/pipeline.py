@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import concurrent.futures
+import math
 import time
 from datetime import datetime, timezone
 from typing import Any, Callable, Optional
@@ -31,6 +32,19 @@ from .senales.familia import fusionar_mediciones
 
 def _ahora_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _valor_numerico_medicion(medicion: dict[str, Any]) -> Optional[float]:
+    """Valor numérico de una medición evaluada, o None si no es usable en compuerta."""
+    valor = medicion.get("valor")
+    if isinstance(valor, bool):
+        return None
+    if isinstance(valor, (int, float)) and math.isfinite(float(valor)):
+        return float(valor)
+    valor_bool = medicion.get("valor_bool")
+    if isinstance(valor_bool, bool):
+        return 1.0 if valor_bool else 0.0
+    return None
 
 
 def evaluar_compuerta(condicion: Any, valores: dict[str, float]) -> bool:
@@ -368,6 +382,8 @@ def ejecutar_pipeline(
         for clave, configuracion in perfil.umbrales.items()
     }
     valores = dict(valores_para_compuertas or {})
+    explicitos = dict(valores_para_compuertas or {})
+    medidos: dict[str, float] = {}
     registros: list[dict[str, Any]] = []
     mediciones_por_evidencia: dict[str, list[dict[str, Any]]] = {
         eid: [] for eid in contextos_por_evidencia
@@ -462,6 +478,33 @@ def ejecutar_pipeline(
                         normalizada.pop("modelo_clave", None)
                         normalizada["modelo_id"] = decl.modelo_id
                         mediciones_por_evidencia[eid].append(normalizada)
+                        # Una etapa posterior (p. ej. splicing) puede depender de
+                        # un valor ya medido por una etapa previa. Solo las
+                        # señales evaluadas alimentan la compuerta: las shadow
+                        # nunca abren una etapa. Para una misma clave se toma el
+                        # máximo finito entre evidencias y etapas.
+                        if normalizada.get("estado") == "evaluada":
+                            numero = _valor_numerico_medicion(normalizada)
+                            if numero is not None:
+                                clave_medida = str(normalizada.get("clave"))
+                                if (
+                                    clave_medida in explicitos
+                                    and not math.isclose(
+                                        float(explicitos[clave_medida]),
+                                        numero,
+                                        abs_tol=1e-6,
+                                    )
+                                ):
+                                    raise ErrorContractual(
+                                        f"compuerta {clave_medida}: la medición "
+                                        f"{numero} no coincide con el valor "
+                                        f"explícito {explicitos[clave_medida]}"
+                                    )
+                                previo = medidos.get(clave_medida)
+                                medidos[clave_medida] = (
+                                    numero if previo is None else max(previo, numero)
+                                )
+                                valores[clave_medida] = medidos[clave_medida]
                 embeddings.extend(resultado.get("embeddings", []) or [])
                 artefactos.extend(resultado.get("artefactos", []) or [])
                 local_metricas = resultado.get("metricas", {}) or {}

@@ -96,6 +96,73 @@ class PostgresRepositorio:
             raise RuntimeError("evaluacion_corrida_sin_id")
         return str(row[0])
 
+    # --- Gobierno del productor local de splicing/copy-move (CA9) -------------
+    # RPC-only, misma disciplina que CA8: el repositorio nunca escribe las
+    # tablas de proveedores/transferencias directamente.
+    def autorizar_proveedor_splicing(
+        self, nombre: str, proposito: str, destino_base_url: str, datos: list[str],
+        retencion_modo: str | None, retencion_dias: int | None,
+        retencion_vigencia: str | None, limite_costo_usd: float,
+        limite_segundos: int, autorizado_por: str | None,
+    ) -> str | None:
+        with self._fase("autorizar_proveedor_splicing") as cur:
+            self._ejecutar(
+                cur,
+                "select * from public.autorizar_proveedor_splicing(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                (nombre, proposito, destino_base_url, datos, retencion_modo,
+                 retencion_dias, retencion_vigencia, limite_costo_usd,
+                 limite_segundos, autorizado_por),
+            )
+            row = cur.fetchone()
+        return None if row is None or row[0] is None else str(row[0])
+
+    def consultar_aceptacion_proveedor_splicing(
+        self, servicio: str, modelo: str, revision: str, prompt: str,
+    ) -> bool:
+        with self._fase("consultar_aceptacion_splicing") as cur:
+            self._ejecutar(
+                cur,
+                "select public.consultar_aceptacion_proveedor_splicing(%s,%s,%s,%s)",
+                (servicio, modelo, revision, prompt),
+            )
+            row = cur.fetchone()
+        return bool(row[0]) if row is not None else False
+
+    def reservar_transferencia_splicing(
+        self, version: str, proveedor_nombre: str, contexto: str,
+        muestra_id: str | None, servicio: str, modelo: str, revision: str,
+        prompt: str, costo_estimado: float | None, datos: list[str],
+    ) -> str | None:
+        with self._fase("reservar_transferencia_splicing") as cur:
+            self._ejecutar(
+                cur,
+                "select * from public.reservar_transferencia_splicing(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                (version, proveedor_nombre, contexto, muestra_id, servicio,
+                 modelo, revision, prompt, costo_estimado, datos),
+            )
+            row = cur.fetchone()
+        return None if row is None or row[0] is None else str(row[0])
+
+    def cerrar_transferencia_splicing(
+        self, transferencia_id: str, resultado: str, volumen_bytes: int | None,
+        costo_usd: float | None, eliminacion_verificada: bool,
+    ) -> None:
+        with self._fase("cerrar_transferencia_splicing") as cur:
+            self._ejecutar(
+                cur,
+                "select public.cerrar_transferencia_splicing(%s,%s,%s,%s,%s)",
+                (transferencia_id, resultado, volumen_bytes, costo_usd,
+                 eliminacion_verificada),
+            )
+
+    def transferencias_splicing_abiertas(self, version: str) -> bool:
+        with self._fase("transferencias_splicing_abiertas") as cur:
+            self._ejecutar(
+                cur, "select public.transferencias_splicing_abiertas(%s)", (version,),
+            )
+            row = cur.fetchone()
+        return bool(row[0]) if row is not None else False
+
     def registrar_derivada(self, artefacto: dict[str, Any]) -> dict[str, Any]:
         """Register an already uploaded derivative before any consumer sees it."""
         with self._fase("registrar_derivada") as cur:

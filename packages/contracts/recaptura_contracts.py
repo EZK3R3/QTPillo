@@ -15,7 +15,7 @@ from check_contracts import SCHEMAS, expand, pgtap, sql_literal
 ROOT = Path(__file__).resolve().parents[2]
 MIGRATION = ROOT / "supabase/migrations/20260919000400_65_recap_shadow_contrato.sql"
 SQL_TEST = ROOT / "supabase/tests/44_recap_shadow_contrato.sql"
-SCORE_CARD_SCHEMA = SCHEMAS / "score_card.v3.json"
+SCORE_CARD_SCHEMA = Path(__file__).parent / "congelados/lote65/score_card.v3.json"
 # CA7's detalle contract is a frozen historical snapshot: CA8 adds safe fields
 # to senal_detalle.v1 and replaces the constraint in its own forward migration.
 # Reading the frozen copy keeps migration 65 and pgTAP 44 byte-stable.

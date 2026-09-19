@@ -187,6 +187,7 @@ def _payload_desde_fila(fila: dict[str, Any]) -> dict[str, Any]:
         "sha256": fila.get("sha256"),
         "notas": fila.get("notas"),
         "etiquetas_recaptura": fila.get("etiquetas_recaptura"),
+        "etiquetas_splicing": fila.get("etiquetas_splicing"),
         "variantes": _variantes_desde(fila.get("variantes")),
     }
     return out

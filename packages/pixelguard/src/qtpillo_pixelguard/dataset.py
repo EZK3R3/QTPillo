@@ -60,6 +60,18 @@ VARIANTES_IA: tuple[str, ...] = (
     "recaptura",
 )
 
+# Variantes cerradas de la generación controlada de splicing/copy-move (CA9).
+VARIANTES_SPLICING: tuple[str, ...] = (
+    "sin_variante",
+    "recompresion_jpeg_q85",
+    "redimensionado_075",
+    "recorte_centrado_090",
+)
+
+TIPOS_SPLICING: tuple[str, ...] = ("splicing", "copy_move")
+METODO_GENERACION_SPLICING = "splicing-controlado.v1"
+SERVICIO_SPLICING_CATNET = "splicing-catnet"
+
 CANDIDATOS_IA_GENERADA: tuple[str, ...] = (
     "innti-dev",
     "deepseek-v4-flash-vision-exp",
@@ -135,6 +147,7 @@ class DeclaracionMuestra(BaseModel):
     sha256: Optional[StrictStr] = Field(default=None, max_length=64)
     notas: Optional[StrictStr] = Field(default=None, max_length=500)
     etiquetas_recaptura: Optional["EtiquetasRecaptura"] = None
+    etiquetas_splicing: Optional["EtiquetasSplicing"] = None
     variantes: list[StrictStr] = Field(default_factory=list, max_length=4)
 
     @field_validator("categoria")
@@ -178,6 +191,18 @@ class DeclaracionMuestra(BaseModel):
         if len(set(value)) != len(value):
             raise ValueError("variantes no puede tener duplicados")
         return list(value)
+
+    @model_validator(mode="after")
+    def _splicing_coherente(self) -> "DeclaracionMuestra":
+        """Una auténtica no declara zona; una editada con splicing la describe completa."""
+        etiquetas = self.etiquetas_splicing
+        if etiquetas is None:
+            return self
+        if self.categoria == "autentica":
+            raise ValueError("autentica no puede llevar etiquetas_splicing (zona)")
+        if self.categoria != "editada":
+            raise ValueError("etiquetas_splicing solo aplica a categoria editada")
+        return self
 
 
 class EtiquetasRecaptura(BaseModel):
@@ -420,6 +445,137 @@ class ReporteIAGeneradaShadow(BaseModel):
     causas_no_oficialidad: list[StrictStr] = Field(default_factory=list)
 
 
+# ---------------------------------------------------------------------------
+# Splicing / copy-move — etiquetas controladas y benchmark gobernado (CA9)
+# ---------------------------------------------------------------------------
+
+
+class ZonaNormalizada(BaseModel):
+    """Rectángulo normalizado [0,1] de la zona manipulada."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    x: StrictFloat = Field(ge=0, le=1)
+    y: StrictFloat = Field(ge=0, le=1)
+    ancho: StrictFloat = Field(gt=0, le=1)
+    alto: StrictFloat = Field(gt=0, le=1)
+
+    @model_validator(mode="after")
+    def _dentro_del_marco(self) -> "ZonaNormalizada":
+        if self.x + self.ancho > 1 + 1e-9 or self.y + self.alto > 1 + 1e-9:
+            raise ValueError("zona debe quedar dentro de [0,1]x[0,1]")
+        return self
+
+
+class EtiquetasSplicing(BaseModel):
+    """Verdad de referencia reproducible de una manipulación local generada.
+
+    La semilla y el método fijan la reproducibilidad; la zona es un rectángulo
+    normalizado (nunca coordenadas de píxeles ni rutas). Las manipulaciones
+    generadas se marcan `simulado` y no producen métricas oficiales por sí solas.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    tipo: Literal["splicing", "copy_move"]
+    metodo: Literal["splicing-controlado.v1"] = METODO_GENERACION_SPLICING
+    semilla: StrictInt = Field(ge=0)
+    zona: ZonaNormalizada
+    variante: Literal[
+        "sin_variante", "recompresion_jpeg_q85", "redimensionado_075", "recorte_centrado_090"
+    ] = "sin_variante"
+    origen_dato: Literal["real", "simulado"] = "simulado"
+    sha256_objetivo: Optional[StrictStr] = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    sha256_fuente: Optional[StrictStr] = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+
+
+class CandidatoExcluido(BaseModel):
+    """Candidato de benchmark excluido por causa gobernada y estable."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    candidato: Literal["turbolens", "splicing-trufor"]
+    causa: Literal[
+        "terminos_no_verificados",
+        "autorizacion_ausente",
+        "aceptacion_pendiente",
+        "adaptador_no_disponible",
+        "licencia_no_aprobada",
+    ]
+
+
+class LocalizacionSplicing(BaseModel):
+    """Cobertura y acuerdo de localización del mapa forense contra la zona."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    muestras_con_mapa: StrictInt = Field(ge=0)
+    muestras_con_zona: StrictInt = Field(ge=0)
+    cobertura_mapa: StrictFloat = Field(ge=0, le=1)
+    iou_media: Optional[StrictFloat] = Field(default=None, ge=0, le=1)
+    iou_p50: Optional[StrictFloat] = Field(default=None, ge=0, le=1)
+
+
+class CategoriaSplicing(BaseModel):
+    """Desglose por categoría forense (autentica/splicing/copy_move)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    categoria: Literal["autentica", "splicing", "copy_move"]
+    muestras: StrictInt = Field(ge=0)
+    evaluadas: StrictInt = Field(ge=0)
+    tp: StrictInt = Field(ge=0)
+    tn: StrictInt = Field(ge=0)
+    fp: StrictInt = Field(ge=0)
+    fn: StrictInt = Field(ge=0)
+    abstenciones: StrictInt = Field(ge=0)
+    no_evaluables: StrictInt = Field(ge=0)
+    fallos: StrictInt = Field(ge=0)
+
+
+class ResultadoCandidatoSplicing(BaseModel):
+    """Métricas agregadas de UN candidato de splicing en un corte técnico fijo."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    candidato: StrictStr = Field(min_length=1, max_length=120)
+    tipo: Literal["local", "remoto"]
+    corte_evaluacion: Literal[0.5] = 0.5
+    tp: StrictInt = Field(ge=0)
+    tn: StrictInt = Field(ge=0)
+    fp: StrictInt = Field(ge=0)
+    fn: StrictInt = Field(ge=0)
+    abstenciones: StrictInt = Field(ge=0)
+    no_evaluables: StrictInt = Field(ge=0)
+    fallos: StrictInt = Field(ge=0)
+    cobertura: StrictFloat = Field(ge=0, le=1)
+    latencias_ms: dict[str, StrictFloat] = Field(default_factory=dict)
+    costo_usd: StrictFloat = Field(ge=0)
+    volumen_bytes: StrictInt = Field(ge=0)
+    por_categoria: list[CategoriaSplicing] = Field(default_factory=list)
+    por_variante: list[SegmentoIAGenerada] = Field(default_factory=list)
+    localizacion: LocalizacionSplicing
+
+
+class ReporteSplicingShadow(BaseModel):
+    """Bloque agregado del benchmark gobernado de splicing/copy-move en shadow."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    servicio: Literal["splicing-catnet"] = SERVICIO_SPLICING_CATNET
+    revision: StrictStr = Field(min_length=1, max_length=120)
+    revision_pesos_sha256: StrictStr = Field(pattern=r"^[0-9a-f]{64}$")
+    modo: Literal["shadow"] = "shadow"
+    origen_dato: Literal["real", "simulado"]
+    corte_evaluacion: Literal[0.5] = 0.5
+    resultados: list[ResultadoCandidatoSplicing] = Field(min_length=1)
+    variantes: list[SegmentoIAGenerada] = Field(default_factory=list)
+    localizacion: LocalizacionSplicing
+    oficialidad: Literal["oficial", "no_oficial"]
+    causas_no_oficialidad: list[StrictStr] = Field(default_factory=list)
+    candidatos_excluidos: list[CandidatoExcluido] = Field(default_factory=list)
+
+
 class _ReporteBenchmarkBase(BaseModel):
     """Base común: dataset_hash, semilla, candidatos, métricas, estado, MVP."""
 
@@ -439,6 +595,8 @@ class _ReporteBenchmarkBase(BaseModel):
     candidatos: list[MetricasCandidato] = Field(default_factory=list)
     recaptura_shadow: Optional[ReporteRecapturaShadow] = None
     ia_generada_shadow: Optional[ReporteIAGeneradaShadow] = None
+    splicing_shadow: Optional[ReporteSplicingShadow] = None
+    candidatos_excluidos: list[CandidatoExcluido] = Field(default_factory=list)
 
 
 class ReporteBenchmark(_ReporteBenchmarkBase):
@@ -579,6 +737,10 @@ __all__ = [
     # Constantes
     "CATEGORIAS_MUESTRA",
     "VARIANTES_IA",
+    "VARIANTES_SPLICING",
+    "TIPOS_SPLICING",
+    "METODO_GENERACION_SPLICING",
+    "SERVICIO_SPLICING_CATNET",
     "CANDIDATOS_IA_GENERADA",
     "PARTICIONES_VALIDAS",
     "ESTADOS_VERSION",
@@ -602,6 +764,13 @@ __all__ = [
     "ResultadoCandidatoIAGenerada",
     "SegmentoIAGenerada",
     "ReporteIAGeneradaShadow",
+    "ZonaNormalizada",
+    "EtiquetasSplicing",
+    "CandidatoExcluido",
+    "LocalizacionSplicing",
+    "CategoriaSplicing",
+    "ResultadoCandidatoSplicing",
+    "ReporteSplicingShadow",
     "MetricasCandidato",
     "ReporteBenchmark",
     "ResultadoBenchmark",

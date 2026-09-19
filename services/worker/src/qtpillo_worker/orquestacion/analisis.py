@@ -26,6 +26,7 @@ from qtpillo_pixelguard.senales import (
     metricas_estados_familias,
 )
 from qtpillo_pixelguard.contratos import OutcomeCorrida
+from qtpillo_pixelguard.contratos import ResultadoInvalido
 from qtpillo_pixelguard.embeddings import (
     EmbeddingError,
     ejecutar_fase_embeddings,
@@ -1001,9 +1002,30 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
                 mensaje_incompleto,
                 backoff_para_intento(min(intento + 1, 2)),
             )
-        artefactos = [a for r in redacciones for a in r.get("artefactos", [])]
-        if artefactos:
-            resultado["artefactos"] = artefactos
+        # Fusión de artefactos por ruta: se conservan los derivados de PixelGuard
+        # (p. ej. el mapa forense de splicing) y los de redacción. Una colisión
+        # con metadatos distintos es un resultado inválido, nunca un reemplazo
+        # silencioso de la lista de PixelGuard. Los artefactos sin `ruta_storage`
+        # (dobles de test) se conservan tal cual.
+        combinados = list(resultado.get("artefactos", []) or [])
+        por_ruta: dict[str, dict[str, Any]] = {
+            str(artefacto.get("ruta_storage")): artefacto
+            for artefacto in combinados
+            if artefacto.get("ruta_storage")
+        }
+        for redaccion in redacciones:
+            for artefacto in redaccion.get("artefactos", []) or []:
+                ruta = artefacto.get("ruta_storage")
+                if ruta and ruta in por_ruta:
+                    if por_ruta[ruta] != artefacto:
+                        raise ResultadoInvalido(
+                            f"artefactos: colisión con metadatos distintos en {ruta!r}"
+                        )
+                    continue
+                if ruta:
+                    por_ruta[ruta] = artefacto
+                combinados.append(artefacto)
+        resultado["artefactos"] = combinados
         validador = deps.get("validar", validar_resultado)
         validador(
             resultado, perfil,

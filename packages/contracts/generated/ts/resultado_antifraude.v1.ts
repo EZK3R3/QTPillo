@@ -338,6 +338,24 @@ export interface SenalDetalleV1 {
    * @maxItems 8
    */
   categorias_ia?: string[];
+  /**
+   * Vocabulario forense cerrado de la localizacion CAT-Net. Nunca texto libre del modelo.
+   *
+   * @maxItems 2
+   */
+  categorias_forenses?: ("splicing" | "copy_move")[];
+  /**
+   * Semantica fija con la que se resume el mapa por pixel en un unico indicador continuo.
+   */
+  indicador_agregacion?: "percentil_99";
+  /**
+   * Unico formato evaluable por CAT-Net: recomprimir otro formato fabricaria la huella medida.
+   */
+  formato_entrada?: "jpeg";
+  /**
+   * SHA-256 exacto de los pesos autorizados que produjeron la medicion.
+   */
+  revision_pesos_sha256?: string;
 }
 export interface Veto {
   clave: ClaveSenal;

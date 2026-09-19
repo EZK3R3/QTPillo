@@ -303,13 +303,18 @@ def sanear_explicacion(texto: str) -> str:
 
 
 def validar_detalle_seguro(detalle: dict[str, Any]) -> dict[str, Any]:
-    """Valida claves conocidas implícitas por tamaño y sanea strings (≤4KB)."""
+    """Valida claves conocidas implícitas por tamaño y sanea strings (≤4KB).
+
+    Un UUID es un identificador técnico contractual (referencia a otra evidencia
+    o a un mapa derivado), no PII: se preserva tal cual para que el enlace
+    registro↔derivada no se rompa. El resto de strings se sanea igual.
+    """
     if not isinstance(detalle, dict):
         raise ResultadoInvalido("detalle: debe ser objeto")
     saneado: dict[str, Any] = {}
     for clave, valor in detalle.items():
         if isinstance(valor, str):
-            valor = sanear_texto(valor, 200)
+            valor = valor if UUID_RE.match(valor) else sanear_texto(valor, 200)
         saneado[clave] = valor
     crudo = json.dumps(saneado, ensure_ascii=False).encode("utf-8")
     if len(crudito := crudo) > MAX_DETALLE_BYTES:

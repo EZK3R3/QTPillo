@@ -75,6 +75,20 @@ SENALES_REQUIEREN_PRODUCTOR = frozenset(
     for senal in senales
 )
 
+# Versiones que requieren el bloque de recaptura / IA generada / splicing. La
+# validación es acumulativa: v9 exige todo lo de v8 y además su bloque propio.
+VERSIONES_CON_RECAPTURA = frozenset({"v7", "v8", "v9"})
+VERSIONES_CON_IA_GENERADA = frozenset({"v8", "v9"})
+VERSIONES_CON_SPLICING = frozenset({"v9"})
+
+SPLICING_REVISION_AUTORIZADA = "331b8059c3f55efec1d9075de79dd153413f2061"
+SPLICING_PESOS_CLAVE = "CAT_full_v2"
+SPLICING_CORTE_LOCALIZACION = 0.5
+SPLICING_MAPA_MAX_LADO_PX = 1024
+SPLICING_TIMEOUT_MS_POR_EVIDENCIA = 150000
+SPLICING_TIMEOUT_MS_CORRIDA = 450000
+SPLICING_CATEGORIAS_VISIBLES = frozenset({"splicing", "copy_move"})
+
 _SENALES_POR_ETAPA_CANONICA: dict[str, tuple[str, ...]] = {
     "integridad": (
         "hash_coincide",
@@ -121,6 +135,7 @@ class PerfilEjecucion(BaseModel):
     captura: Optional[ConfiguracionCaptura] = None
     recaptura: dict[str, Any] | None = None
     ia_generada: dict[str, Any] | None = None
+    splicing: dict[str, Any] | None = None
 
     @computed_field  # type: ignore[misc]
     @property
@@ -182,6 +197,19 @@ def _compuerta_menciona(compuertas: Any, clave: str) -> bool:
                 if isinstance(clausula, dict) and clausula.get("clave") == clave:
                     return True
     return False
+
+
+def _clausulas_compuerta(condicion: Any) -> list[dict[str, Any]] | None:
+    """Cláusulas de una compuerta, o None si la forma no es un único grupo."""
+    if not isinstance(condicion, dict):
+        return None
+    modos = [modo for modo in ("cualquiera", "todas") if modo in condicion]
+    if len(modos) != 1:
+        return None
+    clausulas = condicion.get(modos[0])
+    if not isinstance(clausulas, list):
+        return None
+    return [c for c in clausulas if isinstance(c, dict)]
 
 
 def _numero_crudo(
@@ -307,7 +335,8 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
     version_pipeline = pipeline.get("version")
     recaptura_config = pipeline.get("recaptura")
     ia_generada_config = pipeline.get("ia_generada")
-    if version_pipeline in ("v7", "v8"):
+    splicing_config = pipeline.get("splicing")
+    if version_pipeline in VERSIONES_CON_RECAPTURA:
         if not isinstance(recaptura_config, dict):
             raise PerfilInvalido("perfil.pipeline.recaptura: bloque requerido en v7")
         requeridas_recaptura = {
@@ -329,7 +358,7 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
         if recaptura_config["licencia_aprobada"] is not True:
             raise PerfilInvalido("perfil.pipeline.recaptura.licencia_aprobada requerida")
         recaptura_config = dict(recaptura_config)
-    if version_pipeline == "v8":
+    if version_pipeline in VERSIONES_CON_IA_GENERADA:
         if not isinstance(ia_generada_config, dict):
             raise PerfilInvalido("perfil.pipeline.ia_generada: bloque requerido en v8")
         requeridas_ia = {
@@ -352,6 +381,43 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
         ):
             raise PerfilInvalido("perfil.pipeline.ia_generada.presupuesto inválido")
         ia_generada_config = dict(ia_generada_config)
+    if version_pipeline in VERSIONES_CON_SPLICING:
+        if not isinstance(splicing_config, dict):
+            raise PerfilInvalido("perfil.pipeline.splicing: bloque requerido en v9")
+        requeridas_splicing = {
+            "modo", "revision_autorizada", "pesos_clave",
+            "timeout_ms_por_evidencia", "timeout_ms_corrida",
+            "indicador_agregacion", "corte_localizacion", "mapa_max_lado_px",
+            "categorias_visibles",
+        }
+        if set(splicing_config) != requeridas_splicing:
+            raise PerfilInvalido("perfil.pipeline.splicing: claves cerradas requeridas")
+        if splicing_config["modo"] not in ("shadow", "desactivado"):
+            raise PerfilInvalido("splicing_activo_requiere_ca10")
+        if splicing_config["revision_autorizada"] != SPLICING_REVISION_AUTORIZADA:
+            raise PerfilInvalido("perfil.pipeline.splicing.revision_autorizada inválida")
+        if splicing_config["pesos_clave"] != SPLICING_PESOS_CLAVE:
+            raise PerfilInvalido("perfil.pipeline.splicing.pesos_clave inválido")
+        if (
+            splicing_config["timeout_ms_por_evidencia"] != SPLICING_TIMEOUT_MS_POR_EVIDENCIA
+            or splicing_config["timeout_ms_corrida"] != SPLICING_TIMEOUT_MS_CORRIDA
+        ):
+            raise PerfilInvalido("perfil.pipeline.splicing.presupuesto inválido")
+        if splicing_config["indicador_agregacion"] != "percentil_99":
+            raise PerfilInvalido("perfil.pipeline.splicing.indicador_agregacion inválido")
+        if splicing_config["corte_localizacion"] != SPLICING_CORTE_LOCALIZACION:
+            raise PerfilInvalido("perfil.pipeline.splicing.corte_localizacion inválido")
+        if splicing_config["mapa_max_lado_px"] != SPLICING_MAPA_MAX_LADO_PX:
+            raise PerfilInvalido("perfil.pipeline.splicing.mapa_max_lado_px inválido")
+        categorias = splicing_config["categorias_visibles"]
+        if (
+            not isinstance(categorias, list)
+            or not categorias
+            or len(set(categorias)) != len(categorias)
+            or set(categorias) - SPLICING_CATEGORIAS_VISIBLES
+        ):
+            raise PerfilInvalido("perfil.pipeline.splicing.categorias_visibles inválidas")
+        splicing_config = dict(splicing_config)
     if "embedding_near_dup" in (fijado.get("umbrales", {}).get("senales", fijado.get("umbrales", {})) or {}) and version_pipeline == "v5":
         if not isinstance(embeddings_config, dict):
             raise PerfilInvalido("perfil.pipeline.embeddings: configuración requerida para CA5")
@@ -383,14 +449,39 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
     for fam in obligatorias:
         if fam not in FAMILIAS_VALIDAS:
             raise PerfilInvalido(f"perfil.pipeline: familia obligatoria desconocida {fam!r}")
-    if version_pipeline == "v8" and "ia_generada" in obligatorias:
+    if version_pipeline in VERSIONES_CON_IA_GENERADA and "ia_generada" in obligatorias:
         raise PerfilInvalido(
             "perfil.pipeline.familias_obligatorias: ia_generada no puede ser obligatoria en v8"
         )
-    if version_pipeline == "v8" and _compuerta_menciona(compuertas, "ia_generada_prob"):
+    if version_pipeline in VERSIONES_CON_IA_GENERADA and _compuerta_menciona(compuertas, "ia_generada_prob"):
         raise PerfilInvalido(
             "perfil.pipeline.compuertas: ia_generada_prob no puede abrir/cerrar etapa en v8"
         )
+    if version_pipeline in VERSIONES_CON_SPLICING:
+        # La compuerta forense solo puede abrirse por sospecha previa de similitud.
+        # Las señales shadow crudas (ia_generada_prob, moire_fft) nunca participan.
+        if "splicing" in obligatorias:
+            raise PerfilInvalido(
+                "perfil.pipeline.familias_obligatorias: splicing no puede ser obligatoria en v9"
+            )
+        if _compuerta_menciona(compuertas, "moire_fft"):
+            raise PerfilInvalido(
+                "perfil.pipeline.compuertas: moire_fft no puede abrir/cerrar etapa en v9"
+            )
+        compuerta_splicing = compuertas.get("splicing")
+        clausulas = _clausulas_compuerta(compuerta_splicing)
+        near_dup_pipeline = pipeline.get("near_dup_umbral")
+        if (
+            clausulas is None
+            or len(clausulas) != 1
+            or clausulas[0].get("clave") != "embedding_near_dup"
+            or clausulas[0].get("operador") != "gte"
+            or clausulas[0].get("valor") != near_dup_pipeline
+        ):
+            raise PerfilInvalido(
+                "perfil.pipeline.compuertas.splicing: exactamente "
+                "embedding_near_dup gte near_dup_umbral"
+            )
 
     pesos = _exigir(fijado.get("pesos"), "perfil: faltan pesos")
     familias = _exigir(pesos.get("familias"), "perfil.pesos: faltan familias")
@@ -513,9 +604,13 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
             raise PerfilInvalido(
                 "perfil.umbrales.moire_fft: shadow v7 requiere política no bloqueante"
             )
-        if version_pipeline == "v8" and clave == "ia_generada_prob" and politica == "bloqueante":
+        if version_pipeline in VERSIONES_CON_IA_GENERADA and clave == "ia_generada_prob" and politica == "bloqueante":
             raise PerfilInvalido(
                 "perfil.umbrales.ia_generada_prob: shadow v8 requiere política no bloqueante"
+            )
+        if version_pipeline in VERSIONES_CON_SPLICING and clave in ("splicing_prob", "trufor_prob") and politica == "bloqueante":
+            raise PerfilInvalido(
+                f"perfil.umbrales.{clave}: shadow v9 requiere política no bloqueante"
             )
         umbral = cfg.get("umbral")
         if umbral is not None and (isinstance(umbral, bool) or not isinstance(umbral, (int, float)) or not math.isfinite(float(umbral))):
@@ -958,6 +1053,7 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
         captura=captura_config,
         recaptura=recaptura_config,
         ia_generada=ia_generada_config,
+        splicing=splicing_config,
     )
 
 

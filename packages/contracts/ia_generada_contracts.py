@@ -31,6 +31,10 @@ MAPPING = (
     "antifraude.senales_antifraude", "detalle", "senales_detalle_esquema",
     "senal_detalle.v1", "", "", True,
 )
+# CA8's migration 68 is a protected snapshot: it embeds the senal_detalle.v1 of
+# its own lote. CA9 adds safe fields forward in migration 72, so both the
+# migration render and its frozen detail come from the lote68 snapshot.
+FROZEN_DETALLE = Path(__file__).parent / "congelados/lote68/senal_detalle.v1.json"
 
 CORTES_REPORTE: tuple[float, ...] = (0.5,)
 CAUSAS_NO_OFICIALIDAD = frozenset({
@@ -43,12 +47,22 @@ CANDIDATOS_AUTORIZADOS = ("innti-dev", "deepseek-v4-flash-vision-exp")
 
 
 def _schema() -> dict[str, Any]:
+    document = json.loads(FROZEN_DETALLE.read_text(encoding="utf-8"))
+    return expand(document, document)
+
+
+def _schema_vigente() -> dict[str, Any]:
+    """Live senal_detalle.v1: CA9 replaces the constraint forward in migration 72."""
     document = json.loads((SCHEMAS / "senal_detalle.v1.json").read_text(encoding="utf-8"))
     return expand(document, document)
 
 
 def _score_card_schema() -> dict[str, Any]:
-    document = json.loads((SCHEMAS / "score_card.v3.json").read_text(encoding="utf-8"))
+    # Snapshot congelado de CA8: CA9 agrega campos forenses a score_card.v3 en su
+    # propia migración forward (72); las migraciones 65/68 y sus pgTAP no mutan.
+    document = json.loads(
+        (Path(__file__).parent / "congelados/lote68/score_card.v3.json").read_text(encoding="utf-8")
+    )
     return expand(document, document)
 
 
@@ -204,7 +218,7 @@ grant execute on function public.registrar_evaluacion_corrida(jsonb)
 
 
 def render_test() -> str:
-    literal = sql_literal(_schema())
+    literal = sql_literal(_schema_vigente())
     score_card_literal = sql_literal(_score_card_schema())
     valido = sql_literal(_valid_detail())
     con_extra = sql_literal({**_valid_detail(), "token": "secreto"})

@@ -30,6 +30,18 @@ class ConfiguracionWorker:
     dinov2_modelo_dir: str = ""
     open_meteo_base_url: str = "https://archive-api.open-meteo.com/v1/archive"
     overpass_url: str = "https://overpass-api.de/api/interpreter"
+    # CAT-Net v2 (CA9): ruta del runtime aislado, checkout provisionado y pesos.
+    # Vacíos = productor desactivado fail-closed; una configuración inválida no
+    # impide el arranque, solo deja CAT desactivado.
+    catnet_runtime_dir: str = ""
+    catnet_runtime_python: str = ""
+    catnet_source_dir: str = ""
+    catnet_pesos: str = ""
+    catnet_manifiesto: str = ""
+    # Presupuesto total del productor (se acota por evidencia a 150 s en la
+    # frontera). El default coincide con `.env.example` y con el límite de corrida.
+    catnet_timeout_ms: int = 450000
+    catnet_num_threads: int = 4
 
     def __repr__(self) -> str:  # never expose credentials in diagnostics
         return ("ConfiguracionWorker(worker_id={!r}, concurrency={!r}, "
@@ -125,7 +137,27 @@ def cargar_configuracion(env: Mapping[str, str] | None = None, *, produccion: bo
         dinov2_modelo_dir=modelo_dir,
         open_meteo_base_url=open_meteo,
         overpass_url=overpass,
+        catnet_runtime_dir=env.get("CATNET_RUNTIME_DIR", "").strip(),
+        catnet_runtime_python=env.get("CATNET_RUNTIME_PYTHON", "").strip(),
+        catnet_source_dir=env.get("CATNET_SOURCE_DIR", "").strip(),
+        catnet_pesos=env.get("CATNET_PESOS", "").strip(),
+        catnet_manifiesto=env.get("CATNET_MANIFIESTO", "").strip(),
+        catnet_timeout_ms=_catnet_entero(env, "CATNET_TIMEOUT_MS", 450000),
+        catnet_num_threads=_catnet_entero(env, "CATNET_NUM_THREADS", 4, maximo=8),
     )
+
+
+def _catnet_entero(env: Mapping[str, str], nombre: str, default: int, *, maximo: int | None = None) -> int:
+    """Lee un entero CAT-Net; un valor inválido deja CAT desactivado, no rompe."""
+    try:
+        valor = int(env.get(nombre, str(default)))
+    except (TypeError, ValueError):
+        return default
+    if valor <= 0:
+        return default
+    if maximo is not None:
+        return min(valor, maximo)
+    return valor
 
 
 def cargar_configuracion_dataset(env: Mapping[str, str] | None = None) -> ConfiguracionDataset:
