@@ -13,15 +13,18 @@ def construir_productores_configurados(
     *,
     registro: Any,
     configuracion_worker: Any,
+    proveedores_ia: Any = None,
 ) -> dict[str, list[Any]]:
     """Puente único de composición: config → fábrica → adaptador DINOv2."""
     from .adaptadores.inferencia import construir_productores_por_etapa
 
-    return construir_productores_por_etapa(
-        perfil,
-        registro=registro,
-        dinov2_modelo_dir=getattr(configuracion_worker, "dinov2_modelo_dir", None),
-    )
+    kwargs: dict[str, Any] = {
+        "registro": registro,
+        "dinov2_modelo_dir": getattr(configuracion_worker, "dinov2_modelo_dir", None),
+    }
+    if proveedores_ia is not None:
+        kwargs["proveedores_ia"] = proveedores_ia
+    return construir_productores_por_etapa(perfil, **kwargs)
 
 
 def componer_dependencias(

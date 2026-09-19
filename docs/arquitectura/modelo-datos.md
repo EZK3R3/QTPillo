@@ -2585,3 +2585,17 @@ Las decisiones de la base que cruzan módulos están en [decisiones.md](decision
 | Ping de actividad sin garantía | La actividad de pg_cron puede no contar como uso para el proveedor; la rutina manual semanal es la garantía | `ping_actividad()` |
 | Geofence aproximado | Medellín es una caja envolvente (`limite_aproximado = true`); Bogotá y Cali sin polígono | `ciudades` |
 | Evolución posible sin cambiar contratos | Broker de colas (si el `SKIP LOCKED` quedara corto: `tomar_analisis()` leería de otra fuente), webhooks hacia SSDD/Dei (un cambio propio; hoy basta el espejo REST + MCP), `expedientes` 1:N `reportes` (aditivo), calibración estadística completa (el modelo ya guarda todo lo que necesita), aprobación dual de perfiles (la tabla ya guarda quién y cuándo), extracción de PixelGuard a su propio repositorio (ya está desacoplado) | [`arquitectura.md`](arquitectura.md) §11 |
+
+## 17. Gobierno del productor remoto de IA generada (CA8)
+
+| Decisión | Detalle | Objeto |
+|---|---|---|
+| Autorización enriquecida | `dataset_proveedores_remotos` suma `destino_base_url` (HTTPS exacto), `retencion_modo` (`api`/`zdr_contrato`), `retencion_dias` y `retencion_vigencia`; `imagen_original` exige todos ellos | migración 66 |
+| Reserva y cierre únicos | `dataset_transferencias` tipa `contexto` (`corrida`/`benchmark`/`smoke`), admite `iniciada`, guarda `autorizacion_snapshot` y cierra una sola vez | `reservar_transferencia_ia_generada`, `cerrar_transferencia_ia_generada` |
+| Aceptación de smoke | Una fila por combinación proveedor/servicio/modelo/revisión/prompt, con imagen explícita y sha | `dataset_proveedores_aceptacion` |
+| Caché reproducible | Clave `sha256_original + servicio + modelo + revision + prompt`; solo `evaluada`/abstención válida; nunca guarda respuesta ni prompt | `cache_ia_generada` |
+| Perfil v8 | Clona v7, sustituye el modelo IA por `innti-dev`, retira `ia_generada` de familias obligatorias y `ia_generada_prob` de compuertas, y anula los vetos de las señales shadow | `configuraciones`, `perfiles_ejecucion` |
+| Señales shadow con valor raw | `escribir_senales` persiste `valor`, `valor_bool` y `confianza` de shadow; score/pesos siguen en cero | `antifraude.senales_antifraude` |
+| Escritor de corridas envuelto | `registrar_evaluacion_corrida` valida `ia_generada_shadow` y delega en el wrapper CA7, que sigue validando recaptura | migración 68 |
+| Versión de la transferencia | La reserva usa `DATASET_VERSION_INICIAL` expuesta por `ConfiguracionWorker`; sin ella no hay reserva (fail-closed). Resolver por `dataset_version_activa()` es evolución futura | `dataset_transferencias.version_id` |
+| Revisión por candidato | Cada candidato emite `{servicio}+prompt:ia-generada.v1`; la aceptación y la caché se registran y consultan con esa revisión | `dataset_proveedores_aceptacion`, `cache_ia_generada` |

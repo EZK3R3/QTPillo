@@ -46,6 +46,7 @@ SENALES_DETERMINISTICAS_PREEVALUADAS = frozenset(
 # misma etapa puede contener múltiples modelos con salidas distintas.
 SENALES_POR_MODELO_CLAVE: dict[str, tuple[str, ...]] = {
     "detector-ia-siglip-dinov2": ("ia_generada_prob",),
+    "innti-dev": ("ia_generada_prob",),
     "recaptura-fft-gb": ("moire_fft",),
     "recaptura-qtpillo-fft-v1": ("moire_fft",),
     "splicing-trufor": ("trufor_prob",),
@@ -119,6 +120,7 @@ class PerfilEjecucion(BaseModel):
     embeddings: dict[str, dict[str, int]] | None = None
     captura: Optional[ConfiguracionCaptura] = None
     recaptura: dict[str, Any] | None = None
+    ia_generada: dict[str, Any] | None = None
 
     @computed_field  # type: ignore[misc]
     @property
@@ -163,6 +165,23 @@ def _exigir(dato: Any, mensaje: str) -> Any:
     if dato is None:
         raise PerfilInvalido(mensaje)
     return dato
+
+
+def _compuerta_menciona(compuertas: Any, clave: str) -> bool:
+    """True si alguna cláusula de compuerta referencia la señal indicada."""
+    if not isinstance(compuertas, dict):
+        return False
+    for valor in compuertas.values():
+        if not isinstance(valor, dict):
+            continue
+        for modo in ("cualquiera", "todas"):
+            clausulas = valor.get(modo)
+            if not isinstance(clausulas, list):
+                continue
+            for clausula in clausulas:
+                if isinstance(clausula, dict) and clausula.get("clave") == clave:
+                    return True
+    return False
 
 
 def _numero_crudo(
@@ -287,7 +306,8 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
     embeddings_config = pipeline.get("embeddings")
     version_pipeline = pipeline.get("version")
     recaptura_config = pipeline.get("recaptura")
-    if version_pipeline == "v7":
+    ia_generada_config = pipeline.get("ia_generada")
+    if version_pipeline in ("v7", "v8"):
         if not isinstance(recaptura_config, dict):
             raise PerfilInvalido("perfil.pipeline.recaptura: bloque requerido en v7")
         requeridas_recaptura = {
@@ -309,6 +329,29 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
         if recaptura_config["licencia_aprobada"] is not True:
             raise PerfilInvalido("perfil.pipeline.recaptura.licencia_aprobada requerida")
         recaptura_config = dict(recaptura_config)
+    if version_pipeline == "v8":
+        if not isinstance(ia_generada_config, dict):
+            raise PerfilInvalido("perfil.pipeline.ia_generada: bloque requerido en v8")
+        requeridas_ia = {
+            "modo", "servicio", "revision_autorizada", "prompt_version",
+            "timeout_ms_por_evidencia", "timeout_ms_corrida",
+        }
+        if set(ia_generada_config) != requeridas_ia:
+            raise PerfilInvalido("perfil.pipeline.ia_generada: claves cerradas requeridas")
+        if ia_generada_config["modo"] not in ("shadow", "desactivado"):
+            raise PerfilInvalido("ia_generada_activa_requiere_ca_futuro")
+        if ia_generada_config["servicio"] != "innti-dev":
+            raise PerfilInvalido("perfil.pipeline.ia_generada.servicio inválido")
+        if ia_generada_config["revision_autorizada"] != "innti-dev+prompt:ia-generada.v1":
+            raise PerfilInvalido("perfil.pipeline.ia_generada.revision_autorizada inválida")
+        if ia_generada_config["prompt_version"] != "ia-generada.v1":
+            raise PerfilInvalido("perfil.pipeline.ia_generada.prompt_version inválida")
+        if (
+            ia_generada_config["timeout_ms_por_evidencia"] != 10000
+            or ia_generada_config["timeout_ms_corrida"] != 30000
+        ):
+            raise PerfilInvalido("perfil.pipeline.ia_generada.presupuesto inválido")
+        ia_generada_config = dict(ia_generada_config)
     if "embedding_near_dup" in (fijado.get("umbrales", {}).get("senales", fijado.get("umbrales", {})) or {}) and version_pipeline == "v5":
         if not isinstance(embeddings_config, dict):
             raise PerfilInvalido("perfil.pipeline.embeddings: configuración requerida para CA5")
@@ -340,6 +383,14 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
     for fam in obligatorias:
         if fam not in FAMILIAS_VALIDAS:
             raise PerfilInvalido(f"perfil.pipeline: familia obligatoria desconocida {fam!r}")
+    if version_pipeline == "v8" and "ia_generada" in obligatorias:
+        raise PerfilInvalido(
+            "perfil.pipeline.familias_obligatorias: ia_generada no puede ser obligatoria en v8"
+        )
+    if version_pipeline == "v8" and _compuerta_menciona(compuertas, "ia_generada_prob"):
+        raise PerfilInvalido(
+            "perfil.pipeline.compuertas: ia_generada_prob no puede abrir/cerrar etapa en v8"
+        )
 
     pesos = _exigir(fijado.get("pesos"), "perfil: faltan pesos")
     familias = _exigir(pesos.get("familias"), "perfil.pesos: faltan familias")
@@ -461,6 +512,10 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
         if version_pipeline == "v7" and clave == "moire_fft" and politica == "bloqueante":
             raise PerfilInvalido(
                 "perfil.umbrales.moire_fft: shadow v7 requiere política no bloqueante"
+            )
+        if version_pipeline == "v8" and clave == "ia_generada_prob" and politica == "bloqueante":
+            raise PerfilInvalido(
+                "perfil.umbrales.ia_generada_prob: shadow v8 requiere política no bloqueante"
             )
         umbral = cfg.get("umbral")
         if umbral is not None and (isinstance(umbral, bool) or not isinstance(umbral, (int, float)) or not math.isfinite(float(umbral))):
@@ -657,6 +712,17 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
                 except Exception as exc:
                     raise PerfilInvalido(
                         "perfil.modelos.recaptura.modelo_id debe ser UUID"
+                    ) from exc
+            if version_pipeline == "v8" and etapa == "ia_generada":
+                if modelo_clave != "innti-dev":
+                    raise PerfilInvalido(
+                        "perfil.modelos.ia_generada: modelo_clave debe ser innti-dev"
+                    )
+                try:
+                    validar_uuid(modelo_id, "perfil.modelos.ia_generada.modelo_id")
+                except Exception as exc:
+                    raise PerfilInvalido(
+                        "perfil.modelos.ia_generada.modelo_id debe ser UUID"
                     ) from exc
             timeout_raw = item.get("timeout_ms")
             if timeout_raw is not None and not isinstance(timeout_raw, int):
@@ -891,6 +957,7 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
         embeddings=embeddings_config,
         captura=captura_config,
         recaptura=recaptura_config,
+        ia_generada=ia_generada_config,
     )
 
 

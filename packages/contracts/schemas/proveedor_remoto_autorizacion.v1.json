@@ -47,6 +47,37 @@
       "type": "integer",
       "minimum": 1,
       "description": "Tope de duración de la transferencia. Mismo principio que el límite de costo: se mide antes de gastar dinero."
+    },
+    "destino_base_url": {
+      "type": "string",
+      "maxLength": 300,
+      "description": "Única fuente del host remoto. Debe ser HTTPS exacto; el adaptador no acepta una URL libre desde el entorno ni sigue redirects."
+    },
+    "retencion_modo": {
+      "enum": ["api", "zdr_contrato"],
+      "description": "Cómo se verifica la eliminación de la copia temporal: borrado confirmado por API o contrato ZDR con retención cero vigente."
+    },
+    "retencion_dias": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 365,
+      "description": "Días de retención declarados. Solo cero habilita el envío de imagen_original sin borrado API confirmado."
+    },
+    "retencion_vigencia": {
+      "type": "string",
+      "maxLength": 40,
+      "description": "Fecha ISO (YYYY-MM-DD) hasta la que la evidencia de retención está vigente. Vencida, la autorización no habilita imagen_original."
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "datos_transferidos": { "contains": { "const": "imagen_original" } } },
+        "required": ["datos_transferidos"]
+      },
+      "then": {
+        "required": ["destino_base_url", "retencion_modo", "retencion_dias", "retencion_vigencia"]
+      }
+    }
+  ]
 }

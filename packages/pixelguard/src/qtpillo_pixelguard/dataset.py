@@ -25,7 +25,7 @@ from __future__ import annotations
 import re
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr, field_validator, model_validator
 
 from .contratos import (
     ErrorContractual,
@@ -49,6 +49,21 @@ PARTICIONES_VALIDAS: tuple[str, ...] = ("train", "valid", "test")
 
 ESTADOS_VERSION: tuple[str, ...] = ("borrador", "validado", "activo", "retirado")
 ORIGENES_CAPTURA: tuple[str, ...] = ("live", "galeria", "desconocido")
+
+# Variantes de captura/edición admitidas para segmentar el benchmark IA. El
+# conjunto es cerrado: una variante desconocida no se inventa ni se agrega como
+# segmento silencioso.
+VARIANTES_IA: tuple[str, ...] = (
+    "recompresion",
+    "redimensionado",
+    "edicion_convencional",
+    "recaptura",
+)
+
+CANDIDATOS_IA_GENERADA: tuple[str, ...] = (
+    "innti-dev",
+    "deepseek-v4-flash-vision-exp",
+)
 
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
@@ -120,6 +135,7 @@ class DeclaracionMuestra(BaseModel):
     sha256: Optional[StrictStr] = Field(default=None, max_length=64)
     notas: Optional[StrictStr] = Field(default=None, max_length=500)
     etiquetas_recaptura: Optional["EtiquetasRecaptura"] = None
+    variantes: list[StrictStr] = Field(default_factory=list, max_length=4)
 
     @field_validator("categoria")
     @classmethod
@@ -150,6 +166,18 @@ class DeclaracionMuestra(BaseModel):
         if value is None:
             return None
         return sanear_texto(value, max_chars=500)
+
+    @field_validator("variantes")
+    @classmethod
+    def _variantes_cerradas(cls, value: list[str]) -> list[str]:
+        invalidas = [item for item in value if item not in VARIANTES_IA]
+        if invalidas:
+            raise ValueError(
+                f"variantes debe estar en {VARIANTES_IA}: {invalidas}"
+            )
+        if len(set(value)) != len(value):
+            raise ValueError("variantes no puede tener duplicados")
+        return list(value)
 
 
 class EtiquetasRecaptura(BaseModel):
@@ -304,6 +332,94 @@ class ReporteRecapturaShadow(BaseModel):
 # ---------------------------------------------------------------------------
 
 
+class EtiquetasIAGenerada(BaseModel):
+    """Etiquetas opcionales y cerradas para segmentar el benchmark IA generada.
+
+    No admiten texto libre del modelo ni rutas: solo metadatos generales que el
+    operador declara en el manifiesto.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    generador: Optional[StrictStr] = Field(default=None, max_length=80)
+    variante: Optional[StrictStr] = Field(default=None, max_length=80)
+    procedencia: Optional[StrictStr] = Field(default=None, max_length=80)
+
+    @field_validator("generador", "variante", "procedencia")
+    @classmethod
+    def _sanear_etiqueta(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        return sanear_texto(value, max_chars=80).strip() or None
+
+
+class CategoriaIAGenerada(BaseModel):
+    """Desglose por categoría del dataset para UN candidato de IA generada."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    categoria: Literal[
+        "autentica", "recaptura", "editada", "ia_generada", "duplicada", "adversarial"
+    ]
+    muestras: StrictInt = Field(ge=0)
+    evaluadas: StrictInt = Field(ge=0)
+    tp: StrictInt = Field(ge=0)
+    tn: StrictInt = Field(ge=0)
+    fp: StrictInt = Field(ge=0)
+    fn: StrictInt = Field(ge=0)
+    abstenciones: StrictInt = Field(ge=0)
+    no_evaluables: StrictInt = Field(ge=0)
+    fallos: StrictInt = Field(ge=0)
+
+
+class ResultadoCandidatoIAGenerada(BaseModel):
+    """Métricas agregadas de UN candidato de IA generada, sin umbral local."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    candidato: StrictStr = Field(min_length=1, max_length=120)
+    tipo: Literal["local", "remoto"]
+    tp: StrictInt = Field(ge=0)
+    tn: StrictInt = Field(ge=0)
+    fp: StrictInt = Field(ge=0)
+    fn: StrictInt = Field(ge=0)
+    abstenciones: StrictInt = Field(ge=0)
+    no_evaluables: StrictInt = Field(ge=0)
+    fallos: StrictInt = Field(ge=0)
+    cobertura: StrictFloat = Field(ge=0, le=1)
+    latencias_ms: dict[str, StrictFloat] = Field(default_factory=dict)
+    costo_usd: StrictFloat = Field(ge=0)
+    volumen_bytes: StrictInt = Field(ge=0)
+    por_categoria: list[CategoriaIAGenerada] = Field(default_factory=list)
+
+
+class SegmentoIAGenerada(BaseModel):
+    """Métrica agregada de un eje de variantes presente en el corpus."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    eje: StrictStr = Field(min_length=1, max_length=40)
+    valor: StrictStr = Field(min_length=1, max_length=80)
+    muestras: StrictInt = Field(ge=0)
+    evaluadas: StrictInt = Field(ge=0)
+    cobertura: StrictFloat = Field(ge=0, le=1)
+
+
+class ReporteIAGeneradaShadow(BaseModel):
+    """Bloque agregado del benchmark gobernado de IA generada en shadow."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    servicio: StrictStr = Field(min_length=1, max_length=120)
+    revision: StrictStr = Field(min_length=1, max_length=120)
+    modo: Literal["shadow"] = "shadow"
+    origen_dato: Literal["real", "simulado"]
+    resultados: list[ResultadoCandidatoIAGenerada] = Field(min_length=1)
+    variantes: list[SegmentoIAGenerada] = Field(default_factory=list)
+    oficialidad: Literal["oficial", "no_oficial"]
+    causas_no_oficialidad: list[StrictStr] = Field(default_factory=list)
+
+
 class _ReporteBenchmarkBase(BaseModel):
     """Base común: dataset_hash, semilla, candidatos, métricas, estado, MVP."""
 
@@ -322,6 +438,7 @@ class _ReporteBenchmarkBase(BaseModel):
     mvp: StrictBool = False
     candidatos: list[MetricasCandidato] = Field(default_factory=list)
     recaptura_shadow: Optional[ReporteRecapturaShadow] = None
+    ia_generada_shadow: Optional[ReporteIAGeneradaShadow] = None
 
 
 class ReporteBenchmark(_ReporteBenchmarkBase):
@@ -360,6 +477,10 @@ class AutorizacionProveedor(BaseModel):
     condiciones_retencion: Optional[StrictStr] = Field(default=None, max_length=500)
     limite_costo_usd: StrictFloat = Field(ge=0)
     limite_segundos: StrictInt = Field(ge=1)
+    destino_base_url: Optional[StrictStr] = Field(default=None, max_length=300)
+    retencion_modo: Optional[Literal["api", "zdr_contrato"]] = None
+    retencion_dias: Optional[StrictInt] = Field(default=None, ge=0, le=365)
+    retencion_vigencia: Optional[StrictStr] = Field(default=None, max_length=40)
 
     @field_validator("proposito")
     @classmethod
@@ -372,6 +493,15 @@ class AutorizacionProveedor(BaseModel):
         if value is None:
             return None
         return sanear_texto(value, max_chars=500)
+
+    @model_validator(mode="after")
+    def _imagen_original_exige_gobierno(self) -> "AutorizacionProveedor":
+        if "imagen_original" in self.datos_transferidos:
+            if not self.destino_base_url or not self.destino_base_url.startswith("https://"):
+                raise ValueError("autorizacion: imagen_original exige destino_base_url HTTPS")
+            if self.retencion_modo is None or self.retencion_dias is None or self.retencion_vigencia is None:
+                raise ValueError("autorizacion: imagen_original exige retención verificable")
+        return self
 
 
 # ---------------------------------------------------------------------------
@@ -448,6 +578,8 @@ def sanear_reporte_benchmark(reporte: dict[str, Any]) -> dict[str, Any]:
 __all__ = [
     # Constantes
     "CATEGORIAS_MUESTRA",
+    "VARIANTES_IA",
+    "CANDIDATOS_IA_GENERADA",
     "PARTICIONES_VALIDAS",
     "ESTADOS_VERSION",
     "ORIGENES_CAPTURA",
@@ -465,6 +597,11 @@ __all__ = [
     "CorteRecaptura",
     "SegmentoRecaptura",
     "ReporteRecapturaShadow",
+    "EtiquetasIAGenerada",
+    "CategoriaIAGenerada",
+    "ResultadoCandidatoIAGenerada",
+    "SegmentoIAGenerada",
+    "ReporteIAGeneradaShadow",
     "MetricasCandidato",
     "ReporteBenchmark",
     "ResultadoBenchmark",

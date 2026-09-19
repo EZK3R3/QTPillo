@@ -7,7 +7,7 @@ import signal
 import hashlib
 from types import SimpleNamespace
 
-from .config import cargar_configuracion
+from .config import cargar_configuracion, cargar_configuracion_remota
 from .adaptadores.postgres import PostgresWorker
 from .adaptadores.persistencia.postgres import PostgresRepositorio
 from .adaptadores.storage import SupabaseStorage
@@ -22,7 +22,69 @@ from .adaptadores.fuentes.open_meteo import OpenMeteoClient
 from .adaptadores.fuentes.overpass import OverpassClient
 from .adaptadores.fuentes.fixtures_contexto import cargar_fixtures_desarrollo
 from .adaptadores.inferencia.dinov2 import DinoV2Inferencia, validar_snapshot
+from .adaptadores.inferencia.ia_generada import (
+    GobiernoIA,
+    SERVICIO_IA_GENERADA,
+)
 from .orquestacion.contexto import CoordinadorContexto
+
+
+def construir_gobierno_ia(postgres: PostgresWorker) -> GobiernoIA:
+    """Gobierno productivo del productor remoto: callbacks, sin red al construir."""
+
+    def _reservar(**kwargs) -> str | None:
+        return postgres.reservar_transferencia_ia_generada(
+            kwargs["version"], kwargs["proveedor_nombre"], kwargs["contexto"],
+            kwargs["muestra_id"], kwargs["servicio"], kwargs["modelo"],
+            kwargs["revision"], kwargs["prompt"], kwargs["costo_estimado"],
+            kwargs["datos"],
+        )
+
+    def _fijar_cache(sha: str, proveedor: str, servicio: str, modelo: str,
+                     revision: str, prompt: str, estado: str,
+                     clasificacion: str | None, indicador: float | None,
+                     confianza: float | None):
+        return postgres.fijar_cache_ia_generada(
+            sha, proveedor, servicio, modelo, revision, prompt, estado,
+            clasificacion, indicador, confianza,
+        )
+
+    return GobiernoIA(
+        autorizacion=lambda: postgres.consultar_autorizacion_proveedor_ia_generada(
+            SERVICIO_IA_GENERADA),
+        aceptacion=lambda servicio, modelo, revision, prompt: bool(
+            postgres.consultar_aceptacion_proveedor_ia_generada(
+                servicio, modelo, revision, prompt)),
+        reservar=_reservar,
+        cerrar=lambda tid, resultado, vol, costo, elim: (
+            postgres.cerrar_transferencia_ia_generada(
+                tid, resultado, vol, costo, elim)),
+        consultar_cache=lambda sha, servicio, modelo, revision, prompt: (
+            postgres.consultar_cache_ia_generada(sha, servicio, modelo, revision, prompt)),
+        fijar_cache=_fijar_cache,
+    )
+
+
+def construir_proveedores_ia(
+    postgres: PostgresWorker, configuracion_worker,
+    configuracion_remota=None,
+) -> dict[str, object]:
+    """Wiring runtime: solo `innti-dev`, con gobierno fail-closed.
+
+    Sin API key, autorización o aceptación vigente la señal queda desactivada
+    o no evaluable; el adapter nunca abre red sin gobierno. La versión de
+    dataset de la reserva proviene de `DATASET_VERSION_INICIAL`; si falta,
+    `version_dataset` queda en `None` y el adapter no reserva (fail-closed).
+    """
+    remota = configuracion_remota or cargar_configuracion_remota()
+    version_dataset = str(
+        getattr(configuracion_worker, "dataset_version_inicial", "") or ""
+    ).strip() or None
+    return {
+        "api_key": remota.innti_dev_api_key,
+        "gobierno": construir_gobierno_ia(postgres),
+        "version_dataset": version_dataset,
+    }
 
 
 def comprobar_dinov2_listo(config, adaptador) -> bool:
@@ -51,6 +113,9 @@ def main() -> None:
     open_meteo = OpenMeteoClient(config.open_meteo_base_url, entorno=entorno)
     overpass = OverpassClient(config.overpass_url, entorno=entorno)
     fixtures_contexto = cargar_fixtures_desarrollo() if entorno == "desarrollo" else None
+    # El runtime solo registra `innti-dev` y conserva fail-closed: sin API key,
+    # autorización o aceptación vigente la señal queda desactivada/no evaluable.
+    proveedores_ia = construir_proveedores_ia(postgres, config)
 
     accesos = {}
 
@@ -115,6 +180,7 @@ def main() -> None:
             buscar_vecinos_estructurado=postgres.buscar_vecinos_estructurado,
             construir_productores=lambda perfil: construir_productores_configurados(
                 perfil, registro=registro_inferencia, configuracion_worker=config,
+                proveedores_ia=proveedores_ia,
             ),
             obtener_embedding_ca5=postgres.obtener_embedding_ca5,
             fijar_embedding_ca5=postgres.fijar_embedding_ca5,

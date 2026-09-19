@@ -231,3 +231,46 @@ class TestDatosTransferibles(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestAutorizacionIAOriginal(unittest.TestCase):
+    """CA8: imagen_original exige destino HTTPS y retención verificable."""
+
+    def _base(self) -> dict:
+        return dict(
+            nombre="innti-dev",
+            proposito="Indicios de imagen generada por IA",
+            datos_transferidos=["imagen_original", "metadatos_saneados"],
+            condiciones_retencion="Retención cero bajo contrato",
+            limite_costo_usd=0.0,
+            limite_segundos=30,
+            autorizado_por="0" * 32 + "abcd",
+        )
+
+    def test_imagen_original_sin_destino_rechaza(self) -> None:
+        with self.assertRaises(TransferenciaNoAutorizada):
+            autorizar_proveedor(**self._base())
+
+    def test_imagen_original_con_destino_y_retencion(self) -> None:
+        autorizacion = autorizar_proveedor(
+            **self._base(),
+            destino_base_url="https://api.innti.dev",
+            retencion_modo="zdr_contrato",
+            retencion_dias=0,
+            retencion_vigencia="2026-12-31",
+        )
+        self.assertEqual(autorizacion.destino_base_url, "https://api.innti.dev")
+        self.assertEqual(autorizacion.retencion_dias, 0)
+
+    def test_zdr_con_retencion_no_cero_rechaza(self) -> None:
+        with self.assertRaises(TransferenciaNoAutorizada):
+            autorizar_proveedor(
+                **self._base(),
+                destino_base_url="https://api.innti.dev",
+                retencion_modo="zdr_contrato",
+                retencion_dias=30,
+                retencion_vigencia="2026-12-31",
+            )
+
+    def test_imagen_original_es_transferible(self) -> None:
+        self.assertIn("imagen_original", DATOS_TRANSFERIBLES)

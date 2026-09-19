@@ -434,6 +434,12 @@ def ejecutar_pipeline(
                 contextos_autorizados[eid] = {
                     k: ctx[k] for k in insumos if k in ctx
                 }
+                # Metadatos no sensibles que todo productor necesita para
+                # trazabilidad (origen, evidencia y corrida); nunca incluyen
+                # bytes, rutas ni credenciales.
+                for meta in ("origen_dato", "evidencia_id", "analisis_id", "muestra_id"):
+                    if meta in ctx:
+                        contextos_autorizados[eid][meta] = ctx[meta]
             t0 = time.perf_counter()
             resultado = _ejecutar_productor_con_timeout(
                 productor, contextos_autorizados

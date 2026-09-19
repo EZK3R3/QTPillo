@@ -245,3 +245,111 @@ class PostgresWorker:
             (analisis_id, codigo, mensaje),
         ):
             pass
+
+    # --- Gobierno del productor remoto de IA generada (CA8) ------------------
+    def autorizar_proveedor_ia_generada(
+        self, nombre: str, proposito: str, destino_base_url: str, datos: list[str],
+        retencion_modo: str | None, retencion_dias: int | None,
+        retencion_vigencia: str | None, limite_costo_usd: float,
+        limite_segundos: int, autorizado_por: str | None,
+    ) -> str | None:
+        with self._call(
+            "select * from public.autorizar_proveedor_ia_generada(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+            (nombre, proposito, destino_base_url, datos, retencion_modo,
+             retencion_dias, retencion_vigencia, limite_costo_usd,
+             limite_segundos, autorizado_por),
+        ) as cur:
+            fila = self._one(cur)
+        return None if fila is None else str(next(iter(fila.values())))
+
+    def registrar_aceptacion_proveedor(
+        self, proveedor_id: str, servicio: str, modelo: str, revision: str,
+        prompt: str, imagen_sha256: str, transferencia_id: str | None,
+    ) -> str | None:
+        with self._call(
+            "select * from public.registrar_aceptacion_proveedor(%s,%s,%s,%s,%s,%s,%s)",
+            (proveedor_id, servicio, modelo, revision, prompt, imagen_sha256,
+             transferencia_id),
+        ) as cur:
+            fila = self._one(cur)
+        return None if fila is None else str(next(iter(fila.values())))
+
+    def reservar_transferencia_ia_generada(
+        self, version: str, proveedor_nombre: str, contexto: str, muestra_id: str | None,
+        servicio: str, modelo: str, revision: str, prompt: str,
+        costo_estimado: float | None, datos: list[str],
+    ) -> str | None:
+        with self._call(
+            "select * from public.reservar_transferencia_ia_generada(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+            (version, proveedor_nombre, contexto, muestra_id, servicio, modelo,
+             revision, prompt, costo_estimado, datos),
+        ) as cur:
+            fila = self._one(cur)
+        return None if fila is None else str(next(iter(fila.values())))
+
+    def cerrar_transferencia_ia_generada(
+        self, transferencia_id: str, resultado: str, volumen_bytes: int | None,
+        costo_usd: float | None, eliminacion_verificada: bool,
+    ) -> None:
+        with self._call(
+            "select public.cerrar_transferencia_ia_generada(%s,%s,%s,%s,%s)",
+            (transferencia_id, resultado, volumen_bytes, costo_usd,
+             eliminacion_verificada),
+        ):
+            pass
+
+    def consultar_cache_ia_generada(
+        self, sha256: str, servicio: str, modelo: str, revision: str, prompt: str,
+    ) -> dict[str, Any] | None:
+        with self._call(
+            "select * from public.consultar_cache_ia_generada(%s,%s,%s,%s,%s)",
+            (sha256, servicio, modelo, revision, prompt),
+        ) as cur:
+            return self._one(cur)
+
+    def fijar_cache_ia_generada(
+        self, sha256: str, proveedor_nombre: str, servicio: str, modelo: str,
+        revision: str, prompt: str, estado: str, clasificacion: str | None,
+        indicador: float | None, confianza: float | None,
+    ) -> dict[str, Any] | None:
+        with self._call(
+            "select * from public.fijar_cache_ia_generada(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+            (sha256, proveedor_nombre, servicio, modelo, revision, prompt,
+             estado, clasificacion, indicador, confianza),
+        ) as cur:
+            return self._one(cur)
+
+    def preparar_benchmark_ia_generada(
+        self, version: str, particion: str = "test"
+    ) -> list[dict[str, Any]]:
+        if not version or particion != "test":
+            raise ValueError("benchmark IA requiere version y particion test explícitas")
+        with self._call(
+            "select * from public.preparar_benchmark_ia_generada(%s,%s)",
+            (version, particion),
+        ) as cur:
+            return self._many(cur)
+
+    def consultar_autorizacion_proveedor_ia_generada(self, nombre: str) -> dict[str, Any] | None:
+        with self._call(
+            "select * from public.consultar_autorizacion_proveedor_ia_generada(%s)",
+            (nombre,),
+        ) as cur:
+            return self._one(cur)
+
+    def consultar_aceptacion_proveedor_ia_generada(
+        self, servicio: str, modelo: str, revision: str, prompt: str,
+    ) -> bool:
+        with self._call(
+            "select public.consultar_aceptacion_proveedor_ia_generada(%s,%s,%s,%s)",
+            (servicio, modelo, revision, prompt),
+        ) as cur:
+            fila = self._one(cur)
+        return bool(next(iter(fila.values()))) if fila else False
+
+    def hay_transferencias_abiertas_ia_generada(self, version: str) -> bool:
+        with self._call(
+            "select public.transferencias_ia_generadas_abiertas(%s)", (version,)
+        ) as cur:
+            fila = self._one(cur)
+        return bool(next(iter(fila.values()))) if fila else False

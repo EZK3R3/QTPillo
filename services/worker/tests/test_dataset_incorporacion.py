@@ -399,3 +399,30 @@ class TestExcluirMuestra(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestVariantesIAGenerada(unittest.TestCase):
+    """CA8: `variantes` es un campo opcional y cerrado del manifiesto."""
+
+    def _manifesto(self, tmp: Path, variantes: str) -> Path:
+        ruta = tmp / "manifiesto.csv"
+        ruta.write_text(
+            "id,archivo,sha256,categoria_fraude,fuente,licencia,ciudad,fecha_captura,"
+            "split,dataset_version,variantes,notas\n"
+            f"IA-1,ia1.jpg,{SHA_VALIDO},generada_ia,pilotointerno,CC-BY-4.0,Bogota,"
+            f"2026-01-01,test,ds-2026-09-v1,{variantes},muestra ia\n",
+            encoding="utf-8",
+        )
+        return ruta
+
+    def test_variantes_se_parsean(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            declaraciones = leer_manifesto(str(self._manifesto(Path(tmp), "recompresion|recaptura")))
+        self.assertEqual(declaraciones[0].variantes, ["recompresion", "recaptura"])
+
+    def test_variante_desconocida_rechaza(self) -> None:
+        from pydantic import ValidationError as PydanticValidationError
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises((MuestraInvalida, PydanticValidationError)):
+                leer_manifesto(str(self._manifesto(Path(tmp), "inventada")))

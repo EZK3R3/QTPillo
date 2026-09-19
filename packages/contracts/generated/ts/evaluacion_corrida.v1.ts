@@ -152,6 +152,19 @@ export interface EvaluacionCorridaV1 {
       oficialidad: "oficial" | "no_oficial";
       causas_no_oficialidad: string[];
     };
+    ia_generada_shadow?: {
+      servicio: string;
+      revision: string;
+      modo: "shadow";
+      origen_dato: "real" | "simulado";
+      /**
+       * @minItems 1
+       */
+      resultados: ResultadoCandidatoIa[];
+      variantes: SegmentoRecaptura[];
+      oficialidad: "oficial" | "no_oficial";
+      causas_no_oficialidad: string[];
+    };
   };
   notas?: string | null;
 }
@@ -172,4 +185,34 @@ export interface SegmentoRecaptura {
   muestras: Conteo;
   evaluadas: Conteo;
   cobertura: Tasa;
+}
+export interface ResultadoCandidatoIa {
+  candidato: string;
+  tipo: "local" | "remoto";
+  tp: Conteo;
+  tn: Conteo;
+  fp: Conteo;
+  fn: Conteo;
+  abstenciones: Conteo;
+  no_evaluables: Conteo;
+  fallos: Conteo;
+  cobertura: Tasa;
+  latencias_ms: {
+    [k: string]: number | undefined;
+  };
+  costo_usd: number;
+  volumen_bytes: Conteo;
+  por_categoria: CategoriaIa[];
+}
+export interface CategoriaIa {
+  categoria: "autentica" | "recaptura" | "editada" | "ia_generada" | "duplicada" | "adversarial";
+  muestras: Conteo;
+  evaluadas: Conteo;
+  tp: Conteo;
+  tn: Conteo;
+  fp: Conteo;
+  fn: Conteo;
+  abstenciones: Conteo;
+  no_evaluables: Conteo;
+  fallos: Conteo;
 }

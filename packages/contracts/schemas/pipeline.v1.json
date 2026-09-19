@@ -98,6 +98,19 @@
         "timeout_ms_corrida": { "const": 1500 },
         "licencia_aprobada": { "const": true }
       }
+    },
+    "ia_generada": {
+      "type": "object", "additionalProperties": false,
+      "description": "Productor remoto gobernado de indicios de imagen generada por IA. Solo shadow o desactivado: este contrato no habilita efecto productivo ni seleccion de reemplazo.",
+      "required": ["modo", "servicio", "revision_autorizada", "prompt_version", "timeout_ms_por_evidencia", "timeout_ms_corrida"],
+      "properties": {
+        "modo": { "enum": ["shadow", "desactivado"] },
+        "servicio": { "const": "innti-dev" },
+        "revision_autorizada": { "const": "innti-dev+prompt:ia-generada.v1" },
+        "prompt_version": { "const": "ia-generada.v1" },
+        "timeout_ms_por_evidencia": { "const": 10000 },
+        "timeout_ms_corrida": { "const": 30000 }
+      }
     }
   },
   "$defs": {
@@ -111,6 +124,10 @@
     {
       "if": { "properties": { "version": { "const": "v7" } } },
       "then": { "required": ["recaptura"] }
+    },
+    {
+      "if": { "properties": { "version": { "const": "v8" } } },
+      "then": { "required": ["recaptura", "ia_generada"] }
     }
   ]
 }

@@ -129,6 +129,30 @@ class TestRepositorioSQL(unittest.TestCase):
         self.assertTrue(all("on conflict" in sql.lower() or "select 1" in sql.lower()
                             for c in self.conexiones for sql, _ in c.cursor_falso.sentencias))
 
+    def test_senales_shadow_conservan_valor_y_confianza_y_pesos_en_cero(self):
+        """La frontera SQL conserva el valor raw de shadow; score/pesos siguen nulos."""
+        evidencias = [{
+            "evidencia_id": "e1",
+            "senales": [{
+                "familia": "ia_generada", "clave": "ia_generada_prob",
+                "estado_evaluacion": "shadow", "motivo_omision": None,
+                "valor": 0.87, "valor_bool": None, "puntaje": None, "confianza": 0.8,
+                "peso_nominal": 0.0, "peso": 0.0, "umbral_aplicado": None,
+                "modelo_id": "innti-dev", "explicacion": "indicios",
+                "detalle": {"estado_detector": "evaluada"},
+            }],
+        }]
+        self.repo.escribir_senales("analisis", evidencias)
+        sentencias = [s for c in self.conexiones for s in c.cursor_falso.sentencias]
+        sql, params = next(s for s in sentencias if "senales_antifraude" in s[0])
+        self.assertIn("insert into antifraude.senales_antifraude", sql)
+        self.assertEqual(params[6], 0.87)      # valor
+        self.assertIsNone(params[7])           # valor_bool
+        self.assertIsNone(params[8])           # puntaje
+        self.assertEqual(params[9], 0.8)       # confianza
+        self.assertEqual(params[10], 0.0)      # peso_nominal
+        self.assertEqual(params[11], 0.0)      # peso
+
 
 if __name__ == "__main__":
     unittest.main()

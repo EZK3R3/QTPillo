@@ -72,7 +72,7 @@ select is((select peso_nominal from antifraude.v_calibracion_vigente where clave
 select is((select politica from antifraude.v_calibracion_vigente where clave = 'calidad_imagen'),
   'informativa'::public.politica_senal, 'y la vista lo dice con la columna politica');
 select is((select tope_veto_vigente from antifraude.v_calibracion_vigente where clave = 'ia_generada_prob'),
-  39::numeric, 'el tope de veto vigente de ia_generada_prob es 39');
+  null::numeric, 'la señal shadow ia_generada_prob no tiene veto vigente');
 select is((select umbral_vigente from antifraude.v_calibracion_vigente where clave = 'moire_fft'),
   0.55::numeric, 'el umbral vigente de moire_fft es 0,55');
 select ok((select bool_and(auc is null and calibracion_clave is null) from antifraude.v_calibracion_vigente),

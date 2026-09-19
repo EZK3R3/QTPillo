@@ -976,6 +976,59 @@ export type Database = {
         }
         Relationships: []
       }
+      cache_ia_generada: {
+        Row: {
+          clasificacion: string | null
+          confianza: number | null
+          creado_en: string
+          estado: string
+          id: string
+          indicador: number | null
+          modelo: string
+          prompt: string
+          proveedor_id: string
+          revision: string
+          servicio: string
+          sha256_original: string
+        }
+        Insert: {
+          clasificacion?: string | null
+          confianza?: number | null
+          creado_en?: string
+          estado: string
+          id?: string
+          indicador?: number | null
+          modelo: string
+          prompt: string
+          proveedor_id: string
+          revision: string
+          servicio: string
+          sha256_original: string
+        }
+        Update: {
+          clasificacion?: string | null
+          confianza?: number | null
+          creado_en?: string
+          estado?: string
+          id?: string
+          indicador?: number | null
+          modelo?: string
+          prompt?: string
+          proveedor_id?: string
+          revision?: string
+          servicio?: string
+          sha256_original?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cache_ia_generada_proveedor_id_fkey"
+            columns: ["proveedor_id"]
+            isOneToOne: false
+            referencedRelation: "dataset_proveedores_remotos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       ciudades: {
         Row: {
           activa: boolean
@@ -1649,6 +1702,7 @@ export type Database = {
           etiqueta_fraude: boolean | null
           etiqueta_plagio: boolean
           etiquetado_en: string | null
+          etiquetas_ia_generada: Json | null
           etiquetas_recaptura: Json | null
           evidencia_id: string | null
           fuente: string | null
@@ -1674,6 +1728,7 @@ export type Database = {
           etiqueta_fraude?: boolean | null
           etiqueta_plagio?: boolean
           etiquetado_en?: string | null
+          etiquetas_ia_generada?: Json | null
           etiquetas_recaptura?: Json | null
           evidencia_id?: string | null
           fuente?: string | null
@@ -1699,6 +1754,7 @@ export type Database = {
           etiqueta_fraude?: boolean | null
           etiqueta_plagio?: boolean
           etiquetado_en?: string | null
+          etiquetas_ia_generada?: Json | null
           etiquetas_recaptura?: Json | null
           evidencia_id?: string | null
           fuente?: string | null
@@ -1753,6 +1809,60 @@ export type Database = {
           },
         ]
       }
+      dataset_proveedores_aceptacion: {
+        Row: {
+          aceptado_en: string
+          id: string
+          imagen_sha256: string
+          modelo: string
+          prompt: string
+          proveedor_id: string
+          revision: string
+          revocado_en: string | null
+          servicio: string
+          transferencia_id: string | null
+        }
+        Insert: {
+          aceptado_en?: string
+          id?: string
+          imagen_sha256: string
+          modelo: string
+          prompt: string
+          proveedor_id: string
+          revision: string
+          revocado_en?: string | null
+          servicio: string
+          transferencia_id?: string | null
+        }
+        Update: {
+          aceptado_en?: string
+          id?: string
+          imagen_sha256?: string
+          modelo?: string
+          prompt?: string
+          proveedor_id?: string
+          revision?: string
+          revocado_en?: string | null
+          servicio?: string
+          transferencia_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "dataset_proveedores_aceptacion_proveedor_id_fkey"
+            columns: ["proveedor_id"]
+            isOneToOne: false
+            referencedRelation: "dataset_proveedores_remotos"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "dataset_proveedores_aceptacion_transferencia_id_fkey"
+            columns: ["transferencia_id"]
+            isOneToOne: false
+            referencedRelation: "dataset_transferencias"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       dataset_proveedores_remotos: {
         Row: {
           autorizado: boolean
@@ -1761,11 +1871,15 @@ export type Database = {
           condiciones_retencion: string | null
           creado_en: string
           datos_transferidos: string[] | null
+          destino_base_url: string | null
           id: string
           limite_costo_usd: number
           limite_segundos: number
           nombre: string
           proposito: string | null
+          retencion_dias: number
+          retencion_modo: string | null
+          retencion_vigencia: string | null
         }
         Insert: {
           autorizado?: boolean
@@ -1774,11 +1888,15 @@ export type Database = {
           condiciones_retencion?: string | null
           creado_en?: string
           datos_transferidos?: string[] | null
+          destino_base_url?: string | null
           id?: string
           limite_costo_usd?: number
           limite_segundos?: number
           nombre: string
           proposito?: string | null
+          retencion_dias?: number
+          retencion_modo?: string | null
+          retencion_vigencia?: string | null
         }
         Update: {
           autorizado?: boolean
@@ -1787,11 +1905,15 @@ export type Database = {
           condiciones_retencion?: string | null
           creado_en?: string
           datos_transferidos?: string[] | null
+          destino_base_url?: string | null
           id?: string
           limite_costo_usd?: number
           limite_segundos?: number
           nombre?: string
           proposito?: string | null
+          retencion_dias?: number
+          retencion_modo?: string | null
+          retencion_vigencia?: string | null
         }
         Relationships: []
       }
@@ -1848,37 +1970,64 @@ export type Database = {
       }
       dataset_transferencias: {
         Row: {
+          autorizacion_snapshot: Json | null
+          cerrado_en: string | null
+          contexto: string | null
           costo_usd: number | null
+          datos_transferidos: string[] | null
           eliminacion_verificada: boolean
           eliminado_en: string | null
           id: string
+          modelo: string | null
           muestra_id: string | null
+          prompt: string | null
           proveedor_id: string
+          reservado_en: string | null
           resultado: string
+          revision: string | null
+          servicio: string | null
           transferido_en: string
           version_id: string
           volumen_bytes: number | null
         }
         Insert: {
+          autorizacion_snapshot?: Json | null
+          cerrado_en?: string | null
+          contexto?: string | null
           costo_usd?: number | null
+          datos_transferidos?: string[] | null
           eliminacion_verificada?: boolean
           eliminado_en?: string | null
           id?: string
+          modelo?: string | null
           muestra_id?: string | null
+          prompt?: string | null
           proveedor_id: string
+          reservado_en?: string | null
           resultado: string
+          revision?: string | null
+          servicio?: string | null
           transferido_en?: string
           version_id: string
           volumen_bytes?: number | null
         }
         Update: {
+          autorizacion_snapshot?: Json | null
+          cerrado_en?: string | null
+          contexto?: string | null
           costo_usd?: number | null
+          datos_transferidos?: string[] | null
           eliminacion_verificada?: boolean
           eliminado_en?: string | null
           id?: string
+          modelo?: string | null
           muestra_id?: string | null
+          prompt?: string | null
           proveedor_id?: string
+          reservado_en?: string | null
           resultado?: string
+          revision?: string | null
+          servicio?: string | null
           transferido_en?: string
           version_id?: string
           volumen_bytes?: number | null
@@ -3630,11 +3779,36 @@ export type Database = {
           scopes: string[]
         }[]
       }
+      autorizar_proveedor_ia_generada: {
+        Args: {
+          p_autorizado_por: string
+          p_datos: string[]
+          p_destino_base_url: string
+          p_limite_costo_usd: number
+          p_limite_segundos: number
+          p_nombre: string
+          p_proposito: string
+          p_retencion_dias: number
+          p_retencion_modo: string
+          p_retencion_vigencia: string
+        }
+        Returns: string
+      }
       cambiar_activo_cliente_integracion: {
         Args: { p_activo: boolean; p_cliente_id: string }
         Returns: undefined
       }
       cancelar_analisis: { Args: { p_analisis_id: string }; Returns: undefined }
+      cerrar_transferencia_ia_generada: {
+        Args: {
+          p_costo_usd: number
+          p_eliminacion_verificada: boolean
+          p_id: string
+          p_resultado: string
+          p_volumen_bytes: number
+        }
+        Returns: undefined
+      }
       completar_analisis: {
         Args: { p_analisis_id: string }
         Returns: undefined
@@ -3661,6 +3835,37 @@ export type Database = {
           isOneToOne: true
           isSetofReturn: false
         }
+      }
+      consultar_autorizacion_proveedor_ia_generada: {
+        Args: { p_nombre: string }
+        Returns: {
+          autorizado: boolean
+          datos_transferidos: string[]
+          destino_base_url: string
+          id: string
+          limite_costo_usd: number
+          limite_segundos: number
+          nombre: string
+          retencion_dias: number
+          retencion_modo: string
+          retencion_vigencia: string
+        }[]
+      }
+      consultar_cache_ia_generada: {
+        Args: {
+          p_modelo: string
+          p_prompt: string
+          p_revision: string
+          p_servicio: string
+          p_sha256: string
+        }
+        Returns: {
+          clasificacion: string
+          confianza: number
+          estado: string
+          id: string
+          indicador: number
+        }[]
       }
       contexto_completitud_derivada: {
         Args: { p_disponibles: Json; p_fuentes: Json; p_reales: Json }
@@ -3780,6 +3985,27 @@ export type Database = {
           valor: number
         }[]
       }
+      fijar_cache_ia_generada: {
+        Args: {
+          p_clasificacion: string
+          p_confianza: number
+          p_estado: string
+          p_indicador: number
+          p_modelo: string
+          p_prompt: string
+          p_proveedor_nombre: string
+          p_revision: string
+          p_servicio: string
+          p_sha256: string
+        }
+        Returns: {
+          clasificacion: string
+          confianza: number
+          estado: string
+          id: string
+          indicador: number
+        }[]
+      }
       fijar_phash: {
         Args: { p_evidencia_id: string; p_phash: string }
         Returns: unknown
@@ -3889,6 +4115,22 @@ export type Database = {
         }[]
       }
       ping_actividad: { Args: never; Returns: undefined }
+      preparar_benchmark_ia_generada: {
+        Args: { p_particion: string; p_version: string }
+        Returns: {
+          categoria: Database["public"]["Enums"]["categoria_muestra"]
+          dataset_activo: boolean
+          dataset_estado: string
+          dataset_hash: string
+          dataset_version: string
+          etiquetas_ia_generada: Json
+          muestra_id: string
+          particion: string
+          ruta_storage: string
+          semilla: number
+          sha256: string
+        }[]
+      }
       preparar_benchmark_recaptura: {
         Args: { p_particion: string; p_version: string }
         Returns: {
@@ -3922,6 +4164,18 @@ export type Database = {
           ttl_segundos: number
         }[]
       }
+      registrar_aceptacion_proveedor: {
+        Args: {
+          p_imagen_sha256: string
+          p_modelo: string
+          p_prompt: string
+          p_proveedor_id: string
+          p_revision: string
+          p_servicio: string
+          p_transferencia_id: string
+        }
+        Returns: string
+      }
       registrar_clave_firma: {
         Args: {
           p_clave_publica: string
@@ -3942,6 +4196,10 @@ export type Database = {
         }[]
       }
       registrar_evaluacion_corrida: {
+        Args: { p_corrida: Json }
+        Returns: string
+      }
+      registrar_evaluacion_corrida_ca7: {
         Args: { p_corrida: Json }
         Returns: string
       }
@@ -3981,6 +4239,21 @@ export type Database = {
       reservar_analisis_simulacion: {
         Args: { p_analisis_id: string }
         Returns: undefined
+      }
+      reservar_transferencia_ia_generada: {
+        Args: {
+          p_contexto: string
+          p_costo_estimado: number
+          p_datos: string[]
+          p_modelo: string
+          p_muestra_id: string
+          p_prompt: string
+          p_proveedor_nombre: string
+          p_revision: string
+          p_servicio: string
+          p_version: string
+        }
+        Returns: string
       }
       retirar_evaluacion_corrida: {
         Args: { p_corrida_id: string; p_motivo: string }
@@ -4068,6 +4341,10 @@ export type Database = {
           isOneToOne: false
           isSetofReturn: true
         }
+      }
+      validar_ia_generada_shadow: {
+        Args: { p_corrida: Json }
+        Returns: undefined
       }
       validar_recaptura_shadow: {
         Args: { p_corrida: Json }

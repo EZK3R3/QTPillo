@@ -454,6 +454,18 @@ def ejecutar_benchmark_recaptura(*args: Any, **kwargs: Any) -> ReporteBenchmark:
     return ejecutar(*args, **kwargs)
 
 
+def ejecutar_benchmark_ia_generada(*args: Any, **kwargs: Any) -> ReporteBenchmark:
+    """Punto de entrada estable para el benchmark gobernado de IA generada.
+
+    Los candidatos remotos se ejecutan con callables reales que poseen el
+    gobierno (autorización, reserva, caché y limpieza); el motor no asume
+    autorización desde Storage.
+    """
+    from .benchmark_ia_generada import ejecutar_benchmark_ia_generada as ejecutar
+
+    return ejecutar(*args, **kwargs)
+
+
 __all__ = [
     "TIPOS_VARIANTE",
     "TIPOS_ARTEFACTO",
@@ -464,4 +476,5 @@ __all__ = [
     "limpiar_copias_temporales",
     "verificar_corpus_accesible",
     "ejecutar_benchmark_recaptura",
+    "ejecutar_benchmark_ia_generada",
 ]

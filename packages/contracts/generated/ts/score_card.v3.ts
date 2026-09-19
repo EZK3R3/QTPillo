@@ -46,6 +46,11 @@ export type Senal = {
    */
   evidencia_salida_id: null | string;
   detalle?: {
+    evidencia_similar_id?: string;
+    reporte_similar_id?: string;
+    hamming?: number;
+    umbral?: number;
+    similitud?: number;
     estado_detector?: "evaluada" | "no_evaluable" | "desactivada" | "abstencion" | "fallida";
     causa?: string | null;
     modo?: "shadow" | "desactivado";
@@ -59,6 +64,43 @@ export type Senal = {
     categorias?: ("moire" | "cuadricula_pixeles" | "bandas_refresco" | "reflejos")[];
     duracion_ms?: number;
     vistas_validas?: number;
+    /**
+     * @maxItems 5
+     */
+    candidatos?: {
+      evidencia_similar_id: string;
+      reporte_similar_id: string;
+      similitud: number;
+    }[];
+    modelo?: string;
+    elevacion_solar_deg?: number;
+    azimut_deg?: number;
+    esperado?: string;
+    observado?: string;
+    lat_exif?: number;
+    lon_exif?: number;
+    distancia_m?: number;
+    peak_strength?: number;
+    periodicidad?: number;
+    banding?: number;
+    glare?: number;
+    /**
+     * @maxItems 5
+     */
+    features_top5?: unknown[][];
+    score_global?: number;
+    confiabilidad?: number;
+    mapa_evidencia_id?: string;
+    area_sospechosa_pct?: number;
+    presente?: boolean;
+    valida?: boolean;
+    emisor?: string;
+    claim_generator?: string;
+    fuente?: string;
+    nota?: string;
+    confianza?: number;
+    distancia_estacion_km?: number;
+    no_evaluable?: boolean;
   };
 };
 export type ClaveSenal = string;

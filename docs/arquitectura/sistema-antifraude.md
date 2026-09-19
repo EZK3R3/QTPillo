@@ -1332,3 +1332,51 @@ Todos quedan registrados en `public.modelos_ia` con su clave, versión, licencia
 | Coste total US$ 0-15 | **[Inferencia]** |
 | Rotación de dígitos de pico y placa Medellín 2026-II | **[No verificado]** — la sembrada es la de 2026-**I**, usada como marcador |
 | Que la etapa forense condicional se dispare en el 15-25 % de los reportes | **[Inferencia]** — depende del dataset real |
+
+## 17. Productor remoto de IA generada en shadow (CA8)
+
+El indicador de imagen generada por IA (`ia_generada_prob`) se produce por
+evidencia con un único servicio remoto autorizado, `innti-dev`, sobre un prompt
+fijo `ia-generada.v1`. La señal se persiste como **indicador continuo no
+calibrado**: nunca se etiqueta como probabilidad productiva y un valor bajo no
+declara autenticidad. La explicación válida es «indicios compatibles con imagen
+generada por IA».
+
+- **Gobierno previo a red**: `imagen_original` solo se transfiere si la
+  autorización activa declara propósito, destino HTTPS exacto, retención
+  verificable, costo máximo y tiempo máximo, y si existe una aceptación de smoke
+  vigente para la combinación servicio/modelo/revisión/prompt. Sin cualquiera de
+  esos datos no se construye ni se envía el request. El propio smoke es la
+  evidencia que crea la aceptación (reserva con `contexto='smoke'`, exenta del
+  guard de aceptación); `corrida` y `benchmark` sí la exigen, y la aceptación
+  queda vinculada a la transferencia auditada del smoke.
+- **Shadow estricto**: `puntaje`, `peso_nominal`, `peso`, `contribucion`,
+  `penalizacion`, veto y umbral aplicado permanecen nulos/cero. Un timeout o un
+  fallo remoto no invalida las señales independientes de la corrida.
+- **Caché reproducible**: por `sha256` del original + servicio + modelo +
+  revisión + prompt. Solo se cachean `evaluada` o abstención válida; un hit evita
+  transferencia y devuelve el resultado canónico.
+- **Sin promoción**: el benchmark gobernado compara únicamente `innti-dev` con
+  `deepseek-v4-flash-vision-exp`, reporta TP/TN/FP/FN por `clasificacion`
+  devuelta (sin umbral local), abstenciones, cobertura, latencias, costo y
+  variantes, y no emite ganador, recomendación ni activación. `kimi-k3` y
+  `minimax-m3` quedan solo como documentación de respaldo.
+- **Oficialidad**: exige dataset activo/listo/hash coincidente, partición `test`,
+  origen real, smoke vigente, autorización vigente de ambos candidatos, una
+  salida o abstención válida por muestra y el cierre de todas las
+  transferencias; el CLI deriva esos flags del estado persistido (no de
+  supuestos) y cualquier faltante marca `no_oficial` sin impedir el reporte
+  del principal.
+- **Migraciones forward-only**: 66 (datos y RPCs de gobierno), 67 (perfil v8
+  append-only) y 68 (contratos y envoltura del escritor de corridas). Los
+  snapshots 09/26/62–65 permanecen intactos.
+- **Versión de la transferencia**: el runtime resuelve `DATASET_VERSION_INICIAL`
+  (`ConfiguracionWorker.dataset_version_inicial`) como `version_id` de la
+  reserva. Sin esa variable el adapter no reserva y la señal queda no evaluable
+  (fail-closed): no se inventa una versión. Resolver la versión por RPC
+  (`dataset_version_activa()`) queda documentado como evolución futura, para
+  tomar la versión activa sin depender de una variable de entorno.
+- **Revisión por candidato**: cada candidato emite su revisión compuesta exacta
+  (`innti-dev+prompt:ia-generada.v1`, `deepseek-v4-flash-vision-exp+prompt:ia-generada.v1`);
+  la aceptación de smoke se registra y se consulta con esa misma revisión, y la
+  caché reproducible la incluye en su clave.

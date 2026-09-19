@@ -185,6 +185,19 @@
             "oficialidad": { "enum": ["oficial", "no_oficial"] },
             "causas_no_oficialidad": { "type": "array", "items": { "type": "string", "maxLength": 120 } }
           }
+        },
+        "ia_generada_shadow": {
+          "type": "object", "additionalProperties": false,
+          "required": ["servicio", "revision", "modo", "origen_dato", "resultados", "variantes", "oficialidad", "causas_no_oficialidad"],
+          "properties": {
+            "servicio": { "type": "string", "minLength": 1, "maxLength": 120 },
+            "revision": { "type": "string", "minLength": 1, "maxLength": 120 },
+            "modo": { "const": "shadow" }, "origen_dato": { "enum": ["real", "simulado"] },
+            "resultados": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/resultado_candidato_ia" } },
+            "variantes": { "type": "array", "items": { "$ref": "#/$defs/segmento_recaptura" } },
+            "oficialidad": { "enum": ["oficial", "no_oficial"] },
+            "causas_no_oficialidad": { "type": "array", "items": { "type": "string", "maxLength": 120 } }
+          }
         }
       }
     },
@@ -214,6 +227,35 @@
       "properties": {
         "eje": { "type": "string", "minLength": 1, "maxLength": 40 }, "valor": { "type": "string", "minLength": 1, "maxLength": 80 },
         "muestras": { "$ref": "#/$defs/conteo" }, "evaluadas": { "$ref": "#/$defs/conteo" }, "cobertura": { "$ref": "#/$defs/tasa" }
+      }
+    },
+    "resultado_candidato_ia": {
+      "type": "object", "additionalProperties": false,
+      "required": ["candidato", "tipo", "tp", "tn", "fp", "fn", "abstenciones", "no_evaluables", "fallos", "cobertura", "latencias_ms", "costo_usd", "volumen_bytes", "por_categoria"],
+      "properties": {
+        "candidato": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "tipo": { "enum": ["local", "remoto"] },
+        "tp": { "$ref": "#/$defs/conteo" }, "tn": { "$ref": "#/$defs/conteo" },
+        "fp": { "$ref": "#/$defs/conteo" }, "fn": { "$ref": "#/$defs/conteo" },
+        "abstenciones": { "$ref": "#/$defs/conteo" }, "no_evaluables": { "$ref": "#/$defs/conteo" },
+        "fallos": { "$ref": "#/$defs/conteo" },
+        "cobertura": { "$ref": "#/$defs/tasa" },
+        "latencias_ms": { "type": "object", "additionalProperties": { "type": "number", "minimum": 0 } },
+        "costo_usd": { "type": "number", "minimum": 0 },
+        "volumen_bytes": { "$ref": "#/$defs/conteo" },
+        "por_categoria": { "type": "array", "items": { "$ref": "#/$defs/categoria_ia" } }
+      }
+    },
+    "categoria_ia": {
+      "type": "object", "additionalProperties": false,
+      "required": ["categoria", "muestras", "evaluadas", "tp", "tn", "fp", "fn", "abstenciones", "no_evaluables", "fallos"],
+      "properties": {
+        "categoria": { "enum": ["autentica", "recaptura", "editada", "ia_generada", "duplicada", "adversarial"] },
+        "muestras": { "$ref": "#/$defs/conteo" }, "evaluadas": { "$ref": "#/$defs/conteo" },
+        "tp": { "$ref": "#/$defs/conteo" }, "tn": { "$ref": "#/$defs/conteo" },
+        "fp": { "$ref": "#/$defs/conteo" }, "fn": { "$ref": "#/$defs/conteo" },
+        "abstenciones": { "$ref": "#/$defs/conteo" }, "no_evaluables": { "$ref": "#/$defs/conteo" },
+        "fallos": { "$ref": "#/$defs/conteo" }
       }
     }
   }

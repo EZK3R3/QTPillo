@@ -261,3 +261,41 @@ def test_fallo_rpc_estructurado_reintenta_y_no_fabrica_false():
 
     assert decision.accion == "reintentar_analisis"
     assert llamadas == ["reintentar"]
+
+
+def test_composicion_propaga_proveedores_ia_al_productor_remoto():
+    """CA8: la composición entrega gobierno y clave al productor remoto."""
+    from types import SimpleNamespace
+
+    from qtpillo_pixelguard.contratos import ProductorDeclaracion
+    from qtpillo_worker.adaptadores.inferencia.ia_generada import GobiernoIA
+
+    declaracion = ProductorDeclaracion(
+        productor_id="ia_generada_remota_shadow",
+        modelo_id="22222222-2222-4222-8222-222222222222",
+        modelo_clave="innti-dev",
+        senales_esperadas=("ia_generada_prob",),
+        timeout_ms=30000,
+        insumos=("original",),
+    )
+    perfil = SimpleNamespace(
+        recaptura=None,
+        ia_generada={
+            "modo": "shadow", "servicio": "innti-dev",
+            "revision_autorizada": "innti-dev+prompt:ia-generada.v1",
+            "prompt_version": "ia-generada.v1",
+            "timeout_ms_por_evidencia": 10000, "timeout_ms_corrida": 30000,
+        },
+        productores_por_etapa={"ia_generada": (declaracion,)},
+    )
+    configuracion = SimpleNamespace(dinov2_modelo_dir=None)
+    gobierno = GobiernoIA(autorizacion=lambda: None)
+    productores = construir_productores_configurados(
+        perfil,
+        registro={},
+        configuracion_worker=configuracion,
+        proveedores_ia={"gobierno": gobierno, "api_key": "clave"},
+    )
+    ejecutor = productores["ia_generada"][0]
+    assert ejecutor.declaracion.senales_esperadas == ("ia_generada_prob",)
+    assert "clave" not in repr(ejecutor.callable)

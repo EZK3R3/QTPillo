@@ -86,6 +86,17 @@ export type PipelineV1 = {
     timeout_ms_corrida: 1500;
     licencia_aprobada: true;
   };
+  /**
+   * Productor remoto gobernado de indicios de imagen generada por IA. Solo shadow o desactivado: este contrato no habilita efecto productivo ni seleccion de reemplazo.
+   */
+  ia_generada?: {
+    modo: "shadow" | "desactivado";
+    servicio: "innti-dev";
+    revision_autorizada: "innti-dev+prompt:ia-generada.v1";
+    prompt_version: "ia-generada.v1";
+    timeout_ms_por_evidencia: 10000;
+    timeout_ms_corrida: 30000;
+  };
 };
 /**
  * @minItems 1

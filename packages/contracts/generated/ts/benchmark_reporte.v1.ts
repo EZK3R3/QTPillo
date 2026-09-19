@@ -85,6 +85,22 @@ export interface BenchmarkReporteV1 {
     oficialidad: "oficial" | "no_oficial";
     causas_no_oficialidad: string[];
   };
+  /**
+   * Benchmark gobernado del indicador continuo no calibrado de imagen generada por IA. Describe candidatos, categorias y variantes; nunca declara ganador, umbral ni activacion.
+   */
+  ia_generada_shadow?: {
+    servicio: string;
+    revision: string;
+    modo: "shadow";
+    origen_dato: "real" | "simulado";
+    /**
+     * @minItems 1
+     */
+    resultados: ResultadoCandidatoIa[];
+    variantes: SegmentoIa[];
+    oficialidad: "oficial" | "no_oficial";
+    causas_no_oficialidad: string[];
+  };
 }
 export interface CorteRecaptura {
   corte: number;
@@ -98,6 +114,43 @@ export interface CorteRecaptura {
   cobertura: number;
 }
 export interface SegmentoRecaptura {
+  eje: string;
+  valor: string;
+  muestras: number;
+  evaluadas: number;
+  cobertura: number;
+}
+export interface ResultadoCandidatoIa {
+  candidato: string;
+  tipo: "local" | "remoto";
+  tp: number;
+  tn: number;
+  fp: number;
+  fn: number;
+  abstenciones: number;
+  no_evaluables: number;
+  fallos: number;
+  cobertura: number;
+  latencias_ms: {
+    [k: string]: number | undefined;
+  };
+  costo_usd: number;
+  volumen_bytes: number;
+  por_categoria: CategoriaIa[];
+}
+export interface CategoriaIa {
+  categoria: "autentica" | "recaptura" | "editada" | "ia_generada" | "duplicada" | "adversarial";
+  muestras: number;
+  evaluadas: number;
+  tp: number;
+  tn: number;
+  fp: number;
+  fn: number;
+  abstenciones: number;
+  no_evaluables: number;
+  fallos: number;
+}
+export interface SegmentoIa {
   eje: string;
   valor: string;
   muestras: number;

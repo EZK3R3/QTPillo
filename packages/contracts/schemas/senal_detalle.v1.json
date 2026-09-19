@@ -146,6 +146,22 @@
     "no_evaluable": {
       "type": "boolean",
       "description": "La senal se intento y no se pudo determinar. Distinto de no haberla intentado, que se registra en scores.senales_omitidas."
+    },
+    "servicio": {
+      "type": "string",
+      "maxLength": 80,
+      "description": "Identidad externa exacta del servicio remoto que produjo la senal (p. ej. innti-dev). No incluye URL, credenciales ni ruta."
+    },
+    "prompt_version": {
+      "type": "string",
+      "maxLength": 80,
+      "description": "Version del prompt fijo con el que se obtuvo la medicion. Cambiarla exige nueva revision del productor."
+    },
+    "categorias_ia": {
+      "type": "array",
+      "maxItems": 8,
+      "items": { "type": "string", "maxLength": 80 },
+      "description": "Categorias generales devueltas por el servicio remoto. No contiene texto libre del modelo."
     }
   }
 }

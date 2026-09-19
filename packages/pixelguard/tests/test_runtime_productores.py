@@ -299,6 +299,9 @@ class TestMaterializacionSenales(unittest.TestCase):
                 observados.append(timeout)
                 raise concurrent.futures.TimeoutError()
 
+            def cancel(self):
+                return True
+
         class Executor:
             def __enter__(self):
                 return self
@@ -308,6 +311,9 @@ class TestMaterializacionSenales(unittest.TestCase):
 
             def submit(self, _callable, _contextos):
                 return Future()
+
+            def shutdown(self, *_args, **_kwargs):
+                return None
 
         prod = ProductorEjecutor(
             declaracion=ProductorDeclaracion(
@@ -931,3 +937,59 @@ class TestDeterminismoYProvenancia(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_ia_generada_prob_shadow_conserva_valor_y_no_aporta_score():
+    """CA8: el indicador remoto se persiste crudo pero pesa cero en el score."""
+    from types import SimpleNamespace
+
+    from qtpillo_pixelguard.score import calcular_evidencia
+
+    perfil = SimpleNamespace(
+        umbrales={
+            "hash_coincide": {
+                "familia": "hash_cliente", "politica": "bloqueante",
+                "normalizacion": "escalon",
+                "params": {"p_verdadero": 100, "p_falso": 0, "p_nulo": 50},
+                "veto": None,
+            },
+            "ia_generada_prob": {
+                "familia": "ia_generada", "politica": "degradante",
+                "normalizacion": "rampa", "params": {"v_bueno": 0.0, "v_malo": 1.0},
+                "veto": None,
+            },
+        },
+        minimo_senales=1,
+        familias_obligatorias=(),
+        umbral_bajo=40,
+        umbral_alto=70,
+        confianza_minima_veto=0.9,
+        peso_nominal=lambda clave, familia: 1.0 if clave == "hash_coincide" else 0.0,
+    )
+    base = [{
+        "clave": "hash_coincide", "familia": "hash_cliente", "estado": "evaluada",
+        "motivo_omision": None, "valor_bool": True, "valor": None,
+        "confianza": 1.0, "detalle": {}, "explicacion": "hash valido",
+    }]
+    medicion = {
+        "clave": "ia_generada_prob", "familia": "ia_generada", "estado": "shadow",
+        "motivo_omision": None, "valor": 0.87, "valor_bool": None,
+        "confianza": 0.6, "modelo_id": "22222222-2222-4222-8222-222222222222",
+        "detalle": {
+            "estado_detector": "evaluada", "servicio": "innti-dev",
+            "prompt_version": "ia-generada.v1", "categorias_ia": ["ia_generada"],
+        },
+        "explicacion": "indicios compatibles con imagen generada por IA",
+    }
+    con_shadow = calcular_evidencia(
+        "22222222-2222-4222-8222-222222222222", base + [medicion], perfil
+    )
+    sin_shadow = calcular_evidencia(
+        "22222222-2222-4222-8222-222222222222", base, perfil
+    )
+    assert con_shadow["score"] == sin_shadow["score"]
+    shadow = next(s for s in con_shadow["senales"] if s["clave"] == "ia_generada_prob")
+    assert shadow["valor"] == 0.87
+    assert shadow["confianza"] == 0.6
+    assert shadow["peso"] == shadow["contribucion"] == shadow["penalizacion"] == 0.0
+    assert shadow["detalle"]["servicio"] == "innti-dev"

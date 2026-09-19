@@ -44,6 +44,14 @@ class TestConfig(unittest.TestCase):
             entrypoint.validar_snapshot = original
         self.assertEqual(observado, ["/srv/dinov2"])
 
+    def test_config_expone_version_dataset(self):
+        cfg = cargar_configuracion(dict(self.env, DATASET_VERSION_INICIAL="ds-2026-09-v1"))
+        self.assertEqual(cfg.dataset_version_inicial, "ds-2026-09-v1")
+
+    def test_config_sin_version_dataset_queda_vacia(self):
+        # Fail-closed: sin DATASET_VERSION_INICIAL no se inventa una versión.
+        self.assertEqual(cargar_configuracion(self.env).dataset_version_inicial, "")
+
 
 class _Cursor:
     description = [("analisis_id",), ("intento",)]
@@ -70,3 +78,167 @@ class TestPostgres(unittest.TestCase):
         sql, params = connection.cursor_obj.executed
         self.assertIn("%s", sql)
         self.assertEqual(params, ("worker",))
+
+
+class TestProductorIAGeneradaConfigurado(unittest.TestCase):
+    """CA8: la fábrica resuelve el productor remoto sin abrir red por omisión."""
+
+    def _perfil(self, modo: str):
+        from types import SimpleNamespace
+        from qtpillo_pixelguard.contratos import ProductorDeclaracion
+
+        declaracion = ProductorDeclaracion(
+            productor_id="ia_generada_remota_shadow",
+            modelo_id="22222222-2222-4222-8222-222222222222",
+            modelo_clave="innti-dev",
+            senales_esperadas=("ia_generada_prob",),
+            timeout_ms=30000,
+            insumos=("original",),
+        )
+        return SimpleNamespace(
+            recaptura=None,
+            ia_generada={
+                "modo": modo, "servicio": "innti-dev",
+                "revision_autorizada": "innti-dev+prompt:ia-generada.v1",
+                "prompt_version": "ia-generada.v1",
+                "timeout_ms_por_evidencia": 10000, "timeout_ms_corrida": 30000,
+            },
+            productores_por_etapa={"ia_generada": (declaracion,)},
+        )
+
+    def test_sin_gobierno_inyectado_queda_desactivado(self):
+        from qtpillo_worker.adaptadores.inferencia.productores import (
+            construir_productores_por_etapa,
+        )
+
+        ejecutores = construir_productores_por_etapa(self._perfil("shadow"))
+        callable_ = ejecutores["ia_generada"][0].callable
+        salida = callable_({"e1": {"original": b"PNG"}})
+        medicion = salida["mediciones_por_evidencia"]["e1"][0]
+        self.assertEqual(medicion["estado"], "omitida")
+
+    def test_con_gobierno_emite_senal_shadow(self):
+        from io import BytesIO
+
+        from PIL import Image
+
+        from qtpillo_worker.adaptadores.inferencia.productores import (
+            construir_productores_por_etapa,
+        )
+        from qtpillo_worker.adaptadores.inferencia.ia_generada import GobiernoIA
+
+        buffer = BytesIO()
+        Image.new("RGB", (8, 8), (1, 2, 3)).save(buffer, format="PNG")
+        gobierno = GobiernoIA(
+            autorizacion=lambda: {
+                "autorizado": True, "destino_base_url": "https://api.innti.dev",
+                "retencion_modo": "zdr_contrato", "retencion_dias": 0,
+                "retencion_vigencia": "2026-12-31"},
+            aceptacion=lambda *_a: True,
+            reservar=lambda **_k: "tx-1",
+            cerrar=lambda *_a: None,
+            consultar_cache=lambda *_a: None,
+            fijar_cache=lambda *_a: None,
+        )
+        ejecutores = construir_productores_por_etapa(
+            self._perfil("shadow"),
+            proveedores_ia={"gobierno": gobierno, "api_key": "k"},
+        )
+        callable_ = ejecutores["ia_generada"][0].callable
+        self.assertIsNotNone(callable_)
+
+    def test_modo_desactivado_publica_omitida(self):
+        from qtpillo_worker.adaptadores.inferencia.productores import (
+            construir_productores_por_etapa,
+        )
+
+        ejecutores = construir_productores_por_etapa(self._perfil("desactivado"))
+        salida = ejecutores["ia_generada"][0].callable({"e1": {}})
+        self.assertEqual(
+            salida["mediciones_por_evidencia"]["e1"][0]["estado"], "omitida")
+
+    def test_runtime_wiring_resuelve_adaptador_remoto(self):
+        """El entrypoint productivo pasa `proveedores_ia`: no queda desactivado."""
+        from qtpillo_worker.config import ConfiguracionProveedoresRemotos
+        from qtpillo_worker.composicion import construir_productores_configurados
+        from qtpillo_worker.__main__ import construir_proveedores_ia
+        from qtpillo_worker.adaptadores.inferencia.ia_generada import IAGeneradaRemota
+
+        class _PostgresFalso:
+            pass
+
+        config = type("Config", (), {"dinov2_modelo_dir": None})()
+        proveedores = construir_proveedores_ia(
+            _PostgresFalso(), config,
+            configuracion_remota=ConfiguracionProveedoresRemotos(innti_dev_api_key="k"),
+        )
+        ejecutores = construir_productores_configurados(
+            self._perfil("shadow"), registro=None, configuracion_worker=config,
+            proveedores_ia=proveedores,
+        )
+        self.assertIsInstance(
+            ejecutores["ia_generada"][0].callable, IAGeneradaRemota)
+
+    def test_runtime_wiring_sin_api_key_sigue_fail_closed(self):
+        from qtpillo_worker.config import ConfiguracionProveedoresRemotos
+        from qtpillo_worker.composicion import construir_productores_configurados
+        from qtpillo_worker.__main__ import construir_proveedores_ia
+        from qtpillo_worker.adaptadores.inferencia.ia_generada import IAGeneradaRemota
+
+        class _PostgresFalso:
+            pass
+
+        config = type("Config", (), {"dinov2_modelo_dir": None})()
+        proveedores = construir_proveedores_ia(
+            _PostgresFalso(), config,
+            configuracion_remota=ConfiguracionProveedoresRemotos(innti_dev_api_key=""),
+        )
+        ejecutores = construir_productores_configurados(
+            self._perfil("shadow"), registro=None, configuracion_worker=config,
+            proveedores_ia=proveedores,
+        )
+        # El adapter existe (no la función desactivada), pero sin clave el
+        # productor no está configurado y no abre red.
+        adaptador = ejecutores["ia_generada"][0].callable
+        self.assertIsInstance(adaptador, IAGeneradaRemota)
+        self.assertFalse(adaptador.configurado)
+
+    def test_runtime_wiring_resuelve_version_dataset(self):
+        """`DATASET_VERSION_INICIAL` llega al adapter como `version_dataset`."""
+        from qtpillo_worker.config import ConfiguracionProveedoresRemotos
+        from qtpillo_worker.composicion import construir_productores_configurados
+        from qtpillo_worker.__main__ import construir_proveedores_ia
+
+        class _PostgresFalso:
+            pass
+
+        config = type("Config", (), {
+            "dinov2_modelo_dir": None,
+            "dataset_version_inicial": "ds-2026-09-v1",
+        })()
+        proveedores = construir_proveedores_ia(
+            _PostgresFalso(), config,
+            configuracion_remota=ConfiguracionProveedoresRemotos(innti_dev_api_key="k"),
+        )
+        self.assertEqual(proveedores["version_dataset"], "ds-2026-09-v1")
+        ejecutores = construir_productores_configurados(
+            self._perfil("shadow"), registro=None, configuracion_worker=config,
+            proveedores_ia=proveedores,
+        )
+        self.assertEqual(
+            ejecutores["ia_generada"][0].callable.version_dataset, "ds-2026-09-v1")
+
+    def test_runtime_wiring_sin_version_dataset_es_fail_closed(self):
+        from qtpillo_worker.config import ConfiguracionProveedoresRemotos
+        from qtpillo_worker.__main__ import construir_proveedores_ia
+
+        class _PostgresFalso:
+            pass
+
+        # Sin el atributo (o vacío) la reserva no puede armar su `version_id`.
+        config = type("Config", (), {"dinov2_modelo_dir": None})()
+        proveedores = construir_proveedores_ia(
+            _PostgresFalso(), config,
+            configuracion_remota=ConfiguracionProveedoresRemotos(innti_dev_api_key="k"),
+        )
+        self.assertIsNone(proveedores["version_dataset"])

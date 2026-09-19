@@ -75,4 +75,18 @@ export interface SenalDetalleV1 {
    * La senal se intento y no se pudo determinar. Distinto de no haberla intentado, que se registra en scores.senales_omitidas.
    */
   no_evaluable?: boolean;
+  /**
+   * Identidad externa exacta del servicio remoto que produjo la senal (p. ej. innti-dev). No incluye URL, credenciales ni ruta.
+   */
+  servicio?: string;
+  /**
+   * Version del prompt fijo con el que se obtuvo la medicion. Cambiarla exige nueva revision del productor.
+   */
+  prompt_version?: string;
+  /**
+   * Categorias generales devueltas por el servicio remoto. No contiene texto libre del modelo.
+   *
+   * @maxItems 8
+   */
+  categorias_ia?: string[];
 }

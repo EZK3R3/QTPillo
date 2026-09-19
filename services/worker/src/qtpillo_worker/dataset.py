@@ -187,8 +187,22 @@ def _payload_desde_fila(fila: dict[str, Any]) -> dict[str, Any]:
         "sha256": fila.get("sha256"),
         "notas": fila.get("notas"),
         "etiquetas_recaptura": fila.get("etiquetas_recaptura"),
+        "variantes": _variantes_desde(fila.get("variantes")),
     }
     return out
+
+
+def _variantes_desde(valor: Any) -> list[str]:
+    """Normaliza el campo `variantes` del manifiesto a una lista cerrada."""
+    if valor is None or valor == "":
+        return []
+    if isinstance(valor, str):
+        crudos = [parte.strip() for parte in valor.replace("|", ",").split(",")]
+    elif isinstance(valor, (list, tuple, set)):
+        crudos = [str(parte).strip() for parte in valor]
+    else:
+        raise MuestraInvalida("manifesto: variantes debe ser lista o texto separado por comas")
+    return [crudo for crudo in crudos if crudo]
 
 
 # Mapeo entre el texto libre del CSV (formato README) y la categoría canónica
@@ -382,6 +396,11 @@ class IncorporadorMuestras:
             "etiquetas_recaptura": (
                 declaracion.etiquetas_recaptura.model_dump(exclude_none=True)
                 if declaracion.etiquetas_recaptura is not None
+                else None
+            ),
+            "etiquetas_ia_generada": (
+                {"variantes": list(declaracion.variantes)}
+                if declaracion.variantes
                 else None
             ),
         }

@@ -34,6 +34,7 @@ select has_table('public', t, 'tabla public.' || t || ' existe')
     'clientes_integracion','neurocnt_ejecuciones','extracciones_visuales','extraccion_evidencias','hechos_catalogo','hechos_visuales','hechos_evidencias','fuentes_normativas','consultas_normativas','consulta_resultados','evaluaciones_normativas','evaluacion_hechos','evaluacion_consultas','clasificacion_hechos','clasificacion_soportes_normativos',
     'dataset_versiones','dataset_distribucion','dataset_proveedores_remotos',
     'dataset_transferencias','dataset_retiros',
+    'dataset_proveedores_aceptacion','cache_ia_generada',
     'evaluaciones_corridas','evaluacion_resultados']) as t;
 
 select has_table('antifraude', t, 'tabla antifraude.' || t || ' existe')
@@ -42,8 +43,8 @@ select has_table('antifraude', t, 'tabla antifraude.' || t || ' existe')
     'calibracion_senales','senales_antifraude','scores_evidencia','scores',
     'evidencia_embeddings']) as t;
 
-select is((select count(*)::int from pg_tables where schemaname = 'public'), 47,
-  'public tiene exactamente 47 tablas');
+select is((select count(*)::int from pg_tables where schemaname = 'public'), 49,
+  'public tiene exactamente 49 tablas');
 select is((select count(*)::int from pg_tables where schemaname = 'antifraude'), 9,
   'antifraude tiene exactamente 9 tablas');
 
@@ -82,8 +83,8 @@ select is(array_length(enum_range(null::public.accion_custodia), 1), 23,
   'accion_custodia: los 23 hechos encadenables');
 select is(enum_range(null::public.politica_senal)::text[], array['bloqueante','degradante','informativa'],
   'politica_senal: bloqueante, degradante, informativa');
-select is(enum_range(null::public.estado_senal)::text[], array['evaluada','omitida','fallida'],
-  'estado_senal: evaluada, omitida, fallida');
+select is(enum_range(null::public.estado_senal)::text[], array['evaluada','omitida','fallida','shadow'],
+  'estado_senal: evaluada, omitida, fallida, shadow');
 select is(enum_range(null::public.estado_perfil)::text[], array['borrador','vigente','retirado'],
   'estado_perfil: borrador, vigente, retirado');
 select is(enum_range(null::public.origen_dato)::text[], array['real','simulado'],
@@ -226,8 +227,8 @@ select has_function('antifraude', f, 'funcion antifraude.' || f || ' existe')
 select hasnt_function('public', 'encolar_reporte', 'no queda ninguna funcion de encolado externo');
 select is(
   (select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname in ('public','antifraude')), 130,
-  'hay exactamente 130 funciones entre public y antifraude');
+    where n.nspname in ('public','antifraude')), 159,
+  'hay exactamente 159 funciones entre public y antifraude');
 
 -- E14 · lote 45: decisiones append-only con la unica excepcion de la retencion del motivo.
 select has_function('public', f, 'funcion public.' || f || ' existe')

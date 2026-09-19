@@ -32,6 +32,9 @@ DATOS_TRANSFERIBLES: tuple[str, ...] = (
     "metadatos_saneados",
     "resultados_agregados",
     "embedding",
+    # CA8: el original solo se transfiere con destino HTTPS exacto, retención
+    # verificable, costo máximo y tiempo máximo en la autorización.
+    "imagen_original",
 )
 
 ProveedorCallback = Callable[[dict[str, Any]], str]
@@ -62,6 +65,10 @@ def autorizar_proveedor(
     *,
     limite_costo_max: float = 100.0,
     limite_segundos_max: int = 3600,
+    destino_base_url: Optional[str] = None,
+    retencion_modo: Optional[str] = None,
+    retencion_dias: Optional[int] = None,
+    retencion_vigencia: Optional[str] = None,
     persistir: Optional[ProveedorCallback] = None,
 ) -> AutorizacionProveedor:
     """Crea una AutorizacionProveedor válida y (opcionalmente) la persiste.
@@ -85,6 +92,19 @@ def autorizar_proveedor(
     if limite_segundos < 1 or limite_segundos > limite_segundos_max:
         raise TransferenciaNoAutorizada(
             "autorizacion: limite_segundos fuera de rango")
+    if "imagen_original" in datos_transferidos:
+        if not destino_base_url or not destino_base_url.startswith("https://"):
+            raise TransferenciaNoAutorizada(
+                "autorizacion: imagen_original exige destino HTTPS exacto")
+        if retencion_modo not in ("api", "zdr_contrato") or retencion_dias is None:
+            raise TransferenciaNoAutorizada(
+                "autorizacion: imagen_original exige retención verificable")
+        if retencion_modo == "zdr_contrato" and int(retencion_dias) != 0:
+            raise TransferenciaNoAutorizada(
+                "autorizacion: zdr_contrato exige retención cero")
+        if not retencion_vigencia:
+            raise TransferenciaNoAutorizada(
+                "autorizacion: imagen_original exige vigencia de retención")
 
     zap = AutorizacionProveedor(
         version=1,
@@ -95,6 +115,10 @@ def autorizar_proveedor(
         condiciones_retencion=condiciones_retencion,
         limite_costo_usd=float(limite_costo_usd),
         limite_segundos=int(limite_segundos),
+        destino_base_url=destino_base_url,
+        retencion_modo=retencion_modo,  # type: ignore[arg-type]
+        retencion_dias=retencion_dias,
+        retencion_vigencia=retencion_vigencia,
     )
     if persistir is not None:
         zap_dict = zap.model_dump()
@@ -152,6 +176,12 @@ def verificar_autorizacion(
             "condiciones_retencion": fila.get("condiciones_retencion"),
             "limite_costo_usd": float(fila.get("limite_costo_usd", 0.0)),
             "limite_segundos": int(fila.get("limite_segundos", 300)),
+            "destino_base_url": fila.get("destino_base_url"),
+            "retencion_modo": fila.get("retencion_modo"),
+            "retencion_dias": (
+                int(fila["retencion_dias"]) if fila.get("retencion_dias") is not None else None
+            ),
+            "retencion_vigencia": fila.get("retencion_vigencia"),
         }
         return AutorizacionProveedor(**fila_limpia)
     except Exception:  # noqa: BLE001

@@ -1,0 +1,287 @@
+"""Pruebas del productor remoto gobernado de IA generada en shadow (CA8).
+
+No hay red real: httpx.MockTransport + callbacks de gobierno en memoria. Los
+casos cubren gobierno previo a red, request único, caché reproducible, estados
+seguros y ausencia de secretos en resultados.
+"""
+
+from __future__ import annotations
+
+import json
+
+import httpx
+import pytest
+
+from qtpillo_worker.adaptadores.inferencia.ia_generada import (
+    GobiernoIA,
+    IAGeneradaError,
+    IAGeneradaRemota,
+    REVISION_IA_GENERADA,
+    SENAL_IA_GENERADA,
+)
+
+def _png() -> bytes:
+    from io import BytesIO
+
+    from PIL import Image
+
+    buffer = BytesIO()
+    Image.new("RGB", (8, 8), (10, 20, 30)).save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+PNG = _png()
+EVID = "22222222-2222-4222-8222-222222222222"
+
+
+def _respuesta(estado="evaluada", clasificacion="ia_generada", indicador=0.8, confianza=0.7):
+    salida = {"estado": estado, "clasificacion": clasificacion,
+              "indicador": indicador, "confianza": confianza}
+    if estado == "abstencion":
+        salida = {"estado": "abstencion", "clasificacion": None, "indicador": None, "confianza": None}
+    return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(salida)}}]})
+
+
+class _Gobierno:
+    def __init__(self, *, autorizado=True, aceptado=True, cache=None, reserva_error=False):
+        self.autorizado = autorizado
+        self.aceptado = aceptado
+        self.cache = cache or {}
+        self.reserva_error = reserva_error
+        self.reservas = 0
+        self.cierres = []
+        self.cache_fijada = []
+        self.aceptaciones = 0
+
+    def gobierno(self) -> GobiernoIA:
+        return GobiernoIA(
+            autorizacion=lambda: {
+                "autorizado": self.autorizado,
+                "destino_base_url": "https://api.innti.dev",
+                "retencion_modo": "zdr_contrato",
+                "retencion_dias": 0,
+                "retencion_vigencia": "2026-12-31",
+                "limite_costo_usd": 0,
+            },
+            aceptacion=self._aceptar,
+            reservar=self._reservar,
+            cerrar=self._cerrar,
+            consultar_cache=lambda sha, *_a: self.cache.get(sha),
+            fijar_cache=self._fijar,
+        )
+
+    def _reservar(self, **kwargs):
+        if self.reserva_error:
+            raise RuntimeError("sin proveedor")
+        self.reservas += 1
+        return f"tx-{self.reservas}"
+
+    def _aceptar(self, *_a):
+        self.aceptaciones += 1
+        return self.aceptado
+
+    def _cerrar(self, transferencia_id, resultado, *_a):
+        self.cierres.append((transferencia_id, resultado))
+
+    def _fijar(self, sha, *_a):
+        # (servicio, servicio, modelo, revision, prompt, estado, clasificacion, indicador, confianza)
+        estado, clasificacion, indicador, confianza = _a[5], _a[6], _a[7], _a[8]
+        self.cache_fijada.append(sha)
+        self.cache[sha] = {"estado": estado, "clasificacion": clasificacion,
+                           "indicador": indicador, "confianza": confianza}
+        return self.cache[sha]
+
+
+def _adaptador(handler, gobierno: _Gobierno, **kwargs):
+    transporte = httpx.MockTransport(handler)
+    return IAGeneradaRemota(
+        api_key="clave-secreta", transporte=transporte,
+        gobierno=gobierno.gobierno(), version_dataset="ds-2026-09-v1",
+        timeout_ms_por_evidencia=1000, timeout_ms_corrida=3000, **kwargs,
+    )
+
+
+def _handler(resultado):
+    def _h(request: httpx.Request) -> httpx.Response:
+        _handler.llamadas.append(request)
+        return resultado
+    return _h
+
+
+_handler.llamadas = []
+
+
+def test_evaluada_conserva_indicador_y_confianza():
+    gobierno = _Gobierno()
+    adaptador = _adaptador(_handler(_respuesta()), gobierno)
+    _handler.llamadas = []
+    resultado = adaptador.evaluar(PNG, evidencia_id=EVID)
+    assert resultado["indicador"] == 0.8
+    assert resultado["confianza"] == 0.7
+    assert resultado["clasificacion"] == "ia_generada"
+    medicion = resultado["medicion"]
+    assert medicion["estado"] == "shadow"
+    assert medicion["valor"] == 0.8
+    assert medicion["confianza"] == 0.7
+    assert medicion["detalle"]["servicio"] == "innti-dev"
+    assert gobierno.reservas == 1 and gobierno.cierres == [("tx-1", "exito")]
+    assert len(_handler.llamadas) == 1
+
+
+def test_sin_autorizacion_no_hace_requests():
+    gobierno = _Gobierno(autorizado=False)
+    adaptador = _adaptador(_handler(_respuesta()), gobierno)
+    _handler.llamadas = []
+    resultado = adaptador.evaluar(PNG, evidencia_id=EVID)
+    assert resultado["medicion"]["estado"] == "omitida"
+    assert resultado["detalle"]["causa"] == "proveedor_no_autorizado"
+    assert _handler.llamadas == []
+    assert gobierno.reservas == 0
+
+
+def test_sin_aceptacion_no_hace_requests():
+    gobierno = _Gobierno(aceptado=False)
+    adaptador = _adaptador(_handler(_respuesta()), gobierno)
+    _handler.llamadas = []
+    resultado = adaptador.evaluar(PNG, evidencia_id=EVID)
+    assert resultado["detalle"]["causa"] == "aceptacion_pendiente"
+    assert _handler.llamadas == []
+
+
+def test_timeout_cierra_fallo_sin_fabricar_valor():
+    def handler(_request):
+        raise httpx.TimeoutException("boom")
+    gobierno = _Gobierno()
+    adaptador = _adaptador(handler, gobierno)
+    resultado = adaptador.evaluar(PNG, evidencia_id=EVID)
+    assert resultado["indicador"] is None
+    assert resultado["detalle"]["causa"] == "timeout"
+    # El enum cerrado de senal_detalle.v1 no admite `timeout`: se publica `fallida`.
+    assert resultado["detalle"]["estado_detector"] == "fallida"
+    assert gobierno.cierres == [("tx-1", "fallo")]
+
+
+def test_cache_hit_no_abre_http_ni_transferencia():
+    import hashlib
+    sha = hashlib.sha256(PNG).hexdigest()
+    gobierno = _Gobierno(cache={sha: {
+        "estado": "evaluada", "clasificacion": "no_ia", "indicador": 0.1, "confianza": 0.9}})
+    adaptador = _adaptador(_handler(_respuesta()), gobierno)
+    _handler.llamadas = []
+    resultado = adaptador.evaluar(PNG, evidencia_id=EVID)
+    assert resultado["indicador"] == 0.1
+    assert resultado.get("cache") is True
+    assert _handler.llamadas == []
+    assert gobierno.reservas == 0
+
+
+def test_salida_invalida_se_rechaza():
+    def handler(_request):
+        return httpx.Response(200, json={"choices": [{"message": {"content": "no-json"}}]})
+    gobierno = _Gobierno()
+    adaptador = _adaptador(handler, gobierno)
+    resultado = adaptador.evaluar(PNG, evidencia_id=EVID)
+    assert resultado["detalle"]["causa"] == "salida_invalida"
+    assert resultado["detalle"]["estado_detector"] == "fallida"
+    assert resultado["indicador"] is None
+    assert gobierno.cierres == [("tx-1", "fallo")]
+
+
+def test_indicador_fuera_de_rango_se_rechaza():
+    gobierno = _Gobierno()
+    adaptador = _adaptador(_handler(_respuesta(indicador=1.4)), gobierno)
+    resultado = adaptador.evaluar(PNG, evidencia_id=EVID)
+    assert resultado["detalle"]["causa"] == "salida_invalida"
+
+
+def test_abstencion_valida_se_cachea():
+    gobierno = _Gobierno()
+    adaptador = _adaptador(_handler(_respuesta(estado="abstencion")), gobierno)
+    resultado = adaptador.evaluar(PNG, evidencia_id=EVID)
+    assert resultado["detalle"]["estado_detector"] == "abstencion"
+    assert resultado["indicador"] is None
+    assert gobierno.cierres == [("tx-1", "abstencion")]
+    assert gobierno.cache_fijada
+
+
+def test_original_ausente_no_gobierna():
+    gobierno = _Gobierno()
+    adaptador = _adaptador(_handler(_respuesta()), gobierno)
+    resultado = adaptador.evaluar(b"", evidencia_id=EVID)
+    assert resultado["detalle"]["causa"] == "original_ausente"
+    assert gobierno.reservas == 0
+
+
+def test_repr_no_expone_api_key():
+    adaptador = _adaptador(_handler(_respuesta()), _Gobierno())
+    assert "clave-secreta" not in repr(adaptador)
+
+
+def test_producir_tres_evidencias_emite_senales_shadow_independientes():
+    gobierno = _Gobierno()
+    adaptador = _adaptador(_handler(_respuesta()), gobierno)
+    _handler.llamadas = []
+    contextos = {f"e{i}": {"original": PNG + bytes([i]), "origen_dato": "real"} for i in range(3)}
+    salida = adaptador.producir(contextos)
+    assert set(salida["mediciones_por_evidencia"]) == {"e0", "e1", "e2"}
+    for mediciones in salida["mediciones_por_evidencia"].values():
+        assert mediciones[0]["estado"] == "shadow"
+        assert mediciones[0]["valor"] is not None
+    assert len(_handler.llamadas) == 3
+
+
+def test_producir_rechaza_cardinalidad_invalida():
+    adaptador = _adaptador(_handler(_respuesta()), _Gobierno())
+    with pytest.raises(IAGeneradaError):
+        adaptador.producir({})
+
+
+def test_servicio_no_disponible_cierra_fallo():
+    gobierno = _Gobierno()
+    adaptador = _adaptador(lambda _r: httpx.Response(503), gobierno)
+    resultado = adaptador.evaluar(PNG, evidencia_id=EVID)
+    assert resultado["detalle"]["causa"] == "servicio_no_disponible"
+    assert resultado["detalle"]["estado_detector"] == "fallida"
+    assert gobierno.cierres == [("tx-1", "fallo")]
+
+
+def test_smoke_no_exige_aceptacion_previa():
+    """El smoke es el bootstrap: evalúa sin aceptación y luego la registra."""
+    gobierno = _Gobierno(aceptado=False)
+    adaptador = _adaptador(_handler(_respuesta()), gobierno)
+    resultado = adaptador.evaluar(PNG, contexto="smoke", evidencia_id=EVID)
+    assert resultado["detalle"]["estado_detector"] == "evaluada"
+    assert gobierno.reservas == 1
+
+
+def test_corrida_exige_aceptacion_previa():
+    gobierno = _Gobierno(aceptado=False)
+    adaptador = _adaptador(_handler(_respuesta()), gobierno)
+    resultado = adaptador.evaluar(PNG, contexto="corrida", evidencia_id=EVID)
+    assert resultado["detalle"]["causa"] == "aceptacion_pendiente"
+    assert gobierno.reservas == 0
+
+
+def test_limite_segundos_autorizado_acota_el_request():
+    """El presupuesto del proveedor no puede exceder `limite_segundos`."""
+    adaptador = IAGeneradaRemota(
+        api_key="k", gobierno=_Gobierno().gobierno(),
+        version_dataset="ds-2026-09-v1", timeout_ms_por_evidencia=30000,
+    )
+    adaptador._gobierno = GobiernoIA(
+        autorizacion=lambda: {
+            "autorizado": True, "destino_base_url": "https://api.innti.dev",
+            "retencion_modo": "zdr_contrato", "retencion_dias": 0,
+            "retencion_vigencia": "2026-12-31", "limite_segundos": 1},
+        aceptacion=lambda *_a: True,
+        reservar=lambda **_k: "tx-1",
+        cerrar=lambda *_a: None,
+        consultar_cache=lambda *_a: None,
+        fijar_cache=lambda *_a: None,
+    )
+    tiempos: list[float] = []
+    adaptador._request = (  # type: ignore[method-assign]
+        lambda original, destino, timeout_s: tiempos.append(timeout_s) or _respuesta())
+    resultado = adaptador.evaluar(PNG, evidencia_id=EVID)
+    assert resultado["detalle"]["estado_detector"] == "evaluada"
+    assert tiempos == [1.0]

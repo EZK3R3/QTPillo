@@ -16,6 +16,10 @@ ROOT = Path(__file__).resolve().parents[2]
 MIGRATION = ROOT / "supabase/migrations/20260919000400_65_recap_shadow_contrato.sql"
 SQL_TEST = ROOT / "supabase/tests/44_recap_shadow_contrato.sql"
 SCORE_CARD_SCHEMA = SCHEMAS / "score_card.v3.json"
+# CA7's detalle contract is a frozen historical snapshot: CA8 adds safe fields
+# to senal_detalle.v1 and replaces the constraint in its own forward migration.
+# Reading the frozen copy keeps migration 65 and pgTAP 44 byte-stable.
+FROZEN_DETALLE = Path(__file__).parent / "congelados/lote65/senal_detalle.v1.json"
 MAPPING = (
     "antifraude.senales_antifraude", "detalle", "senales_detalle_esquema",
     "senal_detalle.v1", "", "", True,
@@ -23,6 +27,12 @@ MAPPING = (
 
 
 def _schema() -> dict[str, Any]:
+    document = json.loads(FROZEN_DETALLE.read_text(encoding="utf-8"))
+    return expand(document, document)
+
+
+def _schema_vigente() -> dict[str, Any]:
+    """Live senal_detalle.v1: CA8 replaces the constraint forward in migration 68."""
     document = json.loads((SCHEMAS / "senal_detalle.v1.json").read_text(encoding="utf-8"))
     return expand(document, document)
 
@@ -101,7 +111,7 @@ def render() -> str:
 
 
 def render_test() -> str:
-    literal = sql_literal(_schema())
+    literal = sql_literal(_schema_vigente())
     score_card_literal = sql_literal(_score_card_schema())
     valido = sql_literal(_valid_detail())
     con_modelo = sql_literal({**_valid_detail(), "modelo_id": "22222222-2222-4222-8222-222222222222"})

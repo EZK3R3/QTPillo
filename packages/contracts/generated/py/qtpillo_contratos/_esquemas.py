@@ -1201,6 +1201,61 @@ _TEXTOS = {
 }""",
     'qtpillo_contratos.evaluacion_corrida_v1.EvaluacionCorridaV1': r"""{
   "$defs": {
+    "categoria_ia": {
+      "additionalProperties": false,
+      "properties": {
+        "abstenciones": {
+          "$ref": "#/$defs/conteo"
+        },
+        "categoria": {
+          "enum": [
+            "autentica",
+            "recaptura",
+            "editada",
+            "ia_generada",
+            "duplicada",
+            "adversarial"
+          ]
+        },
+        "evaluadas": {
+          "$ref": "#/$defs/conteo"
+        },
+        "fallos": {
+          "$ref": "#/$defs/conteo"
+        },
+        "fn": {
+          "$ref": "#/$defs/conteo"
+        },
+        "fp": {
+          "$ref": "#/$defs/conteo"
+        },
+        "muestras": {
+          "$ref": "#/$defs/conteo"
+        },
+        "no_evaluables": {
+          "$ref": "#/$defs/conteo"
+        },
+        "tn": {
+          "$ref": "#/$defs/conteo"
+        },
+        "tp": {
+          "$ref": "#/$defs/conteo"
+        }
+      },
+      "required": [
+        "categoria",
+        "muestras",
+        "evaluadas",
+        "tp",
+        "tn",
+        "fp",
+        "fn",
+        "abstenciones",
+        "no_evaluables",
+        "fallos"
+      ],
+      "type": "object"
+    },
     "conteo": {
       "description": "Conteo acotado para que la suma de cuatro conteos quepa en integer.",
       "maximum": 100000000,
@@ -1257,6 +1312,83 @@ _TEXTOS = {
       "maximum": 86400000,
       "minimum": 0,
       "type": "number"
+    },
+    "resultado_candidato_ia": {
+      "additionalProperties": false,
+      "properties": {
+        "abstenciones": {
+          "$ref": "#/$defs/conteo"
+        },
+        "candidato": {
+          "maxLength": 120,
+          "minLength": 1,
+          "type": "string"
+        },
+        "cobertura": {
+          "$ref": "#/$defs/tasa"
+        },
+        "costo_usd": {
+          "minimum": 0,
+          "type": "number"
+        },
+        "fallos": {
+          "$ref": "#/$defs/conteo"
+        },
+        "fn": {
+          "$ref": "#/$defs/conteo"
+        },
+        "fp": {
+          "$ref": "#/$defs/conteo"
+        },
+        "latencias_ms": {
+          "additionalProperties": {
+            "minimum": 0,
+            "type": "number"
+          },
+          "type": "object"
+        },
+        "no_evaluables": {
+          "$ref": "#/$defs/conteo"
+        },
+        "por_categoria": {
+          "items": {
+            "$ref": "#/$defs/categoria_ia"
+          },
+          "type": "array"
+        },
+        "tipo": {
+          "enum": [
+            "local",
+            "remoto"
+          ]
+        },
+        "tn": {
+          "$ref": "#/$defs/conteo"
+        },
+        "tp": {
+          "$ref": "#/$defs/conteo"
+        },
+        "volumen_bytes": {
+          "$ref": "#/$defs/conteo"
+        }
+      },
+      "required": [
+        "candidato",
+        "tipo",
+        "tp",
+        "tn",
+        "fp",
+        "fn",
+        "abstenciones",
+        "no_evaluables",
+        "fallos",
+        "cobertura",
+        "latencias_ms",
+        "costo_usd",
+        "volumen_bytes",
+        "por_categoria"
+      ],
+      "type": "object"
     },
     "segmento_recaptura": {
       "additionalProperties": false,
@@ -1548,6 +1680,67 @@ _TEXTOS = {
             "object",
             "null"
           ]
+        },
+        "ia_generada_shadow": {
+          "additionalProperties": false,
+          "properties": {
+            "causas_no_oficialidad": {
+              "items": {
+                "maxLength": 120,
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "modo": {
+              "const": "shadow"
+            },
+            "oficialidad": {
+              "enum": [
+                "oficial",
+                "no_oficial"
+              ]
+            },
+            "origen_dato": {
+              "enum": [
+                "real",
+                "simulado"
+              ]
+            },
+            "resultados": {
+              "items": {
+                "$ref": "#/$defs/resultado_candidato_ia"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            "revision": {
+              "maxLength": 120,
+              "minLength": 1,
+              "type": "string"
+            },
+            "servicio": {
+              "maxLength": 120,
+              "minLength": 1,
+              "type": "string"
+            },
+            "variantes": {
+              "items": {
+                "$ref": "#/$defs/segmento_recaptura"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "servicio",
+            "revision",
+            "modo",
+            "origen_dato",
+            "resultados",
+            "variantes",
+            "oficialidad",
+            "causas_no_oficialidad"
+          ],
+          "type": "object"
         },
         "integridad": {
           "additionalProperties": false,

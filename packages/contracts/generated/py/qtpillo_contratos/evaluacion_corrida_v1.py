@@ -87,6 +87,22 @@ class SegmentoRecaptura(ContratoValidado):
     cobertura: Tasa | None
 
 
+class CategoriaIa(ContratoValidado):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    categoria: Literal['autentica', 'recaptura', 'editada', 'ia_generada', 'duplicada', 'adversarial']
+    muestras: Conteo
+    evaluadas: Conteo
+    tp: Conteo
+    tn: Conteo
+    fp: Conteo
+    fn: Conteo
+    abstenciones: Conteo
+    no_evaluables: Conteo
+    fallos: Conteo
+
+
 class FraudeItem(ContratoValidado):
     model_config = ConfigDict(
         extra='forbid',
@@ -179,6 +195,40 @@ class RecapturaShadow(ContratoValidado):
     causas_no_oficialidad: list[CausasNoOficialidadItem]
 
 
+class ResultadoCandidatoIa(ContratoValidado):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    candidato: str = Field(..., max_length=120, min_length=1)
+    tipo: Literal['local', 'remoto']
+    tp: Conteo
+    tn: Conteo
+    fp: Conteo
+    fn: Conteo
+    abstenciones: Conteo
+    no_evaluables: Conteo
+    fallos: Conteo
+    cobertura: Tasa | None
+    latencias_ms: dict[str, LatenciasMs]
+    costo_usd: float = Field(..., ge=0.0)
+    volumen_bytes: Conteo
+    por_categoria: list[CategoriaIa]
+
+
+class IaGeneradaShadow(ContratoValidado):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    servicio: str = Field(..., max_length=120, min_length=1)
+    revision: str = Field(..., max_length=120, min_length=1)
+    modo: Literal['shadow']
+    origen_dato: Literal['real', 'simulado']
+    resultados: list[ResultadoCandidatoIa] = Field(..., min_length=1)
+    variantes: list[SegmentoRecaptura]
+    oficialidad: Literal['oficial', 'no_oficial']
+    causas_no_oficialidad: list[CausasNoOficialidadItem]
+
+
 class Resultados(ContratoValidado):
     model_config = ConfigDict(
         extra='forbid',
@@ -203,6 +253,7 @@ class Resultados(ContratoValidado):
     guardrails: Guardrails | None
     cobertura: Cobertura | None
     recaptura_shadow: RecapturaShadow | None = None
+    ia_generada_shadow: IaGeneradaShadow | None = None
 
 
 class EvaluacionCorridaV1(ContratoValidado):

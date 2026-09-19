@@ -86,7 +86,8 @@ class TestCargarConfiguracionDataset(unittest.TestCase):
 
 
 class TestPlantillaManifiestoCSV(unittest.TestCase):
-    EXPECTED_HEADER = "id,archivo,sha256,categoria_fraude,fuente,licencia,ciudad,fecha_captura,notas"
+    EXPECTED_HEADER = ("id,archivo,sha256,categoria_fraude,fuente,licencia,ciudad,"
+                       "fecha_captura,split,dataset_version,variantes,notas")
 
     def test_header_plantilla_csv(self) -> None:
         ruta = Path(__file__).resolve().parents[3] / "datasets" / "manifiestos" / "plantilla.csv"
@@ -107,7 +108,8 @@ class TestPlantillaGroundTruthCSV(unittest.TestCase):
 
 class TestPlantillaManifiestoJSON(unittest.TestCase):
     EXPECTED_KEYS = {"id", "archivo", "sha256", "categoria_fraude", "fuente",
-                     "licencia", "ciudad", "fecha_captura", "notas"}
+                     "licencia", "ciudad", "fecha_captura", "split",
+                     "dataset_version", "variantes", "notas"}
 
     def test_plantilla_json_valida(self) -> None:
         ruta = Path(__file__).resolve().parents[3] / "datasets" / "manifiestos" / "plantilla.json"

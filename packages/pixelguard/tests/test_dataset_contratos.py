@@ -213,9 +213,25 @@ class TestAutorizacionProveedor(unittest.TestCase):
             condiciones_retencion="Borra la copia en menos de 60s",
             limite_costo_usd=10.0,
             limite_segundos=300,
+            destino_base_url="https://api.proveedor.test",
+            retencion_modo="api",
+            retencion_dias=1,
+            retencion_vigencia="2026-12-31",
         )
         self.assertTrue(a.autorizado)
         self.assertEqual(a.limite_segundos, 300)
+
+    def test_imagen_original_sin_gobierno_rechazada(self) -> None:
+        with self.assertRaises(PydanticValidationError):
+            AutorizacionProveedor(
+                version=1,
+                nombre="claude-remote-prod",
+                autorizado=True,
+                proposito="Scoring remoto",
+                datos_transferidos=["imagen_original"],
+                limite_costo_usd=10.0,
+                limite_segundos=300,
+            )
 
     def test_autorizado_false_no_transfiere(self) -> None:
         a = AutorizacionProveedor(
@@ -342,3 +358,80 @@ class TestSanearReporte(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestContratosIAGenerada(unittest.TestCase):
+    """DTOs del productor remoto de IA generada en shadow (CA8)."""
+
+    def test_declaracion_admite_variantes_cerradas(self) -> None:
+        from qtpillo_pixelguard.dataset import VARIANTES_IA
+
+        declaracion = DeclaracionMuestra(
+            **{**DECLARACION_BASE, "categoria": "ia_generada",
+               "variantes": ["recompresion", "recaptura"]}
+        )
+        self.assertEqual(declaracion.variantes, ["recompresion", "recaptura"])
+        self.assertEqual(VARIANTES_IA[0], "recompresion")
+
+    def test_declaracion_rechaza_variante_desconocida(self) -> None:
+        with self.assertRaises(PydanticValidationError):
+            DeclaracionMuestra(
+                **{**DECLARACION_BASE, "variantes": ["inventada"]}
+            )
+
+    def test_reporte_ia_shadow_valido(self) -> None:
+        from qtpillo_pixelguard.dataset import (
+            CategoriaIAGenerada,
+            ReporteIAGeneradaShadow,
+            ResultadoCandidatoIAGenerada,
+        )
+
+        candidato = ResultadoCandidatoIAGenerada(
+            candidato="innti-dev", tipo="remoto", tp=1, tn=1, fp=0, fn=0,
+            abstenciones=0, no_evaluables=0, fallos=0, cobertura=1.0,
+            latencias_ms={"p50": 10.0, "p95": 20.0}, costo_usd=0.0,
+            volumen_bytes=10,
+            por_categoria=[CategoriaIAGenerada(
+                categoria="ia_generada", muestras=2, evaluadas=2, tp=1, tn=1,
+                fp=0, fn=0, abstenciones=0, no_evaluables=0, fallos=0,
+            )],
+        )
+        bloque = ReporteIAGeneradaShadow(
+            servicio="innti-dev", revision="innti-dev+prompt:ia-generada.v1",
+            origen_dato="real", resultados=[candidato], variantes=[],
+            oficialidad="no_oficial", causas_no_oficialidad=["smoke_ausente"],
+        )
+        self.assertEqual(bloque.modo, "shadow")
+
+    def test_reporte_ia_shadow_rechaza_extra(self) -> None:
+        from qtpillo_pixelguard.dataset import ReporteIAGeneradaShadow
+
+        with self.assertRaises(PydanticValidationError):
+            ReporteIAGeneradaShadow(
+                servicio="innti-dev", revision="innti-dev+prompt:ia-generada.v1",
+                origen_dato="real", resultados=[], variantes=[],
+                oficialidad="no_oficial", causas_no_oficialidad=[],
+                ganador="innti-dev",
+            )
+
+    def test_reporte_benchmark_admite_bloque_ia(self) -> None:
+        from qtpillo_pixelguard.dataset import ReporteIAGeneradaShadow
+
+        reporte = ReporteBenchmark(
+            dataset_version="ds-2026-09-v1", dataset_hash=SHA_VALIDO,
+            particion="test", semilla=None, fecha="2026-09-19T00:00:00Z",
+            estado="incompleto", mvp=False, candidatos=[],
+            ia_generada_shadow=ReporteIAGeneradaShadow(
+                servicio="innti-dev", revision="innti-dev+prompt:ia-generada.v1",
+                origen_dato="simulado",
+                resultados=[{
+                    "candidato": "innti-dev", "tipo": "remoto", "tp": 0, "tn": 1,
+                    "fp": 0, "fn": 0, "abstenciones": 0, "no_evaluables": 0,
+                    "fallos": 0, "cobertura": 1.0, "latencias_ms": {"p50": 1.0, "p95": 1.0},
+                    "costo_usd": 0.0, "volumen_bytes": 0, "por_categoria": [],
+                }],
+                variantes=[], oficialidad="no_oficial",
+                causas_no_oficialidad=["origen_no_real"],
+            ),
+        )
+        self.assertIsNotNone(reporte.ia_generada_shadow)

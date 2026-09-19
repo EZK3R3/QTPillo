@@ -29,6 +29,7 @@ def construir_productores_por_etapa(
     registro: Mapping[str, ProductorCallable] | None = None,
     *,
     dinov2_modelo_dir: str | None = None,
+    proveedores_ia: Mapping[str, Any] | None = None,
 ) -> dict[str, list[ProductorEjecutor]]:
     """Materializa todas las declaraciones del perfil como ejecutores reales.
 
@@ -58,6 +59,31 @@ def construir_productores_por_etapa(
         implementaciones.setdefault(
             "recaptura-qtpillo-fft-v1", _productor_recaptura_desactivado
         )
+    ia_config = getattr(perfil, "ia_generada", None) or {}
+    if ia_config.get("modo") == "shadow":
+        from .ia_generada import IAGeneradaRemota, productor_ia_generada_desactivado
+        if not proveedores_ia:
+            # Fail-closed: sin callbacks de gobierno inyectados no se abre red.
+            implementaciones.setdefault("ia_generada_remota_shadow", productor_ia_generada_desactivado)
+            implementaciones.setdefault("innti-dev", productor_ia_generada_desactivado)
+        else:
+            adaptador = IAGeneradaRemota(
+                servicio=ia_config.get("servicio", "innti-dev"),
+                revision=ia_config["revision_autorizada"],
+                prompt_version=ia_config["prompt_version"],
+                api_key=str(proveedores_ia.get("api_key", "") or ""),
+                transporte=proveedores_ia.get("transporte"),
+                gobierno=proveedores_ia.get("gobierno"),
+                timeout_ms_por_evidencia=ia_config["timeout_ms_por_evidencia"],
+                timeout_ms_corrida=ia_config["timeout_ms_corrida"],
+                version_dataset=proveedores_ia.get("version_dataset"),
+            )
+            implementaciones.setdefault("ia_generada_remota_shadow", adaptador)
+            implementaciones.setdefault("innti-dev", adaptador)
+    elif ia_config.get("modo") == "desactivado":
+        from .ia_generada import productor_ia_generada_desactivado
+        implementaciones.setdefault("ia_generada_remota_shadow", productor_ia_generada_desactivado)
+        implementaciones.setdefault("innti-dev", productor_ia_generada_desactivado)
     if dinov2_modelo_dir and "dinov2_embeddings" not in implementaciones:
         from .dinov2 import DinoV2Inferencia
         adaptador = DinoV2Inferencia(dinov2_modelo_dir)

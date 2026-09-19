@@ -462,3 +462,83 @@ def test_perfil_v5_rechaza_drift_entre_umbral_pipeline_y_senal():
     payload["pipeline"]["near_dup_umbral"] = 0.91
     with pytest.raises(PerfilInvalido, match="debe coincidir"):
         cargar_perfil(payload)
+
+
+def _perfil_v8() -> dict:
+    """Perfil v8 mínimo: recaptura CA7 + productor remoto IA en shadow."""
+    payload = perfil_valido()
+    payload["clave"] = "perfil-2026-09-v8"
+    payload["pipeline"]["version"] = "v8"
+    payload["pipeline"]["etapas"] = [
+        "integridad", "duplicados", "recaptura", "ia_generada", "score",
+    ]
+    payload["pipeline"]["familias_obligatorias"] = ["hash_cliente"]
+    payload["pipeline"]["recaptura"] = {
+        "modo": "shadow", "revision_autorizada": "recaptura_fft_cpu.v1",
+        "categorias_visibles": ["moire", "cuadricula_pixeles", "bandas_refresco", "reflejos"],
+        "timeout_ms_por_evidencia": 500, "timeout_ms_corrida": 1500,
+        "licencia_aprobada": True,
+    }
+    payload["pipeline"]["ia_generada"] = {
+        "modo": "shadow", "servicio": "innti-dev",
+        "revision_autorizada": "innti-dev+prompt:ia-generada.v1",
+        "prompt_version": "ia-generada.v1",
+        "timeout_ms_por_evidencia": 10000, "timeout_ms_corrida": 30000,
+    }
+    payload["modelos"] = [
+        {"etapa": "integridad", "modelo_id": PERFIL_ID},
+        {"etapa": "duplicados", "modelo_id": PERFIL_ID},
+        {"etapa": "recaptura", "modelo_id": PERFIL_ID, "clave": "recaptura-qtpillo-fft-v1"},
+        {"etapa": "ia_generada", "modelo_id": PERFIL_ID, "clave": "innti-dev"},
+    ]
+    # El perfil v8 publica ambas señales shadow como degradantes y sin veto.
+    for clave in ("ia_generada_prob", "moire_fft"):
+        payload["umbrales"]["senales"][clave]["politica"] = "degradante"
+        payload["umbrales"]["senales"][clave]["veto"] = None
+    return payload
+
+
+def test_perfil_v8_shadow_valido_con_ownership_unico():
+    perfil = cargar_perfil(_perfil_v8())
+    assert perfil.ia_generada["modo"] == "shadow"
+    ownership = {
+        senal: productor.productor_id
+        for productores in perfil.productores_por_etapa.values()
+        for productor in productores
+        for senal in productor.senales_esperadas
+    }
+    assert "ia_generada_prob" in ownership
+    assert ownership["ia_generada_prob"] != ownership["moire_fft"]
+    assert "ia_generada" not in perfil.familias_obligatorias
+
+
+def test_perfil_v8_rechaza_modo_activo():
+    payload = _perfil_v8()
+    payload["pipeline"]["ia_generada"]["modo"] = "activo"
+    with pytest.raises(PerfilInvalido, match="activa_requiere"):
+        cargar_perfil(payload)
+
+
+def test_perfil_v8_rechaza_candidato_no_autorizado():
+    payload = _perfil_v8()
+    payload["modelos"] = [
+        model for model in payload["modelos"] if model.get("clave") != "innti-dev"
+    ] + [{"etapa": "ia_generada", "modelo_id": PERFIL_ID, "clave": "kimi-k3"}]
+    with pytest.raises(PerfilInvalido, match="innti-dev"):
+        cargar_perfil(payload)
+
+
+def test_perfil_v8_rechaza_familia_obligatoria_ia():
+    payload = _perfil_v8()
+    payload["pipeline"]["familias_obligatorias"] = ["hash_cliente", "ia_generada"]
+    with pytest.raises(PerfilInvalido, match="obligatoria"):
+        cargar_perfil(payload)
+
+
+def test_perfil_v8_rechaza_compuerta_ia():
+    payload = _perfil_v8()
+    payload["pipeline"]["compuertas"] = {
+        "ia_generada": {"cualquiera": [{"clave": "ia_generada_prob", "operador": "gte", "valor": 0.5}]}
+    }
+    with pytest.raises(PerfilInvalido, match="compuertas"):
+        cargar_perfil(payload)

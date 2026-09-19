@@ -75,6 +75,16 @@ class PostgresRepositorio:
             filas = cur.fetchall() or []
         return [dict(zip(columnas, fila)) for fila in filas]
 
+    def preparar_benchmark_ia_generada(self, version: str, particion: str = "test") -> list[dict[str, Any]]:
+        """Metadatos autorizados del corpus IA; los bytes los resuelve Storage."""
+        if not version or particion != "test":
+            raise ValueError("benchmark IA requiere version y particion test explícitas")
+        with self._fase("benchmark_preparar_ia") as cur:
+            self._ejecutar(cur, "select * from public.preparar_benchmark_ia_generada(%s,%s)", (version, particion))
+            columnas = [item.name for item in getattr(cur, "description", ())]
+            filas = cur.fetchall() or []
+        return [dict(zip(columnas, fila)) for fila in filas]
+
     def registrar_evaluacion_corrida(self, payload: dict[str, Any]) -> str:
         """Persiste únicamente el agregado mediante la RPC idempotente existente."""
         if not isinstance(payload, dict):
@@ -281,7 +291,9 @@ class PostgresRepositorio:
         with self._fase("senales") as cur:
             for evidencia in evidencias:
                 for senal in evidencia.get("senales", []) or []:
-                    shadow = senal.get("estado_evaluacion", "evaluada") == "shadow"
+                    # Shadow signals persist their raw measurement (valor,
+                    # valor_bool, confianza) and keep score/weights at zero. The
+                    # DB constraint only nulls puntaje and weights for shadow.
                     self._ejecutar(cur, """
                         insert into antifraude.senales_antifraude
                           (analisis_id,evidencia_id,familia,clave,estado_evaluacion,
@@ -292,8 +304,8 @@ class PostgresRepositorio:
                         on conflict (analisis_id,evidencia_id,clave) do nothing
                     """, (analisis_id, evidencia["evidencia_id"], senal["familia"],
                            senal["clave"], senal.get("estado_evaluacion", "evaluada"),
-                           senal.get("motivo_omision"), None if shadow else senal.get("valor"),
-                           None if shadow else senal.get("valor_bool"), senal.get("puntaje"),
+                           senal.get("motivo_omision"), senal.get("valor"),
+                           senal.get("valor_bool"), senal.get("puntaje"),
                            senal.get("confianza"), senal.get("peso_nominal", senal.get("peso", 0)),
                            senal.get("peso", 0), senal.get("umbral_aplicado"),
                            senal.get("modelo_id"), senal.get("evidencia_salida_id"),

@@ -23,6 +23,10 @@ class ConfiguracionWorker:
     max_run_seconds: float = 540
     log_level: str = "INFO"
     entorno: str = "produccion"
+    # Versión de dataset que el runtime usa como `version_id` de la reserva de
+    # transferencias remotas de IA generada. Vacío = el adapter no reserva y la
+    # señal queda no evaluable (fail-closed); no se inventa un default.
+    dataset_version_inicial: str = ""
     dinov2_modelo_dir: str = ""
     open_meteo_base_url: str = "https://archive-api.open-meteo.com/v1/archive"
     overpass_url: str = "https://overpass-api.de/api/interpreter"
@@ -93,6 +97,10 @@ def cargar_configuracion(env: Mapping[str, str] | None = None, *, produccion: bo
     modelo_dir = env.get("DINOV2_MODELO_DIR", "").strip()
     if entorno == "produccion" and not modelo_dir:
         raise ConfiguracionInvalida("DINOV2_MODELO_DIR requerido")
+    # `DATASET_VERSION_INICIAL` es la etiqueta de la versión vigente del corpus
+    # privado; el runtime la usa como `version_id` de la reserva remota. Si
+    # falta queda vacía y el adapter conserva el fail-closed (no reserva).
+    version_dataset = env.get("DATASET_VERSION_INICIAL", "").strip()
     open_meteo = env.get("OPEN_METEO_BASE_URL", "https://archive-api.open-meteo.com/v1/archive").strip()
     overpass = env.get("OVERPASS_URL", "https://overpass-api.de/api/interpreter").strip()
     if entorno == "produccion":
@@ -113,6 +121,7 @@ def cargar_configuracion(env: Mapping[str, str] | None = None, *, produccion: bo
         max_run_seconds=_number(env, "WORKER_MAX_RUN_SECONDS", "540"),
         log_level=env.get("WORKER_LOG_LEVEL", "INFO").upper(),
         entorno=entorno,
+        dataset_version_inicial=version_dataset,
         dinov2_modelo_dir=modelo_dir,
         open_meteo_base_url=open_meteo,
         overpass_url=overpass,
@@ -159,4 +168,32 @@ def cargar_configuracion_dataset(env: Mapping[str, str] | None = None) -> Config
         benchmark_precision_min=precision_min,
         benchmark_recall_min=recall_min,
         max_imagenes=max_imagenes,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class ConfiguracionProveedoresRemotos:
+    """API keys de los proveedores remotos, nunca serializables.
+
+    Solo `innti-dev` se usa en runtime; la clave del secundario existe para
+    smoke/benchmark opt-in. Ambas son opcionales: sin autorización persistida
+    el productor queda desactivado y no se construye ningún request.
+    """
+
+    innti_dev_api_key: str = ""
+    opencode_go_api_key: str = ""
+
+    def __repr__(self) -> str:  # nunca exponer credenciales
+        return ("ConfiguracionProveedoresRemotos(innti_dev_configurado={!r}, "
+                "opencode_go_configurado={!r})").format(
+                    bool(self.innti_dev_api_key), bool(self.opencode_go_api_key))
+
+
+def cargar_configuracion_remota(
+    env: Mapping[str, str] | None = None,
+) -> ConfiguracionProveedoresRemotos:
+    env = os.environ if env is None else env
+    return ConfiguracionProveedoresRemotos(
+        innti_dev_api_key=env.get("INNTI_DEV_API_KEY", "").strip(),
+        opencode_go_api_key=env.get("OPENCODE_GO_API_KEY", "").strip(),
     )

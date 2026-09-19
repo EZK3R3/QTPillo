@@ -947,6 +947,14 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
             if eid in contextos_ca5:
                 contextos_por_evidencia[eid]["near_duplicates"] = contextos_ca5[eid]
 
+        # Metadatos de trazabilidad para los productores remotos: origen del
+        # dato, evidencia y corrida. No incluyen bytes, rutas ni credenciales.
+        for i, eid in enumerate(evidencias_ids):
+            contexto_evidencia = contextos_por_evidencia.setdefault(eid, {})
+            contexto_evidencia.setdefault("origen_dato", origen_corrida)
+            contexto_evidencia.setdefault("evidencia_id", eid)
+            contexto_evidencia.setdefault("analisis_id", analisis_id)
+
         deps.get("latir", lambda _aid: None)(analisis_id)
         llamar_pixelguard = deps["llamar_pixelguard"]
         # `inspeccionar_integridad` se conserva como discriminador de la

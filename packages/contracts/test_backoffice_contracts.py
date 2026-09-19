@@ -14,7 +14,7 @@ from check_contracts import SCHEMAS, expand, mapped_schema, sql_literal
 
 EXAMPLES = Path(__file__).parent / "examples"
 NUEVOS = ["evaluacion_corrida.v1", "limites_ingesta.v1", "mapa_calor.v1", "metas_reto.v1"]
-OPCIONALES = {"evaluacion_corrida.v1": {"notas", "recaptura_shadow"}, "detecciones.v1": {"vehiculo_id"}}
+OPCIONALES = {"evaluacion_corrida.v1": {"notas", "recaptura_shadow", "ia_generada_shadow"}, "detecciones.v1": {"vehiculo_id"}}
 # sha256 of detecciones.v1.json as migration 26 was generated with it.
 SHA256_DETECCIONES_LOTE26 = "b5c1779cc30210d04caf6334d73d364c80654623543fdacdd88bb54273433cf8"
 ETAPAS = ["integridad", "exif_gps", "contexto", "duplicados", "recaptura", "ia_generada", "splicing", "redaccion",

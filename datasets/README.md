@@ -29,3 +29,13 @@ acotados (`dispositivo_captura`, `tipo_pantalla`, `resolucion`, `iluminacion`,
 la partición `test`, conserva los agregados en `evaluacion_corrida.v1` y es
 `no_oficial` salvo que dataset, hash, licencia, revisión y cobertura real estén
 completos. CA7 no calibra ni activa la señal; eso pertenece a CA10.
+
+## IA generada shadow v8
+
+Las muestras de `ia_generada` pueden declarar `variantes` (lista cerrada:
+`recompresion`, `redimensionado`, `edicion_convencional`, `recaptura`). El
+benchmark gobernado evalúa `innti-dev` y `deepseek-v4-flash-vision-exp` sobre la
+partición `test`, mide por `clasificacion` (sin umbral local), segmenta solo las
+variantes presentes y es `no_oficial` mientras falten dataset activo, hash,
+smoke, autorización vigente o transferencias cerradas. No publica métricas
+oficiales con fixtures, no elige ganador y no activa la señal.
