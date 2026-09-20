@@ -24,6 +24,7 @@ const RPC_ADMIN = new Set([
   'publicar_configuracion',
   'registrar_clave_firma',
   'reservar_analisis_simulacion',
+  'publicar_corpus_cnt',
 ]);
 const UUID_SINTETICO = '0e2e0000-0000-4000-8000-00000000ad01';
 const API_KEY_SINTETICA = `qtp_e2e0${'f'.repeat(56)}`;
@@ -270,6 +271,33 @@ test.describe('administración ampliada (E4, E5, E6)', () => {
     await expect(page.getByTestId('admin-aviso')).toContainText('publicada');
     expect(registro.rpc.map((r) => r.nombre)).toEqual(['publicar_configuracion']);
     expect(registro.rpc[0]?.cuerpo).toMatchObject({ p_clave: 'mapa_calor', p_valor: { version: 1, k_minimo: nuevoK }, p_descripcion: 'e2e: revisión del diff' });
+    expect(registro.directas).toEqual([]);
+  });
+
+  test('catálogos: el corpus se edita en borrador y se publica con una sola RPC atómica (lote 73)', async ({ page }) => {
+    const registro = await vigilarEscrituras(page);
+    await entrar(page, '/backoffice/admin/catalogos');
+    const tabla = page.getByTestId('tabla-infracciones');
+    await expect(tabla).toBeVisible({ timeout: 20_000 });
+    const filas = tabla.locator('tbody tr');
+    expect(await filas.count()).toBeGreaterThan(0);
+    const campo = filas.first().locator('input').first();
+    const original = await campo.inputValue();
+    await campo.fill(`${original} e2e`);
+    expect(registro.rpc).toEqual([]);
+
+    await page.getByTestId('btn-publicar-corpus').click();
+    expect(registro.rpc).toEqual([]);
+
+    await page.getByTestId('btn-revisar-corpus').click();
+    await expect(page.getByTestId('diff-corpus')).toBeVisible();
+    await page.getByTestId('btn-publicar-corpus').click();
+    await confirmar(page);
+    await expect(page.getByTestId('admin-aviso')).toContainText('Publicación');
+    expect(registro.rpc.map((r) => r.nombre)).toEqual(['publicar_corpus_cnt']);
+    const cuerpo = registro.rpc[0]?.cuerpo as { p_cambios?: unknown[] };
+    expect(Array.isArray(cuerpo.p_cambios)).toBe(true);
+    expect(cuerpo.p_cambios?.length).toBeGreaterThan(0);
     expect(registro.directas).toEqual([]);
   });
 

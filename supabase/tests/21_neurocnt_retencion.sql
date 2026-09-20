@@ -6,13 +6,21 @@ begin;
 grant qtpillo_worker, qtpillo_api to postgres;
 grant usage on schema extensions to qtpillo_worker, qtpillo_api;
 select * from no_plan();
-update public.infracciones set verificado=true where codigo='C.24'; -- catalogo sintetico revisado solo dentro del rollback
+-- El catalogo se habilita por la via humana auditada (lote 73) tras crear la identidad administradora.
 insert into auth.users(instance_id,id,aud,role,email,created_at,updated_at) values
 ('00000000-0000-0000-0000-000000000000','21000000-0000-4000-8000-000000000001','authenticated','authenticated','autor@t21.test',now(),now()),
 ('00000000-0000-0000-0000-000000000000','21000000-0000-4000-8000-000000000002','authenticated','authenticated','val@t21.test',now(),now()),
 ('00000000-0000-0000-0000-000000000000','21000000-0000-4000-8000-000000000003','authenticated','authenticated','admin@t21.test',now(),now());
 update public.perfiles set rol='validador' where id='21000000-0000-4000-8000-000000000002';
 update public.perfiles set rol='administrador' where id='21000000-0000-4000-8000-000000000003';
+-- Habilitar C.24 por la unica via humana (publicar_corpus_cnt), nunca UPDATE directo.
+select set_config('request.jwt.claims','{"sub":"21000000-0000-4000-8000-000000000003","role":"authenticated"}',true);
+select public.publicar_corpus_cnt(jsonb_build_array(
+  jsonb_build_object('op','actualizar','objeto','infraccion','codigo','C.24',
+    'esperado',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',verificado) from public.infracciones where codigo='C.24'),
+    'nuevo',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',true,'verificado',true) from public.infracciones where codigo='C.24'))
+));
+select set_config('request.jwt.claims','',true);
 insert into public.reportes(id,autor_id,ubicacion,aviso_legal_id,consentimiento_hash)
  select '21000000-0000-4000-8000-000000000010','21000000-0000-4000-8000-000000000001',extensions.st_setsrid(extensions.st_makepoint(-75.58,6.24),4326)::extensions.geography,id,sha256 from public.avisos_legales where vigente_hasta is null;
 insert into public.evidencias(id,reporte_id,tipo,orden,bucket,ruta_storage,mime,tamano_bytes,sha256_servidor,derivada_de,modelo_id,regiones_redactadas,ancho_px,alto_px,integridad_verificada_en) values

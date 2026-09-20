@@ -1,17 +1,32 @@
 import { Injectable, inject } from '@angular/core';
-import type { Database } from '@contratos/generated/database.types';
+import type { Database, Json } from '@contratos/generated/database.types';
 
 import type { RolUsuario } from '../../../compartido/clientes/sesion.service';
 import { SupabaseService } from '../../../compartido/clientes/supabase.service';
 import { ErrorAdmin, argumentosBorrador, resolverDato, resolverRespuesta, type BorradorPerfil } from '../admin.logica';
+import type { CambioCorpus } from '../admin/catalogos.logica';
 
 export { ErrorAdmin } from '../admin.logica';
 
 type Publico = Database['public']['Tables'];
 type EstadoPerfil = Database['public']['Enums']['estado_perfil'];
 
-export type InfraccionAdmin = Pick<Publico['infracciones']['Row'], 'codigo' | 'descripcion' | 'categoria' | 'vigente' | 'verificado'>;
-export type LiteralAdmin = Pick<Publico['infraccion_literales']['Row'], 'codigo_infraccion' | 'literal' | 'descripcion' | 'verificado'>;
+export type InfraccionAdmin = Pick<
+  Publico['infracciones']['Row'],
+  'codigo' | 'descripcion' | 'categoria' | 'vigente' | 'verificado' | 'fuente_normativa' | 'verificado_por' | 'verificado_en' | 'verificacion_huella'
+>;
+export type LiteralAdmin = Pick<
+  Publico['infraccion_literales']['Row'],
+  | 'codigo_infraccion'
+  | 'literal'
+  | 'descripcion'
+  | 'vigente'
+  | 'verificado'
+  | 'fuente_normativa'
+  | 'verificado_por'
+  | 'verificado_en'
+  | 'verificacion_huella'
+>;
 
 export interface ReglaAdmin {
   readonly id: string;
@@ -63,14 +78,21 @@ export class AdminService {
 
   async infracciones(): Promise<InfraccionAdmin[]> {
     const data = await resolverRespuesta(
-      this.supabase.cliente.from('infracciones').select('codigo, descripcion, categoria, vigente, verificado').order('codigo'),
+      this.supabase.cliente
+        .from('infracciones')
+        .select('codigo, descripcion, categoria, vigente, verificado, fuente_normativa, verificado_por, verificado_en, verificacion_huella')
+        .order('codigo'),
     );
     return data ?? [];
   }
 
   async literales(): Promise<LiteralAdmin[]> {
     const data = await resolverRespuesta(
-      this.supabase.cliente.from('infraccion_literales').select('codigo_infraccion, literal, descripcion, verificado').order('codigo_infraccion').order('literal'),
+      this.supabase.cliente
+        .from('infraccion_literales')
+        .select('codigo_infraccion, literal, descripcion, vigente, verificado, fuente_normativa, verificado_por, verificado_en, verificacion_huella')
+        .order('codigo_infraccion')
+        .order('literal'),
     );
     return data ?? [];
   }
@@ -131,19 +153,12 @@ export class AdminService {
     }));
   }
 
-  async actualizarInfraccion(codigo: string, cambios: { vigente?: boolean; verificado?: boolean }): Promise<void> {
-    await this.unaFila(this.supabase.cliente.from('infracciones').update(cambios).eq('codigo', codigo).select('codigo'));
-  }
-
-  async actualizarLiteral(codigo: string, literal: string, verificado: boolean): Promise<void> {
-    await this.unaFila(
-      this.supabase.cliente
-        .from('infraccion_literales')
-        .update({ verificado })
-        .eq('codigo_infraccion', codigo)
-        .eq('literal', literal)
-        .select('literal'),
-    );
+  /**
+   * Única vía humana de escritura del corpus CNT (DA-17, lote 73): exactamente una llamada RPC con
+   * el lote completo. La base valida, audita y aplica todo o nada; devuelve la referencia del acto.
+   */
+  publicarCorpus(cambios: readonly CambioCorpus[]): Promise<string> {
+    return resolverDato(this.supabase.cliente.rpc('publicar_corpus_cnt', { p_cambios: cambios as unknown as Json }));
   }
 
   async actualizarRegla(id: string, verificado: boolean): Promise<void> {

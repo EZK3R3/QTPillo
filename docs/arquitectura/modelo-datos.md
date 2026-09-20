@@ -247,6 +247,8 @@ W/L: escribe A (INSERT, UPDATE de `vigente_hasta`). Lee P, C, V, A, W (lectura p
 
 Todas las filas de estos catálogos llevan `fuente_normativa` (o `decreto`) y `verificado`; ninguna se borra por aplicación porque los expedientes históricos las referencian por FK. Lectura pública (P incluido) porque la explicabilidad (L14, L15) y el debido proceso (L03) llegan hasta el ciudadano y el verificador anónimo. Escritura: solo A.
 
+El corpus CNT (`infracciones` e `infraccion_literales`) recibe además gobierno propio en el lote 73: `verificado` deja de ser un booleano anónimo y exige actor, instante y huella SHA-256 del texto+cita calculada por la base; el retiro es `vigente = false` (nunca borrado); toda escritura pasa por la única RPC humana `publicar_corpus_cnt()`, y una carga o migración reaplicada no revierte verificaciones ni retiros (prueba 51). Los catálogos restantes conservan su `verificado` simple.
+
 #### `public.infracciones`
 
 Una fila es un código oficial de la Res. 3027/2010 con su cuantía en salarios mínimos diarios.
@@ -261,10 +263,13 @@ Una fila es un código oficial de la Res. 3027/2010 con su cuantía en salarios 
 | `inmoviliza` | `boolean` | not null, default false | Si la infracción conlleva inmovilización | |
 | `fuente_normativa` | `text` | not null | Cita del texto oficial | Trazabilidad normativa |
 | `verificado` | `boolean` | not null, default false | Cotejado contra el texto oficial | Marcador de deuda de cotejo |
+| `verificado_por` | `uuid` | FK `perfiles(id)`, null | Quién verificó el texto y la cita | Procedencia del acto (lote 73); no se hereda |
+| `verificado_en` | `timestamptz` | null | Instante de la verificación (reloj de la base) | Junto con actor y huella forma la procedencia completa |
+| `verificacion_huella` | `text` | null, 64 hex | SHA-256 de `descripcion`+`fuente_normativa` al verificar | La calcula `corpus_cnt_huella()`; un cliente jamás la envía |
 | `vigente` | `boolean` | not null, default true | | Retirar sin borrar |
 | `creado_en` | `timestamptz` | not null | | |
 
-Restricciones: `infracciones_codigo_formato`, `infracciones_cuantia_pos`. W/L: escribe A; lee todos.
+Restricciones: `infracciones_codigo_formato`, `infracciones_cuantia_pos`, `infracciones_verificacion_coherente` (`verificado` ⇔ actor+fecha+huella no nulos), `infracciones_huella_hex` y `infracciones_huella_coherente` (la huella registrada es la del texto y la cita vigentes). Trigger `trg_corpus_cnt_guardia` (BEFORE INSERT/UPDATE/DELETE, `ENABLE ALWAYS`): clave natural y `creado_en` inmutables, DELETE prohibido incluso para el owner, y fuera de `publicar_corpus_cnt()` una carga no verifica, no reactiva un retiro ni reescribe una fila verificada. Trigger `trg_corpus_cnt_auditar` (AFTER INSERT/UPDATE): cada cambio efectivo queda en `auditoria_log`. W/L: escribe A solo por `publicar_corpus_cnt()` (SECURITY DEFINER, `app_es_administrador()`); `authenticated` no tiene INSERT/UPDATE/DELETE ni política de escritura; lee todos.
 
 #### `public.infraccion_literales`
 
@@ -276,10 +281,14 @@ Una fila es un literal (`a`..`z`) dentro de un código. Es el destino de la **FK
 | `literal` | `text` | PK compuesta, `^[a-z]$` | |
 | `descripcion` | `text` | not null | Texto del literal; `[texto por transcribir …]` mientras no esté cotejado |
 | `fuente_normativa` | `text` | not null | `PENDIENTE: …` mientras no se coteje |
-| `verificado` | `boolean` | not null, default false | |
+| `verificado` | `boolean` | not null, default false | Cotejado; exige procedencia completa |
+| `vigente` | `boolean` | not null, default true | Retiro explícito sin borrado (lote 73) |
+| `verificado_por` | `uuid` | FK `perfiles(id)`, null | Actor de la verificación |
+| `verificado_en` | `timestamptz` | null | Instante de la verificación |
+| `verificacion_huella` | `text` | null, 64 hex | SHA-256 de `descripcion`+`fuente_normativa` |
 | `creado_en` | `timestamptz` | not null | |
 
-W/L: escribe A; lee todos.
+Restricciones: `infraccion_literales_letra`, `infraccion_literales_verificacion_coherente`, `infraccion_literales_huella_hex` y `infraccion_literales_huella_coherente`. Mismos triggers de gobierno y auditoría que `infracciones`. W/L: escribe A solo por `publicar_corpus_cnt()`; `authenticated` sin escritura directa; lee todos. Es el destino de la FK compuesta desde `clasificaciones`, `decisiones` y `dataset_muestras`: retirar un literal no invalida esas referencias.
 
 #### `public.parametros_anuales`
 
@@ -1392,6 +1401,10 @@ funciones con privilegios explícitos en `public` y `antifraude`. «Ejecuta» in
 | `crear_cliente_integracion(text, text[], timestamptz)`, `rotar_cliente_integracion(uuid)`, `cambiar_activo_cliente_integracion(uuid, boolean)` | public | volatile, definer | authenticated (solo A) | Clientes de integración auditados |
 | `crear_borrador_perfil(text, uuid, uuid, uuid, uuid, jsonb, text)` | antifraude | volatile, definer | authenticated (solo A) | Borrador copiado del perfil vigente |
 | `publicar_configuracion(text, jsonb, text)` | public | volatile, definer | authenticated (solo A) | Versión siguiente de una clave de configuración |
+| `corpus_cnt_huella(text, text)` | public | immutable, invoker, sql | nadie (uso interno) | SHA-256 hex de descripción+cita del corpus CNT; la usan los CHECK y `publicar_corpus_cnt()` |
+| `corpus_cnt_guardia()` | public | trigger, definer | trigger | Inmutabilidad de clave/`creado_en`, no borrado y reaplicación inocua del corpus CNT (`ENABLE ALWAYS`) |
+| `corpus_cnt_auditar()` | public | trigger, definer | trigger | Audita cada INSERT/UPDATE efectivo del corpus CNT con publicación, clave y columnas cambiadas |
+| `publicar_corpus_cnt(jsonb)` | public | volatile, definer | authenticated (solo A) | Única vía humana del corpus CNT: lote atómico con advisory lock, validación en dos fases y esperado optimista |
 | `registrar_clave_firma(text, text, uuid)` | public | volatile, definer | authenticated (solo A) | Clave pública Ed25519 con huella |
 | `reservar_analisis_simulacion(uuid)` | public | volatile, definer | authenticated (solo A) | Reserva una corrida pendiente para el simulador |
 | `analisis_consumidor_guardia()` | public | trigger | trigger | `consumidor` solo pasa de `worker` a `simulador`, y la reservada es simulada |
@@ -1405,7 +1418,7 @@ funciones con privilegios explícitos en `public` y `antifraude`. «Ejecuta» in
 | `decisiones_motivo_obligatorio()` | public | trigger, invoker | trigger | `23502` en una decisión sin motivo |
 | `decisiones_append_only()` | public | trigger, invoker | trigger | Append-only con la única excepción de la retención del motivo |
 
-La huella del catálogo cuenta 130 funciones (112 en `public`, 18 en `antifraude`) y 87 triggers en los dos esquemas, incluidos los de NeuroCNT, descritos en [neurocnt.md](neurocnt.md); cifras verificadas en el arnés. Todas las funciones tienen `set search_path = ''`. Los triggers son `SECURITY DEFINER` salvo los dos genéricos (`set_actualizado_en`, `abortar_mutacion`) y `reportes_clasificacion_worker_guardia`, `simulador_escritura_guardia`, `decisiones_motivo_obligatorio`, `decisiones_append_only` y `antifraude.perfil_retirado_inmutable`, que son invoker porque comparan `current_user`, que dentro de SECURITY DEFINER sería siempre el owner.
+La huella del catálogo cuenta 173 funciones (147 en `public`, 26 en `antifraude`) y 91 triggers en los dos esquemas, incluidos los de NeuroCNT y los cuatro del gobierno del corpus CNT (lote 73), descritos en [neurocnt.md](neurocnt.md); cifras contadas sobre el catálogo de Supabase local con las migraciones 01–73 aplicadas (2026-09-19). Todas las funciones tienen `set search_path = ''`. Los triggers son `SECURITY DEFINER` salvo los dos genéricos (`set_actualizado_en`, `abortar_mutacion`) y `reportes_clasificacion_worker_guardia`, `simulador_escritura_guardia`, `decisiones_motivo_obligatorio`, `decisiones_append_only` y `antifraude.perfil_retirado_inmutable`, que son invoker porque comparan `current_user`, que dentro de SECURITY DEFINER sería siempre el owner.
 
 ### 7.2 Fichas de las funciones contractuales
 
@@ -1746,6 +1759,7 @@ Todas son SECURITY DEFINER, las ejecuta `authenticated` y su primera sentencia e
 | `crear_cliente_integracion(p_nombre text, p_scopes text[], p_expira_en timestamptz default null)` → `(cliente_id, prefijo_clave, api_key)` | Genera `api_key = 'qtp_' + 64 hex`, guarda `prefijo_clave = left(api_key, 8)` y el SHA-256 (el que compara `autenticar_cliente_integracion()`) y devuelve la clave una sola vez | `22023 cliente_integracion_nombre_invalido` (3..80), `cliente_integracion_scopes_invalidos`, `cliente_integracion_expiracion_invalida`; `23505` nombre repetido | `cliente_integracion.creado`, con scopes y prefijo |
 | `rotar_cliente_integracion(p_cliente_id uuid)` → `(prefijo_clave, api_key)` | Sustituye la clave; la anterior deja de autenticar | `P0002 cliente_integracion_inexistente` | `cliente_integracion.rotado` |
 | `cambiar_activo_cliente_integracion(p_cliente_id uuid, p_activo boolean)` | Activa o desactiva el cliente | `22023 activo_requerido`, `P0002 cliente_integracion_inexistente` | `cliente_integracion.activo_cambiado` |
+| `publicar_corpus_cnt(p_cambios jsonb)` → `uuid` | Aplica en una transacción el lote completo de altas/actualizaciones del corpus CNT (`descripcion`, `fuente_normativa`, `vigente`, `verificado`), calcula actor/instante/huella de cada verificación, agrupa la auditoría por `publicacion_id` y serializa con advisory lock global. Un elemento inválido revierte todo el lote | `42501 publicar_corpus_cnt_no_autorizado`; `22023 corpus_cnt_cambios_invalidos`, `corpus_cnt_sin_cambios`, `corpus_cnt_clave_desconocida`, `corpus_cnt_campo_faltante`, `corpus_cnt_objetivo_duplicado`, `corpus_cnt_operacion_invalida`, `corpus_cnt_objeto_invalido`; `P0002 corpus_cnt_objetivo_inexistente`; `23503 corpus_cnt_codigo_inexistente`; `40001 corpus_cnt_conflicto_concurrencia` | `corpus_cnt.infraccion_insertada`, `corpus_cnt.infraccion_actualizada`, `corpus_cnt.literal_insertado`, `corpus_cnt.literal_actualizado`, con `detalle.publicacion_id` compartido |
 | `antifraude.crear_borrador_perfil(p_clave text, p_configuracion_pipeline_id uuid, p_configuracion_pesos_id uuid, p_configuracion_umbrales_id uuid, p_configuracion_bandas_id uuid, p_regla_agregacion jsonb, p_notas text)` → `uuid`, todos con default null salvo `p_clave` | Copia el perfil vigente con las sustituciones no nulas y sus modelos por etapa, en `borrador`; conserva la calibración solo si los umbrales no cambian | `P0002 perfil_vigente_inexistente`, `22023 perfil_clave_invalida`, `23505` clave repetida y los de `trg_perfiles_ejecucion_coherente` | `perfil.borrador_creado` |
 | `antifraude.publicar_perfil(p_borrador_id uuid)` | Ficha propia en esta sección | | `perfil.publicado` |
 | `publicar_configuracion(p_clave text, p_valor jsonb, p_descripcion text default null)` → `uuid` | Bloquea la clave, cierra la versión vigente e inserta `version = max + 1` con `creado_por = auth.uid()`; el contrato lo valida `config_<clave>_esquema` | `23514` clave nula o fuera del dominio, `22023 configuracion_valor_invalido`, `22023 metas_reto_duplicadas` | `configuracion.publicada`, con clave y versión |

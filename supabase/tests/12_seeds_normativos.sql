@@ -43,10 +43,14 @@ select is((select count(*)::int from public.infraccion_literales where codigo_in
 select is((select count(*)::int from public.infraccion_literales where codigo_infraccion = 'C.14'),
           5, 'C.14 tiene 5 literales (a-e)');
 select ok(exists (select 1 from public.infraccion_literales
-                   where codigo_infraccion = 'C.24' and literal = 'e' and verificado),
-          'C.24 literal e es el UNICO literal transcrito verbatim y verificado');
-select is((select count(*)::int from public.infraccion_literales where verificado), 1,
-          'y es el unico verificado');
+                   where codigo_infraccion = 'C.24' and literal = 'e'),
+          'C.24 literal e sigue siendo el UNICO literal transcrito verbatim');
+select is((select count(*)::int from public.infraccion_literales where verificado), 0,
+          'ninguna verificacion anonima se hereda: C.24/e queda pendiente de reverificacion con procedencia');
+select is((select count(*)::int from public.infraccion_literales where verificacion_huella is not null), 0,
+          'ninguna fila sembrada por migracion lleva huella de verificacion');
+select ok((select bool_and(vigente) from public.infraccion_literales),
+          'los literales sembrados nacen vigentes: el retiro es un acto explicito');
 select is((select count(*)::int from public.infraccion_literales
             where codigo_infraccion in ('C.03','B.03')), 0,
           'C.03 y B.03 no se subdividen en literales');

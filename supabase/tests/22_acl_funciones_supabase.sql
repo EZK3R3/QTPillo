@@ -38,7 +38,7 @@ where n.nspname in ('public','antifraude') and p.prokind = 'f'
     'mapa_calor_reportes','serie_reportes','crear_cliente_integracion',
     'rotar_cliente_integracion','cambiar_activo_cliente_integracion',
     'crear_borrador_perfil','publicar_configuracion','registrar_clave_firma',
-    'reservar_analisis_simulacion'))
+    'reservar_analisis_simulacion','publicar_corpus_cnt'))
 order by r.rol, n.nspname, p.proname;
 
 -- E11: el comportamiento efectivo del DEFAULT, no su representacion, para todos los roles

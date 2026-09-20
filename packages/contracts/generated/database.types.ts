@@ -2952,7 +2952,11 @@ export type Database = {
           descripcion: string
           fuente_normativa: string
           literal: string
+          verificacion_huella: string | null
           verificado: boolean
+          verificado_en: string | null
+          verificado_por: string | null
+          vigente: boolean
         }
         Insert: {
           codigo_infraccion: string
@@ -2960,7 +2964,11 @@ export type Database = {
           descripcion: string
           fuente_normativa: string
           literal: string
+          verificacion_huella?: string | null
           verificado?: boolean
+          verificado_en?: string | null
+          verificado_por?: string | null
+          vigente?: boolean
         }
         Update: {
           codigo_infraccion?: string
@@ -2968,7 +2976,11 @@ export type Database = {
           descripcion?: string
           fuente_normativa?: string
           literal?: string
+          verificacion_huella?: string | null
           verificado?: boolean
+          verificado_en?: string | null
+          verificado_por?: string | null
+          vigente?: boolean
         }
         Relationships: [
           {
@@ -2977,6 +2989,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "infracciones"
             referencedColumns: ["codigo"]
+          },
+          {
+            foreignKeyName: "infraccion_literales_verificado_por_fkey"
+            columns: ["verificado_por"]
+            isOneToOne: false
+            referencedRelation: "perfiles"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -2990,7 +3009,10 @@ export type Database = {
           descripcion: string
           fuente_normativa: string
           inmoviliza: boolean
+          verificacion_huella: string | null
           verificado: boolean
+          verificado_en: string | null
+          verificado_por: string | null
           vigente: boolean
         }
         Insert: {
@@ -3002,7 +3024,10 @@ export type Database = {
           descripcion: string
           fuente_normativa: string
           inmoviliza?: boolean
+          verificacion_huella?: string | null
           verificado?: boolean
+          verificado_en?: string | null
+          verificado_por?: string | null
           vigente?: boolean
         }
         Update: {
@@ -3014,10 +3039,21 @@ export type Database = {
           descripcion?: string
           fuente_normativa?: string
           inmoviliza?: boolean
+          verificacion_huella?: string | null
           verificado?: boolean
+          verificado_en?: string | null
+          verificado_por?: string | null
           vigente?: boolean
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "infracciones_verificado_por_fkey"
+            columns: ["verificado_por"]
+            isOneToOne: false
+            referencedRelation: "perfiles"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       modelos_ia: {
         Row: {
@@ -3923,6 +3959,10 @@ export type Database = {
       }
       contexto_fuentes_unicas: { Args: { p_fuentes: Json }; Returns: boolean }
       contexto_reporte_v1_schema: { Args: never; Returns: Json }
+      corpus_cnt_huella: {
+        Args: { p_descripcion: string; p_fuente_normativa: string }
+        Returns: string
+      }
       crear_cliente_integracion: {
         Args: { p_expira_en?: string; p_nombre: string; p_scopes: string[] }
         Returns: {
@@ -4197,6 +4237,7 @@ export type Database = {
         Args: { p_clave: string; p_descripcion?: string; p_valor: Json }
         Returns: string
       }
+      publicar_corpus_cnt: { Args: { p_cambios: Json }; Returns: string }
       reconciliar_retencion: { Args: never; Returns: Json }
       recuperar_analisis_colgados: {
         Args: { p_max_silencio?: string }

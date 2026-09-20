@@ -62,18 +62,41 @@ describe('AdminService', () => {
     await expect(servicio.cambiarRol('perfil-otro', 'validador')).rejects.toMatchObject({ codigo: 'ADM-SIN-FILA' });
   });
 
-  it('rol y catálogos escriben solo el campo editado de la fila indicada', async () => {
+  it('rol y reglas escriben solo el campo editado de la fila indicada', async () => {
     const { servicio, consultas } = montar(unaFila);
     await servicio.cambiarRol('perfil-otro', 'validador');
-    await servicio.actualizarInfraccion('C.02', { verificado: true });
-    await servicio.actualizarLiteral('C.24', 'e', false);
     await servicio.actualizarRegla('regla-1', true);
     expect(consultas.map((c) => [c.esquema, c.tabla, c.operacion, c.cambios, c.filtros.map((f) => [f.columna, f.valor]), c.columnas])).toEqual([
       ['public', 'perfiles', 'update', { rol: 'validador' }, [['id', 'perfil-otro']], 'id'],
-      ['public', 'infracciones', 'update', { verificado: true }, [['codigo', 'C.02']], 'codigo'],
-      ['public', 'infraccion_literales', 'update', { verificado: false }, [['codigo_infraccion', 'C.24'], ['literal', 'e']], 'literal'],
       ['public', 'reglas_pico_placa', 'update', { verificado: true }, [['id', 'regla-1']], 'id'],
     ]);
+  });
+
+  it('el corpus se publica con UNA sola RPC y nunca con UPDATE directo', async () => {
+    const { servicio, consultas } = montar(unaFila);
+    const cambios = [
+      {
+        op: 'actualizar' as const,
+        objeto: 'infraccion' as const,
+        codigo: 'C.02',
+        esperado: { descripcion: 'Estacionar', fuenteNormativa: 'Res. 3027', vigente: true, verificado: false },
+        nuevo: { descripcion: 'Estacionar', fuenteNormativa: 'Res. 3027', vigente: true, verificado: true },
+      },
+    ];
+    await expect(servicio.publicarCorpus(cambios)).resolves.toBe('id-nuevo');
+    expect(consultas).toHaveLength(1);
+    expect(consultas[0]).toMatchObject({ esquema: 'public', rpc: 'publicar_corpus_cnt', argumentos: { p_cambios: cambios }, operacion: 'rpc' });
+  });
+
+  it('ningún método escribe infracciones ni infraccion_literales directamente', async () => {
+    const { servicio, consultas } = montar(unaFila);
+    await servicio.infracciones();
+    await servicio.literales();
+    await servicio.publicarCorpus([]);
+    const escriturasCorpus = consultas.filter(
+      (c) => (c.tabla === 'infracciones' || c.tabla === 'infraccion_literales') && c.operacion !== 'select',
+    );
+    expect(escriturasCorpus).toEqual([]);
   });
 
   it('las lecturas piden solo las columnas que pinta la pantalla y mapean reglas y perfiles', async () => {

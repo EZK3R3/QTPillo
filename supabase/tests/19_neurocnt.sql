@@ -25,8 +25,17 @@ insert into public.modelos_ia(id,clave,nombre,proveedor,tipo,version,prompt_vers
 ('19000000-0000-4000-8000-000000000041','t19-llm','t19-llm','mock','llm','1','normativo.v1','MIT');
 insert into public.fuentes_normativas(id,tipo,titulo,dominio,url_base,referencia_oficial,activa,verificada) values
 ('19000000-0000-4000-8000-000000000050','ley','Fuente simulada de prueba','normativa.example.test','https://normativa.example.test/ley','Solo prueba',true,true);
--- Aprobacion del catalogo SOLO en esta transaccion de prueba (rollback).
-update public.infracciones set verificado=true where codigo='C.24';
+-- Aprobacion del catalogo SOLO por la via humana auditada (lote 73), nunca UPDATE directo.
+select set_config('request.jwt.claims','{"sub":"19000000-0000-4000-8000-000000000003","role":"authenticated"}',true);
+select public.publicar_corpus_cnt(jsonb_build_array(
+  jsonb_build_object('op','actualizar','objeto','infraccion','codigo','C.24',
+    'esperado',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',verificado) from public.infracciones where codigo='C.24'),
+    'nuevo',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',true) from public.infracciones where codigo='C.24')),
+  jsonb_build_object('op','actualizar','objeto','literal','codigo_infraccion','C.24','literal','e',
+    'esperado',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',verificado) from public.infraccion_literales where codigo_infraccion='C.24' and literal='e'),
+    'nuevo',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',true,'verificado',true) from public.infraccion_literales where codigo_infraccion='C.24' and literal='e'))
+));
+select set_config('request.jwt.claims','',true);
 create temporary table ids19 as select public.registrar_neurocnt('19000000-0000-4000-8000-000000000030','19000000-0000-4000-8000-000000000010',(select pipeline_version from public.analisis where id='19000000-0000-4000-8000-000000000030'),'test19') as ejecucion;
 select is(public.registrar_neurocnt('19000000-0000-4000-8000-000000000030','19000000-0000-4000-8000-000000000010',(select pipeline_version from public.analisis where id='19000000-0000-4000-8000-000000000030'),'test19'),(select ejecucion from ids19),'registro idempotente');
 select throws_ok($$select public.registrar_neurocnt('19000000-0000-4000-8000-000000000030','19000000-0000-4000-8000-000000000010','otro','test19')$$,'P0001','neurocnt_pipeline_no_fijado','no ultima configuracion implicita');
@@ -88,7 +97,7 @@ select '19000000-0000-4000-8000-000000000090',ejecucion,'19000000-0000-4000-8000
 jsonb_build_object('schema_version','neurocnt_solicitud_evaluacion_normativa.v1','evaluacion_id','19000000-0000-4000-8000-000000000090','modelo_id','19000000-0000-4000-8000-000000000041','prompt_version','normativo.v1','schema_salida','neurocnt_resultado_normativo.v1','catalogo_version',1,'confianza_version','autodeclarada.v1',
 'caso',jsonb_build_object('schema_version','neurocnt_caso_clasificacion.v1','ejecucion_id',ejecucion,'hechos',jsonb_build_array(jsonb_build_object('hecho_id','19000000-0000-4000-8000-000000000070','clave','conductor.casco','catalogo_version',1,'valor','ausente','indeterminado',false,'confianza',0.93)),'contexto',jsonb_build_object('disponible',false,'ciudad_id',null,'fecha_hora_local',null),'vehiculo',null,'capacidades_evaluables',jsonb_build_array('casco'),'capacidades_omitidas','[]'::jsonb),
 'consultas',jsonb_build_array(jsonb_build_object('consulta_id','19000000-0000-4000-8000-000000000080','fuente_id','19000000-0000-4000-8000-000000000050','estado','completada','resultados',(select jsonb_agg(to_jsonb(r)-'consulta_id') from public.consulta_resultados r where consulta_id='19000000-0000-4000-8000-000000000080'))),
-'catalogo_habilitado',jsonb_build_array(jsonb_build_object('codigo','C.24','literal',null))) from ids19;
+'catalogo_habilitado',jsonb_build_array(jsonb_build_object('codigo','C.24','literal','e'))) from ids19;
 insert into public.evaluacion_hechos values('19000000-0000-4000-8000-000000000090','19000000-0000-4000-8000-000000000070');
 insert into public.evaluacion_consultas values('19000000-0000-4000-8000-000000000090','19000000-0000-4000-8000-000000000080');
 -- Una respuesta con_candidatas no puede cerrar vacia, incluso en transaccion. Dos capas
@@ -106,13 +115,29 @@ select case when exists (select 1 from pg_extension where extname='pg_jsonschema
  then throws_ok($v$select pg_temp.cierre19('[]'::jsonb)$v$,'23514',null,'el esquema de salida rechaza con_candidatas con candidatas vacias')
  else skip(1,'requiere pg_jsonschema real: el arnes acepta cualquier JSON y la carga vacia llegaria al trigger') end;
 -- Capa 2, trigger: candidata valida para el esquema que no tiene fila en clasificaciones.
-select throws_ok($v$select pg_temp.cierre19('[{"codigo":"C.24","literal":null,"confianza":0.86,"hechos_ids":["19000000-0000-4000-8000-000000000070"],"soportes_normativos":[{"consulta_id":"19000000-0000-4000-8000-000000000080","resultado_orden":1}],"explicacion":"Fundamento de prueba","incertidumbres":[]}]'::jsonb)$v$,'P0001','neurocnt_candidatas_estado','con_candidatas requiere filas reales');
-insert into public.clasificaciones(id,analisis_id,reporte_id,fuente,codigo_infraccion,confianza,razonamiento,esquema_valido,modelo_id,prompt_version,neurocnt_ejecucion_id,evaluacion_normativa_id,metodo)
-select '19000000-0000-4000-8000-000000000100','19000000-0000-4000-8000-000000000030','19000000-0000-4000-8000-000000000010','neurocnt','C.24',0.86,'Fundamento de prueba',true,'19000000-0000-4000-8000-000000000041','normativo.v1',ejecucion,'19000000-0000-4000-8000-000000000090','llm_fundamentado' from ids19;
+select throws_ok($v$select pg_temp.cierre19('[{"codigo":"C.24","literal":"e","confianza":0.86,"hechos_ids":["19000000-0000-4000-8000-000000000070"],"soportes_normativos":[{"consulta_id":"19000000-0000-4000-8000-000000000080","resultado_orden":1}],"explicacion":"Fundamento de prueba","incertidumbres":[]}]'::jsonb)$v$,'P0001','neurocnt_candidatas_estado','con_candidatas requiere filas reales');
+insert into public.clasificaciones(id,analisis_id,reporte_id,fuente,codigo_infraccion,literal,confianza,razonamiento,esquema_valido,modelo_id,prompt_version,neurocnt_ejecucion_id,evaluacion_normativa_id,metodo)
+select '19000000-0000-4000-8000-000000000100','19000000-0000-4000-8000-000000000030','19000000-0000-4000-8000-000000000010','neurocnt','C.24','e',0.86,'Fundamento de prueba',true,'19000000-0000-4000-8000-000000000041','normativo.v1',ejecucion,'19000000-0000-4000-8000-000000000090','llm_fundamentado' from ids19;
 insert into public.clasificacion_hechos values('19000000-0000-4000-8000-000000000100','19000000-0000-4000-8000-000000000070');
 insert into public.clasificacion_soportes_normativos values('19000000-0000-4000-8000-000000000100','19000000-0000-4000-8000-000000000080',1);
-select throws_ok($$insert into public.clasificaciones(id,analisis_id,reporte_id,fuente,codigo_infraccion,confianza,razonamiento,esquema_valido,modelo_id,prompt_version,neurocnt_ejecucion_id,evaluacion_normativa_id,metodo) select gen_random_uuid(),analisis_id,reporte_id,fuente,codigo_infraccion,confianza,razonamiento,esquema_valido,modelo_id,prompt_version,neurocnt_ejecucion_id,evaluacion_normativa_id,metodo from public.clasificaciones where id='19000000-0000-4000-8000-000000000100'$$,'23505',null,'literal NULL no evade candidata unica');
-update public.evaluaciones_normativas set estado='con_candidatas',respuesta_canonica='{"schema_version":"neurocnt_resultado_normativo.v1","estado":"con_candidatas","candidatas":[{"codigo":"C.24","literal":null,"confianza":0.86,"hechos_ids":["19000000-0000-4000-8000-000000000070"],"soportes_normativos":[{"consulta_id":"19000000-0000-4000-8000-000000000080","resultado_orden":1}],"explicacion":"Fundamento de prueba","incertidumbres":[]}],"omisiones":[]}' where id='19000000-0000-4000-8000-000000000090';
+select throws_ok($$insert into public.clasificaciones(id,analisis_id,reporte_id,fuente,codigo_infraccion,literal,confianza,razonamiento,esquema_valido,modelo_id,prompt_version,neurocnt_ejecucion_id,evaluacion_normativa_id,metodo) select gen_random_uuid(),analisis_id,reporte_id,fuente,codigo_infraccion,literal,confianza,razonamiento,esquema_valido,modelo_id,prompt_version,neurocnt_ejecucion_id,evaluacion_normativa_id,metodo from public.clasificaciones where id='19000000-0000-4000-8000-000000000100'$$,'23505',null,'la candidata unica no se evade');
+-- Retiro sin borrado por la via humana: la candidata historica se conserva y una nueva se rechaza.
+select set_config('request.jwt.claims','{"sub":"19000000-0000-4000-8000-000000000003","role":"authenticated"}',true);
+select public.publicar_corpus_cnt(jsonb_build_array(
+  jsonb_build_object('op','actualizar','objeto','literal','codigo_infraccion','C.24','literal','e',
+    'esperado',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',verificado) from public.infraccion_literales where codigo_infraccion='C.24' and literal='e'),
+    'nuevo',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',false,'verificado',verificado) from public.infraccion_literales where codigo_infraccion='C.24' and literal='e'))
+));
+select throws_ok($$insert into public.clasificaciones(id,analisis_id,reporte_id,fuente,codigo_infraccion,literal,confianza,razonamiento,esquema_valido,modelo_id,prompt_version,neurocnt_ejecucion_id,evaluacion_normativa_id,metodo) select gen_random_uuid(),analisis_id,reporte_id,fuente,'C.24','e',0.80,'candidata con literal retirado',true,modelo_id,prompt_version,neurocnt_ejecucion_id,evaluacion_normativa_id,metodo from public.clasificaciones where id='19000000-0000-4000-8000-000000000100'$$,'P0001','neurocnt_codigo_no_habilitado','un literal retirado no habilita clasificaciones nuevas');
+select public.publicar_corpus_cnt(jsonb_build_array(
+  jsonb_build_object('op','actualizar','objeto','infraccion','codigo','C.24',
+    'esperado',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',verificado) from public.infracciones where codigo='C.24'),
+    'nuevo',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',false,'verificado',verificado) from public.infracciones where codigo='C.24'))
+));
+select throws_ok($$insert into public.clasificaciones(id,analisis_id,reporte_id,fuente,codigo_infraccion,confianza,razonamiento,esquema_valido,modelo_id,prompt_version,neurocnt_ejecucion_id,evaluacion_normativa_id,metodo) select gen_random_uuid(),analisis_id,reporte_id,fuente,'C.24',0.80,'candidata con codigo retirado',true,modelo_id,prompt_version,neurocnt_ejecucion_id,evaluacion_normativa_id,metodo from public.clasificaciones where id='19000000-0000-4000-8000-000000000100'$$,'P0001','neurocnt_codigo_no_habilitado','un codigo retirado no habilita clasificaciones nuevas');
+select set_config('request.jwt.claims','',true);
+select is((select count(*)::int from public.clasificaciones c join public.infraccion_literales l on l.codigo_infraccion=c.codigo_infraccion and l.literal=c.literal where c.id='19000000-0000-4000-8000-000000000100'),1,'retirar no borra: la clasificacion historica y su FK compuesta siguen resolviendo');
+update public.evaluaciones_normativas set estado='con_candidatas',respuesta_canonica='{"schema_version":"neurocnt_resultado_normativo.v1","estado":"con_candidatas","candidatas":[{"codigo":"C.24","literal":"e","confianza":0.86,"hechos_ids":["19000000-0000-4000-8000-000000000070"],"soportes_normativos":[{"consulta_id":"19000000-0000-4000-8000-000000000080","resultado_orden":1}],"explicacion":"Fundamento de prueba","incertidumbres":[]}],"omisiones":[]}' where id='19000000-0000-4000-8000-000000000090';
 set constraints all immediate;
 set constraints all deferred;
 -- Mismo UUID de hecho pero valor opuesto y subconjunto de fragmentos falseado.

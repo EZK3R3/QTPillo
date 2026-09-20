@@ -183,6 +183,7 @@ export const ETIQUETA_MOTIVO_OMISION: Readonly<Record<MotivoOmision, string>> = 
   desactivada_por_configuracion: 'Desactivada por configuración',
   senal_inactiva: 'Señal inactiva',
   recurso_no_accesible: 'Recurso no accesible',
+  observacion_visual_ausente: 'Observación visual ausente',
   error_modelo: 'Error del modelo',
 };
 

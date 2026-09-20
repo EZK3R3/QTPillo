@@ -159,6 +159,19 @@ export function traducirErrorAdmin(error: unknown): ErrorHumano {
   if (/_no_autorizado|rol_no_autorizado/.test(texto) || codigo === '42501' || /row-level security/i.test(texto)) {
     return { codigo: 'ADM-ROL', mensaje: 'Tu cuenta no tiene rol de administrador para este cambio.' };
   }
+  // Lote 73: publicación del corpus CNT.
+  if (/corpus_cnt_objetivo_inexistente|corpus_cnt_codigo_inexistente/.test(texto)) {
+    return { codigo: 'ADM-DATOS', mensaje: 'Una fila del lote ya no existe o cambió mientras la veías. Recarga la sección y vuelve a preparar el diff.' };
+  }
+  if (codigo === '40001' || /corpus_cnt_conflicto_concurrencia/.test(texto)) {
+    return { codigo: 'ADM-CONFLICTO', mensaje: 'Otra publicación cambió el corpus antes que la tuya. Recarga la sección: no se aplicó nada.' };
+  }
+  if (/corpus_cnt_borrado_prohibido|corpus_cnt_clave_inmutable/.test(texto)) {
+    return { codigo: 'ADM-INMUTABLE', mensaje: 'El corpus no se borra ni cambia de clave: se retira con vigente=false.' };
+  }
+  if (/corpus_cnt_/.test(texto)) {
+    return { codigo: 'ADM-VALOR', mensaje: conDetalle('La base rechazó el lote del corpus; no se aplicó nada.', texto, 'corpus_cnt_cambios_invalidos') };
+  }
   if (/perfil_vigente_inexistente/.test(texto)) {
     return { codigo: 'ADM-SIN-FILA', mensaje: 'No hay un perfil vigente que copiar: publica uno antes de crear borradores.' };
   }

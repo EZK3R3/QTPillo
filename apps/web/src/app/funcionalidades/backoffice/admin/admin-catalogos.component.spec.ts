@@ -4,11 +4,35 @@ import { AdminService, type InfraccionAdmin, type LiteralAdmin, type ReglaAdmin 
 import { AdminCatalogosComponent } from './admin-catalogos.component';
 import { montarComponente, proveedorDialogo } from './pruebas-admin.fixtures';
 
+const ADMIN_UID = '51000000-0000-4000-8000-000000000001';
+
 const INFRACCIONES: InfraccionAdmin[] = [
-  { codigo: 'C.02', descripcion: 'Estacionar en sitios prohibidos', categoria: 'C', vigente: true, verificado: true },
-  { codigo: 'C.14', descripcion: 'Pico y placa', categoria: 'C', vigente: true, verificado: false },
+  { codigo: 'C.02', descripcion: 'Estacionar en sitios prohibidos', categoria: 'C', vigente: true, verificado: false, fuente_normativa: 'Res. 3027', verificado_por: null, verificado_en: null, verificacion_huella: null },
+  {
+    codigo: 'C.24',
+    descripcion: 'Conducir motocicleta sin casco',
+    categoria: 'C',
+    vigente: true,
+    verificado: true,
+    fuente_normativa: 'Ley 769/2002 art. 94',
+    verificado_por: ADMIN_UID,
+    verificado_en: '2026-09-19T12:00:00Z',
+    verificacion_huella: 'a'.repeat(64),
+  },
 ];
-const LITERALES: LiteralAdmin[] = [{ codigo_infraccion: 'C.24', literal: 'e', descripcion: 'Sin casco', verificado: false }];
+const LITERALES: LiteralAdmin[] = [
+  {
+    codigo_infraccion: 'C.24',
+    literal: 'e',
+    descripcion: 'Sin casco',
+    vigente: true,
+    verificado: false,
+    fuente_normativa: 'Ley 769/2002 art. 94',
+    verificado_por: null,
+    verificado_en: null,
+    verificacion_huella: null,
+  },
+];
 const REGLAS: ReglaAdmin[] = [
   { id: 'r1', ciudad: 'Medellín', tipoVehiculo: 'particular', diaSemana: 1, posicionDigito: 'ultimo', digitos: [6, 9], horaInicio: '05:00:00', horaFin: '20:00:00', vigenteDesde: '2026-01-01', vigenteHasta: null, verificado: true },
 ];
@@ -18,8 +42,7 @@ function servicioFalso(datos = { infracciones: INFRACCIONES, literales: LITERALE
     infracciones: vi.fn(async () => datos.infracciones),
     literales: vi.fn(async () => datos.literales),
     reglas: vi.fn(async () => datos.reglas),
-    actualizarInfraccion: vi.fn(async () => undefined),
-    actualizarLiteral: vi.fn(async () => undefined),
+    publicarCorpus: vi.fn(async (_cambios: readonly unknown[]) => 'pub-123'),
     actualizarRegla: vi.fn(async () => undefined),
   };
 }
@@ -30,59 +53,97 @@ async function montar(confirma = true, servicio = servicioFalso()) {
 }
 
 describe('AdminCatalogosComponent', () => {
-  it('pinta las tres tablas con los data-testid históricos y los conmutadores con su estado', async () => {
-    const { porTestid, raiz } = await montar();
+  it('pinta las tres tablas, la procedencia y los borradores precargados', async () => {
+    const { porTestid } = await montar();
     expect(porTestid('seccion-admin-catalogos')?.querySelector('h2')?.textContent?.trim()).toBe('Catálogos');
     expect(porTestid('tabla-infracciones')?.querySelectorAll('tbody tr')).toHaveLength(2);
     expect(porTestid('tabla-literales')?.querySelectorAll('tbody tr')).toHaveLength(1);
     expect(porTestid('tabla-reglas')?.querySelectorAll('tbody tr')).toHaveLength(1);
-    expect(raiz.querySelector('[aria-label="Verificado C.14"]')?.getAttribute('aria-checked')).toBe('false');
-    expect(porTestid('tabla-reglas')?.textContent).toContain('lunes');
-    expect(porTestid('tabla-reglas')?.textContent).toContain('6, 9 (ultimo)');
+    expect(porTestid('procedencia-infraccion-C.02')?.textContent).toContain('Pendiente de verificación');
+    expect(porTestid('procedencia-infraccion-C.24')?.textContent).toContain('2026');
+    expect(porTestid('procedencia-infraccion-C.24')?.querySelector('[data-testid="hash-valor"]')?.textContent).toBe('aaaaaaaa…aaaaaa');
     expect(porTestid('estado-vacio')).toBeNull();
   });
 
-  it('alternar «vigente» confirma, escribe solo ese campo, avisa el éxito y recarga', async () => {
-    const { raiz, refrescar, porTestid, servicio } = await montar();
-    raiz.querySelector<HTMLButtonElement>('[aria-label="Vigente C.02"]')?.click();
-    await refrescar();
-    await refrescar();
-    expect(servicio.actualizarInfraccion).toHaveBeenCalledWith('C.02', { vigente: false });
+  it('editar no emite red; revisar y publicar mandan UNA rpc con esperado/nuevo exactos y recargan', async () => {
+    const { raiz, porTestid, servicio } = await montar();
+    expect(servicio.publicarCorpus).not.toHaveBeenCalled();
+
+    const descripcion = porTestid<HTMLInputElement>('descripcion-infraccion-C.02')!;
+    descripcion.value = 'Estacionar corregido';
+    descripcion.dispatchEvent(new Event('input', { bubbles: true }));
+    raiz.querySelector<HTMLButtonElement>('[aria-label="Verificado C.02"]')?.click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(servicio.publicarCorpus).not.toHaveBeenCalled();
+
+    const revisar = porTestid<HTMLButtonElement>('btn-revisar-corpus')!;
+    revisar.click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(porTestid('diff-corpus')).not.toBeNull();
+    expect(porTestid('diff-corpus')?.textContent).toContain('Estacionar corregido');
+
+    porTestid<HTMLButtonElement>('btn-publicar-corpus')!.click();
+    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(servicio.publicarCorpus).toHaveBeenCalledTimes(1);
+    const cambios = servicio.publicarCorpus.mock.calls[0]?.[0];
+    expect(cambios).toEqual([
+      {
+        op: 'actualizar',
+        objeto: 'infraccion',
+        codigo: 'C.02',
+        esperado: { descripcion: 'Estacionar en sitios prohibidos', fuenteNormativa: 'Res. 3027', vigente: true, verificado: false },
+        nuevo: { descripcion: 'Estacionar corregido', fuenteNormativa: 'Res. 3027', vigente: true, verificado: true },
+      },
+    ]);
     expect(porTestid('admin-aviso')?.getAttribute('data-tono')).toBe('success');
-    expect(porTestid('admin-aviso')?.textContent).toContain('C.02');
+    expect(porTestid('admin-aviso')?.textContent).toContain('pub-123');
     expect(servicio.infracciones).toHaveBeenCalledTimes(2);
   });
 
-  it('literal y regla escriben con su clave; si la persona cancela no se escribe nada', async () => {
-    const { raiz, refrescar, servicio } = await montar();
-    raiz.querySelector<HTMLButtonElement>('[aria-label="Verificado C.24 literal e"]')?.click();
-    await refrescar();
-    await refrescar();
-    expect(servicio.actualizarLiteral).toHaveBeenCalledWith('C.24', 'e', true);
-    raiz.querySelector<HTMLButtonElement>('[aria-label="Verificada la regla de Medellín lunes"]')?.click();
-    await refrescar();
-    await refrescar();
-    expect(servicio.actualizarRegla).toHaveBeenCalledWith('r1', false);
-
-    const cancelado = await montar(false);
-    cancelado.raiz.querySelector<HTMLButtonElement>('[aria-label="Vigente C.02"]')?.click();
-    await cancelado.refrescar();
-    expect(cancelado.servicio.actualizarInfraccion).not.toHaveBeenCalled();
-    expect(cancelado.porTestid('admin-aviso')).toBeNull();
+  it('cancelar no publica y conserva el borrador', async () => {
+    const { raiz, porTestid, servicio } = await montar(false);
+    const fuente = porTestid<HTMLInputElement>('fuente-infraccion-C.02')!;
+    fuente.value = 'Otra fuente';
+    fuente.dispatchEvent(new Event('input', { bubbles: true }));
+    raiz.querySelector<HTMLButtonElement>('[aria-label="Vigente C.02"]')?.click();
+    await new Promise((r) => setTimeout(r, 0));
+    porTestid<HTMLButtonElement>('btn-revisar-corpus')!.click();
+    await new Promise((r) => setTimeout(r, 0));
+    porTestid<HTMLButtonElement>('btn-publicar-corpus')!.click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(servicio.publicarCorpus).not.toHaveBeenCalled();
+    expect(porTestid<HTMLInputElement>('fuente-infraccion-C.02')?.value).toBe('Otra fuente');
   });
 
-  it('un rechazo de la base se muestra traducido (ADM-ROL) y se anuncia', async () => {
+  it('un conflicto 40001 se traduce a ADM-CONFLICTO y conserva el borrador', async () => {
     const servicio = servicioFalso();
-    servicio.actualizarRegla.mockRejectedValue({ code: '42501', message: 'new row violates row-level security policy' });
-    const { raiz, refrescar, porTestid } = await montar(true, servicio);
-    raiz.querySelector<HTMLButtonElement>('[aria-label="Verificada la regla de Medellín lunes"]')?.click();
-    await refrescar();
-    await refrescar();
+    servicio.publicarCorpus.mockRejectedValue({ code: '40001', message: 'corpus_cnt_conflicto_concurrencia: C.02 cambio' });
+    const { porTestid } = await montar(true, servicio);
+    const descripcion = porTestid<HTMLInputElement>('descripcion-infraccion-C.02')!;
+    descripcion.value = 'Otra';
+    descripcion.dispatchEvent(new Event('input', { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 0));
+    porTestid<HTMLButtonElement>('btn-revisar-corpus')!.click();
+    await new Promise((r) => setTimeout(r, 0));
+    porTestid<HTMLButtonElement>('btn-publicar-corpus')!.click();
+    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 0));
     expect(porTestid('admin-aviso')?.getAttribute('data-tono')).toBe('danger');
-    expect(porTestid('admin-aviso')?.textContent).toContain('ADM-ROL');
+    expect(porTestid('admin-aviso')?.textContent).toContain('ADM-CONFLICTO');
+    expect(porTestid<HTMLInputElement>('descripcion-infraccion-C.02')?.value).toBe('Otra');
   });
 
-  it('sin filas muestra el estado vacío honesto y con un fallo de carga, el aviso', async () => {
+  it('la regla de pico y placa sigue su flujo por fila con actualizarRegla', async () => {
+    const { raiz, servicio } = await montar();
+    raiz.querySelector<HTMLButtonElement>('[aria-label="Verificada la regla de Medellín lunes"]')?.click();
+    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(servicio.actualizarRegla).toHaveBeenCalledWith('r1', false);
+    expect(servicio.publicarCorpus).not.toHaveBeenCalled();
+  });
+
+  it('sin filas muestra el estado vacío y con un fallo de carga, el aviso', async () => {
     const { porTestid } = await montar(true, servicioFalso({ infracciones: [], literales: [], reglas: [] }));
     expect(porTestid('estado-vacio')?.textContent).toContain('Sin datos');
     expect(porTestid('tabla-infracciones')).toBeNull();
