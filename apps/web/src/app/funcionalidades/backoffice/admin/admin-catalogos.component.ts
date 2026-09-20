@@ -123,9 +123,12 @@ const claveLiteral = (l: Pick<LiteralAdmin, 'codigo_infraccion' | 'literal'>): s
                     {{ bLiteral(l).verificado ? 'Sí' : 'No' }}
                   </button>
                 </td>
-                <td>
+                <td [attr.data-testid]="'procedencia-literal-' + l.codigo_infraccion + '-' + l.literal">
                   @if (l.verificado_por && l.verificado_en) {
                     <span>{{ l.verificado_por.slice(0, 8) }} · {{ fecha(l.verificado_en) }}</span>
+                    @if (l.verificacion_huella) {
+                      <qx-hash [valor]="l.verificacion_huella" etiqueta="huella de verificación" [copiable]="false" />
+                    }
                   } @else {
                     <span class="nota">Pendiente de verificación</span>
                   }

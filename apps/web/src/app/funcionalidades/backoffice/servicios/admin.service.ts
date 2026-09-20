@@ -66,11 +66,13 @@ interface RespuestaEscritura {
 }
 
 /**
- * Administración con el JWT del administrador: catálogos (`vigente`/`verificado`), `perfiles.rol` y
- * perfiles de ejecución. Catálogos y roles son UPDATE con `select` para comprobar que tocaron una
- * fila (con RLS, un UPDATE sin permiso no da error: afecta 0 filas). Los perfiles de ejecución nunca
- * se escriben directamente (DA-17): un borrador nace con `antifraude.crear_borrador_perfil` y se
- * publica con `antifraude.publicar_perfil`, que retira el vigente en la misma transacción (A-03).
+ * Administración con el JWT del administrador. El corpus CNT (`infracciones` e `infraccion_literales`)
+ * es SOLO lectura directa: `publicarCorpus` es su única vía humana (RPC atómica `publicar_corpus_cnt`,
+ * lote 73). `perfiles.rol` y el `verificado` de `reglas_pico_placa` siguen siendo UPDATE con `select`
+ * para comprobar que tocaron una fila (con RLS, un UPDATE sin permiso no da error: afecta 0 filas). Los
+ * perfiles de ejecución nunca se escriben directamente (DA-17): un borrador nace con
+ * `antifraude.crear_borrador_perfil` y se publica con `antifraude.publicar_perfil`, que retira el
+ * vigente en la misma transacción (A-03).
  */
 @Injectable({ providedIn: 'root' })
 export class AdminService {
@@ -154,8 +156,10 @@ export class AdminService {
   }
 
   /**
-   * Única vía humana de escritura del corpus CNT (DA-17, lote 73): exactamente una llamada RPC con
-   * el lote completo. La base valida, audita y aplica todo o nada; devuelve la referencia del acto.
+   * Única vía humana de escritura del corpus CNT (DA-17, lote 73): exactamente una llamada RPC con el
+   * lote completo. `catalogos.logica.ts` ya tradujo `esperado`/`nuevo` a las claves exactas del
+   * contrato (`descripcion`, `fuente_normativa`, `vigente`, `verificado`). La base valida, audita y
+   * aplica todo o nada; devuelve la referencia del acto.
    */
   publicarCorpus(cambios: readonly CambioCorpus[]): Promise<string> {
     return resolverDato(this.supabase.cliente.rpc('publicar_corpus_cnt', { p_cambios: cambios as unknown as Json }));

@@ -134,8 +134,8 @@ packages/contracts/
   scripts/                generar_py.py (--write | --check) · exportar_openapi.py (--write | --check) · generar_ts.mjs
 
 supabase/
-  migrations/             72 archivos de migración actuales (incluye forward CA7; historia protegida)
-  tests/                  48 archivos pgTAP actuales (incluye CA7 recaptura shadow)
+  migrations/             81 archivos de migración actuales (80 numerados, lotes 01–74, y 1 legacy; incluye forwards CA7 y posteriores; historia protegida)
+  tests/                  56 archivos pgTAP actuales (incluye CA7 recaptura shadow y corpus CNT)
   seed.sql                demostración local existente
 
 scripts/

@@ -6,10 +6,22 @@ import type { InfraccionAdmin, LiteralAdmin } from '../servicios/admin.service';
  * `publicar_corpus_cnt`, que es atómica. Aquí no hay red ni estado de Angular.
  */
 
-/** Los cuatro campos gobernados de una fila del corpus; la identidad y los metadatos no se editan. */
+/** Los cuatro campos gobernados en su forma de pantalla (camelCase); la identidad y los metadatos no se editan. */
 export interface BorradorCorpus {
   readonly descripcion: string;
   readonly fuenteNormativa: string;
+  readonly vigente: boolean;
+  readonly verificado: boolean;
+}
+
+/**
+ * Bloque `esperado`/`nuevo` con las claves EXACTAS del contrato de `publicar_corpus_cnt`:
+ * `descripcion`, `fuente_normativa`, `vigente` y `verificado`. La pantalla trabaja en camelCase
+ * (`BorradorCorpus`) y esta frontera traduce a snake_case; la RPC rechaza cualquier otra clave.
+ */
+export interface BloqueCorpusSql {
+  readonly descripcion: string;
+  readonly fuente_normativa: string;
   readonly vigente: boolean;
   readonly verificado: boolean;
 }
@@ -18,8 +30,8 @@ export interface CambioInfraccion {
   readonly op: 'actualizar';
   readonly objeto: 'infraccion';
   readonly codigo: string;
-  readonly esperado: BorradorCorpus;
-  readonly nuevo: BorradorCorpus;
+  readonly esperado: BloqueCorpusSql;
+  readonly nuevo: BloqueCorpusSql;
 }
 
 export interface CambioLiteral {
@@ -27,8 +39,8 @@ export interface CambioLiteral {
   readonly objeto: 'literal';
   readonly codigo_infraccion: string;
   readonly literal: string;
-  readonly esperado: BorradorCorpus;
-  readonly nuevo: BorradorCorpus;
+  readonly esperado: BloqueCorpusSql;
+  readonly nuevo: BloqueCorpusSql;
 }
 
 export type CambioCorpus = CambioInfraccion | CambioLiteral;
@@ -57,6 +69,16 @@ export function estadoLiteral(fila: LiteralAdmin): BorradorCorpus {
   return { descripcion: fila.descripcion, fuenteNormativa: fila.fuente_normativa, vigente: fila.vigente, verificado: fila.verificado };
 }
 
+/** Traduce el borrador de pantalla (camelCase) al bloque SQL exacto que exige la RPC (snake_case). */
+export function aBloqueCorpusSql(borrador: BorradorCorpus): BloqueCorpusSql {
+  return {
+    descripcion: borrador.descripcion,
+    fuente_normativa: borrador.fuenteNormativa,
+    vigente: borrador.vigente,
+    verificado: borrador.verificado,
+  };
+}
+
 /** La base exige descripción y cita no vacías; se valida en el navegador antes de publicar. */
 export function validarFilaCorpus(borrador: BorradorCorpus): string[] {
   const errores: string[] = [];
@@ -71,10 +93,10 @@ function sinCambios(a: BorradorCorpus, b: BorradorCorpus): boolean {
   );
 }
 
-/** Un cambio nulo es un no-op: no viaja a la base. */
+/** Un cambio nulo es un no-op: no viaja a la base. El bloque se emite con las claves del contrato SQL. */
 export function crearCambioInfraccion(codigo: string, esperado: BorradorCorpus, nuevo: BorradorCorpus): CambioInfraccion | null {
   if (sinCambios(esperado, nuevo)) return null;
-  return { op: 'actualizar', objeto: 'infraccion', codigo, esperado, nuevo };
+  return { op: 'actualizar', objeto: 'infraccion', codigo, esperado: aBloqueCorpusSql(esperado), nuevo: aBloqueCorpusSql(nuevo) };
 }
 
 export function crearCambioLiteral(
@@ -84,7 +106,14 @@ export function crearCambioLiteral(
   nuevo: BorradorCorpus,
 ): CambioLiteral | null {
   if (sinCambios(esperado, nuevo)) return null;
-  return { op: 'actualizar', objeto: 'literal', codigo_infraccion: codigoInfraccion, literal, esperado, nuevo };
+  return {
+    op: 'actualizar',
+    objeto: 'literal',
+    codigo_infraccion: codigoInfraccion,
+    literal,
+    esperado: aBloqueCorpusSql(esperado),
+    nuevo: aBloqueCorpusSql(nuevo),
+  };
 }
 
 /** Filtra no-ops y ordena por objeto (códigos antes que literales), código y literal. */
@@ -113,8 +142,8 @@ export function diffPublicacion(cambios: readonly CambioCorpus[]): FilaDiff[] {
     if (c.esperado.descripcion !== c.nuevo.descripcion) {
       filas.push({ objeto, clave, campo: 'descripcion', antes: c.esperado.descripcion, despues: c.nuevo.descripcion });
     }
-    if (c.esperado.fuenteNormativa !== c.nuevo.fuenteNormativa) {
-      filas.push({ objeto, clave, campo: 'fuente_normativa', antes: c.esperado.fuenteNormativa, despues: c.nuevo.fuenteNormativa });
+    if (c.esperado.fuente_normativa !== c.nuevo.fuente_normativa) {
+      filas.push({ objeto, clave, campo: 'fuente_normativa', antes: c.esperado.fuente_normativa, despues: c.nuevo.fuente_normativa });
     }
     if (c.esperado.vigente !== c.nuevo.vigente) {
       filas.push({ objeto, clave, campo: 'vigente', antes: mostrar(c.esperado.vigente), despues: mostrar(c.nuevo.vigente) });

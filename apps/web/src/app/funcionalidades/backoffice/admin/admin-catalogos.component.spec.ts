@@ -32,6 +32,17 @@ const LITERALES: LiteralAdmin[] = [
     verificado_en: null,
     verificacion_huella: null,
   },
+  {
+    codigo_infraccion: 'C.24',
+    literal: 'f',
+    descripcion: 'Casco certificado',
+    vigente: true,
+    verificado: true,
+    fuente_normativa: 'Ley 769/2002 art. 94',
+    verificado_por: ADMIN_UID,
+    verificado_en: '2026-09-19T12:30:00Z',
+    verificacion_huella: 'b'.repeat(64),
+  },
 ];
 const REGLAS: ReglaAdmin[] = [
   { id: 'r1', ciudad: 'Medellín', tipoVehiculo: 'particular', diaSemana: 1, posicionDigito: 'ultimo', digitos: [6, 9], horaInicio: '05:00:00', horaFin: '20:00:00', vigenteDesde: '2026-01-01', vigenteHasta: null, verificado: true },
@@ -57,11 +68,14 @@ describe('AdminCatalogosComponent', () => {
     const { porTestid } = await montar();
     expect(porTestid('seccion-admin-catalogos')?.querySelector('h2')?.textContent?.trim()).toBe('Catálogos');
     expect(porTestid('tabla-infracciones')?.querySelectorAll('tbody tr')).toHaveLength(2);
-    expect(porTestid('tabla-literales')?.querySelectorAll('tbody tr')).toHaveLength(1);
+    expect(porTestid('tabla-literales')?.querySelectorAll('tbody tr')).toHaveLength(2);
     expect(porTestid('tabla-reglas')?.querySelectorAll('tbody tr')).toHaveLength(1);
     expect(porTestid('procedencia-infraccion-C.02')?.textContent).toContain('Pendiente de verificación');
     expect(porTestid('procedencia-infraccion-C.24')?.textContent).toContain('2026');
     expect(porTestid('procedencia-infraccion-C.24')?.querySelector('[data-testid="hash-valor"]')?.textContent).toBe('aaaaaaaa…aaaaaa');
+    expect(porTestid('procedencia-literal-C.24-e')?.textContent).toContain('Pendiente de verificación');
+    expect(porTestid('procedencia-literal-C.24-f')?.textContent).toContain('2026');
+    expect(porTestid('procedencia-literal-C.24-f')?.querySelector('[data-testid="hash-valor"]')?.textContent).toBe('bbbbbbbb…bbbbbb');
     expect(porTestid('estado-vacio')).toBeNull();
   });
 
@@ -92,10 +106,12 @@ describe('AdminCatalogosComponent', () => {
         op: 'actualizar',
         objeto: 'infraccion',
         codigo: 'C.02',
-        esperado: { descripcion: 'Estacionar en sitios prohibidos', fuenteNormativa: 'Res. 3027', vigente: true, verificado: false },
-        nuevo: { descripcion: 'Estacionar corregido', fuenteNormativa: 'Res. 3027', vigente: true, verificado: true },
+        esperado: { descripcion: 'Estacionar en sitios prohibidos', fuente_normativa: 'Res. 3027', vigente: true, verificado: false },
+        nuevo: { descripcion: 'Estacionar corregido', fuente_normativa: 'Res. 3027', vigente: true, verificado: true },
       },
     ]);
+    // La frontera emite EXACTAMENTE las claves del contrato SQL; nunca el camelCase de la pantalla.
+    expect(Object.keys((cambios as { esperado: object }[])[0]!.esperado).sort()).toEqual(['descripcion', 'fuente_normativa', 'verificado', 'vigente']);
     expect(porTestid('admin-aviso')?.getAttribute('data-tono')).toBe('success');
     expect(porTestid('admin-aviso')?.textContent).toContain('pub-123');
     expect(servicio.infracciones).toHaveBeenCalledTimes(2);

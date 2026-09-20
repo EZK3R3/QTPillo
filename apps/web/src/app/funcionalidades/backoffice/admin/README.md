@@ -64,6 +64,7 @@ copiar), `ADM-TRANSICION` (`perfil_no_borrador`), `ADM-INMUTABLE`, `ADM-DATOS` (
 `pantalla-admin`, `tab-<seccion>`, `seccion-admin-<seccion>`, `estado-vacio`, `esqueleto`, `admin-aviso`,
 `tabla-infracciones`, `tabla-literales`, `tabla-reglas`, `descripcion-infraccion-<codigo>`, `fuente-infraccion-<codigo>`,
 `descripcion-literal-<codigo>-<literal>`, `fuente-literal-<codigo>-<literal>`, `procedencia-infraccion-<codigo>`,
+`procedencia-literal-<codigo>-<literal>`,
 `btn-revisar-corpus`, `btn-publicar-corpus`, `errores-corpus`, `diff-corpus`, `diff-sin-cambios`, `tabla-roles`, `btn-aplicar-rol`, `tabla-perfiles-ejecucion`,
 `btn-publicar-perfil`, `form-borrador-perfil`, `input-clave-perfil`, `select-config-pipeline`, `select-config-pesos`,
 `select-config-umbrales`, `select-config-bandas`, `input-notas-perfil`, `errores-borrador`, `btn-crear-borrador`,

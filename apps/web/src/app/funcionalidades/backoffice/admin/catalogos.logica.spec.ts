@@ -1,4 +1,5 @@
 import {
+  aBloqueCorpusSql,
   construirPublicacionCorpus,
   crearCambioInfraccion,
   crearCambioLiteral,
@@ -6,20 +7,30 @@ import {
   estadoInfraccion,
   resumirPublicacion,
   validarFilaCorpus,
+  type BloqueCorpusSql,
   type BorradorCorpus,
   type CambioCorpus,
 } from './catalogos.logica';
 
 const base: BorradorCorpus = { descripcion: 'Estacionar', fuenteNormativa: 'Res. 3027', vigente: true, verificado: false };
+const baseSql: BloqueCorpusSql = { descripcion: 'Estacionar', fuente_normativa: 'Res. 3027', vigente: true, verificado: false };
+
+describe('aBloqueCorpusSql', () => {
+  it('traduce el borrador de pantalla a las claves exactas del contrato de la RPC', () => {
+    expect(aBloqueCorpusSql(base)).toEqual(baseSql);
+    expect(Object.keys(aBloqueCorpusSql(base)).sort()).toEqual(['descripcion', 'fuente_normativa', 'verificado', 'vigente']);
+    expect(aBloqueCorpusSql(base)).not.toHaveProperty('fuenteNormativa');
+  });
+});
 
 describe('crearCambioInfraccion / crearCambioLiteral', () => {
-  it('un no-op devuelve null y un cambio real devuelve esperado/nuevo exactos', () => {
+  it('un no-op devuelve null y un cambio real devuelve esperado/nuevo exactos en snake_case', () => {
     expect(crearCambioInfraccion('C.02', base, { ...base })).toBeNull();
     expect(crearCambioLiteral('C.24', 'e', base, { ...base })).toBeNull();
     const cambio = crearCambioInfraccion('C.02', base, { ...base, verificado: true });
-    expect(cambio).toEqual({ op: 'actualizar', objeto: 'infraccion', codigo: 'C.02', esperado: base, nuevo: { ...base, verificado: true } });
+    expect(cambio).toEqual({ op: 'actualizar', objeto: 'infraccion', codigo: 'C.02', esperado: baseSql, nuevo: { ...baseSql, verificado: true } });
     const literal = crearCambioLiteral('C.24', 'e', base, { ...base, vigente: false });
-    expect(literal).toEqual({ op: 'actualizar', objeto: 'literal', codigo_infraccion: 'C.24', literal: 'e', esperado: base, nuevo: { ...base, vigente: false } });
+    expect(literal).toEqual({ op: 'actualizar', objeto: 'literal', codigo_infraccion: 'C.24', literal: 'e', esperado: baseSql, nuevo: { ...baseSql, vigente: false } });
   });
 });
 
@@ -48,8 +59,8 @@ describe('validarFilaCorpus', () => {
 
 describe('diffPublicacion y resumirPublicacion', () => {
   const cambios: CambioCorpus[] = [
-    { op: 'actualizar', objeto: 'infraccion', codigo: 'C.02', esperado: base, nuevo: { ...base, descripcion: 'Otra', verificado: true } },
-    { op: 'actualizar', objeto: 'literal', codigo_infraccion: 'C.24', literal: 'e', esperado: base, nuevo: { ...base, vigente: false } },
+    { op: 'actualizar', objeto: 'infraccion', codigo: 'C.02', esperado: baseSql, nuevo: { ...baseSql, descripcion: 'Otra', verificado: true } },
+    { op: 'actualizar', objeto: 'literal', codigo_infraccion: 'C.24', literal: 'e', esperado: baseSql, nuevo: { ...baseSql, vigente: false } },
   ];
 
   it('lista solo los campos que cambian con su valor anterior y nuevo', () => {

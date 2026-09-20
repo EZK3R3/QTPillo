@@ -7,8 +7,10 @@ import { AdminService } from './admin.service';
 /**
  * E5.1 y A-03 — los perfiles de ejecución se escriben SOLO por RPC: `crear_borrador_perfil` copia el
  * vigente y `publicar_perfil` retira el vigente y publica el borrador en una transacción de la base.
- * Catálogos y roles siguen siendo UPDATE con `select`: un UPDATE filtrado por la RLS (0 filas) no se
- * da por aplicado. Ningún método toca `perfiles_ejecucion` ni `perfil_modelos` con update/insert (DA-17).
+ * Las reglas de pico y placa y el rol de `perfiles` siguen editándose por UPDATE con `select`: un
+ * UPDATE filtrado por la RLS (0 filas) no se da por aplicado. El corpus CNT ya no: se publica solo
+ * por `publicar_corpus_cnt`. Ningún método toca `perfiles_ejecucion` ni `perfil_modelos` con
+ * update/insert (DA-17).
  */
 function montar(responder: ResponderFalso) {
   const { supabase, consultas } = clienteSupabaseFalso(responder);
@@ -79,13 +81,17 @@ describe('AdminService', () => {
         op: 'actualizar' as const,
         objeto: 'infraccion' as const,
         codigo: 'C.02',
-        esperado: { descripcion: 'Estacionar', fuenteNormativa: 'Res. 3027', vigente: true, verificado: false },
-        nuevo: { descripcion: 'Estacionar', fuenteNormativa: 'Res. 3027', vigente: true, verificado: true },
+        esperado: { descripcion: 'Estacionar', fuente_normativa: 'Res. 3027', vigente: true, verificado: false },
+        nuevo: { descripcion: 'Estacionar', fuente_normativa: 'Res. 3027', vigente: true, verificado: true },
       },
     ];
     await expect(servicio.publicarCorpus(cambios)).resolves.toBe('id-nuevo');
     expect(consultas).toHaveLength(1);
     expect(consultas[0]).toMatchObject({ esquema: 'public', rpc: 'publicar_corpus_cnt', argumentos: { p_cambios: cambios }, operacion: 'rpc' });
+    // El cuerpo viaja con las claves exactas del contrato SQL, no con el modelo camelCase de la pantalla.
+    const cuerpo = (consultas[0]?.argumentos as { p_cambios: { esperado: object; nuevo: object }[] }).p_cambios;
+    expect(Object.keys(cuerpo[0]!.esperado).sort()).toEqual(['descripcion', 'fuente_normativa', 'verificado', 'vigente']);
+    expect(Object.keys(cuerpo[0]!.nuevo).sort()).toEqual(['descripcion', 'fuente_normativa', 'verificado', 'vigente']);
   });
 
   it('ningún método escribe infracciones ni infraccion_literales directamente', async () => {

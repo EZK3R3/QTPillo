@@ -295,9 +295,18 @@ test.describe('administración ampliada (E4, E5, E6)', () => {
     await confirmar(page);
     await expect(page.getByTestId('admin-aviso')).toContainText('Publicación');
     expect(registro.rpc.map((r) => r.nombre)).toEqual(['publicar_corpus_cnt']);
-    const cuerpo = registro.rpc[0]?.cuerpo as { p_cambios?: unknown[] };
+    const cuerpo = registro.rpc[0]?.cuerpo as {
+      p_cambios?: { objeto?: string; esperado?: Record<string, unknown>; nuevo?: Record<string, unknown> }[];
+    };
     expect(Array.isArray(cuerpo.p_cambios)).toBe(true);
     expect(cuerpo.p_cambios?.length).toBeGreaterThan(0);
+    // El contrato de la RPC exige exactamente estas claves en esperado/nuevo: un camelCase se rechaza con 22023.
+    for (const cambio of cuerpo.p_cambios ?? []) {
+      for (const bloque of [cambio.esperado, cambio.nuevo]) {
+        expect(bloque).toBeDefined();
+        expect(Object.keys(bloque ?? {}).sort()).toEqual(['descripcion', 'fuente_normativa', 'verificado', 'vigente']);
+      }
+    }
     expect(registro.directas).toEqual([]);
   });
 
