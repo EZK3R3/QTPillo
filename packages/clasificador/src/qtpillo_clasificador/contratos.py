@@ -1,1 +1,410 @@
-"""Tipos derivados de neurocnt_*.v1; implementación pendiente, sin duplicar los schemas."""
+"""Carga, valida y construye los contratos publicados `neurocnt_*.v1`.
+
+Los JSON Schema de `packages/contracts/schemas` son la única fuente de forma: este módulo no los copia ni
+los edita, los resuelve con `referencing.Registry` (sin red) y expone validadores, errores seguros y los
+constructores puros que dependen de reglas de dominio (trabajo, caso, cierre y error). No conoce la base de
+datos, la red ni los proveedores concretos.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Iterable, Mapping, Sequence
+from functools import cache
+from pathlib import Path
+from typing import Any
+
+from jsonschema import Draft202012Validator
+from jsonschema.exceptions import ValidationError as ErrorDeEsquema
+from referencing import Registry
+
+MAX_ERRORES = 5
+
+#: Los diez contratos publicados; la clave es el sufijo de `neurocnt_<clave>.v1.json`.
+CONTRATOS: tuple[str, ...] = (
+    "trabajo",
+    "solicitud_visual",
+    "hechos_visuales",
+    "caso_clasificacion",
+    "solicitud_consulta_normativa",
+    "resultado_consulta_normativa",
+    "solicitud_evaluacion_normativa",
+    "resultado_normativo",
+    "completado",
+    "error",
+)
+
+#: Vocabulario cerrado de capacidades (orden estable de la partición).
+CLAVES_CAPACIDADES: tuple[str, ...] = (
+    "hechos_visuales",
+    "casco",
+    "estacionamiento",
+    "bloqueo_calzada",
+    "restriccion_por_placa",
+)
+
+#: Motivos cerrados de omisión de una capacidad.
+MOTIVOS: tuple[str, ...] = (
+    "sin_derivadas_procesables",
+    "hecho_ausente",
+    "sin_vehiculo",
+    "sin_digito_restriccion",
+    "sin_contexto",
+)
+
+#: Versión de la tabla de prerrequisitos por capacidad (Q5).
+VERSION_REGLAS = "capacidades.v1"
+
+_ETAPAS_ERROR: frozenset[str] = frozenset(
+    {"precondiciones", "extraccion_visual", "consulta_normativa", "evaluacion_normativa", "persistencia"}
+)
+
+_PATRON_CODIGO = re.compile(r"^[a-z][a-z0-9_]{0,119}$")
+_LARGO_MENSAJE = 240
+
+#: Mensajes cerrados por código: nunca incluyen valores del proveedor ni datos personales.
+MENSAJES_SEGUROS: dict[str, str] = {
+    "contrato_invalido": "El payload no cumple el contrato publicado de NeuroCNT.",
+    "hechos_invalidos": "La extracción visual no es válida; no se produjeron hechos.",
+    "consulta_invalida": "El resultado de consulta normativa no es válido; no se entregó al evaluador.",
+    "evaluacion_invalida": "El resultado de evaluación normativa no es válido.",
+    "capacidades_invalidas": "La partición de capacidades evaluables y omitidas no es válida.",
+    "error_nucleo": "Fallo del núcleo de dominio de NeuroCNT.",
+}
+
+
+class ErrorNucleo(Exception):
+    """Fallo del núcleo con `codigo` estable y `detalle` seguro (rutas y palabras clave, nunca valores)."""
+
+    CODIGO = "error_nucleo"
+
+    def __init__(self, detalle: Mapping[str, object] | None = None, *, codigo: str | None = None) -> None:
+        self.codigo: str = codigo or self.CODIGO
+        self.detalle: dict[str, object] = dict(detalle or {})
+        super().__init__(self.codigo)
+
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}(codigo={self.codigo!r}, detalle={self.detalle!r})"
+
+
+class ContratoInvalido(ErrorNucleo):
+    """El payload no cumple el contrato publicado correspondiente."""
+
+    CODIGO = "contrato_invalido"
+
+
+class HechosInvalidos(ErrorNucleo):
+    """La respuesta visual no puede convertirse en hechos válidos."""
+
+    CODIGO = "hechos_invalidos"
+
+
+class ConsultaInvalida(ErrorNucleo):
+    """El resultado de consulta normativa no es entregable al evaluador."""
+
+    CODIGO = "consulta_invalida"
+
+
+class EvaluacionInvalida(ErrorNucleo):
+    """El resultado de evaluación normativa es inválido o incoherente."""
+
+    CODIGO = "evaluacion_invalida"
+
+
+class CapacidadesInvalidas(ErrorNucleo):
+    """La partición de capacidades no es exhaustiva y disjunta."""
+
+    CODIGO = "capacidades_invalidas"
+
+
+def ruta_esquemas() -> Path:
+    """Ruta absoluta de `packages/contracts/schemas`, sin importar el directorio de trabajo."""
+    aqui = Path(__file__).resolve().parent
+    candidato = aqui.parents[3] / "packages" / "contracts" / "schemas"
+    if candidato.is_dir():
+        return candidato
+    actual = aqui
+    for _ in range(10):
+        prueba = actual / "packages" / "contracts" / "schemas"
+        if prueba.is_dir():
+            return prueba
+        padre = actual.parent
+        if padre == actual:
+            break
+        actual = padre
+    return candidato
+
+
+def _archivo(nombre: str) -> Path:
+    if nombre not in CONTRATOS:
+        raise ContratoInvalido(detalle={"contrato": nombre})
+    return ruta_esquemas() / f"neurocnt_{nombre}.v1.json"
+
+
+@cache
+def cargar_esquema(nombre: str) -> dict[str, Any]:
+    """Esquema JSON crudo del contrato `nombre`, tal como está publicado (nunca copiado)."""
+    return json.loads(_archivo(nombre).read_text(encoding="utf-8"))
+
+
+@cache
+def _registro() -> tuple[dict[str, dict[str, Any]], Registry]:
+    esquemas = {nombre: cargar_esquema(nombre) for nombre in CONTRATOS}
+    registro = Registry().with_contents((esquema["$id"], esquema) for esquema in esquemas.values())
+    return esquemas, registro
+
+
+@cache
+def validador(nombre: str) -> Draft202012Validator:
+    """Validador Draft 2020-12 del contrato `nombre`; resuelve los `$ref` entre esquemas sin red."""
+    esquemas, registro = _registro()
+    if nombre not in esquemas:
+        raise ContratoInvalido(detalle={"contrato": nombre})
+    return Draft202012Validator(esquemas[nombre], registry=registro)
+
+
+def _ruta_error(error: ErrorDeEsquema) -> str:
+    return "$" + "".join(f"/{parte}" for parte in error.absolute_path)
+
+
+def describir_errores(errores: Sequence[ErrorDeEsquema]) -> tuple[str, ...]:
+    """Ruta y palabra clave incumplida de hasta `MAX_ERRORES` errores; nunca el valor rechazado."""
+    partes = [f"{_ruta_error(error)}: no cumple '{error.validator}'" for error in errores[:MAX_ERRORES]]
+    if len(errores) > MAX_ERRORES:
+        partes.append(f"y {len(errores) - MAX_ERRORES} más")
+    return tuple(partes)
+
+
+def validar_contrato(nombre: str, payload: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Valida `payload` contra el contrato `nombre`; lanza `ContratoInvalido` con rutas y keywords."""
+    errores = sorted(validador(nombre).iter_errors(payload), key=lambda error: (error.json_path, str(error.validator)))
+    if errores:
+        raise ContratoInvalido(detalle={"contrato": nombre, "errores": describir_errores(errores)})
+    return payload
+
+
+def _texto(valor: object) -> str:
+    return valor if isinstance(valor, str) else str(valor)
+
+
+def construir_trabajo(
+    *,
+    analisis_id: object,
+    reporte_id: object,
+    pipeline_version: str,
+    idempotency_key: str,
+) -> dict[str, Any]:
+    """Identidad mínima del trabajo; no lo registra ni lo reclama."""
+    payload: dict[str, Any] = {
+        "schema_version": "neurocnt_trabajo.v1",
+        "analisis_id": _texto(analisis_id),
+        "reporte_id": _texto(reporte_id),
+        "pipeline_version": pipeline_version,
+        "idempotency_key": idempotency_key,
+    }
+    validar_contrato("trabajo", payload)
+    return payload
+
+
+def construir_completado(
+    *,
+    ejecucion_id: object,
+    analisis_id: object,
+    clasificaciones_ids: Iterable[object],
+    capacidades_omitidas: Iterable[Mapping[str, Any]],
+) -> dict[str, Any]:
+    """Cierre lógico coherente: `completada` sin omisiones, `completada_con_omisiones` con al menos una."""
+    ids = [_texto(x) for x in clasificaciones_ids]
+    omitidas = [dict(item) for item in capacidades_omitidas]
+    if len(ids) != len(set(ids)):
+        raise ContratoInvalido(detalle={"campo": "clasificaciones_ids", "motivo": "duplicados"})
+    claves = [str(item.get("capacidad")) for item in omitidas]
+    if len(claves) != len(set(claves)):
+        raise ContratoInvalido(detalle={"campo": "capacidades_omitidas", "motivo": "duplicados"})
+    payload: dict[str, Any] = {
+        "schema_version": "neurocnt_completado.v1",
+        "ejecucion_id": _texto(ejecucion_id),
+        "analisis_id": _texto(analisis_id),
+        "estado": "completada_con_omisiones" if omitidas else "completada",
+        "clasificaciones_ids": ids,
+        "capacidades_omitidas": omitidas,
+    }
+    validar_contrato("completado", payload)
+    return payload
+
+
+def construir_error(
+    *,
+    ejecucion_id: object,
+    etapa: str,
+    codigo: str,
+    mensaje_seguro: str,
+    reintentable: bool = False,
+) -> dict[str, Any]:
+    """Error seguro: etapa del enum, código `snake_case`, mensaje cerrado y reintentabilidad explícita."""
+    if etapa not in _ETAPAS_ERROR:
+        raise ContratoInvalido(detalle={"campo": "etapa"})
+    if not isinstance(codigo, str) or not _PATRON_CODIGO.fullmatch(codigo):
+        raise ContratoInvalido(detalle={"campo": "codigo"})
+    if not isinstance(mensaje_seguro, str) or not 1 <= len(mensaje_seguro) <= _LARGO_MENSAJE:
+        raise ContratoInvalido(detalle={"campo": "mensaje_seguro"})
+    payload: dict[str, Any] = {
+        "schema_version": "neurocnt_error.v1",
+        "ejecucion_id": _texto(ejecucion_id),
+        "codigo": codigo,
+        "reintentable": bool(reintentable),
+        "etapa": etapa,
+        "mensaje_seguro": mensaje_seguro,
+    }
+    validar_contrato("error", payload)
+    return payload
+
+
+def diagnostico_seguro(error: ErrorNucleo, *, ejecucion_id: object, etapa: str) -> dict[str, Any]:
+    """Convierte un `ErrorNucleo` en `neurocnt_error.v1` con mensaje cerrado por código; nunca reintentable."""
+    codigo = getattr(error, "codigo", ErrorNucleo.CODIGO)
+    mensaje = MENSAJES_SEGUROS.get(codigo, MENSAJES_SEGUROS[ErrorNucleo.CODIGO])
+    return construir_error(
+        ejecucion_id=ejecucion_id,
+        etapa=etapa,
+        codigo=codigo,
+        mensaje_seguro=mensaje,
+        reintentable=False,
+    )
+
+
+def _capacidad_de(omision: object) -> str:
+    if isinstance(omision, Mapping):
+        return str(omision.get("capacidad"))
+    return str(omision)
+
+
+def validar_particion_capacidades(
+    capacidades_evaluables: Iterable[object],
+    capacidades_omitidas: Iterable[object],
+) -> None:
+    """Exige partición exhaustiva y disjunta del vocabulario cerrado; lanza `CapacidadesInvalidas`."""
+    evaluables = [str(c) for c in capacidades_evaluables]
+    omitidas = [_capacidad_de(c) for c in capacidades_omitidas]
+    errores: list[str] = []
+    if len(evaluables) != len(set(evaluables)):
+        errores.append("capacidades_evaluables: repetidas")
+    if len(omitidas) != len(set(omitidas)):
+        errores.append("capacidades_omitidas: repetidas")
+    if set(evaluables) & set(omitidas):
+        errores.append("capacidad en ambas listas")
+    conocidas = set(CLAVES_CAPACIDADES)
+    if (set(evaluables) | set(omitidas)) - conocidas:
+        errores.append("capacidad desconocida")
+    if conocidas - set(evaluables) - set(omitidas):
+        errores.append("capacidad ausente de ambas listas")
+    if errores:
+        raise CapacidadesInvalidas(detalle={"errores": tuple(errores)})
+
+
+def _existe_hecho(hechos: Sequence[Mapping[str, Any]], clave: str) -> bool:
+    return any(hecho.get("clave") == clave for hecho in hechos)
+
+
+def particionar_capacidades(
+    *,
+    hechos: Sequence[Mapping[str, Any]],
+    contexto: Mapping[str, Any],
+    vehiculo: Mapping[str, Any] | None,
+    derivadas_procesables: bool,
+) -> tuple[tuple[str, ...], tuple[dict[str, str], ...]]:
+    """Aplica las reglas `capacidades.v1` (Q5): cada capacidad evaluable u omitida con motivo cerrado."""
+    evaluables: list[str] = []
+    omitidas: list[dict[str, str]] = []
+
+    def omitir(capacidad: str, motivo: str) -> None:
+        omitidas.append({"capacidad": capacidad, "motivo": motivo})
+
+    for capacidad in CLAVES_CAPACIDADES:
+        if capacidad == "hechos_visuales":
+            if derivadas_procesables:
+                evaluables.append(capacidad)
+            else:
+                omitir(capacidad, "sin_derivadas_procesables")
+        elif capacidad == "casco":
+            if _existe_hecho(hechos, "conductor.casco"):
+                evaluables.append(capacidad)
+            else:
+                omitir(capacidad, "hecho_ausente")
+        elif capacidad == "estacionamiento":
+            if _existe_hecho(hechos, "vehiculo.posicion"):
+                evaluables.append(capacidad)
+            else:
+                omitir(capacidad, "hecho_ausente")
+        elif capacidad == "bloqueo_calzada":
+            if _existe_hecho(hechos, "calzada.bloqueada"):
+                evaluables.append(capacidad)
+            else:
+                omitir(capacidad, "hecho_ausente")
+        elif vehiculo is None:
+            omitir(capacidad, "sin_vehiculo")
+        elif vehiculo.get("digito_restriccion") is None:
+            omitir(capacidad, "sin_digito_restriccion")
+        elif not contexto.get("disponible"):
+            omitir(capacidad, "sin_contexto")
+        else:
+            evaluables.append(capacidad)
+
+    return tuple(evaluables), tuple(omitidas)
+
+
+def componer_caso(
+    *,
+    ejecucion_id: object,
+    hechos: Sequence[Mapping[str, Any]],
+    contexto: Mapping[str, Any],
+    vehiculo: Mapping[str, Any] | None,
+    derivadas_procesables: bool,
+) -> dict[str, Any]:
+    """Compone el caso canónico a partir de hechos ya identificados; no asigna `hecho_id` ni inventa datos."""
+    evaluables, omitidas = particionar_capacidades(
+        hechos=hechos,
+        contexto=contexto,
+        vehiculo=vehiculo,
+        derivadas_procesables=derivadas_procesables,
+    )
+    validar_particion_capacidades(evaluables, omitidas)
+    payload: dict[str, Any] = {
+        "schema_version": "neurocnt_caso_clasificacion.v1",
+        "ejecucion_id": _texto(ejecucion_id),
+        "hechos": [dict(hecho) for hecho in hechos],
+        "contexto": dict(contexto),
+        "vehiculo": dict(vehiculo) if vehiculo is not None else None,
+        "capacidades_evaluables": list(evaluables),
+        "capacidades_omitidas": [dict(omision) for omision in omitidas],
+    }
+    validar_contrato("caso_clasificacion", payload)
+    return payload
+
+
+__all__ = [
+    "CLAVES_CAPACIDADES",
+    "CONTRATOS",
+    "MENSAJES_SEGUROS",
+    "MOTIVOS",
+    "VERSION_REGLAS",
+    "CapacidadesInvalidas",
+    "ConsultaInvalida",
+    "ContratoInvalido",
+    "ErrorNucleo",
+    "EvaluacionInvalida",
+    "HechosInvalidos",
+    "cargar_esquema",
+    "componer_caso",
+    "construir_completado",
+    "construir_error",
+    "construir_trabajo",
+    "describir_errores",
+    "diagnostico_seguro",
+    "particionar_capacidades",
+    "ruta_esquemas",
+    "validador",
+    "validar_contrato",
+    "validar_particion_capacidades",
+]

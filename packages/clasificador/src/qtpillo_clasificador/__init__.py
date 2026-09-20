@@ -1,6 +1,115 @@
-"""Clasificación CNT de QTPillo.
+"""Núcleo de dominio de NeuroCNT.
 
-Dos motores con la misma forma de salida: el motor determinístico de pico y placa (C.14) y el VLM
-(Claude Haiku 4.5) que propone código y literal de la Res. 3027/2010 sobre la imagen REDACTADA.
-Devuelve `motor_reglas.v1` y `vlm_salida.v1` (packages/contracts/schemas/). No conoce la base de datos.
+Representa, construye y valida los diez contratos `neurocnt_*.v1` a partir de los JSON Schema publicados
+(`packages/contracts/schemas`, nunca copiados): compone el caso canónico y las tres solicitudes, valida la
+percepción, el resultado de consulta normativa y las candidatas, y cierra con `NeuroCNTCompletado` o un error
+seguro. Sin SQL, red, credenciales ni clientes concretos de proveedores: el worker inyecta los tres puertos.
 """
+
+from qtpillo_clasificador.consultas import (
+    FuenteAutorizada,
+    componer_solicitud_consulta,
+    consultar_normativa,
+    validar_resultado_consulta,
+)
+from qtpillo_clasificador.contratos import (
+    CLAVES_CAPACIDADES,
+    CONTRATOS,
+    MENSAJES_SEGUROS,
+    MOTIVOS,
+    VERSION_REGLAS,
+    CapacidadesInvalidas,
+    ConsultaInvalida,
+    ContratoInvalido,
+    ErrorNucleo,
+    EvaluacionInvalida,
+    HechosInvalidos,
+    cargar_esquema,
+    componer_caso,
+    construir_completado,
+    construir_error,
+    construir_trabajo,
+    describir_errores,
+    diagnostico_seguro,
+    particionar_capacidades,
+    ruta_esquemas,
+    validador,
+    validar_contrato,
+    validar_particion_capacidades,
+)
+from qtpillo_clasificador.evaluacion import componer_solicitud_evaluacion, evaluar_normativo
+from qtpillo_clasificador.percepcion import componer_solicitud_visual, extraer_hechos
+from qtpillo_clasificador.puertos import (
+    ProveedorConsultaNormativa,
+    ProveedorEvaluacion,
+    ProveedorPercepcion,
+)
+from qtpillo_clasificador.validacion import (
+    HECHO_NO_ENTREGADO,
+    PAR_FUERA_CATALOGO,
+    SIN_HECHO_DETERMINADO,
+    SOPORTE_NO_ENTREGADO,
+    RechazoCandidata,
+    ResultadoDepurado,
+    depurar_candidatas,
+    errores_candidatas,
+    errores_cardinalidad,
+    errores_catalogo,
+    errores_coherencia_estado,
+    errores_soportes,
+    insuficiencia_relevante,
+    insumos_por_capacidad,
+    resueltas_todas,
+)
+
+__all__ = [
+    "CLAVES_CAPACIDADES",
+    "CONTRATOS",
+    "HECHO_NO_ENTREGADO",
+    "MENSAJES_SEGUROS",
+    "MOTIVOS",
+    "PAR_FUERA_CATALOGO",
+    "SIN_HECHO_DETERMINADO",
+    "SOPORTE_NO_ENTREGADO",
+    "VERSION_REGLAS",
+    "CapacidadesInvalidas",
+    "ConsultaInvalida",
+    "ContratoInvalido",
+    "ErrorNucleo",
+    "EvaluacionInvalida",
+    "FuenteAutorizada",
+    "HechosInvalidos",
+    "ProveedorConsultaNormativa",
+    "ProveedorEvaluacion",
+    "ProveedorPercepcion",
+    "RechazoCandidata",
+    "ResultadoDepurado",
+    "cargar_esquema",
+    "componer_caso",
+    "componer_solicitud_consulta",
+    "componer_solicitud_evaluacion",
+    "componer_solicitud_visual",
+    "construir_completado",
+    "construir_error",
+    "construir_trabajo",
+    "consultar_normativa",
+    "depurar_candidatas",
+    "describir_errores",
+    "diagnostico_seguro",
+    "errores_candidatas",
+    "errores_cardinalidad",
+    "errores_catalogo",
+    "errores_coherencia_estado",
+    "errores_soportes",
+    "evaluar_normativo",
+    "extraer_hechos",
+    "insuficiencia_relevante",
+    "insumos_por_capacidad",
+    "particionar_capacidades",
+    "resueltas_todas",
+    "ruta_esquemas",
+    "validador",
+    "validar_contrato",
+    "validar_particion_capacidades",
+    "validar_resultado_consulta",
+]

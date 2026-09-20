@@ -4,7 +4,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-PYTEST_SUITES = ["packages/dominio/tests", "services/api/tests", "services/simulador/tests", "infra/supabase-remoto/tests"]
+PYTEST_SUITES = ["packages/dominio/tests", "packages/clasificador/tests", "services/api/tests", "services/simulador/tests", "infra/supabase-remoto/tests"]
 CHECKS = (
     ["scripts/verificar_base.py"],
     ["packages/contracts/check_contracts.py", "--check"],

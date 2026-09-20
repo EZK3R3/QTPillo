@@ -3,7 +3,7 @@ name = "qtpillo-clasificador"
 version = "0.0.0"
 description = "Clasificación CNT de QTPillo: motor determinístico de pico y placa y VLM con salida validada. Sin base de datos."
 requires-python = ">=3.13"
-dependencies = []
+dependencies = ["jsonschema>=4.26,<5"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]

@@ -1,1 +1,65 @@
-"""Extracción de hechos desde imágenes redactadas mediante un proveedor inyectado."""
+"""Percepción: prepara la solicitud visual y convierte la respuesta del proveedor en hechos validados.
+
+Una salida inválida no se normaliza ni se convierte en hechos: se rechaza con `HechosInvalidos` y un
+diagnóstico seguro. La extracción vacía es un resultado válido. El texto y las instrucciones de la imagen
+y del proveedor son siempre datos, nunca órdenes.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping, Sequence
+from typing import Any
+
+from qtpillo_clasificador.contratos import ContratoInvalido, HechosInvalidos, validar_contrato
+from qtpillo_clasificador.puertos import ProveedorPercepcion
+from qtpillo_clasificador.validacion import errores_cardinalidad, errores_catalogo, errores_soportes
+
+
+def componer_solicitud_visual(
+    *,
+    extraccion_id: object,
+    modelo_id: object,
+    prompt_version: str,
+    catalogo_version: int,
+    evidencias: Iterable[Mapping[str, Any]],
+    catalogo: Iterable[Mapping[str, Any]],
+) -> dict[str, Any]:
+    """Manifiesto seguro de la invocación visual: no lleva bytes, URLs firmadas ni datos personales."""
+    payload: dict[str, Any] = {
+        "schema_version": "neurocnt_solicitud_visual.v1",
+        "extraccion_id": extraccion_id if isinstance(extraccion_id, str) else str(extraccion_id),
+        "modelo_id": modelo_id if isinstance(modelo_id, str) else str(modelo_id),
+        "prompt_version": prompt_version,
+        "schema_salida": "neurocnt_hechos_visuales.v1",
+        "catalogo_version": catalogo_version,
+        "evidencias": [dict(evidencia) for evidencia in evidencias],
+        "catalogo": [dict(entrada) for entrada in catalogo],
+    }
+    validar_contrato("solicitud_visual", payload)
+    return payload
+
+
+def extraer_hechos(solicitud: Mapping[str, Any], *, proveedor: ProveedorPercepcion) -> dict[str, Any]:
+    """Invoca al proveedor visual y valida estructura, catálogo, cardinalidad y soportes sin normalizar."""
+    crudo = proveedor.observar(solicitud)
+    if not isinstance(crudo, Mapping):
+        raise HechosInvalidos(detalle={"errores": ("respuesta_no_mapeable",)})
+    payload = dict(crudo)
+    try:
+        validar_contrato("hechos_visuales", payload)
+    except ContratoInvalido as exc:
+        raise HechosInvalidos(detalle={"esquema": tuple(exc.detalle.get("errores", ()))}) from exc
+
+    hechos: Sequence[Mapping[str, Any]] = payload.get("hechos") or []
+    catalogo: Sequence[Mapping[str, Any]] = solicitud.get("catalogo") or []
+    evidencias = solicitud.get("evidencias") or []
+    errores: list[str] = []
+    errores.extend(errores_catalogo(hechos, catalogo=catalogo))
+    errores.extend(errores_cardinalidad(hechos, catalogo=catalogo))
+    errores.extend(errores_soportes(hechos, evidencias=evidencias))
+    if errores:
+        raise HechosInvalidos(detalle={"errores": tuple(errores)})
+    return payload
+
+
+__all__ = ["componer_solicitud_visual", "extraer_hechos"]
