@@ -180,6 +180,7 @@ export const ETIQUETA_MOTIVO_OMISION: Readonly<Record<MotivoOmision, string>> = 
   fuente_externa_no_disponible: 'Fuente externa no disponible',
   dato_ausente: 'Dato ausente',
   no_aplica: 'No aplica',
+  observacion_visual_ausente: 'Requiere observación visual (aún no evaluada)',
   desactivada_por_configuracion: 'Desactivada por configuración',
   senal_inactiva: 'Señal inactiva',
   recurso_no_accesible: 'Recurso no accesible',

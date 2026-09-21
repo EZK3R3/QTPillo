@@ -1,4 +1,5 @@
 -- QTPillo · test 43 · perfil v7 y proyección append-only
+-- Cubre CA7 (CA-pixelguard-recaptura) · valida lote 64
 begin;
 select plan(7);
 select ok(exists (select 1 from antifraude.perfiles_ejecucion where clave = 'perfil-2026-09-v7'), 'perfil v7 publicado');

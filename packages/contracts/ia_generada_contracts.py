@@ -231,13 +231,16 @@ def render_test() -> str:
             "conname='senales_detalle_esquema'), "
             f"({literal})::jsonb, 'senales_detalle_esquema: senal_detalle.v1 vigente');"
         ),
+        # El score_card de lote 68 está congelado: el CHECK vigente debe contenerlo
+        # (jsonb @>), porque los CA posteriores solo amplían el contrato.
         (
-            "select is((select replace((regexp_match(pg_get_expr(conbin, conrelid), "
+            "select ok((select replace((regexp_match(pg_get_expr(conbin, conrelid), "
             "$re$json_matches_schema\\('((?:[^']|'')*)'::json$re$))[1], "
             "$q$''$q$, $q$'$q$)::jsonb from pg_constraint where "
             "conrelid='antifraude.scores'::regclass and "
-            "conname='scores_card_esquema'), "
-            f"({score_card_literal})::jsonb, 'scores_card_esquema: detalle CA8 anidado');"
+            "conname='scores_card_esquema') @> "
+            f"({score_card_literal})::jsonb, "
+            "'scores_card_esquema: conserva el contrato CA8 (detalle anidado) y solo lo amplía');"
         ),
         "select ok(exists (select 1 from pg_constraint where conrelid='antifraude.senales_antifraude'::regclass and conname='senales_detalle_tam'), 'senales_detalle_tam se conserva');",
         "select ok(to_regprocedure('public.validar_ia_generada_shadow(jsonb)') is not null, 'validador CA8 presente');",

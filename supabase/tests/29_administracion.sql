@@ -1,6 +1,6 @@
 -- =============================================================================
 -- QTPillo · test 29 · operaciones de administracion auditadas
--- Cubre E9 (sdd/reto1-bo-base-datos/spec) · valida lotes 36, 39, 41 y 42
+-- Cubre E9 (sdd/reto1-bo-base-datos/spec) · valida lotes 36, 39, 41, 42, 63, 68 y 72
 -- Garantia: toda RPC de administracion se guarda con app_es_administrador() y rechaza a
 -- validacion y ciudadania; la api key de un cliente de integracion se muestra una vez, se
 -- guarda como SHA-256 compatible con autenticar_cliente_integracion() y deja de autenticar
@@ -10,7 +10,7 @@
 -- cada operacion deja auditoria_log sin secretos, que la administracion lee.
 -- =============================================================================
 begin;
-select plan(59);
+select plan(60);
 
 create function pg_temp.como(p_rol text, p_sub text, p_sql text) returns text
 language plpgsql as $f$
@@ -49,16 +49,26 @@ update public.perfiles set rol = 'validador'     where id = '29000000-0000-4000-
 -- =============================================================================
 -- 1. Una sola guarda de administracion
 -- =============================================================================
--- E9: todas las RPC de administracion preguntan a app_es_administrador()
+-- E9: todas las RPC de administracion preguntan a app_es_administrador(). La de evaluaciones
+-- es una cadena de validaciones shadow que termina en registrar_evaluacion_corrida_v1, donde
+-- vive la guarda de rol.
 select ok((select bool_and(p.prosrc ~ 'public\.app_es_administrador\(\)' and p.prosrc !~ 'app_rol\(\)')
              from pg_proc p join pg_namespace n on n.oid = p.pronamespace
             where (n.nspname, p.proname) in (
               ('public', 'crear_cliente_integracion'), ('public', 'rotar_cliente_integracion'),
               ('public', 'cambiar_activo_cliente_integracion'), ('public', 'publicar_configuracion'),
               ('public', 'registrar_clave_firma'), ('public', 'retirar_evaluacion_corrida'),
-              ('public', 'reservar_analisis_simulacion'), ('public', 'registrar_evaluacion_corrida'),
+              ('public', 'reservar_analisis_simulacion'), ('public', 'registrar_evaluacion_corrida_v1'),
               ('antifraude', 'crear_borrador_perfil'), ('antifraude', 'publicar_perfil'))),
   'las diez RPC de administracion usan app_es_administrador() y ninguna compara app_rol() por su cuenta');
+select ok((select count(*) = 3 and bool_and(p.prosrc ~ ('public\.' || v.siguiente || '\(p_corrida\)') and p.prosrc !~ 'app_rol\(\)')
+             from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+             join (values ('registrar_evaluacion_corrida', 'registrar_evaluacion_corrida_ca8'),
+                          ('registrar_evaluacion_corrida_ca8', 'registrar_evaluacion_corrida_ca7'),
+                          ('registrar_evaluacion_corrida_ca7', 'registrar_evaluacion_corrida_v1')) as v(paso, siguiente)
+               on v.paso = p.proname
+            where n.nspname = 'public'),
+  'registrar_evaluacion_corrida delega en _ca8, _ca8 en _ca7 y _ca7 en _v1: toda escritura pasa por su guarda');
 select is((select count(*)::int
              from pg_proc p join pg_namespace n on n.oid = p.pronamespace
             where p.prosecdef and (n.nspname, p.proname) in (

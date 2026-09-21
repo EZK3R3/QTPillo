@@ -1,5 +1,8 @@
 -- =============================================================================
 -- QTPillo · test 45 · datos y gobierno del productor remoto de IA generada
+-- Cubre CA8 (CA-pixelguard-ia-generada) · valida lotes 66 y 69
+-- La versión de dataset ds-2099-01-v45 es propia del test: no toca ds-2026-09-v1 ni
+-- ninguna versión real del proyecto.
 -- =============================================================================
 begin;
 select plan(28);
@@ -25,10 +28,10 @@ select ok(has_function_privilege('qtpillo_worker', 'public.transferencias_ia_gen
 select ok(not has_function_privilege('anon', 'public.transferencias_ia_generadas_abiertas(text)', 'execute'), 'anon no consulta transferencias abiertas');
 
 insert into public.dataset_versiones (clave, estado, cantidad_objetivo)
-values ('ds-2026-09-v1', 'borrador', 45);
+values ('ds-2099-01-v45', 'borrador', 45);
 
 select throws_ok(
-  $$select public.reservar_transferencia_ia_generada('ds-2026-09-v1','innti-dev','benchmark',null,'innti-dev','innti-dev','innti-dev+prompt:ia-generada.v1','ia-generada.v1',0,array['imagen_original'])$$,
+  $$select public.reservar_transferencia_ia_generada('ds-2099-01-v45','innti-dev','benchmark',null,'innti-dev','innti-dev','innti-dev+prompt:ia-generada.v1','ia-generada.v1',0,array['imagen_original'])$$,
   '22023', 'transferencia_ia_invalida: proveedor_no_autorizado',
   'sin autorización no se reserva ni un byte');
 
@@ -37,17 +40,17 @@ select public.autorizar_proveedor_ia_generada(
   'zdr_contrato', 0, '2026-12-31', 0, 30, null);
 
 select throws_ok(
-  $$select public.reservar_transferencia_ia_generada('ds-2026-09-v1','innti-dev','benchmark',null,'innti-dev','innti-dev','innti-dev+prompt:ia-generada.v1','ia-generada.v1',0,array['imagen_original'])$$,
+  $$select public.reservar_transferencia_ia_generada('ds-2099-01-v45','innti-dev','benchmark',null,'innti-dev','innti-dev','innti-dev+prompt:ia-generada.v1','ia-generada.v1',0,array['imagen_original'])$$,
   '22023', 'transferencia_ia_invalida: aceptacion_pendiente',
   'sin smoke no hay transferencia de imagen original');
 
 -- El smoke es el bootstrap: reserva sin aceptación previa (exención de contexto).
 select ok(not public.consultar_aceptacion_proveedor_ia_generada('innti-dev','innti-dev','innti-dev+prompt:ia-generada.v1','ia-generada.v1'), 'sin aceptación vigente antes del smoke');
-select ok(not public.transferencias_ia_generadas_abiertas('ds-2026-09-v1'), 'sin transferencias abiertas al inicio');
+select ok(not public.transferencias_ia_generadas_abiertas('ds-2099-01-v45'), 'sin transferencias abiertas al inicio');
 select lives_ok(
-  $$select public.reservar_transferencia_ia_generada('ds-2026-09-v1','innti-dev','smoke',null,'innti-dev','innti-dev','innti-dev+prompt:ia-generada.v1','ia-generada.v1',0,array['imagen_original'])$$,
+  $$select public.reservar_transferencia_ia_generada('ds-2099-01-v45','innti-dev','smoke',null,'innti-dev','innti-dev','innti-dev+prompt:ia-generada.v1','ia-generada.v1',0,array['imagen_original'])$$,
   'el smoke reserva sin aceptación previa');
-select ok(public.transferencias_ia_generadas_abiertas('ds-2026-09-v1'), 'la transferencia del smoke queda abierta hasta cerrarse');
+select ok(public.transferencias_ia_generadas_abiertas('ds-2099-01-v45'), 'la transferencia del smoke queda abierta hasta cerrarse');
 
 select public.registrar_aceptacion_proveedor(
   (select id from public.dataset_proveedores_remotos where nombre = 'innti-dev'),
@@ -58,7 +61,7 @@ select public.registrar_aceptacion_proveedor(
 select ok(public.consultar_aceptacion_proveedor_ia_generada('innti-dev','innti-dev','innti-dev+prompt:ia-generada.v1','ia-generada.v1'), 'la aceptación queda vigente y vinculada a la transferencia del smoke');
 
 select lives_ok(
-  $$select public.reservar_transferencia_ia_generada('ds-2026-09-v1','innti-dev','benchmark',null,'innti-dev','innti-dev','innti-dev+prompt:ia-generada.v1','ia-generada.v1',0,array['imagen_original'])$$,
+  $$select public.reservar_transferencia_ia_generada('ds-2099-01-v45','innti-dev','benchmark',null,'innti-dev','innti-dev','innti-dev+prompt:ia-generada.v1','ia-generada.v1',0,array['imagen_original'])$$,
   'con autorización y smoke la reserva procede');
 
 select * from finish();

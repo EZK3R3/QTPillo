@@ -1,5 +1,6 @@
 -- =============================================================================
 -- QTPillo · test 42 · persistencia forward-only de recaptura shadow
+-- Cubre CA7 (CA-pixelguard-recaptura) · valida lotes 62 y 63
 -- =============================================================================
 begin;
 select plan(11);

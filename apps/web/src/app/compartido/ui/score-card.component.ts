@@ -367,6 +367,8 @@ export class ScoreCardComponent {
   protected medicion(s: Senal): string {
     const confianza = s.confianza !== null ? ` · confianza ${formatearNumero(s.confianza, 2)}` : '';
     if (s.estado_evaluacion === 'evaluada') return `Evaluada${confianza}`;
+    // Shadow: el detector se ejecutó y se registra para medirlo, pero no pesa en el score ni en la decisión.
+    if (s.estado_evaluacion === 'shadow') return `En observación (no cuenta en el score)${confianza}`;
     const motivo = s.motivo_omision ? ETIQUETA_MOTIVO_OMISION[s.motivo_omision] : 'sin motivo';
     return `${s.estado_evaluacion === 'omitida' ? 'Omitida' : 'Fallida'}: ${motivo}`;
   }
