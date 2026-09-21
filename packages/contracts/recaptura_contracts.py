@@ -125,13 +125,16 @@ def render_test() -> str:
         "conname='senales_detalle_esquema'), "
         f"({literal})::jsonb, 'senales_detalle_esquema: exact senal_detalle.v1');"
     )
+    # El score_card de lote 65 está congelado: el CHECK vigente debe contenerlo
+    # (jsonb @>), porque los CA posteriores solo amplían el contrato.
     exacto_score_card = (
-        "select is((select replace((regexp_match(pg_get_expr(conbin, conrelid), "
+        "select ok((select replace((regexp_match(pg_get_expr(conbin, conrelid), "
         "$re$json_matches_schema\\('((?:[^']|'')*)'::json$re$))[1], "
         "$q$''$q$, $q$'$q$)::jsonb from pg_constraint where "
         "conrelid='antifraude.scores'::regclass and "
-        "conname='scores_card_esquema'), "
-        f"({score_card_literal})::jsonb, 'scores_card_esquema: shadow permitido');"
+        "conname='scores_card_esquema') @> "
+        f"({score_card_literal})::jsonb, "
+        "'scores_card_esquema: conserva el contrato CA7 (shadow permitido) y solo lo amplía');"
     )
     aserciones = [
         exacto,

@@ -1,35 +1,38 @@
 -- =============================================================================
 -- QTPillo · test 14 · antifraude: catalogo de senales, pesos, umbrales, calibracion y perfiles
--- Garantia: el catalogo declara 17 senales coherentes con su politica; los triggers de
+-- Garantia: el catalogo declara 18 senales coherentes con su politica; los triggers de
 -- configuraciones hacen cumplir sumas, existencia, familia y politica (una informativa nunca
--- pesa ni veta; un veto degradante nunca descarta; uno bloqueante siempre); un perfil de
--- ejecucion es atomico, unico en vigencia, inmutable una vez vigente y sin modelos no entra
--- en vigor; perfil_vigente() entrega la configuracion completa de una sola vez.
+-- pesa ni veta; un veto degradante nunca descarta; uno bloqueante siempre); en el perfil
+-- vigente cada veto respeta la politica efectiva de su senal; un perfil de ejecucion es
+-- atomico, unico en vigencia, inmutable una vez vigente y sin modelos no entra en vigor;
+-- perfil_vigente() entrega la configuracion completa de una sola vez.
 -- =============================================================================
 begin;
 select * from no_plan();
 
 -- ── 1. El catalogo de senales ───────────────────────────────────────────────
-select is((select count(*)::int from antifraude.senales_catalogo where activa), 17,
-  'el catalogo tiene las 17 senales activas del ensemble');
+select is((select count(*)::int from antifraude.senales_catalogo where activa), 18,
+  'el catalogo tiene las 18 senales activas del ensemble');
 select is((select count(*)::int from antifraude.senales_catalogo where politica = 'bloqueante'), 6,
   '6 senales bloqueantes: pueden descartar por si solas');
 select is((select count(*)::int from antifraude.senales_catalogo where politica = 'degradante'), 10,
   '10 degradantes: bajan el score y como mucho fuerzan revision');
-select is((select count(*)::int from antifraude.senales_catalogo where politica = 'informativa'), 1,
-  '1 informativa (calidad_imagen): se mide, se muestra, no puntua');
+select is(
+  (select array_agg(clave order by clave) from antifraude.senales_catalogo where politica = 'informativa'),
+  array['calidad_imagen','phash_dup'],
+  '2 informativas (calidad_imagen y phash_dup): se miden y se muestran; phash_dup solo puntua o veta si el perfil se lo asigna');
 select is(
   (select array_agg(clave order by clave) from antifraude.senales_catalogo where politica = 'bloqueante'),
-  array['embedding_near_dup','hash_coincide','ia_generada_prob','moire_fft','phash_dup','trufor_prob'],
+  array['embedding_near_dup','hash_coincide','ia_generada_prob','moire_fft','sha256_dup','trufor_prob'],
   'las bloqueantes son las que prueban por si solas que la imagen no es una captura real de la escena');
 select is((select count(*)::int from antifraude.senales_catalogo where condicional), 2,
   'exactamente 2 senales son condicionales: trufor_prob y splicing_prob');
 select ok((select bool_and(condicion is not null) from antifraude.senales_catalogo where condicional),
   'toda senal condicional declara su compuerta');
 select is((select count(distinct familia)::int from antifraude.senales_catalogo), 11,
-  'las 17 senales cubren las 11 familias');
-select is((select count(*)::int from antifraude.senales_catalogo where requiere_modelo), 6,
-  '6 senales exigen modelo_id al registrarse');
+  'las 18 senales cubren las 11 familias');
+select is((select count(*)::int from antifraude.senales_catalogo where requiere_modelo), 7,
+  '7 senales exigen modelo_id al registrarse');
 select is((select count(*)::int from antifraude.senales_catalogo where ambito = 'reporte'), 6,
   '6 senales se miden por reporte y se replican por evidencia');
 select ok((select bool_and(explicacion_plantilla like '%{valor}%') from antifraude.senales_catalogo),
@@ -119,23 +122,33 @@ select throws_like(
 select lives_ok(
   $$insert into public.configuraciones (clave, version, valor, vigente_hasta)
     select 'pesos_senales', 90, valor, now() from public.configuraciones
-     where clave = 'pesos_senales' and version = 1$$,
+     where clave = 'pesos_senales' and vigente_hasta is null$$,
   'una version nueva y coherente (cerrada) se acepta');
 select throws_ok(
   $$insert into public.configuraciones (clave, version, valor)
     select 'pesos_senales', 89, valor from public.configuraciones
-     where clave = 'pesos_senales' and version = 1$$,
+     where clave = 'pesos_senales' and vigente_hasta is null$$,
   '23505', null, 'pero no una segunda version ABIERTA de la misma clave (una sola vigente)');
+select throws_like(
+  $$insert into public.configuraciones (clave, version, valor, vigente_hasta)
+    select 'pesos_senales', 88, valor, now() from public.configuraciones
+     where clave = 'pesos_senales' and version = 1$$,
+  '%pesos_senal_informativa%',
+  'una version nueva que devuelve peso a phash_dup se rechaza: en el catalogo es informativa');
 
 select is(
   (select (valor -> 'familias' -> 'calidad' ->> 'peso')::numeric
-     from public.configuraciones where clave = 'pesos_senales' and version = 1),
+     from public.configuraciones where clave = 'pesos_senales' and vigente_hasta is null),
   0.00::numeric, 'la familia calidad pesa 0.00: sus senales se evaluan y se muestran, pero no puntuan');
+select is(
+  (select (valor -> 'familias' -> 'duplicado' -> 'senales' ->> 'phash_dup')::numeric
+     from public.configuraciones where clave = 'pesos_senales' and vigente_hasta is null),
+  0.00::numeric, 'phash_dup pesa 0.00 en los pesos vigentes: la distancia pHash se muestra, no puntua');
 select is(
   (select sum((v ->> 'peso')::numeric)
      from public.configuraciones c, lateral jsonb_each(c.valor -> 'familias') as t(k, v)
-    where c.clave = 'pesos_senales' and c.version = 1),
-  1.00::numeric, 'los 11 pesos de familia suman exactamente 1.00');
+    where c.clave = 'pesos_senales' and c.vigente_hasta is null),
+  1.00::numeric, 'los 11 pesos de familia vigentes suman exactamente 1.00');
 
 -- ── 3. umbrales_senales: el veto respeta la politica ────────────────────────
 select throws_like(
@@ -167,18 +180,21 @@ select throws_like(
 
 select is(
   (select count(*)::int from public.configuraciones c, lateral jsonb_object_keys(c.valor -> 'senales') as k
-    where c.clave = 'umbrales_senales' and c.version = 1), 17,
-  'umbrales_senales v1 cubre las 17 senales del catalogo');
+    where c.clave = 'umbrales_senales' and c.vigente_hasta is null), 18,
+  'umbrales_senales vigente cubre las 18 senales del catalogo');
 select is(
-  (select count(*)::int from public.configuraciones c, lateral jsonb_each(c.valor -> 'senales') as t(k, v)
-    where c.clave = 'umbrales_senales' and c.version = 1 and v -> 'veto' <> 'null'::jsonb), 9,
-  'nueve senales tienen regla de veto');
+  (select array_agg(t.k order by t.k) from public.configuraciones c, lateral jsonb_each(c.valor -> 'senales') as t(k, v)
+    where c.clave = 'umbrales_senales' and c.vigente_hasta is null and v -> 'veto' <> 'null'::jsonb),
+  array['embedding_near_dup','exif_gps_desvio','gps_en_ciudad','hash_coincide','hora_vs_sol','sha256_dup'],
+  'seis senales tienen regla de veto vigente; las shadow (ia_generada_prob, moire_fft, splicing_prob, trufor_prob) no vetan');
 select ok(
-  (select bool_and((v -> 'veto' ->> 'tope_score')::int = case sc.politica when 'bloqueante' then 39 else 69 end)
-     from public.configuraciones c, lateral jsonb_each(c.valor -> 'senales') as t(k, v)
-     join antifraude.senales_catalogo sc on sc.clave = t.k
-    where c.clave = 'umbrales_senales' and c.version = 1 and v -> 'veto' <> 'null'::jsonb),
-  'todo veto bloqueante tiene tope 39 (descartar) y todo veto degradante tope 69 (revisar): '
+  (select bool_and((v -> 'veto' ->> 'tope_score')::int =
+            case antifraude.politica_senal_perfil(p.id, t.k) when 'bloqueante' then 39 else 69 end)
+     from antifraude.perfiles_ejecucion p
+     join public.configuraciones c on c.id = p.configuracion_umbrales_id,
+     lateral jsonb_each(c.valor -> 'senales') as t(k, v)
+    where p.estado = 'vigente' and v -> 'veto' <> 'null'::jsonb),
+  'en el perfil vigente todo veto bloqueante tiene tope 39 (descartar) y todo veto degradante tope 69 (revisar): '
   'por debajo de las bandas 40/70 para que un empate nunca invierta la semantica');
 
 -- ── 4. Calibracion ──────────────────────────────────────────────────────────
@@ -213,13 +229,18 @@ select ok(
   (select not sin_calibrar and auc = 0.9120 and calibracion_clave = 'cal-2026-09-v1'
      from antifraude.v_calibracion_vigente where clave = 'ia_generada_prob'),
   'v_calibracion_vigente refleja la calibracion de ia_generada_prob (y solo esa)');
-select is((select count(*)::int from antifraude.v_calibracion_vigente where sin_calibrar), 16,
-  'las otras 16 siguen sin calibrar');
+select is((select count(*)::int from antifraude.v_calibracion_vigente where sin_calibrar), 17,
+  'las otras 17 siguen sin calibrar');
 
 -- ── 5. Perfiles de ejecucion ────────────────────────────────────────────────
 create or replace function pg_temp.cfg(p_clave text, p_version int) returns uuid language sql as $$
   select id from public.configuraciones where clave = p_clave and version = p_version
 $$;
+create or replace function pg_temp.cfg_vigente(p_clave text) returns uuid language sql as $$
+  select id from public.configuraciones where clave = p_clave and vigente_hasta is null
+$$;
+select set_config('qtpillo.t14_vigente',
+  (select clave from antifraude.perfiles_ejecucion where estado = 'vigente'), true);
 
 select throws_like(
   format($f$insert into antifraude.perfiles_ejecucion
@@ -227,8 +248,8 @@ select throws_like(
        configuracion_bandas_id, regla_agregacion)
     values ('perfil-2099-01-v1', %L, %L, %L, %L,
             '{"version":1,"metodo":"minimo_con_consenso","divergencia_max_puntos":25,"confianza_minima_veto":0.8}')$f$,
-    pg_temp.cfg('pipeline', 1), pg_temp.cfg('pipeline', 1), pg_temp.cfg('umbrales_senales', 1),
-    pg_temp.cfg('umbrales_score', 1)),
+    pg_temp.cfg_vigente('pipeline'), pg_temp.cfg_vigente('pipeline'), pg_temp.cfg_vigente('umbrales_senales'),
+    pg_temp.cfg_vigente('umbrales_score')),
   '%perfil_configuracion_incoherente%',
   'configuracion_pesos_id apuntando a una fila de clave pipeline se rechaza');
 
@@ -239,8 +260,8 @@ select throws_ok(
     values ('perfil-2099-01-v2', 'vigente', %L, %L, %L, %L,
             '{"version":1,"metodo":"minimo_con_consenso","divergencia_max_puntos":25,"confianza_minima_veto":0.8}',
             now(), 'migracion')$f$,
-    pg_temp.cfg('pipeline', 1), pg_temp.cfg('pesos_senales', 1), pg_temp.cfg('umbrales_senales', 1),
-    pg_temp.cfg('umbrales_score', 1)),
+    pg_temp.cfg_vigente('pipeline'), pg_temp.cfg_vigente('pesos_senales'), pg_temp.cfg_vigente('umbrales_senales'),
+    pg_temp.cfg_vigente('umbrales_score')),
   '23P01', null, 'un segundo perfil VIGENTE se rechaza por la exclusion gist: uno solo en cada instante');
 
 select throws_ok(
@@ -250,27 +271,28 @@ select throws_ok(
     values ('perfil-2099-01-v3', 'vigente', %L, %L, %L, %L,
             '{"version":1,"metodo":"minimo_con_consenso","divergencia_max_puntos":25,"confianza_minima_veto":0.8}',
             tstzrange(now() + interval '10 years', null, '[)'))$f$,
-    pg_temp.cfg('pipeline', 1), pg_temp.cfg('pesos_senales', 1), pg_temp.cfg('umbrales_senales', 1),
-    pg_temp.cfg('umbrales_score', 1)),
+    pg_temp.cfg_vigente('pipeline'), pg_temp.cfg_vigente('pesos_senales'), pg_temp.cfg_vigente('umbrales_senales'),
+    pg_temp.cfg_vigente('umbrales_score')),
   '23514', null, 'vigente sin aprobacion (ni persona ni migracion) se rechaza');
 
 -- Un perfil vigente es inmutable salvo estado, vigencia y notas.
 select throws_like(
   $$update antifraude.perfiles_ejecucion
        set regla_agregacion = '{"version":1,"metodo":"minimo_con_consenso","divergencia_max_puntos":10,"confianza_minima_veto":0.8}'
-     where clave = 'perfil-2026-09-v1'$$,
+     where clave = current_setting('qtpillo.t14_vigente')$$,
   '%perfil_vigente_inmutable%', 'cambiar la regla de agregacion de un perfil vigente se rechaza');
 select throws_like(
-  format($f$update antifraude.perfiles_ejecucion set configuracion_pesos_id = %L where clave = 'perfil-2026-09-v1'$f$,
-         pg_temp.cfg('pesos_senales', 90)),
+  format($f$update antifraude.perfiles_ejecucion set configuracion_pesos_id = %L where clave = %L$f$,
+         pg_temp.cfg('pesos_senales', 90), current_setting('qtpillo.t14_vigente')),
   '%perfil_vigente_inmutable%', 'cambiarle los pesos tambien: publicar cambios es crear otro perfil');
 select lives_ok(
-  $$update antifraude.perfiles_ejecucion set notas = 'nota operativa' where clave = 'perfil-2026-09-v1'$$,
+  $$update antifraude.perfiles_ejecucion set notas = 'nota operativa'
+     where clave = current_setting('qtpillo.t14_vigente')$$,
   'las notas si se pueden editar');
 
 -- La calibracion citada tiene que haber producido los umbrales del perfil.
 insert into public.configuraciones (clave, version, valor, vigente_hasta)
-select 'umbrales_senales', 91, valor, now() from public.configuraciones where clave = 'umbrales_senales' and version = 1;
+select 'umbrales_senales', 91, valor, now() from public.configuraciones where clave = 'umbrales_senales' and vigente_hasta is null;
 insert into antifraude.calibraciones
   (id, clave, dataset_hash, muestras_total, metodo, herramienta, herramienta_version, configuracion_umbrales_id)
 values ('14000000-0000-4000-8000-00000000ca02', 'cal-2026-09-v2', repeat('7e', 32), 68, 'roc_youden',
@@ -281,8 +303,8 @@ select throws_like(
        configuracion_bandas_id, calibracion_id, regla_agregacion)
     values ('perfil-2099-01-v4', %L, %L, %L, %L, '14000000-0000-4000-8000-00000000ca02',
             '{"version":1,"metodo":"minimo_con_consenso","divergencia_max_puntos":25,"confianza_minima_veto":0.8}')$f$,
-    pg_temp.cfg('pipeline', 1), pg_temp.cfg('pesos_senales', 1), pg_temp.cfg('umbrales_senales', 1),
-    pg_temp.cfg('umbrales_score', 1)),
+    pg_temp.cfg_vigente('pipeline'), pg_temp.cfg_vigente('pesos_senales'), pg_temp.cfg_vigente('umbrales_senales'),
+    pg_temp.cfg_vigente('umbrales_score')),
   '%perfil_calibracion_incoherente%',
   'un perfil que cita una calibracion cuyos umbrales no son los suyos se rechaza');
 
@@ -291,8 +313,8 @@ insert into antifraude.perfiles_ejecucion
   (id, clave, configuracion_pipeline_id, configuracion_pesos_id, configuracion_umbrales_id,
    configuracion_bandas_id, regla_agregacion)
 values ('14000000-0000-4000-8000-000000000e01', 'perfil-2099-01-v5',
-        pg_temp.cfg('pipeline', 1), pg_temp.cfg('pesos_senales', 1), pg_temp.cfg('umbrales_senales', 1),
-        pg_temp.cfg('umbrales_score', 1),
+        pg_temp.cfg_vigente('pipeline'), pg_temp.cfg_vigente('pesos_senales'), pg_temp.cfg_vigente('umbrales_senales'),
+        pg_temp.cfg_vigente('umbrales_score'),
         '{"version":1,"metodo":"minimo_con_consenso","divergencia_max_puntos":25,"confianza_minima_veto":0.8}');
 select is((select estado from antifraude.perfiles_ejecucion where clave = 'perfil-2099-01-v5'),
   'borrador'::public.estado_perfil, 'un perfil nace en borrador');
@@ -312,12 +334,12 @@ select throws_like(
 -- ── 6. perfil_vigente(): toda la configuracion de una vez ───────────────────
 select is((select count(*)::int from antifraude.perfil_vigente()), 1, 'hay exactamente un perfil vigente');
 select ok(
-  (select clave = 'perfil-2026-09-v1' and not calibrado
+  (select clave = 'perfil-2026-09-v9' and not calibrado
       and pipeline is not null and pesos is not null and umbrales is not null and bandas is not null
      from antifraude.perfil_vigente()),
   'perfil_vigente() devuelve la clave, calibrado = false y los 4 JSON de configuracion');
-select is((select jsonb_array_length(modelos) from antifraude.perfil_vigente()), 12,
-  'y los 12 modelos por etapa');
+select is((select jsonb_array_length(modelos) from antifraude.perfil_vigente()), 13,
+  'y los 13 modelos por etapa');
 select is((select regla_agregacion ->> 'metodo' from antifraude.perfil_vigente()), 'minimo_con_consenso',
   'y la regla de agregacion');
 select is((select (bandas ->> 'umbral_bajo')::int from antifraude.perfil_vigente()), 40,
@@ -328,18 +350,19 @@ select ok(
   'cada modelo declara etapa, modelo_id, clave y version: la corrida es reproducible');
 select is(
   (select perfil_id from antifraude.perfil_vigente()),
-  (select id from antifraude.perfiles_ejecucion where clave = 'perfil-2026-09-v1'),
-  'perfil_id es el del perfil sembrado');
+  (select id from antifraude.perfiles_ejecucion where clave = 'perfil-2026-09-v9'),
+  'perfil_id es el del perfil vigente sembrado');
 
 -- ── 7. Sin perfil vigente no se toma ninguna corrida; y sin modelos no hay perfil ──
--- (al final: retira el perfil sembrado y deja la base sin perfil vigente hasta el rollback)
+-- (al final: retira el perfil vigente y deja la base sin perfil vigente hasta el rollback)
 insert into auth.users (instance_id, id, aud, role, email, created_at, updated_at)
 values ('00000000-0000-0000-0000-000000000000','14000000-0000-4000-8000-000000000001',
         'authenticated','authenticated','t14@qtpillo.test',now(),now())
 on conflict (id) do nothing;
 
 select lives_ok(
-  $$update antifraude.perfiles_ejecucion set estado = 'retirado' where clave = 'perfil-2026-09-v1'$$,
+  $$update antifraude.perfiles_ejecucion set estado = 'retirado'
+     where clave = current_setting('qtpillo.t14_vigente')$$,
   'vigente -> retirado');
 select is((select count(*)::int from antifraude.perfil_vigente()), 0,
   'sin perfil vigente, perfil_vigente() devuelve 0 filas');
@@ -367,8 +390,8 @@ insert into antifraude.perfiles_ejecucion
   (clave, configuracion_pipeline_id, configuracion_pesos_id, configuracion_umbrales_id,
    configuracion_bandas_id, regla_agregacion)
 values ('perfil-2099-01-v9',
-        pg_temp.cfg('pipeline', 1), pg_temp.cfg('pesos_senales', 1), pg_temp.cfg('umbrales_senales', 1),
-        pg_temp.cfg('umbrales_score', 1),
+        pg_temp.cfg_vigente('pipeline'), pg_temp.cfg_vigente('pesos_senales'), pg_temp.cfg_vigente('umbrales_senales'),
+        pg_temp.cfg_vigente('umbrales_score'),
         '{"version":1,"metodo":"minimo_con_consenso","divergencia_max_puntos":25,"confianza_minima_veto":0.8}');
 select throws_like(
   $$update antifraude.perfiles_ejecucion set estado = 'vigente' where clave = 'perfil-2099-01-v9';

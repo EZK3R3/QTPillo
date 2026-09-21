@@ -1,10 +1,11 @@
 -- =============================================================================
 -- QTPillo · test 07 · Row Level Security por rol
--- Cubre E1.2 y E11 (sdd/reto1-bo-base-datos/spec) · valida lotes 13, 35, 36 y 42
+-- Cubre E1.2 y E11 (sdd/reto1-bo-base-datos/spec) · valida lotes 13, 35, 36, 42 y 73
 -- Garantia (deny-by-default en todas las tablas): el ciudadano ve solo lo suyo y NUNCA el
 -- score ni su desglose, ni lee analisis, clasificaciones o decisiones; ni con cuenta ni en
 -- sesion anonima ve configuracion o perfiles, pero si limites_captura(); anon solo
--- catalogos; el validador ve el backoffice pero no lo administrativo; el worker opera por
+-- catalogos; el validador ve el backoffice pero no lo administrativo y lee el perfil de una
+-- corrida con perfil_por_id(); perfil_vigente() es solo del worker; el worker opera por
 -- politicas explicitas y NUNCA decide; el simulador tiene politicas propias limitadas al
 -- pipeline.
 -- =============================================================================
@@ -119,7 +120,7 @@ begin
                              'perfil_clave', (select clave from antifraude.perfiles_ejecucion where id=v_perfil),
                              'probabilidad_plagio', v_plagio, 'probabilidad_fraude', null,
                              'revision_sugerida', false, 'evidencia_determinante_id', p_evidencia,
-                             'senales_evaluadas', 6, 'senales_catalogo', 17,
+                             'senales_evaluadas', 6, 'senales_catalogo', (select count(*)::int from antifraude.senales_catalogo),
                              'evidencias', pg_temp.card_evidencias(v_ana),
                              'agregacion', jsonb_build_object('metodo', 'minimo_con_consenso',
                                'promedio', p_puntaje, 'divergencia', 0, 'revision_sugerida', false,
@@ -224,12 +225,12 @@ select throws_ok(
 -- Catalogos si; configuracion no, ni siquiera con cuenta real.
 select ok((select count(*) from public.infracciones) > 0,
   'los catalogos normativos son legibles: el debido proceso llega hasta el ciudadano');
-select is((select count(*)::int from antifraude.senales_catalogo), 17,
+select is((select count(*)::int from antifraude.senales_catalogo), 18,
   'senales_catalogo es publico: QUE se mide es parte de la explicabilidad');
 select is((select count(*)::int from public.configuraciones), 0,
   'una cuenta ciudadana real NO ve configuraciones: pesos y umbrales solo para validacion');
-select is((select count(*)::int from antifraude.perfil_vigente()), 0,
-  'ni el perfil vigente: perfil_vigente() le devuelve 0 filas');
+select throws_ok($$select * from antifraude.perfil_vigente()$$, '42501', null,
+  'ni el perfil vigente: perfil_vigente() es solo del worker');
 reset role; set local request.jwt.claims to '';
 
 select is((select alias from public.perfiles where id = '07000000-0000-4000-8000-000000000002'), null,
@@ -247,8 +248,11 @@ select is((select count(*)::int from public.configuraciones), 0,
 select is((select count(*)::int from public.politicas_retencion), 0, 'ni las politicas de retencion');
 select is((select count(*)::int from antifraude.perfiles_ejecucion), 0, 'ni los perfiles de ejecucion');
 select is((select count(*)::int from antifraude.perfil_modelos), 0, 'ni sus modelos');
-select is((select count(*)::int from antifraude.perfil_vigente()), 0,
-  'perfil_vigente() devuelve 0 filas a una sesion anonima: es la guarda de la funcion');
+select throws_ok($$select * from antifraude.perfil_vigente()$$, '42501', null,
+  'una sesion anonima no ejecuta perfil_vigente(): es solo del worker');
+select is((select count(*)::int from antifraude.perfil_por_id(
+            (select id from antifraude.perfiles_ejecucion where estado = 'vigente'))), 0,
+  'y perfil_por_id() le devuelve 0 filas: su guarda solo admite worker, simulador y backoffice');
 select ok(public.limites_captura() is not null, 'pero SI lee limites_captura(): es el contrato PWA <-> bucket');
 select is(public.limites_captura() ->> 'max_fotos', '3', 'limites_captura declara 3 fotos');
 select is((select count(*)::int from public.reportes), 1,
@@ -289,13 +293,18 @@ select throws_ok(
       peso_nominal, peso, explicacion)
     values (gen_random_uuid(), gen_random_uuid(), 'captura', 'captura_en_vivo', 100, 0, 0, 'x')$$,
   '42501', null, 'el validador no escribe senales: append-only para todo rol de cliente');
+select throws_ok($$select * from antifraude.perfil_vigente()$$, '42501', null,
+  'el validador no ejecuta perfil_vigente(): la corrida en curso es del worker');
+select is((select count(*)::int from antifraude.perfil_por_id(
+            (select id from antifraude.perfiles_ejecucion where estado = 'vigente'))), 1,
+  'y lee el perfil de una corrida con perfil_por_id()');
 reset role; set local request.jwt.claims to '';
 
 -- ---------------------------------------------------------------------------
 -- anon: solo catalogos publicos y las dos funciones de verificacion
 -- ---------------------------------------------------------------------------
 set local role anon;
-select is((select count(*)::int from antifraude.senales_catalogo), 17,
+select is((select count(*)::int from antifraude.senales_catalogo), 18,
   'anon lee antifraude.senales_catalogo: que se mide es publico');
 select ok((select count(*) from public.infracciones) > 0, 'anon ve el catalogo de infracciones');
 select ok((select count(*) from public.avisos_legales) > 0, 'anon ve el aviso legal: tiene que poder leerlo antes de aceptarlo');

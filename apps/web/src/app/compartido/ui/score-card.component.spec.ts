@@ -96,6 +96,28 @@ describe('ScoreCardComponent', () => {
     expect(porTestid(raiz, 'aviso-aritmetica')).toBeNull();
   });
 
+  it('una señal shadow se rotula «En observación», no como fallida, y no rompe la aritmética', async () => {
+    const conShadow = card();
+    const ev = conShadow.evidencias[0];
+    const base = ev?.senales[0];
+    if (!ev || !base) throw new Error('fixture');
+    conShadow.evidencias[0] = {
+      ...ev,
+      senales: [
+        base,
+        {
+          ...base, clave: 'moire_fft', estado_evaluacion: 'shadow', puntaje: null, valor: 0.4, confianza: 0.7,
+          peso_nominal: 0, peso: 0, contribucion: 0, penalizacion: 0, explicacion: 'Heurística FFT en observación.',
+        },
+      ],
+    };
+    const raiz = await pintar(conShadow, EV);
+    const texto = porTestid(raiz, 'tabla-senales')?.textContent ?? '';
+    expect(texto).toContain('En observación (no cuenta en el score)');
+    expect(texto).not.toContain('Fallida');
+    expect(porTestid(raiz, 'aviso-aritmetica')).toBeNull();
+  });
+
   it('si la suma no coincide, alerta roja de fallo del sistema', async () => {
     const roto = card();
     const ev = roto.evidencias[0];

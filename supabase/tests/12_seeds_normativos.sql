@@ -2,8 +2,9 @@
 -- QTPillo · test 12 · seeds normativos y de configuracion (lotes 19-24)
 -- Garantia: los catalogos llegan por migraciones de datos IDEMPOTENTES (el arnes las
 -- aplica tres veces: los conteos exactos lo prueban), toda fila normativa declara fuente y
--- estado de verificacion, la deuda de cotejo es consultable (PENDIENTE:), y el perfil de
--- ejecucion de arranque esta vigente, aprobado por migracion, con 12 modelos y sin calibrar.
+-- estado de verificacion, la deuda de cotejo es consultable (PENDIENTE:), y los perfiles de
+-- ejecucion sembrados por migracion forman una sola linea: perfil-2026-09-v9 vigente, sin
+-- calibrar, con 13 modelos sobre el pipeline v9, y v1..v8 retirados con su vigencia cerrada.
 -- =============================================================================
 begin;
 select * from no_plan();
@@ -96,10 +97,12 @@ select is((select count(*)::int from public.dias_no_habiles where ciudad_id is n
           'ningun festivo local todavia');
 
 -- ── Modelos ─────────────────────────────────────────────────────────────────
-select is((select count(*)::int from public.modelos_ia), 11, 'once modelos registrados');
+select is((select count(*)::int from public.modelos_ia), 16, 'dieciseis modelos registrados');
 select is((select count(*)::int from public.modelos_ia where licencia = 'AGPL-3.0'), 0,
           'NINGUN modelo es AGPL-3.0');
-select is((select count(*)::int from public.modelos_ia where not activo), 0, 'todos activos');
+select is((select array_agg(clave order by clave) from public.modelos_ia where not activo),
+          array['splicing-trufor'],
+          'todos activos salvo splicing-trufor: su licencia sigue pendiente de aprobacion');
 select is((select dimension_embedding from public.modelos_ia where clave = 'embedding-dinov2-base'),
           768::smallint, 'el modelo de embeddings declara 768 dimensiones');
 select ok((select prompt_version is not null from public.modelos_ia where tipo = 'vlm'),
@@ -107,51 +110,80 @@ select ok((select prompt_version is not null from public.modelos_ia where tipo =
 select ok(exists (select 1 from public.modelos_ia where clave = 'motor-reglas-pico-placa' and tipo = 'motor_reglas'),
           'el motor de reglas esta registrado como modelo para que su clasificacion sea trazable');
 select is((select count(distinct tipo)::int from public.modelos_ia), 10,
-          'los 11 modelos cubren los 10 tipos del enum');
+          'los 16 modelos cubren los 10 tipos del enum');
 
 -- ── Configuracion ───────────────────────────────────────────────────────────
 select is((select count(distinct clave)::int from public.configuraciones), 8,
           'ocho claves de configuracion: las cinco del motor y la captura mas limites_ingesta, mapa_calor y metas_reto');
-select is((select count(*)::int from public.configuraciones), 9,
-          'nueve filas: pipeline tiene v1 historica y v2 E2E y las demas su v1; reaplicar no duplica versiones');
+select is((select count(*)::int from public.configuraciones), 20,
+          'veinte filas: pipeline v1..v9, pesos_senales v1..v2, umbrales_senales v1..v4 y las demas su v1; reaplicar no duplica versiones');
 select is((select count(*)::int from public.configuraciones where vigente_hasta is null), 8,
           'exactamente una version vigente por clave');
 select is((select array_agg(version order by version)::int[] from public.configuraciones
-            where clave = 'pipeline'), array[1,2]::int[], 'pipeline declara v1 y v2');
-select is((select version from public.configuraciones where clave = 'pipeline' and vigente_hasta is null), 2,
-          'pipeline v2 es la unica version vigente');
+            where clave = 'pipeline'), array[1,2,3,4,5,6,7,8,9]::int[], 'pipeline declara v1 a v9');
+select is((select version from public.configuraciones where clave = 'pipeline' and vigente_hasta is null), 9,
+          'pipeline v9 es la unica version vigente');
+select is((select array_agg(version order by version)::int[] from public.configuraciones
+            where clave = 'pesos_senales'), array[1,2]::int[], 'pesos_senales declara v1 y v2');
+select is((select array_agg(version order by version)::int[] from public.configuraciones
+            where clave = 'umbrales_senales'), array[1,2,3,4]::int[], 'umbrales_senales declara v1 a v4');
 select is((select valor ->> 'umbral_bajo' from public.configuraciones
             where clave = 'umbrales_score' and vigente_hasta is null), '40', 'umbral bajo = 40');
 select is((select valor ->> 'umbral_alto' from public.configuraciones
             where clave = 'umbrales_score' and vigente_hasta is null), '70', 'umbral alto = 70');
 select is((select (valor ->> 'minimo_senales')::int from public.configuraciones
-             where clave = 'pipeline' and vigente_hasta is null), 1,
-           'el piso de senales del pipeline vigente es 1');
+             where clave = 'pipeline' and vigente_hasta is null), 6,
+           'el piso de senales del pipeline vigente es 6');
 select is((select jsonb_array_length(valor -> 'etapas') from public.configuraciones
             where clave = 'pipeline' and vigente_hasta is null), 16,
           'el pipeline declara las 16 etapas en orden');
 select is((select valor -> 'familias_obligatorias' from public.configuraciones
              where clave = 'pipeline' and vigente_hasta is null),
-           '["metadatos"]'::jsonb,
-           'la familia obligatoria del pipeline vigente es metadatos');
+           '["hash_cliente"]'::jsonb,
+           'la familia obligatoria del pipeline vigente es hash_cliente');
 select is((select (valor ->> 'max_bytes')::int from public.configuraciones
             where clave = 'limites_captura' and vigente_hasta is null), 1572864,
           'limites_captura.max_bytes = 1,5 MiB');
 select ok((select valor -> 'calibracion_id' = 'null'::jsonb from public.configuraciones
             where clave = 'umbrales_senales' and vigente_hasta is null),
-          'umbrales_senales v1 declara calibracion_id null: umbrales de arranque');
+          'umbrales_senales vigente declara calibracion_id null: umbrales sin calibrar');
 
 -- ── Catalogo de senales ─────────────────────────────────────────────────────
-select is((select count(*)::int from antifraude.senales_catalogo), 17, 'diecisiete senales sembradas');
-select is((select count(*)::int from antifraude.senales_catalogo where activa), 17, 'todas activas');
+select is((select count(*)::int from antifraude.senales_catalogo), 18, 'dieciocho senales sembradas');
+select is((select count(*)::int from antifraude.senales_catalogo where activa), 18, 'todas activas');
 
--- ── Perfil de ejecucion de arranque ─────────────────────────────────────────
-select is((select count(*)::int from antifraude.perfiles_ejecucion), 2, 'perfil productivo y perfil E2E sembrados');
+-- ── Perfiles de ejecucion sembrados por migracion ───────────────────────────
+select is((select count(*)::int from antifraude.perfiles_ejecucion), 9,
+          'nueve perfiles sembrados: perfil-2026-09-v1 a perfil-2026-09-v9');
 select ok(
-  (select estado = 'vigente' and vigencia @> now() and calibracion_id is null
+  (select estado = 'vigente' and vigencia @> now() and upper_inf(vigencia) and calibracion_id is null
       and aprobacion_origen = 'migracion' and aprobado_en is not null and aprobado_por is null
-     from antifraude.perfiles_ejecucion where clave = 'perfil-2026-09-v1'),
-  'perfil-2026-09-v1 esta vigente, aprobado por migracion y sin calibracion');
+     from antifraude.perfiles_ejecucion where clave = 'perfil-2026-09-v9'),
+  'perfil-2026-09-v9 esta vigente, aprobado por migracion y sin calibracion');
+select is((select array_agg(clave order by clave) from antifraude.perfiles_ejecucion
+            where estado = 'retirado' and not upper_inf(vigencia)),
+          array['perfil-2026-09-v1','perfil-2026-09-v2','perfil-2026-09-v3','perfil-2026-09-v4',
+                'perfil-2026-09-v5','perfil-2026-09-v6','perfil-2026-09-v7','perfil-2026-09-v8'],
+          'v1 a v8 estan retirados con la vigencia cerrada: fuera de la cola, legibles por perfil_por_id()');
+select ok(
+  (select p.configuracion_pipeline_id = (select id from public.configuraciones where clave = 'pipeline' and version = 9)
+      and p.configuracion_pesos_id    = (select id from public.configuraciones where clave = 'pesos_senales' and version = 2)
+      and p.configuracion_umbrales_id = (select id from public.configuraciones where clave = 'umbrales_senales' and version = 4)
+      and p.configuracion_bandas_id   = (select id from public.configuraciones where clave = 'umbrales_score' and version = 1)
+     from antifraude.perfiles_ejecucion p where p.clave = 'perfil-2026-09-v9'),
+  'el perfil vigente apunta a pipeline v9, pesos v2, umbrales v4 y bandas v1: la version vigente de cada clave');
+select is(
+  (select count(*)::int from antifraude.perfil_modelos pm
+    join antifraude.perfiles_ejecucion p on p.id = pm.perfil_id where p.clave = 'perfil-2026-09-v9'), 13,
+  'el perfil vigente declara 13 asignaciones de modelo');
+select is(
+  (select count(distinct pm.etapa)::int from antifraude.perfil_modelos pm
+    join antifraude.perfiles_ejecucion p on p.id = pm.perfil_id where p.clave = 'perfil-2026-09-v9'), 11,
+  'en 11 etapas: las 10 del perfil de arranque mas contexto');
+select is(
+  (select regla_agregacion from antifraude.perfiles_ejecucion where clave = 'perfil-2026-09-v9'),
+  '{"version":1,"metodo":"minimo_con_consenso","divergencia_max_puntos":25,"confianza_minima_veto":0.80}'::jsonb,
+  'el perfil vigente conserva la regla minimo_con_consenso');
 select ok((select estado = 'retirado' and not (vigencia @> now())
              from antifraude.perfiles_ejecucion where clave = 'perfil-2026-09-v2'),
           'perfil-2026-09-v2 esta retirado y fuera de la cola');

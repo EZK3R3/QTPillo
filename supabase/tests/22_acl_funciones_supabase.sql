@@ -1,12 +1,14 @@
 -- =============================================================================
 -- QTPillo · test 22 · EXECUTE de funciones en public y antifraude
 -- Cubre E1.3 y E11 (sdd/reto1-bo-base-datos/spec) y E8 (sdd/reto1-api-custodia-conector/spec)
--- · valida lotes 31, 36, 42 y 48
+-- · valida lotes 31, 36, 42, 48 y 73
 -- Garantia: anon y authenticated ejecutan solo su lista blanca de funciones; una funcion
 -- nueva no hereda EXECUTE para anon, authenticated ni los roles de conexion
 -- (qtpillo_worker, qtpillo_api, qtpillo_simulador); neuralmask_derivada_valida es solo
 -- del worker; qtpillo_api conserva registrar_acceso_evidencia y ejecuta
--- solicitar_sello_expediente y registrar_decision_api, que ningun otro rol ejecuta. Un
+-- solicitar_sello_expediente y registrar_decision_api, que ningun otro rol ejecuta;
+-- perfil_vigente es solo del worker y perfil_por_id de worker, simulador y backoffice; la
+-- escritura de evaluaciones entra solo por registrar_evaluacion_corrida. Un
 -- proyecto alojado agrega ACL que el arnes no reproduce: el resultado tiene que ser el
 -- mismo en el orden de aplicacion local y en el remoto.
 -- =============================================================================
@@ -31,7 +33,7 @@ where n.nspname in ('public','antifraude') and p.prokind = 'f'
   and p.proname not in ('custodia_hash_canonico','custodia_payload_valido',
     'verificar_cadena','verificar_expediente','limites_captura')
   and not (r.rol='authenticated' and p.proname in ('app_rol','app_es_validador',
-    'app_es_anonimo','perfil_vigente','perfil_por_id','registrar_acceso_evidencia',
+    'app_es_anonimo','perfil_por_id','registrar_acceso_evidencia',
     'neurocnt_url_permitida','crear_reporte','publicar_perfil',
     'app_es_administrador','mis_reportes','registrar_evaluacion_corrida',
     'retirar_evaluacion_corrida','evaluaciones_serie','evaluaciones_ultima',
@@ -97,6 +99,41 @@ select is(pg_temp.puede('qtpillo_api', 'public.registrar_decision_api(uuid,jsonb
 select is(pg_temp.puede(r, 'public.registrar_decision_api(uuid,jsonb)'), false,
   r || ' no ejecuta registrar_decision_api')
   from (values ('qtpillo_worker'), ('qtpillo_simulador'), ('service_role')) as v(r);
+
+-- Lote 73: perfil_vigente() es del worker; perfil_por_id() de worker, simulador y backoffice;
+-- la proyeccion de modelos y la politica efectiva de una senal son internas.
+select is(pg_temp.puede(r, 'antifraude.perfil_vigente()'), r = 'qtpillo_worker',
+  r || (case when r = 'qtpillo_worker' then ' ejecuta' else ' no ejecuta' end) || ' perfil_vigente()')
+  from (values ('anon'), ('authenticated'), ('service_role'), ('qtpillo_worker'), ('qtpillo_api'),
+               ('qtpillo_simulador')) as v(r);
+select is(pg_temp.puede(r, 'antifraude.perfil_por_id(uuid)'),
+  r in ('authenticated', 'qtpillo_worker', 'qtpillo_simulador'),
+  r || (case when r in ('authenticated', 'qtpillo_worker', 'qtpillo_simulador') then ' ejecuta' else ' no ejecuta' end)
+    || ' perfil_por_id(uuid)')
+  from (values ('anon'), ('authenticated'), ('service_role'), ('qtpillo_worker'), ('qtpillo_api'),
+               ('qtpillo_simulador')) as v(r);
+select is(pg_temp.puede(r, 'antifraude.politica_senal_perfil(uuid,text)'), r = 'qtpillo_worker',
+  r || (case when r = 'qtpillo_worker' then ' ejecuta' else ' no ejecuta' end) || ' politica_senal_perfil(uuid,text)')
+  from (values ('anon'), ('authenticated'), ('service_role'), ('qtpillo_worker'), ('qtpillo_api'),
+               ('qtpillo_simulador')) as v(r);
+select is(pg_temp.puede(r, 'antifraude.proyeccion_modelos_perfil(uuid)'), false,
+  r || ' no ejecuta proyeccion_modelos_perfil(uuid): solo la usan las dos lecturas del perfil')
+  from (values ('anon'), ('authenticated'), ('service_role'), ('qtpillo_worker'), ('qtpillo_api'),
+               ('qtpillo_simulador')) as v(r);
+
+-- Lote 73: registrar_evaluacion_corrida() es la unica entrada; sus pasos internos solo los
+-- ejecuta su owner, asi nadie salta las validaciones shadow de la cadena.
+select is(pg_temp.puede(r, 'public.registrar_evaluacion_corrida(jsonb)'),
+  r in ('authenticated', 'qtpillo_worker', 'qtpillo_simulador'),
+  r || (case when r in ('authenticated', 'qtpillo_worker', 'qtpillo_simulador') then ' ejecuta' else ' no ejecuta' end)
+    || ' registrar_evaluacion_corrida(jsonb)')
+  from (values ('anon'), ('authenticated'), ('service_role'), ('qtpillo_worker'), ('qtpillo_api'),
+               ('qtpillo_simulador')) as v(r);
+select is(pg_temp.puede(r, f), false, r || ' no ejecuta ' || f)
+  from (values ('public.registrar_evaluacion_corrida_v1(jsonb)'), ('public.registrar_evaluacion_corrida_ca7(jsonb)'),
+               ('public.registrar_evaluacion_corrida_ca8(jsonb)')) as f(f)
+ cross join (values ('anon'), ('authenticated'), ('service_role'), ('qtpillo_worker'), ('qtpillo_api'),
+                    ('qtpillo_simulador')) as v(r);
 
 select * from finish();
 rollback;

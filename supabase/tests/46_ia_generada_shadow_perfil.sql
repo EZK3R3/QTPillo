@@ -1,5 +1,6 @@
 -- =============================================================================
 -- QTPillo · test 46 · perfil v8 y proyección append-only de IA generada
+-- Cubre CA8 (CA-pixelguard-ia-generada) · valida lote 67
 -- =============================================================================
 begin;
 select plan(15);

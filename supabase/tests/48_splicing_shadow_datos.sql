@@ -1,5 +1,8 @@
 -- =============================================================================
 -- QTPillo · test 48 · datos y gobierno del productor local de splicing
+-- Cubre CA9 (CA-pixelguard-splicing-copy-move) · valida lote 70
+-- La versión de dataset ds-2099-01-v48 es propia del test: no toca ds-2026-09-v1 ni
+-- ninguna versión real del proyecto.
 -- =============================================================================
 begin;
 select plan(24);
@@ -21,11 +24,11 @@ select ok(not has_function_privilege('service_role', 'public.reservar_transferen
 select ok(not exists (select 1 from public.dataset_proveedores_remotos where nombre = 'turbolens' and autorizado), 'TurboLens no se siembra autorizado');
 
 insert into public.dataset_versiones (clave, estado, cantidad_objetivo)
-values ('ds-2026-09-v1', 'borrador', 45)
+values ('ds-2099-01-v48', 'borrador', 45)
 on conflict (clave) do nothing;
 
 select throws_ok(
-  $$select public.reservar_transferencia_splicing('ds-2026-09-v1','turbolens','benchmark',null,'turbolens','turbolens','v1','p1',0,array['imagen_original'])$$,
+  $$select public.reservar_transferencia_splicing('ds-2099-01-v48','turbolens','benchmark',null,'turbolens','turbolens','v1','p1',0,array['imagen_original'])$$,
   '22023', 'transferencia_splicing_invalida: proveedor_no_autorizado',
   'sin autorización no se reserva ni un byte');
 
@@ -34,22 +37,22 @@ select public.autorizar_proveedor_splicing(
   array['imagen_original'], 'zdr_contrato', 0, '2026-12-31', 0, 30, null);
 
 select throws_ok(
-  $$select public.reservar_transferencia_splicing('ds-2026-09-v1','turbolens','benchmark',null,'turbolens','turbolens','v1','p1',0,array['imagen_original'])$$,
+  $$select public.reservar_transferencia_splicing('ds-2099-01-v48','turbolens','benchmark',null,'turbolens','turbolens','v1','p1',0,array['imagen_original'])$$,
   '22023', 'transferencia_splicing_invalida: aceptacion_pendiente',
   'sin smoke no hay transferencia de imagen original');
 
 select throws_ok(
-  $$select public.reservar_transferencia_splicing('ds-2026-09-v1','turbolens','corrida',null,'turbolens','turbolens','v1','p1',0,array['imagen_original'])$$,
+  $$select public.reservar_transferencia_splicing('ds-2099-01-v48','turbolens','corrida',null,'turbolens','turbolens','v1','p1',0,array['imagen_original'])$$,
   '22023', 'transferencia_splicing_invalida: contexto_no_habilitado',
   'el contexto productivo corrida no se habilita');
 
 select ok(not public.consultar_aceptacion_proveedor_splicing('turbolens','turbolens','v1','p1'), 'sin aceptación vigente antes del smoke');
 
 select lives_ok(
-  $$select public.reservar_transferencia_splicing('ds-2026-09-v1','turbolens','smoke',null,'turbolens','turbolens','v1','p1',0,array['imagen_original'])$$,
+  $$select public.reservar_transferencia_splicing('ds-2099-01-v48','turbolens','smoke',null,'turbolens','turbolens','v1','p1',0,array['imagen_original'])$$,
   'el smoke reserva sin aceptación previa');
 
-select ok(public.transferencias_splicing_abiertas('ds-2026-09-v1'), 'la transferencia del smoke queda abierta');
+select ok(public.transferencias_splicing_abiertas('ds-2099-01-v48'), 'la transferencia del smoke queda abierta');
 
 select public.registrar_aceptacion_proveedor_splicing(
   (select id from public.dataset_proveedores_remotos where nombre = 'turbolens'),
@@ -58,7 +61,7 @@ select public.registrar_aceptacion_proveedor_splicing(
 
 select ok(public.consultar_aceptacion_proveedor_splicing('turbolens','turbolens','v1','p1'), 'la aceptación queda vigente');
 select lives_ok(
-  $$select public.reservar_transferencia_splicing('ds-2026-09-v1','turbolens','benchmark',null,'turbolens','turbolens','v1','p1',0,array['imagen_original'])$$,
+  $$select public.reservar_transferencia_splicing('ds-2099-01-v48','turbolens','benchmark',null,'turbolens','turbolens','v1','p1',0,array['imagen_original'])$$,
   'con autorización y smoke la reserva procede');
 
 select * from finish();

@@ -6,18 +6,22 @@ Aplica `supabase/migrations/` + `supabase/seed.sql` y corre `supabase/tests/` so
 
 ```bash
 # desde la raíz del repo, en Git Bash
-PGPASSWORD=<contraseña de postgres> bash infra/pg-harness/run.sh            # migraciones ×3 (idempotencia) + seed ×2
-PGPASSWORD=<contraseña de postgres> bash infra/pg-harness/run.sh --tests    # además, las pruebas pgTAP
+PGPASSWORD=<contraseña de postgres> HARNESS_PASSES=1 bash infra/pg-harness/run.sh          # migraciones + seed ×2
+PGPASSWORD=<contraseña de postgres> HARNESS_PASSES=1 bash infra/pg-harness/run.sh --tests  # además, pgTAP y el loader de perfiles
 PGPASSWORD=<contraseña de postgres> bash infra/pg-harness/run.sh --keep     # conserva la base qtpillo_harness para inspeccionarla
 ```
 
 El archivo se versiona con modo `100644`: invocarlo siempre como `bash infra/pg-harness/run.sh` (es lo que hacen `pnpm db:harness` y `pnpm db:harness:test`), no por su bit de ejecución.
 
-Variables opcionales: `PGHOST`, `PGPORT`, `PGUSER`, `HARNESS_DB`, `HARNESS_PASSES`, `HARNESS_ORDEN`, `HARNESS_HASTA`, `HARNESS_REMOTO_ULTIMA`, `HARNESS_REMOTO_OMITIDAS`, `HARNESS_HUELLA`, `PYTHON`. `--tests` necesita Python con las dependencias de `uv.lock` (`jsonschema`). Usar `PYTHON=.venv/bin/python` en Linux/macOS o la ruta absoluta de `.venv/Scripts/python.exe` en Windows. La primera ejecución con `--tests` descarga pgTAP 1.3.3 a `infra/pg-harness/.cache/` (ignorado por git) y lo carga como SQL plano en el esquema `tap`.
+Variables opcionales: `PGHOST`, `PGPORT`, `PGUSER`, `HARNESS_DB`, `HARNESS_PASSES`, `HARNESS_ORDEN`, `HARNESS_HASTA`, `HARNESS_REMOTO_ULTIMA`, `HARNESS_REMOTO_OMITIDAS`, `HARNESS_REMOTO_REPARADAS`, `HARNESS_HUELLA`, `PYTHON`. `--tests` necesita Python con las dependencias de `uv.lock` (`jsonschema`). Usar `PYTHON=.venv/bin/python` en Linux/macOS o la ruta absoluta de `.venv/Scripts/python.exe` en Windows. La primera ejecución con `--tests` descarga pgTAP 1.3.3 a `infra/pg-harness/.cache/` (ignorado por git) y lo carga como SQL plano en el esquema `tap`.
 
 Solo admite `localhost`, `127.0.0.1` o `::1` y nombres `qtpillo_harness` / `qtpillo_harness_<sufijo>`. La base indicada se recrea; utilizar un clúster local dedicado. Los roles son globales: el lote 25 anula las contraseñas de `qtpillo_worker` y `qtpillo_api`, y el lote 42 la de `qtpillo_simulador`; no ejecutar contra un clúster usado por servicios QTPillo en funcionamiento.
 
-El proceso sale con error si una migración, una consulta, una aserción, el plan TAP o la validación JSON falla. Conserva las salidas por archivo en `.cache/work/`. `test_tap.py` prueba planes incompletos, duplicados, fallos SQL y aserciones fallidas.
+El proceso sale con error si una migración, una consulta, una aserción, el plan TAP, la validación JSON o la carga de un perfil falla. Conserva las salidas por archivo en `.cache/work/<HARNESS_DB>/`: dos corridas con bases distintas pueden ejecutarse a la vez sin pisarse. `test_tap.py` prueba planes incompletos, duplicados, fallos SQL y aserciones fallidas.
+
+Con `--tests`, después de pgTAP, exporta como `qtpillo_worker` la fila de `antifraude.perfil_por_id()` de cada perfil vigente o retirado y la pasa por `qtpillo_pixelguard.perfil.cargar_perfil`, el loader del worker (`cargar_perfiles.py`). Falla si el perfil vigente no carga, si otro perfil no carga o si un modelo trae metadatos dentro de `insumos`. Los perfiles v1 y v2 se informan como «no cargable, pipeline sin bloque captura» y no hacen fallar la comprobación: sus umbrales declaran señales de captura y su pipeline, inmutable, no tiene el bloque que el loader exige desde CA3.
+
+**Pasadas.** `HARNESS_PASSES` vale 3 por defecto, pero hoy la comprobación de reaplicación se ejecuta con `HARNESS_PASSES=1`: la migración 23 siembra `modelos_ia` con `on conflict (clave) do update` y la 70 fija la revisión de CAT-Net y el estado de TruFor; en la segunda pasada la 23 intenta devolver esas filas a su semilla y `trg_modelo_publicado_inmutable` lo rechaza (`modelo_publicado_inmutable`), como corresponde a un modelo que referencian perfiles vigentes y retirados. Supabase aplica cada migración una sola vez, así que el límite es exclusivo de la reaplicación. Una migración nueva se prueba reaplicándola sobre la base conservada con `--keep`.
 
 Antes del rollback de cada prueba, exporta las columnas JSON sujetas a contratos y las valida con `jsonschema` contra los mismos contratos canónicos. Esto comprueba las fixtures persistidas, pero no sustituye el rechazo transaccional de `pg_jsonschema`: sus 21 pruebas negativas se omiten explícitamente mediante `qtpillo.harness=true`; en Supabase real se ejecutan.
 
@@ -31,6 +35,7 @@ Una misma lista de migraciones puede dejar catálogos distintos según el orden 
 | | `remoto` | primero las versiones ya aplicadas en el proyecto remoto y después las pendientes, cada grupo por nombre: el orden que deja `supabase db push --include-all` |
 | `HARNESS_REMOTO_ULTIMA` | versión de 14 dígitos; por defecto `20260910000100` | última versión aplicada en el remoto |
 | `HARNESS_REMOTO_OMITIDAS` | versiones separadas por espacio; por defecto `20260909000099`; `HARNESS_REMOTO_OMITIDAS=` (vacía) significa ninguna omitida | versiones anteriores a `HARNESS_REMOTO_ULTIMA` que el remoto aún no tiene |
+| `HARNESS_REMOTO_REPARADAS` | versiones separadas por espacio; vacía por defecto | versiones que el historial remoto marca como aplicadas sin haber ejecutado su archivo (`supabase migration repair --status applied`) porque su contenido entró por otra migración; en orden remoto no se aplican nunca |
 | `HARNESS_HASTA` | versión de 14 dígitos | no aplica ninguna versión posterior, en cualquiera de los dos órdenes |
 | `HARNESS_HUELLA` | ruta de archivo | tras las migraciones y antes del seed, escribe ahí la huella del catálogo |
 
@@ -65,7 +70,7 @@ Límites de la comparación con el remoto: el arnés sustituye `geography`, `geo
 | `vault.decrypted_secrets`, `vault.create_secret` | tabla + función, con dos secretos de mentira | `vault_secreto()` funciona |
 | `pgcrypto` | **real** (viene con PostgreSQL) | hashes de custodia y del aviso legal son los verdaderos |
 | PostGIS | `geography`/`geometry` → `text`; `st_makepoint` devuelve `'lon lat'`; `st_contains` devuelve `true` para cualquier polígono no nulo | el geofence asigna la primera ciudad activa a cualquier punto; `latitud`/`longitud` generadas sí son correctas |
-| pgvector | `vector(768)` → `text`; índice HNSW → btree; `<=>` devuelve siempre 1 | `buscar_near_duplicates` nunca encuentra vecinos |
+| pgvector | `vector(768)` y `vector` sin dimensión → `text`; índice HNSW → btree; `<=>` devuelve siempre 1 | `buscar_near_duplicates` nunca encuentra vecinos |
 | `pg_jsonschema` | `json_matches_schema` devuelve `true` | **los CHECK de esquema JSON no se verifican**: un JSON malformado pasa |
 | `pgtap` | cargado como SQL en el esquema `tap` | `plan`, `is`, `throws_ok`, `policies_are`… disponibles |
 

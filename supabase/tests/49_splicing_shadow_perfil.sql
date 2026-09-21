@@ -1,5 +1,6 @@
 -- =============================================================================
 -- QTPillo · test 49 · perfil v9 y proyección append-only de splicing
+-- Cubre CA9 (CA-pixelguard-splicing-copy-move) · valida lote 71
 -- =============================================================================
 begin;
 select plan(22);

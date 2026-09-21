@@ -1,6 +1,6 @@
 -- =============================================================================
 -- QTPillo · test 01 · estructura del esquema canonico
--- Garantia: las migraciones dejan EXACTAMENTE el modelo de modelo-datos.md: 47 tablas en
+-- Garantia: las migraciones dejan EXACTAMENTE el modelo de modelo-datos.md: 49 tablas en
 -- public + 9 en antifraude, 38 enums, 10 vistas con security_invoker, las funciones
 -- clave con la volatilidad correcta, los roles del worker, la API y el simulador sin
 -- bypassrls y la cola viviendo en public.analisis (sin esquema de mensajeria), con su
@@ -222,13 +222,13 @@ select has_function('antifraude', f, 'funcion antifraude.' || f || ' existe')
     'senales_antifraude_coherente','scores_evidencia_coherente','scores_coherente',
     'scores_emitir_custodia','scores_fijar_vigente','perfiles_ejecucion_coherente',
     'perfiles_ejecucion_modelos','embeddings_dimension_valida','publicar_perfil',
-    'perfil_por_id','crear_borrador_perfil']) as f;
+    'perfil_por_id','crear_borrador_perfil','politica_senal_perfil','proyeccion_modelos_perfil']) as f;
 
 select hasnt_function('public', 'encolar_reporte', 'no queda ninguna funcion de encolado externo');
 select is(
   (select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname in ('public','antifraude')), 159,
-  'hay exactamente 159 funciones entre public y antifraude');
+    where n.nspname in ('public','antifraude')), 170,
+  'hay exactamente 170 funciones entre public y antifraude');
 
 -- E14 · lote 45: decisiones append-only con la unica excepcion de la retencion del motivo.
 select has_function('public', f, 'funcion public.' || f || ' existe')

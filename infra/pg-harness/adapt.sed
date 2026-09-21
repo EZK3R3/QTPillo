@@ -6,6 +6,7 @@ s/extensions\.geometry(MultiPolygon, *4326)/text/g
 s/::extensions\.geometry/::text/g
 s/::extensions\.geography/::text/g
 s/extensions\.vector(768)/text/g
+s/extensions\.vector\([),; ]\)/text\1/g
 s/using gist (ubicacion)/(ubicacion)/g
 s/using gist (limite)/(limite)/g
 s/using hnsw (embedding extensions\.vector_cosine_ops)/(embedding)/g

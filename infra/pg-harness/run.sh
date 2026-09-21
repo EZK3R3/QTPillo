@@ -12,7 +12,11 @@
 #            HARNESS_HASTA (<version>) — última versión que se aplica
 #            HARNESS_REMOTO_ULTIMA (20260910000100) y HARNESS_REMOTO_OMITIDAS
 #            (20260909000099) — historial aplicado en el remoto, para HARNESS_ORDEN=remoto
+#            HARNESS_REMOTO_REPARADAS (vacía) — versiones registradas en el historial remoto sin
+#            ejecutar su archivo (`supabase migration repair --status applied`); en orden remoto
+#            no se aplican nunca
 #            HARNESS_HUELLA (<archivo>) — escribe la huella del catálogo tras las migraciones
+# Con --tests, además de pgTAP, carga cada perfil con qtpillo_pixelguard.perfil.cargar_perfil.
 # Qué verifica y qué no: infra/pg-harness/README.md
 # =============================================================================
 set -euo pipefail
@@ -28,6 +32,7 @@ ORDEN="${HARNESS_ORDEN:-estandar}"
 HASTA="${HARNESS_HASTA:-}"
 REMOTO_ULTIMA="${HARNESS_REMOTO_ULTIMA:-20260910000100}"
 REMOTO_OMITIDAS="${HARNESS_REMOTO_OMITIDAS-20260909000099}"
+REMOTO_REPARADAS="${HARNESS_REMOTO_REPARADAS:-}"
 HUELLA="${HARNESS_HUELLA:-}"
 RUN_TESTS=0; KEEP=0
 for a in "$@"; do
@@ -45,13 +50,14 @@ done
 [[ -z "$HASTA" || "$HASTA" =~ ^[0-9]{14}$ ]] || { echo 'HARNESS_HASTA debe ser una versión de 14 dígitos.' >&2; exit 2; }
 [[ "$REMOTO_ULTIMA" =~ ^[0-9]{14}$ ]] || { echo 'HARNESS_REMOTO_ULTIMA debe ser una versión de 14 dígitos.' >&2; exit 2; }
 [[ "$REMOTO_OMITIDAS" =~ ^([0-9]{14}( [0-9]{14})*)?$ ]] || { echo 'HARNESS_REMOTO_OMITIDAS debe ser una lista de versiones de 14 dígitos separadas por espacio.' >&2; exit 2; }
+[[ "$REMOTO_REPARADAS" =~ ^([0-9]{14}( [0-9]{14})*)?$ ]] || { echo 'HARNESS_REMOTO_REPARADAS debe ser una lista de versiones de 14 dígitos separadas por espacio.' >&2; exit 2; }
 PYTHON="${PYTHON:-python}"
 if [ "$RUN_TESTS" = 1 ]; then "$PYTHON" --version >/dev/null; fi
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 HARNESS="$ROOT/infra/pg-harness"
 CACHE="$HARNESS/.cache"
-WORK="$CACHE/work"
+WORK="$CACHE/work/$DB"          # por base: dos corridas simultáneas con HARNESS_DB distinto no comparten salidas
 mkdir -p "$WORK"
 
 psql_db() { psql -w -v ON_ERROR_STOP=1 -q -d "$DB" -c "set client_min_messages = warning" "$@"; }
@@ -87,7 +93,9 @@ version() { local b; b="$(basename "$1")"; printf '%s' "${b%%_*}"; }
 # Orden estándar: por nombre de archivo, como `supabase db reset`.
 # Orden remoto: primero las versiones ya aplicadas en el remoto (<= HARNESS_REMOTO_ULTIMA
 # y fuera de HARNESS_REMOTO_OMITIDAS) y después las pendientes, ambas por nombre; es el
-# orden en que `supabase db push --include-all` deja el historial remoto.
+# orden en que `supabase db push --include-all` deja el historial remoto. Las versiones de
+# HARNESS_REMOTO_REPARADAS figuran como aplicadas en el remoto sin haber ejecutado su archivo
+# (su contenido entró por otra migración): no se aplican en orden remoto.
 # HARNESS_HASTA excluye en ambos órdenes toda versión posterior.
 migraciones() {
   local f v
@@ -103,6 +111,7 @@ migraciones() {
   for f in "${todas[@]}"; do
     v="$(version "$f")"
     [[ -n "$HASTA" && "$v" > "$HASTA" ]] && continue
+    [[ " $REMOTO_REPARADAS " == *" $v "* ]] && continue
     [[ "$v" > "$REMOTO_ULTIMA" ]] && continue
     [[ " $REMOTO_OMITIDAS " == *" $v "* ]] && continue
     printf '%s\n' "$f"
@@ -110,6 +119,7 @@ migraciones() {
   for f in "${todas[@]}"; do
     v="$(version "$f")"
     [[ -n "$HASTA" && "$v" > "$HASTA" ]] && continue
+    [[ " $REMOTO_REPARADAS " == *" $v "* ]] && continue
     if [[ "$v" > "$REMOTO_ULTIMA" || " $REMOTO_OMITIDAS " == *" $v "* ]]; then
       printf '%s\n' "$f"
     fi
@@ -175,6 +185,15 @@ if [ "$RUN_TESTS" = 1 ]; then
     fi
   done
   printf '\nTOTAL ok=%s not_ok=%s archivos con fallos=%s\n' "$total_ok" "$total_fail" "${#failed_files[*]}"
+
+  # Cada perfil vigente o retirado, leido como el worker, pasa por el loader de PixelGuard.
+  log "Perfiles con el loader de PixelGuard (cargar_perfil)"
+  psql -X -w -q -At -d "$DB" -v ON_ERROR_STOP=1 -c "set role qtpillo_worker" \
+       -c "select coalesce(json_agg(to_jsonb(p) || jsonb_build_object('estado', pe.estado) order by pe.clave), '[]'::json)
+             from antifraude.perfiles_ejecucion pe
+            cross join lateral antifraude.perfil_por_id(pe.id) p
+            where pe.estado in ('vigente', 'retirado')" > "$WORK/perfiles.json"
+  "$PYTHON" "$HARNESS/cargar_perfiles.py" "$WORK/perfiles.json" || EXIT_STATUS=1
 fi
 if [ "$KEEP" = 0 ]; then
   psql -w -q -d postgres -c "drop database if exists $DB with (force)"

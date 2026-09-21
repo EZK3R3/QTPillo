@@ -300,7 +300,7 @@ select throws_like(
 select throws_like(
   $$select pg_temp.score_ev('15000000-0000-4000-8000-0000000000e1', 72, 39, 'descartar', null,
       '[{"clave":"embedding_near_dup","valor":0.96,"umbral_veto":0.95,"tope_score":39,"operador":"gte"}]', 7)$$,
-  '%plagio_ausente%', 'y no puede quedar NULL si la familia duplicado se evaluo');
+  '%plagio_incoherente%', 'y no puede quedar NULL si la familia duplicado se evaluo');
 select throws_like(
   $$select pg_temp.score_ev('15000000-0000-4000-8000-0000000000e4', 55, 55, 'revisar', 0.45, '[]', 6)$$,
   '%scores_ev_evidencia_ajena%', 'una evidencia de OTRO reporte no puede recibir score en esta corrida');

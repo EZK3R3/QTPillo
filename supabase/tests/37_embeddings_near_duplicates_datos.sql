@@ -1,8 +1,18 @@
 -- =============================================================================
 -- QTPillo · test 37 · datos CA5 embeddings durables y near-duplicates aislados
+-- Cubre CA5 (CA-pixelguard-embeddings-near-duplicates) · valida lotes 51, 53, 54 y 55
+-- Garantia: el checkpoint DINOv2 es write-once por RPC del worker; lectura y
+-- búsqueda comparten la guarda de original/no derivada, activación y par
+-- modelo/perfil; la búsqueda aísla autor directo y cliente empresarial, excluye el
+-- propio reporte, filas posteriores, derivadas y preactivación, y aplica hard cap 5;
+-- el cierre determinístico no reencola; ningún rol interactivo accede a los RPC. La
+-- activación se mide desde el perfil CA5 publicado (vigente o ya retirado por un
+-- sucesor). El vector se construye con extensions.vector(768), que el arnés adapta a
+-- texto: allí la distancia es constante y el orden cae en fecha y UUID, igual que con
+-- vectores idénticos en Supabase. Todo revierte.
 -- =============================================================================
 begin;
-select * from no_plan();
+select plan(41);
 
 -- Los RPC se ejercitan como el único rol autorizado, no mediante INSERT directo.
 grant qtpillo_worker to postgres;
@@ -29,9 +39,17 @@ select ok(
       and dimension_embedding = 768 and licencia = 'Apache-2.0'),
   'modelo DINOv2 CA5 es exacto y Apache-2.0');
 select ok(
-  (select count(*) = 1 from antifraude.perfiles_ejecucion
-    where clave = 'perfil-2026-09-v5' and estado = 'vigente'),
-  'perfil CA5 queda vigente');
+  (select count(*) = 1 from antifraude.perfiles_ejecucion p
+    where p.clave = 'perfil-2026-09-v5'
+      and p.aprobado_en is not null
+      and (p.estado = 'vigente'
+           or (p.estado = 'retirado' and upper(p.vigencia) is not null))
+      and (select count(*) from antifraude.perfil_modelos pm
+             join public.modelos_ia m on m.id = pm.modelo_id
+            where pm.perfil_id = p.id
+              and m.clave = 'embedding-dinov2-base-f9e44c8'
+              and pm.etapa in ('embeddings', 'duplicados')) = 2),
+  'perfil CA5 publicado y aprobado con DINOv2 en embeddings y duplicados');
 
 create or replace function pg_temp.ca5_modelo() returns uuid
 language sql stable as $$
@@ -55,9 +73,9 @@ $$;
 create or replace function pg_temp.ca5_vector(p_axis integer default 1)
 returns extensions.vector(768) language sql immutable as $$
   select case p_axis
-    when 1 then ('[1,' || repeat('0,', 766) || '0]')::extensions.vector
-    when 2 then ('[0,1,' || repeat('0,', 765) || '0]')::extensions.vector
-    else ('[-1,' || repeat('0,', 766) || '0]')::extensions.vector
+    when 1 then ('[1,' || repeat('0,', 766) || '0]')::extensions.vector(768)
+    when 2 then ('[0,1,' || repeat('0,', 765) || '0]')::extensions.vector(768)
+    else ('[-1,' || repeat('0,', 766) || '0]')::extensions.vector(768)
   end
 $$;
 
@@ -342,8 +360,14 @@ select is((select estado::text from public.reportes
   'el cierre definitivo mueve el reporte a error_analisis');
 
 -- ── ACL: ningún rol interactivo accede a vectores o RPCs CA5 ──────────────────
-select ok(not has_function_privilege('public',
-  'antifraude.fijar_embedding_ca5(uuid,uuid,uuid,text,extensions.vector)', 'EXECUTE'),
+-- fijar_embedding_ca5 recibe extensions.vector(768): se resuelve por OID para que la
+-- firma no dependa de cómo el entorno represente el tipo.
+create or replace function pg_temp.ca5_fijar_oid() returns oid
+language sql stable as $$
+  select p.oid from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'antifraude' and p.proname = 'fijar_embedding_ca5'
+$$;
+select ok(not has_function_privilege('public', pg_temp.ca5_fijar_oid(), 'EXECUTE'),
   'public no puede fijar embeddings CA5');
 select ok(not has_function_privilege('anon',
   'antifraude.obtener_embedding_ca5(uuid,uuid,uuid,text)', 'EXECUTE'),
@@ -357,8 +381,7 @@ select ok(not has_function_privilege('service_role',
 select ok(not has_function_privilege('public',
   'antifraude._ca5_validar_contexto(uuid,uuid,uuid,text)', 'EXECUTE'),
   'la guardia SQL común no es una superficie pública');
-select ok(has_function_privilege('qtpillo_worker',
-  'antifraude.fijar_embedding_ca5(uuid,uuid,uuid,text,extensions.vector)', 'EXECUTE')
+select ok(has_function_privilege('qtpillo_worker', pg_temp.ca5_fijar_oid(), 'EXECUTE')
   and has_function_privilege('qtpillo_worker',
   'antifraude.obtener_embedding_ca5(uuid,uuid,uuid,text)', 'EXECUTE')
   and has_function_privilege('qtpillo_worker',

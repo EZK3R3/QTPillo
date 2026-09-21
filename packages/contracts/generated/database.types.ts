@@ -7,6 +7,11 @@ export type Json =
   | Json[]
 
 export type Database = {
+  // Allows to automatically instantiate createClient with right options
+  // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
+  __InternalSupabase: {
+    PostgrestVersion: "14.5"
+  }
   antifraude: {
     Tables: {
       calibracion_senales: {
@@ -707,6 +712,10 @@ export type Database = {
       politica_senal_perfil: {
         Args: { p_clave: string; p_perfil_id: string }
         Returns: Database["public"]["Enums"]["politica_senal"]
+      }
+      proyeccion_modelos_perfil: {
+        Args: { p_perfil_id: string }
+        Returns: Json
       }
       publicar_perfil: { Args: { p_borrador_id: string }; Returns: string }
       validar_activacion_ca5: { Args: never; Returns: undefined }

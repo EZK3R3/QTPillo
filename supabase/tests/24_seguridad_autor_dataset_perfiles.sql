@@ -4,20 +4,21 @@
 -- acciones sin análisis y nunca score_calculado ni clasificacion_generada; otro
 -- ciudadano no ve nada; validador, worker y qtpillo_api ven la cadena completa y
 -- verificar_cadena() y verificar_expediente() siguen íntegros sobre ella;
--- configuraciones, perfiles_ejecucion, perfil_modelos y perfil_vigente() solo para
--- validador, administrador y worker, con limites_captura() abierta; RLS habilitada,
+-- configuraciones, perfiles_ejecucion, perfil_modelos y perfil_por_id() solo para
+-- validador, administrador y worker, perfil_vigente() solo para el worker, con
+-- limites_captura() abierta; RLS habilitada,
 -- lectura restringida y ninguna política de escritura sin GRANT en las cinco tablas
 -- dataset_*, y EXECUTE de sus cuatro funciones fuera de anon y authenticated;
 -- publicar_perfil() atómica y solo de administrador; decision_final_en como fecha de
 -- Bogotá sin claves nuevas. Cubre también E2 (sdd/reto1-bo-base-datos/spec).
--- Valida lotes 33, 35 y 36.
+-- Valida lotes 33, 35, 36 y 73.
 -- =============================================================================
 begin;
 -- Preparacion exclusiva de pruebas: postgres alojado no es superusuario.
 -- Membresia y acceso a pgTAP se revierten con el ROLLBACK final.
 grant qtpillo_worker, qtpillo_api to postgres;
 grant usage on schema extensions to qtpillo_worker, qtpillo_api;
-select plan(90);
+select plan(93);
 
 insert into auth.users (instance_id, id, aud, role, email, created_at, updated_at)
 values
@@ -189,14 +190,18 @@ select is((select count(*)::int from public.configuraciones), 0,
   'un ciudadano con cuenta NO ve configuraciones: pesos y umbrales facilitan calibrar falsificaciones');
 select is((select count(*)::int from antifraude.perfiles_ejecucion), 0, 'ni los perfiles de ejecucion');
 select is((select count(*)::int from antifraude.perfil_modelos), 0, 'ni sus modelos');
-select is((select count(*)::int from antifraude.perfil_vigente()), 0, 'perfil_vigente() le devuelve 0 filas');
+select throws_ok($$select * from antifraude.perfil_vigente()$$, '42501', null,
+  'ni ejecuta perfil_vigente(): es solo del worker');
+select is((select count(*)::int from antifraude.perfil_por_id(
+            (select id from antifraude.perfiles_ejecucion where estado = 'vigente'))), 0,
+  'y perfil_por_id() le devuelve 0 filas');
 select ok(public.limites_captura() is not null, 'pero SI lee limites_captura()');
 reset role; set local request.jwt.claims to '';
 
 set local role authenticated;
 set local request.jwt.claims to '{"sub":"24000000-0000-4000-8000-000000000002","role":"authenticated","is_anonymous":true}';
 select is((select count(*)::int from public.configuraciones), 0, 'una sesion anonima tampoco ve configuraciones');
-select is((select count(*)::int from antifraude.perfil_vigente()), 0, 'ni el perfil vigente');
+select throws_ok($$select * from antifraude.perfil_vigente()$$, '42501', null, 'ni el perfil vigente');
 select ok(public.limites_captura() is not null, 'y SI lee limites_captura()');
 reset role; set local request.jwt.claims to '';
 
@@ -205,13 +210,19 @@ set local request.jwt.claims to '{"sub":"24000000-0000-4000-8000-000000000004","
 select ok((select count(*) from public.configuraciones) > 0, 'el validador lee configuraciones');
 select ok((select count(*) from antifraude.perfiles_ejecucion) >= 2, 'y los perfiles de ejecucion');
 select ok((select count(*) from antifraude.perfil_modelos) >= 12, 'y sus modelos');
-select is((select count(*)::int from antifraude.perfil_vigente()), 1, 'y el perfil vigente');
+select throws_ok($$select * from antifraude.perfil_vigente()$$, '42501', null,
+  'perfil_vigente() no: es la lectura del worker');
+select is((select count(*)::int from antifraude.perfil_por_id(
+            (select id from antifraude.perfiles_ejecucion where estado = 'vigente'))), 1,
+  'el perfil de una corrida lo lee con perfil_por_id()');
 reset role; set local request.jwt.claims to '';
 
 set local role authenticated;
 set local request.jwt.claims to '{"sub":"24000000-0000-4000-8000-000000000005","role":"authenticated"}';
 select ok((select count(*) from public.configuraciones) > 0, 'el administrador lee configuraciones');
-select is((select count(*)::int from antifraude.perfil_vigente()), 1, 'y el perfil vigente');
+select is((select count(*)::int from antifraude.perfil_por_id(
+            (select id from antifraude.perfiles_ejecucion where estado = 'vigente'))), 1,
+  'y el perfil vigente por perfil_por_id()');
 reset role; set local request.jwt.claims to '';
 
 set local role qtpillo_worker;
@@ -330,7 +341,9 @@ select policies_are('public', 'dataset_transferencias', array[]::name[],
 -- =============================================================================
 -- 4. A-03 · publicar_perfil(): atomica y solo de administrador
 -- =============================================================================
--- Borrador completo (los doce modelos del perfil sembrado) y borrador sin modelos.
+-- Borrador completo (los modelos del perfil vigente) y borrador sin modelos.
+select set_config('qtpillo.t24_vigente',
+  (select clave from antifraude.perfiles_ejecucion where estado = 'vigente'), true);
 insert into antifraude.perfiles_ejecucion (id, clave, estado, configuracion_pipeline_id,
   configuracion_pesos_id, configuracion_umbrales_id, configuracion_bandas_id, regla_agregacion)
 select v.id::uuid, v.clave, 'borrador', p.configuracion_pipeline_id, p.configuracion_pesos_id,
@@ -338,12 +351,12 @@ select v.id::uuid, v.clave, 'borrador', p.configuracion_pipeline_id, p.configura
   from antifraude.perfiles_ejecucion p
  cross join (values ('24000000-0000-4000-8000-0000000000c1', 'perfil-2099-02-v1'),
                     ('24000000-0000-4000-8000-0000000000c2', 'perfil-2099-02-v2')) as v(id, clave)
- where p.clave = 'perfil-2026-09-v1';
+ where p.clave = current_setting('qtpillo.t24_vigente');
 insert into antifraude.perfil_modelos (perfil_id, etapa, modelo_id)
 select '24000000-0000-4000-8000-0000000000c1', pm.etapa, pm.modelo_id
   from antifraude.perfil_modelos pm
   join antifraude.perfiles_ejecucion p on p.id = pm.perfil_id
- where p.clave = 'perfil-2026-09-v1';
+ where p.clave = current_setting('qtpillo.t24_vigente');
 
 select function_returns('antifraude', 'publicar_perfil', array['uuid'], 'uuid',
   'publicar_perfil(uuid) devuelve el uuid publicado');
@@ -372,7 +385,8 @@ set local role authenticated;
 set local request.jwt.claims to '{"sub":"24000000-0000-4000-8000-000000000005","role":"authenticated"}';
 select throws_like($$select antifraude.publicar_perfil('24000000-0000-4000-8000-0000000000c2')$$,
   '%perfil_sin_modelos%', 'un borrador sin modelos para las etapas del piso no se publica');
-select is((select clave from antifraude.perfiles_ejecucion where estado = 'vigente'), 'perfil-2026-09-v1',
+select is((select clave from antifraude.perfiles_ejecucion where estado = 'vigente'),
+  current_setting('qtpillo.t24_vigente'),
   'atomicidad: tras el fallo el perfil vigente anterior SIGUE vigente');
 select is((select estado from antifraude.perfiles_ejecucion where id = '24000000-0000-4000-8000-0000000000c2'),
   'borrador'::public.estado_perfil, 'y el borrador invalido sigue en borrador');
@@ -387,18 +401,22 @@ select is((select count(*)::int from antifraude.perfiles_ejecucion where estado 
   'queda exactamente un perfil vigente');
 select is((select clave from antifraude.perfiles_ejecucion where estado = 'vigente'), 'perfil-2099-02-v1',
   'y es el publicado');
-select is((select estado from antifraude.perfiles_ejecucion where clave = 'perfil-2026-09-v1'),
+select is((select estado from antifraude.perfiles_ejecucion where clave = current_setting('qtpillo.t24_vigente')),
   'retirado'::public.estado_perfil, 'el anterior quedo retirado en la misma transaccion');
 select ok((select aprobacion_origen = 'backoffice' and aprobado_por = '24000000-0000-4000-8000-000000000005'
              from antifraude.perfiles_ejecucion where id = '24000000-0000-4000-8000-0000000000c1'),
   'la aprobacion la estampa el trigger con la persona que publica');
 select ok((select upper(v1.vigencia) = lower(v2.vigencia)
              from antifraude.perfiles_ejecucion v1, antifraude.perfiles_ejecucion v2
-            where v1.clave = 'perfil-2026-09-v1' and v2.clave = 'perfil-2099-02-v1'),
+            where v1.clave = current_setting('qtpillo.t24_vigente') and v2.clave = 'perfil-2099-02-v1'),
   'las dos vigencias son contiguas: sin hueco y sin solape');
-select is((select clave from antifraude.perfil_vigente()), 'perfil-2099-02-v1',
-  'perfil_vigente() ya entrega el perfil publicado');
+select is((select clave from antifraude.perfil_por_id('24000000-0000-4000-8000-0000000000c1')),
+  'perfil-2099-02-v1', 'la administracion lee el perfil publicado con perfil_por_id()');
 reset role; set local request.jwt.claims to '';
+set local role qtpillo_worker;
+select is((select clave from antifraude.perfil_vigente()), 'perfil-2099-02-v1',
+  'perfil_vigente() ya entrega al worker el perfil publicado');
+reset role;
 
 select skip('dos publicaciones concurrentes requieren dos sesiones; el arnes corre cada prueba en una conexion', 1);
 

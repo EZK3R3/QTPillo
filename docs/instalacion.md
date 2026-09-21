@@ -67,11 +67,11 @@ Las plantillas y los asuntos de correo no son configurables ahí: en el plan gra
 ## 2. Vía B: arnés sobre PostgreSQL local (sin Docker)
 
 ```bash
-PGPASSWORD=<contraseña de postgres> pnpm db:harness          # migraciones ×3 (idempotencia) + seed ×2 + inventario
-PGPASSWORD=<contraseña de postgres> pnpm db:harness:test     # además, las pruebas pgTAP
+HARNESS_PASSES=1 PGPASSWORD=<contraseña de postgres> pnpm db:harness        # migraciones + seed ×2 + inventario
+HARNESS_PASSES=1 PGPASSWORD=<contraseña de postgres> pnpm db:harness:test   # además, pgTAP y el loader de perfiles
 ```
 
-El arnés emula Auth, Storage, pg_cron, pg_net y Vault, y sustituye PostGIS, pgvector y `pg_jsonschema` por stubs. Lo que **no** verifica está en [`infra/pg-harness/README.md`](../infra/pg-harness/README.md): geofence real, índice HNSW, validación real de los JSON Schema, ejecución real de jobs. Al reportar, separar siempre «verificado en Supabase» de «verificado en el arnés».
+`HARNESS_PASSES=1`: la reaplicación completa (por defecto, tres pasadas) se detiene en la migración 23 después de la 70, porque `trg_modelo_publicado_inmutable` rechaza devolver a su semilla los modelos que la 70 fijó; una migración nueva se reaplica sobre la base conservada con `--keep`. El arnés emula Auth, Storage, pg_cron, pg_net y Vault, y sustituye PostGIS, pgvector y `pg_jsonschema` por stubs. Lo que **no** verifica está en [`infra/pg-harness/README.md`](../infra/pg-harness/README.md): geofence real, índice HNSW, validación real de los JSON Schema, ejecución real de jobs. Al reportar, separar siempre «verificado en Supabase» de «verificado en el arnés».
 
 En Windows usar Git Bash (no el `bash.exe` de WSL sin distribución configurada). Para usar el entorno creado con uv desde PowerShell:
 
@@ -81,7 +81,7 @@ $env:PYTHON = "$((Get-Location).Path)/.venv/Scripts/python.exe"
 & 'C:/Program Files/Git/bin/bash.exe' infra/pg-harness/run.sh --tests
 ```
 
-En Linux/macOS: `PYTHON=.venv/bin/python PGPASSWORD=<contraseña> bash infra/pg-harness/run.sh --tests`. Solo se aceptan hosts loopback y bases `qtpillo_harness` o `qtpillo_harness_<sufijo>`; esas bases se recrean. Usar un PostgreSQL de desarrollo dedicado: los roles son globales al clúster y las migraciones modifican los tres roles de conexión de QTPillo. No correr dos arneses a la vez sobre el mismo clúster.
+En Linux/macOS: `PYTHON=.venv/bin/python PGPASSWORD=<contraseña> bash infra/pg-harness/run.sh --tests`. Solo se aceptan hosts loopback y bases `qtpillo_harness` o `qtpillo_harness_<sufijo>`; esas bases se recrean. Usar un PostgreSQL de desarrollo dedicado: los roles son globales al clúster y las migraciones modifican los tres roles de conexión de QTPillo. Dos arneses pueden correr a la vez solo con `HARNESS_DB` distintos (cada base escribe en su propio `.cache/work/<HARNESS_DB>/`).
 
 ### 2.1 Orden de aplicación y huella del catálogo
 
@@ -92,6 +92,7 @@ Una misma lista de migraciones puede dejar catálogos distintos según el orden 
 | `HARNESS_ORDEN` | `estandar` (por defecto, por nombre de archivo) o `remoto` (primero lo aplicado en el remoto, después lo pendiente) |
 | `HARNESS_REMOTO_ULTIMA` | última versión aplicada en el remoto (14 dígitos) |
 | `HARNESS_REMOTO_OMITIDAS` | versiones anteriores a esa que el remoto aún no tiene, separadas por espacio |
+| `HARNESS_REMOTO_REPARADAS` | versiones que el historial remoto marca como aplicadas sin haber ejecutado su archivo (`supabase migration repair --status applied`); en orden remoto no se aplican. Hoy: `20260914000200 20260914000301 20260914000400` |
 | `HARNESS_HASTA` | última versión que se aplica, en cualquiera de los dos órdenes |
 | `HARNESS_HUELLA` | archivo donde se escribe la huella del catálogo, tras las migraciones y antes del seed |
 

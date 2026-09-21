@@ -1,11 +1,16 @@
 -- =============================================================================
 -- QTPillo · test 35 · datos CA4: vecinos estructurados y pHash write-once
+-- Cubre CA4 (CA-pixelguard-duplicados-phash) · valida lote 35 (datos CA4 y su reconciliación)
 -- Garantia: el worker puede fijar pHash y consultar vecinos; la consulta queda
 -- aislada al mismo autor, a originales historicos y a su ventana, con orden
 -- determinista. Todo revierte al terminar el test.
 -- =============================================================================
 begin;
 select plan(34);
+-- Las aserciones bajo `set local role qtpillo_worker` resuelven pgTAP en el esquema
+-- extensions (Supabase): el worker necesita USAGE dentro de la transacción.
+grant qtpillo_worker to postgres;
+grant usage on schema extensions to qtpillo_worker;
 
 -- ── Objetos, catalogo y privilegios ──────────────────────────────────────────
 select has_function('public', 'fijar_phash', 'fijar_phash existe');
@@ -21,16 +26,25 @@ select ok(has_function_privilege('qtpillo_worker', 'public.fijar_phash(uuid,text
 select ok(has_function_privilege('qtpillo_worker', 'antifraude.buscar_vecinos_estructurado(uuid,integer,integer)', 'EXECUTE'), 'worker puede buscar vecinos');
 select ok(not has_function_privilege('public', 'public.fijar_phash(uuid,text)', 'EXECUTE'), 'public no fija pHash');
 select ok(not has_function_privilege('public', 'antifraude.buscar_vecinos_estructurado(uuid,integer,integer)', 'EXECUTE'), 'public no busca vecinos');
+-- Los RPC de perfil son la frontera del worker: se consultan con su rol. El
+-- timeout contractual es una clave del objeto del productor duplicados_hashes.
+set local role qtpillo_worker;
 select ok(
-  position('timeout_ms' in pg_get_functiondef('antifraude.perfil_vigente()'::regprocedure)) > 0
-  and position('1000' in pg_get_functiondef('antifraude.perfil_vigente()'::regprocedure)) > 0,
+  exists (select 1 from antifraude.perfil_vigente() p,
+                 lateral jsonb_array_elements(p.modelos) m
+           where m->>'productor_id' = 'duplicados_hashes'
+             and m->>'timeout_ms' = '1000'),
   'perfil vigente publica timeout contractual'
 );
 select ok(
-  position('timeout_ms' in pg_get_functiondef('antifraude.perfil_por_id(uuid)'::regprocedure)) > 0
-  and position('1000' in pg_get_functiondef('antifraude.perfil_por_id(uuid)'::regprocedure)) > 0,
+  exists (select 1 from antifraude.perfil_por_id(
+                   (select id from antifraude.perfiles_ejecucion where clave = 'perfil-2026-09-v4')) p,
+                 lateral jsonb_array_elements(p.modelos) m
+           where m->>'productor_id' = 'duplicados_hashes'
+             and m->>'timeout_ms' = '1000'),
   'perfil por id publica timeout contractual'
 );
+reset role;
 
 -- ── Fixture determinista: un origen y seis candidatos autorizados ───────────
 insert into auth.users (instance_id, id, aud, role, email, created_at, updated_at)
