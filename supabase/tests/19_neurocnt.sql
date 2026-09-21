@@ -25,7 +25,7 @@ insert into public.modelos_ia(id,clave,nombre,proveedor,tipo,version,prompt_vers
 ('19000000-0000-4000-8000-000000000041','t19-llm','t19-llm','mock','llm','1','normativo.v1','MIT');
 insert into public.fuentes_normativas(id,tipo,titulo,dominio,url_base,referencia_oficial,activa,verificada) values
 ('19000000-0000-4000-8000-000000000050','ley','Fuente simulada de prueba','normativa.example.test','https://normativa.example.test/ley','Solo prueba',true,true);
--- Aprobacion del catalogo SOLO por la via humana auditada (lote 73), nunca UPDATE directo.
+-- Aprobacion del catalogo SOLO por la via humana auditada (lote 75), nunca UPDATE directo.
 select set_config('request.jwt.claims','{"sub":"19000000-0000-4000-8000-000000000003","role":"authenticated"}',true);
 select public.publicar_corpus_cnt(jsonb_build_array(
   jsonb_build_object('op','actualizar','objeto','infraccion','codigo','C.24',

@@ -6,7 +6,7 @@ begin;
 grant qtpillo_worker, qtpillo_api to postgres;
 grant usage on schema extensions to qtpillo_worker, qtpillo_api;
 select * from no_plan();
--- El catalogo se habilita por la via humana auditada (lote 73) tras crear la identidad administradora.
+-- El catalogo se habilita por la via humana auditada (lote 75) tras crear la identidad administradora.
 insert into auth.users(instance_id,id,aud,role,email,created_at,updated_at) values
 ('00000000-0000-0000-0000-000000000000','21000000-0000-4000-8000-000000000001','authenticated','authenticated','autor@t21.test',now(),now()),
 ('00000000-0000-0000-0000-000000000000','21000000-0000-4000-8000-000000000002','authenticated','authenticated','val@t21.test',now(),now()),

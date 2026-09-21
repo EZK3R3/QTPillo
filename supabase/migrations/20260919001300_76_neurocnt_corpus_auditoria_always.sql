@@ -1,11 +1,11 @@
 -- =============================================================================
--- QTPillo · lote 74 · auditoría universal del corpus CNT: ENABLE ALWAYS
+-- QTPillo · lote 76 · auditoría universal del corpus CNT: ENABLE ALWAYS
 -- Corrige CA-neurocnt-corpus-mecanismo (ciclo de corrección 1, bloqueante 2).
--- El lote 73 creó trg_corpus_cnt_auditar con habilitación normal. Un trigger
+-- El lote 75 creó trg_corpus_cnt_auditar con habilitación normal. Un trigger
 -- normal no dispara bajo session_replication_role='replica', así que una carga
 -- privilegiada podía producir un cambio efectivo admitido por la guardia sin
 -- entrada en auditoria_log, contradiciendo la auditoría universal declarada.
--- Forward-only: el lote 73 ya está mergeado y no se reescribe; esto añade el
+-- Forward-only: el lote 75 ya está mergeado y no se reescribe; esto añade el
 -- siguiente lote disponible.
 -- Idempotente: enable always trigger lo es, y la aserción final falla si algún
 -- trigger de auditoría del corpus no queda en ALWAYS.

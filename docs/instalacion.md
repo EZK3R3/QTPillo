@@ -39,7 +39,7 @@ pnpm verify
 
 ```bash
 supabase start          # levanta Postgres 17, Auth, Storage, Realtime; imprime URL y claves locales
-pnpm db:reset           # aplica los 81 archivos de migración + seed.sql desde cero
+pnpm db:reset           # aplica los 83 archivos de migración + seed.sql desde cero
 pnpm db:test            # pruebas pgTAP de supabase/tests/
 pnpm db:types           # tipos TS de los esquemas public y antifraude -> packages/contracts/generated/database.types.ts
 ```
@@ -121,7 +121,7 @@ Las huellas se guardan fuera del repositorio. La misma consulta sirve contra el 
 
 Solo la persona designada, una a la vez, y únicamente sobre el proyecto del reto.
 
-El proyecto `qtpillo-development` conserva el historial inicial de 51 migraciones y los lotes forward ya reconciliados; el árbol local actual contiene 81 archivos de migración (80 numerados, lotes 01–74, y 1 legacy), incluidos los forward CA7 62–65 y los posteriores hasta el 74. La instalación inicial está en [verificación del 2026-09-10](VERIFICACION-SUPABASE-2026-09-10.md) y la evidencia de los push posteriores, con sus comandos y resultados, en [verificacion-base.md](verificacion-base.md). No recrearlo ni volver a sembrarlo.
+El proyecto `qtpillo-development` conserva el historial inicial de 51 migraciones y los lotes forward ya reconciliados; el árbol local actual contiene 83 archivos de migración (82 numerados, lotes 01–76, y 1 legacy), incluidos los forward CA7 62–65 y los posteriores hasta el 76. La instalación inicial está en [verificación del 2026-09-10](VERIFICACION-SUPABASE-2026-09-10.md) y la evidencia de los push posteriores, con sus comandos y resultados, en [verificacion-base.md](verificacion-base.md). No recrearlo ni volver a sembrarlo.
 
 ```bash
 supabase login

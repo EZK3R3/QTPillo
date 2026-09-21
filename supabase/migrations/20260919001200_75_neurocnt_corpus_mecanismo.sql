@@ -1,5 +1,5 @@
 -- =============================================================================
--- QTPillo · lote 73 · gobierno atómico y auditable del corpus CNT
+-- QTPillo · lote 75 · gobierno atómico y auditable del corpus CNT
 -- Fuente: Engram #6102 (CA-neurocnt-corpus-mecanismo) · plan #6107 ·
 --         docs/arquitectura/decisiones.md (DA-17) · neurocnt.md · modelo-datos.md
 -- Depende de: 04 (infracciones, infraccion_literales), 10 (auditoria_log),
@@ -725,7 +725,7 @@ begin
 end $$;
 
 comment on function public.neurocnt_hijo_guardia() is
-  'QTPillo: guardia de las salidas NeuroCNT. Habilitación (lote 73): un código solo admite '
+  'QTPillo: guardia de las salidas NeuroCNT. Habilitación (lote 75): un código solo admite '
   'clasificaciones nuevas si está vigente y verificado; un literal, además, si está vigente y '
   'verificado. Retirar no reinterpreta las clasificaciones históricas.';
 

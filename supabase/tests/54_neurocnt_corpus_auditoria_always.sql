@@ -1,5 +1,5 @@
 -- =============================================================================
--- QTPillo · test 52 · auditoría universal del corpus CNT (lote 74)
+-- QTPillo · test 54 · auditoría universal del corpus CNT (lote 76)
 -- Corrige CA-neurocnt-corpus-mecanismo (ciclo de corrección 1, bloqueante 2):
 -- los triggers de auditoría del corpus deben quedar ENABLE ALWAYS, de modo que
 -- ninguna escritura efectiva quede sin auditar en ningún camino, tampoco bajo

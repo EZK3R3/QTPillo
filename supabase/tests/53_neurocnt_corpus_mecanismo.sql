@@ -1,5 +1,5 @@
 -- =============================================================================
--- QTPillo · test 51 · gobierno atomicO y auditable del corpus CNT (lote 73)
+-- QTPillo · test 53 · gobierno atomicO y auditable del corpus CNT (lote 75)
 -- Cubre CA-neurocnt-corpus-mecanismo · garantia: retiro sin borrado, procedencia de
 -- la verificacion (actor + instante + huella SHA-256 calculada por la base), auditoria
 -- universal de cada cambio efectivo, una unica via humana atOmica
