@@ -23,8 +23,15 @@ export interface Environment {
   /** Camino de las decisiones humanas (DA-22): INSERT en `decisiones` o API de custodia. */
   readonly decisionAdaptador: 'insert' | 'api';
   /**
-   * URL base del backoffice cuando vive en otro dominio (contrato 2↔3). Vacía = mismo origen: «Ir al backoffice»
-   * navega a `/backoffice` dentro de la app. `generar-environment.mjs` la emite vacía.
+   * Superficie de este despliegue (DA-38): `portal` (PWA ciudadana), `backoffice` (personal) o `todo` (un solo
+   * origen, por defecto). Cambia las rutas registradas y las cabeceras del hosting.
+   */
+  readonly superficie: 'portal' | 'backoffice' | 'todo';
+  /**
+   * Origen del backoffice cuando vive en otro dominio (`PUBLIC_BACKOFFICE_URL`, obligatoria en `portal`). Vacía =
+   * mismo origen: «Ir al backoffice» navega a `/backoffice` dentro de la app.
    */
   readonly backofficeUrl: string;
+  /** Origen del portal ciudadano (`PUBLIC_PORTAL_URL`, obligatoria en `backoffice`); vacía = mismo origen. */
+  readonly portalUrl: string;
 }

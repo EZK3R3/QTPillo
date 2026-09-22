@@ -1,6 +1,8 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect as expectBase, test, type Page } from '@playwright/test';
 
+import { SUPERFICIE } from './fixtures/superficie';
+
 /**
  * PWA instalable, grupo A sin sesión (S2–S5, S9 de reto1-pwa-instalable). Corre en el gate de producción
  * (`pnpm --filter web e2e:produccion`) contra `dist/web/browser` servido por `scripts/servir-dist.mjs`: no consume
@@ -19,6 +21,8 @@ const HOSTS_PERMITIDOS = /(^|\.)supabase\.co$|^fonts\.(googleapis|gstatic)\.com$
 const IMPACTOS_SERIOS = new Set(['serious', 'critical']);
 
 test.use({ serviceWorkers: 'block', colorScheme: 'light' });
+// DA-38: el backoffice no ofrece instalar la PWA ciudadana (sin aviso de instalación).
+test.skip(SUPERFICIE === 'backoffice', 'La superficie backoffice no ofrece instalar la PWA ciudadana');
 
 /** Hosts externos a loopback que la página pidió; al final no puede haber ninguno fuera de los ya permitidos (S9). */
 function vigilarHosts(page: Page): Set<string> {

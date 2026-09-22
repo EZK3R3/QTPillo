@@ -2,6 +2,9 @@ import { Injectable, InjectionToken, computed, inject, signal } from '@angular/c
 import { Router } from '@angular/router';
 
 import { environment } from '../../../environments/environment';
+import { urlBackoffice } from '../superficie/superficie';
+import { SUPERFICIE } from '../superficie/superficie-activa';
+import { SesionService } from './sesion.service';
 import { TRASPASO_SESION } from './traspaso-sesion';
 
 /** URL base del backoffice en otro dominio (`environment.backofficeUrl`); vacía = mismo origen (`/backoffice`). */
@@ -19,17 +22,22 @@ export const ASIGNAR_UBICACION = new InjectionToken<(url: string) => void>('ASIG
 /**
  * «Ir al backoffice» (S10, contrato 2↔3). Sin `backofficeUrl` navega dentro de la app a `volver`; con ella pide el
  * fragmento de traspaso (`TRASPASO_SESION.preparar()`) y abre `${backofficeUrl}/entrar?volver=…` en la misma pestaña.
- * No decide quién puede ir: el botón solo se pinta con rol de `perfiles.rol` y la RLS sigue siendo la barrera.
+ * `puedeIr` (rol de `perfiles.rol` y superficie distinta de `backoffice`) decide si se pinta el botón; la RLS sigue
+ * siendo la barrera. En el portal (DA-38) el traspaso real es `TraspasoSesionService` (DA-39).
  */
 @Injectable({ providedIn: 'root' })
 export class NavegacionBackofficeService {
   private readonly router = inject(Router);
   private readonly traspaso = inject(TRASPASO_SESION);
   private readonly asignar = inject(ASIGNAR_UBICACION);
+  private readonly sesion = inject(SesionService);
+  private readonly superficie = inject(SUPERFICIE);
   private readonly base = signal(inject(URL_BACKOFFICE).trim().replace(/\/+$/, ''));
 
   /** true si el backoffice vive en otro dominio. */
   readonly externo = computed(() => this.base() !== '');
+  /** «Ir al backoffice» existe con rol del personal y fuera del propio backoffice. */
+  readonly puedeIr = computed(() => this.sesion.esBackoffice() && this.superficie !== 'backoffice');
 
   async irAlBackoffice(volver = '/backoffice'): Promise<void> {
     if (!this.externo()) {
@@ -37,6 +45,6 @@ export class NavegacionBackofficeService {
       return;
     }
     const fragmento = await this.traspaso.preparar();
-    this.asignar(`${this.base()}/entrar?volver=${encodeURIComponent(volver)}${fragmento ?? ''}`);
+    this.asignar(`${urlBackoffice(this.base(), '/entrar', volver)}${fragmento ?? ''}`);
   }
 }

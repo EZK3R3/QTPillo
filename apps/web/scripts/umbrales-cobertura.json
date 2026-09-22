@@ -47,7 +47,9 @@
         "src/app/compartido/pwa/*.logica.ts",
         "src/app/funcionalidades/seguimiento/historial.logica.ts",
         "src/app/funcionalidades/infracciones/recordatorio.logica.ts",
-        "src/app/funcionalidades/infracciones/picoplaca.ts"
+        "src/app/funcionalidades/infracciones/picoplaca.ts",
+        "src/app/compartido/superficie/superficie.ts",
+        "src/app/funcionalidades/acceso/acceso.logica.ts"
       ]
     }
   }

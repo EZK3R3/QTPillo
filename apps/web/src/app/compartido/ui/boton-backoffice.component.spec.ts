@@ -8,16 +8,19 @@ import { BotonBackofficeComponent } from './boton-backoffice.component';
 
 /** S10 — visible solo con rol validador/administrador (de `perfiles.rol`); pulsarlo delega en la navegación. */
 
-function montar(rol: RolUsuario | null, opciones: { compacto?: boolean; volver?: string } = {}) {
+function montar(rol: RolUsuario | null, opciones: { compacto?: boolean; volver?: string; enBackoffice?: boolean } = {}) {
   const rolSignal = signal<RolUsuario | null>(rol);
   let resolver: () => void = () => undefined;
+  const esBackoffice = computed(() => rolSignal() !== null && ROLES_BACKOFFICE.includes(rolSignal()!));
   const navegacion = {
     externo: signal(false).asReadonly(),
+    // Como el servicio real en portal o todo: rol del personal y superficie distinta de backoffice.
+    puedeIr: computed(() => esBackoffice() && !opciones.enBackoffice),
     irAlBackoffice: vi.fn(() => new Promise<void>((r) => (resolver = r))),
   };
   TestBed.configureTestingModule({
     providers: [
-      { provide: SesionService, useValue: { esBackoffice: computed(() => rolSignal() !== null && ROLES_BACKOFFICE.includes(rolSignal()!)) } },
+      { provide: SesionService, useValue: { esBackoffice } },
       { provide: NavegacionBackofficeService, useValue: navegacion },
     ],
   });
@@ -57,6 +60,11 @@ describe('qx-boton-backoffice', () => {
     expect(boton()?.querySelector('.texto')?.textContent).toBe('Ir al backoffice');
     rolSignal.set('ciudadano');
     fixture.detectChanges();
+    expect(boton()).toBeNull();
+  });
+
+  it('en la superficie backoffice no existe aunque el rol sea del personal (DA-38)', () => {
+    const { boton } = montar('validador', { enBackoffice: true });
     expect(boton()).toBeNull();
   });
 });

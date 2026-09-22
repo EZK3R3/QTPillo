@@ -2,7 +2,8 @@ import { TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 
 import { SesionService } from './sesion.service';
-import { OPCIONES_AUTH, SupabaseService } from './supabase.service';
+import { OPCIONES_AUTH, SupabaseService, claveAlmacenSesion } from './supabase.service';
+import { TraspasoSesionService } from './traspaso-sesion.service';
 
 interface UsuarioFalso {
   id: string;
@@ -73,8 +74,20 @@ function configurar(cliente: ReturnType<typeof clienteFalso>): SesionService {
 }
 
 describe('SesionService', () => {
-  it('el cliente declara el flujo implícito y la detección de sesión en la URL (DA-18)', () => {
-    expect(OPCIONES_AUTH).toMatchObject({ flowType: 'implicit', detectSessionInUrl: true, persistSession: true, autoRefreshToken: true });
+  it('el cliente declara el flujo implícito y la detección de sesión en la URL (DA-18) salvo el traspaso (DA-39)', () => {
+    expect(OPCIONES_AUTH).toMatchObject({ flowType: 'implicit', persistSession: true, autoRefreshToken: true });
+    const detectar = OPCIONES_AUTH.detectSessionInUrl;
+    const url = new URL('https://qtpillo.test/entrar');
+    // Enlace mágico, errores de Auth: se procesan como con `true`.
+    expect(detectar(url, { access_token: 'a', refresh_token: 'r', type: 'magiclink' })).toBe(true);
+    expect(detectar(url, { access_token: 'a', refresh_token: 'r' })).toBe(true);
+    expect(detectar(url, { error: 'access_denied' })).toBe(true);
+    expect(detectar(url, { error_description: 'Email link is invalid or has expired' })).toBe(true);
+    expect(detectar(url, { error_code: 'otp_expired' })).toBe(true);
+    // Traspaso: lo consume TraspasoSesionService, nunca auth-js; sin parámetros de Auth: nada que procesar.
+    expect(detectar(url, { access_token: 'a', refresh_token: 'r', type: 'traspaso' })).toBe(false);
+    expect(detectar(url, {})).toBe(false);
+    expect(claveAlmacenSesion('https://abcdefgh.supabase.co')).toBe('sb-abcdefgh-auth-token');
   });
 
   it('carga la sesión persistida y lee el rol de perfiles (nunca de los claims)', async () => {
@@ -301,5 +314,51 @@ describe('SesionService', () => {
     await sesion.listo();
     expect(sesion.cargando()).toBe(false);
     expect(falso.mocks.auth.getSession).not.toHaveBeenCalled();
+  });
+});
+
+describe('SesionService — traspaso desde el portal (DA-39)', () => {
+  function montar(pendiente: boolean, resultado: 'ok' | 'rechazado') {
+    const falso = clienteFalso({ usuario: { id: 'u-val', is_anonymous: false }, roles: { 'u-val': 'validador' } });
+    const orden: string[] = [];
+    falso.mocks.auth.getSession.mockImplementation(async () => {
+      orden.push('getSession');
+      return { data: { session: { user: { id: 'u-val', is_anonymous: false } } }, error: null } as never;
+    });
+    const traspaso = {
+      pendiente: vi.fn(() => pendiente),
+      aplicar: vi.fn(async () => {
+        orden.push('aplicar');
+        return resultado;
+      }),
+    };
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: SupabaseService, useValue: { cliente: falso.cliente, configurado: true } },
+        { provide: TraspasoSesionService, useValue: traspaso },
+      ],
+    });
+    return { sesion: TestBed.inject(SesionService), traspaso, orden, falso };
+  }
+
+  it('aplica el traspaso ANTES de leer la sesión persistida y expone aplicando → ok', async () => {
+    const { sesion, traspaso, orden, falso } = montar(true, 'ok');
+    expect(sesion.traspaso()).toBe('aplicando');
+    await sesion.listo();
+    expect(traspaso.aplicar).toHaveBeenCalledWith(falso.cliente.auth);
+    expect(orden).toEqual(['aplicar', 'getSession']);
+    expect(sesion.traspaso()).toBe('ok');
+    expect(sesion.rol()).toBe('validador');
+  });
+
+  it('rechazado queda expuesto para /entrar; sin traspaso pendiente no se llama a aplicar', async () => {
+    const a = montar(true, 'rechazado');
+    await a.sesion.listo();
+    expect(a.sesion.traspaso()).toBe('rechazado');
+    TestBed.resetTestingModule();
+    const b = montar(false, 'ok');
+    await b.sesion.listo();
+    expect(b.traspaso.aplicar).not.toHaveBeenCalled();
+    expect(b.sesion.traspaso()).toBe('ninguno');
   });
 });

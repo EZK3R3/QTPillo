@@ -12,7 +12,7 @@ sus colores de `src/styles/tokens.css` a través de `var(--qx-*)`; ningún hex s
 | Isologo (provisional) | `qx-isologo` | `variante` (`marca`/`positivo`/`negativo`/`heredado`), `tamano` (47 px mínimo si va solo), `etiqueta` (vacía = decorativo) | — |
 | Estado vacío (§9.5) | `qx-estado-vacio` | `titulo`, `frase` (obligatoria); proyección `[accion]` | `estado-vacio` |
 | Esqueleto (§9.5) | `qx-esqueleto` | `lineas`, `alto`, `ancho` | `esqueleto` |
-| «Ir al backoffice» (S10) | `qx-boton-backoffice` | `volver` (por defecto `/backoffice`), `compacto` (cabecera: en móvil solo el ícono con texto accesible). Tono institucional (azul oscuro de marca con borde). Existe solo si `SesionService.esBackoffice()` (rol de `perfiles.rol`); navega con `NavegacionBackofficeService.irAlBackoffice(volver)`; `aria-busy` mientras navega | `btn-ir-backoffice` (`data-externo`) |
+| «Ir al backoffice» (S10) | `qx-boton-backoffice` | `volver` (por defecto `/backoffice`), `compacto` (cabecera: en móvil solo el ícono con texto accesible). Tono institucional (azul oscuro de marca con borde). Existe solo si `NavegacionBackofficeService.puedeIr()` (rol de `perfiles.rol` y superficie distinta de `backoffice`, DA-38); navega con `NavegacionBackofficeService.irAlBackoffice(volver)`; `aria-busy` mientras navega | `btn-ir-backoffice` (`data-externo`) |
 | Conmutador de tema (§12) | `qx-tema-toggle` | — (usa `TemaService`) | `tema-toggle` |
 
 Funciones puras exportadas (con spec): `presentarEstado()` y `PRESENTACION_ESTADOS` en `estados.ts`;

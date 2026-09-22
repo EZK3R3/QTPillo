@@ -7,6 +7,11 @@
  * (`frame-ancestors`), con `connect-src` e `img-src` limitados al host exacto del proyecto Supabase
  * en lugar de `*.supabase.co`. Nunca lleva `'unsafe-inline'` en `script-src`. Los orígenes del proveedor de
  * CAPTCHA (`captchaOrigenes`) entran en `script-src` y `frame-src` solo cuando hay clave (DA-19).
+ *
+ * Por superficie (DA-38): el backoffice no captura, así que su `Permissions-Policy` niega también cámara y ubicación;
+ * portal y todo las permiten al propio origen. El otro origen (portal ↔ backoffice) nunca entra en `connect-src` ni en
+ * `form-action`: se llega a él navegando con `location.assign` o un enlace. `Referrer-Policy: no-referrer` en todas: el
+ * fragmento del traspaso no viaja en la URL de la petición y ninguna ruta envía la URL de origen a terceros (DA-39).
  */
 
 /** Origen `https://host[:puerto]` de una URL, o null si no es una URL absoluta válida. */
@@ -52,13 +57,22 @@ export function politicaContenido({ supabaseUrl = '', apiUrl = '', captchaOrigen
   ].join('; ');
 }
 
-/** Todas las cabeceras de seguridad que el hosting debe poner. */
-export function cabecerasHosting(opciones = {}) {
+/** `Permissions-Policy` por superficie: solo el portal (y todo) usan cámara y ubicación, y solo en su origen. */
+export const PERMISOS_POR_SUPERFICIE = {
+  portal: 'camera=(self), geolocation=(self), microphone=(), payment=(), usb=()',
+  todo: 'camera=(self), geolocation=(self), microphone=(), payment=(), usb=()',
+  backoffice: 'camera=(), geolocation=(), microphone=(), payment=(), usb=()',
+};
+
+/** Todas las cabeceras de seguridad que el hosting debe poner. `superficie` (por defecto `todo`) fija los permisos. */
+export function cabecerasHosting({ superficie = 'todo', ...opciones } = {}) {
+  const permisos = PERMISOS_POR_SUPERFICIE[superficie];
+  if (!permisos) throw new Error(`cabecerasHosting: superficie desconocida ${JSON.stringify(superficie)}`);
   return {
     'Content-Security-Policy': politicaContenido(opciones),
     'Strict-Transport-Security': 'max-age=63072000; includeSubDomains',
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
-    'Permissions-Policy': 'camera=(self), geolocation=(self), microphone=(), payment=(), usb=()',
+    'Permissions-Policy': permisos,
   };
 }

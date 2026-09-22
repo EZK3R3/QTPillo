@@ -5,9 +5,8 @@ import { InjectionToken } from '@angular/core';
  *
  * `preparar()` devuelve el fragmento `#access_token=…&type=traspaso` que el backoffice consume en `/entrar`, o `null`
  * si no hay una sesión de validador o administrador que traspasar. `NavegacionBackofficeService` lo añade a la URL del
- * backoffice sin interpretarlo. Este change provee `TraspasoSesionNulo` (siempre `null`: el backoffice pide entrar);
- * `reto1-backoffice-separado` sustituye el provider de `TRASPASO_SESION` en `app.config.ts` por su servicio real sin
- * tocar la navegación.
+ * backoffice sin interpretarlo. `app.config.ts` provee `TraspasoSesionService` (`traspaso-sesion.service.ts`);
+ * `TraspasoSesionNulo` queda como implementación por defecto del token (pruebas y consumidores sin configuración).
  */
 export interface TraspasoSesion {
   preparar(): Promise<string | null>;

@@ -3,12 +3,11 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideLayoutDashboard } from '@ng-icons/lucide';
 
 import { NavegacionBackofficeService } from '../clientes/navegacion-backoffice.service';
-import { SesionService } from '../clientes/sesion.service';
 
 /**
  * «Ir al backoffice» (S10) con tono institucional (azul oscuro de marca y borde), distinto de las acciones ciudadanas.
- * Solo existe si `SesionService.esBackoffice()` (rol de `perfiles.rol`, releído con cada sesión; nunca del JWT): para
- * ciudadanos y sesiones anónimas no hay botón en el DOM. Navega con `NavegacionBackofficeService.irAlBackoffice(volver)`.
+ * Solo existe si `NavegacionBackofficeService.puedeIr()`: rol de `perfiles.rol` (releído con cada sesión; nunca del JWT)
+ * y superficie distinta de `backoffice` (DA-38). Para ciudadanos y sesiones anónimas no hay botón en el DOM. Navega con `NavegacionBackofficeService.irAlBackoffice(volver)`.
  * `compacto` para la cabecera (en móvil solo el ícono con etiqueta accesible). `data-testid="btn-ir-backoffice"`.
  */
 @Component({
@@ -17,7 +16,7 @@ import { SesionService } from '../clientes/sesion.service';
   imports: [NgIcon],
   viewProviders: [provideIcons({ lucideLayoutDashboard })],
   template: `
-    @if (sesion.esBackoffice()) {
+    @if (navegacion.puedeIr()) {
       <button
         type="button"
         class="institucional"
@@ -58,7 +57,6 @@ export class BotonBackofficeComponent {
   /** Variante de cabecera. */
   readonly compacto = input(false);
 
-  protected readonly sesion = inject(SesionService);
   protected readonly navegacion = inject(NavegacionBackofficeService);
   protected readonly yendo = signal(false);
 

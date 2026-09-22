@@ -99,12 +99,18 @@ un valor vacío en `.env` (`PUBLIC_API_URL=`) cuenta como no definido y deja pas
 | `PUBLIC_CAPTCHA_PROVEEDOR` | vacío (por defecto) o `turnstile` | proveedor de CAPTCHA con nombre neutral (DA-19); va junto con la clave |
 | `PUBLIC_CAPTCHA_SITE_KEY` | vacío (por defecto) o clave pública del sitio | con clave, `https://challenges.cloudflare.com` debe estar en `script-src` y `frame-src` de `src/index.html` (y en las cabeceras del hosting); sin clave no debe estar. La clave secreta vive solo en Auth de Supabase. Activarlo es acción de la persona responsable del proyecto ([`docs/instalacion.md`](../../docs/instalacion.md) §6) |
 | `PUBLIC_POLLING_MS` | entero ≥ 1000 (por defecto 30000) | sondeo de respaldo de Realtime y de la bandeja |
+| `PUBLIC_SUPERFICIE` | `todo` (por defecto), `portal` o `backoffice` | superficie del despliegue (DA-38): rutas registradas, cabecera y cabeceras del hosting. `pnpm --filter web build` añade la configuración homónima de `angular.json` (`production,portal`), cuyo `define` hace que los chunks de la otra superficie no existan en `dist` (`verificar-chunks.mjs` lo comprueba) |
+| `PUBLIC_BACKOFFICE_URL` | vacío u origen `https://host[:puerto]` | obligatoria con `portal`: «Ir al backoffice», `/backoffice/**` y `/entrar` salen a `${PUBLIC_BACKOFFICE_URL}/entrar?volver=…` con el traspaso de sesión (DA-39). En `todo` es opcional: apuntándola al propio origen (loopback, solo en desarrollo) se ensaya el traspaso sin dos despliegues |
+| `PUBLIC_PORTAL_URL` | vacío u origen `https://host[:puerto]` | obligatoria con `backoffice`: «Ir al portal ciudadano» y «Volver al portal» de ACC-TRASPASO. Distinta de `PUBLIC_BACKOFFICE_URL` |
 
 La guarda termina con exit 1 si una variable `PUBLIC_*` tiene nombre de secreto, si `PUBLIC_SUPABASE_URL` no es `https://`, si la
 clave no es pública (`sb_secret_…`, un JWT con otro rol que `anon` o un formato desconocido), si un adaptador no está en su lista o
 `PUBLIC_DECISION_ADAPTADOR=api` no tiene `PUBLIC_API_URL`, si el sondeo es inválido, si `src/index.html` contiene `http://` o
 `unsafe-eval`, si `PUBLIC_API_URL` incumple la regla de la tabla (con el origen a añadir en el mensaje), si proveedor y clave de
-CAPTCHA no van juntos o la CSP no coincide con ellos, o si el build es de producción (`--produccion`) con una API loopback. Una
+CAPTCHA no van juntos o la CSP no coincide con ellos, si el build es de producción (`--produccion`) con una API loopback, si
+`PUBLIC_SUPERFICIE` no está en su lista, si `portal` no tiene `PUBLIC_BACKOFFICE_URL` o `backoffice` no tiene `PUBLIC_PORTAL_URL`, si
+alguna de las dos no es un origen `https://` sin ruta (loopback solo fuera de producción) o si ambas son el mismo origen. Navegar al
+otro origen no cambia la CSP: no entra en `connect-src` ni en `form-action`. Una
 variable del proceso manda sobre `apps/web/.env` aunque esté vacía (la misma precedencia usa `servir-dist.mjs`). Los archivos
 generados no se editan ni se versionan; `environment.tipo.ts` versiona su forma.
 

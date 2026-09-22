@@ -227,8 +227,11 @@ pnpm --filter web entorno                     # regenera los environments tras e
 | `PUBLIC_CAPTCHA_PROVEEDOR` | vacío (por defecto, sin CAPTCHA) o `turnstile` |
 | `PUBLIC_CAPTCHA_SITE_KEY` | vacío o clave **pública** del sitio de Turnstile; va siempre junto con el proveedor |
 | `PUBLIC_POLLING_MS` | sondeo de respaldo en milisegundos (≥ 1000) |
+| `PUBLIC_SUPERFICIE` | `todo` (por defecto), `portal` o `backoffice` (§6.7) |
+| `PUBLIC_BACKOFFICE_URL` | origen `https://` del backoffice; obligatoria con `portal`, opcional en `todo` |
+| `PUBLIC_PORTAL_URL` | origen `https://` del portal ciudadano; obligatoria con `backoffice` |
 
-Las variables del proceso prevalecen sobre `apps/web/.env` (aunque estén vacías), igual en `generar-environment.mjs` y `servir-dist.mjs`. La guarda (`scripts/generar-environment.mjs`) termina con exit 1 ante nombres de secreto, `PUBLIC_SUPABASE_URL` sin `https://`, una `PUBLIC_SUPABASE_ANON_KEY` que no sea pública (el payload del JWT debe declarar `role = anon`, o la clave empezar por `sb_publishable_`; se rechazan `sb_secret_` y cualquier otro rol), una `PUBLIC_API_URL` que incumple la regla anterior (si falta el origen en `connect-src`, el mensaje indica cuál añadir), `http://` o `unsafe-eval` en `src/index.html`, o proveedor y clave de CAPTCHA que no van juntos o no coinciden con la CSP. Contra Supabase local, `supabase/config.toml` habilita los inicios de sesión anónimos, usa `http://localhost:4200` como URL del sitio y redirección de Auth y define las plantillas de correo (§1.1).
+Las variables del proceso prevalecen sobre `apps/web/.env` (aunque estén vacías), igual en `generar-environment.mjs` y `servir-dist.mjs`. La guarda (`scripts/generar-environment.mjs`) termina con exit 1 ante nombres de secreto, `PUBLIC_SUPABASE_URL` sin `https://`, una `PUBLIC_SUPABASE_ANON_KEY` que no sea pública (el payload del JWT debe declarar `role = anon`, o la clave empezar por `sb_publishable_`; se rechazan `sb_secret_` y cualquier otro rol), una `PUBLIC_API_URL` que incumple la regla anterior (si falta el origen en `connect-src`, el mensaje indica cuál añadir), `http://` o `unsafe-eval` en `src/index.html`, proveedor y clave de CAPTCHA que no van juntos o no coinciden con la CSP, o una superficie sin su origen cruzado (`https://` sin ruta; loopback solo fuera de producción; nunca los dos iguales). Contra Supabase local, `supabase/config.toml` habilita los inicios de sesión anónimos, usa `http://localhost:4200` como URL del sitio y redirección de Auth y define las plantillas de correo (§1.1).
 
 **Decidir desde la web local.** Ninguna sesión tiene INSERT sobre `decisiones` (lote 50): las decisiones humanas solo entran por la API de custodia. Para aprobar, rechazar, devolver o marcar un duplicado desde `ng serve` hay que arrancar la API en `:8000` (§7) y fijar `PUBLIC_API_URL=http://localhost:8000` en `apps/web/.env`, regenerar el entorno y reiniciar `ng serve`, que lee el índice de desarrollo al arrancar. Sin API, la web muestra `DEC-SOLO-API`. Antes de `check` o `build` de producción, dejar `PUBLIC_API_URL` vacía o con `https://`.
 
@@ -306,7 +309,25 @@ Referrer-Policy: no-referrer
 Permissions-Policy: camera=(self), geolocation=(self), microphone=(), payment=(), usb=()
 ```
 
-Tras desplegar: `curl -sI https://<host>/ | grep -Ei "content-security|strict-transport|x-content|referrer|permissions"`. Con el adaptador `api`, el origen de `PUBLIC_API_URL` se añade a `connect-src` en la meta y en la cabecera.
+Tras desplegar: `curl -sI https://<host>/ | grep -Ei "content-security|strict-transport|x-content|referrer|permissions"`. Con el adaptador `api`, el origen de `PUBLIC_API_URL` se añade a `connect-src` en la meta y en la cabecera. En el despliegue del backoffice (§6.7) la única cabecera distinta es `Permissions-Policy: camera=(), geolocation=(), microphone=(), payment=(), usb=()`.
+
+### 6.7 Portal y backoffice en dominios distintos
+
+La misma app se despliega en uno o dos orígenes ([web.md](arquitectura/web.md) §1, [decisiones.md](arquitectura/decisiones.md) DA-38 y DA-39). Sin cookies compartidas: la sesión del personal pasa del portal al backoffice en el fragmento de la navegación y el backoffice la rota dos veces al llegar.
+
+| despliegue | variables | build |
+|---|---|---|
+| Un solo origen | `PUBLIC_SUPERFICIE` vacía o `todo` | `pnpm --filter web build` |
+| Portal ciudadano | `PUBLIC_SUPERFICIE=portal`, `PUBLIC_BACKOFFICE_URL=https://<backoffice>`, `PUBLIC_PORTAL_URL=https://<portal>` | `pnpm --filter web build` (añade la configuración `portal`: sin chunks del backoffice) |
+| Backoffice | `PUBLIC_SUPERFICIE=backoffice`, `PUBLIC_PORTAL_URL=https://<portal>`, `PUBLIC_BACKOFFICE_URL=https://<backoffice>` | `pnpm --filter web build` (configuración `backoffice`: sin rutas ciudadanas) |
+
+Requisitos del proyecto Supabase (acción de la persona responsable):
+
+1. Rotación de refresh tokens activa con reuso de 10 s (Dashboard → Authentication → Sessions; en local, `enable_refresh_token_rotation = true` y `refresh_token_reuse_interval = 10` de `supabase/config.toml`). El backoffice refresca dos veces al llegar: el refresh token que viajó en la URL queda como abuelo del activo y, pasados los 10 s de reuso, reusarlo responde 400 y cierra esa sesión en el servidor sin entregar tokens (GoTrue sí acepta al padre inmediato del activo, por eso no basta un refresco).
+2. Los dos orígenes en la lista de redirecciones de Auth (`uri_allow_list`) si el personal entra por enlace mágico en el backoffice; `site_url` sigue siendo el del portal.
+3. En el hosting del backoffice, las cabeceras de §6.6 con la `Permissions-Policy` del backoffice y fallback SPA a `index.html` (`/` lleva a `/entrar`).
+
+Para ensayar el traspaso en local sin dos despliegues: `PUBLIC_SUPERFICIE=todo` y `PUBLIC_BACKOFFICE_URL=http://localhost:<puerto>` con el mismo puerto de `ng serve --port <puerto>` (loopback solo en desarrollo); «Ir al backoffice» sale a `/entrar#…&type=traspaso` del propio origen y la sesión se reabre rotada. Comprobar después que la barra de direcciones y el historial ya no tienen el fragmento.
 
 ## 7. API de custodia y simulador en local (`services/api`, `services/simulador`)
 

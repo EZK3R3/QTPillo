@@ -9,6 +9,7 @@ import { SesionService } from './compartido/clientes/sesion.service';
 import { SupabaseService } from './compartido/clientes/supabase.service';
 import { ActualizacionPwaService, MODO_DESARROLLO_PWA } from './compartido/pwa/actualizacion-pwa.service';
 import { InstalacionPwaService, type BeforeInstallPromptEvent } from './compartido/pwa/instalacion-pwa.service';
+import { SUPERFICIE, URL_PORTAL } from './compartido/superficie/superficie-activa';
 
 @Component({ selector: 'qx-pantalla-prueba', template: '<p data-testid="pantalla-prueba">pantalla</p>' })
 class PantallaPruebaComponent {}
@@ -203,5 +204,62 @@ describe('layoutDeHoja', () => {
     expect(layoutDeHoja({ firstChild: null, data: {} } as never)).toBeNull();
     expect(layoutDeHoja({ firstChild: null, data: { layout: 3 } } as never)).toBeNull();
     expect(layoutDeHoja(null)).toBeNull();
+  });
+});
+
+describe('AppComponent (superficie backoffice, DA-38)', () => {
+  async function montar(portalUrl: string) {
+    await TestBed.configureTestingModule({
+      imports: [AppComponent],
+      providers: [
+        provideRouter(RUTAS),
+        { provide: SupabaseService, useValue: { configurado: false, cliente: {} } },
+        { provide: SwUpdate, useValue: SW_DOBLE },
+        { provide: MODO_DESARROLLO_PWA, useValue: false },
+        { provide: SUPERFICIE, useValue: 'backoffice' },
+        { provide: URL_PORTAL, useValue: portalUrl },
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(AppComponent);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    return fixture.nativeElement as HTMLElement;
+  }
+
+  it('cabecera del personal: etiqueta de entorno, marca a la bandeja, Bandeja y Verificar, portal ciudadano en cabecera y pie', async () => {
+    const el = await montar('https://portal.qtpillo.test');
+    expect(el.querySelector('[data-testid="etiqueta-entorno"]')?.textContent).toBe('Backoffice · validación');
+    expect(el.querySelector('[data-testid="marca"]')?.getAttribute('href')).toBe('/backoffice');
+    expect(el.querySelector('[data-testid="marca"]')?.getAttribute('aria-label')).toContain('backoffice');
+    const navegacion = [...el.querySelectorAll('.nav-escritorio a')].map((a) => a.textContent?.trim());
+    expect(navegacion).toEqual(['Bandeja', 'Verificar']);
+    expect(el.querySelector('[data-testid="nav-reportar"]')).toBeNull();
+    expect(el.querySelector('[data-testid="lnk-ir-portal"]')?.getAttribute('href')).toBe('https://portal.qtpillo.test');
+    expect(el.querySelector('[data-testid="pie-ir-portal"]')?.getAttribute('href')).toBe('https://portal.qtpillo.test');
+    expect(el.querySelector('[data-testid="pie-sin-datos"]')?.textContent).toContain('Entorno del personal');
+    expect(el.querySelector('[data-testid="btn-ir-backoffice"]')).toBeNull();
+  });
+
+  it('sin PUBLIC_PORTAL_URL (desarrollo) no pinta enlaces al portal', async () => {
+    const el = await montar('');
+    expect(el.querySelector('[data-testid="lnk-ir-portal"]')).toBeNull();
+    expect(el.querySelector('[data-testid="pie-ir-portal"]')).toBeNull();
+  });
+
+  it('no ofrece instalar la PWA ciudadana: sin contenedor de avisos aunque el navegador lo permita', async () => {
+    await montar('https://portal.qtpillo.test');
+    const instalacion = TestBed.inject(InstalacionPwaService);
+    const e = new Event('instalacion-sintetica', { cancelable: true }) as BeforeInstallPromptEvent;
+    Object.assign(e, { prompt: () => Promise.resolve(), userChoice: Promise.resolve({ outcome: 'dismissed' }) });
+    instalacion.capturarEvento(e);
+    instalacion.marcarInteraccion();
+    const fixture = TestBed.createComponent(AppComponent);
+    await TestBed.inject(Router).navigateByUrl('/app');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    for (const bloque of await fixture.getDeferBlocks()) await bloque.render(DeferBlockState.Complete);
+    fixture.detectChanges();
+    expect(instalacion.aviso()).not.toBe('ninguno');
+    expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="avisos-pwa"]')).toBeNull();
   });
 });

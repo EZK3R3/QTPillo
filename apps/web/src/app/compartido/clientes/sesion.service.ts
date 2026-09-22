@@ -4,11 +4,15 @@ import type { Database } from '@contratos/generated/database.types';
 
 import { opcionesCaptcha } from '../captcha/captcha.logica';
 import { SupabaseService } from './supabase.service';
+import { TraspasoSesionService } from './traspaso-sesion.service';
 
 /** Rol de aplicación tal como lo define el enum `rol_usuario` de la base. */
 export type RolUsuario = Database['public']['Enums']['rol_usuario'];
 
 export const ROLES_BACKOFFICE: readonly RolUsuario[] = ['validador', 'administrador'];
+
+/** Estado del traspaso de sesión desde el portal (DA-39): `aplicando` mientras `/entrar` abre el backoffice. */
+export type EstadoTraspaso = 'ninguno' | 'aplicando' | 'ok' | 'rechazado';
 
 /** Tipos de código de un solo uso que verifica la web (DA-18): entrar con correo o confirmar un correo vinculado. */
 export type TipoCodigoCorreo = 'email' | 'email_change';
@@ -20,14 +24,18 @@ export type TipoCodigoCorreo = 'email' | 'email_change';
  * - `vincularCorreo` convierte la sesión anónima en permanente conservando el `uid`; el correo se confirma
  *   con el enlace (`detectSessionInUrl`) o con el código de 6 dígitos (`verificarCodigo`).
  * - Los `captchaToken` llegan de `PUERTO_CAPTCHA` (DA-19); sin token la llamada a Auth sale sin el campo.
+ * - Traspaso desde el portal (DA-39): antes de leer la sesión persistida aplica el fragmento que
+ *   `TraspasoSesionService` capturó en el arranque; `traspaso` expone el desenlace a `/entrar`.
  */
 @Injectable({ providedIn: 'root' })
 export class SesionService {
   private readonly supabase = inject(SupabaseService);
+  private readonly traspasoSesion = inject(TraspasoSesionService);
 
   readonly usuario = signal<User | null>(null);
   readonly rol = signal<RolUsuario | null>(null);
   readonly cargando = signal(true);
+  readonly traspaso = signal<EstadoTraspaso>('ninguno');
 
   readonly uid = computed(() => this.usuario()?.id ?? null);
   readonly esAnonimo = computed(() => this.usuario()?.is_anonymous ?? true);
@@ -178,6 +186,10 @@ export class SesionService {
   private async inicializar(): Promise<void> {
     try {
       if (!this.supabase.configurado) return;
+      if (this.traspasoSesion.pendiente()) {
+        this.traspaso.set('aplicando');
+        this.traspaso.set(await this.traspasoSesion.aplicar(this.supabase.cliente.auth));
+      }
       const { data } = await this.supabase.cliente.auth.getSession();
       await this.aplicarUsuario(data.session?.user ?? null);
       this.supabase.cliente.auth.onAuthStateChange((evento: AuthChangeEvent, sesion: Session | null) => {
