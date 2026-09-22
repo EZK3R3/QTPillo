@@ -27,6 +27,7 @@
     "worker:ia-generada:e2e": "uv run --directory services/worker pytest tests/test_ia_generada_shadow_e2e.py -m integracion -q",
     "worker:splicing:e2e": "uv run --directory services/worker pytest tests/test_splicing_shadow_e2e.py -m integracion -q",
     "worker:splicing:benchmark": "uv run --directory services/worker python -m qtpillo_worker.benchmark_splicing_cli",
+    "worker:neurocnt-vlm:smoke": "uv run --directory services/worker python -m qtpillo_worker.neurocnt_vlm_smoke_cli",
     "verify": "python -m uv run --frozen python scripts/verify.py",
     "lint": "pnpm verify",
     "test": "pnpm verify"

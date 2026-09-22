@@ -97,7 +97,7 @@ select is((select count(*)::int from public.dias_no_habiles where ciudad_id is n
           'ningun festivo local todavia');
 
 -- ── Modelos ─────────────────────────────────────────────────────────────────
-select is((select count(*)::int from public.modelos_ia), 16, 'dieciseis modelos registrados');
+select is((select count(*)::int from public.modelos_ia), 17, 'diecisiete modelos registrados');
 select is((select count(*)::int from public.modelos_ia where licencia = 'AGPL-3.0'), 0,
           'NINGUN modelo es AGPL-3.0');
 select is((select array_agg(clave order by clave) from public.modelos_ia where not activo),
@@ -105,12 +105,12 @@ select is((select array_agg(clave order by clave) from public.modelos_ia where n
           'todos activos salvo splicing-trufor: su licencia sigue pendiente de aprobacion');
 select is((select dimension_embedding from public.modelos_ia where clave = 'embedding-dinov2-base'),
           768::smallint, 'el modelo de embeddings declara 768 dimensiones');
-select ok((select prompt_version is not null from public.modelos_ia where tipo = 'vlm'),
-          'el VLM declara prompt_version');
+select ok((select bool_and(prompt_version is not null) from public.modelos_ia where tipo = 'vlm'),
+           'todos los VLM declaran prompt_version');
 select ok(exists (select 1 from public.modelos_ia where clave = 'motor-reglas-pico-placa' and tipo = 'motor_reglas'),
           'el motor de reglas esta registrado como modelo para que su clasificacion sea trazable');
 select is((select count(distinct tipo)::int from public.modelos_ia), 10,
-          'los 16 modelos cubren los 10 tipos del enum');
+           'los 17 modelos cubren los 10 tipos del enum');
 
 -- ── Configuracion ───────────────────────────────────────────────────────────
 select is((select count(distinct clave)::int from public.configuraciones), 8,

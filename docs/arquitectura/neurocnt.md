@@ -19,6 +19,37 @@ NeuroCNT produce cero, una o varias candidatas CNT trazables. El VLM observa hec
 
 NeuroCNT es el nombre de la capacidad. Mantiene el paquete `qtpillo_clasificador` y los adaptadores en el worker existente; no introduce un repositorio, broker ni API propios.
 
+### Percepción visual implementada (CA-neurocnt-vlm)
+
+El worker ya dispone de `NeuroCNTVLMInntiDev`, una implementación concreta de
+`ProveedorPercepcion` que permanece separada de la orquestación durable. La
+identidad `neurocnt-vlm-innti-dev` (`tipo=vlm`, revisión
+`innti-dev+prompt:neurocnt-percepcion.v2`, prompt `neurocnt-percepcion.v2`,
+catálogo 1) es distinta de la fila shadow `innti-dev`. La configuración es
+fail-closed y solo habilita esta frontera visual.
+
+Antes de red, el adaptador valida el manifiesto completo, resuelve todas las
+derivadas declaradas (1–20), coteja bytes, MIME y dimensiones y construye un
+único request multimodal. La salida se parsea, normaliza únicamente bbox pixel
+explícita y, para un hecho indeterminado sin región localizable, reemplaza la
+caja degenerada por la **región examinada completa** `[0,0,1,1]`; esa
+normalización solo alcanza hechos indeterminados con una caja de 4 números
+finitos en `[0,1]` sin área, y nunca relaja un hecho determinado, una caja fuera
+de bordes, una coordenada fuera de `[0,1]` ni una lista de soportes vacía. Luego
+pasa por el esquema publicado y por `extraer_hechos`; una respuesta
+parcial o inválida se rechaza íntegramente. Timeout, transporte y HTTP 408/425/
+429/5xx admiten como máximo un segundo intento con la misma traza. El callback
+de observabilidad expone solo versiones, latencias, conteos, trazas y usage
+numérico saneado.
+
+El smoke `worker:neurocnt-vlm:smoke` es opt-in, usa una imagen sintética en
+memoria y acredita interoperabilidad mínima, no precisión. Un rechazo semántico
+del núcleo sale con `neurocnt_vlm_hechos_invalidos` y etapa `validacion_nucleo`
+(exit 2), con `motivos` de rutas y palabras clave, para no confundirlo con un
+fallo de transporte. Posesión de trabajos,
+persistencia de `extracciones_visuales`, reanudación y cierre transversal siguen
+siendo responsabilidad de la posición 7.
+
 ## 2. Flujo y transacciones
 
 ```mermaid
@@ -130,7 +161,7 @@ Todas las tablas NeuroCNT viven en `public`; referencian `reportes`, `analisis`,
 - Hecho determinado: exactamente un `valor_texto`, `valor_numero` o `valor_booleano`, del tipo y dominio de su catálogo. Indeterminado: todos nulos.
 - Confianza perceptiva en 0..1; no expresa confianza jurídica.
 - Cardinalidad única se verifica por extracción/clave; hechos múltiples conservan orden e identidad.
-- Soporte visual pertenece a una imagen de la extracción y al reporte. Caja `x,y,ancho,alto` normalizada, con tamaño positivo y sin exceder bordes.
+- Soporte visual pertenece a una imagen de la extracción y al reporte. Caja `x,y,ancho,alto` normalizada, con tamaño positivo y sin exceder bordes. Un hecho indeterminado sin región localizable usa la región examinada completa `[0,0,1,1]`; una caja de área cero nunca es válida.
 - Extracción válida sin hechos es un resultado posible; entrada queda registrada. Extracción inválida/fallida no produce hechos normalizados.
 
 ### Invariantes normativas

@@ -1,6 +1,6 @@
 # services/worker — el proceso que ejecuta y persiste el análisis
 
-**Estado**: worker PixelGuard productivo con contexto geotemporal del reporte, configuración validada, RPCs, Storage auditado, runtime recuperable y tests deterministas. Gestor `uv`.
+**Estado**: worker PixelGuard productivo con contexto geotemporal del reporte, configuración validada, RPCs, Storage auditado, runtime recuperable, adaptador visual NeuroCNT `innti-dev` y tests deterministas. Gestor `uv`.
 
 ## Propósito
 
@@ -12,8 +12,21 @@ dimensiones. Devuelve hechos serializables y conserva `real`/`simulado`; no
 abre Storage, red ni procesos. El mismo inspector se usa para desarrollo y
 producción. Los originales ausentes o ilegibles no producen un resultado válido.
 
-NeuroCNT/clasificador, OCR, Plate Recognizer, NeuralMask, otros workers y
-proveedores quedan fuera de este CA y no son dependencias del runtime PixelGuard.
+La percepción visual NeuroCNT está disponible como adaptador aislado en
+`adaptadores/inferencia/neurocnt_vlm.py`. Se habilita únicamente con
+`NEUROCNT_VLM_HABILITADO=1`, destino HTTPS, UUID de modelo y
+`INNTI_DEV_API_KEY`; sin esa configuración falla cerrado. Envía 1–20 derivadas
+en una llamada multimodal, valida la respuesta completa, reintenta solo fallos
+transitorios una vez y emite telemetría sin contenido sensible. El prompt
+vigente es `neurocnt-percepcion.v2`: un hecho indeterminado sin región
+localizable se representa con la región examinada completa `[0,0,1,1]` (nunca
+una caja de área cero). El smoke controlado es
+`NEUROCNT_VLM_SMOKE_LIVE=1 pnpm worker:neurocnt-vlm:smoke` y no mide exactitud.
+La posesión de trabajos, persistencia por fases, Storage y orquestación integral
+NeuroCNT siguen pendientes de la posición 7.
+
+OCR, Plate Recognizer, NeuralMask, otros workers y proveedores jurídicos quedan
+fuera de este adaptador.
 
 Es el **adaptador entre la cola, PixelGuard, Storage y la base**. Toma un análisis pendiente, descarga las evidencias auditadas, llama a `packages/pixelguard` y persiste únicamente su resultado contractual.
 
@@ -44,6 +57,21 @@ Para rollback, detener el proceso, conservar la base y Storage, desactivar el
 perfil v5 mediante una migración forward y arrancar con un perfil basado en v4.
 Las huellas confirmadas no se borran y las fases son reutilizables; no se deben
 cambiar estados directamente desde Python.
+
+### Smoke y rollback NeuroCNT VLM
+
+Las pruebas ordinarias no abren red: `uv run --directory services/worker pytest
+tests/test_neurocnt_vlm.py tests/test_neurocnt_vlm_smoke.py -m 'not integracion'`.
+El smoke live genera una imagen geométrica en memoria y solo acepta una
+respuesta validada; exits `0/2/3/4` significan válido/defecto/no opt-in/
+dependencia externa agotada. Un rechazo semántico del núcleo (la respuesta no se
+convierte en hechos válidos) sale con `neurocnt_vlm_hechos_invalidos` y etapa
+`validacion_nucleo` (exit 2), con `motivos` que solo llevan rutas y palabras
+clave —nunca la respuesta cruda, descripciones ni valores—; así el transporte y
+el parseo que sí ocurrieron no se confunden con un fallo de integración. Para
+desactivar la frontera se fija
+`NEUROCNT_VLM_HABILITADO=0`; la identidad de base se conserva y cualquier
+corrección de datos es forward-only.
 
 ### Activación CA5
 

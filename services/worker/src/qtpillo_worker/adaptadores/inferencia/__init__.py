@@ -22,6 +22,13 @@ from .recaptura import (
     RecapturaDetectorCPU,
     RecapturaError,
 )
+from .neurocnt_vlm import (
+    CLAVE_MODELO_NEUROCNT_VLM,
+    ErrorNeuroCNTVLM,
+    NeuroCNTVLMInntiDev,
+    PROMPT_VERSION_NEUROCNT_VLM,
+    REVISION_NEUROCNT_VLM,
+)
 
 __all__ = [
     "MODELO_IA_GENERADA",
@@ -38,6 +45,11 @@ __all__ = [
     "RecapturaDetectorCPU",
     "RecapturaError",
     "construir_productores_por_etapa",
+    "CLAVE_MODELO_NEUROCNT_VLM",
+    "ErrorNeuroCNTVLM",
+    "NeuroCNTVLMInntiDev",
+    "PROMPT_VERSION_NEUROCNT_VLM",
+    "REVISION_NEUROCNT_VLM",
     "productor_ia_generada_desactivado",
     "revision_autorizada",
 ]

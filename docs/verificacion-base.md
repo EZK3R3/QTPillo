@@ -106,12 +106,44 @@ Lo que solo acredita el arnés, porque el remoto aplica cada migración una vez 
 
 ## Límites y puesta en marcha
 
-- NeuroCNT: falta probar consumidores simultáneos y recuperación de lease vencido con procesos reales; se verificaron toma única, rotación de token, reintentos finitos y rechazo de escritura sin posesión. Los adaptadores de red/inferencia y métricas nuevas corresponden al runtime pendiente.
+- NeuroCNT: el adaptador VLM visual tiene pruebas deterministas sin red, preflight atómico, doble validación, reintentos cerrados y telemetría segura; falta probar consumidores simultáneos y recuperación de lease vencido con procesos reales. La orquestación y persistencia por fases corresponden a la posición 7.
 - Los stubs del arnés no demuestran geofence, vecinos, servicios de red ni autorización a través de HTTP; esas garantías se acreditan con la corrida remota. Lo que sigue sin gate propio es Storage con objetos reales, la autorización a través de PostgREST y una prueba de integración de servicios, que el despliegue requerirá.
 - Los tipos TypeScript de base se generan con `supabase gen types … --linked` contra el proyecto real; no se fabrican a partir de stubs ni se editan a mano.
 - La ejecución concurrente de la cola y la recuperación de un lease vencido con procesos reales necesitan el worker; hoy se prueban con transacciones dentro de un mismo clúster.
 - Catálogos con fuente pendiente, plazos legales y licencias/versiones de modelos siguen marcados para validación del equipo. El perfil inicial es heurístico; no representa probabilidad de fraude calibrada.
 - Para iniciar código: seguir `desarrollo.md`; primero PixelGuard con fixtures, luego worker. En NeuroCNT, cada respuesta, sus hijos y el cierre de fase se confirman juntos; los checkpoints cerrados se reutilizan al reintentar. Verificar concurrencia, posesión de la corrida e idempotencia en la implementación del worker.
+- CA-neurocnt-vlm: `uv lock --check`; `uv run --frozen python -m pytest services/worker/tests/test_neurocnt_vlm.py services/worker/tests/test_neurocnt_vlm_smoke.py -m 'not integracion'`; smoke live opt-in con `NEUROCNT_VLM_SMOKE_LIVE=1 pnpm worker:neurocnt-vlm:smoke`. El smoke no mide exactitud y una salida 4 solo acredita indisponibilidad externa agotada; un rechazo semántico del núcleo sale con `neurocnt_vlm_hechos_invalidos` / `validacion_nucleo` (exit 2) y bloquea.
+
+### Evidencia de cierre técnico CA-neurocnt-vlm — 2026-09-22
+
+La siguiente evidencia corresponde al árbol del CA, tras promover el prompt a `neurocnt-percepcion.v2` y normalizar la región examinada completa de un hecho indeterminado sin región localizable. No incluye secretos, respuestas del proveedor ni URLs privadas.
+
+| Gate | Comando/entorno | Resultado |
+|---|---|---|
+| Lock | `uv lock --check` | **PASS** |
+| Suites focales sin red | `uv run --frozen python -m pytest services/worker/tests/test_neurocnt_vlm.py services/worker/tests/test_neurocnt_vlm_smoke.py -m 'not integracion' -q` | **25 passed, 1 deselected** |
+| Núcleo | `uv run --frozen python -m pytest packages/clasificador -q` | **127 passed** |
+| Contratos | `uv run --frozen python packages/contracts/neurocnt_contracts.py --check` | **OK: 10 schemas; 7 SQL constraints (1 frozen)** |
+| Contratos generados (byte-igualdad) | `uv run --frozen python -m pytest packages/contracts/test_pg_jsonschema_contracts.py -q` | **61 passed**; test 33 sin diff en `git status` |
+| Gate Python | `uv run --frozen python scripts/verify.py` | **PASS: 675 passed, 1 skipped, 8 deselected**; 3 pruebas `unittest` del arnés también pasan |
+| Arnés PostgreSQL/pgTAP | `HARNESS_PASSES=1` y shim `sed → /opt/homebrew/bin/gsed`; `bash infra/pg-harness/run.sh --tests` | **PASS: 59 archivos, 3070 ok, 0 not_ok**; la prueba 55 pasa 28/28 y la 33 sigue 13/13; loader: 9 perfiles, 7 cargan, 0 fallos |
+| Supabase local | `pnpm db:reset` seguido de `pnpm db:test` | **PASS: 59 archivos, 3070 tests** |
+| Contratos/núcleo protegidos | `git diff --exit-code -- packages/contracts/... packages/clasificador supabase/migrations/...46... supabase/tests/33...` | **PASS; sin cambios protegidos** |
+
+El smoke ordinario sin opt-in sigue siendo fail-closed (**exit 3**). El smoke **live** se ejecutó con las cinco variables solo en el entorno (nunca persistidas) y acreditó interoperabilidad real con `innti-dev`:
+
+| Smoke live | Valor seguro |
+|---|---|
+| Timestamp | 2026-09-22 00:57 -05 |
+| Exit | **0** |
+| Traza segura | `5d71b6bb-f6ef-4a7c-b719-a98d208cda41` |
+| Intentos | 1 |
+| Hechos | 5 |
+| `schema_version` | `neurocnt_hechos_visuales.v1` |
+
+El intento anterior del smoke live exponía un hueco de contrato: el proveedor respondió 5 hechos `indeterminado=true` con `bbox=[0,0,0,0]`, que el núcleo rechazaba por `bbox_sin_area` (exit 2) y que el CLI reportaba como fallo de integración genérico. La corrección de este CA cierra el defecto en dos frentes: el prompt v2 declara que un hecho indeterminado sin región localizable usa la región examinada completa `[0,0,1,1]` y el adaptador la normaliza de forma determinista; el CLI distingue el rechazo del núcleo con `neurocnt_vlm_hechos_invalidos` / etapa `validacion_nucleo` y `motivos` que solo llevan rutas y palabras clave. La regresión de la convención vive en la prueba pgTAP 55 (manual, del propio CA); la prueba 33 generada queda byte-idéntica.
+
+Las versiones permanecen en `0.0.0` (sin bump ni tag). El rollback consiste en desactivar la frontera por entorno (`NEUROCNT_VLM_HABILITADO=0`) y, en una base desplegada, aplicar una corrección forward-only que conserve la fila; no hay cambio de contrato ni de CHECK que revertir.
 
 ## Limpieza
 

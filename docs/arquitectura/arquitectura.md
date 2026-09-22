@@ -40,7 +40,7 @@ QTPillo/
 │   ├── clasificador/        NeuroCNT: hechos visuales y candidatas CNT sustentadas. Sin base de datos
 │   └── dominio/             casos de uso compartidos por api y mcp: original, ingesta, acceso a evidencia, decisión, verificación, integración
 ├── supabase/
-│   ├── migrations/          el modelo de datos, en 83 archivos de migración versionados (lotes 01–76; forward-only)
+│   ├── migrations/          el modelo de datos, en 84 archivos de migración versionados (lotes 01–77; forward-only)
 │   ├── tests/               58 archivos pgTAP, por tema
 │   ├── seed.sql             datos de demostración (solo local)
 │   └── config.toml          Supabase local (PG17; esquemas expuestos: public, antifraude)
@@ -201,7 +201,7 @@ Garantías que no dependen de que la aplicación se porte bien: WORM del origina
 
 | orden | change | módulos | agente dueño | gate | estado en el repositorio |
 |---|---|---|---|---|---|
-| 0 | modelo de datos (este repositorio) | `supabase/`, `packages/contracts` | SUPABASE-EXPERT, QA-EXPERT | `supabase db reset` + `supabase test db`; arnés local (`pnpm db:harness:test`) mientras no haya Docker | 83 archivos de migración (82 numerados, lotes 01–76, y 1 legacy) y 58 archivos pgTAP actuales; el baseline histórico de 51/37 se conserva en `HANDOVER.md` |
+| 0 | modelo de datos (este repositorio) | `supabase/`, `packages/contracts` | SUPABASE-EXPERT, QA-EXPERT | `supabase db reset` + `supabase test db`; arnés local (`pnpm db:harness:test`) mientras no haya Docker | 84 archivos de migración (83 numerados, lotes 01–77, y 1 legacy) y 59 archivos pgTAP actuales; el baseline histórico de 51/37 se conserva en `HANDOVER.md` |
 | 1 | PixelGuard | `packages/pixelguard` | PIPELINE-EXPERT | pytest contra `resultado_antifraude.v1` con fixtures; sin base | implementado (estado en su README) |
 | 2 | Worker | `services/worker` | PIPELINE-EXPERT | corrida completa sobre el seed local: `analisis` completado, triggers sin excepciones, `v_latencias_etapas` con datos | lo fija su README y su responsable |
 | 3 | API de custodia y dominio | `services/api`, `packages/dominio`, `packages/contracts/generated/py`, `openapi/qtpillo-api.yaml` | API-EXPERT | `exportar_openapi.py --check` y `generar_py.py --check` sin deriva; pytest de dominio (171) y de la API (207) sin red, dentro de `pnpm verify`; `test_integracion_remota.py` con `QTPILLO_API_TEST_INTEGRACION=1` contra el proyecto del reto | implementado: siete rutas `/v1`, siete casos de uso, siete esquemas |
