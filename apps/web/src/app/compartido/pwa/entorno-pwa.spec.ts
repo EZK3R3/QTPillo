@@ -23,7 +23,7 @@ describe('ENTORNO_PWA (fábrica por defecto)', () => {
     expect(entorno.maxTouchPoints).toBe(2);
     expect(entorno.matchMedia?.('(display-mode: standalone)').matches).toBe(true);
     expect(matchMedia).toHaveBeenCalledWith('(display-mode: standalone)');
-    entorno.recargar();
+    expect(entorno.recargar()).toBe(true);
     expect(ventana.location.reload).toHaveBeenCalledTimes(1);
   });
 
@@ -45,6 +45,6 @@ describe('ENTORNO_PWA (fábrica por defecto)', () => {
     expect(vacio.maxTouchPoints).toBe(0);
     expect(vacio.matchMedia).toBeUndefined();
     expect(vacio.almacen).toBeNull();
-    expect(() => vacio.recargar()).not.toThrow();
+    expect(vacio.recargar()).toBe(false);
   });
 });

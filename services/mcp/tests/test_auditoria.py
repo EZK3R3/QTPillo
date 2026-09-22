@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 
 import apoyo_mcp as a
@@ -9,8 +10,18 @@ import dobles_dominio as d
 import pytest
 from qtpillo_dominio.modelos import RegistroAuditoria
 
+from qtpillo_mcp.composicion import crear_servidor
 from qtpillo_mcp.configuracion import ConfiguracionMcp
-from qtpillo_mcp.middleware.auditoria import AuditorMcp, LlamadaMcp, resultado_catalogo
+from qtpillo_mcp.herramientas.guia import URI_GUIA
+from qtpillo_mcp.middleware.auditoria import (
+    LONGITUD_USER_AGENT,
+    SIN_RED,
+    AuditorMcp,
+    LlamadaMcp,
+    contexto_red,
+    escribir_auditoria,
+    resultado_catalogo,
+)
 
 MOTIVO = "Placa y señal visibles en la evidencia"
 
@@ -137,3 +148,140 @@ def test_auditor_mcp_conserva_duracion_y_detalle_del_dominio() -> None:
 )
 def test_resultado_siempre_del_catalogo(entrada, salida) -> None:
     assert resultado_catalogo(entrada) == salida
+
+
+# --------------------------------------------------------------- A-07: ningún desenlace atendido queda sin fila
+
+
+def test_tool_inexistente_deja_una_fila_desconocida(llamar, servicio) -> None:
+    llamar("borrar_todo", {"lo_que_sea": 1})
+    registro = unica(servicio)
+    assert (registro.accion, registro.resultado) == ("mcp.desconocida", "contrato_invalido")
+    assert registro.detalle["herramienta"] == "borrar_todo"
+
+
+def test_nombre_de_tool_fuera_de_forma_no_entra_en_el_detalle(llamar, servicio) -> None:
+    """El nombre lo elige el cliente: la acción es fija y el detalle solo acepta un identificador corto."""
+    llamar("Borrar TODO; drop table reportes -- " + "x" * 200, {})
+    registro = unica(servicio)
+    assert (registro.accion, registro.resultado) == ("mcp.desconocida", "contrato_invalido")
+    assert "herramienta" not in registro.detalle
+    assert "drop table" not in json.dumps(registro.detalle).lower()
+
+
+def test_lectura_de_la_guia_deja_una_fila_de_recurso(servidor, servicio) -> None:
+    a.ejecutar(a.leer_recurso(servidor, URI_GUIA))
+    registro = unica(servicio)
+    assert (registro.accion, registro.resultado) == ("mcp.recurso", "ok")
+    assert registro.detalle["recurso"] == URI_GUIA
+
+
+def test_recurso_inexistente_deja_una_fila_de_recurso(servidor, servicio) -> None:
+    with pytest.raises(Exception):  # noqa: B017 — el cliente levanta el error del recurso; importa la fila
+        a.ejecutar(a.leer_recurso(servidor, "qtpillo://integracion/secretos"))
+    registro = unica(servicio)
+    assert (registro.accion, registro.resultado) == ("mcp.recurso", "contrato_invalido")
+    assert registro.detalle["recurso"] == "qtpillo://integracion/secretos"
+
+
+def test_listar_tools_no_deja_fila(servidor, servicio) -> None:
+    """Una fila por llamada atendida, no por mensaje: `tools/list` no es actividad sobre el expediente."""
+    a.ejecutar(a.listar_tools(servidor))
+    assert servicio.auditorias == []
+
+
+# --------------------------------------------------------------- A-08: origen de red en HTTP, nunca en detalle
+
+
+class ServicioConRed:
+    """Doble que sí ofrece `auditar_con_contexto`, como `RepositorioPostgres`; registra el origen de cada fila."""
+
+    def __init__(self, base) -> None:
+        object.__setattr__(self, "base", base)
+        object.__setattr__(self, "contextos", [])
+
+    def auditar(self, registro: RegistroAuditoria) -> None:
+        self.contextos.append((None, None))
+        self.base.auditar(registro)
+
+    def auditar_con_contexto(self, registro: RegistroAuditoria, *, ip=None, user_agent=None) -> None:
+        self.contextos.append((ip, user_agent))
+        self.base.auditar(registro)
+
+    def __getattr__(self, nombre: str):
+        return getattr(self.base, nombre)
+
+    def __setattr__(self, nombre: str, valor) -> None:
+        setattr(self.base, nombre, valor)
+
+
+AUTORIZADO_HTTP = {"Authorization": f"Bearer {d.API_KEY}", **a.ACEPTA_MCP}
+
+
+def test_http_registra_ip_y_user_agent_en_sus_columnas(servicio) -> None:
+    servicio.datos_estadisticas = a.datos_estadisticas()
+    envoltorio = ServicioConRed(servicio)
+    app = a.app_http(envoltorio, cliente=a.cliente_con("estadisticas:leer"))
+    (respuesta,) = a.http(
+        app,
+        [("POST", "/mcp", {"json": a.llamada_jsonrpc("estadisticas", {}), "headers": {**AUTORIZADO_HTTP, "User-Agent": "innti-agente/2.1"}})],
+    )
+    assert respuesta.status_code == 200
+    registro = servicio.auditorias[0]
+    assert (registro.accion, registro.resultado, registro.detalle["transporte"]) == ("mcp.estadisticas", "ok", "http")
+    ip, user_agent = envoltorio.contextos[0]
+    assert ip is not None
+    assert user_agent == "innti-agente/2.1"
+    # El origen de red vive en sus columnas (que la retención anula), nunca en `detalle`.
+    assert "ip" not in registro.detalle and "user_agent" not in registro.detalle
+    assert "innti-agente" not in json.dumps(registro.detalle)
+
+
+def test_http_sin_api_key_tambien_registra_el_origen(servicio) -> None:
+    envoltorio = ServicioConRed(servicio)
+    app = a.app_http(envoltorio, cliente=None)
+    (respuesta,) = a.http(
+        app,
+        [("POST", "/mcp", {"json": a.llamada_jsonrpc("estadisticas", {}), "headers": {**a.ACEPTA_MCP, "User-Agent": "curl/8.7"}})],
+    )
+    assert respuesta.status_code == 401
+    assert [(r.accion, r.resultado) for r in servicio.auditorias] == [("mcp.autenticacion", "api_key_invalida")]
+    ip, user_agent = envoltorio.contextos[0]
+    assert ip is not None and user_agent == "curl/8.7"
+
+
+def test_stdio_y_memoria_no_inventan_origen_de_red(servicio, adaptadores) -> None:
+    """Sin transporte de red no hay par TCP ni cabeceras: las columnas quedan nulas, no con un valor inventado."""
+    servicio.datos_estadisticas = a.datos_estadisticas()
+    envoltorio = ServicioConRed(servicio)
+    servidor = crear_servidor(
+        ConfiguracionMcp.desde_entorno(a.ENTORNO_MINIMO),
+        dataclasses.replace(adaptadores, servicio=envoltorio),
+        cliente_fijo=a.cliente_con("estadisticas:leer"),
+    )
+    a.ejecutar(a.llamar(servidor, "estadisticas", {}))
+    assert envoltorio.contextos == [(None, None)]
+
+
+def test_user_agent_se_recorta(servicio) -> None:
+    servicio.datos_estadisticas = a.datos_estadisticas()
+    envoltorio = ServicioConRed(servicio)
+    app = a.app_http(envoltorio, cliente=a.cliente_con("estadisticas:leer"))
+    a.http(
+        app,
+        [("POST", "/mcp", {"json": a.llamada_jsonrpc("estadisticas", {}), "headers": {**AUTORIZADO_HTTP, "User-Agent": "u" * 500}})],
+    )
+    _, user_agent = envoltorio.contextos[0]
+    assert len(user_agent) == LONGITUD_USER_AGENT
+
+
+@pytest.mark.parametrize("transporte", ["stdio", "memoria", "desconocido"])
+def test_contexto_red_vacio_fuera_de_http(transporte) -> None:
+    assert contexto_red(transporte) == SIN_RED
+
+
+def test_escribir_auditoria_sin_red_usa_el_puerto_simple() -> None:
+    destino = d.AuditorFalso()
+    registro = RegistroAuditoria(accion="mcp.estadisticas", actor_tipo="integracion", resultado="ok")
+    escribir_auditoria(destino, registro, SIN_RED)
+    assert destino.registros == [registro]

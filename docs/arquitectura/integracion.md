@@ -104,8 +104,17 @@ validador; en las lecturas es nulo. El JWT, la api key y el motivo en claro no s
 
 | transporte | acción |
 |---|---|
-| MCP | `mcp.<tool>` (`mcp.consultar_expediente`, `mcp.listar_reportes`, `mcp.aprobar`, `mcp.rechazar`, `mcp.verificar_integridad`, `mcp.estadisticas`); `mcp.autenticacion` para la petición HTTP sin api key válida |
+| MCP | `mcp.<tool>` (`mcp.consultar_expediente`, `mcp.listar_reportes`, `mcp.aprobar`, `mcp.rechazar`, `mcp.verificar_integridad`, `mcp.estadisticas`); `mcp.desconocida` cuando el nombre pedido no es ninguna de las seis; `mcp.recurso` al leer `qtpillo://integracion/guia`; `mcp.autenticacion` para la petición HTTP sin api key válida |
 | REST | `integracion.expediente_consultado`, `integracion.reportes_listados`, `integracion.decision_registrada`, `integracion.integridad_consultada`, `integracion.estadisticas_consultadas`, también cuando la api key falla |
+
+El nombre de la herramienta lo elige el cliente, así que nunca entra en `accion` (la base solo admite
+`^[a-z_.]{3,60}$`): la acción es fija y el nombre solo aparece en `detalle.herramienta` cuando es un identificador
+de hasta 40 caracteres. Enumerar herramientas (`tools/list`) no es actividad sobre un expediente y no deja fila.
+
+El espejo REST y el MCP sobre HTTP streamable registran además el origen de red en las columnas `ip` y `user_agent`:
+la IP del par TCP —nunca `X-Forwarded-For`, que el cliente controla— y el user agent recortado a 200 caracteres.
+Ninguna otra cabecera se registra, nada de esto entra en `detalle` y la retención anula ambas columnas a los 90 días.
+En stdio no hay origen de red y las columnas quedan nulas.
 
 `verificar_integridad` deja además la fila `verify.publico` que registra `verificar_expediente()` en la base. La
 consola del backoffice muestra la auditoría de integración con `accion` `integracion.*` o `mcp.*`, sin seleccionar
@@ -197,6 +206,10 @@ debe haber escrito; comprobarla es mirar `auditoria_log` (la consola la muestra)
 `playground_libre`}) se publica con `publicar_configuracion` desde **Administración → Configuraciones**. Con
 `activo = true` la consola muestra los escenarios de un clic sobre `expediente_demo` y oculta las opciones de
 `ocultar`; con `activo = false` o sin la fila, los escenarios de un clic no aparecen.
+
+`ocultar` es presentación: recorta lo que la consola ofrece durante una demostración, no es una barrera. Quien puede
+hacer una acción sigue pudiendo hacerla por otro camino. La barrera real es la de siempre: los scopes de la api key,
+la RLS de la base, el JWT del validador humano y la confirmación de la persona antes de escribir.
 
 ## 9. Consola de integración del backoffice
 

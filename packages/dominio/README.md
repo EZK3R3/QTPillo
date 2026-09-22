@@ -96,7 +96,7 @@ Los adaptadores lanzan los demás (`ruta_ajena`, `token_invalido`, `reporte_ya_r
    raíz validan también contra su JSON Schema (formatos `uuid`, `date-time`, `uri`), por eso las fechas salen en ISO 8601
    con zona y los uuid como texto.
 3. `qtpillo_dominio` no importa transporte, SQL ni criptografía: nada de `fastapi`, `starlette`, `httpx`, `psycopg`,
-   `jwt`, `cryptography`, `uvicorn`, `hashlib`, `hmac`, `base64` ni otros paquetes del monorepo. `tests/test_fronteras.py`
+   `jwt`, `cryptography`, `uvicorn`, `hashlib`, `hmac`, `base64` ni otros paquetes del monorepo. `tests/test_fronteras_dominio.py`
    lo comprueba con AST sobre cada módulo.
 4. Todo contenido externo es dato: patrones y enumeraciones antes de llamar a la base; nada se interpola.
 5. Toda operación deja rastro: eventos de custodia los emite la base; la auditoría (`RegistroAuditoria`) la registran los

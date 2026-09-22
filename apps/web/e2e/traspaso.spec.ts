@@ -40,6 +40,18 @@ function fragmento(sesion: SesionSintetica, opciones: { haceS?: number; sin?: st
   return `#${parametros.toString()}`;
 }
 
+/**
+ * La misma sesión con el access token ya vencido: mismo `sub` y misma firma sintética, pero `exp` en el pasado.
+ * Sirve para el fragmento que un atacante «refresca» reescribiendo `expires_in`/`expires_at`, que son texto plano.
+ */
+function conTokenVencido(sesion: SesionSintetica, vencioHaceS = 3600): SesionSintetica {
+  const [cabecera, cuerpo, firma] = sesion.access_token.split('.');
+  const datos = JSON.parse(Buffer.from(cuerpo, 'base64url').toString('utf8')) as Record<string, unknown>;
+  const vence = Math.floor(Date.now() / 1000) - vencioHaceS;
+  const payload = Buffer.from(JSON.stringify({ ...datos, iat: vence - 6 * 3600, exp: vence }), 'utf8').toString('base64url');
+  return { ...sesion, access_token: `${cabecera}.${payload}.${firma}` };
+}
+
 function json(route: Route, status: number, cuerpo: unknown) {
   return route.fulfill({ status, contentType: 'application/json', headers: CORS, body: JSON.stringify(cuerpo) });
 }
@@ -116,6 +128,20 @@ test.describe('B1 traspaso: rechazos y enlace mágico sin inicio de sesión (S3)
     await page.getByTestId('btn-entrar-de-nuevo').click();
     await expect(page.getByTestId('aviso-traspaso-rechazado')).toHaveCount(0);
     await expect(page.getByTestId('input-correo')).toBeFocused();
+  });
+
+  test('token vencido con expires_in/expires_at reescritos para parecer recién construido: ACC-TRASPASO sin llamar a Auth (A-01)', async ({ page }) => {
+    const registro = await interceptar(page);
+    // `expires_in` y `expires_at` viajan en claro en el fragmento: quien lo capture los reescribe y el enlace vuelve
+    // a parecer nuevo (`expires_at − expires_in = ahora`, dentro de los 120 s). La única cota que no puede tocar es
+    // el `exp` que Auth firmó dentro del access token, y es la que `vigenciaToken()` lee.
+    await page.goto(`/entrar?volver=%2Fbackoffice${fragmento(conTokenVencido(sesionPortal('validador')))}`);
+    await expect(page.getByTestId('aviso-traspaso-rechazado')).toBeVisible();
+    await expect(page.getByTestId('pantalla-entrar')).toHaveAttribute('data-traspaso', 'rechazado');
+    await expect(page.getByTestId('form-entrar')).toBeVisible();
+    expect(await page.evaluate(() => location.hash)).toBe('');
+    expect(registro.auth.filter((a) => /\/(token|user|logout)/.test(a))).toEqual([]);
+    expect(await haySesionGuardada(page)).toBe(false);
   });
 
   test('sin refresh_token: rechazado por faltar parámetros, sin llamar a Auth', async ({ page }) => {

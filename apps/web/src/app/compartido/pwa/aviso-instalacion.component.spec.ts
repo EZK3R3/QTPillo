@@ -29,7 +29,7 @@ async function montar(userAgent = UA_ANDROID) {
     matchMedia: () => ({ matches: false }),
     almacen: { getItem: (k) => guardado.get(k) ?? null, setItem: (k, v) => void guardado.set(k, v) },
     ahora: () => Date.parse('2026-09-22T12:00:00.000Z'),
-    recargar: () => undefined,
+    recargar: () => true,
   };
   await TestBed.configureTestingModule({
     imports: [AvisoInstalacionComponent],

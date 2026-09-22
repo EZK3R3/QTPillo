@@ -3,6 +3,7 @@ import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 
+import { capturarInstalacionTemprana, tomarInstalacionTemprana } from './captura-instalacion';
 import { ENTORNO_PWA, type EntornoPwa } from './entorno-pwa';
 import { InstalacionPwaService, type BeforeInstallPromptEvent } from './instalacion-pwa.service';
 import { CLAVE_DESCARTE_INSTALACION, valorDescarte } from './instalacion.logica';
@@ -48,7 +49,7 @@ function configurar(opciones: Partial<EntornoPwa> & { almacenFalso?: AlmacenFals
     matchMedia: () => ({ matches: false }),
     almacen,
     ahora: () => AHORA,
-    recargar: () => undefined,
+    recargar: () => true,
     ...opciones,
   };
   TestBed.configureTestingModule({
@@ -65,6 +66,36 @@ function configurar(opciones: Partial<EntornoPwa> & { almacenFalso?: AlmacenFals
 }
 
 describe('InstalacionPwaService', () => {
+  // Cada caso arranca sin evento temprano guardado (el buffer es de módulo).
+  afterEach(() => tomarInstalacionTemprana());
+
+  it('recoge el beforeinstallprompt capturado antes del bootstrap (src/main.ts)', () => {
+    const ventanaTemprana = new EventTarget() as unknown as Window;
+    capturarInstalacionTemprana(ventanaTemprana);
+    const { e, preventDefault } = eventoFalso();
+    ventanaTemprana.dispatchEvent(e);
+    expect(preventDefault).toHaveBeenCalled();
+
+    const { servicio } = configurar();
+    expect(servicio.puedeInstalar()).toBe(false);
+    servicio.iniciar();
+    expect(servicio.puedeInstalar()).toBe(true);
+    expect(servicio.plataforma()).toBe('chromium');
+    servicio.marcarInteraccion();
+    expect(servicio.aviso()).toBe('chromium');
+  });
+
+  it('el evento temprano se entrega una sola vez: otro servicio no lo hereda', () => {
+    const ventanaTemprana = new EventTarget() as unknown as Window;
+    capturarInstalacionTemprana(ventanaTemprana);
+    ventanaTemprana.dispatchEvent(eventoFalso().e);
+    configurar().servicio.iniciar();
+    TestBed.resetTestingModule();
+    const { servicio } = configurar();
+    servicio.iniciar();
+    expect(servicio.puedeInstalar()).toBe(false);
+  });
+
   it('guarda beforeinstallprompt con preventDefault y no avisa hasta la primera interacción', () => {
     const { servicio, ventana } = configurar();
     servicio.iniciar();

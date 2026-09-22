@@ -51,6 +51,15 @@ describe('NavegacionBackofficeService', () => {
     expect(navegar).not.toHaveBeenCalled();
   });
 
+  it('un traspaso que no devuelve un fragmento (`#…`) se trata como ausente', async () => {
+    for (const devuelto of ['?volver=/otra', '/backoffice', 'access_token=x', '']) {
+      const { servicio, asignar } = montar('https://backoffice.qtpillo.test', { preparar: async () => devuelto });
+      await servicio.irAlBackoffice();
+      expect(asignar).toHaveBeenCalledWith('https://backoffice.qtpillo.test/entrar?volver=%2Fbackoffice');
+      TestBed.resetTestingModule();
+    }
+  });
+
   it('con el traspaso nulo (este change) no añade fragmento: no salen tokens de la pestaña', async () => {
     const { servicio, asignar } = montar('https://backoffice.qtpillo.test');
     await servicio.irAlBackoffice();

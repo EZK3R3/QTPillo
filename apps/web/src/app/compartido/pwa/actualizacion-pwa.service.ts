@@ -82,7 +82,11 @@ export class ActualizacionPwaService {
     if (debeComprobarVersion(this.ultimaComprobacion, this.entorno.ahora())) void this.comprobar();
   }
 
-  /** «Actualizar ahora»: activa la versión descargada y recarga. Si activar falla, recarga igual. */
+  /**
+   * «Actualizar ahora»: activa la versión descargada y recarga. Si activar falla, recarga igual. Si la recarga no
+   * llega a pedirse (sin ventana, o `location.reload` lanza), el botón vuelve a estar disponible en lugar de quedarse
+   * «Actualizando…» para siempre.
+   */
   async aplicar(): Promise<void> {
     if (this._aplicando()) return;
     this._aplicando.set(true);
@@ -90,9 +94,13 @@ export class ActualizacionPwaService {
       await this.sw.activateUpdate();
     } catch {
       /* la recarga carga la versión que el service worker tenga lista */
-    } finally {
-      this.entorno.recargar();
     }
+    try {
+      if (this.entorno.recargar()) return;
+    } catch {
+      /* sin recarga posible: el botón vuelve a estar disponible */
+    }
+    this._aplicando.set(false);
   }
 
   /** «Después»: oculto hasta la siguiente `VERSION_READY`. */

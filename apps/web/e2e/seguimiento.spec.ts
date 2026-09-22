@@ -297,3 +297,27 @@ test.describe('B1 historial y comprobante con sesión inyectada (S5–S7, S11)',
     expect(await violacionesSerias(page)).toEqual([]);
   });
 });
+
+/**
+ * B1 (A-POR-03): el comprobante es una pantalla de sesión, no una superficie pública. Sin sesión no crea ninguna
+ * —ni anónima— y no monta el CAPTCHA: va directo a «No encontramos este reporte». Sin sesión inyectada y con Auth
+ * interceptado, de modo que un alta anónima se vería como `POST /auth/v1/signup` en el registro. Grupo B1: no
+ * consume inicios de sesión, así que corre con `--grep "B1|S10"` y no con las cuentas reales del grupo B2.
+ */
+test.describe('B1 comprobante sin sesión: no_encontrado y ningún alta anónima (A-POR-03)', () => {
+  test.skip(() => !CONFIGURADO_B1, 'Falta apps/web/.env (la clave de la sesión sale de PUBLIC_SUPABASE_URL)');
+
+  test('entrar por URL al comprobante sin sesión no llama a Auth y muestra «No encontramos este reporte»', async ({ page }) => {
+    const registro = await interceptarPortal(page, { perfil: null, filas: historialSintetico() });
+    await page.goto(`/mis-reportes/${REPORTE.aprobado}/comprobante`);
+
+    const comprobante = page.getByTestId('pantalla-comprobante');
+    await expect(comprobante).toHaveAttribute('data-estado-carga', 'no_encontrado');
+    await expect(page.getByTestId('comprobante-no-encontrado')).toContainText('No encontramos este reporte');
+    await expect(page.getByTestId('qr-codigo')).toHaveCount(0);
+    await expect(page.getByTestId('comprobante-expediente')).toHaveCount(0);
+    expect(registro.auth.filter((a) => /\/auth\/v1\/signup$/.test(a)), 'ningún alta anónima').toEqual([]);
+    expect(registro.auth.filter((a) => /\/auth\/v1\/(otp|verify|token)$/.test(a)), 'ninguna otra llamada a Auth').toEqual([]);
+    expect(await violacionesSerias(page)).toEqual([]);
+  });
+});

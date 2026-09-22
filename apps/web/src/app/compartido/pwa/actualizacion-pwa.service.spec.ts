@@ -25,7 +25,7 @@ function configurar(opciones: { habilitado?: boolean; desarrollo?: boolean } = {
   const sw = new SwUpdateDoble();
   sw.isEnabled = opciones.habilitado ?? true;
   let ahora = 1_000_000;
-  const recargar = vi.fn();
+  const recargar = vi.fn(() => true);
   const doc = document;
   const intervalos: (() => void)[] = [];
   const ventana = {
@@ -91,6 +91,25 @@ describe('ActualizacionPwaService', () => {
     await primera;
     expect(sw.activateUpdate).toHaveBeenCalledTimes(1);
     expect(recargar).toHaveBeenCalledTimes(1);
+  });
+
+  it('si la recarga no llega a pedirse, «Actualizar ahora» vuelve a estar disponible', async () => {
+    const { servicio, sw, recargar } = configurar();
+    recargar.mockReturnValueOnce(false);
+    await servicio.aplicar();
+    expect(servicio.aplicando()).toBe(false);
+
+    recargar.mockImplementationOnce(() => {
+      throw new Error('sin permiso para recargar');
+    });
+    await expect(servicio.aplicar()).resolves.toBeUndefined();
+    expect(servicio.aplicando()).toBe(false);
+
+    // Y el tercer intento, con la recarga en marcha, sí deja el botón ocupado.
+    await servicio.aplicar();
+    expect(servicio.aplicando()).toBe(true);
+    expect(sw.activateUpdate).toHaveBeenCalledTimes(3);
+    expect(recargar).toHaveBeenCalledTimes(3);
   });
 
   it('si activateUpdate falla recarga igualmente', async () => {

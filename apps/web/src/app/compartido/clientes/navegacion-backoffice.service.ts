@@ -44,7 +44,9 @@ export class NavegacionBackofficeService {
       await this.router.navigateByUrl(volver);
       return;
     }
+    // Solo se concatena algo con forma de fragmento: cualquier otra cosa (una ruta, una consulta, texto suelto)
+    // se trata como ausente antes de tocar la URL, no después.
     const fragmento = await this.traspaso.preparar();
-    this.asignar(`${urlBackoffice(this.base(), '/entrar', volver)}${fragmento ?? ''}`);
+    this.asignar(`${urlBackoffice(this.base(), '/entrar', volver)}${fragmento?.startsWith('#') ? fragmento : ''}`);
   }
 }

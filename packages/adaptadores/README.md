@@ -42,4 +42,4 @@ python -m uv run --frozen python -m pytest --import-mode=importlib -m "not integ
 ```
 
 Sin red ni base: conexión psycopg falsa con `fetchone`/`fetchall`. `firma`, `sellos`, `jwt` y `configuracion` se prueban
-además por `services/api/tests` (`test_adaptadores.py`, `test_seguridad.py`, `test_configuracion.py`).
+además por `services/api/tests` (`test_adaptadores.py`, `test_seguridad.py`, `test_configuracion_api.py`).

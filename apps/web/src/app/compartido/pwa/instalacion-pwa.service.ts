@@ -2,6 +2,7 @@ import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core'
 import { NavigationEnd, Router } from '@angular/router';
 import { filter } from 'rxjs';
 
+import { tomarInstalacionTemprana, type BeforeInstallPromptEvent } from './captura-instalacion';
 import { ENTORNO_PWA } from './entorno-pwa';
 import {
   CLAVE_DESCARTE_INSTALACION,
@@ -14,18 +15,15 @@ import {
   type PlataformaInstalacion,
 } from './instalacion.logica';
 
-/** `beforeinstallprompt` de Chromium (no está en lib.dom). */
-export interface BeforeInstallPromptEvent extends Event {
-  prompt(): Promise<void>;
-  readonly userChoice: Promise<{ readonly outcome: 'accepted' | 'dismissed'; readonly platform?: string }>;
-}
+export type { BeforeInstallPromptEvent };
 
 export type ResultadoInstalacion = 'aceptada' | 'rechazada' | 'sin_evento';
 
 /**
  * Aviso de instalación propio, diferido y silencioso (DA-44). `iniciar()` corre en un
  * `provideAppInitializer`: guarda `beforeinstallprompt` con `preventDefault()` (el navegador no
- * muestra su mini-infobar), escucha `appinstalled` y marca la primera interacción (segunda
+ * muestra su mini-infobar), recoge el que `src/main.ts` hubiera capturado antes del bootstrap
+ * (`captura-instalacion.ts`), escucha `appinstalled` y marca la primera interacción (segunda
  * navegación o primer `pointerdown`). No envía nada a ningún sitio y solo escribe
  * `localStorage['qtpillo.pwa.instalacion'] = { descartado_en }` al pulsar «Ahora no».
  */
@@ -66,7 +64,7 @@ export class InstalacionPwaService {
     });
   });
 
-  /** Registra los escuchas del navegador y del router. Idempotente. */
+  /** Registra los escuchas del navegador y del router y recoge el evento temprano. Idempotente. */
   iniciar(): void {
     const ventana = this.entorno.ventana;
     if (this.iniciado || !ventana) return;
@@ -88,6 +86,9 @@ export class InstalacionPwaService {
       if (navegaciones >= 2) this.marcarInteraccion();
     });
 
+    // Ya con el escucha propio puesto (sin hueco entre uno y otro): lo que llegó antes del bootstrap.
+    this.capturarEvento(tomarInstalacionTemprana());
+
     this.destroyRef.onDestroy(() => {
       ventana.removeEventListener('beforeinstallprompt', alPrompt);
       ventana.removeEventListener('appinstalled', alInstalar);
@@ -96,11 +97,11 @@ export class InstalacionPwaService {
     });
   }
 
-  /** Guarda el evento para usarlo cuando la persona pulse «Instalar». */
-  capturarEvento(e: BeforeInstallPromptEvent): void {
+  /** Guarda el evento para usarlo cuando la persona pulse «Instalar»; `null` (nada capturado) no hace nada. */
+  capturarEvento(e: BeforeInstallPromptEvent | null): void {
+    if (!e) return;
     e.preventDefault();
-    if (this._instalada()) return;
-    this.evento.set(e);
+    if (!this._instalada()) this.evento.set(e);
   }
 
   marcarInteraccion(): void {

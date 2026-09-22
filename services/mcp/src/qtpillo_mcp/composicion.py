@@ -5,6 +5,8 @@
   autenticación, `CORSMiddleware` con la lista cerrada `QTPILLO_MCP_ORIGENES_PERMITIDOS` (nunca `*`) por fuera y
   `SinApiKey`, que responde 401 `api_key_invalida` (y audita) cuando el Bearer no autentica.
 - stdio: el cliente se autentica una vez al arrancar (`autenticar_cliente_stdio`) y se fija para todo el proceso.
+- Origen de red: `red_de_scope` toma del scope ASGI la IP del par TCP y el user agent recortado para la fila de
+  auditoria del 401; el resto de las llamadas lo toma `contexto_red` del middleware. Ninguna otra cabecera se registra.
 
 Sin clave de servicio de Supabase: la única credencial de base es `SUPABASE_API_DB_URL` (rol `qtpillo_api`), una conexión por llamada
 con `connect_timeout=5` y `statement_timeout=15000`.
@@ -48,6 +50,7 @@ from qtpillo_mcp.configuracion import ConfiguracionMcp
 from qtpillo_mcp.herramientas import registrar_herramientas
 from qtpillo_mcp.herramientas.comun import Adaptadores, Dependencias
 from qtpillo_mcp.middleware import AuditoriaPorLlamada, LimitePorCliente, ScopesPorHerramienta
+from qtpillo_mcp.middleware.auditoria import LONGITUD_USER_AGENT, AuditorConRed, ContextoRed
 
 NOMBRE = "qtpillo"
 INSTRUCCIONES = (
@@ -120,6 +123,14 @@ def crear_servidor(
     return servidor
 
 
+def red_de_scope(scope: Scope) -> ContextoRed:
+    """Origen de red del scope ASGI: IP del par TCP y user agent recortado; ninguna otra cabecera se registra."""
+    par = scope.get("client")
+    ip = par[0] if isinstance(par, (tuple, list)) and par else None
+    user_agent = Headers(scope=scope).get("user-agent")
+    return ContextoRed(ip=ip or None, user_agent=user_agent[:LONGITUD_USER_AGENT] if user_agent else None)
+
+
 class SinApiKey:
     """ASGI: en `{path}` una petición sin cliente autenticado recibe 401 `api_key_invalida` y deja su fila de auditoría.
 
@@ -144,7 +155,8 @@ class SinApiKey:
         registro = RegistroAuditoria(
             accion=ACCION_AUTENTICACION, actor_tipo="integracion", resultado="api_key_invalida", detalle={"transporte": "http"}
         )
-        await anyio.to_thread.run_sync(lambda: auditar_sin_fallar(self.auditor, registro))
+        auditor = AuditorConRed(self.auditor, red_de_scope(scope))
+        await anyio.to_thread.run_sync(lambda: auditar_sin_fallar(auditor, registro))
         _log.info("llamada rechazada resultado=api_key_invalida transporte=http")
         cuerpo = json.dumps({"error": "invalid_token", "error_description": "api_key_invalida", "code": "api_key_invalida"})
         await send(
@@ -266,4 +278,5 @@ __all__ = [
     "crear_servidor_desde_entorno",
     "middleware_http",
     "proteger_logs_fastmcp",
+    "red_de_scope",
 ]

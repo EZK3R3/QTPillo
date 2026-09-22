@@ -1,5 +1,5 @@
 import type { ToolIntegracion, TransporteIntegracion } from '../../../compartido/clientes/integracion-cliente';
-import { TOOLS_QUE_ESCRIBEN } from '../../../compartido/clientes/integracion-cliente';
+import { TOOLS_QUE_ESCRIBEN, codigoAcotado } from '../../../compartido/clientes/integracion-cliente';
 
 /**
  * Lógica pura de la consola de integración: catálogo de códigos, descripción de las seis herramientas,
@@ -66,10 +66,16 @@ const MENSAJES: Readonly<Record<string, string>> = {
   error_sin_codigo: 'El servidor marcó un error sin decir cuál.',
 };
 
-/** Texto en es-CO del desenlace; los códigos que no conocemos se muestran tal cual, sin inventar causas. */
+/**
+ * Texto en es-CO del desenlace. Un código que no conocemos se muestra tal cual **acotado** (`codigoAcotado`):
+ * sin inventar causas, pero sin dejar que un servidor escriba una frase suya dentro de un panel del backoffice.
+ */
 export function mensajeCodigo(codigo: string | null): string {
   if (codigo === null) return 'La llamada terminó bien.';
-  return MENSAJES[codigo] ?? `El servidor devolvió el código ${codigo}.`;
+  const conocido = MENSAJES[codigo];
+  if (conocido) return conocido;
+  const breve = codigoAcotado(codigo, '');
+  return breve ? `El servidor devolvió el código ${breve}.` : 'El servidor devolvió un código que no reconocemos.';
 }
 
 // --------------------------------------------------------------------------- herramientas

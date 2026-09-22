@@ -29,12 +29,17 @@
 --      custodia y auditoría con el cliente; CHECK de la tabla, 23514). Nadie la ejecuta
 --      directamente: la llaman, como owner, las puertas por canal.
 --   2. Idempotencia del canal MCP: una integración reintenta por red. Si la última
---      decisión del reporte es de la misma persona, por la misma via y el mismo cliente,
---      con la misma accion, motivo, codigo_confirmado y categoria_motivo (y, si la
---      solicitud cita score_id, el mismo score), la función devuelve esa decisión con
---      repetida = true, sin insertar fila, evento de custodia, auditoría ni firma. Todo lo
---      demás sobre un reporte ya decidido sigue siendo decision_estado_invalido. La via
---      'api' no repite: conserva exactamente su comportamiento.
+--      decisión del reporte es de la misma persona, por la misma via y el mismo cliente, y
+--      la solicitud normalizada ENTERA coincide con lo que esa decisión dejó escrito
+--      —accion, motivo, codigo_confirmado, literal_confirmado, categoria_motivo,
+--      clasificacion_ia_id, reporte_duplicado_de y el score, que sin score_id es el vigente
+--      del reporte—, la función devuelve esa decisión con repetida = true, sin insertar
+--      fila, evento de custodia, auditoría ni firma. Basta que un campo difiera para que no
+--      sea un reintento sino otra decisión sobre un reporte ya decidido, que sigue el
+--      camino normal y recibe de decisiones_aplicar P0001 decision_estado_invalido: así el
+--      expediente del integrador no puede quedarse con un literal, una propuesta o un
+--      duplicado que el expediente de QTPillo no tiene. La via 'api' no repite: conserva
+--      exactamente su comportamiento.
 --   3. registrar_decision_api(uuid, jsonb) conserva firma, las 6 columnas, ACL y
 --      comportamiento: es la puerta del canal api sobre el cuerpo común.
 --   4. registrar_decision_mcp(uuid, jsonb, uuid) es la puerta del canal mcp: 7 columnas
@@ -167,8 +172,11 @@ begin
 
   -- 5) Repeticion por el canal de integracion: la ultima decision del reporte es la misma
   --    decision de la misma persona por el mismo cliente. Se devuelve tal cual, sin fila,
-  --    evento, auditoria ni firma nuevos. Se compara como texto para no introducir
-  --    errores de conversion distintos de los del INSERT.
+  --    evento, auditoria ni firma nuevos. La comparacion abarca TODO lo que el INSERT del
+  --    paso 7 escribiria, campo por campo y normalizado igual que alli (el score ausente es
+  --    el vigente del reporte): una solicitud que difiera en cualquier campo no es un
+  --    reintento y sigue el camino normal, donde decisiones_aplicar la rechaza por el estado
+  --    del reporte. Comparar de menos dejaria expedientes divergentes entre los dos lados.
   if p_via = 'mcp' then
     select d.* into v_previa
       from public.decisiones d
@@ -182,9 +190,14 @@ begin
        and v_previa.accion::text = p_solicitud ->> 'accion'
        and v_previa.motivo is not distinct from p_solicitud ->> 'motivo'
        and v_previa.codigo_confirmado is not distinct from p_solicitud ->> 'codigo_confirmado'
+       and v_previa.literal_confirmado is not distinct from p_solicitud ->> 'literal_confirmado'
        and v_previa.categoria_motivo::text is not distinct from p_solicitud ->> 'categoria_motivo'
-       and (p_solicitud ->> 'score_id' is null
-            or v_previa.score_id::text = lower(p_solicitud ->> 'score_id')) then
+       and v_previa.clasificacion_ia_id
+             is not distinct from (p_solicitud ->> 'clasificacion_ia_id')::uuid
+       and v_previa.reporte_duplicado_de
+             is not distinct from (p_solicitud ->> 'reporte_duplicado_de')::uuid
+       and v_previa.score_id is not distinct from coalesce((p_solicitud ->> 'score_id')::uuid,
+                                                           v_reporte.score_vigente_id) then
       select r.estado into estado_reporte from public.reportes r where r.id = v_reporte.id;
       select ce.id, ce.secuencia, ce.hash into evento_id, secuencia, hash
         from public.custodia_eventos ce

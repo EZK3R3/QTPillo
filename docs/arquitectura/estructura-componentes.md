@@ -133,7 +133,7 @@ packages/dominio/          librería qtpillo_dominio; README con casos de uso, p
       verificacion.py     verificar_expediente
       integracion.py      autenticar_cliente · verificar_integridad_integracion · consultar_expediente · listar_reportes
                           · estadisticas · decidir_integracion · enmascarar_placa · CATALOGO (codes del espejo REST y del MCP)
-  tests/                  dobles de todos los puertos (dobles_dominio.py), reloj fijo; test_fronteras.py por AST
+  tests/                  dobles de todos los puertos (dobles_dominio.py), reloj fijo; test_fronteras_dominio.py por AST
 
 packages/adaptadores/      librería qtpillo_adaptadores compartida por services/api y services/mcp (DA-48); README con fronteras
   src/qtpillo_adaptadores/
@@ -147,7 +147,7 @@ packages/adaptadores/      librería qtpillo_adaptadores compartida por services
   tests/                  conexión psycopg falsa; fronteras de import por AST
 
 packages/contracts/
-  schemas/                50 JSON Schema (draft 2020-12), incluidos contexto_reporte.v1 y los cuatro de integración
+  schemas/                52 JSON Schema (draft 2020-12), incluidos contexto_reporte.v1, los cinco de salida de integración, escenario_integracion.v1 e integracion_demo.v1
   openapi/                qtpillo-api.yaml exportado por scripts/exportar_openapi.py y qtpillo-integracion.yaml (--integracion:
                           /v1/integracion/* y /v1/salud, contrato de SSDD y Dei y fuente del mock Prism), ambos comparados en
                           pnpm verify; README
@@ -159,8 +159,8 @@ packages/contracts/
   scripts/                generar_py.py (--write | --check) · exportar_openapi.py (--write | --check) · generar_ts.mjs
 
 supabase/
-  migrations/             85 archivos de migración actuales (84 numerados, lotes 01–78, y 1 legacy; incluye forwards CA7 y posteriores; historia protegida)
-  tests/                  60 archivos pgTAP actuales (incluye CA7 recaptura shadow, corpus CNT y canal de decisiones MCP)
+  migrations/             86 archivos de migración actuales (85 numerados, lotes 01–79, y 1 legacy; incluye forwards CA7 y posteriores; historia protegida)
+  tests/                  61 archivos pgTAP actuales (incluye CA7 recaptura shadow, corpus CNT, canal de decisiones MCP y modo demo de integración)
   seed.sql                demostración local existente
 
 scripts/
@@ -183,7 +183,7 @@ Los directorios Python incluyen `__init__.py`. Puntos de entrada: `services/api`
 | Web (`apps/web`) | Tipos generados de `packages/contracts`, tablas y RPC autorizados por RLS con la sesión del usuario, `services/api` con el adaptador `api` (originales con recibo, ingesta, URL de evidencia, decisiones firmadas) | Captura, seguimiento, backoffice y verificación; reportes write-first y decisiones humanas | Solo clave anon; sin `service_role`, conexiones SQL ni `http://`; el ciudadano nunca recibe score ([web.md](web.md)) |
 | API (`services/api`) | JWT verificado con el JWKS del proyecto, api key `qtp_`, JWT del validador en `Qtpillo-Validador` para decidir por integración, contratos generados, puertos del dominio, `qtpillo_adaptadores` | Once operaciones `/v1` (cinco bajo `/v1/integracion/*`), `qtpillo-api.yaml` y `qtpillo-integracion.yaml` exportados, errores `problema.v1` | Sin lógica de negocio propia; `service_role` solo en `FirmadorUrlsStorage`; nunca abre originales; sin INSERT directo en `decisiones`; sin `UPDATE reportes`; nunca conecta a la base con el token del usuario ([decisiones.md](decisiones.md) DA-25, DA-34, DA-36, DA-41, DA-50) |
 | MCP (`services/mcp`) | api key `qtp_` (Bearer en HTTP, `QTPILLO_MCP_API_KEY` en stdio), `validador_jwt` para decidir, contratos, casos de uso del dominio y `qtpillo_adaptadores` | Seis tools con `outputSchema` literal de `packages/contracts`, errores como code del catálogo, una fila de `auditoria_log` por llamada | No duplicar casos de uso ni SQL; nunca importar `services/api` ni mencionar `service_role` (`verificar_base.py`); nunca registrar la api key ni el JWT (DA-43, DA-48, DA-50, DA-51) |
-| Dominio (`packages/dominio`) | `qtpillo_contratos` y puertos (`Protocol`) | Once casos de uso, el catálogo cerrado de integración y `ErrorDominio` | Solo `pydantic` y `qtpillo_contratos`; sin transporte, SQL ni criptografía (`tests/test_fronteras.py` y `scripts/verificar_base.py`) |
+| Dominio (`packages/dominio`) | `qtpillo_contratos` y puertos (`Protocol`) | Once casos de uso, el catálogo cerrado de integración y `ErrorDominio` | Solo `pydantic` y `qtpillo_contratos`; sin transporte, SQL ni criptografía (`tests/test_fronteras_dominio.py` y `scripts/verificar_base.py`) |
 | Adaptadores (`packages/adaptadores`) | Puertos del dominio, contratos, PostgreSQL como `qtpillo_api`, JWKS del proyecto, clave Ed25519, calendarios OTS | Implementaciones de los puertos compartidas por API y MCP | Sin imports de `qtpillo_api`, `qtpillo_mcp`, `qtpillo_worker` ni `qtpillo_simulador` (`verificar_base.py` y sus pruebas por AST); sin `service_role`; claims del validador solo en la transacción de la función de decisión (DA-48) |
 | Contratos generados (`packages/contracts/generated/py`) | JSON Schema de `schemas/` | Modelos Pydantic que validan el dato crudo contra su esquema | Generado, no se edita; sin imports de servicios (`verificar_base.py`) |
 | PixelGuard | Imágenes, contexto y perfil fijado | `resultado_antifraude.v1` | Sin red ni persistencia; score no decide el expediente |
@@ -207,9 +207,9 @@ NeuralMask queda ubicado como capacidad de redacción coordinada por el worker, 
 
 | Componente | Pruebas | Comando | Gate que lo cubre |
 |---|---|---|---|
-| `packages/dominio` | 253 unitarias con dobles de todos los puertos y reloj fijo; `test_fronteras.py` por AST | `python -m uv run --frozen python -m pytest --import-mode=importlib -m "not integracion" packages/dominio/tests -q` | `pnpm verify`; fronteras también en `scripts/verificar_base.py` |
+| `packages/dominio` | 253 unitarias con dobles de todos los puertos y reloj fijo; `test_fronteras_dominio.py` por AST | `python -m uv run --frozen python -m pytest --import-mode=importlib -m "not integracion" packages/dominio/tests -q` | `pnpm verify`; fronteras también en `scripts/verificar_base.py` |
 | `packages/adaptadores` | 45 unitarias sobre una conexión psycopg falsa (SQL emitido, claims en la transacción de decisión, `resultado_para_base`) y fronteras de import por AST | `python -m uv run --frozen python -m pytest --import-mode=importlib -m "not integracion" packages/adaptadores/tests -q` | `pnpm verify`; fronteras también en `scripts/verificar_base.py` |
-| `services/api` | 273 unitarias (`TestClient`, JWKS estático, `MockTransport`, conexión falsa; `test_integracion.py` para el espejo REST) + 5 de integración en `test_integracion_remota.py` (marcador `integracion`) | unitarias: `python -m uv run --frozen python -m pytest --import-mode=importlib -m "not integracion" services/api/tests -q`; integración: `QTPILLO_API_TEST_INTEGRACION=1` con la API en `QTPILLO_API_URL` y credenciales e2e | `pnpm verify`; `exportar_openapi.py --check` y `--integracion --check`; `npx @redocly/cli lint packages/contracts/openapi/qtpillo-api.yaml packages/contracts/openapi/qtpillo-integracion.yaml` |
+| `services/api` | 273 unitarias (`TestClient`, JWKS estático, `MockTransport`, conexión falsa; `test_integracion_api.py` para el espejo REST) + 5 de integración en `test_integracion_remota.py` (marcador `integracion`) | unitarias: `python -m uv run --frozen python -m pytest --import-mode=importlib -m "not integracion" services/api/tests -q`; integración: `QTPILLO_API_TEST_INTEGRACION=1` con la API en `QTPILLO_API_URL` y credenciales e2e | `pnpm verify`; `exportar_openapi.py --check` y `--integracion --check`; `npx @redocly/cli lint packages/contracts/openapi/qtpillo-api.yaml packages/contracts/openapi/qtpillo-integracion.yaml` |
 | `services/sim-externo` | 107 sin red: diez escenarios × MCP y REST con la fila de auditoría de cada llamada, catálogo de errores, idempotencia, ráfaga, semilla, CLI (0/1/2), informe y receptor sin secretos, configuración, clientes y fronteras por AST | `python -m uv run --frozen python -m pytest --import-mode=importlib -m "not integracion" services/sim-externo/tests -q` | `pnpm verify`; fronteras y `service_role` en `scripts/verificar_base.py` |
 | `services/simulador` | 102 unitarias (conexión falsa, `MockTransport`, perfil del seed) + 3 de integración en `test_integracion_arnes.py` (marcador `integracion`) | unitarias: `python -m uv run --frozen python -m pytest --import-mode=importlib -m "not integracion" services/simulador/tests -q`; integración: `QTPILLO_TEST_PG_URL` contra el arnés (`README` del simulador) | `pnpm verify` |
 | `packages/contracts/generated/py` | `test_modelos_py.py` (validación por esquema, sin valores en los errores); `test_generar_py.py` (regeneración sin deriva, fuera de `pnpm verify`) | `python -m uv run --frozen python packages/contracts/scripts/generar_py.py --check`; `python -m uv run pytest packages/contracts -q` | `pnpm verify` (`generar_py.py --check`, `test_modelos_py.py`) |

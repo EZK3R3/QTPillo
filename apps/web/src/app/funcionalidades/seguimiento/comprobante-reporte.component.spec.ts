@@ -23,8 +23,8 @@ const FILA: FilaMisReportes = {
   decision_creado_en: '2026-09-16T09:30:00Z',
 };
 
-function montar(respuesta: FilaMisReportes | null | Error) {
-  const uid = signal<string | null>('u-1');
+function montar(respuesta: FilaMisReportes | null | Error, sinSesion = false) {
+  const uid = signal<string | null>(sinSesion ? null : 'u-1');
   const sesion = {
     listo: vi.fn(async () => undefined),
     tieneSesion: computed(() => uid() !== null),
@@ -93,6 +93,14 @@ describe('ComprobanteReporteComponent', () => {
     await esperarCarga(fixture, 'no_encontrado');
     expect(porTestid('comprobante-no-encontrado')?.textContent).toContain('No encontramos este reporte');
     expect(porTestid('btn-imprimir-comprobante')).toBeNull();
+  });
+
+  it('sin sesión no crea ninguna: va directo a «No encontramos este reporte» sin leer nada', async () => {
+    const { fixture, porTestid, reportes, sesion } = montar(FILA, true);
+    await esperarCarga(fixture, 'no_encontrado');
+    expect(porTestid('comprobante-no-encontrado')?.textContent).toContain('No encontramos este reporte');
+    expect(sesion.asegurarSesion).not.toHaveBeenCalled();
+    expect(reportes.fila).not.toHaveBeenCalled();
   });
 
   it('un error de lectura muestra su código', async () => {

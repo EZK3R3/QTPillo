@@ -305,7 +305,22 @@ export async function violacionesClaroYOscuro(page: Page): Promise<string[]> {
   return [...claro, ...oscuro];
 }
 
-/** Vocabulario del motor que el DOM ciudadano nunca muestra (S6, R2). */
+/**
+ * Vocabulario del motor que el DOM ciudadano nunca muestra (S6, R2).
+ *
+ * «motivo» y «validador» quedan fuera a propósito, y su ausencia no abre un hueco:
+ * - `v_mis_reportes` es la única superficie del ciudadano sobre su expediente y es una lista
+ *   blanca de diez columnas sin score, sin score card, sin `runt_snapshot`, sin payload de
+ *   custodia y sin el motivo de la decisión. El cliente del portal no tiene de dónde sacarlos,
+ *   así que quien lo impide es la vista más la RLS, no una expresión regular sobre el DOM.
+ * - «motivo» choca con el portal legítimo: el semáforo de la cola offline y el resultado de
+ *   pico y placa emiten `data-motivo` (valores `consentimiento`, `red`, `sesion`, `limite`,
+ *   `validacion`), el resumen de cada captura encolada termina en «· {motivo}» y
+ *   `transparencia.component.ts` explica que quien decide «registra el motivo». Serían falsos
+ *   positivos sobre texto explicativo, no fugas.
+ * - «validador» choca con la misma familia de palabras: el portal nombra el papel humano
+ *   («equipo de validación», «rol de validación») justo donde L18 pide explicarlo.
+ */
 export const VOCABULARIO_MOTOR = /\b(score|puntaje|umbral(es)?|confianza|señal(es)?|senal(es)?)\b/iu;
 
 /** Texto y atributos de todo el DOM (incluidos `aria-label`, `title` y `data-*`), para buscar vocabulario del motor. */

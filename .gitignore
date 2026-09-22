@@ -110,6 +110,9 @@ Thumbs.db
 !.vscode/extensions.json
 coverage/
 htmlcov/
+# Base SQLite de coverage.py: rutas absolutas de la maquina que la genero
+.coverage
+.coverage.*
 
 # Temporales de trabajo de agentes (p. ej. docs/sdd/**/.tmp/)
 **/.tmp/

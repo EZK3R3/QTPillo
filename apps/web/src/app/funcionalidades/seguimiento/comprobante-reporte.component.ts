@@ -1,10 +1,8 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideChevronLeft, lucideEyeOff, lucideFingerprint, lucidePrinter, lucideShieldCheck } from '@ng-icons/lucide';
 
-import { CaptchaComponent, pedidorCaptcha } from '../../compartido/captcha/captcha.component';
-import { traducirErrorCaptcha } from '../../compartido/captcha/captcha.logica';
 import { SesionService } from '../../compartido/clientes/sesion.service';
 import { AvisoComponent } from '../../compartido/ui/aviso.component';
 import { EsqueletoComponent } from '../../compartido/ui/esqueleto.component';
@@ -27,8 +25,9 @@ export function ultimaActualizacion(fila: Pick<FilaMisReportes, 'decision_creado
  * Comprobante ciudadano (`/mis-reportes/:id/comprobante`, `data.layout = 'documento'`, DA-47, S7): hoja imprimible con
  * las franjas de marca QUIPUX, el número de expediente legible, estado, fechas del servidor, el código confirmado si se
  * aprobó y un QR a `/verificar/:expediente`. Sale de `v_mis_reportes` (la RLS solo deja ver lo propio): nunca score,
- * señales, motivo, validador ni datos personales. Sin expediente → aviso sin QR; ajeno o inexistente → «No encontramos
- * este reporte». «Imprimir o guardar PDF» usa el diálogo del navegador; `@media print` oculta las acciones.
+ * señales, motivo, validador ni datos personales. Sin expediente → aviso sin QR; ajeno, inexistente o abierto sin
+ * sesión → «No encontramos este reporte» (aquí no se crea ninguna sesión: quien llega sin una nunca podrá ver el
+ * reporte de otra). «Imprimir o guardar PDF» usa el diálogo del navegador; `@media print` oculta las acciones.
  */
 @Component({
   selector: 'qx-comprobante-reporte',
@@ -37,7 +36,6 @@ export function ultimaActualizacion(fila: Pick<FilaMisReportes, 'decision_creado
     RouterLink,
     NgIcon,
     AvisoComponent,
-    CaptchaComponent,
     DocumentoVerificacionComponent,
     EsqueletoComponent,
     EstadoVacioComponent,
@@ -58,7 +56,6 @@ export function ultimaActualizacion(fila: Pick<FilaMisReportes, 'decision_creado
             </button>
           }
         </nav>
-        <qx-captcha class="no-imprimir" />
 
         @switch (carga()) {
           @case ('cargando') {
@@ -203,8 +200,6 @@ export class ComprobanteReporteComponent {
 
   private readonly sesion = inject(SesionService);
   private readonly reportes = inject(ReportesService);
-  private readonly captcha = viewChild(CaptchaComponent);
-  private readonly pedirToken = pedidorCaptcha(() => this.captcha());
 
   protected readonly carga = signal<Carga>('cargando');
   protected readonly fila = signal<FilaMisReportes | null>(null);
@@ -244,15 +239,20 @@ export class ComprobanteReporteComponent {
     this.carga.set('cargando');
     try {
       await this.sesion.listo();
-      const token = await this.pedirToken('anonimo', { tieneSesion: this.sesion.tieneSesion() });
-      await this.sesion.asegurarSesion(token);
+      if (n !== this.solicitud) return;
+      // Sin sesión no hay nada que enseñar (la RLS filtra por `auth.uid()`): se dice y punto. Crear aquí una
+      // cuenta anónima daría una identidad nueva a quien nunca podrá ver este reporte.
+      if (!this.sesion.tieneSesion()) {
+        this.carga.set('no_encontrado');
+        return;
+      }
       const fila = await this.reportes.fila(id);
       if (n !== this.solicitud) return;
       this.fila.set(fila);
       this.carga.set(fila ? 'listo' : 'no_encontrado');
     } catch (e) {
       if (n !== this.solicitud) return;
-      this.codigo.set(e instanceof ErrorLectura ? e.codigo : (traducirErrorCaptcha(e)?.codigo ?? 'LEC-RED'));
+      this.codigo.set(e instanceof ErrorLectura ? e.codigo : 'LEC-RED');
       this.carga.set('error');
     }
   }

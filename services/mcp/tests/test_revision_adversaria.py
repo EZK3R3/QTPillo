@@ -363,10 +363,13 @@ def test_limite_no_cuenta_listados_ni_recursos_en_una_sesion(adaptadores, servic
 
     primera, segunda = a.ejecutar(sesion())
     assert (primera.is_error, segunda.is_error, a.texto(segunda)) == (False, True, "limite_llamadas")
-    assert [(r.accion, r.resultado) for r in servicio.auditorias] == [
+    filas = [(r.accion, r.resultado) for r in servicio.auditorias]
+    # La ráfaga solo la consumen las tools; leer la guía no la gasta, pero sí deja su propia fila (A-07).
+    assert [f for f in filas if f[0] != "mcp.recurso"] == [
         ("mcp.estadisticas", "ok"),
         ("mcp.estadisticas", "limite_llamadas"),
     ]
+    assert filas.count(("mcp.recurso", "ok")) == 5
 
 
 def test_limite_no_cuenta_tools_list_por_http(servicio) -> None:
@@ -552,8 +555,12 @@ def test_la_linea_de_log_dice_quien_dejo_la_fila(crear, servicio, caplog) -> Non
     a.ejecutar(a.llamar(crear(a.cliente_con("otro:scope")), "estadisticas", {}))
     a.ejecutar(a.llamar(crear(a.cliente_con("estadisticas:leer")), "borrar_todo", {}))
     lineas = [r.getMessage() for r in caplog.records if r.name == "qtpillo_mcp.llamadas"]
-    assert [linea.rsplit("auditada_por=", 1)[1] for linea in lineas] == ["dominio", "middleware", "ninguna"]
-    assert [(r.accion, r.resultado) for r in servicio.auditorias] == [("mcp.estadisticas", "ok"), ("mcp.estadisticas", "scope_insuficiente")]
+    assert [linea.rsplit("auditada_por=", 1)[1] for linea in lineas] == ["dominio", "middleware", "middleware"]
+    assert [(r.accion, r.resultado) for r in servicio.auditorias] == [
+        ("mcp.estadisticas", "ok"),
+        ("mcp.estadisticas", "scope_insuficiente"),
+        ("mcp.desconocida", "contrato_invalido"),
+    ]
 
 
 def test_sse_starlette_no_registra_respuestas_en_debug(crear) -> None:

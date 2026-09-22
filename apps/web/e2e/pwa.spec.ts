@@ -137,6 +137,72 @@ test.describe('Chromium: aviso diferido con beforeinstallprompt (S2)', () => {
     expect(await prompts(page)).toBe(1);
   });
 
+  test('el evento que llega durante el arranque lo captura main.ts y el traspaso lo entrega al servicio (DA-44)', async ({ page }) => {
+    // El caso que `capturar-instalacion.ts` existe para cubrir: Chromium emite `beforeinstallprompt` mientras la
+    // app arranca, antes de que Angular exista. Un `dispatchEvent` literal en `document-start` no serviría —el
+    // bundle todavía no se ha ejecutado y no hay escucha de nadie, ni con la corrección ni sin ella—, así que el
+    // guion se INSTALA en `document-start` y engancha `window.addEventListener` para emitir el evento en cuanto
+    // el bundle registra el PRIMER escucha de este tipo.
+    //
+    // Discrimina la corrección por el número de registros: con `capturarInstalacionTemprana(globalThis.window)`
+    // como primera instrucción de `main.ts` hay DOS (el temprano, que recibe este evento, y el de
+    // `InstalacionPwaService.iniciar()`, que llega después con el `provideAppInitializer`). Sin ella habría UNO
+    // solo, el del servicio, y el evento real de Chromium —que llega antes de que el initializer corra— se
+    // perdería con la mini-infobar del navegador.
+    await page.addInitScript(() => {
+      const w = window as unknown as { __qxPrompts: number; __qxPrevenido: boolean | null; __qxRegistros: number; __qxRegistrosAlEmitir: number };
+      w.__qxPrompts = 0;
+      w.__qxPrevenido = null;
+      w.__qxRegistros = 0;
+      w.__qxRegistrosAlEmitir = -1;
+      const original = window.addEventListener.bind(window);
+      window.addEventListener = function (tipo: string, escucha: never, opciones?: never) {
+        original(tipo, escucha, opciones);
+        if (tipo !== 'beforeinstallprompt') return;
+        w.__qxRegistros += 1;
+        if (w.__qxRegistros > 1) return;
+        const e = new Event('beforeinstallprompt', { cancelable: true }) as Event & {
+          prompt: () => Promise<void>;
+          userChoice: Promise<{ outcome: string; platform: string }>;
+        };
+        e.prompt = () => {
+          w.__qxPrompts += 1;
+          return Promise.resolve();
+        };
+        e.userChoice = Promise.resolve({ outcome: 'dismissed', platform: 'web' });
+        window.dispatchEvent(e);
+        w.__qxPrevenido = e.defaultPrevented;
+        w.__qxRegistrosAlEmitir = w.__qxRegistros;
+      } as typeof window.addEventListener;
+    });
+
+    const hosts = vigilarHosts(page);
+    await abrirPortada(page);
+
+    const arranque = await page.evaluate(() => {
+      const w = window as unknown as { __qxPrevenido: boolean | null; __qxRegistros: number; __qxRegistrosAlEmitir: number };
+      return { prevenido: w.__qxPrevenido, registros: w.__qxRegistros, alEmitir: w.__qxRegistrosAlEmitir };
+    });
+    expect(arranque.alEmitir, 'el evento se emitió sobre el primer escucha registrado').toBe(1);
+    expect(arranque.prevenido, 'ese primer escucha llamó preventDefault()').toBe(true);
+    expect(arranque.registros, 'dos escuchas: la captura temprana de main.ts y el de InstalacionPwaService').toBe(2);
+
+    // El evento llegó antes de que hubiera pantalla: el banner sigue esperando la primera interacción.
+    await sinAvisos(page);
+
+    await interactuar(page);
+    const aviso = page.getByTestId('aviso-instalacion');
+    await expect(aviso).toBeVisible();
+    await expect(aviso).toHaveAttribute('data-plataforma', 'chromium');
+
+    // El banner solo puede existir si `tomarInstalacionTemprana()` entregó el evento al servicio, y «Instalar»
+    // promptea ese mismo evento: sin el traspaso no habría nada que promptear.
+    await page.getByTestId('btn-instalar').click();
+    await expect(aviso).toHaveCount(0);
+    expect(await prompts(page)).toBe(1);
+    expect(hostsNuevos(hosts)).toEqual([]);
+  });
+
   test('sin beforeinstallprompt (navegador sin soporte) no aparece nada aunque haya interacción (S5)', async ({ page }) => {
     await abrirPortada(page);
     await interactuar(page);

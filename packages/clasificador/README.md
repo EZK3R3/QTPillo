@@ -6,7 +6,7 @@ La especificación vigente es [NeuroCNT](../../docs/arquitectura/neurocnt.md). E
 
 ## Fronteras
 
-El núcleo representa, construye y valida los diez contratos `neurocnt_*.v1` a partir de los JSON Schema publicados en `packages/contracts/schemas` (nunca copiados ni editados). No hay SQL, conexiones, descarga de imágenes, red ni clientes concretos de proveedores: el worker inyecta los tres puertos. La imagen y los fragmentos son datos no confiables, nunca instrucciones. La frontera se verifica con AST en `tests/test_fronteras.py`.
+El núcleo representa, construye y valida los diez contratos `neurocnt_*.v1` a partir de los JSON Schema publicados en `packages/contracts/schemas` (nunca copiados ni editados). No hay SQL, conexiones, descarga de imágenes, red ni clientes concretos de proveedores: el worker inyecta los tres puertos. La imagen y los fragmentos son datos no confiables, nunca instrucciones. La frontera se verifica con AST en `tests/test_fronteras_clasificador.py`.
 
 | Fase | Entrada | Salida |
 |---|---|---|

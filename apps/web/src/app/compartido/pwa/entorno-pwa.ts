@@ -12,7 +12,8 @@ export interface EntornoPwa {
   readonly matchMedia: ((consulta: string) => { readonly matches: boolean }) | undefined;
   readonly almacen: Pick<Storage, 'getItem' | 'setItem'> | null;
   readonly ahora: () => number;
-  readonly recargar: () => void;
+  /** Pide recargar el documento; `false` si no hay ventana que recargar (nada que hacer, el botón sigue disponible). */
+  readonly recargar: () => boolean;
 }
 
 function almacenSeguro(ventana: Window | null): Pick<Storage, 'getItem' | 'setItem'> | null {
@@ -36,7 +37,11 @@ export const ENTORNO_PWA = new InjectionToken<EntornoPwa>('ENTORNO_PWA', {
       matchMedia: ventana?.matchMedia ? (q: string) => ventana.matchMedia(q) : undefined,
       almacen: almacenSeguro(ventana),
       ahora: () => Date.now(),
-      recargar: () => ventana?.location.reload(),
+      recargar: () => {
+        if (!ventana) return false;
+        ventana.location.reload();
+        return true;
+      },
     };
   },
 });

@@ -17,8 +17,12 @@ const AHORA = Date.UTC(2026, 8, 22, 15, 0, 0);
 const AHORA_S = AHORA / 1000;
 const CLAVE = 'sb-abcdefgh-auth-token';
 
+const b64url = (valor: string) => btoa(valor).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+/** Access token sintético con `iat` y `exp`: la antigüedad del traspaso se mide con ellos (DA-39). */
+const ACCESO = `${b64url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }))}.${b64url(JSON.stringify({ sub: 'u-1', iat: AHORA_S - 600, exp: AHORA_S + 3000 }))}.firma-sintetica`;
+
 function fragmento(extra: Record<string, string | number> = {}): string {
-  const p = { access_token: 'a.b.c', refresh_token: 'r-portal', expires_in: 3000, expires_at: AHORA_S + 3000, token_type: 'bearer', type: 'traspaso', ...extra };
+  const p = { access_token: ACCESO, refresh_token: 'r-portal', expires_in: 3000, expires_at: AHORA_S + 3000, token_type: 'bearer', type: 'traspaso', ...extra };
   return `#${new URLSearchParams(Object.entries(p).map(([k, v]) => [k, String(v)])).toString()}`;
 }
 
@@ -39,7 +43,7 @@ function montar(m: Montaje = {}) {
     reemplazar: vi.fn((url: string) => orden.push(`reemplazar ${url}`)),
   };
   const almacen = { removeItem: vi.fn((k: string) => orden.push(`removeItem ${k}`)) };
-  const sesionPortal = m.sesion === undefined ? { access_token: 'a.b.c', refresh_token: 'r-portal', expires_at: AHORA_S + 1800 } : m.sesion;
+  const sesionPortal = m.sesion === undefined ? { access_token: ACCESO, refresh_token: 'r-portal', expires_at: AHORA_S + 1800 } : m.sesion;
   let rotaciones = 0;
   const auth = {
     getSession: vi.fn(async () => {
@@ -113,7 +117,7 @@ describe('TraspasoSesionService — backoffice (captura y aplicación)', () => {
     expect(ubicacion.reemplazar).toHaveBeenCalledWith('/entrar?volver=%2Fbackoffice%2Fmetricas');
     expect(servicio.pendiente()).toBe(true);
     await expect(servicio.aplicar(auth)).resolves.toBe('ok');
-    expect(auth.setSession).toHaveBeenCalledWith({ access_token: 'a.b.c', refresh_token: 'r-portal' });
+    expect(auth.setSession).toHaveBeenCalledWith({ access_token: ACCESO, refresh_token: 'r-portal' });
     expect(orden).toEqual(['reemplazar /entrar?volver=%2Fbackoffice%2Fmetricas', 'setSession', 'refreshSession', 'refreshSession']);
     // Sin argumento: cada refresco usa el token guardado, así el del fragmento queda como abuelo del activo.
     expect(auth.refreshSession.mock.calls).toEqual([[], []]);
@@ -218,7 +222,7 @@ describe('TraspasoSesionService — portal (preparar)', () => {
     const hash = await servicio.preparar();
     expect(hash).not.toBeNull();
     const p = new URLSearchParams(hash!.slice(1));
-    expect(p.get('access_token')).toBe('a.b.c');
+    expect(p.get('access_token')).toBe(ACCESO);
     expect(p.get('refresh_token')).toBe('r-portal');
     expect(p.get('type')).toBe('traspaso');
     expect(Number(p.get('expires_at')) - Number(p.get('expires_in'))).toBe(AHORA_S);

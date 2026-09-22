@@ -15,7 +15,7 @@ async function montar() {
     checkForUpdate: vi.fn(() => Promise.resolve(false)),
     activateUpdate: vi.fn(() => Promise.resolve(true)),
   };
-  const recargar = vi.fn();
+  const recargar = vi.fn(() => true);
   const entorno: EntornoPwa = {
     ventana: null,
     userAgent: '',

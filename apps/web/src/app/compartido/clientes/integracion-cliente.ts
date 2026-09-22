@@ -113,10 +113,24 @@ export function consulta(parametros: Readonly<Record<string, string | readonly s
   return cadena ? `?${cadena}` : '';
 }
 
+/** Longitud máxima de un código venido del servidor que la consola repite en pantalla. */
+export const MAX_CODIGO = 40;
+const FORMA_CODIGO = /^[\w.-]+$/;
+
+/**
+ * Un código del servidor es un identificador corto, no un texto libre: se recorta a 40 caracteres y solo pasa si
+ * queda en letras, dígitos, `_`, `.` y `-`. Cualquier otra cosa (una frase, instrucciones, saltos de línea) se
+ * sustituye por `porDefecto`: Angular escapa el HTML, pero un servidor hostil no va a escribir en un panel de
+ * confianza del backoffice (OWASP LLM02). Misma cota que `leerSaludMcp`.
+ */
+export function codigoAcotado(valor: unknown, porDefecto: string): string {
+  const texto = typeof valor === 'string' ? valor.trim().slice(0, MAX_CODIGO) : '';
+  return FORMA_CODIGO.test(texto) ? texto : porDefecto;
+}
+
 /** Código del catálogo de un cuerpo de error (`problema.v1` en REST, `{code}` en el 401 del MCP). */
 export function codigoDeError(cuerpo: unknown, estado: number): string {
-  const code = (cuerpo as { code?: unknown } | null)?.code;
-  return typeof code === 'string' && code ? code : `http_${estado}`;
+  return codigoAcotado((cuerpo as { code?: unknown } | null)?.code, `http_${estado}`);
 }
 
 /**
@@ -152,17 +166,18 @@ function interpretar(cadena: string): Record<string, unknown> | null {
 
 /**
  * Traduce el `result` de un `tools/call` a código y datos: `isError` pone el código del catálogo que el
- * servidor escribió en `content[0].text`; si no, los datos son `structuredContent`.
+ * servidor escribió en `content[0].text`; si no, los datos son `structuredContent`. Ni ese texto ni el
+ * `error.message` de JSON-RPC se repiten en crudo: pasan por `codigoAcotado`.
  */
 export function resultadoMcp(cuerpo: Record<string, unknown> | null): { codigo: string | null; datos: Record<string, unknown> | null } {
   const error = cuerpo?.['error'] as { message?: unknown; code?: unknown } | undefined;
-  if (error) return { codigo: typeof error.message === 'string' && error.message ? error.message : 'error_interno', datos: null };
+  if (error) return { codigo: codigoAcotado(error.message, 'error_interno'), datos: null };
   const resultado = cuerpo?.['result'] as { isError?: unknown; content?: unknown; structuredContent?: unknown } | undefined;
   if (!resultado) return { codigo: 'respuesta_ilegible', datos: null };
   if (resultado.isError === true) {
     const bloques = Array.isArray(resultado.content) ? (resultado.content as { text?: unknown }[]) : [];
     const primero = bloques.map((b) => (typeof b.text === 'string' ? b.text.trim() : '')).find(Boolean);
-    return { codigo: primero || 'error_sin_codigo', datos: null };
+    return { codigo: codigoAcotado(primero, 'error_sin_codigo'), datos: null };
   }
   const datos = resultado.structuredContent;
   return { codigo: null, datos: typeof datos === 'object' && datos !== null && !Array.isArray(datos) ? (datos as Record<string, unknown>) : null };

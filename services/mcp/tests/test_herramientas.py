@@ -386,6 +386,12 @@ def test_e9_excepcion_inesperada_es_error_interno_sin_traza(llamar, servicio, to
 
 
 def test_herramienta_desconocida(llamar, servicio) -> None:
+    """Una tool que no existe no ejecuta nada, pero deja su fila `mcp.desconocida` (A-07): con api key válida es
+    actividad del cliente y el reconocimiento del servidor no puede quedar fuera del registro."""
     resultado = llamar("borrar_todo", {})
     assert resultado.is_error is True
-    assert servicio.auditorias == []
+    assert len(servicio.auditorias) == 1
+    registro = servicio.auditorias[0]
+    assert (registro.accion, registro.resultado, registro.actor_tipo) == ("mcp.desconocida", "contrato_invalido", "integracion")
+    assert registro.cliente_integracion_id == d.CLIENTE_ID
+    assert registro.detalle["herramienta"] == "borrar_todo"

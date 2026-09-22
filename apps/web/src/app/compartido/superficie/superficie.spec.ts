@@ -1,26 +1,36 @@
+import { fragmentoTraspaso } from './fragmento-traspaso';
 import {
   RUTA_TRASPASO,
   SUPERFICIES,
   VIGENCIA_TRASPASO_S,
   esFragmentoTraspaso,
   esSuperficie,
-  fragmentoTraspaso,
   leerTraspaso,
   urlBackoffice,
+  vigenciaToken,
 } from './superficie';
 
 /** DA-38 / DA-39 — superficies, URL del backoffice y fragmento efímero de traspaso (S1, S3). */
 
 const AHORA = Date.UTC(2026, 8, 22, 15, 0, 0);
 const AHORA_S = AHORA / 1000;
-const SESION = { access_token: 'eyJ.acceso.firma', refresh_token: 'refresco-1', expires_at: AHORA_S + 3000 };
+
+const b64url = (valor: string) => btoa(valor).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+/** Access token sintético: solo importan `iat` y `exp` del payload; la firma no se verifica en el navegador. */
+const jwt = (emitido: number, vence: number) =>
+  `${b64url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }))}.${b64url(JSON.stringify({ sub: 'u-1', role: 'authenticated', iat: emitido, exp: vence }))}.firma-sintetica`;
+
+/** Emitido hace una hora, le quedan 3000 s: la vida normal de un access token en el momento del traspaso. */
+const ACCESO = jwt(AHORA_S - 600, AHORA_S + 3000);
+const SESION = { access_token: ACCESO, refresh_token: 'refresco-1', expires_at: AHORA_S + 3000 };
 
 function hash(parametros: Record<string, string | number>): string {
   return `#${new URLSearchParams(Object.entries(parametros).map(([k, v]) => [k, String(v)])).toString()}`;
 }
 
 const valido = (extra: Record<string, string | number> = {}) =>
-  hash({ access_token: 'a.b.c', refresh_token: 'r1', expires_in: 3000, expires_at: AHORA_S + 3000, token_type: 'bearer', type: 'traspaso', ...extra });
+  hash({ access_token: ACCESO, refresh_token: 'r1', expires_in: 3000, expires_at: AHORA_S + 3000, token_type: 'bearer', type: 'traspaso', ...extra });
 
 describe('superficie', () => {
   it('esSuperficie acepta solo portal, backoffice y todo', () => {
@@ -89,8 +99,8 @@ describe('superficie', () => {
     });
 
     it.each(['backoffice', 'todo'] as const)('en %s acepta /entrar (con o sin barra final)', (superficie) => {
-      expect(leerTraspaso(valido(), '/entrar', superficie, AHORA)).toEqual({ tokens: { access_token: 'a.b.c', refresh_token: 'r1' } });
-      expect(leerTraspaso(valido(), '/entrar/', superficie, AHORA)).toEqual({ tokens: { access_token: 'a.b.c', refresh_token: 'r1' } });
+      expect(leerTraspaso(valido(), '/entrar', superficie, AHORA)).toEqual({ tokens: { access_token: ACCESO, refresh_token: 'r1' } });
+      expect(leerTraspaso(valido(), '/entrar/', superficie, AHORA)).toEqual({ tokens: { access_token: ACCESO, refresh_token: 'r1' } });
     });
 
     it('en el portal se rechaza por superficie; en otra ruta, por ruta', () => {
@@ -119,6 +129,27 @@ describe('superficie', () => {
       expect(leerTraspaso(f, '/entrar', 'backoffice', AHORA - (VIGENCIA_TRASPASO_S + 1) * 1000)).toEqual({ error: 'antiguo' });
       // Un access token emitido hace una hora pero reempaquetado ahora es válido: cuenta la construcción del fragmento.
       expect(leerTraspaso(valido({ expires_in: 60, expires_at: AHORA_S + 60 }), '/entrar', 'backoffice', AHORA)).toHaveProperty('tokens');
+    });
+
+    it('un access token que no es un JWT con iat y exp legibles → faltan_parametros (fallo cerrado)', () => {
+      for (const token of ['a.b.c', 'solo-texto', 'a.b', `${b64url('{}')}.${b64url('{}')}.f`, `x.${b64url('{"iat":"ayer","exp":1}')}.f`]) {
+        expect(leerTraspaso(valido({ access_token: token }), '/entrar', 'backoffice', AHORA)).toEqual({ error: 'faltan_parametros' });
+      }
+      expect(vigenciaToken(ACCESO)).toEqual({ emitido: AHORA_S - 600, vence: AHORA_S + 3000 });
+      expect(vigenciaToken(null)).toBeNull();
+    });
+
+    it('la antigüedad se mide con el token firmado: reescribir expires_in y expires_at no revive un token vencido', () => {
+      const vencido = jwt(AHORA_S - 3600, AHORA_S - 1);
+      // El fragmento se declara recién construido (los dos campos son suyos y quien lo obtenga puede reescribirlos)…
+      const reescrito = valido({ access_token: vencido, expires_in: 3000, expires_at: AHORA_S + 3000 });
+      expect(leerTraspaso(reescrito, '/entrar', 'backoffice', AHORA)).toEqual({ error: 'antiguo' });
+      // …y un token que dice emitirse en el futuro tampoco pasa.
+      const futuro = valido({ access_token: jwt(AHORA_S + VIGENCIA_TRASPASO_S + 1, AHORA_S + 7200) });
+      expect(leerTraspaso(futuro, '/entrar', 'backoffice', AHORA)).toEqual({ error: 'antiguo' });
+      // Justo en el límite del reloj y con el token aún vivo, se acepta.
+      expect(leerTraspaso(valido({ access_token: jwt(AHORA_S + VIGENCIA_TRASPASO_S, AHORA_S + 7200) }), '/entrar', 'backoffice', AHORA)).toHaveProperty('tokens');
+      expect(leerTraspaso(valido({ access_token: jwt(AHORA_S - 3600, AHORA_S + 1) }), '/entrar', 'backoffice', AHORA)).toHaveProperty('tokens');
     });
   });
 });

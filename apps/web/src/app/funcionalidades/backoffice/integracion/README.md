@@ -48,8 +48,12 @@ ruta de `/v1/integracion/*`, y normaliza los desenlaces a un código del catálo
    En los escenarios, cada paso que escribe pide su propia confirmación y solo actúa sobre `expediente_demo`.
 3. **E6 en la auditoría.** El SELECT nunca pide `ip`, `user_agent`, `actor_id` ni `detalle`. El validador filtra por
    `actor_id = su uid` sin seleccionarlo (y su RLS solo le deja ver filas con `reporte_id`).
-4. **Todo lo que llega de fuera es dato.** Antes de pintar una respuesta correcta se valida contra su JSON Schema
-   (`compartido/contratos/validador-esquema.ts`); un incumplimiento se dice, no se disimula.
+4. **Todo lo que llega de fuera es dato.** Cada respuesta correcta se valida contra su JSON Schema
+   (`compartido/contratos/validador-esquema.ts`) y el veredicto se pinta en `resultado-contrato`. En el playground
+   esa validación es **informativa a propósito**: la consola existe para ver qué contesta de verdad el servidor, así
+   que la respuesta se muestra cumpla o no, con el incumplimiento dicho encima —nunca disimulado— y nada se decide
+   a partir de ella. Lo que sí se acota antes de pintarlo es el **código** de un error (`codigoAcotado`, 40
+   caracteres y lista blanca): un servidor hostil no escribe frases suyas en un panel del backoffice.
 5. **Sin claves de servicio, sin secretos en el entorno, sin webhooks salientes.** `PUBLIC_MCP_URL` es pública y
    su origen debe estar en `connect-src` de la CSP (lo exige `scripts/generar-environment.mjs`).
 6. **El contrato manda.** Las herramientas, sus argumentos y los escenarios vienen de `packages/contracts`; aquí no

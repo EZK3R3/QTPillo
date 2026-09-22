@@ -1,7 +1,7 @@
 import { Injectable, InjectionToken, Injector, inject } from '@angular/core';
 
 import { SUPERFICIE } from '../superficie/superficie-activa';
-import { fragmentoTraspaso, leerTraspaso, type ErrorTraspaso, type TokensTraspaso } from '../superficie/superficie';
+import { leerTraspaso, type ErrorTraspaso, type TokensTraspaso } from '../superficie/superficie';
 import { SesionService } from './sesion.service';
 import { SupabaseService, type ClienteSupabase } from './supabase.service';
 import type { TraspasoSesion } from './traspaso-sesion';
@@ -124,12 +124,9 @@ export class TraspasoSesionService implements TraspasoSesion {
     await sesion.listo();
     if (!sesion.esBackoffice() || sesion.esAnonimo()) return null;
     const supabase = this.injector.get(SupabaseService);
-    const { data } = await supabase.cliente.auth.getSession();
-    const fragmento = fragmentoTraspaso(data.session, this.ahora());
-    if (fragmento === null) return null;
-    await supabase.cliente.auth.stopAutoRefresh();
-    this.almacen.removeItem(supabase.claveSesion);
-    return fragmento;
+    // Solo el portal construye fragmentos, y solo al pulsar «Ir al backoffice»: se carga aquí, no en el arranque.
+    const { prepararTraspaso } = await import('../superficie/fragmento-traspaso');
+    return prepararTraspaso({ auth: supabase.cliente.auth, almacen: this.almacen, clave: supabase.claveSesion, ahora: this.ahora() });
   }
 
   private async descartar(auth: AuthTraspaso): Promise<'rechazado'> {
