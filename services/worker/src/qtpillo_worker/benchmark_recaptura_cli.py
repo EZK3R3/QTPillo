@@ -22,7 +22,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--herramienta-version", default="1.0.0")
     parser.add_argument("--commit", default=os.environ.get("GIT_COMMIT"))
     args = parser.parse_args(argv)
-    repositorio = PostgresRepositorio(os.environ["DATABASE_URL"])
+    repositorio = PostgresRepositorio(os.environ["QTPILLO_DATABASE_URL"])
     muestras = repositorio.preparar_benchmark_recaptura(args.version, args.particion)
     if not muestras:
         raise RuntimeError("dataset_benchmark_sin_muestras_autorizadas")
@@ -41,7 +41,7 @@ def main(argv: list[str] | None = None) -> int:
         dataset_hash=dataset_hash,
         hash_esperado=dataset_hash,
         origen_dato="real",
-        cargador_binarios=lambda muestra: storage.descargar_origen(
+        cargador_binarios=lambda muestra: storage.descargar_objeto(
             bucket, str(muestra["ruta_storage"])
         ),
     )

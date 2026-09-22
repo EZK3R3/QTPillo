@@ -27,6 +27,11 @@ def _json(valor: Any) -> str:
     return json.dumps(valor if valor is not None else {}, separators=(",", ":"))
 
 
+def _json_opcional(valor: Any) -> str | None:
+    """Serializa a JSON o devuelve NULL cuando el campo no aplica."""
+    return None if valor is None else _json(valor)
+
+
 class PostgresRepositorio:
     """Repositorio de las siete fases, con commit y rollback por fase.
 
@@ -84,6 +89,67 @@ class PostgresRepositorio:
             columnas = [item.name for item in getattr(cur, "description", ())]
             filas = cur.fetchall() or []
         return [dict(zip(columnas, fila)) for fila in filas]
+
+    # --- Gobierno del corpus (dataset_muestras / dataset_distribucion) --------
+    # El worker inserta muestras con la policy `dataset_muestras_insert_worker`
+    # y materializa la distribución; nunca usa service_role contra tablas.
+
+    def insertar_muestra_dataset(self, fila: dict[str, Any]) -> str | None:
+        """INSERT idempotente de una muestra; None si el sha256 ya existía.
+
+        `etiqueta_fraude` es columna generada: no se incluye. El resto de
+        claves del dict de incorporación que no son columnas (tamaño, mime,
+        etc.) tampoco se envían.
+        """
+        with self._fase("dataset_muestra") as cur:
+            self._ejecutar(cur, """
+                insert into public.dataset_muestras
+                  (nombre_archivo, categoria, etiqueta_plagio, generador,
+                   codigo_esperado, literal_esperado, placa_esperada, licencia,
+                   fuente, origen_captura, dataset_version, split, sha256,
+                   ruta_storage, notas, etiquetas_recaptura, etiquetas_ia_generada)
+                values (%s,%s::public.categoria_muestra,%s,%s,%s,%s,%s,%s,%s,
+                        %s::public.origen_captura,%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb)
+                on conflict (sha256) do nothing
+                returning id
+            """, (
+                fila["nombre_archivo"], fila["categoria"],
+                bool(fila.get("etiqueta_plagio", False)), fila.get("generador"),
+                fila.get("codigo_esperado"), fila.get("literal_esperado"),
+                fila.get("placa_esperada"), fila["licencia"], fila.get("fuente"),
+                fila.get("origen_captura", "desconocido"), fila["dataset_version"],
+                fila["split"], fila["sha256"], fila.get("ruta_storage"),
+                fila.get("notas"),
+                _json_opcional(fila.get("etiquetas_recaptura")),
+                _json_opcional(fila.get("etiquetas_ia_generada")),
+            ))
+            row = cur.fetchone()
+        return None if row is None or row[0] is None else str(row[0])
+
+    def actualizar_distribucion_dataset(self, fila: dict[str, Any]) -> None:
+        """UPSERT de la distribución materializada por (versión, categoría).
+
+        `fila["version_id"]` es la CLAVE de la versión (`ds-YYYY-MM-vN`); la
+        fila de `dataset_distribucion` referencia su UUID, que se resuelve aquí.
+        """
+        with self._fase("dataset_distribucion") as cur:
+            self._ejecutar(cur, """
+                insert into public.dataset_distribucion
+                  (version_id, categoria, cantidad_declarada, cantidad_encontrada,
+                   cantidad_valida, cantidad_excluida)
+                select v.id, %s::public.categoria_muestra, %s, %s, %s, %s
+                  from public.dataset_versiones v
+                 where v.clave = %s
+                on conflict (version_id, categoria) do update set
+                  cantidad_declarada = excluded.cantidad_declarada,
+                  cantidad_encontrada = excluded.cantidad_encontrada,
+                  cantidad_valida = excluded.cantidad_valida,
+                  cantidad_excluida = excluded.cantidad_excluida,
+                  actualizado_en = now()
+            """, (
+                fila["categoria"], fila["declarada"], fila["encontrada"],
+                fila["valida"], fila["excluida"], fila["version_id"],
+            ))
 
     def registrar_evaluacion_corrida(self, payload: dict[str, Any]) -> str:
         """Persiste únicamente el agregado mediante la RPC idempotente existente."""

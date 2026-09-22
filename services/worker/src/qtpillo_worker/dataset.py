@@ -336,13 +336,19 @@ class IncorporadorMuestras:
         self._distribucion[declaracion.categoria]["declarada"] += 1
 
     def incorporar_una(self, declaracion: DeclaracionMuestra,
-                       ruta_binario: Optional[str]) -> dict[str, Any]:
+                       ruta_binario: Optional[str],
+                       clave_storage: Optional[str] = None) -> dict[str, Any]:
         """Procesa UNA declaración + su binario. Devuelve observabilidad.
 
         Es la UNIDAD DE TRABAJO del incorporador: cada llamada procesa
         exactamente una muestra y devuelve un dict con `estado` (`valida` o
         `excluida`), `causa` (si fue excluida) y los datos para que el
         caller pueda persistir.
+
+        `clave_storage` es la clave determinista con la que el binario vive en
+        Storage (`<version>/<categoria>/<nombre_archivo>`). Cuando se provee,
+        `ruta_storage` toma ese valor; cuando no, se conserva el
+        comportamiento previo (ruta del binario local).
         """
         self.registrar_declaracion(declaracion)
         if declaracion.dataset_version is None:
@@ -392,7 +398,7 @@ class IncorporadorMuestras:
             "ancho_px": metadatos.get("ancho_px"),
             "alto_px": metadatos.get("alto_px"),
             "mime": metadatos.get("mime"),
-            "ruta_storage": ruta_binario,
+            "ruta_storage": clave_storage if clave_storage is not None else ruta_binario,
             "notas": declaracion.notas,
             "etiquetas_recaptura": (
                 declaracion.etiquetas_recaptura.model_dump(exclude_none=True)
@@ -506,6 +512,7 @@ def incorporar_muestras(
     cantidad_objetivo: int = 45,
     persistir: Optional[PersistirCallback] = None,
     actualizar_distribucion: Optional[ActualizarDistribucionCallback] = None,
+    claves_storage: Optional[dict[tuple[str, str], str]] = None,
 ) -> EstadoCorpus:
     """Lee el manifiesto, incorpora cada muestra y devuelve el estado final.
 
@@ -513,6 +520,9 @@ def incorporar_muestras(
     llega el adaptador Postgres, se entrega la lambda real; los tests los pasan
     vacíos (None). Esto aísla la LÓGICA de incorporación (pura) del lado SQL
     (infraestructura).
+
+    `claves_storage` mapea `(categoria, nombre_archivo)` a la clave de Storage;
+    cuando se provee, `ruta_storage` persiste esa clave en vez de la ruta local.
     """
     declaraciones = leer_manifesto(manifiesto_ruta)
     incorporador = IncorporadorMuestras(
@@ -522,12 +532,14 @@ def incorporar_muestras(
         actualizar_distribucion=actualizar_distribucion,
     )
     base = Path(ruta_privada) if ruta_privada else None
+    claves = claves_storage or {}
     for declaracion in declaraciones:
         candidatos = []
         if base is not None:
             candidatos.append(base / declaracion.nombre_archivo)
         ruta = next((str(p) for p in candidatos if p.is_file()), None)
-        incorporador.incorporar_una(declaracion, ruta)
+        clave = claves.get((declaracion.categoria, declaracion.nombre_archivo))
+        incorporador.incorporar_una(declaracion, ruta, clave_storage=clave)
     incorporador.consolidar()
     return incorporador.estado()
 
