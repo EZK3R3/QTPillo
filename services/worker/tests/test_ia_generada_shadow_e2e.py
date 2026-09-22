@@ -203,3 +203,58 @@ def test_ia_generada_shadow_e2e_postgres():
         with conexion.cursor() as cur:
             cur.execute("select to_regprocedure('public.validar_ia_generada_shadow(jsonb)') is not null")
             assert cur.fetchone()[0] is True
+
+
+@pytest.mark.integracion
+def test_ia_generada_rpcs_aceptan_float_y_llegan_al_dominio():
+    """Las 3 RPCs resuelven con ``float`` y alcanzan su validación de dominio.
+
+    Sin el cast ``::numeric`` Postgres falla con ``UndefinedFunction`` antes de
+    ejecutar el cuerpo (mensaje con "does not exist"). Con el cast la función
+    resuelve y el error observado es el de dominio esperado.
+    """
+    database_url = os.environ.get("QTPILLO_TEST_PG_URL")
+    if not database_url:
+        pytest.skip("QTPILLO_TEST_PG_URL requerido para el E2E PostgreSQL explícito")
+
+    import uuid
+
+    from qtpillo_worker.adaptadores.postgres import PostgresWorker
+    from qtpillo_worker.errores import ErrorClasificado
+
+    worker = PostgresWorker(database_url)
+
+    casos = [
+        (
+            "version_inexistente",
+            lambda: worker.reservar_transferencia_ia_generada(
+                version=f"inexistente-{uuid.uuid4()}", proveedor_nombre="innti-dev",
+                contexto="smoke", muestra_id=None, servicio="innti-dev",
+                modelo="modelo-inexistente", revision="r", prompt="p",
+                costo_estimado=0.0, datos=[],
+            ),
+        ),
+        (
+            "transferencia_inexistente",
+            lambda: worker.cerrar_transferencia_ia_generada(
+                transferencia_id=str(uuid.uuid4()), resultado="exito",
+                volumen_bytes=0, costo_usd=0.0, eliminacion_verificada=True,
+            ),
+        ),
+        (
+            "proveedor_inexistente",
+            lambda: worker.fijar_cache_ia_generada(
+                sha256="b" * 64, proveedor_nombre=f"inexistente-{uuid.uuid4()}",
+                servicio="innti-dev", modelo="m", revision="r", prompt="p",
+                estado="evaluada", clasificacion="ia_generada",
+                indicador=0.5, confianza=0.5,
+            ),
+        ),
+    ]
+
+    for codigo_dominio, llamada in casos:
+        with pytest.raises(ErrorClasificado) as raised:
+            llamada()
+        mensaje = raised.value.__cause__.diag.message_primary or ""
+        assert codigo_dominio in mensaje, mensaje
+        assert "does not exist" not in mensaje
