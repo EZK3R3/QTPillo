@@ -126,11 +126,13 @@ def subir_corpus(origen: str, version: str, storage: Any, bucket: str, *,
         try:
             storage.subir_objeto(bucket, clave, contenido, mime, sobrescribir=sobrescribir)
         except AccesoTransitorio as exc:
-            if getattr(exc, "causa", None) == "objeto_ya_existe":
+            causa = getattr(exc, "causa", None)
+            if causa == "objeto_ya_existe":
                 entrada["estado"] = "ya_existe"
                 ya_existen += 1
             else:
-                entrada["causa"] = "storage_no_disponible"
+                entrada["causa"] = ("objeto_rechazado" if causa == "objeto_rechazado"
+                                    else "storage_no_disponible")
                 errores += 1
             resultados.append(entrada)
             continue

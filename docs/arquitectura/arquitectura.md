@@ -41,7 +41,7 @@ QTPillo/
 │   └── dominio/             casos de uso compartidos por api y mcp: original, ingesta, acceso a evidencia, decisión, verificación, integración
 ├── supabase/
 │   ├── migrations/          el modelo de datos, en 84 archivos de migración versionados (lotes 01–77; forward-only)
-│   ├── tests/               58 archivos pgTAP, por tema
+│   ├── tests/               59 archivos pgTAP, por tema
 │   ├── seed.sql             datos de demostración (solo local)
 │   └── config.toml          Supabase local (PG17; esquemas expuestos: public, antifraude)
 ├── infra/

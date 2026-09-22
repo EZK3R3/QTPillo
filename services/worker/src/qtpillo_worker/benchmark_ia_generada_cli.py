@@ -201,7 +201,7 @@ def main(argv: list[str] | None = None) -> int:
             worker, repositorio, version=args.version, particion=args.particion,
             perfil_ejecucion_id=args.perfil_ejecucion_id, muestras=muestras,
             candidatos=candidatos,
-            cargador_binarios=lambda m: storage.descargar_origen(bucket, str(m["ruta_storage"])),
+            cargador_binarios=lambda m: storage.descargar_objeto(bucket, str(m["ruta_storage"])),
             herramienta_version=args.herramienta_version, commit=args.commit,
         )
     print(json.dumps(salida, separators=(",", ":")))

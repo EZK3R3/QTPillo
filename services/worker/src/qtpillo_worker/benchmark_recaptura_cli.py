@@ -41,7 +41,7 @@ def main(argv: list[str] | None = None) -> int:
         dataset_hash=dataset_hash,
         hash_esperado=dataset_hash,
         origen_dato="real",
-        cargador_binarios=lambda muestra: storage.descargar_origen(
+        cargador_binarios=lambda muestra: storage.descargar_objeto(
             bucket, str(muestra["ruta_storage"])
         ),
     )

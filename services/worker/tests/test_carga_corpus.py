@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import tempfile
 import unittest
+import urllib.error
+import urllib.request
 from pathlib import Path
 from unittest.mock import patch
 
 from qtpillo_pixelguard.dataset import MuestraInvalida
-from qtpillo_worker.adaptadores.storage.supabase import AccesoTransitorio
+from qtpillo_worker.adaptadores.storage.supabase import AccesoTransitorio, SupabaseStorage
 from qtpillo_worker.carga_corpus import clave_destino, descubrir_muestras, subir_corpus
 from qtpillo_worker.carga_corpus_cli import main as cli_main
 
@@ -138,11 +141,82 @@ class TestSubirCorpus(unittest.TestCase):
             self.assertEqual(storage.subidas, [])
             self.assertEqual(resultado["muestras"][0]["causa"], "extension_no_soportada")
 
+    def test_rechazo_de_storage_es_error_no_ya_existe(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            _escribir(Path(tmp), "autentica/001.heic")
+            rechazo = AccesoTransitorio("Storage rechazó el objeto (415)")
+            rechazo.causa = "objeto_rechazado"
+            storage = _StorageFalso(
+                fallo_por_ruta={"ds-2026-09-v1/autentica/001.heic": rechazo})
+
+            resultado = subir_corpus(tmp, VERSION, storage, "dataset")
+
+            self.assertEqual(resultado["resumen"],
+                             {"total": 1, "subidas": 0, "ya_existen": 0, "errores": 1})
+            self.assertEqual(resultado["muestras"][0]["causa"], "objeto_rechazado")
+
     def test_resultado_no_expone_rutas_locales(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             _escribir(Path(tmp), "autentica/001.jpg")
             resultado = subir_corpus(tmp, VERSION, _StorageFalso(), "dataset")
             self.assertNotIn(tmp, json.dumps(resultado))
+
+
+class TestSubirObjetoSupabase(unittest.TestCase):
+    """Storage responde HTTP 400 a todo error de cliente; el código real va en el cuerpo."""
+
+    def _storage(self, *, codigo_http: int | None = None, cuerpo: dict | None = None):
+        peticiones: list[urllib.request.Request] = []
+
+        def request(req, timeout):
+            peticiones.append(req)
+            if codigo_http is None:
+                return io.BytesIO(b"{}")
+            raise urllib.error.HTTPError(
+                req.full_url, codigo_http, "error", {},
+                io.BytesIO(json.dumps(cuerpo or {}).encode()))
+
+        return SupabaseStorage("https://example.supabase.co", "service-role", request=request), peticiones
+
+    def _causa(self, codigo_http: int, cuerpo: dict | None = None, *,
+               sobrescribir: bool = False) -> str | None:
+        storage, _ = self._storage(codigo_http=codigo_http, cuerpo=cuerpo)
+        with self.assertRaises(AccesoTransitorio) as ctx:
+            storage.subir_objeto("dataset", "ds-2026-09-v1/autentica/001.jpg", b"x",
+                                 "image/jpeg", sobrescribir=sobrescribir)
+        return ctx.exception.causa
+
+    def test_duplicado_en_el_cuerpo_es_objeto_ya_existe(self) -> None:
+        cuerpo = {"statusCode": "409", "error": "Duplicate"}
+        self.assertEqual(self._causa(400, cuerpo), "objeto_ya_existe")
+        self.assertEqual(self._causa(409), "objeto_ya_existe")
+
+    def test_otros_400_son_rechazo_no_ya_existe(self) -> None:
+        for cuerpo in ({"statusCode": "404", "error": "Bucket not found"},
+                       {"statusCode": "400", "error": "InvalidKey"},
+                       {"statusCode": "415", "error": "invalid_mime_type"},
+                       {"statusCode": "413", "error": "Payload too large"},
+                       {"statusCode": "403", "error": "Unauthorized"},
+                       {}):
+            with self.subTest(cuerpo=cuerpo):
+                self.assertEqual(self._causa(400, cuerpo), "objeto_rechazado")
+
+    def test_caida_y_limite_de_tasa_siguen_transitorios(self) -> None:
+        self.assertIsNone(self._causa(503))
+        self.assertIsNone(self._causa(400, {"statusCode": "429"}))
+
+    def test_clave_codificada_en_la_url(self) -> None:
+        storage, peticiones = self._storage()
+        storage.subir_objeto("dataset", "ds-2026-09-v1/autentica/foto 1#a?.jpg", b"x", "image/jpeg")
+        self.assertTrue(peticiones[0].full_url.endswith(
+            "/storage/v1/object/dataset/ds-2026-09-v1/autentica/foto%201%23a%3F.jpg"))
+
+    def test_clave_con_segmentos_relativos_se_rechaza(self) -> None:
+        storage, peticiones = self._storage()
+        for clave in ("", "ds-2026-09-v1/../evidencias/x.jpg", "/x.jpg", "a//b.jpg"):
+            with self.subTest(clave=clave), self.assertRaises(ValueError):
+                storage.descargar_objeto("dataset", clave)
+        self.assertEqual(peticiones, [])
 
 
 class TestCargaCorpusCli(unittest.TestCase):

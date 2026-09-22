@@ -135,7 +135,7 @@ packages/contracts/
 
 supabase/
   migrations/             84 archivos de migración actuales (83 numerados, lotes 01–77, y 1 legacy; incluye forwards CA7 y posteriores; historia protegida)
-  tests/                  58 archivos pgTAP actuales (incluye CA7 recaptura shadow y corpus CNT)
+  tests/                  59 archivos pgTAP actuales (incluye CA7 recaptura shadow y corpus CNT)
   seed.sql                demostración local existente
 
 scripts/

@@ -13,7 +13,7 @@ base o, en `roles`, por un UPDATE del campo editado; los errores se traducen a c
 | `admin-shell.component.ts` | `qx-admin-shell`, `pantalla-admin`: navegación del backoffice, título, enlaces `tab-<seccion>` con `aria-current="page"` y `<router-outlet>` anidado |
 | `seccion-admin.component.ts` | `qx-seccion-admin` (`ruta`, `titulo`, `frase`, `descripcion`, `cargando`, `vacio`): `seccion-admin-<ruta>` con `<h2>`, hueco `[cabecera]` (avisos y formularios, siempre visibles), esqueleto mientras carga, `qx-estado-vacio` «Sin datos» sin filas y el contenido proyectado con datos. Sin encapsulación: define una vez, bajo `.qx-seccion-admin`, los estilos de tablas densas, conmutadores y formularios de las ocho secciones |
 | `escritura-admin.service.ts` | `EscrituraAdminService`: `confirmar(datos)`, `exito(texto)`, `fallo(error)` (traduce a `ADM-*` y anuncia por `aria-live`) y `ejecutar(confirmación, acción, textoÉxito, aviso, ocupado)` → `{ hecho, resultado }`. Nada secreto pasa por aquí |
-| `catalogos.logica.ts` | lógica pura del borrador del corpus CNT (lote 73): `BorradorCorpus`, `estadoInfraccion`/`estadoLiteral`, `crearCambioInfraccion`/`crearCambioLiteral` (no-op → `null`), `construirPublicacionCorpus` (orden códigos→literales), `validarFilaCorpus`, `diffPublicacion` y `resumirPublicacion` |
+| `catalogos.logica.ts` | lógica pura del borrador del corpus CNT (lote 75): `BorradorCorpus`, `estadoInfraccion`/`estadoLiteral`, `crearCambioInfraccion`/`crearCambioLiteral` (no-op → `null`), `construirPublicacionCorpus` (orden códigos→literales), `validarFilaCorpus`, `diffPublicacion` y `resumirPublicacion` |
 | `admin-catalogos.component.ts` | infracciones y literales del corpus CNT con borrador local (descripción, fuente, vigencia y verificación), procedencia en lectura (`verificado_por`, fecha y `qx-hash`), `btn-revisar-corpus` → `errores-corpus` \| `diff-corpus` \| `diff-sin-cambios`, `btn-publicar-corpus` → UNA RPC `publicar_corpus_cnt` atómica. Las reglas de pico y placa quedan fuera del lote y siguen conmutando `verificado` por fila (`AdminService.actualizarRegla`) |
 | `admin-roles.component.ts` | `perfiles.rol` por cuenta; el propio selector está deshabilitado («(tú)»); `puedeCambiarRol` y `AdminService.cambiarRol` |
 | `admin-perfiles.component.ts` | perfiles de ejecución: tabla (vigente resaltado, «Publicar como vigente» solo en borradores) y `form-borrador-perfil` (clave `perfil-AAAA-MM-vN`, cuatro selectores «igual que el vigente (vN)» o una versión de `configuraciones`, notas). Crear = `antifraude.crear_borrador_perfil`; publicar = `antifraude.publicar_perfil`, una sola llamada atómica (A-03). No hay «retirar borrador»: la base no expone esa RPC y DA-17 prohíbe el UPDATE directo |
@@ -40,7 +40,7 @@ Servicios (en `../servicios/`): `admin.service.ts` (lectura del corpus y de regl
 
 - **DA-17**: ningún servicio hace INSERT/UPDATE/UPSERT/DELETE sobre `configuraciones`, `perfiles_ejecucion`,
   `perfil_modelos`, `claves_firma`, `infracciones` ni `infraccion_literales`; esas tablas solo se leen. Toda escritura
-  es una RPC (`publicar_corpus_cnt` es la única vía humana del corpus CNT, lote 73; `grep` de la evidencia en el
+  es una RPC (`publicar_corpus_cnt` es la única vía humana del corpus CNT, lote 75; `grep` de la evidencia en el
   handoff de L3).
 - Un perfil publicado nunca se edita; publicar es atómico en la base (si falla, el vigente sigue vigente).
 - La api key se ve una sola vez y vive únicamente en memoria de la vista; el aviso y `LiveAnnouncer` nunca la
