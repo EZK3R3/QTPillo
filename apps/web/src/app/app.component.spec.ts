@@ -1,26 +1,44 @@
 import { Component } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
+import { DeferBlockState, TestBed, type ComponentFixture } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
+import { SwUpdate, type VersionEvent } from '@angular/service-worker';
+import { Subject } from 'rxjs';
 
 import { AppComponent, layoutDeHoja } from './app.component';
 import { SupabaseService } from './compartido/clientes/supabase.service';
+import { ActualizacionPwaService, MODO_DESARROLLO_PWA } from './compartido/pwa/actualizacion-pwa.service';
+import { InstalacionPwaService, type BeforeInstallPromptEvent } from './compartido/pwa/instalacion-pwa.service';
 
 @Component({ selector: 'qx-pantalla-prueba', template: '<p data-testid="pantalla-prueba">pantalla</p>' })
 class PantallaPruebaComponent {}
 
 const RUTAS = [
   { path: 'app', component: PantallaPruebaComponent },
+  { path: 'reportar', component: PantallaPruebaComponent },
   {
     path: 'documento',
     children: [{ path: ':id', component: PantallaPruebaComponent, data: { layout: 'documento' } }],
   },
 ];
 
+const versiones = new Subject<VersionEvent>();
+const SW_DOBLE = {
+  isEnabled: true,
+  versionUpdates: versiones,
+  checkForUpdate: () => Promise.resolve(false),
+  activateUpdate: () => Promise.resolve(true),
+};
+
 describe('AppComponent (layout raíz)', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [AppComponent],
-      providers: [provideRouter(RUTAS), { provide: SupabaseService, useValue: { configurado: false, cliente: {} } }],
+      providers: [
+        provideRouter(RUTAS),
+        { provide: SupabaseService, useValue: { configurado: false, cliente: {} } },
+        { provide: SwUpdate, useValue: SW_DOBLE },
+        { provide: MODO_DESARROLLO_PWA, useValue: false },
+      ],
     }).compileComponents();
   });
 
@@ -81,6 +99,80 @@ describe('AppComponent (layout raíz)', () => {
     await fixture.whenStable();
     expect(el.querySelector('[data-testid="marca"]')).not.toBeNull();
     expect(el.querySelector('router-outlet')).toBe(outlet);
+  });
+});
+
+describe('AppComponent (avisos de la PWA)', () => {
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [AppComponent],
+      providers: [
+        provideRouter(RUTAS),
+        { provide: SupabaseService, useValue: { configurado: false, cliente: {} } },
+        { provide: SwUpdate, useValue: SW_DOBLE },
+        { provide: MODO_DESARROLLO_PWA, useValue: false },
+      ],
+    }).compileComponents();
+  });
+
+  function prepararAvisos() {
+    TestBed.inject(ActualizacionPwaService).iniciar();
+    versiones.next({ type: 'VERSION_READY', currentVersion: { hash: 'a' }, latestVersion: { hash: 'b' } });
+    const instalacion = TestBed.inject(InstalacionPwaService);
+    const e = new Event('instalacion-sintetica', { cancelable: true }) as BeforeInstallPromptEvent;
+    Object.assign(e, { prompt: () => Promise.resolve(), userChoice: Promise.resolve({ outcome: 'dismissed' }) });
+    instalacion.capturarEvento(e);
+    instalacion.marcarInteraccion();
+  }
+
+  /** Pinta y resuelve el `@defer` de los avisos. */
+  async function pintar(fixture: ComponentFixture<AppComponent>) {
+    fixture.detectChanges();
+    await fixture.whenStable();
+    for (const bloque of await fixture.getDeferBlocks()) await bloque.render(DeferBlockState.Complete);
+    fixture.detectChanges();
+    await fixture.whenStable();
+  }
+
+  async function montarEn(url: string) {
+    const fixture = TestBed.createComponent(AppComponent);
+    await TestBed.inject(Router).navigateByUrl(url);
+    await pintar(fixture);
+    return { fixture, el: fixture.nativeElement as HTMLElement };
+  }
+
+  it('sin nada que avisar no hay contenedor de avisos', async () => {
+    const { el } = await montarEn('/app');
+    expect(el.querySelector('[data-testid="avisos-pwa"]')).toBeNull();
+  });
+
+  it('en una ruta normal pinta los dos avisos bajo <main> y antes del pie', async () => {
+    prepararAvisos();
+    const { el } = await montarEn('/app');
+    const avisos = el.querySelector('[data-testid="avisos-pwa"]');
+    expect(avisos?.querySelector('[data-testid="aviso-actualizacion"]')).not.toBeNull();
+    expect(avisos?.querySelector('[data-testid="aviso-instalacion"]')).not.toBeNull();
+    expect(avisos?.closest('main')).toBeNull();
+    const main = el.querySelector('main#contenido');
+    const pie = el.querySelector('footer.pie');
+    expect(main && avisos && main.compareDocumentPosition(avisos) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(pie && avisos && avisos.compareDocumentPosition(pie) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('en modo documento no los pinta', async () => {
+    prepararAvisos();
+    const { el } = await montarEn('/documento/QTP-2026-000342');
+    expect(el.querySelector('[data-testid="avisos-pwa"]')).toBeNull();
+  });
+
+  it('en el flujo de captura los pospone y aparecen al salir', async () => {
+    prepararAvisos();
+    const { fixture, el } = await montarEn('/reportar');
+    expect(el.querySelector('[data-testid="aviso-actualizacion"]')).toBeNull();
+    expect(el.querySelector('[data-testid="aviso-instalacion"]')).toBeNull();
+    await TestBed.inject(Router).navigateByUrl('/app');
+    await pintar(fixture);
+    expect(el.querySelector('[data-testid="aviso-actualizacion"]')).not.toBeNull();
   });
 });
 

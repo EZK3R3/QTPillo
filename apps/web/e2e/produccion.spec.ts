@@ -17,7 +17,10 @@ import { interceptarMetricas, sesionSintetica as sesionMetricas } from './fixtur
  * - `/mi-cuenta` no crea sesión (ningún `POST /auth/v1/signup`) y el CAPTCHA queda inactivo sin script del proveedor (E7, E8.1);
  * - `/backoffice/metricas` y `/backoffice/mapa` con sesión inyectada y PostgREST interceptado: las gráficas
  *   (ECharts SVG) y el GeoJSON como objeto se dibujan bajo la CSP sin `unsafe-eval` (E1.5, E3.1, DA-15);
- * - `/infracciones` sin red: el catálogo sale del `dataGroup` `catalogos-publicos` del service worker (E9.3, DA-32).
+ * - `/infracciones` sin red: el catálogo sale del `dataGroup` `catalogos-publicos` del service worker (E9.3, DA-32);
+ * - PWA instalable (S1, S8): `/manifest.webmanifest` 200 `application/manifest+json` idéntico a `src/` con los campos
+ *   de instalabilidad, `link[rel=manifest]`, íconos, capturas y atajos 200 `image/png`, `ngsw.json` 200 y, en móvil,
+ *   el service worker activo tras una visita y controlando la recarga.
  */
 
 const expect = expectBase.configure({ timeout: 20_000 });
@@ -273,5 +276,67 @@ test.describe('catálogo sin red desde el dataGroup catalogos-publicos (E9.3, DA
     }
     // Sin red los recursos externos (fuentes) fallan con avisos de red, no con violaciones CSP.
     expect(errores.filter((t) => CSP.test(t)), 'violaciones CSP en consola').toEqual([]);
+  });
+});
+
+test.describe('PWA instalable: manifest, íconos, capturas y service worker servidos (S1, S8)', () => {
+  const manifestFuente = JSON.parse(readFileSync(resolve(process.cwd(), 'src/manifest.webmanifest'), 'utf8')) as {
+    icons: { src: string }[];
+    screenshots: { src: string }[];
+    shortcuts: { url: string; icons: { src: string }[] }[];
+  };
+
+  test('/manifest.webmanifest 200 application/manifest+json con los campos de S1; link[rel=manifest]; imágenes 200 image/png; ngsw.json 200', async ({ page, request }) => {
+    await page.goto('/', { waitUntil: 'load' });
+    const href = await page.locator('link[rel="manifest"]').getAttribute('href');
+    expect(href, 'link[rel=manifest] en el index').toBeTruthy();
+    const urlManifest = new URL(href ?? '', page.url()).pathname;
+    expect(urlManifest).toBe('/manifest.webmanifest');
+
+    const respuesta = await request.get(urlManifest);
+    expect(respuesta.status()).toBe(200);
+    expect(respuesta.headers()['content-type']).toMatch(/^application\/manifest\+json/);
+    const servido = (await respuesta.json()) as Record<string, unknown>;
+    expect(servido, 'el manifest servido es el de src/ que valida verificar-manifest.mjs').toEqual(manifestFuente);
+    expect(servido).toMatchObject({
+      id: '/',
+      start_url: '/',
+      scope: '/',
+      display: 'standalone',
+      display_override: ['standalone', 'minimal-ui'],
+      lang: 'es-CO',
+      theme_color: '#211C33',
+    });
+    expect(servido).not.toHaveProperty('share_target');
+    expect(manifestFuente.shortcuts.map((a) => a.url)).toEqual(['/reportar', '/mis-reportes', '/verificar']);
+
+    const imagenes = [...manifestFuente.icons, ...manifestFuente.screenshots, ...manifestFuente.shortcuts.flatMap((a) => a.icons)].map((i) => i.src);
+    for (const src of imagenes) {
+      const r = await request.get(src);
+      expect.soft(r.status(), src).toBe(200);
+      expect.soft(r.headers()['content-type'], src).toMatch(/^image\/png/);
+    }
+
+    const ngsw = await request.get('/ngsw.json');
+    expect(ngsw.status()).toBe(200);
+    expect(((await ngsw.json()) as { configVersion?: number }).configVersion).toBe(1);
+    expect(test.info().errors.length, 'recursos de la PWA fallidos (detalle arriba)').toBe(0);
+  });
+
+  test.describe('service worker', () => {
+    test.use({ serviceWorkers: 'allow' });
+    test.skip(({ isMobile }) => !isMobile, 'La PWA ciudadana se prueba en el proyecto móvil');
+
+    test('tras una visita a / el service worker de Angular queda activo y controla la recarga', async ({ page }) => {
+      test.setTimeout(90_000);
+      const errores = capturarErrores(page);
+      await page.goto('/', { waitUntil: 'load' });
+      await expect
+        .poll(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.active?.scriptURL ?? null), { timeout: 60_000, message: 'service worker activo' })
+        .toMatch(/\/ngsw-worker\.js$/);
+      await page.reload({ waitUntil: 'load' });
+      expect(await page.evaluate(() => navigator.serviceWorker.controller?.scriptURL ?? null)).toMatch(/\/ngsw-worker\.js$/);
+      expect(errores.filter((t) => CSP.test(t)), 'violaciones CSP en consola').toEqual([]);
+    });
   });
 });

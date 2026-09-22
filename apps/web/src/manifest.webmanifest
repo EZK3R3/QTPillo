@@ -1,17 +1,60 @@
 {
+  "id": "/",
   "name": "QTPillo — Foto-detección ciudadana",
   "short_name": "QTPillo",
   "description": "Reporta una infracción de tránsito con evidencia verificable.",
   "lang": "es-CO",
+  "dir": "ltr",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
   "orientation": "portrait",
   "background_color": "#211C33",
   "theme_color": "#211C33",
+  "categories": ["government", "utilities"],
   "icons": [
     { "src": "/icons/isologo-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "/icons/isologo-512.png", "sizes": "512x512", "type": "image/png" },
     { "src": "/icons/isologo-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "screenshots": [
+    {
+      "src": "/capturas/portada-movil.png",
+      "sizes": "1080x1920",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Portada de QTPillo en el teléfono: reporta una infracción con una foto verificable"
+    },
+    {
+      "src": "/capturas/escritorio.png",
+      "sizes": "1920x1080",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "Portada de QTPillo en el escritorio"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Reportar una infracción",
+      "short_name": "Reportar",
+      "description": "Abre la cámara para reportar una infracción de tránsito",
+      "url": "/reportar",
+      "icons": [{ "src": "/icons/atajo-reportar-96.png", "sizes": "96x96", "type": "image/png" }]
+    },
+    {
+      "name": "Mis reportes",
+      "short_name": "Mis reportes",
+      "description": "Consulta el estado de tus reportes",
+      "url": "/mis-reportes",
+      "icons": [{ "src": "/icons/atajo-reportes-96.png", "sizes": "96x96", "type": "image/png" }]
+    },
+    {
+      "name": "Verificar un expediente",
+      "short_name": "Verificar",
+      "description": "Comprueba la integridad de un expediente con su número o su código QR",
+      "url": "/verificar",
+      "icons": [{ "src": "/icons/atajo-verificar-96.png", "sizes": "96x96", "type": "image/png" }]
+    }
   ]
 }

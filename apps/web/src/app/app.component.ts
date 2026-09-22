@@ -17,6 +17,11 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideBookOpen, lucideCamera, lucideHouse, lucideLayoutDashboard, lucideListChecks } from '@ng-icons/lucide';
 
 import { SesionService } from './compartido/clientes/sesion.service';
+import { ActualizacionPwaService } from './compartido/pwa/actualizacion-pwa.service';
+import { AvisoActualizacionComponent } from './compartido/pwa/aviso-actualizacion.component';
+import { AvisoInstalacionComponent } from './compartido/pwa/aviso-instalacion.component';
+import { InstalacionPwaService } from './compartido/pwa/instalacion-pwa.service';
+import { enFlujoDeCaptura } from './compartido/pwa/instalacion.logica';
 import { IsologoComponent } from './compartido/ui/isologo.component';
 import { TemaToggleComponent } from './compartido/ui/tema-toggle.component';
 
@@ -54,6 +59,10 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
  * (barra inferior de 44 px en móvil; enlaces en escritorio), <main> con el router y pie con
  * «Sin datos personales» y el enlace a la verificación pública.
  *
+ * Avisos de la PWA (instalación y versión nueva, `compartido/pwa`): bajo <main> y sobre el pie; en
+ * móvil quedan fijos encima de la navegación inferior sin taparla. No se pintan en modo documento
+ * ni en el flujo de captura (`/reportar`): ahí una recarga perdería la captura en curso.
+ *
  * Modo documento: si la ruta hoja declara `data.layout = 'documento'`, no se pintan cabecera,
  * navegación ni pie (el documento aporta sus franjas). Hay un único `<router-outlet>` para que el
  * cambio de modo no vuelva a crear la pantalla activa.
@@ -61,7 +70,16 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
 @Component({
   selector: 'qx-root',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, NgIcon, IsologoComponent, TemaToggleComponent],
+  imports: [
+    RouterOutlet,
+    RouterLink,
+    RouterLinkActive,
+    NgIcon,
+    IsologoComponent,
+    TemaToggleComponent,
+    AvisoInstalacionComponent,
+    AvisoActualizacionComponent,
+  ],
   viewProviders: [provideIcons({ lucideHouse, lucideCamera, lucideListChecks, lucideBookOpen, lucideLayoutDashboard })],
   template: `
     <a class="saltar" href="#contenido">Ir al contenido</a>
@@ -100,6 +118,16 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
     <main id="contenido" class="contenido" [class.documento]="modoDocumento()" tabindex="-1">
       <router-outlet />
     </main>
+
+    @if (hayAvisosPwa()) {
+      <!-- Carga diferida: el código de los avisos no entra en el bundle inicial -->
+      @defer {
+        <aside class="avisos-pwa" aria-label="Avisos de la aplicación" data-testid="avisos-pwa">
+          <qx-aviso-actualizacion />
+          <qx-aviso-instalacion />
+        </aside>
+      }
+    }
 
     @if (!modoDocumento()) {
       <footer class="pie">
@@ -159,11 +187,25 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
       .producto { display: none; }
     }
     .contenido.documento { padding: 0; }
+    .avisos-pwa {
+      position: sticky; bottom: var(--qx-space-4); z-index: 9; display: grid; gap: var(--qx-space-2);
+      width: min(100% - 2 * var(--qx-space-4), 480px); margin: 0 var(--qx-space-4) var(--qx-space-4) auto;
+      pointer-events: none;
+    }
+    .avisos-pwa > * { pointer-events: auto; }
+    @media (max-width: 767px) {
+      .avisos-pwa {
+        position: fixed; inset-inline: var(--qx-space-3); margin: 0; width: auto;
+        bottom: calc(var(--qx-tap-min) + 2 * var(--qx-space-1) + 1px + env(safe-area-inset-bottom) + var(--qx-space-2));
+      }
+    }
   `,
 })
 export class AppComponent {
   private readonly sesion = inject(SesionService);
   private readonly router = inject(Router);
+  private readonly instalacion = inject(InstalacionPwaService);
+  private readonly actualizacion = inject(ActualizacionPwaService);
 
   /**
    * true cuando la ruta hoja es un documento. Se decide en `ResolveEnd` (estado futuro, antes de
@@ -175,6 +217,25 @@ export class AppComponent {
       map((e) => layoutDeHoja(e instanceof ResolveEnd ? e.state.root : this.router.routerState.snapshot.root) === 'documento'),
     ),
     { initialValue: false },
+  );
+
+  private readonly url = toSignal(
+    this.router.events.pipe(
+      filter((e): e is NavigationEnd => e instanceof NavigationEnd),
+      map((e) => e.urlAfterRedirects),
+    ),
+    { initialValue: this.router.url },
+  );
+
+  /** En `/reportar` los avisos de la PWA esperan: no se interrumpe una captura. */
+  protected readonly enCaptura = computed(() => enFlujoDeCaptura(this.url()));
+
+  /** El contenedor de avisos solo existe si hay algo que avisar (sin landmark vacío). */
+  protected readonly hayAvisosPwa = computed(
+    () =>
+      !this.modoDocumento() &&
+      !this.enCaptura() &&
+      (this.instalacion.aviso() !== 'ninguno' || this.actualizacion.nuevaVersion()),
   );
 
   protected readonly enlaces = computed<readonly Enlace[]>(() =>

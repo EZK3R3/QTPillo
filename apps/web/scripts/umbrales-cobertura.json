@@ -43,7 +43,8 @@
         "src/app/compartido/contratos/validador-esquema.ts",
         "src/app/compartido/captcha/captcha.logica.ts",
         "src/app/compartido/clientes/api-custodia.logica.ts",
-        "src/app/funcionalidades/captura/ingesta/*.logica.ts"
+        "src/app/funcionalidades/captura/ingesta/*.logica.ts",
+        "src/app/compartido/pwa/*.logica.ts"
       ]
     }
   }
