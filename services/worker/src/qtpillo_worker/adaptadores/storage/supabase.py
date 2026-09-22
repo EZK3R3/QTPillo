@@ -11,6 +11,9 @@ from . import validar_ruta_storage
 
 class AccesoTransitorio(IOError):
     codigo = "error_ejecucion"
+    # Causa canónica opcional (p. ej. `objeto_ya_existe`) para que el consumidor
+    # distinga un conflicto idempotente de una caída real de Storage.
+    causa: str | None = None
 
 
 class SupabaseStorage:
@@ -67,5 +70,46 @@ class SupabaseStorage:
         )
         try:
             self._request(req, timeout=30).read()
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            raise AccesoTransitorio("Storage no disponible temporalmente") from exc
+
+    # --- objetos genéricos (corpus) -----------------------------------------
+    # A diferencia de los métodos de evidencia, estos NO aplican
+    # `validar_ruta_storage`: el corpus usa claves deterministas
+    # `<version>/<categoria>/<nombre_archivo>`, no el patrón uuid de evidencia.
+
+    def subir_objeto(self, bucket: str, ruta: str, contenido: bytes, mime: str, *,
+                     sobrescribir: bool = False) -> None:
+        """Sube un objeto genérico al bucket; idempotente por defecto.
+
+        Con `sobrescribir=False` (`x-upsert: false`) un objeto existente se
+        reporta como `AccesoTransitorio` con causa `objeto_ya_existe` en vez de
+        pisarlo. No valida la ruta contra el patrón de evidencia.
+        """
+        req = urllib.request.Request(
+            f"{self.url}/storage/v1/object/{bucket}/{ruta}", data=contenido, method="POST",
+            headers={"Authorization": f"Bearer {self._key}", "apikey": self._key,
+                     "Content-Type": mime, "x-upsert": "true" if sobrescribir else "false"},
+        )
+        try:
+            self._request(req, timeout=30).read()
+        except urllib.error.HTTPError as exc:
+            if not sobrescribir and exc.code in (400, 409):
+                conflicto = AccesoTransitorio("objeto ya existe en storage")
+                conflicto.causa = "objeto_ya_existe"
+                raise conflicto from exc
+            raise AccesoTransitorio("Storage no disponible temporalmente") from exc
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            raise AccesoTransitorio("Storage no disponible temporalmente") from exc
+
+    def descargar_objeto(self, bucket: str, ruta: str, *, timeout: float = 30) -> bytes:
+        """Descarga un objeto genérico sin la validación de ruta de evidencia."""
+        req = urllib.request.Request(
+            f"{self.url}/storage/v1/object/{bucket}/{ruta}",
+            headers={"Authorization": f"Bearer {self._key}", "apikey": self._key},
+        )
+        try:
+            response = self._request(req, timeout=timeout)
+            return response.read()
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             raise AccesoTransitorio("Storage no disponible temporalmente") from exc

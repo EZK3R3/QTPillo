@@ -183,7 +183,7 @@ def test_firmar_url_rechaza_buckets_ajenos_y_fallos() -> None:
     cliente, registro = da.cliente_http(lambda p: da.respuesta_json(500, {}))
     firmador = FirmadorUrlsStorage(da.SUPABASE_URL, da.SERVICE_ROLE_KEY, cliente)
     with pytest.raises(ErrorDominio):
-        firmador.firmar("pixelguard-dataset", "a/b.jpg", 60)
+        firmador.firmar("dataset", "a/b.jpg", 60)
     assert registro.peticiones == []
     with pytest.raises(ErrorDominio) as exc:
         firmador.firmar("evidencias-originales", "a/b.jpg", 60)

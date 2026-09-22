@@ -26,7 +26,7 @@ from .benchmark_ia_generada import (
     ejecutar_benchmark_ia_generada,
     reporte_a_evaluacion_corrida,
 )
-from .config import cargar_configuracion_remota
+from .config import cargar_configuracion_dataset, cargar_configuracion_remota
 
 
 def _gobierno(
@@ -190,7 +190,7 @@ def main(argv: list[str] | None = None) -> int:
         repositorio = PostgresRepositorio(os.environ["QTPILLO_DATABASE_URL"])
         muestras = repositorio.preparar_benchmark_ia_generada(args.version, args.particion)
         storage = SupabaseStorage(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
-        bucket = os.environ.get("DATASET_BUCKET", "dataset-privado")
+        bucket = cargar_configuracion_dataset(os.environ).dataset_bucket
         candidatos = {
             "innti-dev": construir_adaptador(
                 worker, "innti-dev", config.innti_dev_api_key, args.version),

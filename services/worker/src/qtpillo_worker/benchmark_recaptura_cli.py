@@ -11,6 +11,7 @@ from .adaptadores.inferencia.recaptura import RecapturaDetectorCPU
 from .benchmark_recaptura import ejecutar_benchmark_recaptura, reporte_a_evaluacion_corrida
 from .adaptadores.persistencia.postgres import PostgresRepositorio
 from .adaptadores.storage.supabase import SupabaseStorage
+from .config import cargar_configuracion_dataset
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -32,6 +33,7 @@ def main(argv: list[str] | None = None) -> int:
         "activo": metadata.get("dataset_activo") is True,
     }
     storage = SupabaseStorage(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
+    bucket = cargar_configuracion_dataset(os.environ).dataset_bucket
     detector = RecapturaDetectorCPU()
     reporte = ejecutar_benchmark_recaptura(
         args.version, detector, muestras=muestras, particion=args.particion,
@@ -40,7 +42,7 @@ def main(argv: list[str] | None = None) -> int:
         hash_esperado=dataset_hash,
         origen_dato="real",
         cargador_binarios=lambda muestra: storage.descargar_origen(
-            os.environ.get("DATASET_BUCKET", "dataset-privado"), str(muestra["ruta_storage"])
+            bucket, str(muestra["ruta_storage"])
         ),
     )
     payload = reporte_a_evaluacion_corrida(
