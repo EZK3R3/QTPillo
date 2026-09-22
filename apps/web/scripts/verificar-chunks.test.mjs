@@ -70,3 +70,22 @@ test('verificar-chunks: los patrones cubren echarts, zrender, ngx-echarts y @cfw
   }
   assert.ok(!PATRONES_PROHIBIDOS.some((p) => 'node_modules/@angular/core/fesm2022/core.mjs'.includes(p)));
 });
+
+test('DA-38: modulosAjenos encuentra las rutas de la otra superficie en cualquier archivo del build, inicial o lazy', async () => {
+  const { MODULOS_AJENOS, modulosAjenos } = await import('./verificar-chunks.mjs');
+  const build = {
+    outputs: {
+      'main.js': { inputs: { 'src/main.ts': {}, 'src/app/app.routes.ts': {} } },
+      'chunk-bo.js': { inputs: { 'src/app/funcionalidades/backoffice/backoffice.routes.ts': {} } },
+      'chunk-cap.js': { inputs: { 'src\\app\\funcionalidades\\captura\\captura.routes.ts': {} } },
+      // Salida CSS intermedia del componente: no llega a dist y no cuenta.
+      'entrar.component-X.css': { inputs: { 'angular:styles/component:css;abc;D:/w/src/app/funcionalidades/acceso/entrar.component.ts': {} } },
+    },
+  };
+  assert.deepEqual(modulosAjenos(build, 'portal'), [{ chunk: 'chunk-bo.js', entradas: ['src/app/funcionalidades/backoffice/backoffice.routes.ts'] }]);
+  assert.deepEqual(modulosAjenos(build, 'backoffice'), [{ chunk: 'chunk-cap.js', entradas: ['src/app/funcionalidades/captura/captura.routes.ts'] }]);
+  assert.deepEqual(modulosAjenos(build, 'todo'), []);
+  assert.deepEqual(modulosAjenos(build, 'desconocida'), []);
+  assert.deepEqual(modulosAjenos({}, 'portal'), []);
+  assert.ok(MODULOS_AJENOS.portal.every((m) => m.startsWith('src/app/')));
+});

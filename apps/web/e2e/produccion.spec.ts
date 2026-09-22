@@ -6,6 +6,7 @@ import { expect as expectBase, test, type Page } from '@playwright/test';
 
 import { CIUDAD_SINTETICA, MAPA_CALOR_SINTETICO, claveSesion, interceptarMapa, sesionSintetica as sesionMapa } from './fixtures/mapa-calor';
 import { interceptarMetricas, sesionSintetica as sesionMetricas } from './fixtures/metricas';
+import { BACKOFFICE_URL, PORTAL_URL, SUPERFICIE } from './fixtures/superficie';
 
 /**
  * Gate de producción (`pnpm --filter web e2e:produccion`, tras `build`): sirve `dist/web/browser` con
@@ -15,13 +16,25 @@ import { interceptarMetricas, sesionSintetica as sesionMetricas } from './fixtur
  *   se aplica bajo la CSP, el index no lleva manejadores `on*` ni `<script>` inline, cero violaciones CSP en
  *   consola y axe sin violaciones serias en claro y oscuro;
  * - `/mi-cuenta` no crea sesión (ningún `POST /auth/v1/signup`) y el CAPTCHA queda inactivo sin script del proveedor (E7, E8.1);
+ * - `/` sin sesión: el panel de acceso no hace ningún `POST /auth/v1/*` hasta enviar el correo, y al enviarlo solo `/otp` (S1, S2);
  * - `/backoffice/metricas` y `/backoffice/mapa` con sesión inyectada y PostgREST interceptado: las gráficas
  *   (ECharts SVG) y el GeoJSON como objeto se dibujan bajo la CSP sin `unsafe-eval` (E1.5, E3.1, DA-15);
- * - `/infracciones` sin red: el catálogo sale del `dataGroup` `catalogos-publicos` del service worker (E9.3, DA-32).
+ * - `/infracciones` sin red: el catálogo sale del `dataGroup` `catalogos-publicos` del service worker (E9.3, DA-32);
+ * - PWA instalable (S1, S8): `/manifest.webmanifest` 200 `application/manifest+json` idéntico a `src/` con los campos
+ *   de instalabilidad, `link[rel=manifest]`, íconos, capturas y atajos 200 `image/png`, `ngsw.json` 200 y, en móvil,
+ *   el service worker activo tras una visita y controlando la recarga.
+ *
+ * Por superficie (DA-38, `PUBLIC_SUPERFICIE` del build): en `backoffice` las rutas públicas son `/entrar` y `/verificar`,
+ * `/` y las rutas ciudadanas terminan en `/entrar`, la cabecera es la del personal y `Permissions-Policy` niega la cámara;
+ * en `portal`, `/backoffice/**` y `/entrar` salen al origen de PUBLIC_BACKOFFICE_URL (interceptado con `page.route`, sin
+ * red) con `volver` y sin `#access_token` porque no hay sesión. Los grupos ciudadanos no corren en `backoffice` y los
+ * del backoffice no corren en `portal`.
  */
 
 const expect = expectBase.configure({ timeout: 20_000 });
-const RUTAS = ['/', '/infracciones', '/verificar', '/mi-cuenta'];
+const RUTAS = SUPERFICIE === 'backoffice' ? ['/entrar', '/verificar'] : ['/', '/infracciones', '/verificar', '/mi-cuenta'];
+const CIUDADANA = SUPERFICIE !== 'backoffice';
+const CON_BACKOFFICE = SUPERFICIE !== 'portal';
 const IMPACTOS_SERIOS = new Set(['serious', 'critical']);
 const HOSTS_PERMITIDOS = /(^|\.)supabase\.co$|^fonts\.(googleapis|gstatic)\.com$/;
 const CSP = /Content Security Policy|inline event handler|Refused to|unsafe-eval|EvalError/i;
@@ -134,6 +147,7 @@ for (const ruta of RUTAS) {
 }
 
 test('/mi-cuenta sin sesión: no crea sesión (ningún POST /auth/v1/signup) y el CAPTCHA queda inactivo sin script del proveedor (E7, E8.1)', async ({ page }) => {
+  test.skip(!CIUDADANA, 'La superficie backoffice no tiene /mi-cuenta');
   const errores = capturarErrores(page);
   const auth: string[] = [];
   page.on('request', (r) => {
@@ -153,8 +167,36 @@ test('/mi-cuenta sin sesión: no crea sesión (ningún POST /auth/v1/signup) y e
   expect(errores.filter((t) => CSP.test(t))).toEqual([]);
 });
 
+test('/ sin sesión: el panel de acceso no hace ningún POST /auth/v1/* hasta enviar el formulario; al enviar, uno solo a /otp (S1, S2)', async ({ page }) => {
+  test.skip(!configurado, 'Falta apps/web/.env (el panel necesita el cliente Supabase configurado)');
+  test.skip(!CIUDADANA, 'La superficie backoffice no tiene portada');
+  const errores = capturarErrores(page);
+  const auth: string[] = [];
+  page.on('request', (r) => {
+    const url = new URL(r.url());
+    if (/\/auth\/v1\//.test(url.pathname)) auth.push(`${r.method()} ${url.pathname}`);
+  });
+  // Solo el envío se intercepta: nunca sale un correo real desde el gate.
+  await page.route('**/auth/v1/otp**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
+
+  await page.goto('/', { waitUntil: 'load' });
+  const panel = page.getByTestId('panel-acceso');
+  await expect(panel).toHaveAttribute('data-estado', 'sin_sesion');
+  await expect(panel.getByTestId('btn-enviar-acceso')).toBeEnabled();
+  await page.waitForLoadState('networkidle');
+  expect(auth.filter((a) => a.startsWith('POST')), 'POST a Auth al abrir la portada').toEqual([]);
+  expect(await page.evaluate((clave) => localStorage.getItem(clave), claveSesion(URL_SUPABASE))).toBeNull();
+
+  await panel.getByTestId('input-correo-portada').fill('persona.sintetica@example.com');
+  await panel.getByTestId('btn-enviar-acceso').click();
+  await expect(panel.getByTestId('aviso-acceso-enviado')).toBeVisible();
+  expect(auth.filter((a) => a.startsWith('POST'))).toEqual(['POST /auth/v1/otp']);
+  expect(errores.filter((t) => CSP.test(t)), 'violaciones CSP en consola').toEqual([]);
+});
+
 test.describe('backoffice con sesión inyectada y PostgREST interceptado (sin inicios de sesión)', () => {
   test.skip(() => !configurado, 'Falta apps/web/.env (la clave del almacenamiento de la sesión sale de PUBLIC_SUPABASE_URL)');
+  test.skip(() => !CON_BACKOFFICE, 'La superficie portal no tiene rutas del backoffice (salen a su origen)');
   test.skip(({ isMobile }) => isMobile, 'El backoffice se prueba en escritorio');
 
   test('/backoffice/metricas: estado vacío honesto con real y gráficas ECharts (SVG) simuladas dibujadas bajo la CSP sin unsafe-eval (E1.5, DA-15)', async ({ page }) => {
@@ -222,6 +264,7 @@ test.describe('backoffice con sesión inyectada y PostgREST interceptado (sin in
 test.describe('catálogo sin red desde el dataGroup catalogos-publicos (E9.3, DA-32)', () => {
   test.use({ serviceWorkers: 'allow' });
   test.skip(() => !configurado, 'Falta apps/web/.env: el catálogo se lee del proyecto Supabase');
+  test.skip(() => !CIUDADANA, 'La superficie backoffice no tiene /infracciones');
   test.skip(({ isMobile }) => !isMobile, 'La PWA ciudadana se prueba en el proyecto móvil');
 
   test('tras una visita con red, /infracciones vuelve a mostrar los 5 códigos sin conexión y las lecturas salen del service worker', async ({ page, context }) => {
@@ -273,5 +316,140 @@ test.describe('catálogo sin red desde el dataGroup catalogos-publicos (E9.3, DA
     }
     // Sin red los recursos externos (fuentes) fallan con avisos de red, no con violaciones CSP.
     expect(errores.filter((t) => CSP.test(t)), 'violaciones CSP en consola').toEqual([]);
+  });
+});
+
+test.describe('PWA instalable: manifest, íconos, capturas y service worker servidos (S1, S8)', () => {
+  const manifestFuente = JSON.parse(readFileSync(resolve(process.cwd(), 'src/manifest.webmanifest'), 'utf8')) as {
+    icons: { src: string }[];
+    screenshots: { src: string }[];
+    shortcuts: { url: string; icons: { src: string }[] }[];
+  };
+
+  test('/manifest.webmanifest 200 application/manifest+json con los campos de S1; link[rel=manifest]; imágenes 200 image/png; ngsw.json 200', async ({ page, request }) => {
+    await page.goto('/', { waitUntil: 'load' });
+    const href = await page.locator('link[rel="manifest"]').getAttribute('href');
+    expect(href, 'link[rel=manifest] en el index').toBeTruthy();
+    const urlManifest = new URL(href ?? '', page.url()).pathname;
+    expect(urlManifest).toBe('/manifest.webmanifest');
+
+    const respuesta = await request.get(urlManifest);
+    expect(respuesta.status()).toBe(200);
+    expect(respuesta.headers()['content-type']).toMatch(/^application\/manifest\+json/);
+    const servido = (await respuesta.json()) as Record<string, unknown>;
+    expect(servido, 'el manifest servido es el de src/ que valida verificar-manifest.mjs').toEqual(manifestFuente);
+    expect(servido).toMatchObject({
+      id: '/',
+      start_url: '/',
+      scope: '/',
+      display: 'standalone',
+      display_override: ['standalone', 'minimal-ui'],
+      lang: 'es-CO',
+      theme_color: '#211C33',
+    });
+    expect(servido).not.toHaveProperty('share_target');
+    expect(manifestFuente.shortcuts.map((a) => a.url)).toEqual(['/reportar', '/mis-reportes', '/verificar']);
+
+    const imagenes = [...manifestFuente.icons, ...manifestFuente.screenshots, ...manifestFuente.shortcuts.flatMap((a) => a.icons)].map((i) => i.src);
+    for (const src of imagenes) {
+      const r = await request.get(src);
+      expect.soft(r.status(), src).toBe(200);
+      expect.soft(r.headers()['content-type'], src).toMatch(/^image\/png/);
+    }
+
+    const ngsw = await request.get('/ngsw.json');
+    expect(ngsw.status()).toBe(200);
+    expect(((await ngsw.json()) as { configVersion?: number }).configVersion).toBe(1);
+    expect(test.info().errors.length, 'recursos de la PWA fallidos (detalle arriba)').toBe(0);
+  });
+
+  test.describe('service worker', () => {
+    test.use({ serviceWorkers: 'allow' });
+    test.skip(({ isMobile }) => !isMobile, 'La PWA ciudadana se prueba en el proyecto móvil');
+
+    test('tras una visita a / el service worker de Angular queda activo y controla la recarga', async ({ page }) => {
+      test.setTimeout(90_000);
+      const errores = capturarErrores(page);
+      await page.goto('/', { waitUntil: 'load' });
+      await expect
+        .poll(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistration())?.active?.scriptURL ?? null), { timeout: 60_000, message: 'service worker activo' })
+        .toMatch(/\/ngsw-worker\.js$/);
+      await page.reload({ waitUntil: 'load' });
+      expect(await page.evaluate(() => navigator.serviceWorker.controller?.scriptURL ?? null)).toMatch(/\/ngsw-worker\.js$/);
+      expect(errores.filter((t) => CSP.test(t)), 'violaciones CSP en consola').toEqual([]);
+    });
+  });
+});
+
+test.describe('superficie backoffice (DA-38, S4, S5)', () => {
+  test.skip(() => SUPERFICIE !== 'backoffice', 'Solo en el build PUBLIC_SUPERFICIE=backoffice');
+
+  test('/ termina en /entrar con la cabecera del personal y Permissions-Policy niega cámara y ubicación', async ({ page }) => {
+    const errores = capturarErrores(page);
+    const respuesta = await page.goto('/', { waitUntil: 'load' });
+    expect(respuesta?.headers()['permissions-policy']).toBe('camera=(), geolocation=(), microphone=(), payment=(), usb=()');
+    expect(respuesta?.headers()['referrer-policy']).toBe('no-referrer');
+    await expect(page).toHaveURL(/\/entrar$/);
+    await expect(page.getByTestId('pantalla-entrar')).toBeVisible();
+    await expect(page.getByTestId('etiqueta-entorno')).toHaveText('Backoffice · validación');
+    await expect(page.getByTestId('nav-reportar')).toHaveCount(0);
+    if (PORTAL_URL) await expect(page.getByTestId('pie-ir-portal')).toHaveAttribute('href', PORTAL_URL);
+    expect(errores.filter((t) => CSP.test(t)), 'violaciones CSP en consola').toEqual([]);
+  });
+
+  test('las rutas ciudadanas no existen: /reportar, /mis-reportes, /mi-cuenta e /infracciones terminan en /entrar', async ({ page }) => {
+    for (const ruta of ['/reportar', '/mis-reportes', '/mi-cuenta', '/infracciones']) {
+      await page.goto(ruta, { waitUntil: 'load' });
+      await expect(page, ruta).toHaveURL(/\/entrar$/);
+      await expect(page.getByTestId('pantalla-entrar')).toBeVisible();
+    }
+    await expect(page.getByTestId('pantalla-reportar')).toHaveCount(0);
+  });
+
+  test('/verificar sirve la verificación pública (el QR es compartible)', async ({ page }) => {
+    const respuesta = await page.goto('/verificar', { waitUntil: 'load' });
+    expect(respuesta?.status()).toBe(200);
+    await expect(page.getByTestId('pantalla-verificar')).toBeVisible();
+  });
+});
+
+test.describe('superficie portal (DA-38, S1, S5)', () => {
+  test.skip(() => SUPERFICIE !== 'portal' || !BACKOFFICE_URL, 'Solo en el build PUBLIC_SUPERFICIE=portal con PUBLIC_BACKOFFICE_URL');
+
+  /** Intercepta el origen del backoffice (sin red) y devuelve las URL a las que llegó la navegación. */
+  async function interceptarBackoffice(page: Page): Promise<string[]> {
+    const llegadas: string[] = [];
+    await page.route(`${BACKOFFICE_URL}/**`, (route) => {
+      llegadas.push(route.request().url());
+      return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: '<!doctype html><title>Backoffice</title><h1>Backoffice</h1>' });
+    });
+    return llegadas;
+  }
+
+  test('Permissions-Policy del portal permite cámara y ubicación solo al propio origen', async ({ page }) => {
+    const respuesta = await page.goto('/', { waitUntil: 'load' });
+    expect(respuesta?.headers()['permissions-policy']).toBe('camera=(self), geolocation=(self), microphone=(), payment=(), usb=()');
+  });
+
+  test.describe('salidas al backoffice', () => {
+    test.skip(({ isMobile }) => isMobile, 'Una vez basta: la salida no depende del dispositivo');
+
+    for (const [ruta, volver] of [
+      ['/backoffice/metricas', '/backoffice/metricas'],
+      ['/backoffice', '/backoffice'],
+      ['/entrar?volver=%2Fbackoffice%2Fmapa', '/backoffice/mapa'],
+    ] as const) {
+      test(`${ruta} sale al origen del backoffice en /entrar?volver=${volver} sin #access_token (sin sesión)`, async ({ page }) => {
+        const llegadas = await interceptarBackoffice(page);
+        await page.goto(ruta);
+        await page.waitForURL(`${BACKOFFICE_URL}/**`);
+        const destino = new URL(page.url());
+        expect(destino.origin + destino.pathname).toBe(`${BACKOFFICE_URL}/entrar`);
+        expect(destino.searchParams.get('volver')).toBe(volver);
+        expect(destino.hash).toBe('');
+        expect(llegadas.length).toBeGreaterThan(0);
+        expect(llegadas.every((u) => !u.includes('access_token'))).toBe(true);
+      });
+    }
   });
 });

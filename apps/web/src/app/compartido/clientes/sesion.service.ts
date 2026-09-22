@@ -4,11 +4,15 @@ import type { Database } from '@contratos/generated/database.types';
 
 import { opcionesCaptcha } from '../captcha/captcha.logica';
 import { SupabaseService } from './supabase.service';
+import { TraspasoSesionService } from './traspaso-sesion.service';
 
 /** Rol de aplicación tal como lo define el enum `rol_usuario` de la base. */
 export type RolUsuario = Database['public']['Enums']['rol_usuario'];
 
 export const ROLES_BACKOFFICE: readonly RolUsuario[] = ['validador', 'administrador'];
+
+/** Estado del traspaso de sesión desde el portal (DA-39): `aplicando` mientras `/entrar` abre el backoffice. */
+export type EstadoTraspaso = 'ninguno' | 'aplicando' | 'ok' | 'rechazado';
 
 /** Tipos de código de un solo uso que verifica la web (DA-18): entrar con correo o confirmar un correo vinculado. */
 export type TipoCodigoCorreo = 'email' | 'email_change';
@@ -20,14 +24,18 @@ export type TipoCodigoCorreo = 'email' | 'email_change';
  * - `vincularCorreo` convierte la sesión anónima en permanente conservando el `uid`; el correo se confirma
  *   con el enlace (`detectSessionInUrl`) o con el código de 6 dígitos (`verificarCodigo`).
  * - Los `captchaToken` llegan de `PUERTO_CAPTCHA` (DA-19); sin token la llamada a Auth sale sin el campo.
+ * - Traspaso desde el portal (DA-39): antes de leer la sesión persistida aplica el fragmento que
+ *   `TraspasoSesionService` capturó en el arranque; `traspaso` expone el desenlace a `/entrar`.
  */
 @Injectable({ providedIn: 'root' })
 export class SesionService {
   private readonly supabase = inject(SupabaseService);
+  private readonly traspasoSesion = inject(TraspasoSesionService);
 
   readonly usuario = signal<User | null>(null);
   readonly rol = signal<RolUsuario | null>(null);
   readonly cargando = signal(true);
+  readonly traspaso = signal<EstadoTraspaso>('ninguno');
 
   readonly uid = computed(() => this.usuario()?.id ?? null);
   readonly esAnonimo = computed(() => this.usuario()?.is_anonymous ?? true);
@@ -118,6 +126,23 @@ export class SesionService {
   }
 
   /**
+   * Acceso ciudadano desde la portada (DA-46): entra con el correo o, si no hay cuenta, la crea
+   * (`shouldCreateUser: true`); sin contraseña, con enlace y código de 6 dígitos. Solo sin sesión: con una sesión
+   * anónima activa la portada ofrece vincular el correo (conserva el `uid` y sus reportes) y esta llamada se rechaza
+   * sin tocar Auth. `captchaToken` (acción `otp`, DA-19) solo viaja si llega. Propaga el error de Auth sin
+   * interpretarlo: `resultadoAcceso` lo convierte en el mensaje neutro único.
+   */
+  async entrarOCrearConCorreo(email: string, redirigirA: string, captchaToken?: string | null): Promise<void> {
+    await this.inicial;
+    if (this.usuario()?.is_anonymous) throw new Error('sesion_anonima_activa');
+    const { error } = await this.supabase.cliente.auth.signInWithOtp({
+      email,
+      options: { shouldCreateUser: true, emailRedirectTo: redirigirA, ...opcionesCaptcha(captchaToken) },
+    });
+    if (error) throw error;
+  }
+
+  /**
    * Verifica el código de 6 dígitos del correo en la misma pestaña (DA-18): `email` para entrar con una cuenta
    * existente, `email_change` para confirmar el correo recién vinculado. Con éxito la sesión queda creada o
    * actualizada y se relee el rol.
@@ -161,6 +186,10 @@ export class SesionService {
   private async inicializar(): Promise<void> {
     try {
       if (!this.supabase.configurado) return;
+      if (this.traspasoSesion.pendiente()) {
+        this.traspaso.set('aplicando');
+        this.traspaso.set(await this.traspasoSesion.aplicar(this.supabase.cliente.auth));
+      }
       const { data } = await this.supabase.cliente.auth.getSession();
       await this.aplicarUsuario(data.session?.user ?? null);
       this.supabase.cliente.auth.onAuthStateChange((evento: AuthChangeEvent, sesion: Session | null) => {

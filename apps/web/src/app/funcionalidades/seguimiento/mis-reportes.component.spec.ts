@@ -1,6 +1,6 @@
 import { computed, signal } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 import { vi } from 'vitest';
 
 import { PUERTO_CAPTCHA, type PuertoCaptcha } from '../../compartido/captcha/puerto-captcha';
@@ -95,6 +95,12 @@ async function esperarEstado(fixture: ComponentFixture<MisReportesComponent>, li
     expect(listo(fixture.nativeElement as HTMLElement)).toBe(true);
   });
 }
+
+const FILAS_HISTORIAL = [
+  { ...FILA, reporte_id: '1f3a9c1e-8b47-4d2a-9f31-6c0e5a7b8d01', estado: 'en_revision', numero_expediente: 'QTP-2026-000101', analisis_creado_en: new Date().toISOString() },
+  { ...FILA, reporte_id: '1f3a9c1e-8b47-4d2a-9f31-6c0e5a7b8d02', estado: 'aprobado', numero_expediente: 'QTP-2026-000102', analisis_creado_en: '2025-01-10T15:00:00Z' },
+  { ...FILA, reporte_id: '1f3a9c1e-8b47-4d2a-9f31-6c0e5a7b8d03', estado: 'recibido', numero_expediente: null, analisis_creado_en: new Date().toISOString() },
+] as unknown as FilaMisReportes[];
 
 describe('MisReportesComponent', () => {
   it('sin sesión crea la anónima una vez, lista los reportes propios, se suscribe con ese uid y ofrece vincular correo y «Mi cuenta»', async () => {
@@ -219,6 +225,84 @@ describe('MisReportesComponent', () => {
       const { fixture } = montar({ sesion, puerto });
       await esperarEstado(fixture, (r) => (r.textContent ?? '').includes('Código CAP-FALLO'));
       expect(sesion.asegurarSesion).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('historial: resumen, filtros y comprobante (S5, S6, S7)', () => {
+    const ids = (raiz: HTMLElement) => [...raiz.querySelectorAll('[data-testid="item-reporte"]')].map((e) => e.getAttribute('data-reporte-id'));
+
+    it('resume por grupo, sin score ni señales, y enlaza el comprobante solo con expediente', async () => {
+      const sesion = sesionSimulada(UID_PREVIO);
+      const { fixture, raiz, porTestid } = montar({ sesion, filas: FILAS_HISTORIAL });
+      await esperarEstado(fixture, (r) => r.querySelector('[data-testid="lista-reportes"]') !== null);
+      const resumen = porTestid('resumen-reportes');
+      expect(resumen?.getAttribute('data-total')).toBe('3');
+      expect(resumen?.getAttribute('data-grupo-en_revision')).toBe('1');
+      expect(resumen?.getAttribute('data-grupo-decididos')).toBe('1');
+      expect(resumen?.getAttribute('data-grupo-enviados')).toBe('1');
+      expect(resumen?.getAttribute('data-grupo-archivados')).toBe('0');
+      expect(porTestid('filtro-grupo-todos')?.getAttribute('aria-pressed')).toBe('true');
+      expect(porTestid('conteo-historial')?.textContent).toContain('Mostrando tus 3 reportes');
+      const comprobantes = [...raiz.querySelectorAll<HTMLAnchorElement>('[data-testid="lnk-comprobante"]')];
+      expect(comprobantes.map((a) => a.getAttribute('href'))).toEqual([
+        `/mis-reportes/${FILAS_HISTORIAL[0]!.reporte_id}/comprobante`,
+        `/mis-reportes/${FILAS_HISTORIAL[1]!.reporte_id}/comprobante`,
+      ]);
+      expect(raiz.textContent).not.toMatch(/score|señal|confianza|puntaje/i);
+    });
+
+    it('un chip cambia la lista y la URL (?estado=), y «Siempre» con «Quitar filtros» la limpian', async () => {
+      const sesion = sesionSimulada(UID_PREVIO);
+      const { fixture, raiz, porTestid } = montar({ sesion, filas: FILAS_HISTORIAL });
+      const router = TestBed.inject(Router);
+      await esperarEstado(fixture, (r) => r.querySelector('[data-testid="lista-reportes"]') !== null);
+      porTestid('filtro-grupo-en_revision')?.click();
+      await esperarEstado(fixture, (r) => ids(r).length === 1);
+      expect(router.url).toBe('/?estado=en_revision');
+      expect(ids(raiz)).toEqual([FILAS_HISTORIAL[0]!.reporte_id]);
+      expect(porTestid('filtro-grupo-en_revision')?.getAttribute('aria-pressed')).toBe('true');
+      expect(porTestid('conteo-historial')?.textContent).toContain('Mostrando 1 de 3 reportes');
+
+      porTestid('filtro-grupo-todos')?.click();
+      await esperarEstado(fixture, (r) => ids(r).length === 3);
+      porTestid('filtro-dias-30')?.click();
+      await esperarEstado(fixture, (r) => ids(r).length === 2);
+      expect(router.url).toMatch(/^\/\?desde=\d{4}-\d{2}-\d{2}&hasta=\d{4}-\d{2}-\d{2}$/);
+      expect(porTestid('filtro-dias-30')?.getAttribute('aria-pressed')).toBe('true');
+      porTestid('btn-limpiar-filtros')?.click();
+      await esperarEstado(fixture, (r) => ids(r).length === 3);
+      expect(router.url).toBe('/');
+    });
+
+    it('las fechas propias filtran y un rango sin resultados muestra el estado vacío honesto', async () => {
+      const sesion = sesionSimulada(UID_PREVIO);
+      const { fixture, porTestid } = montar({ sesion, filas: FILAS_HISTORIAL });
+      const router = TestBed.inject(Router);
+      await esperarEstado(fixture, (r) => r.querySelector('[data-testid="lista-reportes"]') !== null);
+      const desde = porTestid('filtro-desde') as HTMLInputElement;
+      desde.value = '2025-01-01';
+      desde.dispatchEvent(new Event('change'));
+      const hasta = porTestid('filtro-hasta') as HTMLInputElement;
+      await esperarEstado(fixture, () => router.url.includes('desde=2025-01-01'));
+      hasta.value = '2025-01-31';
+      hasta.dispatchEvent(new Event('change'));
+      await esperarEstado(fixture, (r) => ids(r).length === 1);
+      expect(ids(fixture.nativeElement as HTMLElement)).toEqual([FILAS_HISTORIAL[1]!.reporte_id]);
+
+      await router.navigateByUrl('/?estado=archivados');
+      await esperarEstado(fixture, (r) => r.querySelector('[data-testid="historial-vacio-filtrado"]') !== null);
+      expect(porTestid('historial-vacio-filtrado')?.textContent).toContain('Archivados');
+      expect(porTestid('lista-reportes')).toBeNull();
+      porTestid('btn-limpiar-filtros-vacio')?.click();
+      await esperarEstado(fixture, (r) => ids(r).length === 3);
+      expect(router.url).toBe('/');
+    });
+
+    it('params inválidos en la URL se ignoran (sin filtro)', async () => {
+      const sesion = sesionSimulada(UID_PREVIO);
+      const { fixture } = montar({ sesion, filas: FILAS_HISTORIAL });
+      await TestBed.inject(Router).navigateByUrl('/?estado=score&desde=ayer');
+      await esperarEstado(fixture, (r) => ids(r).length === 3);
     });
   });
 });

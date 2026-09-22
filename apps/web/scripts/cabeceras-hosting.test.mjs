@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { cabecerasHosting, origenDe, politicaContenido } from './cabeceras-hosting.mjs';
+import { PERMISOS_POR_SUPERFICIE, cabecerasHosting, origenDe, politicaContenido } from './cabeceras-hosting.mjs';
 
 const directivas = (csp) => new Map(csp.split(';').map((d) => d.trim().split(/\s+/)).map(([n, ...f]) => [n, f]));
 
@@ -41,4 +41,27 @@ test('cabeceras de hosting: HSTS, nosniff, Referrer-Policy y Permissions-Policy 
   assert.equal(c['X-Content-Type-Options'], 'nosniff');
   assert.equal(c['Referrer-Policy'], 'no-referrer');
   assert.match(c['Permissions-Policy'], /camera=\(self\), geolocation=\(self\)/);
+});
+
+test('cabeceras por superficie (DA-38): el backoffice niega cámara y ubicación; portal y todo las permiten a su origen', () => {
+  const backoffice = cabecerasHosting({ superficie: 'backoffice', supabaseUrl: 'https://abcdefgh.supabase.co' });
+  assert.equal(backoffice['Permissions-Policy'], 'camera=(), geolocation=(), microphone=(), payment=(), usb=()');
+  assert.equal(backoffice['Referrer-Policy'], 'no-referrer');
+  for (const superficie of ['portal', 'todo']) {
+    assert.match(cabecerasHosting({ superficie })['Permissions-Policy'], /^camera=\(self\), geolocation=\(self\), microphone=\(\)/);
+  }
+  assert.equal(cabecerasHosting()['Permissions-Policy'], PERMISOS_POR_SUPERFICIE.todo);
+  assert.throws(() => cabecerasHosting({ superficie: 'admin' }), /superficie desconocida/);
+});
+
+test('cabeceras por superficie: la CSP es la misma en las tres y nunca lleva el otro origen, http:// ni form-action ajeno', () => {
+  const base = { supabaseUrl: 'https://abcdefgh.supabase.co', apiUrl: 'https://api.qtpillo.test' };
+  const csp = ['portal', 'backoffice', 'todo'].map((superficie) => cabecerasHosting({ superficie, ...base })['Content-Security-Policy']);
+  assert.equal(new Set(csp).size, 1);
+  for (const politica of csp) {
+    assert.ok(!/portal\.qtpillo\.test|backoffice\.qtpillo\.test/.test(politica), 'sin el otro origen');
+    assert.ok(!/http:\/\//.test(politica), 'sin http://');
+    assert.deepEqual(directivas(politica).get('form-action'), ["'self'"]);
+    assert.deepEqual(directivas(politica).get('frame-ancestors'), ["'none'"]);
+  }
 });

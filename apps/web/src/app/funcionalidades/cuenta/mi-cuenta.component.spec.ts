@@ -53,6 +53,7 @@ function sesionFalsa(op: { usuario: UsuarioFalso | null; rol?: RolUsuario | null
     uid: computed(() => usuario()?.id ?? null),
     tieneSesion: computed(() => usuario() !== null),
     esAnonimo: computed(() => usuario()?.is_anonymous ?? true),
+    esBackoffice: computed(() => rol() === 'validador' || rol() === 'administrador'),
     listo: vi.fn(async () => undefined),
     asegurarSesion: vi.fn(async () => 'nunca'),
     entrarConEnlace: vi.fn(async () => undefined),
@@ -364,7 +365,7 @@ describe('qx-mi-cuenta', () => {
     const { porTestid, refrescar, salida, navegar } = await montar({ sesion, salida: 'ocupada' });
     expect(porTestid('estado-cuenta')?.getAttribute('data-estado')).toBe('con_correo');
     expect(porTestid('correo-cuenta')?.textContent).toBe('p***a@example.com');
-    expect(porTestid('lnk-backoffice-cuenta')).toBeNull();
+    expect(porTestid('btn-ir-backoffice')).toBeNull();
     // Abrir ya con cuenta no es una transición: ni aviso de confirmación ni navegación.
     expect(porTestid('aviso-correo-confirmado')).toBeNull();
     expect(navegar).not.toHaveBeenCalled();
@@ -375,11 +376,13 @@ describe('qx-mi-cuenta', () => {
     expect(porTestid('aviso-salida-cuenta')?.textContent).toContain(MENSAJE_SALIDA_OCUPADA);
   });
 
-  it('el personal ve el enlace al backoffice', async () => {
+  it('el personal ve «Ir al backoffice» y lleva a /backoffice (S10)', async () => {
     const sesion = sesionFalsa({ usuario: { id: 'u-val', is_anonymous: false, email: 'validador@example.com' }, rol: 'validador' });
-    const { porTestid } = await montar({ sesion });
+    const { porTestid, navegar, refrescar } = await montar({ sesion });
     expect(porTestid('estado-cuenta')?.getAttribute('data-estado')).toBe('personal');
-    expect(porTestid('lnk-backoffice-cuenta')?.getAttribute('href')).toBe('/backoffice');
+    porTestid('btn-ir-backoffice')?.click();
+    await refrescar();
+    expect(navegar).toHaveBeenCalledWith('/backoffice');
     expect(porTestid('btn-cerrar-sesion-cuenta')).not.toBeNull();
     expect(porTestid('form-entrar-cuenta')).toBeNull();
   });

@@ -6,11 +6,13 @@ sus colores de `src/styles/tokens.css` a través de `var(--qx-*)`; ningún hex s
 | componente | selector | entradas | `data-testid` |
 |---|---|---|---|
 | Botón (§14: 44 px, radio 8 px, Lato 700) | `qx-boton` | `variante` (`primaria`/`secundaria`/`peligro`/`fantasma`), `tipo`, `deshabilitado`, `ocupado` (`aria-busy`), `grande`, `etiqueta`, `testid` (se aplica al `<button>` interno); salida `pulsado` | el que se pase en `testid` |
+| Aviso en línea (§5.1) | `qx-aviso` | `tono` (`info`/`warning`/`danger`/`success`; `danger` → `role="alert"`, el resto `status`), `titulo`, `descartable`, `testid` (en el host), `iconoSvg` (SVG de un ícono Lucide en lugar del ícono del tono); salida `descartado` | el que se pase en `testid` (por defecto `aviso`) |
 | Badge de estado (§5.1, §9.4) | `qx-state-badge` | `estado` (valor de `estado_reporte`; desconocido/nulo → neutro) | `badge-estado` |
 | Hash / expediente (§4.3) | `qx-hash` | `valor` (obligatorio), `etiqueta`, `copiable` | `hash-valor`, `hash-copiar` |
 | Isologo (provisional) | `qx-isologo` | `variante` (`marca`/`positivo`/`negativo`/`heredado`), `tamano` (47 px mínimo si va solo), `etiqueta` (vacía = decorativo) | — |
 | Estado vacío (§9.5) | `qx-estado-vacio` | `titulo`, `frase` (obligatoria); proyección `[accion]` | `estado-vacio` |
 | Esqueleto (§9.5) | `qx-esqueleto` | `lineas`, `alto`, `ancho` | `esqueleto` |
+| «Ir al backoffice» (S10) | `qx-boton-backoffice` | `volver` (por defecto `/backoffice`), `compacto` (cabecera: en móvil solo el ícono con texto accesible). Tono institucional (azul oscuro de marca con borde). Existe solo si `NavegacionBackofficeService.puedeIr()` (rol de `perfiles.rol` y superficie distinta de `backoffice`, DA-38); navega con `NavegacionBackofficeService.irAlBackoffice(volver)`; `aria-busy` mientras navega | `btn-ir-backoffice` (`data-externo`) |
 | Conmutador de tema (§12) | `qx-tema-toggle` | — (usa `TemaService`) | `tema-toggle` |
 
 Funciones puras exportadas (con spec): `presentarEstado()` y `PRESENTACION_ESTADOS` en `estados.ts`;

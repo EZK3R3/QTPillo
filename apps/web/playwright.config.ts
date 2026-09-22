@@ -7,17 +7,21 @@ import { defineConfig, devices, type PlaywrightTestConfig } from '@playwright/te
  * Los proyectos cubren escritorio (backoffice) y móvil (PWA ciudadana).
  *
  * Gate de producción (`pnpm --filter web e2e:produccion`, o `QX_E2E_PRODUCCION=1`): solo
- * `e2e/produccion.spec.ts`, contra `dist/web/browser` servido por `scripts/servir-dist.mjs` en 4321 con
- * las cabeceras de hosting; no levanta `ng serve`. El resto de la suite nunca corre ese spec.
+ * `e2e/produccion.spec.ts` y `e2e/pwa.spec.ts` (PWA instalable, sin sesión), contra `dist/web/browser` servido
+ * por `scripts/servir-dist.mjs` en 4321 con las cabeceras de hosting; no levanta `ng serve`. El resto de la suite
+ * nunca corre esos dos specs.
  */
 const produccion =
   process.env['npm_lifecycle_event'] === 'e2e:produccion' ||
   process.env['QX_E2E_PRODUCCION'] === '1';
 
-const gateProduccion: Pick<PlaywrightTestConfig, 'testMatch' | 'projects' | 'webServer'> & {
+const SPECS_PRODUCCION = ['produccion.spec.ts', 'pwa.spec.ts'];
+
+const gateProduccion: Pick<PlaywrightTestConfig, 'projects' | 'webServer'> & {
+  testMatch: string[];
   baseURL: string;
 } = {
-  testMatch: 'produccion.spec.ts',
+  testMatch: SPECS_PRODUCCION,
   baseURL: 'http://127.0.0.1:4321',
   projects: [
     { name: 'produccion-escritorio', use: { ...devices['Desktop Chrome'] } },
@@ -33,7 +37,7 @@ const gateProduccion: Pick<PlaywrightTestConfig, 'testMatch' | 'projects' | 'web
 
 export default defineConfig({
   testDir: './e2e',
-  ...(produccion ? { testMatch: gateProduccion.testMatch } : { testIgnore: 'produccion.spec.ts' }),
+  ...(produccion ? { testMatch: gateProduccion.testMatch } : { testIgnore: SPECS_PRODUCCION }),
   fullyParallel: true,
   forbidOnly: !!process.env['CI'],
   retries: process.env['CI'] ? 2 : 0,

@@ -5,6 +5,7 @@ import { CaptchaComponent, pedidorCaptcha } from '../../compartido/captcha/captc
 import { SesionService } from '../../compartido/clientes/sesion.service';
 import { SupabaseService } from '../../compartido/clientes/supabase.service';
 import { AvisoComponent } from '../../compartido/ui/aviso.component';
+import { BotonBackofficeComponent } from '../../compartido/ui/boton-backoffice.component';
 import { BotonComponent } from '../../compartido/ui/boton.component';
 import { EsqueletoComponent } from '../../compartido/ui/esqueleto.component';
 import { correoValido } from '../acceso/acceso.logica';
@@ -34,7 +35,8 @@ const RUTA_MIS_REPORTES = '/mis-reportes';
  * - `anonima`: vincular correo (`qx-vincular-correo`) o entrar con un correo que ya guarda reportes; si la cola tiene
  *   envíos de este `uid`, avisa y exige la casilla antes de reemplazar la sesión.
  * - `pendiente_confirmacion`: código `email_change` para el correo recién vinculado.
- * - `con_correo` / `personal`: correo enmascarado, cerrar sesión por `SalidaSesionService`, enlace al backoffice.
+ * - `con_correo` / `personal`: correo enmascarado, cerrar sesión por `SalidaSesionService`; el personal además
+ *   «Ir al backoffice» (`qx-boton-backoffice`).
  * El éxito de un código se detecta por la transición de la sesión (`alTransitarCuenta`), no por el output del
  * formulario: `verificarCodigo` cambia `usuario()` antes de resolver y ese cambio retira el formulario de la pantalla.
  * El enlace mágico vuelve aquí (`#access_token=…`, flujo implícito): con la sesión creada sigue a «Mis reportes».
@@ -43,7 +45,7 @@ const RUTA_MIS_REPORTES = '/mis-reportes';
 @Component({
   selector: 'qx-mi-cuenta',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, AvisoComponent, BotonComponent, CaptchaComponent, EsqueletoComponent, FormCodigoComponent, VincularCorreoComponent],
+  imports: [RouterLink, AvisoComponent, BotonBackofficeComponent, BotonComponent, CaptchaComponent, EsqueletoComponent, FormCodigoComponent, VincularCorreoComponent],
   template: `
     <section class="qx-container-narrow pantalla" data-testid="pantalla-mi-cuenta">
       <h1>Mi cuenta</h1>
@@ -100,7 +102,7 @@ const RUTA_MIS_REPORTES = '/mis-reportes';
           @case ('personal') {
             <p class="detalle">Correo: <strong data-testid="correo-cuenta">{{ correoEnmascarado() }}</strong></p>
             <div class="acciones-cuenta">
-              <a routerLink="/backoffice" class="cta" data-testid="lnk-backoffice-cuenta">Ir al backoffice</a>
+              <qx-boton-backoffice />
               <qx-boton variante="secundaria" testid="btn-cerrar-sesion-cuenta" [ocupado]="saliendo()" (pulsado)="cerrarSesion()">Cerrar sesión</qx-boton>
             </div>
           }
@@ -171,7 +173,6 @@ const RUTA_MIS_REPORTES = '/mis-reportes';
     .casilla { display: flex; align-items: center; gap: var(--qx-space-2); font-weight: var(--qx-weight-bold); min-height: var(--qx-tap-min); }
     .casilla input { width: 20px; height: 20px; }
     .acciones-cuenta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--qx-space-3); }
-    .cta { display: inline-flex; align-items: center; min-height: var(--qx-tap-min); padding: 0 var(--qx-space-5); border-radius: var(--qx-radius); background: var(--qx-btn-bg); color: var(--qx-btn-fg); font-weight: var(--qx-weight-bold); text-decoration: none; }
     .aviso-salida { margin: 0; color: var(--qx-warning); }
     .acciones { display: flex; gap: var(--qx-space-4); flex-wrap: wrap; }
     .acciones a { display: inline-flex; align-items: center; min-height: var(--qx-tap-min); font-weight: var(--qx-weight-bold); }

@@ -72,7 +72,10 @@ import { VincularCorreoComponent } from './vincular-correo.component';
                   <h2>Expediente</h2>
                   <qx-hash [valor]="numero" etiqueta="número de expediente" />
                   <p>Cualquier persona puede comprobar que no se modificó.</p>
-                  <a [routerLink]="['/verificar', numero]">Verificar este expediente</a>
+                  <span class="enlaces">
+                    <a [routerLink]="['/verificar', numero]">Verificar este expediente</a>
+                    <a [routerLink]="['/mis-reportes', d.fila.reporte_id, 'comprobante']" data-testid="lnk-comprobante" [attr.data-reporte-id]="d.fila.reporte_id">Ver comprobante</a>
+                  </span>
                 </div>
                 <qx-qr-codigo [valor]="urlVerificacion(numero)" [tamano]="136" etiqueta="Código QR para verificar el expediente" />
               </div>
@@ -115,6 +118,7 @@ import { VincularCorreoComponent } from './vincular-correo.component';
     .expediente { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--qx-space-4); margin-top: var(--qx-space-5); padding: var(--qx-space-4); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius-lg); background: var(--qx-bg-subtle); }
     .expediente h2 { margin: 0 0 var(--qx-space-1); font-size: var(--qx-size-body); }
     .expediente p { margin: var(--qx-space-1) 0; font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
+    .enlaces { display: flex; flex-wrap: wrap; gap: 0 var(--qx-space-4); }
     .expediente a { display: inline-flex; align-items: center; min-height: var(--qx-tap-min); font-weight: var(--qx-weight-bold); }
     .linea { position: relative; margin: 0; padding: 0; list-style: none; }
     .linea li { position: relative; display: flex; flex-direction: column; padding: 0 0 var(--qx-space-4) var(--qx-space-6); }
