@@ -21,7 +21,13 @@ export type NombreEsquema =
   | 'mapa_calor.v1'
   | 'metas_reto.v1'
   | 'url_evidencia.v1'
-  | 'decision_registrada.v1';
+  | 'decision_registrada.v1'
+  | 'integracion_demo.v1'
+  | 'expediente_integracion.v1'
+  | 'listado_reportes.v1'
+  | 'decision_integracion.v1'
+  | 'verificacion_expediente.v1'
+  | 'estadisticas_integracion.v1';
 
 export interface ErrorEsquema {
   /** JSON Pointer de la instancia (`/metas/0/objetivo`); `/` para la raíz. */
@@ -55,6 +61,12 @@ const CARGADORES: Readonly<Record<NombreEsquema, Cargador>> = {
   'metas_reto.v1': () => import('@contratos/schemas/metas_reto.v1.json').then(esquemaDe),
   'url_evidencia.v1': () => import('@contratos/schemas/url_evidencia.v1.json').then(esquemaDe),
   'decision_registrada.v1': () => import('@contratos/schemas/decision_registrada.v1.json').then(esquemaDe),
+  'integracion_demo.v1': () => import('@contratos/schemas/integracion_demo.v1.json').then(esquemaDe),
+  'expediente_integracion.v1': () => import('@contratos/schemas/expediente_integracion.v1.json').then(esquemaDe),
+  'listado_reportes.v1': () => import('@contratos/schemas/listado_reportes.v1.json').then(esquemaDe),
+  'decision_integracion.v1': () => import('@contratos/schemas/decision_integracion.v1.json').then(esquemaDe),
+  'verificacion_expediente.v1': () => import('@contratos/schemas/verificacion_expediente.v1.json').then(esquemaDe),
+  'estadisticas_integracion.v1': () => import('@contratos/schemas/estadisticas_integracion.v1.json').then(esquemaDe),
 };
 
 /** Esquemas que otro referencia con `$ref` relativo; se registran en el validador del que los usa. */

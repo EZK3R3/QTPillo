@@ -56,6 +56,23 @@ const web = leerEnv(resolve(process.cwd(), '.env'));
 const URL_SUPABASE = web['PUBLIC_SUPABASE_URL'] || process.env['PUBLIC_SUPABASE_URL'] || '';
 const ANON_KEY = web['PUBLIC_SUPABASE_ANON_KEY'] || process.env['PUBLIC_SUPABASE_ANON_KEY'] || '';
 const configurado = Boolean(URL_SUPABASE && ANON_KEY);
+/**
+ * Origen del servidor MCP del build (C2-E9). Aquí la variable del proceso manda sobre `apps/web/.env`, igual que
+ * en `scripts/generar-environment.mjs` y `scripts/servir-dist.mjs`: el gate se corre con la variable puesta.
+ * Vacía = este despliegue no tiene transporte MCP y la comprobación no aplica.
+ */
+const MCP_URL = String(process.env['PUBLIC_MCP_URL'] ?? web['PUBLIC_MCP_URL'] ?? '')
+  .trim()
+  .replace(/\/+$/, '');
+
+/** Fuentes de `connect-src` de una política CSP (cabecera o `<meta>`). */
+function conexionesDe(politica: string): string[] {
+  const bloque = politica
+    .split(';')
+    .map((b) => b.trim())
+    .find((b) => /^connect-src(\s|$)/i.test(b));
+  return bloque ? bloque.split(/\s+/).slice(1) : [];
+}
 
 /** `--qx-bg` claro de `:root` en tokens.css, como `rgb(r, g, b)`. */
 function fondoClaro(): string {
@@ -145,6 +162,38 @@ for (const ruta of RUTAS) {
     await axeClaroYOscuro(page);
   });
 }
+
+test('C2-E9: con PUBLIC_MCP_URL su origen está en connect-src (index y cabecera de hosting) y el navegador puede conectarse', async ({ page }) => {
+  test.skip(!MCP_URL, 'Este build no define PUBLIC_MCP_URL: el transporte MCP no existe y no hay origen que autorizar');
+  const origen = new URL(MCP_URL).origin;
+  const errores = capturarErrores(page);
+  // La salud del MCP se intercepta: el gate no habla con ningún servidor, solo comprueba que la CSP lo permite.
+  await page.route(`${origen}/**`, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      headers: { 'access-control-allow-origin': '*' },
+      body: JSON.stringify({ estado: 'ok', version: '0.1.0', transporte: 'http', fastmcp: '3.2.4' }),
+    }),
+  );
+
+  const respuesta = await page.goto(RUTAS[0], { waitUntil: 'load' });
+  expect(respuesta?.status()).toBe(200);
+  expect(conexionesDe(respuesta?.headers()['content-security-policy'] ?? ''), 'connect-src de la cabecera del hosting').toContain(origen);
+  const meta = (await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content')) ?? '';
+  expect(conexionesDe(meta), 'connect-src de la meta CSP del index servido').toContain(origen);
+
+  // Prueba real bajo la CSP del build: si el origen no estuviera autorizado, el navegador ni enviaría la petición.
+  const estado = await page.evaluate(
+    (url) =>
+      fetch(`${url}/salud`, { cache: 'no-store', credentials: 'omit' })
+        .then((r) => r.status)
+        .catch((e: Error) => `error: ${e.message}`),
+    origen,
+  );
+  expect(estado, 'GET <mcpUrl>/salud bajo la CSP del build').toBe(200);
+  expect(errores.filter((t) => CSP.test(t)), 'violaciones CSP en consola').toEqual([]);
+});
 
 test('/mi-cuenta sin sesión: no crea sesión (ningún POST /auth/v1/signup) y el CAPTCHA queda inactivo sin script del proveedor (E7, E8.1)', async ({ page }) => {
   test.skip(!CIUDADANA, 'La superficie backoffice no tiene /mi-cuenta');

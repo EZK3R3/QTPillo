@@ -20,6 +20,7 @@ import {
   validarDecision,
   validarIndexProduccion,
   validarIngesta,
+  validarMcp,
   validarOrigenSuperficie,
   validarSuperficie,
   valorEntorno,
@@ -65,10 +66,30 @@ test('guarda de la API (DA-30): loopback pasa en desarrollo sin tocar src/index.
     assert.deepEqual(validarApi({ apiUrl: url, html: indexVigente }), [], url);
     const errores = validarApi({ apiUrl: url, html: indexVigente, produccion: true });
     assert.equal(errores.length, 1, url);
-    assert.match(errores[0], /API local/);
+    assert.match(errores[0], /origen local/);
     assert.match(errores[0], /DA-30/);
   }
   assert.deepEqual(validarApi({ apiUrl: 'https://api.qtpillo.example', html: indexCon("'self' https://api.qtpillo.example"), produccion: true }), []);
+});
+
+test('guarda del MCP: misma regla que la API, con su propio nombre de variable y sin error cuando está vacía', () => {
+  assert.deepEqual(validarMcp({ mcpUrl: '', html: indexVigente }), [], 'vacía = transporte MCP deshabilitado');
+  assert.deepEqual(validarMcp({ mcpUrl: 'http://localhost:8765', html: indexVigente }), [], 'loopback vale en desarrollo');
+  assert.match(validarMcp({ mcpUrl: 'http://localhost:8765', html: indexVigente, produccion: true })[0], /PUBLIC_MCP_URL/);
+  assert.match(validarMcp({ mcpUrl: 'ws://mcp.qtpillo.example', html: indexVigente })[0], /PUBLIC_MCP_URL debe empezar por https/);
+  assert.deepEqual(validarMcp({ mcpUrl: 'https://mcp.qtpillo.example', html: indexVigente }), [
+    'Añade https://mcp.qtpillo.example a connect-src en apps/web/src/index.html antes de usar el servidor MCP https://mcp.qtpillo.example',
+  ]);
+  assert.deepEqual(validarMcp({ mcpUrl: 'https://mcp.qtpillo.example', html: indexCon("'self' https://mcp.qtpillo.example") }), []);
+});
+
+test('índice de desarrollo: admite varios orígenes loopback (API y MCP) sin repetirlos', () => {
+  const conDos = generarIndexDesarrollo(indexVigente, ['http://localhost:8000/v1', 'http://127.0.0.1:8765']);
+  const conexion = fuentesCsp(conDos, 'connect-src');
+  assert.ok(conexion.includes('http://localhost:8000') && conexion.includes('http://127.0.0.1:8765'), conexion.join(' '));
+  const repetido = generarIndexDesarrollo(indexVigente, ['http://localhost:8000', 'http://localhost:8000/mcp']);
+  assert.equal((repetido.match(/http:\/\/localhost:8000/g) ?? []).length, 1);
+  assert.deepEqual(fuentesCsp(generarIndexDesarrollo(indexVigente, ['', '']), 'connect-src'), fuentesCsp(indexVigente, 'connect-src'));
 });
 
 test('índice de desarrollo: solo con loopback añade el origen a connect-src; siempre lleva la marca de generado', () => {

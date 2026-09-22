@@ -1,0 +1,99 @@
+# `funcionalidades/backoffice/integracion` — consola de integración
+
+Lo que un evaluador ve cuando pregunta «¿y esto cómo se integra con Innti, SSDD y Dei?». La consola llama a las
+**mismas seis herramientas** que un sistema externo, por el **servidor MCP** o por el **espejo REST**, y enseña la
+trazabilidad completa de cada llamada: petición → respuesta → fila de `auditoria_log` → evento de la cadena de
+custodia. La normativa está en `docs/arquitectura/integracion.md`; las rutas, en `docs/arquitectura/web.md` §3.
+
+## Rutas
+
+| Ruta | Quién | Qué hace |
+|---|---|---|
+| `/backoffice/integracion` | validador, administrador | Salud de la API y del MCP con sondeo, y la última llamada auditada |
+| `/backoffice/integracion/auditoria` | validador, administrador | Llamadas `integracion.*` y `mcp.*` filtrables (E6) |
+| `/backoffice/integracion/clientes` | administrador | Clientes de integración (reutiliza `admin/admin-clientes.component.ts`) |
+| `/backoffice/integracion/playground` | administrador | Invocar cualquier herramienta con argumentos y ver el rastro |
+| `/backoffice/integracion/escenarios` | administrador + modo demo | Los diez escenarios del contrato, de un clic |
+
+Se montan en `backoffice.routes.ts` (`loadChildren` → `integracion.routes.ts`); todo es `loadComponent`, así que
+nada de esto entra en el bundle inicial. Las secciones de administración repiten `rolGuard(['administrador'])` y
+una ruta hermana pinta «sin acceso» sin cambiar la URL. El front solo oculta: **la RLS es la barrera real**.
+
+## Archivos
+
+| Archivo | Qué es |
+|---|---|
+| `integracion.routes.ts` | Rutas hijas; provee `ClaveApiService` (la api key muere al salir de la consola) |
+| `integracion-shell.component.ts` | Cascarón con la navegación y el `<router-outlet>`; limpia la clave al destruirse |
+| `integracion.logica.ts` | **Lógica pura**: catálogo `INT-*`, las seis herramientas, campos del formulario desde el JSON Schema, salud, enmascarado, modo demo |
+| `escenarios.logica.ts` | **Lógica pura**: carga de los escenarios del contrato, variables por semilla, evaluación y `ejecutarEscenario` sobre puertos |
+| `integracion.service.ts` | Salud (`sondearServicio`), auditoría de integración, modo demo, custodia y JWT de la sesión |
+| `clave-api.service.ts` | La api key en un `signal` de la pestaña, nada más |
+| `salud.component.ts` | Tarjetas de API y MCP con sondeo `pollingMs` |
+| `auditoria-integracion.component.ts` | Tabla filtrable por cliente, resultado y rango |
+| `playground.component.ts` | Formularios generados, invocación y línea de tiempo |
+| `escenarios.component.ts` | Escenarios de un clic con el resultado esperado frente al obtenido |
+| `linea-tiempo-llamada.component.ts` | Los cuatro hitos de una llamada (`construirLineaTiempo` es pura) |
+
+El cliente HTTP vive fuera, en `compartido/clientes/integracion-cliente.ts`, porque es infraestructura compartida:
+traduce cada herramienta a `POST /mcp` (JSON-RPC `tools/call`, sin `initialize`: el servidor es sin estado) o a su
+ruta de `/v1/integracion/*`, y normaliza los desenlaces a un código del catálogo.
+
+## Reglas que no se negocian
+
+1. **La api key solo vive en memoria.** `ClaveApiService` es un `signal` provisto en la ruta: no hay `localStorage`,
+   ni `sessionStorage`, ni URL, ni log. En pantalla se ve enmascarada (`qtp_a1b2c3d4…c3d4`) y se borra al salir.
+2. **Ninguna escritura sin confirmación.** `aprobar` y `rechazar` pasan por `EscrituraAdminService.confirmar` con un
+   resumen (expediente, transporte, acción) y viajan con el **JWT de la sesión actual**: un agente no decide solo.
+   En los escenarios, cada paso que escribe pide su propia confirmación y solo actúa sobre `expediente_demo`.
+3. **E6 en la auditoría.** El SELECT nunca pide `ip`, `user_agent`, `actor_id` ni `detalle`. El validador filtra por
+   `actor_id = su uid` sin seleccionarlo (y su RLS solo le deja ver filas con `reporte_id`).
+4. **Todo lo que llega de fuera es dato.** Antes de pintar una respuesta correcta se valida contra su JSON Schema
+   (`compartido/contratos/validador-esquema.ts`); un incumplimiento se dice, no se disimula.
+5. **Sin claves de servicio, sin secretos en el entorno, sin webhooks salientes.** `PUBLIC_MCP_URL` es pública y
+   su origen debe estar en `connect-src` de la CSP (lo exige `scripts/generar-environment.mjs`).
+6. **El contrato manda.** Las herramientas, sus argumentos y los escenarios vienen de `packages/contracts`; aquí no
+   se inventa ningún campo. Los escenarios son los mismos archivos que ejecuta `services/sim-externo`.
+
+## Modo demo (DA-52)
+
+`configuraciones.integracion_demo` (`integracion_demo.v1`, lote 79) decide qué se ofrece:
+
+- `activo: false` o sin versión vigente → **no hay escenarios de un clic**.
+- `expediente_demo` → el único expediente sobre el que un escenario decide.
+- `cliente_demo` → el nombre del cliente de integración de la demostración (nunca su clave).
+- `ocultar` → esconde `rotar_clave`, `desactivar_cliente`, `rechazar` o `playground_libre`.
+
+Se publica desde **Administración › Configuraciones** con `publicar_configuracion` (DA-17), que valida contra el
+contrato y deja su fila de auditoría. Nunca con un INSERT directo.
+
+## `data-testid` estables
+
+`pantalla-integracion`, `tab-integracion-{salud,auditoria,clientes,playground,escenarios}`, `nav-integracion` ·
+**Salud**: `tarjeta-salud-{api,mcp}`, `estado-salud-{api,mcp}`, `btn-refrescar-salud`, `salud-medida-en`,
+`ultima-llamada`, `ultima-llamada-vacia`, `aviso-mcp-sin-configurar`, `aviso-salud-error` ·
+**Auditoría**: `tabla-auditoria-integracion`, `fila-auditoria-<id>`, `filtros-auditoria-integracion`,
+`input-auditoria-{desde,hasta}`, `select-auditoria-{cliente,resultado}`, `btn-filtrar-auditoria-integracion`,
+`btn-auditoria-{anterior,siguiente}`, `error-rango-auditoria` ·
+**Playground**: `form-api-key`, `input-api-key`, `input-api-key-restringida`, `api-key-estado`,
+`btn-guardar-api-key`, `btn-olvidar-api-key`, `btn-transporte-{mcp,rest}`, `select-tool`, `arg-<argumento>`,
+`btn-invocar`, `errores-invocacion`, `resultado-codigo`, `resultado-contrato`, `resultado-json`,
+`aviso-playground-oculto`, `transporte-sin-configurar` ·
+**Línea de tiempo**: `linea-tiempo-llamada`, `hito-{peticion,respuesta,auditoria,custodia}` ·
+**Escenarios**: `tabla-escenarios`, `fila-escenario-<nombre>`, `btn-ejecutar-<nombre>`, `input-semilla`,
+`expediente-demo`, `btn-escenario-transporte-{mcp,rest}`, `tabla-pasos`, `paso-<id>`, `resumen-corrida`,
+`aviso-demo-apagado`, `escenarios-sin-clave`.
+
+## Cómo probarlo en local
+
+```bash
+# 1. API y MCP en marcha (ver docs/instalacion.md §8 y §9); el MCP debe autorizar el origen del backoffice:
+#    QTPILLO_MCP_ORIGENES_PERMITIDOS=http://localhost:4210
+# 2. apps/web/.env
+PUBLIC_API_URL=http://localhost:8000
+PUBLIC_MCP_URL=http://localhost:8765
+# 3.
+pnpm --filter web start   # entra con una cuenta administradora y ve a /backoffice/integracion
+```
+
+Sin `PUBLIC_MCP_URL` la consola sigue funcionando por REST y lo dice en la tarjeta de salud y en el playground.

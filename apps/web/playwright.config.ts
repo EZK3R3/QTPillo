@@ -1,7 +1,8 @@
 import { defineConfig, devices, type PlaywrightTestConfig } from '@playwright/test';
 
 /**
- * e2e de apps/web. Levanta ng serve en el puerto 4200 salvo que ya haya un servidor: primero exige Node
+ * e2e de apps/web. Levanta ng serve en el puerto 4200 (u otro con `QX_E2E_PUERTO`) salvo que ya haya un servidor
+ * escuchando ahí: primero exige Node
  * ^22.22.3 (scripts/requerir-node.mjs) y genera el environment; ng se invoca con el mismo `node` del PATH
  * que ejecuta Playwright, sin pasar por el shim de pnpm. En CI (`CI=1`) no reutiliza servidores ajenos.
  * Los proyectos cubren escritorio (backoffice) y móvil (PWA ciudadana).
@@ -14,6 +15,14 @@ import { defineConfig, devices, type PlaywrightTestConfig } from '@playwright/te
 const produccion =
   process.env['npm_lifecycle_event'] === 'e2e:produccion' ||
   process.env['QX_E2E_PRODUCCION'] === '1';
+
+/**
+ * Puerto de `ng serve` para la suite de desarrollo. `QX_E2E_PUERTO` permite correr contra otro puerto cuando
+ * el 4200 está ocupado por un servidor ajeno; con un servidor ya escuchando ahí, Playwright lo reutiliza
+ * (fuera de CI) en vez de levantar otro.
+ */
+const PUERTO_SERVE = Number.parseInt(process.env['QX_E2E_PUERTO'] ?? '4200', 10);
+const URL_SERVE = `http://localhost:${PUERTO_SERVE}`;
 
 const SPECS_PRODUCCION = ['produccion.spec.ts', 'pwa.spec.ts'];
 
@@ -43,7 +52,7 @@ export default defineConfig({
   retries: process.env['CI'] ? 2 : 0,
   reporter: process.env['CI'] ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: {
-    baseURL: produccion ? gateProduccion.baseURL : 'http://localhost:4200',
+    baseURL: produccion ? gateProduccion.baseURL : URL_SERVE,
     locale: 'es-CO',
     timezoneId: 'America/Bogota',
     trace: 'on-first-retry',
@@ -58,8 +67,8 @@ export default defineConfig({
     ? gateProduccion.webServer
     : {
         command:
-          'node scripts/requerir-node.mjs && node scripts/generar-environment.mjs && node node_modules/@angular/cli/bin/ng.js serve --port 4200',
-        url: 'http://localhost:4200',
+          `node scripts/requerir-node.mjs && node scripts/generar-environment.mjs && node node_modules/@angular/cli/bin/ng.js serve --port ${PUERTO_SERVE}`,
+        url: URL_SERVE,
         reuseExistingServer: !process.env['CI'],
         timeout: 180_000,
       },

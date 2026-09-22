@@ -11,6 +11,18 @@ import metasInvalidas from '@contratos/examples/metas_reto.v1.invalido.json';
 import metasValidas from '@contratos/examples/metas_reto.v1.valido.json';
 import urlEvidenciaInvalida from '@contratos/examples/url_evidencia.v1.invalido.json';
 import urlEvidenciaValida from '@contratos/examples/url_evidencia.v1.valido.json';
+import decisionIntegracionInvalida from '@contratos/examples/decision_integracion.v1.invalido.json';
+import decisionIntegracionValida from '@contratos/examples/decision_integracion.v1.valido.json';
+import estadisticasIntegracionInvalidas from '@contratos/examples/estadisticas_integracion.v1.invalido.json';
+import estadisticasIntegracionValidas from '@contratos/examples/estadisticas_integracion.v1.valido.json';
+import expedienteIntegracionInvalido from '@contratos/examples/expediente_integracion.v1.invalido.json';
+import expedienteIntegracionValido from '@contratos/examples/expediente_integracion.v1.valido.json';
+import integracionDemoInvalido from '@contratos/examples/integracion_demo.v1.invalido.json';
+import integracionDemoValido from '@contratos/examples/integracion_demo.v1.valido.json';
+import listadoReportesInvalido from '@contratos/examples/listado_reportes.v1.invalido.json';
+import listadoReportesValido from '@contratos/examples/listado_reportes.v1.valido.json';
+import verificacionExpedienteInvalida from '@contratos/examples/verificacion_expediente.v1.invalido.json';
+import verificacionExpedienteValida from '@contratos/examples/verificacion_expediente.v1.valido.json';
 
 import {
   MAXIMO_ERRORES,
@@ -22,13 +34,18 @@ import {
 } from './validador-esquema';
 
 describe('validarContraEsquema', () => {
-  it('conoce exactamente los 11 esquemas que la web valida en el navegador', () => {
+  it('conoce exactamente los 17 esquemas que la web valida en el navegador', () => {
     expect([...NOMBRES_ESQUEMA].sort()).toEqual(
       [
+        'decision_integracion.v1',
         'decision_registrada.v1',
+        'estadisticas_integracion.v1',
         'evaluacion_corrida.v1',
+        'expediente_integracion.v1',
+        'integracion_demo.v1',
         'limites_captura.v1',
         'limites_ingesta.v1',
+        'listado_reportes.v1',
         'mapa_calor.v1',
         'metas_reto.v1',
         'pesos_senales.v2',
@@ -36,8 +53,24 @@ describe('validarContraEsquema', () => {
         'umbrales_score.v1',
         'umbrales_senales.v1',
         'url_evidencia.v1',
+        'verificacion_expediente.v1',
       ].sort(),
     );
+  });
+
+  it('valida los seis contratos de integración con sus ejemplos válidos e inválidos', async () => {
+    const casos: readonly [NombreEsquema, unknown, unknown][] = [
+      ['integracion_demo.v1', integracionDemoValido.value, integracionDemoInvalido.value],
+      ['expediente_integracion.v1', expedienteIntegracionValido.value, expedienteIntegracionInvalido.value],
+      ['listado_reportes.v1', listadoReportesValido.value, listadoReportesInvalido.value],
+      ['decision_integracion.v1', decisionIntegracionValida.value, decisionIntegracionInvalida.value],
+      ['verificacion_expediente.v1', verificacionExpedienteValida.value, verificacionExpedienteInvalida.value],
+      ['estadisticas_integracion.v1', estadisticasIntegracionValidas.value, estadisticasIntegracionInvalidas.value],
+    ];
+    for (const [nombre, valido, invalido] of casos) {
+      expect(await validarContraEsquema(nombre, valido), nombre).toEqual({ valido: true, errores: [] });
+      expect((await validarContraEsquema(nombre, invalido)).valido, nombre).toBe(false);
+    }
   });
 
   it('valida las respuestas de la API de custodia url_evidencia.v1 y decision_registrada.v1 con sus ejemplos', async () => {

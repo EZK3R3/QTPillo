@@ -226,13 +226,13 @@ describe('AppComponent (superficie backoffice, DA-38)', () => {
     return fixture.nativeElement as HTMLElement;
   }
 
-  it('cabecera del personal: etiqueta de entorno, marca a la bandeja, Bandeja y Verificar, portal ciudadano en cabecera y pie', async () => {
+  it('cabecera del personal: etiqueta de entorno, marca a la bandeja, Bandeja, Integración y Verificar, portal ciudadano en cabecera y pie', async () => {
     const el = await montar('https://portal.qtpillo.test');
     expect(el.querySelector('[data-testid="etiqueta-entorno"]')?.textContent).toBe('Backoffice · validación');
     expect(el.querySelector('[data-testid="marca"]')?.getAttribute('href')).toBe('/backoffice');
     expect(el.querySelector('[data-testid="marca"]')?.getAttribute('aria-label')).toContain('backoffice');
     const navegacion = [...el.querySelectorAll('.nav-escritorio a')].map((a) => a.textContent?.trim());
-    expect(navegacion).toEqual(['Bandeja', 'Verificar']);
+    expect(navegacion).toEqual(['Bandeja', 'Integración', 'Verificar']);
     expect(el.querySelector('[data-testid="nav-reportar"]')).toBeNull();
     expect(el.querySelector('[data-testid="lnk-ir-portal"]')?.getAttribute('href')).toBe('https://portal.qtpillo.test');
     expect(el.querySelector('[data-testid="pie-ir-portal"]')?.getAttribute('href')).toBe('https://portal.qtpillo.test');

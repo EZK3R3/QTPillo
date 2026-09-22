@@ -14,7 +14,7 @@ import {
 } from '@angular/router';
 import { filter, map } from 'rxjs';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideBookOpen, lucideCamera, lucideHouse, lucideListChecks, lucideShieldCheck } from '@ng-icons/lucide';
+import { lucideBookOpen, lucideCamera, lucideHouse, lucideListChecks, lucidePlug, lucideShieldCheck } from '@ng-icons/lucide';
 
 import { SesionService } from './compartido/clientes/sesion.service';
 import { ActualizacionPwaService } from './compartido/pwa/actualizacion-pwa.service';
@@ -44,6 +44,7 @@ const ENLACES_BASE: readonly Enlace[] = [
 /** Navegación de la superficie backoffice (DA-38): sin rutas ciudadanas, que en ese origen no existen. */
 const ENLACES_BACKOFFICE: readonly Enlace[] = [
   { ruta: '/backoffice', etiqueta: 'Bandeja', icono: 'lucideListChecks' },
+  { ruta: '/backoffice/integracion', etiqueta: 'Integración', icono: 'lucidePlug' },
   { ruta: '/verificar', etiqueta: 'Verificar', icono: 'lucideShieldCheck' },
 ];
 
@@ -92,7 +93,7 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
     AvisoActualizacionComponent,
     BotonBackofficeComponent,
   ],
-  viewProviders: [provideIcons({ lucideHouse, lucideCamera, lucideListChecks, lucideBookOpen, lucideShieldCheck })],
+  viewProviders: [provideIcons({ lucideHouse, lucideCamera, lucideListChecks, lucideBookOpen, lucidePlug, lucideShieldCheck })],
   template: `
     <a class="saltar" href="#contenido">Ir al contenido</a>
     @if (!modoDocumento()) {

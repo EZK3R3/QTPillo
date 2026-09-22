@@ -198,12 +198,57 @@ debe haber escrito; comprobarla es mirar `auditoria_log` (la consola la muestra)
 `activo = true` la consola muestra los escenarios de un clic sobre `expediente_demo` y oculta las opciones de
 `ocultar`; con `activo = false` o sin la fila, los escenarios de un clic no aparecen.
 
-## 9. Límites
+## 9. Consola de integración del backoffice
+
+`/backoffice/integracion` (validador y administrador) es la cara visible de esta normativa: llama a las mismas seis
+herramientas que un sistema externo, por MCP o por el espejo REST, y enseña el rastro que deja cada llamada. Detalle
+de implementación en [`apps/web/.../backoffice/integracion/README.md`](../../apps/web/src/app/funcionalidades/backoffice/integracion/README.md)
+y en [`web.md`](web.md) §3 y §8.
+
+| sección | quién | qué muestra |
+|---|---|---|
+| Salud (`/backoffice/integracion`) | V, A | `GET <PUBLIC_API_URL>/v1/salud` y `GET <PUBLIC_MCP_URL>/salud` (estado, latencia y, del MCP, versión, transporte y versión de FastMCP) con sondeo cada `pollingMs`, más la última llamada auditada |
+| Auditoría (`auditoria`) | V, A | filas `integracion.*` y `mcp.*` por cliente, resultado y rango ≤ 31 días |
+| Clientes (`clientes`) | A | la misma sección de administración: alta, rotación y activación, con la api key visible una sola vez |
+| Playground (`playground`) | A | invocar cualquier herramienta con argumentos generados desde el contrato |
+| Escenarios (`escenarios`) | A + modo demo | los diez escenarios de §8, de un clic, con lo esperado frente a lo obtenido |
+
+**Identidades.** La consola usa dos credenciales distintas y ninguna se guarda: la **api key del cliente de
+integración**, que la persona escribe y vive solo en un signal de la pestaña (nunca en almacenamiento, URL ni
+registro; en pantalla, enmascarada) y desaparece al salir de la ruta; y el **JWT de la sesión del validador**, que
+solo acompaña a `aprobar` y `rechazar`. Las lecturas de `auditoria_log`, `configuraciones` y `custodia_eventos` van
+por PostgREST con la sesión del usuario y su RLS.
+
+**Trazabilidad.** Cada llamada se dibuja en cuatro hitos: petición (destino y nombres de los argumentos, nunca sus
+valores sensibles) → respuesta (código del catálogo traducido a `INT-*`, duración y estado HTTP) → fila de
+`auditoria_log` → evento de la cadena de custodia cuando lo hay. Así se ve, sin salir de la pantalla, que una
+decisión tomada por un sistema externo queda auditada y encadenada.
+
+**Privacidad (E6).** La consulta de auditoría nunca pide `ip`, `user_agent`, `actor_id` ni `detalle`. Un validador
+solo ve las llamadas en las que él decidió: se filtra por `actor_id = su uid` sin seleccionar la columna, y su RLS
+además solo le muestra filas ligadas a un expediente.
+
+**Escrituras.** Las únicas son `aprobar` y `rechazar`, siempre con confirmación modal que resume expediente,
+transporte y acción. En los escenarios, cada paso que escribe pide su propia confirmación y solo actúa sobre
+`integracion_demo.expediente_demo`. La consola no rota claves, no desactiva clientes ni publica configuraciones por
+su cuenta: eso vive en Administración y pasa por sus RPC auditadas.
+
+**Contenido externo como dato.** Una respuesta correcta se valida contra su JSON Schema antes de pintarla; si no lo
+cumple, se dice. Un código fuera del catálogo se muestra como `INT-DESCONOCIDO` sin inventar una causa.
+
+**Configuración.** `PUBLIC_MCP_URL` es la URL base del servidor MCP; su origen debe estar en `connect-src` de la CSP
+(lo exige la guarda de entorno) y el MCP debe llevar el origen del backoffice en `QTPILLO_MCP_ORIGENES_PERMITIDOS`.
+Sin la variable, la consola funciona solo por REST y lo dice nombrándola.
+
+## 10. Límites
 
 - Sin webhooks ni notificaciones salientes; sin sesiones MCP con estado (flujo `GET` SSE, reanudación).
 - Por integración solo se aprueba o se rechaza; `devolver` y `marcar_duplicado` son del backoffice.
 - El límite de llamadas por cliente es del MCP; el espejo REST no limita.
 - Datos personales solo con `datos_personales:leer`, y aun así nunca autor, motivo, validador ni URLs de evidencias.
 - stdio solo en local; HTTP solo detrás de TLS 1.2+.
-- El simulador y la consola no leen la base con privilegios: la consola lee `auditoria_log` con la sesión del usuario
-  (RLS); el simulador no la lee.
+- El simulador y la consola no leen la base con privilegios: la consola lee `auditoria_log`, `configuraciones` y
+  `custodia_eventos` con la sesión del usuario (RLS); el simulador no lee la base.
+- La consola no ejecuta el CLI del simulador: los escenarios de un clic corren en el navegador con la misma
+  definición, y su generador de valores por semilla es propio (reproducible dentro de la consola, no bit a bit con
+  el del simulador).

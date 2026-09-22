@@ -34,7 +34,7 @@ interface Revision {
 const TEXTO_INICIAL = '{\n  "version": 1\n}';
 
 /**
- * Configuraciones (E5.2): las ocho claves con su historial de versiones. El editor se precarga con
+ * Configuraciones (E5.2): las nueve claves con su historial de versiones. El editor se precarga con
  * la vigente; «Revisar cambios» valida contra el JSON Schema de la clave en el navegador y muestra
  * el diff frente a la vigente; publicar es la RPC `publicar_configuracion`, que cierra la vigente y
  * crea la versión siguiente. La base repite la validación con su CHECK.

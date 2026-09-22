@@ -26,6 +26,22 @@ test('cabeceras de hosting: el origen de la API entra en connect-src; sin Supaba
   assert.equal(origenDe('no es url'), null);
 });
 
+test('cabeceras de hosting: el origen del servidor MCP entra en connect-src y solo una vez', () => {
+  const con = directivas(
+    politicaContenido({ supabaseUrl: 'https://abcdefgh.supabase.co', apiUrl: 'https://api.qtpillo.example', mcpUrl: 'https://mcp.qtpillo.example/mcp' }),
+  );
+  assert.deepEqual(con.get('connect-src'), [
+    "'self'",
+    'https://abcdefgh.supabase.co',
+    'wss://abcdefgh.supabase.co',
+    'https://api.qtpillo.example',
+    'https://mcp.qtpillo.example',
+  ]);
+  const mismoOrigen = directivas(politicaContenido({ apiUrl: 'https://api.qtpillo.example', mcpUrl: 'https://api.qtpillo.example/mcp' }));
+  assert.deepEqual(mismoOrigen.get('connect-src'), ["'self'", 'https://api.qtpillo.example']);
+  assert.ok(!politicaContenido({ supabaseUrl: 'https://abcdefgh.supabase.co' }).includes('mcp.'), 'sin PUBLIC_MCP_URL no aparece ningún origen del MCP');
+});
+
 test('cabeceras de hosting: el proveedor de CAPTCHA entra en script-src y frame-src solo cuando se pasa (con clave)', () => {
   const con = directivas(politicaContenido({ supabaseUrl: 'https://abcdefgh.supabase.co', captchaOrigenes: ['https://challenges.cloudflare.com'] }));
   assert.deepEqual(con.get('script-src'), ["'self'", 'https://challenges.cloudflare.com']);

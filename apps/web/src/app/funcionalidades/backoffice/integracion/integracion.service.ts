@@ -1,0 +1,262 @@
+import { Injectable, inject } from '@angular/core';
+import type { Json } from '@contratos/generated/database.types';
+import type { IntegracionDemoV1 } from '@contratos/generated/ts/integracion_demo.v1';
+
+import { ClienteIntegracionBrowser, leerSaludMcp, type SaludMcp } from '../../../compartido/clientes/integracion-cliente';
+import { SupabaseService } from '../../../compartido/clientes/supabase.service';
+import { environment } from '../../../../environments/environment';
+import { resolverDato, resolverRespuesta } from '../admin.logica';
+import { SELECT_AUDITORIA, TAMANO_PAGINA_AUDITORIA, rangoIso, type ResultadoAuditoria } from '../admin/auditoria.logica';
+import { clasificarSalud, type EstadoSalud, type ModoDemo, type OpcionOcultable } from './integracion.logica';
+
+/** Solo las acciones de integración: `integracion.*` (espejo REST) y `mcp.*` (servidor MCP). */
+export const FILTRO_ACCIONES_INTEGRACION = 'accion.like.integracion.%,accion.like.mcp.%';
+
+/** Clave de `configuraciones` que guarda el modo demo (DA-52, lote 79). */
+export const CLAVE_MODO_DEMO = 'integracion_demo';
+
+export interface FiltroAuditoriaIntegracion {
+  /** `AAAA-MM-DD` en fecha de Bogotá, ambos inclusive. */
+  readonly desde: string;
+  readonly hasta: string;
+  readonly clienteId: string | '';
+  readonly resultado: ResultadoAuditoria | '';
+}
+
+export interface FilaAuditoriaIntegracion {
+  readonly id: number;
+  readonly ocurridoEn: string;
+  readonly accion: string;
+  readonly clienteIntegracionId: string | null;
+  readonly objetoTipo: string | null;
+  readonly reporteId: string | null;
+  readonly resultado: ResultadoAuditoria;
+  readonly duracionMs: number | null;
+}
+
+export interface ServicioSalud {
+  readonly nombre: 'api' | 'mcp';
+  readonly url: string;
+  readonly estado: EstadoSalud;
+  readonly latenciaMs: number;
+  readonly httpEstado: number | null;
+  /** Solo el MCP: versión del servidor, transporte y versión de FastMCP. */
+  readonly detalle: SaludMcp | null;
+}
+
+export interface UltimaLlamada {
+  readonly ocurridoEn: string;
+  readonly accion: string;
+  readonly resultado: ResultadoAuditoria;
+  readonly duracionMs: number | null;
+}
+
+export interface SaludIntegracion {
+  readonly api: ServicioSalud;
+  readonly mcp: ServicioSalud;
+  readonly ultimaLlamada: UltimaLlamada | null;
+  readonly medidaEn: string;
+}
+
+export interface EventoCustodia {
+  readonly secuencia: number;
+  readonly accion: string;
+  readonly actorTipo: string;
+  readonly ocurridoEn: string;
+  readonly hash: string;
+}
+
+/** `cliente_integracion_id` se selecciona aparte: identifica al sistema externo, no a una persona (E6). */
+const SELECT_AUDITORIA_INTEGRACION = `${SELECT_AUDITORIA}, cliente_integracion_id` as const;
+
+const TIEMPO_SALUD_MS = 4000;
+
+/**
+ * Datos de la consola de integración con la sesión del backoffice: salud de la API y del servidor MCP,
+ * auditoría de las llamadas de integración, modo demo y eventos de custodia.
+ *
+ * Privacidad (E6): el SELECT de auditoría NUNCA pide `ip`, `user_agent`, `actor_id` ni `detalle`. Un validador
+ * filtra por `actor_id = su uid` sin seleccionarlo, y su RLS además solo le deja ver filas con `reporte_id`;
+ * la administración ve todas las llamadas de integración. La RLS es la barrera real: aquí solo se pide menos.
+ *
+ * Las llamadas a las herramientas NO pasan por aquí: las hace `ClienteIntegracionBrowser` con la api key que
+ * vive en un `signal` de la pestaña del playground.
+ */
+@Injectable({ providedIn: 'root' })
+export class IntegracionService {
+  private readonly supabase = inject(SupabaseService);
+
+  /** Cliente de las seis herramientas por MCP o por REST, con las URL del entorno. */
+  readonly cliente = new ClienteIntegracionBrowser({ apiUrl: environment.apiUrl, mcpUrl: environment.mcpUrl });
+
+  readonly apiUrl = environment.apiUrl;
+  readonly mcpUrl = environment.mcpUrl;
+
+  /** JWT de la sesión actual: viaja como validador humano en `aprobar`/`rechazar` y nunca se guarda. */
+  async jwtValidador(): Promise<string | null> {
+    const { data } = await this.supabase.cliente.auth.getSession();
+    return data.session?.access_token ?? null;
+  }
+
+  async salud(): Promise<SaludIntegracion> {
+    const [api, mcp, ultimaLlamada] = await Promise.all([this.saludApi(), this.saludMcp(), this.ultimaLlamada()]);
+    return { api, mcp, ultimaLlamada, medidaEn: new Date().toISOString() };
+  }
+
+  private async saludApi(): Promise<ServicioSalud> {
+    return sondearServicio({ nombre: 'api', base: this.apiUrl, ruta: '/v1/salud' });
+  }
+
+  private async saludMcp(): Promise<ServicioSalud> {
+    return sondearServicio({ nombre: 'mcp', base: this.mcpUrl, ruta: '/salud' });
+  }
+
+  /** Última fila de auditoría de integración que la sesión puede ver; `null` si no hay ninguna. */
+  async ultimaLlamada(): Promise<UltimaLlamada | null> {
+    const data = await resolverRespuesta(
+      this.supabase.cliente
+        .from('auditoria_log')
+        .select('ocurrido_en, accion, resultado, duracion_ms')
+        .or(FILTRO_ACCIONES_INTEGRACION)
+        .order('ocurrido_en', { ascending: false })
+        .order('id', { ascending: false })
+        .limit(1),
+    ).catch(() => null);
+    const fila = data?.[0];
+    return fila ? { ocurridoEn: fila.ocurrido_en, accion: fila.accion, resultado: fila.resultado, duracionMs: fila.duracion_ms } : null;
+  }
+
+  /**
+   * Página de auditoría de integración. `uid` presente = sesión de validador: filtra por `actor_id` sin
+   * seleccionarlo, así solo ve las llamadas en las que él decidió.
+   */
+  async auditoriaIntegracion(filtro: FiltroAuditoriaIntegracion, uid?: string | null, pagina = 0): Promise<{ filas: FilaAuditoriaIntegracion[]; hayMas: boolean }> {
+    const desde = pagina * TAMANO_PAGINA_AUDITORIA;
+    const rango = rangoIso(filtro.desde, filtro.hasta);
+    let consulta = this.supabase.cliente
+      .from('auditoria_log')
+      .select(SELECT_AUDITORIA_INTEGRACION)
+      .or(FILTRO_ACCIONES_INTEGRACION)
+      .gte('ocurrido_en', rango.desdeIso)
+      .lt('ocurrido_en', rango.hastaIso);
+    if (filtro.clienteId) consulta = consulta.eq('cliente_integracion_id', filtro.clienteId);
+    if (filtro.resultado) consulta = consulta.eq('resultado', filtro.resultado);
+    if (uid) consulta = consulta.eq('actor_id', uid);
+    const data = await resolverRespuesta(
+      consulta
+        .order('ocurrido_en', { ascending: false })
+        .order('id', { ascending: false })
+        .range(desde, desde + TAMANO_PAGINA_AUDITORIA),
+    );
+    const filas = (data ?? []).map((f) => ({
+      id: f.id,
+      ocurridoEn: f.ocurrido_en,
+      accion: f.accion,
+      clienteIntegracionId: f.cliente_integracion_id,
+      objetoTipo: f.objeto_tipo,
+      reporteId: f.reporte_id,
+      resultado: f.resultado,
+      duracionMs: f.duracion_ms,
+    }));
+    return { filas: filas.slice(0, TAMANO_PAGINA_AUDITORIA), hayMas: filas.length > TAMANO_PAGINA_AUDITORIA };
+  }
+
+  /** Modo demo vigente (DA-52); `null` cuando la clave no tiene versión vigente o la sesión no puede leerla. */
+  async modoDemo(): Promise<ModoDemo | null> {
+    const data = await resolverRespuesta(
+      this.supabase.cliente
+        .from('configuraciones')
+        .select('valor, version, vigente_desde')
+        .eq('clave', CLAVE_MODO_DEMO)
+        .is('vigente_hasta', null)
+        .order('version', { ascending: false })
+        .limit(1),
+    ).catch(() => null);
+    const valor = data?.[0]?.valor;
+    return leerModoDemo(valor);
+  }
+
+  /** Publica el modo demo con la RPC auditada; solo administrador (DA-17). */
+  publicarModoDemo(valor: IntegracionDemoV1, descripcion?: string): Promise<string> {
+    const limpia = descripcion?.trim();
+    return resolverDato(
+      this.supabase.cliente.rpc('publicar_configuracion', {
+        p_clave: CLAVE_MODO_DEMO,
+        p_valor: valor as unknown as Json,
+        ...(limpia ? { p_descripcion: limpia } : {}),
+      }),
+    );
+  }
+
+  /** `id` del reporte de un expediente, para enlazar la línea de tiempo con su cadena de custodia. */
+  async reporteDeExpediente(numeroExpediente: string): Promise<string | null> {
+    const data = await resolverRespuesta(
+      this.supabase.cliente.from('reportes').select('id').eq('numero_expediente', numeroExpediente).limit(1),
+    ).catch(() => null);
+    return data?.[0]?.id ?? null;
+  }
+
+  /** Últimos eventos de la cadena de custodia de un reporte (sin datos personales). */
+  async custodiaDe(reporteId: string, limite = 5): Promise<EventoCustodia[]> {
+    const data = await resolverRespuesta(
+      this.supabase.cliente
+        .from('custodia_eventos')
+        .select('secuencia, accion, actor_tipo, ocurrido_en, hash')
+        .eq('reporte_id', reporteId)
+        .order('secuencia', { ascending: false })
+        .limit(limite),
+    ).catch(() => null);
+    return (data ?? []).map((e) => ({ secuencia: e.secuencia, accion: e.accion, actorTipo: e.actor_tipo, ocurridoEn: e.ocurrido_en, hash: e.hash }));
+  }
+}
+
+export interface OpcionesSondeo {
+  readonly nombre: 'api' | 'mcp';
+  /** Origen base; vacío = el servicio no está configurado en este despliegue. */
+  readonly base: string;
+  readonly ruta: string;
+  readonly peticion?: typeof fetch;
+  readonly ahora?: () => number;
+}
+
+/**
+ * `GET <base><ruta>` sin autenticación: mide la latencia y lee el `estado` que el servicio declara. Sin base no
+ * se llama a nadie. Un fallo de red es `caido`, no una excepción: la consola sigue viva.
+ */
+export async function sondearServicio({ nombre, base, ruta, peticion = fetch, ahora = () => Date.now() }: OpcionesSondeo): Promise<ServicioSalud> {
+  if (!base) return { nombre, url: '', estado: 'sin_configurar', latenciaMs: 0, httpEstado: null, detalle: null };
+  const url = `${base.replace(/\/+$/, '')}${ruta}`;
+  const inicio = ahora();
+  const control = new AbortController();
+  const temporizador = setTimeout(() => control.abort(), TIEMPO_SALUD_MS);
+  try {
+    const respuesta = await peticion(url, { headers: { Accept: 'application/json' }, signal: control.signal, credentials: 'omit', cache: 'no-store' });
+    const latenciaMs = Math.max(0, ahora() - inicio);
+    const cuerpo: unknown = await respuesta.json().catch(() => null);
+    const declarado = (cuerpo as { estado?: unknown } | null)?.estado;
+    return {
+      nombre,
+      url,
+      estado: clasificarSalud({ configurado: true, respondio: respuesta.ok, latenciaMs, estadoDeclarado: typeof declarado === 'string' ? declarado : undefined }),
+      latenciaMs,
+      httpEstado: respuesta.status,
+      detalle: nombre === 'mcp' ? leerSaludMcp(cuerpo) : null,
+    };
+  } catch {
+    return { nombre, url, estado: 'caido', latenciaMs: Math.max(0, ahora() - inicio), httpEstado: null, detalle: null };
+  } finally {
+    clearTimeout(temporizador);
+  }
+}
+
+/** Lee el valor de `integracion_demo` tratándolo como dato: cualquier cosa rara deja el modo demo apagado. */
+export function leerModoDemo(valor: unknown): ModoDemo | null {
+  if (typeof valor !== 'object' || valor === null || Array.isArray(valor)) return null;
+  const v = valor as Record<string, unknown>;
+  const cadena = (clave: string): string | null => (typeof v[clave] === 'string' && v[clave] ? (v[clave] as string) : null);
+  const ocultables: readonly OpcionOcultable[] = ['rotar_clave', 'desactivar_cliente', 'rechazar', 'playground_libre'];
+  const ocultar = Array.isArray(v['ocultar'])
+    ? (v['ocultar'] as unknown[]).filter((o): o is OpcionOcultable => typeof o === 'string' && (ocultables as readonly string[]).includes(o))
+    : [];
+  return { activo: v['activo'] === true, clienteDemo: cadena('cliente_demo'), expedienteDemo: cadena('expediente_demo'), ocultar };
+}

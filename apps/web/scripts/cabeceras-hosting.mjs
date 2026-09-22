@@ -6,7 +6,8 @@
  * La CSP por cabecera repite la de `<meta>` de src/index.html y añade lo que una meta no admite
  * (`frame-ancestors`), con `connect-src` e `img-src` limitados al host exacto del proyecto Supabase
  * en lugar de `*.supabase.co`. Nunca lleva `'unsafe-inline'` en `script-src`. Los orígenes del proveedor de
- * CAPTCHA (`captchaOrigenes`) entran en `script-src` y `frame-src` solo cuando hay clave (DA-19).
+ * CAPTCHA (`captchaOrigenes`) entran en `script-src` y `frame-src` solo cuando hay clave (DA-19). El origen del
+ * servidor MCP (`mcpUrl`) entra en `connect-src` porque la consola de integración lo llama con `fetch`.
  *
  * Por superficie (DA-38): el backoffice no captura, así que su `Permissions-Policy` niega también cámara y ubicación;
  * portal y todo las permiten al propio origen. El otro origen (portal ↔ backoffice) nunca entra en `connect-src` ni en
@@ -29,9 +30,10 @@ export function origenDe(url) {
  * CSP completa para producción. `supabaseUrl` fija el host exacto; `apiUrl` (API de custodia) añade su origen
  * a `connect-src`; `captchaOrigenes` añade el proveedor a `script-src` y `frame-src`.
  */
-export function politicaContenido({ supabaseUrl = '', apiUrl = '', captchaOrigenes = [] } = {}) {
+export function politicaContenido({ supabaseUrl = '', apiUrl = '', mcpUrl = '', captchaOrigenes = [] } = {}) {
   const supabase = origenDe(supabaseUrl);
   const api = origenDe(apiUrl);
+  const mcp = origenDe(mcpUrl);
   const scripts = ["'self'", ...captchaOrigenes];
   const conexion = ["'self'"];
   const imagenes = ["'self'", 'blob:', 'data:'];
@@ -40,6 +42,7 @@ export function politicaContenido({ supabaseUrl = '', apiUrl = '', captchaOrigen
     imagenes.push(supabase);
   }
   if (api && api !== supabase) conexion.push(api);
+  if (mcp && !conexion.includes(mcp)) conexion.push(mcp);
   return [
     "default-src 'self'",
     `script-src ${scripts.join(' ')}`,

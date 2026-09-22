@@ -34,4 +34,10 @@ export interface Environment {
   readonly backofficeUrl: string;
   /** Origen del portal ciudadano (`PUBLIC_PORTAL_URL`, obligatoria en `backoffice`); vacía = mismo origen. */
   readonly portalUrl: string;
+  /**
+   * URL base del servidor MCP (`PUBLIC_MCP_URL`): la consola de integración llama `POST <mcpUrl>/mcp` y
+   * `GET <mcpUrl>/salud`. Vacía = transporte MCP deshabilitado (la consola lo dice y deja solo REST).
+   * Su origen debe estar en `connect-src` de la CSP; loopback solo en desarrollo (DA-30).
+   */
+  readonly mcpUrl: string;
 }

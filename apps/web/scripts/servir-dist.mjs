@@ -46,7 +46,13 @@ const fuentes = { archivo: leerEnv(join(RAIZ_WEB, '.env')), proceso: process.env
 const variable = (clave) => valorEntorno(clave, fuentes);
 const captchaOrigenes = variable('PUBLIC_CAPTCHA_SITE_KEY') ? ORIGENES_CAPTCHA[variable('PUBLIC_CAPTCHA_PROVEEDOR')] ?? [] : [];
 const superficie = variable('PUBLIC_SUPERFICIE') || 'todo';
-const cabeceras = cabecerasHosting({ superficie, supabaseUrl: variable('PUBLIC_SUPABASE_URL'), apiUrl: variable('PUBLIC_API_URL'), captchaOrigenes });
+const cabeceras = cabecerasHosting({
+  superficie,
+  supabaseUrl: variable('PUBLIC_SUPABASE_URL'),
+  apiUrl: variable('PUBLIC_API_URL'),
+  mcpUrl: variable('PUBLIC_MCP_URL'),
+  captchaOrigenes,
+});
 
 async function resolverArchivo(rutaUrl) {
   const candidato = resolve(DIST, `.${rutaUrl}`);

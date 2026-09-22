@@ -18,6 +18,7 @@ Dueño: `QTPILLO-WEB-EXPERT`.
 | Backoffice | `/backoffice`, `/backoffice/:id` | bandeja por estado; expediente con visor (redactada, mapa forense a demanda, original solo administración con motivo por la API), score card, propuestas, cadena con firma y decisión humana con motivo por la API o por INSERT |
 | Métricas y mapa | `/backoffice/metricas`, `/backoffice/mapa` | V/A: métricas del reto por origen explícito (`real` o `simulado` etiquetado), metas, evolución, vistas en vivo y corridas (administrador); mapa de calor agregado con `k_minimo` y series |
 | Administración | `/backoffice/admin/{catalogos,roles,perfiles,configuraciones,clientes,claves,simulacion,auditoria}` | solo administrador: catálogos y roles, perfiles de ejecución con publicación atómica, configuraciones con esquema y diff, clientes de integración con api key mostrada una vez, claves de firma públicas, reserva para simulación y auditoría acotada; escrituras por RPC (DA-17) |
+| Consola de integración | `/backoffice/integracion`, `/auditoria`, `/clientes`, `/playground`, `/escenarios` | V/A: salud de la API y del servidor MCP con sondeo y auditoría de las llamadas `integracion.*` y `mcp.*` (sin IP, agente, actor ni detalle; el validador solo ve las suyas). Solo administrador: clientes, playground de las seis herramientas por MCP o por el espejo REST con la api key **solo en memoria**, y los diez escenarios del contrato de un clic con el modo demo (DA-42, DA-52). Cada llamada muestra petición → respuesta → fila de auditoría → evento de custodia |
 | PWA instalable | todas salvo el modo documento y `/reportar` | manifest con `id`, capturas y atajos (Reportar, Mis reportes, Verificar; funcionan sin sesión), aviso de instalación propio tras la primera interacción con hoja de pasos en iOS y descarte de 14 días, aviso de versión nueva con confirmación (`compartido/pwa`, DA-44, DA-45) |
 | Verificación | `/verificar`, `/verificar/:expediente` | documento público sin datos personales con integridad, evidencias, cadena, sellos, firma, QR e impresión |
 
@@ -101,13 +102,14 @@ un valor vacío en `.env` (`PUBLIC_API_URL=`) cuenta como no definido y deja pas
 | `PUBLIC_POLLING_MS` | entero ≥ 1000 (por defecto 30000) | sondeo de respaldo de Realtime y de la bandeja |
 | `PUBLIC_SUPERFICIE` | `todo` (por defecto), `portal` o `backoffice` | superficie del despliegue (DA-38): rutas registradas, cabecera y cabeceras del hosting. `pnpm --filter web build` añade la configuración homónima de `angular.json` (`production,portal`), cuyo `define` hace que los chunks de la otra superficie no existan en `dist` (`verificar-chunks.mjs` lo comprueba) |
 | `PUBLIC_BACKOFFICE_URL` | vacío u origen `https://host[:puerto]` | obligatoria con `portal`: «Ir al backoffice», `/backoffice/**` y `/entrar` salen a `${PUBLIC_BACKOFFICE_URL}/entrar?volver=…` con el traspaso de sesión (DA-39). En `todo` es opcional: apuntándola al propio origen (loopback, solo en desarrollo) se ensaya el traspaso sin dos despliegues |
+| `PUBLIC_MCP_URL` | vacío, `https://…` o loopback | URL base del servidor MCP (`services/mcp` con `QTPILLO_MCP_TRANSPORTE=http`): la consola de integración llama `POST <URL>/mcp` y `GET <URL>/salud`. Misma regla que `PUBLIC_API_URL` (origen en `connect-src`, loopback solo en desarrollo). Vacía: la consola solo usa el espejo REST y lo dice. El MCP debe autorizar el origen del backoffice en `QTPILLO_MCP_ORIGENES_PERMITIDOS` o el navegador bloqueará la llamada por CORS |
 | `PUBLIC_PORTAL_URL` | vacío u origen `https://host[:puerto]` | obligatoria con `backoffice`: «Ir al portal ciudadano» y «Volver al portal» de ACC-TRASPASO. Distinta de `PUBLIC_BACKOFFICE_URL` |
 
 La guarda termina con exit 1 si una variable `PUBLIC_*` tiene nombre de secreto, si `PUBLIC_SUPABASE_URL` no es `https://`, si la
 clave no es pública (`sb_secret_…`, un JWT con otro rol que `anon` o un formato desconocido), si un adaptador no está en su lista o
 `PUBLIC_DECISION_ADAPTADOR=api` no tiene `PUBLIC_API_URL`, si el sondeo es inválido, si `src/index.html` contiene `http://` o
-`unsafe-eval`, si `PUBLIC_API_URL` incumple la regla de la tabla (con el origen a añadir en el mensaje), si proveedor y clave de
-CAPTCHA no van juntos o la CSP no coincide con ellos, si el build es de producción (`--produccion`) con una API loopback, si
+`unsafe-eval`, si `PUBLIC_API_URL` o `PUBLIC_MCP_URL` incumplen la regla de la tabla (con el origen a añadir en el mensaje), si proveedor y clave de
+CAPTCHA no van juntos o la CSP no coincide con ellos, si el build es de producción (`--produccion`) con una API o un MCP loopback, si
 `PUBLIC_SUPERFICIE` no está en su lista, si `portal` no tiene `PUBLIC_BACKOFFICE_URL` o `backoffice` no tiene `PUBLIC_PORTAL_URL`, si
 alguna de las dos no es un origen `https://` sin ruta (loopback solo fuera de producción) o si ambas son el mismo origen. Navegar al
 otro origen no cambia la CSP: no entra en `connect-src` ni en `form-action`. Una
@@ -145,7 +147,7 @@ apps/web/
       compartido/         clientes (Supabase, sesión, Realtime, API de custodia) · guards · tema · ui · graficas (ECharts)
                           contratos (validador de JSON Schema) · captcha (puerto y Turnstile)
       funcionalidades/    acceso · captura · seguimiento · cuenta · infracciones · verificacion
-                          backoffice (bandeja, expediente, decision/, metricas/, mapa/, admin/)
+                          backoffice (bandeja, expediente, decision/, metricas/, mapa/, admin/, integracion/)
 ```
 
 Cada carpeta de `compartido/` y `funcionalidades/` tiene su README con piezas, reglas y `data-testid`. Tipos de la base: alias
