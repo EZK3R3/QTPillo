@@ -18,12 +18,18 @@ import base64
 import hashlib
 import math
 import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor, TimeoutError
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
 SERVICIO_IA_GENERADA = "innti-dev"
 PROMPT_VERSION_IA_GENERADA = "ia-generada.v1"
+# El gateway de opencode-go exige un User-Agent propio de la aplicación (no el
+# default de la librería HTTP). `httpx` se identifica como `python-httpx/x.y.z`,
+# que el gateway no acepta como cliente. Si el proyecto adopta una versión
+# canónica, enlazarla acá.
+USER_AGENT_IA_GENERADA = "qtpillo-pixelguard-worker/1.0"
 
 
 def revision_autorizada(
@@ -197,7 +203,14 @@ class IAGeneradaRemota:
                 ],
             }],
         }
-        cabeceras = {"Authorization": f"Bearer {self._api_key}"}
+        cabeceras = {
+            "Authorization": f"Bearer {self._api_key}",
+            "User-Agent": USER_AGENT_IA_GENERADA,
+            # Un UUID nuevo por request: en el benchmark/runtime cada muestra es
+            # una conversación independiente de un solo turno. El adaptador ya
+            # hace un único request por evidencia, sin reintentos internos.
+            "x-opencode-session": str(uuid.uuid4()),
+        }
         with self._cliente(timeout_s) as cliente:
             return cliente.post(
                 destino.rstrip("/") + "/chat/completions", json=cuerpo, headers=cabeceras

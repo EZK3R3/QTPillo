@@ -8,6 +8,7 @@ seguros y ausencia de secretos en resultados.
 from __future__ import annotations
 
 import json
+import uuid
 
 import httpx
 import pytest
@@ -18,6 +19,7 @@ from qtpillo_worker.adaptadores.inferencia.ia_generada import (
     IAGeneradaRemota,
     REVISION_IA_GENERADA,
     SENAL_IA_GENERADA,
+    USER_AGENT_IA_GENERADA,
 )
 
 def _png() -> bytes:
@@ -285,3 +287,32 @@ def test_limite_segundos_autorizado_acota_el_request():
     resultado = adaptador.evaluar(PNG, evidencia_id=EVID)
     assert resultado["detalle"]["estado_detector"] == "evaluada"
     assert tiempos == [1.0]
+
+
+def test_request_envia_session_uuid_y_user_agent_propio():
+    """Contrato de cliente opencode-go: session id v4 + UA propio, sin perder auth."""
+    gobierno = _Gobierno()
+    adaptador = _adaptador(_handler(_respuesta()), gobierno)
+    _handler.llamadas = []
+    adaptador.evaluar(PNG, evidencia_id=EVID)
+    assert len(_handler.llamadas) == 1
+    cabeceras = _handler.llamadas[-1].headers
+    session = cabeceras.get("x-opencode-session")
+    assert session is not None
+    assert uuid.UUID(session).version == 4
+    assert cabeceras.get("user-agent") == USER_AGENT_IA_GENERADA
+    assert not cabeceras.get("user-agent", "").startswith("python-httpx")
+    assert cabeceras.get("authorization") == "Bearer clave-secreta"
+
+
+def test_dos_evaluaciones_producen_session_ids_distintos():
+    """Una sesión por request: muestras independientes no comparten conversación."""
+    gobierno = _Gobierno()
+    adaptador = _adaptador(_handler(_respuesta()), gobierno)
+    _handler.llamadas = []
+    adaptador.evaluar(PNG, evidencia_id=EVID)
+    adaptador.evaluar(PNG + bytes([1]), evidencia_id=EVID)
+    assert len(_handler.llamadas) == 2
+    sesiones = [request.headers.get("x-opencode-session") for request in _handler.llamadas]
+    assert all(sesion is not None for sesion in sesiones)
+    assert sesiones[0] != sesiones[1]
