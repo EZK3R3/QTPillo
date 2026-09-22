@@ -147,8 +147,8 @@ select is(
 -- E1.2 y E11: la cuenta excluye las del simulador, cuya lista se fija por nombre al final.
 select is(
   (select count(*)::int from pg_policies
-    where schemaname in ('public','antifraude') and not ('qtpillo_simulador' = any(roles))), 188,
-  'hay exactamente 188 politicas fuera del simulador: el corpus CNT (lote 75) retiro sus cuatro politicas de escritura y la RPC es su unica puerta; una celda vacia de la matriz es una denegacion, no un olvido');
+    where schemaname in ('public','antifraude') and not ('qtpillo_simulador' = any(roles))), 191,
+  'hay exactamente 191 politicas fuera del simulador: el corpus CNT (lote 75) retiro sus cuatro politicas de escritura y la RPC es su unica puerta, y el lote 78 agrego las tres de dataset_retiros_version; una celda vacia de la matriz es una denegacion, no un olvido');
 
 -- ---------------------------------------------------------------------------
 -- Ciudadano 1: solo lo suyo, y nunca el score

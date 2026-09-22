@@ -1,15 +1,17 @@
 """Tests del driver de incorporación, su CLI y la descarga del benchmark.
 
-Cubren los cuatro cambios del HF:
-- `incorporar_una` persiste la clave de Storage en `ruta_storage`.
-- El driver une corpus local + mapeo + manifiesto y persiste (con dobles).
-- El CLI exige `QTPILLO_DATABASE_URL` y resume el estado.
+Cubren:
+- `incorporar_una` persiste la clave de CONTENIDO en `ruta_storage` y sin clave excluye
+  `binario_no_subido` (ya no se persiste la ruta local).
+- El driver une corpus local + mapeo + manifiesto y devuelve un reporte por clases.
+- El CLI exige `QTPILLO_DATABASE_URL` e imprime `{version, estado, incorporacion}`.
 - Los CLI de benchmark descargan con `descargar_objeto` (clave de corpus, no uuid).
 """
 
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -20,11 +22,15 @@ from unittest.mock import patch
 
 from qtpillo_pixelguard.dataset import DeclaracionMuestra
 from qtpillo_worker.adaptadores.storage.supabase import SupabaseStorage
-from qtpillo_worker.carga_dataset import cargar_dataset, leer_mapeo
+from qtpillo_worker.carga_dataset import ResultadoCarga, cargar_dataset, leer_mapeo
 from qtpillo_worker.carga_dataset_cli import main as cli_main
 from qtpillo_worker.dataset import IncorporadorMuestras
 
 VERSION = "ds-2026-09-v1"
+
+
+def _sha(contenido: bytes) -> str:
+    return hashlib.sha256(contenido).hexdigest()
 
 
 def _escribir(base: Path, relativa: str, contenido: bytes = b"binario") -> Path:
@@ -53,9 +59,12 @@ def _escribir_mapeo(tmp: Path, entradas: list[dict[str, object]]) -> Path:
 class _RepositorioFalso:
     """Repositorio en memoria que registra INSERTs y UPSERTs."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, limite: int | None = None,
+                 identidades: set[tuple[str, str, str]] | None = None) -> None:
         self.muestras: list[dict[str, object]] = []
         self.distribuciones: list[dict[str, object]] = []
+        self._limite = limite
+        self._identidades = set(identidades or ())
 
     def insertar_muestra_dataset(self, fila: dict[str, object]) -> str:
         self.muestras.append(fila)
@@ -74,6 +83,12 @@ class _RepositorioFalso:
                 f"> encontrada({encontrada})"
             )
         self.distribuciones.append(fila)
+
+    def identidades_contenido(self) -> set[tuple[str, str, str]]:
+        return set(self._identidades)
+
+    def limite_dataset_bytes(self) -> int | None:
+        return self._limite
 
 
 class _Respuesta:
@@ -105,22 +120,25 @@ class TestIncorporarUnaClaveStorage(unittest.TestCase):
         recibidas: list[dict[str, object]] = []
         inc = IncorporadorMuestras(version_id=VERSION, cantidad_objetivo=6,
                                    persistir=lambda fila: recibidas.append(fila) or "uuid")
-        clave = "ds-2026-09-v1/autentica/a-001.jpeg"
+        clave = _sha(b"contenido")
 
         resultado = inc.incorporar_una(self._declaracion(), str(self.binario),
                                        clave_storage=clave)
 
         self.assertEqual(resultado["estado"], "valida")
+        self.assertEqual(resultado["clase"], "nueva")
         self.assertEqual(recibidas[0]["ruta_storage"], clave)
 
-    def test_sin_clave_storage_conserva_la_ruta_local(self) -> None:
+    def test_sin_clave_storage_excluye_binario_no_subido(self) -> None:
         recibidas: list[dict[str, object]] = []
         inc = IncorporadorMuestras(version_id=VERSION, cantidad_objetivo=6,
                                    persistir=lambda fila: recibidas.append(fila) or "uuid")
 
-        inc.incorporar_una(self._declaracion(), str(self.binario))
+        resultado = inc.incorporar_una(self._declaracion(), str(self.binario))
 
-        self.assertEqual(recibidas[0]["ruta_storage"], str(self.binario))
+        self.assertEqual(resultado["estado"], "excluida")
+        self.assertEqual(resultado["causa"], "binario_no_subido")
+        self.assertEqual(recibidas, [])
 
 
 class TestLeerMapeo(unittest.TestCase):
@@ -134,20 +152,20 @@ class TestLeerMapeo(unittest.TestCase):
     def test_ignora_entradas_en_error_y_sin_clave(self) -> None:
         ruta = _escribir_mapeo(self.tmp, [
             {"categoria": "autentica", "nombre_archivo": "a-001.jpeg",
-             "ruta_storage": f"{VERSION}/autentica/a-001.jpeg", "estado": "subida"},
+             "ruta_storage": "sha-a", "estado": "subida"},
             {"categoria": "recaptura", "nombre_archivo": "r-001.jpeg",
-             "ruta_storage": f"{VERSION}/recaptura/r-001.jpeg", "estado": "ya_existe"},
+             "ruta_storage": "sha-r", "estado": "ya_existe"},
             {"categoria": "editada", "nombre_archivo": "e-001.jpeg",
-             "ruta_storage": f"{VERSION}/editada/e-001.jpeg", "estado": "error"},
+             "ruta_storage": "sha-e", "estado": "error"},
         ])
 
-        claves = leer_mapeo(str(ruta))
+        entradas = leer_mapeo(str(ruta))
 
         self.assertEqual(
-            claves,
+            entradas,
             {
-                ("autentica", "a-001.jpeg"): f"{VERSION}/autentica/a-001.jpeg",
-                ("recaptura", "r-001.jpeg"): f"{VERSION}/recaptura/r-001.jpeg",
+                ("autentica", "a-001.jpeg"): {"ruta_storage": "sha-a", "estado": "subida"},
+                ("recaptura", "r-001.jpeg"): {"ruta_storage": "sha-r", "estado": "ya_existe"},
             },
         )
 
@@ -163,8 +181,10 @@ class TestCargarDataset(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = Path(self._tmp.name)
         self.corpus = self.tmp / "corpus"
-        _escribir(self.corpus, "autentica/sub/a-001.jpeg", b"autentica")
-        _escribir(self.corpus, "recaptura/r-001.jpeg", b"recaptura")
+        self.contenido_a = b"autentica"
+        self.contenido_r = b"recaptura"
+        _escribir(self.corpus, "autentica/sub/a-001.jpeg", self.contenido_a)
+        _escribir(self.corpus, "recaptura/r-001.jpeg", self.contenido_r)
         self.manifiesto = _escribir_manifiesto(self.tmp, [
             ("a-001.jpeg", "autentica", "test"),
             ("r-001.jpeg", "recaptura", "valid"),
@@ -172,43 +192,78 @@ class TestCargarDataset(unittest.TestCase):
         ])
         self.mapeo = _escribir_mapeo(self.tmp, [
             {"categoria": "autentica", "nombre_archivo": "a-001.jpeg",
-             "ruta_storage": f"{VERSION}/autentica/a-001.jpeg", "estado": "subida"},
+             "ruta_storage": _sha(self.contenido_a), "estado": "subida"},
             {"categoria": "recaptura", "nombre_archivo": "r-001.jpeg",
-             "ruta_storage": f"{VERSION}/recaptura/r-001.jpeg", "estado": "ya_existe"},
+             "ruta_storage": _sha(self.contenido_r), "estado": "ya_existe"},
             {"categoria": "editada", "nombre_archivo": "e-001.jpeg",
-             "ruta_storage": f"{VERSION}/editada/e-001.jpeg", "estado": "subida"},
+             "ruta_storage": _sha(b"ausente"), "estado": "subida"},
         ])
         self.repositorio = _RepositorioFalso()
 
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
-    def _cargar(self):
+    def _cargar(self, *, repositorio=None) -> ResultadoCarga:
         return cargar_dataset(
             VERSION, origen=str(self.corpus), mapeo_ruta=str(self.mapeo),
             manifiesto_ruta=str(self.manifiesto), cantidad_objetivo=6,
-            repositorio=self.repositorio,
+            repositorio=repositorio or self.repositorio,
         )
 
     def test_persiste_clave_de_storage_y_excluye_ausente(self) -> None:
-        estado = self._cargar()
+        resultado = self._cargar()
 
-        self.assertEqual(estado.cantidad_encontrada, 2)
-        self.assertEqual(estado.cantidad_valida, 2)
-        self.assertEqual(estado.cantidad_excluida, 1)
-        self.assertIn("editada", estado.categorias_incompletas)
+        self.assertEqual(resultado.estado.cantidad_encontrada, 2)
+        self.assertEqual(resultado.estado.cantidad_valida, 2)
+        self.assertEqual(resultado.estado.cantidad_excluida, 1)
+        self.assertIn("editada", resultado.estado.categorias_incompletas)
 
         por_nombre = {fila["nombre_archivo"]: fila for fila in self.repositorio.muestras}
-        self.assertEqual(
-            por_nombre["a-001.jpeg"]["ruta_storage"],
-            f"{VERSION}/autentica/a-001.jpeg",
-        )
-        self.assertEqual(
-            por_nombre["r-001.jpeg"]["ruta_storage"],
-            f"{VERSION}/recaptura/r-001.jpeg",
-        )
+        self.assertEqual(por_nombre["a-001.jpeg"]["ruta_storage"], _sha(self.contenido_a))
+        self.assertEqual(por_nombre["r-001.jpeg"]["ruta_storage"], _sha(self.contenido_r))
+        self.assertEqual(por_nombre["a-001.jpeg"]["clase"], "nueva")
         # La muestra ausente no se persiste.
         self.assertNotIn("e-001.jpeg", por_nombre)
+
+    def test_reporte_distingue_las_tres_clases(self) -> None:
+        repositorio = _RepositorioFalso(identidades={(_sha(self.contenido_r), "recaptura", "r-001.jpeg")})
+        resultado = self._cargar(repositorio=repositorio)
+
+        incorporacion = resultado.incorporacion()
+        self.assertEqual(incorporacion["nuevas"], 1)
+        self.assertEqual(incorporacion["reutilizadas"], 1)
+        self.assertEqual(incorporacion["duplicadas_contenido_existente"], 0)
+        self.assertEqual(incorporacion["excluidas_por_causa"], {"binario_no_encontrado": 1})
+        self.assertNotIn(str(self.tmp), json.dumps(incorporacion))
+
+    def test_duplicado_contenido_existente_sin_identidad_previa(self) -> None:
+        resultado = self._cargar()
+        self.assertEqual(resultado.duplicadas_contenido_existente, 1)
+        self.assertEqual(resultado.reutilizadas, 0)
+
+    def test_limite_del_repositorio_excluye(self) -> None:
+        repositorio = _RepositorioFalso(limite=1)
+        resultado = self._cargar(repositorio=repositorio)
+
+        self.assertEqual(resultado.nuevas, 0)
+        self.assertEqual(resultado.reutilizadas, 0)
+        self.assertEqual(resultado.excluidas_por_causa.get("tamano_excede_limite"), 2)
+        self.assertEqual(resultado.excluidas_por_causa.get("binario_no_encontrado"), 1)
+        self.assertEqual(repositorio.muestras, [])
+
+    def test_sin_clave_en_mapeo_excluye_binario_no_subido(self) -> None:
+        mapeo = _escribir_mapeo(self.tmp, [
+            {"categoria": "autentica", "nombre_archivo": "a-001.jpeg",
+             "ruta_storage": _sha(self.contenido_a), "estado": "subida"},
+            {"categoria": "editada", "nombre_archivo": "e-001.jpeg",
+             "ruta_storage": _sha(b"ausente"), "estado": "subida"},
+        ])
+        resultado = cargar_dataset(
+            VERSION, origen=str(self.corpus), mapeo_ruta=str(mapeo),
+            manifiesto_ruta=str(self.manifiesto), cantidad_objetivo=6,
+            repositorio=self.repositorio,
+        )
+        self.assertEqual(resultado.excluidas_por_causa.get("binario_no_subido"), 1)
 
     def test_muestra_ausente_usa_causa_del_whitelist(self) -> None:
         inc = IncorporadorMuestras(version_id=VERSION, cantidad_objetivo=6)
@@ -225,6 +280,7 @@ class TestCargarDataset(unittest.TestCase):
             "binario_no_encontrado", "binario_ilegible", "sha256_no_coincide",
             "categoria_invalida", "split_invalido", "sin_categoria",
             "duplicado_exacto", "dataset_version_distinta",
+            "tamano_excede_limite", "binario_no_subido",
         ))
 
     def test_consolida_distribucion_por_categoria(self) -> None:
@@ -240,13 +296,7 @@ class TestCargarDataset(unittest.TestCase):
         self.assertEqual(recaptura["valida"], 1)
 
     def test_distribucion_consolidada_cumple_el_check(self) -> None:
-        """Toda fila de distribución respeta `valida + excluida <= encontrada`.
-
-        Regresión: `_excluir` no incrementaba `encontrada`, de modo que una
-        categoría con exclusiones (aquí `editada`, con binario ausente) quedaba
-        con `valida + excluida > encontrada` y el INSERT real era rechazado por
-        el CHECK `dataset_distribucion_cantidades`.
-        """
+        """Toda fila de distribución respeta `valida + excluida <= encontrada`."""
         self._cargar()
 
         for fila in self.repositorio.distribuciones:
@@ -288,7 +338,7 @@ class TestCargaDatasetCli(unittest.TestCase):
             manifiesto = _escribir_manifiesto(base, [("a-001.jpeg", "autentica", "test")])
             mapeo = _escribir_mapeo(base, [
                 {"categoria": "autentica", "nombre_archivo": "a-001.jpeg",
-                 "ruta_storage": f"{VERSION}/autentica/a-001.jpeg", "estado": "subida"},
+                 "ruta_storage": _sha(b"autentica"), "estado": "subida"},
             ])
             repositorio = _RepositorioFalso()
             salida = io.StringIO()
@@ -302,8 +352,10 @@ class TestCargaDatasetCli(unittest.TestCase):
 
             self.assertEqual(rc, 0)
             payload = json.loads(salida.getvalue())
-            self.assertEqual(payload["cantidad_valida"], 1)
-            self.assertEqual(payload["cantidad_excluida"], 0)
+            self.assertEqual(payload["version"], VERSION)
+            self.assertEqual(payload["estado"]["cantidad_valida"], 1)
+            self.assertEqual(payload["estado"]["cantidad_excluida"], 0)
+            self.assertEqual(payload["incorporacion"]["nuevas"], 1)
             # El resumen no filtra rutas locales.
             self.assertNotIn(str(base), salida.getvalue())
 
@@ -315,8 +367,7 @@ class TestDescargarObjeto(unittest.TestCase):
             request=lambda req, timeout=None: _Respuesta(b"bytes"),
         )
 
-        contenido = storage.descargar_objeto(
-            "dataset", f"{VERSION}/autentica/a-001.jpeg")
+        contenido = storage.descargar_objeto("dataset", _sha(b"x"))
 
         self.assertEqual(contenido, b"bytes")
 

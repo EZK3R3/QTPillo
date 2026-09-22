@@ -1,8 +1,10 @@
 """CLI de carga del corpus privado a Supabase Storage (bucket `dataset`).
 
-Sube los binarios de `<origen>/<categoria>/**` con clave determinista
-`<version>/<categoria>/<nombre_archivo>` y escribe el mapeo resultante en
-`--out`. No escribe en la base de datos: el JSON es el insumo del manifiesto.
+Sube los binarios de `<origen>/<categoria>/**` con clave igual al sha256 del contenido y
+escribe el mapeo resultante en `--out`. Antes de subir lee de la base el límite por muestra
+(`dataset_limites`) y los contenidos ya presentes, de modo que una versión nueva no transfiere
+lo que ya está en Storage. No escribe en la base: el JSON es el insumo del manifiesto. No
+imprime credenciales ni rutas locales.
 """
 
 from __future__ import annotations
@@ -14,9 +16,11 @@ import re
 import sys
 from pathlib import Path
 
+from .adaptadores.persistencia.postgres import PostgresRepositorio
 from .adaptadores.storage.supabase import SupabaseStorage
 from .carga_corpus import subir_corpus
 from .config import ConfiguracionInvalida, cargar_configuracion_dataset
+from .dataset import LIMITE_BYTES_DEFECTO
 
 VERSION_RE = re.compile(r"^ds-\d{4}-\d{2}-v\d+$")
 
@@ -37,6 +41,11 @@ def construir_storage(url: str, service_role_key: str) -> SupabaseStorage:
     return SupabaseStorage(url, service_role_key)
 
 
+def construir_repositorio(database_url: str) -> PostgresRepositorio:
+    """Punto de inyección del repositorio (tests con repositorio falso)."""
+    return PostgresRepositorio(database_url)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parsear(argv)
     if not VERSION_RE.match(args.version):
@@ -55,8 +64,18 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
+    database_url = os.environ.get("QTPILLO_DATABASE_URL", "").strip()
+    if not database_url:
+        print("error: QTPILLO_DATABASE_URL es requerida", file=sys.stderr)
+        return 2
+    repositorio = construir_repositorio(database_url)
+    limite_bytes = repositorio.limite_dataset_bytes() or LIMITE_BYTES_DEFECTO
+    contenidos_previos = repositorio.contenidos_por_sha()
+
     storage = construir_storage(url, service_role_key)
     resultado = subir_corpus(args.origen, args.version, storage, bucket,
+                             limite_bytes=limite_bytes,
+                             contenidos_previos=contenidos_previos,
                              sobrescribir=args.sobrescribir)
     Path(args.out).write_text(
         json.dumps(resultado, ensure_ascii=False, indent=2), encoding="utf-8")

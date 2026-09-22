@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/dataset_limites.v1.json",
+  "title": "dataset_limites.v1",
+  "description": "Limite de tamaño por muestra del corpus privado (public.dataset_muestras). Lo leen el CLI de subida y el incorporador desde la configuracion vigente de la clave dataset_limites; una muestra que lo supera se excluye con la causa tamano_excede_limite sin recomprimir ni transferir el binario. El maximo 67108864 (64 MiB) coincide con el techo fisico del bucket dataset: Storage nunca rechaza antes que la aplicacion. Se publica con public.publicar_configuracion y rige al instante.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "limite_bytes"],
+  "properties": {
+    "version": { "const": 1 },
+    "limite_bytes": { "type": "integer", "minimum": 1048576, "maximum": 67108864 }
+  }
+}

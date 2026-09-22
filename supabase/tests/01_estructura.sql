@@ -1,6 +1,6 @@
 -- =============================================================================
 -- QTPillo · test 01 · estructura del esquema canonico
--- Garantia: las migraciones dejan EXACTAMENTE el modelo de modelo-datos.md: 49 tablas en
+-- Garantia: las migraciones dejan EXACTAMENTE el modelo de modelo-datos.md: 50 tablas en
 -- public + 9 en antifraude, 38 enums, 10 vistas con security_invoker, las funciones
 -- clave con la volatilidad correcta, los roles del worker, la API y el simulador sin
 -- bypassrls y la cola viviendo en public.analisis (sin esquema de mensajeria), con su
@@ -33,7 +33,7 @@ select has_table('public', t, 'tabla public.' || t || ' existe')
     'decisiones','custodia_eventos','auditoria_log','claves_firma','dataset_muestras',
     'clientes_integracion','neurocnt_ejecuciones','extracciones_visuales','extraccion_evidencias','hechos_catalogo','hechos_visuales','hechos_evidencias','fuentes_normativas','consultas_normativas','consulta_resultados','evaluaciones_normativas','evaluacion_hechos','evaluacion_consultas','clasificacion_hechos','clasificacion_soportes_normativos',
     'dataset_versiones','dataset_distribucion','dataset_proveedores_remotos',
-    'dataset_transferencias','dataset_retiros',
+    'dataset_transferencias','dataset_retiros','dataset_retiros_version',
     'dataset_proveedores_aceptacion','cache_ia_generada',
     'evaluaciones_corridas','evaluacion_resultados']) as t;
 
@@ -43,8 +43,8 @@ select has_table('antifraude', t, 'tabla antifraude.' || t || ' existe')
     'calibracion_senales','senales_antifraude','scores_evidencia','scores',
     'evidencia_embeddings']) as t;
 
-select is((select count(*)::int from pg_tables where schemaname = 'public'), 49,
-  'public tiene exactamente 49 tablas');
+select is((select count(*)::int from pg_tables where schemaname = 'public'), 50,
+  'public tiene exactamente 50 tablas');
 select is((select count(*)::int from pg_tables where schemaname = 'antifraude'), 9,
   'antifraude tiene exactamente 9 tablas');
 
@@ -213,8 +213,8 @@ select has_function('public', f, 'funcion public.' || f || ' existe')
     'rotar_cliente_integracion','cambiar_activo_cliente_integracion','publicar_configuracion',
     'registrar_clave_firma','reservar_analisis_simulacion','tomar_analisis_simulado',
     'latir_analisis_simulado','completar_analisis_simulado','reintentar_analisis_simulado',
-    'marcar_analisis_incompleto_simulado','solicitar_sello_expediente',
-    'registrar_decision_api']) as f;
+    'marcar_analisis_incompleto_simulado',    'solicitar_sello_expediente',
+    'registrar_decision_api','dataset_crear_version','dataset_retirar_version']) as f;
 
 select has_function('antifraude', f, 'funcion antifraude.' || f || ' existe')
   from unnest(array[
@@ -227,8 +227,8 @@ select has_function('antifraude', f, 'funcion antifraude.' || f || ' existe')
 select hasnt_function('public', 'encolar_reporte', 'no queda ninguna funcion de encolado externo');
 select is(
   (select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname in ('public','antifraude')), 174,
-  'hay exactamente 174 funciones entre public y antifraude');
+    where n.nspname in ('public','antifraude')), 176,
+  'hay exactamente 176 funciones entre public y antifraude');
 
 -- E14 · lote 45: decisiones append-only con la unica excepcion de la retencion del motivo.
 select has_function('public', f, 'funcion public.' || f || ' existe')

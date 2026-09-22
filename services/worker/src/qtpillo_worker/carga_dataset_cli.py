@@ -6,7 +6,8 @@ distribución de la versión.
 
 Requiere `QTPILLO_DATABASE_URL` (rol `qtpillo_worker`). La versión debe existir
 en `dataset_versiones`; los objetos deben estar ya en Storage. No imprime
-credenciales ni rutas absolutas: solo el resumen del estado en JSON.
+credenciales ni rutas absolutas: solo el estado y el reporte de incorporación en
+JSON (`{"version", "estado", "incorporacion"}`).
 """
 
 from __future__ import annotations
@@ -50,7 +51,7 @@ def main(argv: list[str] | None = None) -> int:
 
     repositorio = PostgresRepositorio(database_url)
     try:
-        estado = cargar_dataset(
+        resultado = cargar_dataset(
             args.version,
             origen=args.origen,
             mapeo_ruta=args.mapeo,
@@ -62,7 +63,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
-    print(json.dumps(estado.model_dump(), ensure_ascii=False, separators=(",", ":")))
+    print(json.dumps({
+        "version": args.version,
+        "estado": resultado.estado.model_dump(),
+        "incorporacion": resultado.incorporacion(),
+    }, ensure_ascii=False, separators=(",", ":")))
     return 0
 
 

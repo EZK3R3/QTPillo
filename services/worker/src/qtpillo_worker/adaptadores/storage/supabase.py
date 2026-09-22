@@ -145,3 +145,29 @@ class SupabaseStorage:
             return response.read()
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             raise AccesoTransitorio("Storage no disponible temporalmente") from exc
+
+    def eliminar_objeto(self, bucket: str, ruta: str) -> None:
+        """Elimina un objeto genérico con DELETE; idempotente ante 404.
+
+        Un 404 (el objeto ya no existe) NO es error: el retiro es idempotente y una
+        reejecución no debe fallar. Un rechazo definitivo (clave inválida, credencial)
+        lleva causa `objeto_rechazado`; una caída real queda como `AccesoTransitorio`
+        sin causa. No valida la ruta contra el patrón de evidencia.
+        """
+        req = urllib.request.Request(
+            self._url_objeto(bucket, ruta), method="DELETE",
+            headers={"Authorization": f"Bearer {self._key}", "apikey": self._key},
+        )
+        try:
+            self._request(req, timeout=30).read()
+        except urllib.error.HTTPError as exc:
+            codigo = _codigo_error_storage(exc)
+            if codigo == "404":
+                return
+            if codigo.startswith("4") and codigo not in ("408", "429"):
+                rechazo = AccesoTransitorio(f"Storage rechazó la eliminación ({codigo})")
+                rechazo.causa = "objeto_rechazado"
+                raise rechazo from exc
+            raise AccesoTransitorio("Storage no disponible temporalmente") from exc
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            raise AccesoTransitorio("Storage no disponible temporalmente") from exc

@@ -2,12 +2,14 @@
 
 Recorre el árbol local del corpus (`<origen>/<categoria>/**`), calcula el
 sha256 de cada binario y lo sube al bucket único (`dataset`) con una clave
-determinista `<version>/<categoria>/<nombre_archivo>`.
+determinista IGUAL al sha256 del contenido. El binario vive una sola vez por
+contenido: dos nombres con los mismos bytes comparten objeto, y una versión
+nueva que redeclara un contenido ya presente no transfiere nada.
 
 NO escribe en la base de datos: el mapeo `nombre_archivo → ruta_storage` que
 devuelve `subir_corpus` es el insumo del manifiesto. Tampoco usa los métodos de
-evidencia (`descargar_origen`/`subir_derivada`): la clave de corpus no cumple el
-patrón uuid de evidencia, por eso se apoya en `subir_objeto`/`descargar_objeto`.
+evidencia (`descargar_origen`/`subir_derivada`): la clave de corpus (sha256) no
+cumple el patrón uuid de evidencia, por eso se apoya en `subir_objeto`/`descargar_objeto`.
 """
 
 from __future__ import annotations
@@ -17,8 +19,9 @@ from typing import Any
 
 from qtpillo_pixelguard.dataset import CATEGORIAS_MUESTRA, MuestraInvalida
 
+from .adaptadores.storage import SHA256_RE
 from .adaptadores.storage.supabase import AccesoTransitorio
-from .dataset import calcular_identidad
+from .dataset import LIMITE_BYTES_DEFECTO, calcular_identidad
 
 _MIMES_POR_SUFIJO: dict[str, str] = {
     ".jpg": "image/jpeg",
@@ -69,9 +72,16 @@ def descubrir_muestras(origen: str) -> list[dict[str, str]]:
     return muestras
 
 
-def clave_destino(version: str, categoria: str, nombre_archivo: str) -> str:
-    """Clave determinista de Storage: `<version>/<categoria>/<nombre_archivo>`."""
-    return f"{version}/{categoria}/{nombre_archivo}"
+def clave_destino(sha256: str) -> str:
+    """Clave de Storage por CONTENIDO: el sha256 en hexadecimal.
+
+    El nombre y la versión quedan fuera de la clave: el mismo binario en dos
+    versiones apunta al mismo objeto y no se transfiere dos veces.
+    """
+    sha = str(sha256).strip().lower()
+    if not SHA256_RE.match(sha):
+        raise MuestraInvalida(f"sha256 inválido para clave de contenido: {sha[:12]!r}")
+    return sha
 
 
 def _mime_por_sufijo(nombre_archivo: str) -> str:
@@ -82,25 +92,31 @@ def _mime_por_sufijo(nombre_archivo: str) -> str:
 
 
 def subir_corpus(origen: str, version: str, storage: Any, bucket: str, *,
+                 limite_bytes: int = LIMITE_BYTES_DEFECTO,
+                 contenidos_previos: dict[str, str] | None = None,
                  sobrescribir: bool = False) -> dict[str, Any]:
     """Sube cada muestra del corpus y devuelve el mapeo y el resumen.
 
     Un fallo individual no aborta el lote: se registra `estado="error"` con una
     causa canónica y se continúa. El resultado NO contiene rutas locales.
+
+    - Un archivo que supera `limite_bytes` no se sube (`tamano_excede_limite`).
+    - Un sha256 ya presente en `contenidos_previos` no se sube (`ya_existe` con la
+      ruta existente); un 409 de Storage también es `ya_existe`.
     """
     muestras = descubrir_muestras(origen)
+    previos = contenidos_previos or {}
     resultados: list[dict[str, Any]] = []
     subidas = ya_existen = errores = 0
 
     for muestra in muestras:
         categoria = muestra["categoria"]
         nombre_archivo = muestra["nombre_archivo"]
-        clave = clave_destino(version, categoria, nombre_archivo)
         entrada: dict[str, Any] = {
             "nombre_archivo": nombre_archivo,
             "categoria": categoria,
             "sha256": None,
-            "ruta_storage": clave,
+            "ruta_storage": None,
             "estado": "error",
             "causa": None,
         }
@@ -114,7 +130,7 @@ def subir_corpus(origen: str, version: str, storage: Any, bucket: str, *,
             continue
 
         try:
-            sha256, _ = calcular_identidad(muestra["ruta_local"])
+            sha256, metadatos = calcular_identidad(muestra["ruta_local"])
             contenido = Path(muestra["ruta_local"]).read_bytes()
         except (MuestraInvalida, OSError):
             entrada["causa"] = "binario_ilegible"
@@ -123,6 +139,23 @@ def subir_corpus(origen: str, version: str, storage: Any, bucket: str, *,
             continue
 
         entrada["sha256"] = sha256
+        clave = clave_destino(sha256)
+        entrada["ruta_storage"] = clave
+
+        if metadatos.get("tamano_bytes") is not None \
+                and int(metadatos["tamano_bytes"]) > int(limite_bytes):
+            entrada["causa"] = "tamano_excede_limite"
+            errores += 1
+            resultados.append(entrada)
+            continue
+
+        if sha256 in previos:
+            entrada["estado"] = "ya_existe"
+            entrada["ruta_storage"] = str(previos[sha256])
+            ya_existen += 1
+            resultados.append(entrada)
+            continue
+
         try:
             storage.subir_objeto(bucket, clave, contenido, mime, sobrescribir=sobrescribir)
         except AccesoTransitorio as exc:
@@ -142,6 +175,7 @@ def subir_corpus(origen: str, version: str, storage: Any, bucket: str, *,
         resultados.append(entrada)
 
     return {
+        "version": version,
         "muestras": resultados,
         "resumen": {
             "total": len(resultados),
