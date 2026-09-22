@@ -159,7 +159,7 @@ export function traducirErrorAdmin(error: unknown): ErrorHumano {
   if (/_no_autorizado|rol_no_autorizado/.test(texto) || codigo === '42501' || /row-level security/i.test(texto)) {
     return { codigo: 'ADM-ROL', mensaje: 'Tu cuenta no tiene rol de administrador para este cambio.' };
   }
-  // Lote 73: publicación del corpus CNT.
+  // Lote 75: publicación del corpus CNT.
   if (/corpus_cnt_objetivo_inexistente|corpus_cnt_codigo_inexistente/.test(texto)) {
     return { codigo: 'ADM-DATOS', mensaje: 'Una fila del lote ya no existe o cambió mientras la veías. Recarga la sección y vuelve a preparar el diff.' };
   }

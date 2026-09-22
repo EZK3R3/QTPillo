@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Callable
 
@@ -11,9 +13,25 @@ from . import validar_ruta_storage
 
 class AccesoTransitorio(IOError):
     codigo = "error_ejecucion"
-    # Causa canónica opcional (p. ej. `objeto_ya_existe`) para que el consumidor
-    # distinga un conflicto idempotente de una caída real de Storage.
+    # Causa canónica opcional (`objeto_ya_existe`, `objeto_rechazado`) para que el
+    # consumidor distinga un conflicto idempotente o un rechazo definitivo de una
+    # caída real de Storage.
     causa: str | None = None
+
+
+def _codigo_error_storage(exc: urllib.error.HTTPError) -> str:
+    """Código real de un error de Storage.
+
+    Storage responde HTTP 400 a todo error de cliente (objeto duplicado, clave
+    inválida, bucket inexistente, MIME o tamaño no admitidos) y deja el código
+    real en el campo `statusCode` del cuerpo JSON.
+    """
+    try:
+        cuerpo = json.loads(exc.read() or b"{}")
+    except (ValueError, OSError, AttributeError):
+        cuerpo = None
+    codigo = cuerpo.get("statusCode") if isinstance(cuerpo, dict) else None
+    return str(codigo or exc.code)
 
 
 class SupabaseStorage:
@@ -77,6 +95,13 @@ class SupabaseStorage:
     # A diferencia de los métodos de evidencia, estos NO aplican
     # `validar_ruta_storage`: el corpus usa claves deterministas
     # `<version>/<categoria>/<nombre_archivo>`, no el patrón uuid de evidencia.
+    # La clave va codificada en la URL (un espacio, `#` o `?` no la trunca).
+
+    def _url_objeto(self, bucket: str, ruta: str) -> str:
+        if not ruta or any(s in ("", ".", "..") for s in ruta.split("/")):
+            raise ValueError(f"clave de objeto inválida: {ruta!r}")
+        return (f"{self.url}/storage/v1/object/{urllib.parse.quote(bucket, safe='')}/"
+                f"{urllib.parse.quote(ruta, safe='/')}")
 
     def subir_objeto(self, bucket: str, ruta: str, contenido: bytes, mime: str, *,
                      sobrescribir: bool = False) -> None:
@@ -84,20 +109,27 @@ class SupabaseStorage:
 
         Con `sobrescribir=False` (`x-upsert: false`) un objeto existente se
         reporta como `AccesoTransitorio` con causa `objeto_ya_existe` en vez de
-        pisarlo. No valida la ruta contra el patrón de evidencia.
+        pisarlo. Un rechazo definitivo (clave, MIME o tamaño no admitidos por el
+        bucket, bucket inexistente, credencial) lleva causa `objeto_rechazado`.
+        No valida la ruta contra el patrón de evidencia.
         """
         req = urllib.request.Request(
-            f"{self.url}/storage/v1/object/{bucket}/{ruta}", data=contenido, method="POST",
+            self._url_objeto(bucket, ruta), data=contenido, method="POST",
             headers={"Authorization": f"Bearer {self._key}", "apikey": self._key,
                      "Content-Type": mime, "x-upsert": "true" if sobrescribir else "false"},
         )
         try:
             self._request(req, timeout=30).read()
         except urllib.error.HTTPError as exc:
-            if not sobrescribir and exc.code in (400, 409):
+            codigo = _codigo_error_storage(exc)
+            if codigo == "409" and not sobrescribir:
                 conflicto = AccesoTransitorio("objeto ya existe en storage")
                 conflicto.causa = "objeto_ya_existe"
                 raise conflicto from exc
+            if codigo.startswith("4") and codigo not in ("408", "429"):
+                rechazo = AccesoTransitorio(f"Storage rechazó el objeto ({codigo})")
+                rechazo.causa = "objeto_rechazado"
+                raise rechazo from exc
             raise AccesoTransitorio("Storage no disponible temporalmente") from exc
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             raise AccesoTransitorio("Storage no disponible temporalmente") from exc
@@ -105,7 +137,7 @@ class SupabaseStorage:
     def descargar_objeto(self, bucket: str, ruta: str, *, timeout: float = 30) -> bytes:
         """Descarga un objeto genérico sin la validación de ruta de evidencia."""
         req = urllib.request.Request(
-            f"{self.url}/storage/v1/object/{bucket}/{ruta}",
+            self._url_objeto(bucket, ruta),
             headers={"Authorization": f"Bearer {self._key}", "apikey": self._key},
         )
         try:

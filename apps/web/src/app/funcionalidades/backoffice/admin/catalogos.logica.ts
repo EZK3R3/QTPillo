@@ -1,7 +1,7 @@
 import type { InfraccionAdmin, LiteralAdmin } from '../servicios/admin.service';
 
 /**
- * Lógica pura del borrador del corpus CNT (lote 73). La pantalla nunca escribe fila por fila:
+ * Lógica pura del borrador del corpus CNT (lote 75). La pantalla nunca escribe fila por fila:
  * acumula borradores locales, calcula el diff y publica todo con una sola llamada a
  * `publicar_corpus_cnt`, que es atómica. Aquí no hay red ni estado de Angular.
  */

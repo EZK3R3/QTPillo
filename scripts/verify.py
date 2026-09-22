@@ -31,6 +31,7 @@ CHECKS = (
      "packages/pixelguard/tests/test_recaptura_shadow.py",
      "services/worker/tests/test_recaptura_detector.py",
      "services/worker/tests/test_benchmark_recaptura.py",
+     "services/worker/tests/test_carga_corpus.py",
       "-q"],
     ["-m", "pytest", "--import-mode=prepend", "-m", "not integracion",
      "services/worker/tests/test_ia_generada.py",

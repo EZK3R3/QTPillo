@@ -34,7 +34,7 @@ const claveLiteral = (l: Pick<LiteralAdmin, 'codigo_infraccion' | 'literal'>): s
 /**
  * Catálogos: infracciones, literales y reglas de pico y placa. El corpus CNT se edita como borrador
  * local (descripción, cita, vigencia y verificación), se revisa en un diff determinista y se publica
- * con UNA llamada a `publicar_corpus_cnt`, que es atómica y auditada (lote 73). La vigencia se retira
+ * con UNA llamada a `publicar_corpus_cnt`, que es atómica y auditada (lote 75). La vigencia se retira
  * sin borrar. Las reglas de pico y placa quedan fuera del lote y siguen su flujo por fila.
  */
 @Component({
