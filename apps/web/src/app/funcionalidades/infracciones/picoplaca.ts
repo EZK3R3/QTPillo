@@ -4,7 +4,8 @@ import type { Database } from '@contratos/generated/database.types';
  * Motor PURO de pico y placa del cliente. Sin Angular, sin red, sin almacenamiento: recibe la placa,
  * el tipo, el momento y las filas de `reglas_pico_placa` / `dias_no_habiles` tal como las entrega la
  * base y responde si la restricción aplica, citando la regla y su fuente. La placa solo vive en la
- * memoria de la llamada.
+ * memoria de la llamada. `evaluarDigito` hace lo mismo a partir de un único dígito y su posición (recordatorio
+ * del dispositivo, DA-40): no necesita ni conoce la placa.
  */
 
 type Tablas = Database['public']['Tables'];
@@ -45,7 +46,9 @@ export type MotivoPicoPlaca =
   | 'dia_no_habil'
   | 'sin_regla_vigente'
   | 'placa_invalida'
-  | 'tipo_no_regulado';
+  | 'tipo_no_regulado'
+  /** Solo `evaluarDigito`: la regla del día decide por la otra posición (primer ↔ último dígito) o el dígito no es 0-9. */
+  | 'digito_desconocido';
 
 /**
  * Momento de la consulta. Un `Date` es un instante y se lleva a la zona de la ciudad; un texto
@@ -56,6 +59,17 @@ export type FechaHoraConsulta = Date | string;
 
 export interface EntradaPicoPlaca {
   readonly placa: string;
+  readonly tipoVehiculo: TipoVehiculo;
+  readonly fechaHora: FechaHoraConsulta;
+  readonly ciudad: CiudadPicoPlaca;
+  readonly reglas: readonly ReglaPicoPlaca[];
+  readonly diasNoHabiles: readonly DiaNoHabil[];
+}
+
+/** Entrada de `evaluarDigito`: un dígito (0-9) y la posición de la placa de la que salió; nunca la placa. */
+export interface EntradaDigito {
+  readonly digito: number;
+  readonly posicion: PosicionDigito;
   readonly tipoVehiculo: TipoVehiculo;
   readonly fechaHora: FechaHoraConsulta;
   readonly ciudad: CiudadPicoPlaca;
@@ -211,33 +225,67 @@ export function reglasVigentes(
  * @throws RangeError si `fechaHora` no es una fecha válida.
  */
 export function evaluarPicoPlaca(entrada: EntradaPicoPlaca): ResultadoPicoPlaca {
-  const { tipoVehiculo, ciudad, reglas, diasNoHabiles } = entrada;
-  const momento = momentoEnZona(entrada.fechaHora, ciudad.timezone || ZONA_POR_DEFECTO);
-  if (!momento) throw new RangeError('fecha_hora_invalida');
-
-  const sinRegla = { aplica: false, verificado: false, exenciones: [] as readonly string[], momento };
+  const momento = momentoDe(entrada);
   const placa = normalizarPlaca(entrada.placa);
+  if (FORMATOS_PLACA[entrada.tipoVehiculo] === null) return { ...sinRegla(momento), motivo: 'tipo_no_regulado' };
+  if (!placaValidaPara(placa, entrada.tipoVehiculo)) return { ...sinRegla(momento), motivo: 'placa_invalida' };
+  return evaluarConDigito(entrada, momento, (posicion) => extraerDigito(placa, posicion) ?? undefined);
+}
 
-  if (FORMATOS_PLACA[tipoVehiculo] === null) return { ...sinRegla, motivo: 'tipo_no_regulado' };
-  if (!placaValidaPara(placa, tipoVehiculo)) return { ...sinRegla, motivo: 'placa_invalida' };
+/**
+ * Misma evaluación que `evaluarPicoPlaca` a partir de un dígito y su posición (DA-40). Si la regla del día decide por
+ * la otra posición, o el dígito no es un entero 0-9, responde `digito_desconocido` en lugar de adivinar.
+ *
+ * @throws RangeError si `fechaHora` no es una fecha válida.
+ */
+export function evaluarDigito(entrada: EntradaDigito): ResultadoPicoPlaca {
+  const momento = momentoDe(entrada);
+  if (FORMATOS_PLACA[entrada.tipoVehiculo] === null) return { ...sinRegla(momento), motivo: 'tipo_no_regulado' };
+  const valido = Number.isInteger(entrada.digito) && entrada.digito >= 0 && entrada.digito <= 9;
+  return evaluarConDigito(entrada, momento, (posicion) => (valido && posicion === entrada.posicion ? entrada.digito : undefined), true);
+}
+
+function momentoDe(entrada: Pick<EntradaPicoPlaca, 'fechaHora' | 'ciudad'>): MomentoLocal {
+  const momento = momentoEnZona(entrada.fechaHora, entrada.ciudad.timezone || ZONA_POR_DEFECTO);
+  if (!momento) throw new RangeError('fecha_hora_invalida');
+  return momento;
+}
+
+function sinRegla(momento: MomentoLocal) {
+  return { aplica: false, verificado: false, exenciones: [] as readonly string[], momento };
+}
+
+/**
+ * Núcleo común (el tipo lleva placa y, si hay placa, es válida): reglas → día → festivo → dígito → franja.
+ * `digitoPara(posicion)` da el dígito que decide según la posición de la regla del día; con `desconocidoSiFalta`
+ * un dígito ausente es `digito_desconocido` (recordatorio) y no `digito_no_restringido` (placa sin ese dígito).
+ */
+function evaluarConDigito(
+  entrada: Pick<EntradaPicoPlaca, 'tipoVehiculo' | 'ciudad' | 'reglas' | 'diasNoHabiles'>,
+  momento: MomentoLocal,
+  digitoPara: (posicion: PosicionDigito) => number | undefined,
+  desconocidoSiFalta = false,
+): ResultadoPicoPlaca {
+  const { tipoVehiculo, ciudad, reglas, diasNoHabiles } = entrada;
+  const sinReglaDelMomento = sinRegla(momento);
 
   const delTipo = reglas.filter((r) => r.ciudad_id === ciudad.codigo_dane && r.tipo_vehiculo === tipoVehiculo);
-  if (delTipo.length === 0) return { ...sinRegla, motivo: 'tipo_no_regulado' };
+  if (delTipo.length === 0) return { ...sinReglaDelMomento, motivo: 'tipo_no_regulado' };
 
   const vigentes = reglasVigentes(reglas, ciudad.codigo_dane, tipoVehiculo, momento.fecha);
-  if (vigentes.length === 0) return { ...sinRegla, motivo: 'sin_regla_vigente' };
+  if (vigentes.length === 0) return { ...sinReglaDelMomento, motivo: 'sin_regla_vigente' };
 
   const regla = vigentes.find((r) => r.dia_semana === momento.diaSemana);
   if (!regla) {
     return {
-      ...sinRegla,
+      ...sinReglaDelMomento,
       motivo: 'dia_sin_restriccion',
       fuente: vigentes[0]?.fuente_normativa,
       verificado: vigentes.every((r) => r.verificado),
     };
   }
 
-  const digito = extraerDigito(placa, regla.posicion_digito) ?? undefined;
+  const digito = digitoPara(regla.posicion_digito);
   const comun = {
     regla,
     franja: { inicio: regla.hora_inicio, fin: regla.hora_fin },
@@ -261,6 +309,7 @@ export function evaluarPicoPlaca(entrada: EntradaPicoPlaca): ResultadoPicoPlaca 
     }
   }
 
+  if (digito === undefined && desconocidoSiFalta) return { ...comun, aplica: false, motivo: 'digito_desconocido' };
   if (digito === undefined || !regla.digitos.includes(digito)) {
     return { ...comun, aplica: false, motivo: 'digito_no_restringido' };
   }

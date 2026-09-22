@@ -1,7 +1,9 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideChevronRight, lucideUserRound } from '@ng-icons/lucide';
+import { lucideChevronRight, lucideFileText, lucideSearchX, lucideUserRound } from '@ng-icons/lucide';
+import { map } from 'rxjs';
 
 import { CaptchaComponent, pedidorCaptcha } from '../../compartido/captcha/captcha.component';
 import { traducirErrorCaptcha } from '../../compartido/captcha/captcha.logica';
@@ -17,13 +19,29 @@ import { formatearFechaHora } from '../captura/formato';
 import { ColaOfflineService } from '../captura/servicios/cola-offline.service';
 import { MENSAJE_CORREO_CONFIRMADO } from '../cuenta/cuenta.logica';
 import { alTransitarCuenta } from '../cuenta/transicion-cuenta';
+import { FiltrosHistorialComponent } from './filtros-historial.component';
+import {
+  DESCRIPCION_GRUPO,
+  ETIQUETA_GRUPO,
+  aParams,
+  filtrarHistorial,
+  hayFiltros,
+  hoyEnBogota,
+  leerFiltrosDeParams,
+  resumirHistorial,
+  type FiltrosHistorial,
+} from './historial.logica';
 import { ErrorLectura, ReportesService, type FilaMisReportes } from './reportes.service';
+import { ResumenReportesComponent } from './resumen-reportes.component';
 import { VincularCorreoComponent } from './vincular-correo.component';
 
 const REFRESCO_MIN_MS = 5_000;
 
 /**
- * `/mis-reportes`: lista propia desde `v_mis_reportes` (solo el estado ciudadano), en vivo o por sondeo.
+ * `/mis-reportes`: historial propio desde `v_mis_reportes` (solo el estado ciudadano), en vivo o por sondeo.
+ * Resumen por grupo (`qx-resumen-reportes`), filtros por grupo y fecha (`qx-filtros-historial`) aplicados en el cliente
+ * sobre la misma lectura y reflejados en `?estado=&desde=&hasta=` (sin datos personales), y un enlace al comprobante
+ * de cada reporte con expediente. Nunca score, señales, motivo ni validador.
  * Sin sesión persistida y con el CAPTCHA activo (DA-19) pide el token `anonimo` antes de crear la sesión.
  * `qx-vincular-correo` solo existe mientras la sesión es anónima: al confirmar el correo desaparece con ella y es esta
  * pantalla la que, por la transición de la sesión (`alTransitarCuenta`), muestra «Correo confirmado».
@@ -41,9 +59,11 @@ const REFRESCO_MIN_MS = 5_000;
     EstadoVacioComponent,
     StateBadgeComponent,
     ColaPendientesComponent,
+    FiltrosHistorialComponent,
+    ResumenReportesComponent,
     VincularCorreoComponent,
   ],
-  viewProviders: [provideIcons({ lucideChevronRight, lucideUserRound })],
+  viewProviders: [provideIcons({ lucideChevronRight, lucideFileText, lucideSearchX, lucideUserRound })],
   template: `
     <section class="qx-container-narrow" data-testid="pantalla-mis-reportes">
       <header class="cabeza">
@@ -76,20 +96,42 @@ const REFRESCO_MIN_MS = 5_000;
               <a accion routerLink="/reportar" class="cta" data-testid="btn-reportar-vacio">Reportar</a>
             </qx-estado-vacio>
           } @else {
-            <ul class="lista" data-testid="lista-reportes">
-              @for (fila of filas(); track fila.reporte_id) {
-                <li>
-                  <a class="item" [routerLink]="['/mis-reportes', fila.reporte_id]" data-testid="item-reporte" [attr.data-reporte-id]="fila.reporte_id">
-                    <span class="linea">
-                      <qx-state-badge [estado]="fila.estado" />
-                      <span class="expediente">{{ fila.numero_expediente ?? 'Sin expediente todavía' }}</span>
-                    </span>
-                    <span class="fecha">{{ fecha(fila) }}</span>
-                    <ng-icon class="flecha" name="lucideChevronRight" size="20" strokeWidth="1.5" aria-hidden="true" />
-                  </a>
-                </li>
-              }
-            </ul>
+            <qx-resumen-reportes class="resumen" [resumen]="resumen()" />
+            <qx-filtros-historial class="filtros" [filtros]="filtros()" [resumen]="resumen()" [hoy]="hoy" (cambio)="cambiarFiltros($event)" />
+            <p class="conteo-filtrado" role="status" data-testid="conteo-historial">{{ textoConteo() }}</p>
+            @if (visibles().length === 0) {
+              <qx-estado-vacio titulo="Ningún reporte con estos filtros" [frase]="fraseVacia()" data-testid="historial-vacio-filtrado">
+                <button accion type="button" class="cta" data-testid="btn-limpiar-filtros-vacio" (click)="cambiarFiltros({ grupo: null, desde: null, hasta: null })">
+                  <ng-icon name="lucideSearchX" size="20" strokeWidth="1.5" aria-hidden="true" />Ver todos mis reportes
+                </button>
+              </qx-estado-vacio>
+            } @else {
+              <ul class="lista" data-testid="lista-reportes">
+                @for (fila of visibles(); track fila.reporte_id) {
+                  <li class="fila-reporte">
+                    <a class="item" [routerLink]="['/mis-reportes', fila.reporte_id]" data-testid="item-reporte" [attr.data-reporte-id]="fila.reporte_id">
+                      <span class="linea">
+                        <qx-state-badge [estado]="fila.estado" />
+                        <span class="expediente">{{ fila.numero_expediente ?? 'Sin expediente todavía' }}</span>
+                      </span>
+                      <span class="fecha">{{ fecha(fila) }}</span>
+                      <ng-icon class="flecha" name="lucideChevronRight" size="20" strokeWidth="1.5" aria-hidden="true" />
+                    </a>
+                    @if (fila.numero_expediente) {
+                      <a
+                        class="comprobante"
+                        [routerLink]="['/mis-reportes', fila.reporte_id, 'comprobante']"
+                        data-testid="lnk-comprobante"
+                        [attr.data-reporte-id]="fila.reporte_id"
+                        [attr.aria-label]="'Comprobante del expediente ' + fila.numero_expediente"
+                      >
+                        <ng-icon name="lucideFileText" size="20" strokeWidth="1.5" aria-hidden="true" /><span aria-hidden="true">Comprobante</span>
+                      </a>
+                    }
+                  </li>
+                }
+              </ul>
+            }
           }
         }
       }
@@ -109,14 +151,25 @@ const REFRESCO_MIN_MS = 5_000;
     .punto { width: 8px; height: 8px; border-radius: 50%; background: var(--qx-neutral-fill); }
     .cuenta { display: inline-flex; align-items: center; gap: var(--qx-space-1); min-height: var(--qx-tap-min); font-weight: var(--qx-weight-bold); text-decoration: none; }
     [data-modo='realtime'] .punto { background: var(--qx-success-fill); box-shadow: 0 0 0 3px var(--qx-success-bg); }
+    .resumen { margin-bottom: var(--qx-space-4); }
+    .filtros { margin-bottom: var(--qx-space-3); }
+    .conteo-filtrado { margin: 0 0 var(--qx-space-3); font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
     .lista { display: flex; flex-direction: column; gap: var(--qx-space-2); margin: 0; padding: 0; list-style: none; }
+    .fila-reporte { display: flex; gap: var(--qx-space-2); align-items: stretch; }
+    .fila-reporte .item { flex: 1; min-width: 0; }
+    .comprobante {
+      flex: none; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+      min-width: 72px; min-height: var(--qx-tap-min); padding: var(--qx-space-2); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius);
+      color: var(--qx-text-link); font-size: var(--qx-size-xs); font-weight: var(--qx-weight-bold); text-decoration: none; background: var(--qx-bg);
+    }
+    .comprobante:hover { border-color: var(--qx-text-link); }
     .item { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: var(--qx-space-1) var(--qx-space-3); min-height: 64px; padding: var(--qx-space-3) var(--qx-space-4); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius); background: var(--qx-bg); color: var(--qx-text-body); text-decoration: none; transition: border-color 150ms, box-shadow 150ms; }
     .item:hover { border-color: var(--qx-border); box-shadow: var(--qx-shadow-1); }
     .linea { display: flex; flex-wrap: wrap; align-items: center; gap: var(--qx-space-2); }
     .expediente { font-family: var(--qx-font-mono); font-size: var(--qx-size-sm); color: var(--qx-text); }
     .fecha { grid-column: 1; font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
     .flecha { grid-column: 2; grid-row: 1 / span 2; color: var(--qx-text-muted); }
-    .cta { display: inline-flex; align-items: center; min-height: var(--qx-tap-min); padding: 0 var(--qx-space-5); border-radius: var(--qx-radius); background: var(--qx-btn-bg); color: var(--qx-btn-fg); font-weight: var(--qx-weight-bold); text-decoration: none; }
+    .cta { display: inline-flex; align-items: center; gap: var(--qx-space-2); border: 0; cursor: pointer; font-size: var(--qx-size-body); min-height: var(--qx-tap-min); padding: 0 var(--qx-space-5); border-radius: var(--qx-radius); background: var(--qx-btn-bg); color: var(--qx-btn-fg); font-weight: var(--qx-weight-bold); text-decoration: none; }
     .error-accion { display: flex; flex-direction: column; align-items: center; gap: var(--qx-space-2); }
     .codigo { font-family: var(--qx-font-mono); font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
     .aviso-confirmado { margin-top: var(--qx-space-6); }
@@ -128,6 +181,8 @@ export class MisReportesComponent {
   private readonly realtime = inject(RealtimeService);
   private readonly cola = inject(ColaOfflineService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly router = inject(Router);
+  private readonly ruta = inject(ActivatedRoute);
   private readonly captcha = viewChild(CaptchaComponent);
   private readonly pedirToken = pedidorCaptcha(() => this.captcha());
 
@@ -138,6 +193,27 @@ export class MisReportesComponent {
   protected readonly mensajeConfirmado = MENSAJE_CORREO_CONFIRMADO;
   private readonly suscripcion = signal<Suscripcion | null>(null);
   private ultimoRefresco = 0;
+
+  /** Hoy en Bogotá: base de los presets de fecha. */
+  protected readonly hoy = hoyEnBogota();
+  /** Filtros vigentes, leídos de la URL (params inválidos → sin ese filtro). */
+  protected readonly filtros = toSignal(
+    this.ruta.queryParamMap.pipe(map((p) => leerFiltrosDeParams((clave) => p.get(clave)))),
+    { initialValue: leerFiltrosDeParams((clave) => this.ruta.snapshot.queryParamMap.get(clave)) },
+  );
+  protected readonly resumen = computed(() => resumirHistorial(this.filas()));
+  protected readonly visibles = computed(() => filtrarHistorial(this.filas(), this.filtros()));
+  protected readonly textoConteo = computed(() => {
+    const total = this.filas().length;
+    if (!hayFiltros(this.filtros())) return total === 1 ? 'Mostrando tu único reporte' : `Mostrando tus ${total} reportes`;
+    return `Mostrando ${this.visibles().length} de ${total} ${total === 1 ? 'reporte' : 'reportes'}`;
+  });
+  protected readonly fraseVacia = computed(() => {
+    const { grupo, desde, hasta } = this.filtros();
+    const conRango = desde !== null || hasta !== null;
+    if (grupo) return `No tienes reportes «${ETIQUETA_GRUPO[grupo]}»${conRango ? ' en esas fechas' : ''}. ${DESCRIPCION_GRUPO[grupo]}`;
+    return 'No enviaste reportes en esas fechas. Prueba con un rango más amplio.';
+  });
 
   protected readonly modo = computed(() => this.suscripcion()?.modo() ?? 'conectando');
   protected readonly textoModo = computed(() => {
@@ -204,6 +280,11 @@ export class MisReportesComponent {
         this.estado.set('error');
       }
     }
+  }
+
+  /** Los filtros viven en la URL: se reemplaza la entrada del historial para que «atrás» no recorra cada chip. */
+  protected cambiarFiltros(filtros: FiltrosHistorial): void {
+    void this.router.navigate([], { relativeTo: this.ruta, queryParams: aParams(filtros), queryParamsHandling: 'merge', replaceUrl: true });
   }
 
   protected fecha(fila: FilaMisReportes): string {

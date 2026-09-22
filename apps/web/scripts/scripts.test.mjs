@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { auditar, contraste, leerTemas, pares } from './auditar-contraste.mjs';
 import { esProduccion, leerConfiguracion } from './construir.mjs';
 import {
+  BACKOFFICE_URL_MISMO_ORIGEN,
   ORIGENES_CAPTCHA,
   fuentesCsp,
   generarIndexDesarrollo,
@@ -183,6 +184,15 @@ test('precedencia única del entorno: el proceso manda sobre .env, incluso vací
   assert.match(servir, /import \{[^}]*\bvalorEntorno\b[^}]*\} from '\.\/generar-environment\.mjs'/);
   assert.ok(!/\.\.\.process\.env/.test(servir), 'servir-dist no combina process.env con .env por su cuenta');
   assert.ok(!/function leerEnv/.test(servir), 'servir-dist no tiene un lector de .env propio');
+});
+
+test('backofficeUrl (contrato 2↔3): el entorno la declara y el generador la emite vacía (backoffice en el mismo origen)', () => {
+  assert.equal(BACKOFFICE_URL_MISMO_ORIGEN, '');
+  const generador = readFileSync(resolve(raizWeb, 'scripts', 'generar-environment.mjs'), 'utf8');
+  assert.match(generador, /backofficeUrl: \$\{JSON\.stringify\(BACKOFFICE_URL_MISMO_ORIGEN\)\}/);
+  assert.ok(!/PUBLIC_BACKOFFICE_URL'\)/.test(generador), 'la variable se lee en la separación de superficies, no aquí');
+  const tipo = readFileSync(resolve(raizWeb, 'src', 'environments', 'environment.tipo.ts'), 'utf8');
+  assert.match(tipo, /readonly backofficeUrl: string;/);
 });
 
 test('construir: producción por defecto; development con --configuration, -c o =', () => {

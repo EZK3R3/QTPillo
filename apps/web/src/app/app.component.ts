@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import {
   NavigationCancel,
@@ -14,7 +14,7 @@ import {
 } from '@angular/router';
 import { filter, map } from 'rxjs';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideBookOpen, lucideCamera, lucideHouse, lucideLayoutDashboard, lucideListChecks } from '@ng-icons/lucide';
+import { lucideBookOpen, lucideCamera, lucideHouse, lucideListChecks } from '@ng-icons/lucide';
 
 import { SesionService } from './compartido/clientes/sesion.service';
 import { ActualizacionPwaService } from './compartido/pwa/actualizacion-pwa.service';
@@ -22,6 +22,7 @@ import { AvisoActualizacionComponent } from './compartido/pwa/aviso-actualizacio
 import { AvisoInstalacionComponent } from './compartido/pwa/aviso-instalacion.component';
 import { InstalacionPwaService } from './compartido/pwa/instalacion-pwa.service';
 import { enFlujoDeCaptura } from './compartido/pwa/instalacion.logica';
+import { BotonBackofficeComponent } from './compartido/ui/boton-backoffice.component';
 import { IsologoComponent } from './compartido/ui/isologo.component';
 import { TemaToggleComponent } from './compartido/ui/tema-toggle.component';
 
@@ -39,8 +40,6 @@ const ENLACES_BASE: readonly Enlace[] = [
   { ruta: '/infracciones', etiqueta: 'Infracciones', icono: 'lucideBookOpen' },
 ];
 
-const ENLACE_BACKOFFICE: Enlace = { ruta: '/backoffice', etiqueta: 'Backoffice', icono: 'lucideLayoutDashboard' };
-
 /** `data.layout` de la ruta hoja activa (p. ej. `'documento'` en `/verificar/:expediente`), o null. */
 export function layoutDeHoja(raiz: ActivatedRouteSnapshot | null | undefined): string | null {
   let nodo = raiz;
@@ -55,7 +54,8 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
   e instanceof ResolveEnd || e instanceof NavigationEnd || e instanceof NavigationCancel || e instanceof NavigationError;
 
 /**
- * Layout raíz: cabecera con isologo + «QUIPUX» + «QTPillo», conmutador de tema, navegación
+ * Layout raíz: cabecera con isologo + «QUIPUX» + «QTPillo», «Ir al backoffice» (solo validador o administrador,
+ * rol de `perfiles.rol`; tono institucional, carga diferida), conmutador de tema, navegación
  * (barra inferior de 44 px en móvil; enlaces en escritorio), <main> con el router y pie con
  * «Sin datos personales» y el enlace a la verificación pública.
  *
@@ -79,8 +79,9 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
     TemaToggleComponent,
     AvisoInstalacionComponent,
     AvisoActualizacionComponent,
+    BotonBackofficeComponent,
   ],
-  viewProviders: [provideIcons({ lucideHouse, lucideCamera, lucideListChecks, lucideBookOpen, lucideLayoutDashboard })],
+  viewProviders: [provideIcons({ lucideHouse, lucideCamera, lucideListChecks, lucideBookOpen })],
   template: `
     <a class="saltar" href="#contenido">Ir al contenido</a>
     @if (!modoDocumento()) {
@@ -110,6 +111,12 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
               }
             </ul>
           </nav>
+          @if (esBackoffice()) {
+            <!-- Carga diferida: el botón y su navegación no entran en el bundle inicial -->
+            @defer {
+              <qx-boton-backoffice [compacto]="true" />
+            }
+          }
           <qx-tema-toggle />
         </div>
       </header>
@@ -185,6 +192,7 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
       .contenido { padding-bottom: calc(var(--qx-space-8) + var(--qx-tap-min)); }
       .pie { padding-bottom: calc(var(--qx-tap-min) + var(--qx-space-3)); }
       .producto { display: none; }
+      .marca { margin-right: auto; }
     }
     .contenido.documento { padding: 0; }
     .avisos-pwa {
@@ -238,7 +246,8 @@ export class AppComponent {
       (this.instalacion.aviso() !== 'ninguno' || this.actualizacion.nuevaVersion()),
   );
 
-  protected readonly enlaces = computed<readonly Enlace[]>(() =>
-    this.sesion.esBackoffice() ? [...ENLACES_BASE, ENLACE_BACKOFFICE] : ENLACES_BASE,
-  );
+  protected readonly enlaces = signal<readonly Enlace[]>(ENLACES_BASE).asReadonly();
+
+  /** Rol de `perfiles.rol` (nunca del JWT): solo con validador o administrador existe «Ir al backoffice». */
+  protected readonly esBackoffice = this.sesion.esBackoffice;
 }

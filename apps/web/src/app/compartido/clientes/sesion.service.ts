@@ -118,6 +118,23 @@ export class SesionService {
   }
 
   /**
+   * Acceso ciudadano desde la portada (DA-46): entra con el correo o, si no hay cuenta, la crea
+   * (`shouldCreateUser: true`); sin contraseña, con enlace y código de 6 dígitos. Solo sin sesión: con una sesión
+   * anónima activa la portada ofrece vincular el correo (conserva el `uid` y sus reportes) y esta llamada se rechaza
+   * sin tocar Auth. `captchaToken` (acción `otp`, DA-19) solo viaja si llega. Propaga el error de Auth sin
+   * interpretarlo: `resultadoAcceso` lo convierte en el mensaje neutro único.
+   */
+  async entrarOCrearConCorreo(email: string, redirigirA: string, captchaToken?: string | null): Promise<void> {
+    await this.inicial;
+    if (this.usuario()?.is_anonymous) throw new Error('sesion_anonima_activa');
+    const { error } = await this.supabase.cliente.auth.signInWithOtp({
+      email,
+      options: { shouldCreateUser: true, emailRedirectTo: redirigirA, ...opcionesCaptcha(captchaToken) },
+    });
+    if (error) throw error;
+  }
+
+  /**
    * Verifica el código de 6 dígitos del correo en la misma pestaña (DA-18): `email` para entrar con una cuenta
    * existente, `email_change` para confirmar el correo recién vinculado. Con éxito la sesión queda creada o
    * actualizada y se relee el rol.

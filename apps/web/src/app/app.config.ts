@@ -10,6 +10,7 @@ import { provideRouter, withComponentInputBinding, withInMemoryScrolling } from 
 import { provideServiceWorker } from '@angular/service-worker';
 
 import { routes } from './app.routes';
+import { TRASPASO_SESION, TraspasoSesionNulo } from './compartido/clientes/traspaso-sesion';
 import { ActualizacionPwaService } from './compartido/pwa/actualizacion-pwa.service';
 import { InstalacionPwaService } from './compartido/pwa/instalacion-pwa.service';
 import { PurgaColaArranqueService } from './funcionalidades/captura/servicios/purga-arranque.service';
@@ -23,6 +24,9 @@ export const appConfig: ApplicationConfig = {
       withComponentInputBinding(),
       withInMemoryScrolling({ scrollPositionRestoration: 'top', anchorScrolling: 'enabled' }),
     ),
+    // Contrato 2↔3 (DA-38/DA-39): «Ir al backoffice» no traspasa la sesión todavía (backoffice en el mismo origen).
+    // La separación de superficies sustituye este provider por su TraspasoSesionService.
+    { provide: TRASPASO_SESION, useClass: TraspasoSesionNulo },
     provideServiceWorker('ngsw-worker.js', {
       enabled: !isDevMode(),
       registrationStrategy: 'registerWhenStable:30000',

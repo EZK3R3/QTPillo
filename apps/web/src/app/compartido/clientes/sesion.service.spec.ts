@@ -217,6 +217,33 @@ describe('SesionService', () => {
     await expect(sesion.entrarConEnlace('nadie@example.com', 'https://app.example/mi-cuenta')).rejects.toMatchObject({ status: 422 });
   });
 
+  it('entrarOCrearConCorreo crea la cuenta si no existe (shouldCreateUser: true) y vuelve a la URL indicada (S2, DA-46)', async () => {
+    const falso = clienteFalso({ usuario: null, roles: {} });
+    const sesion = configurar(falso);
+    await sesion.listo();
+    await sesion.entrarOCrearConCorreo('persona@example.com', 'https://app.example/mi-cuenta');
+    expect(falso.mocks.auth.signInWithOtp).toHaveBeenCalledWith({
+      email: 'persona@example.com',
+      options: { shouldCreateUser: true, emailRedirectTo: 'https://app.example/mi-cuenta' },
+    });
+    await sesion.entrarOCrearConCorreo('persona@example.com', 'https://app.example/mi-cuenta', 'tok-otp');
+    expect(falso.mocks.auth.signInWithOtp).toHaveBeenLastCalledWith({
+      email: 'persona@example.com',
+      options: { shouldCreateUser: true, emailRedirectTo: 'https://app.example/mi-cuenta', captchaToken: 'tok-otp' },
+    });
+    expect(falso.mocks.auth.signInAnonymously).not.toHaveBeenCalled();
+    falso.mocks.auth.signInWithOtp.mockResolvedValueOnce({ data: {}, error: { message: 'Email rate limit exceeded', status: 429, code: 'over_email_send_rate_limit' } as never });
+    await expect(sesion.entrarOCrearConCorreo('persona@example.com', 'https://app.example/mi-cuenta')).rejects.toMatchObject({ status: 429 });
+  });
+
+  it('entrarOCrearConCorreo con una sesión anónima activa se rechaza sin llamar a Auth (la portada vincula el correo)', async () => {
+    const falso = clienteFalso({ usuario: { id: 'anon-3', is_anonymous: true }, roles: {} });
+    const sesion = configurar(falso);
+    await sesion.listo();
+    await expect(sesion.entrarOCrearConCorreo('persona@example.com', 'https://app.example/mi-cuenta')).rejects.toThrow('sesion_anonima_activa');
+    expect(falso.mocks.auth.signInWithOtp).not.toHaveBeenCalled();
+  });
+
   it('verificarCodigo (email) crea la sesión con verifyOtp, relee el rol y marca el correo confirmado', async () => {
     const falso = clienteFalso({ usuario: null, roles: { 'u-otp': 'ciudadano' } });
     const sesion = configurar(falso);

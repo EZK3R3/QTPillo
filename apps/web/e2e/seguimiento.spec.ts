@@ -7,10 +7,23 @@ import { expect, test, type Page } from '@playwright/test';
 import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js';
 import sharp from 'sharp';
 
+import {
+  CONFIGURADO as CONFIGURADO_B1,
+  EXPEDIENTE_APROBADO,
+  REPORTE,
+  VOCABULARIO_MOTOR,
+  historialSintetico,
+  interceptarPortal,
+  inyectarSesion as inyectarSesionSintetica,
+  violacionesClaroYOscuro,
+  volcarDom,
+} from './fixtures/portal-ciudadano';
+
 /**
  * E7 — «Mis reportes» del ciudadano e2e contra qtpillo-development: lista, detalle sin score y
  * accesible, y un reporte ajeno invisible para otra sesión (anónima). Si el ciudadano no tiene
- * reportes, se crea uno sintético con su propia sesión (Storage + crear_reporte).
+ * reportes, se crea uno sintético con su propia sesión (Storage + crear_reporte). Este grupo inicia
+ * sesión en el remoto (≤ 3 corridas/h); el grupo B1 del final no: usa la sesión sintética.
  */
 
 function leerEnv(ruta: string): Record<string, string> {
@@ -150,5 +163,137 @@ test.describe('mis reportes (E7)', () => {
     await expect(page.getByTestId('estado-vacio').or(page.getByTestId('lista-reportes'))).toBeVisible({ timeout: 30_000 });
     await expect(page.locator(`[data-reporte-id="${reporteId}"]`)).toHaveCount(0);
     await contexto.close();
+  });
+});
+
+/**
+ * Grupo B1 (reto1-portal-ciudadano S5–S7, S11): historial con filtros y comprobante con la sesión sintética de una
+ * persona con correo y `v_mis_reportes` interceptada (fixtures/portal-ciudadano.ts). Sin inicios de sesión reales.
+ */
+test.describe('B1 historial y comprobante con sesión inyectada (S5–S7, S11)', () => {
+  test.skip(() => !CONFIGURADO_B1, 'Falta apps/web/.env (la clave de la sesión sale de PUBLIC_SUPABASE_URL)');
+
+  test.beforeEach(async ({ page }) => {
+    await interceptarPortal(page, { perfil: 'con_correo', filas: historialSintetico() });
+    await inyectarSesionSintetica(page, 'con_correo');
+  });
+
+  const idsVisibles = (page: Page) => page.getByTestId('lista-reportes').getByTestId('item-reporte').evaluateAll((els) => els.map((e) => e.getAttribute('data-reporte-id')));
+
+  test('S6 resumen propio por grupo, lista completa y comprobante solo con expediente; sin vocabulario del motor; axe claro/oscuro', async ({ page }) => {
+    await page.goto('/mis-reportes');
+    const resumen = page.getByTestId('resumen-reportes');
+    await expect(resumen).toHaveAttribute('data-total', '7');
+    for (const [grupo, n] of [['enviados', 1], ['en_revision', 3], ['decididos', 1], ['archivados', 1], ['con_incidencia', 1]] as const) {
+      await expect(resumen, grupo).toHaveAttribute(`data-grupo-${grupo}`, String(n));
+    }
+    await expect(resumen.locator('.leyenda li')).toHaveText([/Enviados\s*1/, /En revisión\s*3/, /Decididos\s*1/, /Archivados\s*1/, /Con incidencia\s*1/]);
+    await expect(page.getByTestId('item-reporte')).toHaveCount(7);
+    await expect(page.getByTestId('lnk-comprobante')).toHaveCount(6);
+    await expect(page.locator(`[data-testid="lnk-comprobante"][data-reporte-id="${REPORTE.recibidoSinExpediente}"]`)).toHaveCount(0);
+    await expect(page.getByTestId('conteo-historial')).toHaveText('Mostrando tus 7 reportes');
+
+    const dom = await volcarDom(page);
+    expect(dom).not.toMatch(VOCABULARIO_MOTOR);
+    // Ningún número fuera de conteos y fechas: ni porcentajes ni «/100».
+    expect(dom).not.toMatch(/\b\d{1,3}([.,]\d+)?\s*(\/\s*100|%)/);
+    expect(await violacionesClaroYOscuro(page)).toEqual([]);
+  });
+
+  test('S5 chips «En revisión» + «30 días»: solo en_revision/devuelto en rango, filtros en la URL sin PII y restaurados al recargar; axe claro/oscuro', async ({ page }) => {
+    await page.goto('/mis-reportes');
+    await expect(page.getByTestId('item-reporte')).toHaveCount(7);
+
+    await page.getByTestId('filtro-grupo-en_revision').click();
+    await expect(page).toHaveURL(/[?&]estado=en_revision(&|$)/);
+    await expect(page.getByTestId('item-reporte')).toHaveCount(3);
+    await expect(page.getByTestId('filtro-grupo-en_revision')).toHaveAttribute('aria-pressed', 'true');
+
+    await page.getByTestId('filtro-dias-30').click();
+    await expect(page).toHaveURL(/[?&]desde=\d{4}-\d{2}-\d{2}(&|$)/);
+    await expect(page.getByTestId('item-reporte')).toHaveCount(2);
+    expect(await idsVisibles(page)).toEqual([REPORTE.enRevision, REPORTE.devuelto]);
+    await expect(page.getByTestId('conteo-historial')).toHaveText('Mostrando 2 de 7 reportes');
+
+    const url = new URL(page.url());
+    expect([...url.searchParams.keys()].sort()).toEqual(expect.arrayContaining(['desde', 'estado']));
+    expect([...url.searchParams.keys()].every((k) => ['estado', 'desde', 'hasta'].includes(k))).toBe(true);
+    expect(url.href).not.toMatch(/sintetico|example\.com|0e2e0000/);
+    expect(await violacionesClaroYOscuro(page)).toEqual([]);
+
+    await page.reload();
+    await expect(page.getByTestId('item-reporte')).toHaveCount(2);
+    await expect(page.getByTestId('filtro-grupo-en_revision')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('filtro-dias-30')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('S5 filtro sin resultados: estado vacío honesto y «Ver todos» limpia la URL', async ({ page }) => {
+    await page.goto('/mis-reportes?estado=archivados');
+    await expect(page.getByTestId('item-reporte')).toHaveCount(1);
+    await page.getByTestId('filtro-dias-7').click();
+    const vacio = page.getByTestId('historial-vacio-filtrado');
+    await expect(vacio).toBeVisible();
+    await expect(vacio).toContainText('Ningún reporte con estos filtros');
+    await expect(vacio).toContainText('Archivados');
+    await expect(page.getByTestId('lista-reportes')).toHaveCount(0);
+    expect(await violacionesSerias(page)).toEqual([]);
+
+    await page.getByTestId('btn-limpiar-filtros-vacio').click();
+    await expect(page.getByTestId('item-reporte')).toHaveCount(7);
+    expect(new URL(page.url()).search).toBe('');
+  });
+
+  test('S5 parámetros inválidos en la URL se ignoran (sin filtro)', async ({ page }) => {
+    await page.goto('/mis-reportes?estado=inventado&desde=ayer&hasta=2026-13-45');
+    await expect(page.getByTestId('item-reporte')).toHaveCount(7);
+    await expect(page.getByTestId('filtro-grupo-todos')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('S7 comprobante propio aprobado: documento sin cabecera, QR y enlace a /verificar/:expediente, código confirmado, impresión; axe claro/oscuro', async ({ page }) => {
+    await page.addInitScript(() => {
+      (window as unknown as { __impresiones: number }).__impresiones = 0;
+      window.print = () => {
+        (window as unknown as { __impresiones: number }).__impresiones += 1;
+      };
+    });
+    await page.goto('/mis-reportes');
+    await page.locator(`[data-testid="lnk-comprobante"][data-reporte-id="${REPORTE.aprobado}"]`).click();
+    await expect(page).toHaveURL(new RegExp(`/mis-reportes/${REPORTE.aprobado}/comprobante$`));
+
+    const comprobante = page.getByTestId('pantalla-comprobante');
+    await expect(comprobante).toHaveAttribute('data-estado-carga', 'listo');
+    await expect(page.getByTestId('marca'), 'layout documento: sin cabecera').toHaveCount(0);
+    await expect(page.getByTestId('comprobante-expediente')).toHaveText(EXPEDIENTE_APROBADO);
+    const origen = new URL(page.url()).origin;
+    await expect(page.getByTestId('qr-codigo')).toHaveAttribute('data-valor', `${origen}/verificar/${EXPEDIENTE_APROBADO}`);
+    await expect(page.getByTestId('lnk-verificar-comprobante')).toHaveAttribute('href', `/verificar/${EXPEDIENTE_APROBADO}`);
+    await expect(page.getByTestId('comprobante-codigo')).toHaveText('C.02');
+    await expect(page.getByTestId('comprobante-sin-datos')).toContainText('Este comprobante no contiene datos personales');
+    const dom = await volcarDom(page);
+    expect(dom).not.toMatch(VOCABULARIO_MOTOR);
+    expect(dom).not.toMatch(/sintetico|example\.com/);
+    expect(await violacionesClaroYOscuro(page)).toEqual([]);
+
+    await page.getByTestId('btn-imprimir-comprobante').click();
+    expect(await page.evaluate(() => (window as unknown as { __impresiones: number }).__impresiones)).toBe(1);
+    await page.emulateMedia({ media: 'print' });
+    await expect(page.getByTestId('btn-imprimir-comprobante'), '@media print oculta las acciones').toBeHidden();
+    await expect(page.getByTestId('qr-codigo')).toBeVisible();
+    await page.emulateMedia({ media: 'screen' });
+  });
+
+  test('S7 sin expediente: «Sin expediente todavía» y sin QR; ajeno o inexistente: «No encontramos este reporte»', async ({ page }) => {
+    await page.goto(`/mis-reportes/${REPORTE.recibidoSinExpediente}/comprobante`);
+    await expect(page.getByTestId('pantalla-comprobante')).toHaveAttribute('data-estado-carga', 'listo');
+    await expect(page.getByTestId('aviso-sin-expediente')).toContainText('Sin expediente todavía');
+    await expect(page.getByTestId('qr-codigo')).toHaveCount(0);
+    await expect(page.getByTestId('comprobante-expediente')).toHaveCount(0);
+
+    await page.goto(`/mis-reportes/${REPORTE.ajeno}/comprobante`);
+    await expect(page.getByTestId('pantalla-comprobante')).toHaveAttribute('data-estado-carga', 'no_encontrado');
+    await expect(page.getByTestId('comprobante-no-encontrado')).toContainText('No encontramos este reporte');
+    await expect(page.getByTestId('pantalla-comprobante')).not.toContainText(REPORTE.ajeno);
+    await expect(page.getByTestId('qr-codigo')).toHaveCount(0);
+    expect(await violacionesSerias(page)).toEqual([]);
   });
 });

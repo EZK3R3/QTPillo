@@ -37,6 +37,11 @@ export const PROVEEDORES_CAPTCHA = ['', 'turnstile'];
 export const ORIGENES_CAPTCHA = { turnstile: ['https://challenges.cloudflare.com'] };
 export const ADAPTADORES_INGESTA = ['rpc', 'api'];
 export const ADAPTADORES_DECISION = ['insert', 'api'];
+/**
+ * `backofficeUrl` del entorno: vacío = backoffice en el mismo origen (`/backoffice`). La variable PUBLIC_BACKOFFICE_URL
+ * y su validación (https, superficie) pertenecen a la separación de superficies; hasta entonces se emite siempre vacía.
+ */
+export const BACKOFFICE_URL_MISMO_ORIGEN = '';
 export const LOOPBACK = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i;
 
 /** Parseo mínimo de .env: KEY=valor, comentarios con #, comillas simples o dobles opcionales. */
@@ -312,6 +317,7 @@ export const environment: Environment = {
   captchaProveedor: ${JSON.stringify(captchaProveedor)},
   captchaSiteKey: ${JSON.stringify(captchaSiteKey)},
   decisionAdaptador: ${JSON.stringify(decision.adaptador)},
+  backofficeUrl: ${JSON.stringify(BACKOFFICE_URL_MISMO_ORIGEN)},
 };
 `;
 

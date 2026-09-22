@@ -15,6 +15,7 @@ import { interceptarMetricas, sesionSintetica as sesionMetricas } from './fixtur
  *   se aplica bajo la CSP, el index no lleva manejadores `on*` ni `<script>` inline, cero violaciones CSP en
  *   consola y axe sin violaciones serias en claro y oscuro;
  * - `/mi-cuenta` no crea sesión (ningún `POST /auth/v1/signup`) y el CAPTCHA queda inactivo sin script del proveedor (E7, E8.1);
+ * - `/` sin sesión: el panel de acceso no hace ningún `POST /auth/v1/*` hasta enviar el correo, y al enviarlo solo `/otp` (S1, S2);
  * - `/backoffice/metricas` y `/backoffice/mapa` con sesión inyectada y PostgREST interceptado: las gráficas
  *   (ECharts SVG) y el GeoJSON como objeto se dibujan bajo la CSP sin `unsafe-eval` (E1.5, E3.1, DA-15);
  * - `/infracciones` sin red: el catálogo sale del `dataGroup` `catalogos-publicos` del service worker (E9.3, DA-32);
@@ -154,6 +155,32 @@ test('/mi-cuenta sin sesión: no crea sesión (ningún POST /auth/v1/signup) y e
   expect(auth.filter((a) => a.startsWith('POST'))).toEqual([]);
   expect(await page.evaluate((clave) => localStorage.getItem(clave), configurado ? claveSesion(URL_SUPABASE) : 'sb-sin-configurar-auth-token')).toBeNull();
   expect(errores.filter((t) => CSP.test(t))).toEqual([]);
+});
+
+test('/ sin sesión: el panel de acceso no hace ningún POST /auth/v1/* hasta enviar el formulario; al enviar, uno solo a /otp (S1, S2)', async ({ page }) => {
+  test.skip(!configurado, 'Falta apps/web/.env (el panel necesita el cliente Supabase configurado)');
+  const errores = capturarErrores(page);
+  const auth: string[] = [];
+  page.on('request', (r) => {
+    const url = new URL(r.url());
+    if (/\/auth\/v1\//.test(url.pathname)) auth.push(`${r.method()} ${url.pathname}`);
+  });
+  // Solo el envío se intercepta: nunca sale un correo real desde el gate.
+  await page.route('**/auth/v1/otp**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
+
+  await page.goto('/', { waitUntil: 'load' });
+  const panel = page.getByTestId('panel-acceso');
+  await expect(panel).toHaveAttribute('data-estado', 'sin_sesion');
+  await expect(panel.getByTestId('btn-enviar-acceso')).toBeEnabled();
+  await page.waitForLoadState('networkidle');
+  expect(auth.filter((a) => a.startsWith('POST')), 'POST a Auth al abrir la portada').toEqual([]);
+  expect(await page.evaluate((clave) => localStorage.getItem(clave), claveSesion(URL_SUPABASE))).toBeNull();
+
+  await panel.getByTestId('input-correo-portada').fill('persona.sintetica@example.com');
+  await panel.getByTestId('btn-enviar-acceso').click();
+  await expect(panel.getByTestId('aviso-acceso-enviado')).toBeVisible();
+  expect(auth.filter((a) => a.startsWith('POST'))).toEqual(['POST /auth/v1/otp']);
+  expect(errores.filter((t) => CSP.test(t)), 'violaciones CSP en consola').toEqual([]);
 });
 
 test.describe('backoffice con sesión inyectada y PostgREST interceptado (sin inicios de sesión)', () => {

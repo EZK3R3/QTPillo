@@ -5,6 +5,7 @@ import { SwUpdate, type VersionEvent } from '@angular/service-worker';
 import { Subject } from 'rxjs';
 
 import { AppComponent, layoutDeHoja } from './app.component';
+import { SesionService } from './compartido/clientes/sesion.service';
 import { SupabaseService } from './compartido/clientes/supabase.service';
 import { ActualizacionPwaService, MODO_DESARROLLO_PWA } from './compartido/pwa/actualizacion-pwa.service';
 import { InstalacionPwaService, type BeforeInstallPromptEvent } from './compartido/pwa/instalacion-pwa.service';
@@ -62,12 +63,30 @@ describe('AppComponent (layout raíz)', () => {
     expect(el.querySelector('[data-testid="pie-verificar"]')?.getAttribute('href')).toBe('/verificar');
   });
 
-  it('no ofrece el enlace al backoffice sin rol de validación', async () => {
+  it('no ofrece «Ir al backoffice» sin rol de validación (S10)', async () => {
     const fixture = TestBed.createComponent(AppComponent);
     await fixture.whenStable();
     const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('[data-testid="btn-ir-backoffice"]')).toBeNull();
     expect(el.querySelector('[data-testid="nav-backoffice"]')).toBeNull();
     expect(el.querySelector('[data-testid="nav-reportar"]')).not.toBeNull();
+  });
+
+  it('con rol validador (de perfiles.rol) la cabecera muestra «Ir al backoffice» con carga diferida (S10)', async () => {
+    const sesion = TestBed.inject(SesionService);
+    await sesion.listo();
+    sesion.usuario.set({ id: 'u-val', is_anonymous: false } as never);
+    sesion.rol.set('validador');
+    const fixture = TestBed.createComponent(AppComponent);
+    fixture.detectChanges();
+    for (const bloque of await fixture.getDeferBlocks()) await bloque.render(DeferBlockState.Complete);
+    await fixture.whenStable();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('header.cabecera [data-testid="btn-ir-backoffice"]')?.textContent).toContain('Ir al backoffice');
+    sesion.rol.set('ciudadano');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(el.querySelector('[data-testid="btn-ir-backoffice"]')).toBeNull();
   });
 
   it('en una ruta normal pinta cabecera, navegación y pie alrededor de la pantalla', async () => {

@@ -44,7 +44,10 @@
         "src/app/compartido/captcha/captcha.logica.ts",
         "src/app/compartido/clientes/api-custodia.logica.ts",
         "src/app/funcionalidades/captura/ingesta/*.logica.ts",
-        "src/app/compartido/pwa/*.logica.ts"
+        "src/app/compartido/pwa/*.logica.ts",
+        "src/app/funcionalidades/seguimiento/historial.logica.ts",
+        "src/app/funcionalidades/infracciones/recordatorio.logica.ts",
+        "src/app/funcionalidades/infracciones/picoplaca.ts"
       ]
     }
   }

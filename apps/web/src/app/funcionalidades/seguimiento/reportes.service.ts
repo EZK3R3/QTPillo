@@ -60,6 +60,29 @@ export class ReportesService {
     return data ?? [];
   }
 
+  /**
+   * Cuántos reportes propios hay, sin traer filas (`head: true, count: exact`). Solo se llama con una sesión que ya
+   * existe: nunca crea una. `null` si la lectura falla.
+   */
+  async contar(): Promise<number | null> {
+    const { count, error } = await this.supabase.cliente.from('v_mis_reportes').select('reporte_id', { count: 'exact', head: true });
+    return error ? null : (count ?? 0);
+  }
+
+  /** Solo la columna `estado` de los reportes propios (para el resumen de la portada). `null` si la lectura falla. */
+  async estados(): Promise<Pick<FilaMisReportes, 'estado'>[] | null> {
+    const { data, error } = await this.supabase.cliente.from('v_mis_reportes').select('estado');
+    return error ? null : (data ?? []);
+  }
+
+  /** Solo la fila de `v_mis_reportes` (comprobante). `null` si el id no es un uuid o el reporte es ajeno o no existe. */
+  async fila(reporteId: string): Promise<FilaMisReportes | null> {
+    if (!UUID.test(reporteId)) return null;
+    const { data, error } = await this.supabase.cliente.from('v_mis_reportes').select('*').eq('reporte_id', reporteId).maybeSingle();
+    if (error) throw new ErrorLectura(`LEC-${error.code || 'RED'}`);
+    return data?.reporte_id ? data : null;
+  }
+
   /** `null` si el id no es un uuid o la RLS no deja ver el reporte (ajeno o inexistente). */
   async detalle(reporteId: string): Promise<DetalleReporte | null> {
     if (!UUID.test(reporteId)) return null;

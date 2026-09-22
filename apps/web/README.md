@@ -9,11 +9,11 @@ Dueño: `QTPILLO-WEB-EXPERT`.
 
 | superficie | rutas | qué hace |
 |---|---|---|
-| Portada | `/` | propuesta de valor, CTA único «Reportar», accesos a infracciones, verificación, mis reportes y mi cuenta |
+| Portada | `/` | hub del ciudadano: CTA dominante «Reportar», accesos a Mi historial, Pico y placa hoy, Verificar e Infracciones; panel de acceso diferido (entrar o crear cuenta con el correo, sin contraseña y sin llamar a Auth al abrir; saludo y resumen con sesión; «Ir al backoffice» para el personal, DA-46) y semáforo de pico y placa del dígito recordado (DA-40) |
 | Captura | `/reportar` | consentimiento por versión con hash, cámara en vivo sin galería, GPS, tap, hasta 3 fotos, SHA-256, cola offline write-first con purga al arrancar y espera ante el límite de ingesta, ingesta `rpc` o `api` (nombre estable por foto y recibos) |
-| Seguimiento | `/mis-reportes`, `/mis-reportes/:id` | estado sin score, Realtime con sondeo de respaldo, línea de tiempo, QR del expediente, vincular correo con enlace o código |
+| Seguimiento | `/mis-reportes`, `/mis-reportes/:id`, `/mis-reportes/:id/comprobante` | historial sin score con resumen por grupo y filtros de estado y fecha en la URL, Realtime con sondeo de respaldo, línea de tiempo, QR del expediente, comprobante imprimible con QR (DA-47), vincular correo con enlace o código |
 | Cuenta | `/mi-cuenta` | cuenta ciudadana opcional (DA-18): sin guard y sin crear sesión; cinco estados, entrar o vincular con enlace mágico o código de 6 dígitos, mensajes que no revelan cuentas, cerrar sesión con la cola a salvo |
-| Infracciones | `/infracciones`, `/infracciones/pico-y-placa`, `/infracciones/transparencia` | catálogo con valores del año vigente y fuentes (también sin conexión tras visitarlo), simulador de pico y placa sin persistir la placa, recorrido «Qué pasa con tu foto» |
+| Infracciones | `/infracciones`, `/infracciones/pico-y-placa`, `/infracciones/transparencia` | catálogo con valores del año vigente y fuentes (también sin conexión tras visitarlo), simulador de pico y placa sin persistir la placa con recordatorio opcional de un solo dígito, recorrido «Qué pasa con tu foto» |
 | Acceso | `/entrar?volver=` | contraseña o enlace mágico sin revelar cuentas, con CAPTCHA si está activo; «sin acceso» en la misma URL |
 | Backoffice | `/backoffice`, `/backoffice/:id` | bandeja por estado; expediente con visor (redactada, mapa forense a demanda, original solo administración con motivo por la API), score card, propuestas, cadena con firma y decisión humana con motivo por la API o por INSERT |
 | Métricas y mapa | `/backoffice/metricas`, `/backoffice/mapa` | V/A: métricas del reto por origen explícito (`real` o `simulado` etiquetado), metas, evolución, vistas en vivo y corridas (administrador); mapa de calor agregado con `k_minimo` y series |

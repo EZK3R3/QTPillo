@@ -22,4 +22,9 @@ export interface Environment {
   readonly captchaSiteKey: string;
   /** Camino de las decisiones humanas (DA-22): INSERT en `decisiones` o API de custodia. */
   readonly decisionAdaptador: 'insert' | 'api';
+  /**
+   * URL base del backoffice cuando vive en otro dominio (contrato 2↔3). Vacía = mismo origen: «Ir al backoffice»
+   * navega a `/backoffice` dentro de la app. `generar-environment.mjs` la emite vacía.
+   */
+  readonly backofficeUrl: string;
 }
