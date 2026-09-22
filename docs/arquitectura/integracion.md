@@ -1,0 +1,209 @@
+# Integración con Innti, SSDD y Dei
+
+Cómo un sistema externo consulta expedientes de QTPillo, verifica su cadena de custodia, lee las métricas del piloto
+y registra decisiones en nombre de un validador humano. Dos transportes sobre los mismos casos de uso de
+`packages/dominio` (`casos_uso/integracion.py`): el servidor MCP (`services/mcp`, para agentes como Innti) y el espejo
+REST `/v1/integracion/*` de la API (`services/api`, para SSDD y Dei). Los dos emiten el mismo catálogo cerrado de
+errores y dejan una fila de auditoría por llamada. Decisiones de diseño: [decisiones.md](decisiones.md) §10
+(DA-41 a DA-43, DA-48 a DA-52). Contratos: `packages/contracts` ([README](../../packages/contracts/README.md)).
+
+QTPillo responde; no llama. No emite webhooks ni notificaciones: el sistema externo consulta cuando lo necesita
+([arquitectura.md](arquitectura.md) §11).
+
+## 1. Identidades
+
+| identidad | quién es | cómo se presenta | qué verifica QTPillo |
+|---|---|---|---|
+| Cliente de integración | el sistema externo (Innti, SSDD, Dei, el simulador) | api key `qtp_<64 hex>`: `Authorization: Bearer` en HTTP (MCP y REST) o `QTPILLO_MCP_API_KEY` en stdio | `autenticar_cliente_integracion()` resuelve el SHA-256 de la clave contra `clientes_integracion` (activo, no vencido) y devuelve id, nombre y scopes; nunca el hash |
+| Validador humano | una persona de QTPillo con rol `validador` o `administrador`, distinta del autor del reporte | su JWT de Supabase Auth: argumento `validador_jwt` (MCP) o cabecera `Qtpillo-Validador: Bearer <jwt>` (REST) | firma con el JWKS del proyecto (`ES256`), `aud`, `iss`, `exp`; la base fija `validador_id = auth.uid()` y el trigger de decisiones exige el rol y que no sea el autor |
+| Referencia del operador | la etiqueta del operador en el sistema externo | `validador_ref` (MCP) o `Qtpillo-Validador-Ref` (REST), `^[A-Za-z0-9._:-]{1,80}$` | nada: solo llega a la auditoría y nunca sustituye al JWT |
+
+La clave se emite en **Administración → Clientes de integración** (`/backoffice/admin/clientes`), se muestra una sola
+vez y la base guarda su SHA-256 y el prefijo; rotar es emitir otra y desactivar la anterior, o fijar `expira_en`. El
+servicio habla con la base como `qtpillo_api`; ninguna ruta de integración usa `service_role`. El JWT del validador se
+verifica y se usa solo dentro de la transacción de la decisión: no se persiste, no se registra y no se devuelve.
+
+Un agente no decide. Una api key sin el JWT de una persona con rol de validación no aprueba ni rechaza nada.
+
+## 2. Scopes
+
+| scope | habilita |
+|---|---|
+| `expedientes:leer` | `consultar_expediente`, `listar_reportes` |
+| `expedientes:decidir` | `aprobar`, `rechazar` (además del JWT del validador) |
+| `integridad:verificar` | `verificar_integridad` |
+| `estadisticas:leer` | `estadisticas` |
+| `datos_personales:leer` | en `consultar_expediente`, placa completa y ubicación; sin él la placa sale `ABC***` y `ubicacion = null` |
+
+Un cliente sin el scope ve la herramienta en `tools/list` y recibe `scope_insuficiente` al llamarla. Nunca salen el
+autor, su correo, el motivo de una decisión, la persona validadora ni URLs de evidencias, con ningún scope.
+
+## 3. Herramientas MCP
+
+| tool | argumentos | scope | salida |
+|---|---|---|---|
+| `consultar_expediente` | `numero_expediente` (`^QTP-[0-9]{4}-[0-9]{6}$`) | `expedientes:leer` | `expediente_integracion.v1` |
+| `listar_reportes` | `estado?` (1..10 estados), `ciudad?` (≤ 80), `desde?`, `hasta?` (ISO 8601 con zona), `codigo_infraccion?` (`^[A-H][.][0-9]{2}$`), `limite` (1..100, defecto 20), `cursor?` (≤ 120) | `expedientes:leer` | `listado_reportes.v1` |
+| `aprobar` | `numero_expediente`, `motivo` (10..2000), `codigo_confirmado`, `literal_confirmado?` (`^[a-z]$`), `validador_jwt` (≤ 4096), `validador_ref?` | `expedientes:decidir` + JWT | `decision_integracion.v1` |
+| `rechazar` | `numero_expediente`, `motivo`, `categoria_motivo`, `validador_jwt`, `validador_ref?` | `expedientes:decidir` + JWT | `decision_integracion.v1` |
+| `verificar_integridad` | `numero_expediente` | `integridad:verificar` | `verificacion_expediente.v1` |
+| `estadisticas` | `origen` (`real` \| `simulado`, defecto `real`) | `estadisticas:leer` | `estadisticas_integracion.v1` |
+
+El `outputSchema` de cada herramienta es el JSON Schema literal de `packages/contracts`. `aprobar` y `rechazar` son
+idempotentes: la misma persona repitiendo la misma decisión por el mismo cliente recibe la decisión existente con
+`repetida = true`, sin decisión, evento de custodia ni firma nuevos. La decisión nueva deja el evento
+`decision_registrada` encadenado en la custodia del reporte; `decision_integracion.v1.custodia` trae su id, secuencia
+y hash. Todo texto de los argumentos es dato: se valida por esquema y nunca se interpreta como instrucción ni se
+interpola en SQL. El recurso `qtpillo://integracion/guia` repite scopes, errores y ejemplos para agentes.
+
+Transporte HTTP: `POST /mcp` JSON-RPC sin estado (no hace falta `initialize` ni `Mcp-Session-Id`), `Accept:
+application/json, text/event-stream`; la respuesta es `200 text/event-stream` con un `event: message` cuyo `data` lleva
+`result.structuredContent` (salida del contrato) e `isError`. Un error de herramienta llega con `isError = true` y
+`content[0].text` = código del catálogo. Sin api key válida: `401 application/json`
+`{"error": "invalid_token", "error_description": "api_key_invalida", "code": "api_key_invalida"}`. `GET /salud` sin
+autenticación: `{estado, version, transporte, fastmcp}`.
+
+## 4. Espejo REST
+
+| operación | ruta | scope | éxito |
+|---|---|---|---|
+| consultar | `GET /v1/integracion/expedientes/{numero}` | `expedientes:leer` | 200 `expediente_integracion.v1` |
+| listar | `GET /v1/integracion/reportes?estado=…&estado=…&ciudad&desde&hasta&codigo_infraccion&limite&cursor` | `expedientes:leer` | 200 `listado_reportes.v1` |
+| decidir | `POST /v1/integracion/expedientes/{numero}/decisiones` con `decision_solicitud.v1` (`accion` `aprobar` \| `rechazar`) y `Qtpillo-Validador` | `expedientes:decidir` | 201 `decision_integracion.v1`; 200 si `repetida` |
+| verificar | `GET /v1/integracion/expedientes/{numero}/integridad` | `integridad:verificar` | 200 `verificacion_expediente.v1` |
+| estadísticas | `GET /v1/integracion/estadisticas?origen=real\|simulado` | `estadisticas:leer` | 200 `estadisticas_integracion.v1` |
+
+Toda respuesta lleva `Cache-Control: no-store`; los errores son `application/problem+json` con `problema.v1`, cuyo
+`code` es el del catálogo. Contrato: `packages/contracts/openapi/qtpillo-integracion.yaml` (subconjunto exportado de la
+API con `exportar_openapi.py --integracion`, comparado en `pnpm verify`). El espejo REST no limita la frecuencia de
+llamadas; el límite por cliente es del servidor MCP.
+
+## 5. Errores
+
+| código | significado | HTTP (REST) |
+|---|---|---|
+| `api_key_invalida` | api key ausente, sin la forma `qtp_<64 hex>`, desconocida, desactivada o vencida | 401 (también en MCP HTTP) |
+| `scope_insuficiente` | el cliente no tiene el scope de la operación | 403 |
+| `validador_invalido` | falta el JWT del validador, es inválido, anónimo o sin rol de validación | 403 |
+| `decision_autoevaluacion` | la persona validadora es la autora del reporte | 403 |
+| `expediente_inexistente` | no hay un expediente con ese número | 404 |
+| `decision_estado_invalido` | el expediente no admite esa decisión en su estado, o su score cambió | 409 |
+| `contrato_invalido` | argumentos o cuerpo fuera del esquema | 422 |
+| `limite_llamadas` | el cliente superó su ráfaga en el MCP (`QTPILLO_MCP_RPS`, `QTPILLO_MCP_BURST`) | 429 (reservado) |
+| `error_interno` | fallo interno o de una dependencia, sin detalle | 500 / 502 |
+
+Ningún error lleva trazas, SQL ni el valor rechazado.
+
+## 6. Auditoría
+
+Cada llamada deja exactamente una fila en `auditoria_log`, también las denegadas, las de argumentos fuera de forma,
+las limitadas y las que fallan: `actor_tipo = 'integracion'`, `cliente_integracion_id`, `duracion_ms`, `resultado`
+(`ok` o el código) y `detalle` con `numero_expediente`, `transporte` y, al decidir, `accion`, `hash_motivo` (SHA-256
+del motivo), `validador_ref`, `repetida` y el estado de firma y sello. En las decisiones `actor_id` es el uid del
+validador; en las lecturas es nulo. El JWT, la api key y el motivo en claro no se auditan ni se registran en logs.
+
+| transporte | acción |
+|---|---|
+| MCP | `mcp.<tool>` (`mcp.consultar_expediente`, `mcp.listar_reportes`, `mcp.aprobar`, `mcp.rechazar`, `mcp.verificar_integridad`, `mcp.estadisticas`); `mcp.autenticacion` para la petición HTTP sin api key válida |
+| REST | `integracion.expediente_consultado`, `integracion.reportes_listados`, `integracion.decision_registrada`, `integracion.integridad_consultada`, `integracion.estadisticas_consultadas`, también cuando la api key falla |
+
+`verificar_integridad` deja además la fila `verify.publico` que registra `verificar_expediente()` en la base. La
+consola del backoffice muestra la auditoría de integración con `accion` `integracion.*` o `mcp.*`, sin seleccionar
+`ip`, `user_agent`, `actor_id` ni `detalle`; al validador le filtra las llamadas en las que participó.
+
+## 7. Conexión
+
+**Innti por MCP.** Local, por stdio, con la clave en el entorno del proceso:
+
+```json
+{
+  "mcpServers": {
+    "qtpillo": {
+      "command": "<repo>/.venv/Scripts/python.exe",
+      "args": ["-m", "qtpillo_mcp"],
+      "env": {
+        "QTPILLO_MCP_TRANSPORTE": "stdio",
+        "QTPILLO_MCP_API_KEY": "<api key qtp_…>",
+        "SUPABASE_URL": "https://<ref>.supabase.co",
+        "SUPABASE_API_DB_URL": "<cadena del pooler como qtpillo_api>"
+      }
+    }
+  }
+}
+```
+
+Remoto, por HTTP streamable: la URL `https://<host>/mcp` con la cabecera `Authorization: Bearer qtp_…`. El servidor
+(`QTPILLO_MCP_TRANSPORTE=http`) escucha en claro y solo se publica detrás de un proxy con TLS 1.2+; stdio es solo local.
+CORS solo para los orígenes de `QTPILLO_MCP_ORIGENES_PERMITIDOS` (la consola del backoffice), nunca `*`.
+
+**SSDD y Dei por REST.** `https://<api>/v1/integracion/*` con `Authorization: Bearer qtp_…` y, al decidir,
+`Qtpillo-Validador: Bearer <jwt>`. Para desarrollar sin QTPillo: `npx @stoplight/prism-cli@5 mock -p 4010
+packages/contracts/openapi/qtpillo-integracion.yaml` sirve los ejemplos del contrato (200 con el ejemplo, 401 sin api
+key).
+
+Variables y arranque de cada servicio: [instalacion.md](../instalacion.md) §7 (API), §8 (MCP) y §9 (simulador externo);
+detalle de cada uno en `services/mcp/README.md` y `services/sim-externo/README.md`.
+
+## 8. Escenarios de integración
+
+Un escenario es lo que un sistema externo hace de principio a fin, con el resultado que debe obtener por cada
+transporte. Cada uno es un archivo `packages/contracts/examples/escenarios/<nombre>.json` que cumple
+`escenario_integracion.v1`; es la fuente única del simulador externo (`services/sim-externo`) y de los escenarios de
+un clic de la consola del backoffice, que los ejecutan con la misma semántica:
+
+1. **Variables.** Un argumento `${variable}` se resuelve con `random.Random(semilla)` del escenario (o la semilla
+   dada): `expediente_inexistente` = `QTP-0000-NNNNNN` (el primer número de la semilla); `expediente` = el expediente
+   designado (en la consola, `integracion_demo.expediente_demo`) o, sin él y solo para leer, uno elegido con la
+   semilla entre los que devuelve `listar_reportes(limite = 100)` ordenados por número; `codigo_expediente` = el
+   código de la clasificación de la última consulta correcta de `${expediente}`. Misma semilla y mismos datos, mismas
+   peticiones en el mismo orden.
+2. **Credencial.** `cliente` (la api key del sistema externo), `restringida` (la de un cliente sin
+   `estadisticas:leer`) o `invalida` (`qtp_` + SHA-256 derivado de la semilla: forma válida, clave inexistente). Los
+   escenarios nunca contienen claves ni JWT.
+3. **Validador.** En `aprobar` y `rechazar`: `sesion` envía el JWT del validador (el simulador lo obtiene por
+   *password grant*; la consola usa el de la sesión actual) y `ausente` no envía ninguno.
+4. **Escritura.** Un paso con `escribe = true` solo corre sobre un expediente designado y, en la consola, tras la
+   confirmación de la persona.
+5. **Repetición.** `repetir` lanza N llamadas idénticas en paralelo. Con `espera.codigo`, el paso cumple si al menos
+   una trae ese código y las demás terminan bien; con `espera.resultado`, todas deben cumplirlo.
+6. **Evaluación.** `espera.<transporte>` declara `codigo` del catálogo o `resultado` (contrato de salida que la
+   respuesta cumple y `campos` exactos por ruta con puntos), `http_estado` en REST, `auditoria_accion` de la fila que
+   la llamada deja y, en decisiones nuevas, `custodia_evento`.
+
+| escenario | qué comprueba |
+|---|---|
+| `consultar_expediente` | expediente minimizado del contrato |
+| `listar_por_ciudad_estado` | listado filtrado por estado y ciudad |
+| `verificar_integridad` | cadena de custodia íntegra |
+| `decidir_con_validador` | sin JWT, `validador_invalido`; con JWT, decisión y evento `decision_registrada` |
+| `estadisticas` | métricas reales y conteos |
+| `error_api_key_invalida` | 401 `api_key_invalida` auditado |
+| `error_scope_faltante` | `scope_insuficiente` auditado |
+| `error_expediente_inexistente` | `expediente_inexistente` al consultar y al verificar |
+| `decision_repetida_idempotente` | la repetición devuelve `repetida = true` |
+| `rate_limit` | una ráfaga de 30 llamadas en paralelo recibe `limite_llamadas` en el MCP; REST no limita |
+
+Los dos escenarios que deciden envían la misma aprobación (mismo motivo y código) sobre el mismo expediente: una
+corrida completa registra como mucho una decisión real. `rate_limit` es el último del orden del contrato porque agota
+el cupo del cliente.
+
+El simulador es un cliente real (DA-42): SDK cliente oficial de MCP y `httpx`, api key y JWT solo por entorno y en
+memoria, sin acceso a la base y sin código de QTPillo salvo los contratos. Informa la fila de auditoría que el servidor
+debe haber escrito; comprobarla es mirar `auditoria_log` (la consola la muestra). El receptor local
+(`127.0.0.1`, `POST /recibir`, `GET /recibido`) guarda lo que el sistema externo recibió en cada paso.
+
+**Modo demo** (DA-52). La configuración `integracion_demo` (`integracion_demo.v1`: `version`, `activo`,
+`cliente_demo?`, `expediente_demo?`, `ocultar` ⊆ {`rotar_clave`, `desactivar_cliente`, `rechazar`,
+`playground_libre`}) se publica con `publicar_configuracion` desde **Administración → Configuraciones**. Con
+`activo = true` la consola muestra los escenarios de un clic sobre `expediente_demo` y oculta las opciones de
+`ocultar`; con `activo = false` o sin la fila, los escenarios de un clic no aparecen.
+
+## 9. Límites
+
+- Sin webhooks ni notificaciones salientes; sin sesiones MCP con estado (flujo `GET` SSE, reanudación).
+- Por integración solo se aprueba o se rechaza; `devolver` y `marcar_duplicado` son del backoffice.
+- El límite de llamadas por cliente es del MCP; el espejo REST no limita.
+- Datos personales solo con `datos_personales:leer`, y aun así nunca autor, motivo, validador ni URLs de evidencias.
+- stdio solo en local; HTTP solo detrás de TLS 1.2+.
+- El simulador y la consola no leen la base con privilegios: la consola lee `auditoria_log` con la sesión del usuario
+  (RLS); el simulador no la lee.

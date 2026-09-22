@@ -1,0 +1,34 @@
+{
+  "nombre": "consultar_expediente",
+  "descripcion": "Un sistema externo consulta el expediente designado minimizado (sin autor, motivo ni URLs de evidencias).",
+  "transportes": [
+    "mcp",
+    "rest"
+  ],
+  "semilla_defecto": 2027,
+  "pasos": [
+    {
+      "id": "consultar",
+      "tool": "consultar_expediente",
+      "argumentos": {
+        "numero_expediente": "${expediente}"
+      },
+      "escribe": false,
+      "espera": {
+        "mcp": {
+          "resultado": {
+            "contrato": "expediente_integracion.v1"
+          },
+          "auditoria_accion": "mcp.consultar_expediente"
+        },
+        "rest": {
+          "resultado": {
+            "contrato": "expediente_integracion.v1"
+          },
+          "http_estado": 200,
+          "auditoria_accion": "integracion.expediente_consultado"
+        }
+      }
+    }
+  ]
+}

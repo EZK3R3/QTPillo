@@ -5,7 +5,8 @@ la base). Cada caso de uso exige su scope, minimiza según `datos_personales:lee
 (`additionalProperties: false` es la barrera contra un campo con datos personales) y deja **una** fila de auditoría por
 invocación (`actor_tipo = 'integracion'`, `cliente_integracion_id`, `resultado`, `duracion_ms`, `detalle` sin datos
 personales). `consultar_expediente`, `listar_reportes`, `estadisticas` y `decidir_integracion` solo emiten códigos de
-`CATALOGO`; `verificar_integridad_integracion` conserva los códigos de la verificación pública.
+`CATALOGO`; `verificar_integridad_integracion` audita con el código de `CATALOGO` y propaga el de la verificación
+pública, que la ruta REST y la tool traducen con `al_catalogo` (idempotente sobre códigos del catálogo).
 
 Decidir exige dos identidades (DA-41): la api key con `expedientes:decidir` y el JWT verificado de un validador humano
 (`Usuario`); `validador_ref` es una etiqueta del integrador que solo viaja en la auditoría.
@@ -149,8 +150,8 @@ def verificar_integridad_integracion(
         raise ErrorDominio("scope_insuficiente", "prohibido")
     try:
         verificacion = verificar_expediente(numero, servicio=servicio)
-    except ErrorDominio as exc:
-        auditar(exc.code)
+    except Exception as exc:  # noqa: BLE001 — la fila guarda el code del catálogo; la excepción sigue su curso
+        auditar(al_catalogo(exc).code)
         raise
     auditar("ok")
     return verificacion

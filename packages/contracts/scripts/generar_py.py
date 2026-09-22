@@ -21,6 +21,7 @@ PUBLICADOS_PY = (
     'decision_solicitud.v1', 'decision_registrada.v1', 'verificacion_expediente.v1',
     'ingesta_reporte.v1', 'evaluacion_corrida.v1', 'contexto_reporte.v1',
     'expediente_integracion.v1', 'listado_reportes.v1', 'estadisticas_integracion.v1', 'decision_integracion.v1',
+    'escenario_integracion.v1', 'integracion_demo.v1',
 )
 CABECERA = '"""GENERADO por generar_py.py; editar los JSON Schema, no estos modelos."""'
 MAX_ERRORES = 5

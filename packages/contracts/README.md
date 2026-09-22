@@ -11,7 +11,7 @@ TypeScript (PWA/backoffice) y los modelos Pydantic (API, worker, MCP), y Postgre
 `pg_jsonschema` para rechazar el JSONB que no cumpla. Por eso cambiar un esquema cambia a la vez la base y el código:
 no hay dos definiciones que puedan desalinearse, y un dato personal que el esquema no admite no puede colarse por ningún lado.
 
-**Estado**: `schemas/` tiene **50 esquemas JSON** (draft 2020-12). El inventario vigente es el contenido de ese
+**Estado**: `schemas/` tiene **52 esquemas JSON** (draft 2020-12). El inventario vigente es el contenido de ese
 directorio; incluye contratos base, NeuroCNT, backoffice, frontera/dataset y API HTTP. `openapi/` contiene `qtpillo-api.yaml`,
 exportado desde la API con `scripts/exportar_openapi.py --write` y comparado en `pnpm verify` (`--check`). `examples/`
 valida en CI los ejemplos que existen, `generated/ts/` se regenera con `pnpm contracts:ts` y `generated/py/` con
@@ -20,12 +20,14 @@ El [mapa de componentes](../../docs/arquitectura/estructura-componentes.md) dist
 
 ```
 packages/contracts/
-  schemas/        50 archivos JSON Schema. Fuente de verdad de los payloads compartidos.
+  schemas/        52 archivos JSON Schema. Fuente de verdad de los payloads compartidos.
   congelados/     copias byte a byte de esquemas con los que se generó una migración aplicada cuyo CHECK reemplaza otra
                   (lote26/detecciones.v1.json, lote29/neurocnt_hechos_visuales.v1.json, lote44/detecciones.v1.json);
                   los generadores las usan para reproducir las migraciones 26, 29 y 44
   openapi/        qtpillo-api.yaml (exportado por FastAPI y comparado en CI); qtpillo-integracion.yaml es alcance del change de integración (MCP)
   examples/       ejemplos .valido/.invalido por esquema (test_contracts.py los valida; sirven de fixtures y mocks)
+    escenarios/   diez escenarios de integración (escenario_integracion.v1), fuente única del simulador externo y
+                  de la consola del backoffice (test_escenarios_integracion.py)
   scripts/        generar_ts.mjs (pnpm contracts:ts): JSON Schema → generated/ts/<esquema>.ts con json-schema-to-typescript
                   generar_py.py (--write | --check): JSON Schema → generated/py/qtpillo_contratos con datamodel-code-generator
                   exportar_openapi.py (--write | --check): aplicación FastAPI → openapi/qtpillo-api.yaml

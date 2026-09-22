@@ -73,7 +73,29 @@ def test_expediente_inexistente_se_audita_y_se_propaga(servicio, auditor, client
     with pytest.raises(ErrorDominio) as excinfo:
         verificar_integridad_integracion(cliente, NUMERO, servicio=servicio, auditor=auditor)
     assert excinfo.value.code == "expediente_no_encontrado"
-    assert [r.resultado for r in auditor.registros] == ["expediente_no_encontrado"]
+    assert [r.resultado for r in auditor.registros] == ["expediente_inexistente"]
+
+
+@pytest.mark.parametrize(
+    ("fallo", "code_auditado"),
+    [
+        (ErrorDominio("expediente_no_encontrado", "no_encontrado"), "expediente_inexistente"),
+        (ErrorDominio("reporte_no_encontrado", "no_encontrado"), "expediente_inexistente"),
+        (ErrorDominio("respuesta_invalida", "dependencia"), "error_interno"),
+        (ErrorDominio("base_datos_no_disponible", "dependencia"), "error_interno"),
+        (RuntimeError("conexion rota a QTP-2026-000123 placa ABC123"), "error_interno"),
+    ],
+)
+def test_la_fila_de_integridad_guarda_el_code_del_catalogo(servicio, auditor, cliente, fallo, code_auditado) -> None:
+    """La fila de auditoría lleva el code del catálogo (nunca el crudo del puerto ni texto de la excepción)."""
+    servicio.expediente = fallo
+    with pytest.raises(type(fallo)):
+        verificar_integridad_integracion(cliente, NUMERO, servicio=servicio, auditor=auditor)
+    assert len(auditor.registros) == 1
+    registro = auditor.registros[0]
+    assert registro.resultado == code_auditado
+    assert registro.detalle == {}
+    assert "ABC123" not in repr(registro)
 
 
 def test_numero_invalido_se_audita_sin_tocar_la_base(servicio, auditor, cliente) -> None:

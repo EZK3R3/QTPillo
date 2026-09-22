@@ -7,6 +7,8 @@ el esquema cambia antes que el código; breaking = versión mayor + archivo nuev
 
 ### Added
 
+- `escenario_integracion.v1` y diez escenarios en `examples/escenarios/` (change `reto1-consola-integracion`): lo que un sistema externo hace contra el MCP y el espejo REST, con el resultado esperado por transporte (código del catálogo o contrato de salida y campos, estado HTTP, acción de auditoría y evento de custodia), variables `${expediente}`, `${expediente_inexistente}` y `${codigo_expediente}`, credencial y validador por nombre (nunca claves ni JWT) y repetición en paralelo. Fuente única del simulador externo y de la consola; `test_escenarios_integracion.py` los valida en `pnpm verify`.
+- `integracion_demo.v1` (modo demo de la consola, DA-52): `version`, `activo`, `cliente_demo?`, `expediente_demo?` y `ocultar` ⊆ {`rotar_clave`, `desactivar_cliente`, `rechazar`, `playground_libre`}; compatible con pg_jsonschema para el CHECK del lote 79. Los dos con pareja `.valido`/`.invalido`, modelo Pydantic (`PUBLICADOS_PY`, 16 modelos) y tipo TS publicado.
 - Espejo REST de integración en `openapi/qtpillo-api.yaml` (once rutas `/v1`): `GET /v1/integracion/expedientes/{numero}`,
   `GET /v1/integracion/reportes`, `POST /v1/integracion/expedientes/{numero}/decisiones` (cabeceras `Qtpillo-Validador`
   y `Qtpillo-Validador-Ref`; 201, o 200 con `repetida`) y `GET /v1/integracion/estadisticas`, con los errores del

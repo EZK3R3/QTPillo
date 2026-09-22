@@ -46,6 +46,7 @@ from qtpillo_dominio.casos_uso.integracion import (
     LIMITE_POR_DEFECTO,
     PATRON_VALIDADOR_REF,
     FiltrosListado,
+    al_catalogo,
     consultar_expediente,
     decidir_integracion,
     estadisticas,
@@ -70,7 +71,7 @@ from qtpillo_api.rutas.errores import (
     errores_desde_validacion,
     respuesta_problema,
 )
-from qtpillo_api.rutas.verificacion import AJUSTES_SALIDA, NumeroExpediente
+from qtpillo_api.rutas.verificacion import NumeroExpediente
 
 _log = logging.getLogger("qtpillo_api.integracion")
 
@@ -84,11 +85,6 @@ ACCIONES_POR_OPERACION: dict[str, str] = {
     "registrarDecisionIntegracion": ACCION_DECISION,
     "verificarIntegridadIntegracion": ACCION_INTEGRIDAD,
     "estadisticasIntegracion": ACCION_ESTADISTICAS,
-}
-# La ruta de integridad conserva los códigos de la verificación pública salvo el «no encontrado», que es el del catálogo.
-AJUSTES_INTEGRIDAD = {
-    "codes": {**AJUSTES_SALIDA["codes"], "expediente_no_encontrado": "expediente_inexistente"},
-    "estados": AJUSTES_SALIDA["estados"],
 }
 # Tipos de los parámetros tomados de los contratos generados, no redefinidos aquí.
 EstadoReporte = ItemListado.model_fields["estado"].annotation
@@ -138,6 +134,15 @@ class RutaIntegracion(APIRoute):
             return respuesta
 
         return manejador
+
+
+def problema_integridad(exc: ErrorDominio) -> ProblemaHttp:
+    """Error de la ruta de integridad en el catálogo cerrado, como la tool MCP `verificar_integridad`.
+
+    Los códigos de la verificación pública y de la base (`reporte_no_encontrado`, `respuesta_invalida`,
+    `base_datos_no_disponible`…) pasan por `al_catalogo`; el estado HTTP sale del tipo del catálogo.
+    """
+    return desde_error_dominio(al_catalogo(exc))
 
 
 router = APIRouter(prefix="/integracion", tags=["integracion"], route_class=RutaIntegracion)
@@ -277,7 +282,7 @@ def verificar_integridad_http(
     try:
         verificacion = verificar_integridad_integracion(cliente, numero_expediente, servicio=servicio, auditor=servicio)
     except ErrorDominio as exc:
-        raise desde_error_dominio(exc, **AJUSTES_INTEGRIDAD) from exc
+        raise problema_integridad(exc) from exc
     return json_contrato(verificacion, status.HTTP_200_OK)
 
 
@@ -299,4 +304,4 @@ def estadisticas_http(
     return json_contrato(resultado, status.HTTP_200_OK)
 
 
-__all__ = ["ACCIONES_POR_OPERACION", "CABECERA_VALIDADOR_REF", "RutaIntegracion", "router"]
+__all__ = ["ACCIONES_POR_OPERACION", "CABECERA_VALIDADOR_REF", "RutaIntegracion", "problema_integridad", "router"]

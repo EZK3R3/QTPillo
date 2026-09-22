@@ -1,0 +1,40 @@
+{
+  "nombre": "estadisticas",
+  "descripcion": "Un sistema externo lee las métricas reales del piloto y los conteos por estado y código.",
+  "transportes": [
+    "mcp",
+    "rest"
+  ],
+  "semilla_defecto": 2031,
+  "pasos": [
+    {
+      "id": "estadisticas",
+      "tool": "estadisticas",
+      "argumentos": {
+        "origen": "real"
+      },
+      "escribe": false,
+      "espera": {
+        "mcp": {
+          "resultado": {
+            "contrato": "estadisticas_integracion.v1",
+            "campos": {
+              "origen": "real"
+            }
+          },
+          "auditoria_accion": "mcp.estadisticas"
+        },
+        "rest": {
+          "resultado": {
+            "contrato": "estadisticas_integracion.v1",
+            "campos": {
+              "origen": "real"
+            }
+          },
+          "http_estado": 200,
+          "auditoria_accion": "integracion.estadisticas_consultadas"
+        }
+      }
+    }
+  ]
+}

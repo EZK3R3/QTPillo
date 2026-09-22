@@ -55,16 +55,45 @@ def test_403_sin_scope(cliente: TestClient, mundo) -> None:  # noqa: ANN001
     assert "verificar_expediente" not in mundo.servicio.llamadas
 
 
-def test_404_y_500_como_la_ruta_publica(cliente: TestClient, mundo) -> None:  # noqa: ANN001
+def test_404_y_502_con_el_catalogo(cliente: TestClient, mundo) -> None:  # noqa: ANN001
     mundo.servicio.cliente = ClienteIntegracion(id=d.CLIENTE_ID, nombre="innti", scopes=frozenset({"integridad:verificar"}))
     mundo.servicio.expediente = None
     respuesta = cliente.get(RUTA, headers=da.bearer(d.API_KEY))
-    assert respuesta.status_code == 404 and auditoria(mundo)[-1][0] == "expediente_no_encontrado"
+    # La fila de auditoría guarda el code del catálogo, el mismo que sale en la respuesta (nunca el crudo del puerto).
+    assert respuesta.status_code == 404 and auditoria(mundo)[-1][0] == "expediente_inexistente"
     assert respuesta.json()["code"] == "expediente_inexistente"
+    # La salida de la base que no cumple el contrato es `error_interno` (502), no `contrato_salida_invalido`.
     mundo.servicio.expediente = d.expediente_valido(NUMERO) | {"autor_id": str(d.UID)}
     respuesta = cliente.get(RUTA, headers=da.bearer(d.API_KEY))
-    assert respuesta.status_code == 500 and respuesta.json()["code"] == "contrato_salida_invalido"
+    assert respuesta.status_code == 502 and respuesta.json()["code"] == "error_interno"
     assert str(d.UID) not in respuesta.text
+
+
+# Códigos del puerto fuera del catálogo cerrado → code del catálogo y estado HTTP de su tipo (paridad con la tool MCP).
+FUERA_DEL_CATALOGO_INTEGRIDAD = {
+    "reporte_no_encontrado": (ErrorDominio("reporte_no_encontrado", "no_encontrado"), 404, "expediente_inexistente"),
+    "decision_solicitud_invalida": (ErrorDominio("decision_solicitud_invalida", "invalido"), 422, "contrato_invalido"),
+    "score_desactualizado": (ErrorDominio("score_desactualizado", "conflicto"), 502, "error_interno"),
+    "decision_duplicada": (ErrorDominio("decision_duplicada", "conflicto"), 502, "error_interno"),
+    "acceso_denegado": (ErrorDominio("acceso_denegado", "prohibido"), 502, "error_interno"),
+    "base_datos_no_disponible": (ErrorDominio("base_datos_no_disponible", "dependencia"), 502, "error_interno"),
+    "contrato_salida_invalido": (ErrorDominio("respuesta_invalida", "dependencia"), 502, "error_interno"),
+}
+
+
+@pytest.mark.parametrize("caso", list(FUERA_DEL_CATALOGO_INTEGRIDAD), ids=list(FUERA_DEL_CATALOGO_INTEGRIDAD))
+def test_integridad_traduce_los_codigos_fuera_del_catalogo(cliente: TestClient, mundo, caso: str) -> None:  # noqa: ANN001
+    error, estado, code = FUERA_DEL_CATALOGO_INTEGRIDAD[caso]
+    mundo.servicio.cliente = ClienteIntegracion(id=d.CLIENTE_ID, nombre="innti", scopes=frozenset({"integridad:verificar"}))
+    mundo.servicio.expediente = error
+    respuesta = cliente.get(RUTA, headers=da.bearer(d.API_KEY))
+    cuerpo = respuesta.json()
+    assert respuesta.status_code == estado and cuerpo["code"] == code and cuerpo["code"] in CATALOGO
+    assert cuerpo["status"] == estado and cuerpo["type"].endswith(code)
+    assert respuesta.headers["content-type"] == "application/problem+json"
+    assert respuesta.headers["cache-control"] == "no-store"
+    assert error.code not in respuesta.text or error.code == code
+    assert auditoria(mundo)[-1][0] == code  # la fila de auditoría usa el catálogo, igual que la respuesta
 
 
 def test_422_numero_invalido(cliente: TestClient, mundo) -> None:  # noqa: ANN001

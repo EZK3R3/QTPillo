@@ -369,3 +369,45 @@ python -m uv run --frozen python services/simulador/simular.py evaluacion regist
 | Humo de la API contra el proyecto del reto | API arrancada con `.env.api.local` y `QTPILLO_API_TEST_INTEGRACION=1 python -m uv run --frozen python -m pytest services/api/tests/test_integracion_remota.py -q` | lo que las pruebas sin red no acreditan (§ Verificar en Supabase de [desarrollo.md](desarrollo.md)); necesita expedientes en revisión |
 
 `--import-mode=importlib` es obligatorio: las suites comparten nombres de módulos de prueba y `conftest.py`, y el modo por defecto de pytest los confunde.
+
+## 8. Servidor MCP en local (`services/mcp`)
+
+Normativa, herramientas, errores y conexión de Innti/SSDD/Dei en [`services/mcp/README.md`](../services/mcp/README.md). El servidor usa el Python del workspace (§0) y habla con la base como `qtpillo_api` (`SUPABASE_API_DB_URL`); nunca con `service_role`.
+
+| variable | valor |
+|---|---|
+| `SUPABASE_URL`, `SUPABASE_API_DB_URL`, `QTPILLO_SUPABASE_REFS_PERMITIDOS`, `QTPILLO_JWT_ALGORITMOS`, `QTPILLO_FIRMA_PRIVADA_PATH`, `OTS_CALENDARS` | las mismas de la API (§7.1) |
+| `QTPILLO_MCP_TRANSPORTE` | `stdio` (defecto) o `http` |
+| `QTPILLO_MCP_API_KEY` | solo stdio: api key `qtp_<64 hex>` del cliente de integración, emitida en **Administración → Clientes de integración** (se muestra una vez) |
+| `QTPILLO_MCP_HOST`, `QTPILLO_MCP_PORT`, `QTPILLO_MCP_PATH` | solo http; defectos `127.0.0.1`, `8100`, `/mcp` |
+| `QTPILLO_MCP_RPS`, `QTPILLO_MCP_BURST` | límite de llamadas por cliente; defectos `5` y `10` |
+| `QTPILLO_MCP_ORIGENES_PERMITIDOS` | orígenes del backoffice separados por comas (`https://` salvo loopback); vacía = sin CORS. La consola de integración (`/backoffice/integracion`) llama al MCP desde el navegador: en local, `http://localhost:4200`; publicado, el origen `https://` del backoffice |
+
+```bash
+set -a; . ./.env.api.local; . ./.env.supabase-runtime.local; set +a
+QTPILLO_MCP_TRANSPORTE=stdio QTPILLO_MCP_API_KEY=<clave> python -m uv run --frozen python -m qtpillo_mcp   # stdio
+QTPILLO_MCP_TRANSPORTE=http python -m uv run --frozen python -m qtpillo_mcp                                   # http
+curl http://127.0.0.1:8100/salud        # {estado, version, transporte, fastmcp}
+```
+
+Salida `2`: configuración inválida (el mensaje nombra la variable, nunca su valor); `3`: la api key de stdio no autentica. Pruebas: `python -m uv run --frozen python -m pytest --import-mode=importlib -m "not integracion" services/mcp/tests -q` (dentro de `pnpm verify`). Humo sin interfaz con el Inspector: `npx @modelcontextprotocol/inspector --cli <ruta a .venv/Scripts/python.exe> -m qtpillo_mcp --method tools/list` con las variables de stdio en el entorno.
+
+## 9. Simulador externo (`services/sim-externo`)
+
+Hace de SSDD/Dei contra la API y el MCP ya arrancados (§7 y §8, este con `QTPILLO_MCP_TRANSPORTE=http`); detalle en [`services/sim-externo/README.md`](../services/sim-externo/README.md) y normativa en [`arquitectura/integracion.md`](arquitectura/integracion.md). No se conecta a la base.
+
+| variable | valor |
+|---|---|
+| `QTPILLO_SIM_EXTERNO_API_KEY` | api key `qtp_<64 hex>` de un cliente de prueba (Administración → Clientes de integración) |
+| `QTPILLO_MCP_URL`, `QTPILLO_API_URL` | orígenes del MCP y de la API (`http://127.0.0.1:8100`, `http://127.0.0.1:8000` en local) |
+| `QTPILLO_SIM_EXTERNO_EXPEDIENTE` | expediente designado en `en_revision`; sin él los pasos que deciden se omiten |
+| `QTPILLO_SIM_EXTERNO_API_KEY_RESTRINGIDA` | opcional: cliente sin `estadisticas:leer` |
+| `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `QTPILLO_VALIDADOR_EMAIL`, `QTPILLO_VALIDADOR_PASSWORD` | sesión del validador por *password grant* (solo para decidir) |
+
+```bash
+python -m uv run --frozen python services/sim-externo/simular_externo.py todos --dry-run   # sin variables ni red
+python -m uv run --frozen python services/sim-externo/simular_externo.py todos --informe informe-sim.md
+python -m uv run --frozen python -m qtpillo_sim_externo.receptor --puerto 8765            # bandeja local opcional
+```
+
+Salida `0`: todo cumple; `1`: algún paso no cumple; `2`: configuración inválida (nombra la variable, nunca su valor).

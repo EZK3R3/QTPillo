@@ -3842,6 +3842,397 @@ _TEXTOS = {
   "title": "decision_integracion.v1",
   "type": "object"
 }""",
+    'qtpillo_contratos.escenario_integracion_v1.EscenarioIntegracionV1': r"""{
+  "$defs": {
+    "argumentos": {
+      "additionalProperties": false,
+      "description": "Argumentos con los nombres del contrato de las tools (validador_jwt nunca: lo inyecta el ejecutor).",
+      "properties": {
+        "categoria_motivo": {
+          "enum": [
+            "evidencia_insuficiente",
+            "fraude_sospechado",
+            "no_es_infraccion",
+            "duplicado",
+            "datos_incompletos",
+            "fuera_de_jurisdiccion",
+            "otro"
+          ],
+          "type": "string"
+        },
+        "ciudad": {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string"
+        },
+        "codigo_confirmado": {
+          "maxLength": 20,
+          "minLength": 4,
+          "pattern": "^([A-H][.][0-9]{2}|[$][{]codigo_expediente[}])$",
+          "type": "string"
+        },
+        "codigo_infraccion": {
+          "maxLength": 4,
+          "minLength": 4,
+          "pattern": "^[A-H][.][0-9]{2}$",
+          "type": "string"
+        },
+        "cursor": {
+          "maxLength": 120,
+          "minLength": 1,
+          "type": "string"
+        },
+        "desde": {
+          "format": "date-time",
+          "maxLength": 40,
+          "minLength": 1,
+          "type": "string"
+        },
+        "estado": {
+          "items": {
+            "enum": [
+              "recibido",
+              "en_analisis",
+              "error_analisis",
+              "descartado",
+              "en_revision",
+              "aprobado",
+              "rechazado",
+              "devuelto",
+              "duplicado",
+              "purgado"
+            ],
+            "type": "string"
+          },
+          "maxItems": 10,
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true
+        },
+        "hasta": {
+          "format": "date-time",
+          "maxLength": 40,
+          "minLength": 1,
+          "type": "string"
+        },
+        "limite": {
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "literal_confirmado": {
+          "maxLength": 1,
+          "minLength": 1,
+          "pattern": "^[a-z]$",
+          "type": "string"
+        },
+        "motivo": {
+          "maxLength": 2000,
+          "minLength": 10,
+          "type": "string"
+        },
+        "numero_expediente": {
+          "maxLength": 32,
+          "minLength": 1,
+          "pattern": "^(QTP-[0-9]{4}-[0-9]{6}|[$][{](expediente|expediente_inexistente)[}])$",
+          "type": "string"
+        },
+        "origen": {
+          "enum": [
+            "real",
+            "simulado"
+          ],
+          "type": "string"
+        },
+        "validador_ref": {
+          "maxLength": 80,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._:-]{1,80}$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "espera": {
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "codigo"
+          ]
+        },
+        {
+          "required": [
+            "resultado"
+          ]
+        }
+      ],
+      "properties": {
+        "auditoria_accion": {
+          "description": "accion de la fila de auditoria_log que deja la llamada.",
+          "maxLength": 72,
+          "minLength": 5,
+          "pattern": "^(mcp|integracion)[.][a-z_]{3,60}$",
+          "type": "string"
+        },
+        "codigo": {
+          "description": "Código del catálogo de integración que debe devolver la llamada.",
+          "enum": [
+            "api_key_invalida",
+            "scope_insuficiente",
+            "expediente_inexistente",
+            "decision_estado_invalido",
+            "limite_llamadas",
+            "validador_invalido",
+            "contrato_invalido",
+            "decision_autoevaluacion",
+            "error_interno"
+          ],
+          "type": "string"
+        },
+        "custodia_evento": {
+          "description": "Evento de custodia que la llamada encadena.",
+          "enum": [
+            "decision_registrada"
+          ],
+          "type": "string"
+        },
+        "http_estado": {
+          "description": "Estado HTTP esperado (solo REST).",
+          "maximum": 599,
+          "minimum": 200,
+          "type": "integer"
+        },
+        "resultado": {
+          "additionalProperties": false,
+          "properties": {
+            "campos": {
+              "additionalProperties": {
+                "type": [
+                  "string",
+                  "number",
+                  "boolean",
+                  "null"
+                ]
+              },
+              "description": "Valores exactos esperados en la respuesta, por ruta con puntos (p. ej. cadena.integra).",
+              "maxProperties": 10,
+              "propertyNames": {
+                "pattern": "^[a-z_]{1,40}([.][a-z_]{1,40}){0,3}$"
+              },
+              "type": "object"
+            },
+            "contrato": {
+              "description": "Contrato de salida que la respuesta debe cumplir.",
+              "enum": [
+                "expediente_integracion.v1",
+                "listado_reportes.v1",
+                "decision_integracion.v1",
+                "verificacion_expediente.v1",
+                "estadisticas_integracion.v1"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "contrato"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "auditoria_accion"
+      ],
+      "type": "object"
+    },
+    "paso": {
+      "additionalProperties": false,
+      "properties": {
+        "argumentos": {
+          "$ref": "#/$defs/argumentos"
+        },
+        "credencial": {
+          "default": "cliente",
+          "description": "cliente: la api key del sistema externo; restringida: la de un cliente sin el scope de la tool; invalida: una clave con forma qtp_<64 hex> derivada de la semilla que no existe.",
+          "enum": [
+            "cliente",
+            "restringida",
+            "invalida"
+          ],
+          "type": "string"
+        },
+        "escribe": {
+          "description": "true en aprobar/rechazar: el ejecutor pide confirmación (consola) o exige un expediente designado (simulador).",
+          "type": "boolean"
+        },
+        "espera": {
+          "additionalProperties": false,
+          "description": "Resultado esperado por transporte; un transporte del escenario sin entrada aquí no ejecuta el paso.",
+          "minProperties": 1,
+          "properties": {
+            "mcp": {
+              "$ref": "#/$defs/espera"
+            },
+            "rest": {
+              "$ref": "#/$defs/espera"
+            }
+          },
+          "type": "object"
+        },
+        "id": {
+          "maxLength": 41,
+          "minLength": 2,
+          "pattern": "^[a-z][a-z0-9_]{1,40}$",
+          "type": "string"
+        },
+        "repetir": {
+          "default": 1,
+          "description": "Número de llamadas idénticas lanzadas en paralelo. Con espera.codigo pasa si al menos una trae ese código y las demás terminan bien; con espera.resultado todas deben cumplirlo.",
+          "maximum": 30,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "tool": {
+          "enum": [
+            "consultar_expediente",
+            "listar_reportes",
+            "aprobar",
+            "rechazar",
+            "verificar_integridad",
+            "estadisticas"
+          ],
+          "type": "string"
+        },
+        "validador": {
+          "description": "Solo aprobar/rechazar. sesion: el JWT del validador humano (password grant en el simulador, sesión actual en la consola) en validador_jwt (MCP) o Qtpillo-Validador (REST); ausente: sin JWT.",
+          "enum": [
+            "sesion",
+            "ausente"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "tool",
+        "argumentos",
+        "escribe",
+        "espera"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://qtpillo.quipux.com/schemas/escenario_integracion.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Escenario de integración que ejecuta un sistema externo (SSDD/Dei, Innti) contra el servidor MCP y el espejo REST /v1/integracion/*. Fuente única del simulador services/sim-externo y de los escenarios de un clic de la consola del backoffice: los dos leen los mismos archivos de packages/contracts/examples/escenarios/. Los argumentos usan los nombres del contrato de las seis tools; nunca llevan api key ni JWT (la credencial y el validador se eligen por nombre y los inyecta quien ejecuta). Un valor ${variable} lo resuelve el ejecutor con la semilla y el expediente designado.",
+  "properties": {
+    "descripcion": {
+      "maxLength": 300,
+      "minLength": 1,
+      "type": "string"
+    },
+    "nombre": {
+      "enum": [
+        "consultar_expediente",
+        "listar_por_ciudad_estado",
+        "verificar_integridad",
+        "decidir_con_validador",
+        "estadisticas",
+        "error_api_key_invalida",
+        "error_scope_faltante",
+        "error_expediente_inexistente",
+        "decision_repetida_idempotente",
+        "rate_limit"
+      ],
+      "type": "string"
+    },
+    "pasos": {
+      "items": {
+        "$ref": "#/$defs/paso"
+      },
+      "maxItems": 10,
+      "minItems": 1,
+      "type": "array"
+    },
+    "semilla_defecto": {
+      "maximum": 2147483647,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "transportes": {
+      "items": {
+        "enum": [
+          "mcp",
+          "rest"
+        ],
+        "type": "string"
+      },
+      "maxItems": 2,
+      "minItems": 1,
+      "type": "array",
+      "uniqueItems": true
+    }
+  },
+  "required": [
+    "nombre",
+    "descripcion",
+    "transportes",
+    "semilla_defecto",
+    "pasos"
+  ],
+  "title": "escenario_integracion.v1",
+  "type": "object"
+}""",
+    'qtpillo_contratos.integracion_demo_v1.IntegracionDemoV1': r"""{
+  "$id": "https://qtpillo.quipux.com/schemas/integracion_demo.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Modo demo de la consola de integración del backoffice (DA-52): valor de la configuración integracion_demo, publicado por publicar_configuracion. Con activo = true la consola muestra los escenarios de un clic sobre expediente_demo con el cliente cliente_demo y oculta las opciones de ocultar; con activo = false los escenarios de un clic no se muestran. Sin claves ni JWT: la api key se introduce en la consola y vive solo en memoria de la pestaña.",
+  "properties": {
+    "activo": {
+      "type": "boolean"
+    },
+    "cliente_demo": {
+      "description": "Nombre del cliente de integración de la demo (clientes_integracion.nombre); nunca su clave.",
+      "maxLength": 80,
+      "minLength": 1,
+      "type": "string"
+    },
+    "expediente_demo": {
+      "description": "Expediente designado para la demo: el único sobre el que los escenarios de un clic deciden.",
+      "maxLength": 15,
+      "minLength": 15,
+      "pattern": "^QTP-[0-9]{4}-[0-9]{6}$",
+      "type": "string"
+    },
+    "ocultar": {
+      "items": {
+        "enum": [
+          "rotar_clave",
+          "desactivar_cliente",
+          "rechazar",
+          "playground_libre"
+        ],
+        "type": "string"
+      },
+      "maxItems": 4,
+      "type": "array",
+      "uniqueItems": true
+    },
+    "version": {
+      "const": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "activo",
+    "ocultar"
+  ],
+  "title": "integracion_demo.v1",
+  "type": "object"
+}""",
 }
 
 ESQUEMAS: dict[str, dict] = {clave: json.loads(texto) for clave, texto in _TEXTOS.items()}

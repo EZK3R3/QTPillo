@@ -1,0 +1,13 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/integracion_demo.v1.json",
+  "description": "Ejemplo INVALIDO. Rechazado por: version 2, opción de ocultar fuera del catálogo, api key embebida (clave ajena) y expediente sin la forma QTP-AAAA-NNNNNN.",
+  "value": {
+    "version": 2,
+    "activo": true,
+    "expediente_demo": "123",
+    "api_key": "qtp_00",
+    "ocultar": [
+      "borrar_auditoria"
+    ]
+  }
+}

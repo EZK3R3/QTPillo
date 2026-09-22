@@ -34,6 +34,8 @@ npx @redocly/cli lint packages/contracts/openapi/qtpillo-api.yaml packages/contr
 3. Los errores son `application/problem+json` (`problema.v1`) con el `code` del catálogo cerrado (tabla en
    `services/api/README.md`, «Espejo REST de integración»); ninguna respuesta se cachea (`Cache-Control: no-store`).
 
+Un cliente de referencia de este contrato es el simulador externo (`services/sim-externo`, `--transporte rest`): ejecuta los escenarios de `examples/escenarios/` y valida cada respuesta contra el esquema de salida ([integracion.md](../../../docs/arquitectura/integracion.md) §8).
+
 ## Mock Prism
 
 Sin QTPillo desplegado, el integrador desarrolla contra el mock que Prism levanta desde el contrato:

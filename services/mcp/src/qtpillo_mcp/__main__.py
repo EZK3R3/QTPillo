@@ -1,0 +1,46 @@
+"""`python -m qtpillo_mcp`: arranca el servidor en el transporte de `QTPILLO_MCP_TRANSPORTE`.
+
+- `stdio` (defecto): protocolo por stdin/stdout, logs por stderr; la identidad es `QTPILLO_MCP_API_KEY`.
+- `http`: uvicorn en `QTPILLO_MCP_HOST:QTPILLO_MCP_PORT`, `POST QTPILLO_MCP_PATH` y `GET /salud`; publicar solo detrás
+  de un proxy TLS 1.2+.
+
+Salida 2 = configuración inválida (el mensaje nombra la variable); 3 = la api key de stdio no autentica.
+"""
+
+from __future__ import annotations
+
+import sys
+
+from qtpillo_adaptadores.configuracion import ErrorConfiguracion
+from qtpillo_dominio.errores import ErrorDominio
+
+from qtpillo_mcp.composicion import crear_app_http, crear_servidor_desde_entorno
+
+
+def main() -> int:
+    try:
+        config, adaptadores, servidor = crear_servidor_desde_entorno()
+    except ErrorConfiguracion as exc:
+        print(f"configuracion invalida: {exc}", file=sys.stderr)
+        return 2
+    except ErrorDominio as exc:
+        print(f"QTPILLO_MCP_API_KEY: {exc.code}", file=sys.stderr)
+        return 3
+    if config.transporte == "stdio":
+        servidor.run(transport="stdio", show_banner=False)
+        return 0
+    import uvicorn
+
+    uvicorn.run(
+        crear_app_http(servidor, config, adaptadores.servicio),
+        host=config.host,
+        port=config.port,
+        log_level=config.log_level.lower(),
+        proxy_headers=True,
+        server_header=False,
+    )
+    return 0
+
+
+if __name__ == "__main__":  # pragma: no cover
+    sys.exit(main())

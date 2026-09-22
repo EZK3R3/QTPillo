@@ -1,0 +1,95 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/escenario_integracion.v1.json",
+  "description": "Ejemplo VALIDO: el escenario decidir_con_validador de examples/escenarios/.",
+  "value": {
+    "nombre": "decidir_con_validador",
+    "descripcion": "Un sistema externo intenta aprobar sin validador humano (se rechaza) y luego aprueba con el JWT del validador; la decisión encadena un evento de custodia.",
+    "transportes": [
+      "mcp",
+      "rest"
+    ],
+    "semilla_defecto": 2030,
+    "pasos": [
+      {
+        "id": "consultar",
+        "tool": "consultar_expediente",
+        "argumentos": {
+          "numero_expediente": "${expediente}"
+        },
+        "escribe": false,
+        "espera": {
+          "mcp": {
+            "resultado": {
+              "contrato": "expediente_integracion.v1"
+            },
+            "auditoria_accion": "mcp.consultar_expediente"
+          },
+          "rest": {
+            "resultado": {
+              "contrato": "expediente_integracion.v1"
+            },
+            "http_estado": 200,
+            "auditoria_accion": "integracion.expediente_consultado"
+          }
+        }
+      },
+      {
+        "id": "aprobar_sin_validador",
+        "tool": "aprobar",
+        "argumentos": {
+          "numero_expediente": "${expediente}",
+          "motivo": "Sistema externo: evidencia revisada y confirmada por el validador humano de QTPillo",
+          "codigo_confirmado": "${codigo_expediente}",
+          "validador_ref": "sim-externo"
+        },
+        "escribe": true,
+        "validador": "ausente",
+        "espera": {
+          "mcp": {
+            "codigo": "validador_invalido",
+            "auditoria_accion": "mcp.aprobar"
+          },
+          "rest": {
+            "codigo": "validador_invalido",
+            "http_estado": 403,
+            "auditoria_accion": "integracion.decision_registrada"
+          }
+        }
+      },
+      {
+        "id": "aprobar_con_validador",
+        "tool": "aprobar",
+        "argumentos": {
+          "numero_expediente": "${expediente}",
+          "motivo": "Sistema externo: evidencia revisada y confirmada por el validador humano de QTPillo",
+          "codigo_confirmado": "${codigo_expediente}",
+          "validador_ref": "sim-externo"
+        },
+        "escribe": true,
+        "validador": "sesion",
+        "espera": {
+          "mcp": {
+            "resultado": {
+              "contrato": "decision_integracion.v1",
+              "campos": {
+                "accion": "aprobar"
+              }
+            },
+            "auditoria_accion": "mcp.aprobar",
+            "custodia_evento": "decision_registrada"
+          },
+          "rest": {
+            "resultado": {
+              "contrato": "decision_integracion.v1",
+              "campos": {
+                "accion": "aprobar"
+              }
+            },
+            "auditoria_accion": "integracion.decision_registrada",
+            "custodia_evento": "decision_registrada"
+          }
+        }
+      }
+    ]
+  }
+}

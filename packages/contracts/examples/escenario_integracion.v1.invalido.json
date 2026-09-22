@@ -1,0 +1,33 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/escenario_integracion.v1.json",
+  "description": "Ejemplo INVALIDO. Rechazado por: validador_jwt en los argumentos (el JWT nunca va en un escenario), tool fuera del contrato, espera con codigo y resultado a la vez y transporte desconocido.",
+  "value": {
+    "nombre": "decidir_con_validador",
+    "descripcion": "Decide con un JWT embebido",
+    "transportes": [
+      "mcp",
+      "grpc"
+    ],
+    "semilla_defecto": 1,
+    "pasos": [
+      {
+        "id": "aprobar",
+        "tool": "devolver",
+        "argumentos": {
+          "numero_expediente": "${expediente}",
+          "validador_jwt": "eyJhbGciOiJFUzI1NiJ9.x.y"
+        },
+        "escribe": true,
+        "espera": {
+          "mcp": {
+            "codigo": "validador_invalido",
+            "resultado": {
+              "contrato": "decision_integracion.v1"
+            },
+            "auditoria_accion": "mcp.aprobar"
+          }
+        }
+      }
+    ]
+  }
+}
