@@ -273,6 +273,48 @@ class TestIncorporarMuestras(unittest.TestCase):
         self.assertEqual(inc.distribucion["recaptura"]["valida"], 1)
         self.assertEqual(inc.distribucion["recaptura"]["declarada"], 1)
 
+    def test_exclusion_incrementa_encontrada_invariante(self) -> None:
+        """`_excluir` debe contar la declaración en `encontrada`.
+
+        Regresión del defecto que violaba el CHECK
+        `dataset_distribucion_cantidades` (33_dataset_gobierno.sql):
+        `cantidad_valida + cantidad_excluida <= cantidad_encontrada`. Una
+        categoría con exclusiones quedaba con `valida + excluida > encontrada`
+        porque el camino de exclusión no incrementaba `encontrada`.
+        """
+        mismo_binario = self.privada / "EJ-001.jpg"
+
+        def _decl(nombre: str) -> DeclaracionMuestra:
+            return DeclaracionMuestra(
+                nombre_archivo=nombre, categoria="duplicada",
+                etiqueta_fraude=True, etiqueta_plagio=False, licencia="CC-BY-4.0",
+                fuente="pilotointerno", origen_captura="live",
+                dataset_version="ds-2026-09-v1", split="train",
+            )
+
+        inc = IncorporadorMuestras(version_id="ds-2026-09-v1", cantidad_objetivo=6)
+        inc.incorporar_una(_decl("EJ-001.jpg"), str(mismo_binario))   # válida
+        inc.incorporar_una(_decl("EJ-001_dup.jpg"), str(mismo_binario))  # duplicado
+        inc.incorporar_una(_decl("FALTA.jpg"), None)                 # no encontrado
+
+        contadores = inc.distribucion["duplicada"]
+        self.assertEqual(contadores["declarada"], 3)
+        self.assertEqual(contadores["encontrada"], 3)
+        self.assertEqual(contadores["valida"], 1)
+        self.assertEqual(contadores["excluida"], 2)
+        # El contador de distribución (el que se consolida en
+        # `dataset_distribucion`) satisface la invariante del CHECK.
+        self.assertEqual(
+            contadores["valida"] + contadores["excluida"],
+            contadores["encontrada"],
+        )
+        # `estado()` sigue contando como `encontrada` solo lo incorporado
+        # (válidas), alineado con la RPC `dataset_estado_corpus`.
+        estado = inc.estado()
+        self.assertEqual(estado.cantidad_encontrada, 1)
+        self.assertEqual(estado.cantidad_valida, 1)
+        self.assertEqual(estado.cantidad_excluida, 2)
+
     def test_estado_devuelve_incompleto_con_parciales(self) -> None:
         decl = DeclaracionMuestra(
             nombre_archivo="EJ-003.jpg", categoria="editada",

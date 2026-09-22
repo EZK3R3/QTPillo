@@ -437,10 +437,19 @@ class IncorporadorMuestras:
             })
 
     def estado(self) -> EstadoCorpus:
-        """Devuelve el estado observable del corpus tras incorporar."""
+        """Devuelve el estado observable del corpus tras incorporar.
+
+        `cantidad_encontrada` cuenta las muestras efectivamente incorporadas
+        (las válidas que quedan en `dataset_muestras`), para mantenerse
+        alineado con la RPC `dataset_estado_corpus`. El contador
+        `_distribucion[categoria]["encontrada"]` es OTRO: cuenta toda
+        declaración procesada (válida + excluida) porque así lo exige el CHECK
+        `dataset_distribucion_cantidades`; ese contador se consolida vía
+        `consolidar()`/`IncorporadorMuestras.distribucion`.
+        """
         cantidad_validas = sum(c["valida"] for c in self._distribucion.values())
         cantidad_excluidas = sum(c["excluida"] for c in self._distribucion.values())
-        cantidad_encontrada = sum(c["encontrada"] for c in self._distribucion.values())
+        cantidad_encontrada = cantidad_validas
         categorias_incompletas = [
             cat for cat in CATEGORIAS_MUESTRA
             if cat not in self._distribucion or self._distribucion[cat]["valida"] == 0
@@ -499,6 +508,12 @@ class IncorporadorMuestras:
                 continue  # PII potencial: no se filtra fuera de la exclusión
             registro[clave] = valor
         self._excluidas.append(registro)
+        # `encontrada` cuenta TODA declaración procesada, incluidas las
+        # excluidas (p. ej. `binario_no_encontrado`). El camino válido también
+        # incrementa `encontrada`, de modo que se mantiene la invariante
+        # `valida + excluida == encontrada` que exige el CHECK
+        # `dataset_distribucion_cantidades` (33_dataset_gobierno.sql).
+        self._distribucion[declaracion.categoria]["encontrada"] += 1
         self._distribucion[declaracion.categoria]["excluida"] += 1
         return {"estado": "excluida", "causa": causa,
                 "categoria": declaracion.categoria}

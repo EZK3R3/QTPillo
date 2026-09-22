@@ -62,6 +62,17 @@ class _RepositorioFalso:
         return f"uuid-{len(self.muestras)}"
 
     def actualizar_distribucion_dataset(self, fila: dict[str, object]) -> None:
+        # Modela el CHECK `dataset_distribucion_cantidades` de la migración 33:
+        # cantidad_valida + cantidad_excluida <= cantidad_encontrada.
+        valida = int(fila["valida"])
+        excluida = int(fila["excluida"])
+        encontrada = int(fila["encontrada"])
+        if valida + excluida > encontrada:
+            raise AssertionError(
+                "CHECK dataset_distribucion_cantidades violado en "
+                f"{fila['categoria']}: valida({valida}) + excluida({excluida}) "
+                f"> encontrada({encontrada})"
+            )
         self.distribuciones.append(fila)
 
 
@@ -227,6 +238,30 @@ class TestCargarDataset(unittest.TestCase):
         )
         self.assertEqual(recaptura["version_id"], VERSION)
         self.assertEqual(recaptura["valida"], 1)
+
+    def test_distribucion_consolidada_cumple_el_check(self) -> None:
+        """Toda fila de distribución respeta `valida + excluida <= encontrada`.
+
+        Regresión: `_excluir` no incrementaba `encontrada`, de modo que una
+        categoría con exclusiones (aquí `editada`, con binario ausente) quedaba
+        con `valida + excluida > encontrada` y el INSERT real era rechazado por
+        el CHECK `dataset_distribucion_cantidades`.
+        """
+        self._cargar()
+
+        for fila in self.repositorio.distribuciones:
+            self.assertLessEqual(
+                int(fila["valida"]) + int(fila["excluida"]),
+                int(fila["encontrada"]),
+            )
+
+        editada = next(
+            fila for fila in self.repositorio.distribuciones
+            if fila["categoria"] == "editada"
+        )
+        self.assertEqual(editada["encontrada"], 1)
+        self.assertEqual(editada["valida"], 0)
+        self.assertEqual(editada["excluida"], 1)
 
 
 class TestCargaDatasetCli(unittest.TestCase):
