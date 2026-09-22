@@ -20,7 +20,7 @@ from qtpillo_dominio.errores import ErrorDominio
 from qtpillo_dominio.identidad import Usuario
 from qtpillo_dominio.modelos import AccesoEvidencia, ReporteCreadoV1
 
-from qtpillo_api.adaptadores.traduccion import LISTA_ACCESO_EVIDENCIA, LISTA_CREAR_REPORTE, ListaBlanca, traducir
+from qtpillo_adaptadores.traduccion import LISTA_ACCESO_EVIDENCIA, LISTA_CREAR_REPORTE, ListaBlanca, traducir
 
 TIMEOUT = httpx.Timeout(20.0, connect=5.0)
 ACEPTA_OBJETO = "application/vnd.pgrst.object+json"

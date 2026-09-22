@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/decision_integracion.v1.json",
+  "title": "decision_integracion.v1",
+  "description": "Decisión registrada por un cliente de integración con el JWT de un validador humano (tools aprobar/rechazar y POST /v1/integracion/expedientes/{numero}/decisiones). Sin firma ni sello: el integrador los comprueba con verificar_integridad. repetida = true cuando la misma persona repitió la misma decisión.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "decision_id",
+    "reporte_id",
+    "numero_expediente",
+    "accion",
+    "estado_reporte",
+    "creado_en",
+    "custodia",
+    "repetida"
+  ],
+  "properties": {
+    "decision_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 36,
+      "format": "uuid"
+    },
+    "reporte_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 36,
+      "format": "uuid"
+    },
+    "numero_expediente": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 15,
+      "pattern": "^QTP-[0-9]{4}-[0-9]{6}$"
+    },
+    "accion": {
+      "type": "string",
+      "enum": [
+        "aprobar",
+        "rechazar"
+      ]
+    },
+    "estado_reporte": {
+      "type": "string",
+      "enum": [
+        "recibido",
+        "en_analisis",
+        "error_analisis",
+        "descartado",
+        "en_revision",
+        "aprobado",
+        "rechazado",
+        "devuelto",
+        "duplicado",
+        "purgado"
+      ]
+    },
+    "creado_en": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "format": "date-time"
+    },
+    "custodia": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "evento_id",
+        "secuencia",
+        "hash"
+      ],
+      "properties": {
+        "evento_id": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "secuencia": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hash": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "repetida": {
+      "type": "boolean"
+    }
+  }
+}

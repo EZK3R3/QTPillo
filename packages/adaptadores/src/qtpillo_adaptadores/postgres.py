@@ -1,0 +1,509 @@
+"""Conexión `qtpillo_api` con psycopg 3 (puerto `RepositorioServicio`; DA-24, DA-36).
+
+Una conexión por llamada (`autocommit=False`, `prepare_threshold=None` para el pooler), nombres siempre calificados
+(`public.`; el `search_path` no se confía) y parámetros por marcador, nunca interpolados. Solo `registrar_decision`
+fija `request.jwt.claims` con `set_config(..., true)` y llama a `registrar_decision_api` en la MISMA transacción;
+firma, sello, constancias y auditoría van en transacciones propias sin claims. Los errores se traducen por prefijo del
+mensaje y SQLSTATE (`traduccion.py`); el texto de la base nunca sale de aquí.
+
+Integración (tools MCP y espejo REST): `expediente_integracion`, `listar_reportes`, `estadisticas` y
+`reporte_id_por_numero` leen como `qtpillo_api` (políticas `_select_api`: la fila llega completa y la minimización es
+del dominio); `registrar_decision_mcp` fija los claims del validador y llama a `registrar_decision_mcp` en la misma
+transacción. `auditoria_log.resultado` es el enum `ok | error | denegado`: un `code` del dominio se guarda como
+`denegado` o `error` y viaja en `detalle.codigo`.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
+from datetime import datetime
+from decimal import Decimal
+from typing import Any
+from uuid import UUID
+
+import psycopg
+
+from qtpillo_dominio.errores import ErrorDominio
+from qtpillo_dominio.identidad import ClienteIntegracion, Usuario
+from qtpillo_dominio.modelos import (
+    Cursor,
+    DecisionBase,
+    DecisionIntegracionBase,
+    EventoCustodia,
+    FiltrosListado,
+    RegistroAuditoria,
+)
+
+from qtpillo_adaptadores.traduccion import (
+    LISTA_DECISION,
+    LISTA_FIRMA,
+    LISTA_SELLO,
+    LISTA_VACIA,
+    ListaBlanca,
+    traducir,
+)
+
+Conectar = Callable[..., Any]
+CLAVES_CLAIMS = ("sub", "role", "aud", "exp", "is_anonymous")
+ROL_AUDITORIA = "api"
+ACCION_CONSTANCIA = "api.original_recibido"
+
+SQL_SET_CLAIMS = "select set_config('request.jwt.claims', %s, true)"
+SQL_REGISTRAR_DECISION = (
+    "select decision_id, creado_en, estado_reporte, evento_id, secuencia, hash "
+    "from public.registrar_decision_api(%s, %s::jsonb)"
+)
+SQL_VERIFICAR_EXPEDIENTE = "select public.verificar_expediente(%s)"
+SQL_AUTENTICAR_CLIENTE = "select id, nombre, scopes from public.autenticar_cliente_integracion(%s)"
+SQL_CLAVE_VIGENTE = (
+    "select id from public.claves_firma where huella = %s and vigente_hasta is null "
+    "order by vigente_desde desc limit 1"
+)
+SQL_FIRMAR_EVENTO = "select public.firmar_evento(%s, %s, %s)"
+SQL_EVENTO_FIRMADO = "select firma is not null from public.custodia_eventos where id = %s"
+SQL_SOLICITAR_SELLO = "select public.solicitar_sello_expediente(%s, %s, %s, %s::jsonb)"
+SQL_CONSTANCIA = (
+    "select detalle->>'sha256' from public.auditoria_log "
+    "where accion = %s and actor_id = %s and detalle->>'ruta_sha256' = %s order by id desc limit 1"
+)
+SQL_REGISTRAR_DECISION_MCP = (
+    "select decision_id, creado_en, estado_reporte, evento_id, secuencia, hash, repetida "
+    "from public.registrar_decision_mcp(%s, %s::jsonb, %s)"
+)
+SQL_REPORTE_POR_NUMERO = "select id from public.reportes where numero_expediente = %s"
+# Clasificación vigente: la que fija `reportes.clasificacion_vigente_id`; si aún no hay, la propuesta más reciente.
+_CLASIFICACION_ORDEN = "order by (c.id is not distinct from r.clasificacion_vigente_id) desc, c.creado_en desc, c.id desc"
+SQL_EXPEDIENTE_INTEGRACION = (
+    "select jsonb_build_object("
+    "'numero_expediente', r.numero_expediente, 'estado', r.estado, 'ciudad', ci.nombre, "
+    "'recibido_en', r.recibido_en, 'capturado_en', r.capturado_en, 'latitud', r.latitud, 'longitud', r.longitud, "
+    "'analisis', (select jsonb_build_object('version', a.version, 'estado', a.estado, 'origen_dato', a.origen_dato) "
+    "from public.analisis a where a.reporte_id = r.id order by a.version desc limit 1), "
+    "'clasificacion', (select jsonb_build_object('fuente', c.fuente, 'codigo', c.codigo_infraccion, "
+    "'literal', c.literal, 'confianza', c.confianza) from public.clasificaciones c where c.reporte_id = r.id "
+    f"{_CLASIFICACION_ORDEN} limit 1), "
+    "'score', (select jsonb_build_object('score', s.score, 'decision_umbral', s.decision_umbral, "
+    "'umbral_bajo', s.umbral_bajo, 'umbral_alto', s.umbral_alto, 'revision_sugerida', s.revision_sugerida, "
+    "'calculado_en', s.calculado_en) from antifraude.scores s where s.id = r.score_vigente_id), "
+    "'vehiculo', (select jsonb_build_object('tipo', v.tipo_vehiculo, 'placa', v.placa, 'placa_legible', v.placa_legible) "
+    "from public.vehiculos_reporte v where v.reporte_id = r.id and v.es_objetivo limit 1), "
+    "'decision', (select jsonb_build_object('accion', d.accion, 'codigo_confirmado', d.codigo_confirmado, "
+    "'categoria_motivo', d.categoria_motivo, 'via', d.via, 'creado_en', d.creado_en) "
+    "from public.decisiones d where d.reporte_id = r.id order by d.creado_en desc, d.id desc limit 1), "
+    "'evidencias', coalesce((select jsonb_agg(jsonb_build_object('id', e.id, 'tipo', e.tipo, 'orden', e.orden, "
+    "'sha256', e.sha256_servidor, 'purgada', e.purgado_en is not null) order by e.tipo, e.orden, e.id) "
+    "from public.evidencias e where e.reporte_id = r.id), '[]'::jsonb), "
+    "'cadena', (select jsonb_build_object('integra', vc.integra, 'eventos', vc.eventos, 'hash_cabeza', vc.hash_cabeza) "
+    "from public.verificar_cadena(r.id) vc)) "
+    "from public.reportes r left join public.ciudades ci on ci.codigo_dane = r.ciudad_id "
+    "where r.numero_expediente = %s"
+)
+SQL_LISTAR_REPORTES = (
+    "select r.id, r.numero_expediente, r.estado, ci.nombre, r.recibido_en, cl.codigo_infraccion, s.score, "
+    "s.decision_umbral "
+    "from public.reportes r "
+    "left join public.ciudades ci on ci.codigo_dane = r.ciudad_id "
+    "left join antifraude.scores s on s.id = r.score_vigente_id "
+    "left join lateral (select c.codigo_infraccion from public.clasificaciones c where c.reporte_id = r.id "
+    f"{_CLASIFICACION_ORDEN} limit 1) cl on true "
+    "where r.numero_expediente is not null "
+    "and (%(estados)s::public.estado_reporte[] is null or r.estado = any(%(estados)s::public.estado_reporte[])) "
+    "and (%(ciudad)s::text is null or lower(ci.nombre) = lower(%(ciudad)s::text) or r.ciudad_id = %(ciudad)s::text) "
+    "and (%(desde)s::timestamptz is null or r.recibido_en >= %(desde)s::timestamptz) "
+    "and (%(hasta)s::timestamptz is null or r.recibido_en <= %(hasta)s::timestamptz) "
+    "and (%(codigo)s::text is null or cl.codigo_infraccion = %(codigo)s::text) "
+    "and (%(cursor_en)s::timestamptz is null or (r.recibido_en, r.id) < (%(cursor_en)s::timestamptz, %(cursor_id)s::uuid)) "
+    "order by r.recibido_en desc, r.id desc limit %(limite)s"
+)
+SQL_COBERTURA = (
+    "select corridas_totales, corridas_reales, corridas_simuladas, pct_real, contextos_simulados "
+    "from public.v_cobertura_metricas"
+)
+SQL_METRICAS_FRAUDE = (
+    "select categoria, vp, fp, fn, vn, precision, recall, f1 from public.v_metricas_fraude order by categoria"
+)
+SQL_METRICAS_CLASIFICACION = (
+    "select codigo_esperado, muestras, aciertos, accuracy from public.v_metricas_clasificacion "
+    "order by codigo_esperado nulls last"
+)
+SQL_METRICAS_OCR = "select muestras, aciertos, exactitud from public.v_metricas_ocr"
+SQL_LATENCIAS = (
+    "select etapa, ejecuciones, p50_ms, p95_ms, total_p50_ms, total_p95_ms from public.v_latencias_etapas order by etapa"
+)
+SQL_INTEGRIDAD = (
+    "select count(*), count(*) filter (where integra), max(pct_integros) from public.v_integridad_cadena"
+)
+SQL_GUARDRAILS = (
+    "select muestras, detectadas, tasa_deteccion, clasificaciones_desviadas, tasa_desviacion, texto_en_imagen "
+    "from public.v_metricas_guardrails"
+)
+# Conteos del mismo origen que las métricas: el de la última corrida de cada reporte.
+_ULTIMA_CORRIDA = (
+    "with ultima as (select distinct on (a.reporte_id) a.reporte_id, a.origen_dato from public.analisis a "
+    "order by a.reporte_id, a.version desc) "
+)
+SQL_CONTEOS_ESTADO = (
+    _ULTIMA_CORRIDA + "select r.estado, count(*) from public.reportes r join ultima u on u.reporte_id = r.id "
+    "where u.origen_dato = %s::public.origen_dato group by r.estado order by r.estado"
+)
+SQL_CONTEOS_CODIGO = (
+    _ULTIMA_CORRIDA + "select c.codigo_infraccion, count(*) from public.reportes r "
+    "join ultima u on u.reporte_id = r.id join public.clasificaciones c on c.id = r.clasificacion_vigente_id "
+    "where u.origen_dato = %s::public.origen_dato and c.codigo_infraccion is not null "
+    "group by c.codigo_infraccion order by c.codigo_infraccion"
+)
+RESULTADOS_AUDITORIA = frozenset({"ok", "error", "denegado"})
+RESULTADOS_DENEGADOS = frozenset(
+    {
+        "api_key_invalida",
+        "scope_insuficiente",
+        "validador_invalido",
+        "decision_autoevaluacion",
+        "limite_llamadas",
+        "acceso_denegado",
+        "token_invalido",
+        "decision_no_autorizada",
+    }
+)
+SQL_INSERT_AUDITORIA = (
+    "insert into public.auditoria_log "
+    "(actor_tipo, actor_id, rol, accion, cliente_integracion_id, ip, user_agent, resultado, duracion_ms, detalle) "
+    "values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb)"
+)
+
+
+def _json(datos: Mapping[str, object]) -> str:
+    return json.dumps(datos, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str)
+
+
+def _numero(valor: object) -> object:
+    """`numeric` llega como `Decimal`: al contrato JSON le basta `float`."""
+    return float(valor) if isinstance(valor, Decimal) else valor
+
+
+def _texto(valor: object) -> object:
+    return None if valor is None else str(valor)
+
+
+def resultado_para_base(resultado: str, detalle: Mapping[str, object]) -> tuple[str, dict[str, object]]:
+    """`auditoria_log.resultado` es el enum `ok | error | denegado`: el `code` del dominio viaja en `detalle.codigo`."""
+    limpio = dict(detalle)
+    if resultado in RESULTADOS_AUDITORIA:
+        return resultado, limpio
+    limpio.setdefault("codigo", resultado)
+    return ("denegado" if resultado in RESULTADOS_DENEGADOS else "error"), limpio
+
+
+def claims_para_base(usuario: Usuario) -> str:
+    """JSON con los claims verificados que la base lee como una sesión de Supabase Auth (`sub`, `role`, `is_anonymous`…)."""
+    claims = {clave: usuario.claims[clave] for clave in CLAVES_CLAIMS if clave in usuario.claims}
+    claims["sub"] = str(usuario.uid)
+    claims["role"] = "authenticated"
+    claims["is_anonymous"] = bool(usuario.anonimo)
+    return _json(claims)
+
+
+class RepositorioPostgres:
+    def __init__(self, dsn: str, *, conectar: Conectar = psycopg.connect) -> None:
+        self._dsn = dsn
+        self._conectar = conectar
+
+    @contextmanager
+    def _transaccion(self, lista: ListaBlanca, *, code_duplicado: str = "conflicto") -> Iterator[Any]:
+        try:
+            conexion = self._conectar(self._dsn, autocommit=False, prepare_threshold=None)
+        except psycopg.Error as exc:
+            raise ErrorDominio("base_datos_no_disponible", "dependencia") from exc
+        try:
+            with conexion, conexion.cursor() as cursor:
+                yield cursor
+        except psycopg.Error as exc:
+            diag = getattr(exc, "diag", None)
+            mensaje = (getattr(diag, "message_primary", None) or str(exc)) if diag is not None else str(exc)
+            detalle = getattr(diag, "message_detail", None) if diag is not None else None
+            raise traducir(
+                sqlstate=exc.sqlstate, mensaje=mensaje, detalle=detalle, lista=lista, code_duplicado=code_duplicado
+            ) from exc
+
+    # ---------------------------------------------------------------- decisión (con claims)
+
+    def registrar_decision(self, usuario: Usuario, reporte_id: UUID, solicitud: Mapping[str, object]) -> DecisionBase:
+        with self._transaccion(LISTA_DECISION, code_duplicado="decision_duplicada") as cursor:
+            cursor.execute(SQL_SET_CLAIMS, (claims_para_base(usuario),))
+            cursor.execute(SQL_REGISTRAR_DECISION, (reporte_id, _json(solicitud)))
+            fila = cursor.fetchone()
+        if fila is None or len(fila) != 6 or fila[3] is None or fila[5] is None:
+            raise ErrorDominio("respuesta_invalida", "dependencia")
+        decision_id, creado_en, estado, evento_id, secuencia, hash_evento = fila
+        if not isinstance(creado_en, datetime) or creado_en.tzinfo is None:
+            raise ErrorDominio("respuesta_invalida", "dependencia")
+        return DecisionBase(
+            decision_id=UUID(str(decision_id)),
+            creado_en=creado_en,
+            estado_reporte=str(estado),
+            evento=EventoCustodia(id=int(evento_id), secuencia=int(secuencia), hash=str(hash_evento)),
+        )
+
+    def registrar_decision_mcp(
+        self, usuario: Usuario, reporte_id: UUID, solicitud: Mapping[str, object], cliente_id: UUID
+    ) -> DecisionIntegracionBase:
+        with self._transaccion(LISTA_DECISION, code_duplicado="decision_duplicada") as cursor:
+            cursor.execute(SQL_SET_CLAIMS, (claims_para_base(usuario),))
+            cursor.execute(SQL_REGISTRAR_DECISION_MCP, (reporte_id, _json(solicitud), cliente_id))
+            fila = cursor.fetchone()
+        if fila is None or len(fila) != 7 or fila[3] is None or fila[5] is None or not isinstance(fila[6], bool):
+            raise ErrorDominio("respuesta_invalida", "dependencia")
+        decision_id, creado_en, estado, evento_id, secuencia, hash_evento, repetida = fila
+        if not isinstance(creado_en, datetime) or creado_en.tzinfo is None:
+            raise ErrorDominio("respuesta_invalida", "dependencia")
+        return DecisionIntegracionBase(
+            decision_id=UUID(str(decision_id)),
+            creado_en=creado_en,
+            estado_reporte=str(estado),
+            evento=EventoCustodia(id=int(evento_id), secuencia=int(secuencia), hash=str(hash_evento)),
+            repetida=repetida,
+        )
+
+    # ---------------------------------------------------------------- integración como qtpillo_api
+
+    def expediente_integracion(self, numero: str) -> Mapping[str, object] | None:
+        with self._transaccion(LISTA_VACIA) as cursor:
+            cursor.execute(SQL_EXPEDIENTE_INTEGRACION, (numero,))
+            fila = cursor.fetchone()
+        datos = fila[0] if fila else None
+        if datos is None:
+            return None
+        if isinstance(datos, (str, bytes)):
+            datos = json.loads(datos)
+        if not isinstance(datos, Mapping):
+            raise ErrorDominio("respuesta_invalida", "dependencia")
+        return datos
+
+    def listar_reportes(self, filtros: FiltrosListado, limite: int, cursor: Cursor | None) -> list[Mapping[str, object]]:
+        parametros = {
+            "estados": None if filtros.estados is None else list(filtros.estados),
+            "ciudad": filtros.ciudad,
+            "desde": filtros.desde,
+            "hasta": filtros.hasta,
+            "codigo": filtros.codigo_infraccion,
+            "cursor_en": None if cursor is None else cursor.recibido_en,
+            "cursor_id": None if cursor is None else cursor.id,
+            "limite": int(limite),
+        }
+        with self._transaccion(LISTA_VACIA) as consulta:
+            consulta.execute(SQL_LISTAR_REPORTES, parametros)
+            filas = consulta.fetchall()
+        claves = ("id", "numero_expediente", "estado", "ciudad", "recibido_en", "codigo_infraccion", "score", "decision_umbral")
+        return [
+            {
+                **dict(zip(claves, fila, strict=True)),
+                "id": _texto(fila[0]),
+                "estado": _texto(fila[2]),
+                "score": _numero(fila[6]),
+                "decision_umbral": _texto(fila[7]),
+            }
+            for fila in filas
+        ]
+
+    def estadisticas(self, origen: str) -> Mapping[str, object]:
+        def filas(consulta: Any, sql: str, claves: tuple[str, ...], params: tuple[Any, ...] | None = None) -> list[dict]:
+            consulta.execute(sql, params)
+            return [
+                {clave: (_texto(valor) if isinstance(valor, UUID) else _numero(valor)) for clave, valor in zip(claves, f, strict=True)}
+                for f in consulta.fetchall()
+            ]
+
+        def fila(consulta: Any, sql: str, claves: tuple[str, ...]) -> dict:
+            consulta.execute(sql, None)
+            unica = consulta.fetchone()
+            valores = unica if unica is not None else (0,) * len(claves)
+            return {clave: _numero(valor) for clave, valor in zip(claves, valores, strict=True)}
+
+        def enteros(datos: dict, *claves: str) -> dict:
+            return {**datos, **{c: int(datos[c] or 0) for c in claves}}
+
+        with self._transaccion(LISTA_VACIA) as consulta:
+            cobertura = enteros(
+                fila(consulta, SQL_COBERTURA, ("corridas_totales", "corridas_reales", "corridas_simuladas", "pct_real", "contextos_simulados")),
+                "corridas_totales", "corridas_reales", "corridas_simuladas", "contextos_simulados",
+            )
+            metricas: dict[str, object] | None = None
+            if origen == "real":
+                fraude = filas(consulta, SQL_METRICAS_FRAUDE, ("categoria", "vp", "fp", "fn", "vn", "precision", "recall", "f1"))
+                clasificacion = filas(consulta, SQL_METRICAS_CLASIFICACION, ("codigo_esperado", "muestras", "aciertos", "accuracy"))
+                ocr = enteros(fila(consulta, SQL_METRICAS_OCR, ("muestras", "aciertos", "exactitud")), "muestras", "aciertos")
+                latencias = filas(
+                    consulta, SQL_LATENCIAS, ("etapa", "ejecuciones", "p50_ms", "p95_ms", "total_p50_ms", "total_p95_ms")
+                )
+                integridad = enteros(fila(consulta, SQL_INTEGRIDAD, ("reportes", "integros", "pct_integros")), "reportes", "integros")
+                guardrails = enteros(
+                    fila(
+                        consulta,
+                        SQL_GUARDRAILS,
+                        ("muestras", "detectadas", "tasa_deteccion", "clasificaciones_desviadas", "tasa_desviacion", "texto_en_imagen"),
+                    ),
+                    "muestras", "detectadas", "clasificaciones_desviadas", "texto_en_imagen",
+                )
+                metricas = {
+                    "fraude": [{**f, "categoria": _texto(f["categoria"])} for f in fraude],
+                    "clasificacion": clasificacion,
+                    "ocr": ocr,
+                    "latencias": [{**f, "etapa": _texto(f["etapa"])} for f in latencias],
+                    "integridad": integridad,
+                    "guardrails": guardrails,
+                }
+            por_estado = filas(consulta, SQL_CONTEOS_ESTADO, ("estado", "total"), (origen,))
+            por_codigo = filas(consulta, SQL_CONTEOS_CODIGO, ("codigo", "total"), (origen,))
+        return {
+            "cobertura": cobertura,
+            "metricas": metricas,
+            "conteos": {
+                "por_estado": [{"estado": _texto(f["estado"]), "total": int(f["total"])} for f in por_estado],
+                "por_codigo": [{"codigo": _texto(f["codigo"]), "total": int(f["total"])} for f in por_codigo],
+            },
+        }
+
+    def reporte_id_por_numero(self, numero: str) -> UUID | None:
+        with self._transaccion(LISTA_VACIA) as cursor:
+            cursor.execute(SQL_REPORTE_POR_NUMERO, (numero,))
+            fila = cursor.fetchone()
+        return None if fila is None or fila[0] is None else UUID(str(fila[0]))
+
+    # ---------------------------------------------------------------- consultas como qtpillo_api
+
+    def verificar_expediente(self, numero: str) -> Mapping[str, object] | None:
+        with self._transaccion(LISTA_VACIA) as cursor:
+            cursor.execute(SQL_VERIFICAR_EXPEDIENTE, (numero,))
+            fila = cursor.fetchone()
+        datos = fila[0] if fila else None
+        if datos is None:
+            return None
+        if isinstance(datos, (str, bytes)):
+            datos = json.loads(datos)
+        if not isinstance(datos, Mapping):
+            raise ErrorDominio("respuesta_invalida", "dependencia")
+        return datos
+
+    def autenticar_cliente(self, api_key: str) -> ClienteIntegracion | None:
+        with self._transaccion(LISTA_VACIA) as cursor:
+            cursor.execute(SQL_AUTENTICAR_CLIENTE, (api_key,))
+            fila = cursor.fetchone()
+        if fila is None:
+            return None
+        cliente_id, nombre, scopes = fila
+        return ClienteIntegracion(id=UUID(str(cliente_id)), nombre=str(nombre), scopes=frozenset(str(s) for s in (scopes or ())))
+
+    def clave_firma_vigente(self, huella: str) -> UUID | None:
+        with self._transaccion(LISTA_VACIA) as cursor:
+            cursor.execute(SQL_CLAVE_VIGENTE, (huella,))
+            fila = cursor.fetchone()
+        return None if fila is None else UUID(str(fila[0]))
+
+    def firmar_evento(self, evento_id: int, clave_firma_id: UUID, firma: bytes) -> None:
+        with self._transaccion(LISTA_FIRMA) as cursor:
+            cursor.execute(SQL_FIRMAR_EVENTO, (int(evento_id), clave_firma_id, bytes(firma)))
+
+    def evento_firmado(self, evento_id: int) -> bool:
+        with self._transaccion(LISTA_VACIA) as cursor:
+            cursor.execute(SQL_EVENTO_FIRMADO, (int(evento_id),))
+            fila = cursor.fetchone()
+        return bool(fila and fila[0])
+
+    def solicitar_sello(self, reporte_id: UUID, hash_sellado: str, prueba: bytes | None, detalle: Mapping[str, object]) -> UUID:
+        with self._transaccion(LISTA_SELLO) as cursor:
+            cursor.execute(SQL_SOLICITAR_SELLO, (reporte_id, hash_sellado, None if prueba is None else bytes(prueba), _json(detalle)))
+            fila = cursor.fetchone()
+        if fila is None or fila[0] is None:
+            raise ErrorDominio("respuesta_invalida", "dependencia")
+        return UUID(str(fila[0]))
+
+    # ---------------------------------------------------------------- constancias y auditoría
+
+    def constancia_original(self, uid: UUID, ruta_sha256: str) -> str | None:
+        with self._transaccion(LISTA_VACIA) as cursor:
+            cursor.execute(SQL_CONSTANCIA, (ACCION_CONSTANCIA, uid, ruta_sha256))
+            fila = cursor.fetchone()
+        return None if fila is None or fila[0] is None else str(fila[0])
+
+    def registrar_constancia_original(self, uid: UUID, *, sha256: str, ruta_sha256: str, tamano: int, mime: str) -> None:
+        detalle = {"sha256": sha256, "ruta_sha256": ruta_sha256, "tamano_bytes": int(tamano), "mime": mime}
+        self._insertar_auditoria(
+            actor_tipo="sistema", actor_id=uid, accion=ACCION_CONSTANCIA, cliente_id=None, ip=None, user_agent=None,
+            resultado="ok", duracion_ms=None, detalle=detalle,
+        )
+
+    def auditar(self, registro: RegistroAuditoria) -> None:
+        self.auditar_con_contexto(registro)
+
+    def auditar_con_contexto(self, registro: RegistroAuditoria, *, ip: str | None = None, user_agent: str | None = None) -> None:
+        self._insertar_auditoria(
+            actor_tipo=registro.actor_tipo,
+            actor_id=registro.actor_id,
+            accion=registro.accion,
+            cliente_id=registro.cliente_integracion_id,
+            ip=ip,
+            user_agent=user_agent,
+            resultado=registro.resultado,
+            duracion_ms=registro.duracion_ms,
+            detalle=registro.detalle,
+        )
+
+    def _insertar_auditoria(
+        self,
+        *,
+        actor_tipo: str,
+        actor_id: UUID | None,
+        accion: str,
+        cliente_id: UUID | None,
+        ip: str | None,
+        user_agent: str | None,
+        resultado: str,
+        duracion_ms: int | None,
+        detalle: Mapping[str, object],
+    ) -> None:
+        resultado_base, detalle_base = resultado_para_base(resultado, detalle)
+        with self._transaccion(LISTA_VACIA) as cursor:
+            cursor.execute(
+                SQL_INSERT_AUDITORIA,
+                (
+                    actor_tipo, actor_id, ROL_AUDITORIA, accion, cliente_id, ip, user_agent,
+                    resultado_base, duracion_ms, _json(detalle_base),
+                ),
+            )
+
+
+__all__ = [
+    "ACCION_CONSTANCIA",
+    "CLAVES_CLAIMS",
+    "ROL_AUDITORIA",
+    "RESULTADOS_AUDITORIA",
+    "RESULTADOS_DENEGADOS",
+    "SQL_AUTENTICAR_CLIENTE",
+    "SQL_COBERTURA",
+    "SQL_CONTEOS_CODIGO",
+    "SQL_CONTEOS_ESTADO",
+    "SQL_EXPEDIENTE_INTEGRACION",
+    "SQL_GUARDRAILS",
+    "SQL_INTEGRIDAD",
+    "SQL_LATENCIAS",
+    "SQL_LISTAR_REPORTES",
+    "SQL_METRICAS_CLASIFICACION",
+    "SQL_METRICAS_FRAUDE",
+    "SQL_METRICAS_OCR",
+    "SQL_REGISTRAR_DECISION_MCP",
+    "SQL_REPORTE_POR_NUMERO",
+    "SQL_CLAVE_VIGENTE",
+    "SQL_CONSTANCIA",
+    "SQL_EVENTO_FIRMADO",
+    "SQL_FIRMAR_EVENTO",
+    "SQL_INSERT_AUDITORIA",
+    "SQL_REGISTRAR_DECISION",
+    "SQL_SET_CLAIMS",
+    "SQL_SOLICITAR_SELLO",
+    "SQL_VERIFICAR_EXPEDIENTE",
+    "RepositorioPostgres",
+    "claims_para_base",
+    "resultado_para_base",
+]

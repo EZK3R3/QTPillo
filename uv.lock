@@ -8,6 +8,7 @@ resolution-markers = [
 
 [manifest]
 members = [
+    "qtpillo-adaptadores",
     "qtpillo-api",
     "qtpillo-clasificador",
     "qtpillo-contratos",
@@ -1315,6 +1316,36 @@ wheels = [
 ]
 
 [[package]]
+name = "qtpillo-adaptadores"
+version = "0.0.0"
+source = { editable = "packages/adaptadores" }
+dependencies = [
+    { name = "cryptography" },
+    { name = "httpx" },
+    { name = "psycopg", extra = ["binary"] },
+    { name = "pyjwt", extra = ["crypto"] },
+    { name = "qtpillo-contratos" },
+    { name = "qtpillo-dominio" },
+]
+
+[package.optional-dependencies]
+dev = [
+    { name = "pytest" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "cryptography", specifier = ">=50.0.1,<51" },
+    { name = "httpx", specifier = ">=0.28.1,<0.29" },
+    { name = "psycopg", extras = ["binary"], specifier = ">=3.3.5,<4" },
+    { name = "pyjwt", extras = ["crypto"], specifier = ">=2.14.0,<3" },
+    { name = "pytest", marker = "extra == 'dev'", specifier = ">=8" },
+    { name = "qtpillo-contratos", editable = "packages/contracts/generated/py" },
+    { name = "qtpillo-dominio", editable = "packages/dominio" },
+]
+provides-extras = ["dev"]
+
+[[package]]
 name = "qtpillo-api"
 version = "0.0.0"
 source = { virtual = "services/api" }
@@ -1326,6 +1357,7 @@ dependencies = [
     { name = "pyjwt", extra = ["crypto"] },
     { name = "python-multipart" },
     { name = "pyyaml" },
+    { name = "qtpillo-adaptadores" },
     { name = "qtpillo-contratos" },
     { name = "qtpillo-dominio" },
     { name = "uvicorn" },
@@ -1346,6 +1378,7 @@ requires-dist = [
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8" },
     { name = "python-multipart", specifier = ">=0.0.32,<0.1" },
     { name = "pyyaml", specifier = ">=6.0.3,<7" },
+    { name = "qtpillo-adaptadores", editable = "packages/adaptadores" },
     { name = "qtpillo-contratos", editable = "packages/contracts/generated/py" },
     { name = "qtpillo-dominio", editable = "packages/dominio" },
     { name = "uvicorn", specifier = ">=0.53.0,<0.54" },

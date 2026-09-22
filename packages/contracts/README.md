@@ -11,7 +11,7 @@ TypeScript (PWA/backoffice) y los modelos Pydantic (API, worker, MCP), y Postgre
 `pg_jsonschema` para rechazar el JSONB que no cumpla. Por eso cambiar un esquema cambia a la vez la base y el código:
 no hay dos definiciones que puedan desalinearse, y un dato personal que el esquema no admite no puede colarse por ningún lado.
 
-**Estado**: `schemas/` tiene **46 esquemas JSON** (draft 2020-12). El inventario vigente es el contenido de ese
+**Estado**: `schemas/` tiene **50 esquemas JSON** (draft 2020-12). El inventario vigente es el contenido de ese
 directorio; incluye contratos base, NeuroCNT, backoffice, frontera/dataset y API HTTP. `openapi/` contiene `qtpillo-api.yaml`,
 exportado desde la API con `scripts/exportar_openapi.py --write` y comparado en `pnpm verify` (`--check`). `examples/`
 valida en CI los ejemplos que existen, `generated/ts/` se regenera con `pnpm contracts:ts` y `generated/py/` con
@@ -20,7 +20,7 @@ El [mapa de componentes](../../docs/arquitectura/estructura-componentes.md) dist
 
 ```
 packages/contracts/
-  schemas/        46 archivos JSON Schema. Fuente de verdad de los payloads compartidos.
+  schemas/        50 archivos JSON Schema. Fuente de verdad de los payloads compartidos.
   congelados/     copias byte a byte de esquemas con los que se generó una migración aplicada cuyo CHECK reemplaza otra
                   (lote26/detecciones.v1.json, lote29/neurocnt_hechos_visuales.v1.json, lote44/detecciones.v1.json);
                   los generadores las usan para reproducir las migraciones 26, 29 y 44
@@ -68,6 +68,10 @@ packages/contracts/
 | `decision_solicitud.v1` | **Decisión humana**: `accion` (aprobar, rechazar, devolver, marcar_duplicado), `motivo` 10..2000 y el dato que cada acción exige no nulo (`if`/`then`): `codigo_confirmado` `^[A-H][.][0-9]{2}$` al aprobar (más `literal_confirmado` opcional), `categoria_motivo` al rechazar o devolver, `reporte_duplicado_de` (uuid) al marcar duplicado; `clasificacion_ia_id` y `score_id` opcionales. La identidad validadora procede del JWT, nunca del cuerpo | Cuerpo de `POST /v1/reportes/{id}/decisiones` y de las tools `aprobar`/`rechazar` del MCP; lo aplica `registrar_decision_api()` |
 | `decision_registrada.v1` | **Decisión confirmada** con estado independiente de firma y sello: `decision_id`, `reporte_id`, `accion`, `estado_reporte`, `creado_en`, `custodia {evento_id, secuencia, hash}`, `firma {estado firmada|pendiente, motivo, clave_firma_id, huella}` y `sello {estado pendiente|no_solicitado, sello_id, proveedor, enviado_a_calendario}` | Respuesta de `POST /v1/reportes/{id}/decisiones` (idempotente: la misma decisión devuelve la misma respuesta) y de las tools de decisión del MCP |
 | `verificacion_expediente.v1` | **Proyección pública exacta del expediente**, sin payload de custodia ni identidad personal: `numero_expediente` `QTP-AAAA-NNNNNN`, `estado`, `ciudad`, instantes redondeados al minuto (`recibido_en`, `ocurrido_en`), `codigo_infraccion`, `articulo_cnt`, `evidencias[]` (tipo, orden, sha256, tamaño, `hash_cliente_coincide`, `purgada`), `cadena` (`integra`, `eventos`, `hash_genesis`, `hash_cabeza`, `eventos_detalle[]` con secuencia, acción, tipo de actor, instante y hash), `sellos[]` (proveedor, estado, `hash_sellado`, `confirmado_en`), `firma` (`clave_firma_id`, `huella`, `eventos_firmados`) y `verificado_en` | Respuesta de `GET /v1/verificar/{expediente}` y de la tool `verificar_integridad`; espejo del JSON que devuelve `public.verificar_expediente()` como `anon` |
+| `expediente_integracion.v1` | **Expediente para un cliente de integración**: `numero_expediente`, `estado`, `ciudad`, `recibido_en` y `capturado_en` al minuto UTC, `analisis {version, estado, origen_dato}`, `clasificacion {fuente, codigo, literal, confianza}` vigente, `score {score, decision_umbral, umbral_bajo, umbral_alto, revision_sugerida, calculado_en}`, `vehiculo {tipo, placa, placa_legible}` con la placa enmascarada `ABC***` salvo `datos_personales:leer`, `ubicacion {lat, lon}` solo con ese scope, `decision {accion, codigo_confirmado, categoria_motivo, via, creado_en}` sin motivo ni validador, `evidencias[]` (id, tipo, orden, sha256, purgada), `cadena {integra, eventos, hash_cabeza}` y `consultado_en` | Salida de `consultar_expediente` en `packages/dominio` (tool MCP `consultar_expediente` y `GET /v1/integracion/expedientes/{numero}`); `additionalProperties: false` es la barrera contra un campo con datos personales |
+| `listado_reportes.v1` | **Página de reportes con expediente**: `items[≤ 100]` con `numero_expediente`, `estado`, `ciudad`, `recibido_en` al minuto, `codigo_infraccion`, `score` y `decision_umbral`; `limite` 1..100 y `siguiente_cursor` opaco (`<recibido_en ISO>\|<uuid>`) o null | Salida de `listar_reportes` (tool MCP y `GET /v1/integracion/reportes`); orden `recibido_en desc, id desc`, sin placa ni ubicación |
+| `estadisticas_integracion.v1` | **Métricas del reto** con un solo `origen` (`real` o `simulado`, nunca mezclado): `cobertura` (`v_cobertura_metricas`), `metricas {fraude[], clasificacion[], ocr, latencias[], integridad {reportes, integros, pct_integros}, guardrails}` con los identificadores de §14.8 del modelo de datos, null con origen simulado, y `conteos {por_estado[], por_codigo[]}` | Salida de `estadisticas` (tool MCP y `GET /v1/integracion/estadisticas`) |
+| `decision_integracion.v1` | **Decisión registrada por integración** con el JWT de un validador humano: `decision_id`, `reporte_id`, `numero_expediente`, `accion` (`aprobar` \| `rechazar`), `estado_reporte`, `creado_en`, `custodia {evento_id, secuencia, hash}` y `repetida`; sin firma ni sello (se comprueban con `verificar_integridad`) | Salida de `decidir_integracion` (tools MCP `aprobar`/`rechazar` y `POST /v1/integracion/expedientes/{numero}/decisiones`); la entrada es `decision_solicitud.v1` |
 
 ## Reglas
 
@@ -94,8 +98,9 @@ packages/contracts/
 
 `scripts/generar_py.py --write` genera el paquete uv `qtpillo-contratos` (miembro del workspace; `pydantic>=2.13.5,<3` y
 `jsonschema[format-nongpl]>=4.26,<5`, ambas MIT y sin dependencias GPL) con `datamodel-code-generator`; `--check` falla
-ante cualquier deriva, incluida una edición manual. Se publican nueve contratos (`PUBLICADOS_PY`): los 7 de la API,
-`ingesta_reporte.v1` y `evaluacion_corrida.v1`. Cada uno es un módulo `<nombre>_v1.py` con su clase raíz
+ante cualquier deriva, incluida una edición manual. Se publican catorce contratos (`PUBLICADOS_PY`): los 7 de la API,
+`ingesta_reporte.v1`, `evaluacion_corrida.v1`, `contexto_reporte.v1` y los 4 de integración (`expediente_integracion.v1`,
+`listado_reportes.v1`, `estadisticas_integracion.v1`, `decision_integracion.v1`). Cada uno es un módulo `<nombre>_v1.py` con su clase raíz
 (`ProblemaV1`, `ReciboOriginalV1`, `ReporteCreadoV1`, `UrlEvidenciaV1`, `DecisionSolicitudV1`, `DecisionRegistradaV1`,
 `VerificacionExpedienteV1`, `IngestaReporteV1`, `EvaluacionCorridaV1`), reexportada desde `qtpillo_contratos`.
 

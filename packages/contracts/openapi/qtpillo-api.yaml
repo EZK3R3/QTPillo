@@ -2,6 +2,41 @@
 # Editar las rutas o los JSON Schema de packages/contracts/schemas, no este archivo.
 components:
   schemas:
+    Accuracy:
+      maximum: 1.0
+      minimum: 0.0
+      title: Accuracy
+      type: number
+    Analisis:
+      additionalProperties: false
+      properties:
+        estado:
+          enum:
+          - pendiente
+          - en_proceso
+          - completado
+          - incompleto
+          - fallido
+          - cancelado
+          title: Estado
+          type: string
+        origen_dato:
+          enum:
+          - real
+          - simulado
+          title: Origen Dato
+          type: string
+        version:
+          maximum: 1000.0
+          minimum: 1.0
+          title: Version
+          type: integer
+      required:
+      - version
+      - estado
+      - origen_dato
+      title: Analisis
+      type: object
     ArticuloCnt:
       maxLength: 200
       minLength: 1
@@ -24,70 +59,132 @@ components:
       - archivo
       title: Body_recibirOriginal
       type: object
-    Cadena:
-      additionalProperties: false
-      properties:
-        eventos:
-          minimum: 0.0
-          title: Eventos
-          type: integer
-        eventos_detalle:
-          items:
-            $ref: '#/components/schemas/EventosDetalleItem'
-          maxItems: 10000
-          title: Eventos Detalle
-          type: array
-        hash_cabeza:
-          anyOf:
-          - $ref: '#/components/schemas/HashCabeza'
-          - type: 'null'
-        hash_genesis:
-          maxLength: 64
-          minLength: 1
-          pattern: ^[0-9a-f]{64}$
-          title: Hash Genesis
-          type: string
-        integra:
-          title: Integra
-          type: boolean
-        primer_evento_en:
-          anyOf:
-          - $ref: '#/components/schemas/PrimerEventoEn'
-          - type: 'null'
-        ultimo_evento_en:
-          anyOf:
-          - $ref: '#/components/schemas/UltimoEventoEn'
-          - type: 'null'
-      required:
-      - integra
-      - eventos
-      - hash_genesis
-      - hash_cabeza
-      - primer_evento_en
-      - ultimo_evento_en
-      - eventos_detalle
-      title: Cadena
-      type: object
+    CapturadoEn:
+      maxLength: 17
+      minLength: 1
+      pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}Z$
+      title: CapturadoEn
+      type: string
     Ciudad:
       maxLength: 120
       minLength: 1
       title: Ciudad
       type: string
+    Clasificacion:
+      additionalProperties: false
+      properties:
+        codigo:
+          anyOf:
+          - $ref: '#/components/schemas/Codigo'
+          - type: 'null'
+        confianza:
+          maximum: 1.0
+          minimum: 0.0
+          title: Confianza
+          type: number
+        fuente:
+          enum:
+          - vlm
+          - motor_reglas
+          - humano
+          - neurocnt
+          title: Fuente
+          type: string
+        literal:
+          anyOf:
+          - $ref: '#/components/schemas/LiteralModel'
+          - type: 'null'
+      required:
+      - fuente
+      - codigo
+      - literal
+      - confianza
+      title: Clasificacion
+      type: object
     ClasificacionIaId:
       maxLength: 36
       minLength: 1
       title: ClasificacionIaId
       type: string
+    ClasificacionItem:
+      additionalProperties: false
+      properties:
+        accuracy:
+          anyOf:
+          - $ref: '#/components/schemas/Accuracy'
+          - type: 'null'
+        aciertos:
+          minimum: 0.0
+          title: Aciertos
+          type: integer
+        codigo_esperado:
+          anyOf:
+          - $ref: '#/components/schemas/CodigoEsperado'
+          - type: 'null'
+        muestras:
+          minimum: 0.0
+          title: Muestras
+          type: integer
+      required:
+      - codigo_esperado
+      - muestras
+      - aciertos
+      - accuracy
+      title: ClasificacionItem
+      type: object
     ClaveFirmaId:
       maxLength: 36
       minLength: 1
       title: ClaveFirmaId
+      type: string
+    Cobertura:
+      additionalProperties: false
+      properties:
+        contextos_simulados:
+          minimum: 0.0
+          title: Contextos Simulados
+          type: integer
+        corridas_reales:
+          minimum: 0.0
+          title: Corridas Reales
+          type: integer
+        corridas_simuladas:
+          minimum: 0.0
+          title: Corridas Simuladas
+          type: integer
+        corridas_totales:
+          minimum: 0.0
+          title: Corridas Totales
+          type: integer
+        pct_real:
+          anyOf:
+          - $ref: '#/components/schemas/PctReal'
+          - type: 'null'
+      required:
+      - corridas_totales
+      - corridas_reales
+      - corridas_simuladas
+      - pct_real
+      - contextos_simulados
+      title: Cobertura
+      type: object
+    Codigo:
+      maxLength: 4
+      minLength: 1
+      pattern: ^[A-H][.][0-9]{2}$
+      title: Codigo
       type: string
     CodigoConfirmado:
       maxLength: 4
       minLength: 1
       pattern: ^[A-H][.][0-9]{2}$
       title: CodigoConfirmado
+      type: string
+    CodigoEsperado:
+      maxLength: 4
+      minLength: 1
+      pattern: ^[A-H][.][0-9]{2}$
+      title: CodigoEsperado
       type: string
     CodigoInfraccion:
       maxLength: 4
@@ -100,6 +197,26 @@ components:
       minLength: 1
       title: ConfirmadoEn
       type: string
+    Conteos:
+      additionalProperties: false
+      properties:
+        por_codigo:
+          items:
+            $ref: '#/components/schemas/PorCodigoItem'
+          maxItems: 200
+          title: Por Codigo
+          type: array
+        por_estado:
+          items:
+            $ref: '#/components/schemas/PorEstadoItem'
+          maxItems: 20
+          title: Por Estado
+          type: array
+      required:
+      - por_estado
+      - por_codigo
+      title: Conteos
+      type: object
     Custodia:
       additionalProperties: false
       properties:
@@ -123,11 +240,120 @@ components:
       - hash
       title: Custodia
       type: object
+    Decision:
+      additionalProperties: false
+      properties:
+        accion:
+          enum:
+          - aprobar
+          - rechazar
+          - devolver
+          - marcar_duplicado
+          title: Accion
+          type: string
+        categoria_motivo:
+          anyOf:
+          - enum:
+            - evidencia_insuficiente
+            - fraude_sospechado
+            - no_es_infraccion
+            - duplicado
+            - datos_incompletos
+            - fuera_de_jurisdiccion
+            - otro
+            type: string
+          - type: 'null'
+          title: Categoria Motivo
+        codigo_confirmado:
+          anyOf:
+          - $ref: '#/components/schemas/CodigoConfirmado'
+          - type: 'null'
+        creado_en:
+          maxLength: 17
+          minLength: 1
+          pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}Z$
+          title: Creado En
+          type: string
+        via:
+          enum:
+          - backoffice
+          - mcp
+          - api
+          title: Via
+          type: string
+      required:
+      - accion
+      - codigo_confirmado
+      - categoria_motivo
+      - via
+      - creado_en
+      title: Decision
+      type: object
     DecisionFinalEn:
       maxLength: 10
       minLength: 1
       title: DecisionFinalEn
       type: string
+    DecisionIntegracionV1:
+      additionalProperties: false
+      properties:
+        accion:
+          enum:
+          - aprobar
+          - rechazar
+          title: Accion
+          type: string
+        creado_en:
+          maxLength: 40
+          minLength: 1
+          title: Creado En
+          type: string
+        custodia:
+          $ref: '#/components/schemas/Custodia'
+        decision_id:
+          maxLength: 36
+          minLength: 1
+          title: Decision Id
+          type: string
+        estado_reporte:
+          enum:
+          - recibido
+          - en_analisis
+          - error_analisis
+          - descartado
+          - en_revision
+          - aprobado
+          - rechazado
+          - devuelto
+          - duplicado
+          - purgado
+          title: Estado Reporte
+          type: string
+        numero_expediente:
+          maxLength: 15
+          minLength: 1
+          pattern: ^QTP-[0-9]{4}-[0-9]{6}$
+          title: Numero Expediente
+          type: string
+        repetida:
+          title: Repetida
+          type: boolean
+        reporte_id:
+          maxLength: 36
+          minLength: 1
+          title: Reporte Id
+          type: string
+      required:
+      - decision_id
+      - reporte_id
+      - numero_expediente
+      - accion
+      - estado_reporte
+      - creado_en
+      - custodia
+      - repetida
+      title: DecisionIntegracionV1
+      type: object
     DecisionRegistradaV1:
       additionalProperties: false
       properties:
@@ -257,6 +483,36 @@ components:
       - mensaje
       title: Errore
       type: object
+    EstadisticasIntegracionV1:
+      additionalProperties: false
+      properties:
+        cobertura:
+          $ref: '#/components/schemas/Cobertura'
+        conteos:
+          $ref: '#/components/schemas/Conteos'
+        generado_en:
+          maxLength: 40
+          minLength: 1
+          title: Generado En
+          type: string
+        metricas:
+          anyOf:
+          - $ref: '#/components/schemas/Metricas'
+          - type: 'null'
+        origen:
+          enum:
+          - real
+          - simulado
+          title: Origen
+          type: string
+      required:
+      - origen
+      - generado_en
+      - cobertura
+      - metricas
+      - conteos
+      title: EstadisticasIntegracionV1
+      type: object
     EventosDetalleItem:
       additionalProperties: false
       properties:
@@ -300,6 +556,193 @@ components:
       - ocurrido_en
       - hash
       title: EventosDetalleItem
+      type: object
+    Exactitud:
+      maximum: 1.0
+      minimum: 0.0
+      title: Exactitud
+      type: number
+    ExpedienteIntegracionV1:
+      additionalProperties: false
+      properties:
+        analisis:
+          $ref: '#/components/schemas/Analisis'
+        cadena:
+          $ref: '#/components/schemas/qtpillo_contratos__expediente_integracion_v1__Cadena'
+        capturado_en:
+          anyOf:
+          - $ref: '#/components/schemas/CapturadoEn'
+          - type: 'null'
+        ciudad:
+          anyOf:
+          - $ref: '#/components/schemas/Ciudad'
+          - type: 'null'
+        clasificacion:
+          anyOf:
+          - $ref: '#/components/schemas/Clasificacion'
+          - type: 'null'
+        consultado_en:
+          maxLength: 40
+          minLength: 1
+          title: Consultado En
+          type: string
+        decision:
+          anyOf:
+          - $ref: '#/components/schemas/Decision'
+          - type: 'null'
+        estado:
+          enum:
+          - recibido
+          - en_analisis
+          - error_analisis
+          - descartado
+          - en_revision
+          - aprobado
+          - rechazado
+          - devuelto
+          - duplicado
+          - purgado
+          title: Estado
+          type: string
+        evidencias:
+          items:
+            $ref: '#/components/schemas/qtpillo_contratos__expediente_integracion_v1__Evidencia'
+          maxItems: 100
+          title: Evidencias
+          type: array
+        numero_expediente:
+          maxLength: 15
+          minLength: 1
+          pattern: ^QTP-[0-9]{4}-[0-9]{6}$
+          title: Numero Expediente
+          type: string
+        recibido_en:
+          maxLength: 17
+          minLength: 1
+          pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}Z$
+          title: Recibido En
+          type: string
+        score:
+          anyOf:
+          - $ref: '#/components/schemas/qtpillo_contratos__expediente_integracion_v1__Score'
+          - type: 'null'
+        ubicacion:
+          anyOf:
+          - $ref: '#/components/schemas/Ubicacion'
+          - type: 'null'
+        vehiculo:
+          anyOf:
+          - $ref: '#/components/schemas/Vehiculo'
+          - type: 'null'
+      required:
+      - numero_expediente
+      - estado
+      - ciudad
+      - recibido_en
+      - capturado_en
+      - analisis
+      - clasificacion
+      - score
+      - vehiculo
+      - ubicacion
+      - decision
+      - evidencias
+      - cadena
+      - consultado_en
+      title: ExpedienteIntegracionV1
+      type: object
+    F1:
+      maximum: 1.0
+      minimum: 0.0
+      title: F1
+      type: number
+    FraudeItem:
+      additionalProperties: false
+      properties:
+        categoria:
+          enum:
+          - autentica
+          - recaptura
+          - editada
+          - ia_generada
+          - duplicada
+          - adversarial
+          title: Categoria
+          type: string
+        f1:
+          anyOf:
+          - $ref: '#/components/schemas/F1'
+          - type: 'null'
+        fn:
+          minimum: 0.0
+          title: Fn
+          type: integer
+        fp:
+          minimum: 0.0
+          title: Fp
+          type: integer
+        precision:
+          anyOf:
+          - $ref: '#/components/schemas/Precision'
+          - type: 'null'
+        recall:
+          anyOf:
+          - $ref: '#/components/schemas/Recall'
+          - type: 'null'
+        vn:
+          minimum: 0.0
+          title: Vn
+          type: integer
+        vp:
+          minimum: 0.0
+          title: Vp
+          type: integer
+      required:
+      - categoria
+      - vp
+      - fp
+      - fn
+      - vn
+      - precision
+      - recall
+      - f1
+      title: FraudeItem
+      type: object
+    Guardrails:
+      additionalProperties: false
+      properties:
+        clasificaciones_desviadas:
+          minimum: 0.0
+          title: Clasificaciones Desviadas
+          type: integer
+        detectadas:
+          minimum: 0.0
+          title: Detectadas
+          type: integer
+        muestras:
+          minimum: 0.0
+          title: Muestras
+          type: integer
+        tasa_desviacion:
+          anyOf:
+          - $ref: '#/components/schemas/TasaDesviacion'
+          - type: 'null'
+        tasa_deteccion:
+          anyOf:
+          - $ref: '#/components/schemas/TasaDeteccion'
+          - type: 'null'
+        texto_en_imagen:
+          minimum: 0.0
+          title: Texto En Imagen
+          type: integer
+      required:
+      - muestras
+      - detectadas
+      - tasa_deteccion
+      - clasificaciones_desviadas
+      - tasa_desviacion
+      - texto_en_imagen
+      title: Guardrails
       type: object
     HashCabeza:
       maxLength: 64
@@ -432,12 +875,305 @@ components:
       - evidencias
       title: IngestaReporteV1
       type: object
+    Integridad:
+      additionalProperties: false
+      properties:
+        integros:
+          minimum: 0.0
+          title: Integros
+          type: integer
+        pct_integros:
+          anyOf:
+          - $ref: '#/components/schemas/PctIntegros'
+          - type: 'null'
+        reportes:
+          minimum: 0.0
+          title: Reportes
+          type: integer
+      required:
+      - reportes
+      - integros
+      - pct_integros
+      title: Integridad
+      type: object
+    Item:
+      additionalProperties: false
+      properties:
+        ciudad:
+          anyOf:
+          - $ref: '#/components/schemas/Ciudad'
+          - type: 'null'
+        codigo_infraccion:
+          anyOf:
+          - $ref: '#/components/schemas/CodigoInfraccion'
+          - type: 'null'
+        decision_umbral:
+          anyOf:
+          - enum:
+            - descartar
+            - revisar
+            - aceptar
+            type: string
+          - type: 'null'
+          title: Decision Umbral
+        estado:
+          enum:
+          - recibido
+          - en_analisis
+          - error_analisis
+          - descartado
+          - en_revision
+          - aprobado
+          - rechazado
+          - devuelto
+          - duplicado
+          - purgado
+          title: Estado
+          type: string
+        numero_expediente:
+          maxLength: 15
+          minLength: 1
+          pattern: ^QTP-[0-9]{4}-[0-9]{6}$
+          title: Numero Expediente
+          type: string
+        recibido_en:
+          maxLength: 17
+          minLength: 1
+          pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}Z$
+          title: Recibido En
+          type: string
+        score:
+          anyOf:
+          - $ref: '#/components/schemas/qtpillo_contratos__listado_reportes_v1__Score'
+          - type: 'null'
+      required:
+      - numero_expediente
+      - estado
+      - ciudad
+      - recibido_en
+      - codigo_infraccion
+      - score
+      - decision_umbral
+      title: Item
+      type: object
+    Latencia:
+      additionalProperties: false
+      properties:
+        ejecuciones:
+          minimum: 0.0
+          title: Ejecuciones
+          type: integer
+        etapa:
+          enum:
+          - integridad
+          - exif_gps
+          - contexto
+          - duplicados
+          - recaptura
+          - ia_generada
+          - splicing
+          - redaccion
+          - deteccion
+          - ocr_placa
+          - runt
+          - motor_reglas
+          - clasificacion_vlm
+          - embeddings
+          - miniatura
+          - score
+          title: Etapa
+          type: string
+        p50_ms:
+          anyOf:
+          - $ref: '#/components/schemas/P50Ms'
+          - type: 'null'
+        p95_ms:
+          anyOf:
+          - $ref: '#/components/schemas/P95Ms'
+          - type: 'null'
+        total_p50_ms:
+          anyOf:
+          - $ref: '#/components/schemas/TotalP50Ms'
+          - type: 'null'
+        total_p95_ms:
+          anyOf:
+          - $ref: '#/components/schemas/TotalP95Ms'
+          - type: 'null'
+      required:
+      - etapa
+      - ejecuciones
+      - p50_ms
+      - p95_ms
+      - total_p50_ms
+      - total_p95_ms
+      title: Latencia
+      type: object
+    ListadoReportesV1:
+      additionalProperties: false
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/Item'
+          maxItems: 100
+          title: Items
+          type: array
+        limite:
+          maximum: 100.0
+          minimum: 1.0
+          title: Limite
+          type: integer
+        siguiente_cursor:
+          anyOf:
+          - $ref: '#/components/schemas/SiguienteCursor'
+          - type: 'null'
+      required:
+      - items
+      - limite
+      - siguiente_cursor
+      title: ListadoReportesV1
+      type: object
     LiteralConfirmado:
       maxLength: 1
       minLength: 1
       pattern: ^[a-z]$
       title: LiteralConfirmado
       type: string
+    LiteralModel:
+      maxLength: 1
+      minLength: 1
+      pattern: ^[a-z]$
+      title: LiteralModel
+      type: string
+    Metricas:
+      additionalProperties: false
+      properties:
+        clasificacion:
+          items:
+            $ref: '#/components/schemas/ClasificacionItem'
+          maxItems: 200
+          title: Clasificacion
+          type: array
+        fraude:
+          items:
+            $ref: '#/components/schemas/FraudeItem'
+          maxItems: 20
+          title: Fraude
+          type: array
+        guardrails:
+          $ref: '#/components/schemas/Guardrails'
+        integridad:
+          $ref: '#/components/schemas/Integridad'
+        latencias:
+          items:
+            $ref: '#/components/schemas/Latencia'
+          maxItems: 32
+          title: Latencias
+          type: array
+        ocr:
+          $ref: '#/components/schemas/Ocr'
+      required:
+      - fraude
+      - clasificacion
+      - ocr
+      - latencias
+      - integridad
+      - guardrails
+      title: Metricas
+      type: object
+    Ocr:
+      additionalProperties: false
+      properties:
+        aciertos:
+          minimum: 0.0
+          title: Aciertos
+          type: integer
+        exactitud:
+          anyOf:
+          - $ref: '#/components/schemas/Exactitud'
+          - type: 'null'
+        muestras:
+          minimum: 0.0
+          title: Muestras
+          type: integer
+      required:
+      - muestras
+      - aciertos
+      - exactitud
+      title: Ocr
+      type: object
+    P50Ms:
+      minimum: 0.0
+      title: P50Ms
+      type: number
+    P95Ms:
+      minimum: 0.0
+      title: P95Ms
+      type: number
+    PctIntegros:
+      maximum: 100.0
+      minimum: 0.0
+      title: PctIntegros
+      type: number
+    PctReal:
+      maximum: 100.0
+      minimum: 0.0
+      title: PctReal
+      type: number
+    Placa:
+      maxLength: 6
+      minLength: 6
+      pattern: ^[A-Z]{3}([0-9]{2}[0-9A-Z]|[*]{3})$
+      title: Placa
+      type: string
+    PorCodigoItem:
+      additionalProperties: false
+      properties:
+        codigo:
+          maxLength: 4
+          minLength: 1
+          pattern: ^[A-H][.][0-9]{2}$
+          title: Codigo
+          type: string
+        total:
+          minimum: 0.0
+          title: Total
+          type: integer
+      required:
+      - codigo
+      - total
+      title: PorCodigoItem
+      type: object
+    PorEstadoItem:
+      additionalProperties: false
+      properties:
+        estado:
+          enum:
+          - recibido
+          - en_analisis
+          - error_analisis
+          - descartado
+          - en_revision
+          - aprobado
+          - rechazado
+          - devuelto
+          - duplicado
+          - purgado
+          title: Estado
+          type: string
+        total:
+          minimum: 0.0
+          title: Total
+          type: integer
+      required:
+      - estado
+      - total
+      title: PorEstadoItem
+      type: object
+    Precision:
+      maximum: 1.0
+      minimum: 0.0
+      title: Precision
+      type: number
     PrimerEventoEn:
       maxLength: 17
       minLength: 1
@@ -498,6 +1234,11 @@ components:
       - code
       title: ProblemaV1
       type: object
+    Recall:
+      maximum: 1.0
+      minimum: 0.0
+      title: Recall
+      type: number
     ReciboOriginalV1:
       additionalProperties: false
       properties:
@@ -610,6 +1351,12 @@ components:
       minLength: 1
       title: SelloId
       type: string
+    SiguienteCursor:
+      maxLength: 120
+      minLength: 1
+      pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]{8,15}(Z|[+-][0-9]{2}:[0-9]{2})[|][0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+      title: SiguienteCursor
+      type: string
     Tap:
       additionalProperties: false
       properties:
@@ -628,6 +1375,24 @@ components:
       - y
       title: Tap
       type: object
+    TasaDesviacion:
+      maximum: 1.0
+      minimum: 0.0
+      title: TasaDesviacion
+      type: number
+    TasaDeteccion:
+      maximum: 1.0
+      minimum: 0.0
+      title: TasaDeteccion
+      type: number
+    TotalP50Ms:
+      minimum: 0.0
+      title: TotalP50Ms
+      type: number
+    TotalP95Ms:
+      minimum: 0.0
+      title: TotalP95Ms
+      type: number
     Ubicacion:
       additionalProperties: false
       properties:
@@ -687,6 +1452,35 @@ components:
       - expira_en
       title: UrlEvidenciaV1
       type: object
+    Vehiculo:
+      additionalProperties: false
+      properties:
+        placa:
+          anyOf:
+          - $ref: '#/components/schemas/Placa'
+          - type: 'null'
+        placa_legible:
+          title: Placa Legible
+          type: boolean
+        tipo:
+          anyOf:
+          - enum:
+            - carro
+            - moto
+            - taxi
+            - bus
+            - camion
+            - bicicleta
+            - otro
+            type: string
+          - type: 'null'
+          title: Tipo
+      required:
+      - tipo
+      - placa
+      - placa_legible
+      title: Vehiculo
+      type: object
     VerificacionExpedienteV1:
       additionalProperties: false
       properties:
@@ -695,7 +1489,7 @@ components:
           - $ref: '#/components/schemas/ArticuloCnt'
           - type: 'null'
         cadena:
-          $ref: '#/components/schemas/Cadena'
+          $ref: '#/components/schemas/qtpillo_contratos__verificacion_expediente_v1__Cadena'
         ciudad:
           anyOf:
           - $ref: '#/components/schemas/Ciudad'
@@ -830,6 +1624,107 @@ components:
       - enviado_a_calendario
       title: Sello
       type: object
+    qtpillo_contratos__expediente_integracion_v1__Cadena:
+      additionalProperties: false
+      properties:
+        eventos:
+          minimum: 0.0
+          title: Eventos
+          type: integer
+        hash_cabeza:
+          anyOf:
+          - $ref: '#/components/schemas/HashCabeza'
+          - type: 'null'
+        integra:
+          title: Integra
+          type: boolean
+      required:
+      - integra
+      - eventos
+      - hash_cabeza
+      title: Cadena
+      type: object
+    qtpillo_contratos__expediente_integracion_v1__Evidencia:
+      additionalProperties: false
+      properties:
+        id:
+          maxLength: 36
+          minLength: 1
+          title: Id
+          type: string
+        orden:
+          maximum: 32.0
+          minimum: 0.0
+          title: Orden
+          type: integer
+        purgada:
+          title: Purgada
+          type: boolean
+        sha256:
+          maxLength: 64
+          minLength: 1
+          pattern: ^[0-9a-f]{64}$
+          title: Sha256
+          type: string
+        tipo:
+          enum:
+          - original
+          - redactada
+          - miniatura
+          - mapa_forense
+          title: Tipo
+          type: string
+      required:
+      - id
+      - tipo
+      - orden
+      - sha256
+      - purgada
+      title: Evidencia
+      type: object
+    qtpillo_contratos__expediente_integracion_v1__Score:
+      additionalProperties: false
+      properties:
+        calculado_en:
+          maxLength: 17
+          minLength: 1
+          pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}Z$
+          title: Calculado En
+          type: string
+        decision_umbral:
+          enum:
+          - descartar
+          - revisar
+          - aceptar
+          title: Decision Umbral
+          type: string
+        revision_sugerida:
+          title: Revision Sugerida
+          type: boolean
+        score:
+          maximum: 100.0
+          minimum: 0.0
+          title: Score
+          type: number
+        umbral_alto:
+          maximum: 100.0
+          minimum: 0.0
+          title: Umbral Alto
+          type: number
+        umbral_bajo:
+          maximum: 100.0
+          minimum: 0.0
+          title: Umbral Bajo
+          type: number
+      required:
+      - score
+      - decision_umbral
+      - umbral_bajo
+      - umbral_alto
+      - revision_sugerida
+      - calculado_en
+      title: Score
+      type: object
     qtpillo_contratos__ingesta_reporte_v1__Evidencia:
       additionalProperties: false
       properties:
@@ -884,6 +1779,55 @@ components:
       - hash_cliente
       - orden
       title: Evidencia
+      type: object
+    qtpillo_contratos__listado_reportes_v1__Score:
+      maximum: 100.0
+      minimum: 0.0
+      title: Score
+      type: number
+    qtpillo_contratos__verificacion_expediente_v1__Cadena:
+      additionalProperties: false
+      properties:
+        eventos:
+          minimum: 0.0
+          title: Eventos
+          type: integer
+        eventos_detalle:
+          items:
+            $ref: '#/components/schemas/EventosDetalleItem'
+          maxItems: 10000
+          title: Eventos Detalle
+          type: array
+        hash_cabeza:
+          anyOf:
+          - $ref: '#/components/schemas/HashCabeza'
+          - type: 'null'
+        hash_genesis:
+          maxLength: 64
+          minLength: 1
+          pattern: ^[0-9a-f]{64}$
+          title: Hash Genesis
+          type: string
+        integra:
+          title: Integra
+          type: boolean
+        primer_evento_en:
+          anyOf:
+          - $ref: '#/components/schemas/PrimerEventoEn'
+          - type: 'null'
+        ultimo_evento_en:
+          anyOf:
+          - $ref: '#/components/schemas/UltimoEventoEn'
+          - type: 'null'
+      required:
+      - integra
+      - eventos
+      - hash_genesis
+      - hash_cabeza
+      - primer_evento_en
+      - ultimo_evento_en
+      - eventos_detalle
+      title: Cadena
       type: object
     qtpillo_contratos__verificacion_expediente_v1__Evidencia:
       additionalProperties: false
@@ -1070,6 +2014,244 @@ paths:
       summary: URL firmada de una evidencia tras registrar el acceso
       tags:
       - evidencias
+  /v1/integracion/estadisticas:
+    get:
+      description: 'Un solo origen por consulta, nunca mezclado: origen=simulado devuelve metricas null.'
+      operationId: estadisticasIntegracion
+      parameters:
+      - description: real (defecto) o simulado.
+        in: query
+        name: origen
+        required: false
+        schema:
+          default: real
+          description: real (defecto) o simulado.
+          enum:
+          - real
+          - simulado
+          title: Origen
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EstadisticasIntegracionV1'
+          description: Successful Response
+        '401':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Api key ausente, mal formada o desconocida (api_key_invalida).
+        '403':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Prohibido (scope_insuficiente | validador_invalido | decision_autoevaluacion).
+        '422':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: No cumple el contrato (contrato_invalido).
+        '500':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Error interno no previsto (error_interno).
+        '502':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Dependencia no disponible o salida fuera de contrato (error_interno).
+      security:
+      - api_key: []
+      summary: Metricas del piloto y conteos por estado y codigo (scope estadisticas:leer)
+      tags:
+      - integracion
+  /v1/integracion/expedientes/{numero_expediente}:
+    get:
+      description: 'Estado, clasificacion vigente, score con banda, decision vigente sin motivo ni validador, evidencias
+        con sha256 y estado de la cadena. Nunca devuelve datos personales sin scope: sin datos_personales:leer la
+        placa sale enmascarada (ABC***) y ubicacion es null.'
+      operationId: consultarExpedienteIntegracion
+      parameters:
+      - description: Numero publico del expediente, QTP-AAAA-NNNNNN.
+        in: path
+        name: numero_expediente
+        required: true
+        schema:
+          description: Numero publico del expediente, QTP-AAAA-NNNNNN.
+          maxLength: 15
+          pattern: ^QTP-[0-9]{4}-[0-9]{6}$
+          title: Numero Expediente
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExpedienteIntegracionV1'
+          description: Successful Response
+        '401':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Api key ausente, mal formada o desconocida (api_key_invalida).
+        '403':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Prohibido (scope_insuficiente | validador_invalido | decision_autoevaluacion).
+        '404':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: El expediente no existe (expediente_inexistente).
+        '422':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: No cumple el contrato (contrato_invalido).
+        '500':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Error interno no previsto (error_interno).
+        '502':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Dependencia no disponible o salida fuera de contrato (error_interno).
+      security:
+      - api_key: []
+      summary: Expediente minimizado para un cliente de integracion (scope expedientes:leer)
+      tags:
+      - integracion
+  /v1/integracion/expedientes/{numero_expediente}/decisiones:
+    post:
+      description: 'Un agente no decide: exige la api key con expedientes:decidir y, en Qtpillo-Validador, el JWT
+        de un validador humano de QTPillo (rol validador o administrador). Solo accion aprobar o rechazar. La misma
+        persona repitiendo la misma decision recibe 200 con repetida=true, sin evento ni firma nuevos. Qtpillo-Validador-Ref
+        es una etiqueta del integrador que solo queda en la auditoria.'
+      operationId: registrarDecisionIntegracion
+      parameters:
+      - description: Numero publico del expediente, QTP-AAAA-NNNNNN.
+        in: path
+        name: numero_expediente
+        required: true
+        schema:
+          description: Numero publico del expediente, QTP-AAAA-NNNNNN.
+          maxLength: 15
+          pattern: ^QTP-[0-9]{4}-[0-9]{6}$
+          title: Numero Expediente
+          type: string
+      - description: Referencia del operador en el sistema integrador; solo viaja a la auditoria.
+        in: header
+        name: Qtpillo-Validador-Ref
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 80
+            pattern: ^[A-Za-z0-9._:-]{1,80}$
+            type: string
+          - type: 'null'
+          description: Referencia del operador en el sistema integrador; solo viaja a la auditoria.
+          title: Qtpillo-Validador-Ref
+      - description: Bearer <access_token de Supabase Auth> del validador humano de QTPillo que decide (DA-50);
+          se verifica con el JWKS del proyecto y nunca se persiste ni se registra.
+        in: header
+        name: Qtpillo-Validador
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Bearer <access_token de Supabase Auth> del validador humano de QTPillo que decide (DA-50);
+            se verifica con el JWKS del proyecto y nunca se persiste ni se registra.
+          title: Qtpillo-Validador
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecisionSolicitudV1'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DecisionIntegracionV1'
+          description: 'Decision repetida por la misma persona (repetida=true): la fila existente.'
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DecisionIntegracionV1'
+          description: Successful Response
+        '401':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Api key ausente, mal formada o desconocida (api_key_invalida).
+        '403':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Prohibido (scope_insuficiente | validador_invalido | decision_autoevaluacion).
+        '404':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: El expediente no existe (expediente_inexistente).
+        '409':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: El reporte no admite esa decision en su estado (decision_estado_invalido).
+        '413':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Cuerpo de mas de 65536 bytes rechazado antes de leerlo por el tope comun de la API (cuerpo_demasiado_grande).
+        '422':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: No cumple el contrato (contrato_invalido).
+        '500':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Error interno no previsto (error_interno).
+        '502':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Dependencia no disponible o salida fuera de contrato (error_interno).
+      security:
+      - api_key: []
+      summary: Aprueba o rechaza un expediente en nombre de un validador humano (scope expedientes:decidir)
+      tags:
+      - integracion
   /v1/integracion/expedientes/{numero_expediente}/integridad:
     get:
       operationId: verificarIntegridadIntegracion
@@ -1131,6 +2313,146 @@ paths:
       security:
       - api_key: []
       summary: Integridad de un expediente para un cliente de integracion (scope integridad:verificar)
+      tags:
+      - integracion
+  /v1/integracion/reportes:
+    get:
+      description: 'Orden recibido_en desc, id desc; solo reportes con numero de expediente; sin placa ni ubicacion.
+        siguiente_cursor es opaco: se reenvia tal cual en cursor para la pagina siguiente.'
+      operationId: listarReportesIntegracion
+      parameters:
+      - description: Estados del reporte; repetir el parametro para varios.
+        in: query
+        name: estado
+        required: false
+        schema:
+          anyOf:
+          - items:
+              enum:
+              - recibido
+              - en_analisis
+              - error_analisis
+              - descartado
+              - en_revision
+              - aprobado
+              - rechazado
+              - devuelto
+              - duplicado
+              - purgado
+              type: string
+            maxItems: 10
+            type: array
+          - type: 'null'
+          description: Estados del reporte; repetir el parametro para varios.
+          title: Estado
+      - description: Ciudad exacta del reporte.
+        in: query
+        name: ciudad
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 80
+            minLength: 1
+            type: string
+          - type: 'null'
+          description: Ciudad exacta del reporte.
+          title: Ciudad
+      - description: recibido_en >= desde; ISO 8601 con zona horaria.
+        in: query
+        name: desde
+        required: false
+        schema:
+          anyOf:
+          - format: date-time
+            type: string
+          - type: 'null'
+          description: recibido_en >= desde; ISO 8601 con zona horaria.
+          title: Desde
+      - description: recibido_en <= hasta; ISO 8601 con zona horaria.
+        in: query
+        name: hasta
+        required: false
+        schema:
+          anyOf:
+          - format: date-time
+            type: string
+          - type: 'null'
+          description: recibido_en <= hasta; ISO 8601 con zona horaria.
+          title: Hasta
+      - description: Codigo de la Res. 3027/2010, p. ej. C.02.
+        in: query
+        name: codigo_infraccion
+        required: false
+        schema:
+          anyOf:
+          - pattern: ^[A-H][.][0-9]{2}$
+            type: string
+          - type: 'null'
+          description: Codigo de la Res. 3027/2010, p. ej. C.02.
+          title: Codigo Infraccion
+      - description: Tamano de pagina.
+        in: query
+        name: limite
+        required: false
+        schema:
+          default: 20
+          description: Tamano de pagina.
+          maximum: 100
+          minimum: 1
+          title: Limite
+          type: integer
+      - description: siguiente_cursor de la pagina anterior.
+        in: query
+        name: cursor
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 120
+            minLength: 1
+            type: string
+          - type: 'null'
+          description: siguiente_cursor de la pagina anterior.
+          title: Cursor
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListadoReportesV1'
+          description: Successful Response
+        '401':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Api key ausente, mal formada o desconocida (api_key_invalida).
+        '403':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Prohibido (scope_insuficiente | validador_invalido | decision_autoevaluacion).
+        '422':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: No cumple el contrato (contrato_invalido).
+        '500':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Error interno no previsto (error_interno).
+        '502':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Dependencia no disponible o salida fuera de contrato (error_interno).
+      security:
+      - api_key: []
+      summary: Listado paginado de expedientes (scope expedientes:leer)
       tags:
       - integracion
   /v1/reportes:

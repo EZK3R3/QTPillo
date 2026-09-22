@@ -4,7 +4,7 @@
 [project]
 name = "qtpillo-workspace"
 version = "0.0.0"
-description = "Workspace Python de QTPillo: services/{api,worker,mcp} y packages/{pixelguard,clasificador,dominio}"
+description = "Workspace Python de QTPillo: services/{api,worker,mcp} y packages/{pixelguard,clasificador,dominio,adaptadores}"
 requires-python = ">=3.13"
 dependencies = []
 
@@ -21,6 +21,7 @@ members = [
   "packages/pixelguard",
   "packages/clasificador",
   "packages/dominio",
+  "packages/adaptadores",
 ]
 
 [dependency-groups]

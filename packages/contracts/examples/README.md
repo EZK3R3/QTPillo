@@ -21,5 +21,9 @@ Los ejemplos de los esquemas con CHECK los usan además las pruebas generadas `s
 | `decision_solicitud.v1` | `decision_solicitud.v1.valido.json` | `decision_solicitud.v1.invalido.json` |
 | `decision_registrada.v1` | `decision_registrada.v1.valido.json` | `decision_registrada.v1.invalido.json` |
 | `verificacion_expediente.v1` | `verificacion_expediente.v1.valido.json` | `verificacion_expediente.v1.invalido.json` |
+| `expediente_integracion.v1` | `expediente_integracion.v1.valido.json` | `expediente_integracion.v1.invalido.json` |
+| `listado_reportes.v1` | `listado_reportes.v1.valido.json` | `listado_reportes.v1.invalido.json` |
+| `estadisticas_integracion.v1` | `estadisticas_integracion.v1.valido.json` | `estadisticas_integracion.v1.invalido.json` |
+| `decision_integracion.v1` | `decision_integracion.v1.valido.json` | `decision_integracion.v1.invalido.json` |
 
-Los siete ejemplos de la API HTTP los valida además `test_api_contracts.py` (jsonschema) y ninguno respalda un CHECK de la base.
+Los once ejemplos de la API HTTP (los siete de la API y los cuatro de integración, que sirven de mocks a Prism para SSDD/Dei) los valida además `test_api_contracts.py` (jsonschema) y ninguno respalda un CHECK de la base.

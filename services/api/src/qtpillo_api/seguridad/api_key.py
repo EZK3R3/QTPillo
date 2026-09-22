@@ -5,7 +5,7 @@ from __future__ import annotations
 from qtpillo_dominio.casos_uso.integracion import PATRON_API_KEY
 from qtpillo_dominio.errores import ErrorDominio
 
-from qtpillo_api.seguridad.jwt import PATRON_BEARER
+from qtpillo_adaptadores.jwt import PATRON_BEARER
 
 
 def api_key_invalida() -> ErrorDominio:

@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Annotated
 
-from fastapi import Depends, Request
+from fastapi import Depends, Header, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from qtpillo_dominio.casos_uso.integracion import ACCION_INTEGRIDAD, autenticar_cliente
@@ -29,10 +29,10 @@ from qtpillo_dominio.puertos import (
     RepositorioUsuario,
     VerificadorRecibos,
 )
+from qtpillo_adaptadores.jwt import VerificadorJwt, extraer_bearer, token_invalido
 
 from qtpillo_api.adaptadores.auditoria import ServicioConContexto, contexto_de_peticion
 from qtpillo_api.seguridad.api_key import api_key_invalida, extraer_api_key
-from qtpillo_api.seguridad.jwt import VerificadorJwt, extraer_bearer, token_invalido
 
 
 @dataclass(frozen=True)
@@ -70,6 +70,8 @@ class _NoDisponible:
     def __getattr__(self, nombre: str) -> object:
         raise RuntimeError("adaptador no disponible: la aplicacion se construyo solo para documentacion")
 
+
+CABECERA_VALIDADOR = "Qtpillo-Validador"
 
 esquema_jwt = HTTPBearer(
     scheme_name="bearer_jwt",
@@ -109,36 +111,70 @@ def usuario_actual(
 
 
 def cliente_actual(
+    request: Request,
     credenciales: Annotated[HTTPAuthorizationCredentials | None, Depends(esquema_api_key)],
     servicio: Annotated[ServicioConContexto, Depends(servicio_de)],
 ) -> ClienteIntegracion:
-    """Cliente de integración autenticado; una clave rechazada también deja rastro (`api_key_invalida`)."""
+    """Cliente de integración autenticado; una clave rechazada también deja rastro (`api_key_invalida`).
+
+    La acción auditada la fija la ruta (`rutas/integracion.py` la deja en `request.state.accion_integracion`); el
+    cliente queda en `request.state.cliente_integracion` para auditar las entradas que FastAPI rechace después.
+    """
+    accion = getattr(request.state, "accion_integracion", ACCION_INTEGRIDAD)
     try:
         if credenciales is None:
             raise api_key_invalida()
         api_key = extraer_api_key(f"{credenciales.scheme} {credenciales.credentials}")
-        return autenticar_cliente(api_key, servicio=servicio)
+        cliente = autenticar_cliente(api_key, servicio=servicio)
     except ErrorDominio as exc:
-        servicio.auditar(RegistroAuditoria(accion=ACCION_INTEGRIDAD, actor_tipo="integracion", resultado=exc.code))
+        servicio.auditar(RegistroAuditoria(accion=accion, actor_tipo="integracion", resultado=exc.code))
         raise
+    request.state.cliente_integracion = cliente
+    return cliente
+
+
+def validador_opcional(
+    verificador: Annotated[VerificadorJwt, Depends(verificador_jwt_de)],
+    cabecera: Annotated[
+        str | None,
+        Header(
+            alias=CABECERA_VALIDADOR,
+            description=(
+                "Bearer <access_token de Supabase Auth> del validador humano de QTPillo que decide (DA-50); se verifica "
+                "con el JWKS del proyecto y nunca se persiste ni se registra."
+            ),
+        ),
+    ] = None,
+) -> Usuario | None:
+    """Validador humano de `Qtpillo-Validador`; ausente o inválido → `None` y el dominio responde `validador_invalido`."""
+    if not cabecera:
+        return None
+    try:
+        return verificador.verificar(extraer_bearer(cabecera))
+    except Exception:  # noqa: BLE001 — cualquier fallo del JWT es la misma respuesta del catálogo, auditada por el dominio
+        return None
 
 
 UsuarioActual = Annotated[Usuario, Depends(usuario_actual)]
 ClienteActual = Annotated[ClienteIntegracion, Depends(cliente_actual)]
+ValidadorOpcional = Annotated[Usuario | None, Depends(validador_opcional)]
 AdaptadoresApp = Annotated[Adaptadores, Depends(adaptadores_de)]
 ServicioPeticion = Annotated[ServicioConContexto, Depends(servicio_de)]
 
 __all__ = [
+    "CABECERA_VALIDADOR",
     "Adaptadores",
     "AdaptadoresApp",
     "ClienteActual",
     "ServicioPeticion",
     "UsuarioActual",
+    "ValidadorOpcional",
     "adaptadores_de",
     "cliente_actual",
     "esquema_api_key",
     "esquema_jwt",
     "servicio_de",
     "usuario_actual",
+    "validador_opcional",
     "verificador_jwt_de",
 ]

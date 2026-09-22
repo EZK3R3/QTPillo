@@ -1,4 +1,4 @@
-"""Las siete rutas de `/v1` (§3 del anexo) y el manejador global de errores `problema.v1`.
+"""Las once rutas de `/v1` y el manejador global de errores `problema.v1`.
 
 | ruta | identidad | caso de uso |
 |---|---|---|
@@ -8,7 +8,11 @@
 | `GET /v1/evidencias/{evidencia_id}/url` | JWT | `url_evidencia` |
 | `POST /v1/reportes/{reporte_id}/decisiones` | JWT validador | `registrar_decision` |
 | `GET /v1/verificar/{numero_expediente}` | pública | `verificar_expediente` |
+| `GET /v1/integracion/expedientes/{numero_expediente}` | api key | `consultar_expediente` |
+| `GET /v1/integracion/reportes` | api key | `listar_reportes` |
+| `POST /v1/integracion/expedientes/{numero_expediente}/decisiones` | api key + `Qtpillo-Validador` | `decidir_integracion` |
 | `GET /v1/integracion/expedientes/{numero_expediente}/integridad` | api key | `verificar_integridad_integracion` |
+| `GET /v1/integracion/estadisticas` | api key | `estadisticas` |
 """
 
 from __future__ import annotations

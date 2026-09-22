@@ -52,6 +52,10 @@ def main() -> int:
         for path in (ROOT / carpeta).rglob("*.py"):
             if frontera.search(path.read_text(encoding="utf-8")):
                 errors.append(f"{path.relative_to(ROOT)}: domain/contracts import transport, SQL, crypto or a service")
+    servicios = re.compile(r"^\s*(?:from|import)\s+(?:qtpillo_api|qtpillo_mcp|qtpillo_worker|qtpillo_simulador)\b", re.M)
+    for path in (ROOT / "packages/adaptadores/src").rglob("*.py"):
+        if servicios.search(path.read_text(encoding="utf-8")):
+            errors.append(f"{path.relative_to(ROOT)}: shared adapters import a service")
     for error in errors:
         print(error, file=sys.stderr)
     if errors:

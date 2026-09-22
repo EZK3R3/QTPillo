@@ -1,0 +1,20 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/listado_reportes.v1.json",
+  "description": "Ejemplo INVALIDO. Rechazado por: limite 0, placa en un elemento (clave ajena) y cursor que no cumple el patrón.",
+  "value": {
+    "items": [
+      {
+        "numero_expediente": "QTP-2026-000124",
+        "estado": "en_revision",
+        "ciudad": "Medellín",
+        "recibido_en": "2026-09-15T10:05Z",
+        "codigo_infraccion": "C.14",
+        "score": 55,
+        "decision_umbral": "revisar",
+        "placa": "ABC123"
+      }
+    ],
+    "limite": 0,
+    "siguiente_cursor": "pagina-2"
+  }
+}

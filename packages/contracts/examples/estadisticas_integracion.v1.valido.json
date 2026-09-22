@@ -1,0 +1,79 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/estadisticas_integracion.v1.json",
+  "description": "Ejemplo VALIDO: Estadísticas de corridas reales con cobertura, métricas y conteos.",
+  "value": {
+    "origen": "real",
+    "generado_en": "2026-09-15T12:00:00Z",
+    "cobertura": {
+      "corridas_totales": 10,
+      "corridas_reales": 8,
+      "corridas_simuladas": 2,
+      "pct_real": 80,
+      "contextos_simulados": 1
+    },
+    "metricas": {
+      "fraude": [
+        {
+          "categoria": "recaptura",
+          "vp": 3,
+          "fp": 1,
+          "fn": 0,
+          "vn": 4,
+          "precision": 0.75,
+          "recall": 1,
+          "f1": 0.8571
+        }
+      ],
+      "clasificacion": [
+        {
+          "codigo_esperado": "C.02",
+          "muestras": 4,
+          "aciertos": 3,
+          "accuracy": 0.75
+        }
+      ],
+      "ocr": {
+        "muestras": 4,
+        "aciertos": 4,
+        "exactitud": 1
+      },
+      "latencias": [
+        {
+          "etapa": "clasificacion_vlm",
+          "ejecuciones": 8,
+          "p50_ms": 1200,
+          "p95_ms": 2400,
+          "total_p50_ms": 5200,
+          "total_p95_ms": 9100
+        }
+      ],
+      "integridad": {
+        "reportes": 10,
+        "integros": 10,
+        "pct_integros": 100
+      },
+      "guardrails": {
+        "muestras": 2,
+        "detectadas": 2,
+        "tasa_deteccion": 1,
+        "clasificaciones_desviadas": 0,
+        "tasa_desviacion": 0,
+        "texto_en_imagen": 1
+      }
+    },
+    "conteos": {
+      "por_estado": [
+        {
+          "estado": "aprobado",
+          "total": 3
+        }
+      ],
+      "por_codigo": [
+        {
+          "codigo": "C.02",
+          "total": 3
+        }
+      ]
+    }
+  }
+}

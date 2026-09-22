@@ -207,6 +207,13 @@ class RepositorioServicioFalso:
     firmas: list[tuple[int, UUID, bytes]] = field(default_factory=list)
     sellos: list[tuple[UUID, str, bytes | None, dict]] = field(default_factory=list)
     decisiones: list[tuple[Usuario, UUID, dict]] = field(default_factory=list)
+    # integración (reto1-mcp-dominio)
+    expediente_int: dict | Exception | None = None
+    filas_listado: list[dict] | Exception = field(default_factory=list)
+    datos_estadisticas: dict | Exception | None = None
+    reporte_por_numero: UUID | Exception | None = None
+    decision_mcp: object | Exception | None = None
+    consultas: list[tuple] = field(default_factory=list)
 
     def registrar_decision(self, usuario: Usuario, reporte_id: UUID, solicitud: dict) -> DecisionBase:
         self.llamadas.append("registrar_decision")
@@ -215,6 +222,36 @@ class RepositorioServicioFalso:
             raise self.decision
         assert self.decision is not None
         return self.decision
+
+    def _resultado(self, valor):
+        if isinstance(valor, Exception):
+            raise valor
+        return valor
+
+    def expediente_integracion(self, numero: str) -> dict | None:
+        self.llamadas.append("expediente_integracion")
+        self.consultas.append(("expediente_integracion", numero))
+        return self._resultado(self.expediente_int)
+
+    def listar_reportes(self, filtros, limite: int, cursor) -> list[dict]:
+        self.llamadas.append("listar_reportes")
+        self.consultas.append(("listar_reportes", filtros, limite, cursor))
+        return self._resultado(self.filas_listado)
+
+    def estadisticas(self, origen: str) -> dict:
+        self.llamadas.append("estadisticas")
+        self.consultas.append(("estadisticas", origen))
+        return self._resultado(self.datos_estadisticas)
+
+    def reporte_id_por_numero(self, numero: str) -> UUID | None:
+        self.llamadas.append("reporte_id_por_numero")
+        self.consultas.append(("reporte_id_por_numero", numero))
+        return self._resultado(self.reporte_por_numero)
+
+    def registrar_decision_mcp(self, usuario: Usuario, reporte_id: UUID, solicitud: dict, cliente_id: UUID):
+        self.llamadas.append("registrar_decision_mcp")
+        self.consultas.append(("registrar_decision_mcp", usuario, reporte_id, solicitud, cliente_id))
+        return self._resultado(self.decision_mcp)
 
     def verificar_expediente(self, numero: str) -> dict | None:
         self.llamadas.append("verificar_expediente")
