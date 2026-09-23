@@ -232,19 +232,12 @@ def main() -> None:
 
     runtime = WorkerRuntime(config, {
         "readiness_estricta": True,
-        "comprobar_neuralmask": lambda: callable(coordinar_redaccion),
+        "comprobar_postgres": postgres.comprobar_disponibilidad,
         "comprobar_storage": storage.comprobar_disponibilidad,
         "comprobar_persistencia": repositorio.comprobar_disponibilidad,
+        "comprobar_neuralmask": lambda: callable(coordinar_redaccion),
         "comprobar_pixelguard": lambda: callable(ejecutar_pixelguard),
         "comprobar_dinov2": comprobar_dinov2,
-        "comprobar_dependencias": lambda: all((
-            postgres.comprobar_disponibilidad(),
-            storage.comprobar_disponibilidad(),
-            repositorio.comprobar_disponibilidad(),
-            callable(coordinar_redaccion),
-            callable(ejecutar_pixelguard),
-            comprobar_dinov2(),
-        )),
         "corrida": corrida,
     })
     signal.signal(signal.SIGTERM, lambda *_: runtime.solicitar_apagado())

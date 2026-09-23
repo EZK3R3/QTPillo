@@ -33,6 +33,7 @@ class WorkerRuntime:
         self._healthy = False
         self._active = 0
         self._lock = threading.Lock()
+        self._readiness_logueada: bool | None = None
 
     @property
     def estado(self) -> EstadoRuntime:
@@ -46,15 +47,34 @@ class WorkerRuntime:
         return self._healthy
 
     def comprobar_dependencias(self) -> bool:
-        try:
-            checker = self.deps.get("comprobar_dependencias")
-            ok = bool(checker()) if checker else True
-        except Exception as exc:  # noqa: BLE001
-            log.error("worker_dependency_unavailable: %s", _safe(str(exc)))
-            ok = False
+        sondas = sorted(
+            nombre for nombre in self.deps
+            if nombre.startswith("comprobar_") and nombre != "comprobar_dependencias"
+        )
+        if sondas:
+            fallidas = [nombre for nombre in sondas if not self._sonda_lista(nombre)]
+            ok = not fallidas
+            if ok and self._readiness_logueada is not True:
+                log.info("worker_listo")
+            elif not ok and self._readiness_logueada is not False:
+                log.warning("worker_no_listo: %s", fallidas)
+            self._readiness_logueada = ok
+        else:
+            try:
+                checker = self.deps.get("comprobar_dependencias")
+                ok = bool(checker()) if checker else True
+            except Exception as exc:  # noqa: BLE001
+                log.error("worker_dependency_unavailable: %s", _safe(str(exc)))
+                ok = False
         self._healthy = ok
         self._ready = ok
         return ok
+
+    def _sonda_lista(self, nombre: str) -> bool:
+        try:
+            return bool(self.deps[nombre]())
+        except Exception:  # noqa: BLE001
+            return False
 
     def solicitar_apagado(self) -> None:
         self._stop.set()
