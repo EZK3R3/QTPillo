@@ -12,7 +12,7 @@ import { clasificarSalud, type EstadoSalud, type ModoDemo, type OpcionOcultable 
 /** Solo las acciones de integración: `integracion.*` (espejo REST) y `mcp.*` (servidor MCP). */
 export const FILTRO_ACCIONES_INTEGRACION = 'accion.like.integracion.%,accion.like.mcp.%';
 
-/** Clave de `configuraciones` que guarda el modo demo (DA-53, lote 79). */
+/** Clave de `configuraciones` que guarda el modo demo (DA-53, lote 87). */
 export const CLAVE_MODO_DEMO = 'integracion_demo';
 
 export interface FiltroAuditoriaIntegracion {

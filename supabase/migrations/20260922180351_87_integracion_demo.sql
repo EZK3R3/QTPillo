@@ -1,5 +1,5 @@
 -- =============================================================================
--- QTPillo · lote 83 · modo demo de la consola de integración
+-- QTPillo · lote 87 · modo demo de la consola de integración
 -- Fuente: docs/arquitectura/decisiones.md (DA-17, DA-53) ·
 --         docs/arquitectura/modelo-datos.md §6.2 ·
 --         packages/contracts/schemas/integracion_demo.v1.json

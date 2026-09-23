@@ -1,6 +1,6 @@
 -- =============================================================================
 -- QTPillo · test 07 · Row Level Security por rol
--- Cubre E1.2 y E11 (sdd/reto1-bo-base-datos/spec) · valida lotes 13, 35, 36, 42, 73, 78 y 82
+-- Cubre E1.2 y E11 (sdd/reto1-bo-base-datos/spec) · valida lotes 13, 35, 36, 42, 73, 78 y 86
 -- Garantia (deny-by-default en todas las tablas): el ciudadano ve solo lo suyo y NUNCA el
 -- score ni su desglose, ni lee analisis, clasificaciones o decisiones; ni con cuenta ni en
 -- sesion anonima ve configuracion o perfiles, pero si limites_captura(); anon solo

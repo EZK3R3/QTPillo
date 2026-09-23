@@ -4364,6 +4364,39 @@ export type Database = {
           secuencia: number
         }[]
       }
+      registrar_decision_canal: {
+        Args: {
+          p_cliente_integracion_id: string
+          p_reporte_id: string
+          p_solicitud: Json
+          p_via: Database["public"]["Enums"]["via_decision"]
+        }
+        Returns: {
+          creado_en: string
+          decision_id: string
+          estado_reporte: Database["public"]["Enums"]["estado_reporte"]
+          evento_id: number
+          hash: string
+          repetida: boolean
+          secuencia: number
+        }[]
+      }
+      registrar_decision_mcp: {
+        Args: {
+          p_cliente_integracion_id: string
+          p_reporte_id: string
+          p_solicitud: Json
+        }
+        Returns: {
+          creado_en: string
+          decision_id: string
+          estado_reporte: Database["public"]["Enums"]["estado_reporte"]
+          evento_id: number
+          hash: string
+          repetida: boolean
+          secuencia: number
+        }[]
+      }
       registrar_evaluacion_corrida: {
         Args: { p_corrida: Json }
         Returns: string

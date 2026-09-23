@@ -1,4 +1,4 @@
-"""Contrato SQL de integracion_demo.v1: el CHECK del lote 83 y su comprobación exacta en pgTAP 63.
+"""Contrato SQL de integracion_demo.v1: el CHECK del lote 87 y su comprobación exacta en pgTAP 63.
 
 La migración 83 (dominio de claves, CHECK, fila inicial) y la prueba 63 (lectura, publicación,
 auditoría) se escriben a mano porque llevan más que el contrato. Este módulo vigila la parte
@@ -36,8 +36,8 @@ def lineas_check():
 
 
 def migracion():
-    encontradas = sorted(MIGRATIONS.glob("*_83_integracion_demo.sql"))
-    assert len(encontradas) == 1, f"lote 83: se esperaba una migración *_83_integracion_demo.sql, hay {len(encontradas)}"
+    encontradas = sorted(MIGRATIONS.glob("*_87_integracion_demo.sql"))
+    assert len(encontradas) == 1, f"lote 87: se esperaba una migración *_87_integracion_demo.sql, hay {len(encontradas)}"
     return encontradas[0]
 
 
@@ -68,7 +68,7 @@ def main():
         print("\n".join(lineas_check()))
         return
     check()
-    print("OK: integracion_demo.v1; CHECK del lote 83 y literal de la prueba 63 exactos")
+    print("OK: integracion_demo.v1; CHECK del lote 87 y literal de la prueba 63 exactos")
 
 
 if __name__ == "__main__":

@@ -61,7 +61,7 @@ ruta de `/v1/integracion/*`, y normaliza los desenlaces a un código del catálo
 
 ## Modo demo (DA-53)
 
-`configuraciones.integracion_demo` (`integracion_demo.v1`, lote 79) decide qué se ofrece:
+`configuraciones.integracion_demo` (`integracion_demo.v1`, lote 87) decide qué se ofrece:
 
 - `activo: false` o sin versión vigente → **no hay escenarios de un clic**.
 - `expediente_demo` → el único expediente sobre el que un escenario decide.

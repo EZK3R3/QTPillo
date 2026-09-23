@@ -127,6 +127,42 @@ Lo que solo acredita el arnés, porque el remoto aplica cada migración una vez 
 
 Los CLI de benchmark (`benchmark_recaptura_cli`, `benchmark_ia_generada_cli`) leían el bucket `dataset` con `descargar_origen`. Esa función solo admite rutas de evidencia (uuid/uuid/uuid), así que habría rechazado cada clave `ds-…/<categoria>/<archivo>`. Ahora usan `descargar_objeto`. Las pruebas están en `services/worker/tests/test_carga_corpus.py`, que ahora forma parte de `verify.py`.
 
+## Canal de decisiones por MCP y modo demo de integración — 2026-09-22
+
+Décimo `db push` registrado en este documento. `qtpillo-development` pasó de 89 a 91 versiones con los lotes 86 (`20260922132238_86_decisiones_mcp.sql`) y 87 (`20260922180351_87_integracion_demo.sql`), sin SQL Editor ni `execute_sql`.
+
+De esas 91 versiones, 87 son las de este árbol y cuatro no están en git: `20260922000300` (79), `…000400` (80), `…000500` (81) y `…000600` (85), del trabajo en curso del compañero en `development`. `supabase migration list --linked` las muestra con la columna local vacía; ninguna versión local queda sin aplicar. Esas cuatro versiones no se reparan ni se revierten: `migration repair --status reverted` borraría su registro del historial remoto.
+
+| paso | comando | resultado |
+|---|---|---|
+| Ensayo del push | `supabase db push --dry-run` | exactamente `20260922132238` y `20260922180351` |
+| Push | `supabase db push` | las dos migraciones sin error; dos `NOTICE` de `if exists` al recrear una política y una restricción |
+| Historial | `supabase migration list --linked` | 87 versiones locales, todas aplicadas; 91 remotas; 0 desalineadas y 4 solo remotas |
+| Objetos del lote 86 | consulta de solo lectura sobre `pg_proc` | `registrar_decision_api`, `registrar_decision_canal` y `registrar_decision_mcp` existen en el remoto |
+| Filas del lote 87 | consulta de solo lectura sobre `public.configuraciones` | una fila vigente de `integracion_demo` con `activo = false` |
+| pgTAP remoto | `bash scripts/pgtap_remoto.sh` | `REMOTO TOTAL ok=3265 not_ok=13 archivos con fallos=7` con los 62 archivos; `62_decisiones_canal_mcp.sql` 117/0 y `63_integracion_demo.sql` 30/0 (primera corrida de ambas fuera del arnés). Las 13 aserciones en rojo son de inventario y todas corresponden a los cuatro lotes del compañero (abajo) |
+| Advisors | Management API, seguridad y rendimiento | 0 ERROR; seguridad 87 (83 WARN, 4 INFO) y rendimiento 108 (10 WARN, 98 INFO) |
+| Tipos | `pnpm db:types` | `packages/contracts/generated/database.types.ts` añade `registrar_decision_canal` y `registrar_decision_mcp` a `Functions` (33 líneas); los cuatro lotes del compañero no alteran los tipos. El archivo compila con `tsc --noEmit --strict` |
+| Verificación estructural | `python -m uv run --frozen python scripts/verificar_base.py` | rc=0: 41 documentos, 87 migraciones, TOML, enlaces y fronteras de paquetes |
+
+**Delta del remoto frente a lo que esperan las pruebas.** Medido con consultas de solo lectura sobre los catálogos del sistema. Los cuatro lotes del compañero no añaden ni un objeto de esquema: lo que aportan son dos filas y tres definiciones distintas.
+
+| inventario | esperado por las pruebas | remoto | delta |
+|---|---|---|---|
+| tablas de `public` / `antifraude` | 50 / 9 | 50 / 9 | 0 |
+| funciones de `public` + `antifraude` | 178 | 178 | 0 |
+| vistas de `public` + `antifraude` | 10 | 10 | 0 |
+| políticas fuera del simulador | 192 | 192 | 0 (225 con las del simulador) |
+| filas de `public.modelos_ia` | 17 | 17 | 0 |
+| filas de `antifraude.senales_catalogo` | 18 | 18 | 0 |
+| filas de `public.configuraciones` | 22 | 23 | **+1**: `pipeline` v10 vigente; v9 pasa a retirada |
+| filas de `antifraude.perfiles_ejecucion` | 9 | 10 | **+1**: `perfil-2026-09-v10` vigente; v9 pasa a retirado |
+| versiones de migración | 87 | 91 | **+4**: 79, 80, 81 y 85 |
+
+Las tres definiciones que difieren, todas del compañero: el modelo de la etapa `ia_generada` del perfil vigente pasa de `deepseek-v4-flash-vision-exp` (`prompt_version` `ia-generada.v1`) a `innti-dev` (`ia-generada.v2`); el literal del CHECK `evaluaciones_corridas_payload_esquema` cambia de huella; y la validación de una transferencia de IA generada sin autorización responde `22023 transferencia_ia_invalida: aceptacion_pendiente` donde antes respondía `proveedor_no_autorizado`. El pipeline v10 conserva las 16 etapas de v9 y los pesos y umbrales vigentes (`pesos_senales` v2, `umbrales_senales` v4, `umbrales_score` v1).
+
+**Por qué las pruebas de inventario fallan contra el remoto.** Las 13 aserciones en rojo son de valor esperado, no de estructura: `12_seeds_normativos.sql` 6 (filas de `configuraciones`, versiones de `pipeline`, la vigente, número de perfiles, el perfil vigente y la lista de retirados), `13_metricas_vistas.sql` 1 (`perfil_clave` de `v_calibracion_vigente`), `14_antifraude_catalogo_perfiles.sql` 2 (clave e id que devuelve `perfil_vigente()`), `51_proyeccion_perfiles.sql` 1 (la proyección lista `{v10, v9}` donde se esperaba `{v9}`), `45_ia_generada_shadow_datos.sql` 1, `52_contrato_evaluaciones_corridas.sql` 1 y `55_neurocnt_vlm_identidad.sql` 1, por las tres definiciones anteriores. Ninguna caída es de `has_table`, `has_column`, `has_function`, `policies_are`, `trigger_is` ni `col_type_is`, ningún conteo queda por debajo del esperado, y `01_estructura.sql` (341), `07_rls_roles.sql` (113), `22_acl_funciones_supabase.sql` (410), `08_decisiones.sql` (79), `34_decisiones_canal_api.sql`, `36_decisiones_solo_api.sql`, `62` y `63` están en verde: no hay regresión atribuible a los lotes 86 y 87. La actualización de los valores esperados es mecánica en cuanto el compañero publique sus cuatro archivos; hasta entonces el arnés, que aplica solo lo que hay en git, es el entorno donde esas siete pruebas están en verde.
+
 ## Límites y puesta en marcha
 
 - NeuroCNT: el adaptador VLM visual tiene pruebas deterministas sin red, preflight atómico, doble validación, reintentos cerrados y telemetría segura; falta probar consumidores simultáneos y recuperación de lease vencido con procesos reales. La orquestación y persistencia por fases corresponden a la posición 7.
