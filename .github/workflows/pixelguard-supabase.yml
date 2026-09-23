@@ -48,12 +48,13 @@ jobs:
           version: 2.84.2
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      # Reintentos ante límites de descarga de ghcr.io y solo los servicios que usa pgTAP.
       - name: Start local Supabase
-        run: pnpm db:start
+        run: bash scripts/supabase_ci.sh start
       - name: Reset local database
         run: pnpm db:reset
       - name: Run pgTAP contract tests
-        run: pnpm db:test
+        run: bash scripts/supabase_ci.sh test
       - name: Stop local Supabase
         if: always()
         run: supabase stop --no-backup
