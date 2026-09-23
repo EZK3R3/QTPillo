@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect as expectBase, test, type Page } from '@playwright/test';
 
+import { VERIFICACION_INTEGRA } from '../src/app/funcionalidades/verificacion/verificacion.fixtures';
 import { CIUDAD_SINTETICA, MAPA_CALOR_SINTETICO, claveSesion, interceptarMapa, sesionSintetica as sesionMapa } from './fixtures/mapa-calor';
 import { interceptarMetricas, sesionSintetica as sesionMetricas } from './fixtures/metricas';
 import { BACKOFFICE_URL, PORTAL_URL, SUPERFICIE } from './fixtures/superficie';
@@ -19,6 +20,9 @@ import { BACKOFFICE_URL, PORTAL_URL, SUPERFICIE } from './fixtures/superficie';
  * - `/` sin sesión: el panel de acceso no hace ningún `POST /auth/v1/*` hasta enviar el correo, y al enviarlo solo `/otp` (S1, S2);
  * - `/backoffice/metricas` y `/backoffice/mapa` con sesión inyectada y PostgREST interceptado: las gráficas
  *   (ECharts SVG) y el GeoJSON como objeto se dibujan bajo la CSP sin `unsafe-eval` (E1.5, E3.1, DA-15);
+ * - `/backoffice/verificar/**` con la misma sesión y `rpc/verificar_expediente` interceptado: «Verificar» de la cabecera,
+ *   del pie y de la subnavegación no sale del backoffice, la búsqueda termina en `/backoffice/verificar/<número>` con la
+ *   interfaz del personal, al imprimir solo sale el documento y `/verificar` pública sigue igual;
  * - `/infracciones` sin red: el catálogo sale del `dataGroup` `catalogos-publicos` del service worker (E9.3, DA-32);
  * - PWA instalable (S1, S8): `/manifest.webmanifest` 200 `application/manifest+json` idéntico a `src/` con los campos
  *   de instalabilidad, `link[rel=manifest]`, íconos, capturas y atajos 200 `image/png`, `ngsw.json` 200 y, en móvil,
@@ -277,6 +281,120 @@ test.describe('backoffice con sesión inyectada y PostgREST interceptado (sin in
     expect(errores.filter((t) => CSP.test(t)), 'violaciones CSP en consola').toEqual([]);
     expect(errores).toEqual([]);
     await axeClaroYOscuro(page);
+  });
+
+  test('/backoffice: solo la interfaz del personal (sin Reportar ni aviso de instalación) y «Ir al portal ciudadano» vuelve a / (DA-54)', async ({ page }) => {
+    test.setTimeout(90_000);
+    const errores = capturarErrores(page);
+    await page.addInitScript(([k, v]) => localStorage.setItem(k, v), [claveSesion(URL_SUPABASE), JSON.stringify(sesionMetricas('validador'))] as const);
+    const registro = await interceptarMetricas(page, 'validador');
+
+    await page.goto('/backoffice');
+    await expect(page.getByTestId('navegacion-backoffice')).toBeVisible();
+    await expect(page.getByTestId('etiqueta-entorno')).toHaveText('Backoffice · validación');
+    await expect(page.getByTestId('marca')).toHaveAttribute('href', '/backoffice');
+    for (const ciudadano of ['nav-inicio', 'nav-reportar', 'nav-mis-reportes', 'nav-infracciones', 'aviso-instalacion', 'btn-ir-backoffice']) {
+      await expect(page.getByTestId(ciudadano), ciudadano).toHaveCount(0);
+    }
+    await expect(page.getByTestId('pie-sin-datos')).toContainText('Entorno del personal');
+    expect(registro.escriturasNoPermitidas).toEqual([]);
+    expect(errores.filter((t) => CSP.test(t)), 'violaciones CSP en consola').toEqual([]);
+    await axeClaroYOscuro(page);
+    await page.emulateMedia({ colorScheme: 'light' });
+
+    const volver = page.getByTestId('lnk-ir-portal');
+    if (SUPERFICIE === 'backoffice') {
+      // Superficie backoffice: el portal vive en otro origen (PUBLIC_PORTAL_URL); sin él no hay enlace.
+      if (PORTAL_URL) await expect(volver).toHaveAttribute('href', PORTAL_URL);
+      else await expect(volver).toHaveCount(0);
+      return;
+    }
+    await expect(volver).toBeVisible();
+    await expect(volver).toHaveAttribute('href', '/');
+    await expect(page.getByTestId('pie-ir-portal')).toHaveAttribute('href', '/');
+    await volver.click();
+    await page.waitForURL((url) => url.pathname === '/');
+    await expect(page.getByTestId('nav-reportar')).toBeVisible();
+    await expect(page.getByTestId('etiqueta-entorno')).toHaveCount(0);
+    await expect(page.getByTestId('lnk-ir-portal')).toHaveCount(0);
+    await expect(page.getByTestId('btn-ir-backoffice')).toBeVisible();
+  });
+
+  test('/backoffice/verificar: «Verificar» no sale del backoffice; buscar termina en /backoffice/verificar/<número> y /verificar pública sigue igual', async ({ page }) => {
+    test.setTimeout(120_000);
+    const errores = capturarErrores(page);
+    const numero = VERIFICACION_INTEGRA.numero_expediente;
+    await page.addInitScript(([k, v]) => localStorage.setItem(k, v), [claveSesion(URL_SUPABASE), JSON.stringify(sesionMetricas('validador'))] as const);
+    const registro = await interceptarMetricas(page, 'validador');
+    // Registrada después, esta ruta atiende antes que la general de PostgREST.
+    const consultas: unknown[] = [];
+    await page.route('**/rest/v1/rpc/verificar_expediente', async (route) => {
+      consultas.push(route.request().postDataJSON());
+      await route.fulfill({ status: 200, contentType: 'application/json; charset=utf-8', body: JSON.stringify(VERIFICACION_INTEGRA) });
+    });
+
+    await page.goto('/backoffice');
+    await expect(page.getByTestId('navegacion-backoffice')).toBeVisible();
+    await expect(page.getByTestId('nav-cabecera-verificar')).toHaveAttribute('href', '/backoffice/verificar');
+    await expect(page.getByTestId('nav-verificar')).toHaveAttribute('href', '/backoffice/verificar');
+    await expect(page.getByTestId('pie-verificar')).toHaveAttribute('href', '/backoffice/verificar');
+
+    await page.getByTestId('nav-cabecera-verificar').click();
+    await page.waitForURL((url) => url.pathname === '/backoffice/verificar');
+    await expect(page.getByTestId('pantalla-backoffice-verificar').getByTestId('pantalla-verificar')).toBeVisible();
+    await expect(page.getByTestId('etiqueta-entorno')).toHaveText('Backoffice · validación');
+    await expect(page.getByTestId('nav-reportar')).toHaveCount(0);
+    await expect(page.getByTestId('nav-verificar')).toHaveAttribute('aria-current', 'page');
+
+    await page.getByTestId('input-expediente').fill(numero.toLowerCase());
+    await page.getByTestId('btn-verificar').click();
+    await page.waitForURL((url) => url.pathname === `/backoffice/verificar/${numero}`);
+    await expect(page.getByTestId('resultado-integridad')).toHaveAttribute('data-integra', 'true');
+    await expect(page.getByTestId('etiqueta-entorno')).toHaveText('Backoffice · validación');
+    await expect(page.getByTestId('marca')).toHaveAttribute('href', '/backoffice');
+    await expect(page.getByTestId('navegacion-backoffice')).toBeVisible();
+    await expect(page.getByTestId('nav-reportar')).toHaveCount(0);
+    await expect(page.getByTestId('lnk-verificar-otro')).toHaveAttribute('href', '/backoffice/verificar');
+    await expect(page.getByTestId('lnk-ir-qtpillo')).toHaveAttribute('href', '/backoffice');
+    // El QR sigue siendo el enlace público: lo usa cualquier persona.
+    const qr = (await page.getByTestId('qr-codigo').getAttribute('data-valor')) ?? '';
+    expect(qr.endsWith(`/verificar/${numero}`)).toBe(true);
+    expect(qr).not.toContain('/backoffice');
+    expect(consultas).toEqual([{ p_numero_expediente: numero }]);
+    // La consola se evalúa antes de axe, que dispara a propósito la CSP (connect-src); después se vacía.
+    expect(errores.filter((t) => CSP.test(t)), 'violaciones CSP en consola').toEqual([]);
+    await axeClaroYOscuro(page);
+    await page.emulateMedia({ colorScheme: 'light' });
+    errores.length = 0;
+
+    // Al imprimir solo sale el documento: ni la cabecera, ni el pie, ni la navegación del personal.
+    await page.emulateMedia({ media: 'print' });
+    await expect(page.locator('header.cabecera')).toBeHidden();
+    await expect(page.locator('footer.pie')).toBeHidden();
+    await expect(page.getByTestId('navegacion-backoffice')).toBeHidden();
+    await expect(page.getByTestId('resultado-integridad')).toBeVisible();
+    await page.emulateMedia({ media: 'screen' });
+    await expect(page.locator('header.cabecera')).toBeVisible();
+
+    await page.getByTestId('lnk-verificar-otro').click();
+    await page.waitForURL((url) => url.pathname === '/backoffice/verificar');
+    await expect(page.getByTestId('pantalla-verificar')).toBeVisible();
+
+    // La verificación pública no cambia: /verificar busca en /verificar/<número> y el documento va sin el marco de la app.
+    await page.goto('/verificar');
+    await expect(page.getByTestId('pantalla-verificar')).toBeVisible();
+    await expect(page.getByTestId('pantalla-backoffice-verificar')).toHaveCount(0);
+    if (SUPERFICIE === 'todo') await expect(page.getByTestId('nav-reportar')).toBeVisible();
+    await page.getByTestId('input-expediente').fill(numero);
+    await page.getByTestId('btn-verificar').click();
+    await page.waitForURL((url) => url.pathname === `/verificar/${numero}`);
+    await expect(page.getByTestId('resultado-integridad')).toHaveAttribute('data-integra', 'true');
+    await expect(page.getByTestId('marca')).toHaveCount(0);
+    await expect(page.getByTestId('lnk-verificar-otro')).toHaveAttribute('href', '/verificar');
+    await expect(page.getByTestId('lnk-ir-qtpillo')).toHaveAttribute('href', '/');
+
+    expect(registro.escriturasNoPermitidas).toEqual([]);
+    expect(errores.filter((t) => CSP.test(t)), 'violaciones CSP en consola').toEqual([]);
   });
 
   test('/backoffice/mapa: GeoJSON como objeto y mapa SVG bajo la CSP, k_minimo de la base, sin teselas ni hosts externos (E3.1, E3.2, DA-15)', async ({ page }) => {

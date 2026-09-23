@@ -3,12 +3,23 @@ import { Router, provideRouter } from '@angular/router';
 import { vi } from 'vitest';
 
 import { BuscarComponent } from './buscar.component';
+import { CONTEXTO_VERIFICACION, type ContextoVerificacion } from './contexto-verificacion';
 import { QrService } from './qr.service';
 
-async function montar(qrSoportado = false) {
+const CONTEXTO_BACKOFFICE: ContextoVerificacion = {
+  base: '/backoffice/verificar',
+  salida: { ruta: '/backoffice', etiqueta: 'Ir a la bandeja' },
+  incrustado: true,
+};
+
+async function montar(qrSoportado = false, contexto?: ContextoVerificacion, leerExpediente = vi.fn()) {
   TestBed.configureTestingModule({
     imports: [BuscarComponent],
-    providers: [provideRouter([]), { provide: QrService, useValue: { soportado: async () => qrSoportado, leerExpediente: vi.fn() } }],
+    providers: [
+      provideRouter([]),
+      { provide: QrService, useValue: { soportado: async () => qrSoportado, leerExpediente } },
+      ...(contexto ? [{ provide: CONTEXTO_VERIFICACION, useValue: contexto }] : []),
+    ],
   });
   const navegar = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
   const fixture = TestBed.createComponent(BuscarComponent);
@@ -29,7 +40,7 @@ async function montar(qrSoportado = false) {
     fixture.detectChanges();
     await fixture.whenStable();
   };
-  return { raiz, porTestid, enviar, navegar };
+  return { fixture, raiz, porTestid, enviar, navegar };
 }
 
 describe('BuscarComponent (/verificar)', () => {
@@ -64,5 +75,26 @@ describe('BuscarComponent (/verificar)', () => {
     const con = await montar(true);
     expect(con.porTestid('btn-leer-qr')).not.toBeNull();
     expect(con.raiz.querySelector('input[type="file"]')).toBeNull();
+  });
+});
+
+describe('BuscarComponent dentro del backoffice (CONTEXTO_VERIFICACION)', () => {
+  it('buscar lleva a /backoffice/verificar/<número>: no sale del backoffice', async () => {
+    const { enviar, navegar } = await montar(false, CONTEXTO_BACKOFFICE);
+    await enviar('https://qtpillo.quipux.com/verificar/qtp-2026-000342');
+    expect(navegar).toHaveBeenLastCalledWith(['/backoffice/verificar', 'QTP-2026-000342']);
+  });
+
+  it('el número leído del QR (enlace público) también se abre en el backoffice', async () => {
+    const leer = vi.fn(async () => 'QTP-2026-000344');
+    const { fixture, porTestid, navegar } = await montar(true, CONTEXTO_BACKOFFICE, leer);
+    porTestid('btn-leer-qr')?.click();
+    for (let i = 0; i < 5 && !navegar.mock.calls.length; i++) {
+      fixture.detectChanges();
+      await fixture.whenStable();
+      await new Promise((resolver) => setTimeout(resolver, 0));
+    }
+    expect(leer).toHaveBeenCalledTimes(1);
+    expect(navegar).toHaveBeenLastCalledWith(['/backoffice/verificar', 'QTP-2026-000344']);
   });
 });

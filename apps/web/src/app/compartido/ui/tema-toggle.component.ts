@@ -1,21 +1,30 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideMonitor, lucideMoon, lucideSun } from '@ng-icons/lucide';
+import { lucideMoon, lucideSun } from '@ng-icons/lucide';
 
-import { TemaService, type PreferenciaTema } from '../tema/tema.service';
+import { TemaService } from '../tema/tema.service';
 
-const ETIQUETAS: Record<PreferenciaTema, string> = { sistema: 'sistema', claro: 'claro', oscuro: 'oscuro' };
-const ICONOS: Record<PreferenciaTema, string> = { sistema: 'lucideMonitor', claro: 'lucideSun', oscuro: 'lucideMoon' };
-const SIGUIENTE: Record<PreferenciaTema, PreferenciaTema> = { sistema: 'claro', claro: 'oscuro', oscuro: 'sistema' };
-
-/** Conmutador de tema (§12): sistema → claro → oscuro, 44 px, persistido en localStorage. */
+/**
+ * Conmutador de tema (§12), 44 px: cada clic invierte lo que se ve (claro ↔ oscuro) y lo persiste en localStorage.
+ * El ícono es el del tema efectivo (sol o luna) y la etiqueta dice la acción. `data-testid="tema-toggle"`,
+ * `data-tema` = tema efectivo.
+ */
 @Component({
   selector: 'qx-tema-toggle',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [NgIcon],
-  viewProviders: [provideIcons({ lucideMonitor, lucideSun, lucideMoon })],
+  viewProviders: [provideIcons({ lucideSun, lucideMoon })],
   template: `
-    <button type="button" class="toggle" [attr.aria-label]="etiqueta()" [title]="etiqueta()" data-testid="tema-toggle" (click)="tema.alternar()">
+    <button
+      type="button"
+      class="toggle"
+      [attr.aria-label]="etiqueta()"
+      [title]="etiqueta()"
+      data-testid="tema-toggle"
+      [attr.data-tema]="tema.efectivo()"
+      [attr.data-icono]="icono()"
+      (click)="tema.alternar()"
+    >
       <ng-icon [name]="icono()" size="24" strokeWidth="1.5" aria-hidden="true" />
     </button>
   `,
@@ -33,9 +42,6 @@ const SIGUIENTE: Record<PreferenciaTema, PreferenciaTema> = { sistema: 'claro', 
 export class TemaToggleComponent {
   protected readonly tema = inject(TemaService);
 
-  protected readonly icono = computed(() => ICONOS[this.tema.preferencia()]);
-  protected readonly etiqueta = computed(() => {
-    const actual = this.tema.preferencia();
-    return `Tema: ${ETIQUETAS[actual]}. Cambiar a ${ETIQUETAS[SIGUIENTE[actual]]}`;
-  });
+  protected readonly icono = computed(() => (this.tema.efectivo() === 'oscuro' ? 'lucideMoon' : 'lucideSun'));
+  protected readonly etiqueta = computed(() => `Cambiar a tema ${this.tema.efectivo() === 'oscuro' ? 'claro' : 'oscuro'}`);
 }

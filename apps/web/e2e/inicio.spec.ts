@@ -46,13 +46,19 @@ test.describe('humo: la app arranca y es accesible', () => {
     expect(await violacionesSerias(page)).toEqual([]);
   });
 
-  test('el conmutador de tema aplica data-theme y persiste', async ({ page }) => {
+  test('el conmutador de tema invierte lo que se ve en cada clic y persiste (sistema en claro)', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'light' });
     await page.goto('/');
     const conmutador = page.getByTestId('tema-toggle');
+    await expect(conmutador).toHaveAttribute('data-tema', 'claro');
+    await expect(conmutador).toHaveAttribute('aria-label', 'Cambiar a tema oscuro');
     await conmutador.click();
-    await expect(page.locator('html')).toHaveAttribute('data-theme', /light|dark/);
-    const preferencia = await page.evaluate(() => localStorage.getItem('qtpillo.tema'));
-    expect(preferencia).not.toBeNull();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect(conmutador).toHaveAttribute('data-icono', 'lucideMoon');
+    expect(await page.evaluate(() => localStorage.getItem('qtpillo.tema'))).toBe('oscuro');
+    await conmutador.click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await expect(conmutador).toHaveAttribute('data-icono', 'lucideSun');
   });
 
   test('/verificar funciona sin sesión y sin violaciones serias', async ({ page }) => {

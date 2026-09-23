@@ -10,6 +10,9 @@ nunca `asegurarSesion()`. Rutas en `verificacion.routes.ts`, cargadas con `loadC
 | `/verificar` | `buscar.component.ts` (`qx-buscar-expediente`) | Qué se comprueba y qué no; formulario con el número (o el enlace pegado) y lector QR opcional. Navega a `/verificar/<número>`. |
 | `/verificar/:expediente` | `expediente-publico.component.ts` (`qx-expediente-publico`) | Documento de `diseno-marca.md` §8.3, con `data: { layout: 'documento' }`: el layout raíz no pinta cabecera, navegación ni pie. |
 
+Las mismas pantallas sirven dentro del backoffice en `/backoffice/verificar/**` ([README](../backoffice/README.md)):
+la ruta del backoffice provee `CONTEXTO_VERIFICACION` y aquí nada cambia salvo la navegación.
+
 ## Piezas
 
 - `verificacion.logica.ts` (puro):
@@ -52,6 +55,12 @@ nunca `asegurarSesion()`. Rutas en `verificacion.routes.ts`, cargadas con `loadC
   al minuto y hash truncado. Si la cadena está rota, los puntos quedan neutros: la salida pública no
   trae `primera_ruptura`.
 - `etiqueta-enum.component.ts`: etiqueta humana o valor crudo en `<code>` mono.
+- `contexto-verificacion.ts`: `CONTEXTO_VERIFICACION` (`InjectionToken` con fábrica en `root`) =
+  `{ base, salida: { ruta, etiqueta }, incrustado }`. El predeterminado es el público (`/verificar`, «Ir a
+  QTPillo», página completa). `BuscarComponent` navega a `<base>/<número>` (formulario y lector QR),
+  «Verificar otro» vuelve a `<base>` y la franja inferior usa `salida`; con `incrustado` la hoja pierde su alto de
+  página y lleva borde. El QR y «Copiar enlace» (`urlVerificacion`) no dependen del contexto: siempre el enlace
+  público.
 - `verificacion.fixtures.ts`: fixtures sintéticos íntegro, roto y purgado. Los usan Vitest y
   Playwright; la app no los importa.
 
@@ -100,7 +109,8 @@ Mientras consulta se muestra un esqueleto con la forma del documento y `aria-bus
   - `verificacion.logica.spec.ts`: normalización, validador (íntegro, roto, purgado, sin eventos,
     extras, faltantes), mapas exhaustivos contra `Constants` de los tipos generados, formatos y frase.
   - `verificacion.service.spec.ts`, `qr.service.spec.ts`.
-  - `expediente-publico.component.spec.ts`, `buscar.component.spec.ts`.
+  - `expediente-publico.component.spec.ts`, `buscar.component.spec.ts`, cada uno también con el contexto del
+    backoffice (búsqueda, lector QR, «Verificar otro» y salida en `/backoffice/…`; QR público).
   - El modo documento se prueba en `app.component.spec.ts`.
 - Playwright (`e2e/verificacion.spec.ts`, escritorio y móvil):
   - `/verificar` con axe en claro y oscuro, formato inválido y navegación.

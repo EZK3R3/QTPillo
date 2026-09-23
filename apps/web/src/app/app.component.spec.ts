@@ -4,7 +4,7 @@ import { Router, provideRouter } from '@angular/router';
 import { SwUpdate, type VersionEvent } from '@angular/service-worker';
 import { Subject } from 'rxjs';
 
-import { AppComponent, layoutDeHoja } from './app.component';
+import { AppComponent, esRutaBackoffice, layoutDeHoja, rutaVerificacion } from './app.component';
 import { SesionService } from './compartido/clientes/sesion.service';
 import { SupabaseService } from './compartido/clientes/supabase.service';
 import { ActualizacionPwaService, MODO_DESARROLLO_PWA } from './compartido/pwa/actualizacion-pwa.service';
@@ -15,8 +15,19 @@ import { SUPERFICIE, URL_PORTAL } from './compartido/superficie/superficie-activ
 class PantallaPruebaComponent {}
 
 const RUTAS = [
+  { path: '', pathMatch: 'full' as const, component: PantallaPruebaComponent },
   { path: 'app', component: PantallaPruebaComponent },
   { path: 'reportar', component: PantallaPruebaComponent },
+  { path: 'entrar', component: PantallaPruebaComponent },
+  { path: 'verificar', component: PantallaPruebaComponent },
+  {
+    path: 'backoffice',
+    children: [
+      { path: '', component: PantallaPruebaComponent },
+      { path: 'integracion', component: PantallaPruebaComponent },
+      { path: 'verificar', component: PantallaPruebaComponent },
+    ],
+  },
   {
     path: 'documento',
     children: [{ path: ':id', component: PantallaPruebaComponent, data: { layout: 'documento' } }],
@@ -223,16 +234,18 @@ describe('AppComponent (superficie backoffice, DA-54)', () => {
     const fixture = TestBed.createComponent(AppComponent);
     await fixture.whenStable();
     fixture.detectChanges();
+    for (const bloque of await fixture.getDeferBlocks()) await bloque.render(DeferBlockState.Complete);
+    fixture.detectChanges();
     return fixture.nativeElement as HTMLElement;
   }
 
-  it('cabecera del personal: etiqueta de entorno, marca a la bandeja, Bandeja, Integración y Verificar, portal ciudadano en cabecera y pie', async () => {
+  it('cabecera del personal: etiqueta de entorno, marca a la bandeja, Bandeja y Verificar, portal ciudadano en cabecera y pie', async () => {
     const el = await montar('https://portal.qtpillo.test');
     expect(el.querySelector('[data-testid="etiqueta-entorno"]')?.textContent).toBe('Backoffice · validación');
     expect(el.querySelector('[data-testid="marca"]')?.getAttribute('href')).toBe('/backoffice');
     expect(el.querySelector('[data-testid="marca"]')?.getAttribute('aria-label')).toContain('backoffice');
     const navegacion = [...el.querySelectorAll('.nav-escritorio a')].map((a) => a.textContent?.trim());
-    expect(navegacion).toEqual(['Bandeja', 'Integración', 'Verificar']);
+    expect(navegacion).toEqual(['Bandeja', 'Verificar']);
     expect(el.querySelector('[data-testid="nav-reportar"]')).toBeNull();
     expect(el.querySelector('[data-testid="lnk-ir-portal"]')?.getAttribute('href')).toBe('https://portal.qtpillo.test');
     expect(el.querySelector('[data-testid="pie-ir-portal"]')?.getAttribute('href')).toBe('https://portal.qtpillo.test');
@@ -261,5 +274,174 @@ describe('AppComponent (superficie backoffice, DA-54)', () => {
     fixture.detectChanges();
     expect(instalacion.aviso()).not.toBe('ninguno');
     expect((fixture.nativeElement as HTMLElement).querySelector('[data-testid="avisos-pwa"]')).toBeNull();
+  });
+});
+
+describe('rutaVerificacion', () => {
+  it('solo dentro del backoffice y con rol de validación es /backoffice/verificar; si no, la pública', () => {
+    expect(rutaVerificacion(true, true)).toBe('/backoffice/verificar');
+    expect(rutaVerificacion(true, false)).toBe('/verificar');
+    expect(rutaVerificacion(false, true)).toBe('/verificar');
+    expect(rutaVerificacion(false, false)).toBe('/verificar');
+  });
+});
+
+describe('esRutaBackoffice', () => {
+  it('reconoce /backoffice, sus hijas y /entrar, con o sin query o fragmento; nada más', () => {
+    for (const url of ['/backoffice', '/backoffice/', '/backoffice/integracion', '/backoffice/abc?x=1', '/entrar', '/entrar?volver=%2Fbackoffice', '/backoffice#f']) {
+      expect(esRutaBackoffice(url), url).toBe(true);
+    }
+    for (const url of ['/', '/reportar', '/verificar', '/verificar/QTP-1', '/backofficex', '/entrarx', '/mis-reportes?b=/backoffice', '']) {
+      expect(esRutaBackoffice(url), url).toBe(false);
+    }
+  });
+});
+
+describe('AppComponent (superficie todo: la maquetación la decide la ruta, DA-54)', () => {
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [AppComponent],
+      providers: [
+        provideRouter(RUTAS),
+        { provide: SupabaseService, useValue: { configurado: false, cliente: {} } },
+        { provide: SwUpdate, useValue: SW_DOBLE },
+        { provide: MODO_DESARROLLO_PWA, useValue: false },
+        { provide: SUPERFICIE, useValue: 'todo' },
+        { provide: URL_PORTAL, useValue: '' },
+      ],
+    }).compileComponents();
+  });
+
+  async function pintar(fixture: ComponentFixture<AppComponent>) {
+    fixture.detectChanges();
+    await fixture.whenStable();
+    for (const bloque of await fixture.getDeferBlocks()) await bloque.render(DeferBlockState.Complete);
+    fixture.detectChanges();
+    await fixture.whenStable();
+  }
+
+  async function montarEn(url: string) {
+    const fixture = TestBed.createComponent(AppComponent);
+    await TestBed.inject(Router).navigateByUrl(url);
+    await pintar(fixture);
+    return { fixture, el: fixture.nativeElement as HTMLElement };
+  }
+
+  const textos = (el: HTMLElement, selector: string) => [...el.querySelectorAll(selector)].map((a) => a.textContent?.trim());
+
+  async function comoValidador() {
+    const sesion = TestBed.inject(SesionService);
+    await sesion.listo();
+    sesion.usuario.set({ id: 'u-val', is_anonymous: false } as never);
+    sesion.rol.set('validador');
+  }
+
+  function capturarInstalacion() {
+    const instalacion = TestBed.inject(InstalacionPwaService);
+    const e = new Event('instalacion-sintetica', { cancelable: true }) as BeforeInstallPromptEvent;
+    Object.assign(e, { prompt: () => Promise.resolve(), userChoice: Promise.resolve({ outcome: 'dismissed' }) });
+    instalacion.capturarEvento(e);
+    instalacion.marcarInteraccion();
+  }
+
+  function esperarCiudadana(el: HTMLElement) {
+    expect(textos(el, '.nav-escritorio a')).toEqual(['Inicio', 'Reportar', 'Mis reportes', 'Infracciones']);
+    expect(textos(el, '.nav-movil a')).toEqual(['Inicio', 'Reportar', 'Mis reportes', 'Infracciones']);
+    expect(el.querySelector('[data-testid="nav-reportar"]')).not.toBeNull();
+    expect(el.querySelector('[data-testid="etiqueta-entorno"]')).toBeNull();
+    expect(el.querySelector('[data-testid="marca"]')?.getAttribute('href')).toBe('/');
+    expect(el.querySelector('[data-testid="pie-sin-datos"]')?.textContent).toContain('Sin datos personales');
+    expect(el.querySelector('[data-testid="lnk-ir-portal"]')).toBeNull();
+    expect(el.querySelector('[data-testid="pie-ir-portal"]')).toBeNull();
+    expect(el.querySelector('[data-testid="pie-verificar"]')?.getAttribute('href')).toBe('/verificar');
+  }
+
+  function esperarBackoffice(el: HTMLElement) {
+    expect(textos(el, '.nav-escritorio a')).toEqual(['Bandeja', 'Verificar']);
+    expect(textos(el, '.nav-movil a')).toEqual(['Bandeja', 'Verificar']);
+    // Sin choque con `nav-bandeja` de la subnavegación del backoffice.
+    expect(el.querySelector('.nav-escritorio [data-testid="nav-cabecera-bandeja"]')?.getAttribute('href')).toBe('/backoffice');
+    expect(el.querySelector('[data-testid="nav-bandeja"]')).toBeNull();
+    for (const ciudadano of ['nav-inicio', 'nav-reportar', 'nav-mis-reportes', 'nav-infracciones']) {
+      expect(el.querySelector('[data-testid="' + ciudadano + '"]'), ciudadano).toBeNull();
+    }
+    expect(el.querySelector('[data-testid="etiqueta-entorno"]')?.textContent).toBe('Backoffice · validación');
+    expect(el.querySelector('[data-testid="marca"]')?.getAttribute('href')).toBe('/backoffice');
+    expect(el.querySelector('[data-testid="marca"]')?.getAttribute('aria-label')).toContain('backoffice');
+    expect(el.querySelector('[data-testid="pie-sin-datos"]')?.textContent).toContain('Entorno del personal');
+    expect(el.querySelector('header.cabecera [data-testid="lnk-ir-portal"]')?.getAttribute('href')).toBe('/');
+    expect(el.querySelector('[data-testid="lnk-ir-portal"]')?.textContent).toContain('Ir al portal ciudadano');
+    expect(el.querySelector('footer.pie [data-testid="pie-ir-portal"]')?.getAttribute('href')).toBe('/');
+    expect(el.querySelector('[data-testid="btn-ir-backoffice"]')).toBeNull();
+    // «Verificar» no saca del backoffice: cabecera (escritorio y móvil) y pie van a /backoffice/verificar.
+    expect(el.querySelector('.nav-escritorio [data-testid="nav-cabecera-verificar"]')?.getAttribute('href')).toBe('/backoffice/verificar');
+    expect([...el.querySelectorAll('.nav-movil a')].map((a) => a.getAttribute('href'))).toEqual(['/backoffice', '/backoffice/verificar']);
+    expect(el.querySelector('footer.pie [data-testid="pie-verificar"]')?.getAttribute('href')).toBe('/backoffice/verificar');
+    expect(el.querySelector('[data-testid="nav-verificar"]')).toBeNull();
+  }
+
+  for (const url of ['/', '/reportar', '/verificar']) {
+    it(url + ': maquetación ciudadana (Inicio, Reportar, Mis reportes, Infracciones), sin etiqueta del personal ni botón de vuelta', async () => {
+      const { el } = await montarEn(url);
+      esperarCiudadana(el);
+    });
+  }
+
+  for (const url of ['/backoffice', '/backoffice/integracion', '/backoffice/verificar', '/entrar?volver=%2Fbackoffice']) {
+    it(url + ': solo la interfaz del backoffice, con «Ir al portal ciudadano» en cabecera y pie', async () => {
+      await comoValidador();
+      const { el } = await montarEn(url);
+      esperarBackoffice(el);
+    });
+  }
+
+  it('/entrar sin rol de validación: la interfaz es la del personal, pero «Verificar» es la verificación pública', async () => {
+    const { el } = await montarEn('/entrar');
+    expect(el.querySelector('[data-testid="etiqueta-entorno"]')).not.toBeNull();
+    expect(el.querySelector('[data-testid="nav-cabecera-verificar"]')?.getAttribute('href')).toBe('/verificar');
+    expect(el.querySelector('[data-testid="pie-verificar"]')?.getAttribute('href')).toBe('/verificar');
+  });
+
+  it('con rol validador, en /verificar (pública) todo sigue igual: maquetación ciudadana y pie a /verificar', async () => {
+    await comoValidador();
+    const { el } = await montarEn('/verificar');
+    esperarCiudadana(el);
+  });
+
+  it('con rol validador, «Ir al backoffice» existe fuera del backoffice y desaparece dentro', async () => {
+    await comoValidador();
+    const { fixture, el } = await montarEn('/');
+    expect(el.querySelector('[data-testid="btn-ir-backoffice"]')).not.toBeNull();
+    await TestBed.inject(Router).navigateByUrl('/backoffice');
+    await pintar(fixture);
+    expect(el.querySelector('[data-testid="btn-ir-backoffice"]')).toBeNull();
+  });
+
+  it('«Ir al portal ciudadano» navega a / con el router y vuelve la maquetación ciudadana', async () => {
+    await comoValidador();
+    const { fixture, el } = await montarEn('/backoffice');
+    (el.querySelector('[data-testid="lnk-ir-portal"]') as HTMLAnchorElement).click();
+    await fixture.whenStable();
+    await pintar(fixture);
+    expect(TestBed.inject(Router).url).toBe('/');
+    esperarCiudadana(el);
+  });
+
+  it('dentro del backoffice no ofrece instalar la PWA ciudadana; sí avisa de una versión nueva', async () => {
+    TestBed.inject(ActualizacionPwaService).iniciar();
+    versiones.next({ type: 'VERSION_READY', currentVersion: { hash: 'a' }, latestVersion: { hash: 'b' } });
+    capturarInstalacion();
+    const { el } = await montarEn('/backoffice');
+    expect(el.querySelector('[data-testid="aviso-instalacion"]')).toBeNull();
+    expect(el.querySelector('[data-testid="avisos-pwa"] [data-testid="aviso-actualizacion"]')).not.toBeNull();
+  });
+
+  it('solo con el aviso de instalación pendiente, dentro del backoffice no hay contenedor de avisos; en / sí', async () => {
+    capturarInstalacion();
+    const { fixture, el } = await montarEn('/backoffice');
+    expect(el.querySelector('[data-testid="avisos-pwa"]')).toBeNull();
+    await TestBed.inject(Router).navigateByUrl('/');
+    await pintar(fixture);
+    expect(el.querySelector('[data-testid="avisos-pwa"] [data-testid="aviso-instalacion"]')).not.toBeNull();
   });
 });

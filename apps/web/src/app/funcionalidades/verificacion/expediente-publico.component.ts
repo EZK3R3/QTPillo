@@ -11,6 +11,7 @@ import { HashComponent } from '../../compartido/ui/hash.component';
 import { QrCodigoComponent } from '../../compartido/ui/qr-codigo.component';
 import { StateBadgeComponent } from '../../compartido/ui/state-badge.component';
 import { CadenaPublicaComponent } from './cadena-publica.component';
+import { CONTEXTO_VERIFICACION } from './contexto-verificacion';
 import { DocumentoVerificacionComponent } from './documento-verificacion.component';
 import { EtiquetaEnumComponent } from './etiqueta-enum.component';
 import { EvidenciasPublicasComponent } from './evidencias-publicas.component';
@@ -29,9 +30,10 @@ import {
 } from './verificacion.logica';
 
 /**
- * `/verificar/:expediente` — documento público (§8.3). Sin sesión y sin datos personales: pinta solo
- * los campos del contrato de `verificar_expediente` que pasaron el validador. Resultado binario
- * arriba; «no encontrado» no distingue «no existe» de «sin permiso».
+ * `/verificar/:expediente` (y `/backoffice/verificar/:expediente`) — documento público (§8.3). Sin sesión y sin
+ * datos personales: pinta solo los campos del contrato de `verificar_expediente` que pasaron el validador.
+ * Resultado binario arriba; «no encontrado» no distingue «no existe» de «sin permiso». «Verificar otro» vuelve a
+ * la búsqueda del contexto (`CONTEXTO_VERIFICACION`); el QR y «Copiar enlace» dan siempre el enlace público.
  */
 @Component({
   selector: 'qx-expediente-publico',
@@ -170,7 +172,7 @@ import {
                 <qx-boton variante="secundaria" testid="btn-imprimir" (pulsado)="imprimir()">
                   <ng-icon name="lucidePrinter" size="20" strokeWidth="1.5" aria-hidden="true" />Imprimir o guardar PDF
                 </qx-boton>
-                <a routerLink="/verificar" class="enlace" data-testid="lnk-verificar-otro">Verificar otro</a>
+                <a [routerLink]="contexto.base" class="enlace" data-testid="lnk-verificar-otro">Verificar otro</a>
               </div>
               <span class="qx-visually-hidden" aria-live="polite" data-testid="anuncio-enlace">{{ anuncio() }}</span>
             </section>
@@ -185,14 +187,14 @@ import {
             @case ('no_encontrado') {
               <div data-testid="expediente-no-encontrado">
                 <qx-estado-vacio titulo="Expediente no encontrado" frase="No encontramos un expediente con ese número. Revisa que esté completo.">
-                  <a accion routerLink="/verificar" class="enlace" data-testid="lnk-verificar-otro">Verificar otro número</a>
+                  <a accion [routerLink]="contexto.base" class="enlace" data-testid="lnk-verificar-otro">Verificar otro número</a>
                 </qx-estado-vacio>
               </div>
             }
             @case ('formato_invalido') {
               <div data-testid="expediente-formato-invalido">
                 <qx-estado-vacio titulo="Número incompleto" frase="Un número de expediente tiene el formato QTP-AAAA-NNNNNN. Revisa que esté completo.">
-                  <a accion routerLink="/verificar" class="enlace" data-testid="lnk-verificar-otro">Escribir el número</a>
+                  <a accion [routerLink]="contexto.base" class="enlace" data-testid="lnk-verificar-otro">Escribir el número</a>
                 </qx-estado-vacio>
               </div>
             }
@@ -267,6 +269,7 @@ import {
 export class ExpedientePublicoComponent {
   private readonly servicio = inject(VerificacionService);
   private readonly documento = inject(DOCUMENT);
+  protected readonly contexto = inject(CONTEXTO_VERIFICACION);
 
   /** Parámetro de ruta (withComponentInputBinding). */
   readonly expediente = input('');

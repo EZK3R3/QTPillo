@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { vi } from 'vitest';
 
+import { CONTEXTO_VERIFICACION, type ContextoVerificacion } from './contexto-verificacion';
 import { ExpedientePublicoComponent } from './expediente-publico.component';
 import { VERIFICACION_INTEGRA, VERIFICACION_PURGADA, VERIFICACION_ROTA } from './verificacion.fixtures';
 import type { ResultadoVerificacion, VerificacionExpediente } from './verificacion.logica';
@@ -9,11 +10,22 @@ import { VerificacionService } from './verificacion.service';
 
 const valido = (datos: VerificacionExpediente): ResultadoVerificacion => ({ estado: 'valido', numero: datos.numero_expediente, datos });
 
-async function montar(respuesta: Promise<ResultadoVerificacion>, numero = 'QTP-2026-000342') {
+/** Contexto del backoffice tal como lo declara su ruta (la constante vive en backoffice.routes.ts). */
+const CONTEXTO_BACKOFFICE: ContextoVerificacion = {
+  base: '/backoffice/verificar',
+  salida: { ruta: '/backoffice', etiqueta: 'Ir a la bandeja' },
+  incrustado: true,
+};
+
+async function montar(respuesta: Promise<ResultadoVerificacion>, numero = 'QTP-2026-000342', contexto?: ContextoVerificacion) {
   const verificar = vi.fn(() => respuesta);
   TestBed.configureTestingModule({
     imports: [ExpedientePublicoComponent],
-    providers: [provideRouter([]), { provide: VerificacionService, useValue: { verificar } }],
+    providers: [
+      provideRouter([]),
+      { provide: VerificacionService, useValue: { verificar } },
+      ...(contexto ? [{ provide: CONTEXTO_VERIFICACION, useValue: contexto }] : []),
+    ],
   });
   const fixture = TestBed.createComponent(ExpedientePublicoComponent);
   fixture.componentRef.setInput('expediente', numero);
@@ -124,6 +136,37 @@ describe('ExpedientePublicoComponent', () => {
       const { porTestid } = await montar(Promise.resolve(resultado));
       expect(porTestid(testid), testid).not.toBeNull();
       expect(porTestid('resultado-integridad')).toBeNull();
+    }
+  });
+
+  it('verificación pública: documento a página completa, sin marco incrustado', async () => {
+    const { raiz } = await montar(Promise.resolve(valido(VERIFICACION_INTEGRA)));
+    expect(raiz.querySelector('qx-documento-verificacion')?.classList.contains('incrustado')).toBe(false);
+    expect(raiz.querySelector('[data-testid="lnk-ir-qtpillo"]')?.textContent?.trim()).toBe('Ir a QTPillo');
+  });
+});
+
+describe('ExpedientePublicoComponent dentro del backoffice (CONTEXTO_VERIFICACION)', () => {
+  it('«Verificar otro» y la salida se quedan en el backoffice; el QR sigue siendo el enlace público', async () => {
+    const { porTestid, raiz } = await montar(Promise.resolve(valido(VERIFICACION_INTEGRA)), 'QTP-2026-000342', CONTEXTO_BACKOFFICE);
+    expect(porTestid('lnk-verificar-otro')?.getAttribute('href')).toBe('/backoffice/verificar');
+    expect(porTestid('lnk-ir-qtpillo')?.getAttribute('href')).toBe('/backoffice');
+    expect(porTestid('lnk-ir-qtpillo')?.textContent?.trim()).toBe('Ir a la bandeja');
+    const qr = porTestid('qr-codigo')?.getAttribute('data-valor') ?? '';
+    expect(qr).toMatch(/\/verificar\/QTP-2026-000342$/);
+    expect(qr).not.toContain('/backoffice');
+    expect(raiz.querySelector('qx-documento-verificacion')?.classList.contains('incrustado')).toBe(true);
+  });
+
+  it('en los estados sin documento, volver a buscar también es la búsqueda del backoffice', async () => {
+    const casos: [ResultadoVerificacion, string][] = [
+      [{ estado: 'no_encontrado', numero: 'QTP-2099-999999' }, 'expediente-no-encontrado'],
+      [{ estado: 'formato_invalido', numero: 'QTP-1' }, 'expediente-formato-invalido'],
+    ];
+    for (const [resultado, testid] of casos) {
+      TestBed.resetTestingModule();
+      const { porTestid } = await montar(Promise.resolve(resultado), resultado.numero, CONTEXTO_BACKOFFICE);
+      expect(porTestid(testid)?.querySelector('[data-testid="lnk-verificar-otro"]')?.getAttribute('href'), testid).toBe('/backoffice/verificar');
     }
   });
 });

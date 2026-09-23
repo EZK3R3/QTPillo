@@ -1,17 +1,20 @@
-import { ChangeDetectionStrategy, Component, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { IsologoComponent } from '../../compartido/ui/isologo.component';
+import { CONTEXTO_VERIFICACION } from './contexto-verificacion';
 
 /**
  * Hoja de documento oficial de `/verificar/:expediente` (§8.3, §6.2): franja superior con el isologo
  * centrado y línea divisoria, contenido a `--qx-container-narrow` y franja inferior con el logo
- * completo. Sin navegación ni menú; solo el enlace «Ir a QTPillo» abajo.
+ * completo. Sin navegación ni menú; solo el enlace de salida abajo («Ir a QTPillo» en la verificación pública; el
+ * de `CONTEXTO_VERIFICACION` dentro de otra interfaz, donde la hoja va incrustada sin alto de página propio).
  */
 @Component({
   selector: 'qx-documento-verificacion',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink, IsologoComponent],
+  host: { '[class.incrustado]': 'contexto.incrustado' },
   template: `
     <header class="franja superior" data-testid="franja-superior">
       <div class="qx-container-narrow linea">
@@ -33,7 +36,7 @@ import { IsologoComponent } from '../../compartido/ui/isologo.component';
           <!-- Wordmark PROVISIONAL (mismo tratamiento que la cabecera de la app) -->
           <span class="wordmark" aria-hidden="true">QUIPUX</span>
         </span>
-        <a routerLink="/" class="ir" data-testid="lnk-ir-qtpillo">Ir a QTPillo</a>
+        <a [routerLink]="contexto.salida.ruta" class="ir" data-testid="lnk-ir-qtpillo">{{ contexto.salida.etiqueta }}</a>
       </div>
     </footer>
   `,
@@ -46,14 +49,17 @@ import { IsologoComponent } from '../../compartido/ui/isologo.component';
     .inferior .linea { flex-wrap: wrap; justify-content: space-between; gap: var(--qx-space-3); padding-block: var(--qx-space-4); border-top: 1px solid var(--qx-border); }
     .wordmark { font: var(--qx-weight-bold) 18px / 1 var(--qx-font); letter-spacing: 0.18em; color: var(--qx-logo-ink); }
     .ir { display: inline-flex; align-items: center; min-height: var(--qx-tap-min); font-weight: var(--qx-weight-bold); }
+    :host(.incrustado) { min-height: 0; border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius); }
     @media print {
-      :host { min-height: 0; }
+      :host, :host(.incrustado) { min-height: 0; border: 0; }
       .ir { display: none; }
       .cuerpo { padding-block: var(--qx-space-4); }
     }
   `,
 })
 export class DocumentoVerificacionComponent {
+  protected readonly contexto = inject(CONTEXTO_VERIFICACION);
+
   /** Contenido en carga: `aria-busy` en el `<main>`. */
   readonly ocupado = input(false);
 }

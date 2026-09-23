@@ -4,13 +4,15 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideScanQrCode } from '@ng-icons/lucide';
 
 import { BotonComponent } from '../../compartido/ui/boton.component';
+import { CONTEXTO_VERIFICACION } from './contexto-verificacion';
 import { QrService } from './qr.service';
 import { EJEMPLO_EXPEDIENTE, esExpedienteValido, normalizarExpediente } from './verificacion.logica';
 
 /**
- * `/verificar` — explica qué comprueba la verificación pública y qué no, y lleva al documento
- * `/verificar/<número>`. Acepta el número o el enlace pegado. El lector QR solo aparece si el
- * navegador lo soporta; no hay selector de archivos.
+ * `/verificar` (y `/backoffice/verificar`) — explica qué comprueba la verificación pública y qué no, y lleva al
+ * documento `<base>/<número>` del contexto (`CONTEXTO_VERIFICACION`): sin salir de la interfaz desde la que se
+ * busca. Acepta el número o el enlace pegado. El lector QR solo aparece si el navegador lo soporta; del QR solo
+ * se toma el número. No hay selector de archivos.
  */
 @Component({
   selector: 'qx-buscar-expediente',
@@ -110,6 +112,7 @@ import { EJEMPLO_EXPEDIENTE, esExpedienteValido, normalizarExpediente } from './
 export class BuscarComponent {
   private readonly router = inject(Router);
   private readonly qr = inject(QrService);
+  private readonly contexto = inject(CONTEXTO_VERIFICACION);
 
   protected readonly ejemplo = EJEMPLO_EXPEDIENTE;
   protected readonly texto = signal('');
@@ -139,7 +142,7 @@ export class BuscarComponent {
       return;
     }
     this.error.set('');
-    void this.router.navigate(['/verificar', numero]);
+    void this.router.navigate([this.contexto.base, numero]);
   }
 
   protected async abrirQr(): Promise<void> {
@@ -156,7 +159,7 @@ export class BuscarComponent {
       const numero = await this.qr.leerExpediente(video, lectura.signal);
       if (numero && !lectura.signal.aborted) {
         this.leyendo.set(false);
-        void this.router.navigate(['/verificar', numero]);
+        void this.router.navigate([this.contexto.base, numero]);
       }
     } catch {
       this.leyendo.set(false);
