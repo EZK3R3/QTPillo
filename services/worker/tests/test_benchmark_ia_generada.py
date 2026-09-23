@@ -376,3 +376,54 @@ def test_cli_run_sin_muestras_falla():
         ejecutar_run(_WorkerIA(), object(), version="ds-2026-09-v1", particion="test",
                      perfil_ejecucion_id="33333333-3333-4333-8333-333333333333",
                      muestras=[], candidatos={})
+
+
+class _WorkerCatalogo:
+    """Doble que expone el estado de vigencia del catálogo (modelo + autorización)."""
+
+    def __init__(self, *, activos, autorizados):
+        self._activos = set(activos)
+        self._autorizados = set(autorizados)
+
+    def modelo_ia_activo(self, clave):
+        return clave in self._activos
+
+    def consultar_autorizacion_proveedor_ia_generada(self, nombre):
+        if nombre not in self._autorizados:
+            return None
+        return {"autorizado": True}
+
+
+def test_candidatos_activos_deriva_por_estado():
+    from qtpillo_worker.benchmark_ia_generada_cli import candidatos_ia_generada_activos
+
+    # DeepSeek retirado (`activo=false`) y proveedor revocado; solo innti-dev vigente.
+    worker = _WorkerCatalogo(activos={"innti-dev"}, autorizados={"innti-dev"})
+    assert candidatos_ia_generada_activos(worker) == ("innti-dev",)
+
+
+def test_candidatos_activos_excluye_por_cada_senal():
+    from qtpillo_worker.benchmark_ia_generada_cli import candidatos_ia_generada_activos
+
+    # Activo pero sin autorización vigente → fuera.
+    assert candidatos_ia_generada_activos(
+        _WorkerCatalogo(activos={"innti-dev"}, autorizados=set())) == ()
+    # Autorizado pero retirado → fuera.
+    assert candidatos_ia_generada_activos(
+        _WorkerCatalogo(activos=set(), autorizados={"innti-dev"})) == ()
+
+
+def test_smoke_choices_derivadas_del_estado():
+    from qtpillo_worker.benchmark_ia_generada_cli import construir_parser
+
+    parser = construir_parser(("innti-dev",))
+    args = parser.parse_args([
+        "smoke", "--candidato", "innti-dev", "--imagen", "x",
+        "--version", "ds-2026-09-v3",
+    ])
+    assert args.candidato == "innti-dev"
+    with pytest.raises(SystemExit):
+        parser.parse_args([
+            "smoke", "--candidato", "deepseek-v4-flash-vision-exp",
+            "--imagen", "x", "--version", "ds-2026-09-v3",
+        ])

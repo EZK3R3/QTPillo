@@ -1381,14 +1381,17 @@ productiva y un valor bajo no declara autenticidad. La explicación válida es
 - **Caché reproducible**: por `sha256` del original + servicio + modelo +
   revisión + prompt. Solo se cachean `evaluada` o abstención válida; un hit evita
   transferencia y devuelve el resultado canónico.
-- **Sin promoción**: el benchmark gobernado compara únicamente `innti-dev` con
-  `deepseek-v4-flash-vision-exp`, reporta TP/TN/FP/FN por `clasificacion`
-  devuelta (sin umbral local), abstenciones, cobertura, latencias, costo y
-  variantes, y no emite ganador, recomendación ni activación. `kimi-k3` y
-  `minimax-m3` quedan solo como documentación de respaldo.
+- **Sin promoción**: el benchmark gobernado compara los candidatos **vigentes**
+  (modelo `activo=true` + autorización de proveedor activa; hoy solo
+  `innti-dev`), reporta TP/TN/FP/FN por `clasificacion` devuelta (sin umbral
+  local), abstenciones, cobertura, latencias, costo y variantes, y no emite
+  ganador, recomendación ni activación. El candidato secundario
+  `deepseek-v4-flash-vision-exp` quedó **retirado** (`activo=false` y proveedor
+  revocado, sin borrarse) y ya no es candidato; `kimi-k3` y `minimax-m3` quedan
+  solo como documentación de respaldo.
 - **Oficialidad**: exige dataset activo/listo/hash coincidente, partición `test`,
-  origen real, smoke vigente, autorización vigente de ambos candidatos, una
-  salida o abstención válida por muestra y el cierre de todas las
+  origen real, smoke vigente, autorización vigente de **todos los candidatos
+  activos**, una salida o abstención válida por muestra y el cierre de todas las
   transferencias; el CLI deriva esos flags del estado persistido (no de
   supuestos) y cualquier faltante marca `no_oficial` sin impedir el reporte
   del principal.
@@ -1400,8 +1403,9 @@ productiva y un valor bajo no declara autenticidad. La explicación válida es
   una revisión, una medición y una aceptación nuevas, e invalidar la anterior.
 - **Migraciones forward-only**: 66 (datos y RPCs de gobierno), 67 (perfil v8
   append-only), 68 (contratos y envoltura del escritor de corridas), 79 (identidad
-  v2 y baja de v1), 80 (validador v2 y CHECK del pipeline) y 81 (perfil v10
-  append-only). Los snapshots 09/26/62–78 permanecen intactos.
+  v2 y baja de v1), 80 (validador v2 y CHECK del pipeline), 81 (perfil v10
+  append-only) y 86 (retiro de `deepseek-v4-flash-vision-exp`). Los snapshots
+  09/26/62–78 permanecen intactos.
 - **Versión de la transferencia**: el runtime resuelve `DATASET_VERSION_INICIAL`
   (`ConfiguracionWorker.dataset_version_inicial`) como `version_id` de la
   reserva. Sin esa variable el adapter no reserva y la señal queda no evaluable
@@ -1409,9 +1413,13 @@ productiva y un valor bajo no declara autenticidad. La explicación válida es
   (`dataset_version_activa()`) queda documentado como evolución futura, para
   tomar la versión activa sin depender de una variable de entorno.
 - **Revisión por candidato**: cada candidato emite su revisión compuesta exacta
-  (`innti-dev+prompt:ia-generada.v2`, `deepseek-v4-flash-vision-exp+prompt:ia-generada.v2`);
-  la aceptación de smoke se registra y se consulta con esa misma revisión, y la
-  caché reproducible la incluye en su clave. El candidato secundario
-  `deepseek-v4-flash-vision-exp` conserva su rediseño de contrato y su gobernanza
-  fuera de este alcance (Bloqueo A/C); esta corrección solo desbloquea al
-  productor principal.
+  (`innti-dev+prompt:ia-generada.v2`); la aceptación de smoke se registra y se
+  consulta con esa misma revisión, y la caché reproducible la incluye en su
+  clave. Las opciones de candidato del CLI (`smoke` y `run`) se derivan del
+  estado persistido —modelo `activo=true` más autorización de proveedor activa—
+  así que un modelo retirado queda fuera por estado, no por una lista fija. El
+  candidato secundario `deepseek-v4-flash-vision-exp` está **retirado**
+  (`modelos_ia.activo=false` y autorización de proveedor revocada, sin borrarse);
+  su rediseño de contrato y gobernanza quedan fuera de este alcance (Bloqueo
+  A/C). El retiro no cambia el validador SQL ni `CANDIDATOS_AUTORIZADOS`: los
+  payloads históricos con ambos candidatos siguen validando, sin reanálisis.

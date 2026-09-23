@@ -101,8 +101,8 @@ select is((select count(*)::int from public.modelos_ia), 17, 'diecisiete modelos
 select is((select count(*)::int from public.modelos_ia where licencia = 'AGPL-3.0'), 0,
           'NINGUN modelo es AGPL-3.0');
 select is((select array_agg(clave order by clave) from public.modelos_ia where not activo),
-          array['splicing-trufor'],
-          'todos activos salvo splicing-trufor: su licencia sigue pendiente de aprobacion');
+          array['deepseek-v4-flash-vision-exp','splicing-trufor'],
+          'todos activos salvo splicing-trufor (licencia pendiente) y deepseek (retirado por lote 86)');
 select is((select dimension_embedding from public.modelos_ia where clave = 'embedding-dinov2-base'),
           768::smallint, 'el modelo de embeddings declara 768 dimensiones');
 select ok((select bool_and(prompt_version is not null) from public.modelos_ia where tipo = 'vlm'),

@@ -354,6 +354,19 @@ class PostgresWorker:
             fila = self._one(cur)
         return bool(next(iter(fila.values()))) if fila else False
 
+    def modelo_ia_activo(self, clave: str) -> bool:
+        """Estado de vigencia de un modelo en el catálogo (migración 04).
+
+        `modelos_ia` es catálogo de lectura pública con GRANT para
+        `qtpillo_worker` (lote 14), así que se consulta directo. Un modelo
+        retirado se marca `activo=false` y nunca se borra.
+        """
+        with self._call(
+            "select activo from public.modelos_ia where clave = %s", (clave,)
+        ) as cur:
+            fila = self._one(cur)
+        return bool(fila and fila.get("activo"))
+
     # --- Gobierno del productor local de splicing/copy-move (CA9) -------------
     # Mismo patrón RPC-only que CA8: el worker solo invoca funciones
     # SECURITY DEFINER; nunca toca las tablas de proveedores/transferencias.

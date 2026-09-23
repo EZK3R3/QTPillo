@@ -1,11 +1,14 @@
 """Comando operativo del benchmark gobernado de IA generada (shadow).
 
 Subcomandos:
-  smoke --candidato innti-dev|deepseek-v4-flash-vision-exp --imagen PATH
+  smoke --candidato <vigente> --imagen PATH
   run   --version ds-... --particion test --perfil-ejecucion-id UUID
 
-`run` persiste únicamente el agregado y emite stdout mínimo; ninguna ruta,
-token, respuesta cruda ni bytes salen por consola.
+Las opciones de candidato se derivan del estado persistido (modelo
+`activo=true` + autorización de proveedor vigente), nunca de una lista fija:
+un modelo retirado no es candidato. `run` persiste únicamente el agregado y
+emite stdout mínimo; ninguna ruta, token, respuesta cruda ni bytes salen por
+consola.
 """
 
 from __future__ import annotations
@@ -15,6 +18,8 @@ import hashlib
 import json
 import os
 from typing import Any
+
+from qtpillo_pixelguard.dataset import CANDIDATOS_IA_GENERADA
 
 from .adaptadores.inferencia.ia_generada import (
     GobiernoIA,
@@ -26,7 +31,33 @@ from .benchmark_ia_generada import (
     ejecutar_benchmark_ia_generada,
     reporte_a_evaluacion_corrida,
 )
-from .config import cargar_configuracion_dataset, cargar_configuracion_remota
+from .config import (
+    ConfiguracionProveedoresRemotos,
+    cargar_configuracion_dataset,
+    cargar_configuracion_remota,
+)
+
+
+def candidatos_ia_generada_activos(worker: Any) -> tuple[str, ...]:
+    """Candidatos vigentes del benchmark: modelo activo Y autorización vigente.
+
+    La pertenencia se decide por ESTADO persistido, nunca por una lista
+    hardcodeada: `CANDIDATOS_IA_GENERADA` es el universo histórico conocido
+    (conservado por compatibilidad) y se filtra por `modelos_ia.activo` más la
+    autorización activa del proveedor. Un modelo retirado (`activo=false`) o un
+    proveedor revocado (`autorizado=false`) queda fuera sin tocar el código.
+    """
+    return tuple(
+        nombre for nombre in CANDIDATOS_IA_GENERADA
+        if worker.modelo_ia_activo(nombre)
+        and worker.consultar_autorizacion_proveedor_ia_generada(nombre) is not None
+    )
+
+
+def _api_key_remota(config: ConfiguracionProveedoresRemotos, candidato: str) -> str:
+    """Credencial del gateway por candidato (mismo mapeo que el smoke)."""
+    return (config.innti_dev_api_key if candidato == "innti-dev"
+            else config.opencode_go_api_key)
 
 
 def _gobierno(
@@ -156,16 +187,17 @@ def ejecutar_run(
             "estado": payload["estado"]}
 
 
-def main(argv: list[str] | None = None) -> int:
-    from .adaptadores.persistencia.postgres import PostgresRepositorio
-    from .adaptadores.postgres import PostgresWorker
-    from .adaptadores.storage.supabase import SupabaseStorage
+def construir_parser(candidatos: tuple[str, ...]) -> argparse.ArgumentParser:
+    """Parser con las `choices` del smoke derivadas del estado persistido.
 
+    Recibe los candidatos ya resueltos (`candidatos_ia_generada_activos`): un
+    candidato retirado no es una opción válida del smoke.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="comando", required=True)
 
     smoke = sub.add_parser("smoke")
-    smoke.add_argument("--candidato", choices=("innti-dev", "deepseek-v4-flash-vision-exp"), required=True)
+    smoke.add_argument("--candidato", choices=candidatos, required=True)
     smoke.add_argument("--imagen", required=True)
     smoke.add_argument("--version", required=True)
 
@@ -175,27 +207,35 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--perfil-ejecucion-id", required=True)
     run.add_argument("--herramienta-version", default="1.0.0")
     run.add_argument("--commit", default=os.environ.get("GIT_COMMIT"))
+    return parser
 
-    args = parser.parse_args(argv)
+
+def main(argv: list[str] | None = None) -> int:
+    from .adaptadores.persistencia.postgres import PostgresRepositorio
+    from .adaptadores.postgres import PostgresWorker
+    from .adaptadores.storage.supabase import SupabaseStorage
+
     worker = PostgresWorker(os.environ["QTPILLO_DATABASE_URL"])
+    # `run` y `smoke` operan solo sobre candidatos vigentes: un modelo retirado
+    # (`activo=false`) o un proveedor revocado queda fuera por ESTADO.
+    candidatos_activos = candidatos_ia_generada_activos(worker)
+    args = construir_parser(candidatos_activos).parse_args(argv)
     config = cargar_configuracion_remota(os.environ)
     if args.comando == "smoke":
         with open(args.imagen, "rb") as fh:
             imagen = fh.read()
-        clave = (config.innti_dev_api_key if args.candidato == "innti-dev"
-                 else config.opencode_go_api_key)
         salida = ejecutar_smoke(worker, candidato=args.candidato, imagen=imagen,
-                                api_key=clave, version=args.version)
+                                api_key=_api_key_remota(config, args.candidato),
+                                version=args.version)
     else:
         repositorio = PostgresRepositorio(os.environ["QTPILLO_DATABASE_URL"])
         muestras = repositorio.preparar_benchmark_ia_generada(args.version, args.particion)
         storage = SupabaseStorage(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
         bucket = cargar_configuracion_dataset(os.environ).dataset_bucket
         candidatos = {
-            "innti-dev": construir_adaptador(
-                worker, "innti-dev", config.innti_dev_api_key, args.version),
-            "deepseek-v4-flash-vision-exp": construir_adaptador(
-                worker, "deepseek-v4-flash-vision-exp", config.opencode_go_api_key, args.version),
+            nombre: construir_adaptador(
+                worker, nombre, _api_key_remota(config, nombre), args.version)
+            for nombre in candidatos_activos
         }
         salida = ejecutar_run(
             worker, repositorio, version=args.version, particion=args.particion,

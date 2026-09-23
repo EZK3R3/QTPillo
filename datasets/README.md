@@ -42,7 +42,8 @@ completos. CA7 no calibra ni activa la señal; eso pertenece a CA10.
 
 Las muestras de `ia_generada` pueden declarar `variantes` (lista cerrada:
 `recompresion`, `redimensionado`, `edicion_convencional`, `recaptura`). El
-benchmark gobernado evalúa `innti-dev` y `deepseek-v4-flash-vision-exp` sobre la
+benchmark gobernado evalúa los candidatos vigentes (modelo `activo=true` más
+autorización de proveedor activa; hoy solo `innti-dev`) sobre la
 partición `test`, mide por `clasificacion` (sin umbral local), segmenta solo las
 variantes presentes y es `no_oficial` mientras falten dataset activo, hash,
 smoke, autorización vigente o transferencias cerradas. No publica métricas

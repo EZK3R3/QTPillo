@@ -19,7 +19,8 @@ select is((select parametros ->> 'prompt_version' from public.modelos_ia where c
 select is((select count(*)::int from public.modelos_ia where clave = 'innti-dev'), 1,
   'la identidad del principal es una fila unica');
 select is((select version from public.modelos_ia where clave = 'deepseek-v4-flash-vision-exp'),
-  'deepseek-v4-flash-vision-exp+prompt:ia-generada.v1', 'el candidato secundario no se toca');
+  'deepseek-v4-flash-vision-exp+prompt:ia-generada.v1',
+  'el candidato secundario conserva su revision v1 (el lote 86 solo cambia activo)');
 
 -- ── 2. Baja explícita de la revisión v1 ─────────────────────────────────────
 select is((select count(*)::int from public.dataset_proveedores_aceptacion
