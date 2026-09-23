@@ -2,10 +2,37 @@
 
 from __future__ import annotations
 
+import logging
+import re
 from contextlib import contextmanager
 from typing import Any, Callable, Iterator
 
 from ..errores import traducir_error_sql
+
+log = logging.getLogger(__name__)
+
+_OPERACION = re.compile(r"from\s+([\w.]+)\s*\(")
+
+
+def _sqlstate(exc: BaseException) -> str:
+    """SQLSTATE sin conservar texto crudo; misma resolución que ``errores.py``."""
+    return str(
+        getattr(exc, "sqlstate", None)
+        or getattr(exc, "pgcode", None)
+        or getattr(getattr(exc, "diag", None), "sqlstate", "")
+        or ""
+    )
+
+
+def _diag(exc: BaseException, campo: str) -> Any:
+    """Campo del diagnóstico psycopg (p. ej. ``table_name``) o ``None``."""
+    return getattr(getattr(exc, "diag", None), campo, None)
+
+
+def _operacion(sql: str) -> str:
+    """Nombre de la RPC invocada en ``sql``; ``-`` si no se reconoce."""
+    match = _OPERACION.search(sql)
+    return match.group(1) if match else "-"
 
 
 class PostgresWorker:
@@ -28,6 +55,10 @@ class PostgresWorker:
                     yield cursor
                 connection.commit()
         except Exception as exc:  # noqa: BLE001
+            log.warning(
+                "postgres_rpc_fallida operacion=%s clase=%s sqlstate=%s",
+                _operacion(sql), type(exc).__name__, _sqlstate(exc) or "-",
+            )
             raise traducir_error_sql(exc, fase="persistencia") from exc
 
     @staticmethod
