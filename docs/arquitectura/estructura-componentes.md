@@ -73,7 +73,7 @@ services/worker/
     composicion.py         futura composición del proceso y sus dependencias
     orquestacion/
       analisis.py          cola, perfil fijado, contexto geotemporal y ciclo de corrida
-      neurocnt.py          posesión, manifiestos y checkpoints por fase
+      neurocnt.py          operación durable: cola, posesión, tres fases reanudables, omisiones y cierre
       redaccion.py         coordinación de NeuralMask y evidencia derivada
     adaptadores/
       persistencia/        RPC y transacciones con rol limitado

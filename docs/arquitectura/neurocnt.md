@@ -101,6 +101,53 @@ acredita interoperabilidad mínima real. Posesión de trabajos, persistencia de
 `evaluaciones_normativas`, reanudación y cierre transversal siguen siendo
 responsabilidad de la posición 7.
 
+### Operación durable implementada (CA-neurocnt-worker)
+
+El worker ya ejecuta NeuroCNT como operación durable: registra el subtrabajo del
+análisis (`registrar_neurocnt`, clave idempotente `neurocnt:{analisis_id}:v1`), lo
+reclama con token rotativo y lease (`tomar_neurocnt`), ejecuta las tres fases en
+orden reutilizando fases confirmadas, compone las omisiones de proceso, cierra
+(`finalizar_neurocnt`) y recién entonces completa el análisis transversal. Vive
+en `services/worker/src/qtpillo_worker/orquestacion/neurocnt.py`, con su
+repositorio en `adaptadores/persistencia/neurocnt.py` y su CLI en
+`neurocnt_corrida_cli.py`.
+
+- **Fronteras fail-closed.** `NEUROCNT_VLM_HABILITADO`,
+  `NEUROCNT_CONSULTA_HABILITADA` y `NEUROCNT_EVALUADOR_HABILITADO` (default 0)
+  habilitan cada fase; una frontera apagada produce una omisión con motivo
+  (`frontera_deshabilitada`), nunca silencio. `NEUROCNT_INCLUIR_SIMULADAS` solo se
+  admite con `QTPILLO_ENTORNO=desarrollo`.
+- **Regla única de desenlace.** Vacío válido (extracción `valida` con cero hechos,
+  consulta `sin_resultados`, evaluación `sin_coincidencias`), omisión (no se llama;
+  la capacidad queda con motivo) o fallo (fase `invalida`/`fallida` con código
+  seguro). Un fallo cierra la ejecución como `fallida_reintentable` (transitorio)
+  o `fallida_definitiva` (contrato/contenido) y no ejecuta las siguientes.
+- **Reanudación.** La marca de paso es `principal`; al reintentar se reutiliza la
+  fila cerrada correcta (extracción `valida`; consulta
+  `completada|sin_resultados`; evaluación
+  `con_candidatas|sin_coincidencias|datos_insuficientes`) y nunca se reescribe una
+  fase confirmada. Una caída entre la respuesta del proveedor y su confirmación
+  puede repetir la llamada: se registra como invocación nueva con su consumo.
+- **Omisiones de proceso.** `frontera_deshabilitada`,
+  `sin_derivadas_procesables`, `hecho_ausente`, `sin_vehiculo`,
+  `sin_digito_restriccion`, `sin_contexto` (núcleo), `sin_fuentes_habilitadas`,
+  `sin_soporte_normativo` y `sin_catalogo_habilitado`, en orden
+  `CLAVES_CAPACIDADES` y sin duplicados. La lista de lo no juzgado por el
+  evaluador permanece en `respuesta_canonica` y nunca se copia a la del proceso.
+- **Cierre.** `completada ⇔ 0 omitidas` (con evaluación `con_candidatas` o
+  `sin_coincidencias`); `completada_con_omisiones ⇔ ≥1`. La operación no escribe
+  estados administrativos del reporte.
+- **Readiness y apagado.** La sonda `comprobar_neurocnt` verifica la operación
+  cableada y, por frontera habilitada, la identidad de modelo activa con tipo y
+  `prompt_version` esperados; una cola vacía es saludable. SIGTERM/SIGINT no toma
+  trabajos nuevos y deja la corrida activa recuperable por lease.
+
+Corrida controlada: `NEUROCNT_CORRIDA_FIXTURES=1 pnpm worker:neurocnt:corrida`
+(ejecuta un ciclo con repositorio en memoria y proveedores falsos, sin red ni
+credenciales) y `NEUROCNT_CORRIDA=1 pnpm worker:neurocnt:corrida` (un ciclo real
+con configuración, base, Storage y adaptadores). Sin opt-in el CLI sale 3 y no
+carga configuración; la precedencia es real > fixtures.
+
 ## 2. Flujo y transacciones
 
 ```mermaid
@@ -144,6 +191,13 @@ La idempotencia identifica el trabajo y sus pasos lógicos. El worker asigna un 
 | `completar_analisis` | Cierre transversal existente; los subtrabajos registrados deben haber terminado satisfactoriamente |
 
 El presupuesto predeterminado es tres intentos y admite entre uno y diez. No hay broker externo. El runtime controla la espera y el presupuesto de proveedores entre intentos; el lease es una protección de posesión, no una política de backoff de red.
+
+Estado vigente: el worker implementa este flujo como operación durable (registro
+idempotente, reclamo con token y lease, tres fases reanudables, omisiones de
+proceso y cierre único) en `services/worker/src/qtpillo_worker/orquestacion/neurocnt.py`;
+la corrida PixelGuard la invoca antes de completar el análisis y mapea el
+desenlace a reintento o cierre incompleto. Ver §1 y el cierre técnico en
+[verificacion-base.md](../verificacion-base.md).
 
 ## 3. Evidencia y ejecución parcial
 
@@ -277,6 +331,12 @@ La verificación del modelo debe incluir: clave idempotente y colisiones; perten
 4. LLM fundamentado, entradas congeladas, validación de referencias y cero/múltiples candidatas.
 5. Integración con worker transversal: derivadas listas, capacidades omitidas, estado/custodia y retención.
 6. Pruebas de extremo a extremo con proveedores simulados; después con fuentes/modelos reales y métricas de costo, latencia y exactitud.
+
+El punto 1 está implementado como operación durable (CA-neurocnt-worker): cola con
+posesión, transacciones por fase, reanudación, omisiones de proceso, cierre y
+prueba opt-in de dos ejecutores con muerte de proceso. Los puntos 2 a 4
+corresponden a los adaptadores ya implementados; el punto 5 se apoya en esta
+operación y el punto 6 queda para los CAs sucesores del roadmap.
 
 Los schemas, migraciones y fixtures constituyen la base de desarrollo, no un worker ejecutable. El gate real de Supabase y las pruebas de red/inferencia deben completarse antes de desplegar. Estado ejecutado: [verificacion-base.md](../verificacion-base.md).
 

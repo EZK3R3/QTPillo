@@ -44,5 +44,30 @@ los tests marcados `integracion` y nunca requiere red ni secretos.
   seguros; el caso live está marcado `integracion` y requiere
   autorización/variables inyectadas por el operador.
 
-La orquestación NeuroCNT, lease, persistencia por fases y pruebas con roles
-reales pertenecen a la posición 7 y no se declaran cubiertas aquí.
+* `test_neurocnt_operacion.py`: configuración fail-closed de la operación
+  (defaults 0/0/3, rangos, simuladas solo en desarrollo, `repr` sin secretos);
+  repositorio Postgres con cursor/conexión falsos (token y entorno por
+  transacción, rollback sin commit, posesión inválida, guardias de contrato
+  determinísticas, proyecciones sin placa ni PII); repositorio en memoria
+  (idempotencia, lease vencido con cierre de llamadas abiertas, estados
+  terminales) y operación con dobles (vacío válido sin fragmentos, omisiones por
+  frontera/fuentes/catálogo, fallo transitorio frente a definitivo, reanudación
+  sin repetir llamadas ni filas, `posesion_perdida` sin finalizar y eventos sin
+  contenido sensible). Hook de la corrida: completado continúa, transitorio
+  reintenta, definitivo marca incompleto y sin hook el comportamiento no cambia.
+* `test_neurocnt_corrida_cli.py`: exits del CLI opt-in (3 sin opt-in y sin cargar
+  configuración, 0 con fixtures, 2 ante desvío), precedencia real sobre fixtures,
+  salida sin contenido sensible y lectura de `NEUROCNT_CORRIDA*` solo por el CLI.
+* `test_neurocnt_ejecucion_e2e.py`: integración real marcada `integracion` y
+  omitida sin `QTPILLO_TEST_PG_URL`. Dos ejecutores con muerte de proceso
+  (SIGKILL) a mitad de la consulta, vencimiento controlado del lease,
+  recuperación con reutilización de las fases confirmadas, terminal
+  `completada_con_omisiones`, una sola finalización y `resultado_canonico`
+  coherente. Además, el cierre de consulta con fragmentos contra la base real:
+  la huella devuelta es la calculada por PostgreSQL y una huella local
+  inconsistente aborta el cierre sin persistir el fragmento (Engram #6457,
+  invalidación #6458).
+
+La verificación con roles reales y la prueba de dos ejecutores viven en
+`test_neurocnt_ejecucion_e2e.py` (marcador `integracion`, opt-in): el gate
+ordinario nunca abre red ni base.

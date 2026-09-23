@@ -339,6 +339,57 @@ def cargar_configuracion_neurocnt_vlm(
 
 
 @dataclass(frozen=True, slots=True)
+class ConfiguracionNeuroCNT:
+    """Configuración fail-closed de la operación durable NeuroCNT (posición 7).
+
+    Solo fija las fronteras y el presupuesto del trabajo; los límites de red,
+    tamaños, reintentos por llamada y la marca de paso no varían por entorno.
+    """
+
+    habilitado_consulta: bool = False
+    incluir_simuladas: bool = False
+    max_intentos: int = 3
+
+    def __repr__(self) -> str:
+        return (
+            "ConfiguracionNeuroCNT(habilitado_consulta={!r}, incluir_simuladas={!r}, "
+            "max_intentos={!r})"
+        ).format(self.habilitado_consulta, self.incluir_simuladas, self.max_intentos)
+
+
+def cargar_configuracion_neurocnt(
+    env: Mapping[str, str] | None = None,
+) -> ConfiguracionNeuroCNT:
+    """Carga la operación durable; por defecto no habilita consulta ni simuladas.
+
+    `NEUROCNT_INCLUIR_SIMULADAS=1` solo se admite con `QTPILLO_ENTORNO=desarrollo`
+    (fail-closed: cualquier otro entorno, incluida la ausencia, rechaza). El
+    adaptador de consulta y la guardia de la base vuelven a fallar cerrado.
+    """
+    env = os.environ if env is None else env
+    habilitado_consulta = _booleano(env, "NEUROCNT_CONSULTA_HABILITADA")
+    incluir_simuladas = _booleano(env, "NEUROCNT_INCLUIR_SIMULADAS")
+    crudo = env.get("NEUROCNT_MAX_INTENTOS", "3")
+    try:
+        max_intentos = int(str(crudo).strip())
+    except (TypeError, ValueError) as exc:
+        raise ConfiguracionInvalida("NEUROCNT_MAX_INTENTOS inválido") from exc
+    if not 1 <= max_intentos <= 10:
+        raise ConfiguracionInvalida("NEUROCNT_MAX_INTENTOS debe estar entre 1 y 10")
+    if incluir_simuladas:
+        entorno = env.get("QTPILLO_ENTORNO", "produccion").strip().lower()
+        if entorno != "desarrollo":
+            raise ConfiguracionInvalida(
+                "NEUROCNT_INCLUIR_SIMULADAS solo se admite en desarrollo"
+            )
+    return ConfiguracionNeuroCNT(
+        habilitado_consulta=habilitado_consulta,
+        incluir_simuladas=incluir_simuladas,
+        max_intentos=max_intentos,
+    )
+
+
+@dataclass(frozen=True, slots=True)
 class ConfiguracionNeuroCNTEvaluador:
     """Configuración fail-closed exclusiva de la evaluación normativa NeuroCNT."""
 

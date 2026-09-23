@@ -1042,6 +1042,11 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
             persistir(resultado, trabajo, perfil, contexto_reporte)
         else:
             persistir(resultado, trabajo, perfil)
+        ejecutar_neurocnt = deps.get("ejecutar_neurocnt")
+        if callable(ejecutar_neurocnt):
+            cierre_neurocnt = _cierre_neurocnt(deps, ejecutar_neurocnt, trabajo, perfil, analisis_id, intento)
+            if cierre_neurocnt is not None:
+                return cierre_neurocnt
         deps["completar"](analisis_id)
         return DecisionCierre("completar", "ok", "corrida completada")
     except Exception as exc:  # noqa: BLE001 — el tratamiento operativo decide
@@ -1061,6 +1066,39 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
         else:
             deps["reintentar"](analisis_id, codigo, mensaje)
         return DecisionCierre(accion, codigo, mensaje, backoff)
+
+
+def _cierre_neurocnt(
+    deps: dict[str, Callable[..., Any]],
+    ejecutar_neurocnt: Callable[..., Any],
+    trabajo: dict[str, Any],
+    perfil: Any,
+    analisis_id: Any,
+    intento: int,
+) -> DecisionCierre | None:
+    """Ejecuta el subtrabajo NeuroCNT y mapea su desenlace al cierre de la corrida.
+
+    Sin hook el comportamiento es idéntico al histórico. Un desenlace completado
+    (o una cola vacía) continúa hacia `completar`; un fallo transitorio o la
+    pérdida de posesión reintentan el análisis; cualquier otro desenlace lo marca
+    incompleto. El subtrabajo nunca escribe estados administrativos.
+    """
+    resultado = ejecutar_neurocnt(trabajo, perfil)
+    if resultado is None:
+        return None
+    accion = getattr(resultado, "accion", None)
+    if accion in {"completada", "completada_con_omisiones", "cola_vacia"}:
+        return None
+    codigo = getattr(resultado, "codigo", None)
+    if not isinstance(codigo, str) or not codigo:
+        codigo = "neurocnt_worker_fase_fallida"
+    mensaje = _sanear(str(getattr(resultado, "mensaje", "") or "subtrabajo NeuroCNT no completado"))
+    backoff = backoff_para_intento(min(intento + 1, 2))
+    if accion in {"fallida_reintentable", "posesion_perdida"}:
+        deps["reintentar"](analisis_id, codigo, mensaje)
+        return DecisionCierre("reintentar_analisis", codigo, mensaje, backoff)
+    deps["marcar_incompleto"](analisis_id, codigo, mensaje)
+    return DecisionCierre("marcar_analisis_incompleto", codigo, mensaje, backoff)
 
 
 def _sanear(texto: str, max_chars: int = 2000) -> str:

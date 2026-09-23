@@ -300,6 +300,80 @@ La comprobación real mínima queda como **pendiente reproducible**: el destino 
 
 Las versiones permanecen en `0.0.0` (sin bump ni tag). El rollback consiste en revertir el change set (sin migración aplicada no hay efectos) y, en una base desplegada, aplicar una corrección forward-only; los smokes quedan apagados por defecto (`NEUROCNT_EVALUADOR_HABILITADO=0`, `NEUROCNT_EVALUADOR_SMOKE=0`, `NEUROCNT_EVALUADOR_SMOKE_LIVE=0`).
 
+## Evidencia de cierre técnico CA-neurocnt-worker — 2026-09-23
+
+Operación durable del análisis visual y normativo: registro idempotente por
+corrida (`neurocnt:{analisis_id}:v1`), posesión con token rotativo y lease, tres
+fases reanudables con una transacción por apertura y cierre (red fuera), omisiones
+de proceso, cierre único y completado transversal después. Sin migraciones ni
+pgTAP nuevos (D1); contratos, núcleo y migraciones intactos. El adaptador de
+consulta protegido se corrige en la ronda de corrección 1 con desviación
+autorizada (ver abajo).
+
+| Gate | Comando/entorno | Resultado |
+|---|---|---|
+| Lock | `uv lock --check` | **PASS** |
+| Suites focales sin red | `uv run --frozen python -m pytest services/worker/tests/test_neurocnt_operacion.py services/worker/tests/test_neurocnt_corrida_cli.py -m 'not integracion' -q` | **53 passed** |
+| Núcleo | `uv run --frozen python -m pytest packages/clasificador -q` | **127 passed** |
+| Contratos | `uv run --frozen python packages/contracts/neurocnt_contracts.py --check` | **OK: 10 schemas; 7 SQL constraints (1 frozen)** |
+| Contratos generados (byte-igualdad) | `uv run --frozen python -m pytest packages/contracts/test_pg_jsonschema_contracts.py -q` | **61 passed** |
+| Gate Python | `uv run --frozen python scripts/verify.py` | **PASS (rc=0)**: bloque NeuroCNT `213 passed, 8 deselected`; bloque final `1372 passed, 1 skipped, 8 deselected`; 3 pruebas `unittest` del arnés también pasan |
+| Arnés PostgreSQL/pgTAP | `PGOPTIONS='-c lc_messages=C' HARNESS_PASSES=1` y shim `sed → gsed`; `bash infra/pg-harness/run.sh --tests` | **PASS: ok=3448, not_ok=0, archivos con fallos=0**; loader: 10 perfiles, 8 cargan, 0 fallos |
+| Supabase local con Docker | `pnpm db:reset` seguido de `pnpm db:test` | **PASS: 72 archivos, 3448 tests** |
+| CLI de corrida | `pnpm worker:neurocnt:corrida` sin opt-in y con `NEUROCNT_CORRIDA_FIXTURES=1` | **exit 3** sin opt-in (fail-closed, sin cargar configuración) y **exit 0** con opt-in (6 casos, 0 desviados); JSON con códigos, estados y conteos: sin prompt, fragmentos, respuesta cruda, placa, PII ni credenciales |
+| Integración real (dos ejecutores + cierre de consulta) | `QTPILLO_TEST_PG_URL=… uv run --frozen python -m pytest services/worker/tests/test_neurocnt_ejecucion_e2e.py -m integracion -q` | **PASS: 4 passed** — dos ejecutores con muerte de proceso (terminal `completada_con_omisiones`), cierre con fragmentos con huella calculada por la base, huella inconsistente rechazada y omisión explícita sin URL |
+| Contratos/núcleo/migraciones protegidos | `git diff --exit-code -- packages/contracts/schemas packages/contracts/congelados/lote29 packages/contracts/neurocnt_contracts.py packages/contracts/test_neurocnt_contracts.py packages/contracts/pg_jsonschema_contracts.py packages/clasificador supabase/migrations supabase/tests` | **PASS; sin cambios protegidos** |
+
+La prueba de dos ejecutores contra la base local (Supabase con Docker,
+`postgresql://postgres:postgres@127.0.0.1:54322/postgres`) cubre la operación
+completa con esquema real: el ejecutor A reclama el trabajo, confirma la
+extracción visual (`valida`, cuatro hechos con soportes) y muere con SIGKILL con
+la consulta registrada y abierta; `tomar_neurocnt` de B cierra la consulta del
+intento perdido como `fallida/lease_expirado`, reutiliza la extracción sin
+repetir la llamada, cierra la consulta con fragmentos (la huella la calcula la
+base), evalúa y completa el análisis. El desenlace terminal es
+`completada_con_omisiones` con la omisión de proceso
+`restriccion_por_placa`/`sin_vehiculo` (el fixture no inserta fila de vehículo:
+comportamiento diseñado), una sola finalización, una fila por
+`(ejecucion, paso_clave, intento)` y las candidatas persistidas en
+`clasificaciones` con `fuente='neurocnt'`.
+
+### Ronda de corrección 1: cierre de consulta con fragmentos (desviación autorizada)
+
+- **Defecto corregido (Engram #6457):** `RepositorioConsultasPostgres._cerrar_en_transaccion`
+  enviaba `hash_fragmento` en el `INSERT` de `public.consulta_resultados`,
+  columna generada por la base (`generated always as
+  (encode(extensions.digest(fragmento_snapshot,'sha256'),'hex')) stored`,
+  lote 28). PostgreSQL lo rechazaba con
+  `psycopg.errors.GeneratedAlways: cannot insert a non-DEFAULT value into column "hash_fragmento"`,
+  haciendo inalcanzable `completada` con fuentes reales.
+- **Desviación autorizada:** el plan de este CA listaba
+  `adaptadores/fuentes/consulta_normativa*.py` como PROTEGIDO. El desarrollador
+  autorizó la corrección dentro de este CA con tres condiciones, y la
+  invalidación de la evidencia de `CA-neurocnt-consulta` quedó registrada en
+  Engram #6458: (1) corregir el archivo, (2) añadir la prueba de integración
+  real que faltaba y (3) declarar la desviación. La modificación es
+  mínima: se retiran la columna y el parámetro `hash_fragmento` del `INSERT`; la
+  relectura y comparación de huellas (`:230-238`) se conservan intactas — la
+  base calcula la huella y el adaptador la sigue contrastando.
+- **Prueba real añadida (condición 2):** `test_neurocnt_ejecucion_e2e.py` suma
+  dos casos contra PostgreSQL real: el cierre con fragmentos devuelve la huella
+  que calcula la base y una huella local inconsistente aborta el cierre
+  (`HuellaInconsistente`, consulta `fallida/huella_inconsistente`, cero
+  fragmentos persistidos). Es la prueba que faltaba: las suites unitarias del
+  adaptador usan cursor falso y su única aserción sobre el `INSERT` comprobaba
+  una subcadena, nunca la lista de columnas (Engram #6458).
+- **Alcance:** contratos, núcleo, migraciones y pgTAP permanecen intactos
+  (`git diff --exit-code` vacío); la única modificación fuera del change set
+  planificado es la corrección autorizada en el adaptador de consulta.
+
+Las versiones permanecen en `0.0.0` (sin bump ni tag). El rollback consiste en
+revertir el change set: sin migraciones no hay efectos de esquema; las
+ejecuciones en vuelo quedan recuperables por lease y los reintentos del análisis
+las cierran. Los opt-in del CLI quedan apagados por defecto
+(`NEUROCNT_CORRIDA=0`, `NEUROCNT_CORRIDA_FIXTURES=0`, `NEUROCNT_CONSULTA_HABILITADA=0`,
+`NEUROCNT_INCLUIR_SIMULADAS=0`).
+
 ## Limpieza
 
 Los documentos normativos describen el estado actual. La planificación técnica histórica `RoadmapReto1.md` se retiró después de conservar requisitos y decisiones vigentes en sus documentos canónicos. Se mantienen la fuente oficial `LineamientosTecnicos.pdf` y la guía de marca, porque aportan información primaria. Las versiones de JSON Schema identifican contratos, no borradores obsoletos.

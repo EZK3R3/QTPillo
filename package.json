@@ -31,6 +31,7 @@
     "worker:neurocnt-vlm:smoke": "uv run --directory services/worker python -m qtpillo_worker.neurocnt_vlm_smoke_cli",
     "worker:neurocnt-consulta:smoke": "uv run --directory services/worker python -m qtpillo_worker.consulta_normativa_smoke_cli",
     "worker:neurocnt-evaluador:smoke": "uv run --directory services/worker python -m qtpillo_worker.neurocnt_evaluador_smoke_cli",
+    "worker:neurocnt:corrida": "uv run --directory services/worker python -m qtpillo_worker.neurocnt_corrida_cli",
     "verify": "python -m uv run --frozen python scripts/verify.py",
     "lint": "pnpm verify",
     "test": "pnpm verify"

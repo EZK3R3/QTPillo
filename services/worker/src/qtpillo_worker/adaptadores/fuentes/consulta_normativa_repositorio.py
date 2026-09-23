@@ -209,15 +209,17 @@ class RepositorioConsultasPostgres:
     ) -> tuple[str, ...]:
         with self._fase("consulta_cerrar") as cur:
             for fragmento in fragmentos:
+                # hash_fragmento es columna generada por PostgreSQL
+                # (encode(extensions.digest(fragmento_snapshot,'sha256'),'hex')): no se
+                # envia; la relectura posterior contrasta la huella calculada en base.
                 self._ejecutar(cur, """
                     insert into public.consulta_resultados
                       (consulta_id, orden, url_final, titulo, referencia_detectada,
-                       fragmento_snapshot, hash_fragmento, recuperado_en, puntaje_recuperacion)
-                    values (%s::uuid, %s, %s, %s, %s, %s, %s, %s::timestamptz, %s)
+                       fragmento_snapshot, recuperado_en, puntaje_recuperacion)
+                    values (%s::uuid, %s, %s, %s, %s, %s, %s::timestamptz, %s)
                 """, (consulta_id, fragmento.orden, fragmento.url_final, fragmento.titulo,
                       fragmento.referencia_detectada, fragmento.fragmento_snapshot,
-                      fragmento.hash_fragmento, fragmento.recuperado_en,
-                      fragmento.puntaje_recuperacion))
+                      fragmento.recuperado_en, fragmento.puntaje_recuperacion))
             if not fragmentos:
                 self._ejecutar(cur, "select 1", ())
             self._ejecutar(cur, """

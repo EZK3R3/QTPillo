@@ -1,6 +1,6 @@
 # services/worker — el proceso que ejecuta y persiste el análisis
 
-**Estado**: worker PixelGuard productivo con contexto geotemporal del reporte, configuración validada, RPCs, Storage auditado, runtime recuperable, adaptador visual NeuroCNT `innti-dev` y tests deterministas. Gestor `uv`.
+**Estado**: worker PixelGuard productivo con contexto geotemporal del reporte, configuración validada, RPCs, Storage auditado, runtime recuperable, adaptadores visual/evaluador NeuroCNT `innti-dev`, operación durable NeuroCNT (cola, posesión, tres fases reanudables y cierre) y tests deterministas. Gestor `uv`.
 
 ## Propósito
 
@@ -22,8 +22,9 @@ vigente es `neurocnt-percepcion.v2`: un hecho indeterminado sin región
 localizable se representa con la región examinada completa `[0,0,1,1]` (nunca
 una caja de área cero). El smoke controlado es
 `NEUROCNT_VLM_SMOKE_LIVE=1 pnpm worker:neurocnt-vlm:smoke` y no mide exactitud.
-La posesión de trabajos, persistencia por fases, Storage y orquestación integral
-NeuroCNT siguen pendientes de la posición 7.
+La posesión de trabajos, la persistencia por fases, la reanudación y el cierre
+transversal los ejecuta la operación durable descrita más abajo
+(`orquestacion/neurocnt.py`).
 
 OCR, Plate Recognizer, NeuralMask, otros workers y proveedores jurídicos quedan
 fuera de este adaptador.
@@ -143,8 +144,69 @@ un valor neutral. Las vistas de métricas solo cuentan corridas reales.
 
 ## Fronteras excluidas
 
-Este worker no registra ni espera subtrabajos NeuroCNT, clasificador, OCR,
-Plate Recognizer o NeuralMask. Esos resultados pertenecen a otros workers/CAs.
+Este worker no registra ni espera subtrabajos de OCR, Plate Recognizer ni
+NeuralMask. La operación durable NeuroCNT (posición 7) sí la ejecuta este worker:
+registro, posesión, tres fases, omisiones y cierre (ver «Operación durable
+NeuroCNT»). Los resultados de otros clasificadores pertenecen a otros workers/CAs.
+
+## Operación durable NeuroCNT (posición 7)
+
+`orquestacion/neurocnt.py` ejecuta el subtrabajo del análisis como operación
+durable, con su repositorio en `adaptadores/persistencia/neurocnt.py`:
+
+1. La corrida PixelGuard registra el subtrabajo (`neurocnt:{analisis_id}:v1`,
+   `NEUROCNT_MAX_INTENTOS` intentos) y reclama con `tomar_neurocnt(worker_id)`;
+   el token del intento viaja en cada transacción de fase
+   (`SET LOCAL qtpillo.neurocnt_token`) y se renueva con `latido_neurocnt` antes
+   de vencer el lease de diez minutos.
+2. Las tres fases corren en orden y en una transacción cada una: extracción
+   visual (`extracciones_visuales` + hechos + soportes), consulta institucional
+   (`consultas_normativas` + fragmentos) y evaluación normativa
+   (`evaluaciones_normativas` + `clasificaciones`). La red vive fuera de las
+   transacciones; la marca de paso es `principal` y una fase confirmada nunca se
+   reescribe: al reintentar se reutiliza la fila cerrada correcta.
+3. Un fallo de fase cierra la ejecución como `fallida_reintentable` (transitorio)
+   o `fallida_definitiva` (contrato/contenido) y no ejecuta las siguientes. La
+   pérdida de posesión (`neurocnt_posesion_invalida`) no finaliza: otro ejecutor
+   recupera el trabajo por lease.
+4. El cierre (`finalizar_neurocnt`) escribe el estado terminal y las capacidades
+   omitidas de proceso (`completada ⇔ 0 omitidas`); recién entonces la corrida
+   completa el análisis transversal. La operación no escribe estados
+   administrativos del reporte.
+
+Variables de la operación (fail-closed): `NEUROCNT_MAX_INTENTOS` (1..10, default
+3), `NEUROCNT_CONSULTA_HABILITADA` (default 0), `NEUROCNT_INCLUIR_SIMULADAS`
+(solo con `QTPILLO_ENTORNO=desarrollo`), además de
+`NEUROCNT_VLM_HABILITADO` y `NEUROCNT_EVALUADOR_HABILITADO` de sus adaptadores.
+Una frontera apagada no rompe el arranque: produce una omisión con motivo. La
+sonda `comprobar_neurocnt` verifica la operación cableada y las identidades de
+modelo de las fronteras habilitadas; una cola vacía es saludable.
+
+Comandos controlados:
+
+```text
+NEUROCNT_CORRIDA_FIXTURES=1 pnpm worker:neurocnt:corrida   # un ciclo con fixtures (sin red)
+NEUROCNT_CORRIDA=1 pnpm worker:neurocnt:corrida            # un ciclo real (config + base + Storage)
+```
+
+Sin opt-in el CLI sale 3 y no carga configuración; la precedencia es real >
+fixtures. La salida es JSON con códigos, estados, conteos y omisiones: sin
+prompt, fragmentos, respuesta cruda, placa, PII ni credenciales. Exits: 0 (cola
+vacía o completada), 2 (defecto de integración), 3 (sin opt-in) y 4 (fallo
+reintentable o dependencia externa).
+
+Prueba de dos ejecutores con muerte de proceso (opt-in, requiere una base de
+prueba desechable):
+
+```text
+QTPILLO_TEST_PG_URL=postgresql://… uv run --directory services/worker \
+  pytest tests/test_neurocnt_ejecucion_e2e.py -m integracion -q
+```
+
+Sin `QTPILLO_TEST_PG_URL` la suite se omite por completo; el gate ordinario
+excluye el marcador `integracion`. La suite cubre la muerte de proceso entre dos
+ejecutores y el cierre de consulta con fragmentos contra la base real (la huella
+la calcula PostgreSQL; una huella local inconsistente se rechaza).
 
 ## Consulta normativa web controlada (adaptador de la herramienta)
 
@@ -163,8 +225,8 @@ red, la cierra con el estado real y verifica la huella SHA-256 contra la base.
 
 Una fuente `simulada` solo se consulta con `QTPILLO_ENTORNO=desarrollo`; en cualquier
 otro caso la herramienta falla `fuente_no_habilitada` sin abrir la consulta y la base
-la rechaza con `neurocnt_fuente_simulada_en_produccion`. La orquestación durable,
-lease, token y pasos pertenecen a la posición 7.
+la rechaza con `neurocnt_fuente_simulada_en_produccion`. La orquestación durable
+(registro, lease, token y pasos) vive en la operación descrita más abajo.
 
 Comando controlado del smoke offline adversarial:
 
@@ -202,7 +264,7 @@ ninguna, el estado pasa a `fallida`. Timeout, transporte y HTTP 408/425/429/5xx
 admiten un único reintento con el mismo body y la misma traza; un rechazo
 permanente no se reintenta. La observabilidad expone versiones, latencias,
 intentos, conteos y usage numérico saneado, nunca contenido. La orquestación
-durable, lease, token y pasos pertenecen a la posición 7.
+durable (registro, lease, token y pasos) vive en la operación descrita más abajo.
 
 Comandos controlados del smoke:
 
