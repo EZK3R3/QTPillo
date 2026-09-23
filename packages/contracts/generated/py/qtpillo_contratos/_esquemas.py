@@ -1201,6 +1201,11 @@ _TEXTOS = {
 }""",
     'qtpillo_contratos.evaluacion_corrida_v1.EvaluacionCorridaV1': r"""{
   "$defs": {
+    "bytes": {
+      "description": "Volumen acumulado en bytes (suma de tamanos reales). No hereda el cap de conteo: un volumen de bytes no es un conteo y no tiene tope; mismo criterio que benchmark_reporte.v1.",
+      "minimum": 0,
+      "type": "integer"
+    },
     "candidato_excluido": {
       "additionalProperties": false,
       "properties": {
@@ -1474,7 +1479,7 @@ _TEXTOS = {
           "$ref": "#/$defs/conteo"
         },
         "volumen_bytes": {
-          "$ref": "#/$defs/conteo"
+          "$ref": "#/$defs/bytes"
         }
       },
       "required": [
@@ -1563,7 +1568,7 @@ _TEXTOS = {
           "$ref": "#/$defs/conteo"
         },
         "volumen_bytes": {
-          "$ref": "#/$defs/conteo"
+          "$ref": "#/$defs/bytes"
         }
       },
       "required": [

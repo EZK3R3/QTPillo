@@ -1,5 +1,5 @@
 -- =============================================================================
--- QTPillo · test 63 · modo demo de la consola de integracion
+-- QTPillo · test 64 · modo demo de la consola de integracion
 -- Cubre DA-53 (sdd/reto1-consola-integracion/design) · valida lote 87
 -- Garantia: el dominio de configuraciones admite integracion_demo sin perder ninguna de
 -- las nueve claves anteriores; config_integracion_demo_esquema es copia exacta de

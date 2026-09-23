@@ -1360,10 +1360,12 @@ Todos quedan registrados en `public.modelos_ia` con su clave, versión, licencia
 
 El indicador de imagen generada por IA (`ia_generada_prob`) se produce por
 evidencia con un único servicio remoto autorizado, `innti-dev`, sobre un prompt
-fijo `ia-generada.v1`. La señal se persiste como **indicador continuo no
-calibrado**: nunca se etiqueta como probabilidad productiva y un valor bajo no
-declara autenticidad. La explicación válida es «indicios compatibles con imagen
-generada por IA».
+fijo `ia-generada.v2`. El pedido comunica la semántica de cada campo: `evaluada`
+exige `clasificacion` (`ia_generada`/`no_ia`) e `indicador`/`confianza` numéricos
+finitos en [0,1]; `abstencion` exige los tres campos nulos. La señal se persiste
+como **indicador continuo no calibrado**: nunca se etiqueta como probabilidad
+productiva y un valor bajo no declara autenticidad. La explicación válida es
+«indicios compatibles con imagen generada por IA».
 
 - **Gobierno previo a red**: `imagen_original` solo se transfiere si la
   autorización activa declara propósito, destino HTTPS exacto, retención
@@ -1390,9 +1392,16 @@ generada por IA».
   transferencias; el CLI deriva esos flags del estado persistido (no de
   supuestos) y cualquier faltante marca `no_oficial` sin impedir el reporte
   del principal.
+- **Revisión fija y trazable**: cada texto del pedido corresponde a exactamente
+  una revisión declarada. `ia-generada.v1` es histórica y quedó dada de baja
+  (aceptación del principal revocada y su caché purgada); `ia-generada.v2` es la
+  vigente. El pin exacto por versión de perfil vive en el runtime (`perfil.py`:
+  v10→v2, v8/v9→v1) y en el perfil v10. Cambiar una sola palabra del pedido exige
+  una revisión, una medición y una aceptación nuevas, e invalidar la anterior.
 - **Migraciones forward-only**: 66 (datos y RPCs de gobierno), 67 (perfil v8
-  append-only) y 68 (contratos y envoltura del escritor de corridas). Los
-  snapshots 09/26/62–65 permanecen intactos.
+  append-only), 68 (contratos y envoltura del escritor de corridas), 79 (identidad
+  v2 y baja de v1), 80 (validador v2 y CHECK del pipeline) y 81 (perfil v10
+  append-only). Los snapshots 09/26/62–78 permanecen intactos.
 - **Versión de la transferencia**: el runtime resuelve `DATASET_VERSION_INICIAL`
   (`ConfiguracionWorker.dataset_version_inicial`) como `version_id` de la
   reserva. Sin esa variable el adapter no reserva y la señal queda no evaluable
@@ -1400,6 +1409,9 @@ generada por IA».
   (`dataset_version_activa()`) queda documentado como evolución futura, para
   tomar la versión activa sin depender de una variable de entorno.
 - **Revisión por candidato**: cada candidato emite su revisión compuesta exacta
-  (`innti-dev+prompt:ia-generada.v1`, `deepseek-v4-flash-vision-exp+prompt:ia-generada.v1`);
+  (`innti-dev+prompt:ia-generada.v2`, `deepseek-v4-flash-vision-exp+prompt:ia-generada.v2`);
   la aceptación de smoke se registra y se consulta con esa misma revisión, y la
-  caché reproducible la incluye en su clave.
+  caché reproducible la incluye en su clave. El candidato secundario
+  `deepseek-v4-flash-vision-exp` conserva su rediseño de contrato y su gobernanza
+  fuera de este alcance (Bloqueo A/C); esta corrección solo desbloquea al
+  productor principal.

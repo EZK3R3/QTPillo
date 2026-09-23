@@ -542,3 +542,71 @@ def test_perfil_v8_rechaza_compuerta_ia():
     }
     with pytest.raises(PerfilInvalido, match="compuertas"):
         cargar_perfil(payload)
+
+
+def _perfil_v10(*, revision: str = "innti-dev+prompt:ia-generada.v2") -> dict:
+    """Perfil v10 mínimo: recaptura CA7 + IA generada v2 + splicing CA9, en shadow."""
+    payload = _perfil_v8()
+    payload["clave"] = "perfil-2026-09-v10"
+    payload["pipeline"]["version"] = "v10"
+    payload["pipeline"]["etapas"] = [
+        "integridad", "duplicados", "recaptura", "ia_generada", "splicing", "score",
+    ]
+    payload["pipeline"]["ia_generada"]["revision_autorizada"] = revision
+    payload["pipeline"]["ia_generada"]["prompt_version"] = revision.split(":")[-1]
+    payload["pipeline"]["compuertas"] = {
+        "splicing": {"todas": [
+            {"clave": "embedding_near_dup", "operador": "gte",
+             "valor": payload["pipeline"]["near_dup_umbral"]},
+        ]}
+    }
+    payload["pipeline"]["splicing"] = {
+        "modo": "shadow",
+        "revision_autorizada": "331b8059c3f55efec1d9075de79dd153413f2061",
+        "pesos_clave": "CAT_full_v2",
+        "timeout_ms_por_evidencia": 150000, "timeout_ms_corrida": 450000,
+        "indicador_agregacion": "percentil_99", "corte_localizacion": 0.5,
+        "mapa_max_lado_px": 1024,
+        "categorias_visibles": ["splicing", "copy_move"],
+    }
+    payload["modelos"] = [
+        {"etapa": "integridad", "modelo_id": PERFIL_ID},
+        {"etapa": "duplicados", "modelo_id": PERFIL_ID},
+        {"etapa": "recaptura", "modelo_id": PERFIL_ID, "clave": "recaptura-qtpillo-fft-v1"},
+        {"etapa": "ia_generada", "modelo_id": PERFIL_ID, "clave": "innti-dev"},
+        {"etapa": "splicing", "modelo_id": PERFIL_ID, "clave": "splicing-catnet"},
+        {"etapa": "splicing", "modelo_id": PERFIL_ID, "clave": "splicing-trufor"},
+    ]
+    for clave in ("ia_generada_prob", "moire_fft", "splicing_prob", "trufor_prob"):
+        payload["umbrales"]["senales"][clave]["politica"] = "degradante"
+        payload["umbrales"]["senales"][clave]["veto"] = None
+    return payload
+
+
+def test_perfil_v10_valido_con_ia_generada_v2_y_splicing():
+    perfil = cargar_perfil(_perfil_v10())
+    assert perfil.ia_generada["revision_autorizada"] == "innti-dev+prompt:ia-generada.v2"
+    assert perfil.ia_generada["prompt_version"] == "ia-generada.v2"
+    assert perfil.splicing["modo"] == "shadow"
+
+
+def test_perfil_v10_rechaza_revision_v1():
+    payload = _perfil_v10()
+    payload["pipeline"]["ia_generada"]["revision_autorizada"] = "innti-dev+prompt:ia-generada.v1"
+    with pytest.raises(PerfilInvalido, match="revision_autorizada"):
+        cargar_perfil(payload)
+
+
+def test_perfil_v10_rechaza_prompt_v1():
+    payload = _perfil_v10()
+    payload["pipeline"]["ia_generada"]["prompt_version"] = "ia-generada.v1"
+    with pytest.raises(PerfilInvalido, match="prompt_version"):
+        cargar_perfil(payload)
+
+
+def test_perfil_v9_historico_conserva_v1():
+    payload = _perfil_v10(revision="innti-dev+prompt:ia-generada.v1")
+    payload["pipeline"]["version"] = "v9"
+    payload["clave"] = "perfil-2026-09-v9"
+    perfil = cargar_perfil(payload)
+    assert perfil.ia_generada["prompt_version"] == "ia-generada.v1"

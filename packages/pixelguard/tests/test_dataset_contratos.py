@@ -397,7 +397,7 @@ class TestContratosIAGenerada(unittest.TestCase):
             )],
         )
         bloque = ReporteIAGeneradaShadow(
-            servicio="innti-dev", revision="innti-dev+prompt:ia-generada.v1",
+            servicio="innti-dev", revision="innti-dev+prompt:ia-generada.v2",
             origen_dato="real", resultados=[candidato], variantes=[],
             oficialidad="no_oficial", causas_no_oficialidad=["smoke_ausente"],
         )
@@ -408,7 +408,7 @@ class TestContratosIAGenerada(unittest.TestCase):
 
         with self.assertRaises(PydanticValidationError):
             ReporteIAGeneradaShadow(
-                servicio="innti-dev", revision="innti-dev+prompt:ia-generada.v1",
+                servicio="innti-dev", revision="innti-dev+prompt:ia-generada.v2",
                 origen_dato="real", resultados=[], variantes=[],
                 oficialidad="no_oficial", causas_no_oficialidad=[],
                 ganador="innti-dev",
@@ -422,7 +422,7 @@ class TestContratosIAGenerada(unittest.TestCase):
             particion="test", semilla=None, fecha="2026-09-19T00:00:00Z",
             estado="incompleto", mvp=False, candidatos=[],
             ia_generada_shadow=ReporteIAGeneradaShadow(
-                servicio="innti-dev", revision="innti-dev+prompt:ia-generada.v1",
+                servicio="innti-dev", revision="innti-dev+prompt:ia-generada.v2",
                 origen_dato="simulado",
                 resultados=[{
                     "candidato": "innti-dev", "tipo": "remoto", "tp": 0, "tn": 1,

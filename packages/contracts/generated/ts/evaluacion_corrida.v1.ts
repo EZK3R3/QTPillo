@@ -10,6 +10,10 @@
 export type Conteo = number;
 export type Tasa = number | null;
 export type Milisegundos = number;
+/**
+ * Volumen acumulado en bytes (suma de tamanos reales). No hereda el cap de conteo: un volumen de bytes no es un conteo y no tiene tope; mismo criterio que benchmark_reporte.v1.
+ */
+export type Bytes = number;
 
 /**
  * Corrida de evaluacion de las metricas del reto con su procedencia completa: perfil de ejecucion, version de prompt, dataset (version, hash, particion y semilla), herramienta y commit, origen de los datos y resultados agregados por familia. Es el argumento de public.registrar_evaluacion_corrida(jsonb) y el valor de public.evaluaciones_corridas.payload. Solo lleva conteos y metricas agregadas: ningun identificador de reporte, evidencia o autor, ni placas ni coordenadas. La base comprueba al registrar la coherencia aritmetica (precision, recall y F1 desde vp, fp y fn; accuracy, exactitud y tasas desde sus conteos; p50_ms <= p95_ms) y que categoria, codigo y etapa no se repitan.
@@ -219,7 +223,7 @@ export interface ResultadoCandidatoIa {
     [k: string]: number | undefined;
   };
   costo_usd: number;
-  volumen_bytes: Conteo;
+  volumen_bytes: Bytes;
   por_categoria: CategoriaIa[];
 }
 export interface CategoriaIa {
@@ -250,7 +254,7 @@ export interface ResultadoCandidatoSplicing {
     [k: string]: number | undefined;
   };
   costo_usd: number;
-  volumen_bytes: Conteo;
+  volumen_bytes: Bytes;
   por_categoria: CategoriaSplicing[];
   por_variante: SegmentoRecaptura[];
   localizacion: LocalizacionSplicing;

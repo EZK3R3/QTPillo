@@ -280,7 +280,7 @@ class PostgresWorker:
         costo_estimado: float | None, datos: list[str],
     ) -> str | None:
         with self._call(
-            "select * from public.reservar_transferencia_ia_generada(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+            "select * from public.reservar_transferencia_ia_generada(%s,%s,%s,%s,%s,%s,%s,%s,%s::numeric,%s)",
             (version, proveedor_nombre, contexto, muestra_id, servicio, modelo,
              revision, prompt, costo_estimado, datos),
         ) as cur:
@@ -292,7 +292,7 @@ class PostgresWorker:
         costo_usd: float | None, eliminacion_verificada: bool,
     ) -> None:
         with self._call(
-            "select public.cerrar_transferencia_ia_generada(%s,%s,%s,%s,%s)",
+            "select public.cerrar_transferencia_ia_generada(%s,%s,%s,%s::numeric,%s)",
             (transferencia_id, resultado, volumen_bytes, costo_usd,
              eliminacion_verificada),
         ):
@@ -313,7 +313,7 @@ class PostgresWorker:
         indicador: float | None, confianza: float | None,
     ) -> dict[str, Any] | None:
         with self._call(
-            "select * from public.fijar_cache_ia_generada(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+            "select * from public.fijar_cache_ia_generada(%s,%s,%s,%s,%s,%s,%s,%s,%s::numeric,%s::numeric)",
             (sha256, proveedor_nombre, servicio, modelo, revision, prompt,
              estado, clasificacion, indicador, confianza),
         ) as cur:

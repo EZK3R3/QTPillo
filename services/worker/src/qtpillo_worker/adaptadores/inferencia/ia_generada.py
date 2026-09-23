@@ -18,12 +18,40 @@ import base64
 import hashlib
 import math
 import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor, TimeoutError
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
 SERVICIO_IA_GENERADA = "innti-dev"
-PROMPT_VERSION_IA_GENERADA = "ia-generada.v1"
+PROMPT_VERSION_IA_GENERADA = "ia-generada.v2"
+# El gateway de opencode-go exige un User-Agent propio de la aplicación (no el
+# default de la librería HTTP). `httpx` se identifica como `python-httpx/x.y.z`,
+# que el gateway no acepta como cliente. Si el proyecto adopta una versión
+# canónica, enlazarla acá.
+USER_AGENT_IA_GENERADA = "qtpillo-pixelguard-worker/1.0"
+
+# Texto canónico del pedido (revisión ia-generada.v2). Comunicar la semántica de
+# cada campo es lo que hace que el proveedor devuelva salidas que `_parsear`
+# acepta. Un test fija sha256(PROMPT_IA_GENERADA): cambiar una sola palabra exige
+# actualizar el pin de forma deliberada y revisar la versión del prompt.
+PROMPT_IA_GENERADA = "\n".join([
+    "Analiza la imagen adjunta (si está presente) y decide si muestra o no indicios de haber sido generada por IA.",
+    "Devuelve EXCLUSIVAMENTE un objeto JSON con exactamente estas cuatro claves: estado, clasificacion, indicador, confianza.",
+    "",
+    "Semántica obligatoria:",
+    '- estado: "evaluada" si analizaste la imagen y puedes sostener un juicio; "abstencion" si no pudiste analizarla (por ejemplo, si no hay imagen).',
+    '- Si estado="evaluada": clasificacion debe ser exactamente "ia_generada" o "no_ia" (nunca null); indicador y confianza deben ser números finitos entre 0 y 1 (nunca null).',
+    '- Si estado="abstencion": clasificacion, indicador y confianza deben ser exactamente null.',
+    "",
+    "Reglas duras:",
+    "- No agregues claves adicionales, explicaciones ni markdown.",
+    '- estado="evaluada" con clasificacion, indicador o confianza en null es inválido y será rechazado.',
+    '- estado="abstencion" con clasificacion, indicador o confianza no-null es inválido y será rechazado.',
+    "- indicador = probabilidad estimada [0,1] de que la imagen sea generada por IA; confianza = seguridad [0,1] en tu análisis.",
+    "",
+    "Devuelve únicamente el JSON.",
+])
 
 
 def revision_autorizada(
@@ -32,8 +60,8 @@ def revision_autorizada(
     """Revisión compuesta exacta que emite un candidato.
 
     El plan fija una revisión por combinación servicio+prompt
-    (``innti-dev+prompt:ia-generada.v1`` y
-    ``deepseek-v4-flash-vision-exp+prompt:ia-generada.v1``). Reutilizar la
+    (``innti-dev+prompt:ia-generada.v2`` y
+    ``deepseek-v4-flash-vision-exp+prompt:ia-generada.v2``). Reutilizar la
     revisión de otro candidato rompería la trazabilidad de la aceptación de
     smoke y la clave de caché reproducible.
     """
@@ -191,13 +219,20 @@ class IAGeneradaRemota:
             "messages": [{
                 "role": "user",
                 "content": [
-                    {"type": "text", "text": "Devuelve únicamente el JSON exacto."},
+                    {"type": "text", "text": PROMPT_IA_GENERADA},
                     {"type": "image_url", "image_url": {
                         "url": "data:image/jpeg;base64," + base64.b64encode(original).decode("ascii")}},
                 ],
             }],
         }
-        cabeceras = {"Authorization": f"Bearer {self._api_key}"}
+        cabeceras = {
+            "Authorization": f"Bearer {self._api_key}",
+            "User-Agent": USER_AGENT_IA_GENERADA,
+            # Un UUID nuevo por request: en el benchmark/runtime cada muestra es
+            # una conversación independiente de un solo turno. El adaptador ya
+            # hace un único request por evidencia, sin reintentos internos.
+            "x-opencode-session": str(uuid.uuid4()),
+        }
         with self._cliente(timeout_s) as cliente:
             return cliente.post(
                 destino.rstrip("/") + "/chat/completions", json=cuerpo, headers=cabeceras
@@ -614,6 +649,7 @@ __all__ = [
     "MODELO_IA_GENERADA",
     "PIPELINE_IA_GENERADA",
     "PRODUCTOR_IA_GENERADA",
+    "PROMPT_IA_GENERADA",
     "PROMPT_VERSION_IA_GENERADA",
     "REVISION_IA_GENERADA",
     "SENAL_IA_GENERADA",

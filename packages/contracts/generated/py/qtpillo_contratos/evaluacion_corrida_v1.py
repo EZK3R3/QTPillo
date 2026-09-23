@@ -53,6 +53,14 @@ class Conteo(RootModel[int]):
     )
 
 
+class Bytes(RootModel[int]):
+    root: int = Field(
+        ...,
+        description='Volumen acumulado en bytes (suma de tamanos reales). No hereda el cap de conteo: un volumen de bytes no es un conteo y no tiene tope; mismo criterio que benchmark_reporte.v1.',
+        ge=0,
+    )
+
+
 class Tasa(RootModel[float | None]):
     root: float | None = Field(..., ge=0.0, le=1.0)
 
@@ -246,7 +254,7 @@ class ResultadoCandidatoIa(ContratoValidado):
     cobertura: Tasa | None
     latencias_ms: dict[str, LatenciasMs]
     costo_usd: float = Field(..., ge=0.0)
-    volumen_bytes: Conteo
+    volumen_bytes: Bytes
     por_categoria: list[CategoriaIa]
 
 
@@ -267,7 +275,7 @@ class ResultadoCandidatoSplicing(ContratoValidado):
     cobertura: Tasa | None
     latencias_ms: dict[str, LatenciasMs]
     costo_usd: float = Field(..., ge=0.0)
-    volumen_bytes: Conteo
+    volumen_bytes: Bytes
     por_categoria: list[CategoriaSplicing]
     por_variante: list[SegmentoRecaptura]
     localizacion: LocalizacionSplicing

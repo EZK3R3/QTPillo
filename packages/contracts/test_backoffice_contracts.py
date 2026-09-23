@@ -316,6 +316,30 @@ def test_evaluacion_corrida_tolerancia():
     assert backoffice_contracts.incoherencias_evaluacion(dato) == ["fraude.autentica.f1: does not match vp/fp/fn"]
 
 
+def _corrida_con_ia_generada(volumen_bytes=103955362, tp=0):
+    """Ejemplo valido del contrato con el bloque ia_generada_shadow del lote 85."""
+    dato = ejemplo("evaluacion_corrida.v1")
+    dato["resultados"]["ia_generada_shadow"] = {
+        "servicio": "innti-dev", "revision": "innti-dev+prompt:ia-generada.v2",
+        "modo": "shadow", "origen_dato": "simulado",
+        "resultados": [{
+            "candidato": "innti-dev", "tipo": "remoto", "tp": tp, "tn": 29, "fp": 0, "fn": 3,
+            "abstenciones": 0, "no_evaluables": 0, "fallos": 0, "cobertura": 1,
+            "latencias_ms": {"p50": 1200, "p95": 2400},
+            "costo_usd": 0.01, "volumen_bytes": volumen_bytes, "por_categoria": [],
+        }],
+        "variantes": [], "oficialidad": "no_oficial", "causas_no_oficialidad": [],
+    }
+    return dato
+
+
+def test_evaluacion_corrida_volumen_bytes_sin_cap_de_conteo():
+    """D15: volumen_bytes (suma de bytes) no hereda el cap de 1e8; los conteos si."""
+    validador("evaluacion_corrida.v1").validate(_corrida_con_ia_generada())
+    assert not validador("evaluacion_corrida.v1").is_valid(_corrida_con_ia_generada(volumen_bytes=-1))
+    assert not validador("evaluacion_corrida.v1").is_valid(_corrida_con_ia_generada(tp=100000001))
+
+
 # --- detecciones.v1 ----------------------------------------------------------------------------
 
 def test_detecciones_copia_congelada_es_la_del_lote_26():

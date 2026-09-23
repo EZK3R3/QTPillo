@@ -77,9 +77,18 @@ SENALES_REQUIEREN_PRODUCTOR = frozenset(
 
 # Versiones que requieren el bloque de recaptura / IA generada / splicing. La
 # validación es acumulativa: v9 exige todo lo de v8 y además su bloque propio.
-VERSIONES_CON_RECAPTURA = frozenset({"v7", "v8", "v9"})
-VERSIONES_CON_IA_GENERADA = frozenset({"v8", "v9"})
-VERSIONES_CON_SPLICING = frozenset({"v9"})
+VERSIONES_CON_RECAPTURA = frozenset({"v7", "v8", "v9", "v10"})
+VERSIONES_CON_IA_GENERADA = frozenset({"v8", "v9", "v10"})
+VERSIONES_CON_SPLICING = frozenset({"v9", "v10"})
+
+# El pin exacto por versión de perfil: v10 (vigente) exige la revisión v2 del
+# prompt; v8/v9 son contratos históricos inmutables y conservan v1. Sin este pin
+# por versión, con código nuevo y DB aún en v9 el perfil vigente seguiría cargando
+# (fail-closed por aceptación revocada) durante la ventana de despliegue.
+IA_GENERADA_REVISION_AUTORIZADA = "innti-dev+prompt:ia-generada.v2"
+IA_GENERADA_PROMPT_VERSION = "ia-generada.v2"
+IA_GENERADA_REVISION_AUTORIZADA_V1 = "innti-dev+prompt:ia-generada.v1"
+IA_GENERADA_PROMPT_VERSION_V1 = "ia-generada.v1"
 
 SPLICING_REVISION_AUTORIZADA = "331b8059c3f55efec1d9075de79dd153413f2061"
 SPLICING_PESOS_CLAVE = "CAT_full_v2"
@@ -371,9 +380,17 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
             raise PerfilInvalido("ia_generada_activa_requiere_ca_futuro")
         if ia_generada_config["servicio"] != "innti-dev":
             raise PerfilInvalido("perfil.pipeline.ia_generada.servicio inválido")
-        if ia_generada_config["revision_autorizada"] != "innti-dev+prompt:ia-generada.v1":
+        esperada_revision = (
+            IA_GENERADA_REVISION_AUTORIZADA if version_pipeline == "v10"
+            else IA_GENERADA_REVISION_AUTORIZADA_V1
+        )
+        esperado_prompt = (
+            IA_GENERADA_PROMPT_VERSION if version_pipeline == "v10"
+            else IA_GENERADA_PROMPT_VERSION_V1
+        )
+        if ia_generada_config["revision_autorizada"] != esperada_revision:
             raise PerfilInvalido("perfil.pipeline.ia_generada.revision_autorizada inválida")
-        if ia_generada_config["prompt_version"] != "ia-generada.v1":
+        if ia_generada_config["prompt_version"] != esperado_prompt:
             raise PerfilInvalido("perfil.pipeline.ia_generada.prompt_version inválida")
         if (
             ia_generada_config["timeout_ms_por_evidencia"] != 10000

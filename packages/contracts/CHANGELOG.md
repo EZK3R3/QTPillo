@@ -97,6 +97,17 @@ el esquema cambia antes que el código; breaking = versión mayor + archivo nuev
 - `congelados/lote26/detecciones.v1.json`: copia byte a byte (sha256 `b5c1779c…`) del esquema con el que
   se generó la migración 26; `check_contracts.CONGELADOS` la usa para reproducir esa migración.
 
+### Fixed
+
+- `schemas/evaluacion_corrida.v1.json` (CA10): `volumen_bytes` de los resultados de
+  `ia_generada_shadow` y `splicing_shadow` usa `$defs/bytes` (`integer`, `minimum` 0,
+  sin `maximum`): una suma de bytes no es un conteo y no hereda el cap de 1e8 de
+  `conteo`, igual que `benchmark_reporte.v1`. La migración forward 85 reemplaza el
+  CHECK `evaluaciones_corridas_payload_esquema` con el literal corregido y corrige
+  `fijar_cache_ia_generada` (referencia ambigua de `id` frente a su parámetro OUT), que
+  dejaba la caché v2 sin escribir. pgTAP 63 cubre ambos; la huella md5 del pgTAP 52 se
+  actualiza; los tipos Py/TS publicados pasan a `Bytes`/`volumen_bytes`.
+
 ### Changed
 
 - `schemas/detecciones.v1.json` (DA-33, DA-37; aclaración compatible, misma versión): `bbox = [x, y, ancho, alto]`

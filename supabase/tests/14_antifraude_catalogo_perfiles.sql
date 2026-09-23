@@ -334,7 +334,7 @@ select throws_like(
 -- ── 6. perfil_vigente(): toda la configuracion de una vez ───────────────────
 select is((select count(*)::int from antifraude.perfil_vigente()), 1, 'hay exactamente un perfil vigente');
 select ok(
-  (select clave = 'perfil-2026-09-v9' and not calibrado
+  (select clave = 'perfil-2026-09-v10' and not calibrado
       and pipeline is not null and pesos is not null and umbrales is not null and bandas is not null
      from antifraude.perfil_vigente()),
   'perfil_vigente() devuelve la clave, calibrado = false y los 4 JSON de configuracion');
@@ -350,7 +350,7 @@ select ok(
   'cada modelo declara etapa, modelo_id, clave y version: la corrida es reproducible');
 select is(
   (select perfil_id from antifraude.perfil_vigente()),
-  (select id from antifraude.perfiles_ejecucion where clave = 'perfil-2026-09-v9'),
+  (select id from antifraude.perfiles_ejecucion where clave = 'perfil-2026-09-v10'),
   'perfil_id es el del perfil vigente sembrado');
 
 -- ── 7. Sin perfil vigente no se toma ninguna corrida; y sin modelos no hay perfil ──

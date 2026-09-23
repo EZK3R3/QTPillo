@@ -61,7 +61,7 @@ select is((select count(*)::int from antifraude.v_calibracion_vigente), 18,
   'la vista devuelve una fila por senal del catalogo');
 select ok((select bool_and(sin_calibrar) from antifraude.v_calibracion_vigente),
   'las 18 senales estan sin calibrar: mientras sea asi el informe no puede afirmar nada sobre los umbrales');
-select ok((select bool_and(perfil_clave = 'perfil-2026-09-v9') from antifraude.v_calibracion_vigente),
+select ok((select bool_and(perfil_clave = 'perfil-2026-09-v10') from antifraude.v_calibracion_vigente),
   'pesos y umbrales salen del PERFIL vigente, no de la ultima version de cada clave');
 select is((select peso_nominal from antifraude.v_calibracion_vigente where clave = 'ia_generada_prob'),
   0.220000::numeric, 'peso_nominal = familia x senal (0,22 x 1,00)');

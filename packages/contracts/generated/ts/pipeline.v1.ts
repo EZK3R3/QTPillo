@@ -87,13 +87,13 @@ export type PipelineV1 = {
     licencia_aprobada: true;
   };
   /**
-   * Productor remoto gobernado de indicios de imagen generada por IA. Solo shadow o desactivado: este contrato no habilita efecto productivo ni seleccion de reemplazo.
+   * Productor remoto gobernado de indicios de imagen generada por IA. Solo shadow o desactivado: este contrato no habilita efecto productivo ni seleccion de reemplazo. La revision `ia-generada.v1` es historica (dada de baja) y `ia-generada.v2` es la vigente; el pin exacto por version de perfil vive en el runtime.
    */
   ia_generada?: {
     modo: "shadow" | "desactivado";
     servicio: "innti-dev";
-    revision_autorizada: "innti-dev+prompt:ia-generada.v1";
-    prompt_version: "ia-generada.v1";
+    revision_autorizada: "innti-dev+prompt:ia-generada.v1" | "innti-dev+prompt:ia-generada.v2";
+    prompt_version: "ia-generada.v1" | "ia-generada.v2";
     timeout_ms_por_evidencia: 10000;
     timeout_ms_corrida: 30000;
   };

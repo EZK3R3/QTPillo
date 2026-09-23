@@ -8,6 +8,7 @@ seguros y ausencia de secretos en resultados.
 from __future__ import annotations
 
 import json
+import uuid
 
 import httpx
 import pytest
@@ -18,6 +19,7 @@ from qtpillo_worker.adaptadores.inferencia.ia_generada import (
     IAGeneradaRemota,
     REVISION_IA_GENERADA,
     SENAL_IA_GENERADA,
+    USER_AGENT_IA_GENERADA,
 )
 
 def _png() -> bytes:
@@ -126,6 +128,35 @@ def test_evaluada_conserva_indicador_y_confianza():
     assert medicion["detalle"]["servicio"] == "innti-dev"
     assert gobierno.reservas == 1 and gobierno.cierres == [("tx-1", "exito")]
     assert len(_handler.llamadas) == 1
+
+
+def test_pedido_canonico_y_pin_de_digest():
+    """El body del request usa exactamente el prompt canónico y la revisión v2.
+
+    El pin de sha256 obliga a revisar la versión al cambiar una sola palabra.
+    """
+    import hashlib
+
+    from qtpillo_worker.adaptadores.inferencia.ia_generada import (
+        ESQUEMA_SALIDA,
+        PROMPT_IA_GENERADA,
+        PROMPT_VERSION_IA_GENERADA,
+    )
+
+    gobierno = _Gobierno()
+    adaptador = _adaptador(_handler(_respuesta()), gobierno)
+    _handler.llamadas = []
+    adaptador.evaluar(PNG, evidencia_id=EVID)
+    cuerpo = json.loads(_handler.llamadas[-1].content)
+    textos = [parte["text"] for parte in cuerpo["messages"][0]["content"]
+              if parte["type"] == "text"]
+    assert textos == [PROMPT_IA_GENERADA]
+    assert cuerpo["response_format"]["json_schema"]["schema"] == ESQUEMA_SALIDA
+    assert hashlib.sha256(PROMPT_IA_GENERADA.encode("utf-8")).hexdigest() == (
+        "d2c04356d36ee16f643321b92432c2cb45a18c861e75aa80341c5ae37013dc28"
+    )
+    assert PROMPT_VERSION_IA_GENERADA == "ia-generada.v2"
+    assert REVISION_IA_GENERADA == "innti-dev+prompt:ia-generada.v2"
 
 
 def test_sin_autorizacion_no_hace_requests():
@@ -285,3 +316,32 @@ def test_limite_segundos_autorizado_acota_el_request():
     resultado = adaptador.evaluar(PNG, evidencia_id=EVID)
     assert resultado["detalle"]["estado_detector"] == "evaluada"
     assert tiempos == [1.0]
+
+
+def test_request_envia_session_uuid_y_user_agent_propio():
+    """Contrato de cliente opencode-go: session id v4 + UA propio, sin perder auth."""
+    gobierno = _Gobierno()
+    adaptador = _adaptador(_handler(_respuesta()), gobierno)
+    _handler.llamadas = []
+    adaptador.evaluar(PNG, evidencia_id=EVID)
+    assert len(_handler.llamadas) == 1
+    cabeceras = _handler.llamadas[-1].headers
+    session = cabeceras.get("x-opencode-session")
+    assert session is not None
+    assert uuid.UUID(session).version == 4
+    assert cabeceras.get("user-agent") == USER_AGENT_IA_GENERADA
+    assert not cabeceras.get("user-agent", "").startswith("python-httpx")
+    assert cabeceras.get("authorization") == "Bearer clave-secreta"
+
+
+def test_dos_evaluaciones_producen_session_ids_distintos():
+    """Una sesión por request: muestras independientes no comparten conversación."""
+    gobierno = _Gobierno()
+    adaptador = _adaptador(_handler(_respuesta()), gobierno)
+    _handler.llamadas = []
+    adaptador.evaluar(PNG, evidencia_id=EVID)
+    adaptador.evaluar(PNG + bytes([1]), evidencia_id=EVID)
+    assert len(_handler.llamadas) == 2
+    sesiones = [request.headers.get("x-opencode-session") for request in _handler.llamadas]
+    assert all(sesion is not None for sesion in sesiones)
+    assert sesiones[0] != sesiones[1]
