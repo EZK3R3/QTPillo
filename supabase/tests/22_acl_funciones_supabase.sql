@@ -40,7 +40,7 @@ where n.nspname in ('public','antifraude') and p.prokind = 'f'
     'mapa_calor_reportes','serie_reportes','crear_cliente_integracion',
     'rotar_cliente_integracion','cambiar_activo_cliente_integracion',
     'crear_borrador_perfil','publicar_configuracion','registrar_clave_firma',
-    'reservar_analisis_simulacion','publicar_corpus_cnt'))
+    'reservar_analisis_simulacion','publicar_corpus_cnt','publicar_fuente_normativa'))
 order by r.rol, n.nspname, p.proname;
 
 -- E11: el comportamiento efectivo del DEFAULT, no su representacion, para todos los roles
@@ -66,6 +66,14 @@ select is(pg_temp.puede('qtpillo_simulador', 'public.neuralmask_derivada_valida(
 select is(pg_temp.puede('qtpillo_worker', 'public.neuralmask_derivada_valida(uuid,uuid)'), true,
   'qtpillo_worker ejecuta neuralmask_derivada_valida');
 
+-- Lote 83: la seleccion de la allowlist normativa es solo del worker; la administracion entra
+-- por la RPC auditada, que si esta en la lista blanca de authenticated.
+select is(pg_temp.puede('qtpillo_worker', 'public.fuentes_normativas_habilitadas(text,date,boolean)'), true,
+  'qtpillo_worker ejecuta la seleccion habilitada de fuentes normativas');
+select is(pg_temp.puede(r, 'public.fuentes_normativas_habilitadas(text,date,boolean)'), false,
+  r || ' no ejecuta la seleccion habilitada de fuentes normativas')
+  from (values ('anon'), ('authenticated'), ('service_role'), ('qtpillo_api'), ('qtpillo_simulador')) as v(r);
+
 -- La lista blanca de authenticated incluye las funciones del backoffice, con su guarda dentro
 select is(pg_temp.puede('authenticated', f), true, 'authenticated ejecuta ' || f)
 from (values ('public.app_es_administrador()'), ('public.mis_reportes()'),
@@ -80,7 +88,8 @@ from (values ('public.app_es_administrador()'), ('public.mis_reportes()'),
   ('antifraude.crear_borrador_perfil(text,uuid,uuid,uuid,uuid,jsonb,text)'),
   ('public.publicar_configuracion(text,jsonb,text)'),
   ('public.registrar_clave_firma(text,text,uuid)'),
-  ('public.reservar_analisis_simulacion(uuid)')) v(f);
+  ('public.reservar_analisis_simulacion(uuid)'),
+  ('public.publicar_fuente_normativa(jsonb)')) v(f);
 
 select is(pg_temp.puede('anon', 'public.limites_captura()'), true, 'anon conserva limites de captura');
 select is(pg_temp.puede('authenticated', 'public.registrar_acceso_evidencia(uuid,text)'), true,

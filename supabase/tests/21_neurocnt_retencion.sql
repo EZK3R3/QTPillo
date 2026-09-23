@@ -5,6 +5,9 @@ begin;
 -- Membresia y acceso a pgTAP se revierten con el ROLLBACK final.
 grant qtpillo_worker, qtpillo_api to postgres;
 grant usage on schema extensions to qtpillo_worker, qtpillo_api;
+-- Fixture honesto: la fuente de prueba esta marcada simulada y la guardia de llamada
+-- (lote 83) solo admite simuladas con qtpillo.entorno=desarrollo (fail-closed).
+select set_config('qtpillo.entorno','desarrollo',true);
 select * from no_plan();
 -- El catalogo se habilita por la via humana auditada (lote 75) tras crear la identidad administradora.
 insert into auth.users(instance_id,id,aud,role,email,created_at,updated_at) values
@@ -31,8 +34,8 @@ update public.analisis a set estado='en_proceso',pipeline_version=(select c.valo
 insert into public.modelos_ia(id,clave,nombre,proveedor,tipo,version,prompt_version,licencia) values
 ('21000000-0000-4000-8000-000000000040','t21-vlm','t21-vlm','mock','vlm','1','visual.v1','MIT'),
 ('21000000-0000-4000-8000-000000000041','t21-llm','t21-llm','mock','llm','1','normativo.v1','MIT');
-insert into public.fuentes_normativas(id,tipo,titulo,dominio,url_base,referencia_oficial,activa,verificada) values
-('21000000-0000-4000-8000-000000000050','ley','Fuente simulada de prueba','normativa.example.test','https://normativa.example.test/ley','Solo prueba',true,true);
+insert into public.fuentes_normativas(id,tipo,titulo,dominio,url_base,referencia_oficial,activa,verificada,simulada) values
+('21000000-0000-4000-8000-000000000050','ley','Fuente simulada de prueba','normativa.example.test','https://normativa.example.test/ley','Solo prueba',true,true,true);
 create temporary table ids21 as select public.registrar_neurocnt('21000000-0000-4000-8000-000000000030','21000000-0000-4000-8000-000000000010',(select pipeline_version from public.analisis where id='21000000-0000-4000-8000-000000000030'),'test21') as ejecucion;
 select count(*) from public.tomar_neurocnt('test21-worker');
 select set_config('qtpillo.neurocnt_token',(select token::text from public.neurocnt_ejecuciones where id=(select ejecucion from ids21)),true);

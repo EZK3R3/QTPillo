@@ -146,6 +146,36 @@ un valor neutral. Las vistas de métricas solo cuentan corridas reales.
 Este worker no registra ni espera subtrabajos NeuroCNT, clasificador, OCR,
 Plate Recognizer o NeuralMask. Esos resultados pertenecen a otros workers/CAs.
 
+## Consulta normativa web controlada (adaptador de la herramienta)
+
+`adaptadores/fuentes/consulta_normativa.py` implementa `ProveedorConsultaNormativa`
+para la posición 5 de NeuroCNT. La fuente se toma de la allowlist administrada por
+RPC, se recontrasta antes de la red y la base sigue siendo la autoridad en el INSERT.
+La defensa de red resuelve todas las direcciones A/AAAA y rechaza cualquier dirección
+no pública (privada, loopback, link-local, multicast, reservada, unspecified o de
+metadatos, con desmapeo de IPv4-mapped); conecta a la IP validada conservando `Host`
+original y SNI (`extensions['sni_hostname']`), desactiva las redirecciones automáticas
+y revalida cada salto manual. Los límites son fijos (10 s, 2 MB, 3 redirecciones, 10
+fragmentos, 2 intentos con un solo reintento transitorio) y no varían por entorno. El
+saneamiento usa `html.parser` de la biblioteca estándar y el texto saneado es el
+entregable; nunca se persiste HTML crudo. El repositorio abre la consulta ANTES de la
+red, la cierra con el estado real y verifica la huella SHA-256 contra la base.
+
+Una fuente `simulada` solo se consulta con `QTPILLO_ENTORNO=desarrollo`; en cualquier
+otro caso la herramienta falla `fuente_no_habilitada` sin abrir la consulta y la base
+la rechaza con `neurocnt_fuente_simulada_en_produccion`. La orquestación durable,
+lease, token y pasos pertenecen a la posición 7.
+
+Comando controlado del smoke offline adversarial:
+
+```text
+NEUROCNT_CONSULTA_SMOKE=1 pnpm worker:neurocnt-consulta:smoke
+```
+
+Sin `NEUROCNT_CONSULTA_SMOKE=1` el CLI sale con 3 y no abre nada; el smoke nunca usa
+red real (transporte simulado y resolver falso) y su salida es JSON con códigos y
+conteos, sin HTML ni URLs con secretos.
+
 ## Recaptura v7 (operación shadow)
 
 El productor `recaptura_pantalla_shadow` ejecuta únicamente el detector propio

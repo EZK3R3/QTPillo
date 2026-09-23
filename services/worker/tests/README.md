@@ -15,6 +15,19 @@ los tests marcados `integracion` y nunca requiere red ni secretos.
   está marcado `integracion` y requiere autorización/variables inyectadas por
   el operador.
 * `test_ia_generada.py` y las demás suites: regresiones de productores previos.
+* `test_consulta_normativa.py`: saneamiento (`html.parser`, scripts/navegación
+  inertes, entidades, texto plano, MIME no soportado, split en oraciones y dedupe),
+  ranking determinista (normalización, términos, coincidencia primero por llegada,
+  tope), defensa de red con resolver falso y `httpx.MockTransport` (destinos
+  prohibidos, IPv4-mapped, redirección dentro/fuera de alcance, exceso de
+  redirecciones, esquema no HTTPS, cuerpo sobre el límite, timeout/503 con reintento,
+  4xx sin reintento, MIME binario, aserción de IP + `Host` + `sni_hostname`),
+  `ConsultaNormativaWeb` (apertura antes de la red, los tres estados con contrato
+  válido, fuente no habilitada sin abrir, simulada en producción sin abrir, huella
+  inconsistente) y el repositorio Postgres con cursor/conexión falsos (token y
+  entorno por transacción, sin `intento`, verificación de huella y cierre fallido).
+* `test_consulta_normativa_smoke.py`: exits del smoke opt-in (3 sin opt-in, 0 con
+  opt-in, 2 ante desvío) y salida sin contenido crudo.
 
 La orquestación NeuroCNT, lease, persistencia por fases y pruebas con roles
 reales pertenecen a la posición 7 y no se declaran cubiertas aquí.

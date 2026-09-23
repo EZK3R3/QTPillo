@@ -168,6 +168,25 @@ El intento anterior del smoke live exponía un hueco de contrato: el proveedor r
 
 Las versiones permanecen en `0.0.0` (sin bump ni tag). El rollback consiste en desactivar la frontera por entorno (`NEUROCNT_VLM_HABILITADO=0`) y, en una base desplegada, aplicar una corrección forward-only que conserve la fila; no hay cambio de contrato ni de CHECK que revertir.
 
+## Evidencia de cierre técnico CA-neurocnt-consulta — 2026-09-22
+
+Consulta normativa web controlada (allowlist por RPC auditada, marca `simulada` inmutable, guardia de entorno, selección habilitada, defensa SSRF en el adaptador y cierre coherente). Migraciones 82-84, pgTAP 60-62 y las suites del worker. Sin secretos, respuestas crudas ni URLs privadas.
+
+| Gate | Comando/entorno | Resultado |
+|---|---|---|
+| Lock | `uv lock --check` | **PASS** |
+| Suites focales sin red | `uv run --frozen python -m pytest services/worker/tests/test_consulta_normativa.py services/worker/tests/test_consulta_normativa_smoke.py -m 'not integracion' -q` | **38 passed** |
+| Núcleo | `uv run --frozen python -m pytest packages/clasificador -q` | **127 passed** |
+| Contratos | `uv run --frozen python packages/contracts/neurocnt_contracts.py --check` | **OK: 10 NeuroCNT schemas; 7 SQL constraints (1 frozen)** |
+| Contratos generados (byte-igualdad) | `uv run --frozen python -m pytest packages/contracts/test_pg_jsonschema_contracts.py -q` | **61 passed** |
+| Gate Python | `uv run --frozen python scripts/verify.py` | **PASS: 675 passed, 1 skipped, 8 deselected**; 3 pruebas `unittest` del arnés también pasan |
+| Arnés PostgreSQL/pgTAP | `HARNESS_PASSES=1` y shim `sed → /opt/homebrew/bin/gsed`; `bash infra/pg-harness/run.sh --tests` | **PASS: 67 archivos, 3241 ok, 0 not_ok**; las pruebas 60/61/62 pasan 30/15/9 y 19/21/22 siguen verdes; loader: 10 perfiles, 8 cargan, 0 fallos |
+| Supabase local con Docker | `pnpm db:reset` seguido de `pnpm db:test` | **PASS: 67 archivos, 3241 tests**, con `pg_jsonschema`, PostGIS, pgvector y pg_cron reales |
+| Smoke offline | `pnpm worker:neurocnt-consulta:smoke` sin y con `NEUROCNT_CONSULTA_SMOKE=1` | **exit 3** sin opt-in (fail-closed) y **exit 0** con opt-in (7 casos, 0 desviados); salida JSON con códigos y conteos, sin HTML ni secretos |
+| Contratos/núcleo protegidos | `git diff --exit-code -- packages/contracts/schemas packages/contracts/congelados/lote29 packages/contracts/neurocnt_contracts.py packages/contracts/test_neurocnt_contracts.py packages/clasificador supabase/migrations/20260915001100_46_contratos_compatibles_pg_jsonschema.sql supabase/tests/20_neurocnt_contratos.sql supabase/tests/33_contratos_compatibles_pg_jsonschema.sql` | **PASS; sin cambios protegidos** |
+
+Las versiones permanecen en `0.0.0` (sin bump ni tag). El rollback consiste en revertir el change set (sin migración aplicada no hay efectos) y, en una base desplegada, aplicar una corrección forward-only; `NEUROCNT_CONSULTA_SMOKE=0` desactiva el smoke. No se siembran fuentes ficticias ni se presentan consultas de prueba como reales: una fuente `simulada` solo se admite con `QTPILLO_ENTORNO=desarrollo`.
+
 ## Limpieza
 
 Los documentos normativos describen el estado actual. La planificación técnica histórica `RoadmapReto1.md` se retiró después de conservar requisitos y decisiones vigentes en sus documentos canónicos. Se mantienen la fuente oficial `LineamientosTecnicos.pdf` y la guía de marca, porque aportan información primaria. Las versiones de JSON Schema identifican contratos, no borradores obsoletos.

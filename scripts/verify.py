@@ -42,6 +42,8 @@ CHECKS = (
       "services/worker/tests/test_benchmark_ia_generada.py",
       "services/worker/tests/test_neurocnt_vlm.py",
       "services/worker/tests/test_neurocnt_vlm_smoke.py",
+      "services/worker/tests/test_consulta_normativa.py",
+      "services/worker/tests/test_consulta_normativa_smoke.py",
        "-q"],
     ["-m", "pytest", "--import-mode=prepend", "-m", "not integracion",
      "packages/pixelguard/tests/test_splicing_shadow.py",
