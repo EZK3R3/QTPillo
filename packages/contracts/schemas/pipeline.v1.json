@@ -101,13 +101,13 @@
     },
     "ia_generada": {
       "type": "object", "additionalProperties": false,
-      "description": "Productor remoto gobernado de indicios de imagen generada por IA. Solo shadow o desactivado: este contrato no habilita efecto productivo ni seleccion de reemplazo.",
+      "description": "Productor remoto gobernado de indicios de imagen generada por IA. Solo shadow o desactivado: este contrato no habilita efecto productivo ni seleccion de reemplazo. La revision `ia-generada.v1` es historica (dada de baja) y `ia-generada.v2` es la vigente; el pin exacto por version de perfil vive en el runtime.",
       "required": ["modo", "servicio", "revision_autorizada", "prompt_version", "timeout_ms_por_evidencia", "timeout_ms_corrida"],
       "properties": {
         "modo": { "enum": ["shadow", "desactivado"] },
         "servicio": { "const": "innti-dev" },
-        "revision_autorizada": { "const": "innti-dev+prompt:ia-generada.v1" },
-        "prompt_version": { "const": "ia-generada.v1" },
+        "revision_autorizada": { "enum": ["innti-dev+prompt:ia-generada.v1", "innti-dev+prompt:ia-generada.v2"] },
+        "prompt_version": { "enum": ["ia-generada.v1", "ia-generada.v2"] },
         "timeout_ms_por_evidencia": { "const": 10000 },
         "timeout_ms_corrida": { "const": 30000 }
       }
@@ -147,6 +147,10 @@
     },
     {
       "if": { "properties": { "version": { "const": "v9" } } },
+      "then": { "required": ["recaptura", "ia_generada", "splicing"] }
+    },
+    {
+      "if": { "properties": { "version": { "const": "v10" } } },
       "then": { "required": ["recaptura", "ia_generada", "splicing"] }
     }
   ]

@@ -20,7 +20,7 @@ select set_config('qtpillo.t52_literal',
 
 select isnt(current_setting('qtpillo.t52_literal'), '',
   'evaluaciones_corridas_payload_esquema valida con json_matches_schema');
-select is(md5(current_setting('qtpillo.t52_literal')::jsonb::text), '5541f1164406d0fc402e5e1153ad2602',
+select is(md5(current_setting('qtpillo.t52_literal')::jsonb::text), 'd7cbc1508e3d77f13c672716a028a416',
   'el literal es la copia expandida de evaluacion_corrida.v1.json (huella del jsonb)');
 select is(current_setting('qtpillo.t52_literal')::jsonb ->> '$id',
   'https://qtpillo.quipux.com/schemas/evaluacion_corrida.v1.json', 'con el $id del contrato');

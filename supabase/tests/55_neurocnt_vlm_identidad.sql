@@ -77,8 +77,8 @@ select is((select parametros->>'transporte' from public.modelos_ia where clave =
           'el transporte exige derivadas minimizadas');
 select is((select tipo::text from public.modelos_ia where clave = 'innti-dev'), 'detector_ia',
            'la identidad shadow permanece detector_ia');
-select is((select prompt_version from public.modelos_ia where clave = 'innti-dev'), 'ia-generada.v1',
-          'la identidad shadow conserva su prompt');
+select is((select prompt_version from public.modelos_ia where clave = 'innti-dev'), 'ia-generada.v2',
+          'la identidad shadow declara su prompt v2');
 select ok((select id <> (select id from public.modelos_ia where clave = 'innti-dev')
               from public.modelos_ia where clave = 'neurocnt-vlm-innti-dev'),
            'las identidades tienen UUID distintos');

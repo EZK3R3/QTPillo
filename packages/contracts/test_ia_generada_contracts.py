@@ -43,8 +43,8 @@ class TestPipelineV8(unittest.TestCase):
             "ia_generada": {
                 "modo": "shadow",
                 "servicio": "innti-dev",
-                "revision_autorizada": "innti-dev+prompt:ia-generada.v1",
-                "prompt_version": "ia-generada.v1",
+                "revision_autorizada": "innti-dev+prompt:ia-generada.v2",
+                "prompt_version": "ia-generada.v2",
                 "timeout_ms_por_evidencia": 10000,
                 "timeout_ms_corrida": 30000,
             },
@@ -69,10 +69,58 @@ class TestPipelineV8(unittest.TestCase):
         self.assertFalse(_validator("pipeline.v1.json").is_valid(payload))
 
 
+class TestPipelineV10(unittest.TestCase):
+    def _pipeline(self) -> dict:
+        return {
+            "version": "v10",
+            "etapas": ["integridad", "recaptura", "ia_generada", "splicing", "score"],
+            "compuertas": {},
+            "minimo_senales": 1,
+            "familias_obligatorias": [],
+            "recaptura": {
+                "modo": "shadow",
+                "revision_autorizada": "recaptura_fft_cpu.v1",
+                "categorias_visibles": ["moire", "cuadricula_pixeles", "bandas_refresco", "reflejos"],
+                "timeout_ms_por_evidencia": 500,
+                "timeout_ms_corrida": 1500,
+                "licencia_aprobada": True,
+            },
+            "ia_generada": {
+                "modo": "shadow", "servicio": "innti-dev",
+                "revision_autorizada": "innti-dev+prompt:ia-generada.v2",
+                "prompt_version": "ia-generada.v2",
+                "timeout_ms_por_evidencia": 10000, "timeout_ms_corrida": 30000,
+            },
+            "splicing": {
+                "modo": "shadow",
+                "revision_autorizada": "331b8059c3f55efec1d9075de79dd153413f2061",
+                "pesos_clave": "CAT_full_v2",
+                "timeout_ms_por_evidencia": 150000, "timeout_ms_corrida": 450000,
+                "indicador_agregacion": "percentil_99", "corte_localizacion": 0.5,
+                "mapa_max_lado_px": 1024,
+                "categorias_visibles": ["splicing", "copy_move"],
+            },
+        }
+
+    def test_v10_valido(self) -> None:
+        _validator("pipeline.v1.json").validate(self._pipeline())
+
+    def test_v10_sin_splicing_falla(self) -> None:
+        payload = self._pipeline()
+        del payload["splicing"]
+        self.assertFalse(_validator("pipeline.v1.json").is_valid(payload))
+
+    def test_v10_revision_desconocida_falla(self) -> None:
+        payload = self._pipeline()
+        payload["ia_generada"]["revision_autorizada"] = "innti-dev+prompt:ia-generada.v9"
+        payload["ia_generada"]["prompt_version"] = "ia-generada.v9"
+        self.assertFalse(_validator("pipeline.v1.json").is_valid(payload))
+
+
 class TestSenalDetalleSeguro(unittest.TestCase):
     def test_campos_seguros_admitidos(self) -> None:
         detalle = {
-            "servicio": "innti-dev", "prompt_version": "ia-generada.v1",
+            "servicio": "innti-dev", "prompt_version": "ia-generada.v2",
             "categorias_ia": ["ia_generada"], "estado_detector": "evaluada",
             "modo": "shadow", "pipeline": "v8",
             "productor_id": "ia_generada_remota_shadow", "origen_dato": "real",
@@ -131,7 +179,7 @@ class TestReporteIAGenerada(unittest.TestCase):
 
     def test_bloque_valido(self) -> None:
         bloque = {
-            "servicio": "innti-dev", "revision": "innti-dev+prompt:ia-generada.v1",
+            "servicio": "innti-dev", "revision": "innti-dev+prompt:ia-generada.v2",
             "modo": "shadow", "origen_dato": "simulado",
             "resultados": [self._resultado("innti-dev"), self._resultado("deepseek-v4-flash-vision-exp")],
             "variantes": [{"eje": "variante", "valor": "recompresion", "muestras": 1, "evaluadas": 1, "cobertura": 1.0}],
@@ -148,7 +196,7 @@ class TestValidadorYMeta(unittest.TestCase):
     def test_validador_detecta_candidato_no_autorizado(self) -> None:
         payload = {
             "resultados": {"ia_generada_shadow": {
-                "servicio": "innti-dev", "revision": "innti-dev+prompt:ia-generada.v1",
+                "servicio": "innti-dev", "revision": "innti-dev+prompt:ia-generada.v2",
                 "modo": "shadow", "origen_dato": "simulado",
                 "resultados": [{"candidato": "kimi-k3", "latencias_ms": {"p50": 0, "p95": 0},
                                 "costo_usd": 0, "volumen_bytes": 0}],
@@ -157,6 +205,19 @@ class TestValidadorYMeta(unittest.TestCase):
         }
         errores = ia_generada_contracts.validar_ia_generada_shadow(payload)
         self.assertIn("candidato_no_autorizado", errores)
+
+    def test_validador_rechaza_revision_anterior(self) -> None:
+        payload = {
+            "resultados": {"ia_generada_shadow": {
+                "servicio": "innti-dev", "revision": "innti-dev+prompt:ia-generada.v1",
+                "modo": "shadow", "origen_dato": "simulado",
+                "resultados": [{"candidato": "innti-dev", "latencias_ms": {"p50": 0, "p95": 0},
+                                "costo_usd": 0, "volumen_bytes": 0}],
+                "oficialidad": "no_oficial", "causas_no_oficialidad": [],
+            }}
+        }
+        errores = ia_generada_contracts.validar_ia_generada_shadow(payload)
+        self.assertIn("servicio_no_autorizado", errores)
 
     def test_oficialidad_exige_condiciones(self) -> None:
         self.assertFalse(ia_generada_contracts.es_oficial(
@@ -176,6 +237,8 @@ class TestValidadorYMeta(unittest.TestCase):
         ia_generada_contracts.check()
         self.assertTrue((ROOT / "supabase/migrations/20260919000700_68_ia_generada_shadow_contrato.sql").exists())
         self.assertTrue((ROOT / "supabase/tests/47_ia_generada_shadow_contrato.sql").exists())
+        self.assertTrue((ROOT / "supabase/migrations/20260922000400_80_ia_generada_v2_contrato.sql").exists())
+        self.assertTrue((ROOT / "supabase/tests/58_ia_generada_v2_contrato.sql").exists())
 
 
 if __name__ == "__main__":

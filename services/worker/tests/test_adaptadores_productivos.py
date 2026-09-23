@@ -120,8 +120,8 @@ class TestProductorIAGeneradaConfigurado(unittest.TestCase):
             recaptura=None,
             ia_generada={
                 "modo": modo, "servicio": "innti-dev",
-                "revision_autorizada": "innti-dev+prompt:ia-generada.v1",
-                "prompt_version": "ia-generada.v1",
+                "revision_autorizada": "innti-dev+prompt:ia-generada.v2",
+                "prompt_version": "ia-generada.v2",
                 "timeout_ms_por_evidencia": 10000, "timeout_ms_corrida": 30000,
             },
             productores_por_etapa={"ia_generada": (declaracion,)},

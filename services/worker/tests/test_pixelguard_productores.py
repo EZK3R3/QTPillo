@@ -282,8 +282,8 @@ def test_composicion_propaga_proveedores_ia_al_productor_remoto():
         recaptura=None,
         ia_generada={
             "modo": "shadow", "servicio": "innti-dev",
-            "revision_autorizada": "innti-dev+prompt:ia-generada.v1",
-            "prompt_version": "ia-generada.v1",
+            "revision_autorizada": "innti-dev+prompt:ia-generada.v2",
+            "prompt_version": "ia-generada.v2",
             "timeout_ms_por_evidencia": 10000, "timeout_ms_corrida": 30000,
         },
         productores_por_etapa={"ia_generada": (declaracion,)},

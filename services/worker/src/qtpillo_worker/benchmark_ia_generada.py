@@ -27,6 +27,7 @@ from qtpillo_pixelguard.dataset import (
 
 from .adaptadores.inferencia.ia_generada import (
     MODELO_IA_GENERADA,
+    PROMPT_VERSION_IA_GENERADA,
     REVISION_IA_GENERADA,
     SERVICIO_IA_GENERADA,
 )
@@ -306,7 +307,7 @@ def reporte_a_evaluacion_corrida(
         "version": 1,
         "ejecutada_en": reporte.fecha,
         "perfil_ejecucion_id": perfil_ejecucion_id,
-        "prompt_version": "ia-generada.v1",
+        "prompt_version": PROMPT_VERSION_IA_GENERADA,
         "dataset": {
             "version": reporte.dataset_version, "hash": reporte.dataset_hash,
             "particion": reporte.particion, "semilla": semilla,

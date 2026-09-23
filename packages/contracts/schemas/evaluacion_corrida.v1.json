@@ -231,6 +231,11 @@
       "maximum": 100000000,
       "description": "Conteo acotado para que la suma de cuatro conteos quepa en integer."
     },
+    "bytes": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Volumen acumulado en bytes (suma de tamanos reales). No hereda el cap de conteo: un volumen de bytes no es un conteo y no tiene tope; mismo criterio que benchmark_reporte.v1."
+    },
     "tasa": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
     "milisegundos": { "type": "number", "minimum": 0, "maximum": 86400000 },
     "corte_recaptura": {
@@ -263,7 +268,7 @@
         "cobertura": { "$ref": "#/$defs/tasa" },
         "latencias_ms": { "type": "object", "additionalProperties": { "type": "number", "minimum": 0 } },
         "costo_usd": { "type": "number", "minimum": 0 },
-        "volumen_bytes": { "$ref": "#/$defs/conteo" },
+        "volumen_bytes": { "$ref": "#/$defs/bytes" },
         "por_categoria": { "type": "array", "items": { "$ref": "#/$defs/categoria_ia" } }
       }
     },
@@ -312,7 +317,7 @@
         "cobertura": { "$ref": "#/$defs/tasa" },
         "latencias_ms": { "type": "object", "additionalProperties": { "type": "number", "minimum": 0 } },
         "costo_usd": { "type": "number", "minimum": 0 },
-        "volumen_bytes": { "$ref": "#/$defs/conteo" },
+        "volumen_bytes": { "$ref": "#/$defs/bytes" },
         "por_categoria": { "type": "array", "items": { "$ref": "#/$defs/categoria_splicing" } },
         "por_variante": { "type": "array", "items": { "$ref": "#/$defs/segmento_recaptura" } },
         "localizacion": { "$ref": "#/$defs/localizacion_splicing" }

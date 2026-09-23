@@ -212,7 +212,7 @@ def test_cli_run_persiste_agregado():
     )
     assert salida["evaluacion_id"] == "eval-1"
     assert salida["oficialidad"] == "no_oficial"
-    assert repo.payload["prompt_version"] == "ia-generada.v1"
+    assert repo.payload["prompt_version"] == "ia-generada.v2"
 
 
 def test_cli_run_oficialidad_derivada_sin_transferencias_abiertas():
@@ -290,10 +290,10 @@ def test_revision_compuesta_por_candidato():
         revision_autorizada,
     )
 
-    assert revision_autorizada("innti-dev") == "innti-dev+prompt:ia-generada.v1"
+    assert revision_autorizada("innti-dev") == "innti-dev+prompt:ia-generada.v2"
     assert revision_autorizada("innti-dev") == REVISION_IA_GENERADA
     assert (revision_autorizada("deepseek-v4-flash-vision-exp")
-            == "deepseek-v4-flash-vision-exp+prompt:ia-generada.v1")
+            == "deepseek-v4-flash-vision-exp+prompt:ia-generada.v2")
 
 
 def test_adaptador_deriva_revision_del_servicio():
@@ -303,8 +303,8 @@ def test_adaptador_deriva_revision_del_servicio():
     innti = construir_adaptador(worker, "innti-dev", "k", "ds-2026-09-v1")
     secundario = construir_adaptador(
         worker, "deepseek-v4-flash-vision-exp", "k", "ds-2026-09-v1")
-    assert innti.revision == "innti-dev+prompt:ia-generada.v1"
-    assert secundario.revision == "deepseek-v4-flash-vision-exp+prompt:ia-generada.v1"
+    assert innti.revision == "innti-dev+prompt:ia-generada.v2"
+    assert secundario.revision == "deepseek-v4-flash-vision-exp+prompt:ia-generada.v2"
 
 
 def test_cli_smoke_secundario_registra_revision_propia():
@@ -322,7 +322,7 @@ def test_cli_smoke_secundario_registra_revision_propia():
     assert worker.aceptaciones
     assert worker.aceptaciones[0][1] == "deepseek-v4-flash-vision-exp"
     assert (worker.aceptaciones[0][3]
-            == "deepseek-v4-flash-vision-exp+prompt:ia-generada.v1")
+            == "deepseek-v4-flash-vision-exp+prompt:ia-generada.v2")
     assert worker.aceptaciones[0][-1] == worker.transferencia_id
 
 
@@ -349,7 +349,7 @@ def test_cli_run_secundario_deriva_smoke_con_revision_propia():
     # La aceptación de smoke se consulta con la revisión del candidato; con la
     # revisión de `innti-dev` la oficialidad quedaría en `no_oficial`.
     assert any(
-        revision == "deepseek-v4-flash-vision-exp+prompt:ia-generada.v1"
+        revision == "deepseek-v4-flash-vision-exp+prompt:ia-generada.v2"
         for (_servicio, _modelo, revision, _prompt) in worker.aceptacion_consultas
     )
     assert salida["oficialidad"] == "oficial"

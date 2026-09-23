@@ -104,29 +104,29 @@ select is(
 select is(
   (select array_agg(distinct perfil order by perfil) from t51_modelos
     where m ->> 'clave' = 'splicing-catnet' and (m ->> 'productor_id' <> 'splicing-catnet' or m ? 'timeout_ms')),
-  array['perfil-2026-09-v9'],
-  'antes del v9 splicing-catnet publica su clave y ningun presupuesto');
+  array['perfil-2026-09-v10','perfil-2026-09-v9'],
+  'solo v9 y v10 publican splicing-catnet con productor_id y presupuesto');
 
 -- ── 3. El perfil vigente ────────────────────────────────────────────────────
 select is(
   (select m -> 'senales_esperadas' from t51_modelos
-    where perfil = 'perfil-2026-09-v9' and m ->> 'clave' = 'motor-reglas-pico-placa'),
+    where perfil = 'perfil-2026-09-v10' and m ->> 'clave' = 'motor-reglas-pico-placa'),
   '["gps_en_ciudad","exif_gps_desvio"]'::jsonb,
-  'v9: el motor de pico y placa cede hora_vs_sol, clima y OSM al productor de contexto');
+  'v10: el motor de pico y placa cede hora_vs_sol, clima y OSM al productor de contexto');
 select is(
   (select m -> 'senales_esperadas' from t51_modelos
-    where perfil = 'perfil-2026-09-v9' and m ->> 'productor_id' = 'contexto_geotemporal_reporte'),
+    where perfil = 'perfil-2026-09-v10' and m ->> 'productor_id' = 'contexto_geotemporal_reporte'),
   '["hora_vs_sol","clima_coherente","osm_coherente"]'::jsonb,
   'y contexto_geotemporal_reporte las produce desde el insumo contexto');
 select is(
   (select jsonb_object_agg(m ->> 'productor_id', m -> 'timeout_ms') from t51_modelos
-    where perfil = 'perfil-2026-09-v9' and m ? 'timeout_ms'),
+    where perfil = 'perfil-2026-09-v10' and m ? 'timeout_ms'),
   '{"duplicados_hashes": 1000, "recaptura_pantalla_shadow": 1500, "ia_generada_remota_shadow": 30000, "catnet_splicing_shadow": 450000}'::jsonb,
-  'v9 presupuesta hashes, recaptura, IA generada y CAT-Net');
+  'v10 presupuesta hashes, recaptura, IA generada y CAT-Net');
 select is(
   (select m ->> 'productor_id' from t51_modelos
-    where perfil = 'perfil-2026-09-v9' and m ->> 'clave' = 'splicing-trufor'),
-  'splicing_trufor_shadow', 'v9 publica TruFor como productor shadow');
+    where perfil = 'perfil-2026-09-v10' and m ->> 'clave' = 'splicing-trufor'),
+  'splicing_trufor_shadow', 'v10 publica TruFor como productor shadow');
 
 set local role qtpillo_worker;
 select is((select modelos from antifraude.perfil_vigente()),

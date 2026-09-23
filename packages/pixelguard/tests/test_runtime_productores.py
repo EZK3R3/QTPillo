@@ -977,7 +977,7 @@ def test_ia_generada_prob_shadow_conserva_valor_y_no_aporta_score():
         "confianza": 0.6, "modelo_id": "22222222-2222-4222-8222-222222222222",
         "detalle": {
             "estado_detector": "evaluada", "servicio": "innti-dev",
-            "prompt_version": "ia-generada.v1", "categorias_ia": ["ia_generada"],
+            "prompt_version": "ia-generada.v2", "categorias_ia": ["ia_generada"],
         },
         "explicacion": "indicios compatibles con imagen generada por IA",
     }
