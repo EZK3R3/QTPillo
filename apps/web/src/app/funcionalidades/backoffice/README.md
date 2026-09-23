@@ -7,7 +7,7 @@ guards solo ocultan.
 
 ## Rutas
 
-Orden de `BACKOFFICE_ROUTES`: `''`, `metricas`, `mapa`, `integracion`, `admin` (con guard), `admin` («sin acceso») y `:id`.
+Orden de `BACKOFFICE_ROUTES`: `''`, `metricas`, `mapa`, `integracion`, `verificar`, `admin` (con guard), `admin` («sin acceso») y `:id`. Toda palabra fija va antes de `:id`, que si no la tomaría por un expediente.
 
 | ruta | componente | acceso |
 |---|---|---|
@@ -15,6 +15,7 @@ Orden de `BACKOFFICE_ROUTES`: `''`, `metricas`, `mapa`, `integracion`, `admin` (
 | `/backoffice/metricas` | `metricas/metricas.component.ts` (`metricas/metricas.routes.ts`, con `proveedoresGraficas()`) | ídem; [README](metricas/README.md) |
 | `/backoffice/mapa` | `mapa/mapa-calor.component.ts` (`mapa/mapa.routes.ts`, con `proveedoresGraficas()`) | ídem; [README](mapa/README.md) |
 | `/backoffice/integracion` y sus hijas `auditoria`, `clientes`, `playground`, `escenarios` | `integracion/integracion-shell.component.ts` + un componente por sección (`integracion/integracion.routes.ts`) | como la bandeja; `clientes`, `playground` y `escenarios` además `rolGuard(['administrador'])`; [README](integracion/README.md) |
+| `/backoffice/verificar`, `/backoffice/verificar/:expediente` | `verificar-shell.component.ts` (`qx-verificar-shell`, `pantalla-backoffice-verificar`: subnavegación + `router-outlet`) con `BuscarComponent` y `ExpedientePublicoComponent` de [verificación](../verificacion/README.md); la ruta provee `CONTEXTO_VERIFICACION_BACKOFFICE` (`base` `/backoffice/verificar`, salida «Ir a la bandeja», documento incrustado) | como la bandeja; `verificar_expediente()` sin datos personales, igual que la pública. Buscar, el lector QR y «Verificar otro» se quedan en el backoffice; el QR y «Copiar enlace» dan el enlace público. Al imprimir, la hoja del cascarón oculta la cabecera, el pie, la barra móvil, los avisos y la subnavegación |
 | `/backoffice/admin/{catalogos,roles,perfiles,configuraciones,clientes,claves,simulacion,auditoria}` | `admin/admin-shell.component.ts` + un componente por sección (`admin/admin.routes.ts`); `/backoffice/admin` redirige a `catalogos` | además `rolGuard(['administrador'])`; el validador ve «sin acceso» en `/backoffice/admin/**` y no tiene el enlace; [README](admin/README.md) |
 | `/backoffice/:id` | `expediente.component.ts` (+ `decision.component.ts`) | como la bandeja |
 
@@ -105,7 +106,7 @@ lectura antes de dar el rol por ausente.
 
 `bandeja`, `filtro-<estado>`, `input-buscar-expediente`, `fila-bandeja-<n>`, `bandeja-vacia`,
 `btn-actualizar`, `btn-pagina-anterior`, `btn-pagina-siguiente`, `navegacion-backoffice`,
-`nav-bandeja`, `nav-metricas`, `nav-mapa`, `nav-integracion`, `nav-admin`, `rol-actual`, `btn-atajos`, `btn-salir`, `aviso-salida`, `dialogo-atajos`,
+`nav-bandeja`, `nav-metricas`, `nav-mapa`, `nav-integracion`, `nav-verificar`, `nav-admin`, `pantalla-backoffice-verificar`, `rol-actual`, `btn-atajos`, `btn-salir`, `aviso-salida`, `dialogo-atajos`,
 `expediente`, `expediente-cabecera`, `evidence-viewer`, `tab-redactada`, `tab-original`,
 `tab-mapa`, `aviso-original`, `visor-evidencia`, `imagen-redactada`, `imagen-mapa`, `mapa-cargando`, `mapa-error`,
 `btn-reintentar-mapa`, `imagen-original`, `original-cargando`, `original-sin-abrir`, `btn-pedir-original`,

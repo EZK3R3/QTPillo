@@ -4,7 +4,7 @@ import { Router, provideRouter } from '@angular/router';
 import { SwUpdate, type VersionEvent } from '@angular/service-worker';
 import { Subject } from 'rxjs';
 
-import { AppComponent, esRutaBackoffice, layoutDeHoja } from './app.component';
+import { AppComponent, esRutaBackoffice, layoutDeHoja, rutaVerificacion } from './app.component';
 import { SesionService } from './compartido/clientes/sesion.service';
 import { SupabaseService } from './compartido/clientes/supabase.service';
 import { ActualizacionPwaService, MODO_DESARROLLO_PWA } from './compartido/pwa/actualizacion-pwa.service';
@@ -25,6 +25,7 @@ const RUTAS = [
     children: [
       { path: '', component: PantallaPruebaComponent },
       { path: 'integracion', component: PantallaPruebaComponent },
+      { path: 'verificar', component: PantallaPruebaComponent },
     ],
   },
   {
@@ -276,6 +277,15 @@ describe('AppComponent (superficie backoffice, DA-54)', () => {
   });
 });
 
+describe('rutaVerificacion', () => {
+  it('solo dentro del backoffice y con rol de validación es /backoffice/verificar; si no, la pública', () => {
+    expect(rutaVerificacion(true, true)).toBe('/backoffice/verificar');
+    expect(rutaVerificacion(true, false)).toBe('/verificar');
+    expect(rutaVerificacion(false, true)).toBe('/verificar');
+    expect(rutaVerificacion(false, false)).toBe('/verificar');
+  });
+});
+
 describe('esRutaBackoffice', () => {
   it('reconoce /backoffice, sus hijas y /entrar, con o sin query o fragmento; nada más', () => {
     for (const url of ['/backoffice', '/backoffice/', '/backoffice/integracion', '/backoffice/abc?x=1', '/entrar', '/entrar?volver=%2Fbackoffice', '/backoffice#f']) {
@@ -363,6 +373,11 @@ describe('AppComponent (superficie todo: la maquetación la decide la ruta, DA-5
     expect(el.querySelector('[data-testid="lnk-ir-portal"]')?.textContent).toContain('Ir al portal ciudadano');
     expect(el.querySelector('footer.pie [data-testid="pie-ir-portal"]')?.getAttribute('href')).toBe('/');
     expect(el.querySelector('[data-testid="btn-ir-backoffice"]')).toBeNull();
+    // «Verificar» no saca del backoffice: cabecera (escritorio y móvil) y pie van a /backoffice/verificar.
+    expect(el.querySelector('.nav-escritorio [data-testid="nav-cabecera-verificar"]')?.getAttribute('href')).toBe('/backoffice/verificar');
+    expect([...el.querySelectorAll('.nav-movil a')].map((a) => a.getAttribute('href'))).toEqual(['/backoffice', '/backoffice/verificar']);
+    expect(el.querySelector('footer.pie [data-testid="pie-verificar"]')?.getAttribute('href')).toBe('/backoffice/verificar');
+    expect(el.querySelector('[data-testid="nav-verificar"]')).toBeNull();
   }
 
   for (const url of ['/', '/reportar', '/verificar']) {
@@ -372,13 +387,26 @@ describe('AppComponent (superficie todo: la maquetación la decide la ruta, DA-5
     });
   }
 
-  for (const url of ['/backoffice', '/backoffice/integracion', '/entrar?volver=%2Fbackoffice']) {
+  for (const url of ['/backoffice', '/backoffice/integracion', '/backoffice/verificar', '/entrar?volver=%2Fbackoffice']) {
     it(url + ': solo la interfaz del backoffice, con «Ir al portal ciudadano» en cabecera y pie', async () => {
       await comoValidador();
       const { el } = await montarEn(url);
       esperarBackoffice(el);
     });
   }
+
+  it('/entrar sin rol de validación: la interfaz es la del personal, pero «Verificar» es la verificación pública', async () => {
+    const { el } = await montarEn('/entrar');
+    expect(el.querySelector('[data-testid="etiqueta-entorno"]')).not.toBeNull();
+    expect(el.querySelector('[data-testid="nav-cabecera-verificar"]')?.getAttribute('href')).toBe('/verificar');
+    expect(el.querySelector('[data-testid="pie-verificar"]')?.getAttribute('href')).toBe('/verificar');
+  });
+
+  it('con rol validador, en /verificar (pública) todo sigue igual: maquetación ciudadana y pie a /verificar', async () => {
+    await comoValidador();
+    const { el } = await montarEn('/verificar');
+    esperarCiudadana(el);
+  });
 
   it('con rol validador, «Ir al backoffice» existe fuera del backoffice y desaparece dentro', async () => {
     await comoValidador();

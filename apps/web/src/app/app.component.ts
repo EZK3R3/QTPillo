@@ -45,13 +45,25 @@ const ENLACES_BASE: readonly Enlace[] = [
 ];
 
 /**
- * Navegación de la interfaz del backoffice (DA-54): sin rutas ciudadanas. Lo esencial; la navegación completa
- * (métricas, mapa, integración, administración) vive en la subnavegación lazy del backoffice.
+ * Destino de «Verificar» en la cabecera y el pie: dentro de la interfaz del backoffice y con rol de validación,
+ * `/backoffice/verificar` (no se sale al portal); sin rol (p. ej. `/entrar` sin sesión) o fuera del backoffice,
+ * la verificación pública `/verificar`.
  */
-const ENLACES_BACKOFFICE: readonly Enlace[] = [
-  { ruta: '/backoffice', etiqueta: 'Bandeja', icono: 'lucideListChecks', exacto: true, testid: 'nav-cabecera-bandeja' },
-  { ruta: '/verificar', etiqueta: 'Verificar', icono: 'lucideShieldCheck' },
-];
+export function rutaVerificacion(enBackoffice: boolean, conRolBackoffice: boolean): string {
+  return enBackoffice && conRolBackoffice ? '/backoffice/verificar' : '/verificar';
+}
+
+/**
+ * Navegación de la interfaz del backoffice (DA-54): sin rutas ciudadanas. Lo esencial; la navegación completa
+ * (métricas, mapa, integración, verificar, administración) vive en la subnavegación lazy del backoffice. Los
+ * `data-testid` llevan `cabecera` para no chocar con `nav-bandeja` y `nav-verificar` de esa subnavegación.
+ */
+function enlacesBackoffice(rutaVerificar: string): readonly Enlace[] {
+  return [
+    { ruta: '/backoffice', etiqueta: 'Bandeja', icono: 'lucideListChecks', exacto: true, testid: 'nav-cabecera-bandeja' },
+    { ruta: rutaVerificar, etiqueta: 'Verificar', icono: 'lucideShieldCheck', testid: 'nav-cabecera-verificar' },
+  ];
+}
 
 /** true si la URL es del backoffice: `/backoffice`, sus hijas o `/entrar` (acceso del personal). `/verificar` no. */
 export function esRutaBackoffice(url: string): boolean {
@@ -86,7 +98,8 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
  * y `/entrar`. La cabecera dice que es el entorno del personal («Backoffice · validación», tono institucional), la
  * marca lleva a la bandeja, la navegación es Bandeja y Verificar, no hay «Ir al backoffice» ni se ofrece instalar la
  * PWA ciudadana, y «Ir al portal ciudadano» (`qx-boton-portal` diferido, en cabecera y pie) abre `PUBLIC_PORTAL_URL`
- * en la superficie `backoffice` o navega a `/` en `todo`. `/verificar` es pública y conserva la maquetación ciudadana en `todo`.
+ * en la superficie `backoffice` o navega a `/` en `todo`. «Verificar» (cabecera y pie) lleva a `/backoffice/verificar`
+ * con rol de validación (`rutaVerificacion`). `/verificar` es pública y conserva la maquetación ciudadana en `todo`.
  *
  * Modo documento: si la ruta hoja declara `data.layout = 'documento'`, no se pintan cabecera,
  * navegación ni pie (el documento aporta sus franjas). Hay un único `<router-outlet>` para que el
@@ -180,7 +193,7 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
           } @else {
             <p class="sin-datos" data-testid="pie-sin-datos">Sin datos personales. Las evidencias se guardan con huella verificable.</p>
           }
-          <a routerLink="/verificar" class="verificar" data-testid="pie-verificar">Verificar un expediente</a>
+          <a [routerLink]="rutaVerificar()" class="verificar" data-testid="pie-verificar">Verificar un expediente</a>
           @if (enBackoffice()) {
             @defer {
               <qx-boton-portal testid="pie-ir-portal" />
@@ -301,8 +314,13 @@ export class AppComponent {
       ((this.instalacion.aviso() !== 'ninguno' && !this.enBackoffice()) || this.actualizacion.nuevaVersion()),
   );
 
-  protected readonly enlaces = computed<readonly Enlace[]>(() => (this.enBackoffice() ? ENLACES_BACKOFFICE : ENLACES_BASE));
-
   /** Rol de `perfiles.rol` (nunca del JWT): solo con validador o administrador existe «Ir al backoffice». */
   protected readonly esBackoffice = this.sesion.esBackoffice;
+
+  /** «Verificar» de la cabecera y el pie: dentro del backoffice no se sale al portal. */
+  protected readonly rutaVerificar = computed(() => rutaVerificacion(this.enBackoffice(), this.esBackoffice()));
+
+  protected readonly enlaces = computed<readonly Enlace[]>(() =>
+    this.enBackoffice() ? enlacesBackoffice(this.rutaVerificar()) : ENLACES_BASE,
+  );
 }
