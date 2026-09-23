@@ -21,7 +21,7 @@ export interface ConfiguracionVigente extends VersionConfiguracion {
 const COLUMNAS_VERSION = 'id, clave, version, descripcion, vigente_desde, vigente_hasta' as const;
 
 /**
- * `configuraciones` (las ocho claves) con la sesión del administrador. Lectura por PostgREST; la
+ * `configuraciones` (las nueve claves) con la sesión del administrador. Lectura por PostgREST; la
  * única escritura es `publicar_configuracion`, que cierra la vigente e inserta la versión siguiente
  * en la misma transacción (DA-17: nunca INSERT/UPDATE directos sobre la tabla).
  */

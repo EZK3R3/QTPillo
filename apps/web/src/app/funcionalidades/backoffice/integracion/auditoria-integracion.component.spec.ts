@@ -1,0 +1,81 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { SesionService } from '../../../compartido/clientes/sesion.service';
+import { montarComponente, proveedorDialogo } from '../admin/pruebas-admin.fixtures';
+import { AdminIntegracionService } from '../servicios/admin-integracion.service';
+import { AuditoriaIntegracionComponent, filtroInicialIntegracion } from './auditoria-integracion.component';
+import { IntegracionService, type FilaAuditoriaIntegracion, type FiltroAuditoriaIntegracion } from './integracion.service';
+
+const UID = '11111111-2222-3333-4444-555555555555';
+
+const FILAS: FilaAuditoriaIntegracion[] = [
+  { id: 2, ocurridoEn: '2026-09-22T12:00:00Z', accion: 'mcp.aprobar', clienteIntegracionId: 'c1', objetoTipo: 'reporte', reporteId: 'r1', resultado: 'ok', duracionMs: 30 },
+  { id: 1, ocurridoEn: '2026-09-21T12:00:00Z', accion: 'integracion.expediente_consultado', clienteIntegracionId: null, objetoTipo: null, reporteId: null, resultado: 'denegado', duracionMs: null },
+];
+
+function sesion(rol: 'validador' | 'administrador') {
+  return { rol: () => rol, uid: () => UID };
+}
+
+async function montar(rol: 'validador' | 'administrador' = 'administrador', filas = FILAS) {
+  const integracion = {
+    auditoriaIntegracion: vi.fn(async (_filtro: FiltroAuditoriaIntegracion, _uid?: string | null, _pagina?: number) => ({ filas, hayMas: filas.length > 0 })),
+  };
+  const admin = { clientes: vi.fn(async () => [{ id: 'c1', nombre: 'Innti', prefijoClave: 'qtp_ab12', scopes: [], activo: true, expiraEn: null, ultimoUsoEn: null, creadoEn: 'x' }]) };
+  const montaje = await montarComponente(AuditoriaIntegracionComponent, [
+    proveedorDialogo(),
+    { provide: IntegracionService, useValue: integracion },
+    { provide: AdminIntegracionService, useValue: admin },
+    { provide: SesionService, useValue: sesion(rol) },
+  ]);
+  return { ...montaje, integracion, admin };
+}
+
+describe('AuditoriaIntegracionComponent', () => {
+  it('lista las llamadas con acción, cliente, resultado y duración', async () => {
+    const { porTestid } = await montar();
+    const filas = porTestid('tabla-auditoria-integracion')?.querySelectorAll('tbody tr');
+    expect(filas).toHaveLength(2);
+    expect(filas?.[0]?.textContent).toContain('mcp.aprobar');
+    expect(filas?.[0]?.textContent).toContain('Innti');
+    expect(filas?.[0]?.textContent).toContain('30 ms');
+    expect(filas?.[1]?.getAttribute('data-resultado')).toBe('denegado');
+    expect(porTestid('fila-auditoria-2')).not.toBeNull();
+  });
+
+  it('el validador solo ve lo suyo: el servicio recibe su uid; la administración no', async () => {
+    const validador = await montar('validador');
+    expect(validador.integracion.auditoriaIntegracion.mock.calls[0]?.[1]).toBe(UID);
+    expect(validador.admin.clientes).not.toHaveBeenCalled();
+    expect(validador.porTestid('seccion-admin-integracion-auditoria')?.textContent).toContain('en las que tú decidiste');
+
+    const administrador = await montar('administrador');
+    expect(administrador.integracion.auditoriaIntegracion.mock.calls[0]?.[1]).toBeNull();
+    expect(administrador.admin.clientes).toHaveBeenCalled();
+  });
+
+  it('filtrar por cliente y resultado reinicia la página y vuelve a consultar', async () => {
+    const { escribir, pulsar, integracion } = await montar();
+    await escribir('select-auditoria-cliente', 'c1', 'change');
+    await escribir('select-auditoria-resultado', 'denegado', 'change');
+    await pulsar('btn-filtrar-auditoria-integracion');
+    const ultima = integracion.auditoriaIntegracion.mock.calls.at(-1);
+    expect(ultima?.[0]).toMatchObject({ clienteId: 'c1', resultado: 'denegado' });
+    expect(ultima?.[2]).toBe(0);
+  });
+
+  it('un rango imposible se rechaza sin llamar a la base', async () => {
+    const { escribir, pulsar, porTestid, integracion } = await montar();
+    const antes = integracion.auditoriaIntegracion.mock.calls.length;
+    await escribir('input-auditoria-desde', '2026-01-01', 'change');
+    await pulsar('btn-filtrar-auditoria-integracion');
+    expect(porTestid('error-rango-auditoria')?.textContent).toContain('31 días');
+    expect(integracion.auditoriaIntegracion.mock.calls.length).toBe(antes);
+  });
+
+  it('el filtro inicial son siete días sin cliente ni resultado', () => {
+    const filtro = filtroInicialIntegracion(new Date('2026-09-22T17:00:00Z'));
+    expect(filtro).toMatchObject({ clienteId: '', resultado: '' });
+    expect(filtro.desde < filtro.hasta).toBe(true);
+  });
+});

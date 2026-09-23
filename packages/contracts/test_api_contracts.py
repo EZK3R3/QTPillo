@@ -8,7 +8,8 @@ from jsonschema import Draft202012Validator, FormatChecker
 
 ROOT = Path(__file__).parent
 NOMBRES = ('problema', 'recibo_original', 'reporte_creado', 'url_evidencia',
-           'decision_solicitud', 'decision_registrada', 'verificacion_expediente')
+           'decision_solicitud', 'decision_registrada', 'verificacion_expediente',
+           'expediente_integracion', 'listado_reportes', 'estadisticas_integracion', 'decision_integracion')
 
 
 def validador(nombre):

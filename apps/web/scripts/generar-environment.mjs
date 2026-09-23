@@ -6,7 +6,8 @@
  * o ausente en ambos, el predeterminado. Sin dependencias.
  *
  * Nunca lee ni escribe secretos: solo la URL y la clave anon/publishable de Supabase, los adaptadores de
- * ingesta y decisión, la URL de la API, el proveedor y la clave pública del CAPTCHA y el intervalo de polling.
+ * ingesta y decisión, la URL de la API, el proveedor y la clave pública del CAPTCHA, el intervalo de polling, la
+ * superficie del despliegue y los orígenes públicos del portal y del backoffice.
  *
  * Guardas (exit 1):
  * - PUBLIC_SUPABASE_ANON_KEY es una clave pública: un JWT cuyo payload trae `role: anon` o una clave
@@ -15,12 +16,18 @@
  * - PUBLIC_API_URL `https://` debe estar en `connect-src` de src/index.html. Con `http://localhost` o
  *   `http://127.0.0.1` (API local) el origen entra SOLO en src/index.desarrollo.html, que usa la configuración
  *   `development` de angular.json; con `--produccion` (build y check) una API local termina con exit 1.
+ * - PUBLIC_MCP_URL (servidor MCP de la consola de integración) sigue exactamente la misma regla que la API:
+ *   es otro origen, así que `connect-src` debe autorizarlo aparte. Vacía = transporte MCP deshabilitado.
  * - PUBLIC_CAPTCHA_PROVEEDOR ('' | turnstile) y PUBLIC_CAPTCHA_SITE_KEY van juntas; con clave, los orígenes
  *   del proveedor deben estar en `script-src` y `frame-src` de src/index.html y, sin clave, no deben estar (DA-19).
  * - PUBLIC_DECISION_ADAPTADOR (insert | api): sin definir toma `api` cuando hay PUBLIC_API_URL y, sin ninguna de
  *   las dos, cae en `insert` con aviso para que el build de CI sin API siga en verde; `api` explícito sin
  *   PUBLIC_API_URL es exit 1 (DA-22; la decisión exige la API de custodia: con la migración 50 `insert` falla con
  *   DEC-SOLO-API).
+ * - PUBLIC_SUPERFICIE (portal | backoffice | todo, por defecto todo; DA-54): `portal` exige PUBLIC_BACKOFFICE_URL y
+ *   `backoffice` exige PUBLIC_PORTAL_URL, ambas un origen `https://` sin ruta (loopback solo sin `--produccion`, como la
+ *   API; DA-30) y distintas entre sí. En `todo` son opcionales y, si están, cumplen la misma regla. Navegar al otro
+ *   origen con `location.assign` no exige tocar `connect-src` ni `form-action`.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -37,6 +44,8 @@ export const PROVEEDORES_CAPTCHA = ['', 'turnstile'];
 export const ORIGENES_CAPTCHA = { turnstile: ['https://challenges.cloudflare.com'] };
 export const ADAPTADORES_INGESTA = ['rpc', 'api'];
 export const ADAPTADORES_DECISION = ['insert', 'api'];
+/** Superficies de despliegue de la única app (DA-54); `todo` es el predeterminado. */
+export const SUPERFICIES = ['portal', 'backoffice', 'todo'];
 export const LOOPBACK = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i;
 
 /** Parseo mínimo de .env: KEY=valor, comentarios con #, comillas simples o dobles opcionales. */
@@ -148,25 +157,40 @@ export function validarIngesta({ adaptador, apiUrl }) {
  * `produccion` (DA-30). Cualquier otra forma es error.
  */
 export function validarApi({ apiUrl, html, produccion = false }) {
-  if (!apiUrl) return [];
-  if (!/^https:\/\//i.test(apiUrl) && !esLoopback(apiUrl)) {
-    return ['PUBLIC_API_URL debe empezar por https:// (solo se admite http://localhost o http://127.0.0.1 en desarrollo)'];
+  return validarOrigenConectable({ nombre: 'PUBLIC_API_URL', que: 'la API', url: apiUrl, html, produccion });
+}
+
+/**
+ * Forma y CSP de PUBLIC_MCP_URL (servidor MCP, otro origen que el de la API): misma regla que `validarApi`.
+ * Vacía: el transporte MCP de la consola de integración queda deshabilitado con aviso, sin error.
+ */
+export function validarMcp({ mcpUrl, html, produccion = false }) {
+  return validarOrigenConectable({ nombre: 'PUBLIC_MCP_URL', que: 'el servidor MCP', url: mcpUrl, html, produccion });
+}
+
+/**
+ * Regla común de un origen al que el navegador se CONECTA (`fetch`): vacío no se revisa; `https://` exige su
+ * origen en `connect-src` de src/index.html; loopback vale en desarrollo (entra en src/index.desarrollo.html)
+ * y termina con exit 1 con `--produccion` (DA-30); cualquier otra forma es error.
+ */
+export function validarOrigenConectable({ nombre, que, url, html, produccion = false }) {
+  if (!url) return [];
+  if (!/^https:\/\//i.test(url) && !esLoopback(url)) {
+    return [`${nombre} debe empezar por https:// (solo se admite http://localhost o http://127.0.0.1 en desarrollo)`];
   }
   let origen;
   try {
-    origen = new URL(apiUrl).origin;
+    origen = new URL(url).origin;
   } catch {
-    return ['PUBLIC_API_URL no es una URL válida'];
+    return [`${nombre} no es una URL válida`];
   }
-  if (esLoopback(apiUrl)) {
+  if (esLoopback(url)) {
     return produccion
-      ? [
-          `PUBLIC_API_URL=${apiUrl} es una API local y el build de producción no la admite (DA-30): usa ng serve o --configuration development, o deja la variable vacía`,
-        ]
+      ? [`${nombre}=${url} es un origen local y el build de producción no lo admite (DA-30): usa ng serve o --configuration development, o deja la variable vacía`]
       : [];
   }
   if (!origenCubierto(origen, fuentesCsp(html, 'connect-src'))) {
-    return [`Añade ${origen} a connect-src en apps/web/src/index.html antes de usar la API ${origen}`];
+    return [`Añade ${origen} a connect-src en apps/web/src/index.html antes de usar ${que} ${origen}`];
   }
   return [];
 }
@@ -221,6 +245,55 @@ export function validarDecision({ adaptador, apiUrl }) {
   return { errores: [], avisos: [], adaptador: leido };
 }
 
+/**
+ * Origen normalizado (`https://host[:puerto]`, sin barra final) de PUBLIC_BACKOFFICE_URL o PUBLIC_PORTAL_URL, con los
+ * errores de forma: `https://` o loopback (este solo sin `produccion`), sin ruta, consulta ni fragmento.
+ */
+export function validarOrigenSuperficie(nombre, url, produccion = false) {
+  const valor = String(url ?? '').trim();
+  if (!valor) return { origen: '', errores: [] };
+  if (!/^https:\/\//i.test(valor) && !esLoopback(valor)) {
+    return { origen: '', errores: [`${nombre} debe empezar por https:// (solo se admite http://localhost o http://127.0.0.1 en desarrollo)`] };
+  }
+  let u;
+  try {
+    u = new URL(valor);
+  } catch {
+    return { origen: '', errores: [`${nombre} no es una URL válida`] };
+  }
+  if ((u.pathname !== '/' && u.pathname !== '') || u.search || u.hash || u.username || u.password) {
+    return { origen: '', errores: [`${nombre} debe ser solo un origen (https://host[:puerto]), sin ruta, consulta ni credenciales: usa ${u.origin}`] };
+  }
+  if (esLoopback(valor) && produccion) {
+    return { origen: '', errores: [`${nombre}=${valor} es un origen local y el build de producción no lo admite (DA-30): usa https:// o --configuration development`] };
+  }
+  return { origen: u.origin, errores: [] };
+}
+
+/**
+ * Superficie del despliegue y orígenes cruzados (DA-54). Devuelve los orígenes normalizados que se emiten en el
+ * entorno y los errores accionables. `portal` sin backoffice, `backoffice` sin portal o ambos orígenes iguales: error.
+ */
+export function validarSuperficie({ superficie, backofficeUrl, portalUrl, produccion = false }) {
+  const leida = String(superficie ?? '').trim() || 'todo';
+  if (!SUPERFICIES.includes(leida)) {
+    return { superficie: leida, backofficeUrl: '', portalUrl: '', errores: [`PUBLIC_SUPERFICIE debe ser 'portal', 'backoffice' o 'todo' (llegó ${JSON.stringify(leida)})`] };
+  }
+  const backoffice = validarOrigenSuperficie('PUBLIC_BACKOFFICE_URL', backofficeUrl, produccion);
+  const portal = validarOrigenSuperficie('PUBLIC_PORTAL_URL', portalUrl, produccion);
+  const errores = [...backoffice.errores, ...portal.errores];
+  if (leida === 'portal' && !String(backofficeUrl ?? '').trim()) {
+    errores.push('PUBLIC_SUPERFICIE=portal exige PUBLIC_BACKOFFICE_URL (origen https:// del backoffice): «Ir al backoffice», /backoffice y /entrar salen a ese origen');
+  }
+  if (leida === 'backoffice' && !String(portalUrl ?? '').trim()) {
+    errores.push('PUBLIC_SUPERFICIE=backoffice exige PUBLIC_PORTAL_URL (origen https:// del portal ciudadano): «Ir al portal ciudadano» y «Volver al portal» llevan a ese origen');
+  }
+  if (backoffice.origen && portal.origen && backoffice.origen === portal.origen) {
+    errores.push(`PUBLIC_BACKOFFICE_URL y PUBLIC_PORTAL_URL son el mismo origen (${portal.origen}): con un solo origen usa PUBLIC_SUPERFICIE=todo y deja vacías las dos`);
+  }
+  return { superficie: leida, backofficeUrl: backoffice.origen, portalUrl: portal.origen, errores };
+}
+
 /** src/index.html de producción: nunca `http://` ni `unsafe-eval` (DA-30, DA-29). */
 export function validarIndexProduccion(html) {
   const errores = [];
@@ -244,16 +317,20 @@ function anadirOrigenConnectSrc(politica, origen) {
 }
 
 /**
- * Índice de desarrollo: copia de src/index.html que, solo si PUBLIC_API_URL es loopback, añade ese origen a
- * `connect-src` de la meta CSP. Lo usa `configurations.development.index` de angular.json.
+ * Índice de desarrollo: copia de src/index.html que añade a `connect-src` de la meta CSP los orígenes locales
+ * (loopback) de PUBLIC_API_URL y PUBLIC_MCP_URL. Lo usa `configurations.development.index` de angular.json.
+ * Acepta una URL suelta o varias; los orígenes `https://` ya deben estar en src/index.html (lo exigen las guardas).
  */
-export function generarIndexDesarrollo(html, apiUrl) {
+export function generarIndexDesarrollo(html, urls) {
   const conMarca = html.replace(/^(\s*<!doctype html>)/i, `$1\n${COMENTARIO_GENERADO}`);
-  if (!esLoopback(apiUrl)) return conMarca;
-  const origen = new URL(apiUrl).origin;
+  const origenes = [...new Set((Array.isArray(urls) ? urls : [urls]).filter((u) => esLoopback(u)).map((u) => new URL(u).origin))];
+  if (!origenes.length) return conMarca;
   return conMarca.replace(/<meta\b[^>]*>/gi, (etiqueta) => {
     if (!/http-equiv\s*=\s*["']content-security-policy["']/i.test(etiqueta)) return etiqueta;
-    return etiqueta.replace(/(\bcontent\s*=\s*")([^"]*)(")/i, (_, antes, politica, despues) => `${antes}${anadirOrigenConnectSrc(politica, origen)}${despues}`);
+    return etiqueta.replace(/(\bcontent\s*=\s*")([^"]*)(")/i, (_, antes, politica, despues) => {
+      const conOrigenes = origenes.reduce((acumulada, origen) => anadirOrigenConnectSrc(acumulada, origen), politica);
+      return `${antes}${conOrigenes}${despues}`;
+    });
   });
 }
 
@@ -274,12 +351,19 @@ function principal(argumentos) {
   const supabaseAnonKey = leer('PUBLIC_SUPABASE_ANON_KEY');
   const ingestaAdaptador = leer('PUBLIC_INGESTA_ADAPTADOR', 'rpc');
   const apiUrl = leer('PUBLIC_API_URL');
+  const mcpUrl = leer('PUBLIC_MCP_URL').replace(/\/+$/, '');
   const pollingMs = Number.parseInt(leer('PUBLIC_POLLING_MS', '30000'), 10);
   const captchaProveedor = leer('PUBLIC_CAPTCHA_PROVEEDOR');
   const captchaSiteKey = leer('PUBLIC_CAPTCHA_SITE_KEY');
   // Sin definir: `api` cuando hay API, `insert` con aviso cuando no (validarDecision).
   const decisionLeido = leer('PUBLIC_DECISION_ADAPTADOR', '');
   const html = existsSync(rutaIndex) ? readFileSync(rutaIndex, 'utf8') : '';
+  const superficie = validarSuperficie({
+    superficie: leer('PUBLIC_SUPERFICIE', 'todo'),
+    backofficeUrl: leer('PUBLIC_BACKOFFICE_URL'),
+    portalUrl: leer('PUBLIC_PORTAL_URL'),
+    produccion,
+  });
 
   const errores = [];
   const avisos = [];
@@ -289,9 +373,11 @@ function principal(argumentos) {
   errores.push(...validarIndexProduccion(html));
   errores.push(...validarIngesta({ adaptador: ingestaAdaptador, apiUrl }));
   errores.push(...validarApi({ apiUrl, html, produccion }));
+  errores.push(...validarMcp({ mcpUrl, html, produccion }));
   errores.push(...validarCaptcha({ proveedor: captchaProveedor, clave: captchaSiteKey, html }));
   const decision = validarDecision({ adaptador: decisionLeido, apiUrl });
   errores.push(...decision.errores);
+  errores.push(...superficie.errores);
   avisos.push(...decision.avisos);
   if (errores.length) {
     for (const e of errores) console.error(`generar-environment: ${e}`);
@@ -312,13 +398,17 @@ export const environment: Environment = {
   captchaProveedor: ${JSON.stringify(captchaProveedor)},
   captchaSiteKey: ${JSON.stringify(captchaSiteKey)},
   decisionAdaptador: ${JSON.stringify(decision.adaptador)},
+  superficie: ${JSON.stringify(superficie.superficie)},
+  backofficeUrl: ${JSON.stringify(superficie.backofficeUrl)},
+  portalUrl: ${JSON.stringify(superficie.portalUrl)},
+  mcpUrl: ${JSON.stringify(mcpUrl)},
 };
 `;
 
   mkdirSync(destino, { recursive: true });
   writeFileSync(resolve(destino, 'environment.ts'), cuerpo(true), 'utf8');
   writeFileSync(resolve(destino, 'environment.development.ts'), cuerpo(false), 'utf8');
-  writeFileSync(rutaIndexDesarrollo, generarIndexDesarrollo(html, apiUrl), 'utf8');
+  writeFileSync(rutaIndexDesarrollo, generarIndexDesarrollo(html, [apiUrl, mcpUrl]), 'utf8');
 
   for (const aviso of avisos) console.warn(`generar-environment: AVISO: ${aviso}`);
   const origen = existsSync(rutaEnv) ? 'variables del proceso y apps/web/.env (el proceso manda)' : 'variables del proceso';
@@ -326,7 +416,9 @@ export const environment: Environment = {
     `generar-environment: environment.ts, environment.development.ts e index.desarrollo.html escritos desde ${origen} ` +
       `(supabaseUrl ${supabaseUrl ? 'definida' : 'VACÍA'}, anonKey ${supabaseAnonKey ? 'definida' : 'VACÍA'}, ` +
       `ingesta=${ingestaAdaptador}, decision=${decision.adaptador}, api=${apiUrl ? (esLoopback(apiUrl) ? 'loopback (solo desarrollo)' : 'definida') : 'sin definir'}, ` +
-      `captcha=${captchaSiteKey ? captchaProveedor : 'desactivado'}, pollingMs=${pollingMs}${produccion ? ', modo producción' : ''}).`,
+      `captcha=${captchaSiteKey ? captchaProveedor : 'desactivado'}, superficie=${superficie.superficie}, ` +
+      `mcp=${mcpUrl ? (esLoopback(mcpUrl) ? 'loopback (solo desarrollo)' : 'definido') : 'sin definir'}, ` +
+      `pollingMs=${pollingMs}${produccion ? ', modo producción' : ''}).`,
   );
 }
 

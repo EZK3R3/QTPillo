@@ -38,12 +38,19 @@
         "src/app/funcionalidades/backoffice/metricas/*.logica.ts",
         "src/app/funcionalidades/backoffice/mapa/*.logica.ts",
         "src/app/funcionalidades/backoffice/admin/*.logica.ts",
+        "src/app/funcionalidades/backoffice/integracion/*.logica.ts",
         "src/app/funcionalidades/cuenta/*.logica.ts",
         "src/app/compartido/graficas/tema-graficas.ts",
         "src/app/compartido/contratos/validador-esquema.ts",
         "src/app/compartido/captcha/captcha.logica.ts",
         "src/app/compartido/clientes/api-custodia.logica.ts",
-        "src/app/funcionalidades/captura/ingesta/*.logica.ts"
+        "src/app/funcionalidades/captura/ingesta/*.logica.ts",
+        "src/app/compartido/pwa/*.logica.ts",
+        "src/app/funcionalidades/seguimiento/historial.logica.ts",
+        "src/app/funcionalidades/infracciones/recordatorio.logica.ts",
+        "src/app/funcionalidades/infracciones/picoplaca.ts",
+        "src/app/compartido/superficie/superficie.ts",
+        "src/app/funcionalidades/acceso/acceso.logica.ts"
       ]
     }
   }

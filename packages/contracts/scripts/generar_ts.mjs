@@ -34,6 +34,12 @@ const PUBLICADOS = [
   "limites_ingesta.v1",
   "mapa_calor.v1",
   "metas_reto.v1",
+  "expediente_integracion.v1",
+  "listado_reportes.v1",
+  "estadisticas_integracion.v1",
+  "decision_integracion.v1",
+  "escenario_integracion.v1",
+  "integracion_demo.v1",
 ];
 
 const BANNER = [

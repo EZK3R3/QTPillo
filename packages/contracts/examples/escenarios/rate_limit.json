@@ -1,0 +1,33 @@
+{
+  "nombre": "rate_limit",
+  "descripcion": "Una ráfaga de 30 llamadas en paralelo supera el límite por cliente del servidor MCP (limite_llamadas); el espejo REST no limita.",
+  "transportes": [
+    "mcp",
+    "rest"
+  ],
+  "semilla_defecto": 2036,
+  "pasos": [
+    {
+      "id": "rafaga",
+      "tool": "listar_reportes",
+      "argumentos": {
+        "limite": 1
+      },
+      "escribe": false,
+      "repetir": 30,
+      "espera": {
+        "mcp": {
+          "codigo": "limite_llamadas",
+          "auditoria_accion": "mcp.listar_reportes"
+        },
+        "rest": {
+          "resultado": {
+            "contrato": "listado_reportes.v1"
+          },
+          "http_estado": 200,
+          "auditoria_accion": "integracion.reportes_listados"
+        }
+      }
+    }
+  ]
+}

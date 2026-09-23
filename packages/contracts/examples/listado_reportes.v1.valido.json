@@ -1,0 +1,28 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/listado_reportes.v1.json",
+  "description": "Ejemplo VALIDO: Primera página de dos elementos con cursor para la siguiente.",
+  "value": {
+    "items": [
+      {
+        "numero_expediente": "QTP-2026-000124",
+        "estado": "en_revision",
+        "ciudad": "Medellín",
+        "recibido_en": "2026-09-15T10:05Z",
+        "codigo_infraccion": "C.14",
+        "score": 55,
+        "decision_umbral": "revisar"
+      },
+      {
+        "numero_expediente": "QTP-2026-000123",
+        "estado": "aprobado",
+        "ciudad": null,
+        "recibido_en": "2026-09-15T10:00Z",
+        "codigo_infraccion": null,
+        "score": null,
+        "decision_umbral": null
+      }
+    ],
+    "limite": 2,
+    "siguiente_cursor": "2026-09-15T10:00:01.123456+00:00|10000000-0000-4000-8000-000000000001"
+  }
+}

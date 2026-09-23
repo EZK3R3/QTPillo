@@ -1,7 +1,8 @@
 /**
  * Servidor estático mínimo (solo node:http, sin dependencias) para el gate de producción
  * `pnpm --filter web e2e:produccion`: sirve `dist/web/browser` tal como sale de `ng build` con las
- * cabeceras de `cabeceras-hosting.mjs` y fallback SPA a index.html. Escucha solo en 127.0.0.1.
+ * cabeceras de `cabeceras-hosting.mjs` para la superficie de `PUBLIC_SUPERFICIE` (DA-54; el proceso manda sobre
+ * apps/web/.env) y fallback SPA a index.html. Escucha solo en 127.0.0.1.
  *
  * Uso: node scripts/servir-dist.mjs [--puerto 4321]
  */
@@ -44,7 +45,14 @@ if (!existsSync(INDICE)) {
 const fuentes = { archivo: leerEnv(join(RAIZ_WEB, '.env')), proceso: process.env };
 const variable = (clave) => valorEntorno(clave, fuentes);
 const captchaOrigenes = variable('PUBLIC_CAPTCHA_SITE_KEY') ? ORIGENES_CAPTCHA[variable('PUBLIC_CAPTCHA_PROVEEDOR')] ?? [] : [];
-const cabeceras = cabecerasHosting({ supabaseUrl: variable('PUBLIC_SUPABASE_URL'), apiUrl: variable('PUBLIC_API_URL'), captchaOrigenes });
+const superficie = variable('PUBLIC_SUPERFICIE') || 'todo';
+const cabeceras = cabecerasHosting({
+  superficie,
+  supabaseUrl: variable('PUBLIC_SUPABASE_URL'),
+  apiUrl: variable('PUBLIC_API_URL'),
+  mcpUrl: variable('PUBLIC_MCP_URL'),
+  captchaOrigenes,
+});
 
 async function resolverArchivo(rutaUrl) {
   const candidato = resolve(DIST, `.${rutaUrl}`);
@@ -82,5 +90,5 @@ const servidor = createServer(async (peticion, respuesta) => {
 });
 
 servidor.listen(puerto, '127.0.0.1', () => {
-  console.log(`servir-dist: dist/web/browser en http://127.0.0.1:${puerto}`);
+  console.log(`servir-dist: dist/web/browser en http://127.0.0.1:${puerto} (superficie ${superficie})`);
 });

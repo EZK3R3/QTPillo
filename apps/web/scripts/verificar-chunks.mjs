@@ -9,11 +9,18 @@
  * marca también cada chunk lazy como punto de entrada. Sin index.html (pruebas) se parte de `src/main.ts` y de
  * los polyfills.
  *
- * Uso: node scripts/verificar-chunks.mjs [--stats <ruta a stats.json>] [--index <ruta a index.html>]
+ * DA-54: con `PUBLIC_SUPERFICIE=portal` ningún archivo de `dist` (inicial o lazy) contiene nada de los directorios del
+ * backoffice ni del acceso; con `backoffice`, nada de la portada ni de las funcionalidades ciudadanas. La detección es
+ * por prefijo de directorio, así que un archivo nuevo queda cubierto sin tocar la lista. Misma precedencia de variables
+ * que generar-environment.mjs; `--superficie <s>` la fija a mano.
+ *
+ * Uso: node scripts/verificar-chunks.mjs [--stats <ruta a stats.json>] [--index <ruta a index.html>] [--superficie <s>]
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { leerEnv, valorEntorno } from './generar-environment.mjs';
 
 const raiz = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -88,6 +95,65 @@ export function bytesIniciales(stats, raices = null) {
   return chunksIniciales(stats, raices).reduce((total, chunk) => total + (salidas[chunk].bytes ?? 0), 0);
 }
 
+/**
+ * Código que no puede estar en ningún archivo del build de cada superficie (DA-54). Cada patrón es un **prefijo de
+ * directorio** (termina en `/`) o un archivo concreto: con el directorio, cualquier archivo nuevo dentro de él queda
+ * cubierto el día que se crea, sin tocar esta lista.
+ */
+export const MODULOS_AJENOS = {
+  portal: ['src/app/funcionalidades/backoffice/', 'src/app/funcionalidades/acceso/'],
+  backoffice: [
+    'src/app/inicio/',
+    'src/app/funcionalidades/captura/',
+    'src/app/funcionalidades/seguimiento/',
+    'src/app/funcionalidades/cuenta/',
+    'src/app/funcionalidades/infracciones/',
+  ],
+  todo: [],
+};
+
+/**
+ * Excepciones **nominales** por superficie: archivos que viven bajo un prefijo ajeno y que esa superficie sí usa.
+ * Cada uno está revisado; cualquier otro archivo de esos directorios sigue haciendo fallar el gate.
+ */
+export const COMPARTIDOS = {
+  // `destinoSeguro` lo usa el guard de salida del portal; `correoValido` y `traducirErrorAcceso`, la cuenta ciudadana.
+  portal: ['src/app/funcionalidades/acceso/acceso.logica.ts'],
+  backoffice: [
+    // «Cerrar sesión» del personal pregunta por las capturas sin enviar de su uid (web.md §6).
+    'src/app/funcionalidades/captura/servicios/salida-sesion.service.ts',
+    // La purga de la cola al arrancar (N-05, DA-32) corre en las tres superficies y arrastra su cadena de servicios.
+    'src/app/funcionalidades/captura/servicios/purga-arranque.service.ts',
+    'src/app/funcionalidades/captura/servicios/cola-offline.service.ts',
+    'src/app/funcionalidades/captura/servicios/almacen-cola.ts',
+    'src/app/funcionalidades/captura/servicios/retencion-cola.ts',
+    'src/app/funcionalidades/captura/servicios/subida-evidencias.service.ts',
+    'src/app/funcionalidades/captura/ingesta/puerto-ingesta.ts',
+  ],
+  todo: [],
+};
+
+/** true si la entrada del metafile cae bajo el patrón (directorio con `/` final, o archivo exacto). */
+export function entradaAjena(entrada, patron) {
+  return patron.endsWith('/') ? entrada.startsWith(patron) || entrada.includes(`/${patron}`) : entrada === patron || entrada.endsWith(`/${patron}`);
+}
+
+/** Archivos JS del build (todos, no solo los iniciales) que incluyen código ajeno a la superficie. */
+export function modulosAjenos(stats, superficie) {
+  const ajenos = MODULOS_AJENOS[superficie] ?? [];
+  const compartidos = COMPARTIDOS[superficie] ?? [];
+  const hallazgos = [];
+  for (const [salida, datos] of Object.entries(stats.outputs ?? {})) {
+    // Solo JS: las salidas CSS de los componentes son intermedias (el builder las incrusta en su chunk) y no llegan a dist.
+    if (!/\.m?js$/i.test(salida)) continue;
+    const entradas = Object.keys(datos.inputs ?? {})
+      .map(posix)
+      .filter((e) => ajenos.some((a) => entradaAjena(e, a)) && !compartidos.some((c) => entradaAjena(e, c)));
+    if (entradas.length) hallazgos.push({ chunk: salida, entradas });
+  }
+  return hallazgos;
+}
+
 function leerArgumento(argumentos, nombre) {
   const indice = argumentos.indexOf(nombre);
   return indice >= 0 && argumentos[indice + 1] ? resolve(raiz, argumentos[indice + 1]) : null;
@@ -122,4 +188,21 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     process.exit(1);
   }
   console.log('verificar-chunks: ningún chunk inicial incluye echarts, zrender, ngx-echarts ni @cfworker/json-schema.');
+
+  const indiceSuperficie = argumentos.indexOf('--superficie');
+  const superficie =
+    indiceSuperficie >= 0 && argumentos[indiceSuperficie + 1]
+      ? argumentos[indiceSuperficie + 1]
+      : valorEntorno('PUBLIC_SUPERFICIE', { archivo: leerEnv(resolve(raiz, '.env')), proceso: process.env }, 'todo');
+  const ajenos = modulosAjenos(stats, superficie);
+  if (ajenos.length) {
+    for (const { chunk, entradas } of ajenos) {
+      console.error(`verificar-chunks: ${chunk} incluye ${entradas.length} entradas ajenas a la superficie ${superficie} (DA-54):`);
+      for (const entrada of entradas.slice(0, 8)) console.error(`    ${entrada}`);
+      if (entradas.length > 8) console.error(`    … y ${entradas.length - 8} más`);
+    }
+    console.error('verificar-chunks: construye con scripts/construir.mjs para que la configuración de la superficie fije QX_SUPERFICIE.');
+    process.exit(1);
+  }
+  console.log(`verificar-chunks: superficie ${superficie}: ningún archivo del build incluye rutas de otra superficie.`);
 }

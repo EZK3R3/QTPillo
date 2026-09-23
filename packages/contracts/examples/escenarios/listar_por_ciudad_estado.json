@@ -1,0 +1,44 @@
+{
+  "nombre": "listar_por_ciudad_estado",
+  "descripcion": "Un sistema externo lista los expedientes en revisión de una ciudad, del más reciente al más antiguo.",
+  "transportes": [
+    "mcp",
+    "rest"
+  ],
+  "semilla_defecto": 2028,
+  "pasos": [
+    {
+      "id": "listar",
+      "tool": "listar_reportes",
+      "argumentos": {
+        "estado": [
+          "en_revision"
+        ],
+        "ciudad": "Medellín",
+        "limite": 10
+      },
+      "escribe": false,
+      "espera": {
+        "mcp": {
+          "resultado": {
+            "contrato": "listado_reportes.v1",
+            "campos": {
+              "limite": 10
+            }
+          },
+          "auditoria_accion": "mcp.listar_reportes"
+        },
+        "rest": {
+          "resultado": {
+            "contrato": "listado_reportes.v1",
+            "campos": {
+              "limite": 10
+            }
+          },
+          "http_estado": 200,
+          "auditoria_accion": "integracion.reportes_listados"
+        }
+      }
+    }
+  ]
+}

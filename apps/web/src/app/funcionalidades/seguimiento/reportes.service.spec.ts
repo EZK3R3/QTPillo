@@ -168,3 +168,29 @@ describe('ReportesService — lecturas del ciudadano (N-02)', () => {
     expect(elegirDerivada([])).toBeNull();
   });
 });
+
+describe('ReportesService — conteos de la portada (S3, S4)', () => {
+  it('contar() pide solo el conteo exacto sin filas y devuelve null si la lectura falla', async () => {
+    const ok = servicio({ v_mis_reportes: { data: null, error: null, count: 4 } as { data: unknown; error: unknown } });
+    expect(await ok.servicio.contar()).toBe(4);
+    expect(ok.consultas).toEqual([{ tabla: 'v_mis_reportes', select: 'reporte_id', filtros: [] }]);
+    TestBed.resetTestingModule();
+    const vacio = servicio({ v_mis_reportes: { data: null, error: null } });
+    expect(await vacio.servicio.contar()).toBe(0);
+    TestBed.resetTestingModule();
+    const ko = servicio({ v_mis_reportes: { data: null, error: { code: '42501' } } });
+    expect(await ko.servicio.contar()).toBeNull();
+  });
+
+  it('estados() lee solo la columna estado y devuelve null si la lectura falla', async () => {
+    const ok = servicio({ v_mis_reportes: { data: [{ estado: 'recibido' }], error: null } });
+    expect(await ok.servicio.estados()).toEqual([{ estado: 'recibido' }]);
+    expect(ok.consultas[0]?.select).toBe('estado');
+    TestBed.resetTestingModule();
+    const nulo = servicio({ v_mis_reportes: { data: null, error: null } });
+    expect(await nulo.servicio.estados()).toEqual([]);
+    TestBed.resetTestingModule();
+    const ko = servicio({ v_mis_reportes: { data: null, error: { code: 'PGRST' } } });
+    expect(await ko.servicio.estados()).toBeNull();
+  });
+});

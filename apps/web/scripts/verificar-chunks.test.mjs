@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import { PATRONES_PROHIBIDOS, bytesIniciales, chunksIniciales, raicesDesdeIndex, violacionesChunks } from './verificar-chunks.mjs';
+
+const raizWeb = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 /**
  * Metafile mínimo como el de Angular: claves sin prefijo, main importa chunk-comun estáticamente y
@@ -69,4 +77,120 @@ test('verificar-chunks: los patrones cubren echarts, zrender, ngx-echarts y @cfw
     assert.ok(PATRONES_PROHIBIDOS.some((p) => ruta.includes(p)), ruta);
   }
   assert.ok(!PATRONES_PROHIBIDOS.some((p) => 'node_modules/@angular/core/fesm2022/core.mjs'.includes(p)));
+});
+
+test('DA-54: modulosAjenos encuentra las rutas de la otra superficie en cualquier archivo del build, inicial o lazy', async () => {
+  const { MODULOS_AJENOS, modulosAjenos } = await import('./verificar-chunks.mjs');
+  const build = {
+    outputs: {
+      'main.js': { inputs: { 'src/main.ts': {}, 'src/app/app.routes.ts': {} } },
+      'chunk-bo.js': { inputs: { 'src/app/funcionalidades/backoffice/backoffice.routes.ts': {} } },
+      'chunk-cap.js': { inputs: { 'src\\app\\funcionalidades\\captura\\captura.routes.ts': {} } },
+      // Salida CSS intermedia del componente: no llega a dist y no cuenta.
+      'entrar.component-X.css': { inputs: { 'angular:styles/component:css;abc;D:/w/src/app/funcionalidades/acceso/entrar.component.ts': {} } },
+    },
+  };
+  assert.deepEqual(modulosAjenos(build, 'portal'), [{ chunk: 'chunk-bo.js', entradas: ['src/app/funcionalidades/backoffice/backoffice.routes.ts'] }]);
+  assert.deepEqual(modulosAjenos(build, 'backoffice'), [{ chunk: 'chunk-cap.js', entradas: ['src/app/funcionalidades/captura/captura.routes.ts'] }]);
+  assert.deepEqual(modulosAjenos(build, 'todo'), []);
+  assert.deepEqual(modulosAjenos(build, 'desconocida'), []);
+  assert.deepEqual(modulosAjenos({}, 'portal'), []);
+  assert.ok(MODULOS_AJENOS.portal.every((m) => m.startsWith('src/app/')));
+});
+
+test('DA-54: la detección es por prefijo de directorio, no por lista de archivos', async () => {
+  const { COMPARTIDOS, MODULOS_AJENOS, entradaAjena, modulosAjenos } = await import('./verificar-chunks.mjs');
+  // Un archivo cualquiera del backoffice —ninguno nombrado en la lista— en el build del portal hace fallar el gate.
+  const build = {
+    outputs: {
+      'chunk-int.js': {
+        inputs: {
+          'src/app/funcionalidades/backoffice/integracion/playground.component.ts': {},
+          'src/app/funcionalidades/backoffice/integracion/escenarios.logica.ts': {},
+          'src/app/compartido/ui/aviso.component.ts': {},
+        },
+      },
+    },
+  };
+  assert.deepEqual(modulosAjenos(build, 'portal'), [
+    {
+      chunk: 'chunk-int.js',
+      entradas: [
+        'src/app/funcionalidades/backoffice/integracion/playground.component.ts',
+        'src/app/funcionalidades/backoffice/integracion/escenarios.logica.ts',
+      ],
+    },
+  ]);
+  assert.deepEqual(modulosAjenos(build, 'backoffice'), []);
+  // Rutas absolutas del metafile y separadores de Windows también caen bajo el prefijo.
+  const enWindows = String.raw`D:\w\apps\web\src\app\funcionalidades\cuenta\panel-acceso.component.ts`;
+  const absoluto = { outputs: { 'chunk-cuenta.js': { inputs: { [enWindows]: {} } } } };
+  assert.equal(modulosAjenos(absoluto, 'backoffice').length, 1);
+  assert.equal(modulosAjenos(absoluto, 'portal').length, 0);
+  // Cada excepción nominal existe de verdad y cae bajo un prefijo ajeno (si no, sobra y hay que quitarla).
+  for (const [superficie, archivos] of Object.entries(COMPARTIDOS)) {
+    for (const archivo of archivos) {
+      assert.ok(existsSync(resolve(raizWeb, archivo)), `${archivo} no existe`);
+      assert.ok(MODULOS_AJENOS[superficie].some((a) => entradaAjena(archivo, a)), `${archivo} no cae bajo ningún prefijo de ${superficie}`);
+    }
+  }
+  // Un servicio de la cola que el backoffice sí usa («Cerrar sesión» y la purga al arrancar) no hace fallar el gate…
+  const cola = { outputs: { 'main.js': { inputs: { 'src/app/funcionalidades/captura/servicios/salida-sesion.service.ts': {} } } } };
+  assert.deepEqual(modulosAjenos(cola, 'backoffice'), []);
+  // …pero una pantalla de captura sí.
+  const paso = { outputs: { 'main.js': { inputs: { 'src/app/funcionalidades/captura/pasos/revision.component.ts': {} } } } };
+  assert.equal(modulosAjenos(paso, 'backoffice').length, 1);
+  // La excepción nominal: lógica pura que el portal usa de verdad (guard de salida y cuenta ciudadana).
+  const compartida = { outputs: { 'chunk-main.js': { inputs: { 'src/app/funcionalidades/acceso/acceso.logica.ts': {} } } } };
+  assert.deepEqual(modulosAjenos(compartida, 'portal'), []);
+  const pantalla = { outputs: { 'chunk-main.js': { inputs: { 'src/app/funcionalidades/acceso/entrar.component.ts': {} } } } };
+  assert.equal(modulosAjenos(pantalla, 'portal').length, 1);
+  // Un archivo suelto (caso nominal) sigue funcionando y no atrapa a un vecino de nombre parecido.
+  assert.ok(entradaAjena('x/src/app/inicio/inicio.component.ts', 'src/app/inicio/inicio.component.ts'));
+  assert.ok(!entradaAjena('src/app/inicio-alterno/algo.ts', 'src/app/inicio/'));
+  assert.ok(!entradaAjena('src/app/compartido/pwa/captura-instalacion.ts', 'src/app/funcionalidades/captura/'));
+});
+
+test('DA-54: como orden, con un módulo de backoffice/integracion en el build del portal, termina en exit 1', async () => {
+  // La prueba del gate de verdad: no la función, sino el proceso que `construir.mjs` y CI ejecutan. Un stats.json
+  // sintético con un chunk lazy de `backoffice/integracion` tiene que hacer fallar la corrida con `--superficie portal`
+  // y pasar con `--superficie backoffice`, para que un exit 1 por otra causa (stats ausente, sin chunks iniciales)
+  // no se confunda con el hallazgo.
+  const build = {
+    outputs: {
+      'main-ABC.js': {
+        entryPoint: 'src/main.ts',
+        bytes: 1000,
+        imports: [{ path: 'chunk-int.js', kind: 'dynamic-import' }],
+        inputs: { 'src/main.ts': { bytesInOutput: 10 } },
+      },
+      'chunk-int.js': {
+        bytes: 200,
+        imports: [],
+        inputs: {
+          'src/app/funcionalidades/backoffice/integracion/playground.component.ts': { bytesInOutput: 5 },
+          'src/app/compartido/ui/aviso.component.ts': { bytesInOutput: 5 },
+        },
+      },
+    },
+  };
+  const rutaStats = join(await mkdtemp(join(tmpdir(), 'qtpillo-chunks-')), 'stats.json');
+  await writeFile(rutaStats, JSON.stringify(build), 'utf8');
+  // `--index` a un archivo inexistente: las raíces salen de `src/main.ts`, sin depender de que exista `dist/`.
+  const correr = (superficie) =>
+    spawnSync(process.execPath, [resolve(raizWeb, 'scripts/verificar-chunks.mjs'), '--stats', rutaStats, '--index', join(dirname(rutaStats), 'no-hay-index.html'), '--superficie', superficie], {
+      encoding: 'utf8',
+      cwd: raizWeb,
+    });
+
+  const portal = correr('portal');
+  assert.equal(portal.status, 1, `salida:\n${portal.stdout}${portal.stderr}`);
+  assert.match(portal.stderr, /chunk-int\.js incluye 1 entradas ajenas a la superficie portal \(DA-54\)/);
+  assert.match(portal.stderr, /backoffice\/integracion\/playground\.component\.ts/);
+  // El aviso.component compartido no se delata como ajeno.
+  assert.doesNotMatch(portal.stderr, /aviso\.component\.ts/);
+
+  const backoffice = correr('backoffice');
+  assert.equal(backoffice.status, 0, `salida:\n${backoffice.stdout}${backoffice.stderr}`);
+  assert.match(backoffice.stdout, /superficie backoffice: ningún archivo del build incluye rutas de otra superficie/);
 });

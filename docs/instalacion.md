@@ -39,7 +39,7 @@ pnpm verify
 
 ```bash
 supabase start          # levanta Postgres 17, Auth, Storage, Realtime; imprime URL y claves locales
-pnpm db:reset           # aplica los 84 archivos de migración + seed.sql desde cero
+pnpm db:reset           # aplica los 94 archivos de migración + seed.sql desde cero
 pnpm db:test            # pruebas pgTAP de supabase/tests/
 pnpm db:types           # tipos TS de los esquemas public y antifraude -> packages/contracts/generated/database.types.ts
 ```
@@ -121,7 +121,7 @@ Las huellas se guardan fuera del repositorio. La misma consulta sirve contra el 
 
 Solo la persona designada, una a la vez, y únicamente sobre el proyecto del reto.
 
-El proyecto `qtpillo-development` conserva el historial inicial de 51 migraciones y los lotes forward ya reconciliados; el árbol local actual contiene 84 archivos de migración (83 numerados, lotes 01–77, y 1 legacy), incluidos los forward CA7 62–65 y los posteriores hasta el 77, todos registrados en el remoto. La instalación inicial está en [verificación del 2026-09-10](VERIFICACION-SUPABASE-2026-09-10.md) y la evidencia de los push posteriores, con sus comandos y resultados, en [verificacion-base.md](verificacion-base.md). No recrearlo ni volver a sembrarlo.
+El proyecto `qtpillo-development` conserva el historial inicial de 51 migraciones y los lotes forward ya reconciliados. El árbol de este repositorio contiene 94 archivos de migración (93 numerados —lotes 01–87 sin huecos— y 1 legacy). El remoto tiene 91 versiones aplicadas: las 91 primeras de este árbol, hasta el lote 87. Los lotes 82, 83 y 84, del trabajo del compañero en `development`, son las tres únicas versiones solo locales y las aplica él; `supabase migration list --linked` las muestra con la columna remota vacía y ninguna versión remota sin archivo local. Sus timestamps son del 24 y los de los lotes 86 y 87 del 22, así que se aplicarán después de estos. Una versión solo remota no se repara ni se revierte: `migration repair --status reverted` borraría su registro. La instalación inicial está en [verificación del 2026-09-10](VERIFICACION-SUPABASE-2026-09-10.md) y la evidencia de los push posteriores, con sus comandos y resultados, en [verificacion-base.md](verificacion-base.md). No recrearlo ni volver a sembrarlo.
 
 ```bash
 supabase login
@@ -227,8 +227,11 @@ pnpm --filter web entorno                     # regenera los environments tras e
 | `PUBLIC_CAPTCHA_PROVEEDOR` | vacío (por defecto, sin CAPTCHA) o `turnstile` |
 | `PUBLIC_CAPTCHA_SITE_KEY` | vacío o clave **pública** del sitio de Turnstile; va siempre junto con el proveedor |
 | `PUBLIC_POLLING_MS` | sondeo de respaldo en milisegundos (≥ 1000) |
+| `PUBLIC_SUPERFICIE` | `todo` (por defecto), `portal` o `backoffice` (§6.7) |
+| `PUBLIC_BACKOFFICE_URL` | origen `https://` del backoffice; obligatoria con `portal`, opcional en `todo` |
+| `PUBLIC_PORTAL_URL` | origen `https://` del portal ciudadano; obligatoria con `backoffice` |
 
-Las variables del proceso prevalecen sobre `apps/web/.env` (aunque estén vacías), igual en `generar-environment.mjs` y `servir-dist.mjs`. La guarda (`scripts/generar-environment.mjs`) termina con exit 1 ante nombres de secreto, `PUBLIC_SUPABASE_URL` sin `https://`, una `PUBLIC_SUPABASE_ANON_KEY` que no sea pública (el payload del JWT debe declarar `role = anon`, o la clave empezar por `sb_publishable_`; se rechazan `sb_secret_` y cualquier otro rol), una `PUBLIC_API_URL` que incumple la regla anterior (si falta el origen en `connect-src`, el mensaje indica cuál añadir), `http://` o `unsafe-eval` en `src/index.html`, o proveedor y clave de CAPTCHA que no van juntos o no coinciden con la CSP. Contra Supabase local, `supabase/config.toml` habilita los inicios de sesión anónimos, usa `http://localhost:4200` como URL del sitio y redirección de Auth y define las plantillas de correo (§1.1).
+Las variables del proceso prevalecen sobre `apps/web/.env` (aunque estén vacías), igual en `generar-environment.mjs` y `servir-dist.mjs`. La guarda (`scripts/generar-environment.mjs`) termina con exit 1 ante nombres de secreto, `PUBLIC_SUPABASE_URL` sin `https://`, una `PUBLIC_SUPABASE_ANON_KEY` que no sea pública (el payload del JWT debe declarar `role = anon`, o la clave empezar por `sb_publishable_`; se rechazan `sb_secret_` y cualquier otro rol), una `PUBLIC_API_URL` que incumple la regla anterior (si falta el origen en `connect-src`, el mensaje indica cuál añadir), `http://` o `unsafe-eval` en `src/index.html`, proveedor y clave de CAPTCHA que no van juntos o no coinciden con la CSP, o una superficie sin su origen cruzado (`https://` sin ruta; loopback solo fuera de producción; nunca los dos iguales). Contra Supabase local, `supabase/config.toml` habilita los inicios de sesión anónimos, usa `http://localhost:4200` como URL del sitio y redirección de Auth y define las plantillas de correo (§1.1).
 
 **Decidir desde la web local.** Ninguna sesión tiene INSERT sobre `decisiones` (lote 50): las decisiones humanas solo entran por la API de custodia. Para aprobar, rechazar, devolver o marcar un duplicado desde `ng serve` hay que arrancar la API en `:8000` (§7) y fijar `PUBLIC_API_URL=http://localhost:8000` en `apps/web/.env`, regenerar el entorno y reiniciar `ng serve`, que lee el índice de desarrollo al arrancar. Sin API, la web muestra `DEC-SOLO-API`. Antes de `check` o `build` de producción, dejar `PUBLIC_API_URL` vacía o con `https://`.
 
@@ -306,7 +309,25 @@ Referrer-Policy: no-referrer
 Permissions-Policy: camera=(self), geolocation=(self), microphone=(), payment=(), usb=()
 ```
 
-Tras desplegar: `curl -sI https://<host>/ | grep -Ei "content-security|strict-transport|x-content|referrer|permissions"`. Con el adaptador `api`, el origen de `PUBLIC_API_URL` se añade a `connect-src` en la meta y en la cabecera.
+Tras desplegar: `curl -sI https://<host>/ | grep -Ei "content-security|strict-transport|x-content|referrer|permissions"`. Con el adaptador `api`, el origen de `PUBLIC_API_URL` se añade a `connect-src` en la meta y en la cabecera. En el despliegue del backoffice (§6.7) la única cabecera distinta es `Permissions-Policy: camera=(), geolocation=(), microphone=(), payment=(), usb=()`.
+
+### 6.7 Portal y backoffice en dominios distintos
+
+La misma app se despliega en uno o dos orígenes ([web.md](arquitectura/web.md) §1, [decisiones.md](arquitectura/decisiones.md) DA-54 y DA-40). Sin cookies compartidas: la sesión del personal pasa del portal al backoffice en el fragmento de la navegación y el backoffice la rota dos veces al llegar.
+
+| despliegue | variables | build |
+|---|---|---|
+| Un solo origen | `PUBLIC_SUPERFICIE` vacía o `todo` | `pnpm --filter web build` |
+| Portal ciudadano | `PUBLIC_SUPERFICIE=portal`, `PUBLIC_BACKOFFICE_URL=https://<backoffice>`, `PUBLIC_PORTAL_URL=https://<portal>` | `pnpm --filter web build` (añade la configuración `portal`: sin chunks del backoffice) |
+| Backoffice | `PUBLIC_SUPERFICIE=backoffice`, `PUBLIC_PORTAL_URL=https://<portal>`, `PUBLIC_BACKOFFICE_URL=https://<backoffice>` | `pnpm --filter web build` (configuración `backoffice`: sin rutas ciudadanas) |
+
+Requisitos del proyecto Supabase (acción de la persona responsable):
+
+1. Rotación de refresh tokens activa con reuso de 10 s (Dashboard → Authentication → Sessions; en local, `enable_refresh_token_rotation = true` y `refresh_token_reuse_interval = 10` de `supabase/config.toml`). El backoffice refresca dos veces al llegar: el refresh token que viajó en la URL queda como abuelo del activo y, pasados los 10 s de reuso, reusarlo responde 400 y cierra esa sesión en el servidor sin entregar tokens (GoTrue sí acepta al padre inmediato del activo, por eso no basta un refresco).
+2. Los dos orígenes en la lista de redirecciones de Auth (`uri_allow_list`) si el personal entra por enlace mágico en el backoffice; `site_url` sigue siendo el del portal.
+3. En el hosting del backoffice, las cabeceras de §6.6 con la `Permissions-Policy` del backoffice y fallback SPA a `index.html` (`/` lleva a `/entrar`).
+
+Para ensayar el traspaso en local sin dos despliegues: `PUBLIC_SUPERFICIE=todo` y `PUBLIC_BACKOFFICE_URL=http://localhost:<puerto>` con el mismo puerto de `ng serve --port <puerto>` (loopback solo en desarrollo); «Ir al backoffice» sale a `/entrar#…&type=traspaso` del propio origen y la sesión se reabre rotada. Comprobar después que la barra de direcciones y el historial ya no tienen el fragmento.
 
 ## 7. API de custodia y simulador en local (`services/api`, `services/simulador`)
 
@@ -369,3 +390,45 @@ python -m uv run --frozen python services/simulador/simular.py evaluacion regist
 | Humo de la API contra el proyecto del reto | API arrancada con `.env.api.local` y `QTPILLO_API_TEST_INTEGRACION=1 python -m uv run --frozen python -m pytest services/api/tests/test_integracion_remota.py -q` | lo que las pruebas sin red no acreditan (§ Verificar en Supabase de [desarrollo.md](desarrollo.md)); necesita expedientes en revisión |
 
 `--import-mode=importlib` es obligatorio: las suites comparten nombres de módulos de prueba y `conftest.py`, y el modo por defecto de pytest los confunde.
+
+## 8. Servidor MCP en local (`services/mcp`)
+
+Normativa, herramientas, errores y conexión de Innti/SSDD/Dei en [`services/mcp/README.md`](../services/mcp/README.md). El servidor usa el Python del workspace (§0) y habla con la base como `qtpillo_api` (`SUPABASE_API_DB_URL`); nunca con `service_role`.
+
+| variable | valor |
+|---|---|
+| `SUPABASE_URL`, `SUPABASE_API_DB_URL`, `QTPILLO_SUPABASE_REFS_PERMITIDOS`, `QTPILLO_JWT_ALGORITMOS`, `QTPILLO_FIRMA_PRIVADA_PATH`, `OTS_CALENDARS` | las mismas de la API (§7.1) |
+| `QTPILLO_MCP_TRANSPORTE` | `stdio` (defecto) o `http` |
+| `QTPILLO_MCP_API_KEY` | solo stdio: api key `qtp_<64 hex>` del cliente de integración, emitida en **Administración → Clientes de integración** (se muestra una vez) |
+| `QTPILLO_MCP_HOST`, `QTPILLO_MCP_PORT`, `QTPILLO_MCP_PATH` | solo http; defectos `127.0.0.1`, `8100`, `/mcp` |
+| `QTPILLO_MCP_RPS`, `QTPILLO_MCP_BURST` | límite de llamadas por cliente; defectos `5` y `10` |
+| `QTPILLO_MCP_ORIGENES_PERMITIDOS` | orígenes del backoffice separados por comas (`https://` salvo loopback); vacía = sin CORS. La consola de integración (`/backoffice/integracion`) llama al MCP desde el navegador: en local, `http://localhost:4200`; publicado, el origen `https://` del backoffice |
+
+```bash
+set -a; . ./.env.api.local; . ./.env.supabase-runtime.local; set +a
+QTPILLO_MCP_TRANSPORTE=stdio QTPILLO_MCP_API_KEY=<clave> python -m uv run --frozen python -m qtpillo_mcp   # stdio
+QTPILLO_MCP_TRANSPORTE=http python -m uv run --frozen python -m qtpillo_mcp                                   # http
+curl http://127.0.0.1:8100/salud        # {estado, version, transporte, fastmcp}
+```
+
+Salida `2`: configuración inválida (el mensaje nombra la variable, nunca su valor); `3`: la api key de stdio no autentica. Pruebas: `python -m uv run --frozen python -m pytest --import-mode=importlib -m "not integracion" services/mcp/tests -q` (dentro de `pnpm verify`). Humo sin interfaz con el Inspector: `npx @modelcontextprotocol/inspector --cli <ruta a .venv/Scripts/python.exe> -m qtpillo_mcp --method tools/list` con las variables de stdio en el entorno.
+
+## 9. Simulador externo (`services/sim-externo`)
+
+Hace de SSDD/Dei contra la API y el MCP ya arrancados (§7 y §8, este con `QTPILLO_MCP_TRANSPORTE=http`); detalle en [`services/sim-externo/README.md`](../services/sim-externo/README.md) y normativa en [`arquitectura/integracion.md`](arquitectura/integracion.md). No se conecta a la base.
+
+| variable | valor |
+|---|---|
+| `QTPILLO_SIM_EXTERNO_API_KEY` | api key `qtp_<64 hex>` de un cliente de prueba (Administración → Clientes de integración) |
+| `QTPILLO_MCP_URL`, `QTPILLO_API_URL` | orígenes del MCP y de la API (`http://127.0.0.1:8100`, `http://127.0.0.1:8000` en local) |
+| `QTPILLO_SIM_EXTERNO_EXPEDIENTE` | expediente designado en `en_revision`; sin él los pasos que deciden se omiten |
+| `QTPILLO_SIM_EXTERNO_API_KEY_RESTRINGIDA` | opcional: cliente sin `estadisticas:leer` |
+| `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `QTPILLO_VALIDADOR_EMAIL`, `QTPILLO_VALIDADOR_PASSWORD` | sesión del validador por *password grant* (solo para decidir) |
+
+```bash
+python -m uv run --frozen python services/sim-externo/simular_externo.py todos --dry-run   # sin variables ni red
+python -m uv run --frozen python services/sim-externo/simular_externo.py todos --informe informe-sim.md
+python -m uv run --frozen python -m qtpillo_sim_externo.receptor --puerto 8765            # bandeja local opcional
+```
+
+Salida `0`: todo cumple; `1`: algún paso no cumple; `2`: configuración inválida (nombra la variable, nunca su valor).

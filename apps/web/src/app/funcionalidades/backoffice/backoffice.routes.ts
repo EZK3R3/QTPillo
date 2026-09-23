@@ -4,9 +4,10 @@ import { rolGuard } from '../../compartido/guards/rol.guard';
 
 /**
  * Rutas hijas del backoffice (validador y administrador; `canMatch` en app.routes.ts). Orden: bandeja,
- * `metricas`, `mapa`, `admin` (con `rolGuard(['administrador'])`), `admin` «sin acceso» y `:id`.
+ * `metricas`, `mapa`, `integracion`, `admin` (con `rolGuard(['administrador'])`), `admin` «sin acceso» y `:id`.
  * Si el rol no coincide, la ruta hermana pinta «sin acceso» en la misma URL antes de que `:id` pueda
- * capturar la palabra «admin». `metricas` y `mapa` traen sus propios `providers` con ECharts en
+ * capturar la palabra «admin». `integracion` es la consola de la integración con Innti y SSDD/Dei, y filtra
+ * sus propias secciones de administración. `metricas` y `mapa` traen sus propios `providers` con ECharts en
  * `metricas.routes.ts` y `mapa.routes.ts`, así la bandeja no carga las gráficas. La RLS es la barrera real.
  */
 export const BACKOFFICE_ROUTES: Routes = [
@@ -23,6 +24,10 @@ export const BACKOFFICE_ROUTES: Routes = [
   {
     path: 'mapa',
     loadChildren: () => import('./mapa/mapa.routes').then((m) => m.MAPA_ROUTES),
+  },
+  {
+    path: 'integracion',
+    loadChildren: () => import('./integracion/integracion.routes').then((m) => m.INTEGRACION_ROUTES),
   },
   {
     path: 'admin',

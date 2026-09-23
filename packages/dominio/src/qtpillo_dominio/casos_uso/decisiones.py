@@ -25,7 +25,7 @@ from qtpillo_dominio.modelos import (
     SelloDecision,
     a_iso8601,
 )
-from qtpillo_dominio.puertos import CalendarioSellos, FirmadorEventos, Reloj, RepositorioServicio
+from qtpillo_dominio.puertos import Auditor, CalendarioSellos, FirmadorEventos, Reloj, RepositorioServicio
 
 CLAVES_DETALLE_SELLO = frozenset({"calendario", "http_status", "error"})
 PROVEEDOR_SELLO = "opentimestamps"
@@ -70,9 +70,18 @@ def _pendiente(motivo: str, *, clave_firma_id: UUID | None = None, huella: str |
 
 
 def _firmar(
-    base: DecisionBase, usuario: Usuario, *, servicio: RepositorioServicio, firmador: FirmadorEventos | None, reloj: Reloj
+    base: DecisionBase,
+    usuario: Usuario,
+    *,
+    servicio: RepositorioServicio,
+    firmador: FirmadorEventos | None,
+    reloj: Reloj,
+    auditor: Auditor | None = None,
 ) -> FirmaDecision:
-    """Ed25519 sobre los 64 hex del hash cabeza; `custodia_inmutable` con el evento ya firmado cuenta como firmada."""
+    """Ed25519 sobre los 64 hex del hash cabeza; `custodia_inmutable` con el evento ya firmado cuenta como firmada.
+
+    La constancia va a `auditor` (por defecto, `servicio`); la integración la recoge en su única fila (E10).
+    """
     inicio = reloj.ahora()
     if firmador is None:
         firma = _pendiente("clave_no_configurada")
@@ -101,7 +110,7 @@ def _firmar(
 
     firmada = firma.estado == "firmada"
     auditar_sin_fallar(
-        servicio,
+        servicio if auditor is None else auditor,
         RegistroAuditoria(
             accion="api.decision_firmada" if firmada else "api.firma_pendiente",
             actor_tipo="sistema",
@@ -122,6 +131,7 @@ def _sellar(
     servicio: RepositorioServicio,
     calendario: CalendarioSellos | None,
     reloj: Reloj,
+    auditor: Auditor | None = None,
 ) -> SelloDecision:
     """Envía el hash al calendario fuera de transacción y deja la fila `pendiente` en `sellos_tiempo`; la confirma el worker."""
     if calendario is None:
@@ -141,7 +151,7 @@ def _sellar(
         return SelloDecision(estado="no_solicitado", sello_id=None, proveedor=None, enviado_a_calendario=enviado)
 
     auditar_sin_fallar(
-        servicio,
+        servicio if auditor is None else auditor,
         RegistroAuditoria(
             accion="api.sello_solicitado",
             actor_tipo="sistema",

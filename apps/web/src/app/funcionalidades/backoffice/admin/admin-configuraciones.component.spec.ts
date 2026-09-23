@@ -33,9 +33,9 @@ async function montar(confirma = true, servicio = servicioFalso()) {
 }
 
 describe('AdminConfiguracionesComponent', () => {
-  it('ofrece las 8 claves, carga versiones y vigente de la elegida y precarga el editor', async () => {
+  it('ofrece las 9 claves, carga versiones y vigente de la elegida y precarga el editor', async () => {
     const { porTestid, escribir, servicio } = await montar();
-    expect(porTestid<HTMLSelectElement>('select-clave-configuracion')?.options).toHaveLength(8);
+    expect(porTestid<HTMLSelectElement>('select-clave-configuracion')?.options).toHaveLength(9);
     expect(servicio.versiones).toHaveBeenCalledWith('pipeline');
     expect(porTestid('tabla-versiones-configuracion')?.querySelectorAll('tbody tr')).toHaveLength(2);
     expect(porTestid('tabla-versiones-configuracion')?.querySelector('tbody tr')?.classList.contains('vigente')).toBe(true);

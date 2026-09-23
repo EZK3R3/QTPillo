@@ -1,7 +1,7 @@
 """Composición de la aplicación: `crear_app(config, adaptadores)` para pruebas y exportación, `crear_app_desde_entorno()` para uvicorn.
 
 CORS solo para los orígenes configurados (`GET, POST, OPTIONS`; cabeceras `Authorization, Content-Type, Accept,
-Qtpillo-Recibos`; expone `Retry-After`; sin credenciales; `max_age` 600). Por dentro de CORS va `LimiteCuerpo`
+Qtpillo-Recibos, Qtpillo-Validador, Qtpillo-Validador-Ref`; expone `Retry-After`; sin credenciales; `max_age` 600). Por dentro de CORS va `LimiteCuerpo`
 (`seguridad/cuerpo.py`), que responde 413 antes de leer un cuerpo que supere el tope de la ruta. Arranque local:
 `python -m uv run --frozen uvicorn --app-dir services/api/src qtpillo_api.composicion:crear_app_desde_entorno --factory`.
 """
@@ -14,14 +14,16 @@ import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from qtpillo_adaptadores.firma import FirmadorEd25519
+from qtpillo_adaptadores.huella import HuellaSha256
+from qtpillo_adaptadores.jwt import VerificadorJwt
+from qtpillo_adaptadores.postgres import RepositorioPostgres
+from qtpillo_adaptadores.reloj import RelojSistema
+from qtpillo_adaptadores.sellos import TIMEOUT_SEGUNDOS, CalendarioOts
+
 from qtpillo_api import __version__
-from qtpillo_api.adaptadores.firma import FirmadorEd25519
-from qtpillo_api.adaptadores.huella import HuellaSha256
-from qtpillo_api.adaptadores.postgres import RepositorioPostgres
 from qtpillo_api.adaptadores.postgrest import RepositorioPostgrest
 from qtpillo_api.adaptadores.recibos import RecibosHmac
-from qtpillo_api.adaptadores.reloj import RelojSistema
-from qtpillo_api.adaptadores.sellos import TIMEOUT_SEGUNDOS, CalendarioOts
 from qtpillo_api.adaptadores.storage import AlmacenStorage, FirmadorUrlsStorage
 from qtpillo_api.configuracion import Configuracion
 from qtpillo_api.dependencias import Adaptadores
@@ -29,11 +31,17 @@ from qtpillo_api.documentacion import DESCRIPCION, esquema_openapi
 from qtpillo_api.rutas import enrutador
 from qtpillo_api.rutas.errores import registrar_manejadores
 from qtpillo_api.seguridad.cuerpo import LimiteCuerpo
-from qtpillo_api.seguridad.jwt import VerificadorJwt
 
 TITULO = "QTPillo API"
 METODOS_CORS = ("GET", "POST", "OPTIONS")
-CABECERAS_CORS = ("Authorization", "Content-Type", "Accept", "Qtpillo-Recibos")
+CABECERAS_CORS = (
+    "Authorization",
+    "Content-Type",
+    "Accept",
+    "Qtpillo-Recibos",
+    "Qtpillo-Validador",
+    "Qtpillo-Validador-Ref",
+)
 CABECERAS_EXPUESTAS = ("Retry-After",)
 MAX_AGE_CORS = 600
 _log = logging.getLogger("qtpillo_api")

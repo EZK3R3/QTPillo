@@ -1,0 +1,14 @@
+/* Tipos de los specs de Playwright. Playwright transpila el directorio `e2e` con esbuild y no comprueba tipos, y
+   ni tsconfig.app.json (el `src` de la app) ni tsconfig.spec.json (los specs de Vitest) lo incluyen: sin este
+   proyecto, un argumento mal formado en un spec solo se descubre al correr la prueba. `types: ["node"]` porque
+   los specs leen `.env` con `node:fs` y construyen tokens sintéticos con `Buffer`. */
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["node"],
+    "module": "preserve",
+    "moduleResolution": "bundler"
+  },
+  "include": ["e2e", "playwright.config.ts"]
+}

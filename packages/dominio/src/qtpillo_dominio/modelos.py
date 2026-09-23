@@ -9,14 +9,18 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
 
 from qtpillo_contratos import (
+    DecisionIntegracionV1,
     DecisionRegistradaV1,
     DecisionSolicitudV1,
+    EstadisticasIntegracionV1,
+    ExpedienteIntegracionV1,
     IngestaReporteV1,
+    ListadoReportesV1,
     ProblemaV1,
     ReciboOriginalV1,
     ReporteCreadoV1,
@@ -30,6 +34,11 @@ from qtpillo_contratos.decision_registrada_v1 import Sello as SelloDecision
 PATRON_ACCION_AUDITORIA = re.compile(r"^[a-z_.]{3,60}$")
 PATRON_RESULTADO_AUDITORIA = re.compile(r"^[a-z][a-z0-9_]{0,60}$")
 ACTORES_AUDITORIA: tuple[str, ...] = ("sistema", "integracion")
+LONGITUD_MAXIMA_CURSOR = 120
+PATRON_CURSOR = re.compile(
+    r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]{8,15}(Z|[+-][0-9]{2}:[0-9]{2})[|]"
+    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+)
 
 
 def a_iso8601(instante: datetime) -> str:
@@ -37,6 +46,22 @@ def a_iso8601(instante: datetime) -> str:
     if instante.tzinfo is None or instante.utcoffset() is None:
         raise ValueError("la fecha debe llevar zona horaria")
     return instante.isoformat()
+
+
+def instante(valor: datetime | str) -> datetime:
+    """`datetime` con zona desde un `datetime` o un texto ISO 8601 (`Z` admitido); sin zona → `ValueError`."""
+    if isinstance(valor, str):
+        valor = datetime.fromisoformat(valor.replace("Z", "+00:00") if valor.endswith("Z") else valor)
+    if not isinstance(valor, datetime) or valor.tzinfo is None or valor.utcoffset() is None:
+        raise ValueError("instante sin zona horaria")
+    return valor
+
+
+def a_minuto_utc(valor: datetime | str | None) -> str | None:
+    """`AAAA-MM-DDTHH:MMZ` en UTC (minimización de los instantes que salen por integración); `None` pasa tal cual."""
+    if valor is None:
+        return None
+    return instante(valor).astimezone(UTC).strftime("%Y-%m-%dT%H:%MZ")
 
 
 @dataclass(frozen=True)
@@ -80,6 +105,43 @@ class DecisionBase:
 
 
 @dataclass(frozen=True)
+class DecisionIntegracionBase(DecisionBase):
+    """Decisión devuelta por `registrar_decision_mcp`: `repetida` = la misma persona repitió la misma decisión (E8)."""
+
+    repetida: bool = False
+
+
+@dataclass(frozen=True)
+class FiltrosListado:
+    """Filtros opcionales de `listar_reportes`; los valida el caso de uso (`contrato_invalido`), nunca se interpolan."""
+
+    estados: tuple[str, ...] | None = None
+    ciudad: str | None = None
+    desde: datetime | None = None
+    hasta: datetime | None = None
+    codigo_infraccion: str | None = None
+
+
+@dataclass(frozen=True)
+class Cursor:
+    """Posición opaca del listado: `<recibido_en ISO 8601>|<uuid>` del último elemento de la página anterior."""
+
+    recibido_en: datetime
+    id: UUID
+
+    def a_texto(self) -> str:
+        return f"{a_iso8601(self.recibido_en)}|{self.id}"
+
+    @classmethod
+    def desde_texto(cls, texto: str) -> Cursor:
+        """Lanza `ValueError` si el texto no es exactamente `<instante con zona>|<uuid>`."""
+        if not isinstance(texto, str) or len(texto) > LONGITUD_MAXIMA_CURSOR or not PATRON_CURSOR.fullmatch(texto):
+            raise ValueError("cursor fuera de forma")
+        marca, identificador = texto.split("|")
+        return cls(recibido_en=instante(marca), id=UUID(identificador))
+
+
+@dataclass(frozen=True)
 class ResultadoCalendario:
     """Respuesta del calendario OTS: `prueba` binaria si respondió; `detalle` ⊆ {calendario, http_status, error}."""
 
@@ -111,15 +173,24 @@ class RegistroAuditoria:
 
 __all__ = [
     "ACTORES_AUDITORIA",
+    "LONGITUD_MAXIMA_CURSOR",
+    "PATRON_CURSOR",
     "AccesoEvidencia",
+    "Cursor",
     "CustodiaDecision",
     "DatosRecibo",
     "DecisionBase",
+    "DecisionIntegracionBase",
+    "DecisionIntegracionV1",
     "DecisionRegistradaV1",
     "DecisionSolicitudV1",
+    "EstadisticasIntegracionV1",
     "EventoCustodia",
+    "ExpedienteIntegracionV1",
+    "FiltrosListado",
     "FirmaDecision",
     "IngestaReporteV1",
+    "ListadoReportesV1",
     "ProblemaV1",
     "ReciboOriginalV1",
     "RegistroAuditoria",
@@ -129,4 +200,6 @@ __all__ = [
     "UrlEvidenciaV1",
     "VerificacionExpedienteV1",
     "a_iso8601",
+    "a_minuto_utc",
+    "instante",
 ]

@@ -28,8 +28,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from qtpillo_api.adaptadores.firma import cargar_privada, huella_de_publica, publica_base64  # noqa: E402
-from qtpillo_api.configuracion import ErrorConfiguracion, validar_refs, validar_url_supabase  # noqa: E402
+from qtpillo_adaptadores.firma import cargar_privada, huella_de_publica, publica_base64  # noqa: E402
+from qtpillo_adaptadores.configuracion import ErrorConfiguracion, validar_refs, validar_url_supabase  # noqa: E402
 
 RAIZ_REPO = Path(__file__).resolve().parents[5]
 TIMEOUT = 15.0

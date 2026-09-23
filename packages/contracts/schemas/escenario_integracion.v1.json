@@ -1,0 +1,342 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/escenario_integracion.v1.json",
+  "title": "escenario_integracion.v1",
+  "description": "Escenario de integración que ejecuta un sistema externo (SSDD/Dei, Innti) contra el servidor MCP y el espejo REST /v1/integracion/*. Fuente única del simulador services/sim-externo y de los escenarios de un clic de la consola del backoffice: los dos leen los mismos archivos de packages/contracts/examples/escenarios/. Los argumentos usan los nombres del contrato de las seis tools; nunca llevan api key ni JWT (la credencial y el validador se eligen por nombre y los inyecta quien ejecuta). Un valor ${variable} lo resuelve el ejecutor con la semilla y el expediente designado.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "nombre",
+    "descripcion",
+    "transportes",
+    "semilla_defecto",
+    "pasos"
+  ],
+  "properties": {
+    "nombre": {
+      "type": "string",
+      "enum": [
+        "consultar_expediente",
+        "listar_por_ciudad_estado",
+        "verificar_integridad",
+        "decidir_con_validador",
+        "estadisticas",
+        "error_api_key_invalida",
+        "error_scope_faltante",
+        "error_expediente_inexistente",
+        "decision_repetida_idempotente",
+        "rate_limit"
+      ]
+    },
+    "descripcion": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300
+    },
+    "transportes": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 2,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": [
+          "mcp",
+          "rest"
+        ]
+      }
+    },
+    "semilla_defecto": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2147483647
+    },
+    "pasos": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 10,
+      "items": {
+        "$ref": "#/$defs/paso"
+      }
+    }
+  },
+  "$defs": {
+    "paso": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "tool",
+        "argumentos",
+        "escribe",
+        "espera"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 41,
+          "pattern": "^[a-z][a-z0-9_]{1,40}$"
+        },
+        "tool": {
+          "type": "string",
+          "enum": [
+            "consultar_expediente",
+            "listar_reportes",
+            "aprobar",
+            "rechazar",
+            "verificar_integridad",
+            "estadisticas"
+          ]
+        },
+        "argumentos": {
+          "$ref": "#/$defs/argumentos"
+        },
+        "escribe": {
+          "type": "boolean",
+          "description": "true en aprobar/rechazar: el ejecutor pide confirmación (consola) o exige un expediente designado (simulador)."
+        },
+        "credencial": {
+          "type": "string",
+          "enum": [
+            "cliente",
+            "restringida",
+            "invalida"
+          ],
+          "default": "cliente",
+          "description": "cliente: la api key del sistema externo; restringida: la de un cliente sin el scope de la tool; invalida: una clave con forma qtp_<64 hex> derivada de la semilla que no existe."
+        },
+        "validador": {
+          "type": "string",
+          "enum": [
+            "sesion",
+            "ausente"
+          ],
+          "description": "Solo aprobar/rechazar. sesion: el JWT del validador humano (password grant en el simulador, sesión actual en la consola) en validador_jwt (MCP) o Qtpillo-Validador (REST); ausente: sin JWT."
+        },
+        "repetir": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30,
+          "default": 1,
+          "description": "Número de llamadas idénticas lanzadas en paralelo. Con espera.codigo pasa si al menos una trae ese código y las demás terminan bien; con espera.resultado todas deben cumplirlo."
+        },
+        "espera": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "description": "Resultado esperado por transporte; un transporte del escenario sin entrada aquí no ejecuta el paso.",
+          "properties": {
+            "mcp": {
+              "$ref": "#/$defs/espera"
+            },
+            "rest": {
+              "$ref": "#/$defs/espera"
+            }
+          }
+        }
+      }
+    },
+    "argumentos": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Argumentos con los nombres del contrato de las tools (validador_jwt nunca: lo inyecta el ejecutor).",
+      "properties": {
+        "numero_expediente": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^(QTP-[0-9]{4}-[0-9]{6}|[$][{](expediente|expediente_inexistente)[}])$"
+        },
+        "estado": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "recibido",
+              "en_analisis",
+              "error_analisis",
+              "descartado",
+              "en_revision",
+              "aprobado",
+              "rechazado",
+              "devuelto",
+              "duplicado",
+              "purgado"
+            ]
+          }
+        },
+        "ciudad": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "desde": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "format": "date-time"
+        },
+        "hasta": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "format": "date-time"
+        },
+        "codigo_infraccion": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 4,
+          "pattern": "^[A-H][.][0-9]{2}$"
+        },
+        "limite": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "cursor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "motivo": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 2000
+        },
+        "codigo_confirmado": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 20,
+          "pattern": "^([A-H][.][0-9]{2}|[$][{]codigo_expediente[}])$"
+        },
+        "literal_confirmado": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1,
+          "pattern": "^[a-z]$"
+        },
+        "categoria_motivo": {
+          "type": "string",
+          "enum": [
+            "evidencia_insuficiente",
+            "fraude_sospechado",
+            "no_es_infraccion",
+            "duplicado",
+            "datos_incompletos",
+            "fuera_de_jurisdiccion",
+            "otro"
+          ]
+        },
+        "validador_ref": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[A-Za-z0-9._:-]{1,80}$"
+        },
+        "origen": {
+          "type": "string",
+          "enum": [
+            "real",
+            "simulado"
+          ]
+        }
+      }
+    },
+    "espera": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "auditoria_accion"
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "codigo"
+          ]
+        },
+        {
+          "required": [
+            "resultado"
+          ]
+        }
+      ],
+      "properties": {
+        "codigo": {
+          "type": "string",
+          "description": "Código del catálogo de integración que debe devolver la llamada.",
+          "enum": [
+            "api_key_invalida",
+            "scope_insuficiente",
+            "expediente_inexistente",
+            "decision_estado_invalido",
+            "limite_llamadas",
+            "validador_invalido",
+            "contrato_invalido",
+            "decision_autoevaluacion",
+            "error_interno"
+          ]
+        },
+        "resultado": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "contrato"
+          ],
+          "properties": {
+            "contrato": {
+              "type": "string",
+              "description": "Contrato de salida que la respuesta debe cumplir.",
+              "enum": [
+                "expediente_integracion.v1",
+                "listado_reportes.v1",
+                "decision_integracion.v1",
+                "verificacion_expediente.v1",
+                "estadisticas_integracion.v1"
+              ]
+            },
+            "campos": {
+              "type": "object",
+              "maxProperties": 10,
+              "description": "Valores exactos esperados en la respuesta, por ruta con puntos (p. ej. cadena.integra).",
+              "propertyNames": {
+                "pattern": "^[a-z_]{1,40}([.][a-z_]{1,40}){0,3}$"
+              },
+              "additionalProperties": {
+                "type": [
+                  "string",
+                  "number",
+                  "boolean",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        "http_estado": {
+          "type": "integer",
+          "minimum": 200,
+          "maximum": 599,
+          "description": "Estado HTTP esperado (solo REST)."
+        },
+        "auditoria_accion": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 72,
+          "pattern": "^(mcp|integracion)[.][a-z_]{3,60}$",
+          "description": "accion de la fila de auditoria_log que deja la llamada."
+        },
+        "custodia_evento": {
+          "type": "string",
+          "description": "Evento de custodia que la llamada encadena.",
+          "enum": [
+            "decision_registrada"
+          ]
+        }
+      }
+    }
+  }
+}

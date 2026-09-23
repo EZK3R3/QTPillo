@@ -1,13 +1,4 @@
-"""SHA-256 hexadecimal de un contenido (puerto `Huella`); la base recalcula y compara con `hash_cliente`."""
+"""Reexporta `qtpillo_adaptadores.huella` (DA-49) para los imports existentes; el código nuevo importa del paquete compartido."""
 
-from __future__ import annotations
-
-import hashlib
-
-
-class HuellaSha256:
-    def sha256_hex(self, contenido: bytes) -> str:
-        return hashlib.sha256(contenido).hexdigest()
-
-
-__all__ = ["HuellaSha256"]
+from qtpillo_adaptadores.huella import *  # noqa: F403
+from qtpillo_adaptadores.huella import __all__  # noqa: F401

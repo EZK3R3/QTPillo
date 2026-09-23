@@ -110,6 +110,9 @@ Thumbs.db
 !.vscode/extensions.json
 coverage/
 htmlcov/
+# Base SQLite de coverage.py: rutas absolutas de la maquina que la genero
+.coverage
+.coverage.*
 
 # Temporales de trabajo de agentes (p. ej. docs/sdd/**/.tmp/)
 **/.tmp/
@@ -123,3 +126,6 @@ graphify-out/
 .worktrees/
 # Arnés local de migraciones (descarga de pgTAP y archivos adaptados)
 infra/pg-harness/.cache/
+
+# Caché del compilador de Angular cuando se ejecuta desde la raíz
+.angular/

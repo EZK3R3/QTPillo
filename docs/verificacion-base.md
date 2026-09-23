@@ -127,6 +127,93 @@ Lo que solo acredita el arnés, porque el remoto aplica cada migración una vez 
 
 Los CLI de benchmark (`benchmark_recaptura_cli`, `benchmark_ia_generada_cli`) leían el bucket `dataset` con `descargar_origen`. Esa función solo admite rutas de evidencia (uuid/uuid/uuid), así que habría rechazado cada clave `ds-…/<categoria>/<archivo>`. Ahora usan `descargar_objeto`. Las pruebas están en `services/worker/tests/test_carga_corpus.py`, que ahora forma parte de `verify.py`.
 
+## Canal de decisiones por MCP y modo demo de integración — 2026-09-22
+
+Décimo `db push` registrado en este documento. `qtpillo-development` pasó de 89 a 91 versiones con los lotes 86 (`20260922132238_86_decisiones_mcp.sql`) y 87 (`20260922180351_87_integracion_demo.sql`), sin SQL Editor ni `execute_sql`.
+
+De esas 91 versiones, 87 son las de este árbol y cuatro no están en git: `20260922000300` (79), `…000400` (80), `…000500` (81) y `…000600` (85), del trabajo en curso del compañero en `development`. `supabase migration list --linked` las muestra con la columna local vacía; ninguna versión local queda sin aplicar. Esas cuatro versiones no se reparan ni se revierten: `migration repair --status reverted` borraría su registro del historial remoto.
+
+| paso | comando | resultado |
+|---|---|---|
+| Ensayo del push | `supabase db push --dry-run` | exactamente `20260922132238` y `20260922180351` |
+| Push | `supabase db push` | las dos migraciones sin error; dos `NOTICE` de `if exists` al recrear una política y una restricción |
+| Historial | `supabase migration list --linked` | 87 versiones locales, todas aplicadas; 91 remotas; 0 desalineadas y 4 solo remotas |
+| Objetos del lote 86 | consulta de solo lectura sobre `pg_proc` | `registrar_decision_api`, `registrar_decision_canal` y `registrar_decision_mcp` existen en el remoto |
+| Filas del lote 87 | consulta de solo lectura sobre `public.configuraciones` | una fila vigente de `integracion_demo` con `activo = false` |
+| pgTAP remoto | `bash scripts/pgtap_remoto.sh` | Medido en el momento del push, con los 62 archivos de entonces: `REMOTO TOTAL ok=3265 not_ok=13 archivos con fallos=7`; `65_decisiones_canal_mcp.sql` 117/0 y `64_integracion_demo.sql` 30/0. Las 13 aserciones en rojo eran de inventario, por los cuatro lotes del compañero que todavía no estaban en git; la corrida posterior a su publicación está abajo |
+| Advisors | Management API, seguridad y rendimiento | 0 ERROR; seguridad 87 (83 WARN, 4 INFO) y rendimiento 108 (10 WARN, 98 INFO) |
+| Tipos | `pnpm db:types` | `packages/contracts/generated/database.types.ts` añade `registrar_decision_canal` y `registrar_decision_mcp` a `Functions` (33 líneas); los cuatro lotes del compañero no alteran los tipos. El archivo compila con `tsc --noEmit --strict` |
+| Verificación estructural | `python -m uv run --frozen python scripts/verificar_base.py` | rc=0: 41 documentos, 87 migraciones, TOML, enlaces y fronteras de paquetes |
+
+**Delta del remoto frente a lo que esperan las pruebas.** Medido con consultas de solo lectura sobre los catálogos del sistema. Los cuatro lotes del compañero no añaden ni un objeto de esquema: lo que aportan son dos filas y tres definiciones distintas.
+
+| inventario | esperado por las pruebas | remoto | delta |
+|---|---|---|---|
+| tablas de `public` / `antifraude` | 50 / 9 | 50 / 9 | 0 |
+| funciones de `public` + `antifraude` | 178 | 178 | 0 |
+| vistas de `public` + `antifraude` | 10 | 10 | 0 |
+| políticas fuera del simulador | 192 | 192 | 0 (225 con las del simulador) |
+| filas de `public.modelos_ia` | 17 | 17 | 0 |
+| filas de `antifraude.senales_catalogo` | 18 | 18 | 0 |
+| filas de `public.configuraciones` | 22 | 23 | **+1**: `pipeline` v10 vigente; v9 pasa a retirada |
+| filas de `antifraude.perfiles_ejecucion` | 9 | 10 | **+1**: `perfil-2026-09-v10` vigente; v9 pasa a retirado |
+| versiones de migración | 87 | 91 | **+4**: 79, 80, 81 y 85 |
+
+Las tres definiciones que difieren, todas del compañero: el modelo de la etapa `ia_generada` del perfil vigente pasa de `deepseek-v4-flash-vision-exp` (`prompt_version` `ia-generada.v1`) a `innti-dev` (`ia-generada.v2`); el literal del CHECK `evaluaciones_corridas_payload_esquema` cambia de huella; y la validación de una transferencia de IA generada sin autorización responde `22023 transferencia_ia_invalida: aceptacion_pendiente` donde antes respondía `proveedor_no_autorizado`. El pipeline v10 conserva las 16 etapas de v9 y los pesos y umbrales vigentes (`pesos_senales` v2, `umbrales_senales` v4, `umbrales_score` v1).
+
+**Por qué esas trece aserciones estaban en rojo.** Eran de valor esperado, no de estructura: `12_seeds_normativos.sql` 6 (filas de `configuraciones`, versiones de `pipeline`, la vigente, número de perfiles, el perfil vigente y la lista de retirados), `13_metricas_vistas.sql` 1 (`perfil_clave` de `v_calibracion_vigente`), `14_antifraude_catalogo_perfiles.sql` 2 (clave e id que devuelve `perfil_vigente()`), `51_proyeccion_perfiles.sql` 1, `45_ia_generada_shadow_datos.sql` 1, `52_contrato_evaluaciones_corridas.sql` 1 y `55_neurocnt_vlm_identidad.sql` 1. Ninguna caída era de `has_table`, `has_column`, `has_function`, `policies_are`, `trigger_is` ni `col_type_is`, y ningún conteo quedaba por debajo del esperado: no hubo regresión atribuible a los lotes 86 y 87.
+
+## Integración de los cuatro lotes del compañero — 2026-09-22
+
+Con los lotes 79, 80, 81 y 85 y sus pruebas ya en git, el historial local iguala al remoto: **91 migraciones locales = 91 remotas**, y la suite son **66 archivos pgTAP**. Nuestra prueba del lote 87 pasó a `64_integracion_demo.sql` porque el compañero publicó una `63_volumen_bytes_y_cache_ia_generada.sql`: git no señala esa colisión, porque son archivos distintos que conviven y el arnés ejecuta los dos.
+
+| gate | comando | resultado |
+|---|---|---|
+| Arnés, orden estándar | `PGPASSWORD=postgres HARNESS_PASSES=1 bash infra/pg-harness/run.sh --tests` | `TOTAL ok=3331 not_ok=0 archivos con fallos=0` sobre los 66 archivos; perfiles 10, cargan 8, fallos 0 |
+| Arnés, orden remoto | el mismo con `HARNESS_ORDEN=remoto HARNESS_REMOTO_ULTIMA=20260922180351 HARNESS_REMOTO_REPARADAS="20260914000200 20260914000301 20260914000400"` | `TOTAL ok=3331 not_ok=0 archivos con fallos=0`, idéntico al orden estándar; 88 versiones aplicadas en el orden del remoto |
+| pgTAP remoto | `bash scripts/pgtap_remoto.sh` | `REMOTO TOTAL ok=3329 not_ok=2 archivos con fallos=2` sobre los 66 archivos |
+| Contratos | `packages/contracts/check_contracts.py --check` | rc=0: 53 esquemas, lint de `pg_jsonschema` limpio en 33 restricciones |
+
+Por archivo, en los dos entornos: nuestras `65_decisiones_canal_mcp.sql` 117/0 y `64_integracion_demo.sql` 30/0; suyas `57_ia_generada_v2_identidad.sql` 12/0 en el arnés y 11/1 contra el remoto, `58_ia_generada_v2_contrato.sql` 6/0, `59_ia_generada_v2_perfil.sql` 17/0 y `63_volumen_bytes_y_cache_ia_generada.sql` 18/0. Las siete que estaban en rojo por desfase (`12` 85/0, `13` 118/0, `14` 74/0, `51` 28/0, `52` 11/0, `55` 28/0) cuadran ahora también contra el remoto.
+
+**Las dos aserciones que siguen en rojo contra el remoto.** Las dos están en el área de IA generada del compañero y las dos están en verde en el arnés, así que no son regresión de ningún lote de este árbol:
+
+- `45_ia_generada_shadow_datos.sql` aserción 21 («sin autorización no se reserva ni un byte»): el remoto responde `22023 transferencia_ia_invalida: aceptacion_pendiente` donde la prueba espera `proveedor_no_autorizado`. La prueba no se actualizó junto con el lote 79.
+- `57_ia_generada_v2_identidad.sql` aserción 9 («la aceptacion v1 NO satisface la consulta v2»): es la prueba nueva del compañero, y falla contra el remoto para el que fue escrita.
+
+Las dos dependen de `public.dataset_proveedores_aceptacion`, y el lote 79 la actualiza con un `update … where` sobre filas preexistentes. Una base construida desde cero y el remoto acumulado no tienen el mismo conjunto de filas ahí, así que cambia cuál de los dos motivos del guard salta primero. Es deriva de datos entre el remoto y una construcción limpia, no una diferencia de esquema: la tabla de inventario de arriba sigue sin delta de objetos.
+
+## Integración de los tres lotes de consulta NeuroCNT — 2026-09-22
+
+Con los lotes 82, 83 y 84 del compañero y sus pruebas 60, 61 y 62 en el árbol, el historial local sube a **94 migraciones** (93 numeradas, lotes 01–87 sin huecos, y el legacy `0099`) frente a **91 en `qtpillo-development`**: las tres suyas son las únicas que faltan allí y las aplica él. La suite son **69 archivos pgTAP**, numeración 01–65 sin huecos y cuatro prefijos con dos archivos (`16`, `34`, `35` y `36`).
+
+Sus lotes llevan timestamp del 24 y los nuestros del 22, así que **en el orden de aplicación los suyos van últimos**, después del 86 y el 87; el arnés en orden remoto lo confirma. Ninguno de los tres redefine un objeto de nuestros lotes: tocan `fuentes_normativas`, `consultas_normativas`, `neurocnt_catalogo_guardia()`, `neurocnt_llamada_guardia()`, `publicar_fuente_normativa()` y `fuentes_normativas_habilitadas()`, y no mencionan `configuraciones`, `publicar_configuracion()`, `dataset_muestras` ni `registrar_decision_*`. No hace falta migración correctiva.
+
+Dos colisiones que git no señala, porque en el índice no hay conflicto:
+
+- Nuestra prueba del lote 86 pasó a `65_decisiones_canal_mcp.sql`: su nombre anterior chocaba con la `62_neurocnt_consulta_cierre.sql` del compañero. Son archivos distintos que conviven y el arnés ejecuta los dos, así que la colisión solo se ve al listar el directorio.
+- `01_estructura.sql` **se fusionó limpio con un valor equivocado**: las dos ramas subieron el conteo de funciones de 176 a 178 por caminos distintos (nosotros por `registrar_decision_canal` y `registrar_decision_mcp` del lote 86; él por `publicar_fuente_normativa` y `fuentes_normativas_habilitadas` de los lotes 82 y 83). Coincidir en la cifra hizo que git tomara la línea como no conflictiva. El valor combinado medido es **180**.
+
+Los dos conteos de inventario se fijaron con la base construida del modelo combinado, no con la cifra de un lado:
+
+| aserción | nuestra rama | su rama | medido combinado |
+|---|---|---|---|
+| funciones de `public` + `antifraude` (`01_estructura.sql`) | 178 | 178 | **180** |
+| políticas fuera del simulador (`07_rls_roles.sql`) | 192 | 189 | **190** (191 de base, +1 `dataset_muestras_select_api` del lote 86, −2 de escritura de `fuentes_normativas` que retira el lote 82) |
+
+| gate | comando | resultado |
+|---|---|---|
+| Arnés, orden estándar | `PGOPTIONS='-c lc_messages=C' HARNESS_PASSES=1 PGPASSWORD=postgres bash infra/pg-harness/run.sh --tests` | 94 migraciones y seed ×2 sin error; `TOTAL ok=3395 not_ok=0 archivos con fallos=0` sobre los 69 archivos; perfiles 10, cargan 8, fallos 0 |
+| Arnés, orden remoto | el mismo con `HARNESS_ORDEN=remoto HARNESS_REMOTO_ULTIMA=20260922180351 HARNESS_REMOTO_OMITIDAS= HARNESS_REMOTO_REPARADAS="20260914000200 20260914000301 20260914000400"` | `TOTAL ok=3395 not_ok=0 archivos con fallos=0`, idéntico al orden estándar; 91 versiones aplicadas, con 82, 83 y 84 al final, después del 86 y el 87 |
+| pgTAP remoto | `QTPILLO_ENV_DIR=<raíz> bash scripts/pgtap_remoto.sh` | `REMOTO TOTAL ok=3240 not_ok=22 archivos con fallos=11`; `65_decisiones_canal_mcp.sql` 117/0 y `64_integracion_demo.sql` 30/0 |
+
+`lc_messages=C` es del entorno, no del modelo: `61_neurocnt_consulta_operacion.sql` compara el texto inglés de `permission denied for function`, y este PostgreSQL local responde en español. Sin esa variable la prueba marca dos falsos rojos en el arnés.
+
+**Los once archivos en rojo contra el remoto, y de qué son.** Ninguno es nuestro: `64_integracion_demo.sql` y `65_decisiones_canal_mcp.sql` están verdes en los dos entornos.
+
+- **Desfase: los lotes 82, 83 y 84 aún no están aplicados en `qtpillo-development`** — `01_estructura.sql` (1: 178 frente a las 180 esperadas, faltan sus dos funciones), `07_rls_roles.sql` (1: 192 frente a 190, el remoto conserva las dos políticas de escritura de `fuentes_normativas` que retira el lote 82), `22_acl_funciones_supabase.sql` (7, todos sobre `fuentes_normativas_habilitadas` y `publicar_fuente_normativa`), `60_neurocnt_consulta_allowlist.sql` (7) y `61_neurocnt_consulta_operacion.sql` (3); y `19_neurocnt.sql`, `21_neurocnt_retencion.sql` y `62_neurocnt_consulta_cierre.sql` abortan al insertar la columna `simulada`, que el remoto todavía no tiene. Los once cuadran al aplicar esos tres lotes; los aplica el compañero.
+- **Deriva de datos en el área de IA generada del compañero**, ya descrita arriba y verde en el arnés — `12_seeds_normativos.sql` (1: en el remoto `deepseek-v4-flash-vision-exp` figura inactivo desde el lote 79 y la prueba espera que solo lo esté `splicing-trufor`), `45_ia_generada_shadow_datos.sql` (1) y `57_ia_generada_v2_identidad.sql` (1).
+
 ## Límites y puesta en marcha
 
 - NeuroCNT: el adaptador VLM visual tiene pruebas deterministas sin red, preflight atómico, doble validación, reintentos cerrados y telemetría segura; falta probar consumidores simultáneos y recuperación de lease vencido con procesos reales. La orquestación y persistencia por fases corresponden a la posición 7.

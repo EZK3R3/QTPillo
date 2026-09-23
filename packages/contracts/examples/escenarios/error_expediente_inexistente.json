@@ -1,0 +1,49 @@
+{
+  "nombre": "error_expediente_inexistente",
+  "descripcion": "Consultar y verificar un expediente que no existe devuelve expediente_inexistente sin revelar nada más.",
+  "transportes": [
+    "mcp",
+    "rest"
+  ],
+  "semilla_defecto": 2034,
+  "pasos": [
+    {
+      "id": "consultar_inexistente",
+      "tool": "consultar_expediente",
+      "argumentos": {
+        "numero_expediente": "${expediente_inexistente}"
+      },
+      "escribe": false,
+      "espera": {
+        "mcp": {
+          "codigo": "expediente_inexistente",
+          "auditoria_accion": "mcp.consultar_expediente"
+        },
+        "rest": {
+          "codigo": "expediente_inexistente",
+          "http_estado": 404,
+          "auditoria_accion": "integracion.expediente_consultado"
+        }
+      }
+    },
+    {
+      "id": "verificar_inexistente",
+      "tool": "verificar_integridad",
+      "argumentos": {
+        "numero_expediente": "${expediente_inexistente}"
+      },
+      "escribe": false,
+      "espera": {
+        "mcp": {
+          "codigo": "expediente_inexistente",
+          "auditoria_accion": "mcp.verificar_integridad"
+        },
+        "rest": {
+          "codigo": "expediente_inexistente",
+          "http_estado": 404,
+          "auditoria_accion": "integracion.integridad_consultada"
+        }
+      }
+    }
+  ]
+}

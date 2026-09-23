@@ -1,4 +1,5 @@
 import {
+  evaluarDigito,
   evaluarPicoPlaca,
   extraerDigito,
   fechaDelDiaEnSemana,
@@ -256,5 +257,42 @@ describe('vista semanal', () => {
     expect(semana.map((d) => d.regla?.digitos ?? null)).toEqual([[1, 7], [0, 3], [4, 6], [5, 9], [2, 8], null, null]);
     expect(semana[0]?.diaNoHabil?.descripcion).toBe('Día de la Raza (trasladado)');
     expect(semana[1]?.diaNoHabil).toBeUndefined();
+  });
+});
+
+describe('evaluarDigito (DA-41): el recordatorio evalúa con un solo dígito', () => {
+  const porDigito = (placa: string, tipoVehiculo: TipoVehiculo, fechaHora: string, posicion: 'ultimo' | 'primero') =>
+    evaluarDigito({
+      digito: extraerDigito(normalizarPlaca(placa), posicion) ?? -1,
+      posicion,
+      tipoVehiculo,
+      fechaHora,
+      ciudad: MEDELLIN,
+      reglas: REGLAS_REALES,
+      diasNoHabiles: FESTIVOS_REALES,
+    });
+
+  it.each([
+    ['aplica', 'ABC127', 'carro', '2026-09-14T08:00', 'ultimo'],
+    ['digito_no_restringido', 'ABC125', 'carro', '2026-09-14T08:00', 'ultimo'],
+    ['fuera_de_horario', 'ABC127', 'carro', '2026-09-14T21:00', 'ultimo'],
+    ['dia_sin_restriccion', 'ABC127', 'carro', '2026-09-19T08:00', 'ultimo'],
+    ['dia_no_habil', 'ABC127', 'carro', '2026-10-12T08:00', 'ultimo'],
+    ['aplica', 'QXT17D', 'moto', '2026-09-14T08:00', 'primero'],
+  ] as const)('≡ evaluarPicoPlaca: %s (%s, %s)', (motivo, placa, tipo, fechaHora, posicion) => {
+    const conPlaca = consultar({ placa, tipoVehiculo: tipo, fechaHora });
+    const conDigito = porDigito(placa, tipo, fechaHora, posicion);
+    expect(conPlaca.motivo).toBe(motivo);
+    expect(conDigito).toEqual(conPlaca);
+  });
+
+  it('otra posición o un dígito fuera de 0-9 → digito_desconocido; bicicleta → tipo_no_regulado', () => {
+    const base = { tipoVehiculo: 'carro' as const, fechaHora: '2026-09-14T08:00', ciudad: MEDELLIN, reglas: REGLAS_REALES, diasNoHabiles: FESTIVOS_REALES };
+    expect(evaluarDigito({ ...base, digito: 7, posicion: 'primero' }).motivo).toBe('digito_desconocido');
+    expect(evaluarDigito({ ...base, digito: 12, posicion: 'ultimo' }).motivo).toBe('digito_desconocido');
+    expect(evaluarDigito({ ...base, digito: 1.5, posicion: 'ultimo' }).motivo).toBe('digito_desconocido');
+    expect(evaluarDigito({ ...base, digito: 7, posicion: 'ultimo', tipoVehiculo: 'bicicleta' }).motivo).toBe('tipo_no_regulado');
+    expect(evaluarDigito({ ...base, digito: 7, posicion: 'ultimo', reglas: [] }).motivo).toBe('tipo_no_regulado');
+    expect(() => evaluarDigito({ ...base, digito: 7, posicion: 'ultimo', fechaHora: 'ayer' })).toThrow(RangeError);
   });
 });

@@ -14,12 +14,22 @@ export type CodigoErrorAcceso =
   | 'ACC-RED'
   | 'ACC-CONFIG'
   | 'ACC-DESC'
+  | 'ACC-TRASPASO'
   | CodigoErrorCaptcha;
 
 export interface ErrorAccesoHumano {
   readonly codigo: CodigoErrorAcceso;
   readonly mensaje: string;
 }
+
+/**
+ * Traspaso de sesión rechazado (DA-40): el acceso desde el portal venció (más de 120 s), llegó incompleto o Auth
+ * no aceptó el token (ya usado o revocado). No dice cuál: la persona solo necesita entrar de nuevo.
+ */
+export const ERROR_TRASPASO: ErrorAccesoHumano = {
+  codigo: 'ACC-TRASPASO',
+  mensaje: 'No pudimos continuar tu sesión desde el portal: el acceso venció o ya se usó. Entra de nuevo con tu correo.',
+};
 
 /**
  * `volver` solo acepta rutas internas de la app: empieza por una sola `/`, sin esquema, sin

@@ -182,3 +182,81 @@ test.describe('infracciones: accesibilidad por ruta en modo oscuro', () => {
     });
   }
 });
+
+test.describe('infracciones: recordatorio de pico y placa (S8, S9, S11, DA-41)', () => {
+  const CLAVE = 'qtpillo.picoplaca.recordatorio';
+
+  test('guardar recuerda exactamente {digito, posicion, tipo_vehiculo, ciudad} sin la placa; la portada lo usa; «Olvidar» lo borra; axe claro/oscuro', async ({ page }) => {
+    const peticiones: string[] = [];
+    page.on('request', (r) => peticiones.push(`${r.url()} ${r.postData() ?? ''}`));
+
+    await page.goto('/infracciones/pico-y-placa');
+    await page.getByTestId('input-fecha').fill('2026-09-14');
+    await page.getByTestId('input-hora').fill('08:00');
+    await page.getByTestId('input-placa').fill(PLACA_CARRO);
+    await expect(page.getByTestId('picoplaca-resultado')).toHaveAttribute('data-motivo', 'aplica');
+
+    const casilla = page.getByTestId('chk-recordar-digito');
+    await expect(casilla).not.toBeChecked();
+    expect(await page.evaluate((k) => localStorage.getItem(k), CLAVE)).toBeNull();
+    // Teclado: la barra de navegación fija del móvil no intercepta la acción.
+    await casilla.focus();
+    await casilla.press('Space');
+    await expect(casilla).toBeChecked();
+    await expect(page.getByTestId('recordatorio-guardado')).toContainText('7');
+
+    const crudo = await page.evaluate((k) => localStorage.getItem(k), CLAVE);
+    const guardado = JSON.parse(crudo ?? 'null') as Record<string, unknown>;
+    expect(Object.keys(guardado), 'exactamente las 4 claves, en orden').toEqual(['digito', 'posicion', 'tipo_vehiculo', 'ciudad']);
+    expect(guardado).toMatchObject({ digito: 7, posicion: 'ultimo', tipo_vehiculo: 'carro' });
+    expect(guardado['ciudad']).toMatch(/^\d{5}$/);
+
+    const almacenado = await page.evaluate(() => {
+      const volcar = (s: Storage) => Array.from({ length: s.length }, (_, i) => `${s.key(i)}=${s.getItem(s.key(i) ?? '')}`).join('\n');
+      return `${volcar(localStorage)}\n${volcar(sessionStorage)}\n${location.href}`;
+    });
+    expect(almacenado.toUpperCase()).not.toContain(PLACA_CARRO);
+    expect(page.url().toUpperCase()).not.toContain(PLACA_CARRO);
+    expect(peticiones.filter((p) => p.toUpperCase().includes(PLACA_CARRO))).toEqual([]);
+    for (const esquema of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: esquema });
+      expect(await violacionesSerias(page), `axe ${esquema} con recordatorio`).toEqual([]);
+    }
+    await page.emulateMedia({ colorScheme: 'light' });
+
+    // La portada evalúa el dígito guardado (sin placa) y enlaza de vuelta a la consulta.
+    await page.goto('/');
+    const semaforo = page.getByTestId('recordatorio-pico-placa');
+    await expect(semaforo).toHaveAttribute('data-motivo', /.+/);
+    await expect(semaforo).toContainText('7');
+    await expect(semaforo).not.toContainText(PLACA_CARRO);
+
+    // Al volver, la placa no está pero el dígito sí; «Olvidar» borra la clave y la portada deja de mostrarlo.
+    await semaforo.getByTestId('lnk-recordatorio-detalle').press('Enter');
+    await expect(page.getByTestId('input-placa')).toHaveValue('');
+    await expect(page.getByTestId('recordatorio-guardado')).toBeVisible();
+    await page.getByTestId('btn-olvidar-digito').press('Enter');
+    await expect(page.getByTestId('recordatorio-guardado')).toHaveCount(0);
+    expect(await page.evaluate((k) => localStorage.getItem(k), CLAVE)).toBeNull();
+    await page.goto('/', { waitUntil: 'networkidle' });
+    await expect(page.getByTestId('panel-acceso')).toBeAttached();
+    await expect(page.getByTestId('recordatorio-pico-placa')).toHaveCount(0);
+  });
+
+  test('una moto recuerda su primer dígito y nunca la placa', async ({ page }) => {
+    await page.goto('/infracciones/pico-y-placa');
+    await page.getByTestId('input-fecha').fill('2026-09-14');
+    await page.getByTestId('input-hora').fill('08:00');
+    await elegirTipo(page, 'moto');
+    await page.getByTestId('input-placa').fill(PLACA_MOTO);
+    await expect(page.getByTestId('picoplaca-resultado')).toHaveAttribute('data-motivo', 'aplica');
+    const casilla = page.getByTestId('chk-recordar-digito');
+    await casilla.focus();
+    await casilla.press('Space');
+    await expect(casilla).toBeChecked();
+    const guardado = JSON.parse((await page.evaluate((k) => localStorage.getItem(k), CLAVE)) ?? 'null') as Record<string, unknown>;
+    expect(Object.keys(guardado)).toEqual(['digito', 'posicion', 'tipo_vehiculo', 'ciudad']);
+    expect(guardado).toMatchObject({ digito: 1, posicion: 'primero', tipo_vehiculo: 'moto' });
+    expect(JSON.stringify(guardado).toUpperCase()).not.toContain(PLACA_MOTO);
+  });
+});

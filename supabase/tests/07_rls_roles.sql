@@ -1,6 +1,6 @@
 -- =============================================================================
 -- QTPillo · test 07 · Row Level Security por rol
--- Cubre E1.2 y E11 (sdd/reto1-bo-base-datos/spec) · valida lotes 13, 35, 36, 42 y 73
+-- Cubre E1.2 y E11 (sdd/reto1-bo-base-datos/spec) · valida lotes 13, 35, 36, 42, 73, 78, 82 y 86
 -- Garantia (deny-by-default en todas las tablas): el ciudadano ve solo lo suyo y NUNCA el
 -- score ni su desglose, ni lee analisis, clasificaciones o decisiones; ni con cuenta ni en
 -- sesion anonima ve configuracion o perfiles, pero si limites_captura(); anon solo
@@ -147,8 +147,8 @@ select is(
 -- E1.2 y E11: la cuenta excluye las del simulador, cuya lista se fija por nombre al final.
 select is(
   (select count(*)::int from pg_policies
-    where schemaname in ('public','antifraude') and not ('qtpillo_simulador' = any(roles))), 189,
-  'hay exactamente 189 politicas fuera del simulador: el corpus CNT (lote 75) retiro sus cuatro politicas de escritura y la RPC es su unica puerta, el lote 78 agrego las tres de dataset_retiros_version y el lote 82 retiro las dos de escritura de fuentes_normativas; una celda vacia de la matriz es una denegacion, no un olvido');
+    where schemaname in ('public','antifraude') and not ('qtpillo_simulador' = any(roles))), 190,
+  'hay exactamente 190 politicas fuera del simulador: el corpus CNT (lote 75) retiro sus cuatro politicas de escritura y la RPC es su unica puerta, el lote 78 agrego las tres de dataset_retiros_version, el lote 82 retiro las dos de escritura de fuentes_normativas y el lote 86 agrego dataset_muestras_select_api, por la que qtpillo_api lee del dataset unicamente las muestras vinculadas a un reporte; una celda vacia de la matriz es una denegacion, no un olvido');
 
 -- ---------------------------------------------------------------------------
 -- Ciudadano 1: solo lo suyo, y nunca el score
@@ -472,6 +472,12 @@ select policies_are('public', 'custodia_eventos',
   array['custodia_eventos_select_propio','custodia_eventos_select_backoffice',
         'custodia_eventos_select_worker','custodia_eventos_select_api','custodia_eventos_insert_worker'],
   'custodia_eventos: sin UPDATE ni DELETE para nadie');
+-- E5 (sdd/reto1-mcp-dominio/spec): qtpillo_api lee el dataset solo para las vistas de metricas.
+select policies_are('public', 'dataset_muestras',
+  array['dataset_muestras_select_backoffice','dataset_muestras_select_worker','dataset_muestras_select_api',
+        'dataset_muestras_insert_admin','dataset_muestras_insert_worker',
+        'dataset_muestras_update_admin','dataset_muestras_update_worker','dataset_muestras_delete_admin'],
+  'dataset_muestras: lectura de backoffice, worker y qtpillo_api (solo muestras vinculadas); escritura de administracion y worker');
 select policies_are('public', 'configuraciones',
   array['configuraciones_select_backoffice','configuraciones_select_worker'],
   'configuraciones: lectura de validacion y worker; la escritura solo por publicar_configuracion()');

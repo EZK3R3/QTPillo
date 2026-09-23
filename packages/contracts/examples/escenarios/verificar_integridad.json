@@ -1,0 +1,40 @@
+{
+  "nombre": "verificar_integridad",
+  "descripcion": "Un sistema externo recalcula la cadena de custodia del expediente designado y la encuentra íntegra.",
+  "transportes": [
+    "mcp",
+    "rest"
+  ],
+  "semilla_defecto": 2029,
+  "pasos": [
+    {
+      "id": "verificar",
+      "tool": "verificar_integridad",
+      "argumentos": {
+        "numero_expediente": "${expediente}"
+      },
+      "escribe": false,
+      "espera": {
+        "mcp": {
+          "resultado": {
+            "contrato": "verificacion_expediente.v1",
+            "campos": {
+              "cadena.integra": true
+            }
+          },
+          "auditoria_accion": "mcp.verificar_integridad"
+        },
+        "rest": {
+          "resultado": {
+            "contrato": "verificacion_expediente.v1",
+            "campos": {
+              "cadena.integra": true
+            }
+          },
+          "http_estado": 200,
+          "auditoria_accion": "integracion.integridad_consultada"
+        }
+      }
+    }
+  ]
+}

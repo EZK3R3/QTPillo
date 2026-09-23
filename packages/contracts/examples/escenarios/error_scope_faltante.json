@@ -1,0 +1,31 @@
+{
+  "nombre": "error_scope_faltante",
+  "descripcion": "Un cliente sin el scope estadisticas:leer pide estadísticas: scope_insuficiente, auditado.",
+  "transportes": [
+    "mcp",
+    "rest"
+  ],
+  "semilla_defecto": 2033,
+  "pasos": [
+    {
+      "id": "sin_scope",
+      "tool": "estadisticas",
+      "argumentos": {
+        "origen": "real"
+      },
+      "escribe": false,
+      "credencial": "restringida",
+      "espera": {
+        "mcp": {
+          "codigo": "scope_insuficiente",
+          "auditoria_accion": "mcp.estadisticas"
+        },
+        "rest": {
+          "codigo": "scope_insuficiente",
+          "http_estado": 403,
+          "auditoria_accion": "integracion.estadisticas_consultadas"
+        }
+      }
+    }
+  ]
+}

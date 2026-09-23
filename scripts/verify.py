@@ -4,18 +4,20 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-PYTEST_SUITES = ["packages/dominio/tests", "packages/clasificador/tests", "services/api/tests", "services/simulador/tests", "infra/supabase-remoto/tests"]
+PYTEST_SUITES = ["packages/dominio/tests", "packages/adaptadores/tests", "packages/clasificador/tests", "services/api/tests", "services/mcp/tests", "services/sim-externo/tests", "services/simulador/tests", "infra/supabase-remoto/tests"]
 CHECKS = (
     ["scripts/verificar_base.py"],
     ["packages/contracts/check_contracts.py", "--check"],
     ["packages/contracts/contexto_geotemporal_contracts.py", "--check"],
     ["packages/contracts/scripts/generar_py.py", "--check"],
     ["packages/contracts/scripts/exportar_openapi.py", "--check"],
+    ["packages/contracts/scripts/exportar_openapi.py", "--integracion", "--check"],
     ["-m", "pytest", "packages/contracts/test_contracts.py", "packages/contracts/test_neurocnt_contracts.py",
       "packages/contracts/test_backoffice_contracts.py", "packages/contracts/test_recaptura_contracts.py",
       "packages/contracts/test_ia_generada_contracts.py", "packages/contracts/test_splicing_contracts.py",
       "packages/contracts/test_pg_jsonschema_contracts.py", "packages/contracts/test_dataset_contracts.py",
       "packages/contracts/test_api_contracts.py", "packages/contracts/test_modelos_py.py",
+      "packages/contracts/test_escenarios_integracion.py",
       "packages/contracts/test_contexto_geotemporal_contracts.py", "-q"],
     ["-m", "pytest", "--import-mode=prepend", "-m", "not integracion",
      "packages/pixelguard/tests/test_contexto_geotemporal.py",

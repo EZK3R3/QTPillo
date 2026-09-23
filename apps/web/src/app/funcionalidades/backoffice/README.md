@@ -7,13 +7,14 @@ guards solo ocultan.
 
 ## Rutas
 
-Orden de `BACKOFFICE_ROUTES`: `''`, `metricas`, `mapa`, `admin` (con guard), `admin` («sin acceso») y `:id`.
+Orden de `BACKOFFICE_ROUTES`: `''`, `metricas`, `mapa`, `integracion`, `admin` (con guard), `admin` («sin acceso») y `:id`.
 
 | ruta | componente | acceso |
 |---|---|---|
 | `/backoffice` | `bandeja.component.ts` | `rolGuard(['validador','administrador'])` en `app.routes.ts`; sin sesión o anónima → `/entrar?volver=…`; con otro rol → «sin acceso» en la misma URL |
 | `/backoffice/metricas` | `metricas/metricas.component.ts` (`metricas/metricas.routes.ts`, con `proveedoresGraficas()`) | ídem; [README](metricas/README.md) |
 | `/backoffice/mapa` | `mapa/mapa-calor.component.ts` (`mapa/mapa.routes.ts`, con `proveedoresGraficas()`) | ídem; [README](mapa/README.md) |
+| `/backoffice/integracion` y sus hijas `auditoria`, `clientes`, `playground`, `escenarios` | `integracion/integracion-shell.component.ts` + un componente por sección (`integracion/integracion.routes.ts`) | como la bandeja; `clientes`, `playground` y `escenarios` además `rolGuard(['administrador'])`; [README](integracion/README.md) |
 | `/backoffice/admin/{catalogos,roles,perfiles,configuraciones,clientes,claves,simulacion,auditoria}` | `admin/admin-shell.component.ts` + un componente por sección (`admin/admin.routes.ts`); `/backoffice/admin` redirige a `catalogos` | además `rolGuard(['administrador'])`; el validador ve «sin acceso» en `/backoffice/admin/**` y no tiene el enlace; [README](admin/README.md) |
 | `/backoffice/:id` | `expediente.component.ts` (+ `decision.component.ts`) | como la bandeja |
 
@@ -68,8 +69,15 @@ Orden de `BACKOFFICE_ROUTES`: `''`, `metricas`, `mapa`, `admin` (con guard), `ad
   de `serie_reportes()` por día o semana; sin teselas ni coordenadas individuales.
   Métricas y mapa usan `qx-grafica` y `qx-tabla-datos` de `compartido/graficas` (ECharts modular en SVG, solo en
   sus chunks).
-- **Administración** (`admin/`, [README](admin/README.md)): shell con ocho secciones en rutas hijas (catálogos,
-  roles, perfiles de ejecución, configuraciones, clientes de integración, claves de firma, simulación y auditoría).
+- **Consola de integración** (`integracion/`, [README](integracion/README.md)): llama a las seis herramientas de
+  integración por el servidor MCP o por el espejo REST con la api key que la persona escribe (solo en memoria de la
+  pestaña) y enseña, por cada llamada, petición → respuesta → fila de `auditoria_log` → evento de custodia. Cinco
+  secciones: salud, auditoría de integración (E6), clientes, playground y los escenarios del contrato de un clic
+  (modo demo, DA-53). Las dos escrituras posibles, `aprobar` y `rechazar`, pasan por `EscrituraAdminService` y
+  viajan con el JWT de la sesión.
+- **Administración** (`admin/`, [README](admin/README.md)): shell con nueve secciones en rutas hijas (catálogos,
+  roles, perfiles de ejecución, configuraciones —incluido `integracion_demo`—, clientes de integración, claves de
+  firma, simulación y auditoría).
   Toda escritura de `configuraciones`, perfiles, clientes y claves es una RPC auditada (DA-17); catálogos y roles
   siguen siendo un UPDATE del campo editado. La lógica común (`ErrorAdmin`, `traducirErrorAdmin`, borradores de
   perfil) vive en `admin.logica.ts` y los servicios en `servicios/`.
@@ -97,7 +105,7 @@ lectura antes de dar el rol por ausente.
 
 `bandeja`, `filtro-<estado>`, `input-buscar-expediente`, `fila-bandeja-<n>`, `bandeja-vacia`,
 `btn-actualizar`, `btn-pagina-anterior`, `btn-pagina-siguiente`, `navegacion-backoffice`,
-`nav-bandeja`, `nav-metricas`, `nav-mapa`, `nav-admin`, `rol-actual`, `btn-atajos`, `btn-salir`, `aviso-salida`, `dialogo-atajos`,
+`nav-bandeja`, `nav-metricas`, `nav-mapa`, `nav-integracion`, `nav-admin`, `rol-actual`, `btn-atajos`, `btn-salir`, `aviso-salida`, `dialogo-atajos`,
 `expediente`, `expediente-cabecera`, `evidence-viewer`, `tab-redactada`, `tab-original`,
 `tab-mapa`, `aviso-original`, `visor-evidencia`, `imagen-redactada`, `imagen-mapa`, `mapa-cargando`, `mapa-error`,
 `btn-reintentar-mapa`, `imagen-original`, `original-cargando`, `original-sin-abrir`, `btn-pedir-original`,

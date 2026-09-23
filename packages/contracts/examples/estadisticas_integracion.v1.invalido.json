@@ -1,0 +1,58 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/estadisticas_integracion.v1.json",
+  "description": "Ejemplo INVALIDO. Rechazado por: origen mixto fuera del enum, precision mayor que 1 y conteo negativo.",
+  "value": {
+    "origen": "mixto",
+    "generado_en": "2026-09-15T12:00:00Z",
+    "cobertura": {
+      "corridas_totales": 10,
+      "corridas_reales": 8,
+      "corridas_simuladas": 2,
+      "pct_real": 80,
+      "contextos_simulados": 1
+    },
+    "metricas": {
+      "fraude": [
+        {
+          "categoria": "recaptura",
+          "vp": 3,
+          "fp": 1,
+          "fn": 0,
+          "vn": 4,
+          "precision": 1.5,
+          "recall": 1,
+          "f1": 0.8571
+        }
+      ],
+      "clasificacion": [],
+      "ocr": {
+        "muestras": 0,
+        "aciertos": 0,
+        "exactitud": null
+      },
+      "latencias": [],
+      "integridad": {
+        "reportes": 0,
+        "integros": 0,
+        "pct_integros": null
+      },
+      "guardrails": {
+        "muestras": 0,
+        "detectadas": 0,
+        "tasa_deteccion": null,
+        "clasificaciones_desviadas": 0,
+        "tasa_desviacion": null,
+        "texto_en_imagen": 0
+      }
+    },
+    "conteos": {
+      "por_estado": [
+        {
+          "estado": "aprobado",
+          "total": -1
+        }
+      ],
+      "por_codigo": []
+    }
+  }
+}

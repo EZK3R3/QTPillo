@@ -15,6 +15,7 @@ const ICONOS: Readonly<Record<TonoAviso, string>> = {
  * Aviso en línea con tono semántico (§5.1): fondo `-bg`, texto `-fg`, borde izquierdo `-fill`
  * e ícono con etiqueta. `danger` se anuncia como `alert`; el resto como `status`.
  * Persistente por defecto (p. ej. «Regla sin cotejar»); `descartable` añade un botón de cierre.
+ * `iconoSvg` sustituye el ícono del tono cuando el aviso habla de una acción (instalar, actualizar).
  */
 @Component({
   selector: 'qx-aviso',
@@ -27,7 +28,11 @@ const ICONOS: Readonly<Record<TonoAviso, string>> = {
     '[attr.data-testid]': 'testid() || "aviso"',
   },
   template: `
-    <ng-icon class="icono" [name]="icono()" size="20" strokeWidth="1.5" aria-hidden="true" />
+    @if (iconoSvg()) {
+      <ng-icon class="icono" [svg]="iconoSvg()" size="20" strokeWidth="1.5" aria-hidden="true" />
+    } @else {
+      <ng-icon class="icono" [name]="icono()" size="20" strokeWidth="1.5" aria-hidden="true" />
+    }
     <div class="cuerpo">
       @if (titulo()) {
         <p class="titulo">{{ titulo() }}</p>
@@ -68,6 +73,8 @@ export class AvisoComponent {
   readonly titulo = input('');
   readonly descartable = input(false);
   readonly testid = input('');
+  /** SVG de un ícono (p. ej. `lucideDownload`) en lugar del ícono del tono. */
+  readonly iconoSvg = input('');
 
   readonly descartado = output<void>();
 

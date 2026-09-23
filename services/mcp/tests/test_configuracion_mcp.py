@@ -1,0 +1,102 @@
+"""E1 — configuración por entorno: falla nombrando la variable (nunca el valor) y `repr` sin secretos."""
+
+from __future__ import annotations
+
+import apoyo_mcp as a
+import dobles_dominio as d
+import pytest
+
+from qtpillo_mcp.configuracion import ConfiguracionMcp, ErrorConfiguracion
+
+REF = "tbfavkyhghnxzjtbtedt"
+REMOTO = {
+    "SUPABASE_URL": f"https://{REF}.supabase.co",
+    "SUPABASE_API_DB_URL": f"postgresql://qtpillo_api.{REF}:clave-remota@aws-0-us-east-1.pooler.supabase.com:6543/postgres",
+    "QTPILLO_MCP_TRANSPORTE": "http",
+}
+
+
+def cargar(**cambios: str) -> ConfiguracionMcp:
+    return ConfiguracionMcp.desde_entorno({**a.ENTORNO_MINIMO, **cambios})
+
+
+def falla(variable: str, **cambios: str) -> str:
+    with pytest.raises(ErrorConfiguracion) as excinfo:
+        entorno = {**a.ENTORNO_MINIMO, **cambios}
+        ConfiguracionMcp.desde_entorno({k: v for k, v in entorno.items() if v is not None})
+    mensaje = str(excinfo.value)
+    assert mensaje.startswith(variable), mensaje
+    for valor in cambios.values():
+        if valor and len(valor) > 6:
+            assert valor not in mensaje
+    return mensaje
+
+
+def test_valores_por_defecto() -> None:
+    config = cargar()
+    assert (config.transporte, config.host, config.port, config.path, config.rps, config.burst) == (
+        "stdio", "127.0.0.1", 8100, "/mcp", 5.0, 10
+    )
+    assert config.origenes_permitidos == ()
+    assert config.jwks_url == "http://127.0.0.1:54321/auth/v1/.well-known/jwks.json"
+    assert config.jwt_issuer == "http://127.0.0.1:54321/auth/v1"
+
+
+def test_remoto_en_http_ignora_la_clave_de_proceso() -> None:
+    config = ConfiguracionMcp.desde_entorno({**REMOTO, "QTPILLO_MCP_API_KEY": d.API_KEY})
+    assert (config.transporte, config.api_key_stdio) == ("http", None)
+
+
+@pytest.mark.parametrize("variable", ["SUPABASE_URL", "SUPABASE_API_DB_URL"])
+def test_variable_obligatoria_ausente(variable) -> None:
+    falla(variable, **{variable: None})
+
+
+def test_stdio_exige_api_key() -> None:
+    falla("QTPILLO_MCP_API_KEY", QTPILLO_MCP_API_KEY=None)
+    falla("QTPILLO_MCP_API_KEY", QTPILLO_MCP_API_KEY="qtp_corta-y-secreta")
+
+
+def test_host_fuera_de_los_refs_permitidos() -> None:
+    falla("SUPABASE_URL", SUPABASE_URL="https://otroproyectoxxxxxxxxx.supabase.co")
+    falla("SUPABASE_API_DB_URL", SUPABASE_API_DB_URL="postgresql://u:clave-secreta@db.evil.example.com:5432/postgres")
+    falla("QTPILLO_SUPABASE_REFS_PERMITIDOS", QTPILLO_SUPABASE_REFS_PERMITIDOS="NoValido")
+
+
+@pytest.mark.parametrize(
+    ("variable", "valor"),
+    [
+        ("QTPILLO_MCP_TRANSPORTE", "sse"),
+        ("QTPILLO_MCP_PORT", "0"),
+        ("QTPILLO_MCP_PORT", "puerto"),
+        ("QTPILLO_MCP_PATH", "mcp"),
+        ("QTPILLO_MCP_PATH", "/salud"),
+        ("QTPILLO_MCP_RPS", "0"),
+        ("QTPILLO_MCP_BURST", "1.5"),
+        ("QTPILLO_MCP_HOST", "host con espacios"),
+        ("QTPILLO_MCP_LOG_LEVEL", "TRACE"),
+        ("QTPILLO_JWT_ALGORITMOS", "HS256"),
+        ("OTS_CALENDARS", "ftp://calendario"),
+    ],
+)
+def test_valores_fuera_de_las_guardas(variable, valor) -> None:
+    falla(variable, **{variable: valor})
+
+
+def test_origenes_cors_lista_cerrada() -> None:
+    config = cargar(QTPILLO_MCP_ORIGENES_PERMITIDOS="https://backoffice.qtpillo.test, http://localhost:4200,https://backoffice.qtpillo.test")
+    assert config.origenes_permitidos == ("https://backoffice.qtpillo.test", "http://localhost:4200")
+
+
+@pytest.mark.parametrize("valor", ["*", "http://backoffice.qtpillo.test", "https://backoffice.qtpillo.test/ruta", "backoffice"])
+def test_origen_sin_https_o_comodin_se_rechaza(valor) -> None:
+    falla("QTPILLO_MCP_ORIGENES_PERMITIDOS", QTPILLO_MCP_ORIGENES_PERMITIDOS=valor)
+
+
+def test_repr_sin_secretos(tmp_path) -> None:
+    config = cargar(QTPILLO_FIRMA_PRIVADA_PATH=str(tmp_path / "firma.pem"), OTS_CALENDARS="https://a.calendar")
+    texto = repr(config)
+    assert "secreto-db" not in texto and d.API_KEY not in texto and "<definida>" in texto
+    assert str(config) == texto
+    assert config.firma_privada_path == tmp_path / "firma.pem"
+    assert config.ots_calendars == ("https://a.calendar",)

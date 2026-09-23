@@ -224,7 +224,7 @@ const claveLiteral = (l: Pick<LiteralAdmin, 'codigo_infraccion' | 'literal'>): s
     }
     .publicacion { display: grid; gap: var(--qx-space-3); margin-block: var(--qx-space-4); }
     .botones { display: flex; flex-wrap: wrap; gap: var(--qx-space-2); }
-    .errores { margin: 0; padding-inline-start: var(--qx-space-4); color: var(--qx-text-danger, #b00020); }
+    .errores { margin: 0; padding-inline-start: var(--qx-space-4); color: var(--qx-danger); }
     .nota { color: var(--qx-text-muted); }
   `,
 })

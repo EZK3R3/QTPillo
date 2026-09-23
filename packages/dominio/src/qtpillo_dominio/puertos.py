@@ -20,8 +20,11 @@ from uuid import UUID
 from qtpillo_dominio.identidad import ClienteIntegracion, Usuario
 from qtpillo_dominio.modelos import (
     AccesoEvidencia,
+    Cursor,
     DatosRecibo,
     DecisionBase,
+    DecisionIntegracionBase,
+    FiltrosListado,
     RegistroAuditoria,
     ReporteCreadoV1,
     ResultadoCalendario,
@@ -83,6 +86,43 @@ class RepositorioServicio(Protocol):
 
     def auditar(self, registro: RegistroAuditoria) -> None:
         """Inserta en `auditoria_log` (transacción sin claims)."""
+        ...
+
+    # ------------------------------------------------------------ integración (tools MCP y espejo REST)
+
+    def expediente_integracion(self, numero: str) -> Mapping[str, object] | None:
+        """Fila completa del expediente como la ve `qtpillo_api` (políticas `_select_api`) más `verificar_cadena`.
+
+        Claves: `numero_expediente`, `estado`, `ciudad`, `recibido_en`, `capturado_en`, `latitud`, `longitud`,
+        `analisis`, `clasificacion`, `score`, `vehiculo` (placa completa), `decision`, `evidencias`, `cadena`.
+        Puede traer más columnas: la minimización y la lista blanca las aplica el dominio. `None` si no existe.
+        """
+        ...
+
+    def listar_reportes(self, filtros: FiltrosListado, limite: int, cursor: Cursor | None) -> list[Mapping[str, object]]:
+        """Hasta `limite` reportes con `numero_expediente`, `recibido_en desc, id desc`, estrictamente tras `cursor`.
+
+        Claves por fila: `id`, `numero_expediente`, `estado`, `ciudad`, `recibido_en`, `codigo_infraccion`, `score`,
+        `decision_umbral`. El dominio pide `limite + 1` para saber si hay otra página.
+        """
+        ...
+
+    def estadisticas(self, origen: str) -> Mapping[str, object]:
+        """`{cobertura, metricas, conteos}` desde las 7 vistas de §14.8; con `origen = 'simulado'`, `metricas` null."""
+        ...
+
+    def reporte_id_por_numero(self, numero: str) -> UUID | None:
+        """Id del reporte con ese `numero_expediente`; `None` si no existe."""
+        ...
+
+    def registrar_decision_mcp(
+        self, usuario: Usuario, reporte_id: UUID, solicitud: Mapping[str, object], cliente_id: UUID
+    ) -> DecisionIntegracionBase:
+        """`set_config('request.jwt.claims', …, true)` + `registrar_decision_mcp(reporte_id, solicitud, cliente_id)`.
+
+        Misma transacción; `via = 'mcp'` y `validador_id = auth.uid()` los pone la base. Errores con la lista de
+        `registrar_decision` (`decision_no_autorizada`, `decision_autoevaluacion`, `decision_estado_invalido`, …).
+        """
         ...
 
 

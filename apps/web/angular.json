@@ -86,6 +86,16 @@
                 "input": "src/index.desarrollo.html",
                 "output": "index.html"
               }
+            },
+            "portal": {
+              "define": {
+                "QX_SUPERFICIE": "'portal'"
+              }
+            },
+            "backoffice": {
+              "define": {
+                "QX_SUPERFICIE": "'backoffice'"
+              }
             }
           },
           "defaultConfiguration": "production"

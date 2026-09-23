@@ -4,7 +4,7 @@
 [project]
 name = "qtpillo-workspace"
 version = "0.0.0"
-description = "Workspace Python de QTPillo: services/{api,worker,mcp} y packages/{pixelguard,clasificador,dominio}"
+description = "Workspace Python de QTPillo: services/{api,worker,mcp,sim-externo,simulador} y packages/{pixelguard,clasificador,dominio,adaptadores}"
 requires-python = ">=3.13"
 dependencies = []
 
@@ -16,11 +16,13 @@ members = [
   "services/api",
   "services/worker",
   "services/mcp",
+  "services/sim-externo",
   "services/simulador",
   "packages/contracts/generated/py",
   "packages/pixelguard",
   "packages/clasificador",
   "packages/dominio",
+  "packages/adaptadores",
 ]
 
 [dependency-groups]
@@ -31,4 +33,8 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
+# Solo `test_*.py`: el patron por defecto incluye `*_test.py` y recogeria
+# `infra/pg-harness/prepare_test.py`, que es una utilidad de linea de ordenes
+# (lee `sys.argv` al importarse), no una suite.
+python_files = ["test_*.py"]
 markers = ["integracion: smoke live opt-in; nunca es un gate CI"]

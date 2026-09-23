@@ -25,9 +25,26 @@ DESCRIPCIONES: Mapping[int, str] = {
 }
 
 
-def respuestas_problema(*estados: int) -> dict[int | str, dict[str, Any]]:
+# Espejo REST de integración: solo códigos del catálogo cerrado (`qtpillo_dominio.casos_uso.integracion.CATALOGO`).
+DESCRIPCIONES_INTEGRACION: Mapping[int, str] = {
+    401: "Api key ausente, mal formada o desconocida (api_key_invalida).",
+    403: "Prohibido (scope_insuficiente | validador_invalido | decision_autoevaluacion).",
+    404: "El expediente no existe (expediente_inexistente).",
+    409: "El reporte no admite esa decision en su estado (decision_estado_invalido).",
+    413: "Cuerpo de mas de 65536 bytes rechazado antes de leerlo por el tope comun de la API (cuerpo_demasiado_grande).",
+    422: "No cumple el contrato (contrato_invalido).",
+    429: "Limite de llamadas del cliente (limite_llamadas).",
+    500: "Error interno no previsto (error_interno).",
+    502: "Dependencia no disponible o salida fuera de contrato (error_interno).",
+}
+
+
+def respuestas_problema(
+    *estados: int, descripciones: Mapping[int, str] | None = None
+) -> dict[int | str, dict[str, Any]]:
     """Declara en OpenAPI cada estado de error con el contrato `problema.v1` (el exportador fija `application/problem+json`)."""
-    return {estado: {"model": ProblemaV1, "description": DESCRIPCIONES.get(estado, "Error")} for estado in estados}
+    textos = descripciones or DESCRIPCIONES
+    return {estado: {"model": ProblemaV1, "description": textos.get(estado, "Error")} for estado in estados}
 
 
 def json_contrato(modelo: BaseModel, status_code: int, cabeceras: Mapping[str, str] | None = None) -> JSONResponse:
@@ -35,4 +52,4 @@ def json_contrato(modelo: BaseModel, status_code: int, cabeceras: Mapping[str, s
     return JSONResponse(modelo.model_dump(mode="json"), status_code=status_code, headers=dict(cabeceras or {}) or None)
 
 
-__all__ = ["DESCRIPCIONES", "json_contrato", "respuestas_problema"]
+__all__ = ["DESCRIPCIONES", "DESCRIPCIONES_INTEGRACION", "json_contrato", "respuestas_problema"]

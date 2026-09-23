@@ -4,7 +4,10 @@ import { proveedoresCaptura } from '../captura/proveedores';
 import { DetalleReporteComponent } from './detalle-reporte.component';
 import { MisReportesComponent } from './mis-reportes.component';
 
-/** `/mis-reportes` y `/mis-reportes/:id`. Comparten la cola del dispositivo con `/reportar`. */
+/**
+ * `/mis-reportes`, `/mis-reportes/:id` y `/mis-reportes/:id/comprobante` (hoja de documento: sin cabecera ni
+ * navegación, DA-48). Comparten la cola del dispositivo con `/reportar`.
+ */
 export const SEGUIMIENTO_ROUTES: Routes = [
   {
     path: '',
@@ -12,6 +15,12 @@ export const SEGUIMIENTO_ROUTES: Routes = [
     children: [
       { path: '', title: 'Mis reportes — QTPillo', component: MisReportesComponent },
       { path: ':id', title: 'Detalle del reporte — QTPillo', component: DetalleReporteComponent },
+      {
+        path: ':id/comprobante',
+        title: 'Comprobante del reporte — QTPillo',
+        data: { layout: 'documento' },
+        loadComponent: () => import('./comprobante-reporte.component').then((m) => m.ComprobanteReporteComponent),
+      },
     ],
   },
 ];

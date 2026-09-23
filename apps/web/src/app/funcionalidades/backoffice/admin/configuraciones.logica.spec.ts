@@ -14,9 +14,9 @@ import {
 } from './configuraciones.logica';
 
 describe('claves y esquemas', () => {
-  it('cubre las ocho claves del dominio con un esquema cada una', () => {
-    expect(CLAVES_CONFIGURACION).toHaveLength(8);
-    expect(new Set(Object.values(ESQUEMA_POR_CLAVE)).size).toBe(8);
+  it('cubre las nueve claves del dominio con un esquema cada una', () => {
+    expect(CLAVES_CONFIGURACION).toHaveLength(9);
+    expect(new Set(Object.values(ESQUEMA_POR_CLAVE)).size).toBe(9);
     expect(esClaveConfiguracion('metas_reto')).toBe(true);
     expect(esClaveConfiguracion('otra')).toBe(false);
     expect(esClaveConfiguracion(null)).toBe(false);

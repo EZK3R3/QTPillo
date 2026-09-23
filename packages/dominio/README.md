@@ -7,7 +7,8 @@ Paquete `qtpillo_dominio` (gestor `uv`, Python 3.13). Dueño: `QTPILLO-API-EXPER
 
 La API HTTP y el servidor MCP exponen las **mismas operaciones** por dos transportes. Sin este paquete, «aprobar un
 reporte» existiría dos veces y divergiría. Aquí vive la lógica; `services/api` y `services/mcp` son fachadas que
-implementan los **puertos** y traducen `ErrorDominio` a `problem+json` o al error de la herramienta.
+componen las implementaciones de los **puertos** (las compartidas en `packages/adaptadores`, las de su transporte en cada
+servicio) y traducen `ErrorDominio` a `problem+json` o al error de la herramienta.
 
 ## Módulos
 
@@ -15,13 +16,13 @@ implementan los **puertos** y traducen `ErrorDominio` a `problem+json` o al erro
 |---|---|
 | `errores.py` | `ErrorDominio(code, tipo, detalle)`: `code` con el patrón de `problema.v1`; `tipo` ∈ invalido, no_autenticado, prohibido, no_encontrado, conflicto, limite, dependencia; `detalle` sin datos personales (para `limite`: `{eje, ventana_minutos, maximo}`) |
 | `identidad.py` | `Usuario(uid, anonimo, jwt, claims)` con `repr` sin JWT ni claims; `ClienteIntegracion(id, nombre, scopes)` |
-| `modelos.py` | reexporta los contratos (`ReciboOriginalV1`, `ReporteCreadoV1`, `UrlEvidenciaV1`, `DecisionSolicitudV1`, `DecisionRegistradaV1`, `VerificacionExpedienteV1`, `IngestaReporteV1`, `ProblemaV1`) y define los tipos internos `DatosRecibo`, `AccesoEvidencia`, `EventoCustodia`, `DecisionBase`, `ResultadoCalendario`, `RegistroAuditoria`; `a_iso8601` |
+| `modelos.py` | reexporta los contratos (`ReciboOriginalV1`, `ReporteCreadoV1`, `UrlEvidenciaV1`, `DecisionSolicitudV1`, `DecisionRegistradaV1`, `VerificacionExpedienteV1`, `IngestaReporteV1`, `ProblemaV1`) y define los tipos internos `DatosRecibo`, `AccesoEvidencia`, `EventoCustodia`, `DecisionBase`, `DecisionIntegracionBase` (+ `repetida`), `FiltrosListado`, `Cursor` (`<recibido_en ISO>\|<uuid>`), `ResultadoCalendario`, `RegistroAuditoria`; `a_iso8601`, `a_minuto_utc`, `instante`; reexporta también `ExpedienteIntegracionV1`, `ListadoReportesV1`, `EstadisticasIntegracionV1`, `DecisionIntegracionV1` |
 | `puertos.py` | `Protocol`s: `RepositorioUsuario` (PostgREST con el JWT), `RepositorioServicio` (conexión `qtpillo_api`), `Auditor`, `AlmacenOriginales`, `FirmadorUrls`, `FirmadorEventos`, `CalendarioSellos`, `Reloj`, `Huella`, `EmisorRecibos`, `VerificadorRecibos` |
 | `casos_uso/ingesta.py` | `recibir_original` (E1) e `ingerir_reporte` (E2) |
 | `casos_uso/evidencias.py` | `url_evidencia` (E3) |
 | `casos_uso/decisiones.py` | `registrar_decision` (E4) |
 | `casos_uso/verificacion.py` | `verificar_expediente` (E5) |
-| `casos_uso/integracion.py` | `autenticar_cliente`, `verificar_integridad_integracion` (E6) |
+| `casos_uso/integracion.py` | `autenticar_cliente`, `verificar_integridad_integracion` (E6); `consultar_expediente`, `listar_reportes`, `estadisticas`, `decidir_integracion`, `enmascarar_placa`, `CATALOGO` (tools MCP y espejo REST) |
 
 ## Casos de uso
 
@@ -32,6 +33,10 @@ implementan los **puertos** y traducen `ErrorDominio` a `problem+json` o al erro
 | `url_evidencia(u, evidencia_id, motivo, *, repo, firmador_urls, reloj, auditor) -> UrlEvidenciaV1` | `registrar_acceso_evidencia()` **antes** de firmar; bucket y `ttl_segundos` (60 ∣ 300) los fija la base; `expira_en = ahora + ttl`; la ruta del bucket nunca sale | JWT del usuario; la firma es la única llamada con `service_role` |
 | `registrar_decision(u, reporte_id, solicitud, *, servicio, firmador, calendario, reloj) -> DecisionRegistradaV1` | `registrar_decision_api` con los claims verificados (única llamada que falla hacia el cliente); firma Ed25519 del hash cabeza (`firmada` ∣ `pendiente` por `clave_no_configurada`, `clave_no_registrada`, `error_firma`); sello OTS (`pendiente` ∣ `no_solicitado`); auditoría `api.decision_firmada`/`api.firma_pendiente`/`api.sello_solicitado`. Firma y sello nunca deshacen la decisión | claims del validador en la transacción de `qtpillo_api` |
 | `verificar_expediente(numero, *, servicio) -> VerificacionExpedienteV1` | patrón `QTP-9999-999999`; `verificar_expediente()`; `None` → `expediente_no_encontrado`; salida fuera de esquema (p. ej. un campo con datos personales) → `respuesta_invalida` | `qtpillo_api` |
+| `consultar_expediente(cliente, numero, *, servicio, auditor, reloj) -> ExpedienteIntegracionV1` | scope `expedientes:leer`; lista blanca campo a campo; placa `ABC***` y `ubicacion` null salvo `datos_personales:leer`; instantes al minuto UTC; sin autor, descripción, huella, motivo ni validador; `model_validate` como barrera | api key |
+| `listar_reportes(cliente, filtros, limite=20, cursor=None, *, servicio, auditor, reloj) -> ListadoReportesV1` | scope `expedientes:leer`; `limite` 1..100; filtros validados (`estados` del enum, `ciudad` ≤ 80 sin controles, `codigo_infraccion` `^[A-H][.][0-9]{2}$`, `desde ≤ hasta` con zona); pide `limite + 1` al puerto para emitir `siguiente_cursor` | api key |
+| `estadisticas(cliente, origen, *, servicio, auditor, reloj) -> EstadisticasIntegracionV1` | scope `estadisticas:leer`; `origen` ∈ {real, simulado}; con `simulado`, `metricas` null aunque el puerto devuelva algo | api key |
+| `decidir_integracion(cliente, usuario, numero, solicitud, validador_ref, *, servicio, firmador, calendario, reloj, auditor, huella) -> DecisionIntegracionV1` | scope `expedientes:decidir` **y** `usuario` (JWT de validador verificado por la fachada; `None` o anónimo → `validador_invalido`); `accion` ∈ {aprobar, rechazar}; `validador_ref` `^[A-Za-z0-9._:-]{1,80}$` solo en auditoría; `registrar_decision_mcp`; firma y sello solo con `repetida = false`, resumidos en la única fila de auditoría | api key + JWT del validador |
 | `autenticar_cliente(api_key, *, servicio) -> ClienteIntegracion` | formato `qtp_<64 hex>` o `api_key_invalida` sin tocar la base; `autenticar_cliente_integracion()` | conexión de servicio |
 | `verificar_integridad_integracion(cliente, numero, *, servicio, auditor)` | exige scope `integridad:verificar` (`scope_insuficiente`); audita `integracion.integridad_consultada` en todo desenlace | api key |
 
@@ -52,6 +57,33 @@ implementan los **puertos** y traducen `ErrorDominio` a `problem+json` o al erro
 | `api_key_invalida` | no_autenticado | formato incorrecto o clave desconocida |
 | `scope_insuficiente` | prohibido | cliente sin `integridad:verificar` |
 
+### Catálogo cerrado de integración (`CATALOGO`)
+
+Los cuatro casos de uso de integración (`consultar_expediente`, `listar_reportes`, `estadisticas`, `decidir_integracion`)
+emiten **solo** estos codes; las herramientas MCP y el espejo REST los traducen sin renombrarlos ni añadir otros:
+
+| code | tipo | cuándo | REST |
+|---|---|---|---|
+| `api_key_invalida` | no_autenticado | api key ausente, fuera de formato o que `autenticar_cliente_integracion()` no reconoce | 401 |
+| `scope_insuficiente` | prohibido | el cliente no tiene el scope de la operación | 403 |
+| `validador_invalido` | prohibido | sin JWT de validador (`Qtpillo-Validador` / `validador_jwt`), JWT inválido o anónimo, o la base no reconoce rol de validación | 403 |
+| `decision_autoevaluacion` | prohibido | el validador es el autor del reporte | 403 |
+| `expediente_inexistente` | no_encontrado | número bien formado sin expediente | 404 |
+| `decision_estado_invalido` | conflicto | el reporte no admite esa decisión en su estado, el score vigente cambió u otra decisión la precede | 409 |
+| `limite_llamadas` | limite | límite de llamadas por cliente (lo aplica el transporte MCP) | 429 |
+| `contrato_invalido` | invalido | número, filtros, cursor, límite, `accion`, motivo o `validador_ref` fuera de contrato | 422 |
+| `error_interno` | dependencia | base no disponible, salida fuera de contrato o fallo no previsto | 502 (500 si la excepción no pasó por el dominio) |
+
+`al_catalogo` traduce lo que llega de los adaptadores (`reporte_no_encontrado`/`expediente_no_encontrado` →
+`expediente_inexistente`, `decision_solicitud_invalida` → `contrato_invalido`; en decisiones, además,
+`decision_no_autorizada`/`decision_sin_identidad`/`token_invalido`/`acceso_denegado` → `validador_invalido` y
+`score_desactualizado`/`decision_duplicada` → `decision_estado_invalido`; el resto → `error_interno`, sin detalle ni texto
+de la base). `verificar_integridad_integracion` conserva los codes de `verificar_expediente`; la fachada traduce
+`expediente_no_encontrado` → `expediente_inexistente`. Cada invocación deja **una** fila (`integracion.expediente_consultado`,
+`integracion.reportes_listados`, `integracion.estadisticas_consultadas`, `integracion.decision_registrada`) con
+`cliente_integracion_id`, `duracion_ms`, `resultado` (`ok` o el code) y `detalle` sin datos personales (número, acción,
+`hash_motivo`, `validador_ref`, `repetida`, estado de firma y sello); `actor_id` es el uid del validador solo en decisiones.
+
 Los adaptadores lanzan los demás (`ruta_ajena`, `token_invalido`, `reporte_ya_recibido`, `limite_ingesta`,
 `acceso_denegado`, `evidencia_no_encontrada`, `decision_no_autorizada`, `decision_autoevaluacion`, `reporte_no_encontrado`,
 `decision_estado_invalido`, `score_desactualizado`, `decision_solicitud_invalida`, `custodia_inmutable`,
@@ -64,7 +96,7 @@ Los adaptadores lanzan los demás (`ruta_ajena`, `token_invalido`, `reporte_ya_r
    raíz validan también contra su JSON Schema (formatos `uuid`, `date-time`, `uri`), por eso las fechas salen en ISO 8601
    con zona y los uuid como texto.
 3. `qtpillo_dominio` no importa transporte, SQL ni criptografía: nada de `fastapi`, `starlette`, `httpx`, `psycopg`,
-   `jwt`, `cryptography`, `uvicorn`, `hashlib`, `hmac`, `base64` ni otros paquetes del monorepo. `tests/test_fronteras.py`
+   `jwt`, `cryptography`, `uvicorn`, `hashlib`, `hmac`, `base64` ni otros paquetes del monorepo. `tests/test_fronteras_dominio.py`
    lo comprueba con AST sobre cada módulo.
 4. Todo contenido externo es dato: patrones y enumeraciones antes de llamar a la base; nada se interpola.
 5. Toda operación deja rastro: eventos de custodia los emite la base; la auditoría (`RegistroAuditoria`) la registran los
@@ -77,5 +109,6 @@ python -m uv run --frozen python -m pytest packages/dominio -q
 python -m uv run --frozen --with pytest-cov python -m pytest packages/dominio -q --cov=qtpillo_dominio --cov-report=term-missing
 ```
 
-Sin red ni base: dobles de todos los puertos en `tests/dobles_dominio.py`; reloj fijo. Cobertura mínima exigida: 90 %
+Sin red ni base: dobles de todos los puertos en `tests/dobles_dominio.py`; reloj fijo. Las implementaciones reales
+de los puertos compartidas por API y MCP viven en `packages/adaptadores` (`qtpillo_adaptadores`). Cobertura mínima exigida: 90 %
 de líneas del paquete.

@@ -30,7 +30,7 @@ export function rolGuard(permitidos: readonly RolUsuario[]): CanMatchFn {
 }
 
 /** URL completa de la navegación en curso; sin navegación (pruebas), la reconstruye con los segmentos. */
-function urlIntentada(router: Router, segmentos: readonly UrlSegment[]): string {
+export function urlIntentada(router: Router, segmentos: readonly UrlSegment[]): string {
   const navegacion = router.currentNavigation();
   if (navegacion) return router.serializeUrl(navegacion.extractedUrl);
   return `/${segmentos.map((s) => s.path).join('/')}`;

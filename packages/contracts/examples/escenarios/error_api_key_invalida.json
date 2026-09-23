@@ -1,0 +1,31 @@
+{
+  "nombre": "error_api_key_invalida",
+  "descripcion": "Una clave con la forma correcta pero inexistente no autentica: 401 api_key_invalida, auditado.",
+  "transportes": [
+    "mcp",
+    "rest"
+  ],
+  "semilla_defecto": 2032,
+  "pasos": [
+    {
+      "id": "clave_invalida",
+      "tool": "consultar_expediente",
+      "argumentos": {
+        "numero_expediente": "${expediente_inexistente}"
+      },
+      "escribe": false,
+      "credencial": "invalida",
+      "espera": {
+        "mcp": {
+          "codigo": "api_key_invalida",
+          "auditoria_accion": "mcp.autenticacion"
+        },
+        "rest": {
+          "codigo": "api_key_invalida",
+          "http_estado": 401,
+          "auditoria_accion": "integracion.expediente_consultado"
+        }
+      }
+    }
+  ]
+}

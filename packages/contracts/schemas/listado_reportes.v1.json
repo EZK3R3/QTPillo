@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/listado_reportes.v1.json",
+  "title": "listado_reportes.v1",
+  "description": "Página de reportes con número de expediente, ordenada por recibido_en desc e id desc (tool listar_reportes y GET /v1/integracion/reportes). siguiente_cursor es opaco; null en la última página. Sin placa ni ubicación.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "items",
+    "limite",
+    "siguiente_cursor"
+  ],
+  "properties": {
+    "items": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "numero_expediente",
+          "estado",
+          "ciudad",
+          "recibido_en",
+          "codigo_infraccion",
+          "score",
+          "decision_umbral"
+        ],
+        "properties": {
+          "numero_expediente": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 15,
+            "pattern": "^QTP-[0-9]{4}-[0-9]{6}$"
+          },
+          "estado": {
+            "type": "string",
+            "enum": [
+              "recibido",
+              "en_analisis",
+              "error_analisis",
+              "descartado",
+              "en_revision",
+              "aprobado",
+              "rechazado",
+              "devuelto",
+              "duplicado",
+              "purgado"
+            ]
+          },
+          "ciudad": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recibido_en": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 17,
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}Z$"
+          },
+          "codigo_infraccion": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4,
+                "pattern": "^[A-H][.][0-9]{2}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decision_umbral": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "descartar",
+                  "revisar",
+                  "aceptar"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "limite": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+    },
+    "siguiente_cursor": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]{8,15}(Z|[+-][0-9]{2}:[0-9]{2})[|][0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  }
+}

@@ -22,4 +22,22 @@ export interface Environment {
   readonly captchaSiteKey: string;
   /** Camino de las decisiones humanas (DA-22): INSERT en `decisiones` o API de custodia. */
   readonly decisionAdaptador: 'insert' | 'api';
+  /**
+   * Superficie de este despliegue (DA-54): `portal` (PWA ciudadana), `backoffice` (personal) o `todo` (un solo
+   * origen, por defecto). Cambia las rutas registradas y las cabeceras del hosting.
+   */
+  readonly superficie: 'portal' | 'backoffice' | 'todo';
+  /**
+   * Origen del backoffice cuando vive en otro dominio (`PUBLIC_BACKOFFICE_URL`, obligatoria en `portal`). Vacía =
+   * mismo origen: «Ir al backoffice» navega a `/backoffice` dentro de la app.
+   */
+  readonly backofficeUrl: string;
+  /** Origen del portal ciudadano (`PUBLIC_PORTAL_URL`, obligatoria en `backoffice`); vacía = mismo origen. */
+  readonly portalUrl: string;
+  /**
+   * URL base del servidor MCP (`PUBLIC_MCP_URL`): la consola de integración llama `POST <mcpUrl>/mcp` y
+   * `GET <mcpUrl>/salud`. Vacía = transporte MCP deshabilitado (la consola lo dice y deja solo REST).
+   * Su origen debe estar en `connect-src` de la CSP; loopback solo en desarrollo (DA-30).
+   */
+  readonly mcpUrl: string;
 }

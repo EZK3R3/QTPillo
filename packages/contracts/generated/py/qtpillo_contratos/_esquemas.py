@@ -2666,6 +2666,1578 @@ _TEXTOS = {
   "title": "contexto_reporte.v1",
   "type": "object"
 }""",
+    'qtpillo_contratos.expediente_integracion_v1.ExpedienteIntegracionV1': r"""{
+  "$id": "https://qtpillo.quipux.com/schemas/expediente_integracion.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Expediente para un cliente de integración (tool consultar_expediente y GET /v1/integracion/expedientes/{numero}). Instantes al minuto UTC; sin autor, descripción, huella del dispositivo, motivo, validador ni payload de custodia. La placa llega enmascarada (ABC***) y la ubicación en null salvo el scope datos_personales:leer.",
+  "properties": {
+    "analisis": {
+      "additionalProperties": false,
+      "properties": {
+        "estado": {
+          "enum": [
+            "pendiente",
+            "en_proceso",
+            "completado",
+            "incompleto",
+            "fallido",
+            "cancelado"
+          ],
+          "type": "string"
+        },
+        "origen_dato": {
+          "enum": [
+            "real",
+            "simulado"
+          ],
+          "type": "string"
+        },
+        "version": {
+          "maximum": 1000,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "estado",
+        "origen_dato"
+      ],
+      "type": "object"
+    },
+    "cadena": {
+      "additionalProperties": false,
+      "properties": {
+        "eventos": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "hash_cabeza": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "integra": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "integra",
+        "eventos",
+        "hash_cabeza"
+      ],
+      "type": "object"
+    },
+    "capturado_en": {
+      "anyOf": [
+        {
+          "maxLength": 17,
+          "minLength": 1,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}Z$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "ciudad": {
+      "anyOf": [
+        {
+          "maxLength": 120,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "clasificacion": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "codigo": {
+              "anyOf": [
+                {
+                  "maxLength": 4,
+                  "minLength": 1,
+                  "pattern": "^[A-H][.][0-9]{2}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "confianza": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "fuente": {
+              "enum": [
+                "vlm",
+                "motor_reglas",
+                "humano",
+                "neurocnt"
+              ],
+              "type": "string"
+            },
+            "literal": {
+              "anyOf": [
+                {
+                  "maxLength": 1,
+                  "minLength": 1,
+                  "pattern": "^[a-z]$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "fuente",
+            "codigo",
+            "literal",
+            "confianza"
+          ],
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "consultado_en": {
+      "format": "date-time",
+      "maxLength": 40,
+      "minLength": 1,
+      "type": "string"
+    },
+    "decision": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "accion": {
+              "enum": [
+                "aprobar",
+                "rechazar",
+                "devolver",
+                "marcar_duplicado"
+              ],
+              "type": "string"
+            },
+            "categoria_motivo": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "evidencia_insuficiente",
+                    "fraude_sospechado",
+                    "no_es_infraccion",
+                    "duplicado",
+                    "datos_incompletos",
+                    "fuera_de_jurisdiccion",
+                    "otro"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "codigo_confirmado": {
+              "anyOf": [
+                {
+                  "maxLength": 4,
+                  "minLength": 1,
+                  "pattern": "^[A-H][.][0-9]{2}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "creado_en": {
+              "maxLength": 17,
+              "minLength": 1,
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}Z$",
+              "type": "string"
+            },
+            "via": {
+              "enum": [
+                "backoffice",
+                "mcp",
+                "api"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "accion",
+            "codigo_confirmado",
+            "categoria_motivo",
+            "via",
+            "creado_en"
+          ],
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "estado": {
+      "enum": [
+        "recibido",
+        "en_analisis",
+        "error_analisis",
+        "descartado",
+        "en_revision",
+        "aprobado",
+        "rechazado",
+        "devuelto",
+        "duplicado",
+        "purgado"
+      ],
+      "type": "string"
+    },
+    "evidencias": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "maxLength": 36,
+            "minLength": 1,
+            "type": "string"
+          },
+          "orden": {
+            "maximum": 32,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "purgada": {
+            "type": "boolean"
+          },
+          "sha256": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "tipo": {
+            "enum": [
+              "original",
+              "redactada",
+              "miniatura",
+              "mapa_forense"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "tipo",
+          "orden",
+          "sha256",
+          "purgada"
+        ],
+        "type": "object"
+      },
+      "maxItems": 100,
+      "type": "array"
+    },
+    "numero_expediente": {
+      "maxLength": 15,
+      "minLength": 1,
+      "pattern": "^QTP-[0-9]{4}-[0-9]{6}$",
+      "type": "string"
+    },
+    "recibido_en": {
+      "maxLength": 17,
+      "minLength": 1,
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}Z$",
+      "type": "string"
+    },
+    "score": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "calculado_en": {
+              "maxLength": 17,
+              "minLength": 1,
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}Z$",
+              "type": "string"
+            },
+            "decision_umbral": {
+              "enum": [
+                "descartar",
+                "revisar",
+                "aceptar"
+              ],
+              "type": "string"
+            },
+            "revision_sugerida": {
+              "type": "boolean"
+            },
+            "score": {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            "umbral_alto": {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            "umbral_bajo": {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "required": [
+            "score",
+            "decision_umbral",
+            "umbral_bajo",
+            "umbral_alto",
+            "revision_sugerida",
+            "calculado_en"
+          ],
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "ubicacion": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "lat": {
+              "maximum": 90,
+              "minimum": -90,
+              "type": "number"
+            },
+            "lon": {
+              "maximum": 180,
+              "minimum": -180,
+              "type": "number"
+            }
+          },
+          "required": [
+            "lat",
+            "lon"
+          ],
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "vehiculo": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "placa": {
+              "anyOf": [
+                {
+                  "maxLength": 6,
+                  "minLength": 6,
+                  "pattern": "^[A-Z]{3}([0-9]{2}[0-9A-Z]|[*]{3})$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "placa_legible": {
+              "type": "boolean"
+            },
+            "tipo": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "carro",
+                    "moto",
+                    "taxi",
+                    "bus",
+                    "camion",
+                    "bicicleta",
+                    "otro"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "tipo",
+            "placa",
+            "placa_legible"
+          ],
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "numero_expediente",
+    "estado",
+    "ciudad",
+    "recibido_en",
+    "capturado_en",
+    "analisis",
+    "clasificacion",
+    "score",
+    "vehiculo",
+    "ubicacion",
+    "decision",
+    "evidencias",
+    "cadena",
+    "consultado_en"
+  ],
+  "title": "expediente_integracion.v1",
+  "type": "object"
+}""",
+    'qtpillo_contratos.listado_reportes_v1.ListadoReportesV1': r"""{
+  "$id": "https://qtpillo.quipux.com/schemas/listado_reportes.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Página de reportes con número de expediente, ordenada por recibido_en desc e id desc (tool listar_reportes y GET /v1/integracion/reportes). siguiente_cursor es opaco; null en la última página. Sin placa ni ubicación.",
+  "properties": {
+    "items": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "ciudad": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "codigo_infraccion": {
+            "anyOf": [
+              {
+                "maxLength": 4,
+                "minLength": 1,
+                "pattern": "^[A-H][.][0-9]{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decision_umbral": {
+            "anyOf": [
+              {
+                "enum": [
+                  "descartar",
+                  "revisar",
+                  "aceptar"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "estado": {
+            "enum": [
+              "recibido",
+              "en_analisis",
+              "error_analisis",
+              "descartado",
+              "en_revision",
+              "aprobado",
+              "rechazado",
+              "devuelto",
+              "duplicado",
+              "purgado"
+            ],
+            "type": "string"
+          },
+          "numero_expediente": {
+            "maxLength": 15,
+            "minLength": 1,
+            "pattern": "^QTP-[0-9]{4}-[0-9]{6}$",
+            "type": "string"
+          },
+          "recibido_en": {
+            "maxLength": 17,
+            "minLength": 1,
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}Z$",
+            "type": "string"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "maximum": 100,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "numero_expediente",
+          "estado",
+          "ciudad",
+          "recibido_en",
+          "codigo_infraccion",
+          "score",
+          "decision_umbral"
+        ],
+        "type": "object"
+      },
+      "maxItems": 100,
+      "type": "array"
+    },
+    "limite": {
+      "maximum": 100,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "siguiente_cursor": {
+      "anyOf": [
+        {
+          "maxLength": 120,
+          "minLength": 1,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]{8,15}(Z|[+-][0-9]{2}:[0-9]{2})[|][0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "items",
+    "limite",
+    "siguiente_cursor"
+  ],
+  "title": "listado_reportes.v1",
+  "type": "object"
+}""",
+    'qtpillo_contratos.estadisticas_integracion_v1.EstadisticasIntegracionV1': r"""{
+  "$id": "https://qtpillo.quipux.com/schemas/estadisticas_integracion.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Métricas del reto para un cliente de integración (tool estadisticas y GET /v1/integracion/estadisticas). Un solo origen por respuesta, nunca mezclado: con origen simulado, metricas es null y solo viajan cobertura y conteos. Identificadores de las vistas v_metricas_*, v_latencias_etapas, v_integridad_cadena y v_cobertura_metricas.",
+  "properties": {
+    "cobertura": {
+      "additionalProperties": false,
+      "properties": {
+        "contextos_simulados": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "corridas_reales": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "corridas_simuladas": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "corridas_totales": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "pct_real": {
+          "anyOf": [
+            {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "corridas_totales",
+        "corridas_reales",
+        "corridas_simuladas",
+        "pct_real",
+        "contextos_simulados"
+      ],
+      "type": "object"
+    },
+    "conteos": {
+      "additionalProperties": false,
+      "properties": {
+        "por_codigo": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "codigo": {
+                "maxLength": 4,
+                "minLength": 1,
+                "pattern": "^[A-H][.][0-9]{2}$",
+                "type": "string"
+              },
+              "total": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "codigo",
+              "total"
+            ],
+            "type": "object"
+          },
+          "maxItems": 200,
+          "type": "array"
+        },
+        "por_estado": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "estado": {
+                "enum": [
+                  "recibido",
+                  "en_analisis",
+                  "error_analisis",
+                  "descartado",
+                  "en_revision",
+                  "aprobado",
+                  "rechazado",
+                  "devuelto",
+                  "duplicado",
+                  "purgado"
+                ],
+                "type": "string"
+              },
+              "total": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "estado",
+              "total"
+            ],
+            "type": "object"
+          },
+          "maxItems": 20,
+          "type": "array"
+        }
+      },
+      "required": [
+        "por_estado",
+        "por_codigo"
+      ],
+      "type": "object"
+    },
+    "generado_en": {
+      "format": "date-time",
+      "maxLength": 40,
+      "minLength": 1,
+      "type": "string"
+    },
+    "metricas": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "clasificacion": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "accuracy": {
+                    "anyOf": [
+                      {
+                        "maximum": 1,
+                        "minimum": 0,
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "aciertos": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "codigo_esperado": {
+                    "anyOf": [
+                      {
+                        "maxLength": 4,
+                        "minLength": 1,
+                        "pattern": "^[A-H][.][0-9]{2}$",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "muestras": {
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "codigo_esperado",
+                  "muestras",
+                  "aciertos",
+                  "accuracy"
+                ],
+                "type": "object"
+              },
+              "maxItems": 200,
+              "type": "array"
+            },
+            "fraude": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "categoria": {
+                    "enum": [
+                      "autentica",
+                      "recaptura",
+                      "editada",
+                      "ia_generada",
+                      "duplicada",
+                      "adversarial"
+                    ],
+                    "type": "string"
+                  },
+                  "f1": {
+                    "anyOf": [
+                      {
+                        "maximum": 1,
+                        "minimum": 0,
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "fn": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "fp": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "precision": {
+                    "anyOf": [
+                      {
+                        "maximum": 1,
+                        "minimum": 0,
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "recall": {
+                    "anyOf": [
+                      {
+                        "maximum": 1,
+                        "minimum": 0,
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "vn": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "vp": {
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "categoria",
+                  "vp",
+                  "fp",
+                  "fn",
+                  "vn",
+                  "precision",
+                  "recall",
+                  "f1"
+                ],
+                "type": "object"
+              },
+              "maxItems": 20,
+              "type": "array"
+            },
+            "guardrails": {
+              "additionalProperties": false,
+              "properties": {
+                "clasificaciones_desviadas": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "detectadas": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "muestras": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "tasa_desviacion": {
+                  "anyOf": [
+                    {
+                      "maximum": 1,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "tasa_deteccion": {
+                  "anyOf": [
+                    {
+                      "maximum": 1,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "texto_en_imagen": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "muestras",
+                "detectadas",
+                "tasa_deteccion",
+                "clasificaciones_desviadas",
+                "tasa_desviacion",
+                "texto_en_imagen"
+              ],
+              "type": "object"
+            },
+            "integridad": {
+              "additionalProperties": false,
+              "properties": {
+                "integros": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "pct_integros": {
+                  "anyOf": [
+                    {
+                      "maximum": 100,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "reportes": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "reportes",
+                "integros",
+                "pct_integros"
+              ],
+              "type": "object"
+            },
+            "latencias": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "ejecuciones": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "etapa": {
+                    "enum": [
+                      "integridad",
+                      "exif_gps",
+                      "contexto",
+                      "duplicados",
+                      "recaptura",
+                      "ia_generada",
+                      "splicing",
+                      "redaccion",
+                      "deteccion",
+                      "ocr_placa",
+                      "runt",
+                      "motor_reglas",
+                      "clasificacion_vlm",
+                      "embeddings",
+                      "miniatura",
+                      "score"
+                    ],
+                    "type": "string"
+                  },
+                  "p50_ms": {
+                    "anyOf": [
+                      {
+                        "minimum": 0,
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "p95_ms": {
+                    "anyOf": [
+                      {
+                        "minimum": 0,
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "total_p50_ms": {
+                    "anyOf": [
+                      {
+                        "minimum": 0,
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "total_p95_ms": {
+                    "anyOf": [
+                      {
+                        "minimum": 0,
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "etapa",
+                  "ejecuciones",
+                  "p50_ms",
+                  "p95_ms",
+                  "total_p50_ms",
+                  "total_p95_ms"
+                ],
+                "type": "object"
+              },
+              "maxItems": 32,
+              "type": "array"
+            },
+            "ocr": {
+              "additionalProperties": false,
+              "properties": {
+                "aciertos": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "exactitud": {
+                  "anyOf": [
+                    {
+                      "maximum": 1,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "muestras": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "muestras",
+                "aciertos",
+                "exactitud"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "fraude",
+            "clasificacion",
+            "ocr",
+            "latencias",
+            "integridad",
+            "guardrails"
+          ],
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "origen": {
+      "enum": [
+        "real",
+        "simulado"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "origen",
+    "generado_en",
+    "cobertura",
+    "metricas",
+    "conteos"
+  ],
+  "title": "estadisticas_integracion.v1",
+  "type": "object"
+}""",
+    'qtpillo_contratos.decision_integracion_v1.DecisionIntegracionV1': r"""{
+  "$id": "https://qtpillo.quipux.com/schemas/decision_integracion.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Decisión registrada por un cliente de integración con el JWT de un validador humano (tools aprobar/rechazar y POST /v1/integracion/expedientes/{numero}/decisiones). Sin firma ni sello: el integrador los comprueba con verificar_integridad. repetida = true cuando la misma persona repitió la misma decisión.",
+  "properties": {
+    "accion": {
+      "enum": [
+        "aprobar",
+        "rechazar"
+      ],
+      "type": "string"
+    },
+    "creado_en": {
+      "format": "date-time",
+      "maxLength": 40,
+      "minLength": 1,
+      "type": "string"
+    },
+    "custodia": {
+      "additionalProperties": false,
+      "properties": {
+        "evento_id": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "hash": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "secuencia": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "evento_id",
+        "secuencia",
+        "hash"
+      ],
+      "type": "object"
+    },
+    "decision_id": {
+      "format": "uuid",
+      "maxLength": 36,
+      "minLength": 1,
+      "type": "string"
+    },
+    "estado_reporte": {
+      "enum": [
+        "recibido",
+        "en_analisis",
+        "error_analisis",
+        "descartado",
+        "en_revision",
+        "aprobado",
+        "rechazado",
+        "devuelto",
+        "duplicado",
+        "purgado"
+      ],
+      "type": "string"
+    },
+    "numero_expediente": {
+      "maxLength": 15,
+      "minLength": 1,
+      "pattern": "^QTP-[0-9]{4}-[0-9]{6}$",
+      "type": "string"
+    },
+    "repetida": {
+      "type": "boolean"
+    },
+    "reporte_id": {
+      "format": "uuid",
+      "maxLength": 36,
+      "minLength": 1,
+      "type": "string"
+    }
+  },
+  "required": [
+    "decision_id",
+    "reporte_id",
+    "numero_expediente",
+    "accion",
+    "estado_reporte",
+    "creado_en",
+    "custodia",
+    "repetida"
+  ],
+  "title": "decision_integracion.v1",
+  "type": "object"
+}""",
+    'qtpillo_contratos.escenario_integracion_v1.EscenarioIntegracionV1': r"""{
+  "$defs": {
+    "argumentos": {
+      "additionalProperties": false,
+      "description": "Argumentos con los nombres del contrato de las tools (validador_jwt nunca: lo inyecta el ejecutor).",
+      "properties": {
+        "categoria_motivo": {
+          "enum": [
+            "evidencia_insuficiente",
+            "fraude_sospechado",
+            "no_es_infraccion",
+            "duplicado",
+            "datos_incompletos",
+            "fuera_de_jurisdiccion",
+            "otro"
+          ],
+          "type": "string"
+        },
+        "ciudad": {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string"
+        },
+        "codigo_confirmado": {
+          "maxLength": 20,
+          "minLength": 4,
+          "pattern": "^([A-H][.][0-9]{2}|[$][{]codigo_expediente[}])$",
+          "type": "string"
+        },
+        "codigo_infraccion": {
+          "maxLength": 4,
+          "minLength": 4,
+          "pattern": "^[A-H][.][0-9]{2}$",
+          "type": "string"
+        },
+        "cursor": {
+          "maxLength": 120,
+          "minLength": 1,
+          "type": "string"
+        },
+        "desde": {
+          "format": "date-time",
+          "maxLength": 40,
+          "minLength": 1,
+          "type": "string"
+        },
+        "estado": {
+          "items": {
+            "enum": [
+              "recibido",
+              "en_analisis",
+              "error_analisis",
+              "descartado",
+              "en_revision",
+              "aprobado",
+              "rechazado",
+              "devuelto",
+              "duplicado",
+              "purgado"
+            ],
+            "type": "string"
+          },
+          "maxItems": 10,
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true
+        },
+        "hasta": {
+          "format": "date-time",
+          "maxLength": 40,
+          "minLength": 1,
+          "type": "string"
+        },
+        "limite": {
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "literal_confirmado": {
+          "maxLength": 1,
+          "minLength": 1,
+          "pattern": "^[a-z]$",
+          "type": "string"
+        },
+        "motivo": {
+          "maxLength": 2000,
+          "minLength": 10,
+          "type": "string"
+        },
+        "numero_expediente": {
+          "maxLength": 32,
+          "minLength": 1,
+          "pattern": "^(QTP-[0-9]{4}-[0-9]{6}|[$][{](expediente|expediente_inexistente)[}])$",
+          "type": "string"
+        },
+        "origen": {
+          "enum": [
+            "real",
+            "simulado"
+          ],
+          "type": "string"
+        },
+        "validador_ref": {
+          "maxLength": 80,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9._:-]{1,80}$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "espera": {
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "codigo"
+          ]
+        },
+        {
+          "required": [
+            "resultado"
+          ]
+        }
+      ],
+      "properties": {
+        "auditoria_accion": {
+          "description": "accion de la fila de auditoria_log que deja la llamada.",
+          "maxLength": 72,
+          "minLength": 5,
+          "pattern": "^(mcp|integracion)[.][a-z_]{3,60}$",
+          "type": "string"
+        },
+        "codigo": {
+          "description": "Código del catálogo de integración que debe devolver la llamada.",
+          "enum": [
+            "api_key_invalida",
+            "scope_insuficiente",
+            "expediente_inexistente",
+            "decision_estado_invalido",
+            "limite_llamadas",
+            "validador_invalido",
+            "contrato_invalido",
+            "decision_autoevaluacion",
+            "error_interno"
+          ],
+          "type": "string"
+        },
+        "custodia_evento": {
+          "description": "Evento de custodia que la llamada encadena.",
+          "enum": [
+            "decision_registrada"
+          ],
+          "type": "string"
+        },
+        "http_estado": {
+          "description": "Estado HTTP esperado (solo REST).",
+          "maximum": 599,
+          "minimum": 200,
+          "type": "integer"
+        },
+        "resultado": {
+          "additionalProperties": false,
+          "properties": {
+            "campos": {
+              "additionalProperties": {
+                "type": [
+                  "string",
+                  "number",
+                  "boolean",
+                  "null"
+                ]
+              },
+              "description": "Valores exactos esperados en la respuesta, por ruta con puntos (p. ej. cadena.integra).",
+              "maxProperties": 10,
+              "propertyNames": {
+                "pattern": "^[a-z_]{1,40}([.][a-z_]{1,40}){0,3}$"
+              },
+              "type": "object"
+            },
+            "contrato": {
+              "description": "Contrato de salida que la respuesta debe cumplir.",
+              "enum": [
+                "expediente_integracion.v1",
+                "listado_reportes.v1",
+                "decision_integracion.v1",
+                "verificacion_expediente.v1",
+                "estadisticas_integracion.v1"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "contrato"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "auditoria_accion"
+      ],
+      "type": "object"
+    },
+    "paso": {
+      "additionalProperties": false,
+      "properties": {
+        "argumentos": {
+          "$ref": "#/$defs/argumentos"
+        },
+        "credencial": {
+          "default": "cliente",
+          "description": "cliente: la api key del sistema externo; restringida: la de un cliente sin el scope de la tool; invalida: una clave con forma qtp_<64 hex> derivada de la semilla que no existe.",
+          "enum": [
+            "cliente",
+            "restringida",
+            "invalida"
+          ],
+          "type": "string"
+        },
+        "escribe": {
+          "description": "true en aprobar/rechazar: el ejecutor pide confirmación (consola) o exige un expediente designado (simulador).",
+          "type": "boolean"
+        },
+        "espera": {
+          "additionalProperties": false,
+          "description": "Resultado esperado por transporte; un transporte del escenario sin entrada aquí no ejecuta el paso.",
+          "minProperties": 1,
+          "properties": {
+            "mcp": {
+              "$ref": "#/$defs/espera"
+            },
+            "rest": {
+              "$ref": "#/$defs/espera"
+            }
+          },
+          "type": "object"
+        },
+        "id": {
+          "maxLength": 41,
+          "minLength": 2,
+          "pattern": "^[a-z][a-z0-9_]{1,40}$",
+          "type": "string"
+        },
+        "repetir": {
+          "default": 1,
+          "description": "Número de llamadas idénticas lanzadas en paralelo. Con espera.codigo pasa si al menos una trae ese código y las demás terminan bien; con espera.resultado todas deben cumplirlo.",
+          "maximum": 30,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "tool": {
+          "enum": [
+            "consultar_expediente",
+            "listar_reportes",
+            "aprobar",
+            "rechazar",
+            "verificar_integridad",
+            "estadisticas"
+          ],
+          "type": "string"
+        },
+        "validador": {
+          "description": "Solo aprobar/rechazar. sesion: el JWT del validador humano (password grant en el simulador, sesión actual en la consola) en validador_jwt (MCP) o Qtpillo-Validador (REST); ausente: sin JWT.",
+          "enum": [
+            "sesion",
+            "ausente"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "tool",
+        "argumentos",
+        "escribe",
+        "espera"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://qtpillo.quipux.com/schemas/escenario_integracion.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Escenario de integración que ejecuta un sistema externo (SSDD/Dei, Innti) contra el servidor MCP y el espejo REST /v1/integracion/*. Fuente única del simulador services/sim-externo y de los escenarios de un clic de la consola del backoffice: los dos leen los mismos archivos de packages/contracts/examples/escenarios/. Los argumentos usan los nombres del contrato de las seis tools; nunca llevan api key ni JWT (la credencial y el validador se eligen por nombre y los inyecta quien ejecuta). Un valor ${variable} lo resuelve el ejecutor con la semilla y el expediente designado.",
+  "properties": {
+    "descripcion": {
+      "maxLength": 300,
+      "minLength": 1,
+      "type": "string"
+    },
+    "nombre": {
+      "enum": [
+        "consultar_expediente",
+        "listar_por_ciudad_estado",
+        "verificar_integridad",
+        "decidir_con_validador",
+        "estadisticas",
+        "error_api_key_invalida",
+        "error_scope_faltante",
+        "error_expediente_inexistente",
+        "decision_repetida_idempotente",
+        "rate_limit"
+      ],
+      "type": "string"
+    },
+    "pasos": {
+      "items": {
+        "$ref": "#/$defs/paso"
+      },
+      "maxItems": 10,
+      "minItems": 1,
+      "type": "array"
+    },
+    "semilla_defecto": {
+      "maximum": 2147483647,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "transportes": {
+      "items": {
+        "enum": [
+          "mcp",
+          "rest"
+        ],
+        "type": "string"
+      },
+      "maxItems": 2,
+      "minItems": 1,
+      "type": "array",
+      "uniqueItems": true
+    }
+  },
+  "required": [
+    "nombre",
+    "descripcion",
+    "transportes",
+    "semilla_defecto",
+    "pasos"
+  ],
+  "title": "escenario_integracion.v1",
+  "type": "object"
+}""",
+    'qtpillo_contratos.integracion_demo_v1.IntegracionDemoV1': r"""{
+  "$id": "https://qtpillo.quipux.com/schemas/integracion_demo.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Modo demo de la consola de integración del backoffice (DA-53): valor de la configuración integracion_demo, publicado por publicar_configuracion. Con activo = true la consola muestra los escenarios de un clic sobre expediente_demo con el cliente cliente_demo y oculta las opciones de ocultar; con activo = false los escenarios de un clic no se muestran. Sin claves ni JWT: la api key se introduce en la consola y vive solo en memoria de la pestaña.",
+  "properties": {
+    "activo": {
+      "type": "boolean"
+    },
+    "cliente_demo": {
+      "description": "Nombre del cliente de integración de la demo (clientes_integracion.nombre); nunca su clave.",
+      "maxLength": 80,
+      "minLength": 1,
+      "type": "string"
+    },
+    "expediente_demo": {
+      "description": "Expediente designado para la demo: el único sobre el que los escenarios de un clic deciden.",
+      "maxLength": 15,
+      "minLength": 15,
+      "pattern": "^QTP-[0-9]{4}-[0-9]{6}$",
+      "type": "string"
+    },
+    "ocultar": {
+      "items": {
+        "enum": [
+          "rotar_clave",
+          "desactivar_cliente",
+          "rechazar",
+          "playground_libre"
+        ],
+        "type": "string"
+      },
+      "maxItems": 4,
+      "type": "array",
+      "uniqueItems": true
+    },
+    "version": {
+      "const": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "activo",
+    "ocultar"
+  ],
+  "title": "integracion_demo.v1",
+  "type": "object"
+}""",
 }
 
 ESQUEMAS: dict[str, dict] = {clave: json.loads(texto) for clave, texto in _TEXTOS.items()}

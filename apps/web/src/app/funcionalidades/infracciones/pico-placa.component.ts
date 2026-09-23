@@ -9,6 +9,8 @@ import { EsqueletoComponent } from '../../compartido/ui/esqueleto.component';
 import { EstadoVacioComponent } from '../../compartido/ui/estado-vacio.component';
 import { BadgeVerificacionComponent } from './badge-verificacion.component';
 import { CatalogoService } from './catalogo.service';
+import { RecordatorioToggleComponent } from './recordatorio-toggle.component';
+import { recordatorioDesdeConsulta, type RecordatorioDigito } from './recordatorio.logica';
 import {
   ZONA_POR_DEFECTO,
   evaluarPicoPlaca,
@@ -51,12 +53,13 @@ const aFecha = (fecha: string) => new Date(`${fecha}T12:00:00Z`);
 /**
  * Consulta de pico y placa calculada en el navegador con `evaluarPicoPlaca`. La placa vive solo en un
  * signal en memoria: no se escribe en localStorage/sessionStorage, ni en la URL, ni en logs, ni se envía;
- * se borra al salir de la pantalla.
+ * se borra al salir de la pantalla. Opcionalmente (`qx-recordatorio-toggle`, DA-41) la persona puede guardar en el
+ * teléfono UN dígito, su posición, el tipo y la ciudad para el aviso de la portada; nunca la placa.
  */
 @Component({
   selector: 'qx-pico-placa',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, NgIcon, BotonComponent, EsqueletoComponent, EstadoVacioComponent, BadgeVerificacionComponent],
+  imports: [RouterLink, NgIcon, BotonComponent, EsqueletoComponent, EstadoVacioComponent, BadgeVerificacionComponent, RecordatorioToggleComponent],
   viewProviders: [provideIcons({ lucideCircleAlert, lucideCircleCheck, lucideCircleHelp, lucideClock, lucideLock })],
   template: `
     <section class="qx-container-narrow" data-testid="pantalla-pico-placa" aria-labelledby="titulo-pp">
@@ -145,6 +148,8 @@ const aFecha = (fecha: string) => new Date(`${fecha}T12:00:00Z`);
                 </dl>
               }
             }
+
+            <qx-recordatorio-toggle [candidato]="candidato()" />
 
             <section class="semana" aria-labelledby="titulo-semana" data-testid="picoplaca-semana">
               <h2 id="titulo-semana">La semana en {{ c.nombre }}</h2>
@@ -296,6 +301,14 @@ export class PicoPlacaComponent {
 
   protected readonly presentacion = computed<Presentacion>(() => this.presentar(this.resultado()));
 
+  /** Lo que se ofrecería recordar (sin placa) cuando la consulta en curso es válida. */
+  protected readonly candidato = computed<RecordatorioDigito | null>(() => {
+    const ciudad = this.ciudad();
+    const r = this.resultado();
+    if (!ciudad || !r || r.motivo === 'placa_invalida' || r.motivo === 'tipo_no_regulado') return null;
+    return recordatorioDesdeConsulta({ placa: this.placa(), tipoVehiculo: this.tipo(), ciudad, reglas: this.catalogo.reglas(), fecha: r.momento.fecha });
+  });
+
   protected readonly semana = computed<readonly DiaDeSemana[]>(() => {
     const ciudad = this.ciudad();
     const fecha = momentoEnZona(`${this.fecha()}T00:00`)?.fecha;
@@ -412,6 +425,8 @@ export class PicoPlacaComponent {
         return neutral('Revisa la placa', this.tipo() === 'moto' ? 'Una placa de moto tiene tres letras, dos números y una letra, como ABC12D.' : 'Una placa de carro tiene tres letras y tres números, como ABC123.');
       case 'tipo_no_regulado':
         return neutral('Sin pico y placa para este tipo de vehículo', `No hay reglas registradas para ${tipo} en ${ciudad}.`);
+      case 'digito_desconocido':
+        return neutral('Revisa la placa', 'No pudimos leer el dígito que decide la restricción.');
     }
   }
 }

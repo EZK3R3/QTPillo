@@ -52,6 +52,29 @@ def main() -> int:
         for path in (ROOT / carpeta).rglob("*.py"):
             if frontera.search(path.read_text(encoding="utf-8")):
                 errors.append(f"{path.relative_to(ROOT)}: domain/contracts import transport, SQL, crypto or a service")
+    servicios = re.compile(r"^\s*(?:from|import)\s+(?:qtpillo_api|qtpillo_mcp|qtpillo_worker|qtpillo_simulador)\b", re.M)
+    for path in (ROOT / "packages/adaptadores/src").rglob("*.py"):
+        if servicios.search(path.read_text(encoding="utf-8")):
+            errors.append(f"{path.relative_to(ROOT)}: shared adapters import a service")
+    mcp_prohibidos = re.compile(r"^\s*(?:from|import)\s+(?:qtpillo_api|qtpillo_worker|qtpillo_simulador)\b", re.M)
+    for path in (ROOT / "services/mcp/src").rglob("*.py"):
+        contenido = path.read_text(encoding="utf-8")
+        if mcp_prohibidos.search(contenido):
+            errors.append(f"{path.relative_to(ROOT)}: MCP server imports another service")
+        if "service_role" in contenido:
+            errors.append(f"{path.relative_to(ROOT)}: MCP server mentions service_role")
+    # The external simulator is a real external client (DA-43): HTTP, the official MCP client SDK and the contracts only.
+    externo_prohibidos = re.compile(
+        r"^\s*(?:from|import)\s+(?:qtpillo_api|qtpillo_mcp|qtpillo_dominio|qtpillo_adaptadores|qtpillo_worker|"
+        r"qtpillo_simulador|psycopg|fastmcp)\b",
+        re.M,
+    )
+    for path in (ROOT / "services/sim-externo/src").rglob("*.py"):
+        contenido = path.read_text(encoding="utf-8")
+        if externo_prohibidos.search(contenido):
+            errors.append(f"{path.relative_to(ROOT)}: external simulator imports QTPillo internals, SQL or the server SDK")
+        if "service_role" in contenido:
+            errors.append(f"{path.relative_to(ROOT)}: external simulator mentions service_role")
     for error in errors:
         print(error, file=sys.stderr)
     if errors:

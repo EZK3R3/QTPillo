@@ -69,6 +69,11 @@ export function clienteSupabaseFalso(responder: ResponderFalso) {
         consulta.operacion = 'delete';
         return cadena;
       },
+      /** `.or('a.like.x,b.like.y')`: un solo argumento; se anota como filtro `or` con la expresión en `columna`. */
+      or: (expresion: unknown) => {
+        consulta.filtros.push({ operador: 'or', columna: String(expresion), valor: null });
+        return cadena;
+      },
       eq: filtro('eq'),
       neq: filtro('neq'),
       is: filtro('is'),

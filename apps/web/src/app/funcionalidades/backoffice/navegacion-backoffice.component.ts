@@ -8,7 +8,7 @@ import { SalidaSesionService } from '../captura/servicios/salida-sesion.service'
 import { MENSAJE_SALIDA_OCUPADA } from '../captura/servicios/salida-sesion.service';
 import { ETIQUETA_ROL } from './admin.logica';
 
-/** Subnavegación del backoffice: bandeja, métricas, mapa, administración (solo administrador), rol, atajos y salida. */
+/** Subnavegación del backoffice: bandeja, métricas, mapa, integración, administración (solo administrador), rol, atajos y salida. */
 @Component({
   selector: 'qx-navegacion-backoffice',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -26,6 +26,9 @@ import { ETIQUETA_ROL } from './admin.logica';
         </li>
         <li>
           <a routerLink="/backoffice/mapa" routerLinkActive="activo" ariaCurrentWhenActive="page" data-testid="nav-mapa">Mapa</a>
+        </li>
+        <li>
+          <a routerLink="/backoffice/integracion" routerLinkActive="activo" ariaCurrentWhenActive="page" data-testid="nav-integracion">Integración</a>
         </li>
         @if (esAdmin()) {
           <li>

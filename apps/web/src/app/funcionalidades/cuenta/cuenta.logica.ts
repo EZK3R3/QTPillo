@@ -57,6 +57,12 @@ export type CodigoNormalizado = { readonly valido: true; readonly codigo: string
 /** Mensaje único al pedir acceso (E7.3): igual exista o no una cuenta con ese correo. */
 export const MENSAJE_ACCESO_CIUDADANO =
   'Si ese correo guarda tus reportes, te enviamos un enlace y un código para entrar. Puede tardar unos minutos.';
+/**
+ * Mensaje único al entrar o crear cuenta desde la portada (DA-47, E7.3): el mismo texto para una cuenta nueva, una
+ * existente o el límite de envío de correos, así que no revela si el correo ya tenía cuenta.
+ */
+export const MENSAJE_ACCESO_PORTADA =
+  'Listo. Si el correo está bien escrito, te llegará un enlace y un código de 6 dígitos para entrar; si es tu primera vez, así queda creada tu cuenta. Puede tardar unos minutos.';
 /** Mensaje único al vincular (E7.3): igual si el correo ya tiene reportes de otra sesión. */
 export const MENSAJE_VINCULAR =
   'Te enviamos un enlace y un código para confirmar el correo. Si no llega, puede que ese correo ya tenga reportes: entra con él.';

@@ -2,6 +2,7 @@ import { ErrorCaptcha } from '../../compartido/captcha/captcha.logica';
 import {
   DESCRIPCION_CUENTA,
   MENSAJE_ACCESO_CIUDADANO,
+  MENSAJE_ACCESO_PORTADA,
   MENSAJE_CORREO_CONFIRMADO,
   MENSAJE_CODIGO_FORMATO,
   MENSAJE_CODIGO_INVALIDO,
@@ -110,6 +111,13 @@ describe('resultadoAcceso (E7.3)', () => {
     expect(resultadoAcceso(credenciales)).toEqual(esperado);
     expect(resultadoAcceso(sinCuenta)).toEqual(esperado);
     expect(resultadoAcceso(correoExistente)).toEqual(esperado);
+  });
+
+  it('en la portada (DA-47) cuenta nueva, existente, credenciales o límite dan el mismo texto, que no revela la cuenta', () => {
+    const limite = { message: 'Email rate limit exceeded', status: 429, code: 'over_email_send_rate_limit' };
+    const esperado = { tipo: 'enviado', mensaje: MENSAJE_ACCESO_PORTADA };
+    for (const error of [null, credenciales, sinCuenta, correoExistente, limite]) expect(resultadoAcceso(error, MENSAJE_ACCESO_PORTADA)).toEqual(esperado);
+    expect(MENSAJE_ACCESO_PORTADA).not.toMatch(/no existe|registrad|inexistente|ya tienes|ya existe/i);
   });
 
   it('al vincular usa el mensaje neutro de vincular', () => {

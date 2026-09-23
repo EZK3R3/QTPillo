@@ -9,15 +9,17 @@ Dueño: `QTPILLO-WEB-EXPERT`.
 
 | superficie | rutas | qué hace |
 |---|---|---|
-| Portada | `/` | propuesta de valor, CTA único «Reportar», accesos a infracciones, verificación, mis reportes y mi cuenta |
+| Portada | `/` | hub del ciudadano: CTA dominante «Reportar», accesos a Mi historial, Pico y placa hoy, Verificar e Infracciones; panel de acceso diferido (entrar o crear cuenta con el correo, sin contraseña y sin llamar a Auth al abrir; saludo y resumen con sesión; «Ir al backoffice» para el personal, DA-47) y semáforo de pico y placa del dígito recordado (DA-41) |
 | Captura | `/reportar` | consentimiento por versión con hash, cámara en vivo sin galería, GPS, tap, hasta 3 fotos, SHA-256, cola offline write-first con purga al arrancar y espera ante el límite de ingesta, ingesta `rpc` o `api` (nombre estable por foto y recibos) |
-| Seguimiento | `/mis-reportes`, `/mis-reportes/:id` | estado sin score, Realtime con sondeo de respaldo, línea de tiempo, QR del expediente, vincular correo con enlace o código |
+| Seguimiento | `/mis-reportes`, `/mis-reportes/:id`, `/mis-reportes/:id/comprobante` | historial sin score con resumen por grupo y filtros de estado y fecha en la URL, Realtime con sondeo de respaldo, línea de tiempo, QR del expediente, comprobante imprimible con QR (DA-48), vincular correo con enlace o código |
 | Cuenta | `/mi-cuenta` | cuenta ciudadana opcional (DA-18): sin guard y sin crear sesión; cinco estados, entrar o vincular con enlace mágico o código de 6 dígitos, mensajes que no revelan cuentas, cerrar sesión con la cola a salvo |
-| Infracciones | `/infracciones`, `/infracciones/pico-y-placa`, `/infracciones/transparencia` | catálogo con valores del año vigente y fuentes (también sin conexión tras visitarlo), simulador de pico y placa sin persistir la placa, recorrido «Qué pasa con tu foto» |
+| Infracciones | `/infracciones`, `/infracciones/pico-y-placa`, `/infracciones/transparencia` | catálogo con valores del año vigente y fuentes (también sin conexión tras visitarlo), simulador de pico y placa sin persistir la placa con recordatorio opcional de un solo dígito, recorrido «Qué pasa con tu foto» |
 | Acceso | `/entrar?volver=` | contraseña o enlace mágico sin revelar cuentas, con CAPTCHA si está activo; «sin acceso» en la misma URL |
 | Backoffice | `/backoffice`, `/backoffice/:id` | bandeja por estado; expediente con visor (redactada, mapa forense a demanda, original solo administración con motivo por la API), score card, propuestas, cadena con firma y decisión humana con motivo por la API o por INSERT |
 | Métricas y mapa | `/backoffice/metricas`, `/backoffice/mapa` | V/A: métricas del reto por origen explícito (`real` o `simulado` etiquetado), metas, evolución, vistas en vivo y corridas (administrador); mapa de calor agregado con `k_minimo` y series |
 | Administración | `/backoffice/admin/{catalogos,roles,perfiles,configuraciones,clientes,claves,simulacion,auditoria}` | solo administrador: catálogos y roles, perfiles de ejecución con publicación atómica, configuraciones con esquema y diff, clientes de integración con api key mostrada una vez, claves de firma públicas, reserva para simulación y auditoría acotada; escrituras por RPC (DA-17) |
+| Consola de integración | `/backoffice/integracion`, `/auditoria`, `/clientes`, `/playground`, `/escenarios` | V/A: salud de la API y del servidor MCP con sondeo y auditoría de las llamadas `integracion.*` y `mcp.*` (sin IP, agente, actor ni detalle; el validador solo ve las suyas). Solo administrador: clientes, playground de las seis herramientas por MCP o por el espejo REST con la api key **solo en memoria**, y los diez escenarios del contrato de un clic con el modo demo (DA-43, DA-53). Cada llamada muestra petición → respuesta → fila de auditoría → evento de custodia |
+| PWA instalable | todas salvo el modo documento y `/reportar` | manifest con `id`, capturas y atajos (Reportar, Mis reportes, Verificar; funcionan sin sesión), aviso de instalación propio tras la primera interacción con hoja de pasos en iOS y descarte de 14 días, aviso de versión nueva con confirmación (`compartido/pwa`, DA-45, DA-46) |
 | Verificación | `/verificar`, `/verificar/:expediente` | documento público sin datos personales con integridad, evidencias, cadena, sellos, firma, QR e impresión |
 
 Límites vigentes (correo del remoto sin código, CAPTCHA sin activar, decisión firmada e2e pendiente de expedientes en revisión,
@@ -55,22 +57,23 @@ hora) de forma atómica (`set -o noclobber`) y borrarlo al terminar; si existe, 
 | `pnpm install` | instala el workspace; el `postinstall` de `web` genera `src/environments/environment*.ts` y `src/index.desarrollo.html` |
 | `pnpm --filter web start` | guarda de Node → entorno → `ng serve` en `http://localhost:4200` (configuración `development`, índice de desarrollo) |
 | `pnpm --filter web lint` | guarda de Node → `eslint .` (TypeScript, plantillas y accesibilidad) |
-| `pnpm --filter web check` | guarda → entorno en modo producción → `node --test` de los seis `scripts/*.test.mjs` → auditoría de contraste → `scripts/comparar-tokens.mjs` → `ng build --configuration=production --stats-json` → `scripts/verificar-chunks.mjs` → `scripts/verificar-ngsw.mjs` → `tsc -p tsconfig.app.json --noEmit` |
+| `pnpm --filter web check` | guarda → entorno en modo producción → `node --test` de los siete `scripts/*.test.mjs` → auditoría de contraste → `scripts/comparar-tokens.mjs` → `scripts/verificar-manifest.mjs` → `ng build --configuration=production --stats-json` → `scripts/verificar-chunks.mjs` → `scripts/verificar-ngsw.mjs` → `tsc -p tsconfig.app.json --noEmit` |
 | `pnpm --filter web test` | guarda → entorno → `ng test` (Vitest, jsdom, `maxWorkers: '25%'`) |
 | `pnpm --filter web build [--configuration development]` | guarda → `scripts/construir.mjs`: entorno en modo producción (o desarrollo si la configuración lo es) → `ng build` con las mismas opciones → `apps/web/dist/web/browser`. Con `PUBLIC_API_URL` loopback, producción termina con exit 1 (DA-30) y `development` usa el índice de desarrollo |
 | `pnpm --filter web e2e` | guarda → `playwright test` (levanta `ng serve` en 4200 o reutiliza uno fuera de CI); no pasa `--workers` a Playwright: ver «Pruebas» |
-| `pnpm --filter web e2e:produccion` | tras `build`: guarda → `playwright test` solo con `e2e/produccion.spec.ts` contra `dist/web/browser` servido por `scripts/servir-dist.mjs` (127.0.0.1:4321, cabeceras de hosting); rutas públicas sin sesión |
+| `pnpm --filter web e2e:produccion` | tras `build`: guarda → `playwright test` solo con `e2e/produccion.spec.ts` y `e2e/pwa.spec.ts` contra `dist/web/browser` servido por `scripts/servir-dist.mjs` (127.0.0.1:4321, cabeceras de hosting); rutas públicas sin sesión, manifest y service worker servidos y aviso de instalación de la PWA |
 | `pnpm --filter web verificar-chunks` | tras un build con `--stats-json`: falla si `echarts`, `zrender`, `ngx-echarts` o `@cfworker` entran en el bundle inicial (los scripts que carga `dist/web/browser/index.html` y sus importaciones estáticas) |
 | `pnpm --filter web umbral-cobertura` | tras `ng test --coverage`: aplica `scripts/umbrales-cobertura.json` sobre `coverage/web/coverage-summary.json` (DA-31); `--capa <nombre>` evalúa una sola capa; una capa o un patrón sin archivos falla; los umbrales solo pueden subir respecto a los pisos de DA-31 y a `origin/development`, y ninguna capa pierde patrones ni cambia de modo |
 | `pnpm --filter web contraste` | mide 38 pares WCAG de `tokens.css` en claro y oscuro |
-| `pnpm --filter web iconos` | regenera `public/icons/*.png` desde `isologo.svg` con los colores de `packages/contracts/design/quipux-tokens.json` |
+| `pnpm --filter web iconos` | regenera `public/icons/*.png` desde `isologo.svg` (y los tres `atajo-*-96.png` de los `shortcuts` del manifest desde los glifos Lucide) con los colores de `packages/contracts/design/quipux-tokens.json` |
+| `pnpm --filter web capturas` | tras `build`: sirve `dist/web/browser` con `servir-dist.mjs` y escribe con Playwright headless `public/capturas/portada-movil.png` (1080×1920) y `escritorio.png` (1920×1080), tema claro, solo 127.0.0.1 y Google Fonts, ≤ 300 kB cada una; hay que regenerarlas y volver a construir cuando cambia la portada, la cabecera, la navegación o los tokens de color |
 | `pnpm --filter web entorno` | solo regenera `src/environments/environment*.ts` y `src/index.desarrollo.html` |
 | `pnpm --filter web requerir-node` | solo comprueba la versión de Node |
 | `pnpm contracts:ts [esquema\|--todos]` | (raíz) genera tipos TS de JSON Schema en `packages/contracts/generated/ts/` |
 
 Scripts sin alias de pnpm, desde `apps/web`: `node scripts/comparar-tokens.mjs` (el tema claro de `tokens.css` y
 `packages/contracts/design/quipux-tokens.json` declaran los mismos colores) y `node scripts/verificar-ngsw.mjs` (tras un build: el
-`ngsw.json` generado pasa la lista blanca: solo `catalogos-publicos`, un patrón por tabla del catálogo y ninguno que alcance otra URL o relación de `supabase/migrations`; DA-32). Los dos corren dentro de `check`.
+`ngsw.json` generado pasa la lista blanca: solo `catalogos-publicos`, un patrón por tabla del catálogo y ninguno que alcance otra URL o relación de `supabase/migrations`; DA-32) y `node scripts/verificar-manifest.mjs` (el manifest de la PWA cumple la instalabilidad y cada ícono, captura e ícono de atajo existe en `public/` con las dimensiones que declara). Los tres corren dentro de `check`.
 
 `pnpm --filter web <script> -- <args>` no pasa opciones a los binarios: para argumentos, llamar al binario desde `apps/web`
 (`node node_modules/@angular/cli/bin/ng.js test --coverage`, `node node_modules/@angular/cli/bin/ng.js test --watch=false --include 'src/app/compartido/contratos/**/*.spec.ts'`,
@@ -97,12 +100,19 @@ un valor vacío en `.env` (`PUBLIC_API_URL=`) cuenta como no definido y deja pas
 | `PUBLIC_CAPTCHA_PROVEEDOR` | vacío (por defecto) o `turnstile` | proveedor de CAPTCHA con nombre neutral (DA-19); va junto con la clave |
 | `PUBLIC_CAPTCHA_SITE_KEY` | vacío (por defecto) o clave pública del sitio | con clave, `https://challenges.cloudflare.com` debe estar en `script-src` y `frame-src` de `src/index.html` (y en las cabeceras del hosting); sin clave no debe estar. La clave secreta vive solo en Auth de Supabase. Activarlo es acción de la persona responsable del proyecto ([`docs/instalacion.md`](../../docs/instalacion.md) §6) |
 | `PUBLIC_POLLING_MS` | entero ≥ 1000 (por defecto 30000) | sondeo de respaldo de Realtime y de la bandeja |
+| `PUBLIC_SUPERFICIE` | `todo` (por defecto), `portal` o `backoffice` | superficie del despliegue (DA-54): rutas registradas, cabecera y cabeceras del hosting. `pnpm --filter web build` añade la configuración homónima de `angular.json` (`production,portal`), cuyo `define` hace que los chunks de la otra superficie no existan en `dist` (`verificar-chunks.mjs` lo comprueba) |
+| `PUBLIC_BACKOFFICE_URL` | vacío u origen `https://host[:puerto]` | obligatoria con `portal`: «Ir al backoffice», `/backoffice/**` y `/entrar` salen a `${PUBLIC_BACKOFFICE_URL}/entrar?volver=…` con el traspaso de sesión (DA-40). En `todo` es opcional: apuntándola al propio origen (loopback, solo en desarrollo) se ensaya el traspaso sin dos despliegues |
+| `PUBLIC_MCP_URL` | vacío, `https://…` o loopback | URL base del servidor MCP (`services/mcp` con `QTPILLO_MCP_TRANSPORTE=http`): la consola de integración llama `POST <URL>/mcp` y `GET <URL>/salud`. Misma regla que `PUBLIC_API_URL` (origen en `connect-src`, loopback solo en desarrollo). Vacía: la consola solo usa el espejo REST y lo dice. El MCP debe autorizar el origen del backoffice en `QTPILLO_MCP_ORIGENES_PERMITIDOS` o el navegador bloqueará la llamada por CORS |
+| `PUBLIC_PORTAL_URL` | vacío u origen `https://host[:puerto]` | obligatoria con `backoffice`: «Ir al portal ciudadano» y «Volver al portal» de ACC-TRASPASO. Distinta de `PUBLIC_BACKOFFICE_URL` |
 
 La guarda termina con exit 1 si una variable `PUBLIC_*` tiene nombre de secreto, si `PUBLIC_SUPABASE_URL` no es `https://`, si la
 clave no es pública (`sb_secret_…`, un JWT con otro rol que `anon` o un formato desconocido), si un adaptador no está en su lista o
 `PUBLIC_DECISION_ADAPTADOR=api` no tiene `PUBLIC_API_URL`, si el sondeo es inválido, si `src/index.html` contiene `http://` o
-`unsafe-eval`, si `PUBLIC_API_URL` incumple la regla de la tabla (con el origen a añadir en el mensaje), si proveedor y clave de
-CAPTCHA no van juntos o la CSP no coincide con ellos, o si el build es de producción (`--produccion`) con una API loopback. Una
+`unsafe-eval`, si `PUBLIC_API_URL` o `PUBLIC_MCP_URL` incumplen la regla de la tabla (con el origen a añadir en el mensaje), si proveedor y clave de
+CAPTCHA no van juntos o la CSP no coincide con ellos, si el build es de producción (`--produccion`) con una API o un MCP loopback, si
+`PUBLIC_SUPERFICIE` no está en su lista, si `portal` no tiene `PUBLIC_BACKOFFICE_URL` o `backoffice` no tiene `PUBLIC_PORTAL_URL`, si
+alguna de las dos no es un origen `https://` sin ruta (loopback solo fuera de producción) o si ambas son el mismo origen. Navegar al
+otro origen no cambia la CSP: no entra en `connect-src` ni en `form-action`. Una
 variable del proceso manda sobre `apps/web/.env` aunque esté vacía (la misma precedencia usa `servir-dist.mjs`). Los archivos
 generados no se editan ni se versionan; `environment.tipo.ts` versiona su forma.
 
@@ -112,7 +122,7 @@ Variables de proceso de los e2e (nunca en `apps/web/.env`, que viaja al navegado
 |---|---|---|
 | `QX_E2E_ESCRITURAS_ADMIN` | `1` o sin definir | `e2e/admin.spec.ts` intercepta las RPC de administración y todo PATCH/POST/DELETE sobre tablas y responde con datos sintéticos; con `1` las escrituras llegan a la base. Solo a propósito y con datos de prueba |
 | `QX_E2E_REPORTE_EN_REVISION` | `<id>` o `<id1>,<id2>` | expedientes REALES `en_revision` del simulador que designa quien corre la suite: el primero lo consume `decision-real.spec.ts` (decisión irreversible) y el segundo `realtime.spec.ts`. Sin la variable esos specs se omiten con motivo y nunca crean expedientes por otros medios; cada id sirve para una sola corrida |
-| `QX_E2E_PRODUCCION` | `1` o sin definir | equivale a `e2e:produccion`: solo `produccion.spec.ts` contra `dist/web/browser` |
+| `QX_E2E_PRODUCCION` | `1` o sin definir | equivale a `e2e:produccion`: solo `produccion.spec.ts` y `pwa.spec.ts` contra `dist/web/browser` |
 
 ## Estructura
 
@@ -120,7 +130,7 @@ Variables de proceso de los e2e (nunca en `apps/web/.env`, que viaja al navegado
 apps/web/
   angular.json · package.json · tsconfig*.json · eslint.config.js · ngsw-config.json · playwright.config.ts · vitest-base.config.ts · .postcssrc.json
   scripts/        requerir-node · generar-environment · construir · auditar-contraste · comparar-tokens · generar-iconos · servir-dist
-                  cabeceras-hosting · verificar-chunks · verificar-ngsw · umbral-cobertura (+ umbrales-cobertura.json) · *.test.mjs
+                  cabeceras-hosting · verificar-chunks · verificar-ngsw · verificar-manifest · umbral-cobertura (+ umbrales-cobertura.json) · *.test.mjs
   public/         icons/ (isologo provisional + PNG generados) · robots.txt
   e2e/            inicio · fundamentos · infracciones · verificacion · sesion-anonima · captura · seguimiento · cuenta · acceso · backoffice
                   expediente · metricas · mapa · admin · api-local · decision-real · realtime · produccion
@@ -137,7 +147,7 @@ apps/web/
       compartido/         clientes (Supabase, sesión, Realtime, API de custodia) · guards · tema · ui · graficas (ECharts)
                           contratos (validador de JSON Schema) · captcha (puerto y Turnstile)
       funcionalidades/    acceso · captura · seguimiento · cuenta · infracciones · verificacion
-                          backoffice (bandeja, expediente, decision/, metricas/, mapa/, admin/)
+                          backoffice (bandeja, expediente, decision/, metricas/, mapa/, admin/, integracion/)
 ```
 
 Cada carpeta de `compartido/` y `funcionalidades/` tiene su README con piezas, reglas y `data-testid`. Tipos de la base: alias
@@ -149,10 +159,10 @@ configuraciones desde `@contratos/generated/ts/*`; esquemas JSON desde `@contrat
 
 | nivel | archivos | notas |
 |---|---|---|
-| Scripts | `scripts/scripts.test.mjs`, `cabeceras-hosting.test.mjs`, `verificar-chunks.test.mjs`, `umbral-cobertura.test.mjs`, `verificar-ngsw.test.mjs`, `tokens.test.mjs` | guardas de entorno (API, índice de desarrollo, CAPTCHA, decisión), construir, contraste, Node, cabeceras, chunks, umbrales, manifiesto ngsw y tokens; corren en `check` |
+| Scripts | `scripts/scripts.test.mjs`, `cabeceras-hosting.test.mjs`, `verificar-chunks.test.mjs`, `umbral-cobertura.test.mjs`, `verificar-ngsw.test.mjs`, `tokens.test.mjs`, `verificar-manifest.test.mjs` | guardas de entorno (API, índice de desarrollo, CAPTCHA, decisión), construir, contraste, Node, cabeceras, chunks, umbrales, manifiesto ngsw, tokens y manifest de la PWA (íconos y capturas por su IHDR); corren en `check` |
 | Unitarias | `src/**/*.spec.ts` | lógica pura y componentes; Vitest con jsdom. `check` no comprueba sus tipos: `tsc -p tsconfig.spec.json --noEmit` aparte |
 | Cobertura | `ng test --coverage` → `coverage/web/coverage-summary.json` (reporters `text-summary`, `json-summary`, `html`) | `scripts/umbral-cobertura.mjs` aplica DA-31: líneas globales ≥ 75 %; `cola`, `captura` y `administracion` ≥ 80 % (agregadas); `logica_pura_nueva` ≥ 95 % por archivo (pisos; el JSON puede fijar más); una capa o un patrón sin archivos falla; los valores del JSON solo suben y sus patrones no se pierden. Vitest no escribe el resumen si alguna prueba falla |
-| e2e | `e2e/*.spec.ts` | proyectos `escritorio` (Desktop Chrome) y `movil` (Pixel 7), `es-CO`, `America/Bogota`, axe en claro y oscuro; `produccion.spec.ts` solo con `e2e:produccion` |
+| e2e | `e2e/*.spec.ts` | proyectos `escritorio` (Desktop Chrome) y `movil` (Pixel 7), `es-CO`, `America/Bogota`, axe en claro y oscuro; `produccion.spec.ts` y `pwa.spec.ts` solo con `e2e:produccion` |
 
 Las cifras de la última corrida verde (Vitest, cobertura por capa, `node --test`, e2e y bundle) viven en una sola fuente:
 [`docs/arquitectura/web.md`](../../docs/arquitectura/web.md) §13, fila «Cifras vigentes».
@@ -179,7 +189,7 @@ Los specs se agrupan por lo que consumen y se corren por archivos:
 | B1 | `expediente`, `metricas`, `cuenta`, `mapa` (sesión sintética inyectada en localStorage y PostgREST o Auth interceptados; la variante real de `mapa` usa al validador) y `sesion-anonima` (`movil`, sesiones anónimas reales) | los anónimos de `sesion-anonima` y el validador de la variante real de `mapa` | 2 |
 | B2 | `acceso`, `backoffice`, `admin` (cuentas reales, `escritorio`) y `seguimiento` (anónimas y ciudadano, los dos proyectos) | varios por corrida | 2 |
 | C | `captura` (`movil`, cámara falsa; crea reportes «e2e sintético») | anónimos | 1 |
-| aparte | `api-local` (API real en `:8000`), `produccion` (solo con `pnpm --filter web e2e:produccion`, tras `build`), `decision-real` y `realtime` (expedientes designados con `QX_E2E_REPORTE_EN_REVISION`) | 3 en `api-local`; 1 en `decision-real`; 2 en `realtime`; ninguno en `produccion` | 1; `decision-real` y `realtime` como máximo 2 corridas por tarea |
+| aparte | `api-local` (API real en `:8000`), `produccion` y `pwa` (solo con `pnpm --filter web e2e:produccion`, tras `build`), `decision-real` y `realtime` (expedientes designados con `QX_E2E_REPORTE_EN_REVISION`) | 3 en `api-local`; 1 en `decision-real`; 2 en `realtime`; ninguno en `produccion` ni en `pwa` | 1; `decision-real` y `realtime` como máximo 2 corridas por tarea |
 
 Memoria y workers: Playwright usa por defecto la mitad de los núcleos lógicos y, con la suite completa, Chromium puede agotar la
 memoria (`Target crashed`). Limita `--workers` y corre por grupos. `pnpm --filter web e2e -- --workers=N` no pasa la opción a

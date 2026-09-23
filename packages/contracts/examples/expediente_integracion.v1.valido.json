@@ -1,0 +1,58 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/expediente_integracion.v1.json",
+  "description": "Ejemplo VALIDO: Expediente aprobado consultado sin datos_personales:leer: placa enmascarada y ubicación null.",
+  "value": {
+    "numero_expediente": "QTP-2026-000123",
+    "estado": "aprobado",
+    "ciudad": "Medellín",
+    "recibido_en": "2026-09-15T10:00Z",
+    "capturado_en": "2026-09-15T09:59Z",
+    "analisis": {
+      "version": 1,
+      "estado": "completado",
+      "origen_dato": "real"
+    },
+    "clasificacion": {
+      "fuente": "humano",
+      "codigo": "C.02",
+      "literal": null,
+      "confianza": 1
+    },
+    "score": {
+      "score": 72.5,
+      "decision_umbral": "revisar",
+      "umbral_bajo": 40,
+      "umbral_alto": 80,
+      "revision_sugerida": false,
+      "calculado_en": "2026-09-15T10:02Z"
+    },
+    "vehiculo": {
+      "tipo": "carro",
+      "placa": "ABC***",
+      "placa_legible": true
+    },
+    "ubicacion": null,
+    "decision": {
+      "accion": "aprobar",
+      "codigo_confirmado": "C.02",
+      "categoria_motivo": null,
+      "via": "backoffice",
+      "creado_en": "2026-09-15T11:00Z"
+    },
+    "evidencias": [
+      {
+        "id": "10000000-0000-4000-8000-000000000001",
+        "tipo": "original",
+        "orden": 1,
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "purgada": false
+      }
+    ],
+    "cadena": {
+      "integra": true,
+      "eventos": 9,
+      "hash_cabeza": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    "consultado_en": "2026-09-15T12:00:00Z"
+  }
+}

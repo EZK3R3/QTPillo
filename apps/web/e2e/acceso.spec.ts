@@ -3,6 +3,8 @@ import { expect, test, type Page } from '@playwright/test';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+import { CONFIGURADO, interceptarPortal, inyectarSesion } from './fixtures/portal-ciudadano';
+
 /**
  * Acceso del personal contra qtpillo-development. Las credenciales se leen de
  * .env.web-e2e.local (raíz del monorepo) dentro del proceso de Playwright y nunca se imprimen.
@@ -81,4 +83,51 @@ test.describe('acceso del personal', () => {
     await expect(page.getByTestId('btn-salir-inicio')).toBeVisible();
     expect(await violacionesSerias(page)).toEqual([]);
   });
+});
+
+/**
+ * «Ir al backoffice» por rol (reto1-portal-ciudadano S10, R5) con sesión sintética y `perfiles.rol` interceptado: sin
+ * inicios de sesión reales. El rol sale de `perfiles.rol`; la RLS sigue siendo la barrera en la base.
+ */
+test.describe('«Ir al backoffice» por rol (S10)', () => {
+  test.skip(() => !CONFIGURADO, 'Falta apps/web/.env (la clave de la sesión sale de PUBLIC_SUPABASE_URL)');
+
+  for (const perfil of ['validador', 'administrador'] as const) {
+    test(`${perfil}: botón en la cabecera, la portada y /mi-cuenta; sin PUBLIC_BACKOFFICE_URL navega a /backoffice en la misma pestaña`, async ({ page, context }) => {
+      await interceptarPortal(page, { perfil, restoVacio: true });
+      await inyectarSesion(page, perfil);
+
+      await page.goto('/');
+      await expect(page.getByTestId('panel-acceso')).toHaveAttribute('data-estado', 'personal');
+      await expect(page.getByTestId('panel-acceso').getByTestId('btn-ir-backoffice')).toBeVisible();
+      await expect(page.locator('header').getByTestId('btn-ir-backoffice')).toHaveCount(1);
+
+      await page.goto('/mi-cuenta');
+      const enCuenta = page.getByTestId('pantalla-mi-cuenta').getByTestId('btn-ir-backoffice');
+      await expect(enCuenta).toBeVisible();
+      await expect(enCuenta).toHaveAttribute('data-externo', 'false');
+      await expect(enCuenta).toHaveAccessibleName(/Ir al backoffice/);
+      expect(await violacionesSerias(page)).toEqual([]);
+
+      await enCuenta.click();
+      await expect(page).toHaveURL(/\/backoffice$/, { timeout: 15_000 });
+      expect(context.pages(), 'misma pestaña').toHaveLength(1);
+      await expect(page.getByTestId('pantalla-entrar')).toHaveCount(0);
+    });
+  }
+
+  for (const perfil of [null, 'anonima', 'con_correo'] as const) {
+    test(`${perfil ?? 'sin sesión'}: el botón no existe en la portada, la cabecera ni /mi-cuenta`, async ({ page }) => {
+      await interceptarPortal(page, { perfil, restoVacio: true });
+      if (perfil) await inyectarSesion(page, perfil);
+
+      await page.goto('/');
+      await expect(page.getByTestId('panel-acceso')).toHaveAttribute('data-estado', perfil ?? 'sin_sesion');
+      await expect(page.getByTestId('btn-ir-backoffice')).toHaveCount(0);
+
+      await page.goto('/mi-cuenta');
+      await expect(page.getByTestId('estado-cuenta')).toHaveAttribute('data-estado', perfil ?? 'sin_sesion');
+      await expect(page.getByTestId('btn-ir-backoffice')).toHaveCount(0);
+    });
+  }
 });
