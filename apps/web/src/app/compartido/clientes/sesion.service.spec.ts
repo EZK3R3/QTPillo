@@ -74,7 +74,7 @@ function configurar(cliente: ReturnType<typeof clienteFalso>): SesionService {
 }
 
 describe('SesionService', () => {
-  it('el cliente declara el flujo implícito y la detección de sesión en la URL (DA-18) salvo el traspaso (DA-39)', () => {
+  it('el cliente declara el flujo implícito y la detección de sesión en la URL (DA-18) salvo el traspaso (DA-40)', () => {
     expect(OPCIONES_AUTH).toMatchObject({ flowType: 'implicit', persistSession: true, autoRefreshToken: true });
     const detectar = OPCIONES_AUTH.detectSessionInUrl;
     const url = new URL('https://qtpillo.test/entrar');
@@ -230,7 +230,7 @@ describe('SesionService', () => {
     await expect(sesion.entrarConEnlace('nadie@example.com', 'https://app.example/mi-cuenta')).rejects.toMatchObject({ status: 422 });
   });
 
-  it('entrarOCrearConCorreo crea la cuenta si no existe (shouldCreateUser: true) y vuelve a la URL indicada (S2, DA-46)', async () => {
+  it('entrarOCrearConCorreo crea la cuenta si no existe (shouldCreateUser: true) y vuelve a la URL indicada (S2, DA-47)', async () => {
     const falso = clienteFalso({ usuario: null, roles: {} });
     const sesion = configurar(falso);
     await sesion.listo();
@@ -317,7 +317,7 @@ describe('SesionService', () => {
   });
 });
 
-describe('SesionService — traspaso desde el portal (DA-39)', () => {
+describe('SesionService — traspaso desde el portal (DA-40)', () => {
   function montar(pendiente: boolean, resultado: 'ok' | 'rechazado') {
     const falso = clienteFalso({ usuario: { id: 'u-val', is_anonymous: false }, roles: { 'u-val': 'validador' } });
     const orden: string[] = [];

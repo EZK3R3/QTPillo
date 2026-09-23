@@ -13,7 +13,7 @@ import {
   type RecordatorioDigito,
 } from './recordatorio.logica';
 
-/** S8 / S9 (DA-40) — solo un dígito, su posición, el tipo y la ciudad; fallo cerrado al leer; textos sin placa. */
+/** S8 / S9 (DA-41) — solo un dígito, su posición, el tipo y la ciudad; fallo cerrado al leer; textos sin placa. */
 
 const MEDELLIN: CiudadPicoPlaca = { codigo_dane: '05001', nombre: 'Medellín', timezone: 'America/Bogota' };
 const regla = (parcial: Partial<ReglaPicoPlaca>): ReglaPicoPlaca => ({

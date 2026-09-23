@@ -1,5 +1,5 @@
 /**
- * Construcción del fragmento de traspaso (DA-39), solo en el portal y solo cuando alguien del personal pulsa «Ir al
+ * Construcción del fragmento de traspaso (DA-40), solo en el portal y solo cuando alguien del personal pulsa «Ir al
  * backoffice». Vive aparte de `superficie.ts` —que sí entra en el bundle inicial, porque el backoffice tiene que leer
  * el fragmento al arrancar— y `TraspasoSesionService.preparar()` lo carga con `import()` en ese momento: en la
  * superficie `backoffice` no se descarga nunca. Lógica pura: sin Angular, sin `window`, sin reloj propio.

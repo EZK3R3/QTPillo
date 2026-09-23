@@ -27,6 +27,11 @@ def _json(valor: Any) -> str:
     return json.dumps(valor if valor is not None else {}, separators=(",", ":"))
 
 
+def _json_opcional(valor: Any) -> str | None:
+    """Serializa a JSON o devuelve NULL cuando el campo no aplica."""
+    return None if valor is None else _json(valor)
+
+
 class PostgresRepositorio:
     """Repositorio de las siete fases, con commit y rollback por fase.
 
@@ -84,6 +89,153 @@ class PostgresRepositorio:
             columnas = [item.name for item in getattr(cur, "description", ())]
             filas = cur.fetchall() or []
         return [dict(zip(columnas, fila)) for fila in filas]
+
+    # --- Gobierno del corpus (dataset_muestras / dataset_distribucion) --------
+    # El worker inserta muestras con la policy `dataset_muestras_insert_worker`
+    # y materializa la distribución; nunca usa service_role contra tablas.
+
+    def insertar_muestra_dataset(self, fila: dict[str, Any]) -> str | None:
+        """INSERT idempotente de una muestra; devuelve el id de la fila existente.
+
+        `etiqueta_fraude` es columna generada: no se incluye. El resto de
+        claves del dict de incorporación que no son columnas (tamaño, mime,
+        etc.) tampoco se envían. El conflicto es por `(dataset_version, sha256)`:
+        la misma versión no admite el mismo contenido dos veces, pero el mismo
+        contenido puede estar en otra versión.
+        """
+        with self._fase("dataset_muestra") as cur:
+            self._ejecutar(cur, """
+                insert into public.dataset_muestras
+                  (nombre_archivo, categoria, etiqueta_plagio, generador,
+                   codigo_esperado, literal_esperado, placa_esperada, licencia,
+                   fuente, origen_captura, dataset_version, split, sha256,
+                   ruta_storage, notas, etiquetas_recaptura, etiquetas_ia_generada)
+                values (%s,%s::public.categoria_muestra,%s,%s,%s,%s,%s,%s,%s,
+                        %s::public.origen_captura,%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb)
+                on conflict (dataset_version, sha256) do nothing
+                returning id
+            """, (
+                fila["nombre_archivo"], fila["categoria"],
+                bool(fila.get("etiqueta_plagio", False)), fila.get("generador"),
+                fila.get("codigo_esperado"), fila.get("literal_esperado"),
+                fila.get("placa_esperada"), fila["licencia"], fila.get("fuente"),
+                fila.get("origen_captura", "desconocido"), fila["dataset_version"],
+                fila["split"], fila["sha256"], fila.get("ruta_storage"),
+                fila.get("notas"),
+                _json_opcional(fila.get("etiquetas_recaptura")),
+                _json_opcional(fila.get("etiquetas_ia_generada")),
+            ))
+            row = cur.fetchone()
+            if row is None or row[0] is None:
+                # Reenvío idempotente: la fila ya existía y `do nothing` no devolvió id.
+                self._ejecutar(cur, """
+                    select id from public.dataset_muestras
+                     where dataset_version = %s and sha256 = %s
+                """, (fila["dataset_version"], fila["sha256"]))
+                row = cur.fetchone()
+        return None if row is None or row[0] is None else str(row[0])
+
+    def contenidos_por_sha(self) -> dict[str, str]:
+        """Mapa `sha256 → ruta_storage` de contenidos en versiones NO retiradas.
+
+        Es la fuente de reutilización de la subida: un contenido presente no se
+        transfiere. Las versiones retiradas no cuentan y una ruta nula no sirve.
+        """
+        with self._fase("contenidos_previos") as cur:
+            self._ejecutar(cur, """
+                select distinct on (dm.sha256) dm.sha256, dm.ruta_storage
+                  from public.dataset_muestras dm
+                  join public.dataset_versiones v on v.clave = dm.dataset_version
+                 where v.estado <> 'retirado'
+                   and dm.sha256 is not null
+                   and dm.ruta_storage is not null
+                 order by dm.sha256, dm.creado_en desc
+            """, ())
+            filas = cur.fetchall() or []
+        return {str(sha): str(ruta) for sha, ruta in filas}
+
+    def identidades_contenido(self) -> set[tuple[str, str, str]]:
+        """Identidades `(sha256, categoria, nombre_archivo)` ya persistidas."""
+        with self._fase("identidades_contenido") as cur:
+            self._ejecutar(cur, """
+                select distinct dm.sha256, dm.categoria::text, dm.nombre_archivo
+                  from public.dataset_muestras dm
+                 where dm.sha256 is not null
+            """, ())
+            filas = cur.fetchall() or []
+        return {(str(sha), str(cat), str(nombre)) for sha, cat, nombre in filas}
+
+    def limite_dataset_bytes(self) -> int | None:
+        """Límite por muestra de la configuración vigente `dataset_limites`, o None."""
+        with self._fase("dataset_limite") as cur:
+            self._ejecutar(cur, """
+                select (public.config_vigente('dataset_limites')).valor -> 'limite_bytes'
+            """, ())
+            row = cur.fetchone()
+        return None if row is None or row[0] is None else int(row[0])
+
+    def version_id_por_clave(self, clave: str) -> str | None:
+        """UUID de una versión por su clave `ds-YYYY-MM-vN`; None si no existe."""
+        with self._fase("dataset_version_id") as cur:
+            self._ejecutar(cur, "select id from public.dataset_versiones where clave = %s",
+                           (clave,))
+            row = cur.fetchone()
+        return None if row is None or row[0] is None else str(row[0])
+
+    def retirar_version(self, version_id: str) -> dict[str, Any]:
+        """RPC `dataset_retirar_version`: transiciona y analiza los contenidos."""
+        with self._fase("dataset_retirar") as cur:
+            self._ejecutar(cur, "select public.dataset_retirar_version(%s)", (version_id,))
+            row = cur.fetchone()
+        if row is None or row[0] is None:
+            raise RuntimeError("dataset_retirar_version_sin_respuesta")
+        return dict(row[0])
+
+    def registrar_retiro_version(self, fila: dict[str, Any]) -> str | None:
+        """INSERT de la constancia del retiro de versión; devuelve su id."""
+        with self._fase("dataset_retiro_version") as cur:
+            self._ejecutar(cur, """
+                insert into public.dataset_retiros_version
+                  (version_id, clave, retirado_por, muestras_desvinculadas,
+                   contenidos_compartidos, contenidos_huerfanos, borrados,
+                   pendientes, detalle)
+                values (%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb)
+                returning id
+            """, (
+                fila["version_id"], fila["clave"], fila.get("retirado_por"),
+                int(fila.get("muestras_desvinculadas", 0)),
+                int(fila.get("contenidos_compartidos", 0)),
+                int(fila.get("contenidos_huerfanos", 0)),
+                int(fila.get("borrados", 0)), int(fila.get("pendientes", 0)),
+                _json(fila.get("detalle", {})),
+            ))
+            row = cur.fetchone()
+        return None if row is None or row[0] is None else str(row[0])
+
+    def actualizar_distribucion_dataset(self, fila: dict[str, Any]) -> None:
+        """UPSERT de la distribución materializada por (versión, categoría).
+
+        `fila["version_id"]` es la CLAVE de la versión (`ds-YYYY-MM-vN`); la
+        fila de `dataset_distribucion` referencia su UUID, que se resuelve aquí.
+        """
+        with self._fase("dataset_distribucion") as cur:
+            self._ejecutar(cur, """
+                insert into public.dataset_distribucion
+                  (version_id, categoria, cantidad_declarada, cantidad_encontrada,
+                   cantidad_valida, cantidad_excluida)
+                select v.id, %s::public.categoria_muestra, %s, %s, %s, %s
+                  from public.dataset_versiones v
+                 where v.clave = %s
+                on conflict (version_id, categoria) do update set
+                  cantidad_declarada = excluded.cantidad_declarada,
+                  cantidad_encontrada = excluded.cantidad_encontrada,
+                  cantidad_valida = excluded.cantidad_valida,
+                  cantidad_excluida = excluded.cantidad_excluida,
+                  actualizado_en = now()
+            """, (
+                fila["categoria"], fila["declarada"], fila["encontrada"],
+                fila["valida"], fila["excluida"], fila["version_id"],
+            ))
 
     def registrar_evaluacion_corrida(self, payload: dict[str, Any]) -> str:
         """Persiste únicamente el agregado mediante la RPC idempotente existente."""

@@ -8,8 +8,8 @@ sesión ni hace ningún `POST /auth/v1/*`: el panel de acceso solo lee la sesió
 | `inicio.component.ts` (+spec) | CTA `btn-reportar`; accesos en tarjetas (Mi historial, Pico y placa hoy, Verificar un expediente, Infracciones) y «Mi cuenta»; en escritorio, columna lateral fija con el recordatorio y el panel; debajo, cómo funciona con `qx-patron-convergencia`, lo que garantizamos y la consulta rápida de pico y placa |
 | `@defer (on idle)` | `qx-recordatorio-pico-placa` (`infracciones/`) y `qx-panel-acceso` (`cuenta/`) se cargan diferidos: no pesan en el chunk de la portada ni retrasan el CTA; mientras tanto se ve un esqueleto |
 
-El panel (`qx-panel-acceso`) ofrece entrar o crear cuenta con el correo sin contraseña (DA-46), el resumen propio con
-sesión y «Ir al backoffice» al personal; el recordatorio (DA-40) solo aparece si la persona guardó su dígito en
+El panel (`qx-panel-acceso`) ofrece entrar o crear cuenta con el correo sin contraseña (DA-47), el resumen propio con
+sesión y «Ir al backoffice» al personal; el recordatorio (DA-41) solo aparece si la persona guardó su dígito en
 `/infracciones/pico-y-placa`, y solo entonces se pide el catálogo. Detalle en `funcionalidades/cuenta/README.md` y
 `funcionalidades/infracciones/README.md`.
 

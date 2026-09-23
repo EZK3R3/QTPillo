@@ -22,7 +22,7 @@ export function ultimaActualizacion(fila: Pick<FilaMisReportes, 'decision_creado
 }
 
 /**
- * Comprobante ciudadano (`/mis-reportes/:id/comprobante`, `data.layout = 'documento'`, DA-47, S7): hoja imprimible con
+ * Comprobante ciudadano (`/mis-reportes/:id/comprobante`, `data.layout = 'documento'`, DA-48, S7): hoja imprimible con
  * las franjas de marca QUIPUX, el número de expediente legible, estado, fechas del servidor, el código confirmado si se
  * aprobó y un QR a `/verificar/:expediente`. Sale de `v_mis_reportes` (la RLS solo deja ver lo propio): nunca score,
  * señales, motivo, validador ni datos personales. Sin expediente → aviso sin QR; ajeno, inexistente o abierto sin

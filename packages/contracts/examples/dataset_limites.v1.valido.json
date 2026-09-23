@@ -1,0 +1,8 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/dataset_limites.v1.json",
+  "description": "Ejemplo VALIDO: el limite inicial del piloto (16 MiB), igual a la version 1 sembrada por la migracion 78.",
+  "value": {
+    "version": 1,
+    "limite_bytes": 16777216
+  }
+}

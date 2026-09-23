@@ -11,7 +11,7 @@ export type ClienteSupabase = SupabaseClient<Database>;
  * `detectSessionInUrl` como función (auth-js 2.116 `_isImplicitGrantCallback`): la misma regla que el valor `true`
  * —fragmento con `access_token`, `error`, `error_description` o `error_code`— salvo `type=traspaso`, que consume
  * `TraspasoSesionService` con sus propias guardas (ruta, superficie, antigüedad) y `setSession` + `refreshSession`
- * explícitos (DA-39). Así un enlace mágico sigue creando la sesión y el traspaso nunca se procesa dos veces.
+ * explícitos (DA-40). Así un enlace mágico sigue creando la sesión y el traspaso nunca se procesa dos veces.
  */
 export function detectarSesionEnUrl(_url: URL, params: Readonly<Record<string, string>>): boolean {
   return Boolean(params['access_token'] || params['error'] || params['error_description'] || params['error_code']) && params['type'] !== 'traspaso';

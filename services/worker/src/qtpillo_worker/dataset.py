@@ -47,6 +47,18 @@ CAUSAS_EXCLUSION: tuple[str, ...] = (
     "sin_categoria",
     "duplicado_exacto",
     "dataset_version_distinta",
+    "tamano_excede_limite",
+    "binario_no_subido",
+)
+
+# Límite por muestra sin fila vigente de `dataset_limites`: 16 MiB.
+LIMITE_BYTES_DEFECTO = 16777216
+
+# Clases del reporte de incorporación (toda muestra válida queda incorporada).
+CLASES_INCORPORACION: tuple[str, ...] = (
+    "nueva",
+    "reutilizada",
+    "duplicado_contenido_existente",
 )
 
 PersistirCallback = Callable[[dict[str, Any]], Optional[str]]
@@ -306,11 +318,19 @@ class IncorporadorMuestras:
 
     def __init__(self, version_id: str, cantidad_objetivo: int = 45,
                  persistir: Optional[PersistirCallback] = None,
-                 actualizar_distribucion: Optional[ActualizarDistribucionCallback] = None) -> None:
+                 actualizar_distribucion: Optional[ActualizarDistribucionCallback] = None,
+                 limite_bytes: int = LIMITE_BYTES_DEFECTO,
+                 identidades_previas: Iterable[tuple[str, str, str]] = ()) -> None:
         if not version_id:
             raise VersionIncompleta("incorporacion: version_id requerido")
         self.version_id = version_id
         self.cantidad_objetivo = max(1, int(cantidad_objetivo))
+        self.limite_bytes = int(limite_bytes)
+        # Identidades (sha256, categoria, nombre_archivo) ya persistidas: distinguen una
+        # reutilización con la misma identidad de un contenido bajo otra identidad.
+        self._identidades_previas: set[tuple[str, str, str]] = {
+            (str(sha), str(cat), str(nombre)) for sha, cat, nombre in identidades_previas
+        }
         self._sha_vistos: set[str] = set()
         self._excluidas: list[dict[str, Any]] = []
         self._validas: list[dict[str, Any]] = []
@@ -336,13 +356,23 @@ class IncorporadorMuestras:
         self._distribucion[declaracion.categoria]["declarada"] += 1
 
     def incorporar_una(self, declaracion: DeclaracionMuestra,
-                       ruta_binario: Optional[str]) -> dict[str, Any]:
+                       ruta_binario: Optional[str],
+                       clave_storage: Optional[str] = None, *,
+                       reutilizada: bool = False) -> dict[str, Any]:
         """Procesa UNA declaración + su binario. Devuelve observabilidad.
 
         Es la UNIDAD DE TRABAJO del incorporador: cada llamada procesa
         exactamente una muestra y devuelve un dict con `estado` (`valida` o
         `excluida`), `causa` (si fue excluida) y los datos para que el
         caller pueda persistir.
+
+        `clave_storage` es la clave de contenido (el sha256) con la que el
+        binario vive en Storage. Sin ella NO hay incorporación: la fila quedaría
+        apuntando a una ruta local inutilizable, así que se excluye
+        `binario_no_subido`. `reutilizada` indica que el contenido ya existía en
+        el mapa de la subida; con la misma identidad `(categoria, nombre_archivo,
+        sha256)` la clase es `reutilizada`, y bajo otra identidad
+        `duplicado_contenido_existente`.
         """
         self.registrar_declaracion(declaracion)
         if declaracion.dataset_version is None:
@@ -365,13 +395,31 @@ class IncorporadorMuestras:
             return self._excluir(declaracion, "sha256_no_coincide",
                                  declaracion_sha=declaracion.sha256, real_sha=sha_real)
 
-        # 4. Duplicado por sha256.
+        # 4. Límite por muestra: se mide tras la identidad y antes de cualquier
+        #    incorporación; un archivo que lo supera se excluye sin recomprimir.
+        tamano = metadatos.get("tamano_bytes")
+        if tamano is not None and int(tamano) > self.limite_bytes:
+            return self._excluir(declaracion, "tamano_excede_limite",
+                                 sha256=sha_real, tamano_bytes=int(tamano))
+
+        # 5. Duplicado por sha256 DENTRO de la corrida.
         if sha_real in self._sha_vistos:
             return self._excluir(declaracion, "duplicado_exacto",
                                  sha256=sha_real, ruta_binario=ruta_binario)
 
-        # 5. Válida: registrar.
+        # 6. Sin clave de Storage no hay incorporación: persistir la ruta local
+        #    dejaría una fila que puede validarse y activar una versión parcial.
+        if clave_storage is None:
+            return self._excluir(declaracion, "binario_no_subido", sha256=sha_real)
+
+        # 7. Válida: registrar.
         self._sha_vistos.add(sha_real)
+        if not reutilizada:
+            clase = "nueva"
+        elif (sha_real, declaracion.categoria, declaracion.nombre_archivo) in self._identidades_previas:
+            clase = "reutilizada"
+        else:
+            clase = "duplicado_contenido_existente"
         muestra_dict: dict[str, Any] = {
             "version_id": self.version_id,
             "nombre_archivo": declaracion.nombre_archivo,
@@ -392,7 +440,8 @@ class IncorporadorMuestras:
             "ancho_px": metadatos.get("ancho_px"),
             "alto_px": metadatos.get("alto_px"),
             "mime": metadatos.get("mime"),
-            "ruta_storage": ruta_binario,
+            "ruta_storage": clave_storage,
+            "clase": clase,
             "notas": declaracion.notas,
             "etiquetas_recaptura": (
                 declaracion.etiquetas_recaptura.model_dump(exclude_none=True)
@@ -417,7 +466,8 @@ class IncorporadorMuestras:
         return {"estado": "valida",
                 "muestra_id": muestra_id,
                 "sha256": sha_real,
-                "categoria": declaracion.categoria}
+                "categoria": declaracion.categoria,
+                "clase": clase}
 
     def consolidar(self) -> None:
         """Llama al callback de actualización de distribución si está inyectado."""
@@ -431,10 +481,19 @@ class IncorporadorMuestras:
             })
 
     def estado(self) -> EstadoCorpus:
-        """Devuelve el estado observable del corpus tras incorporar."""
+        """Devuelve el estado observable del corpus tras incorporar.
+
+        `cantidad_encontrada` cuenta las muestras efectivamente incorporadas
+        (las válidas que quedan en `dataset_muestras`), para mantenerse
+        alineado con la RPC `dataset_estado_corpus`. El contador
+        `_distribucion[categoria]["encontrada"]` es OTRO: cuenta toda
+        declaración procesada (válida + excluida) porque así lo exige el CHECK
+        `dataset_distribucion_cantidades`; ese contador se consolida vía
+        `consolidar()`/`IncorporadorMuestras.distribucion`.
+        """
         cantidad_validas = sum(c["valida"] for c in self._distribucion.values())
         cantidad_excluidas = sum(c["excluida"] for c in self._distribucion.values())
-        cantidad_encontrada = sum(c["encontrada"] for c in self._distribucion.values())
+        cantidad_encontrada = cantidad_validas
         categorias_incompletas = [
             cat for cat in CATEGORIAS_MUESTRA
             if cat not in self._distribucion or self._distribucion[cat]["valida"] == 0
@@ -493,6 +552,12 @@ class IncorporadorMuestras:
                 continue  # PII potencial: no se filtra fuera de la exclusión
             registro[clave] = valor
         self._excluidas.append(registro)
+        # `encontrada` cuenta TODA declaración procesada, incluidas las
+        # excluidas (p. ej. `binario_no_encontrado`). El camino válido también
+        # incrementa `encontrada`, de modo que se mantiene la invariante
+        # `valida + excluida == encontrada` que exige el CHECK
+        # `dataset_distribucion_cantidades` (33_dataset_gobierno.sql).
+        self._distribucion[declaracion.categoria]["encontrada"] += 1
         self._distribucion[declaracion.categoria]["excluida"] += 1
         return {"estado": "excluida", "causa": causa,
                 "categoria": declaracion.categoria}
@@ -506,6 +571,9 @@ def incorporar_muestras(
     cantidad_objetivo: int = 45,
     persistir: Optional[PersistirCallback] = None,
     actualizar_distribucion: Optional[ActualizarDistribucionCallback] = None,
+    claves_storage: Optional[dict[tuple[str, str], str]] = None,
+    limite_bytes: int = LIMITE_BYTES_DEFECTO,
+    identidades_previas: Iterable[tuple[str, str, str]] = (),
 ) -> EstadoCorpus:
     """Lee el manifiesto, incorpora cada muestra y devuelve el estado final.
 
@@ -513,6 +581,10 @@ def incorporar_muestras(
     llega el adaptador Postgres, se entrega la lambda real; los tests los pasan
     vacíos (None). Esto aísla la LÓGICA de incorporación (pura) del lado SQL
     (infraestructura).
+
+    `claves_storage` mapea `(categoria, nombre_archivo)` a la clave de contenido;
+    sin clave la muestra se excluye `binario_no_subido`. `limite_bytes` e
+    `identidades_previas` se propagan al incorporador.
     """
     declaraciones = leer_manifesto(manifiesto_ruta)
     incorporador = IncorporadorMuestras(
@@ -520,14 +592,18 @@ def incorporar_muestras(
         cantidad_objetivo=cantidad_objetivo,
         persistir=persistir,
         actualizar_distribucion=actualizar_distribucion,
+        limite_bytes=limite_bytes,
+        identidades_previas=identidades_previas,
     )
     base = Path(ruta_privada) if ruta_privada else None
+    claves = claves_storage or {}
     for declaracion in declaraciones:
         candidatos = []
         if base is not None:
             candidatos.append(base / declaracion.nombre_archivo)
         ruta = next((str(p) for p in candidatos if p.is_file()), None)
-        incorporador.incorporar_una(declaracion, ruta)
+        clave = claves.get((declaracion.categoria, declaracion.nombre_archivo))
+        incorporador.incorporar_una(declaracion, ruta, clave_storage=clave)
     incorporador.consolidar()
     return incorporador.estado()
 
@@ -628,6 +704,8 @@ def excluir_muestra(muestra_id: str, causa: str,
 
 __all__ = [
     "CAUSAS_EXCLUSION",
+    "CLASES_INCORPORACION",
+    "LIMITE_BYTES_DEFECTO",
     "calcular_identidad",
     "consultar_estado_corpus",
     "excluir_muestra",

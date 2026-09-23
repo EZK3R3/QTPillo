@@ -1,10 +1,10 @@
 -- =============================================================================
 -- QTPillo · test 12 · seeds normativos y de configuracion (lotes 19-24)
--- Garantia: los catalogos llegan por migraciones de datos IDEMPOTENTES (el arnes las
--- aplica tres veces: los conteos exactos lo prueban), toda fila normativa declara fuente y
--- estado de verificacion, la deuda de cotejo es consultable (PENDIENTE:), y los perfiles de
--- ejecucion sembrados por migracion forman una sola linea: perfil-2026-09-v9 vigente, sin
--- calibrar, con 13 modelos sobre el pipeline v9, y v1..v8 retirados con su vigencia cerrada.
+-- Garantia: los catalogos llegan por migraciones de datos IDEMPOTENTES (los conteos exactos
+-- lo prueban), toda fila normativa declara fuente y estado de verificacion, la deuda de
+-- cotejo es consultable (PENDIENTE:), y los perfiles de ejecucion sembrados por migracion
+-- forman una sola linea: perfil-2026-09-v9 vigente, sin calibrar, con 13 modelos sobre el
+-- pipeline v9, y v1..v8 retirados con su vigencia cerrada.
 -- =============================================================================
 begin;
 select * from no_plan();
@@ -113,11 +113,11 @@ select is((select count(distinct tipo)::int from public.modelos_ia), 10,
            'los 17 modelos cubren los 10 tipos del enum');
 
 -- ── Configuracion ───────────────────────────────────────────────────────────
-select is((select count(distinct clave)::int from public.configuraciones), 9,
-          'nueve claves de configuracion: las cinco del motor y la captura mas limites_ingesta, mapa_calor, metas_reto e integracion_demo');
-select is((select count(*)::int from public.configuraciones), 21,
-          'veintiuna filas: pipeline v1..v9, pesos_senales v1..v2, umbrales_senales v1..v4 y las demas su v1; reaplicar no duplica versiones');
-select is((select count(*)::int from public.configuraciones where vigente_hasta is null), 9,
+select is((select count(distinct clave)::int from public.configuraciones), 10,
+          'diez claves de configuracion: las cinco del motor y la captura mas limites_ingesta, mapa_calor, metas_reto, dataset_limites e integracion_demo');
+select is((select count(*)::int from public.configuraciones), 22,
+          'veintidos filas: pipeline v1..v9, pesos_senales v1..v2, umbrales_senales v1..v4 y las demas su v1; reaplicar no duplica versiones');
+select is((select count(*)::int from public.configuraciones where vigente_hasta is null), 10,
           'exactamente una version vigente por clave');
 select is((select array_agg(version order by version)::int[] from public.configuraciones
             where clave = 'pipeline'), array[1,2,3,4,5,6,7,8,9]::int[], 'pipeline declara v1 a v9');

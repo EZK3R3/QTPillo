@@ -11,14 +11,14 @@ import { SupabaseService } from './supabase.service';
 import { TRASPASO_SESION } from './traspaso-sesion';
 import { ALMACEN_SESION, RELOJ_TRASPASO, TraspasoSesionService, UBICACION_TRASPASO, type AuthTraspaso } from './traspaso-sesion.service';
 
-/** S3 / DA-39 — captura antes del router, setSession → refreshSession → refreshSession, rechazos y cierre local sin llamar a Auth. */
+/** S3 / DA-40 — captura antes del router, setSession → refreshSession → refreshSession, rechazos y cierre local sin llamar a Auth. */
 
 const AHORA = Date.UTC(2026, 8, 22, 15, 0, 0);
 const AHORA_S = AHORA / 1000;
 const CLAVE = 'sb-abcdefgh-auth-token';
 
 const b64url = (valor: string) => btoa(valor).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-/** Access token sintético con `iat` y `exp`: la antigüedad del traspaso se mide con ellos (DA-39). */
+/** Access token sintético con `iat` y `exp`: la antigüedad del traspaso se mide con ellos (DA-40). */
 const ACCESO = `${b64url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }))}.${b64url(JSON.stringify({ sub: 'u-1', iat: AHORA_S - 600, exp: AHORA_S + 3000 }))}.firma-sintetica`;
 
 function fragmento(extra: Record<string, string | number> = {}): string {

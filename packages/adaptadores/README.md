@@ -2,7 +2,7 @@
 
 Paquete `qtpillo_adaptadores` (gestor `uv`, Python 3.13, miembro del workspace). Dueño: `QTPILLO-API-EXPERT`.
 Implementa los puertos de `qtpillo_dominio.puertos` que necesitan **los dos** transportes (`services/api` y
-`services/mcp`), para que ninguno duplique SQL ni importe al otro (DA-48). No importa `qtpillo_api` ni `qtpillo_mcp`
+`services/mcp`), para que ninguno duplique SQL ni importe al otro (DA-49). No importa `qtpillo_api` ni `qtpillo_mcp`
 (lo vigilan `tests/test_postgres.py` por AST y `scripts/verificar_base.py`) y ninguno usa la clave de servicio.
 
 | módulo | contenido |

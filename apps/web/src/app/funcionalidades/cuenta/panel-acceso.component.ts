@@ -35,7 +35,7 @@ interface ResumenPortada {
 }
 
 /**
- * Panel de acceso de la portada (S1–S4, DA-46). Lee la sesión que ya exista y NUNCA crea una al abrirse: ningún
+ * Panel de acceso de la portada (S1–S4, DA-47). Lee la sesión que ya exista y NUNCA crea una al abrirse: ningún
  * `POST /auth/v1/*` hasta que la persona envía su correo.
  * - `sin_sesion`: entrar o crear cuenta con el correo (`SesionService.entrarOCrearConCorreo`, `shouldCreateUser: true`,
  *   CAPTCHA `otp`), mensaje neutro único y `qx-form-codigo` (`email`); con la cuenta creada sigue a «Mis reportes».

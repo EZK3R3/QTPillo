@@ -9,10 +9,10 @@
  * CAPTCHA (`captchaOrigenes`) entran en `script-src` y `frame-src` solo cuando hay clave (DA-19). El origen del
  * servidor MCP (`mcpUrl`) entra en `connect-src` porque la consola de integración lo llama con `fetch`.
  *
- * Por superficie (DA-38): el backoffice no captura, así que su `Permissions-Policy` niega también cámara y ubicación;
+ * Por superficie (DA-39): el backoffice no captura, así que su `Permissions-Policy` niega también cámara y ubicación;
  * portal y todo las permiten al propio origen. El otro origen (portal ↔ backoffice) nunca entra en `connect-src` ni en
  * `form-action`: se llega a él navegando con `location.assign` o un enlace. `Referrer-Policy: no-referrer` en todas: el
- * fragmento del traspaso no viaja en la URL de la petición y ninguna ruta envía la URL de origen a terceros (DA-39).
+ * fragmento del traspaso no viaja en la URL de la petición y ninguna ruta envía la URL de origen a terceros (DA-40).
  */
 
 /** Origen `https://host[:puerto]` de una URL, o null si no es una URL absoluta válida. */

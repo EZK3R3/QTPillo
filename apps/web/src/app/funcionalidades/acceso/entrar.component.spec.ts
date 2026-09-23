@@ -10,7 +10,7 @@ import { SUPERFICIE, URL_PORTAL } from '../../compartido/superficie/superficie-a
 import { ALMACEN_COLA } from '../captura/servicios/almacen-cola';
 import { EntrarComponent } from './entrar.component';
 
-/** S3 / DA-39 — `/entrar` con traspaso: «Abriendo el backoffice…», destino seguro y ACC-TRASPASO. */
+/** S3 / DA-40 — `/entrar` con traspaso: «Abriendo el backoffice…», destino seguro y ACC-TRASPASO. */
 
 async function montar(opciones: { traspaso: EstadoTraspaso; volver?: string; superficie?: Superficie; portalUrl?: string }) {
   const traspaso = signal<EstadoTraspaso>(opciones.traspaso);

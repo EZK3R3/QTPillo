@@ -24,7 +24,7 @@
  *   las dos, cae en `insert` con aviso para que el build de CI sin API siga en verde; `api` explícito sin
  *   PUBLIC_API_URL es exit 1 (DA-22; la decisión exige la API de custodia: con la migración 50 `insert` falla con
  *   DEC-SOLO-API).
- * - PUBLIC_SUPERFICIE (portal | backoffice | todo, por defecto todo; DA-38): `portal` exige PUBLIC_BACKOFFICE_URL y
+ * - PUBLIC_SUPERFICIE (portal | backoffice | todo, por defecto todo; DA-39): `portal` exige PUBLIC_BACKOFFICE_URL y
  *   `backoffice` exige PUBLIC_PORTAL_URL, ambas un origen `https://` sin ruta (loopback solo sin `--produccion`, como la
  *   API; DA-30) y distintas entre sí. En `todo` son opcionales y, si están, cumplen la misma regla. Navegar al otro
  *   origen con `location.assign` no exige tocar `connect-src` ni `form-action`.
@@ -44,7 +44,7 @@ export const PROVEEDORES_CAPTCHA = ['', 'turnstile'];
 export const ORIGENES_CAPTCHA = { turnstile: ['https://challenges.cloudflare.com'] };
 export const ADAPTADORES_INGESTA = ['rpc', 'api'];
 export const ADAPTADORES_DECISION = ['insert', 'api'];
-/** Superficies de despliegue de la única app (DA-38); `todo` es el predeterminado. */
+/** Superficies de despliegue de la única app (DA-39); `todo` es el predeterminado. */
 export const SUPERFICIES = ['portal', 'backoffice', 'todo'];
 export const LOOPBACK = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i;
 
@@ -271,7 +271,7 @@ export function validarOrigenSuperficie(nombre, url, produccion = false) {
 }
 
 /**
- * Superficie del despliegue y orígenes cruzados (DA-38). Devuelve los orígenes normalizados que se emiten en el
+ * Superficie del despliegue y orígenes cruzados (DA-39). Devuelve los orígenes normalizados que se emiten en el
  * entorno y los errores accionables. `portal` sin backoffice, `backoffice` sin portal o ambos orígenes iguales: error.
  */
 export function validarSuperficie({ superficie, backofficeUrl, portalUrl, produccion = false }) {

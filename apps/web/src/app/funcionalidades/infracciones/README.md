@@ -7,7 +7,7 @@ normativos con la clave anon (RLS `*_select_publico`). Rutas en `infracciones.ro
 | ruta | componente | qué muestra |
 |---|---|---|
 | `/infracciones` | `catalogo.component.ts` (`qx-catalogo-infracciones`) | Tarjetas desplegables de las infracciones vigentes: descripción, categoría, artículo CNT, inmovilización, fuente, literales, valor en SMLDV y en COP del año vigente, medios electrónicos y descuentos si existen, guía «Qué debe verse en tu foto» y búsqueda sin tildes. |
-| `/infracciones/pico-y-placa` | `pico-placa.component.ts` (`qx-pico-placa`) | Consulta en vivo por placa, tipo y fecha/hora de la ciudad, con motivo, regla, fuente, exenciones y vista semanal interactiva; con una consulta válida, la casilla opcional «Recordar mi dígito en este teléfono» (`qx-recordatorio-toggle`, DA-40). |
+| `/infracciones/pico-y-placa` | `pico-placa.component.ts` (`qx-pico-placa`) | Consulta en vivo por placa, tipo y fecha/hora de la ciudad, con motivo, regla, fuente, exenciones y vista semanal interactiva; con una consulta válida, la casilla opcional «Recordar mi dígito en este teléfono» (`qx-recordatorio-toggle`, DA-41). |
 | `/infracciones/transparencia` | `transparencia.component.ts` (`qx-transparencia`) | Recorrido «Qué pasa con tu foto» (pestañas WAI-ARIA, teclado y deslizamiento), quién decide, qué ves y qué no, aviso legal vigente (`qx-markdown` + `qx-hash`), derechos Ley 1581/2012 y cómo verificar un expediente. |
 
 ## Piezas
@@ -31,7 +31,7 @@ normativos con la clave anon (RLS `*_select_publico`). Rutas en `infracciones.ro
   `evaluarDigito({digito, posicion, tipoVehiculo, fechaHora, ciudad, reglas, diasNoHabiles})` evalúa lo mismo con un
   solo dígito y su posición, sin placa (mismo núcleo que `evaluarPicoPlaca`); si la regla del día decide por la otra
   posición o el dígito no es un entero 0-9, responde `digito_desconocido` en lugar de adivinar.
-- `recordatorio.logica.ts` (puro, DA-40): `RecordatorioDigito { digito, posicion, tipo_vehiculo, ciudad }`, clave
+- `recordatorio.logica.ts` (puro, DA-41): `RecordatorioDigito { digito, posicion, tipo_vehiculo, ciudad }`, clave
   `qtpillo.picoplaca.recordatorio`, `esRecordatorioValido` (fallo cerrado: exactamente esas 4 claves, dígito 0-9, enums,
   sin bicicleta, ciudad DANE), `leerRecordatorio`, `serializarRecordatorio`, `recordatorioDesdeConsulta` (el dígito
   de la posición que usa la regla de la ciudad) y `mensajeRecordatorio` (textos de la portada sin placa).
@@ -80,5 +80,5 @@ normativos con la clave anon (RLS `*_select_publico`). Rutas en `infracciones.ro
 `pantalla-transparencia`, `recorrido-foto`, `recorrido-paso-<1..9>`, `recorrido-panel`, `btn-paso-anterior`,
 `btn-paso-siguiente`, `quien-decide`, `que-ves`, `tus-datos`, `aviso-legal`, `aviso-titulo`, `aviso-version`,
 `aviso-detalle`, `aviso-no-disponible`, `como-verificar`, `lnk-verificar-expediente`.
-Recordatorio (DA-40): `recordatorio-toggle`, `chk-recordar-digito`, `recordatorio-guardado`, `btn-olvidar-digito`,
+Recordatorio (DA-41): `recordatorio-toggle`, `chk-recordar-digito`, `recordatorio-guardado`, `btn-olvidar-digito`,
 `btn-actualizar-digito`; en la portada `recordatorio-pico-placa` (`data-tono`, `data-motivo`), `lnk-recordatorio-detalle`.

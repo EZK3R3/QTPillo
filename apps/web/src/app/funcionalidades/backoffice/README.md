@@ -73,7 +73,7 @@ Orden de `BACKOFFICE_ROUTES`: `''`, `metricas`, `mapa`, `integracion`, `admin` (
   integración por el servidor MCP o por el espejo REST con la api key que la persona escribe (solo en memoria de la
   pestaña) y enseña, por cada llamada, petición → respuesta → fila de `auditoria_log` → evento de custodia. Cinco
   secciones: salud, auditoría de integración (E6), clientes, playground y los escenarios del contrato de un clic
-  (modo demo, DA-52). Las dos escrituras posibles, `aprobar` y `rechazar`, pasan por `EscrituraAdminService` y
+  (modo demo, DA-53). Las dos escrituras posibles, `aprobar` y `rechazar`, pasan por `EscrituraAdminService` y
   viajan con el JWT de la sesión.
 - **Administración** (`admin/`, [README](admin/README.md)): shell con nueve secciones en rutas hijas (catálogos,
   roles, perfiles de ejecución, configuraciones —incluido `integracion_demo`—, clientes de integración, claves de

@@ -6,7 +6,7 @@ import { MisReportesComponent } from './mis-reportes.component';
 
 /**
  * `/mis-reportes`, `/mis-reportes/:id` y `/mis-reportes/:id/comprobante` (hoja de documento: sin cabecera ni
- * navegación, DA-47). Comparten la cola del dispositivo con `/reportar`.
+ * navegación, DA-48). Comparten la cola del dispositivo con `/reportar`.
  */
 export const SEGUIMIENTO_ROUTES: Routes = [
   {

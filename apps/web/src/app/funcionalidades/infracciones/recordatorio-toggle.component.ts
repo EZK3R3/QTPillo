@@ -8,7 +8,7 @@ import { mismoRecordatorio, tipoLegible, type RecordatorioDigito } from './recor
 const POSICION: Readonly<Record<RecordatorioDigito['posicion'], string>> = { ultimo: 'último dígito', primero: 'primer dígito' };
 
 /**
- * «Recordar mi dígito en este teléfono» (DA-40, S8) en `/infracciones/pico-y-placa`. Opcional: solo guarda si la persona
+ * «Recordar mi dígito en este teléfono» (DA-41, S8) en `/infracciones/pico-y-placa`. Opcional: solo guarda si la persona
  * marca la casilla, y solo el dígito que decide la restricción, su posición, el tipo y la ciudad (nunca la placa).
  * «Olvidar» lo borra. `candidato` sale de la consulta en curso; si ya hay uno guardado distinto se ofrece reemplazarlo.
  * `data-testid`: `recordatorio-toggle`, `chk-recordar-digito`, `recordatorio-guardado`, `btn-olvidar-digito`,

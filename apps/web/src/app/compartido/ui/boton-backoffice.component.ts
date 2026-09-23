@@ -7,7 +7,7 @@ import { NavegacionBackofficeService } from '../clientes/navegacion-backoffice.s
 /**
  * «Ir al backoffice» (S10) con tono institucional (azul oscuro de marca y borde), distinto de las acciones ciudadanas.
  * Solo existe si `NavegacionBackofficeService.puedeIr()`: rol de `perfiles.rol` (releído con cada sesión; nunca del JWT)
- * y superficie distinta de `backoffice` (DA-38). Para ciudadanos y sesiones anónimas no hay botón en el DOM. Navega con `NavegacionBackofficeService.irAlBackoffice(volver)`.
+ * y superficie distinta de `backoffice` (DA-39). Para ciudadanos y sesiones anónimas no hay botón en el DOM. Navega con `NavegacionBackofficeService.irAlBackoffice(volver)`.
  * `compacto` para la cabecera (en móvil solo el ícono con etiqueta accesible). `data-testid="btn-ir-backoffice"`.
  */
 @Component({

@@ -4,7 +4,7 @@ Hace de sistema externo frente a QTPillo: con una api key de integración ejecut
 `packages/contracts/examples/escenarios/` contra el servidor MCP (HTTP streamable, SDK cliente oficial `mcp`) y contra
 el espejo REST `/v1/integracion/*` (`httpx`), y comprueba cada respuesta con los contratos publicados. No toca la base,
 no importa el dominio, los adaptadores ni ningún servicio de QTPillo, no usa `service_role` y no arma JSON-RPC a mano
-([decisiones.md](../../docs/arquitectura/decisiones.md) DA-42). QTPillo no emite webhooks: el receptor local solo
+([decisiones.md](../../docs/arquitectura/decisiones.md) DA-43). QTPillo no emite webhooks: el receptor local solo
 guarda lo que el sistema externo recibió. Normativa de la integración: [integracion.md](../../docs/arquitectura/integracion.md).
 Dueño: `QTPILLO-INTEGRACION-EXPERT`.
 

@@ -207,7 +207,7 @@ describe('layoutDeHoja', () => {
   });
 });
 
-describe('AppComponent (superficie backoffice, DA-38)', () => {
+describe('AppComponent (superficie backoffice, DA-39)', () => {
   async function montar(portalUrl: string) {
     await TestBed.configureTestingModule({
       imports: [AppComponent],

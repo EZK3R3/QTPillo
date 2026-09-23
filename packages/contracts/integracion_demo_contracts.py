@@ -1,6 +1,6 @@
-"""Contrato SQL de integracion_demo.v1: el CHECK del lote 79 y su comprobación exacta en pgTAP 57.
+"""Contrato SQL de integracion_demo.v1: el CHECK del lote 83 y su comprobación exacta en pgTAP 63.
 
-La migración 79 (dominio de claves, CHECK, fila inicial) y la prueba 57 (lectura, publicación,
+La migración 83 (dominio de claves, CHECK, fila inicial) y la prueba 63 (lectura, publicación,
 auditoría) se escriben a mano porque llevan más que el contrato. Este módulo vigila la parte
 contractual: la línea del CHECK config_integracion_demo_esquema de la migración y el literal
 que la prueba compara con pg_constraint son copia exacta de schemas/integracion_demo.v1.json;
@@ -17,7 +17,7 @@ from check_contracts import ROOT, SCHEMAS, mapped_schema, sql_literal
 
 EXAMPLES = Path(__file__).parent / "examples"
 MIGRATIONS = ROOT / "supabase/migrations"
-SQL_TEST = ROOT / "supabase/tests/57_integracion_demo.sql"
+SQL_TEST = ROOT / "supabase/tests/63_integracion_demo.sql"
 # table, column, constraint, schema, fragment, guard, replace existing
 MAPPING = ("public.configuraciones", "valor", "config_integracion_demo_esquema", "integracion_demo.v1", "",
            "clave <> 'integracion_demo' or ", True)
@@ -36,8 +36,8 @@ def lineas_check():
 
 
 def migracion():
-    encontradas = sorted(MIGRATIONS.glob("*_79_integracion_demo.sql"))
-    assert len(encontradas) == 1, f"lote 79: se esperaba una migración *_79_integracion_demo.sql, hay {len(encontradas)}"
+    encontradas = sorted(MIGRATIONS.glob("*_83_integracion_demo.sql"))
+    assert len(encontradas) == 1, f"lote 83: se esperaba una migración *_83_integracion_demo.sql, hay {len(encontradas)}"
     return encontradas[0]
 
 
@@ -68,7 +68,7 @@ def main():
         print("\n".join(lineas_check()))
         return
     check()
-    print("OK: integracion_demo.v1; CHECK del lote 79 y literal de la prueba 57 exactos")
+    print("OK: integracion_demo.v1; CHECK del lote 83 y literal de la prueba 63 exactos")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 /**
- * Captura temprana de `beforeinstallprompt` (DA-44). Chromium puede dispararlo antes de que Angular arranque: si
+ * Captura temprana de `beforeinstallprompt` (DA-45). Chromium puede dispararlo antes de que Angular arranque: si
  * nadie lo escucha, el navegador muestra su mini-infobar y el evento se pierde para siempre (no se vuelve a emitir
  * hasta la siguiente visita). `src/main.ts` registra este escucha como primera instrucción del bundle —nada inline,
  * que la CSP `script-src 'self'` lo prohíbe— y `InstalacionPwaService.iniciar()` recoge lo que haya quedado aquí.

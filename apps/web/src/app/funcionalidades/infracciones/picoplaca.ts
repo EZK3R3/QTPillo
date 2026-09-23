@@ -5,7 +5,7 @@ import type { Database } from '@contratos/generated/database.types';
  * el tipo, el momento y las filas de `reglas_pico_placa` / `dias_no_habiles` tal como las entrega la
  * base y responde si la restricción aplica, citando la regla y su fuente. La placa solo vive en la
  * memoria de la llamada. `evaluarDigito` hace lo mismo a partir de un único dígito y su posición (recordatorio
- * del dispositivo, DA-40): no necesita ni conoce la placa.
+ * del dispositivo, DA-41): no necesita ni conoce la placa.
  */
 
 type Tablas = Database['public']['Tables'];
@@ -233,7 +233,7 @@ export function evaluarPicoPlaca(entrada: EntradaPicoPlaca): ResultadoPicoPlaca 
 }
 
 /**
- * Misma evaluación que `evaluarPicoPlaca` a partir de un dígito y su posición (DA-40). Si la regla del día decide por
+ * Misma evaluación que `evaluarPicoPlaca` a partir de un dígito y su posición (DA-41). Si la regla del día decide por
  * la otra posición, o el dígito no es un entero 0-9, responde `digito_desconocido` en lugar de adivinar.
  *
  * @throws RangeError si `fechaHora` no es una fecha válida.

@@ -2,7 +2,7 @@ import { vi } from 'vitest';
 
 import { capturarInstalacionTemprana, tomarInstalacionTemprana, type BeforeInstallPromptEvent } from './captura-instalacion';
 
-/** DA-44 (S2) — el `beforeinstallprompt` que llega antes del bootstrap no se pierde ni deja pasar la mini-infobar. */
+/** DA-45 (S2) — el `beforeinstallprompt` que llega antes del bootstrap no se pierde ni deja pasar la mini-infobar. */
 
 function evento() {
   const e = new Event('beforeinstallprompt', { cancelable: true }) as BeforeInstallPromptEvent;

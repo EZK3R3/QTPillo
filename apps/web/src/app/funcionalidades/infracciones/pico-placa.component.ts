@@ -53,7 +53,7 @@ const aFecha = (fecha: string) => new Date(`${fecha}T12:00:00Z`);
 /**
  * Consulta de pico y placa calculada en el navegador con `evaluarPicoPlaca`. La placa vive solo en un
  * signal en memoria: no se escribe en localStorage/sessionStorage, ni en la URL, ni en logs, ni se envía;
- * se borra al salir de la pantalla. Opcionalmente (`qx-recordatorio-toggle`, DA-40) la persona puede guardar en el
+ * se borra al salir de la pantalla. Opcionalmente (`qx-recordatorio-toggle`, DA-41) la persona puede guardar en el
  * teléfono UN dígito, su posición, el tipo y la ciudad para el aviso de la portada; nunca la placa.
  */
 @Component({

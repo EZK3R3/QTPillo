@@ -6,7 +6,7 @@ import { BotonComponent } from '../ui/boton.component';
 import { ActualizacionPwaService } from './actualizacion-pwa.service';
 
 /**
- * Aviso de versión nueva (DA-45): nunca recarga sin confirmación. «Actualizar ahora» activa la
+ * Aviso de versión nueva (DA-46): nunca recarga sin confirmación. «Actualizar ahora» activa la
  * versión y recarga; «Después» lo oculta hasta la siguiente versión. El layout no lo pinta en el
  * flujo de captura (`/reportar`): aparece al salir de él.
  */

@@ -1,4 +1,4 @@
-"""Identidad del cliente de integración: api key → `autenticar_cliente_integracion()` (DA-43).
+"""Identidad del cliente de integración: api key → `autenticar_cliente_integracion()` (DA-44).
 
 - HTTP: `VerificadorApiKey` (un `TokenVerifier` de FastMCP) recibe el Bearer de cada petición. Una clave sin la forma
   `qtp_<64 hex>` se rechaza sin tocar la base; una clave desconocida, inactiva o vencida también (`None` → 401

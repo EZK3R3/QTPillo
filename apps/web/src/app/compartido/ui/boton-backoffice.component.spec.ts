@@ -63,7 +63,7 @@ describe('qx-boton-backoffice', () => {
     expect(boton()).toBeNull();
   });
 
-  it('en la superficie backoffice no existe aunque el rol sea del personal (DA-38)', () => {
+  it('en la superficie backoffice no existe aunque el rol sea del personal (DA-39)', () => {
     const { boton } = montar('validador', { enBackoffice: true });
     expect(boton()).toBeNull();
   });

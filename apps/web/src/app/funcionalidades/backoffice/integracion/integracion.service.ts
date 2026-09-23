@@ -12,7 +12,7 @@ import { clasificarSalud, type EstadoSalud, type ModoDemo, type OpcionOcultable 
 /** Solo las acciones de integración: `integracion.*` (espejo REST) y `mcp.*` (servidor MCP). */
 export const FILTRO_ACCIONES_INTEGRACION = 'accion.like.integracion.%,accion.like.mcp.%';
 
-/** Clave de `configuraciones` que guarda el modo demo (DA-52, lote 79). */
+/** Clave de `configuraciones` que guarda el modo demo (DA-53, lote 79). */
 export const CLAVE_MODO_DEMO = 'integracion_demo';
 
 export interface FiltroAuditoriaIntegracion {
@@ -161,7 +161,7 @@ export class IntegracionService {
     return { filas: filas.slice(0, TAMANO_PAGINA_AUDITORIA), hayMas: filas.length > TAMANO_PAGINA_AUDITORIA };
   }
 
-  /** Modo demo vigente (DA-52); `null` cuando la clave no tiene versión vigente o la sesión no puede leerla. */
+  /** Modo demo vigente (DA-53); `null` cuando la clave no tiene versión vigente o la sesión no puede leerla. */
   async modoDemo(): Promise<ModoDemo | null> {
     const data = await resolverRespuesta(
       this.supabase.cliente

@@ -17,7 +17,7 @@ import { BotonComponent } from '../ui/boton.component';
 import { InstalacionPwaService } from './instalacion-pwa.service';
 
 /**
- * Aviso de instalación de la PWA (DA-44). Aparece tras la primera interacción, nunca roba el foco
+ * Aviso de instalación de la PWA (DA-45). Aparece tras la primera interacción, nunca roba el foco
  * (se anuncia como `status`) y se retira al instalar o al pulsar «Ahora no» (14 días). En Chromium
  * abre el diálogo nativo guardado; en iOS Safari despliega una hoja con los tres pasos de
  * «Compartir → Añadir a pantalla de inicio». Al cerrarse devuelve el foco al contenido.

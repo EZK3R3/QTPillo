@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 /**
- * Superficie del build que sirve el gate de producción (DA-38), con la precedencia de scripts/generar-environment.mjs:
+ * Superficie del build que sirve el gate de producción (DA-39), con la precedencia de scripts/generar-environment.mjs:
  * la variable del proceso manda sobre apps/web/.env aunque esté vacía; vacía en la fuente elegida → predeterminado.
  */
 function leerEnv(ruta: string): Record<string, string> {

@@ -1,4 +1,4 @@
-"""Tools de decisión: `aprobar` y `rechazar` (scope `expedientes:decidir` + JWT de un validador humano; DA-41, DA-50).
+"""Tools de decisión: `aprobar` y `rechazar` (scope `expedientes:decidir` + JWT de un validador humano; DA-42, DA-51).
 
 Un agente no decide: la api key identifica al sistema integrador y `validador_jwt` a la persona de QTPillo (rol
 validador o administrador) en cuyo nombre se decide. El JWT se verifica con el JWKS del proyecto (ES256, `aud`, `iss`,

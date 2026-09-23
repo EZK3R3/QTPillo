@@ -5,7 +5,7 @@ y registra decisiones en nombre de un validador humano. Dos transportes sobre lo
 `packages/dominio` (`casos_uso/integracion.py`): el servidor MCP (`services/mcp`, para agentes como Innti) y el espejo
 REST `/v1/integracion/*` de la API (`services/api`, para SSDD y Dei). Los dos emiten el mismo catálogo cerrado de
 errores y dejan una fila de auditoría por llamada. Decisiones de diseño: [decisiones.md](decisiones.md) §10
-(DA-41 a DA-43, DA-48 a DA-52). Contratos: `packages/contracts` ([README](../../packages/contracts/README.md)).
+(DA-42 a DA-44, DA-49 a DA-53). Contratos: `packages/contracts` ([README](../../packages/contracts/README.md)).
 
 QTPillo responde; no llama. No emite webhooks ni notificaciones: el sistema externo consulta cuando lo necesita
 ([arquitectura.md](arquitectura.md) §11).
@@ -196,12 +196,12 @@ Los dos escenarios que deciden envían la misma aprobación (mismo motivo y cód
 corrida completa registra como mucho una decisión real. `rate_limit` es el último del orden del contrato porque agota
 el cupo del cliente.
 
-El simulador es un cliente real (DA-42): SDK cliente oficial de MCP y `httpx`, api key y JWT solo por entorno y en
+El simulador es un cliente real (DA-43): SDK cliente oficial de MCP y `httpx`, api key y JWT solo por entorno y en
 memoria, sin acceso a la base y sin código de QTPillo salvo los contratos. Informa la fila de auditoría que el servidor
 debe haber escrito; comprobarla es mirar `auditoria_log` (la consola la muestra). El receptor local
 (`127.0.0.1`, `POST /recibir`, `GET /recibido`) guarda lo que el sistema externo recibió en cada paso.
 
-**Modo demo** (DA-52). La configuración `integracion_demo` (`integracion_demo.v1`: `version`, `activo`,
+**Modo demo** (DA-53). La configuración `integracion_demo` (`integracion_demo.v1`: `version`, `activo`,
 `cliente_demo?`, `expediente_demo?`, `ocultar` ⊆ {`rotar_clave`, `desactivar_cliente`, `rechazar`,
 `playground_libre`}) se publica con `publicar_configuracion` desde **Administración → Configuraciones**. Con
 `activo = true` la consola muestra los escenarios de un clic sobre `expediente_demo` y oculta las opciones de

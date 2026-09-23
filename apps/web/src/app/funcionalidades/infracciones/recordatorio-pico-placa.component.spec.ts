@@ -10,7 +10,7 @@ import { RecordatorioPicoPlacaService } from './recordatorio-pico-placa.service'
 import { RecordatorioToggleComponent } from './recordatorio-toggle.component';
 import type { RecordatorioDigito } from './recordatorio.logica';
 
-/** S8 / S9 (DA-40) — semáforo de la portada sin placa; sin recordatorio no se pide el catálogo; toggle opcional. */
+/** S8 / S9 (DA-41) — semáforo de la portada sin placa; sin recordatorio no se pide el catálogo; toggle opcional. */
 
 const MEDELLIN: CiudadPicoPlaca = { codigo_dane: '05001', nombre: 'Medellín', timezone: 'America/Bogota' };
 const TODOS_LOS_DIAS = [1, 2, 3, 4, 5, 6, 7];

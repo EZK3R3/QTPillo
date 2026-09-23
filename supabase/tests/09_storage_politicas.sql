@@ -22,7 +22,7 @@ select is((select file_size_limit from storage.buckets where id = 'evidencias-de
   2097152::bigint,
   'la derivada admite 2 MiB: la redaccion y el reencode pueden crecer sobre el JPEG de camara');
 select is((select file_size_limit from storage.buckets where id = 'dataset'),
-  5242880::bigint, 'el dataset admite 5 MiB: incluye imagenes a resolucion original');
+  67108864::bigint, 'el dataset admite 64 MiB: techo fisico igual al maximo configurable del limite por muestra (lote 78)');
 
 select ok(not (select public from storage.buckets where id = 'evidencias-originales'),
   'ningun bucket es publico');

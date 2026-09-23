@@ -1,4 +1,4 @@
-"""Una fila de `auditoria_log` por llamada atendida (DA-51), en dos capas.
+"""Una fila de `auditoria_log` por llamada atendida (DA-52), en dos capas.
 
 1. El caso de uso de `qtpillo_dominio` audita su invocación (éxito, scope, validación, error) a través de `AuditorMcp`,
    que fija `accion = 'mcp.<tool>'`, completa `duracion_ms` y `detalle.transporte`, normaliza el resultado al catálogo

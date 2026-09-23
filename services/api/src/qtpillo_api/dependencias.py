@@ -140,7 +140,7 @@ def validador_opcional(
         Header(
             alias=CABECERA_VALIDADOR,
             description=(
-                "Bearer <access_token de Supabase Auth> del validador humano de QTPillo que decide (DA-50); se verifica "
+                "Bearer <access_token de Supabase Auth> del validador humano de QTPillo que decide (DA-51); se verifica "
                 "con el JWKS del proyecto y nunca se persiste ni se registra."
             ),
         ),

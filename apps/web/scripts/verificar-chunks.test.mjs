@@ -79,7 +79,7 @@ test('verificar-chunks: los patrones cubren echarts, zrender, ngx-echarts y @cfw
   assert.ok(!PATRONES_PROHIBIDOS.some((p) => 'node_modules/@angular/core/fesm2022/core.mjs'.includes(p)));
 });
 
-test('DA-38: modulosAjenos encuentra las rutas de la otra superficie en cualquier archivo del build, inicial o lazy', async () => {
+test('DA-39: modulosAjenos encuentra las rutas de la otra superficie en cualquier archivo del build, inicial o lazy', async () => {
   const { MODULOS_AJENOS, modulosAjenos } = await import('./verificar-chunks.mjs');
   const build = {
     outputs: {
@@ -98,7 +98,7 @@ test('DA-38: modulosAjenos encuentra las rutas de la otra superficie en cualquie
   assert.ok(MODULOS_AJENOS.portal.every((m) => m.startsWith('src/app/')));
 });
 
-test('DA-38: la detección es por prefijo de directorio, no por lista de archivos', async () => {
+test('DA-39: la detección es por prefijo de directorio, no por lista de archivos', async () => {
   const { COMPARTIDOS, MODULOS_AJENOS, entradaAjena, modulosAjenos } = await import('./verificar-chunks.mjs');
   // Un archivo cualquiera del backoffice —ninguno nombrado en la lista— en el build del portal hace fallar el gate.
   const build = {
@@ -151,7 +151,7 @@ test('DA-38: la detección es por prefijo de directorio, no por lista de archivo
   assert.ok(!entradaAjena('src/app/compartido/pwa/captura-instalacion.ts', 'src/app/funcionalidades/captura/'));
 });
 
-test('DA-38: como orden, con un módulo de backoffice/integracion en el build del portal, termina en exit 1', async () => {
+test('DA-39: como orden, con un módulo de backoffice/integracion en el build del portal, termina en exit 1', async () => {
   // La prueba del gate de verdad: no la función, sino el proceso que `construir.mjs` y CI ejecutan. Un stats.json
   // sintético con un chunk lazy de `backoffice/integracion` tiene que hacer fallar la corrida con `--superficie portal`
   // y pasar con `--superficie backoffice`, para que un exit 1 por otra causa (stats ausente, sin chunks iniciales)
@@ -185,7 +185,7 @@ test('DA-38: como orden, con un módulo de backoffice/integracion en el build de
 
   const portal = correr('portal');
   assert.equal(portal.status, 1, `salida:\n${portal.stdout}${portal.stderr}`);
-  assert.match(portal.stderr, /chunk-int\.js incluye 1 entradas ajenas a la superficie portal \(DA-38\)/);
+  assert.match(portal.stderr, /chunk-int\.js incluye 1 entradas ajenas a la superficie portal \(DA-39\)/);
   assert.match(portal.stderr, /backoffice\/integracion\/playground\.component\.ts/);
   // El aviso.component compartido no se delata como ajeno.
   assert.doesNotMatch(portal.stderr, /aviso\.component\.ts/);

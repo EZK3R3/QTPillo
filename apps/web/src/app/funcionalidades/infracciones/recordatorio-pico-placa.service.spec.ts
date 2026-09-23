@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { ALMACEN_RECORDATORIO, RecordatorioPicoPlacaService, type AlmacenRecordatorio } from './recordatorio-pico-placa.service';
 import { CLAVE_RECORDATORIO, type RecordatorioDigito } from './recordatorio.logica';
 
-/** S8 (DA-40) — el almacenamiento guarda exactamente 4 claves bajo una sola clave; «Olvidar» la borra; fallo cerrado. */
+/** S8 (DA-41) — el almacenamiento guarda exactamente 4 claves bajo una sola clave; «Olvidar» la borra; fallo cerrado. */
 
 const VALIDO: RecordatorioDigito = { digito: 7, posicion: 'ultimo', tipo_vehiculo: 'carro', ciudad: '05001' };
 

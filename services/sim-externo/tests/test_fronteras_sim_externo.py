@@ -1,4 +1,4 @@
-"""Fronteras del simulador externo (DA-42), por AST y texto, sin importar los módulos.
+"""Fronteras del simulador externo (DA-43), por AST y texto, sin importar los módulos.
 
 Un sistema externo real solo tiene HTTP, el SDK cliente oficial de MCP y los contratos publicados: el código de
 `src/` no importa la base, el dominio, los adaptadores ni ningún servicio de QTPillo; no arma JSON-RPC a mano; no

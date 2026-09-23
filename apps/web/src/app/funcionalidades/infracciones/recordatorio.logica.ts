@@ -13,7 +13,7 @@ import {
 } from './picoplaca';
 
 /**
- * Recordatorio de pico y placa del dispositivo (DA-40). Lógica PURA: qué se guarda, cómo se valida lo leído y qué se
+ * Recordatorio de pico y placa del dispositivo (DA-41). Lógica PURA: qué se guarda, cómo se valida lo leído y qué se
  * le dice a la persona. Se guarda UN dígito, su posición, el tipo de vehículo y la ciudad; NUNCA la placa (dos dígitos
  * o la placa cifrada en el mismo origen permitirían reconstruirla). Es opcional y se borra con «Olvidar».
  */

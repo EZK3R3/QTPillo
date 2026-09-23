@@ -11,7 +11,7 @@ export const MODO_DESARROLLO_PWA = new InjectionToken<boolean>('MODO_DESARROLLO_
 });
 
 /**
- * Actualización del service worker con confirmación (DA-45). Nunca recarga sola: una recarga
+ * Actualización del service worker con confirmación (DA-46). Nunca recarga sola: una recarga
  * automática perdería la captura en curso o una escritura de la cola offline. Con `VERSION_READY`
  * enciende `nuevaVersion`; la persona decide «Actualizar ahora» (`activateUpdate()` + recarga) o
  * «Después» (oculto hasta la siguiente versión). Comprueba cada 6 h y al volver a primer plano si

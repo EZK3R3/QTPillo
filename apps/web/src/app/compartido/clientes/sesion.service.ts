@@ -11,7 +11,7 @@ export type RolUsuario = Database['public']['Enums']['rol_usuario'];
 
 export const ROLES_BACKOFFICE: readonly RolUsuario[] = ['validador', 'administrador'];
 
-/** Estado del traspaso de sesión desde el portal (DA-39): `aplicando` mientras `/entrar` abre el backoffice. */
+/** Estado del traspaso de sesión desde el portal (DA-40): `aplicando` mientras `/entrar` abre el backoffice. */
 export type EstadoTraspaso = 'ninguno' | 'aplicando' | 'ok' | 'rechazado';
 
 /** Tipos de código de un solo uso que verifica la web (DA-18): entrar con correo o confirmar un correo vinculado. */
@@ -24,7 +24,7 @@ export type TipoCodigoCorreo = 'email' | 'email_change';
  * - `vincularCorreo` convierte la sesión anónima en permanente conservando el `uid`; el correo se confirma
  *   con el enlace (`detectSessionInUrl`) o con el código de 6 dígitos (`verificarCodigo`).
  * - Los `captchaToken` llegan de `PUERTO_CAPTCHA` (DA-19); sin token la llamada a Auth sale sin el campo.
- * - Traspaso desde el portal (DA-39): antes de leer la sesión persistida aplica el fragmento que
+ * - Traspaso desde el portal (DA-40): antes de leer la sesión persistida aplica el fragmento que
  *   `TraspasoSesionService` capturó en el arranque; `traspaso` expone el desenlace a `/entrar`.
  */
 @Injectable({ providedIn: 'root' })
@@ -126,7 +126,7 @@ export class SesionService {
   }
 
   /**
-   * Acceso ciudadano desde la portada (DA-46): entra con el correo o, si no hay cuenta, la crea
+   * Acceso ciudadano desde la portada (DA-47): entra con el correo o, si no hay cuenta, la crea
    * (`shouldCreateUser: true`); sin contraseña, con enlace y código de 6 dígitos. Solo sin sesión: con una sesión
    * anónima activa la portada ofrece vincular el correo (conserva el `uid` y sus reportes) y esta llamada se rechaza
    * sin tocar Auth. `captchaToken` (acción `otp`, DA-19) solo viaja si llega. Propaga el error de Auth sin

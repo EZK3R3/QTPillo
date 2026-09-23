@@ -63,7 +63,7 @@ def main() -> int:
             errors.append(f"{path.relative_to(ROOT)}: MCP server imports another service")
         if "service_role" in contenido:
             errors.append(f"{path.relative_to(ROOT)}: MCP server mentions service_role")
-    # The external simulator is a real external client (DA-42): HTTP, the official MCP client SDK and the contracts only.
+    # The external simulator is a real external client (DA-43): HTTP, the official MCP client SDK and the contracts only.
     externo_prohibidos = re.compile(
         r"^\s*(?:from|import)\s+(?:qtpillo_api|qtpillo_mcp|qtpillo_dominio|qtpillo_adaptadores|qtpillo_worker|"
         r"qtpillo_simulador|psycopg|fastmcp)\b",

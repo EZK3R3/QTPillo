@@ -1980,6 +1980,56 @@ export type Database = {
           },
         ]
       }
+      dataset_retiros_version: {
+        Row: {
+          borrados: number
+          clave: string
+          contenidos_compartidos: number
+          contenidos_huerfanos: number
+          detalle: Json
+          id: string
+          muestras_desvinculadas: number
+          pendientes: number
+          retirado_en: string
+          retirado_por: string | null
+          version_id: string
+        }
+        Insert: {
+          borrados?: number
+          clave: string
+          contenidos_compartidos?: number
+          contenidos_huerfanos?: number
+          detalle?: Json
+          id?: string
+          muestras_desvinculadas?: number
+          pendientes?: number
+          retirado_en?: string
+          retirado_por?: string | null
+          version_id: string
+        }
+        Update: {
+          borrados?: number
+          clave?: string
+          contenidos_compartidos?: number
+          contenidos_huerfanos?: number
+          detalle?: Json
+          id?: string
+          muestras_desvinculadas?: number
+          pendientes?: number
+          retirado_en?: string
+          retirado_por?: string | null
+          version_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "dataset_retiros_version_version_id_fkey"
+            columns: ["version_id"]
+            isOneToOne: false
+            referencedRelation: "dataset_versiones"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       dataset_transferencias: {
         Row: {
           autorizacion_snapshot: Json | null
@@ -4007,7 +4057,18 @@ export type Database = {
       custodia_payload_valido: { Args: { p: Json }; Returns: boolean }
       dataset_activar_version: { Args: { p_version_id: string }; Returns: Json }
       dataset_calcular_hash: { Args: { p_version_id: string }; Returns: string }
+      dataset_crear_version: {
+        Args: {
+          p_cantidad_objetivo: number
+          p_clave: string
+          p_distribucion_declarada?: Json
+          p_retention_period_dias?: number
+          p_semilla?: number
+        }
+        Returns: string
+      }
       dataset_estado_corpus: { Args: { p_version_id: string }; Returns: Json }
+      dataset_retirar_version: { Args: { p_version_id: string }; Returns: Json }
       dataset_validar_version: { Args: { p_version_id: string }; Returns: Json }
       ejecutar_retencion: { Args: { p_simular?: boolean }; Returns: Json }
       emitir_custodia: {

@@ -8,7 +8,7 @@ personales). `consultar_expediente`, `listar_reportes`, `estadisticas` y `decidi
 `CATALOGO`; `verificar_integridad_integracion` audita con el código de `CATALOGO` y propaga el de la verificación
 pública, que la ruta REST y la tool traducen con `al_catalogo` (idempotente sobre códigos del catálogo).
 
-Decidir exige dos identidades (DA-41): la api key con `expedientes:decidir` y el JWT verificado de un validador humano
+Decidir exige dos identidades (DA-42): la api key con `expedientes:decidir` y el JWT verificado de un validador humano
 (`Usuario`); `validador_ref` es una etiqueta del integrador que solo viaja en la auditoría.
 """
 

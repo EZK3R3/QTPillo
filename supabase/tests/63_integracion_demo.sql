@@ -1,8 +1,8 @@
 -- =============================================================================
--- QTPillo · test 57 · modo demo de la consola de integracion
--- Cubre DA-52 (sdd/reto1-consola-integracion/design) · valida lote 79
+-- QTPillo · test 63 · modo demo de la consola de integracion
+-- Cubre DA-53 (sdd/reto1-consola-integracion/design) · valida lote 83
 -- Garantia: el dominio de configuraciones admite integracion_demo sin perder ninguna de
--- las ocho claves anteriores; config_integracion_demo_esquema es copia exacta de
+-- las nueve claves anteriores; config_integracion_demo_esquema es copia exacta de
 -- packages/contracts/schemas/integracion_demo.v1.json y en Supabase rechaza el ejemplo
 -- invalido, claves ajenas, opciones fuera del catalogo o repetidas, la falta de ocultar y
 -- un expediente sin la forma QTP-AAAA-NNNNNN; la clave nace con su version 1 vigente
@@ -73,17 +73,17 @@ select ok(
 select is(
   (select count(*)::int
      from unnest(array['umbrales_score', 'pesos_senales', 'umbrales_senales', 'limites_captura', 'pipeline',
-                       'limites_ingesta', 'mapa_calor', 'metas_reto']) as k
+                       'limites_ingesta', 'mapa_calor', 'metas_reto', 'dataset_limites']) as k
      join pg_constraint c on c.conrelid = 'public.configuraciones'::regclass
                          and c.conname = 'configuraciones_clave_dominio'
     where pg_get_constraintdef(c.oid) ~ ('''' || k || '''')),
-  8, 'y conserva las ocho claves anteriores');
+  9, 'y conserva las nueve claves anteriores');
 select ok(
   (select pg_get_constraintdef(c.oid) ~ 'clave <> ''integracion_demo'''
      from pg_constraint c
     where c.conrelid = 'public.configuraciones'::regclass and c.conname = 'config_integracion_demo_esquema'),
   'config_integracion_demo_esquema solo juzga las filas de integracion_demo');
-select is((select replace((regexp_match(pg_get_expr(conbin, conrelid), $re$json_matches_schema\('((?:[^']|'')*)'::json$re$))[1], $q$''$q$, $q$'$q$)::jsonb from pg_constraint where conrelid='public.configuraciones'::regclass and conname='config_integracion_demo_esquema'), ('{"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://qtpillo.quipux.com/schemas/integracion_demo.v1.json","title":"integracion_demo.v1","description":"Modo demo de la consola de integración del backoffice (DA-52): valor de la configuración integracion_demo, publicado por publicar_configuracion. Con activo = true la consola muestra los escenarios de un clic sobre expediente_demo con el cliente cliente_demo y oculta las opciones de ocultar; con activo = false los escenarios de un clic no se muestran. Sin claves ni JWT: la api key se introduce en la consola y vive solo en memoria de la pestaña.","type":"object","additionalProperties":false,"required":["version","activo","ocultar"],"properties":{"version":{"type":"integer","const":1},"activo":{"type":"boolean"},"cliente_demo":{"type":"string","minLength":1,"maxLength":80,"description":"Nombre del cliente de integración de la demo (clientes_integracion.nombre); nunca su clave."},"expediente_demo":{"type":"string","minLength":15,"maxLength":15,"pattern":"^QTP-[0-9]{4}-[0-9]{6}$","description":"Expediente designado para la demo: el único sobre el que los escenarios de un clic deciden."},"ocultar":{"type":"array","maxItems":4,"uniqueItems":true,"items":{"type":"string","enum":["rotar_clave","desactivar_cliente","rechazar","playground_libre"]}}}}'::json)::jsonb, 'config_integracion_demo_esquema: exact canonical schema');
+select is((select replace((regexp_match(pg_get_expr(conbin, conrelid), $re$json_matches_schema\('((?:[^']|'')*)'::json$re$))[1], $q$''$q$, $q$'$q$)::jsonb from pg_constraint where conrelid='public.configuraciones'::regclass and conname='config_integracion_demo_esquema'), ('{"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://qtpillo.quipux.com/schemas/integracion_demo.v1.json","title":"integracion_demo.v1","description":"Modo demo de la consola de integración del backoffice (DA-53): valor de la configuración integracion_demo, publicado por publicar_configuracion. Con activo = true la consola muestra los escenarios de un clic sobre expediente_demo con el cliente cliente_demo y oculta las opciones de ocultar; con activo = false los escenarios de un clic no se muestran. Sin claves ni JWT: la api key se introduce en la consola y vive solo en memoria de la pestaña.","type":"object","additionalProperties":false,"required":["version","activo","ocultar"],"properties":{"version":{"type":"integer","const":1},"activo":{"type":"boolean"},"cliente_demo":{"type":"string","minLength":1,"maxLength":80,"description":"Nombre del cliente de integración de la demo (clientes_integracion.nombre); nunca su clave."},"expediente_demo":{"type":"string","minLength":15,"maxLength":15,"pattern":"^QTP-[0-9]{4}-[0-9]{6}$","description":"Expediente designado para la demo: el único sobre el que los escenarios de un clic deciden."},"ocultar":{"type":"array","maxItems":4,"uniqueItems":true,"items":{"type":"string","enum":["rotar_clave","desactivar_cliente","rechazar","playground_libre"]}}}}'::json)::jsonb, 'config_integracion_demo_esquema: exact canonical schema');
 select case when pg_temp.arnes()
   then skip('pg_jsonschema no existe en el arnes: la fila inicial la valida Python', 1)
   else ok(extensions.json_matches_schema(

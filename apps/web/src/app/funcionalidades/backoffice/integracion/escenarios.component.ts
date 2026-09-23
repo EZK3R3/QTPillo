@@ -33,7 +33,7 @@ const CONTRATOS: readonly NombreEsquema[] = [
  * simulador `services/sim-externo`. Cada paso muestra lo esperado frente a lo obtenido, el código del catálogo,
  * la acción de auditoría que debe haber quedado y el evento de custodia cuando lo hay.
  *
- * Modo demo (DA-52): sin `integracion_demo` vigente con `activo = true` no se ofrecen; las opciones listadas en
+ * Modo demo (DA-53): sin `integracion_demo` vigente con `activo = true` no se ofrecen; las opciones listadas en
  * `ocultar` desaparecen. Los pasos que escriben solo corren sobre `expediente_demo` y cada uno pide confirmación.
  */
 @Component({

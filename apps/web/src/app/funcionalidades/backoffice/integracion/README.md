@@ -59,7 +59,7 @@ ruta de `/v1/integracion/*`, y normaliza los desenlaces a un código del catálo
 6. **El contrato manda.** Las herramientas, sus argumentos y los escenarios vienen de `packages/contracts`; aquí no
    se inventa ningún campo. Los escenarios son los mismos archivos que ejecuta `services/sim-externo`.
 
-## Modo demo (DA-52)
+## Modo demo (DA-53)
 
 `configuraciones.integracion_demo` (`integracion_demo.v1`, lote 79) decide qué se ofrece:
 

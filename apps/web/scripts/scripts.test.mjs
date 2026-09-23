@@ -209,7 +209,7 @@ test('precedencia única del entorno: el proceso manda sobre .env, incluso vací
   assert.ok(!/function leerEnv/.test(servir), 'servir-dist no tiene un lector de .env propio');
 });
 
-test('superficie (DA-38): portal exige el origen del backoffice, backoffice el del portal; todo los admite opcionales', () => {
+test('superficie (DA-39): portal exige el origen del backoffice, backoffice el del portal; todo los admite opcionales', () => {
   assert.deepEqual(SUPERFICIES, ['portal', 'backoffice', 'todo']);
   const todo = validarSuperficie({ superficie: '', backofficeUrl: '', portalUrl: '' });
   assert.deepEqual(todo, { superficie: 'todo', backofficeUrl: '', portalUrl: '', errores: [] });
@@ -223,7 +223,7 @@ test('superficie (DA-38): portal exige el origen del backoffice, backoffice el d
   assert.equal(backoffice.portalUrl, 'https://portal.qtpillo.test');
 });
 
-test('superficie (DA-38): ambas URL iguales, http:// remoto, rutas y loopback en producción terminan con error', () => {
+test('superficie (DA-39): ambas URL iguales, http:// remoto, rutas y loopback en producción terminan con error', () => {
   assert.match(
     validarSuperficie({ superficie: 'portal', backofficeUrl: 'https://qtpillo.test', portalUrl: 'https://qtpillo.test/' }).errores.join(),
     /son el mismo origen \(https:\/\/qtpillo\.test\)/,
@@ -250,7 +250,7 @@ test('superficie: el generador lee PUBLIC_SUPERFICIE, PUBLIC_BACKOFFICE_URL y PU
   assert.match(tipo, /readonly portalUrl: string;/);
 });
 
-test('construir (DA-38): portal y backoffice añaden su configuración de angular.json; todo no toca los argumentos', () => {
+test('construir (DA-39): portal y backoffice añaden su configuración de angular.json; todo no toca los argumentos', () => {
   assert.deepEqual(argumentosConSuperficie(['--stats-json'], 'todo'), ['--stats-json']);
   assert.deepEqual(argumentosConSuperficie([], ''), []);
   assert.deepEqual(argumentosConSuperficie(['--stats-json'], 'portal'), ['--configuration=production,portal', '--stats-json']);

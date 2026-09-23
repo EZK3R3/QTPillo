@@ -58,7 +58,7 @@ export type CodigoNormalizado = { readonly valido: true; readonly codigo: string
 export const MENSAJE_ACCESO_CIUDADANO =
   'Si ese correo guarda tus reportes, te enviamos un enlace y un código para entrar. Puede tardar unos minutos.';
 /**
- * Mensaje único al entrar o crear cuenta desde la portada (DA-46, E7.3): el mismo texto para una cuenta nueva, una
+ * Mensaje único al entrar o crear cuenta desde la portada (DA-47, E7.3): el mismo texto para una cuenta nueva, una
  * existente o el límite de envío de correos, así que no revela si el correo ya tenía cuenta.
  */
 export const MENSAJE_ACCESO_PORTADA =

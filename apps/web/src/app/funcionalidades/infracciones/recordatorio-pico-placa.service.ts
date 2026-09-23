@@ -18,7 +18,7 @@ export const ALMACEN_RECORDATORIO = new InjectionToken<AlmacenRecordatorio | nul
 });
 
 /**
- * Recordatorio de pico y placa en este teléfono (DA-40): `localStorage['qtpillo.picoplaca.recordatorio']` con
+ * Recordatorio de pico y placa en este teléfono (DA-41): `localStorage['qtpillo.picoplaca.recordatorio']` con
  * `{ digito, posicion, tipo_vehiculo, ciudad }` y nada más. Opcional (la persona lo activa) y borrable (`olvidar`).
  * Lo leído que no pase `esRecordatorioValido` se descarta y se borra (fallo cerrado). Sin almacenamiento disponible
  * el recordatorio vive solo en memoria mientras dure la pestaña.

@@ -24,7 +24,7 @@ import { BACKOFFICE_URL, PORTAL_URL, SUPERFICIE } from './fixtures/superficie';
  *   de instalabilidad, `link[rel=manifest]`, íconos, capturas y atajos 200 `image/png`, `ngsw.json` 200 y, en móvil,
  *   el service worker activo tras una visita y controlando la recarga.
  *
- * Por superficie (DA-38, `PUBLIC_SUPERFICIE` del build): en `backoffice` las rutas públicas son `/entrar` y `/verificar`,
+ * Por superficie (DA-39, `PUBLIC_SUPERFICIE` del build): en `backoffice` las rutas públicas son `/entrar` y `/verificar`,
  * `/` y las rutas ciudadanas terminan en `/entrar`, la cabecera es la del personal y `Permissions-Policy` niega la cámara;
  * en `portal`, `/backoffice/**` y `/entrar` salen al origen de PUBLIC_BACKOFFICE_URL (interceptado con `page.route`, sin
  * red) con `volver` y sin `#access_token` porque no hay sesión. Los grupos ciudadanos no corren en `backoffice` y los
@@ -430,7 +430,7 @@ test.describe('PWA instalable: manifest, íconos, capturas y service worker serv
   });
 });
 
-test.describe('superficie backoffice (DA-38, S4, S5)', () => {
+test.describe('superficie backoffice (DA-39, S4, S5)', () => {
   test.skip(() => SUPERFICIE !== 'backoffice', 'Solo en el build PUBLIC_SUPERFICIE=backoffice');
 
   test('/ termina en /entrar con la cabecera del personal y Permissions-Policy niega cámara y ubicación', async ({ page }) => {
@@ -462,7 +462,7 @@ test.describe('superficie backoffice (DA-38, S4, S5)', () => {
   });
 });
 
-test.describe('superficie portal (DA-38, S1, S5)', () => {
+test.describe('superficie portal (DA-39, S1, S5)', () => {
   test.skip(() => SUPERFICIE !== 'portal' || !BACKOFFICE_URL, 'Solo en el build PUBLIC_SUPERFICIE=portal con PUBLIC_BACKOFFICE_URL');
 
   /** Intercepta el origen del backoffice (sin red) y devuelve las URL a las que llegó la navegación. */

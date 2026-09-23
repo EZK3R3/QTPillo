@@ -19,7 +19,7 @@ const ICONO: Readonly<Record<TonoRecordatorio, string>> = {
 const REEVALUAR_MS = 60_000;
 
 /**
- * Recordatorio de pico y placa en la portada (S9, DA-40): semáforo de hoy para el dígito guardado en este teléfono.
+ * Recordatorio de pico y placa en la portada (S9, DA-41): semáforo de hoy para el dígito guardado en este teléfono.
  * Sin recordatorio no se pinta nada y NO se pide el catálogo. Con recordatorio carga `CatalogoService.cargarPicoPlaca()`
  * (lectura pública, cacheada por el service worker) y evalúa con `evaluarDigito` en la hora de la ciudad. Nunca hay
  * placa: solo el dígito. `data-testid`: `recordatorio-pico-placa` (`data-tono`, `data-motivo`).

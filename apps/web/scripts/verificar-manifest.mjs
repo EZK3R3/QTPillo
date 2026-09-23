@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * R1/R4 de la PWA instalable (DA-44): `src/manifest.webmanifest` cumple la instalabilidad de Chromium y la
+ * R1/R4 de la PWA instalable (DA-45): `src/manifest.webmanifest` cumple la instalabilidad de Chromium y la
  * ficha enriquecida de instalación. Termina con exit 1, nombrando cada causa, si:
  *   - `id`, `start_url` o `scope` no son `/`, `display` no es `standalone`, `display_override` no es
  *     `["standalone","minimal-ui"]`, `lang` no es `es-CO` o faltan `name`/`short_name`;

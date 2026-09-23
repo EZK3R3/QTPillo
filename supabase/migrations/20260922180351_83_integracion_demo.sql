@@ -1,6 +1,6 @@
 -- =============================================================================
--- QTPillo · lote 79 · modo demo de la consola de integración
--- Fuente: docs/arquitectura/decisiones.md (DA-17, DA-52) ·
+-- QTPillo · lote 83 · modo demo de la consola de integración
+-- Fuente: docs/arquitectura/decisiones.md (DA-17, DA-53) ·
 --         docs/arquitectura/modelo-datos.md §6.2 ·
 --         packages/contracts/schemas/integracion_demo.v1.json
 -- Depende de: 04 (public.configuraciones, configuraciones_clave_dominio,
@@ -8,13 +8,14 @@
 --             35 (configuraciones_select_backoffice, configuraciones_select_worker),
 --             37 (las tres claves del backoffice en el dominio),
 --             41 (publicar_configuracion), 44 (CHECK de esquema por clave),
---             49 (configuraciones solo se escriben por RPC)
+--             49 (configuraciones solo se escriben por RPC),
+--             78 (dataset_limites en el dominio)
 -- Idempotente: sí (drop constraint if exists + add constraint; insert … where not exists;
 --              comment y la comprobación final no dependen de la pasada)
 -- =============================================================================
 -- Qué garantiza:
 --   1. El dominio de claves admite integracion_demo además de las cinco del motor y de la
---      captura y de las tres del backoffice.
+--      captura, de las tres del backoffice y de dataset_limites.
 --   2. El valor de esa clave es integracion_demo.v1: config_integracion_demo_esquema es
 --      copia literal de packages/contracts/schemas/integracion_demo.v1.json, de modo que
 --      un modo demo con una opción fuera del catálogo, una clave ajena (nunca una api key)
@@ -47,7 +48,7 @@
 alter table public.configuraciones drop constraint if exists configuraciones_clave_dominio;
 alter table public.configuraciones add constraint configuraciones_clave_dominio check (
   clave in ('umbrales_score', 'pesos_senales', 'umbrales_senales', 'limites_captura', 'pipeline',
-            'limites_ingesta', 'mapa_calor', 'metas_reto', 'integracion_demo'));
+            'limites_ingesta', 'mapa_calor', 'metas_reto', 'dataset_limites', 'integracion_demo'));
 
 -- -----------------------------------------------------------------------------
 -- 2. Contrato del valor: integracion_demo.v1 (copia literal del esquema)
@@ -55,7 +56,7 @@ alter table public.configuraciones add constraint configuraciones_clave_dominio 
 -- packages/contracts/integracion_demo_contracts.py --check vigila que estas dos líneas
 -- sigan siendo copia exacta del esquema; cambiarlo exige una migración correctiva.
 alter table public.configuraciones drop constraint if exists config_integracion_demo_esquema;
-alter table public.configuraciones add constraint config_integracion_demo_esquema check (clave <> 'integracion_demo' or extensions.json_matches_schema('{"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://qtpillo.quipux.com/schemas/integracion_demo.v1.json","title":"integracion_demo.v1","description":"Modo demo de la consola de integración del backoffice (DA-52): valor de la configuración integracion_demo, publicado por publicar_configuracion. Con activo = true la consola muestra los escenarios de un clic sobre expediente_demo con el cliente cliente_demo y oculta las opciones de ocultar; con activo = false los escenarios de un clic no se muestran. Sin claves ni JWT: la api key se introduce en la consola y vive solo en memoria de la pestaña.","type":"object","additionalProperties":false,"required":["version","activo","ocultar"],"properties":{"version":{"type":"integer","const":1},"activo":{"type":"boolean"},"cliente_demo":{"type":"string","minLength":1,"maxLength":80,"description":"Nombre del cliente de integración de la demo (clientes_integracion.nombre); nunca su clave."},"expediente_demo":{"type":"string","minLength":15,"maxLength":15,"pattern":"^QTP-[0-9]{4}-[0-9]{6}$","description":"Expediente designado para la demo: el único sobre el que los escenarios de un clic deciden."},"ocultar":{"type":"array","maxItems":4,"uniqueItems":true,"items":{"type":"string","enum":["rotar_clave","desactivar_cliente","rechazar","playground_libre"]}}}}'::json, valor::json));
+alter table public.configuraciones add constraint config_integracion_demo_esquema check (clave <> 'integracion_demo' or extensions.json_matches_schema('{"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://qtpillo.quipux.com/schemas/integracion_demo.v1.json","title":"integracion_demo.v1","description":"Modo demo de la consola de integración del backoffice (DA-53): valor de la configuración integracion_demo, publicado por publicar_configuracion. Con activo = true la consola muestra los escenarios de un clic sobre expediente_demo con el cliente cliente_demo y oculta las opciones de ocultar; con activo = false los escenarios de un clic no se muestran. Sin claves ni JWT: la api key se introduce en la consola y vive solo en memoria de la pestaña.","type":"object","additionalProperties":false,"required":["version","activo","ocultar"],"properties":{"version":{"type":"integer","const":1},"activo":{"type":"boolean"},"cliente_demo":{"type":"string","minLength":1,"maxLength":80,"description":"Nombre del cliente de integración de la demo (clientes_integracion.nombre); nunca su clave."},"expediente_demo":{"type":"string","minLength":15,"maxLength":15,"pattern":"^QTP-[0-9]{4}-[0-9]{6}$","description":"Expediente designado para la demo: el único sobre el que los escenarios de un clic deciden."},"ocultar":{"type":"array","maxItems":4,"uniqueItems":true,"items":{"type":"string","enum":["rotar_clave","desactivar_cliente","rechazar","playground_libre"]}}}}'::json, valor::json));
 
 -- -----------------------------------------------------------------------------
 -- 3. Valor inicial: modo demo apagado
@@ -76,7 +77,7 @@ select 'integracion_demo', 1, '{"version":1,"activo":false,"ocultar":[]}'::jsonb
 comment on function public.publicar_configuracion(text, jsonb, text) is
   'QTPillo: publica la versión siguiente de una configuración y cierra la vigente. Claves: '
   'umbrales_score, pesos_senales, umbrales_senales, limites_captura, pipeline, limites_ingesta, '
-  'mapa_calor, metas_reto, integracion_demo. Solo administración; auditado.';
+  'mapa_calor, metas_reto, dataset_limites, integracion_demo. Solo administración; auditado.';
 
 -- -----------------------------------------------------------------------------
 -- 5. Comprobación final
@@ -90,7 +91,7 @@ begin
     into v_faltan
     from unnest(array['umbrales_score', 'pesos_senales', 'umbrales_senales', 'limites_captura',
                       'pipeline', 'limites_ingesta', 'mapa_calor', 'metas_reto',
-                      'integracion_demo']) as k
+                      'dataset_limites', 'integracion_demo']) as k
    where not exists (
      select 1 from pg_catalog.pg_constraint c
       where c.conrelid = 'public.configuraciones'::regclass

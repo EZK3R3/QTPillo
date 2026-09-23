@@ -1,4 +1,4 @@
-"""E7 (DA-51) — exactamente una fila de auditoría por llamada, en todo desenlace, sin motivo, JWT, api key ni placa."""
+"""E7 (DA-52) — exactamente una fila de auditoría por llamada, en todo desenlace, sin motivo, JWT, api key ni placa."""
 
 from __future__ import annotations
 

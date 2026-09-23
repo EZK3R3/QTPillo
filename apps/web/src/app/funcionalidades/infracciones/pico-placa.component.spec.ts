@@ -9,7 +9,7 @@ import type { CiudadPicoPlaca, ReglaPicoPlaca } from './picoplaca';
 import { ALMACEN_RECORDATORIO, type AlmacenRecordatorio } from './recordatorio-pico-placa.service';
 import { CLAVE_RECORDATORIO } from './recordatorio.logica';
 
-/** S8 (DA-40) — la consulta sigue sin persistir la placa; el recordatorio opcional guarda solo el dígito. */
+/** S8 (DA-41) — la consulta sigue sin persistir la placa; el recordatorio opcional guarda solo el dígito. */
 
 const MEDELLIN: CiudadPicoPlaca = { codigo_dane: '05001', nombre: 'Medellín', timezone: 'America/Bogota' };
 const REGLAS: ReglaPicoPlaca[] = [1, 2, 3, 4, 5].map((dia) => ({

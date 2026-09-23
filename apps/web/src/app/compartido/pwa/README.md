@@ -1,7 +1,7 @@
 # PWA instalable (`compartido/pwa`)
 
 Aviso de instalación propio y aviso de versión nueva del service worker. Normativa:
-[`docs/arquitectura/web.md`](../../../../../../docs/arquitectura/web.md) §12; decisiones DA-44 y DA-45 en
+[`docs/arquitectura/web.md`](../../../../../../docs/arquitectura/web.md) §12; decisiones DA-45 y DA-46 en
 [`docs/arquitectura/decisiones.md`](../../../../../../docs/arquitectura/decisiones.md). Único lugar de la app que
 escucha `beforeinstallprompt` (incluida la captura temprana que `src/main.ts` invoca).
 

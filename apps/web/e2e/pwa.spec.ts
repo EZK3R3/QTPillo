@@ -21,7 +21,7 @@ const HOSTS_PERMITIDOS = /(^|\.)supabase\.co$|^fonts\.(googleapis|gstatic)\.com$
 const IMPACTOS_SERIOS = new Set(['serious', 'critical']);
 
 test.use({ serviceWorkers: 'block', colorScheme: 'light' });
-// DA-38: el backoffice no ofrece instalar la PWA ciudadana (sin aviso de instalación).
+// DA-39: el backoffice no ofrece instalar la PWA ciudadana (sin aviso de instalación).
 test.skip(SUPERFICIE === 'backoffice', 'La superficie backoffice no ofrece instalar la PWA ciudadana');
 
 /** Hosts externos a loopback que la página pidió; al final no puede haber ninguno fuera de los ya permitidos (S9). */
@@ -137,7 +137,7 @@ test.describe('Chromium: aviso diferido con beforeinstallprompt (S2)', () => {
     expect(await prompts(page)).toBe(1);
   });
 
-  test('el evento que llega durante el arranque lo captura main.ts y el traspaso lo entrega al servicio (DA-44)', async ({ page }) => {
+  test('el evento que llega durante el arranque lo captura main.ts y el traspaso lo entrega al servicio (DA-45)', async ({ page }) => {
     // El caso que `capturar-instalacion.ts` existe para cubrir: Chromium emite `beforeinstallprompt` mientras la
     // app arranca, antes de que Angular exista. Un `dispatchEvent` literal en `document-start` no serviría —el
     // bundle todavía no se ha ejecutado y no hay escucha de nadie, ni con la corrección ni sin ella—, así que el

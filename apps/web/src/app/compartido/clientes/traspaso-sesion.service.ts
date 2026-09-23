@@ -43,7 +43,7 @@ export const RELOJ_TRASPASO = new InjectionToken<() => number>('RELOJ_TRASPASO',
 });
 
 /**
- * Traspaso de sesión del portal al backoffice en otro dominio (DA-39), sin cookies compartidas.
+ * Traspaso de sesión del portal al backoffice en otro dominio (DA-40), sin cookies compartidas.
  *
  * Portal — `preparar()` (contrato 2↔3, lo llama `NavegacionBackofficeService.irAlBackoffice`): solo con una sesión de
  * validador o administrador (rol de `perfiles.rol`) construye el fragmento efímero y cierra la copia local de la

@@ -20,7 +20,7 @@ export type { BeforeInstallPromptEvent };
 export type ResultadoInstalacion = 'aceptada' | 'rechazada' | 'sin_evento';
 
 /**
- * Aviso de instalación propio, diferido y silencioso (DA-44). `iniciar()` corre en un
+ * Aviso de instalación propio, diferido y silencioso (DA-45). `iniciar()` corre en un
  * `provideAppInitializer`: guarda `beforeinstallprompt` con `preventDefault()` (el navegador no
  * muestra su mini-infobar), recoge el que `src/main.ts` hubiera capturado antes del bootstrap
  * (`captura-instalacion.ts`), escucha `appinstalled` y marca la primera interacción (segunda

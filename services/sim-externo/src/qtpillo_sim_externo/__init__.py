@@ -1,4 +1,4 @@
-"""Simulador de SSDD/Dei: cliente externo real del servidor MCP y del espejo REST de QTPillo (DA-42).
+"""Simulador de SSDD/Dei: cliente externo real del servidor MCP y del espejo REST de QTPillo (DA-43).
 
 Ejecuta los escenarios de `packages/contracts/examples/escenarios/` con una api key de integración, igual que lo haría
 un sistema externo: MCP por HTTP streamable con el SDK cliente oficial y REST con `httpx`. No toca la base ni importa

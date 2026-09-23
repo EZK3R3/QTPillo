@@ -11,7 +11,7 @@ import { MENSAJE_ACCESO_PORTADA } from './cuenta.logica';
 import { PanelAccesoComponent } from './panel-acceso.component';
 
 /**
- * S1–S4 (DA-46) — el panel de la portada deriva su estado de la sesión existente, no llama a Auth hasta enviar,
+ * S1–S4 (DA-47) — el panel de la portada deriva su estado de la sesión existente, no llama a Auth hasta enviar,
  * responde con el mensaje neutro único, lee el resumen solo con sesión y muestra «Ir al backoffice» al personal.
  */
 

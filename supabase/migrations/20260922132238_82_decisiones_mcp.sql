@@ -1,6 +1,6 @@
 -- =============================================================================
--- QTPillo · lote 78 · decisiones por canal: API y MCP
--- Fuente: docs/arquitectura/decisiones.md (DA-22, DA-36, DA-41, DA-49) ·
+-- QTPillo · lote 82 · decisiones por canal: API y MCP
+-- Fuente: docs/arquitectura/decisiones.md (DA-22, DA-36, DA-42, DA-50) ·
 --         docs/arquitectura/modelo-datos.md §5.7, §7.2, §14.5, §17
 -- Depende de: 02 (via_decision), 03 (qtpillo_api, app_es_validador, app_es_anonimo),
 --             06 (reportes), 08 (clasificaciones), 10 (custodia_eventos, auditoria_log),

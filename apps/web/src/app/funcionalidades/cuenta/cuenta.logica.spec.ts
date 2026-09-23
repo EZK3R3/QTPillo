@@ -113,7 +113,7 @@ describe('resultadoAcceso (E7.3)', () => {
     expect(resultadoAcceso(correoExistente)).toEqual(esperado);
   });
 
-  it('en la portada (DA-46) cuenta nueva, existente, credenciales o límite dan el mismo texto, que no revela la cuenta', () => {
+  it('en la portada (DA-47) cuenta nueva, existente, credenciales o límite dan el mismo texto, que no revela la cuenta', () => {
     const limite = { message: 'Email rate limit exceeded', status: 429, code: 'over_email_send_rate_limit' };
     const esperado = { tipo: 'enviado', mensaje: MENSAJE_ACCESO_PORTADA };
     for (const error of [null, credenciales, sinCuenta, correoExistente, limite]) expect(resultadoAcceso(error, MENSAJE_ACCESO_PORTADA)).toEqual(esperado);

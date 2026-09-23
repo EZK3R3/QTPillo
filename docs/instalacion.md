@@ -313,7 +313,7 @@ Tras desplegar: `curl -sI https://<host>/ | grep -Ei "content-security|strict-tr
 
 ### 6.7 Portal y backoffice en dominios distintos
 
-La misma app se despliega en uno o dos orígenes ([web.md](arquitectura/web.md) §1, [decisiones.md](arquitectura/decisiones.md) DA-38 y DA-39). Sin cookies compartidas: la sesión del personal pasa del portal al backoffice en el fragmento de la navegación y el backoffice la rota dos veces al llegar.
+La misma app se despliega en uno o dos orígenes ([web.md](arquitectura/web.md) §1, [decisiones.md](arquitectura/decisiones.md) DA-39 y DA-40). Sin cookies compartidas: la sesión del personal pasa del portal al backoffice en el fragmento de la navegación y el backoffice la rota dos veces al llegar.
 
 | despliegue | variables | build |
 |---|---|---|

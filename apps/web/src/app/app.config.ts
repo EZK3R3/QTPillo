@@ -18,7 +18,7 @@ import { PurgaColaArranqueService } from './funcionalidades/captura/servicios/pu
 
 export const appConfig: ApplicationConfig = {
   providers: [
-    // DA-39: el primer inicializador captura el fragmento de traspaso y lo quita del historial antes de que arranquen
+    // DA-40: el primer inicializador captura el fragmento de traspaso y lo quita del historial antes de que arranquen
     // el router y el cliente Supabase (auth-js además lo ignora: `detectSessionInUrl` excluye `type=traspaso`).
     provideAppInitializer(() => {
       inject(TraspasoSesionService).capturar();
@@ -30,7 +30,7 @@ export const appConfig: ApplicationConfig = {
       withComponentInputBinding(),
       withInMemoryScrolling({ scrollPositionRestoration: 'top', anchorScrolling: 'enabled' }),
     ),
-    // Contrato 2↔3 (DA-38/DA-39): con el backoffice en otro origen, «Ir al backoffice» lleva la sesión del personal
+    // Contrato 2↔3 (DA-39/DA-40): con el backoffice en otro origen, «Ir al backoffice» lleva la sesión del personal
     // en un fragmento efímero; en el mismo origen `NavegacionBackofficeService` navega sin pedirlo.
     { provide: TRASPASO_SESION, useExisting: TraspasoSesionService },
     provideServiceWorker('ngsw-worker.js', {
@@ -41,7 +41,7 @@ export const appConfig: ApplicationConfig = {
     provideAppInitializer(() => {
       void inject(PurgaColaArranqueService).ejecutar();
     }),
-    // DA-44 / DA-45: el evento de instalación se guarda desde el arranque (antes de que el navegador
+    // DA-45 / DA-46: el evento de instalación se guarda desde el arranque (antes de que el navegador
     // muestre su mini-infobar) y las versiones nuevas del service worker se ofrecen con confirmación.
     provideAppInitializer(() => {
       inject(InstalacionPwaService).iniciar();

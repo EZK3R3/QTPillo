@@ -23,7 +23,7 @@ export interface ErrorAccesoHumano {
 }
 
 /**
- * Traspaso de sesión rechazado (DA-39): el acceso desde el portal venció (más de 120 s), llegó incompleto o Auth
+ * Traspaso de sesión rechazado (DA-40): el acceso desde el portal venció (más de 120 s), llegó incompleto o Auth
  * no aceptó el token (ya usado o revocado). No dice cuál: la persona solo necesita entrar de nuevo.
  */
 export const ERROR_TRASPASO: ErrorAccesoHumano = {

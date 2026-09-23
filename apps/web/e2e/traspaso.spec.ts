@@ -6,7 +6,7 @@ import { CLAVE_SESION, CONFIGURADO, URL_SUPABASE, sesionPortal } from './fixture
 import { BACKOFFICE_URL, SUPERFICIE } from './fixtures/superficie';
 
 /**
- * Traspaso de sesión del portal al backoffice por fragmento efímero (S3, DA-39).
+ * Traspaso de sesión del portal al backoffice por fragmento efímero (S3, DA-40).
  *
  * - **B1** (sin inicio de sesión): Auth y PostgREST interceptados con `page.route`; el fragmento se construye en la
  *   prueba con la sesión sintética de `fixtures/portal-ciudadano.ts`. Cubre los rechazos (antiguo, sin
@@ -198,7 +198,7 @@ interface Arranque {
   readonly sesion: boolean;
 }
 
-test.describe('B2 traspaso real portal → backoffice con validador@qtpillo.dev (S3, DA-39)', () => {
+test.describe('B2 traspaso real portal → backoffice con validador@qtpillo.dev (S3, DA-40)', () => {
   test.skip(({ isMobile }) => isMobile, 'El backoffice se prueba en escritorio');
   test.skip(() => !CONFIGURADO, 'Falta apps/web/.env con PUBLIC_SUPABASE_URL');
   test.skip(() => !tieneCredencial('VALIDADOR'), 'Faltan credenciales del validador e2e en .env.web-e2e.local');
@@ -306,7 +306,7 @@ test.describe('B2 traspaso real portal → backoffice con validador@qtpillo.dev 
     expect(
       reuso.status(),
       reuso.status() === 200
-        ? 'El refresh token del fragmento sigue abriendo sesión tras el doble refresco: GoTrue lo trató como padre del activo o dentro de la ventana de reuso; revisar DA-39'
+        ? 'El refresh token del fragmento sigue abriendo sesión tras el doble refresco: GoTrue lo trató como padre del activo o dentro de la ventana de reuso; revisar DA-40'
         : 'reuso del refresh token del fragmento tras el doble refresco',
     ).toBe(400);
     expect(typeof cuerpo.refresh_token === 'string' || typeof cuerpo.access_token === 'string', 'el reuso no entrega tokens').toBe(false);

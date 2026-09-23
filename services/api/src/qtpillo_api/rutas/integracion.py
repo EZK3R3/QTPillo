@@ -1,4 +1,4 @@
-"""`/v1/integracion/*`: espejo REST de las herramientas MCP sobre `packages/dominio` (DA-50), con api key y auditoría.
+"""`/v1/integracion/*`: espejo REST de las herramientas MCP sobre `packages/dominio` (DA-51), con api key y auditoría.
 
 | ruta | scope | caso de uso | éxito |
 |---|---|---|---|

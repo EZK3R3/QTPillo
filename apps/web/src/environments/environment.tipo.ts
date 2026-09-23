@@ -23,7 +23,7 @@ export interface Environment {
   /** Camino de las decisiones humanas (DA-22): INSERT en `decisiones` o API de custodia. */
   readonly decisionAdaptador: 'insert' | 'api';
   /**
-   * Superficie de este despliegue (DA-38): `portal` (PWA ciudadana), `backoffice` (personal) o `todo` (un solo
+   * Superficie de este despliegue (DA-39): `portal` (PWA ciudadana), `backoffice` (personal) o `todo` (un solo
    * origen, por defecto). Cambia las rutas registradas y las cabeceras del hosting.
    */
   readonly superficie: 'portal' | 'backoffice' | 'todo';

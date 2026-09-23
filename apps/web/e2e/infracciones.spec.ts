@@ -183,7 +183,7 @@ test.describe('infracciones: accesibilidad por ruta en modo oscuro', () => {
   }
 });
 
-test.describe('infracciones: recordatorio de pico y placa (S8, S9, S11, DA-40)', () => {
+test.describe('infracciones: recordatorio de pico y placa (S8, S9, S11, DA-41)', () => {
   const CLAVE = 'qtpillo.picoplaca.recordatorio';
 
   test('guardar recuerda exactamente {digito, posicion, tipo_vehiculo, ciudad} sin la placa; la portada lo usa; «Olvidar» lo borra; axe claro/oscuro', async ({ page }) => {

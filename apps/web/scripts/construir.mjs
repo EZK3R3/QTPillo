@@ -6,7 +6,7 @@
  * producción (DA-30: una API local hace fallar el build de producción) y pnpm añade las opciones extra solo
  * al último comando del script. Sin dependencias.
  *
- * Superficie (DA-38): con `PUBLIC_SUPERFICIE=portal` o `backoffice` (misma precedencia que generar-environment.mjs)
+ * Superficie (DA-39): con `PUBLIC_SUPERFICIE=portal` o `backoffice` (misma precedencia que generar-environment.mjs)
  * añade la configuración homónima de angular.json (`production,portal`), cuyo `define` fija `QX_SUPERFICIE`: esbuild
  * descarta en el análisis los `import()` de la otra superficie y sus chunks no existen en `dist`. `todo` no añade nada.
  */

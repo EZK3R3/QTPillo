@@ -25,7 +25,7 @@ import {
  * confirmación antes de reemplazarla. Con el CAPTCHA activo (DA-19) pide un token `contrasena` u `otp`
  * antes de llamar a Auth; sin clave no hay widget ni token.
  *
- * Traspaso desde el portal (DA-39): mientras `SesionService` aplica el fragmento capturado en el arranque la pantalla
+ * Traspaso desde el portal (DA-40): mientras `SesionService` aplica el fragmento capturado en el arranque la pantalla
  * muestra «Abriendo el backoffice…» (`role="status"`) y, con la sesión aplicada, sigue a `volver`. Si el traspaso se
  * rechaza, ACC-TRASPASO con «Entrar de nuevo» (lleva el foco al correo) y «Volver al portal».
  */

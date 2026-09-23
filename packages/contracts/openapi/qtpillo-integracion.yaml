@@ -1747,7 +1747,7 @@ paths:
           - type: 'null'
           description: Referencia del operador en el sistema integrador; solo viaja a la auditoria.
           title: Qtpillo-Validador-Ref
-      - description: Bearer <access_token de Supabase Auth> del validador humano de QTPillo que decide (DA-50);
+      - description: Bearer <access_token de Supabase Auth> del validador humano de QTPillo que decide (DA-51);
           se verifica con el JWKS del proyecto y nunca se persiste ni se registra.
         in: header
         name: Qtpillo-Validador
@@ -1756,7 +1756,7 @@ paths:
           anyOf:
           - type: string
           - type: 'null'
-          description: Bearer <access_token de Supabase Auth> del validador humano de QTPillo que decide (DA-50);
+          description: Bearer <access_token de Supabase Auth> del validador humano de QTPillo que decide (DA-51);
             se verifica con el JWKS del proyecto y nunca se persiste ni se registra.
           title: Qtpillo-Validador
       requestBody:

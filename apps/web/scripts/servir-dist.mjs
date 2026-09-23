@@ -1,7 +1,7 @@
 /**
  * Servidor estático mínimo (solo node:http, sin dependencias) para el gate de producción
  * `pnpm --filter web e2e:produccion`: sirve `dist/web/browser` tal como sale de `ng build` con las
- * cabeceras de `cabeceras-hosting.mjs` para la superficie de `PUBLIC_SUPERFICIE` (DA-38; el proceso manda sobre
+ * cabeceras de `cabeceras-hosting.mjs` para la superficie de `PUBLIC_SUPERFICIE` (DA-39; el proceso manda sobre
  * apps/web/.env) y fallback SPA a index.html. Escucha solo en 127.0.0.1.
  *
  * Uso: node scripts/servir-dist.mjs [--puerto 4321]

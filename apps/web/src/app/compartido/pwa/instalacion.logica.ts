@@ -1,5 +1,5 @@
 /**
- * Lógica pura de la PWA instalable (DA-44, DA-45): plataforma, instalación, descarte recordado,
+ * Lógica pura de la PWA instalable (DA-45, DA-46): plataforma, instalación, descarte recordado,
  * decisión del aviso y reglas de momento. Sin DOM ni Angular; los servicios le pasan el entorno.
  */
 

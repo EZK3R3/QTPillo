@@ -7,7 +7,7 @@ import { SesionService } from '../../compartido/clientes/sesion.service';
 import { ComprobanteReporteComponent, ultimaActualizacion } from './comprobante-reporte.component';
 import { ErrorLectura, ReportesService, type FilaMisReportes } from './reportes.service';
 
-/** S7 (DA-47) — comprobante propio con QR a /verificar/:expediente; sin expediente sin QR; ajeno → no encontrado. */
+/** S7 (DA-48) — comprobante propio con QR a /verificar/:expediente; sin expediente sin QR; ajeno → no encontrado. */
 
 const ID = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
 const FILA: FilaMisReportes = {

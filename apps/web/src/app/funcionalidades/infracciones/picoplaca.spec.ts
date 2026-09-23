@@ -260,7 +260,7 @@ describe('vista semanal', () => {
   });
 });
 
-describe('evaluarDigito (DA-40): el recordatorio evalúa con un solo dígito', () => {
+describe('evaluarDigito (DA-41): el recordatorio evalúa con un solo dígito', () => {
   const porDigito = (placa: string, tipoVehiculo: TipoVehiculo, fechaHora: string, posicion: 'ultimo' | 'primero') =>
     evaluarDigito({
       digito: extraerDigito(normalizarPlaca(placa), posicion) ?? -1,

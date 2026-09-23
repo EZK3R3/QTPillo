@@ -41,7 +41,7 @@ const ENLACES_BASE: readonly Enlace[] = [
   { ruta: '/infracciones', etiqueta: 'Infracciones', icono: 'lucideBookOpen' },
 ];
 
-/** Navegación de la superficie backoffice (DA-38): sin rutas ciudadanas, que en ese origen no existen. */
+/** Navegación de la superficie backoffice (DA-39): sin rutas ciudadanas, que en ese origen no existen. */
 const ENLACES_BACKOFFICE: readonly Enlace[] = [
   { ruta: '/backoffice', etiqueta: 'Bandeja', icono: 'lucideListChecks' },
   { ruta: '/backoffice/integracion', etiqueta: 'Integración', icono: 'lucidePlug' },
@@ -71,7 +71,7 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
  * móvil quedan fijos encima de la navegación inferior sin taparla. No se pintan en modo documento
  * ni en el flujo de captura (`/reportar`): ahí una recarga perdería la captura en curso.
  *
- * Superficie backoffice (DA-38): la cabecera dice que es el entorno del personal («Backoffice · validación», tono
+ * Superficie backoffice (DA-39): la cabecera dice que es el entorno del personal («Backoffice · validación», tono
  * institucional), la marca lleva a la bandeja, la navegación es Bandeja y Verificar, «Ir al portal ciudadano» abre
  * `PUBLIC_PORTAL_URL` y no se ofrece instalar la PWA ciudadana.
  *
@@ -248,7 +248,7 @@ export class AppComponent {
   private readonly instalacion = inject(InstalacionPwaService);
   private readonly actualizacion = inject(ActualizacionPwaService);
 
-  /** Superficie de este despliegue (DA-38) y origen del portal para «Ir al portal ciudadano». */
+  /** Superficie de este despliegue (DA-39) y origen del portal para «Ir al portal ciudadano». */
   protected readonly esSuperficieBackoffice = inject(SUPERFICIE) === 'backoffice';
   protected readonly portalUrl = inject(URL_PORTAL);
 

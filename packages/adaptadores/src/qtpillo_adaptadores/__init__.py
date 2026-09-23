@@ -1,4 +1,4 @@
-"""Adaptadores compartidos por `services/api` y `services/mcp` (DA-48): implementaciones de los puertos de `qtpillo_dominio`.
+"""Adaptadores compartidos por `services/api` y `services/mcp` (DA-49): implementaciones de los puertos de `qtpillo_dominio`.
 
 - `postgres.RepositorioPostgres`: conexión `qtpillo_api` (psycopg 3) por llamada; claims solo en las decisiones.
 - `traduccion`: errores de la base → `ErrorDominio` por prefijo en lista blanca y SQLSTATE.

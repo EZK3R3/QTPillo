@@ -1,0 +1,9 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/dataset_limites.v1.json",
+  "description": "Ejemplo INVALIDO. Debe RECHAZARSE por dos motivos independientes: (1) limite_bytes 0 por debajo del minimo 1048576; (2) la clave 'ruta_local' esta prohibida (additionalProperties: false: la configuracion no nombra rutas locales).",
+  "value": {
+    "version": 1,
+    "limite_bytes": 0,
+    "ruta_local": "../QTPillo-corpus/corpus/autentica/001.jpg"
+  }
+}

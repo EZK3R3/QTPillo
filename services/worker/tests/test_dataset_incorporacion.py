@@ -208,9 +208,12 @@ class TestIncorporarMuestras(unittest.TestCase):
             fuente="pilotointerno", origen_captura="live",
             dataset_version="ds-2026-09-v1", split="test",
         )
-        resultado = inc.incorporar_una(decl, str(self.privada / "EJ-001.jpg"))
+        resultado = inc.incorporar_una(decl, str(self.privada / "EJ-001.jpg"),
+                                       clave_storage="clave-ej-001")
         self.assertEqual(resultado["estado"], "valida")
         self.assertEqual(len(inc.validas), 1)
+        self.assertEqual(resultado["clase"], "nueva")
+        self.assertEqual(inc.validas[0]["ruta_storage"], "clave-ej-001")
 
     def test_binario_no_encontrado_se_excluye(self) -> None:
         inc = IncorporadorMuestras(version_id="ds-2026-09-v1", cantidad_objetivo=6)
@@ -255,8 +258,8 @@ class TestIncorporarMuestras(unittest.TestCase):
             dataset_version="ds-2026-09-v1", split="test",
         )
         inc = IncorporadorMuestras(version_id="ds-2026-09-v1", cantidad_objetivo=6)
-        r_a = inc.incorporar_una(decl_a, str(mismo_binario))
-        r_b = inc.incorporar_una(decl_b, str(mismo_binario))
+        r_a = inc.incorporar_una(decl_a, str(mismo_binario), clave_storage="clave-a")
+        r_b = inc.incorporar_una(decl_b, str(mismo_binario), clave_storage="clave-a")
         self.assertEqual(r_a["estado"], "valida")
         self.assertEqual(r_b["estado"], "excluida")
         self.assertEqual(r_b["causa"], "duplicado_exacto")
@@ -269,9 +272,51 @@ class TestIncorporarMuestras(unittest.TestCase):
             dataset_version="ds-2026-09-v1", split="valid",
         )
         inc = IncorporadorMuestras(version_id="ds-2026-09-v1", cantidad_objetivo=6)
-        inc.incorporar_una(decl, str(self.privada / "EJ-002.jpg"))
+        inc.incorporar_una(decl, str(self.privada / "EJ-002.jpg"), clave_storage="clave-ej-002")
         self.assertEqual(inc.distribucion["recaptura"]["valida"], 1)
         self.assertEqual(inc.distribucion["recaptura"]["declarada"], 1)
+
+    def test_exclusion_incrementa_encontrada_invariante(self) -> None:
+        """`_excluir` debe contar la declaración en `encontrada`.
+
+        Regresión del defecto que violaba el CHECK
+        `dataset_distribucion_cantidades` (33_dataset_gobierno.sql):
+        `cantidad_valida + cantidad_excluida <= cantidad_encontrada`. Una
+        categoría con exclusiones quedaba con `valida + excluida > encontrada`
+        porque el camino de exclusión no incrementaba `encontrada`.
+        """
+        mismo_binario = self.privada / "EJ-001.jpg"
+
+        def _decl(nombre: str) -> DeclaracionMuestra:
+            return DeclaracionMuestra(
+                nombre_archivo=nombre, categoria="duplicada",
+                etiqueta_fraude=True, etiqueta_plagio=False, licencia="CC-BY-4.0",
+                fuente="pilotointerno", origen_captura="live",
+                dataset_version="ds-2026-09-v1", split="train",
+            )
+
+        inc = IncorporadorMuestras(version_id="ds-2026-09-v1", cantidad_objetivo=6)
+        inc.incorporar_una(_decl("EJ-001.jpg"), str(mismo_binario), clave_storage="clave-dup")   # válida
+        inc.incorporar_una(_decl("EJ-001_dup.jpg"), str(mismo_binario), clave_storage="clave-dup")  # duplicado
+        inc.incorporar_una(_decl("FALTA.jpg"), None)                 # no encontrado
+
+        contadores = inc.distribucion["duplicada"]
+        self.assertEqual(contadores["declarada"], 3)
+        self.assertEqual(contadores["encontrada"], 3)
+        self.assertEqual(contadores["valida"], 1)
+        self.assertEqual(contadores["excluida"], 2)
+        # El contador de distribución (el que se consolida en
+        # `dataset_distribucion`) satisface la invariante del CHECK.
+        self.assertEqual(
+            contadores["valida"] + contadores["excluida"],
+            contadores["encontrada"],
+        )
+        # `estado()` sigue contando como `encontrada` solo lo incorporado
+        # (válidas), alineado con la RPC `dataset_estado_corpus`.
+        estado = inc.estado()
+        self.assertEqual(estado.cantidad_encontrada, 1)
+        self.assertEqual(estado.cantidad_valida, 1)
+        self.assertEqual(estado.cantidad_excluida, 2)
 
     def test_estado_devuelve_incompleto_con_parciales(self) -> None:
         decl = DeclaracionMuestra(
@@ -281,7 +326,7 @@ class TestIncorporarMuestras(unittest.TestCase):
             dataset_version="ds-2026-09-v1", split="train",
         )
         inc = IncorporadorMuestras(version_id="ds-2026-09-v1", cantidad_objetivo=6)
-        inc.incorporar_una(decl, str(self.privada / "EJ-003.jpg"))
+        inc.incorporar_una(decl, str(self.privada / "EJ-003.jpg"), clave_storage="clave-ej-003")
         self.assertEqual(inc.estado().estado, "incompleto")
 
     def test_persistir_callback_recibe_la_fila(self) -> None:
@@ -299,7 +344,7 @@ class TestIncorporarMuestras(unittest.TestCase):
 
         inc = IncorporadorMuestras(version_id="ds-2026-09-v1", cantidad_objetivo=6,
                                   persistir=persistir)
-        inc.incorporar_una(decl, str(self.privada / "EJ-001.jpg"))
+        inc.incorporar_una(decl, str(self.privada / "EJ-001.jpg"), clave_storage="clave-ej-001")
         self.assertEqual(len(recibidas), 1)
         self.assertIn("sha256", recibidas[0])
         self.assertEqual(recibidas[0].get("muestra_id"), "uuid-generado")
@@ -320,7 +365,7 @@ class TestIncorporarMuestras(unittest.TestCase):
             version_id="ds-2026-09-v1", cantidad_objetivo=6,
             persistir=recibidas.append,
         )
-        inc.incorporar_una(decl, str(self.privada / "EJ-001.jpg"))
+        inc.incorporar_una(decl, str(self.privada / "EJ-001.jpg"), clave_storage="clave-ej-001")
         self.assertEqual(
             recibidas[0]["etiquetas_recaptura"],
             {"dispositivo_captura": "telefono", "artefactos": ["moire", "reflejo"]},
@@ -337,12 +382,83 @@ class TestIncorporarMuestras(unittest.TestCase):
 
         inc = IncorporadorMuestras(version_id="ds-2026-09-v1", cantidad_objetivo=6,
                                   actualizar_distribucion=actualizaciones.append)
-        inc.incorporar_una(decl, str(self.privada / "EJ-002.jpg"))
+        inc.incorporar_una(decl, str(self.privada / "EJ-002.jpg"), clave_storage="clave-ej-002")
         inc.consolidar()
         self.assertTrue(len(actualizaciones) >= 1)
         rec = actualizaciones[0]
         self.assertEqual(rec["version_id"], "ds-2026-09-v1")
         self.assertEqual(rec["categoria"], "recaptura")
+
+    def test_sin_clave_storage_se_excluye_binario_no_subido(self) -> None:
+        decl = DeclaracionMuestra(
+            nombre_archivo="EJ-001.jpg", categoria="autentica",
+            etiqueta_fraude=False, etiqueta_plagio=False, licencia="CC-BY-4.0",
+            fuente="pilotointerno", origen_captura="live",
+            dataset_version="ds-2026-09-v1", split="test",
+        )
+        inc = IncorporadorMuestras(version_id="ds-2026-09-v1", cantidad_objetivo=6)
+        resultado = inc.incorporar_una(decl, str(self.privada / "EJ-001.jpg"))
+        self.assertEqual(resultado["estado"], "excluida")
+        self.assertEqual(resultado["causa"], "binario_no_subido")
+        self.assertEqual(inc.validas, [])
+
+    def test_tamano_excede_limite_no_se_incorpora(self) -> None:
+        ruta = self.tmp / "grande.jpg"
+        ruta.write_bytes(b"x" * 100)
+        decl = DeclaracionMuestra(
+            nombre_archivo="grande.jpg", categoria="editada",
+            etiqueta_fraude=True, etiqueta_plagio=False, licencia="CC-BY-4.0",
+            fuente="pilotointerno", origen_captura="live",
+            dataset_version="ds-2026-09-v1", split="train",
+        )
+        inc = IncorporadorMuestras(version_id="ds-2026-09-v1", cantidad_objetivo=6,
+                                   limite_bytes=10)
+        resultado = inc.incorporar_una(decl, str(ruta), clave_storage="clave-grande")
+        self.assertEqual(resultado["estado"], "excluida")
+        self.assertEqual(resultado["causa"], "tamano_excede_limite")
+        self.assertEqual(inc.validas, [])
+        self.assertEqual(inc.excluidas[0].get("tamano_bytes"), 100)
+
+    def test_clase_nueva_sin_reutilizacion(self) -> None:
+        decl = DeclaracionMuestra(
+            nombre_archivo="EJ-001.jpg", categoria="autentica",
+            etiqueta_fraude=False, etiqueta_plagio=False, licencia="CC-BY-4.0",
+            fuente="pilotointerno", origen_captura="live",
+            dataset_version="ds-2026-09-v1", split="test",
+        )
+        inc = IncorporadorMuestras(version_id="ds-2026-09-v1", cantidad_objetivo=6)
+        resultado = inc.incorporar_una(decl, str(self.privada / "EJ-001.jpg"),
+                                       clave_storage="clave")
+        self.assertEqual(resultado["clase"], "nueva")
+
+    def test_clase_reutilizada_con_identidad_previa(self) -> None:
+        ruta = str(self.privada / "EJ-001.jpg")
+        sha = hashlib.sha256(Path(ruta).read_bytes()).hexdigest()
+        decl = DeclaracionMuestra(
+            nombre_archivo="EJ-001.jpg", categoria="autentica",
+            etiqueta_fraude=False, etiqueta_plagio=False, licencia="CC-BY-4.0",
+            fuente="pilotointerno", origen_captura="live",
+            dataset_version="ds-2026-09-v1", split="test",
+        )
+        inc = IncorporadorMuestras(
+            version_id="ds-2026-09-v1", cantidad_objetivo=6,
+            identidades_previas={(sha, "autentica", "EJ-001.jpg")})
+        resultado = inc.incorporar_una(decl, ruta, clave_storage=sha, reutilizada=True)
+        self.assertEqual(resultado["clase"], "reutilizada")
+
+    def test_clase_duplicado_contenido_existente_con_otra_identidad(self) -> None:
+        decl = DeclaracionMuestra(
+            nombre_archivo="EJ-001.jpg", categoria="autentica",
+            etiqueta_fraude=False, etiqueta_plagio=False, licencia="CC-BY-4.0",
+            fuente="pilotointerno", origen_captura="live",
+            dataset_version="ds-2026-09-v1", split="test",
+        )
+        inc = IncorporadorMuestras(
+            version_id="ds-2026-09-v1", cantidad_objetivo=6,
+            identidades_previas={("0" * 64, "autentica", "otro.jpg")})
+        resultado = inc.incorporar_una(decl, str(self.privada / "EJ-001.jpg"),
+                                       clave_storage="clave", reutilizada=True)
+        self.assertEqual(resultado["clase"], "duplicado_contenido_existente")
 
 
 class TestConsultarEstado(unittest.TestCase):
@@ -395,6 +511,8 @@ class TestExcluirMuestra(unittest.TestCase):
         self.assertIn("duplicado_exacto", CAUSAS_EXCLUSION)
         self.assertIn("binario_no_encontrado", CAUSAS_EXCLUSION)
         self.assertIn("sha256_no_coincide", CAUSAS_EXCLUSION)
+        self.assertIn("tamano_excede_limite", CAUSAS_EXCLUSION)
+        self.assertIn("binario_no_subido", CAUSAS_EXCLUSION)
 
 
 if __name__ == "__main__":

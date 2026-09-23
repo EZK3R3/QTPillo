@@ -1,6 +1,6 @@
 -- =============================================================================
 -- QTPillo · test 07 · Row Level Security por rol
--- Cubre E1.2 y E11 (sdd/reto1-bo-base-datos/spec) · valida lotes 13, 35, 36, 42, 73 y 78
+-- Cubre E1.2 y E11 (sdd/reto1-bo-base-datos/spec) · valida lotes 13, 35, 36, 42, 73, 78 y 82
 -- Garantia (deny-by-default en todas las tablas): el ciudadano ve solo lo suyo y NUNCA el
 -- score ni su desglose, ni lee analisis, clasificaciones o decisiones; ni con cuenta ni en
 -- sesion anonima ve configuracion o perfiles, pero si limites_captura(); anon solo
@@ -147,8 +147,8 @@ select is(
 -- E1.2 y E11: la cuenta excluye las del simulador, cuya lista se fija por nombre al final.
 select is(
   (select count(*)::int from pg_policies
-    where schemaname in ('public','antifraude') and not ('qtpillo_simulador' = any(roles))), 189,
-  'hay exactamente 189 politicas fuera del simulador: el corpus CNT se escribe solo por su RPC y qtpillo_api lee del dataset unicamente las muestras vinculadas a un reporte; una celda vacia de la matriz es una denegacion, no un olvido');
+    where schemaname in ('public','antifraude') and not ('qtpillo_simulador' = any(roles))), 192,
+  'hay exactamente 192 politicas fuera del simulador: el corpus CNT se escribe solo por su RPC, dataset_retiros_version tiene las tres suyas y qtpillo_api lee del dataset unicamente las muestras vinculadas a un reporte; una celda vacia de la matriz es una denegacion, no un olvido');
 
 -- ---------------------------------------------------------------------------
 -- Ciudadano 1: solo lo suyo, y nunca el score
