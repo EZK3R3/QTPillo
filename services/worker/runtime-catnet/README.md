@@ -61,10 +61,41 @@ plazo del padre. Exit 124 sin JSON → causa `timeout`.
 línea JSON por stdout:
 
 - salida del child: reenvía su última línea JSON y propaga su exit;
-- `{"ok": false, "codigo": "timeout"}` si el contenedor agota su `timeout`;
+- `{"ok": false, "codigo": "timeout", "detalle": {...}}` si el contenedor agota
+  su `timeout`; el `detalle` trae `ancho_px`/`alto_px` del JPEG intentado,
+  `memoria_disponible` y `timeout_ms`;
+- `{"ok": false, "codigo": "memoria_insuficiente", "detalle": {...}}` si el
+  contenedor recibe SIGKILL (exit 137, típicamente OOM; el `timeout` interno
+  sale 124, por eso es distinguible);
 - `{"ok": false, "codigo": "contenedor_no_disponible"}` si docker/imagen no están;
 - `{"ok": false, "codigo": "salida_invalida"}` con payload inválido o child sin JSON;
 - `{"ok": false, "codigo": "fallo_interno"}` ante otro fallo interno.
+
+## Medición por pedazos
+
+Cuando el lado mayor del JPEG supera **1024 px**, el shim no corre el modelo
+sobre la imagen completa: recorta el **tensor upstream** `(RGB + DCTvol)` en
+pedazos fijos de **1024×1024** — sin solape, en orden fila-mayor (y exterior, x
+interior), con pegado simple —, corre el mismo forward por pedazo y pega un
+único mapa completo. La imagen **nunca** se reencoda: el recorte es del tensor,
+alineado a 8 px (RGB es un recorte de píxeles y `DCTvol` se calcula por posición
+desde los coeficientes indexados por bloque), equivalente exacto a correr el
+upstream sobre el recorte.
+
+- El mapa conserva la resolución del upstream: **1/4 de la entrada** (`ESCALA_MAPA`).
+- La memoria queda acotada por pedazo (≈ 1 GiB a 1024²) en vez de crecer con la
+  imagen completa (≈ 1 GiB por megapíxel).
+- Con lado mayor ≤ 1024 el camino es el de siempre, sin división, y el mapa es
+  idéntico al actual.
+- Pedazo, umbral, orden y pegado son **fijos y re-atestados**: no se configuran
+  por entorno; un cambio exige re-atestar el shim.
+- La costura entre pedazos es un límite conocido: sin solape puede partir una
+  zona sospechosa.
+
+El tope duro por evidencia es **150 s** (`TIMEOUT_MS_POR_EVIDENCIA`, techo en
+`FronteraCATNet.inferir`): una imagen extrema que no entra aun con pedazos queda
+no-medible con causa estable más tamaño intentado y memoria disponible, sin
+caídas del ejecutor y sin valores inventados.
 
 ## Provisión y atestación
 
@@ -117,8 +148,10 @@ deja CAT-Net desactivado con `revision_no_autorizada`.
 del upstream— hay que re-atestar con
 `atestar_catnet.py --forzar --aprobador "<responsable>" --tarball-codigo <CAT-Net.tar.gz>`:
 el `shim_sha256` previo queda stale y el productor falla cerrado con
-`revision_no_autorizada` hasta la re-atestación. El sentinela versionado nunca se
-rellena y permanece `NO_APTO`.
+`revision_no_autorizada` hasta la re-atestación. La división por pedazos es parte
+del shim: este cambio exige `--forzar` antes de medir y la secuencia
+`--forzar → check-only → smoke --live --repetir 2`. El sentinela versionado nunca
+se rellena y permanece `NO_APTO`.
 
 ## Smoke operativo (`smoke_catnet.py`)
 
@@ -126,10 +159,10 @@ Smoke opt-in con una línea JSON por chequeo (exit 0 apto / 3 algún fallo / 2
 error de configuración). Los chequeos estáticos no requieren Docker: verifican
 `check_only`, la carga del manifiesto, el `runtime_freeze` y el envoltorio. El
 camino `--live` (requiere Docker, imagen y pesos) ejecuta `check.py` por el
-envoltorio, una inferencia real sobre un JPEG sintético determinista 256×256,
-la reproducibilidad exacta (`--repetir 2`) y negativos (imagen Docker
-inexistente → `contenedor_no_disponible`; JPEG corrupto → error seguro sin
-mapa; manifiesto ausente → `revision_no_autorizada`).
+envoltorio, dos inferencias reales sobre JPEG sintéticos deterministas (256×256
+sin división y 1152×1152 por pedazos), la reproducibilidad exacta (`--repetir 2`)
+de ambos caminos y negativos (imagen Docker inexistente → `contenedor_no_disponible`;
+JPEG corrupto → error seguro sin mapa; manifiesto ausente → `revision_no_autorizada`).
 
 ```
 uv run --frozen python services/worker/scripts/smoke_catnet.py --live --repetir 2
@@ -166,6 +199,10 @@ manifiesto local declare exactamente esas versiones.
  "indicador": 0.0, "area_sospechosa_pct": 0.0, "mapa_png_b64": "...",
  "ancho_px": 0, "alto_px": 0, "duracion_ms": 0.0}
 ```
+
+`ancho_px`/`alto_px` son las dimensiones del **mapa PNG emitido** — el upstream
+devuelve el mapa a 1/4 de la entrada y el PNG nunca supera `mapa_max_lado_px` —,
+nunca las de la imagen de entrada.
 
 Fallo: `{"ok": false, "codigo": "<código cerrado>"}`.
 

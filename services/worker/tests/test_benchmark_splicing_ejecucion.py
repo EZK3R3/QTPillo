@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -22,7 +23,9 @@ from qtpillo_worker.benchmark_splicing_cli import construir_parser, main
 from qtpillo_worker.benchmark_splicing_ejecucion import (
     bbox_desde_mapa,
     construir_universo,
+    dimensiones_de_binario,
     evaluar_universo,
+    memoria_disponible_ejecutor,
     mime_de_binario,
     reporte_a_evaluacion_corrida,
 )
@@ -31,6 +34,12 @@ ROOT = Path(__file__).resolve().parents[3]
 SHA = "a" * 64
 JPEG = b"\xff\xd8\xff\xe0" + b"fake-jpeg"
 PNG = b"\x89PNG\r\n\x1a\n" + b"fake-png"
+
+
+def _jpeg_real(ancho: int = 40, alto: int = 30) -> bytes:
+    buffer = io.BytesIO()
+    Image.new("RGB", (ancho, alto)).save(buffer, format="JPEG")
+    return buffer.getvalue()
 
 
 def _mapa_png(ancho: int = 10, alto: int = 10, caja=(2, 2, 6, 6)) -> bytes:
@@ -144,42 +153,98 @@ class TestEvaluarUniverso(unittest.TestCase):
         ])[0]
 
     def test_happy_calcula_iou_y_causas(self):
-        resultados, causas, revision = evaluar_universo(
+        resultados, causas, revision, detalles = evaluar_universo(
             self._universo(), frontera=_FronteraFalsa(),
             cargador_binarios=lambda _m: JPEG,
         )
         self.assertEqual(revision, SHA)
         self.assertEqual(causas, {})
+        self.assertEqual(detalles, [])
         self.assertEqual([r.estado for r in resultados], ["evaluada", "evaluada"])
         self.assertEqual(resultados[1].iou, 1.0)
         self.assertTrue(resultados[1].tiene_mapa)
 
     def test_png_no_medible_no_bloquea(self):
-        resultados, causas, _ = evaluar_universo(
+        resultados, causas, _, detalles = evaluar_universo(
             self._universo(), frontera=_FronteraFalsa(),
             cargador_binarios=lambda _m: PNG,
         )
         self.assertTrue(all(r.estado == "no_evaluable" for r in resultados))
         self.assertEqual(causas, {"formato_no_soportado_catnet": 2})
+        self.assertEqual([d["causa"] for d in detalles], ["formato_no_soportado_catnet"] * 2)
+        self.assertEqual([d["ancho_px"] for d in detalles], [None, None])
 
     def test_verificar_falla_no_infiere(self):
-        resultados, causas, revision = evaluar_universo(
+        resultados, causas, revision, detalles = evaluar_universo(
             self._universo(), frontera=_FronteraFalsa(fallar_verificar=True),
             cargador_binarios=lambda _m: JPEG,
         )
         self.assertEqual(revision, "0" * 64)
         self.assertTrue(all(r.estado == "no_evaluable" for r in resultados))
         self.assertEqual(causas, {"desactivada_por_configuracion": 2})
+        self.assertEqual(len(detalles), 2)
+        self.assertTrue(all(d["causa"] == "desactivada_por_configuracion" for d in detalles))
+        self.assertTrue(all(d["ancho_px"] is None for d in detalles))
 
     def test_descarga_fallida_es_causa_estable(self):
         def cargador(_m):
             raise RuntimeError("sin objeto")
 
-        resultados, causas, _ = evaluar_universo(
+        resultados, causas, _, detalles = evaluar_universo(
             self._universo(), frontera=_FronteraFalsa(), cargador_binarios=cargador,
         )
         self.assertTrue(all(r.estado == "no_evaluable" for r in resultados))
         self.assertEqual(causas, {"original_ausente": 2})
+        self.assertEqual([d["causa"] for d in detalles], ["original_ausente"] * 2)
+        self.assertEqual([d["ancho_px"] for d in detalles], [None, None])
+
+    def test_detalle_no_medible_por_timeout(self):
+        universo = construir_universo([_fila("autentica", indice=1)])[0]
+
+        class _FronteraTimeout(_FronteraFalsa):
+            def inferir(self, imagen_bytes, *, mime, timeout_ms=None):
+                raise CATNetError("timeout")
+
+        resultados, causas, _, detalles = evaluar_universo(
+            universo, frontera=_FronteraTimeout(),
+            cargador_binarios=lambda _m: _jpeg_real(40, 30),
+        )
+        self.assertEqual(resultados[0].estado, "fallo")
+        self.assertEqual(causas, {"timeout": 1})
+        self.assertEqual(detalles, [{
+            "causa": "timeout", "ancho_px": 40, "alto_px": 30,
+            "memoria_disponible": "8g",
+        }])
+
+    def test_detalle_respeta_memoria_por_entorno(self):
+        universo = construir_universo([_fila("autentica", indice=1)])[0]
+
+        class _FronteraTimeout(_FronteraFalsa):
+            def inferir(self, imagen_bytes, *, mime, timeout_ms=None):
+                raise CATNetError("timeout")
+
+        anterior = os.environ.get("CATNET_DOCKER_MEMORY")
+        os.environ["CATNET_DOCKER_MEMORY"] = "4g"
+        try:
+            _, _, _, detalles = evaluar_universo(
+                universo, frontera=_FronteraTimeout(),
+                cargador_binarios=lambda _m: _jpeg_real(),
+            )
+        finally:
+            if anterior is None:
+                os.environ.pop("CATNET_DOCKER_MEMORY", None)
+            else:
+                os.environ["CATNET_DOCKER_MEMORY"] = anterior
+        self.assertEqual(detalles[0]["memoria_disponible"], "4g")
+
+    def test_dimensiones_de_binario_ilegible(self):
+        self.assertEqual(dimensiones_de_binario(b"no-es-imagen"), (None, None))
+        self.assertEqual(dimensiones_de_binario(_jpeg_real(40, 30)), (40, 30))
+
+    def test_memoria_disponible_ejecutor_default(self):
+        self.assertEqual(memoria_disponible_ejecutor({}), "8g")
+        self.assertEqual(memoria_disponible_ejecutor({"CATNET_DOCKER_MEMORY": "  "}), "8g")
+        self.assertEqual(memoria_disponible_ejecutor({"CATNET_DOCKER_MEMORY": "6g"}), "6g")
 
 
 class TestPayloadContrato(unittest.TestCase):
@@ -267,6 +332,37 @@ class TestCliRun(unittest.TestCase):
         self.assertEqual(datos["oficialidad"], "oficial")
         self.assertEqual(datos["no_evaluables"], 1)
         self.assertEqual(datos["causas_por_muestra"], {"formato_no_soportado_catnet": 1})
+
+    def test_cli_run_timeout_no_bloquea_oficialidad_y_reporta_detalle(self):
+        filas = [
+            _fila("autentica", indice=1),
+            _fila("editada", etiquetas=_etiqueta_splicing(), indice=2),
+        ]
+
+        class _FronteraMixta(_FronteraFalsa):
+            def __init__(self):
+                super().__init__()
+                self.llamadas = 0
+
+            def inferir(self, imagen_bytes, *, mime, timeout_ms=None):
+                self.llamadas += 1
+                if self.llamadas == 1:
+                    return {"indicador": 0.9, "mapa_png": self.mapa, "duracion_ms": 12.0}
+                raise CATNetError("timeout")
+
+        rc, repositorio, salida = self._correr(
+            filas, frontera=_FronteraMixta(), cargador=lambda _m: _jpeg_real(40, 30))
+        self.assertEqual(rc, 0)
+        datos = json.loads(salida)
+        self.assertEqual(datos["oficialidad"], "oficial")
+        self.assertEqual(datos["causas_por_muestra"], {"timeout": 1})
+        self.assertEqual(datos["detalles_no_medibles"], [{
+            "causa": "timeout", "ancho_px": 40, "alto_px": 30,
+            "memoria_disponible": "8g",
+        }])
+        bloque = repositorio.payloads[0]["resultados"]["splicing_shadow"]
+        self.assertEqual(bloque["oficialidad"], "oficial")
+        self.assertEqual(repositorio.payloads[0]["estado"], "completo")
 
     def test_run_sin_muestras_autorizadas_exit_2(self):
         rc, repositorio, _ = self._correr([])

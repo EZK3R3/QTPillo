@@ -323,6 +323,202 @@ class TestShimCargaDirecta:
         assert nombres == ("inputs", "qtable")  # exactamente 2 args, sin label
 
 
+class _TensorPedazoFalso:
+    """Tensor falso de pedazo: envuelve un ndarray, con rebanadas y `.shape`."""
+
+    def __init__(self, arreglo):
+        self.arreglo = arreglo
+
+    @property
+    def shape(self):
+        return self.arreglo.shape
+
+    def __getitem__(self, clave):
+        return _TensorPedazoFalso(self.arreglo[clave])
+
+    def unsqueeze(self, dim):
+        return self
+
+    def to(self, device):
+        return self
+
+
+class _PredPedazoFalso:
+    def __init__(self, arreglo):
+        self.arreglo = arreglo
+
+    def cpu(self):
+        return self
+
+    def numpy(self):
+        return self.arreglo
+
+
+def _modulos_falsos_pedazos(tensor, qtable):
+    """Fakes de torch/Splicing para `_mapa_por_pedazos` (patrón A3)."""
+
+    class _DatasetFalso:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+            self.tamp_list = ["evidencia.jpg"]
+
+        def get_tamp(self, index):
+            return (tensor, None, qtable)
+
+    datos_falso = types.ModuleType("Splicing.data.dataset_arbitrary")
+    datos_falso.arbitrary = _DatasetFalso
+
+    splitting_falso = types.ModuleType("Splicing")
+    splitting_falso.data = types.ModuleType("Splicing.data")
+    splitting_falso.data.dataset_arbitrary = datos_falso
+
+    torch_falso = types.ModuleType("torch")
+    torch_falso.no_grad = lambda: contextlib.nullcontext()
+    torch_falso.squeeze = lambda x, dim: x
+
+    return {
+        "torch": torch_falso,
+        "Splicing": splitting_falso,
+        "Splicing.data": splitting_falso.data,
+        "Splicing.data.dataset_arbitrary": datos_falso,
+    }
+
+
+class TestShimPedazos:
+    """División determinista por pedazos de 1024 (CA-pixelguard-catnet-tiling)."""
+
+    def test_constantes_fijas_de_pedazo(self):
+        assert shim.LADO_PEDAZO_PX == 1024
+        assert shim.UMBRAL_DIVISION_PX == 1024
+        assert shim.ESCALA_MAPA == 4
+
+    def test_grilla_pedazos_sin_solape_y_orden_fijo(self):
+        assert shim._grilla_pedazos(2048, 2048) == [
+            (0, 1024, 0, 1024), (0, 1024, 1024, 2048),
+            (1024, 2048, 0, 1024), (1024, 2048, 1024, 2048),
+        ]
+        assert shim._grilla_pedazos(1032, 100) == [
+            (0, 1024, 0, 100), (1024, 1032, 0, 100),
+        ]
+        assert shim._grilla_pedazos(100, 100) == [(0, 100, 0, 100)]
+        for alto, ancho in ((2048, 2048), (1032, 100), (100, 100), (1032, 2080)):
+            pedazos = shim._grilla_pedazos(alto, ancho)
+            area = sum((y1 - y0) * (x1 - x0) for y0, y1, x0, x1 in pedazos)
+            assert area == alto * ancho  # cobertura exacta
+            for indice, (ay0, ay1, ax0, ax1) in enumerate(pedazos):
+                for by0, by1, bx0, bx1 in pedazos[indice + 1:]:
+                    solapa = min(ay1, by1) > max(ay0, by0) and min(ax1, bx1) > max(ax0, bx0)
+                    assert not solapa
+
+    def test_mapa_por_pedazos_pega_en_orden_con_logits_a_un_cuarto(self, tmp_path):
+        import numpy as np
+
+        jpeg = tmp_path / "evidencia.jpg"
+        jpeg.write_bytes(b"\xff\xd8\xff\xe0jpeg")
+        alto_pad, ancho_pad = 1032, 2080
+        grilla = shim._grilla_pedazos(alto_pad, ancho_pad)
+        arreglo = np.zeros((24, alto_pad, ancho_pad), dtype=np.float64)
+        # Cada región con un relleno constante distinto: el fake lo resume por
+        # pedazo y el mapa debe reproducir cada región en su lugar exacto.
+        for indice, (y0, y1, x0, x1) in enumerate(grilla, start=1):
+            arreglo[:, y0:y1, x0:x1] = float(indice)
+        tensor = _TensorPedazoFalso(arreglo)
+        qtable = _TensorPedazoFalso(np.zeros((1, 8, 8), dtype=np.float64))
+        llamadas: list[tuple] = []
+
+        class _Red:
+            def eval(self):
+                return self
+
+            def __call__(self, x, tabla):
+                alto, ancho = int(x.shape[1]), int(x.shape[2])
+                valor = float(np.asarray(x.arreglo).mean())
+                llamadas.append((alto, ancho, tabla))
+                logits = np.zeros((2, alto // 4, ancho // 4), dtype=np.float64)
+                logits[1] = valor
+                return _PredPedazoFalso(logits)
+
+        handle = {"modelo": _Red(), "device": "cpu"}
+        with _modulos_falsos(_modulos_falsos_pedazos(tensor, qtable)):
+            mapa = shim._mapa_por_pedazos(handle, str(jpeg), "cpu")
+
+        assert mapa.shape == (258, 520)
+        assert len(llamadas) == len(grilla) == 6
+        assert [(alto, ancho) for alto, ancho, _ in llamadas] == [
+            (y1 - y0, x1 - x0) for y0, y1, x0, x1 in grilla
+        ]
+        for indice, (y0, y1, x0, x1) in enumerate(grilla, start=1):
+            esperado = 1.0 / (1.0 + np.exp(-float(indice)))
+            region = mapa[y0 // 4:y1 // 4, x0 // 4:x1 // 4]
+            assert region.shape == ((y1 - y0) // 4, (x1 - x0) // 4)
+            assert np.allclose(region, esperado, atol=1e-12)
+        assert all(tabla is qtable for _, _, tabla in llamadas)  # siempre (x, qtable)
+
+    def test_mapa_por_pedazos_forma_invalida_fail_closed(self, tmp_path):
+        import numpy as np
+
+        jpeg = tmp_path / "evidencia.jpg"
+        jpeg.write_bytes(b"\xff\xd8\xff\xe0jpeg")
+        tensor = _TensorPedazoFalso(np.zeros((24, 1032, 64), dtype=np.float64))
+        qtable = _TensorPedazoFalso(np.zeros((1, 8, 8), dtype=np.float64))
+
+        class _Red:
+            def eval(self):
+                return self
+
+            def __call__(self, x, tabla):
+                # Forma inesperada: resolución completa en vez de 1/4.
+                return _PredPedazoFalso(np.zeros((2, int(x.shape[1]), int(x.shape[2]))))
+
+        handle = {"modelo": _Red(), "device": "cpu"}
+        with _modulos_falsos(_modulos_falsos_pedazos(tensor, qtable)):
+            with pytest.raises(shim.ShimIncompatible) as exc:
+                shim._mapa_por_pedazos(handle, str(jpeg), "cpu")
+        assert exc.value.codigo == "dependencia_incompatible"  # sin mapa fabricado
+
+    def test_mapa_manipulacion_despacha_por_lado_mayor(self, tmp_path, monkeypatch):
+        import numpy as np
+        from PIL import Image
+
+        def _jpeg(ancho, alto):
+            buffer = io.BytesIO()
+            Image.new("RGB", (ancho, alto)).save(buffer, format="JPEG")
+            return buffer.getvalue()
+
+        chico = tmp_path / "chico.jpg"
+        chico.write_bytes(_jpeg(64, 64))
+        grande = tmp_path / "grande.jpg"
+        grande.write_bytes(_jpeg(1088, 64))
+
+        logits = np.array([[[0.0]], [[6.0]]], dtype=np.float64)
+        marcador = np.full((3, 3), 0.25, dtype=np.float64)
+        llamados: list[str] = []
+
+        def _sin_division(handle, ruta, device):
+            llamados.append("sin_division")
+            return logits
+
+        def _por_pedazos(handle, ruta, device):
+            llamados.append("por_pedazos")
+            return marcador
+
+        monkeypatch.setattr(shim, "_inferir_upstream", _sin_division)
+        monkeypatch.setattr(shim, "_mapa_por_pedazos", _por_pedazos)
+        handle = {"modelo": object(), "device": "cpu"}
+
+        pequeno = shim.mapa_manipulacion(handle, str(chico), "cpu")
+        grande_resultado = shim.mapa_manipulacion(handle, str(grande), "cpu")
+
+        assert llamados == ["sin_division", "por_pedazos"]
+        assert np.allclose(pequeno, 1.0 / (1.0 + np.exp(-6.0)))
+        assert grande_resultado is marcador
+
+    def test_lado_mayor_ilegible_es_cero(self, tmp_path):
+        basura = tmp_path / "basura.jpg"
+        basura.write_bytes(b"no-es-jpeg")
+        assert shim._lado_mayor(str(basura)) == 0
+
+
 # ---------------------------------------------------------------------------
 # Child aislado: helpers puros de infer.py
 # ---------------------------------------------------------------------------
@@ -344,10 +540,11 @@ class TestChildRuntime:
         np = pytest.importorskip("numpy")
         infer = _cargar_modulo("catnet_infer_png", INFER_PATH)
         mapa = np.linspace(0.0, 1.0, 16, dtype=np.float64).reshape(4, 4)
-        primero = infer._codificar_png(mapa, 1024)
-        segundo = infer._codificar_png(mapa, 1024)
+        primero, ancho, alto = infer._codificar_png(mapa, 1024)
+        segundo, _, _ = infer._codificar_png(mapa, 1024)
         assert primero == segundo
         assert primero.startswith(b"\x89PNG\r\n\x1a\n")
+        assert (ancho, alto) == (4, 4)
 
     def test_codificar_png_reduce_lado_maximo(self):
         np = pytest.importorskip("numpy")
@@ -355,10 +552,28 @@ class TestChildRuntime:
 
         infer = _cargar_modulo("catnet_infer_png_max", INFER_PATH)
         mapa = np.zeros((100, 2048), dtype=np.float64)
-        png = infer._codificar_png(mapa, 1024)
+        png, ancho, alto = infer._codificar_png(mapa, 1024)
         with Image.open(io.BytesIO(png)) as imagen:
             assert max(imagen.size) <= 1024
+            assert imagen.size == (ancho, alto)
         assert len(png) <= 2 * 1024 * 1024
+
+    def test_codificar_png_reporta_dimensiones_del_mapa(self):
+        np = pytest.importorskip("numpy")
+        from PIL import Image
+
+        infer = _cargar_modulo("catnet_infer_png_dims", INFER_PATH)
+        # Sin downscale: dims del mapa (4, 4).
+        png, ancho, alto = infer._codificar_png(np.zeros((4, 4), dtype=np.float64), 1024)
+        assert (ancho, alto) == (4, 4)
+        with Image.open(io.BytesIO(png)) as imagen:
+            assert imagen.size == (ancho, alto)
+
+        # Mapa (100, 2048) con downscale: PNG 1024×50 y dims reportadas iguales.
+        png, ancho, alto = infer._codificar_png(np.zeros((100, 2048), dtype=np.float64), 1024)
+        assert (ancho, alto) == (1024, 50)
+        with Image.open(io.BytesIO(png)) as imagen:
+            assert imagen.size == (ancho, alto)
 
     def test_limitar_threads_acota_rango(self):
         infer = _cargar_modulo("catnet_infer_threads", INFER_PATH)

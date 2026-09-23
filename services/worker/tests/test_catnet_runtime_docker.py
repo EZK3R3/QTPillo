@@ -8,6 +8,7 @@ payload se envía por stdin tal cual lo haría la frontera padre.
 from __future__ import annotations
 
 import base64
+import io
 import json
 import os
 import stat
@@ -70,6 +71,18 @@ def _payload(pesos: str = "/m/pesos.pth.tar", source_dir: str = "/m/CAT-Net") ->
     }).encode("utf-8")
 
 
+def _payload_con_jpeg(tmp_path: Path, ancho: int = 300, alto: int = 200) -> bytes:
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    Image.new("RGB", (ancho, alto)).save(buffer, format="JPEG")
+    return json.dumps({
+        "imagen_b64": base64.b64encode(buffer.getvalue()).decode("ascii"),
+        "pesos": "/m/pesos.pth.tar", "source_dir": "/m/CAT-Net",
+        "num_threads": 4, "corte_localizacion": 0.5, "mapa_max_lado_px": 1024,
+    }).encode("utf-8")
+
+
 def _ejecutar(entorno: dict[str, str], payload: bytes, script: Path = INFER):
     return subprocess.run(
         [sys.executable, str(WRAPPER), str(script)],
@@ -79,6 +92,10 @@ def _ejecutar(entorno: dict[str, str], payload: bytes, script: Path = INFER):
 
 def _codigo(proc: subprocess.CompletedProcess) -> str:
     return json.loads(proc.stdout.decode("utf-8").strip().splitlines()[-1])["codigo"]
+
+
+def _detalle(proc: subprocess.CompletedProcess) -> dict:
+    return json.loads(proc.stdout.decode("utf-8").strip().splitlines()[-1])["detalle"]
 
 
 def _invocacion_run(fake_dir: Path) -> dict:
@@ -145,6 +162,44 @@ class TestEnvoltorioDocker:
         proc = _ejecutar(_entorno(fake_dir, FAKE_DOCKER_RUN_EXIT=124), _payload())
         assert proc.returncode != 0
         assert _codigo(proc) == "timeout"
+
+    def test_exit_124_es_timeout_con_detalle(self, tmp_path):
+        fake_dir = _docker_falso(tmp_path)
+        proc = _ejecutar(
+            _entorno(fake_dir, FAKE_DOCKER_RUN_EXIT=124), _payload_con_jpeg(tmp_path))
+        assert proc.returncode != 0
+        assert _codigo(proc) == "timeout"
+        assert _detalle(proc) == {
+            "ancho_px": 300, "alto_px": 200,
+            "memoria_disponible": "8g", "timeout_ms": 450000,
+        }
+
+    def test_timeout_memoria_por_entorno(self, tmp_path):
+        fake_dir = _docker_falso(tmp_path)
+        proc = _ejecutar(
+            _entorno(fake_dir, FAKE_DOCKER_RUN_EXIT=124, CATNET_DOCKER_MEMORY="4g"),
+            _payload_con_jpeg(tmp_path),
+        )
+        assert _codigo(proc) == "timeout"
+        assert _detalle(proc)["memoria_disponible"] == "4g"
+
+    def test_exit_137_es_memoria_insuficiente(self, tmp_path):
+        fake_dir = _docker_falso(tmp_path)
+        proc = _ejecutar(
+            _entorno(fake_dir, FAKE_DOCKER_RUN_EXIT=137), _payload_con_jpeg(tmp_path))
+        assert proc.returncode != 0
+        assert _codigo(proc) == "memoria_insuficiente"
+        assert _detalle(proc) == {
+            "ancho_px": 300, "alto_px": 200,
+            "memoria_disponible": "8g", "timeout_ms": 450000,
+        }
+
+    def test_timeout_payload_sin_jpeg_detalle_nulo(self, tmp_path):
+        fake_dir = _docker_falso(tmp_path)
+        proc = _ejecutar(_entorno(fake_dir, FAKE_DOCKER_RUN_EXIT=124), _payload())
+        assert _codigo(proc) == "timeout"
+        assert _detalle(proc)["ancho_px"] is None
+        assert _detalle(proc)["alto_px"] is None
 
     @staticmethod
     def _no_disponible_por_exit(tmp_path, exit_code):

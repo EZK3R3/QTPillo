@@ -16,11 +16,17 @@ Reglas duras:
 - Una ``editada`` sin anotación completa no entra al universo: cuenta como
   ``anotacion_pendiente`` (no es fallo del productor ni corpus ausente).
 - Nunca se fabrica un indicador neutral ante un fallo.
+
+El detalle operativo de las muestras no medidas (causa estable + tamaño
+intentado + memoria disponible del ejecutor) se devuelve como 4º elemento de
+``evaluar_universo`` y lo publica el CLI en stdout; no se persiste: el payload
+gobernado (``evaluacion_corrida.v1``/``splicing_shadow``) no cambia.
 """
 
 from __future__ import annotations
 
 import io
+import os
 import time
 from typing import Any, Callable, Mapping, Optional
 
@@ -36,6 +42,36 @@ CATEGORIAS_ANOTADAS = ("splicing", "copy_move")
 CAUSA_ANOTACION_AUSENTE = "anotacion_pendiente"
 CAUSA_ORIGINAL_AUSENTE = "original_ausente"
 REVISION_PESOS_VACIA = "0" * 64
+# Espejo documentado del default del envoltorio Docker (``MEMORIA_DEFAULT``):
+# el detalle operativo reporta la memoria efectiva del ejecutor sin acoplarse a él.
+MEMORIA_EJECUTOR_DEFAULT = "8g"
+
+
+def memoria_disponible_ejecutor(env: Mapping[str, str] | None = None) -> str:
+    """Memoria efectiva del ejecutor aislado (entorno o default del envoltorio)."""
+    valor = ((env or os.environ).get("CATNET_DOCKER_MEMORY") or "").strip()
+    return valor or MEMORIA_EJECUTOR_DEFAULT
+
+
+def dimensiones_de_binario(contenido: bytes) -> tuple[Optional[int], Optional[int]]:
+    """Dimensiones ``(ancho, alto)`` del binario; ``(None, None)`` si es ilegible."""
+    try:
+        with Image.open(io.BytesIO(contenido)) as imagen:
+            ancho, alto = imagen.size
+        return (int(ancho), int(alto))
+    except Exception:  # noqa: BLE001 — un binario ilegible no es un tamaño
+        return (None, None)
+
+
+def _detalle_no_medible(causa: str, contenido: bytes | None = None) -> dict[str, Any]:
+    """Causa estable + tamaño intentado + memoria disponible. Sin ids ni rutas."""
+    ancho, alto = dimensiones_de_binario(contenido) if contenido is not None else (None, None)
+    return {
+        "causa": causa,
+        "ancho_px": ancho,
+        "alto_px": alto,
+        "memoria_disponible": memoria_disponible_ejecutor(),
+    }
 
 
 def mime_de_binario(contenido: bytes) -> str:
@@ -125,9 +161,11 @@ def evaluar_universo(
     muestras: list[dict[str, Any]], *,
     frontera: Any,
     cargador_binarios: Callable[[dict[str, Any]], bytes],
-) -> tuple[list[ResultadoMuestra], dict[str, int], str]:
-    """Evalúa el universo con la frontera CAT-Net y devuelve resultados, causas y revisión.
+) -> tuple[list[ResultadoMuestra], dict[str, int], str, list[dict[str, Any]]]:
+    """Evalúa el universo con la frontera CAT-Net.
 
+    Devuelve resultados, causas, revisión y ``detalles_no_medibles`` (causa +
+    tamaño intentado + memoria disponible) con una entrada por muestra no medida.
     La revisión de pesos sale del manifiesto atestado; si la atestación falla,
     ninguna muestra se infiere y se devuelve la revisión vacía (``"0"*64``).
     """
@@ -146,9 +184,11 @@ def evaluar_universo(
             ) for muestra in muestras],
             causas_por_muestra,
             REVISION_PESOS_VACIA,
+            [_detalle_no_medible(exc.codigo) for _muestra in muestras],
         )
 
     resultados: list[ResultadoMuestra] = []
+    detalles_no_medibles: list[dict[str, Any]] = []
     for muestra in muestras:
         categoria = str(muestra["categoria"])
         variante = muestra.get("variante")
@@ -163,6 +203,7 @@ def evaluar_universo(
                 categoria, estado="no_evaluable", variante=variante,
                 tiene_zona=zona is not None,
             ))
+            detalles_no_medibles.append(_detalle_no_medible(CAUSA_ORIGINAL_AUSENTE))
             continue
         mime = mime_de_binario(binario)
         try:
@@ -174,6 +215,7 @@ def evaluar_universo(
                 categoria, estado=estado, variante=variante,
                 tiene_zona=zona is not None,
             ))
+            detalles_no_medibles.append(_detalle_no_medible(exc.codigo, binario))
             continue
         bbox = bbox_desde_mapa(salida["mapa_png"])
         resultados.append(ResultadoMuestra(
@@ -186,7 +228,7 @@ def evaluar_universo(
             iou=iou(zona, bbox) if zona is not None and bbox is not None else None,
             latencia_ms=salida["duracion_ms"],
         ))
-    return resultados, causas_por_muestra, revision_pesos_sha256
+    return resultados, causas_por_muestra, revision_pesos_sha256, detalles_no_medibles
 
 
 def reporte_a_evaluacion_corrida(
@@ -246,9 +288,12 @@ def reporte_a_evaluacion_corrida(
 
 
 __all__ = [
+    "MEMORIA_EJECUTOR_DEFAULT",
     "bbox_desde_mapa",
     "construir_universo",
+    "dimensiones_de_binario",
     "evaluar_universo",
+    "memoria_disponible_ejecutor",
     "mime_de_binario",
     "reporte_a_evaluacion_corrida",
 ]

@@ -11,10 +11,10 @@ manifiesto local + ``runtime_freeze`` aprobado, envoltorio ejecutable y
 disponibilidad de Docker (informativa sin ``--live``).
 
 Con ``--live`` (opt-in): ``check.py`` por el envoltorio (Python 3.6.x / torch
-1.1.0 / torchvision 0.3.0), inferencia real sobre un JPEG sintético
-determinista 256×256, reproducibilidad exacta con ``--repetir`` y negativos
-(imagen Docker inexistente, JPEG corrupto y manifiesto ausente). Nunca usa el
-corpus gobernado ni escribe manifiestos.
+1.1.0 / torchvision 0.3.0), inferencia real sobre dos JPEG sintéticos
+deterministas (256×256 sin división y 1152×1152 por pedazos), reproducibilidad
+exacta con ``--repetir`` y negativos (imagen Docker inexistente, JPEG corrupto y
+manifiesto ausente). Nunca usa el corpus gobernado ni escribe manifiestos.
 """
 
 from __future__ import annotations
@@ -54,20 +54,23 @@ SALIDA_CONFIG = 2
 TIMEOUT_RUNTIME_S = 300
 MARGEN_ENVOLTORIO_S = 10
 LADO_FIXTURE = 256
+# Fixture por pedazos: 1152 = 1024 + 128 → 2×2 pedazos con bordes parciales de
+# 128 px; supera UMBRAL_DIVISION_PX (1024) y ejerce el camino nuevo.
+LADO_FIXTURE_PEDAZOS = 1152
 
 
 def _linea(chequeo: str, estado: str, codigo: str) -> dict:
     return {"chequeo": chequeo, "estado": estado, "codigo": codigo}
 
 
-def _jpeg_sintetico() -> bytes:
-    """JPEG determinista 256×256 (semilla fija por construcción)."""
+def _jpeg_sintetico(lado: int = LADO_FIXTURE) -> bytes:
+    """JPEG determinista `lado`×`lado` (semilla fija por construcción)."""
     from PIL import Image
 
-    imagen = Image.new("RGB", (LADO_FIXTURE, LADO_FIXTURE))
+    imagen = Image.new("RGB", (lado, lado))
     pixeles = imagen.load()
-    for y in range(LADO_FIXTURE):
-        for x in range(LADO_FIXTURE):
+    for y in range(lado):
+        for x in range(lado):
             pixeles[x, y] = (
                 (x * 7 + y * 3) % 256,
                 (x * 5 + y * 11) % 256,
@@ -168,29 +171,36 @@ def _verificar_runtime(args: argparse.Namespace) -> dict:
 
 def _inferencia_live(args: argparse.Namespace) -> tuple[list[dict], int]:
     try:
-        jpeg = _jpeg_sintetico()
+        fixtures = (
+            ("inferencia", _jpeg_sintetico()),
+            ("inferencia_pedazos", _jpeg_sintetico(LADO_FIXTURE_PEDAZOS)),
+        )
     except Exception:  # noqa: BLE001 — Pillow ausente o fixture fallida
         return [_linea("inferencia", "no_apto", "dependencia_incompatible")], 1
     frontera = FronteraCATNet(configuracion=_config_frontera(args))
-    salidas = []
-    for _ in range(args.repetir):
+    lineas: list[dict] = []
+    for chequeo, jpeg in fixtures:
+        salidas = []
         try:
-            salidas.append(frontera.inferir(jpeg, mime="image/jpeg"))
+            for _ in range(args.repetir):
+                salidas.append(frontera.inferir(jpeg, mime="image/jpeg"))
         except CATNetError as exc:
-            return [_linea("inferencia", "no_apto", exc.codigo)], 1
-    primera = salidas[0]
-    if not math.isfinite(primera["indicador"]) or not 0.0 <= primera["indicador"] <= 1.0:
-        return [_linea("inferencia", "no_apto", "salida_invalida")], 1
-    if (not primera["mapa_png"].startswith(b"\x89PNG\r\n\x1a\n")
-            or primera["ancho_px"] <= 0 or primera["alto_px"] <= 0):
-        return [_linea("inferencia", "no_apto", "salida_invalida")], 1
-    for salida in salidas[1:]:
-        if (salida["indicador"] != primera["indicador"]
-                or salida["area_sospechosa_pct"] != primera["area_sospechosa_pct"]
-                or salida["mapa_png"] != primera["mapa_png"]):
-            return [_linea("inferencia", "no_apto", "salida_invalida"),
-                    _linea("reproducibilidad", "no_apto", "salida_invalida")], 1
-    lineas = [_linea("inferencia", "apto", "ok")]
+            return lineas + [_linea(chequeo, "no_apto", exc.codigo)], 1
+        primera = salidas[0]
+        if not math.isfinite(primera["indicador"]) or not 0.0 <= primera["indicador"] <= 1.0:
+            return lineas + [_linea(chequeo, "no_apto", "salida_invalida")], 1
+        if (not primera["mapa_png"].startswith(b"\x89PNG\r\n\x1a\n")
+                or primera["ancho_px"] <= 0 or primera["alto_px"] <= 0):
+            return lineas + [_linea(chequeo, "no_apto", "salida_invalida")], 1
+        for salida in salidas[1:]:
+            if (salida["indicador"] != primera["indicador"]
+                    or salida["area_sospechosa_pct"] != primera["area_sospechosa_pct"]
+                    or salida["mapa_png"] != primera["mapa_png"]):
+                return lineas + [
+                    _linea(chequeo, "no_apto", "salida_invalida"),
+                    _linea("reproducibilidad", "no_apto", "salida_invalida"),
+                ], 1
+        lineas.append(_linea(chequeo, "apto", "ok"))
     if args.repetir > 1:
         lineas.append(_linea("reproducibilidad", "apto", "ok"))
     return lineas, 0

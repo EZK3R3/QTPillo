@@ -109,7 +109,7 @@ def _cmd_run(args: argparse.Namespace, deps: Optional[dict[str, Any]]) -> int:
         return 2
 
     frontera = deps.get("frontera") or FronteraCATNet(configuracion=resolver_configuracion())
-    resultados, causas_por_muestra, revision_pesos = evaluar_universo(
+    resultados, causas_por_muestra, revision_pesos, detalles_no_medibles = evaluar_universo(
         universo, frontera=frontera, cargador_binarios=_resolver_cargador(deps),
     )
 
@@ -166,6 +166,7 @@ def _cmd_run(args: argparse.Namespace, deps: Optional[dict[str, Any]]) -> int:
         "no_evaluables": resultado["no_evaluables"],
         "fallos": resultado["fallos"],
         "causas_por_muestra": causas_por_muestra,
+        "detalles_no_medibles": detalles_no_medibles,
     }, ensure_ascii=False))
     return 0
 

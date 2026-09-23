@@ -231,6 +231,17 @@ opt-in (`--live`). El indicador `splicing_prob` es el **percentil 99** del mapa 
 manipulación por píxel, sin calibrar. **TruFor permanece visible pero inactivo**
 (`trufor_prob` omitida con `licencia_no_aprobada`): no se descarga ni activa.
 
+**Medición por pedazos deterministas.** Las fotos grandes del corpus se miden
+por pedazos fijos de 1024 px: por encima de ese lado mayor el ejecutor recorta
+el tensor upstream `(RGB + DCTvol)` —sin reencodar la imagen—, corre el mismo
+modelo por pedazo y pega un único mapa con pegado simple, sin solape y en orden
+fijo; el mapa conserva la resolución del upstream (1/4 de la entrada) y la
+memoria queda acotada por pedazo en vez de crecer con la imagen completa. El
+tope duro por evidencia es 150 s: una imagen extrema que no entra aun con
+pedazos queda no-medible con causa estable más tamaño intentado y memoria
+disponible, sin caídas del ejecutor, sin valores inventados y sin bloquear la
+oficialidad del conjunto (D-3).
+
 **Salida → señales**: `splicing_prob` ∈ [0, 1] en **shadow** (peso, contribución
 y veto nulos; el score no cambia), y `trufor_prob` omitida. El mapa de
 manipulación se persiste como evidencia derivada `mapa_forense` (PNG lossless,

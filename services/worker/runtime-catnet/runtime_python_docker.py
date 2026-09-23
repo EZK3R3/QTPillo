@@ -23,16 +23,26 @@ del padre. Sin ninguno de los dos → ``fallo_interno``.
 Contrato de salida (una sola línea JSON por stdout):
 
 - salida del child: se reenvía su última línea JSON y se propaga su exit;
-- timeout del contenedor (124 sin JSON): ``{"ok": false, "codigo": "timeout"}``;
+- timeout del contenedor (124 sin JSON): ``{"ok": false, "codigo": "timeout",
+  "detalle": {...}}`` con ancho/alto del JPEG intentado, memoria disponible y
+  timeout;
 - docker o imagen no disponibles (125/126/127 sin JSON): ``contenedor_no_disponible``;
+- SIGKILL del contenedor (137 sin JSON, típicamente OOM): ``memoria_insuficiente``
+  con el mismo ``detalle``;
 - payload inválido o child sin JSON válido (exit 0): ``salida_invalida``;
 - otro exit sin JSON: ``fallo_interno``.
+
+El ``detalle`` es la superficie operativa de "causa estable más tamaño intentado
+y memoria disponible": nunca trazas crudas, nunca un valor fabricado. El
+``timeout`` interno sale 124 y el SIGKILL del contenedor 137, por eso son
+distinguibles.
 
 Nunca imprime rutas del host ni hashes en su propia salida.
 """
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import shutil
@@ -50,12 +60,48 @@ FALLO_INTERNO = "fallo_interno"
 CONTENEDOR_NO_DISPONIBLE = "contenedor_no_disponible"
 SALIDA_INVALIDA = "salida_invalida"
 TIMEOUT = "timeout"
+MEMORIA_INSUFICIENTE = "memoria_insuficiente"
 
 
-def _fallo(codigo: str) -> int:
-    sys.stdout.write(json.dumps({"ok": False, "codigo": codigo}, sort_keys=True) + "\n")
+def _fallo(codigo: str, detalle: dict | None = None) -> int:
+    respuesta: dict = {"ok": False, "codigo": codigo}
+    if detalle is not None:
+        respuesta["detalle"] = detalle
+    sys.stdout.write(json.dumps(respuesta, sort_keys=True) + "\n")
     sys.stdout.flush()
     return 1
+
+
+def _dimensiones_jpeg(payload: dict) -> tuple[int | None, int | None]:
+    """Alto/ancho del JPEG del payload, best-effort y solo stdlib.
+
+    Recorre los marcadores hasta un SOF; ``(None, None)`` si no se puede leer.
+    Nunca se inventa un tamaño.
+    """
+    try:
+        crudo = base64.b64decode(str(payload.get("imagen_b64") or ""), validate=True)
+    except Exception:  # noqa: BLE001 — payload sin base64 válido
+        return (None, None)
+    indice = 2  # salta el SOI
+    while indice + 9 <= len(crudo):
+        if crudo[indice] != 0xFF:
+            indice += 1
+            continue
+        marcador = crudo[indice + 1]
+        if marcador == 0xD9:  # EOI sin SOF
+            break
+        if marcador in (0xD8, 0x01) or 0xD0 <= marcador <= 0xD7:
+            indice += 2
+            continue
+        longitud = int.from_bytes(crudo[indice + 2:indice + 4], "big")
+        if longitud < 2:
+            break
+        if 0xC0 <= marcador <= 0xCF and marcador not in (0xC4, 0xC8, 0xCC):
+            alto = int.from_bytes(crudo[indice + 5:indice + 7], "big")
+            ancho = int.from_bytes(crudo[indice + 7:indice + 9], "big")
+            return (ancho, alto)
+        indice += 2 + longitud
+    return (None, None)
 
 
 def _dentro_de(ruta: str, directorio: str) -> bool:
@@ -153,13 +199,15 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError:
         return _fallo(FALLO_INTERNO)
     limite_s = max(1, int(timeout_ms / 1000) - MARGEN_ARRANQUE_S)
+    # Los límites se resuelven antes de los chequeos de docker para poder
+    # reportar la memoria efectiva en el detalle; el comando no cambia.
+    cpus = (os.environ.get("CATNET_DOCKER_CPUS") or "").strip() or CPUS_DEFAULT
+    memoria = (os.environ.get("CATNET_DOCKER_MEMORY") or "").strip() or MEMORIA_DEFAULT
 
     docker = shutil.which("docker")
     if docker is None or not _imagen_disponible(docker, imagen):
         return _fallo(CONTENEDOR_NO_DISPONIBLE)
 
-    cpus = (os.environ.get("CATNET_DOCKER_CPUS") or "").strip() or CPUS_DEFAULT
-    memoria = (os.environ.get("CATNET_DOCKER_MEMORY") or "").strip() or MEMORIA_DEFAULT
     comando = _construir_comando(
         docker=docker, imagen=imagen, runtime_dir=runtime_dir, script=script,
         pesos=pesos, source_dir=source_dir, limite_s=limite_s,
@@ -187,9 +235,21 @@ def main(argv: list[str] | None = None) -> int:
             return proc.returncode
 
     if proc.returncode == 124:
-        return _fallo(TIMEOUT)
+        ancho, alto = _dimensiones_jpeg(payload)
+        return _fallo(TIMEOUT, detalle={
+            "ancho_px": ancho, "alto_px": alto,
+            "memoria_disponible": memoria, "timeout_ms": timeout_ms,
+        })
     if proc.returncode in (125, 126, 127):
         return _fallo(CONTENEDOR_NO_DISPONIBLE)
+    if proc.returncode == 137:
+        # SIGKILL del contenedor (típicamente OOM): el `timeout` interno sale
+        # 124, por eso 137 es distinguible.
+        ancho, alto = _dimensiones_jpeg(payload)
+        return _fallo(MEMORIA_INSUFICIENTE, detalle={
+            "ancho_px": ancho, "alto_px": alto,
+            "memoria_disponible": memoria, "timeout_ms": timeout_ms,
+        })
     if proc.returncode == 0:
         return _fallo(SALIDA_INVALIDA)
     return _fallo(FALLO_INTERNO)

@@ -8,6 +8,10 @@ devuelve el contrato cerrado por stdout. Bloquea sockets y deshabilita CUDA
 antes de cualquier carga. Nunca recibe pesos por red ni escribe rutas locales en
 la salida.
 
+`ancho_px`/`alto_px` reportan las dimensiones del **mapa PNG emitido** (el
+upstream devuelve el mapa a 1/4 de la entrada y el PNG nunca supera
+`mapa_max_lado_px`), no las de la imagen de entrada.
+
 El modelo concreto del upstream fijado se aísla en `catnet_shim.py`, un modulo
 propio versionado junto a este child. Su contrato (`catnet_shim.v1`) y su
 SHA-256 se atestan en `modelos/CATNET_MANIFIESTO.local.json` (`shim_sha256`);
@@ -132,7 +136,6 @@ def main():
             fh.write(crudo)
             temporal = fh.name
         with Image.open(temporal) as imagen:
-            ancho, alto = imagen.size
             imagen.verify()
         # El shim recibe la copia efimera JPEG byte-for-byte: la huella DCT se
         # mide sobre el original y jamás se reencoda.
@@ -145,7 +148,7 @@ def main():
         if not math.isfinite(indicador) or not 0.0 <= indicador <= 1.0:
             _fallo("salida_invalida")
         area = float((planos >= corte).sum()) * 100.0 / float(planos.size)
-        png = _codificar_png(mapa, max_lado)
+        png, ancho_mapa, alto_mapa = _codificar_png(mapa, max_lado)
     except Exception as exc:  # noqa: BLE001
         if (type(exc).__name__ == "ShimIncompatible"
                 and getattr(exc, "codigo", "") == "dependencia_incompatible"):
@@ -166,8 +169,8 @@ def main():
         "indicador": round(indicador, 6),
         "area_sospechosa_pct": round(area, 6),
         "mapa_png_b64": base64.b64encode(png).decode("ascii"),
-        "ancho_px": int(ancho),
-        "alto_px": int(alto),
+        "ancho_px": int(ancho_mapa),
+        "alto_px": int(alto_mapa),
         "duracion_ms": round(duracion_ms, 2),
     })
 
@@ -185,6 +188,7 @@ def _sha256(ruta):
 
 
 def _codificar_png(mapa, max_lado):
+    """PNG lossless del mapa y dimensiones finales emitidas `(ancho, alto)`."""
     import numpy as np
     from PIL import Image
     gris = np.clip(mapa * 255.0, 0, 255).astype(np.uint8)
@@ -195,7 +199,7 @@ def _codificar_png(mapa, max_lado):
         imagen = imagen.resize((max(1, int(ancho * escala)), max(1, int(alto * escala))))
     buffer = io.BytesIO()
     imagen.save(buffer, format="PNG", optimize=False)
-    return buffer.getvalue()
+    return buffer.getvalue(), int(imagen.size[0]), int(imagen.size[1])
 
 
 if __name__ == "__main__":

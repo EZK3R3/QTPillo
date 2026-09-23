@@ -22,6 +22,13 @@ API (contrato cerrado):
     Devuelve el mapa de probabilidad de manipulación por píxel con la semántica
     exacta del upstream: ``softmax(pred, dim=0)[1]``, en gris `(H, W)` y
     `float64`. Solo acepta JPEG; la copia es byte-for-byte (nunca reencoda).
+    Si el lado mayor del JPEG supera ``UMBRAL_DIVISION_PX`` (1024), la medición
+    se hace por **pedazos deterministas** de ``LADO_PEDAZO_PX`` (1024) px: se
+    recorta el tensor upstream `(RGB + DCTvol)` — nunca la imagen —, se corre el
+    mismo forward por pedazo y se pega un único mapa con pegado simple, sin
+    solape, en orden fila-mayor (y exterior, x interior). El mapa conserva la
+    resolución del upstream (`ESCALA_MAPA` = 1/4 de la entrada). Con lado mayor
+    ≤ 1024 el camino es el de siempre, sin división.
 - ``postprocesar_logits(logits)``
     Núcleo puro y testeable de esa semántica.
 
@@ -41,6 +48,16 @@ RUTA_CONFIG_UPSTREAM = "experiments/CAT_full.yaml"
 BLOQUES_ENTRADA = ("RGB", "DCTvol", "qtable")
 CANAL_MANIPULACION = 1
 OPCIONES_TEST = ("TEST.FLIP_TEST", "False", "TEST.NUM_SAMPLES", "0")
+
+# División determinista por pedazos: fija y re-atestada (no configurable por
+# entorno). Por encima del umbral, el mapa se construye con pedazos de 1024 px
+# sin solape, en orden fila-mayor y con pegado simple; se recorta el tensor
+# upstream, jamás se reencoda la imagen.
+LADO_PEDAZO_PX = 1024
+UMBRAL_DIVISION_PX = 1024
+# El upstream devuelve el mapa a 1/4 de la entrada: `network_CAT.forward` baja
+# la resolución con conv1/conv2 (stride 2) y el flujo DCT reestructura por H//8.
+ESCALA_MAPA = 4
 
 
 class ShimIncompatible(RuntimeError):
@@ -126,26 +143,31 @@ def cargar_modelo(pesos_ruta, device, source_dir=None, _cargar=None):
 
 
 def mapa_manipulacion(handle, ruta_jpeg, device, _inferir=None):
-    """Ejecuta el modelo sobre un JPEG y devuelve el mapa `(H, W)` prob. canal 1."""
+    """Ejecuta el modelo sobre un JPEG y devuelve el mapa `(H, W)` prob. canal 1.
+
+    Con lado mayor > ``UMBRAL_DIVISION_PX`` mide por pedazos deterministas de
+    ``LADO_PEDAZO_PX``; con lado mayor ≤ 1024 conserva el camino sin división.
+    """
     if not isinstance(handle, dict) or "modelo" not in handle:
         raise ShimIncompatible("handle_invalido")
     if not ruta_jpeg or not os.path.isfile(ruta_jpeg):
         raise ShimIncompatible("original_ausente")
     if _inferir is not None:  # costura de test
         return postprocesar_logits(_inferir(handle, ruta_jpeg, device))
+    if _lado_mayor(ruta_jpeg) > UMBRAL_DIVISION_PX:
+        return _mapa_por_pedazos(handle, ruta_jpeg, device)
     return postprocesar_logits(_inferir_upstream(handle, ruta_jpeg, device))
 
 
-def _inferir_upstream(handle, ruta_jpeg, device):
-    """Adapta el `tools/infer.py` del upstream a un único JPEG ya copiado."""
+def _tensor_upstream(handle, ruta_jpeg):
+    """Tensor `(RGB + DCTvol, H, W)` y qtable del JPEG, copiado byte-for-byte."""
     import tempfile
 
     try:
-        import torch
+        import torch  # noqa: F401 — torch ausente debe fallar cerrado, igual que hoy
         from Splicing.data.dataset_arbitrary import arbitrary
     except Exception:  # noqa: BLE001
         raise ShimIncompatible("upstream_o_torch_no_disponible")
-    modelo = handle["modelo"]
     temporal = tempfile.mkdtemp(prefix="catnet-input-")
     entrada = os.path.join(temporal, "input")
     os.makedirs(entrada)
@@ -160,16 +182,8 @@ def _inferir_upstream(handle, ruta_jpeg, device):
         )
         if len(dataset.tamp_list) != 1:
             raise ShimIncompatible("entrada_no_unica")
-        image, _, qtable = dataset.get_tamp(0)
-        modelo.eval()
-        with torch.no_grad():
-            # Red directa: el label no participa; forward exacto (x, qtable).
-            pred = modelo(
-                image.unsqueeze(0).to(device),
-                qtable.unsqueeze(0).to(device),
-            )
-        pred = torch.squeeze(pred, 0)
-        return pred.cpu().numpy()
+        tensor, _, qtable = dataset.get_tamp(0)
+        return tensor, qtable
     except ShimIncompatible:
         raise
     except Exception:  # noqa: BLE001
@@ -180,13 +194,95 @@ def _inferir_upstream(handle, ruta_jpeg, device):
         shutil.rmtree(temporal, ignore_errors=True)
 
 
+def _forward_upstream(handle, tensor, qtable, device):
+    """Un forward exacto `(x, qtable)` sobre el tensor recibido. Devuelve logits."""
+    try:
+        import torch
+    except Exception:  # noqa: BLE001
+        raise ShimIncompatible("upstream_o_torch_no_disponible")
+    modelo = handle["modelo"]
+    try:
+        modelo.eval()
+        with torch.no_grad():
+            # Red directa: el label no participa; forward exacto (x, qtable).
+            pred = modelo(
+                tensor.unsqueeze(0).to(device),
+                qtable.unsqueeze(0).to(device),
+            )
+        return torch.squeeze(pred, 0).cpu().numpy()
+    except ShimIncompatible:
+        raise
+    except Exception:  # noqa: BLE001
+        raise ShimIncompatible("inferencia_fallida")
+
+
+def _inferir_upstream(handle, ruta_jpeg, device):
+    """Adapta el `tools/infer.py` del upstream a un único JPEG ya copiado."""
+    tensor, qtable = _tensor_upstream(handle, ruta_jpeg)
+    return _forward_upstream(handle, tensor, qtable, device)
+
+
+def _lado_mayor(ruta_jpeg):
+    """Lado mayor del JPEG según su encabezado; 0 si no se puede leer.
+
+    Un 0 nunca divide: la imagen ilegible falla después en el camino sin
+    división, con el mismo error seguro que hoy.
+    """
+    try:
+        from PIL import Image
+
+        with Image.open(ruta_jpeg) as imagen:
+            ancho, alto = imagen.size
+        return max(int(ancho), int(alto))
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def _grilla_pedazos(alto, ancho):
+    """Pedazos `(y0, y1, x0, x1)`: fila-mayor, sin solape, cobertura exacta."""
+    return [
+        (y0, min(y0 + LADO_PEDAZO_PX, alto), x0, min(x0 + LADO_PEDAZO_PX, ancho))
+        for y0 in range(0, alto, LADO_PEDAZO_PX)
+        for x0 in range(0, ancho, LADO_PEDAZO_PX)
+    ]
+
+
+def _mapa_por_pedazos(handle, ruta_jpeg, device):
+    """Mapa completo por pedazos deterministas sobre el tensor upstream.
+
+    El recorte es del tensor (nunca de la imagen): RGB es un recorte de píxeles
+    y `DCTvol` se calcula por posición desde los coeficientes indexados por
+    bloque, así que el recorte alineado a 8 px es equivalente exacto. El pegado
+    es simple y sin solape; el mapa conserva la resolución del upstream (1/4).
+    """
+    import numpy as np
+
+    tensor, qtable = _tensor_upstream(handle, ruta_jpeg)
+    alto, ancho = int(tensor.shape[1]), int(tensor.shape[2])
+    mapa = np.zeros((alto // ESCALA_MAPA, ancho // ESCALA_MAPA), dtype=np.float64)
+    for y0, y1, x0, x1 in _grilla_pedazos(alto, ancho):
+        logits = _forward_upstream(handle, tensor[:, y0:y1, x0:x1], qtable, device)
+        if logits.shape != (
+            2, (y1 - y0) // ESCALA_MAPA, (x1 - x0) // ESCALA_MAPA,
+        ):
+            raise ShimIncompatible("forma_de_logits_invalida")
+        mapa[
+            y0 // ESCALA_MAPA:y1 // ESCALA_MAPA,
+            x0 // ESCALA_MAPA:x1 // ESCALA_MAPA,
+        ] = postprocesar_logits(logits)
+    return mapa
+
+
 __all__ = [
     "BLOQUES_ENTRADA",
     "CANAL_MANIPULACION",
     "CONFIGURACION",
     "CONTRATO",
+    "ESCALA_MAPA",
+    "LADO_PEDAZO_PX",
     "REVISION_UPSTREAM",
     "ShimIncompatible",
+    "UMBRAL_DIVISION_PX",
     "cargar_modelo",
     "mapa_manipulacion",
     "postprocesar_logits",

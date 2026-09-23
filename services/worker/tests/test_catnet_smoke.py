@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import stat
@@ -148,6 +149,18 @@ class TestSmokeEstatico:
         artefactos = _artefactos(tmp_path)
         proc = _ejecutar(*_args(tmp_path, artefactos), "--repetir", "0")
         assert proc.returncode == 2
+
+    def test_jpeg_sintetico_pedazos_es_determinista_y_del_lado_pedido(self):
+        from PIL import Image
+
+        modulo = _cargar_modulo("smoke_catnet_fixture_pedazos", SMOKE_PATH)
+        assert modulo.LADO_FIXTURE_PEDAZOS > 1024
+        primero = modulo._jpeg_sintetico(modulo.LADO_FIXTURE_PEDAZOS)
+        segundo = modulo._jpeg_sintetico(modulo.LADO_FIXTURE_PEDAZOS)
+        assert primero.startswith(b"\xff\xd8\xff")
+        assert primero == segundo
+        with Image.open(io.BytesIO(primero)) as imagen:
+            assert imagen.size == (1152, 1152)
 
 
 class TestSmokeRuntimeTimeout:
