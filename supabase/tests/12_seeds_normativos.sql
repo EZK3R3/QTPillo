@@ -97,7 +97,7 @@ select is((select count(*)::int from public.dias_no_habiles where ciudad_id is n
           'ningun festivo local todavia');
 
 -- ── Modelos ─────────────────────────────────────────────────────────────────
-select is((select count(*)::int from public.modelos_ia), 17, 'diecisiete modelos registrados');
+select is((select count(*)::int from public.modelos_ia), 18, 'dieciocho modelos registrados');
 select is((select count(*)::int from public.modelos_ia where licencia = 'AGPL-3.0'), 0,
           'NINGUN modelo es AGPL-3.0');
 select is((select array_agg(clave order by clave) from public.modelos_ia where not activo),
@@ -109,8 +109,8 @@ select ok((select bool_and(prompt_version is not null) from public.modelos_ia wh
            'todos los VLM declaran prompt_version');
 select ok(exists (select 1 from public.modelos_ia where clave = 'motor-reglas-pico-placa' and tipo = 'motor_reglas'),
           'el motor de reglas esta registrado como modelo para que su clasificacion sea trazable');
-select is((select count(distinct tipo)::int from public.modelos_ia), 10,
-           'los 17 modelos cubren los 10 tipos del enum');
+select is((select count(distinct tipo)::int from public.modelos_ia), 11,
+           'los 18 modelos cubren los 11 tipos del enum: el evaluador normativo estrena el tipo llm');
 
 -- ── Configuracion ───────────────────────────────────────────────────────────
 select is((select count(distinct clave)::int from public.configuraciones), 10,

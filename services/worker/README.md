@@ -176,6 +176,47 @@ Sin `NEUROCNT_CONSULTA_SMOKE=1` el CLI sale con 3 y no abre nada; el smoke nunca
 red real (transporte simulado y resolver falso) y su salida es JSON con códigos y
 conteos, sin HTML ni URLs con secretos.
 
+## Evaluación normativa textual (adaptador del evaluador)
+
+`adaptadores/inferencia/neurocnt_evaluador.py` implementa `ProveedorEvaluacion`
+para la posición 6 de NeuroCNT. El perímetro es estrictamente textual: entrega el
+snapshot completo ya validado por el núcleo (hechos, contexto, vehículo, todas
+las consultas cerradas con sus fragmentos en orden y el catálogo habilitado
+completo) en un único POST `chat/completions` con `response_format` json_schema
+de `neurocnt_resultado_normativo.v1` y temperatura 0; sin imágenes, navegación ni
+herramientas. Antes de red comprueba el contrato de la solicitud y la
+coincidencia exacta de `modelo_id`, `prompt_version`, `schema_salida`,
+`catalogo_version` y `confianza_version`. La identidad
+`neurocnt-evaluador-innti-dev` (`tipo=llm`, prompt `neurocnt-evaluacion.v1`) la
+siembra el lote 89 y la configuración es fail-closed: sin
+`NEUROCNT_EVALUADOR_HABILITADO=1` no se construye ni transmite solicitud.
+
+La entrega se defiende contra instrucciones embebidas: el adaptador escanea los
+`fragmento_snapshot` sin alterar lo entregado, registra en el evento el conteo y
+las referencias `(consulta_id, orden)` —nunca el texto— y agrega el marcador
+`instruccion_embebida_descartada` a las `incertidumbres` de cada candidata. La
+respuesta se valida contra el contrato y su contenido se verifica por candidata:
+razonamiento interno, placa completa, dato personal o secreto descartan solo esa
+candidata con el motivo seguro `explicacion_con_contenido_no_seguro`; si no queda
+ninguna, el estado pasa a `fallida`. Timeout, transporte y HTTP 408/425/429/5xx
+admiten un único reintento con el mismo body y la misma traza; un rechazo
+permanente no se reintenta. La observabilidad expone versiones, latencias,
+intentos, conteos y usage numérico saneado, nunca contenido. La orquestación
+durable, lease, token y pasos pertenecen a la posición 7.
+
+Comandos controlados del smoke:
+
+```text
+NEUROCNT_EVALUADOR_SMOKE=1 pnpm worker:neurocnt-evaluador:smoke
+NEUROCNT_EVALUADOR_SMOKE_LIVE=1 pnpm worker:neurocnt-evaluador:smoke
+```
+
+Sin opt-in el CLI sale con 3 y no abre nada. El modo offline corre fixtures
+adversariales con transporte simulado (nunca red real); el modo live es la
+comprobación real mínima y exige `NEUROCNT_EVALUADOR_HABILITADO=1`, URL, UUID de
+modelo y `INNTI_DEV_API_KEY`. La salida es JSON con códigos y conteos, sin
+prompt, fragmentos, respuesta cruda ni credenciales.
+
 ## Recaptura v7 (operación shadow)
 
 El productor `recaptura_pantalla_shadow` ejecuta únicamente el detector propio

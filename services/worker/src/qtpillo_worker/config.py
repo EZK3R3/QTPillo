@@ -271,14 +271,14 @@ def _booleano(env: Mapping[str, str], nombre: str, default: str = "0") -> bool:
     raise ConfiguracionInvalida(f"{nombre} inválido")
 
 
-def _url_vlm(valor: str) -> str:
+def _url_https_aprobada(valor: str, nombre: str) -> str:
     """Valida un destino HTTPS sin credenciales, query, fragmento ni puerto."""
     url = valor.strip().rstrip("/")
     try:
         partes = urlsplit(url)
         puerto = partes.port
     except ValueError as exc:
-        raise ConfiguracionInvalida("NEUROCNT_VLM_BASE_URL inválida") from exc
+        raise ConfiguracionInvalida(f"{nombre} inválida") from exc
     if (
         partes.scheme != "https"
         or not partes.netloc
@@ -289,9 +289,9 @@ def _url_vlm(valor: str) -> str:
         or puerto is not None
         or "@" in partes.netloc
     ):
-        raise ConfiguracionInvalida("NEUROCNT_VLM_BASE_URL inválida")
+        raise ConfiguracionInvalida(f"{nombre} inválida")
     if any(ord(caracter) < 32 or caracter.isspace() for caracter in url):
-        raise ConfiguracionInvalida("NEUROCNT_VLM_BASE_URL inválida")
+        raise ConfiguracionInvalida(f"{nombre} inválida")
     return url
 
 
@@ -330,7 +330,91 @@ def cargar_configuracion_neurocnt_vlm(
         raise ConfiguracionInvalida("NEUROCNT_VLM_MODELO_ID inválido") from exc
     return ConfiguracionNeuroCNTVLM(
         habilitado=True,
-        base_url=_url_vlm(base_url),
+        base_url=_url_https_aprobada(base_url, "NEUROCNT_VLM_BASE_URL"),
+        modelo_id=modelo_id,
+        api_key=api_key,
+        timeout_s=timeout_s,
+        max_intentos=max_intentos,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class ConfiguracionNeuroCNTEvaluador:
+    """Configuración fail-closed exclusiva de la evaluación normativa NeuroCNT."""
+
+    habilitado: bool = False
+    base_url: str = ""
+    modelo_id: str = ""
+    api_key: str = ""
+    timeout_s: int = 60
+    max_intentos: int = 2
+
+    def __repr__(self) -> str:
+        return (
+            "ConfiguracionNeuroCNTEvaluador(habilitado={!r}, base_url_configurada={!r}, "
+            "modelo_id_configurado={!r}, api_key_configurada={!r}, timeout_s={!r}, "
+            "max_intentos={!r})"
+        ).format(
+            self.habilitado,
+            bool(self.base_url),
+            bool(self.modelo_id),
+            bool(self.api_key),
+            self.timeout_s,
+            self.max_intentos,
+        )
+
+
+#: Destino aprobado de producción del evaluador normativo.
+DESTINOS_APROBADOS_NEUROCNT_EVALUADOR = ("https://api.innti.dev",)
+
+
+def cargar_configuracion_neurocnt_evaluador(
+    env: Mapping[str, str] | None = None,
+) -> ConfiguracionNeuroCNTEvaluador:
+    """Carga la habilitación del evaluador; por defecto no puede abrir red."""
+    env = os.environ if env is None else env
+    habilitado = _booleano(env, "NEUROCNT_EVALUADOR_HABILITADO")
+    base_url = env.get("NEUROCNT_EVALUADOR_BASE_URL", "").strip()
+    modelo_id = env.get("NEUROCNT_EVALUADOR_MODELO_ID", "").strip()
+    api_key = env.get("INNTI_DEV_API_KEY", "").strip()
+    try:
+        timeout_s = int(env.get("NEUROCNT_EVALUADOR_TIMEOUT_S", "60"))
+        max_intentos = int(env.get("NEUROCNT_EVALUADOR_MAX_INTENTOS", "2"))
+    except (TypeError, ValueError) as exc:
+        raise ConfiguracionInvalida("configuración NeuroCNT evaluador inválida") from exc
+    if not 1 <= timeout_s <= 60:
+        raise ConfiguracionInvalida("NEUROCNT_EVALUADOR_TIMEOUT_S debe estar entre 1 y 60")
+    if not 1 <= max_intentos <= 2:
+        raise ConfiguracionInvalida("NEUROCNT_EVALUADOR_MAX_INTENTOS debe estar entre 1 y 2")
+    if not habilitado:
+        return ConfiguracionNeuroCNTEvaluador(
+            habilitado=False,
+            base_url=base_url,
+            modelo_id=modelo_id,
+            api_key=api_key,
+            timeout_s=timeout_s,
+            max_intentos=max_intentos,
+        )
+    if not base_url or not api_key or not modelo_id:
+        raise ConfiguracionInvalida("configuración NeuroCNT evaluador incompleta")
+    try:
+        UUID(modelo_id)
+    except (ValueError, AttributeError, TypeError) as exc:
+        raise ConfiguracionInvalida("NEUROCNT_EVALUADOR_MODELO_ID inválido") from exc
+    url = _url_https_aprobada(base_url, "NEUROCNT_EVALUADOR_BASE_URL")
+    entorno = env.get("QTPILLO_ENTORNO", "produccion").strip().lower()
+    if entorno not in {"desarrollo", "produccion"}:
+        raise ConfiguracionInvalida("QTPILLO_ENTORNO debe ser desarrollo|produccion")
+    if entorno == "produccion":
+        from .adaptadores.fuentes.geotemporal import validar_destino
+
+        try:
+            url = validar_destino(url, DESTINOS_APROBADOS_NEUROCNT_EVALUADOR, produccion=True)
+        except ValueError as exc:
+            raise ConfiguracionInvalida("NEUROCNT_EVALUADOR_BASE_URL fuera de allowlist") from exc
+    return ConfiguracionNeuroCNTEvaluador(
+        habilitado=True,
+        base_url=url,
         modelo_id=modelo_id,
         api_key=api_key,
         timeout_s=timeout_s,

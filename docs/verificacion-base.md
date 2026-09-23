@@ -274,6 +274,32 @@ Consulta normativa web controlada (allowlist por RPC auditada, marca `simulada` 
 
 Las versiones permanecen en `0.0.0` (sin bump ni tag). El rollback consiste en revertir el change set (sin migración aplicada no hay efectos) y, en una base desplegada, aplicar una corrección forward-only; `NEUROCNT_CONSULTA_SMOKE=0` desactiva el smoke. No se siembran fuentes ficticias ni se presentan consultas de prueba como reales: una fuente `simulada` solo se admite con `QTPILLO_ENTORNO=desarrollo`.
 
+## Evidencia de cierre técnico CA-neurocnt-evaluador — 2026-09-23
+
+Evaluación normativa textual: adaptador `NeuroCNTEvaluadorInntiDev` con preflight de versiones fijadas, un único POST con el snapshot completo, reintento idéntico solo ante transitorio, defensa determinista de instrucción embebida, verificación de contenido por candidata, identidad `neurocnt-evaluador-innti-dev` (lote 89, pgTAP 67) y smoke CLI de dos modos. Sin secretos, respuestas crudas ni URLs privadas.
+
+| Gate | Comando/entorno | Resultado |
+|---|---|---|
+| Lock | `uv lock --check` | **PASS** |
+| Suites focales sin red | `uv run --frozen python -m pytest services/worker/tests/test_neurocnt_evaluador.py services/worker/tests/test_neurocnt_evaluador_smoke.py -m 'not integracion' -q` | **59 passed, 1 deselected** |
+| Núcleo | `uv run --frozen python -m pytest packages/clasificador -q` | **127 passed** |
+| Contratos | `uv run --frozen python packages/contracts/neurocnt_contracts.py --check` | **OK: 10 NeuroCNT schemas; 7 SQL constraints (1 frozen)** |
+| Contratos generados (byte-igualdad) | `uv run --frozen python -m pytest packages/contracts/test_pg_jsonschema_contracts.py -q` | **61 passed** |
+| Gate Python | `uv run --frozen python scripts/verify.py` | **PASS (rc=0)**: bloque NeuroCNT `160 passed, 4 deselected`; bloque final `1372 passed, 1 skipped, 8 deselected`; 3 pruebas `unittest` del arnés también pasan |
+| Arnés PostgreSQL/pgTAP | `PGOPTIONS='-c lc_messages=C' HARNESS_PASSES=1` y shim `sed → /opt/homebrew/bin/gsed`; `bash infra/pg-harness/run.sh --tests` | **PASS: 70 archivos, 3448 ok, 0 not_ok**; la prueba 67 pasa 29/29, la 12 pasa 85/0 con 18 modelos y la 01 pasa 342/0; loader: 10 perfiles, 8 cargan, 0 fallos |
+| Supabase local con Docker | `pnpm db:reset` seguido de `pnpm db:test` | **PASS: 72 archivos, 3448 tests**, con la migración 89 aplicada en limpio; arnés y Supabase real coinciden en el total |
+| Smoke offline | `pnpm worker:neurocnt-evaluador:smoke` sin y con `NEUROCNT_EVALUADOR_SMOKE=1` | **exit 3** sin opt-in (fail-closed) y **exit 0** con opt-in (8 fixtures, 0 desviados); salida JSON con códigos y conteos, sin prompt, fragmentos, respuesta cruda ni credenciales |
+| Contratos/núcleo protegidos | `git diff --exit-code -- packages/contracts/schemas packages/contracts/congelados/lote29 packages/contracts/neurocnt_contracts.py packages/contracts/test_neurocnt_contracts.py packages/contracts/pg_jsonschema_contracts.py packages/clasificador supabase/migrations/20260915001100_46_contratos_compatibles_pg_jsonschema.sql supabase/tests/20_neurocnt_contratos.sql supabase/tests/33_contratos_compatibles_pg_jsonschema.sql` | **PASS; sin cambios protegidos** |
+
+La comprobación real mínima queda como **pendiente reproducible**: el destino aprobado `https://api.innti.dev` no resuelve desde este entorno (NXDOMAIN verificado con `dig @1.1.1.1 api.innti.dev` y `nslookup api.innti.dev` el 2026-09-23; `curl` responde «could not resolve host»). La credencial `INNTI_DEV_API_KEY` está presente en el archivo de variables del proyecto y no se leyó su valor. No se ejecutó ningún smoke live ni se abrió red contra el proveedor.
+
+- **Dueño:** desarrollador u operador que autorice la comprobación real.
+- **Pasos exactos:** con autorización explícita, exportar en el entorno `NEUROCNT_EVALUADOR_HABILITADO=1`, `NEUROCNT_EVALUADOR_BASE_URL=<destino aprobado>`, `NEUROCNT_EVALUADOR_MODELO_ID=<UUID de public.modelos_ia.clave = neurocnt-evaluador-innti-dev>`, `INNTI_DEV_API_KEY=<credencial>` y `NEUROCNT_EVALUADOR_SMOKE_LIVE=1`; ejecutar `pnpm worker:neurocnt-evaluador:smoke`; registrar exit, traza, intentos, candidatas y `schema_version` sin secretos.
+- **Configuración requerida:** `QTPILLO_ENTORNO=desarrollo` si el destino autorizado difiere de `https://api.innti.dev`, porque en producción el loader solo admite ese destino.
+- **Evidencia del intento:** resolución DNS fallida del destino aprobado (NXDOMAIN) con la credencial presente; el modo live sin opt-in sale 3 y con configuración incompleta sale 2, ya cubierto por las suites.
+
+Las versiones permanecen en `0.0.0` (sin bump ni tag). El rollback consiste en revertir el change set (sin migración aplicada no hay efectos) y, en una base desplegada, aplicar una corrección forward-only; los smokes quedan apagados por defecto (`NEUROCNT_EVALUADOR_HABILITADO=0`, `NEUROCNT_EVALUADOR_SMOKE=0`, `NEUROCNT_EVALUADOR_SMOKE_LIVE=0`).
+
 ## Limpieza
 
 Los documentos normativos describen el estado actual. La planificación técnica histórica `RoadmapReto1.md` se retiró después de conservar requisitos y decisiones vigentes en sus documentos canónicos. Se mantienen la fuente oficial `LineamientosTecnicos.pdf` y la guía de marca, porque aportan información primaria. Las versiones de JSON Schema identifican contratos, no borradores obsoletos.

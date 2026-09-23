@@ -50,6 +50,57 @@ fallo de transporte. Posesión de trabajos,
 persistencia de `extracciones_visuales`, reanudación y cierre transversal siguen
 siendo responsabilidad de la posición 7.
 
+### Evaluación normativa implementada (CA-neurocnt-evaluador)
+
+El worker ya dispone de `NeuroCNTEvaluadorInntiDev`, una implementación concreta
+de `ProveedorEvaluacion` que permanece separada de la orquestación durable. La
+identidad `neurocnt-evaluador-innti-dev` (`tipo=llm`, revisión
+`innti-dev+prompt:neurocnt-evaluacion.v1`, prompt `neurocnt-evaluacion.v1`,
+catálogo de hechos 1, confianza `confianza-informativa.v1`) es distinta de la
+fila shadow `innti-dev` y de la identidad VLM. La configuración es fail-closed:
+sin habilitación explícita no se construye ni transmite solicitud, y habilitada
+exige URL, UUID de modelo y credencial; en producción solo admite el destino
+aprobado `https://api.innti.dev`.
+
+El perímetro es estrictamente textual. El mensaje de usuario es el snapshot
+completo ya validado por el núcleo —hechos, contexto, vehículo, **todas** las
+consultas cerradas con sus fragmentos en orden y el catálogo habilitado
+completo— y la salida se pide como JSON estricto de
+`neurocnt_resultado_normativo.v1` con temperatura 0; sin imágenes, sin
+navegación y sin herramientas. Antes de red, el adaptador comprueba el contrato
+de la solicitud y la coincidencia exacta de `modelo_id`, `prompt_version`,
+`schema_salida`, `catalogo_version` y `confianza_version`.
+
+La entrega se defiende contra instrucciones embebidas de forma determinista: el
+prompt declara todo texto como dato no confiable y el adaptador escanea los
+`fragmento_snapshot` sin alterar la entrega. Al detectar una instrucción,
+registra en el evento el conteo y las referencias `(consulta_id, orden)` —nunca
+el texto— y agrega el marcador fijo `instruccion_embebida_descartada` a las
+`incertidumbres` de cada candidata (dedupe exacto; con veinte incertidumbres se
+omite el agregado). La evaluación continúa en todos los casos.
+
+La respuesta se verifica dos veces. Un defecto de forma o contrato rechaza la
+respuesta completa (`neurocnt_evaluador_salida_invalida`); el contenido se
+verifica por candidata sobre `explicacion` e `incertidumbres` (razonamiento
+interno, placa completa, dato personal o secreto). La candidata infractora se
+descarta con el motivo seguro `explicacion_con_contenido_no_seguro` y las demás
+sobreviven; si el estado era `con_candidatas` y no queda ninguna, pasa a
+`fallida`, coherente con el contrato publicado. El adaptador no replica la
+depuración de catálogo, citas y soporte mínimo: la resuelve `depurar_candidatas`
+del núcleo. Timeout, transporte y HTTP 408/425/429/5xx admiten un único
+reintento con el mismo body y la misma traza; un transitorio agotado es un fallo
+seguro reintentable y un rechazo permanente no se reintenta. El callback de
+observabilidad expone solo versiones, latencias, intentos, conteos, referencias
+de instrucciones, trazas y `usage` numérico saneado: nunca prompt, respuesta,
+fragmentos, explicaciones, PII ni credenciales.
+
+El smoke `worker:neurocnt-evaluador:smoke` es opt-in y tiene dos modos: sin
+opt-in sale 3; `NEUROCNT_EVALUADOR_SMOKE=1` corre fixtures adversariales offline
+con transporte simulado (nunca abre red real) y `NEUROCNT_EVALUADOR_SMOKE_LIVE=1`
+acredita interoperabilidad mínima real. Posesión de trabajos, persistencia de
+`evaluaciones_normativas`, reanudación y cierre transversal siguen siendo
+responsabilidad de la posición 7.
+
 ## 2. Flujo y transacciones
 
 ```mermaid

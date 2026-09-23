@@ -28,6 +28,21 @@ los tests marcados `integracion` y nunca requiere red ni secretos.
   entorno por transacción, sin `intento`, verificación de huella y cierre fallido).
 * `test_consulta_normativa_smoke.py`: exits del smoke opt-in (3 sin opt-in, 0 con
   opt-in, 2 ante desvío) y salida sin contenido crudo.
+* `test_neurocnt_evaluador.py`: configuración fail-closed del evaluador
+  (deshabilitado por defecto, incompleto rechaza, destinos http/credenciales/query/
+  puerto rechazan, allowlist de producción y forma HTTPS en desarrollo, límites,
+  secretos fuera del `repr`), perímetro textual con un solo POST y el snapshot
+  completo entregado, mezcla que conserva la candidata válida y rechaza las demás,
+  coherencia de estado, contenido inseguro descartado por candidata (razonamiento
+  interno, placa, dato personal, secreto), instrucción embebida con marcador seguro
+  sin copiar el texto, reintentos solo transitorios con el mismo body y la misma
+  traza, preflight sin request y evento final sin contenido.
+* `test_neurocnt_evaluador_smoke.py`: exits del smoke opt-in (3 sin opt-in, 0
+  offline con las ocho fixtures, 2 ante desvío, 2 con configuración incompleta),
+  precedencia live sobre offline, rechazo del núcleo con
+  `neurocnt_evaluador_evaluacion_invalida` / `validacion_nucleo` y `motivos`
+  seguros; el caso live está marcado `integracion` y requiere
+  autorización/variables inyectadas por el operador.
 
 La orquestación NeuroCNT, lease, persistencia por fases y pruebas con roles
 reales pertenecen a la posición 7 y no se declaran cubiertas aquí.
