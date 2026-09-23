@@ -2,10 +2,13 @@
 
 El worker Python 3.13 NUNCA importa torch ni CAT-Net: delega a
 ``runtime-catnet/infer.py`` por subprocess con una línea JSON por stdin/stdout,
-CPU-only y sin red. Antes de invocar verifica runtime, manifiesto, pesos y el
-shim versionado ``runtime-catnet/catnet_shim.py`` (contrato ``catnet_shim.v1``)
-contra el SHA atestado en el manifiesto local; un hash discordante desactiva el
-productor con ``revision_no_autorizada``.
+CPU-only y sin red. El ``runtime_python`` por defecto es el envoltorio Docker
+versionado ``runtime-catnet/runtime_python_docker.py`` (imagen
+``CATNET_DOCKER_IMAGE``, sin Python 3.6 en el host); docker o imagen ausentes
+fallan cerrado con ``contenedor_no_disponible``. Antes de invocar verifica
+runtime, manifiesto, pesos y el shim versionado ``runtime-catnet/catnet_shim.py``
+(contrato ``catnet_shim.v1``) contra el SHA atestado en el manifiesto local; un
+hash discordante desactiva el productor con ``revision_no_autorizada``.
 
 El productor produce ``splicing_prob`` en shadow: valor, mapa y área son
 observables; peso, contribución, veto y umbral son cero/null. El mapa se publica
@@ -68,6 +71,7 @@ CODS = {
     "original_ausente": "original_ausente",
     "formato_no_soportado": "formato_no_soportado_catnet",
     "timeout": "timeout",
+    "contenedor_no_disponible": "contenedor_no_disponible",
     "salida_invalida": "salida_invalida",
     "fallo_interno": "fallo_productor",
     "compensacion": "registro_derivada_fallido",
@@ -179,7 +183,7 @@ def resolver_configuracion(env: Mapping[str, str] | None = None) -> Configuracio
     pesos = str(env.get("CATNET_PESOS", "")).strip()
     manifiesto = str(env.get("CATNET_MANIFIESTO", "")).strip()
     python_bin = str(env.get("CATNET_RUNTIME_PYTHON", "")).strip() or (
-        os.path.join(runtime_dir, ".venv", "bin", "python") if runtime_dir else ""
+        os.path.join(runtime_dir, "runtime_python_docker.py") if runtime_dir else ""
     )
     try:
         timeout = int(env.get("CATNET_TIMEOUT_MS", str(TIMEOUT_MS_POR_EVIDENCIA)))
@@ -336,11 +340,16 @@ class FronteraCATNet:
 
     def _runner_default(self, pedido: dict[str, Any], timeout_ms: int) -> dict[str, Any]:
         cfg = self.configuracion
+        # El envoltorio Docker deriva su `timeout` interno de este valor para
+        # matar el contenedor antes que el plazo del padre. Sin él, el
+        # envoltorio falla cerrado con `fallo_interno`.
+        entorno = dict(os.environ)
+        entorno["CATNET_CHILD_TIMEOUT_MS"] = str(max(1, int(timeout_ms)))
         try:
             proc = subprocess.run(
                 [cfg.runtime_python, os.path.join(cfg.runtime_dir, "infer.py")],
                 input=json.dumps(pedido), capture_output=True, text=True,
-                timeout=max(1, timeout_ms) / 1000.0,
+                timeout=max(1, timeout_ms) / 1000.0, env=entorno,
             )
         except subprocess.TimeoutExpired as exc:
             raise CATNetError(CODS["timeout"], estado="fallida") from exc
@@ -442,7 +451,9 @@ def _medicion_no_evaluable(
         "familia": "splicing",
         "estado": estado,
         "motivo_omision": (
-            "recurso_no_accesible" if causa == CODS["timeout"]
+            "recurso_no_accesible" if causa in (
+                CODS["timeout"], CODS["contenedor_no_disponible"],
+            )
             else "desactivada_por_configuracion" if estado == "desactivada"
             else "dato_ausente" if estado == "no_evaluable"
             else "error_modelo"

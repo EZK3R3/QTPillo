@@ -297,6 +297,26 @@ class TestProductor:
         assert medicion["valor"] is None
         assert medicion["detalle"]["causa"] == "desactivada_por_configuracion"
 
+    def test_contenedor_no_disponible_no_fabrica_valor(self, tmp_path):
+        """Docker o imagen ausentes: causa estable y motivo recurso_no_accesible."""
+        storage = _StorageFake()
+
+        def runner(_pedido, _timeout):
+            raise CATNetError("contenedor_no_disponible")
+
+        frontera = FronteraCATNet(configuracion=_config(tmp_path), runner=runner)
+        productor = CATNetProductor(
+            frontera=frontera, modelo_id=MODELO,
+            escribir_derivada=storage.escribir, confirmar_registro=storage.confirmar,
+        )
+        salida = productor({EV1: _ctx()})
+        medicion = salida["mediciones_por_evidencia"][EV1][0]
+        assert medicion["estado"] == "fallida"
+        assert medicion["valor"] is None
+        assert medicion["detalle"]["causa"] == "contenedor_no_disponible"
+        assert medicion["motivo_omision"] == "recurso_no_accesible"
+        assert salida["artefactos"] == []
+
     def test_timeout_reporta_causa_segura(self, tmp_path):
         storage = _StorageFake()
 

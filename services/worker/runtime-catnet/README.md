@@ -20,13 +20,53 @@ El upstream fijado exige:
 Cualquier otra combinación queda `dependencia_incompatible` y desactiva el
 productor. No se usa rama flotante, `latest`, v1 ni DCT-only.
 
-## Instalación
+## Runtime en contenedor
 
-```
-python3.6 -m venv services/worker/runtime-catnet/.venv
-services/worker/runtime-catnet/.venv/bin/pip install torch==1.1.0 torchvision==0.3.0
-# más las dependencias congeladas que documente el manifiesto local
-```
+El `runtime_python` de la frontera es el **envoltorio Docker versionado**
+`runtime_python_docker.py`. No se instala Python 3.6 ni un venv en el host: el
+child corre dentro de la imagen `qtpillo-catnet-py36-full` (linux/amd64).
+
+**Prerrequisitos:** Docker con emulación `linux/amd64` y la imagen construida
+localmente. La receta de la imagen vive **fuera del repo**
+(`QTPillo-corpus/cat-net/provision/{Dockerfile,README.md}`) y no se versiona;
+ver también `infra/contenedores/README.md`.
+
+**Configuración (entorno):**
+
+| Variable | Default | Descripción |
+|---|---|---|
+| `CATNET_RUNTIME_PYTHON` | `${CATNET_RUNTIME_DIR}/runtime_python_docker.py` | Envoltorio versionado. |
+| `CATNET_DOCKER_IMAGE` | — (requerida) | Imagen del runtime. Dev: tag local; producción: digest inmutable `@sha256:…`. |
+| `CATNET_DOCKER_CPUS` | `4` | Tope de CPU del contenedor. |
+| `CATNET_DOCKER_MEMORY` | `8g` | Tope de memoria del contenedor. |
+
+Sin `CATNET_DOCKER_IMAGE`, docker ausente o imagen ausente el productor falla
+cerrado con `contenedor_no_disponible` (medición `recurso_no_accesible`).
+
+**Montajes y aislamiento.** El envoltorio lee `pesos` y `source_dir` del mismo
+payload que recibe el child y monta esos paths, más el `runtime_dir`, en la
+**misma ruta absoluta** dentro del contenedor, en solo lectura. El contenedor
+arranca con `-w <source_dir>` porque el upstream resuelve
+`experiments/CAT_full.yaml` relativo al cwd. Flags fijos: `--platform
+linux/amd64 --network none --read-only --tmpfs /tmp:rw,size=512m` y
+`PYTHONDONTWRITEBYTECODE=1`/`MPLCONFIGDIR=/tmp/matplotlib`.
+
+**Timeout con liberación.** El padre envía `CATNET_CHILD_TIMEOUT_MS` por entorno
+en cada llamada; el contenedor ejecuta `timeout -s KILL <max(1, ms/1000 - 5)>`
+(margen de arranque de 5 s), de modo que el contenedor muere **antes** que el
+plazo del padre. Exit 124 sin JSON → causa `timeout`.
+
+**Contrato del envoltorio.** Se invoca como
+`runtime_python_docker.py <script>` con el payload JSON por stdin y emite una
+línea JSON por stdout:
+
+- salida del child: reenvía su última línea JSON y propaga su exit;
+- `{"ok": false, "codigo": "timeout"}` si el contenedor agota su `timeout`;
+- `{"ok": false, "codigo": "contenedor_no_disponible"}` si docker/imagen no están;
+- `{"ok": false, "codigo": "salida_invalida"}` con payload inválido o child sin JSON;
+- `{"ok": false, "codigo": "fallo_interno"}` ante otro fallo interno.
+
+## Provisión y atestación
 
 El código y los pesos **no** se versionan. Se obtienen con el provisionador:
 
@@ -38,27 +78,40 @@ python services/worker/scripts/provisionar_catnet.py --provision
 `provisionar_catnet.py` descarga a *staging*, verifica tamaño/SHA-256 y publica
 atómicamente. El worker y este child **nunca** descargan ni acceden a red.
 
-## Atestación local
+La atestación local la materializa `atestar_catnet.py`: mide los artefactos
+reales, escribe `modelos/CATNET_MANIFIESTO.local.json` (ignorado por Git) y el
+marcador `.catnet_source.json` del checkout, y re-ejecuta `--check-only`.
 
-La ejecución real requiere `modelos/CATNET_MANIFIESTO.local.json` (ignorado por
-Git). El sentinela versionado `modelos/CATNET_MANIFIESTO.json` es
-deliberadamente `NO_APTO`: sin URL/fuente, tamaño, SHA-256, evidencia de
-licencia, aprobador y revisión exacta, el productor queda desactivado y no se
-descarga ni carga nada.
+```
+uv run --frozen python services/worker/scripts/atestar_catnet.py \
+    --aprobador "<responsable>" \
+    --tarball-codigo /ruta/CAT-Net.tar.gz
+```
+
+`codigo_sha256` es **TOFU**: se mide del tarball local (`--tarball-codigo`) o del
+archive del commit autorizado (los archives de GitHub se regeneran; conservá el
+tarball del corpus para re-provisionar). El `runtime_freeze` se toma de
+`check.py` por el envoltorio o de `--freeze-json`. `--aprobador` es obligatorio y
+el script nunca versiona nada.
+
+El sentinela versionado `modelos/CATNET_MANIFIESTO.json` es deliberadamente
+`NO_APTO`: sin URL/fuente, tamaño, SHA-256, evidencia de licencia, aprobador y
+revisión exacta, el productor queda desactivado y no se descarga ni carga nada.
+El manifiesto local **nunca** se versiona.
 
 Además del checkout y los pesos, el manifiesto local debe atestar el
-`runtime_freeze` (Python `3.6.x`, torch `1.1.0`, torchvision `0.3.0`,
-CPU-only). La frontera padre lo **exige** antes de inferir: ausente o vacío
-→ CAT desactivado con `runtime_no_verificado`; presente pero discordante
-→ `dependencia_incompatible`. `check.py` imprime el objeto exacto a copiar en
-ese campo.
+`runtime_freeze` (Python `3.6.x`, torch `1.1.0`, torchvision `0.3.0`, CPU-only).
+La frontera padre lo **exige** antes de inferir: ausente o vacío → CAT
+desactivado con `runtime_no_verificado`; presente pero discordante →
+`dependencia_incompatible`. `check.py` imprime el objeto exacto a copiar en ese
+campo.
 
-También debe atestar el SHA-256 del
-shim versionado (`shim_sha256`). `catnet_shim.py` es **código propio del repo**
-(no se descarga); es el único lugar que conoce la API del upstream fijado
-(`CAT_full_v2`, `softmax(dim=0)[1]`). La frontera padre (`catnet.py`) y
-`provisionar_catnet.py` comparan el hash del archivo contra el manifiesto; una
-discrepancia o ausencia deja CAT-Net desactivado con `revision_no_autorizada`.
+También debe atestar el SHA-256 del shim versionado (`shim_sha256`).
+`catnet_shim.py` es **código propio del repo** (no se descarga); es el único
+lugar que conoce la API del upstream fijado (`CAT_full_v2`,
+`softmax(dim=0)[1]`). La frontera padre (`catnet.py`) y `provisionar_catnet.py`
+comparan el hash del archivo contra el manifiesto; una discrepancia o ausencia
+deja CAT-Net desactivado con `revision_no_autorizada`.
 
 **Obligación del operador:** al cambiar `catnet_shim.py` —o cualquier revisión
 del upstream— hay que recalcular su SHA-256
@@ -66,19 +119,38 @@ del upstream— hay que recalcular su SHA-256
 `modelos/CATNET_MANIFIESTO.local.json` antes de provisionar. El sentinela
 versionado nunca se rellena y permanece `NO_APTO`.
 
+## Smoke operativo (`smoke_catnet.py`)
+
+Smoke opt-in con una línea JSON por chequeo (exit 0 apto / 3 algún fallo / 2
+error de configuración). Los chequeos estáticos no requieren Docker: verifican
+`check_only`, la carga del manifiesto, el `runtime_freeze` y el envoltorio. El
+camino `--live` (requiere Docker, imagen y pesos) ejecuta `check.py` por el
+envoltorio, una inferencia real sobre un JPEG sintético determinista 256×256,
+la reproducibilidad exacta (`--repetir 2`) y negativos (imagen Docker
+inexistente → `contenedor_no_disponible`; JPEG corrupto → error seguro sin
+mapa; manifiesto ausente → `revision_no_autorizada`).
+
+```
+uv run --frozen python services/worker/scripts/smoke_catnet.py --live --repetir 2
+```
+
+**Secuencia operativa completa:**
+
+```
+atestar_catnet.py --aprobador "<responsable>" --tarball-codigo <CAT-Net.tar.gz>
+provisionar_catnet.py --check-only
+smoke_catnet.py --live --repetir 2
+```
+
 ## Verificación operativa (`check.py`)
 
 `check.py` es un paso operativo **manual** previo a habilitar el productor:
-ejecutado con el intérprete aislado imprime una línea JSON y sale 0 solo si el
-runtime es exactamente Python `3.6.x`, torch `1.1.0`, torchvision `0.3.0`,
-CPU-only y con las dependencias del freeze presentes. No se invoca desde la
-suite normal ni desde el CI. El padre tampoco lo ejecuta en cada corrida:
-exige, antes de inferir, que el `runtime_freeze` atestado en el manifiesto
-local declare exactamente esas versiones. Uso:
-
-```
-services/worker/runtime-catnet/.venv/bin/python services/worker/runtime-catnet/check.py
-```
+ejecutado por el envoltorio (dentro del contenedor) imprime una línea JSON y
+sale 0 solo si el runtime es exactamente Python `3.6.x`, torch `1.1.0`,
+torchvision `0.3.0`, CPU-only y con las dependencias del freeze presentes. No se
+invoca desde la suite normal ni desde el CI. El padre tampoco lo ejecuta en cada
+corrida: exige, antes de inferir, que el `runtime_freeze` atestado en el
+manifiesto local declare exactamente esas versiones.
 
 ## Contrato child
 

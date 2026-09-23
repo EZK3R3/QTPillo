@@ -8,6 +8,10 @@ que debe copiarse tal cual en ``modelos/CATNET_MANIFIESTO.local.json``. El padre
 (Python >=3.13) jamas confia en estas versiones para autorizar: exige, antes de
 inferir, que el ``runtime_freeze`` atestado sea exactamente el aprobado.
 Cualquier discrepancia -> ok=false, codigo dependencia_incompatible.
+
+Uso: se ejecuta por el envoltorio Docker versionado (dentro del contenedor),
+p. ej. ``runtime_python_docker.py <runtime_dir>/check.py`` con el payload JSON
+por stdin. No requiere Python 3.6 en el host.
 """
 from __future__ import print_function
 

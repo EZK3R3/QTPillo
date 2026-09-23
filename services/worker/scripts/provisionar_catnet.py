@@ -23,7 +23,7 @@ import tempfile
 import urllib.request
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]  # raíz del repo
 MANIFIESTO_LOCAL = ROOT / "modelos" / "CATNET_MANIFIESTO.local.json"
 SENTINELA = ROOT / "modelos" / "CATNET_MANIFIESTO.json"
 SHIM = ROOT / "services" / "worker" / "runtime-catnet" / "catnet_shim.py"

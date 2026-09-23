@@ -215,10 +215,19 @@ crudas (`ia_generada_prob`, `moire_fft`) **no** abren la etapa. La compuerta viv
 en el perfil versionado (`senal_condicion.v1`), no en código.
 
 CAT-Net v2 se ejecuta **aislado**: el worker Python 3.13 nunca importa `torch`;
-invoca `runtime-catnet/infer.py` (Python 3.6 / torch 1.1.0 / torchvision 0.3.0)
-por subprocess CPU-only y sin red, con revisión de código y pesos atestadas en
-`modelos/CATNET_MANIFIESTO.local.json` (ignorado por Git; sin él queda
-desactivado). El indicador `splicing_prob` es el **percentil 99** del mapa de
+invoca el child `runtime-catnet/infer.py` (Python 3.6 / torch 1.1.0 /
+torchvision 0.3.0) por el **envoltorio Docker versionado**
+`runtime-catnet/runtime_python_docker.py`, que corre el child dentro de la imagen
+`qtpillo-catnet-py36-full` (linux/amd64; tag local en desarrollo, digest inmutable
+en producción). El contenedor va sin red, con los pesos, el checkout y el runtime
+montados en solo lectura y `/tmp` efímero; el `timeout` interno del contenedor
+se libera antes que el plazo del padre (exit 124 → `timeout`), y docker o imagen
+ausentes fallan cerrado con la causa estable `contenedor_no_disponible`. No se
+instala Python 3.6 ni un venv nativo en el host. La revisión de código y los
+pesos se atestan en `modelos/CATNET_MANIFIESTO.local.json` (ignorado por Git; sin
+él queda desactivado), materializado por `services/worker/scripts/atestar_catnet.py`;
+`services/worker/scripts/smoke_catnet.py` verifica el camino end-to-end de forma
+opt-in (`--live`). El indicador `splicing_prob` es el **percentil 99** del mapa de
 manipulación por píxel, sin calibrar. **TruFor permanece visible pero inactivo**
 (`trufor_prob` omitida con `licencia_no_aprobada`): no se descarga ni activa.
 

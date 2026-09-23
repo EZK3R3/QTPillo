@@ -257,6 +257,47 @@ class TestFronteraRuntime:
         assert acotada.timeout_ms_corrida == 110000
         assert acotada.activa is True
 
+    def test_default_runtime_python_es_envoltorio_docker(self):
+        from qtpillo_worker.adaptadores.inferencia.catnet import resolver_configuracion
+
+        cfg = resolver_configuracion({
+            "CATNET_RUNTIME_DIR": "/rt", "CATNET_SOURCE_DIR": "/src",
+            "CATNET_PESOS": "/p.pth.tar", "CATNET_MANIFIESTO": "/m.json",
+        })
+        assert cfg.activa is True
+        assert cfg.runtime_python == os.path.join("/rt", "runtime_python_docker.py")
+
+    def test_runner_default_envia_timeout_al_child(self, tmp_path, monkeypatch):
+        from qtpillo_worker.adaptadores.inferencia import catnet as modulo
+        from qtpillo_worker.adaptadores.inferencia.catnet import (
+            ConfiguracionCATNet,
+            FronteraCATNet,
+        )
+
+        capturado = {}
+
+        class _Proc:
+            returncode = 0
+            stdout = '{"ok": true}\n'
+
+        def _run(cmd, **kwargs):
+            capturado["cmd"] = cmd
+            capturado["kwargs"] = kwargs
+            return _Proc()
+
+        monkeypatch.setattr(modulo.subprocess, "run", _run)
+        runtime = tmp_path / "rt"
+        runtime.mkdir()
+        cfg = ConfiguracionCATNet(
+            runtime_dir=str(runtime), runtime_python=str(runtime / "rt"),
+            source_dir=str(tmp_path), pesos=str(tmp_path / "p"),
+            manifiesto=str(tmp_path / "m"),
+        )
+        respuesta = FronteraCATNet(configuracion=cfg)._runner_default({"pesos": "p"}, 12345)
+        assert respuesta == {"ok": True}
+        assert capturado["cmd"] == [str(runtime / "rt"), str(runtime / "infer.py")]
+        assert capturado["kwargs"]["env"]["CATNET_CHILD_TIMEOUT_MS"] == "12345"
+
     def test_presupuesto_incompatible_desactiva(self):
         from qtpillo_worker.adaptadores.inferencia.catnet import resolver_configuracion
 
@@ -364,6 +405,31 @@ class TestProvision:
             "--shim", str(SHIM_PATH),
         )
         assert proc.returncode == 2
+
+    def test_root_del_provisionador_es_la_raiz_del_repo(self, tmp_path):
+        # (a) Árbol sintético: el default debe resolver a la raíz del repo y no a
+        # `<repo>/services`. Con `parents[2]` el manifiesto creado no se
+        # encontraría y el mensaje sería "manifiesto local ausente"; el mensaje
+        # "incompleto" es lo que fija la regresión.
+        raiz = (tmp_path / "repo").resolve()
+        copia = raiz / "services" / "worker" / "scripts" / "provisionar_catnet.py"
+        copia.parent.mkdir(parents=True)
+        copia.write_bytes(PROVISION_PATH.read_bytes())
+        manifiesto = raiz / "modelos" / "CATNET_MANIFIESTO.local.json"
+        manifiesto.parent.mkdir(parents=True)
+        manifiesto.write_text("{}", encoding="utf-8")
+
+        sintetico = _cargar_modulo("provisionar_catnet_sintetico", copia)
+        assert sintetico.ROOT == raiz
+        assert sintetico.SHIM == raiz / "services" / "worker" / "runtime-catnet" / "catnet_shim.py"
+        with pytest.raises(sintetico.ProvisionIncompleta) as exc:
+            sintetico._leer_manifiesto(None)
+        assert str(exc.value) == "manifiesto local incompleto"
+
+        # (b) Módulo real: ROOT apunta a la raíz del repo y el shim versionado existe.
+        real = _cargar_modulo("provisionar_catnet_real", PROVISION_PATH)
+        assert real.ROOT == PROVISION_PATH.resolve().parents[3]
+        assert real.SHIM.is_file()
 
     def test_publica_conjunto_y_es_idempotente(self, tmp_path):
         shim_copia = tmp_path / "catnet_shim.py"
