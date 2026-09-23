@@ -8,6 +8,7 @@ de ``analisis`` y nunca usa el service role.
 from __future__ import annotations
 
 import json
+import logging
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable, Iterator
@@ -15,6 +16,23 @@ from typing import Any, Callable, Iterator
 from . import ORDEN_FASES, construir_plan, validar_previo_a_escribir
 from ..storage import a_fila_derivada
 from ...errores import traducir_error_sql
+
+log = logging.getLogger(__name__)
+
+
+def _sqlstate(exc: BaseException) -> str:
+    """SQLSTATE sin conservar texto crudo; misma resolución que ``errores.py``."""
+    return str(
+        getattr(exc, "sqlstate", None)
+        or getattr(exc, "pgcode", None)
+        or getattr(getattr(exc, "diag", None), "sqlstate", "")
+        or ""
+    )
+
+
+def _diag(exc: BaseException, campo: str) -> Any:
+    """Campo del diagnóstico psycopg (p. ej. ``table_name``) o ``None``."""
+    return getattr(getattr(exc, "diag", None), campo, None)
 
 
 def _valor(obj: Any, clave: str, default: Any = None) -> Any:
@@ -366,6 +384,11 @@ class PostgresRepositorio:
                 yield cursor
             except Exception as exc:
                 conexion.rollback()
+                log.warning(
+                    "persistencia_fase_fallida fase=%s clase=%s sqlstate=%s tabla=%s restriccion=%s",
+                    nombre, type(exc).__name__, _sqlstate(exc) or "-",
+                    _diag(exc, "table_name") or "-", _diag(exc, "constraint_name") or "-",
+                )
                 # Contract validation errors originate in this adapter, not in
                 # SQL. Preserve their public exception type; SQL/driver
                 # failures still go through the single safe policy.
@@ -376,6 +399,11 @@ class PostgresRepositorio:
                 try:
                     conexion.commit()
                 except Exception as exc:  # noqa: BLE001
+                    log.warning(
+                        "persistencia_fase_fallida fase=%s clase=%s sqlstate=%s tabla=%s restriccion=%s",
+                        nombre, type(exc).__name__, _sqlstate(exc) or "-",
+                        _diag(exc, "table_name") or "-", _diag(exc, "constraint_name") or "-",
+                    )
                     raise traducir_error_sql(exc, fase="persistencia") from exc
             finally:
                 close = getattr(cursor, "close", None)

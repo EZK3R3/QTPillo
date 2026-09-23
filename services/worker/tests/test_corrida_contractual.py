@@ -44,6 +44,15 @@ def perfil_e2e():
     return cargar_perfil(bruto)
 
 
+class FalloPersistenciaFalso(Exception):
+    """Fallo de persistencia con envelope mínimo, sin psycopg real."""
+
+    def __init__(self, mensaje):
+        super().__init__(mensaje)
+        self.fase = "persistencia"
+        self.codigo = "postgres_io"
+
+
 class ContratoCorrida(unittest.TestCase):
     def _deps(self, evidencias, *, perfil, coord, pixelguard=None, consultar=None):
         llamadas: dict[str, object] = {"linaje": [], "persistidos": [], "completados": 0}
@@ -224,6 +233,37 @@ class ContratoCorrida(unittest.TestCase):
         self.assertEqual(decision.accion, "reintentar_analisis")
         self.assertEqual(llamadas, {"pixelguard": 0, "persistir": 0, "reintentar": 1})
         self.assertEqual(parciales[0][3], ["buena"])
+
+    def test_corrida_fallida_loguea_fase_clase_y_codigo(self):
+        perfil = perfil_e2e()
+        señuelo = "SEÑUELO-/Users/x/vector-sk-abc"
+
+        def coordinar(evidencia_id, _original, **_kwargs):
+            if evidencia_id == "mala":
+                raise RuntimeError("fallo aislado")
+            return {"evidencia_id": evidencia_id, "derivada_id": evidencia_id, "artefactos": []}
+
+        deps, llamadas = self._deps(["buena", "mala"], perfil=perfil, coord=coordinar)
+        deps["llamar_pixelguard"] = lambda *_args: {
+            "evidencias": [{"evidencia_id": "buena", "senales": [], "embeddings": []}]
+        }
+
+        def persistir_parcial_que_falla(*_args):
+            raise FalloPersistenciaFalso(señuelo)
+
+        deps["persistir_parcial"] = persistir_parcial_que_falla
+        with self.assertLogs("qtpillo_worker.orquestacion.analisis", level="WARNING") as captura:
+            decision = procesar_corrida(deps)
+
+        self.assertEqual(decision.accion, "reintentar_analisis")
+        lineas = [linea for linea in captura.output if "corrida_fallida" in linea]
+        self.assertEqual(len(lineas), 1)
+        self.assertIn("analisis=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", lineas[0])
+        self.assertIn("fase=persistencia", lineas[0])
+        self.assertIn("clase=FalloPersistenciaFalso", lineas[0])
+        self.assertIn("codigo=postgres_io", lineas[0])
+        self.assertNotIn(señuelo, "\n".join(captura.output))
+        self.assertEqual(llamadas.get("accion"), "reintentar")
 
     def test_outcome_incompleta_no_se_trata_como_diccionario(self):
         perfil = perfil_e2e()

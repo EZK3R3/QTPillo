@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import hashlib
+import logging
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
@@ -36,6 +37,8 @@ from qtpillo_pixelguard.embeddings import (
 from qtpillo_pixelguard.contratos import SENALES_BLOQUEO_FIJO
 from ..errores import EmbeddingStageError, clasificar_error, decidir_accion
 from ..contexto import perfil_requiere_contexto_geotemporal_reporte
+
+log = logging.getLogger(__name__)
 
 # Gate fijo: las cuatro señales deben estar presentes y evaluadas como True
 # antes de continuar con productores y score. No delegable a política ni veto.
@@ -1042,6 +1045,11 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
         deps["completar"](analisis_id)
         return DecisionCierre("completar", "ok", "corrida completada")
     except Exception as exc:  # noqa: BLE001 — el tratamiento operativo decide
+        log.warning(
+            "corrida_fallida analisis=%s fase=%s clase=%s codigo=%s",
+            analisis_id, getattr(exc, "fase", "-"), type(exc).__name__,
+            getattr(exc, "codigo", "-"),
+        )
         accion = decidir_tratamiento(exc)
         if getattr(exc, "fase", None) in {"generacion", "persistencia", "busqueda", "evaluacion"}:
             _registrar_fallo_embedding(deps, trabajo, exc, accion)

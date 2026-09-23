@@ -1,6 +1,7 @@
 import unittest
 
 from qtpillo_worker.adaptadores.persistencia.postgres import PostgresRepositorio
+from qtpillo_worker.errores import ErrorClasificado
 
 
 class CursorFalso:
@@ -28,6 +29,23 @@ class ConexionFalsa:
 
     def rollback(self):
         self.rollbacks += 1
+
+
+class ErrorFaseFalsa(Exception):
+    """Excepción de fase con SQLSTATE, sin psycopg real."""
+
+    def __init__(self, mensaje="fallo simulado", *, sqlstate="42703"):
+        super().__init__(mensaje)
+        self.sqlstate = sqlstate
+
+
+class CursorQueFalla(CursorFalso):
+    def __init__(self, error):
+        super().__init__()
+        self.error = error
+
+    def execute(self, sql, params):
+        raise self.error
 
 
 class TestRepositorioSQL(unittest.TestCase):
@@ -59,6 +77,51 @@ class TestRepositorioSQL(unittest.TestCase):
             self.repo.escribir_embeddings("analisis", [{"evidencia_id": "e", "modelo_id": "m", "embedding": [1]}])
         self.assertEqual(self.conexiones[0].commits, 0)
         self.assertEqual(self.conexiones[0].rollbacks, 1)
+
+    def _repo_con_cursor_que_falla(self, error):
+        conexiones = []
+
+        def connect(_url):
+            conexion = ConexionFalsa()
+            conexion.cursor_falso = CursorQueFalla(error)
+            conexiones.append(conexion)
+            return conexion
+
+        return PostgresRepositorio("postgres://test", connect=connect), conexiones
+
+    def test_fase_fallida_loguea_clase_y_sqlstate(self):
+        repo, conexiones = self._repo_con_cursor_que_falla(ErrorFaseFalsa())
+        with self.assertLogs("qtpillo_worker.adaptadores.persistencia.postgres", level="WARNING") as captura:
+            with self.assertRaises(ErrorClasificado):
+                repo.escribir_etapas("analisis", [])
+        self.assertEqual(len(captura.records), 1)
+        linea = captura.output[0]
+        self.assertIn("persistencia_fase_fallida", linea)
+        self.assertIn("fase=analisis_etapas", linea)
+        self.assertIn("clase=ErrorFaseFalsa", linea)
+        self.assertIn("sqlstate=42703", linea)
+        self.assertEqual(conexiones[0].rollbacks, 1)
+        self.assertEqual(conexiones[0].commits, 0)
+
+    def test_fase_fallida_no_loguea_el_mensaje_crudo(self):
+        señuelo = "SEÑUELO-/Users/x/vector-sk-abc"
+        repo, _ = self._repo_con_cursor_que_falla(ErrorFaseFalsa(señuelo))
+        with self.assertLogs("qtpillo_worker.adaptadores.persistencia.postgres", level="WARNING") as captura:
+            with self.assertRaises(ErrorClasificado):
+                repo.escribir_etapas("analisis", [])
+        registrado = "\n".join(captura.output)
+        self.assertNotIn(señuelo, registrado)
+        self.assertNotIn("/Users/x", registrado)
+        self.assertNotIn("sk-abc", registrado)
+
+    def test_value_error_se_sigue_propagando_sin_traducir(self):
+        with self.assertLogs("qtpillo_worker.adaptadores.persistencia.postgres", level="WARNING") as captura:
+            with self.assertRaises(ValueError) as capturado:
+                self.repo.escribir_embeddings(
+                    "analisis", [{"evidencia_id": "e", "modelo_id": "m", "embedding": [1]}]
+                )
+        self.assertNotIsInstance(capturado.exception, ErrorClasificado)
+        self.assertTrue(any("persistencia_fase_fallida" in linea for linea in captura.output))
 
     def test_embeddings_delega_en_rpc_ca5_autoritativa(self):
         llamadas = []
