@@ -28,9 +28,10 @@ jobs:
       - uses: supabase/setup-cli@v1
         with:
           version: 2.84.2
-      - run: supabase start
+      # Arranque y pgTAP con reintentos ante límites de descarga de ghcr.io (scripts/supabase_ci.sh).
+      - run: bash scripts/supabase_ci.sh start
       - run: supabase db reset
-      - run: supabase test db
+      - run: bash scripts/supabase_ci.sh test
       - if: always()
         run: supabase stop --no-backup
 
