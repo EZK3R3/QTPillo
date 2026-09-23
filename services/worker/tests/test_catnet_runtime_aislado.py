@@ -15,6 +15,7 @@ La suite normal no requiere CAT-Net real, pesos, Docker ni red.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import importlib.util
 import io
@@ -26,6 +27,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import types
 from pathlib import Path
 
 import pytest
@@ -149,6 +151,178 @@ class TestShimContrato:
             shim.mapa_manipulacion({"modelo": object()}, str(tmp_path / "no.jpg"), "cpu")
 
 
+_AUSENTE = object()
+
+
+@contextlib.contextmanager
+def _modulos_falsos(mapa: dict):
+    """Instala fakes en ``sys.modules`` y restaura el estado previo siempre."""
+    previos = {clave: sys.modules.get(clave, _AUSENTE) for clave in mapa}
+    sys.modules.update(mapa)
+    try:
+        yield
+    finally:
+        for clave, valor in previos.items():
+            if valor is _AUSENTE:
+                sys.modules.pop(clave, None)
+            else:
+                sys.modules[clave] = valor
+
+
+class TestShimCargaDirecta:
+    """Pins B3: ``cargar_modelo`` usa la red directa (sin ``FullModel``)."""
+
+    def test_cargar_modelo_usa_la_red_directa_sin_fullmodel(self, tmp_path):
+        pesos = tmp_path / "CAT_full_v2.pth.tar"
+        pesos.write_bytes(b"pesos")
+        source = tmp_path / "source"
+        source.mkdir()
+        checkpoint = {"state_dict": {"conv1.weight": 1}}
+        registros: dict = {}
+
+        class _Red:
+            def __init__(self):
+                self.state_dict_cargado = None
+                self.eval_llamado = False
+                self.device = None
+
+            def load_state_dict(self, estado):
+                self.state_dict_cargado = estado
+
+            def eval(self):
+                self.eval_llamado = True
+                return self
+
+            def to(self, device):
+                self.device = device
+                return self
+
+        red = _Red()
+
+        torch_falso = types.ModuleType("torch")
+        torch_falso.load = lambda ruta, map_location=None: checkpoint
+
+        class _Config:
+            class MODEL:
+                NAME = "HRNet"
+
+        config_falso = types.ModuleType("lib.config")
+        config_falso.config = _Config
+
+        def update_config(cfg, opciones):
+            registros["config"] = cfg
+            registros["opts"] = list(opciones.opts)
+
+        config_falso.update_config = update_config
+
+        class _HRNet:
+            @staticmethod
+            def get_seg_model(config):
+                registros["get_seg_model"] = config
+                return red
+
+        models_falso = types.ModuleType("lib.models")
+        models_falso.HRNet = _HRNet
+
+        lib_falso = types.ModuleType("lib")
+        lib_falso.models = models_falso
+
+        with _modulos_falsos({
+            "torch": torch_falso,
+            "lib": lib_falso,
+            "lib.models": models_falso,
+            "lib.config": config_falso,
+            # Pineo: el shim ya no debe importar ``lib.utils.utils`` (FullModel).
+            "lib.utils": None,
+            "lib.utils.utils": None,
+        }):
+            handle = shim.cargar_modelo(str(pesos), "cpu", str(source))
+
+        assert handle["modelo"] is red
+        assert red.state_dict_cargado == {"conv1.weight": 1}
+        assert red.eval_llamado is True
+        assert red.device == "cpu"
+        assert handle["device"] == "cpu"
+        assert handle["contrato"] == "catnet_shim.v1"
+
+    def test_inferir_upstream_llama_red_con_dos_argumentos(self, tmp_path):
+        import numpy as np
+
+        jpeg = tmp_path / "evidencia.jpg"
+        jpeg.write_bytes(b"\xff\xd8\xff\xe0jpeg")
+
+        class _TensorFalso:
+            def __init__(self, nombre):
+                self.nombre = nombre
+
+            def unsqueeze(self, dim):
+                return self
+
+            def to(self, device):
+                return self
+
+        imagen = _TensorFalso("inputs")
+        etiqueta = _TensorFalso("label")
+        qtable = _TensorFalso("qtable")
+
+        esperado = np.array([[0.1, 0.9]], dtype=np.float64)
+
+        class _PredFalso:
+            def cpu(self):
+                return self
+
+            def numpy(self):
+                return esperado
+
+        pred = _PredFalso()
+
+        class _Red:
+            def __init__(self):
+                self.llamadas = []
+
+            def eval(self):
+                return self
+
+            def __call__(self, *args):
+                self.llamadas.append(args)
+                return pred
+
+        red = _Red()
+
+        class _DatasetFalso:
+            def __init__(self, **kwargs):
+                self.kwargs = kwargs
+                self.tamp_list = ["evidencia.jpg"]
+
+            def get_tamp(self, index):
+                return (imagen, etiqueta, qtable)
+
+        datos_falso = types.ModuleType("Splicing.data.dataset_arbitrary")
+        datos_falso.arbitrary = _DatasetFalso
+
+        splitting_falso = types.ModuleType("Splicing")
+        splitting_falso.data = types.ModuleType("Splicing.data")
+        splitting_falso.data.dataset_arbitrary = datos_falso
+
+        torch_falso = types.ModuleType("torch")
+        torch_falso.no_grad = lambda: contextlib.nullcontext()
+        torch_falso.squeeze = lambda x, dim: x
+
+        handle = {"modelo": red, "device": "cpu"}
+        with _modulos_falsos({
+            "torch": torch_falso,
+            "Splicing": splitting_falso,
+            "Splicing.data": splitting_falso.data,
+            "Splicing.data.dataset_arbitrary": datos_falso,
+        }):
+            resultado = shim._inferir_upstream(handle, str(jpeg), "cpu")
+
+        assert np.array_equal(resultado, esperado)
+        assert len(red.llamadas) == 1
+        nombres = tuple(getattr(arg, "nombre", None) for arg in red.llamadas[0])
+        assert nombres == ("inputs", "qtable")  # exactamente 2 args, sin label
+
+
 # ---------------------------------------------------------------------------
 # Child aislado: helpers puros de infer.py
 # ---------------------------------------------------------------------------
@@ -223,6 +397,19 @@ class TestChildRuntime:
             assert infer._sha256(ruta) == hashlib.sha256(b"catnet").hexdigest()
         finally:
             os.unlink(ruta)
+
+
+class TestCheckRuntime:
+    def test_dependencias_freeze_son_modulos_importables(self):
+        check = _cargar_modulo("catnet_check_bajo_test", RUNTIME_DIR / "check.py")
+        assert check.DEPENDENCIAS_FREEZE == ("numpy", "PIL", "scipy")
+        assert "Pillow" not in check.DEPENDENCIAS_FREEZE
+        for nombre in check.DEPENDENCIAS_FREEZE:
+            assert isinstance(nombre, str) and nombre.isidentifier()
+        # El contrato del child (versiones esperadas) queda intacto.
+        assert check.PYTHON_ESPERADO == "3.6."
+        assert check.TORCH_ESPERADO == "1.1.0"
+        assert check.TORCHVISION_ESPERADO == "0.3.0"
 
 
 # ---------------------------------------------------------------------------

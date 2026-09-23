@@ -21,7 +21,7 @@ import sys
 PYTHON_ESPERADO = "3.6."
 TORCH_ESPERADO = "1.1.0"
 TORCHVISION_ESPERADO = "0.3.0"
-DEPENDENCIAS_FREEZE = ("numpy", "Pillow", "scipy")
+DEPENDENCIAS_FREEZE = ("numpy", "PIL", "scipy")  # nombres de modulo importables (Pillow -> PIL)
 
 
 def _salir(payload):

@@ -52,6 +52,7 @@ SALIDA_FALLO = 3
 SALIDA_CONFIG = 2
 
 TIMEOUT_RUNTIME_S = 300
+MARGEN_ENVOLTORIO_S = 10
 LADO_FIXTURE = 256
 
 
@@ -137,10 +138,13 @@ def _verificar_runtime(args: argparse.Namespace) -> dict:
     pedido = json.dumps({
         "imagen_b64": "", "pesos": args.pesos, "source_dir": args.source_dir,
     }).encode("utf-8")
+    entorno = dict(os.environ)
+    entorno["CATNET_CHILD_TIMEOUT_MS"] = str(
+        (TIMEOUT_RUNTIME_S - MARGEN_ENVOLTORIO_S) * 1000)
     try:
         proc = subprocess.run(
             [args.runtime_python, str(check)], input=pedido,
-            capture_output=True, timeout=TIMEOUT_RUNTIME_S,
+            capture_output=True, timeout=TIMEOUT_RUNTIME_S, env=entorno,
         )
     except Exception:  # noqa: BLE001
         return _linea("runtime", "no_apto", "contenedor_no_disponible")

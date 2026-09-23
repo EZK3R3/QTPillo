@@ -64,6 +64,7 @@ SUFIJOS_CHECKOUT = (
 )
 TIMEOUT_DESCARGA_S = 120
 TIMEOUT_CHECK_S = 120
+MARGEN_ENVOLTORIO_S = 10
 
 
 class AtestacionIncompleta(RuntimeError):
@@ -148,14 +149,20 @@ def _freeze_desde_check(args: argparse.Namespace) -> dict:
     check = Path(args.runtime_dir) / "check.py"
     if not check.is_file():
         raise AtestacionIncompleta("check.py ausente")
+    pedido = json.dumps({
+        "pesos": args.pesos, "source_dir": args.source_dir,
+    }).encode("utf-8")
+    entorno = dict(os.environ)
+    entorno["CATNET_CHILD_TIMEOUT_MS"] = str((TIMEOUT_CHECK_S - MARGEN_ENVOLTORIO_S) * 1000)
     try:
         proc = subprocess.run(
             [str(runtime_python), str(check)],
-            capture_output=True, text=True, timeout=TIMEOUT_CHECK_S,
+            input=pedido, capture_output=True, timeout=TIMEOUT_CHECK_S, env=entorno,
         )
     except Exception as exc:  # noqa: BLE001
         raise AtestacionIncompleta("check.py no ejecutable") from exc
-    lineas = [linea for linea in (proc.stdout or "").splitlines() if linea.strip()]
+    lineas = [linea for linea in (proc.stdout or b"").decode("utf-8", "replace").splitlines()
+              if linea.strip()]
     if not lineas:
         raise AtestacionIncompleta("check.py sin salida")
     try:

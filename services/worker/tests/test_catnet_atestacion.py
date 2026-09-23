@@ -75,6 +75,50 @@ def _shim(tmp_path: Path) -> Path:
     return shim
 
 
+_RUNTIME_FALSO = """#!{python}
+import json
+import os
+import pathlib
+import sys
+
+timeout_ms = (os.environ.get("CATNET_CHILD_TIMEOUT_MS") or "").strip()
+if not timeout_ms:
+    sys.stdout.write(json.dumps({{"ok": False, "codigo": "fallo_interno"}}, sort_keys=True) + "\\n")
+    sys.exit(1)
+payload = None
+try:
+    payload = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+except Exception:
+    payload = None
+if not isinstance(payload, dict):
+    payload = {{}}
+pesos = payload.get("pesos")
+source_dir = payload.get("source_dir")
+if (not isinstance(pesos, str) or not pesos.strip()
+        or not isinstance(source_dir, str) or not source_dir.strip()):
+    sys.stdout.write(json.dumps({{"ok": False, "codigo": "salida_invalida"}}, sort_keys=True) + "\\n")
+    sys.exit(1)
+base = pathlib.Path(__file__).resolve().parent
+(base / "payload_recibido.json").write_text(json.dumps(payload), encoding="utf-8")
+(base / "env_recibido.json").write_text(json.dumps(timeout_ms), encoding="utf-8")
+sys.stdout.write(json.dumps({{"ok": True, "runtime_freeze": __FREEZE__}}, sort_keys=True) + "\\n")
+sys.exit(0)
+"""
+
+
+def _runtime_falso(tmp_path: Path) -> Path:
+    """Runtime de mentira que espeja al envoltorio: exige ``pesos``, ``source_dir``
+    y ``CATNET_CHILD_TIMEOUT_MS`` (sin él devuelve ``fallo_interno``)."""
+    rt = tmp_path / "rt"
+    rt.mkdir(parents=True, exist_ok=True)
+    (rt / "check.py").write_text("# check.py dummy\n", encoding="utf-8")
+    ruta = rt / "runtime_falso"
+    contenido = _RUNTIME_FALSO.format(python=sys.executable)
+    ruta.write_text(contenido.replace("__FREEZE__", repr(FREEZE_OK)), encoding="utf-8")
+    ruta.chmod(0o755)
+    return ruta
+
+
 def _ejecutar_atestar(*args: str) -> subprocess.CompletedProcess:
     return subprocess.run(
         [sys.executable, str(ATESTAR_PATH), *args], capture_output=True, text=True,
@@ -145,6 +189,51 @@ class TestAtestacion:
             "--pesos", str(pesos), "--shim", str(shim),
         )
         assert check.returncode == 0, check.stdout + check.stderr
+
+    def test_freeze_sin_freeze_json_envia_payload_al_runtime(self, tmp_path):
+        source = _checkout(tmp_path)
+        pesos = _pesos(tmp_path)
+        shim = _shim(tmp_path)
+        manifiesto = tmp_path / "CATNET_MANIFIESTO.local.json"
+        runtime_falso = _runtime_falso(tmp_path)
+        args = [
+            "--pesos", str(pesos), "--source-dir", str(source), "--shim", str(shim),
+            "--manifiesto", str(manifiesto), "--runtime-dir", str(tmp_path / "rt"),
+            "--runtime-python", str(runtime_falso),
+            "--tarball-codigo", str(_tarball(tmp_path)),
+            "--aprobador", "responsable",
+        ]
+        proc = _ejecutar_atestar(*args)
+        assert proc.returncode == 0, proc.stderr
+
+        datos = json.loads(manifiesto.read_text(encoding="utf-8"))
+        assert datos["runtime_freeze"] == FREEZE_OK
+
+        recibido = json.loads(
+            (tmp_path / "rt" / "payload_recibido.json").read_text(encoding="utf-8"))
+        assert recibido["pesos"] == str(pesos)
+        assert recibido["source_dir"] == str(source)
+
+    def test_freeze_sin_freeze_json_provee_timeout_al_envoltorio(self, tmp_path):
+        source = _checkout(tmp_path)
+        pesos = _pesos(tmp_path)
+        shim = _shim(tmp_path)
+        manifiesto = tmp_path / "CATNET_MANIFIESTO.local.json"
+        runtime_falso = _runtime_falso(tmp_path)
+        args = [
+            "--pesos", str(pesos), "--source-dir", str(source), "--shim", str(shim),
+            "--manifiesto", str(manifiesto), "--runtime-dir", str(tmp_path / "rt"),
+            "--runtime-python", str(runtime_falso),
+            "--tarball-codigo", str(_tarball(tmp_path)),
+            "--aprobador", "responsable",
+        ]
+        proc = _ejecutar_atestar(*args)
+        assert proc.returncode == 0, proc.stderr
+
+        env_recibido = json.loads(
+            (tmp_path / "rt" / "env_recibido.json").read_text(encoding="utf-8"))
+        # (TIMEOUT_CHECK_S=120 - MARGEN_ENVOLTORIO_S=10) * 1000
+        assert env_recibido == "110000"
 
     def test_checkout_incompleto_rechaza_sin_manifiesto(self, tmp_path):
         source = _checkout(tmp_path)

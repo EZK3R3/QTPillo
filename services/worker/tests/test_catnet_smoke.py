@@ -6,7 +6,9 @@ El camino ``--live`` NO corre en la suite.
 
 from __future__ import annotations
 
+import argparse
 import hashlib
+import importlib.util
 import json
 import os
 import stat
@@ -22,6 +24,32 @@ SMOKE_PATH = Path(__file__).resolve().parents[1] / "scripts" / "smoke_catnet.py"
 
 REVISION = "331b8059c3f55efec1d9075de79dd153413f2061"
 FREEZE_OK = {"python": "3.6.15", "torch": "1.1.0", "torchvision": "0.3.0", "cuda": False}
+
+_FAKE_RUNTIME = """#!{python}
+import json
+import os
+import pathlib
+import sys
+
+timeout_ms = (os.environ.get("CATNET_CHILD_TIMEOUT_MS") or "").strip()
+if not timeout_ms:
+    sys.stdout.write(json.dumps({{"ok": False, "codigo": "fallo_interno"}}, sort_keys=True) + "\\n")
+    sys.exit(1)
+sys.stdin.buffer.read()
+base = pathlib.Path(__file__).resolve().parent
+(base / "env_recibido.json").write_text(json.dumps(timeout_ms), encoding="utf-8")
+sys.stdout.write(json.dumps({{
+    "ok": True, "python": "3.6.15", "torch": "1.1.0", "torchvision": "0.3.0",
+}}, sort_keys=True) + "\\n")
+sys.exit(0)
+"""
+
+
+def _cargar_modulo(nombre: str, ruta: Path):
+    espec = importlib.util.spec_from_file_location(nombre, ruta)
+    modulo = importlib.util.module_from_spec(espec)
+    espec.loader.exec_module(modulo)
+    return modulo
 
 
 def _artefactos(tmp_path: Path, *, freeze: dict | None = None) -> dict[str, Path]:
@@ -120,6 +148,29 @@ class TestSmokeEstatico:
         artefactos = _artefactos(tmp_path)
         proc = _ejecutar(*_args(tmp_path, artefactos), "--repetir", "0")
         assert proc.returncode == 2
+
+
+class TestSmokeRuntimeTimeout:
+    def test_verificar_runtime_provee_timeout_al_envoltorio(self, tmp_path):
+        modulo = _cargar_modulo("smoke_catnet_bajo_test", SMOKE_PATH)
+        rt = tmp_path / "rt"
+        rt.mkdir()
+        (rt / "check.py").write_text("# check.py dummy\n", encoding="utf-8")
+        runtime_falso = rt / "runtime_falso"
+        runtime_falso.write_text(
+            _FAKE_RUNTIME.format(python=sys.executable), encoding="utf-8")
+        runtime_falso.chmod(0o755)
+        args = argparse.Namespace(
+            runtime_dir=str(rt), runtime_python=str(runtime_falso),
+            pesos=str(tmp_path / "CAT_full_v2.pth.tar"),
+            source_dir=str(tmp_path / "CAT-Net"),
+        )
+        resultado = modulo._verificar_runtime(args)
+        assert resultado == {"chequeo": "runtime", "estado": "apto", "codigo": "ok"}
+        esperado = str((modulo.TIMEOUT_RUNTIME_S - modulo.MARGEN_ENVOLTORIO_S) * 1000)
+        assert esperado == "290000"
+        recibido = json.loads((rt / "env_recibido.json").read_text(encoding="utf-8"))
+        assert recibido == esperado
 
 
 if __name__ == "__main__":

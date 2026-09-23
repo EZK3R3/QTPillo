@@ -114,10 +114,11 @@ comparan el hash del archivo contra el manifiesto; una discrepancia o ausencia
 deja CAT-Net desactivado con `revision_no_autorizada`.
 
 **Obligación del operador:** al cambiar `catnet_shim.py` —o cualquier revisión
-del upstream— hay que recalcular su SHA-256
-(`shasum -a 256 services/worker/runtime-catnet/catnet_shim.py`) y actualizar
-`modelos/CATNET_MANIFIESTO.local.json` antes de provisionar. El sentinela
-versionado nunca se rellena y permanece `NO_APTO`.
+del upstream— hay que re-atestar con
+`atestar_catnet.py --forzar --aprobador "<responsable>" --tarball-codigo <CAT-Net.tar.gz>`:
+el `shim_sha256` previo queda stale y el productor falla cerrado con
+`revision_no_autorizada` hasta la re-atestación. El sentinela versionado nunca se
+rellena y permanece `NO_APTO`.
 
 ## Smoke operativo (`smoke_catnet.py`)
 
@@ -137,10 +138,14 @@ uv run --frozen python services/worker/scripts/smoke_catnet.py --live --repetir 
 **Secuencia operativa completa:**
 
 ```
-atestar_catnet.py --aprobador "<responsable>" --tarball-codigo <CAT-Net.tar.gz>
+atestar_catnet.py --forzar --aprobador "<responsable>" --tarball-codigo <CAT-Net.tar.gz>
 provisionar_catnet.py --check-only
 smoke_catnet.py --live --repetir 2
 ```
+
+El `--forzar` aplica cuando el manifiesto local ya existe. Los scripts proveen
+el timeout del child al envoltorio (`CATNET_CHILD_TIMEOUT_MS`), así que no se
+necesita definir ningún timeout por entorno: solo `CATNET_DOCKER_IMAGE`.
 
 ## Verificación operativa (`check.py`)
 

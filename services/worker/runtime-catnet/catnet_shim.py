@@ -96,7 +96,6 @@ def cargar_modelo(pesos_ruta, device, source_dir=None, _cargar=None):
         import torch
         from lib import models as catalogo
         from lib.config import config, update_config
-        from lib.utils.utils import FullModel
     except Exception:  # noqa: BLE001 — torch/upstream ausente: no se ejecuta
         raise ShimIncompatible("upstream_o_torch_no_disponible")
     try:
@@ -107,15 +106,17 @@ def cargar_modelo(pesos_ruta, device, source_dir=None, _cargar=None):
         update_config(config, opciones)
         submodulo = getattr(catalogo, str(config.MODEL.NAME))
         red = submodulo.get_seg_model(config)
-        envoltorio = FullModel(red, None)
         checkpoint = torch.load(pesos_ruta, map_location="cpu")
-        envoltorio.model.load_state_dict(checkpoint["state_dict"])
-        envoltorio.eval()
-        envoltorio.to(device)
+        # Red directa: el upstream envuelve en FullModel(model, criterion) y
+        # descarta la loss; el criterion no altera los logits, así que se usa
+        # `red` sin ese plumbing y se obtiene el mismo `pred`.
+        red.load_state_dict(checkpoint["state_dict"])
+        red.eval()
+        red.to(device)
     except Exception:  # noqa: BLE001
         raise ShimIncompatible("carga_de_modelo_fallida")
     return {
-        "modelo": envoltorio,
+        "modelo": red,
         "device": device,
         "config": config,
         "contrato": CONTRATO,
@@ -159,12 +160,12 @@ def _inferir_upstream(handle, ruta_jpeg, device):
         )
         if len(dataset.tamp_list) != 1:
             raise ShimIncompatible("entrada_no_unica")
-        image, label, qtable = dataset.get_tamp(0)
+        image, _, qtable = dataset.get_tamp(0)
         modelo.eval()
         with torch.no_grad():
-            _, pred = modelo(
+            # Red directa: el label no participa; forward exacto (x, qtable).
+            pred = modelo(
                 image.unsqueeze(0).to(device),
-                label.unsqueeze(0).to(device),
                 qtable.unsqueeze(0).to(device),
             )
         pred = torch.squeeze(pred, 0)
