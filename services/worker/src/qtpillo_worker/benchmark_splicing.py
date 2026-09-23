@@ -5,6 +5,16 @@ Motor puro: agrega resultados por candidato con el corte técnico fijo ``0.5``
 cuando existe), y decide oficialidad. No elige ganador, no calibra y no
 persiste resultados por muestra.
 
+Oficialidad por productor (CA-pixelguard-splicing-benchmark-oficial): la
+exclusión de un candidato por **gobernanza** (``terminos_no_verificados``,
+``autorizacion_ausente``, ``aceptacion_pendiente``, ``licencia_no_aprobada``)
+queda visible en ``candidatos_excluidos`` y **no** bloquea la oficialidad del
+productor principal. La exclusión **operativa** (``adaptador_no_disponible``)
+sí la bloquea con causa ``candidato_excluido``: puede enmascarar un fallo. Un
+``no_evaluable``/``fallo`` por muestra tampoco vuelve incompleta la corrida
+(criterio #12): se reporta en los conteos y baja la cobertura, nunca se
+convierte en un valor neutral fabricado.
+
 Decisión de implementación: este módulo reimplementa localmente los helpers de
 agregación (percentil, conteos, matrices y segmentación por variante) en vez de
 extender ``benchmark.py``/``dataset.py``. Ambos son el motor contractual de
@@ -33,10 +43,17 @@ EXCLUIDOS_TURBOLENS = (
     "aceptacion_pendiente", "adaptador_no_disponible",
 )
 EXCLUIDOS_TRUFOR = ("licencia_no_aprobada", "adaptador_no_disponible")
+# Separación explícita "gobernanza ≠ fallo operativo": la exclusión de
+# gobernanza es visible pero no bloquea al principal; la operativa sí bloquea.
+CAUSAS_EXCLUSION_GOBERNANZA = frozenset({
+    "terminos_no_verificados", "autorizacion_ausente",
+    "aceptacion_pendiente", "licencia_no_aprobada",
+})
+CAUSAS_EXCLUSION_OPERATIVA = frozenset({"adaptador_no_disponible"})
 CAUSAS_NO_OFICIALIDAD = (
     "dataset_no_listo", "dataset_no_activo", "hash_no_coincide", "particion_no_test",
-    "origen_no_real", "catalogo_no_completo", "remoto_no_autorizado",
-    "candidato_excluido", "resultado_obligatorio_ausente",
+    "origen_no_real", "catalogo_no_completo", "candidato_excluido",
+    "transferencia_no_cerrada", "resultado_obligatorio_ausente",
 )
 
 
@@ -207,10 +224,15 @@ def construir_reporte(
     dataset_activo: bool,
     hash_coincide: bool,
     particion: str,
-    remoto_autorizado: bool,
     transferencias_cerradas: bool,
 ) -> dict[str, Any]:
-    """Construye el bloque `splicing_shadow` con oficialidad gobernada."""
+    """Construye el bloque `splicing_shadow` con oficialidad por productor.
+
+    Las exclusiones de gobernanza quedan visibles en `candidatos_excluidos` y no
+    agregan causa; solo la exclusión operativa bloquea. `resultado_obligatorio_
+    ausente` significa "sin ninguna medición del principal" (tp+tn+fp+fn == 0);
+    un `no_evaluable`/`fallo` por muestra no vuelve incompleta la corrida.
+    """
     causas: list[str] = []
     if not dataset_listo:
         causas.append("dataset_no_listo")
@@ -224,11 +246,14 @@ def construir_reporte(
         causas.append("origen_no_real")
     if not catalogo_completo:
         causas.append("catalogo_no_completo")
-    if not remoto_autorizado:
-        causas.append("remoto_no_autorizado")
-    if candidatos_excluidos:
+    if any(c.get("causa") in CAUSAS_EXCLUSION_OPERATIVA for c in candidatos_excluidos):
         causas.append("candidato_excluido")
     if not transferencias_cerradas:
+        causas.append("transferencia_no_cerrada")
+    if sum(
+        int(r.get("tp", 0)) + int(r.get("tn", 0)) + int(r.get("fp", 0)) + int(r.get("fn", 0))
+        for r in resultados
+    ) == 0:
         causas.append("resultado_obligatorio_ausente")
     return {
         "servicio": SERVICIO_SPLICING_CATNET,
@@ -265,16 +290,17 @@ def exclusiones(
 def es_oficial(
     *, dataset_listo: bool, dataset_activo: bool, hash_coincide: bool,
     particion: str, origen_dato: str, catalogo_completo: bool,
-    remoto_autorizado: bool, transferencias_cerradas: bool,
+    transferencias_cerradas: bool,
 ) -> bool:
     return all((
         dataset_listo, dataset_activo, hash_coincide, particion == "test",
-        origen_dato == "real", catalogo_completo, remoto_autorizado,
-        transferencias_cerradas,
+        origen_dato == "real", catalogo_completo, transferencias_cerradas,
     ))
 
 
 __all__ = [
+    "CAUSAS_EXCLUSION_GOBERNANZA",
+    "CAUSAS_EXCLUSION_OPERATIVA",
     "CAUSAS_NO_OFICIALIDAD",
     "CATEGORIAS_SPLICING",
     "CORTE_EVALUACION_SPLICING",

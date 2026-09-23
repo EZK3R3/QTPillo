@@ -79,7 +79,6 @@ class TestReporteYExclusiones:
             dataset_activo=True,
             hash_coincide=True,
             particion="test",
-            remoto_autorizado=False,
             transferencias_cerradas=True,
         )
         params.update(overrides)
@@ -89,13 +88,67 @@ class TestReporteYExclusiones:
         reporte = self._reporte()
         assert reporte["oficialidad"] == "no_oficial"
         assert "origen_no_real" in reporte["causas_no_oficialidad"]
-        assert "candidato_excluido" in reporte["causas_no_oficialidad"]
+        # La exclusión de gobernanza queda visible pero NO agrega causa.
+        assert "candidato_excluido" not in reporte["causas_no_oficialidad"]
+        assert len(reporte["candidatos_excluidos"]) == 2
         assert reporte["corte_evaluacion"] == 0.5
+
+    def test_exclusion_gobernanza_no_bloquea_al_principal(self):
+        """Criterio #2/#7: exclusión por licencia/gobernanza no frena al principal."""
+        reporte = self._reporte(
+            origen_dato="real", catalogo_completo=True,
+            candidatos_excluidos=exclusiones(
+                turbolens_causa="autorizacion_ausente",
+                trufor_causa="licencia_no_aprobada",
+            ),
+        )
+        assert reporte["oficialidad"] == "oficial"
+        assert reporte["causas_no_oficialidad"] == []
+
+    def test_exclusion_operativa_bloquea(self):
+        reporte = self._reporte(
+            origen_dato="real", catalogo_completo=True,
+            candidatos_excluidos=[{"candidato": "turbolens", "causa": "adaptador_no_disponible"}],
+        )
+        assert reporte["oficialidad"] == "no_oficial"
+        assert "candidato_excluido" in reporte["causas_no_oficialidad"]
+
+    def test_sin_ninguna_medicion_es_resultado_ausente(self):
+        sin_universo = evaluar_candidato(
+            [ResultadoMuestra("splicing", estado="no_evaluable")],
+            candidato="splicing-catnet",
+        )
+        reporte = self._reporte(
+            origen_dato="real", catalogo_completo=True, candidatos_excluidos=[],
+            resultados=[sin_universo], variantes=sin_universo["por_variante"],
+            localizacion=sin_universo["localizacion"],
+        )
+        assert "resultado_obligatorio_ausente" in reporte["causas_no_oficialidad"]
+        assert reporte["oficialidad"] == "no_oficial"
+
+    def test_no_evaluable_por_muestra_no_vuelve_incompleta_la_corrida(self):
+        """Criterio #12: un no_evaluable por muestra baja cobertura, no la oficialidad."""
+        muestras = _muestras() + [ResultadoMuestra("splicing", estado="no_evaluable")]
+        resultado = evaluar_candidato(muestras, candidato="splicing-catnet")
+        reporte = self._reporte(
+            origen_dato="real", catalogo_completo=True, candidatos_excluidos=[],
+            resultados=[resultado], variantes=resultado["por_variante"],
+            localizacion=resultado["localizacion"],
+        )
+        assert resultado["no_evaluables"] == 1
+        assert "resultado_obligatorio_ausente" not in reporte["causas_no_oficialidad"]
+        assert reporte["oficialidad"] == "oficial"
+
+    def test_transferencia_no_cerrada_es_causa(self):
+        reporte = self._reporte(
+            origen_dato="real", catalogo_completo=True, candidatos_excluidos=[],
+            transferencias_cerradas=False,
+        )
+        assert "transferencia_no_cerrada" in reporte["causas_no_oficialidad"]
 
     def test_real_completo_es_oficial(self):
         reporte = self._reporte(
-            origen_dato="real", catalogo_completo=True,
-            remoto_autorizado=True, candidatos_excluidos=[],
+            origen_dato="real", catalogo_completo=True, candidatos_excluidos=[],
         )
         assert reporte["oficialidad"] == "oficial"
         assert reporte["causas_no_oficialidad"] == []
@@ -110,10 +163,10 @@ class TestReporteYExclusiones:
         assert not es_oficial(
             dataset_listo=True, dataset_activo=True, hash_coincide=True,
             particion="test", origen_dato="simulado", catalogo_completo=True,
-            remoto_autorizado=True, transferencias_cerradas=True,
+            transferencias_cerradas=True,
         )
         assert es_oficial(
             dataset_listo=True, dataset_activo=True, hash_coincide=True,
             particion="test", origen_dato="real", catalogo_completo=True,
-            remoto_autorizado=True, transferencias_cerradas=True,
+            transferencias_cerradas=True,
         )

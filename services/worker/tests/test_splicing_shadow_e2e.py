@@ -229,6 +229,7 @@ def test_corrida_v9_shadow_e2e_postgres():
                 "public.validar_splicing_shadow(jsonb)",
                 "public.registrar_evaluacion_corrida(jsonb)",
                 "public.registrar_evaluacion_corrida_ca8(jsonb)",
+                "public.preparar_benchmark_splicing(text,text)",
                 "public.autorizar_proveedor_splicing(text,text,text,text[],text,integer,date,numeric,integer,uuid)",
                 "public.consultar_aceptacion_proveedor_splicing(text,text,text,text)",
                 "public.reservar_transferencia_splicing(text,text,text,uuid,text,text,text,text,numeric,text[])",
@@ -275,4 +276,50 @@ def test_corrida_v9_shadow_e2e_postgres():
             activo["resultados"]["splicing_shadow"]["modo"] = "activo"
             with pytest.raises(psycopg.errors.Error):
                 cur.execute("select public.validar_splicing_shadow(%s::jsonb)", (json.dumps(activo),))
+            conexion.rollback()
+
+            # Regla de oficialidad por productor (migración 88): la exclusión de
+            # gobernanza no bloquea al principal; la operativa sí. El caso oficial
+            # exige un corpus activo y listo: si el entorno no lo tiene, se salta.
+            cur.execute(
+                "select dv.clave, dv.dataset_hash from public.dataset_versiones dv "
+                "where dv.estado = 'activo' and dv.dataset_hash is not null "
+                "and public.dataset_estado_corpus(dv.id) ->> 'estado' = 'listo' limit 1"
+            )
+            fila = cur.fetchone()
+            if fila is None:
+                pytest.skip("sin corpus activo listo para el caso oficial de splicing")
+            version, dataset_hash = fila
+            oficial = {
+                "dataset": {"version": version, "hash": dataset_hash,
+                            "particion": "test", "semilla": 0},
+                "resultados": {"splicing_shadow": {
+                    "servicio": "splicing-catnet", "revision": REVISION,
+                    "revision_pesos_sha256": "a" * 64, "modo": "shadow",
+                    "origen_dato": "real", "corte_evaluacion": 0.5,
+                    "resultados": [{
+                        "candidato": "splicing-catnet", "tipo": "local",
+                        "corte_evaluacion": 0.5, "tp": 1, "tn": 1, "fp": 0, "fn": 0,
+                        "abstenciones": 0, "no_evaluables": 0, "fallos": 0,
+                        "costo_usd": 0, "volumen_bytes": 0,
+                        "latencias_ms": {"p50": 1, "p95": 2},
+                    }],
+                    "variantes": [], "localizacion": {},
+                    "oficialidad": "oficial", "causas_no_oficialidad": [],
+                    "candidatos_excluidos": [
+                        {"candidato": "turbolens", "causa": "autorizacion_ausente"},
+                        {"candidato": "splicing-trufor", "causa": "licencia_no_aprobada"},
+                    ],
+                }},
+            }
+            # Gobernanza: no lanza (la exclusión queda visible pero no bloquea).
+            cur.execute("select public.validar_splicing_shadow(%s::jsonb)",
+                        (json.dumps(oficial),))
+            operativa = json.loads(json.dumps(oficial))
+            operativa["resultados"]["splicing_shadow"]["candidatos_excluidos"] = [
+                {"candidato": "turbolens", "causa": "adaptador_no_disponible"}
+            ]
+            with pytest.raises(psycopg.errors.Error):
+                cur.execute("select public.validar_splicing_shadow(%s::jsonb)",
+                            (json.dumps(operativa),))
             conexion.rollback()

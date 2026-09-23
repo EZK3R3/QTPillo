@@ -453,6 +453,11 @@ class IncorporadorMuestras:
                 if declaracion.variantes
                 else None
             ),
+            "etiquetas_splicing": (
+                declaracion.etiquetas_splicing.model_dump(exclude_none=True)
+                if declaracion.etiquetas_splicing is not None
+                else None
+            ),
         }
         muestra_id: Optional[str] = None
         if self._persistir is not None:

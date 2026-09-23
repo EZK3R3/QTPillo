@@ -23,8 +23,10 @@ from typing import Any
 from qtpillo_pixelguard.dataset import (
     DeclaracionMuestra,
     EtiquetasRecaptura,
+    EtiquetasSplicing,
     EstadoCorpus,
     MuestraInvalida,
+    ZonaNormalizada,
 )
 from qtpillo_worker.dataset import (
     CAUSAS_EXCLUSION,
@@ -370,6 +372,45 @@ class TestIncorporarMuestras(unittest.TestCase):
             recibidas[0]["etiquetas_recaptura"],
             {"dispositivo_captura": "telefono", "artefactos": ["moire", "reflejo"]},
         )
+
+    def test_persistir_callback_conserva_etiquetas_splicing(self) -> None:
+        """CA-pixelguard-splicing-benchmark-oficial: la anotación viaja al dict."""
+        decl = DeclaracionMuestra(
+            nombre_archivo="EJ-003.jpg", categoria="editada",
+            etiqueta_fraude=True, etiqueta_plagio=False, licencia="CC-BY-4.0",
+            fuente="pilotointerno", origen_captura="live",
+            dataset_version="ds-2026-09-v1", split="train",
+            etiquetas_splicing=EtiquetasSplicing(
+                tipo="splicing", semilla=0,
+                zona=ZonaNormalizada(x=0.1, y=0.2, ancho=0.3, alto=0.4),
+                origen_dato="real",
+            ),
+        )
+        recibidas: list[dict[str, Any]] = []
+        inc = IncorporadorMuestras(
+            version_id="ds-2026-09-v1", cantidad_objetivo=6,
+            persistir=recibidas.append,
+        )
+        inc.incorporar_una(decl, str(self.privada / "EJ-003.jpg"), clave_storage="clave-ej-003")
+        etiquetas = recibidas[0]["etiquetas_splicing"]
+        self.assertEqual(etiquetas["tipo"], "splicing")
+        self.assertEqual(etiquetas["zona"]["ancho"], 0.3)
+        self.assertEqual(etiquetas["origen_dato"], "real")
+
+    def test_sin_etiquetas_splicing_es_none(self) -> None:
+        decl = DeclaracionMuestra(
+            nombre_archivo="EJ-001.jpg", categoria="autentica",
+            etiqueta_fraude=False, etiqueta_plagio=False, licencia="CC-BY-4.0",
+            fuente="pilotointerno", origen_captura="live",
+            dataset_version="ds-2026-09-v1", split="test",
+        )
+        recibidas: list[dict[str, Any]] = []
+        inc = IncorporadorMuestras(
+            version_id="ds-2026-09-v1", cantidad_objetivo=6,
+            persistir=recibidas.append,
+        )
+        inc.incorporar_una(decl, str(self.privada / "EJ-001.jpg"), clave_storage="clave-ej-001")
+        self.assertIsNone(recibidas[0]["etiquetas_splicing"])
 
     def test_actualizar_distribucion_se_llama_en_consolidar(self) -> None:
         decl = DeclaracionMuestra(

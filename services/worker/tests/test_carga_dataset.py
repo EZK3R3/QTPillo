@@ -225,6 +225,38 @@ class TestCargarDataset(unittest.TestCase):
         # La muestra ausente no se persiste.
         self.assertNotIn("e-001.jpeg", por_nombre)
 
+    def test_manifiesto_anotado_llega_al_persistir(self) -> None:
+        """La anotación `etiquetas_splicing` del manifiesto no se pierde al incorporar."""
+        _escribir(self.corpus, "editada/e-001.jpeg", b"editada")
+        manifiesto = self.tmp / "manifiesto-splicing.json"
+        manifiesto.write_text(json.dumps([{
+            "archivo": "e-001.jpeg", "categoria": "editada",
+            "split": "train", "dataset_version": VERSION, "licencia": "CC-BY-4.0",
+            "etiqueta_fraude": True,
+            "etiquetas_splicing": {
+                "tipo": "copy_move", "semilla": 0,
+                "zona": {"x": 0.1, "y": 0.1, "ancho": 0.2, "alto": 0.2},
+                "origen_dato": "real",
+            },
+        }]), encoding="utf-8")
+        mapeo = _escribir_mapeo(self.tmp, [
+            {"categoria": "editada", "nombre_archivo": "e-001.jpeg",
+             "ruta_storage": _sha(b"editada"), "estado": "subida"},
+        ])
+
+        resultado = cargar_dataset(
+            VERSION, origen=str(self.corpus), mapeo_ruta=str(mapeo),
+            manifiesto_ruta=str(manifiesto), cantidad_objetivo=6,
+            repositorio=self.repositorio,
+        )
+
+        self.assertEqual(resultado.estado.cantidad_valida, 1)
+        fila = next(
+            f for f in self.repositorio.muestras if f["nombre_archivo"] == "e-001.jpeg"
+        )
+        self.assertEqual(fila["etiquetas_splicing"]["tipo"], "copy_move")
+        self.assertEqual(fila["etiquetas_splicing"]["origen_dato"], "real")
+
     def test_reporte_distingue_las_tres_clases(self) -> None:
         repositorio = _RepositorioFalso(identidades={(_sha(self.contenido_r), "recaptura", "r-001.jpeg")})
         resultado = self._cargar(repositorio=repositorio)

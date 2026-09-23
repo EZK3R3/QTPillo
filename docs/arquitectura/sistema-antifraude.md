@@ -237,10 +237,20 @@ manipulación se persiste como evidencia derivada `mapa_forense` (PNG lossless,
 lado ≤ 1024) referenciado desde la señal. La UI de superposición en el score
 card **no** pertenece a este CA: la referencia queda disponible en el contrato.
 
-**Benchmark gobernado**: CAT-Net local obligatorio; candidatos remotos
-(`turbolens`) y TruFor quedan en `candidatos_excluidos` hasta que existan
-términos/licencia verificables. TP/TN/FP/FN se calculan con el corte técnico
-fijo 0.5 (`corte_evaluacion`), nunca como umbral productivo. Las fixtures
+**Benchmark gobernado**: CAT-Net local es el productor principal y su
+oficialidad es **por productor**: que un candidato remoto (`turbolens`) o TruFor
+quede en `candidatos_excluidos` por gobernanza (términos o licencia no
+verificables, autorización ausente) queda visible y **no** bloquea la
+oficialidad del principal; la exclusión operativa (`adaptador_no_disponible`) sí
+la bloquea porque puede enmascarar un fallo. TP/TN/FP/FN se calculan con el
+corte técnico fijo 0.5 (`corte_evaluacion`), nunca como umbral productivo. La
+ejecución productiva (`benchmark_splicing_cli run`) recorre el corpus autorizado
+con sus anotaciones (`etiquetas_splicing`), infiere por muestra, mide
+localización (IoU contra la zona) y persiste el agregado en
+`evaluacion_corrida`; exige anotación completa (su falta se declara
+`catalogo_no_completo` como anotación pendiente, no como fallo del productor ni
+corpus ausente) y origen `real`. CAT-Net es JPEG-only: una muestra PNG queda
+`no_evaluable` con causa estable y no bloquea la oficialidad. Las fixtures
 splicing/copy-move se generan de forma controlada sobre auténticas autorizadas y
 son `simulado`/`no_oficial`; CA10 conserva calibración y activación.
 

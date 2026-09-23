@@ -58,8 +58,34 @@ referencia reproducible: `tipo` (`splicing|copy_move`), `metodo`
 (`sin_variante`, `recompresion_jpeg_q85`, `redimensionado_075`,
 `recorte_centrado_090`), `origen_dato` (`real|simulado`) y los SHA-256 del
 objetivo y la fuente. Una muestra `autentica` no lleva zona; una `editada` con
-splicing la describe completa. El benchmark de `splicing-catnet` usa el corte
-técnico fijo `0.5` (nunca umbral productivo), reporta localización (cobertura e
-IoU) y es `no_oficial` con fixtures o candidatos remotos excluidos. CA9 no
-calibra, no activa peso ni veto; eso pertenece a CA10.
+splicing la describe completa.
+
+**Manipulaciones reales del operador.** Las muestras manipuladas existentes se
+anotan con `origen_dato: real`, `metodo: splicing-controlado.v1`, `semilla: 0`
+(convención «manipulación manual real, sin generador») y la `zona` normalizada
+(medida en píxeles y dividida por ancho/alto). `tipo` es `splicing` si se pegó
+una región de **otra** foto y `copy_move` si se clonó una región de la **misma**
+foto. El procedimiento es: anotar el manifiesto (`etiquetas_splicing` en cada
+`editada`), re-ejecutar la carga documentada (`carga_dataset_cli`) y verificar
+la fila; la reincorporación es idempotente y **nunca des-anota** (un
+`on conflict` conserva la anotación vigente si la nueva viene vacía).
+
+**Nota operativa PNG/JPEG.** CAT-Net es JPEG-only por contrato: una `editada`
+almacenada como PNG queda `no_evaluable` con causa estable
+`formato_no_soportado_catnet`, visible en los conteos y la cobertura, y **no**
+bloquea la oficialidad. El benchmark no convierte formatos; re-exportar a JPEG
+es decisión del operador.
+
+**Oficialidad por productor.** El benchmark de `splicing-catnet` usa el corte
+técnico fijo `0.5` (nunca umbral productivo) y reporta localización (cobertura e
+IoU). Que un candidato remoto quede excluido por **gobernanza** (licencia o
+términos no verificables, autorización ausente) queda visible en
+`candidatos_excluidos` y **no** bloquea la oficialidad del principal; la
+exclusión **operativa** (`adaptador_no_disponible`) sí la bloquea. La falta de
+anotación completa se declara `catalogo_no_completo` (anotación pendiente, no
+fallo del productor) y una muestra sin mediciones deja la corrida incompleta
+(`resultado_obligatorio_ausente`); un `no_evaluable` por muestra no la vuelve
+incompleta. La ejecución productiva es `benchmark_splicing_cli run` (corpus
+autorizado → CAT-Net → reporte → `evaluacion_corrida`). CA9 no calibra, no
+activa peso ni veto; eso pertenece a CA10.
 

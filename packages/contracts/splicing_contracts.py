@@ -11,6 +11,14 @@ Genera la migración forward-only 72 y su pgTAP 50. La migración:
 3. Añade el validador semántico ``validar_splicing_shadow`` y envuelve el
    escritor CA8 sin saltarse la validación de IA generada ni de recaptura.
 
+Genera además la migración forward-only 88 y su pgTAP 66
+(``CA-pixelguard-splicing-benchmark-oficial``): corrige la regla de oficialidad
+para que la exclusión de **gobernanza** no bloquee al productor principal
+(mientras la exclusión **operativa** sí lo hace) y añade la RPC de preparación
+``preparar_benchmark_splicing`` espejo de ``preparar_benchmark_recaptura``, sin
+columnas nuevas ni cambios de esquema. Las migraciones 72 y 62–69 quedan como
+snapshots intactos.
+
 Ningún elemento de este módulo decide activación, umbrales productivos ni
 ganador del benchmark.
 """
@@ -19,17 +27,22 @@ from __future__ import annotations
 
 import argparse
 import json
+import textwrap
 from pathlib import Path
 from typing import Any, Mapping
 
 from jsonschema import Draft202012Validator
 
-from check_contracts import SCHEMAS, expand, pgtap, sql_literal
+from check_contracts import REGLA_PGTAP, SCHEMAS, expand, pgtap, sql_literal
 
 
 ROOT = Path(__file__).resolve().parents[2]
 MIGRATION = ROOT / "supabase/migrations/20260919001100_72_splicing_shadow_contrato.sql"
 SQL_TEST = ROOT / "supabase/tests/50_splicing_shadow_contrato.sql"
+MIGRATION_OFICIALIDAD = (
+    ROOT / "supabase/migrations/20260926000100_88_splicing_oficialidad_por_productor.sql"
+)
+SQL_TEST_OFICIALIDAD = ROOT / "supabase/tests/66_splicing_oficialidad_por_productor.sql"
 MAPPING = (
     "antifraude.senales_antifraude", "detalle", "senales_detalle_esquema",
     "senal_detalle.v1", "", "", True,
@@ -46,10 +59,17 @@ CANDIDATOS_EXCLUIDOS = {
     },
     "splicing-trufor": {"licencia_no_aprobada", "adaptador_no_disponible"},
 }
+# Separación "gobernanza ≠ fallo operativo": la exclusión de gobernanza queda
+# visible pero no bloquea la oficialidad del principal; la operativa sí.
+CAUSAS_EXCLUSION_GOBERNANZA = frozenset({
+    "terminos_no_verificados", "autorizacion_ausente",
+    "aceptacion_pendiente", "licencia_no_aprobada",
+})
+CAUSAS_EXCLUSION_OPERATIVA = frozenset({"adaptador_no_disponible"})
 CAUSAS_NO_OFICIALIDAD = frozenset({
     "dataset_no_listo", "dataset_no_activo", "hash_no_coincide", "particion_no_test",
-    "origen_no_real", "catalogo_no_completo", "remoto_no_autorizado",
-    "candidato_excluido", "resultado_obligatorio_ausente",
+    "origen_no_real", "catalogo_no_completo", "candidato_excluido",
+    "transferencia_no_cerrada", "resultado_obligatorio_ausente",
 })
 
 
@@ -281,6 +301,206 @@ def render_test() -> str:
                  aserciones)
 
 
+def _validar_funcion_oficialidad() -> str:
+    """Validador CA9 corregido: oficialidad por productor (migración 88).
+
+    Parte del cuerpo canónico de la 72 (``_validar_funcion``) y aplica solo el
+    cambio de la regla de oficialidad: la exclusión de gobernanza no bloquea; la
+    operativa (``adaptador_no_disponible``) sí, mediante ``v_exclusion_operativa``.
+    """
+    cuerpo = _validar_funcion()
+    cuerpo = cuerpo.replace(
+        "  v_version_hash text;\n",
+        "  v_version_hash text;\n  v_exclusion_operativa boolean := false;\n",
+    )
+    cuerpo = cuerpo.replace(
+        "      raise exception using errcode = '22023',\n"
+        "        message = 'splicing_shadow_invalido: causa de exclusion desconocida';\n"
+        "    end if;\n",
+        "      raise exception using errcode = '22023',\n"
+        "        message = 'splicing_shadow_invalido: causa de exclusion desconocida';\n"
+        "    end if;\n"
+        "    if v_resultado ->> 'causa' = 'adaptador_no_disponible' then\n"
+        "      v_exclusion_operativa := true;\n"
+        "    end if;\n",
+    )
+    cuerpo = cuerpo.replace(
+        "       or jsonb_array_length(coalesce(v_bloque -> 'candidatos_excluidos', '[]'::jsonb)) > 0\n",
+        "       or v_exclusion_operativa\n",
+    )
+    return cuerpo
+
+
+def _preparar_benchmark_splicing() -> str:
+    """RPC de preparación del benchmark de splicing (espejo de recaptura, 63)."""
+    return """-- Benchmark preparation (worker-only): the authorized test corpus with the
+-- reference annotation.  Mirrors preparar_benchmark_recaptura's filters; no new
+-- column, no schema change.
+create or replace function public.preparar_benchmark_splicing(
+  p_version text, p_particion text)
+returns table (dataset_version text, particion text, muestra_id uuid,
+              categoria public.categoria_muestra, sha256 text,
+              ruta_storage text, etiquetas_splicing jsonb,
+              dataset_hash text, dataset_estado text, dataset_activo boolean,
+              semilla integer)
+language sql stable security definer set search_path = '' as $$
+   select dm.dataset_version, dm.split, dm.id, dm.categoria, dm.sha256,
+          dm.ruta_storage, dm.etiquetas_splicing, dv.dataset_hash,
+          (public.dataset_estado_corpus(dv.id) ->> 'estado'),
+          (dv.estado = 'activo'), dv.semilla
+     from public.dataset_muestras dm
+     join public.dataset_versiones dv on dv.clave = dm.dataset_version
+    where dm.dataset_version = p_version
+      and dm.split = p_particion
+      and p_particion = 'test'
+      and dv.estado = 'activo'
+      and dv.dataset_hash is not null
+      and dv.dataset_hash ~ '^[0-9a-f]{64}$'
+      and public.dataset_estado_corpus(dv.id) ->> 'estado' = 'listo'
+      and dm.sha256 ~ '^[0-9a-f]{64}$'
+      and dm.ruta_storage is not null
+      and not exists (
+        select 1 from public.dataset_retiros dr where dr.muestra_id = dm.id
+      )
+    order by dm.id;
+$$;
+
+revoke all on function public.preparar_benchmark_splicing(text, text)
+  from public, anon, authenticated, service_role;
+grant execute on function public.preparar_benchmark_splicing(text, text)
+  to qtpillo_worker;"""
+
+
+def render_oficialidad() -> str:
+    """Forward migration 88: officiality by producer and the preparation RPC."""
+    return "\n".join([
+        "-- Generated by packages/contracts/splicing_contracts.py.",
+        "-- Forward-only correction: migrations 09, 26, 62-72 are protected snapshots.",
+        "-- Officiality by producer: governance exclusions stay visible and do not block",
+        "-- the principal; operational exclusions still do. Adds preparar_benchmark_splicing.",
+        "begin;", "",
+        _validar_funcion_oficialidad(),
+        "",
+        _preparar_benchmark_splicing(),
+        "", "commit;", "",
+    ])
+
+
+def _payload_oficial_splicing(
+    *, candidatos_excluidos: list[dict[str, str]], causas_no_oficialidad: list[str] | None = None,
+) -> dict[str, Any]:
+    """Payload de corrida mínimo para ejercitar la regla de oficialidad en pgTAP 66."""
+    return {
+        "dataset": {
+            "version": "ds-2099-66-v1", "hash": "a" * 64,
+            "particion": "test", "semilla": 0,
+        },
+        "resultados": {"splicing_shadow": {
+            "servicio": SPLICING_SERVICIO,
+            "revision": SPLICING_REVISION,
+            "revision_pesos_sha256": "b" * 64,
+            "modo": "shadow",
+            "origen_dato": "real",
+            "corte_evaluacion": CORTE_EVALUACION,
+            "resultados": [{
+                "candidato": "splicing-catnet", "tipo": "local",
+                "corte_evaluacion": CORTE_EVALUACION,
+                "tp": 1, "tn": 1, "fp": 0, "fn": 0,
+                "abstenciones": 0, "no_evaluables": 0, "fallos": 0,
+                "costo_usd": 0, "volumen_bytes": 0,
+                "latencias_ms": {"p50": 1, "p95": 2},
+            }],
+            "variantes": [],
+            "localizacion": {
+                "muestras_con_mapa": 1, "muestras_con_zona": 1,
+                "cobertura_mapa": 1.0, "iou_media": 0.8, "iou_p50": 0.8,
+            },
+            "oficialidad": "oficial",
+            "causas_no_oficialidad": causas_no_oficialidad or [],
+            "candidatos_excluidos": candidatos_excluidos,
+        }},
+    }
+
+
+def render_test_oficialidad() -> str:
+    """pgTAP 66: regla por productor en DB + RPC/ACL sobre un corpus sintético listo.
+
+    El corpus se siembra entre ``plan()`` y las aserciones: son sentencias de
+    preparación, no tests, y por eso no entran en el conteo del plan.
+    """
+    uuid_version = "66000000-0000-4000-8000-000000000001"
+    gobernanza = [
+        {"candidato": "turbolens", "causa": "autorizacion_ausente"},
+        {"candidato": "splicing-trufor", "causa": "licencia_no_aprobada"},
+    ]
+    operativa = [{"candidato": "turbolens", "causa": "adaptador_no_disponible"}]
+    oficial_gobernanza = sql_literal(_payload_oficial_splicing(candidatos_excluidos=gobernanza))
+    oficial_operativa = sql_literal(_payload_oficial_splicing(candidatos_excluidos=operativa))
+    oficial_con_causas = sql_literal(_payload_oficial_splicing(
+        candidatos_excluidos=[],
+        causas_no_oficialidad=["origen_no_real"],
+    ))
+    etiqueta = (
+        '{"tipo":"splicing","metodo":"splicing-controlado.v1","semilla":0,'
+        '"zona":{"x":0.1,"y":0.1,"ancho":0.2,"alto":0.2},"variante":"sin_variante",'
+        '"origen_dato":"real"}'
+    )
+    setup = [
+        "-- Corpus sintetico propio del test: no toca versiones reales.",
+        "update public.dataset_versiones set estado = 'retirado', retirado_en = now() where estado = 'activo';",
+        "insert into public.dataset_versiones",
+        "  (id, clave, estado, validado_en, activado_en, dataset_hash, cantidad_objetivo)",
+        f"values ('{uuid_version}', 'ds-2099-66-v1', 'activo', now(), now(), repeat('a',64), 6);",
+        "insert into public.dataset_muestras",
+        "  (nombre_archivo, categoria, licencia, sha256, ruta_storage, dataset_version, split, etiquetas_splicing)",
+        "values",
+        f"  ('a.jpg','autentica','CC-BY-4.0', repeat('1',64), repeat('1',64), 'ds-2099-66-v1','train', null),",
+        f"  ('r.jpg','recaptura','CC-BY-4.0', repeat('2',64), repeat('2',64), 'ds-2099-66-v1','valid', null),",
+        f"  ('e.jpg','editada','CC-BY-4.0',   repeat('3',64), repeat('3',64), 'ds-2099-66-v1','test', '{etiqueta}'::jsonb),",
+        f"  ('i.jpg','ia_generada','CC-BY-4.0', repeat('4',64), repeat('4',64), 'ds-2099-66-v1','train', null),",
+        f"  ('d.jpg','duplicada','CC-BY-4.0', repeat('5',64), repeat('5',64), 'ds-2099-66-v1','valid', null),",
+        f"  ('x.jpg','adversarial','CC-BY-4.0', repeat('6',64), repeat('6',64), 'ds-2099-66-v1','test', null);",
+        "insert into public.dataset_distribucion",
+        "  (version_id, categoria, cantidad_declarada, cantidad_encontrada, cantidad_valida, cantidad_excluida)",
+        "values",
+        f"  ('{uuid_version}','autentica',1,1,1,0),",
+        f"  ('{uuid_version}','recaptura',1,1,1,0),",
+        f"  ('{uuid_version}','editada',1,1,1,0),",
+        f"  ('{uuid_version}','ia_generada',1,1,1,0),",
+        f"  ('{uuid_version}','duplicada',1,1,1,0),",
+        f"  ('{uuid_version}','adversarial',1,1,1,0);",
+    ]
+    aserciones = [
+        "select ok(to_regprocedure('public.preparar_benchmark_splicing(text,text)') is not null, 'RPC preparar_benchmark_splicing presente');",
+        "select ok(has_function_privilege('qtpillo_worker', 'public.preparar_benchmark_splicing(text,text)', 'execute'), 'solo el worker prepara el benchmark de splicing');",
+        "select ok(not has_function_privilege('anon', 'public.preparar_benchmark_splicing(text,text)', 'execute'), 'anon no prepara el benchmark de splicing');",
+        "select ok(not has_function_privilege('authenticated', 'public.preparar_benchmark_splicing(text,text)', 'execute'), 'authenticated no prepara el benchmark de splicing');",
+        "select ok(not has_function_privilege('service_role', 'public.preparar_benchmark_splicing(text,text)', 'execute'), 'service_role no prepara el benchmark de splicing');",
+        "select ok(to_regprocedure('public.validar_splicing_shadow(jsonb)') is not null, 'el validador CA9 sigue presente tras la correccion');",
+        f"select is((public.dataset_estado_corpus('{uuid_version}'))->>'estado', 'listo', 'el corpus sintetico queda listo');",
+        "select is((select count(*)::int from public.preparar_benchmark_splicing('ds-2099-66-v1','test') where categoria = 'editada' and etiquetas_splicing ->> 'tipo' = 'splicing'), 1, 'la RPC devuelve la editada anotada de la particion test');",
+        f"select lives_ok($$select public.validar_splicing_shadow({oficial_gobernanza}::jsonb)$$, 'oficial con exclusiones de gobernanza es aceptado');",
+        f"select throws_ok($$select public.validar_splicing_shadow({oficial_operativa}::jsonb)$$, '22023', 'splicing_shadow_invalido: oficialidad no respaldada por metadata', 'oficial con exclusion operativa es rechazado');",
+        f"select throws_ok($$select public.validar_splicing_shadow({oficial_con_causas}::jsonb)$$, '22023', 'splicing_shadow_invalido: oficialidad no respaldada por metadata', 'oficial con causas no vacias es rechazado');",
+    ]
+    garantia = (
+        "la exclusion de gobernanza queda visible y no bloquea al productor principal, la "
+        "operativa si lo bloquea, y la RPC preparar_benchmark_splicing devuelve el corpus "
+        "autorizado con su anotacion solo al worker"
+    )
+    cabecera = [
+        REGLA_PGTAP,
+        "-- QTPillo · test 66 · oficialidad por productor del benchmark de splicing",
+        "-- Cubre la migracion forward 88: regla por productor y RPC de preparacion · valida lote 88",
+    ]
+    cabecera += ["-- " + linea for linea in textwrap.wrap(f"Garantia: {garantia}", 85)]
+    return "\n".join(
+        cabecera + [REGLA_PGTAP, "begin;", f"select plan({len(aserciones)});",
+                    *setup, "", *aserciones,
+                    "select * from finish();", "rollback;", ""]
+    )
+
+
 def check(write: bool = False) -> None:
     document = _schema()
     Draft202012Validator.check_schema(document)
@@ -293,10 +513,26 @@ def check(write: bool = False) -> None:
     if write:
         MIGRATION.write_text(render(), encoding="utf-8", newline="\n")
         SQL_TEST.write_text(render_test(), encoding="utf-8", newline="\n")
+        MIGRATION_OFICIALIDAD.write_text(render_oficialidad(), encoding="utf-8", newline="\n")
+        SQL_TEST_OFICIALIDAD.write_text(
+            render_test_oficialidad(), encoding="utf-8", newline="\n"
+        )
     assert MIGRATION.exists(), f"{MIGRATION.name}: missing; run splicing_contracts.py --write"
     assert SQL_TEST.exists(), f"{SQL_TEST.name}: missing; run splicing_contracts.py --write"
+    assert MIGRATION_OFICIALIDAD.exists(), (
+        f"{MIGRATION_OFICIALIDAD.name}: missing; run splicing_contracts.py --write"
+    )
+    assert SQL_TEST_OFICIALIDAD.exists(), (
+        f"{SQL_TEST_OFICIALIDAD.name}: missing; run splicing_contracts.py --write"
+    )
     assert MIGRATION.read_text(encoding="utf-8") == render(), "migration 72 contract drift"
     assert SQL_TEST.read_text(encoding="utf-8") == render_test(), "pgTAP 50 contract drift"
+    assert MIGRATION_OFICIALIDAD.read_text(encoding="utf-8") == render_oficialidad(), (
+        "migration 88 contract drift"
+    )
+    assert SQL_TEST_OFICIALIDAD.read_text(encoding="utf-8") == render_test_oficialidad(), (
+        "pgTAP 66 contract drift"
+    )
 
 
 def validar_splicing_shadow(payload: Mapping[str, Any]) -> list[str]:
@@ -342,10 +578,17 @@ def validar_splicing_shadow(payload: Mapping[str, Any]) -> list[str]:
         if causas is None or excluido.get("causa") not in causas:
             errores.append("exclusion_invalida")
     if bloque.get("oficialidad") == "oficial":
+        # Officiality by producer: governance exclusions are visible and do not
+        # block; only an operational exclusion (adaptador_no_disponible) does.
+        excluidos = bloque.get("candidatos_excluidos") or []
         if (
             bloque.get("origen_dato") != "real"
             or bloque.get("causas_no_oficialidad")
-            or bloque.get("candidatos_excluidos")
+            or any(
+                isinstance(excluido, Mapping)
+                and excluido.get("causa") in CAUSAS_EXCLUSION_OPERATIVA
+                for excluido in excluidos
+            )
         ):
             errores.append("oficialidad_no_respaldada")
     return sorted(set(errores))
@@ -353,11 +596,10 @@ def validar_splicing_shadow(payload: Mapping[str, Any]) -> list[str]:
 
 def es_oficial(*, dataset_listo: bool, dataset_activo: bool, hash_coincide: bool,
                particion: str, origen_dato: str, catalogo_completo: bool,
-               remoto_autorizado: bool, transferencias_cerradas: bool) -> bool:
+               transferencias_cerradas: bool) -> bool:
     return all((
         dataset_listo, dataset_activo, hash_coincide, particion == "test",
-        origen_dato == "real", catalogo_completo, remoto_autorizado,
-        transferencias_cerradas,
+        origen_dato == "real", catalogo_completo, transferencias_cerradas,
     ))
 
 
@@ -367,23 +609,31 @@ def main() -> None:
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     check(args.write)
-    print("OK: splicing senal_detalle.v1; migration 72 and pgTAP 50 are canonical")
+    print(
+        "OK: splicing senal_detalle.v1; migration 72/88 and pgTAP 50/66 are canonical"
+    )
 
 
 __all__ = [
+    "CAUSAS_EXCLUSION_GOBERNANZA",
+    "CAUSAS_EXCLUSION_OPERATIVA",
     "CAUSAS_NO_OFICIALIDAD",
     "CANDIDATOS_AUTORIZADOS",
     "CANDIDATOS_EXCLUIDOS",
     "CORTE_EVALUACION",
     "MAPPING",
     "MIGRATION",
+    "MIGRATION_OFICIALIDAD",
     "SPLICING_REVISION",
     "SPLICING_SERVICIO",
     "SQL_TEST",
+    "SQL_TEST_OFICIALIDAD",
     "check",
     "es_oficial",
     "render",
+    "render_oficialidad",
     "render_test",
+    "render_test_oficialidad",
     "validar_splicing_shadow",
 ]
 

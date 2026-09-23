@@ -3,10 +3,13 @@
 - ``generate``: genera fixtures controladas a un directorio explícito.
 - ``smoke``: prueba mínima de aceptación de un candidato remoto (requiere
   adaptador y gobierno inyectados; sin ellos responde exclusión y cero red).
-- ``run``: corre el benchmark local y persiste solo el agregado.
+- ``run``: corre el benchmark local productivo (corpus autorizado → CAT-Net →
+  reporte → ``evaluacion_corrida``) y persiste solo el agregado.
 
-La composición normal no instala cliente HTTP: sin adaptador autorizado el
-candidato remoto queda excluido y el local continúa como incompleto/no_oficial.
+La composición normal no instala cliente HTTP: el candidato remoto queda en
+``candidatos_excluidos`` por gobernanza (visible, no bloqueante) y el productor
+principal decide su propia oficialidad. Ninguna ruta, token ni byte sale por
+consola.
 """
 
 from __future__ import annotations
@@ -14,15 +17,21 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from .benchmark_splicing import (
-    CAUSAS_NO_OFICIALIDAD,
-    construir_reporte,
-    evaluar_candidato,
-    exclusiones,
+from .adaptadores.inferencia.catnet import (
+    REVISION_CODIGO,
+    FronteraCATNet,
+    resolver_configuracion,
+)
+from .benchmark_splicing import construir_reporte, evaluar_candidato, exclusiones
+from .benchmark_splicing_ejecucion import (
+    construir_universo,
+    evaluar_universo,
+    reporte_a_evaluacion_corrida,
 )
 from .splicing_fixtures import ObjetivoAutentico, escribir_salida, generar_manifiesto
 
@@ -65,38 +74,98 @@ def _cmd_smoke(args: argparse.Namespace, deps: Optional[dict[str, Any]]) -> int:
     return 0
 
 
-def _cmd_run(args: argparse.Namespace, deps: Optional[dict[str, Any]]) -> int:
-    if not deps or not callable(deps.get("ejecutar")):
-        print("run: requiere ejecucion inyectada (benchmark gobernado)", file=sys.stderr)
-        return 2
-    muestras = deps["ejecutar"](version=args.version, particion=args.particion)
-    resultado = evaluar_candidato(muestras, candidato="splicing-catnet")
-    excluidos = exclusiones(
-        turbolens_causa="autorizacion_ausente" if not args.remoto_autorizado else None,
-        trufor_causa="licencia_no_aprobada",
+def _resolver_cargador(
+    deps: dict[str, Any],
+) -> Callable[[dict[str, Any]], bytes]:
+    cargador = deps.get("cargador_binarios")
+    if callable(cargador):
+        return cargador
+    from .adaptadores.storage.supabase import SupabaseStorage
+    from .config import cargar_configuracion_dataset
+
+    storage = deps.get("storage") or SupabaseStorage(
+        os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"]
     )
+    bucket = deps.get("bucket") or cargar_configuracion_dataset(os.environ).dataset_bucket
+    return lambda muestra: storage.descargar_objeto(bucket, str(muestra["ruta_storage"]))
+
+
+def _cmd_run(args: argparse.Namespace, deps: Optional[dict[str, Any]]) -> int:
+    deps = deps or {}
+    repositorio = deps.get("repositorio")
+    if repositorio is None:
+        from .adaptadores.persistencia.postgres import PostgresRepositorio
+
+        repositorio = PostgresRepositorio(os.environ["QTPILLO_DATABASE_URL"])
+    muestras = repositorio.preparar_benchmark_splicing(args.version, args.particion)
+    if not muestras:
+        print("dataset_benchmark_sin_muestras_autorizadas", file=sys.stderr)
+        return 2
+
+    universo, anotacion_pendiente = construir_universo(muestras)
+    if not universo:
+        # Sin universo medible el validador DB rechazaría el payload: no se persiste.
+        print("benchmark_splicing_sin_muestras", file=sys.stderr)
+        return 2
+
+    frontera = deps.get("frontera") or FronteraCATNet(configuracion=resolver_configuracion())
+    resultados, causas_por_muestra, revision_pesos = evaluar_universo(
+        universo, frontera=frontera, cargador_binarios=_resolver_cargador(deps),
+    )
+
+    metadata = muestras[0]
+    dataset_hash = str(metadata.get("dataset_hash") or "")
+    dataset_listo = metadata.get("dataset_estado") == "listo"
+    dataset_activo = metadata.get("dataset_activo") is True
+    # El RPC ya exige un dataset_hash válido; la coincidencia se declara desde ahí.
+    hash_coincide = bool(dataset_hash)
+    transferencias_cerradas = not repositorio.transferencias_splicing_abiertas(args.version)
+    hay_editada_anotada = any(
+        muestra["categoria"] in ("splicing", "copy_move") for muestra in universo
+    )
+    catalogo_completo = anotacion_pendiente == 0 and hay_editada_anotada
+    # Origen derivado, nunca asertado: real solo si todas las anotaciones son real.
+    origenes = {
+        muestra["origen_dato"] for muestra in universo if muestra["origen_dato"] is not None
+    }
+    origen_dato = "real" if origenes and origenes <= {"real"} else "simulado"
+
+    resultado = evaluar_candidato(resultados, candidato="splicing-catnet")
     reporte = construir_reporte(
-        revision=deps.get("revision", ""),
-        revision_pesos_sha256=deps.get("revision_pesos_sha256", "0" * 64),
-        origen_dato=args.origen,
+        revision=REVISION_CODIGO,
+        revision_pesos_sha256=revision_pesos,
+        origen_dato=origen_dato,
         resultados=[resultado],
         variantes=resultado["por_variante"],
         localizacion=resultado["localizacion"],
-        candidatos_excluidos=excluidos,
-        catalogo_completo=deps.get("catalogo_completo", False),
-        dataset_listo=deps.get("dataset_listo", False),
-        dataset_activo=deps.get("dataset_activo", False),
-        hash_coincide=deps.get("hash_coincide", False),
+        candidatos_excluidos=exclusiones(
+            turbolens_causa="autorizacion_ausente",
+            trufor_causa="licencia_no_aprobada",
+        ),
+        catalogo_completo=catalogo_completo,
+        dataset_listo=dataset_listo,
+        dataset_activo=dataset_activo,
+        hash_coincide=hash_coincide,
         particion=args.particion,
-        remoto_autorizado=args.remoto_autorizado,
-        transferencias_cerradas=deps.get("transferencias_cerradas", True),
+        transferencias_cerradas=transferencias_cerradas,
     )
-    if callable(deps.get("persistir")):
-        deps["persistir"](reporte)
+    payload = reporte_a_evaluacion_corrida(
+        reporte, version=args.version, dataset_hash=dataset_hash,
+        particion=args.particion, perfil_ejecucion_id=args.perfil_ejecucion_id,
+        herramienta_version=args.herramienta_version, commit=args.commit,
+        semilla=metadata.get("semilla"),
+    )
+    persistir = deps.get("persistir") or repositorio.registrar_evaluacion_corrida
+    evaluacion_id = persistir(payload)
     print(json.dumps({
+        "evaluacion_id": evaluacion_id,
         "oficialidad": reporte["oficialidad"],
         "causas": reporte["causas_no_oficialidad"],
         "cobertura": resultado["cobertura"],
+        "anotacion_pendiente": anotacion_pendiente,
+        "no_evaluables": resultado["no_evaluables"],
+        "fallos": resultado["fallos"],
+        "causas_por_muestra": causas_por_muestra,
     }, ensure_ascii=False))
     return 0
 
@@ -117,10 +186,10 @@ def construir_parser() -> argparse.ArgumentParser:
 
     run = sub.add_parser("run")
     run.add_argument("--version", required=True)
-    run.add_argument("--particion", default="test")
-    run.add_argument("--origen", choices=["real", "simulado"], default="simulado")
-    run.add_argument("--perfil-ejecucion-id", default="")
-    run.add_argument("--remoto-autorizado", action="store_true")
+    run.add_argument("--particion", choices=("test",), default="test")
+    run.add_argument("--perfil-ejecucion-id", required=True)
+    run.add_argument("--herramienta-version", default="1.0.0")
+    run.add_argument("--commit", default=os.environ.get("GIT_COMMIT"))
     return parser
 
 

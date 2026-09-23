@@ -10,6 +10,9 @@ class CursorFalso:
     def execute(self, sql, params):
         self.sentencias.append((sql, params))
 
+    def fetchone(self):
+        return ("uuid-muestra",)
+
 
 class ConexionFalsa:
     def __init__(self):
@@ -152,6 +155,38 @@ class TestRepositorioSQL(unittest.TestCase):
         self.assertEqual(params[9], 0.8)       # confianza
         self.assertEqual(params[10], 0.0)      # peso_nominal
         self.assertEqual(params[11], 0.0)      # peso
+
+
+    def test_insertar_muestra_dataset_persiste_y_conserva_la_anotacion(self):
+        """El INSERT lleva la columna y la reincorporación nunca des-anota."""
+        fila = {
+            "nombre_archivo": "e.jpg", "categoria": "editada",
+            "licencia": "CC-BY-4.0", "dataset_version": "ds-2026-09-v1",
+            "split": "test", "sha256": "a" * 64, "ruta_storage": "a" * 64,
+            "etiquetas_splicing": {"tipo": "splicing"},
+        }
+        self.repo.insertar_muestra_dataset(fila)
+        sentencias = [s for c in self.conexiones for s in c.cursor_falso.sentencias]
+        sql, params = next(
+            s for s in sentencias if "insert into public.dataset_muestras" in s[0]
+        )
+        self.assertIn("etiquetas_splicing", sql)
+        self.assertIn("coalesce(excluded.etiquetas_splicing", sql)
+        self.assertNotIn("do nothing", sql.lower())
+        self.assertIn('"tipo":"splicing"', params[-1])
+
+    def test_insertar_muestra_dataset_sin_anotacion_manda_null(self):
+        fila = {
+            "nombre_archivo": "a.jpg", "categoria": "autentica",
+            "licencia": "CC-BY-4.0", "dataset_version": "ds-2026-09-v1",
+            "split": "test", "sha256": "b" * 64, "ruta_storage": "b" * 64,
+        }
+        self.repo.insertar_muestra_dataset(fila)
+        sentencias = [s for c in self.conexiones for s in c.cursor_falso.sentencias]
+        _, params = next(
+            s for s in sentencias if "insert into public.dataset_muestras" in s[0]
+        )
+        self.assertIsNone(params[-1])
 
 
 if __name__ == "__main__":

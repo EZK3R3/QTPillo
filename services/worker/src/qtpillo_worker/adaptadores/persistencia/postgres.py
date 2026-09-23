@@ -90,6 +90,16 @@ class PostgresRepositorio:
             filas = cur.fetchall() or []
         return [dict(zip(columnas, fila)) for fila in filas]
 
+    def preparar_benchmark_splicing(self, version: str, particion: str = "test") -> list[dict[str, Any]]:
+        """Metadatos autorizados del corpus de splicing con su anotación; bytes vía Storage."""
+        if not version or particion != "test":
+            raise ValueError("benchmark splicing requiere version y particion test explícitas")
+        with self._fase("benchmark_preparar_splicing") as cur:
+            self._ejecutar(cur, "select * from public.preparar_benchmark_splicing(%s,%s)", (version, particion))
+            columnas = [item.name for item in getattr(cur, "description", ())]
+            filas = cur.fetchall() or []
+        return [dict(zip(columnas, fila)) for fila in filas]
+
     # --- Gobierno del corpus (dataset_muestras / dataset_distribucion) --------
     # El worker inserta muestras con la policy `dataset_muestras_insert_worker`
     # y materializa la distribución; nunca usa service_role contra tablas.
@@ -101,7 +111,10 @@ class PostgresRepositorio:
         claves del dict de incorporación que no son columnas (tamaño, mime,
         etc.) tampoco se envían. El conflicto es por `(dataset_version, sha256)`:
         la misma versión no admite el mismo contenido dos veces, pero el mismo
-        contenido puede estar en otra versión.
+        contenido puede estar en otra versión. En la reincorporación la anotación
+        nunca se pierde: el UPDATE conserva la vigente si la nueva viene vacía
+        (`coalesce(excluded, existente)`), de modo que ninguna muestra puede
+        pasar de anotada a no anotada por el solo hecho de registrarse.
         """
         with self._fase("dataset_muestra") as cur:
             self._ejecutar(cur, """
@@ -109,10 +122,12 @@ class PostgresRepositorio:
                   (nombre_archivo, categoria, etiqueta_plagio, generador,
                    codigo_esperado, literal_esperado, placa_esperada, licencia,
                    fuente, origen_captura, dataset_version, split, sha256,
-                   ruta_storage, notas, etiquetas_recaptura, etiquetas_ia_generada)
+                   ruta_storage, notas, etiquetas_recaptura, etiquetas_ia_generada,
+                   etiquetas_splicing)
                 values (%s,%s::public.categoria_muestra,%s,%s,%s,%s,%s,%s,%s,
-                        %s::public.origen_captura,%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb)
-                on conflict (dataset_version, sha256) do nothing
+                        %s::public.origen_captura,%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb,%s::jsonb)
+                on conflict (dataset_version, sha256) do update set
+                  etiquetas_splicing = coalesce(excluded.etiquetas_splicing, public.dataset_muestras.etiquetas_splicing)
                 returning id
             """, (
                 fila["nombre_archivo"], fila["categoria"],
@@ -124,6 +139,7 @@ class PostgresRepositorio:
                 fila.get("notas"),
                 _json_opcional(fila.get("etiquetas_recaptura")),
                 _json_opcional(fila.get("etiquetas_ia_generada")),
+                _json_opcional(fila.get("etiquetas_splicing")),
             ))
             row = cur.fetchone()
             if row is None or row[0] is None:

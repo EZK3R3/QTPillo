@@ -234,18 +234,54 @@ class TestValidadorYMeta(unittest.TestCase):
         self.assertFalse(splicing_contracts.es_oficial(
             dataset_listo=True, dataset_activo=True, hash_coincide=True,
             particion="test", origen_dato="simulado", catalogo_completo=True,
-            remoto_autorizado=True, transferencias_cerradas=True,
+            transferencias_cerradas=True,
         ))
         self.assertTrue(splicing_contracts.es_oficial(
             dataset_listo=True, dataset_activo=True, hash_coincide=True,
             particion="test", origen_dato="real", catalogo_completo=True,
-            remoto_autorizado=True, transferencias_cerradas=True,
+            transferencias_cerradas=True,
         ))
+
+    def test_oficialidad_por_productor_gobernanza_no_bloquea(self) -> None:
+        """Espejo Python: la exclusión de gobernanza no bloquea al principal."""
+        bloque = _bloque_splicing(
+            origen_dato="real", oficialidad="oficial", causas_no_oficialidad=[],
+            candidatos_excluidos=[
+                {"candidato": "turbolens", "causa": "autorizacion_ausente"},
+                {"candidato": "splicing-trufor", "causa": "licencia_no_aprobada"},
+            ],
+        )
+        errores = splicing_contracts.validar_splicing_shadow(
+            {"resultados": {"splicing_shadow": bloque}}
+        )
+        self.assertNotIn("oficialidad_no_respaldada", errores)
+
+    def test_oficialidad_por_productor_operativa_bloquea(self) -> None:
+        bloque = _bloque_splicing(
+            origen_dato="real", oficialidad="oficial", causas_no_oficialidad=[],
+            candidatos_excluidos=[
+                {"candidato": "turbolens", "causa": "adaptador_no_disponible"}
+            ],
+        )
+        errores = splicing_contracts.validar_splicing_shadow(
+            {"resultados": {"splicing_shadow": bloque}}
+        )
+        self.assertIn("oficialidad_no_respaldada", errores)
+
+    def test_causas_no_oficialidad_por_productor(self) -> None:
+        self.assertNotIn("remoto_no_autorizado", splicing_contracts.CAUSAS_NO_OFICIALIDAD)
+        self.assertIn("transferencia_no_cerrada", splicing_contracts.CAUSAS_NO_OFICIALIDAD)
 
     def test_migracion_y_pgtap_canonicos(self) -> None:
         splicing_contracts.check()
         self.assertTrue((ROOT / "supabase/migrations/20260919001100_72_splicing_shadow_contrato.sql").exists())
         self.assertTrue((ROOT / "supabase/tests/50_splicing_shadow_contrato.sql").exists())
+        self.assertTrue(
+            (ROOT / "supabase/migrations/20260926000100_88_splicing_oficialidad_por_productor.sql").exists()
+        )
+        self.assertTrue(
+            (ROOT / "supabase/tests/66_splicing_oficialidad_por_productor.sql").exists()
+        )
 
 
 if __name__ == "__main__":
