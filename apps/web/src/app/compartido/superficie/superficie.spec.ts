@@ -10,7 +10,7 @@ import {
   vigenciaToken,
 } from './superficie';
 
-/** DA-39 / DA-40 — superficies, URL del backoffice y fragmento efímero de traspaso (S1, S3). */
+/** DA-54 / DA-40 — superficies, URL del backoffice y fragmento efímero de traspaso (S1, S3). */
 
 const AHORA = Date.UTC(2026, 8, 22, 15, 0, 0);
 const AHORA_S = AHORA / 1000;

@@ -16,7 +16,7 @@ Una sola aplicación Angular con las tres superficies de [`diseno-marca.md`](dis
 | Backoffice de validación | `/entrar`, `/backoffice`, `/backoffice/:id`, `/backoffice/metricas`, `/backoffice/mapa`, `/backoffice/admin/<seccion>` | validador y administrador, en escritorio | cuenta con correo y rol en `perfiles` | completo |
 | Verificación pública | `/verificar`, `/verificar/:expediente` | cualquiera, incluido un juez o un periodista | ninguna (`anon`) | no; solo integridad de la cadena |
 
-**Superficies por despliegue (DA-39).** El mismo código se despliega en uno o dos orígenes según `PUBLIC_SUPERFICIE`:
+**Superficies por despliegue (DA-54).** El mismo código se despliega en uno o dos orígenes según `PUBLIC_SUPERFICIE`:
 
 | `PUBLIC_SUPERFICIE` | rutas registradas | origen del otro lado |
 |---|---|---|
@@ -31,7 +31,7 @@ La verificación pública existe en las tres porque el QR del expediente es comp
 | pieza | elección | por qué |
 |---|---|---|
 | Framework | Angular 22.1 (core 22.1.6; CLI y `@angular/build` 22.1.8): componentes standalone, signals, detección de cambios zoneless, control flow `@if`/`@for`, rutas lazy | Angular es el framework obligatorio en Quipux. Una sola app comparte sesión, tokens y cliente Supabase entre tres superficies pequeñas |
-| Sin Nx ni Module Federation | una sola app; un build por superficie (`portal`, `backoffice` o `todo`, DA-39) | dos personas: los micro-frontends y una segunda app añaden operación, CI y cobertura sin aislamiento necesario. La configuración `portal` o `backoffice` de `angular.json` fija `QX_SUPERFICIE` con `define` y esbuild descarta los `import()` de la otra superficie, así que sus chunks no existen en `dist` |
+| Sin Nx ni Module Federation | una sola app; un build por superficie (`portal`, `backoffice` o `todo`, DA-54) | dos personas: los micro-frontends y una segunda app añaden operación, CI y cobertura sin aislamiento necesario. La configuración `portal` o `backoffice` de `angular.json` fija `QX_SUPERFICIE` con `define` y esbuild descarta los `import()` de la otra superficie, así que sus chunks no existen en `dist` |
 | Componentes | `@angular/cdk` 22.1.6 (MIT) para diálogo, overlay y accesibilidad (`FocusKeyManager`, `LiveAnnouncer`); componentes propios con prefijo `qx-` | licencia permisiva y control directo de contraste, densidad y estados de [`diseno-marca.md`](diseno-marca.md) §9 |
 | **PrimeNG excluido** | ni `primeng` ni `@primeuix/themes` | sus versiones 20–22 se distribuyen bajo la PrimeUI License, comercial: la edición Community exige clave y se limita a organizaciones con menos de 1 M USD de ingresos, menos de 5 desarrolladores y menos de 10 empleados. El proyecto solo admite licencias permisivas |
 | Estilos | Tailwind CSS 4.3 CSS-first: `@theme inline` en `src/styles.css` sobre los tokens `--qx-*` de [`src/styles/tokens.css`](../../apps/web/src/styles/tokens.css); sin `tailwind.config.ts` | cada utilidad (`bg-qx-bg-subtle`, `text-qx-muted`, `rounded-qx`) emite `var(--qx-*)` y sigue el modo oscuro sin duplicar valores. `scripts/comparar-tokens.mjs` exige que `tokens.css` y `packages/contracts/design/quipux-tokens.json` declaren los mismos colores |
@@ -48,7 +48,7 @@ La verificación pública existe en las tres porque el QR del expediente es comp
 | Calidad | angular-eslint 22.5 (ESLint 9, plantillas y accesibilidad); TypeScript 6.0 | |
 | Node | `^22.22.3 \|\| ^24.15.0 \|\| >=26` (exigido por Angular CLI 22); pnpm 10.29.3 | `scripts/requerir-node.mjs` abre cada script de `web` y el `webServer` de Playwright y corta con un mensaje accionable. No se usa `use-node-version` (afecta a todo el workspace y descarga Node) ni `devEngines.runtime` (reescribe el lockfile y rompe `--frozen-lockfile`) |
 
-**Cuándo cambiaría la decisión.** Un despliegue propio del backoffice ya se resuelve con `PUBLIC_SUPERFICIE=backoffice` (DA-39); una superficie se extraería a otra app del workspace, reutilizando `compartido/`, solo si necesitara dependencias o un ciclo de versiones propios (por ejemplo, embebida en Innti). PrimeNG solo se reevalúa si Quipux adquiere la licencia comercial; los tokens no cambiarían. Una sincronización en segundo plano con la app cerrada exigiría Background Sync o un service worker propio, fuera de ngsw. Un mapa con teselas o un proveedor de CAPTCHA distinto exigen su propia revisión de CSP y privacidad.
+**Cuándo cambiaría la decisión.** Un despliegue propio del backoffice ya se resuelve con `PUBLIC_SUPERFICIE=backoffice` (DA-54); una superficie se extraería a otra app del workspace, reutilizando `compartido/`, solo si necesitara dependencias o un ciclo de versiones propios (por ejemplo, embebida en Innti). PrimeNG solo se reevalúa si Quipux adquiere la licencia comercial; los tokens no cambiarían. Una sincronización en segundo plano con la app cerrada exigiría Background Sync o un service worker propio, fuera de ngsw. Un mapa con teselas o un proveedor de CAPTCHA distinto exigen su propia revisión de CSP y privacidad.
 
 ### Licencias de las herramientas de desarrollo
 

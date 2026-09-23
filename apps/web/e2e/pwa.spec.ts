@@ -21,7 +21,7 @@ const HOSTS_PERMITIDOS = /(^|\.)supabase\.co$|^fonts\.(googleapis|gstatic)\.com$
 const IMPACTOS_SERIOS = new Set(['serious', 'critical']);
 
 test.use({ serviceWorkers: 'block', colorScheme: 'light' });
-// DA-39: el backoffice no ofrece instalar la PWA ciudadana (sin aviso de instalación).
+// DA-54: el backoffice no ofrece instalar la PWA ciudadana (sin aviso de instalación).
 test.skip(SUPERFICIE === 'backoffice', 'La superficie backoffice no ofrece instalar la PWA ciudadana');
 
 /** Hosts externos a loopback que la página pidió; al final no puede haber ninguno fuera de los ya permitidos (S9). */

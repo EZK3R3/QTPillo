@@ -3,7 +3,7 @@ import { InjectionToken } from '@angular/core';
 import { environment } from '../../../environments/environment';
 import type { Superficie } from './superficie';
 
-/** Superficie de este despliegue (`PUBLIC_SUPERFICIE`, DA-39). Inyectable para las pruebas. */
+/** Superficie de este despliegue (`PUBLIC_SUPERFICIE`, DA-54). Inyectable para las pruebas. */
 export const SUPERFICIE = new InjectionToken<Superficie>('SUPERFICIE', {
   providedIn: 'root',
   factory: () => environment.superficie,

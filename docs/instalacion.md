@@ -39,7 +39,7 @@ pnpm verify
 
 ```bash
 supabase start          # levanta Postgres 17, Auth, Storage, Realtime; imprime URL y claves locales
-pnpm db:reset           # aplica los 87 archivos de migración + seed.sql desde cero
+pnpm db:reset           # aplica los 94 archivos de migración + seed.sql desde cero
 pnpm db:test            # pruebas pgTAP de supabase/tests/
 pnpm db:types           # tipos TS de los esquemas public y antifraude -> packages/contracts/generated/database.types.ts
 ```
@@ -121,7 +121,7 @@ Las huellas se guardan fuera del repositorio. La misma consulta sirve contra el 
 
 Solo la persona designada, una a la vez, y únicamente sobre el proyecto del reto.
 
-El proyecto `qtpillo-development` conserva el historial inicial de 51 migraciones y los lotes forward ya reconciliados. El árbol de este repositorio contiene 87 archivos de migración (86 numerados —lotes 01–78 y 86–87— y 1 legacy), todos registrados en el remoto. El remoto tiene 91 versiones aplicadas: esas 87 y cuatro que no están en este árbol (lotes 79, 80, 81 y 85), del trabajo en curso del compañero en `development`; `supabase migration list --linked` las muestra con la columna local vacía y ninguna versión local sin aplicar. Una versión solo remota no se repara ni se revierte: `migration repair --status reverted` borraría su registro. La instalación inicial está en [verificación del 2026-09-10](VERIFICACION-SUPABASE-2026-09-10.md) y la evidencia de los push posteriores, con sus comandos y resultados, en [verificacion-base.md](verificacion-base.md). No recrearlo ni volver a sembrarlo.
+El proyecto `qtpillo-development` conserva el historial inicial de 51 migraciones y los lotes forward ya reconciliados. El árbol de este repositorio contiene 94 archivos de migración (93 numerados —lotes 01–87 sin huecos— y 1 legacy). El remoto tiene 91 versiones aplicadas: las 91 primeras de este árbol, hasta el lote 87. Los lotes 82, 83 y 84, del trabajo del compañero en `development`, son las tres únicas versiones solo locales y las aplica él; `supabase migration list --linked` las muestra con la columna remota vacía y ninguna versión remota sin archivo local. Sus timestamps son del 24 y los de los lotes 86 y 87 del 22, así que se aplicarán después de estos. Una versión solo remota no se repara ni se revierte: `migration repair --status reverted` borraría su registro. La instalación inicial está en [verificación del 2026-09-10](VERIFICACION-SUPABASE-2026-09-10.md) y la evidencia de los push posteriores, con sus comandos y resultados, en [verificacion-base.md](verificacion-base.md). No recrearlo ni volver a sembrarlo.
 
 ```bash
 supabase login
@@ -313,7 +313,7 @@ Tras desplegar: `curl -sI https://<host>/ | grep -Ei "content-security|strict-tr
 
 ### 6.7 Portal y backoffice en dominios distintos
 
-La misma app se despliega en uno o dos orígenes ([web.md](arquitectura/web.md) §1, [decisiones.md](arquitectura/decisiones.md) DA-39 y DA-40). Sin cookies compartidas: la sesión del personal pasa del portal al backoffice en el fragmento de la navegación y el backoffice la rota dos veces al llegar.
+La misma app se despliega en uno o dos orígenes ([web.md](arquitectura/web.md) §1, [decisiones.md](arquitectura/decisiones.md) DA-54 y DA-40). Sin cookies compartidas: la sesión del personal pasa del portal al backoffice en el fragmento de la navegación y el backoffice la rota dos veces al llegar.
 
 | despliegue | variables | build |
 |---|---|---|

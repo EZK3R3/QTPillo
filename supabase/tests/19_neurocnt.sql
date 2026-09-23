@@ -4,6 +4,9 @@ begin;
 -- Membresia y acceso a pgTAP se revierten con el ROLLBACK final.
 grant qtpillo_worker, qtpillo_api to postgres;
 grant usage on schema extensions to qtpillo_worker, qtpillo_api;
+-- Fixture honesto: la fuente de prueba esta marcada simulada y la guardia de llamada
+-- (lote 83) solo admite simuladas con qtpillo.entorno=desarrollo (fail-closed).
+select set_config('qtpillo.entorno','desarrollo',true);
 select * from no_plan();
 select has_table('public','neurocnt_ejecuciones','cola durable NeuroCNT');
 select has_table('public','evaluacion_consultas','entrada normativa completa');
@@ -23,8 +26,8 @@ update public.analisis a set estado='en_proceso',pipeline_version=(select c.valo
 insert into public.modelos_ia(id,clave,nombre,proveedor,tipo,version,prompt_version,licencia) values
 ('19000000-0000-4000-8000-000000000040','t19-vlm','t19-vlm','mock','vlm','1','visual.v1','MIT'),
 ('19000000-0000-4000-8000-000000000041','t19-llm','t19-llm','mock','llm','1','normativo.v1','MIT');
-insert into public.fuentes_normativas(id,tipo,titulo,dominio,url_base,referencia_oficial,activa,verificada) values
-('19000000-0000-4000-8000-000000000050','ley','Fuente simulada de prueba','normativa.example.test','https://normativa.example.test/ley','Solo prueba',true,true);
+insert into public.fuentes_normativas(id,tipo,titulo,dominio,url_base,referencia_oficial,activa,verificada,simulada) values
+('19000000-0000-4000-8000-000000000050','ley','Fuente simulada de prueba','normativa.example.test','https://normativa.example.test/ley','Solo prueba',true,true,true);
 -- Aprobacion del catalogo SOLO por la via humana auditada (lote 75), nunca UPDATE directo.
 select set_config('request.jwt.claims','{"sub":"19000000-0000-4000-8000-000000000003","role":"authenticated"}',true);
 select public.publicar_corpus_cnt(jsonb_build_array(

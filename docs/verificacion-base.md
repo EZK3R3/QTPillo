@@ -140,7 +140,7 @@ De esas 91 versiones, 87 son las de este árbol y cuatro no están en git: `2026
 | Historial | `supabase migration list --linked` | 87 versiones locales, todas aplicadas; 91 remotas; 0 desalineadas y 4 solo remotas |
 | Objetos del lote 86 | consulta de solo lectura sobre `pg_proc` | `registrar_decision_api`, `registrar_decision_canal` y `registrar_decision_mcp` existen en el remoto |
 | Filas del lote 87 | consulta de solo lectura sobre `public.configuraciones` | una fila vigente de `integracion_demo` con `activo = false` |
-| pgTAP remoto | `bash scripts/pgtap_remoto.sh` | Medido en el momento del push, con los 62 archivos de entonces: `REMOTO TOTAL ok=3265 not_ok=13 archivos con fallos=7`; `62_decisiones_canal_mcp.sql` 117/0 y `64_integracion_demo.sql` 30/0. Las 13 aserciones en rojo eran de inventario, por los cuatro lotes del compañero que todavía no estaban en git; la corrida posterior a su publicación está abajo |
+| pgTAP remoto | `bash scripts/pgtap_remoto.sh` | Medido en el momento del push, con los 62 archivos de entonces: `REMOTO TOTAL ok=3265 not_ok=13 archivos con fallos=7`; `65_decisiones_canal_mcp.sql` 117/0 y `64_integracion_demo.sql` 30/0. Las 13 aserciones en rojo eran de inventario, por los cuatro lotes del compañero que todavía no estaban en git; la corrida posterior a su publicación está abajo |
 | Advisors | Management API, seguridad y rendimiento | 0 ERROR; seguridad 87 (83 WARN, 4 INFO) y rendimiento 108 (10 WARN, 98 INFO) |
 | Tipos | `pnpm db:types` | `packages/contracts/generated/database.types.ts` añade `registrar_decision_canal` y `registrar_decision_mcp` a `Functions` (33 líneas); los cuatro lotes del compañero no alteran los tipos. El archivo compila con `tsc --noEmit --strict` |
 | Verificación estructural | `python -m uv run --frozen python scripts/verificar_base.py` | rc=0: 41 documentos, 87 migraciones, TOML, enlaces y fronteras de paquetes |
@@ -174,7 +174,7 @@ Con los lotes 79, 80, 81 y 85 y sus pruebas ya en git, el historial local iguala
 | pgTAP remoto | `bash scripts/pgtap_remoto.sh` | `REMOTO TOTAL ok=3329 not_ok=2 archivos con fallos=2` sobre los 66 archivos |
 | Contratos | `packages/contracts/check_contracts.py --check` | rc=0: 53 esquemas, lint de `pg_jsonschema` limpio en 33 restricciones |
 
-Por archivo, en los dos entornos: nuestras `62_decisiones_canal_mcp.sql` 117/0 y `64_integracion_demo.sql` 30/0; suyas `57_ia_generada_v2_identidad.sql` 12/0 en el arnés y 11/1 contra el remoto, `58_ia_generada_v2_contrato.sql` 6/0, `59_ia_generada_v2_perfil.sql` 17/0 y `63_volumen_bytes_y_cache_ia_generada.sql` 18/0. Las siete que estaban en rojo por desfase (`12` 85/0, `13` 118/0, `14` 74/0, `51` 28/0, `52` 11/0, `55` 28/0) cuadran ahora también contra el remoto.
+Por archivo, en los dos entornos: nuestras `65_decisiones_canal_mcp.sql` 117/0 y `64_integracion_demo.sql` 30/0; suyas `57_ia_generada_v2_identidad.sql` 12/0 en el arnés y 11/1 contra el remoto, `58_ia_generada_v2_contrato.sql` 6/0, `59_ia_generada_v2_perfil.sql` 17/0 y `63_volumen_bytes_y_cache_ia_generada.sql` 18/0. Las siete que estaban en rojo por desfase (`12` 85/0, `13` 118/0, `14` 74/0, `51` 28/0, `52` 11/0, `55` 28/0) cuadran ahora también contra el remoto.
 
 **Las dos aserciones que siguen en rojo contra el remoto.** Las dos están en el área de IA generada del compañero y las dos están en verde en el arnés, así que no son regresión de ningún lote de este árbol:
 
@@ -182,6 +182,37 @@ Por archivo, en los dos entornos: nuestras `62_decisiones_canal_mcp.sql` 117/0 y
 - `57_ia_generada_v2_identidad.sql` aserción 9 («la aceptacion v1 NO satisface la consulta v2»): es la prueba nueva del compañero, y falla contra el remoto para el que fue escrita.
 
 Las dos dependen de `public.dataset_proveedores_aceptacion`, y el lote 79 la actualiza con un `update … where` sobre filas preexistentes. Una base construida desde cero y el remoto acumulado no tienen el mismo conjunto de filas ahí, así que cambia cuál de los dos motivos del guard salta primero. Es deriva de datos entre el remoto y una construcción limpia, no una diferencia de esquema: la tabla de inventario de arriba sigue sin delta de objetos.
+
+## Integración de los tres lotes de consulta NeuroCNT — 2026-09-22
+
+Con los lotes 82, 83 y 84 del compañero y sus pruebas 60, 61 y 62 en el árbol, el historial local sube a **94 migraciones** (93 numeradas, lotes 01–87 sin huecos, y el legacy `0099`) frente a **91 en `qtpillo-development`**: las tres suyas son las únicas que faltan allí y las aplica él. La suite son **69 archivos pgTAP**, numeración 01–65 sin huecos y cuatro prefijos con dos archivos (`16`, `34`, `35` y `36`).
+
+Sus lotes llevan timestamp del 24 y los nuestros del 22, así que **en el orden de aplicación los suyos van últimos**, después del 86 y el 87; el arnés en orden remoto lo confirma. Ninguno de los tres redefine un objeto de nuestros lotes: tocan `fuentes_normativas`, `consultas_normativas`, `neurocnt_catalogo_guardia()`, `neurocnt_llamada_guardia()`, `publicar_fuente_normativa()` y `fuentes_normativas_habilitadas()`, y no mencionan `configuraciones`, `publicar_configuracion()`, `dataset_muestras` ni `registrar_decision_*`. No hace falta migración correctiva.
+
+Dos colisiones que git no señala, porque en el índice no hay conflicto:
+
+- Nuestra prueba del lote 86 pasó a `65_decisiones_canal_mcp.sql`: su nombre anterior chocaba con la `62_neurocnt_consulta_cierre.sql` del compañero. Son archivos distintos que conviven y el arnés ejecuta los dos, así que la colisión solo se ve al listar el directorio.
+- `01_estructura.sql` **se fusionó limpio con un valor equivocado**: las dos ramas subieron el conteo de funciones de 176 a 178 por caminos distintos (nosotros por `registrar_decision_canal` y `registrar_decision_mcp` del lote 86; él por `publicar_fuente_normativa` y `fuentes_normativas_habilitadas` de los lotes 82 y 83). Coincidir en la cifra hizo que git tomara la línea como no conflictiva. El valor combinado medido es **180**.
+
+Los dos conteos de inventario se fijaron con la base construida del modelo combinado, no con la cifra de un lado:
+
+| aserción | nuestra rama | su rama | medido combinado |
+|---|---|---|---|
+| funciones de `public` + `antifraude` (`01_estructura.sql`) | 178 | 178 | **180** |
+| políticas fuera del simulador (`07_rls_roles.sql`) | 192 | 189 | **190** (191 de base, +1 `dataset_muestras_select_api` del lote 86, −2 de escritura de `fuentes_normativas` que retira el lote 82) |
+
+| gate | comando | resultado |
+|---|---|---|
+| Arnés, orden estándar | `PGOPTIONS='-c lc_messages=C' HARNESS_PASSES=1 PGPASSWORD=postgres bash infra/pg-harness/run.sh --tests` | 94 migraciones y seed ×2 sin error; `TOTAL ok=3395 not_ok=0 archivos con fallos=0` sobre los 69 archivos; perfiles 10, cargan 8, fallos 0 |
+| Arnés, orden remoto | el mismo con `HARNESS_ORDEN=remoto HARNESS_REMOTO_ULTIMA=20260922180351 HARNESS_REMOTO_OMITIDAS= HARNESS_REMOTO_REPARADAS="20260914000200 20260914000301 20260914000400"` | `TOTAL ok=3395 not_ok=0 archivos con fallos=0`, idéntico al orden estándar; 91 versiones aplicadas, con 82, 83 y 84 al final, después del 86 y el 87 |
+| pgTAP remoto | `QTPILLO_ENV_DIR=<raíz> bash scripts/pgtap_remoto.sh` | `REMOTO TOTAL ok=3240 not_ok=22 archivos con fallos=11`; `65_decisiones_canal_mcp.sql` 117/0 y `64_integracion_demo.sql` 30/0 |
+
+`lc_messages=C` es del entorno, no del modelo: `61_neurocnt_consulta_operacion.sql` compara el texto inglés de `permission denied for function`, y este PostgreSQL local responde en español. Sin esa variable la prueba marca dos falsos rojos en el arnés.
+
+**Los once archivos en rojo contra el remoto, y de qué son.** Ninguno es nuestro: `64_integracion_demo.sql` y `65_decisiones_canal_mcp.sql` están verdes en los dos entornos.
+
+- **Desfase: los lotes 82, 83 y 84 aún no están aplicados en `qtpillo-development`** — `01_estructura.sql` (1: 178 frente a las 180 esperadas, faltan sus dos funciones), `07_rls_roles.sql` (1: 192 frente a 190, el remoto conserva las dos políticas de escritura de `fuentes_normativas` que retira el lote 82), `22_acl_funciones_supabase.sql` (7, todos sobre `fuentes_normativas_habilitadas` y `publicar_fuente_normativa`), `60_neurocnt_consulta_allowlist.sql` (7) y `61_neurocnt_consulta_operacion.sql` (3); y `19_neurocnt.sql`, `21_neurocnt_retencion.sql` y `62_neurocnt_consulta_cierre.sql` abortan al insertar la columna `simulada`, que el remoto todavía no tiene. Los once cuadran al aplicar esos tres lotes; los aplica el compañero.
+- **Deriva de datos en el área de IA generada del compañero**, ya descrita arriba y verde en el arnés — `12_seeds_normativos.sql` (1: en el remoto `deepseek-v4-flash-vision-exp` figura inactivo desde el lote 79 y la prueba espera que solo lo esté `splicing-trufor`), `45_ia_generada_shadow_datos.sql` (1) y `57_ia_generada_v2_identidad.sql` (1).
 
 ## Límites y puesta en marcha
 
@@ -223,6 +254,25 @@ El smoke ordinario sin opt-in sigue siendo fail-closed (**exit 3**). El smoke **
 El intento anterior del smoke live exponía un hueco de contrato: el proveedor respondió 5 hechos `indeterminado=true` con `bbox=[0,0,0,0]`, que el núcleo rechazaba por `bbox_sin_area` (exit 2) y que el CLI reportaba como fallo de integración genérico. La corrección de este CA cierra el defecto en dos frentes: el prompt v2 declara que un hecho indeterminado sin región localizable usa la región examinada completa `[0,0,1,1]` y el adaptador la normaliza de forma determinista; el CLI distingue el rechazo del núcleo con `neurocnt_vlm_hechos_invalidos` / etapa `validacion_nucleo` y `motivos` que solo llevan rutas y palabras clave. La regresión de la convención vive en la prueba pgTAP 55 (manual, del propio CA); la prueba 33 generada queda byte-idéntica.
 
 Las versiones permanecen en `0.0.0` (sin bump ni tag). El rollback consiste en desactivar la frontera por entorno (`NEUROCNT_VLM_HABILITADO=0`) y, en una base desplegada, aplicar una corrección forward-only que conserve la fila; no hay cambio de contrato ni de CHECK que revertir.
+
+## Evidencia de cierre técnico CA-neurocnt-consulta — 2026-09-22
+
+Consulta normativa web controlada (allowlist por RPC auditada, marca `simulada` inmutable, guardia de entorno, selección habilitada, defensa SSRF en el adaptador y cierre coherente). Migraciones 82-84, pgTAP 60-62 y las suites del worker. Sin secretos, respuestas crudas ni URLs privadas.
+
+| Gate | Comando/entorno | Resultado |
+|---|---|---|
+| Lock | `uv lock --check` | **PASS** |
+| Suites focales sin red | `uv run --frozen python -m pytest services/worker/tests/test_consulta_normativa.py services/worker/tests/test_consulta_normativa_smoke.py -m 'not integracion' -q` | **38 passed** |
+| Núcleo | `uv run --frozen python -m pytest packages/clasificador -q` | **127 passed** |
+| Contratos | `uv run --frozen python packages/contracts/neurocnt_contracts.py --check` | **OK: 10 NeuroCNT schemas; 7 SQL constraints (1 frozen)** |
+| Contratos generados (byte-igualdad) | `uv run --frozen python -m pytest packages/contracts/test_pg_jsonschema_contracts.py -q` | **61 passed** |
+| Gate Python | `uv run --frozen python scripts/verify.py` | **PASS: 675 passed, 1 skipped, 8 deselected**; 3 pruebas `unittest` del arnés también pasan |
+| Arnés PostgreSQL/pgTAP | `HARNESS_PASSES=1` y shim `sed → /opt/homebrew/bin/gsed`; `bash infra/pg-harness/run.sh --tests` | **PASS: 67 archivos, 3241 ok, 0 not_ok**; las pruebas 60/61/62 pasan 30/15/9 y 19/21/22 siguen verdes; loader: 10 perfiles, 8 cargan, 0 fallos |
+| Supabase local con Docker | `pnpm db:reset` seguido de `pnpm db:test` | **PASS: 67 archivos, 3241 tests**, con `pg_jsonschema`, PostGIS, pgvector y pg_cron reales |
+| Smoke offline | `pnpm worker:neurocnt-consulta:smoke` sin y con `NEUROCNT_CONSULTA_SMOKE=1` | **exit 3** sin opt-in (fail-closed) y **exit 0** con opt-in (7 casos, 0 desviados); salida JSON con códigos y conteos, sin HTML ni secretos |
+| Contratos/núcleo protegidos | `git diff --exit-code -- packages/contracts/schemas packages/contracts/congelados/lote29 packages/contracts/neurocnt_contracts.py packages/contracts/test_neurocnt_contracts.py packages/clasificador supabase/migrations/20260915001100_46_contratos_compatibles_pg_jsonschema.sql supabase/tests/20_neurocnt_contratos.sql supabase/tests/33_contratos_compatibles_pg_jsonschema.sql` | **PASS; sin cambios protegidos** |
+
+Las versiones permanecen en `0.0.0` (sin bump ni tag). El rollback consiste en revertir el change set (sin migración aplicada no hay efectos) y, en una base desplegada, aplicar una corrección forward-only; `NEUROCNT_CONSULTA_SMOKE=0` desactiva el smoke. No se siembran fuentes ficticias ni se presentan consultas de prueba como reales: una fuente `simulada` solo se admite con `QTPILLO_ENTORNO=desarrollo`.
 
 ## Limpieza
 

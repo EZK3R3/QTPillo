@@ -1,6 +1,6 @@
 # Superficies y traspaso de sesión (`compartido/superficie`)
 
-Una sola app Angular con tres superficies por despliegue (DA-39) y el traspaso de la sesión del personal al backoffice
+Una sola app Angular con tres superficies por despliegue (DA-54) y el traspaso de la sesión del personal al backoffice
 en otro dominio por fragmento efímero (DA-40). Lógica pura aparte de los tokens de Angular.
 
 | pieza | archivo | qué hace |

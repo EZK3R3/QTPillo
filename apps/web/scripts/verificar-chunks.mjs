@@ -9,7 +9,7 @@
  * marca también cada chunk lazy como punto de entrada. Sin index.html (pruebas) se parte de `src/main.ts` y de
  * los polyfills.
  *
- * DA-39: con `PUBLIC_SUPERFICIE=portal` ningún archivo de `dist` (inicial o lazy) contiene nada de los directorios del
+ * DA-54: con `PUBLIC_SUPERFICIE=portal` ningún archivo de `dist` (inicial o lazy) contiene nada de los directorios del
  * backoffice ni del acceso; con `backoffice`, nada de la portada ni de las funcionalidades ciudadanas. La detección es
  * por prefijo de directorio, así que un archivo nuevo queda cubierto sin tocar la lista. Misma precedencia de variables
  * que generar-environment.mjs; `--superficie <s>` la fija a mano.
@@ -96,7 +96,7 @@ export function bytesIniciales(stats, raices = null) {
 }
 
 /**
- * Código que no puede estar en ningún archivo del build de cada superficie (DA-39). Cada patrón es un **prefijo de
+ * Código que no puede estar en ningún archivo del build de cada superficie (DA-54). Cada patrón es un **prefijo de
  * directorio** (termina en `/`) o un archivo concreto: con el directorio, cualquier archivo nuevo dentro de él queda
  * cubierto el día que se crea, sin tocar esta lista.
  */
@@ -197,7 +197,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const ajenos = modulosAjenos(stats, superficie);
   if (ajenos.length) {
     for (const { chunk, entradas } of ajenos) {
-      console.error(`verificar-chunks: ${chunk} incluye ${entradas.length} entradas ajenas a la superficie ${superficie} (DA-39):`);
+      console.error(`verificar-chunks: ${chunk} incluye ${entradas.length} entradas ajenas a la superficie ${superficie} (DA-54):`);
       for (const entrada of entradas.slice(0, 8)) console.error(`    ${entrada}`);
       if (entradas.length > 8) console.error(`    … y ${entradas.length - 8} más`);
     }

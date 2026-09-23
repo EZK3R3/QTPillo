@@ -25,7 +25,7 @@ Reglas:
 `aviso-ya-dentro`, `pantalla-sin-acceso`, `btn-salir-inicio`, `btn-otra-cuenta`, `aviso-salida`; traspaso: `pantalla-entrar[data-traspaso]`,
 `estado-traspaso[data-estado]`, `aviso-traspaso-rechazado`, `btn-entrar-de-nuevo`, `lnk-volver-portal`.
 
-En la superficie `portal` (DA-39) `/entrar` no existe: `salidaAlBackoffice` lo envía al origen del backoffice conservando `volver`.
+En la superficie `portal` (DA-54) `/entrar` no existe: `salidaAlBackoffice` lo envía al origen del backoffice conservando `volver`.
 
 Pruebas: `acceso.logica.spec.ts` (destinos, correo, traducción `ACC-*` y `CAP-*`), `entrar.component.spec.ts` (estados del traspaso) y `apps/web/e2e/acceso.spec.ts`
 (acceso por rol, escritorio).

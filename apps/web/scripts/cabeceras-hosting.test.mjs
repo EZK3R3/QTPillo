@@ -59,7 +59,7 @@ test('cabeceras de hosting: HSTS, nosniff, Referrer-Policy y Permissions-Policy 
   assert.match(c['Permissions-Policy'], /camera=\(self\), geolocation=\(self\)/);
 });
 
-test('cabeceras por superficie (DA-39): el backoffice niega cámara y ubicación; portal y todo las permiten a su origen', () => {
+test('cabeceras por superficie (DA-54): el backoffice niega cámara y ubicación; portal y todo las permiten a su origen', () => {
   const backoffice = cabecerasHosting({ superficie: 'backoffice', supabaseUrl: 'https://abcdefgh.supabase.co' });
   assert.equal(backoffice['Permissions-Policy'], 'camera=(), geolocation=(), microphone=(), payment=(), usb=()');
   assert.equal(backoffice['Referrer-Policy'], 'no-referrer');

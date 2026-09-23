@@ -13,7 +13,7 @@ import { environment } from '../environments/environment';
 declare const QX_SUPERFICIE: Superficie | undefined;
 
 /** Carga de una superficie ajena: nunca se invoca (sus rutas no se registran) y no arrastra ningún chunk. */
-const ajena = (): Promise<never> => Promise.reject(new Error('Ruta de otra superficie (DA-39)'));
+const ajena = (): Promise<never> => Promise.reject(new Error('Ruta de otra superficie (DA-54)'));
 
 /*
  * Cargas lazy. Cada condición repite `typeof QX_SUPERFICIE …` en línea a propósito: con el `define`, esbuild la
@@ -85,7 +85,7 @@ function rutasDelPersonal(): Routes {
 const verificar = { path: 'verificar', loadChildren: cargar.verificacion };
 
 /**
- * Rutas de la única app según la superficie del despliegue (DA-39), lazy por pantalla. El backoffice se oculta por
+ * Rutas de la única app según la superficie del despliegue (DA-54), lazy por pantalla. El backoffice se oculta por
  * `canMatch` con el rol de `perfiles.rol`; la RLS es la barrera real. Cada pantalla expone
  * `data-testid="pantalla-<ruta>"`. `/mi-cuenta` no lleva guard y abrirla no crea sesión. `/verificar/**` existe en
  * todas: el QR del expediente es compartible.

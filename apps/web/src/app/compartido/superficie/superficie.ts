@@ -1,5 +1,5 @@
 /**
- * Superficies de despliegue de la única app (DA-39) y traspaso de sesión por fragmento efímero (DA-40). Lógica pura:
+ * Superficies de despliegue de la única app (DA-54) y traspaso de sesión por fragmento efímero (DA-40). Lógica pura:
  * sin Angular, sin `window`, sin reloj propio (`ahora` en milisegundos llega como argumento).
  *
  * - `portal`: PWA ciudadana; `/backoffice/**` y `/entrar` salen al origen del backoffice.

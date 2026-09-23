@@ -73,7 +73,7 @@ describe('NavegacionBackofficeService', () => {
     ['backoffice', true, false],
     ['portal', false, false],
     ['todo', false, false],
-  ] as const)('puedeIr en %s con personal=%s → %s (DA-39)', (superficie, personal, esperado) => {
+  ] as const)('puedeIr en %s con personal=%s → %s (DA-54)', (superficie, personal, esperado) => {
     const { servicio } = montar('https://backoffice.qtpillo.test', undefined, { superficie, personal });
     expect(servicio.puedeIr()).toBe(esperado);
   });

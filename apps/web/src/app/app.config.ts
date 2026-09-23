@@ -30,7 +30,7 @@ export const appConfig: ApplicationConfig = {
       withComponentInputBinding(),
       withInMemoryScrolling({ scrollPositionRestoration: 'top', anchorScrolling: 'enabled' }),
     ),
-    // Contrato 2↔3 (DA-39/DA-40): con el backoffice en otro origen, «Ir al backoffice» lleva la sesión del personal
+    // Contrato 2↔3 (DA-54/DA-40): con el backoffice en otro origen, «Ir al backoffice» lleva la sesión del personal
     // en un fragmento efímero; en el mismo origen `NavegacionBackofficeService` navega sin pedirlo.
     { provide: TRASPASO_SESION, useExisting: TraspasoSesionService },
     provideServiceWorker('ngsw-worker.js', {

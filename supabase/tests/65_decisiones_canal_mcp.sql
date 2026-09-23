@@ -1,5 +1,5 @@
 -- =============================================================================
--- QTPillo · test 62 · decisiones canal MCP
+-- QTPillo · test 65 · decisiones canal MCP
 -- Cubre E5, E8, E9 (sdd/reto1-mcp-dominio/spec) · valida lote 86
 -- Garantia: registrar_decision_canal(uuid, jsonb, via_decision, uuid) es el unico cuerpo
 -- que registra una decision por un canal de integracion y nadie la ejecuta directamente;

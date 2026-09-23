@@ -1,7 +1,7 @@
 import { InjectionToken } from '@angular/core';
 
 /**
- * Contrato 2↔3 del traspaso de sesión al backoffice en otro dominio (DA-39, DA-40).
+ * Contrato 2↔3 del traspaso de sesión al backoffice en otro dominio (DA-54, DA-40).
  *
  * `preparar()` devuelve el fragmento `#access_token=…&type=traspaso` que el backoffice consume en `/entrar`, o `null`
  * si no hay una sesión de validador o administrador que traspasar. `NavegacionBackofficeService` lo añade a la URL del

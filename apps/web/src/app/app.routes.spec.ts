@@ -7,7 +7,7 @@ import { NavegacionBackofficeService } from './compartido/clientes/navegacion-ba
 import { salidaAlBackoffice } from './compartido/guards/salida-backoffice.guard';
 import { environment } from '../environments/environment';
 
-/** S1 / DA-39 — rutas registradas por superficie; el portal no referencia chunks del backoffice ni de /entrar. */
+/** S1 / DA-54 — rutas registradas por superficie; el portal no referencia chunks del backoffice ni de /entrar. */
 
 const caminos = (rutas: Routes) => rutas.map((r) => r.path);
 

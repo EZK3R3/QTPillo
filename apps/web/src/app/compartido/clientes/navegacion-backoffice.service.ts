@@ -23,7 +23,7 @@ export const ASIGNAR_UBICACION = new InjectionToken<(url: string) => void>('ASIG
  * «Ir al backoffice» (S10, contrato 2↔3). Sin `backofficeUrl` navega dentro de la app a `volver`; con ella pide el
  * fragmento de traspaso (`TRASPASO_SESION.preparar()`) y abre `${backofficeUrl}/entrar?volver=…` en la misma pestaña.
  * `puedeIr` (rol de `perfiles.rol` y superficie distinta de `backoffice`) decide si se pinta el botón; la RLS sigue
- * siendo la barrera. En el portal (DA-39) el traspaso real es `TraspasoSesionService` (DA-40).
+ * siendo la barrera. En el portal (DA-54) el traspaso real es `TraspasoSesionService` (DA-40).
  */
 @Injectable({ providedIn: 'root' })
 export class NavegacionBackofficeService {

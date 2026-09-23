@@ -71,7 +71,7 @@ jobs:
       - run: pnpm --filter web e2e:produccion
 
   web-superficies:
-    # DA-39: lo que se despliega es lo que se prueba. Un build por superficie (portal y backoffice) con los orígenes
+    # DA-54: lo que se despliega es lo que se prueba. Un build por superficie (portal y backoffice) con los orígenes
     # cruzados de prueba y su gate de producción: cabeceras por superficie, rutas registradas y salidas al otro origen
     # interceptadas con page.route (sin red). verificar-chunks falla si un chunk de la otra superficie existe en dist.
     # lint, check, pruebas y cobertura corren una sola vez en el job `web` (superficie todo).
