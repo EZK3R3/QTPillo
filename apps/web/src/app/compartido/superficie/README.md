@@ -17,11 +17,14 @@ Quién usa qué:
 - `compartido/guards/salida-backoffice.guard.ts` — `salidaAlBackoffice` (portal): `/backoffice/**` y `/entrar` salen al
   origen del backoffice con `volver`, por `NavegacionBackofficeService.irAlBackoffice`.
 - `compartido/clientes/traspaso-sesion.service.ts` — `preparar` (portal) y `capturar`/`aplicar` (backoffice).
-- `app.component.ts` — cabecera del personal en `backoffice` (`etiqueta-entorno`, `lnk-ir-portal`, `pie-ir-portal`).
+- `app.component.ts` — interfaz del personal (`enBackoffice`): toda la superficie `backoffice` y, en `todo`, `/backoffice/**`
+  y `/entrar` (`esRutaBackoffice`); `/verificar` conserva la ciudadana. Cabecera y pie del personal con «Ir al portal
+  ciudadano» (`PUBLIC_PORTAL_URL` en `backoffice`, `/` en `todo`), sin enlaces ciudadanos ni aviso de instalación.
 
-`data-testid`: `etiqueta-entorno`, `lnk-ir-portal`, `pie-ir-portal`, `nav-bandeja`, `nav-verificar` (cabecera en
-`backoffice`); los de `/entrar` en `funcionalidades/acceso/README.md`.
+`data-testid`: `etiqueta-entorno`, `lnk-ir-portal`, `pie-ir-portal`, `nav-cabecera-bandeja`, `nav-verificar` (cabecera
+en la interfaz del backoffice; `nav-bandeja` es el de la subnavegación `qx-navegacion-backoffice`); los de `/entrar` en
+`funcionalidades/acceso/README.md`.
 
 Pruebas: `superficie.spec.ts`, `../../app.routes.spec.ts` (rutas por superficie y `salidaAlBackoffice`),
-`../clientes/traspaso-sesion.service.spec.ts`, `../../app.component.spec.ts` (superficie backoffice) y, sobre el build,
+`../clientes/traspaso-sesion.service.spec.ts`, `../../app.component.spec.ts` (superficie backoffice y maquetación por ruta en `todo`) y, sobre el build,
 `e2e/produccion.spec.ts` por superficie.

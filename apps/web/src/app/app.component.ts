@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import {
   NavigationCancel,
@@ -14,7 +14,7 @@ import {
 } from '@angular/router';
 import { filter, map } from 'rxjs';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideBookOpen, lucideCamera, lucideHouse, lucideListChecks, lucidePlug, lucideShieldCheck } from '@ng-icons/lucide';
+import { lucideBookOpen, lucideCamera, lucideHouse, lucideListChecks, lucideShieldCheck } from '@ng-icons/lucide';
 
 import { SesionService } from './compartido/clientes/sesion.service';
 import { ActualizacionPwaService } from './compartido/pwa/actualizacion-pwa.service';
@@ -22,8 +22,9 @@ import { AvisoActualizacionComponent } from './compartido/pwa/aviso-actualizacio
 import { AvisoInstalacionComponent } from './compartido/pwa/aviso-instalacion.component';
 import { InstalacionPwaService } from './compartido/pwa/instalacion-pwa.service';
 import { enFlujoDeCaptura } from './compartido/pwa/instalacion.logica';
-import { SUPERFICIE, URL_PORTAL } from './compartido/superficie/superficie-activa';
+import { SUPERFICIE } from './compartido/superficie/superficie-activa';
 import { BotonBackofficeComponent } from './compartido/ui/boton-backoffice.component';
+import { BotonPortalComponent } from './compartido/ui/boton-portal.component';
 import { IsologoComponent } from './compartido/ui/isologo.component';
 import { TemaToggleComponent } from './compartido/ui/tema-toggle.component';
 
@@ -32,6 +33,8 @@ interface Enlace {
   readonly etiqueta: string;
   readonly icono: string;
   readonly exacto?: boolean;
+  /** `data-testid` cuando el derivado de la etiqueta chocaría con otro de la página. */
+  readonly testid?: string;
 }
 
 const ENLACES_BASE: readonly Enlace[] = [
@@ -41,12 +44,20 @@ const ENLACES_BASE: readonly Enlace[] = [
   { ruta: '/infracciones', etiqueta: 'Infracciones', icono: 'lucideBookOpen' },
 ];
 
-/** Navegación de la superficie backoffice (DA-54): sin rutas ciudadanas, que en ese origen no existen. */
+/**
+ * Navegación de la interfaz del backoffice (DA-54): sin rutas ciudadanas. Lo esencial; la navegación completa
+ * (métricas, mapa, integración, administración) vive en la subnavegación lazy del backoffice.
+ */
 const ENLACES_BACKOFFICE: readonly Enlace[] = [
-  { ruta: '/backoffice', etiqueta: 'Bandeja', icono: 'lucideListChecks' },
-  { ruta: '/backoffice/integracion', etiqueta: 'Integración', icono: 'lucidePlug' },
+  { ruta: '/backoffice', etiqueta: 'Bandeja', icono: 'lucideListChecks', exacto: true, testid: 'nav-cabecera-bandeja' },
   { ruta: '/verificar', etiqueta: 'Verificar', icono: 'lucideShieldCheck' },
 ];
+
+/** true si la URL es del backoffice: `/backoffice`, sus hijas o `/entrar` (acceso del personal). `/verificar` no. */
+export function esRutaBackoffice(url: string): boolean {
+  const ruta = url.split(/[?#]/, 1)[0] ?? '';
+  return ruta === '/entrar' || ruta === '/backoffice' || ruta.startsWith('/backoffice/');
+}
 
 /** `data.layout` de la ruta hoja activa (p. ej. `'documento'` en `/verificar/:expediente`), o null. */
 export function layoutDeHoja(raiz: ActivatedRouteSnapshot | null | undefined): string | null {
@@ -71,9 +82,11 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
  * móvil quedan fijos encima de la navegación inferior sin taparla. No se pintan en modo documento
  * ni en el flujo de captura (`/reportar`): ahí una recarga perdería la captura en curso.
  *
- * Superficie backoffice (DA-54): la cabecera dice que es el entorno del personal («Backoffice · validación», tono
- * institucional), la marca lleva a la bandeja, la navegación es Bandeja y Verificar, «Ir al portal ciudadano» abre
- * `PUBLIC_PORTAL_URL` y no se ofrece instalar la PWA ciudadana.
+ * Interfaz del backoffice (DA-54, `enBackoffice`): en la superficie `backoffice` siempre; en `todo`, en `/backoffice/**`
+ * y `/entrar`. La cabecera dice que es el entorno del personal («Backoffice · validación», tono institucional), la
+ * marca lleva a la bandeja, la navegación es Bandeja y Verificar, no hay «Ir al backoffice» ni se ofrece instalar la
+ * PWA ciudadana, y «Ir al portal ciudadano» (`qx-boton-portal` diferido, en cabecera y pie) abre `PUBLIC_PORTAL_URL`
+ * en la superficie `backoffice` o navega a `/` en `todo`. `/verificar` es pública y conserva la maquetación ciudadana en `todo`.
  *
  * Modo documento: si la ruta hoja declara `data.layout = 'documento'`, no se pintan cabecera,
  * navegación ni pie (el documento aporta sus franjas). Hay un único `<router-outlet>` para que el
@@ -92,20 +105,21 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
     AvisoInstalacionComponent,
     AvisoActualizacionComponent,
     BotonBackofficeComponent,
+    BotonPortalComponent,
   ],
-  viewProviders: [provideIcons({ lucideHouse, lucideCamera, lucideListChecks, lucideBookOpen, lucidePlug, lucideShieldCheck })],
+  viewProviders: [provideIcons({ lucideHouse, lucideCamera, lucideListChecks, lucideBookOpen, lucideShieldCheck })],
   template: `
     <a class="saltar" href="#contenido">Ir al contenido</a>
     @if (!modoDocumento()) {
       <header class="cabecera">
         <div class="qx-container fila">
-          <a [routerLink]="esSuperficieBackoffice ? '/backoffice' : '/'" class="marca" data-testid="marca" [attr.aria-label]="esSuperficieBackoffice ? 'QUIPUX, bandeja del backoffice de QTPillo' : 'QUIPUX, inicio de QTPillo'">
+          <a [routerLink]="enBackoffice() ? '/backoffice' : '/'" class="marca" data-testid="marca" [attr.aria-label]="enBackoffice() ? 'QUIPUX, bandeja del backoffice de QTPillo' : 'QUIPUX, inicio de QTPillo'">
             <qx-isologo variante="marca" [tamano]="40" etiqueta="" />
             <!-- Wordmark PROVISIONAL: Brandon Grotesque no está disponible; se compone en Lato 700 -->
             <span class="wordmark" aria-hidden="true">QUIPUX</span>
             <span class="producto" aria-hidden="true">QTPillo</span>
           </a>
-          @if (esSuperficieBackoffice) {
+          @if (enBackoffice()) {
             <span class="entorno" data-testid="etiqueta-entorno">Backoffice · validación</span>
           }
           <nav class="nav nav-escritorio" aria-label="Principal">
@@ -117,7 +131,7 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
                     routerLinkActive="activo"
                     ariaCurrentWhenActive="page"
                     [routerLinkActiveOptions]="{ exact: !!enlace.exacto }"
-                    [attr.data-testid]="'nav-' + enlace.etiqueta.toLowerCase().replace(' ', '-')"
+                    [attr.data-testid]="enlace.testid ?? 'nav-' + enlace.etiqueta.toLowerCase().replace(' ', '-')"
                   >
                     <ng-icon [name]="enlace.icono" size="20" strokeWidth="1.5" aria-hidden="true" />
                     <span>{{ enlace.etiqueta }}</span>
@@ -126,10 +140,12 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
               }
             </ul>
           </nav>
-          @if (esSuperficieBackoffice && portalUrl) {
-            <a class="ir-portal" [href]="portalUrl" data-testid="lnk-ir-portal">Ir al portal ciudadano</a>
-          }
-          @if (esBackoffice() && !esSuperficieBackoffice) {
+          @if (enBackoffice()) {
+            <!-- Carga diferida, como «Ir al backoffice»: la vuelta al portal no entra en el bundle inicial -->
+            @defer {
+              <qx-boton-portal [compacto]="true" />
+            }
+          } @else if (esBackoffice()) {
             <!-- Carga diferida: el botón y su navegación no entran en el bundle inicial -->
             @defer {
               <qx-boton-backoffice [compacto]="true" />
@@ -149,7 +165,7 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
       @defer {
         <aside class="avisos-pwa" aria-label="Avisos de la aplicación" data-testid="avisos-pwa">
           <qx-aviso-actualizacion />
-          @if (!esSuperficieBackoffice) {
+          @if (!enBackoffice()) {
             <qx-aviso-instalacion />
           }
         </aside>
@@ -159,14 +175,16 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
     @if (!modoDocumento()) {
       <footer class="pie">
         <div class="qx-container fila">
-          @if (esSuperficieBackoffice) {
+          @if (enBackoffice()) {
             <p class="sin-datos" data-testid="pie-sin-datos">Entorno del personal de validación. Cada acceso a una evidencia queda registrado.</p>
           } @else {
             <p class="sin-datos" data-testid="pie-sin-datos">Sin datos personales. Las evidencias se guardan con huella verificable.</p>
           }
           <a routerLink="/verificar" class="verificar" data-testid="pie-verificar">Verificar un expediente</a>
-          @if (esSuperficieBackoffice && portalUrl) {
-            <a class="verificar" [href]="portalUrl" data-testid="pie-ir-portal">Ir al portal ciudadano</a>
+          @if (enBackoffice()) {
+            @defer {
+              <qx-boton-portal testid="pie-ir-portal" />
+            }
           }
         </div>
       </footer>
@@ -208,7 +226,6 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
       display: inline-flex; align-items: center; min-height: 32px; padding: 0 var(--qx-space-3); border-radius: var(--qx-radius);
       background: var(--qx-dark); color: var(--qx-white); font: var(--qx-weight-bold) var(--qx-size-sm) / 1 var(--qx-font); white-space: nowrap;
     }
-    .ir-portal { display: inline-flex; align-items: center; min-height: var(--qx-tap-min); padding: 0 var(--qx-space-2); font-weight: var(--qx-weight-bold); white-space: nowrap; }
     .contenido { flex: 1; padding-block: var(--qx-space-5) var(--qx-space-7); }
     .contenido:focus { outline: none; }
     .pie { border-top: 1px solid var(--qx-border-soft); background: var(--qx-bg-subtle); }
@@ -225,7 +242,6 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
       .pie { padding-bottom: calc(var(--qx-tap-min) + var(--qx-space-3)); }
       .producto { display: none; }
       .marca { margin-right: auto; }
-      .ir-portal { display: none; }
     }
     .contenido.documento { padding: 0; }
     .avisos-pwa {
@@ -248,9 +264,8 @@ export class AppComponent {
   private readonly instalacion = inject(InstalacionPwaService);
   private readonly actualizacion = inject(ActualizacionPwaService);
 
-  /** Superficie de este despliegue (DA-54) y origen del portal para «Ir al portal ciudadano». */
+  /** Superficie de este despliegue (DA-54). */
   protected readonly esSuperficieBackoffice = inject(SUPERFICIE) === 'backoffice';
-  protected readonly portalUrl = inject(URL_PORTAL);
 
   /**
    * true cuando la ruta hoja es un documento. Se decide en `ResolveEnd` (estado futuro, antes de
@@ -272,6 +287,9 @@ export class AppComponent {
     { initialValue: this.router.url },
   );
 
+  /** Interfaz del backoffice: la superficie `backoffice` entera o, en `todo`, las rutas del backoffice (DA-54). */
+  protected readonly enBackoffice = computed(() => this.esSuperficieBackoffice || esRutaBackoffice(this.url()));
+
   /** En `/reportar` los avisos de la PWA esperan: no se interrumpe una captura. */
   protected readonly enCaptura = computed(() => enFlujoDeCaptura(this.url()));
 
@@ -280,10 +298,10 @@ export class AppComponent {
     () =>
       !this.modoDocumento() &&
       !this.enCaptura() &&
-      ((this.instalacion.aviso() !== 'ninguno' && !this.esSuperficieBackoffice) || this.actualizacion.nuevaVersion()),
+      ((this.instalacion.aviso() !== 'ninguno' && !this.enBackoffice()) || this.actualizacion.nuevaVersion()),
   );
 
-  protected readonly enlaces = signal<readonly Enlace[]>(this.esSuperficieBackoffice ? ENLACES_BACKOFFICE : ENLACES_BASE).asReadonly();
+  protected readonly enlaces = computed<readonly Enlace[]>(() => (this.enBackoffice() ? ENLACES_BACKOFFICE : ENLACES_BASE));
 
   /** Rol de `perfiles.rol` (nunca del JWT): solo con validador o administrador existe «Ir al backoffice». */
   protected readonly esBackoffice = this.sesion.esBackoffice;

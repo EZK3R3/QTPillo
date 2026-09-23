@@ -279,6 +279,43 @@ test.describe('backoffice con sesión inyectada y PostgREST interceptado (sin in
     await axeClaroYOscuro(page);
   });
 
+  test('/backoffice: solo la interfaz del personal (sin Reportar ni aviso de instalación) y «Ir al portal ciudadano» vuelve a / (DA-54)', async ({ page }) => {
+    test.setTimeout(90_000);
+    const errores = capturarErrores(page);
+    await page.addInitScript(([k, v]) => localStorage.setItem(k, v), [claveSesion(URL_SUPABASE), JSON.stringify(sesionMetricas('validador'))] as const);
+    const registro = await interceptarMetricas(page, 'validador');
+
+    await page.goto('/backoffice');
+    await expect(page.getByTestId('navegacion-backoffice')).toBeVisible();
+    await expect(page.getByTestId('etiqueta-entorno')).toHaveText('Backoffice · validación');
+    await expect(page.getByTestId('marca')).toHaveAttribute('href', '/backoffice');
+    for (const ciudadano of ['nav-inicio', 'nav-reportar', 'nav-mis-reportes', 'nav-infracciones', 'aviso-instalacion', 'btn-ir-backoffice']) {
+      await expect(page.getByTestId(ciudadano), ciudadano).toHaveCount(0);
+    }
+    await expect(page.getByTestId('pie-sin-datos')).toContainText('Entorno del personal');
+    expect(registro.escriturasNoPermitidas).toEqual([]);
+    expect(errores.filter((t) => CSP.test(t)), 'violaciones CSP en consola').toEqual([]);
+    await axeClaroYOscuro(page);
+    await page.emulateMedia({ colorScheme: 'light' });
+
+    const volver = page.getByTestId('lnk-ir-portal');
+    if (SUPERFICIE === 'backoffice') {
+      // Superficie backoffice: el portal vive en otro origen (PUBLIC_PORTAL_URL); sin él no hay enlace.
+      if (PORTAL_URL) await expect(volver).toHaveAttribute('href', PORTAL_URL);
+      else await expect(volver).toHaveCount(0);
+      return;
+    }
+    await expect(volver).toBeVisible();
+    await expect(volver).toHaveAttribute('href', '/');
+    await expect(page.getByTestId('pie-ir-portal')).toHaveAttribute('href', '/');
+    await volver.click();
+    await page.waitForURL((url) => url.pathname === '/');
+    await expect(page.getByTestId('nav-reportar')).toBeVisible();
+    await expect(page.getByTestId('etiqueta-entorno')).toHaveCount(0);
+    await expect(page.getByTestId('lnk-ir-portal')).toHaveCount(0);
+    await expect(page.getByTestId('btn-ir-backoffice')).toBeVisible();
+  });
+
   test('/backoffice/mapa: GeoJSON como objeto y mapa SVG bajo la CSP, k_minimo de la base, sin teselas ni hosts externos (E3.1, E3.2, DA-15)', async ({ page }) => {
     test.setTimeout(90_000);
     const errores = capturarErrores(page);

@@ -154,6 +154,9 @@
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
   }
+
+  /* §12 — el cambio de tema es instantáneo: TemaService suspende las transiciones mientras aplica data-theme */
+  [data-cambiando-tema] *, [data-cambiando-tema] *::before, [data-cambiando-tema] *::after { transition: none !important; }
 }
 
 /* Utilidades de dominio compartidas por las tres superficies */
