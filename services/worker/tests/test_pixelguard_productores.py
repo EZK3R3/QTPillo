@@ -9,6 +9,8 @@ from qtpillo_worker.composicion import (
     construir_productores_configurados,
 )
 from qtpillo_worker.adaptadores.inferencia.productores import (
+    ProductorNoDisponible,
+    _productor_near_duplicates,
     construir_productores_por_etapa,
 )
 from qtpillo_pixelguard.contratos import ProductorDeclaracion
@@ -137,6 +139,52 @@ def test_fabrica_resuelve_productor_clave_y_modelo_en_precedencia():
         perfil, registro={declaracion.modelo_id: por_modelo}
     )
     assert solo_modelo["recaptura"][0].callable is por_modelo
+
+
+@pytest.mark.parametrize(
+    "dinov2_modelo_dir",
+    [None, "/srv/modelos/dinov2-base-f9e44c8"],
+    ids=["pre-siembra-sin-dir", "pre-siembra-con-dir"],
+)
+def test_near_dup_registra_productor_real_con_capacidad_dinov2(dinov2_modelo_dir):
+    """T3a: con la capacidad DINOv2 pre-sembrada, el near-dup resuelve al real.
+
+    Repro del fallo 836eae59: `__main__` pre-siembra `dinov2_embeddings`, el
+    bloque que construye el adaptador no corre y el near-dup caía al fail-closed.
+    """
+    declaracion = ProductorDeclaracion(
+        productor_id="dinov2_near_duplicates",
+        modelo_id="22222222-2222-4222-8222-222222222222",
+        senales_esperadas=("embedding_near_dup",),
+    )
+    perfil = SimpleNamespace(productores_por_etapa={"duplicados": (declaracion,)})
+
+    ejecutores = construir_productores_por_etapa(
+        perfil,
+        registro={"dinov2_embeddings": lambda _ctxs: {"embeddings": []}},
+        dinov2_modelo_dir=dinov2_modelo_dir,
+    )
+
+    ejecutor = ejecutores["duplicados"][0]
+    assert ejecutor.callable is _productor_near_duplicates
+    assert ejecutor.callable({})["mediciones_por_evidencia"] == {}
+
+
+def test_near_dup_sin_capacidad_dinov2_conserva_fail_closed():
+    """T3a negativo: sin dir ni pre-siembra no se registra el productor real."""
+    declaracion = ProductorDeclaracion(
+        productor_id="dinov2_near_duplicates",
+        modelo_id="22222222-2222-4222-8222-222222222222",
+        senales_esperadas=("embedding_near_dup",),
+    )
+    perfil = SimpleNamespace(productores_por_etapa={"duplicados": (declaracion,)})
+
+    ejecutores = construir_productores_por_etapa(
+        perfil, registro={}, dinov2_modelo_dir=None
+    )
+
+    with pytest.raises(ProductorNoDisponible):
+        ejecutores["duplicados"][0].callable({})
 
 
 def test_composicion_productiva_no_autodescubre_puertos_contexto_geotemporal():

@@ -136,6 +136,11 @@ def construir_productores_por_etapa(
             return resultado
 
         implementaciones["dinov2_embeddings"] = _embeddings
+    # La señal near-duplicate consume la capacidad DINOv2 —el adaptador de
+    # embeddings o su pre-siembra productiva—, no el adaptador en sí: registrar
+    # el productor no puede depender de que este bloque haya construido el
+    # adaptador. Sin capacidad DINOv2 se conserva el fail-closed del resolver.
+    if dinov2_modelo_dir or "dinov2_embeddings" in implementaciones:
         implementaciones.setdefault("dinov2_near_duplicates", _productor_near_duplicates)
     # CA4 is a local deterministic producer, not a remote inference adapter.
     # Register it by both stable producer id and model key so historical and

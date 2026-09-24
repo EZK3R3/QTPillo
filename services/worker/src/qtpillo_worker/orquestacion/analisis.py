@@ -116,6 +116,15 @@ def _fila_embedding(fila: Any) -> dict[str, Any] | None:
     return {**fila, "embedding": embedding} if embedding is not None else None
 
 
+def _id_como_str(valor: Any) -> str | None:
+    """Normaliza identificadores de psycopg (``uuid.UUID``) al contrato ``str``.
+
+    Un id ausente se preserva como ``None``: el evaluador de duplicados lo
+    rechaza fail-closed en lugar de recibir un ``"None"`` que parecería válido.
+    """
+    return None if valor is None else str(valor)
+
+
 def _preparar_embeddings_ca5(
     deps: dict[str, Callable[..., Any]], trabajo: dict[str, Any], perfil: Any,
     originales: list[bytes], metadatos: list[dict[str, Any]],
@@ -224,8 +233,10 @@ def _preparar_embeddings_ca5(
                 mensaje="búsqueda CA5 devolvió una forma inválida",
             )
         contextos_ca5[eid]["candidatos"] = [
-            {"evidencia_similar_id": row.get("evidencia_similar_id", row.get("evidencia_id")),
-             "reporte_similar_id": row.get("reporte_similar_id", row.get("reporte_id")),
+            {"evidencia_similar_id": _id_como_str(
+                 row.get("evidencia_similar_id", row.get("evidencia_id"))),
+             "reporte_similar_id": _id_como_str(
+                 row.get("reporte_similar_id", row.get("reporte_id"))),
              "similitud": row.get("similitud"), "creado_en": row.get("creado_en"),
              "modelo_id": modelo_id,
              "revision_modelo": revision}

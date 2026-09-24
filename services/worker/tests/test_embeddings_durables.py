@@ -2,6 +2,7 @@
 
 import sys
 import time
+import uuid
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -10,6 +11,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
 
 from qtpillo_pixelguard.embeddings import EmbeddingTimeout  # noqa: E402
+from qtpillo_pixelguard.senales import evaluar_near_duplicates  # noqa: E402
 from qtpillo_worker.orquestacion.analisis import (  # noqa: E402
     EmbeddingStageError,
     _preparar_embeddings_ca5,
@@ -91,6 +93,46 @@ def test_reanudar_con_checkpoints_no_repite_inferencia():
         _job(), _profile(), [b"one", b"two"], [{}, {}],
     )
     assert llamadas == []
+
+
+def test_candidatos_uuid_de_psycopg_se_normalizan_y_evaluan():
+    """T3b: psycopg entrega `uuid.UUID`; el builder lo normaliza al contrato `str`.
+
+    Sin la normalización, el evaluador rechaza el candidato (`candidato sin
+    identificadores`) y la señal bloqueante termina en corrida incompleta.
+    """
+    persisted = {
+        eid: {"evidencia_id": eid, "modelo_id": MODEL,
+              "revision_modelo": REVISION, "embedding": _vector()}
+        for eid in IDS
+    }
+    evidencia_similar = uuid.UUID("123e4567-e89b-12d3-a456-42661417abcd")
+    reporte_similar = uuid.UUID("123e4567-e89b-12d3-a456-42661417abce")
+
+    def buscar(eid, *_args):
+        if eid != IDS[0]:
+            return []
+        return [{"evidencia_similar_id": evidencia_similar,
+                 "reporte_similar_id": reporte_similar, "similitud": 0.87}]
+
+    _, contextos = _preparar_embeddings_ca5(
+        {"obtener_embedding_ca5": lambda eid, *_args: persisted[eid],
+         "generar_embeddings_ca5": lambda *_: pytest.fail("no debe inferir"),
+         "fijar_embedding_ca5": lambda *_: pytest.fail("no debe fijar"),
+         "buscar_near_duplicates_ca5": buscar,
+         "configuracion_worker": SimpleNamespace(entorno="produccion")},
+        _job(), _profile(), [b"one", b"two"], [{}, {}],
+    )
+
+    candidato = contextos[IDS[0]]["candidatos"][0]
+    assert candidato["evidencia_similar_id"] == str(evidencia_similar)
+    assert candidato["reporte_similar_id"] == str(reporte_similar)
+
+    medicion = evaluar_near_duplicates(
+        {"near_duplicates": contextos[IDS[0]]}, None, IDS[0]
+    )
+    assert medicion["estado"] == "evaluada"
+    assert medicion["valor"] == pytest.approx(0.87)
 
 
 def test_timeout_de_generacion_descarta_resultado_y_no_busca():
