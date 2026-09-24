@@ -640,3 +640,56 @@ Autorización del responsable: «commit y push documentado».
 - Arnés sin Docker, `HARNESS_PASSES=1`, con `PGOPTIONS='-c lc_messages=C'`: orden estándar `TOTAL ok=3395 not_ok=0 archivos con fallos=0`; orden remoto (`HARNESS_ORDEN=remoto HARNESS_REMOTO_ULTIMA=20260922180351 HARNESS_REMOTO_OMITIDAS= HARNESS_REMOTO_REPARADAS="20260914000200 20260914000301 20260914000400"`) idéntico, con 91 versiones aplicadas y las suyas al final. Perfiles 10, cargan 8, fallos 0. `lc_messages=C` es necesario porque su `61_neurocnt_consulta_operacion.sql` compara el texto inglés de `permission denied for function` y este PostgreSQL local responde en español.
 - pgTAP remoto con los 69 archivos: `REMOTO TOTAL ok=3240 not_ok=22 archivos con fallos=11`. Nuestras dos en verde en los dos entornos: `65` 117/0 y `64` 30/0. Ocho archivos son desfase por los lotes 82, 83 y 84 sin aplicar (`01`, `07`, `22`, `60`, `61` y, abortando al insertar la columna `simulada`, `19`, `21` y `62`) y tres son la deriva de datos ya conocida del área de IA generada (`12`, `45`, `57`). Ninguno es regresión de este árbol.
 - Pendiente del compañero: aplicar sus lotes 82, 83 y 84 a `qtpillo-development`, con lo que cuadran los ocho archivos de desfase; y lo ya anotado sobre `dataset_proveedores_aceptacion`.
+
+### Verificación del backoffice contra qtpillo-development — 2026-09-23
+
+Verificación de solo lectura del código de `apps/web` y del remoto, sin cambios de producto. Árbol `development` @ `43a7ad3`; el remoto tiene **96 migraciones, las mismas 96 del árbol** (última `20260926000100`, lote 88). JWT reales del validador y del administrador por *password grant* (una vez cada uno) y consultas PostgREST idénticas a las del código (mismo `select`, filtros, orden y esquema `antifraude`); cifras de control por la Management API en modo `read_only`.
+
+**Lecturas: 69 consultas por rol (138 en total), todas 200/206, ningún 400, 401 ni 42501.** Cifras que la web mostraría frente a SQL:
+
+| Pantalla / consulta | Objeto | Validador | Administrador | SQL | Coincide |
+|---|---|---|---|---|---|
+| Bandeja, conteo por estado (9 estados) | `reportes` | `recibido` 80, resto 0 | igual | 80 `recibido` | sí |
+| Bandeja, página 1 | `reportes` + `ciudades` + `evidencias`; `antifraude.scores` | 25 de 80 | 25 de 80 | 80; 0 scores | sí |
+| Expediente (`f9ff51dc…`) | `reportes`, `evidencias`, `vehiculos_reporte`, `clasificaciones`, `custodia_eventos`, `auditoria_log`, `decisiones`, `sellos_tiempo`, `clasificacion_soportes_normativos`, `consulta_resultados`, `antifraude.scores`, rpc `verificar_cadena` | 1 evidencia, 5 eventos, 2 auditoría, cadena íntegra (5 eventos) | igual | 1 / 5 / 2 | sí |
+| Decisión: catálogo | `infracciones` vigentes, `infraccion_literales` | 5 / 19 | 5 / 19 | 5 / 19 | sí |
+| Administración: catálogos | `infracciones`, `infraccion_literales`, `reglas_pico_placa` + `ciudades` | 5 / 19 / 10 | 5 / 19 / 10 | 5 / 19 / 10 | sí |
+| Administración: roles | `perfiles` | 83 | 83 | 83 (1 admin, 1 validador, 81 ciudadanos) | sí |
+| Administración: perfiles | `antifraude.perfiles_ejecucion` | 10 | 10 | 10, vigente `perfil-2026-09-v10` | sí |
+| Administración: configuraciones (9 claves de la web) | `configuraciones` | 1 vigente por clave; pipeline 10 versiones, pesos 2, umbrales_senales 4 | igual | igual | sí |
+| Administración: clientes | `clientes_integracion` | 0 (RLS) | 1 (`DEI`) | 1 | sí |
+| Administración: claves de firma | `claves_firma` | 2 | 2 | 2 | sí |
+| Administración: simulación | `analisis` pendientes del worker | 0 | 0 | 0 | sí |
+| Administración: auditoría (24 h) | `auditoria_log` | 1 (solo filas con `reporte_id`) | 16 | 16 | sí |
+| Métricas | rpc `evaluaciones_ultima` / `evaluaciones_serie` (real, test), 7 vistas `v_*`, `evaluaciones_corridas`, `metas_reto` | 3 / 18, vistas sin error, 6 corridas | igual | 6 corridas | sí |
+| Mapa | `ciudades` con límite, rpc `mapa_calor_reportes`, rpc `serie_reportes` (Medellín, 30 días) | 80 filtrados, 74 en celdas publicadas, 3 celdas suprimidas por k=5; serie 11+3+62+2+2 | igual | 80 por día de Bogotá 11/3/62/2/2 | sí |
+| Integración | `auditoria_log` de `integracion.%`/`mcp.%`, modo demo, `custodia_eventos`, API `/v1/salud`, MCP `/salud` | 0 (solo sus decisiones) | 2 en 7 días | 2 | sí |
+
+**Escrituras (JWT del administrador, mismo camino que la web):**
+
+| Acción | Camino | Reflejada en la base | Auditada |
+|---|---|---|---|
+| Crear cliente `qa-verificacion-2026-09-23-mueml88v` (`expedientes:leer`, `estadisticas:leer`) | rpc `crear_cliente_integracion` | sí, fila `df8aae5e…`, prefijo `qtp_f9a0`, `creado_por` presente | sí, `cliente_integracion.creado` |
+| El validador intenta crearlo | la misma rpc | no (403 `42501 crear_cliente_integracion_no_autorizado`) | no aplica |
+| REST `GET /v1/integracion/estadisticas` y `/expedientes/QTP-2026-999999` con la api key | API local | 200 y 404 `expediente_inexistente`; `ultimo_uso_en` actualizado | sí, `integracion.estadisticas_consultadas` ok e `integracion.expediente_consultado` error, con `cliente_integracion_id` |
+| MCP `tools/call estadisticas` y `consultar_expediente` | MCP local | 200 y `isError` `expediente_inexistente` | sí, `mcp.estadisticas` ok y `mcp.consultar_expediente` error |
+| Desactivar el cliente | rpc `cambiar_activo_cliente_integracion` | sí, `activo = false`; la misma key recibe 401 `api_key_invalida` en REST y MCP | sí, `cliente_integracion.activo_cambiado` y dos `denegado` |
+| Modo demo: publicar el mismo valor y la misma descripción | rpc `publicar_configuracion` | sí, v2 `5edfd656…` vigente con `{"activo":false,"ocultar":[],"version":1}`, v1 cerrada | sí, `configuracion.publicada` |
+| El validador intenta publicar | la misma rpc | no (403 `42501`) | no aplica |
+| Verificación pública de `QTP-2026-999999` | rpc `verificar_expediente` con anon y `GET /v1/verificar/…` | 200 `null` y 404 `expediente_no_encontrado` | sí, dos `verify.publico` `denegado` |
+
+La web vuelve a leer todo lo escrito: la lista de clientes muestra el de prueba inactivo, la auditoría de integración muestra las 6 filas de la última hora y el modo demo lee la v2.
+
+**Por qué no hay decisiones.** Hay 0 reportes en `en_revision` (los 80 están en `recibido`, 0 decisiones, 0 scores, 0 clasificaciones). Las 80 corridas de `analisis` están en `cancelado`, con `intento = 0`, sin `worker_id` y con el `origen_dato` por defecto (`simulado`), así que ningún worker llegó a tomarlas. `pg_stat_statements` registra una llamada del rol `qtpillo_worker`: `select count(public.cancelar_analisis(id)) from public.analisis where estado = $1`. Fue una cancelación masiva hecha después de las 14:26:56 UTC del 23, porque también canceló la última corrida creada a esa hora. Ningún código del árbol la ejecuta. `cancelado` es terminal, así que esos 80 reportes no avanzan. La reserva para simulación (G.4) tampoco puede hacerse ahora, porque no queda ninguna corrida `pendiente`. Para decidir hace falta una captura nueva procesada por un worker contra el remoto hasta `en_revision`, o reencolar con un mecanismo que hay que confirmar en la documentación.
+
+**Tiempo real.** `public.reportes` está en la publicación `supabase_realtime`. El backoffice no usa Realtime: la bandeja se refresca por sondeo cada `PUBLIC_POLLING_MS` (30 s en este entorno) y con «Actualizar», y la salud de integración usa el mismo sondeo. Realtime solo lo usa el portal ciudadano (`RealtimeService.observarMisReportes`).
+
+**Fallo abierto de `admin.spec.ts:277`.** Reproducido con una corrida (`--project=escritorio --workers=1 -g "el corpus se edita en borrador"`, escrituras simuladas por `vigilarEscrituras`). La tabla del corpus carga del remoto y la edición funciona; el test se agota en `admin.spec.ts:289`, en el primer `click()` sobre `btn-publicar-corpus`, un `<button disabled>` porque `puedePublicar` exige una revisión sin errores y con cambios. Es un **defecto de la prueba**, no de la web ni de los datos: el componente y el test entraron juntos en `8ea71fd` y la prueba espera un clic inerte que Playwright no puede ejecutar sobre un botón deshabilitado. Corrección propuesta: sustituir ese clic por `await expect(page.getByTestId('btn-publicar-corpus')).toBeDisabled()` y mantener `expect(registro.rpc).toEqual([])`.
+
+**Efectos secundarios que quedan en el remoto.** El cliente de prueba queda inactivo; las filas no se borran porque `auditoria_log` es append-only y la base no borra clientes. La configuración `integracion_demo` conserva el mismo valor y la misma descripción, pero ahora está en la v2: una publicación no se puede deshacer. Por eso el pgTAP **remoto** pasa a rojo en `12_seeds_normativos` (espera 23 filas y ahora hay 24) y en `64_integracion_demo` (espera una sola versión y la v1 vigente). Son aserciones sobre el estado sembrado de una tabla que la administración escribe por diseño; en el arnés siguen verdes.
+
+**No verificado.** URL firmada del original (`GET /v1/evidencias/{id}/url`): habría escrito custodia en un expediente real; como indicio, `auditoria_log` ya tiene `evidencia.url_firmada` y `api.url_evidencia_firmada` del 23. Decisión real por la API y por el MCP: no hay expedientes en revisión. Publicar perfiles, configuraciones del motor o corpus, `registrar_clave_firma`, `rotar_cliente_integracion` y `registrar_evaluacion_corrida`/`retirar_evaluacion_corrida`: están fuera del alcance autorizado; solo se verificó su lectura. `verificar_expediente` sobre un número existente: ningún reporte tiene `numero_expediente`, porque se asigna al entrar en `en_revision`.
+
+**Observaciones menores.** La décima clave de `configuraciones`, `dataset_limites`, no está en `CLAVES_CONFIGURACION` de la web: la administración no puede verla ni publicarla desde el backoffice. Si no es intencional, la corrige el dueño de web. `estadisticas` (REST y MCP) informa `corridas_simuladas: 80, pct_real: 0` porque cuenta como simuladas las corridas canceladas antes de que un worker fijara su `origen_dato`. Las 80 son capturas `live`.
+
+Inicios de sesión usados: 3, dos por *password grant* y uno de la corrida de Playwright.
