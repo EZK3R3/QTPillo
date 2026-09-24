@@ -509,6 +509,25 @@ class PostgresRepositorio:
         _validar_confirmacion_contexto(confirmacion)
         return "contexto"
 
+    def _contexto_reporte_existe(self, reporte_id: str) -> bool:
+        """True si el contexto geotemporal del reporte ya está persistido.
+
+        La precondición de corrida persiste el contexto con frescura garantizada
+        antes del pipeline (`orquestacion/analisis.py`). Re-invocar el RPC con el
+        payload de la corrida al cerrar viola el presupuesto de frescura del RPC
+        —su chequeo de idempotencia corre después del de frescura— y convierte un
+        no-op esperado en un fallo `postgres_io`. El re-persist tardío solo actúa
+        como red de seguridad cuando la fila todavía no existe.
+        """
+        with self._fase("contexto_existente") as cur:
+            self._ejecutar(
+                cur,
+                "select 1 from public.contexto_reporte where reporte_id = %s limit 1",
+                (reporte_id,),
+            )
+            fila = cur.fetchone()
+        return fila is not None
+
     def escribir_derivadas(self, analisis_id: str, artefactos: list[dict[str, Any]]) -> str:
         with self._fase("derivadas") as cur:
             for arte in artefactos:
@@ -649,7 +668,10 @@ class PostgresRepositorio:
         self.escribir_etapas(aid, resultado.get("etapas", []) or [])
         if contexto is None:
             self.escribir_contexto(aid, resultado.get("origen_dato", "simulado"))
-        else:
+        elif not self._contexto_reporte_existe(trabajo["reporte_id"]):
+            # Solo la ausencia de la fila justifica re-persistir; con la
+            # precondición ya confirmada el re-persist tardío violaría el
+            # presupuesto de frescura del RPC.
             self.escribir_contexto(aid, contexto.get("origen_dato", resultado.get("origen_dato", "simulado")), contexto)
         self.escribir_derivadas(aid, resultado.get("artefactos", []) or [])
         self.escribir_embeddings(aid, resultado.get("embeddings", []) or [],

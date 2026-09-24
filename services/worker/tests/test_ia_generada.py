@@ -94,11 +94,11 @@ class _Gobierno:
         return self.cache[sha]
 
 
-def _adaptador(handler, gobierno: _Gobierno, **kwargs):
+def _adaptador(handler, gobierno: _Gobierno, *, version_dataset: str | None = "ds-2026-09-v1", **kwargs):
     transporte = httpx.MockTransport(handler)
     return IAGeneradaRemota(
         api_key="clave-secreta", transporte=transporte,
-        gobierno=gobierno.gobierno(), version_dataset="ds-2026-09-v1",
+        gobierno=gobierno.gobierno(), version_dataset=version_dataset,
         timeout_ms_por_evidencia=1000, timeout_ms_corrida=3000, **kwargs,
     )
 
@@ -291,6 +291,33 @@ def test_corrida_exige_aceptacion_previa():
     resultado = adaptador.evaluar(PNG, contexto="corrida", evidencia_id=EVID)
     assert resultado["detalle"]["causa"] == "aceptacion_pendiente"
     assert gobierno.reservas == 0
+
+
+def test_sin_version_dataset_no_reserva_y_queda_no_evaluable():
+    """Fail-closed del wiring: sin versión de dataset el adapter no reserva.
+
+    La reserva se rechazaría por `version_inexistente` y el resultado observable
+    sería el mismo `no_evaluable`; el guard evita el RPC inútil y su warning por
+    corrida (intención documentada en `__main__.py`).
+    """
+    gobierno = _Gobierno()
+    adaptador = _adaptador(_handler(_respuesta()), gobierno, version_dataset=None)
+    _handler.llamadas = []
+    resultado = adaptador.evaluar(PNG, evidencia_id=EVID)
+    assert resultado["detalle"]["causa"] == "proveedor_no_autorizado"
+    assert resultado["indicador"] is None
+    assert gobierno.reservas == 0
+    assert _handler.llamadas == []
+
+
+def test_con_version_dataset_reserva_antes_del_request():
+    gobierno = _Gobierno()
+    adaptador = _adaptador(_handler(_respuesta()), gobierno)
+    _handler.llamadas = []
+    resultado = adaptador.evaluar(PNG, evidencia_id=EVID)
+    assert resultado["detalle"]["estado_detector"] == "evaluada"
+    assert gobierno.reservas == 1
+    assert len(_handler.llamadas) == 1
 
 
 def test_limite_segundos_autorizado_acota_el_request():

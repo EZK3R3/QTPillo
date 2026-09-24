@@ -257,5 +257,92 @@ class TestRepositorioSQL(unittest.TestCase):
         self.assertIsNone(params[-1])
 
 
+class CursorContexto(CursorFalso):
+    """Cursor que responde la sonda de existencia del contexto del reporte."""
+
+    def __init__(self, *, contexto_persistido: bool):
+        super().__init__()
+        self.contexto_persistido = contexto_persistido
+
+    def fetchone(self):
+        # En `persistir_resultado` la única lectura con `fetchone` es la sonda
+        # de existencia; las demás fases solo escriben.
+        return (1,) if self.contexto_persistido else None
+
+
+class RpcContextoEspia:
+    """RPC de contexto que rechaza por frescura y registra su invocación."""
+
+    def __init__(self):
+        self.llamadas = []
+
+    def __call__(self, analisis_id, payload):
+        self.llamadas.append((analisis_id, payload))
+        raise RuntimeError("contexto_calculado_fuera_de_presupuesto")
+
+
+def _repo_contexto(contexto_persistido, rpc):
+    conexiones = []
+
+    def connect(_url):
+        conexion = ConexionFalsa()
+        conexion.cursor_falso = CursorContexto(contexto_persistido=contexto_persistido)
+        conexiones.append(conexion)
+        return conexion
+
+    return PostgresRepositorio(
+        "postgres://test", connect=connect,
+        persistir_contexto_geotemporal_reporte=rpc,
+    ), conexiones
+
+
+class TestRePersistenciaContexto(unittest.TestCase):
+    def _contexto(self):
+        from qtpillo_worker.contexto import construir_contexto_geotemporal_reporte
+
+        return construir_contexto_geotemporal_reporte({})
+
+    def _resultado_perfil_trabajo(self):
+        from test_frontera_pixelguard import perfil, resultado_valido, trabajo_base
+
+        p = perfil()
+        return resultado_valido(p), p, trabajo_base()
+
+    def test_contexto_ya_persistido_no_invoca_rpc_ni_falla(self):
+        """Reproduce el fallo live: la precondición ya persistió el contexto.
+
+        El RPC rechaza por frescura (`contexto_calculado_fuera_de_presupuesto`);
+        con la fila ya presente el re-persist tardío no debe invocarlo.
+        """
+        resultado, p, trabajo = self._resultado_perfil_trabajo()
+        rpc = RpcContextoEspia()
+        repo, conexiones = _repo_contexto(True, rpc)
+
+        fila = repo.persistir_resultado(resultado, trabajo, p, self._contexto())
+
+        self.assertEqual(fila["estado"], "completado")
+        self.assertEqual(rpc.llamadas, [])
+        sql = [s.lower() for c in conexiones for s, _ in c.cursor_falso.sentencias]
+        self.assertTrue(any("from public.contexto_reporte" in s for s in sql))
+        self.assertFalse(any("persistir_contexto_geotemporal_reporte" in s for s in sql))
+
+    def test_contexto_ausente_invoca_rpc_y_persiste(self):
+        """Sin fila previa el re-persist tardío sigue siendo la red de seguridad."""
+        resultado, p, trabajo = self._resultado_perfil_trabajo()
+        llamadas = []
+
+        def rpc(analisis_id, payload):
+            llamadas.append((analisis_id, payload))
+            return {"estado": "insertado", "reporte_id": trabajo["reporte_id"]}
+
+        repo, _ = _repo_contexto(False, rpc)
+
+        fila = repo.persistir_resultado(resultado, trabajo, p, self._contexto())
+
+        self.assertEqual(fila["estado"], "completado")
+        self.assertEqual(len(llamadas), 1)
+        self.assertEqual(llamadas[0][0], trabajo["analisis_id"])
+
+
 if __name__ == "__main__":
     unittest.main()

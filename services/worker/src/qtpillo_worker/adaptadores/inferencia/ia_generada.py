@@ -385,6 +385,11 @@ class IAGeneradaRemota:
                 return self._no_evaluable("aceptacion_pendiente", origen_dato, inicio)
 
         # 4. reservar ANTES de red
+        # Sin versión de dataset no hay reserva posible: el RPC la rechazaría
+        # (`version_inexistente`) y el resultado observable sería el mismo
+        # `no_evaluable`. El wiring documenta el fail-closed (`__main__.py`).
+        if self.version_dataset is None:
+            return self._no_evaluable("proveedor_no_autorizado", origen_dato, inicio)
         transferencia_id: Optional[str] = None
         if self._gobierno.reservar is not None:
             try:
