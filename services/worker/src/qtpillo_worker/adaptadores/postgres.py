@@ -7,7 +7,7 @@ import re
 from contextlib import contextmanager
 from typing import Any, Callable, Iterator
 
-from ..errores import traducir_error_sql
+from ..errores import sanear_log, traducir_error_sql
 
 log = logging.getLogger(__name__)
 
@@ -49,15 +49,17 @@ def _operacion(sql: str) -> str:
 
 
 def _mensaje_diag(exc: BaseException) -> str:
-    """Mensaje primario del diagnóstico colapsado y acotado; ``-`` si no hay.
+    """Mensaje primario del diagnóstico colapsado, acotado y saneado; ``-`` si no hay.
 
-    Solo lee ``diag.message_primary``: nunca incorpora valores de ``params``.
+    Solo lee ``diag.message_primary``: nunca incorpora valores de ``params``. Un
+    mensaje de PostgreSQL puede citar el literal rechazado; ``sanear_log`` retira
+    URLs, credenciales, correos, placas y números largos antes de registrarlo.
     """
     crudo = _diag(exc, "message_primary")
     if crudo is None:
         return "-"
-    texto = " ".join(str(crudo).split())
-    return texto[:_MENSAJE_MAX] if texto else "-"
+    texto = sanear_log(crudo, _MENSAJE_MAX)
+    return texto if texto else "-"
 
 
 def _codigo_error(codigo: str) -> str:

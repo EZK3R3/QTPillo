@@ -1,11 +1,11 @@
 -- =============================================================================
--- QTPillo · test 69 · RLS de candidatas NeuroCNT: el worker inserta fuente neurocnt
--- Cubre CA-neurocnt-e2e · valida lote 92
+-- QTPillo · test 71 · RLS de candidatas NeuroCNT: el worker inserta fuente neurocnt
+-- Cubre CA-neurocnt-e2e · valida lote 94
 -- Garantia: la politica clasificaciones_insert_worker admite las tres fuentes que
 -- el pipeline produce hoy (vlm, motor_reglas, neurocnt) y no humano; bajo el rol
 -- qtpillo_worker una candidata fuente='neurocnt' con posesion vigente persiste.
 -- El INSERT positivo falla contra la politica del lote 13 (42501) y pasa con el
--- lote 92: es la regresion de la politica. Todo revierte.
+-- lote 94: es la regresion de la politica. Todo revierte.
 -- =============================================================================
 begin;
 -- Preparacion exclusiva de pruebas: postgres alojado no es superusuario.
@@ -15,7 +15,7 @@ grant usage on schema extensions to qtpillo_worker;
 select * from no_plan();
 
 -- =============================================================================
--- 1. Contenido de la politica (lote 92)
+-- 1. Contenido de la politica (lote 94)
 -- =============================================================================
 select is(
   (select cmd from pg_policies

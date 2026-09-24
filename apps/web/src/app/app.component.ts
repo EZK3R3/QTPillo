@@ -1,9 +1,12 @@
+import { Location } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import {
   NavigationCancel,
+  NavigationCancellationCode,
   NavigationEnd,
   NavigationError,
+  NavigationStart,
   ResolveEnd,
   Router,
   RouterLink,
@@ -77,6 +80,38 @@ export function layoutDeHoja(raiz: ActivatedRouteSnapshot | null | undefined): s
   while (nodo?.firstChild) nodo = nodo.firstChild;
   const layout: unknown = nodo?.data['layout'];
   return typeof layout === 'string' ? layout : null;
+}
+
+/**
+ * URL con la que arranca la maquetación: la del router si ya navegó; si no, la del navegador (`Location.path()`,
+ * `''` en la raíz), porque `router.url` vale `/` hasta que termina la navegación inicial.
+ */
+export function urlDeArranque(navegado: boolean, urlRouter: string, rutaNavegador: string): string {
+  if (navegado) return urlRouter;
+  if (!rutaNavegador) return '/';
+  return rutaNavegador.startsWith('/') ? rutaNavegador : `/${rutaNavegador}`;
+}
+
+type EventoDeUrl = NavigationStart | NavigationEnd | NavigationCancel | NavigationError;
+
+const esEventoDeUrl = (e: EventoRouter): e is EventoDeUrl =>
+  e instanceof NavigationStart || e instanceof NavigationEnd || e instanceof NavigationCancel || e instanceof NavigationError;
+
+/**
+ * URL pedida al empezar, definitiva al terminar; al cancelar o fallar, la vigente del router. Una cancelación por
+ * redirección (un guard que devuelve otra ruta) o por una navegación nueva devuelve `null`: la URL no cambia hasta el
+ * `NavigationStart` siguiente, así la maquetación no pasa por `/` entre `/backoffice/**` y `/entrar`.
+ */
+export function urlDeEvento(e: EventoDeUrl, urlVigente: string): string | null {
+  if (e instanceof NavigationStart) return e.url;
+  if (e instanceof NavigationEnd) return e.urlAfterRedirects;
+  if (
+    e instanceof NavigationCancel &&
+    (e.code === NavigationCancellationCode.Redirect || e.code === NavigationCancellationCode.SupersededByNewNavigation)
+  ) {
+    return null;
+  }
+  return urlVigente;
 }
 
 type EventoConEstado = ResolveEnd | NavigationEnd | NavigationCancel | NavigationError;
@@ -292,12 +327,19 @@ export class AppComponent {
     { initialValue: false },
   );
 
+  /**
+   * URL que decide la maquetación. Arranca en la ruta del navegador (`Location.path()`, sin la base) y no en
+   * `router.url`, que vale `/` hasta que termina la navegación inicial: al recargar `/backoffice/**` en `todo` la
+   * cabecera del personal se pinta desde el primer render, mientras `rolGuard` espera la sesión. Sigue la URL pedida
+   * en `NavigationStart`, la definitiva en `NavigationEnd` y, si la navegación se cancela o falla, vuelve a la vigente.
+   */
   private readonly url = toSignal(
     this.router.events.pipe(
-      filter((e): e is NavigationEnd => e instanceof NavigationEnd),
-      map((e) => e.urlAfterRedirects),
+      filter(esEventoDeUrl),
+      map((e) => urlDeEvento(e, this.router.url)),
+      filter((url): url is string => url !== null),
     ),
-    { initialValue: this.router.url },
+    { initialValue: urlDeArranque(this.router.navigated, this.router.url, inject(Location).path()) },
   );
 
   /** Interfaz del backoffice: la superficie `backoffice` entera o, en `todo`, las rutas del backoffice (DA-54). */

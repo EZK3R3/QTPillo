@@ -6,6 +6,7 @@ import { expect as expectBase, test, type Page } from '@playwright/test';
 import sharp from 'sharp';
 
 import { scoreCardSintetica } from '../src/app/compartido/ui/score-card.fixtures';
+import { emularEsquema } from './fixtures/esquema';
 
 /**
  * E1 y E8 — expediente en revisión (`/backoffice/:id`) SIN datos reales y SIN iniciar sesión.
@@ -295,9 +296,9 @@ test.describe('expediente en revisión con datos interceptados (E1, E8)', () => 
     // estilo de terceros con fetch() y eso dispara, a propósito, la CSP (connect-src) de la app.
     expect(errores).toEqual([]);
 
-    await page.emulateMedia({ colorScheme: 'light' });
+    await emularEsquema(page, 'light');
     expect(await violacionesSerias(page)).toEqual([]);
-    await page.emulateMedia({ colorScheme: 'dark' });
+    await emularEsquema(page, 'dark');
     expect(await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(true);
     expect(await violacionesSerias(page)).toEqual([]);
 

@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { emularEsquema } from './fixtures/esquema';
 
 /**
  * Administración ampliada (`/backoffice/admin/**`, E4, E5, E6) contra qtpillo-development con la cuenta
@@ -185,7 +186,7 @@ test.describe('administración ampliada (E4, E5, E6)', () => {
     expect(registro.rpc).toEqual([]);
     expect(registro.directas).toEqual([]);
     for (const esquema of ['light', 'dark'] as const) {
-      await page.emulateMedia({ colorScheme: esquema });
+      await emularEsquema(page, esquema);
       await page.getByTestId('tab-clientes').click();
       await expect(page.getByTestId('seccion-admin-clientes')).toBeVisible();
       expect(await violacionesSerias(page), esquema).toEqual([]);
@@ -286,7 +287,7 @@ test.describe('administración ampliada (E4, E5, E6)', () => {
     await campo.fill(`${original} e2e`);
     expect(registro.rpc).toEqual([]);
 
-    await page.getByTestId('btn-publicar-corpus').click();
+    await expect(page.getByTestId('btn-publicar-corpus')).toBeDisabled();
     expect(registro.rpc).toEqual([]);
 
     await page.getByTestId('btn-revisar-corpus').click();

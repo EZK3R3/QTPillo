@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect as expectBase, test, type Page } from '@playwright/test';
+import { emularEsquema } from './fixtures/esquema';
 
 // Los catálogos llegan del proyecto remoto: con varias máquinas en paralelo la primera carga supera 5 s.
 const expect = expectBase.configure({ timeout: 15_000 });
@@ -219,10 +220,10 @@ test.describe('infracciones: recordatorio de pico y placa (S8, S9, S11, DA-41)',
     expect(page.url().toUpperCase()).not.toContain(PLACA_CARRO);
     expect(peticiones.filter((p) => p.toUpperCase().includes(PLACA_CARRO))).toEqual([]);
     for (const esquema of ['light', 'dark'] as const) {
-      await page.emulateMedia({ colorScheme: esquema });
+      await emularEsquema(page, esquema);
       expect(await violacionesSerias(page), `axe ${esquema} con recordatorio`).toEqual([]);
     }
-    await page.emulateMedia({ colorScheme: 'light' });
+    await emularEsquema(page, 'light');
 
     // La portada evalúa el dígito guardado (sin placa) y enlaza de vuelta a la consulta.
     await page.goto('/');

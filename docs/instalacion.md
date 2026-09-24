@@ -39,7 +39,7 @@ pnpm verify
 
 ```bash
 supabase start          # levanta Postgres 17, Auth, Storage, Realtime; imprime URL y claves locales
-pnpm db:reset           # aplica los 94 archivos de migración + seed.sql desde cero
+pnpm db:reset           # aplica los 101 archivos de migración + seed.sql desde cero
 pnpm db:test            # pruebas pgTAP de supabase/tests/
 pnpm db:types           # tipos TS de los esquemas public y antifraude -> packages/contracts/generated/database.types.ts
 ```
@@ -115,7 +115,13 @@ Las huellas se guardan fuera del repositorio. La misma consulta sirve contra el 
 
 ## 3. Flujo de un cambio de esquema
 
-1. `pnpm db:new <NN>_<tema>` crea `supabase/migrations/<ts>_<NN>_<tema>.sql`; cabecera de plantilla (lote, depende de, idempotente).
+1. `pnpm db:new <NN>_<tema>` crea `supabase/migrations/<ts>_<NN>_<tema>.sql`; cabecera de plantilla (lote, depende de, idempotente). El timestamp tiene que ser mayor que la última versión del directorio y `NN` el lote siguiente al mayor. Mientras el historial tenga versiones con fecha futura (hoy llega a `20260929000300`), el que genera el CLI con la hora actual quedaría ordenado antes que ellas y un `db reset` aplicaría el lote nuevo antes que los que redefine, divergiendo del remoto: en ese caso el archivo se crea a mano con la última versión más uno.
+
+   ```bash
+   ls supabase/migrations | tail -1            # 20260929000300_93_…
+   touch supabase/migrations/20260929000400_94_<tema>.sql
+   python scripts/verificar_base.py            # falla si un lote queda ordenado después de otro mayor
+   ```
 2. Escribir SQL idempotente. Una correctiva puede redefinir una función; su definición vigente es la última aplicada. No modificar la migración original.
 3. `pnpm db:reset` (o `db:harness`) hasta verde → test pgTAP del lote en `supabase/tests/` → `pnpm db:types`.
 4. Commit con migración, test y tipos juntos. Revisión de la otra persona.
@@ -125,7 +131,7 @@ Las huellas se guardan fuera del repositorio. La misma consulta sirve contra el 
 
 Solo la persona designada, una a la vez, y únicamente sobre el proyecto del reto.
 
-El proyecto `qtpillo-development` conserva el historial inicial de 51 migraciones y los lotes forward ya reconciliados. El árbol de este repositorio contiene 94 archivos de migración (93 numerados —lotes 01–87 sin huecos— y 1 legacy). El remoto tiene 91 versiones aplicadas: las 91 primeras de este árbol, hasta el lote 87. Los lotes 82, 83 y 84, del trabajo del compañero en `development`, son las tres únicas versiones solo locales y las aplica él; `supabase migration list --linked` las muestra con la columna remota vacía y ninguna versión remota sin archivo local. Sus timestamps son del 24 y los de los lotes 86 y 87 del 22, así que se aplicarán después de estos. Una versión solo remota no se repara ni se revierte: `migration repair --status reverted` borraría su registro. La instalación inicial está en [verificación del 2026-09-10](VERIFICACION-SUPABASE-2026-09-10.md) y la evidencia de los push posteriores, con sus comandos y resultados, en [verificacion-base.md](verificacion-base.md). No recrearlo ni volver a sembrarlo.
+El proyecto `qtpillo-development` conserva el historial inicial de 51 migraciones y los lotes forward ya reconciliados. El árbol de este repositorio contiene 101 archivos de migración (100 numerados, lotes 01–93, y 1 legacy); el número de lote 86 lo llevan dos archivos, `20260922132238_86_decisiones_mcp` y `20260925000100_86_retirar_deepseek_ia_generada`, así que se citan por versión completa. El remoto tiene 98 versiones aplicadas: todas las de este árbol hasta `20260928000100_90_grant_extensions_worker`. Quedan solo locales `20260929000100_91_neurocnt_corpus_contenido`, `20260929000200_92_neurocnt_toma_por_ejecucion` y `20260929000300_93_cobertura_sin_canceladas`; `supabase migration list --linked` las muestra con la columna remota vacía y ninguna versión remota sin archivo local. Una versión solo remota no se repara ni se revierte: `migration repair --status reverted` borraría su registro. La instalación inicial está en [verificación del 2026-09-10](VERIFICACION-SUPABASE-2026-09-10.md) y la evidencia de los push posteriores, con sus comandos y resultados, en [verificacion-base.md](verificacion-base.md). No recrearlo ni volver a sembrarlo.
 
 ```bash
 supabase login

@@ -1,4 +1,5 @@
 import {
+  Injector,
   inject,
   provideAppInitializer,
   provideBrowserGlobalErrorListeners,
@@ -14,7 +15,7 @@ import { TRASPASO_SESION } from './compartido/clientes/traspaso-sesion';
 import { TraspasoSesionService } from './compartido/clientes/traspaso-sesion.service';
 import { ActualizacionPwaService } from './compartido/pwa/actualizacion-pwa.service';
 import { InstalacionPwaService } from './compartido/pwa/instalacion-pwa.service';
-import { PurgaColaArranqueService } from './funcionalidades/captura/servicios/purga-arranque.service';
+import { purgarColaDiferida } from './funcionalidades/captura/servicios/purga-diferida';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -37,9 +38,10 @@ export const appConfig: ApplicationConfig = {
       enabled: !isDevMode(),
       registrationStrategy: 'registerWhenStable:30000',
     }),
-    // N-05 / DA-32: purga de la cola al arrancar, sin crear sesión y sin bloquear el arranque.
+    // N-05 / DA-32: purga de la cola al arrancar, sin crear sesión y sin bloquear el arranque; el servicio y
+    // IndexedDB llegan con import() y no pesan en el bundle inicial.
     provideAppInitializer(() => {
-      void inject(PurgaColaArranqueService).ejecutar();
+      void purgarColaDiferida(inject(Injector));
     }),
     // DA-45 / DA-46: el evento de instalación se guarda desde el arranque (antes de que el navegador
     // muestre su mini-infobar) y las versiones nuevas del service worker se ofrecen con confirmación.

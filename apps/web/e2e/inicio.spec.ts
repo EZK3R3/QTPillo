@@ -18,6 +18,7 @@ import {
   volcarAlmacenamiento,
   volcarDom,
 } from './fixtures/portal-ciudadano';
+import { emularEsquema } from './fixtures/esquema';
 
 const IMPACTOS_SERIOS = new Set(['serious', 'critical']);
 
@@ -47,7 +48,7 @@ test.describe('humo: la app arranca y es accesible', () => {
   });
 
   test('el conmutador de tema invierte lo que se ve en cada clic y persiste (sistema en claro)', async ({ page }) => {
-    await page.emulateMedia({ colorScheme: 'light' });
+    await emularEsquema(page, 'light');
     await page.goto('/');
     const conmutador = page.getByTestId('tema-toggle');
     await expect(conmutador).toHaveAttribute('data-tema', 'claro');

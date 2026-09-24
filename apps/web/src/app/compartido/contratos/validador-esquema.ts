@@ -20,6 +20,7 @@ export type NombreEsquema =
   | 'limites_ingesta.v1'
   | 'mapa_calor.v1'
   | 'metas_reto.v1'
+  | 'dataset_limites.v1'
   | 'url_evidencia.v1'
   | 'decision_registrada.v1'
   | 'integracion_demo.v1'
@@ -59,6 +60,7 @@ const CARGADORES: Readonly<Record<NombreEsquema, Cargador>> = {
   'limites_ingesta.v1': () => import('@contratos/schemas/limites_ingesta.v1.json').then(esquemaDe),
   'mapa_calor.v1': () => import('@contratos/schemas/mapa_calor.v1.json').then(esquemaDe),
   'metas_reto.v1': () => import('@contratos/schemas/metas_reto.v1.json').then(esquemaDe),
+  'dataset_limites.v1': () => import('@contratos/schemas/dataset_limites.v1.json').then(esquemaDe),
   'url_evidencia.v1': () => import('@contratos/schemas/url_evidencia.v1.json').then(esquemaDe),
   'decision_registrada.v1': () => import('@contratos/schemas/decision_registrada.v1.json').then(esquemaDe),
   'integracion_demo.v1': () => import('@contratos/schemas/integracion_demo.v1.json').then(esquemaDe),

@@ -35,7 +35,13 @@ from qtpillo_pixelguard.embeddings import (
 )
 
 from qtpillo_pixelguard.contratos import SENALES_BLOQUEO_FIJO
-from ..errores import EmbeddingStageError, clasificar_error, decidir_accion
+from ..errores import (
+    EmbeddingStageError,
+    clasificar_error,
+    decidir_accion,
+    describir_error,
+    sanear_log,
+)
 from ..contexto import perfil_requiere_contexto_geotemporal_reporte
 
 log = logging.getLogger(__name__)
@@ -246,7 +252,11 @@ def _preparar_embeddings_ca5(
 
 
 def backoff_para_intento(intento: int) -> int:
-    """Backoff de base: 60·2^intento s (120 tras el 1º, 240 tras el 2º)."""
+    """Backoff de base: 60·2^intento s (120 tras el 1º, 240 tras el 2º).
+
+    `intento` es el que devuelve `tomar_analisis`, que ya cuenta el intento en
+    curso desde 1; es el mismo cálculo que hace `reintentar_analisis` en la base.
+    """
     if intento < 0:
         raise ValueError("intento >= 0")
     return BACKOFF_BASE_S * (2 ** intento)
@@ -854,7 +864,7 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
                 deps["marcar_incompleto"](analisis_id, codigo, mensaje)
             else:
                 deps["reintentar"](analisis_id, codigo, mensaje)
-            return DecisionCierre(accion, codigo, mensaje, backoff_para_intento(min(intento + 1, 2)))
+            return DecisionCierre(accion, codigo, mensaje, backoff_para_intento(max(intento, 0)))
 
         # CA5: el checkpoint de embeddings se confirma antes de cualquier
         # búsqueda. Las huellas presentes se reutilizan sin inferencia.
@@ -1050,7 +1060,7 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
                 "marcar_analisis_incompleto",
                 error.get("codigo", "corrida_incompleta"),
                 mensaje_incompleto,
-                backoff_para_intento(min(intento + 1, 2)),
+                backoff_para_intento(max(intento, 0)),
             )
         # Fusión de artefactos por ruta: se conservan los derivados de PixelGuard
         # (p. ej. el mapa forense de splicing) y los de redacción. Una colisión
@@ -1104,16 +1114,15 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
         return DecisionCierre("completar", "ok", "corrida completada")
     except Exception as exc:  # noqa: BLE001 — el tratamiento operativo decide
         log.warning(
-            "corrida_fallida analisis=%s fase=%s clase=%s codigo=%s mensaje=%s",
-            analisis_id, getattr(exc, "fase", "-"), type(exc).__name__,
-            getattr(exc, "codigo", "-"), _sanear(str(exc)),
+            "corrida_fallida analisis=%s fase=%s %s",
+            analisis_id, sanear_log(getattr(exc, "fase", "-"), 40), describir_error(exc),
         )
         accion = decidir_tratamiento(exc)
         if getattr(exc, "fase", None) in {"generacion", "persistencia", "busqueda", "evaluacion"}:
             _registrar_fallo_embedding(deps, trabajo, exc, accion)
         codigo = getattr(exc, "codigo", CODIGO_REINTENTABLE)
         mensaje = _sanear(getattr(exc, "mensaje", str(exc)))
-        backoff = backoff_para_intento(min(intento + 1, 2))
+        backoff = backoff_para_intento(max(intento, 0))
         if accion == "marcar_analisis_incompleto":
             deps["marcar_incompleto"](analisis_id, codigo, mensaje)
         else:
@@ -1131,27 +1140,37 @@ def _cierre_neurocnt(
 ) -> DecisionCierre | None:
     """Ejecuta el subtrabajo NeuroCNT y mapea su desenlace al cierre de la corrida.
 
-    Sin hook el comportamiento es idéntico al histórico. Un desenlace completado
-    (o una cola vacía) continúa hacia `completar`; un fallo transitorio o la
-    pérdida de posesión reintentan el análisis; cualquier otro desenlace lo marca
-    incompleto. El subtrabajo nunca escribe estados administrativos.
+    NeuroCNT es una frontera opcional con estado y custodia propios. Un subtrabajo
+    terminal —completado, o `fallida_definitiva` (p. ej. candidatas rechazadas)—
+    deja el análisis antifraude seguir hacia `completar`: el fallo queda registrado
+    en `neurocnt_ejecuciones` y no marca incompleto el antifraude. Un subtrabajo
+    vivo (fallo transitorio, posesión perdida, no tomado u otro desenlace) reintenta
+    el análisis, porque la base no deja completarlo con un subtrabajo pendiente.
+    Solo un registro fallido de forma definitiva, que no deja estado propio donde
+    conservar el fallo, marca el análisis incompleto. El subtrabajo nunca escribe
+    estados administrativos. Sin hook el comportamiento no cambia.
     """
     resultado = ejecutar_neurocnt(trabajo, perfil)
     if resultado is None:
         return None
     accion = getattr(resultado, "accion", None)
-    if accion in {"completada", "completada_con_omisiones", "cola_vacia"}:
-        return None
     codigo = getattr(resultado, "codigo", None)
     if not isinstance(codigo, str) or not codigo:
         codigo = "neurocnt_worker_fase_fallida"
+    if accion in {"completada", "completada_con_omisiones"}:
+        return None
+    registrada = getattr(resultado, "ejecucion_id", None) is not None
+    if accion == "fallida_definitiva" and registrada:
+        log.info("neurocnt_fallo_definitivo_registrado analisis=%s codigo=%s",
+                 analisis_id, codigo)
+        return None
     mensaje = _sanear(str(getattr(resultado, "mensaje", "") or "subtrabajo NeuroCNT no completado"))
-    backoff = backoff_para_intento(min(intento + 1, 2))
-    if accion in {"fallida_reintentable", "posesion_perdida"}:
-        deps["reintentar"](analisis_id, codigo, mensaje)
-        return DecisionCierre("reintentar_analisis", codigo, mensaje, backoff)
-    deps["marcar_incompleto"](analisis_id, codigo, mensaje)
-    return DecisionCierre("marcar_analisis_incompleto", codigo, mensaje, backoff)
+    backoff = backoff_para_intento(max(intento, 0))
+    if accion == "fallida_definitiva":
+        deps["marcar_incompleto"](analisis_id, codigo, mensaje)
+        return DecisionCierre("marcar_analisis_incompleto", codigo, mensaje, backoff)
+    deps["reintentar"](analisis_id, codigo, mensaje)
+    return DecisionCierre("reintentar_analisis", codigo, mensaje, backoff)
 
 
 def _sanear(texto: str, max_chars: int = 2000) -> str:
@@ -1166,7 +1185,8 @@ def _sanear(texto: str, max_chars: int = 2000) -> str:
         _re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+"),
     ):
         limpio = patron.sub("[redactado]", limpio)
-    return limpio[:max_chars]
+    # Mismas reglas que los logs: URLs firmadas, tokens, correos y placas fuera.
+    return sanear_log(limpio, max_chars)
 
 
 def _combinar_legacy(

@@ -387,7 +387,14 @@ describe('vistas en vivo', () => {
       'v_integridad_cadena',
       'v_cobertura_metricas',
     ]);
-    for (const v of VISTAS_EN_VIVO) expect(v.columnas.length).toBeGreaterThan(0);
+    for (const v of VISTAS_EN_VIVO) {
+      expect(v.columnas.length, v.vista).toBeGreaterThan(0);
+      // Cabeceras únicas por tabla: dos columnas con el mismo nombre no se distinguen al leerlas.
+      expect(new Set(v.columnas.map((c) => c.etiqueta)).size, v.vista).toBe(v.columnas.length);
+    }
+    const cobertura = VISTAS_EN_VIVO.find((v) => v.vista === 'v_cobertura_metricas');
+    expect(cobertura?.columnas.find((c) => c.clave === 'corridas_reales')?.etiqueta).toBe('Reales');
+    expect(cobertura?.columnas.find((c) => c.clave === 'pct_real')?.etiqueta).toBe('% reales');
     expect(aFilaTabla({ integra: true, eventos: 4, reporte_id: 'x', primera_ruptura: null, extra: { a: 1 }, nada: undefined })).toEqual({
       integra: 'Sí',
       eventos: 4,

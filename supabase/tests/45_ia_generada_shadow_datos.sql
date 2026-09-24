@@ -1,11 +1,14 @@
 -- =============================================================================
 -- QTPillo · test 45 · datos y gobierno del productor remoto de IA generada
 -- Cubre CA8 (CA-pixelguard-ia-generada) · valida lotes 66 y 69
--- La versión de dataset ds-2099-01-v45 es propia del test: no toca ds-2026-09-v1 ni
--- ninguna versión real del proyecto.
+-- La prueba es autocontenida: la versión de dataset ds-2099-01-v45, el proveedor
+-- proveedor-t45 y la combinación servicio/modelo/revisión/prompt *-t45 son suyos, de modo
+-- que ninguna autorización, aceptación ni transferencia del proyecto (por ejemplo las de
+-- innti-dev) cambia su precondición; la fija y la comprueba dentro de su transacción, y
+-- la aceptación se vincula a la transferencia que la propia prueba reservó.
 -- =============================================================================
 begin;
-select plan(28);
+select plan(31);
 select ok(exists (select 1 from information_schema.columns where table_name = 'dataset_proveedores_remotos' and column_name = 'destino_base_url'), 'destino HTTPS persiste en la autorización');
 select ok(exists (select 1 from information_schema.columns where table_name = 'dataset_proveedores_remotos' and column_name = 'retencion_modo'), 'modo de retención persiste');
 select ok(exists (select 1 from information_schema.columns where table_name = 'dataset_muestras' and column_name = 'etiquetas_ia_generada'), 'etiquetas IA generada en dataset_muestras');
@@ -30,38 +33,51 @@ select ok(not has_function_privilege('anon', 'public.transferencias_ia_generadas
 insert into public.dataset_versiones (clave, estado, cantidad_objetivo)
 values ('ds-2099-01-v45', 'borrador', 45);
 
+-- Precondición propia: el proveedor y la combinación de la prueba no existen todavía.
+select is((select count(*)::int from public.dataset_proveedores_remotos where nombre = 'proveedor-t45'), 0,
+  'precondición: proveedor-t45 no existe antes de la prueba');
+select is((select count(*)::int from public.dataset_proveedores_aceptacion
+            where servicio = 'servicio-t45' and modelo = 'modelo-t45'), 0,
+  'precondición: ninguna aceptación de la combinación de la prueba');
+
 select throws_ok(
-  $$select public.reservar_transferencia_ia_generada('ds-2099-01-v45','innti-dev','benchmark',null,'innti-dev','innti-dev','innti-dev+prompt:ia-generada.v1','ia-generada.v1',0,array['imagen_original'])$$,
+  $$select public.reservar_transferencia_ia_generada('ds-2099-01-v45','proveedor-t45','benchmark',null,'servicio-t45','modelo-t45','modelo-t45+prompt:t45.v1','t45.v1',0,array['imagen_original'])$$,
   '22023', 'transferencia_ia_invalida: proveedor_no_autorizado',
   'sin autorización no se reserva ni un byte');
 
 select public.autorizar_proveedor_ia_generada(
-  'innti-dev', 'Indicios IA generada', 'https://api.innti.dev', array['imagen_original'],
-  'zdr_contrato', 0, '2026-12-31', 0, 30, null);
+  'proveedor-t45', 'Indicios IA generada (prueba 45)', 'https://proveedor-t45.test', array['imagen_original'],
+  'zdr_contrato', 0, (current_date + 30), 0, 30, null);
 
 select throws_ok(
-  $$select public.reservar_transferencia_ia_generada('ds-2099-01-v45','innti-dev','benchmark',null,'innti-dev','innti-dev','innti-dev+prompt:ia-generada.v1','ia-generada.v1',0,array['imagen_original'])$$,
+  $$select public.reservar_transferencia_ia_generada('ds-2099-01-v45','proveedor-t45','benchmark',null,'servicio-t45','modelo-t45','modelo-t45+prompt:t45.v1','t45.v1',0,array['imagen_original'])$$,
   '22023', 'transferencia_ia_invalida: aceptacion_pendiente',
   'sin smoke no hay transferencia de imagen original');
 
 -- El smoke es el bootstrap: reserva sin aceptación previa (exención de contexto).
-select ok(not public.consultar_aceptacion_proveedor_ia_generada('innti-dev','innti-dev','innti-dev+prompt:ia-generada.v1','ia-generada.v1'), 'sin aceptación vigente antes del smoke');
+select ok(not public.consultar_aceptacion_proveedor_ia_generada('servicio-t45','modelo-t45','modelo-t45+prompt:t45.v1','t45.v1'), 'sin aceptación vigente antes del smoke');
 select ok(not public.transferencias_ia_generadas_abiertas('ds-2099-01-v45'), 'sin transferencias abiertas al inicio');
-select lives_ok(
-  $$select public.reservar_transferencia_ia_generada('ds-2099-01-v45','innti-dev','smoke',null,'innti-dev','innti-dev','innti-dev+prompt:ia-generada.v1','ia-generada.v1',0,array['imagen_original'])$$,
-  'el smoke reserva sin aceptación previa');
+do $$ begin
+  perform set_config('qtpillo.t45_smoke',
+    public.reservar_transferencia_ia_generada('ds-2099-01-v45','proveedor-t45','smoke',null,'servicio-t45','modelo-t45','modelo-t45+prompt:t45.v1','t45.v1',0,array['imagen_original'])::text,
+    true);
+end $$;
+select is((select contexto || '|' || resultado from public.dataset_transferencias
+            where id::text = current_setting('qtpillo.t45_smoke')),
+  'smoke|iniciada', 'el smoke reserva sin aceptación previa');
 select ok(public.transferencias_ia_generadas_abiertas('ds-2099-01-v45'), 'la transferencia del smoke queda abierta hasta cerrarse');
 
 select public.registrar_aceptacion_proveedor(
-  (select id from public.dataset_proveedores_remotos where nombre = 'innti-dev'),
-  'innti-dev', 'innti-dev', 'innti-dev+prompt:ia-generada.v1', 'ia-generada.v1',
-  repeat('a', 64),
-  (select id from public.dataset_transferencias
-    where contexto = 'smoke' and resultado = 'iniciada' limit 1));
-select ok(public.consultar_aceptacion_proveedor_ia_generada('innti-dev','innti-dev','innti-dev+prompt:ia-generada.v1','ia-generada.v1'), 'la aceptación queda vigente y vinculada a la transferencia del smoke');
+  (select id from public.dataset_proveedores_remotos where nombre = 'proveedor-t45'),
+  'servicio-t45', 'modelo-t45', 'modelo-t45+prompt:t45.v1', 't45.v1',
+  repeat('a', 64), current_setting('qtpillo.t45_smoke')::uuid);
+select ok(public.consultar_aceptacion_proveedor_ia_generada('servicio-t45','modelo-t45','modelo-t45+prompt:t45.v1','t45.v1'), 'la aceptación queda vigente');
+select is((select transferencia_id::text from public.dataset_proveedores_aceptacion
+            where servicio = 'servicio-t45' and modelo = 'modelo-t45'),
+  current_setting('qtpillo.t45_smoke'), 'y vinculada a la transferencia del smoke de esta prueba');
 
 select lives_ok(
-  $$select public.reservar_transferencia_ia_generada('ds-2099-01-v45','innti-dev','benchmark',null,'innti-dev','innti-dev','innti-dev+prompt:ia-generada.v1','ia-generada.v1',0,array['imagen_original'])$$,
+  $$select public.reservar_transferencia_ia_generada('ds-2099-01-v45','proveedor-t45','benchmark',null,'servicio-t45','modelo-t45','modelo-t45+prompt:t45.v1','t45.v1',0,array['imagen_original'])$$,
   'con autorización y smoke la reserva procede');
 
 select * from finish();

@@ -8,6 +8,7 @@ import { VERIFICACION_INTEGRA } from '../src/app/funcionalidades/verificacion/ve
 import { CIUDAD_SINTETICA, MAPA_CALOR_SINTETICO, claveSesion, interceptarMapa, sesionSintetica as sesionMapa } from './fixtures/mapa-calor';
 import { interceptarMetricas, sesionSintetica as sesionMetricas } from './fixtures/metricas';
 import { BACKOFFICE_URL, PORTAL_URL, SUPERFICIE } from './fixtures/superficie';
+import { emularEsquema } from './fixtures/esquema';
 
 /**
  * Gate de producción (`pnpm --filter web e2e:produccion`, tras `build`): sirve `dist/web/browser` con
@@ -115,9 +116,9 @@ async function violacionesSerias(page: Page) {
 
 /** axe en claro y en oscuro; la consola se evalúa antes porque axe-core dispara a propósito la CSP (connect-src). */
 async function axeClaroYOscuro(page: Page) {
-  await page.emulateMedia({ colorScheme: 'light' });
+  await emularEsquema(page, 'light');
   expect(await violacionesSerias(page)).toEqual([]);
-  await page.emulateMedia({ colorScheme: 'dark' });
+  await emularEsquema(page, 'dark');
   expect(await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(true);
   expect(await violacionesSerias(page)).toEqual([]);
 }
@@ -300,7 +301,7 @@ test.describe('backoffice con sesión inyectada y PostgREST interceptado (sin in
     expect(registro.escriturasNoPermitidas).toEqual([]);
     expect(errores.filter((t) => CSP.test(t)), 'violaciones CSP en consola').toEqual([]);
     await axeClaroYOscuro(page);
-    await page.emulateMedia({ colorScheme: 'light' });
+    await emularEsquema(page, 'light');
 
     const volver = page.getByTestId('lnk-ir-portal');
     if (SUPERFICIE === 'backoffice') {
@@ -364,7 +365,7 @@ test.describe('backoffice con sesión inyectada y PostgREST interceptado (sin in
     // La consola se evalúa antes de axe, que dispara a propósito la CSP (connect-src); después se vacía.
     expect(errores.filter((t) => CSP.test(t)), 'violaciones CSP en consola').toEqual([]);
     await axeClaroYOscuro(page);
-    await page.emulateMedia({ colorScheme: 'light' });
+    await emularEsquema(page, 'light');
     errores.length = 0;
 
     // Al imprimir solo sale el documento: ni la cabecera, ni el pie, ni la navegación del personal.

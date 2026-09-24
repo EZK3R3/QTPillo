@@ -10,16 +10,26 @@ import { CLAVE_TEMA, TemaService } from './tema.service';
  * (claro ↔ oscuro) en cada clic, aplica `data-theme` en <html> y persiste la elección.
  */
 
-/** matchMedia simulado con `(prefers-color-scheme: dark)` controlable y oyentes de `change`. */
-function simularSistema(oscuro: boolean) {
+/**
+ * matchMedia simulado con `(prefers-color-scheme: dark)` controlable y oyentes de `change`. `legado` imita Safari < 14:
+ * `MediaQueryList` sin `addEventListener`, solo `addListener`/`removeListener`.
+ */
+function simularSistema(oscuro: boolean, legado = false) {
   const oyentes = new Set<(e: { matches: boolean }) => void>();
   const estado = { oscuro };
   const consulta = {
     get matches() {
       return estado.oscuro;
     },
-    addEventListener: vi.fn((_: string, fn: (e: { matches: boolean }) => void) => oyentes.add(fn)),
-    removeEventListener: vi.fn((_: string, fn: (e: { matches: boolean }) => void) => oyentes.delete(fn)),
+    ...(legado
+      ? {
+          addListener: vi.fn((fn: (e: { matches: boolean }) => void) => oyentes.add(fn)),
+          removeListener: vi.fn((fn: (e: { matches: boolean }) => void) => oyentes.delete(fn)),
+        }
+      : {
+          addEventListener: vi.fn((_: string, fn: (e: { matches: boolean }) => void) => oyentes.add(fn)),
+          removeEventListener: vi.fn((_: string, fn: (e: { matches: boolean }) => void) => oyentes.delete(fn)),
+        }),
   };
   Object.defineProperty(document.defaultView as Window, 'matchMedia', {
     configurable: true,
@@ -136,6 +146,17 @@ describe('TemaService', () => {
     expect(tema.efectivo()).toBe('claro');
 
     expect(sistema.oyentes.size).toBe(1);
+    TestBed.resetTestingModule();
+    expect(sistema.oyentes.size).toBe(0);
+  });
+
+  it('en Safari < 14 (sin addEventListener) escucha con addListener y lo retira con removeListener al destruir', () => {
+    const sistema = simularSistema(false, true);
+    const tema = crear();
+    expect(sistema.oyentes.size).toBe(1);
+    expect(tema.efectivo()).toBe('claro');
+    sistema.cambiar(true);
+    expect(tema.efectivo()).toBe('oscuro');
     TestBed.resetTestingModule();
     expect(sistema.oyentes.size).toBe(0);
   });

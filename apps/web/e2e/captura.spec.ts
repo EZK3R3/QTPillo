@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js';
+import { emularEsquema } from './fixtures/esquema';
 
 /**
  * E5/E6 — captura en vivo contra qtpillo-development con el usuario e2e ciudadano.
@@ -343,11 +344,11 @@ test.describe('captura en vivo (E5, E6)', () => {
     const violaciones: Record<string, string[]> = {};
     const auditar = async (paso: PasoCaptura) => {
       for (const esquema of ['light', 'dark'] as const) {
-        await page.emulateMedia({ colorScheme: esquema });
+        await emularEsquema(page, esquema);
         expect(await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(esquema === 'dark');
         violaciones[`${paso}/${esquema === 'light' ? 'claro' : 'oscuro'}`] = await violacionesSerias(page);
       }
-      await page.emulateMedia({ colorScheme: 'light' });
+      await emularEsquema(page, 'light');
     };
 
     await prepararHastaRevision(page, auditar);

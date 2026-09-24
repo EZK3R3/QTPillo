@@ -4563,6 +4563,37 @@ export type Database = {
           isSetofReturn: true
         }
       }
+      tomar_neurocnt_de: {
+        Args: { p_ejecucion_id: string; p_worker_id: string }
+        Returns: {
+          analisis_id: string
+          capacidades_omitidas: Json
+          creado_en: string
+          error_codigo: string | null
+          error_detalle: string | null
+          estado: Database["public"]["Enums"]["estado_neurocnt_ejecucion"]
+          finalizado_en: string | null
+          id: string
+          idempotency_key: string
+          iniciado_en: string | null
+          intento: number
+          latido_en: string | null
+          max_intentos: number
+          perfil_ejecucion_id: string
+          pipeline_version: string
+          reporte_id: string
+          resultado_canonico: Json | null
+          token: string | null
+          version: number
+          worker_id: string | null
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "neurocnt_ejecuciones"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
       transferencias_ia_generadas_abiertas: {
         Args: { p_version: string }
         Returns: boolean

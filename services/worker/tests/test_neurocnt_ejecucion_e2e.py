@@ -13,11 +13,14 @@ migraciones aplicadas. Cubre dos frentes contra PostgreSQL real:
    el fragmento. Es la prueba real que faltaba cuando el INSERT enviaba la
    columna generada (Engram #6457, invalidación #6458).
 
-Sin la URL, la suite se omite por completo.
+Sin la URL, o si su host no es local (127.0.0.1, localhost o ::1), la suite se
+omite por completo: nunca corre contra una base compartida ni remota.
 
 Las filas NeuroCNT son append-only por diseño (los triggers prohíben DELETE), de
-modo que la limpieza usa `session_replication_role = replica` sobre la base de
-prueba y es best-effort: nunca se ejecuta contra una base compartida.
+modo que la limpieza de las filas del fixture usa `session_replication_role =
+replica` sobre la base local de prueba. El corpus C.24 que el fixture firma se
+captura antes y, si cambió, vuelve a ese estado por la misma publicación auditada
+(`publicar_corpus_cnt`); si no cambió, no se escribe.
 """
 
 from __future__ import annotations
@@ -30,6 +33,7 @@ import signal
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from typing import Any
+from urllib.parse import parse_qs, unquote, urlsplit
 
 import pytest
 
@@ -50,10 +54,34 @@ PROMPT_VLM = "neurocnt-percepcion.v2"
 PROMPT_EVALUADOR = "neurocnt-evaluacion.v1"
 
 
+#: Hosts admitidos para la base de prueba: solo el equipo local.
+HOSTS_LOCALES = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+def _host_de(url: str) -> str | None:
+    """Host de una URL `postgresql://…` o de una cadena `clave=valor` de libpq."""
+    if "://" in url:
+        try:
+            partes = urlsplit(url)
+            host = partes.hostname
+        except ValueError:
+            return None
+        if host:
+            return unquote(host)
+        en_consulta = parse_qs(partes.query).get("host")
+        return unquote(en_consulta[0]) if en_consulta else None
+    pares = dict(parte.split("=", 1) for parte in url.split() if "=" in parte)
+    return pares.get("host") or pares.get("hostaddr")
+
+
 def _database_url() -> str:
     url = os.environ.get("QTPILLO_TEST_PG_URL")
     if not url:
         pytest.skip("QTPILLO_TEST_PG_URL requerido para la ejecución de dos ejecutores")
+    if _host_de(url) not in HOSTS_LOCALES:
+        pytest.skip(
+            "QTPILLO_TEST_PG_URL no apunta a una base local (127.0.0.1, localhost o ::1): "
+            "la prueba escribe y limpia filas append-only y solo corre en local")
     return url
 
 
@@ -197,7 +225,7 @@ class _EvaluadorFalso:
         }
 
 
-def _dependencias(database_url: str, vlm: Any, evaluador: Any) -> dict[str, Any]:
+def _dependencias(database_url: str, vlm: Any, evaluador: Any, ejecucion_id: str) -> dict[str, Any]:
     from qtpillo_worker.adaptadores.persistencia.neurocnt import RepositorioNeuroCNTPostgres
     from qtpillo_worker.orquestacion.neurocnt import construir_dependencias_neurocnt
 
@@ -206,10 +234,11 @@ def _dependencias(database_url: str, vlm: Any, evaluador: Any) -> dict[str, Any]
         repositorio=repositorio, vlm=vlm, evaluador=evaluador,
         consulta_proveedor=lambda token: _ConsultaBuena(database_url, token),
         worker_id="t91-b", intervalo_latido_s=0,
+        ejecucion_id=ejecucion_id, analisis_id=ANALISIS,
     )
 
 
-def _proceso_a(database_url: str) -> None:  # pragma: no cover - proceso hijo
+def _proceso_a(database_url: str, ejecucion_id: str) -> None:  # pragma: no cover - proceso hijo
     """Reclama, confirma la extracción y muere a mitad de la consulta."""
     from qtpillo_worker.adaptadores.persistencia.neurocnt import RepositorioNeuroCNTPostgres
     from qtpillo_worker.config import ConfiguracionNeuroCNT
@@ -223,12 +252,30 @@ def _proceso_a(database_url: str) -> None:  # pragma: no cover - proceso hijo
         repositorio=repositorio, vlm=_VLMFalso(), evaluador=_EvaluadorFalso(),
         consulta_proveedor=lambda token: _ConsultaQueMuere(database_url, token),
         worker_id="t91-a", intervalo_latido_s=0,
+        ejecucion_id=ejecucion_id, analisis_id=ANALISIS,
     )
     procesar_ejecucion_neurocnt(
         deps,
         config=ConfiguracionNeuroCNT(
             habilitado_consulta=True, incluir_simuladas=True, max_intentos=3),
     )
+
+
+_COLUMNAS_CORPUS = ("verificado", "vigente", "verificado_por", "verificado_en",
+                    "verificacion_huella")
+
+
+def _capturar_corpus(url: str) -> dict[str, tuple[Any, ...] | None]:
+    """Estado previo de C.24 y C.24/e, para restaurarlo exactamente al limpiar."""
+    columnas = ", ".join(_COLUMNAS_CORPUS)
+    with _conectar(url) as conexion, conexion.cursor() as cur:
+        cur.execute(f"select {columnas} from public.infracciones where codigo='C.24'")
+        infraccion = cur.fetchone()
+        cur.execute(
+            f"select {columnas} from public.infraccion_literales "
+            "where codigo_infraccion='C.24' and literal='e'")
+        literal = cur.fetchone()
+    return {"infraccion": infraccion, "literal": literal}
 
 
 def _preparar_fixture(url: str) -> None:
@@ -258,10 +305,12 @@ def _preparar_fixture(url: str) -> None:
             "'authenticated','admin@t91.test',now(),now()) on conflict (id) do nothing",
             (ADMIN,))
         cur.execute("update public.perfiles set rol='administrador' where id=%s", (ADMIN,))
+        # Sin cast explícito: en Supabase la asignación convierte geometry en
+        # geography; en el arnés sin PostGIS la columna y los stubs son texto.
         cur.execute(
             "insert into public.reportes(id,autor_id,ubicacion,aviso_legal_id,consentimiento_hash) "
             "select %s,%s,extensions.st_setsrid(extensions.st_makepoint(-75.58,6.24),4326)"
-            "::extensions.geography,id,sha256 from public.avisos_legales "
+            ",id,sha256 from public.avisos_legales "
             "where vigente_hasta is null limit 1",
             (REPORTE, AUTOR))
         cur.execute(
@@ -330,18 +379,19 @@ def _preparar_fixture(url: str) -> None:
 
 
 def _reclamar_ejecucion(url: str, worker_id: str) -> tuple[str, str]:
-    """Reclama el trabajo del fixture y devuelve `(ejecucion_id, token)`."""
+    """Reclama por id el trabajo del fixture y devuelve `(ejecucion_id, token)`."""
     with _conectar(url) as conexion, conexion.cursor() as cur:
         cur.execute(
             "select id from public.neurocnt_ejecuciones where idempotency_key=%s",
             (CLAVE_EJECUCION,))
         esperado = str(cur.fetchone()[0])
         cur.execute(
-            "select id::text, token::text from public.tomar_neurocnt(%s)", (worker_id,))
+            "select id::text, token::text from public.tomar_neurocnt_de(%s, %s::uuid)",
+            (worker_id, esperado))
         fila = cur.fetchone()
     assert fila is not None, "el fixture debe dejar una ejecución pendiente"
     ejecucion_id, token = str(fila[0]), str(fila[1])
-    assert ejecucion_id == esperado, "la base de prueba tiene ejecuciones ajenas sin limpiar"
+    assert ejecucion_id == esperado, "la toma por id entrega la ejecución pedida"
     return ejecucion_id, token
 
 
@@ -358,8 +408,62 @@ def _entrada_consulta(ejecucion_id: str, fuente_id: str) -> dict[str, Any]:
     }
 
 
-def _limpiar(url: str) -> None:
-    """Best-effort sobre la base de prueba; los triggers protegen la historia."""
+def _restaurar_corpus(url: str, previo: dict[str, tuple[Any, ...] | None]) -> None:
+    """Devuelve C.24 y C.24/e a `verificado`/`vigente` capturados; si no cambió, no escribe.
+
+    La guardia del corpus (trigger ALWAYS) ignora una escritura directa sobre una fila
+    firmada, también con `session_replication_role = replica`: la única vía es la misma
+    publicación humana auditada que usó el fixture, con el administrador de prueba.
+    Si tras restaurar el estado no coincide con la captura, la prueba falla.
+    """
+    columnas = ", ".join(_COLUMNAS_CORPUS)
+    objetivos = (
+        ("infraccion", "public.infracciones", "codigo='C.24'",
+         {"op": "actualizar", "objeto": "infraccion", "codigo": "C.24"}),
+        ("literal", "public.infraccion_literales", "codigo_infraccion='C.24' and literal='e'",
+         {"op": "actualizar", "objeto": "literal", "codigo_infraccion": "C.24", "literal": "e"}),
+    )
+    with _conectar(url) as conexion, conexion.cursor() as cur:
+        cambios = []
+        for clave, tabla, filtro, operacion in objetivos:
+            valores = previo.get(clave)
+            if valores is None:
+                continue
+            cur.execute(f"select {columnas} from {tabla} where {filtro}")
+            if cur.fetchone() == tuple(valores):
+                continue
+            cur.execute(
+                f"select jsonb_build_object('descripcion',descripcion,'fuente_normativa',"
+                f"fuente_normativa,'vigente',vigente,'verificado',verificado) from {tabla} "
+                f"where {filtro}")
+            esperado = cur.fetchone()[0]
+            cambios.append({**operacion, "esperado": esperado,
+                            "nuevo": {**esperado, "verificado": valores[0],
+                                      "vigente": valores[1]}})
+        if not cambios:
+            return
+        cur.execute("select set_config('request.jwt.claims', %s, true)",
+                    (json.dumps({"sub": ADMIN, "role": "authenticated"}),))
+        cur.execute("select public.publicar_corpus_cnt(%s::jsonb)", (json.dumps(cambios),))
+        cur.execute("select set_config('request.jwt.claims', '', true)")
+    for clave, tabla, filtro, _ in objetivos:
+        valores = previo.get(clave)
+        if valores is None:
+            continue
+        with _conectar(url) as conexion, conexion.cursor() as cur:
+            cur.execute(f"select verificado, vigente from {tabla} where {filtro}")
+            assert cur.fetchone() == tuple(valores[:2]), f"corpus {clave} no restaurado"
+
+
+def _limpiar(url: str, corpus_previo: dict[str, tuple[Any, ...] | None] | None = None) -> None:
+    """Limpieza sobre la base local de prueba; los triggers protegen la historia.
+
+    Primero restaura el corpus al estado capturado antes del fixture (solo cuando se
+    pasa esa captura, y con el administrador de prueba aún vivo); después borra, como
+    best-effort, solo las filas del fixture (ids 91000000-*).
+    """
+    if corpus_previo is not None:
+        _restaurar_corpus(url, corpus_previo)
     try:
         with _conectar(url) as conexion, conexion.cursor() as cur:
             cur.execute("set session_replication_role = replica")
@@ -382,27 +486,22 @@ def _limpiar(url: str) -> None:
             cur.execute("delete from public.evidencias where reporte_id=%s", (REPORTE,))
             cur.execute("delete from public.reportes where id=%s", (REPORTE,))
             cur.execute("delete from public.fuentes_normativas where id=%s", (FUENTE,))
-            # Restitución del seed del corpus tocado por la habilitación de prueba.
-            cur.execute(
-                "update public.infracciones set verificado=false, verificado_por=null, "
-                "verificado_en=null, verificacion_huella=null where codigo='C.24'")
-            cur.execute(
-                "update public.infraccion_literales set verificado=false, vigente=true, "
-                "verificado_por=null, verificado_en=null, verificacion_huella=null "
-                "where codigo_infraccion='C.24' and literal='e'")
             cur.execute("delete from public.perfiles where id in (%s,%s)", (AUTOR, ADMIN))
             cur.execute("delete from auth.users where id in (%s,%s)", (AUTOR, ADMIN))
             cur.execute("set session_replication_role = default")
-    except Exception:  # noqa: BLE001 - base de prueba desechable
+    except Exception:  # noqa: BLE001 - base local de prueba
         pass
 
 
+@pytest.mark.skipif(not hasattr(signal, "SIGKILL"),
+                    reason="la muerte del ejecutor A se simula con SIGKILL (POSIX)")
 def test_dos_ejecutores_con_muerte_de_proceso() -> None:
     from qtpillo_worker.config import ConfiguracionNeuroCNT
     from qtpillo_worker.orquestacion.neurocnt import procesar_ejecucion_neurocnt
 
     url = _database_url()
     _limpiar(url)
+    corpus_previo = _capturar_corpus(url)
     _preparar_fixture(url)
     try:
         with _conectar(url) as conexion, conexion.cursor() as cur:
@@ -411,7 +510,7 @@ def test_dos_ejecutores_con_muerte_de_proceso() -> None:
                 (CLAVE_EJECUCION,))
             ejecucion_id = str(cur.fetchone()[0])
 
-        proceso = multiprocessing.Process(target=_proceso_a, args=(url,))
+        proceso = multiprocessing.Process(target=_proceso_a, args=(url, ejecucion_id))
         proceso.start()
         proceso.join(timeout=120)
         assert proceso.exitcode == -signal.SIGKILL, "A debe morir por SIGKILL"
@@ -432,7 +531,7 @@ def test_dos_ejecutores_con_muerte_de_proceso() -> None:
 
         vlm = _VLMFalso()
         evaluador = _EvaluadorFalso()
-        deps = _dependencias(url, vlm, evaluador)
+        deps = _dependencias(url, vlm, evaluador, ejecucion_id)
         resultado = procesar_ejecucion_neurocnt(
             deps,
             config=ConfiguracionNeuroCNT(
@@ -475,7 +574,7 @@ def test_dos_ejecutores_con_muerte_de_proceso() -> None:
                 "fuente='neurocnt' and metodo='llm_fundamentado'", (ids[0],))
             assert cur.fetchone()[0] == 1
     finally:
-        _limpiar(url)
+        _limpiar(url, corpus_previo)
 
 
 def test_cierre_consulta_con_fragmentos_usa_la_huella_de_la_base() -> None:
@@ -493,6 +592,7 @@ def test_cierre_consulta_con_fragmentos_usa_la_huella_de_la_base() -> None:
 
     url = _database_url()
     _limpiar(url)
+    corpus_previo = _capturar_corpus(url)
     _preparar_fixture(url)
     try:
         ejecucion_id, token = _reclamar_ejecucion(url, "t91-consulta")
@@ -527,7 +627,7 @@ def test_cierre_consulta_con_fragmentos_usa_la_huella_de_la_base() -> None:
             assert cur.fetchone()[0] == huella_esperada, (
                 "la columna generada debe contener el sha256 del fragmento")
     finally:
-        _limpiar(url)
+        _limpiar(url, corpus_previo)
 
 
 def test_cierre_consulta_con_huella_inconsistente_se_rechaza() -> None:
@@ -540,6 +640,7 @@ def test_cierre_consulta_con_huella_inconsistente_se_rechaza() -> None:
 
     url = _database_url()
     _limpiar(url)
+    corpus_previo = _capturar_corpus(url)
     _preparar_fixture(url)
     try:
         ejecucion_id, token = _reclamar_ejecucion(url, "t91-consulta-b")
@@ -571,7 +672,32 @@ def test_cierre_consulta_con_huella_inconsistente_se_rechaza() -> None:
                 "where consulta_id=%s::uuid", (consulta_id,))
             assert cur.fetchone()[0] == 0, "el cierre inconsistente se revierte completo"
     finally:
-        _limpiar(url)
+        _limpiar(url, corpus_previo)
+
+
+@pytest.mark.parametrize("url", [
+    "postgresql://postgres:clave@db.proyecto.supabase.co:5432/postgres",
+    "postgresql://postgres@10.0.0.5/qtpillo",
+    "host=aws-0-sa-east-1.pooler.supabase.com dbname=postgres user=postgres",
+    "postgresql:///qtpillo?host=db.remota.test",
+    "postgresql:///qtpillo",
+])
+def test_base_no_local_se_omite(monkeypatch: pytest.MonkeyPatch, url: str) -> None:
+    """Una URL que no apunta al equipo local nunca se usa: la suite se omite."""
+    monkeypatch.setenv("QTPILLO_TEST_PG_URL", url)
+    with pytest.raises(pytest.skip.Exception, match="no apunta a una base local"):
+        _database_url()
+
+
+@pytest.mark.parametrize("url", [
+    "postgresql://postgres:postgres@127.0.0.1:5432/qtpillo_harness_pipeline",
+    "postgresql://postgres@localhost/qtpillo_harness",
+    "postgresql://postgres@[::1]:5432/qtpillo_harness",
+    "host=127.0.0.1 dbname=qtpillo_harness user=postgres",
+])
+def test_base_local_se_admite(monkeypatch: pytest.MonkeyPatch, url: str) -> None:
+    monkeypatch.setenv("QTPILLO_TEST_PG_URL", url)
+    assert _database_url() == url
 
 
 def test_sin_base_de_prueba_se_omite(monkeypatch: pytest.MonkeyPatch) -> None:

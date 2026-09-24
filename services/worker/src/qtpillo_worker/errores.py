@@ -177,6 +177,48 @@ def decidir_accion(error: BaseException) -> str:
     return "reintentar_analisis" if clasificado.reintentable else "marcar_analisis_incompleto"
 
 
+def sqlstate_de(error: BaseException) -> str:
+    """SQLSTATE de una excepción de driver, o cadena vacía."""
+    return str(
+        getattr(error, "sqlstate", None)
+        or getattr(error, "pgcode", None)
+        or getattr(getattr(error, "diag", None), "sqlstate", "")
+        or ""
+    )
+
+
+#: Texto que nunca llega a un log: credenciales, URLs (las firmadas llevan token),
+#: cadenas de conexión, correos, placas, documentos o teléfonos y rutas de usuario.
+_PATRONES_LOG: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\b[a-z][a-z0-9+.-]*://\S+", re.IGNORECASE), "[url]"),
+    (re.compile(r"\bBearer\s+\S+", re.IGNORECASE), "Bearer [redactado]"),
+    (re.compile(r"\beyJ[\w-]+\.[\w-]+\.[\w-]*"), "[jwt]"),
+    (re.compile(r"\bsk-[A-Za-z0-9_-]{3,}"), "[redactado]"),
+    (re.compile(r"\b(api[_-]?key|apikey|token|secret|password|contrase(?:ñ|n)a)(\s*[=:]\s*)\S+",
+                re.IGNORECASE), r"\1\2[redactado]"),
+    (re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+"), "[correo]"),
+    (re.compile(r"\b[A-Z]{3}[- ]?\d{2}[0-9A-Z]\b"), "[placa]"),
+    (re.compile(r"\b\d{6,}\b"), "[numero]"),
+    (re.compile(r"(?:[A-Za-z]:)?[\\/](?:home|Users)[\\/][^\s\"']*", re.IGNORECASE), "[ruta]"),
+)
+
+
+def sanear_log(texto: object, max_chars: int = 200) -> str:
+    """Texto apto para un log: una línea, acotada y sin datos personales ni secretos."""
+    limpio = " ".join(str(texto).split())
+    for patron, reemplazo in _PATRONES_LOG:
+        limpio = patron.sub(reemplazo, limpio)
+    return limpio[:max_chars]
+
+
+def describir_error(error: BaseException) -> str:
+    """Descripción de un error para logs: clase, SQLSTATE y código, sin mensaje crudo."""
+    codigo = getattr(error, "codigo", None)
+    codigo_seguro = codigo if isinstance(codigo, str) and _TOKEN.fullmatch(codigo) else "-"
+    return "clase={} sqlstate={} codigo={}".format(
+        type(error).__name__, sqlstate_de(error) or "-", codigo_seguro)
+
+
 __all__ = [
     "CODIGOS_DETERMINISTICOS",
     "CODIGOS_TRANSITORIOS",
@@ -184,5 +226,8 @@ __all__ = [
     "ErrorClasificado",
     "clasificar_error",
     "decidir_accion",
+    "describir_error",
+    "sanear_log",
+    "sqlstate_de",
     "traducir_error_sql",
 ]

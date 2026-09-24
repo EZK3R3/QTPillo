@@ -104,8 +104,9 @@ responsabilidad de la posición 7.
 ### Operación durable implementada (CA-neurocnt-worker)
 
 El worker ya ejecuta NeuroCNT como operación durable: registra el subtrabajo del
-análisis (`registrar_neurocnt`, clave idempotente `neurocnt:{analisis_id}:v1`), lo
-reclama con token rotativo y lease (`tomar_neurocnt`), ejecuta las tres fases en
+análisis (`registrar_neurocnt`, clave idempotente `neurocnt:{analisis_id}:v1`), reclama
+esa misma ejecución con token rotativo y lease (`tomar_neurocnt_de`, por id y
+comprobando que pertenece al análisis en curso), ejecuta las tres fases en
 orden reutilizando fases confirmadas, compone las omisiones de proceso, cierra
 (`finalizar_neurocnt`) y recién entonces completa el análisis transversal. Vive
 en `services/worker/src/qtpillo_worker/orquestacion/neurocnt.py`, con su
@@ -121,7 +122,10 @@ repositorio en `adaptadores/persistencia/neurocnt.py` y su CLI en
   consulta `sin_resultados`, evaluación `sin_coincidencias`), omisión (no se llama;
   la capacidad queda con motivo) o fallo (fase `invalida`/`fallida` con código
   seguro). Un fallo cierra la ejecución como `fallida_reintentable` (transitorio)
-  o `fallida_definitiva` (contrato/contenido) y no ejecuta las siguientes.
+  o `fallida_definitiva` (contrato/contenido) y no ejecuta las siguientes. Un
+  `fallida_definitiva` no bloquea el análisis antifraude: la corrida se completa y
+  el subtrabajo conserva su propio estado; un subtrabajo pendiente, en proceso o
+  reintentable sí impide completarla.
 - **Reanudación.** La marca de paso es `principal`; al reintentar se reutiliza la
   fila cerrada correcta (extracción `valida`; consulta
   `completada|sin_resultados`; evaluación
@@ -215,7 +219,8 @@ La idempotencia identifica el trabajo y sus pasos lógicos. El worker asigna un 
 | Operación de persistencia | Contrato |
 |---|---|
 | `registrar_neurocnt` | Análisis en proceso, reporte y pipeline fijados; clave idempotente, versión y presupuesto de intentos |
-| `tomar_neurocnt` | Reclama un trabajo con `SKIP LOCKED`, rota token e incrementa intento; recupera posesiones vencidas |
+| `tomar_neurocnt_de` | Reclama una ejecución concreta por id con `SKIP LOCKED`, rota token e incrementa intento; recupera su posesión vencida; cero filas si no es tomable. La usa la corrida PixelGuard |
+| `tomar_neurocnt` | Reclama el trabajo tomable más antiguo de la cola; lo usa la recuperación operativa del CLI `neurocnt_corrida_cli` |
 | `latido_neurocnt` | Renueva la posesión del token vigente antes de vencer los diez minutos |
 | Escritura de fase | `SET LOCAL qtpillo.neurocnt_token` dentro de la transacción; IDs de paso estables; cierre junto a hijos |
 | `finalizar_neurocnt` | Estado terminal del intento, motivo de error u omisiones explícitas; construye respuesta desde las filas persistidas |
@@ -227,7 +232,8 @@ Estado vigente: el worker implementa este flujo como operación durable (registr
 idempotente, reclamo con token y lease, tres fases reanudables, omisiones de
 proceso y cierre único) en `services/worker/src/qtpillo_worker/orquestacion/neurocnt.py`;
 la corrida PixelGuard la invoca antes de completar el análisis y mapea el
-desenlace a reintento o cierre incompleto. Ver §1 y el cierre técnico en
+desenlace: reintento si es reintentable, cierre del antifraude con el subtrabajo
+en `fallida_definitiva` si es definitivo, e incompleto solo si el registro falla sin ejecución. Ver §1 y el cierre técnico en
 [verificacion-base.md](../verificacion-base.md).
 
 ## 3. Evidencia y ejecución parcial
@@ -350,7 +356,7 @@ Los enlaces, hashes y resúmenes seguros permiten auditar una llamada; no se alm
 
 Worker escribe resultados mediante operaciones autorizadas, catálogos los administra el rol humano autorizado. Ciudadanos y `anon` no leen prompts, hechos internos, consultas ni trazas. Lecturas internas de validador/administrador/API siguen RLS y grants explícitos; no se usa `service_role` contra tablas.
 
-Las candidatas con `fuente='neurocnt'` entran por la política `clasificaciones_insert_worker`, que admite `vlm`, `motor_reglas` y `neurocnt` (lote 92, desviación autorizada; DA-58) y nunca `humano`; su regresión vive en el test 69.
+Las candidatas con `fuente='neurocnt'` entran por la política `clasificaciones_insert_worker`, que admite `vlm`, `motor_reglas` y `neurocnt` (lote 94, desviación autorizada; DA-58) y nunca `humano`; su regresión vive en el test 71.
 
 El padre abierto y su manifiesto se confirman antes de la llamada externa. La respuesta, sus hijos y el cierre se confirman en una misma transacción; las condiciones de conjunto se verifican al final mediante restricciones diferidas. Esta elección evita relajar la inmutabilidad para aceptar hijos después de un cierre ya confirmado. Referencia: [PostgreSQL 17, constraint triggers](https://www.postgresql.org/docs/17/sql-createtrigger.html).
 

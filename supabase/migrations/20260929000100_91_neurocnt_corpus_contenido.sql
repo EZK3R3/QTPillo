@@ -1,22 +1,25 @@
 -- =============================================================================
 -- QTPillo · lote 91 · corpus CNT: contenido cotejado y sin verificar
--- Fuente: Engram #6483 (CA-neurocnt-corpus-contenido) · CA #6480 · evidencia
---         docs/cotejo-cnt/ · Res. 3027/2010 art. 1 (SISJUR i=40067; D.O. 47784)
+-- Fuente: docs/cotejo-cnt/README.md (cotejo, evidencia y runbook de firma) ·
+--         docs/arquitectura/modelo-datos.md §13 (seeds) · docs/arquitectura/neurocnt.md ·
+--         Res. 3027/2010 art. 1 (SISJUR i=40067; D.O. 47784)
 -- Depende de: 20 (seed de infracciones y literales), 75 (gobierno del corpus)
 -- Idempotente: sí (UPDATE puro; reaplicar deja el mismo estado final)
 -- =============================================================================
--- Qué hace:
---   Carga el texto oficial cotejado de las 5 infracciones (solo descripcion) y de
---   sus 19 literales (descripcion + fuente_normativa con la cita por literal),
---   SIN verificar. Fuera del contexto humano la guardia corpus_cnt_guardia()
---   (lote 75) fuerza verificado=false y limpia procedencia; aquí no hay firma: la
---   verificación es un acto humano posterior por publicar_corpus_cnt(). La guardia
---   preserva las filas ya firmadas (no las reescribe) y no reactiva retiros, de
---   modo que reaplicar esta migración no altera el estado final.
---   Las 5 infracciones conservan su fuente_normativa actual; solo cambia su
---   descripcion a la conducta oficial. La corrección material de C.02/g (secuencia
---   oficial a-m; g = texto de distancia de 30 cm) y el recotejo de C.24/e contra
---   Res. 3027 C.24(e) están documentados en docs/cotejo-cnt/README.md.
+-- Qué garantiza:
+--   1. Las 5 infracciones llevan la descripción oficial de su conducta y conservan su
+--      fuente_normativa.
+--   2. Los 19 literales llevan el texto oficial y la cita exacta por literal
+--      (Res. 3027/2010 art. 1 lit. <código>(<literal>) (SISJUR i=40067)): C.02 en la
+--      secuencia oficial a-m (g = distancia de 30 cm), C.14 a-e y C.24/e cotejado contra
+--      Res. 3027 C.24(e); el contraste de cada texto está en docs/cotejo-cnt/README.md.
+--   3. La migración no verifica ninguna fila: fuera del contexto humano, la guardia
+--      corpus_cnt_guardia() (lote 75) fuerza verificado = false y limpia la procedencia.
+--      La verificación es un acto humano posterior por publicar_corpus_cnt().
+--   4. La guardia preserva las filas ya firmadas (no las reescribe) y no reactiva
+--      retiros, así que reaplicar la migración no altera el estado final.
+--   5. La aserción final corpus_contenido_incompleto exige las 24 filas y que ningún
+--      literal sin verificar conserve el marcador PENDIENTE: ni el texto por transcribir.
 -- =============================================================================
 begin;
 

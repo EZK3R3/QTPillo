@@ -7,13 +7,13 @@ su contrato completo; la base y la API siguen siendo quienes deciden.
 
 | símbolo | contrato |
 |---|---|
-| `NombreEsquema` | once esquemas: configuración y métricas (`evaluacion_corrida.v1`, `pipeline.v1`, `pesos_senales.v2`, `umbrales_senales.v1`, `umbrales_score.v1`, `limites_captura.v1`, `limites_ingesta.v1`, `mapa_calor.v1`, `metas_reto.v1`) y respuestas de la API de custodia (`url_evidencia.v1`, `decision_registrada.v1`); `NOMBRES_ESQUEMA` los enumera |
+| `NombreEsquema` | dieciocho esquemas: configuración y métricas (`evaluacion_corrida.v1`, `pipeline.v1`, `pesos_senales.v2`, `umbrales_senales.v1`, `umbrales_score.v1`, `limites_captura.v1`, `limites_ingesta.v1`, `mapa_calor.v1`, `metas_reto.v1`, `dataset_limites.v1`, `integracion_demo.v1`), respuestas de la API de custodia (`url_evidencia.v1`, `decision_registrada.v1`) y contratos de integración (`expediente_integracion.v1`, `listado_reportes.v1`, `decision_integracion.v1`, `verificacion_expediente.v1`, `estadisticas_integracion.v1`); `NOMBRES_ESQUEMA` los enumera |
 | `validarContraEsquema(nombre, valor: unknown): Promise<ResultadoEsquema>` | `{ valido, errores: { ruta, mensaje }[] }`; `ruta` es el JSON Pointer de la instancia (`/metas/0/objetivo`, `/firma/estado`, `/` para la raíz). Nunca lanza por un valor inválido |
 | `validadorDe(nombre)` | `Validator` memorizado por esquema (`shortCircuit = false`); `pipeline.v1` registra `senal_condicion.v1` para su `$ref` relativo. Nombre desconocido → promesa rechazada |
 | `traducirErrores(salida)` | conserva solo hojas (omite los envoltorios `properties`, `items`, `$ref`, `allOf`…), sitúa una propiedad no permitida en su propia ruta, quita el `#` inicial, elimina duplicados y corta en `MAXIMO_ERRORES` (20) |
 
 Cada esquema se carga con `import('@contratos/schemas/<nombre>.json')`, así viaja en un chunk propio y solo
-cuando una pantalla lo pide: métricas (`metas_reto.v1`, `evaluacion_corrida.v1`), administración (las ocho claves de
+cuando una pantalla lo pide: métricas (`metas_reto.v1`, `evaluacion_corrida.v1`), administración (las diez claves de
 `configuraciones`) y las comprobaciones de la API de custodia. Las guardas de forma síncronas de
 `compartido/clientes/api-custodia.logica.ts` (`esUrlEvidenciaV1`, `esDecisionRegistradaV1`) bastan para el fallo
 cerrado en caliente; este validador cubre el contrato completo (formatos, enumeraciones, `additionalProperties`).

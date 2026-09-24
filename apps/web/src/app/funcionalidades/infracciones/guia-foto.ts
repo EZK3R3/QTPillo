@@ -13,7 +13,7 @@ export const GUIA_FOTO: Readonly<Record<string, GuiaFoto>> = {
   'C.02': {
     debeVerse: [
       'El vehículo completo y el lugar donde está detenido.',
-      'Lo que muestra que ahí no se puede estacionar: la señal, el andén, la ciclorruta o la zona reservada.',
+      'Lo que muestra que ahí no se puede estacionar: la señal, el andén, la zona reservada, la doble fila o la distancia a la acera o a la esquina.',
       'La placa, si se alcanza a ver desde donde estás.',
     ],
   },

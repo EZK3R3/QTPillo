@@ -1,5 +1,5 @@
 -- =============================================================================
--- QTPillo · lote 92 · RLS de candidatas NeuroCNT: el worker inserta fuente neurocnt
+-- QTPillo · lote 94 · RLS de candidatas NeuroCNT: el worker inserta fuente neurocnt
 -- Fuente: Engram #6531 (desviación autorizada), #6530 (bloqueo del constructor) · docs/arquitectura/neurocnt.md §8
 -- Depende de: 13 (política clasificaciones_insert_worker), 27 (enum fuente_clasificacion)
 -- Idempotente: sí (drop policy if exists + create policy)

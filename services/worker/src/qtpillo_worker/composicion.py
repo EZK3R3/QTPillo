@@ -267,41 +267,17 @@ def construir_dependencias_corrida(
     def ejecutar_neurocnt(trabajo, perfil):
         """Registra el subtrabajo de la corrida y ejecuta un ciclo durable."""
         del perfil
-        from .orquestacion.neurocnt import (
-            CLAVE_IDEMPOTENCIA,
-            ResultadoOperacion,
-            construir_dependencias_neurocnt,
-            procesar_ejecucion_neurocnt,
-        )
+        from .orquestacion.neurocnt import ejecutar_subtrabajo_neurocnt
 
-        analisis_id = str(trabajo["analisis_id"])
-        try:
-            repositorio_neurocnt.registrar(
-                analisis_id=analisis_id,
-                reporte_id=str(trabajo["reporte_id"]),
-                idempotency_key=CLAVE_IDEMPOTENCIA.format(analisis_id=analisis_id, version=1),
-                version=1,
-                max_intentos=getattr(config_neurocnt, "max_intentos", 3),
-            )
-        except Exception as exc:  # noqa: BLE001 — el desenlace decide el hook
-            codigo = getattr(exc, "codigo", None)
-            if not isinstance(codigo, str) or not codigo:
-                codigo = "neurocnt_worker_registro_fallido"
-            reintentable = bool(getattr(exc, "reintentable", False))
-            return ResultadoOperacion(
-                "fallida_reintentable" if reintentable else "fallida_definitiva",
-                codigo, "no se pudo registrar el subtrabajo NeuroCNT",
-            )
-        return procesar_ejecucion_neurocnt(
-            construir_dependencias_neurocnt(
-                repositorio=repositorio_neurocnt,
-                vlm=vlm_neurocnt,
-                evaluador=evaluador_neurocnt,
-                consulta_proveedor=consulta_proveedor,
-                worker_id=config.worker_id,
-                intervalo_latido_s=config.heartbeat_interval_s,
-            ),
+        return ejecutar_subtrabajo_neurocnt(
+            trabajo,
+            repositorio=repositorio_neurocnt,
+            vlm=vlm_neurocnt,
+            evaluador=evaluador_neurocnt,
+            consulta_proveedor=consulta_proveedor,
+            worker_id=config.worker_id,
             config=config_neurocnt,
+            intervalo_latido_s=config.heartbeat_interval_s,
             observador=_observar_evento,
         )
 

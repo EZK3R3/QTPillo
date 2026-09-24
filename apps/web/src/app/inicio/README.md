@@ -6,6 +6,7 @@ sesión ni hace ningún `POST /auth/v1/*`: el panel de acceso solo lee la sesió
 | pieza | qué hace |
 |---|---|
 | `inicio.component.ts` (+spec) | CTA `btn-reportar`; accesos en tarjetas (Mi historial, Pico y placa hoy, Verificar un expediente, Infracciones) y «Mi cuenta»; en escritorio, columna lateral fija con el recordatorio y el panel; debajo, cómo funciona con `qx-patron-convergencia`, lo que garantizamos y la consulta rápida de pico y placa |
+| `consulta-rapida.component.ts` | `qx-consulta-rapida`: banda oscura de cierre con `lnk-pico-y-placa-inicio` y el enlace al catálogo; componente propio para que cada hoja de estilos quede bajo el presupuesto de 4 kB por componente |
 | `@defer (on idle)` | `qx-recordatorio-pico-placa` (`infracciones/`) y `qx-panel-acceso` (`cuenta/`) se cargan diferidos: no pesan en el chunk de la portada ni retrasan el CTA; mientras tanto se ve un esqueleto |
 
 El panel (`qx-panel-acceso`) ofrece entrar o crear cuenta con el correo sin contraseña (DA-47), el resumen propio con

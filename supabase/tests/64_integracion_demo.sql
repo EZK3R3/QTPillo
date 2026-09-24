@@ -5,16 +5,18 @@
 -- las nueve claves anteriores; config_integracion_demo_esquema es copia exacta de
 -- packages/contracts/schemas/integracion_demo.v1.json y en Supabase rechaza el ejemplo
 -- invalido, claves ajenas, opciones fuera del catalogo o repetidas, la falta de ocultar y
--- un expediente sin la forma QTP-AAAA-NNNNNN; la clave nace con su version 1 vigente
+-- un expediente sin la forma QTP-AAAA-NNNNNN; la migracion siembra una sola version 1
 -- {version:1, activo:false, ocultar:[]} sin autor; la leen validacion y administracion y
 -- no la leen el ciudadano ni anon; nadie la escribe directamente y solo la administracion
 -- publica una version nueva con publicar_configuracion, que cierra la vigente y queda
--- auditada como configuracion.publicada con clave y version. En el arnes (sin
--- pg_jsonschema) los rechazos del CHECK se omiten con skip y el valor publicado lo valida
--- Python contra el mismo esquema antes del rollback.
+-- auditada como configuracion.publicada con clave y version. Las versiones y la auditoria
+-- se miden relativas al estado de partida: la prueba vale igual sobre la base recien
+-- sembrada que sobre una en la que la administracion ya publico otras versiones. En el
+-- arnes (sin pg_jsonschema) los rechazos del CHECK se omiten con skip y el valor publicado
+-- lo valida Python contra el mismo esquema antes del rollback.
 -- =============================================================================
 begin;
-select plan(30);
+select plan(31);
 
 -- arnes() distingue el PostgreSQL local sin pg_jsonschema de Supabase. como() ejecuta con un
 -- rol y un sub de JWT y devuelve el resultado como texto o 'ERROR <sqlstate>: <mensaje>'.
@@ -62,6 +64,15 @@ on conflict (id) do nothing;
 update public.perfiles set rol = 'administrador' where id = '57000000-0000-4000-8000-000000000001';
 update public.perfiles set rol = 'validador'     where id = '57000000-0000-4000-8000-000000000002';
 
+-- Estado de partida: versiones existentes y publicaciones auditadas de la clave.
+do $$ begin
+  perform set_config('qtpillo.t64_versiones',
+    (select coalesce(max(version), 0)::text from public.configuraciones where clave = 'integracion_demo'), true);
+  perform set_config('qtpillo.t64_auditorias',
+    (select count(*)::text from public.auditoria_log
+      where accion = 'configuracion.publicada' and detalle ->> 'clave' = 'integracion_demo'), true);
+end $$;
+
 -- =============================================================================
 -- 1. Dominio y contrato
 -- =============================================================================
@@ -99,11 +110,15 @@ select case when pg_temp.arnes()
 select is((select valor from public.configuraciones where clave = 'integracion_demo' and version = 1),
   '{"version":1,"activo":false,"ocultar":[]}'::jsonb, 'integracion_demo v1: modo demo apagado y nada oculto');
 select is((select count(*)::int from public.configuraciones
-            where clave = 'integracion_demo' and version = 1 and vigente_hasta is null
+            where clave = 'integracion_demo' and version = 1
               and creado_por is null and length(descripcion) > 0), 1,
-  'la v1 nace vigente, sin autor y con descripcion');
-select is((select count(*)::int from public.configuraciones where clave = 'integracion_demo'), 1,
+  'la v1 es la sembrada: sin autor y con descripcion');
+select is((select count(*)::int from public.configuraciones
+            where clave = 'integracion_demo' and creado_por is null), 1,
   'una sola version sembrada: reaplicar la migracion no duplica');
+select is((select count(*)::int from public.configuraciones
+            where clave = 'integracion_demo' and vigente_hasta is null), 1,
+  'exactamente una version vigente, la sembrada o la ultima publicada');
 select ok(obj_description('public.publicar_configuracion(text, jsonb, text)'::regprocedure, 'pg_proc')
             ~ 'integracion_demo',
   'publicar_configuracion declara integracion_demo entre sus claves');
@@ -112,11 +127,13 @@ select ok(obj_description('public.publicar_configuracion(text, jsonb, text)'::re
 -- 3. Lectura por rol
 -- =============================================================================
 select is(pg_temp.como('authenticated', '57000000-0000-4000-8000-000000000002',
-  $$select (valor ->> 'activo') from public.configuraciones where clave = 'integracion_demo' and vigente_hasta is null$$),
-  'false', 'validacion lee el modo demo vigente');
+  $$select valor::text from public.configuraciones where clave = 'integracion_demo' and vigente_hasta is null$$),
+  (select valor::text from public.configuraciones where clave = 'integracion_demo' and vigente_hasta is null),
+  'validacion lee el modo demo vigente');
 select is(pg_temp.como('authenticated', '57000000-0000-4000-8000-000000000001',
-  $$select (valor ->> 'activo') from public.configuraciones where clave = 'integracion_demo' and vigente_hasta is null$$),
-  'false', 'administracion lo lee');
+  $$select valor::text from public.configuraciones where clave = 'integracion_demo' and vigente_hasta is null$$),
+  (select valor::text from public.configuraciones where clave = 'integracion_demo' and vigente_hasta is null),
+  'administracion lo lee');
 select is(pg_temp.como('authenticated', '57000000-0000-4000-8000-000000000003',
   $$select count(*)::text from public.configuraciones where clave = 'integracion_demo'$$),
   '0', 'un ciudadano no lo ve');
@@ -150,13 +167,16 @@ select matches(current_setting('qtpillo.t57_id'), '^[0-9a-f]{8}-[0-9a-f]{4}-',
   'la administracion publica integracion_demo y recibe el id');
 select is((select string_agg(version::text || ':' || (vigente_hasta is null)::text, ',' order by version)
              from public.configuraciones where clave = 'integracion_demo'),
-  '1:false,2:true', 'la v2 es la unica vigente y la v1 queda cerrada');
+  (select string_agg(n::text || ':' || (n = current_setting('qtpillo.t64_versiones')::int + 1)::text, ',' order by n)
+     from generate_series(1, current_setting('qtpillo.t64_versiones')::int + 1) as n),
+  'la version publicada es la siguiente y la unica vigente; las anteriores quedan cerradas');
 select is((select creado_por from public.configuraciones where id::text = current_setting('qtpillo.t57_id')),
   '57000000-0000-4000-8000-000000000001'::uuid, 'con la administradora como autora');
 select is((select actor_id::text || '|' || rol::text || '|' || resultado::text || '|' || detalle::text
              from public.auditoria_log
             where accion = 'configuracion.publicada' and objeto_id::text = current_setting('qtpillo.t57_id')),
-  '57000000-0000-4000-8000-000000000001|administrador|ok|{"clave": "integracion_demo", "version": 2}',
+  '57000000-0000-4000-8000-000000000001|administrador|ok|{"clave": "integracion_demo", "version": '
+    || (current_setting('qtpillo.t64_versiones')::int + 1)::text || '}',
   'auditoria configuracion.publicada con autora, clave y version, sin el valor');
 select is(pg_temp.como('authenticated', '57000000-0000-4000-8000-000000000002',
   $$select valor ->> 'expediente_demo' from public.configuraciones where clave = 'integracion_demo' and vigente_hasta is null$$),
@@ -190,10 +210,12 @@ select case when pg_temp.arnes()
   then skip('pg_jsonschema no existe en el arnes: config_integracion_demo_esquema solo rechaza en Supabase', 1)
   else matches(pg_temp.publicar('{"version":1,"activo":true,"expediente_demo":"QTP-26-123","ocultar":[]}'),
     '^ERROR 23514', 'un expediente sin la forma QTP-AAAA-NNNNNN no se publica') end;
-select is((select count(*)::int from public.configuraciones where clave = 'integracion_demo'), 2,
+select is((select count(*)::int from public.configuraciones where clave = 'integracion_demo'),
+  current_setting('qtpillo.t64_versiones')::int + 1,
   'los rechazos no dejan versiones');
 select is((select count(*)::int from public.auditoria_log
-            where accion = 'configuracion.publicada' and detalle ->> 'clave' = 'integracion_demo'), 1,
+            where accion = 'configuracion.publicada' and detalle ->> 'clave' = 'integracion_demo'),
+  current_setting('qtpillo.t64_auditorias')::int + 1,
   'ni filas de auditoria');
 
 select * from finish();

@@ -10,6 +10,20 @@ export const CLAVE_TEMA = 'qtpillo.tema';
 const PREFERENCIAS: readonly PreferenciaTema[] = ['sistema', 'claro', 'oscuro'];
 const CONSULTA_OSCURO = '(prefers-color-scheme: dark)';
 
+type OyenteTema = (e: { matches: boolean }) => void;
+
+/**
+ * Lo que el servicio usa de `MediaQueryList`: `addEventListener` donde es un EventTarget y, en Safari < 14, donde no
+ * lo es, `addListener`/`removeListener`.
+ */
+interface ConsultaMedia {
+  readonly matches: boolean;
+  addEventListener?(tipo: 'change', oyente: OyenteTema): void;
+  removeEventListener?(tipo: 'change', oyente: OyenteTema): void;
+  addListener?(oyente: OyenteTema): void;
+  removeListener?(oyente: OyenteTema): void;
+}
+
 /**
  * Aplica `data-theme` en <html> según la preferencia guardada en localStorage.
  * tokens.css reacciona: sin atributo sigue al sistema, `light` fuerza claro y `dark` fuerza oscuro.
@@ -24,7 +38,7 @@ export class TemaService {
 
   readonly preferencia = signal<PreferenciaTema>(this.leer());
 
-  private readonly consulta = this.documento.defaultView?.matchMedia?.(CONSULTA_OSCURO);
+  private readonly consulta = this.documento.defaultView?.matchMedia?.(CONSULTA_OSCURO) as ConsultaMedia | undefined;
   private readonly sistemaOscuro = signal(Boolean(this.consulta?.matches));
 
   /** Tema efectivamente aplicado, resolviendo `sistema` con prefers-color-scheme (reactivo a cambios del sistema). */
@@ -36,10 +50,13 @@ export class TemaService {
 
   constructor() {
     const consulta = this.consulta;
+    const alCambiar: OyenteTema = (e) => this.sistemaOscuro.set(e.matches);
     if (typeof consulta?.addEventListener === 'function') {
-      const alCambiar = (e: { matches: boolean }) => this.sistemaOscuro.set(e.matches);
       consulta.addEventListener('change', alCambiar);
-      inject(DestroyRef).onDestroy(() => consulta.removeEventListener('change', alCambiar));
+      inject(DestroyRef).onDestroy(() => consulta.removeEventListener?.('change', alCambiar));
+    } else if (typeof consulta?.addListener === 'function') {
+      consulta.addListener(alCambiar);
+      inject(DestroyRef).onDestroy(() => consulta.removeListener?.(alCambiar));
     }
 
     effect(() => {

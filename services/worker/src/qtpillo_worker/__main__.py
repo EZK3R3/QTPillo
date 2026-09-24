@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import signal
+import threading
 
 from .config import (
     cargar_configuracion,
@@ -20,7 +21,7 @@ from .pixelguard import ejecutar_pixelguard
 from .composicion import construir_dependencias_corrida
 from .runtime import WorkerRuntime
 from .orquestacion.redaccion import coordinar_redaccion
-from .orquestacion.neurocnt import procesar_ejecucion_neurocnt
+from .orquestacion.neurocnt import ejecutar_subtrabajo_neurocnt
 from .adaptadores.fuentes.open_meteo import OpenMeteoClient
 from .adaptadores.fuentes.overpass import OverpassClient
 from .adaptadores.fuentes.fixtures_contexto import cargar_fixtures_desarrollo
@@ -42,6 +43,43 @@ from .adaptadores.inferencia.ia_generada import (
 from .orquestacion.contexto import CoordinadorContexto
 
 log = logging.getLogger(__name__)
+
+
+class AccesosPorCorrida:
+    """Referencias de acceso auditado vigentes solo dentro de una corrida.
+
+    Cada corrida corre en su hilo del pool: el mapa es local al hilo y la corrida
+    lo reinicia al empezar, de modo que un análisis nunca reutiliza el acceso que
+    registró otro análisis ni una referencia de Storage de una corrida anterior.
+    """
+
+    def __init__(self) -> None:
+        self._local = threading.local()
+
+    def _mapa(self) -> dict:
+        mapa = getattr(self._local, "accesos", None)
+        if mapa is None:
+            mapa = {}
+            self._local.accesos = mapa
+        return mapa
+
+    def reiniciar(self) -> None:
+        self._local.accesos = {}
+
+    def obtener(self, evidencia_id):
+        return self._mapa().get(evidencia_id)
+
+    def fijar(self, evidencia_id, acceso) -> None:
+        self._mapa()[evidencia_id] = acceso
+
+    # Vista compatible con el parámetro `accesos` de
+    # `composicion.construir_dependencias_corrida`: el mapa por corrida se usa
+    # como el dict de accesos que antes vivía suelto en `main`.
+    def get(self, evidencia_id, default=None):
+        return self._mapa().get(evidencia_id, default)
+
+    def __setitem__(self, evidencia_id, acceso) -> None:
+        self._mapa()[evidencia_id] = acceso
 
 
 def construir_gobierno_ia(postgres: PostgresWorker) -> GobiernoIA:
@@ -136,6 +174,8 @@ def main() -> None:
     # autorización o aceptación vigente la señal queda desactivada/no evaluable.
     proveedores_ia = construir_proveedores_ia(postgres, config)
 
+    accesos_corrida = AccesosPorCorrida()
+
     def consulta_proveedor(token: str) -> ConsultaNormativaWeb:
         return ConsultaNormativaWeb(
             repositorio=RepositorioConsultasPostgres(
@@ -147,6 +187,7 @@ def main() -> None:
     def corrida():
         # La raíz de composición vive en `composicion.py` para que el arnés E2E
         # corra la MISMA composición que producción con la IA congelada.
+        accesos_corrida.reiniciar()
         coordinador = CoordinadorContexto(
             open_meteo=open_meteo,
             overpass=overpass,
@@ -162,6 +203,7 @@ def main() -> None:
             dinov2=dinov2,
             proveedores_ia=proveedores_ia,
             coordinar_redaccion_fn=coordinar_redaccion,
+            accesos=accesos_corrida,
             incluir_neurocnt=True,
             repositorio_neurocnt=repositorio_neurocnt,
             consulta_proveedor=consulta_proveedor,
@@ -175,7 +217,7 @@ def main() -> None:
 
     def comprobar_neurocnt() -> bool:
         """Readiness del subtrabajo: operación cableada e identidades de frontera activa."""
-        if not callable(procesar_ejecucion_neurocnt):
+        if not callable(ejecutar_subtrabajo_neurocnt):
             return False
         fronteras = []
         if config_neurocnt_vlm.habilitado:

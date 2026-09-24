@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
+import logging
 import urllib.error
 import urllib.parse
 import urllib.request
 from typing import Callable
 
 from . import validar_ruta_storage
+
+log = logging.getLogger(__name__)
 
 
 class AccesoTransitorio(IOError):
@@ -52,7 +55,10 @@ class SupabaseStorage:
             if close:
                 close()
             return True
-        except (urllib.error.URLError, TimeoutError, OSError):
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            # Solo la clase y el estado HTTP: el mensaje puede traer la URL.
+            log.warning("storage_sonda_fallida clase=%s estado_http=%s",
+                        type(exc).__name__, getattr(exc, "code", None) or "-")
             return False
 
     def descargar_origen(self, bucket: str, ruta: str, *, timeout: float = 30) -> bytes:

@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 
 import AxeBuilder from '@axe-core/playwright';
 import type { Page, Route } from '@playwright/test';
+import { emularEsquema } from './esquema';
 
 /**
  * Fixtures e2e del portal ciudadano (grupo B1): sesión sintética inyectada en `localStorage` con la forma que persiste
@@ -297,11 +298,11 @@ export async function violacionesSerias(page: Page): Promise<string[]> {
 
 /** axe en claro y en oscuro (emulando `prefers-color-scheme`); devuelve las violaciones de ambos con su tema. */
 export async function violacionesClaroYOscuro(page: Page): Promise<string[]> {
-  await page.emulateMedia({ colorScheme: 'light' });
+  await emularEsquema(page, 'light');
   const claro = (await violacionesSerias(page)).map((v) => `claro · ${v}`);
-  await page.emulateMedia({ colorScheme: 'dark' });
+  await emularEsquema(page, 'dark');
   const oscuro = (await violacionesSerias(page)).map((v) => `oscuro · ${v}`);
-  await page.emulateMedia({ colorScheme: 'light' });
+  await emularEsquema(page, 'light');
   return [...claro, ...oscuro];
 }
 

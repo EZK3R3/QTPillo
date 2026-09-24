@@ -31,6 +31,7 @@ import { IsologoComponent } from '../compartido/ui/isologo.component';
 import { PatronConvergenciaComponent } from '../compartido/ui/patron-convergencia.component';
 import { PanelAccesoComponent } from '../funcionalidades/cuenta/panel-acceso.component';
 import { RecordatorioPicoPlacaComponent } from '../funcionalidades/infracciones/recordatorio-pico-placa.component';
+import { ConsultaRapidaComponent } from './consulta-rapida.component';
 
 interface Paso {
   readonly titulo: string;
@@ -96,7 +97,7 @@ const GARANTIAS: readonly Garantia[] = [
  * cuenta con el correo, sin contraseña; saludo y resumen con sesión; «Ir al backoffice» para el personal) y el semáforo
  * de pico y placa del dígito recordado (`qx-recordatorio-pico-placa`). Panel y recordatorio se cargan diferidos: no
  * pesan en la portada ni retrasan el CTA. Abrirla NO crea sesión ni llama a Auth. Debajo: cómo funciona, lo que
- * garantizamos y la consulta rápida de pico y placa.
+ * garantizamos y la consulta rápida de pico y placa (`qx-consulta-rapida`).
  */
 @Component({
   selector: 'qx-inicio',
@@ -105,6 +106,7 @@ const GARANTIAS: readonly Garantia[] = [
     RouterLink,
     NgIcon,
     BotonComponent,
+    ConsultaRapidaComponent,
     EsqueletoComponent,
     IsologoComponent,
     PanelAccesoComponent,
@@ -219,21 +221,7 @@ const GARANTIAS: readonly Garantia[] = [
         </ul>
       </section>
 
-      <section class="banda" aria-labelledby="titulo-consulta" data-testid="consulta-rapida">
-        <div class="qx-container banda-fila">
-          <qx-isologo variante="negativo" [tamano]="56" etiqueta="" />
-          <div class="banda-texto">
-            <h2 id="titulo-consulta">Consulta rápida</h2>
-            <p>¿Tu vehículo tiene pico y placa hoy? Revísalo en segundos. La placa no sale de tu teléfono.</p>
-          </div>
-          <div class="banda-acciones">
-            <a class="solido" routerLink="/infracciones/pico-y-placa" data-testid="lnk-pico-y-placa-inicio">
-              <ng-icon name="lucideCar" size="24" strokeWidth="1.5" aria-hidden="true" />Consultar pico y placa
-            </a>
-            <a routerLink="/infracciones">Ver infracciones y valores</a>
-          </div>
-        </div>
-      </section>
+      <qx-consulta-rapida />
     </div>
   `,
   styles: `
@@ -260,11 +248,10 @@ const GARANTIAS: readonly Garantia[] = [
     .texto-acceso { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
     .titulo-acceso { font-weight: var(--qx-weight-bold); color: var(--qx-text); line-height: 1.25; }
     .detalle-acceso { font-size: var(--qx-size-sm); color: var(--qx-text-muted); line-height: var(--qx-lh-sm); }
-    .cuenta, .mas, .banda a {
+    .cuenta, .mas {
       display: inline-flex; align-items: center; gap: var(--qx-space-2); min-height: var(--qx-tap-min);
-      padding-inline: var(--qx-space-3); border-radius: var(--qx-radius); font-weight: var(--qx-weight-bold); text-decoration: none;
+      border-radius: var(--qx-radius); font-weight: var(--qx-weight-bold); text-decoration: none;
     }
-    .cuenta { padding-inline: 0; }
     .como-encabezado p { max-width: 56ch; }
     h2, h3 { margin: 0; }
     .como-cuerpo { display: grid; gap: var(--qx-space-5); margin-block: var(--qx-space-5); }
@@ -282,7 +269,6 @@ const GARANTIAS: readonly Garantia[] = [
       border: 1.5px solid var(--qx-text-link); color: var(--qx-text-link); font-weight: var(--qx-weight-bold);
     }
     .paso.activo .numero { background: var(--qx-text-link); color: var(--qx-bg); }
-    .mas { padding-inline: 0; }
     .garantias ul { list-style: none; margin: var(--qx-space-5) 0 0; padding: 0; display: grid; gap: var(--qx-space-4); }
     .garantias li { padding: var(--qx-space-5); border-radius: var(--qx-radius); background: var(--qx-bg-subtle); }
     .garantias p { margin: var(--qx-space-1) 0 0; }
@@ -292,14 +278,6 @@ const GARANTIAS: readonly Garantia[] = [
       color: var(--qx-text-link);
     }
     .garantias h3 { font-size: var(--qx-size-body); line-height: var(--qx-lh-body); }
-    .banda { background: var(--qx-dark); color: var(--qx-white); padding-block: var(--qx-space-6); }
-    .banda-fila { display: flex; flex-direction: column; gap: var(--qx-space-4); }
-    .banda h2, .banda p { color: var(--qx-white); margin: 0; }
-    .banda p { margin-top: var(--qx-space-1); }
-    .banda-acciones { display: flex; flex-wrap: wrap; gap: var(--qx-space-3); }
-    .banda a { color: var(--qx-white); }
-    .banda a.solido { background: var(--qx-white); color: var(--qx-dark); padding-inline: var(--qx-space-5); }
-    .banda a:focus-visible { outline: 2px solid var(--qx-white); outline-offset: 2px; }
     @media (min-width: 640px) {
       .garantias ul { grid-template-columns: repeat(2, 1fr); }
       .cta-reportar { align-self: flex-start; min-width: 240px; }
@@ -311,8 +289,6 @@ const GARANTIAS: readonly Garantia[] = [
       .como-cuerpo { grid-template-columns: 320px 1fr; align-items: center; gap: var(--qx-space-7); }
       .patron { width: 100%; position: sticky; top: 96px; }
       .garantias ul { grid-template-columns: repeat(4, 1fr); }
-      .banda-fila { flex-direction: row; align-items: center; }
-      .banda-texto { flex: 1; }
     }
   `,
 })

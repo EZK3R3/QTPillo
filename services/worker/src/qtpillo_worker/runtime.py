@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from .config import ConfiguracionWorker
+from .errores import describir_error
 from .orquestacion.analisis import procesar_corrida
 
 log = logging.getLogger(__name__)
@@ -52,28 +53,33 @@ class WorkerRuntime:
             if nombre.startswith("comprobar_") and nombre != "comprobar_dependencias"
         )
         if sondas:
-            fallidas = [nombre for nombre in sondas if not self._sonda_lista(nombre)]
+            causas: dict[str, str] = {}
+            fallidas = [nombre for nombre in sondas if not self._sonda_lista(nombre, causas)]
             ok = not fallidas
             if ok and self._readiness_logueada is not True:
                 log.info("worker_listo")
             elif not ok and self._readiness_logueada is not False:
-                log.warning("worker_no_listo: %s", fallidas)
+                # Una línea por transición: sondas caídas y, si lanzaron, clase y
+                # SQLSTATE de la excepción; nunca su mensaje.
+                log.warning("worker_no_listo: %s causas=%s", fallidas, causas or "-")
             self._readiness_logueada = ok
         else:
             try:
                 checker = self.deps.get("comprobar_dependencias")
                 ok = bool(checker()) if checker else True
             except Exception as exc:  # noqa: BLE001
-                log.error("worker_dependency_unavailable: %s", _safe(str(exc)))
+                log.error("worker_dependency_unavailable %s", describir_error(exc))
                 ok = False
         self._healthy = ok
         self._ready = ok
         return ok
 
-    def _sonda_lista(self, nombre: str) -> bool:
+    def _sonda_lista(self, nombre: str, causas: dict[str, str] | None = None) -> bool:
         try:
             return bool(self.deps[nombre]())
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            if causas is not None:
+                causas[nombre] = describir_error(exc)
             return False
 
     def solicitar_apagado(self) -> None:
@@ -105,7 +111,7 @@ class WorkerRuntime:
                             try:
                                 original_latir(trabajo["analisis_id"])
                             except Exception as exc:  # noqa: BLE001
-                                log.warning("worker_heartbeat_failed: %s", _safe(str(exc)))
+                                log.warning("worker_heartbeat_failed %s", describir_error(exc))
                     nonlocal heartbeat_thread
                     heartbeat_thread = threading.Thread(target=heartbeat, daemon=True)
                     heartbeat_thread.start()
@@ -150,10 +156,8 @@ class WorkerRuntime:
                     except Exception as exc:  # noqa: BLE001
                         self._healthy = False
                         self._ready = False
-                        log.error("worker_cycle_failed: %s", _safe(str(exc)))
+                        log.error("worker_cycle_failed %s", describir_error(exc))
                 self._sleep(self.config.poll_interval_s)
                 cycles += 1
 
 
-def _safe(message: str) -> str:
-    return message.replace("\n", " ")[:200]

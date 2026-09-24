@@ -8,6 +8,7 @@ import {
   VERIFICACION_INTEGRA,
   VERIFICACION_ROTA,
 } from '../src/app/funcionalidades/verificacion/verificacion.fixtures';
+import { emularEsquema } from './fixtures/esquema';
 
 /**
  * E10 — verificación pública sin sesión. `/verificar` (formulario) y `/verificar/:expediente`
@@ -59,7 +60,7 @@ async function textoDocumento(page: Page): Promise<string> {
 test.describe('verificación pública: /verificar', () => {
   for (const esquema of ['light', 'dark'] as const) {
     test(`es accesible sin sesión en tema ${esquema === 'light' ? 'claro' : 'oscuro'}`, async ({ page }) => {
-      await page.emulateMedia({ colorScheme: esquema });
+      await emularEsquema(page, esquema);
       await page.goto('/verificar');
       await expect(page.getByTestId('input-expediente')).toBeVisible();
       await expect(page.getByTestId('que-comprueba')).toBeVisible();
@@ -101,7 +102,7 @@ test.describe('verificación pública: documento con respuesta interceptada', ()
     const errores: string[] = [];
     page.on('pageerror', (e) => errores.push(e.message));
     const peticiones = await responderRpc(page, VERIFICACION_INTEGRA);
-    await page.emulateMedia({ colorScheme: 'light' });
+    await emularEsquema(page, 'light');
     await page.goto('/verificar/QTP-2026-000342');
 
     const resultado = page.getByTestId('resultado-integridad');
@@ -145,7 +146,7 @@ test.describe('verificación pública: documento con respuesta interceptada', ()
 
     expect(errores).toEqual([]);
     expect(await violacionesSerias(page)).toEqual([]);
-    await page.emulateMedia({ colorScheme: 'dark' });
+    await emularEsquema(page, 'dark');
     expect(await violacionesSerias(page)).toEqual([]);
   });
 

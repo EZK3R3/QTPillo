@@ -5,6 +5,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect as expectBase, test, type Page } from '@playwright/test';
 
 import { CIUDAD_SINTETICA, MAPA_CALOR_SINTETICO, MAPA_CALOR_VACIO, claveSesion, interceptarMapa, sesionSintetica } from './fixtures/mapa-calor';
+import { emularEsquema } from './fixtures/esquema';
 
 /**
  * E3 — mapa de calor y series (`/backoffice/mapa`, DA-13 a DA-15) SIN datos reales y SIN iniciar sesión:
@@ -156,7 +157,7 @@ test.describe('mapa de calor y series con datos interceptados (E3)', () => {
     expect(errores).toEqual([]);
 
     expect(await violacionesSerias(page)).toEqual([]);
-    await page.emulateMedia({ colorScheme: 'dark' });
+    await emularEsquema(page, 'dark');
     expect(await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(true);
     expect(await violacionesSerias(page)).toEqual([]);
   });
