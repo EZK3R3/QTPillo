@@ -2,9 +2,12 @@
 -- QTPillo · test 12 · seeds normativos y de configuracion (lotes 19-24)
 -- Garantia: los catalogos llegan por migraciones de datos IDEMPOTENTES (el arnes las
 -- aplica tres veces: los conteos exactos lo prueban), toda fila normativa declara fuente y
--- estado de verificacion, la deuda de cotejo es consultable (PENDIENTE:), y los perfiles de
--- ejecucion sembrados por migracion forman una sola linea: perfil-2026-09-v10 vigente, sin
--- calibrar, con 13 modelos sobre el pipeline v10, y v1..v9 retirados con su vigencia cerrada.
+-- estado de verificacion, y los perfiles de ejecucion sembrados por migracion forman una sola
+-- linea: perfil-2026-09-v10 vigente, sin calibrar, con 13 modelos sobre el pipeline v10, y
+-- v1..v9 retirados con su vigencia cerrada.
+-- El corpus CNT ya no llega como deuda: la migracion 91 carga el texto cotejado de los 5
+-- codigos y sus 19 literales (0 PENDIENTE, 0 placeholders) SIN verificar; la firma sigue
+-- siendo un acto humano por publicar_corpus_cnt() y este test no la presume.
 -- =============================================================================
 begin;
 select * from no_plan();
@@ -43,9 +46,32 @@ select is((select count(*)::int from public.infraccion_literales where codigo_in
           13, 'C.02 tiene 13 literales (a-m)');
 select is((select count(*)::int from public.infraccion_literales where codigo_infraccion = 'C.14'),
           5, 'C.14 tiene 5 literales (a-e)');
-select ok(exists (select 1 from public.infraccion_literales
-                   where codigo_infraccion = 'C.24' and literal = 'e'),
-          'C.24 literal e sigue siendo el UNICO literal transcrito verbatim');
+select is((select array_agg(literal order by literal) from public.infraccion_literales
+            where codigo_infraccion = 'C.02'),
+          array['a','b','c','d','e','f','g','h','i','j','k','l','m'],
+          'C.02 tiene la secuencia oficial a-m (13 literales)');
+-- Correcciones materiales del cotejo (migracion 91, CA-neurocnt-corpus-contenido):
+select is((select descripcion from public.infraccion_literales
+            where codigo_infraccion = 'C.02' and literal = 'g'),
+          'A una distancia mayor de treinta (30) centímetros de la acera o mayor a cinco (5) metros de la intersección',
+          'C.02/g es el texto oficial de distancia de 30 cm, NO el de ciclorrutas');
+select is((select descripcion from public.infraccion_literales
+            where codigo_infraccion = 'C.02' and literal = 'f'),
+          'En carriles dedicados al transporte masivo sin autorización',
+          'C.02/f es carriles de transporte masivo en la secuencia oficial');
+select ok((select descripcion from public.infraccion_literales
+            where codigo_infraccion = 'C.14' and literal = 'c') like '%ciclorrutas%',
+          'C.14/c contiene el texto de ciclorrutas que la fuente oficial le asigna');
+select ok((select descripcion from public.infraccion_literales
+            where codigo_infraccion = 'C.24' and literal = 'e') like '%casco de seguridad%',
+          'C.24/e conserva el texto de casco de seguridad de la Res. 3027 C.24(e)');
+select is((select count(*)::int from public.infraccion_literales
+            where codigo_infraccion in ('C.02','C.14','C.24')
+              and fuente_normativa = 'Res. 3027/2010 art. 1 lit. ' || codigo_infraccion || '(' || literal || ') (SISJUR i=40067)'),
+          19, 'los 19 literales citan su ubicacion exacta en la Res. 3027');
+select is((select count(*)::int from public.infraccion_literales
+            where descripcion like '[texto por transcribir%'), 0,
+          'ningun literal conserva el placeholder de transcripcion');
 select is((select count(*)::int from public.infraccion_literales where verificado), 0,
           'ninguna verificacion anonima se hereda: C.24/e queda pendiente de reverificacion con procedencia');
 select is((select count(*)::int from public.infraccion_literales where verificacion_huella is not null), 0,
@@ -59,8 +85,8 @@ select is((select count(*)::int from public.infraccion_literales
 -- La deuda normativa es CONSULTABLE, nunca un null.
 select is((select count(*)::int from public.infracciones where fuente_normativa is null), 0,
           'ninguna infraccion tiene fuente_normativa null');
-select is((select count(*)::int from public.infraccion_literales where fuente_normativa like 'PENDIENTE:%'), 18,
-          'los 18 literales sin cotejar llevan el marcador PENDIENTE:');
+select is((select count(*)::int from public.infraccion_literales where fuente_normativa like 'PENDIENTE:%'), 0,
+          'el corpus CNT quedo cotejado (migracion 91): ningun literal lleva el marcador PENDIENTE:');
 select is((select count(*)::int from public.dias_no_habiles where fuente_normativa like 'PENDIENTE:%'), 5,
           'los 5 festivos de calculo liturgico llevan PENDIENTE:');
 select is((select count(*)::int from public.reglas_pico_placa where fuente_normativa like 'PENDIENTE:%'), 10,
