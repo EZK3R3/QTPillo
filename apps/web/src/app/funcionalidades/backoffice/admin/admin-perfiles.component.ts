@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 
 import { AvisoComponent } from '../../../compartido/ui/aviso.component';
-import { BotonComponent } from '../../../compartido/ui/boton.component';
+import { BotonComponent, MENSAJE_FALTAN_OBLIGATORIOS } from '../../../compartido/ui/boton.component';
 import { formatearFechaHora } from '../../../compartido/ui/formato-es-co';
 import { leerVigencia, validarBorrador, type BorradorPerfil } from '../admin.logica';
 import { AdminConfiguracionService, type VersionConfiguracion } from '../servicios/admin-configuracion.service';
@@ -98,7 +98,7 @@ const BORRADOR_VACIO: BorradorPerfil = { clave: '', pipelineId: null, pesosId: n
               </ul>
             }
             <div class="botones">
-              <qx-boton tipo="submit" testid="btn-crear-borrador" [deshabilitado]="!vigente() || erroresBorrador().length > 0 || !borrador().clave" [ocupado]="ocupado()">Crear borrador</qx-boton>
+              <qx-boton tipo="submit" testid="btn-crear-borrador" [deshabilitado]="!vigente() || erroresBorrador().length > 0 || !borrador().clave" [ocupado]="ocupado()" [motivo]="motivoBloqueo()">Crear borrador</qx-boton>
             </div>
           </form>
         }
@@ -169,6 +169,8 @@ export class AdminPerfilesComponent {
         )
       : [],
   );
+  /** «Faltan campos obligatorios» solo cuando el bloqueo es por la clave del borrador vacía. */
+  protected readonly motivoBloqueo = computed(() => (!this.borrador().clave ? MENSAJE_FALTAN_OBLIGATORIOS : null));
 
   constructor() {
     void this.cargar();

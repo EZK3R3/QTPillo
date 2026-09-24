@@ -5,6 +5,7 @@ import { provideEchartsCore } from 'ngx-echarts';
 import { vi } from 'vitest';
 
 import { SesionService } from '../../../compartido/clientes/sesion.service';
+import { MENSAJE_FALTAN_OBLIGATORIOS } from '../../../compartido/ui/boton.component';
 import { CIUDAD_SINTETICA, INFRACCIONES_SINTETICAS, MAPA_CALOR_SINTETICO, MAPA_CALOR_VACIO, SERIE_SINTETICA } from './mapa-calor.fixtures';
 import { ErrorFormaMapa, NOMBRE_LIMITE, rangoPorDefecto, type ArgumentosMapaCalor, type GeoJsonMapa, type RespuestaMapaCalor } from './mapa-calor.logica';
 import { MapaCalorComponent } from './mapa-calor.component';
@@ -142,6 +143,33 @@ describe('MapaCalorComponent', () => {
     await fijar('filtro-hasta', '2027-09-17');
     expect(por('error-filtros')?.textContent).toContain('no puede superar 366 días');
     expect(por<HTMLButtonElement>('btn-aplicar-filtros')!.disabled).toBe(true);
+  });
+
+  it('con una fecha obligatoria vacía deshabilita el botón y muestra «Faltan campos obligatorios»', async () => {
+    const { por, fijar } = await montar();
+    await fijar('filtro-desde', '');
+
+    expect(por<HTMLButtonElement>('btn-aplicar-filtros')!.disabled).toBe(true);
+    expect(por('btn-aplicar-filtros-motivo')?.textContent).toBe(MENSAJE_FALTAN_OBLIGATORIOS);
+  });
+
+  it('un rango invertido bloquea el botón pero no es un «faltan campos»', async () => {
+    const { por, fijar } = await montar();
+    await fijar('filtro-desde', '2026-09-15');
+    await fijar('filtro-hasta', '2026-09-01');
+
+    expect(por('error-filtros')?.textContent).toContain('La fecha inicial debe ser igual o anterior a la final.');
+    expect(por<HTMLButtonElement>('btn-aplicar-filtros')!.disabled).toBe(true);
+    expect(por('btn-aplicar-filtros-motivo')).toBeNull();
+  });
+
+  it('con un filtro válido el botón queda habilitado y sin mensaje', async () => {
+    const { por, fijar } = await montar();
+    await fijar('filtro-desde', '2026-08-17');
+    await fijar('filtro-hasta', '2026-09-15');
+
+    expect(por<HTMLButtonElement>('btn-aplicar-filtros')!.disabled).toBe(false);
+    expect(por('btn-aplicar-filtros-motivo')).toBeNull();
   });
 
   it('con filtros válidos consulta mapa y serie, registra el GeoJSON como objeto y muestra k_minimo, supresión, mapa y tablas', async () => {

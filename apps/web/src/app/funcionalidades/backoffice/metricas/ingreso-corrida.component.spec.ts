@@ -5,6 +5,7 @@ import corridaValida from '@contratos/examples/evaluacion_corrida.v1.valido.json
 import { of } from 'rxjs';
 import { vi } from 'vitest';
 
+import { MENSAJE_FALTAN_OBLIGATORIOS } from '../../../compartido/ui/boton.component';
 import { IngresoCorridaComponent } from './ingreso-corrida.component';
 import { ErrorMetricas, MetricasService, type CorridaResumen } from './metricas.service';
 
@@ -250,5 +251,41 @@ describe('IngresoCorridaComponent — retirar', () => {
     await esperarA(() => porTestid('aviso-corrida') !== null, tick);
     expect(porTestid('aviso-corrida')?.textContent).toContain('MET-RETIRADA');
     expect(porTestid('formulario-retiro')).not.toBeNull();
+  });
+
+  it('con el panel de retiro recién abierto muestra «Faltan campos obligatorios»', async () => {
+    const { porTestid, todos, estable } = await montar();
+    (todos('retirar-corrida')[0] as HTMLButtonElement).click();
+    await estable();
+
+    expect((porTestid('btn-confirmar-retiro') as HTMLButtonElement).disabled).toBe(true);
+    expect(porTestid('btn-confirmar-retiro-motivo')?.textContent).toBe(MENSAJE_FALTAN_OBLIGATORIOS);
+  });
+
+  it('un motivo de más de 200 caracteres bloquea sin decir «faltan campos»', async () => {
+    const { porTestid, todos, estable } = await montar();
+    (todos('retirar-corrida')[0] as HTMLButtonElement).click();
+    await estable();
+    const motivo = porTestid('motivo-retiro') as HTMLTextAreaElement;
+    motivo.value = 'a'.repeat(201);
+    motivo.dispatchEvent(new Event('input'));
+    await estable();
+
+    expect((porTestid('btn-confirmar-retiro') as HTMLButtonElement).disabled).toBe(true);
+    expect(porTestid('error-motivo')?.textContent).toMatch(/200/);
+    expect(porTestid('btn-confirmar-retiro-motivo')).toBeNull();
+  });
+
+  it('con un motivo válido el botón queda habilitado y sin mensaje', async () => {
+    const { porTestid, todos, estable } = await montar();
+    (todos('retirar-corrida')[0] as HTMLButtonElement).click();
+    await estable();
+    const motivo = porTestid('motivo-retiro') as HTMLTextAreaElement;
+    motivo.value = 'Motivo de diez';
+    motivo.dispatchEvent(new Event('input'));
+    await estable();
+
+    expect((porTestid('btn-confirmar-retiro') as HTMLButtonElement).disabled).toBe(false);
+    expect(porTestid('btn-confirmar-retiro-motivo')).toBeNull();
   });
 });

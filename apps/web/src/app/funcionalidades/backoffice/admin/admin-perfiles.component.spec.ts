@@ -1,5 +1,6 @@
 import { vi } from 'vitest';
 
+import { MENSAJE_FALTAN_OBLIGATORIOS } from '../../../compartido/ui/boton.component';
 import { AdminConfiguracionService, type VersionConfiguracion } from '../servicios/admin-configuracion.service';
 import { AdminService, type PerfilEjecucionAdmin } from '../servicios/admin.service';
 import { AdminPerfilesComponent } from './admin-perfiles.component';
@@ -109,6 +110,27 @@ describe('AdminPerfilesComponent', () => {
     expect(admin.crearBorradorPerfil).toHaveBeenCalledWith({ clave: 'perfil-2026-11-v1', pipelineId: null, pesosId: 'pesos-2', umbralesId: null, bandasId: null, notas: 'Pesos recalibrados' });
     expect(porTestid('admin-aviso')?.textContent).toContain('Borrador perfil-2026-11-v1 creado');
     expect(porTestid<HTMLInputElement>('input-clave-perfil')?.value).toBe('');
+  });
+
+  it('con el borrador vacío deshabilita «Crear borrador» y muestra «Faltan campos obligatorios»', async () => {
+    const { porTestid } = await montar();
+    expect(porTestid<HTMLButtonElement>('btn-crear-borrador')?.disabled).toBe(true);
+    expect(porTestid('btn-crear-borrador-motivo')?.textContent).toBe(MENSAJE_FALTAN_OBLIGATORIOS);
+  });
+
+  it('una clave con forma inválida bloquea el botón pero no es un «faltan campos»', async () => {
+    const { escribir, porTestid } = await montar();
+    await escribir('input-clave-perfil', 'perfil-malo');
+    expect(porTestid('errores-borrador')?.textContent).toMatch(/perfil-AAAA-MM-vN/);
+    expect(porTestid<HTMLButtonElement>('btn-crear-borrador')?.disabled).toBe(true);
+    expect(porTestid('btn-crear-borrador-motivo')).toBeNull();
+  });
+
+  it('con una clave válida el botón queda habilitado y sin mensaje', async () => {
+    const { escribir, porTestid } = await montar();
+    await escribir('input-clave-perfil', 'perfil-2026-11-v1');
+    expect(porTestid<HTMLButtonElement>('btn-crear-borrador')?.disabled).toBe(false);
+    expect(porTestid('btn-crear-borrador-motivo')).toBeNull();
   });
 
   it('cancelar la confirmación no crea nada; sin perfil vigente no se puede crear', async () => {

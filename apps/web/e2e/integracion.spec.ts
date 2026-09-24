@@ -229,6 +229,24 @@ test.describe('consola de integración (C2)', () => {
     await expect(page.getByTestId('api-key-estado')).toContainText('Sin clave en memoria', { timeout: 20_000 });
   });
 
+  test('C2-E3: con la clave vacía «Usar esta clave» explica el bloqueo; al escribirla desaparece', async ({ page }) => {
+    await abrirConsola(page, { perfil: 'administrador' }, `${CONSOLA}/playground`);
+    await expect(page.getByTestId('form-api-key')).toBeVisible({ timeout: 20_000 });
+
+    const boton = page.getByTestId('btn-guardar-api-key');
+    const envoltorio = page.getByTestId('btn-guardar-api-key-envoltorio');
+    const mensaje = page.getByTestId('btn-guardar-api-key-motivo');
+    await expect(boton).toBeDisabled();
+    await expect(mensaje).toBeHidden();
+    await envoltorio.hover();
+    await expect(mensaje).toBeVisible();
+    await expect(mensaje).toHaveText('Faltan campos obligatorios');
+
+    await page.getByTestId('input-api-key').fill(API_KEY);
+    await expect(boton).toBeEnabled();
+    await expect(mensaje).toHaveCount(0);
+  });
+
   // ── E4 · línea de tiempo de una lectura ───────────────────────────────────────────────
   test('C2-E4: una lectura por el espejo REST pinta petición → respuesta → auditoría → custodia y valida el contrato', async ({ page }) => {
     test.skip(!REST_DISPONIBLE, 'Este build no define PUBLIC_API_URL');

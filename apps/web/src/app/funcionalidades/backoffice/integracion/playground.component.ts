@@ -3,7 +3,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import type { RespuestaIntegracion, ToolIntegracion, TransporteIntegracion } from '../../../compartido/clientes/integracion-cliente';
 import { validarContraEsquema, type NombreEsquema } from '../../../compartido/contratos/validador-esquema';
 import { AvisoComponent } from '../../../compartido/ui/aviso.component';
-import { BotonComponent } from '../../../compartido/ui/boton.component';
+import { BotonComponent, MENSAJE_FALTAN_OBLIGATORIOS } from '../../../compartido/ui/boton.component';
 import { EscrituraAdminService } from '../admin/escritura-admin.service';
 import { SeccionAdminComponent } from '../admin/seccion-admin.component';
 import { ClaveApiService } from './clave-api.service';
@@ -106,7 +106,7 @@ const ESPERA_AUDITORIA_MS = 600;
             </div>
           </div>
           <div class="botones">
-            <qx-boton tipo="submit" testid="btn-guardar-api-key" [deshabilitado]="borrador().trim() === ''">Usar esta clave</qx-boton>
+            <qx-boton tipo="submit" testid="btn-guardar-api-key" [deshabilitado]="borrador().trim() === ''" [motivo]="motivoBloqueo()">Usar esta clave</qx-boton>
             <qx-boton variante="secundaria" testid="btn-olvidar-api-key" [deshabilitado]="!claves.hayClave()" (pulsado)="olvidar()">Olvidar clave</qx-boton>
           </div>
         </form>
@@ -330,6 +330,8 @@ export class PlaygroundComponent {
   protected readonly toolsVisibles = computed(() => TOOLS_INTEGRACION.filter((t) => toolPermitida(this.demo(), t.nombre)));
   protected readonly playgroundOculto = computed(() => estaOculta(this.demo(), 'playground_libre'));
   protected readonly puedeInvocar = computed(() => this.claves.hayClave() && !this.ocupado() && this.integracion.cliente.disponible(this.transporte()));
+  /** Falta el dato obligatorio a la vista (la api key): el botón lo explica. */
+  protected readonly motivoBloqueo = computed(() => (this.borrador().trim() === '' ? MENSAJE_FALTAN_OBLIGATORIOS : null));
 
   constructor() {
     void propiedadesArgumentos().then((p) => this.propiedades.set(p));

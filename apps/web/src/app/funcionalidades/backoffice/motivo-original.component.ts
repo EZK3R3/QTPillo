@@ -9,7 +9,7 @@ import {
   type MotivoOriginal,
 } from '../../compartido/clientes/api-custodia.logica';
 import { AvisoComponent } from '../../compartido/ui/aviso.component';
-import { BotonComponent } from '../../compartido/ui/boton.component';
+import { BotonComponent, MENSAJE_FALTAN_OBLIGATORIOS } from '../../compartido/ui/boton.component';
 
 export interface DatosMotivoOriginal {
   /** Número de la evidencia dentro del reporte (para nombrarla sin ids). */
@@ -48,7 +48,7 @@ export interface DatosMotivoOriginal {
     <qx-aviso tono="warning" testid="aviso-motivo-original">El acceso queda en la cadena de custodia y en la auditoría; no se puede borrar.</qx-aviso>
     <div class="acciones">
       <qx-boton variante="fantasma" testid="btn-cancelar-motivo-original" (pulsado)="ref.close(null)">Cancelar</qx-boton>
-      <qx-boton testid="btn-confirmar-motivo-original" [deshabilitado]="!listo()" (pulsado)="confirmar()">Abrir el original</qx-boton>
+      <qx-boton testid="btn-confirmar-motivo-original" [deshabilitado]="!listo()" [motivo]="motivoBloqueo()" (pulsado)="confirmar()">Abrir el original</qx-boton>
     </div>
   `,
   styles: `
@@ -78,6 +78,8 @@ export class MotivoOriginalComponent {
   protected readonly motivo = signal<MotivoOriginal | null>(null);
   protected readonly confirma = signal(false);
   protected readonly listo = computed(() => this.motivo() !== null && this.confirma());
+  /** «Faltan campos obligatorios» solo mientras no se haya elegido el motivo (la casilla no es un «campo»). */
+  protected readonly motivoBloqueo = computed(() => (this.motivo() === null ? MENSAJE_FALTAN_OBLIGATORIOS : null));
 
   protected elegir(valor: string): void {
     this.motivo.set(esMotivoOriginal(valor) ? valor : null);

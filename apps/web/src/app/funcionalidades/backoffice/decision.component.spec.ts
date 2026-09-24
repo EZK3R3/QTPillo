@@ -4,6 +4,7 @@ import type { DecisionRegistradaV1 } from '@contratos/generated/ts/decision_regi
 import { of } from 'rxjs';
 import { vi } from 'vitest';
 
+import { MENSAJE_FALTAN_OBLIGATORIOS } from '../../compartido/ui/boton.component';
 import { AVISO_SIN_FIRMA, DecisionComponent, type DecisionRegistradaEvento } from './decision.component';
 import { ErrorDecisionRegistrada, type ContextoDecision } from './decision.logica';
 import type { ResultadoDecision, ViaDecision } from './decision/puerto-decision';
@@ -123,6 +124,66 @@ describe('DecisionComponent', () => {
     motivo.dispatchEvent(new Event('input'));
     await refrescar();
     expect(registrar()?.disabled).toBe(false);
+  });
+
+  it('muestra «Faltan campos obligatorios» cuando falta un dato de la decisión', async () => {
+    const { porTestid, refrescar } = await montar();
+    porTestid<HTMLButtonElement>('btn-rechazar')?.click();
+    await refrescar();
+    const categoria = porTestid<HTMLSelectElement>('select-categoria');
+    if (!categoria) throw new Error('sin categoría');
+    categoria.value = 'no_es_infraccion';
+    categoria.dispatchEvent(new Event('change'));
+    await refrescar();
+
+    expect(porTestid<HTMLButtonElement>('btn-registrar-decision')?.disabled).toBe(true);
+    expect(porTestid('btn-registrar-decision-motivo')?.textContent).toBe(MENSAJE_FALTAN_OBLIGATORIOS);
+  });
+
+  it('no muestra el mensaje cuando el bloqueo no es por datos obligatorios (sin score vigente)', async () => {
+    const { porTestid, refrescar } = await montar({ ...CONTEXTO, scoreVigenteId: null });
+    porTestid<HTMLButtonElement>('btn-aprobar')?.click();
+    await refrescar();
+    const codigo = porTestid<HTMLSelectElement>('select-codigo');
+    const motivo = porTestid<HTMLTextAreaElement>('input-motivo');
+    if (!codigo || !motivo) throw new Error('formulario incompleto');
+    codigo.value = 'C.02';
+    codigo.dispatchEvent(new Event('change'));
+    await refrescar();
+    const literal = porTestid<HTMLSelectElement>('select-literal');
+    if (!literal) throw new Error('sin literal');
+    literal.value = 'a';
+    literal.dispatchEvent(new Event('change'));
+    const casilla = porTestid<HTMLInputElement>('chk-confirmo-codigo');
+    if (!casilla) throw new Error('sin casilla');
+    casilla.checked = true;
+    casilla.dispatchEvent(new Event('change'));
+    motivo.value = 'Vehículo sobre el andén con placa legible.';
+    motivo.dispatchEvent(new Event('input'));
+    await refrescar();
+
+    expect(porTestid<HTMLButtonElement>('btn-registrar-decision')?.disabled).toBe(true);
+    expect(porTestid('decision-pendientes')?.textContent).toContain('score');
+    expect(porTestid('btn-registrar-decision-motivo')).toBeNull();
+  });
+
+  it('el mensaje desaparece al completar los datos', async () => {
+    const { porTestid, refrescar } = await montar();
+    porTestid<HTMLButtonElement>('btn-rechazar')?.click();
+    await refrescar();
+    expect(porTestid('btn-registrar-decision-motivo')).not.toBeNull();
+
+    const categoria = porTestid<HTMLSelectElement>('select-categoria');
+    const motivo = porTestid<HTMLTextAreaElement>('input-motivo');
+    if (!categoria || !motivo) throw new Error('formulario incompleto');
+    categoria.value = 'no_es_infraccion';
+    categoria.dispatchEvent(new Event('change'));
+    motivo.value = 'No hay vehículo en la zona señalada por el ciudadano.';
+    motivo.dispatchEvent(new Event('input'));
+    await refrescar();
+
+    expect(porTestid<HTMLButtonElement>('btn-registrar-decision')?.disabled).toBe(false);
+    expect(porTestid('btn-registrar-decision-motivo')).toBeNull();
   });
 
   it('aprobar no se habilita sin la casilla de confirmación explícita', async () => {

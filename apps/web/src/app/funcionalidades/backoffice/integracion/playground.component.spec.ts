@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { OpcionesInvocacion, RespuestaIntegracion } from '../../../compartido/clientes/integracion-cliente';
+import { MENSAJE_FALTAN_OBLIGATORIOS } from '../../../compartido/ui/boton.component';
 import { montarComponente, proveedorDialogo } from '../admin/pruebas-admin.fixtures';
 import { ClaveApiService } from './clave-api.service';
 import { IntegracionService } from './integracion.service';
@@ -233,6 +234,25 @@ describe('PlaygroundComponent', () => {
     expect(claves.valor()).toBe(CLAVE);
     expect(porTestid<HTMLInputElement>('input-api-key')?.value).toBe('');
     expect(porTestid<HTMLButtonElement>('btn-guardar-api-key')?.disabled).toBe(true);
+  });
+
+  it('con la clave vacía «Usar esta clave» explica que faltan campos obligatorios', async () => {
+    const { porTestid } = await montar();
+    const boton = porTestid<HTMLButtonElement>('btn-guardar-api-key');
+    expect(boton?.disabled).toBe(true);
+    const mensaje = porTestid<HTMLElement>('btn-guardar-api-key-motivo');
+    expect(mensaje).not.toBeNull();
+    expect(mensaje?.textContent).toBe(MENSAJE_FALTAN_OBLIGATORIOS);
+    expect(mensaje?.getAttribute('role')).toBe('tooltip');
+    expect(boton?.getAttribute('aria-describedby')).toBe(mensaje?.id);
+  });
+
+  it('escribir la clave habilita el botón y quita el mensaje', async () => {
+    const { escribir, porTestid } = await montar();
+    expect(porTestid('btn-guardar-api-key-motivo')).not.toBeNull();
+    await escribir('input-api-key', CLAVE);
+    expect(porTestid<HTMLButtonElement>('btn-guardar-api-key')?.disabled).toBe(false);
+    expect(porTestid('btn-guardar-api-key-motivo')).toBeNull();
   });
 
   it('una herramienta sin campos obligatorios se invoca sin llenar nada', async () => {

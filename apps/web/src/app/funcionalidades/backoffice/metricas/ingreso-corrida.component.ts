@@ -4,7 +4,7 @@ import type { EvaluacionCorridaV1 } from '@contratos/generated/ts/evaluacion_cor
 
 import type { ErrorEsquema } from '../../../compartido/contratos/validador-esquema';
 import { AvisoComponent } from '../../../compartido/ui/aviso.component';
-import { BotonComponent } from '../../../compartido/ui/boton.component';
+import { BotonComponent, MENSAJE_FALTAN_OBLIGATORIOS } from '../../../compartido/ui/boton.component';
 import { abrirConfirmacion, type FilaResumen } from '../../../compartido/ui/dialogo-confirmacion.component';
 import { EsqueletoComponent } from '../../../compartido/ui/esqueleto.component';
 import { formatearFechaCorta } from '../../../compartido/ui/formato-es-co';
@@ -168,7 +168,7 @@ const ETIQUETA_VIA: Readonly<Record<string, string>> = { backoffice: 'Administra
           }
           <div class="acciones">
             <qx-boton variante="fantasma" testid="btn-cancelar-retiro" (pulsado)="cancelarRetiro()">Cancelar</qx-boton>
-            <qx-boton variante="peligro" testid="btn-confirmar-retiro" [deshabilitado]="errorMotivo() !== null" [ocupado]="retirandoEnCurso()" (pulsado)="confirmarRetiro()">
+            <qx-boton variante="peligro" testid="btn-confirmar-retiro" [deshabilitado]="errorMotivo() !== null" [ocupado]="retirandoEnCurso()" [motivo]="motivoBloqueo()" (pulsado)="confirmarRetiro()">
               Retirar corrida
             </qx-boton>
           </div>
@@ -245,6 +245,8 @@ export class IngresoCorridaComponent {
     return c ? resumenCorrida(c) : [];
   });
   protected readonly errorMotivo = computed(() => validarMotivoRetiro(this.motivo()));
+  /** «Faltan campos obligatorios» solo si el motivo está vacío (uno demasiado largo «sobra», no «falta»). */
+  protected readonly motivoBloqueo = computed(() => (!this.motivo().trim() ? MENSAJE_FALTAN_OBLIGATORIOS : null));
 
   constructor() {
     void this.cargarLista();

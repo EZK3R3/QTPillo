@@ -3,7 +3,7 @@ import { Dialog } from '@angular/cdk/dialog';
 import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, computed, inject, input, output, signal } from '@angular/core';
 
 import { AvisoComponent } from '../../compartido/ui/aviso.component';
-import { BotonComponent } from '../../compartido/ui/boton.component';
+import { BotonComponent, MENSAJE_FALTAN_OBLIGATORIOS } from '../../compartido/ui/boton.component';
 import { abrirConfirmacion, type FilaResumen } from '../../compartido/ui/dialogo-confirmacion.component';
 import { presentarEstado } from '../../compartido/ui/estados';
 import { formatearNumero } from '../../compartido/ui/formato-es-co';
@@ -194,7 +194,7 @@ export const AVISO_SIN_FIRMA =
             </ul>
           }
           <div class="enviar">
-            <qx-boton testid="btn-registrar-decision" [deshabilitado]="errores().length > 0" [ocupado]="enviando()" (pulsado)="registrar()">
+            <qx-boton testid="btn-registrar-decision" [deshabilitado]="errores().length > 0" [ocupado]="enviando()" [motivo]="motivoBloqueo()" (pulsado)="registrar()">
               Registrar decisión
             </qx-boton>
           </div>
@@ -311,6 +311,16 @@ export class DecisionComponent {
     clasificacionIaId: this.propuestaId(),
   }));
   protected readonly errores = computed(() => validarDecision(this.borrador(), this.contexto()));
+  protected readonly motivoBloqueo = computed(() => {
+    const campos = this.errores().map((e) => e.campo);
+    const faltaDato =
+      campos.includes('codigo') ||
+      campos.includes('literal') ||
+      campos.includes('categoria') ||
+      (campos.includes('duplicado') && this.duplicadoDe() === null) ||
+      (campos.includes('motivo') && this.largoMotivo() < this.motivoMinimo);
+    return faltaDato ? MENSAJE_FALTAN_OBLIGATORIOS : null;
+  });
   protected readonly normaSinVerificar = computed(() => {
     const infraccion = this.infraccion();
     if (this.accion() !== 'aprobar' || !infraccion) return false;

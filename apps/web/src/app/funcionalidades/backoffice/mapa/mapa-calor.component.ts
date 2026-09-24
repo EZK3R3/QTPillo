@@ -7,7 +7,7 @@ import { TablaDatosComponent } from '../../../compartido/graficas/tabla-datos.co
 import { leerPaletaGraficas, type PaletaGraficas } from '../../../compartido/graficas/tema-graficas';
 import { TemaService } from '../../../compartido/tema/tema.service';
 import { AvisoComponent } from '../../../compartido/ui/aviso.component';
-import { BotonComponent } from '../../../compartido/ui/boton.component';
+import { BotonComponent, MENSAJE_FALTAN_OBLIGATORIOS } from '../../../compartido/ui/boton.component';
 import { EsqueletoComponent } from '../../../compartido/ui/esqueleto.component';
 import { EstadoVacioComponent } from '../../../compartido/ui/estado-vacio.component';
 import { presentarEstado, type EstadoReporte } from '../../../compartido/ui/estados';
@@ -152,7 +152,7 @@ const SIN_ESTILO = { getPropertyValue: () => '' };
           </qx-aviso>
         }
         <div class="acciones">
-          <qx-boton tipo="submit" [deshabilitado]="!validacion().valido" [ocupado]="consultando()" testid="btn-aplicar-filtros">Consultar</qx-boton>
+          <qx-boton tipo="submit" [deshabilitado]="!validacion().valido" [ocupado]="consultando()" [motivo]="motivoBloqueo()" testid="btn-aplicar-filtros">Consultar</qx-boton>
         </div>
       </form>
 
@@ -315,6 +315,10 @@ export class MapaCalorComponent {
     const validacion = this.validacion();
     return this.cargandoCatalogos() || validacion.valido ? [] : validacion.errores;
   });
+  /** «Faltan campos obligatorios» solo cuando el bloqueo es por una fecha obligatoria vacía (no por rango). */
+  protected readonly motivoBloqueo = computed(() =>
+    this.erroresFiltro().some((e) => e.campo === 'desde' || e.campo === 'hasta') ? MENSAJE_FALTAN_OBLIGATORIOS : null,
+  );
 
   // Mapa
   private readonly paleta = signal<PaletaGraficas>(this.leerPaleta());

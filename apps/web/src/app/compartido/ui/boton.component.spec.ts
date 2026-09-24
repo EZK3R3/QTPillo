@@ -1,0 +1,131 @@
+import { TestBed } from '@angular/core/testing';
+
+import { BotonComponent, MENSAJE_FALTAN_OBLIGATORIOS } from './boton.component';
+
+/**
+ * §14 / CA-afordancia-botones-bloqueados — `qx-boton` con `motivo`: el envoltorio explica el bloqueo
+ * por campos obligatorios en hover/focus/tap y lo ata al botón con `aria-describedby`; sin motivo
+ * (o con el botón habilitado u ocupado) no muestra nada y el comportamiento no cambia.
+ */
+
+interface OpcionesMontaje {
+  readonly testid?: string;
+  readonly motivo?: string | null;
+  readonly deshabilitado?: boolean;
+  readonly ocupado?: boolean;
+}
+
+async function montar(opciones: OpcionesMontaje = {}) {
+  TestBed.resetTestingModule();
+  TestBed.configureTestingModule({});
+  const fixture = TestBed.createComponent(BotonComponent);
+  if (opciones.testid !== undefined) fixture.componentRef.setInput('testid', opciones.testid);
+  fixture.componentRef.setInput('motivo', opciones.motivo ?? null);
+  fixture.componentRef.setInput('deshabilitado', opciones.deshabilitado ?? false);
+  fixture.componentRef.setInput('ocupado', opciones.ocupado ?? false);
+  fixture.detectChanges();
+  await fixture.whenStable();
+  const raiz = fixture.nativeElement as HTMLElement;
+  const porTestid = <T extends HTMLElement>(id: string) => raiz.querySelector<T>(`[data-testid="${id}"]`);
+  const refrescar = async () => {
+    fixture.detectChanges();
+    await fixture.whenStable();
+  };
+  return { fixture, raiz, porTestid, refrescar };
+}
+
+describe('qx-boton con motivo', () => {
+  it('con motivo y bloqueado muestra el mensaje atado al botón con aria-describedby', async () => {
+    const { porTestid } = await montar({ testid: 'demo', motivo: MENSAJE_FALTAN_OBLIGATORIOS, deshabilitado: true });
+
+    const mensaje = porTestid<HTMLElement>('demo-motivo');
+    const boton = porTestid<HTMLButtonElement>('demo');
+    const envoltorio = porTestid<HTMLElement>('demo-envoltorio');
+
+    expect(mensaje?.textContent).toBe('Faltan campos obligatorios');
+    expect(mensaje?.getAttribute('role')).toBe('tooltip');
+    expect(boton?.disabled).toBe(true);
+    expect(boton?.getAttribute('aria-describedby')).toBe(mensaje?.id);
+    expect(envoltorio?.getAttribute('tabindex')).toBe('0');
+    expect(envoltorio?.classList.contains('con-motivo')).toBe(true);
+  });
+
+  it('sin motivo no hay mensaje, ni tabindex, ni con-motivo, ni aria-describedby', async () => {
+    const { porTestid } = await montar({ testid: 'demo', deshabilitado: true });
+
+    expect(porTestid('demo-motivo')).toBeNull();
+    expect(porTestid<HTMLElement>('demo-envoltorio')?.getAttribute('tabindex')).toBeNull();
+    expect(porTestid<HTMLElement>('demo-envoltorio')?.classList.contains('con-motivo')).toBe(false);
+    expect(porTestid<HTMLButtonElement>('demo')?.getAttribute('aria-describedby')).toBeNull();
+  });
+
+  it('con el botón habilitado el motivo no produce mensaje', async () => {
+    const { porTestid } = await montar({ testid: 'demo', motivo: MENSAJE_FALTAN_OBLIGATORIOS, deshabilitado: false });
+
+    expect(porTestid<HTMLButtonElement>('demo')?.disabled).toBe(false);
+    expect(porTestid('demo-motivo')).toBeNull();
+    expect(porTestid<HTMLElement>('demo-envoltorio')?.classList.contains('con-motivo')).toBe(false);
+  });
+
+  it('con el botón ocupado el motivo no produce mensaje', async () => {
+    const { porTestid } = await montar({ testid: 'demo', motivo: MENSAJE_FALTAN_OBLIGATORIOS, deshabilitado: true, ocupado: true });
+
+    expect(porTestid<HTMLButtonElement>('demo')?.disabled).toBe(true);
+    expect(porTestid<HTMLButtonElement>('demo')?.getAttribute('aria-busy')).toBe('true');
+    expect(porTestid('demo-motivo')).toBeNull();
+    expect(porTestid<HTMLElement>('demo-envoltorio')?.classList.contains('con-motivo')).toBe(false);
+  });
+
+  it('un motivo en blanco no produce mensaje', async () => {
+    const { porTestid } = await montar({ testid: 'demo', motivo: '   ', deshabilitado: true });
+
+    expect(porTestid('demo-motivo')).toBeNull();
+    expect(porTestid<HTMLElement>('demo-envoltorio')?.getAttribute('tabindex')).toBeNull();
+  });
+
+  it('el tap alterna el revelado del mensaje', async () => {
+    const { porTestid, refrescar } = await montar({ testid: 'demo', motivo: MENSAJE_FALTAN_OBLIGATORIOS, deshabilitado: true });
+
+    const envoltorio = () => porTestid<HTMLElement>('demo-envoltorio');
+    expect(envoltorio()?.classList.contains('tocado')).toBe(false);
+
+    envoltorio()?.click();
+    await refrescar();
+    expect(envoltorio()?.classList.contains('tocado')).toBe(true);
+
+    envoltorio()?.click();
+    await refrescar();
+    expect(envoltorio()?.classList.contains('tocado')).toBe(false);
+  });
+
+  it('sin mensaje el tap nunca marca tocado', async () => {
+    const { porTestid, refrescar } = await montar({ testid: 'demo', motivo: MENSAJE_FALTAN_OBLIGATORIOS, deshabilitado: false });
+
+    porTestid<HTMLElement>('demo-envoltorio')?.click();
+    await refrescar();
+
+    expect(porTestid<HTMLElement>('demo-envoltorio')?.classList.contains('tocado')).toBe(false);
+  });
+
+  it('los ids de mensaje son únicos entre instancias', async () => {
+    const primera = await montar({ testid: 'uno', motivo: MENSAJE_FALTAN_OBLIGATORIOS, deshabilitado: true });
+    const idPrimera = primera.porTestid<HTMLElement>('uno-motivo')?.id;
+    const segunda = await montar({ testid: 'dos', motivo: MENSAJE_FALTAN_OBLIGATORIOS, deshabilitado: true });
+    const idSegunda = segunda.porTestid<HTMLElement>('dos-motivo')?.id;
+
+    expect(idPrimera).toBeTruthy();
+    expect(idSegunda).toBeTruthy();
+    expect(idPrimera).not.toBe(idSegunda);
+  });
+
+  it('los testids derivados -motivo y -envoltorio solo existen con testid', async () => {
+    const conTestid = await montar({ testid: 'demo', motivo: MENSAJE_FALTAN_OBLIGATORIOS, deshabilitado: true });
+    expect(conTestid.porTestid('demo-motivo')).not.toBeNull();
+    expect(conTestid.porTestid('demo-envoltorio')).not.toBeNull();
+
+    const sinTestid = await montar({ motivo: MENSAJE_FALTAN_OBLIGATORIOS, deshabilitado: true });
+    expect(sinTestid.raiz.querySelector('[data-testid$="-motivo"]')).toBeNull();
+    expect(sinTestid.raiz.querySelector('[data-testid$="-envoltorio"]')).toBeNull();
+    expect(sinTestid.raiz.querySelector('[role="tooltip"]')?.textContent).toBe(MENSAJE_FALTAN_OBLIGATORIOS);
+  });
+});

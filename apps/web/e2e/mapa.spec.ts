@@ -93,6 +93,22 @@ test.describe('mapa de calor y series con datos interceptados (E3)', () => {
     await page.getByTestId('filtro-hasta').press('Enter');
     expect(registro.mapa).toEqual([]);
 
+    // Fecha obligatoria vacía: el botón queda bloqueado y explica «Faltan campos obligatorios» en hover y en focus.
+    await page.getByTestId('filtro-desde').fill('');
+    await expect(page.getByTestId('btn-aplicar-filtros')).toBeDisabled();
+    const envoltorio = page.getByTestId('btn-aplicar-filtros-envoltorio');
+    const mensaje = page.getByTestId('btn-aplicar-filtros-motivo');
+    await expect(mensaje).toBeHidden();
+    await envoltorio.hover();
+    await expect(mensaje).toBeVisible();
+    await expect(mensaje).toHaveText('Faltan campos obligatorios');
+    await page.mouse.move(4, 4);
+    await expect(mensaje).toBeHidden();
+    await envoltorio.focus();
+    await expect(mensaje).toBeVisible();
+    await page.getByTestId('filtro-desde').fill('2026-09-15');
+    await expect(mensaje).toHaveCount(0);
+
     // Rango de más de 366 días también se bloquea (366 exactos se aceptan, como en la base: 2026-09-15 → 2027-09-17 son 367).
     await page.getByTestId('filtro-hasta').fill('2027-09-17');
     await expect(page.getByTestId('error-filtros')).toContainText('no puede superar 366 días');

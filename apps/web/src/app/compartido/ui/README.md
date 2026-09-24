@@ -5,7 +5,7 @@ sus colores de `src/styles/tokens.css` a través de `var(--qx-*)`; ningún hex s
 
 | componente | selector | entradas | `data-testid` |
 |---|---|---|---|
-| Botón (§14: 44 px, radio 8 px, Lato 700) | `qx-boton` | `variante` (`primaria`/`secundaria`/`peligro`/`fantasma`), `tipo`, `deshabilitado`, `ocupado` (`aria-busy`), `grande`, `etiqueta`, `testid` (se aplica al `<button>` interno); salida `pulsado` | el que se pase en `testid` |
+| Botón (§14: 44 px, radio 8 px, Lato 700) | `qx-boton` | `variante` (`primaria`/`secundaria`/`peligro`/`fantasma`), `tipo`, `deshabilitado`, `ocupado` (`aria-busy`), `grande`, `etiqueta`, `motivo` (mensaje corto cuando el botón está bloqueado por campos obligatorios: se muestra en hover, focus y tap, atado al `<button>` con `aria-describedby`; sin motivo, o con el botón habilitado u ocupado, no muestra nada), `testid` (se aplica al `<button>` interno); salida `pulsado` | el que se pase en `testid`; con `motivo` se derivan `<testid>-envoltorio` (el envoltorio) y `<testid>-motivo` (el mensaje) |
 | Aviso en línea (§5.1) | `qx-aviso` | `tono` (`info`/`warning`/`danger`/`success`; `danger` → `role="alert"`, el resto `status`), `titulo`, `descartable`, `testid` (en el host), `iconoSvg` (SVG de un ícono Lucide en lugar del ícono del tono); salida `descartado` | el que se pase en `testid` (por defecto `aviso`) |
 | Badge de estado (§5.1, §9.4) | `qx-state-badge` | `estado` (valor de `estado_reporte`; desconocido/nulo → neutro) | `badge-estado` |
 | Hash / expediente (§4.3) | `qx-hash` | `valor` (obligatorio), `etiqueta`, `copiable` | `hash-valor`, `hash-copiar` |
@@ -17,7 +17,8 @@ sus colores de `src/styles/tokens.css` a través de `var(--qx-*)`; ningún hex s
 | Conmutador de tema (§12) | `qx-tema-toggle` | — (usa `TemaService`). Cada clic invierte el tema efectivo (claro ↔ oscuro); sol o luna según lo que se ve y la acción como etiqueta («Cambiar a tema oscuro») | `tema-toggle` (`data-tema`, `data-icono`) |
 
 Funciones puras exportadas (con spec): `presentarEstado()` y `PRESENTACION_ESTADOS` en `estados.ts`;
-`truncarHash()` en `truncar-hash.ts`.
+`truncarHash()` en `truncar-hash.ts`. El texto único del botón bloqueado es la constante
+`MENSAJE_FALTAN_OBLIGATORIOS` en `boton.component.ts` (los call sites la importan; no se repite el string).
 
 Íconos: `@ng-icons/core` + `@ng-icons/lucide`, registrados por componente con
 `viewProviders: [provideIcons({ lucideX })]` y usados como `<ng-icon name="lucideX" size="20|24|32" strokeWidth="1.5" aria-hidden="true" />`.
