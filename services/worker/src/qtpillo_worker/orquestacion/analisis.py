@@ -787,7 +787,7 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
                 kwargs_parcial: dict[str, Any] = {}
                 if contextos_validos is not None:
                     kwargs_parcial["contextos_por_evidencia"] = contextos_validos
-                    kwargs_parcial["intento"] = intento + 1
+                    kwargs_parcial["intento"] = intento
                 if productores_parciales is not None:
                     kwargs_parcial["productores"] = productores_parciales
                 parcial = deps["llamar_pixelguard"](
@@ -974,7 +974,7 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
                     origen_corrida,
                     productores=productores_para_pipeline or inyectados,
                     contextos_por_evidencia=contextos_por_evidencia,
-                    intento=intento + 1,
+                    intento=intento,
                     metricas_deterministicas=metricas_deterministicas,
                     embeddings_reutilizados=embeddings_reutilizados,
                 )
@@ -982,7 +982,7 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
                 resultado = llamar_pixelguard(
                     originales, vecinos, perfil, mediciones, origen_corrida,
                     ejecutores=productores_callables_legado or {},
-                    intento=intento + 1,
+                    intento=intento,
                     metricas_deterministicas=metricas_deterministicas,
                 )
         else:

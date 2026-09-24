@@ -12,6 +12,13 @@ _FUENTES = {
     "clima_coherente": "open_meteo",
     "osm_coherente": "osm_overpass",
 }
+# Familia canónica por señal según el catálogo del perfil (RPC `perfil_por_id`).
+# El score exige que `medicion.familia` coincida con `perfil.umbrales[clave].familia`.
+_FAMILIAS = {
+    "hora_vs_sol": "gps_hora",
+    "clima_coherente": "contexto",
+    "osm_coherente": "contexto",
+}
 
 
 def _fuente(contexto: dict[str, Any], nombre: str) -> dict[str, Any] | None:
@@ -33,7 +40,7 @@ def _medicion(clave: str, contexto: dict[str, Any]) -> dict[str, Any]:
     detalle = validar_detalle_seguro({"fuente": _FUENTES[clave], "estado_fuente": estado_fuente})
     return {
         "clave": clave,
-        "familia": "contexto",
+        "familia": _FAMILIAS[clave],
         "estado": "omitida",
         "motivo_omision": motivo,
         "valor": None,

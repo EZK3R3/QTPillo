@@ -26,13 +26,13 @@ def _componentes():
     return almacen, repositorio
 
 
-def _deps_base(perfil, *, preparar, metadata, extras=None):
+def _deps_base(perfil, *, preparar, metadata, extras=None, intento=1):
     llamadas = []
     trabajo = {
         "analisis_id": "analisis-ca4",
         "reporte_id": "reporte-ca4",
         "perfil_ejecucion_id": "perfil-ca4",
-        "intento": 0,
+        "intento": intento,
         "evidencia_ids": ["e1", "e2"],
     }
     deps = {
@@ -206,6 +206,46 @@ def test_camino_normal_reusa_metadatos_y_completa_sin_error_local():
     assert decision.accion == "completar"
     assert preparados == [(["e1", "e2"], [b"uno", b"dos"], metadatos)]
     assert llamadas == ["persistir", "completar"]
+
+
+def test_procesar_corrida_propaga_intento_1based_a_pixelguard():
+    """T2: el worker entrega el intento 1-based recibido, sin sumar 1.
+
+    Cubre la ruta legacy (ejecutores) y la multi-productor (productores).
+    """
+    perfil = SimpleNamespace(umbrales={"sha256_dup": {}}, modelos_por_etapa={})
+
+    def preparar(ids, originales, _perfil, metas):
+        return {
+            evidencia_id: {
+                "original": original,
+                "metadatos": metas[indice],
+                "vecinos": {"estado": "ok", "candidatos": []},
+            }
+            for indice, (evidencia_id, original) in enumerate(zip(ids, originales))
+        }
+
+    productores = {"duplicados": [SimpleNamespace(callable=lambda _ctx: {})]}
+    for intento in (1, 3):
+        for extras_productores in ({}, {"productores_por_etapa": productores}):
+            capturado = {}
+
+            def llamar(*_args, **kwargs):
+                capturado["intento"] = kwargs.get("intento")
+                return {}
+
+            deps, llamadas = _deps_base(
+                perfil,
+                preparar=preparar,
+                metadata=[{"evidencia": "e1"}, {"evidencia": "e2"}],
+                extras={"llamar_pixelguard": llamar, **extras_productores},
+                intento=intento,
+            )
+            decision = procesar_corrida(deps)
+
+            assert decision.accion == "completar"
+            assert capturado["intento"] == intento
+            assert llamadas == ["persistir", "completar"]
 
 
 def test_camino_parcial_prepara_solo_validas_y_no_cierra_global():

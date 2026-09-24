@@ -260,7 +260,7 @@ class TestGateFijoComposicion:
                 "reporte_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
                 "perfil_ejecucion_id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
                 "evidencia_ids": ["dddddddd-dddd-4ddd-8ddd-dddddddddddd"],
-                "intento": 0,
+                "intento": 1,
             },
             "perfil_por_id": lambda _id: perfil,
             "registrar_acceso": lambda *_args: None,

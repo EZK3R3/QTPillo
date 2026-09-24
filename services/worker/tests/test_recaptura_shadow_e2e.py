@@ -282,7 +282,7 @@ def test_recaptura_productiva_hasta_postgres_y_cierre(cantidad, plano, payload_p
         deps = componer_dependencias(
             tomar_analisis=lambda: {
                 "analisis_id": analisis_id, "reporte_id": reporte_id,
-                "perfil_ejecucion_id": perfil_id, "intento": 0, "evidencia_ids": ids,
+                "perfil_ejecucion_id": perfil_id, "intento": 1, "evidencia_ids": ids,
             },
             perfil_por_id=lambda _perfil_id: perfil,
             almacen=almacen,

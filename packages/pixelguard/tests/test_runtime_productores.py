@@ -742,7 +742,7 @@ class TestOrquestacionVecinos(unittest.TestCase):
             "perfil_ejecucion_id": perfil.perfil_id,
             "evidencia_ids": [EV1],
             "reporte_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
-            "intento": 0,
+            "intento": 1,
         })
         deps["tomar_analisis"] = lambda: trabajo
         deps["perfil_por_id"] = lambda _id: perfil
