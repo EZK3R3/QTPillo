@@ -113,12 +113,24 @@ async function violacionesSerias(page: Page) {
     .map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`);
 }
 
+/**
+ * Con la preferencia «sistema», el cambio de esquema lo aplica el CSS al instante y los controles con `transition`
+ * (p. ej. `.primaria`, 150 ms) pasan por colores intermedios: axe mide cuando ya no queda ninguna transición en curso.
+ */
+async function esperarSinTransiciones(page: Page) {
+  await page.waitForFunction(() =>
+    document.getAnimations().every((a) => !(a instanceof CSSTransition) || a.playState !== 'running'),
+  );
+}
+
 /** axe en claro y en oscuro; la consola se evalúa antes porque axe-core dispara a propósito la CSP (connect-src). */
 async function axeClaroYOscuro(page: Page) {
   await page.emulateMedia({ colorScheme: 'light' });
+  await esperarSinTransiciones(page);
   expect(await violacionesSerias(page)).toEqual([]);
   await page.emulateMedia({ colorScheme: 'dark' });
   expect(await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(true);
+  await esperarSinTransiciones(page);
   expect(await violacionesSerias(page)).toEqual([]);
 }
 
