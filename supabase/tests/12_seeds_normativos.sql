@@ -5,9 +5,14 @@
 -- estado de verificacion, y los perfiles de ejecucion sembrados por migracion forman una sola
 -- linea: perfil-2026-09-v10 vigente, sin calibrar, con 13 modelos sobre el pipeline v10, y
 -- v1..v9 retirados con su vigencia cerrada.
--- El corpus CNT ya no llega como deuda: la migracion 91 carga el texto cotejado de los 5
--- codigos y sus 19 literales (0 PENDIENTE, 0 placeholders) SIN verificar; la firma sigue
--- siendo un acto humano por publicar_corpus_cnt() y este test no la presume.
+-- El corpus CNT llega por la migracion 20260929000100_91_neurocnt_corpus_contenido con el
+-- texto cotejado de los 5 codigos y sus 19 literales (0 PENDIENTE, 0 placeholders) y SIN
+-- verificar; la firma es un acto humano por publicar_corpus_cnt(), asi que el test no
+-- presume ni que falte ni que exista: exige que toda verificacion lleve procedencia.
+-- Las configuraciones las publica la administracion con publicar_configuracion(): los
+-- conteos se hacen sobre las filas sembradas (creado_por null) y la vigencia se exige como
+-- invariante (una por clave), no como el estado del seed, para que el test valga tambien
+-- sobre una base con publicaciones.
 -- =============================================================================
 begin;
 select * from no_plan();
@@ -23,8 +28,10 @@ select is((select cuantia_smldv from public.infracciones where codigo = 'B.03'),
           8.00::numeric, 'B.03 son 8 SMLDV, no 15');
 select ok((select inmoviliza from public.infracciones where codigo = 'C.24'), 'C.24 (casco) conlleva inmovilizacion');
 select ok(not (select inmoviliza from public.infracciones where codigo = 'C.02'), 'C.02 (mal estacionado) no');
-select is((select count(*)::int from public.infracciones where verificado), 0,
-          'ninguna infraccion esta verificada contra el texto oficial todavia');
+select is((select count(*)::int from public.infracciones
+            where verificado and (verificado_por is null or verificado_en is null
+                                  or verificacion_huella is distinct from public.corpus_cnt_huella(descripcion, fuente_normativa))), 0,
+          'ninguna infraccion verificada sin procedencia: persona, instante y huella del texto vigente');
 
 select is((select count(*)::int from public.valores_comparendo where anio = 2026), 5,
           'cinco valores de comparendo 2026, uno por infraccion');
@@ -72,10 +79,16 @@ select is((select count(*)::int from public.infraccion_literales
 select is((select count(*)::int from public.infraccion_literales
             where descripcion like '[texto por transcribir%'), 0,
           'ningun literal conserva el placeholder de transcripcion');
-select is((select count(*)::int from public.infraccion_literales where verificado), 0,
-          'ninguna verificacion anonima se hereda: C.24/e queda pendiente de reverificacion con procedencia');
-select is((select count(*)::int from public.infraccion_literales where verificacion_huella is not null), 0,
-          'ninguna fila sembrada por migracion lleva huella de verificacion');
+select is((select count(*)::int from public.infraccion_literales
+            where verificado and (verificado_por is null or verificado_en is null
+                                  or verificacion_huella is distinct from public.corpus_cnt_huella(descripcion, fuente_normativa))), 0,
+          'ningun literal verificado sin procedencia: una verificacion anonima nunca se hereda');
+select is((select count(*)::int from public.infraccion_literales
+            where verificacion_huella is not null and verificado_por is null), 0,
+          'ninguna huella de verificacion sin persona: la migracion no firma');
+select is((select count(*)::int from public.infracciones
+            where verificacion_huella is not null and verificado_por is null), 0,
+          'tampoco en las infracciones');
 select ok((select bool_and(vigente) from public.infraccion_literales),
           'los literales sembrados nacen vigentes: el retiro es un acto explicito');
 select is((select count(*)::int from public.infraccion_literales
@@ -128,7 +141,7 @@ select is((select count(*)::int from public.modelos_ia where licencia = 'AGPL-3.
           'NINGUN modelo es AGPL-3.0');
 select is((select array_agg(clave order by clave) from public.modelos_ia where not activo),
           array['deepseek-v4-flash-vision-exp','splicing-trufor'],
-          'todos activos salvo splicing-trufor (licencia pendiente) y deepseek (retirado por lote 86)');
+          'todos activos salvo splicing-trufor (licencia pendiente) y deepseek (retirado por 20260925000100_86_retirar_deepseek_ia_generada)');
 select is((select dimension_embedding from public.modelos_ia where clave = 'embedding-dinov2-base'),
           768::smallint, 'el modelo de embeddings declara 768 dimensiones');
 select ok((select bool_and(prompt_version is not null) from public.modelos_ia where tipo = 'vlm'),
@@ -139,40 +152,47 @@ select is((select count(distinct tipo)::int from public.modelos_ia), 11,
            'los 18 modelos cubren los 11 tipos del enum: el evaluador normativo estrena el tipo llm');
 
 -- ── Configuracion ───────────────────────────────────────────────────────────
-select is((select count(distinct clave)::int from public.configuraciones), 10,
-          'diez claves de configuracion: las cinco del motor y la captura mas limites_ingesta, mapa_calor, metas_reto, dataset_limites e integracion_demo');
-select is((select count(*)::int from public.configuraciones), 23,
-          'veintitres filas: pipeline v1..v10, pesos_senales v1..v2, umbrales_senales v1..v4 y las demas su v1; reaplicar no duplica versiones');
+-- sembrada(clave) = la ultima version que dejaron las migraciones para esa clave.
+create function pg_temp.sembrada(p_clave text) returns jsonb
+language sql stable as $f$
+  select c.valor from public.configuraciones c
+   where c.clave = p_clave and c.creado_por is null
+   order by c.version desc limit 1
+$f$;
+select is((select count(distinct clave)::int from public.configuraciones where creado_por is null), 10,
+          'diez claves sembradas: las cinco del motor y la captura mas limites_ingesta, mapa_calor, metas_reto, dataset_limites e integracion_demo');
+select is((select count(*)::int from public.configuraciones where creado_por is null), 23,
+          'veintitres filas sembradas: pipeline v1..v10, pesos_senales v1..v2, umbrales_senales v1..v4 y las demas su v1; reaplicar no duplica versiones');
 select is((select count(*)::int from public.configuraciones where vigente_hasta is null), 10,
-          'exactamente una version vigente por clave');
+          'exactamente una version vigente por clave, publique o no la administracion');
+select is((select count(*)::int from (
+             select clave from public.configuraciones where vigente_hasta is null
+              group by clave having count(*) > 1) d), 0,
+          'ninguna clave tiene dos versiones vigentes');
+select is((select count(*)::int from public.configuraciones c
+            where c.creado_por is null and c.vigente_hasta is null
+              and c.version < (select max(x.version) from public.configuraciones x
+                                where x.clave = c.clave and x.creado_por is null)), 0,
+          'de las filas sembradas, solo la ultima version de cada clave puede seguir vigente');
 select is((select array_agg(version order by version)::int[] from public.configuraciones
-            where clave = 'pipeline'), array[1,2,3,4,5,6,7,8,9,10]::int[], 'pipeline declara v1 a v10');
-select is((select version from public.configuraciones where clave = 'pipeline' and vigente_hasta is null), 10,
-          'pipeline v10 es la unica version vigente');
+            where clave = 'pipeline' and creado_por is null), array[1,2,3,4,5,6,7,8,9,10]::int[],
+          'pipeline siembra v1 a v10');
 select is((select array_agg(version order by version)::int[] from public.configuraciones
-            where clave = 'pesos_senales'), array[1,2]::int[], 'pesos_senales declara v1 y v2');
+            where clave = 'pesos_senales' and creado_por is null), array[1,2]::int[], 'pesos_senales siembra v1 y v2');
 select is((select array_agg(version order by version)::int[] from public.configuraciones
-            where clave = 'umbrales_senales'), array[1,2,3,4]::int[], 'umbrales_senales declara v1 a v4');
-select is((select valor ->> 'umbral_bajo' from public.configuraciones
-            where clave = 'umbrales_score' and vigente_hasta is null), '40', 'umbral bajo = 40');
-select is((select valor ->> 'umbral_alto' from public.configuraciones
-            where clave = 'umbrales_score' and vigente_hasta is null), '70', 'umbral alto = 70');
-select is((select (valor ->> 'minimo_senales')::int from public.configuraciones
-             where clave = 'pipeline' and vigente_hasta is null), 6,
-           'el piso de senales del pipeline vigente es 6');
-select is((select jsonb_array_length(valor -> 'etapas') from public.configuraciones
-            where clave = 'pipeline' and vigente_hasta is null), 16,
-          'el pipeline declara las 16 etapas en orden');
-select is((select valor -> 'familias_obligatorias' from public.configuraciones
-             where clave = 'pipeline' and vigente_hasta is null),
-           '["hash_cliente"]'::jsonb,
-           'la familia obligatoria del pipeline vigente es hash_cliente');
-select is((select (valor ->> 'max_bytes')::int from public.configuraciones
-            where clave = 'limites_captura' and vigente_hasta is null), 1572864,
-          'limites_captura.max_bytes = 1,5 MiB');
-select ok((select valor -> 'calibracion_id' = 'null'::jsonb from public.configuraciones
-            where clave = 'umbrales_senales' and vigente_hasta is null),
-          'umbrales_senales vigente declara calibracion_id null: umbrales sin calibrar');
+            where clave = 'umbrales_senales' and creado_por is null), array[1,2,3,4]::int[], 'umbrales_senales siembra v1 a v4');
+select is(pg_temp.sembrada('umbrales_score') ->> 'umbral_bajo', '40', 'umbral bajo sembrado = 40');
+select is(pg_temp.sembrada('umbrales_score') ->> 'umbral_alto', '70', 'umbral alto sembrado = 70');
+select is((pg_temp.sembrada('pipeline') ->> 'minimo_senales')::int, 6,
+           'el piso de senales del pipeline sembrado (v10) es 6');
+select is(jsonb_array_length(pg_temp.sembrada('pipeline') -> 'etapas'), 16,
+          'el pipeline sembrado declara las 16 etapas en orden');
+select is(pg_temp.sembrada('pipeline') -> 'familias_obligatorias', '["hash_cliente"]'::jsonb,
+           'la familia obligatoria del pipeline sembrado es hash_cliente');
+select is((pg_temp.sembrada('limites_captura') ->> 'max_bytes')::int, 1572864,
+          'limites_captura sembrado: max_bytes = 1,5 MiB');
+select ok(pg_temp.sembrada('umbrales_senales') -> 'calibracion_id' = 'null'::jsonb,
+          'umbrales_senales sembrado declara calibracion_id null: umbrales sin calibrar');
 
 -- ── Catalogo de senales ─────────────────────────────────────────────────────
 select is((select count(*)::int from antifraude.senales_catalogo), 18, 'dieciocho senales sembradas');

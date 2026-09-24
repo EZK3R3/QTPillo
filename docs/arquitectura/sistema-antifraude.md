@@ -1416,9 +1416,9 @@ productiva y un valor bajo no declara autenticidad. La explicación válida es
   `innti-dev`), reporta TP/TN/FP/FN por `clasificacion` devuelta (sin umbral
   local), abstenciones, cobertura, latencias, costo y variantes, y no emite
   ganador, recomendación ni activación. El candidato secundario
-  `deepseek-v4-flash-vision-exp` quedó **retirado** (`activo=false` y proveedor
-  revocado, sin borrarse) y ya no es candidato; `kimi-k3` y `minimax-m3` quedan
-  solo como documentación de respaldo.
+  `deepseek-v4-flash-vision-exp` está **retirado** (`activo=false` y proveedor
+  sin autorización, sin borrarse), así que no es candidato; `kimi-k3` y
+  `minimax-m3` son solo documentación de respaldo.
 - **Oficialidad**: exige dataset activo/listo/hash coincidente, partición `test`,
   origen real, smoke vigente, autorización vigente de **todos los candidatos
   activos**, una salida o abstención válida por muestra y el cierre de todas las
@@ -1426,15 +1426,15 @@ productiva y un valor bajo no declara autenticidad. La explicación válida es
   supuestos) y cualquier faltante marca `no_oficial` sin impedir el reporte
   del principal.
 - **Revisión fija y trazable**: cada texto del pedido corresponde a exactamente
-  una revisión declarada. `ia-generada.v1` es histórica y quedó dada de baja
-  (aceptación del principal revocada y su caché purgada); `ia-generada.v2` es la
-  vigente. El pin exacto por versión de perfil vive en el runtime (`perfil.py`:
+  una revisión declarada. `ia-generada.v1` está dada de baja (sin aceptación
+  vigente del principal ni filas de caché); `ia-generada.v2` es la vigente. El pin exacto por versión de perfil vive en el runtime (`perfil.py`:
   v10→v2, v8/v9→v1) y en el perfil v10. Cambiar una sola palabra del pedido exige
   una revisión, una medición y una aceptación nuevas, e invalidar la anterior.
 - **Migraciones forward-only**: 66 (datos y RPCs de gobierno), 67 (perfil v8
   append-only), 68 (contratos y envoltura del escritor de corridas), 79 (identidad
   v2 y baja de v1), 80 (validador v2 y CHECK del pipeline), 81 (perfil v10
-  append-only) y 86 (retiro de `deepseek-v4-flash-vision-exp`). Los snapshots
+  append-only) y `20260925000100_86_retirar_deepseek_ia_generada` (retiro de
+  `deepseek-v4-flash-vision-exp`). Los snapshots
   09/26/62–78 permanecen intactos.
 - **Versión de la transferencia**: el runtime resuelve `DATASET_VERSION_INICIAL`
   (`ConfiguracionWorker.dataset_version_inicial`) como `version_id` de la

@@ -1,40 +1,17 @@
+-- =============================================================================
 -- QTPillo · test 67 · identidad del evaluador normativo NeuroCNT (CA-neurocnt-evaluador)
--- Reproduce la aserción idempotente de la migración 89 dentro de la transacción de
--- prueba: no-op al reaplicar, colisión divergente con el error estable y rollback.
+-- Valida la migracion 20260927000100_89_neurocnt_evaluador_identidad sobre el catalogo que
+-- deja aplicada: una sola fila neurocnt-evaluador-innti-dev con tipo, proveedor, revision,
+-- prompt, licencia y parametros exactos; UUID distinto de innti-dev y de la identidad VLM;
+-- la unicidad de la clave que sostiene su on conflict (clave) do nothing; la lectura del
+-- worker, que la resuelve por clave; una sola identidad activa para el uso de evaluacion
+-- normativa; y la inmutabilidad de su definicion en cuanto una evaluacion normativa la
+-- referencia (trg_modelo_publicado_inmutable). La reaplicacion sin cambios la ejercen las
+-- pasadas del arnes y de supabase db reset: si su comprobacion final fallara, la migracion
+-- no aplicaria y todo este archivo fallaria.
+-- =============================================================================
 begin;
-select plan(29);
-
--- Reproduce the idempotent assertion of migration 89 inside the test transaction.
--- This makes both the no-op and the divergent-collision contract executable by
--- pgTAP, without creating a production helper function.
-create or replace function pg_temp.aplicar_identidad_evaluador() returns void
-language plpgsql as $f$
-declare
-  v_parametros jsonb := '{"uso":"neurocnt_evaluacion_normativa","servicio":"innti-dev","openai_compatible":true,"schema_salida":"neurocnt_resultado_normativo.v1","catalogo_version":1,"confianza_version":"confianza-informativa.v1","temperature":0,"max_candidatas":50,"timeout_s":60,"max_intentos":2,"transporte":"texto_preparado","sin_imagenes":true,"navegacion_libre":false}'::jsonb;
-begin
-  insert into public.modelos_ia
-    (clave, nombre, proveedor, tipo, version, prompt_version, licencia, parametros, activo)
-  values
-    ('neurocnt-evaluador-innti-dev', 'Evaluación normativa NeuroCNT (innti-dev)', 'innti', 'llm',
-     'innti-dev+prompt:neurocnt-evaluacion.v1', 'neurocnt-evaluacion.v1', 'comercial', v_parametros, true)
-  on conflict (clave) do nothing;
-
-  if not exists (
-    select 1 from public.modelos_ia
-     where clave = 'neurocnt-evaluador-innti-dev'
-       and nombre = 'Evaluación normativa NeuroCNT (innti-dev)'
-       and proveedor = 'innti'
-       and tipo = 'llm'
-       and version = 'innti-dev+prompt:neurocnt-evaluacion.v1'
-       and prompt_version = 'neurocnt-evaluacion.v1'
-       and licencia = 'comercial'
-       and parametros = v_parametros
-       and activo = true
-  ) then
-    raise exception using errcode = 'P0001', message = 'neurocnt_evaluador_identidad_incompatible';
-  end if;
-end
-$f$;
+select plan(30);
 
 select is((select count(*)::int from public.modelos_ia where clave = 'neurocnt-evaluador-innti-dev'), 1,
           'existe una sola identidad del evaluador NeuroCNT');
@@ -90,22 +67,40 @@ select is((select tipo::text from public.modelos_ia where clave = 'neurocnt-vlm-
 select is((select version from public.modelos_ia where clave = 'neurocnt-vlm-innti-dev'), 'innti-dev+prompt:neurocnt-percepcion.v2',
            'la revisión VLM permanece exacta');
 
-select lives_ok('select pg_temp.aplicar_identidad_evaluador()',
-                'reaplicar la identidad sin drift es un no-op');
-select lives_ok('select pg_temp.aplicar_identidad_evaluador()',
-                'reaplicar una segunda vez sigue siendo un no-op');
+-- ── Efectos sobre el catalogo que no son la propia fila ──────────────────────
+select ok(exists (
+  select 1 from pg_index i
+   where i.indrelid = 'public.modelos_ia'::regclass and i.indisunique and i.indnatts = 1
+     and i.indkey[0] = (select attnum from pg_attribute
+                         where attrelid = 'public.modelos_ia'::regclass and attname = 'clave')),
+  'modelos_ia.clave es unica: el on conflict (clave) de la migracion no puede duplicar la identidad');
+select is((select count(*)::int from public.modelos_ia
+            where activo and tipo = 'llm' and parametros ->> 'uso' = 'neurocnt_evaluacion_normativa'), 1,
+          'una sola identidad activa para la evaluacion normativa: el worker no puede resolver otra');
+select ok(exists (
+  select 1 from pg_constraint c
+   where c.conrelid = 'public.evaluaciones_normativas'::regclass and c.contype = 'f'
+     and c.confrelid = 'public.modelos_ia'::regclass),
+  'evaluaciones_normativas referencia modelos_ia: cada evaluacion queda atada a este UUID');
+select ok(exists (
+  select 1 from pg_trigger t
+   where t.tgrelid = 'public.modelos_ia'::regclass and t.tgname = 'trg_modelo_publicado_inmutable'
+     and not t.tgisinternal and t.tgenabled <> 'D')
+  and pg_get_functiondef('public.modelo_publicado_inmutable()'::regprocedure) ~ 'evaluaciones_normativas',
+  'la definicion queda inmutable en cuanto una evaluacion normativa la usa');
 
-savepoint identidad_evaluador_colision;
-update public.modelos_ia
-   set parametros = parametros || '{"temperature":0.1}'::jsonb
- where clave = 'neurocnt-evaluador-innti-dev';
-select throws_ok('select pg_temp.aplicar_identidad_evaluador()', 'P0001',
-                 'neurocnt_evaluador_identidad_incompatible',
-                 'una colisión divergente aborta con el error estable');
-rollback to savepoint identidad_evaluador_colision;
-select is((select parametros from public.modelos_ia where clave = 'neurocnt-evaluador-innti-dev'),
-          '{"uso":"neurocnt_evaluacion_normativa","servicio":"innti-dev","openai_compatible":true,"schema_salida":"neurocnt_resultado_normativo.v1","catalogo_version":1,"confianza_version":"confianza-informativa.v1","temperature":0,"max_candidatas":50,"timeout_s":60,"max_intentos":2,"transporte":"texto_preparado","sin_imagenes":true,"navegacion_libre":false}'::jsonb,
-          'el rollback del conflicto restaura la identidad exacta');
+-- El worker resuelve la identidad por clave con su propio rol.
+do $$ begin
+  perform set_config('qtpillo.t67_id',
+    (select id::text from public.modelos_ia where clave = 'neurocnt-evaluador-innti-dev'), true);
+end $$;
+grant qtpillo_worker to postgres;
+set local role qtpillo_worker;
+select is((select id::text || '|' || tipo::text || '|' || prompt_version || '|' || activo::text
+             from public.modelos_ia where clave = 'neurocnt-evaluador-innti-dev'),
+          current_setting('qtpillo.t67_id') || '|llm|neurocnt-evaluacion.v1|true',
+          'qtpillo_worker lee la identidad del evaluador por su clave: el mismo UUID, tipo y prompt');
+reset role;
 
 select * from finish();
 rollback;
