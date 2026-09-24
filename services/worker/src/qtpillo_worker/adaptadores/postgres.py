@@ -11,7 +11,13 @@ from ..errores import traducir_error_sql
 
 log = logging.getLogger(__name__)
 
-_OPERACION = re.compile(r"from\s+([\w.]+)\s*\(")
+_OPERACION_FROM = re.compile(r"from\s+([\w.]+)\s*\(", re.IGNORECASE)
+_OPERACION_SELECT = re.compile(r"select\s+([\w.]+)\s*\(", re.IGNORECASE)
+_MENSAJE_MAX = 200
+_CODIGO_MAX = 61
+_CODIGO_CONTRATO = re.compile(r"^[a-z][a-z0-9_]{2,60}$")
+_CODIGO_INVALIDO = re.compile(r"[^a-z0-9_]+")
+_CODIGO_POR_DEFECTO = "error_ejecucion"
 
 
 def _sqlstate(exc: BaseException) -> str:
@@ -30,9 +36,51 @@ def _diag(exc: BaseException, campo: str) -> Any:
 
 
 def _operacion(sql: str) -> str:
-    """Nombre de la RPC invocada en ``sql``; ``-`` si no se reconoce."""
-    match = _OPERACION.search(sql)
-    return match.group(1) if match else "-"
+    """Nombre de la RPC invocada en ``sql``; ``-`` si no se reconoce.
+
+    Reconoce la forma ``from <fn>(…)`` y la forma escalar ``select <fn>(…)``,
+    conservando el nombre con schema (p. ej. ``antifraude.fijar_embedding_ca5``).
+    """
+    for patron in (_OPERACION_FROM, _OPERACION_SELECT):
+        match = patron.search(sql)
+        if match:
+            return match.group(1)
+    return "-"
+
+
+def _mensaje_diag(exc: BaseException) -> str:
+    """Mensaje primario del diagnóstico colapsado y acotado; ``-`` si no hay.
+
+    Solo lee ``diag.message_primary``: nunca incorpora valores de ``params``.
+    """
+    crudo = _diag(exc, "message_primary")
+    if crudo is None:
+        return "-"
+    texto = " ".join(str(crudo).split())
+    return texto[:_MENSAJE_MAX] if texto else "-"
+
+
+def _codigo_error(codigo: str) -> str:
+    """Normaliza un código de dominio al contrato snake_case de las RPC.
+
+    Garantiza ``^[a-z][a-z0-9_]{2,60}$`` (idempotente para códigos ya válidos)
+    y nunca lanza: ante cualquier entrada devuelve un código seguro.
+    """
+    try:
+        normalizado = _CODIGO_INVALIDO.sub("_", str(codigo).strip().lower())
+    except Exception:  # noqa: BLE001
+        return _CODIGO_POR_DEFECTO
+    normalizado = normalizado.strip("_")
+    if not normalizado:
+        return _CODIGO_POR_DEFECTO
+    if not normalizado[0].isalpha():
+        normalizado = "codigo_" + normalizado
+    normalizado = normalizado[:_CODIGO_MAX]
+    if len(normalizado) < 3:
+        normalizado = normalizado.ljust(3, "_")
+    if not _CODIGO_CONTRATO.match(normalizado):
+        return _CODIGO_POR_DEFECTO
+    return normalizado
 
 
 class PostgresWorker:
@@ -56,8 +104,9 @@ class PostgresWorker:
                 connection.commit()
         except Exception as exc:  # noqa: BLE001
             log.warning(
-                "postgres_rpc_fallida operacion=%s clase=%s sqlstate=%s",
+                "postgres_rpc_fallida operacion=%s clase=%s sqlstate=%s mensaje=%s",
                 _operacion(sql), type(exc).__name__, _sqlstate(exc) or "-",
+                _mensaje_diag(exc),
             )
             raise traducir_error_sql(exc, fase="persistencia") from exc
 
@@ -172,10 +221,10 @@ class PostgresWorker:
         with self._call("select public.latir_analisis(%s)", (analisis_id,)): pass
 
     def reintentar_analisis(self, analisis_id: str, codigo: str, mensaje: str) -> None:
-        with self._call("select public.reintentar_analisis(%s,%s,%s)", (analisis_id, codigo, mensaje)): pass
+        with self._call("select public.reintentar_analisis(%s,%s,%s)", (analisis_id, _codigo_error(codigo), mensaje)): pass
 
     def marcar_analisis_incompleto(self, analisis_id: str, codigo: str, mensaje: str) -> None:
-        with self._call("select public.marcar_analisis_incompleto(%s,%s,%s)", (analisis_id, codigo, mensaje)): pass
+        with self._call("select public.marcar_analisis_incompleto(%s,%s,%s)", (analisis_id, _codigo_error(codigo), mensaje)): pass
 
     def completar_analisis(self, analisis_id: str) -> None:
         with self._call("select public.completar_analisis(%s)", (analisis_id,)): pass
@@ -273,7 +322,7 @@ class PostgresWorker:
     def marcar_analisis_incompleto_definitivo(self, analisis_id: str, codigo: str, mensaje: str) -> None:
         with self._call(
             "select public.marcar_analisis_incompleto_definitivo(%s,%s,%s)",
-            (analisis_id, codigo, mensaje),
+            (analisis_id, _codigo_error(codigo), mensaje),
         ):
             pass
 
