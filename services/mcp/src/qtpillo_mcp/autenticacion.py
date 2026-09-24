@@ -15,6 +15,7 @@ cliente fijo; `None` si no hay identidad.
 from __future__ import annotations
 
 import logging
+from contextvars import ContextVar
 from uuid import UUID
 
 import anyio
@@ -22,8 +23,10 @@ from fastmcp.server.auth import AccessToken, TokenVerifier
 from fastmcp.server.dependencies import get_access_token
 from qtpillo_dominio.casos_uso.integracion import PATRON_API_KEY, autenticar_cliente
 from qtpillo_dominio.errores import ErrorDominio
-from qtpillo_dominio.identidad import ClienteIntegracion
+from qtpillo_dominio.identidad import ClienteIntegracion, Usuario
 from qtpillo_dominio.puertos import RepositorioServicio
+from starlette.datastructures import Headers
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 _log = logging.getLogger("qtpillo_mcp.autenticacion")
 
@@ -72,4 +75,60 @@ def cliente_de_peticion(fijo: ClienteIntegracion | None) -> ClienteIntegracion |
     return cliente_desde_token(get_access_token()) or fijo
 
 
-__all__ = ["VerificadorApiKey", "cliente_de_peticion", "cliente_desde_token"]
+# ----------------------------------------------------------------------------- canal OpenCode
+
+_integracion: ContextVar[ClienteIntegracion | None] = ContextVar("qtpillo_mcp_integracion", default=None)
+
+
+def cliente_integracion_actual() -> ClienteIntegracion | None:
+    """Cliente resuelto por `CabeceraIntegracion` para la petición en curso (canal OpenCode)."""
+    return _integracion.get()
+
+
+def usuario_de_peticion() -> Usuario | None:
+    """`Usuario` OAuth de la llamada en curso; `None` en el canal legado (la tool usa `validador_jwt`)."""
+    from qtpillo_mcp.oauth import usuario_oauth_de_token
+
+    return usuario_oauth_de_token(get_access_token())
+
+
+class CabeceraIntegracion:
+    """ASGI: resuelve el cliente de integración desde `X-Qtpillo-Integracion-Key` una sola vez por petición.
+
+    La api key del canal OpenCode viaja en una cabecera propia, distinta del bearer OAuth. Se autentica
+    contra la base (misma función que el canal legado) y queda en un `ContextVar` que las tools leen;
+    una clave ausente, mal formada o desconocida deja `None` (la tool responde `api_key_invalida`). El
+    valor de la cabecera nunca se registra.
+    """
+
+    def __init__(self, app: ASGIApp, *, servicio: RepositorioServicio, cabecera: str) -> None:
+        self.app = app
+        self._servicio = servicio
+        self._cabecera = cabecera
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        clave = Headers(scope=scope).get(self._cabecera)
+        cliente: ClienteIntegracion | None = None
+        if clave and PATRON_API_KEY.fullmatch(clave):
+            try:
+                cliente = await anyio.to_thread.run_sync(lambda: autenticar_cliente(clave, servicio=self._servicio))
+            except ErrorDominio:
+                cliente = None
+        token = _integracion.set(cliente)
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            _integracion.reset(token)
+
+
+__all__ = [
+    "CabeceraIntegracion",
+    "VerificadorApiKey",
+    "cliente_de_peticion",
+    "cliente_desde_token",
+    "cliente_integracion_actual",
+    "usuario_de_peticion",
+]

@@ -253,11 +253,13 @@ def test_cors_sin_comodin_ni_credenciales() -> None:
         n for n in ast.walk(modulo)
         if isinstance(n, ast.Call) and any(isinstance(a, ast.Name) and a.id == "CorsListaCerrada" for a in n.args)
     ]
-    assert len(cors) == 1
-    claves = {k.arg: k.value for k in cors[0].keywords}
-    assert isinstance(claves["allow_credentials"], ast.Constant) and claves["allow_credentials"].value is False
-    assert "allow_origin_regex" not in claves
-    assert ast.unparse(claves["allow_origins"]) == "list(config.origenes_permitidos)"
+    # Un CORS cerrado por canal: el legado (`middleware_http`) y OpenCode (`middleware_opencode`).
+    assert len(cors) == 2
+    for capa in cors:
+        claves = {k.arg: k.value for k in capa.keywords}
+        assert isinstance(claves["allow_credentials"], ast.Constant) and claves["allow_credentials"].value is False
+        assert "allow_origin_regex" not in claves
+        assert ast.unparse(claves["allow_origins"]) == "list(config.origenes_permitidos)"
 
 
 @pytest.mark.parametrize("nombre", MODULOS_CON_TOOLS_ANIDADAS)

@@ -3991,6 +3991,8 @@ _TEXTOS = {
             "validador_invalido",
             "contrato_invalido",
             "decision_autoevaluacion",
+            "confirmacion_requerida",
+            "confirmacion_rechazada",
             "error_interno"
           ],
           "type": "string"

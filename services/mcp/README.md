@@ -58,6 +58,12 @@ Un error llega como resultado de tool con `isError: true` y un único bloque de 
 | `QTPILLO_MCP_HOST`, `QTPILLO_MCP_PORT`, `QTPILLO_MCP_PATH` | solo http; defectos `127.0.0.1`, `8100`, `/mcp` |
 | `QTPILLO_MCP_RPS`, `QTPILLO_MCP_BURST` | defectos `5` y `10` |
 | `QTPILLO_MCP_ORIGENES_PERMITIDOS` | orígenes CORS del backoffice (coma); `https://` salvo loopback; `*` rechazado; vacía = sin CORS |
+| `QTPILLO_MCP_PUBLIC_URL` | URL base HTTPS del canal OpenCode (issuer OAuth y metadata); sin query ni fragment; loopback solo en desarrollo. Vacía = canal OpenCode deshabilitado |
+| `QTPILLO_MCP_BACKOFFICE_URL` | origen HTTPS del backoffice al que redirige el navegador para `/autorizar-mcp` y `/confirmar-decision`; solo origen |
+| `QTPILLO_MCP_OAUTH_ACCESS_TTL_SEGUNDOS` | 300 (60..900): vencimiento del access token opaco |
+| `QTPILLO_MCP_OAUTH_REFRESH_TTL_SEGUNDOS` | 28800 (900..86400): vencimiento absoluto de la sesión/refresh |
+| `QTPILLO_MCP_OAUTH_CODIGO_TTL_SEGUNDOS` | 120 (30..300): vida de la transacción y del código de autorización |
+| `QTPILLO_MCP_CONFIRMACION_TTL_SEGUNDOS` | 600 (60..1800): ventana para confirmar una decisión |
 | `QTPILLO_MCP_LOG_LEVEL` | `DEBUG`, `INFO` (defecto), `WARNING`, `ERROR` |
 
 Una variable ausente o fuera de guarda aborta el arranque (código 2) nombrando la variable, nunca su valor; el `repr` de la configuración no lleva secretos. La clave de servicio de Supabase no existe en este proceso.
@@ -106,6 +112,34 @@ Accept: application/json, text/event-stream
 La respuesta es `200 text/event-stream` con un evento `event: message` y `data: {"jsonrpc":"2.0","id":1,"result":{"content":[…],"structuredContent":{…},"isError":false}}`; un error de tool llega igual con `isError: true` y `content[0].text` = código. Sin api key válida: `401 application/json` `{"error":"invalid_token","error_description":"api_key_invalida","code":"api_key_invalida"}`. CORS solo para `QTPILLO_MCP_ORIGENES_PERMITIDOS`: métodos `GET, POST, OPTIONS, DELETE`; cabeceras `Authorization, Content-Type, Accept, Mcp-Protocol-Version, Mcp-Session-Id`; expone `Mcp-Session-Id`; sin credenciales.
 
 Para Innti basta registrar la URL `https://<host>/mcp` con la cabecera `Authorization: Bearer qtp_…`; las descripciones de las tools ya indican scope, límites, ejemplo de argumentos y errores. SSDD y Dei sin MCP usan el espejo REST o su mock: `npx @stoplight/prism-cli@5 mock -p 4010 packages/contracts/openapi/qtpillo-integracion.yaml`.
+
+### OpenCode remoto (OAuth 2.1)
+
+OpenCode se conecta al recurso `/mcp/opencode` con OAuth: la persona aprueba en el navegador y **nunca pega un JWT**.
+El cliente de integración (la api key existente, con sus scopes) viaja en su propia cabecera. Para habilitarlo, el
+servidor necesita `QTPILLO_MCP_PUBLIC_URL` y `QTPILLO_MCP_BACKOFFICE_URL`; sin ellas solo existe el canal legado.
+
+Configuración de OpenCode (`QTPILLO_API_KEY` es la clave de cliente existente, fuera del repositorio):
+
+```json
+{"mcp":{"qtpillo":{"type":"remote","url":"https://<mcp>/mcp/opencode","headers":{"X-Qtpillo-Integracion-Key":"{env:QTPILLO_API_KEY}"}}}}
+```
+
+```bash
+opencode mcp auth qtpillo      # abre el navegador: registro dinámico + PKCE S256
+opencode mcp list              # estado de la conexión
+opencode mcp logout qtpillo    # revoca el grant
+```
+
+`POST /mcp/opencode` sin bearer válido responde `401` con `WWW-Authenticate: Bearer resource_metadata="<público>/.well-known/oauth-protected-resource/mcp/opencode"` y `Cache-Control: no-store`, que es lo que activa el flujo.
+Los endpoints son `/.well-known/oauth-protected-resource/mcp/opencode`, `/.well-known/oauth-authorization-server`,
+`/oauth/register`, `/oauth/authorize`, `/oauth/token` y `/oauth/revoke`. Los access duran 5 min y el refresh rota sin
+extender la sesión (8 h). Ningún token se guarda en claro: solo SHA-256.
+
+Las tools `aprobar`/`rechazar` de este canal **no llevan `validador_jwt`**: la identidad es la sesión OAuth. La primera
+llamada devuelve `confirmacion_requerida`; la persona abre `/confirmar-decision`, confirma el expediente y la acción, y
+el agente reintenta la misma llamada. Cancelar devuelve `confirmacion_rechazada`. El rol `validador`/`administrador`
+se sigue exigiendo en cada decisión.
 
 ### Probar con el Inspector
 

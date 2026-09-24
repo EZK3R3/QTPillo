@@ -214,6 +214,18 @@ class RepositorioServicioFalso:
     reporte_por_numero: UUID | Exception | None = None
     decision_mcp: object | Exception | None = None
     consultas: list[tuple] = field(default_factory=list)
+    # OAuth / confirmaciones (lote 95)
+    oauth_cliente_dato: object | Exception | None = None
+    oauth_transaccion_dato: object | Exception | None = None
+    oauth_canje: tuple | Exception | None = None
+    oauth_acceso: object | Exception | None = None
+    oauth_rotacion: object | Exception | None = None
+    oauth_revocar: bool = True
+    confirmacion_resolver_estado: str = "ninguna"
+    confirmacion_id: UUID = UUID("99999999-9999-4999-8999-999999999999")
+    confirmacion_confirmar_ok: bool = True
+    confirmacion_cancelar_ok: bool = True
+    confirmacion_pendientes_lista: list = field(default_factory=list)
 
     def registrar_decision(self, usuario: Usuario, reporte_id: UUID, solicitud: dict) -> DecisionBase:
         self.llamadas.append("registrar_decision")
@@ -252,6 +264,72 @@ class RepositorioServicioFalso:
         self.llamadas.append("registrar_decision_mcp")
         self.consultas.append(("registrar_decision_mcp", usuario, reporte_id, solicitud, cliente_id))
         return self._resultado(self.decision_mcp)
+
+    # ------------------------------------------------------------ OAuth / confirmaciones
+
+    def oauth_registrar_cliente(self, client_id: str, nombre: str | None, redirect_uris: tuple[str, ...]) -> bool:
+        self.llamadas.append("oauth_registrar_cliente")
+        return True
+
+    def oauth_cliente(self, client_id: str):
+        self.llamadas.append("oauth_cliente")
+        return self._resultado(self.oauth_cliente_dato)
+
+    def oauth_crear_transaccion(self, transaccion_hash, client_id, redirect_uri, challenge, expira_en) -> bool:
+        self.llamadas.append("oauth_crear_transaccion")
+        return True
+
+    def oauth_transaccion(self, transaccion_hash: str):
+        self.llamadas.append("oauth_transaccion")
+        return self._resultado(self.oauth_transaccion_dato)
+
+    def oauth_aprobar_transaccion(self, transaccion_hash, codigo_hash, uid, expira_en) -> bool:
+        self.llamadas.append("oauth_aprobar_transaccion")
+        return True
+
+    def oauth_cancelar_transaccion(self, transaccion_hash: str) -> bool:
+        self.llamadas.append("oauth_cancelar_transaccion")
+        return True
+
+    def oauth_canjear_codigo(self, *args):
+        self.llamadas.append("oauth_canjear_codigo")
+        return self._resultado(self.oauth_canje)
+
+    def oauth_resolver_access(self, access_hash: str):
+        self.llamadas.append("oauth_resolver_access")
+        return self._resultado(self.oauth_acceso)
+
+    def oauth_rotar_refresh(self, *args):
+        self.llamadas.append("oauth_rotar_refresh")
+        return self._resultado(self.oauth_rotacion)
+
+    def oauth_revocar_grant(self, refresh_hash: str) -> bool:
+        self.llamadas.append("oauth_revocar_grant")
+        return self.oauth_revocar
+
+    def confirmacion_solicitar(self, uid, cliente_id, numero, accion, cuerpo_hash, expira_en):
+        from qtpillo_dominio.modelos import ConfirmacionDecision
+
+        self.llamadas.append("confirmacion_solicitar")
+        self.consultas.append(("confirmacion_solicitar", uid, cliente_id, numero, accion, cuerpo_hash))
+        return ConfirmacionDecision(id=self.confirmacion_id, estado="pendiente")
+
+    def confirmacion_resolver(self, uid, cliente_id, numero, accion, cuerpo_hash) -> str:
+        self.llamadas.append("confirmacion_resolver")
+        self.consultas.append(("confirmacion_resolver", uid, cliente_id, numero, accion, cuerpo_hash))
+        return self.confirmacion_resolver_estado
+
+    def confirmacion_confirmar(self, confirmacion_id, uid, expira_en) -> bool:
+        self.llamadas.append("confirmacion_confirmar")
+        return self.confirmacion_confirmar_ok
+
+    def confirmacion_cancelar(self, confirmacion_id, uid) -> bool:
+        self.llamadas.append("confirmacion_cancelar")
+        return self.confirmacion_cancelar_ok
+
+    def confirmacion_pendientes(self, uid):
+        self.llamadas.append("confirmacion_pendientes")
+        return list(self.confirmacion_pendientes_lista)
 
     def verificar_expediente(self, numero: str) -> dict | None:
         self.llamadas.append("verificar_expediente")

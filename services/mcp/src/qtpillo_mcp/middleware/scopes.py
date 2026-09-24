@@ -29,8 +29,11 @@ HERRAMIENTAS_DECISION = frozenset({"aprobar", "rechazar"})
 
 
 class ScopesPorHerramienta(Middleware):
-    def __init__(self, resolver_cliente: Callable[[], ClienteIntegracion | None]) -> None:
+    def __init__(
+        self, resolver_cliente: Callable[[], ClienteIntegracion | None], *, inyectar_validador_vacio: bool = True
+    ) -> None:
         self._resolver_cliente = resolver_cliente
+        self._inyectar = inyectar_validador_vacio
 
     async def on_call_tool(self, context: MiddlewareContext[Any], call_next: CallNext[Any, Any]) -> Any:
         scope = SCOPE_POR_HERRAMIENTA.get(str(getattr(context.message, "name", "")))
@@ -40,6 +43,8 @@ class ScopesPorHerramienta(Middleware):
                 raise error_tool("api_key_invalida")
             if not cliente.tiene_scope(scope):
                 raise error_tool("scope_insuficiente")
+        if not self._inyectar:
+            return await call_next(context)
         return await call_next(_validador_ausente_como_vacio(context))
 
 

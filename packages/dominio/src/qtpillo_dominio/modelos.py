@@ -150,6 +150,66 @@ class ResultadoCalendario:
 
 
 @dataclass(frozen=True)
+class ClienteOAuth:
+    """Cliente OAuth registrado dinámicamente (DCR); sin client secret, solo redirects exactas."""
+
+    client_id: str
+    redirect_uris: tuple[str, ...]
+    nombre: str | None = None
+
+
+@dataclass(frozen=True)
+class TransaccionOAuth:
+    """Transacción de autorización (código PKCE S256) y su estado; nunca lleva el token Supabase."""
+
+    client_id: str
+    redirect_uri: str
+    state: str
+    challenge: str
+    metodo: str
+    estado: str
+    expira_en: datetime
+    uid: UUID | None = None
+
+
+@dataclass(frozen=True)
+class AccesoOAuth:
+    """Access token opaco resuelto: identidad humana (`uid`) y cliente OAuth de la conexión."""
+
+    uid: UUID
+    client_id: str
+    grant_id: UUID
+
+
+@dataclass(frozen=True)
+class RotacionOAuth:
+    """Refresh rotado: `expira_en` es el vencimiento ABSOLUTO del grant (no se extiende al rotar)."""
+
+    uid: UUID
+    client_id: str
+    grant_id: UUID
+    expira_en: datetime
+
+
+@dataclass(frozen=True)
+class ConfirmacionDecision:
+    """Confirmación por operación del canal OpenCode; no es una decisión ni toca custodia."""
+
+    id: UUID
+    estado: str
+
+
+@dataclass(frozen=True)
+class ConfirmacionPendiente:
+    """Vista mínima de una confirmación pendiente para la pantalla `/confirmar-decision`."""
+
+    id: UUID
+    numero_expediente: str
+    accion: str
+    expira_en: datetime
+
+
+@dataclass(frozen=True)
 class RegistroAuditoria:
     """Fila de `auditoria_log` que el adaptador completa con `rol = 'api'`, `ip`, `user_agent` y la marca de tiempo."""
 
@@ -176,6 +236,10 @@ __all__ = [
     "LONGITUD_MAXIMA_CURSOR",
     "PATRON_CURSOR",
     "AccesoEvidencia",
+    "AccesoOAuth",
+    "ClienteOAuth",
+    "ConfirmacionDecision",
+    "ConfirmacionPendiente",
     "Cursor",
     "CustodiaDecision",
     "DatosRecibo",
@@ -196,7 +260,9 @@ __all__ = [
     "RegistroAuditoria",
     "ReporteCreadoV1",
     "ResultadoCalendario",
+    "RotacionOAuth",
     "SelloDecision",
+    "TransaccionOAuth",
     "UrlEvidenciaV1",
     "VerificacionExpedienteV1",
     "a_iso8601",

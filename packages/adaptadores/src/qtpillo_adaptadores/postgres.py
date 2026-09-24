@@ -28,12 +28,18 @@ import psycopg
 from qtpillo_dominio.errores import ErrorDominio
 from qtpillo_dominio.identidad import ClienteIntegracion, Usuario
 from qtpillo_dominio.modelos import (
+    AccesoOAuth,
+    ClienteOAuth,
+    ConfirmacionDecision,
+    ConfirmacionPendiente,
     Cursor,
     DecisionBase,
     DecisionIntegracionBase,
     EventoCustodia,
     FiltrosListado,
     RegistroAuditoria,
+    RotacionOAuth,
+    TransaccionOAuth,
 )
 
 from qtpillo_adaptadores.traduccion import (
@@ -73,6 +79,26 @@ SQL_REGISTRAR_DECISION_MCP = (
     "from public.registrar_decision_mcp(%s, %s::jsonb, %s)"
 )
 SQL_REPORTE_POR_NUMERO = "select id from public.reportes where numero_expediente = %s"
+# OAuth / confirmaciones del canal OpenCode (lote 95): puertas con solo hashes.
+SQL_OAUTH_REGISTRAR_CLIENTE = "select public.mcp_oauth_registrar_cliente(%s, %s, %s)"
+SQL_OAUTH_CLIENTE = "select client_id, nombre, redirect_uris from public.mcp_oauth_cliente(%s)"
+SQL_OAUTH_CREAR_TRANSACCION = "select public.mcp_oauth_crear_transaccion(%s, %s, %s, %s, %s)"
+SQL_OAUTH_TRANSACCION = (
+    "select client_id, redirect_uri, state, challenge, metodo, estado, expira_en, uid from public.mcp_oauth_transaccion(%s)"
+)
+SQL_OAUTH_APROBAR = "select public.mcp_oauth_aprobar_transaccion(%s, %s, %s, %s)"
+SQL_OAUTH_CANCELAR = "select public.mcp_oauth_cancelar_transaccion(%s)"
+SQL_OAUTH_CANJEAR = (
+    "select uid, grant_id from public.mcp_oauth_canjear_codigo(%s, %s, %s, %s, %s, %s, %s, %s)"
+)
+SQL_OAUTH_RESOLVER = "select uid, client_id, grant_id from public.mcp_oauth_resolver_access(%s)"
+SQL_OAUTH_ROTAR = "select uid, client_id, grant_id, expira_en from public.mcp_oauth_rotar_refresh(%s, %s, %s, %s)"
+SQL_OAUTH_REVOCAR = "select public.mcp_oauth_revocar_grant(%s)"
+SQL_CONF_SOLICITAR = "select id, estado from public.mcp_confirmacion_solicitar(%s, %s, %s, %s, %s, %s)"
+SQL_CONF_RESOLVER = "select id, estado from public.mcp_confirmacion_resolver(%s, %s, %s, %s, %s)"
+SQL_CONF_CONFIRMAR = "select public.mcp_confirmacion_confirmar(%s, %s, %s)"
+SQL_CONF_CANCELAR = "select public.mcp_confirmacion_cancelar(%s, %s)"
+SQL_CONF_PENDIENTES = "select id, numero_expediente, accion, expira_en from public.mcp_confirmacion_pendientes(%s)"
 # Clasificación vigente: la que fija `reportes.clasificacion_vigente_id`; si aún no hay, la propuesta más reciente.
 _CLASIFICACION_ORDEN = "order by (c.id is not distinct from r.clasificacion_vigente_id) desc, c.creado_en desc, c.id desc"
 SQL_EXPEDIENTE_INTEGRACION = (
@@ -161,6 +187,7 @@ RESULTADOS_DENEGADOS = frozenset(
         "scope_insuficiente",
         "validador_invalido",
         "decision_autoevaluacion",
+        "confirmacion_rechazada",
         "limite_llamadas",
         "acceso_denegado",
         "token_invalido",
@@ -265,6 +292,147 @@ class RepositorioPostgres:
             evento=EventoCustodia(id=int(evento_id), secuencia=int(secuencia), hash=str(hash_evento)),
             repetida=repetida,
         )
+
+    # ---------------------------------------------------------------- OAuth y confirmaciones (lote 95)
+
+    def oauth_registrar_cliente(self, client_id: str, nombre: str | None, redirect_uris: tuple[str, ...]) -> bool:
+        with self._transaccion(LISTA_VACIA) as cursor:
+            cursor.execute(SQL_OAUTH_REGISTRAR_CLIENTE, (client_id, nombre, list(redirect_uris)))
+            fila = cursor.fetchone()
+        return bool(fila and fila[0])
+
+    def oauth_cliente(self, client_id: str) -> ClienteOAuth | None:
+        with self._transaccion(LISTA_VACIA) as cursor:
+            cursor.execute(SQL_OAUTH_CLIENTE, (client_id,))
+            fila = cursor.fetchone()
+        if fila is None:
+            return None
+        return ClienteOAuth(client_id=str(fila[0]), nombre=str(fila[1]) if fila[1] is not None else None,
+                            redirect_uris=tuple(str(u) for u in (fila[2] or ())))
+
+    def oauth_crear_transaccion(
+        self, transaccion_hash: str, client_id: str, redirect_uri: str, challenge: str, expira_en: datetime
+    ) -> bool:
+        with self._transaccion(LISTA_VACIA) as cursor:
+            cursor.execute(SQL_OAUTH_CREAR_TRANSACCION, (transaccion_hash, client_id, redirect_uri, challenge, expira_en))
+            fila = cursor.fetchone()
+        return bool(fila and fila[0])
+
+    def oauth_transaccion(self, transaccion_hash: str) -> TransaccionOAuth | None:
+        with self._transaccion(LISTA_VACIA) as cursor:
+            cursor.execute(SQL_OAUTH_TRANSACCION, (transaccion_hash,))
+            fila = cursor.fetchone()
+        if fila is None:
+            return None
+        uid = fila[7]
+        return TransaccionOAuth(
+            client_id=str(fila[0]),
+            redirect_uri=str(fila[1]),
+            state=str(fila[2]),
+            challenge=str(fila[3]),
+            metodo=str(fila[4]),
+            estado=str(fila[5]),
+            expira_en=fila[6],
+            uid=UUID(str(uid)) if uid is not None else None,
+        )
+
+    def oauth_aprobar_transaccion(self, transaccion_hash: str, codigo_hash: str, uid: UUID, expira_en: datetime) -> bool:
+        with self._transaccion(LISTA_VACIA) as cursor:
+            cursor.execute(SQL_OAUTH_APROBAR, (transaccion_hash, codigo_hash, uid, expira_en))
+            fila = cursor.fetchone()
+        return bool(fila and fila[0])
+
+    def oauth_cancelar_transaccion(self, transaccion_hash: str) -> bool:
+        with self._transaccion(LISTA_VACIA) as cursor:
+            cursor.execute(SQL_OAUTH_CANCELAR, (transaccion_hash,))
+            fila = cursor.fetchone()
+        return bool(fila and fila[0])
+
+    def oauth_canjear_codigo(
+        self,
+        codigo_hash: str,
+        client_id: str,
+        redirect_uri: str,
+        code_verifier: str,
+        access_hash: str,
+        access_expira: datetime,
+        refresh_hash: str,
+        grant_expira: datetime,
+    ) -> tuple[UUID, UUID] | None:
+        with self._transaccion(LISTA_VACIA) as cursor:
+            cursor.execute(
+                SQL_OAUTH_CANJEAR,
+                (codigo_hash, client_id, redirect_uri, code_verifier, access_hash, access_expira, refresh_hash, grant_expira),
+            )
+            fila = cursor.fetchone()
+        if fila is None or fila[0] is None:
+            return None
+        return UUID(str(fila[0])), UUID(str(fila[1]))
+
+    def oauth_resolver_access(self, access_hash: str) -> AccesoOAuth | None:
+        with self._transaccion(LISTA_VACIA) as cursor:
+            cursor.execute(SQL_OAUTH_RESOLVER, (access_hash,))
+            fila = cursor.fetchone()
+        if fila is None:
+            return None
+        return AccesoOAuth(uid=UUID(str(fila[0])), client_id=str(fila[1]), grant_id=UUID(str(fila[2])))
+
+    def oauth_rotar_refresh(
+        self, refresh_hash: str, nuevo_refresh_hash: str, access_hash: str, access_expira: datetime
+    ) -> RotacionOAuth | None:
+        with self._transaccion(LISTA_VACIA) as cursor:
+            cursor.execute(SQL_OAUTH_ROTAR, (refresh_hash, nuevo_refresh_hash, access_hash, access_expira))
+            fila = cursor.fetchone()
+        if fila is None:
+            return None
+        return RotacionOAuth(
+            uid=UUID(str(fila[0])), client_id=str(fila[1]), grant_id=UUID(str(fila[2])), expira_en=fila[3]
+        )
+
+    def oauth_revocar_grant(self, refresh_hash: str) -> bool:
+        with self._transaccion(LISTA_VACIA) as cursor:
+            cursor.execute(SQL_OAUTH_REVOCAR, (refresh_hash,))
+            fila = cursor.fetchone()
+        return bool(fila and fila[0])
+
+    def confirmacion_solicitar(
+        self, uid: UUID, cliente_id: UUID, numero: str, accion: str, cuerpo_hash: str, expira_en: datetime
+    ) -> ConfirmacionDecision:
+        with self._transaccion(LISTA_VACIA) as cursor:
+            cursor.execute(SQL_CONF_SOLICITAR, (uid, cliente_id, numero, accion, cuerpo_hash, expira_en))
+            fila = cursor.fetchone()
+        if fila is None:
+            raise ErrorDominio("respuesta_invalida", "dependencia")
+        return ConfirmacionDecision(id=UUID(str(fila[0])), estado=str(fila[1]))
+
+    def confirmacion_resolver(self, uid: UUID, cliente_id: UUID, numero: str, accion: str, cuerpo_hash: str) -> str:
+        with self._transaccion(LISTA_VACIA) as cursor:
+            cursor.execute(SQL_CONF_RESOLVER, (uid, cliente_id, numero, accion, cuerpo_hash))
+            fila = cursor.fetchone()
+        return "ninguna" if fila is None else str(fila[1])
+
+    def confirmacion_confirmar(self, confirmacion_id: UUID, uid: UUID, expira_en: datetime) -> bool:
+        with self._transaccion(LISTA_VACIA) as cursor:
+            cursor.execute(SQL_CONF_CONFIRMAR, (confirmacion_id, uid, expira_en))
+            fila = cursor.fetchone()
+        return bool(fila and fila[0])
+
+    def confirmacion_cancelar(self, confirmacion_id: UUID, uid: UUID) -> bool:
+        with self._transaccion(LISTA_VACIA) as cursor:
+            cursor.execute(SQL_CONF_CANCELAR, (confirmacion_id, uid))
+            fila = cursor.fetchone()
+        return bool(fila and fila[0])
+
+    def confirmacion_pendientes(self, uid: UUID) -> list[ConfirmacionPendiente]:
+        with self._transaccion(LISTA_VACIA) as cursor:
+            cursor.execute(SQL_CONF_PENDIENTES, (uid,))
+            filas = cursor.fetchall()
+        return [
+            ConfirmacionPendiente(
+                id=UUID(str(f[0])), numero_expediente=str(f[1]), accion=str(f[2]), expira_en=f[3]
+            )
+            for f in filas
+        ]
 
     # ---------------------------------------------------------------- integración como qtpillo_api
 
@@ -482,6 +650,11 @@ __all__ = [
     "RESULTADOS_DENEGADOS",
     "SQL_AUTENTICAR_CLIENTE",
     "SQL_COBERTURA",
+    "SQL_CONF_CANCELAR",
+    "SQL_CONF_CONFIRMAR",
+    "SQL_CONF_PENDIENTES",
+    "SQL_CONF_RESOLVER",
+    "SQL_CONF_SOLICITAR",
     "SQL_CONTEOS_CODIGO",
     "SQL_CONTEOS_ESTADO",
     "SQL_EXPEDIENTE_INTEGRACION",
@@ -492,6 +665,16 @@ __all__ = [
     "SQL_METRICAS_CLASIFICACION",
     "SQL_METRICAS_FRAUDE",
     "SQL_METRICAS_OCR",
+    "SQL_OAUTH_APROBAR",
+    "SQL_OAUTH_CANCELAR",
+    "SQL_OAUTH_CANJEAR",
+    "SQL_OAUTH_CLIENTE",
+    "SQL_OAUTH_CREAR_TRANSACCION",
+    "SQL_OAUTH_REGISTRAR_CLIENTE",
+    "SQL_OAUTH_RESOLVER",
+    "SQL_OAUTH_REVOCAR",
+    "SQL_OAUTH_ROTAR",
+    "SQL_OAUTH_TRANSACCION",
     "SQL_REGISTRAR_DECISION_MCP",
     "SQL_REPORTE_POR_NUMERO",
     "SQL_CLAVE_VIGENTE",

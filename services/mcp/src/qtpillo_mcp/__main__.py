@@ -14,7 +14,7 @@ import sys
 from qtpillo_adaptadores.configuracion import ErrorConfiguracion
 from qtpillo_dominio.errores import ErrorDominio
 
-from qtpillo_mcp.composicion import crear_app_http, crear_servidor_desde_entorno
+from qtpillo_mcp.composicion import crear_app_desde_entorno, crear_servidor_desde_entorno
 
 
 def main() -> int:
@@ -32,7 +32,7 @@ def main() -> int:
     import uvicorn
 
     uvicorn.run(
-        crear_app_http(servidor, config, adaptadores.servicio),
+        crear_app_desde_entorno(config, adaptadores, servidor),
         host=config.host,
         port=config.port,
         log_level=config.log_level.lower(),

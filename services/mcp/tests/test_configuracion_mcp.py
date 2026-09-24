@@ -100,3 +100,55 @@ def test_repr_sin_secretos(tmp_path) -> None:
     assert str(config) == texto
     assert config.firma_privada_path == tmp_path / "firma.pem"
     assert config.ots_calendars == ("https://a.calendar",)
+
+
+# ----------------------------------------------------------------------------- OAuth de OpenCode
+
+PUBLICO = {
+    "QTPILLO_MCP_PUBLIC_URL": "https://mcp.qtpillo.test",
+    "QTPILLO_MCP_BACKOFFICE_URL": "https://backoffice.qtpillo.test",
+}
+
+
+def test_oauth_sin_urls_no_esta_habilitado() -> None:
+    config = cargar()
+    assert (config.public_url, config.backoffice_url) == (None, None)
+    assert config.opencode_habilitado is False
+
+
+def test_oauth_con_urls_queda_habilitado_y_ttl_por_defecto() -> None:
+    config = cargar(**PUBLICO)
+    assert config.opencode_habilitado is True
+    assert (config.oauth_access_ttl, config.oauth_refresh_ttl, config.oauth_codigo_ttl, config.confirmacion_ttl) == (
+        300, 28800, 120, 600
+    )
+    assert config.ruta_opencode == "/mcp/opencode"
+
+
+def test_public_url_exige_https_sin_query_ni_fragment() -> None:
+    falla("QTPILLO_MCP_PUBLIC_URL", QTPILLO_MCP_PUBLIC_URL="http://mcp.qtpillo.test")
+    falla("QTPILLO_MCP_PUBLIC_URL", QTPILLO_MCP_PUBLIC_URL="https://mcp.qtpillo.test?x=1")
+
+
+def test_backoffice_url_solo_origen() -> None:
+    falla("QTPILLO_MCP_BACKOFFICE_URL", QTPILLO_MCP_BACKOFFICE_URL="https://backoffice.qtpillo.test/ruta")
+
+
+@pytest.mark.parametrize(
+    ("variable", "valor"),
+    [
+        ("QTPILLO_MCP_OAUTH_ACCESS_TTL_SEGUNDOS", "10"),
+        ("QTPILLO_MCP_OAUTH_ACCESS_TTL_SEGUNDOS", "1000"),
+        ("QTPILLO_MCP_OAUTH_REFRESH_TTL_SEGUNDOS", "60"),
+        ("QTPILLO_MCP_OAUTH_CODIGO_TTL_SEGUNDOS", "10"),
+        ("QTPILLO_MCP_CONFIRMACION_TTL_SEGUNDOS", "4000"),
+    ],
+)
+def test_ttl_fuera_de_rango(variable, valor) -> None:
+    falla(variable, **{variable: valor})
+
+
+def test_repr_incluye_las_urls_publicas_sin_secretos(tmp_path) -> None:
+    config = cargar(**PUBLICO)
+    texto = repr(config)
+    assert "https://mcp.qtpillo.test" in texto and "oauth_access_ttl=300" in texto

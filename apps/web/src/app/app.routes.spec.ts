@@ -25,9 +25,9 @@ describe('rutasPorSuperficie', () => {
   });
 
   it.each([
-    ['todo', ['', 'reportar', 'mis-reportes', 'mi-cuenta', 'infracciones', 'backoffice', 'entrar', 'verificar', '**']],
+    ['todo', ['', 'reportar', 'mis-reportes', 'mi-cuenta', 'infracciones', 'backoffice', 'entrar', 'autorizar-mcp', 'confirmar-decision', 'verificar', '**']],
     ['portal', ['', 'reportar', 'mis-reportes', 'mi-cuenta', 'infracciones', 'backoffice', 'entrar', 'verificar', '**']],
-    ['backoffice', ['', 'backoffice', 'entrar', 'verificar', '**']],
+    ['backoffice', ['', 'backoffice', 'entrar', 'autorizar-mcp', 'confirmar-decision', 'verificar', '**']],
   ] as const)('%s registra %j', (superficie, esperado) => {
     expect(caminos(rutasPorSuperficie(superficie))).toEqual(esperado);
   });
@@ -56,7 +56,7 @@ describe('rutasPorSuperficie', () => {
     expect(backoffice[0]).toEqual({ path: '', pathMatch: 'full', redirectTo: 'entrar' });
     expect(backoffice.at(-1)).toEqual({ path: '**', redirectTo: 'entrar' });
     const lazies = aplanar(backoffice).filter(lazy).map((r) => r.path);
-    expect(lazies).toEqual(['', '**', 'entrar', 'verificar']);
+    expect(lazies).toEqual(['', '**', 'entrar', 'autorizar-mcp', 'confirmar-decision', 'verificar']);
     for (const ciudadana of ['reportar', 'mis-reportes', 'mi-cuenta', 'infracciones']) {
       expect(aplanar(backoffice).some((r) => r.path === ciudadana)).toBe(false);
     }

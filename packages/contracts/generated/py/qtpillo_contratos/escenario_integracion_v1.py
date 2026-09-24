@@ -72,7 +72,7 @@ class Espera1(ContratoValidado):
     model_config = ConfigDict(
         extra='forbid',
     )
-    codigo: Literal['api_key_invalida', 'scope_insuficiente', 'expediente_inexistente', 'decision_estado_invalido', 'limite_llamadas', 'validador_invalido', 'contrato_invalido', 'decision_autoevaluacion', 'error_interno'] = (
+    codigo: Literal['api_key_invalida', 'scope_insuficiente', 'expediente_inexistente', 'decision_estado_invalido', 'limite_llamadas', 'validador_invalido', 'contrato_invalido', 'decision_autoevaluacion', 'confirmacion_requerida', 'confirmacion_rechazada', 'error_interno'] = (
         Field(
             ...,
             description='Código del catálogo de integración que debe devolver la llamada.',
@@ -108,6 +108,8 @@ class Espera2(ContratoValidado):
             'validador_invalido',
             'contrato_invalido',
             'decision_autoevaluacion',
+            'confirmacion_requerida',
+            'confirmacion_rechazada',
             'error_interno',
         ]
         | None

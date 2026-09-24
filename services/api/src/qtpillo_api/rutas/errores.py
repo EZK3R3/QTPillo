@@ -66,6 +66,8 @@ TITULOS: Mapping[str, str] = {
     "decision_sin_identidad": "La decision exige una persona identificada",
     "decision_no_autorizada": "La decision exige rol de validacion",
     "decision_autoevaluacion": "El autor del reporte no puede decidir sobre el",
+    "confirmacion_requerida": "La decision exige confirmacion humana del expediente y la accion",
+    "confirmacion_rechazada": "La persona cancelo la confirmacion de la decision",
     "decision_solicitud_invalida": "Solicitud de decision invalida",
     "decision_estado_invalido": "El reporte no admite esa decision en su estado",
     "score_desactualizado": "El score citado no es el vigente",

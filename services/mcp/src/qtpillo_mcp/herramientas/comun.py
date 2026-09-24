@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Annotated, Any, Protocol
 
 from mcp.types import ToolAnnotations
@@ -16,6 +17,9 @@ from qtpillo_dominio.puertos import Auditor, CalendarioSellos, FirmadorEventos, 
 
 from qtpillo_mcp.errores import error_tool
 from qtpillo_mcp.middleware.auditoria import AuditorMcp, llamada_actual
+
+VIGENCIA_CONFIRMACION_POR_DEFECTO = timedelta(seconds=600)
+PERFILES = ("legacy", "opencode")
 
 
 class VerificadorValidador(Protocol):
@@ -40,6 +44,13 @@ class Adaptadores:
 class Dependencias:
     adaptadores: Adaptadores
     resolver_cliente: Callable[[], ClienteIntegracion | None]
+    resolver_usuario: Callable[[], Usuario | None] | None = None
+    perfil: str = "legacy"
+    confirmacion_vigencia: timedelta = VIGENCIA_CONFIRMACION_POR_DEFECTO
+
+    def __post_init__(self) -> None:
+        if self.perfil not in PERFILES:
+            raise ValueError(f"perfil desconocido: {self.perfil!r}")
 
     def cliente(self) -> ClienteIntegracion:
         llamada = llamada_actual()
@@ -47,6 +58,10 @@ class Dependencias:
         if cliente is None:
             raise error_tool("api_key_invalida")
         return cliente
+
+    def usuario(self) -> Usuario | None:
+        """Identidad humana del canal OpenCode (OAuth); `None` en el canal legado (usa `validador_jwt`)."""
+        return self.resolver_usuario() if self.resolver_usuario is not None else None
 
     def auditor(self) -> Auditor:
         llamada = llamada_actual()
@@ -80,6 +95,8 @@ __all__ = [
     "AVISO_DATOS",
     "DECISION",
     "LECTURA",
+    "PERFILES",
+    "VIGENCIA_CONFIRMACION_POR_DEFECTO",
     "Adaptadores",
     "Dependencias",
     "NumeroExpediente",

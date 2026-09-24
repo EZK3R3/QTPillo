@@ -18,6 +18,8 @@ import functools
 import json
 import logging
 from collections.abc import Callable
+from contextlib import AsyncExitStack, asynccontextmanager
+from datetime import timedelta
 from typing import Any
 
 import anyio
@@ -37,20 +39,29 @@ from qtpillo_dominio.casos_uso.integracion import autenticar_cliente
 from qtpillo_dominio.identidad import ClienteIntegracion
 from qtpillo_dominio.modelos import RegistroAuditoria
 from qtpillo_dominio.puertos import Auditor
+from starlette.applications import Starlette
 from starlette.middleware import Middleware as MiddlewareAsgi
 from starlette.middleware.cors import CORSMiddleware
 from starlette.datastructures import Headers
 from starlette.requests import Request
 from starlette.responses import JSONResponse, PlainTextResponse
+from starlette.routing import Mount
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from qtpillo_mcp import __version__
-from qtpillo_mcp.autenticacion import VerificadorApiKey, cliente_de_peticion
+from qtpillo_mcp.autenticacion import (
+    CabeceraIntegracion,
+    VerificadorApiKey,
+    cliente_de_peticion,
+    cliente_integracion_actual,
+    usuario_de_peticion,
+)
 from qtpillo_mcp.configuracion import ConfiguracionMcp
 from qtpillo_mcp.herramientas import registrar_herramientas
 from qtpillo_mcp.herramientas.comun import Adaptadores, Dependencias
 from qtpillo_mcp.middleware import AuditoriaPorLlamada, LimitePorCliente, ScopesPorHerramienta
 from qtpillo_mcp.middleware.auditoria import LONGITUD_USER_AGENT, AuditorConRed, ContextoRed
+from qtpillo_mcp.oauth import CABECERA_INTEGRACION, BrokerOAuth, VerificadorOAuthOpenCode
 
 NOMBRE = "qtpillo"
 INSTRUCCIONES = (
@@ -61,10 +72,18 @@ INSTRUCCIONES = (
     "qtpillo://integracion/guia."
 )
 METODOS_CORS = ("GET", "POST", "OPTIONS", "DELETE")
-CABECERAS_CORS = ("Authorization", "Content-Type", "Accept", "Mcp-Protocol-Version", "Mcp-Session-Id")
+CABECERAS_CORS = ("Authorization", "Content-Type", "Accept", "Mcp-Protocol-Version", "Mcp-Session-Id", CABECERA_INTEGRACION)
 CABECERAS_EXPUESTAS = ("Mcp-Session-Id",)
 MAX_AGE_CORS = 600
 ACCION_AUTENTICACION = "mcp.autenticacion"
+INSTRUCCIONES_OPENCODE = (
+    "Servidor MCP de QTPillo para OpenCode (reportes ciudadanos de infracciones de tránsito con cadena de custodia). "
+    "La persona se identifica con OAuth de QTPillo; el cliente de integración viaja en X-Qtpillo-Integracion-Key. "
+    "Consulta y lista expedientes minimizados, verifica su integridad, lee estadísticas del piloto y aprueba o "
+    "rechaza SOLO con confirmación humana explícita: ante confirmacion_requerida, la persona abre /confirmar-decision, "
+    "confirma el expediente y la acción, y el agente reintenta la misma llamada. Nunca se copia ni se pasa un JWT. "
+    "La guía está en el recurso qtpillo://integracion/guia."
+)
 CONNECT_TIMEOUT_SEGUNDOS = 5
 STATEMENT_TIMEOUT_MS = 15000
 _log = logging.getLogger("qtpillo_mcp")
@@ -196,6 +215,45 @@ class CorsListaCerrada(CORSMiddleware):
         await super().__call__(scope, receive, send)
 
 
+def crear_servidor_opencode(config: ConfiguracionMcp, adaptadores: Adaptadores) -> FastMCP:
+    """Servidor del canal OpenCode: bearer OAuth + api key en cabecera, seis tools sin `validador_jwt`."""
+    proteger_logs_fastmcp()
+    resolver = cliente_integracion_actual
+    servidor = FastMCP(
+        NOMBRE,
+        instructions=INSTRUCCIONES_OPENCODE,
+        version=__version__,
+        auth=VerificadorOAuthOpenCode(adaptadores.servicio),
+        mask_error_details=True,
+        strict_input_validation=False,
+        on_duplicate="error",
+    )
+    servidor.add_middleware(AuditoriaPorLlamada(adaptadores.servicio, resolver))
+    servidor.add_middleware(
+        LimitePorCliente(max_requests_per_second=config.rps, burst_capacity=config.burst, resolver_cliente=resolver)
+    )
+    servidor.add_middleware(ScopesPorHerramienta(resolver, inyectar_validador_vacio=False))
+    registrar_herramientas(
+        servidor,
+        Dependencias(
+            adaptadores=adaptadores,
+            resolver_cliente=resolver,
+            resolver_usuario=usuario_de_peticion,
+            perfil="opencode",
+            confirmacion_vigencia=timedelta(seconds=config.confirmacion_ttl),
+        ),
+    )
+
+    @servidor.custom_route("/salud", methods=["GET"], include_in_schema=False)
+    async def salud(_request: Request) -> JSONResponse:
+        return JSONResponse(
+            {"estado": "ok", "version": __version__, "transporte": "http", "canal": "opencode", "fastmcp": fastmcp.__version__},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    return servidor
+
+
 def middleware_http(config: ConfiguracionMcp, auditor: Auditor) -> list[MiddlewareAsgi]:
     capas: list[MiddlewareAsgi] = []
     if config.origenes_permitidos:
@@ -217,6 +275,112 @@ def middleware_http(config: ConfiguracionMcp, auditor: Auditor) -> list[Middlewa
 def crear_app_http(servidor: FastMCP, config: ConfiguracionMcp, auditor: Auditor) -> Any:
     """Aplicación Starlette del transporte HTTP streamable (sin estado) con CORS cerrado y `/salud`."""
     return servidor.http_app(path=config.path, middleware=middleware_http(config, auditor), stateless_http=True)
+
+
+class SinOAuth:
+    """ASGI: en `{path}` una petición sin el bearer OAuth recibe 401 con `resource_metadata` (nunca `api_key_invalida`).
+
+    Activa el flujo OAuth de OpenCode: el 401 lleva `WWW-Authenticate: Bearer resource_metadata="<público>/…"`
+    y `Cache-Control: no-store`. Deja su fila `mcp.autenticacion` como el canal legado.
+    """
+
+    def __init__(self, app: ASGIApp, *, path: str, auditor: Auditor, resource_metadata: str) -> None:
+        self.app = app
+        self.path = path.rstrip("/")
+        self.auditor = auditor
+        self.resource_metadata = resource_metadata
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if (
+            scope["type"] != "http"
+            or scope.get("method") == "OPTIONS"
+            or scope.get("path", "").rstrip("/") != self.path
+            or isinstance(scope.get("user"), AuthenticatedUser)
+        ):
+            await self.app(scope, receive, send)
+            return
+        registro = RegistroAuditoria(
+            accion=ACCION_AUTENTICACION, actor_tipo="integracion", resultado="token_invalido",
+            detalle={"transporte": "http", "canal": "opencode"},
+        )
+        auditor = AuditorConRed(self.auditor, red_de_scope(scope))
+        await anyio.to_thread.run_sync(lambda: auditar_sin_fallar(auditor, registro))
+        _log.info("llamada rechazada resultado=token_invalido canal=opencode")
+        cuerpo = json.dumps({"error": "invalid_token"})
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 401,
+                "headers": [
+                    (b"content-type", b"application/json"),
+                    (b"content-length", str(len(cuerpo)).encode()),
+                    (b"www-authenticate", f'Bearer resource_metadata="{self.resource_metadata}"'.encode()),
+                    (b"cache-control", b"no-store"),
+                ],
+            }
+        )
+        await send({"type": "http.response.body", "body": cuerpo.encode()})
+
+
+def middleware_opencode(config: ConfiguracionMcp, broker: BrokerOAuth, auditor: Auditor) -> list[MiddlewareAsgi]:
+    capas: list[MiddlewareAsgi] = []
+    if config.origenes_permitidos:
+        capas.append(
+            MiddlewareAsgi(
+                CorsListaCerrada,
+                allow_origins=list(config.origenes_permitidos),
+                allow_methods=list(METODOS_CORS),
+                allow_headers=list(CABECERAS_CORS),
+                expose_headers=list(CABECERAS_EXPUESTAS),
+                allow_credentials=False,
+                max_age=MAX_AGE_CORS,
+            )
+        )
+    capas.append(MiddlewareAsgi(CabeceraIntegracion, servicio=broker.servicio, cabecera=CABECERA_INTEGRACION))
+    capas.append(MiddlewareAsgi(SinOAuth, path=config.ruta_opencode, auditor=auditor, resource_metadata=broker.metadata_recurso_url))
+    return capas
+
+
+class EnrutadorCanal:
+    """Envía cada petición al FastMCP que corresponde por prefijo de ruta (`/mcp/opencode` vs legado)."""
+
+    def __init__(self, ruta_opencode: str, app_opencode: ASGIApp, app_legacy: ASGIApp) -> None:
+        self.ruta_opencode = ruta_opencode.rstrip("/")
+        self.app_opencode = app_opencode
+        self.app_legacy = app_legacy
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and scope.get("path", "").startswith(self.ruta_opencode):
+            await self.app_opencode(scope, receive, send)
+            return
+        await self.app_legacy(scope, receive, send)
+
+
+def crear_app_http(
+    servidor: FastMCP,
+    config: ConfiguracionMcp,
+    auditor: Auditor,
+    *,
+    opencode: FastMCP | None = None,
+    broker: BrokerOAuth | None = None,
+) -> Any:
+    """Root ASGI: del transporte legado, o dual (legado + OpenCode + rutas OAuth) si se compone OpenCode."""
+    legacy = servidor.http_app(path=config.path, middleware=middleware_http(config, auditor), stateless_http=True)
+    if opencode is None or broker is None or not config.opencode_habilitado:
+        return legacy
+    app_opencode = opencode.http_app(
+        path=config.ruta_opencode, middleware=middleware_opencode(config, broker, auditor), stateless_http=True
+    )
+    enrutador = EnrutadorCanal(config.ruta_opencode, app_opencode, legacy)
+
+    @asynccontextmanager
+    async def lifespan(_app: Any):
+        async with AsyncExitStack() as pila:
+            await pila.enter_async_context(legacy.router.lifespan_context(legacy))
+            await pila.enter_async_context(app_opencode.router.lifespan_context(app_opencode))
+            yield
+
+    return Starlette(routes=[*broker.rutas(), Mount("/", app=enrutador)], lifespan=lifespan)
 
 
 def _conectar_con_limites(dsn: str, **opciones: Any) -> Any:
@@ -262,21 +426,43 @@ def crear_servidor_desde_entorno() -> tuple[ConfiguracionMcp, Adaptadores, FastM
     return config, adaptadores, crear_servidor(config, adaptadores, cliente_fijo=cliente)
 
 
+def crear_broker(config: ConfiguracionMcp, adaptadores: Adaptadores) -> BrokerOAuth:
+    """Broker OAuth del canal OpenCode con los adaptadores reales (JWT de Supabase y base `qtpillo_api`)."""
+    return BrokerOAuth(config, adaptadores.servicio, adaptadores.verificador_jwt, adaptadores.reloj)
+
+
+def crear_app_desde_entorno(config: ConfiguracionMcp, adaptadores: Adaptadores, servidor: FastMCP) -> Any:
+    """Root HTTP: dual (legado + OpenCode + OAuth) si el canal está configurado; si no, solo el legado."""
+    if config.transporte != "http" or not config.opencode_habilitado:
+        return crear_app_http(servidor, config, adaptadores.servicio)
+    opencode = crear_servidor_opencode(config, adaptadores)
+    return crear_app_http(
+        servidor, config, adaptadores.servicio, opencode=opencode, broker=crear_broker(config, adaptadores)
+    )
+
+
 __all__ = [
     "ACCION_AUTENTICACION",
     "CABECERAS_CORS",
     "CABECERAS_EXPUESTAS",
     "INSTRUCCIONES",
+    "INSTRUCCIONES_OPENCODE",
     "CorsListaCerrada",
+    "EnrutadorCanal",
     "METODOS_CORS",
     "NOMBRE",
     "SinApiKey",
+    "SinOAuth",
     "autenticar_cliente_stdio",
     "crear_adaptadores",
+    "crear_app_desde_entorno",
     "crear_app_http",
+    "crear_broker",
     "crear_servidor",
     "crear_servidor_desde_entorno",
+    "crear_servidor_opencode",
     "middleware_http",
+    "middleware_opencode",
     "proteger_logs_fastmcp",
     "red_de_scope",
 ]

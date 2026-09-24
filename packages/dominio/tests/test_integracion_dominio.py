@@ -154,6 +154,8 @@ CODIGOS_CATALOGO = {
     "validador_invalido",
     "contrato_invalido",
     "decision_autoevaluacion",
+    "confirmacion_requerida",
+    "confirmacion_rechazada",
     "error_interno",
 }
 APROBAR = {"accion": "aprobar", "motivo": "Evidencia clara y suficiente", "codigo_confirmado": "C.02"}
@@ -830,3 +832,63 @@ def test_e10_las_acciones_de_auditoria_son_de_integracion() -> None:
         "integracion.estadisticas_consultadas",
         "integracion.decision_registrada",
     }
+
+
+# ----------------------------------------------------------------------------- confirmación por operación (lote 95)
+
+
+from datetime import timedelta  # noqa: E402
+from uuid import UUID  # noqa: E402
+
+from qtpillo_dominio.casos_uso.integracion import exigir_confirmacion, hash_solicitud  # noqa: E402
+from qtpillo_dominio.identidad import Usuario  # noqa: E402
+
+VIGENCIA = timedelta(minutes=10)
+
+
+def test_hash_solicitud_es_canonico_e_independiente_del_orden() -> None:
+    huella = d.HuellaFalsa()
+    a = hash_solicitud(DecisionSolicitudV1.model_validate(APROBAR), huella=huella)
+    b = hash_solicitud(DecisionSolicitudV1.model_validate({"codigo_confirmado": "C.02", "motivo": APROBAR["motivo"], "accion": "aprobar"}), huella=huella)
+    c = hash_solicitud(DecisionSolicitudV1.model_validate(RECHAZAR), huella=huella)
+    assert a == b
+    assert a != c
+    assert len(a) == 64
+
+
+def test_confirmacion_aplicada_deja_continuar(servicio, usuario) -> None:
+    servicio.confirmacion_resolver_estado = "aplicada"
+    exigir_confirmacion(usuario, con_scopes(DECIDIR), NUMERO, DecisionSolicitudV1.model_validate(APROBAR),
+                        servicio=servicio, huella=d.HuellaFalsa(), reloj=d.RelojFijo(), vigencia=VIGENCIA)
+    assert "confirmacion_solicitar" not in servicio.llamadas
+
+
+def test_confirmacion_cancelada_es_rechazada(servicio, usuario) -> None:
+    servicio.confirmacion_resolver_estado = "cancelada"
+    with pytest.raises(ErrorDominio) as excinfo:
+        exigir_confirmacion(usuario, con_scopes(DECIDIR), NUMERO, DecisionSolicitudV1.model_validate(APROBAR),
+                            servicio=servicio, huella=d.HuellaFalsa(), reloj=d.RelojFijo(), vigencia=VIGENCIA)
+    assert (excinfo.value.code, excinfo.value.tipo) == ("confirmacion_rechazada", "prohibido")
+    assert "confirmacion_solicitar" not in servicio.llamadas
+
+
+@pytest.mark.parametrize("estado", ["pendiente", "ninguna"])
+def test_confirmacion_requerida_crea_pendiente(servicio, usuario, estado) -> None:
+    servicio.confirmacion_resolver_estado = estado
+    with pytest.raises(ErrorDominio) as excinfo:
+        exigir_confirmacion(usuario, con_scopes(DECIDIR), NUMERO, DecisionSolicitudV1.model_validate(APROBAR),
+                            servicio=servicio, huella=d.HuellaFalsa(), reloj=d.RelojFijo(), vigencia=VIGENCIA)
+    assert (excinfo.value.code, excinfo.value.tipo) == ("confirmacion_requerida", "conflicto")
+    solicitud = next(c for c in servicio.consultas if c[0] == "confirmacion_solicitar")
+    assert solicitud[1:] == (d.UID, d.CLIENTE_ID, NUMERO, "aprobar",
+                              hash_solicitud(DecisionSolicitudV1.model_validate(APROBAR), huella=d.HuellaFalsa()))
+
+
+def test_sin_identidad_no_se_pide_confirmacion(servicio) -> None:
+    exigir_confirmacion(None, con_scopes(DECIDIR), NUMERO, DecisionSolicitudV1.model_validate(APROBAR),
+                        servicio=servicio, huella=d.HuellaFalsa(), reloj=d.RelojFijo(), vigencia=VIGENCIA)
+    anonimo = Usuario(uid=d.OTRO_UID, anonimo=True, jwt="")
+    exigir_confirmacion(anonimo, con_scopes(DECIDIR), NUMERO, DecisionSolicitudV1.model_validate(APROBAR),
+                        servicio=servicio, huella=d.HuellaFalsa(), reloj=d.RelojFijo(), vigencia=VIGENCIA)
+    assert "confirmacion_resolver" not in servicio.llamadas
+    assert "confirmacion_solicitar" not in servicio.llamadas

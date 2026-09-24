@@ -26,6 +26,8 @@ SIGNIFICADO: Mapping[str, str] = {
     "validador_invalido": "Falta el JWT del validador humano, es inválido o la persona no es validador/administrador.",
     "contrato_invalido": "Los argumentos no cumplen el esquema de la herramienta.",
     "decision_autoevaluacion": "La persona validadora es la autora del reporte y no puede decidirlo.",
+    "confirmacion_requerida": "La persona debe confirmar el expediente y la acción en /confirmar-decision y reintentar la misma llamada.",
+    "confirmacion_rechazada": "La persona canceló la confirmación de esa decisión.",
     "error_interno": "Fallo interno o de una dependencia; no se expone el detalle.",
 }
 

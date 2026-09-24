@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Mapping
+from datetime import timedelta
 from typing import TypeVar
 from uuid import UUID
 
@@ -78,6 +79,8 @@ CATALOGO: Mapping[str, TipoError] = {
     "validador_invalido": "prohibido",
     "contrato_invalido": "invalido",
     "decision_autoevaluacion": "prohibido",
+    "confirmacion_requerida": "conflicto",
+    "confirmacion_rechazada": "prohibido",
     "error_interno": "dependencia",
 }
 # Códigos de los adaptadores y de la base → catálogo. Lo no listado es `error_interno`.
@@ -413,6 +416,45 @@ def estadisticas(
 # ----------------------------------------------------------------------------- E6–E8 decidir_integracion
 
 
+def hash_solicitud(solicitud: DecisionSolicitudV1, *, huella: Huella) -> str:
+    """SHA-256 del `DecisionSolicitudV1` canónico (claves ordenadas por el modelo, sin `None`)."""
+    return huella.sha256_hex(solicitud.model_dump_json(exclude_none=True).encode("utf-8"))
+
+
+def exigir_confirmacion(
+    usuario: Usuario | None,
+    cliente: ClienteIntegracion,
+    numero: str,
+    solicitud: DecisionSolicitudV1,
+    *,
+    servicio: RepositorioServicio,
+    huella: Huella,
+    reloj: Reloj,
+    vigencia: timedelta,
+) -> None:
+    """Guarda previa a `decidir_integracion` en el canal OpenCode (confirmación humana por operación).
+
+    - Sin identidad o anónima no se pide confirmación: la decisión fallará con `validador_invalido`.
+    - `aplicada` (misma triple uid+cliente+hash ya consumida) deja continuar: la idempotencia la resuelve la base.
+    - `cancelada` → `confirmacion_rechazada` (403).
+    - Pendiente/vencida/inexistente → crea la pendiente y devuelve `confirmacion_requerida` (409).
+    Nunca escribe `decisiones` ni custodia: solo autoriza el reintento exacto.
+    """
+    if usuario is None or usuario.anonimo:
+        return
+    accion = solicitud.accion
+    cuerpo_hash = hash_solicitud(solicitud, huella=huella)
+    estado = servicio.confirmacion_resolver(usuario.uid, cliente.id, numero, accion, cuerpo_hash)
+    if estado == "aplicada":
+        return
+    if estado == "cancelada":
+        raise error_catalogo("confirmacion_rechazada")
+    servicio.confirmacion_solicitar(
+        usuario.uid, cliente.id, numero, accion, cuerpo_hash, reloj.ahora() + vigencia
+    )
+    raise error_catalogo("confirmacion_requerida")
+
+
 class _Recolector:
     """Recoge las constancias de firma y sello para resumirlas en la única fila de la invocación (E10)."""
 
@@ -529,6 +571,8 @@ __all__ = [
     "enmascarar_placa",
     "error_catalogo",
     "estadisticas",
+    "exigir_confirmacion",
+    "hash_solicitud",
     "listar_reportes",
     "verificar_integridad_integracion",
 ]

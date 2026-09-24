@@ -53,6 +53,10 @@ const cargar = {
     typeof QX_SUPERFICIE === 'undefined' || QX_SUPERFICIE !== 'portal'
       ? () => import('./funcionalidades/acceso/entrar.component').then((m) => m.EntrarComponent)
       : ajena,
+  mcpOauth:
+    typeof QX_SUPERFICIE === 'undefined' || QX_SUPERFICIE !== 'portal'
+      ? () => import('./funcionalidades/acceso/mcp-oauth.component').then((m) => m.McpOauthComponent)
+      : ajena,
   verificacion: () => import('./funcionalidades/verificacion/verificacion.routes').then((m) => m.VERIFICACION_ROUTES),
 };
 
@@ -79,6 +83,8 @@ function rutasDelPersonal(): Routes {
       ],
     },
     { path: 'entrar', title: TITULO_ENTRAR, loadComponent: cargar.entrar },
+    { path: 'autorizar-mcp', title: 'Conectar OpenCode — QTPillo', loadComponent: cargar.mcpOauth, data: { mode: 'autorizar' } },
+    { path: 'confirmar-decision', title: 'Confirmar decisiones — QTPillo', loadComponent: cargar.mcpOauth, data: { mode: 'confirmar' } },
   ];
 }
 

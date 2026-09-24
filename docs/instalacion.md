@@ -413,6 +413,11 @@ Normativa, herramientas, errores y conexión de Innti/SSDD/Dei en [`services/mcp
 | `QTPILLO_MCP_HOST`, `QTPILLO_MCP_PORT`, `QTPILLO_MCP_PATH` | solo http; defectos `127.0.0.1`, `8100`, `/mcp` |
 | `QTPILLO_MCP_RPS`, `QTPILLO_MCP_BURST` | límite de llamadas por cliente; defectos `5` y `10` |
 | `QTPILLO_MCP_ORIGENES_PERMITIDOS` | orígenes del backoffice separados por comas (`https://` salvo loopback); vacía = sin CORS. La consola de integración (`/backoffice/integracion`) llama al MCP desde el navegador: en local, `http://localhost:4200`; publicado, el origen `https://` del backoffice |
+| `QTPILLO_MCP_PUBLIC_URL` | canal OpenCode (OAuth): URL base HTTPS del MCP; define el issuer y las URLs de metadata (`/.well-known/*`), `/oauth/authorize`, `/oauth/token`… Sin query ni fragment; loopback solo en desarrollo |
+| `QTPILLO_MCP_BACKOFFICE_URL` | canal OpenCode: origen HTTPS del backoffice al que el navegador navega para `/autorizar-mcp` y `/confirmar-decision` |
+| `QTPILLO_MCP_OAUTH_ACCESS_TTL_SEGUNDOS`, `QTPILLO_MCP_OAUTH_REFRESH_TTL_SEGUNDOS`, `QTPILLO_MCP_OAUTH_CODIGO_TTL_SEGUNDOS`, `QTPILLO_MCP_CONFIRMACION_TTL_SEGUNDOS` | TTL del canal OpenCode: `300`, `28800`, `120` y `600` (rangos 60..900, 900..86400, 30..300, 60..1800) |
+
+**OpenCode (OAuth 2.1).** Con `QTPILLO_MCP_PUBLIC_URL` y `QTPILLO_MCP_BACKOFFICE_URL` definidas, el servidor HTTP sirve además `/mcp/opencode`; sin ellas solo sirve el canal legado. Publicar siempre detrás de un proxy TLS 1.2+: el recurso y el authorization server comparten el mismo origen HTTPS, y la URL del backoffice debe estar en la allowlist CORS del MCP. Roles y scopes no cambian: la api key sigue en `X-Qtpillo-Integracion-Key` y el JWT de Supabase solo se usa al aprobar en el navegador y se descarta. Para **revocar** una conexión: `opencode mcp logout qtpillo` (o `POST /oauth/revoke`) invalida grant y tokens; **rollback** completo: retirar las dos variables (el canal desaparece) o revertir la migración 95, sin borrar decisiones ni custodia ya emitidas. Diagnóstico: `GET /salud` (canal `opencode`) y el estado en `opencode mcp list`; ante `confirmacion_requerida`, abrir `/confirmar-decision`; ante `validador_invalido`, revisar el rol vigente de la cuenta.
 
 ```bash
 set -a; . ./.env.api.local; . ./.env.supabase-runtime.local; set +a

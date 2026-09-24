@@ -35,7 +35,8 @@ select has_table('public', t, 'tabla public.' || t || ' existe')
     'dataset_versiones','dataset_distribucion','dataset_proveedores_remotos',
     'dataset_transferencias','dataset_retiros','dataset_retiros_version',
     'dataset_proveedores_aceptacion','cache_ia_generada',
-    'evaluaciones_corridas','evaluacion_resultados']) as t;
+    'evaluaciones_corridas','evaluacion_resultados',
+    'mcp_oauth_clientes','mcp_oauth_grants','mcp_oauth_codigos','mcp_oauth_tokens','mcp_confirmaciones_decision']) as t;
 
 select has_table('antifraude', t, 'tabla antifraude.' || t || ' existe')
   from unnest(array[
@@ -43,8 +44,8 @@ select has_table('antifraude', t, 'tabla antifraude.' || t || ' existe')
     'calibracion_senales','senales_antifraude','scores_evidencia','scores',
     'evidencia_embeddings']) as t;
 
-select is((select count(*)::int from pg_tables where schemaname = 'public'), 50,
-  'public tiene exactamente 50 tablas');
+select is((select count(*)::int from pg_tables where schemaname = 'public'), 55,
+  'public tiene exactamente 55 tablas');
 select is((select count(*)::int from pg_tables where schemaname = 'antifraude'), 9,
   'antifraude tiene exactamente 9 tablas');
 
@@ -228,8 +229,8 @@ select has_function('antifraude', f, 'funcion antifraude.' || f || ' existe')
 select hasnt_function('public', 'encolar_reporte', 'no queda ninguna funcion de encolado externo');
 select is(
   (select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname in ('public','antifraude')), 182,
-  'hay exactamente 182 funciones entre public y antifraude: el lote 82 sumo publicar_fuente_normativa, el 83 fuentes_normativas_habilitadas, el 86 registrar_decision_canal y registrar_decision_mcp, el 88 preparar_benchmark_splicing y el 92 tomar_neurocnt_de');
+    where n.nspname in ('public','antifraude')), 197,
+  'hay exactamente 197 funciones entre public y antifraude: el lote 82 sumo publicar_fuente_normativa, el 83 fuentes_normativas_habilitadas, el 86 registrar_decision_canal y registrar_decision_mcp, el 88 preparar_benchmark_splicing, el 92 tomar_neurocnt_de y el 95 las quince puertas OAuth y de confirmacion');
 
 -- E14 · lote 45: decisiones append-only con la unica excepcion de la retencion del motivo.
 select has_function('public', f, 'funcion public.' || f || ' existe')

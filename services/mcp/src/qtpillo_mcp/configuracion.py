@@ -43,10 +43,34 @@ Transporte = Literal["stdio", "http"]
 TRANSPORTES: tuple[str, ...] = ("stdio", "http")
 PUERTO_MCP_POR_DEFECTO = 8100
 RUTA_MCP_POR_DEFECTO = "/mcp"
+RUTA_OPENCODE_POR_DEFECTO = "/mcp/opencode"
 RPS_POR_DEFECTO = 5.0
 RAFAGA_POR_DEFECTO = 10
 PATRON_RUTA = re.compile(r"^/[a-z0-9_-]{1,40}$")
 VARIABLE_ORIGENES = "QTPILLO_MCP_ORIGENES_PERMITIDOS"
+VARIABLE_PUBLIC_URL = "QTPILLO_MCP_PUBLIC_URL"
+VARIABLE_BACKOFFICE_URL = "QTPILLO_MCP_BACKOFFICE_URL"
+OAUTH_ACCESS_TTL_POR_DEFECTO = 300
+OAUTH_REFRESH_TTL_POR_DEFECTO = 28800
+OAUTH_CODIGO_TTL_POR_DEFECTO = 120
+CONFIRMACION_TTL_POR_DEFECTO = 600
+
+
+def _url_publica(texto: str | None, *, variable: str, con_ruta: bool) -> str | None:
+    """URL base HTTPS sin query/fragment; loopback permitido solo en desarrollo; `None` si vacía."""
+    if not (texto or "").strip():
+        return None
+    valor = texto.strip().rstrip("/")
+    partes = urlsplit(valor)
+    if not partes.hostname:
+        raise ErrorConfiguracion(f"{variable}: URL con origen")
+    if partes.scheme != "https" and not es_loopback(partes.hostname):
+        raise ErrorConfiguracion(f"{variable}: https:// obligatorio salvo loopback")
+    if partes.query or partes.fragment:
+        raise ErrorConfiguracion(f"{variable}: sin query ni fragment")
+    if not con_ruta and partes.path not in ("", "/"):
+        raise ErrorConfiguracion(f"{variable}: solo el origen, sin ruta")
+    return valor
 
 
 def _origenes(texto: str | None) -> tuple[str, ...]:
@@ -80,6 +104,20 @@ class ConfiguracionMcp:
     log_level: str = NIVEL_LOG_POR_DEFECTO
     refs_permitidos: frozenset[str] = frozenset({REF_POR_DEFECTO})
     jwt_algoritmos: tuple[str, ...] = (ALGORITMO_JWT_POR_DEFECTO,)
+    public_url: str | None = None
+    backoffice_url: str | None = None
+    oauth_access_ttl: int = OAUTH_ACCESS_TTL_POR_DEFECTO
+    oauth_refresh_ttl: int = OAUTH_REFRESH_TTL_POR_DEFECTO
+    oauth_codigo_ttl: int = OAUTH_CODIGO_TTL_POR_DEFECTO
+    confirmacion_ttl: int = CONFIRMACION_TTL_POR_DEFECTO
+
+    @property
+    def ruta_opencode(self) -> str:
+        return RUTA_OPENCODE_POR_DEFECTO
+
+    @property
+    def opencode_habilitado(self) -> bool:
+        return bool(self.public_url and self.backoffice_url)
 
     @property
     def jwks_url(self) -> str:
@@ -96,7 +134,10 @@ class ConfiguracionMcp:
             f"path={self.path!r}, rps={self.rps}, burst={self.burst}, origenes_permitidos={self.origenes_permitidos!r}, "
             f"firma_privada_path={self.firma_privada_path!r}, ots_calendars={self.ots_calendars!r}, "
             f"log_level={self.log_level!r}, refs_permitidos={sorted(self.refs_permitidos)!r}, "
-            f"jwt_algoritmos={self.jwt_algoritmos!r})"
+            f"jwt_algoritmos={self.jwt_algoritmos!r}, public_url={self.public_url!r}, "
+            f"backoffice_url={self.backoffice_url!r}, oauth_access_ttl={self.oauth_access_ttl}, "
+            f"oauth_refresh_ttl={self.oauth_refresh_ttl}, oauth_codigo_ttl={self.oauth_codigo_ttl}, "
+            f"confirmacion_ttl={self.confirmacion_ttl})"
         )
 
     __str__ = __repr__
@@ -163,14 +204,25 @@ class ConfiguracionMcp:
             log_level=nivel,
             refs_permitidos=refs,
             jwt_algoritmos=validar_algoritmos(env.get("QTPILLO_JWT_ALGORITMOS")),
+            public_url=_url_publica(texto(VARIABLE_PUBLIC_URL), variable=VARIABLE_PUBLIC_URL, con_ruta=True),
+            backoffice_url=_url_publica(texto(VARIABLE_BACKOFFICE_URL), variable=VARIABLE_BACKOFFICE_URL, con_ruta=False),
+            oauth_access_ttl=int(numero("QTPILLO_MCP_OAUTH_ACCESS_TTL_SEGUNDOS", OAUTH_ACCESS_TTL_POR_DEFECTO, 60, 900, entero=True)),
+            oauth_refresh_ttl=int(numero("QTPILLO_MCP_OAUTH_REFRESH_TTL_SEGUNDOS", OAUTH_REFRESH_TTL_POR_DEFECTO, 900, 86400, entero=True)),
+            oauth_codigo_ttl=int(numero("QTPILLO_MCP_OAUTH_CODIGO_TTL_SEGUNDOS", OAUTH_CODIGO_TTL_POR_DEFECTO, 30, 300, entero=True)),
+            confirmacion_ttl=int(numero("QTPILLO_MCP_CONFIRMACION_TTL_SEGUNDOS", CONFIRMACION_TTL_POR_DEFECTO, 60, 1800, entero=True)),
         )
 
 
 __all__ = [
+    "CONFIRMACION_TTL_POR_DEFECTO",
+    "OAUTH_ACCESS_TTL_POR_DEFECTO",
+    "OAUTH_CODIGO_TTL_POR_DEFECTO",
+    "OAUTH_REFRESH_TTL_POR_DEFECTO",
     "PUERTO_MCP_POR_DEFECTO",
     "RAFAGA_POR_DEFECTO",
     "RPS_POR_DEFECTO",
     "RUTA_MCP_POR_DEFECTO",
+    "RUTA_OPENCODE_POR_DEFECTO",
     "TRANSPORTES",
     "ConfiguracionMcp",
     "ErrorConfiguracion",

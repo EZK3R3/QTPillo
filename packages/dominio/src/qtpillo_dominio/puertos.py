@@ -20,6 +20,10 @@ from uuid import UUID
 from qtpillo_dominio.identidad import ClienteIntegracion, Usuario
 from qtpillo_dominio.modelos import (
     AccesoEvidencia,
+    AccesoOAuth,
+    ClienteOAuth,
+    ConfirmacionDecision,
+    ConfirmacionPendiente,
     Cursor,
     DatosRecibo,
     DecisionBase,
@@ -28,6 +32,8 @@ from qtpillo_dominio.modelos import (
     RegistroAuditoria,
     ReporteCreadoV1,
     ResultadoCalendario,
+    RotacionOAuth,
+    TransaccionOAuth,
 )
 
 ResultadoSubida = Literal["creado", "existente"]
@@ -123,6 +129,88 @@ class RepositorioServicio(Protocol):
         Misma transacción; `via = 'mcp'` y `validador_id = auth.uid()` los pone la base. Errores con la lista de
         `registrar_decision` (`decision_no_autorizada`, `decision_autoevaluacion`, `decision_estado_invalido`, …).
         """
+        ...
+
+    # ------------------------------------------------------------ OAuth del canal OpenCode (lote 95)
+
+    def oauth_registrar_cliente(self, client_id: str, nombre: str | None, redirect_uris: tuple[str, ...]) -> bool:
+        """`mcp_oauth_registrar_cliente`: `True` si registró un cliente nuevo, `False` si ya existía."""
+        ...
+
+    def oauth_cliente(self, client_id: str) -> ClienteOAuth | None:
+        """`mcp_oauth_cliente`: redirects exactas del cliente registrado; `None` si no existe."""
+        ...
+
+    def oauth_crear_transaccion(
+        self, transaccion_hash: str, client_id: str, redirect_uri: str, challenge: str, expira_en: datetime
+    ) -> bool:
+        """`mcp_oauth_crear_transaccion`: crea la transacción de autorización pendiente (solo hashes)."""
+        ...
+
+    def oauth_transaccion(self, transaccion_hash: str) -> TransaccionOAuth | None:
+        """`mcp_oauth_transaccion`: estado de la transacción; `None` si el opaco no existe."""
+        ...
+
+    def oauth_aprobar_transaccion(
+        self, transaccion_hash: str, codigo_hash: str, uid: UUID, expira_en: datetime
+    ) -> bool:
+        """`mcp_oauth_aprobar_transaccion`: consume la transacción una vez y fija uid + código; `False` si no aplica."""
+        ...
+
+    def oauth_cancelar_transaccion(self, transaccion_hash: str) -> bool:
+        """`mcp_oauth_cancelar_transaccion`: cancela una transacción pendiente; idempotente."""
+        ...
+
+    def oauth_canjear_codigo(
+        self,
+        codigo_hash: str,
+        client_id: str,
+        redirect_uri: str,
+        code_verifier: str,
+        access_hash: str,
+        access_expira: datetime,
+        refresh_hash: str,
+        grant_expira: datetime,
+    ) -> tuple[UUID, UUID] | None:
+        """`mcp_oauth_canjear_codigo`: canje de un solo uso con PKCE S256; `(uid, grant_id)` o `None`."""
+        ...
+
+    def oauth_resolver_access(self, access_hash: str) -> AccesoOAuth | None:
+        """`mcp_oauth_resolver_access`: identidad OAuth de un access vigente; `None` si no resuelve."""
+        ...
+
+    def oauth_rotar_refresh(
+        self, refresh_hash: str, nuevo_refresh_hash: str, access_hash: str, access_expira: datetime
+    ) -> RotacionOAuth | None:
+        """`mcp_oauth_rotar_refresh`: rota el refresh sin extender el grant; `None` si no aplica."""
+        ...
+
+    def oauth_revocar_grant(self, refresh_hash: str) -> bool:
+        """`mcp_oauth_revocar_grant`: revoca grant y tokens; idempotente."""
+        ...
+
+    def confirmacion_solicitar(
+        self, uid: UUID, cliente_id: UUID, numero: str, accion: str, cuerpo_hash: str, expira_en: datetime
+    ) -> ConfirmacionDecision:
+        """`mcp_confirmacion_solicitar`: crea (o reutiliza) la confirmación pendiente sin escribir decisión."""
+        ...
+
+    def confirmacion_resolver(
+        self, uid: UUID, cliente_id: UUID, numero: str, accion: str, cuerpo_hash: str
+    ) -> str:
+        """`mcp_confirmacion_resolver`: `aplicada` (consumida), `pendiente`, `cancelada` o `ninguna`."""
+        ...
+
+    def confirmacion_confirmar(self, confirmacion_id: UUID, uid: UUID, expira_en: datetime) -> bool:
+        """`mcp_confirmacion_confirmar`: confirma solo la pendiente del mismo uid; `False` si no aplica."""
+        ...
+
+    def confirmacion_cancelar(self, confirmacion_id: UUID, uid: UUID) -> bool:
+        """`mcp_confirmacion_cancelar`: cancela solo la pendiente del mismo uid; `False` si no aplica."""
+        ...
+
+    def confirmacion_pendientes(self, uid: UUID) -> list[ConfirmacionPendiente]:
+        """`mcp_confirmacion_pendientes`: pendientes no vencidas del uid, sin motivo ni datos personales."""
         ...
 
 

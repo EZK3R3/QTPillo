@@ -253,7 +253,47 @@ cumple, se dice. Un código fuera del catálogo se muestra como `INT-DESCONOCIDO
 (lo exige la guarda de entorno) y el MCP debe llevar el origen del backoffice en `QTPILLO_MCP_ORIGENES_PERMITIDOS`.
 Sin la variable, la consola funciona solo por REST y lo dice nombrándola.
 
-## 10. Límites
+## 10. OpenCode remoto OAuth
+
+El canal heredado (§1–§9) no cambia: `/mcp` sigue usando `Authorization: Bearer qtp_…`, stdio su `QTPILLO_MCP_API_KEY`
+y el espejo REST su par de cabeceras. Encima se añade un **canal exclusivo para OpenCode** en `/mcp/opencode` que evita
+copiar un JWT al chat: la persona se identifica con OAuth 2.1 en el navegador y el cliente de integración sigue
+viajando en su propia cabecera.
+
+**Dos credenciales, dos canales.** En `/mcp/opencode`, `Authorization: Bearer qto_…` es **solo** el token OAuth de la
+persona y `X-Qtpillo-Integracion-Key: qtp_<64 hex>` es **solo** el cliente de integración, que determina los scopes
+como en el canal legado. Nunca se multiplexan; la api key del cliente se autentica una vez por petición y no se
+registra. El JWT de Supabase se usa únicamente durante la aprobación web y se descarta: no se persiste ni se devuelve.
+
+**Flujo OAuth 2.1.** OpenCode descubre el recurso con `WWW-Authenticate: Bearer resource_metadata="<público>/.well-known/oauth-protected-resource/mcp/opencode"`,
+hace registro dinámico (`POST /oauth/register`), abre `GET /oauth/authorize` con `response_type=code`, `state` y
+`code_challenge` S256, y la persona aprueba en `/autorizar-mcp`. El canje `POST /oauth/token` es de un solo uso y el
+`refresh_token` rota sin extender el grant absoluto. Tokens opacos; en la base solo hay SHA-256.
+
+| elemento | valor |
+|---|---|
+| código de autorización | 2 min, uso único, PKCE S256 |
+| access token | 5 min (`QTPILLO_MCP_OAUTH_ACCESS_TTL_SEGUNDOS`) |
+| refresh / sesión | 8 h absolutas (`QTPILLO_MCP_OAUTH_REFRESH_TTL_SEGUNDOS`), con rotación |
+| confirmación de decisión | 10 min (`QTPILLO_MCP_CONFIRMACION_TTL_SEGUNDOS`) |
+
+**Confirmación humana por operación.** `aprobar`/`rechazar` por OpenCode no llevan `validador_jwt`. La primera llamada
+crea una confirmación pendiente ligada a uid OAuth + cliente + expediente + acción + SHA-256 del cuerpo canónico y
+devuelve `confirmacion_requerida`; la persona confirma en `/confirmar-decision` y el agente reintenta **la misma**
+llamada. Cancelar devuelve `confirmacion_rechazada`. Una confirmación cancelada, vencida o de otro cuerpo nunca
+permite escribir; ninguna confirmación escribe `decisiones` ni custodia por sí sola.
+
+**Roles y scopes intactos.** La conexión exige una cuenta real (no anónima), pero el rol `validador`/`administrador`
+se sigue exigiendo en la transacción de cada decisión: una cuenta sin rol puede leer según su api key y recibe
+`validador_invalido` al decidir. Una revocación de rol bloquea la siguiente decisión.
+
+**Códigos nuevos.** El catálogo suma `confirmacion_requerida` (409) y `confirmacion_rechazada` (403); el resto
+conserva sus códigos. La guía en `qtpillo://integracion/guia` explica la recuperación.
+
+**Preservación del legacy.** Sin `QTPILLO_MCP_PUBLIC_URL`/`QTPILLO_MCP_BACKOFFICE_URL` el servidor sirve solo el canal
+legado. OpenCode no altera `/mcp`, REST ni stdio; ver §7 y `services/mcp/README.md`.
+
+## 11. Límites
 
 - Sin webhooks ni notificaciones salientes; sin sesiones MCP con estado (flujo `GET` SSE, reanudación).
 - Por integración solo se aprueba o se rechaza; `devolver` y `marcar_duplicado` son del backoffice.
