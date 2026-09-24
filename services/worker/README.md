@@ -208,6 +208,27 @@ excluye el marcador `integracion`. La suite cubre la muerte de proceso entre dos
 ejecutores y el cierre de consulta con fragmentos contra la base real (la huella
 la calcula PostgreSQL; una huella local inconsistente se rechaza).
 
+## Recorrido E2E aislado (posición 9)
+
+`neurocnt_e2e_cli.py` corre el recorrido completo como unidad aislada en local,
+con su fixture (`neurocnt_e2e_fixture.py`) y sus dobles congelados
+(`neurocnt_e2e_dobles.py`). Postgres y Storage de Supabase local son reales; las
+dos llamadas de IA y la fuente normativa son respuestas simuladas congeladas y
+deterministas: sin red externa ni costo. El arnés es el ejecutable de
+verificación (no hay suite de integración nueva).
+
+```text
+pnpm worker:neurocnt:e2e   # scripts/neurocnt_e2e.sh: start + reset + arnés
+```
+
+Cubre los cuatro escenarios exigibles (feliz, vacío válido, fuente caída,
+muerte+reanudación con SIGKILL real), verifica las fases persistidas y la
+reconstruibilidad de cada candidata leyendo la base, y publica un informe JSON
+con identificadores, conteos y huellas. El rol de conexión de la operación se
+fija con `SET ROLE qtpillo_worker` por conexión; ninguna credencial del worker
+viaja al repositorio. Exits: 0 conforme, 2 desvío o guarda, 3 sin opt-in
+(`NEUROCNT_E2E=1`). Detalle en [docs/neurocnt-e2e.md](../../docs/neurocnt-e2e.md).
+
 ## Consulta normativa web controlada (adaptador de la herramienta)
 
 `adaptadores/fuentes/consulta_normativa.py` implementa `ProveedorConsultaNormativa`

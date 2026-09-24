@@ -148,6 +148,37 @@ credenciales) y `NEUROCNT_CORRIDA=1 pnpm worker:neurocnt:corrida` (un ciclo real
 con configuración, base, Storage y adaptadores). Sin opt-in el CLI sale 3 y no
 carga configuración; la precedencia es real > fixtures.
 
+### E2E aislado implementado (CA-neurocnt-e2e)
+
+El recorrido completo corre como unidad aislada en local con un solo comando
+(`pnpm worker:neurocnt:e2e` → `scripts/neurocnt_e2e.sh`): levanta el stack, rehace
+la base y ejecuta el arnés
+`services/worker/src/qtpillo_worker/neurocnt_e2e_cli.py`. Postgres y Storage son
+reales; las dos llamadas de IA y la fuente normativa usan respuestas simuladas
+congeladas y deterministas (`neurocnt_e2e_dobles.py`), sin red externa ni costo.
+El fixture (`neurocnt_e2e_fixture.py`) construye el expediente en runtime con los
+mecanismos reales y publica el corpus de prueba por la vía humana auditada.
+
+- **Cuatro escenarios exigibles.** Feliz (`completada` con candidata), vacío
+  válido (`sin_coincidencias` sin candidatas), fuente caída
+  (`fallida_reintentable` con `conectividad` y consulta cerrada) y muerte del
+  proceso con SIGKILL seguida de reanudación (`intentos=2`, extracción
+  reutilizada, sin duplicados). La fuente caída se ejecuta al final.
+- **Rol worker por `SET ROLE`.** La fábrica de conexiones aplica
+  `SET ROLE qtpillo_worker` por conexión: las RPC de fuentes simuladas son
+  solo-worker y `db reset` anula la contraseña del rol, así que ninguna
+  credencial del worker viaja al repositorio.
+- **Storage real por el resolver.** El doble del VLM resuelve cada derivada por el
+  resolver real (`registrar_acceso` + `descargar_origen`) y exige que su sha256
+  coincida con la huella congelada; la decisión de IA es simulada, el transporte
+  es real.
+- **Verificación por lectura.** El arnés lee de la base las fases persistidas, el
+  terminal de la ejecución y la reconstruibilidad de cada candidata (ejecución →
+  evaluación → hechos/soportes → fragmentos/fuente/fecha/hash → explicación,
+  incertidumbres y omisiones). El informe publica identificadores, conteos y
+  huellas; nunca fragmentos, placa ni credenciales. Exits: 0 conforme, 2 desvío o
+  guarda, 3 sin opt-in. Ver [neurocnt-e2e.md](../neurocnt-e2e.md).
+
 ## 2. Flujo y transacciones
 
 ```mermaid
@@ -319,6 +350,8 @@ Los enlaces, hashes y resúmenes seguros permiten auditar una llamada; no se alm
 
 Worker escribe resultados mediante operaciones autorizadas, catálogos los administra el rol humano autorizado. Ciudadanos y `anon` no leen prompts, hechos internos, consultas ni trazas. Lecturas internas de validador/administrador/API siguen RLS y grants explícitos; no se usa `service_role` contra tablas.
 
+Las candidatas con `fuente='neurocnt'` entran por la política `clasificaciones_insert_worker`, que admite `vlm`, `motor_reglas` y `neurocnt` (lote 92, desviación autorizada; DA-58) y nunca `humano`; su regresión vive en el test 69.
+
 El padre abierto y su manifiesto se confirman antes de la llamada externa. La respuesta, sus hijos y el cierre se confirman en una misma transacción; las condiciones de conjunto se verifican al final mediante restricciones diferidas. Esta elección evita relajar la inmutabilidad para aceptar hijos después de un cierre ya confirmado. Referencia: [PostgreSQL 17, constraint triggers](https://www.postgresql.org/docs/17/sql-createtrigger.html).
 
 La verificación del modelo debe incluir: clave idempotente y colisiones; pertenencia cruzada; estado/reintentos/token vencido; catálogo tipado/versionado; cajas; cero hechos; fuente deshabilitada y URLs engañosas; hash calculado; consultas vacías; candidata sin citas; cita no entregada; literal nulo duplicado; cierre incompleto; append tras cierre; humano compatible; roles de lectura/escritura; purga y conservación de hashes. Los tests se ejecutan con roles reales, no solo como propietario.
@@ -331,6 +364,13 @@ La verificación del modelo debe incluir: clave idempotente y colisiones; perten
 4. LLM fundamentado, entradas congeladas, validación de referencias y cero/múltiples candidatas.
 5. Integración con worker transversal: derivadas listas, capacidades omitidas, estado/custodia y retención.
 6. Pruebas de extremo a extremo con proveedores simulados; después con fuentes/modelos reales y métricas de costo, latencia y exactitud.
+
+La mitad «proveedores simulados» del punto 6 está implementada como E2E aislado
+(CA-neurocnt-e2e): los cuatro escenarios exigibles corren contra infraestructura
+local real con las decisiones de IA y la fuente congeladas, y verifican la
+reconstruibilidad de cada candidata leyendo la base. La pasada real contra
+fuentes/modelos reales y las métricas de costo, latencia y exactitud siguen
+diferidas a los CAs sucesores.
 
 El punto 1 está implementado como operación durable (CA-neurocnt-worker): cola con
 posesión, transacciones por fase, reanudación, omisiones de proceso, cierre y

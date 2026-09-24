@@ -46,6 +46,8 @@ pnpm db:types           # tipos TS de los esquemas public y antifraude -> packag
 
 Esperado tras `db:reset`: el catálogo incluye el modelo, ownership, RPCs y perfil v5 de CA5 además de la huella base. `db:test` debe quedar en verde. El diff de `database.types.ts` se commitea junto con la migración que lo produjo.
 
+Para verificar el recorrido E2E aislado de NeuroCNT con un solo comando (levanta el stack, rehace la base y corre los cuatro escenarios con proveedores congelados), ver [neurocnt-e2e.md](neurocnt-e2e.md).
+
 ### 1.1 Auth local: redirecciones y plantillas de correo
 
 `supabase/config.toml` fija la Auth local de la web (DA-18):

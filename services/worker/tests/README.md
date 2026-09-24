@@ -71,3 +71,13 @@ los tests marcados `integracion` y nunca requiere red ni secretos.
 La verificación con roles reales y la prueba de dos ejecutores viven en
 `test_neurocnt_ejecucion_e2e.py` (marcador `integracion`, opt-in): el gate
 ordinario nunca abre red ni base.
+
+* `test_neurocnt_e2e_cli.py`: suite del arnés E2E aislado (CA-neurocnt-e2e). Sin
+  red, base ni credenciales. Cubre el fixture (SQL emitido, publicación por RPC,
+  subida de la derivada y `neurocnt_e2e_base_no_limpia` sin escrituras), los
+  dobles congelados (payloads válidos para `extraer_hechos` y `evaluar_normativo`,
+  resolver con bytes alterados rechazado, fuente congelada/caída), los escenarios
+  E1/E2/E3 con repositorio en memoria, las guardas y exits del CLI (3 sin opt-in,
+  2 ante entorno/destino/base) y el escenario 4 (muerte y reanudación con reloj
+  controlado, extracción reutilizada y consulta `fallida/lease_expirado`). El
+  recorrido real lo ejecuta `pnpm worker:neurocnt:e2e`.

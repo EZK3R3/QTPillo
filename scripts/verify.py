@@ -51,6 +51,7 @@ CHECKS = (
       "services/worker/tests/test_neurocnt_operacion.py",
       "services/worker/tests/test_neurocnt_corrida_cli.py",
       "services/worker/tests/test_neurocnt_ejecucion_e2e.py",
+      "services/worker/tests/test_neurocnt_e2e_cli.py",
        "-q"],
     ["-m", "pytest", "--import-mode=prepend", "-m", "not integracion",
      "packages/pixelguard/tests/test_splicing_shadow.py",

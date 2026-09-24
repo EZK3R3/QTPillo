@@ -374,6 +374,26 @@ las cierran. Los opt-in del CLI quedan apagados por defecto
 (`NEUROCNT_CORRIDA=0`, `NEUROCNT_CORRIDA_FIXTURES=0`, `NEUROCNT_CONSULTA_HABILITADA=0`,
 `NEUROCNT_INCLUIR_SIMULADAS=0`).
 
+## Evidencia de cierre técnico CA-neurocnt-e2e — 2026-09-23
+
+Recorrido E2E aislado de NeuroCNT en local (arnés `neurocnt_e2e_cli.py` + fixture + dobles congelados), sobre Postgres y Storage de Supabase local reales, con una desviación autorizada mínima: la política RLS `clasificaciones_insert_worker` admite `neurocnt` (lote 92) y su regresión pgTAP (test 69). Sin red externa, sin credenciales y sin proveedores reales.
+
+| Gate | Comando | Resultado |
+|---|---|---|
+| Migración 92 | `pnpm db:reset` | aplica `20260930000100_92_neurocnt_clasificaciones_insert.sql` tras el lote 91, sin editar lotes previos |
+| Regresión de la política | `pnpm db:test` sin el lote 92 | test 69 en rojo: INSERT positivo como worker → `42501 new row violates row-level security policy for table "clasificaciones"` (tests 3, 5-6) |
+| Suite pgTAP | `pnpm db:test` | **PASS: 74 archivos, 3464 aserciones**; test 69 (contenido + negativo + positivo) verde; `07_rls_roles.sql` sin cambios |
+| Arnés offline | `PGOPTIONS='-c lc_messages=C' HARNESS_PASSES=1 PYTHON=.venv/bin/python bash infra/pg-harness/run.sh --tests` | **PASS: ok=3464 not_ok=0**, test 69 ok=7; perfiles 10 · cargan 8 · fallos 0 |
+| Recorrido E2E | `pnpm worker:neurocnt:e2e` | **exit 0 · 4/4 escenarios conformes · 2 candidatas reconstruidas** (`{"escenarios":4,"conformes":4,"candidatas":2,"local":true}`), repetible |
+| Suites focales sin red | `uv run --frozen python -m pytest services/worker/tests/test_neurocnt_e2e_cli.py services/worker/tests/test_neurocnt_operacion.py services/worker/tests/test_neurocnt_corrida_cli.py -m 'not integracion' -q` | **71 passed** |
+| Gate Python | `uv run --frozen python scripts/verify.py` | **1372 passed, 1 skipped** |
+| Lock | `uv lock --check` | resuelve 154 paquetes, sin cambios |
+| Protegidos | `git diff --exit-code` sobre contratos, clasificador, adaptadores, orquestación y persistencia | **PASS; el change set solo suma `…_92_…` y `69_…` dentro de `supabase/`** |
+
+El recorrido cubre los cuatro escenarios exigibles: feliz (`completada`, 1 candidata), vacío válido (`sin_coincidencias`, 0 candidatas), fuente caída (`fallida_reintentable` con `conectividad`, consulta cerrada) y muerte del proceso con reanudación (`intentos=2`, extracción reutilizada, consultas `[fallida/lease_expirado, completada]`, sin duplicados). La reconstruibilidad de cada candidata se verifica leyendo la base (ejecución → evaluación → hechos/soportes → fragmentos/fuente/fecha/hash → explicación); el informe publica identificadores, conteos y huellas, nunca fragmentos, placa ni credenciales.
+
+**Rollback:** el lote 92 solo reemplaza una política (`drop policy if exists` + `create policy`); revertir = nueva migración correctiva que la devuelva, nunca editar la 92. Sin cambios de datos. Las versiones permanecen en `0.0.0` (sin bump ni tag); el push remoto y la aplicación al remoto son del desarrollador.
+
 ## Limpieza
 
 Los documentos normativos describen el estado actual. La planificación técnica histórica `RoadmapReto1.md` se retiró después de conservar requisitos y decisiones vigentes en sus documentos canónicos. Se mantienen la fuente oficial `LineamientosTecnicos.pdf` y la guía de marca, porque aportan información primaria. Las versiones de JSON Schema identifican contratos, no borradores obsoletos.
