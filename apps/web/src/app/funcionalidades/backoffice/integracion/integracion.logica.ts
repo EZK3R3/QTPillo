@@ -88,9 +88,14 @@ export interface DescripcionTool {
   readonly escribe: boolean;
   /** Contrato de la respuesta correcta; la consola lo valida antes de pintar. */
   readonly contrato: string;
-  /** Argumentos obligatorios, en el orden del formulario. */
+  /** Argumentos obligatorios. */
   readonly requeridos: readonly string[];
   readonly opcionales: readonly string[];
+  /**
+   * Orden explícito del formulario cuando no basta con «obligatorios primero y opcionales después»:
+   * una lista única de nombres que intercala ambos grupos. Si falta, el orden es `requeridos` + `opcionales`.
+   */
+  readonly orden?: readonly string[];
 }
 
 /** Las seis herramientas del contrato 5↔6, con su scope y su contrato de salida. */
@@ -124,6 +129,8 @@ export const TOOLS_INTEGRACION: readonly DescripcionTool[] = [
     contrato: 'decision_integracion.v1',
     requeridos: ['numero_expediente', 'motivo', 'codigo_confirmado'],
     opcionales: ['literal_confirmado', 'validador_ref'],
+    // `motivo` (área alta) va al final para no arrastrar la primera fila de la rejilla y dejar hueco.
+    orden: ['numero_expediente', 'codigo_confirmado', 'literal_confirmado', 'validador_ref', 'motivo'],
   },
   {
     nombre: 'rechazar',
@@ -280,14 +287,17 @@ export function campoDesdeEsquema(nombre: string, esquema: EsquemaArgumento, req
   };
 }
 
-/** Campos del formulario de una herramienta, en orden: primero los obligatorios. */
+/**
+ * Campos del formulario de una herramienta: respeta el orden explícito si lo declara; si no, obligatorios primero.
+ * En ambos casos omite lo que el esquema no declara y marca `requerido` por pertenencia a `requeridos`.
+ */
 export function camposDeTool(tool: ToolIntegracion, propiedades: Readonly<Record<string, EsquemaArgumento>>): CampoTool[] {
-  const { requeridos, opcionales } = descripcionTool(tool);
-  const campo = (nombre: string, requerido: boolean): CampoTool | null => {
+  const { requeridos, opcionales, orden } = descripcionTool(tool);
+  const campo = (nombre: string): CampoTool | null => {
     const esquema = propiedades[nombre];
-    return esquema ? campoDesdeEsquema(nombre, esquema, requerido) : null;
+    return esquema ? campoDesdeEsquema(nombre, esquema, requeridos.includes(nombre)) : null;
   };
-  return [...requeridos.map((n) => campo(n, true)), ...opcionales.map((n) => campo(n, false))].filter((c): c is CampoTool => c !== null);
+  return (orden ?? [...requeridos, ...opcionales]).map(campo).filter((c): c is CampoTool => c !== null);
 }
 
 /** Argumentos con el tipo que el contrato espera: números como número, listas como lista, vacíos fuera. */

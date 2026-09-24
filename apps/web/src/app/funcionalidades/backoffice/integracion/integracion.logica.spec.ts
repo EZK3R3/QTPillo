@@ -135,11 +135,18 @@ describe('campos del formulario derivados del JSON Schema', () => {
     expect(desconocido.ayuda).toBe('');
   });
 
-  it('arma el formulario de cada herramienta con los obligatorios primero y omite lo que el esquema no declara', () => {
+  it('arma el formulario de cada herramienta con su orden y omite lo que el esquema no declara', () => {
     const aprobar = camposDeTool('aprobar', propiedades);
-    expect(aprobar.map((c) => c.nombre)).toEqual(['numero_expediente', 'motivo', 'codigo_confirmado', 'literal_confirmado', 'validador_ref']);
-    expect(aprobar.slice(0, 3).every((c) => c.requerido)).toBe(true);
-    expect(aprobar.slice(3).every((c) => !c.requerido)).toBe(true);
+    // Aprobar declara un orden explícito: `motivo` (área alta) al final para no abrir hueco en la rejilla.
+    expect(aprobar.map((c) => c.nombre)).toEqual(['numero_expediente', 'codigo_confirmado', 'literal_confirmado', 'validador_ref', 'motivo']);
+    const porNombre = new Map(aprobar.map((c) => [c.nombre, c]));
+    expect(porNombre.get('motivo')?.requerido).toBe(true);
+    expect(porNombre.get('numero_expediente')?.requerido).toBe(true);
+    expect(porNombre.get('codigo_confirmado')?.requerido).toBe(true);
+    expect(porNombre.get('literal_confirmado')?.requerido).toBe(false);
+    expect(porNombre.get('validador_ref')?.requerido).toBe(false);
+    // Las demás herramientas conservan «obligatorios primero»: el orden no cambia.
+    expect(camposDeTool('rechazar', propiedades).map((c) => c.nombre)).toEqual(['numero_expediente', 'motivo', 'categoria_motivo', 'validador_ref']);
     expect(camposDeTool('consultar_expediente', {})).toEqual([]);
     expect(camposDeTool('estadisticas', propiedades).map((c) => c.nombre)).toEqual(['origen']);
   });
