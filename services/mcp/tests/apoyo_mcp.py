@@ -166,13 +166,17 @@ def app_http(servicio, *, origenes: str = ORIGEN_BACKOFFICE, cliente: ClienteInt
     return crear_app_http(crear_servidor(config, adaptadores), config, servicio)
 
 
-def http(app, peticiones: list[tuple[str, str, dict]]) -> list:
-    """Ejecuta `(metodo, ruta, kwargs)` en orden contra la app ASGI con su lifespan; sin red."""
+def http(app, peticiones: list[tuple[str, str, dict]], *, raise_app_exceptions: bool = True) -> list:
+    """Ejecuta `(metodo, ruta, kwargs)` en orden contra la app ASGI con su lifespan; sin red.
+
+    `raise_app_exceptions=False` deja que la app devuelva su propia respuesta 500 cuando el backend de auth propaga
+    una excepción (como haría uvicorn), en vez de re-lanzarla en el cliente de prueba.
+    """
     import httpx
 
     async def correr() -> list:
         async with app.router.lifespan_context(app):
-            transporte = httpx.ASGITransport(app=app)
+            transporte = httpx.ASGITransport(app=app, raise_app_exceptions=raise_app_exceptions)
             async with httpx.AsyncClient(transport=transporte, base_url="http://127.0.0.1:8100") as cliente_http:
                 return [await cliente_http.request(metodo, ruta, **kwargs) for metodo, ruta, kwargs in peticiones]
 

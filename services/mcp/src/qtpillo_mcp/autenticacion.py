@@ -2,7 +2,9 @@
 
 - HTTP: `VerificadorApiKey` (un `TokenVerifier` de FastMCP) recibe el Bearer de cada petición. Una clave sin la forma
   `qtp_<64 hex>` se rechaza sin tocar la base; una clave desconocida, inactiva o vencida también (`None` → 401
-  `api_key_invalida`). La clave solo viaja a la función de la base; nunca se registra ni se compara aquí.
+  `api_key_invalida`). Un fallo de dependencia al resolver la clave (p. ej. `base_datos_no_disponible`) NO se enmascara
+  como rechazo de credencial: se propaga y el transporte responde un error de servidor (no 401). La clave solo viaja a
+  la función de la base; nunca se registra ni se compara aquí.
 - stdio: el proceso se autentica una vez al arrancar con `QTPILLO_MCP_API_KEY` y todas las llamadas actúan por ese
   cliente (`cliente_fijo`); sin clave válida el proceso termina.
 
@@ -39,9 +41,13 @@ class VerificadorApiKey(TokenVerifier):
         try:
             cliente = await anyio.to_thread.run_sync(lambda: autenticar_cliente(token, servicio=self._servicio))
         except ErrorDominio as exc:
-            if exc.code != "api_key_invalida":
-                _log.warning("autenticacion no disponible code=%s", exc.code)
-            return None
+            if exc.code == "api_key_invalida":
+                return None
+            # Fallo de dependencia al resolver la clave (p. ej. `base_datos_no_disponible`): NO es un rechazo de
+            # credencial, así que no se convierte en `None` (que FastMCP respondería como 401 `api_key_invalida`).
+            # Se propaga y el transporte responde un error de servidor sin exponer el código, el detalle ni la clave.
+            _log.warning("autenticacion no disponible code=%s", exc.code)
+            raise
         return AccessToken(
             token=token,
             client_id=str(cliente.id),

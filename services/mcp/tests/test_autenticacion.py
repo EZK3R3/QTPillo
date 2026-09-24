@@ -34,12 +34,52 @@ def test_clave_valida_expone_id_y_scopes_ordenados(servicio) -> None:
     )
 
 
-def test_base_no_disponible_es_none(servicio) -> None:
+def test_base_no_disponible_no_es_none_se_propaga(servicio) -> None:
     class Caida(d.RepositorioServicioFalso):
         def autenticar_cliente(self, api_key):  # noqa: ANN001, ANN201
             raise ErrorDominio("base_datos_no_disponible", "dependencia")
 
-    assert a.ejecutar(VerificadorApiKey(Caida()).verify_token(d.API_KEY)) is None
+    with pytest.raises(ErrorDominio) as excinfo:
+        a.ejecutar(VerificadorApiKey(Caida()).verify_token(d.API_KEY))
+    assert excinfo.value.code == "base_datos_no_disponible"
+
+
+def _peticion_http(app):
+    """`POST /mcp` con Bearer en formato de producción (formato real de la api key), sin red."""
+    return a.http(
+        app,
+        [
+            (
+                "POST",
+                "/mcp",
+                {
+                    "json": a.llamada_jsonrpc("estadisticas", {}),
+                    "headers": {**a.ACEPTA_MCP, "Authorization": f"Bearer {d.API_KEY}"},
+                },
+            )
+        ],
+        raise_app_exceptions=False,
+    )
+
+
+def test_base_no_disponible_no_es_401_api_key_invalida_http() -> None:
+    """Costura productiva: la BD cae al resolver la clave y el cliente NO recibe 401 `api_key_invalida`."""
+
+    class Caida(d.RepositorioServicioFalso):
+        def autenticar_cliente(self, api_key):  # noqa: ANN001, ANN201
+            raise ErrorDominio("base_datos_no_disponible", "dependencia")
+
+    (respuesta,) = _peticion_http(a.app_http(Caida()))
+    assert respuesta.status_code != 401
+    assert "api_key_invalida" not in respuesta.text
+    assert d.API_KEY not in respuesta.text
+
+
+def test_clave_inexistente_sigue_siendo_401_api_key_invalida_http(servicio) -> None:
+    """Sin regresión: una clave con forma válida pero desconocida sigue siendo 401 `api_key_invalida`."""
+    (respuesta,) = _peticion_http(a.app_http(servicio, cliente=None))
+    assert respuesta.status_code == 401
+    assert respuesta.json()["code"] == "api_key_invalida"
 
 
 def test_cliente_desde_token() -> None:
