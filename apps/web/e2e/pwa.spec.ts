@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect as expectBase, test, type Page } from '@playwright/test';
 
 import { SUPERFICIE } from './fixtures/superficie';
+import { emularEsquema } from './fixtures/esquema';
 
 /**
  * PWA instalable, grupo A sin sesión (S2–S5, S9 de reto1-pwa-instalable). Corre en el gate de producción
@@ -81,14 +82,14 @@ async function claves(page: Page): Promise<string[]> {
 
 async function axeClaroYOscuro(page: Page): Promise<void> {
   for (const esquema of ['light', 'dark'] as const) {
-    await page.emulateMedia({ colorScheme: esquema });
+    await emularEsquema(page, esquema);
     const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
     const serias = r.violations
       .filter((v) => IMPACTOS_SERIOS.has(v.impact ?? ''))
       .map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`);
     expect(serias, `axe en ${esquema}`).toEqual([]);
   }
-  await page.emulateMedia({ colorScheme: 'light' });
+  await emularEsquema(page, 'light');
 }
 
 async function abrirPortada(page: Page): Promise<void> {

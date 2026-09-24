@@ -5,6 +5,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect as expectBase, test, type Page } from '@playwright/test';
 
 import { CORRIDA_REGISTRADA, FIXTURE, RUTA_FIXTURE, interceptarMetricas, sesionSintetica, type Registro, type Rol } from './fixtures/metricas';
+import { emularEsquema } from './fixtures/esquema';
 
 /**
  * E1 y E2 — `/backoffice/metricas` SIN datos reales y SIN iniciar sesión: la sesión (validador o
@@ -144,9 +145,9 @@ test.describe('métricas del reto con datos interceptados (E1, E2)', () => {
 
     await page.getByTestId('tab-metricas-resumen').click();
     await expect(page.getByTestId('grafica-fraude')).toBeVisible();
-    await page.emulateMedia({ colorScheme: 'light' });
+    await emularEsquema(page, 'light');
     expect(await violacionesSerias(page)).toEqual([]);
-    await page.emulateMedia({ colorScheme: 'dark' });
+    await emularEsquema(page, 'dark');
     expect(await violacionesSerias(page)).toEqual([]);
   });
 
@@ -216,9 +217,9 @@ test.describe('métricas del reto con datos interceptados (E1, E2)', () => {
     expect(registro.authRed).toEqual([]);
     expect(errores).toEqual([]);
 
-    await page.emulateMedia({ colorScheme: 'light' });
+    await emularEsquema(page, 'light');
     expect(await violacionesSerias(page)).toEqual([]);
-    await page.emulateMedia({ colorScheme: 'dark' });
+    await emularEsquema(page, 'dark');
     expect(await violacionesSerias(page)).toEqual([]);
   });
 });
