@@ -285,8 +285,11 @@ const ESPERA_AUDITORIA_MS = 600;
     .cabecera { display: grid; gap: var(--qx-space-3); }
     .marca-requerido { color: var(--qx-danger); }
     .opciones-campo { display: grid; gap: var(--qx-space-1); }
-    .formulario input:not([type='checkbox']), .formulario select { max-width: 28rem; }
-    .formulario textarea { max-width: 40rem; }
+    /* Campos compactos: la rejilla limita cada columna a 22rem (352 px) en vez de estirarla al ancho de la
+       sección, y los controles la siguen. Con la pantalla estrecha la columna se contrae al ancho disponible. */
+    .formulario .campos { grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 22rem)); justify-content: start; }
+    .formulario input:not([type='checkbox']), .formulario select { max-width: 22rem; }
+    .formulario textarea { max-width: 22rem; }
     .opciones { display: flex; gap: var(--qx-space-2); flex-wrap: wrap; }
     .opciones button {
       min-height: var(--qx-tap-min); padding: 0 var(--qx-space-3); border: 1px solid var(--qx-border); border-radius: var(--qx-radius);

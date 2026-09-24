@@ -247,6 +247,27 @@ test.describe('consola de integración (C2)', () => {
     await expect(mensaje).toHaveCount(0);
   });
 
+  // ── HF-compactar-controles · los controles no se estiran a todo el ancho ──────────────
+  test('HF-compactar-controles: los campos del playground se ven compactos y no desbordan a lo ancho', async ({ page }) => {
+    await abrirConsola(page, { perfil: 'administrador' }, `${CONSOLA}/playground`);
+    await expect(page.getByTestId('form-api-key')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId('arg-numero_expediente')).toBeVisible({ timeout: 20_000 });
+
+    const anchoViewport = page.viewportSize()?.width ?? 0;
+    const anchoDe = async (testid: string): Promise<number> => (await page.getByTestId(testid).boundingBox())?.width ?? 0;
+
+    // En escritorio el techo compacto es 22rem (352 px): el selector y los input no se estiran a todo el ancho.
+    if (anchoViewport >= 768) {
+      expect(await anchoDe('select-tool'), 'selector de herramienta').toBeLessThanOrEqual(352 + 1);
+      expect(await anchoDe('input-api-key'), 'input de api key').toBeLessThanOrEqual(352 + 1);
+      expect(await anchoDe('arg-numero_expediente'), 'input de argumento').toBeLessThanOrEqual(352 + 1);
+    }
+
+    // En ningún ancho la pantalla se desborda en horizontal.
+    const desborde = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(desborde, 'sin desborde horizontal').toBeLessThanOrEqual(1);
+  });
+
   // ── E4 · línea de tiempo de una lectura ───────────────────────────────────────────────
   test('C2-E4: una lectura por el espejo REST pinta petición → respuesta → auditoría → custodia y valida el contrato', async ({ page }) => {
     test.skip(!REST_DISPONIBLE, 'Este build no define PUBLIC_API_URL');
