@@ -2,11 +2,8 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import signal
-import hashlib
-from types import SimpleNamespace
 
 from .config import (
     cargar_configuracion,
@@ -19,19 +16,11 @@ from .adaptadores.postgres import PostgresWorker
 from .adaptadores.persistencia.postgres import PostgresRepositorio
 from .adaptadores.persistencia.neurocnt import RepositorioNeuroCNTPostgres
 from .adaptadores.storage import SupabaseStorage
-from .pixelguard import computar_phash, ejecutar_pixelguard
-from .composicion import componer_dependencias, construir_productores_configurados
+from .pixelguard import ejecutar_pixelguard
+from .composicion import construir_dependencias_corrida
 from .runtime import WorkerRuntime
 from .orquestacion.redaccion import coordinar_redaccion
-from .orquestacion.neurocnt import (
-    CLAVE_IDEMPOTENCIA,
-    ResultadoOperacion,
-    construir_dependencias_neurocnt,
-    procesar_ejecucion_neurocnt,
-)
-from .adaptadores.fuentes.integridad import inspeccionar_evidencias
-from .adaptadores.fuentes.exif import extraer_exif_saneado
-from .adaptadores.fuentes.c2pa import verificar_c2pa
+from .orquestacion.neurocnt import procesar_ejecucion_neurocnt
 from .adaptadores.fuentes.open_meteo import OpenMeteoClient
 from .adaptadores.fuentes.overpass import OverpassClient
 from .adaptadores.fuentes.fixtures_contexto import cargar_fixtures_desarrollo
@@ -41,29 +30,18 @@ from .adaptadores.inferencia.dinov2 import DinoV2Inferencia, validar_snapshot
 from .adaptadores.inferencia.neurocnt_evaluador import (
     CLAVE_MODELO_NEUROCNT_EVALUADOR,
     PROMPT_VERSION_NEUROCNT_EVALUADOR,
-    NeuroCNTEvaluadorInntiDev,
 )
 from .adaptadores.inferencia.neurocnt_vlm import (
     CLAVE_MODELO_NEUROCNT_VLM,
     PROMPT_VERSION_NEUROCNT_VLM,
-    NeuroCNTVLMInntiDev,
 )
 from .adaptadores.inferencia.ia_generada import (
     GobiernoIA,
     SERVICIO_IA_GENERADA,
 )
-from .adaptadores.inferencia.catnet import FronteraCATNet, configuracion_validada
 from .orquestacion.contexto import CoordinadorContexto
 
 log = logging.getLogger(__name__)
-
-
-def _observar_evento(evento: dict) -> None:
-    """Telemetría segura de NeuroCNT: códigos, conteos, versiones y trazas."""
-    try:
-        log.info("neurocnt_evento %s", json.dumps(evento, sort_keys=True, default=str)[:1000])
-    except Exception:  # noqa: BLE001
-        pass
 
 
 def construir_gobierno_ia(postgres: PostgresWorker) -> GobiernoIA:
@@ -158,41 +136,6 @@ def main() -> None:
     # autorización o aceptación vigente la señal queda desactivada/no evaluable.
     proveedores_ia = construir_proveedores_ia(postgres, config)
 
-    accesos = {}
-
-    def registrar_acceso(evidencia_id, motivo="analisis"):
-        acceso = postgres.registrar_acceso(evidencia_id, motivo)
-        if not acceso:
-            raise RuntimeError("acceso de evidencia no autorizado")
-        accesos[evidencia_id] = acceso
-        return acceso
-
-    def descargar(ids):
-        originales = []
-        for evidencia_id in ids:
-            acceso = accesos.get(evidencia_id) or registrar_acceso(evidencia_id)
-            if not acceso:
-                raise RuntimeError("Storage no devolvió una referencia autorizada")
-            originales.append(storage.descargar_origen(acceso["bucket"], acceso["ruta_storage"]))
-        return originales
-
-    def resolver_derivada(evidencia_id: str) -> bytes:
-        """Acceso auditado a la derivada minimizada antes de descargar sus bytes."""
-        acceso = accesos.get(evidencia_id) or registrar_acceso(evidencia_id, "neurocnt")
-        if not acceso:
-            raise RuntimeError("Storage no devolvió una referencia autorizada de la derivada")
-        return storage.descargar_origen(acceso["bucket"], acceso["ruta_storage"])
-
-    vlm_neurocnt = NeuroCNTVLMInntiDev(
-        configuracion=config_neurocnt_vlm,
-        resolver_derivada=resolver_derivada,
-        observador=_observar_evento,
-    )
-    evaluador_neurocnt = NeuroCNTEvaluadorInntiDev(
-        configuracion=config_neurocnt_evaluador,
-        observador=_observar_evento,
-    )
-
     def consulta_proveedor(token: str) -> ConsultaNormativaWeb:
         return ConsultaNormativaWeb(
             repositorio=RepositorioConsultasPostgres(
@@ -201,131 +144,31 @@ def main() -> None:
             entorno=entorno,
         )
 
-    def escribir_derivada(evidencia_id, tipo, contenido, *, ancho_px, alto_px,
-                          modelo_id, regiones_redactadas=None,
-                          mime="image/jpeg", sufijo="jpg"):
-        ruta = f"{evidencia_id}/{evidencia_id}/{evidencia_id}_{tipo}.{sufijo}"
-        storage.subir_derivada("evidencias-derivadas", ruta, contenido, mime)
-        return {
-            "evidencia_id": evidencia_id, "tipo": tipo, "ruta_storage": ruta,
-            "sha256": hashlib.sha256(contenido).hexdigest(),
-            "mime": mime, "tamano_bytes": len(contenido),
-            "ancho_px": ancho_px, "alto_px": alto_px,
-            "modelo_id": modelo_id, "regiones_redactadas": regiones_redactadas,
-        }
-
-    def borrar_derivada(ruta_storage):
-        storage.borrar_derivada("evidencias-derivadas", ruta_storage)
-
-    def ejecutar_neurocnt(trabajo, perfil):
-        """Registra el subtrabajo de la corrida y ejecuta un ciclo durable."""
-        del perfil
-        analisis_id = str(trabajo["analisis_id"])
-        try:
-            repositorio_neurocnt.registrar(
-                analisis_id=analisis_id,
-                reporte_id=str(trabajo["reporte_id"]),
-                idempotency_key=CLAVE_IDEMPOTENCIA.format(analisis_id=analisis_id, version=1),
-                version=1,
-                max_intentos=config_neurocnt.max_intentos,
-            )
-        except Exception as exc:  # noqa: BLE001 — el desenlace decide el hook
-            codigo = getattr(exc, "codigo", None)
-            if not isinstance(codigo, str) or not codigo:
-                codigo = "neurocnt_worker_registro_fallido"
-            reintentable = bool(getattr(exc, "reintentable", False))
-            return ResultadoOperacion(
-                "fallida_reintentable" if reintentable else "fallida_definitiva",
-                codigo, "no se pudo registrar el subtrabajo NeuroCNT",
-            )
-        return procesar_ejecucion_neurocnt(
-            construir_dependencias_neurocnt(
-                repositorio=repositorio_neurocnt,
-                vlm=vlm_neurocnt,
-                evaluador=evaluador_neurocnt,
-                consulta_proveedor=consulta_proveedor,
-                worker_id=config.worker_id,
-                intervalo_latido_s=config.heartbeat_interval_s,
-            ),
-            config=config_neurocnt,
-            observador=_observar_evento,
-        )
-
     def corrida():
-        registro_inferencia = {"dinov2_embeddings": dinov2} if dinov2 is not None else None
+        # La raíz de composición vive en `composicion.py` para que el arnés E2E
+        # corra la MISMA composición que producción con la IA congelada.
         coordinador = CoordinadorContexto(
             open_meteo=open_meteo,
             overpass=overpass,
             entorno=entorno,
             fixtures=fixtures_contexto,
         )
-        deps = componer_dependencias(
-            tomar_analisis=lambda: postgres.tomar_analisis(config.worker_id),
-            perfil_por_id=postgres.perfil_por_id,
-            almacen=SimpleNamespace(
-                registrar_acceso=registrar_acceso,
-                descargar_origen=lambda evidencia_id: descargar([evidencia_id])[0],
-            ),
+        return construir_dependencias_corrida(
+            config=config,
+            postgres=postgres,
             repositorio=repositorio,
-            llamar_pixelguard=ejecutar_pixelguard,
-            completar=postgres.completar_analisis,
-            reintentar=postgres.reintentar_analisis,
-            marcar_incompleto=postgres.marcar_analisis_incompleto_definitivo,
-            inspeccionar=inspeccionar_evidencias,
-            metadatos_por_evidencia=postgres.metadatos_por_evidencia,
-            origenes_por_evidencia=postgres.origenes_por_evidencia,
-            buscar_vecinos=lambda ids: [
-                row for evidencia_id in ids
-                for row in postgres.buscar_vecinos(evidencia_id, 0.92)
-            ],
-            latir=postgres.latir_analisis,
-            calcular_phash=computar_phash,
-            persistir_phash=postgres.fijar_phash,
-            buscar_vecinos_estructurado=postgres.buscar_vecinos_estructurado,
-            construir_productores=lambda perfil: construir_productores_configurados(
-                perfil, registro=registro_inferencia, configuracion_worker=config,
-                proveedores_ia=proveedores_ia,
-                # La ruta productiva no construye ConfiguracionCATNet directo:
-                # pasa por la construcción validada que acota el presupuesto al
-                # margen del Worker (WORKER_MAX_RUN_SECONDS - 90 s) y desactiva
-                # CAT si el presupuesto es incompatible.
-                catnet=FronteraCATNet(configuracion=configuracion_validada(
-                    runtime_dir=config.catnet_runtime_dir,
-                    runtime_python=config.catnet_runtime_python,
-                    source_dir=config.catnet_source_dir,
-                    pesos=config.catnet_pesos,
-                    manifiesto=config.catnet_manifiesto,
-                    timeout_ms=config.catnet_timeout_ms,
-                    num_threads=config.catnet_num_threads,
-                    max_run_seconds=config.max_run_seconds,
-                )),
-                catnet_callbacks={
-                    "escribir_derivada": escribir_derivada,
-                    "confirmar_registro": repositorio.registrar_derivada,
-                    "borrar_derivada": borrar_derivada,
-                },
-            ),
-            obtener_embedding_ca5=postgres.obtener_embedding_ca5,
-            fijar_embedding_ca5=postgres.fijar_embedding_ca5,
-            buscar_near_duplicates_ca5=postgres.buscar_near_duplicates_ca5,
-            generar_embeddings_ca5=dinov2,
-            configuracion_worker=config,
-            obtener_contexto_geotemporal_reporte=postgres.obtener_contexto_geotemporal_reporte,
-            coordinar_contexto=coordinador.preparar,
-            persistir_contexto_geotemporal_reporte=postgres.persistir_contexto_geotemporal_reporte,
+            storage=storage,
+            coordinador_contexto=coordinador,
+            dinov2=dinov2,
+            proveedores_ia=proveedores_ia,
+            coordinar_redaccion_fn=coordinar_redaccion,
+            incluir_neurocnt=True,
+            repositorio_neurocnt=repositorio_neurocnt,
+            consulta_proveedor=consulta_proveedor,
+            config_neurocnt=config_neurocnt,
+            config_neurocnt_vlm=config_neurocnt_vlm,
+            config_neurocnt_evaluador=config_neurocnt_evaluador,
         )
-        deps.update({
-            "extraer_exif_saneado": extraer_exif_saneado,
-            "verificar_c2pa": verificar_c2pa,
-            "coordinar_redaccion": coordinar_redaccion,
-            "consultar_derivada": repositorio.consultar_derivada,
-            "escribir_derivada": escribir_derivada,
-            "confirmar_registro": repositorio.registrar_derivada,
-            "persistir_senales_deterministicas": repositorio.persistir_senales_deterministicas,
-            "persistir_parcial": repositorio.persistir_parcial,
-            "ejecutar_neurocnt": ejecutar_neurocnt,
-        })
-        return deps
 
     def comprobar_dinov2() -> bool:
         return comprobar_dinov2_listo(config, dinov2)

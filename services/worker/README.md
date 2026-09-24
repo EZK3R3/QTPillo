@@ -229,6 +229,23 @@ fija con `SET ROLE qtpillo_worker` por conexión; ninguna credencial del worker
 viaja al repositorio. Exits: 0 conforme, 2 desvío o guarda, 3 sin opt-in
 (`NEUROCNT_E2E=1`). Detalle en [docs/neurocnt-e2e.md](../../docs/neurocnt-e2e.md).
 
+## Recorrido E2E local del pipeline completo
+
+`pipeline_e2e_{cli,fixture,dobles}.py` corre el pipeline completo (ingreso → análisis
+por etapas → puntaje → persistencia final) con la MISMA composición que producción
+(`composicion.construir_dependencias_corrida`), la IA congelada por semilla del registro
+y vectores deterministas, y Postgres/cola/RPC de perfil/Storage/persistencia locales
+reales. La verificación barata de contratos del perfil vive en `contratos_perfil.py` y
+`contratos_cli.py`.
+
+```text
+pnpm worker:pipeline:e2e   # scripts/pipeline_e2e.sh: start + reset + arnés
+pnpm worker:contratos      # capacidad + coherencia + formato (sin DB ni red)
+```
+
+Exits del arnés: 0 conforme, 2 desvío o guarda, 3 sin opt-in (`PIPELINE_E2E=1`). Detalle
+en [docs/pipeline-e2e.md](../../docs/pipeline-e2e.md).
+
 ## Consulta normativa web controlada (adaptador de la herramienta)
 
 `adaptadores/fuentes/consulta_normativa.py` implementa `ProveedorConsultaNormativa`

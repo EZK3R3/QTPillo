@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterator
 
 from . import ORDEN_FASES, construir_plan, validar_previo_a_escribir
+from .etapas import proyectar_etapas
 from ..storage import a_fila_derivada
 from ...errores import traducir_error_sql
 
@@ -385,9 +386,10 @@ class PostgresRepositorio:
             except Exception as exc:
                 conexion.rollback()
                 log.warning(
-                    "persistencia_fase_fallida fase=%s clase=%s sqlstate=%s tabla=%s restriccion=%s",
+                    "persistencia_fase_fallida fase=%s clase=%s sqlstate=%s tabla=%s restriccion=%s mensaje=%s",
                     nombre, type(exc).__name__, _sqlstate(exc) or "-",
                     _diag(exc, "table_name") or "-", _diag(exc, "constraint_name") or "-",
+                    str(_diag(exc, "message_primary") or "")[:200] or "-",
                 )
                 # Contract validation errors originate in this adapter, not in
                 # SQL. Preserve their public exception type; SQL/driver
@@ -400,9 +402,10 @@ class PostgresRepositorio:
                     conexion.commit()
                 except Exception as exc:  # noqa: BLE001
                     log.warning(
-                        "persistencia_fase_fallida fase=%s clase=%s sqlstate=%s tabla=%s restriccion=%s",
+                        "persistencia_fase_fallida fase=%s clase=%s sqlstate=%s tabla=%s restriccion=%s mensaje=%s",
                         nombre, type(exc).__name__, _sqlstate(exc) or "-",
                         _diag(exc, "table_name") or "-", _diag(exc, "constraint_name") or "-",
+                        str(_diag(exc, "message_primary") or "")[:200] or "-",
                     )
                     raise traducir_error_sql(exc, fase="persistencia") from exc
             finally:
@@ -418,9 +421,13 @@ class PostgresRepositorio:
     def _ejecutar(cur: Any, sql: str, params: tuple[Any, ...]) -> None:
         cur.execute(sql, params)
 
-    def escribir_etapas(self, analisis_id: str, etapas: list[dict[str, Any]]) -> str:
+    def escribir_etapas(
+        self, analisis_id: str, etapas: list[dict[str, Any]],
+        *, detalle: str = "detallado",
+    ) -> str:
+        filas = proyectar_etapas(etapas, detalle)
         with self._fase("analisis_etapas") as cur:
-            for etapa in etapas:
+            for etapa in filas:
                 self._ejecutar(cur, """
                     insert into public.analisis_etapas
                       (analisis_id, etapa, orden, estado, motivo_omision,
@@ -433,7 +440,7 @@ class PostgresRepositorio:
                        _json(etapa.get("senales_omitidas", [])), etapa.get("modelo_id"),
                        etapa.get("iniciado_en"), etapa.get("finalizado_en"),
                        etapa.get("error"), _json(etapa.get("metricas", {}))))
-            if not etapas:
+            if not filas:
                 self._ejecutar(cur, "select 1", ())
         return "analisis_etapas"
 
@@ -554,9 +561,18 @@ class PostgresRepositorio:
         with self._fase("senales") as cur:
             for evidencia in evidencias:
                 for senal in evidencia.get("senales", []) or []:
-                    # Shadow signals persist their raw measurement (valor,
-                    # valor_bool, confianza) and keep score/weights at zero. The
-                    # DB constraint only nulls puntaje and weights for shadow.
+                    # Frontera de persistencia: el contrato de la base
+                    # (`senales_antifraude_coherente`) prohíbe `valor`/`valor_bool`
+                    # en señales no evaluadas (incluida shadow); el indicador crudo
+                    # del modelo shadow viaja en `detalle` y nunca aporta al score
+                    # (peso 0). El resultado en memoria conserva el valor para
+                    # observabilidad; la fila persistida lo omite.
+                    estado_senal = senal.get("estado_evaluacion", "evaluada")
+                    valor = senal.get("valor")
+                    valor_bool = senal.get("valor_bool")
+                    if estado_senal == "shadow":
+                        valor = None
+                        valor_bool = None
                     self._ejecutar(cur, """
                         insert into antifraude.senales_antifraude
                           (analisis_id,evidencia_id,familia,clave,estado_evaluacion,
@@ -566,9 +582,9 @@ class PostgresRepositorio:
                         values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb)
                         on conflict (analisis_id,evidencia_id,clave) do nothing
                     """, (analisis_id, evidencia["evidencia_id"], senal["familia"],
-                           senal["clave"], senal.get("estado_evaluacion", "evaluada"),
-                           senal.get("motivo_omision"), senal.get("valor"),
-                           senal.get("valor_bool"), senal.get("puntaje"),
+                           senal["clave"], estado_senal,
+                           senal.get("motivo_omision"), valor,
+                           valor_bool, senal.get("puntaje"),
                            senal.get("confianza"), senal.get("peso_nominal", senal.get("peso", 0)),
                            senal.get("peso", 0), senal.get("umbral_aplicado"),
                            senal.get("modelo_id"), senal.get("evidencia_salida_id"),

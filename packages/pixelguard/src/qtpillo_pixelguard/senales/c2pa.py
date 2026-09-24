@@ -6,7 +6,7 @@ La verificación es local mediante c2pa-python (sin trust roots remotos).
 Señales producidas:
   - c2pa_valida: true si manifiesto presente y válido
                   false si manifiesto presente e inválido
-                  null si manifiesto ausente (neutral, no penaliza)
+                  omitida (dato_ausente) si manifiesto ausente (no penaliza)
 
 El evaluador no calcula score ni veto; solo produce hechos.
 Nunca guarda el manifiesto completo, certificados privados o credenciales.
@@ -44,17 +44,19 @@ def evaluar_c2pa(hechos: HechosC2PA | dict[str, Any]) -> list[dict[str, Any]]:
             )
         ]
     
-    # Manifiesto ausente → neutral (valor_bool=null, estado=evaluada)
+    # Manifiesto ausente → sin dato: se omite con motivo y no penaliza. El
+    # contrato de la base exige `valor_bool` para una booleana evaluada, así que
+    # una ausencia no puede persistirse como evaluada; se alinea con `evaluar_exif`.
     if not hechos.presente:
         return [
             _medicion(
                 clave="c2pa_valida",
                 familia="procedencia",
                 valor_bool=None,
-                estado="evaluada",
-                motivo=None,
+                estado="omitida",
+                motivo="dato_ausente",
                 origen=hechos.origen_dato,
-                explicacion="manifiesto C2PA ausente (neutral)",
+                explicacion="manifiesto C2PA ausente (sin dato)",
                 detalle={"presente": False, "nota": "ausencia no penaliza"},
             )
         ]

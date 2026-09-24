@@ -401,3 +401,50 @@ Los documentos normativos describen el estado actual. La planificación técnica
 Los archivos personales del asistente, entornos, caches, credenciales y pesos siguen ignorados por Git. Las migraciones correctivas se conservan: eliminarlas invalidaría el orden reproducible del modelo.
 
 La integración NeuroCNT consolida las cuatro propuestas originales en [arquitectura/neurocnt.md](arquitectura/neurocnt.md). Se retiraron los originales tras preservar contratos, persistencia, límites de seguridad y secuencia de implementación; los README y la arquitectura general apuntan al flujo vigente.
+
+## CA-robustez-bucle-live — recorrido local completo y diagnosable
+
+Evidencia del CA (Engram #6561, plan #6568). Comandos y resultados:
+
+| Verificación | Comando | Resultado |
+|---|---|---|
+| Snapshot congelado | `bash scripts/perfil_snapshot_remoto.sh --origen local` | `_meta.clave=perfil-2026-09-v10`, `origen=local`, `commit=e4130f9`, catálogo 18 señales |
+| Verificación barata | `pnpm worker:contratos` | exit 2 con hallazgos nombrados: sin capacidad `vlm-claude-haiku-4-5`, `deteccion-objetos`, `motor-reglas-pico-placa`, `ocr-fast-alpr`, `redaccion-egoblur-gen2`; coherencia 0; formato UUID→str OK |
+| Recorrido E2E | `pnpm worker:pipeline:e2e` | exit 0: análisis `completado`; 16 etapas con estado declarado; `embedding_near_dup` evaluada (valor 1.0) con candidato; `minimo_senales=6` con `senales_evaluadas_min=6`; `desvio_snapshot.iguales=true` (0 desvíos); `scores` con `score_card` (score 39.0, `descartar`); cadena íntegra; derivadas 2 (redactada + miniatura) |
+| Repetibilidad | segunda corrida del comando | proyección determinista idéntica (estados, códigos, near-dup, score, cadena, derivadas, piso y desvío snapshot) |
+| Diagnosabilidad | `test_outcome_incompleto_etapas.py` + `test_diagnostico_cierres.py` | outcome incompleto con etapas y código preservado; proyección detallado/minimo; `_sanear`; puerto fail-safe |
+| No regresión | `pnpm worker:neurocnt:e2e`; suites `-m "not integracion"` | baseline 34 (imágenes/neuralmask) sin fallos nuevos; pixelguard 272 verde |
+
+**Hallazgos del barrido (GAP 2) y disposición:**
+
+- Productores declarados sin capacidad real (etapas `fallido` o `ok` sin señales):
+  `motor-reglas-pico-placa`, `deteccion-objetos`, `redaccion-egoblur-gen2`,
+  `ocr-fast-alpr`, `vlm-claude-haiku-4-5`. No bloquean el recorrido; **lote aparte**.
+- Defecto bloqueante corregido en esta corrida: `evaluar_c2pa` emitía `c2pa_valida`
+  como `evaluada` con `valor_bool=null` para manifiesto ausente, y el contrato de la
+  base exige `valor_bool` en una booleana evaluada (rompía el cierre de cualquier
+  imagen sin C2PA). Se alinea con `evaluar_exif`: `omitida` + `dato_ausente`.
+- Defecto bloqueante corregido: la frontera de persistencia enviaba `valor` en señales
+  `shadow`, que el contrato de la base prohíbe (`senal_no_evaluada_con_valor`); ahora
+  `escribir_senales` omite `valor`/`valor_bool` en shadow (el indicador crudo queda en
+  `detalle`), consistente con el trigger congelado.
+
+**Sin cambios de esquema ni de contratos JSON**: `supabase/**` y `packages/contracts/**`
+intactos; `database.types.ts` sin regenerar.
+
+### Ronda de corrección 1 (validación #6576)
+
+Cierre de tres bloqueantes del arnés, sin cambios de esquema ni de contratos:
+
+- **Captura remota read-only.** `scripts/perfil_snapshot_remoto.sh` ya no emite `GRANT`
+  contra el destino: el bootstrap del rol `qtpillo_worker` corre solo con `--origen local`
+  sobre una base local verificada (loopback). La consulta es solo SELECT. Guardas cubiertas
+  por `scripts/test_perfil_snapshot_remoto.py` (registrado en `scripts/verify.py`).
+- **Resolución de URL por origen.** `--origen remoto` exige `SUPABASE_DB_URL` y
+  `--origen local` exige `SUPABASE_LOCAL_DB_URL`; la ausencia de la variable del modo o un
+  destino local no loopback salen 2, sin fallback ambiguo entre remoto y local.
+- **Condiciones de éxito del arnés E2E.** `pipeline_e2e_cli.py` importa y llama
+  `verificar_desvio_snapshot`, consulta y publica el conteo de señales evaluadas por
+  evidencia, y exige `desvio_snapshot.iguales` y `senales_evaluadas_min ≥
+  perfil.minimo_senales` en `recorrido_conforme`. Pruebas negativas en
+  `test_pipeline_e2e_cli.py` (desvío de snapshot y piso de señales incumplido).

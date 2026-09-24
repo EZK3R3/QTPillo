@@ -25,6 +25,11 @@ class ConfiguracionWorker:
     max_run_seconds: float = 540
     log_level: str = "INFO"
     entorno: str = "produccion"
+    # Detalle del recorrido/motivo conservado en cierres incompletos o fallidos.
+    # `detallado` = etapa por etapa + motivo de la pieza; `minimo` = solo el
+    # código de categoría. Default por entorno: desarrollo → detallado,
+    # produccion → minimo. Se resuelve en `cargar_configuracion`.
+    cierre_detalle: str = "minimo"
     # Versión de dataset que el runtime usa como `version_id` de la reserva de
     # transferencias remotas de IA generada. Vacío = el adapter no reserva y la
     # señal queda no evaluable (fail-closed); no se inventa un default.
@@ -111,6 +116,10 @@ def cargar_configuracion(env: Mapping[str, str] | None = None, *, produccion: bo
     entorno = env.get("QTPILLO_ENTORNO", "produccion").strip().lower()
     if entorno not in {"desarrollo", "produccion"}:
         raise ConfiguracionInvalida("QTPILLO_ENTORNO debe ser desarrollo|produccion")
+    detalle_env = env.get("QTPILLO_CIERRE_DETALLE", "").strip().lower()
+    if detalle_env and detalle_env not in {"detallado", "minimo"}:
+        raise ConfiguracionInvalida("QTPILLO_CIERRE_DETALLE debe ser detallado|minimo")
+    cierre_detalle = detalle_env or ("detallado" if entorno == "desarrollo" else "minimo")
     modelo_dir = env.get("DINOV2_MODELO_DIR", "").strip()
     if entorno == "produccion" and not modelo_dir:
         raise ConfiguracionInvalida("DINOV2_MODELO_DIR requerido")
@@ -138,6 +147,7 @@ def cargar_configuracion(env: Mapping[str, str] | None = None, *, produccion: bo
         max_run_seconds=_number(env, "WORKER_MAX_RUN_SECONDS", "540"),
         log_level=env.get("WORKER_LOG_LEVEL", "INFO").upper(),
         entorno=entorno,
+        cierre_detalle=cierre_detalle,
         dataset_version_inicial=version_dataset,
         dinov2_modelo_dir=modelo_dir,
         open_meteo_base_url=open_meteo,

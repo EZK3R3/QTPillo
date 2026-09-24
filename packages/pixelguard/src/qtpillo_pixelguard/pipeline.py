@@ -19,6 +19,7 @@ from .contratos import (
     ResultadoInvalido,
     sanear_texto,
     CorridaIncompleta,
+    SenalesInsuficientes,
     ErrorCorrida,
     OutcomeCorrida,
     TrazabilidadProductor,
@@ -651,6 +652,24 @@ def _incorporar_metricas_deterministicas(
     return salida
 
 
+def _outcome_incompleto(
+    exc: Exception, etapas: list[dict[str, Any]] | None,
+) -> OutcomeCorrida:
+    """Outcome incompleto con el recorrido parcial y el código de cada fallo.
+
+    Conserva el código de `CorridaIncompleta` (`corrida_incompleta`) y el de
+    `SenalesInsuficientes` (`senales_insuficientes`); el recorrido por etapas
+    construido hasta el fallo queda adjunto para el post-mortem.
+    """
+    if isinstance(exc, CorridaIncompleta):
+        error = ErrorCorrida(**exc.to_dict())
+    else:
+        error = ErrorCorrida(
+            codigo="senales_insuficientes", mensaje=sanear_texto(str(exc))
+        )
+    return OutcomeCorrida.incompleta(error, etapas=list(etapas or []))
+
+
 def componer_corrida(
     perfil: Any,
     mediciones_por_evidencia: dict[str, list[dict[str, Any]]] | None = None,
@@ -706,6 +725,7 @@ def componer_corrida(
                 "componer_corrida: modo ejecutores sin mediciones"
             )
         try:
+            etapas_legado: list[dict[str, Any]] = []
             etapas_legado = ejecutar_pipeline(
                 perfil, legacy_dict, None,
                 valores_para_compuertas=valores_para_compuertas,
@@ -722,12 +742,13 @@ def componer_corrida(
             return construir_resultado(
                 perfil, calculadas, etapas_legado, origen_dato=origen_dato,
             )
-        except CorridaIncompleta as exc:
-            return OutcomeCorrida.incompleta(ErrorCorrida(**exc.to_dict()))
+        except (CorridaIncompleta, SenalesInsuficientes) as exc:
+            return _outcome_incompleto(exc, etapas_legado)
 
     # Modo productores: las mediciones determinísticas preevaluadas se fusionan
     # con las emitidas por productores. Una colisión nunca se sobrescribe.
     contextos_por_evidencia = contextos_por_evidencia or {}
+    etapas: list[dict[str, Any]] = []
     try:
         etapas, mediciones_pipeline, embeddings, artefactos = ejecutar_pipeline(
             perfil, productores, contextos_por_evidencia,
@@ -755,8 +776,8 @@ def componer_corrida(
             origen_dato=origen_dato,
             embeddings=embeddings, artefactos=artefactos,
         )
-    except CorridaIncompleta as exc:
-        return OutcomeCorrida.incompleta(ErrorCorrida(**exc.to_dict()))
+    except (CorridaIncompleta, SenalesInsuficientes) as exc:
+        return _outcome_incompleto(exc, etapas)
 
 
 def _ejecutar_pipeline_legado(

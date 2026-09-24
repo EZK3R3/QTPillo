@@ -28,19 +28,24 @@ class TestEvaluarC2PA:
         assert mediciones[0]["detalle"]["valida"] is True
 
     def test_ausente_neutral_no_penaliza(self):
-        """Manifiesto ausente → valor_bool=null (neutral, no false)."""
+        """Manifiesto ausente → omitida (dato_ausente); no penaliza como falsedad.
+
+        CA-robustez-bucle-live: el contrato de la base exige `valor_bool` para una
+        booleana evaluada, así que una ausencia de manifiesto no puede persistirse
+        como evaluada. Se emite `omitida` con motivo, alineado con `evaluar_exif`.
+        """
         hechos = HechosC2PA(
             presente=False,
             origen_dato="real",
         )
         mediciones = evaluar_c2pa(hechos)
-        
+
         assert len(mediciones) == 1
         assert mediciones[0]["valor_bool"] is None
-        assert mediciones[0]["estado"] == "evaluada"
+        assert mediciones[0]["estado"] == "omitida"
         assert mediciones[0]["detalle"]["presente"] is False
         # Importante: ausencia NO penaliza como falsedad
-        assert mediciones[0]["motivo_omision"] is None
+        assert mediciones[0]["motivo_omision"] == "dato_ausente"
 
     def test_presente_invalido(self):
         """Manifiesto presente e inválido → c2pa_valida=false."""

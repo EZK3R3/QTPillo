@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
+from types import SimpleNamespace
 from typing import Any, Callable
 
 from .adaptadores.fuentes.integridad import inspeccionar_evidencias
-from .pixelguard import computar_phash, preparar_contextos_duplicados
+from .pixelguard import computar_phash, ejecutar_pixelguard, preparar_contextos_duplicados
 
 
 def construir_productores_configurados(
@@ -62,6 +64,8 @@ def componer_dependencias(
     persistir_contexto_geotemporal_reporte: Callable[..., Any] | None = None,
     preparar_benchmark_recaptura: Callable[..., Any] | None = None,
     registrar_evaluacion_corrida: Callable[..., Any] | None = None,
+    persistir_etapas_cierre: Callable[..., Any] | None = None,
+    detalle_cierre: str = "detallado",
 ) -> dict[str, Callable[..., Any]]:
     """Inyecta paquetes puros + adaptadores para `procesar_corrida`.
 
@@ -143,4 +147,228 @@ def componer_dependencias(
         deps["preparar_benchmark_recaptura"] = preparar_benchmark_recaptura
     if registrar_evaluacion_corrida is not None:
         deps["registrar_evaluacion_corrida"] = registrar_evaluacion_corrida
+    if persistir_etapas_cierre is not None:
+        deps["persistir_etapas_cierre"] = persistir_etapas_cierre
+    deps["detalle_cierre"] = detalle_cierre
+    return deps
+
+
+def construir_dependencias_corrida(
+    *,
+    config: Any,
+    postgres: Any,
+    repositorio: Any,
+    storage: Any,
+    coordinador_contexto: Any,
+    dinov2: Any = None,
+    registro_inferencia: Any = None,
+    proveedores_ia: Any = None,
+    coordinar_redaccion_fn: Any = None,
+    incluir_neurocnt: bool = True,
+    accesos: dict[str, Any] | None = None,
+    repositorio_neurocnt: Any = None,
+    vlm_neurocnt: Any = None,
+    evaluador_neurocnt: Any = None,
+    consulta_proveedor: Any = None,
+    config_neurocnt: Any = None,
+    config_neurocnt_vlm: Any = None,
+    config_neurocnt_evaluador: Any = None,
+) -> dict[str, Callable[..., Any]]:
+    """Raíz de composición reutilizable de una corrida.
+
+    Extrae el cableado que antes vivía inline en ``__main__.corrida`` para que
+    producción y el arnés E2E corran **la misma** composición con la IA
+    congelada. Recibe adaptadores ya construidos (Postgres, Storage, DINOv2,
+    proveedores) y las funciones del subtrabajo NeuroCNT; sin efectos de
+    arranque (no abre señales, no corre el runtime).
+    """
+    if coordinar_redaccion_fn is None:
+        from .orquestacion.redaccion import coordinar_redaccion as coordinar_redaccion_fn
+    from .adaptadores.fuentes.exif import extraer_exif_saneado
+    from .adaptadores.fuentes.c2pa import verificar_c2pa
+    from .adaptadores.inferencia.catnet import FronteraCATNet, configuracion_validada
+
+    if registro_inferencia is None and dinov2 is not None:
+        registro_inferencia = {"dinov2_embeddings": dinov2}
+    if accesos is None:
+        accesos = {}
+
+    def registrar_acceso(evidencia_id, motivo="analisis"):
+        acceso = postgres.registrar_acceso(evidencia_id, motivo)
+        if not acceso:
+            raise RuntimeError("acceso de evidencia no autorizado")
+        accesos[evidencia_id] = acceso
+        return acceso
+
+    def descargar(ids):
+        originales = []
+        for evidencia_id in ids:
+            acceso = accesos.get(evidencia_id) or registrar_acceso(evidencia_id)
+            if not acceso:
+                raise RuntimeError("Storage no devolvió una referencia autorizada")
+            originales.append(storage.descargar_origen(acceso["bucket"], acceso["ruta_storage"]))
+        return originales
+
+    def resolver_derivada(evidencia_id: str) -> bytes:
+        """Acceso auditado a la derivada minimizada antes de descargar sus bytes."""
+        acceso = accesos.get(evidencia_id) or registrar_acceso(evidencia_id, "neurocnt")
+        if not acceso:
+            raise RuntimeError("Storage no devolvió una referencia autorizada de la derivada")
+        return storage.descargar_origen(acceso["bucket"], acceso["ruta_storage"])
+
+    def escribir_derivada(evidencia_id, tipo, contenido, *, ancho_px, alto_px,
+                          modelo_id, regiones_redactadas=None,
+                          mime="image/jpeg", sufijo="jpg"):
+        ruta = f"{evidencia_id}/{evidencia_id}/{evidencia_id}_{tipo}.{sufijo}"
+        storage.subir_derivada("evidencias-derivadas", ruta, contenido, mime)
+        return {
+            "evidencia_id": evidencia_id, "tipo": tipo, "ruta_storage": ruta,
+            "sha256": hashlib.sha256(contenido).hexdigest(),
+            "mime": mime, "tamano_bytes": len(contenido),
+            "ancho_px": ancho_px, "alto_px": alto_px,
+            "modelo_id": modelo_id, "regiones_redactadas": regiones_redactadas,
+        }
+
+    def borrar_derivada(ruta_storage):
+        storage.borrar_derivada("evidencias-derivadas", ruta_storage)
+
+    def _observar_evento(evento: dict) -> None:
+        import json
+        import logging
+
+        try:
+            logging.getLogger(__name__).info(
+                "neurocnt_evento %s",
+                json.dumps(evento, sort_keys=True, default=str)[:1000],
+            )
+        except Exception:  # noqa: BLE001
+            pass
+
+    if incluir_neurocnt:
+        # Los adaptadores del subtrabajo se construyen con el mismo resolver
+        # auditado que la corrida para no duplicar lógica ni abrir accesos
+        # paralelos; se admiten inyectados para los arneses de prueba.
+        if vlm_neurocnt is None and config_neurocnt_vlm is not None:
+            from .adaptadores.inferencia.neurocnt_vlm import NeuroCNTVLMInntiDev
+
+            vlm_neurocnt = NeuroCNTVLMInntiDev(
+                configuracion=config_neurocnt_vlm,
+                resolver_derivada=resolver_derivada,
+                observador=_observar_evento,
+            )
+        if evaluador_neurocnt is None and config_neurocnt_evaluador is not None:
+            from .adaptadores.inferencia.neurocnt_evaluador import NeuroCNTEvaluadorInntiDev
+
+            evaluador_neurocnt = NeuroCNTEvaluadorInntiDev(
+                configuracion=config_neurocnt_evaluador,
+                observador=_observar_evento,
+            )
+
+    def ejecutar_neurocnt(trabajo, perfil):
+        """Registra el subtrabajo de la corrida y ejecuta un ciclo durable."""
+        del perfil
+        from .orquestacion.neurocnt import (
+            CLAVE_IDEMPOTENCIA,
+            ResultadoOperacion,
+            construir_dependencias_neurocnt,
+            procesar_ejecucion_neurocnt,
+        )
+
+        analisis_id = str(trabajo["analisis_id"])
+        try:
+            repositorio_neurocnt.registrar(
+                analisis_id=analisis_id,
+                reporte_id=str(trabajo["reporte_id"]),
+                idempotency_key=CLAVE_IDEMPOTENCIA.format(analisis_id=analisis_id, version=1),
+                version=1,
+                max_intentos=getattr(config_neurocnt, "max_intentos", 3),
+            )
+        except Exception as exc:  # noqa: BLE001 — el desenlace decide el hook
+            codigo = getattr(exc, "codigo", None)
+            if not isinstance(codigo, str) or not codigo:
+                codigo = "neurocnt_worker_registro_fallido"
+            reintentable = bool(getattr(exc, "reintentable", False))
+            return ResultadoOperacion(
+                "fallida_reintentable" if reintentable else "fallida_definitiva",
+                codigo, "no se pudo registrar el subtrabajo NeuroCNT",
+            )
+        return procesar_ejecucion_neurocnt(
+            construir_dependencias_neurocnt(
+                repositorio=repositorio_neurocnt,
+                vlm=vlm_neurocnt,
+                evaluador=evaluador_neurocnt,
+                consulta_proveedor=consulta_proveedor,
+                worker_id=config.worker_id,
+                intervalo_latido_s=config.heartbeat_interval_s,
+            ),
+            config=config_neurocnt,
+            observador=_observar_evento,
+        )
+
+    coordinador = coordinador_contexto
+    deps = componer_dependencias(
+        tomar_analisis=lambda: postgres.tomar_analisis(config.worker_id),
+        perfil_por_id=postgres.perfil_por_id,
+        almacen=SimpleNamespace(
+            registrar_acceso=registrar_acceso,
+            descargar_origen=lambda evidencia_id: descargar([evidencia_id])[0],
+        ),
+        repositorio=repositorio,
+        llamar_pixelguard=ejecutar_pixelguard,
+        completar=postgres.completar_analisis,
+        reintentar=postgres.reintentar_analisis,
+        marcar_incompleto=postgres.marcar_analisis_incompleto_definitivo,
+        inspeccionar=inspeccionar_evidencias,
+        metadatos_por_evidencia=postgres.metadatos_por_evidencia,
+        origenes_por_evidencia=postgres.origenes_por_evidencia,
+        buscar_vecinos=lambda ids: [
+            row for evidencia_id in ids
+            for row in postgres.buscar_vecinos(evidencia_id, 0.92)
+        ],
+        latir=postgres.latir_analisis,
+        calcular_phash=computar_phash,
+        persistir_phash=postgres.fijar_phash,
+        buscar_vecinos_estructurado=postgres.buscar_vecinos_estructurado,
+        construir_productores=lambda perfil: construir_productores_configurados(
+            perfil, registro=registro_inferencia, configuracion_worker=config,
+            proveedores_ia=proveedores_ia,
+            catnet=FronteraCATNet(configuracion=configuracion_validada(
+                runtime_dir=getattr(config, "catnet_runtime_dir", ""),
+                runtime_python=getattr(config, "catnet_runtime_python", ""),
+                source_dir=getattr(config, "catnet_source_dir", ""),
+                pesos=getattr(config, "catnet_pesos", ""),
+                manifiesto=getattr(config, "catnet_manifiesto", ""),
+                timeout_ms=getattr(config, "catnet_timeout_ms", 450000),
+                num_threads=getattr(config, "catnet_num_threads", 4),
+                max_run_seconds=config.max_run_seconds,
+            )),
+            catnet_callbacks={
+                "escribir_derivada": escribir_derivada,
+                "confirmar_registro": repositorio.registrar_derivada,
+                "borrar_derivada": borrar_derivada,
+            },
+        ),
+        obtener_embedding_ca5=postgres.obtener_embedding_ca5,
+        fijar_embedding_ca5=postgres.fijar_embedding_ca5,
+        buscar_near_duplicates_ca5=postgres.buscar_near_duplicates_ca5,
+        generar_embeddings_ca5=dinov2,
+        configuracion_worker=config,
+        obtener_contexto_geotemporal_reporte=postgres.obtener_contexto_geotemporal_reporte,
+        coordinar_contexto=coordinador.preparar,
+        persistir_contexto_geotemporal_reporte=postgres.persistir_contexto_geotemporal_reporte,
+        persistir_etapas_cierre=repositorio.escribir_etapas,
+        detalle_cierre=getattr(config, "cierre_detalle", "detallado"),
+    )
+    deps.update({
+        "extraer_exif_saneado": extraer_exif_saneado,
+        "verificar_c2pa": verificar_c2pa,
+        "coordinar_redaccion": coordinar_redaccion_fn,
+        "consultar_derivada": repositorio.consultar_derivada,
+        "escribir_derivada": escribir_derivada,
+        "confirmar_registro": repositorio.registrar_derivada,
+        "persistir_senales_deterministicas": repositorio.persistir_senales_deterministicas,
+        "persistir_parcial": repositorio.persistir_parcial,
+    })
+    if incluir_neurocnt:
+        deps["ejecutar_neurocnt"] = ejecutar_neurocnt
     return deps

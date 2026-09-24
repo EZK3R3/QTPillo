@@ -7,6 +7,7 @@ import os
 from typing import Any, Optional
 
 from ..storage import a_fila_derivada, validar_artefacto
+from .etapas import proyectar_etapas
 
 # Orden contractual de persistencia: etapas → contexto → derivadas →
 # embeddings → señales → scores_evidencia → scores.
@@ -121,9 +122,9 @@ class MemoriaRepositorio:
         if fase not in self.fases_escritas:
             self.fases_escritas.append(fase)
 
-    def escribir_etapas(self, analisis_id: str, etapas: list[dict]) -> None:
+    def escribir_etapas(self, analisis_id: str, etapas: list[dict], *, detalle: str = "detallado") -> None:
         self._fase("analisis_etapas")
-        for etapa in etapas:
+        for etapa in proyectar_etapas(etapas, detalle):
             self.tablas["analisis_etapas"].append({"analisis_id": analisis_id, **etapa})
 
     def escribir_contexto(self, analisis_id: str, origen_dato: str, contexto: dict[str, Any] | None = None) -> None:

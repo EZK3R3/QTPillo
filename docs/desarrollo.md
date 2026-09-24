@@ -108,3 +108,21 @@ Normativa y variables en los README de cada módulo y en `.env.example`. Reglas 
 Ejecutar `pnpm verify` (`python -m uv run --frozen python scripts/verify.py`: `verificar_base.py`, `check_contracts.py --check`, `generar_py.py --check`, `exportar_openapi.py --check` y `--integracion --check`, pytest de `packages/contracts`, pytest de `packages/dominio/tests`, `packages/adaptadores/tests`, `packages/clasificador/tests`, `services/api/tests`, `services/mcp/tests`, `services/sim-externo/tests`, `services/simulador/tests` e `infra/supabase-remoto/tests` con `--import-mode=importlib -m "not integracion"`, y las pruebas unitarias de `infra/pg-harness`) y las pruebas específicas del módulo; en `apps/web`, los gates de la sección Web. Si cambia SQL, ejecutar también `pnpm db:harness:test` y el gate de Supabase real cuando esté disponible. Registrar comandos, resultados y limitaciones en `HANDOVER.md`; actualizar documentos normativos en sitio y guardar contexto persistente si está disponible. La memoria complementa los archivos versionados.
 
 El traspaso indica lo terminado, lo pendiente y el próximo paso concreto; evita copiar conversaciones o conservar planes alternativos obsoletos. Los commits y despliegues siguen la autorización del responsable del repositorio.
+
+## Regla de contribución para correcciones urgentes
+
+Toda corrección urgente futura trae una prueba que reproduce la **costura productiva**
+que rompió —datos con el formato real que entrega la base, conexiones como quedan en
+producción—, no solo la unidad aislada del arreglo. La costura es donde el formato nativo
+(UUID de psycopg, jsonb, políticas RLS, orden de fases) cambia el comportamiento; un unit
+test con un doble «limpio» no la ve.
+
+Referencias ejecutables:
+
+- `pnpm worker:contratos`: verificación barata del perfil vigente (capacidad real,
+  coherencia de familias/políticas/pesos y formato de identificadores) sin DB ni red.
+- `pnpm worker:pipeline:e2e`: recorrido local completo con la MISMA composición que
+  producción y la IA congelada ([pipeline-e2e.md](pipeline-e2e.md)).
+
+Si una corrección no puede traer esa prueba, la evidencia debe decir por qué y qué costura
+queda sin cubrir. Heurística persistente: `project/heuristics/correccion-urgente`.

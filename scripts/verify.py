@@ -67,6 +67,15 @@ CHECKS = (
        "-q"],
     ["-m", "pytest", "--import-mode=importlib", "-m", "not integracion", "-p", "no:cacheprovider",
      *[suite for suite in PYTEST_SUITES if (ROOT / suite).is_dir()], "-q"],
+    ["-m", "pytest", "--import-mode=prepend", "-m", "not integracion", "-p", "no:cacheprovider",
+     "packages/pixelguard/tests/test_outcome_incompleto_etapas.py",
+     "services/worker/tests/test_composicion_corrida.py",
+     "services/worker/tests/test_contratos_perfil.py",
+     "services/worker/tests/test_contratos_cli.py",
+     "services/worker/tests/test_diagnostico_cierres.py",
+     "services/worker/tests/test_pipeline_e2e_cli.py",
+     "scripts/test_perfil_snapshot_remoto.py",
+     "-q"],
     ["-m", "unittest", "discover", "-s", "infra/pg-harness", "-p", "test_*.py"],
 )
 

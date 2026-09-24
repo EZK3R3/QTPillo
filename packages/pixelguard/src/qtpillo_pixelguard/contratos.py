@@ -245,6 +245,9 @@ class OutcomeCorrida(BaseModel):
     estado: Literal["completa", "incompleta"]
     resultado: Optional[dict[str, Any]] = None
     error: Optional[ErrorCorrida] = None
+    # Recorrido parcial por etapas construido hasta el fallo. Solo válido en
+    # `incompleta`: permite el post-mortem sin arqueología ni columnas nuevas.
+    etapas: Optional[list[dict[str, Any]]] = None
 
     @field_validator("resultado")
     @classmethod
@@ -255,17 +258,24 @@ class OutcomeCorrida(BaseModel):
 
     @classmethod
     def completa(cls, resultado: dict[str, Any]) -> "OutcomeCorrida":
-        return cls(estado="completa", resultado=resultado, error=None)
+        return cls(estado="completa", resultado=resultado, error=None, etapas=None)
 
     @classmethod
-    def incompleta(cls, error: ErrorCorrida | dict[str, Any]) -> "OutcomeCorrida":
-        return cls(estado="incompleta", resultado=None, error=error)
+    def incompleta(
+        cls,
+        error: ErrorCorrida | dict[str, Any],
+        etapas: Optional[list[dict[str, Any]]] = None,
+    ) -> "OutcomeCorrida":
+        return cls(estado="incompleta", resultado=None, error=error, etapas=etapas)
 
     def model_post_init(self, __context: Any) -> None:
         if self.estado == "completa" and (self.resultado is None or self.error is not None):
             raise ValueError("outcome completa exige resultado y no error")
+        if self.estado == "completa" and self.etapas is not None:
+            raise ValueError("outcome completa no lleva etapas")
         if self.estado == "incompleta" and (self.resultado is not None or self.error is None):
             raise ValueError("outcome incompleta exige error y no resultado")
+
 
 
 def validar_uuid(valor: str, campo: str = "id") -> str:

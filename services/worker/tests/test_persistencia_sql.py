@@ -196,7 +196,12 @@ class TestRepositorioSQL(unittest.TestCase):
                             for c in self.conexiones for sql, _ in c.cursor_falso.sentencias))
 
     def test_senales_shadow_conservan_valor_y_confianza_y_pesos_en_cero(self):
-        """La frontera SQL conserva el valor raw de shadow; score/pesos siguen nulos."""
+        """La frontera SQL omite valor/valor_bool de shadow; confianza y pesos 0.
+
+        El contrato de la base (`senales_antifraude_coherente`) prohíbe valor en
+        señales no evaluadas, incluida shadow; el indicador crudo viaja en
+        `detalle`. La frontera debe cumplir ese contrato para no romper el cierre.
+        """
         evidencias = [{
             "evidencia_id": "e1",
             "senales": [{
@@ -212,7 +217,7 @@ class TestRepositorioSQL(unittest.TestCase):
         sentencias = [s for c in self.conexiones for s in c.cursor_falso.sentencias]
         sql, params = next(s for s in sentencias if "senales_antifraude" in s[0])
         self.assertIn("insert into antifraude.senales_antifraude", sql)
-        self.assertEqual(params[6], 0.87)      # valor
+        self.assertIsNone(params[6])           # valor (shadow: la base lo prohíbe)
         self.assertIsNone(params[7])           # valor_bool
         self.assertIsNone(params[8])           # puntaje
         self.assertEqual(params[9], 0.8)       # confianza

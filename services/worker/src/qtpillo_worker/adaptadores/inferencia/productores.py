@@ -21,6 +21,10 @@ def _productor_no_disponible(productor_id: str) -> ProductorCallable:
             f"productor {productor_id!r} no tiene adaptador de inferencia registrado"
         )
 
+    # Marca distinguible para la verificación barata de capacidad (T3): permite
+    # reportar lo declarado sin capacidad real sin ejecutar el productor ni
+    # depender del texto de la excepción.
+    _fallar.no_disponible = True
     return _fallar
 
 

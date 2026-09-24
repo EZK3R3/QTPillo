@@ -462,6 +462,40 @@ class DecisionCierre:
     backoff_s: int = 0
 
 
+def _persistir_etapas_cierre(
+    deps: dict[str, Callable[..., Any]], analisis_id: Any,
+    etapas: Optional[list[dict[str, Any]]],
+) -> None:
+    """Persiste el recorrido parcial de un cierre sin enmascarar el cierre.
+
+    Fail-safe por contrato: si el puerto falta o falla, se registra y se
+    continúa con el cierre. Cada `error` se sanea antes de cruzar la frontera
+    de persistencia; el detalle (`detallado`/`minimo`) viaja en `deps`.
+    """
+    if not etapas:
+        return
+    puerto = deps.get("persistir_etapas_cierre")
+    if not callable(puerto):
+        return
+    saneadas: list[dict[str, Any]] = []
+    for etapa in etapas:
+        if not isinstance(etapa, dict):
+            continue
+        fila = dict(etapa)
+        if fila.get("error"):
+            fila["error"] = _sanear(str(fila["error"]))
+        saneadas.append(fila)
+    if not saneadas:
+        return
+    try:
+        puerto(analisis_id, saneadas, detalle=deps.get("detalle_cierre", "detallado"))
+    except Exception as exc:  # noqa: BLE001 — el cierre nunca depende de esto
+        log.warning(
+            "persistir_etapas_cierre_fallida analisis=%s clase=%s",
+            analisis_id, type(exc).__name__,
+        )
+
+
 def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
     """Orquesta una corrida con dependencias inyectadas (puertos, sin SQL directo).
 
@@ -815,6 +849,7 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
                     # La persistencia parcial es un puerto productivo obligatorio
                     # cuando hay evidencias validas; sus errores deben propagar.
                     deps["persistir_parcial"](parcial, trabajo, perfil, validas_ids)
+                    _persistir_etapas_cierre(deps, analisis_id, parcial.get("etapas"))
             if accion == "marcar_analisis_incompleto":
                 deps["marcar_incompleto"](analisis_id, codigo, mensaje)
             else:
@@ -1007,6 +1042,7 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
                 "codigo": "corrida_incompleta", "mensaje": "corrida incompleta"
             }
             mensaje_incompleto = _sanear(error.get("mensaje", "corrida incompleta"))
+            _persistir_etapas_cierre(deps, analisis_id, resultado.etapas)
             deps["marcar_incompleto"](
                 analisis_id, error.get("codigo", "corrida_incompleta"), mensaje_incompleto
             )
@@ -1041,10 +1077,16 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
                 combinados.append(artefacto)
         resultado["artefactos"] = combinados
         validador = deps.get("validar", validar_resultado)
-        validador(
-            resultado, perfil,
-            analisis_id=analisis_id, reporte_id=trabajo.get("reporte_id"),
-        )
+        try:
+            validador(
+                resultado, perfil,
+                analisis_id=analisis_id, reporte_id=trabajo.get("reporte_id"),
+            )
+        except ResultadoRechazado:
+            # El rechazo pre-persistencia no debe borrar el recorrido: se
+            # conserva el post-mortem por etapas antes de propagar el rechazo.
+            _persistir_etapas_cierre(deps, analisis_id, resultado.get("etapas"))
+            raise
         persistir_deterministas = deps.get("persistir_senales_deterministicas")
         if persistir_deterministas is not None and resumenes_deterministicos:
             persistir_deterministas(resumenes_deterministicos)
@@ -1062,9 +1104,9 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
         return DecisionCierre("completar", "ok", "corrida completada")
     except Exception as exc:  # noqa: BLE001 — el tratamiento operativo decide
         log.warning(
-            "corrida_fallida analisis=%s fase=%s clase=%s codigo=%s",
+            "corrida_fallida analisis=%s fase=%s clase=%s codigo=%s mensaje=%s",
             analisis_id, getattr(exc, "fase", "-"), type(exc).__name__,
-            getattr(exc, "codigo", "-"),
+            getattr(exc, "codigo", "-"), _sanear(str(exc)),
         )
         accion = decidir_tratamiento(exc)
         if getattr(exc, "fase", None) in {"generacion", "persistencia", "busqueda", "evaluacion"}:

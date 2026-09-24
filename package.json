@@ -33,6 +33,8 @@
     "worker:neurocnt-evaluador:smoke": "uv run --directory services/worker python -m qtpillo_worker.neurocnt_evaluador_smoke_cli",
     "worker:neurocnt:corrida": "uv run --directory services/worker python -m qtpillo_worker.neurocnt_corrida_cli",
     "worker:neurocnt:e2e": "bash scripts/neurocnt_e2e.sh",
+    "worker:contratos": "uv run --directory services/worker python -m qtpillo_worker.contratos_cli",
+    "worker:pipeline:e2e": "bash scripts/pipeline_e2e.sh",
     "verify": "python -m uv run --frozen python scripts/verify.py",
     "lint": "pnpm verify",
     "test": "pnpm verify"

@@ -48,6 +48,8 @@ Esperado tras `db:reset`: el catálogo incluye el modelo, ownership, RPCs y perf
 
 Para verificar el recorrido E2E aislado de NeuroCNT con un solo comando (levanta el stack, rehace la base y corre los cuatro escenarios con proveedores congelados), ver [neurocnt-e2e.md](neurocnt-e2e.md).
 
+Para el recorrido E2E local del pipeline completo (ingreso → etapas → puntaje → persistencia, con la IA congelada) y la verificación barata de contratos del perfil, ver [pipeline-e2e.md](pipeline-e2e.md): `pnpm worker:pipeline:e2e` y `pnpm worker:contratos`.
+
 ### 1.1 Auth local: redirecciones y plantillas de correo
 
 `supabase/config.toml` fija la Auth local de la web (DA-18):
