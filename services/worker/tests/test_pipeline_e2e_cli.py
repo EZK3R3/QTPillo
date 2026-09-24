@@ -14,6 +14,7 @@ from qtpillo_worker.contratos_perfil import (
     verificar_desvio_snapshot,
 )
 from qtpillo_worker.pipeline_e2e_dobles import (
+    REGIONES_REDACTADAS_CANONICAS,
     doble_redaccion,
     vector_determinista,
 )
@@ -96,9 +97,11 @@ def test_doble_redaccion_reutiliza_si_hay_derivada():
 
 def test_doble_redaccion_publica_redactada_y_miniatura():
     publicadas = []
+    regiones_por_tipo = {}
 
-    def escribir(evidencia_id, tipo, contenido, **_kwargs):
+    def escribir(evidencia_id, tipo, contenido, **kwargs):
         publicadas.append(tipo)
+        regiones_por_tipo[tipo] = kwargs.get("regiones_redactadas")
         return {"evidencia_id": evidencia_id, "tipo": tipo, "ruta_storage": "r"}
 
     resultado = doble_redaccion(
@@ -110,6 +113,10 @@ def test_doble_redaccion_publica_redactada_y_miniatura():
     assert publicadas == ["redactada", "miniatura"]
     assert resultado["reutilizada"] is False
     assert len(resultado["artefactos"]) == 2
+    # El doble emite el formato canónico ({tipo, bbox}) que publica NeuralMask,
+    # cubriendo localmente el seam de `artefactos[].regiones_redactadas`.
+    assert regiones_por_tipo["redactada"] == REGIONES_REDACTADAS_CANONICAS
+    assert regiones_por_tipo["miniatura"] == REGIONES_REDACTADAS_CANONICAS
 
 
 def _observado_conforme() -> dict:

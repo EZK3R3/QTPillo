@@ -25,6 +25,14 @@ _BINARIO_DERIVADA: bytes = base64.b64decode(
 MODELO_CLAVE_IA_GENERADA = "ia_generada_remota_shadow"
 MODELO_CLAVE_SPLICING = "catnet_splicing_shadow"
 
+#: Regiones canónicas (`regiones_redactadas.v1`: `{tipo, bbox}` normalizada 0..1)
+#: que publica el doble de redacción. Reemplazan al `[]` previo para que el
+#: arnés local cubra el seam de formato con el mismo valor que emite NeuralMask.
+REGIONES_REDACTADAS_CANONICAS: list[dict[str, Any]] = [
+    {"tipo": "rostro", "bbox": [0.10, 0.20, 0.30, 0.40]},
+    {"tipo": "placa", "bbox": [0.50, 0.55, 0.70, 0.80]},
+]
+
 
 def vector_determinista(datos: bytes) -> list[float]:
     """Vector de 768 floats normalizado (norma L2 1) derivado de sha256.
@@ -98,7 +106,8 @@ def doble_redaccion(
             continue
         artefacto = escribir_derivada(
             evidencia_id, tipo, _BINARIO_DERIVADA,
-            ancho_px=1, alto_px=1, modelo_id=modelo_id, regiones_redactadas=[],
+            ancho_px=1, alto_px=1, modelo_id=modelo_id,
+            regiones_redactadas=REGIONES_REDACTADAS_CANONICAS,
         )
         if confirmar_registro is not None:
             confirmar_registro(artefacto)

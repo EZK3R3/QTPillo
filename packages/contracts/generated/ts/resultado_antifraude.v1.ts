@@ -248,9 +248,18 @@ export interface ResultadoAntifraudeV1 {
      */
     modelo_id: null | string;
     /**
-     * Cajas normalizadas 0..1 (x1, y1, x2, y2) difuminadas en una redactada; null en los demas tipos.
+     * Regiones difuminadas en una redactada, en el formato canonico de regiones_redactadas.v1: objetos {tipo: rostro|placa, bbox normalizada 0..1 del formato NeuralMask [x,y,w,h]}; null en los demas tipos.
      */
-    regiones_redactadas: null | number[][];
+    regiones_redactadas:
+      | null
+      | {
+          tipo: "rostro" | "placa";
+          /**
+           * @minItems 4
+           * @maxItems 4
+           */
+          bbox: number[];
+        }[];
   }[];
 }
 /**

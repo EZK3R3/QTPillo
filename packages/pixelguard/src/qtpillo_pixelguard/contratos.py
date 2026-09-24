@@ -873,6 +873,32 @@ class EmbeddingResultado(BaseModel):
         return value
 
 
+class RegionRedactadaContractual(BaseModel):
+    """Región difuminada, en el formato canónico de `regiones_redactadas.v1`.
+
+    `bbox` es la caja normalizada 0..1 del formato NeuralMask `[x, y, w, h]`.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    tipo: Literal["rostro", "placa"]
+    bbox: list[float]
+
+    @field_validator("bbox", mode="before")
+    @classmethod
+    def _bbox_normalizada(cls, value: Any) -> Any:
+        if not isinstance(value, list) or len(value) != 4:
+            raise ValueError("bbox debe tener exactamente 4 valores")
+        for item in value:
+            if isinstance(item, bool) or not isinstance(item, (int, float)):
+                raise ValueError("bbox debe contener números")
+            if not math.isfinite(float(item)):
+                raise ValueError("bbox debe contener valores finitos")
+            if not 0.0 <= float(item) <= 1.0:
+                raise ValueError("bbox debe estar normalizada 0..1")
+        return [float(item) for item in value]
+
+
 class ArtefactoContractual(BaseModel):
     """DTO contractual del artefacto: sin `derivada_de` (campo interno)."""
 
@@ -887,7 +913,16 @@ class ArtefactoContractual(BaseModel):
     ancho_px: int
     alto_px: int
     modelo_id: Optional[str] = None
-    regiones_redactadas: Optional[list[list[float]]] = None
+    regiones_redactadas: Optional[list[RegionRedactadaContractual]] = None
+
+    @field_validator("regiones_redactadas")
+    @classmethod
+    def _max_regiones(
+        cls, value: Optional[list[RegionRedactadaContractual]]
+    ) -> Optional[list[RegionRedactadaContractual]]:
+        if value is not None and len(value) > 64:
+            raise ValueError("regiones_redactadas: máximo 64")
+        return value
 
 
 class ResultadoAntifraude(BaseModel):

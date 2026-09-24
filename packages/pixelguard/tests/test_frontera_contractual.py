@@ -907,6 +907,90 @@ class TestFronteraNegativos(unittest.TestCase):
             )
 
 
+def _artefacto_redactada(regiones: object) -> dict:
+    """Artefacto `redactada` mínimo con las regiones indicadas (costura)."""
+    return {
+        "evidencia_id": EV1,
+        "tipo": "redactada",
+        "ruta_storage": f"{EV1}/{EV1}/{EV1}_redactada.jpg",
+        "sha256": "a" * 64,
+        "mime": "image/jpeg",
+        "tamano_bytes": 10,
+        "ancho_px": 8,
+        "alto_px": 8,
+        "modelo_id": PERFIL_ID,
+        "regiones_redactadas": regiones,
+    }
+
+
+def _resultado_con_artefacto(artefacto: dict) -> dict:
+    perfil = cargar_perfil(perfil_valido())
+    calc = [calcular_evidencia(EV1, mediciones_evidencia(), perfil)]
+    etapas = ejecutar_pipeline(perfil, {e: (lambda: {}) for e in perfil.pipeline_etapas})
+    return construir_resultado(perfil, calc, etapas, artefactos=[artefacto])
+
+
+class TestRegionesRedactadasArtefacto(unittest.TestCase):
+    """Costura de `artefactos[].regiones_redactadas` al formato canónico.
+
+    Repro de la corrida live c42b9720: NeuralMask emite objetos `{tipo, bbox}`
+    (formato `regiones_redactadas.v1`) y el contrato del resultado exigía arrays.
+    """
+
+    def _resultado_valido(self) -> dict:
+        return _resultado_con_artefacto(_artefacto_redactada([
+            {"tipo": "rostro", "bbox": [0.10, 0.20, 0.30, 0.40]},
+        ]))
+
+    def test_formato_canonico_de_neuralmask_valida(self):
+        resultado = _resultado_con_artefacto(_artefacto_redactada([
+            {"tipo": "rostro", "bbox": [0.10, 0.20, 0.30, 0.40]},
+            {"tipo": "placa", "bbox": [0.50, 0.55, 0.70, 0.80]},
+        ]))
+        validar_forma_resultado(resultado)
+        validar_esquema(resultado)
+
+    def test_bbox_con_enteros_normalizados_valida(self):
+        resultado = _resultado_con_artefacto(_artefacto_redactada([
+            {"tipo": "rostro", "bbox": [0, 0, 1, 1]},
+        ]))
+        validar_forma_resultado(resultado)
+        validar_esquema(resultado)
+
+    def test_regiones_nulas_validan(self):
+        resultado = _resultado_con_artefacto(_artefacto_redactada(None))
+        validar_forma_resultado(resultado)
+        validar_esquema(resultado)
+
+    def _rechazada(self, regiones: object) -> None:
+        malo = self._resultado_valido()
+        malo["artefactos"][0]["regiones_redactadas"] = regiones
+        with self.assertRaises(ResultadoInvalido):
+            validar_forma_resultado(malo)
+        with self.assertRaises(Exception):
+            validar_esquema(malo)
+
+    def test_arrays_formato_viejo_rechazados(self):
+        self._rechazada([[0.1, 0.2, 0.3, 0.4]])
+
+    def test_objeto_sin_bbox_rechazado(self):
+        self._rechazada([{"tipo": "rostro"}])
+
+    def test_bbox_fuera_de_rango_rechazada(self):
+        self._rechazada([{"tipo": "rostro", "bbox": [0.1, 0.2, 0.3, 1.5]}])
+
+    def test_bbox_con_largo_invalido_rechazada(self):
+        self._rechazada([{"tipo": "rostro", "bbox": [0.1, 0.2, 0.3]}])
+
+    def test_tipo_desconocido_rechazado(self):
+        self._rechazada([{"tipo": "cabeza", "bbox": [0.1, 0.2, 0.3, 0.4]}])
+
+    def test_campos_extra_en_region_rechazados(self):
+        self._rechazada([
+            {"tipo": "rostro", "bbox": [0.1, 0.2, 0.3, 0.4], "confianza": 0.9},
+        ])
+
+
 class TestCorreccionIntermedia(unittest.TestCase):
     def test_directa_familia_invalida_en_senal_no_final_rechazada(self):
         from qtpillo_pixelguard.perfil import PerfilEjecucion

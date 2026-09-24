@@ -179,10 +179,23 @@
               {
                 "type": "array",
                 "maxItems": 64,
-                "items": { "type": "array", "minItems": 4, "maxItems": 4, "items": { "type": "number", "minimum": 0, "maximum": 1 } }
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["tipo", "bbox"],
+                  "properties": {
+                    "tipo": { "type": "string", "enum": ["rostro", "placa"] },
+                    "bbox": {
+                      "type": "array",
+                      "minItems": 4,
+                      "maxItems": 4,
+                      "items": { "type": "number", "minimum": 0, "maximum": 1 }
+                    }
+                  }
+                }
               }
             ],
-            "description": "Cajas normalizadas 0..1 (x1, y1, x2, y2) difuminadas en una redactada; null en los demas tipos."
+            "description": "Regiones difuminadas en una redactada, en el formato canonico de regiones_redactadas.v1: objetos {tipo: rostro|placa, bbox normalizada 0..1 del formato NeuralMask [x,y,w,h]}; null en los demas tipos."
           }
         }
       }
