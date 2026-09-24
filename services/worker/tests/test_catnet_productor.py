@@ -15,6 +15,9 @@ from pathlib import Path
 
 import pytest
 
+from qtpillo_pixelguard.contratos import ESTADOS_SENAL, MOTIVOS_OMISION
+from qtpillo_pixelguard.score import calcular_evidencia
+
 from qtpillo_worker.adaptadores.inferencia.catnet import (
     CAMPOS_EXITO,
     CATNetError,
@@ -286,14 +289,18 @@ class TestProductor:
         productor = CATNetProductor(frontera=frontera, modelo_id=MODELO)
         salida = productor({EV1: _ctx(mime="image/png")})
         medicion = salida["mediciones_por_evidencia"][EV1][0]
-        assert medicion["estado"] == "no_evaluable"
+        assert medicion["estado"] == "omitida"
+        assert medicion["motivo_omision"] == "dato_ausente"
+        assert medicion["detalle"]["estado_detector"] == "no_evaluable"
         assert medicion["detalle"]["causa"] == "formato_no_soportado_catnet"
         assert llamado["n"] == 0
 
     def test_desactivado_nunca_fabrica_cero(self):
         salida = productor_catnet_desactivado({EV1: _ctx()})
         medicion = salida["mediciones_por_evidencia"][EV1][0]
-        assert medicion["estado"] == "desactivada"
+        assert medicion["estado"] == "omitida"
+        assert medicion["motivo_omision"] == "desactivada_por_configuracion"
+        assert medicion["detalle"]["estado_detector"] == "desactivada"
         assert medicion["valor"] is None
         assert medicion["detalle"]["causa"] == "desactivada_por_configuracion"
 
@@ -354,6 +361,100 @@ class TestProductor:
         assert salida["metricas"]["fallidas"] == 1
 
 
+class _PerfilContrato:
+    """Perfil mínimo (duck-typed) para la costura con `calcular_evidencia`."""
+
+    umbrales = {
+        "exif_consistente": {
+            "familia": "metadatos", "politica": "informativa",
+            "normalizacion": "escalon",
+            "params": {"p_verdadero": 100, "p_falso": 20, "p_nulo": 70},
+            "umbral": None, "veto": None,
+        },
+        "splicing_prob": {
+            "familia": "splicing", "politica": "degradante",
+            "normalizacion": "rampa",
+            "params": {"v_bueno": 0.0, "v_malo": 1.0},
+            "umbral": 0.5, "veto": None,
+        },
+    }
+    minimo_senales = 1
+    familias_obligatorias = ("metadatos",)
+    confianza_minima_veto = 0.80
+    umbral_bajo = 40.0
+    umbral_alto = 70.0
+
+    def peso_nominal(self, clave: str, familia: str) -> float:
+        return {"exif_consistente": 1.0, "splicing_prob": 0.5}[clave]
+
+
+def _medicion_control() -> dict:
+    """Señal evaluada que satisface el piso del perfil en la costura."""
+    return {
+        "clave": "exif_consistente", "familia": "metadatos",
+        "estado": "evaluada", "valor": None, "valor_bool": True,
+        "confianza": 0.9, "modelo_id": None, "explicacion": "exif",
+        "detalle": {},
+    }
+
+
+class TestCosturaContrato:
+    """Repro del fallo live: la medición fail-closed del productor cumple el
+    contrato que `calcular_evidencia` valida (estado ∈ ESTADOS_SENAL y motivo ∈
+    MOTIVOS_OMISION), sin `ResultadoInvalido`."""
+
+    def test_no_evaluable_cumple_contrato_de_score(self, tmp_path):
+        productor = CATNetProductor(
+            frontera=FronteraCATNet(
+                configuracion=_config(tmp_path), runner=lambda *_: _respuesta(),
+            ),
+            modelo_id=MODELO,
+        )
+        # Camino `no_evaluable` (mime no soportado) y stub desactivado.
+        no_evaluable = productor({EV1: _ctx(mime="image/png")})
+        no_evaluable = no_evaluable["mediciones_por_evidencia"][EV1][0]
+        desactivada = productor_catnet_desactivado({EV1: _ctx()})
+        desactivada = desactivada["mediciones_por_evidencia"][EV1][0]
+
+        for med in (no_evaluable, desactivada):
+            assert med["estado"] in ESTADOS_SENAL
+            assert med["motivo_omision"] in MOTIVOS_OMISION
+
+        resultado = calcular_evidencia(
+            EV1, [_medicion_control(), no_evaluable], _PerfilContrato(),
+        )
+        splicing = next(
+            s for s in resultado["senales"] if s["clave"] == "splicing_prob"
+        )
+        assert splicing["estado_evaluacion"] == "omitida"
+        assert splicing["motivo_omision"] == "dato_ausente"
+        assert splicing["contribucion"] == 0.0
+
+    def test_fallida_conserva_estado_y_motivo(self, tmp_path):
+        def runner(_pedido, _timeout):
+            raise CATNetError("timeout")
+
+        storage = _StorageFake()
+        productor = CATNetProductor(
+            frontera=FronteraCATNet(configuracion=_config(tmp_path), runner=runner),
+            modelo_id=MODELO,
+            escribir_derivada=storage.escribir, confirmar_registro=storage.confirmar,
+        )
+        medicion = productor({EV1: _ctx()})["mediciones_por_evidencia"][EV1][0]
+        assert medicion["estado"] == "fallida"
+        assert medicion["estado"] in ESTADOS_SENAL
+        assert medicion["motivo_omision"] in MOTIVOS_OMISION
+        assert medicion["detalle"]["estado_detector"] == "fallida"
+
+        resultado = calcular_evidencia(
+            EV1, [_medicion_control(), medicion], _PerfilContrato(),
+        )
+        splicing = next(
+            s for s in resultado["senales"] if s["clave"] == "splicing_prob"
+        )
+        assert splicing["estado_evaluacion"] == "fallida"
+
+
 class _PerfilFake:
     """Perfil mínimo con etapa splicing para la fábrica de productores."""
 
@@ -385,7 +486,8 @@ class TestWiring:
         salida = fabricados["splicing"][0].callable({EV1: _ctx()})
         medicion = salida["mediciones_por_evidencia"][EV1][0]
         assert medicion["clave"] == "splicing_prob"
-        assert medicion["estado"] == "desactivada"
+        assert medicion["estado"] == "omitida"
+        assert medicion["detalle"]["estado_detector"] == "desactivada"
         # TruFor se mantiene visible pero inactivo por licencia.
         trufor = fabricados["splicing"][1].callable({EV1: _ctx()})
         assert trufor["mediciones_por_evidencia"][EV1][0]["clave"] == "trufor_prob"

@@ -443,13 +443,27 @@ class FronteraCATNet:
         }
 
 
+# Estados crudos fail-closed del detector -> estado del contrato de señales.
+# El contrato solo admite ``ESTADOS_SENAL`` ("evaluada|shadow|omitida|fallida",
+# contratos.py:80) y ``score.calcular_evidencia`` lo valida antes de serializar.
+# Mismo criterio que el precedente ``ia_generada._medicion``
+# (ia_generada.py:302-309): ``no_evaluable``/``desactivada`` se publican como
+# ``omitida`` y ``fallida`` se conserva. El estado crudo queda en
+# ``detalle.estado_detector`` para no perder la causa.
+ESTADOS_DETECTOR_A_CONTRATO = {
+    "no_evaluable": "omitida",
+    "desactivada": "omitida",
+    "fallida": "fallida",
+}
+
+
 def _medicion_no_evaluable(
     clave: str, estado: str, causa: str, modelo_id: str, origen_dato: str,
 ) -> dict[str, Any]:
     return {
         "clave": clave,
         "familia": "splicing",
-        "estado": estado,
+        "estado": ESTADOS_DETECTOR_A_CONTRATO.get(estado, "fallida"),
         "motivo_omision": (
             "recurso_no_accesible" if causa in (
                 CODS["timeout"], CODS["contenedor_no_disponible"],
