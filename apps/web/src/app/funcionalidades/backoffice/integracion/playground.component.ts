@@ -258,9 +258,6 @@ const ESPERA_AUDITORIA_MS = 600;
           <qx-boton tipo="submit" testid="btn-invocar" [deshabilitado]="!puedeInvocar()" [ocupado]="ocupado()">
             {{ detalle().escribe ? 'Decidir (pide confirmación)' : 'Invocar' }}
           </qx-boton>
-          @if (detalle().escribe) {
-            <span class="nota">Esta herramienta escribe: confirma el resumen y la decisión viaja con el JWT de tu sesión.</span>
-          }
         </div>
       </form>
 

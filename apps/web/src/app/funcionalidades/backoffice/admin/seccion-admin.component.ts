@@ -61,10 +61,10 @@ import { EstadoVacioComponent } from '../../../compartido/ui/estado-vacio.compon
       border-radius: var(--qx-radius); background: var(--qx-bg-subtle);
     }
     .qx-seccion-admin .formulario h3 { margin: 0; }
-    .qx-seccion-admin .campo { display: grid; gap: var(--qx-space-1); }
+    .qx-seccion-admin .campo { display: grid; gap: var(--qx-space-1); align-content: start; }
     .qx-seccion-admin .campo > label, .qx-seccion-admin .campo > .etiqueta { font-size: var(--qx-size-sm); font-weight: var(--qx-weight-bold); color: var(--qx-text); }
     .qx-seccion-admin .campo .ayuda { margin: 0; font-size: var(--qx-size-xs); color: var(--qx-text-muted); }
-    .qx-seccion-admin .campos { display: grid; gap: var(--qx-space-3); grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); }
+    .qx-seccion-admin .campos { display: grid; gap: var(--qx-space-3); grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); align-items: start; }
     .qx-seccion-admin .formulario input:not([type='checkbox']), .qx-seccion-admin .formulario select, .qx-seccion-admin .formulario textarea {
       min-height: var(--qx-tap-min); padding: var(--qx-space-2); border: 1px solid var(--qx-border); border-radius: var(--qx-radius-sm);
       background: var(--qx-bg); color: var(--qx-text-body); font: inherit; width: 100%; box-sizing: border-box;
