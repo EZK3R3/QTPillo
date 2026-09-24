@@ -10,6 +10,7 @@
         "src/app/funcionalidades/captura/servicios/retencion-cola.ts",
         "src/app/funcionalidades/captura/servicios/almacen-cola.ts",
         "src/app/funcionalidades/captura/servicios/purga-arranque.service.ts",
+        "src/app/funcionalidades/captura/servicios/purga-diferida.ts",
         "src/app/funcionalidades/captura/cola-pendientes.component.ts"
       ]
     },

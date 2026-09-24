@@ -1,6 +1,8 @@
 import type { OutputUnit } from '@cfworker/json-schema';
 import decisionRegistradaInvalida from '@contratos/examples/decision_registrada.v1.invalido.json';
 import decisionRegistradaValida from '@contratos/examples/decision_registrada.v1.valido.json';
+import datasetLimitesInvalido from '@contratos/examples/dataset_limites.v1.invalido.json';
+import datasetLimitesValido from '@contratos/examples/dataset_limites.v1.valido.json';
 import corridaInvalida from '@contratos/examples/evaluacion_corrida.v1.invalido.json';
 import corridaValida from '@contratos/examples/evaluacion_corrida.v1.valido.json';
 import limitesIngestaInvalido from '@contratos/examples/limites_ingesta.v1.invalido.json';
@@ -34,10 +36,11 @@ import {
 } from './validador-esquema';
 
 describe('validarContraEsquema', () => {
-  it('conoce exactamente los 17 esquemas que la web valida en el navegador', () => {
+  it('conoce exactamente los 18 esquemas que la web valida en el navegador', () => {
     expect([...NOMBRES_ESQUEMA].sort()).toEqual(
       [
         'decision_integracion.v1',
+        'dataset_limites.v1',
         'decision_registrada.v1',
         'estadisticas_integracion.v1',
         'evaluacion_corrida.v1',
@@ -99,6 +102,7 @@ describe('validarContraEsquema', () => {
       ['metas_reto.v1', metasValidas.value],
       ['mapa_calor.v1', mapaCalorValido.value],
       ['limites_ingesta.v1', limitesIngestaValido.value],
+      ['dataset_limites.v1', datasetLimitesValido.value],
     ];
     for (const [nombre, valor] of casos) {
       expect(await validarContraEsquema(nombre, valor)).toEqual({ valido: true, errores: [] });
@@ -106,6 +110,10 @@ describe('validarContraEsquema', () => {
   });
 
   it('rechaza los ejemplos inválidos con la ruta JSON Pointer de cada error', async () => {
+    const dataset = await validarContraEsquema('dataset_limites.v1', datasetLimitesInvalido.value);
+    expect(dataset.valido).toBe(false);
+    expect(dataset.errores.map((e) => e.ruta).sort()).toEqual(['/limite_bytes', '/ruta_local']);
+
     const corrida = await validarContraEsquema('evaluacion_corrida.v1', corridaInvalida.value);
     expect(corrida.valido).toBe(false);
     const rutasCorrida = corrida.errores.map((e) => e.ruta);

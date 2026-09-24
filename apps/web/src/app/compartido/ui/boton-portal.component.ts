@@ -5,6 +5,13 @@ import { lucideHouse } from '@ng-icons/lucide';
 
 import { SUPERFICIE, URL_PORTAL } from '../superficie/superficie-activa';
 
+/** Destino en `todo` y `portal`: la portada, con el router. */
+export const RUTA_PORTAL_LOCAL = '/';
+/** `data-testid` por defecto (cabecera); el pie pasa `TESTID_PORTAL_PIE`. */
+export const TESTID_PORTAL = 'lnk-ir-portal';
+export const TESTID_PORTAL_PIE = 'pie-ir-portal';
+export const TEXTO_PORTAL = 'Ir al portal ciudadano';
+
 /**
  * «Ir al portal ciudadano» (DA-54): la vuelta desde la interfaz del backoffice. En la superficie `backoffice` abre
  * `PUBLIC_PORTAL_URL` (sin ella no hay enlace); en `todo` navega a `/` con el router (un clic con modificador abre la
@@ -22,7 +29,7 @@ import { SUPERFICIE, URL_PORTAL } from '../superficie/superficie-activa';
         @if (compacto()) {
           <ng-icon name="lucideHouse" size="20" strokeWidth="1.5" aria-hidden="true" />
         }
-        <span class="texto">Ir al portal ciudadano</span>
+        <span class="texto">{{ texto }}</span>
       </a>
     }
   `,
@@ -43,15 +50,16 @@ import { SUPERFICIE, URL_PORTAL } from '../superficie/superficie-activa';
 export class BotonPortalComponent {
   /** Variante de cabecera. */
   readonly compacto = input(false);
-  readonly testid = input('lnk-ir-portal');
+  readonly testid = input(TESTID_PORTAL);
 
   private readonly router = inject(Router);
   private readonly externo = inject(SUPERFICIE) === 'backoffice';
-  protected readonly url = this.externo ? inject(URL_PORTAL) : '/';
+  protected readonly url = this.externo ? inject(URL_PORTAL) : RUTA_PORTAL_LOCAL;
+  protected readonly texto = TEXTO_PORTAL;
 
   protected ir(e: MouseEvent): void {
     if (this.externo || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
-    void this.router.navigateByUrl('/');
+    void this.router.navigateByUrl(RUTA_PORTAL_LOCAL);
   }
 }

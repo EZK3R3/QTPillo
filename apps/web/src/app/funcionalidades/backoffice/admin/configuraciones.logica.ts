@@ -1,6 +1,6 @@
 import { validarContraEsquema, type ErrorEsquema, type NombreEsquema } from '../../../compartido/contratos/validador-esquema';
 
-/** Las nueve claves del dominio `configuraciones_clave_dominio`, en el orden de la pantalla. */
+/** Las diez claves del CHECK `configuraciones_clave_dominio`, en el orden de la pantalla. */
 export const CLAVES_CONFIGURACION = [
   'pipeline',
   'pesos_senales',
@@ -10,6 +10,7 @@ export const CLAVES_CONFIGURACION = [
   'limites_ingesta',
   'mapa_calor',
   'metas_reto',
+  'dataset_limites',
   'integracion_demo',
 ] as const;
 
@@ -24,6 +25,7 @@ export const ESQUEMA_POR_CLAVE: Readonly<Record<ClaveConfiguracion, NombreEsquem
   limites_ingesta: 'limites_ingesta.v1',
   mapa_calor: 'mapa_calor.v1',
   metas_reto: 'metas_reto.v1',
+  dataset_limites: 'dataset_limites.v1',
   integracion_demo: 'integracion_demo.v1',
 };
 
@@ -36,6 +38,7 @@ export const ETIQUETA_CLAVE: Readonly<Record<ClaveConfiguracion, string>> = {
   limites_ingesta: 'Límites de ingesta',
   mapa_calor: 'Mapa de calor (k mínimo)',
   metas_reto: 'Metas del reto',
+  dataset_limites: 'Límite por muestra del corpus',
   integracion_demo: 'Modo demo de la consola de integración',
 };
 

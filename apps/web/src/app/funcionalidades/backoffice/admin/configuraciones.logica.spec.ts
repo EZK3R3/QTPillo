@@ -2,6 +2,7 @@ import {
   CLAVES_CONFIGURACION,
   CLAVES_DEL_PERFIL,
   ESQUEMA_POR_CLAVE,
+  ETIQUETA_CLAVE,
   avisoPublicacion,
   diffJson,
   esClaveConfiguracion,
@@ -14,9 +15,14 @@ import {
 } from './configuraciones.logica';
 
 describe('claves y esquemas', () => {
-  it('cubre las nueve claves del dominio con un esquema cada una', () => {
-    expect(CLAVES_CONFIGURACION).toHaveLength(9);
-    expect(new Set(Object.values(ESQUEMA_POR_CLAVE)).size).toBe(9);
+  it('cubre las diez claves del CHECK configuraciones_clave_dominio con un esquema y una etiqueta cada una', () => {
+    // Copia del CHECK vigente (lote 87): una clave nueva en la base exige su esquema y su etiqueta aquí.
+    const dominio = ['umbrales_score', 'pesos_senales', 'umbrales_senales', 'limites_captura', 'pipeline', 'limites_ingesta', 'mapa_calor', 'metas_reto', 'dataset_limites', 'integracion_demo'];
+    expect([...CLAVES_CONFIGURACION].sort()).toEqual([...dominio].sort());
+    expect(new Set(Object.values(ESQUEMA_POR_CLAVE)).size).toBe(dominio.length);
+    for (const clave of CLAVES_CONFIGURACION) expect(ETIQUETA_CLAVE[clave], clave).toBeTruthy();
+    expect(ESQUEMA_POR_CLAVE.dataset_limites).toBe('dataset_limites.v1');
+    expect(esClaveConfiguracion('dataset_limites')).toBe(true);
     expect(esClaveConfiguracion('metas_reto')).toBe(true);
     expect(esClaveConfiguracion('otra')).toBe(false);
     expect(esClaveConfiguracion(null)).toBe(false);
@@ -26,6 +32,7 @@ describe('claves y esquemas', () => {
     for (const clave of CLAVES_DEL_PERFIL) expect(avisoPublicacion(clave)).toMatch(/perfil de ejecución/);
     expect(avisoPublicacion('mapa_calor')).toMatch(/al instante/);
     expect(avisoPublicacion('metas_reto')).toMatch(/al instante/);
+    expect(avisoPublicacion('dataset_limites')).toMatch(/al instante/);
   });
 });
 
@@ -99,5 +106,10 @@ describe('validarConfiguracion', () => {
     expect(await validarConfiguracion('metas_reto', { version: 1, metas: [meta] })).toEqual([]);
     const repetidas = await validarConfiguracion('metas_reto', { version: 1, metas: [meta, meta] });
     expect(repetidas).toEqual([{ ruta: '/metas', mensaje: 'Meta repetida: integridad / tasa_integridad / total / total' }]);
+
+    // dataset_limites: de 1 MiB al techo físico del bucket (64 MiB).
+    expect(await validarConfiguracion('dataset_limites', { version: 1, limite_bytes: 16_777_216 })).toEqual([]);
+    const fueraDeRango = await validarConfiguracion('dataset_limites', { version: 1, limite_bytes: 67_108_865 });
+    expect(fueraDeRango.map((e) => e.ruta)).toEqual(['/limite_bytes']);
   });
 });

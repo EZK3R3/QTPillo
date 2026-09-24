@@ -662,7 +662,7 @@ export const VISTAS_EN_VIVO: readonly DefinicionVista[] = [
       { clave: 'corridas_simuladas', etiqueta: 'Simuladas', formato: 'entero' },
       { clave: 'corridas_totales', etiqueta: 'Totales', formato: 'entero' },
       { clave: 'contextos_simulados', etiqueta: 'Contextos simulados', formato: 'entero' },
-      { clave: 'pct_real', etiqueta: 'Reales', formato: 'porcentaje' },
+      { clave: 'pct_real', etiqueta: '% reales', formato: 'porcentaje' },
     ],
   },
 ];

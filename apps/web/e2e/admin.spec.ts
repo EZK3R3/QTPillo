@@ -286,7 +286,7 @@ test.describe('administración ampliada (E4, E5, E6)', () => {
     await campo.fill(`${original} e2e`);
     expect(registro.rpc).toEqual([]);
 
-    await page.getByTestId('btn-publicar-corpus').click();
+    await expect(page.getByTestId('btn-publicar-corpus')).toBeDisabled();
     expect(registro.rpc).toEqual([]);
 
     await page.getByTestId('btn-revisar-corpus').click();

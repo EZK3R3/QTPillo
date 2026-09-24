@@ -1,10 +1,21 @@
+import { PlatformLocation } from '@angular/common';
+import { MOCK_PLATFORM_LOCATION_CONFIG, MockPlatformLocation } from '@angular/common/testing';
 import { Component } from '@angular/core';
 import { DeferBlockState, TestBed, type ComponentFixture } from '@angular/core/testing';
-import { Router, provideRouter } from '@angular/router';
+import {
+  NavigationCancel,
+  NavigationCancellationCode,
+  NavigationEnd,
+  NavigationError,
+  NavigationStart,
+  Router,
+  provideRouter,
+  type UrlTree,
+} from '@angular/router';
 import { SwUpdate, type VersionEvent } from '@angular/service-worker';
 import { Subject } from 'rxjs';
 
-import { AppComponent, esRutaBackoffice, layoutDeHoja, rutaVerificacion } from './app.component';
+import { AppComponent, esRutaBackoffice, layoutDeHoja, rutaVerificacion, urlDeArranque, urlDeEvento } from './app.component';
 import { SesionService } from './compartido/clientes/sesion.service';
 import { SupabaseService } from './compartido/clientes/supabase.service';
 import { ActualizacionPwaService, MODO_DESARROLLO_PWA } from './compartido/pwa/actualizacion-pwa.service';
@@ -443,5 +454,119 @@ describe('AppComponent (superficie todo: la maquetación la decide la ruta, DA-5
     await TestBed.inject(Router).navigateByUrl('/');
     await pintar(fixture);
     expect(el.querySelector('[data-testid="avisos-pwa"] [data-testid="aviso-instalacion"]')).not.toBeNull();
+  });
+});
+
+describe('urlDeArranque', () => {
+  it('antes de la navegación inicial usa la ruta del navegador; después, la del router', () => {
+    expect(urlDeArranque(false, '/', '/backoffice/abc?x=1')).toBe('/backoffice/abc?x=1');
+    expect(urlDeArranque(false, '/', '')).toBe('/');
+    expect(urlDeArranque(false, '/', 'entrar')).toBe('/entrar');
+    expect(urlDeArranque(true, '/reportar', '/backoffice')).toBe('/reportar');
+  });
+});
+
+describe('urlDeEvento', () => {
+  it('toma la pedida al empezar, la definitiva al terminar y la vigente al cancelar o fallar', () => {
+    expect(urlDeEvento(new NavigationStart(1, '/backoffice/x'), '/')).toBe('/backoffice/x');
+    expect(urlDeEvento(new NavigationEnd(1, '/backoffice', '/entrar'), '/')).toBe('/entrar');
+    expect(urlDeEvento(new NavigationCancel(1, '/backoffice', 'guard', NavigationCancellationCode.GuardRejected), '/')).toBe('/');
+    expect(urlDeEvento(new NavigationError(1, '/backoffice', new Error('x')), '/reportar')).toBe('/reportar');
+  });
+
+  it('una cancelación por redirección o por otra navegación no cambia la URL (sin pasar por / entre dos rutas del backoffice)', () => {
+    expect(urlDeEvento(new NavigationCancel(1, '/backoffice', 'redirige', NavigationCancellationCode.Redirect), '/')).toBeNull();
+    expect(urlDeEvento(new NavigationCancel(1, '/backoffice', 'otra', NavigationCancellationCode.SupersededByNewNavigation), '/')).toBeNull();
+  });
+});
+
+/**
+ * Recarga de `/backoffice/**` en la superficie `todo`: `rolGuard` espera la sesión y el rol antes de activar la ruta.
+ * La cabecera del personal debe pintarse desde el primer render, sin pasar por la ciudadana.
+ */
+describe('AppComponent (recarga en /backoffice con la guarda pendiente, superficie todo)', () => {
+  let liberar: (resultado: boolean | UrlTree) => void = () => undefined;
+  let avisarGuarda: () => void = () => undefined;
+  /** Resuelve cuando el router ya evalúa la guarda (y `liberar` apunta a su promesa). */
+  let guardaEvaluando = Promise.resolve();
+  const guardaPendiente = () => {
+    avisarGuarda();
+    return new Promise<boolean | UrlTree>((resolver) => {
+      liberar = resolver;
+    });
+  };
+
+  beforeEach(() => {
+    guardaEvaluando = new Promise<void>((resolver) => {
+      avisarGuarda = resolver;
+    });
+  });
+
+  async function configurar(urlNavegador: string) {
+    await TestBed.configureTestingModule({
+      imports: [AppComponent],
+      providers: [
+        provideRouter([
+          { path: '', pathMatch: 'full', component: PantallaPruebaComponent },
+          { path: 'entrar', component: PantallaPruebaComponent },
+          { path: 'backoffice', canActivate: [guardaPendiente], children: [{ path: '**', component: PantallaPruebaComponent }] },
+        ]),
+        { provide: MOCK_PLATFORM_LOCATION_CONFIG, useValue: { startUrl: `https://qtpillo.test${urlNavegador}` } },
+        { provide: PlatformLocation, useClass: MockPlatformLocation },
+        { provide: SupabaseService, useValue: { configurado: false, cliente: {} } },
+        { provide: SwUpdate, useValue: SW_DOBLE },
+        { provide: MODO_DESARROLLO_PWA, useValue: false },
+        { provide: SUPERFICIE, useValue: 'todo' },
+        { provide: URL_PORTAL, useValue: '' },
+      ],
+    }).compileComponents();
+  }
+
+  const etiquetaEntorno = (el: HTMLElement) => el.querySelector('[data-testid="etiqueta-entorno"]');
+
+  it('pinta la cabecera del personal antes de navegar y mientras la guarda espera', async () => {
+    await configurar('/backoffice/integracion');
+    const fixture = TestBed.createComponent(AppComponent);
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(TestBed.inject(Router).url).toBe('/');
+    expect(etiquetaEntorno(el)?.textContent).toBe('Backoffice · validación');
+    expect(el.querySelector('[data-testid="nav-reportar"]')).toBeNull();
+
+    const navegacion = TestBed.inject(Router).navigateByUrl('/backoffice/integracion');
+    await guardaEvaluando;
+    fixture.detectChanges();
+    expect(etiquetaEntorno(el)).not.toBeNull();
+
+    // La guarda redirige a /entrar (sin sesión): la interfaz sigue siendo la del personal.
+    liberar(TestBed.inject(Router).parseUrl('/entrar'));
+    await navegacion;
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(TestBed.inject(Router).url).toBe('/entrar');
+    expect(etiquetaEntorno(el)).not.toBeNull();
+  });
+
+  it('desde la portada cambia a la del personal al empezar la navegación y vuelve a la ciudadana si la guarda la rechaza', async () => {
+    await configurar('/');
+    const fixture = TestBed.createComponent(AppComponent);
+    const router = TestBed.inject(Router);
+    await router.navigateByUrl('/');
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(etiquetaEntorno(el)).toBeNull();
+
+    const navegacion = router.navigateByUrl('/backoffice');
+    await guardaEvaluando;
+    fixture.detectChanges();
+    expect(etiquetaEntorno(el)).not.toBeNull();
+
+    liberar(false);
+    expect(await navegacion).toBe(false);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(router.url).toBe('/');
+    expect(etiquetaEntorno(el)).toBeNull();
+    expect(el.querySelector('[data-testid="nav-reportar"]')).not.toBeNull();
   });
 });

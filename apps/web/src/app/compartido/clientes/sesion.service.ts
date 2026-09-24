@@ -2,7 +2,6 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import type { AuthChangeEvent, Session, User } from '@supabase/supabase-js';
 import type { Database } from '@contratos/generated/database.types';
 
-import { opcionesCaptcha } from '../captcha/captcha.logica';
 import { SupabaseService } from './supabase.service';
 import { TraspasoSesionService } from './traspaso-sesion.service';
 
@@ -16,6 +15,16 @@ export type EstadoTraspaso = 'ninguno' | 'aplicando' | 'ok' | 'rechazado';
 
 /** Tipos de código de un solo uso que verifica la web (DA-18): entrar con correo o confirmar un correo vinculado. */
 export type TipoCodigoCorreo = 'email' | 'email_change';
+
+/**
+ * Opciones de Auth con el token del CAPTCHA: `{ captchaToken }` con token, `{}` sin él. `captcha.logica` se carga con
+ * `import()` solo cuando hay token, así no viaja en el bundle inicial.
+ */
+async function opcionesAuth(captchaToken: string | null | undefined): Promise<{ captchaToken: string } | Record<never, never>> {
+  if (!captchaToken) return {};
+  const { opcionesCaptcha } = await import('../captcha/captcha.logica');
+  return opcionesCaptcha(captchaToken);
+}
 
 /**
  * Sesión del usuario en el navegador.
@@ -67,7 +76,7 @@ export class SesionService {
     await this.inicial;
     const actual = this.usuario();
     if (actual) return actual.id;
-    const { data, error } = await this.supabase.cliente.auth.signInAnonymously({ options: opcionesCaptcha(captchaToken) });
+    const { data, error } = await this.supabase.cliente.auth.signInAnonymously({ options: await opcionesAuth(captchaToken) });
     if (error || !data.user) throw error ?? new Error('No se pudo iniciar la sesión anónima');
     await this.aplicarUsuario(data.user);
     return data.user.id;
@@ -98,7 +107,7 @@ export class SesionService {
     const { data, error } = await this.supabase.cliente.auth.signInWithPassword({
       email,
       password,
-      options: opcionesCaptcha(captchaToken),
+      options: await opcionesAuth(captchaToken),
     });
     if (error || !data.user) throw error ?? new Error('No se pudo iniciar la sesión');
     this.usuario.set(data.user);
@@ -120,7 +129,7 @@ export class SesionService {
     await this.inicial;
     const { error } = await this.supabase.cliente.auth.signInWithOtp({
       email,
-      options: { shouldCreateUser: false, emailRedirectTo: redirigirA, ...opcionesCaptcha(captchaToken) },
+      options: { shouldCreateUser: false, emailRedirectTo: redirigirA, ...(await opcionesAuth(captchaToken)) },
     });
     if (error) throw error;
   }
@@ -137,7 +146,7 @@ export class SesionService {
     if (this.usuario()?.is_anonymous) throw new Error('sesion_anonima_activa');
     const { error } = await this.supabase.cliente.auth.signInWithOtp({
       email,
-      options: { shouldCreateUser: true, emailRedirectTo: redirigirA, ...opcionesCaptcha(captchaToken) },
+      options: { shouldCreateUser: true, emailRedirectTo: redirigirA, ...(await opcionesAuth(captchaToken)) },
     });
     if (error) throw error;
   }
@@ -153,7 +162,7 @@ export class SesionService {
       email,
       token: codigo,
       type: tipo,
-      options: opcionesCaptcha(captchaToken),
+      options: await opcionesAuth(captchaToken),
     });
     if (error || !data.user) throw error ?? new Error('No se pudo verificar el código');
     await this.aplicarUsuario(data.user);

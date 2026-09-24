@@ -122,7 +122,9 @@ export const COMPARTIDOS = {
   backoffice: [
     // «Cerrar sesión» del personal pregunta por las capturas sin enviar de su uid (web.md §6).
     'src/app/funcionalidades/captura/servicios/salida-sesion.service.ts',
-    // La purga de la cola al arrancar (N-05, DA-32) corre en las tres superficies y arrastra su cadena de servicios.
+    // La purga de la cola al arrancar (N-05, DA-32) corre en las tres superficies y arrastra su cadena de servicios;
+    // `purga-diferida.ts` la carga con import() desde el inicializador, así la cadena queda fuera del bundle inicial.
+    'src/app/funcionalidades/captura/servicios/purga-diferida.ts',
     'src/app/funcionalidades/captura/servicios/purga-arranque.service.ts',
     'src/app/funcionalidades/captura/servicios/cola-offline.service.ts',
     'src/app/funcionalidades/captura/servicios/almacen-cola.ts',
