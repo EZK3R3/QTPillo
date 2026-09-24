@@ -297,12 +297,16 @@ class PostgresWorker:
     def buscar_near_duplicates_ca5(self, evidencia_id: str, modelo_id: str,
                                    perfil_id: str, revision: str, limite: int,
                                    timeout_ms: int = 1000) -> list[dict[str, Any]]:
+        # SET es una sentencia utilitaria: PostgreSQL rechaza parámetros por
+        # protocolo extendido (`syntax error at or near "$1"`). El timeout se
+        # interpola como literal ya validado por `int()` (nunca llega texto).
+        sql_rpc = "select * from antifraude.buscar_near_duplicates_ca5(%s,%s,%s,%s,%s)"
         try:
             with self._factory()(self.database_url) as connection:
                 with connection.cursor() as cursor:
-                    cursor.execute("set local statement_timeout = %s", (int(timeout_ms),))
+                    cursor.execute(f"set local statement_timeout = {int(timeout_ms)}")
                     cursor.execute(
-                        "select * from antifraude.buscar_near_duplicates_ca5(%s,%s,%s,%s,%s)",
+                        sql_rpc,
                         (evidencia_id, modelo_id, perfil_id, revision, limite),
                     )
                     rows = cursor.fetchall()
@@ -316,6 +320,13 @@ class PostgresWorker:
                 connection.commit()
             return result
         except Exception as exc:  # noqa: BLE001
+            # Misma advertencia que `_call`: operación, clase, sqlstate y
+            # mensaje saneado; nunca params ni valores.
+            log.warning(
+                "postgres_rpc_fallida operacion=%s clase=%s sqlstate=%s mensaje=%s",
+                _operacion(sql_rpc), type(exc).__name__, _sqlstate(exc) or "-",
+                _mensaje_diag(exc),
+            )
             raise traducir_error_sql(exc, fase="busqueda",
                                      codigo_por_defecto="embedding_busqueda_fallida") from exc
 
