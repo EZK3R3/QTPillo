@@ -9,6 +9,7 @@ on:
       - "packages/contracts/**"
       - "package.json"
       - "pnpm-lock.yaml"
+      - "scripts/supabase_ci.sh"
       - ".github/workflows/pixelguard-supabase.yml"
   push:
     paths:
@@ -18,6 +19,7 @@ on:
       - "packages/contracts/**"
       - "package.json"
       - "pnpm-lock.yaml"
+      - "scripts/supabase_ci.sh"
       - ".github/workflows/pixelguard-supabase.yml"
   workflow_dispatch:
 
