@@ -295,6 +295,18 @@ def _url_https_aprobada(valor: str, nombre: str) -> str:
     return url
 
 
+#: Hosts a los que puede viajar `INNTI_DEV_API_KEY`, en cualquier entorno.
+HOSTS_APROBADOS_INNTI_DEV = frozenset({"api.innti.dev"})
+
+
+def _url_innti_aprobada(valor: str, nombre: str) -> str:
+    """Destino HTTPS de `innti-dev`: forma segura y host en la allowlist."""
+    url = _url_https_aprobada(valor, nombre)
+    if (urlsplit(url).hostname or "").lower() not in HOSTS_APROBADOS_INNTI_DEV:
+        raise ConfiguracionInvalida(f"{nombre} fuera de allowlist")
+    return url
+
+
 def cargar_configuracion_neurocnt_vlm(
     env: Mapping[str, str] | None = None,
 ) -> ConfiguracionNeuroCNTVLM:
@@ -330,7 +342,7 @@ def cargar_configuracion_neurocnt_vlm(
         raise ConfiguracionInvalida("NEUROCNT_VLM_MODELO_ID inválido") from exc
     return ConfiguracionNeuroCNTVLM(
         habilitado=True,
-        base_url=_url_https_aprobada(base_url, "NEUROCNT_VLM_BASE_URL"),
+        base_url=_url_innti_aprobada(base_url, "NEUROCNT_VLM_BASE_URL"),
         modelo_id=modelo_id,
         api_key=api_key,
         timeout_s=timeout_s,
@@ -452,7 +464,7 @@ def cargar_configuracion_neurocnt_evaluador(
         UUID(modelo_id)
     except (ValueError, AttributeError, TypeError) as exc:
         raise ConfiguracionInvalida("NEUROCNT_EVALUADOR_MODELO_ID inválido") from exc
-    url = _url_https_aprobada(base_url, "NEUROCNT_EVALUADOR_BASE_URL")
+    url = _url_innti_aprobada(base_url, "NEUROCNT_EVALUADOR_BASE_URL")
     entorno = env.get("QTPILLO_ENTORNO", "produccion").strip().lower()
     if entorno not in {"desarrollo", "produccion"}:
         raise ConfiguracionInvalida("QTPILLO_ENTORNO debe ser desarrollo|produccion")

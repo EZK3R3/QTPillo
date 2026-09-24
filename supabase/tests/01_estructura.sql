@@ -228,8 +228,8 @@ select has_function('antifraude', f, 'funcion antifraude.' || f || ' existe')
 select hasnt_function('public', 'encolar_reporte', 'no queda ninguna funcion de encolado externo');
 select is(
   (select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname in ('public','antifraude')), 181,
-  'hay exactamente 181 funciones entre public y antifraude: el lote 82 sumo publicar_fuente_normativa, el 83 fuentes_normativas_habilitadas, el 86 registrar_decision_canal y registrar_decision_mcp y el 88 preparar_benchmark_splicing');
+    where n.nspname in ('public','antifraude')), 182,
+  'hay exactamente 182 funciones entre public y antifraude: el lote 82 sumo publicar_fuente_normativa, el 83 fuentes_normativas_habilitadas, el 86 registrar_decision_canal y registrar_decision_mcp, el 88 preparar_benchmark_splicing y el 92 tomar_neurocnt_de');
 
 -- E14 · lote 45: decisiones append-only con la unica excepcion de la retencion del motivo.
 select has_function('public', f, 'funcion public.' || f || ' existe')

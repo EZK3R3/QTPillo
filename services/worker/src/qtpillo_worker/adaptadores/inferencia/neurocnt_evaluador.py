@@ -18,6 +18,7 @@ from uuid import uuid4
 
 from qtpillo_clasificador.contratos import ContratoInvalido, cargar_esquema, validar_contrato
 
+from .innti_http import destino_innti_aprobado, post_json_acotado
 from ...config import ConfiguracionNeuroCNTEvaluador
 
 CLAVE_MODELO_NEUROCNT_EVALUADOR = "neurocnt-evaluador-innti-dev"
@@ -302,11 +303,17 @@ class NeuroCNTEvaluadorInntiDev:
         return httpx.Client(transport=self._transporte, follow_redirects=False, timeout=self.configuracion.timeout_s)
 
     def _request(self, body: Mapping[str, Any], trace_id: str) -> Any:
+        # La API key solo viaja a un host aprobado, aunque la configuración se
+        # haya construido sin pasar por el cargador.
+        if not destino_innti_aprobado(self.configuracion.base_url):
+            raise _error("neurocnt_evaluador_destino_no_aprobado", "transporte")
         with self._cliente(trace_id) as cliente:
-            return cliente.post(
+            return post_json_acotado(
+                cliente,
                 self.configuracion.base_url.rstrip("/") + "/chat/completions",
-                json=body,
-                headers={"Authorization": f"Bearer {self.configuracion.api_key}", "X-Request-ID": trace_id},
+                cuerpo=body,
+                cabeceras={"Authorization": f"Bearer {self.configuracion.api_key}", "X-Request-ID": trace_id},
+                limite_bytes=LIMITE_RESPUESTA_BYTES,
             )
 
     def _clasificar_http(self, respuesta: Any) -> ErrorNeuroCNTEvaluador | None:
@@ -340,7 +347,7 @@ class NeuroCNTEvaluadorInntiDev:
     def _parsear(self, respuesta: Any) -> tuple[dict[str, Any], str | None, dict[str, int | float]]:
         try:
             contenido = respuesta.content
-            if len(contenido) > LIMITE_RESPUESTA_BYTES:
+            if getattr(respuesta, "excedida", False) or len(contenido) > LIMITE_RESPUESTA_BYTES:
                 raise ValueError
             envelope = json.loads(contenido.decode("utf-8"), parse_constant=lambda _x: (_ for _ in ()).throw(ValueError()))
             if not isinstance(envelope, dict) or not isinstance(envelope.get("choices"), list) or not envelope["choices"]:

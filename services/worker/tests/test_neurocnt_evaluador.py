@@ -86,14 +86,74 @@ def test_loader_habilitado_rechaza_destinos_no_aprobados(base_url: str) -> None:
         cargar_configuracion_neurocnt_evaluador(_env(NEUROCNT_EVALUADOR_BASE_URL=base_url))
 
 
-def test_loader_produccion_exige_allowlist_y_desarrollo_admite_forma_https() -> None:
-    env = _env(NEUROCNT_EVALUADOR_BASE_URL="https://otro.example.com")
-    del env["QTPILLO_ENTORNO"]
-    with pytest.raises(ConfiguracionInvalida):
-        cargar_configuracion_neurocnt_evaluador(env)
-    config = cargar_configuracion_neurocnt_evaluador(_env(NEUROCNT_EVALUADOR_BASE_URL="https://otro.example.com"))
+@pytest.mark.parametrize("entorno", ["produccion", "desarrollo"])
+def test_loader_exige_host_aprobado_en_todo_entorno(entorno: str) -> None:
+    """La API key solo viaja a un host aprobado, también en desarrollo."""
+    for destino in ("https://otro.example.com", "https://api.innti.dev.evil.test",
+                    "https://evil.test/api.innti.dev"):
+        with pytest.raises(ConfiguracionInvalida):
+            cargar_configuracion_neurocnt_evaluador(
+                _env(NEUROCNT_EVALUADOR_BASE_URL=destino, QTPILLO_ENTORNO=entorno))
+    config = cargar_configuracion_neurocnt_evaluador(_env(QTPILLO_ENTORNO=entorno))
     assert config.habilitado is True
-    assert config.base_url == "https://otro.example.com"
+    assert config.base_url == "https://api.innti.dev"
+
+
+def test_loader_desarrollo_admite_ruta_en_el_host_aprobado() -> None:
+    config = cargar_configuracion_neurocnt_evaluador(
+        _env(NEUROCNT_EVALUADOR_BASE_URL="https://api.innti.dev/v1"))
+    assert config.base_url == "https://api.innti.dev/v1"
+
+
+def test_destino_no_aprobado_no_envia_la_clave() -> None:
+    """Una configuración construida a mano con otro host falla antes de la red."""
+    enviados: list[httpx.Request] = []
+    adaptador = NeuroCNTEvaluadorInntiDev(
+        configuracion=_config(base_url="https://otro.example.com"),
+        transporte=httpx.MockTransport(lambda request: enviados.append(request) or httpx.Response(200)),
+    )
+    with pytest.raises(ErrorNeuroCNTEvaluador) as exc:
+        adaptador._request({"model": "x"}, "traza")
+    assert exc.value.codigo == "neurocnt_evaluador_destino_no_aprobado"
+    assert enviados == []
+
+
+def test_respuesta_se_lee_con_tope_en_streaming() -> None:
+    """Un cuerpo mayor que el límite no se carga entero y es salida inválida."""
+    from qtpillo_worker.adaptadores.inferencia.neurocnt_evaluador import LIMITE_RESPUESTA_BYTES
+
+    leidos = {"bytes": 0}
+
+    class _Flujo(httpx.SyncByteStream):
+        def __iter__(self):
+            for _ in range(64):
+                leidos["bytes"] += 65536
+                yield b"x" * 65536
+
+    adaptador = NeuroCNTEvaluadorInntiDev(
+        configuracion=_config(),
+        transporte=httpx.MockTransport(lambda _request: httpx.Response(200, stream=_Flujo())),
+    )
+    respuesta = adaptador._request({"model": "x"}, "traza")
+    assert respuesta.excedida is True
+    assert respuesta.content == b""
+    assert leidos["bytes"] <= LIMITE_RESPUESTA_BYTES + 65536
+    with pytest.raises(ErrorNeuroCNTEvaluador) as exc:
+        adaptador._parsear(respuesta)
+    assert exc.value.codigo == "neurocnt_evaluador_salida_invalida"
+
+
+def test_content_length_mayor_que_el_tope_no_se_lee() -> None:
+    from qtpillo_worker.adaptadores.inferencia.neurocnt_evaluador import LIMITE_RESPUESTA_BYTES
+
+    adaptador = NeuroCNTEvaluadorInntiDev(
+        configuracion=_config(),
+        transporte=httpx.MockTransport(lambda _request: httpx.Response(
+            200, headers={"content-length": str(LIMITE_RESPUESTA_BYTES + 1)},
+            content=b"x" * (LIMITE_RESPUESTA_BYTES + 1))),
+    )
+    respuesta = adaptador._request({"model": "x"}, "traza")
+    assert respuesta.excedida is True
 
 
 def test_loader_entorno_invalido_rechaza() -> None:

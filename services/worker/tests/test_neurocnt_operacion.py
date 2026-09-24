@@ -32,6 +32,7 @@ from qtpillo_worker.orquestacion.neurocnt import (
     MENSAJES_OPERACION,
     ResultadoOperacion,
     construir_dependencias_neurocnt,
+    ejecutar_subtrabajo_neurocnt,
     procesar_ejecucion_neurocnt,
 )
 
@@ -275,26 +276,53 @@ def test_cerrar_evaluacion_persiste_candidatas_y_devuelve_ids() -> None:
 
 def test_vehiculo_objetivo_no_proyecta_placa() -> None:
     repo, _ = _repo(filas=[{
-        "id": str(uuid4()), "tipo": "motocicleta", "placa": "ABC123",
-        "placa_confianza": Decimal("0.9000"),
+        "id": str(uuid4()), "tipo": "moto", "placa_confianza": Decimal("0.9000"),
+        "digito_restriccion": 1,
     }])
     vehiculo = repo.vehiculo_objetivo(REPORTE)
     assert vehiculo == {
-        "vehiculo_id": vehiculo["vehiculo_id"], "tipo": "motocicleta",
-        "placa_confianza": 0.9, "digito_restriccion": 3,
+        "vehiculo_id": vehiculo["vehiculo_id"], "tipo": "moto",
+        "placa_confianza": 0.9, "digito_restriccion": 1,
     }
     assert "placa" not in vehiculo
-    assert "ABC123" not in repr(vehiculo)
+
+
+def test_vehiculo_objetivo_calcula_el_digito_en_sql_segun_la_regla() -> None:
+    """La placa no se proyecta: el dígito sale de la base con la posición de la regla."""
+    repo, conexiones = _repo(filas=[{
+        "id": str(uuid4()), "tipo": "carro", "placa_confianza": None,
+        "digito_restriccion": 3,
+    }])
+    repo.vehiculo_objetivo(REPORTE)
+    sql, params = conexiones[0].cursor_falso.sentencias[0]
+    proyeccion = sql.split("from public.vehiculos_reporte")[0]
+    assert "digito_restriccion" in proyeccion
+    assert "v.placa," not in proyeccion and "placa as" not in proyeccion
+    assert "reglas_pico_placa" in sql and "posicion_digito" in sql
+    assert "'primero'" in sql and "'ultimo'" in sql
+    assert params == (REPORTE,)
 
 
 def test_vehiculo_sin_placa_no_tiene_digito() -> None:
     repo, _ = _repo(filas=[{
-        "id": str(uuid4()), "tipo": "automovil", "placa": None, "placa_confianza": None,
+        "id": str(uuid4()), "tipo": "carro", "placa_confianza": None,
+        "digito_restriccion": None,
     }])
     vehiculo = repo.vehiculo_objetivo(REPORTE)
     assert vehiculo is not None
     assert vehiculo["digito_restriccion"] is None
     assert vehiculo["placa_confianza"] is None
+
+
+def test_tomar_de_usa_la_rpc_por_ejecucion() -> None:
+    ejecucion = str(uuid4())
+    repo, conexiones = _repo(filas=[{"id": ejecucion, "analisis_id": ANALISIS}])
+    fila = repo.tomar_de("worker-a", ejecucion)
+    assert fila == {"id": ejecucion, "analisis_id": ANALISIS}
+    sql, params = conexiones[0].cursor_falso.sentencias[0]
+    assert "public.tomar_neurocnt_de(" in sql
+    assert "tomar_neurocnt(" not in sql
+    assert params == ("worker-a", ejecucion)
 
 
 def test_hechos_de_ejecucion_proyecta_seis_campos() -> None:
@@ -342,9 +370,48 @@ def test_memoria_registro_idempotente_y_conflicto() -> None:
     primero = repo.registrar(analisis_id=ANALISIS, reporte_id=REPORTE, idempotency_key=clave)
     segundo = repo.registrar(analisis_id=ANALISIS, reporte_id=REPORTE, idempotency_key=clave)
     assert primero == segundo
+    # max_intentos es presupuesto, no identidad: se conserva el del primer registro.
+    tercero = repo.registrar(
+        analisis_id=ANALISIS, reporte_id=REPORTE, idempotency_key=clave, max_intentos=5)
+    assert tercero == primero
+    assert repo.ejecuciones[primero]["max_intentos"] == 3
     capturado = _capturar(ErrorClasificado, lambda: repo.registrar(
-        analisis_id=ANALISIS, reporte_id=REPORTE, idempotency_key=clave, max_intentos=2))
+        analisis_id=ANALISIS, reporte_id=str(uuid4()), idempotency_key=clave))
     assert capturado.codigo == "neurocnt_idempotencia_conflicto"
+
+
+def test_memoria_tomar_de_solo_entrega_la_pedida() -> None:
+    ahora = {"valor": datetime.now(timezone.utc)}
+    repo = _repo_memoria(lease_s=600, ahora=lambda: ahora["valor"])
+    otra = repo.registrar(analisis_id=str(uuid4()), reporte_id=str(uuid4()),
+                          idempotency_key="otra")
+    ahora["valor"] = ahora["valor"] + timedelta(seconds=1)
+    propia = repo.registrar(analisis_id=ANALISIS, reporte_id=REPORTE, idempotency_key="propia")
+    trabajo = repo.tomar_de("worker-a", propia)
+    assert trabajo is not None and trabajo["id"] == propia and trabajo["intento"] == 1
+    assert repo.ejecuciones[otra]["estado"] == "pendiente"
+    # Tomada con lease vivo: otro worker no la recibe.
+    assert repo.tomar_de("worker-b", propia) is None
+    assert repo.tomar_de("worker-b", str(uuid4())) is None
+    # Lease vencido: se recupera con token nuevo e intento + 1.
+    ahora["valor"] = ahora["valor"] + timedelta(minutes=20)
+    recuperada = repo.tomar_de("worker-b", propia)
+    assert recuperada is not None and recuperada["intento"] == 2
+    assert recuperada["token"] != trabajo["token"]
+    capturado = _capturar(ErrorClasificado, lambda: repo.tomar_de("", propia))
+    assert capturado.codigo == "neurocnt_worker_invalido"
+
+
+def test_memoria_tomar_de_agotado_cierra_definitivo() -> None:
+    ahora = {"valor": datetime.now(timezone.utc)}
+    repo = _repo_memoria(lease_s=600, ahora=lambda: ahora["valor"])
+    ejecucion = repo.registrar(analisis_id=ANALISIS, reporte_id=REPORTE,
+                               idempotency_key="k", max_intentos=1)
+    assert repo.tomar_de("worker-a", ejecucion) is not None
+    ahora["valor"] = ahora["valor"] + timedelta(minutes=20)
+    assert repo.tomar_de("worker-b", ejecucion) is None
+    assert repo.ejecucion(ejecucion)["estado"] == "fallida_definitiva"
+    assert repo.ejecucion(ejecucion)["error_codigo"] == "intentos_agotados"
 
 
 def test_memoria_lease_vencido_recupera_y_cierra_llamadas() -> None:
@@ -805,14 +872,161 @@ def test_hook_transitorio_reintenta(accion: str) -> None:
     assert decision.backoff_s > 0
 
 
-def test_hook_definitivo_marca_incompleto() -> None:
+@pytest.mark.parametrize("codigo", [
+    "neurocnt_worker_candidatas_rechazadas", "neurocnt_worker_extraccion_invalida"])
+def test_hook_definitivo_no_bloquea_el_antifraude(codigo: str) -> None:
+    """Un fallo definitivo de NeuroCNT queda en su ejecución; el antifraude cierra."""
     acciones: list[tuple[str, str]] = []
-    deps = _deps_corrida(
-        lambda _t, _p: _resultado("fallida_definitiva", "neurocnt_worker_extraccion_invalida"),
-        acciones)
+    deps = _deps_corrida(lambda _t, _p: _resultado("fallida_definitiva", codigo), acciones)
+    decision = procesar_corrida(deps)
+    assert decision.accion == "completar"
+    assert acciones == [("completar", "ok")]
+
+
+def test_hook_registro_fallido_definitivo_marca_incompleto() -> None:
+    """Sin ejecución registrada no hay estado propio donde conservar el fallo."""
+    acciones: list[tuple[str, str]] = []
+    deps = _deps_corrida(lambda _t, _p: ResultadoOperacion(
+        "fallida_definitiva", "neurocnt_idempotencia_conflicto",
+        MENSAJES_OPERACION["neurocnt_worker_registro_fallido"]), acciones)
     decision = procesar_corrida(deps)
     assert decision.accion == "marcar_analisis_incompleto"
-    assert acciones == [("incompleto", "neurocnt_worker_extraccion_invalida")]
+    assert acciones == [("incompleto", "neurocnt_idempotencia_conflicto")]
+
+
+@pytest.mark.parametrize("accion", ["no_tomada", "ejecucion_ajena", "cola_vacia"])
+def test_hook_sin_subtrabajo_propio_cerrado_reintenta(accion: str) -> None:
+    acciones: list[tuple[str, str]] = []
+    deps = _deps_corrida(lambda _t, _p: _resultado(accion, "neurocnt_ejecucion_no_tomada"),
+                         acciones)
+    decision = procesar_corrida(deps)
+    assert decision.accion == "reintentar_analisis"
+    assert acciones == [("reintentar", "neurocnt_ejecucion_no_tomada")]
+
+
+# ---------------------------------------------------------------------------
+# 6. Hook productivo: registra y toma solo la ejecución de su análisis
+# ---------------------------------------------------------------------------
+def _subtrabajo(entorno: dict[str, Any], analisis_id: str = ANALISIS,
+                reporte_id: str = REPORTE, worker_id: str = "worker-corrida") -> ResultadoOperacion:
+    return ejecutar_subtrabajo_neurocnt(
+        {"analisis_id": analisis_id, "reporte_id": reporte_id},
+        repositorio=entorno["repo"], vlm=entorno["vlm"], evaluador=entorno["evaluador"],
+        consulta_proveedor=lambda _token: entorno["consulta"], worker_id=worker_id,
+        config=entorno["config"], intervalo_latido_s=0, observador=entorno["eventos"].append,
+    )
+
+
+def _encolar_ajena_mas_antigua(repo: RepositorioNeuroCNTMemoria) -> str:
+    """Otra ejecución (análisis B) registrada ANTES que la de la corrida."""
+    ajena = repo.registrar(analisis_id=str(uuid4()), reporte_id=str(uuid4()),
+                           idempotency_key="neurocnt:analisis-b:v1")
+    propia = repo.registrar(
+        analisis_id=ANALISIS, reporte_id=REPORTE,
+        idempotency_key=CLAVE_IDEMPOTENCIA.format(analisis_id=ANALISIS, version=1))
+    repo.ejecuciones[ajena]["creado_en"] = (
+        repo.ejecuciones[propia]["creado_en"] - timedelta(minutes=5))
+    return ajena
+
+
+def test_hook_con_dos_trabajos_procesa_solo_el_de_su_analisis() -> None:
+    """Con la toma global, la corrida de A recibía el trabajo más antiguo (B)."""
+    entorno = _entorno(evaluador=_Evaluador(funcion=_evaluador_con_candidata))
+    ajena = _encolar_ajena_mas_antigua(entorno["repo"])
+    resultado = _subtrabajo(entorno)
+    propia = entorno["repo"]._por_clave[CLAVE_IDEMPOTENCIA.format(analisis_id=ANALISIS, version=1)]
+    assert resultado.ejecucion_id == propia
+    assert resultado.accion == "completada"
+    assert entorno["repo"].ejecuciones[propia]["analisis_id"] == ANALISIS
+    assert entorno["repo"].ejecuciones[ajena]["estado"] == "pendiente"
+    assert entorno["repo"].ejecuciones[ajena]["intento"] == 0
+
+
+def test_corrida_de_a_no_recibe_el_desenlace_de_b() -> None:
+    """procesar_corrida con el hook real: B más antigua queda intacta y A completa."""
+    entorno = _entorno(evaluador=_Evaluador(funcion=_evaluador_con_candidata))
+    ajena = _encolar_ajena_mas_antigua(entorno["repo"])
+    acciones: list[tuple[str, str]] = []
+    deps = _deps_corrida(lambda trabajo, _p: _subtrabajo(entorno), acciones)
+    decision = procesar_corrida(deps)
+    assert decision.accion == "completar"
+    assert acciones == [("completar", "ok")]
+    assert entorno["repo"].ejecuciones[ajena]["estado"] == "pendiente"
+
+
+def test_hook_ejecucion_poseida_por_otro_worker_reintenta_sin_tomar_otra() -> None:
+    entorno = _entorno()
+    ajena = _encolar_ajena_mas_antigua(entorno["repo"])
+    propia = entorno["repo"]._por_clave[CLAVE_IDEMPOTENCIA.format(analisis_id=ANALISIS, version=1)]
+    assert entorno["repo"].tomar_de("otro-worker", propia) is not None
+    resultado = _subtrabajo(entorno)
+    assert resultado.accion == "no_tomada"
+    assert resultado.codigo == "neurocnt_ejecucion_no_tomada"
+    assert resultado.ejecucion_id == propia
+    assert entorno["repo"].ejecuciones[ajena]["estado"] == "pendiente"
+    assert entorno["vlm"].llamadas == 0
+
+
+def test_hook_ejecucion_ya_cerrada_devuelve_su_estado() -> None:
+    """Reintento del análisis tras cerrar NeuroCNT: se reutiliza el cierre propio."""
+    entorno = _entorno(evaluador=_Evaluador(funcion=_evaluador_con_candidata))
+    primera = _subtrabajo(entorno)
+    assert primera.accion == "completada"
+    segunda = _subtrabajo(entorno)
+    assert segunda.accion == "completada"
+    assert segunda.ejecucion_id == primera.ejecucion_id
+    assert entorno["vlm"].llamadas == 1
+
+
+def test_hook_ejecucion_fallida_definitiva_devuelve_su_codigo() -> None:
+    from qtpillo_clasificador import HechosInvalidos
+
+    entorno = _entorno(vlm=_VLM(error=HechosInvalidos(detalle={"errores": ("x",)})))
+    primera = _subtrabajo(entorno)
+    assert primera.accion == "fallida_definitiva"
+    segunda = _subtrabajo(entorno)
+    assert segunda.accion == "fallida_definitiva"
+    assert segunda.codigo == "neurocnt_worker_extraccion_invalida"
+    assert segunda.ejecucion_id == primera.ejecucion_id
+
+
+def test_hook_rechaza_una_fila_de_otro_analisis() -> None:
+    """Si la toma devolviera otra ejecución, ninguna fase corre ni cierra nada."""
+    entorno = _entorno()
+    base = entorno["repo"]
+    ajena = _encolar_ajena_mas_antigua(base)
+
+    class _TomaEquivocada:
+        def __getattr__(self, nombre: str) -> Any:
+            return getattr(base, nombre)
+
+        def tomar_de(self, worker_id: str, _ejecucion_id: str) -> dict[str, Any] | None:
+            return base.tomar_de(worker_id, ajena)
+
+    entorno["repo"] = _TomaEquivocada()
+    resultado = _subtrabajo(entorno)
+    assert resultado.accion == "ejecucion_ajena"
+    assert entorno["vlm"].llamadas == 0
+    assert base.ejecuciones[ajena]["estado"] == "en_proceso"
+    assert base.ejecuciones[ajena]["finalizado_en"] is None
+
+
+def test_hook_registro_fallido_devuelve_codigo_seguro() -> None:
+    entorno = _entorno()
+
+    class _RegistroRoto:
+        def __getattr__(self, nombre: str) -> Any:
+            return getattr(entorno["repo"], nombre)
+
+        def registrar(self, **_kwargs: Any) -> str:
+            raise RuntimeError("detalle interno postgres://usuario:clave@host/db")
+
+    entorno["repo"] = _RegistroRoto()
+    resultado = _subtrabajo(entorno)
+    assert resultado.accion == "fallida_definitiva"
+    assert resultado.codigo == "neurocnt_worker_registro_fallido"
+    assert resultado.ejecucion_id is None
+    assert "postgres://" not in repr(resultado)
 
 
 def test_sin_hook_el_comportamiento_no_cambia() -> None:

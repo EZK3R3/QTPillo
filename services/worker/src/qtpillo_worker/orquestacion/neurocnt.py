@@ -14,9 +14,12 @@ Reglas únicas que implementa este módulo (plan CA-neurocnt-worker, D5-D11):
 - Omisiones de proceso: capacidades no resueltas, en orden ``CLAVES_CAPACIDADES``,
   sin duplicados, con el vocabulario cerrado del proceso. La lista del evaluador
   (``respuesta_canonica``) nunca se copia: son dos listas distintas.
-- La ejecución no completa el análisis transversal; el hook de la corrida mapea
-  el desenlace a ``reintentar``/``marcar_incompleto`` y deja ``completar`` solo
-  para los desenlaces completados.
+- La corrida registra su subtrabajo y lo toma por id (``tomar_de``): nunca
+  procesa ni recibe el desenlace de la ejecución de otro análisis.
+- La ejecución no completa el análisis transversal; el hook de la corrida
+  completa el análisis cuando el subtrabajo quedó en un estado terminal
+  (completado o ``fallida_definitiva``, que queda registrado con su propio
+  estado) y lo reintenta mientras el subtrabajo siga vivo.
 - Sin contenido sensible en eventos, errores ni filas: códigos, conteos,
   versiones y trazas; nunca prompt, respuesta cruda, CoT, placa ni PII.
 """
@@ -118,6 +121,9 @@ MENSAJES_OPERACION: dict[str, str] = {
     "neurocnt_worker_catalogo_percepcion_incompleto": "el catálogo de percepción no cubre las claves exigidas",
     "neurocnt_worker_consulta_fallida": "la consulta normativa no pudo completarse",
     "neurocnt_worker_fase_fallida": "una fase de la operación NeuroCNT falló",
+    "neurocnt_worker_registro_fallido": "no se pudo registrar el subtrabajo NeuroCNT",
+    "neurocnt_ejecucion_no_tomada": "el subtrabajo NeuroCNT de la corrida no está disponible ahora",
+    "neurocnt_ejecucion_ajena": "la ejecución tomada no pertenece al análisis de la corrida",
 }
 
 _PATRON_CODIGO = re.compile(r"^[a-z][a-z0-9_]{2,99}$")
@@ -693,6 +699,77 @@ def _finalizar_fallo(
     )
 
 
+#: Estados terminales de una ejecución (la base los declara inmutables).
+ESTADOS_TERMINALES = frozenset({"completada", "completada_con_omisiones", "fallida_definitiva"})
+
+
+def _desenlace_no_tomada(
+    repositorio: Any, deps: Mapping[str, Any],
+    observador: Callable[[Mapping[str, Any]], None] | None,
+) -> ResultadoOperacion:
+    """La ejecución pedida no se pudo tomar: su desenlace es su estado actual.
+
+    Cerrada (en esta corrida o en un intento anterior del mismo análisis) devuelve
+    ese estado terminal; viva en manos de otro ejecutor, o bloqueada, devuelve
+    ``no_tomada`` para que el análisis se reintente. Nunca toma otra ejecución.
+    """
+    ejecucion_id = str(deps["ejecucion_id"])
+    fila = repositorio.ejecucion(ejecucion_id)
+    if fila is not None and deps.get("analisis_id") \
+            and str(fila.get("analisis_id")) != str(deps["analisis_id"]):
+        return _resultado_ajeno(ejecucion_id, observador)
+    estado = None if fila is None else str(fila.get("estado"))
+    if estado in ESTADOS_TERMINALES:
+        codigo = estado
+        if estado == "fallida_definitiva":
+            error = fila.get("error_codigo")
+            codigo = str(error) if isinstance(error, str) and _PATRON_CODIGO.fullmatch(error) \
+                else "neurocnt_worker_fase_fallida"
+        _emitir(observador, {"etapa": "toma", "resultado": "cerrada",
+                             "estado": estado, "ejecucion_id": ejecucion_id})
+        return ResultadoOperacion(
+            estado, codigo,
+            MENSAJES_OPERACION.get(codigo, MENSAJES_OPERACION["neurocnt_worker_fase_fallida"]),
+            ejecucion_id, int(fila.get("intento") or 0),
+        )
+    _emitir(observador, {"etapa": "toma", "resultado": "no_tomada",
+                         "codigo": "neurocnt_ejecucion_no_tomada",
+                         "ejecucion_id": ejecucion_id})
+    return ResultadoOperacion(
+        "no_tomada", "neurocnt_ejecucion_no_tomada",
+        MENSAJES_OPERACION["neurocnt_ejecucion_no_tomada"], ejecucion_id,
+        0 if fila is None else int(fila.get("intento") or 0),
+    )
+
+
+def _resultado_ajeno(
+    ejecucion_id: str, observador: Callable[[Mapping[str, Any]], None] | None,
+) -> ResultadoOperacion:
+    _emitir(observador, {"etapa": "toma", "resultado": "ajena",
+                         "codigo": "neurocnt_ejecucion_ajena", "ejecucion_id": ejecucion_id})
+    return ResultadoOperacion(
+        "ejecucion_ajena", "neurocnt_ejecucion_ajena",
+        MENSAJES_OPERACION["neurocnt_ejecucion_ajena"], ejecucion_id,
+    )
+
+
+def _ejecucion_ajena(
+    trabajo: Mapping[str, Any], deps: Mapping[str, Any],
+    observador: Callable[[Mapping[str, Any]], None] | None,
+) -> ResultadoOperacion | None:
+    """La fila tomada debe ser la pedida y pertenecer al análisis de la corrida.
+
+    Si no lo es, no se ejecuta ninguna fase: la posesión caduca por lease y ningún
+    desenlace de otro expediente llega al análisis de la corrida.
+    """
+    pedida = str(deps["ejecucion_id"])
+    analisis = deps.get("analisis_id")
+    if str(trabajo.get("id")) != pedida or (
+            analisis and str(trabajo.get("analisis_id")) != str(analisis)):
+        return _resultado_ajeno(pedida, observador)
+    return None
+
+
 def procesar_ejecucion_neurocnt(
     deps: Mapping[str, Any], *, config: ConfiguracionNeuroCNT,
     observador: Callable[[Mapping[str, Any]], None] | None = None,
@@ -702,13 +779,28 @@ def procesar_ejecucion_neurocnt(
     ``deps``: ``repositorio`` (contrato de `RepositorioNeuroCNT`), ``vlm`` y
     ``evaluador`` (proveedores con su ``configuracion.habilitado``),
     ``consulta_proveedor(token)``, ``worker_id`` e ``intervalo_latido_s``.
-    Sin trabajo disponible devuelve ``cola_vacia`` sin abrir red ni base de fases.
+
+    Con ``ejecucion_id`` (y ``analisis_id``) toma exactamente esa ejecución con
+    ``tomar_de``: es el modo de la corrida, que solo procesa el subtrabajo que
+    registró. Sin ``ejecucion_id`` toma el trabajo tomable más antiguo (modo de
+    recuperación operativa) y sin trabajo devuelve ``cola_vacia`` sin abrir red.
     """
     repositorio = deps["repositorio"]
-    trabajo = repositorio.tomar(str(deps.get("worker_id") or "neurocnt-worker"))
-    if not trabajo:
-        _emitir(observador, {"etapa": "toma", "resultado": "cola_vacia"})
-        return ResultadoOperacion("cola_vacia", "cola_vacia", MENSAJES_OPERACION["cola_vacia"])
+    worker_id = str(deps.get("worker_id") or "neurocnt-worker")
+    ejecucion_pedida = deps.get("ejecucion_id")
+    if ejecucion_pedida:
+        trabajo = repositorio.tomar_de(worker_id, str(ejecucion_pedida))
+        if not trabajo:
+            return _desenlace_no_tomada(repositorio, deps, observador)
+        ajeno = _ejecucion_ajena(trabajo, deps, observador)
+        if ajeno is not None:
+            return ajeno
+    else:
+        trabajo = repositorio.tomar(worker_id)
+        if not trabajo:
+            _emitir(observador, {"etapa": "toma", "resultado": "cola_vacia"})
+            return ResultadoOperacion(
+                "cola_vacia", "cola_vacia", MENSAJES_OPERACION["cola_vacia"])
     estado = _Estado(
         ejecucion_id=str(trabajo["id"]),
         analisis_id=str(trabajo["analisis_id"]),
@@ -777,9 +869,14 @@ def construir_dependencias_neurocnt(
     *, repositorio: Any, vlm: Any, evaluador: Any,
     consulta_proveedor: Callable[[str], Any], worker_id: str,
     intervalo_latido_s: float = 30,
+    ejecucion_id: str | None = None, analisis_id: str | None = None,
 ) -> dict[str, Any]:
-    """Contrato de dependencias del ciclo, sin construir adaptadores ni abrir red."""
-    return {
+    """Contrato de dependencias del ciclo, sin construir adaptadores ni abrir red.
+
+    ``ejecucion_id`` y ``analisis_id`` fijan la toma a la ejecución registrada por
+    la corrida; sin ellos el ciclo toma de la cola global.
+    """
+    deps: dict[str, Any] = {
         "repositorio": repositorio,
         "vlm": vlm,
         "evaluador": evaluador,
@@ -787,11 +884,60 @@ def construir_dependencias_neurocnt(
         "worker_id": worker_id,
         "intervalo_latido_s": intervalo_latido_s,
     }
+    if ejecucion_id is not None:
+        deps["ejecucion_id"] = str(ejecucion_id)
+        deps["analisis_id"] = None if analisis_id is None else str(analisis_id)
+    return deps
+
+
+def ejecutar_subtrabajo_neurocnt(
+    trabajo: Mapping[str, Any], *, repositorio: Any, vlm: Any, evaluador: Any,
+    consulta_proveedor: Callable[[str], Any], worker_id: str,
+    config: ConfiguracionNeuroCNT, intervalo_latido_s: float = 30,
+    observador: Callable[[Mapping[str, Any]], None] | None = None,
+) -> ResultadoOperacion:
+    """Hook de la corrida: registra el subtrabajo del análisis y procesa solo ese.
+
+    ``registrar`` es idempotente por ``neurocnt:{analisis_id}:v1`` y devuelve el
+    id de la ejecución; la toma se hace por ese id (``tomar_de``), de modo que el
+    desenlace que vuelve a la corrida es siempre el de su propio análisis.
+    """
+    analisis_id = str(trabajo["analisis_id"])
+    try:
+        ejecucion_id = repositorio.registrar(
+            analisis_id=analisis_id,
+            reporte_id=str(trabajo["reporte_id"]),
+            idempotency_key=CLAVE_IDEMPOTENCIA.format(analisis_id=analisis_id, version=1),
+            version=1,
+            max_intentos=config.max_intentos,
+        )
+    except Exception as exc:  # noqa: BLE001 — el desenlace decide el hook
+        codigo = getattr(exc, "codigo", None)
+        if not isinstance(codigo, str) or not _PATRON_CODIGO.fullmatch(codigo):
+            codigo = "neurocnt_worker_registro_fallido"
+        reintentable = bool(getattr(exc, "reintentable", False))
+        _emitir(observador, {"etapa": "registro", "resultado": "fallo", "codigo": codigo,
+                             "reintentable": reintentable})
+        return ResultadoOperacion(
+            "fallida_reintentable" if reintentable else "fallida_definitiva",
+            codigo, MENSAJES_OPERACION["neurocnt_worker_registro_fallido"],
+        )
+    return procesar_ejecucion_neurocnt(
+        construir_dependencias_neurocnt(
+            repositorio=repositorio, vlm=vlm, evaluador=evaluador,
+            consulta_proveedor=consulta_proveedor, worker_id=worker_id,
+            intervalo_latido_s=intervalo_latido_s,
+            ejecucion_id=str(ejecucion_id), analisis_id=analisis_id,
+        ),
+        config=config,
+        observador=observador,
+    )
 
 
 __all__ = [
     "CAPACIDADES_VISUALES",
     "CLAVE_IDEMPOTENCIA",
+    "ESTADOS_TERMINALES",
     "FRONTERA_DESHABILITADA",
     "LIMITE_EVIDENCIAS",
     "MENSAJES_OPERACION",
@@ -802,5 +948,6 @@ __all__ = [
     "SIN_SOPORTE_NORMATIVO",
     "ResultadoOperacion",
     "construir_dependencias_neurocnt",
+    "ejecutar_subtrabajo_neurocnt",
     "procesar_ejecucion_neurocnt",
 ]

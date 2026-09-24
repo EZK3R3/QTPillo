@@ -14,8 +14,10 @@ producción. Los originales ausentes o ilegibles no producen un resultado válid
 
 La percepción visual NeuroCNT está disponible como adaptador aislado en
 `adaptadores/inferencia/neurocnt_vlm.py`. Se habilita únicamente con
-`NEUROCNT_VLM_HABILITADO=1`, destino HTTPS, UUID de modelo y
-`INNTI_DEV_API_KEY`; sin esa configuración falla cerrado. Envía 1–20 derivadas
+`NEUROCNT_VLM_HABILITADO=1`, destino HTTPS en la allowlist de hosts de
+`innti-dev` (`api.innti.dev`, en todo entorno), UUID de modelo y
+`INNTI_DEV_API_KEY`; sin esa configuración falla cerrado. La respuesta se lee en
+streaming con tope de 256 KiB. Envía 1–20 derivadas
 en una llamada multimodal, valida la respuesta completa, reintenta solo fallos
 transitorios una vez y emite telemetría sin contenido sensible. El prompt
 vigente es `neurocnt-percepcion.v2`: un hecho indeterminado sin región
@@ -155,8 +157,12 @@ NeuroCNT»). Los resultados de otros clasificadores pertenecen a otros workers/C
 durable, con su repositorio en `adaptadores/persistencia/neurocnt.py`:
 
 1. La corrida PixelGuard registra el subtrabajo (`neurocnt:{analisis_id}:v1`,
-   `NEUROCNT_MAX_INTENTOS` intentos) y reclama con `tomar_neurocnt(worker_id)`;
-   el token del intento viaja en cada transacción de fase
+   `NEUROCNT_MAX_INTENTOS` intentos; el presupuesto no forma parte de la
+   identidad idempotente) y reclama exactamente esa ejecución con
+   `tomar_neurocnt_de(worker_id, ejecucion_id)`, validando que pertenezca a su
+   análisis: nunca procesa ni recibe el desenlace de otro expediente.
+   `tomar_neurocnt(worker_id)` queda para la recuperación operativa del CLI. El
+   token del intento viaja en cada transacción de fase
    (`SET LOCAL qtpillo.neurocnt_token`) y se renueva con `latido_neurocnt` antes
    de vencer el lease de diez minutos.
 2. Las tres fases corren en orden y en una transacción cada una: extracción
@@ -173,6 +179,16 @@ durable, con su repositorio en `adaptadores/persistencia/neurocnt.py`:
    omitidas de proceso (`completada ⇔ 0 omitidas`); recién entonces la corrida
    completa el análisis transversal. La operación no escribe estados
    administrativos del reporte.
+5. NeuroCNT es una frontera opcional con estado propio: un subtrabajo
+   `fallida_definitiva` (p. ej. `neurocnt_worker_candidatas_rechazadas`) queda
+   registrado en `neurocnt_ejecuciones` y el análisis antifraude se completa
+   igual. Mientras el subtrabajo siga vivo (reintentable, poseído por otro
+   ejecutor o no tomado) la corrida reintenta el análisis, porque la base no deja
+   completarlo con un subtrabajo pendiente. Solo un registro fallido de forma
+   definitiva, que no deja ejecución, marca el análisis incompleto.
+6. El vehículo objetivo llega sin placa: el dígito de restricción lo calcula la
+   base con la posición de `reglas_pico_placa` (último o primer dígito según ciudad
+   y tipo de vehículo).
 
 Variables de la operación (fail-closed): `NEUROCNT_MAX_INTENTOS` (1..10, default
 3), `NEUROCNT_CONSULTA_HABILITADA` (default 0), `NEUROCNT_INCLUIR_SIMULADAS`
@@ -251,7 +267,10 @@ coincidencia exacta de `modelo_id`, `prompt_version`, `schema_salida`,
 `catalogo_version` y `confianza_version`. La identidad
 `neurocnt-evaluador-innti-dev` (`tipo=llm`, prompt `neurocnt-evaluacion.v1`) la
 siembra el lote 89 y la configuración es fail-closed: sin
-`NEUROCNT_EVALUADOR_HABILITADO=1` no se construye ni transmite solicitud.
+`NEUROCNT_EVALUADOR_HABILITADO=1` no se construye ni transmite solicitud. El
+destino debe estar en la allowlist de hosts de `innti-dev` en todo entorno (en
+producción, además, la URL exacta aprobada); el adaptador lo vuelve a comprobar
+antes de enviar la API key y lee la respuesta en streaming con tope de 256 KiB.
 
 La entrega se defiende contra instrucciones embebidas: el adaptador escanea los
 `fragmento_snapshot` sin alterar lo entregado, registra en el evento el conteo y

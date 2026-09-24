@@ -198,7 +198,8 @@ class TestPersistencia(unittest.TestCase):
 
 
 class TestOperativo(unittest.TestCase):
-    def _deps(self, resultado_o_error, llamadas):
+    def _deps(self, resultado_o_error, llamadas, intento=1):
+        # `tomar_analisis` devuelve el intento en curso contado desde 1.
         p = perfil()
         almacen = AlmacenDerivadas()
         repo = MemoriaRepositorio()
@@ -209,7 +210,7 @@ class TestOperativo(unittest.TestCase):
             return resultado_o_error
 
         return {
-            "tomar_analisis": lambda: trabajo_base(),
+            "tomar_analisis": lambda: trabajo_base(intento),
             "perfil_por_id": lambda _pid: p,
             "registrar_acceso": almacen.registrar_acceso,
             "descargar_origen": lambda ids: [b"\x89PNG" + bytes(8) for _ in ids],
@@ -226,6 +227,13 @@ class TestOperativo(unittest.TestCase):
                 accion="marcar_analisis_incompleto", codigo=cod, mensaje=msg),
             "latir": lambda _aid: None,
         }, p, repo
+
+    def test_backoff_igual_al_de_reintentar_analisis(self):
+        """60·2^intento con el intento de la toma: 120 s tras el 1º, 240 s tras el 2º."""
+        for intento, esperado in ((1, 120), (2, 240)):
+            llamadas: dict = {}
+            deps, _p, _repo = self._deps(RuntimeError("crash"), llamadas, intento)
+            self.assertEqual(procesar_corrida(deps).backoff_s, esperado)
 
     def test_reintento_vs_incompleto(self):
         llamadas: dict = {}

@@ -52,6 +52,10 @@ class RepositorioNeuroCNT(Protocol):
 
     def tomar(self, worker_id: str) -> dict[str, Any] | None: ...
 
+    def tomar_de(self, worker_id: str, ejecucion_id: str) -> dict[str, Any] | None: ...
+
+    def ejecucion(self, ejecucion_id: str) -> dict[str, Any] | None: ...
+
     def latir(self, ejecucion_id: str, token: str) -> None: ...
 
     def finalizar(
@@ -212,8 +216,28 @@ class RepositorioNeuroCNTPostgres:
         return str(fila[0])
 
     def tomar(self, worker_id: str) -> dict[str, Any] | None:
+        """Toma global de recuperación: el trabajo tomable más antiguo de la cola."""
         with self._fase("neurocnt_tomar") as cur:
             self._ejecutar(cur, "select * from public.tomar_neurocnt(%s)", (worker_id,))
+            return _fila_cursor(cur)
+
+    def tomar_de(self, worker_id: str, ejecucion_id: str) -> dict[str, Any] | None:
+        """Toma exactamente `ejecucion_id`; `None` si no es tomable ahora."""
+        with self._fase("neurocnt_tomar_de") as cur:
+            self._ejecutar(
+                cur, "select * from public.tomar_neurocnt_de(%s, %s::uuid)",
+                (worker_id, ejecucion_id),
+            )
+            return _fila_cursor(cur)
+
+    def ejecucion(self, ejecucion_id: str) -> dict[str, Any] | None:
+        """Estado actual de una ejecución, sin token ni resultado."""
+        with self._fase("neurocnt_ejecucion") as cur:
+            self._ejecutar(cur, """
+                select id, analisis_id, reporte_id, estado::text as estado,
+                       error_codigo, intento, max_intentos
+                  from public.neurocnt_ejecuciones where id = %s::uuid
+            """, (ejecucion_id,))
             return _fila_cursor(cur)
 
     def latir(self, ejecucion_id: str, token: str) -> None:
@@ -308,25 +332,46 @@ class RepositorioNeuroCNTPostgres:
             return _filas_cursor(cur)
 
     def vehiculo_objetivo(self, reporte_id: str) -> dict[str, Any] | None:
+        """Vehículo objetivo sin placa: el dígito de restricción lo calcula la base.
+
+        La posición del dígito es la de `reglas_pico_placa` para la ciudad y el tipo
+        de vehículo del reporte (en Medellín, último para carros y primero para
+        motos); sin regla aplicable se usa el último. La placa no sale de la base.
+        """
         with self._fase("neurocnt_vehiculo") as cur:
             self._ejecutar(cur, """
-                select id, tipo_vehiculo::text as tipo, placa, placa_confianza
-                  from public.vehiculos_reporte
-                 where reporte_id = %s::uuid and es_objetivo and tipo_vehiculo is not null
-                 order by creado_en, id
+                select v.id, v.tipo_vehiculo::text as tipo, v.placa_confianza,
+                       case coalesce(pp.posicion_digito::text, 'ultimo')
+                         when 'primero' then substring(v.placa from '[0-9]')::smallint
+                         else substring(v.placa from '([0-9])$')::smallint
+                       end as digito_restriccion
+                  from public.vehiculos_reporte v
+                  join public.reportes r on r.id = v.reporte_id
+                  left join lateral (
+                    select rp.posicion_digito
+                      from public.reglas_pico_placa rp
+                     where rp.ciudad_id = r.ciudad_id
+                       and rp.tipo_vehiculo = v.tipo_vehiculo
+                     order by (coalesce(r.capturado_en, r.recibido_en)::date
+                               between rp.vigente_desde
+                                   and coalesce(rp.vigente_hasta, 'infinity'::date)) desc,
+                              rp.vigente_desde desc
+                     limit 1
+                  ) pp on true
+                 where v.reporte_id = %s::uuid and v.es_objetivo and v.tipo_vehiculo is not null
+                 order by v.creado_en, v.id
                  limit 1
             """, (reporte_id,))
             fila = _fila_cursor(cur)
         if fila is None:
             return None
-        placa = fila.get("placa")
-        digito = int(placa[-1]) if isinstance(placa, str) and placa and placa[-1].isdigit() else None
+        digito = fila.get("digito_restriccion")
         confianza = fila.get("placa_confianza")
         return {
             "vehiculo_id": str(fila["id"]),
             "tipo": str(fila["tipo"]),
             "placa_confianza": None if confianza is None else float(confianza),
-            "digito_restriccion": digito,
+            "digito_restriccion": None if digito is None else int(digito),
         }
 
     def contexto_canonico(self, reporte_id: str) -> dict[str, Any]:
@@ -750,8 +795,9 @@ class RepositorioNeuroCNTMemoria:
             existente = self._por_clave.get(idempotency_key)
             if existente is not None:
                 fila = self.ejecuciones[existente]
-                if (fila["analisis_id"], fila["reporte_id"], fila["version"],
-                        fila["max_intentos"]) != (analisis_id, reporte_id, version, max_intentos):
+                # max_intentos es presupuesto, no identidad: se conserva el primero.
+                if (fila["analisis_id"], fila["reporte_id"], fila["version"]) != (
+                        analisis_id, reporte_id, version):
                     raise ErrorClasificado("neurocnt_idempotencia_conflicto", "persistencia", False)
                 return existente
             ejecucion_id = str(uuid4())
@@ -766,33 +812,64 @@ class RepositorioNeuroCNTMemoria:
             self._por_clave[idempotency_key] = ejecucion_id
             return ejecucion_id
 
+    def _tomable(self, fila: dict[str, Any], limite: datetime) -> bool:
+        return fila["estado"] in ("pendiente", "fallida_reintentable") or (
+            fila["estado"] == "en_proceso" and fila["latido_en"] is not None
+            and fila["latido_en"] < limite)
+
+    def _reclamar(self, fila: dict[str, Any], worker_id: str) -> dict[str, Any] | None:
+        """Semántica común de la toma; `None` si agotó intentos (queda definitiva)."""
+        if fila["estado"] == "en_proceso":
+            self._cerrar_llamadas_abiertas(fila["id"])
+        if fila["intento"] >= fila["max_intentos"]:
+            fila["estado"] = "fallida_definitiva"
+            fila["finalizado_en"] = self._ahora()
+            fila["error_codigo"] = "intentos_agotados"
+            fila["token"] = None
+            return None
+        fila["estado"] = "en_proceso"
+        fila["intento"] += 1
+        fila["worker_id"] = worker_id
+        fila["token"] = str(uuid4())
+        fila["latido_en"] = self._ahora()
+        fila["finalizado_en"] = None
+        fila["error_codigo"] = None
+        return dict(fila)
+
     def tomar(self, worker_id: str) -> dict[str, Any] | None:
+        """Toma global (`tomar_neurocnt`): el trabajo tomable más antiguo."""
         with self._lock:
             limite = self._ahora() - timedelta(seconds=self.lease_s)
             candidatas = [
-                fila for fila in self.ejecuciones.values()
-                if fila["estado"] in ("pendiente", "fallida_reintentable")
-                or (fila["estado"] == "en_proceso" and fila["latido_en"] is not None
-                    and fila["latido_en"] < limite)
+                fila for fila in self.ejecuciones.values() if self._tomable(fila, limite)
             ]
             for fila in sorted(candidatas, key=lambda item: item["creado_en"]):
-                if fila["estado"] == "en_proceso":
-                    self._cerrar_llamadas_abiertas(fila["id"])
-                if fila["intento"] >= fila["max_intentos"]:
-                    fila["estado"] = "fallida_definitiva"
-                    fila["finalizado_en"] = self._ahora()
-                    fila["error_codigo"] = "intentos_agotados"
-                    fila["token"] = None
-                    continue
-                fila["estado"] = "en_proceso"
-                fila["intento"] += 1
-                fila["worker_id"] = worker_id
-                fila["token"] = str(uuid4())
-                fila["latido_en"] = self._ahora()
-                fila["finalizado_en"] = None
-                fila["error_codigo"] = None
-                return dict(fila)
+                tomada = self._reclamar(fila, worker_id)
+                if tomada is not None:
+                    return tomada
             return None
+
+    def tomar_de(self, worker_id: str, ejecucion_id: str) -> dict[str, Any] | None:
+        """Toma por id (`tomar_neurocnt_de`): solo esa ejecución, o `None`."""
+        if not worker_id or len(worker_id) > 120:
+            raise ErrorClasificado("neurocnt_worker_invalido", "persistencia", False)
+        with self._lock:
+            fila = self.ejecuciones.get(str(ejecucion_id))
+            limite = self._ahora() - timedelta(seconds=self.lease_s)
+            if fila is None or not self._tomable(fila, limite):
+                return None
+            return self._reclamar(fila, worker_id)
+
+    def ejecucion(self, ejecucion_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            fila = self.ejecuciones.get(str(ejecucion_id))
+            if fila is None:
+                return None
+            return {
+                clave: fila[clave] for clave in (
+                    "id", "analisis_id", "reporte_id", "estado", "error_codigo",
+                    "intento", "max_intentos")
+            }
 
     def _cerrar_llamadas_abiertas(self, ejecucion_id: str) -> None:
         for extraccion in self.extracciones.values():

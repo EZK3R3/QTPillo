@@ -15,7 +15,7 @@ from typing import Any, Callable, Iterator
 
 from . import ORDEN_FASES, construir_plan, validar_previo_a_escribir
 from ..storage import a_fila_derivada
-from ...errores import traducir_error_sql
+from ...errores import describir_error, traducir_error_sql
 
 log = logging.getLogger(__name__)
 
@@ -77,7 +77,8 @@ class PostgresRepositorio:
             with self._fase("readiness") as cur:
                 self._ejecutar(cur, "select 1", ())
             return True
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            log.warning("persistencia_sonda_fallida %s", describir_error(exc))
             return False
 
     def consultar_derivada(self, evidencia_id: str, modelo_id: str) -> str | None:

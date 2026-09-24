@@ -318,6 +318,54 @@ def test_loader_visual_es_fail_closed_y_redacta_secretos() -> None:
     assert "clave" not in repr(config)
 
 
+@pytest.mark.parametrize("entorno", ["produccion", "desarrollo"])
+def test_loader_visual_exige_host_aprobado_en_todo_entorno(entorno: str) -> None:
+    """La API key de innti-dev solo viaja a un host aprobado, en cualquier entorno."""
+    base = {
+        "NEUROCNT_VLM_HABILITADO": "1",
+        "NEUROCNT_VLM_MODELO_ID": MODELO,
+        "INNTI_DEV_API_KEY": "clave",
+        "QTPILLO_ENTORNO": entorno,
+    }
+    for destino in ("https://otro.example.com", "https://api.innti.dev.evil.test"):
+        with pytest.raises(ConfiguracionInvalida):
+            cargar_configuracion_neurocnt_vlm({**base, "NEUROCNT_VLM_BASE_URL": destino})
+    config = cargar_configuracion_neurocnt_vlm({**base, "NEUROCNT_VLM_BASE_URL": "https://api.innti.dev"})
+    assert config.base_url == "https://api.innti.dev"
+
+
+def test_destino_visual_no_aprobado_no_envia_la_clave() -> None:
+    enviados: list[httpx.Request] = []
+    adaptador = NeuroCNTVLMInntiDev(
+        configuracion=_config(base_url="https://otro.example.com"),
+        resolver_derivada=lambda _id: _png(),
+        transporte=httpx.MockTransport(lambda request: enviados.append(request) or httpx.Response(200)),
+    )
+    with pytest.raises(ErrorNeuroCNTVLM) as exc:
+        adaptador._request({"model": "x"}, "traza")
+    assert exc.value.codigo == "neurocnt_vlm_destino_no_aprobado"
+    assert enviados == []
+
+
+def test_respuesta_visual_se_lee_con_tope() -> None:
+    from qtpillo_worker.adaptadores.inferencia.neurocnt_vlm import LIMITE_RESPUESTA_BYTES
+
+    class _Flujo(httpx.SyncByteStream):
+        def __iter__(self):
+            for _ in range(64):
+                yield b"x" * 65536
+
+    adaptador = NeuroCNTVLMInntiDev(
+        configuracion=_config(), resolver_derivada=lambda _id: _png(),
+        transporte=httpx.MockTransport(lambda _request: httpx.Response(200, stream=_Flujo())),
+    )
+    respuesta = adaptador._request({"model": "x"}, "traza")
+    assert respuesta.excedida is True and len(respuesta.content) <= LIMITE_RESPUESTA_BYTES
+    with pytest.raises(ErrorNeuroCNTVLM) as exc:
+        adaptador._parsear(respuesta, {})
+    assert exc.value.codigo == "neurocnt_vlm_salida_invalida"
+
+
 @pytest.mark.parametrize("base_url", ["http://api.innti.dev", "https://usuario:clave@api.innti.dev", "https://api.innti.dev?token=secreto", "https://api.innti.dev:443"])
 def test_loader_habilitado_rechaza_destinos_no_aprobados(base_url: str) -> None:
     with pytest.raises(ConfiguracionInvalida):

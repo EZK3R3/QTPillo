@@ -6,6 +6,7 @@ import json
 import logging
 import signal
 import hashlib
+import threading
 from types import SimpleNamespace
 
 from .config import (
@@ -23,12 +24,7 @@ from .pixelguard import computar_phash, ejecutar_pixelguard
 from .composicion import componer_dependencias, construir_productores_configurados
 from .runtime import WorkerRuntime
 from .orquestacion.redaccion import coordinar_redaccion
-from .orquestacion.neurocnt import (
-    CLAVE_IDEMPOTENCIA,
-    ResultadoOperacion,
-    construir_dependencias_neurocnt,
-    procesar_ejecucion_neurocnt,
-)
+from .orquestacion.neurocnt import ejecutar_subtrabajo_neurocnt
 from .adaptadores.fuentes.integridad import inspeccionar_evidencias
 from .adaptadores.fuentes.exif import extraer_exif_saneado
 from .adaptadores.fuentes.c2pa import verificar_c2pa
@@ -56,6 +52,34 @@ from .adaptadores.inferencia.catnet import FronteraCATNet, configuracion_validad
 from .orquestacion.contexto import CoordinadorContexto
 
 log = logging.getLogger(__name__)
+
+
+class AccesosPorCorrida:
+    """Referencias de acceso auditado vigentes solo dentro de una corrida.
+
+    Cada corrida corre en su hilo del pool: el mapa es local al hilo y la corrida
+    lo reinicia al empezar, de modo que un análisis nunca reutiliza el acceso que
+    registró otro análisis ni una referencia de Storage de una corrida anterior.
+    """
+
+    def __init__(self) -> None:
+        self._local = threading.local()
+
+    def _mapa(self) -> dict:
+        mapa = getattr(self._local, "accesos", None)
+        if mapa is None:
+            mapa = {}
+            self._local.accesos = mapa
+        return mapa
+
+    def reiniciar(self) -> None:
+        self._local.accesos = {}
+
+    def obtener(self, evidencia_id):
+        return self._mapa().get(evidencia_id)
+
+    def fijar(self, evidencia_id, acceso) -> None:
+        self._mapa()[evidencia_id] = acceso
 
 
 def _observar_evento(evento: dict) -> None:
@@ -158,19 +182,19 @@ def main() -> None:
     # autorización o aceptación vigente la señal queda desactivada/no evaluable.
     proveedores_ia = construir_proveedores_ia(postgres, config)
 
-    accesos = {}
+    accesos_corrida = AccesosPorCorrida()
 
     def registrar_acceso(evidencia_id, motivo="analisis"):
         acceso = postgres.registrar_acceso(evidencia_id, motivo)
         if not acceso:
             raise RuntimeError("acceso de evidencia no autorizado")
-        accesos[evidencia_id] = acceso
+        accesos_corrida.fijar(evidencia_id, acceso)
         return acceso
 
     def descargar(ids):
         originales = []
         for evidencia_id in ids:
-            acceso = accesos.get(evidencia_id) or registrar_acceso(evidencia_id)
+            acceso = accesos_corrida.obtener(evidencia_id) or registrar_acceso(evidencia_id)
             if not acceso:
                 raise RuntimeError("Storage no devolvió una referencia autorizada")
             originales.append(storage.descargar_origen(acceso["bucket"], acceso["ruta_storage"]))
@@ -178,7 +202,7 @@ def main() -> None:
 
     def resolver_derivada(evidencia_id: str) -> bytes:
         """Acceso auditado a la derivada minimizada antes de descargar sus bytes."""
-        acceso = accesos.get(evidencia_id) or registrar_acceso(evidencia_id, "neurocnt")
+        acceso = accesos_corrida.obtener(evidencia_id) or registrar_acceso(evidencia_id, "neurocnt")
         if not acceso:
             raise RuntimeError("Storage no devolvió una referencia autorizada de la derivada")
         return storage.descargar_origen(acceso["bucket"], acceso["ruta_storage"])
@@ -218,40 +242,24 @@ def main() -> None:
         storage.borrar_derivada("evidencias-derivadas", ruta_storage)
 
     def ejecutar_neurocnt(trabajo, perfil):
-        """Registra el subtrabajo de la corrida y ejecuta un ciclo durable."""
+        """Registra el subtrabajo de la corrida y procesa exactamente ese."""
         del perfil
-        analisis_id = str(trabajo["analisis_id"])
-        try:
-            repositorio_neurocnt.registrar(
-                analisis_id=analisis_id,
-                reporte_id=str(trabajo["reporte_id"]),
-                idempotency_key=CLAVE_IDEMPOTENCIA.format(analisis_id=analisis_id, version=1),
-                version=1,
-                max_intentos=config_neurocnt.max_intentos,
-            )
-        except Exception as exc:  # noqa: BLE001 — el desenlace decide el hook
-            codigo = getattr(exc, "codigo", None)
-            if not isinstance(codigo, str) or not codigo:
-                codigo = "neurocnt_worker_registro_fallido"
-            reintentable = bool(getattr(exc, "reintentable", False))
-            return ResultadoOperacion(
-                "fallida_reintentable" if reintentable else "fallida_definitiva",
-                codigo, "no se pudo registrar el subtrabajo NeuroCNT",
-            )
-        return procesar_ejecucion_neurocnt(
-            construir_dependencias_neurocnt(
-                repositorio=repositorio_neurocnt,
-                vlm=vlm_neurocnt,
-                evaluador=evaluador_neurocnt,
-                consulta_proveedor=consulta_proveedor,
-                worker_id=config.worker_id,
-                intervalo_latido_s=config.heartbeat_interval_s,
-            ),
+        return ejecutar_subtrabajo_neurocnt(
+            trabajo,
+            repositorio=repositorio_neurocnt,
+            vlm=vlm_neurocnt,
+            evaluador=evaluador_neurocnt,
+            consulta_proveedor=consulta_proveedor,
+            worker_id=config.worker_id,
             config=config_neurocnt,
+            intervalo_latido_s=config.heartbeat_interval_s,
             observador=_observar_evento,
         )
 
     def corrida():
+        # Accesos auditados por corrida: cada análisis registra su propio acceso
+        # y ninguna referencia de Storage sobrevive a la corrida que la obtuvo.
+        accesos_corrida.reiniciar()
         registro_inferencia = {"dinov2_embeddings": dinov2} if dinov2 is not None else None
         coordinador = CoordinadorContexto(
             open_meteo=open_meteo,
@@ -332,7 +340,7 @@ def main() -> None:
 
     def comprobar_neurocnt() -> bool:
         """Readiness del subtrabajo: operación cableada e identidades de frontera activa."""
-        if not callable(procesar_ejecucion_neurocnt):
+        if not callable(ejecutar_subtrabajo_neurocnt):
             return False
         fronteras = []
         if config_neurocnt_vlm.habilitado:
