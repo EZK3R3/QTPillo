@@ -211,6 +211,45 @@ const ETIQUETAS_CAMPO: Readonly<Record<string, string>> = {
   origen: 'Origen',
 };
 
+/**
+ * Ayuda humana de cada argumento, en palabras de persona: para qué sirve el campo y con qué ejemplo.
+ * Es la frase que se antepone a las reglas del esquema; no explica el formato técnico (regex incluido).
+ */
+const AYUDAS_CAMPO: Readonly<Record<string, string>> = {
+  numero_expediente: 'Número del expediente, como QTP-2026-000123',
+  estado: 'Elige uno o más estados de la lista',
+  ciudad: 'Ciudad del reporte, como Medellín',
+  desde: 'Reportes recibidos desde esta fecha',
+  hasta: 'Reportes recibidos hasta esta fecha',
+  codigo_infraccion: 'Código de la infracción del catálogo, como C.02',
+  limite: 'Cuántos reportes traer en la respuesta',
+  cursor: 'Página siguiente: reenvía el cursor de la última respuesta',
+  motivo: 'Por qué se toma la decisión (queda en la auditoría)',
+  codigo_confirmado: 'Código de la infracción que confirmas, como C.02',
+  literal_confirmado: 'Literal de la infracción: una letra, como a',
+  categoria_motivo: 'Categoría del motivo del rechazo',
+  validador_ref: 'Referencia del validador humano que decide',
+  origen: 'Origen de los datos que se cuentan',
+};
+
+/**
+ * Convierte un día (`AAAA-MM-DD`, el valor de un `input[type=date]`) en un instante RFC 3339 **con zona**,
+ * la medianoche local del día elegido. El contrato exige `format: date-time` con zona y el usuario no debería
+ * pensar en zonas horarias: solo elige el día. Una fecha inexistente (`2026-02-31`) o ilegible devuelve `null`
+ * y el argumento no se envía.
+ */
+export function fechaIsoConZona(valor: string): string | null {
+  const partes = /^(\d{4})-(\d{2})-(\d{2})$/.exec(valor.trim());
+  if (!partes) return null;
+  const anio = Number(partes[1]);
+  const mes = Number(partes[2]);
+  const dia = Number(partes[3]);
+  const fecha = new Date(anio, mes - 1, dia);
+  // Round-trip: `new Date` normaliza `2026-02-31` a marzo, así que un desajuste delata el día inexistente.
+  if (fecha.getFullYear() !== anio || fecha.getMonth() !== mes - 1 || fecha.getDate() !== dia) return null;
+  return fecha.toISOString();
+}
+
 /** Control que corresponde a un fragmento de esquema; el formulario no inventa nada que el contrato no diga. */
 export function controlDeEsquema(esquema: EsquemaArgumento): ControlCampo {
   if (esquema.type === 'array') return 'multi';
@@ -225,10 +264,8 @@ export function campoDesdeEsquema(nombre: string, esquema: EsquemaArgumento, req
   const control = controlDeEsquema(esquema);
   const fuente = control === 'multi' ? (esquema.items ?? {}) : esquema;
   const reglas: string[] = [];
-  if (fuente.pattern) reglas.push(`patrón ${fuente.pattern}`);
   if (esquema.minimum !== undefined || esquema.maximum !== undefined) reglas.push(`entre ${esquema.minimum ?? '—'} y ${esquema.maximum ?? '—'}`);
   if (esquema.minLength !== undefined && esquema.minLength > 1) reglas.push(`mínimo ${esquema.minLength} caracteres`);
-  if (control === 'multi') reglas.push('uno por línea');
   return {
     nombre,
     etiqueta: ETIQUETAS_CAMPO[nombre] ?? nombre,
@@ -239,7 +276,7 @@ export function campoDesdeEsquema(nombre: string, esquema: EsquemaArgumento, req
     minimo: esquema.minimum ?? null,
     maximo: esquema.maximum ?? null,
     maxLargo: esquema.maxLength ?? null,
-    ayuda: reglas.join(' · '),
+    ayuda: [AYUDAS_CAMPO[nombre], ...reglas].filter(Boolean).join(' · '),
   };
 }
 
@@ -262,6 +299,11 @@ export function argumentosDesdeFormulario(campos: readonly CampoTool[], valores:
     if (campo.control === 'numero') {
       const numero = Number(bruto);
       if (Number.isFinite(numero)) argumentos[campo.nombre] = numero;
+      continue;
+    }
+    if (campo.control === 'fecha-hora') {
+      const instante = fechaIsoConZona(bruto);
+      if (instante) argumentos[campo.nombre] = instante;
       continue;
     }
     if (campo.control === 'multi') {
@@ -287,12 +329,13 @@ export function validarArgumentos(campos: readonly CampoTool[], argumentos: Read
       continue;
     }
     if (campo.control === 'numero' && typeof valor === 'number') {
+      if (!Number.isInteger(valor)) errores.push(`${campo.etiqueta} admite números enteros.`);
       if (campo.minimo !== null && valor < campo.minimo) errores.push(`${campo.etiqueta} debe ser ${campo.minimo} o más.`);
       if (campo.maximo !== null && valor > campo.maximo) errores.push(`${campo.etiqueta} admite hasta ${campo.maximo}.`);
       continue;
     }
     if (typeof valor === 'string') {
-      if (campo.patron && !new RegExp(campo.patron).test(valor)) errores.push(`${campo.etiqueta} no cumple el patrón ${campo.patron}.`);
+      if (campo.patron && !new RegExp(campo.patron).test(valor)) errores.push(`${campo.etiqueta} no tiene el formato esperado.`);
       if (campo.maxLargo !== null && valor.length > campo.maxLargo) errores.push(`${campo.etiqueta} admite hasta ${campo.maxLargo} caracteres.`);
       if (campo.opciones.length && !campo.opciones.includes(valor)) errores.push(`${campo.etiqueta} no admite el valor ${valor}.`);
     }

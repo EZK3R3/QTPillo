@@ -62,7 +62,9 @@ describe('PlaygroundComponent', () => {
     expect(porTestid('arg-motivo')?.tagName).toBe('TEXTAREA');
     expect(porTestid('arg-categoria_motivo')).toBeNull();
     await escribir('select-tool', 'listar_reportes', 'change');
-    expect(porTestid<HTMLTextAreaElement>('arg-estado')?.tagName).toBe('TEXTAREA');
+    expect(porTestid<HTMLElement>('arg-estado')?.getAttribute('role')).toBe('group');
+    expect(porTestid<HTMLInputElement>('arg-desde')?.type).toBe('date');
+    expect(porTestid<HTMLInputElement>('arg-hasta')?.type).toBe('date');
     expect(porTestid<HTMLInputElement>('arg-limite')?.type).toBe('number');
   });
 
@@ -92,7 +94,8 @@ describe('PlaygroundComponent', () => {
     await pulsar('btn-guardar-api-key');
     await escribir('arg-numero_expediente', 'QTP-1');
     await pulsar('btn-invocar');
-    expect(porTestid('errores-invocacion')?.textContent).toContain('patrón');
+    expect(porTestid('errores-invocacion')?.textContent).toContain('formato esperado');
+    expect(porTestid('errores-invocacion')?.textContent).not.toContain('patrón');
     expect(invocar).not.toHaveBeenCalled();
   });
 
@@ -158,5 +161,87 @@ describe('PlaygroundComponent', () => {
     expect(opciones).not.toContain('rechazar');
     expect(opciones).toContain('aprobar');
     expect(raiz.textContent).toContain('Sin clave en memoria');
+  });
+
+  it('la fecha se elige con selector y viaja como RFC 3339 con zona', async () => {
+    const { escribir, pulsar, invocar } = await montar();
+    await escribir('input-api-key', CLAVE);
+    await pulsar('btn-guardar-api-key');
+    await escribir('select-tool', 'listar_reportes', 'change');
+    await escribir('arg-desde', '2026-09-01');
+    await escribir('arg-hasta', '2026-09-30');
+    await pulsar('btn-invocar');
+    const argumentos = invocar.mock.calls[0]?.[0].argumentos as Record<string, unknown>;
+    expect(argumentos['desde']).toBe(new Date(2026, 8, 1).toISOString());
+    expect(argumentos['hasta']).toBe(new Date(2026, 8, 30).toISOString());
+  });
+
+  it('estado se elige con casillas y viaja en el orden del esquema', async () => {
+    const { escribir, pulsar, marcar, porTestid, invocar } = await montar();
+    await escribir('input-api-key', CLAVE);
+    await pulsar('btn-guardar-api-key');
+    await escribir('select-tool', 'listar_reportes', 'change');
+    expect(porTestid<HTMLElement>('arg-estado')?.getAttribute('role')).toBe('group');
+    expect(porTestid('arg-estado-aprobado')).not.toBeNull();
+    await marcar('arg-estado-aprobado', true);
+    await marcar('arg-estado-recibido', true);
+    await pulsar('btn-invocar');
+    const argumentos = invocar.mock.calls[0]?.[0].argumentos as Record<string, unknown>;
+    expect(argumentos['estado']).toEqual(['recibido', 'aprobado']);
+  });
+
+  it('desmarcar todas las casillas omite el argumento de lista', async () => {
+    const { escribir, pulsar, marcar, invocar } = await montar();
+    await escribir('input-api-key', CLAVE);
+    await pulsar('btn-guardar-api-key');
+    await escribir('select-tool', 'listar_reportes', 'change');
+    await marcar('arg-estado-recibido', true);
+    await marcar('arg-estado-recibido', false);
+    await pulsar('btn-invocar');
+    const argumentos = invocar.mock.calls[0]?.[0].argumentos as Record<string, unknown>;
+    expect('estado' in argumentos).toBe(false);
+  });
+
+  it('marca de obligatorio: solo en los campos requeridos, con color de marca', async () => {
+    const { porTestid, escribir } = await montar();
+    const marca = porTestid<HTMLElement>('marca-requerido-numero_expediente');
+    expect(marca).not.toBeNull();
+    expect(marca?.classList.contains('marca-requerido')).toBe(true);
+    expect(marca?.getAttribute('aria-hidden')).toBe('true');
+    expect(porTestid('arg-numero_expediente')?.getAttribute('aria-required')).toBe('true');
+    await escribir('select-tool', 'listar_reportes', 'change');
+    expect(porTestid('marca-requerido-cursor')).toBeNull();
+    expect(porTestid('marca-requerido-estado')).toBeNull();
+  });
+
+  it('«Usar esta clave» está bloqueado con el campo vacío y no miente al despachar el submit', async () => {
+    const { porTestid, raiz, refrescar, claves } = await montar();
+    expect(porTestid<HTMLButtonElement>('btn-guardar-api-key')?.disabled).toBe(true);
+    const formulario = porTestid<HTMLFormElement>('form-api-key');
+    formulario?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await refrescar();
+    expect(raiz.textContent).not.toContain('Clave en memoria');
+    expect(claves.valor()).toBe('');
+  });
+
+  it('escribir la clave habilita el botón y usarla la deja en memoria y bloquea de nuevo', async () => {
+    const { escribir, pulsar, porTestid, claves } = await montar();
+    expect(porTestid<HTMLButtonElement>('btn-guardar-api-key')?.disabled).toBe(true);
+    await escribir('input-api-key', CLAVE);
+    expect(porTestid<HTMLButtonElement>('btn-guardar-api-key')?.disabled).toBe(false);
+    await pulsar('btn-guardar-api-key');
+    expect(claves.valor()).toBe(CLAVE);
+    expect(porTestid<HTMLInputElement>('input-api-key')?.value).toBe('');
+    expect(porTestid<HTMLButtonElement>('btn-guardar-api-key')?.disabled).toBe(true);
+  });
+
+  it('una herramienta sin campos obligatorios se invoca sin llenar nada', async () => {
+    const { escribir, pulsar, invocar } = await montar();
+    await escribir('input-api-key', CLAVE);
+    await pulsar('btn-guardar-api-key');
+    await escribir('select-tool', 'estadisticas', 'change');
+    await pulsar('btn-invocar');
+    expect(invocar).toHaveBeenCalledTimes(1);
+    expect(invocar.mock.calls[0]?.[0].argumentos).toEqual({});
   });
 });

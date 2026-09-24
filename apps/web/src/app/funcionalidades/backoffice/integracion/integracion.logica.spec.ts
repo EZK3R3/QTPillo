@@ -24,6 +24,7 @@ import {
   esCodigoCatalogo,
   escribe,
   estaOculta,
+  fechaIsoConZona,
   mensajeCodigo,
   toolPermitida,
   validarArgumentos,
@@ -117,11 +118,17 @@ describe('campos del formulario derivados del JSON Schema', () => {
     expect(estados.control).toBe('multi');
     expect(estados.opciones).toContain('aprobado');
     expect(estados.patron).toBeNull();
-    expect(estados.ayuda).toContain('uno por línea');
+    expect(estados.ayuda).toContain('Elige uno o más estados');
+    expect(estados.ayuda).not.toContain('uno por línea');
 
     const motivo = campoDesdeEsquema('motivo', propiedades['motivo'], true);
     expect(motivo.control).toBe('area');
     expect(motivo.ayuda).toContain('mínimo 10 caracteres');
+
+    const confirmado = campoDesdeEsquema('codigo_confirmado', propiedades['codigo_confirmado'], true);
+    expect(confirmado.ayuda).toContain('mínimo 4 caracteres');
+    expect(confirmado.ayuda).not.toContain('patrón');
+    expect(confirmado.ayuda).not.toContain('^');
 
     const desconocido = campoDesdeEsquema('inventado', { type: 'string' }, false);
     expect(desconocido.etiqueta).toBe('inventado');
@@ -148,18 +155,40 @@ describe('argumentos del formulario', () => {
     expect(argumentosDesdeFormulario(campos, {})).toEqual({});
   });
 
-  it('avisa de faltantes, patrones, longitudes, rangos y valores fuera del enum antes de llamar', () => {
+  it('avisa de faltantes, formato, longitudes, rangos y valores fuera del enum antes de llamar', () => {
     const aprobar = camposDeTool('aprobar', propiedades);
     const errores = validarArgumentos(aprobar, { numero_expediente: 'QTP-1', motivo: 'x'.repeat(2001) });
-    expect(errores.some((e) => e.includes('patrón'))).toBe(true);
+    expect(errores).toContain('Número de expediente no tiene el formato esperado.');
+    expect(errores.some((e) => e.includes('formato esperado'))).toBe(true);
+    expect(errores.some((e) => e.includes('patrón') || e.includes('^'))).toBe(false);
     expect(errores.some((e) => e.includes('2000 caracteres'))).toBe(true);
     expect(errores.some((e) => e.includes('Falta código confirmado'))).toBe(true);
 
     expect(validarArgumentos(campos, { limite: 0 })).toContain('Límite debe ser 1 o más.');
     expect(validarArgumentos(campos, { limite: 500 })).toContain('Límite admite hasta 100.');
+    expect(validarArgumentos(campos, { limite: 1.5 })).toContain('Límite admite números enteros.');
     expect(validarArgumentos(campos, { estado: ['recibido', 'inventado'] })).toContain('Estados no admite el valor inventado.');
     expect(validarArgumentos(camposDeTool('estadisticas', propiedades), { origen: 'inventado' })).toContain('Origen no admite el valor inventado.');
     expect(validarArgumentos(campos, { limite: 20, ciudad: 'Bogotá' })).toEqual([]);
+  });
+
+  it('convierte el día elegido en un instante RFC 3339 con zona y omite la fecha ilegible', () => {
+    const conFechas = argumentosDesdeFormulario(campos, { desde: '2026-09-01', hasta: '2026-09-30' });
+    expect(conFechas['desde']).toBe(new Date(2026, 8, 1).toISOString());
+    expect(conFechas['hasta']).toBe(new Date(2026, 8, 30).toISOString());
+    expect(String(conFechas['desde']).endsWith('Z')).toBe(true);
+    expect(String(conFechas['desde']).length).toBeLessThanOrEqual(40);
+    expect(argumentosDesdeFormulario(campos, { desde: '2026-02-31', hasta: 'ayer' })).toEqual({});
+  });
+
+  it('convierte un día completo con la zona del entorno y rechaza lo que no es un día', () => {
+    expect(fechaIsoConZona('2026-09-24')).toBe(new Date(2026, 8, 24).toISOString());
+    expect(fechaIsoConZona('2026-09-24')?.endsWith('Z')).toBe(true);
+    expect(fechaIsoConZona('2026-02-31')).toBeNull();
+    expect(fechaIsoConZona('2026-13-01')).toBeNull();
+    expect(fechaIsoConZona('ayer')).toBeNull();
+    expect(fechaIsoConZona('2026/09/24')).toBeNull();
+    expect(fechaIsoConZona('')).toBeNull();
   });
 });
 

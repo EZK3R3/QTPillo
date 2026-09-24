@@ -31,7 +31,7 @@ una ruta hermana pinta «sin acceso» sin cambiar la URL. El front solo oculta: 
 | `clave-api.service.ts` | La api key en un `signal` de la pestaña, nada más |
 | `salud.component.ts` | Tarjetas de API y MCP con sondeo `pollingMs` |
 | `auditoria-integracion.component.ts` | Tabla filtrable por cliente, resultado y rango |
-| `playground.component.ts` | Formularios generados, invocación y línea de tiempo |
+| `playground.component.ts` | Formularios generados, invocación y línea de tiempo. Cada control sale del tipo del contrato: casillas para listas, selector de fecha para `date-time`, número entero para `integer` y textarea para texto largo. Las fechas se eligen con un selector de día y viajan como **RFC 3339 con zona** (medianoche local del día elegido) |
 | `escenarios.component.ts` | Escenarios de un clic con el resultado esperado frente al obtenido |
 | `linea-tiempo-llamada.component.ts` | Los cuatro hitos de una llamada (`construirLineaTiempo` es pura) |
 
@@ -81,7 +81,8 @@ contrato y deja su fila de auditoría. Nunca con un INSERT directo.
 `btn-auditoria-{anterior,siguiente}`, `error-rango-auditoria` ·
 **Playground**: `form-api-key`, `input-api-key`, `input-api-key-restringida`, `api-key-estado`,
 `btn-guardar-api-key`, `btn-olvidar-api-key`, `btn-transporte-{mcp,rest}`, `select-tool`, `arg-<argumento>`,
-`btn-invocar`, `errores-invocacion`, `resultado-codigo`, `resultado-contrato`, `resultado-json`,
+`arg-<argumento>-<opción>` (casillas de listas), `marca-requerido-<argumento>` (asterisco decorativo del campo
+obligatorio), `btn-invocar`, `errores-invocacion`, `resultado-codigo`, `resultado-contrato`, `resultado-json`,
 `aviso-playground-oculto`, `transporte-sin-configurar` ·
 **Línea de tiempo**: `linea-tiempo-llamada`, `hito-{peticion,respuesta,auditoria,custodia}` ·
 **Escenarios**: `tabla-escenarios`, `fila-escenario-<nombre>`, `btn-ejecutar-<nombre>`, `input-semilla`,

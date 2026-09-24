@@ -106,7 +106,7 @@ const ESPERA_AUDITORIA_MS = 600;
             </div>
           </div>
           <div class="botones">
-            <qx-boton tipo="submit" testid="btn-guardar-api-key">Usar esta clave</qx-boton>
+            <qx-boton tipo="submit" testid="btn-guardar-api-key" [deshabilitado]="borrador().trim() === ''">Usar esta clave</qx-boton>
             <qx-boton variante="secundaria" testid="btn-olvidar-api-key" [deshabilitado]="!claves.hayClave()" (pulsado)="olvidar()">Olvidar clave</qx-boton>
           </div>
         </form>
@@ -151,10 +151,29 @@ const ESPERA_AUDITORIA_MS = 600;
         <div class="campos">
           @for (campo of campos(); track campo.nombre) {
             <div class="campo">
-              <label [attr.for]="'arg-' + campo.nombre">{{ campo.etiqueta }}{{ campo.requerido ? ' *' : '' }}</label>
+              @if (campo.control === 'multi') {
+                <span class="etiqueta" [id]="'etiqueta-' + campo.nombre">
+                  {{ campo.etiqueta }}
+                  @if (campo.requerido) {
+                    <span class="marca-requerido" [attr.data-testid]="'marca-requerido-' + campo.nombre" aria-hidden="true">*</span>
+                  }
+                </span>
+              } @else {
+                <label [attr.for]="'arg-' + campo.nombre">
+                  {{ campo.etiqueta }}
+                  @if (campo.requerido) {
+                    <span class="marca-requerido" [attr.data-testid]="'marca-requerido-' + campo.nombre" aria-hidden="true">*</span>
+                  }
+                </label>
+              }
               @switch (campo.control) {
                 @case ('select') {
-                  <select [id]="'arg-' + campo.nombre" [attr.data-testid]="'arg-' + campo.nombre" (change)="editar(campo.nombre, valor($event))">
+                  <select
+                    [id]="'arg-' + campo.nombre"
+                    [attr.data-testid]="'arg-' + campo.nombre"
+                    [attr.aria-required]="campo.requerido ? 'true' : null"
+                    (change)="editar(campo.nombre, valor($event))"
+                  >
                     <option value="" [selected]="valorDe(campo.nombre) === ''">—</option>
                     @for (o of campo.opciones; track o) {
                       <option [value]="o" [selected]="valorDe(campo.nombre) === o">{{ o }}</option>
@@ -162,20 +181,43 @@ const ESPERA_AUDITORIA_MS = 600;
                   </select>
                 }
                 @case ('multi') {
-                  <textarea
+                  <div
+                    class="opciones-campo"
+                    role="group"
+                    [attr.aria-labelledby]="'etiqueta-' + campo.nombre"
+                    [attr.aria-required]="campo.requerido ? 'true' : null"
+                    [attr.data-testid]="'arg-' + campo.nombre"
+                  >
+                    @for (o of campo.opciones; track o) {
+                      <label class="casilla">
+                        <input
+                          type="checkbox"
+                          [attr.data-testid]="'arg-' + campo.nombre + '-' + o"
+                          [checked]="opcionElegida(campo, o)"
+                          (change)="alternarOpcion(campo, o, $event)"
+                        />
+                        <span>{{ o }}</span>
+                      </label>
+                    }
+                  </div>
+                }
+                @case ('fecha-hora') {
+                  <input
                     [id]="'arg-' + campo.nombre"
-                    rows="3"
-                    spellcheck="false"
+                    type="date"
+                    autocomplete="off"
+                    [attr.aria-required]="campo.requerido ? 'true' : null"
                     [attr.data-testid]="'arg-' + campo.nombre"
                     [value]="valorDe(campo.nombre)"
                     (input)="editar(campo.nombre, valor($event))"
-                  ></textarea>
+                  />
                 }
                 @case ('area') {
                   <textarea
                     [id]="'arg-' + campo.nombre"
                     rows="3"
                     [attr.maxlength]="campo.maxLargo"
+                    [attr.aria-required]="campo.requerido ? 'true' : null"
                     [attr.data-testid]="'arg-' + campo.nombre"
                     [value]="valorDe(campo.nombre)"
                     (input)="editar(campo.nombre, valor($event))"
@@ -184,12 +226,13 @@ const ESPERA_AUDITORIA_MS = 600;
                 @default {
                   <input
                     [id]="'arg-' + campo.nombre"
-                    [type]="campo.control === 'numero' ? 'number' : campo.control === 'fecha-hora' ? 'text' : 'text'"
+                    [type]="campo.control === 'numero' ? 'number' : 'text'"
                     autocomplete="off"
                     spellcheck="false"
                     [attr.maxlength]="campo.maxLargo"
                     [attr.min]="campo.minimo"
                     [attr.max]="campo.maximo"
+                    [attr.aria-required]="campo.requerido ? 'true' : null"
                     [attr.data-testid]="'arg-' + campo.nombre"
                     [value]="valorDe(campo.nombre)"
                     (input)="editar(campo.nombre, valor($event))"
@@ -240,6 +283,10 @@ const ESPERA_AUDITORIA_MS = 600;
   `,
   styles: `
     .cabecera { display: grid; gap: var(--qx-space-3); }
+    .marca-requerido { color: var(--qx-danger); }
+    .opciones-campo { display: grid; gap: var(--qx-space-1); }
+    .formulario input:not([type='checkbox']), .formulario select { max-width: 28rem; }
+    .formulario textarea { max-width: 40rem; }
     .opciones { display: flex; gap: var(--qx-space-2); flex-wrap: wrap; }
     .opciones button {
       min-height: var(--qx-tap-min); padding: 0 var(--qx-space-3); border: 1px solid var(--qx-border); border-radius: var(--qx-radius);
@@ -249,7 +296,8 @@ const ESPERA_AUDITORIA_MS = 600;
     .opciones button:disabled { opacity: 0.55; cursor: not-allowed; }
     .respuesta {
       margin: 0; padding: var(--qx-space-3); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius);
-      background: var(--qx-bg-subtle); font-family: var(--qx-font-mono); font-size: var(--qx-size-xs); overflow-x: auto; max-height: 28rem;
+      background: var(--qx-bg-subtle); font-family: var(--qx-font-mono); font-size: var(--qx-size-xs); overflow: auto;
+      max-width: 40rem; max-height: 28rem;
     }
     [data-testid='resultado-codigo'][data-ok='false'] strong { color: var(--qx-danger); }
     [data-testid='resultado-codigo'][data-ok='true'] strong { color: var(--qx-success); }
@@ -302,6 +350,8 @@ export class PlaygroundComponent {
 
   protected guardarClave(evento: Event): void {
     evento.preventDefault();
+    // Sin clave no hay nada que guardar: el botón ya está bloqueado, pero un submit directo del formulario no debe mentir.
+    if (this.borrador().trim() === '') return;
     this.claves.establecer(this.borrador());
     this.claves.establecerRestringida(this.borradorRestringida());
     this.borrador.set('');
@@ -325,6 +375,29 @@ export class PlaygroundComponent {
 
   protected valorDe(campo: string): string {
     return this.valores()[campo] ?? '';
+  }
+
+  /** Opciones ya elegidas del campo lista, leídas del valor unido por `\n`. */
+  private opcionesDe(campo: CampoTool): Set<string> {
+    return new Set(
+      this.valorDe(campo.nombre)
+        .split(/[\n,]/)
+        .map((v) => v.trim())
+        .filter(Boolean),
+    );
+  }
+
+  protected opcionElegida(campo: CampoTool, opcion: string): boolean {
+    return this.opcionesDe(campo).has(opcion);
+  }
+
+  /** Marca o desmarca una opción y guarda la lista en el orden del esquema (estable para el contrato). */
+  protected alternarOpcion(campo: CampoTool, opcion: string, evento: Event): void {
+    const marcado = (evento.target as HTMLInputElement).checked;
+    const conjunto = this.opcionesDe(campo);
+    if (marcado) conjunto.add(opcion);
+    else conjunto.delete(opcion);
+    this.editar(campo.nombre, campo.opciones.filter((o) => conjunto.has(o)).join('\n'));
   }
 
   protected editar(campo: string, valor: string): void {
