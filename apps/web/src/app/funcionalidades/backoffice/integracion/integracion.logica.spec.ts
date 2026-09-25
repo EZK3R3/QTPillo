@@ -145,8 +145,17 @@ describe('campos del formulario derivados del JSON Schema', () => {
     expect(porNombre.get('codigo_confirmado')?.requerido).toBe(true);
     expect(porNombre.get('literal_confirmado')?.requerido).toBe(false);
     expect(porNombre.get('validador_ref')?.requerido).toBe(false);
-    // Las demás herramientas conservan «obligatorios primero»: el orden no cambia.
-    expect(camposDeTool('rechazar', propiedades).map((c) => c.nombre)).toEqual(['numero_expediente', 'motivo', 'categoria_motivo', 'validador_ref']);
+    // Rechazar también declara orden explícito: `motivo` (área alta) al final, igual que `aprobar`.
+    const rechazar = camposDeTool('rechazar', propiedades);
+    expect(rechazar.map((c) => c.nombre)).toEqual(['numero_expediente', 'categoria_motivo', 'validador_ref', 'motivo']);
+    const rechazarPorNombre = new Map(rechazar.map((c) => [c.nombre, c]));
+    expect(rechazarPorNombre.get('motivo')?.requerido).toBe(true);
+    expect(rechazarPorNombre.get('categoria_motivo')?.requerido).toBe(true);
+    expect(rechazarPorNombre.get('numero_expediente')?.requerido).toBe(true);
+    expect(rechazarPorNombre.get('validador_ref')?.requerido).toBe(false);
+    // Sin `orden`, el fallback sigue siendo «requeridos + opcionales» en el orden declarado.
+    expect(camposDeTool('verificar_integridad', propiedades).map((c) => c.nombre)).toEqual(['numero_expediente']);
+    expect(camposDeTool('listar_reportes', propiedades).map((c) => c.nombre)).toEqual(['estado', 'ciudad', 'desde', 'hasta', 'codigo_infraccion', 'limite', 'cursor']);
     expect(camposDeTool('consultar_expediente', {})).toEqual([]);
     expect(camposDeTool('estadisticas', propiedades).map((c) => c.nombre)).toEqual(['origen']);
   });

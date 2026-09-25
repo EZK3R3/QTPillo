@@ -141,6 +141,8 @@ export const TOOLS_INTEGRACION: readonly DescripcionTool[] = [
     contrato: 'decision_integracion.v1',
     requeridos: ['numero_expediente', 'motivo', 'categoria_motivo'],
     opcionales: ['validador_ref'],
+    // `motivo` (área alta) va al final, igual que en `aprobar`, para no arrastrar la rejilla y dejar hueco.
+    orden: ['numero_expediente', 'categoria_motivo', 'validador_ref', 'motivo'],
   },
   {
     nombre: 'verificar_integridad',
