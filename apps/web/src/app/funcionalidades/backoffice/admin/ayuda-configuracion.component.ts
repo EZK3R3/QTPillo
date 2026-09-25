@@ -24,7 +24,7 @@ const TITULO_ID = 'qx-ayuda-configuracion-titulo';
       <p class="descripcion" data-testid="descripcion-ayuda-configuracion">{{ ayuda.descripcion }}</p>
     }
     <p class="nota">
-      Las reglas provienen del contrato vigente de esta clave (<code>packages/contracts/schemas</code>), el mismo con el que se valida el valor.
+      Las reglas provienen del contrato vigente de esta clave, el mismo con el que se valida el valor.
     </p>
     <div class="envoltura">
       <table class="tabla" data-testid="tabla-ayuda-configuracion">
@@ -62,10 +62,13 @@ const TITULO_ID = 'qx-ayuda-configuracion-titulo';
     .descripcion, .nota { margin: 0; font-size: var(--qx-size-sm); }
     .nota { color: var(--qx-text-muted); }
     .envoltura { overflow-x: auto; }
-    .tabla { width: 100%; border-collapse: collapse; font-size: var(--qx-size-sm); }
+    .tabla { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--qx-size-sm); }
     .tabla th, .tabla td { padding: var(--qx-space-1) var(--qx-space-2); border-bottom: 1px solid var(--qx-border-soft); text-align: left; vertical-align: top; }
     .tabla th { font-size: var(--qx-size-xs); color: var(--qx-text-muted); background: var(--qx-bg-subtle); }
-    .tabla th:first-child, .tabla td:first-child { width: 30%; min-width: 15rem; }
+    .tabla th:nth-child(1) { width: 30%; }
+    .tabla th:nth-child(2) { width: 20%; }
+    .tabla th:nth-child(3) { width: 16%; }
+    .tabla th:nth-child(4) { width: 34%; }
     .mono { font-family: var(--qx-font-mono); font-size: var(--qx-size-xs); overflow-wrap: break-word; }
     .acciones { display: flex; justify-content: flex-end; }
   `,
