@@ -216,7 +216,7 @@ const ETIQUETAS_CAMPO: Readonly<Record<string, string>> = {
   codigo_confirmado: 'Código confirmado',
   literal_confirmado: 'Literal confirmado',
   categoria_motivo: 'Categoría del motivo',
-  validador_ref: 'Referencia del validador',
+  validador_ref: 'Referencia: sistema externo',
   origen: 'Origen',
 };
 
@@ -237,7 +237,7 @@ const AYUDAS_CAMPO: Readonly<Record<string, string>> = {
   codigo_confirmado: 'Código de la infracción que confirmas, como C.02',
   literal_confirmado: 'Literal de la infracción: una letra, como a',
   categoria_motivo: 'Categoría del motivo del rechazo',
-  validador_ref: 'Referencia del validador humano que decide',
+  validador_ref: 'Opcional; solo queda en la auditoría.',
   origen: 'Origen de los datos que se cuentan',
 };
 
