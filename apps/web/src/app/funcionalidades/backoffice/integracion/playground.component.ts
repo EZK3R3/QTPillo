@@ -150,7 +150,7 @@ const ESPERA_AUDITORIA_MS = 600;
 
         <div class="campos">
           @for (campo of campos(); track campo.nombre) {
-            <div class="campo">
+            <div class="campo" [class.campo-multi]="campo.control === 'multi'">
               @if (campo.control === 'multi') {
                 <span class="etiqueta" [id]="'etiqueta-' + campo.nombre">
                   {{ campo.etiqueta }}
@@ -281,7 +281,10 @@ const ESPERA_AUDITORIA_MS = 600;
   styles: `
     .cabecera { display: grid; gap: var(--qx-space-3); }
     .marca-requerido { color: var(--qx-danger); }
-    .opciones-campo { display: grid; gap: var(--qx-space-1); }
+    .opciones-campo { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); gap: var(--qx-space-1) var(--qx-space-3); }
+    /* El campo de lista ocupa el ancho del formulario (no una sola columna angosta) y reparte sus opciones en
+       una grilla que se adapta: varias columnas cuando hay ancho, una sola en pantallas estrechas. */
+    .formulario .campos .campo-multi { grid-column: 1 / -1; }
     /* Campos compactos: la rejilla limita cada columna a 22rem (352 px) en vez de estirarla al ancho de la
        sección, y los controles la siguen. Con la pantalla estrecha la columna se contrae al ancho disponible. */
     .formulario .campos { grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 22rem)); justify-content: start; }
