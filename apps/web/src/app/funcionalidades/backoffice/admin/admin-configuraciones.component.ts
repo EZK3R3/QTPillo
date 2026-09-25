@@ -1,3 +1,4 @@
+import { Dialog } from '@angular/cdk/dialog';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import type { Json } from '@contratos/generated/database.types';
 
@@ -6,13 +7,14 @@ import { AvisoComponent } from '../../../compartido/ui/aviso.component';
 import { BotonComponent } from '../../../compartido/ui/boton.component';
 import { formatearFechaHora } from '../../../compartido/ui/formato-es-co';
 import { AdminConfiguracionService, type ConfiguracionVigente, type VersionConfiguracion } from '../servicios/admin-configuracion.service';
+import { abrirAyudaConfiguracion } from './ayuda-configuracion.component';
 import {
   CLAVES_CONFIGURACION,
   ESQUEMA_POR_CLAVE,
   ETIQUETA_CLAVE,
   PISO_K_MINIMO,
   avisoPublicacion,
-  cargarAyudaConfiguraciones,
+  cargarAyudaConfiguracion,
   diffJson,
   esClaveConfiguracion,
   formatearJson,
@@ -20,9 +22,9 @@ import {
   kBajoPiso,
   parsearJson,
   validarConfiguracion,
+  type AyudaConfiguracion,
   type CambioJson,
   type ClaveConfiguracion,
-  type FilaAyudaRestriccion,
 } from './configuraciones.logica';
 import { EscrituraAdminService, type AvisoAdmin } from './escritura-admin.service';
 import { SeccionAdminComponent } from './seccion-admin.component';
@@ -96,54 +98,16 @@ const TEXTO_INICIAL = '{\n  "version": 1\n}';
             type="button"
             class="btn-ayuda"
             data-testid="btn-ayuda-restricciones"
-            [attr.aria-expanded]="ayudaAbierta()"
-            aria-controls="ayuda-restricciones"
+            aria-haspopup="dialog"
+            [disabled]="ayudaCargando()"
+            [attr.aria-busy]="ayudaCargando() ? 'true' : null"
             (click)="abrirAyuda()"
           >
-            Ayuda sobre restricciones
+            ¿Cómo funciona?
           </button>
         </div>
         <p class="nota">{{ avisoClave() }}</p>
 
-        @if (ayudaAbierta()) {
-          <section id="ayuda-restricciones" class="ayuda" role="region" aria-label="Ayuda sobre restricciones" data-testid="ayuda-restricciones">
-            <div class="ayuda-cabecera">
-              <h4>Límites y restricciones de cada configuración</h4>
-              <button type="button" class="btn-ayuda" data-testid="btn-cerrar-ayuda-restricciones" (click)="cerrarAyuda()">Cerrar ayuda</button>
-            </div>
-            <p class="nota">
-              Los límites provienen de los contratos JSON Schema de cada clave (<code>packages/contracts/schemas</code>), los mismos con los
-              que se valida el valor. La condición indica cuándo rige una restricción; las alternativas se numeran.
-            </p>
-            @if (ayudaCargando()) {
-              <p class="nota" data-testid="ayuda-cargando">Cargando la ayuda de restricciones…</p>
-            } @else {
-              <div class="envoltura">
-                <table class="tabla" data-testid="tabla-ayuda-restricciones">
-                  <caption class="qx-visually-hidden">Restricciones de las diez claves de configuración</caption>
-                  <thead>
-                    <tr>
-                      <th scope="col">Campo</th><th scope="col">Clave de configuración</th><th scope="col">Regla</th><th scope="col">Condición</th><th scope="col">Qué significa</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    @for (f of ayuda(); track f.clave + '|' + f.campo + '|' + f.regla + '|' + (f.condicion ?? '')) {
-                      <tr>
-                        <td class="mono">{{ f.campo }}</td>
-                        <td>{{ etiqueta[f.clave] }} ({{ f.clave }})</td>
-                        <td>{{ f.regla }}</td>
-                        <td>{{ f.condicion ?? '—' }}</td>
-                        <td>{{ f.significado }}</td>
-                      </tr>
-                    } @empty {
-                      <tr><td colspan="5" class="nota">No hay restricciones para mostrar.</td></tr>
-                    }
-                  </tbody>
-                </table>
-              </div>
-            }
-          </section>
-        }
         <div class="campo">
           <label for="editor-configuracion">Valor (JSON)</label>
           <textarea id="editor-configuracion" class="codigo" rows="14" spellcheck="false" data-testid="editor-configuracion" [value]="texto()" (input)="editarTexto(valor($event))"></textarea>
@@ -212,17 +176,13 @@ const TEXTO_INICIAL = '{\n  "version": 1\n}';
       border: 1px solid var(--qx-border); border-radius: var(--qx-radius-sm);
       background: var(--qx-bg); color: var(--qx-text-link); font: inherit; cursor: pointer;
     }
-    .ayuda {
-      display: grid; gap: var(--qx-space-2); margin: var(--qx-space-3) 0; padding: var(--qx-space-3);
-      border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius); background: var(--qx-bg-subtle);
-    }
-    .ayuda-cabecera { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--qx-space-2); }
-    .ayuda-cabecera h4 { margin: 0; }
+    .btn-ayuda:disabled { opacity: 0.55; cursor: not-allowed; }
   `,
 })
 export class AdminConfiguracionesComponent {
   private readonly servicio = inject(AdminConfiguracionService);
   private readonly escritura = inject(EscrituraAdminService);
+  private readonly dialogo = inject(Dialog);
 
   protected readonly claves = CLAVES_CONFIGURACION;
   protected readonly etiqueta = ETIQUETA_CLAVE;
@@ -240,11 +200,9 @@ export class AdminConfiguracionesComponent {
   protected readonly texto = signal(TEXTO_INICIAL);
   protected readonly descripcion = signal('');
   protected readonly revision = signal<Revision | null>(null);
-  protected readonly ayudaAbierta = signal(false);
   protected readonly ayudaCargando = signal(false);
-  protected readonly ayuda = signal<readonly FilaAyudaRestriccion[]>([]);
-  /** Cargador de la ayuda; campo sustituible en las pruebas para ejercitar el fallo sin tocar los schemas. */
-  protected readonly cargadorAyuda = cargarAyudaConfiguraciones;
+  /** Cargador de la ayuda de una clave; campo sustituible en las pruebas para ejercitar el fallo sin tocar los schemas. */
+  protected readonly cargadorAyuda: (clave: ClaveConfiguracion) => Promise<AyudaConfiguracion> = cargarAyudaConfiguracion;
 
   protected readonly esquema = computed(() => ESQUEMA_POR_CLAVE[this.clave()]);
   protected readonly avisoClave = computed(() => avisoPublicacion(this.clave()));
@@ -292,23 +250,20 @@ export class AdminConfiguracionesComponent {
     this.revision.set(null);
   }
 
-  /** Abre la ayuda sin tocar el editor; carga los schemas solo la primera vez que se abre. */
-  protected abrirAyuda(): void {
-    this.ayudaAbierta.set(true);
-    if (this.ayuda().length > 0) return;
-    void this.cargarAyuda();
-  }
-
-  protected cerrarAyuda(): void {
-    this.ayudaAbierta.set(false);
-  }
-
-  private async cargarAyuda(): Promise<void> {
+  /**
+   * Abre la ayuda contextual de la clave activa. Captura la clave antes de esperar el schema, de modo
+   * que un cambio de selector durante la carga no redirija el diálogo; el payload queda congelado. Un
+   * segundo clic mientras carga no abre nada y un fallo avisa sin bloquear la pantalla.
+   */
+  protected async abrirAyuda(): Promise<void> {
+    if (this.ayudaCargando()) return;
+    const clave = this.clave();
     this.ayudaCargando.set(true);
     try {
-      this.ayuda.set(await this.cargadorAyuda());
+      const ayuda = await this.cargadorAyuda(clave);
+      abrirAyudaConfiguracion(this.dialogo, ayuda);
     } catch (e) {
-      this.aviso.set(this.escritura.fallo(e, 'No pudimos cargar la ayuda de restricciones'));
+      this.aviso.set(this.escritura.fallo(e, 'No pudimos cargar la ayuda de esta configuración'));
     } finally {
       this.ayudaCargando.set(false);
     }

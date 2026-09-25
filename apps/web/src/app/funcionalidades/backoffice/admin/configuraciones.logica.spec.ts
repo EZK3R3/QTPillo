@@ -5,7 +5,7 @@ import {
   ETIQUETA_CLAVE,
   REGLAS_ADICIONALES_AYUDA,
   avisoPublicacion,
-  cargarAyudaConfiguraciones,
+  cargarAyudaConfiguracion,
   compilarRestriccionesAyuda,
   diffJson,
   esClaveConfiguracion,
@@ -214,36 +214,54 @@ describe('compilarRestriccionesAyuda', () => {
   });
 });
 
-describe('cargarAyudaConfiguraciones', () => {
-  it('cubre las diez claves en orden canónico e incluye las reglas de negocio y los límites clave', async () => {
-    const filas = await cargarAyudaConfiguraciones();
+describe('cargarAyudaConfiguracion', () => {
+  it('devuelve una instantánea de la única clave pedida: identidad, descripción raíz y solo sus filas', async () => {
+    const ayudas = await Promise.all(CLAVES_CONFIGURACION.map((clave) => cargarAyudaConfiguracion(clave)));
 
-    expect([...new Set(filas.map((f) => f.clave))]).toEqual([...CLAVES_CONFIGURACION]);
-    expect(CLAVES_CONFIGURACION.every((clave) => filas.some((f) => f.clave === clave))).toBe(true);
+    ayudas.forEach((ayuda, indice) => {
+      const clave = CLAVES_CONFIGURACION[indice]!;
+      expect(ayuda.clave, clave).toBe(clave);
+      expect(ayuda.etiqueta, clave).toBe(ETIQUETA_CLAVE[clave]);
+      expect(ayuda.descripcion?.length ?? 0, `${clave} sin descripción raíz`).toBeGreaterThan(0);
+      expect(ayuda.filas.length, `${clave} sin filas`).toBeGreaterThan(0);
+      // Ninguna fila de otra clave: la instantánea queda congelada a la clave solicitada.
+      expect(new Set(ayuda.filas.map((f) => f.clave)), clave).toEqual(new Set([clave]));
+      for (const fila of ayuda.filas) expect(fila.clave, `${clave}/${fila.campo}`).toBe(clave);
+    });
+  });
 
-    const maxFotos = filas.filter((f) => f.clave === 'limites_captura' && f.campo === 'max_fotos');
+  it('conserva las reglas condicionadas y externas de la clave y no mezcla claves ajenas', async () => {
+    const limites = await cargarAyudaConfiguracion('limites_captura');
+    const maxFotos = limites.filas.filter((f) => f.campo === 'max_fotos');
     expect(maxFotos).toEqual(
       expect.arrayContaining([expect.objectContaining({ regla: 'Mínimo 1' }), expect.objectContaining({ regla: 'Máximo 3' })]),
     );
 
-    // Las reglas de negocio se concatenan después de las filas derivadas de su clave.
+    // Las dos sumas 1,00 de pesos_senales se concatenan tras las filas derivadas de su clave.
+    const pesos = await cargarAyudaConfiguracion('pesos_senales');
     const adicionalesPesos = REGLAS_ADICIONALES_AYUDA.filter((f) => f.clave === 'pesos_senales');
-    expect(filas.filter((f) => f.clave === 'pesos_senales').slice(-2)).toEqual(adicionalesPesos);
-    expect(filas.some((f) => f.clave === 'pesos_senales' && f.regla.includes('exactamente 1,00'))).toBe(true);
+    expect(pesos.filas.slice(-adicionalesPesos.length)).toEqual(adicionalesPesos);
+    expect(pesos.filas.filter((f) => f.regla.includes('exactamente 1,00'))).toHaveLength(2);
+    expect(pesos.filas.some((f) => f.clave === 'metas_reto')).toBe(false);
 
-    expect(filas.some((f) => f.clave === 'metas_reto' && f.regla.includes('no se repite'))).toBe(true);
-    const objetivoCondicionado = filas.find((f) => f.clave === 'metas_reto' && f.campo === 'metas[].objetivo' && f.regla === 'Máximo 1');
+    const metas = await cargarAyudaConfiguracion('metas_reto');
+    expect(metas.filas.some((f) => f.regla.includes('no se repite'))).toBe(true);
+    const objetivoCondicionado = metas.filas.find((f) => f.campo === 'metas[].objetivo' && f.regla === 'Máximo 1');
     expect(objetivoCondicionado?.condicion).toBe('Cuando metrica no es p50_ms ni p95_ms');
+    expect(metas.filas.some((f) => f.clave === 'limites_captura')).toBe(false);
+  });
 
-    // Toda fila derivada tiene ruta, regla, significado y clave del dominio.
-    const adicionales = new Set(REGLAS_ADICIONALES_AYUDA);
-    for (const fila of filas) {
-      expect(CLAVES_CONFIGURACION).toContain(fila.clave);
-      expect(fila.campo).toBeTruthy();
-      expect(fila.regla).toBeTruthy();
-      expect(fila.significado).toBeTruthy();
-      expect(fila.condicion === null || fila.condicion.length > 0).toBe(true);
-      if (!adicionales.has(fila)) expect(ESQUEMA_POR_CLAVE[fila.clave]).toBeTruthy();
+  it('mantiene rutas, reglas y significados válidos en la carga individual del dominio', async () => {
+    for (const clave of CLAVES_CONFIGURACION) {
+      const ayuda = await cargarAyudaConfiguracion(clave);
+      const adicionales = new Set(REGLAS_ADICIONALES_AYUDA);
+      for (const fila of ayuda.filas) {
+        expect(fila.campo).toBeTruthy();
+        expect(fila.regla).toBeTruthy();
+        expect(fila.significado).toBeTruthy();
+        expect(fila.condicion === null || fila.condicion.length > 0).toBe(true);
+        if (!adicionales.has(fila)) expect(ESQUEMA_POR_CLAVE[fila.clave]).toBeTruthy();
+      }
     }
   });
 });

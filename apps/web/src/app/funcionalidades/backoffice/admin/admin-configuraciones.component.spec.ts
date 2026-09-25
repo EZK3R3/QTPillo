@@ -1,10 +1,27 @@
+import { Dialog } from '@angular/cdk/dialog';
 import type { Signal, WritableSignal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 
 import { AdminConfiguracionService, type ConfiguracionVigente, type VersionConfiguracion } from '../servicios/admin-configuracion.service';
 import { AdminConfiguracionesComponent } from './admin-configuraciones.component';
-import { CLAVES_CONFIGURACION, type FilaAyudaRestriccion } from './configuraciones.logica';
+import { AyudaConfiguracionComponent } from './ayuda-configuracion.component';
+import type { AyudaConfiguracion, ClaveConfiguracion } from './configuraciones.logica';
 import { montarComponente, proveedorDialogo } from './pruebas-admin.fixtures';
+
+interface DialogEspiado {
+  readonly open: ReturnType<typeof vi.fn>;
+  readonly openDialogs: unknown[];
+}
+
+interface OpcionesAbiertas {
+  readonly data: AyudaConfiguracion;
+}
+
+/** El fake de `proveedorDialogo` se consulta por `TestBed` para leer las aperturas reales del componente. */
+const espiarDialogo = (): DialogEspiado => TestBed.inject(Dialog) as unknown as DialogEspiado;
+const aperturas = (dialogo: DialogEspiado): [unknown, OpcionesAbiertas][] =>
+  dialogo.open.mock.calls as unknown as [unknown, OpcionesAbiertas][];
 
 const VALORES: Record<string, unknown> = {
   pipeline: { version: 1, etapas: [] },
@@ -130,43 +147,82 @@ describe('AdminConfiguracionesComponent', () => {
     expect(porTestid<HTMLButtonElement>('btn-publicar-configuracion')?.disabled).toBe(false);
   });
 
-  it('abre la ayuda con las diez claves y al cerrarla conserva texto, descripción y revisión', async () => {
-    const { escribir, pulsar, porTestid, esperarA } = await montar();
+  it('abre la ayuda contextual de la clave activa con su snapshot y sin la región inline previa', async () => {
+    const { escribir, pulsar, revisar, porTestid } = await montar();
     await escribir('select-clave-configuracion', 'mapa_calor', 'change');
     await escribir('editor-configuracion', '{"version": 1, "k_minimo": 8}');
     await escribir('input-descripcion-configuracion', 'Subir k en el piloto');
-    await pulsar('btn-revisar-configuracion');
-    await esperarA(() => porTestid('diff-configuracion') !== null, 'el diff');
+    await revisar();
+    const dialogo = espiarDialogo();
+
+    expect(porTestid<HTMLButtonElement>('btn-ayuda-restricciones')?.textContent?.trim()).toBe('¿Cómo funciona?');
+    expect(porTestid('btn-ayuda-restricciones')?.getAttribute('aria-haspopup')).toBe('dialog');
+    expect(porTestid('ayuda-restricciones')).toBeNull();
+    expect(porTestid('tabla-ayuda-restricciones')).toBeNull();
 
     await pulsar('btn-ayuda-restricciones');
-    await esperarA(() => porTestid('tabla-ayuda-restricciones') !== null, 'la tabla de ayuda');
-    expect(porTestid('ayuda-restricciones')?.getAttribute('role')).toBe('region');
-    expect(porTestid('btn-ayuda-restricciones')?.getAttribute('aria-expanded')).toBe('true');
-    const tabla = porTestid('tabla-ayuda-restricciones');
-    expect(tabla?.querySelectorAll('thead th')).toHaveLength(5);
-    const texto = tabla?.textContent ?? '';
-    expect(texto).toContain('max_fotos');
-    expect(texto).toContain('exactamente 1,00');
-    expect(texto).toContain('no se repite');
-    for (const clave of CLAVES_CONFIGURACION) expect(texto, clave).toContain(`(${clave})`);
-    expect(tabla?.querySelectorAll('tbody tr').length ?? 0).toBeGreaterThan(0);
+    expect(porTestid<HTMLButtonElement>('btn-ayuda-restricciones')?.disabled).toBe(false);
 
-    await pulsar('btn-cerrar-ayuda-restricciones');
-    expect(porTestid('ayuda-restricciones')).toBeNull();
+    const abiertas = aperturas(dialogo);
+    expect(abiertas).toHaveLength(1);
+    expect(abiertas[0]![0]).toBe(AyudaConfiguracionComponent);
+    expect(dialogo.open).toHaveBeenCalledWith(
+      AyudaConfiguracionComponent,
+      expect.objectContaining({ ariaLabelledBy: 'qx-ayuda-configuracion-titulo', restoreFocus: true, backdropClass: 'cdk-overlay-dark-backdrop' }),
+    );
+    const ayuda = abiertas[0]![1].data;
+    expect(ayuda.clave).toBe('mapa_calor');
+    expect(ayuda.etiqueta).toBe('Mapa de calor (k mínimo)');
+    expect(ayuda.descripcion).toBeTruthy();
+    expect(ayuda.filas.length).toBeGreaterThan(0);
+    for (const fila of ayuda.filas) expect(fila.clave).toBe('mapa_calor');
+
+    // La pantalla conserva texto, descripción y revisión al abrir la ayuda.
     expect(porTestid<HTMLTextAreaElement>('editor-configuracion')?.value).toContain('"k_minimo": 8');
     expect(porTestid<HTMLInputElement>('input-descripcion-configuracion')?.value).toBe('Subir k en el piloto');
     expect(porTestid('diff-configuracion')).not.toBeNull();
   });
 
-  it('si falla la carga diferida de la ayuda avisa sin impedir editar ni revisar', async () => {
+  it('congela la clave capturada al abrir aunque el selector cambie durante la carga', async () => {
+    const { componente, escribir, pulsar, porTestid, esperarA } = await montar();
+    let resolver!: (ayuda: AyudaConfiguracion) => void;
+    const pendiente = new Promise<AyudaConfiguracion>((resolver_) => { resolver = resolver_; });
+    const cargador = vi.fn((clave: ClaveConfiguracion) => (clave === 'mapa_calor' ? pendiente : Promise.reject(new Error('clave inesperada'))));
+    (componente as unknown as { cargadorAyuda: (clave: ClaveConfiguracion) => Promise<AyudaConfiguracion> }).cargadorAyuda = cargador;
+    await escribir('select-clave-configuracion', 'mapa_calor', 'change');
+
+    await pulsar('btn-ayuda-restricciones');
+    expect(porTestid<HTMLButtonElement>('btn-ayuda-restricciones')?.disabled).toBe(true);
+    expect(porTestid('btn-ayuda-restricciones')?.getAttribute('aria-busy')).toBe('true');
+    // Un segundo intento mientras carga no produce otra apertura.
+    await pulsar('btn-ayuda-restricciones');
+
+    await escribir('select-clave-configuracion', 'pipeline', 'change');
+    resolver({
+      clave: 'mapa_calor',
+      etiqueta: 'Mapa de calor (k mínimo)',
+      descripcion: null,
+      filas: [{ campo: 'k_minimo', clave: 'mapa_calor', regla: 'Obligatorio', significado: 'Debe estar presente.', condicion: null }],
+    });
+    await esperarA(() => aperturas(espiarDialogo()).length > 0, 'la apertura del diálogo');
+
+    expect(cargador).toHaveBeenCalledWith('mapa_calor');
+    const abiertas = aperturas(espiarDialogo());
+    expect(abiertas).toHaveLength(1);
+    expect(abiertas[0]![1].data.clave).toBe('mapa_calor');
+    expect(porTestid<HTMLButtonElement>('btn-ayuda-restricciones')?.disabled).toBe(false);
+  });
+
+  it('si falla la carga de la ayuda avisa sin impedir editar ni revisar', async () => {
     const { componente, escribir, pulsar, revisar, porTestid, esperarA } = await montar();
     // Se sustituye el cargador real para forzar el fallo sin tocar los schemas ni la validación.
-    (componente as unknown as { cargadorAyuda: () => Promise<readonly FilaAyudaRestriccion[]> }).cargadorAyuda = () =>
+    (componente as unknown as { cargadorAyuda: () => Promise<AyudaConfiguracion> }).cargadorAyuda = () =>
       Promise.reject(new Error('sin schemas'));
     await escribir('select-clave-configuracion', 'mapa_calor', 'change');
     await pulsar('btn-ayuda-restricciones');
     await esperarA(() => porTestid('admin-aviso') !== null, 'el aviso de fallo');
-    expect(porTestid('admin-aviso')?.textContent).toContain('No pudimos cargar la ayuda de restricciones');
+    expect(porTestid('admin-aviso')?.textContent).toContain('No pudimos cargar la ayuda de esta configuración');
+    expect(porTestid<HTMLButtonElement>('btn-ayuda-restricciones')?.disabled).toBe(false);
     expect(porTestid<HTMLTextAreaElement>('editor-configuracion')).not.toBeNull();
 
     await escribir('editor-configuracion', '{"version": 1, "k_minimo": 6}');

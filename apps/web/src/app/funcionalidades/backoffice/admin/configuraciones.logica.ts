@@ -183,6 +183,21 @@ export interface FilaAyudaRestriccion {
 }
 
 /**
+ * Instantánea autocontenida de la ayuda de una sola clave, lista para el diálogo contextual. El
+ * contenedor captura la clave al iniciar la apertura y pasa este objeto como `DIALOG_DATA`: un cambio
+ * de selector durante la carga no redirige el diálogo ni consulta signals de fondo.
+ */
+export interface AyudaConfiguracion {
+  readonly clave: ClaveConfiguracion;
+  /** Etiqueta legible de la clave (`ETIQUETA_CLAVE`); el título del diálogo la usa como contexto. */
+  readonly etiqueta: string;
+  /** Descripción raíz del schema principal, recortada; `null` si falta o está vacía. */
+  readonly descripcion: string | null;
+  /** Restricciones del contrato y reglas de negocio de la clave, en el orden de `compilarRestriccionesAyuda`. */
+  readonly filas: readonly FilaAyudaRestriccion[];
+}
+
+/**
  * Reglas de negocio que JSON Schema no puede expresar y que la base sí comprueba (triggers de sumas
  * y de metas repetidas). Se muestran una sola vez, después de las filas derivadas de su clave, para
  * no duplicar la fuente: si la regla cambia, cambia aquí y en su spec.
@@ -463,19 +478,20 @@ function indexarEsquemas(esquemas: readonly SchemaAyuda[]): Map<string, SchemaAy
 }
 
 /**
- * Carga y compila la ayuda de las diez claves, en el orden canónico de `CLAVES_CONFIGURACION`.
- * Usa el mismo cargador crudo del validador y no muta los schemas. Añade al final de cada clave sus
- * reglas de negocio externas (`REGLAS_ADICIONALES_AYUDA`).
+ * Carga y compila la ayuda de una sola clave: su schema principal, sus dependencias directas y sus
+ * reglas de negocio externas (`REGLAS_ADICIONALES_AYUDA`), añadidas al final en el orden declarado.
+ * Reutiliza el mismo cargador crudo del validador, no muta los schemas y no carga claves ajenas.
+ * La descripción raíz se toma solo de `principal.description` (recortada); cualquier otra cosa es `null`.
  */
-export async function cargarAyudaConfiguraciones(): Promise<FilaAyudaRestriccion[]> {
-  const filas: FilaAyudaRestriccion[] = [];
-  for (const clave of CLAVES_CONFIGURACION) {
-    const { principal, dependencias } = await cargarEsquemaConDependencias(ESQUEMA_POR_CLAVE[clave]);
-    const indice = indexarEsquemas([principal as unknown as SchemaAyuda, ...(dependencias as readonly unknown[] as SchemaAyuda[])]);
-    filas.push(...compilarRestriccionesAyuda(clave, principal as unknown as SchemaAyuda, indice));
-    for (const adicional of REGLAS_ADICIONALES_AYUDA) {
-      if (adicional.clave === clave) filas.push(adicional);
-    }
+export async function cargarAyudaConfiguracion(clave: ClaveConfiguracion): Promise<AyudaConfiguracion> {
+  const { principal, dependencias } = await cargarEsquemaConDependencias(ESQUEMA_POR_CLAVE[clave]);
+  const schemaPrincipal = principal as unknown as SchemaAyuda;
+  const indice = indexarEsquemas([schemaPrincipal, ...(dependencias as readonly unknown[] as SchemaAyuda[])]);
+  const filas: FilaAyudaRestriccion[] = [...compilarRestriccionesAyuda(clave, schemaPrincipal, indice)];
+  for (const adicional of REGLAS_ADICIONALES_AYUDA) {
+    if (adicional.clave === clave) filas.push(adicional);
   }
-  return filas;
+  const bruta = schemaPrincipal['description'];
+  const descripcion = typeof bruta === 'string' && bruta.trim() !== '' ? bruta.trim() : null;
+  return { clave, etiqueta: ETIQUETA_CLAVE[clave], descripcion, filas };
 }

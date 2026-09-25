@@ -2,11 +2,14 @@ import { Dialog } from '@angular/cdk/dialog';
 import type { EnvironmentProviders, Provider, Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { of } from 'rxjs';
+import { vi } from 'vitest';
 
 /**
  * Utilidades de los specs de las secciones de administración: un `Dialog` que responde sin abrir
  * nada (la confirmación se «acepta» o «cancela» según `respuesta`) y el montaje de un componente
- * con sus proveedores. Solo para specs: `*.fixtures.ts` queda fuera de la cobertura.
+ * con sus proveedores. `open` es espiable y `openDialogs` arranca vacío para las guardias
+ * anti-doble-apertura; el spec lo consulta con `TestBed.inject(Dialog)`.
+ * Solo para specs: `*.fixtures.ts` queda fuera de la cobertura.
  */
 export function proveedorDialogo(respuesta: boolean | (() => boolean) = true): Provider {
   return dialogoFalso(respuesta).proveedor;
@@ -21,11 +24,11 @@ export interface DialogoFalso {
 /** Como `proveedorDialogo`, pero cuenta las aperturas para esperar a la confirmación en vez de al reloj. */
 export function dialogoFalso(respuesta: boolean | (() => boolean) = true): DialogoFalso {
   let aperturas = 0;
-  const open = () => {
+  const open = vi.fn(() => {
     aperturas++;
     return { closed: of(typeof respuesta === 'function' ? respuesta() : respuesta) };
-  };
-  return { proveedor: { provide: Dialog, useValue: { open } }, aperturas: () => aperturas };
+  });
+  return { proveedor: { provide: Dialog, useValue: { open, openDialogs: [] } }, aperturas: () => aperturas };
 }
 
 export interface Montaje<T> {
