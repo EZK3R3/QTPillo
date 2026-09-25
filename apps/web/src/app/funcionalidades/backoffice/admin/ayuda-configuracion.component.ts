@@ -65,7 +65,8 @@ const TITULO_ID = 'qx-ayuda-configuracion-titulo';
     .tabla { width: 100%; border-collapse: collapse; font-size: var(--qx-size-sm); }
     .tabla th, .tabla td { padding: var(--qx-space-1) var(--qx-space-2); border-bottom: 1px solid var(--qx-border-soft); text-align: left; vertical-align: top; }
     .tabla th { font-size: var(--qx-size-xs); color: var(--qx-text-muted); background: var(--qx-bg-subtle); }
-    .mono { font-family: var(--qx-font-mono); font-size: var(--qx-size-xs); overflow-wrap: anywhere; }
+    .tabla th:first-child, .tabla td:first-child { width: 30%; min-width: 15rem; }
+    .mono { font-family: var(--qx-font-mono); font-size: var(--qx-size-xs); overflow-wrap: break-word; }
     .acciones { display: flex; justify-content: flex-end; }
   `,
 })
