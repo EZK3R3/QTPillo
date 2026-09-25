@@ -22,5 +22,7 @@ def test_snapshot_real_lista_hallazgos(capsys):
     assert codigo == 2
     assert salida["ok"] is False
     productores = {h["productor_id"] for h in salida["capacidad"]["sin_capacidad"]}
-    assert {"motor-reglas-pico-placa", "deteccion-objetos"} <= productores
+    assert "deteccion-objetos" in productores
+    # gps_en_ciudad / exif_gps_desvio tienen evaluador determinista registrado.
+    assert "motor-reglas-pico-placa" not in productores
     assert salida["formato"]["ok"] is True

@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
- * Genera src/environments/environment.ts, environment.development.ts y src/index.desarrollo.html a partir
+ * Genera src/environments/environment.ts, environment.development.ts, environment.captura.ts y src/index.desarrollo.html a partir
  * de variables PUBLIC_*. Precedencia única (también la usa servir-dist.mjs): la variable del proceso manda sobre
  * apps/web/.env aunque esté vacía (`PUBLIC_API_URL= pnpm … check` aísla un gate); sin ella, el valor de .env; vacío
  * o ausente en ambos, el predeterminado. Sin dependencias.
  *
  * Nunca lee ni escribe secretos: solo la URL y la clave anon/publishable de Supabase, los adaptadores de
  * ingesta y decisión, la URL de la API, el proveedor y la clave pública del CAPTCHA, el intervalo de polling, la
- * superficie del despliegue y los orígenes públicos del portal y del backoffice.
+ * superficie del despliegue, los orígenes públicos del portal y del backoffice y el modo de la galería de la captura.
  *
  * Guardas (exit 1):
  * - PUBLIC_SUPABASE_ANON_KEY es una clave pública: un JWT cuyo payload trae `role: anon` o una clave
@@ -28,6 +28,9 @@
  *   `backoffice` exige PUBLIC_PORTAL_URL, ambas un origen `https://` sin ruta (loopback solo sin `--produccion`, como la
  *   API; DA-30) y distintas entre sí. En `todo` son opcionales y, si están, cumplen la misma regla. Navegar al otro
  *   origen con `location.assign` no exige tocar `connect-src` ni `form-action`.
+ * - PUBLIC_CAPTURA_GALERIA ('' | demo, por defecto vacía; DA-61): `demo` muestra «Subir desde galería» en la captura
+ *   ciudadana; cualquier otro valor es exit 1. Se escribe en src/environments/environment.captura.ts, que solo importa
+ *   la captura (chunk lazy): el valor no suma bytes al bundle inicial.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -37,6 +40,7 @@ const raiz = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const rutaEnv = resolve(raiz, '.env');
 const rutaIndex = resolve(raiz, 'src', 'index.html');
 const rutaIndexDesarrollo = resolve(raiz, 'src', 'index.desarrollo.html');
+const rutaIndexBackoffice = resolve(raiz, 'src', 'index.backoffice.html');
 const destino = resolve(raiz, 'src', 'environments');
 
 export const PROVEEDORES_CAPTCHA = ['', 'turnstile'];
@@ -46,6 +50,8 @@ export const ADAPTADORES_INGESTA = ['rpc', 'api'];
 export const ADAPTADORES_DECISION = ['insert', 'api'];
 /** Superficies de despliegue de la única app (DA-54); `todo` es el predeterminado. */
 export const SUPERFICIES = ['portal', 'backoffice', 'todo'];
+/** Modos de la galería de la captura (DA-61): vacío = oculta (por defecto); `demo` = botón «Subir desde galería». */
+export const MODOS_GALERIA = ['', 'demo'];
 export const LOOPBACK = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i;
 
 /** Parseo mínimo de .env: KEY=valor, comentarios con #, comillas simples o dobles opcionales. */
@@ -294,6 +300,18 @@ export function validarSuperficie({ superficie, backofficeUrl, portalUrl, produc
   return { superficie: leida, backofficeUrl: backoffice.origen, portalUrl: portal.origen, errores };
 }
 
+/**
+ * Galería de la captura (DA-61): vacía (oculta, el valor por defecto) o `demo`. Un valor desconocido es error con el
+ * mensaje de qué hace cada uno; nunca se interpreta como «activada».
+ */
+export function validarGaleria(valor) {
+  const leido = String(valor ?? '').trim();
+  if (MODOS_GALERIA.includes(leido)) return [];
+  return [
+    `PUBLIC_CAPTURA_GALERIA debe ser vacía o 'demo' (llegó ${JSON.stringify(leido)}): 'demo' muestra «Subir desde galería» en la captura ciudadana (reporte con origen galeria); vacía la oculta`,
+  ];
+}
+
 /** src/index.html de producción: nunca `http://` ni `unsafe-eval` (DA-30, DA-29). */
 export function validarIndexProduccion(html) {
   const errores = [];
@@ -304,6 +322,8 @@ export function validarIndexProduccion(html) {
 
 const COMENTARIO_GENERADO =
   '<!-- GENERADO por scripts/generar-environment.mjs a partir de src/index.html: no editar ni versionar. -->';
+const COMENTARIO_GENERADO_BACKOFFICE =
+  "<!-- GENERADO por scripts/generar-environment.mjs a partir de src/index.html, sin 'wasm-unsafe-eval' (superficie backoffice): no editar ni versionar. -->";
 
 function anadirOrigenConnectSrc(politica, origen) {
   const bloques = politica
@@ -334,6 +354,42 @@ export function generarIndexDesarrollo(html, urls) {
   });
 }
 
+/**
+ * Índice de la superficie `backoffice` (A-06): el mismo que el de desarrollo (src/index.html más los orígenes loopback
+ * que admita el modo) sin `'wasm-unsafe-eval'` en la meta CSP. El backoffice no ejecuta WebAssembly (el detector de
+ * vehículos es de la captura ciudadana), así que su documento queda protegido aunque el hosting no envíe la cabecera
+ * CSP. Lo usa `configurations.backoffice.index` de angular.json; `portal` y `todo` siguen con src/index.html.
+ */
+export function generarIndexBackoffice(htmlDesarrollo) {
+  const sinMarca = htmlDesarrollo.replace(COMENTARIO_GENERADO, COMENTARIO_GENERADO_BACKOFFICE);
+  return sinMarca.replace(/<meta\b[^>]*>/gi, (etiqueta) => {
+    if (!/http-equiv\s*=\s*["']content-security-policy["']/i.test(etiqueta)) return etiqueta;
+    return etiqueta.replace(/(\bcontent\s*=\s*")([^"]*)(")/i, (_, antes, politica, despues) => {
+      const bloques = politica
+        .split(';')
+        .map((b) => b.trim())
+        .filter(Boolean)
+        .map((b) => (/^script-src(\s|$)/i.test(b) ? b.split(/\s+/).filter((f) => f.toLowerCase() !== "'wasm-unsafe-eval'").join(' ') : b));
+      return `${antes}${bloques.join('; ')}${despues}`;
+    });
+  });
+}
+
+/**
+ * environment.captura.ts: lo que solo lee la captura ciudadana. Vive fuera de environment.ts para que el valor viaje
+ * en el chunk lazy de `/reportar` y no en el bundle inicial. Igual en producción y en desarrollo.
+ */
+export function cuerpoCaptura(capturaGaleria) {
+  return `// GENERADO por scripts/generar-environment.mjs — no editar ni versionar.
+// Fuente: PUBLIC_CAPTURA_GALERIA. Solo lo importa la captura (chunk lazy), nunca el bundle inicial.
+import type { EntornoCaptura } from './environment.tipo';
+
+export const entornoCaptura: EntornoCaptura = {
+  capturaGaleria: ${JSON.stringify(capturaGaleria)},
+};
+`;
+}
+
 function principal(argumentos) {
   const produccion = argumentos.includes('--produccion');
   const archivo = leerEnv(rutaEnv);
@@ -357,6 +413,7 @@ function principal(argumentos) {
   const captchaSiteKey = leer('PUBLIC_CAPTCHA_SITE_KEY');
   // Sin definir: `api` cuando hay API, `insert` con aviso cuando no (validarDecision).
   const decisionLeido = leer('PUBLIC_DECISION_ADAPTADOR', '');
+  const capturaGaleria = leer('PUBLIC_CAPTURA_GALERIA');
   const html = existsSync(rutaIndex) ? readFileSync(rutaIndex, 'utf8') : '';
   const superficie = validarSuperficie({
     superficie: leer('PUBLIC_SUPERFICIE', 'todo'),
@@ -378,6 +435,7 @@ function principal(argumentos) {
   const decision = validarDecision({ adaptador: decisionLeido, apiUrl });
   errores.push(...decision.errores);
   errores.push(...superficie.errores);
+  errores.push(...validarGaleria(capturaGaleria));
   avisos.push(...decision.avisos);
   if (errores.length) {
     for (const e of errores) console.error(`generar-environment: ${e}`);
@@ -408,15 +466,19 @@ export const environment: Environment = {
   mkdirSync(destino, { recursive: true });
   writeFileSync(resolve(destino, 'environment.ts'), cuerpo(true), 'utf8');
   writeFileSync(resolve(destino, 'environment.development.ts'), cuerpo(false), 'utf8');
-  writeFileSync(rutaIndexDesarrollo, generarIndexDesarrollo(html, [apiUrl, mcpUrl]), 'utf8');
+  writeFileSync(resolve(destino, 'environment.captura.ts'), cuerpoCaptura(capturaGaleria), 'utf8');
+  const indexDesarrollo = generarIndexDesarrollo(html, [apiUrl, mcpUrl]);
+  writeFileSync(rutaIndexDesarrollo, indexDesarrollo, 'utf8');
+  writeFileSync(rutaIndexBackoffice, generarIndexBackoffice(indexDesarrollo), 'utf8');
 
   for (const aviso of avisos) console.warn(`generar-environment: AVISO: ${aviso}`);
   const origen = existsSync(rutaEnv) ? 'variables del proceso y apps/web/.env (el proceso manda)' : 'variables del proceso';
   console.log(
-    `generar-environment: environment.ts, environment.development.ts e index.desarrollo.html escritos desde ${origen} ` +
+    `generar-environment: environment.ts, environment.development.ts, environment.captura.ts, index.desarrollo.html e index.backoffice.html escritos desde ${origen} ` +
       `(supabaseUrl ${supabaseUrl ? 'definida' : 'VACÍA'}, anonKey ${supabaseAnonKey ? 'definida' : 'VACÍA'}, ` +
       `ingesta=${ingestaAdaptador}, decision=${decision.adaptador}, api=${apiUrl ? (esLoopback(apiUrl) ? 'loopback (solo desarrollo)' : 'definida') : 'sin definir'}, ` +
       `captcha=${captchaSiteKey ? captchaProveedor : 'desactivado'}, superficie=${superficie.superficie}, ` +
+      `galeria=${capturaGaleria || 'oculta'}, ` +
       `mcp=${mcpUrl ? (esLoopback(mcpUrl) ? 'loopback (solo desarrollo)' : 'definido') : 'sin definir'}, ` +
       `pollingMs=${pollingMs}${produccion ? ', modo producción' : ''}).`,
   );

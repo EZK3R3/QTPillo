@@ -14,7 +14,6 @@ import {
   lucideArrowRight,
   lucideBookOpen,
   lucideCamera,
-  lucideCameraOff,
   lucideCar,
   lucideEyeOff,
   lucideFingerprint,
@@ -30,6 +29,7 @@ import { EsqueletoComponent } from '../compartido/ui/esqueleto.component';
 import { IsologoComponent } from '../compartido/ui/isologo.component';
 import { PatronConvergenciaComponent } from '../compartido/ui/patron-convergencia.component';
 import { PanelAccesoComponent } from '../funcionalidades/cuenta/panel-acceso.component';
+import { MODO_GALERIA } from '../funcionalidades/captura/galeria/modo-galeria';
 import { RecordatorioPicoPlacaComponent } from '../funcionalidades/infracciones/recordatorio-pico-placa.component';
 import { ConsultaRapidaComponent } from './consulta-rapida.component';
 
@@ -84,8 +84,20 @@ const PASOS: readonly Paso[] = [
   },
 ];
 
+/**
+ * La primera garantía depende del modo de la galería (DA-61): sin galería la evidencia solo nace en la cámara; con el
+ * modo demo declarado (`PUBLIC_CAPTURA_GALERIA=demo`) también se puede subir una foto, y la portada no lo oculta.
+ */
+const GARANTIA_FOTO: Readonly<Record<'' | 'demo', Garantia>> = {
+  '': { titulo: 'Foto en vivo', texto: 'La evidencia nace en la cámara del teléfono; así no se cuelan fotos viejas o editadas.', icono: 'lucideCamera' },
+  demo: {
+    titulo: 'Foto en vivo',
+    texto: 'Foto en vivo por defecto; en esta demostración también puedes subir una foto de galería, que queda marcada como tal.',
+    icono: 'lucideCamera',
+  },
+};
+
 const GARANTIAS: readonly Garantia[] = [
-  { titulo: 'Sin galería', texto: 'Solo cámara en vivo. Así nadie puede enviar fotos viejas o editadas como si fueran de hoy.', icono: 'lucideCameraOff' },
   { titulo: 'Tu identidad no se publica', texto: 'La verificación pública de un expediente no muestra quién lo reportó.', icono: 'lucideEyeOff' },
   { titulo: 'No acusamos a nadie', texto: 'La tecnología ayuda a revisar, pero cada decisión la toma una persona.', icono: 'lucideUserCheck' },
   { titulo: 'Todo se puede verificar', texto: 'Cualquier persona puede comprobar que la evidencia de un expediente no se alteró.', icono: 'lucideQrCode' },
@@ -118,7 +130,6 @@ const GARANTIAS: readonly Garantia[] = [
       lucideArrowRight,
       lucideBookOpen,
       lucideCamera,
-      lucideCameraOff,
       lucideCar,
       lucideEyeOff,
       lucideFingerprint,
@@ -297,7 +308,8 @@ export class InicioComponent {
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly pasos = PASOS;
-  protected readonly garantias = GARANTIAS;
+  /** `environment.captura` viaja con MODO_GALERIA en chunks diferidos (portada y captura), nunca en el inicial. */
+  protected readonly garantias: readonly Garantia[] = [GARANTIA_FOTO[inject(MODO_GALERIA)], ...GARANTIAS];
   protected readonly accesos = ACCESOS;
   protected readonly pasoActivo = signal<number | null>(0);
 

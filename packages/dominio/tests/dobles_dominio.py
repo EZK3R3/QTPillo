@@ -455,6 +455,23 @@ def cuerpo_ingesta(*evidencias: dict) -> dict:
     }
 
 
+def metadatos_captura(via: str = "camara") -> dict:
+    """`metadatos_captura.v1` mínimo y coherente: `camara` con ajustes de la pista, `galeria` con archivo de origen."""
+    metadatos: dict = {
+        "version": 1,
+        "via": via,
+        "dispositivo": {"plataforma": "Android", "movil": True},
+        "exif_escrito": {"make": "Google", "gps": True},
+        "campos": {"capturado_en": "camara" if via == "camara" else "exif_archivo", "ubicacion": "gps_dispositivo"},
+        "campos_completados": [],
+    }
+    if via == "camara":
+        metadatos["camara"] = {"ancho_px": 1920, "alto_px": 1440, "facing_mode": "environment"}
+    else:
+        metadatos["archivo"] = {"mime_origen": "image/jpeg", "exif_presente": True, "convertido": False}
+    return metadatos
+
+
 def evidencia_ingesta(ruta: str = RUTA, tamano: int = len(JPEG), mime: str = "image/jpeg", orden: int = 1) -> dict:
     return {
         "ruta_storage": ruta,

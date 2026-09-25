@@ -8,7 +8,7 @@ Cómo aplicar las migraciones de `supabase/migrations/` y correr las pruebas, en
 |---|---|
 | Node ≥ 20.19 + pnpm 10.29 (raíz); Node `^22.22.3` para `apps/web` | `node -v && pnpm -v` |
 | Supabase CLI | `supabase --version` (actualizar solo entre lotes) |
-| Docker Desktop (solo para la vía A) | `docker ps` responde |
+| Docker Desktop o Podman (solo para la vía A; Podman en §1.2) | `docker ps` o `podman machine list` responde |
 | PostgreSQL 17 local (solo para la vía B) | `psql --version` y el servicio `postgresql-x64-17` corriendo |
 | Python 3.13 + uv (servicios) | `uv --version` |
 
@@ -35,11 +35,13 @@ pnpm verify
 
 `uv.lock` fija el entorno. Worker es un paquete instalable del workspace y declara `qtpillo-pixelguard`; por eso el comando documentado no necesita `PYTHONPATH`. `pnpm verify` valida documentación, contratos y el lector TAP; no compila ni prueba `apps/web` (§6).
 
+En Windows, `pnpm verify` necesita además el ejecutable `uv.exe` en el PATH: la suite del worker (`services/worker/tests/test_runtime.py`) lanza `uv run` como proceso, y `python -m uv` no basta para eso. Si `uv --version` no responde después de `pip install`, `pip` lo dejó en la carpeta Scripts de Python del usuario (`%APPDATA%\Python\Python313\Scripts`; la imprime `python -c "import sysconfig; print(sysconfig.get_path('scripts', 'nt_user'))"`): anteponerla al PATH de la sesión, `export PATH="$APPDATA/Python/Python313/Scripts:$PATH"` en Git Bash o `$env:Path = "$env:APPDATA\Python\Python313\Scripts;$env:Path"` en PowerShell.
+
 ## 1. Vía A: Supabase local con Docker (la definitiva)
 
 ```bash
 supabase start          # levanta Postgres 17, Auth, Storage, Realtime; imprime URL y claves locales
-pnpm db:reset           # aplica los 101 archivos de migración + seed.sql desde cero
+pnpm db:reset           # aplica los 104 archivos de migración + seed.sql desde cero
 pnpm db:test            # pruebas pgTAP de supabase/tests/
 pnpm db:types           # tipos TS de los esquemas public y antifraude -> packages/contracts/generated/database.types.ts
 ```
@@ -67,6 +69,20 @@ Las dos plantillas son HTML mínimo sin recursos externos: llevan el enlace (`{{
 `db push` no lleva `config.toml` al proyecto remoto: la Auth remota se configura aparte por la Management API, leyendo antes la configuración vigente y contrastando con ella los nombres de campo. En `qtpillo-development` están aplicados `site_url = http://localhost:4200`, `uri_allow_list = http://localhost:4200,http://localhost:4200/**` y `mailer_otp_length = 6`.
 
 Las plantillas y los asuntos de correo no son configurables ahí: en el plan gratuito con el proveedor de correo por defecto, la Management API responde HTTP 400 («Email template modification is not available for free tier projects using the default email provider»), y ese rechazo alcanza también a `mailer_subjects_*`. Los correos remotos salen con la plantilla y el asunto por defecto de Supabase —solo el enlace— y el código de 6 dígitos únicamente llega al correo con un SMTP propio; las plantillas de `supabase/templates/` rigen en local a través de `config.toml`. El SMTP integrado de Supabase tiene una cuota baja y solo entrega a destinatarios del equipo del proyecto; un SMTP propio queda fuera del piloto.
+
+### 1.2 Supabase local sobre Podman
+
+Cuando Docker Desktop no arranca, el CLI de Supabase funciona sobre una máquina de Podman, que expone una API compatible con la de Docker en una tubería con nombre de Windows:
+
+```bash
+podman machine start                                          # máquina por defecto: podman-machine-default
+export DOCKER_HOST=npipe:////./pipe/podman-machine-default    # PowerShell: $env:DOCKER_HOST = 'npipe:////./pipe/podman-machine-default'
+supabase start -x studio,logflare,vector
+```
+
+- `DOCKER_HOST` vale para la sesión: cada terminal nueva lo necesita otra vez, también la que ejecute `supabase stop`, `pnpm db:reset`, `pnpm db:test` o `pnpm db:types`, que funcionan igual que con Docker.
+- Studio se excluye porque monta la carpeta `supabase/snippets` del árbol de trabajo y ese montaje no arranca sobre la máquina de Podman. Sin Studio, la base se consulta con `psql` y la URL de `supabase status`.
+- `logflare` y `vector` son la pila de Analytics. Sin ellos el CLI avisa de que Analytics no está disponible: el aviso es inofensivo, porque ni las migraciones, ni las pruebas, ni la web, ni la API usan esos registros.
 
 ## 2. Vía B: arnés sobre PostgreSQL local (sin Docker)
 
@@ -115,11 +131,11 @@ Las huellas se guardan fuera del repositorio. La misma consulta sirve contra el 
 
 ## 3. Flujo de un cambio de esquema
 
-1. `pnpm db:new <NN>_<tema>` crea `supabase/migrations/<ts>_<NN>_<tema>.sql`; cabecera de plantilla (lote, depende de, idempotente). El timestamp tiene que ser mayor que la última versión del directorio y `NN` el lote siguiente al mayor. Mientras el historial tenga versiones con fecha futura (hoy llega a `20260929000300`), el que genera el CLI con la hora actual quedaría ordenado antes que ellas y un `db reset` aplicaría el lote nuevo antes que los que redefine, divergiendo del remoto: en ese caso el archivo se crea a mano con la última versión más uno.
+1. `pnpm db:new <NN>_<tema>` crea `supabase/migrations/<ts>_<NN>_<tema>.sql`; cabecera de plantilla (lote, depende de, idempotente). El timestamp tiene que ser mayor que la última versión del directorio y `NN` el lote siguiente al mayor. Mientras el historial tenga versiones con fecha futura (hoy llega a `20261001000200`), el que genera el CLI con la hora actual quedaría ordenado antes que ellas y un `db reset` aplicaría el lote nuevo antes que los que redefine, divergiendo del remoto: en ese caso el archivo se crea a mano con la última versión más uno.
 
    ```bash
-   ls supabase/migrations | tail -1            # 20260929000300_93_…
-   touch supabase/migrations/20260929000400_94_<tema>.sql
+   ls supabase/migrations | tail -1            # 20261001000200_96_…
+   touch supabase/migrations/20261001000300_97_<tema>.sql
    python scripts/verificar_base.py            # falla si un lote queda ordenado después de otro mayor
    ```
 2. Escribir SQL idempotente. Una correctiva puede redefinir una función; su definición vigente es la última aplicada. No modificar la migración original.
@@ -131,7 +147,7 @@ Las huellas se guardan fuera del repositorio. La misma consulta sirve contra el 
 
 Solo la persona designada, una a la vez, y únicamente sobre el proyecto del reto.
 
-El proyecto `qtpillo-development` conserva el historial inicial de 51 migraciones y los lotes forward ya reconciliados. El árbol de este repositorio contiene 101 archivos de migración (100 numerados, lotes 01–93, y 1 legacy); el número de lote 86 lo llevan dos archivos, `20260922132238_86_decisiones_mcp` y `20260925000100_86_retirar_deepseek_ia_generada`, así que se citan por versión completa. El remoto tiene 98 versiones aplicadas: todas las de este árbol hasta `20260928000100_90_grant_extensions_worker`. Quedan solo locales `20260929000100_91_neurocnt_corpus_contenido`, `20260929000200_92_neurocnt_toma_por_ejecucion` y `20260929000300_93_cobertura_sin_canceladas`; `supabase migration list --linked` las muestra con la columna remota vacía y ninguna versión remota sin archivo local. Una versión solo remota no se repara ni se revierte: `migration repair --status reverted` borraría su registro. La instalación inicial está en [verificación del 2026-09-10](VERIFICACION-SUPABASE-2026-09-10.md) y la evidencia de los push posteriores, con sus comandos y resultados, en [verificacion-base.md](verificacion-base.md). No recrearlo ni volver a sembrarlo.
+El proyecto `qtpillo-development` conserva el historial inicial de 51 migraciones y los lotes forward ya reconciliados. El árbol de este repositorio contiene 104 archivos de migración (103 numerados, lotes 01–96, y 1 legacy); el número de lote 86 lo llevan dos archivos, `20260922132238_86_decisiones_mcp` y `20260925000100_86_retirar_deepseek_ia_generada`, así que se citan por versión completa. El remoto tiene 98 versiones aplicadas: todas las de este árbol hasta `20260928000100_90_grant_extensions_worker`. Quedan solo locales `20260929000100_91_neurocnt_corpus_contenido`, `20260929000200_92_neurocnt_toma_por_ejecucion`, `20260929000300_93_cobertura_sin_canceladas`, `20260930000100_94_neurocnt_clasificaciones_insert`, `20261001000100_95_mcp_oauth_opencode` y `20261001000200_96_expediente_captura` (verificar con `supabase migration list --linked` antes de cada push: la web que envía `metadatos_captura` exige el lote 96 aplicado, §6.5); el listado las muestra con la columna remota vacía y ninguna versión remota sin archivo local. Una versión solo remota no se repara ni se revierte: `migration repair --status reverted` borraría su registro. La instalación inicial está en [verificación del 2026-09-10](VERIFICACION-SUPABASE-2026-09-10.md) y la evidencia de los push posteriores, con sus comandos y resultados, en [verificacion-base.md](verificacion-base.md). No recrearlo ni volver a sembrarlo.
 
 ```bash
 supabase login
@@ -195,7 +211,8 @@ Después del push:
 
 | síntoma | causa | qué hacer |
 |---|---|---|
-| `docker ps` no conecta | Docker Desktop no está corriendo o necesita interacción (WSL) | abrirlo a mano; `wsl --update` como administrador; mientras tanto, vía B |
+| `docker ps` no conecta | Docker Desktop no está corriendo o necesita interacción (WSL) | abrirlo a mano; `wsl --update` como administrador; mientras tanto, Podman (§1.2) o vía B |
+| `supabase start` sobre Podman falla al montar `supabase/snippets` | Studio monta esa carpeta del árbol de trabajo | excluirlo: `supabase start -x studio,logflare,vector` (§1.2) |
 | `create extension … with schema extensions` falla en `db reset` | la imagen local no trae esa extensión en `extensions` | probar sin `with schema extensions` y anotarlo en `modelo-datos.md` |
 | `WIN1252 … no tiene equivalente en UTF8` | `psql` en Windows toma el codepage de la consola | `export PGCLIENTENCODING=UTF8` (el arnés ya lo hace; `supabase db reset` no lo sufre) |
 | Un test pgTAP falla | es información | leer la aserción: cada una dice qué garantía protege |
@@ -240,6 +257,7 @@ pnpm --filter web entorno                     # regenera los environments tras e
 | `PUBLIC_SUPERFICIE` | `todo` (por defecto), `portal` o `backoffice` (§6.7) |
 | `PUBLIC_BACKOFFICE_URL` | origen `https://` del backoffice; obligatoria con `portal`, opcional en `todo` |
 | `PUBLIC_PORTAL_URL` | origen `https://` del portal ciudadano; obligatoria con `backoffice` |
+| `PUBLIC_CAPTURA_GALERIA` | vacía (por defecto): la captura es solo en vivo, sin botón ni `<input type="file">` en `/reportar`; `demo`: «Subir desde galería» con la insignia «Modo demo» y reportes con `origen_captura = galeria`, que el análisis penaliza sin vetar ([decisiones.md](arquitectura/decisiones.md) DA-61). Solo para demostraciones, nunca en un despliegue ciudadano real; cualquier otro valor termina con exit 1 |
 
 Las variables del proceso prevalecen sobre `apps/web/.env` (aunque estén vacías), igual en `generar-environment.mjs` y `servir-dist.mjs`. La guarda (`scripts/generar-environment.mjs`) termina con exit 1 ante nombres de secreto, `PUBLIC_SUPABASE_URL` sin `https://`, una `PUBLIC_SUPABASE_ANON_KEY` que no sea pública (el payload del JWT debe declarar `role = anon`, o la clave empezar por `sb_publishable_`; se rechazan `sb_secret_` y cualquier otro rol), una `PUBLIC_API_URL` que incumple la regla anterior (si falta el origen en `connect-src`, el mensaje indica cuál añadir), `http://` o `unsafe-eval` en `src/index.html`, proveedor y clave de CAPTCHA que no van juntos o no coinciden con la CSP, o una superficie sin su origen cruzado (`https://` sin ruta; loopback solo fuera de producción; nunca los dos iguales). Contra Supabase local, `supabase/config.toml` habilita los inicios de sesión anónimos, usa `http://localhost:4200` como URL del sitio y redirección de Auth y define las plantillas de correo (§1.1).
 
@@ -273,6 +291,13 @@ pnpm --filter web e2e:produccion   # tras build: dist con cabeceras de hosting, 
 
 Un solo proceso de compilación a la vez sobre `apps/web`: varias suites de Vitest o builds simultáneos compiten por la caché y los forks. El gate de producción no inicia sesión ni consume la cuota; necesita Chromium de Playwright (§6.1).
 
+**Modelo del detector de vehículos.** `start`, `check` y `build` ejecutan antes `apps/web/scripts/descargar-detector.mjs` (a mano: `pnpm --filter web detector`). El script baja EfficientDet-Lite0 float16 (7 254 339 bytes) desde la URL de `apps/web/detector.manifiesto.json` a `apps/web/public/modelos/detector/`, carpeta ignorada por git: los pesos nunca entran al repositorio. Solo lo instala si su SHA-256 coincide con el del manifiesto; descarga a un temporal y renombra, así que nunca deja un modelo a medias, y no vuelve a bajar un modelo ya verificado. Siempre escribe `estado.json`, que la PWA lee antes de pedir el wasm.
+
+- **Licencia de los pesos: Apache-2.0 por confirmar.** Ninguna fuente oficial de Google asigna licencia a estos pesos. La página del detector ([developers.google.com/edge/mediapipe/solutions/vision/object_detector](https://developers.google.com/edge/mediapipe/solutions/vision/object_detector)) los lista con su URL, pero su única declaración es «Except as otherwise noted, the content of this page is licensed under the Creative Commons Attribution 4.0 License, and code samples are licensed under the Apache 2.0 License», que cubre el texto y los ejemplos, no los modelos, y no enlaza ninguna *model card*. [google/automl](https://github.com/google/automl/tree/master/efficientdet) (código Apache-2.0) publica el checkpoint `efficientdet-lite0.tgz` sin licencia para los pesos («NOTE: this is not an official Google product.»), y nada acredita que el `.tflite` de MediaPipe derive de él. El binario trae el bloque `TFLITE_METADATA` sin licencia, autor ni copyright. Apache-2.0 es la licencia del código de MediaPipe, no una declaración sobre este archivo: se confirma con Google antes de redistribuir los pesos (hoy no se redistribuyen). La evidencia, con URL y fragmento, está en `evidencia_licencia` del manifiesto (`licencia_confirmada: false`).
+- **Sin red o con otra huella**, avisa y sigue: el build sale sin modelo y la captura arranca en «Selección manual», con la marca por *tap*, sin pedir nada más a la red. Con `QX_DETECTOR_OBLIGATORIO=1` el aviso es un error (builds de demostración o de CI que exijan el detector).
+- **El wasm de MediaPipe** no se descarga: `angular.json` lo copia de `node_modules/@mediapipe/tasks-vision/wasm` a `/mediapipe/wasm/`. El service worker guarda modelo y wasm en el grupo `detector`, que se carga bajo demanda (`installMode: lazy`).
+- **La inferencia es local**: ni fotogramas ni detecciones salen del dispositivo, y el registrador de uso de MediaPipe queda desactivado.
+
 ### 6.4 e2e contra `qtpillo-development`
 
 1. `apps/web/.env` con la URL y la clave anon de `qtpillo-development`.
@@ -302,6 +327,8 @@ Máximo 3 corridas por hora (30 inicios de sesión por hora por IP). La captura 
 | Chromium «Target crashed» o workers que terminan con código 3221225794 en e2e | demasiados workers de Playwright para la memoria disponible | limitar `--workers` y correr por grupos (§6.4) |
 | `generar-environment: …` | variable inválida | corregir `apps/web/.env` según el mensaje |
 | La decisión falla con `DEC-SOLO-API` | la web no tiene API: sin `PUBLIC_API_URL` las decisiones caen en `insert` y la base no concede INSERT sobre `decisiones` a las sesiones | arrancar la API (§7), fijar `PUBLIC_API_URL`, regenerar el entorno y reiniciar `ng serve` (§6.2) |
+| La captura muestra siempre «Selección manual» | el build salió sin modelo (sin red o huella distinta: `apps/web/public/modelos/detector/estado.json` con `disponible: false`) o la superficie no permite compilar WebAssembly (backoffice, o una cabecera de hosting sin `'wasm-unsafe-eval'`) | `pnpm --filter web detector` con red y reconstruir; revisar la CSP (§6.6). La marca por *tap* funciona mientras tanto |
+| La ingesta falla al crear el reporte desde la web | la base a la que apunta la web no tiene el lote 96: `crear_reporte()` no recibe `p_metadatos_captura` ni devuelve `numero_expediente` | aplicar el lote 96 en esa base (§4) antes de usar la web |
 | La web ve la API local como caída en un e2e headless | Chromium (Local Network Access) deniega el `fetch` a una dirección loopback | conceder el permiso `local-network-access`, como hace `e2e/api-local.spec.ts` |
 | Con clave de CAPTCHA, el widget no aparece o la consola muestra una violación de CSP | falta `https://challenges.cloudflare.com` en `script-src` o `frame-src` | añadirlo en la meta y en las cabeceras del hosting (§6.2, «CAPTCHA») |
 | `servir-dist: falta dist/web/browser/index.html` | `e2e:produccion` sin build previo | `pnpm --filter web build` y repetir |
@@ -312,14 +339,14 @@ Máximo 3 corridas por hora (30 inicios de sesión por hora por IP). La captura 
 `dist/web/browser` es estático: sirve cualquier hosting con HTTPS y fallback SPA a `index.html`. El hosting envía las cabeceras de [web.md](arquitectura/web.md) §10 (fuente: `apps/web/scripts/cabeceras-hosting.mjs`) con el `<ref>` del proyecto:
 
 ```http
-Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' blob: data: https://<ref>.supabase.co; connect-src 'self' https://<ref>.supabase.co wss://<ref>.supabase.co; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' blob: data: https://<ref>.supabase.co; connect-src 'self' https://<ref>.supabase.co wss://<ref>.supabase.co; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
 Strict-Transport-Security: max-age=63072000; includeSubDomains
 X-Content-Type-Options: nosniff
 Referrer-Policy: no-referrer
 Permissions-Policy: camera=(self), geolocation=(self), microphone=(), payment=(), usb=()
 ```
 
-Tras desplegar: `curl -sI https://<host>/ | grep -Ei "content-security|strict-transport|x-content|referrer|permissions"`. Con el adaptador `api`, el origen de `PUBLIC_API_URL` se añade a `connect-src` en la meta y en la cabecera. En el despliegue del backoffice (§6.7) la única cabecera distinta es `Permissions-Policy: camera=(), geolocation=(), microphone=(), payment=(), usb=()`.
+Tras desplegar: `curl -sI https://<host>/ | grep -Ei "content-security|strict-transport|x-content|referrer|permissions"`. Con el adaptador `api`, el origen de `PUBLIC_API_URL` se añade a `connect-src` en la meta y en la cabecera. `'wasm-unsafe-eval'` autoriza solo a compilar WebAssembly (el detector de vehículos de la captura, servido desde `/mediapipe/wasm/` del propio origen), nunca `eval`; el hosting sirve los `.wasm` como `application/wasm`. En el despliegue del backoffice (§6.7) cambian dos cabeceras: `Permissions-Policy: camera=(), geolocation=(), microphone=(), payment=(), usb=()` y `script-src 'self'` sin `'wasm-unsafe-eval'`, porque el backoffice no captura ni ejecuta el detector. La meta CSP del `index.html` de ese build tampoco lo lleva (`src/index.backoffice.html`, generado por `generar-environment.mjs`), así que el backoffice sigue protegido aunque el hosting no envíe la cabecera; `verificar-chunks.mjs` lo comprueba sobre el `dist`.
 
 ### 6.7 Portal y backoffice en dominios distintos
 

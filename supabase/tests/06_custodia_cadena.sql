@@ -24,8 +24,9 @@ values ('06000000-0000-4000-8000-0000000000aa', '06000000-0000-4000-8000-0000000
         (select id from public.avisos_legales where vigente_hasta is null),
         (select sha256 from public.avisos_legales where vigente_hasta is null));
 
--- El INSERT anterior ya emitió reporte_creado (secuencia 1) por trigger: la cadena la
--- sostiene la base, no quien inserta. Aquí solo se añaden los dos hechos siguientes.
+-- El INSERT anterior ya emitió reporte_creado (secuencia 1) y expediente_asignado
+-- (secuencia 2) por trigger: la cadena la sostiene la base, no quien inserta. Aquí solo
+-- se añaden los dos hechos siguientes.
 select public.emitir_custodia('06000000-0000-4000-8000-0000000000aa', 'evidencia_recibida',
   'sistema', null, 'evidencia', gen_random_uuid(), jsonb_build_object('orden', 1));
 select public.emitir_custodia('06000000-0000-4000-8000-0000000000aa', 'analisis_encolado',
@@ -41,7 +42,7 @@ select is(
 select is(
   (select array_agg(secuencia order by secuencia)::int[] from public.custodia_eventos
     where reporte_id = '06000000-0000-4000-8000-0000000000aa'),
-  array[1,2,3], 'la secuencia empieza en 1 y no tiene huecos');
+  array[1,2,3,4], 'la secuencia empieza en 1 y no tiene huecos');
 
 select is(
   (select ce2.hash_anterior from public.custodia_eventos ce2
@@ -57,7 +58,7 @@ select matches(
 
 select ok(
   (select ocurrido_en from public.custodia_eventos
-    where reporte_id = '06000000-0000-4000-8000-0000000000aa' and secuencia = 3)
+    where reporte_id = '06000000-0000-4000-8000-0000000000aa' and secuencia = 4)
   >= (select ocurrido_en from public.custodia_eventos
     where reporte_id = '06000000-0000-4000-8000-0000000000aa' and secuencia = 1),
   'ocurrido_en usa clock_timestamp(): ordena dentro de la misma transaccion');
@@ -74,24 +75,28 @@ values ('06000000-0000-4000-8000-0000000000ab', '06000000-0000-4000-8000-0000000
         (select id from public.avisos_legales where vigente_hasta is null),
         (select sha256 from public.avisos_legales where vigente_hasta is null));
 select ok(
-  (select secuencia = 1 and hash_anterior = repeat('0', 64) from public.custodia_eventos
-    where reporte_id = '06000000-0000-4000-8000-0000000000ab'),
+  (select hash_anterior = repeat('0', 64) and accion = 'reporte_creado' from public.custodia_eventos
+    where reporte_id = '06000000-0000-4000-8000-0000000000ab' and secuencia = 1),
   'una cadena por REPORTE: el segundo reporte arranca en secuencia 1 desde el genesis');
+select is(
+  (select array_agg(secuencia order by secuencia)::int[] from public.custodia_eventos
+    where reporte_id = '06000000-0000-4000-8000-0000000000ab'),
+  array[1,2], 'el segundo reporte solo tiene sus propios eslabones: reporte_creado y expediente_asignado');
 
 -- ── verificar_cadena reproduce el algoritmo ─────────────────────────────────
 select ok(
   (select integra from public.verificar_cadena('06000000-0000-4000-8000-0000000000aa')),
   'verificar_cadena devuelve integra = true sobre una cadena sana');
 select is(
-  (select eventos from public.verificar_cadena('06000000-0000-4000-8000-0000000000aa')), 3,
-  'verificar_cadena cuenta los 3 eventos');
+  (select eventos from public.verificar_cadena('06000000-0000-4000-8000-0000000000aa')), 4,
+  'verificar_cadena cuenta los 4 eventos');
 select ok(
   (select primera_ruptura is null from public.verificar_cadena('06000000-0000-4000-8000-0000000000aa')),
   'primera_ruptura es NULL cuando la cadena esta integra (no 0)');
 select is(
   (select hash_cabeza from public.verificar_cadena('06000000-0000-4000-8000-0000000000aa')),
   (select hash from public.custodia_eventos
-    where reporte_id = '06000000-0000-4000-8000-0000000000aa' and secuencia = 3),
+    where reporte_id = '06000000-0000-4000-8000-0000000000aa' and secuencia = 4),
   'hash_cabeza es el hash del ultimo eslabon: es lo que se sella con OpenTimestamps');
 select ok(
   (select integra and eventos = 0 and hash_cabeza is null
@@ -149,14 +154,18 @@ select throws_ok(
 reset role; set local request.jwt.claims to '';
 
 -- ── Firmar: la unica mutacion permitida, y una sola vez ─────────────────────
+-- Solo se firma decision_registrada (test 74 cubre el resto de las reglas de firmar_evento):
+-- se emite uno como sistema, en la secuencia 5 de la cadena aa.
 insert into public.claves_firma (id, nombre, clave_publica, huella)
 values ('06000000-0000-4000-8000-00000000f1f1', 'clave-test-06', 'MCowBQYDK2VwAyEA', repeat('f1', 32));
+select public.emitir_custodia('06000000-0000-4000-8000-0000000000aa', 'decision_registrada',
+  'sistema', null, 'decision', gen_random_uuid(), jsonb_build_object('accion', 'aprobar'));
 
 select lives_ok(
   $$select public.firmar_evento(
       (select id from public.custodia_eventos
-        where reporte_id = '06000000-0000-4000-8000-0000000000aa' and secuencia = 1),
-      '06000000-0000-4000-8000-00000000f1f1', '\x0102'::bytea)$$,
+        where reporte_id = '06000000-0000-4000-8000-0000000000aa' and accion = 'decision_registrada'),
+      '06000000-0000-4000-8000-00000000f1f1', decode(repeat('01', 64), 'hex'))$$,
   'firmar un evento no firmado se permite');
 select ok(
   (select integra from public.verificar_cadena('06000000-0000-4000-8000-0000000000aa')),
@@ -164,9 +173,15 @@ select ok(
 select throws_like(
   $$select public.firmar_evento(
       (select id from public.custodia_eventos
-        where reporte_id = '06000000-0000-4000-8000-0000000000aa' and secuencia = 1),
-      '06000000-0000-4000-8000-00000000f1f1', '\x0304'::bytea)$$,
+        where reporte_id = '06000000-0000-4000-8000-0000000000aa' and accion = 'decision_registrada'),
+      '06000000-0000-4000-8000-00000000f1f1', decode(repeat('03', 64), 'hex'))$$,
   '%ya estaba firmado%', 'un evento firmado no se vuelve a firmar');
+select throws_like(
+  $$select public.firmar_evento(
+      (select id from public.custodia_eventos
+        where reporte_id = '06000000-0000-4000-8000-0000000000aa' and secuencia = 1),
+      '06000000-0000-4000-8000-00000000f1f1', decode(repeat('01', 64), 'hex'))$$,
+  '%firma_evento_no_firmable%', 'reporte_creado no se firma: solo decision_registrada');
 select throws_like(
   $$select public.firmar_evento(-1, '06000000-0000-4000-8000-00000000f1f1', '\x01'::bytea)$$,
   '%evento_inexistente%', 'firmar un evento inexistente falla en vez de no hacer nada');

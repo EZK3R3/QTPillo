@@ -33,6 +33,20 @@ def test_201_firmada_y_sello_pendiente(cliente: TestClient, mundo) -> None:  # n
     assert {"api.decision_firmada", "api.sello_solicitado"} <= set(mundo.servicio.acciones())
 
 
+def test_201_filas_de_firma_y_sello_con_reporte_y_objeto(cliente: TestClient, mundo) -> None:  # noqa: ANN001
+    mundo.servicio.decision = d.decision_base("aprobado")
+    mundo.servicio.claves[d.HUELLA_CLAVE] = d.CLAVE_FIRMA_ID
+    respuesta = cliente.post(RUTA, json=SOLICITUD, headers=da.bearer(da.token()))
+    assert respuesta.status_code == 201, respuesta.text
+    filas = {r.accion: r for r in mundo.servicio.auditorias}
+    firma, sello = filas["api.decision_firmada"], filas["api.sello_solicitado"]
+    assert (firma.reporte_id, firma.objeto_tipo, firma.objeto_id) == (d.REPORTE_ID, "decision", d.DECISION_ID)
+    assert firma.detalle["evento_id"] == 41
+    assert (sello.reporte_id, sello.objeto_tipo, sello.objeto_id) == (d.REPORTE_ID, "sello", d.SELLO_ID)
+    textos = str([firma.detalle, sello.detalle])
+    assert SOLICITUD["motivo"] not in textos and d.HASH_EVENTO not in textos
+
+
 def test_201_pendiente_sin_clave_y_no_solicitado_sin_calendario(cliente_sin_firma: TestClient, mundo) -> None:  # noqa: ANN001
     mundo.servicio.decision = d.decision_base("devuelto")
     cuerpo = {"accion": "devolver", "motivo": "Faltan datos de la ubicacion del vehiculo.", "categoria_motivo": "datos_incompletos"}

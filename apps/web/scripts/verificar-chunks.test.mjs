@@ -7,7 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { PATRONES_PROHIBIDOS, bytesIniciales, chunksIniciales, raicesDesdeIndex, violacionesChunks } from './verificar-chunks.mjs';
+import { PATRONES_PROHIBIDOS, bytesIniciales, chunksIniciales, problemaWasmIndex, raicesDesdeIndex, violacionesChunks } from './verificar-chunks.mjs';
 
 const raizWeb = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -73,6 +73,7 @@ test('verificar-chunks: los patrones cubren echarts, zrender, ngx-echarts y @cfw
     'node_modules/zrender/lib/zrender.js',
     'node_modules/.pnpm/ngx-echarts@22.0.0_@angular_11794684edcda0a3a70fc515ad97f4db/node_modules/ngx-echarts/fesm2022/ngx-echarts.mjs',
     'node_modules/@cfworker/json-schema/dist/esm/index.js',
+    'node_modules/.pnpm/@mediapipe+tasks-vision@1.0.1/node_modules/@mediapipe/tasks-vision/vision_bundle.mjs',
   ]) {
     assert.ok(PATRONES_PROHIBIDOS.some((p) => ruta.includes(p)), ruta);
   }
@@ -193,4 +194,16 @@ test('DA-54: como orden, con un módulo de backoffice/integracion en el build de
   const backoffice = correr('backoffice');
   assert.equal(backoffice.status, 0, `salida:\n${backoffice.stdout}${backoffice.stderr}`);
   assert.match(backoffice.stdout, /superficie backoffice: ningún archivo del build incluye rutas de otra superficie/);
+});
+
+test("A-06: 'wasm-unsafe-eval' en la meta CSP solo para portal y todo; el backoffice no lo lleva", () => {
+  const meta = (script) => `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src ${script}; object-src 'none'">`;
+  const conWasm = meta("'self' 'wasm-unsafe-eval'");
+  const sinWasm = meta("'self'");
+  assert.equal(problemaWasmIndex(conWasm, 'todo'), null);
+  assert.equal(problemaWasmIndex(conWasm, 'portal'), null);
+  assert.equal(problemaWasmIndex(sinWasm, 'backoffice'), null);
+  assert.match(problemaWasmIndex(conWasm, 'backoffice') ?? '', /backoffice no ejecuta WebAssembly/);
+  assert.match(problemaWasmIndex(sinWasm, 'portal') ?? '', /necesita 'wasm-unsafe-eval'/);
+  assert.match(problemaWasmIndex('<!doctype html><p>sin meta</p>', 'todo') ?? '', /no declara script-src/);
 });

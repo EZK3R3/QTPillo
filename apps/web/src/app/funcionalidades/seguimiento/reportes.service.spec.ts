@@ -49,7 +49,7 @@ function clienteRegistrador(respuestas: Record<string, { data: unknown; error: u
       maybeSingle: async () => respuesta,
       then: (ok: (v: unknown) => unknown, ko?: (e: unknown) => unknown) => Promise.resolve(respuesta).then(ok, ko),
     };
-    for (const metodo of ['eq', 'in', 'order']) {
+    for (const metodo of ['eq', 'in', 'order', 'ilike', 'or']) {
       builder[metodo] = (...args: unknown[]) => (consulta.filtros.push({ metodo, args }), builder);
     }
     return builder;
@@ -66,7 +66,7 @@ function servicio(respuestas: Record<string, { data: unknown; error: unknown }>)
 const fila: FilaMisReportes = {
   reporte_id: REPORTE,
   estado: 'en_revision',
-  numero_expediente: null,
+  numero_expediente: 'QTP-2026-000123',
   analisis_estado: 'completado',
   analisis_creado_en: '2026-09-15T12:00:00Z',
   analisis_finalizado_en: '2026-09-15T12:00:20Z',
@@ -88,6 +88,19 @@ describe('ReportesService — lecturas del ciudadano (N-02)', () => {
     expect(await f.servicio.listar()).toEqual([fila]);
     expect(f.consultas.map((c) => c.tabla)).toEqual(['v_mis_reportes']);
     expect(f.consultas[0]).toMatchObject({ select: '*', filtros: [{ metodo: 'order', args: ['analisis_creado_en', { ascending: false, nullsFirst: false }] }] });
+  });
+
+  it('listar(busqueda) filtra por número en el servidor: completo → eq, últimos dígitos → ilike de sufijo, saneado', async () => {
+    const f = servicio({ v_mis_reportes: { data: [fila], error: null } });
+    await f.servicio.listar(' qtp-2026-000123 ');
+    await f.servicio.listar("123'),*");
+    await f.servicio.listar('');
+    expect(f.consultas.map((c) => c.filtros[0])).toEqual([
+      { metodo: 'eq', args: ['numero_expediente', 'QTP-2026-000123'] },
+      { metodo: 'ilike', args: ['numero_expediente', '%123'] },
+      { metodo: 'order', args: ['analisis_creado_en', { ascending: false, nullsFirst: false }] },
+    ]);
+    expect(f.consultas.map((c) => c.tabla)).toEqual(['v_mis_reportes', 'v_mis_reportes', 'v_mis_reportes']);
   });
 
   it('detalle consulta solo v_mis_reportes, custodia_eventos (lista blanca) y evidencias (redactada|miniatura)', async () => {

@@ -16,3 +16,10 @@ class ReporteCreadoV1(ContratoValidado):
     reporte_id: str = Field(..., max_length=36, min_length=1)
     estado: Literal['recibido', 'en_analisis', 'error_analisis', 'descartado', 'en_revision', 'aprobado', 'rechazado', 'devuelto', 'duplicado', 'purgado']
     recibido_en: str = Field(..., max_length=40, min_length=1)
+    numero_expediente: str | None = Field(
+        None,
+        description='Numero publico del expediente QTP-AAAA-NNNNNN, asignado por la base al crear el reporte; permite al ciudadano consultar /verificar sin esperar al seguimiento.',
+        max_length=15,
+        min_length=1,
+        pattern='^QTP-[0-9]{4}-[0-9]{6}$',
+    )

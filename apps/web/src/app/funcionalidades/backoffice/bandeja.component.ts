@@ -22,10 +22,12 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideRefreshCw } from '@ng-icons/lucide';
 
 import { environment } from '../../../environments/environment';
+import { GUIA_ESTADOS, etiquetaPersonal } from '../../compartido/estados/estados-guia';
 import { AvisoComponent } from '../../compartido/ui/aviso.component';
+import { CopiarTextoComponent } from '../../compartido/ui/copiar-texto.component';
 import { EsqueletoComponent } from '../../compartido/ui/esqueleto.component';
 import { EstadoVacioComponent } from '../../compartido/ui/estado-vacio.component';
-import { presentarEstado, type EstadoReporte } from '../../compartido/ui/estados';
+import type { EstadoReporte } from '../../compartido/ui/estados';
 import { formatearFechaCorta, formatearFechaHora, formatearNumero } from '../../compartido/ui/formato-es-co';
 import { presentarDecisionUmbral, type PresentacionBanda } from '../../compartido/ui/score-card.logica';
 import { ATAJOS_BANDEJA, ATAJOS_GENERALES, abrirAyudaAtajos, esTeclaDeAtajo } from './ayuda-atajos.component';
@@ -75,6 +77,7 @@ export class FilaBandejaDirective implements FocusableOption {
     NavegacionBackofficeComponent,
     EstadoChipComponent,
     AvisoComponent,
+    CopiarTextoComponent,
     EsqueletoComponent,
     EstadoVacioComponent,
   ],
@@ -106,18 +109,38 @@ export class FilaBandejaDirective implements FocusableOption {
         }
       </div>
 
+      <details class="leyenda" data-testid="leyenda-estados">
+        <summary>Qué significa cada estado</summary>
+        <dl>
+          @for (ficha of leyenda; track ficha.estado) {
+            <div [attr.data-testid]="'leyenda-' + ficha.estado">
+              <dt><qx-estado-chip [estado]="ficha.estado" /></dt>
+              <dd>
+                <p>{{ ficha.significado }}</p>
+                <p><strong>Qué hacer:</strong> {{ ficha.que_hacer.join(' ') }}</p>
+              </dd>
+            </div>
+          }
+        </dl>
+        <button type="button" class="guia-completa" (click)="abrirGuiaCompleta()" data-testid="btn-guia-completa-bandeja">
+          Guía completa: estados, corridas, eventos de la cadena y qué no hacer nunca
+        </button>
+      </details>
+
       <div class="buscar">
-        <label for="buscar-expediente">Buscar por expediente</label>
+        <label for="buscar-expediente">Buscar por número de expediente</label>
         <input
           #buscador
           id="buscar-expediente"
           type="search"
           placeholder="QTP-2026-000123"
           aria-keyshortcuts="/"
+          aria-describedby="ayuda-buscar-expediente"
           [value]="textoBusqueda()"
           (input)="buscar(valor($event))"
           data-testid="input-buscar-expediente"
         />
+        <span id="ayuda-buscar-expediente" class="ayuda-buscar">Número completo, sus últimos dígitos (123) o el año (2026)</span>
       </div>
 
       @if (error(); as e) {
@@ -158,7 +181,14 @@ export class FilaBandejaDirective implements FocusableOption {
                     (focus)="enfocar(i)"
                     [attr.data-testid]="'fila-bandeja-' + i"
                   >
-                    <td class="mono"><a [routerLink]="['/backoffice', fila.id]" tabindex="-1">{{ fila.expediente ?? 'Sin expediente' }}</a></td>
+                    <td class="mono">
+                      <span class="numero">
+                        <a [routerLink]="['/backoffice', fila.id]" tabindex="-1" data-testid="bandeja-numero-expediente">{{ fila.expediente ?? 'Sin expediente' }}</a>
+                        @if (fila.expediente; as numero) {
+                          <qx-copiar-texto [valor]="numero" [compacto]="true" testid="btn-copiar-expediente" />
+                        }
+                      </span>
+                    </td>
                     <td><qx-estado-chip [estado]="fila.estado" /></td>
                     <td class="nowrap">{{ fechaCorta(fila.recibidoEn) }}</td>
                     <td>{{ fila.ciudad ?? '—' }}</td>
@@ -208,7 +238,16 @@ export class FilaBandejaDirective implements FocusableOption {
     .chip { display: inline-flex; align-items: center; gap: var(--qx-space-1); min-height: 32px; padding: 0 var(--qx-space-2); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius-pill); background: var(--qx-bg); cursor: pointer; }
     .chip[aria-pressed='true'] { border-color: var(--qx-text-link); box-shadow: inset 0 0 0 1px var(--qx-text-link); }
     .conteo { font: var(--qx-weight-bold) var(--qx-size-sm) / 1 var(--qx-font); color: var(--qx-text); font-variant-numeric: tabular-nums; }
-    .buscar { display: flex; align-items: center; gap: var(--qx-space-2); margin-bottom: var(--qx-space-3); font-size: var(--qx-size-sm); }
+    .buscar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--qx-space-2); margin-bottom: var(--qx-space-3); font-size: var(--qx-size-sm); }
+    .ayuda-buscar { font-size: var(--qx-size-xs); color: var(--qx-text-muted); }
+    .leyenda { margin-bottom: var(--qx-space-3); font-size: var(--qx-size-sm); }
+    .leyenda summary { display: inline-flex; align-items: center; min-height: 32px; cursor: pointer; font-weight: var(--qx-weight-bold); color: var(--qx-text-link); }
+    .leyenda dl { display: grid; gap: var(--qx-space-2); margin: var(--qx-space-2) 0 0; padding: var(--qx-space-3); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius); background: var(--qx-bg-subtle); }
+    .leyenda dl div { display: grid; grid-template-columns: minmax(10rem, max-content) 1fr; gap: var(--qx-space-2); }
+    .leyenda dd { margin: 0; color: var(--qx-text-body); }
+    .leyenda dd p { margin: 0 0 2px; }
+    .guia-completa { min-height: 32px; margin-top: var(--qx-space-2); padding: 0; border: 0; background: none; color: var(--qx-text-link); font: inherit; text-decoration: underline; cursor: pointer; }
+    .numero { display: inline-flex; align-items: center; gap: 2px; }
     .buscar label { font-weight: var(--qx-weight-bold); }
     .buscar input { min-height: 36px; width: 16rem; max-width: 100%; padding: 0 var(--qx-space-2); border: 1px solid var(--qx-border); border-radius: var(--qx-radius); background: var(--qx-bg); color: var(--qx-text); font-family: var(--qx-font-mono); font-size: var(--qx-size-sm); }
     .envoltura { overflow-x: auto; }
@@ -243,6 +282,8 @@ export class BandejaComponent {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   protected readonly estados = ESTADOS_BANDEJA;
+  /** Leyenda de estados en el orden de la bandeja, alimentada por la guía (`estados-guia.ts`). */
+  protected readonly leyenda = ESTADOS_BANDEJA.map((estado) => GUIA_ESTADOS[estado]);
   protected readonly fmt = formatearNumero;
   protected readonly fecha = formatearFechaHora;
   protected readonly fechaCorta = formatearFechaCorta;
@@ -258,7 +299,7 @@ export class BandejaComponent {
   protected readonly textoBusqueda = linkedSignal(() => this.bandeja.busqueda());
 
   protected readonly totalPaginas = computed(() => Math.max(1, Math.ceil((this.pagina()?.total ?? 0) / TAMANO_PAGINA)));
-  protected readonly etiquetaFiltro = computed(() => presentarEstado(this.bandeja.filtroEstado()).etiqueta);
+  protected readonly etiquetaFiltro = computed(() => etiquetaPersonal(this.bandeja.filtroEstado()));
   protected readonly fraseVacia = computed(() =>
     this.bandeja.busqueda()
       ? `Ningún expediente en «${this.etiquetaFiltro()}» coincide con «${this.bandeja.busqueda()}».`
@@ -381,6 +422,10 @@ export class BandejaComponent {
         evento.preventDefault();
         void this.recargar();
         break;
+      case 'g':
+        evento.preventDefault();
+        void this.abrirGuiaCompleta();
+        break;
       case 'j':
       case 'k':
       case 'ArrowDown':
@@ -395,6 +440,12 @@ export class BandejaComponent {
 
   protected abrirAyuda(): void {
     abrirAyudaAtajos(this.dialog, [ATAJOS_BANDEJA, ATAJOS_GENERALES]);
+  }
+
+  /** Guía de estados y eventos (T14): chunk propio, se carga solo al pedirla. */
+  protected async abrirGuiaCompleta(): Promise<void> {
+    const { abrirGuiaEstados } = await import('./expediente/guia-estados-dialogo.component');
+    abrirGuiaEstados(this.dialog, { pestana: 'estados', estado: this.bandeja.filtroEstado() });
   }
 
   private seleccionar(indice: number): void {

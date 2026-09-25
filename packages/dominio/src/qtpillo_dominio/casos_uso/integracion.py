@@ -23,7 +23,7 @@ from uuid import UUID
 from pydantic import ValidationError
 
 from qtpillo_dominio.casos_uso.comun import auditar_sin_fallar, milisegundos
-from qtpillo_dominio.casos_uso.decisiones import _firmar, _sellar
+from qtpillo_dominio.casos_uso.decisiones import OBJETO_DECISION, _firmar, _sellar
 from qtpillo_dominio.casos_uso.verificacion import PATRON_EXPEDIENTE, verificar_expediente
 from qtpillo_dominio.errores import ErrorDominio, TipoError
 from qtpillo_dominio.identidad import ClienteIntegracion, Usuario
@@ -174,6 +174,8 @@ class _Invocacion:
         self.inicio = reloj.ahora()
         self.detalle: dict[str, object] = {}
         self.actor_id: UUID | None = None
+        self.reporte_id: UUID | None = None
+        self.objeto: tuple[str, UUID] | None = None
 
     def exigir(self, scope: str) -> None:
         if not self.cliente.tiene_scope(scope):
@@ -200,6 +202,9 @@ class _Invocacion:
                 cliente_integracion_id=self.cliente.id,
                 detalle=self.detalle,
                 duracion_ms=milisegundos(self.inicio, self.reloj.ahora()),
+                reporte_id=self.reporte_id,
+                objeto_tipo=None if self.objeto is None else self.objeto[0],
+                objeto_id=None if self.objeto is None else self.objeto[1],
             ),
         )
 
@@ -512,17 +517,25 @@ def decidir_integracion(
         reporte_id = servicio.reporte_id_por_numero(valido)
         if reporte_id is None:
             raise error_catalogo("expediente_inexistente")
+        invocacion.reporte_id = reporte_id
         base = servicio.registrar_decision_mcp(
             usuario, reporte_id, solicitud.model_dump(mode="json", exclude_none=True), cliente.id
         )
+        # La única fila de la invocación (E10) resume la decisión, su evento firmado y el sello solicitado.
+        if isinstance(base.decision_id, UUID):
+            invocacion.objeto = (OBJETO_DECISION, base.decision_id)
+        invocacion.detalle["evento_id"] = base.evento.id
         invocacion.detalle["repetida"] = base.repetida
         if base.repetida:
             invocacion.detalle["firma"], invocacion.detalle["sello"] = "omitida", "omitido"
         else:
             constancias = _Recolector()
-            firma = _firmar(base, usuario, servicio=servicio, firmador=firmador, reloj=reloj, auditor=constancias)
+            firma = _firmar(base, reporte_id, usuario, servicio=servicio, firmador=firmador, reloj=reloj, auditor=constancias)
             sello = _sellar(base, reporte_id, usuario, servicio=servicio, calendario=calendario, reloj=reloj, auditor=constancias)
             invocacion.detalle["firma"], invocacion.detalle["sello"] = firma.estado, sello.estado
+            sello_id = sello.model_dump(mode="json")["sello_id"]
+            if sello_id is not None:
+                invocacion.detalle["sello_id"] = sello_id
         try:
             creado_en = a_iso8601(base.creado_en)
         except ValueError as exc:

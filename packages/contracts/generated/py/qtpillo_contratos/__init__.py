@@ -17,3 +17,4 @@ from .estadisticas_integracion_v1 import EstadisticasIntegracionV1 as Estadistic
 from .decision_integracion_v1 import DecisionIntegracionV1 as DecisionIntegracionV1
 from .escenario_integracion_v1 import EscenarioIntegracionV1 as EscenarioIntegracionV1
 from .integracion_demo_v1 import IntegracionDemoV1 as IntegracionDemoV1
+from .metadatos_captura_v1 import MetadatosCapturaV1 as MetadatosCapturaV1

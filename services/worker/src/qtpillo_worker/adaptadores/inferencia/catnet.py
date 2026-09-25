@@ -489,6 +489,9 @@ def _medicion_no_evaluable(
     }
 
 
+JPEG_MAGIC = bytes((0xFF, 0xD8, 0xFF))
+
+
 class CATNetProductor:
     """Productor local de splicing por evidencia, en shadow y fail-closed."""
 
@@ -558,15 +561,14 @@ class CATNetProductor:
     ) -> tuple[dict[str, Any], Optional[dict[str, Any]]]:
         origen = str(ctx.get("origen_dato", self.origen_dato) or self.origen_dato)
         original = ctx.get("original")
-        metadatos = ctx.get("metadatos") or {}
-        mime = ""
-        if isinstance(metadatos, Mapping):
-            mime = str(metadatos.get("mime") or "")
         if not isinstance(original, (bytes, bytearray)) or not original:
             return _medicion_no_evaluable(
                 "splicing_prob", "no_evaluable", CODS["original_ausente"],
                 self.modelo_id, origen,
             ), None
+        # Los insumos del perfil son solo el original: el formato se decide por
+        # magic bytes, nunca por un MIME declarado que el productor no recibe.
+        mime = "image/jpeg" if bytes(original[:3]) == JPEG_MAGIC else ""
         if mime != "image/jpeg":
             # No se recomprime otro formato: fabricaría la huella medida.
             return _medicion_no_evaluable(

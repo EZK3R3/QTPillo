@@ -58,6 +58,9 @@ TITULOS: Mapping[str, str] = {
     "cuerpo_demasiado_grande": "El cuerpo de la solicitud supera el tamano maximo",
     "mime_no_permitido": "Tipo de imagen no admitido",
     "recibo_original_invalido": "Recibo de original invalido",
+    "metadatos_incoherentes": "Los metadatos de captura no corresponden al origen declarado",
+    "consentimiento_invalido": "El consentimiento no corresponde al aviso legal vigente",
+    "aviso_legal_no_vigente": "El aviso legal no existe o ya no esta vigente",
     "reporte_ya_recibido": "El reporte ya habia sido recibido",
     "limite_ingesta": "Se alcanzo el maximo de reportes en la ventana",
     "acceso_denegado": "Acceso denegado a la evidencia",
@@ -97,6 +100,7 @@ DETALLES_FIJOS: Mapping[str, str] = {
     "original_demasiado_grande": "El original admite como maximo 1572864 bytes.",
     "cuerpo_demasiado_grande": "La solicitud admite como maximo 65536 bytes.",
     "mime_no_permitido": "Se admiten image/jpeg, image/png, image/webp e image/heic, coherentes con los bytes y la extension.",
+    "metadatos_incoherentes": "metadatos_captura.via camara exige origen_captura live; via galeria exige origen_captura galeria.",
 }
 
 
@@ -154,7 +158,7 @@ def desde_error_dominio(
         cabeceras["WWW-Authenticate"] = "Bearer"
     if exc.code == "recibo_original_invalido" and isinstance(exc.detalle.get("motivo"), str):
         detail = f"motivo: {exc.detalle['motivo']}"[:300]
-    if exc.code == "contrato_invalido" and isinstance(exc.detalle.get("campo"), str):
+    if exc.code in {"contrato_invalido", "metadatos_incoherentes"} and isinstance(exc.detalle.get("campo"), str):
         errores = [{"ruta": f"$/{exc.detalle['campo']}"[:MAX_TEXTO], "mensaje": "no cumple el contrato"}]
     return ProblemaHttp(status, code, detail=detail, errores=errores, cabeceras=cabeceras)
 

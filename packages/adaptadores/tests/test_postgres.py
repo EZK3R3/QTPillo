@@ -290,6 +290,10 @@ def test_listar_reportes_parametriza_filtros_y_cursor() -> None:
     }
     assert "order by r.recibido_en desc, r.id desc" in SQL_LISTAR_REPORTES
     assert "numero_expediente is not null" in SQL_LISTAR_REPORTES
+    assert (
+        "exists (select 1 from public.custodia_eventos ce where ce.reporte_id = r.id "
+        "and ce.accion = 'estado_cambiado' and ce.payload->>'a' = 'en_revision')"
+    ) in SQL_LISTAR_REPORTES
 
 
 def test_listar_reportes_sin_filtros_ni_cursor() -> None:
@@ -404,3 +408,31 @@ def test_auditar_guarda_el_code_en_detalle_y_el_resultado_del_enum() -> None:
     assert params[:5] == ("integracion", None, "api", "integracion.expediente_consultado", CLIENTE_ID)
     assert (params[7], params[8]) == ("denegado", 3)
     assert json.loads(params[9]) == {"numero_expediente": NUMERO, "codigo": "scope_insuficiente"}
+    assert params[10:] == (None, None, None)
+
+
+def test_auditar_escribe_reporte_y_objeto_en_sus_columnas() -> None:
+    repo, conexiones = repositorio(lambda sql, params: None)
+    repo.auditar(
+        RegistroAuditoria(
+            accion="api.sello_solicitado",
+            actor_tipo="sistema",
+            resultado="ok",
+            detalle={"enviado_a_calendario": True, "evento_id": 41},
+            reporte_id=REPORTE_ID,
+            objeto_tipo="sello",
+            objeto_id=CLIENTE_ID,
+        )
+    )
+    [(sql, params)] = conexiones[0].transacciones[0]
+    assert "objeto_tipo, objeto_id, reporte_id" in sql
+    assert params[10:] == ("sello", CLIENTE_ID, REPORTE_ID)
+    assert json.loads(params[9]) == {"enviado_a_calendario": True, "evento_id": 41}
+
+
+@pytest.mark.parametrize(
+    ("objeto_tipo", "objeto_id"), [("sello", None), (None, CLIENTE_ID), ("Sello", CLIENTE_ID), ("x", CLIENTE_ID)]
+)
+def test_objeto_de_auditoria_va_completo_y_con_nombre_de_la_base(objeto_tipo, objeto_id) -> None:  # noqa: ANN001
+    with pytest.raises(ValueError):
+        RegistroAuditoria(accion="api.sello_solicitado", actor_tipo="sistema", resultado="ok", objeto_tipo=objeto_tipo, objeto_id=objeto_id)

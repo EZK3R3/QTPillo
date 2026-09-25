@@ -18,7 +18,11 @@ DESCRIPCIONES: Mapping[int, str] = {
     409: "Conflicto (original_ya_subido | reporte_ya_recibido | decision_estado_invalido | score_desactualizado).",
     413: "Cuerpo rechazado antes de leerlo: original de mas de 1572864 bytes (original_demasiado_grande) o solicitud de mas de 65536 bytes (cuerpo_demasiado_grande).",
     415: "MIME no admitido o incoherente con los bytes (mime_no_permitido).",
-    422: "No cumple el contrato (contrato_invalido | recibo_original_invalido | motivo_invalido | decision_solicitud_invalida).",
+    422: (
+        "No cumple el contrato (contrato_invalido | recibo_original_invalido | evidencias_invalidas | ruta_storage_invalida | "
+        "metadatos_incoherentes | consentimiento_invalido | aviso_legal_no_vigente | motivo_invalido | "
+        "decision_solicitud_invalida)."
+    ),
     429: "Limite de ingesta alcanzado (limite_ingesta); cabecera Retry-After en segundos.",
     500: "La salida de la base no cumple el contrato (contrato_salida_invalido).",
     502: "Dependencia no disponible (storage_no_disponible | auditoria_no_disponible | base_datos_no_disponible).",

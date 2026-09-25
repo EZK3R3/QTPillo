@@ -1,3 +1,4 @@
+import { version } from '../../../../package.json';
 import { MAX_DESCRIPCION, VERSION_CLIENTE, construirPayload, type FotoCapturada } from './modelo';
 
 const UID = '5e8d1c2b-7a6f-4e3d-9c1b-0a2f3e4d5c6b';
@@ -57,6 +58,33 @@ describe('construirPayload', () => {
     expect('descripcion' in payload).toBe(false);
     const largo = construirPayload({ ...entrada, revision: { tipo_vehiculo: null, descripcion: 'x'.repeat(900) } });
     expect(largo.payload.descripcion).toHaveLength(MAX_DESCRIPCION);
+  });
+
+  it('cliente_version es qtpillo-pwa/<versión de package.json> (T06, sensible a mayúsculas)', () => {
+    expect(VERSION_CLIENTE).toBe(`qtpillo-pwa/${version}`);
+    expect(VERSION_CLIENTE).toMatch(/^qtpillo-pwa\/[0-9A-Za-z.+-]+$/);
+    expect(construirPayload(entrada).payload.cliente_version).toBe(VERSION_CLIENTE);
+  });
+
+  it('T10 — metadatos_captura de la foto principal con su objetivo; origen_captura coherente con la vía; sin nulls', () => {
+    const metadatos = {
+      version: 1 as const,
+      via: 'camara' as const,
+      dispositivo: { plataforma: 'Android' },
+      camara: { ancho_px: 2048, alto_px: 1536 },
+      exif_escrito: { datetime_original: '2026:09:14 08:42:07', orientation: 1, gps: true },
+      campos: { capturado_en: 'camara' as const, ubicacion: 'gps_dispositivo' as const },
+      campos_completados: [],
+    };
+    const objetivo = { bbox: [0.1, 0.2, 0.3, 0.4], clase: 'car', confianza: 0.9, detector: 'efficientdet-lite0', seleccion: 'detector' } as const;
+    const [primera, segunda] = fotos;
+    const conMetadatos = [{ ...primera!, metadatos, objetivo: objetivo as never }, { ...segunda!, metadatos: { ...metadatos, dispositivo: { plataforma: 'otra' } } }];
+    const { payload } = construirPayload({ ...entrada, fotos: conMetadatos });
+    expect(payload.origen_captura).toBe('live');
+    expect(payload.metadatos_captura).toEqual({ ...metadatos, objetivo });
+    expect(JSON.stringify(payload.metadatos_captura)).not.toContain('null');
+    // Sin metadatos (foto sin ellos o entrada antigua de la cola) la clave se omite y el payload sigue siendo válido.
+    expect('metadatos_captura' in construirPayload(entrada).payload).toBe(false);
   });
 
   it('sin fotos no hay payload', () => {

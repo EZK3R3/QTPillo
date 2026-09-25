@@ -430,6 +430,8 @@ def test_e11_decision_con_dos_identidades_es_201(cliente: TestClient, decisiones
     [fila] = filas_de(decisiones, "integracion.decision_registrada")
     assert (fila.resultado, fila.actor_id, fila.cliente_integracion_id) == ("ok", d.UID, d.CLIENTE_ID)
     assert fila.detalle["validador_ref"] == "innti-op-7"
+    assert (fila.reporte_id, fila.objeto_tipo, fila.objeto_id) == (d.REPORTE_ID, "decision", d.DECISION_ID)
+    assert fila.detalle["evento_id"] == 41 and fila.detalle["sello_id"] == str(d.SELLO_ID)
     textos = str([r.detalle for r in decisiones.servicio.auditorias])
     assert jwt not in textos and APROBAR["motivo"] not in textos and d.API_KEY not in textos
     assert jwt not in respuesta.text

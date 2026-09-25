@@ -24,7 +24,7 @@ const UID_OTRA_CUENTA = '0e2e0000-0000-4000-8000-000000000013';
 const FILA = {
   reporte_id: '2f3a9c1e-8b47-4d2a-9f31-6c0e5a7b8d90',
   estado: 'en_revision',
-  numero_expediente: null,
+  numero_expediente: 'QTP-2026-000100',
   decision_codigo_confirmado: null,
   analisis_creado_en: '2026-09-14T14:00:00Z',
 } as unknown as FilaMisReportes;
@@ -59,7 +59,7 @@ interface Opciones {
 }
 
 function montar(op: Opciones) {
-  const reportes = { listar: vi.fn(async () => op.filas ?? []) };
+  const reportes = { listar: vi.fn(async (_busqueda?: string): Promise<FilaMisReportes[]> => op.filas ?? []) };
   const suscripcion: Suscripcion = { modo: signal('polling' as const).asReadonly(), detener: vi.fn() };
   const realtime = { observarMisReportes: vi.fn(() => suscripcion) };
   const cola = {
@@ -99,7 +99,7 @@ async function esperarEstado(fixture: ComponentFixture<MisReportesComponent>, li
 const FILAS_HISTORIAL = [
   { ...FILA, reporte_id: '1f3a9c1e-8b47-4d2a-9f31-6c0e5a7b8d01', estado: 'en_revision', numero_expediente: 'QTP-2026-000101', analisis_creado_en: new Date().toISOString() },
   { ...FILA, reporte_id: '1f3a9c1e-8b47-4d2a-9f31-6c0e5a7b8d02', estado: 'aprobado', numero_expediente: 'QTP-2026-000102', analisis_creado_en: '2025-01-10T15:00:00Z' },
-  { ...FILA, reporte_id: '1f3a9c1e-8b47-4d2a-9f31-6c0e5a7b8d03', estado: 'recibido', numero_expediente: null, analisis_creado_en: new Date().toISOString() },
+  { ...FILA, reporte_id: '1f3a9c1e-8b47-4d2a-9f31-6c0e5a7b8d03', estado: 'recibido', numero_expediente: 'QTP-2026-000103', analisis_creado_en: new Date().toISOString() },
 ] as unknown as FilaMisReportes[];
 
 describe('MisReportesComponent', () => {
@@ -247,8 +247,47 @@ describe('MisReportesComponent', () => {
       expect(comprobantes.map((a) => a.getAttribute('href'))).toEqual([
         `/mis-reportes/${FILAS_HISTORIAL[0]!.reporte_id}/comprobante`,
         `/mis-reportes/${FILAS_HISTORIAL[1]!.reporte_id}/comprobante`,
+        `/mis-reportes/${FILAS_HISTORIAL[2]!.reporte_id}/comprobante`,
+      ]);
+      // Todo reporte nace con número: cada fila lo muestra, también la recién recibida.
+      expect([...raiz.querySelectorAll('[data-testid="item-numero-expediente"]')].map((e) => e.textContent?.trim())).toEqual([
+        'QTP-2026-000101',
+        'QTP-2026-000102',
+        'QTP-2026-000103',
       ]);
       expect(raiz.textContent).not.toMatch(/score|señal|confianza|puntaje/i);
+    });
+
+    it('respaldo: una fila vieja sin número dice «Número pendiente» y no ofrece comprobante', async () => {
+      const sesion = sesionSimulada(UID_PREVIO);
+      const { fixture, raiz } = montar({ sesion, filas: [{ ...FILA, numero_expediente: null }] });
+      await esperarEstado(fixture, (r) => r.querySelector('[data-testid="lista-reportes"]') !== null);
+      expect(raiz.querySelector('[data-testid="item-numero-expediente"]')?.textContent?.trim()).toBe('Número pendiente');
+      expect(raiz.querySelector('[data-testid="lnk-comprobante"]')).toBeNull();
+    });
+
+    it('la búsqueda por número filtra en el servidor (saneada) y, sin coincidencias, ofrece ver todos', async () => {
+      const sesion = sesionSimulada(UID_PREVIO);
+      const { fixture, raiz, reportes, porTestid } = montar({ sesion, filas: FILAS_HISTORIAL });
+      reportes.listar.mockImplementation(async (busqueda?: string) => {
+        if (!busqueda) return FILAS_HISTORIAL;
+        return FILAS_HISTORIAL.filter((f) => f.numero_expediente?.endsWith(busqueda));
+      });
+      await esperarEstado(fixture, (r) => r.querySelector('[data-testid="lista-reportes"]') !== null);
+      const entrada = porTestid('input-buscar-mis-reportes') as HTMLInputElement;
+      entrada.value = ' 102 ';
+      entrada.dispatchEvent(new Event('input'));
+      await esperarEstado(fixture, (r) => ids(r).length === 1);
+      expect(reportes.listar).toHaveBeenLastCalledWith('102');
+      expect(ids(raiz)).toEqual([FILAS_HISTORIAL[1]!.reporte_id]);
+
+      entrada.value = 'qtp-2026-999999';
+      entrada.dispatchEvent(new Event('input'));
+      await esperarEstado(fixture, (r) => r.querySelector('[data-testid="busqueda-sin-resultados"]') !== null);
+      expect(reportes.listar).toHaveBeenLastCalledWith('QTP-2026-999999');
+      porTestid('btn-limpiar-busqueda')?.click();
+      await esperarEstado(fixture, (r) => ids(r).length === 3);
+      expect(reportes.listar).toHaveBeenLastCalledWith('');
     });
 
     it('un chip cambia la lista y la URL (?estado=), y «Siempre» con «Quitar filtros» la limpian', async () => {

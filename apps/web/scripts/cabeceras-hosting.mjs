@@ -13,6 +13,12 @@
  * portal y todo las permiten al propio origen. El otro origen (portal ↔ backoffice) nunca entra en `connect-src` ni en
  * `form-action`: se llega a él navegando con `location.assign` o un enlace. `Referrer-Policy: no-referrer` en todas: el
  * fragmento del traspaso no viaja en la URL de la petición y ninguna ruta envía la URL de origen a terceros (DA-40).
+ *
+ * `'wasm-unsafe-eval'` (G4): solo portal y todo lo llevan en `script-src`, porque el detector de vehículos de la captura
+ * (MediaPipe Tasks Vision) compila WebAssembly propio (`/mediapipe/wasm/`, mismo origen). Autoriza compilar wasm, no
+ * `eval` ni `new Function`. El backoffice no captura y no lo lleva; la `<meta>` de src/index.html (común a las tres
+ * superficies) sí lo declara, y como el navegador aplica la intersección de meta y cabecera, en el backoffice manda la
+ * cabecera. MediaPipe corre en el hilo principal (sin workers ni blobs): `worker-src` no cambia.
  */
 
 /** Origen `https://host[:puerto]` de una URL, o null si no es una URL absoluta válida. */
@@ -28,13 +34,14 @@ export function origenDe(url) {
 
 /**
  * CSP completa para producción. `supabaseUrl` fija el host exacto; `apiUrl` (API de custodia) añade su origen
- * a `connect-src`; `captchaOrigenes` añade el proveedor a `script-src` y `frame-src`.
+ * a `connect-src`; `captchaOrigenes` añade el proveedor a `script-src` y `frame-src`; `wasm` añade `'wasm-unsafe-eval'`
+ * a `script-src` (solo superficies que capturan).
  */
-export function politicaContenido({ supabaseUrl = '', apiUrl = '', mcpUrl = '', captchaOrigenes = [] } = {}) {
+export function politicaContenido({ supabaseUrl = '', apiUrl = '', mcpUrl = '', captchaOrigenes = [], wasm = false } = {}) {
   const supabase = origenDe(supabaseUrl);
   const api = origenDe(apiUrl);
   const mcp = origenDe(mcpUrl);
-  const scripts = ["'self'", ...captchaOrigenes];
+  const scripts = ["'self'", ...(wasm ? ["'wasm-unsafe-eval'"] : []), ...captchaOrigenes];
   const conexion = ["'self'"];
   const imagenes = ["'self'", 'blob:', 'data:'];
   if (supabase) {
@@ -60,6 +67,9 @@ export function politicaContenido({ supabaseUrl = '', apiUrl = '', mcpUrl = '', 
   ].join('; ');
 }
 
+/** Superficies con captura en vivo y detector de vehículos en el dispositivo (WebAssembly). */
+export const SUPERFICIES_CON_WASM = ['portal', 'todo'];
+
 /** `Permissions-Policy` por superficie: solo el portal (y todo) usan cámara y ubicación, y solo en su origen. */
 export const PERMISOS_POR_SUPERFICIE = {
   portal: 'camera=(self), geolocation=(self), microphone=(), payment=(), usb=()',
@@ -72,7 +82,7 @@ export function cabecerasHosting({ superficie = 'todo', ...opciones } = {}) {
   const permisos = PERMISOS_POR_SUPERFICIE[superficie];
   if (!permisos) throw new Error(`cabecerasHosting: superficie desconocida ${JSON.stringify(superficie)}`);
   return {
-    'Content-Security-Policy': politicaContenido(opciones),
+    'Content-Security-Policy': politicaContenido({ ...opciones, wasm: SUPERFICIES_CON_WASM.includes(superficie) }),
     'Strict-Transport-Security': 'max-age=63072000; includeSubDomains',
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',

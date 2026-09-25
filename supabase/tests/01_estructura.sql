@@ -216,7 +216,8 @@ select has_function('public', f, 'funcion public.' || f || ' existe')
     'latir_analisis_simulado','completar_analisis_simulado','reintentar_analisis_simulado',
     'marcar_analisis_incompleto_simulado','solicitar_sello_expediente',
     'registrar_decision_api','registrar_decision_canal','registrar_decision_mcp',
-    'dataset_crear_version','dataset_retirar_version','preparar_benchmark_splicing']) as f;
+    'dataset_crear_version','dataset_retirar_version','preparar_benchmark_splicing',
+    'reportes_asignar_numero','reportes_metadatos_inmutables']) as f;
 
 select has_function('antifraude', f, 'funcion antifraude.' || f || ' existe')
   from unnest(array[
@@ -229,8 +230,8 @@ select has_function('antifraude', f, 'funcion antifraude.' || f || ' existe')
 select hasnt_function('public', 'encolar_reporte', 'no queda ninguna funcion de encolado externo');
 select is(
   (select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname in ('public','antifraude')), 197,
-  'hay exactamente 197 funciones entre public y antifraude: el lote 82 sumo publicar_fuente_normativa, el 83 fuentes_normativas_habilitadas, el 86 registrar_decision_canal y registrar_decision_mcp, el 88 preparar_benchmark_splicing, el 92 tomar_neurocnt_de y el 95 las quince puertas OAuth y de confirmacion');
+    where n.nspname in ('public','antifraude')), 200,
+  'hay exactamente 200 funciones entre public y antifraude: el lote 82 sumo publicar_fuente_normativa, el 83 fuentes_normativas_habilitadas, el 86 registrar_decision_canal y registrar_decision_mcp, el 88 preparar_benchmark_splicing, el 92 tomar_neurocnt_de y el 95 las quince puertas OAuth y de confirmacion y el 96 reportes_asignar_numero, reportes_metadatos_inmutables y metadatos_captura_anonimizados');
 
 -- E14 · lote 45: decisiones append-only con la unica excepcion de la retencion del motivo.
 select has_function('public', f, 'funcion public.' || f || ' existe')
@@ -248,11 +249,11 @@ select col_is_null('public', 'decisiones', 'motivo',
   'decisiones.motivo admite null: solo el valor que deja la retencion; el INSERT lo exige por trigger');
 select has_function('public', 'evidencias_emitir_verificada', 'funcion evidencias_emitir_verificada existe');
 
--- crear_reporte tiene 14 parametros: las tres entradas del detector son parte de la firma.
+-- crear_reporte tiene 15 parametros: las entradas del detector y los metadatos de captura son parte de la firma.
 select is(
   (select p.pronargs::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname = 'public' and p.proname = 'crear_reporte'), 14,
-  'crear_reporte recibe 14 parametros (incluye p_origen_captura, p_fingerprint_dispositivo y p_reporte_externo_id)');
+    where n.nspname = 'public' and p.proname = 'crear_reporte'), 15,
+  'crear_reporte recibe 15 parametros (incluye p_origen_captura, p_fingerprint_dispositivo, p_reporte_externo_id y p_metadatos_captura)');
 select is(
   (select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and p.proname = 'crear_reporte'), 1,
@@ -273,8 +274,8 @@ select is(
   'banda_score es IMMUTABLE: la misma frontera para triggers y worker');
 select ok(
   (select prosecdef from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname = 'public' and p.proname = 'crear_reporte') = false,
-  'crear_reporte es SECURITY INVOKER: las politicas del ciudadano se aplican de verdad');
+    where n.nspname = 'public' and p.proname = 'crear_reporte') = true,
+  'crear_reporte es SECURITY DEFINER: es la unica puerta de ingesta; authenticated no tiene INSERT sobre reportes, evidencias ni analisis');
 
 -- ── Las 10 vistas ───────────────────────────────────────────────────────────
 select has_view('public', v, 'vista public.' || v || ' existe')

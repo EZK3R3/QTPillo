@@ -29,6 +29,15 @@ export interface DetalleMotor {
   readonly reglaVerificada: boolean | null;
   readonly aplica: boolean | null;
   readonly motivo: string | null;
+  /** Campos de pico y placa de `motor_reglas.v1` (null si el motor no los informó). */
+  readonly reglaId: string | null;
+  readonly digito: number | null;
+  readonly posicionDigito: 'ultimo' | 'primero' | null;
+  /** ISO: lunes = 1 … domingo = 7. */
+  readonly diaSemana: number | null;
+  readonly horaLocal: string | null;
+  readonly esDiaHabil: boolean | null;
+  readonly exento: boolean | null;
 }
 
 export interface SoporteNormativo {
@@ -51,6 +60,8 @@ export interface PropuestaClasificacion {
   readonly motor: DetalleMotor | null;
   readonly soportes: readonly SoporteNormativo[];
   readonly creadoEn: string;
+  /** Ejecución de NeuroCNT que la produjo (solo fuente neurocnt). */
+  readonly neurocntEjecucionId?: string | null;
 }
 
 const esObjeto = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -64,10 +75,20 @@ export function leerGuardrails(valor: unknown): Guardrail[] {
 /** `clasificaciones.detalle` del motor de reglas (`motor_reglas.v1`). */
 export function leerDetalleMotor(valor: unknown): DetalleMotor {
   const d = esObjeto(valor) ? valor : {};
+  const entero = (v: unknown, min: number, max: number) => (typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max ? v : null);
+  const bool = (v: unknown) => (typeof v === 'boolean' ? v : null);
+  const posicion = d['posicion_digito'];
   return {
-    reglaVerificada: typeof d['regla_verificada'] === 'boolean' ? d['regla_verificada'] : null,
-    aplica: typeof d['aplica'] === 'boolean' ? d['aplica'] : null,
+    reglaVerificada: bool(d['regla_verificada']),
+    aplica: bool(d['aplica']),
     motivo: typeof d['motivo'] === 'string' ? d['motivo'].slice(0, 200) : null,
+    reglaId: typeof d['regla_id'] === 'string' ? d['regla_id'].slice(0, 64) : null,
+    digito: entero(d['digito'], 0, 9),
+    posicionDigito: posicion === 'ultimo' || posicion === 'primero' ? posicion : null,
+    diaSemana: entero(d['dia_semana'], 1, 7),
+    horaLocal: typeof d['hora_local'] === 'string' ? d['hora_local'].slice(0, 8) : null,
+    esDiaHabil: bool(d['es_dia_habil']),
+    exento: bool(d['exento']),
   };
 }
 

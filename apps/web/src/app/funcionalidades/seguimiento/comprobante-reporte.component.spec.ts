@@ -74,10 +74,19 @@ describe('ComprobanteReporteComponent', () => {
     imprimir.mockRestore();
   });
 
-  it('sin expediente avisa «Sin expediente todavía» y no pinta QR ni código', async () => {
+  it('el número y el QR están disponibles desde la recepción (reporte recién recibido)', async () => {
+    const { fixture, porTestid } = montar({ ...FILA, estado: 'recibido', decision_codigo_confirmado: null });
+    await esperarCarga(fixture, 'listo');
+    expect(porTestid('comprobante-expediente')?.textContent).toBe('QTP-2026-000123');
+    expect(porTestid('qr-codigo')?.getAttribute('data-valor')).toBe(`${location.origin}/verificar/QTP-2026-000123`);
+    expect(porTestid('aviso-sin-expediente')).toBeNull();
+  });
+
+  it('respaldo: una fila sin número lo dice (se asigna al recibir) y no pinta QR ni código', async () => {
     const { fixture, porTestid } = montar({ ...FILA, estado: 'en_analisis', numero_expediente: null, decision_codigo_confirmado: null });
     await esperarCarga(fixture, 'listo');
-    expect(porTestid('aviso-sin-expediente')?.textContent).toContain('Sin expediente todavía');
+    expect(porTestid('aviso-sin-expediente')?.textContent).toContain('se asigna al recibir');
+    expect(porTestid('aviso-sin-expediente')?.textContent).not.toContain('termina su análisis');
     expect(porTestid('qr-codigo')).toBeNull();
     expect(porTestid('comprobante-codigo')).toBeNull();
   });

@@ -9,7 +9,9 @@
  *   - algún patrón casa con una URL fuera de `https://<ref>.supabase.co/rest/v1/<una de las 8 tablas>`: las sondas
  *     fijas (otra tabla, RPC, vistas, GraphQL, Storage, Functions, Auth, Realtime, otro host, `http://`, la API de
  *     custodia) y cada tabla o vista declarada en `supabase/migrations` que no sea del catálogo;
- *   - algún `assetGroup` declara patrones de URL (`resources.urls`): los recursos de la app son archivos propios.
+ *   - algún `assetGroup` declara patrones de URL (`resources.urls`): los recursos de la app son archivos propios;
+ *   - un `assetGroup` con `installMode: prefetch` incluye el detector (`/modelos/**`, `/mediapipe/**`): ~30 MB que
+ *     solo necesita quien abre la captura se descargan bajo demanda (grupo `detector`, lazy).
  * Los patrones se evalúan como los aplica el worker: la RegExp que compila el Generator de
  * `@angular/service-worker` (sin anclar), así el gate mide lo que el navegador va a usar y no el JSON fuente.
  * Sin dependencias.
@@ -34,6 +36,9 @@ export const TABLAS_CATALOGO = [
   'avisos_legales',
 ];
 export const CACHE_ESPERADA = { strategy: 'freshness', timeoutMs: 4_000, maxAge: 7 * 24 * 60 * 60 * 1000, maxSize: 40 };
+
+/** Archivos del detector de vehículos: nunca en un grupo `prefetch` (se instalan al usarlos). */
+export const PREFIJOS_BAJO_DEMANDA = ['/modelos/', '/mediapipe/'];
 
 const REF = 'abcdefghijklmnop';
 const HOST = `https://${REF}.supabase.co`;
@@ -173,6 +178,8 @@ export function verificarManifiesto(manifiesto, { relaciones = [] } = {}) {
   for (const a of Array.isArray(manifiesto?.assetGroups) ? manifiesto.assetGroups : []) {
     const patrones = Array.isArray(a?.patterns) ? a.patterns : [];
     if (patrones.length) errores.push(`assetGroup ${JSON.stringify(a?.name)} declara patrones de URL (${patrones.join(', ')}); los recursos de la app son archivos propios`);
+    const pesados = a?.installMode === 'prefetch' ? (Array.isArray(a?.urls) ? a.urls : []).filter((u) => PREFIJOS_BAJO_DEMANDA.some((p) => u.startsWith(p))) : [];
+    if (pesados.length) errores.push(`assetGroup ${JSON.stringify(a?.name)} precarga el detector (${pesados.slice(0, 3).join(', ')}…); va en un grupo lazy`);
   }
   return { errores, grupo };
 }

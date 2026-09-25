@@ -287,13 +287,28 @@ class TestProductor:
 
         frontera = FronteraCATNet(configuracion=_config(tmp_path), runner=runner)
         productor = CATNetProductor(frontera=frontera, modelo_id=MODELO)
-        salida = productor({EV1: _ctx(mime="image/png")})
+        png = {"original": PNG, "origen_dato": "real"}
+        salida = productor({EV1: png})
         medicion = salida["mediciones_por_evidencia"][EV1][0]
         assert medicion["estado"] == "omitida"
         assert medicion["motivo_omision"] == "dato_ausente"
         assert medicion["detalle"]["estado_detector"] == "no_evaluable"
         assert medicion["detalle"]["causa"] == "formato_no_soportado_catnet"
         assert llamado["n"] == 0
+
+    def test_jpeg_por_magic_bytes_sin_metadatos(self, tmp_path):
+        # El perfil solo autoriza el insumo `original`: sin `metadatos.mime` un JPEG
+        # real se reconoce por sus magic bytes y CAT-Net lo mide.
+        storage = _StorageFake()
+        productor = _productor(tmp_path, storage, [_respuesta()])
+        salida = productor({EV1: {"original": JPEG, "origen_dato": "real"}})
+        assert salida["mediciones_por_evidencia"][EV1][0]["estado"] == "shadow"
+
+    def test_mime_declarado_no_decide_el_formato(self, tmp_path):
+        storage = _StorageFake()
+        productor = _productor(tmp_path, storage, [_respuesta()])
+        salida = productor({EV1: _ctx(mime="image/png")})
+        assert salida["mediciones_por_evidencia"][EV1][0]["estado"] == "shadow"
 
     def test_desactivado_nunca_fabrica_cero(self):
         salida = productor_catnet_desactivado({EV1: _ctx()})
@@ -410,8 +425,8 @@ class TestCosturaContrato:
             ),
             modelo_id=MODELO,
         )
-        # Camino `no_evaluable` (mime no soportado) y stub desactivado.
-        no_evaluable = productor({EV1: _ctx(mime="image/png")})
+        # Camino `no_evaluable` (formato no JPEG por magic bytes) y stub desactivado.
+        no_evaluable = productor({EV1: {"original": PNG, "origen_dato": "real"}})
         no_evaluable = no_evaluable["mediciones_por_evidencia"][EV1][0]
         desactivada = productor_catnet_desactivado({EV1: _ctx()})
         desactivada = desactivada["mediciones_por_evidencia"][EV1][0]

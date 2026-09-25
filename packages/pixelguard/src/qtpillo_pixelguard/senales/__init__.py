@@ -26,6 +26,11 @@ from .integridad import (
     origen_de_mediciones,
 )
 from .contexto import evaluar_contexto_geotemporal, productor_contexto_geotemporal_reporte
+from .ubicacion import (
+    evaluar_exif_gps_desvio,
+    evaluar_gps_en_ciudad,
+    productor_ubicacion_reporte,
+)
 
 __all__ = [
     # Evaluadores deterministas
@@ -52,4 +57,7 @@ __all__ = [
     "origen_de_mediciones",
     "evaluar_contexto_geotemporal",
     "productor_contexto_geotemporal_reporte",
+    "evaluar_gps_en_ciudad",
+    "evaluar_exif_gps_desvio",
+    "productor_ubicacion_reporte",
 ]

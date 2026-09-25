@@ -3419,6 +3419,7 @@ export type Database = {
           id: string
           latitud: number | null
           longitud: number | null
+          metadatos_captura: Json | null
           numero_expediente: string | null
           origen_captura: Database["public"]["Enums"]["origen_captura"]
           precision_gps_m: number | null
@@ -3454,6 +3455,7 @@ export type Database = {
           id?: string
           latitud?: number | null
           longitud?: number | null
+          metadatos_captura?: Json | null
           numero_expediente?: string | null
           origen_captura?: Database["public"]["Enums"]["origen_captura"]
           precision_gps_m?: number | null
@@ -3489,6 +3491,7 @@ export type Database = {
           id?: string
           latitud?: number | null
           longitud?: number | null
+          metadatos_captura?: Json | null
           numero_expediente?: string | null
           origen_captura?: Database["public"]["Enums"]["origen_captura"]
           precision_gps_m?: number | null
@@ -4039,6 +4042,7 @@ export type Database = {
           p_descripcion?: string
           p_evidencias?: Json
           p_fingerprint_dispositivo?: string
+          p_metadatos_captura?: Json
           p_origen_captura?: Database["public"]["Enums"]["origen_captura"]
           p_precision_gps_m?: number
           p_reporte_externo_id?: string
@@ -4049,6 +4053,7 @@ export type Database = {
         }
         Returns: {
           estado: Database["public"]["Enums"]["estado_reporte"]
+          numero_expediente: string
           recibido_en: string
           reporte_id: string
         }[]

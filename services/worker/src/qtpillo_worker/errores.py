@@ -55,7 +55,29 @@ SQLSTATES_TRANSITORIOS = frozenset({
     "57014",  # query_canceled / statement_timeout
     "53300",  # too_many_connections
 })
+
+# SQLSTATE de `raise exception` en PL/pgSQL: las guardas y triggers de la base
+# (senal_valor_ausente, neurocnt_pipeline_no_fijado, score_*_incoherente…). Una
+# guarda rechaza la misma fila en cada intento: reintentar solo agota intentos y
+# termina `fallido` sin rastro del código. Por eso P0001 es determinístico…
+SQLSTATE_GUARDA = "P0001"
+# …salvo estas guardas, que describen un estado que otro proceso o el paso del
+# tiempo resuelven y que un intento nuevo puede superar:
+#  - contexto_calculado_fuera_de_presupuesto: el reintento recalcula el contexto
+#    geotemporal con un calculado_en fresco (fuentes externas lentas);
+#  - neurocnt_analisis_subtrabajo_pendiente / neurocnt_llamadas_pendientes: el
+#    subtrabajo NeuroCNT sigue vivo; el análisis se cierra cuando termine;
+#  - neurocnt_posesion_invalida: el lease pasó a otro worker (contención).
+CODIGOS_GUARDA_TRANSITORIOS = frozenset({
+    "contexto_calculado_fuera_de_presupuesto",
+    "neurocnt_analisis_subtrabajo_pendiente",
+    "neurocnt_llamadas_pendientes",
+    "neurocnt_posesion_invalida",
+})
+CODIGO_GUARDA_POR_DEFECTO = "guarda_sql_rechazada"
 _TOKEN = re.compile(r"(?<![a-z0-9_])([a-z][a-z0-9_]{2,79})(?![a-z0-9_])")
+# Convención de las guardas: el mensaje empieza por el código («codigo: detalle»).
+_CODIGO_GUARDA = re.compile(r"^\s*([a-z][a-z0-9]*(?:_[a-z0-9]+)+)\s*(?=$|:)")
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,6 +172,13 @@ def clasificar_error(
         codigo = sorted(transient)[0]
         return ErrorClasificado(codigo, fase_real, True)
 
+    # Guarda de la base: el código viaja en el ErrorClasificado (y de ahí a
+    # marcar_analisis_incompleto / reintentar_analisis) en vez de perderse como
+    # un postgres_io genérico.
+    if sqlstate == SQLSTATE_GUARDA:
+        codigo = codigo_guarda(error)
+        return ErrorClasificado(codigo, fase_real, codigo in CODIGOS_GUARDA_TRANSITORIOS)
+
     # Solo después de códigos SQL conocidos se acepta la metadata del adapter.
     if metadata_codigo and metadata_codigo.isidentifier():
         return ErrorClasificado(
@@ -211,6 +240,33 @@ def sanear_log(texto: object, max_chars: int = 200) -> str:
     return limpio[:max_chars]
 
 
+def mensaje_diag(error: BaseException, max_chars: int = 200) -> str:
+    """Mensaje primario del diagnóstico SQL, saneado y acotado; ``-`` si no hay.
+
+    Solo lee ``diag.message_primary`` (nunca parámetros de la consulta); un mensaje
+    de PostgreSQL puede citar el literal rechazado y ``sanear_log`` lo limpia.
+    """
+    crudo = getattr(getattr(error, "diag", None), "message_primary", None)
+    if crudo is None:
+        return "-"
+    return sanear_log(crudo, max_chars) or "-"
+
+
+def codigo_guarda(error: BaseException) -> str:
+    """Código snake_case con el que empieza el mensaje de una guarda P0001.
+
+    Nunca devuelve texto libre: si el mensaje no sigue la convención se usa
+    ``CODIGO_GUARDA_POR_DEFECTO``.
+    """
+    crudo = getattr(getattr(error, "diag", None), "message_primary", None)
+    if crudo is None:
+        crudo = str(error).splitlines()[0] if str(error) else ""
+    match = _CODIGO_GUARDA.match(str(crudo))
+    if not match or len(match.group(1)) > 60:
+        return CODIGO_GUARDA_POR_DEFECTO
+    return match.group(1)
+
+
 def describir_error(error: BaseException) -> str:
     """Descripción de un error para logs: clase, SQLSTATE y código, sin mensaje crudo."""
     codigo = getattr(error, "codigo", None)
@@ -221,12 +277,17 @@ def describir_error(error: BaseException) -> str:
 
 __all__ = [
     "CODIGOS_DETERMINISTICOS",
+    "CODIGOS_GUARDA_TRANSITORIOS",
     "CODIGOS_TRANSITORIOS",
+    "CODIGO_GUARDA_POR_DEFECTO",
+    "SQLSTATE_GUARDA",
     "EmbeddingStageError",
     "ErrorClasificado",
     "clasificar_error",
+    "codigo_guarda",
     "decidir_accion",
     "describir_error",
+    "mensaje_diag",
     "sanear_log",
     "sqlstate_de",
     "traducir_error_sql",

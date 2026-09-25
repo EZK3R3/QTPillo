@@ -265,11 +265,14 @@ def main():
     import ia_generada_contracts
     import splicing_contracts
     import integracion_demo_contracts
+    import metadatos_captura_contracts
     # Backoffice constraints join the export only once migration 44 exists: its tables are
     # created by migrations 37-39, and querying them earlier would break the harness.
     backoffice = backoffice_contracts.MAPPINGS if backoffice_contracts.generados_presentes() else []
+    # reportes.metadatos_captura nace en la migración 95.
+    metadatos = [metadatos_captura_contracts.MAPPING] if metadatos_captura_contracts.presente() else []
     # One mapping per constraint; the last generator that replaces a constraint defines it.
-    all_mappings = list({m[2]: m for m in MAPPINGS + NEUROCNT_MAPPINGS + backoffice + [recaptura_contracts.MAPPING, ia_generada_contracts.MAPPING, splicing_contracts.MAPPING, integracion_demo_contracts.MAPPING]}.values())
+    all_mappings = list({m[2]: m for m in MAPPINGS + NEUROCNT_MAPPINGS + backoffice + [recaptura_contracts.MAPPING, ia_generada_contracts.MAPPING, splicing_contracts.MAPPING, integracion_demo_contracts.MAPPING] + metadatos}.values())
     if args.export_query:
         queries = []
         for mapping in all_mappings:
@@ -311,7 +314,7 @@ def main():
     from contexto_geotemporal_contracts import check as check_contexto_geotemporal
     check_contexto_geotemporal()
     # Lint every constraint of every generator, whether or not its migration exists yet.
-    generadores = MAPPINGS + NEUROCNT_MAPPINGS + backoffice_contracts.MAPPINGS + pg_jsonschema_contracts.MAPPINGS + [recaptura_contracts.MAPPING, ia_generada_contracts.MAPPING, splicing_contracts.MAPPING, integracion_demo_contracts.MAPPING]
+    generadores = MAPPINGS + NEUROCNT_MAPPINGS + backoffice_contracts.MAPPINGS + pg_jsonschema_contracts.MAPPINGS + [recaptura_contracts.MAPPING, ia_generada_contracts.MAPPING, splicing_contracts.MAPPING, integracion_demo_contracts.MAPPING, metadatos_captura_contracts.MAPPING]
     lint = {m[2]: incompatibilidades_pg_jsonschema(mapped_schema(m)) for m in generadores}
     lint = {constraint: found for constraint, found in lint.items() if found}
     assert not lint, f"pg_jsonschema does not apply these keywords (DA-37): {lint}"
@@ -328,6 +331,7 @@ def main():
     ia_generada_contracts.check(write=args.write)
     splicing_contracts.check(write=args.write)
     integracion_demo_contracts.check()
+    metadatos_captura_contracts.check()
     state = "generated" if generated else "migration 44 and test 32 pending: backoffice_contracts.py --write"
     print(f"OK: {len(schemas)} schemas; {len(MAPPINGS)} base constraints in migration 26 ({len(CONGELADOS)} frozen) "
           f"+ {len(NEUROCNT_MAPPINGS)} NeuroCNT + {len(backoffice_contracts.MAPPINGS)} backoffice ({state}) "

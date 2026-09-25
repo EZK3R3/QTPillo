@@ -126,6 +126,9 @@ SQL_EXPEDIENTE_INTEGRACION = (
     "from public.reportes r left join public.ciudades ci on ci.codigo_dane = r.ciudad_id "
     "where r.numero_expediente = %s"
 )
+# El listado de integración muestra los reportes que llegaron a revisión humana: la cadena de custodia conserva
+# `estado_cambiado {a: en_revision}` aunque el reporte avance, vuelva a análisis (`devuelto`) o se purgue, y el
+# número de expediente existe desde la creación, así que ya no distingue esos reportes.
 SQL_LISTAR_REPORTES = (
     "select r.id, r.numero_expediente, r.estado, ci.nombre, r.recibido_en, cl.codigo_infraccion, s.score, "
     "s.decision_umbral "
@@ -135,6 +138,8 @@ SQL_LISTAR_REPORTES = (
     "left join lateral (select c.codigo_infraccion from public.clasificaciones c where c.reporte_id = r.id "
     f"{_CLASIFICACION_ORDEN} limit 1) cl on true "
     "where r.numero_expediente is not null "
+    "and exists (select 1 from public.custodia_eventos ce where ce.reporte_id = r.id "
+    "and ce.accion = 'estado_cambiado' and ce.payload->>'a' = 'en_revision') "
     "and (%(estados)s::public.estado_reporte[] is null or r.estado = any(%(estados)s::public.estado_reporte[])) "
     "and (%(ciudad)s::text is null or lower(ci.nombre) = lower(%(ciudad)s::text) or r.ciudad_id = %(ciudad)s::text) "
     "and (%(desde)s::timestamptz is null or r.recibido_en >= %(desde)s::timestamptz) "
@@ -196,8 +201,9 @@ RESULTADOS_DENEGADOS = frozenset(
 )
 SQL_INSERT_AUDITORIA = (
     "insert into public.auditoria_log "
-    "(actor_tipo, actor_id, rol, accion, cliente_integracion_id, ip, user_agent, resultado, duracion_ms, detalle) "
-    "values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb)"
+    "(actor_tipo, actor_id, rol, accion, cliente_integracion_id, ip, user_agent, resultado, duracion_ms, detalle, "
+    "objeto_tipo, objeto_id, reporte_id) "
+    "values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s, %s, %s)"
 )
 
 
@@ -616,6 +622,9 @@ class RepositorioPostgres:
             resultado=registro.resultado,
             duracion_ms=registro.duracion_ms,
             detalle=registro.detalle,
+            objeto_tipo=registro.objeto_tipo,
+            objeto_id=registro.objeto_id,
+            reporte_id=registro.reporte_id,
         )
 
     def _insertar_auditoria(
@@ -630,6 +639,9 @@ class RepositorioPostgres:
         resultado: str,
         duracion_ms: int | None,
         detalle: Mapping[str, object],
+        objeto_tipo: str | None = None,
+        objeto_id: UUID | None = None,
+        reporte_id: UUID | None = None,
     ) -> None:
         resultado_base, detalle_base = resultado_para_base(resultado, detalle)
         with self._transaccion(LISTA_VACIA) as cursor:
@@ -637,7 +649,7 @@ class RepositorioPostgres:
                 SQL_INSERT_AUDITORIA,
                 (
                     actor_tipo, actor_id, ROL_AUDITORIA, accion, cliente_id, ip, user_agent,
-                    resultado_base, duracion_ms, _json(detalle_base),
+                    resultado_base, duracion_ms, _json(detalle_base), objeto_tipo, objeto_id, reporte_id,
                 ),
             )
 

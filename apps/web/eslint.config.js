@@ -17,7 +17,9 @@ module.exports = defineConfig([
       'blob-report/**',
       'src/environments/environment.ts',
       'src/environments/environment.development.ts',
+      'src/environments/environment.captura.ts',
       'src/index.desarrollo.html',
+      'src/index.backoffice.html',
     ],
   },
   {

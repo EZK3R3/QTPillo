@@ -147,8 +147,8 @@ select is(
 -- E1.2 y E11: la cuenta excluye las del simulador, cuya lista se fija por nombre al final.
 select is(
   (select count(*)::int from pg_policies
-    where schemaname in ('public','antifraude') and not ('qtpillo_simulador' = any(roles))), 190,
-  'hay exactamente 190 politicas fuera del simulador: el corpus CNT (lote 75) retiro sus cuatro politicas de escritura y la RPC es su unica puerta, el lote 78 agrego las tres de dataset_retiros_version, el lote 82 retiro las dos de escritura de fuentes_normativas y el lote 86 agrego dataset_muestras_select_api, por la que qtpillo_api lee del dataset unicamente las muestras vinculadas a un reporte; una celda vacia de la matriz es una denegacion, no un olvido');
+    where schemaname in ('public','antifraude') and not ('qtpillo_simulador' = any(roles))), 187,
+  'hay exactamente 187 politicas fuera del simulador: el corpus CNT (lote 75) retiro sus cuatro politicas de escritura y la RPC es su unica puerta, el lote 78 agrego las tres de dataset_retiros_version, el lote 82 retiro las dos de escritura de fuentes_normativas, el lote 86 agrego dataset_muestras_select_api, por la que qtpillo_api lee del dataset unicamente las muestras vinculadas a un reporte, y el lote 96 retiro las tres de INSERT del ciudadano (reportes, evidencias, analisis) porque la ingesta entra solo por crear_reporte; una celda vacia de la matriz es una denegacion, no un olvido');
 
 -- ---------------------------------------------------------------------------
 -- Ciudadano 1: solo lo suyo, y nunca el score
@@ -272,10 +272,20 @@ set local request.jwt.claims to '{"sub":"07000000-0000-4000-8000-000000000003","
 select is((select count(*)::int from public.reportes
             where id in ('07000000-0000-4000-8000-0000000000a1','07000000-0000-4000-8000-0000000000a2')), 2,
   'el validador ve los reportes de ambos ciudadanos');
-select is((select count(*)::int from antifraude.scores), 1,
+-- Conteos sobre las corridas de los reportes del fixture: la base puede traer otras.
+select is((select count(*)::int from antifraude.scores
+            where reporte_id in ('07000000-0000-4000-8000-0000000000a1','07000000-0000-4000-8000-0000000000a2')), 1,
   'el validador SI lee el score: el score card explicable es su herramienta de decision');
-select is((select count(*)::int from antifraude.scores_evidencia), 1, 'y el score por evidencia');
-select is((select count(*)::int from antifraude.senales_antifraude), 6, 'y el desglose por senal');
+select is((select count(*)::int from antifraude.scores_evidencia
+            where analisis_id in (select a.id from public.analisis a
+                                   where a.reporte_id in ('07000000-0000-4000-8000-0000000000a1',
+                                                          '07000000-0000-4000-8000-0000000000a2'))), 1,
+  'y el score por evidencia');
+select is((select count(*)::int from antifraude.senales_antifraude
+            where analisis_id in (select a.id from public.analisis a
+                                   where a.reporte_id in ('07000000-0000-4000-8000-0000000000a1',
+                                                          '07000000-0000-4000-8000-0000000000a2'))), 6,
+  'y el desglose por senal');
 select ok((select count(*) from public.custodia_eventos) > 3, 'y las cadenas de custodia');
 select lives_ok($$select count(*) from public.v_trazabilidad$$, 'y la linea de tiempo unificada');
 select lives_ok($$select count(*) from antifraude.calibraciones$$,
@@ -401,18 +411,18 @@ reset role; set local request.jwt.claims to '';
 -- ---------------------------------------------------------------------------
 select policies_are('public', 'reportes',
   array['reportes_select_propio','reportes_select_backoffice','reportes_select_worker',
-        'reportes_select_api','reportes_insert_propio','reportes_update_worker',
+        'reportes_select_api','reportes_update_worker',
         'reportes_select_simulador','reportes_update_simulador'],
-  'reportes: SELECT de autor, backoffice, worker, api y simulador; INSERT propio; UPDATE de pipeline; sin DELETE');
+  'reportes: SELECT de autor, backoffice, worker, api y simulador; UPDATE de pipeline; sin INSERT de sesiones (solo crear_reporte) ni DELETE');
 -- E1.2: el autor no tiene politica de lectura sobre decisiones, analisis ni clasificaciones
 select policies_are('public', 'decisiones',
   array['decisiones_select_backoffice','decisiones_select_api'],
   'decisiones: solo lectura de backoffice y api; el INSERT entra por registrar_decision_api(); ni el autor, ni el worker, ni el simulador');
 select policies_are('public', 'analisis',
   array['analisis_select_backoffice','analisis_select_worker','analisis_select_api',
-        'analisis_insert_propio','analisis_update_worker',
+        'analisis_update_worker',
         'analisis_select_simulador','analisis_update_simulador'],
-  'analisis: el autor solo inserta su corrida v1, no la lee');
+  'analisis: el autor no la inserta (la corrida v1 la crea crear_reporte) ni la lee');
 select policies_are('public', 'clasificaciones',
   array['clasificaciones_select_backoffice','clasificaciones_select_worker','clasificaciones_select_api',
         'clasificaciones_insert_worker','clasificaciones_select_simulador','clasificaciones_insert_simulador'],
@@ -420,7 +430,7 @@ select policies_are('public', 'clasificaciones',
 -- E1.1: la fila del mapa forense queda fuera de la lectura del autor
 select policies_are('public', 'evidencias',
   array['evidencias_select_propio','evidencias_select_backoffice','evidencias_select_worker',
-        'evidencias_select_api','evidencias_insert_propio','evidencias_insert_worker',
+        'evidencias_select_api','evidencias_insert_worker',
         'evidencias_update_worker','evidencias_select_simulador','evidencias_insert_simulador'],
   'evidencias: politicas por audiencia, simulador incluido');
 select ok(coalesce(

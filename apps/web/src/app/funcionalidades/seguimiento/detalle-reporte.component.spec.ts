@@ -91,6 +91,7 @@ describe('DetalleReporteComponent', () => {
     expect(porTestid('qr-codigo')?.getAttribute('data-valor')).toBe(`${location.origin}/verificar/${EXPEDIENTE}`);
     expect(raiz.querySelector(`a[href="/verificar/${EXPEDIENTE}"]`)).not.toBeNull();
     expect(porTestid('expediente')?.querySelector('[data-testid="hash-valor"]')?.textContent?.trim()).toBe(EXPEDIENTE);
+    expect(porTestid('detalle-numero-expediente')?.textContent).toContain(EXPEDIENTE);
   });
 
   it('muestra la derivada redactada descargada de su ruta, nunca el original', async () => {
@@ -115,6 +116,8 @@ describe('DetalleReporteComponent', () => {
     expect(reportes.descargarDerivada).not.toHaveBeenCalled();
     expect(porTestid('imagen-derivada')).toBeNull();
     expect(porTestid('qr-codigo')).toBeNull();
+    // Respaldo: todo reporte nace con número; una fila sin él lo dice sin inventarlo.
+    expect(porTestid('detalle-numero-expediente')?.textContent).toContain('Número de expediente pendiente');
     expect(porTestid('explicacion-estado')?.textContent?.trim().length).toBeGreaterThan(0);
   });
 

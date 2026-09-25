@@ -7,7 +7,15 @@ import re
 
 import httpx
 import pytest
-from dobles_simulador import ANALISIS_ID, EVIDENCIA_IDS, REPORTE_ID, ConexionFalsa, modelo_id_de, respuestas_corrida
+from dobles_simulador import (
+    ANALISIS_ID,
+    EVIDENCIA_IDS,
+    NUMERO_EXPEDIENTE,
+    REPORTE_ID,
+    ConexionFalsa,
+    modelo_id_de,
+    respuestas_corrida,
+)
 
 from qtpillo_simulador import corridas
 from qtpillo_simulador.configuracion import Configuracion
@@ -61,7 +69,7 @@ def test_corrida_completa_solo_funciones_simuladas_y_orden_de_fases(perfil_seed_
     base = ConexionFalsa(respuestas_corrida(perfil_seed_fila, catalogo_filas, n_evidencias=2))
     codigo, registros = _ejecutar(base)
     assert codigo == 0
-    assert registros == [{"analisis_id": ANALISIS_ID, "reporte_id": REPORTE_ID, "numero_expediente": None,
+    assert registros == [{"analisis_id": ANALISIS_ID, "reporte_id": REPORTE_ID, "numero_expediente": NUMERO_EXPEDIENTE,
                           "estado": "completado", "banda": "revisar"}]
     todo = base.todo_el_sql()
     assert not FUNCION_BASE_DE_LA_COLA.search(todo), "el simulador nunca llama a las funciones base de la cola"
@@ -123,7 +131,7 @@ def test_dry_run_no_persiste_ni_completa_y_hace_rollback(perfil_seed_fila, catal
     base = ConexionFalsa(respuestas_corrida(perfil_seed_fila, catalogo_filas))
     codigo, registros = _ejecutar(base, dry_run=True)
     assert codigo == 0
-    assert registros == [{"analisis_id": ANALISIS_ID, "reporte_id": REPORTE_ID, "numero_expediente": None,
+    assert registros == [{"analisis_id": ANALISIS_ID, "reporte_id": REPORTE_ID, "numero_expediente": NUMERO_EXPEDIENTE,
                           "estado": "dry-run", "banda": "revisar"}]
     todo = base.todo_el_sql()
     assert "tomar_analisis_simulado" in todo
@@ -146,6 +154,7 @@ def test_error_de_trigger_reintenta_con_mensaje_saneado(perfil_seed_fila, catalo
     codigo, registros = _ejecutar(base)
     assert codigo == 0
     assert registros[0]["estado"] == "pendiente" and registros[0]["banda"] == "revisar"
+    assert registros[0]["numero_expediente"] == NUMERO_EXPEDIENTE, "el numero existe desde la creacion, tambien al reintentar"
     reintentos = base.sql_de("reintentar_analisis_simulado")
     assert len(reintentos) == 1
     analisis_id, codigo_error, mensaje = reintentos[0]["params"]

@@ -5,6 +5,7 @@ import { vi } from 'vitest';
 
 import { SesionService, type RolUsuario } from '../compartido/clientes/sesion.service';
 import { SupabaseService } from '../compartido/clientes/supabase.service';
+import { MODO_GALERIA } from '../funcionalidades/captura/galeria/modo-galeria';
 import { CatalogoService } from '../funcionalidades/infracciones/catalogo.service';
 import { RecordatorioPicoPlacaService } from '../funcionalidades/infracciones/recordatorio-pico-placa.service';
 import type { RecordatorioDigito } from '../funcionalidades/infracciones/recordatorio.logica';
@@ -13,7 +14,9 @@ import { InicioComponent } from './inicio.component';
 
 /** R1 / S1–S4 / S9 — la portada es el hub: CTA dominante, accesos, panel de acceso y recordatorio diferidos. */
 
-function montar(op: { usuario?: { id: string; is_anonymous: boolean; email?: string } | null; rol?: RolUsuario | null; recordatorio?: RecordatorioDigito | null } = {}) {
+function montar(
+  op: { usuario?: { id: string; is_anonymous: boolean; email?: string } | null; rol?: RolUsuario | null; recordatorio?: RecordatorioDigito | null; galeria?: '' | 'demo' } = {},
+) {
   const usuario = signal(op.usuario ?? null);
   const rol = signal<RolUsuario | null>(op.rol ?? null);
   const sesion = {
@@ -45,6 +48,7 @@ function montar(op: { usuario?: { id: string; is_anonymous: boolean; email?: str
       { provide: ReportesService, useValue: reportes },
       { provide: CatalogoService, useValue: catalogo },
       { provide: RecordatorioPicoPlacaService, useValue: recordatorio },
+      { provide: MODO_GALERIA, useValue: op.galeria ?? '' },
     ],
   });
   const navegar = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
@@ -62,6 +66,16 @@ function montar(op: { usuario?: { id: string; is_anonymous: boolean; email?: str
 }
 
 describe('InicioComponent (hub del ciudadano)', () => {
+  it('A-10: «Foto en vivo» sin galería; en el modo demo declarado dice que también se puede subir una foto marcada', () => {
+    const sinGaleria = montar().porTestid('garantias')?.querySelector('li');
+    expect(sinGaleria?.textContent).toContain('La evidencia nace en la cámara del teléfono');
+    expect(sinGaleria?.textContent).not.toContain('galería');
+    TestBed.resetTestingModule();
+    const demo = montar({ galeria: 'demo' }).porTestid('garantias');
+    expect(demo?.querySelectorAll('li')).toHaveLength(4);
+    expect(demo?.querySelector('li')?.textContent).toContain('en esta demostración también puedes subir una foto de galería, que queda marcada');
+  });
+
   it('un único CTA «Reportar» que lleva a /reportar y los cuatro accesos del hub', () => {
     const { raiz, porTestid, navegar } = montar();
     expect(raiz.querySelectorAll('[data-testid="btn-reportar"]')).toHaveLength(1);

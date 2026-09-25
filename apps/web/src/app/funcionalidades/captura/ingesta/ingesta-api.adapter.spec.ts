@@ -230,6 +230,38 @@ describe('IngestaApiAdapter.enviar — camino feliz (DA-20)', () => {
     expect(JSON.parse(String(init.body))).toEqual(payload);
     expect((init.headers as Record<string, string>)['Qtpillo-Recibos']).toBeUndefined();
   });
+
+  it('T09 — lee numero_expediente de reporte_creado.v1 y lo devuelve; uno fuera del patrón es respuesta inválida', async () => {
+    const f = montar();
+    instalarFetch({ reportes: async () => json(201, { ...CREADO, numero_expediente: 'QTP-2026-000123' }) }, f.orden);
+    expect(await f.adaptador.ingerir(payload)).toEqual({
+      reporte_id: payload.reporte_id,
+      estado: 'recibido',
+      recibido_en: '2026-09-16T12:00:01Z',
+      ya_recibido: false,
+      numero_expediente: 'QTP-2026-000123',
+    });
+    instalarFetch({ reportes: async () => json(201, { ...CREADO, numero_expediente: 'QTP-26-1' }) }, f.orden);
+    const error = await fallo(f.adaptador.ingerir(payload));
+    expect(error.codigo).toBe('ING-SRV-FORMA');
+  });
+
+  it('T10 — los 422 de metadatos y contrato llegan como validación con mensaje propio, sin detalle técnico ni reintento', async () => {
+    const f = montar();
+    instalarFetch({ reportes: async () => problema(422, 'metadatos_incoherentes') }, f.orden);
+    const incoherentes = await fallo(f.adaptador.ingerir(payload));
+    expect(incoherentes).toMatchObject({ tipo: 'validacion', codigo: 'ING-VAL-METADATOS', reintentable: false });
+    expect(incoherentes.mensajeHumano).toContain('cámara');
+    instalarFetch({ reportes: async () => problema(422, 'contrato_invalido') }, f.orden);
+    const contrato = await fallo(f.adaptador.ingerir(payload));
+    expect(contrato).toMatchObject({ tipo: 'validacion', codigo: 'ING-VAL-CONTRATO' });
+    expect(contrato.mensajeHumano).toContain('Recarga la página');
+    instalarFetch({ reportes: async () => problema(422, 'aviso_legal_no_vigente') }, f.orden);
+    expect(await fallo(f.adaptador.ingerir(payload))).toMatchObject({ tipo: 'consentimiento' });
+    instalarFetch({ reportes: async () => problema(422, 'consentimiento_invalido') }, f.orden);
+    expect(await fallo(f.adaptador.ingerir(payload))).toMatchObject({ tipo: 'consentimiento' });
+    for (const e of [incoherentes, contrato]) expect(e.mensajeHumano).not.toMatch(/texto interno|metadatos_|contrato_|422/);
+  });
 });
 
 describe('IngestaApiAdapter.enviar — recibos rechazados o vencidos (422)', () => {

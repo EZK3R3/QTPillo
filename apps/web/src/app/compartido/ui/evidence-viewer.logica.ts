@@ -10,7 +10,29 @@ export interface Rect {
   readonly alto: number;
 }
 
-export type TipoCaja = 'objetivo' | 'vehiculo' | 'deteccion';
+/**
+ * `objetivo`/`vehiculo`: `vehiculos_reporte`; `deteccion`: `evidencias.detecciones`; `dispositivo`: la caja que eligió
+ * la PWA (`metadatos_captura.objetivo`); `hecho`: la región de un hecho visual de NeuroCNT (`hechos_evidencias`).
+ */
+export type TipoCaja = 'objetivo' | 'vehiculo' | 'deteccion' | 'dispositivo' | 'hecho';
+
+/** Capas conmutables del visor, cada una con su leyenda. */
+export type CapaOverlay = 'punto' | 'dispositivo' | 'hechos' | 'analisis';
+
+export const CAPAS: readonly CapaOverlay[] = ['punto', 'dispositivo', 'hechos', 'analisis'];
+
+export const ETIQUETA_CAPA: Readonly<Record<CapaOverlay, string>> = {
+  punto: 'Punto marcado por el ciudadano',
+  dispositivo: 'Caja del vehículo (dispositivo)',
+  hechos: 'Hechos visuales NeuroCNT',
+  analisis: 'Detecciones del análisis',
+};
+
+export function capaDeCaja(tipo: TipoCaja): CapaOverlay {
+  if (tipo === 'dispositivo') return 'dispositivo';
+  if (tipo === 'hecho') return 'hechos';
+  return 'analisis';
+}
 
 /** Una caja dibujable: detección de `evidencias.detecciones` o vehículo de `vehiculos_reporte`. */
 export interface CajaOverlay {
@@ -20,6 +42,37 @@ export interface CajaOverlay {
   /** Normalizada 0..1: `[x, y, ancho, alto]`. */
   readonly bbox: readonly number[];
   readonly confianza: number | null;
+}
+
+/** Punto normalizado 0..1 (el tap del ciudadano sobre la foto). */
+export interface PuntoOverlay {
+  readonly x: number;
+  readonly y: number;
+}
+
+/** Caja que la PWA eligió como vehículo objetivo (`metadatos_captura.objetivo`). */
+export interface CajaDispositivo {
+  readonly bbox: unknown;
+  readonly clase: string;
+  readonly confianza: number | null;
+}
+
+/** Región de un hecho visual de NeuroCNT sobre la evidencia. */
+export interface CajaHecho {
+  readonly id: string;
+  readonly etiqueta: string;
+  readonly bbox: unknown;
+  readonly confianza: number | null;
+}
+
+export interface CajasExtra {
+  readonly dispositivo?: CajaDispositivo | null;
+  readonly hechos?: readonly CajaHecho[];
+}
+
+/** Punto válido (dos números en 0..1) o `null`. */
+export function leerPunto(x: unknown, y: unknown): PuntoOverlay | null {
+  return esNumero01(x) && esNumero01(y) ? { x, y } : null;
 }
 
 /** Vehículo mínimo para construir cajas (sin placa: la caja no necesita el dato). */
@@ -74,10 +127,11 @@ export function leerDetecciones(valor: unknown): Deteccion[] {
 }
 
 /**
- * Cajas de una evidencia: primero los vehículos (el objetivo antes que los demás), luego las
- * detecciones que no son ya un vehículo listado (`vehiculo_id`).
+ * Cajas de una evidencia: primero los vehículos (el objetivo antes que los demás), luego la caja que eligió el
+ * dispositivo, las regiones de los hechos visuales y, al final, las detecciones que no son ya un vehículo listado
+ * (`vehiculo_id`).
  */
-export function construirCajas(detecciones: readonly Deteccion[], vehiculos: readonly VehiculoCaja[]): CajaOverlay[] {
+export function construirCajas(detecciones: readonly Deteccion[], vehiculos: readonly VehiculoCaja[], extra: CajasExtra = {}): CajaOverlay[] {
   const cajas: CajaOverlay[] = [];
   const idsVehiculos = new Set<string>();
   const ordenados = [...vehiculos].sort((a, b) => Number(b.esObjetivo) - Number(a.esObjetivo));
@@ -92,6 +146,20 @@ export function construirCajas(detecciones: readonly Deteccion[], vehiculos: rea
       bbox,
       confianza: null,
     });
+  }
+  const dispositivo = extra.dispositivo ? leerBbox(extra.dispositivo.bbox) : null;
+  if (extra.dispositivo && dispositivo) {
+    cajas.push({
+      id: 'dispositivo',
+      tipo: 'dispositivo',
+      etiqueta: `Vehículo elegido en el dispositivo · ${extra.dispositivo.clase}`,
+      bbox: dispositivo,
+      confianza: extra.dispositivo.confianza,
+    });
+  }
+  for (const h of extra.hechos ?? []) {
+    const bbox = leerBbox(h.bbox);
+    if (bbox) cajas.push({ id: `hecho:${h.id}`, tipo: 'hecho', etiqueta: h.etiqueta, bbox, confianza: h.confianza });
   }
   detecciones.forEach((d, i) => {
     if (d.vehiculo_id && idsVehiculos.has(d.vehiculo_id)) return;

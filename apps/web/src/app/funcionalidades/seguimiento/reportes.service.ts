@@ -3,6 +3,7 @@ import type { Database } from '@contratos/generated/database.types';
 
 import { descargarDerivadaRegistrada } from '../../compartido/clientes/acceso-evidencia';
 import { SupabaseService } from '../../compartido/clientes/supabase.service';
+import { aplicarFiltroExpediente, filtroBusquedaExpediente } from '../../compartido/ui/numero-expediente';
 import { ACCIONES_VISIBLES, construirLineaTiempo, type HitoLineaTiempo } from './linea-tiempo';
 
 export type FilaMisReportes = Database['public']['Views']['v_mis_reportes']['Row'];
@@ -51,11 +52,13 @@ export function elegirDerivada(
 export class ReportesService {
   private readonly supabase = inject(SupabaseService);
 
-  async listar(): Promise<FilaMisReportes[]> {
-    const { data, error } = await this.supabase.cliente
-      .from('v_mis_reportes')
-      .select('*')
-      .order('analisis_creado_en', { ascending: false, nullsFirst: false });
+  /**
+   * Reportes propios, del más reciente al más antiguo. `busqueda` filtra en el servidor por número de expediente
+   * (completo, últimos dígitos o año; saneado en `numero-expediente.ts`) sobre las filas que la RLS ya limita a las mías.
+   */
+  async listar(busqueda = ''): Promise<FilaMisReportes[]> {
+    const consulta = aplicarFiltroExpediente(this.supabase.cliente.from('v_mis_reportes').select('*'), filtroBusquedaExpediente(busqueda));
+    const { data, error } = await consulta.order('analisis_creado_en', { ascending: false, nullsFirst: false });
     if (error) throw new ErrorLectura(`LEC-${error.code || 'RED'}`);
     return data ?? [];
   }

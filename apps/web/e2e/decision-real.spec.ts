@@ -20,7 +20,7 @@ import {
  * sin la variable el spec se omite con motivo y no crea expedientes por otros medios. La decisión es
  * irreversible: rechaza con categoría «No es una infracción», exige UNA sola escritura (POST a la API con firma y
  * sello cuando `PUBLIC_DECISION_ADAPTADOR=api`; INSERT en `decisiones` con aviso «sin firma» con `insert`) y,
- * al recargar, el expediente queda «No procede» con la decisión registrada y sin acciones disponibles.
+ * al recargar, el expediente queda «Rechazado» (etiqueta del personal) con la decisión registrada y sin acciones disponibles.
  */
 
 const expect = expectBase.configure({ timeout: 20_000 });
@@ -32,7 +32,7 @@ test.describe('decisión real sobre un expediente en_revision del simulador (E11
   test.skip(() => !tieneCredencial('VALIDADOR'), 'Faltan credenciales del validador e2e');
   test.skip(({ isMobile }) => isMobile, 'El backoffice se prueba en escritorio');
 
-  test('el validador rechaza el expediente designado: una sola escritura, resultado con firma y sello (api) o aviso sin firma (insert), estado «No procede» al recargar', async ({ page, request }) => {
+  test('el validador rechaza el expediente designado: una sola escritura, resultado con firma y sello (api) o aviso sin firma (insert), estado «Rechazado» al recargar', async ({ page, request }) => {
     test.setTimeout(150_000);
     expect(REPORTE_DECISION, 'QX_E2E_REPORTE_EN_REVISION debe ser un uuid').toMatch(UUID);
     if (ADAPTADOR_DECISION === 'api') {
@@ -56,9 +56,9 @@ test.describe('decisión real sobre un expediente en_revision del simulador (E11
     // Los errores de consola se evalúan ANTES de axe: axe-core dispara a propósito la CSP (connect-src).
     expect(errores).toEqual([]);
 
-    // Al recargar, la base manda: estado «No procede», la decisión aparece registrada y ya no hay acciones.
+    // Al recargar, la base manda: estado «Rechazado» (etiqueta del personal), la decisión aparece registrada y ya no hay acciones.
     await page.reload();
-    expect(await estadoDelExpediente(page)).toBe('No procede');
+    expect(await estadoDelExpediente(page)).toBe('Rechazado');
     await expect(page.getByTestId('decision-previa')).toHaveCount(1);
     await expect(page.getByTestId('decision-previa')).toContainText('Rechazar');
     await expect(page.getByTestId('decision-previa')).toContainText('No es una infracción');

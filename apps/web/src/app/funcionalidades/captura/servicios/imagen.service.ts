@@ -1,6 +1,7 @@
 import { Injectable, inject, signal } from '@angular/core';
 
 import { SupabaseService } from '../../../compartido/clientes/supabase.service';
+import { escribirExif, type DatosExifEscritura } from './exif-escritura';
 
 /** Contrato `limites_captura()`: lo único de configuraciones que la PWA lee. */
 export interface LimitesCaptura {
@@ -91,6 +92,36 @@ export async function recodificarJpeg(
   throw new Error('imagen_demasiado_grande');
 }
 
+/** Bytes que se reservan para el bloque EXIF (lista blanca con GPS: ~0,5 KB) al recodificar antes de escribirlo. */
+export const RESERVA_EXIF_BYTES = 4096;
+const MAX_REINTENTOS_EXIF = 3;
+
+export type Recodificar = (limites: LimitesCaptura) => Promise<ImagenCodificada>;
+export type EscribirExif = (jpeg: Blob, datos: DatosExifEscritura) => Promise<Blob>;
+
+/**
+ * JPEG FINAL con EXIF (T10): recodifica con `max_bytes` menos la reserva, inserta la lista blanca y comprueba que el
+ * resultado siga cabiendo en `max_bytes` (1 572 864 B); si no, vuelve a recodificar con un tope más bajo (hasta 3
+ * veces). `recodificar` debe partir SIEMPRE del mismo fotograma (un ImageBitmap fijo, no el video en vivo). El Blob
+ * devuelto es el que se hashea y se sube.
+ */
+export async function codificarConExif(
+  recodificar: Recodificar,
+  limites: LimitesCaptura,
+  datos: DatosExifEscritura,
+  escribir: EscribirExif = escribirExif,
+): Promise<ImagenCodificada> {
+  let reserva = RESERVA_EXIF_BYTES;
+  for (let intento = 0; intento < MAX_REINTENTOS_EXIF; intento++) {
+    const tope = Math.max(1, limites.max_bytes - reserva);
+    const imagen = await recodificar({ ...limites, max_bytes: tope });
+    const final = await escribir(imagen.blob, datos);
+    if (final.size <= limites.max_bytes) return { ...imagen, blob: final };
+    reserva += (final.size - limites.max_bytes) * 2 + RESERVA_EXIF_BYTES;
+  }
+  throw new Error('imagen_demasiado_grande');
+}
+
 /** Límites de captura (RPC con respaldo) y captura de un fotograma del visor. */
 @Injectable({ providedIn: 'root' })
 export class ImagenService {
@@ -114,13 +145,20 @@ export class ImagenService {
     return this.carga;
   }
 
-  capturarFotograma(video: HTMLVideoElement): Promise<ImagenCodificada> {
-    return recodificarJpeg(
-      video,
-      video.videoWidth,
-      video.videoHeight,
-      this._limites(),
-      () => document.createElement('canvas') as unknown as LienzoCaptura,
-    );
+  /**
+   * Fotograma del visor como JPEG final. Con `exif`, primero se fija el fotograma en un ImageBitmap (así un reintento
+   * por tamaño recodifica la MISMA imagen) y se escribe la lista blanca de `exif-escritura.ts`.
+   */
+  async capturarFotograma(video: HTMLVideoElement, exif?: DatosExifEscritura): Promise<ImagenCodificada> {
+    const fabrica = () => document.createElement('canvas') as unknown as LienzoCaptura;
+    const ancho = video.videoWidth;
+    const alto = video.videoHeight;
+    if (!exif) return recodificarJpeg(video, ancho, alto, this._limites(), fabrica);
+    const fijo = typeof createImageBitmap === 'function' ? await createImageBitmap(video) : null;
+    try {
+      return await codificarConExif((limites) => recodificarJpeg(fijo ?? video, ancho, alto, limites, fabrica), this._limites(), exif);
+    } finally {
+      fijo?.close();
+    }
   }
 }

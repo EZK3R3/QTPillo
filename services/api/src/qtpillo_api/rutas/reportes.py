@@ -73,6 +73,8 @@ async def recibir_original_http(
     "",
     status_code=status.HTTP_201_CREATED,
     response_model=ReporteCreadoV1,
+    # `numero_expediente` es opcional pero no admite null en el contrato: si falta, se omite.
+    response_model_exclude_none=True,
     summary="Ingesta write-first del reporte",
     operation_id="crearReporte",
     responses=respuestas_problema(401, 409, 413, 422, 429, 502),

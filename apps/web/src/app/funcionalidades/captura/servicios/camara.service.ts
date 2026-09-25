@@ -1,5 +1,7 @@
 import { DestroyRef, Injectable, inject, signal } from '@angular/core';
 
+import type { AjustesPista } from './metadatos-captura';
+
 export type EstadoCamara = 'inactiva' | 'solicitando' | 'activa' | 'denegada' | 'no_disponible' | 'ocupada';
 
 /** Cómo conceder el permiso de cámara, según el navegador (texto accionable, sin jerga). */
@@ -55,6 +57,25 @@ export class CamaraService {
       else if (nombre === 'NotReadableError' || nombre === 'AbortError') this._estado.set('ocupada');
       else this._estado.set('no_disponible');
     }
+  }
+
+  /**
+   * Ajustes efectivos de la pista de video (`MediaStreamTrack.getSettings()`) en este instante, para
+   * `metadatos_captura.v1.camara`: ancho, alto, fps, facing_mode y, si el navegador los expone (Image Capture), zoom y
+   * torch. `null` sin pista activa.
+   */
+  ajustes(): AjustesPista | null {
+    const pista = this.flujo?.getVideoTracks?.()[0];
+    if (!pista || typeof pista.getSettings !== 'function') return null;
+    const s = pista.getSettings() as MediaTrackSettings & { zoom?: number; torch?: boolean };
+    return {
+      ...(s.width !== undefined && { width: s.width }),
+      ...(s.height !== undefined && { height: s.height }),
+      ...(s.frameRate !== undefined && { frameRate: s.frameRate }),
+      ...(s.facingMode !== undefined && { facingMode: s.facingMode }),
+      ...(typeof s.zoom === 'number' && { zoom: s.zoom }),
+      ...(typeof s.torch === 'boolean' && { torch: s.torch }),
+    };
   }
 
   detener(): void {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { PERMISOS_POR_SUPERFICIE, cabecerasHosting, origenDe, politicaContenido } from './cabeceras-hosting.mjs';
+import { PERMISOS_POR_SUPERFICIE, SUPERFICIES_CON_WASM, cabecerasHosting, origenDe, politicaContenido } from './cabeceras-hosting.mjs';
 
 const directivas = (csp) => new Map(csp.split(';').map((d) => d.trim().split(/\s+/)).map(([n, ...f]) => [n, f]));
 
@@ -70,14 +70,31 @@ test('cabeceras por superficie (DA-54): el backoffice niega cámara y ubicación
   assert.throws(() => cabecerasHosting({ superficie: 'admin' }), /superficie desconocida/);
 });
 
-test('cabeceras por superficie: la CSP es la misma en las tres y nunca lleva el otro origen, http:// ni form-action ajeno', () => {
+test('cabeceras por superficie: la CSP solo difiere en wasm-unsafe-eval y nunca lleva el otro origen, http:// ni form-action ajeno', () => {
   const base = { supabaseUrl: 'https://abcdefgh.supabase.co', apiUrl: 'https://api.qtpillo.test' };
   const csp = ['portal', 'backoffice', 'todo'].map((superficie) => cabecerasHosting({ superficie, ...base })['Content-Security-Policy']);
-  assert.equal(new Set(csp).size, 1);
+  assert.equal(new Set(csp.map((c) => c.replace(" 'wasm-unsafe-eval'", ''))).size, 1);
   for (const politica of csp) {
     assert.ok(!/portal\.qtpillo\.test|backoffice\.qtpillo\.test/.test(politica), 'sin el otro origen');
     assert.ok(!/http:\/\//.test(politica), 'sin http://');
     assert.deepEqual(directivas(politica).get('form-action'), ["'self'"]);
     assert.deepEqual(directivas(politica).get('frame-ancestors'), ["'none'"]);
   }
+});
+
+test("cabeceras por superficie (G4): 'wasm-unsafe-eval' solo en portal y todo, nunca 'unsafe-eval' ni en el backoffice", () => {
+  assert.deepEqual(SUPERFICIES_CON_WASM, ['portal', 'todo']);
+  const base = { supabaseUrl: 'https://abcdefgh.supabase.co', captchaOrigenes: ['https://challenges.cloudflare.com'] };
+  for (const superficie of ['portal', 'todo']) {
+    const scripts = directivas(cabecerasHosting({ superficie, ...base })['Content-Security-Policy']).get('script-src');
+    assert.deepEqual(scripts, ["'self'", "'wasm-unsafe-eval'", 'https://challenges.cloudflare.com'], superficie);
+  }
+  const backoffice = cabecerasHosting({ superficie: 'backoffice', ...base })['Content-Security-Policy'];
+  assert.deepEqual(directivas(backoffice).get('script-src'), ["'self'", 'https://challenges.cloudflare.com']);
+  for (const superficie of ['portal', 'backoffice', 'todo']) {
+    const politica = cabecerasHosting({ superficie, ...base })['Content-Security-Policy'];
+    assert.ok(!/(^|\s)'unsafe-eval'/.test(politica), `${superficie} sin 'unsafe-eval'`);
+    assert.deepEqual(directivas(politica).get('worker-src'), ["'self'"], `${superficie}: MediaPipe no usa workers blob:`);
+  }
+  assert.deepEqual(directivas(politicaContenido()).get('script-src'), ["'self'"], 'sin superficie explícita, politicaContenido no añade wasm');
 });

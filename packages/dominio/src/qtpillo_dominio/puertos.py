@@ -43,7 +43,11 @@ class RepositorioUsuario(Protocol):
     """PostgREST con el JWT del usuario: `rpc/crear_reporte` y `rpc/registrar_acceso_evidencia`."""
 
     def crear_reporte(self, usuario: Usuario, argumentos: Mapping[str, object]) -> ReporteCreadoV1:
-        """Argumentos `p_*` de `crear_reporte`; errores conocidos → `reporte_ya_recibido`, `limite_ingesta` (detalle)."""
+        """Argumentos `p_*` de `crear_reporte`; devuelve la fila con `numero_expediente` (lo asigna la base al crear).
+
+        Errores conocidos → `reporte_ya_recibido`, `limite_ingesta` (detalle), `metadatos_incoherentes`,
+        `evidencias_invalidas`, `ruta_storage_invalida`, `consentimiento_invalido`, `aviso_legal_no_vigente`; el CHECK de `metadatos_captura` (23514) → `contrato_invalido`.
+        """
         ...
 
     def registrar_acceso_evidencia(self, usuario: Usuario, evidencia_id: UUID, motivo: str | None) -> AccesoEvidencia:

@@ -7,7 +7,7 @@ import re
 from contextlib import contextmanager
 from typing import Any, Callable, Iterator
 
-from ..errores import sanear_log, traducir_error_sql
+from ..errores import describir_error, mensaje_diag, traducir_error_sql
 
 log = logging.getLogger(__name__)
 
@@ -55,11 +55,7 @@ def _mensaje_diag(exc: BaseException) -> str:
     mensaje de PostgreSQL puede citar el literal rechazado; ``sanear_log`` retira
     URLs, credenciales, correos, placas y números largos antes de registrarlo.
     """
-    crudo = _diag(exc, "message_primary")
-    if crudo is None:
-        return "-"
-    texto = sanear_log(crudo, _MENSAJE_MAX)
-    return texto if texto else "-"
+    return mensaje_diag(exc, _MENSAJE_MAX)
 
 
 def _codigo_error(codigo: str) -> str:
@@ -145,6 +141,25 @@ class PostgresWorker:
             trabajo = self._one(cur)
         if trabajo is None or not trabajo.get("reporte_id"):
             return trabajo
+        # La corrida queda estampada con la versión del pipeline de SU perfil;
+        # registrar_neurocnt la exige (neurocnt_pipeline_no_fijado). Grant de columna
+        # y política analisis_update_worker; nunca pisa un valor ya fijado. Si falla,
+        # la corrida sigue (el lease ya es nuestro): NeuroCNT la cerrará con su código.
+        try:
+            with self._call(
+                """
+                update public.analisis a
+                   set pipeline_version = (
+                         select pp.pipeline->>'version'
+                           from antifraude.perfil_por_id(a.perfil_ejecucion_id) pp)
+                 where a.id = %s and a.estado = 'en_proceso' and a.pipeline_version is null
+                """,
+                (trabajo["analisis_id"],),
+            ):
+                pass
+        except Exception as exc:  # noqa: BLE001 — ya registrado por _call
+            log.warning("pipeline_version_no_fijada analisis=%s %s",
+                        trabajo["analisis_id"], describir_error(exc))
         with self._call(
             """
             select id from public.evidencias
@@ -176,6 +191,7 @@ class PostgresWorker:
                     r.origen_captura, r.cliente_version,
                     r.capturado_en, r.precision_gps_m,
                     r.latitud, r.longitud, r.recibido_en,
+                    (r.ciudad_id is not null) as ciudad_asignada,
                     e.exif_saneado, e.c2pa
                 from public.evidencias e
                 join public.reportes r on r.id = e.reporte_id
@@ -205,6 +221,8 @@ class PostgresWorker:
                     "gps_lat": float(fila["latitud"]) if fila.get("latitud") is not None else None,
                     "gps_lon": float(fila["longitud"]) if fila.get("longitud") is not None else None,
                     "precision_gps_m": float(fila["precision_gps_m"]) if fila.get("precision_gps_m") is not None else None,
+                    # Geofence: la base asignó (o no) ciudad por polígono al crear el reporte.
+                    "ciudad_asignada": fila.get("ciudad_asignada"),
                     # Hora de servicio
                     "hora_recepcion_servicio": str(fila.get("recibido_en")) if fila.get("recibido_en") else None,
                     # EXIF/C2PA (JSON)

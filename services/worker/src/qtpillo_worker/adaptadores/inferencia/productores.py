@@ -157,6 +157,12 @@ def construir_productores_por_etapa(
         from qtpillo_pixelguard.senales import productor_contexto_geotemporal_reporte
         implementaciones["contexto_geotemporal_reporte"] = productor_contexto_geotemporal_reporte
         implementaciones["contexto-geotemporal-reporte"] = productor_contexto_geotemporal_reporte
+    # gps_en_ciudad y exif_gps_desvio: el perfil los declara en el productor
+    # `motor-reglas-pico-placa` (insumo `metadatos`). Evaluación determinística
+    # sobre la ciudad asignada por la base y el EXIF saneado; sin pesos.
+    if "motor-reglas-pico-placa" not in implementaciones:
+        from qtpillo_pixelguard.senales import productor_ubicacion_reporte
+        implementaciones["motor-reglas-pico-placa"] = productor_ubicacion_reporte
     salida: dict[str, list[ProductorEjecutor]] = {}
     for etapa, declaraciones in perfil.productores_por_etapa.items():
         ejecutores: list[ProductorEjecutor] = []

@@ -10,6 +10,14 @@
       }
     },
     {
+      "name": "detector",
+      "installMode": "lazy",
+      "updateMode": "lazy",
+      "resources": {
+        "files": ["/modelos/**", "/mediapipe/**"]
+      }
+    },
+    {
       "name": "assets",
       "installMode": "lazy",
       "updateMode": "prefetch",

@@ -1,5 +1,6 @@
 // Pruebas de los scripts sin dependencias de apps/web: `node --test scripts/*.test.mjs` (encadenado en `check`).
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -8,9 +9,12 @@ import { fileURLToPath } from 'node:url';
 import { auditar, contraste, leerTemas, pares } from './auditar-contraste.mjs';
 import { argumentosConSuperficie, esProduccion, leerConfiguracion } from './construir.mjs';
 import {
+  MODOS_GALERIA,
   ORIGENES_CAPTCHA,
   SUPERFICIES,
+  cuerpoCaptura,
   fuentesCsp,
+  generarIndexBackoffice,
   generarIndexDesarrollo,
   origenCubierto,
   payloadJwt,
@@ -18,6 +22,7 @@ import {
   validarCaptcha,
   validarClaveAnon,
   validarDecision,
+  validarGaleria,
   validarIndexProduccion,
   validarIngesta,
   validarMcp,
@@ -116,6 +121,8 @@ test('src/index.html de producción: nunca http:// ni unsafe-eval; el vigente cu
   assert.match(validarIndexProduccion(indexCon("'self' http://localhost:8000"))[0], /http:\/\//);
   assert.match(validarIndexProduccion(indexCon("'self'", "; script-src 'self' 'unsafe-eval'"))[0], /unsafe-eval/);
   assert.equal((indexVigente.match(/http:\/\//g) ?? []).length, 0);
+  // El detector de la captura compila WebAssembly propio: 'wasm-unsafe-eval' no es 'unsafe-eval' (G4).
+  assert.deepEqual(fuentesCsp(indexVigente, 'script-src'), ["'self'", "'wasm-unsafe-eval'"]);
 });
 
 test('guarda de CAPTCHA (DA-19): proveedor y clave van juntos; sin ellos el vigente no lleva el origen del proveedor', () => {
@@ -209,6 +216,57 @@ test('precedencia única del entorno: el proceso manda sobre .env, incluso vací
   assert.ok(!/function leerEnv/.test(servir), 'servir-dist no tiene un lector de .env propio');
 });
 
+test('galería de la captura (DA-61): vacía o demo; cualquier otro valor es error con un mensaje accionable', () => {
+  assert.deepEqual(MODOS_GALERIA, ['', 'demo']);
+  assert.deepEqual(validarGaleria(''), []);
+  assert.deepEqual(validarGaleria(undefined), []);
+  assert.deepEqual(validarGaleria('demo'), []);
+  assert.deepEqual(validarGaleria('  demo  '), []);
+  for (const valor of ['Demo', 'DEMO', 'si', 'true', '1', 'activa', 'produccion']) {
+    const errores = validarGaleria(valor);
+    assert.equal(errores.length, 1, valor);
+    assert.match(errores[0], /PUBLIC_CAPTURA_GALERIA debe ser vacía o 'demo'/);
+    assert.match(errores[0], new RegExp(`llegó ${JSON.stringify(valor)}`));
+    assert.match(errores[0], /'demo' muestra «Subir desde galería»/);
+  }
+});
+
+test('galería de la captura (DA-61): el valor viaja en environment.captura.ts (chunk lazy), nunca en environment.ts', () => {
+  const generador = readFileSync(resolve(raizWeb, 'scripts', 'generar-environment.mjs'), 'utf8');
+  assert.ok(generador.includes("leer('PUBLIC_CAPTURA_GALERIA')"));
+  assert.ok(generador.includes("writeFileSync(resolve(destino, 'environment.captura.ts'), cuerpoCaptura(capturaGaleria)"));
+  assert.ok(generador.includes('errores.push(...validarGaleria(capturaGaleria))'));
+  const cuerpoEnvironment = generador.slice(generador.indexOf('const cuerpo = (esProduccion)'), generador.indexOf('mkdirSync(destino'));
+  assert.ok(cuerpoEnvironment.length > 0 && !/capturaGaleria/.test(cuerpoEnvironment), 'environment.ts (bundle inicial) no lleva la galería');
+  assert.equal(
+    cuerpoCaptura('demo'),
+    `// GENERADO por scripts/generar-environment.mjs — no editar ni versionar.
+// Fuente: PUBLIC_CAPTURA_GALERIA. Solo lo importa la captura (chunk lazy), nunca el bundle inicial.
+import type { EntornoCaptura } from './environment.tipo';
+
+export const entornoCaptura: EntornoCaptura = {
+  capturaGaleria: "demo",
+};
+`,
+  );
+  assert.match(cuerpoCaptura(''), /capturaGaleria: "",/);
+  const tipo = readFileSync(resolve(raizWeb, 'src', 'environments', 'environment.tipo.ts'), 'utf8');
+  assert.ok(tipo.includes("export type ModoGaleria = '' | 'demo';"));
+  assert.ok(tipo.includes('readonly capturaGaleria: ModoGaleria;'));
+  const ignorados = readFileSync(resolve(raizWeb, '.gitignore'), 'utf8').split(/\r?\n/);
+  assert.ok(ignorados.includes('/src/environments/environment.captura.ts'));
+});
+
+test('galería de la captura (DA-61): el generador termina con exit 1 y el mensaje accionable ante un valor desconocido', () => {
+  const r = spawnSync(process.execPath, [resolve(raizWeb, 'scripts', 'generar-environment.mjs')], {
+    cwd: raizWeb,
+    env: { ...process.env, PUBLIC_CAPTURA_GALERIA: 'activada' },
+    encoding: 'utf8',
+  });
+  assert.equal(r.status, 1);
+  assert.ok(r.stderr.includes(`generar-environment: PUBLIC_CAPTURA_GALERIA debe ser vacía o 'demo' (llegó "activada")`), r.stderr);
+});
+
 test('superficie (DA-54): portal exige el origen del backoffice, backoffice el del portal; todo los admite opcionales', () => {
   assert.deepEqual(SUPERFICIES, ['portal', 'backoffice', 'todo']);
   const todo = validarSuperficie({ superficie: '', backofficeUrl: '', portalUrl: '' });
@@ -260,7 +318,11 @@ test('construir (DA-54): portal y backoffice añaden su configuración de angula
   const angular = JSON.parse(readFileSync(resolve(raizWeb, 'angular.json'), 'utf8'));
   const configuraciones = angular.projects.web.architect.build.configurations;
   assert.deepEqual(configuraciones.portal, { define: { QX_SUPERFICIE: "'portal'" } });
-  assert.deepEqual(configuraciones.backoffice, { define: { QX_SUPERFICIE: "'backoffice'" } });
+  // A-06: el backoffice además usa el índice generado sin 'wasm-unsafe-eval'.
+  assert.deepEqual(configuraciones.backoffice, {
+    define: { QX_SUPERFICIE: "'backoffice'" },
+    index: { input: 'src/index.backoffice.html', output: 'index.html' },
+  });
 });
 
 test('construir: producción por defecto; development con --configuration, -c o =', () => {
@@ -296,7 +358,8 @@ test('contraste WCAG 2.1: extremos y valores de referencia', () => {
 
 test('auditar marca como fallo un par por debajo de 4,5:1', () => {
   const tokens = Object.fromEntries(pares().flat().map((t) => [t, '#FFFFFF']));
-  for (const t of Object.keys(tokens)) if (!t.endsWith('-bg') && !t.startsWith('--qx-bg')) tokens[t] = '#000000';
+  const fondos = new Set(pares().map(([, fondo]) => fondo));
+  for (const t of Object.keys(tokens)) if (!fondos.has(t)) tokens[t] = '#000000';
   tokens['--qx-warning'] = '#A66000';
   tokens['--qx-warning-bg'] = '#FDF0DE';
   const fallos = auditar(tokens).filter((f) => !f.ok);
@@ -320,4 +383,22 @@ test('requerir-node: el mensaje es accionable', () => {
   assert.match(texto, /v20\.19\.0/);
   assert.match(texto, /nvm use 22\.23\.2/);
   assert.match(texto, /setup-node/);
+});
+
+test("índice del backoffice (A-06): el de desarrollo sin 'wasm-unsafe-eval' en script-src, con su marca y el resto intacto", () => {
+  const desarrollo = generarIndexDesarrollo(indexVigente, 'http://127.0.0.1:8010');
+  const backoffice = generarIndexBackoffice(desarrollo);
+  assert.ok(fuentesCsp(indexVigente, 'script-src').includes("'wasm-unsafe-eval'"), 'src/index.html sigue sirviendo a portal y todo');
+  assert.deepEqual(fuentesCsp(backoffice, 'script-src'), fuentesCsp(desarrollo, 'script-src').filter((f) => f !== "'wasm-unsafe-eval'"));
+  assert.deepEqual(fuentesCsp(backoffice, 'connect-src'), fuentesCsp(desarrollo, 'connect-src'));
+  assert.deepEqual(fuentesCsp(backoffice, 'img-src'), fuentesCsp(desarrollo, 'img-src'));
+  assert.match(backoffice, /sin 'wasm-unsafe-eval' \(superficie backoffice\)/);
+  assert.doesNotMatch(backoffice, /wasm-unsafe-eval'[^(]*;/);
+  assert.equal(backoffice.replace(/<meta http-equiv="Content-Security-Policy"[\s\S]*?>/, '').replace(/<!-- GENERADO[^>]*-->/, ''), desarrollo.replace(/<meta http-equiv="Content-Security-Policy"[\s\S]*?>/, '').replace(/<!-- GENERADO[^>]*-->/, ''));
+});
+
+test('angular.json: portal y todo parten de src/index.html (con wasm); solo backoffice cambia de índice', () => {
+  const angular = JSON.parse(readFileSync(resolve(raizWeb, 'angular.json'), 'utf8'));
+  assert.equal(angular.projects.web.architect.build.options.index, 'src/index.html');
+  assert.equal(angular.projects.web.architect.build.configurations.portal.index, undefined);
 });

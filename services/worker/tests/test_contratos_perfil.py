@@ -58,21 +58,21 @@ def test_capacidad_del_perfil_vigente_nombra_productores_sin_implementacion():
     perfil = perfil_desde_snapshot(cargar_snapshot_perfil())
     resultado = verificar_capacidad(perfil)
     ids = {item["productor_id"] for item in resultado["sin_capacidad"]}
-    assert "motor-reglas-pico-placa" in ids
     assert "deteccion-objetos" in ids
+    assert "motor-reglas-pico-placa" not in ids
     assert resultado["total_declarados"] >= 1
 
 
 def test_capacidad_negativa_productor_sin_implementacion():
     perfil = SimpleNamespace(
         recaptura=None, ia_generada=None, splicing=None,
-        productores_por_etapa={"motor_reglas": (_declaracion(
-            "motor-reglas-pico-placa", ["gps_en_ciudad"],
+        productores_por_etapa={"deteccion": (_declaracion(
+            "deteccion-objetos", ["calidad_imagen"],
         ),)},
     )
     resultado = verificar_capacidad(perfil)
     assert any(
-        item["productor_id"] == "motor-reglas-pico-placa"
+        item["productor_id"] == "deteccion-objetos"
         for item in resultado["sin_capacidad"]
     )
 

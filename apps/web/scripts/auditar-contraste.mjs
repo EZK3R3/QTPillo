@@ -74,6 +74,8 @@ export function pares() {
     lista.push([`--qx-${e}`, `--qx-${e}-bg`], [`--qx-${e}`, '--qx-bg'], [`--qx-${e}`, '--qx-bg-subtle']);
   }
   for (const t of ['--qx-text-muted', '--qx-text-link']) lista.push([t, '--qx-bg'], [t, '--qx-bg-subtle']);
+  // Etiqueta «Vehículo marcado» de la captura: blanco sobre el azul eléctrico del objetivo fijado (igual en claro y oscuro).
+  lista.push(['--qx-white', '--qx-blue']);
   return lista;
 }
 

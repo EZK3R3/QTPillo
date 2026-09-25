@@ -41,24 +41,22 @@ describe('BACKOFFICE_ROUTES: verificar', () => {
     expect(verificar.canMatch).toBeUndefined();
   });
 
-  it('el router resuelve /backoffice/verificar, /backoffice/verificar/<número> y deja :id para los expedientes', async () => {
+  // Un caso por ruta (cada una carga su chunk lazy): juntas rozaban el límite de 5 s con la suite en paralelo.
+  it.each([
+    ['/backoffice/verificar', BuscarComponent],
+    ['/backoffice/verificar/QTP-2026-000342', ExpedientePublicoComponent],
+    ['/backoffice/0e2e0000-0000-4000-8000-000000000001', ExpedienteComponent],
+  ] as const)('el router resuelve %s (verificar y su número antes de :id, que queda para los expedientes)', async (url, componente) => {
     TestBed.configureTestingModule({ providers: [provideRouter([{ path: 'backoffice', children: BACKOFFICE_ROUTES }])] });
     const router = TestBed.inject(Router);
-
-    await router.navigateByUrl('/backoffice/verificar');
-    let actual = hoja(router.routerState.snapshot.root);
-    expect(actual.component).toBe(BuscarComponent);
-    expect(actual.parent?.component).toBe(VerificarShellComponent);
-
-    await router.navigateByUrl('/backoffice/verificar/QTP-2026-000342');
-    actual = hoja(router.routerState.snapshot.root);
-    expect(actual.component).toBe(ExpedientePublicoComponent);
-    expect(actual.params['expediente']).toBe('QTP-2026-000342');
-    expect(actual.data['layout']).toBeUndefined();
-
-    await router.navigateByUrl('/backoffice/0e2e0000-0000-4000-8000-000000000001');
-    actual = hoja(router.routerState.snapshot.root);
-    expect(actual.component).toBe(ExpedienteComponent);
+    await router.navigateByUrl(url);
+    const actual = hoja(router.routerState.snapshot.root);
+    expect(actual.component).toBe(componente);
+    if (componente === BuscarComponent) expect(actual.parent?.component).toBe(VerificarShellComponent);
+    if (componente === ExpedientePublicoComponent) {
+      expect(actual.params['expediente']).toBe('QTP-2026-000342');
+      expect(actual.data['layout']).toBeUndefined();
+    }
   });
 });
 

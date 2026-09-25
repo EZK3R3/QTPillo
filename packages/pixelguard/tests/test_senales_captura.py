@@ -161,3 +161,78 @@ class TestEvaluarCaptura:
             detalle_str = str(med["detalle"])
             assert "a" * 64 not in detalle_str
             assert "b" * 64 not in detalle_str
+
+
+class TestCapturaEnVivoFormatoClienteVersion:
+    """captura_en_vivo según el formato de cliente_version que envía la PWA.
+
+    La configuración replica `pipeline.captura` del perfil vigente
+    (clientes_compatibles = ["qtpillo-pwa"]): el cliente es compatible si
+    coincide exactamente con un identificador de la lista o si empieza por
+    '<identificador>/' (identificador + versión separada por barra).
+    """
+
+    @pytest.fixture
+    def config_perfil(self):
+        return {
+            "clientes_compatibles": ["qtpillo-pwa"],
+            "bandas_precision_gps": [
+                {"nombre": "fina", "max_m": 10},
+                {"nombre": "aceptable", "max_m": 50},
+                {"nombre": "maxima", "max_m": 200},
+            ],
+        }
+
+    @staticmethod
+    def _captura_en_vivo(config, **cambios):
+        datos = {
+            "origen_captura": "live",
+            "cliente_version": "qtpillo-pwa/1.2.3",
+            "gps_lat": 6.2442,
+            "gps_lon": -75.5812,
+            "precision_gps_m": 9.0,
+            **cambios,
+        }
+        return next(
+            m for m in evaluar_captura(HechosCaptura(**datos), config)
+            if m["clave"] == "captura_en_vivo"
+        )
+
+    def test_pwa_con_version_live_y_gps_es_en_vivo(self, config_perfil):
+        medicion = self._captura_en_vivo(config_perfil, cliente_version="qtpillo-pwa/1.2.3")
+        assert medicion["estado"] == "evaluada"
+        assert medicion["valor_bool"] is True
+
+    def test_identificador_exacto_es_en_vivo(self, config_perfil):
+        medicion = self._captura_en_vivo(config_perfil, cliente_version="qtpillo-pwa")
+        assert medicion["estado"] == "evaluada"
+        assert medicion["valor_bool"] is True
+
+    def test_formato_pwa_guion_version_es_incompatible(self, config_perfil):
+        """'pwa-0.0.0' no es '<identificador>' ni '<identificador>/<version>'."""
+        medicion = self._captura_en_vivo(config_perfil, cliente_version="pwa-0.0.0")
+        assert medicion["estado"] == "evaluada"
+        assert medicion["valor_bool"] is False
+
+    def test_origen_galeria_no_es_en_vivo_aunque_cliente_compatible(self, config_perfil):
+        medicion = self._captura_en_vivo(
+            config_perfil, origen_captura="galeria", cliente_version="qtpillo-pwa/1.2.3"
+        )
+        assert medicion["estado"] == "evaluada"
+        assert medicion["valor_bool"] is False
+
+    @pytest.mark.parametrize(
+        "cliente_version",
+        ["qtpillo-pwa-evil/1", "qtpillo-pwax/1", "qtpillo-pwa-evil", "qtpillo-pwax", "qtpillo-pwa.1"],
+    )
+    def test_prefijo_sin_barra_es_incompatible(self, config_perfil, cliente_version):
+        """El prefijo solo cuenta cuando va seguido de '/'."""
+        medicion = self._captura_en_vivo(config_perfil, cliente_version=cliente_version)
+        assert medicion["valor_bool"] is False
+
+    @pytest.mark.parametrize("cliente_version", ["QTPILLO-PWA/1.2.3", "x/qtpillo-pwa/1.2.3"])
+    def test_comparacion_sensible_a_mayusculas_y_anclada_al_inicio(
+        self, config_perfil, cliente_version
+    ):
+        medicion = self._captura_en_vivo(config_perfil, cliente_version=cliente_version)
+        assert medicion["valor_bool"] is False

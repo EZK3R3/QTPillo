@@ -2,6 +2,7 @@
   "value": {
     "reporte_id": "10000000-0000-4000-8000-000000000001",
     "estado": "recibido",
-    "recibido_en": "2026-09-15T12:00:00Z"
+    "recibido_en": "2026-09-15T12:00:00Z",
+    "numero_expediente": "QTP-2026-000123"
   }
 }

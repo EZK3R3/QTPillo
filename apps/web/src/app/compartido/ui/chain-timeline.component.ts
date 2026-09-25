@@ -1,19 +1,22 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { NgIcon, provideIcons } from '@ng-icons/core';
 import type { DecisionRegistradaV1 } from '@contratos/generated/ts/decision_registrada.v1';
 
+import { resumirFirmas, type VerificacionFirma } from '../custodia/firma.logica';
+import type { ContextoCadena } from '../custodia/payload-custodia';
 import { AvisoComponent } from './aviso.component';
+import {
+  ETIQUETA_ACCION_CUSTODIA,
+  ETIQUETA_ACTOR,
+  EventoCustodiaComponent,
+  type EstadoPunto,
+  type EventoCustodiaVista,
+} from './evento-custodia.component';
 import { formatearFechaHora } from './formato-es-co';
 import { HashComponent } from './hash.component';
+import { qxBase, qxClave, qxSello } from './iconos-expediente';
 
-/** Evento encadenado de `custodia_eventos` (sin payload ni actor_id). `firmado` = `firma` no nula (Ed25519). */
-export interface EventoCustodiaVista {
-  readonly secuencia: number;
-  readonly accion: string;
-  readonly actorTipo: string;
-  readonly ocurridoEn: string;
-  readonly hash: string;
-  readonly firmado: boolean;
-}
+export { ETIQUETA_ACCION_CUSTODIA, ETIQUETA_ACTOR, type EstadoPunto, type EventoCustodiaVista };
 
 /** Entrada operativa de `auditoria_log` (sin ip, user_agent ni actor_id): no está encadenada. */
 export interface EventoAuditoriaVista {
@@ -39,6 +42,7 @@ export interface SelloVista {
   readonly estado: string;
   readonly solicitadoEn: string;
   readonly confirmadoEn: string | null;
+  readonly hashSellado?: string | null;
 }
 
 /** Estado de la firma según `decision_registrada.v1`, o `sin_firma` cuando la decisión entró por INSERT directo. */
@@ -58,43 +62,28 @@ export const ETIQUETA_SELLO: Readonly<Record<EstadoSello, string>> = {
   sin_sello: 'Sin sello de tiempo',
 };
 
-export const ETIQUETA_ACCION_CUSTODIA: Readonly<Record<string, string>> = {
-  reporte_creado: 'Reporte creado',
-  evidencia_recibida: 'Evidencia recibida',
-  evidencia_verificada: 'Integridad de la evidencia verificada',
-  analisis_encolado: 'Análisis encolado',
-  analisis_iniciado: 'Análisis iniciado',
-  analisis_completado: 'Análisis completado',
-  analisis_fallido: 'Análisis fallido',
-  analisis_reintentado: 'Análisis reintentado',
-  evidencia_derivada_creada: 'Evidencia derivada creada',
-  score_calculado: 'Score calculado',
-  clasificacion_generada: 'Clasificación generada',
-  expediente_asignado: 'Expediente asignado',
-  estado_cambiado: 'Cambio de estado',
-  decision_registrada: 'Decisión registrada',
-  evidencia_accedida: 'Acceso a evidencia',
-  sello_solicitado: 'Sello de tiempo solicitado',
-  sello_confirmado: 'Sello de tiempo confirmado',
-  duplicado_marcado: 'Marcado como duplicado',
-  retencion_solicitada: 'Retención solicitada',
-  retencion_evidencia_borrada: 'Evidencia borrada por retención',
-  retencion_datos_anonimizados: 'Datos anonimizados por retención',
-  reporte_purgado: 'Reporte purgado',
-  neurocnt_estado: 'Estado de NeuroCNT',
+/** Sellos OpenTimestamps (guia-estados.md §6.2): qué significa cada estado; `pendiente` no es una alarma. */
+export const EXPLICACION_SELLO: Readonly<Record<string, { readonly etiqueta: string; readonly texto: string }>> = {
+  pendiente: { etiqueta: 'Solicitado', texto: 'El calendario confirma en horas; pendiente no es una alarma.' },
+  confirmado: { etiqueta: 'Confirmado', texto: 'El hash quedó anclado en la cadena de bloques: prueba de existencia a esa fecha.' },
+  fallido: { etiqueta: 'Fallido', texto: 'El calendario no confirmó el sello. Pide a administración reintentarlo; la cadena sigue íntegra.' },
 };
 
-export const ETIQUETA_ACTOR: Readonly<Record<string, string>> = {
-  ciudadano: 'Ciudadano',
-  validador: 'Validador',
-  administrador: 'Administrador',
-  sistema: 'Sistema',
-  ia: 'IA',
-  integracion: 'Integración',
-  anonimo: 'Anónimo',
-};
+const PROVEEDOR: Readonly<Record<string, string>> = { opentimestamps: 'OpenTimestamps', rfc3161: 'RFC 3161' };
+const OBJETIVO: Readonly<Record<string, string>> = { expediente: 'cabeza del expediente', evidencia: 'evidencia' };
 
-export type EstadoPunto = 'integro' | 'roto' | 'sin-verificar';
+/** Acciones de `auditoria_log` más frecuentes en el expediente, en palabras del personal. */
+const ACCION_AUDITORIA: Readonly<Record<string, string>> = {
+  'evidencia.url_firmada': 'Descarga de una evidencia',
+  'api.decision_firmada': 'Decisión firmada por la API',
+  'api.sello_solicitado': 'Sello de tiempo solicitado por la API',
+  'api.decision_registrada': 'Decisión registrada por la API',
+  'decision.aprobar': 'Decisión «aprobar» registrada',
+  'decision.rechazar': 'Decisión «rechazar» registrada',
+  'decision.devolver': 'Decisión «devolver» registrada',
+  'decision.marcar_duplicado': 'Decisión «marcar duplicado» registrada',
+  'verify.publico': 'Consulta de la verificación pública',
+};
 
 /** Color del punto: verde antes de la ruptura, rojo desde `primera_ruptura`, neutro sin verificación. */
 export function estadoPunto(secuencia: number, integridad: IntegridadCadena | null): EstadoPunto {
@@ -104,16 +93,18 @@ export function estadoPunto(secuencia: number, integridad: IntegridadCadena | nu
 }
 
 /**
- * `ChainTimeline` (§9.3): línea vertical con un punto por evento (secuencia · acción · actor ·
- * hora del servidor · hash truncado · «firmado» o «sin firma»), integridad según `verificar_cadena()`,
- * sellos y firma, y aparte la actividad operativa sin encadenar. `inmediata` es la respuesta literal de la API
- * al registrar una decisión (`decision_registrada.v1`): se muestra como confirmación inmediata hasta que la
- * recarga trae el mismo evento desde la base, que es la fuente.
+ * `ChainTimeline` (§9.3): tres garantías separadas —integridad recalculada por la BASE (`verificar_cadena()`),
+ * firma Ed25519 verificada en ESTE NAVEGADOR (`firmas`, por secuencia) y sello de tiempo—; después la línea vertical
+ * con un `qx-evento-custodia` por evento (actor, hora del servidor, hash truncado, firma, guía y payload traducido)
+ * y, aparte, la actividad operativa sin encadenar. `inmediata` es la respuesta literal de la API al registrar una
+ * decisión (`decision_registrada.v1`): se muestra hasta que la recarga trae el mismo evento desde la base, que es la
+ * fuente.
  */
 @Component({
   selector: 'qx-chain-timeline',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AvisoComponent, HashComponent],
+  imports: [AvisoComponent, HashComponent, NgIcon, EventoCustodiaComponent],
+  viewProviders: [provideIcons({ qxBase, qxClave, qxSello })],
   host: { 'data-testid': 'chain-timeline' },
   template: `
     @if (integridad(); as i) {
@@ -135,74 +126,76 @@ export function estadoPunto(secuencia: number, integridad: IntegridadCadena | nu
       </qx-aviso>
     }
 
-    <dl class="resumen">
-      <div>
-        <dt>Firma Ed25519</dt>
-        <dd data-testid="cadena-firma">{{ resumenFirma() }}</dd>
-      </div>
-      <div>
-        <dt>Sello de tiempo</dt>
-        <dd data-testid="cadena-sellos">
-          @if (sellos().length) {
+    <ul class="garantias" aria-label="Qué garantiza cada comprobación">
+      <li>
+        <ng-icon name="qxBase" size="20" strokeWidth="1.5" aria-hidden="true" />
+        <div>
+          <p class="rotulo">Integridad · la base</p>
+          <p>Recalcula cada hash y su enlace con el anterior: nada se borró, reordenó ni alteró.</p>
+        </div>
+      </li>
+      <li [attr.data-alarma]="resumen().alarmas ? 'true' : null">
+        <ng-icon name="qxClave" size="20" strokeWidth="1.5" aria-hidden="true" />
+        <div>
+          <p class="rotulo">Firma Ed25519 · este navegador</p>
+          <p data-testid="cadena-firma">{{ textoFirmas() }}</p>
+        </div>
+      </li>
+      <li>
+        <ng-icon name="qxSello" size="20" strokeWidth="1.5" aria-hidden="true" />
+        <div>
+          <p class="rotulo">Sello de tiempo · OpenTimestamps</p>
+          <div data-testid="cadena-sellos">
             @for (s of sellos(); track s.id) {
-              <span class="sello">{{ s.proveedor }} · {{ s.objetivo }} · {{ s.estado }}{{ s.confirmadoEn ? ' ' + fecha(s.confirmadoEn) : '' }}</span>
+              <p class="sello" [attr.data-estado]="s.estado" [attr.data-testid]="'sello-' + s.estado">
+                <strong>{{ sello(s.estado).etiqueta }}</strong> · {{ proveedor(s.proveedor) }} sobre la {{ objetivo(s.objetivo) }} ·
+                {{ s.confirmadoEn ? 'confirmado ' + fecha(s.confirmadoEn) : 'pedido ' + fecha(s.solicitadoEn) }}.
+                <span class="nota">{{ sello(s.estado).texto }}</span>
+              </p>
+            } @empty {
+              <p>Sin sello: se pide al decidir por la API cuando hay calendarios configurados.</p>
             }
-          } @else {
-            Pendiente
-          }
-        </dd>
-      </div>
-    </dl>
+          </div>
+        </div>
+      </li>
+    </ul>
+    @if (resumen().alarmas) {
+      <qx-aviso tono="danger" titulo="Firma con alarma" testid="cadena-firma-alarma">
+        {{ resumen().alarmas === 1 ? 'Un evento firmado tiene una alarma' : resumen().alarmas + ' eventos firmados tienen alarmas' }}: la firma no verifica con la clave pública registrada o la clave no estaba vigente en ese instante. No confíes en esa decisión: escala a administración con el número y la secuencia.
+      </qx-aviso>
+    }
 
     <h3 class="subtitulo">Eventos encadenados</h3>
     @if (eventos().length) {
-      <ol class="linea">
+      <div class="linea" role="list" aria-label="Eventos de la cadena de custodia">
         @for (e of eventos(); track e.secuencia) {
-          <li [attr.data-estado]="punto(e.secuencia)" [class.ruptura]="e.secuencia === integridad()?.primeraRuptura" data-testid="evento-custodia">
-            <span class="punto" aria-hidden="true"></span>
-            <div class="contenido">
-              <p class="titulo">
-                <span class="secuencia">#{{ e.secuencia }}</span> {{ accion(e.accion) }}
-                @if (e.secuencia === integridad()?.primeraRuptura) {
-                  <strong class="marca-ruptura">Primera ruptura</strong>
-                }
-              </p>
-              <p class="detalle">
-                {{ actor(e.actorTipo) }} · <time [attr.datetime]="e.ocurridoEn">{{ fecha(e.ocurridoEn) }}</time> ·
-                <qx-hash [valor]="e.hash" etiqueta="hash del evento" [copiable]="false" /> ·
-                @if (e.firmado) {
-                  <span class="firmado" data-testid="evento-firmado">firmado</span>
-                } @else {
-                  <span class="sin-firma" data-testid="evento-sin-firma">sin firma</span>
-                }
-              </p>
-            </div>
-          </li>
+          <qx-evento-custodia
+            [evento]="e"
+            [punto]="punto(e.secuencia)"
+            [ruptura]="e.secuencia === integridad()?.primeraRuptura"
+            [firmas]="firmas()"
+            [contexto]="contexto()"
+          />
         }
-      </ol>
+      </div>
     } @else {
       <p class="vacio">La cadena todavía no tiene eventos visibles.</p>
     }
 
     @if (inmediataVisible(); as i) {
-      <ol class="linea inmediata" aria-label="Confirmación inmediata de la API de custodia">
-        <li data-estado="sin-verificar" data-testid="evento-custodia-inmediato">
-          <span class="punto" aria-hidden="true"></span>
-          <div class="contenido">
-            <p class="titulo">
-              <span class="secuencia">#{{ i.custodia.secuencia }}</span> {{ accion('decision_registrada') }}
-              <strong class="marca-inmediata">confirmación inmediata de la API</strong>
-            </p>
-            <p class="detalle">
-              {{ actor('validador') }} · <time [attr.datetime]="i.creado_en">{{ fecha(i.creado_en) }}</time> ·
-              <qx-hash [valor]="i.custodia.hash" etiqueta="hash del evento" [copiable]="false" /> ·
-              <span data-testid="inmediato-firma">{{ etiquetaFirma[i.firma.estado] }}</span> ·
-              <span data-testid="inmediato-sello">{{ etiquetaSello[i.sello.estado] }}</span>
-            </p>
-            <p class="detalle">La base confirmará este evento al recargar el expediente; hasta entonces no está verificado por la cadena.</p>
-          </div>
-        </li>
-      </ol>
+      <div class="inmediata" role="note" aria-label="Confirmación inmediata de la API de custodia" data-estado="sin-verificar" data-testid="evento-custodia-inmediato">
+        <p class="titulo-inmediata">
+          <span class="secuencia">#{{ i.custodia.secuencia }}</span> {{ accion('decision_registrada') }}
+          <strong class="marca-inmediata">confirmación inmediata de la API</strong>
+        </p>
+        <p class="detalle">
+          {{ actor('validador') }} · <time [attr.datetime]="i.creado_en">{{ fecha(i.creado_en) }}</time> ·
+          <qx-hash [valor]="i.custodia.hash" etiqueta="hash del evento" [copiable]="false" /> ·
+          <span data-testid="inmediato-firma">{{ etiquetaFirma[i.firma.estado] }}</span> ·
+          <span data-testid="inmediato-sello">{{ etiquetaSello[i.sello.estado] }}</span>
+        </p>
+        <p class="detalle">La base confirmará este evento al recargar el expediente; hasta entonces no está verificado por la cadena.</p>
+      </div>
     }
 
     <h3 class="subtitulo">Actividad operativa <span class="sin-hash">sin encadenar: no verificable criptográficamente</span></h3>
@@ -211,7 +204,7 @@ export function estadoPunto(secuencia: number, integridad: IntegridadCadena | nu
         @for (a of auditoria(); track a.id) {
           <li>
             <span class="cuadro" aria-hidden="true"></span>
-            {{ a.accion }} · {{ actor(a.actorTipo) }} · <time [attr.datetime]="a.ocurridoEn">{{ fecha(a.ocurridoEn) }}</time> · {{ a.resultado }}
+            {{ accionAuditoria(a.accion) }} · {{ actor(a.actorTipo) }} · <time [attr.datetime]="a.ocurridoEn">{{ fecha(a.ocurridoEn) }}</time> · {{ a.resultado }}
           </li>
         }
       </ol>
@@ -221,31 +214,27 @@ export function estadoPunto(secuencia: number, integridad: IntegridadCadena | nu
   `,
   styles: `
     :host { display: flex; flex-direction: column; gap: var(--qx-space-2); font-size: var(--qx-size-sm); }
-    .resumen { margin: 0; display: flex; flex-wrap: wrap; gap: var(--qx-space-1) var(--qx-space-4); }
-    .resumen div { display: flex; gap: var(--qx-space-1); flex-wrap: wrap; }
-    dt { color: var(--qx-text-muted); }
-    dd { margin: 0; color: var(--qx-text); }
-    .sello { display: block; }
+    .garantias { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--qx-space-2); grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); }
+    .garantias li { display: flex; gap: var(--qx-space-2); padding: var(--qx-space-2) var(--qx-space-3); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius); background: var(--qx-bg-subtle); color: var(--qx-text-muted); font-size: var(--qx-size-xs); }
+    .garantias li[data-alarma] { border-color: var(--qx-danger); }
+    .garantias ng-icon { flex: none; color: var(--qx-text); }
+    .garantias p { margin: 0; }
+    .rotulo { font-weight: var(--qx-weight-bold); color: var(--qx-text); }
+    [data-testid='cadena-firma'] { color: var(--qx-text-body); }
+    .sello { margin: 0 0 2px; color: var(--qx-text-body); }
+    .sello[data-estado='fallido'] strong { color: var(--qx-danger); }
+    .sello[data-estado='confirmado'] strong { color: var(--qx-success); }
+    .nota { color: var(--qx-text-muted); }
     .subtitulo { margin: var(--qx-space-2) 0 0; font-size: var(--qx-size-sm); line-height: var(--qx-lh-sm); }
     .sin-hash { font-weight: var(--qx-weight-regular); color: var(--qx-text-muted); font-size: var(--qx-size-xs); }
-    ol { list-style: none; margin: 0; padding: 0; }
-    .linea li { position: relative; display: flex; gap: var(--qx-space-2); padding-bottom: var(--qx-space-2); }
-    .linea li::before { content: ''; position: absolute; left: 5px; top: 14px; bottom: 0; width: 2px; background: var(--qx-border-soft); }
-    .linea li:last-child::before { display: none; }
-    .inmediata li { border-left: 2px dashed var(--qx-border); padding-left: var(--qx-space-2); margin-left: 4px; }
-    .inmediata li::before { display: none; }
-    .punto { flex: none; width: 12px; height: 12px; margin-top: 3px; border-radius: 50%; background: var(--qx-neutral-fill); position: relative; z-index: 1; }
-    [data-estado='integro'] .punto { background: var(--qx-success-fill); }
-    [data-estado='roto'] .punto { background: var(--qx-danger-fill); }
-    .ruptura .contenido { border-left: 3px solid var(--qx-danger); padding-left: var(--qx-space-2); }
-    .contenido { min-width: 0; }
-    .titulo, .detalle { margin: 0; font-size: var(--qx-size-sm); }
-    .titulo { color: var(--qx-text); }
-    .detalle { color: var(--qx-text-muted); font-size: var(--qx-size-xs); display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+    .linea { display: flex; flex-direction: column; }
+    .inmediata { margin-left: 4px; padding-left: var(--qx-space-2); border-left: 2px dashed var(--qx-border); }
+    .titulo-inmediata, .detalle { margin: 0; }
+    .titulo-inmediata { color: var(--qx-text); }
+    .detalle { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; color: var(--qx-text-muted); font-size: var(--qx-size-xs); }
     .secuencia { font-family: var(--qx-font-mono); color: var(--qx-text-muted); }
-    .marca-ruptura { color: var(--qx-danger); margin-left: var(--qx-space-1); }
     .marca-inmediata { color: var(--qx-info); margin-left: var(--qx-space-1); font-size: var(--qx-size-xs); }
-    .sin-firma { color: var(--qx-warning); font-weight: var(--qx-weight-bold); }
+    ol { list-style: none; margin: 0; padding: 0; }
     .operativa li { display: flex; align-items: center; gap: var(--qx-space-2); padding: 2px 0; color: var(--qx-text-muted); font-size: var(--qx-size-xs); }
     .cuadro { flex: none; width: 8px; height: 8px; border: 1.5px solid var(--qx-border); }
     .vacio { margin: 0; color: var(--qx-text-muted); }
@@ -258,16 +247,36 @@ export class ChainTimelineComponent {
   readonly sellos = input<readonly SelloVista[]>([]);
   /** Respuesta literal de la API tras decidir (`decision_registrada.v1`); se oculta cuando la base ya trae ese evento. */
   readonly inmediata = input<DecisionRegistradaV1 | null>(null);
+  /** Verificación Ed25519 en el navegador por secuencia; `null` si esta vista no verifica firmas. */
+  readonly firmas = input<Readonly<Record<number, VerificacionFirma>> | null>(null);
+  /** Datos del expediente para las alarmas del payload (número, origen, score vigente, órdenes de evidencia). */
+  readonly contexto = input<ContextoCadena>({});
 
   protected readonly fecha = formatearFechaHora;
   protected readonly etiquetaFirma = ETIQUETA_FIRMA;
   protected readonly etiquetaSello = ETIQUETA_SELLO;
-  protected readonly firmados = computed(() => this.eventos().filter((e) => e.firmado).length);
-  protected readonly resumenFirma = computed(() => {
-    const total = this.eventos().length;
-    const firmados = this.firmados();
-    if (firmados) return `${firmados} de ${total} eventos firmados`;
-    return total ? 'Sin firma: ningún evento firmado todavía' : 'Pendiente';
+
+  protected readonly resumen = computed(() =>
+    resumirFirmas(
+      this.eventos()
+        .filter((e) => e.firmado)
+        .map((e) => e.secuencia),
+      this.firmas() ?? {},
+    ),
+  );
+  protected readonly textoFirmas = computed(() => {
+    const r = this.resumen();
+    const decisionesSinFirma = this.eventos().filter((e) => e.accion === 'decision_registrada' && !e.firmado).length;
+    if (!r.firmados) {
+      if (decisionesSinFirma) return 'La decisión no tiene firma: la API no tenía clave configurada al decidir.';
+      return this.eventos().length ? 'Sin firma: ningún evento firmado todavía (solo se firma la decisión humana).' : 'Pendiente';
+    }
+    if (!this.firmas()) return `${r.firmados} ${r.firmados === 1 ? 'evento firmado' : 'eventos firmados'}; esta vista no verifica firmas.`;
+    const partes = [`${r.verificadas} de ${r.firmados} ${r.firmados === 1 ? 'firma verificada' : 'firmas verificadas'} en este navegador`];
+    if (r.pendientes) partes.push(`${r.pendientes} verificando`);
+    if (r.alarmas) partes.push(`${r.alarmas} con alarma`);
+    if (r.sinVerificar) partes.push(`${r.sinVerificar} sin clave o sin soporte`);
+    return `${partes.join(' · ')}.`;
   });
   protected readonly inmediataVisible = computed<DecisionRegistradaV1 | null>(() => {
     const i = this.inmediata();
@@ -283,6 +292,22 @@ export class ChainTimelineComponent {
 
   protected actor(clave: string): string {
     return ETIQUETA_ACTOR[clave] ?? clave;
+  }
+
+  protected accionAuditoria(clave: string): string {
+    return ACCION_AUDITORIA[clave] ?? clave;
+  }
+
+  protected proveedor(clave: string): string {
+    return PROVEEDOR[clave] ?? clave;
+  }
+
+  protected objetivo(clave: string): string {
+    return OBJETIVO[clave] ?? clave;
+  }
+
+  protected sello(estado: string): { readonly etiqueta: string; readonly texto: string } {
+    return EXPLICACION_SELLO[estado] ?? { etiqueta: estado, texto: '' };
   }
 
   protected punto(secuencia: number): EstadoPunto {

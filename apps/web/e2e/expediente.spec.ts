@@ -135,10 +135,10 @@ const RESPUESTAS: Readonly<Record<string, unknown[]>> = {
     },
   ],
   custodia_eventos: [
-    { secuencia: 1, accion: 'reporte_creado', actor_tipo: 'ciudadano', ocurrido_en: '2026-09-14T15:00:00Z', hash: hash('1'), clave_firma_id: '0e2e0000-0000-4000-8000-000000000501' },
-    { secuencia: 2, accion: 'evidencia_recibida', actor_tipo: 'sistema', ocurrido_en: '2026-09-14T15:00:05Z', hash: hash('2'), clave_firma_id: null },
-    { secuencia: 3, accion: 'score_calculado', actor_tipo: 'ia', ocurrido_en: '2026-09-14T15:03:00Z', hash: hash('3'), clave_firma_id: null },
-    { secuencia: 4, accion: 'estado_cambiado', actor_tipo: 'sistema', ocurrido_en: '2026-09-14T15:05:00Z', hash: hash('4'), clave_firma_id: null },
+    { secuencia: 1, accion: 'reporte_creado', actor_tipo: 'ciudadano', ocurrido_en: '2026-09-14T15:00:00Z', hash: hash('1'), firma: null, clave_firma_id: null, payload: { origen_captura: 'live', ciudad_id: '05001' } },
+    { secuencia: 2, accion: 'evidencia_recibida', actor_tipo: 'sistema', ocurrido_en: '2026-09-14T15:00:05Z', hash: hash('2'), firma: null, clave_firma_id: null, payload: {} },
+    { secuencia: 3, accion: 'score_calculado', actor_tipo: 'ia', ocurrido_en: '2026-09-14T15:03:00Z', hash: hash('3'), firma: null, clave_firma_id: null, payload: {} },
+    { secuencia: 4, accion: 'estado_cambiado', actor_tipo: 'sistema', ocurrido_en: '2026-09-14T15:05:00Z', hash: hash('4'), firma: null, clave_firma_id: null, payload: {} },
   ],
   auditoria_log: [],
   'rpc/verificar_cadena': [{ integra: true, eventos: 4, primera_ruptura: null, hash_cabeza: hash('4') }],
@@ -147,6 +147,17 @@ const RESPUESTAS: Readonly<Record<string, unknown[]>> = {
   sellos_tiempo: [],
   infracciones: [{ codigo: 'C.02', descripcion: 'Estacionar en sitios prohibidos (sintético)', verificado: true }],
   infraccion_literales: [],
+  // Secciones del expediente rediseñado (T14): ficha oficial, trazabilidad y contexto.
+  valores_comparendo: [{ codigo_infraccion: 'C.02', anio: 2026, valor_teorico: 875452.5, valor_medios_electronicos: null, valor_descuento_50: null, valor_descuento_25: null, fuente_normativa: 'Sintética', verificado: false }],
+  parametros_anuales: [{ anio: 2026, smmlv: 1750905, valor_smldv: 58363.5, decreto: 'Decreto sintético', fuente_url: null, vigente_desde: '2026-01-01' }],
+  analisis: [{ id: '0e2e0000-0000-4000-8000-000000000601', version: 1, intento: 1, max_intentos: 3, estado: 'completado', duracion_ms: 7303, pipeline_version: 'v10', error_codigo: null, origen_dato: 'real', creado_en: '2026-09-14T15:00:01Z', finalizado_en: '2026-09-14T15:00:09Z' }],
+  analisis_etapas: [
+    { orden: 1, etapa: 'integridad', estado: 'ok', duracion_ms: 12, motivo_omision: null, error: null },
+    { orden: 2, etapa: 'splicing', estado: 'omitida', duracion_ms: 0, motivo_omision: 'sin_sospecha_previa', error: null },
+  ],
+  contexto_reporte: [{ direccion_aproximada: 'Carrera sintética 1', barrio: 'Barrio sintético', comuna: 'Comuna sintética', hora_local: '09:59:30', instante_objetivo: '2026-09-14T14:59:30Z', es_dia_habil: true, es_festivo: false, posicion_sol: 'dia', elevacion_solar_deg: 40, clima: { weather_code: 2, cloud_cover: 20, precipitation: 0 }, osm_tags: { highway: 'tertiary' }, fuentes: [{ nombre: 'solar', estado: 'real' }], origen_dato: 'real' }],
+  neurocnt_ejecuciones: [],
+  claves_firma: [],
 };
 
 interface Registro {

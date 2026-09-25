@@ -24,8 +24,9 @@ export function ultimaActualizacion(fila: Pick<FilaMisReportes, 'decision_creado
 /**
  * Comprobante ciudadano (`/mis-reportes/:id/comprobante`, `data.layout = 'documento'`, DA-48, S7): hoja imprimible con
  * las franjas de marca QUIPUX, el número de expediente legible, estado, fechas del servidor, el código confirmado si se
- * aprobó y un QR a `/verificar/:expediente`. Sale de `v_mis_reportes` (la RLS solo deja ver lo propio): nunca score,
- * señales, motivo, validador ni datos personales. Sin expediente → aviso sin QR; ajeno, inexistente o abierto sin
+ * aprobó y un QR a `/verificar/:expediente`, disponible desde la recepción (el número se asigna al recibir). Sale de
+ * `v_mis_reportes` (la RLS solo deja ver lo propio): nunca score, señales, motivo, validador ni datos personales. Una
+ * fila sin número (respaldo para datos anteriores al número al recibir) → aviso sin QR; ajeno, inexistente o abierto sin
  * sesión → «No encontramos este reporte» (aquí no se crea ninguna sesión: quien llega sin una nunca podrá ver el
  * reporte de otra). «Imprimir o guardar PDF» usa el diálogo del navegador; `@media print` oculta las acciones.
  */
@@ -96,8 +97,9 @@ export function ultimaActualizacion(fila: Pick<FilaMisReportes, 'decision_creado
                   </figure>
                 </section>
               } @else {
-                <qx-aviso tono="info" titulo="Sin expediente todavía" testid="aviso-sin-expediente">
-                  El número de expediente se asigna cuando el reporte termina su análisis. Vuelve más tarde para tener el código de verificación.
+                <qx-aviso tono="info" titulo="Número de expediente no disponible" testid="aviso-sin-expediente">
+                  El número de expediente se asigna al recibir el reporte y con él se habilita el código QR de verificación. Este
+                  reporte no lo trae; vuelve a abrir el comprobante en un momento.
                 </qx-aviso>
               }
 

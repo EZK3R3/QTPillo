@@ -22,11 +22,25 @@ Orden de `BACKOFFICE_ROUTES`: `''`, `metricas`, `mapa`, `integracion`, `verifica
 ## Pantallas
 
 - **Bandeja** (`bandeja.service.ts`): conteos por estado como filtros (`en_revision` por defecto),
-  búsqueda por expediente, orden por antigüedad, paginación de 25 con `range()`, banda de score con
+  leyenda «Qué significa cada estado» (`<details>` en el orden de `ESTADOS_BANDEJA`, con significado y qué hacer
+  de `compartido/estados/estados-guia.ts`), número de expediente en mono con botón copiar (`qx-copiar-texto`
+  compacto, que no abre la fila), búsqueda por número completo, sus últimos dígitos («123» → QTP-2026-000123) o
+  el año (`aplicarFiltroExpediente` de `compartido/ui/numero-expediente.ts`), orden por antigüedad, paginación de 25 con `range()`, banda de score con
   etiqueta y número, `revision_sugerida` y evidencias. Filas navegables con `FocusKeyManager`
   (↑/↓, j/k, Inicio/Fin, Enter). Se actualiza cada `environment.pollingMs` conservando la selección;
   el score se une desde `antifraude.scores` en el cliente.
-- **Expediente** (`expediente.service.ts`), layout de dos columnas con la decisión fija abajo:
+- **Expediente** (`expediente.service.ts`; secciones en [`expediente/`](expediente/README.md)): cabecera (número con
+  copiar y «Verificar integridad», estado del personal, origen de la captura —galería = modo demo—, versión del
+  análisis, recibido y capturado con su desfase), resumen «en diez segundos» (qué se denuncia o se decidió, sobre qué
+  vehículo, con qué respaldo, qué te toca), índice de secciones, «Guía de este estado» (qué hacer, qué NO hacer,
+  siguiente paso, acciones y eventos esperados; plegable y recordada por sesión) con la guía completa en un diálogo
+  (`g`), y layout de dos columnas con la decisión fija abajo. `ExpedienteService.cargar` lee en paralelo, con el JWT
+  del validador, el reporte (`metadatos_captura`, tap), las evidencias (EXIF saneado, dimensiones, C2PA), la cadena
+  (`payload`, `firma`, `clave_firma_id`), las corridas y etapas de `analisis`, `contexto_reporte`, NeuroCNT (ejecución,
+  hechos visuales con sus regiones y `clasificacion_hechos`), `claves_firma`, el catálogo oficial de los códigos
+  propuestos o confirmados (con `valores_comparendo` y `parametros_anuales`) y, si hay C.14 o dígito del motor, las
+  reglas de pico y placa; cada lectura accesoria degrada a «no disponible». Las coordenadas solo se usan para la
+  distancia entre el GPS del EXIF y la ubicación: no salen del servicio.
   - `qx-evidence-viewer`: pestaña «redactada» por defecto; «original» deshabilitada para el validador
     («Ver el original requiere la API de custodia y es solo administración con motivo») y habilitada solo
     para administración con `PUBLIC_API_URL`: al activarla, `motivo-original.component.ts`
@@ -38,15 +52,28 @@ Orden de `BACKOFFICE_ROUTES`: `''`, `metricas`, `mapa`, `integracion`, `verifica
     primera vez que se abre su pestaña** (N-04: accesos al cargar = número de redactadas; abrir el mapa +1;
     reabrirlo +0), con estado `mapa-cargando`. Cada derivada se descarga de `evidencias-derivadas` con el JWT como
     `blob:` después de `registrar_acceso_evidencia()`; si el registro falla no se pide y el visor muestra
-    `EXP-ACCESO`. El original nunca se pide por Storage. Overlays desde `evidencias.detecciones` y
-    `vehiculos_reporte.bbox` (bbox `[x, y, ancho, alto]` normalizada, `detecciones.v1`).
+    `EXP-ACCESO`. El original nunca se pide por Storage. Capas conmutables sobre la redactada: punto marcado por el
+    ciudadano (`tap_x`, `tap_y`), caja del vehículo del dispositivo (`metadatos_captura.objetivo`), regiones de los
+    hechos visuales NeuroCNT y detecciones del análisis (`evidencias.detecciones`, `vehiculos_reporte.bbox`; bbox
+    `[x, y, ancho, alto]` normalizada, `detecciones.v1`).
+  - Vehículo objetivo con lupa (la redactada ampliada alrededor de la caja del análisis, del dispositivo o del tap),
+    tipo por fuente con coincidencias y discrepancias, posición y casco de NeuroCNT y placa en claro.
+  - Ficha de la infracción por código: descripción oficial, artículo, categoría, inmovilización, multa del año
+    («Pendiente de verificación» si no está cotejada), fuente normativa y «¿Por qué se propone?» (propuestas y hechos);
+    la clasificación humana va en su ficha «Confirmada». Pico y placa explicado (frase, semana y barra de 24 h).
+  - Metadatos de la captura con la procedencia de cada dato, huellas SHA-256 teléfono/servidor, contexto del hecho
+    (real o simulado) y trazabilidad del análisis (corrida, etapas, NeuroCNT).
   - `qx-score-card` desde `antifraude.scores.score_card` (`score_card.v3`, validado con
     `esScoreCardV3`); pie `Σ contribución = score bruto` con la tolerancia 0,05 del trigger.
   - Propuestas (VLM, motor de reglas, NeuroCNT con soportes normativos si la RLS los deja leer):
     «La IA propone: … Confirma o corrige», guardrails visibles y «Regla sin cotejar» persistente.
-  - `qx-chain-timeline` desde `custodia_eventos` con la integridad de `verificar_cadena()`, sellos y firma leída
-    de la base (`custodia_eventos.firma`: cada evento dice «firmado» o «sin firma»; el resumen dice «Sin firma»
-    cuando ninguno lo está) y la actividad de `auditoria_log` aparte, sin hash. Tras una decisión por la API
+  - `qx-chain-timeline` desde `custodia_eventos` con la integridad de `verificar_cadena()` (la base) y la firma
+    Ed25519 de `decision_registrada` verificada EN EL NAVEGADOR con la clave pública de `claves_firma`
+    (`compartido/custodia/verificador-firma.ts`, cargado con `import()`; «Firma verificada ✓ · kid · huella»,
+    «Firma inválida ✗» como alarma, «N de M firmas verificadas en este navegador»); cada evento con su ícono de actor
+    y un detalle con la guía del evento, el payload traducido y las alarmas comprobables; sellos explicados
+    (`pendiente` no es alarma) y la actividad de `auditoria_log` aparte, sin hash. Las decisiones registradas muestran
+    la firma verificada de su evento. Tras una decisión por la API
     muestra `decision_registrada.v1` como `evento-custodia-inmediato` (firma y sello) hasta que la recarga
     trae el evento desde la base, que es la fuente.
   - Vehículos con `qx-plate-tag` en claro (V/A) y «— ilegible —» cuando corresponde. El autor se
@@ -86,7 +113,10 @@ Orden de `BACKOFFICE_ROUTES`: `''`, `metricas`, `mapa`, `integracion`, `verifica
 ## Estado del reporte
 
 La bandeja y la cabecera del expediente pintan el estado con `qx-estado-chip`
-(`estado-chip.component.ts`): punto de 8 px con el color `-fill` del tono y etiqueta en `--qx-text`.
+(`estado-chip.component.ts`): punto de 8 px con el color `-fill` del tono y la **etiqueta del personal**
+(guia-estados.md §2.1: «Devuelto a análisis», «Descartado por el análisis», «Purgado por retención»…) en
+`--qx-text`, con el significado del estado en `title` y `aria-description` (`data-estado` en el host). El portal
+sigue con la etiqueta ciudadana (`qx-state-badge`).
 Es una decisión de densidad: el estado se repite en cada fila, el texto siempre lo nombra (el color no es
 la única señal) y su contraste no depende de los pares `-fg`/`-bg` del tono.
 
@@ -99,12 +129,14 @@ lectura antes de dar el rol por ausente.
 ## Atajos
 
 `?` abre la ayuda en todas las pantallas (`ayuda-atajos.component.ts`). Bandeja: ↑/↓ o j/k, Enter,
-`/`, `r`. Expediente: `a`, `r`, `d`, `u` preparan la acción; `b` vuelve a la bandeja. Visor: `+`/`−`,
+`/`, `r`. Expediente: `a`, `r`, `d`, `u` preparan la acción; `b` vuelve a la bandeja. `g` abre la guía de estados y eventos
+(bandeja y expediente). Visor: `+`/`−`,
 `0`, flechas, `[`/`]`, `o`.
 
 ## `data-testid`
 
-`bandeja`, `filtro-<estado>`, `input-buscar-expediente`, `fila-bandeja-<n>`, `bandeja-vacia`,
+`bandeja`, `filtro-<estado>`, `estado-chip` (`data-tono`, `data-estado`), `leyenda-estados`, `leyenda-<estado>`,
+`input-buscar-expediente`, `bandeja-numero-expediente`, `btn-copiar-expediente`, `fila-bandeja-<n>`, `bandeja-vacia`,
 `btn-actualizar`, `btn-pagina-anterior`, `btn-pagina-siguiente`, `navegacion-backoffice`,
 `nav-bandeja`, `nav-metricas`, `nav-mapa`, `nav-integracion`, `nav-verificar`, `nav-admin`, `pantalla-backoffice-verificar`, `rol-actual`, `btn-atajos`, `btn-salir`, `aviso-salida`, `dialogo-atajos`,
 `expediente`, `expediente-cabecera`, `evidence-viewer`, `tab-redactada`, `tab-original`,
@@ -116,6 +148,9 @@ lectura antes de dar el rol por ausente.
 `score-pie`, `score-vetos`, `score-omitidas`, `aviso-aritmetica`, `propuestas`,
 `aviso-regla-sin-cotejar`, `chain-timeline`, `cadena-integra`, `cadena-rota`, `cadena-firma`, `evento-custodia`,
 `evento-firmado`, `evento-sin-firma`, `evento-custodia-inmediato`, `inmediato-firma`, `inmediato-sello`, `decision-previa`,
+`firma-verificada`, `firma-invalida`, `firma-verificando`, `firma-no-verificable`, `evento-alarma`, `evento-detalle`,
+`cadena-firma-alarma`, `sello-<estado>`, `capas-visor`, `toggle-capa-<capa>`, `btn-guia-completa-bandeja`, los de las
+secciones del expediente en [`expediente/README.md`](expediente/README.md),
 `decision-motivo-retirado`, `decision`,
 `btn-aprobar`, `btn-rechazar`, `btn-devolver`, `btn-duplicado`, `select-codigo`,
 `select-literal`, `chk-confirmo-codigo`, `select-categoria`, `input-duplicado`, `input-motivo`,

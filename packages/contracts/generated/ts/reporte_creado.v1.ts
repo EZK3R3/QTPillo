@@ -21,4 +21,8 @@ export interface ReporteCreadoV1 {
     | "duplicado"
     | "purgado";
   recibido_en: string;
+  /**
+   * Numero publico del expediente QTP-AAAA-NNNNNN, asignado por la base al crear el reporte; permite al ciudadano consultar /verificar sin esperar al seguimiento.
+   */
+  numero_expediente?: string;
 }

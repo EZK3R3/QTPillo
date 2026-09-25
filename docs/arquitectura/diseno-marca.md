@@ -412,15 +412,14 @@ La pantalla de captura es la pieza donde el pilar «Simple» se juega todo.
 ┌─────────────────────────────────┐
 │  ◀  QTPillo              ⓘ      │  ← barra mínima; el logo va en el menú, no aquí
 ├─────────────────────────────────┤
-│                                 │
-│                                 │
-│        VISOR EN VIVO            │  ← getUserMedia a pantalla completa.
-│        (getUserMedia)           │     NO existe botón de galería.
-│                                 │
-│     ╭───────────────╮           │  ← al tocar, se marca el vehículo objetivo
-│     │               │           │     con un retículo de 2 px --qx-blue
-│     ╰───────────────╯           │
-│                                 │
+│ [Detección asistida]            │  ← indicador del detector: cargando, activo o
+│                                 │     «Selección manual»
+│   ┌ Carro · 87 % ┐              │  ← cajas del detector en vivo: solo esquinas,
+│   └              ┘              │     con rótulo de clase y confianza
+│        VISOR EN VIVO            │  ← getUserMedia a pantalla completa
+│        (getUserMedia)           │
+│  ┏ Vehículo marcado · Carro ┓   │  ← al tocar una caja se fija en --qx-blue:
+│  ┗                          ┛   │     esquinas que se contraen, halo y lupa 2×
 ├─────────────────────────────────┤
 │  ◉ GPS  ±8 m        ⏱ 14:32     │  ← estado en vivo, 14 px, --qx-text-muted
 │                                 │
@@ -430,14 +429,17 @@ La pantalla de captura es la pieza donde el pilar «Simple» se juega todo.
 │                                 │
 │   Toca el vehículo antes de     │  ← una sola instrucción, 16 px
 │   disparar                      │
-└─────────────────────────────────┘
+│  ┆ ▣ Subir desde galería  demo ┆│  ← solo en el modo demo declarado:
+└─────────────────────────────────┘     secundario, borde punteado, insignia «Modo demo»
 ```
 
 **Decisiones de diseño con motivo**:
 
 | decisión | por qué |
 |---|---|
-| **No hay botón de galería** | Es la decisión anti-fraude central: obliga a que la evidencia nazca en vivo y empuja el fraude hacia el canal detectable de la recaptura de pantalla |
+| **La captura es en vivo; la galería existe solo en el modo demo declarado** | La evidencia nace en el momento: sin `PUBLIC_CAPTURA_GALERIA=demo` no hay botón ni `<input type="file">`, y quien quiera subir una imagen ajena o generada tiene que fotografiar su pantalla, un canal que el motor anti-fraude detecta. Con el modo demo, «Subir desde galería» aparece debajo del disparador como acción secundaria (borde punteado de 1,5 px `--qx-border`, sin relleno) con la insignia «Modo demo» (`--qx-warning-bg` con texto `--qx-warning`), para que nunca compita con la captura ni se confunda con ella; la revisión y el recibo marcan la foto «Foto de galería (modo demo)» y el reporte se declara `origen_captura = galeria`, que el análisis trata con más cautela sin vetarlo ([decisiones.md](decisiones.md) DA-61) |
+| **El vehículo se marca antes de disparar** («lock-on», §9.6) | Sin vehículo marcado no hay disparo. El detector de la PWA dibuja una caja sobre cada vehículo del visor; tocar una la fija y el objetivo la sigue mientras el ciudadano encuadra. Marcar sobre la caja, y no sobre un punto, deja claro qué vehículo se denuncia cuando hay varios en la escena |
+| El detector ayuda, pero **no es condición** | El modelo corre en el teléfono (MediaPipe con EfficientDet-Lite0) y ni los fotogramas ni las cajas salen de él. Mientras carga, si el teléfono no puede ejecutarlo o si no se descargó, el indicador dice «Selección manual» y el tap con retículo animado sigue marcando el vehículo: la captura nunca depende del detector |
 | El disparador está **abajo y centrado**, 72 px | Alcance del pulgar con una mano. La captura ocurre de pie, en la calle, a veces con prisa |
 | El estado de GPS es **visible antes** de disparar | Sin coordenadas no hay reporte; enterarse después de disparar es una frustración evitable |
 | El consentimiento (Ley 1581) se pide **una vez, antes** de la primera captura | No se interrumpe el flujo en cada foto. Se guarda el hash del texto exacto aceptado |
@@ -572,6 +574,32 @@ La pieza «memorable» del producto. Reglas:
 | Error de red en la PWA | «Guardado en tu dispositivo. Se enviará cuando haya conexión.» Con el contador de la cola. **Nunca «Error»** |
 | Error del servidor | Mensaje humano + código corto para soporte. Nunca el mensaje técnico crudo |
 
+### 9.6 `SeleccionVehiculo` (`qx-seleccion-vehiculo`)
+
+Selección «lock-on» del vehículo objetivo. Se superpone al medio: el visor en vivo (`ajuste = cover`) o la foto completa de la galería en modo demo (`ajuste = contain`, sin recorte). Recibe las detecciones del detector del dispositivo y devuelve el punto marcado y, si hubo, la caja fijada; la caja viaja en `metadatos_captura.objetivo` como dato informativo, nunca como evidencia.
+
+| pieza | forma y tokens |
+|---|---|
+| Indicador | Píldora `--qx-radius-pill` arriba a la izquierda, fondo `--qx-dark`, texto `--qx-white` en `--qx-size-xs`: «Detección asistida cargando…», «Detección asistida · toca el vehículo», «Detección asistida» o «Selección manual» |
+| Cajas del detector | Solo las cuatro esquinas (14 px, trazo 2 px `--qx-white` con sombra de 1 px `--qx-dark`, opacidad 0,85), que siguen al vehículo con una transición lineal de 110 ms. Rótulo «Carro · 87 %» (Carro, Camión, Bus, Moto, Bicicleta) sobre `--qx-dark`, texto `--qx-white` negrita en `--qx-size-xs`, `--qx-radius-sm`; dentro de la caja si no cabe encima. Hasta seis vehículos a la vez |
+| Vehículo fijado | Esquinas de 20 px y 3 px en `--qx-blue` que se contraen desde fuera con un rebote (320 ms), un halo `--qx-blue` que late una vez (700 ms) y el rótulo «Vehículo marcado · Carro 87 %» sobre `--qx-blue` en `--qx-size-sm`. El objetivo sigue al vehículo entre fotogramas; si sale del cuadro, la marca se queda quieta |
+| Lupa | Círculo de 112 px con la zona tocada ampliada 2×, borde 3 px `--qx-white` y `--qx-shadow-3`; aparece por encima del dedo (por debajo si no cabe) durante 1,4 s |
+| Háptica | Vibración de 30 ms al fijar, si el dispositivo la admite |
+| Marca manual | Tocar fuera de las cajas, o un detector cargando o no disponible, deja el retículo `qx-reticulo`: cuatro esquinas de 2 px `--qx-blue` con halo `--qx-white` que convergen sobre el punto, un anillo que se cierra y el punto central, en 220 ms. Es la misma geometría de «punto que converge» del isologo (§7) |
+| Teclado y lector de pantalla | La zona es un botón con foco visible (`--qx-focus-ring` sobre un borde interior `--qx-white`). Intro recorre los vehículos detectados de izquierda a derecha (sin detecciones, marca el centro), las flechas mueven una marca manual y Escape la quita. Cada cambio se anuncia en una región `aria-live` («Vehículo marcado: Carro, 87 %», «Punto marcado», «Marca quitada») y la etiqueta accesible dice qué hacer en cada estado |
+| Movimiento reducido | Con `prefers-reduced-motion` no hay transiciones ni animaciones: cajas, marca y lupa aparecen en su sitio |
+
+### 9.7 `ParidadMetadatos` (`qx-paridad-metadatos`)
+
+Panel «Lo que trae tu foto», solo en la galería del modo demo. Pone la foto elegida a la par de una captura en vivo: por cada dato que la PWA registra (fecha y hora, ubicación, precisión, marca, modelo, orientación) muestra lo que se enviará, de dónde sale y cómo lo obtiene la cámara en vivo, y arriba «N de 6 datos venían en la foto». Debajo, el formulario «Completa lo que falta» pide la fecha y hora (hora de Colombia, nunca posterior a ahora) y el lugar (el GPS del archivo, la ubicación actual del teléfono, un escenario de demostración o el centro de una ciudad del catálogo).
+
+| pieza | forma y tokens |
+|---|---|
+| Contenedor | `--qx-bg` con borde 1 px `--qx-border-soft` y `--qx-radius-lg`; título H3 y contador en `--qx-size-sm` negrita `--qx-text-muted` |
+| Tabla | Tres columnas (dato y valor, de dónde sale, en una captura en vivo), filas separadas por `--qx-border-soft`, desplazable en horizontal con foco visible en pantallas estrechas |
+| Insignias de procedencia | Píldora `--qx-radius-pill`, `--qx-size-xs` negrita. «Del archivo» y «Cámara en vivo» en `--qx-success-bg`/`--qx-success`; «Del dispositivo» en `--qx-info-bg`/`--qx-info`; «Generado» en `--qx-warning-bg`/`--qx-warning`; «Escrito por ti» en `--qx-bg-subtle` con texto y borde interior `--qx-text-link`; «No disponible» en `--qx-neutral-bg`/`--qx-neutral`. El texto de la insignia es la señal; el color solo la acompaña (§11) |
+| Datos que no se envían | Exposición, ISO, focal, lente y software del archivo, en un desplegable «Datos de la cámara que no se envían», con la nota de que el JPEG que se sube solo lleva fecha, ubicación, marca, modelo, orientación y el software de la aplicación |
+
 ---
 
 ## 10. Fotografía y tratamiento de la evidencia
@@ -586,6 +614,8 @@ La guía pide fotografía **diversa, informal, cotidiana y espontánea**, con pe
 | **Evidencia** | Las fotos que sube el ciudadano | **No se estiliza jamás.** Sin filtros, sin recorte automático, sin corrección de color, sin marca de agua. Cualquier retoque destruye el valor probatorio y cambiaría la huella SHA-256 |
 
 Sobre la evidencia solo se permiten dos transformaciones, ambas registradas como **evidencias derivadas** con su propio modelo y su evento de custodia: la **redacción** (difuminado de rostros y placas de terceros) y la **miniatura**. Ninguna toca el original.
+
+El original es el JPEG que la PWA codifica en el teléfono: el fotograma de la cámara (o, en el modo demo, la foto de galería recodificada con sus píxeles orientados, completa y sin recorte) con una lista blanca de etiquetas EXIF (fecha, ubicación, marca, modelo, orientación y software) escrita **antes** de calcular la huella. Desde ese instante nada lo modifica.
 
 > Si en el video-pitch o en la propuesta se muestra una evidencia real, va **redactada** y con el expediente anonimizado. Es la misma minimización que aplica el sistema.
 
@@ -713,6 +743,8 @@ Para el momento en que arranque `apps/web`.
 - [ ] Cobranding, si aplica: 100 % / 75 %, separación 1x, línea `#AEABAB` de 1 pt.
 - [ ] `/verificar` con la estructura de franja superior / contenido 800 px / franja inferior.
 - [ ] **Ningún score visible en la PWA ciudadana.**
+- [ ] Galería solo con `PUBLIC_CAPTURA_GALERIA=demo`, como acción secundaria y con la insignia «Modo demo».
+- [ ] Vehículo marcado con `qx-seleccion-vehiculo` antes de disparar; con el detector no disponible, la marca por tap sigue funcionando.
 - [ ] Evidencia mostrada sin filtro ni recorte, siempre la redactada por defecto.
 
 ---
@@ -731,7 +763,7 @@ Reglas duras. Las cinco primeras son de la guía; las cinco siguientes son de es
 | 6 | Usar `#AEABAB`, `#5DC99A`, `#F2A341` o `#61C7D0` como color de texto sobre blanco | §2 de este documento |
 | 7 | Mostrar el **score** o el score card en la PWA del ciudadano | Decisión de seguridad: permitiría calibrar falsificaciones por ensayo y error |
 | 8 | Aplicar cualquier filtro, recorte o corrección de color a una **evidencia** | Destruye el valor probatorio y cambia la huella SHA-256 |
-| 9 | Ofrecer un botón de «elegir de la galería» en la captura | Es la decisión anti-fraude central del producto |
+| 9 | Ofrecer la galería fuera del modo demo declarado, o presentar una foto de galería como captura en vivo | La evidencia nace en vivo: la galería solo existe con `PUBLIC_CAPTURA_GALERIA=demo`, siempre con la insignia «Modo demo», y su reporte se declara `origen_captura = galeria` (DA-61) |
 | 10 | Comunicar un descarte automático como una acusación de fraude | Nadie lo ha acusado: lo descartó un umbral. Tono de marca: cercano y humano |
 
 ---

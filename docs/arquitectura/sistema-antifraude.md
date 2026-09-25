@@ -132,7 +132,7 @@ Se conservan porque son la **prueba de aceptación cualitativa** del score: si e
 | **EXIF** | Metadatos dentro del JPG (fecha, GPS, cámara). **Falsificables** en segundos con `exiftool`; WhatsApp e Instagram los borran al subir. |
 | **Proof-of-capture** | Prueba de que «esta foto nació ahora, aquí, con la cámara viva» y no salió de la galería. Es el **piso de confianza** del sistema. |
 | **PWA** | Página web que se instala como app (ícono en la pantalla de inicio) sin tienda, con acceso a cámara, GPS y funcionamiento sin red. |
-| **`getUserMedia`** | Orden del navegador que enciende la cámara en vivo. Si la PWA **solo** ofrece «tomar foto ahora» y no «elegir de la galería», la evidencia nace en el momento. |
+| **`getUserMedia`** | Orden del navegador que enciende la cámara en vivo. La PWA captura con ella: la foto es un fotograma del vídeo, no un archivo, y la evidencia nace en el momento. La galería solo existe en el modo de demostración declarado y su foto queda marcada como tal (§3.7). |
 | **Hash SHA-256** | Huella matemática de 64 caracteres hexadecimales. Cambia por completo si cambias un píxel. **No cifra: resume.** |
 | **WebCrypto** | Librería del navegador que calcula ese hash **en el celular**, antes de enviar el archivo. |
 | **OpenTimestamps (OTS)** | Notaría gratuita anclada en Bitcoin: prueba que un hash **ya existía** antes de cierto bloque, sin autoridad central. |
@@ -303,7 +303,7 @@ bloqueante y la señal nunca participa en score, piso, veto, compuerta o revisi�
 > Ese candidato no se descarga, copia, empaqueta ni declara como dependencia de
 > v7. Las referencias históricas se conservan únicamente para trazabilidad.
 
-> **Por qué bloquear la galería encarece el fraude.** Si la PWA solo permite `getUserMedia` (§3.7), el tramposo que quiera subir una imagen ajena o generada **tiene que fotografiar su pantalla** — y eso activa este frente. Bloquear la galería no impide el fraude: lo **empuja a un canal detectable**. Ese es todo el diseño.
+> **Por qué la captura en vivo encarece el fraude.** La PWA ciudadana solo captura con `getUserMedia` (§3.7): el tramposo que quiera subir una imagen ajena o generada **tiene que fotografiar su pantalla** — y eso activa este frente. La galería solo existe en el build de demostración, y su foto se declara `galeria`, lo que la deja sin `captura_en_vivo`. Cerrar la galería no impide el fraude: lo **empuja a canales detectables**. Ese es todo el diseño.
 
 ---
 
@@ -347,7 +347,11 @@ Los errores CA5 usan una política única en `services/worker/src/qtpillo_worker
 
 **Por eso el peso es bajo (0,05 entre las dos familias) y la normalización es asimétrica**: si la firma C2PA existe y valida, **suma**; si falta, es **neutro**, no resta. Solo resta si existe y **no** valida, que significa manipulación posterior al disparo.
 
-**Salida → señales**: `c2pa_valida` (booleano de tres estados: válida / inválida / ausente) y `exif_consistente` (coherencia interna del EXIF saneado: marca, modelo, fecha, software). Ambas **degradantes**, sin veto.
+**Salida → señales**: `c2pa_valida` (válida / inválida; sin manifiesto se **omite** con `dato_ausente` y no penaliza) y `exif_consistente` (coherencia interna del EXIF saneado: GPS en pareja, formato de la fecha, orientación en rango; sin EXIF se omite con `dato_ausente`). Ambas **degradantes**, sin veto. Si el verificador C2PA o el lector EXIF fallan, la señal queda `fallida` con `recurso_no_accesible` y se renormaliza.
+
+**El EXIF que escribe la PWA.** Antes de calcular el hash, la PWA escribe en el JPEG una lista blanca de etiquetas: `Make` y `Model` (en la cámara, derivados del dispositivo por UA Client Hints, con procedencia `generado`; en la galería del modo demo, solo si venían en el archivo), `DateTimeOriginal` con `OffsetTimeOriginal` (la galería declara la hora de Colombia, `-05:00`), el bloque GPS con su precisión horizontal (`GPSHPositioningError`), `Orientation = 1` y `Software = QTPillo PWA <versión>`. `exif_saneado.v1` conserva de ese conjunto `Make`, `Model`, `DateTimeOriginal`, la latitud, la longitud y la altitud GPS, `Orientation` y `Software`; `OffsetTimeOriginal` y `GPSHPositioningError` viajan en el JPEG pero el saneado no los guarda. Toda captura de la PWA llega así con EXIF: `exif_consistente` y `exif_gps_desvio` (§3.6) se **evalúan** en lugar de omitirse. Ese EXIF es una declaración del cliente, no una prueba: lo que mide el motor es que el archivo que llegó conserva la coherencia con la que salió (la foto principal lleva en el EXIF el mismo punto que el reporte declara; las demás, el de su propio disparo). La procedencia de cada dato (`camara`, `exif_archivo`, `gps_dispositivo`, `generado`, `manual`) viaja aparte en `metadatos_captura.v1`, sin coordenadas, y la base la guarda inmutable en `reportes.metadatos_captura` (la retención quita la marca y el modelo del teléfono al purgar el expediente).
+
+**Límite aceptado: en una captura de la PWA el EXIF no es evidencia independiente.** `exif_consistente` y `exif_gps_desvio` comparan datos que escribió el mismo cliente: el EXIF y `reportes.ubicacion` salen de la misma PWA en el mismo disparo. Detectan que el archivo se alteró después de salir de la PWA o que no pasó por ella; no prueban que lo declarado sea cierto, porque un cliente modificado puede escribir un EXIF coherente con un GPS falso. Es un riesgo documentado y aceptado. Lo compensan las señales que no dependen de lo declarado (recaptura, IA generada, splicing, duplicados perceptuales y semánticos) y la revisión humana, que nunca aprueba por el score.
 
 ---
 
@@ -357,8 +361,8 @@ Los errores CA5 usan una política única en `services/worker/src/qtpillo_worker
 
 | sub-chequeo | fuente externa | cómo se valida | señal |
 |---|---|---|---|
-| **¿El GPS cae en la ciudad?** | Polígono de `ciudades.limite` (PostGIS) | `ST_Contains(limite, ubicacion)` | `gps_en_ciudad` |
-| **¿El GPS del EXIF coincide con el de la PWA?** | EXIF saneado vs. `reportes.ubicacion` | Distancia en metros entre ambos puntos; **desvío > 200 m = bandera** | `exif_gps_desvio` |
+| **¿El GPS cae en la ciudad?** | Polígono de `ciudades.limite` (PostGIS) | Al crear el reporte, el trigger de `reportes` asigna `ciudad_id` con `ST_Contains(limite, ubicacion)` (nulo si cae fuera de todas las ciudades activas); la señal lee ese hecho | `gps_en_ciudad` |
+| **¿El GPS del EXIF coincide con el de la PWA?** | EXIF saneado vs. `reportes.ubicacion` | Distancia de gran círculo en metros entre ambos puntos; **desvío > 200 m = bandera** | `exif_gps_desvio` |
 | **¿La luz de la foto encaja con la posición del sol?** | `astral` local | El contexto geotemporal calcula y persiste la posición solar; el contraste con la luminosidad de la imagen queda **futuro** | `hora_vs_sol` (omitida) |
 | **¿El clima declarado encaja?** | **Open-Meteo** histórico | El contexto geotemporal persiste el resumen meteorológico permitido; el contraste con lo visible en la imagen queda **futuro** | `clima_coherente` (omitida) |
 | **¿La semántica del lugar encaja?** | **Overpass** sobre OpenStreetMap actual | El contexto geotemporal recopila tags viales/administrativos minimizados; la comparación con la imagen queda **futura** | `osm_coherente` (omitida) |
@@ -368,7 +372,7 @@ Los errores CA5 usan una política única en `services/worker/src/qtpillo_worker
 
 **La confianza de la medición importa aquí más que en ningún otro frente.** El contexto geotemporal conserva la procedencia (`fuentes`, disponibilidad y realidad) por fuente. Las señales `hora_vs_sol`, `clima_coherente` y `osm_coherente` se registran como no evaluables con `observacion_visual_ausente`; no se fabrican valores neutrales ni se altera el score hasta el CA futuro de observaciones visuales.
 
-`gps_en_ciudad` y `exif_gps_desvio` siguen siendo señales activas del frente. En el contexto geotemporal las tres señales que requieren observación visual (`hora_vs_sol`, `clima_coherente` y `osm_coherente`) no son concluyentes ni degradan el score: quedan explícitamente omitidas hasta su change futuro.
+**Las dos señales activas del frente.** `gps_en_ciudad` y `exif_gps_desvio` son evaluaciones deterministas de PixelGuard (`productor_ubicacion_reporte`) que el perfil declara en el productor `motor-reglas-pico-placa`, con el insumo `metadatos`: sin modelo entrenado, solo hechos del reporte (la ciudad que asignó la base y el GPS declarado) y de la evidencia (`exif_saneado`), con confianza 1,0 cuando se evalúan. Sin GPS del reporte o sin la ciudad calculada, `gps_en_ciudad` se omite con `dato_ausente`; sin GPS en el EXIF, también `exif_gps_desvio`: nunca se fabrica un falso. `gps_en_ciudad` es de ámbito reporte y se replica por evidencia (§5.4). Las tres señales que requieren observación visual (`hora_vs_sol`, `clima_coherente` y `osm_coherente`) no son concluyentes ni degradan el score: quedan omitidas con `observacion_visual_ausente` hasta su change futuro.
 
 ---
 
@@ -378,15 +382,18 @@ Los errores CA5 usan una política única en `services/worker/src/qtpillo_worker
 
 | pieza | qué hace | dónde vive el dato |
 |---|---|---|
-| **Solo `getUserMedia`** | La PWA enciende la cámara en vivo y **no ofrece** `<input type="file">`. La evidencia nace en el momento. | `reportes.origen_captura` + `reportes.cliente_version` → señal `captura_en_vivo` |
+| **Captura en vivo con `getUserMedia`** | La PWA toma un fotograma del vídeo de la cámara trasera, con el vehículo marcado (detector en el dispositivo o tap) y el GPS de ese instante, y **no ofrece** `<input type="file">`. La evidencia nace en el momento. La galería solo existe en el build de demostración (`PUBLIC_CAPTURA_GALERIA=demo`, [decisiones.md](decisiones.md) DA-61): su foto se declara `origen_captura = galeria` y `metadatos_captura.via = galeria`, y `crear_reporte()` rechaza una vía que no corresponda al origen (`metadatos_incoherentes`). La PWA se identifica con `cliente_version = 'qtpillo-pwa/<versión>'` | `reportes.origen_captura` + `reportes.cliente_version` → señal `captura_en_vivo`; `reportes.metadatos_captura` (procedencia de cada dato) |
+| **EXIF de lista blanca escrito en el cliente** | Antes del hash, la PWA escribe fabricante, modelo, fecha con zona, GPS, orientación y software (§3.5) | `evidencias.exif_saneado` → `exif_consistente`, `exif_gps_desvio` |
 | **Hash WebCrypto en el celular** | Se calcula el SHA-256 del archivo **antes de enviarlo**. Si el hash del cliente ≠ el del servidor, hubo manipulación en tránsito. | `evidencias.hash_cliente` vs `sha256_servidor`, columna generada `hash_coincide` |
 | **Hora del servidor** | `recibido_en` la fija un trigger con `now()` del servidor; lo que envíe el cliente se ignora. | `reportes.recibido_en` |
 | **Geolocalización obligatoria** | Sin coordenadas no hay reporte; la precisión declarada por el navegador también se guarda. | `reportes.ubicacion`, `precision_gps_m` → señal `precision_gps` |
 | **OpenTimestamps** | Se entrega el hash a los calendarios (Alice, Bob, Finney) y queda anclado en un bloque de Bitcoin. El recibo `.ots` prueba «este hash existía antes del bloque N» sin autoridad central. | `sellos_tiempo` con `proveedor='opentimestamps'` |
 | **RFC 3161 / freeTSA** | Alternativa clásica con certificado X.509. **Exige cliente ≥ 1.0.3** por CVE-2025-52556. | `sellos_tiempo` con `proveedor='rfc3161'` |
-| **C2PA opcional** | Si el dispositivo firma, se conserva y se valida (§3.5). | `evidencias.c2pa` |
+| **C2PA opcional** | Si el dispositivo firma, se conserva y se valida (§3.5); sin manifiesto, `c2pa_valida` se omite y no penaliza. | `evidencias.c2pa` |
 
-**Salida → señales**: `hash_coincide` (booleano, **bloqueante**: falso ⇒ techo 39, porque un archivo alterado en tránsito no es la evidencia que se registró), `captura_en_vivo` (booleano compuesto, **degradante**: hubo `getUserMedia`, hubo geolocalización y la versión del cliente es reconocida) y `precision_gps` (continua en metros, **degradante**).
+**Salida → señales**: `hash_coincide` (booleano, **bloqueante**: falso ⇒ techo 39, porque un archivo alterado en tránsito no es la evidencia que se registró), `captura_en_vivo` (booleano compuesto, **degradante**) y `precision_gps` (continua en metros, **degradante**).
+
+`captura_en_vivo` es verdadera solo si el origen declarado es `live`, el cliente figura en `pipeline.captura.clientes_compatibles` del perfil (el identificador exacto o seguido de `/<versión>`, como `qtpillo-pwa/<versión>`) y el reporte trae GPS con precisión. Una foto de galería la hace **falsa**: el reporte recibe el puntaje de falso del escalón y sigue su curso, porque la señal es degradante y no tiene veto; la galería del modo demo se penaliza, no se veta. Sin origen o sin cliente declarados, la señal se omite con `dato_ausente`.
 
 > **Qué pasa si falta el hash o la geolocalización.** Se penaliza, no se rechaza: hay teléfonos viejos y navegadores raros. El peso conjunto del piso de captura es **0,11**, suficiente para que un reporte sin ninguna de las dos garantías no pueda superar el umbral alto por sí solo.
 
@@ -454,8 +461,8 @@ Los valores `v_bueno` / `v_malo` de la rampa y los `p_*` del escalón son lo que
 | `hash_coincide` | `escalón` | `v 100`, `f 0`, `n 40` | ausente = la PWA no envió hash → 40, penaliza |
 | `captura_en_vivo` | `escalón` | `v 100`, `f 10`, `n 40` | |
 | `precision_gps` | `rampa` | `v_bueno 10`, `v_malo 200` | 10 m es GPS fino; 200 m es triangulación por antena |
-| `exif_consistente` | `escalón` | `v 100`, `f 30`, `n 70` | EXIF ausente es normal (WhatsApp lo borra) → 70 |
-| `c2pa_valida` | `escalón` | `v 100`, `f 20`, `n 85` | **asimétrica a propósito**: si falta casi no resta; si existe y es inválida, resta mucho |
+| `exif_consistente` | `escalón` | `v 100`, `f 30`, `n 70` | EXIF ausente (WhatsApp lo borra) no llega al escalón: se omite con `dato_ausente` (§7.2); la PWA escribe EXIF en toda captura |
+| `c2pa_valida` | `escalón` | `v 100`, `f 20`, `n 85` | **asimétrica a propósito**: si existe y es inválida, resta mucho; sin manifiesto se omite con `dato_ausente` y no resta (§7.2) |
 | `calidad_imagen` | `rampa` | `v_bueno 0.70`, `v_malo 0.25` | invertida; peso 0, solo informa |
 
 ### 4.3 Cómo se añade una señal nueva
@@ -513,7 +520,7 @@ p = p_v   si la señal es verdadera
     p_n   si no se pudo determinar (null)
 ```
 
-El tercer estado es lo que hace posible tratar `c2pa_valida` correctamente: **ausente ≠ falsa**. Sin él, una foto sin C2PA (la mayoría) se castigaría igual que una con firma rota (manipulación probada). El trigger del catálogo exige los tres parámetros a toda señal de escalón.
+El tercer estado separa «no se pudo determinar» de «falso». Para las señales de procedencia, **ausente ≠ falsa** va un paso más allá: `c2pa_valida` y `exif_consistente` sin dato ni siquiera llegan al escalón, se omiten con `dato_ausente` y se renormalizan (§5.4), de modo que una foto sin C2PA (la mayoría) no se castiga como una con la firma rota (manipulación probada). El trigger del catálogo exige los tres parámetros a toda señal de escalón.
 
 **`identidad`** — devuelve siempre 100. Reservada para señales puramente informativas que se quieran mostrar sin que muevan el score. (`calidad_imagen` usa `rampa` con peso 0: se quiere ver su puntaje, no solo su valor.)
 
@@ -558,7 +565,7 @@ Motivos legítimos (`motivo_omision`):
 |---|---|
 | `sin_sospecha_previa` | `splicing` con la compuerta cerrada |
 | `fuente_externa_no_disponible` | Open-Meteo caído → `clima_coherente` |
-| `dato_ausente` | `exif_gps_desvio` en una foto sin EXIF de GPS |
+| `dato_ausente` | `exif_gps_desvio` en una foto sin EXIF de GPS; `c2pa_valida` sin manifiesto |
 | `no_aplica` | `c2pa_valida` en un formato que no admite manifiesto |
 | `desactivada_por_configuracion` | Etapa retirada del `pipeline.etapas` del perfil |
 | `senal_inactiva` | Señal con `activa = false` en el catálogo |
@@ -584,6 +591,15 @@ obligatorias son los que declara cada perfil. En v7, `recaptura` se retira de
 `familias_obligatorias` y `moire_fft` de todas las compuertas: el shadow no
 puede bloquear ni completar por sí solo una corrida. El trigger
 `scores_evidencia_coherente` sigue siendo la última barrera contractual.
+
+El EXIF que escribe la PWA (§3.5) es parte de lo que sostiene ese piso. El primer
+reporte de un ciudadano no tiene vecinos contra los que comparar `phash_dup`,
+casi nunca trae manifiesto C2PA y no evalúa las tres señales visuales reservadas
+del contexto; aun así evalúa ocho señales —`hash_coincide`, `captura_en_vivo`,
+`precision_gps`, `exif_consistente`, `gps_en_ciudad`, `exif_gps_desvio`,
+`sha256_dup` y `embedding_near_dup`—, por encima de `minimo_senales = 6` del
+perfil vigente. Sin EXIF, las dos señales que dependen de él se omitirían y el
+reporte quedaría justo en el piso.
 
 ### 5.5 Vetos: ninguna señal fuerte se diluye
 
@@ -627,7 +643,7 @@ Umbrales 40/70 son **[DEFAULT]** y viven en `configuraciones('umbrales_score')`,
 
 ```
 Expediente QTP-2026-000342 · foto 1 de 1 — score 52 / 100  ·  banda: revisión humana
-Perfil perfil-2026-09-v1 (sin calibrar) · 12 señales evaluadas de 17 · confianza media 0,91
+Perfil perfil-2026-09-v1 (sin calibrar) · 11 señales evaluadas de 17 · confianza media 0,91
 
   familia        señal                 valor      punt.  peso ef.  aporta   penaliza  conf.
   ─────────────  ────────────────────  ─────────  ─────  ────────  ───────  ────────  ─────
@@ -642,12 +658,11 @@ Perfil perfil-2026-09-v1 (sin calibrar) · 12 señales evaluadas de 17 · confia
   hash_cliente   hash_coincide         sí        100,0    0,067      6,7       0,0    1,00
   captura        captura_en_vivo       sí        100,0    0,056      5,6       0,0    1,00
   metadatos      exif_consistente      sí        100,0    0,034      3,4       0,0    1,00
-  procedencia    c2pa_valida           ausente    85,0    0,022      1,9      −0,3    1,00
   ─────────────────────────────────────────────────────────────────  ───────  ────────
                                                      score bruto =    52,0    (−48,0)
 
    Omitidas: trufor_prob, splicing_prob (sin_sospecha_previa), hora_vs_sol, clima_coherente, osm_coherente (observacion_visual_ausente),
-            calidad_imagen (informativa, peso 0: nitidez 0,62)
+            c2pa_valida (dato_ausente: sin manifiesto), calidad_imagen (informativa, peso 0: nitidez 0,62)
   Vetos aplicados: ninguno.   Score final: 52,0   Probabilidad de plagio: 0,00
 
   Alertas para el validador:
@@ -732,15 +747,15 @@ Cada señal declara en `antifraude.senales_catalogo.politica` qué puede hacer c
 | `phash_dup` | bloqueante | Corrida **incompleta** → reintento |
 | `hash_coincide` | bloqueante | Sin hash del cliente: se evalúa con el tercer estado del escalón (`p_nulo = 40`), no falla. Si el objeto no se puede descargar: **incompleta** (`recurso_no_accesible`) |
 | `splicing_prob` | degradante | Omitida con `error_modelo` (o `sin_sospecha_previa`); se renormaliza; TruFor sigue contando |
-| `gps_en_ciudad` | degradante | Omitida `dato_ausente`; se renormaliza |
+| `gps_en_ciudad` | degradante | Sin GPS del reporte o sin ciudad calculada: omitida `dato_ausente`; se renormaliza |
 | `hora_vs_sol` | reservada en el contexto geotemporal | Siempre omitida `observacion_visual_ausente`; no puntúa ni renormaliza |
 | `exif_gps_desvio` | degradante | Sin GPS en el EXIF: omitida `dato_ausente`; se renormaliza |
 | `clima_coherente` | reservada en el contexto geotemporal | Siempre omitida `observacion_visual_ausente`; si falta la fuente, la causa de fuente queda en el contexto |
 | `osm_coherente` | reservada en el contexto geotemporal | Siempre omitida `observacion_visual_ausente`; si falta la fuente, la causa de fuente queda en el contexto |
-| `captura_en_vivo` | degradante | Se evalúa siempre (los datos vienen del reporte); nulo → `p_nulo` |
+| `captura_en_vivo` | degradante | Se evalúa con los datos del reporte; sin origen o sin cliente declarados: omitida `dato_ausente` |
 | `precision_gps` | degradante | Sin precisión declarada: omitida `dato_ausente` |
-| `exif_consistente` | degradante | Sin EXIF: se evalúa con `p_nulo = 70` (ausente es normal) |
-| `c2pa_valida` | degradante | Sin manifiesto: se evalúa con `p_nulo = 85` (ausente es neutro) |
+| `exif_consistente` | degradante | Sin EXIF: omitida `dato_ausente` (ausente es normal; la PWA lo escribe en toda captura). Lector caído: `fallida` con `recurso_no_accesible` |
+| `c2pa_valida` | degradante | Sin manifiesto: omitida `dato_ausente` (ausente es neutro, no penaliza). Verificador caído: `fallida` con `recurso_no_accesible` |
 | `calidad_imagen` | informativa | Omitida sin consecuencia |
 
 **Cómo se propaga.** Una señal degradante o informativa que no se puede calcular se registra como `omitida` o `fallida` con su motivo, su etapa queda en `analisis_etapas` con `senales_omitidas`, los pesos se renormalizan (§5.4) y la corrida sigue. Una señal **bloqueante** que no se puede calcular deja al ensemble sin una de sus patas imprescindibles: el motor no emite score. Los fallos transitorios llaman a `reintentar_analisis`; una revisión, dimensión o conflicto de embedding determinístico llama a `marcar_analisis_incompleto_definitivo` y no vuelve a `pendiente`. Agotados los intentos transitorios, el reporte queda en `error_analisis` esperando a una persona.
@@ -871,7 +886,7 @@ Reglas del perfil, impuestas por la base:
 | # | etapa | qué hace | señales que produce | condicional |
 |---|---|---|---|---|
 | 1 | `integridad` | Re-descarga el objeto de Storage, recalcula SHA-256, compara con `sha256_servidor`, valida C2PA y evalúa el piso de captura | `hash_coincide`, `captura_en_vivo`, `precision_gps`, `c2pa_valida` | no |
-| 2 | `exif_gps` | Extrae y sanea EXIF contra la lista blanca (`exif_saneado.v1`); contrasta el GPS del EXIF con el del navegador y con el polígono de la ciudad | `exif_consistente`, `exif_gps_desvio`, `gps_en_ciudad` | no |
+| 2 | `exif_gps` | Extrae y sanea EXIF contra la lista blanca (`exif_saneado.v1`); `exif_gps_desvio` contrasta el GPS del EXIF con el declarado y `gps_en_ciudad` lee la ciudad que la base asignó por polígono al crear el reporte (las dos, del productor `motor-reglas-pico-placa`, §3.6) | `exif_consistente`, `exif_gps_desvio`, `gps_en_ciudad` | no |
 | 3 | `contexto` | Consulta calendario/solar local, Open-Meteo y Overpass; escribe `contexto_reporte` con procedencia independiente | `hora_vs_sol`, `clima_coherente`, `osm_coherente` quedan no evaluables en el contexto geotemporal | no |
 | 4 | `duplicados` | pHash + candidatos de `buscar_near_duplicates_ca5` contra embeddings ya persistidos de **otros** reportes | `phash_dup`, `embedding_near_dup` | no |
 | 5 | `recaptura` | **v7:** `recaptura_fft_cpu.v1`, FFT CPU propia y determinista, solo `shadow` | `moire_fft` | no |
@@ -921,9 +936,9 @@ cualquiera ─► cancelado
 | función | quién la llama | qué hace |
 |---|---|---|
 | `encolar_analisis()` (trigger) | La base, al insertar la corrida | Estampa el perfil vigente y emite `analisis_encolado` en la cadena |
-| `tomar_analisis(worker_id)` | El worker, en su loop | `select … for update skip locked limit 1` por prioridad y antigüedad; devuelve `analisis_id`, `reporte_id`, `version`, `intento`, `perfil_ejecucion_id`. Dos workers nunca reciben la misma fila. El trigger fija `tomado_en`, `latido_en`, `iniciado_en`, `intento + 1` y arrastra el reporte a `en_analisis` |
+| `tomar_analisis(worker_id)` | El worker, en su loop | `select … for update skip locked limit 1` por prioridad y antigüedad; devuelve `analisis_id`, `reporte_id`, `version`, `intento`, `perfil_ejecucion_id`. Dos workers nunca reciben la misma fila. El trigger fija `tomado_en`, `latido_en`, `iniciado_en`, `intento + 1` y arrastra el reporte a `en_analisis`. Recién tomada la corrida, el worker estampa `analisis.pipeline_version` con `pipeline.version` de `perfil_por_id(perfil_ejecucion_id)` (grant por columna y política `analisis_update_worker`; nunca pisa un valor ya fijado): NeuroCNT la exige para registrar su ejecución |
 | `latir_analisis(analisis_id)` | El worker, cada pocos segundos mientras procesa | Actualiza `latido_en`; es lo que distingue una corrida lenta de un worker muerto |
-| `marcar_analisis_incompleto_definitivo(id, codigo, error)` | El worker, ante revisión/dimensión/conflicto determinístico | Estado `incompleto` definitivo, sin reencolar |
+| `marcar_analisis_incompleto_definitivo(id, codigo, error)` | El worker, ante revisión/dimensión/conflicto determinístico o ante una guarda de la base (`P0001`) que rechazaría lo mismo en cada intento | Estado `incompleto` definitivo, sin reencolar, con el código de la guarda como `error_codigo`. Solo se reintentan las guardas que otro proceso o el paso del tiempo resuelven (`contexto_calculado_fuera_de_presupuesto`, `neurocnt_analisis_subtrabajo_pendiente`, `neurocnt_llamadas_pendientes`, `neurocnt_posesion_invalida`) y los SQLSTATE de contención o cancelación; la lista vive en `services/worker/src/qtpillo_worker/errores.py` |
 | `reintentar_analisis(id, codigo, error, incompleto=false)` | El worker, ante cualquier otro fallo | Estado `fallido` + reintento con backoff; `error_codigo` en snake_case obligatorio |
 | `cancelar_analisis(id)` | Un administrador | La corrida deja de ser tomable |
 | `recuperar_analisis_colgados()` | pg_cron (`analisis_recuperar_colgados`, cada 5 min) | Una corrida `en_proceso` sin latido durante 10 min es de un worker que murió: se reintenta con `worker_sin_latido` |
@@ -982,6 +997,7 @@ Funciones y vistas del esquema: `perfil_por_id(perfil_ejecucion_id)`, `banda_sco
 | Vector de 768 dimensiones de una foto | `antifraude.evidencia_embeddings` con índice HNSW | Un vector por (evidencia, modelo) |
 | pHash de 64 bits | `public.evidencias.phash bit(64)` | Índice parcial donde no es nulo |
 | EXIF saneado a lista blanca | `public.evidencias.exif_saneado` con esquema JSON | 8 etiquetas permitidas, nada más |
+| Vía de captura y procedencia de cada dato que declara la PWA | `public.reportes.metadatos_captura` (`metadatos_captura.v1`) | Inmutable; sin coordenadas ni nombres de archivo. Son declaraciones del cliente, no pruebas: el análisis las contrasta con la evidencia |
 | Manifiesto C2PA y su veredicto | `public.evidencias.c2pa` | |
 | Imagen redactada y miniatura | `public.evidencias` con `tipo = 'redactada'` / `'miniatura'`, `derivada_de`, `regiones_redactadas`, en el bucket de derivadas | Las escribe el motor; el worker las registra desde `resultado_antifraude.artefactos` |
 | **Mapa de calor forense (TruFor)** | `public.evidencias` con `tipo = 'mapa_forense'` | Referenciado desde `senales_antifraude.evidencia_salida_id`; el trigger exige que apunte a un `mapa_forense` |
@@ -1308,7 +1324,9 @@ Todos quedan registrados en `public.modelos_ia` con su clave, versión, licencia
 | `deteccion-objetos` | RF-DETR o D-FINE **[a fijar en el apply]** | `deteccion_objetos` | `deteccion` | **[permisiva, confirmar]** | Alternativa permisiva a Ultralytics |
 | `ocr-fast-alpr` | ankandrew/fast-alpr | `ocr` | `ocr_placa` | **MIT** | |
 | `vlm-claude-haiku-4-5` | Claude Haiku 4.5 | `vlm` | `clasificacion_vlm` | **propietaria (API)** | US$1 / US$5 por millón de tokens (entrada / salida) |
-| `motor-reglas-pico-placa` | Motor determinístico propio | `motor_reglas` | `motor_reglas` | **propia** | Registrado como «modelo» para que su resultado sea igual de trazable |
+| `motor-reglas-pico-placa` | Motor determinístico propio | `motor_reglas` | `motor_reglas` | **propia** | Registrado como «modelo» para que su resultado sea igual de trazable. El perfil lo declara también como productor de `gps_en_ciudad` y `exif_gps_desvio` (insumo `metadatos`, §3.6) |
+
+**Detector de vehículos de la PWA.** La selección del vehículo en la captura usa `@mediapipe/tasks-vision` 1.0.1 con EfficientDet-Lite0 float16 (**Apache-2.0 por confirmar**: ninguna fuente oficial asigna licencia a los pesos; evidencia en el manifiesto e [instalacion.md](../instalacion.md) §6.3), que corre en el navegador del ciudadano. No es un modelo del pipeline ni figura en `modelos_ia`: no produce señales ni evidencia, y su caja solo viaja como dato informativo en `metadatos_captura.objetivo`. Los pesos no entran en Git: el build los descarga con el SHA-256 fijado en `apps/web/detector.manifiesto.json`, y el wasm y el modelo se sirven desde el propio origen ([web.md](web.md), [decisiones.md](decisiones.md) DA-61).
 
 > **Prohibido Ultralytics (AGPL-3.0)** y cualquier otro componente AGPL: contaminaría la licencia del worker. Por eso la detección de objetos usa alternativas permisivas (RF-DETR / D-FINE) y no YOLO de Ultralytics.
 

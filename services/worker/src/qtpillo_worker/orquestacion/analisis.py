@@ -625,6 +625,13 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
                             if clave not in {"estado_fuente", "motivo_fallo"}
                             and valor is not None
                         }
+                        # En la primera corrida la columna aún está vacía: el EXIF
+                        # recién saneado alimenta el insumo `metadatos` de la etapa
+                        # que mide exif_gps_desvio.
+                        if metadatos_eid.get("exif_saneado") is None:
+                            metadatos_eid["exif_saneado"] = resumen_evidencia["exif_saneado"]
+                            if idx < len(metadatos or []):
+                                metadatos[idx] = metadatos_eid
 
                 # Evaluar C2PA si hay adaptador disponible
                 if "verificar_c2pa" in deps and bytes_original:
@@ -763,6 +770,10 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
             for evidencia_id, exc in fallos_redaccion:
                 accion_evidencia = decidir_tratamiento(exc)
                 codigo_evidencia = getattr(exc, "codigo", CODIGO_REINTENTABLE)
+                log.warning(
+                    "redaccion_fallida analisis=%s evidencia=%s accion=%s %s",
+                    analisis_id, evidencia_id, accion_evidencia, describir_error(exc),
+                )
                 mensaje_evidencia = _sanear(getattr(exc, "mensaje", str(exc)))
                 tratamientos.append((accion_evidencia, codigo_evidencia, mensaje_evidencia))
                 registrar_fallo = deps.get("registrar_fallo")
@@ -860,6 +871,12 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
                     # cuando hay evidencias validas; sus errores deben propagar.
                     deps["persistir_parcial"](parcial, trabajo, perfil, validas_ids)
                     _persistir_etapas_cierre(deps, analisis_id, parcial.get("etapas"))
+            log.warning(
+                "corrida_cerrada_por_redaccion analisis=%s accion=%s codigo=%s "
+                "evidencias_fallidas=%d evidencias_validas=%d",
+                analisis_id, accion, sanear_log(codigo, 80),
+                len(fallos_redaccion), len(validas_ids),
+            )
             if accion == "marcar_analisis_incompleto":
                 deps["marcar_incompleto"](analisis_id, codigo, mensaje)
             else:
@@ -1052,6 +1069,10 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
                 "codigo": "corrida_incompleta", "mensaje": "corrida incompleta"
             }
             mensaje_incompleto = _sanear(error.get("mensaje", "corrida incompleta"))
+            log.warning(
+                "corrida_incompleta analisis=%s codigo=%s",
+                analisis_id, sanear_log(error.get("codigo", "corrida_incompleta"), 80),
+            )
             _persistir_etapas_cierre(deps, analisis_id, resultado.etapas)
             deps["marcar_incompleto"](
                 analisis_id, error.get("codigo", "corrida_incompleta"), mensaje_incompleto
@@ -1120,7 +1141,10 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
         accion = decidir_tratamiento(exc)
         if getattr(exc, "fase", None) in {"generacion", "persistencia", "busqueda", "evaluacion"}:
             _registrar_fallo_embedding(deps, trabajo, exc, accion)
-        codigo = getattr(exc, "codigo", CODIGO_REINTENTABLE)
+        # Sin código propio (p. ej. SenalesInsuficientes de PixelGuard) se usa el de
+        # la política única, que reconoce los códigos catalogados en el mensaje.
+        codigo = getattr(exc, "codigo", None) or clasificar_error(
+            exc, codigo_por_defecto=CODIGO_REINTENTABLE).codigo
         mensaje = _sanear(getattr(exc, "mensaje", str(exc)))
         backoff = backoff_para_intento(max(intento, 0))
         if accion == "marcar_analisis_incompleto":

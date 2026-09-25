@@ -30,6 +30,9 @@ const TIPOS = {
   '.png': 'image/png',
   '.ico': 'image/x-icon',
   '.txt': 'text/plain; charset=utf-8',
+  // Detector de la captura: el wasm con su tipo para que WebAssembly.instantiateStreaming no caiga al respaldo.
+  '.wasm': 'application/wasm',
+  '.tflite': 'application/octet-stream',
 };
 
 const argumentos = process.argv.slice(2);

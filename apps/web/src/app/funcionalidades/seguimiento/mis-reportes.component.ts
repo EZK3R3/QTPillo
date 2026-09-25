@@ -13,6 +13,7 @@ import { AvisoComponent } from '../../compartido/ui/aviso.component';
 import { BotonComponent } from '../../compartido/ui/boton.component';
 import { EsqueletoComponent } from '../../compartido/ui/esqueleto.component';
 import { EstadoVacioComponent } from '../../compartido/ui/estado-vacio.component';
+import { normalizarBusqueda } from '../../compartido/ui/numero-expediente';
 import { StateBadgeComponent } from '../../compartido/ui/state-badge.component';
 import { ColaPendientesComponent } from '../captura/cola-pendientes.component';
 import { formatearFechaHora } from '../captura/formato';
@@ -41,7 +42,9 @@ const REFRESCO_MIN_MS = 5_000;
  * `/mis-reportes`: historial propio desde `v_mis_reportes` (solo el estado ciudadano), en vivo o por sondeo.
  * Resumen por grupo (`qx-resumen-reportes`), filtros por grupo y fecha (`qx-filtros-historial`) aplicados en el cliente
  * sobre la misma lectura y reflejados en `?estado=&desde=&hasta=` (sin datos personales), y un enlace al comprobante
- * de cada reporte con expediente. Nunca score, señales, motivo ni validador.
+ * de cada reporte con expediente. Cada fila muestra su número de expediente (asignado al recibir) y la búsqueda por número
+ * filtra en el servidor sobre mis filas (número completo, últimos dígitos o año, saneado). Nunca score, señales, motivo
+ * ni validador.
  * Sin sesión persistida y con el CAPTCHA activo (DA-19) pide el token `anonimo` antes de crear la sesión.
  * `qx-vincular-correo` solo existe mientras la sesión es anónima: al confirmar el correo desaparece con ella y es esta
  * pantalla la que, por la transición de la sesión (`alTransitarCuenta`), muestra «Correo confirmado».
@@ -91,46 +94,69 @@ const REFRESCO_MIN_MS = 5_000;
           </qx-estado-vacio>
         }
         @default {
-          @if (filas().length === 0) {
+          @if (filas().length === 0 && !busqueda()) {
             <qx-estado-vacio titulo="Aún no tienes reportes" frase="Cuando envíes uno, aquí verás en qué va.">
               <a accion routerLink="/reportar" class="cta" data-testid="btn-reportar-vacio">Reportar</a>
             </qx-estado-vacio>
           } @else {
-            <qx-resumen-reportes class="resumen" [resumen]="resumen()" />
-            <qx-filtros-historial class="filtros" [filtros]="filtros()" [resumen]="resumen()" [hoy]="hoy" (cambio)="cambiarFiltros($event)" />
-            <p class="conteo-filtrado" role="status" data-testid="conteo-historial">{{ textoConteo() }}</p>
-            @if (visibles().length === 0) {
-              <qx-estado-vacio titulo="Ningún reporte con estos filtros" [frase]="fraseVacia()" data-testid="historial-vacio-filtrado">
-                <button accion type="button" class="cta" data-testid="btn-limpiar-filtros-vacio" (click)="cambiarFiltros({ grupo: null, desde: null, hasta: null })">
+            <div class="buscar">
+              <label for="buscar-mis-reportes">Buscar por número de expediente</label>
+              <input
+                id="buscar-mis-reportes"
+                type="search"
+                inputmode="text"
+                autocomplete="off"
+                placeholder="QTP-2026-000123"
+                aria-describedby="ayuda-buscar-mis-reportes"
+                [value]="textoBusqueda()"
+                (input)="buscar(valor($event))"
+                data-testid="input-buscar-mis-reportes"
+              />
+              <span id="ayuda-buscar-mis-reportes" class="ayuda-buscar">Número completo o sus últimos dígitos</span>
+            </div>
+            @if (busqueda() && filas().length === 0) {
+              <qx-estado-vacio titulo="Ningún reporte con ese número" [frase]="'Revisa el número «' + busqueda() + '» e inténtalo de nuevo.'" data-testid="busqueda-sin-resultados">
+                <button accion type="button" class="cta" data-testid="btn-limpiar-busqueda" (click)="buscar('', true)">
                   <ng-icon name="lucideSearchX" size="20" strokeWidth="1.5" aria-hidden="true" />Ver todos mis reportes
                 </button>
               </qx-estado-vacio>
             } @else {
-              <ul class="lista" data-testid="lista-reportes">
-                @for (fila of visibles(); track fila.reporte_id) {
-                  <li class="fila-reporte">
-                    <a class="item" [routerLink]="['/mis-reportes', fila.reporte_id]" data-testid="item-reporte" [attr.data-reporte-id]="fila.reporte_id">
-                      <span class="linea">
-                        <qx-state-badge [estado]="fila.estado" />
-                        <span class="expediente">{{ fila.numero_expediente ?? 'Sin expediente todavía' }}</span>
-                      </span>
-                      <span class="fecha">{{ fecha(fila) }}</span>
-                      <ng-icon class="flecha" name="lucideChevronRight" size="20" strokeWidth="1.5" aria-hidden="true" />
-                    </a>
-                    @if (fila.numero_expediente) {
-                      <a
-                        class="comprobante"
-                        [routerLink]="['/mis-reportes', fila.reporte_id, 'comprobante']"
-                        data-testid="lnk-comprobante"
-                        [attr.data-reporte-id]="fila.reporte_id"
-                        [attr.aria-label]="'Comprobante del expediente ' + fila.numero_expediente"
-                      >
-                        <ng-icon name="lucideFileText" size="20" strokeWidth="1.5" aria-hidden="true" /><span aria-hidden="true">Comprobante</span>
+              <qx-resumen-reportes class="resumen" [resumen]="resumen()" />
+              <qx-filtros-historial class="filtros" [filtros]="filtros()" [resumen]="resumen()" [hoy]="hoy" (cambio)="cambiarFiltros($event)" />
+              <p class="conteo-filtrado" role="status" data-testid="conteo-historial">{{ textoConteo() }}</p>
+              @if (visibles().length === 0) {
+                <qx-estado-vacio titulo="Ningún reporte con estos filtros" [frase]="fraseVacia()" data-testid="historial-vacio-filtrado">
+                  <button accion type="button" class="cta" data-testid="btn-limpiar-filtros-vacio" (click)="cambiarFiltros({ grupo: null, desde: null, hasta: null })">
+                    <ng-icon name="lucideSearchX" size="20" strokeWidth="1.5" aria-hidden="true" />Ver todos mis reportes
+                  </button>
+                </qx-estado-vacio>
+              } @else {
+                <ul class="lista" data-testid="lista-reportes">
+                  @for (fila of visibles(); track fila.reporte_id) {
+                    <li class="fila-reporte">
+                      <a class="item" [routerLink]="['/mis-reportes', fila.reporte_id]" data-testid="item-reporte" [attr.data-reporte-id]="fila.reporte_id">
+                        <span class="linea">
+                          <qx-state-badge [estado]="fila.estado" />
+                          <span class="expediente" data-testid="item-numero-expediente">{{ fila.numero_expediente ?? 'Número pendiente' }}</span>
+                        </span>
+                        <span class="fecha">{{ fecha(fila) }}</span>
+                        <ng-icon class="flecha" name="lucideChevronRight" size="20" strokeWidth="1.5" aria-hidden="true" />
                       </a>
-                    }
-                  </li>
-                }
-              </ul>
+                      @if (fila.numero_expediente) {
+                        <a
+                          class="comprobante"
+                          [routerLink]="['/mis-reportes', fila.reporte_id, 'comprobante']"
+                          data-testid="lnk-comprobante"
+                          [attr.data-reporte-id]="fila.reporte_id"
+                          [attr.aria-label]="'Comprobante del expediente ' + fila.numero_expediente"
+                        >
+                          <ng-icon name="lucideFileText" size="20" strokeWidth="1.5" aria-hidden="true" /><span aria-hidden="true">Comprobante</span>
+                        </a>
+                      }
+                    </li>
+                  }
+                </ul>
+              }
             }
           }
         }
@@ -152,6 +178,10 @@ const REFRESCO_MIN_MS = 5_000;
     .cuenta { display: inline-flex; align-items: center; gap: var(--qx-space-1); min-height: var(--qx-tap-min); font-weight: var(--qx-weight-bold); text-decoration: none; }
     [data-modo='realtime'] .punto { background: var(--qx-success-fill); box-shadow: 0 0 0 3px var(--qx-success-bg); }
     .resumen { margin-bottom: var(--qx-space-4); }
+    .buscar { display: flex; flex-direction: column; gap: var(--qx-space-1); margin-bottom: var(--qx-space-4); }
+    .buscar label { font-weight: var(--qx-weight-bold); }
+    .buscar input { min-height: var(--qx-tap-min); padding: 0 var(--qx-space-3); border: 1px solid var(--qx-border); border-radius: var(--qx-radius); background: var(--qx-bg); color: var(--qx-text); font-family: var(--qx-font-mono); font-size: var(--qx-size-body); }
+    .ayuda-buscar { font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
     .filtros { margin-bottom: var(--qx-space-3); }
     .conteo-filtrado { margin: 0 0 var(--qx-space-3); font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
     .lista { display: flex; flex-direction: column; gap: var(--qx-space-2); margin: 0; padding: 0; list-style: none; }
@@ -193,6 +223,10 @@ export class MisReportesComponent {
   protected readonly mensajeConfirmado = MENSAJE_CORREO_CONFIRMADO;
   private readonly suscripcion = signal<Suscripcion | null>(null);
   private ultimoRefresco = 0;
+  /** Búsqueda por número vigente (ya saneada) y lo que la persona escribe. */
+  protected readonly busqueda = signal('');
+  protected readonly textoBusqueda = signal('');
+  private temporizadorBusqueda: ReturnType<typeof setTimeout> | null = null;
 
   /** Hoy en Bogotá: base de los presets de fecha. */
   protected readonly hoy = hoyEnBogota();
@@ -249,6 +283,7 @@ export class MisReportesComponent {
     this.destroyRef.onDestroy(() => {
       window.removeEventListener('focus', alVolver);
       document.removeEventListener('visibilitychange', alVolver);
+      if (this.temporizadorBusqueda) clearTimeout(this.temporizadorBusqueda);
       this.suscripcion()?.detener();
     });
   }
@@ -272,7 +307,7 @@ export class MisReportesComponent {
   private async recargar(): Promise<void> {
     this.ultimoRefresco = Date.now();
     try {
-      this.filas.set(await this.reportes.listar());
+      this.filas.set(await this.reportes.listar(this.busqueda()));
       this.estado.set('listo');
     } catch (e) {
       if (this.estado() !== 'listo') {
@@ -280,6 +315,24 @@ export class MisReportesComponent {
         this.estado.set('error');
       }
     }
+  }
+
+  protected valor(evento: Event): string {
+    return (evento.target as HTMLInputElement).value;
+  }
+
+  /** Búsqueda por número con espera de 350 ms (inmediata al limpiar); el filtro se aplica en el servidor. */
+  protected buscar(texto: string, inmediata = false): void {
+    this.textoBusqueda.set(texto);
+    if (this.temporizadorBusqueda) clearTimeout(this.temporizadorBusqueda);
+    const aplicar = () => {
+      const normalizada = normalizarBusqueda(texto);
+      if (normalizada === this.busqueda()) return;
+      this.busqueda.set(normalizada);
+      void this.recargar();
+    };
+    if (inmediata) aplicar();
+    else this.temporizadorBusqueda = setTimeout(aplicar, 350);
   }
 
   /** Los filtros viven en la URL: se reemplaza la entrada del historial para que «atrás» no recorra cada chip. */

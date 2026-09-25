@@ -41,3 +41,19 @@ export interface Environment {
    */
   readonly mcpUrl: string;
 }
+
+/** Modo de la galería de la captura ciudadana (`PUBLIC_CAPTURA_GALERIA`, DA-61): vacío = oculta; `demo` = visible. */
+export type ModoGaleria = '' | 'demo';
+
+/**
+ * Entorno que solo lee la captura ciudadana (`src/environments/environment.captura.ts`, generado y no versionado).
+ * Vive aparte de `Environment` para que su valor viaje en el chunk lazy de `/reportar` y no en el bundle inicial.
+ */
+export interface EntornoCaptura {
+  /**
+   * `demo` muestra «Subir desde galería» junto al disparador: la foto se declara `origen_captura = galeria` y el
+   * análisis la trata con más cautela que una captura en vivo. Vacío (por defecto): no existe ni el botón ni el
+   * `<input type="file">` en el DOM.
+   */
+  readonly capturaGaleria: ModoGaleria;
+}

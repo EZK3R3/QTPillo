@@ -7,7 +7,7 @@ from uuid import UUID
 
 import dobles_dominio as d
 import pytest
-from qtpillo_contratos import IngestaReporteV1
+from qtpillo_contratos import IngestaReporteV1, ReporteCreadoV1
 from qtpillo_dominio.casos_uso.ingesta import ingerir_reporte
 from qtpillo_dominio.errores import ErrorDominio
 
@@ -61,6 +61,7 @@ def test_recibo_valido_llama_crear_reporte_con_los_argumentos_p_y_el_sha256_del_
         "p_cliente_version",
         "p_fingerprint_dispositivo",
         "p_reporte_externo_id",
+        "p_metadatos_captura",
     ):
         assert ausente not in argumentos
     assert auditor.acciones() == ["api.reporte_ingerido"]
@@ -194,3 +195,46 @@ def test_reporte_ya_recibido_se_propaga(ingerir, repo) -> None:
 def test_fallo_de_auditoria_no_rompe_la_ingesta(ingerir, auditor, reporte_creado) -> None:
     auditor.fallo = RuntimeError("auditoria caida")
     assert ingerir() is reporte_creado
+
+
+@pytest.mark.parametrize(("via", "origen"), [("camara", "live"), ("galeria", "galeria")])
+def test_metadatos_captura_coherentes_viajan_como_p_metadatos_captura_sin_claves_nulas(ingerir, repo, via, origen) -> None:
+    metadatos = d.metadatos_captura(via)
+    ingerir(d.cuerpo_ingesta() | {"origen_captura": origen, "metadatos_captura": metadatos})
+
+    argumentos = repo.llamadas[0][2]
+    assert argumentos["p_origen_captura"] == origen
+    assert argumentos["p_metadatos_captura"] == metadatos
+    assert "archivo" not in argumentos["p_metadatos_captura"] if via == "camara" else "camara" not in argumentos["p_metadatos_captura"]
+
+
+@pytest.mark.parametrize(
+    ("via", "origen"), [("camara", "galeria"), ("camara", "desconocido"), ("galeria", "live"), ("galeria", "desconocido")]
+)
+def test_metadatos_incoherentes_con_el_origen_se_rechazan_antes_de_verificar_recibos(
+    ingerir, repo, auditor, via, origen
+) -> None:
+    with pytest.raises(ErrorDominio) as excinfo:
+        ingerir(d.cuerpo_ingesta() | {"origen_captura": origen, "metadatos_captura": d.metadatos_captura(via)}, tokens=[])
+
+    assert (excinfo.value.code, excinfo.value.tipo) == ("metadatos_incoherentes", "invalido")
+    assert excinfo.value.detalle == {"campo": "metadatos_captura/via"}
+    assert repo.llamadas == []
+    assert auditor.registros == []
+
+
+def test_metadatos_incoherentes_de_la_base_se_propagan(ingerir, repo) -> None:
+    repo.reporte_creado = ErrorDominio("metadatos_incoherentes", "invalido")
+    with pytest.raises(ErrorDominio) as excinfo:
+        ingerir(d.cuerpo_ingesta() | {"metadatos_captura": d.metadatos_captura("camara")})
+    assert excinfo.value.code == "metadatos_incoherentes"
+
+
+def test_la_respuesta_trae_el_numero_de_expediente_que_asigna_la_base(ingerir, repo) -> None:
+    creado = ReporteCreadoV1(
+        reporte_id=str(d.REPORTE_ID), estado="recibido", recibido_en="2026-09-15T12:00:01+00:00", numero_expediente="QTP-2026-000042"
+    )
+    repo.reporte_creado = creado
+    resultado = ingerir()
+    assert resultado.numero_expediente == "QTP-2026-000042"
+    assert resultado.model_dump(mode="json", exclude_none=True)["numero_expediente"] == "QTP-2026-000042"

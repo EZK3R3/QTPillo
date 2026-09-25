@@ -40,6 +40,7 @@ const PUBLICADOS = [
   "decision_integracion.v1",
   "escenario_integracion.v1",
   "integracion_demo.v1",
+  "metadatos_captura.v1",
 ];
 
 const BANNER = [

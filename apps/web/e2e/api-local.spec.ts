@@ -296,6 +296,7 @@ async function capturarHastaRevision(page: Page): Promise<void> {
   await page.getByTestId('btn-revisar').click();
   await expect(page.getByTestId('indicador-pasos')).toHaveAttribute('data-paso', '3');
   await page.getByTestId('input-descripcion').fill(DESCRIPCION);
+  // En la revisión no hay selector de archivos en ningún modo: la galería del modo demo (DA-61) vive solo en la captura.
   await expect(page.locator('input[type="file"]')).toHaveCount(0);
 }
 

@@ -18,6 +18,9 @@ import { MAX_DESCRIPCION, TIPOS_VEHICULO, type DatosRevision, type FotoCapturada
     <section class="revision" data-testid="paso-revision" aria-labelledby="titulo-revision">
       <h2 id="titulo-revision">Revisa tu reporte</h2>
       <p class="ayuda">Guardamos la huella de cada foto para comprobar que no se modifique después de enviarla.</p>
+      @if (deGaleria()) {
+        <p class="insignia-galeria" data-testid="insignia-galeria">Foto de galería (modo demo)</p>
+      }
 
       <ul class="fotos" data-testid="miniaturas">
         @for (foto of fotos(); track foto.evidencia_id; let i = $index) {
@@ -79,6 +82,7 @@ import { MAX_DESCRIPCION, TIPOS_VEHICULO, type DatosRevision, type FotoCapturada
     .revision { display: flex; flex-direction: column; gap: var(--qx-space-4); }
     h2, .ayuda { margin: 0; }
     .ayuda { color: var(--qx-text-muted); }
+    .insignia-galeria { align-self: flex-start; margin: 0; padding: 2px var(--qx-space-2); border-radius: var(--qx-radius-pill); background: var(--qx-neutral-bg); color: var(--qx-neutral); font-size: var(--qx-size-xs); line-height: var(--qx-lh-xs); font-weight: var(--qx-weight-bold); }
     .fotos { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--qx-space-3); margin: 0; padding: 0; list-style: none; }
     .foto { position: relative; aspect-ratio: 4 / 3; overflow: hidden; border-radius: var(--qx-radius); background: var(--qx-bg-sunken); }
     .foto img { width: 100%; height: 100%; object-fit: contain; }
@@ -116,6 +120,8 @@ export class RevisionReporteComponent {
   protected readonly tipo = signal<TipoVehiculo | null>(null);
   protected readonly descripcion = signal('');
   protected readonly restantes = computed(() => this.max - this.descripcion().length);
+  /** La foto principal vino de la galería (modo demo): el reporte se declara `origen_captura = galeria`. */
+  protected readonly deGaleria = computed(() => this.fotos()[0]?.metadatos?.via === 'galeria');
 
   protected escribir(evento: Event): void {
     this.descripcion.set((evento.target as HTMLTextAreaElement).value.slice(0, this.max));

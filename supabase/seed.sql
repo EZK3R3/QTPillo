@@ -28,15 +28,19 @@ begin
       (v_admin,     'admin@qtpillo.local')
     ) as t(id, email)
   loop
+    -- Los tokens de texto van como cadena vacía: Auth (GoTrue) los lee como string y,
+    -- si son NULL, el inicio de sesión con contraseña responde 500.
     insert into auth.users (
       instance_id, id, aud, role, email, encrypted_password,
       email_confirmed_at, created_at, updated_at,
-      raw_app_meta_data, raw_user_meta_data)
+      raw_app_meta_data, raw_user_meta_data,
+      confirmation_token, recovery_token, email_change_token_new, email_change)
     values (
       '00000000-0000-0000-0000-000000000000', u.id, 'authenticated', 'authenticated',
       u.email, extensions.crypt('qtpillo-dev-2026', extensions.gen_salt('bf')),
       now(), now(), now(),
-      '{"provider":"email","providers":["email"]}'::jsonb, '{}'::jsonb)
+      '{"provider":"email","providers":["email"]}'::jsonb, '{}'::jsonb,
+      '', '', '', '')
     on conflict (id) do nothing;
   end loop;
 

@@ -34,7 +34,7 @@ set local role authenticated;
 set local request.jwt.claims to '{"sub":"03000000-0000-4000-8000-000000000001","role":"authenticated"}';
 
 -- ---------------------------------------------------------------------------
--- Camino feliz: 14 parametros, 1 evidencia, todo en la misma transaccion
+-- Camino feliz: 14 de los 15 parametros, 1 evidencia, todo en la misma transaccion
 -- ---------------------------------------------------------------------------
 select lives_ok($$
   select * from public.crear_reporte(
@@ -110,16 +110,22 @@ select is(
   (select id from antifraude.perfiles_ejecucion where estado = 'vigente' and vigencia @> now()),
   'encolar_analisis fijo perfil_ejecucion_id = el perfil vigente');
 
--- La cadena arranca con reporte_creado + evidencia_recibida + analisis_encolado.
+-- La cadena arranca con reporte_creado + expediente_asignado + evidencia_recibida +
+-- analisis_encolado.
 select is(
   (select array_agg(accion::text order by secuencia) from public.custodia_eventos
     where reporte_id = '03000000-0000-4000-8000-0000000000aa'),
-  array['reporte_creado','evidencia_recibida','analisis_encolado'],
-  'se emiten, en orden, reporte_creado, evidencia_recibida y analisis_encolado');
+  array['reporte_creado','expediente_asignado','evidencia_recibida','analisis_encolado'],
+  'se emiten, en orden, reporte_creado, expediente_asignado, evidencia_recibida y analisis_encolado');
 select is(
   (select array_agg(secuencia order by secuencia)::int[] from public.custodia_eventos
     where reporte_id = '03000000-0000-4000-8000-0000000000aa'),
-  array[1,2,3], 'las secuencias son 1..3 sin huecos');
+  array[1,2,3,4], 'las secuencias son 1..4 sin huecos');
+select is(
+  (select payload ->> 'numero_expediente' from public.custodia_eventos
+    where reporte_id = '03000000-0000-4000-8000-0000000000aa' and accion = 'expediente_asignado'),
+  (select numero_expediente from public.reportes where id = '03000000-0000-4000-8000-0000000000aa'),
+  'expediente_asignado cita el numero de expediente que el reporte recibio al crearse');
 select ok(
   (select actor_tipo = 'ciudadano' and actor_id = '03000000-0000-4000-8000-000000000001'
      from public.custodia_eventos
@@ -139,7 +145,7 @@ select ok(
   'la cadena recien nacida esta integra');
 
 -- ---------------------------------------------------------------------------
--- Tres evidencias: cinco eventos
+-- Tres evidencias: seis eventos
 -- ---------------------------------------------------------------------------
 set local role authenticated;
 set local request.jwt.claims to '{"sub":"03000000-0000-4000-8000-000000000001","role":"authenticated"}';
@@ -163,8 +169,8 @@ select is(
   (select count(*)::int from public.evidencias where reporte_id = '03000000-0000-4000-8000-0000000000ab'), 3,
   'quedan tres evidencias originales');
 select is(
-  (select count(*)::int from public.custodia_eventos where reporte_id = '03000000-0000-4000-8000-0000000000ab'), 5,
-  'reporte_creado + 3 evidencia_recibida + analisis_encolado = 5 eventos');
+  (select count(*)::int from public.custodia_eventos where reporte_id = '03000000-0000-4000-8000-0000000000ab'), 6,
+  'reporte_creado + expediente_asignado + 3 evidencia_recibida + analisis_encolado = 6 eventos');
 select is(
   (select origen_captura from public.reportes where id = '03000000-0000-4000-8000-0000000000ab'),
   'live'::public.origen_captura, 'el origen declarado se guarda tambien sin fingerprint ni id externo');

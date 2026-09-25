@@ -498,8 +498,9 @@ def test_e4_sin_scope(servicio, auditor, reloj) -> None:
     assert unica_auditoria(auditor, servicio).accion == ACCION_LISTADO
 
 
-def test_e4_fila_fuera_de_contrato_es_error_interno(servicio, auditor, reloj) -> None:
-    servicio.filas_listado = [{**fila_listado(1), "numero_expediente": None}]
+@pytest.mark.parametrize("numero", ["QTP-26-1", None], ids=["mal_formado", "purgado_sin_numero"])
+def test_e4_fila_fuera_de_contrato_es_error_interno(servicio, auditor, reloj, numero) -> None:
+    servicio.filas_listado = [{**fila_listado(1), "numero_expediente": numero}]
     with pytest.raises(ErrorDominio) as excinfo:
         listar(con_scopes(LEER), servicio, auditor, reloj)
     assert excinfo.value.code == "error_interno"
@@ -674,10 +675,13 @@ def test_e6_decision_con_dos_identidades(decidir, servicio, firmador, calendario
         "accion": "aprobar",
         "hash_motivo": d.sha256_hex(APROBAR["motivo"].encode("utf-8")),
         "validador_ref": "innti-op-7",
+        "evento_id": 41,
         "repetida": False,
         "firma": "firmada",
         "sello": "pendiente",
+        "sello_id": str(d.SELLO_ID),
     }
+    assert (registro.reporte_id, registro.objeto_tipo, registro.objeto_id) == (d.REPORTE_ID, "decision", d.DECISION_ID)
     assert APROBAR["motivo"] not in str(registro.detalle)
 
 
@@ -807,6 +811,18 @@ def test_e8_decision_repetida_no_firma_ni_sella(decidir, servicio, firmador, cal
     assert firmador.mensajes == [] and calendario.llamadas == [] and servicio.sellos == []
     registro = unica_auditoria(auditor, servicio)
     assert (registro.detalle["repetida"], registro.detalle["firma"], registro.detalle["sello"]) == (True, "omitida", "omitido")
+    assert "sello_id" not in registro.detalle and registro.detalle["evento_id"] == 41
+    assert (registro.reporte_id, registro.objeto_tipo, registro.objeto_id) == (d.REPORTE_ID, "decision", d.DECISION_ID)
+
+
+def test_e7_sin_expediente_la_fila_no_lleva_reporte_ni_objeto(decidir, servicio, auditor) -> None:
+    servicio.reporte_por_numero = None
+    with pytest.raises(ErrorDominio):
+        decidir()
+    registro = unica_auditoria(auditor, servicio)
+    assert (registro.resultado, registro.reporte_id, registro.objeto_tipo, registro.objeto_id) == (
+        "expediente_inexistente", None, None, None
+    )
 
 
 def test_e8_fallo_de_firma_no_deshace_la_decision(decidir, servicio, firmador, auditor) -> None:

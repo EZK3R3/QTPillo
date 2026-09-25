@@ -1,0 +1,42 @@
+{
+  "nombre": "efficientdet-lite0",
+  "descripcion": "Detector de objetos EfficientDet-Lite0 (COCO, entrada 320x320) empaquetado para MediaPipe Tasks Vision (ObjectDetector). Variante float16: la unica de las publicadas que admite el delegado GPU del navegador con 28 ms de latencia; int8 solo corre en CPU y float32 pesa el doble con la misma precision.",
+  "variante": "float16",
+  "url": "https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float16/1/efficientdet_lite0.tflite",
+  "sha256": "4b59100025bea1235a84c1038879a6cccc9f6c49f5e41144e91e74d99e780993",
+  "bytes": 7254339,
+  "destino": "public/modelos/detector/efficientdet_lite0.tflite",
+  "licencia": "Apache-2.0 (por confirmar: ninguna fuente oficial de Google asigna licencia a estos pesos; el codigo de MediaPipe y de google/automl es Apache-2.0)",
+  "licencia_confirmada": false,
+  "fuente_licencia": [
+    "https://developers.google.com/edge/mediapipe/solutions/vision/object_detector#models (catalogo oficial: publica los pesos y su URL, sin licencia propia para ellos)",
+    "https://github.com/google/automl/tree/master/efficientdet (codigo Apache-2.0 que publica el checkpoint EfficientDet-Lite0, sin licencia declarada para los pesos)"
+  ],
+  "evidencia_licencia": {
+    "revisado_en": "2026-09-24",
+    "conclusion": "Sin fuente oficial citable que asigne licencia a los pesos EfficientDet-Lite0 de mediapipe-models. Apache-2.0 es la licencia del codigo de MediaPipe y de google/automl, no una declaracion sobre este .tflite. Confirmar con Google (issue en google-ai-edge/mediapipe o model card) antes de redistribuir los pesos; hoy no se redistribuyen: el build los descarga de la URL oficial y no entran en Git.",
+    "hallazgos": [
+      {
+        "url": "https://developers.google.com/edge/mediapipe/solutions/vision/object_detector",
+        "fragmento": "Except as otherwise noted, the content of this page is licensed under the Creative Commons Attribution 4.0 License, and code samples are licensed under the Apache 2.0 License.",
+        "lectura": "Lista EfficientDet-Lite0 (int8, float16, float32) con sus URLs de descarga; la licencia de la pagina cubre el texto y los ejemplos de codigo, no los pesos. No enlaza model card."
+      },
+      {
+        "url": "https://github.com/google/automl/tree/master/efficientdet",
+        "fragmento": "NOTE: this is not an official Google product.",
+        "lectura": "Publica el checkpoint https://storage.googleapis.com/cloud-tpu-checkpoints/efficientdet/coco/efficientdet-lite0.tgz sin declarar licencia para los pesos; nada acredita que el .tflite de MediaPipe derive de el."
+      },
+      {
+        "url": "https://github.com/google-ai-edge/mediapipe/blob/master/mediapipe/models/BUILD",
+        "fragmento": "licenses([\"notice\"])",
+        "lectura": "El repositorio (Apache-2.0) empaqueta modelos propios (SSDLite), no EfficientDet-Lite0."
+      },
+      {
+        "url": "https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float16/1/efficientdet_lite0.tflite",
+        "observacion": "El binario verificado por SHA-256 trae el bloque TFLITE_METADATA pero ningun texto de licencia, autor ni copyright."
+      }
+    ]
+  },
+  "clases_usadas": ["car", "truck", "bus", "motorcycle", "bicycle"],
+  "verificado_en": "2026-09-24"
+}

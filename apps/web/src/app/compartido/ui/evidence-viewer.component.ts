@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   ElementRef,
   afterRenderEffect,
   computed,
@@ -17,8 +18,18 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideEye, lucideLock, lucideRotateCcw, lucideZoomIn, lucideZoomOut } from '@ng-icons/lucide';
 
 import { AvisoComponent } from './aviso.component';
+import { CapasVisorComponent } from './capas-visor.component';
 import { EsqueletoComponent } from './esqueleto.component';
-import { acotarZoom, bboxARect, indiceEnPunto, type CajaOverlay } from './evidence-viewer.logica';
+import {
+  CAPAS,
+  acotarZoom,
+  bboxARect,
+  capaDeCaja,
+  indiceEnPunto,
+  type CajaOverlay,
+  type CapaOverlay,
+  type PuntoOverlay,
+} from './evidence-viewer.logica';
 import { formatearNumero } from './formato-es-co';
 
 export interface MapaForense {
@@ -40,6 +51,8 @@ export interface VistaEvidencia {
   readonly mapaCargando: boolean;
   readonly mapaError: string | null;
   readonly cajas: readonly CajaOverlay[];
+  /** Punto que marcó el ciudadano al capturar (tap normalizado), si existe. */
+  readonly punto?: PuntoOverlay | null;
   readonly cargando: boolean;
   readonly error: string | null;
 }
@@ -58,7 +71,7 @@ const PASO_DESPLAZAMIENTO = 40;
 @Component({
   selector: 'qx-evidence-viewer',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [NgIcon, AvisoComponent, EsqueletoComponent],
+  imports: [NgIcon, AvisoComponent, EsqueletoComponent, CapasVisorComponent],
   viewProviders: [provideIcons({ lucideZoomIn, lucideZoomOut, lucideRotateCcw, lucideLock, lucideEye })],
   host: { 'data-testid': 'evidence-viewer' },
   template: `
@@ -133,7 +146,7 @@ const PASO_DESPLAZAMIENTO = 40;
         (click)="mostrarOverlays.set(!mostrarOverlays())"
         data-testid="toggle-overlays"
       >
-        <ng-icon name="lucideEye" size="20" strokeWidth="1.5" aria-hidden="true" /> Detecciones
+        <ng-icon name="lucideEye" size="20" strokeWidth="1.5" aria-hidden="true" /> Capas
       </button>
       @if (pestana() === 'mapa' && actual()?.mapas.length) {
         @if ((actual()?.mapas.length ?? 0) > 1) {
@@ -148,6 +161,10 @@ const PASO_DESPLAZAMIENTO = 40;
         <input id="ev-opacidad" type="range" min="0" max="100" step="5" [value]="opacidadMapa()" (input)="opacidadMapa.set(+valor($event))" />
       }
     </div>
+
+    @if (mostrarOverlays() && capasPresentes().length) {
+      <qx-capas-visor [capas]="capasPresentes()" [ocultas]="capasOcultas()" (alternar)="alternarCapa($event)" />
+    }
 
     <div id="ev-panel" class="panel" role="tabpanel" [attr.aria-labelledby]="'ev-tab-' + pestana()">
       @if (actual(); as ev) {
@@ -225,9 +242,9 @@ const PASO_DESPLAZAMIENTO = 40;
           </qx-aviso>
         }
 
-        @if (ev.cajas.length) {
+        @if (cajasVisibles().length) {
           <ul class="leyenda" aria-label="Detecciones de la evidencia">
-            @for (caja of ev.cajas; track caja.id; let i = $index) {
+            @for (caja of cajasVisibles(); track caja.id; let i = $index) {
               <li>
                 <button
                   type="button"
@@ -244,7 +261,7 @@ const PASO_DESPLAZAMIENTO = 40;
               </li>
             }
           </ul>
-        } @else {
+        } @else if (!ev.cajas.length) {
           <p class="ayuda">Sin detecciones registradas para esta evidencia.</p>
         }
       }
@@ -294,6 +311,8 @@ const PASO_DESPLAZAMIENTO = 40;
     .muestra { width: 14px; height: 10px; border: 2px solid var(--qx-border); border-radius: 2px; }
     [data-tipo='objetivo'] .muestra { border-color: var(--qx-blue); }
     [data-tipo='deteccion'] .muestra { border-style: dashed; }
+    [data-tipo='dispositivo'] .muestra { border-color: var(--qx-purple); }
+    [data-tipo='hecho'] .muestra { border-color: var(--qx-orange); border-style: dashed; }
     .miniaturas button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: var(--qx-space-1); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius-sm); background: var(--qx-bg); color: var(--qx-text-body); cursor: pointer; font-size: var(--qx-size-xs); }
     .miniaturas button[aria-pressed='true'] { border-color: var(--qx-text-link); }
     .miniaturas img { width: 96px; height: 64px; object-fit: contain; background: var(--qx-bg-sunken); }
@@ -328,6 +347,8 @@ export class EvidenceViewerComponent {
   protected readonly zoom = signal(1);
   protected readonly desplazamiento = signal({ x: 0, y: 0 });
   protected readonly opacidadMapa = signal(60);
+  /** Capas apagadas por la persona (T14); por defecto todas visibles. */
+  protected readonly capasOcultas = signal<readonly CapaOverlay[]>([]);
   protected readonly mapaId = signal<string | null>(null);
 
   protected readonly actualId = linkedSignal(
@@ -336,6 +357,19 @@ export class EvidenceViewerComponent {
   protected readonly actual = computed<VistaEvidencia | null>(
     () => this.evidencias().find((e) => e.id === this.actualId()) ?? this.evidencias().at(0) ?? null,
   );
+  /** Capas con algo que dibujar en la evidencia actual, en el orden de la leyenda. */
+  protected readonly capasPresentes = computed<CapaOverlay[]>(() => {
+    const ev = this.actual();
+    if (!ev) return [];
+    const presentes = new Set<CapaOverlay>(ev.cajas.map((c) => capaDeCaja(c.tipo)));
+    if (ev.punto) presentes.add('punto');
+    return CAPAS.filter((c) => presentes.has(c));
+  });
+  /** Cajas de las capas encendidas: las que se dibujan, se listan y se recorren con [ y ]. */
+  protected readonly cajasVisibles = computed<readonly CajaOverlay[]>(() => {
+    const ocultas = this.capasOcultas();
+    return (this.actual()?.cajas ?? []).filter((c) => !ocultas.includes(capaDeCaja(c.tipo)));
+  });
   protected readonly mapaActual = computed<MapaForense | null>(() => {
     const mapas = this.actual()?.mapas ?? [];
     return mapas.find((m) => m.id === this.mapaId()) ?? mapas.at(0) ?? null;
@@ -360,10 +394,23 @@ export class EvidenceViewerComponent {
     afterRenderEffect(() => {
       this.actual();
       this.resaltada();
+      this.cajasVisibles();
+      this.capasOcultas();
       this.mostrarOverlays();
       this.pestana();
       this.imagen();
       this.dibujar();
+    });
+
+    // Los colores del lienzo salen de los tokens: al cambiar el esquema (sistema o conmutador) se redibuja.
+    const redibujar = () => this.dibujar();
+    const esquema = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : null;
+    esquema?.addEventListener?.('change', redibujar);
+    const tema = typeof MutationObserver === 'function' ? new MutationObserver(redibujar) : null;
+    tema?.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    inject(DestroyRef).onDestroy(() => {
+      esquema?.removeEventListener?.('change', redibujar);
+      tema?.disconnect();
     });
 
     effect((alLimpiar) => {
@@ -387,6 +434,11 @@ export class EvidenceViewerComponent {
         }
       });
     });
+  }
+
+  protected alternarCapa(capa: CapaOverlay): void {
+    this.capasOcultas.update((actual) => (actual.includes(capa) ? actual.filter((c) => c !== capa) : [...actual, capa]));
+    this.resaltada.set(-1);
   }
 
   protected elegir(id: string): void {
@@ -441,7 +493,7 @@ export class EvidenceViewerComponent {
   }
 
   protected alTeclado(evento: KeyboardEvent): void {
-    const cajas = this.actual()?.cajas ?? [];
+    const cajas = this.cajasVisibles();
     const acciones: Record<string, () => void> = {
       '+': () => this.cambiarZoom(0.25),
       '=': () => this.cambiarZoom(0.25),
@@ -477,7 +529,7 @@ export class EvidenceViewerComponent {
       return;
     }
     const img = this.imagen()?.nativeElement;
-    const cajas = this.actual()?.cajas ?? [];
+    const cajas = this.cajasVisibles();
     if (!img || !cajas.length || !this.mostrarOverlays()) return;
     const rect = img.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
@@ -527,17 +579,23 @@ export class EvidenceViewerComponent {
 
     const estilos = getComputedStyle(this.host.nativeElement);
     const color = (variable: string) => estilos.getPropertyValue(variable).trim();
-    const azul = color('--qx-blue');
-    const borde = color('--qx-border');
+    const trazo: Readonly<Record<CajaOverlay['tipo'], { readonly color: string; readonly ancho: number; readonly guion: number[] }>> = {
+      objetivo: { color: color('--qx-blue'), ancho: 2, guion: [] },
+      vehiculo: { color: color('--qx-border'), ancho: 1.5, guion: [] },
+      deteccion: { color: color('--qx-border'), ancho: 1.5, guion: [6, 4] },
+      dispositivo: { color: color('--qx-purple'), ancho: 2, guion: [] },
+      hecho: { color: color('--qx-orange'), ancho: 2, guion: [4, 3] },
+    };
     const foco = color('--qx-text');
     const resaltada = this.resaltada();
 
-    (this.actual()?.cajas ?? []).forEach((caja, i) => {
+    this.cajasVisibles().forEach((caja, i) => {
       const r = bboxARect(caja.bbox, ancho, alto);
       if (!r) return;
-      ctx.setLineDash(caja.tipo === 'deteccion' ? [6, 4] : []);
-      ctx.lineWidth = caja.tipo === 'objetivo' ? 2 : 1.5;
-      ctx.strokeStyle = caja.tipo === 'objetivo' ? azul : borde;
+      const t = trazo[caja.tipo];
+      ctx.setLineDash(t.guion);
+      ctx.lineWidth = t.ancho;
+      ctx.strokeStyle = t.color;
       ctx.strokeRect(r.x, r.y, r.ancho, r.alto);
       if (i === resaltada) {
         ctx.setLineDash([]);
@@ -546,6 +604,25 @@ export class EvidenceViewerComponent {
         ctx.strokeRect(r.x - 3, r.y - 3, r.ancho + 6, r.alto + 6);
       }
     });
+
+    const punto = this.actual()?.punto;
+    if (punto && !this.capasOcultas().includes('punto')) {
+      // Retícula: halo blanco + anillo morado + centro, legible sobre cualquier fondo.
+      const px = punto.x * ancho;
+      const py = punto.y * alto;
+      ctx.setLineDash([]);
+      for (const [grosor, variable] of [[4, '--qx-white'], [2, '--qx-purple']] as const) {
+        ctx.lineWidth = grosor;
+        ctx.strokeStyle = color(variable);
+        ctx.beginPath();
+        ctx.arc(px, py, 11, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.fillStyle = color('--qx-purple');
+      ctx.beginPath();
+      ctx.arc(px, py, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   private desplazar(dx: number, dy: number): void {

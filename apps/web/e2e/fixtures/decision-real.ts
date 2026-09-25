@@ -62,7 +62,7 @@ export async function entrarValidador(page: Page, volver: string): Promise<void>
   await page.getByTestId('btn-entrar').click();
 }
 
-/** Texto del chip de estado de la cabecera del expediente («En revisión», «No procede», …). */
+/** Texto del chip de estado de la cabecera del expediente con la etiqueta del personal («En revisión», «Rechazado», …). */
 export async function estadoDelExpediente(page: Page): Promise<string> {
   const cabecera = page.getByTestId('expediente-cabecera');
   await expect(cabecera).toBeVisible({ timeout: 30_000 });

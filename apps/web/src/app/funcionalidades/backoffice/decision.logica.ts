@@ -1,16 +1,16 @@
 import type { Database } from '@contratos/generated/database.types';
 
-import { presentarEstado, type EstadoReporte } from '../../compartido/ui/estados';
+import { ACCIONES, accionesPermitidas, type AccionDecision } from '../../compartido/estados/acciones-decision';
+import { etiquetaPersonal } from '../../compartido/estados/estados-guia';
+import type { EstadoReporte } from '../../compartido/ui/estados';
 
-export type AccionDecision = Database['public']['Enums']['accion_decision'];
+export { ACCIONES, accionesPermitidas, type AccionDecision };
 export type CategoriaMotivo = Database['public']['Enums']['categoria_motivo'];
 export type DecisionInsert = Database['public']['Tables']['decisiones']['Insert'];
 
 /** `decisiones_motivo_largo`: `length(motivo) between 10 and 2000`. */
 export const MOTIVO_MINIMO = 10;
 export const MOTIVO_MAXIMO = 2000;
-
-export const ACCIONES: readonly AccionDecision[] = ['aprobar', 'rechazar', 'devolver', 'marcar_duplicado'];
 
 export const ETIQUETA_ACCION: Readonly<Record<AccionDecision, string>> = {
   aprobar: 'Aprobar',
@@ -91,13 +91,6 @@ export interface ErrorValidacion {
   readonly mensaje: string;
 }
 
-/** Transiciones de §6.2: decidir solo desde `en_revision`; `devolver` también desde `error_analisis`. */
-export function accionesPermitidas(estado: EstadoReporte): AccionDecision[] {
-  if (estado === 'en_revision') return [...ACCIONES];
-  if (estado === 'error_analisis') return ['devolver'];
-  return [];
-}
-
 /** Las mismas reglas que los CHECK y triggers de `decisiones`, antes de tocar la red. */
 export function validarDecision(b: BorradorDecision, ctx: ContextoDecision): ErrorValidacion[] {
   const errores: ErrorValidacion[] = [];
@@ -110,7 +103,7 @@ export function validarDecision(b: BorradorDecision, ctx: ContextoDecision): Err
     if (!accionesPermitidas(ctx.estado).includes(b.accion)) {
       errores.push({
         campo: 'estado',
-        mensaje: `El expediente está en «${presentarEstado(ctx.estado).etiqueta}»: no admite «${ETIQUETA_ACCION[b.accion]}».`,
+        mensaje: `El expediente está en «${etiquetaPersonal(ctx.estado)}»: no admite «${ETIQUETA_ACCION[b.accion]}».`,
       });
     }
     if (b.accion !== 'devolver' && !ctx.scoreVigenteId) {

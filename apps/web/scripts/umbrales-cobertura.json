@@ -51,7 +51,11 @@
         "src/app/funcionalidades/infracciones/recordatorio.logica.ts",
         "src/app/funcionalidades/infracciones/picoplaca.ts",
         "src/app/compartido/superficie/superficie.ts",
-        "src/app/funcionalidades/acceso/acceso.logica.ts"
+        "src/app/funcionalidades/acceso/acceso.logica.ts",
+        "src/app/funcionalidades/backoffice/expediente/*.logica.ts",
+        "src/app/funcionalidades/backoffice/expediente/lectura.ts",
+        "src/app/compartido/custodia/firma.logica.ts",
+        "src/app/compartido/custodia/payload-custodia.ts"
       ]
     }
   }

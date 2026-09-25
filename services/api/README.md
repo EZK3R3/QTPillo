@@ -32,7 +32,7 @@ La configuración falla al arrancar si falta una obligatoria o si una guarda no 
 |---|---|---|---|
 | `GET /salud` | pública | 200 `{estado, version}` | — |
 | `POST /reportes/{reporte_id}/originales` (multipart `archivo`, `nombre` opcional `<uuid>.<jpg\|png\|webp\|heic>`) | JWT (anónimo admitido) | 201 `recibo_original.v1` nuevo · 200 mismo contenido | 400 `contrato_invalido` · 401 `token_invalido` · 403 `ruta_ajena` · 409 `original_ya_subido` · 413 `original_demasiado_grande` · 415 `mime_no_permitido` · 422 (multipart) · 502 `storage_no_disponible\|auditoria_no_disponible` |
-| `POST /reportes` (`ingesta_reporte.v1` + cabecera `Qtpillo-Recibos: r1,r2,r3`) | JWT | 201 `reporte_creado.v1` | 401 · 409 `reporte_ya_recibido` · 413 `cuerpo_demasiado_grande` · 422 `contrato_invalido\|recibo_original_invalido\|evidencias_invalidas\|ruta_storage_invalida` · 429 `limite_ingesta` + `Retry-After` · 502 |
+| `POST /reportes` (`ingesta_reporte.v1` + cabecera `Qtpillo-Recibos: r1,r2,r3`) | JWT | 201 `reporte_creado.v1` con `numero_expediente` (lo asigna la base al crear) | 401 · 409 `reporte_ya_recibido` · 413 `cuerpo_demasiado_grande` · 422 `contrato_invalido\|recibo_original_invalido\|evidencias_invalidas\|ruta_storage_invalida\|metadatos_incoherentes\|consentimiento_invalido\|aviso_legal_no_vigente` · 429 `limite_ingesta` + `Retry-After` · 502 |
 | `GET /evidencias/{evidencia_id}/url?motivo=` | JWT | 200 `url_evidencia.v1` | 401 · 403 `acceso_denegado` · 404 `evidencia_no_encontrada` · 422 `motivo_invalido` · 502 |
 | `POST /reportes/{reporte_id}/decisiones` (`decision_solicitud.v1`) | JWT validador o administrador | 201 `decision_registrada.v1` | 401 `token_invalido\|decision_sin_identidad` · 403 `decision_no_autorizada\|decision_autoevaluacion` · 404 `reporte_no_encontrado` · 409 `decision_estado_invalido\|score_desactualizado` · 413 `cuerpo_demasiado_grande` · 422 `contrato_invalido\|decision_solicitud_invalida` · 502 |
 | `GET /verificar/{numero_expediente}` (`^QTP-[0-9]{4}-[0-9]{6}$`) | pública | 200 `verificacion_expediente.v1` | 404 `expediente_no_encontrado` · 422 · 500 `contrato_salida_invalido` · 502 |
@@ -109,7 +109,7 @@ El middleware `seguridad/cuerpo.py::LimiteCuerpo` (ASGI puro, por dentro de CORS
 1. `registrar_decision_api(reporte_id, solicitud)` como `qtpillo_api` con los claims en la misma transacción; es la única llamada cuyo error llega al cliente (mapa SQLSTATE + prefijo en `adaptadores/traduccion.py`).
 2. Firma Ed25519 del hash del evento `decision_registrada` con la clave de `QTPILLO_FIRMA_PRIVADA_PATH` y `firmar_evento()`; la fila vigente de `claves_firma` se localiza por la huella (sha256 de la clave pública). Sin clave → `pendiente/clave_no_configurada`; sin fila → `pendiente/clave_no_registrada`; `custodia_inmutable` con el evento ya firmado → `firmada`.
 3. Sello: con `OTS_CALENDARS`, `POST <calendario>/digest` fuera de transacción y `solicitar_sello_expediente()` deja la fila `pendiente` (la confirma el worker). Fallos → `no_solicitado`.
-4. Auditoría `api.decision_firmada | api.firma_pendiente | api.sello_solicitado`. Los fallos de 2–4 nunca deshacen la decisión.
+4. Auditoría `api.decision_firmada | api.firma_pendiente` (`reporte_id`, `objeto_tipo = decision`, `objeto_id` = la decisión, `detalle.evento_id`) y `api.sello_solicitado` (`reporte_id`, `objeto_tipo = sello`, `objeto_id` = el sello); nunca la firma ni el motivo. Los fallos de 2–4 nunca deshacen la decisión.
 
 Clave de firma (fuera del repositorio; nunca imprime la privada):
 

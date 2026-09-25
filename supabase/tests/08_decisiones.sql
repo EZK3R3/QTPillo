@@ -143,6 +143,11 @@ select is(
   'los cinco reportes estan en revision con score oficial fijado por la base');
 
 -- ── Aprobar ─────────────────────────────────────────────────────────────────
+-- Cabeza de la cadena de a1 antes de decidir: la ventana de eventos de la decision.
+do $$ begin
+  perform set_config('qtpillo.t08_cabeza_a1', (select max(secuencia)::text from public.custodia_eventos
+    where reporte_id = '08000000-0000-4000-8000-0000000000a1'), true);
+end $$;
 -- La decision entra por la API: transaccion como qtpillo_api con los claims verificados del
 -- validador y registrar_decision_api(); las sesiones no tienen INSERT directo (lote 50).
 set local role qtpillo_api;
@@ -186,8 +191,7 @@ select is(
   (select array_agg(accion::text order by secuencia) from public.custodia_eventos
     where reporte_id = '08000000-0000-4000-8000-0000000000a1'
       and accion in ('clasificacion_generada','decision_registrada','estado_cambiado')
-      and secuencia > (select max(secuencia) from public.custodia_eventos
-                        where reporte_id = '08000000-0000-4000-8000-0000000000a1' and accion = 'expediente_asignado')),
+      and secuencia > current_setting('qtpillo.t08_cabeza_a1')::int),
   array['clasificacion_generada','estado_cambiado','decision_registrada'],
   'la decision encadena clasificacion_generada, estado_cambiado (-> aprobado) y decision_registrada');
 select ok(
@@ -390,7 +394,9 @@ set local request.jwt.claims to '{"sub":"08000000-0000-4000-8000-000000000002","
 select throws_ok(
   $$update public.decisiones set motivo = 'reescrito' where reporte_id = '08000000-0000-4000-8000-0000000000a1'$$,
   '42501', null, 'el validador no tiene UPDATE sobre decisiones (REVOKE)');
-select is((select count(*)::int from public.decisiones), 4, 'el validador ve las cuatro decisiones');
+-- Sobre los reportes del fixture: la base puede traer otras decisiones.
+select is((select count(*)::int from public.decisiones
+            where reporte_id::text like '08000000-0000-4000-8000-%'), 4, 'el validador ve las cuatro decisiones');
 reset role; set local request.jwt.claims to '';
 
 -- El autor conoce el resultado de sus reportes por v_mis_reportes; la tabla decisiones, con

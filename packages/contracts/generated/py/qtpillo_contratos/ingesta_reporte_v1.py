@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, RootModel
 from qtpillo_contratos.base import ContratoValidado
 
 
@@ -23,6 +23,136 @@ class Tap(ContratoValidado):
     )
     x: float = Field(..., ge=0.0, le=1.0)
     y: float = Field(..., ge=0.0, le=1.0)
+
+
+class Dispositivo(ContratoValidado):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    plataforma: str | None = Field(None, max_length=40, min_length=1)
+    modelo: str | None = Field(None, max_length=60, min_length=1)
+    movil: bool | None = None
+
+
+class Camara(ContratoValidado):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    ancho_px: int = Field(..., ge=1, le=8192)
+    alto_px: int = Field(..., ge=1, le=8192)
+    fps: float | None = Field(None, ge=0.0, le=240.0)
+    facing_mode: Literal['user', 'environment', 'left', 'right'] | None = None
+    zoom: float | None = Field(None, ge=0.0, le=100.0)
+    torch: bool | None = None
+
+
+class Archivo(ContratoValidado):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    mime_origen: Literal['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']
+    exif_presente: bool
+    convertido: bool
+
+
+class ExifEscrito(ContratoValidado):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    make: str | None = Field(None, max_length=60, min_length=1)
+    model: str | None = Field(None, max_length=60, min_length=1)
+    datetime_original: str | None = Field(
+        None,
+        description="DateTimeOriginal con el formato EXIF 'YYYY:MM:DD HH:MM:SS' (hora local del dispositivo, sin zona).",
+        pattern='^[0-9]{4}:[0-9]{2}:[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$',
+    )
+    orientation: int | None = Field(None, ge=1, le=8)
+    software: str | None = Field(None, max_length=60, min_length=1)
+    gps: bool
+
+
+class Campos(ContratoValidado):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    capturado_en: Literal['camara', 'exif_archivo', 'gps_dispositivo', 'generado', 'manual']
+    ubicacion: Literal['camara', 'exif_archivo', 'gps_dispositivo', 'generado', 'manual']
+    make: Literal['camara', 'exif_archivo', 'gps_dispositivo', 'generado', 'manual'] | None = (
+        None
+    )
+    model: Literal['camara', 'exif_archivo', 'gps_dispositivo', 'generado', 'manual'] | None = (
+        None
+    )
+    orientacion: Literal['camara', 'exif_archivo', 'gps_dispositivo', 'generado', 'manual'] | None = (
+        None
+    )
+
+
+class BboxItem(RootModel[float]):
+    root: float = Field(..., ge=0.0, le=1.0)
+
+
+class Objetivo(ContratoValidado):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    bbox: list[BboxItem] = Field(
+        ...,
+        description='[x, y, ancho, alto] desde la esquina superior izquierda, normalizado en [0, 1], con items de un solo esquema como detecciones.v1.',
+        max_length=4,
+        min_length=4,
+    )
+    clase: Literal['car', 'truck', 'bus', 'motorcycle', 'bicycle']
+    confianza: float = Field(..., ge=0.0, le=1.0)
+    detector: Literal['efficientdet-lite0']
+    seleccion: Literal['detector', 'tap']
+
+
+class MetadatosCaptura(ContratoValidado):
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    version: Literal[1]
+    via: Literal['camara', 'galeria'] = Field(
+        ...,
+        description='camara: foto tomada con getUserMedia en la PWA; galeria: archivo elegido por el ciudadano.',
+    )
+    dispositivo: Dispositivo = Field(
+        ...,
+        description='UA Client Hints (navigator.userAgentData): plataforma y movil son de baja entropia; modelo es de alta entropia (getHighEntropyValues) e identifica el telefono del autor, por eso la retencion lo elimina al purgar el expediente. Nunca el User-Agent completo.',
+    )
+    camara: Camara | None = Field(
+        None,
+        description='Ajustes efectivos de la pista de video (MediaStreamTrack.getSettings()) al tomar la foto.',
+    )
+    archivo: Archivo | None = Field(
+        None,
+        description='Archivo de galeria de origen: MIME declarado, si traia EXIF y si la PWA lo convirtio a JPEG. Nunca el nombre del archivo.',
+    )
+    exif_escrito: ExifEscrito = Field(
+        ...,
+        description='Espejo de las etiquetas EXIF que la PWA escribio en el JPEG subido. Nunca coordenadas: gps solo indica si el JPEG lleva el bloque GPS.',
+    )
+    campos: Campos = Field(
+        ...,
+        description='Procedencia de cada dato de la captura: camara (sensor en vivo), exif_archivo (EXIF del archivo de galeria), gps_dispositivo (Geolocation API), generado (la PWA lo completo) o manual (lo declaro el ciudadano).',
+    )
+    campos_completados: list[Literal['capturado_en', 'ubicacion', 'make', 'model', 'orientacion']] = (
+        Field(
+            ...,
+            description='Datos que la PWA completo porque el origen no los traia (por ejemplo, una foto de galeria sin EXIF).',
+            max_length=5,
+        )
+    )
+    escenario_demo: str | None = Field(
+        None,
+        description='Clave del escenario de demostracion que origino la captura; ausente en capturas reales.',
+        pattern='^[a-z0-9_]{3,40}$',
+    )
+    objetivo: Objetivo | None = Field(
+        None,
+        description='Vehiculo objetivo elegido en la PWA: caja del detector en el navegador (misma forma que detecciones.v1) o la caja bajo el tap del ciudadano.',
+    )
 
 
 class Evidencia(ContratoValidado):
@@ -115,6 +245,11 @@ class IngestaReporteV1(ContratoValidado):
         description='Identificador del reporte en el sistema que lo origino (SSDD, Dei, Innti); ausente cuando nace en la PWA.',
         max_length=80,
         min_length=1,
+    )
+    metadatos_captura: MetadatosCaptura | None = Field(
+        None,
+        description='Metadatos de la captura que la PWA declara junto al reporte: via (camara en vivo o archivo de galeria), plataforma y modelo del dispositivo por UA Client Hints (nunca el User-Agent completo), ajustes de la pista de camara (track.getSettings()), formato del archivo de origen (nunca su nombre), espejo de las etiquetas EXIF que la PWA escribio en el JPEG y la procedencia de cada dato. Sin coordenadas: la ubicacion viaja solo en ingesta_reporte.v1.ubicacion; exif_escrito.gps dice unicamente si el JPEG lleva GPS. Coherencia: via camara exige camara y excluye archivo; via galeria exige archivo y excluye camara (if/then/else, aplicado por pg_jsonschema). Sin placa, correo, nombre, documento, IP ni coordenadas. dispositivo.modelo y exif_escrito.make/model identifican el telefono del autor: la retencion los elimina al purgar el expediente.',
+        title='metadatos_captura.v1',
     )
     evidencias: list[Evidencia] = Field(
         ...,

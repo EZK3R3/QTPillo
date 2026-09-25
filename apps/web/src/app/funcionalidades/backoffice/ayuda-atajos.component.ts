@@ -27,6 +27,7 @@ export const ATAJOS_BANDEJA: GrupoAtajos = {
     { teclas: ['Enter'], accion: 'Abrir el expediente seleccionado' },
     { teclas: ['/'], accion: 'Buscar por número de expediente' },
     { teclas: ['r'], accion: 'Actualizar la bandeja' },
+    { teclas: ['g'], accion: 'Abrir la guía de estados y eventos' },
   ],
 };
 
@@ -38,6 +39,7 @@ export const ATAJOS_EXPEDIENTE: GrupoAtajos = {
     { teclas: ['d'], accion: 'Preparar «Devolver»' },
     { teclas: ['u'], accion: 'Preparar «Marcar duplicado»' },
     { teclas: ['b'], accion: 'Volver a la bandeja' },
+    { teclas: ['g'], accion: 'Abrir la guía de estados y eventos' },
   ],
 };
 
@@ -48,7 +50,7 @@ export const ATAJOS_VISOR: GrupoAtajos = {
     { teclas: ['0'], accion: 'Restablecer el zoom' },
     { teclas: ['←', '→', '↑', '↓'], accion: 'Desplazar la imagen ampliada' },
     { teclas: ['[', ']'], accion: 'Recorrer las detecciones' },
-    { teclas: ['o'], accion: 'Mostrar u ocultar las detecciones' },
+    { teclas: ['o'], accion: 'Mostrar u ocultar las capas (punto, caja, hechos, detecciones)' },
   ],
 };
 

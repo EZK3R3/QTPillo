@@ -37,11 +37,40 @@ components:
       - origen_dato
       title: Analisis
       type: object
+    Archivo:
+      additionalProperties: false
+      properties:
+        convertido:
+          title: Convertido
+          type: boolean
+        exif_presente:
+          title: Exif Presente
+          type: boolean
+        mime_origen:
+          enum:
+          - image/jpeg
+          - image/png
+          - image/webp
+          - image/heic
+          - image/heif
+          title: Mime Origen
+          type: string
+      required:
+      - mime_origen
+      - exif_presente
+      - convertido
+      title: Archivo
+      type: object
     ArticuloCnt:
       maxLength: 200
       minLength: 1
       title: ArticuloCnt
       type: string
+    BboxItem:
+      maximum: 1.0
+      minimum: 0.0
+      title: BboxItem
+      type: number
     Body_recibirOriginal:
       properties:
         archivo:
@@ -58,6 +87,112 @@ components:
       required:
       - archivo
       title: Body_recibirOriginal
+      type: object
+    Camara:
+      additionalProperties: false
+      properties:
+        alto_px:
+          maximum: 8192.0
+          minimum: 1.0
+          title: Alto Px
+          type: integer
+        ancho_px:
+          maximum: 8192.0
+          minimum: 1.0
+          title: Ancho Px
+          type: integer
+        facing_mode:
+          anyOf:
+          - enum:
+            - user
+            - environment
+            - left
+            - right
+            type: string
+          - type: 'null'
+          title: Facing Mode
+        fps:
+          anyOf:
+          - maximum: 240.0
+            minimum: 0.0
+            type: number
+          - type: 'null'
+          title: Fps
+        torch:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Torch
+        zoom:
+          anyOf:
+          - maximum: 100.0
+            minimum: 0.0
+            type: number
+          - type: 'null'
+          title: Zoom
+      required:
+      - ancho_px
+      - alto_px
+      title: Camara
+      type: object
+    Campos:
+      additionalProperties: false
+      properties:
+        capturado_en:
+          enum:
+          - camara
+          - exif_archivo
+          - gps_dispositivo
+          - generado
+          - manual
+          title: Capturado En
+          type: string
+        make:
+          anyOf:
+          - enum:
+            - camara
+            - exif_archivo
+            - gps_dispositivo
+            - generado
+            - manual
+            type: string
+          - type: 'null'
+          title: Make
+        model:
+          anyOf:
+          - enum:
+            - camara
+            - exif_archivo
+            - gps_dispositivo
+            - generado
+            - manual
+            type: string
+          - type: 'null'
+          title: Model
+        orientacion:
+          anyOf:
+          - enum:
+            - camara
+            - exif_archivo
+            - gps_dispositivo
+            - generado
+            - manual
+            type: string
+          - type: 'null'
+          title: Orientacion
+        ubicacion:
+          enum:
+          - camara
+          - exif_archivo
+          - gps_dispositivo
+          - generado
+          - manual
+          title: Ubicacion
+          type: string
+      required:
+      - capturado_en
+      - ubicacion
+      title: Campos
       type: object
     CapturadoEn:
       maxLength: 17
@@ -465,6 +600,30 @@ components:
       - motivo
       title: DecisionSolicitudV1
       type: object
+    Dispositivo:
+      additionalProperties: false
+      properties:
+        modelo:
+          anyOf:
+          - maxLength: 60
+            minLength: 1
+            type: string
+          - type: 'null'
+          title: Modelo
+        movil:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Movil
+        plataforma:
+          anyOf:
+          - maxLength: 40
+            minLength: 1
+            type: string
+          - type: 'null'
+          title: Plataforma
+      title: Dispositivo
+      type: object
     Errore:
       additionalProperties: false
       properties:
@@ -562,6 +721,52 @@ components:
       minimum: 0.0
       title: Exactitud
       type: number
+    ExifEscrito:
+      additionalProperties: false
+      properties:
+        datetime_original:
+          anyOf:
+          - pattern: ^[0-9]{4}:[0-9]{2}:[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$
+            type: string
+          - type: 'null'
+          description: DateTimeOriginal con el formato EXIF 'YYYY:MM:DD HH:MM:SS' (hora local del dispositivo, sin
+            zona).
+          title: Datetime Original
+        gps:
+          title: Gps
+          type: boolean
+        make:
+          anyOf:
+          - maxLength: 60
+            minLength: 1
+            type: string
+          - type: 'null'
+          title: Make
+        model:
+          anyOf:
+          - maxLength: 60
+            minLength: 1
+            type: string
+          - type: 'null'
+          title: Model
+        orientation:
+          anyOf:
+          - maximum: 8.0
+            minimum: 1.0
+            type: integer
+          - type: 'null'
+          title: Orientation
+        software:
+          anyOf:
+          - maxLength: 60
+            minLength: 1
+            type: string
+          - type: 'null'
+          title: Software
+      required:
+      - gps
+      title: ExifEscrito
+      type: object
     ExpedienteIntegracionV1:
       additionalProperties: false
       properties:
@@ -811,6 +1016,20 @@ components:
           description: Huella no identificativa del aparato, hex de 16 a 64 (p_fingerprint_dispositivo); agrupa
             envios del mismo dispositivo para la senal de rafaga.
           title: Fingerprint Dispositivo
+        metadatos_captura:
+          anyOf:
+          - $ref: '#/components/schemas/MetadatosCaptura'
+          - type: 'null'
+          description: 'Metadatos de la captura que la PWA declara junto al reporte: via (camara en vivo o archivo
+            de galeria), plataforma y modelo del dispositivo por UA Client Hints (nunca el User-Agent completo),
+            ajustes de la pista de camara (track.getSettings()), formato del archivo de origen (nunca su nombre),
+            espejo de las etiquetas EXIF que la PWA escribio en el JPEG y la procedencia de cada dato. Sin coordenadas:
+            la ubicacion viaja solo en ingesta_reporte.v1.ubicacion; exif_escrito.gps dice unicamente si el JPEG
+            lleva GPS. Coherencia: via camara exige camara y excluye archivo; via galeria exige archivo y excluye
+            camara (if/then/else, aplicado por pg_jsonschema). Sin placa, correo, nombre, documento, IP ni coordenadas.
+            dispositivo.modelo y exif_escrito.make/model identifican el telefono del autor: la retencion los elimina
+            al purgar el expediente.'
+          title: metadatos_captura.v1
         origen_captura:
           description: Procedencia declarada de las fotos (p_origen_captura); entrada de la senal captura_en_vivo.
             galeria se registra y penaliza, no se rechaza.
@@ -1044,6 +1263,81 @@ components:
       pattern: ^[a-z]$
       title: LiteralModel
       type: string
+    MetadatosCaptura:
+      additionalProperties: false
+      properties:
+        archivo:
+          anyOf:
+          - $ref: '#/components/schemas/Archivo'
+          - type: 'null'
+          description: 'Archivo de galeria de origen: MIME declarado, si traia EXIF y si la PWA lo convirtio a JPEG.
+            Nunca el nombre del archivo.'
+        camara:
+          anyOf:
+          - $ref: '#/components/schemas/Camara'
+          - type: 'null'
+          description: Ajustes efectivos de la pista de video (MediaStreamTrack.getSettings()) al tomar la foto.
+        campos:
+          $ref: '#/components/schemas/Campos'
+          description: 'Procedencia de cada dato de la captura: camara (sensor en vivo), exif_archivo (EXIF del
+            archivo de galeria), gps_dispositivo (Geolocation API), generado (la PWA lo completo) o manual (lo declaro
+            el ciudadano).'
+        campos_completados:
+          description: Datos que la PWA completo porque el origen no los traia (por ejemplo, una foto de galeria
+            sin EXIF).
+          items:
+            enum:
+            - capturado_en
+            - ubicacion
+            - make
+            - model
+            - orientacion
+            type: string
+          maxItems: 5
+          title: Campos Completados
+          type: array
+        dispositivo:
+          $ref: '#/components/schemas/Dispositivo'
+          description: 'UA Client Hints (navigator.userAgentData): plataforma y movil son de baja entropia; modelo
+            es de alta entropia (getHighEntropyValues) e identifica el telefono del autor, por eso la retencion
+            lo elimina al purgar el expediente. Nunca el User-Agent completo.'
+        escenario_demo:
+          anyOf:
+          - pattern: ^[a-z0-9_]{3,40}$
+            type: string
+          - type: 'null'
+          description: Clave del escenario de demostracion que origino la captura; ausente en capturas reales.
+          title: Escenario Demo
+        exif_escrito:
+          $ref: '#/components/schemas/ExifEscrito'
+          description: 'Espejo de las etiquetas EXIF que la PWA escribio en el JPEG subido. Nunca coordenadas: gps
+            solo indica si el JPEG lleva el bloque GPS.'
+        objetivo:
+          anyOf:
+          - $ref: '#/components/schemas/Objetivo'
+          - type: 'null'
+          description: 'Vehiculo objetivo elegido en la PWA: caja del detector en el navegador (misma forma que
+            detecciones.v1) o la caja bajo el tap del ciudadano.'
+        version:
+          const: 1
+          title: Version
+          type: integer
+        via:
+          description: 'camara: foto tomada con getUserMedia en la PWA; galeria: archivo elegido por el ciudadano.'
+          enum:
+          - camara
+          - galeria
+          title: Via
+          type: string
+      required:
+      - version
+      - via
+      - dispositivo
+      - exif_escrito
+      - campos
+      - campos_completados
+      title: MetadatosCaptura
+      type: object
     Metricas:
       additionalProperties: false
       properties:
@@ -1079,6 +1373,50 @@ components:
       - integridad
       - guardrails
       title: Metricas
+      type: object
+    Objetivo:
+      additionalProperties: false
+      properties:
+        bbox:
+          description: '[x, y, ancho, alto] desde la esquina superior izquierda, normalizado en [0, 1], con items
+            de un solo esquema como detecciones.v1.'
+          items:
+            $ref: '#/components/schemas/BboxItem'
+          maxItems: 4
+          minItems: 4
+          title: Bbox
+          type: array
+        clase:
+          enum:
+          - car
+          - truck
+          - bus
+          - motorcycle
+          - bicycle
+          title: Clase
+          type: string
+        confianza:
+          maximum: 1.0
+          minimum: 0.0
+          title: Confianza
+          type: number
+        detector:
+          const: efficientdet-lite0
+          title: Detector
+          type: string
+        seleccion:
+          enum:
+          - detector
+          - tap
+          title: Seleccion
+          type: string
+      required:
+      - bbox
+      - clase
+      - confianza
+      - detector
+      - seleccion
+      title: Objetivo
       type: object
     Ocr:
       additionalProperties: false
@@ -1305,6 +1643,16 @@ components:
           - purgado
           title: Estado
           type: string
+        numero_expediente:
+          anyOf:
+          - maxLength: 15
+            minLength: 1
+            pattern: ^QTP-[0-9]{4}-[0-9]{6}$
+            type: string
+          - type: 'null'
+          description: Numero publico del expediente QTP-AAAA-NNNNNN, asignado por la base al crear el reporte;
+            permite al ciudadano consultar /verificar sin esperar al seguimiento.
+          title: Numero Expediente
         recibido_en:
           maxLength: 40
           minLength: 1
@@ -2002,7 +2350,9 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemaV1'
-          description: No cumple el contrato (contrato_invalido | recibo_original_invalido | motivo_invalido | decision_solicitud_invalida).
+          description: No cumple el contrato (contrato_invalido | recibo_original_invalido | evidencias_invalidas
+            | ruta_storage_invalida | metadatos_incoherentes | consentimiento_invalido | aviso_legal_no_vigente
+            | motivo_invalido | decision_solicitud_invalida).
         '502':
           content:
             application/problem+json:
@@ -2297,7 +2647,9 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemaV1'
-          description: No cumple el contrato (contrato_invalido | recibo_original_invalido | motivo_invalido | decision_solicitud_invalida).
+          description: No cumple el contrato (contrato_invalido | recibo_original_invalido | evidencias_invalidas
+            | ruta_storage_invalida | metadatos_incoherentes | consentimiento_invalido | aviso_legal_no_vigente
+            | motivo_invalido | decision_solicitud_invalida).
         '500':
           content:
             application/problem+json:
@@ -2317,8 +2669,8 @@ paths:
       - integracion
   /v1/integracion/reportes:
     get:
-      description: 'Orden recibido_en desc, id desc; solo reportes con numero de expediente; sin placa ni ubicacion.
-        siguiente_cursor es opaco: se reenvia tal cual en cursor para la pagina siguiente.'
+      description: 'Orden recibido_en desc, id desc; solo reportes que llegaron a revision humana; sin placa ni
+        ubicacion. siguiente_cursor es opaco: se reenvia tal cual en cursor para la pagina siguiente.'
       operationId: listarReportesIntegracion
       parameters:
       - description: Estados del reporte; repetir el parametro para varios.
@@ -2506,7 +2858,9 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemaV1'
-          description: No cumple el contrato (contrato_invalido | recibo_original_invalido | motivo_invalido | decision_solicitud_invalida).
+          description: No cumple el contrato (contrato_invalido | recibo_original_invalido | evidencias_invalidas
+            | ruta_storage_invalida | metadatos_incoherentes | consentimiento_invalido | aviso_legal_no_vigente
+            | motivo_invalido | decision_solicitud_invalida).
         '429':
           content:
             application/problem+json:
@@ -2585,7 +2939,9 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemaV1'
-          description: No cumple el contrato (contrato_invalido | recibo_original_invalido | motivo_invalido | decision_solicitud_invalida).
+          description: No cumple el contrato (contrato_invalido | recibo_original_invalido | evidencias_invalidas
+            | ruta_storage_invalida | metadatos_incoherentes | consentimiento_invalido | aviso_legal_no_vigente
+            | motivo_invalido | decision_solicitud_invalida).
         '502':
           content:
             application/problem+json:
@@ -2670,7 +3026,9 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemaV1'
-          description: No cumple el contrato (contrato_invalido | recibo_original_invalido | motivo_invalido | decision_solicitud_invalida).
+          description: No cumple el contrato (contrato_invalido | recibo_original_invalido | evidencias_invalidas
+            | ruta_storage_invalida | metadatos_incoherentes | consentimiento_invalido | aviso_legal_no_vigente
+            | motivo_invalido | decision_solicitud_invalida).
         '502':
           content:
             application/problem+json:
@@ -2728,7 +3086,9 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemaV1'
-          description: No cumple el contrato (contrato_invalido | recibo_original_invalido | motivo_invalido | decision_solicitud_invalida).
+          description: No cumple el contrato (contrato_invalido | recibo_original_invalido | evidencias_invalidas
+            | ruta_storage_invalida | metadatos_incoherentes | consentimiento_invalido | aviso_legal_no_vigente
+            | motivo_invalido | decision_solicitud_invalida).
         '500':
           content:
             application/problem+json:

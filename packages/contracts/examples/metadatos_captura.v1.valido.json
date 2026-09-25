@@ -1,0 +1,33 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/metadatos_captura.v1.json",
+  "description": "Ejemplo VALIDO: foto tomada en vivo con la camara trasera de un movil, EXIF escrito por la PWA con bloque GPS (sin coordenadas en este contrato), procedencia por dato y vehiculo objetivo elegido por el detector del navegador. Sin datos personales.",
+  "value": {
+    "version": 1,
+    "via": "camara",
+    "dispositivo": { "plataforma": "Android", "modelo": "Pixel 8", "movil": true },
+    "camara": { "ancho_px": 1920, "alto_px": 1440, "fps": 30, "facing_mode": "environment", "zoom": 1, "torch": false },
+    "exif_escrito": {
+      "make": "Google",
+      "model": "Pixel 8",
+      "datetime_original": "2026:09:14 08:42:07",
+      "orientation": 1,
+      "software": "QTPillo PWA 1.0.0",
+      "gps": true
+    },
+    "campos": {
+      "capturado_en": "camara",
+      "ubicacion": "gps_dispositivo",
+      "make": "generado",
+      "model": "generado",
+      "orientacion": "camara"
+    },
+    "campos_completados": ["make", "model"],
+    "objetivo": {
+      "bbox": [0.31, 0.42, 0.28, 0.22],
+      "clase": "motorcycle",
+      "confianza": 0.87,
+      "detector": "efficientdet-lite0",
+      "seleccion": "detector"
+    }
+  }
+}

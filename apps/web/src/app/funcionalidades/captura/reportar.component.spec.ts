@@ -7,8 +7,11 @@ import { vi } from 'vitest';
 import { PUERTO_CAPTCHA, type PuertoCaptcha } from '../../compartido/captcha/puerto-captcha';
 import { SesionService } from '../../compartido/clientes/sesion.service';
 import { SupabaseService } from '../../compartido/clientes/supabase.service';
+import { CARGAR_GALERIA, MODO_GALERIA } from './galeria/modo-galeria';
 import type { DatosRevision, DisparoVisor, FotoCapturada } from './modelo';
 import { ReportarComponent } from './reportar.component';
+import { espejoExif } from './servicios/exif-escritura';
+import { construirMetadatosGaleria } from './servicios/metadatos-captura';
 import { ColaOfflineService } from './servicios/cola-offline.service';
 import { ConsentimientoService, ErrorConsentimiento, type AvisoLegal, type ConsentimientoGuardado } from './servicios/consentimiento.service';
 import { HuellaService } from './servicios/huella.service';
@@ -72,6 +75,32 @@ class VisorFalso {
   readonly miniatura = input<string | null>(null);
   readonly disparo = output<DisparoVisor>();
   readonly revisar = output<void>();
+}
+
+/** Doble del paso de galería (modo demo): misma entrada y salidas; no abre archivos. */
+@Component({
+  selector: 'qx-captura-galeria',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `<div data-testid="galeria-falsa" [attr.data-archivo]="archivo().size"></div>`,
+})
+class GaleriaFalsa {
+  readonly archivo = input.required<File>();
+  readonly lista = output<DisparoVisor>();
+  readonly cancelar = output<void>();
+}
+
+/** Disparo de galería: vía `galeria` con archivo y sin cámara, como lo arma `qx-captura-galeria`. */
+function disparoGaleria(): DisparoVisor {
+  return {
+    ...disparo(7),
+    metadatos: construirMetadatosGaleria({
+      dispositivo: { plataforma: 'Android', movil: true },
+      archivo: { mime_origen: 'image/png', exif_presente: false, convertido: true },
+      exif: espejoExif({ fecha: new Date(Date.UTC(2026, 8, 14, 12, 30)), desfase_min: -300, gps: { lat: 6.2502, lon: -75.5685, precision_m: 8 } }),
+      procedencia: { capturado_en: 'generado', ubicacion: 'generado', orientacion: 'generado' },
+      escenario_demo: 'mde_centro_habil_pico',
+    }),
+  };
 }
 
 /** Lo que el componente usa por dentro; se alcanza sin pasar por el visor de cámara. */
@@ -141,6 +170,10 @@ function consentimientoSimulado(opciones: { aceptado?: boolean; guardado?: Conse
 }
 
 interface OpcionesMontaje {
+  /** `PUBLIC_CAPTURA_GALERIA` (DA-61); por defecto vacía, como en un despliegue real. */
+  galeria?: '' | 'demo';
+  /** Sustituye la carga del paso de galería (`CARGAR_GALERIA`) por su doble. */
+  galeriaFalsa?: boolean;
   sesion?: { provide: unknown; useValue: unknown } | null;
   supabase?: unknown;
   cola?: ReturnType<typeof colaSimulada>;
@@ -150,7 +183,7 @@ interface OpcionesMontaje {
   visorFalso?: boolean;
 }
 
-function montar(op: OpcionesMontaje = {}) {
+async function montar(op: OpcionesMontaje = {}) {
   const cola = op.cola ?? colaSimulada();
   const consentimientos = op.consentimientos ?? consentimientoSimulado();
   TestBed.configureTestingModule({
@@ -163,9 +196,12 @@ function montar(op: OpcionesMontaje = {}) {
       { provide: ColaOfflineService, useValue: cola },
       { provide: ImagenService, useValue: { cargarLimites: vi.fn(async () => LIMITES_RESPALDO), limites: signal(LIMITES_RESPALDO), capturarFotograma: vi.fn() } },
       { provide: HuellaService, useValue: { huella: vi.fn(async () => 'f'.repeat(32)) } },
+      { provide: MODO_GALERIA, useValue: op.galeria ?? '' },
+      ...(op.galeriaFalsa ? [{ provide: CARGAR_GALERIA, useValue: async () => GaleriaFalsa }] : []),
     ],
   });
   if (op.visorFalso) TestBed.overrideComponent(ReportarComponent, { remove: { imports: [VisorCamaraComponent] }, add: { imports: [VisorFalso] } });
+  await TestBed.compileComponents();
   const fixture = TestBed.createComponent(ReportarComponent);
   return { fixture, cola, consentimientos };
 }
@@ -211,7 +247,7 @@ describe('ReportarComponent', () => {
   describe('sesión al abrir (E2)', () => {
     it('sin sesión previa: al abrir crea la sesión una sola vez, antes de pedir el aviso, y el envío reutiliza ese uid', async () => {
       const sesion = sesionSimulada(null);
-      const { fixture, cola, consentimientos } = montar({ sesion: { provide: SesionService, useValue: sesion } });
+      const { fixture, cola, consentimientos } = await montar({ sesion: { provide: SesionService, useValue: sesion } });
       await esperarPaso(fixture, 'consentimiento');
 
       expect(sesion.asegurarSesion).toHaveBeenCalledTimes(1);
@@ -234,7 +270,7 @@ describe('ReportarComponent', () => {
 
     it('con sesión previa: reutiliza su uid al abrir y al enviar, sin crear otra', async () => {
       const sesion = sesionSimulada(UID_PREVIO);
-      const { fixture, cola } = montar({ sesion: { provide: SesionService, useValue: sesion } });
+      const { fixture, cola } = await montar({ sesion: { provide: SesionService, useValue: sesion } });
       await esperarPaso(fixture, 'consentimiento');
       expect(sesion.asegurarSesion).toHaveBeenCalledTimes(1);
       expect(await sesion.asegurarSesion.mock.results[0]?.value).toBe(UID_PREVIO);
@@ -248,7 +284,7 @@ describe('ReportarComponent', () => {
 
     it('si no se puede crear la sesión muestra SES-INI, no pide el aviso y lo reintenta al pulsar', async () => {
       const sesion = sesionSimulada(null, true);
-      const { fixture, consentimientos } = montar({ sesion: { provide: SesionService, useValue: sesion } });
+      const { fixture, consentimientos } = await montar({ sesion: { provide: SesionService, useValue: sesion } });
       await esperarPaso(fixture, 'error');
       expect(porTestid(fixture, 'error-captura')?.textContent).toContain('Código SES-INI');
       expect(consentimientos.cargarVigente).not.toHaveBeenCalled();
@@ -273,7 +309,7 @@ describe('ReportarComponent', () => {
 
       it('sin sesión persistida: una sola sesión anónima entre abrir y enviar', async () => {
         const supabase = supabaseSimulado(null);
-        const { fixture, cola } = montar({ supabase });
+        const { fixture, cola } = await montar({ supabase });
         await esperarPaso(fixture, 'consentimiento');
         expect(supabase.auth.signInAnonymously).toHaveBeenCalledTimes(1);
         expect(supabase.auth.signInAnonymously).toHaveBeenCalledWith({ options: {} });
@@ -284,7 +320,7 @@ describe('ReportarComponent', () => {
 
       it('con sesión persistida: nunca llama a signInAnonymously y envía con el uid persistido', async () => {
         const supabase = supabaseSimulado({ id: UID_PREVIO, is_anonymous: true });
-        const { fixture, cola } = montar({ supabase });
+        const { fixture, cola } = await montar({ supabase });
         await esperarPaso(fixture, 'consentimiento');
         await enviarSinVisor(fixture);
         expect(supabase.auth.signInAnonymously).not.toHaveBeenCalled();
@@ -299,7 +335,7 @@ describe('ReportarComponent', () => {
     it('sin sesión persistida pide el token «anonimo» y lo pasa a asegurarSesion', async () => {
       const puerto = puertoActivo();
       const sesion = sesionSimulada(null);
-      const { fixture } = montar({ sesion: { provide: SesionService, useValue: sesion }, puerto });
+      const { fixture } = await montar({ sesion: { provide: SesionService, useValue: sesion }, puerto });
       await esperarPaso(fixture, 'consentimiento');
       expect(puerto.obtenerToken).toHaveBeenCalledWith('anonimo', porTestid(fixture, 'captcha'));
       expect(sesion.tokens).toEqual(['token-anonimo']);
@@ -309,7 +345,7 @@ describe('ReportarComponent', () => {
     it('con sesión persistida no pide token aunque el puerto esté activo', async () => {
       const puerto = puertoActivo();
       const sesion = sesionSimulada(UID_PREVIO);
-      const { fixture } = montar({ sesion: { provide: SesionService, useValue: sesion }, puerto });
+      const { fixture } = await montar({ sesion: { provide: SesionService, useValue: sesion }, puerto });
       await esperarPaso(fixture, 'consentimiento');
       expect(puerto.obtenerToken).not.toHaveBeenCalled();
       expect(sesion.tokens).toEqual([null]);
@@ -318,7 +354,7 @@ describe('ReportarComponent', () => {
     it('si el proveedor no carga, la pantalla lo dice con CAP-CARGA y no crea la sesión', async () => {
       const puerto: PuertoCaptcha = { activo: true, obtenerToken: vi.fn(async () => Promise.reject({ codigo: 'CAP-CARGA', mensaje: 'x' })), reiniciar: vi.fn() };
       const sesion = sesionSimulada(null);
-      const { fixture, consentimientos } = montar({ sesion: { provide: SesionService, useValue: sesion }, puerto });
+      const { fixture, consentimientos } = await montar({ sesion: { provide: SesionService, useValue: sesion }, puerto });
       await esperarPaso(fixture, 'error');
       expect(porTestid(fixture, 'error-captura')?.textContent).toContain('Código CAP-CARGA');
       expect(sesion.asegurarSesion).not.toHaveBeenCalled();
@@ -327,10 +363,10 @@ describe('ReportarComponent', () => {
   });
 
   describe('consentimiento (E5)', () => {
-    it('con el aviso ya aceptado en el dispositivo pasa directo a la captura con el visor real (sin cámara en jsdom: mensaje accionable, sin selector de archivos)', async () => {
+    it('con el aviso ya aceptado en el dispositivo pasa directo a la captura con el visor real (sin cámara en jsdom: mensaje accionable; sin PUBLIC_CAPTURA_GALERIA, sin selector de archivos)', async () => {
       const sesion = sesionSimulada(UID_PREVIO);
       const consentimientos = consentimientoSimulado({ aceptado: true, guardado: ACEPTADO });
-      const { fixture } = montar({ sesion: { provide: SesionService, useValue: sesion }, consentimientos });
+      const { fixture } = await montar({ sesion: { provide: SesionService, useValue: sesion }, consentimientos });
       await esperarPaso(fixture, 'captura');
       expect(porTestid(fixture, 'btn-consentir')).toBeNull();
       expect(porTestid(fixture, 'indicador-pasos')?.getAttribute('data-paso')).toBe('2');
@@ -342,30 +378,31 @@ describe('ReportarComponent', () => {
       expect(porTestid(fixture, 'camara-no-disponible')?.textContent).toContain('Intentar de nuevo');
       expect((porTestid(fixture, 'btn-disparar') as HTMLButtonElement).disabled).toBe(true);
       expect(raiz(fixture).querySelector('input[type="file"]')).toBeNull();
+      expect(porTestid(fixture, 'btn-subir-galeria')).toBeNull();
       expect(porTestid(fixture, 'btn-revisar')).toBeNull();
     });
 
     it('sin red pero con un consentimiento guardado permite capturar; la base lo validará al enviar', async () => {
       const sesion = sesionSimulada(UID_PREVIO);
       const consentimientos = consentimientoSimulado({ falla: new ErrorConsentimiento('CON-RED'), guardado: ACEPTADO });
-      const { fixture } = montar({ sesion: { provide: SesionService, useValue: sesion }, consentimientos });
+      const { fixture } = await montar({ sesion: { provide: SesionService, useValue: sesion }, consentimientos });
       await esperarPaso(fixture, 'captura');
     });
 
     it('sin red y sin consentimiento guardado muestra CON-RED; sin aviso vigente, CON-SIN-AVISO con su mensaje humano', async () => {
       const sesion = sesionSimulada(UID_PREVIO);
-      const sinRed = montar({ sesion: { provide: SesionService, useValue: sesion }, consentimientos: consentimientoSimulado({ falla: new ErrorConsentimiento('CON-RED') }) });
+      const sinRed = await montar({ sesion: { provide: SesionService, useValue: sesion }, consentimientos: consentimientoSimulado({ falla: new ErrorConsentimiento('CON-RED') }) });
       await esperarPaso(sinRed.fixture, 'error');
       expect(porTestid(sinRed.fixture, 'error-captura')?.textContent).toContain('Código CON-RED');
       TestBed.resetTestingModule();
 
-      const sinAviso = montar({ sesion: { provide: SesionService, useValue: sesionSimulada(UID_PREVIO) }, consentimientos: consentimientoSimulado({ falla: new ErrorConsentimiento('CON-SIN-AVISO') }) });
+      const sinAviso = await montar({ sesion: { provide: SesionService, useValue: sesionSimulada(UID_PREVIO) }, consentimientos: consentimientoSimulado({ falla: new ErrorConsentimiento('CON-SIN-AVISO') }) });
       await esperarPaso(sinAviso.fixture, 'error');
       expect(porTestid(sinAviso.fixture, 'error-captura')?.textContent).toContain(new ErrorConsentimiento('CON-SIN-AVISO').mensajeHumano);
       expect(porTestid(sinAviso.fixture, 'error-captura')?.textContent).toContain('Código CON-SIN-AVISO');
       TestBed.resetTestingModule();
 
-      const desconocido = montar({ sesion: { provide: SesionService, useValue: sesionSimulada(UID_PREVIO) }, consentimientos: consentimientoSimulado({ falla: new TypeError('Failed to fetch') }) });
+      const desconocido = await montar({ sesion: { provide: SesionService, useValue: sesionSimulada(UID_PREVIO) }, consentimientos: consentimientoSimulado({ falla: new TypeError('Failed to fetch') }) });
       await esperarPaso(desconocido.fixture, 'error');
       expect(porTestid(desconocido.fixture, 'error-captura')?.textContent).toContain('Código CON-RED');
     });
@@ -373,7 +410,7 @@ describe('ReportarComponent', () => {
     it('aceptar el aviso guarda el consentimiento, pasa a la captura y, si había envíos que reconsentir, reprocesa la cola', async () => {
       const sesion = sesionSimulada(UID_PREVIO);
       const cola = colaSimulada({ reconsentidas: 2 });
-      const { fixture, consentimientos } = montar({ sesion: { provide: SesionService, useValue: sesion }, cola });
+      const { fixture, consentimientos } = await montar({ sesion: { provide: SesionService, useValue: sesion }, cola });
       await esperarPaso(fixture, 'consentimiento');
       interno(fixture).aceptarConsentimiento();
       await esperarPaso(fixture, 'captura');
@@ -387,7 +424,7 @@ describe('ReportarComponent', () => {
     async function abrirEnCaptura(cola = colaSimulada(), visor = true) {
       const sesion = sesionSimulada(UID_PREVIO);
       const consentimientos = consentimientoSimulado({ aceptado: true, guardado: ACEPTADO });
-      const montado = montar({ sesion: { provide: SesionService, useValue: sesion }, consentimientos, cola, visorFalso: visor });
+      const montado = await montar({ sesion: { provide: SesionService, useValue: sesion }, consentimientos, cola, visorFalso: visor });
       await esperarPaso(montado.fixture, 'captura');
       return { ...montado, sesion };
     }
@@ -531,6 +568,130 @@ describe('ReportarComponent', () => {
       porTestid(fixture, 'btn-reportar-otra')?.click();
       await esperarPaso(fixture, 'captura');
       expect(porTestid(fixture, 'recibo-reporte')).toBeNull();
+    });
+  });
+
+  describe('galería en modo demo (DA-61, PUBLIC_CAPTURA_GALERIA)', () => {
+    async function abrirConGaleria(galeria: '' | 'demo' = 'demo', cola = colaSimulada()) {
+      const sesion = sesionSimulada(UID_PREVIO);
+      const consentimientos = consentimientoSimulado({ aceptado: true, guardado: ACEPTADO });
+      const montado = await montar({ sesion: { provide: SesionService, useValue: sesion }, consentimientos, cola, visorFalso: true, galeria, galeriaFalsa: true });
+      await esperarPaso(montado.fixture, 'captura');
+      return montado;
+    }
+
+    const archivoPng = () => new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], 'no-se-envia.png', { type: 'image/png' });
+
+    async function elegirArchivo(fixture: ComponentFixture<ReportarComponent>, archivo = archivoPng()): Promise<void> {
+      const entrada = raiz(fixture).querySelector<HTMLInputElement>('[data-testid="input-galeria"]');
+      expect(entrada).not.toBeNull();
+      Object.defineProperty(entrada, 'files', { configurable: true, value: [archivo] });
+      entrada?.dispatchEvent(new Event('change'));
+      await esperarPaso(fixture, 'galeria');
+    }
+
+    function galeriaFalsa(fixture: ComponentFixture<ReportarComponent>): GaleriaFalsa {
+      return fixture.debugElement.query(By.directive(GaleriaFalsa)).componentInstance as GaleriaFalsa;
+    }
+
+    it('vacía: ni botón ni <input type="file"> en el DOM', async () => {
+      const { fixture } = await abrirConGaleria('');
+      expect(porTestid(fixture, 'btn-subir-galeria')).toBeNull();
+      expect(raiz(fixture).querySelector('input[type="file"]')).toBeNull();
+    });
+
+    it('demo: «Subir desde galería» con la insignia «Modo demo»; el input acepta solo imágenes del contrato y no lleva capture', async () => {
+      const { fixture } = await abrirConGaleria();
+      const boton = porTestid(fixture, 'btn-subir-galeria') as HTMLButtonElement;
+      expect(boton.textContent).toContain('Subir desde galería');
+      expect(porTestid(fixture, 'insignia-modo-demo')?.textContent).toContain('Modo demo');
+      const entradas = raiz(fixture).querySelectorAll<HTMLInputElement>('input[type="file"]');
+      expect(entradas).toHaveLength(1);
+      expect(entradas[0]?.accept).toBe('image/jpeg,image/png,image/webp,image/heic,image/heif');
+      expect(entradas[0]?.hasAttribute('capture')).toBe(false);
+      const clic = vi.spyOn(entradas[0]!, 'click').mockImplementation(() => undefined);
+      boton.click();
+      expect(clic).toHaveBeenCalledTimes(1);
+    });
+
+    it('elegir un archivo abre la galería (paso 2); su foto vuelve como disparo de galería, pasa a revisión con la insignia y el recibo la marca', async () => {
+      const { fixture, cola } = await abrirConGaleria();
+      await elegirArchivo(fixture);
+      expect(porTestid(fixture, 'indicador-pasos')?.getAttribute('data-paso')).toBe('2');
+      await vi.waitFor(async () => {
+        fixture.detectChanges();
+        await fixture.whenStable();
+        expect(porTestid(fixture, 'galeria-falsa')?.getAttribute('data-archivo')).toBe('8');
+      });
+
+      galeriaFalsa(fixture).lista.emit(disparoGaleria());
+      await esperarPaso(fixture, 'revision');
+      expect(interno(fixture).fotos()).toHaveLength(1);
+      expect(interno(fixture).fotos()[0]?.sha256).toMatch(/^[0-9a-f]{64}$/);
+      expect(porTestid(fixture, 'insignia-galeria')?.textContent).toContain('Foto de galería (modo demo)');
+      expect(interno(fixture).anuncio()).toBe(`Foto de galería añadida. Foto 1 de ${LIMITES_RESPALDO.max_fotos}`);
+
+      await interno(fixture).enviar(REVISION);
+      await esperarPaso(fixture, 'recibo');
+      const { payload } = (cola.encolar.mock.calls[0]?.[0] ?? {}) as unknown as { payload: { origen_captura: string; metadatos_captura: { via: string; archivo: unknown; escenario_demo: string } } };
+      expect(payload.origen_captura).toBe('galeria');
+      expect(payload.metadatos_captura).toMatchObject({ via: 'galeria', archivo: { mime_origen: 'image/png', exif_presente: false, convertido: true }, escenario_demo: 'mde_centro_habil_pico' });
+      expect(JSON.stringify(payload)).not.toContain('no-se-envia');
+      expect(porTestid(fixture, 'recibo-galeria')?.textContent).toContain('Foto de galería (modo demo)');
+    });
+
+    it('si el chunk de la galería no carga (sin red) lo dice y «Volver a la cámara» regresa a la captura', async () => {
+      const sesion = sesionSimulada(UID_PREVIO);
+      const consentimientos = consentimientoSimulado({ aceptado: true, guardado: ACEPTADO });
+      TestBed.configureTestingModule({ providers: [{ provide: CARGAR_GALERIA, useValue: async () => Promise.reject(new Error('ChunkLoadError')) }] });
+      const { fixture } = await montar({ sesion: { provide: SesionService, useValue: sesion }, consentimientos, visorFalso: true, galeria: 'demo' });
+      await esperarPaso(fixture, 'captura');
+      await elegirArchivo(fixture);
+      await vi.waitFor(async () => {
+        fixture.detectChanges();
+        await fixture.whenStable();
+        expect(porTestid(fixture, 'error-galeria-carga')).not.toBeNull();
+      });
+      [...raiz(fixture).querySelectorAll<HTMLButtonElement>('[data-testid="error-galeria-carga"] button')].find((b) => b.textContent?.includes('Volver a la cámara'))?.click();
+      await esperarPaso(fixture, 'captura');
+      expect(interno(fixture).fotos()).toHaveLength(0);
+    });
+
+    it('«Volver a la cámara» cierra la galería sin añadir fotos', async () => {
+      const { fixture } = await abrirConGaleria();
+      await elegirArchivo(fixture);
+      await vi.waitFor(async () => {
+        fixture.detectChanges();
+        await fixture.whenStable();
+        expect(porTestid(fixture, 'galeria-falsa')).not.toBeNull();
+      });
+      galeriaFalsa(fixture).cancelar.emit();
+      await esperarPaso(fixture, 'captura');
+      expect(interno(fixture).fotos()).toHaveLength(0);
+      expect(porTestid(fixture, 'btn-subir-galeria')).not.toBeNull();
+    });
+
+    it('un reporte con fotos de la cámara no ofrece la galería; si la principal es de galería, sí (hasta el cupo)', async () => {
+      const { fixture } = await abrirConGaleria();
+      visorFalso(fixture).disparo.emit(disparo(1));
+      await vi.waitFor(async () => {
+        fixture.detectChanges();
+        await fixture.whenStable();
+        expect(interno(fixture).fotos()).toHaveLength(1);
+      });
+      expect(porTestid(fixture, 'btn-subir-galeria')).toBeNull();
+      expect(raiz(fixture).querySelector('input[type="file"]')).toBeNull();
+
+      const i = interno(fixture);
+      i.fotos.set([{ ...FOTO, metadatos: disparoGaleria().metadatos }]);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(porTestid(fixture, 'btn-subir-galeria')).not.toBeNull();
+
+      i.fotos.set([{ ...FOTO, metadatos: disparoGaleria().metadatos }, FOTO_2, { ...FOTO_2, evidencia_id: '0e2e0000-0000-4000-8000-0000000000f3' }]);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(porTestid(fixture, 'btn-subir-galeria')).toBeNull();
     });
   });
 });

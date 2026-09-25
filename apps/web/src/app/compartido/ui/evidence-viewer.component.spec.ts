@@ -63,7 +63,8 @@ async function pintar(evidencias: readonly VistaEvidencia[], entradas: Entradas 
   await refrescar();
   const raiz = fixture.nativeElement as HTMLElement;
   const porTestid = (id: string) => raiz.querySelector<HTMLElement>(`[data-testid="${id}"]`);
-  return { fixture, raiz, porTestid, refrescar, salidas };
+  const todos = (id: string) => [...raiz.querySelectorAll<HTMLElement>(`[data-testid="${id}"]`)];
+  return { fixture, raiz, porTestid, todos, refrescar, salidas };
 }
 
 describe('EvidenceViewerComponent', () => {
@@ -105,6 +106,36 @@ describe('EvidenceViewerComponent', () => {
     conmutador?.click();
     await refrescar();
     expect(porTestid('toggle-overlays')?.getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('capas conmutables (T14): punto del ciudadano, caja del dispositivo, hechos NeuroCNT y detecciones, con leyenda', async () => {
+    const cajas = construirCajas(
+      [{ clase: 'persona', bbox: [0, 0, 0.1, 0.3], confianza: 0.61 }],
+      [],
+      {
+        dispositivo: { bbox: [0.2, 0.2, 0.4, 0.4], clase: 'car', confianza: 0.88 },
+        hechos: [{ id: 'h1', etiqueta: 'Posición: andén', bbox: [0.3, 0.5, 0.2, 0.2], confianza: 0.9 }],
+      },
+    );
+    const { porTestid, todos, refrescar } = await pintar([vista({ cajas, punto: { x: 0.5, y: 0.66 } })]);
+    const capas = todos('capas-visor')[0];
+    expect([...(capas?.querySelectorAll<HTMLElement>('[role="switch"]') ?? [])].map((b) => b.dataset['capa'])).toEqual([
+      'punto',
+      'dispositivo',
+      'hechos',
+      'analisis',
+    ]);
+    expect(capas?.textContent).toContain('Punto marcado por el ciudadano');
+    expect(todos('deteccion').map((d) => d.dataset['tipo'])).toEqual(['dispositivo', 'hecho', 'deteccion']);
+
+    porTestid('toggle-capa-hechos')?.click();
+    await refrescar();
+    expect(porTestid('toggle-capa-hechos')?.getAttribute('aria-checked')).toBe('false');
+    expect(todos('deteccion').map((d) => d.dataset['tipo'])).toEqual(['dispositivo', 'deteccion']);
+
+    porTestid('toggle-overlays')?.click();
+    await refrescar();
+    expect(porTestid('capas-visor')).toBeNull();
   });
 
   it('sin versión redactada avisa y nunca cae al original', async () => {

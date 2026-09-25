@@ -54,6 +54,29 @@ def test_crear_reporte_reenvia_el_jwt_del_usuario_y_la_anon_key() -> None:
     assert creado.estado == "recibido"
 
 
+def test_crear_reporte_devuelve_el_numero_de_expediente_y_envia_los_metadatos() -> None:
+    metadatos = d.metadatos_captura("galeria")
+
+    def manejar(peticion: httpx.Request) -> httpx.Response:
+        assert da.cuerpo_json(peticion)["p_metadatos_captura"] == metadatos
+        return da.respuesta_json(
+            200,
+            [{"reporte_id": str(d.REPORTE_ID), "estado": "recibido", "recibido_en": "2026-09-15T12:00:01+00:00", "numero_expediente": "QTP-2026-000042"}],
+        )
+
+    cliente, _ = da.cliente_http(manejar)
+    creado = RepositorioPostgrest(da.SUPABASE_URL, da.ANON_KEY, cliente).crear_reporte(USUARIO, {"p_metadatos_captura": metadatos})
+    assert creado.numero_expediente == "QTP-2026-000042"
+
+
+def test_crear_reporte_con_numero_fuera_de_formato_es_respuesta_invalida() -> None:
+    fila = {"reporte_id": str(d.REPORTE_ID), "estado": "recibido", "recibido_en": "2026-09-15T12:00:01+00:00", "numero_expediente": "42"}
+    cliente, _ = da.cliente_http(lambda p: da.respuesta_json(200, fila))
+    with pytest.raises(ErrorDominio) as exc:
+        RepositorioPostgrest(da.SUPABASE_URL, da.ANON_KEY, cliente).crear_reporte(USUARIO, {})
+    assert (exc.value.code, exc.value.tipo) == ("respuesta_invalida", "dependencia")
+
+
 def test_crear_reporte_acepta_la_fila_como_lista() -> None:
     cliente, _ = da.cliente_http(lambda p: da.respuesta_json(200, [{"reporte_id": str(d.REPORTE_ID), "estado": "recibido", "recibido_en": "2026-09-15T12:00:01+00:00"}]))
     assert RepositorioPostgrest(da.SUPABASE_URL, da.ANON_KEY, cliente).crear_reporte(USUARIO, {}).reporte_id == str(d.REPORTE_ID)
@@ -72,6 +95,10 @@ def test_crear_reporte_acepta_la_fila_como_lista() -> None:
         (403, {"code": "42501", "message": "permission denied for function crear_reporte"}, "acceso_denegado", "prohibido"),
         (400, {"code": "22P02", "message": "invalid input syntax for type uuid"}, "contrato_invalido", "invalido"),
         (400, {"code": "23514", "message": "new row violates check constraint"}, "contrato_invalido", "invalido"),
+        (400, {"code": "P0001", "message": "metadatos_incoherentes: via camara no corresponde a origen_captura galeria"}, "metadatos_incoherentes", "invalido"),
+        (400, {"code": "P0001", "message": "consentimiento_invalido: el hash enviado no corresponde al aviso vigente"}, "consentimiento_invalido", "invalido"),
+        (400, {"code": "P0001", "message": "aviso_legal_no_vigente: el aviso x no existe o ya fue cerrado"}, "aviso_legal_no_vigente", "invalido"),
+        (400, {"code": "23514", "message": "new row for relation \"reportes\" violates check constraint \"reportes_metadatos_captura_esquema\""}, "contrato_invalido", "invalido"),
         (500, {"code": "XX000", "message": "internal error con detalle"}, "base_datos_no_disponible", "dependencia"),
         (503, "no json", "base_datos_no_disponible", "dependencia"),
     ],
@@ -352,6 +379,7 @@ def test_verificar_autenticar_y_constancias() -> None:
     assert sql == SQL_INSERT_AUDITORIA
     assert params[:4] == ("sistema", d.UID, "api", "api.original_recibido") and params[5] is None
     assert json.loads(params[9]) == {"sha256": "ab" * 32, "ruta_sha256": "cd" * 32, "tamano_bytes": 10, "mime": "image/jpeg"}
+    assert params[10:] == (None, None, None)
     assert all(conexion.estados == ["commit"] for conexion in conexiones)
 
 
@@ -374,7 +402,10 @@ def test_auditar_con_contexto_completa_rol_ip_y_user_agent() -> None:
     repo.auditar_con_contexto(registro, ip="127.0.0.1", user_agent="ua/1.0")
     [(sql, params)] = conexiones[0].transacciones[0]
     assert sql == SQL_INSERT_AUDITORIA
-    assert params == ("sistema", d.UID, "api", "api.url_evidencia_firmada", None, "127.0.0.1", "ua/1.0", "ok", 12, '{"original":false}')
+    assert params == (
+        "sistema", d.UID, "api", "api.url_evidencia_firmada", None, "127.0.0.1", "ua/1.0", "ok", 12, '{"original":false}',
+        None, None, None,
+    )
     repo.auditar(registro)
     assert conexiones[1].transacciones[0][0][1][5] is None
 

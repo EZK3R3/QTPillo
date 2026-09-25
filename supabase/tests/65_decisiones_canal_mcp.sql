@@ -466,7 +466,7 @@ values ('56000000-0000-4000-8000-00000000f156', 'clave-t56', 'MCowBQYDK2VwAyEA',
 do $$ begin
   perform set_config('qtpillo.t56_firmado', pg_temp.como('qtpillo_api', null,
     format($f$select 'firmado' from (select public.firmar_evento(%L::bigint,
-             '56000000-0000-4000-8000-00000000f156'::uuid, '\x5601'::bytea)) as f$f$,
+             '56000000-0000-4000-8000-00000000f156'::uuid, decode(repeat('56', 64), 'hex'))) as f$f$,
            coalesce(pg_temp.j('qtpillo.t56_a1') ->> 'evento_id', '-1'))), true);
   perform set_config('qtpillo.t56_firmas_a1',
     pg_temp.firmas('56000000-0000-4000-8000-0000000000a1'), true);
@@ -501,7 +501,7 @@ select is(current_setting('qtpillo.t56_firmado', true), 'firmado',
   'qtpillo_api firma con firmar_evento() el evento de la decision, antes de la repeticion');             -- 55
 select is(pg_temp.firmas('56000000-0000-4000-8000-0000000000a1'),
   coalesce(pg_temp.j('qtpillo.t56_a1') ->> 'secuencia', '<sin secuencia>')
-    || ':5601:56000000-0000-4000-8000-00000000f156',
+    || ':' || repeat('56', 64) || ':56000000-0000-4000-8000-00000000f156',
   'la unica firma de la cadena de a1 es esa: la del evento decision_registrada');                        -- 56
 select is(pg_temp.firmas('56000000-0000-4000-8000-0000000000a1'),
   current_setting('qtpillo.t56_firmas_a1', true),

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * DA-15: echarts, zrender, ngx-echarts y @cfworker/json-schema viajan solo en los chunks lazy de métricas,
- * mapa y administración. Lee el metafile de esbuild que `ng build --stats-json` escribe en dist/web/stats.json
+ * mapa y administración; @mediapipe/tasks-vision (detector de vehículos) y exifr/piexifjs (EXIF) solo en chunks que carga la captura. Lee el metafile de esbuild que `ng build --stats-json` escribe en dist/web/stats.json
  * y termina con exit 1 si un archivo del bundle inicial incluye alguno de esos paquetes. Sin dependencias.
  *
  * Bundle inicial = los scripts que carga dist/web/browser/index.html (`<script src>` y `<link rel="modulepreload">`)
@@ -20,11 +20,21 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { leerEnv, valorEntorno } from './generar-environment.mjs';
+import { SUPERFICIES_CON_WASM } from './cabeceras-hosting.mjs';
+import { fuentesCsp, leerEnv, valorEntorno } from './generar-environment.mjs';
 
 const raiz = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-export const PATRONES_PROHIBIDOS = ['node_modules/echarts/', 'node_modules/zrender/', 'node_modules/ngx-echarts/', 'node_modules/@cfworker/'];
+export const PATRONES_PROHIBIDOS = [
+  'node_modules/echarts/',
+  'node_modules/zrender/',
+  'node_modules/ngx-echarts/',
+  'node_modules/@cfworker/',
+  'node_modules/@mediapipe/',
+  // T10: lectura y escritura de EXIF, solo con `import()` dentro de la captura.
+  'node_modules/exifr/',
+  'node_modules/piexifjs/',
+];
 
 const CANDIDATOS_STATS = ['dist/web/stats.json', 'dist/web/browser/stats.json'];
 const INDEX_DIST = 'dist/web/browser/index.html';
@@ -131,6 +141,10 @@ export const COMPARTIDOS = {
     'src/app/funcionalidades/captura/servicios/retencion-cola.ts',
     'src/app/funcionalidades/captura/servicios/subida-evidencias.service.ts',
     'src/app/funcionalidades/captura/ingesta/puerto-ingesta.ts',
+    // Lógica pura del catálogo que reutiliza el expediente (T14): la multa del año en la ficha de la infracción y la
+    // semana de pico y placa explicada. Sin rutas ni componentes del portal.
+    'src/app/funcionalidades/infracciones/valores.ts',
+    'src/app/funcionalidades/infracciones/picoplaca.ts',
   ],
   todo: [],
 };
@@ -154,6 +168,21 @@ export function modulosAjenos(stats, superficie) {
     if (entradas.length) hallazgos.push({ chunk: salida, entradas });
   }
   return hallazgos;
+}
+
+/**
+ * A-06: la meta CSP del index construido lleva `'wasm-unsafe-eval'` en `script-src` solo si la superficie ejecuta
+ * WebAssembly (el detector de la captura: `portal` y `todo`, como las cabeceras del hosting). El backoffice no lo lleva,
+ * así que su documento queda protegido aunque el hosting no envíe la cabecera. Devuelve el problema o `null`.
+ */
+export function problemaWasmIndex(html, superficie) {
+  const fuentes = fuentesCsp(html, 'script-src').map((f) => f.toLowerCase());
+  if (!fuentes.length) return 'el index no declara script-src en su meta CSP';
+  const conWasm = fuentes.includes("'wasm-unsafe-eval'");
+  const debe = SUPERFICIES_CON_WASM.includes(superficie);
+  if (conWasm && !debe) return `la superficie ${superficie} no ejecuta WebAssembly y su meta CSP lleva 'wasm-unsafe-eval'`;
+  if (!conWasm && debe) return `la superficie ${superficie} necesita 'wasm-unsafe-eval' (detector de vehículos) y su meta CSP no lo lleva`;
+  return null;
 }
 
 function leerArgumento(argumentos, nombre) {
@@ -189,7 +218,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     console.error('verificar-chunks: echarts, zrender, ngx-echarts y @cfworker/json-schema solo pueden importarse desde rutas lazy (metricas, mapa, admin).');
     process.exit(1);
   }
-  console.log('verificar-chunks: ningún chunk inicial incluye echarts, zrender, ngx-echarts ni @cfworker/json-schema.');
+  console.log('verificar-chunks: ningún chunk inicial incluye echarts, zrender, ngx-echarts, @cfworker/json-schema, @mediapipe/tasks-vision, exifr ni piexifjs.');
 
   const indiceSuperficie = argumentos.indexOf('--superficie');
   const superficie =
@@ -207,4 +236,15 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     process.exit(1);
   }
   console.log(`verificar-chunks: superficie ${superficie}: ningún archivo del build incluye rutas de otra superficie.`);
+
+  if (existsSync(rutaIndex)) {
+    const problema = problemaWasmIndex(readFileSync(rutaIndex, 'utf8'), superficie);
+    if (problema) {
+      console.error(`verificar-chunks: ${problema} (A-06). Construye con scripts/construir.mjs: la configuración backoffice usa src/index.backoffice.html.`);
+      process.exit(1);
+    }
+    console.log(
+      `verificar-chunks: superficie ${superficie}: la meta CSP del index ${SUPERFICIES_CON_WASM.includes(superficie) ? "lleva 'wasm-unsafe-eval' (detector)" : "no lleva 'wasm-unsafe-eval'"}.`,
+    );
+  }
 }

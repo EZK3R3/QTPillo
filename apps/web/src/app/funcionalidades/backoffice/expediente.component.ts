@@ -17,25 +17,35 @@ import type { DecisionRegistradaV1 } from '@contratos/generated/ts/decision_regi
 import { AccesoNoRegistrado } from '../../compartido/clientes/acceso-evidencia';
 import { ETIQUETA_MOTIVO_ORIGINAL, traducirErrorApi } from '../../compartido/clientes/api-custodia.logica';
 import { SesionService } from '../../compartido/clientes/sesion.service';
+import { ETIQUETA_VERIFICACION, esAlarmaFirma, huellaCorta, type VerificacionFirma } from '../../compartido/custodia/firma.logica';
 import { AvisoComponent } from '../../compartido/ui/aviso.component';
 import { ChainTimelineComponent } from '../../compartido/ui/chain-timeline.component';
 import { EsqueletoComponent } from '../../compartido/ui/esqueleto.component';
 import { EstadoVacioComponent } from '../../compartido/ui/estado-vacio.component';
 import { EvidenceViewerComponent, type VistaEvidencia } from '../../compartido/ui/evidence-viewer.component';
-import { construirCajas } from '../../compartido/ui/evidence-viewer.logica';
+import { construirCajas, leerPunto } from '../../compartido/ui/evidence-viewer.logica';
 import { formatearFechaHora, formatearNumero } from '../../compartido/ui/formato-es-co';
-import { HashComponent } from '../../compartido/ui/hash.component';
-import { esEnlaceSeguro } from '../../compartido/ui/markdown-seguro.component';
-import { PlateTagComponent } from '../../compartido/ui/plate-tag.component';
 import { ScoreCardComponent } from '../../compartido/ui/score-card.component';
 import { evidenciaDeterminante } from '../../compartido/ui/score-card.logica';
 import { ATAJOS_EXPEDIENTE, ATAJOS_GENERALES, ATAJOS_VISOR, abrirAyudaAtajos, esTeclaDeAtajo } from './ayuda-atajos.component';
 import { DecisionComponent, type DecisionRegistradaEvento } from './decision.component';
 import { ETIQUETA_ACCION, ETIQUETA_CATEGORIA, type AccionDecision, type ContextoDecision } from './decision.logica';
-import { EstadoChipComponent } from './estado-chip.component';
+import { CabeceraExpedienteComponent } from './expediente/cabecera-expediente.component';
+import { ContextoHechoComponent } from './expediente/contexto-hecho.component';
+import { FichaInfraccionComponent } from './expediente/ficha-infraccion.component';
+import { GuiaEstadoComponent } from './expediente/guia-estado.component';
+import { fichasInfraccion } from './expediente/infraccion.logica';
+import { MetadatosCapturaComponent } from './expediente/metadatos-captura.component';
+import { PicoPlacaExplicadoComponent } from './expediente/pico-placa-explicado.component';
+import { explicarPicoPlaca } from './expediente/picoplaca.logica';
+import { ResumenCasoComponent } from './expediente/resumen-caso.component';
+import { contextoCadena, resumenCaso } from './expediente/resumen.logica';
+import { TrazabilidadAnalisisComponent } from './expediente/trazabilidad-analisis.component';
+import { VehiculoObjetivoComponent } from './expediente/vehiculo-objetivo.component';
+import { compararTipos, evidenciaPrincipal, hechoPorClave, objetivoDelExpediente } from './expediente/vehiculo.logica';
 import { abrirMotivoOriginal } from './motivo-original.component';
 import { NavegacionBackofficeComponent } from './navegacion-backoffice.component';
-import { ETIQUETA_FUENTE, fraseProppuesta, hayGuardrailActivo, reglaSinCotejar } from './propuestas.logica';
+import { reglaSinCotejar } from './propuestas.logica';
 import { BandejaService } from './servicios/bandeja.service';
 import { EvidenciaOriginalService, type OriginalAbierto } from './servicios/evidencia-original.service';
 import { ExpedienteService, type EvidenciaDerivada, type ExpedienteCompleto } from './servicios/expediente.service';
@@ -44,12 +54,28 @@ type EstadoCarga = 'cargando' | 'listo' | 'no-encontrado' | 'error';
 
 const TECLAS_DECISION: Readonly<Record<string, AccionDecision>> = { a: 'aprobar', r: 'rechazar', d: 'devolver', u: 'marcar_duplicado' };
 
+/** Secciones del índice, en orden de lectura (id del encabezado → texto). */
+const SECCIONES: readonly { readonly id: string; readonly etiqueta: string }[] = [
+  { id: 'exp-guia', etiqueta: 'Guía' },
+  { id: 'exp-evidencia', etiqueta: 'Evidencia' },
+  { id: 'exp-vehiculo', etiqueta: 'Vehículo' },
+  { id: 'exp-infraccion', etiqueta: 'Infracción' },
+  { id: 'exp-score', etiqueta: 'Score' },
+  { id: 'exp-captura', etiqueta: 'Captura' },
+  { id: 'exp-contexto', etiqueta: 'Contexto' },
+  { id: 'exp-analisis', etiqueta: 'Análisis' },
+  { id: 'exp-cadena', etiqueta: 'Cadena' },
+  { id: 'exp-decisiones', etiqueta: 'Decisiones' },
+];
+
 /**
- * Expediente (E8b) con el layout de §8.2: evidencia a la izquierda, argumento (score card y cadena)
- * a la derecha, decisión abajo y siempre visible. Autor: «ciudadano», nunca su id. Placas en claro
- * solo aquí (V/A) y «— ilegible —» cuando corresponde. Al cargar solo se descargan las redactadas; el mapa
- * forense se pide la primera vez que se abre su pestaña (N-04) y el original solo lo abre administración
- * con motivo por la API de custodia, como `blob:` revocado al vencer, al cambiar de pestaña o al salir (DA-06).
+ * Expediente (E8b, T14): cabecera, resumen «en diez segundos», guía del estado y dos columnas (§8.2) —la evidencia y
+ * los hechos a la izquierda (visor con capas, vehículo objetivo con lupa, metadatos con procedencia, contexto), el
+ * argumento a la derecha (infracción propuesta con su ficha oficial y pico y placa, score card, trazabilidad del
+ * análisis, cadena con firmas verificadas en el navegador, decisiones)— y la decisión abajo, siempre visible. Las
+ * secciones pesadas se cargan diferidas (`@defer`), el verificador Ed25519 con `import()` y la guía completa también.
+ * Autor: «ciudadano», nunca su id. Placas en claro solo aquí (V/A). Al cargar solo se descargan las redactadas; el
+ * mapa forense se pide al abrir su pestaña (N-04) y el original solo lo abre administración con motivo (DA-06).
  */
 @Component({
   selector: 'qx-expediente',
@@ -57,16 +83,22 @@ const TECLAS_DECISION: Readonly<Record<string, AccionDecision>> = { a: 'aprobar'
   imports: [
     RouterLink,
     NavegacionBackofficeComponent,
-    EstadoChipComponent,
-    HashComponent,
     EsqueletoComponent,
     EstadoVacioComponent,
     AvisoComponent,
     EvidenceViewerComponent,
     ScoreCardComponent,
     ChainTimelineComponent,
-    PlateTagComponent,
     DecisionComponent,
+    CabeceraExpedienteComponent,
+    ResumenCasoComponent,
+    GuiaEstadoComponent,
+    FichaInfraccionComponent,
+    PicoPlacaExplicadoComponent,
+    VehiculoObjetivoComponent,
+    MetadatosCapturaComponent,
+    ContextoHechoComponent,
+    TrazabilidadAnalisisComponent,
   ],
   host: { '(document:keydown)': 'alTeclaGlobal($event)' },
   template: `
@@ -89,25 +121,25 @@ const TECLAS_DECISION: Readonly<Record<string, AccionDecision>> = { a: 'aprobar'
         }
         @case ('listo') {
           @if (datos(); as d) {
-            <header class="cabecera" data-testid="expediente-cabecera">
-              <a routerLink="/backoffice" class="volver" aria-keyshortcuts="b">← Bandeja</a>
-              <h1 class="titulo"><span class="mono">{{ d.reporte.numeroExpediente ?? 'Sin expediente' }}</span></h1>
-              <qx-estado-chip [estado]="d.reporte.estado" />
-              <dl class="datos">
-                <div><dt>Recibido (servidor)</dt><dd>{{ fecha(d.reporte.recibidoEn) }}</dd></div>
-                <div><dt>Ciudad</dt><dd>{{ d.reporte.ciudad ?? 'Fuera de las ciudades activas' }}</dd></div>
-                <div><dt>Tipo declarado</dt><dd>{{ d.reporte.tipoDeclarado ?? '—' }}</dd></div>
-                <div><dt>Captura</dt><dd>{{ d.reporte.origenCaptura === 'live' ? 'En vivo' : d.reporte.origenCaptura }}</dd></div>
-                <div><dt>Precisión GPS</dt><dd>{{ d.reporte.precisionGpsM !== null ? '± ' + fmt(d.reporte.precisionGpsM, 0) + ' m' : '—' }}</dd></div>
-                <div><dt>Autor</dt><dd>ciudadano</dd></div>
-              </dl>
-            </header>
+            <qx-cabecera-expediente [reporte]="d.reporte" [version]="versionAnalisis()" />
+            <qx-resumen-caso [tarjetas]="resumen()" (ir)="irA($event)" />
+
+            <nav class="indice" aria-label="Secciones del expediente" data-testid="indice-expediente">
+              @for (s of secciones; track s.id) {
+                <button type="button" (click)="irA(s.id)">{{ s.etiqueta }}</button>
+              }
+            </nav>
+
+            <section aria-labelledby="exp-guia" class="guia">
+              <h2 id="exp-guia" class="qx-visually-hidden" tabindex="-1">Guía de este estado</h2>
+              <qx-guia-estado [estado]="d.reporte.estado" [accionesPresentes]="accionesCadena()" (abrirGuia)="abrirGuiaCompleta()" />
+            </section>
 
             <div class="columnas">
               <div class="columna">
                 <section aria-labelledby="exp-evidencia">
-                  <h2 id="exp-evidencia">Evidencia</h2>
-                  @defer (on viewport) {
+                  <h2 id="exp-evidencia" tabindex="-1">Evidencia</h2>
+                  @defer (on viewport; on idle) {
                     <qx-evidence-viewer
                       [evidencias]="vistas()"
                       [determinanteId]="determinanteId()"
@@ -125,98 +157,78 @@ const TECLAS_DECISION: Readonly<Record<string, AccionDecision>> = { a: 'aprobar'
                   } @placeholder {
                     <qx-esqueleto [lineas]="1" alto="360px" />
                   }
-                  <ul class="huellas" aria-label="Integridad de los originales">
-                    @for (o of d.originales; track o.id) {
-                      <li>
-                        Evidencia {{ o.orden }} ·
-                        <qx-hash [valor]="o.sha256" etiqueta="huella SHA-256" [copiable]="false" /> ·
-                        {{ o.hashCoincide === true ? 'la huella del cliente coincide' : o.hashCoincide === false ? 'la huella del cliente NO coincide' : 'sin huella del cliente' }}
-                      </li>
-                    }
-                  </ul>
                 </section>
 
-                <section aria-labelledby="exp-vehiculos">
-                  <h2 id="exp-vehiculos">Vehículos</h2>
-                  @if (d.vehiculos.length) {
-                    <ul class="vehiculos" data-testid="vehiculos">
-                      @for (v of vehiculosOrdenados(); track v.id) {
-                        <li>
-                          <strong>{{ v.esObjetivo ? 'Objetivo' : 'Otro' }}</strong> · {{ v.tipoVehiculo ?? 'tipo sin determinar' }} ·
-                          <qx-plate-tag [placa]="v.placa" [legible]="v.placaLegible" [enmascarar]="false" />
-                          @if (v.placaConfianza !== null && v.placaLegible) { · lectura {{ fmt(v.placaConfianza, 2) }} }
-                        </li>
-                      }
-                    </ul>
-                  } @else {
-                    <p class="nota">Sin vehículos detectados.</p>
+                <section aria-labelledby="exp-vehiculo">
+                  <h2 id="exp-vehiculo" tabindex="-1">Vehículo objetivo</h2>
+                  @defer (on viewport; on idle) {
+                    <qx-vehiculo-objetivo
+                      [objetivo]="objetivo()"
+                      [url]="lupaUrl()"
+                      [anchoPx]="lupaDimensiones().ancho"
+                      [altoPx]="lupaDimensiones().alto"
+                      [punto]="lupaPunto()"
+                      [comparacion]="comparacionTipos()"
+                      [hechos]="hechos()"
+                      [vehiculo]="vehiculoObjetivo()"
+                    />
+                  } @placeholder {
+                    <qx-esqueleto [lineas]="4" />
                   }
                 </section>
 
-                <section aria-labelledby="exp-propuestas" data-testid="propuestas">
-                  <h2 id="exp-propuestas">Propuestas de clasificación</h2>
-                  @if (sinCotejar()) {
-                    <qx-aviso tono="warning" titulo="Regla sin cotejar" testid="aviso-regla-sin-cotejar-propuestas">
-                      La regla aplicable no está verificada: ninguna sanción automática.
-                    </qx-aviso>
+                <section aria-labelledby="exp-captura">
+                  <h2 id="exp-captura" tabindex="-1">Metadatos de la captura</h2>
+                  @defer (on viewport; on idle) {
+                    <qx-metadatos-captura [reporte]="d.reporte" [originales]="d.originales" />
+                  } @placeholder {
+                    <qx-esqueleto [lineas]="6" />
                   }
-                  @for (p of d.propuestas; track p.id) {
-                    <article class="propuesta" [attr.data-fuente]="p.fuente" data-testid="propuesta">
-                      <p class="frase"><strong>{{ etiquetaFuente[p.fuente] }}</strong> · {{ frase(p) }}</p>
-                      @if (!p.esquemaValido) {
-                        <qx-aviso tono="warning">La salida no cumplió su esquema: tómala solo como pista.</qx-aviso>
-                      }
-                      @if (p.motor) {
-                        <p class="nota">
-                          Regla {{ p.motor.reglaVerificada === true ? 'verificada' : p.motor.reglaVerificada === false ? 'sin verificar' : 'sin dato' }} ·
-                          {{ p.motor.aplica === true ? 'aplica' : p.motor.aplica === false ? 'no aplica' : 'aplicación sin dato' }}
-                          @if (p.motor.motivo) { · {{ p.motor.motivo }} }
-                        </p>
-                      }
-                      <ul class="guardrails" [attr.aria-label]="'Guardrails de ' + etiquetaFuente[p.fuente]">
-                        @for (g of p.guardrails; track g.clave) {
-                          <li [class.activo]="g.activo">{{ g.etiqueta }}: {{ g.activo ? 'sí' : 'no' }}</li>
-                        }
-                      </ul>
-                      @if (hayGuardrail(p)) {
-                        <p class="nota alerta">Hay alertas activas: revisa la evidencia antes de confirmar.</p>
-                      }
-                      <details>
-                        <summary>Razonamiento</summary>
-                        <p class="razonamiento">{{ p.razonamiento }}</p>
-                      </details>
-                      @if (p.soportes.length) {
-                        <details>
-                          <summary>Soportes normativos ({{ p.soportes.length }})</summary>
-                          <ul class="soportes">
-                            @for (s of p.soportes; track $index) {
-                              <li>
-                                @if (s.url && enlaceSeguro(s.url)) {
-                                  <a [href]="s.url" target="_blank" rel="noopener noreferrer">{{ s.titulo ?? s.referencia ?? s.url }}</a>
-                                } @else {
-                                  {{ s.titulo ?? s.referencia ?? 'Fuente sin título' }}
-                                }
-                                <blockquote>{{ s.fragmento }}</blockquote>
-                              </li>
-                            }
-                          </ul>
-                        </details>
-                      }
-                    </article>
-                  } @empty {
-                    <p class="nota">Sin propuestas registradas: clasifica manualmente.</p>
-                  }
-                  @if (!d.soportesDisponibles) {
-                    <p class="nota">Los soportes normativos no están disponibles para tu rol en este momento.</p>
+                </section>
+
+                <section aria-labelledby="exp-contexto">
+                  <h2 id="exp-contexto" tabindex="-1">Contexto del hecho</h2>
+                  @defer (on viewport; on idle) {
+                    <qx-contexto-hecho [lectura]="d.contexto ?? sinLectura" />
+                  } @placeholder {
+                    <qx-esqueleto [lineas]="3" />
                   }
                 </section>
               </div>
 
               <div class="columna">
+                <section aria-labelledby="exp-infraccion" data-testid="propuestas">
+                  <h2 id="exp-infraccion" tabindex="-1">{{ infraccionConfirmada() ? 'Infracción confirmada' : 'Infracción propuesta' }}</h2>
+                  @if (sinCotejar()) {
+                    <qx-aviso tono="warning" titulo="Regla sin cotejar" testid="aviso-regla-sin-cotejar-propuestas">
+                      La regla aplicable no está verificada: ninguna sanción automática.
+                    </qx-aviso>
+                  }
+                  @for (f of fichas(); track (f.confirmada ? 'h:' : 'p:') + f.codigo) {
+                    <qx-ficha-infraccion [ficha]="f" [sinCotejar]="sinCotejar()" />
+                  } @empty {
+                    <p class="nota" data-testid="sin-propuestas">Sin propuestas registradas: clasifica manualmente con la evidencia y el catálogo.</p>
+                  }
+                  @if (!d.soportesDisponibles) {
+                    <p class="nota">Los soportes normativos no están disponibles para tu rol en este momento.</p>
+                  }
+                  @if (d.catalogo && !d.catalogo.disponible) {
+                    <p class="nota">La ficha oficial del catálogo no está disponible en este momento.</p>
+                  }
+                  @if (picoPlaca(); as pp) {
+                    <h3 class="sub" id="exp-picoplaca">Pico y placa, explicado</h3>
+                    @defer (on viewport; on idle) {
+                      <qx-pico-placa-explicado [e]="pp" />
+                    } @placeholder {
+                      <qx-esqueleto [lineas]="3" />
+                    }
+                  }
+                </section>
+
                 <section aria-labelledby="exp-score">
-                  <h2 id="exp-score">Score anti-fraude</h2>
+                  <h2 id="exp-score" tabindex="-1">Score anti-fraude</h2>
                   @if (d.score?.card; as card) {
-                    @defer (on viewport) {
+                    @defer (on viewport; on idle) {
                       <qx-score-card [card]="card" [evidenciaId]="evidenciaScore()" (evidenciaCambio)="alElegirEnScore($event)" />
                     } @placeholder {
                       <qx-esqueleto [lineas]="8" />
@@ -232,25 +244,58 @@ const TECLAS_DECISION: Readonly<Record<string, AccionDecision>> = { a: 'aprobar'
                   }
                 </section>
 
+                <section aria-labelledby="exp-analisis">
+                  <h2 id="exp-analisis" tabindex="-1">Trazabilidad del análisis</h2>
+                  @defer (on viewport; on idle) {
+                    <qx-trazabilidad-analisis [lectura]="d.traza ?? sinTraza" />
+                  } @placeholder {
+                    <qx-esqueleto [lineas]="3" />
+                  }
+                </section>
+
                 <section aria-labelledby="exp-cadena">
-                  <h2 id="exp-cadena">Cadena de custodia</h2>
-                  <qx-chain-timeline [eventos]="d.custodia" [auditoria]="d.auditoria" [integridad]="d.integridad" [sellos]="d.sellos" [inmediata]="decisionInmediata()" />
+                  <h2 id="exp-cadena" tabindex="-1">Cadena de custodia</h2>
+                  @defer (on viewport; on idle) {
+                    <qx-chain-timeline
+                      [eventos]="d.custodia"
+                      [auditoria]="d.auditoria"
+                      [integridad]="d.integridad"
+                      [sellos]="d.sellos"
+                      [inmediata]="decisionInmediata()"
+                      [firmas]="firmas()"
+                      [contexto]="contextoCadena()"
+                    />
+                  } @placeholder {
+                    <qx-esqueleto [lineas]="6" />
+                  }
                 </section>
 
                 <section aria-labelledby="exp-decisiones">
-                  <h2 id="exp-decisiones">Decisiones registradas</h2>
+                  <h2 id="exp-decisiones" tabindex="-1">Decisiones registradas</h2>
                   @for (dec of d.decisiones; track dec.id) {
-                    <p class="decision-previa" data-testid="decision-previa">
-                      <strong>{{ etiquetaAccion[dec.accion] }}</strong> · {{ fecha(dec.creadoEn) }} · vía {{ dec.via }}
-                      @if (dec.codigo) { · {{ dec.codigo }}{{ dec.literal ? ' lit. ' + dec.literal : '' }} }
-                      @if (dec.categoria) { · {{ etiquetaCategoria[dec.categoria] }} }
-                      <br />
+                    <div class="decision-previa" data-testid="decision-previa">
+                      <p>
+                        <strong>{{ etiquetaAccion[dec.accion] }}</strong> · {{ fecha(dec.creadoEn) }} · vía {{ dec.via }}
+                        @if (dec.codigo) {
+                          · {{ dec.codigo }}{{ dec.literal ? ' lit. ' + dec.literal : '' }}
+                        }
+                        @if (dec.categoria) {
+                          · {{ etiquetaCategoria[dec.categoria] }}
+                        }
+                        @if (firmaDecision(dec.id); as f) {
+                          <span class="firma-decision" data-testid="decision-firma-verificada" [attr.data-estado]="f.estado" [class.alarma]="esAlarma(f.estado)" [class.ok]="f.estado === 'valida'">
+                            {{ etiquetaVerificacion[f.estado] }}{{ f.estado === 'valida' ? ' ✓' : esAlarma(f.estado) ? ' ✗' : '' }}{{ f.kid ? ' · ' + f.kid + ' · ' + huellaCorta(f.huella) : '' }}
+                          </span>
+                        } @else {
+                          <span class="firma-decision" data-testid="decision-sin-firma">Sin firma</span>
+                        }
+                      </p>
                       @if (dec.motivo !== null) {
-                        <span class="nota">{{ dec.motivo }}</span>
+                        <p class="nota">{{ dec.motivo }}</p>
                       } @else {
-                        <span class="nota" data-testid="decision-motivo-retirado">Motivo retirado por retención de datos</span>
+                        <p class="nota" data-testid="decision-motivo-retirado">Motivo retirado por retención de datos</p>
                       }
-                    </p>
+                    </div>
                   } @empty {
                     <p class="nota">Todavía no hay decisiones humanas sobre este expediente.</p>
                   }
@@ -267,30 +312,22 @@ const TECLAS_DECISION: Readonly<Record<string, AccionDecision>> = { a: 'aprobar'
     </div>
   `,
   styles: `
-    .cabecera { display: flex; align-items: center; flex-wrap: wrap; gap: var(--qx-space-2) var(--qx-space-3); margin-bottom: var(--qx-space-3); }
-    .volver { font-size: var(--qx-size-sm); font-weight: var(--qx-weight-bold); }
-    .titulo { margin: 0; font-size: var(--qx-size-h2); line-height: var(--qx-lh-h2); }
-    .mono { font-family: var(--qx-font-mono); }
-    .datos { display: flex; flex-wrap: wrap; gap: var(--qx-space-1) var(--qx-space-4); width: 100%; margin: 0; font-size: var(--qx-size-sm); }
-    .datos div { display: flex; gap: var(--qx-space-1); }
-    dt { color: var(--qx-text-muted); }
-    dd { margin: 0; color: var(--qx-text); }
+    .indice { position: sticky; top: 0; z-index: 4; display: flex; gap: 2px; overflow-x: auto; margin: 0 0 var(--qx-space-3); padding: 4px 0; background: var(--qx-bg); border-bottom: 1px solid var(--qx-border-soft); }
+    .indice button { flex: none; min-height: 32px; padding: 0 var(--qx-space-2); border: 0; border-radius: var(--qx-radius-sm); background: none; color: var(--qx-text-link); font: inherit; font-size: var(--qx-size-sm); cursor: pointer; }
+    .indice button:hover { background: var(--qx-bg-subtle); }
     .columnas { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: var(--qx-space-5); align-items: start; }
-    .columna { display: flex; flex-direction: column; gap: var(--qx-space-4); min-width: 0; }
-    h2 { margin: 0 0 var(--qx-space-2); font-size: var(--qx-size-h3); line-height: var(--qx-lh-h3); }
+    .columna { display: flex; flex-direction: column; gap: var(--qx-space-5); min-width: 0; }
+    section { display: flex; flex-direction: column; gap: var(--qx-space-2); scroll-margin-top: 56px; }
+    h2 { margin: 0; font-size: var(--qx-size-h3); line-height: var(--qx-lh-h3); scroll-margin-top: 56px; }
+    h2:focus { outline: none; }
+    h2:focus-visible { box-shadow: var(--qx-focus-ring); border-radius: var(--qx-radius-sm); }
+    .sub { margin: var(--qx-space-2) 0 0; font-size: var(--qx-size-sm); }
     .nota { margin: 0; font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
-    .alerta { color: var(--qx-warning); }
-    .huellas, .vehiculos, .guardrails, .soportes { list-style: none; margin: var(--qx-space-2) 0 0; padding: 0; font-size: var(--qx-size-sm); }
-    .huellas li, .vehiculos li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 2px 0; }
-    .propuesta { padding: var(--qx-space-2) var(--qx-space-3); margin-bottom: var(--qx-space-2); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius); background: var(--qx-bg-subtle); font-size: var(--qx-size-sm); }
-    .frase { margin: 0 0 var(--qx-space-1); color: var(--qx-text); }
-    .guardrails { display: flex; flex-wrap: wrap; gap: 4px var(--qx-space-2); font-size: var(--qx-size-xs); color: var(--qx-text-muted); }
-    .guardrails .activo { color: var(--qx-warning); font-weight: var(--qx-weight-bold); }
-    details { margin-top: var(--qx-space-1); }
-    summary { cursor: pointer; font-weight: var(--qx-weight-bold); }
-    .razonamiento { margin: var(--qx-space-1) 0 0; white-space: pre-line; }
-    blockquote { margin: 4px 0 var(--qx-space-2); padding-left: var(--qx-space-2); border-left: 2px solid var(--qx-border); color: var(--qx-text-body); font-size: var(--qx-size-xs); }
     .decision-previa { margin: 0 0 var(--qx-space-2); font-size: var(--qx-size-sm); }
+    .decision-previa p { margin: 0; }
+    .firma-decision { margin-left: 4px; font-size: var(--qx-size-xs); font-weight: var(--qx-weight-bold); color: var(--qx-warning); }
+    .firma-decision.ok { color: var(--qx-success); }
+    .firma-decision.alarma { color: var(--qx-danger); }
     .barra-decision { position: sticky; bottom: 0; z-index: 5; margin-top: var(--qx-space-4); padding: var(--qx-space-3) var(--qx-space-4); max-height: 55vh; overflow: auto; border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius-lg) var(--qx-radius-lg) 0 0; background: var(--qx-bg); box-shadow: var(--qx-shadow-2); }
     .enlace { margin-left: var(--qx-space-2); border: 0; background: none; color: var(--qx-text-link); text-decoration: underline; cursor: pointer; }
     @media (max-width: 1023px) { .columnas { grid-template-columns: 1fr; } }
@@ -308,14 +345,16 @@ export class ExpedienteComponent {
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
 
-  protected readonly fmt = formatearNumero;
   protected readonly fecha = formatearFechaHora;
-  protected readonly etiquetaFuente = ETIQUETA_FUENTE;
+  protected readonly fmt = formatearNumero;
   protected readonly etiquetaAccion = ETIQUETA_ACCION;
   protected readonly etiquetaCategoria = ETIQUETA_CATEGORIA;
-  protected readonly frase = fraseProppuesta;
-  protected readonly hayGuardrail = hayGuardrailActivo;
-  protected readonly enlaceSeguro = esEnlaceSeguro;
+  protected readonly etiquetaVerificacion = ETIQUETA_VERIFICACION;
+  protected readonly esAlarma = esAlarmaFirma;
+  protected readonly huellaCorta = huellaCorta;
+  protected readonly secciones = SECCIONES;
+  protected readonly sinLectura = { datos: null, disponible: false } as const;
+  protected readonly sinTraza = { datos: null, disponible: false } as const;
 
   protected readonly datos = signal<ExpedienteCompleto | null>(null);
   protected readonly estadoCarga = signal<EstadoCarga>('cargando');
@@ -331,19 +370,80 @@ export class ExpedienteComponent {
   protected readonly originalError = signal<string | null>(null);
   /** Respuesta literal de la API tras decidir, hasta que la recarga trae el evento desde la base. */
   protected readonly decisionInmediata = signal<DecisionRegistradaV1 | null>(null);
+  /** Verificación Ed25519 en el navegador por secuencia (vacío mientras verifica). */
+  protected readonly firmas = signal<Readonly<Record<number, VerificacionFirma>>>({});
 
   private readonly decision = viewChild(DecisionComponent);
   /** Contador de solicitudes del original: una respuesta de una solicitud vieja se cierra y se descarta. */
   private solicitudOriginal = 0;
+  /** Contador de verificaciones de firmas: un resultado de una carga anterior se descarta. */
+  private verificacionFirmas = 0;
 
   protected readonly determinanteId = computed(() => {
     const card = this.datos()?.score?.card;
     return card ? (evidenciaDeterminante(card)?.evidencia_id ?? null) : null;
   });
   protected readonly sinCotejar = computed(() => reglaSinCotejar(this.datos()?.propuestas ?? []));
-  protected readonly vehiculosOrdenados = computed(() =>
-    [...(this.datos()?.vehiculos ?? [])].sort((a, b) => Number(b.esObjetivo) - Number(a.esObjetivo)),
-  );
+  protected readonly hechos = computed(() => this.datos()?.hechos?.datos ?? []);
+  protected readonly fichas = computed(() => {
+    const d = this.datos();
+    return d ? fichasInfraccion(d.propuestas, d.catalogo?.datos ?? {}, this.hechos()) : [];
+  });
+  protected readonly infraccionConfirmada = computed(() => this.fichas().some((f) => f.confirmada));
+  protected readonly versionAnalisis = computed(() => this.datos()?.traza?.datos?.corridas[0]?.version ?? null);
+  protected readonly accionesCadena = computed(() => [...new Set((this.datos()?.custodia ?? []).map((e) => e.accion))]);
+  protected readonly contextoCadena = computed(() => {
+    const d = this.datos();
+    return d ? contextoCadena(d) : {};
+  });
+  protected readonly resumen = computed(() => {
+    const d = this.datos();
+    return d ? resumenCaso(d, this.firmas()) : [];
+  });
+  protected readonly principal = computed(() => evidenciaPrincipal(this.datos()?.originales ?? []));
+  protected readonly objetivo = computed(() => {
+    const d = this.datos();
+    return d ? objetivoDelExpediente(d) : null;
+  });
+  protected readonly vehiculoObjetivo = computed(() => this.datos()?.vehiculos.find((v) => v.esObjetivo) ?? null);
+  protected readonly comparacionTipos = computed(() => {
+    const d = this.datos();
+    const neurocnt = hechoPorClave(this.hechos(), 'vehiculo.tipo')?.valor;
+    return compararTipos([
+      { fuente: 'declarado', valor: d?.reporte.tipoDeclarado },
+      { fuente: 'dispositivo', valor: d?.reporte.metadatos?.objetivo?.clase, confianza: d?.reporte.metadatos?.objetivo?.confianza ?? null },
+      { fuente: 'analisis', valor: this.vehiculoObjetivo()?.tipoVehiculo },
+      { fuente: 'neurocnt', valor: typeof neurocnt === 'string' ? neurocnt : null, confianza: hechoPorClave(this.hechos(), 'vehiculo.tipo')?.confianza ?? null },
+    ]);
+  });
+  /** Redactada de la evidencia del objetivo (la lupa nunca usa el original). */
+  private readonly redactadaObjetivo = computed<EvidenciaDerivada | null>(() => {
+    const o = this.objetivo();
+    return o ? (this.datos()?.derivadas.find((x) => x.tipo === 'redactada' && x.derivadaDe === o.evidenciaId) ?? null) : null;
+  });
+  protected readonly lupaUrl = computed(() => {
+    const r = this.redactadaObjetivo();
+    return r ? (this.urls()[r.id] ?? null) : null;
+  });
+  protected readonly lupaDimensiones = computed(() => {
+    const r = this.redactadaObjetivo();
+    const o = this.datos()?.originales.find((x) => x.id === this.objetivo()?.evidenciaId);
+    return { ancho: r?.anchoPx ?? o?.anchoPx ?? null, alto: r?.altoPx ?? o?.altoPx ?? null };
+  });
+  protected readonly lupaPunto = computed(() => {
+    const d = this.datos();
+    const o = this.objetivo();
+    return d && o && o.evidenciaId === this.principal()?.id ? leerPunto(d.reporte.tapX, d.reporte.tapY) : null;
+  });
+  protected readonly picoPlaca = computed(() => {
+    const d = this.datos();
+    if (!d) return null;
+    const motor = d.propuestas.find((p) => p.fuente === 'motor_reglas' && p.motor)?.motor ?? null;
+    const aplica = d.propuestas.some((p) => p.codigo === 'C.14' && p.fuente !== 'humano') || (motor?.digito ?? null) !== null;
+    if (!aplica) return null;
+    const instante = d.contexto?.datos?.instante ?? d.reporte.capturadoEn ?? d.reporte.recibidoEn;
+    return explicarPicoPlaca(motor, d.picoPlaca ?? null, instante);
+  });
   protected readonly contexto = computed<ContextoDecision>(() => {
     const r = this.datos()?.reporte;
     return {
@@ -370,6 +470,8 @@ export class ExpedienteComponent {
     const urls = this.urls();
     const errores = this.erroresImagen();
     const mapasCargando = this.mapasCargando();
+    const principal = this.principal();
+    const hechos = this.hechos();
     return d.originales.map((o) => {
       const derivadas = d.derivadas.filter((x) => x.derivadaDe === o.id);
       const redactada = derivadas.find((x) => x.tipo === 'redactada');
@@ -377,6 +479,8 @@ export class ExpedienteComponent {
       const idsPropios = new Set([o.id, ...derivadas.map((x) => x.id)]);
       const vehiculos = d.vehiculos.filter((v) => idsPropios.has(v.evidenciaId));
       const urlRedactada = redactada ? (urls[redactada.id] ?? null) : null;
+      const esPrincipal = o.id === principal?.id;
+      const objetivoDispositivo = esPrincipal ? d.reporte.metadatos?.objetivo : undefined;
       return {
         id: o.id,
         orden: o.orden,
@@ -388,7 +492,18 @@ export class ExpedienteComponent {
         cajas: construirCajas(
           d.detecciones[o.id] ?? [],
           vehiculos.map((v) => ({ id: v.id, bbox: v.bbox, esObjetivo: v.esObjetivo, tipoVehiculo: v.tipoVehiculo })),
+          {
+            dispositivo: objetivoDispositivo
+              ? { bbox: objetivoDispositivo.bbox, clase: objetivoDispositivo.clase, confianza: objetivoDispositivo.confianza }
+              : null,
+            hechos: hechos.flatMap((h) =>
+              h.regiones
+                .filter((r) => idsPropios.has(r.evidenciaId))
+                .map((r, i) => ({ id: `${h.id}:${i}`, etiqueta: r.descripcion || h.clave, bbox: r.bbox, confianza: h.confianza })),
+            ),
+          },
         ),
+        punto: esPrincipal ? leerPunto(d.reporte.tapX, d.reporte.tapY) : null,
         cargando: !!redactada && !urls[redactada.id] && !errores[redactada.id],
         error: redactada ? (errores[redactada.id] ?? null) : null,
       };
@@ -401,6 +516,7 @@ export class ExpedienteComponent {
       untracked(() => void this.cargar(id, false));
     });
     this.destroyRef.onDestroy(() => {
+      this.verificacionFirmas++;
       this.cerrarOriginal();
       this.liberarUrls();
     });
@@ -408,6 +524,27 @@ export class ExpedienteComponent {
 
   protected recargar(): void {
     void this.cargar(this.id(), false);
+  }
+
+  /** Firma verificada del evento `decision_registrada` de una decisión (por `payload.decision_id`). */
+  protected firmaDecision(decisionId: string): VerificacionFirma | null {
+    const evento = this.datos()?.custodia.find((e) => e.accion === 'decision_registrada' && e.payload?.['decision_id'] === decisionId);
+    if (!evento?.firmado) return null;
+    return this.firmas()[evento.secuencia] ?? { estado: 'verificando', kid: null, huella: null, motor: null };
+  }
+
+  /** Lleva a una sección del expediente y le da el foco (para lectores de pantalla y teclado). */
+  protected irA(id: string): void {
+    const destino = document.getElementById(id);
+    if (!destino) return;
+    const reducido = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    (destino.closest('section') ?? destino).scrollIntoView?.({ behavior: reducido ? 'auto' : 'smooth', block: 'start' });
+    destino.focus?.({ preventScroll: true });
+  }
+
+  protected async abrirGuiaCompleta(): Promise<void> {
+    const { abrirGuiaEstados } = await import('./expediente/guia-estados-dialogo.component');
+    abrirGuiaEstados(this.dialog, { pestana: 'estados', estado: this.datos()?.reporte.estado ?? null });
   }
 
   protected alElegirEvidencia(id: string): void {
@@ -445,6 +582,11 @@ export class ExpedienteComponent {
     if (evento.key === 'b') {
       evento.preventDefault();
       this.volverABandeja();
+      return;
+    }
+    if (evento.key === 'g') {
+      evento.preventDefault();
+      void this.abrirGuiaCompleta();
       return;
     }
     const accion = TECLAS_DECISION[evento.key];
@@ -537,6 +679,7 @@ export class ExpedienteComponent {
       const anterior = this.datos();
       this.datos.set(datos);
       this.estadoCarga.set('listo');
+      void this.verificarFirmas(datos);
       if (!silencioso || anterior?.reporte.id !== datos.reporte.id) {
         this.cerrarOriginal();
         this.liberarUrls();
@@ -546,6 +689,29 @@ export class ExpedienteComponent {
       }
     } catch {
       if (!silencioso) this.estadoCarga.set('error');
+    }
+  }
+
+  /**
+   * T15: verifica en el navegador la firma Ed25519 de cada evento firmado con la clave pública de `claves_firma`.
+   * El verificador se carga con `import()` solo si hay firmas; nada sale a la red.
+   */
+  private async verificarFirmas(datos: ExpedienteCompleto): Promise<void> {
+    const turno = ++this.verificacionFirmas;
+    const firmados = datos.custodia.filter((e) => e.firmado);
+    this.firmas.set({});
+    if (!firmados.length) return;
+    try {
+      const { verificarFirmasCadena } = await import('../../compartido/custodia/verificador-firma');
+      const resultado = await verificarFirmasCadena(
+        firmados.map((e) => ({ secuencia: e.secuencia, hash: e.hash, firma: e.firma ?? '', claveFirmaId: e.claveFirmaId ?? null, ocurridoEn: e.ocurridoEn })),
+        datos.claves ?? [],
+      );
+      if (turno === this.verificacionFirmas) this.firmas.set(resultado);
+    } catch {
+      if (turno === this.verificacionFirmas) {
+        this.firmas.set(Object.fromEntries(firmados.map((e) => [e.secuencia, { estado: 'no_soportado', kid: null, huella: null, motor: null }] as const)));
+      }
     }
   }
 

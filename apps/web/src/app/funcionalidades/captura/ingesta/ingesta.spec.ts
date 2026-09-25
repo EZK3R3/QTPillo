@@ -79,6 +79,29 @@ describe('IngestaRpcAdapter', () => {
     expect(r).toEqual({ reporte_id: payload.reporte_id, estado: 'recibido', recibido_en: '2026-09-14T13:42:09Z', ya_recibido: false });
   });
 
+  it('T09 — devuelve el numero_expediente que asigna crear_reporte y pasa los metadatos como p_metadatos_captura', async () => {
+    const rpc = vi.fn(async () => ({
+      data: [{ reporte_id: payload.reporte_id, estado: 'recibido', recibido_en: '2026-09-14T13:42:09Z', numero_expediente: 'QTP-2026-000123' }],
+      error: null,
+    }));
+    const metadatos = {
+      version: 1,
+      via: 'camara',
+      dispositivo: {},
+      camara: { ancho_px: 10, alto_px: 10 },
+      exif_escrito: { gps: true },
+      campos: { capturado_en: 'camara', ubicacion: 'gps_dispositivo' },
+      campos_completados: [],
+    } as unknown as NonNullable<IngestaReporteV1['metadatos_captura']>;
+    const conMetadatos: IngestaReporteV1 = { ...payload, origen_captura: 'live', metadatos_captura: metadatos };
+    const r = await adaptador(clienteRpc(rpc, null).cliente).ingerir(conMetadatos);
+    expect(r.numero_expediente).toBe('QTP-2026-000123');
+    const args = (rpc.mock.calls[0] as unknown[])[1] as Record<string, unknown>;
+    expect(args['p_metadatos_captura']).toEqual(metadatos);
+    const { metadatos_captura: _m, ...sinMetadatos } = conMetadatos;
+    expect('p_metadatos_captura' in aArgumentosCrearReporte(sinMetadatos)).toBe(false);
+  });
+
   it('23505 (reporte_id repetido) es idempotente: se confirma en v_mis_reportes', async () => {
     const rpc = vi.fn(async () => ({ data: null, error: { code: '23505', message: 'duplicate key value violates unique constraint "reportes_pkey"' } }));
     const falso = clienteRpc(rpc, { reporte_id: payload.reporte_id, estado: 'en_analisis' });
@@ -114,6 +137,15 @@ describe('clasificación de errores', () => {
     expect(clasificarErrorIngesta({ code: '23514', message: 'violates check constraint' }).tipo).toBe('validacion');
     expect(clasificarErrorIngesta({ code: 'XX000', message: 'internal' })).toMatchObject({ tipo: 'servidor', codigo: 'ING-SRV-XX000' });
     expect(new ErrorIngesta('red').mensajeHumano).toBe('Guardado en tu dispositivo. Se enviará cuando haya conexión.');
+  });
+
+  it('T10 — metadatos_incoherentes (P0001) y el CHECK del esquema de metadatos (23514) son validación con mensaje propio', () => {
+    const incoherentes = clasificarErrorIngesta({ code: 'P0001', message: 'metadatos_incoherentes: via camara no corresponde a origen_captura galeria' });
+    expect(incoherentes).toMatchObject({ tipo: 'validacion', codigo: 'ING-VAL-METADATOS', reintentable: false });
+    expect(incoherentes.mensajeHumano).not.toMatch(/via|origen_captura|metadatos_/);
+    const esquema = clasificarErrorIngesta({ code: '23514', message: 'new row for relation "reportes" violates check constraint "reportes_metadatos_captura_esquema"' });
+    expect(esquema).toMatchObject({ tipo: 'validacion', codigo: 'ING-VAL-CONTRATO' });
+    expect(clasificarErrorIngesta({ code: 'P0001', message: 'aviso_legal_no_vigente: x' }).tipo).toBe('consentimiento');
   });
 
   it('problem+json de la API', () => {

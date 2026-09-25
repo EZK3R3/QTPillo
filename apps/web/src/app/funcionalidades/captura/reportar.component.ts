@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ViewContainerRef, computed, inject, signal, viewChild, type ComponentRef } from '@angular/core';
 
 import { CaptchaComponent, pedidorCaptcha } from '../../compartido/captcha/captcha.component';
 import { traducirErrorCaptcha } from '../../compartido/captcha/captcha.logica';
@@ -7,6 +7,8 @@ import { BotonComponent } from '../../compartido/ui/boton.component';
 import { EsqueletoComponent } from '../../compartido/ui/esqueleto.component';
 import { EstadoVacioComponent } from '../../compartido/ui/estado-vacio.component';
 import { ColaPendientesComponent } from './cola-pendientes.component';
+import { BotonGaleriaComponent } from './galeria/boton-galeria.component';
+import { CARGAR_GALERIA, MODO_GALERIA, type ComponenteGaleria } from './galeria/modo-galeria';
 import { ConsentimientoComponent } from './consentimiento.component';
 import { IndicadorPasosComponent } from './indicador-pasos.component';
 import { construirPayload, type DatosRevision, type DisparoVisor, type FotoCapturada, type Recibo } from './modelo';
@@ -24,20 +26,26 @@ import { HuellaService } from './servicios/huella.service';
 import { ImagenService } from './servicios/imagen.service';
 import { VisorCamaraComponent } from './visor-camara.component';
 
-type Paso = 'cargando' | 'error' | 'consentimiento' | 'captura' | 'revision' | 'recibo';
+type Paso = 'cargando' | 'error' | 'consentimiento' | 'captura' | 'galeria' | 'revision' | 'recibo';
 
-const NUMERO_PASO: Readonly<Partial<Record<Paso, number>>> = { consentimiento: 1, captura: 2, revision: 3, recibo: 4 };
+const NUMERO_PASO: Readonly<Partial<Record<Paso, number>>> = { consentimiento: 1, captura: 2, galeria: 2, revision: 3, recibo: 4 };
 
 /**
  * `/reportar`: consentimiento → captura en vivo → revisión → recibo. El reporte se guarda en el
  * dispositivo ANTES del primer intento de red; el recibo dice si la base ya lo recibió. Sin sesión
  * persistida y con el CAPTCHA activo (DA-19), pide el token `anonimo` antes de crear la sesión anónima.
+ * Con `PUBLIC_CAPTURA_GALERIA=demo` (DA-61) el paso de captura ofrece además «Subir desde galería»: la foto se completa
+ * en `qx-captura-galeria` (chunk propio, `CARGAR_GALERIA` + `createComponent`) y vuelve como un disparo más, declarado
+ * `via = galeria`. Un
+ * reporte que ya tiene fotos de la cámara no ofrece la galería (el origen lo fija la foto principal). Sin la variable no
+ * existe ni el botón ni el `<input type="file">`.
  */
 @Component({
   selector: 'qx-reportar',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     BotonComponent,
+    BotonGaleriaComponent,
     CaptchaComponent,
     EsqueletoComponent,
     EstadoVacioComponent,
@@ -81,10 +89,22 @@ const NUMERO_PASO: Readonly<Partial<Record<Paso, number>>> = { consentimiento: 1
             (disparo)="alDisparar($event)"
             (revisar)="paso.set('revision')"
           />
+          @if (galeriaDisponible()) {
+            <qx-boton-galeria class="galeria" (elegido)="abrirGaleria($event)" />
+          }
           @if (fotos().length) {
             <qx-boton bloque class="revisar" [variante]="fotos().length >= limite() ? 'primaria' : 'secundaria'" testid="btn-revisar" (pulsado)="paso.set('revision')">
               Revisar y enviar ({{ fotos().length }})
             </qx-boton>
+          }
+        }
+        @case ('galeria') {
+          @if (cargaGaleria() === 'cargando') {
+            <div aria-busy="true" data-testid="galeria-cargando"><qx-esqueleto [lineas]="6" /></div>
+          } @else if (cargaGaleria() === 'error') {
+            <qx-estado-vacio titulo="No pudimos abrir la galería" frase="Revisa tu conexión e inténtalo de nuevo." data-testid="error-galeria-carga">
+              <div accion><qx-boton (pulsado)="cerrarGaleria()">Volver a la cámara</qx-boton></div>
+            </qx-estado-vacio>
           }
         }
         @case ('revision') {
@@ -103,12 +123,14 @@ const NUMERO_PASO: Readonly<Partial<Record<Paso, number>>> = { consentimiento: 1
           }
         }
       }
+      <!-- Paso de galería (modo demo): se crea aquí con import() y createComponent, solo al elegir un archivo. -->
+      <ng-container #anclaGaleria />
       <p class="qx-visually-hidden" aria-live="polite">{{ anuncio() }}</p>
     </section>
   `,
   styles: `
     :host { display: block; }
-    .revisar { margin-top: var(--qx-space-4); }
+    .revisar, .galeria { margin-top: var(--qx-space-4); }
     .accion-error { display: flex; flex-direction: column; align-items: center; gap: var(--qx-space-2); }
     .codigo { font-family: var(--qx-font-mono); font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
   `,
@@ -119,6 +141,10 @@ export class ReportarComponent {
   private readonly cola = inject(ColaOfflineService);
   private readonly imagen = inject(ImagenService);
   private readonly huella = inject(HuellaService);
+  private readonly modoGaleria = inject(MODO_GALERIA);
+  private readonly cargarGaleria = inject(CARGAR_GALERIA);
+  private readonly anclaGaleria = viewChild.required('anclaGaleria', { read: ViewContainerRef });
+  private galeriaRef: ComponentRef<ComponenteGaleria> | null = null;
   private readonly captcha = viewChild(CaptchaComponent);
   private readonly pedirToken = pedidorCaptcha(() => this.captcha());
 
@@ -130,9 +156,16 @@ export class ReportarComponent {
   protected readonly recibo = signal<Recibo | null>(null);
   protected readonly errorCarga = signal<{ mensaje: string; codigo: string } | null>(null);
   protected readonly anuncio = signal('');
+  /** Carga del paso de galería (modo demo): el chunk se pide al elegir el primer archivo. */
+  protected readonly cargaGaleria = signal<'inactiva' | 'cargando' | 'lista' | 'error'>('inactiva');
 
   protected readonly limite = computed(() => this.imagen.limites().max_fotos);
   protected readonly numeroPaso = computed(() => NUMERO_PASO[this.paso()] ?? 1);
+  /** Galería solo en modo demo, con cupo y sin fotos de la cámara en el reporte (la vía la fija la foto principal). */
+  protected readonly galeriaDisponible = computed(() => {
+    const fotos = this.fotos();
+    return this.modoGaleria === 'demo' && fotos.length < this.limite() && (fotos.length === 0 || fotos[0]?.metadatos?.via === 'galeria');
+  });
 
   constructor() {
     this.cola.iniciar();
@@ -200,6 +233,47 @@ export class ReportarComponent {
     if (n >= this.limite()) this.paso.set('revision');
   }
 
+  /**
+   * «Subir desde galería» (modo demo): carga el paso de galería con `import()`, lo crea en el ancla con el archivo y
+   * escucha sus salidas. La foto que devuelve entra como un disparo más; «Volver a la cámara» lo cierra sin fotos.
+   */
+  protected async abrirGaleria(archivo: File): Promise<void> {
+    if (!this.galeriaDisponible()) return;
+    this.destruirGaleria();
+    this.paso.set('galeria');
+    this.cargaGaleria.set('cargando');
+    try {
+      const tipo = await this.cargarGaleria();
+      if (this.paso() !== 'galeria') return;
+      const ref = this.anclaGaleria().createComponent(tipo);
+      ref.setInput('archivo', archivo);
+      ref.instance.lista.subscribe((disparo) => void this.alElegirGaleria(disparo));
+      ref.instance.cancelar.subscribe(() => this.cerrarGaleria());
+      this.galeriaRef = ref;
+      this.cargaGaleria.set('lista');
+    } catch {
+      this.cargaGaleria.set('error');
+    }
+  }
+
+  protected async alElegirGaleria(disparo: DisparoVisor): Promise<void> {
+    await this.alDisparar(disparo);
+    this.destruirGaleria();
+    this.paso.set('revision');
+    this.anuncio.set(`Foto de galería añadida. Foto ${this.fotos().length} de ${this.limite()}`);
+  }
+
+  protected cerrarGaleria(): void {
+    this.destruirGaleria();
+    this.paso.set('captura');
+  }
+
+  private destruirGaleria(): void {
+    this.galeriaRef?.destroy();
+    this.galeriaRef = null;
+    this.cargaGaleria.set('inactiva');
+  }
+
   protected quitarFoto(evidenciaId: string): void {
     const quitada = this.fotos().filter((f) => f.evidencia_id === evidenciaId);
     this.liberar(quitada);
@@ -234,14 +308,20 @@ export class ReportarComponent {
         envio: confirmado ? 'enviado' : 'pendiente',
         estado: confirmado?.estado ?? null,
         recibido_en: confirmado?.recibido_en ?? null,
+        numero_expediente: confirmado?.numero_expediente ?? null,
         fotos: fotos.length,
         precision_m: payload.precision_gps_m ?? null,
         aviso: error && error.tipo !== 'red' ? `${error.mensajeHumano} Código ${error.codigo}.` : null,
+        ...(payload.origen_captura === 'galeria' && { galeria: true }),
       });
       this.liberar(fotos);
       this.fotos.set([]);
       this.paso.set('recibo');
-      this.anuncio.set(confirmado ? 'Recibimos tu reporte' : 'Guardado en tu dispositivo. Se enviará cuando haya conexión.');
+      this.anuncio.set(
+        confirmado
+          ? `Recibimos tu reporte${confirmado.numero_expediente ? `. Número de expediente ${confirmado.numero_expediente}` : ''}`
+          : 'Guardado en tu dispositivo. Se enviará cuando haya conexión.',
+      );
     } catch {
       this.anuncio.set('No pudimos guardar tu reporte en este dispositivo. Inténtalo de nuevo.');
     } finally {

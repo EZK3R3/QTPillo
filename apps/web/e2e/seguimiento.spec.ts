@@ -10,6 +10,7 @@ import sharp from 'sharp';
 import {
   CONFIGURADO as CONFIGURADO_B1,
   EXPEDIENTE_APROBADO,
+  EXPEDIENTE_RECIBIDO,
   REPORTE,
   VOCABULARIO_MOTOR,
   historialSintetico,
@@ -189,8 +190,10 @@ test.describe('B1 historial y comprobante con sesión inyectada (S5–S7, S11)',
     }
     await expect(resumen.locator('.leyenda li')).toHaveText([/Enviados\s*1/, /En revisión\s*3/, /Decididos\s*1/, /Archivados\s*1/, /Con incidencia\s*1/]);
     await expect(page.getByTestId('item-reporte')).toHaveCount(7);
-    await expect(page.getByTestId('lnk-comprobante')).toHaveCount(6);
-    await expect(page.locator(`[data-testid="lnk-comprobante"][data-reporte-id="${REPORTE.recibidoSinExpediente}"]`)).toHaveCount(0);
+    // Todo reporte nace con número: también el recién recibido tiene comprobante.
+    await expect(page.getByTestId('lnk-comprobante')).toHaveCount(7);
+    await expect(page.locator(`[data-testid="lnk-comprobante"][data-reporte-id="${REPORTE.recibido}"]`)).toHaveCount(1);
+    await expect(page.getByTestId('item-numero-expediente')).toHaveCount(7);
     await expect(page.getByTestId('conteo-historial')).toHaveText('Mostrando tus 7 reportes');
 
     const dom = await volcarDom(page);
@@ -282,12 +285,12 @@ test.describe('B1 historial y comprobante con sesión inyectada (S5–S7, S11)',
     await page.emulateMedia({ media: 'screen' });
   });
 
-  test('S7 sin expediente: «Sin expediente todavía» y sin QR; ajeno o inexistente: «No encontramos este reporte»', async ({ page }) => {
-    await page.goto(`/mis-reportes/${REPORTE.recibidoSinExpediente}/comprobante`);
+  test('S7 recién recibido: número y QR desde la recepción; ajeno o inexistente: «No encontramos este reporte»', async ({ page }) => {
+    await page.goto(`/mis-reportes/${REPORTE.recibido}/comprobante`);
     await expect(page.getByTestId('pantalla-comprobante')).toHaveAttribute('data-estado-carga', 'listo');
-    await expect(page.getByTestId('aviso-sin-expediente')).toContainText('Sin expediente todavía');
-    await expect(page.getByTestId('qr-codigo')).toHaveCount(0);
-    await expect(page.getByTestId('comprobante-expediente')).toHaveCount(0);
+    await expect(page.getByTestId('comprobante-expediente')).toHaveText(EXPEDIENTE_RECIBIDO);
+    await expect(page.getByTestId('qr-codigo')).toBeVisible();
+    await expect(page.getByTestId('aviso-sin-expediente')).toHaveCount(0);
 
     await page.goto(`/mis-reportes/${REPORTE.ajeno}/comprobante`);
     await expect(page.getByTestId('pantalla-comprobante')).toHaveAttribute('data-estado-carga', 'no_encontrado');

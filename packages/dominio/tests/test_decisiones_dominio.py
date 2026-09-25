@@ -119,7 +119,10 @@ def test_sin_firmador_la_firma_queda_pendiente_por_clave_no_configurada(decidir,
     }
     assert "clave_firma_vigente" not in servicio.llamadas
     assert servicio.acciones()[0] == "api.firma_pendiente"
-    assert servicio.auditorias[0].detalle == {"motivo": "clave_no_configurada"}
+    assert servicio.auditorias[0].detalle == {"evento_id": 41, "secuencia": 7, "motivo": "clave_no_configurada"}
+    assert (servicio.auditorias[0].reporte_id, servicio.auditorias[0].objeto_tipo, servicio.auditorias[0].objeto_id) == (
+        d.REPORTE_ID, "decision", d.DECISION_ID
+    )
     assert servicio.auditorias[0].resultado == "pendiente"
 
 
@@ -169,7 +172,8 @@ def test_cualquier_otra_excepcion_al_firmar_es_error_firma_y_conserva_la_decisio
     assert (resultado.firma.estado, resultado.firma.motivo) == ("pendiente", "error_firma")
     assert resultado.decision_id == str(d.DECISION_ID)
     assert resultado.sello.estado == "pendiente"
-    assert servicio.auditorias[0].detalle == {"motivo": "error_firma"}
+    detalle = servicio.auditorias[0].detalle
+    assert detalle["motivo"] == "error_firma" and (detalle["evento_id"], detalle["secuencia"]) == (41, 7)
 
 
 def test_otro_error_dominio_al_firmar_el_evento_es_error_firma(decidir, servicio) -> None:
@@ -210,7 +214,9 @@ def test_calendario_caido_solicita_el_sello_sin_prueba(decidir, servicio, calend
     }
     assert servicio.sellos[0][2] is None
     assert servicio.sellos[0][3] == {"calendario": "https://a.calendar", "http_status": 503}
-    assert servicio.auditorias[-1].detalle == {"enviado_a_calendario": False}
+    assert servicio.auditorias[-1].detalle == {
+        "enviado_a_calendario": False, "evento_id": 41, "decision_id": str(d.DECISION_ID)
+    }
 
 
 def test_excepcion_del_calendario_solicita_el_sello_con_error(decidir, servicio, calendario) -> None:
@@ -254,3 +260,20 @@ def test_fallo_de_auditoria_no_altera_el_resultado(decidir, servicio) -> None:
 def test_el_resultado_valida_contra_el_contrato_publicado(decidir) -> None:
     resultado = decidir()
     DecisionRegistradaV1.model_validate(resultado.model_dump(mode="json"))
+
+
+def test_las_filas_de_firma_y_sello_llevan_reporte_objeto_y_nunca_la_firma(decidir, servicio) -> None:
+    decidir()
+
+    firma, sello = servicio.auditorias
+    assert (firma.accion, firma.reporte_id, firma.objeto_tipo, firma.objeto_id) == (
+        "api.decision_firmada", d.REPORTE_ID, "decision", d.DECISION_ID
+    )
+    assert firma.detalle == {"evento_id": 41, "secuencia": 7, "clave_firma_id": str(d.CLAVE_FIRMA_ID)}
+    assert (sello.accion, sello.reporte_id, sello.objeto_tipo, sello.objeto_id) == (
+        "api.sello_solicitado", d.REPORTE_ID, "sello", d.SELLO_ID
+    )
+    assert sello.detalle == {"enviado_a_calendario": True, "evento_id": 41, "decision_id": str(d.DECISION_ID)}
+    texto = repr([firma.detalle, sello.detalle])
+    assert "\x01" not in texto and (b"" * 64).hex() not in texto and d.HASH_EVENTO not in texto
+    assert str(d.UID) not in texto

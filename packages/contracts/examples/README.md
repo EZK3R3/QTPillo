@@ -8,6 +8,7 @@ Los ejemplos de los esquemas con CHECK los usan además las pruebas generadas `s
 |---|---|---|
 | `regiones_redactadas.v1` | `regiones_redactadas.v1.valido.json` | `regiones_redactadas.v1.invalido.json` |
 | `ingesta_reporte.v1` | `ingesta_reporte.v1.valido.json` | `ingesta_reporte.v1.invalido.json` |
+| `metadatos_captura.v1` | `metadatos_captura.v1.valido.json` | `metadatos_captura.v1.invalido.json` |
 | `detecciones.v1` | `detecciones.v1.valido.json` | `detecciones.v1.invalido.json` |
 | `neurocnt_hechos_visuales.v1` | `neurocnt_hechos_visuales.v1.valido.json` | `neurocnt_hechos_visuales.v1.invalido.json` |
 | `evaluacion_corrida.v1` | `evaluacion_corrida.v1.valido.json` | `evaluacion_corrida.v1.invalido.json` |

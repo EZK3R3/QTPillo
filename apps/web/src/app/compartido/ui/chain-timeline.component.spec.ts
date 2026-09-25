@@ -1,19 +1,50 @@
 import { TestBed } from '@angular/core/testing';
 import type { DecisionRegistradaV1 } from '@contratos/generated/ts/decision_registrada.v1';
 
-import { ChainTimelineComponent, estadoPunto, type EventoCustodiaVista, type IntegridadCadena } from './chain-timeline.component';
+import type { VerificacionFirma } from '../custodia/firma.logica';
+import { ChainTimelineComponent, estadoPunto, type EventoCustodiaVista, type IntegridadCadena, type SelloVista } from './chain-timeline.component';
+import { presentacionFirma } from './evento-custodia.component';
 
 /**
- * E10.2 / A4 — `ChainTimeline`: cada evento dice «firmado» o «sin firma» (la firma se lee de la base), el resumen
- * no llama «pendiente» a una cadena sin firmas, y la respuesta inmediata de la API (`decision_registrada.v1`)
+ * E10.2 / A4 / T15 — `ChainTimeline`: integridad (la base) y firma (el navegador) por separado; solo
+ * `decision_registrada` se firma y una decisión sin firma es un aviso, no una alarma; cada firma se pinta con el
+ * resultado de la verificación Ed25519 del navegador (✓ con kid y huella, ✗ como alarma, «verificando»); el payload se
+ * traduce con la guía de eventos; los sellos se explican; y la respuesta inmediata de la API (`decision_registrada.v1`)
  * se muestra aparte hasta que la recarga trae el mismo evento desde `custodia_eventos`.
  */
 
-const EVENTO_1: EventoCustodiaVista = { secuencia: 1, accion: 'reporte_creado', actorTipo: 'ciudadano', ocurridoEn: '2026-09-14T14:00:00Z', hash: 'b'.repeat(64), firmado: false };
-const EVENTO_2: EventoCustodiaVista = { secuencia: 2, accion: 'score_calculado', actorTipo: 'sistema', ocurridoEn: '2026-09-14T14:05:00Z', hash: 'c'.repeat(64), firmado: false };
+const EVENTO_1: EventoCustodiaVista = {
+  secuencia: 1,
+  accion: 'reporte_creado',
+  actorTipo: 'ciudadano',
+  ocurridoEn: '2026-09-14T14:00:00Z',
+  hash: 'b'.repeat(64),
+  firmado: false,
+  payload: { origen_captura: 'live', ciudad_id: '05001' },
+};
+const EVENTO_2: EventoCustodiaVista = {
+  secuencia: 2,
+  accion: 'score_calculado',
+  actorTipo: 'ia',
+  ocurridoEn: '2026-09-14T14:05:00Z',
+  hash: 'c'.repeat(64),
+  firmado: false,
+  payload: { score_id: 's1', score_x100: 8000, decision_umbral: 'aceptar' },
+};
+const DECISION: EventoCustodiaVista = {
+  secuencia: 3,
+  accion: 'decision_registrada',
+  actorTipo: 'validador',
+  ocurridoEn: '2026-09-14T15:00:00Z',
+  hash: 'd'.repeat(64),
+  firmado: true,
+  claveFirmaId: 'k1',
+  payload: { accion: 'rechazar', categoria: 'no_es_infraccion', via: 'api', hash_motivo: 'e'.repeat(64) },
+};
 const EVENTOS: readonly EventoCustodiaVista[] = [EVENTO_1, EVENTO_2];
 
 const INTEGRA: IntegridadCadena = { integra: true, eventos: 2, primeraRuptura: null, hashCabeza: 'c'.repeat(64) };
+const VALIDA: VerificacionFirma = { estado: 'valida', kid: 'api-local-t19a', huella: '0123456789abcdef'.repeat(4), motor: 'webcrypto' };
 
 function registrada(parcial: Partial<DecisionRegistradaV1> = {}): DecisionRegistradaV1 {
   return {
@@ -29,11 +60,22 @@ function registrada(parcial: Partial<DecisionRegistradaV1> = {}): DecisionRegist
   };
 }
 
-async function pintar(entradas: { eventos: readonly EventoCustodiaVista[]; integridad?: IntegridadCadena | null; inmediata?: DecisionRegistradaV1 | null }) {
+interface Entradas {
+  eventos: readonly EventoCustodiaVista[];
+  integridad?: IntegridadCadena | null;
+  inmediata?: DecisionRegistradaV1 | null;
+  firmas?: Readonly<Record<number, VerificacionFirma>> | null;
+  sellos?: readonly SelloVista[];
+}
+
+async function pintar(entradas: Entradas) {
   const fixture = TestBed.createComponent(ChainTimelineComponent);
   fixture.componentRef.setInput('eventos', entradas.eventos);
   fixture.componentRef.setInput('integridad', entradas.integridad ?? null);
   fixture.componentRef.setInput('inmediata', entradas.inmediata ?? null);
+  fixture.componentRef.setInput('firmas', entradas.firmas === undefined ? {} : entradas.firmas);
+  fixture.componentRef.setInput('sellos', entradas.sellos ?? []);
+  fixture.componentRef.setInput('contexto', { numeroExpediente: 'QTP-2026-000342', origenCaptura: 'live', scoreVigente: { id: 's1', score: 80 } });
   fixture.detectChanges();
   await fixture.whenStable();
   const raiz = fixture.nativeElement as HTMLElement;
@@ -46,21 +88,86 @@ async function pintar(entradas: { eventos: readonly EventoCustodiaVista[]; integ
 }
 
 describe('ChainTimelineComponent', () => {
-  it('marca cada evento como firmado o «sin firma» y el resumen dice «Sin firma» cuando ninguno lo está', async () => {
+  it('eventos que no se firman no llevan marca de firma; el resumen dice «Sin firma» cuando ninguno lo está', async () => {
     const { porTestid, todos } = await pintar({ eventos: EVENTOS, integridad: INTEGRA });
     expect(todos('evento-custodia')).toHaveLength(2);
-    expect(todos('evento-sin-firma').map((e) => e.textContent?.trim())).toEqual(['sin firma', 'sin firma']);
+    expect(todos('evento-sin-firma')).toHaveLength(0);
     expect(todos('evento-firmado')).toHaveLength(0);
     expect(porTestid('cadena-firma')?.textContent).toContain('Sin firma');
     expect(porTestid('cadena-firma')?.textContent).not.toContain('Pendiente');
     expect(porTestid('cadena-integra')).not.toBeNull();
+    expect(todos('evento-custodia').map((e) => e.getAttribute('role'))).toEqual(['listitem', 'listitem']);
   });
 
-  it('con eventos firmados cuenta «n de m» y solo los no firmados dicen «sin firma»', async () => {
-    const { porTestid, todos } = await pintar({ eventos: [{ ...EVENTO_1, firmado: true }, EVENTO_2], integridad: INTEGRA });
-    expect(porTestid('cadena-firma')?.textContent?.trim()).toBe('1 de 2 eventos firmados');
-    expect(todos('evento-firmado')).toHaveLength(1);
+  it('decision_registrada sin firma: aviso (la API no tenía clave), no alarma', async () => {
+    const { porTestid, todos } = await pintar({ eventos: [...EVENTOS, { ...DECISION, firmado: false }], integridad: INTEGRA });
     expect(todos('evento-sin-firma')).toHaveLength(1);
+    expect(porTestid('cadena-firma')?.textContent).toContain('La decisión no tiene firma');
+    expect(porTestid('cadena-firma-alarma')).toBeNull();
+    expect(todos('evento-custodia')[2]?.dataset['alarma']).toBeUndefined();
+  });
+
+  it('firma verificada en el navegador: ✓ con kid y huella abreviada; resumen «1 de 1»', async () => {
+    const { porTestid, todos } = await pintar({ eventos: [...EVENTOS, DECISION], integridad: { ...INTEGRA, eventos: 3 }, firmas: { 3: VALIDA } });
+    expect(todos('evento-firmado')).toHaveLength(1);
+    expect(porTestid('firma-verificada')?.textContent).toContain('Firma verificada ✓');
+    expect(porTestid('evento-firmado')?.textContent).toContain('api-local-t19a');
+    expect(porTestid('evento-firmado')?.textContent).toContain('01234567…cdef');
+    expect(porTestid('cadena-firma')?.textContent?.trim()).toBe('1 de 1 firma verificada en este navegador.');
+  });
+
+  it('firma inválida: ✗, alarma visible en el evento y en el resumen', async () => {
+    const { porTestid, todos } = await pintar({
+      eventos: [...EVENTOS, DECISION],
+      firmas: { 3: { ...VALIDA, estado: 'invalida' } },
+    });
+    expect(porTestid('firma-invalida')?.textContent).toContain('Firma inválida ✗');
+    expect(todos('evento-custodia')[2]?.dataset['alarma']).toBe('true');
+    expect(porTestid('cadena-firma-alarma')?.textContent).toContain('Un evento firmado tiene una alarma');
+    expect(porTestid('cadena-firma')?.textContent).toContain('1 con alarma');
+  });
+
+  it('firma válida con clave fuera de vigencia: ⚠ y alarma (R-F4-01)', async () => {
+    const { porTestid, todos } = await pintar({ eventos: [...EVENTOS, DECISION], firmas: { 3: { ...VALIDA, estado: 'clave_fuera_de_vigencia' } } });
+    expect(porTestid('firma-fuera-de-vigencia')?.textContent).toContain('Firma válida con clave fuera de vigencia ⚠');
+    expect(todos('evento-custodia')[2]?.dataset['alarma']).toBe('true');
+    expect(porTestid('cadena-firma-alarma')).not.toBeNull();
+  });
+
+  it('mientras verifica dice «Verificando…»; sin clave dice que no es verificable (aviso, no alarma)', async () => {
+    const verificando = await pintar({ eventos: [DECISION] });
+    expect(verificando.porTestid('firma-verificando')?.textContent).toContain('Verificando');
+    expect(verificando.porTestid('cadena-firma')?.textContent).toContain('1 verificando');
+    TestBed.resetTestingModule();
+    const sinClave = await pintar({ eventos: [DECISION], firmas: { 3: { estado: 'clave_desconocida', kid: null, huella: null, motor: null } } });
+    expect(sinClave.porTestid('firma-no-verificable')?.textContent).toContain('Clave de firma no disponible');
+    expect(sinClave.porTestid('cadena-firma-alarma')).toBeNull();
+  });
+
+  it('«Qué significa» despliega la guía del evento, el payload traducido y las alarmas comprobables', async () => {
+    const roto: EventoCustodiaVista = { ...EVENTO_2, secuencia: 2, payload: { score_id: 's1', score_x100: 4000 } };
+    const { todos } = await pintar({ eventos: [EVENTO_1, roto, DECISION], firmas: { 3: VALIDA } });
+    const [creado, score, decision] = todos('evento-detalle');
+    expect(creado?.textContent).toContain('Nació el expediente');
+    expect(creado?.textContent).toContain('Cámara en vivo');
+    expect(creado?.textContent).toContain('Este evento no se firma');
+    expect(score?.textContent).toContain('no es el de la score card');
+    expect(todos('evento-alarma')).toHaveLength(1);
+    expect(decision?.textContent).toContain('Huella del motivo');
+    expect(decision?.textContent).toContain('API de custodia');
+    expect(decision?.textContent).not.toContain('motivo sintético');
+  });
+
+  it('sellos traducidos: pendiente no es alarma, confirmado con fecha, fallido con qué hacer', async () => {
+    const sellos: SelloVista[] = [
+      { id: 's1', objetivo: 'expediente', proveedor: 'opentimestamps', estado: 'pendiente', solicitadoEn: '2026-09-14T15:00:00Z', confirmadoEn: null },
+      { id: 's2', objetivo: 'expediente', proveedor: 'opentimestamps', estado: 'confirmado', solicitadoEn: '2026-09-14T15:00:00Z', confirmadoEn: '2026-09-14T19:00:00Z' },
+      { id: 's3', objetivo: 'evidencia', proveedor: 'opentimestamps', estado: 'fallido', solicitadoEn: '2026-09-14T15:00:00Z', confirmadoEn: null },
+    ];
+    const { porTestid } = await pintar({ eventos: EVENTOS, sellos });
+    expect(porTestid('sello-pendiente')?.textContent).toContain('pendiente no es una alarma');
+    expect(porTestid('sello-confirmado')?.textContent).toContain('Confirmado');
+    expect(porTestid('sello-fallido')?.textContent).toContain('reintentarlo');
   });
 
   it('sin eventos el resumen de firma queda «Pendiente» y no hay lista', async () => {
@@ -97,14 +204,13 @@ describe('ChainTimelineComponent', () => {
 
   it('cuando la recarga trae el mismo evento (misma secuencia o hash) la confirmación inmediata desaparece: la base es la fuente', async () => {
     const decision = registrada();
-    const desdeLaBase: EventoCustodiaVista = { secuencia: 3, accion: 'decision_registrada', actorTipo: 'validador', ocurridoEn: '2026-09-14T15:00:00Z', hash: 'd'.repeat(64), firmado: true };
-    const { porTestid, todos } = await pintar({ eventos: [...EVENTOS, desdeLaBase], integridad: { ...INTEGRA, eventos: 3 }, inmediata: decision });
+    const { porTestid, todos } = await pintar({ eventos: [...EVENTOS, DECISION], integridad: { ...INTEGRA, eventos: 3 }, inmediata: decision });
     expect(porTestid('evento-custodia-inmediato')).toBeNull();
     expect(todos('evento-custodia')).toHaveLength(3);
     expect(todos('evento-firmado')).toHaveLength(1);
 
     TestBed.resetTestingModule();
-    const porHash = await pintar({ eventos: [...EVENTOS, { ...desdeLaBase, secuencia: 9 }], inmediata: decision });
+    const porHash = await pintar({ eventos: [...EVENTOS, { ...DECISION, secuencia: 9 }], inmediata: decision });
     expect(porHash.porTestid('evento-custodia-inmediato')).toBeNull();
   });
 
@@ -115,5 +221,13 @@ describe('ChainTimelineComponent', () => {
     expect(estadoPunto(1, rota)).toBe('integro');
     expect(estadoPunto(2, rota)).toBe('roto');
     expect(estadoPunto(3, rota)).toBe('roto');
+  });
+
+  it('presentacionFirma: no aplica, sin firma, sin verificar, verificando y el resultado', () => {
+    expect(presentacionFirma(EVENTO_1, {})).toBe('no-aplica');
+    expect(presentacionFirma({ ...DECISION, firmado: false }, {})).toBe('sin-firma');
+    expect(presentacionFirma(DECISION, null)).toBe('sin-verificar');
+    expect(presentacionFirma(DECISION, {})).toBe('verificando');
+    expect(presentacionFirma(DECISION, { 3: VALIDA })).toBe('valida');
   });
 });

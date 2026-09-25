@@ -19,7 +19,8 @@ function leerEnv(ruta: string): Record<string, string> {
 
 const archivo = leerEnv(resolve(process.cwd(), '.env'));
 
-function variable(clave: string, porDefecto = ''): string {
+/** Valor de una variable PUBLIC_* del build servido (también la usa `fixtures/galeria.ts`). */
+export function variable(clave: string, porDefecto = ''): string {
   const fuente = Object.prototype.hasOwnProperty.call(process.env, clave) ? process.env[clave] : archivo[clave];
   const valor = String(fuente ?? '').trim();
   return valor === '' ? porDefecto : valor;

@@ -129,7 +129,7 @@ select ok(
   (select estado = 'en_revision' and numero_expediente is not null and decision_final_en is null
       and score_vigente_id is not null
      from public.reportes where id = '15000000-0000-4000-8000-0000000000b2'),
-  'con banda revisar el reporte pasa a en_revision, recibe numero y NO fija el ancla');
+  'con banda revisar el reporte pasa a en_revision con su numero de expediente y NO fija el ancla');
 
 -- ── Escenario principal: reporte con 3 evidencias, tomado por el worker ─────
 update public.analisis set disponible_en = now() + interval '1 day' where estado = 'pendiente';
@@ -146,6 +146,13 @@ select ('15000000-0000-4000-8000-0000000000e' || n)::uuid, '15000000-0000-4000-8
   from generate_series(1, 3) as n;
 insert into public.analisis (id, reporte_id, version, prioridad)
 values ('15000000-0000-4000-8000-0000000000c1', '15000000-0000-4000-8000-0000000000b1', 1, 1);
+-- El numero de expediente lo fija la base al crear el reporte; el resto del flujo no lo cambia.
+do $$ begin
+  perform set_config('qtpillo.t15_numero_b1', (select numero_expediente from public.reportes
+    where id = '15000000-0000-4000-8000-0000000000b1'), true);
+end $$;
+select matches(current_setting('qtpillo.t15_numero_b1'), '^QTP-[0-9]{4}-[0-9]{6}$',
+  'el reporte nace con numero de expediente QTP-YYYY-NNNNNN');
 
 set local role qtpillo_worker;
 select is((select analisis_id from public.tomar_analisis('w-15')), '15000000-0000-4000-8000-0000000000c1'::uuid,
@@ -450,9 +457,14 @@ select is(
   (select id from antifraude.scores where analisis_id = '15000000-0000-4000-8000-0000000000c1'),
   'score_vigente_id lo fija la base al insertar el score');
 select ok(
-  (select decision_final_en is not null and numero_expediente is null
+  (select decision_final_en is not null
+      and numero_expediente = current_setting('qtpillo.t15_numero_b1')
      from public.reportes where id = '15000000-0000-4000-8000-0000000000b1'),
-  'descartado fija el ancla de retencion y no recibe numero de expediente');
+  'descartado fija el ancla de retencion y conserva el numero de expediente que recibio al crearse');
+select is(
+  (select count(*)::int from public.custodia_eventos
+    where reporte_id = '15000000-0000-4000-8000-0000000000b1' and accion = 'expediente_asignado'), 1,
+  'pasar a descartado no emite un segundo expediente_asignado');
 select ok(
   (select duracion_ms is not null and finalizado_en is not null
      from public.analisis where id = '15000000-0000-4000-8000-0000000000c1'),

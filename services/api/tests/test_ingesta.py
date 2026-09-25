@@ -111,3 +111,58 @@ def test_502_base_no_disponible(cliente: TestClient, mundo) -> None:  # noqa: AN
 def test_401_sin_jwt(cliente: TestClient) -> None:
     respuesta = cliente.post(RUTA, json=d.cuerpo_ingesta())
     assert respuesta.status_code == 401
+
+
+def test_201_devuelve_el_numero_de_expediente_que_asigna_la_base(cliente: TestClient, mundo) -> None:  # noqa: ANN001
+    creado = ReporteCreadoV1(
+        reporte_id=str(d.REPORTE_ID), estado="recibido", recibido_en="2026-09-15T12:00:01+00:00", numero_expediente="QTP-2026-000042"
+    )
+    recibo = preparar(mundo, reporte_creado=creado)
+    respuesta = enviar(cliente, d.cuerpo_ingesta(), recibo)
+    assert respuesta.status_code == 201, respuesta.text
+    assert respuesta.json()["numero_expediente"] == "QTP-2026-000042"
+    assert ReporteCreadoV1.model_validate(respuesta.json()).numero_expediente == "QTP-2026-000042"
+
+
+def test_201_sin_numero_no_publica_un_null_fuera_de_contrato(cliente: TestClient, mundo) -> None:  # noqa: ANN001
+    recibo = preparar(mundo)
+    respuesta = enviar(cliente, d.cuerpo_ingesta(), recibo)
+    assert respuesta.status_code == 201, respuesta.text
+    assert "numero_expediente" not in respuesta.json()
+
+
+def test_201_metadatos_de_galeria_coherentes_llegan_a_crear_reporte(cliente: TestClient, mundo) -> None:  # noqa: ANN001
+    recibo = preparar(mundo)
+    metadatos = d.metadatos_captura("galeria")
+    respuesta = enviar(cliente, d.cuerpo_ingesta() | {"origen_captura": "galeria", "metadatos_captura": metadatos}, recibo)
+    assert respuesta.status_code == 201, respuesta.text
+    argumentos = mundo.repo.llamadas[0][2]
+    assert argumentos["p_origen_captura"] == "galeria" and argumentos["p_metadatos_captura"] == metadatos
+
+
+def test_422_metadatos_incoherentes_con_el_origen_sin_tocar_la_base(cliente: TestClient, mundo) -> None:  # noqa: ANN001
+    recibo = preparar(mundo)
+    cuerpo = d.cuerpo_ingesta() | {"origen_captura": "live", "metadatos_captura": d.metadatos_captura("galeria")}
+    respuesta = enviar(cliente, cuerpo, recibo)
+    assert respuesta.status_code == 422, respuesta.text
+    assert respuesta.headers["content-type"].startswith("application/problem+json")
+    problema = respuesta.json()
+    assert problema["code"] == "metadatos_incoherentes"
+    assert problema["errores"] == [{"ruta": "$/metadatos_captura/via", "mensaje": "no cumple el contrato"}]
+    assert "galeria" not in problema.get("errores", [{}])[0]["mensaje"]
+    assert mundo.repo.llamadas == []
+
+
+def test_422_metadatos_incoherentes_de_la_base(cliente: TestClient, mundo) -> None:  # noqa: ANN001
+    recibo = preparar(mundo, reporte_creado=ErrorDominio("metadatos_incoherentes", "invalido"))
+    respuesta = enviar(cliente, d.cuerpo_ingesta() | {"metadatos_captura": d.metadatos_captura("camara")}, recibo)
+    assert respuesta.status_code == 422 and respuesta.json()["code"] == "metadatos_incoherentes"
+
+
+def test_422_metadatos_fuera_de_esquema_es_contrato_invalido(cliente: TestClient, mundo) -> None:  # noqa: ANN001
+    recibo = preparar(mundo)
+    metadatos = d.metadatos_captura("camara") | {"archivo": {"mime_origen": "image/png", "exif_presente": False, "convertido": True}}
+    respuesta = enviar(cliente, d.cuerpo_ingesta() | {"metadatos_captura": metadatos}, recibo)
+    assert respuesta.status_code == 422, respuesta.text
+    assert respuesta.json()["code"] == "contrato_invalido"
+    assert mundo.repo.llamadas == []

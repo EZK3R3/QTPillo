@@ -2,7 +2,9 @@
 
 Orden fijo: (1) `registrar_decision` es la única llamada cuyo error llega al cliente; (2) la firma y (3) el sello
 son posteriores y sus fallos quedan visibles como `firma.estado = pendiente` o `sello.estado = no_solicitado`,
-nunca deshacen la decisión (una decisión humana no se revierte por un fallo técnico). (4) Auditoría de cada paso.
+nunca deshacen la decisión (una decisión humana no se revierte por un fallo técnico). (4) Auditoría de cada paso:
+las filas de firma llevan `reporte_id` y el objeto `decision` (el evento firmado va en `detalle.evento_id`, que es
+bigint y no cabe en `objeto_id`); la del sello lleva `reporte_id` y el objeto `sello` con su id. Nunca la firma.
 """
 
 from __future__ import annotations
@@ -29,6 +31,8 @@ from qtpillo_dominio.puertos import Auditor, CalendarioSellos, FirmadorEventos, 
 
 CLAVES_DETALLE_SELLO = frozenset({"calendario", "http_status", "error"})
 PROVEEDOR_SELLO = "opentimestamps"
+OBJETO_DECISION = "decision"
+OBJETO_SELLO = "sello"
 
 
 def registrar_decision(
@@ -43,7 +47,7 @@ def registrar_decision(
 ) -> DecisionRegistradaV1:
     """Registra la decisión por `registrar_decision_api` con los claims del validador; luego firma y sella."""
     base = servicio.registrar_decision(usuario, reporte_id, solicitud.model_dump(mode="json", exclude_none=True))
-    firma = _firmar(base, usuario, servicio=servicio, firmador=firmador, reloj=reloj)
+    firma = _firmar(base, reporte_id, usuario, servicio=servicio, firmador=firmador, reloj=reloj)
     sello = _sellar(base, reporte_id, usuario, servicio=servicio, calendario=calendario, reloj=reloj)
     try:
         return DecisionRegistradaV1(
@@ -71,6 +75,7 @@ def _pendiente(motivo: str, *, clave_firma_id: UUID | None = None, huella: str |
 
 def _firmar(
     base: DecisionBase,
+    reporte_id: UUID,
     usuario: Usuario,
     *,
     servicio: RepositorioServicio,
@@ -109,6 +114,12 @@ def _firmar(
             firma = _pendiente("error_firma", clave_firma_id=clave_id, huella=huella)
 
     firmada = firma.estado == "firmada"
+    detalle: dict[str, object] = {"evento_id": base.evento.id, "secuencia": base.evento.secuencia}
+    clave_firma_id = firma.model_dump(mode="json")["clave_firma_id"]
+    if clave_firma_id is not None:
+        detalle["clave_firma_id"] = clave_firma_id
+    if not firmada:
+        detalle["motivo"] = firma.motivo
     auditar_sin_fallar(
         servicio if auditor is None else auditor,
         RegistroAuditoria(
@@ -116,8 +127,11 @@ def _firmar(
             actor_tipo="sistema",
             resultado="ok" if firmada else "pendiente",
             actor_id=usuario.uid,
-            detalle={"evento_id": base.evento.id} if firmada else {"motivo": firma.motivo},
+            detalle=detalle,
             duracion_ms=milisegundos(inicio, reloj.ahora()),
+            reporte_id=reporte_id,
+            objeto_tipo=OBJETO_DECISION,
+            objeto_id=base.decision_id,
         ),
     )
     return firma
@@ -157,11 +171,14 @@ def _sellar(
             actor_tipo="sistema",
             resultado="ok",
             actor_id=usuario.uid,
-            detalle={"enviado_a_calendario": enviado},
+            detalle={"enviado_a_calendario": enviado, "evento_id": base.evento.id, "decision_id": str(base.decision_id)},
             duracion_ms=milisegundos(inicio, reloj.ahora()),
+            reporte_id=reporte_id,
+            objeto_tipo=OBJETO_SELLO,
+            objeto_id=sello_id,
         ),
     )
     return SelloDecision(estado="pendiente", sello_id=str(sello_id), proveedor=PROVEEDOR_SELLO, enviado_a_calendario=enviado)
 
 
-__all__ = ["CLAVES_DETALLE_SELLO", "PROVEEDOR_SELLO", "registrar_decision"]
+__all__ = ["CLAVES_DETALLE_SELLO", "OBJETO_DECISION", "OBJETO_SELLO", "PROVEEDOR_SELLO", "registrar_decision"]

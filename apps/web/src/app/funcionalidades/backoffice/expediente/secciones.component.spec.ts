@@ -1,0 +1,327 @@
+import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
+import { type Type } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { vi } from 'vitest';
+
+import { CabeceraExpedienteComponent } from './cabecera-expediente.component';
+import { ContextoHechoComponent } from './contexto-hecho.component';
+import { CATALOGO, CONTEXTO, HECHOS, PICO_PLACA, TRAZA, expedienteCompleto, motorPicoPlaca, propuesta } from './expediente.fixtures';
+import { FichaInfraccionComponent } from './ficha-infraccion.component';
+import { CLAVE_GUIA_ABIERTA, GuiaEstadoComponent } from './guia-estado.component';
+import { GuiaEstadosDialogoComponent } from './guia-estados-dialogo.component';
+import { fichasInfraccion } from './infraccion.logica';
+import { MetadatosCapturaComponent } from './metadatos-captura.component';
+import { PicoPlacaExplicadoComponent } from './pico-placa-explicado.component';
+import { explicarPicoPlaca } from './picoplaca.logica';
+import { ResumenCasoComponent } from './resumen-caso.component';
+import { resumenCaso } from './resumen.logica';
+import { TrazabilidadAnalisisComponent } from './trazabilidad-analisis.component';
+import { VehiculoObjetivoComponent } from './vehiculo-objetivo.component';
+import { compararTipos } from './vehiculo.logica';
+
+/**
+ * T14 — cada sección del expediente con datos sintéticos, incluidos sus estados vacíos y «no disponible».
+ */
+
+async function pintar<T>(componente: Type<T>, entradas: Record<string, unknown>, proveedores: unknown[] = []) {
+  TestBed.configureTestingModule({ providers: [provideRouter([]), ...(proveedores as never[])] });
+  const fixture = TestBed.createComponent(componente);
+  for (const [k, v] of Object.entries(entradas)) fixture.componentRef.setInput(k, v);
+  fixture.detectChanges();
+  await fixture.whenStable();
+  const raiz = fixture.nativeElement as HTMLElement;
+  return {
+    fixture,
+    raiz,
+    porTestid: (id: string) => raiz.querySelector<HTMLElement>(`[data-testid="${id}"]`),
+    todos: (id: string) => [...raiz.querySelectorAll<HTMLElement>(`[data-testid="${id}"]`)],
+    refrescar: async () => {
+      fixture.detectChanges();
+      await fixture.whenStable();
+    },
+  };
+}
+
+describe('CabeceraExpedienteComponent', () => {
+  it('número con copiar y enlace a verificar, estado del personal, origen, versión, desfase y autor «ciudadano»', async () => {
+    const d = expedienteCompleto();
+    const { raiz, porTestid } = await pintar(CabeceraExpedienteComponent, { reporte: d.reporte, version: 1 });
+    expect(porTestid('cabecera-numero')?.textContent).toBe('QTP-2026-000342');
+    expect(porTestid('btn-copiar-expediente-cabecera')).not.toBeNull();
+    expect(porTestid('lnk-verificar-cabecera')?.getAttribute('href')).toBe('/backoffice/verificar/QTP-2026-000342');
+    expect(porTestid('estado-chip')?.textContent).toContain('En revisión');
+    expect(porTestid('cabecera-origen')?.textContent).toContain('Cámara en vivo');
+    expect(porTestid('cabecera-origen')?.dataset['demo']).toBeUndefined();
+    expect(porTestid('cabecera-version')?.textContent).toContain('v1');
+    expect(porTestid('cabecera-desfase')?.dataset['tono']).toBe('ok');
+    expect(porTestid('cabecera-desfase')?.textContent).toContain('3 min antes de enviarse');
+    expect(raiz.textContent).toContain('ciudadano');
+    expect(raiz.textContent).toContain('Automóvil');
+  });
+
+  it('galería de demostración: insignia de modo demo, escenario y alerta si la vía no cuadra con el origen', async () => {
+    const d = expedienteCompleto();
+    const { raiz, porTestid } = await pintar(CabeceraExpedienteComponent, {
+      reporte: { ...d.reporte, origenCaptura: 'galeria', capturadoEn: '2026-09-13T10:00:00Z', metadatos: { ...d.reporte.metadatos, escenario_demo: 'mde_festivo' } },
+    });
+    expect(porTestid('cabecera-origen')?.dataset['demo']).toBe('true');
+    expect(porTestid('cabecera-desfase')?.dataset['tono']).toBe('aviso');
+    expect(raiz.textContent).toContain('mde_festivo');
+    expect(raiz.querySelector('[role="alert"]')?.textContent).toContain('no corresponde al origen');
+  });
+});
+
+describe('ResumenCasoComponent', () => {
+  it('cuatro tarjetas con tono y «Ver detalle» que lleva a su sección', async () => {
+    const { fixture, todos } = await pintar(ResumenCasoComponent, { tarjetas: resumenCaso(expedienteCompleto(), {}) });
+    const ir = vi.fn();
+    fixture.componentInstance.ir.subscribe(ir);
+    expect(todos('resumen-que').length + todos('resumen-vehiculo').length + todos('resumen-respaldo').length + todos('resumen-accion').length).toBe(4);
+    todos('resumen-vehiculo')[0]?.querySelector('button')?.click();
+    expect(ir).toHaveBeenCalledWith('exp-vehiculo');
+  });
+});
+
+describe('GuiaEstadoComponent', () => {
+  beforeEach(() => sessionStorage.removeItem(CLAVE_GUIA_ABIERTA));
+  // El panel recuerda su estado en sessionStorage: no dejarlo para otras pruebas del mismo worker.
+  afterEach(() => sessionStorage.removeItem(CLAVE_GUIA_ABIERTA));
+
+  it('en revisión: qué hacer, qué NO hacer, siguiente paso, acciones y eventos esperados marcados', async () => {
+    const { porTestid, fixture } = await pintar(GuiaEstadoComponent, { estado: 'en_revision', accionesPresentes: ['score_calculado'] });
+    expect(porTestid('guia-que-hacer')?.textContent).toContain('Confirmar código y literal uno mismo');
+    expect(porTestid('guia-que-no-hacer')?.textContent).toContain('Aprobar por el score');
+    expect(porTestid('guia-siguiente-paso')?.textContent).toContain('Una decisión humana');
+    expect(porTestid('guia-acciones')?.textContent).toContain('Marcar duplicado');
+    const eventos = [...(porTestid('guia-eventos')?.querySelectorAll<HTMLElement>('.evento') ?? [])];
+    expect(eventos.map((e) => e.dataset['presente'])).toEqual(['true', 'false', 'false', 'false']);
+    const abrir = vi.fn();
+    fixture.componentInstance.abrirGuia.subscribe(abrir);
+    porTestid('btn-guia-completa')?.click();
+    expect(abrir).toHaveBeenCalled();
+  });
+
+  it('se pliega y lo recuerda por sesión; un estado fuera del enum no pinta nada', async () => {
+    const { porTestid, refrescar } = await pintar(GuiaEstadoComponent, { estado: 'aprobado' });
+    expect(porTestid('btn-guia-estado')?.getAttribute('aria-expanded')).toBe('true');
+    porTestid('btn-guia-estado')?.click();
+    await refrescar();
+    expect(porTestid('btn-guia-estado')?.getAttribute('aria-expanded')).toBe('false');
+    expect(sessionStorage.getItem(CLAVE_GUIA_ABIERTA)).toBe('cerrada');
+    expect(porTestid('guia-acciones')?.textContent).toContain('Ninguna');
+
+    TestBed.resetTestingModule();
+    const segunda = await pintar(GuiaEstadoComponent, { estado: 'aprobado' });
+    expect(segunda.porTestid('btn-guia-estado')?.getAttribute('aria-expanded')).toBe('false');
+    TestBed.resetTestingModule();
+    const rara = await pintar(GuiaEstadoComponent, { estado: 'zz' });
+    expect(rara.porTestid('btn-guia-estado')).toBeNull();
+  });
+});
+
+describe('GuiaEstadosDialogoComponent', () => {
+  it('cuatro pestañas; resalta el estado del expediente; busca sin tildes; «qué no hacer nunca»', async () => {
+    const cerrar = vi.fn();
+    const { porTestid, todos, refrescar, raiz } = await pintar(GuiaEstadosDialogoComponent, {}, [
+      { provide: DIALOG_DATA, useValue: { pestana: 'estados', estado: 'en_revision' } },
+      { provide: DialogRef, useValue: { close: cerrar } },
+    ]);
+    expect(raiz.querySelectorAll('[role="tab"]')).toHaveLength(4);
+    expect(porTestid('guia-fila-en_revision')?.dataset['actual']).toBe('true');
+    expect(porTestid('guia-fila-en_revision')?.textContent).toContain('Puede pasar a: Aprobado, Rechazado, Devuelto a análisis, Duplicado');
+
+    const buscar = porTestid('input-buscar-guia') as HTMLInputElement;
+    buscar.value = 'retencion';
+    buscar.dispatchEvent(new Event('input'));
+    await refrescar();
+    expect(todos('guia-fila-purgado')).toHaveLength(1);
+    expect(todos('guia-fila-en_revision')).toHaveLength(0);
+
+    porTestid('tab-guia-eventos')?.click();
+    await refrescar();
+    expect(porTestid('guia-fila-retencion_solicitada')).not.toBeNull();
+    buscar.value = 'firma';
+    buscar.dispatchEvent(new Event('input'));
+    await refrescar();
+    expect(porTestid('guia-fila-decision_registrada')?.textContent).toContain('se firma (Ed25519)');
+
+    buscar.value = '';
+    buscar.dispatchEvent(new Event('input'));
+    porTestid('tab-guia-nunca')?.click();
+    await refrescar();
+    expect(raiz.textContent).toContain('Ningún score aprueba');
+    porTestid('tab-guia-analisis')?.click();
+    await refrescar();
+    expect(porTestid('guia-fila-incompleto')?.textContent).toContain('bloqueante');
+    porTestid('btn-cerrar-guia')?.click();
+    expect(cerrar).toHaveBeenCalled();
+  });
+});
+
+describe('FichaInfraccionComponent', () => {
+  const [c14, c02] = fichasInfraccion([propuesta(), motorPicoPlaca()], CATALOGO, HECHOS);
+
+  it('ficha oficial: código, literal, descripción, artículo, multa, pendiente de verificación, propuestas y hechos', async () => {
+    const { raiz, porTestid, todos } = await pintar(FichaInfraccionComponent, { ficha: c02 });
+    expect(raiz.textContent).toContain('C.02');
+    expect(raiz.textContent).toContain('literal a');
+    expect(raiz.textContent).toContain('Propuesta · no es una decisión');
+    expect(raiz.textContent).toContain('Estacionar un vehículo en sitios prohibidos');
+    expect(raiz.textContent).toContain('Sobre andenes o zonas verdes');
+    expect(raiz.textContent).toContain('Ley 769/2002 art. 131 lit. C.2');
+    expect(porTestid('ficha-multa')?.textContent).toContain('15 SMLDV');
+    expect(porTestid('ficha-pendiente-verificacion')).toBeNull();
+    expect(raiz.textContent).toContain('aún no está cotejado');
+    expect(todos('propuesta')).toHaveLength(1);
+    expect(todos('propuesta')[0]?.querySelectorAll('ul.guardrails li')).toHaveLength(4);
+    expect(porTestid('ficha-hechos')?.textContent).toContain('Posición del vehículo: sobre el andén');
+  });
+
+  it('código fuera del catálogo cargado y aviso de regla sin cotejar para C.14', async () => {
+    const { raiz } = await pintar(FichaInfraccionComponent, { ficha: c14, sinCotejar: true });
+    expect(raiz.textContent).toContain('no está en el catálogo oficial cargado');
+    expect(raiz.textContent).toContain('Regla sin cotejar');
+  });
+
+  it('clasificación humana: ficha «confirmada», sin «¿Por qué se propone?»', async () => {
+    const [confirmada] = fichasInfraccion([propuesta({ id: 'h', fuente: 'humano', confianza: 1 })], CATALOGO, []);
+    const { porTestid, raiz } = await pintar(FichaInfraccionComponent, { ficha: confirmada });
+    expect(porTestid('ficha-confirmada')?.textContent).toContain('Confirmada por validación humana');
+    expect(raiz.textContent).not.toContain('¿Por qué se propone?');
+    expect(raiz.textContent).toContain('Clasificación confirmada por validación humana: C.02 literal a');
+  });
+
+  it('multa sin valor verificado: «Pendiente de verificación»', async () => {
+    const base = c02 as NonNullable<typeof c02>;
+    const catalogo = { ...(base.catalogo as NonNullable<typeof base.catalogo>), valor: null };
+    const { porTestid } = await pintar(FichaInfraccionComponent, { ficha: { ...base, catalogo } });
+    expect(porTestid('ficha-pendiente-verificacion')?.textContent).toContain('Pendiente de verificación');
+  });
+});
+
+describe('VehiculoObjetivoComponent', () => {
+  const comparacion = compararTipos([
+    { fuente: 'declarado', valor: 'moto' },
+    { fuente: 'dispositivo', valor: 'car', confianza: 0.88 },
+    { fuente: 'neurocnt', valor: 'automovil' },
+  ]);
+
+  it('lupa sobre la redactada, cotejo por fuente con discrepancia, hechos de NeuroCNT y placa en claro', async () => {
+    const { porTestid } = await pintar(VehiculoObjetivoComponent, {
+      objetivo: { evidenciaId: 'e1', bbox: [0.35, 0.45, 0.3, 0.3], fuente: 'dispositivo' },
+      url: 'blob:redactada',
+      anchoPx: 1280,
+      altoPx: 960,
+      punto: { x: 0.5, y: 0.6 },
+      comparacion,
+      hechos: HECHOS,
+      vehiculo: { id: 'v', evidenciaId: 'e1', esObjetivo: true, bbox: null, tipoVehiculo: 'carro', placa: 'qxt127', placaLegible: true, placaConfianza: 0.93 },
+    });
+    const lupa = porTestid('lupa-objetivo');
+    expect(lupa?.dataset['fuente']).toBe('dispositivo');
+    expect(lupa?.querySelector('img')?.getAttribute('src')).toBe('blob:redactada');
+    expect(lupa?.querySelector('.punto')).not.toBeNull();
+    expect(porTestid('tipo-declarado')?.dataset['coincide']).toBe('false');
+    expect(porTestid('tipo-dispositivo')?.dataset['coincide']).toBe('true');
+    expect(porTestid('aviso-discrepancia-tipo')).not.toBeNull();
+    expect(porTestid('vehiculo-vehiculo-posicion')?.textContent).toContain('sobre el andén');
+    expect(porTestid('vehiculo-placa')?.textContent).toContain('QXT127');
+  });
+
+  it('sin redactada ni objetivo: estados vacíos honestos', async () => {
+    const sinUrl = await pintar(VehiculoObjetivoComponent, {
+      objetivo: { evidenciaId: 'e1', bbox: [0.35, 0.45, 0.3, 0.3], fuente: 'tap' },
+      comparacion: compararTipos([]),
+    });
+    expect(sinUrl.porTestid('lupa-vacia')?.textContent).toContain('aún no está disponible');
+    expect(sinUrl.raiz.textContent).toContain('Ninguna fuente determinó el tipo');
+    expect(sinUrl.porTestid('vehiculo-placa')?.textContent).toContain('Sin lectura de placa');
+    TestBed.resetTestingModule();
+    const sinObjetivo = await pintar(VehiculoObjetivoComponent, { comparacion: compararTipos([]) });
+    expect(sinObjetivo.porTestid('lupa-vacia')?.textContent).toContain('No hay caja ni punto');
+  });
+});
+
+describe('PicoPlacaExplicadoComponent', () => {
+  it('frase, semana con el día de la captura y el dígito, y barra horaria', async () => {
+    const e = explicarPicoPlaca(motorPicoPlaca().motor, PICO_PLACA, '2026-09-15T13:42:07Z');
+    const { porTestid, todos } = await pintar(PicoPlacaExplicadoComponent, { e });
+    expect(porTestid('pp-frase')?.textContent).toContain('Placa terminada en 7');
+    expect(todos('pp-dia-2')[0]?.dataset['captura']).toBe('true');
+    expect(todos('pp-dia-2')[0]?.dataset['restringido']).toBe('true');
+    expect(todos('pp-dia-2')[0]?.textContent).toContain('Su dígito');
+    expect(todos('pp-dia-6')[0]?.textContent).toContain('Sin restricción');
+    expect(porTestid('pp-barra')?.getAttribute('aria-label')).toContain('dentro');
+  });
+});
+
+describe('ContextoHechoComponent', () => {
+  it('filas del contexto, aviso de datos simulados y fuentes', async () => {
+    const { porTestid } = await pintar(ContextoHechoComponent, { lectura: { datos: CONTEXTO, disponible: true } });
+    expect(porTestid('ctx-simulado')).not.toBeNull();
+    expect(porTestid('ctx-via')?.textContent).toContain('vía colectora');
+    expect(porTestid('ctx-barrio')?.textContent).toContain('La Candelaria');
+    expect(porTestid('ctx-fuentes')?.textContent).toContain('2 de 4 fuentes con datos reales');
+  });
+
+  it('sin contexto calculado, «no disponible» y campos faltantes', async () => {
+    const vacio = await pintar(ContextoHechoComponent, { lectura: { datos: null, disponible: true } });
+    expect(vacio.porTestid('ctx-vacio')).not.toBeNull();
+    TestBed.resetTestingModule();
+    const sinRol = await pintar(ContextoHechoComponent, { lectura: { datos: null, disponible: false } });
+    expect(sinRol.porTestid('ctx-no-disponible')).not.toBeNull();
+    TestBed.resetTestingModule();
+    const parcial = await pintar(ContextoHechoComponent, { lectura: { datos: { ...CONTEXTO, clima: null, origenDato: 'real' }, disponible: true } });
+    expect(parcial.porTestid('ctx-clima')?.dataset['disponible']).toBe('false');
+    expect(parcial.porTestid('ctx-clima')?.textContent).toContain('No disponible');
+    expect(parcial.porTestid('ctx-simulado')).toBeNull();
+  });
+});
+
+describe('MetadatosCapturaComponent', () => {
+  it('cada dato con su procedencia y la huella del servidor frente a la del teléfono', async () => {
+    const d = expedienteCompleto();
+    const { todos, porTestid } = await pintar(MetadatosCapturaComponent, { reporte: d.reporte, originales: d.originales });
+    const filas = todos('fila-captura');
+    expect(filas.find((f) => f.dataset['campo'] === 'ubicacion')?.dataset['procedencia']).toBe('gps_dispositivo');
+    expect(filas.find((f) => f.dataset['campo'] === 'ubicacion')?.textContent).toContain('Del dispositivo');
+    expect(todos('insignia-procedencia').length).toBeGreaterThan(3);
+    expect(porTestid('huella-evidencia')?.dataset['estado']).toBe('coincide');
+    expect(porTestid('captura-sin-metadatos')).toBeNull();
+  });
+
+  it('sin metadatos declarados lo dice; huella que no coincide se resalta', async () => {
+    const d = expedienteCompleto();
+    const { porTestid } = await pintar(MetadatosCapturaComponent, {
+      reporte: { ...d.reporte, metadatos: null },
+      originales: [{ ...(d.originales[0] as NonNullable<(typeof d.originales)[0]>), hashCoincide: false }],
+    });
+    expect(porTestid('captura-sin-metadatos')).not.toBeNull();
+    expect(porTestid('huella-evidencia')?.dataset['estado']).toBe('no_coincide');
+  });
+});
+
+describe('TrazabilidadAnalisisComponent', () => {
+  it('corrida vigente con su significado, barra de etapas, detalle, NeuroCNT y datos simulados', async () => {
+    const { porTestid, todos, raiz } = await pintar(TrazabilidadAnalisisComponent, { lectura: { datos: TRAZA, disponible: true } });
+    expect(porTestid('traza-corrida')?.dataset['estado']).toBe('completado');
+    expect(porTestid('traza-corrida')?.textContent).toContain('intento 1 de 3');
+    expect(porTestid('traza-corrida')?.textContent).toContain('datos simulados');
+    expect(raiz.textContent).toContain('Terminó con score');
+    expect(porTestid('traza-barra')?.children).toHaveLength(3);
+    const etapas = todos('traza-etapa');
+    expect(etapas.map((e) => e.dataset['estado'])).toEqual(['ok', 'omitida', 'fallido']);
+    expect(etapas[1]?.textContent).toContain('no hubo sospecha previa');
+    expect(etapas[2]?.textContent).toContain('fallo_productor');
+    expect(porTestid('traza-neurocnt')?.textContent).toContain('uso del casco: capacidad deshabilitada');
+  });
+
+  it('sin corridas visibles y sin permiso', async () => {
+    const vacia = await pintar(TrazabilidadAnalisisComponent, { lectura: { datos: { corridas: [], etapas: [], neurocnt: null }, disponible: true } });
+    expect(vacia.porTestid('traza-vacia')).not.toBeNull();
+    TestBed.resetTestingModule();
+    const sin = await pintar(TrazabilidadAnalisisComponent, { lectura: { datos: null, disponible: false } });
+    expect(sin.raiz.textContent).toContain('no está disponible para tu rol');
+  });
+});

@@ -1,4 +1,4 @@
-import { acotarZoom, bboxARect, construirCajas, indiceEnPunto, leerBbox, leerDetecciones } from './evidence-viewer.logica';
+import { acotarZoom, bboxARect, capaDeCaja, construirCajas, indiceEnPunto, leerBbox, leerDetecciones, leerPunto } from './evidence-viewer.logica';
 
 describe('bbox normalizada [x, y, ancho, alto] → lienzo', () => {
   it('escala a los píxeles del lienzo', () => {
@@ -57,6 +57,36 @@ describe('construirCajas', () => {
       ['deteccion:1', 'deteccion'],
     ]);
     expect(cajas[0]?.etiqueta).toBe('Vehículo objetivo · moto');
+  });
+});
+
+describe('capas del visor (T14)', () => {
+  it('añade la caja del dispositivo y las regiones de hechos entre los vehículos y las detecciones', () => {
+    const cajas = construirCajas(
+      [{ clase: 'persona', bbox: [0, 0, 0.1, 0.3], confianza: 0.6 }],
+      [{ id: 'v1', bbox: [0.1, 0.1, 0.3, 0.3], esObjetivo: true, tipoVehiculo: 'moto' }],
+      {
+        dispositivo: { bbox: [0.2, 0.2, 0.4, 0.4], clase: 'motorcycle', confianza: 0.83 },
+        hechos: [
+          { id: 'h1', etiqueta: 'Casco: ausente', bbox: [0.3, 0.1, 0.1, 0.1], confianza: 0.9 },
+          { id: 'h2', etiqueta: 'Sin región', bbox: null, confianza: 0.5 },
+        ],
+      },
+    );
+    expect(cajas.map((c) => [c.id, c.tipo, capaDeCaja(c.tipo)])).toEqual([
+      ['vehiculo:v1', 'objetivo', 'analisis'],
+      ['dispositivo', 'dispositivo', 'dispositivo'],
+      ['hecho:h1', 'hecho', 'hechos'],
+      ['deteccion:0', 'deteccion', 'analisis'],
+    ]);
+    expect(cajas[1]?.etiqueta).toBe('Vehículo elegido en el dispositivo · motorcycle');
+    expect(cajas[1]?.confianza).toBe(0.83);
+  });
+
+  it('leerPunto: solo dos números en 0..1', () => {
+    expect(leerPunto(0.5, 0.66)).toEqual({ x: 0.5, y: 0.66 });
+    expect(leerPunto(1.2, 0.5)).toBeNull();
+    expect(leerPunto(null, 0.5)).toBeNull();
   });
 });
 

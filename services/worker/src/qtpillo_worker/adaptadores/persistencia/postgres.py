@@ -16,7 +16,7 @@ from typing import Any, Callable, Iterator
 from . import ORDEN_FASES, construir_plan, validar_previo_a_escribir
 from .etapas import proyectar_etapas
 from ..storage import a_fila_derivada
-from ...errores import describir_error, traducir_error_sql
+from ...errores import describir_error, mensaje_diag, traducir_error_sql
 
 log = logging.getLogger(__name__)
 
@@ -390,7 +390,7 @@ class PostgresRepositorio:
                     "persistencia_fase_fallida fase=%s clase=%s sqlstate=%s tabla=%s restriccion=%s mensaje=%s",
                     nombre, type(exc).__name__, _sqlstate(exc) or "-",
                     _diag(exc, "table_name") or "-", _diag(exc, "constraint_name") or "-",
-                    str(_diag(exc, "message_primary") or "")[:200] or "-",
+                    mensaje_diag(exc),
                 )
                 # Contract validation errors originate in this adapter, not in
                 # SQL. Preserve their public exception type; SQL/driver
@@ -406,7 +406,7 @@ class PostgresRepositorio:
                         "persistencia_fase_fallida fase=%s clase=%s sqlstate=%s tabla=%s restriccion=%s mensaje=%s",
                         nombre, type(exc).__name__, _sqlstate(exc) or "-",
                         _diag(exc, "table_name") or "-", _diag(exc, "constraint_name") or "-",
-                        str(_diag(exc, "message_primary") or "")[:200] or "-",
+                        mensaje_diag(exc),
                     )
                     raise traducir_error_sql(exc, fase="persistencia") from exc
             finally:

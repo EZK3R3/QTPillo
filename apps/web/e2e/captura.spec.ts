@@ -4,7 +4,9 @@ import { resolve } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js';
+import sharp from 'sharp';
 import { emularEsquema } from './fixtures/esquema';
+import { GALERIA_DEMO } from './fixtures/galeria';
 
 /**
  * E5/E6 — captura en vivo contra qtpillo-development con el usuario e2e ciudadano.
@@ -52,6 +54,8 @@ interface CuerpoIngesta {
     readonly hash_cliente: string;
     readonly orden: number;
   }[];
+  readonly p_capturado_en?: string;
+  readonly p_metadatos_captura?: Record<string, unknown>;
 }
 
 interface PeticionCaptura {
@@ -147,6 +151,43 @@ test.describe('captura en vivo (E5, E6)', () => {
 
   /** `alPaso` se invoca con la pantalla estable de cada paso (p. ej. para pasar axe) sin cambiar el recorrido. */
   async function prepararHastaRevision(page: Page, alPaso?: (paso: PasoCaptura) => Promise<void>) {
+    await prepararHastaCaptura(page, alPaso);
+
+    // Paso 2: cámara activa, GPS visible, disparador bloqueado hasta tocar el vehículo
+    await expect(page.getByTestId('visor-camara')).toHaveAttribute('data-camara', 'activa', { timeout: 20_000 });
+    // El visor en vivo ocupa el ancho útil de la pantalla (diseno-marca §8.1).
+    const pantalla = page.viewportSize();
+    const visor = await page.getByTestId('visor-camara').boundingBox();
+    expect(visor?.width ?? 0).toBeGreaterThanOrEqual(0.85 * (pantalla?.width ?? Number.POSITIVE_INFINITY));
+    expect(visor?.height ?? 0).toBeGreaterThanOrEqual(300);
+    await expect(page.getByTestId('estado-gps')).toHaveAttribute('data-estado', 'listo', { timeout: 20_000 });
+    await expect(page.getByTestId('estado-gps')).toContainText('±12 m');
+    await expect(page.getByTestId('contador-fotos')).toHaveText('0 de 3');
+    // Galería (DA-61): solo con PUBLIC_CAPTURA_GALERIA=demo existe un selector de archivos, y nunca con `capture`.
+    await expect(page.locator('input[type="file"]')).toHaveCount(GALERIA_DEMO ? 1 : 0);
+    await expect(page.locator('input[type="file"][capture]')).toHaveCount(0);
+    await expect(page.getByTestId('btn-disparar')).toBeDisabled();
+    await expect(page.getByTestId('instruccion-captura')).toHaveText('Toca el vehículo antes de disparar');
+
+    await page.getByTestId('zona-tap').click({ position: { x: 140, y: 160 } });
+    await expect(page.getByTestId('reticulo')).toBeVisible();
+    await expect(page.getByTestId('btn-disparar')).toBeEnabled();
+    await alPaso?.('captura');
+    await page.getByTestId('btn-disparar').click();
+    await expect(page.getByTestId('contador-fotos')).toHaveText('1 de 3');
+    await expect(page.getByTestId('btn-disparar')).toBeDisabled(); // el tap se pide otra vez
+
+    // Paso 3: revisión (en ningún modo hay selector de archivos: la galería vive solo en el paso de captura)
+    await page.getByTestId('btn-revisar').click();
+    await expect(page.getByTestId('indicador-pasos')).toHaveAttribute('data-paso', '3');
+    await expect(page.getByTestId('miniaturas').locator('img')).toHaveCount(1);
+    await page.getByTestId('input-descripcion').fill('e2e sintético');
+    await expect(page.locator('input[type="file"]')).toHaveCount(0);
+    await alPaso?.('revision');
+  }
+
+  /** Sesión e2e inyectada, `/reportar`, consentimiento aceptado y paso 2 visible. */
+  async function prepararHastaCaptura(page: Page, alPaso?: (paso: PasoCaptura) => Promise<void>) {
     const ref = new URL(URL_SUPABASE).hostname.split('.')[0];
     await page.addInitScript(
       ([clave, valor]) => {
@@ -167,35 +208,7 @@ test.describe('captura en vivo (E5, E6)', () => {
       sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
     });
 
-    // Paso 2: cámara activa, GPS visible, disparador bloqueado hasta tocar el vehículo
     await expect(page.getByTestId('indicador-pasos')).toHaveAttribute('data-paso', '2');
-    await expect(page.getByTestId('visor-camara')).toHaveAttribute('data-camara', 'activa', { timeout: 20_000 });
-    // El visor en vivo ocupa el ancho útil de la pantalla (diseno-marca §8.1).
-    const pantalla = page.viewportSize();
-    const visor = await page.getByTestId('visor-camara').boundingBox();
-    expect(visor?.width ?? 0).toBeGreaterThanOrEqual(0.85 * (pantalla?.width ?? Number.POSITIVE_INFINITY));
-    expect(visor?.height ?? 0).toBeGreaterThanOrEqual(300);
-    await expect(page.getByTestId('estado-gps')).toHaveAttribute('data-estado', 'listo', { timeout: 20_000 });
-    await expect(page.getByTestId('estado-gps')).toContainText('±12 m');
-    await expect(page.getByTestId('contador-fotos')).toHaveText('0 de 3');
-    await expect(page.getByTestId('btn-disparar')).toBeDisabled();
-    await expect(page.getByTestId('instruccion-captura')).toHaveText('Toca el vehículo antes de disparar');
-
-    await page.getByTestId('zona-tap').click({ position: { x: 140, y: 160 } });
-    await expect(page.getByTestId('reticulo')).toBeVisible();
-    await expect(page.getByTestId('btn-disparar')).toBeEnabled();
-    await alPaso?.('captura');
-    await page.getByTestId('btn-disparar').click();
-    await expect(page.getByTestId('contador-fotos')).toHaveText('1 de 3');
-    await expect(page.getByTestId('btn-disparar')).toBeDisabled(); // el tap se pide otra vez
-
-    // Paso 3: revisión
-    await page.getByTestId('btn-revisar').click();
-    await expect(page.getByTestId('indicador-pasos')).toHaveAttribute('data-paso', '3');
-    await expect(page.getByTestId('miniaturas').locator('img')).toHaveCount(1);
-    await page.getByTestId('input-descripcion').fill('e2e sintético');
-    await expect(page.locator('input[type="file"]')).toHaveCount(0);
-    await alPaso?.('revision');
   }
 
   async function contarEnMisReportes(reporteId: string): Promise<number> {
@@ -363,5 +376,66 @@ test.describe('captura en vivo (E5, E6)', () => {
     expect(violaciones).toEqual(Object.fromEntries(pasos.map((p) => [p, []])));
     expect(abortadas).toContain('subida');
     expect(otrasEscrituras).toEqual([]);
+  });
+
+  test('galería (modo demo, DA-61): archivo sin EXIF → paridad → escenario → vehículo → revisión → envío declarado galeria', async ({ page }) => {
+    test.skip(!GALERIA_DEMO, 'Solo con PUBLIC_CAPTURA_GALERIA=demo en el build servido (ver e2e/fixtures/galeria.ts)');
+    const ingestas: CuerpoIngesta[] = [];
+    page.on('request', (r) => {
+      if (r.method() === 'POST' && r.url().includes('/rest/v1/rpc/crear_reporte')) ingestas.push(r.postDataJSON() as CuerpoIngesta);
+    });
+    await prepararHastaCaptura(page);
+
+    const entrada = page.getByTestId('input-galeria');
+    await expect(entrada).toHaveAttribute('accept', 'image/jpeg,image/png,image/webp,image/heic,image/heif');
+    await expect(page.getByTestId('btn-subir-galeria')).toContainText('Modo demo');
+    // PNG sintético sin EXIF: la PWA lo convierte a JPEG y completa fecha y ubicación con el escenario.
+    const png = await sharp({ create: { width: 1280, height: 960, channels: 3, background: { r: 96, g: 112, b: 128 } } }).png().toBuffer();
+    await entrada.setInputFiles({ name: 'sintetica-e2e.png', mimeType: 'image/png', buffer: png });
+
+    const galeria = page.getByTestId('paso-galeria');
+    await expect(galeria).toHaveAttribute('data-estado', 'lista', { timeout: 30_000 });
+    await expect(page.getByTestId('indicador-pasos')).toHaveAttribute('data-paso', '2');
+    await expect(page.getByTestId('contador-paridad')).toHaveText('0 de 6 datos venían en la foto');
+    await expect(page.locator('[data-campo="ubicacion"]')).toHaveAttribute('data-procedencia', 'ausente');
+    await page.getByTestId('opcion-ubicacion-escenario').check();
+    await page.getByTestId('select-escenario').selectOption('mde_centro_habil_pico');
+    await expect(page.locator('[data-campo="ubicacion"]')).toHaveAttribute('data-procedencia', 'generado');
+    await expect(page.locator('[data-campo="capturado_en"]')).toHaveAttribute('data-procedencia', 'generado');
+    await expect(page.getByTestId('btn-usar-foto-galeria')).toBeDisabled();
+    await page.getByTestId('galeria-imagen').getByTestId('zona-tap').click({ position: { x: 160, y: 150 } });
+    await expect(page.getByTestId('btn-usar-foto-galeria')).toBeEnabled();
+    // Sin scroll horizontal en el teléfono: la tabla de paridad y el selector de escenario caben en el ancho.
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    for (const esquema of ['light', 'dark'] as const) {
+      await emularEsquema(page, esquema);
+      expect(await violacionesSerias(page), `galería/${esquema}`).toEqual([]);
+    }
+    await emularEsquema(page, 'light');
+    await page.getByTestId('btn-usar-foto-galeria').click();
+
+    await expect(page.getByTestId('indicador-pasos')).toHaveAttribute('data-paso', '3', { timeout: 30_000 });
+    await expect(page.getByTestId('insignia-galeria')).toHaveText('Foto de galería (modo demo)');
+    await page.getByTestId('input-descripcion').fill('e2e sintético');
+    await page.getByTestId('btn-enviar').click();
+    const recibo = page.getByTestId('recibo-reporte');
+    await expect(recibo).toHaveAttribute('data-envio', 'enviado', { timeout: 45_000 });
+    await expect(page.getByTestId('recibo-galeria')).toBeVisible();
+    const reporteId = (await recibo.getAttribute('data-reporte-id')) ?? '';
+    test.info().annotations.push({ type: 'reporte_id', description: reporteId });
+    expect(await contarEnMisReportes(reporteId)).toBe(1);
+
+    const cuerpo = ingestas.at(-1);
+    expect(cuerpo?.p_origen_captura).toBe('galeria');
+    expect(cuerpo?.p_metadatos_captura).toMatchObject({
+      via: 'galeria',
+      archivo: { mime_origen: 'image/png', exif_presente: false, convertido: true },
+      campos: { capturado_en: 'generado', ubicacion: 'generado' },
+      escenario_demo: 'mde_centro_habil_pico',
+      exif_escrito: { gps: true, orientation: 1 },
+    });
+    expect(cuerpo?.p_metadatos_captura).not.toHaveProperty('camara');
+    expect(JSON.stringify(cuerpo?.p_metadatos_captura)).not.toMatch(/sintetica-e2e|6\.2502|75\.5685/);
+    expect(new Date(cuerpo?.p_capturado_en ?? '').getTime()).toBeLessThanOrEqual(Date.now());
   });
 });

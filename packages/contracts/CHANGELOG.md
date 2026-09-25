@@ -7,6 +7,18 @@ el esquema cambia antes que el código; breaking = versión mayor + archivo nuev
 
 ### Added
 
+- `metadatos_captura.v1` (change `reto1-expediente-captura-demo`, D-C1): metadatos de la captura con `version` 1, `via`
+  (`camara` | `galeria`), `dispositivo` por UA Client Hints (plataforma y móvil de baja entropía; `modelo` de alta
+  entropía, que identifica el teléfono del autor y la retención quita al purgar junto con `exif_escrito.make`/`model`),
+  `camara` (`track.getSettings()`), `archivo` (MIME de origen,
+  EXIF presente, convertido; nunca el nombre), `exif_escrito` (espejo de lo escrito en el JPEG, `gps` booleano y sin
+  coordenadas), procedencia por dato (`campos`: `camara`, `exif_archivo`, `gps_dispositivo`, `generado`, `manual`),
+  `campos_completados`, `escenario_demo` y `objetivo` (bbox con la forma de `detecciones.v1`, detector
+  `efficientdet-lite0`, selección `detector` | `tap`). Coherencia `via`/`camara`/`archivo` con `if`/`then`/`else`.
+  Sin `$ref` ni palabras clave fuera de draft-7: el CHECK de la base es copia literal del archivo. Pareja de ejemplos,
+  modelo Pydantic (`PUBLICADOS_PY`, 17 modelos), tipo TS publicado y `test_metadatos_captura_contracts.py`
+  (semánticas 2020-12 y draft-7).
+
 - `escenario_integracion.v1` y diez escenarios en `examples/escenarios/` (change `reto1-consola-integracion`): lo que un sistema externo hace contra el MCP y el espejo REST, con el resultado esperado por transporte (código del catálogo o contrato de salida y campos, estado HTTP, acción de auditoría y evento de custodia), variables `${expediente}`, `${expediente_inexistente}` y `${codigo_expediente}`, credencial y validador por nombre (nunca claves ni JWT) y repetición en paralelo. Fuente única del simulador externo y de la consola; `test_escenarios_integracion.py` los valida en `pnpm verify`.
 - `integracion_demo.v1` (modo demo de la consola, DA-53): `version`, `activo`, `cliente_demo?`, `expediente_demo?` y `ocultar` ⊆ {`rotar_clave`, `desactivar_cliente`, `rechazar`, `playground_libre`}; compatible con pg_jsonschema para el CHECK del lote 87. Los dos con pareja `.valido`/`.invalido`, modelo Pydantic (`PUBLICADOS_PY`, 16 modelos) y tipo TS publicado.
 - Espejo REST de integración en `openapi/qtpillo-api.yaml` (once rutas `/v1`): `GET /v1/integracion/expedientes/{numero}`,
@@ -109,6 +121,12 @@ el esquema cambia antes que el código; breaking = versión mayor + archivo nuev
   actualiza; los tipos Py/TS publicados pasan a `Bytes`/`volumen_bytes`.
 
 ### Changed
+
+- `ingesta_reporte.v1`: propiedad opcional `metadatos_captura`, copia literal de `metadatos_captura.v1` sin `$schema` ni
+  `$id` (el generador Pydantic no admite `$ref` a otro archivo). Ampliación compatible: no entra en `required` y todo
+  payload válido antes lo sigue siendo.
+- `reporte_creado.v1`: propiedad opcional `numero_expediente` (`^QTP-[0-9]{4}-[0-9]{6}$`), asignada por la base.
+  Ampliación compatible; el ejemplo válido la incluye.
 
 - `schemas/detecciones.v1.json` (DA-33, DA-37; aclaración compatible, misma versión): `bbox = [x, y, ancho, alto]`
   desde la esquina superior izquierda, normalizado en [0, 1], con `items` de un solo esquema (`number` 0..1) y

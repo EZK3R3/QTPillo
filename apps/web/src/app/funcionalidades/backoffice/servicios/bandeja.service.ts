@@ -4,6 +4,9 @@ import type { DecisionUmbral } from '@contratos/generated/ts/score_card.v3';
 
 import { SupabaseService } from '../../../compartido/clientes/supabase.service';
 import type { EstadoReporte } from '../../../compartido/ui/estados';
+import { aplicarFiltroExpediente, filtroBusquedaExpediente, normalizarBusqueda } from '../../../compartido/ui/numero-expediente';
+
+export { normalizarBusqueda };
 
 type TipoVehiculo = Database['public']['Enums']['tipo_vehiculo'];
 
@@ -46,11 +49,6 @@ export interface ConsultaBandeja {
   readonly pagina: number;
 }
 
-/** Solo caracteres de un número de expediente (`QTP-2026-000123`): nada llega crudo al filtro. */
-export function normalizarBusqueda(texto: string): string {
-  return texto.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 20);
-}
-
 /**
  * Lecturas de la bandeja con el JWT del validador (RLS `reportes_select_backoffice`). El score
  * vive en `antifraude.scores` y se une en el cliente (PostgREST no embebe entre esquemas).
@@ -87,8 +85,8 @@ export class BandejaService {
         count: 'exact',
       })
       .eq('estado', consulta.estado);
-    const busqueda = normalizarBusqueda(consulta.busqueda);
-    if (busqueda) peticion = peticion.ilike('numero_expediente', `%${busqueda}%`);
+    // Número completo, sufijo numérico («123» → QTP-2026-000123) o año; saneado en `numero-expediente.ts`.
+    peticion = aplicarFiltroExpediente(peticion, filtroBusquedaExpediente(consulta.busqueda));
     const { data, count, error } = await peticion.order('recibido_en', { ascending: true }).range(desde, desde + TAMANO_PAGINA - 1);
     if (error) throw error;
     const filas = data ?? [];

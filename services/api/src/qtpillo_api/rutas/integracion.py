@@ -174,7 +174,7 @@ def consultar_expediente_http(
     response_model=ListadoReportesV1,
     summary="Listado paginado de expedientes (scope expedientes:leer)",
     description=(
-        "Orden recibido_en desc, id desc; solo reportes con numero de expediente; sin placa ni ubicacion. "
+        "Orden recibido_en desc, id desc; solo reportes que llegaron a revision humana; sin placa ni ubicacion. "
         "siguiente_cursor es opaco: se reenvia tal cual en cursor para la pagina siguiente."
     ),
     operation_id="listarReportesIntegracion",

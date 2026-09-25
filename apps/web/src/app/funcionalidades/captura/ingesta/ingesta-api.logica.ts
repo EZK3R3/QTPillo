@@ -3,6 +3,7 @@ import type { ReciboOriginalV1 } from '@contratos/generated/ts/recibo_original.v
 import type { ReporteCreadoV1 } from '@contratos/generated/ts/reporte_creado.v1';
 
 import { ErrorApi } from '../../../compartido/clientes/api-custodia.logica';
+import { esNumeroExpediente } from '../../../compartido/ui/numero-expediente';
 import { nombresObjeto, type EntradaCola, type ReciboEnCola } from '../servicios/almacen-cola';
 import { ErrorIngesta, clasificarErrorIngesta, leerRetryAfter } from './puerto-ingesta';
 
@@ -73,7 +74,11 @@ export function esReciboOriginalV1(valor: unknown): valor is ReciboOriginalV1 {
   );
 }
 
-/** Forma de `reporte_creado.v1`: `reporte_id`, uno de los diez estados del contrato y `recibido_en` no vacío. */
+/**
+ * Forma de `reporte_creado.v1`: `reporte_id`, uno de los diez estados del contrato, `recibido_en` no vacío y, si viene,
+ * `numero_expediente` con el patrón `^QTP-[0-9]{4}-[0-9]{6}$` (con el lote 96 siempre viene; si faltara se omite, nunca
+ * `null`).
+ */
 export function esReporteCreadoV1(valor: unknown): valor is ReporteCreadoV1 {
   if (!esObjeto(valor)) return false;
   const { reporte_id, estado, recibido_en } = valor;
@@ -83,7 +88,8 @@ export function esReporteCreadoV1(valor: unknown): valor is ReporteCreadoV1 {
     typeof estado === 'string' &&
     (ESTADOS as readonly string[]).includes(estado) &&
     typeof recibido_en === 'string' &&
-    recibido_en.length > 0
+    recibido_en.length > 0 &&
+    (!('numero_expediente' in valor) || esNumeroExpediente(valor['numero_expediente']))
   );
 }
 
@@ -185,6 +191,9 @@ export function clasificarProblema(
     return new ErrorIngesta('limite', String(status), problema, leerRetryAfter(retryAfter, ahora));
   }
   if (problema?.code === 'recibo_original_invalido') return new ErrorIngesta('validacion', 'RECIBO', problema);
+  // 422 de los metadatos de captura (lote 96): mensaje propio y sin reintento.
+  if (problema?.code === 'metadatos_incoherentes') return new ErrorIngesta('validacion', 'METADATOS', problema);
+  if (problema?.code === 'contrato_invalido' && (status === 400 || status === 422)) return new ErrorIngesta('validacion', 'CONTRATO', problema);
   // 413 `cuerpo_demasiado_grande`: el mismo cuerpo nunca va a caber; no se reintenta.
   if (status === 413) return new ErrorIngesta('validacion', String(status), problema);
   const clave = `${problema?.code ?? ''} ${problema?.type ?? ''}`;

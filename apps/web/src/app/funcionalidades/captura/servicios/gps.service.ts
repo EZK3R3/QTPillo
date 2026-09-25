@@ -7,6 +7,8 @@ export interface PosicionGps {
   readonly lon: number;
   /** Precisión horizontal en metros. */
   readonly precision_m: number;
+  /** Altitud en metros si el dispositivo la da (solo va al EXIF del original, nunca a los metadatos). */
+  readonly altitud_m?: number;
 }
 
 /**
@@ -34,7 +36,13 @@ export class GpsService {
     this._estado.set('buscando');
     this.vigilancia = navigator.geolocation.watchPosition(
       (p) => {
-        this._posicion.set({ lat: p.coords.latitude, lon: p.coords.longitude, precision_m: p.coords.accuracy });
+        const altitud = p.coords.altitude;
+        this._posicion.set({
+          lat: p.coords.latitude,
+          lon: p.coords.longitude,
+          precision_m: p.coords.accuracy,
+          ...(typeof altitud === 'number' && Number.isFinite(altitud) && { altitud_m: altitud }),
+        });
         this._estado.set('listo');
       },
       (error) => {

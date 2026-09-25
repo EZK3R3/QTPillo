@@ -5,6 +5,7 @@ import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import type { DecisionRegistradaV1 } from '@contratos/generated/ts/decision_registrada.v1';
 import type { ScoreCardV3 } from '@contratos/generated/ts/score_card.v3';
+import * as noble from '@noble/ed25519';
 import { of } from 'rxjs';
 import { vi } from 'vitest';
 
@@ -12,9 +13,12 @@ import { AccesoNoRegistrado } from '../../compartido/clientes/acceso-evidencia';
 import { ErrorApi, type MotivoOriginal } from '../../compartido/clientes/api-custodia.logica';
 import { SesionService, type RolUsuario } from '../../compartido/clientes/sesion.service';
 import { leerDetecciones } from '../../compartido/ui/evidence-viewer.logica';
+import { bytesAHex, mensajeDeHash, sha256Hex } from '../../compartido/custodia/verificador-firma';
 import { DecisionComponent } from './decision.component';
 import type { ResultadoDecision } from './decision/puerto-decision';
 import { ExpedienteComponent } from './expediente.component';
+import { expedienteCompleto } from './expediente/expediente.fixtures';
+import { GuiaEstadosDialogoComponent } from './expediente/guia-estados-dialogo.component';
 import { MotivoOriginalComponent } from './motivo-original.component';
 import { leerDetalleMotor, leerGuardrails } from './propuestas.logica';
 import { BandejaService } from './servicios/bandeja.service';
@@ -152,7 +156,7 @@ function expediente(esPropio = false): ExpedienteCompleto {
     ],
     soportesDisponibles: true,
     custodia: [
-      { secuencia: 1, accion: 'reporte_creado', actorTipo: 'ciudadano', ocurridoEn: '2026-09-14T14:00:00Z', hash: 'b'.repeat(64), firmado: true },
+      { secuencia: 1, accion: 'reporte_creado', actorTipo: 'ciudadano', ocurridoEn: '2026-09-14T14:00:00Z', hash: 'b'.repeat(64), firmado: false },
       { secuencia: 2, accion: 'score_calculado', actorTipo: 'sistema', ocurridoEn: '2026-09-14T14:05:00Z', hash: 'c'.repeat(64), firmado: false },
     ],
     auditoria: [],
@@ -223,8 +227,17 @@ async function montar(datos: ExpedienteCompleto, opciones: Opciones = {}) {
   };
   await refrescar();
   await refrescar();
-  for (const bloque of await fixture.getDeferBlocks()) await bloque.render(DeferBlockState.Complete);
-  await refrescar();
+  // Las secciones diferidas pueden traer bloques propios: se renderizan hasta que no aparece ninguno nuevo.
+  const renderizados = new Set<unknown>();
+  for (let ronda = 0; ronda < 3; ronda++) {
+    const nuevos = (await fixture.getDeferBlocks()).filter((b) => !renderizados.has(b));
+    if (!nuevos.length) break;
+    for (const bloque of nuevos) {
+      renderizados.add(bloque);
+      await bloque.render(DeferBlockState.Complete);
+    }
+    await refrescar();
+  }
   const raiz = fixture.nativeElement as HTMLElement;
   return {
     fixture,
@@ -242,7 +255,8 @@ async function montar(datos: ExpedienteCompleto, opciones: Opciones = {}) {
 
 const ACCIONES = ['btn-aprobar', 'btn-rechazar', 'btn-devolver', 'btn-duplicado'];
 
-describe('ExpedienteComponent', () => {
+// El expediente monta una docena de secciones diferidas: con toda la suite en paralelo el primer caso supera los 5 s.
+describe('ExpedienteComponent', { timeout: 20_000 }, () => {
   beforeEach(() => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     if (typeof URL.revokeObjectURL !== 'function') {
@@ -269,18 +283,21 @@ describe('ExpedienteComponent', () => {
     expect(raiz.querySelector('qx-score-card')).not.toBeNull();
     expect(porTestid('score-total')?.textContent?.trim()).toBe('80');
 
-    // Candidatas: siempre las cuatro alertas por propuesta, marcando la activa.
+    // Candidatas agrupadas en la ficha de su código: siempre las cuatro alertas por propuesta, marcando la activa.
     const propuestas = todos('propuesta');
     expect(propuestas).toHaveLength(2);
+    expect(todos('ficha-infraccion').map((f) => f.dataset['codigo'])).toEqual(['C.14']);
     for (const p of propuestas) expect(p.querySelectorAll('ul.guardrails li')).toHaveLength(4);
-    expect([...(propuestas[0]?.querySelectorAll('ul.guardrails li.activo') ?? [])].map((li) => li.textContent?.trim())).toEqual(['Texto en la imagen: sí']);
+    const vlm = propuestas.find((p) => p.dataset['fuente'] === 'vlm');
+    expect([...(vlm?.querySelectorAll('ul.guardrails li.activo') ?? [])].map((li) => li.textContent?.trim())).toEqual(['Texto en la imagen: sí']);
     expect(porTestid('aviso-regla-sin-cotejar-propuestas')).not.toBeNull();
+    expect(porTestid('pico-placa')?.textContent).toContain('no informó el dígito');
 
-    // ChainTimeline desde custodia_eventos: firma leída de la base, «sin firma» explícito.
+    // ChainTimeline desde custodia_eventos: ningún evento firmado (solo se firma la decisión humana).
     expect(todos('evento-custodia')).toHaveLength(2);
     expect(porTestid('cadena-integra')).not.toBeNull();
-    expect(porTestid('cadena-firma')?.textContent).toContain('1 de 2 eventos firmados');
-    expect(todos('evento-sin-firma')).toHaveLength(1);
+    expect(porTestid('cadena-firma')?.textContent).toContain('ningún evento firmado todavía');
+    expect(todos('evento-sin-firma')).toHaveLength(0);
     expect(porTestid('evento-custodia-inmediato')).toBeNull();
 
     // Decisión: cuatro acciones habilitadas y aviso de regla sin cotejar.
@@ -421,6 +438,123 @@ describe('ExpedienteComponent', () => {
     expect(porTestid('aviso-reporte-propio')?.textContent).toContain('No puedes decidir sobre un reporte que tú mismo creaste.');
     expect(ACCIONES.map((id) => (porTestid(id) as HTMLButtonElement | null)?.disabled)).toEqual([true, true, true, true]);
     expect(porTestid('formulario-decision')).toBeNull();
+  });
+
+  describe('expediente rediseñado (T14)', () => {
+    it('cabecera, resumen en 10 s, guía del estado, índice y todas las secciones con datos', async () => {
+      const { porTestid, todos, servicio } = await montar(expedienteCompleto({ score: { id: SCORE, card: card() } }));
+      expect(porTestid('cabecera-desfase')?.textContent).toContain('3 min antes de enviarse');
+      expect(porTestid('cabecera-version')?.textContent).toContain('v1');
+      expect(porTestid('resumen-vehiculo')?.textContent).toContain('Automóvil');
+      expect(porTestid('resumen-respaldo')?.textContent).toContain('Score 80');
+      expect(porTestid('guia-estado')?.textContent).toContain('En revisión');
+      expect(todos('indice-expediente')[0]?.querySelectorAll('button')).toHaveLength(10);
+      expect(todos('ficha-infraccion').map((f) => f.dataset['codigo'])).toEqual(['C.14', 'C.02']);
+      expect(porTestid('ficha-hechos')?.textContent).toContain('sobre el andén');
+      expect(porTestid('pico-placa')?.textContent).toContain('Placa terminada en 7');
+      expect(porTestid('lupa-objetivo')?.dataset['fuente']).toBe('dispositivo');
+      expect(porTestid('lupa-objetivo')?.querySelector('img')?.getAttribute('src')).toMatch(/^blob:/);
+      expect(todos('fila-captura').length).toBeGreaterThan(5);
+      expect(porTestid('ctx-via')?.textContent).toContain('Carrera 43A');
+      expect(porTestid('traza-corrida')?.textContent).toContain('Corrida v1');
+      // Capas del visor: punto del ciudadano, caja del dispositivo y regiones de hechos, además de las detecciones.
+      expect([...(porTestid('capas-visor')?.querySelectorAll<HTMLElement>('[role="switch"]') ?? [])].map((b) => b.dataset['capa'])).toEqual([
+        'punto',
+        'dispositivo',
+        'hechos',
+      ]);
+      // La lupa reutiliza la redactada ya descargada: un solo acceso registrado.
+      expect(servicio.descargarDerivada).toHaveBeenCalledTimes(1);
+    });
+
+    it('estados vacíos honestos: sin propuestas, sin contexto, sin corridas, sin metadatos', async () => {
+      const d = expedienteCompleto();
+      const { porTestid } = await montar({
+        ...d,
+        reporte: { ...d.reporte, metadatos: null, tapX: null, tapY: null },
+        propuestas: [],
+        hechos: { datos: [], disponible: true },
+        contexto: { datos: null, disponible: true },
+        traza: { datos: { corridas: [], etapas: [], neurocnt: null }, disponible: true },
+      });
+      expect(porTestid('sin-propuestas')).not.toBeNull();
+      expect(porTestid('resumen-que')?.textContent).toContain('Sin propuesta de código');
+      expect(porTestid('ctx-vacio')).not.toBeNull();
+      expect(porTestid('traza-vacia')).not.toBeNull();
+      expect(porTestid('captura-sin-metadatos')).not.toBeNull();
+      expect(porTestid('lupa-vacia')).not.toBeNull();
+      expect(porTestid('pico-placa')).toBeNull();
+    });
+
+    it('«g» abre la guía completa de estados y eventos (carga diferida)', async () => {
+      const { dialog } = await montar(expediente());
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'g' }));
+      await vi.waitFor(() => expect(dialog.open).toHaveBeenCalledWith(GuiaEstadosDialogoComponent, expect.objectContaining({ data: { pestana: 'estados', estado: 'en_revision' } })));
+    });
+  });
+
+  describe('firma Ed25519 verificada en el navegador (T15)', () => {
+    async function decidido(alterar: boolean): Promise<ExpedienteCompleto> {
+      const secreta = noble.utils.randomSecretKey();
+      const publica = await noble.getPublicKeyAsync(secreta);
+      const hash = 'e'.repeat(64);
+      const firma = await noble.signAsync(mensajeDeHash(alterar ? 'f'.repeat(64) : hash), secreta);
+      const d = expediente();
+      return {
+        ...d,
+        reporte: { ...d.reporte, estado: 'rechazado' },
+        custodia: [
+          ...d.custodia,
+          {
+            secuencia: 3,
+            accion: 'decision_registrada',
+            actorTipo: 'validador',
+            ocurridoEn: '2026-09-14T16:00:00Z',
+            hash,
+            firmado: true,
+            firma: `\\x${bytesAHex(firma)}`,
+            claveFirmaId: 'clave-local',
+            payload: { decision_id: 'dec-1', accion: 'rechazar', via: 'api', categoria: 'no_es_infraccion' },
+          },
+        ],
+        integridad: { integra: true, eventos: 3, primeraRuptura: null, hashCabeza: hash },
+        decisiones: [{ id: 'dec-1', accion: 'rechazar', categoria: 'no_es_infraccion', codigo: null, literal: null, motivo: 'Motivo sintético de la decisión.', creadoEn: '2026-09-14T16:00:00Z', via: 'api' }],
+        claves: [
+          {
+            id: 'clave-local',
+            nombre: 'api-local-sintetica',
+            algoritmo: 'ed25519',
+            clavePublica: btoa(Array.from(publica, (b) => String.fromCharCode(b)).join('')),
+            huella: await sha256Hex(publica),
+            vigenteDesde: '2026-09-01T00:00:00Z',
+            vigenteHasta: null,
+          },
+        ],
+      };
+    }
+
+    it('la firma de decision_registrada se verifica con la clave pública: ✓ con kid en la cadena y en la decisión', async () => {
+      const { porTestid, refrescar } = await montar(await decidido(false));
+      await vi.waitFor(async () => {
+        await refrescar();
+        expect(porTestid('firma-verificada')?.textContent).toContain('Firma verificada ✓');
+      });
+      expect(porTestid('evento-firmado')?.textContent).toContain('api-local-sintetica');
+      expect(porTestid('cadena-firma')?.textContent).toContain('1 de 1 firma verificada en este navegador');
+      expect(porTestid('decision-firma-verificada')?.dataset['estado']).toBe('valida');
+      expect(porTestid('cadena-firma-alarma')).toBeNull();
+    });
+
+    it('una firma que no corresponde al hash es alarma visible (✗) en la cadena, la decisión y el resumen', async () => {
+      const { porTestid, refrescar } = await montar(await decidido(true));
+      await vi.waitFor(async () => {
+        await refrescar();
+        expect(porTestid('firma-invalida')?.textContent).toContain('Firma inválida ✗');
+      });
+      expect(porTestid('cadena-firma-alarma')).not.toBeNull();
+      expect(porTestid('decision-firma-verificada')?.dataset['estado']).toBe('invalida');
+      expect(porTestid('resumen-respaldo')?.dataset['tono']).toBe('alarma');
+    });
   });
 
   describe('original con motivo (E10.1, DA-06)', () => {

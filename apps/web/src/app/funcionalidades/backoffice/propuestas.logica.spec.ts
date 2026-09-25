@@ -35,8 +35,26 @@ describe('guardrails y motor de reglas', () => {
   });
 
   it('lee motor_reglas.v1 de forma tolerante', () => {
-    expect(leerDetalleMotor({ regla_verificada: false, aplica: true, motivo: 'x' })).toEqual({ reglaVerificada: false, aplica: true, motivo: 'x' });
-    expect(leerDetalleMotor('nada')).toEqual({ reglaVerificada: null, aplica: null, motivo: null });
+    const vacio = { reglaId: null, digito: null, posicionDigito: null, diaSemana: null, horaLocal: null, esDiaHabil: null, exento: null };
+    expect(leerDetalleMotor({ regla_verificada: false, aplica: true, motivo: 'x' })).toEqual({ reglaVerificada: false, aplica: true, motivo: 'x', ...vacio });
+    expect(leerDetalleMotor('nada')).toEqual({ reglaVerificada: null, aplica: null, motivo: null, ...vacio });
+  });
+
+  it('lee los campos de pico y placa de motor_reglas.v1 y descarta los fuera de rango', () => {
+    expect(
+      leerDetalleMotor({
+        regla_verificada: true,
+        aplica: true,
+        regla_id: 'r1',
+        digito: 7,
+        posicion_digito: 'ultimo',
+        dia_semana: 2,
+        hora_local: '08:42:07',
+        es_dia_habil: true,
+        exento: false,
+      }),
+    ).toMatchObject({ reglaId: 'r1', digito: 7, posicionDigito: 'ultimo', diaSemana: 2, horaLocal: '08:42:07', esDiaHabil: true, exento: false });
+    expect(leerDetalleMotor({ digito: 12, dia_semana: 0, posicion_digito: 'medio' })).toMatchObject({ digito: null, diaSemana: null, posicionDigito: null });
   });
 });
 
@@ -52,12 +70,12 @@ describe('microcopy de la propuesta (§13)', () => {
 
 describe('regla sin cotejar', () => {
   it('se activa con regla no verificada o con C.14 sin motor verificado', () => {
-    expect(reglaSinCotejar([base({ fuente: 'motor_reglas', motor: { reglaVerificada: false, aplica: true, motivo: null } })])).toBe(true);
+    expect(reglaSinCotejar([base({ fuente: 'motor_reglas', motor: leerDetalleMotor({ regla_verificada: false, aplica: true }) })])).toBe(true);
     expect(reglaSinCotejar([base({ codigo: 'C.14', literal: null })])).toBe(true);
     expect(
       reglaSinCotejar([
         base({ codigo: 'C.14', literal: null }),
-        base({ id: 'm', fuente: 'motor_reglas', codigo: 'C.14', motor: { reglaVerificada: true, aplica: true, motivo: null } }),
+        base({ id: 'm', fuente: 'motor_reglas', codigo: 'C.14', motor: leerDetalleMotor({ regla_verificada: true, aplica: true }) }),
       ]),
     ).toBe(false);
     expect(reglaSinCotejar([base({})])).toBe(false);

@@ -35,6 +35,11 @@
               {
                 "glob": "manifest.webmanifest",
                 "input": "src"
+              },
+              {
+                "glob": "vision_wasm{,_nosimd}_internal.{js,wasm}",
+                "input": "node_modules/@mediapipe/tasks-vision/wasm",
+                "output": "mediapipe/wasm"
               }
             ],
             "styles": [
@@ -42,7 +47,8 @@
             ],
             "serviceWorker": "ngsw-config.json",
             "allowedCommonJsDependencies": [
-              "qrcode"
+              "qrcode",
+              "piexifjs"
             ]
           },
           "configurations": {
@@ -95,6 +101,10 @@
             "backoffice": {
               "define": {
                 "QX_SUPERFICIE": "'backoffice'"
+              },
+              "index": {
+                "input": "src/index.backoffice.html",
+                "output": "index.html"
               }
             }
           },

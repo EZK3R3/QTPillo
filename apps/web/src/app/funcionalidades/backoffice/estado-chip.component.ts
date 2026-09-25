@@ -1,17 +1,26 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 
+import { guiaEstado } from '../../compartido/estados/estados-guia';
 import { presentarEstado } from '../../compartido/ui/estados';
 
 /**
  * Estado del reporte en la densidad del backoffice: punto de 8 px con el color `-fill` del tono
- * (§5.1) y la etiqueta en `--qx-text`. El texto nombra siempre el estado (el color no es la única
+ * (§5.1) y la etiqueta DEL PERSONAL (guia-estados.md §2.1, `estados-guia.ts`) en `--qx-text`. El portal sigue con la
+ * etiqueta ciudadana (`qx-state-badge`). El significado del estado va en `title` (tooltip) y en `aria-description`;
+ * la leyenda de la bandeja lo explica también en texto. El texto nombra siempre el estado (el color no es la única
  * señal) y el contraste del texto no depende de los pares `-fg`/`-bg` del tono.
  */
 @Component({
   selector: 'qx-estado-chip',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { '[attr.data-tono]': 'presentacion().tono', 'data-testid': 'estado-chip' },
-  template: `<span class="punto" aria-hidden="true"></span>{{ presentacion().etiqueta }}`,
+  host: {
+    '[attr.data-tono]': 'tono()',
+    '[attr.data-estado]': 'estado()',
+    '[attr.title]': 'significado()',
+    '[attr.aria-description]': 'significado()',
+    'data-testid': 'estado-chip',
+  },
+  template: `<span class="punto" aria-hidden="true"></span>{{ etiqueta() }}`,
   styles: `
     :host {
       display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
@@ -27,5 +36,8 @@ import { presentarEstado } from '../../compartido/ui/estados';
 export class EstadoChipComponent {
   readonly estado = input<string | null | undefined>(null);
 
-  protected readonly presentacion = computed(() => presentarEstado(this.estado()));
+  private readonly guia = computed(() => guiaEstado(this.estado()));
+  protected readonly tono = computed(() => presentarEstado(this.estado()).tono);
+  protected readonly etiqueta = computed(() => this.guia()?.etiqueta_personal ?? 'Sin estado');
+  protected readonly significado = computed(() => this.guia()?.significado ?? null);
 }

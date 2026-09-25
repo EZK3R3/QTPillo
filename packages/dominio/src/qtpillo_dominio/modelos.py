@@ -33,6 +33,8 @@ from qtpillo_contratos.decision_registrada_v1 import Sello as SelloDecision
 
 PATRON_ACCION_AUDITORIA = re.compile(r"^[a-z_.]{3,60}$")
 PATRON_RESULTADO_AUDITORIA = re.compile(r"^[a-z][a-z0-9_]{0,60}$")
+# `objeto_tipo` de las filas que escribe la API/MCP; los mismos nombres que usa la base (`decision`, `sello`, ...).
+PATRON_OBJETO_AUDITORIA = re.compile(r"^[a-z][a-z_]{2,39}$")
 ACTORES_AUDITORIA: tuple[str, ...] = ("sistema", "integracion")
 LONGITUD_MAXIMA_CURSOR = 120
 PATRON_CURSOR = re.compile(
@@ -211,7 +213,11 @@ class ConfirmacionPendiente:
 
 @dataclass(frozen=True)
 class RegistroAuditoria:
-    """Fila de `auditoria_log` que el adaptador completa con `rol = 'api'`, `ip`, `user_agent` y la marca de tiempo."""
+    """Fila de `auditoria_log` que el adaptador completa con `rol = 'api'`, `ip`, `user_agent` y la marca de tiempo.
+
+    `reporte_id`, `objeto_tipo` y `objeto_id` son las columnas propias de la fila, como las que escribe la base
+    (`decision_registrada`, `evidencia.url_firmada`): `objeto_tipo` y `objeto_id` van juntos o no van.
+    """
 
     accion: str
     actor_tipo: Literal["sistema", "integracion"]
@@ -220,6 +226,9 @@ class RegistroAuditoria:
     cliente_integracion_id: UUID | None = None
     detalle: Mapping[str, object] = field(default_factory=dict)
     duracion_ms: int | None = None
+    reporte_id: UUID | None = None
+    objeto_tipo: str | None = None
+    objeto_id: UUID | None = None
 
     def __post_init__(self) -> None:
         if not PATRON_ACCION_AUDITORIA.fullmatch(self.accion):
@@ -228,6 +237,10 @@ class RegistroAuditoria:
             raise ValueError(f"actor_tipo de auditoria no admitido: {self.actor_tipo!r}")
         if not PATRON_RESULTADO_AUDITORIA.fullmatch(self.resultado):
             raise ValueError(f"resultado de auditoria fuera del patron: {self.resultado!r}")
+        if (self.objeto_tipo is None) != (self.objeto_id is None):
+            raise ValueError("objeto_tipo y objeto_id de auditoria van juntos")
+        if self.objeto_tipo is not None and not PATRON_OBJETO_AUDITORIA.fullmatch(self.objeto_tipo):
+            raise ValueError(f"objeto_tipo de auditoria fuera del patron: {self.objeto_tipo!r}")
         object.__setattr__(self, "detalle", dict(self.detalle))
 
 
@@ -235,6 +248,7 @@ __all__ = [
     "ACTORES_AUDITORIA",
     "LONGITUD_MAXIMA_CURSOR",
     "PATRON_CURSOR",
+    "PATRON_OBJETO_AUDITORIA",
     "AccesoEvidencia",
     "AccesoOAuth",
     "ClienteOAuth",

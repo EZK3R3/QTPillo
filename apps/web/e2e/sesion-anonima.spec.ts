@@ -4,6 +4,8 @@ import { resolve } from 'node:path';
 
 import { expect as expectBase, test, type Page } from '@playwright/test';
 
+import { GALERIA_DEMO } from './fixtures/galeria';
+
 /**
  * E2, E5 y E11 contra qtpillo-development, sin credenciales: abrir /mis-reportes crea una sesión
  * anónima (claim is_anonymous) cuyo perfiles.rol es «ciudadano»; /reportar reutiliza esa sesión, pide
@@ -94,7 +96,8 @@ test.describe('sesión anónima, consentimiento y cámara denegada (E2, E5, E11)
     const guardado = JSON.parse((await page.evaluate(() => localStorage.getItem('qtpillo.consentimiento'))) ?? '{}') as Record<string, unknown>;
     expect(guardado).toMatchObject({ aviso_legal_id: aviso.id, sha256: huella });
 
-    // E5: sin cámara, mensaje accionable, disparador bloqueado y sin selector de archivos.
+    // E5: sin cámara, mensaje accionable, disparador bloqueado y sin selector de archivos (salvo la galería del modo
+    // demo, DA-61: con PUBLIC_CAPTURA_GALERIA=demo hay uno, sin `capture`).
     await expect(page.getByTestId('indicador-pasos')).toHaveAttribute('data-paso', '2');
     const sinCamara = page.getByTestId('camara-no-disponible');
     await expect(sinCamara).toContainText('La cámara está bloqueada para esta página');
@@ -102,7 +105,8 @@ test.describe('sesión anónima, consentimiento y cámara denegada (E2, E5, E11)
     await expect(sinCamara.getByRole('button', { name: 'Intentar de nuevo' })).toBeVisible();
     await expect(page.getByTestId('instruccion-captura')).toHaveText('Necesitamos la cámara para tomar la foto');
     await expect(page.getByTestId('btn-disparar')).toBeDisabled();
-    await expect(page.locator('input[type="file"]')).toHaveCount(0);
+    await expect(page.locator('input[type="file"]')).toHaveCount(GALERIA_DEMO ? 1 : 0);
+    await expect(page.locator('input[type="file"][capture]')).toHaveCount(0);
 
     // E5: el aviso aceptado no se vuelve a pedir en este dispositivo; la sesión sigue siendo la misma.
     await page.reload();

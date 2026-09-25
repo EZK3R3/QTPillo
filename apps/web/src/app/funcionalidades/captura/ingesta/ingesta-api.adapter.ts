@@ -82,7 +82,13 @@ export class IngestaApiAdapter implements PuertoIngesta {
       throw desdeErrorApi(e, this.ahora());
     }
     if (creado.reporte_id.toLowerCase() !== payload.reporte_id.toLowerCase()) throw new ErrorIngesta('servidor', 'FORMA');
-    return { reporte_id: creado.reporte_id, estado: creado.estado, recibido_en: creado.recibido_en, ya_recibido: false };
+    return {
+      reporte_id: creado.reporte_id,
+      estado: creado.estado,
+      recibido_en: creado.recibido_en,
+      ya_recibido: false,
+      ...(creado.numero_expediente && { numero_expediente: creado.numero_expediente }),
+    };
   }
 
   /** Sube (o vuelve a subir con el mismo nombre) cada foto sin recibo vigente; cada recibo queda guardado antes de seguir. */

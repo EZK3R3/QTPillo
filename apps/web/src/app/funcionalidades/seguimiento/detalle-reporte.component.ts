@@ -21,7 +21,8 @@ import { VincularCorreoComponent } from './vincular-correo.component';
 
 /**
  * `/mis-reportes/:id`: estado con su explicación, línea de tiempo de la lista blanca, la derivada
- * (redactada o miniatura) si existe y, con expediente, el número en mono y su QR de verificación.
+ * (redactada o miniatura) si existe y el número de expediente (asignado al recibir) en mono con su QR de verificación;
+ * una fila sin número (respaldo para datos anteriores) lo dice sin QR.
  * Sin sesión persistida y con el CAPTCHA activo (DA-19) pide el token `anonimo` antes de crear la sesión.
  * `qx-vincular-correo` solo existe mientras la sesión es anónima: al confirmar el correo desaparece con ella y es esta
  * pantalla la que, por la transición de la sesión (`alTransitarCuenta`), muestra «Correo confirmado».
@@ -54,6 +55,13 @@ import { VincularCorreoComponent } from './vincular-correo.component';
               <h1>Tu reporte</h1>
               <qx-state-badge [estado]="d.fila.estado" />
             </header>
+            <p class="numero-cabeza" data-testid="detalle-numero-expediente">
+              @if (d.fila.numero_expediente; as numero) {
+                Expediente <span class="qx-mono">{{ numero }}</span>
+              } @else {
+                Número de expediente pendiente
+              }
+            </p>
             <p class="explicacion" data-testid="explicacion-estado">{{ explicacion() }}</p>
             @if (d.fila.estado === 'aprobado' && d.fila.decision_codigo_confirmado) {
               <p class="confirmado">Infracción confirmada: <span class="qx-mono">{{ d.fila.decision_codigo_confirmado }}</span></p>
@@ -109,6 +117,8 @@ import { VincularCorreoComponent } from './vincular-correo.component';
     .volver { display: inline-flex; align-items: center; gap: var(--qx-space-1); min-height: var(--qx-tap-min); margin-bottom: var(--qx-space-3); font-weight: var(--qx-weight-bold); text-decoration: none; }
     .cabeza { display: flex; flex-wrap: wrap; align-items: center; gap: var(--qx-space-3); }
     h1 { margin: 0; }
+    .numero-cabeza { margin: var(--qx-space-2) 0 0; font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
+    .numero-cabeza .qx-mono { color: var(--qx-text); font-weight: var(--qx-weight-bold); }
     h2 { margin: var(--qx-space-6) 0 var(--qx-space-3); font-size: var(--qx-size-h3); line-height: var(--qx-lh-h3); }
     .explicacion { margin: var(--qx-space-3) 0 0; }
     .confirmado { margin: var(--qx-space-2) 0 0; }

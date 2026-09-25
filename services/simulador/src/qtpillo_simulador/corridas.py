@@ -137,16 +137,22 @@ def _estado(base: Conexion, analisis_id: str) -> str | None:
     return estado
 
 
-def _resultado_final(base: Conexion, trabajo: dict[str, Any], banda: str | None) -> ResultadoCorrida:
+def _numero_expediente(base: Conexion, reporte_id: str) -> str | None:
+    """Número del expediente, que la base asigna al crear el reporte; se lee mientras la corrida está reservada."""
+    reporte = sql.leer_reporte(base, reporte_id)
+    return (reporte or {}).get("numero_expediente")
+
+
+def _resultado_final(base: Conexion, trabajo: dict[str, Any], banda: str | None, numero: str | None) -> ResultadoCorrida:
     aid, rid = trabajo["analisis_id"], trabajo["reporte_id"]
     estado = sql.leer_estado_analisis(base, aid)
     reporte = sql.leer_reporte(base, rid)
     base.rollback()
-    if reporte is None:
-        _avisar(f"aviso: la RLS del simulador no deja leer el reporte {rid} tras el cierre; numero_expediente null")
+    if reporte is None and numero is None:
+        _avisar(f"aviso: la RLS del simulador no deja leer el reporte {rid}; numero_expediente null")
     return ResultadoCorrida(
         analisis_id=aid, reporte_id=rid,
-        numero_expediente=(reporte or {}).get("numero_expediente"), estado=estado, banda=banda,
+        numero_expediente=(reporte or {}).get("numero_expediente") or numero, estado=estado, banda=banda,
     )
 
 
@@ -160,6 +166,7 @@ def procesar_una(base: Conexion, config: Configuracion, *, escenario: str, semil
     aid, rid = trabajo["analisis_id"], trabajo["reporte_id"]
     if not dry_run:
         base.commit()
+    numero = _numero_expediente(base, rid)
     try:
         perfil_sim = cargar_perfil_de_base(base, trabajo["perfil_ejecucion_id"])
         evidencias = sql.leer_evidencias_originales(base, rid)
@@ -170,13 +177,13 @@ def procesar_una(base: Conexion, config: Configuracion, *, escenario: str, semil
             base.rollback()
             raise
         _cerrar_con_error(base, aid, CODIGO_ERROR, exc)
-        return ResultadoCorrida(aid, rid, None, _estado(base, aid), None)
+        return ResultadoCorrida(aid, rid, numero, _estado(base, aid), None)
 
     if isinstance(salida, OutcomeCorrida):
         error = salida.error.mensaje if salida.error else "corrida incompleta"
         if dry_run:
             base.rollback()
-            return ResultadoCorrida(aid, rid, None, "incompleto (dry-run)", None)
+            return ResultadoCorrida(aid, rid, numero, "incompleto (dry-run)", None)
         base.rollback()
         try:
             sql.latir(base, aid)
@@ -184,12 +191,12 @@ def procesar_una(base: Conexion, config: Configuracion, *, escenario: str, semil
             base.commit()
         except Exception as exc:  # noqa: BLE001
             _cerrar_con_error(base, aid, CODIGO_ERROR, exc)
-        return ResultadoCorrida(aid, rid, None, _estado(base, aid), None)
+        return ResultadoCorrida(aid, rid, numero, _estado(base, aid), None)
 
     resultado = salida
     if dry_run:
         base.rollback()
-        return ResultadoCorrida(aid, rid, None, "dry-run", resultado["decision_umbral"])
+        return ResultadoCorrida(aid, rid, numero, "dry-run", resultado["decision_umbral"])
     base.rollback()
 
     try:
@@ -214,8 +221,8 @@ def procesar_una(base: Conexion, config: Configuracion, *, escenario: str, semil
     except Exception as exc:  # noqa: BLE001 - error de trigger o de Storage: reintento
         _cerrar_con_error(base, aid, CODIGO_ERROR, exc)
         _avisar(f"aviso: corrida {aid} reintentada ({CODIGO_ERROR}): {mensaje_saneado(exc, 300)}")
-        return ResultadoCorrida(aid, rid, None, _estado(base, aid), resultado["decision_umbral"])
-    return _resultado_final(base, trabajo, resultado["decision_umbral"])
+        return ResultadoCorrida(aid, rid, numero, _estado(base, aid), resultado["decision_umbral"])
+    return _resultado_final(base, trabajo, resultado["decision_umbral"], numero)
 
 
 def ejecutar(

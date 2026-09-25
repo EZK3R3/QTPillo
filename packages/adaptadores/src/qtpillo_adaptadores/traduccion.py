@@ -26,6 +26,9 @@ LISTA_CREAR_REPORTE: ListaBlanca = {
     "sesion_requerida": ("token_invalido", "no_autenticado"),
     "evidencias_invalidas": ("evidencias_invalidas", "invalido"),
     "ruta_storage_invalida": ("ruta_storage_invalida", "invalido"),
+    "metadatos_incoherentes": ("metadatos_incoherentes", "invalido"),
+    "consentimiento_invalido": ("consentimiento_invalido", "invalido"),
+    "aviso_legal_no_vigente": ("aviso_legal_no_vigente", "invalido"),
 }
 LISTA_ACCESO_EVIDENCIA: ListaBlanca = {
     "evidencia_inexistente": ("evidencia_no_encontrada", "no_encontrado"),

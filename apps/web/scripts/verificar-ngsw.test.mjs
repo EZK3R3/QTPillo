@@ -142,3 +142,17 @@ test('verificar-ngsw: las sondas quedan fuera de los patrones vigentes y las rel
     ['reportes', 'scores', 'v_mis_reportes', 'v_zz'],
   );
 });
+
+test('verificar-ngsw: el detector (/modelos, /mediapipe) va en un grupo lazy; precargado falla', async () => {
+  const detector = configFuente.assetGroups.find((g) => g.name === 'detector');
+  assert.equal(detector?.installMode, 'lazy');
+  assert.deepEqual(detector?.resources.files, ['/modelos/**', '/mediapipe/**']);
+  const lleno = { list: async () => ['/index.html', '/modelos/detector/efficientdet_lite0.tflite', '/mediapipe/wasm/vision_wasm_internal.wasm'], read: async () => '', hash: async () => '0' };
+  const bien = await new Generator(lleno, '/').process(structuredClone(configFuente));
+  assert.deepEqual(verificarManifiesto(bien, { relaciones: relacionesReales }).errores, []);
+  const mal = structuredClone(configFuente);
+  mal.assetGroups.find((g) => g.name === 'app').resources.files.push('/modelos/**');
+  mal.assetGroups = mal.assetGroups.filter((g) => g.name !== 'detector');
+  const { errores } = verificarManifiesto(await new Generator(lleno, '/').process(mal), { relaciones: relacionesReales });
+  assert.ok(errores.some((e) => /assetGroup "app" precarga el detector/.test(e)), errores.join(' | '));
+});

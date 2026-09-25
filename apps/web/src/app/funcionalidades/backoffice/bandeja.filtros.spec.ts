@@ -4,6 +4,7 @@ import { Router, provideRouter } from '@angular/router';
 import { vi } from 'vitest';
 
 import { SesionService } from '../../compartido/clientes/sesion.service';
+import { GUIA_ESTADOS } from '../../compartido/estados/estados-guia';
 import type { EstadoReporte } from '../../compartido/ui/estados';
 import { BandejaComponent } from './bandeja.component';
 import { BandejaService, ESTADOS_BANDEJA, type FilaBandeja, type PaginaBandeja } from './servicios/bandeja.service';
@@ -69,5 +70,47 @@ describe('BandejaComponent — filtros por estado', () => {
     expect(servicio.listar).toHaveBeenLastCalledWith(expect.objectContaining({ estado: 'devuelto' }));
     expect(porTestid('filtro-devuelto')?.getAttribute('aria-pressed')).toBe('true');
     expect(porTestid('filtro-en_revision')?.getAttribute('aria-pressed')).toBe('false');
+  });
+});
+
+describe('BandejaComponent — número de expediente y leyenda de estados (T08, T09)', () => {
+  it('los chips usan la etiqueta del personal con su significado como título', async () => {
+    const { porTestid } = await montar();
+    const chip = porTestid('filtro-devuelto')?.querySelector('[data-testid="estado-chip"]');
+    expect(chip?.textContent?.trim()).toBe('Devuelto a análisis');
+    expect(chip?.getAttribute('title')).toBe(GUIA_ESTADOS.devuelto.significado);
+    expect(porTestid('filtro-descartado')?.textContent).toContain('Descartado por el análisis');
+  });
+
+  it('la leyenda sigue el orden de la bandeja con significado y qué hacer de estados-guia', async () => {
+    const { raiz, porTestid } = await montar();
+    const leyenda = porTestid('leyenda-estados');
+    expect(leyenda?.tagName).toBe('DETAILS');
+    const orden = [...(leyenda?.querySelectorAll('[data-testid^="leyenda-"]') ?? [])].map((e) => e.getAttribute('data-testid'));
+    expect(orden).toEqual(ESTADOS_BANDEJA.map((e) => `leyenda-${e}`));
+    const revision = raiz.querySelector('[data-testid="leyenda-en_revision"]')?.textContent ?? '';
+    expect(revision).toContain(GUIA_ESTADOS.en_revision.significado);
+    expect(revision).toContain('Qué hacer:');
+    expect(revision).toContain(GUIA_ESTADOS.en_revision.que_hacer[0]);
+  });
+
+  it('cada fila muestra el número en mono con copiar; copiar no abre el expediente', async () => {
+    const escribir = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: escribir } });
+    const { raiz, refrescar } = await montar();
+    const numeros = [...raiz.querySelectorAll('[data-testid="bandeja-numero-expediente"]')].map((e) => e.textContent?.trim());
+    expect(numeros).toEqual(['QTP-2026-000001', 'QTP-2026-000002']);
+    const copiar = raiz.querySelector<HTMLButtonElement>('[data-testid="btn-copiar-expediente"]');
+    expect(copiar?.getAttribute('aria-label')).toBe('Copiar número de expediente QTP-2026-000001');
+    copiar?.click();
+    await refrescar();
+    expect(escribir).toHaveBeenCalledWith('QTP-2026-000001');
+    expect(TestBed.inject(Router).navigate).not.toHaveBeenCalled();
+  });
+
+  it('la búsqueda explica que acepta el número, sus últimos dígitos o el año', async () => {
+    const { porTestid, raiz } = await montar();
+    expect(porTestid('input-buscar-expediente')?.getAttribute('aria-describedby')).toBe('ayuda-buscar-expediente');
+    expect(raiz.querySelector('#ayuda-buscar-expediente')?.textContent).toContain('últimos dígitos');
   });
 });

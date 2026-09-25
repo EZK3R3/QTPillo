@@ -91,6 +91,10 @@ create table if not exists auth.users (
   is_anonymous       boolean not null default false,
   raw_app_meta_data  jsonb,
   raw_user_meta_data jsonb,
+  confirmation_token     text,
+  recovery_token         text,
+  email_change_token_new text,
+  email_change           text,
   created_at         timestamptz default now(),
   updated_at         timestamptz default now()
 );

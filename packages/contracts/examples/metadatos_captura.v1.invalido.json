@@ -1,0 +1,15 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/metadatos_captura.v1.json",
+  "description": "Ejemplo INVALIDO. Debe RECHAZARSE por cinco motivos independientes: (1) exif_escrito.gps_lat y gps_lon: coordenadas prohibidas (additionalProperties: false); (2) archivo.nombre: el nombre del archivo nunca viaja (additionalProperties: false); (3) via galeria con camara presente (else: not required camara); (4) campos.ubicacion 'navegador' fuera del enum de procedencia; (5) objetivo.bbox con 3 numeros y detector ajeno a efficientdet-lite0.",
+  "value": {
+    "version": 1,
+    "via": "galeria",
+    "dispositivo": { "plataforma": "iOS", "movil": true },
+    "camara": { "ancho_px": 1920, "alto_px": 1440 },
+    "archivo": { "mime_origen": "image/heic", "exif_presente": false, "convertido": true, "nombre": "IMG_0001.HEIC" },
+    "exif_escrito": { "datetime_original": "2026:09:14 08:42:07", "gps": true, "gps_lat": 6.2442, "gps_lon": -75.5812 },
+    "campos": { "capturado_en": "generado", "ubicacion": "navegador" },
+    "campos_completados": ["capturado_en", "ubicacion"],
+    "objetivo": { "bbox": [0.31, 0.42, 0.28], "clase": "car", "confianza": 0.5, "detector": "yolov8n", "seleccion": "tap" }
+  }
+}

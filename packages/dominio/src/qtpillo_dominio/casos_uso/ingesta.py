@@ -1,8 +1,11 @@
 """E1 y E2: recibo del original (DA-20) e ingesta write-first por `crear_reporte()` (DA-08).
 
 `recibir_original`: la API hashea y sube con el JWT del usuario, deja constancia y firma un recibo de 7 días.
-`ingerir_reporte`: cada evidencia exige un recibo válido del mismo uid, ruta, tamaño y MIME; si algo no cuadra,
-la base no se toca. Idempotencia y límites de tasa los decide la base (`reporte_ya_recibido`, `limite_ingesta`).
+`ingerir_reporte`: cada evidencia exige un recibo válido del mismo uid, ruta, tamaño y MIME, y `metadatos_captura`,
+si viene, debe describir la misma vía que `origen_captura` (`camara` ⇔ `live`, `galeria` ⇔ `galeria`); si algo no
+cuadra, la base no se toca. Idempotencia, límites de tasa y la barrera final de coherencia los decide la base
+(`reporte_ya_recibido`, `limite_ingesta`, `metadatos_incoherentes`). La respuesta trae el `numero_expediente` que la
+base asigna al crear el reporte.
 """
 
 from __future__ import annotations
@@ -40,6 +43,7 @@ TAMANO_MAXIMO_ORIGINAL = 1_572_864
 VIGENCIA_RECIBO = timedelta(days=7)
 EXTENSION_POR_MIME: dict[str, str] = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/heic": "heic"}
 MIME_POR_EXTENSION: dict[str, str] = {extension: mime for mime, extension in EXTENSION_POR_MIME.items()}
+ORIGEN_POR_VIA: dict[str, str] = {"camara": "live", "galeria": "galeria"}
 _UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 PATRON_NOMBRE = re.compile(rf"^{_UUID}\.(jpg|png|webp|heic)$")
 _MARCAS_HEIC = (b"heic", b"heix", b"mif1")
@@ -148,7 +152,11 @@ def recibir_original(
 
 
 def argumentos_crear_reporte(cuerpo: IngestaReporteV1, evidencias: Sequence[dict[str, object]]) -> dict[str, object]:
-    """Mapeo 1:1 de `ingesta_reporte.v1` a los 14 argumentos `p_*` de `crear_reporte`; los opcionales solo si vienen."""
+    """Mapeo 1:1 de `ingesta_reporte.v1` a los 15 argumentos `p_*` de `crear_reporte`; los opcionales solo si vienen.
+
+    `p_metadatos_captura` viaja sin claves nulas: el CHECK de la base valida la copia literal de `metadatos_captura.v1`,
+    que no admite `null` en ningún campo opcional (una clave `camara: null` rompería la regla vía ⇔ camara/archivo).
+    """
     argumentos: dict[str, object] = {
         "p_reporte_id": cuerpo.reporte_id,
         "p_ubicacion": {"lat": cuerpo.ubicacion.lat, "lon": cuerpo.ubicacion.lon},
@@ -166,6 +174,9 @@ def argumentos_crear_reporte(cuerpo: IngestaReporteV1, evidencias: Sequence[dict
         "p_cliente_version": cuerpo.cliente_version,
         "p_fingerprint_dispositivo": cuerpo.fingerprint_dispositivo,
         "p_reporte_externo_id": cuerpo.reporte_externo_id,
+        "p_metadatos_captura": (
+            None if cuerpo.metadatos_captura is None else cuerpo.metadatos_captura.model_dump(mode="json", exclude_none=True)
+        ),
     }
     argumentos.update({clave: valor for clave, valor in opcionales.items() if valor is not None})
     return argumentos
@@ -173,6 +184,15 @@ def argumentos_crear_reporte(cuerpo: IngestaReporteV1, evidencias: Sequence[dict
 
 def _recibo_invalido(motivo: str) -> ErrorDominio:
     return ErrorDominio("recibo_original_invalido", "invalido", {"motivo": motivo})
+
+
+def validar_metadatos_captura(cuerpo: IngestaReporteV1) -> None:
+    """`metadatos_captura.via` debe corresponder a `origen_captura`; si no, `metadatos_incoherentes` (422) sin tocar la base."""
+    metadatos = cuerpo.metadatos_captura
+    if metadatos is None:
+        return
+    if ORIGEN_POR_VIA.get(metadatos.via) != cuerpo.origen_captura:
+        raise ErrorDominio("metadatos_incoherentes", "invalido", {"campo": "metadatos_captura/via"})
 
 
 def ingerir_reporte(
@@ -186,6 +206,7 @@ def ingerir_reporte(
     auditor: Auditor,
 ) -> ReporteCreadoV1:
     """Verifica un recibo por evidencia y llama `crear_reporte()` con el JWT; toda incoherencia se rechaza antes de la base."""
+    validar_metadatos_captura(cuerpo)
     if len(recibos) != len(cuerpo.evidencias):
         raise _recibo_invalido("cantidad")
 
@@ -233,6 +254,7 @@ def ingerir_reporte(
 __all__ = [
     "EXTENSION_POR_MIME",
     "MIME_POR_EXTENSION",
+    "ORIGEN_POR_VIA",
     "PATRON_NOMBRE",
     "TAMANO_MAXIMO_ORIGINAL",
     "VIGENCIA_RECIBO",
@@ -240,4 +262,5 @@ __all__ = [
     "detectar_mime",
     "ingerir_reporte",
     "recibir_original",
+    "validar_metadatos_captura",
 ]

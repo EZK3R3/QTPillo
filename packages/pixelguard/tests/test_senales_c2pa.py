@@ -47,6 +47,26 @@ class TestEvaluarC2PA:
         # Importante: ausencia NO penaliza como falsedad
         assert mediciones[0]["motivo_omision"] == "dato_ausente"
 
+    def test_presente_sin_veredicto_no_llega_al_evaluador(self):
+        """El contrato de hechos impide una booleana presente sin valor."""
+        with pytest.raises(ValueError):
+            HechosC2PA(presente=True, valida=None, origen_dato="real")
+
+    @pytest.mark.parametrize("hechos", [
+        {"presente": False, "origen_dato": "real"},
+        {"presente": True, "valida": True, "origen_dato": "real"},
+        {"presente": True, "valida": False, "origen_dato": "real"},
+    ])
+    def test_coherente_con_el_trigger_de_la_base(self, hechos):
+        """Espejo de senales_antifraude_coherente: booleana evaluada ⇔ valor_bool presente."""
+        medicion = evaluar_c2pa(hechos)[0]
+        if medicion["estado"] == "evaluada":
+            assert medicion["valor_bool"] is not None
+            assert medicion["motivo_omision"] is None
+        else:
+            assert medicion["valor_bool"] is None
+            assert medicion["motivo_omision"] is not None
+
     def test_presente_invalido(self):
         """Manifiesto presente e inválido → c2pa_valida=false."""
         hechos = HechosC2PA(

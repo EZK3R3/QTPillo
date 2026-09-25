@@ -37,6 +37,13 @@
       "minLength": 1,
       "maxLength": 40,
       "format": "date-time"
+    },
+    "numero_expediente": {
+      "description": "Numero publico del expediente QTP-AAAA-NNNNNN, asignado por la base al crear el reporte; permite al ciudadano consultar /verificar sin esperar al seguimiento.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 15,
+      "pattern": "^QTP-[0-9]{4}-[0-9]{6}$"
     }
   }
 }

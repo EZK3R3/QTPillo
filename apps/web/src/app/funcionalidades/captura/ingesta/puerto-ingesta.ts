@@ -14,6 +14,11 @@ export interface ResultadoIngesta {
   readonly recibido_en: string | null;
   /** true si un reintento encontró el reporte ya recibido (idempotencia). */
   readonly ya_recibido: boolean;
+  /**
+   * `QTP-AAAA-NNNNNN` que la base asignó al crear el reporte (guia-estados.md §5). Ausente solo si la respuesta no lo
+   * trajo (una API anterior al lote 96 o una fila vieja; nunca `null`): el recibo lo dice sin inventarlo.
+   */
+  readonly numero_expediente?: string;
 }
 
 /** Guarda en el dispositivo la entrada tal como va quedando; la cola se la entrega al adaptador que transporta originales. */
@@ -47,6 +52,16 @@ const MENSAJES: Readonly<Record<TipoErrorIngesta, string>> = {
   validacion: 'No pudimos aceptar este reporte tal como está. Toma las fotos de nuevo.',
   servidor: 'No pudimos guardar tu reporte. Lo intentamos de nuevo en un momento.',
   limite: 'Enviaste muchos reportes en poco tiempo. Tu reporte está guardado en este teléfono y lo enviaremos automáticamente más tarde.',
+};
+
+/**
+ * Rechazos de validación con un texto propio (422 de la API o P0001/23514 de la RPC): la persona sabe qué hacer sin
+ * ver el detalle técnico. `METADATOS` = `metadatos_incoherentes` (la vía de la captura no corresponde al origen);
+ * `CONTRATO` = `contrato_invalido` o el CHECK del esquema de metadatos (la app envió un formato que ya no se acepta).
+ */
+const MENSAJES_DETALLE: Readonly<Record<string, string>> = {
+  METADATOS: 'Los datos de la cámara no coinciden con la forma en que se tomó la foto. Toma las fotos de nuevo con la cámara de la app.',
+  CONTRATO: 'Tu app envió el reporte en un formato que ya no aceptamos. Recarga la página para actualizarla y toma las fotos de nuevo.',
 };
 
 const PREFIJO_CODIGO: Readonly<Record<TipoErrorIngesta, string>> = {
@@ -94,7 +109,7 @@ export class ErrorIngesta extends Error {
     super(`${tipo}${detalle ? `: ${detalle}` : ''}`);
     this.name = 'ErrorIngesta';
     this.codigo = `ING-${PREFIJO_CODIGO[tipo]}${detalle ? `-${detalle}` : ''}`;
-    this.mensajeHumano = MENSAJES[tipo];
+    this.mensajeHumano = (tipo === 'validacion' && MENSAJES_DETALLE[detalle]) || MENSAJES[tipo];
   }
 
   /**
@@ -179,6 +194,8 @@ export function clasificarErrorIngesta(error: unknown): ErrorIngesta {
   if (/^(consentimiento_invalido|aviso_legal_no_vigente)/.test(mensaje)) {
     return new ErrorIngesta('consentimiento', mensaje.startsWith('aviso') ? 'AVISO' : 'HASH', error);
   }
+  if (/^metadatos_incoherentes\b/.test(mensaje)) return new ErrorIngesta('validacion', 'METADATOS', error);
+  if (codigo === '23514' && /metadatos_captura/.test(`${mensaje} ${e.details ?? ''}`)) return new ErrorIngesta('validacion', 'CONTRATO', error);
   if (/^(sesion_requerida|autor_desconocido)/.test(mensaje) || codigo === 'PGRST301' || codigo === '42501' || e.status === 401 || e.status === 403) {
     return new ErrorIngesta('sesion', codigo || String(e.status ?? ''), error);
   }

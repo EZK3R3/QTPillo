@@ -60,6 +60,9 @@ def test_decision_lleva_actor_validador_y_hash_del_motivo(llamar, servicio) -> N
     assert registro.detalle["hash_motivo"] == d.sha256_hex(MOTIVO.encode("utf-8"))
     assert registro.detalle["validador_ref"] == "operador-7"
     assert registro.detalle["accion"] == "aprobar"
+    assert (registro.reporte_id, registro.objeto_tipo, registro.objeto_id) == (d.REPORTE_ID, "decision", d.DECISION_ID)
+    assert registro.detalle["evento_id"] == 41 and registro.detalle["firma"] in {"firmada", "pendiente"}
+    assert d.HASH_EVENTO not in json.dumps(registro.detalle, default=str)
 
 
 def test_decision_sin_validador_auditada_como_validador_invalido(llamar, servicio) -> None:

@@ -4,7 +4,7 @@
  * configuración pedida (producción por defecto, como `defaultConfiguration` en angular.json) y después ejecuta
  * `ng build` con las mismas opciones. Existe porque generar-environment.mjs debe saber si el build es de
  * producción (DA-30: una API local hace fallar el build de producción) y pnpm añade las opciones extra solo
- * al último comando del script. Sin dependencias.
+ * al último comando del script. Antes de `ng build` deja el modelo del detector con `descargar-detector.mjs`. Sin dependencias.
  *
  * Superficie (DA-54): con `PUBLIC_SUPERFICIE=portal` o `backoffice` (misma precedencia que generar-environment.mjs)
  * añade la configuración homónima de angular.json (`production,portal`), cuyo `define` fija `QX_SUPERFICIE`: esbuild
@@ -77,6 +77,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const modo = esProduccion(argumentos) ? ['--produccion'] : [];
   const entorno = ejecutar([resolve(carpetaScripts, 'generar-environment.mjs'), ...modo]);
   if (entorno !== 0) process.exit(entorno);
+  // Modelo del detector de vehículos (public/modelos/detector, ignorado): sin red avisa y sigue, salvo QX_DETECTOR_OBLIGATORIO.
+  const detector = ejecutar([resolve(carpetaScripts, 'descargar-detector.mjs')]);
+  if (detector !== 0) process.exit(detector);
   const superficie = valorEntorno('PUBLIC_SUPERFICIE', { archivo: leerEnv(resolve(raiz, '.env')), proceso: process.env }, 'todo');
   const ng = resolve(raiz, 'node_modules', '@angular', 'cli', 'bin', 'ng.js');
   process.exit(ejecutar([ng, 'build', ...argumentosConSuperficie(argumentos, superficie)]));

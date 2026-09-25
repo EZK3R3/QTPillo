@@ -87,7 +87,7 @@ def leer_estado_analisis(base: Conexion, analisis_id: str) -> str | None:
 
 
 def leer_reporte(base: Conexion, reporte_id: str) -> dict[str, Any] | None:
-    """Puede devolver None tras el cierre: la RLS del simulador solo ve reportes en simulación."""
+    """`numero_expediente` existe desde la creación; None si la RLS del simulador ya no ve el reporte (tras el cierre)."""
     fila = base.fila(
         "select numero_expediente, estado::text as estado from public.reportes where id = %s", (reporte_id,)
     )

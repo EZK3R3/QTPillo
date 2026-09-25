@@ -152,6 +152,13 @@ _TEXTOS = {
       ],
       "type": "string"
     },
+    "numero_expediente": {
+      "description": "Numero publico del expediente QTP-AAAA-NNNNNN, asignado por la base al crear el reporte; permite al ciudadano consultar /verificar sin esperar al seguimiento.",
+      "maxLength": 15,
+      "minLength": 1,
+      "pattern": "^QTP-[0-9]{4}-[0-9]{6}$",
+      "type": "string"
+    },
     "recibido_en": {
       "format": "date-time",
       "maxLength": 40,
@@ -1104,6 +1111,326 @@ _TEXTOS = {
       "description": "Huella no identificativa del aparato, hex de 16 a 64 (p_fingerprint_dispositivo); agrupa envios del mismo dispositivo para la senal de rafaga.",
       "pattern": "^[0-9a-f]{16,64}$",
       "type": "string"
+    },
+    "metadatos_captura": {
+      "additionalProperties": false,
+      "description": "Metadatos de la captura que la PWA declara junto al reporte: via (camara en vivo o archivo de galeria), plataforma y modelo del dispositivo por UA Client Hints (nunca el User-Agent completo), ajustes de la pista de camara (track.getSettings()), formato del archivo de origen (nunca su nombre), espejo de las etiquetas EXIF que la PWA escribio en el JPEG y la procedencia de cada dato. Sin coordenadas: la ubicacion viaja solo en ingesta_reporte.v1.ubicacion; exif_escrito.gps dice unicamente si el JPEG lleva GPS. Coherencia: via camara exige camara y excluye archivo; via galeria exige archivo y excluye camara (if/then/else, aplicado por pg_jsonschema). Sin placa, correo, nombre, documento, IP ni coordenadas. dispositivo.modelo y exif_escrito.make/model identifican el telefono del autor: la retencion los elimina al purgar el expediente.",
+      "else": {
+        "not": {
+          "required": [
+            "camara"
+          ]
+        },
+        "required": [
+          "archivo"
+        ]
+      },
+      "if": {
+        "properties": {
+          "via": {
+            "const": "camara"
+          }
+        },
+        "required": [
+          "via"
+        ]
+      },
+      "properties": {
+        "archivo": {
+          "additionalProperties": false,
+          "description": "Archivo de galeria de origen: MIME declarado, si traia EXIF y si la PWA lo convirtio a JPEG. Nunca el nombre del archivo.",
+          "properties": {
+            "convertido": {
+              "type": "boolean"
+            },
+            "exif_presente": {
+              "type": "boolean"
+            },
+            "mime_origen": {
+              "enum": [
+                "image/jpeg",
+                "image/png",
+                "image/webp",
+                "image/heic",
+                "image/heif"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "mime_origen",
+            "exif_presente",
+            "convertido"
+          ],
+          "type": "object"
+        },
+        "camara": {
+          "additionalProperties": false,
+          "description": "Ajustes efectivos de la pista de video (MediaStreamTrack.getSettings()) al tomar la foto.",
+          "properties": {
+            "alto_px": {
+              "maximum": 8192,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "ancho_px": {
+              "maximum": 8192,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "facing_mode": {
+              "enum": [
+                "user",
+                "environment",
+                "left",
+                "right"
+              ],
+              "type": "string"
+            },
+            "fps": {
+              "maximum": 240,
+              "minimum": 0,
+              "type": "number"
+            },
+            "torch": {
+              "type": "boolean"
+            },
+            "zoom": {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "required": [
+            "ancho_px",
+            "alto_px"
+          ],
+          "type": "object"
+        },
+        "campos": {
+          "additionalProperties": false,
+          "description": "Procedencia de cada dato de la captura: camara (sensor en vivo), exif_archivo (EXIF del archivo de galeria), gps_dispositivo (Geolocation API), generado (la PWA lo completo) o manual (lo declaro el ciudadano).",
+          "properties": {
+            "capturado_en": {
+              "enum": [
+                "camara",
+                "exif_archivo",
+                "gps_dispositivo",
+                "generado",
+                "manual"
+              ],
+              "type": "string"
+            },
+            "make": {
+              "enum": [
+                "camara",
+                "exif_archivo",
+                "gps_dispositivo",
+                "generado",
+                "manual"
+              ],
+              "type": "string"
+            },
+            "model": {
+              "enum": [
+                "camara",
+                "exif_archivo",
+                "gps_dispositivo",
+                "generado",
+                "manual"
+              ],
+              "type": "string"
+            },
+            "orientacion": {
+              "enum": [
+                "camara",
+                "exif_archivo",
+                "gps_dispositivo",
+                "generado",
+                "manual"
+              ],
+              "type": "string"
+            },
+            "ubicacion": {
+              "enum": [
+                "camara",
+                "exif_archivo",
+                "gps_dispositivo",
+                "generado",
+                "manual"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "capturado_en",
+            "ubicacion"
+          ],
+          "type": "object"
+        },
+        "campos_completados": {
+          "description": "Datos que la PWA completo porque el origen no los traia (por ejemplo, una foto de galeria sin EXIF).",
+          "items": {
+            "enum": [
+              "capturado_en",
+              "ubicacion",
+              "make",
+              "model",
+              "orientacion"
+            ],
+            "type": "string"
+          },
+          "maxItems": 5,
+          "type": "array",
+          "uniqueItems": true
+        },
+        "dispositivo": {
+          "additionalProperties": false,
+          "description": "UA Client Hints (navigator.userAgentData): plataforma y movil son de baja entropia; modelo es de alta entropia (getHighEntropyValues) e identifica el telefono del autor, por eso la retencion lo elimina al purgar el expediente. Nunca el User-Agent completo.",
+          "properties": {
+            "modelo": {
+              "maxLength": 60,
+              "minLength": 1,
+              "type": "string"
+            },
+            "movil": {
+              "type": "boolean"
+            },
+            "plataforma": {
+              "maxLength": 40,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "escenario_demo": {
+          "description": "Clave del escenario de demostracion que origino la captura; ausente en capturas reales.",
+          "pattern": "^[a-z0-9_]{3,40}$",
+          "type": "string"
+        },
+        "exif_escrito": {
+          "additionalProperties": false,
+          "description": "Espejo de las etiquetas EXIF que la PWA escribio en el JPEG subido. Nunca coordenadas: gps solo indica si el JPEG lleva el bloque GPS.",
+          "properties": {
+            "datetime_original": {
+              "description": "DateTimeOriginal con el formato EXIF 'YYYY:MM:DD HH:MM:SS' (hora local del dispositivo, sin zona).",
+              "pattern": "^[0-9]{4}:[0-9]{2}:[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$",
+              "type": "string"
+            },
+            "gps": {
+              "type": "boolean"
+            },
+            "make": {
+              "maxLength": 60,
+              "minLength": 1,
+              "type": "string"
+            },
+            "model": {
+              "maxLength": 60,
+              "minLength": 1,
+              "type": "string"
+            },
+            "orientation": {
+              "maximum": 8,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "software": {
+              "maxLength": 60,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "gps"
+          ],
+          "type": "object"
+        },
+        "objetivo": {
+          "additionalProperties": false,
+          "description": "Vehiculo objetivo elegido en la PWA: caja del detector en el navegador (misma forma que detecciones.v1) o la caja bajo el tap del ciudadano.",
+          "properties": {
+            "bbox": {
+              "description": "[x, y, ancho, alto] desde la esquina superior izquierda, normalizado en [0, 1], con items de un solo esquema como detecciones.v1.",
+              "items": {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              "maxItems": 4,
+              "minItems": 4,
+              "type": "array"
+            },
+            "clase": {
+              "enum": [
+                "car",
+                "truck",
+                "bus",
+                "motorcycle",
+                "bicycle"
+              ],
+              "type": "string"
+            },
+            "confianza": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "detector": {
+              "const": "efficientdet-lite0",
+              "type": "string"
+            },
+            "seleccion": {
+              "enum": [
+                "detector",
+                "tap"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "bbox",
+            "clase",
+            "confianza",
+            "detector",
+            "seleccion"
+          ],
+          "type": "object"
+        },
+        "version": {
+          "const": 1,
+          "type": "integer"
+        },
+        "via": {
+          "description": "camara: foto tomada con getUserMedia en la PWA; galeria: archivo elegido por el ciudadano.",
+          "enum": [
+            "camara",
+            "galeria"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "via",
+        "dispositivo",
+        "exif_escrito",
+        "campos",
+        "campos_completados"
+      ],
+      "then": {
+        "not": {
+          "required": [
+            "archivo"
+          ]
+        },
+        "required": [
+          "camara"
+        ]
+      },
+      "title": "metadatos_captura.v1",
+      "type": "object"
     },
     "origen_captura": {
       "description": "Procedencia declarada de las fotos (p_origen_captura); entrada de la senal captura_en_vivo. galeria se registra y penaliza, no se rechaza.",
@@ -4238,6 +4565,328 @@ _TEXTOS = {
     "ocultar"
   ],
   "title": "integracion_demo.v1",
+  "type": "object"
+}""",
+    'qtpillo_contratos.metadatos_captura_v1.MetadatosCapturaV1': r"""{
+  "$id": "https://qtpillo.quipux.com/schemas/metadatos_captura.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Metadatos de la captura que la PWA declara junto al reporte: via (camara en vivo o archivo de galeria), plataforma y modelo del dispositivo por UA Client Hints (nunca el User-Agent completo), ajustes de la pista de camara (track.getSettings()), formato del archivo de origen (nunca su nombre), espejo de las etiquetas EXIF que la PWA escribio en el JPEG y la procedencia de cada dato. Sin coordenadas: la ubicacion viaja solo en ingesta_reporte.v1.ubicacion; exif_escrito.gps dice unicamente si el JPEG lleva GPS. Coherencia: via camara exige camara y excluye archivo; via galeria exige archivo y excluye camara (if/then/else, aplicado por pg_jsonschema). Sin placa, correo, nombre, documento, IP ni coordenadas. dispositivo.modelo y exif_escrito.make/model identifican el telefono del autor: la retencion los elimina al purgar el expediente.",
+  "else": {
+    "not": {
+      "required": [
+        "camara"
+      ]
+    },
+    "required": [
+      "archivo"
+    ]
+  },
+  "if": {
+    "properties": {
+      "via": {
+        "const": "camara"
+      }
+    },
+    "required": [
+      "via"
+    ]
+  },
+  "properties": {
+    "archivo": {
+      "additionalProperties": false,
+      "description": "Archivo de galeria de origen: MIME declarado, si traia EXIF y si la PWA lo convirtio a JPEG. Nunca el nombre del archivo.",
+      "properties": {
+        "convertido": {
+          "type": "boolean"
+        },
+        "exif_presente": {
+          "type": "boolean"
+        },
+        "mime_origen": {
+          "enum": [
+            "image/jpeg",
+            "image/png",
+            "image/webp",
+            "image/heic",
+            "image/heif"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "mime_origen",
+        "exif_presente",
+        "convertido"
+      ],
+      "type": "object"
+    },
+    "camara": {
+      "additionalProperties": false,
+      "description": "Ajustes efectivos de la pista de video (MediaStreamTrack.getSettings()) al tomar la foto.",
+      "properties": {
+        "alto_px": {
+          "maximum": 8192,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "ancho_px": {
+          "maximum": 8192,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "facing_mode": {
+          "enum": [
+            "user",
+            "environment",
+            "left",
+            "right"
+          ],
+          "type": "string"
+        },
+        "fps": {
+          "maximum": 240,
+          "minimum": 0,
+          "type": "number"
+        },
+        "torch": {
+          "type": "boolean"
+        },
+        "zoom": {
+          "maximum": 100,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "ancho_px",
+        "alto_px"
+      ],
+      "type": "object"
+    },
+    "campos": {
+      "additionalProperties": false,
+      "description": "Procedencia de cada dato de la captura: camara (sensor en vivo), exif_archivo (EXIF del archivo de galeria), gps_dispositivo (Geolocation API), generado (la PWA lo completo) o manual (lo declaro el ciudadano).",
+      "properties": {
+        "capturado_en": {
+          "enum": [
+            "camara",
+            "exif_archivo",
+            "gps_dispositivo",
+            "generado",
+            "manual"
+          ],
+          "type": "string"
+        },
+        "make": {
+          "enum": [
+            "camara",
+            "exif_archivo",
+            "gps_dispositivo",
+            "generado",
+            "manual"
+          ],
+          "type": "string"
+        },
+        "model": {
+          "enum": [
+            "camara",
+            "exif_archivo",
+            "gps_dispositivo",
+            "generado",
+            "manual"
+          ],
+          "type": "string"
+        },
+        "orientacion": {
+          "enum": [
+            "camara",
+            "exif_archivo",
+            "gps_dispositivo",
+            "generado",
+            "manual"
+          ],
+          "type": "string"
+        },
+        "ubicacion": {
+          "enum": [
+            "camara",
+            "exif_archivo",
+            "gps_dispositivo",
+            "generado",
+            "manual"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "capturado_en",
+        "ubicacion"
+      ],
+      "type": "object"
+    },
+    "campos_completados": {
+      "description": "Datos que la PWA completo porque el origen no los traia (por ejemplo, una foto de galeria sin EXIF).",
+      "items": {
+        "enum": [
+          "capturado_en",
+          "ubicacion",
+          "make",
+          "model",
+          "orientacion"
+        ],
+        "type": "string"
+      },
+      "maxItems": 5,
+      "type": "array",
+      "uniqueItems": true
+    },
+    "dispositivo": {
+      "additionalProperties": false,
+      "description": "UA Client Hints (navigator.userAgentData): plataforma y movil son de baja entropia; modelo es de alta entropia (getHighEntropyValues) e identifica el telefono del autor, por eso la retencion lo elimina al purgar el expediente. Nunca el User-Agent completo.",
+      "properties": {
+        "modelo": {
+          "maxLength": 60,
+          "minLength": 1,
+          "type": "string"
+        },
+        "movil": {
+          "type": "boolean"
+        },
+        "plataforma": {
+          "maxLength": 40,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "escenario_demo": {
+      "description": "Clave del escenario de demostracion que origino la captura; ausente en capturas reales.",
+      "pattern": "^[a-z0-9_]{3,40}$",
+      "type": "string"
+    },
+    "exif_escrito": {
+      "additionalProperties": false,
+      "description": "Espejo de las etiquetas EXIF que la PWA escribio en el JPEG subido. Nunca coordenadas: gps solo indica si el JPEG lleva el bloque GPS.",
+      "properties": {
+        "datetime_original": {
+          "description": "DateTimeOriginal con el formato EXIF 'YYYY:MM:DD HH:MM:SS' (hora local del dispositivo, sin zona).",
+          "pattern": "^[0-9]{4}:[0-9]{2}:[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$",
+          "type": "string"
+        },
+        "gps": {
+          "type": "boolean"
+        },
+        "make": {
+          "maxLength": 60,
+          "minLength": 1,
+          "type": "string"
+        },
+        "model": {
+          "maxLength": 60,
+          "minLength": 1,
+          "type": "string"
+        },
+        "orientation": {
+          "maximum": 8,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "software": {
+          "maxLength": 60,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "gps"
+      ],
+      "type": "object"
+    },
+    "objetivo": {
+      "additionalProperties": false,
+      "description": "Vehiculo objetivo elegido en la PWA: caja del detector en el navegador (misma forma que detecciones.v1) o la caja bajo el tap del ciudadano.",
+      "properties": {
+        "bbox": {
+          "description": "[x, y, ancho, alto] desde la esquina superior izquierda, normalizado en [0, 1], con items de un solo esquema como detecciones.v1.",
+          "items": {
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "clase": {
+          "enum": [
+            "car",
+            "truck",
+            "bus",
+            "motorcycle",
+            "bicycle"
+          ],
+          "type": "string"
+        },
+        "confianza": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "detector": {
+          "const": "efficientdet-lite0",
+          "type": "string"
+        },
+        "seleccion": {
+          "enum": [
+            "detector",
+            "tap"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "bbox",
+        "clase",
+        "confianza",
+        "detector",
+        "seleccion"
+      ],
+      "type": "object"
+    },
+    "version": {
+      "const": 1,
+      "type": "integer"
+    },
+    "via": {
+      "description": "camara: foto tomada con getUserMedia en la PWA; galeria: archivo elegido por el ciudadano.",
+      "enum": [
+        "camara",
+        "galeria"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "version",
+    "via",
+    "dispositivo",
+    "exif_escrito",
+    "campos",
+    "campos_completados"
+  ],
+  "then": {
+    "not": {
+      "required": [
+        "archivo"
+      ]
+    },
+    "required": [
+      "camara"
+    ]
+  },
+  "title": "metadatos_captura.v1",
   "type": "object"
 }""",
 }

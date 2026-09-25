@@ -56,7 +56,8 @@ describe('AdminClientesComponent', () => {
   it('crear muestra la api key UNA vez, se puede copiar, exige confirmar que se guardó y al cerrar desaparece sin anunciarla', async () => {
     const { escribir, marcar, pulsar, porTestid, raiz, servicio } = await montar();
     const escribirPortapapeles = vi.fn(async () => undefined);
-    Object.assign(navigator, { clipboard: { writeText: escribirPortapapeles } });
+    // defineProperty y no Object.assign: otras specs del mismo worker lo definen sin `writable` y la asignación fallaría.
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: escribirPortapapeles } });
 
     await escribir('input-nombre-cliente', 'Innti nuevo');
     await marcar('chk-scope-estadisticas-leer', true);

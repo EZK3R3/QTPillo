@@ -134,15 +134,26 @@ class ConexionFalsa:
         return "\n".join(s["sql"] for s in self.sentencias)
 
 
+NUMERO_EXPEDIENTE = "QTP-2026-000123"
+
+
 def respuestas_corrida(perfil_fila: dict[str, Any], catalogo_filas: list[dict[str, Any]], *,
                        n_evidencias: int = 1, analisis_id: str = ANALISIS_ID, reporte_id: str = REPORTE_ID,
-                       intento: int = 1, estado_final: str = "completado") -> dict[str, Any]:
+                       intento: int = 1, estado_final: str = "completado",
+                       numero_expediente: str = NUMERO_EXPEDIENTE) -> dict[str, Any]:
     """Respuestas canónicas de una corrida reservada para `ConexionFalsa`."""
     tomas = iter([[{"analisis_id": analisis_id, "reporte_id": reporte_id, "version": 1, "intento": intento,
                     "perfil_ejecucion_id": perfil_fila["perfil_id"]}]])
 
     def tomar(_params):
         return next(tomas, [])
+
+    # El número existe desde la creación: la primera lectura (corrida reservada) lo ve; tras el cierre la RLS del
+    # simulador ya no deja ver el reporte.
+    lecturas_reporte = iter([[{"numero_expediente": numero_expediente, "estado": "en_analisis"}]])
+
+    def leer_reporte(_params):
+        return next(lecturas_reporte, [])
 
     return {
         "tomar_analisis_simulado": tomar,
@@ -152,5 +163,5 @@ def respuestas_corrida(perfil_fila: dict[str, Any], catalogo_filas: list[dict[st
         "insert into public.clasificaciones": [{"id": "30000000-0000-4000-8000-0000000000f1"}],
         "select id from public.clasificaciones": [],
         "select estado::text as estado from public.analisis": [{"estado": estado_final}],
-        "from public.reportes where id": [],
+        "from public.reportes where id": leer_reporte,
     }

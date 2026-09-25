@@ -138,7 +138,8 @@ export const REPORTE = {
   devuelto: '0e2e0000-0000-4000-8000-00000000e002',
   enRevisionAntiguo: '0e2e0000-0000-4000-8000-00000000e003',
   aprobado: '0e2e0000-0000-4000-8000-00000000e004',
-  recibidoSinExpediente: '0e2e0000-0000-4000-8000-00000000e005',
+  /** Recién recibido: ya tiene número (se asigna al crear el reporte, lote 96). */
+  recibido: '0e2e0000-0000-4000-8000-00000000e005',
   purgado: '0e2e0000-0000-4000-8000-00000000e006',
   conIncidencia: '0e2e0000-0000-4000-8000-00000000e007',
   /** Existe como uuid pero no está en `v_mis_reportes` (ajeno o inexistente para la RLS). */
@@ -146,6 +147,7 @@ export const REPORTE = {
 } as const;
 
 export const EXPEDIENTE_APROBADO = 'QTP-2026-000104';
+export const EXPEDIENTE_RECIBIDO = 'QTP-2026-000106';
 
 function haceDias(dias: number): string {
   return new Date(Date.now() - dias * 86_400_000).toISOString();
@@ -174,7 +176,7 @@ function fila(reporte_id: string, estado: EstadoReporte, dias: number, numero: s
  */
 export function historialSintetico(): FilaMisReportes[] {
   return [
-    fila(REPORTE.recibidoSinExpediente, 'recibido', 1, null),
+    fila(REPORTE.recibido, 'recibido', 1, EXPEDIENTE_RECIBIDO),
     fila(REPORTE.enRevision, 'en_revision', 3, 'QTP-2026-000101'),
     fila(REPORTE.conIncidencia, 'error_analisis', 5, 'QTP-2026-000105'),
     fila(REPORTE.devuelto, 'devuelto', 12, 'QTP-2026-000102'),
