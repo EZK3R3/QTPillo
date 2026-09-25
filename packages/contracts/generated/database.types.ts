@@ -2833,6 +2833,7 @@ export type Database = {
           id: string
           jurisdiccion: string | null
           referencia_oficial: string
+          simulada: boolean
           tipo: Database["public"]["Enums"]["tipo_fuente_normativa"]
           titulo: string
           url_base: string
@@ -2848,6 +2849,7 @@ export type Database = {
           id?: string
           jurisdiccion?: string | null
           referencia_oficial: string
+          simulada?: boolean
           tipo: Database["public"]["Enums"]["tipo_fuente_normativa"]
           titulo: string
           url_base: string
@@ -2863,6 +2865,7 @@ export type Database = {
           id?: string
           jurisdiccion?: string | null
           referencia_oficial?: string
+          simulada?: boolean
           tipo?: Database["public"]["Enums"]["tipo_fuente_normativa"]
           titulo?: string
           url_base?: string
@@ -3110,6 +3113,215 @@ export type Database = {
             columns: ["verificado_por"]
             isOneToOne: false
             referencedRelation: "perfiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      mcp_confirmaciones_decision: {
+        Row: {
+          accion: string
+          aplicada_en: string | null
+          cliente_integracion_id: string
+          confirmada_en: string | null
+          creado_en: string
+          cuerpo_hash: string
+          estado: string
+          expira_en: string
+          id: string
+          numero_expediente: string
+          uid: string
+        }
+        Insert: {
+          accion: string
+          aplicada_en?: string | null
+          cliente_integracion_id: string
+          confirmada_en?: string | null
+          creado_en?: string
+          cuerpo_hash: string
+          estado?: string
+          expira_en: string
+          id?: string
+          numero_expediente: string
+          uid: string
+        }
+        Update: {
+          accion?: string
+          aplicada_en?: string | null
+          cliente_integracion_id?: string
+          confirmada_en?: string | null
+          creado_en?: string
+          cuerpo_hash?: string
+          estado?: string
+          expira_en?: string
+          id?: string
+          numero_expediente?: string
+          uid?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "mcp_confirmaciones_decision_cliente_integracion_id_fkey"
+            columns: ["cliente_integracion_id"]
+            isOneToOne: false
+            referencedRelation: "clientes_integracion"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      mcp_oauth_clientes: {
+        Row: {
+          client_id: string
+          creado_en: string
+          nombre: string | null
+          redirect_uris: string[]
+          ultima_autz_en: string | null
+        }
+        Insert: {
+          client_id: string
+          creado_en?: string
+          nombre?: string | null
+          redirect_uris: string[]
+          ultima_autz_en?: string | null
+        }
+        Update: {
+          client_id?: string
+          creado_en?: string
+          nombre?: string | null
+          redirect_uris?: string[]
+          ultima_autz_en?: string | null
+        }
+        Relationships: []
+      }
+      mcp_oauth_codigos: {
+        Row: {
+          aprobada_en: string | null
+          client_id: string
+          code_challenge: string
+          code_challenge_metodo: string
+          codigo_hash: string | null
+          creado_en: string
+          estado: string
+          expira_en: string
+          id: string
+          redirect_uri: string
+          state: string
+          transaccion_hash: string
+          uid: string | null
+          usado_en: string | null
+        }
+        Insert: {
+          aprobada_en?: string | null
+          client_id: string
+          code_challenge: string
+          code_challenge_metodo?: string
+          codigo_hash?: string | null
+          creado_en?: string
+          estado?: string
+          expira_en: string
+          id?: string
+          redirect_uri: string
+          state: string
+          transaccion_hash: string
+          uid?: string | null
+          usado_en?: string | null
+        }
+        Update: {
+          aprobada_en?: string | null
+          client_id?: string
+          code_challenge?: string
+          code_challenge_metodo?: string
+          codigo_hash?: string | null
+          creado_en?: string
+          estado?: string
+          expira_en?: string
+          id?: string
+          redirect_uri?: string
+          state?: string
+          transaccion_hash?: string
+          uid?: string | null
+          usado_en?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "mcp_oauth_codigos_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "mcp_oauth_clientes"
+            referencedColumns: ["client_id"]
+          },
+        ]
+      }
+      mcp_oauth_grants: {
+        Row: {
+          client_id: string
+          creado_en: string
+          expira_en: string
+          id: string
+          refresh_hash: string
+          revocado_en: string | null
+          uid: string
+          ultimo_refresh_en: string | null
+        }
+        Insert: {
+          client_id: string
+          creado_en?: string
+          expira_en: string
+          id?: string
+          refresh_hash: string
+          revocado_en?: string | null
+          uid: string
+          ultimo_refresh_en?: string | null
+        }
+        Update: {
+          client_id?: string
+          creado_en?: string
+          expira_en?: string
+          id?: string
+          refresh_hash?: string
+          revocado_en?: string | null
+          uid?: string
+          ultimo_refresh_en?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "mcp_oauth_grants_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "mcp_oauth_clientes"
+            referencedColumns: ["client_id"]
+          },
+        ]
+      }
+      mcp_oauth_tokens: {
+        Row: {
+          access_hash: string
+          creado_en: string
+          expira_en: string
+          grant_id: string
+          id: string
+          revocado_en: string | null
+        }
+        Insert: {
+          access_hash: string
+          creado_en?: string
+          expira_en: string
+          grant_id: string
+          id?: string
+          revocado_en?: string | null
+        }
+        Update: {
+          access_hash?: string
+          creado_en?: string
+          expira_en?: string
+          grant_id?: string
+          id?: string
+          revocado_en?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "mcp_oauth_tokens_grant_id_fkey"
+            columns: ["grant_id"]
+            isOneToOne: false
+            referencedRelation: "mcp_oauth_grants"
             referencedColumns: ["id"]
           },
         ]
@@ -4185,6 +4397,35 @@ export type Database = {
         Args: { p_clave_firma_id: string; p_firma: string; p_id: number }
         Returns: undefined
       }
+      fuentes_normativas_habilitadas: {
+        Args: {
+          p_fecha: string
+          p_incluir_simuladas?: boolean
+          p_jurisdiccion: string
+        }
+        Returns: {
+          activa: boolean
+          actualizado_en: string
+          creado_en: string
+          dominio: string
+          id: string
+          jurisdiccion: string | null
+          referencia_oficial: string
+          simulada: boolean
+          tipo: Database["public"]["Enums"]["tipo_fuente_normativa"]
+          titulo: string
+          url_base: string
+          verificada: boolean
+          vigente_desde: string | null
+          vigente_hasta: string | null
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "fuentes_normativas"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
       latido_neurocnt: {
         Args: { p_ejecucion_id: string; p_token: string }
         Returns: undefined
@@ -4222,6 +4463,146 @@ export type Database = {
         Args: { p_original_id: string; p_reporte_id: string }
         Returns: undefined
       }
+      mcp_confirmacion_cancelar: {
+        Args: { p_id: string; p_uid: string }
+        Returns: boolean
+      }
+      mcp_confirmacion_confirmar: {
+        Args: { p_expira_en: string; p_id: string; p_uid: string }
+        Returns: boolean
+      }
+      mcp_confirmacion_pendientes: {
+        Args: { p_uid: string }
+        Returns: {
+          accion: string
+          expira_en: string
+          id: string
+          numero_expediente: string
+        }[]
+      }
+      mcp_confirmacion_resolver: {
+        Args: {
+          p_accion: string
+          p_cliente: string
+          p_cuerpo_hash: string
+          p_numero: string
+          p_uid: string
+        }
+        Returns: {
+          estado: string
+          id: string
+        }[]
+      }
+      mcp_confirmacion_solicitar: {
+        Args: {
+          p_accion: string
+          p_cliente: string
+          p_cuerpo_hash: string
+          p_expira_en: string
+          p_numero: string
+          p_uid: string
+        }
+        Returns: {
+          estado: string
+          id: string
+        }[]
+      }
+      mcp_oauth_aprobar_transaccion: {
+        Args: {
+          p_codigo_hash: string
+          p_expira_en: string
+          p_transaccion_hash: string
+          p_uid: string
+        }
+        Returns: boolean
+      }
+      mcp_oauth_cancelar_transaccion: {
+        Args: { p_transaccion_hash: string }
+        Returns: boolean
+      }
+      mcp_oauth_canjear_codigo: {
+        Args: {
+          p_access_expira: string
+          p_access_hash: string
+          p_client_id: string
+          p_code_verifier: string
+          p_codigo_hash: string
+          p_grant_expira: string
+          p_redirect_uri: string
+          p_refresh_hash: string
+        }
+        Returns: {
+          grant_id: string
+          uid: string
+        }[]
+      }
+      mcp_oauth_cliente: {
+        Args: { p_client_id: string }
+        Returns: {
+          client_id: string
+          nombre: string
+          redirect_uris: string[]
+        }[]
+      }
+      mcp_oauth_crear_transaccion: {
+        Args: {
+          p_challenge: string
+          p_client_id: string
+          p_expira_en: string
+          p_redirect_uri: string
+          p_state: string
+          p_transaccion_hash: string
+        }
+        Returns: boolean
+      }
+      mcp_oauth_registrar_cliente: {
+        Args: {
+          p_client_id: string
+          p_nombre: string
+          p_redirect_uris: string[]
+        }
+        Returns: boolean
+      }
+      mcp_oauth_resolver_access: {
+        Args: { p_access_hash: string }
+        Returns: {
+          client_id: string
+          grant_id: string
+          uid: string
+        }[]
+      }
+      mcp_oauth_revocar_grant: {
+        Args: { p_refresh_hash: string }
+        Returns: boolean
+      }
+      mcp_oauth_rotar_refresh: {
+        Args: {
+          p_access_expira: string
+          p_access_hash: string
+          p_nuevo_refresh_hash: string
+          p_refresh_hash: string
+        }
+        Returns: {
+          client_id: string
+          expira_en: string
+          grant_id: string
+          uid: string
+        }[]
+      }
+      mcp_oauth_transaccion: {
+        Args: { p_transaccion_hash: string }
+        Returns: {
+          challenge: string
+          client_id: string
+          estado: string
+          expira_en: string
+          metodo: string
+          redirect_uri: string
+          state: string
+          uid: string
+        }[]
+      }
+      metadatos_captura_anonimizados: { Args: { p: Json }; Returns: Json }
       mis_reportes: {
         Args: never
         Returns: {
@@ -4308,11 +4689,28 @@ export type Database = {
           sha256: string
         }[]
       }
+      preparar_benchmark_splicing: {
+        Args: { p_particion: string; p_version: string }
+        Returns: {
+          categoria: Database["public"]["Enums"]["categoria_muestra"]
+          dataset_activo: boolean
+          dataset_estado: string
+          dataset_hash: string
+          dataset_version: string
+          etiquetas_splicing: Json
+          muestra_id: string
+          particion: string
+          ruta_storage: string
+          semilla: number
+          sha256: string
+        }[]
+      }
       publicar_configuracion: {
         Args: { p_clave: string; p_descripcion?: string; p_valor: Json }
         Returns: string
       }
       publicar_corpus_cnt: { Args: { p_cambios: Json }; Returns: string }
+      publicar_fuente_normativa: { Args: { p_cambio: Json }; Returns: string }
       reconciliar_retencion: { Args: never; Returns: Json }
       recuperar_analisis_colgados: {
         Args: { p_max_silencio?: string }

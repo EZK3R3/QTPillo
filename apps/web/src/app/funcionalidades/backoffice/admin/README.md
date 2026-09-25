@@ -27,7 +27,7 @@ base o, en `roles`, por un UPDATE del campo editado; los errores se traducen a c
 | `admin-simulacion.component.ts` | `aviso-simulacion` fijo, `tabla-analisis-pendientes` (corridas `pendiente` del `worker` con corrida, expediente, versión y fecha, 25 por página, enlace al expediente; el autor del reporte no sale del servicio, web.md §8), `btn-reservar-simulacion` con confirmación «se procesará como simulada y el worker dejará de verla» → `reservar_analisis_simulacion`; `btn-pagina-anterior` / `btn-pagina-siguiente` |
 | `auditoria.logica.ts` | `SELECT_AUDITORIA` / `COLUMNAS_AUDITORIA` (nunca `ip`, `user_agent`, `actor_id`, `detalle`: `COLUMNAS_EXCLUIDAS_AUDITORIA`), `filtroInicial` (últimos 7 días de Bogotá), `validarRangoAuditoria` (≤ 31 días), `rangoIso`, `prefijoLike`, `etiquetaAccion` |
 | `admin-auditoria.component.ts` | `form-filtros-auditoria` (`input-accion` prefijo, `select-actor-tipo`, `select-resultado`, `input-desde`, `input-hasta`, `error-rango-auditoria`, `btn-filtrar-auditoria`), `tabla-auditoria` de 50 filas y paginación |
-| `cliente-supabase.fixtures.ts`, `pruebas-admin.fixtures.ts` | dobles para specs: cliente Supabase «thenable» que registra consultas y RPC; `Dialog` que confirma o cancela sin abrir nada; `montarComponente` |
+| `cliente-supabase.fixtures.ts`, `pruebas-admin.fixtures.ts` | dobles para specs: cliente Supabase «thenable» que registra consultas y RPC; `Dialog` que confirma o cancela sin abrir nada (`dialogoFalso` además cuenta las aperturas); `montarComponente` con `esperarA` (espera por condición) |
 
 Servicios (en `../servicios/`): `admin.service.ts` (lectura del corpus y de reglas/roles, `perfilesEjecucion`,
 `crearBorradorPerfil`, `publicarPerfil`, `publicarCorpus`), `admin-configuracion.service.ts` (`versiones`, `vigente`,
@@ -86,6 +86,9 @@ copiar), `ADM-TRANSICION` (`perfil_no_borrador`), `ADM-INMUTABLE`, `ADM-DATOS` (
   (con `cliente-supabase.fixtures.ts`) y por componente (con `pruebas-admin.fixtures.ts`); `admin-shell.component.spec.ts`
   cubre rutas, redirección y el estado vacío honesto de cada sección. Cobertura de la capa `administracion` ≥ 80 %
   (`node scripts/umbral-cobertura.mjs --capa administracion`).
+  Tras un clic, cada afirmación espera a su condición (`esperarA`: huella visible, confirmación abierta, RPC llamada,
+  aviso, recarga), nunca a un tiempo fijo; «cancelar no escribe» se afirma después de ver abrirse la confirmación. Un
+  componente con trabajo asíncrono real (la huella de `crypto.subtle` en claves) no continúa tras destruirse.
 - e2e (`apps/web/e2e/admin.spec.ts`, escritorio, cuenta administradora de `.env.web-e2e.local`): lecturas reales; las
   escrituras (RPC de administración y cualquier PATCH/POST/DELETE) se interceptan y se responden con datos sintéticos
   salvo con `QX_E2E_ESCRITURAS_ADMIN=1`. `backoffice.spec.ts` comprueba la redirección a `catalogos` y las tres

@@ -2,7 +2,7 @@ import { vi } from 'vitest';
 
 import { AdminService, type InfraccionAdmin, type LiteralAdmin, type ReglaAdmin } from '../servicios/admin.service';
 import { AdminCatalogosComponent } from './admin-catalogos.component';
-import { montarComponente, proveedorDialogo } from './pruebas-admin.fixtures';
+import { dialogoFalso, montarComponente } from './pruebas-admin.fixtures';
 
 const ADMIN_UID = '51000000-0000-4000-8000-000000000001';
 
@@ -58,9 +58,28 @@ function servicioFalso(datos = { infracciones: INFRACCIONES, literales: LITERALE
   };
 }
 
+/** Cada afirmación tras un clic espera a su condición (diff, confirmación, RPC, aviso, recarga), nunca a un turno de reloj. */
 async function montar(confirma = true, servicio = servicioFalso()) {
-  const montaje = await montarComponente(AdminCatalogosComponent, [proveedorDialogo(confirma), { provide: AdminService, useValue: servicio }]);
-  return { ...montaje, servicio };
+  const dialogo = dialogoFalso(confirma);
+  const montaje = await montarComponente(AdminCatalogosComponent, [dialogo.proveedor, { provide: AdminService, useValue: servicio }]);
+  const cambiar = async (id: string, valor: string) => {
+    const campo = montaje.porTestid<HTMLInputElement>(id)!;
+    campo.value = valor;
+    campo.dispatchEvent(new Event('input', { bubbles: true }));
+    await montaje.refrescar();
+  };
+  const alternar = async (etiqueta: string) => {
+    const boton = montaje.raiz.querySelector<HTMLButtonElement>(`[aria-label="${etiqueta}"]`);
+    if (!boton) throw new Error(`sin conmutador ${etiqueta}`);
+    boton.click();
+    await montaje.refrescar();
+  };
+  /** Revisar es síncrono pero el diff se pinta en el siguiente ciclo: se espera a verlo. */
+  const revisar = async () => {
+    await montaje.pulsar('btn-revisar-corpus');
+    await montaje.esperarA(() => montaje.porTestid('diff-corpus') !== null, 'el diff del corpus');
+  };
+  return { ...montaje, servicio, dialogo, cambiar, alternar, revisar };
 }
 
 describe('AdminCatalogosComponent', () => {
@@ -80,25 +99,20 @@ describe('AdminCatalogosComponent', () => {
   });
 
   it('editar no emite red; revisar y publicar mandan UNA rpc con esperado/nuevo exactos y recargan', async () => {
-    const { raiz, porTestid, servicio } = await montar();
+    const { porTestid, pulsar, esperarA, servicio, dialogo, cambiar, alternar, revisar } = await montar();
     expect(servicio.publicarCorpus).not.toHaveBeenCalled();
 
-    const descripcion = porTestid<HTMLInputElement>('descripcion-infraccion-C.02')!;
-    descripcion.value = 'Estacionar corregido';
-    descripcion.dispatchEvent(new Event('input', { bubbles: true }));
-    raiz.querySelector<HTMLButtonElement>('[aria-label="Verificado C.02"]')?.click();
-    await new Promise((r) => setTimeout(r, 0));
+    await cambiar('descripcion-infraccion-C.02', 'Estacionar corregido');
+    await alternar('Verificado C.02');
     expect(servicio.publicarCorpus).not.toHaveBeenCalled();
+    expect(dialogo.aperturas()).toBe(0);
 
-    const revisar = porTestid<HTMLButtonElement>('btn-revisar-corpus')!;
-    revisar.click();
-    await new Promise((r) => setTimeout(r, 0));
-    expect(porTestid('diff-corpus')).not.toBeNull();
+    await revisar();
     expect(porTestid('diff-corpus')?.textContent).toContain('Estacionar corregido');
 
-    porTestid<HTMLButtonElement>('btn-publicar-corpus')!.click();
-    await new Promise((r) => setTimeout(r, 0));
-    await new Promise((r) => setTimeout(r, 0));
+    await pulsar('btn-publicar-corpus');
+    await esperarA(() => servicio.publicarCorpus.mock.calls.length > 0, 'la RPC publicar_corpus_cnt');
+    await esperarA(() => porTestid('admin-aviso') !== null && servicio.infracciones.mock.calls.length === 2 && porTestid('tabla-infracciones') !== null, 'el aviso y la recarga');
     expect(servicio.publicarCorpus).toHaveBeenCalledTimes(1);
     const cambios = servicio.publicarCorpus.mock.calls[0]?.[0];
     expect(cambios).toEqual([
@@ -118,43 +132,39 @@ describe('AdminCatalogosComponent', () => {
   });
 
   it('cancelar no publica y conserva el borrador', async () => {
-    const { raiz, porTestid, servicio } = await montar(false);
-    const fuente = porTestid<HTMLInputElement>('fuente-infraccion-C.02')!;
-    fuente.value = 'Otra fuente';
-    fuente.dispatchEvent(new Event('input', { bubbles: true }));
-    raiz.querySelector<HTMLButtonElement>('[aria-label="Vigente C.02"]')?.click();
-    await new Promise((r) => setTimeout(r, 0));
-    porTestid<HTMLButtonElement>('btn-revisar-corpus')!.click();
-    await new Promise((r) => setTimeout(r, 0));
-    porTestid<HTMLButtonElement>('btn-publicar-corpus')!.click();
-    await new Promise((r) => setTimeout(r, 0));
+    const { porTestid, pulsar, esperarA, refrescar, servicio, dialogo, cambiar, alternar, revisar } = await montar(false);
+    await cambiar('fuente-infraccion-C.02', 'Otra fuente');
+    await alternar('Vigente C.02');
+    await revisar();
+    await pulsar('btn-publicar-corpus');
+    // «Cancelar no publica» solo prueba algo si la confirmación llegó a abrirse y se canceló.
+    await esperarA(() => dialogo.aperturas() === 1, 'la confirmación');
+    await refrescar();
     expect(servicio.publicarCorpus).not.toHaveBeenCalled();
+    expect(porTestid('admin-aviso')).toBeNull();
     expect(porTestid<HTMLInputElement>('fuente-infraccion-C.02')?.value).toBe('Otra fuente');
   });
 
   it('un conflicto 40001 se traduce a ADM-CONFLICTO y conserva el borrador', async () => {
     const servicio = servicioFalso();
     servicio.publicarCorpus.mockRejectedValue({ code: '40001', message: 'corpus_cnt_conflicto_concurrencia: C.02 cambio' });
-    const { porTestid } = await montar(true, servicio);
-    const descripcion = porTestid<HTMLInputElement>('descripcion-infraccion-C.02')!;
-    descripcion.value = 'Otra';
-    descripcion.dispatchEvent(new Event('input', { bubbles: true }));
-    await new Promise((r) => setTimeout(r, 0));
-    porTestid<HTMLButtonElement>('btn-revisar-corpus')!.click();
-    await new Promise((r) => setTimeout(r, 0));
-    porTestid<HTMLButtonElement>('btn-publicar-corpus')!.click();
-    await new Promise((r) => setTimeout(r, 0));
-    await new Promise((r) => setTimeout(r, 0));
+    const { porTestid, pulsar, esperarA, cambiar, revisar } = await montar(true, servicio);
+    await cambiar('descripcion-infraccion-C.02', 'Otra');
+    await revisar();
+    await pulsar('btn-publicar-corpus');
+    await esperarA(() => porTestid('admin-aviso') !== null, 'el aviso del conflicto');
+    expect(servicio.publicarCorpus).toHaveBeenCalledTimes(1);
     expect(porTestid('admin-aviso')?.getAttribute('data-tono')).toBe('danger');
     expect(porTestid('admin-aviso')?.textContent).toContain('ADM-CONFLICTO');
     expect(porTestid<HTMLInputElement>('descripcion-infraccion-C.02')?.value).toBe('Otra');
   });
 
   it('la regla de pico y placa sigue su flujo por fila con actualizarRegla', async () => {
-    const { raiz, servicio } = await montar();
-    raiz.querySelector<HTMLButtonElement>('[aria-label="Verificada la regla de Medellín lunes"]')?.click();
-    await new Promise((r) => setTimeout(r, 0));
-    await new Promise((r) => setTimeout(r, 0));
+    const { porTestid, esperarA, servicio, alternar } = await montar();
+    await alternar('Verificada la regla de Medellín lunes');
+    await esperarA(() => servicio.actualizarRegla.mock.calls.length > 0, 'la actualización de la regla');
+    await esperarA(() => porTestid('admin-aviso') !== null && servicio.reglas.mock.calls.length === 2 && porTestid('tabla-reglas') !== null, 'el aviso y la recarga');
+    expect(servicio.actualizarRegla).toHaveBeenCalledTimes(1);
     expect(servicio.actualizarRegla).toHaveBeenCalledWith('r1', false);
     expect(servicio.publicarCorpus).not.toHaveBeenCalled();
   });

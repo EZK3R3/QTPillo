@@ -8,6 +8,7 @@ import {
   effect,
   inject,
   input,
+  linkedSignal,
   output,
   signal,
   untracked,
@@ -38,6 +39,7 @@ import {
   type Punto,
   type Tamano,
 } from '../../funcionalidades/captura/servicios/tap';
+import { posicionLupa, rectRotulo } from './seleccion-vehiculo.logica';
 
 const PASO_TECLADO = 0.05;
 const DIAMETRO_LUPA = 112;
@@ -63,8 +65,10 @@ interface CajaVista {
  * (`position: absolute; inset: 0`) y dibuja las cajas del detector en vivo (esquinas finas, etiqueta «Carro · 87 %»).
  * Al tocar una caja (o recorrerlas con Intro) el vehículo queda fijado: las esquinas se contraen hacia él con un rebote,
  * un halo late, la caja pasa a `--qx-blue` con «Vehículo marcado · Carro 87 %», vibra 30 ms, lo anuncia un `aria-live`
- * y una lupa 2× confirma la zona. El objetivo fijado sigue al vehículo entre fotogramas. Tocar fuera de las cajas, o
- * un detector `cargando`/`no_disponible`, deja la marca manual con el retículo; las flechas la mueven y Escape la quita.
+ * y una lupa 2× confirma la zona sin tapar el rótulo ni la caja (`posicionLupa`: debajo, a un lado o en la esquina
+ * libre del visor, y acompaña al objetivo mientras se ve). El objetivo fijado sigue al vehículo entre fotogramas. Tocar
+ * fuera de las cajas, o un detector `cargando`/`no_disponible`, deja la marca manual con el retículo; las flechas la
+ * mueven y Escape la quita.
  *
  * Coordenadas: `detecciones` y el resultado en el FOTOGRAMA (0..1); `ajuste` dice cómo se pinta el medio en el elemento
  * (`cover` para el visor en vivo, `contain` para una imagen completa con franjas).
@@ -158,7 +162,6 @@ export class SeleccionVehiculoComponent {
   private readonly bloqueo = signal(0);
   protected readonly anuncio = signal('');
   protected readonly lupaVisible = signal(false);
-  protected readonly lupaPos = signal<Punto>({ x: 0, y: 0 });
   private temporizadorLupa: ReturnType<typeof setTimeout> | undefined;
 
   protected readonly modo = computed(() => (this.fijada() ? 'objetivo' : this.manual() ? 'manual' : 'ninguno'));
@@ -183,6 +186,22 @@ export class SeleccionVehiculoComponent {
     if (!f) return [];
     const vista = this.vista(f, this.bloqueo(), `Vehículo marcado · ${ETIQUETAS_CLASE[f.clase]} ${Math.round(f.confianza * 100)} %`);
     return vista ? [vista] : [];
+  });
+
+  /** Posición de la lupa fuera de la caja fijada y de su rótulo; sin objetivo conserva la última (se desvanece allí). */
+  protected readonly lupaPos = linkedSignal<Punto | null, Punto>({
+    source: () => this.geometriaLupa(),
+    computation: (posicion, previa) => posicion ?? previa?.value ?? { x: 0, y: 0 },
+  });
+
+  private readonly geometriaLupa = computed<Punto | null>(() => {
+    const f = this.fijada();
+    const vista = this.fijadaVista()[0];
+    const t = this.tamano();
+    if (!f || !vista || t.ancho <= 0 || t.alto <= 0) return null;
+    const caja = { x: vista.caja[0] * t.ancho, y: vista.caja[1] * t.alto, ancho: vista.caja[2] * t.ancho, alto: vista.caja[3] * t.alto };
+    const toque = fotogramaAElemento(puntoEnCaja(f.bbox, this.anclaje()), t, this.fotograma(), this.ajuste());
+    return posicionLupa(t, caja, rectRotulo(caja, vista.etiqueta, vista.etiquetaDentro, t), { x: toque.x * t.ancho, y: toque.y * t.alto }, DIAMETRO_LUPA);
   });
 
   protected readonly textoIndicador = computed(() => {
@@ -339,11 +358,12 @@ export class SeleccionVehiculoComponent {
     return caja ? { clave, caja, etiqueta, etiquetaDentro: caja[1] < 0.08 } : null;
   }
 
-  /** Lupa 2× de la zona tocada, dibujada una vez en un canvas y visible un instante. */
+  /** Lupa 2× de la zona tocada, dibujada una vez en un canvas y visible un instante; `lupaPos` la coloca. */
   private mostrarLupa(punto: Punto): void {
     const canvas = this.lupa()?.nativeElement;
     const fuente = this.fuente();
     const tamano = this.medir();
+    if (this.tamano().ancho <= 0 || this.tamano().alto <= 0) this.tamano.set(tamano);
     const region = regionLupa(punto, tamano, this.fotograma(), this.ajuste(), DIAMETRO_LUPA, AUMENTO_LUPA);
     if (!canvas || !fuente || !region) return;
     let ctx: CanvasRenderingContext2D | null = null;
@@ -356,13 +376,6 @@ export class SeleccionVehiculoComponent {
       ctx = null;
     }
     if (!ctx) return;
-    const centro = fotogramaAElemento(punto, tamano, this.fotograma(), this.ajuste());
-    const r = DIAMETRO_LUPA / 2;
-    const x = Math.min(Math.max(centro.x * tamano.ancho - r, 8), tamano.ancho - DIAMETRO_LUPA - 8);
-    // Por encima del dedo; si no cabe, por debajo.
-    const arriba = centro.y * tamano.alto - DIAMETRO_LUPA - 28;
-    const y = arriba >= 8 ? arriba : Math.min(centro.y * tamano.alto + 28, tamano.alto - DIAMETRO_LUPA - 8);
-    this.lupaPos.set({ x, y });
     this.lupaVisible.set(true);
     clearTimeout(this.temporizadorLupa);
     this.temporizadorLupa = setTimeout(() => this.lupaVisible.set(false), LUPA_MS);

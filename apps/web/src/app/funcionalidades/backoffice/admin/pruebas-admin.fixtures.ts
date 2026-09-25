@@ -9,10 +9,23 @@ import { of } from 'rxjs';
  * con sus proveedores. Solo para specs: `*.fixtures.ts` queda fuera de la cobertura.
  */
 export function proveedorDialogo(respuesta: boolean | (() => boolean) = true): Provider {
-  return {
-    provide: Dialog,
-    useValue: { open: () => ({ closed: of(typeof respuesta === 'function' ? respuesta() : respuesta) }) },
+  return dialogoFalso(respuesta).proveedor;
+}
+
+export interface DialogoFalso {
+  readonly proveedor: Provider;
+  /** Cuántas confirmaciones se abrieron: la condición a esperar antes de afirmar que «cancelar no escribe». */
+  readonly aperturas: () => number;
+}
+
+/** Como `proveedorDialogo`, pero cuenta las aperturas para esperar a la confirmación en vez de al reloj. */
+export function dialogoFalso(respuesta: boolean | (() => boolean) = true): DialogoFalso {
+  let aperturas = 0;
+  const open = () => {
+    aperturas++;
+    return { closed: of(typeof respuesta === 'function' ? respuesta() : respuesta) };
   };
+  return { proveedor: { provide: Dialog, useValue: { open } }, aperturas: () => aperturas };
 }
 
 export interface Montaje<T> {
@@ -24,7 +37,10 @@ export interface Montaje<T> {
   readonly escribir: (id: string, valor: string, evento?: 'input' | 'change') => Promise<void>;
   readonly pulsar: (id: string) => Promise<void>;
   readonly marcar: (id: string, marcado: boolean) => Promise<void>;
-  /** Refresca hasta que la condición se cumpla (trabajo asíncrono real, p. ej. la carga de un JSON Schema); falla tras ~2 s. */
+  /**
+   * Refresca hasta que la condición se cumpla (trabajo asíncrono real: la carga de un JSON Schema, la huella SHA-256 de
+   * `crypto.subtle`); falla tras ~2 s. Nunca una espera fija: bajo la cobertura de la CI el reloj no garantiza nada.
+   */
   readonly esperarA: (condicion: () => boolean, descripcion?: string) => Promise<void>;
 }
 

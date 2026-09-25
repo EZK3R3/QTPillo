@@ -70,6 +70,7 @@ async function tecla(key: string) {
 describe('qx-seleccion-vehiculo', () => {
   afterEach(() => {
     delete (navigator as unknown as Record<string, unknown>)['vibrate'];
+    vi.restoreAllMocks();
   });
 
   it('dibuja una caja por vehículo con su etiqueta en español y el indicador de detección asistida', async () => {
@@ -204,11 +205,33 @@ describe('qx-seleccion-vehiculo', () => {
       // Elemento 400×300 y fotograma 800×600: escala 0,5 → lado 112 / (0,5 × 2) = 112 px, centrado en (200, 330).
       expect(drawImage).toHaveBeenCalledWith(img, 144, 274, 112, 112, 0, 0, expect.any(Number), expect.any(Number));
       expect(q('lupa')!.classList.contains('visible')).toBe(true);
+      // Caja del carro en 40,120 de 120×90 px con su rótulo encima (y 92..116): debajo no cabe (300 px de alto), así que
+      // va a la derecha de la caja y bajo la línea del rótulo, que se extiende hacia ese lado. Nunca sobre el rótulo ni la caja.
+      expect(q('lupa')!.style.left).toBe('168px');
+      expect(q('lupa')!.style.top).toBe('124px');
       vi.advanceTimersByTime(1500);
       await fixture.whenStable();
       expect(q('lupa')!.classList.contains('visible')).toBe(false);
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('con la caja pegada arriba (rótulo dentro) la lupa va debajo de la caja y sigue al objetivo', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage: vi.fn() } as unknown as CanvasRenderingContext2D);
+    const arriba: Deteccion = { bbox: [0.3, 0.02, 0.3, 0.3], clase: 'car', confianza: 0.8 };
+    const a = await montar({ detecciones: [arriba] });
+    a.fuente.set(document.createElement('img'));
+    await fixture.whenStable();
+    await tocar(0.45, 0.17);
+    expect(q('objetivo-fijado')!.querySelector('.rotulo')!.classList.contains('dentro')).toBe(true);
+    // Caja en 120,6 de 120×90 px; toque en (180, 51): debajo, centrada en el toque.
+    expect(q('lupa')!.style.left).toBe('124px');
+    expect(q('lupa')!.style.top).toBe('104px');
+    // El vehículo se desplaza 20 px a la derecha: la lupa lo acompaña sin pisarlo.
+    a.detecciones.set([{ ...arriba, bbox: [0.35, 0.02, 0.3, 0.3] }]);
+    await fixture.whenStable();
+    expect(q('lupa')!.style.left).toBe('144px');
+    expect(q('lupa')!.style.top).toBe('104px');
   });
 });

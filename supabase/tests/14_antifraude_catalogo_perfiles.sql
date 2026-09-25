@@ -333,25 +333,53 @@ select throws_like(
 
 -- ── 6. perfil_vigente(): toda la configuracion de una vez ───────────────────
 select is((select count(*)::int from antifraude.perfil_vigente()), 1, 'hay exactamente un perfil vigente');
+-- El vigente es perfil-2026-09-v10 salvo que la administracion publique otro (prueba 12):
+-- perfil_vigente() se contrasta con la fila vigente y sus configuraciones, y el contenido
+-- sembrado de v10 se lee de sus filas por su clave.
 select ok(
-  (select clave = 'perfil-2026-09-v10' and not calibrado
-      and pipeline is not null and pesos is not null and umbrales is not null and bandas is not null
-     from antifraude.perfil_vigente()),
-  'perfil_vigente() devuelve la clave, calibrado = false y los 4 JSON de configuracion');
-select is((select jsonb_array_length(modelos) from antifraude.perfil_vigente()), 13,
-  'y los 13 modelos por etapa');
-select is((select regla_agregacion ->> 'metodo' from antifraude.perfil_vigente()), 'minimo_con_consenso',
+  (select v.clave = p.clave and v.calibrado = (p.calibracion_id is not null)
+      and v.pipeline = cp.valor and v.pesos = cw.valor and v.bandas = cb.valor
+      and v.umbrales - 'senales' = cu.valor - 'senales'
+     from antifraude.perfil_vigente() v
+     join antifraude.perfiles_ejecucion p on p.id = v.perfil_id
+     join public.configuraciones cp on cp.id = p.configuracion_pipeline_id
+     join public.configuraciones cw on cw.id = p.configuracion_pesos_id
+     join public.configuraciones cu on cu.id = p.configuracion_umbrales_id
+     join public.configuraciones cb on cb.id = p.configuracion_bandas_id
+    where p.estado = 'vigente' and p.vigencia @> now()),
+  'perfil_vigente() devuelve la clave, calibrado y los 4 JSON de configuracion del perfil vigente');
+select ok(
+  (select p.calibracion_id is null
+      and (select count(*) from antifraude.perfil_modelos pm where pm.perfil_id = p.id) = 13
+      and p.regla_agregacion ->> 'metodo' = 'minimo_con_consenso'
+      and (cb.valor ->> 'umbral_bajo')::int = 40
+     from antifraude.perfiles_ejecucion p
+     join public.configuraciones cb on cb.id = p.configuracion_bandas_id
+    where p.clave = 'perfil-2026-09-v10'),
+  'el perfil sembrado v10: sin calibrar, 13 modelos, minimo_con_consenso y umbral_bajo 40');
+select ok(
+  (select jsonb_array_length(v.modelos) = (select count(*)::int from antifraude.perfil_modelos pm
+                                             where pm.perfil_id = v.perfil_id)
+     from antifraude.perfil_vigente() v),
+  'y un modelo por cada asignacion del perfil vigente');
+select ok(
+  (select v.regla_agregacion = p.regla_agregacion
+     from antifraude.perfil_vigente() v join antifraude.perfiles_ejecucion p on p.id = v.perfil_id),
   'y la regla de agregacion');
-select is((select (bandas ->> 'umbral_bajo')::int from antifraude.perfil_vigente()), 40,
+select ok(
+  (select v.bandas = cb.valor
+     from antifraude.perfil_vigente() v
+     join antifraude.perfiles_ejecucion p on p.id = v.perfil_id
+     join public.configuraciones cb on cb.id = p.configuracion_bandas_id),
   'las bandas vienen del perfil, no de config_vigente()');
 select ok(
   (select bool_and(m ? 'etapa' and m ? 'modelo_id' and m ? 'clave' and m ? 'version')
      from antifraude.perfil_vigente() p, lateral jsonb_array_elements(p.modelos) as m),
   'cada modelo declara etapa, modelo_id, clave y version: la corrida es reproducible');
-select is(
-  (select perfil_id from antifraude.perfil_vigente()),
-  (select id from antifraude.perfiles_ejecucion where clave = 'perfil-2026-09-v10'),
-  'perfil_id es el del perfil vigente sembrado');
+select ok(
+  (select perfil_id from antifraude.perfil_vigente())
+    = (select id from antifraude.perfiles_ejecucion where estado = 'vigente' and vigencia @> now()),
+  'perfil_id es el del perfil vigente');
 
 -- ── 7. Sin perfil vigente no se toma ninguna corrida; y sin modelos no hay perfil ──
 -- (al final: retira el perfil vigente y deja la base sin perfil vigente hasta el rollback)

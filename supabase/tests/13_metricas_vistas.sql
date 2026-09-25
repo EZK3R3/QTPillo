@@ -61,7 +61,10 @@ select is((select count(*)::int from antifraude.v_calibracion_vigente), 18,
   'la vista devuelve una fila por senal del catalogo');
 select ok((select bool_and(sin_calibrar) from antifraude.v_calibracion_vigente),
   'las 18 senales estan sin calibrar: mientras sea asi el informe no puede afirmar nada sobre los umbrales');
-select ok((select bool_and(perfil_clave = 'perfil-2026-09-v10') from antifraude.v_calibracion_vigente),
+-- El perfil vigente es perfil-2026-09-v10 salvo que la administracion publique otro (prueba 12).
+select ok((select bool_and(perfil_clave = (select clave from antifraude.perfiles_ejecucion
+                                            where estado = 'vigente' and vigencia @> now()))
+             from antifraude.v_calibracion_vigente),
   'pesos y umbrales salen del PERFIL vigente, no de la ultima version de cada clave');
 select is((select peso_nominal from antifraude.v_calibracion_vigente where clave = 'ia_generada_prob'),
   0.220000::numeric, 'peso_nominal = familia x senal (0,22 x 1,00)');
@@ -313,8 +316,10 @@ select ok(
   'las entradas de auditoria NO llevan hash: no son criptograficamente verificables');
 
 -- ── v_cobertura_metricas ────────────────────────────────────────────────────
-select is((select corridas_totales from public.v_cobertura_metricas), (select count(*) from public.analisis),
-  'corridas_totales cuenta todas las corridas');
+-- Una corrida cancelada no se ejecuto: no cuenta (lote 93; prueba 70).
+select is((select corridas_totales from public.v_cobertura_metricas),
+  (select count(*) from public.analisis where estado <> 'cancelado'),
+  'corridas_totales cuenta todas las corridas no canceladas');
 select ok((select corridas_reales from public.v_cobertura_metricas) >= 3, 'al menos las tres reales');
 
 -- ── Clasificacion, OCR y guardrails cuentan solo corridas reales ────────────

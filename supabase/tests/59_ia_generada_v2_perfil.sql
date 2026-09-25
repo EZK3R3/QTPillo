@@ -1,9 +1,10 @@
 -- =============================================================================
 -- QTPillo · test 59 · perfil v10 y proyección append-only con ia-generada.v2
 -- Cubre la migracion forward 81 (CA10) · valida lote 81
--- Garantia: v10 queda vigente con el prompt v2 y la etapa splicing, reutiliza los
--- umbrales de v9, v9 queda retirado con vigencia cerrada y legible por perfil_por_id,
--- las cuatro señales shadow siguen siendo degradantes, perfil_vigente() devuelve v10
+-- Garantia: v10 queda vigente con el prompt v2 y la etapa splicing (o lo retira solo la
+-- publicacion de un perfil aprobado por una persona), reutiliza los umbrales de v9, v9
+-- queda retirado con vigencia cerrada y legible por perfil_por_id, las cuatro señales
+-- shadow siguen siendo degradantes, perfil_vigente() devuelve al worker el perfil vigente
 -- y un pipeline v10 con una revisión desconocida se rechaza por el CHECK.
 -- =============================================================================
 begin;
@@ -14,7 +15,14 @@ select plan(17);
 
 -- ── 1. Perfil v10 vigente y v9 retirado ─────────────────────────────────────
 select ok(exists (select 1 from antifraude.perfiles_ejecucion where clave = 'perfil-2026-09-v10'), 'perfil v10 publicado');
-select ok((select estado = 'vigente' from antifraude.perfiles_ejecucion where clave = 'perfil-2026-09-v10'), 'perfil v10 vigente');
+select ok(
+  (select (v10.estado = 'vigente' and upper_inf(v10.vigencia))
+       or (v10.estado = 'retirado' and not upper_inf(v10.vigencia)
+           and exists (select 1 from antifraude.perfiles_ejecucion s
+                        where lower(s.vigencia) = upper(v10.vigencia)
+                          and s.aprobacion_origen = 'backoffice' and s.aprobado_por is not null))
+     from antifraude.perfiles_ejecucion v10 where v10.clave = 'perfil-2026-09-v10'),
+  'perfil v10 vigente, o retirado por la publicacion de un perfil aprobado por una persona');
 select ok((select estado = 'retirado' from antifraude.perfiles_ejecucion where clave = 'perfil-2026-09-v9'), 'perfil v9 retirado');
 select ok((select not upper_inf(vigencia) from antifraude.perfiles_ejecucion where clave = 'perfil-2026-09-v9'), 'v9 con vigencia cerrada');
 
@@ -40,9 +48,11 @@ select ok((select antifraude.politica_senal_perfil((select id from antifraude.pe
 select ok((select antifraude.politica_senal_perfil((select id from antifraude.perfiles_ejecucion where clave = 'perfil-2026-09-v10'), 'splicing_prob')::text) = 'degradante', 'splicing_prob v10 es no bloqueante');
 select ok((select antifraude.politica_senal_perfil((select id from antifraude.perfiles_ejecucion where clave = 'perfil-2026-09-v10'), 'trufor_prob')::text) = 'degradante', 'trufor_prob v10 es no bloqueante');
 
--- ── 5. Lectura por rol: vigente v10 e histórico v9 ──────────────────────────
+-- ── 5. Lectura por rol: el vigente y el histórico v9 ────────────────────────
 set local role qtpillo_worker;
-select is((select clave from antifraude.perfil_vigente()), 'perfil-2026-09-v10', 'perfil_vigente() devuelve v10');
+select ok((select clave from antifraude.perfil_vigente())
+            = (select clave from antifraude.perfiles_ejecucion where estado = 'vigente' and vigencia @> now()),
+  'perfil_vigente() devuelve el perfil vigente');
 select is((select count(*)::int from antifraude.perfil_por_id(
             (select id from antifraude.perfiles_ejecucion where clave = 'perfil-2026-09-v9'))), 1,
   'perfil_por_id() lee el perfil v9 retirado');

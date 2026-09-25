@@ -55,7 +55,8 @@
         "src/app/funcionalidades/backoffice/expediente/*.logica.ts",
         "src/app/funcionalidades/backoffice/expediente/lectura.ts",
         "src/app/compartido/custodia/firma.logica.ts",
-        "src/app/compartido/custodia/payload-custodia.ts"
+        "src/app/compartido/custodia/payload-custodia.ts",
+        "src/app/compartido/ui/seleccion-vehiculo.logica.ts"
       ]
     }
   }

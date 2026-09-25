@@ -101,9 +101,12 @@ select is(
     where perfil = 'perfil-2026-09-v5' and m ->> 'clave' = 'motor-reglas-pico-placa'),
   '["gps_en_ciudad","hora_vs_sol","exif_gps_desvio","clima_coherente","osm_coherente"]'::jsonb,
   'sin productor de contexto (v5), el motor de pico y placa produce las cinco senales de gps y hora');
+-- Sobre los perfiles sembrados por migracion: uno que publique la administracion copia la
+-- lista de modelos del vigente.
 select is(
   (select array_agg(distinct perfil order by perfil) from t51_modelos
-    where m ->> 'clave' = 'splicing-catnet' and (m ->> 'productor_id' <> 'splicing-catnet' or m ? 'timeout_ms')),
+    where m ->> 'clave' = 'splicing-catnet' and (m ->> 'productor_id' <> 'splicing-catnet' or m ? 'timeout_ms')
+      and perfil in (select clave from antifraude.perfiles_ejecucion where aprobacion_origen = 'migracion')),
   array['perfil-2026-09-v10','perfil-2026-09-v9'],
   'solo v9 y v10 publican splicing-catnet con productor_id y presupuesto');
 

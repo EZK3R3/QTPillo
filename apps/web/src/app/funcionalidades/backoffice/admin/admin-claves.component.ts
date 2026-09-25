@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
 
 import { AvisoComponent } from '../../../compartido/ui/aviso.component';
 import { BotonComponent } from '../../../compartido/ui/boton.component';
@@ -105,6 +105,11 @@ const FORMULARIO_VACIO: DatosClaveFirma = { nombre: '', clavePublica: '', reempl
 export class AdminClavesComponent {
   private readonly servicio = inject(AdminIntegracionService);
   private readonly escritura = inject(EscrituraAdminService);
+  /**
+   * La huella se calcula con `crypto.subtle` (asíncrona de verdad): si la pantalla se cierra mientras tanto, nada
+   * de lo que venía después (confirmación, RPC, aviso anunciado, recarga) debe ocurrir sobre una vista ya destruida.
+   */
+  private readonly destroyRef = inject(DestroyRef);
 
   protected readonly fecha = formatearFechaHora;
 
@@ -149,6 +154,7 @@ export class AdminClavesComponent {
     if (validarClaveFirma(datos).length || !normalizada) return;
     const nombre = datos.nombre.trim();
     const huella = await huellaSha256(normalizada.bytes);
+    if (this.destroyRef.destroyed) return;
     const reemplaza = this.vigentes().find((k) => k.id === datos.reemplazaId) ?? null;
     const resultado = await this.escritura.ejecutar(
       {
@@ -166,7 +172,7 @@ export class AdminClavesComponent {
       this.ocupado,
       'No se registró la clave',
     );
-    if (resultado.hecho) {
+    if (resultado.hecho && !this.destroyRef.destroyed) {
       this.formulario.set(FORMULARIO_VACIO);
       this.huella.set(null);
       this.intentado.set(false);
@@ -178,15 +184,16 @@ export class AdminClavesComponent {
     const secuencia = ++this.secuenciaHuella;
     const normalizada = normalizarClavePublica(texto);
     const huella = normalizada ? await huellaSha256(normalizada.bytes) : null;
-    if (secuencia === this.secuenciaHuella) this.huella.set(huella);
+    if (secuencia === this.secuenciaHuella && !this.destroyRef.destroyed) this.huella.set(huella);
   }
 
   private async cargar(): Promise<void> {
     this.cargando.set(true);
     try {
-      this.claves.set(await this.servicio.claves());
+      const claves = await this.servicio.claves();
+      if (!this.destroyRef.destroyed) this.claves.set(claves);
     } catch (e) {
-      this.aviso.set(this.escritura.fallo(e, 'No pudimos cargar las claves'));
+      if (!this.destroyRef.destroyed) this.aviso.set(this.escritura.fallo(e, 'No pudimos cargar las claves'));
     } finally {
       this.cargando.set(false);
     }

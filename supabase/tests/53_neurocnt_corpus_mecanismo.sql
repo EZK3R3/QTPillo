@@ -69,12 +69,31 @@ select has_function('public','publicar_corpus_cnt', array['jsonb'], 'via humana 
 -- =============================================================================
 -- 2. Normalizacion de la marca legacy anonima (actor sistema)
 -- =============================================================================
-select is((select count(*)::int from public.infracciones where verificado), 0,
+-- Verificada = con procedencia completa (actor, instante y huella), el mismo criterio con
+-- que el lote 75 anula la marca anonima. El test no presume cuantas filas estan
+-- verificadas: la administracion firma el corpus con publicar_corpus_cnt() en cualquier base.
+select is((select count(*)::int from public.infracciones
+            where verificado
+              and (verificado_por is null or verificado_en is null or verificacion_huella is null)), 0,
   'ninguna infraccion hereda una verificacion anonima');
-select is((select count(*)::int from public.infraccion_literales where verificado), 0,
+select is((select count(*)::int from public.infraccion_literales
+            where verificado
+              and (verificado_por is null or verificado_en is null or verificacion_huella is null)), 0,
   'ninguna literal hereda una verificacion anonima');
-select is((select count(*)::int from public.infraccion_literales where verificacion_huella is not null), 0,
+select is((select count(*)::int from public.infraccion_literales
+            where not verificado
+              and (verificacion_huella is not null or verificado_por is not null or verificado_en is not null)), 0,
   'ninguna fila legacy conserva huella');
+select is((select count(*)::int from public.infracciones
+            where not verificado
+              and (verificacion_huella is not null or verificado_por is not null or verificado_en is not null)), 0,
+  'ninguna infraccion sin verificar conserva procedencia');
+select is((select count(*)::int from (
+             select verificacion_huella, descripcion, fuente_normativa from public.infracciones where verificado
+             union all
+             select verificacion_huella, descripcion, fuente_normativa from public.infraccion_literales where verificado) v
+            where v.verificacion_huella is distinct from public.corpus_cnt_huella(v.descripcion, v.fuente_normativa)), 0,
+  'toda verificacion firma el texto vigente: su huella es la de descripcion + fuente actuales');
 select ok(exists (select 1 from public.auditoria_log
                    where accion = 'corpus_cnt.literal_actualizado'
                      and actor_tipo = 'sistema'

@@ -3,8 +3,9 @@
 -- Garantia: una corrida o un contexto que no declara su procedencia nace `simulado` (el
 -- error por omision sub-reporta, nunca infla); las vistas de metricas del motor ignoran
 -- las corridas simuladas desde su definicion; v_cobertura_metricas responde «¿vacias
--- porque no hay datos o porque todo es simulado?»; y las entradas declaradas del reporte
--- (origen_captura, fingerprint, id externo) tienen la forma que el motor espera.
+-- porque no hay datos o porque todo es simulado?» sobre las corridas no canceladas; y las
+-- entradas declaradas del reporte (origen_captura, fingerprint, id externo) tienen la forma
+-- que el motor espera.
 -- =============================================================================
 begin;
 select * from no_plan();
@@ -172,13 +173,16 @@ select ok((select p50_ms from public.v_latencias_etapas where etapa = 'ia_genera
   'y su mediana es la de la corrida real (~5000 ms)');
 
 -- ── v_cobertura_metricas cuenta bien ────────────────────────────────────────
-select is((select corridas_totales from public.v_cobertura_metricas), (select count(*) from public.analisis),
-  'corridas_totales = todas las corridas');
+-- Sobre las corridas no canceladas: una cancelada no se ejecuto y conserva el DEFAULT
+-- simulado sin que nadie declarara su procedencia (lote 93; prueba 70).
+select is((select corridas_totales from public.v_cobertura_metricas),
+  (select count(*) from public.analisis where estado <> 'cancelado'),
+  'corridas_totales = todas las corridas no canceladas');
 select is((select corridas_reales from public.v_cobertura_metricas),
-  (select count(*) from public.analisis where origen_dato = 'real'),
+  (select count(*) from public.analisis where origen_dato = 'real' and estado <> 'cancelado'),
   'corridas_reales = las marcadas real');
 select is((select corridas_simuladas from public.v_cobertura_metricas),
-  (select count(*) from public.analisis where origen_dato = 'simulado'),
+  (select count(*) from public.analisis where origen_dato = 'simulado' and estado <> 'cancelado'),
   'corridas_simuladas = las marcadas simulado');
 select is((select corridas_reales + corridas_simuladas from public.v_cobertura_metricas),
   (select corridas_totales from public.v_cobertura_metricas),
@@ -196,7 +200,7 @@ select is((select vn from public.v_metricas_fraude where categoria = 'autentica'
 select is((select ejecuciones from public.v_latencias_etapas where etapa = 'ia_generada'), 2::bigint,
   'y las dos etapas entran en las latencias');
 select is((select corridas_reales from public.v_cobertura_metricas),
-  (select count(*) from public.analisis where origen_dato = 'real'),
+  (select count(*) from public.analisis where origen_dato = 'real' and estado <> 'cancelado'),
   'y la cobertura lo refleja');
 
 -- ── Las entradas declaradas del reporte ─────────────────────────────────────

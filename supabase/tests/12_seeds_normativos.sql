@@ -3,8 +3,9 @@
 -- Garantia: los catalogos llegan por migraciones de datos IDEMPOTENTES (el arnes las
 -- aplica tres veces: los conteos exactos lo prueban), toda fila normativa declara fuente y
 -- estado de verificacion, y los perfiles de ejecucion sembrados por migracion forman una sola
--- linea: perfil-2026-09-v10 vigente, sin calibrar, con 13 modelos sobre el pipeline v10, y
--- v1..v9 retirados con su vigencia cerrada.
+-- linea: perfil-2026-09-v10 aprobado por migracion, sin calibrar, con 13 modelos sobre el
+-- pipeline v10, y v1..v9 retirados con su vigencia cerrada. v10 es el vigente salvo que la
+-- administracion publique otro perfil aprobado por una persona; siempre hay uno solo.
 -- El corpus CNT llega por la migracion 20260929000100_91_neurocnt_corpus_contenido con el
 -- texto cotejado de los 5 codigos y sus 19 literales (0 PENDIENTE, 0 placeholders) y SIN
 -- verificar; la firma es un acto humano por publicar_corpus_cnt(), asi que el test no
@@ -119,8 +120,11 @@ select ok((select bool_and(timezone = 'America/Bogota') from public.ciudades),
 
 select is((select count(*)::int from public.reglas_pico_placa where ciudad_id = '05001'), 10,
           'diez reglas de pico y placa para Medellin 2026-II');
-select is((select count(*)::int from public.reglas_pico_placa where verificado), 0,
-          'NINGUNA regla esta verificada: con verificado = false el motor declara regla_verificada = false');
+-- La administracion puede marcar una regla verificada, pero solo cuando su fuente cita la
+-- norma oficial: con la fuente PENDIENTE: ninguna lo esta.
+select is((select count(*)::int from public.reglas_pico_placa
+            where verificado and fuente_normativa like 'PENDIENTE:%'), 0,
+          'NINGUNA regla esta verificada con la fuente PENDIENTE: con verificado = false el motor declara regla_verificada = false');
 select is((select posicion_digito from public.reglas_pico_placa
             where ciudad_id = '05001' and tipo_vehiculo = 'carro' and dia_semana = 1),
           'ultimo'::public.posicion_digito, 'los carros se restringen por el ULTIMO digito');
@@ -199,15 +203,35 @@ select is((select count(*)::int from antifraude.senales_catalogo), 18, 'diecioch
 select is((select count(*)::int from antifraude.senales_catalogo where activa), 18, 'todas activas');
 
 -- ── Perfiles de ejecucion sembrados por migracion ───────────────────────────
-select is((select count(*)::int from antifraude.perfiles_ejecucion), 10,
+-- La administracion crea y publica perfiles (crear_borrador_perfil, publicar_perfil): los
+-- conteos se hacen sobre los sembrados (aprobacion_origen = 'migracion') y la vigencia se
+-- exige como invariante: un solo perfil vigente, y si v10 ya no lo es, lo retiro la
+-- publicacion de un perfil aprobado por una persona.
+select is((select array_agg(clave order by clave collate "C") from antifraude.perfiles_ejecucion
+            where aprobacion_origen = 'migracion'),
+          array['perfil-2026-09-v1','perfil-2026-09-v10','perfil-2026-09-v2','perfil-2026-09-v3',
+                'perfil-2026-09-v4','perfil-2026-09-v5','perfil-2026-09-v6','perfil-2026-09-v7',
+                'perfil-2026-09-v8','perfil-2026-09-v9'],
           'diez perfiles sembrados: perfil-2026-09-v1 a perfil-2026-09-v10');
 select ok(
-  (select estado = 'vigente' and vigencia @> now() and upper_inf(vigencia) and calibracion_id is null
-      and aprobacion_origen = 'migracion' and aprobado_en is not null and aprobado_por is null
+  (select calibracion_id is null and aprobacion_origen = 'migracion' and aprobado_en is not null
+      and aprobado_por is null
      from antifraude.perfiles_ejecucion where clave = 'perfil-2026-09-v10'),
-  'perfil-2026-09-v10 esta vigente, aprobado por migracion y sin calibracion');
+  'perfil-2026-09-v10 esta aprobado por migracion y sin calibracion');
+select is((select count(*)::int from antifraude.perfiles_ejecucion
+            where estado = 'vigente' and vigencia @> now() and upper_inf(vigencia)), 1,
+          'hay exactamente un perfil vigente');
+select ok(
+  (select (v10.estado = 'vigente' and v10.vigencia @> now() and upper_inf(v10.vigencia))
+       or (v10.estado = 'retirado' and not upper_inf(v10.vigencia)
+           and exists (select 1 from antifraude.perfiles_ejecucion s
+                        where lower(s.vigencia) = upper(v10.vigencia)
+                          and s.aprobacion_origen = 'backoffice' and s.aprobado_por is not null))
+     from antifraude.perfiles_ejecucion v10 where v10.clave = 'perfil-2026-09-v10'),
+  'perfil-2026-09-v10 esta vigente, o lo retiro la publicacion de un perfil aprobado por una persona');
 select is((select array_agg(clave order by clave) from antifraude.perfiles_ejecucion
-            where estado = 'retirado' and not upper_inf(vigencia)),
+            where aprobacion_origen = 'migracion' and clave <> 'perfil-2026-09-v10'
+              and estado = 'retirado' and not upper_inf(vigencia)),
           array['perfil-2026-09-v1','perfil-2026-09-v2','perfil-2026-09-v3','perfil-2026-09-v4',
                 'perfil-2026-09-v5','perfil-2026-09-v6','perfil-2026-09-v7','perfil-2026-09-v8',
                 'perfil-2026-09-v9'],
@@ -218,11 +242,11 @@ select ok(
       and p.configuracion_umbrales_id = (select id from public.configuraciones where clave = 'umbrales_senales' and version = 4)
       and p.configuracion_bandas_id   = (select id from public.configuraciones where clave = 'umbrales_score' and version = 1)
      from antifraude.perfiles_ejecucion p where p.clave = 'perfil-2026-09-v10'),
-  'el perfil vigente apunta a pipeline v10, pesos v2, umbrales v4 y bandas v1: la version vigente de cada clave');
+  'perfil-2026-09-v10 apunta a pipeline v10, pesos v2, umbrales v4 y bandas v1: la version vigente de cada clave');
 select is(
   (select count(*)::int from antifraude.perfil_modelos pm
     join antifraude.perfiles_ejecucion p on p.id = pm.perfil_id where p.clave = 'perfil-2026-09-v10'), 13,
-  'el perfil vigente declara 13 asignaciones de modelo');
+  'perfil-2026-09-v10 declara 13 asignaciones de modelo');
 select is(
   (select count(distinct pm.etapa)::int from antifraude.perfil_modelos pm
     join antifraude.perfiles_ejecucion p on p.id = pm.perfil_id where p.clave = 'perfil-2026-09-v10'), 11,
@@ -230,7 +254,7 @@ select is(
 select is(
   (select regla_agregacion from antifraude.perfiles_ejecucion where clave = 'perfil-2026-09-v10'),
   '{"version":1,"metodo":"minimo_con_consenso","divergencia_max_puntos":25,"confianza_minima_veto":0.80}'::jsonb,
-  'el perfil vigente conserva la regla minimo_con_consenso');
+  'perfil-2026-09-v10 conserva la regla minimo_con_consenso');
 select ok((select estado = 'retirado' and not (vigencia @> now())
              from antifraude.perfiles_ejecucion where clave = 'perfil-2026-09-v2'),
           'perfil-2026-09-v2 esta retirado y fuera de la cola');
