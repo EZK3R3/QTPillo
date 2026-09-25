@@ -53,7 +53,7 @@ const TITULO_ID = 'qx-ayuda-configuracion-titulo';
   styles: `
     :host {
       display: flex; flex-direction: column; gap: var(--qx-space-3);
-      width: min(720px, calc(100vw - 2 * var(--qx-space-4))); max-height: calc(100dvh - 2 * var(--qx-space-5));
+      width: min(1120px, calc(100vw - 2 * var(--qx-space-5))); max-height: calc(100dvh - 2 * var(--qx-space-5));
       overflow: auto; padding: var(--qx-space-5); border-radius: var(--qx-radius-lg);
       background: var(--qx-bg); color: var(--qx-text-body); box-shadow: var(--qx-shadow-3);
       border: 1px solid var(--qx-border-soft);
@@ -65,7 +65,7 @@ const TITULO_ID = 'qx-ayuda-configuracion-titulo';
     .tabla { width: 100%; border-collapse: collapse; font-size: var(--qx-size-sm); }
     .tabla th, .tabla td { padding: var(--qx-space-1) var(--qx-space-2); border-bottom: 1px solid var(--qx-border-soft); text-align: left; vertical-align: top; }
     .tabla th { font-size: var(--qx-size-xs); color: var(--qx-text-muted); background: var(--qx-bg-subtle); }
-    .mono { font-family: var(--qx-font-mono); font-size: var(--qx-size-xs); }
+    .mono { font-family: var(--qx-font-mono); font-size: var(--qx-size-xs); overflow-wrap: anywhere; }
     .acciones { display: flex; justify-content: flex-end; }
   `,
 })
