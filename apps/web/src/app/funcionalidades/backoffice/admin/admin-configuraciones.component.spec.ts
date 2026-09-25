@@ -1,7 +1,9 @@
+import type { Signal, WritableSignal } from '@angular/core';
 import { vi } from 'vitest';
 
 import { AdminConfiguracionService, type ConfiguracionVigente, type VersionConfiguracion } from '../servicios/admin-configuracion.service';
 import { AdminConfiguracionesComponent } from './admin-configuraciones.component';
+import { CLAVES_CONFIGURACION, type FilaAyudaRestriccion } from './configuraciones.logica';
 import { montarComponente, proveedorDialogo } from './pruebas-admin.fixtures';
 
 const VALORES: Record<string, unknown> = {
@@ -126,5 +128,89 @@ describe('AdminConfiguracionesComponent', () => {
     await revisar();
     expect(porTestid('diff-configuracion')?.textContent).toContain('/');
     expect(porTestid<HTMLButtonElement>('btn-publicar-configuracion')?.disabled).toBe(false);
+  });
+
+  it('abre la ayuda con las diez claves y al cerrarla conserva texto, descripción y revisión', async () => {
+    const { escribir, pulsar, porTestid, esperarA } = await montar();
+    await escribir('select-clave-configuracion', 'mapa_calor', 'change');
+    await escribir('editor-configuracion', '{"version": 1, "k_minimo": 8}');
+    await escribir('input-descripcion-configuracion', 'Subir k en el piloto');
+    await pulsar('btn-revisar-configuracion');
+    await esperarA(() => porTestid('diff-configuracion') !== null, 'el diff');
+
+    await pulsar('btn-ayuda-restricciones');
+    await esperarA(() => porTestid('tabla-ayuda-restricciones') !== null, 'la tabla de ayuda');
+    expect(porTestid('ayuda-restricciones')?.getAttribute('role')).toBe('region');
+    expect(porTestid('btn-ayuda-restricciones')?.getAttribute('aria-expanded')).toBe('true');
+    const tabla = porTestid('tabla-ayuda-restricciones');
+    expect(tabla?.querySelectorAll('thead th')).toHaveLength(5);
+    const texto = tabla?.textContent ?? '';
+    expect(texto).toContain('max_fotos');
+    expect(texto).toContain('exactamente 1,00');
+    expect(texto).toContain('no se repite');
+    for (const clave of CLAVES_CONFIGURACION) expect(texto, clave).toContain(`(${clave})`);
+    expect(tabla?.querySelectorAll('tbody tr').length ?? 0).toBeGreaterThan(0);
+
+    await pulsar('btn-cerrar-ayuda-restricciones');
+    expect(porTestid('ayuda-restricciones')).toBeNull();
+    expect(porTestid<HTMLTextAreaElement>('editor-configuracion')?.value).toContain('"k_minimo": 8');
+    expect(porTestid<HTMLInputElement>('input-descripcion-configuracion')?.value).toBe('Subir k en el piloto');
+    expect(porTestid('diff-configuracion')).not.toBeNull();
+  });
+
+  it('si falla la carga diferida de la ayuda avisa sin impedir editar ni revisar', async () => {
+    const { componente, escribir, pulsar, revisar, porTestid, esperarA } = await montar();
+    // Se sustituye el cargador real para forzar el fallo sin tocar los schemas ni la validación.
+    (componente as unknown as { cargadorAyuda: () => Promise<readonly FilaAyudaRestriccion[]> }).cargadorAyuda = () =>
+      Promise.reject(new Error('sin schemas'));
+    await escribir('select-clave-configuracion', 'mapa_calor', 'change');
+    await pulsar('btn-ayuda-restricciones');
+    await esperarA(() => porTestid('admin-aviso') !== null, 'el aviso de fallo');
+    expect(porTestid('admin-aviso')?.textContent).toContain('No pudimos cargar la ayuda de restricciones');
+    expect(porTestid<HTMLTextAreaElement>('editor-configuracion')).not.toBeNull();
+
+    await escribir('editor-configuracion', '{"version": 1, "k_minimo": 6}');
+    await revisar();
+    expect(porTestid('diff-configuracion')?.textContent).toContain('/k_minimo');
+  });
+
+  it('explica con precisión cada bloqueo de Publicar y lo oculta cuando se puede publicar', async () => {
+    const { escribir, revisar, porTestid } = await montar();
+    await escribir('select-clave-configuracion', 'mapa_calor', 'change');
+
+    // Revisión nula: hay que revisar primero.
+    expect(porTestid('btn-publicar-configuracion-motivo')?.textContent).toContain('Primero usa Revisar cambios');
+
+    // Revisión con errores del contrato.
+    await escribir('editor-configuracion', '{"version": 1, "k_minimo": 0, "extra": true}');
+    await revisar();
+    expect(porTestid('btn-publicar-configuracion-motivo')?.textContent).toContain('Corrige los errores de validación');
+
+    // Sin diferencias respecto de la vigente.
+    await escribir('editor-configuracion', '{"version": 1, "k_minimo": 5}');
+    await revisar();
+    expect(porTestid('btn-publicar-configuracion-motivo')?.textContent).toContain('No hay cambios respecto de la versión vigente');
+
+    // Revisión válida con cambios: sin motivo y botón habilitado.
+    await escribir('editor-configuracion', '{"version": 1, "k_minimo": 7}');
+    await revisar();
+    expect(porTestid('btn-publicar-configuracion-motivo')).toBeNull();
+    expect(porTestid<HTMLButtonElement>('btn-publicar-configuracion')?.disabled).toBe(false);
+  });
+
+  it('motivoPublicacion respeta la precedencia de revisión en curso y publicación en curso', async () => {
+    const { componente } = await montar();
+    const interno = componente as unknown as {
+      ocupado: WritableSignal<boolean>;
+      revisando: WritableSignal<boolean>;
+      motivoPublicacion: Signal<string | null>;
+    };
+    expect(interno.motivoPublicacion()).toBe('Primero usa Revisar cambios para validar el contenido y ver el diff antes de publicar.');
+    interno.revisando.set(true);
+    expect(interno.motivoPublicacion()).toBe('La revisión de cambios está en curso.');
+    interno.revisando.set(false);
+    interno.ocupado.set(true);
+    expect(interno.motivoPublicacion()).toBe('La publicación está en curso.');
+    interno.ocupado.set(false);
   });
 });

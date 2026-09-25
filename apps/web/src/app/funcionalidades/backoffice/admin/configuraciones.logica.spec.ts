@@ -3,7 +3,10 @@ import {
   CLAVES_DEL_PERFIL,
   ESQUEMA_POR_CLAVE,
   ETIQUETA_CLAVE,
+  REGLAS_ADICIONALES_AYUDA,
   avisoPublicacion,
+  cargarAyudaConfiguraciones,
+  compilarRestriccionesAyuda,
   diffJson,
   esClaveConfiguracion,
   formatearJson,
@@ -12,6 +15,7 @@ import {
   metasDuplicadas,
   parsearJson,
   validarConfiguracion,
+  type SchemaAyuda,
 } from './configuraciones.logica';
 
 describe('claves y esquemas', () => {
@@ -111,5 +115,135 @@ describe('validarConfiguracion', () => {
     expect(await validarConfiguracion('dataset_limites', { version: 1, limite_bytes: 16_777_216 })).toEqual([]);
     const fueraDeRango = await validarConfiguracion('dataset_limites', { version: 1, limite_bytes: 67_108_865 });
     expect(fueraDeRango.map((e) => e.ruta)).toEqual(['/limite_bytes']);
+  });
+});
+
+describe('compilarRestriccionesAyuda', () => {
+  it('emite required, tipo, rango y objeto cerrado con rutas legibles', () => {
+    const schema: SchemaAyuda = {
+      type: 'object',
+      additionalProperties: false,
+      required: ['max_fotos'],
+      properties: { max_fotos: { type: 'integer', minimum: 1, maximum: 3 } },
+    };
+    const filas = compilarRestriccionesAyuda('limites_captura', schema, new Map());
+    expect(filas).toEqual(
+      expect.arrayContaining([
+        { campo: 'max_fotos', clave: 'limites_captura', regla: 'Obligatorio', significado: 'Debe estar presente.', condicion: null },
+        { campo: 'max_fotos', clave: 'limites_captura', regla: 'Mínimo 1', significado: 'No puede ser menor que 1.', condicion: null },
+        { campo: 'max_fotos', clave: 'limites_captura', regla: 'Máximo 3', significado: 'No puede ser mayor que 3.', condicion: null },
+        {
+          campo: '(raíz)',
+          clave: 'limites_captura',
+          regla: 'No admite propiedades adicionales',
+          significado: 'Solo se permiten las propiedades declaradas.',
+          condicion: null,
+        },
+      ]),
+    );
+  });
+
+  it('propaga la condición de allOf.if/then y no la presenta como universal', () => {
+    const schema: SchemaAyuda = {
+      type: 'object',
+      properties: { metrica: { enum: ['p50_ms', 'p95_ms'] } },
+      allOf: [
+        { if: { properties: { metrica: { not: { enum: ['p50_ms', 'p95_ms'] } } } }, then: { properties: { objetivo: { maximum: 1 } } } },
+      ],
+    };
+    const filas = compilarRestriccionesAyuda('metas_reto', schema, new Map());
+    const condicionadas = filas.filter((f) => f.campo === 'objetivo' && f.regla === 'Máximo 1');
+    expect(condicionadas).toEqual([{ campo: 'objetivo', clave: 'metas_reto', regla: 'Máximo 1', significado: 'No puede ser mayor que 1.', condicion: 'Cuando metrica no es p50_ms ni p95_ms' }]);
+  });
+
+  it('renderiza el predicado const de allOf.if (pipeline por versión)', () => {
+    const schema: SchemaAyuda = {
+      type: 'object',
+      properties: { version: { type: 'string' } },
+      allOf: [{ if: { properties: { version: { const: 'v5' } } }, then: { required: ['embeddings'] } }],
+    };
+    const filas = compilarRestriccionesAyuda('pipeline', schema, new Map());
+    expect(filas).toContainEqual({ campo: 'embeddings', clave: 'pipeline', regla: 'Obligatorio', significado: 'Debe estar presente.', condicion: 'Cuando version es v5' });
+  });
+
+  it('etiqueta las alternativas de oneOf y resuelve $defs locales y dependencias por $id', () => {
+    const dependencia: SchemaAyuda = {
+      $id: 'https://qtpillo.quipux.com/schemas/senal_condicion.v1.json',
+      type: 'object',
+      additionalProperties: false,
+      $defs: { clausulas: { type: 'array', maxItems: 10, items: { type: 'object' } } },
+      properties: { todas: { $ref: '#/$defs/clausulas' } },
+    };
+    const schema: SchemaAyuda = {
+      type: 'object',
+      $defs: { params: { oneOf: [{ type: 'object', required: ['v_bueno'] }, { type: 'object', maxProperties: 0 }] } },
+      properties: { params: { $ref: '#/$defs/params' }, externo: { $ref: 'senal_condicion.v1.json' } },
+    };
+    const indice = new Map<string, SchemaAyuda>([
+      ['senal_condicion.v1.json', dependencia],
+      [dependencia['$id'] as string, dependencia],
+    ]);
+    const filas = compilarRestriccionesAyuda('umbrales_senales', schema, indice);
+
+    expect(filas).toContainEqual({ campo: 'params', clave: 'umbrales_senales', regla: 'Una de 2 alternativas', significado: 'Debe cumplir una de las 2 alternativas.', condicion: null });
+    expect(filas).toContainEqual({ campo: 'params.v_bueno', clave: 'umbrales_senales', regla: 'Obligatorio', significado: 'Debe estar presente.', condicion: 'Alternativa 1 de 2' });
+    expect(filas).toContainEqual({ campo: 'params', clave: 'umbrales_senales', regla: 'Máximo 0 propiedades', significado: 'Debe declarar como máximo 0 propiedades.', condicion: 'Alternativa 2 de 2' });
+    // El `$ref` externo aporta las restricciones del destino y sus `$defs` locales.
+    expect(filas).toContainEqual({ campo: 'externo', clave: 'umbrales_senales', regla: 'No admite propiedades adicionales', significado: 'Solo se permiten las propiedades declaradas.', condicion: null });
+    expect(filas).toContainEqual({ campo: 'externo.todas', clave: 'umbrales_senales', regla: 'Máximo 10 elementos', significado: 'Debe contener como máximo 10 elementos.', condicion: null });
+  });
+
+  it('una referencia no resoluble se muestra como referencia, sin inventar límites', () => {
+    const schema: SchemaAyuda = { type: 'object', properties: { roto: { $ref: 'no_existe.v1.json' } } };
+    const filas = compilarRestriccionesAyuda('umbrales_senales', schema, new Map());
+    expect(filas).toContainEqual({
+      campo: 'roto',
+      clave: 'umbrales_senales',
+      regla: 'Referencia no_existe.v1.json',
+      significado: 'Restricciones definidas en no_existe.v1.json.',
+      condicion: null,
+    });
+  });
+
+  it('es determinista y ordena las filas por campo y regla', () => {
+    const schema: SchemaAyuda = { type: 'object', properties: { b: { type: 'string' }, a: { type: 'integer' } } };
+    const primera = compilarRestriccionesAyuda('mapa_calor', schema, new Map());
+    expect(compilarRestriccionesAyuda('mapa_calor', schema, new Map())).toEqual(primera);
+    const campos = primera.map((f) => f.campo);
+    expect([...campos].sort()).toEqual(campos);
+  });
+});
+
+describe('cargarAyudaConfiguraciones', () => {
+  it('cubre las diez claves en orden canónico e incluye las reglas de negocio y los límites clave', async () => {
+    const filas = await cargarAyudaConfiguraciones();
+
+    expect([...new Set(filas.map((f) => f.clave))]).toEqual([...CLAVES_CONFIGURACION]);
+    expect(CLAVES_CONFIGURACION.every((clave) => filas.some((f) => f.clave === clave))).toBe(true);
+
+    const maxFotos = filas.filter((f) => f.clave === 'limites_captura' && f.campo === 'max_fotos');
+    expect(maxFotos).toEqual(
+      expect.arrayContaining([expect.objectContaining({ regla: 'Mínimo 1' }), expect.objectContaining({ regla: 'Máximo 3' })]),
+    );
+
+    // Las reglas de negocio se concatenan después de las filas derivadas de su clave.
+    const adicionalesPesos = REGLAS_ADICIONALES_AYUDA.filter((f) => f.clave === 'pesos_senales');
+    expect(filas.filter((f) => f.clave === 'pesos_senales').slice(-2)).toEqual(adicionalesPesos);
+    expect(filas.some((f) => f.clave === 'pesos_senales' && f.regla.includes('exactamente 1,00'))).toBe(true);
+
+    expect(filas.some((f) => f.clave === 'metas_reto' && f.regla.includes('no se repite'))).toBe(true);
+    const objetivoCondicionado = filas.find((f) => f.clave === 'metas_reto' && f.campo === 'metas[].objetivo' && f.regla === 'Máximo 1');
+    expect(objetivoCondicionado?.condicion).toBe('Cuando metrica no es p50_ms ni p95_ms');
+
+    // Toda fila derivada tiene ruta, regla, significado y clave del dominio.
+    const adicionales = new Set(REGLAS_ADICIONALES_AYUDA);
+    for (const fila of filas) {
+      expect(CLAVES_CONFIGURACION).toContain(fila.clave);
+      expect(fila.campo).toBeTruthy();
+      expect(fila.regla).toBeTruthy();
+      expect(fila.significado).toBeTruthy();
+      expect(fila.condicion === null || fila.condicion.length > 0).toBe(true);
+      if (!adicionales.has(fila)) expect(ESQUEMA_POR_CLAVE[fila.clave]).toBeTruthy();
+    }
   });
 });

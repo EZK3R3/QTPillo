@@ -79,12 +79,39 @@ const DEPENDENCIAS: Readonly<Partial<Record<NombreEsquema, readonly Cargador[]>>
 export const NOMBRES_ESQUEMA = Object.keys(CARGADORES) as readonly NombreEsquema[];
 
 const validadores = new Map<NombreEsquema, Promise<Validator>>();
+const esquemas = new Map<NombreEsquema, Promise<Schema>>();
 
-async function construir(nombre: NombreEsquema): Promise<Validator> {
+/** Carga cruda y memorizada del JSON Schema (sin armar el validador); si falla, el siguiente intento vuelve a cargar. */
+export function cargarEsquema(nombre: NombreEsquema): Promise<Schema> {
+  if (!(nombre in CARGADORES)) return Promise.reject(new Error(`Esquema desconocido: ${String(nombre)}`));
+  let pendiente = esquemas.get(nombre);
+  if (!pendiente) {
+    pendiente = CARGADORES[nombre]().catch((error: unknown) => {
+      esquemas.delete(nombre);
+      throw error;
+    });
+    esquemas.set(nombre, pendiente);
+  }
+  return pendiente;
+}
+
+/** Esquema principal y las dependencias directas que su `$ref` relativo necesita. */
+export interface EsquemaConDependencias {
+  readonly principal: Schema;
+  readonly dependencias: readonly Schema[];
+}
+
+/** Entrega el schema crudo y sus dependencias directas (`DEPENDENCIAS`) sin construir el validador. */
+export async function cargarEsquemaConDependencias(nombre: NombreEsquema): Promise<EsquemaConDependencias> {
   const [principal, ...dependencias] = await Promise.all([
-    CARGADORES[nombre](),
+    cargarEsquema(nombre),
     ...(DEPENDENCIAS[nombre] ?? []).map((cargar) => cargar()),
   ]);
+  return { principal, dependencias };
+}
+
+async function construir(nombre: NombreEsquema): Promise<Validator> {
+  const { principal, dependencias } = await cargarEsquemaConDependencias(nombre);
   const validador = new Validator(principal, DRAFT, false);
   for (const dependencia of dependencias) validador.addSchema(dependencia);
   return validador;

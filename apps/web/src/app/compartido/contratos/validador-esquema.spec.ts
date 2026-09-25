@@ -29,6 +29,8 @@ import verificacionExpedienteValida from '@contratos/examples/verificacion_exped
 import {
   MAXIMO_ERRORES,
   NOMBRES_ESQUEMA,
+  cargarEsquema,
+  cargarEsquemaConDependencias,
   traducirErrores,
   validadorDe,
   validarContraEsquema,
@@ -173,6 +175,29 @@ describe('validarContraEsquema', () => {
     const segundo = await validadorDe('metas_reto.v1');
     expect(segundo).toBe(primero);
     await expect(validadorDe('inexistente.v9' as NombreEsquema)).rejects.toThrow(/Esquema desconocido/);
+  });
+
+  it('entrega el mismo schema crudo en cargas repetidas y mantiene la validación intacta', async () => {
+    const primero = await cargarEsquema('metas_reto.v1');
+    const segundo = await cargarEsquema('metas_reto.v1');
+    expect(segundo).toBe(primero);
+    await expect(cargarEsquema('inexistente.v9' as NombreEsquema)).rejects.toThrow(/Esquema desconocido/);
+    // La validación sigue siendo la misma que antes de exponer el schema crudo.
+    expect(await validarContraEsquema('pipeline.v1', { version: '1', etapas: ['hash'], minimo_senales: 6 })).toEqual({ valido: true, errores: [] });
+    expect((await validarContraEsquema('mapa_calor.v1', { version: 1, k_minimo: 0, extra: true })).errores.map((e) => e.ruta).sort()).toEqual([
+      '/extra',
+      '/k_minimo',
+    ]);
+  });
+
+  it('expone el principal y las dependencias directas de pipeline.v1 (senal_condicion.v1.json)', async () => {
+    const { principal, dependencias } = await cargarEsquemaConDependencias('pipeline.v1');
+    expect((principal as { $id?: string }).$id).toContain('pipeline.v1.json');
+    expect(dependencias).toHaveLength(1);
+    expect((dependencias[0] as { $id?: string }).$id).toContain('senal_condicion.v1.json');
+
+    const sinDependencias = await cargarEsquemaConDependencias('mapa_calor.v1');
+    expect(sinDependencias.dependencias).toEqual([]);
   });
 });
 
