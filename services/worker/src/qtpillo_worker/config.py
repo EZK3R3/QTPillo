@@ -305,8 +305,11 @@ def _url_https_aprobada(valor: str, nombre: str) -> str:
     return url
 
 
-#: Hosts a los que puede viajar `INNTI_DEV_API_KEY`, en cualquier entorno.
-HOSTS_APROBADOS_INNTI_DEV = frozenset({"api.innti.dev"})
+#: Hosts a los que puede viajar `INNTI_DEV_API_KEY`, en cualquier entorno: el
+#: gateway OpenAI-compatible de Quipux (LiteLLM) que sirve el modelo `innti-dev`.
+#: Solo hosts que resuelven y opera Quipux: un dominio sin dueño en la lista
+#: expondría la clave a quien lo registre.
+HOSTS_APROBADOS_INNTI_DEV = frozenset({"litellm.quipux.com"})
 
 
 def _url_innti_aprobada(valor: str, nombre: str) -> str:
@@ -437,8 +440,9 @@ class ConfiguracionNeuroCNTEvaluador:
         )
 
 
-#: Destino aprobado de producción del evaluador normativo.
-DESTINOS_APROBADOS_NEUROCNT_EVALUADOR = ("https://api.innti.dev",)
+#: Destino aprobado de producción del evaluador normativo (URL base exacta del
+#: gateway; el adaptador añade `/chat/completions`).
+DESTINOS_APROBADOS_NEUROCNT_EVALUADOR = ("https://litellm.quipux.com/v1",)
 
 
 def cargar_configuracion_neurocnt_evaluador(

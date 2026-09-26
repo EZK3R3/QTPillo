@@ -129,3 +129,9 @@ infra/pg-harness/.cache/
 
 # Caché del compilador de Angular cuando se ejecuta desde la raíz
 .angular/
+
+# Configuración local compartida entre personas (copias de .env): nunca en git; centralizar en los
+# .env.*.local de la raíz (scripts/entorno.sh) y guardar los originales fuera del repo.
+/variables/
+/variables.zip
+__MACOSX/

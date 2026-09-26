@@ -26,7 +26,11 @@ El worker ya dispone de `NeuroCNTVLMInntiDev`, una implementación concreta de
 identidad `neurocnt-vlm-innti-dev` (`tipo=vlm`, revisión
 `innti-dev+prompt:neurocnt-percepcion.v2`, prompt `neurocnt-percepcion.v2`,
 catálogo 1) es distinta de la fila shadow `innti-dev`. La configuración es
-fail-closed y solo habilita esta frontera visual.
+fail-closed y solo habilita esta frontera visual. El modelo `innti-dev` se
+consume en el gateway OpenAI-compatible de Quipux (LiteLLM,
+`https://litellm.quipux.com/v1`): `litellm.quipux.com` es el único host al que
+viaja `INNTI_DEV_API_KEY`, en todo entorno, y el adaptador lo vuelve a comprobar
+antes de enviarla.
 
 Antes de red, el adaptador valida el manifiesto completo, resuelve todas las
 derivadas declaradas (1–20), coteja bytes, MIME y dimensiones y construye un
@@ -59,8 +63,9 @@ identidad `neurocnt-evaluador-innti-dev` (`tipo=llm`, revisión
 catálogo de hechos 1, confianza `confianza-informativa.v1`) es distinta de la
 fila shadow `innti-dev` y de la identidad VLM. La configuración es fail-closed:
 sin habilitación explícita no se construye ni transmite solicitud, y habilitada
-exige URL, UUID de modelo y credencial; en producción solo admite el destino
-aprobado `https://api.innti.dev`.
+exige URL, UUID de modelo y credencial; el host debe ser el del gateway de
+Quipux (`litellm.quipux.com`) en todo entorno y en producción solo admite la URL
+base exacta `https://litellm.quipux.com/v1`.
 
 El perímetro es estrictamente textual. El mensaje de usuario es el snapshot
 completo ya validado por el núcleo —hechos, contexto, vehículo, **todas** las

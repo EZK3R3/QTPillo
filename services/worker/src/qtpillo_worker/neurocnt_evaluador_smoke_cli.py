@@ -125,7 +125,7 @@ def _respuesta(salida: object, *, status_code: int = 200) -> httpx.Response:
 def _config_smoke(*, habilitado: bool = True) -> ConfiguracionNeuroCNTEvaluador:
     return ConfiguracionNeuroCNTEvaluador(
         habilitado=habilitado,
-        base_url="https://api.innti.dev",
+        base_url="https://litellm.quipux.com/v1",
         modelo_id=_MODELO_SMOKE,
         api_key="clave-smoke",
         timeout_s=60,

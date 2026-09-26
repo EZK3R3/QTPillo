@@ -262,6 +262,22 @@ class PostgresWorker:
         # nested SQL JSON into the immutable domain profile without discarding it.
         return cargar_perfil(fila)
 
+    def perfil_vigente(self) -> Any:
+        """Perfil con el que se encolan las corridas nuevas, cargado por PixelGuard.
+
+        Solo lo usa el preflight: una corrida siempre carga el perfil fijado en su
+        fila (`perfil_por_id`). None si no hay perfil vigente.
+        """
+        with self._call("select * from antifraude.perfil_vigente()") as cur:
+            fila = self._one(cur)
+        if fila is None:
+            return None
+        from qtpillo_pixelguard.perfil import cargar_perfil
+        fila = dict(fila)
+        if fila.get("perfil_id") is not None:
+            fila["perfil_id"] = str(fila["perfil_id"])
+        return cargar_perfil(fila)
+
     def obtener_contexto_geotemporal_reporte(self, analisis_id: str) -> dict[str, Any] | None:
         """Obtiene el único snapshot de contexto permitido para el reporte."""
         with self._call("select * from public.obtener_contexto_geotemporal_reporte(%s)", (analisis_id,)) as cur:

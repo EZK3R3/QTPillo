@@ -26,7 +26,8 @@ set +x
 
 REF_PRINCIPAL=tbfavkyhghnxzjtbtedt
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-ENV_DIR="${QTPILLO_ENV_DIR:-$ROOT/.temp/QTPillo-env}"
+# Directorio de configuración: el que resuelve `scripts/entorno.sh --dir` (QTPILLO_ENV_DIR si está definido).
+ENV_DIR="$(bash "$ROOT/scripts/entorno.sh" --dir)"
 if [ -n "${PYTHON:-}" ]; then
   PYTHON="$PYTHON"
 elif command -v python >/dev/null 2>&1; then

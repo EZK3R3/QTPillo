@@ -291,12 +291,19 @@ Evaluación normativa textual: adaptador `NeuroCNTEvaluadorInntiDev` con preflig
 | Smoke offline | `pnpm worker:neurocnt-evaluador:smoke` sin y con `NEUROCNT_EVALUADOR_SMOKE=1` | **exit 3** sin opt-in (fail-closed) y **exit 0** con opt-in (8 fixtures, 0 desviados); salida JSON con códigos y conteos, sin prompt, fragmentos, respuesta cruda ni credenciales |
 | Contratos/núcleo protegidos | `git diff --exit-code -- packages/contracts/schemas packages/contracts/congelados/lote29 packages/contracts/neurocnt_contracts.py packages/contracts/test_neurocnt_contracts.py packages/contracts/pg_jsonschema_contracts.py packages/clasificador supabase/migrations/20260915001100_46_contratos_compatibles_pg_jsonschema.sql supabase/tests/20_neurocnt_contratos.sql supabase/tests/33_contratos_compatibles_pg_jsonschema.sql` | **PASS; sin cambios protegidos** |
 
-La comprobación real mínima queda como **pendiente reproducible**: el destino aprobado `https://api.innti.dev` no resuelve desde este entorno (NXDOMAIN verificado con `dig @1.1.1.1 api.innti.dev` y `nslookup api.innti.dev` el 2026-09-23; `curl` responde «could not resolve host»). La credencial `INNTI_DEV_API_KEY` está presente en el archivo de variables del proyecto y no se leyó su valor. No se ejecutó ningún smoke live ni se abrió red contra el proveedor.
+La comprobación real mínima se hizo el 2026-09-26 contra el gateway OpenAI-compatible de Quipux (LiteLLM, `https://litellm.quipux.com/v1`, modelo `innti-dev`), único destino aprobado, con la configuración local centralizada (`source scripts/entorno.sh worker`; la clave vive en `.env.remota.local` y no se imprimió) y solo fixtures sintéticos. El gateway no exige cabeceras adicionales y acepta `response_format` `json_schema` estricto y la imagen en `image_url` (base64):
 
-- **Dueño:** desarrollador u operador que autorice la comprobación real.
-- **Pasos exactos:** con autorización explícita, exportar en el entorno `NEUROCNT_EVALUADOR_HABILITADO=1`, `NEUROCNT_EVALUADOR_BASE_URL=<destino aprobado>`, `NEUROCNT_EVALUADOR_MODELO_ID=<UUID de public.modelos_ia.clave = neurocnt-evaluador-innti-dev>`, `INNTI_DEV_API_KEY=<credencial>` y `NEUROCNT_EVALUADOR_SMOKE_LIVE=1`; ejecutar `pnpm worker:neurocnt-evaluador:smoke`; registrar exit, traza, intentos, candidatas y `schema_version` sin secretos.
-- **Configuración requerida:** `QTPILLO_ENTORNO=desarrollo` si el destino autorizado difiere de `https://api.innti.dev`, porque en producción el loader solo admite ese destino.
-- **Evidencia del intento:** resolución DNS fallida del destino aprobado (NXDOMAIN) con la credencial presente; el modo live sin opt-in sale 3 y con configuración incompleta sale 2, ya cubierto por las suites.
+| Smoke live (2026-09-26) | Percepción visual (`NEUROCNT_VLM_SMOKE_LIVE=1`) | Evaluador (`NEUROCNT_EVALUADOR_SMOKE_LIVE=1`) |
+|---|---|---|
+| Exit | **0** | **0** |
+| Estado HTTP | 200 | 200 |
+| Intentos | 1 | 1 |
+| Entrada | 1 PNG sintético de 32×32 | solo texto |
+| Resultado validado | 5 hechos | 1 candidata |
+| `schema_version` | `neurocnt_hechos_visuales.v1` | `neurocnt_resultado_normativo.v1` |
+| Traza segura | `e56f661a-2621-474f-b7ad-f23341e0a43f` | `c811479a-f4dc-4456-8c67-025a10e15fbd` |
+
+El modo offline (`NEUROCNT_EVALUADOR_SMOKE=1`) sigue con 8 fixtures y 0 desviados, y `python -m qtpillo_worker --preflight` contra `qtpillo-development` confirma la identidad de ambas fronteras (clave activa, tipo, `prompt_version` e id igual a `NEUROCNT_*_MODELO_ID`).
 
 Las versiones permanecen en `0.0.0` (sin bump ni tag). El rollback consiste en revertir el change set (sin migración aplicada no hay efectos) y, en una base desplegada, aplicar una corrección forward-only; los smokes quedan apagados por defecto (`NEUROCNT_EVALUADOR_HABILITADO=0`, `NEUROCNT_EVALUADOR_SMOKE=0`, `NEUROCNT_EVALUADOR_SMOKE_LIVE=0`).
 

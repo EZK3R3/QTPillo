@@ -26,6 +26,8 @@ from qtpillo_worker.config import (
 )
 
 MODELO = "11111111-1111-4111-8111-111111111111"
+#: URL base aprobada del gateway de Quipux que sirve `innti-dev`.
+DESTINO = "https://litellm.quipux.com/v1"
 EVALUACION = "22222222-2222-4222-8222-222222222222"
 EJECUCION = "33333333-3333-4333-8333-333333333333"
 HECHO_DETERMINADO = "44444444-4444-4444-8444-444444444444"
@@ -40,7 +42,7 @@ FUENTE = "77777777-7777-4777-8777-777777777777"
 def _env(**cambios: str) -> dict[str, str]:
     valores = {
         "NEUROCNT_EVALUADOR_HABILITADO": "1",
-        "NEUROCNT_EVALUADOR_BASE_URL": "https://api.innti.dev",
+        "NEUROCNT_EVALUADOR_BASE_URL": DESTINO,
         "NEUROCNT_EVALUADOR_MODELO_ID": MODELO,
         "INNTI_DEV_API_KEY": "clave-secreta",
         "QTPILLO_ENTORNO": "desarrollo",
@@ -57,7 +59,7 @@ def test_loader_deshabilitado_por_defecto_y_repr_redactado() -> None:
     assert config.timeout_s == 60
     assert config.max_intentos == 2
     assert "clave" not in repr(config)
-    assert "api.innti.dev" not in repr(config)
+    assert "litellm.quipux.com" not in repr(config)
 
 
 def test_loader_habilitado_incompleto_rechaza() -> None:
@@ -74,11 +76,11 @@ def test_loader_habilitado_modelo_id_invalido_rechaza() -> None:
 @pytest.mark.parametrize(
     "base_url",
     [
-        "http://api.innti.dev",
-        "https://usuario:clave@api.innti.dev",
-        "https://api.innti.dev?token=secreto",
-        "https://api.innti.dev:443",
-        "https://api.innti.dev/ruta con espacio",
+        "http://litellm.quipux.com/v1",
+        "https://usuario:clave@litellm.quipux.com/v1",
+        "https://litellm.quipux.com/v1?token=secreto",
+        "https://litellm.quipux.com:443/v1",
+        "https://litellm.quipux.com/ruta con espacio",
     ],
 )
 def test_loader_habilitado_rechaza_destinos_no_aprobados(base_url: str) -> None:
@@ -89,27 +91,39 @@ def test_loader_habilitado_rechaza_destinos_no_aprobados(base_url: str) -> None:
 @pytest.mark.parametrize("entorno", ["produccion", "desarrollo"])
 def test_loader_exige_host_aprobado_en_todo_entorno(entorno: str) -> None:
     """La API key solo viaja a un host aprobado, también en desarrollo."""
-    for destino in ("https://otro.example.com", "https://api.innti.dev.evil.test",
-                    "https://evil.test/api.innti.dev"):
+    for destino in ("https://otro.example.com", "https://litellm.quipux.com.evil.test",
+                    "https://evil.test/litellm.quipux.com", "https://api.innti.dev",
+                    "https://api.innti.dev/v1"):
         with pytest.raises(ConfiguracionInvalida):
             cargar_configuracion_neurocnt_evaluador(
                 _env(NEUROCNT_EVALUADOR_BASE_URL=destino, QTPILLO_ENTORNO=entorno))
     config = cargar_configuracion_neurocnt_evaluador(_env(QTPILLO_ENTORNO=entorno))
     assert config.habilitado is True
-    assert config.base_url == "https://api.innti.dev"
+    assert config.base_url == DESTINO
 
 
-def test_loader_desarrollo_admite_ruta_en_el_host_aprobado() -> None:
+def test_loader_desarrollo_admite_otra_ruta_en_el_host_aprobado() -> None:
     config = cargar_configuracion_neurocnt_evaluador(
-        _env(NEUROCNT_EVALUADOR_BASE_URL="https://api.innti.dev/v1"))
-    assert config.base_url == "https://api.innti.dev/v1"
+        _env(NEUROCNT_EVALUADOR_BASE_URL="https://litellm.quipux.com"))
+    assert config.base_url == "https://litellm.quipux.com"
 
 
-def test_destino_no_aprobado_no_envia_la_clave() -> None:
+def test_loader_produccion_exige_la_url_base_exacta() -> None:
+    for destino in ("https://litellm.quipux.com", "https://litellm.quipux.com/v2"):
+        with pytest.raises(ConfiguracionInvalida):
+            cargar_configuracion_neurocnt_evaluador(
+                _env(NEUROCNT_EVALUADOR_BASE_URL=destino, QTPILLO_ENTORNO="produccion"))
+    config = cargar_configuracion_neurocnt_evaluador(
+        _env(NEUROCNT_EVALUADOR_BASE_URL=DESTINO + "/", QTPILLO_ENTORNO="produccion"))
+    assert config.base_url == DESTINO
+
+
+@pytest.mark.parametrize("destino", ["https://otro.example.com", "https://api.innti.dev"])
+def test_destino_no_aprobado_no_envia_la_clave(destino: str) -> None:
     """Una configuración construida a mano con otro host falla antes de la red."""
     enviados: list[httpx.Request] = []
     adaptador = NeuroCNTEvaluadorInntiDev(
-        configuracion=_config(base_url="https://otro.example.com"),
+        configuracion=_config(base_url=destino),
         transporte=httpx.MockTransport(lambda request: enviados.append(request) or httpx.Response(200)),
     )
     with pytest.raises(ErrorNeuroCNTEvaluador) as exc:
@@ -178,10 +192,10 @@ def test_loader_limites_fuera_de_rango_rechazan(cambios: dict[str, str]) -> None
 def test_loader_produccion_acepta_el_destino_aprobado() -> None:
     config = cargar_configuracion_neurocnt_evaluador(_env(QTPILLO_ENTORNO="produccion"))
     assert config.habilitado is True
-    assert config.base_url == "https://api.innti.dev"
-    assert DESTINOS_APROBADOS_NEUROCNT_EVALUADOR == ("https://api.innti.dev",)
+    assert config.base_url == DESTINO
+    assert DESTINOS_APROBADOS_NEUROCNT_EVALUADOR == (DESTINO,)
     assert "clave-secreta" not in repr(config)
-    assert "api.innti.dev" not in repr(config)
+    assert "litellm.quipux.com" not in repr(config)
 
 
 # ── Adaptador ───────────────────────────────────────────────────────────────
@@ -190,7 +204,7 @@ def test_loader_produccion_acepta_el_destino_aprobado() -> None:
 def _config(**cambios: object) -> ConfiguracionNeuroCNTEvaluador:
     valores: dict[str, object] = {
         "habilitado": True,
-        "base_url": "https://api.innti.dev",
+        "base_url": DESTINO,
         "modelo_id": MODELO,
         "api_key": "secreto",
         "timeout_s": 60,
@@ -652,7 +666,7 @@ def test_evento_final_es_seguro() -> None:
     assert fragmento not in serializado
     assert explicacion not in serializado
     assert "secreto" not in serializado
-    assert "api.innti.dev" not in serializado
+    assert "litellm.quipux.com" not in serializado
 
 
 def test_repr_no_expone_secretos() -> None:

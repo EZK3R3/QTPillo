@@ -112,6 +112,28 @@ class TestFronteraSinRuntime(unittest.TestCase):
                 timeout_ms=5000)
         self.assertEqual(ctx.exception.codigo, "MODELO_NO_DISPONIBLE")
 
+    def test_interprete_por_defecto_segun_plataforma(self):
+        self.assertEqual(frontera.interprete_por_defecto("rt", "nt"),
+                         os.path.join("rt", ".venv", "Scripts", "python.exe"))
+        self.assertEqual(frontera.interprete_por_defecto("rt", "posix"),
+                         os.path.join("rt", ".venv", "bin", "python"))
+
+    def test_interprete_explicito_fuera_del_runtime(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for nombre in ("infer.py", "check.py"):
+                with open(os.path.join(tmp, nombre), "w", encoding="utf-8") as fh:
+                    fh.write("# entrypoint sintetico\n")
+            anterior = dict(os.environ)
+            os.environ["EGOBLUR_RUNTIME_DIR"] = tmp
+            os.environ["EGOBLUR_RUNTIME_PYTHON"] = sys.executable
+            try:
+                runtime = frontera.resolver_runtime()
+            finally:
+                os.environ.clear()
+                os.environ.update(anterior)
+        self.assertEqual(runtime["python_bin"], sys.executable)
+        self.assertEqual(runtime["check_py"], os.path.join(tmp, "check.py"))
+
     def test_homologar_sin_runtime_retorna_no_homologado(self):
         anterior = dict(os.environ)
         os.environ.pop("EGOBLUR_RUNTIME_DIR", None)
@@ -123,6 +145,68 @@ class TestFronteraSinRuntime(unittest.TestCase):
             os.environ.update(anterior)
         self.assertEqual(resultado["estado"], "no_homologado")
         self.assertEqual(resultado["codigo"], "MODELO_NO_DISPONIBLE")
+
+
+_INFORME_CHECK_OK = {"ok": True, "python": "3.12.14", "egoblur": "2.0.1",
+                     "torch": "2.9.1", "torchvision": "0.24.1"}
+
+
+class TestVersionPublicaPEP440(unittest.TestCase):
+    """`==` de PEP 440: la etiqueta local (`2.9.1+cpu` en Windows) no cambia la version."""
+
+    def _verificar_con(self, **cambios):
+        informe = dict(_INFORME_CHECK_OK, **cambios)
+
+        class _Proc:
+            returncode = 0
+            stdout = json.dumps(informe) + "\n"
+            stderr = ""
+
+        real = subprocess.run
+        subprocess.run = lambda *a, **k: _Proc()
+        try:
+            return frontera.verificar_runtime({"python_bin": "x", "check_py": "x"},
+                                              timeout_ms=5000)
+        finally:
+            subprocess.run = real
+
+    def test_frontera_acepta_etiqueta_local_y_la_informa(self):
+        for torch_v in ("2.9.1", "2.9.1+cpu", "2.9.1+cu128"):
+            with self.subTest(torch=torch_v):
+                self.assertEqual(self._verificar_con(torch=torch_v)["torch"], torch_v)
+
+    def test_frontera_rechaza_otra_version_publica(self):
+        for cambios in ({"torch": "2.9.10"}, {"torch": "2.9.1rc1"}, {"torch": "2.9.2+cpu"},
+                        {"torch": None}, {"torchvision": "0.24.2+cpu"},
+                        {"python": "3.13.1"}):
+            with self.subTest(**{k: str(v) for k, v in cambios.items()}):
+                with self.assertRaises(NeuralMaskError) as ctx:
+                    self._verificar_con(**cambios)
+                self.assertEqual(ctx.exception.codigo, "MODELO_NO_DISPONIBLE")
+                self.assertTrue(ctx.exception.reintentable)
+
+    def test_check_py_compara_version_publica(self):
+        import importlib.util
+        import io
+        from contextlib import redirect_stdout
+
+        ruta = os.path.join(os.path.dirname(__file__), "..", "runtime-egoblur", "check.py")
+        spec = importlib.util.spec_from_file_location("egoblur_check_aislado", ruta)
+        check = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(check)
+        for torch_v, salida in (("2.9.1+cpu", 0), ("2.9.1", 0), ("2.9.2+cpu", 3), ("2.9.10", 3)):
+            with self.subTest(torch=torch_v):
+                check._versiones = lambda t=torch_v: {"python": "3.12.14", "egoblur": "2.0.1",
+                                                      "torch": t, "torchvision": "0.24.1"}
+                buffer = io.StringIO()
+                with redirect_stdout(buffer):
+                    self.assertEqual(check.main(), salida)
+                informe = json.loads(buffer.getvalue().strip())
+                self.assertIs(informe["ok"], salida == 0)
+                if salida == 0:
+                    self.assertEqual(informe["torch"], torch_v)
+                else:
+                    self.assertEqual(informe["discrepancias"], ["torch"])
 
 
 class TestVerificarArtefactos(unittest.TestCase):

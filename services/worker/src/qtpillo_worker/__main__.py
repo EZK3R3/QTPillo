@@ -1,10 +1,21 @@
-"""Entrypoint `python -m qtpillo_worker`."""
+"""Entrypoint `python -m qtpillo_worker`.
+
+Sin argumentos toma corridas de la cola mientras la readiness lo permita.
+`--preflight` corre cada sonda una vez (más la carga del perfil vigente en
+PixelGuard), imprime un JSON sin secretos y sale sin tomar trabajo (0 listo,
+1 no listo).
+"""
 
 from __future__ import annotations
 
+import argparse
+import json
 import logging
 import signal
+import sys
 import threading
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any
 
 from .config import (
     cargar_configuracion,
@@ -40,9 +51,19 @@ from .adaptadores.inferencia.ia_generada import (
     GobiernoIA,
     SERVICIO_IA_GENERADA,
 )
+from .adaptadores.inferencia.neuralmask_disponibilidad import comprobar_neuralmask
+from .errores import describir_error
 from .orquestacion.contexto import CoordinadorContexto
 
 log = logging.getLogger(__name__)
+
+#: Coordinador de redacción de producción. Un arnés que inyecta el suyo en
+#: `coordinar_redaccion` no depende de EgoBlur y su readiness no lo exige.
+COORDINADOR_REDACCION_PRODUCTIVO = coordinar_redaccion
+#: Snapshots DINOv2 ya validados en este proceso: el modelo se carga una vez al
+#: arrancar y re-leer ~700 MB en cada sondeo mientras el worker no está listo no
+#: cambia lo que corre.
+_SNAPSHOTS_DINOV2_VALIDADOS: set[str] = set()
 
 
 class AccesosPorCorrida:
@@ -141,15 +162,138 @@ def construir_proveedores_ia(
 
 
 def comprobar_dinov2_listo(config, adaptador) -> bool:
-    """Readiness verifica el mismo directorio configurado que usa el adaptador."""
-    return bool(
-        adaptador is not None
-        and callable(adaptador)
-        and validar_snapshot(config.dinov2_modelo_dir)
+    """Readiness verifica el mismo directorio configurado que usa el adaptador.
+
+    La validación completa (manifiesto, revisión y checksums) se hace una vez por
+    directorio y proceso; los sondeos siguientes solo confirman el adaptador.
+    """
+    if adaptador is None or not callable(adaptador):
+        return False
+    directorio = str(config.dinov2_modelo_dir)
+    if directorio in _SNAPSHOTS_DINOV2_VALIDADOS:
+        return True
+    if not validar_snapshot(config.dinov2_modelo_dir):
+        return False
+    _SNAPSHOTS_DINOV2_VALIDADOS.add(directorio)
+    return True
+
+
+def comprobar_neuralmask_listo(coordinador: Any = None, *, profundo: bool = False) -> Any:
+    """Readiness de la redacción: exige EgoBlur disponible con el coordinador de producción.
+
+    Lanza `NeuralMaskNoDisponible` (fase y código seguros) si falta el runtime, el
+    par JIT o el manifiesto operativo apto; así un worker sin redacción no toma
+    corridas que solo podría reintentar hasta `fallido`.
+    """
+    coordinador = coordinar_redaccion if coordinador is None else coordinador
+    if not callable(coordinador):
+        return False
+    if coordinador is not COORDINADOR_REDACCION_PRODUCTIVO:
+        return True
+    return comprobar_neuralmask(profundo=profundo)
+
+
+def comprobar_neurocnt_listo(repositorio_neurocnt: Any, config_vlm: Any, config_evaluador: Any) -> bool:
+    """Readiness del subtrabajo NeuroCNT: operación cableada e identidad de cada frontera activa.
+
+    Para cada frontera habilitada exige en `modelos_ia` la clave activa con su tipo y
+    `prompt_version`, y que su id coincida con `NEUROCNT_*_MODELO_ID`: la corrida
+    compone la solicitud con el id de la base y el adaptador la rechaza si difiere del
+    configurado (p. ej. UUID de otra base).
+    """
+    if not callable(ejecutar_subtrabajo_neurocnt):
+        return False
+    fronteras = []
+    if config_vlm.habilitado:
+        fronteras.append((CLAVE_MODELO_NEUROCNT_VLM, "vlm", PROMPT_VERSION_NEUROCNT_VLM,
+                          config_vlm.modelo_id))
+    if config_evaluador.habilitado:
+        fronteras.append((CLAVE_MODELO_NEUROCNT_EVALUADOR, "llm",
+                          PROMPT_VERSION_NEUROCNT_EVALUADOR, config_evaluador.modelo_id))
+    try:
+        for clave, tipo, prompt_version, modelo_id in fronteras:
+            identidad = repositorio_neurocnt.identidad_modelo(clave)
+            if not identidad or not identidad.get("activo") \
+                    or str(identidad.get("tipo")) != tipo \
+                    or identidad.get("prompt_version") != prompt_version \
+                    or str(identidad.get("id")).lower() != str(modelo_id).lower():
+                return False
+    except Exception:  # noqa: BLE001
+        return False
+    return True
+
+
+class PerfilVigenteNoUtilizable(RuntimeError):
+    """El perfil vigente no carga en PixelGuard: las corridas nuevas no podrían correr."""
+
+    def __init__(self, codigo: str, motivo: str = "") -> None:
+        super().__init__(codigo)
+        self.codigo = codigo
+        self.motivo = motivo
+
+
+def comprobar_perfil_vigente(postgres: PostgresWorker) -> dict[str, Any]:
+    """Preflight: el perfil con el que se encolan las corridas nuevas carga en PixelGuard.
+
+    El motivo de un rechazo es la guarda del cargador (claves de configuración, sin
+    datos de reportes), saneado para logs.
+    """
+    from qtpillo_pixelguard.contratos import PerfilInvalido
+
+    from .errores import sanear_log
+
+    try:
+        perfil = postgres.perfil_vigente()
+    except PerfilInvalido as exc:
+        raise PerfilVigenteNoUtilizable("perfil_vigente_invalido", sanear_log(str(exc), 200)) from None
+    if perfil is None:
+        raise PerfilVigenteNoUtilizable("perfil_vigente_ausente")
+    return {"clave": perfil.clave}
+
+
+def diagnosticar_sondas(sondas: Mapping[str, Callable[[], Any]]) -> dict[str, Any]:
+    """Corre cada sonda una vez, sin tomar trabajo. Solo códigos y detalles seguros."""
+    resultado: dict[str, dict[str, Any]] = {}
+    for nombre in sorted(sondas):
+        entrada: dict[str, Any]
+        try:
+            valor = sondas[nombre]()
+            entrada = {"ok": bool(valor)}
+            if isinstance(valor, dict):
+                entrada["detalle"] = {
+                    clave: dato for clave, dato in valor.items()
+                    if isinstance(dato, (str, int, float, bool, dict)) or dato is None
+                }
+        except Exception as exc:  # noqa: BLE001 - se informa clase y código, nunca el mensaje
+            entrada = {"ok": False, "causa": describir_error(exc)}
+            for atributo in ("fase", "motivo"):
+                valor_seguro = getattr(exc, atributo, None)
+                if isinstance(valor_seguro, str) and valor_seguro:
+                    entrada[atributo] = valor_seguro
+        resultado[nombre.removeprefix("comprobar_")] = entrada
+    return {"listo": all(item["ok"] for item in resultado.values()), "sondas": resultado}
+
+
+def _argumentos(argv: Sequence[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="python -m qtpillo_worker",
+        description=(
+            "Worker de QTPillo: toma corridas de la tabla analisis con la configuración "
+            "del entorno (scripts/entorno.sh worker)."
+        ),
     )
+    parser.add_argument(
+        "--preflight", action="store_true",
+        help=("comprueba Postgres, Storage, persistencia, NeuralMask/EgoBlur (versiones e "
+              "identidad de los pesos), PixelGuard, DINOv2, NeuroCNT y que el perfil vigente "
+              "cargue en PixelGuard una sola vez, imprime un JSON sin secretos y sale sin "
+              "tocar la cola (0 listo, 1 no listo)"),
+    )
+    return parser.parse_args(argv)
 
 
-def main() -> None:
+def main(argv: Sequence[str] | None = None) -> int:
+    args = _argumentos(argv)
     config = cargar_configuracion()
     logging.basicConfig(level=getattr(logging, config.log_level, logging.INFO), format="%(levelname)s %(message)s")
     postgres = PostgresWorker(config.database_url)
@@ -216,41 +360,32 @@ def main() -> None:
         return comprobar_dinov2_listo(config, dinov2)
 
     def comprobar_neurocnt() -> bool:
-        """Readiness del subtrabajo: operación cableada e identidades de frontera activa."""
-        if not callable(ejecutar_subtrabajo_neurocnt):
-            return False
-        fronteras = []
-        if config_neurocnt_vlm.habilitado:
-            fronteras.append((CLAVE_MODELO_NEUROCNT_VLM, "vlm", PROMPT_VERSION_NEUROCNT_VLM))
-        if config_neurocnt_evaluador.habilitado:
-            fronteras.append((CLAVE_MODELO_NEUROCNT_EVALUADOR, "llm",
-                              PROMPT_VERSION_NEUROCNT_EVALUADOR))
-        try:
-            for clave, tipo, prompt_version in fronteras:
-                identidad = repositorio_neurocnt.identidad_modelo(clave)
-                if not identidad or not identidad.get("activo") \
-                        or str(identidad.get("tipo")) != tipo \
-                        or identidad.get("prompt_version") != prompt_version:
-                    return False
-        except Exception:  # noqa: BLE001
-            return False
-        return True
+        return comprobar_neurocnt_listo(
+            repositorio_neurocnt, config_neurocnt_vlm, config_neurocnt_evaluador)
 
-    runtime = WorkerRuntime(config, {
-        "readiness_estricta": True,
+    sondas: dict[str, Callable[[], Any]] = {
         "comprobar_postgres": postgres.comprobar_disponibilidad,
         "comprobar_storage": storage.comprobar_disponibilidad,
         "comprobar_persistencia": repositorio.comprobar_disponibilidad,
-        "comprobar_neuralmask": lambda: callable(coordinar_redaccion),
+        "comprobar_neuralmask": lambda: comprobar_neuralmask_listo(profundo=args.preflight),
         "comprobar_pixelguard": lambda: callable(ejecutar_pixelguard),
         "comprobar_dinov2": comprobar_dinov2,
         "comprobar_neurocnt": comprobar_neurocnt,
-        "corrida": corrida,
-    })
+    }
+    if args.preflight:
+        sondas["comprobar_perfil_vigente"] = lambda: comprobar_perfil_vigente(postgres)
+        informe = diagnosticar_sondas(sondas)
+        informe.update({"modo": "preflight", "worker_id": config.worker_id,
+                        "entorno": config.entorno})
+        # ASCII escapado: la consola de Windows redirigida no escribe UTF-8.
+        print(json.dumps(informe, sort_keys=True))
+        return 0 if informe["listo"] else 1
+    runtime = WorkerRuntime(config, {"readiness_estricta": True, **sondas, "corrida": corrida})
     signal.signal(signal.SIGTERM, lambda *_: runtime.solicitar_apagado())
     signal.signal(signal.SIGINT, lambda *_: runtime.solicitar_apagado())
     runtime.run()
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

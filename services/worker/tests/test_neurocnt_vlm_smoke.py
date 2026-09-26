@@ -14,7 +14,7 @@ from qtpillo_worker import neurocnt_vlm_smoke_cli as cli
 def _config_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("NEUROCNT_VLM_SMOKE_LIVE", "1")
     monkeypatch.setenv("NEUROCNT_VLM_HABILITADO", "1")
-    monkeypatch.setenv("NEUROCNT_VLM_BASE_URL", "https://api.innti.dev")
+    monkeypatch.setenv("NEUROCNT_VLM_BASE_URL", "https://litellm.quipux.com/v1")
     monkeypatch.setenv("NEUROCNT_VLM_MODELO_ID", "11111111-1111-4111-8111-111111111111")
     monkeypatch.setenv("INNTI_DEV_API_KEY", "smoke-test-key")
 
@@ -84,7 +84,7 @@ def test_rechazo_del_nucleo_sale_2_con_codigo_y_etapa_propios(monkeypatch: pytes
     assert "casco visible" not in texto
     assert "data:" not in texto
     assert "smoke-test-key" not in texto
-    assert "api.innti.dev" not in texto
+    assert "litellm.quipux.com" not in texto
 
 
 @pytest.mark.integracion

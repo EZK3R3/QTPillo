@@ -41,8 +41,8 @@ QTPillo/
 │   ├── dominio/             casos de uso compartidos por api y mcp: original, ingesta, acceso a evidencia, decisión, verificación, integración
 │   └── adaptadores/         implementaciones de los puertos del dominio compartidas por api y mcp: PostgreSQL como qtpillo_api, JWT, firma, sellos
 ├── supabase/
-│   ├── migrations/          el modelo de datos, en 104 archivos de migración versionados (lotes 01–96; forward-only)
-│   ├── tests/               80 archivos pgTAP, por tema
+│   ├── migrations/          el modelo de datos, en 105 archivos de migración versionados (lotes 01–97; forward-only)
+│   ├── tests/               81 archivos pgTAP, por tema
 │   ├── seed.sql             datos de demostración (solo local)
 │   └── config.toml          Supabase local (PG17; esquemas expuestos: public, antifraude)
 ├── infra/

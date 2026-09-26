@@ -74,7 +74,10 @@ CHECKS = (
      "services/worker/tests/test_contratos_cli.py",
      "services/worker/tests/test_diagnostico_cierres.py",
      "services/worker/tests/test_pipeline_e2e_cli.py",
+     "services/worker/tests/test_preflight_worker.py",
      "scripts/test_perfil_snapshot_remoto.py",
+     "scripts/test_pgtap_remoto.py",
+     "scripts/test_entorno.py",
      "-q"],
     ["-m", "unittest", "discover", "-s", "infra/pg-harness", "-p", "test_*.py"],
 )

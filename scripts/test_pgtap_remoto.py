@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import stat
 import subprocess
 from pathlib import Path
@@ -12,6 +13,24 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "pgtap_remoto.sh"
 MAIN_REF = "tbfavkyhghnxzjtbtedt"
 PREVIEW_REF = "aaaaaaaaaaaaaaaaaaaa"
+
+
+def _bash() -> str:
+    """Git Bash en Windows (CreateProcess busca System32 antes que PATH y hallaría el bash de WSL)."""
+    if os.name != "nt":
+        return "bash"
+    sin_system32 = os.pathsep.join(
+        p for p in os.environ.get("PATH", "").split(os.pathsep) if "system32" not in p.lower()
+    )
+    candidatos = [shutil.which("bash", path=sin_system32)]
+    git = shutil.which("git")
+    if git:
+        candidatos.append(str(Path(git).resolve().parents[1] / "bin" / "bash.exe"))
+    candidatos.append(r"C:\Program Files\Git\bin\bash.exe")
+    for candidato in candidatos:
+        if candidato and Path(candidato).exists():
+            return candidato
+    return "bash"
 
 
 def _env_dir(tmp_path: Path, *, ref: str = MAIN_REF, refs: str = MAIN_REF, url: str | None = None) -> Path:
@@ -74,7 +93,7 @@ def _run(
         }
     )
     return subprocess.run(
-        ["bash", str(SCRIPT), *args],
+        [_bash(), str(SCRIPT), *args],
         cwd=ROOT,
         env=env,
         text=True,

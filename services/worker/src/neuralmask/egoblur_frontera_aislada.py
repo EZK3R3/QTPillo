@@ -37,19 +37,36 @@ CLASES_VALIDAS = ("rostro", "placa")
 MAX_DETECCIONES = 64
 
 
+def version_publica(valor):
+    """Version publica PEP 440: descarta la etiqueta local (`+cpu`, `+cu128`).
+
+    Es la semantica de `==` en PEP 440 (la rueda de torch para Windows se
+    publica como `2.9.1+cpu`); la version informada se conserva tal cual.
+    """
+    return valor.split("+", 1)[0] if isinstance(valor, str) else valor
+
+
+def interprete_por_defecto(runtime_dir: str, nombre_so: str = os.name) -> str:
+    """Interprete del venv del runtime segun la plataforma (Scripts\\python.exe en Windows)."""
+    if nombre_so == "nt":
+        return os.path.join(runtime_dir, ".venv", "Scripts", "python.exe")
+    return os.path.join(runtime_dir, ".venv", "bin", "python")
+
+
 def resolver_runtime() -> dict:
     """Resuelve el runtime aislado desde entorno. Sin default oculto.
 
     EGOBLUR_RUNTIME_DIR es obligatoria; ausente -> MODELO_NO_DISPONIBLE
-    reintentable. EGOBLUR_RUNTIME_PYTHON deriva a <dir>/bin/python.
+    reintentable. EGOBLUR_RUNTIME_PYTHON deriva a <dir>/.venv/bin/python
+    (<dir>/.venv/Scripts/python.exe en Windows); un venv fuera de <dir> se
+    declara con EGOBLUR_RUNTIME_PYTHON.
     """
     ref = str(uuid.uuid4())
     runtime_dir = os.environ.get("EGOBLUR_RUNTIME_DIR", "")
     if not runtime_dir:
         log_neuralmask(FUENTE_LOG, ref, "runtime ausente codigo=MODELO_NO_DISPONIBLE")
         raise NeuralMaskError("MODELO_NO_DISPONIBLE", True, ref)
-    python_bin = os.environ.get("EGOBLUR_RUNTIME_PYTHON",
-                                os.path.join(runtime_dir, ".venv", "bin", "python"))
+    python_bin = os.environ.get("EGOBLUR_RUNTIME_PYTHON") or interprete_por_defecto(runtime_dir)
     infer_py = os.path.join(runtime_dir, "infer.py")
     check_py = os.path.join(runtime_dir, "check.py")
     for ruta in (infer_py, check_py):
@@ -95,7 +112,7 @@ def verificar_runtime(runtime: dict, timeout_ms: int = 15000) -> dict:
     if not str(versiones.get("python") or "").startswith("3.12."):
         raise NeuralMaskError("MODELO_NO_DISPONIBLE", True, ref)
     for clave, esperado in VERSIONES_ESPERADAS.items():
-        if versiones.get(clave) != esperado:
+        if version_publica(versiones.get(clave)) != esperado:
             log_neuralmask(FUENTE_LOG, ref, "runtime incompatible codigo=MODELO_NO_DISPONIBLE")
             raise NeuralMaskError("MODELO_NO_DISPONIBLE", True, ref)
     return versiones

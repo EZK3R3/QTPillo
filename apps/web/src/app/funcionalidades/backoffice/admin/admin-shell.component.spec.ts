@@ -49,7 +49,8 @@ async function montar(ruta: string) {
 }
 
 describe('AdminShellComponent y ADMIN_ROUTES', () => {
-  it('lista las ocho secciones como enlaces tab-<seccion> y redirige la raíz a catálogos', async () => {
+  // Primer montaje del archivo: paga la carga en frío de las rutas lazy y, con la suite en paralelo y cobertura, supera los 5 s.
+  it('lista las ocho secciones como enlaces tab-<seccion> y redirige la raíz a catálogos', { timeout: 15_000 }, async () => {
     const { raiz, router } = await montar('/backoffice/admin');
     expect(router.url).toBe('/backoffice/admin/catalogos');
     expect(raiz.querySelector('[data-testid="pantalla-admin"]')).not.toBeNull();

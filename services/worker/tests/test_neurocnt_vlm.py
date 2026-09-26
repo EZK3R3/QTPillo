@@ -24,6 +24,8 @@ from qtpillo_worker.adaptadores.inferencia.neurocnt_vlm import (
 from qtpillo_worker.config import ConfiguracionInvalida, ConfiguracionNeuroCNTVLM, cargar_configuracion_neurocnt_vlm
 
 MODELO = "11111111-1111-4111-8111-111111111111"
+#: URL base aprobada del gateway de Quipux que sirve `innti-dev`.
+DESTINO = "https://litellm.quipux.com/v1"
 EXTRACCION = "22222222-2222-4222-8222-222222222222"
 EVIDENCIA = "33333333-3333-4333-8333-333333333333"
 
@@ -71,7 +73,7 @@ def _solicitud(total: int = 1) -> tuple[dict[str, object], dict[str, bytes]]:
 
 
 def _config(**cambios: object) -> ConfiguracionNeuroCNTVLM:
-    valores = {"habilitado": True, "base_url": "https://api.innti.dev", "modelo_id": MODELO, "api_key": "secreto", "timeout_s": 60, "max_intentos": 2}
+    valores = {"habilitado": True, "base_url": DESTINO, "modelo_id": MODELO, "api_key": "secreto", "timeout_s": 60, "max_intentos": 2}
     valores.update(cambios)
     return ConfiguracionNeuroCNTVLM(**valores)
 
@@ -327,17 +329,19 @@ def test_loader_visual_exige_host_aprobado_en_todo_entorno(entorno: str) -> None
         "INNTI_DEV_API_KEY": "clave",
         "QTPILLO_ENTORNO": entorno,
     }
-    for destino in ("https://otro.example.com", "https://api.innti.dev.evil.test"):
+    for destino in ("https://otro.example.com", "https://litellm.quipux.com.evil.test",
+                    "https://api.innti.dev", "https://api.innti.dev/v1"):
         with pytest.raises(ConfiguracionInvalida):
             cargar_configuracion_neurocnt_vlm({**base, "NEUROCNT_VLM_BASE_URL": destino})
-    config = cargar_configuracion_neurocnt_vlm({**base, "NEUROCNT_VLM_BASE_URL": "https://api.innti.dev"})
-    assert config.base_url == "https://api.innti.dev"
+    config = cargar_configuracion_neurocnt_vlm({**base, "NEUROCNT_VLM_BASE_URL": DESTINO})
+    assert config.base_url == DESTINO
 
 
-def test_destino_visual_no_aprobado_no_envia_la_clave() -> None:
+@pytest.mark.parametrize("destino", ["https://otro.example.com", "https://api.innti.dev"])
+def test_destino_visual_no_aprobado_no_envia_la_clave(destino: str) -> None:
     enviados: list[httpx.Request] = []
     adaptador = NeuroCNTVLMInntiDev(
-        configuracion=_config(base_url="https://otro.example.com"),
+        configuracion=_config(base_url=destino),
         resolver_derivada=lambda _id: _png(),
         transporte=httpx.MockTransport(lambda request: enviados.append(request) or httpx.Response(200)),
     )
@@ -366,7 +370,7 @@ def test_respuesta_visual_se_lee_con_tope() -> None:
     assert exc.value.codigo == "neurocnt_vlm_salida_invalida"
 
 
-@pytest.mark.parametrize("base_url", ["http://api.innti.dev", "https://usuario:clave@api.innti.dev", "https://api.innti.dev?token=secreto", "https://api.innti.dev:443"])
+@pytest.mark.parametrize("base_url", ["http://litellm.quipux.com/v1", "https://usuario:clave@litellm.quipux.com/v1", "https://litellm.quipux.com/v1?token=secreto", "https://litellm.quipux.com:443/v1"])
 def test_loader_habilitado_rechaza_destinos_no_aprobados(base_url: str) -> None:
     with pytest.raises(ConfiguracionInvalida):
         cargar_configuracion_neurocnt_vlm({

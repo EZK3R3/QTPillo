@@ -8,6 +8,7 @@ fallback ambiguo. Usan un `psql` falso que solo registra las invocaciones.
 from __future__ import annotations
 
 import os
+import shutil
 import stat
 import subprocess
 from pathlib import Path
@@ -18,6 +19,24 @@ SCRIPT = ROOT / "scripts" / "perfil_snapshot_remoto.sh"
 _MARCA = "marker-not-a-secret"
 _URL_REMOTA = f"postgresql://postgres:{_MARCA}@db.remoto.example.com:5432/postgres"
 _URL_LOCAL = f"postgresql://postgres:{_MARCA}@127.0.0.1:54322/postgres"
+
+
+def _bash() -> str:
+    """Git Bash en Windows (CreateProcess busca System32 antes que PATH y hallaría el bash de WSL)."""
+    if os.name != "nt":
+        return "bash"
+    sin_system32 = os.pathsep.join(
+        p for p in os.environ.get("PATH", "").split(os.pathsep) if "system32" not in p.lower()
+    )
+    candidatos = [shutil.which("bash", path=sin_system32)]
+    git = shutil.which("git")
+    if git:
+        candidatos.append(str(Path(git).resolve().parents[1] / "bin" / "bash.exe"))
+    candidatos.append(r"C:\Program Files\Git\bin\bash.exe")
+    for candidato in candidatos:
+        if candidato and Path(candidato).exists():
+            return candidato
+    return "bash"
 
 
 def _fake_psql(tmp_path: Path) -> Path:
@@ -58,7 +77,7 @@ def _run(
     env["PATH"] = f"{bindir}{os.pathsep}{env['PATH']}"
     env["FAKE_PSQL_LOG"] = str(log)
     result = subprocess.run(
-        ["bash", str(SCRIPT), *args],
+        [_bash(), str(SCRIPT), *args],
         cwd=ROOT,
         env=env,
         text=True,

@@ -35,13 +35,38 @@ pnpm verify
 
 `uv.lock` fija el entorno. Worker es un paquete instalable del workspace y declara `qtpillo-pixelguard`; por eso el comando documentado no necesita `PYTHONPATH`. `pnpm verify` valida documentación, contratos y el lector TAP; no compila ni prueba `apps/web` (§6).
 
+### 0.1 Configuración local centralizada
+
+Los valores con secretos viven fuera de git, en un único directorio: `QTPILLO_ENV_DIR`, que por defecto es la raíz del repositorio, donde `.env.*` está ignorado. Un worktree sin archivos de configuración usa los del árbol principal, y si tampoco los hay y existe `.temp/QTPillo-env`, se usa ese. Cada archivo agrupa un uso y `.env.example` lista todos los nombres, sin valores:
+
+| archivo | contenido | lo usan |
+|---|---|---|
+| `.env.supabase-deploy.local` | `SUPABASE_PROJECT_REF`, `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD`, `SUPABASE_POOL` | CLI de Supabase, `pgtap_remoto.sh`, huella |
+| `.env.supabase-runtime.local` | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, URLs de `qtpillo_worker`, `qtpillo_api` y `qtpillo_simulador` | worker, API, MCP, simulador, `perfil_snapshot_remoto.sh` |
+| `.env.api.local` | `QTPILLO_API_RECIBO_CLAVE`, `QTPILLO_FIRMA_PRIVADA_PATH`, `OTS_CALENDARS` | API, MCP |
+| `.env.remota.local` | secretos de proveedores remotos: `INNTI_DEV_API_KEY` (NeuroCNT VLM y evaluador, productor remoto de IA generada), `OPENCODE_GO_API_KEY` (secundario de IA generada, solo smoke y benchmark), `NEURALMASK_PLATE_RECOGNIZER_TOKEN` (OCR de placas); vacías = esos proveedores apagados. La clave sola no los enciende: NeuroCNT exige además `NEUROCNT_*_HABILITADO=1`, `*_BASE_URL` y `*_MODELO_ID`, y la IA generada, autorización y smoke aceptados en la base | worker |
+| `.env.worker.local` | `QTPILLO_WORKER_ID`, `QTPILLO_ENTORNO`, `DINOV2_MODELO_DIR`, `MODELOS_DIR`, rutas de NeuralMask (EgoBlur) y CAT-Net, banderas `NEUROCNT_*`, tiempos `WORKER_*` (sin secretos) | worker |
+| `.env.mcp.local` | variables `QTPILLO_MCP_*` (opcional) | MCP |
+| `.env.web-e2e.local` | usuarios `E2E_*` de prueba | e2e de `apps/web` |
+
+`scripts/entorno.sh` es el único cargador: no ejecuta el contenido de los archivos, tolera CRLF, comillas y `export`, respeta lo que ya define el proceso y nunca imprime valores. `${NOMBRE}` toma el valor ya definido, como en `.env.example` (`${MODELOS_DIR}/…`); entre comillas simples o sin definir queda literal.
+
+```bash
+source scripts/entorno.sh worker          # deploy | remoto | api | mcp | simulador | worker | e2e | todo
+pnpm entorno:comprobar worker             # presentes y faltantes por perfil, con el archivo de origen, sin valores
+pnpm worker:local                         # worker con el perfil worker (bash scripts/worker_local.sh)
+QTPILLO_ENV_DIR=<otro directorio> pnpm entorno:comprobar api   # con la configuración en otra carpeta
+```
+
+El perfil `worker` deriva `QTPILLO_DATABASE_URL` de `SUPABASE_DB_URL` y, sin valor explícito, usa `QTPILLO_WORKER_ID=worker-local-<equipo>`, `QTPILLO_ENTORNO=desarrollo` y `DINOV2_MODELO_DIR=~/.qtpillo/modelos/dinov2-base`; los perfiles `api` y `mcp` fijan `QTPILLO_SUPABASE_REFS_PERMITIDOS` al `SUPABASE_PROJECT_REF`. Los modelos y la clave privada de firma viven en `~/.qtpillo/` (fuera del repo). Una copia de configuración recibida de otra persona se incorpora a estos archivos y el original se guarda fuera del repositorio; `/variables/`, `/variables.zip` y `__MACOSX/` están ignorados para que nunca se suban por error.
+
 En Windows, `pnpm verify` necesita además el ejecutable `uv.exe` en el PATH: la suite del worker (`services/worker/tests/test_runtime.py`) lanza `uv run` como proceso, y `python -m uv` no basta para eso. Si `uv --version` no responde después de `pip install`, `pip` lo dejó en la carpeta Scripts de Python del usuario (`%APPDATA%\Python\Python313\Scripts`; la imprime `python -c "import sysconfig; print(sysconfig.get_path('scripts', 'nt_user'))"`): anteponerla al PATH de la sesión, `export PATH="$APPDATA/Python/Python313/Scripts:$PATH"` en Git Bash o `$env:Path = "$env:APPDATA\Python\Python313\Scripts;$env:Path"` en PowerShell.
 
 ## 1. Vía A: Supabase local con Docker (la definitiva)
 
 ```bash
 supabase start          # levanta Postgres 17, Auth, Storage, Realtime; imprime URL y claves locales
-pnpm db:reset           # aplica los 104 archivos de migración + seed.sql desde cero
+pnpm db:reset           # aplica los 105 archivos de migración + seed.sql desde cero
 pnpm db:test            # pruebas pgTAP de supabase/tests/
 pnpm db:types           # tipos TS de los esquemas public y antifraude -> packages/contracts/generated/database.types.ts
 ```
@@ -131,11 +156,11 @@ Las huellas se guardan fuera del repositorio. La misma consulta sirve contra el 
 
 ## 3. Flujo de un cambio de esquema
 
-1. `pnpm db:new <NN>_<tema>` crea `supabase/migrations/<ts>_<NN>_<tema>.sql`; cabecera de plantilla (lote, depende de, idempotente). El timestamp tiene que ser mayor que la última versión del directorio y `NN` el lote siguiente al mayor. Mientras el historial tenga versiones con fecha futura (hoy llega a `20261001000200`), el que genera el CLI con la hora actual quedaría ordenado antes que ellas y un `db reset` aplicaría el lote nuevo antes que los que redefine, divergiendo del remoto: en ese caso el archivo se crea a mano con la última versión más uno.
+1. `pnpm db:new <NN>_<tema>` crea `supabase/migrations/<ts>_<NN>_<tema>.sql`; cabecera de plantilla (lote, depende de, idempotente). El timestamp tiene que ser mayor que la última versión del directorio y `NN` el lote siguiente al mayor. Mientras el historial tenga versiones con fecha futura (hoy llega a `20261001000300`), el que genera el CLI con la hora actual quedaría ordenado antes que ellas y un `db reset` aplicaría el lote nuevo antes que los que redefine, divergiendo del remoto: en ese caso el archivo se crea a mano con la última versión más uno.
 
    ```bash
-   ls supabase/migrations | tail -1            # 20261001000200_96_…
-   touch supabase/migrations/20261001000300_97_<tema>.sql
+   ls supabase/migrations | tail -1            # 20261001000300_97_…
+   touch supabase/migrations/20261001000400_98_<tema>.sql
    python scripts/verificar_base.py            # falla si un lote queda ordenado después de otro mayor
    ```
 2. Escribir SQL idempotente. Una correctiva puede redefinir una función; su definición vigente es la última aplicada. No modificar la migración original.
@@ -147,7 +172,7 @@ Las huellas se guardan fuera del repositorio. La misma consulta sirve contra el 
 
 Solo la persona designada, una a la vez, y únicamente sobre el proyecto del reto.
 
-El proyecto `qtpillo-development` conserva el historial inicial de 51 migraciones y los lotes forward ya reconciliados. El árbol de este repositorio contiene 104 archivos de migración (103 numerados, lotes 01–96, y 1 legacy); el número de lote 86 lo llevan dos archivos, `20260922132238_86_decisiones_mcp` y `20260925000100_86_retirar_deepseek_ia_generada`, así que se citan por versión completa. El remoto tiene las 104 versiones de este árbol (2026-09-24); antes de cada push, verificar con `supabase migration list --linked` que no hay versiones solo remotas: la web que envía `metadatos_captura` exige el lote 96 aplicado (§6.5). Una versión solo remota no se repara ni se revierte: `migration repair --status reverted` borraría su registro. La instalación inicial está en [verificación del 2026-09-10](VERIFICACION-SUPABASE-2026-09-10.md) y la evidencia de los push posteriores, con sus comandos y resultados, en [verificacion-base.md](verificacion-base.md). No recrearlo ni volver a sembrarlo.
+El proyecto `qtpillo-development` conserva el historial inicial de 51 migraciones y los lotes forward ya reconciliados. El árbol de este repositorio contiene 105 archivos de migración (104 numerados, lotes 01–97, y 1 legacy); el número de lote 86 lo llevan dos archivos, `20260922132238_86_decisiones_mcp` y `20260925000100_86_retirar_deepseek_ia_generada`, así que se citan por versión completa. El remoto tiene las 105 versiones de este árbol (2026-09-26); antes de cada push, verificar con `supabase migration list --linked` que no hay versiones solo remotas: la web que envía `metadatos_captura` exige el lote 96 aplicado (§6.5). Una versión solo remota no se repara ni se revierte: `migration repair --status reverted` borraría su registro. La instalación inicial está en [verificación del 2026-09-10](VERIFICACION-SUPABASE-2026-09-10.md) y la evidencia de los push posteriores, con sus comandos y resultados, en [verificacion-base.md](verificacion-base.md). No recrearlo ni volver a sembrarlo.
 
 ```bash
 supabase login
@@ -197,7 +222,7 @@ Después del push:
 
 | aspecto | comportamiento |
 |---|---|
-| Entorno | `QTPILLO_ENV_DIR` apunta al directorio externo que contiene `.env.supabase-deploy.local`/`.env.supabase-runtime.local`; por defecto es `.temp/QTPillo-env`. Nunca se copian secretos al repo |
+| Entorno | el directorio de `.env.supabase-deploy.local`/`.env.supabase-runtime.local` lo resuelve `scripts/entorno.sh --dir` (§0.1): `QTPILLO_ENV_DIR`, la raíz del repo, la del árbol principal si es un worktree, o `.temp/QTPillo-env`. Nunca se copian secretos al repo |
 | Proyecto | acepta solo el ref principal y los refs explícitos de `QTPILLO_SUPABASE_REFS_PERMITIDOS` (lista cerrada separada por comas); cada ref conserva las guardas de host/usuario. Un ref arbitrario se detiene |
 | Credencial | `SUPABASE_POOL` o, si falta, `SUPABASE_DB_URL`; exige usuario `postgres` del proyecto, host de Supabase y `sslmode` `require`, `verify-ca` o `verify-full`. Conserva `sslrootcert` para `verify-full`. La contraseña y el CA solo pasan al entorno de `psql`: nunca a argumentos, memoria persistente ni pantalla |
 | TLS | informa por separado `tls_transport`, `tls_identity` y `ssl_enforcement`; `pg_stat_ssl` se reporta como `backend_tls` y no se usa como prueba exclusiva del TLS cliente detrás de pooler |

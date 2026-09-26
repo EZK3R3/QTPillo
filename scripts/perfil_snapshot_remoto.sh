@@ -17,7 +17,8 @@
 # `qtpillo_worker` (GRANT) se ejecuta únicamente contra una base local verificada
 # (loopback); contra el remoto no se emite ninguna sentencia de escritura.
 #
-# Defaults: env file `.temp/QTPillo-env/.env.supabase-runtime.local`, salida el
+# Defaults: env file `.env.supabase-runtime.local` del directorio que resuelve
+# `scripts/entorno.sh --dir` (QTPILLO_ENV_DIR si está definido), salida el
 # fixture del worker, clave `perfil-2026-09-v10`. Sin `--sobrescribir` no pisa un
 # destino existente. Exits: 0 captura, 2 guarda/entorno.
 # =============================================================================
@@ -25,7 +26,7 @@ set -euo pipefail
 set +x
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-ENV_FILE="${QTPILLO_ENV_FILE:-$ROOT/.temp/QTPillo-env/.env.supabase-runtime.local}"
+ENV_FILE="${QTPILLO_ENV_FILE:-$(bash "$ROOT/scripts/entorno.sh" --dir)/.env.supabase-runtime.local}"
 SALIDA="$ROOT/services/worker/tests/fixtures/perfil_v10_produccion.json"
 CLAVE="perfil-2026-09-v10"
 ORIGEN="remoto"
@@ -34,7 +35,7 @@ SOBRESCRIBIR=0
 uso() {
   cat >&2 <<'AYUDA'
 perfil_snapshot: captura read-only del perfil vigente.
-  --env <archivo>      env file (default .temp/QTPillo-env/.env.supabase-runtime.local)
+  --env <archivo>      env file (default <directorio de scripts/entorno.sh --dir>/.env.supabase-runtime.local)
   --salida <ruta>      destino del JSON (default services/worker/tests/fixtures/perfil_v10_produccion.json)
   --origen <o>         remoto (SUPABASE_DB_URL) | local (SUPABASE_LOCAL_DB_URL); default remoto
   --sobrescribir       permite pisar un destino existente

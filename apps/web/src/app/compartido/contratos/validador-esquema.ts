@@ -71,28 +71,45 @@ const CARGADORES: Readonly<Record<NombreEsquema, Cargador>> = {
   'estadisticas_integracion.v1': () => import('@contratos/schemas/estadisticas_integracion.v1.json').then(esquemaDe),
 };
 
-/** Esquemas que otro referencia con `$ref` relativo; se registran en el validador del que los usa. */
-const DEPENDENCIAS: Readonly<Partial<Record<NombreEsquema, readonly Cargador[]>>> = {
-  'pipeline.v1': [() => import('@contratos/schemas/senal_condicion.v1.json').then(esquemaDe)],
-};
+/**
+ * Esquemas que otro referencia con `$ref` relativo; se registran en el validador del que los usa. Es un `Map`, no un
+ * objeto literal, para que un nombre heredado de `Object.prototype` (`constructor`, `toString`) no encuentre nada.
+ */
+const DEPENDENCIAS: ReadonlyMap<NombreEsquema, readonly Cargador[]> = new Map<NombreEsquema, readonly Cargador[]>([
+  ['pipeline.v1', [() => import('@contratos/schemas/senal_condicion.v1.json').then(esquemaDe)]],
+]);
 
 export const NOMBRES_ESQUEMA = Object.keys(CARGADORES) as readonly NombreEsquema[];
 
 const validadores = new Map<NombreEsquema, Promise<Validator>>();
 const esquemas = new Map<NombreEsquema, Promise<Schema>>();
 
-/** Carga cruda y memorizada del JSON Schema (sin armar el validador); si falla, el siguiente intento vuelve a cargar. */
-export function cargarEsquema(nombre: NombreEsquema): Promise<Schema> {
-  if (!(nombre in CARGADORES)) return Promise.reject(new Error(`Esquema desconocido: ${String(nombre)}`));
-  let pendiente = esquemas.get(nombre);
+/**
+ * Promesa memorizada por esquema en `memoria`, la misma para `cargarEsquema` y `validadorDe`. Solo admite claves propias
+ * de `CARGADORES`: cualquier otro nombre, también uno heredado de `Object.prototype` (`toString`, `constructor`), se
+ * rechaza como promesa con «Esquema desconocido», sin llamar a `crear` ni tocar la memoria. Las llamadas simultáneas
+ * comparten la promesa pendiente; si falla, la entrada se borra y el siguiente intento vuelve a crear.
+ */
+export function memorizarPorEsquema<T>(
+  memoria: Map<NombreEsquema, Promise<T>>,
+  nombre: NombreEsquema,
+  crear: (nombre: NombreEsquema) => Promise<T>,
+): Promise<T> {
+  if (!Object.hasOwn(CARGADORES, nombre)) return Promise.reject(new Error(`Esquema desconocido: ${String(nombre)}`));
+  let pendiente = memoria.get(nombre);
   if (!pendiente) {
-    pendiente = CARGADORES[nombre]().catch((error: unknown) => {
-      esquemas.delete(nombre);
+    pendiente = crear(nombre).catch((error: unknown) => {
+      memoria.delete(nombre);
       throw error;
     });
-    esquemas.set(nombre, pendiente);
+    memoria.set(nombre, pendiente);
   }
   return pendiente;
+}
+
+/** Carga cruda y memorizada del JSON Schema (sin armar el validador); si falla, el siguiente intento vuelve a cargar. */
+export function cargarEsquema(nombre: NombreEsquema): Promise<Schema> {
+  return memorizarPorEsquema(esquemas, nombre, (clave) => CARGADORES[clave]());
 }
 
 /** Esquema principal y las dependencias directas que su `$ref` relativo necesita. */
@@ -105,7 +122,7 @@ export interface EsquemaConDependencias {
 export async function cargarEsquemaConDependencias(nombre: NombreEsquema): Promise<EsquemaConDependencias> {
   const [principal, ...dependencias] = await Promise.all([
     cargarEsquema(nombre),
-    ...(DEPENDENCIAS[nombre] ?? []).map((cargar) => cargar()),
+    ...(DEPENDENCIAS.get(nombre) ?? []).map((cargar) => cargar()),
   ]);
   return { principal, dependencias };
 }
@@ -117,18 +134,9 @@ async function construir(nombre: NombreEsquema): Promise<Validator> {
   return validador;
 }
 
-/** Validador memorizado por esquema; si la carga falla, el siguiente intento vuelve a cargar. */
+/** Validador memorizado por esquema; si la carga o la construcción fallan, el siguiente intento vuelve a construir. */
 export function validadorDe(nombre: NombreEsquema): Promise<Validator> {
-  if (!(nombre in CARGADORES)) return Promise.reject(new Error(`Esquema desconocido: ${String(nombre)}`));
-  let pendiente = validadores.get(nombre);
-  if (!pendiente) {
-    pendiente = construir(nombre).catch((error: unknown) => {
-      validadores.delete(nombre);
-      throw error;
-    });
-    validadores.set(nombre, pendiente);
-  }
-  return pendiente;
+  return memorizarPorEsquema(validadores, nombre, construir);
 }
 
 /**

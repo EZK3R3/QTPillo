@@ -25,12 +25,14 @@ import listadoReportesInvalido from '@contratos/examples/listado_reportes.v1.inv
 import listadoReportesValido from '@contratos/examples/listado_reportes.v1.valido.json';
 import verificacionExpedienteInvalida from '@contratos/examples/verificacion_expediente.v1.invalido.json';
 import verificacionExpedienteValida from '@contratos/examples/verificacion_expediente.v1.valido.json';
+import { vi } from 'vitest';
 
 import {
   MAXIMO_ERRORES,
   NOMBRES_ESQUEMA,
   cargarEsquema,
   cargarEsquemaConDependencias,
+  memorizarPorEsquema,
   traducirErrores,
   validadorDe,
   validarContraEsquema,
@@ -199,6 +201,82 @@ describe('validarContraEsquema', () => {
     const sinDependencias = await cargarEsquemaConDependencias('mapa_calor.v1');
     expect(sinDependencias.dependencias).toEqual([]);
   });
+
+  it('rechaza como promesa un nombre desconocido o heredado de Object.prototype en las cuatro entradas públicas', async () => {
+    for (const nombre of ['inexistente.v9', 'toString', 'constructor', '__proto__']) {
+      const ajeno = nombre as NombreEsquema;
+      const mensaje = `Esquema desconocido: ${nombre}`;
+      await expect(cargarEsquema(ajeno), nombre).rejects.toThrow(mensaje);
+      await expect(cargarEsquemaConDependencias(ajeno), nombre).rejects.toThrow(mensaje);
+      await expect(validadorDe(ajeno), nombre).rejects.toThrow(mensaje);
+      await expect(validarContraEsquema(ajeno, {}), nombre).rejects.toThrow(mensaje);
+    }
+  });
+
+  it('comparte una sola carga entre llamadas simultáneas del mismo esquema', async () => {
+    const validadores = [validadorDe('umbrales_score.v1'), validadorDe('umbrales_score.v1')];
+    const esquemas = [cargarEsquema('umbrales_score.v1'), cargarEsquema('umbrales_score.v1')];
+    expect(validadores[1]).toBe(validadores[0]);
+    expect(esquemas[1]).toBe(esquemas[0]);
+    await Promise.all([...validadores, ...esquemas]);
+  });
+
+  it('escapa ~ y / (RFC 6901) en la ruta de una propiedad no permitida y deja en la raíz la clave vacía', async () => {
+    const conEscapes = await validarContraEsquema('mapa_calor.v1', { version: 1, k_minimo: 0, 'a~/b': true });
+    expect(conEscapes.errores.map((e) => e.ruta)).toEqual(['/k_minimo', '/a~0~1b']);
+    expect(conEscapes.errores[1]?.mensaje).toMatch(/^Property "a~\/b" does not match additional properties schema/);
+
+    // «Property ""» no nombra ninguna propiedad: el error se conserva en la ubicación del objeto en vez de perderse.
+    expect(await validarContraEsquema('mapa_calor.v1', { version: 1, k_minimo: 5, '': true })).toEqual({
+      valido: false,
+      errores: [{ ruta: '/', mensaje: expect.stringMatching(/^Property "" does not match additional properties schema/) }],
+    });
+  });
+});
+
+describe('memorizarPorEsquema', () => {
+  type Crear = (nombre: NombreEsquema) => Promise<string>;
+
+  it('memoriza por nombre: las llamadas simultáneas comparten la promesa pendiente y crear corre una sola vez', async () => {
+    const memoria = new Map<NombreEsquema, Promise<string>>();
+    const crear = vi.fn<Crear>(async (nombre) => `schema ${nombre}`);
+    const primera = memorizarPorEsquema(memoria, 'mapa_calor.v1', crear);
+    const segunda = memorizarPorEsquema(memoria, 'mapa_calor.v1', crear);
+    expect(segunda).toBe(primera);
+    expect(memoria.get('mapa_calor.v1')).toBe(primera);
+    await expect(primera).resolves.toBe('schema mapa_calor.v1');
+    expect(await memorizarPorEsquema(memoria, 'mapa_calor.v1', crear)).toBe('schema mapa_calor.v1');
+    expect(await memorizarPorEsquema(memoria, 'metas_reto.v1', crear)).toBe('schema metas_reto.v1');
+    expect(crear.mock.calls).toEqual([['mapa_calor.v1'], ['metas_reto.v1']]);
+  });
+
+  it('entrega el error a quien llama, olvida la entrada fallida y el siguiente intento vuelve a crear', async () => {
+    const memoria = new Map<NombreEsquema, Promise<string>>();
+    const falla = new Error('chunk no disponible');
+    const crear = vi.fn<Crear>().mockRejectedValueOnce(falla).mockResolvedValue('schema');
+    const primera = memorizarPorEsquema(memoria, 'pipeline.v1', crear);
+    const simultanea = memorizarPorEsquema(memoria, 'pipeline.v1', crear);
+    expect(simultanea).toBe(primera);
+    await expect(primera).rejects.toBe(falla);
+    expect(memoria.has('pipeline.v1')).toBe(false);
+
+    const reintento = memorizarPorEsquema(memoria, 'pipeline.v1', crear);
+    await expect(reintento).resolves.toBe('schema');
+    expect(memoria.get('pipeline.v1')).toBe(reintento);
+    expect(crear).toHaveBeenCalledTimes(2);
+  });
+
+  it('rechaza como promesa un nombre desconocido o heredado de Object.prototype sin llamar a crear ni tocar la memoria', async () => {
+    const memoria = new Map<NombreEsquema, Promise<string>>();
+    const crear = vi.fn<Crear>(async () => 'schema');
+    for (const nombre of ['inexistente.v9', 'toString', 'constructor', '__proto__', 'hasOwnProperty']) {
+      const resultado = memorizarPorEsquema(memoria, nombre as NombreEsquema, crear);
+      expect(resultado, nombre).toBeInstanceOf(Promise);
+      await expect(resultado, nombre).rejects.toThrow(`Esquema desconocido: ${nombre}`);
+    }
+    expect(crear).not.toHaveBeenCalled();
+    expect(memoria.size).toBe(0);
+  });
 });
 
 describe('traducirErrores', () => {
@@ -231,6 +309,17 @@ describe('traducirErrores', () => {
     expect(traducirErrores(salida)).toEqual([
       { ruta: '/version', mensaje: 'Instance does not match 1.' },
       { ruta: '/a~1b', mensaje: 'Property "a/b" does not match additional properties schema.' },
+    ]);
+  });
+
+  it('conserva en la ubicación del objeto un additionalProperties cuyo mensaje no nombra la propiedad', () => {
+    const salida: OutputUnit[] = [
+      { keyword: 'minimum', keywordLocation: '#/properties/firma/properties/nivel/minimum', instanceLocation: '#/firma/nivel', error: '0 is less than 1.' },
+      { keyword: 'additionalProperties', keywordLocation: '#/properties/firma/additionalProperties', instanceLocation: '#/firma', error: 'Additional properties are not allowed.' },
+    ];
+    expect(traducirErrores(salida)).toEqual([
+      { ruta: '/firma/nivel', mensaje: '0 is less than 1.' },
+      { ruta: '/firma', mensaje: 'Additional properties are not allowed.' },
     ]);
   });
 });

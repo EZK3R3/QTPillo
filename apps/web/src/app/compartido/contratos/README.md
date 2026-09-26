@@ -9,7 +9,10 @@ su contrato completo; la base y la API siguen siendo quienes deciden.
 |---|---|
 | `NombreEsquema` | dieciocho esquemas: configuración y métricas (`evaluacion_corrida.v1`, `pipeline.v1`, `pesos_senales.v2`, `umbrales_senales.v1`, `umbrales_score.v1`, `limites_captura.v1`, `limites_ingesta.v1`, `mapa_calor.v1`, `metas_reto.v1`, `dataset_limites.v1`, `integracion_demo.v1`), respuestas de la API de custodia (`url_evidencia.v1`, `decision_registrada.v1`) y contratos de integración (`expediente_integracion.v1`, `listado_reportes.v1`, `decision_integracion.v1`, `verificacion_expediente.v1`, `estadisticas_integracion.v1`); `NOMBRES_ESQUEMA` los enumera |
 | `validarContraEsquema(nombre, valor: unknown): Promise<ResultadoEsquema>` | `{ valido, errores: { ruta, mensaje }[] }`; `ruta` es el JSON Pointer de la instancia (`/metas/0/objetivo`, `/firma/estado`, `/` para la raíz). Nunca lanza por un valor inválido |
-| `validadorDe(nombre)` | `Validator` memorizado por esquema (`shortCircuit = false`); `pipeline.v1` registra `senal_condicion.v1` para su `$ref` relativo. Nombre desconocido → promesa rechazada |
+| `validadorDe(nombre)` | `Validator` memorizado por esquema (`shortCircuit = false`); `pipeline.v1` registra `senal_condicion.v1` para su `$ref` relativo. Nombre desconocido → promesa rechazada; si la carga o la construcción fallan, el siguiente intento vuelve a construir |
+| `cargarEsquema(nombre): Promise<Schema>` | JSON Schema crudo, memorizado por esquema, sin armar el validador. Nombre desconocido → promesa rechazada; si la carga falla, el siguiente intento vuelve a cargar |
+| `cargarEsquemaConDependencias(nombre): Promise<EsquemaConDependencias>` | `{ principal, dependencias }`: el schema crudo y los que su `$ref` relativo necesita (`pipeline.v1` → `[senal_condicion.v1]`; los demás, `[]`), sin construir el validador. Lo usa la ayuda de restricciones de administración (`cargarAyudaConfiguracion`) |
+| `memorizarPorEsquema(memoria, nombre, crear)` | memoria de `cargarEsquema` y `validadorDe`: solo admite claves propias de `CARGADORES` (una heredada de `Object.prototype`, como `toString`, es desconocida y se rechaza como promesa sin llamar a `crear`); las llamadas simultáneas comparten la promesa pendiente y una creación fallida se olvida |
 | `traducirErrores(salida)` | conserva solo hojas (omite los envoltorios `properties`, `items`, `$ref`, `allOf`…), sitúa una propiedad no permitida en su propia ruta, quita el `#` inicial, elimina duplicados y corta en `MAXIMO_ERRORES` (20) |
 
 Cada esquema se carga con `import('@contratos/schemas/<nombre>.json')`, así viaja en un chunk propio y solo
@@ -22,7 +25,10 @@ Un esquema nuevo se añade a `CARGADORES` (y a `DEPENDENCIAS` si referencia otro
 
 Pruebas: `validador-esquema.spec.ts` con los ejemplos `*.valido.json` / `*.invalido.json` de
 `packages/contracts/examples/` para cada esquema con pareja de ejemplos, más casos de rango, tipo, `$ref` relativo y
-traducción de errores. Cobertura de la capa `logica_pura_nueva` (DA-31, ≥ 95 % por archivo). `guardas-contrato.spec.ts` ata las
+traducción de errores. La memoria se prueba sobre `memorizarPorEsquema` con un `Map` propio y un `crear` simulado (fallo y
+reintento, llamadas simultáneas, nombres heredados): el estado de módulo de este archivo se comparte entre specs del mismo
+worker de Vitest (`isolate: false`), así que las pruebas no dependen de qué esquema dejó memorizado otro spec. Cobertura de
+la capa `logica_pura_nueva` (DA-31, ≥ 95 % por archivo). `guardas-contrato.spec.ts` ata las
 guardas síncronas de respuesta (`esUrlEvidenciaV1`, `esDecisionRegistradaV1`, `esReciboOriginalV1`, `esReporteCreadoV1`) a los
 esquemas y ejemplos de `packages/contracts`: ejemplo válido e inválido y, sobre variantes del válido generadas desde el esquema
 (requerido ausente, cada valor de cada `enum` y uno fuera, tipo, `minimum`/`maximum`, `null`), la misma respuesta que el validador.

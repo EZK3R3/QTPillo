@@ -15,8 +15,9 @@ producción. Los originales ausentes o ilegibles no producen un resultado válid
 La percepción visual NeuroCNT está disponible como adaptador aislado en
 `adaptadores/inferencia/neurocnt_vlm.py`. Se habilita únicamente con
 `NEUROCNT_VLM_HABILITADO=1`, destino HTTPS en la allowlist de hosts de
-`innti-dev` (`api.innti.dev`, en todo entorno), UUID de modelo y
-`INNTI_DEV_API_KEY`; sin esa configuración falla cerrado. La respuesta se lee en
+`innti-dev` (`litellm.quipux.com`, el gateway OpenAI-compatible de Quipux, en
+todo entorno), UUID de modelo y `INNTI_DEV_API_KEY`; sin esa configuración falla
+cerrado. La respuesta se lee en
 streaming con tope de 256 KiB. Envía 1–20 derivadas
 en una llamada multimodal, valida la respuesta completa, reintenta solo fallos
 transitorios una vez y emite telemetría sin contenido sensible. El prompt
@@ -44,11 +45,14 @@ apuntar al snapshot local validado por `scripts/descargar_dinov2.py`.
 `WORKER_MAX_RUN_SECONDS` vale `540`. No se imprimen secretos al cargar la
 configuración.
 
-Arranque: `uv run --directory services/worker python -m qtpillo_worker`.
-Readiness es falso hasta que Postgres, Storage, PixelGuard, NeuralMask y el
-snapshot DINOv2 (manifiesto, revisión, checksums y carga offline) estén
-disponibles; una cola vacía es saludable. SIGTERM/SIGINT detiene nuevas
-adquisiciones y deja la corrida activa recuperable por
+Arranque: `uv run --directory services/worker python -m qtpillo_worker`
+(`--preflight` comprueba sin tomar trabajo; `--help` describe las opciones).
+Readiness es falso hasta que Postgres, Storage, PixelGuard, NeuralMask (runtime
+aislado resuelto, par JIT presente y manifiesto operativo apto) y el snapshot
+DINOv2 (manifiesto, revisión, checksums y carga offline) estén disponibles; una
+cola vacía es saludable. Sin readiness el worker no toma corridas: sin redacción
+toda corrida se reintentaría hasta `fallido` sin producir nada. SIGTERM/SIGINT
+detiene nuevas adquisiciones y deja la corrida activa recuperable por
 `recuperar_analisis_colgados`.
 
 Los errores temporales se delegan a `reintentar_analisis` (backoff 60/120/240,
@@ -100,6 +104,131 @@ observaciones visuales.
 CA5 no hace backfill: solo genera y compara originales creados después de la
 activación del modelo y del perfil. Para revertir, detener el worker y publicar
 un perfil forward basado en v4; no se ejecutan down migrations destructivas.
+
+## Arranque con la configuración local centralizada
+
+Los valores viven fuera de git en un solo directorio (`QTPILLO_ENV_DIR`; por
+defecto la raíz del repositorio, o la del árbol principal desde un worktree),
+repartidos por uso; la plantilla con todos los nombres es `.env.example`
+([instalacion.md](../../docs/instalacion.md) §0.1). El perfil `worker` lee, en este orden,
+`.env.supabase-runtime.local` (conexión como `qtpillo_worker` y Storage),
+`.env.remota.local` (proveedores remotos) y `.env.worker.local` (parámetros,
+rutas de modelos y runtimes). Una variable ya definida en el proceso manda sobre
+el archivo.
+
+| Comando | Qué hace |
+|---|---|
+| `bash scripts/entorno.sh --comprobar worker` (`pnpm entorno:comprobar worker`) | Lista las variables del perfil, su estado y su origen, sin valores |
+| `bash scripts/worker_local.sh --comprobar` (`pnpm worker:local:comprobar`) | Lo mismo, desde el lanzador del worker |
+| `bash scripts/worker_local.sh --preflight` | Corre una vez todas las sondas (Postgres, Storage, persistencia, NeuralMask con versiones del runtime e identidad de los JIT, PixelGuard, DINOv2, NeuroCNT) y la carga del perfil vigente en PixelGuard; imprime un JSON sin secretos y sale sin tocar la cola: 0 listo, 1 no listo. Es seguro contra el remoto |
+| `bash scripts/worker_local.sh` (`pnpm worker:local`) | Arranca el bucle. Contra el remoto compite con los demás workers (`SKIP LOCKED`): arrancarlo solo con el preflight en `"listo": true` |
+| `source scripts/entorno.sh worker` | Exporta el perfil en la shell actual (smokes, `pytest -m model`, scripts) |
+| `source scripts/entorno.sh worker && NEUROCNT_VLM_SMOKE_LIVE=1 python -m uv run --frozen --directory services/worker python -m qtpillo_worker.neurocnt_vlm_smoke_cli` (ídem `NEUROCNT_EVALUADOR_SMOKE_LIVE=1 … qtpillo_worker.neurocnt_evaluador_smoke_cli`) | Comprobación real mínima de NeuroCNT contra el gateway con fixtures sintéticos (una imagen PNG de 32×32 o texto); exit 0 con `schema_version` validado, sin respuesta cruda ni credenciales |
+
+Sin `uv` en el PATH, `worker_local.sh` y `runtime-egoblur/bootstrap.sh` usan
+`python -m uv`. En Windows el bucle se detiene con `Stop-Process` sobre el árbol
+del proceso `python` (una señal enviada desde Git Bash, como `timeout -s INT`, no
+llega al proceso nativo); la corrida activa queda recuperable por
+`recuperar_analisis_colgados`.
+
+Variables del perfil `worker`:
+
+| Variable | Obligatoria | Uso |
+|---|---|---|
+| `QTPILLO_WORKER_ID` | sí | Queda en `analisis.worker_id`; sin valor, `worker-local-<equipo>` |
+| `QTPILLO_DATABASE_URL` | sí | Conexión como `qtpillo_worker`; sin valor se toma `SUPABASE_DB_URL` |
+| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | sí | Storage (originales y derivadas); la clave de servicio nunca consulta tablas |
+| `QTPILLO_ENTORNO` | sí | `desarrollo`: Open-Meteo y Overpass se sustituyen por fixtures (procedencia `simulada`; esas corridas no cuentan en las métricas) y DINOv2 es opcional. `produccion`: fuentes reales con destinos validados y DINOv2 obligatorio |
+| `DINOV2_MODELO_DIR` | sí | Snapshot DINOv2 fuera del repositorio |
+| `MODELOS_DIR`, `NEURALMASK_EGOBLUR_ROSTRO_JIT`, `NEURALMASK_EGOBLUR_PLACA_JIT` | para la redacción | Par JIT EgoBlur Gen2 fuera del repositorio (`egoblur-gen2-rostro.jit`, `egoblur-gen2-placa.jit`) |
+| `NEURALMASK_EGOBLUR_MANIFIESTO` | para la redacción | `MANIFIESTO.local.json` operativo junto a los JIT; el canónico `modelos/MANIFIESTO.json` es `NO_APTO` a propósito |
+| `EGOBLUR_RUNTIME_DIR` | para la redacción | Directorio con `infer.py` y `check.py`; sin valor, `scripts/entorno.sh` usa `services/worker/runtime-egoblur` del mismo checkout que arranca el worker |
+| `EGOBLUR_RUNTIME_PYTHON` | si el venv está fuera de `EGOBLUR_RUNTIME_DIR` | Intérprete 3.12 del runtime aislado; por defecto `<dir>/.venv/bin/python` (`<dir>/.venv/Scripts/python.exe` en Windows) |
+| `NEURALMASK_EGOBLUR_TIMEOUT_MS` | no (15000) | Espera por evidencia del runtime aislado, incluido su `check.py`; en CPU de escritorio con Windows hace falta holgura (calibrar con el smoke) |
+| `INNTI_DEV_API_KEY` | no | Clave del gateway OpenAI-compatible de Quipux (LiteLLM, `https://litellm.quipux.com/v1`) para el modelo `innti-dev`; solo viaja a `litellm.quipux.com`. Única clave que usa el bucle: habilita las fronteras NeuroCNT (con las variables siguientes) y el productor shadow de IA generada (además exige autorización y aceptación del proveedor en la base y `DATASET_VERSION_INICIAL` para reservar transferencias). Sin ella esas capacidades se omiten con motivo y NeuroCNT cierra con omisiones |
+| `OPENCODE_GO_API_KEY` | no | Solo el benchmark y el smoke opt-in del proveedor secundario de IA generada (`pnpm worker:ia-generada:benchmark`); el bucle no la usa |
+| `NEUROCNT_VLM_HABILITADO`, `NEUROCNT_VLM_BASE_URL`, `NEUROCNT_VLM_MODELO_ID` | no (fail-closed en `0`) | Percepción visual NeuroCNT: `1`, `https://litellm.quipux.com/v1` y el UUID de `public.modelos_ia` con clave `neurocnt-vlm-innti-dev` de la base a la que apunta el worker (los UUID difieren entre bases; el preflight lo verifica) |
+| `NEUROCNT_EVALUADOR_HABILITADO`, `NEUROCNT_EVALUADOR_BASE_URL`, `NEUROCNT_EVALUADOR_MODELO_ID` | no (fail-closed en `0`) | Evaluación normativa NeuroCNT: igual que la visual con la clave `neurocnt-evaluador-innti-dev`; en `produccion` la URL base debe ser exactamente `https://litellm.quipux.com/v1` |
+| `NEUROCNT_CONSULTA_HABILITADA`, `WORKER_CONCURRENCY`, `WORKER_LOG_LEVEL` | no | Consulta normativa institucional (fail-closed en `0`) y parámetros del bucle |
+
+### Provisión de DINOv2
+
+```bash
+source scripts/entorno.sh worker
+python -m uv run --frozen --directory services/worker python scripts/descargar_dinov2.py --provision --model-dir "$DINOV2_MODELO_DIR"
+python -m uv run --frozen --directory services/worker python scripts/descargar_dinov2.py --check-only --model-dir "$DINOV2_MODELO_DIR"   # exit 0
+```
+
+La descarga (Hugging Face, `facebook/dinov2-base`, revisión fijada, Apache-2.0)
+ocurre una sola vez; el worker carga el snapshot sin red.
+
+### Provisión de EgoBlur Gen2 (redacción)
+
+La redacción precede a PixelGuard y el worker no está listo sin ella. Tres
+piezas, todas fuera del repositorio:
+
+1. **Runtime aislado** (Python 3.12 + `egoblur==2.0.1` + `torch==2.9.1` +
+   `torchvision==0.24.1`, lock con hashes de `runtime-egoblur/requirements.lock`):
+
+   ```bash
+   python -m uv python install 3.12        # si no hay python3.12 en el PATH
+   EGOBLUR_RUNTIME_VENV=<dir fuera del repo>/.venv bash services/worker/runtime-egoblur/bootstrap.sh
+   # exit 0 + {"ok": true, "python": "3.12.x", "egoblur": "2.0.1", "torch": "2.9.1…", "torchvision": "0.24.1"}
+   ```
+
+   En Windows (Git Bash) el intérprete es `.venv/Scripts/python.exe` y se instala
+   el mismo lock salvo `vrs` (lectura de grabaciones VRS de Aria: sin rueda para
+   Windows y sin uso en `infer.py`). La rueda de torch para Windows se publica como
+   `2.9.1+cpu`: la comparación de versiones sigue PEP 440 y descarta la etiqueta
+   local. El venv se declara en `EGOBLUR_RUNTIME_PYTHON`.
+
+2. **Pesos Gen2** (Apache-2.0): se obtienen en
+   <https://www.projectaria.com/tools/egoblur/> con el formulario del sitio
+   (correo y aceptación del acuerdo de licencia del modelo); no hay URL directa.
+   Del paquete Gen2 se copian `ego_blur_face_gen2.jit` a
+   `$NEURALMASK_EGOBLUR_ROSTRO_JIT` y `ego_blur_lp_gen2.jit` a
+   `$NEURALMASK_EGOBLUR_PLACA_JIT`. Nunca van a git.
+
+3. **Manifiesto operativo y smoke** (sin red): con ambos JIT en `$MODELOS_DIR`, el
+   smoke materializa `MANIFIESTO.local.json` midiendo tamaño y SHA-256, y homologa
+   el par en el runtime aislado:
+
+   ```bash
+   source scripts/entorno.sh worker
+   python -m uv run --frozen --directory services/worker python scripts/smoke_egoblur.py \
+     --manifiesto "$NEURALMASK_EGOBLUR_MANIFIESTO" --modelos-dir "$MODELOS_DIR" \
+     --artefacto todos --timeout-ms "$NEURALMASK_EGOBLUR_TIMEOUT_MS"
+   # exit 0: una línea por artefacto con "estado": "homologado"
+   # exit 3 + MODELO_NO_DISPONIBLE: falta algún JIT o el runtime
+   ```
+
+   Después, `bash scripts/worker_local.sh --preflight` debe mostrar
+   `"neuralmask": {"ok": true, …}` con las versiones del runtime.
+
+Sin alguna de las piezas, la sonda informa la fase en el log `worker_no_listo`
+y en el preflight: `neuralmask_runtime_no_disponible`, `neuralmask_pesos_ausentes`,
+`neuralmask_manifiesto_no_apto`, `neuralmask_runtime_incompatible`,
+`neuralmask_pesos_no_verifican` o `neuralmask_timeout`. El detalle de la
+provisión (atestación, rollback, tabla de fallos) está en
+[docs/instalacion-egoblur.md](../../docs/instalacion-egoblur.md).
+
+### Productores del perfil y capacidad disponible
+
+`pnpm worker:contratos` compara, sin base ni red, lo que declara el perfil con lo
+que el worker puede ejecutar. Con la configuración local sin claves remotas:
+
+| Etapa | Productor | Estado |
+|---|---|---|
+| `integridad`, `exif_gps` | deterministas del worker | activos |
+| `contexto` | `contexto_geotemporal_reporte` | activo (fixtures de clima y OSM en `desarrollo`) |
+| `duplicados`, `embeddings` | `duplicados_hashes`, `dinov2_near_duplicates`, `dinov2_embeddings` | activos con `DINOV2_MODELO_DIR` |
+| `recaptura` | `recaptura_pantalla_shadow` (FFT en CPU) | activo en shadow: peso y contribución cero |
+| `ia_generada` | `ia_generada_remota_shadow` | no evaluable sin `INNTI_DEV_API_KEY`, autorización y aceptación del proveedor en la base; no abre red |
+| `splicing` | `catnet_splicing_shadow` | desactivado sin `CATNET_*`, imagen Docker, pesos y atestación (ver `runtime-catnet/README.md`); solo corre si la compuerta `embedding_near_dup ≥ 0,92` se abre |
+| `splicing` | `splicing_trufor_shadow` | inactivo: licencia no aprobada |
+| `redaccion`, `miniatura` | NeuralMask/EgoBlur | exige la provisión anterior |
+| `motor_reglas` | `motor-reglas-pico-placa` (`gps_en_ciudad`, `exif_gps_desvio`) | activo |
+| `deteccion`, `ocr_placa`, `clasificacion_vlm` | `deteccion-objetos`, `ocr-fast-alpr`, `vlm-claude-haiku-4-5` | sin adaptador en el worker: `calidad_imagen` sale `fallida` con peso cero; las clasificaciones las escribe NeuroCNT cuando sus fronteras están habilitadas |
 
 ## Ciclo de una corrida
 
@@ -195,8 +324,9 @@ Variables de la operación (fail-closed): `NEUROCNT_MAX_INTENTOS` (1..10, defaul
 (solo con `QTPILLO_ENTORNO=desarrollo`), además de
 `NEUROCNT_VLM_HABILITADO` y `NEUROCNT_EVALUADOR_HABILITADO` de sus adaptadores.
 Una frontera apagada no rompe el arranque: produce una omisión con motivo. La
-sonda `comprobar_neurocnt` verifica la operación cableada y las identidades de
-modelo de las fronteras habilitadas; una cola vacía es saludable.
+sonda `comprobar_neurocnt` verifica la operación cableada y, por cada frontera
+habilitada, la identidad en `modelos_ia` (clave activa, tipo y `prompt_version`)
+y que su id coincida con `NEUROCNT_*_MODELO_ID`; una cola vacía es saludable.
 
 Comandos controlados:
 

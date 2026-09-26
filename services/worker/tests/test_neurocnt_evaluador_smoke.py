@@ -40,7 +40,7 @@ def test_offline_con_opt_in_sale_0_y_sin_contenido_crudo() -> None:
     assert salida["casos"] >= 8
     serializado = json.dumps(salida)
     assert "clave-smoke" not in serializado
-    assert "api.innti.dev" not in serializado
+    assert "litellm.quipux.com" not in serializado
     assert cli._FRAGMENTO not in serializado
     assert cli._FRAGMENTO_INSTRUCCION not in serializado
 
@@ -78,7 +78,7 @@ def _env_live() -> dict[str, str]:
     return {
         "NEUROCNT_EVALUADOR_SMOKE_LIVE": "1",
         "NEUROCNT_EVALUADOR_HABILITADO": "1",
-        "NEUROCNT_EVALUADOR_BASE_URL": "https://api.innti.dev",
+        "NEUROCNT_EVALUADOR_BASE_URL": "https://litellm.quipux.com/v1",
         "NEUROCNT_EVALUADOR_MODELO_ID": cli._MODELO_SMOKE,
         "INNTI_DEV_API_KEY": "clave-smoke",
         "QTPILLO_ENTORNO": "desarrollo",
@@ -99,7 +99,7 @@ def test_live_rechazo_del_nucleo_sale_2_con_codigo_y_etapa_propios(monkeypatch: 
     assert any("datos_insuficientes_sin_insuficiencia_relevante" in motivo for motivo in salida["motivos"])
     serializado = json.dumps(salida)
     assert "clave-smoke" not in serializado
-    assert "api.innti.dev" not in serializado
+    assert "litellm.quipux.com" not in serializado
     assert cli._FRAGMENTO not in serializado
 
 

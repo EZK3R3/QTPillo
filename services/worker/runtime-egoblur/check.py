@@ -3,6 +3,10 @@
 Corre SOLO bajo el interprete aislado (Python 3.12). Comprueba las 4
 versiones oficiales exactas y las imprime como JSON en stdout.
 
+La comparacion sigue la semantica `==` de PEP 440: la etiqueta local de
+la compilacion (`2.9.1+cpu` de la rueda de Windows) no cambia la version
+publica; se informa tal cual y se compara sin ella.
+
 Sales: 0 + {"ok": true, "python": ..., "egoblur": ..., "torch": ...,
 "torchvision": ...} | 3 + {"ok": false, ...} fail-closed en stdout
 (salida parseable por la frontera worker). Sin red, sin PII.
@@ -18,6 +22,11 @@ VERSIONES_ESPERADAS = {
     "torch": "2.9.1",
     "torchvision": "0.24.1",
 }
+
+
+def version_publica(valor):
+    """Version publica PEP 440: descarta la etiqueta local (`+cpu`, `+cu128`)."""
+    return valor.split("+", 1)[0] if isinstance(valor, str) else valor
 
 
 def _versiones() -> dict:
@@ -53,7 +62,7 @@ def main() -> int:
     if not actual["python"].startswith("3.12."):
         errores.append("python")
     for clave, esperado in VERSIONES_ESPERADAS.items():
-        if actual.get(clave) != esperado:
+        if version_publica(actual.get(clave)) != esperado:
             errores.append(clave)
     if errores:
         sys.stdout.write(json.dumps({"ok": False, "codigo": "MODELO_NO_DISPONIBLE",

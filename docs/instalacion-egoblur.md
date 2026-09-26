@@ -30,8 +30,22 @@ sigue vigente para base de datos y no se toca desde este CA.
 | Red | Solo para la descarga inicial del instalador; **el runtime jamás usa red** | Solo para `bootstrap.sh` (instalación del lock); inferencia/smoke con `red_aislada()` y sin sockets |
 
 `EGOBLUR_RUNTIME_DIR` es **obligatoria y sin default oculto**: ausente →
-`MODELO_NO_DISPONIBLE` reintentable en homologación, detección y smoke.
-`EGOBLUR_RUNTIME_PYTHON` deriva a `<runtime-dir>/.venv/bin/python`.
+`MODELO_NO_DISPONIBLE` reintentable en homologación, detección y smoke. El
+cargador de la configuración local (`source scripts/entorno.sh worker`) la fija,
+si falta, al `services/worker/runtime-egoblur` del mismo checkout, y
+`--comprobar` lo muestra con origen «por defecto».
+`EGOBLUR_RUNTIME_PYTHON` deriva a `<runtime-dir>/.venv/bin/python`
+(`<runtime-dir>/.venv/Scripts/python.exe` en Windows); un venv creado fuera de
+`<runtime-dir>` (`EGOBLUR_RUNTIME_VENV` de `bootstrap.sh`) se declara en
+`EGOBLUR_RUNTIME_PYTHON`.
+
+Windows (Git Bash): `bootstrap.sh` instala el mismo lock con sus hashes salvo
+`vrs` (lectura de grabaciones VRS de Aria, sin rueda para Windows y sin uso en
+`infer.py`), sin resolver dependencias de plataforma. La rueda de torch para
+Windows se publica como `2.9.1+cpu`; `check.py` y la frontera comparan la versión
+pública (PEP 440), así que `2.9.1+cpu` cumple `torch==2.9.1`. El arranque del
+worker con la configuración local centralizada está en
+[services/worker/README.md](../services/worker/README.md).
 
 ### 1.1. Manifiesto dual: canónico vs operativo
 
