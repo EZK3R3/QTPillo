@@ -299,6 +299,80 @@ class TestNeuroCNTReadiness(unittest.TestCase):
         self.assertFalse(entrypoint.comprobar_neurocnt_listo(repositorio, *self._configs()))
 
 
+_PROVEEDORES_IA = {"api_key": "clave-ia", "version_dataset": "ds-2026-09-v3",
+                   "hosts_aprobados": frozenset({"litellm.quipux.com"})}
+
+
+class TestDiagnosticarIAGenerada(unittest.TestCase):
+    """Preflight informativo del productor shadow: solo lectura y sin secretos."""
+
+    def _postgres(self, *, modo="shadow", autorizado=True,
+                  destino="https://litellm.quipux.com/v1", aceptada=True, falla=False):
+        from types import SimpleNamespace
+
+        postgres = mock.Mock()
+        postgres.perfil_vigente.return_value = SimpleNamespace(ia_generada={
+            "modo": modo, "servicio": "innti-dev",
+            "revision_autorizada": "innti-dev+prompt:ia-generada.v2",
+            "prompt_version": "ia-generada.v2",
+        })
+        if falla:
+            postgres.consultar_autorizacion_proveedor_ia_generada.side_effect = RuntimeError(
+                "postgresql://usuario:secreto@db.ejemplo/postgres")
+        else:
+            postgres.consultar_autorizacion_proveedor_ia_generada.return_value = {
+                "autorizado": autorizado, "destino_base_url": destino}
+        postgres.consultar_aceptacion_proveedor_ia_generada.return_value = aceptada
+        return postgres
+
+    def test_activo_con_gobierno_completo(self):
+        postgres = self._postgres()
+        informe = entrypoint.diagnosticar_ia_generada(postgres, _PROVEEDORES_IA)
+        self.assertTrue(informe["activo"])
+        self.assertEqual(informe["modo"], "shadow")
+        self.assertEqual(informe["revision"], "innti-dev+prompt:ia-generada.v2")
+        postgres.consultar_aceptacion_proveedor_ia_generada.assert_called_once_with(
+            "innti-dev", "innti-dev", "innti-dev+prompt:ia-generada.v2", "ia-generada.v2")
+        serializado = json.dumps(informe)
+        for secreto in ("clave-ia", "litellm.quipux.com"):
+            self.assertNotIn(secreto, serializado)
+
+    def test_destino_fuera_de_la_allowlist_no_esta_activo(self):
+        for destino in ("https://api.innti.dev", "https://opencode.ai/zen/go/v1"):
+            with self.subTest(destino=destino):
+                informe = entrypoint.diagnosticar_ia_generada(
+                    self._postgres(destino=destino), _PROVEEDORES_IA)
+                self.assertFalse(informe["activo"])
+                self.assertFalse(informe["destino_aprobado"])
+                self.assertTrue(informe["autorizado"])
+
+    def test_cada_requisito_faltante_desactiva(self):
+        casos = (
+            (self._postgres(autorizado=False), _PROVEEDORES_IA, "autorizado"),
+            (self._postgres(aceptada=False), _PROVEEDORES_IA, "aceptacion_vigente"),
+            (self._postgres(), dict(_PROVEEDORES_IA, api_key=""), "clave_configurada"),
+            (self._postgres(), dict(_PROVEEDORES_IA, version_dataset=None),
+             "version_dataset_configurada"),
+        )
+        for postgres, proveedores, requisito in casos:
+            with self.subTest(requisito=requisito):
+                informe = entrypoint.diagnosticar_ia_generada(postgres, proveedores)
+                self.assertFalse(informe["activo"])
+                self.assertFalse(informe[requisito])
+
+    def test_modo_desactivado_no_consulta_el_gobierno(self):
+        postgres = self._postgres(modo="desactivado")
+        informe = entrypoint.diagnosticar_ia_generada(postgres, _PROVEEDORES_IA)
+        self.assertEqual(informe, {"activo": False, "modo": "desactivado"})
+        postgres.consultar_autorizacion_proveedor_ia_generada.assert_not_called()
+
+    def test_error_de_base_sin_mensaje_crudo(self):
+        informe = entrypoint.diagnosticar_ia_generada(self._postgres(falla=True), _PROVEEDORES_IA)
+        self.assertFalse(informe["activo"])
+        self.assertIn("clase=RuntimeError", informe["causa"])
+        self.assertNotIn("secreto", json.dumps(informe))
+
+
 class TestDiagnosticarSondas(unittest.TestCase):
     def test_informe_sin_mensajes_crudos(self):
         def caida():
@@ -452,6 +526,10 @@ class TestPreflight(unittest.TestCase):
         self.assertEqual(informe["sondas"]["neuralmask"]["detalle"]["runtime"]["torch"], "2.9.1+cpu")
         self.assertEqual(informe["sondas"]["perfil_vigente"], {"ok": True, "detalle": {"clave": "perfil-prueba"}})
         neuralmask.assert_called_once_with(profundo=True)
+        # IA generada es informativa: inactiva aquí (sin gobierno legible) y `listo` sigue verdadero.
+        self.assertIn("ia_generada", informe)
+        self.assertFalse(informe["ia_generada"]["activo"])
+        self.assertNotIn("ia_generada", informe["sondas"])
 
     def test_perfil_vigente_que_pixelguard_rechaza(self):
         from qtpillo_pixelguard.contratos import PerfilInvalido

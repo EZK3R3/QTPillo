@@ -1423,6 +1423,16 @@ productiva y un valor bajo no declara autenticidad. La explicación válida es
   evidencia que crea la aceptación (reserva con `contexto='smoke'`, exenta del
   guard de aceptación); `corrida` y `benchmark` sí la exigen, y la aceptación
   queda vinculada a la transferencia auditada del smoke.
+- **Destino acotado por el worker**: el destino de la autorización debe estar
+  además en la allowlist de hosts del proveedor dueño de la clave que se envía:
+  `INNTI_DEV_API_KEY` solo viaja al gateway de Quipux (`litellm.quipux.com`) y
+  la clave del candidato secundario solo a OpenCode Go (`opencode.ai`). Un
+  destino fuera de la lista se comprueba antes de la aceptación y de la reserva:
+  no hay transferencia ni request, la señal queda `fallida` en shadow con causa
+  `destino_no_aprobado` en su detalle y el worker registra
+  `ia_generada_destino_no_aprobado` con el servicio, nunca con el destino. La
+  base decide a quién se transfiere; la allowlist del worker, a dónde puede
+  viajar cada clave.
 - **Shadow estricto**: `puntaje`, `peso_nominal`, `peso`, `contribucion`,
   `penalizacion`, veto y umbral aplicado permanecen nulos/cero. Un timeout o un
   fallo remoto no invalida las señales independientes de la corrida.

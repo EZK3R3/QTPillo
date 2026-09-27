@@ -311,6 +311,11 @@ def _url_https_aprobada(valor: str, nombre: str) -> str:
 #: expondría la clave a quien lo registre.
 HOSTS_APROBADOS_INNTI_DEV = frozenset({"litellm.quipux.com"})
 
+#: Hosts a los que puede viajar `OPENCODE_GO_API_KEY`: el gateway OpenCode Go del
+#: candidato secundario de IA generada. Solo lo usan el smoke y el benchmark
+#: opt-in, y solo con una autorización vigente de ese proveedor en la base.
+HOSTS_APROBADOS_OPENCODE_GO = frozenset({"opencode.ai"})
+
 
 def _url_innti_aprobada(valor: str, nombre: str) -> str:
     """Destino HTTPS de `innti-dev`: forma segura y host en la allowlist."""

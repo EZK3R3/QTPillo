@@ -145,7 +145,7 @@ Variables del perfil `worker`:
 | `EGOBLUR_RUNTIME_DIR` | para la redacción | Directorio con `infer.py` y `check.py`; sin valor, `scripts/entorno.sh` usa `services/worker/runtime-egoblur` del mismo checkout que arranca el worker |
 | `EGOBLUR_RUNTIME_PYTHON` | si el venv está fuera de `EGOBLUR_RUNTIME_DIR` | Intérprete 3.12 del runtime aislado; por defecto `<dir>/.venv/bin/python` (`<dir>/.venv/Scripts/python.exe` en Windows) |
 | `NEURALMASK_EGOBLUR_TIMEOUT_MS` | no (15000) | Espera por evidencia del runtime aislado, incluido su `check.py`; en CPU de escritorio con Windows hace falta holgura (calibrar con el smoke) |
-| `INNTI_DEV_API_KEY` | no | Clave del gateway OpenAI-compatible de Quipux (LiteLLM, `https://litellm.quipux.com/v1`) para el modelo `innti-dev`; solo viaja a `litellm.quipux.com`. Única clave que usa el bucle: habilita las fronteras NeuroCNT (con las variables siguientes) y el productor shadow de IA generada (además exige autorización y aceptación del proveedor en la base y `DATASET_VERSION_INICIAL` para reservar transferencias). Sin ella esas capacidades se omiten con motivo y NeuroCNT cierra con omisiones |
+| `INNTI_DEV_API_KEY` | no | Clave del gateway OpenAI-compatible de Quipux (LiteLLM, `https://litellm.quipux.com/v1`) para el modelo `innti-dev`; solo viaja a `litellm.quipux.com`, también cuando la autorización de la base declara otro destino. Única clave que usa el bucle: habilita las fronteras NeuroCNT (con las variables siguientes) y el productor shadow de IA generada, que además exige `DATASET_VERSION_INICIAL` (una versión existente de `dataset_versiones`, p. ej. la activa), la autorización del proveedor `innti-dev` con destino en el gateway y la aceptación de smoke vigente de la revisión del perfil. Sin ella esas capacidades se omiten con motivo y NeuroCNT cierra con omisiones. El preflight informa el estado en `ia_generada` |
 | `OPENCODE_GO_API_KEY` | no | Solo el benchmark y el smoke opt-in del proveedor secundario de IA generada (`pnpm worker:ia-generada:benchmark`); el bucle no la usa |
 | `NEUROCNT_VLM_HABILITADO`, `NEUROCNT_VLM_BASE_URL`, `NEUROCNT_VLM_MODELO_ID` | no (fail-closed en `0`) | Percepción visual NeuroCNT: `1`, `https://litellm.quipux.com/v1` y el UUID de `public.modelos_ia` con clave `neurocnt-vlm-innti-dev` de la base a la que apunta el worker (los UUID difieren entre bases; el preflight lo verifica) |
 | `NEUROCNT_EVALUADOR_HABILITADO`, `NEUROCNT_EVALUADOR_BASE_URL`, `NEUROCNT_EVALUADOR_MODELO_ID` | no (fail-closed en `0`) | Evaluación normativa NeuroCNT: igual que la visual con la clave `neurocnt-evaluador-innti-dev`; en `produccion` la URL base debe ser exactamente `https://litellm.quipux.com/v1` |
@@ -164,8 +164,29 @@ ocurre una sola vez; el worker carga el snapshot sin red.
 
 ### Provisión de EgoBlur Gen2 (redacción)
 
-La redacción precede a PixelGuard y el worker no está listo sin ella. Tres
-piezas, todas fuera del repositorio:
+La redacción precede a PixelGuard y el worker no está listo sin ella. Los pesos
+(unos 420 MB cada uno) se descargan en <https://www.projectaria.com/tools/egoblur/>
+con el formulario del sitio (correo y aceptación de la licencia Apache-2.0):
+`ego_blur_face_gen2.zip` y `ego_blur_lp_gen2.zip`. Nunca van a git. Con los dos zip
+en la carpeta de descargas, un solo comando deja todo listo:
+
+```bash
+pnpm worker:egoblur:instalar                      # o: bash scripts/instalar_egoblur.sh [--desde <carpeta|zip> ...]
+pnpm worker:local:preflight                        # "neuralmask": {"ok": true, …}
+```
+
+El instalador crea el runtime aislado si falta (en `~/.qtpillo/runtimes/egoblur-gen2`,
+con Python 3.12 instalado por `uv`), toma cada JIT suelto o de su zip, lo compara en
+tamaño y SHA-256 con el par homologado del proyecto (`PAR_HOMOLOGADO` de
+`scripts/instalar_egoblur.py`; otro archivo se rechaza sin escribir nada), lo copia
+de forma atómica a `~/.qtpillo/modelos` (o a las rutas ya configuradas), añade al
+`.env.worker.local` las rutas que falten sin tocar las existentes y corre el smoke
+que materializa el manifiesto operativo. Es idempotente. Sales: 0 listo, 2 falta un
+archivo (indica dónde descargarlo), 3 un archivo no es el homologado, 1 error de
+escritura o espacio. En CPU de escritorio cada foto tarda del orden de un minuto en
+redactarse; por eso fija `NEURALMASK_EGOBLUR_TIMEOUT_MS=120000` si no estaba.
+
+Las piezas, por si hay que hacerlo a mano; todas quedan fuera del repositorio:
 
 1. **Runtime aislado** (Python 3.12 + `egoblur==2.0.1` + `torch==2.9.1` +
    `torchvision==0.24.1`, lock con hashes de `runtime-egoblur/requirements.lock`):
@@ -223,7 +244,7 @@ que el worker puede ejecutar. Con la configuración local sin claves remotas:
 | `contexto` | `contexto_geotemporal_reporte` | activo (fixtures de clima y OSM en `desarrollo`) |
 | `duplicados`, `embeddings` | `duplicados_hashes`, `dinov2_near_duplicates`, `dinov2_embeddings` | activos con `DINOV2_MODELO_DIR` |
 | `recaptura` | `recaptura_pantalla_shadow` (FFT en CPU) | activo en shadow: peso y contribución cero |
-| `ia_generada` | `ia_generada_remota_shadow` | no evaluable sin `INNTI_DEV_API_KEY`, autorización y aceptación del proveedor en la base; no abre red |
+| `ia_generada` | `ia_generada_remota_shadow` | activo en shadow con `INNTI_DEV_API_KEY`, `DATASET_VERSION_INICIAL`, autorización del proveedor con destino en `litellm.quipux.com` y aceptación de smoke vigente (`--preflight` lo resume en `ia_generada.activo`); sin alguno no reserva ni abre red. Un destino fuera de la allowlist queda `fallida` con causa `destino_no_aprobado`. Peso y contribución cero |
 | `splicing` | `catnet_splicing_shadow` | desactivado sin `CATNET_*`, imagen Docker, pesos y atestación (ver `runtime-catnet/README.md`); solo corre si la compuerta `embedding_near_dup ≥ 0,92` se abre |
 | `splicing` | `splicing_trufor_shadow` | inactivo: licencia no aprobada |
 | `redaccion`, `miniatura` | NeuralMask/EgoBlur | exige la provisión anterior |

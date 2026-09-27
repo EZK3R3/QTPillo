@@ -7,15 +7,18 @@ crudos, y deja score/peso/contribución en cero.
 
 Gobierno: autorización persistida, aceptación de smoke, reserva previa,
 request único, caché reproducible y cierre de transferencia. Sin autorización,
-aceptación o destino HTTPS no se construye ni envía el request. Los buffers del
-original y la respuesta se liberan en ``finally`` y nunca se incluyen en los
-resultados ni en los logs.
+aceptación o destino HTTPS no se construye ni envía el request, y el destino de
+la autorización debe estar además en la allowlist de hosts del proveedor dueño
+de la clave: la base decide a quién se transfiere, el worker acota a dónde puede
+viajar cada clave. Los buffers del original y la respuesta se liberan en
+``finally`` y nunca se incluyen en los resultados ni en los logs.
 """
 
 from __future__ import annotations
 
 import base64
 import hashlib
+import logging
 import math
 import time
 import uuid
@@ -23,7 +26,29 @@ from concurrent.futures import ThreadPoolExecutor, TimeoutError
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
+from ...config import HOSTS_APROBADOS_INNTI_DEV, HOSTS_APROBADOS_OPENCODE_GO
+from .innti_http import destino_https_aprobado
+
+log = logging.getLogger(__name__)
+
 SERVICIO_IA_GENERADA = "innti-dev"
+SERVICIO_SECUNDARIO_IA_GENERADA = "deepseek-v4-flash-vision-exp"
+
+#: Hosts a los que puede viajar la clave de cada proveedor de IA generada. La
+#: clave de un candidato solo va al gateway de su proveedor: `innti-dev` al de
+#: Quipux y el secundario (retirado, solo smoke/benchmark opt-in) al de OpenCode
+#: Go. Un servicio fuera de la tabla no tiene destino aprobado.
+HOSTS_APROBADOS_IA_GENERADA: dict[str, frozenset[str]] = {
+    SERVICIO_IA_GENERADA: HOSTS_APROBADOS_INNTI_DEV,
+    SERVICIO_SECUNDARIO_IA_GENERADA: HOSTS_APROBADOS_OPENCODE_GO,
+}
+
+
+def hosts_aprobados_ia_generada(servicio: str) -> frozenset[str]:
+    """Allowlist de hosts del proveedor de ``servicio``; vacía si no está aprobado."""
+    return HOSTS_APROBADOS_IA_GENERADA.get(servicio, frozenset())
+
+
 PROMPT_VERSION_IA_GENERADA = "ia-generada.v2"
 # El gateway de opencode-go exige un User-Agent propio de la aplicación (no el
 # default de la librería HTTP). `httpx` se identifica como `python-httpx/x.y.z`,
@@ -82,6 +107,9 @@ ESTADOS_IA = (
 CAUSAS_IA = (
     "servicio_no_configurado",
     "proveedor_no_autorizado",
+    # El destino HTTPS de la autorización no está en la allowlist de hosts del
+    # proveedor dueño de la clave: ni reserva ni request.
+    "destino_no_aprobado",
     "aceptacion_pendiente",
     "original_ausente",
     "original_ilegible",
@@ -174,10 +202,17 @@ class IAGeneradaRemota:
         limite_respuesta_bytes: int = LIMITE_RESPUESTA_BYTES,
         validador_imagen: Callable[[bytes], tuple[bool, str]] | None = None,
         version_dataset: str | None = None,
+        hosts_aprobados: frozenset[str] | None = None,
     ) -> None:
         if timeout_ms_por_evidencia <= 0 or timeout_ms_corrida <= 0:
             raise ValueError("timeout_ia_generada_invalido")
         self.servicio = servicio
+        # Quien elige la clave declara a qué hosts puede viajar; sin declaración
+        # rige la allowlist del proveedor del servicio (vacía si no está aprobado).
+        self.hosts_aprobados = (
+            frozenset(hosts_aprobados) if hosts_aprobados is not None
+            else hosts_aprobados_ia_generada(servicio)
+        )
         self.revision = revision or revision_autorizada(servicio, prompt_version)
         self.prompt_version = prompt_version
         self._api_key = api_key or ""
@@ -209,7 +244,15 @@ class IAGeneradaRemota:
             transport=self._transporte, follow_redirects=False, timeout=timeout_s
         )
 
+    def destino_aprobado(self, destino: str) -> bool:
+        """El destino de la autorización está en la allowlist del dueño de la clave."""
+        return destino_https_aprobado(destino, self.hosts_aprobados)
+
     def _request(self, original: bytes, destino: str, timeout_s: float) -> Any:
+        # La clave solo viaja a un host aprobado, aunque se llame sin pasar por
+        # `evaluar` (que ya lo comprobó antes de reservar).
+        if not self.destino_aprobado(destino):
+            raise IAGeneradaError("destino_no_aprobado")
         cuerpo = {
             "model": self.servicio,
             "temperature": 0,
@@ -337,6 +380,10 @@ class IAGeneradaRemota:
         la causa específica se conserva en ``detalle.causa``. Mismo patrón que
         CA7: la DB nunca recibe un estado fuera del enum.
         """
+        # `destino_no_aprobado` no es un estado esperado de configuración sino un
+        # desacuerdo entre la autorización de la base y la allowlist del worker:
+        # se publica como `fallida` para que la causa quede visible en el detalle
+        # persistido (una omisión lo descartaría).
         if causa in ("servicio_no_configurado", "proveedor_no_autorizado", "aceptacion_pendiente"):
             return "desactivada"
         if causa in ("original_ausente", "original_ilegible"):
@@ -372,6 +419,13 @@ class IAGeneradaRemota:
         destino = str(autorizacion.get("destino_base_url") or "")
         if not destino.startswith("https://"):
             return self._no_evaluable("proveedor_no_autorizado", origen_dato, inicio)
+        # La base autoriza el destino; el worker solo deja viajar la clave a los
+        # hosts de su proveedor. Fuera de la lista: ni aceptación, ni reserva,
+        # ni request (la señal queda fallida con causa estable y visible).
+        if not self.destino_aprobado(destino):
+            # Solo el servicio: nunca el destino, que podría llevar datos de la base.
+            log.warning("ia_generada_destino_no_aprobado servicio=%s", self.servicio)
+            return self._no_evaluable("destino_no_aprobado", origen_dato, inicio)
         # El smoke es la evidencia que CREA la aceptación: exigirla antes sería
         # un deadlock (la reserva de smoke está exenta del guard en DB). La
         # aceptación real se consulta para corrida y benchmark.
@@ -425,6 +479,8 @@ class IAGeneradaRemota:
             if salida_http.status_code >= 400:
                 return self._cerrar_con_fallo(transferencia_id, "rechazo", origen_dato, inicio)
             respuesta = salida_http.content
+        except IAGeneradaError as exc:
+            return self._cerrar_con_fallo(transferencia_id, exc.causa, origen_dato, inicio)
         except Exception as exc:  # noqa: BLE001
             import httpx
             if isinstance(exc, httpx.TimeoutException):
@@ -648,6 +704,9 @@ __all__ = [
     "CLASIFICACIONES_IA",
     "ESQUEMA_SALIDA",
     "ESTADOS_IA",
+    "HOSTS_APROBADOS_IA_GENERADA",
+    "SERVICIO_SECUNDARIO_IA_GENERADA",
+    "hosts_aprobados_ia_generada",
     "GobiernoIA",
     "IAGeneradaError",
     "IAGeneradaRemota",

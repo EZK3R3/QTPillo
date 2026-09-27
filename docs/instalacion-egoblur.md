@@ -93,6 +93,20 @@ instalación — la homologación del blur sigue bloqueada por T1 (sin pesos).
 - Un mirror solo se acepta con `origen.tipo=excepcional` +
   `aprobacion_excepcional` completa (`aprobada:true`, `aprobada_por`,
   `fecha` ISO, `evidencia`).
+- Par homologado del proyecto, medido de la descarga oficial
+  (`ego_blur_face_gen2.zip` y `ego_blur_lp_gen2.zip`) el 2026-09-26:
+
+  | artefacto | archivo oficial | bytes | SHA-256 |
+  |---|---|---|---|
+  | rostro | `ego_blur_face_gen2.jit` | 419 594 295 | `2ba183ff74a66752f6457846efb4379b351727d1c9eaef461ed4be8db18cc2e8` |
+  | placa | `ego_blur_lp_gen2.jit` | 419 594 103 | `1d6b3fc37fce4158d3b7d4a364290cfeeccc86a9cd84a376c443d560f11497f4` |
+
+  `scripts/instalar_egoblur.sh` (`pnpm worker:egoblur:instalar`) solo instala
+  archivos idénticos a este par (`PAR_HOMOLOGADO` de
+  `services/worker/scripts/instalar_egoblur.py`) y después corre el smoke, que
+  atesta el operativo `MANIFIESTO.local.json`. El canónico sigue siendo el
+  sentinela `NO_APTO`. Si Meta publica otro par, se homologa en un ciclo nuevo y
+  se actualiza esta tabla junto con `PAR_HOMOLOGADO`.
 
 ## 3. Instalación paso a paso
 

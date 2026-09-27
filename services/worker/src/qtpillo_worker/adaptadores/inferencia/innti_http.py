@@ -16,8 +16,12 @@ from urllib.parse import urlsplit
 from ...config import HOSTS_APROBADOS_INNTI_DEV
 
 
-def destino_innti_aprobado(url: str) -> bool:
-    """HTTPS, sin credenciales, query, fragmento ni puerto, y host en la allowlist."""
+def destino_https_aprobado(url: str, hosts_aprobados: frozenset[str]) -> bool:
+    """HTTPS, sin credenciales, query, fragmento ni puerto, y host en ``hosts_aprobados``.
+
+    Cada clave de proveedor tiene su propia lista: el llamador pasa la del
+    proveedor dueño de la clave que va a enviar. Una lista vacía no aprueba nada.
+    """
     try:
         partes = urlsplit(str(url))
         puerto = partes.port
@@ -26,13 +30,18 @@ def destino_innti_aprobado(url: str) -> bool:
     return (
         partes.scheme == "https"
         and partes.hostname is not None
-        and partes.hostname.lower() in HOSTS_APROBADOS_INNTI_DEV
+        and partes.hostname.lower() in hosts_aprobados
         and partes.username is None
         and partes.password is None
         and puerto is None
         and not partes.query
         and not partes.fragment
     )
+
+
+def destino_innti_aprobado(url: str) -> bool:
+    """Destino al que puede viajar `INNTI_DEV_API_KEY` (gateway de Quipux)."""
+    return destino_https_aprobado(url, HOSTS_APROBADOS_INNTI_DEV)
 
 
 @dataclass(frozen=True)
@@ -77,6 +86,7 @@ def post_json_acotado(
 __all__ = [
     "HOSTS_APROBADOS_INNTI_DEV",
     "RespuestaAcotada",
+    "destino_https_aprobado",
     "destino_innti_aprobado",
     "post_json_acotado",
 ]

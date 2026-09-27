@@ -83,6 +83,8 @@ def construir_productores_por_etapa(
                 timeout_ms_por_evidencia=ia_config["timeout_ms_por_evidencia"],
                 timeout_ms_corrida=ia_config["timeout_ms_corrida"],
                 version_dataset=proveedores_ia.get("version_dataset"),
+                # Hosts del proveedor dueño de `api_key`, declarados por quien la eligió.
+                hosts_aprobados=proveedores_ia.get("hosts_aprobados"),
             )
             implementaciones.setdefault("ia_generada_remota_shadow", adaptador)
             implementaciones.setdefault("innti-dev", adaptador)

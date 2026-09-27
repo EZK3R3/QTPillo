@@ -152,7 +152,7 @@ class TestProductorIAGeneradaConfigurado(unittest.TestCase):
         Image.new("RGB", (8, 8), (1, 2, 3)).save(buffer, format="PNG")
         gobierno = GobiernoIA(
             autorizacion=lambda: {
-                "autorizado": True, "destino_base_url": "https://api.innti.dev",
+                "autorizado": True, "destino_base_url": "https://litellm.quipux.com/v1",
                 "retencion_modo": "zdr_contrato", "retencion_dias": 0,
                 "retencion_vigencia": "2026-12-31"},
             aceptacion=lambda *_a: True,
@@ -199,6 +199,36 @@ class TestProductorIAGeneradaConfigurado(unittest.TestCase):
         )
         self.assertIsInstance(
             ejecutores["ia_generada"][0].callable, IAGeneradaRemota)
+
+    def test_runtime_wiring_ata_la_clave_de_innti_a_su_gateway(self):
+        """La clave del runtime es la de innti-dev y solo viaja a los hosts de su gateway."""
+        from qtpillo_worker.__main__ import construir_proveedores_ia
+        from qtpillo_worker.composicion import construir_productores_configurados
+        from qtpillo_worker.config import (
+            HOSTS_APROBADOS_INNTI_DEV,
+            ConfiguracionProveedoresRemotos,
+        )
+
+        class _PostgresFalso:
+            pass
+
+        config = type("Config", (), {"dinov2_modelo_dir": None})()
+        proveedores = construir_proveedores_ia(
+            _PostgresFalso(), config,
+            configuracion_remota=ConfiguracionProveedoresRemotos(
+                innti_dev_api_key="k", opencode_go_api_key="otra"),
+        )
+        self.assertEqual(proveedores["hosts_aprobados"], HOSTS_APROBADOS_INNTI_DEV)
+        self.assertEqual(HOSTS_APROBADOS_INNTI_DEV, frozenset({"litellm.quipux.com"}))
+        ejecutores = construir_productores_configurados(
+            self._perfil("shadow"), registro=None, configuracion_worker=config,
+            proveedores_ia=proveedores,
+        )
+        adaptador = ejecutores["ia_generada"][0].callable
+        self.assertEqual(adaptador.hosts_aprobados, frozenset({"litellm.quipux.com"}))
+        self.assertTrue(adaptador.destino_aprobado("https://litellm.quipux.com/v1"))
+        self.assertFalse(adaptador.destino_aprobado("https://opencode.ai/zen/go/v1"))
+        self.assertFalse(adaptador.destino_aprobado("https://api.innti.dev"))
 
     def test_runtime_wiring_sin_api_key_sigue_fail_closed(self):
         from qtpillo_worker.config import ConfiguracionProveedoresRemotos

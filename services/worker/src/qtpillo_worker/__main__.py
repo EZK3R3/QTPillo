@@ -18,6 +18,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from .config import (
+    HOSTS_APROBADOS_INNTI_DEV,
     cargar_configuracion,
     cargar_configuracion_neurocnt,
     cargar_configuracion_neurocnt_evaluador,
@@ -149,6 +150,8 @@ def construir_proveedores_ia(
     o no evaluable; el adapter nunca abre red sin gobierno. La versión de
     dataset de la reserva proviene de `DATASET_VERSION_INICIAL`; si falta,
     `version_dataset` queda en `None` y el adapter no reserva (fail-closed).
+    La clave es la de `innti-dev` y viaja solo a los hosts de su gateway
+    (`HOSTS_APROBADOS_INNTI_DEV`), cualquiera sea el destino que autorice la base.
     """
     remota = configuracion_remota or cargar_configuracion_remota()
     version_dataset = str(
@@ -156,6 +159,7 @@ def construir_proveedores_ia(
     ).strip() or None
     return {
         "api_key": remota.innti_dev_api_key,
+        "hosts_aprobados": HOSTS_APROBADOS_INNTI_DEV,
         "gobierno": construir_gobierno_ia(postgres),
         "version_dataset": version_dataset,
     }
@@ -249,6 +253,55 @@ def comprobar_perfil_vigente(postgres: PostgresWorker) -> dict[str, Any]:
     if perfil is None:
         raise PerfilVigenteNoUtilizable("perfil_vigente_ausente")
     return {"clave": perfil.clave}
+
+
+_REQUISITOS_IA_GENERADA = (
+    "clave_configurada", "version_dataset_configurada", "autorizado",
+    "destino_aprobado", "aceptacion_vigente",
+)
+
+
+def diagnosticar_ia_generada(postgres: Any, proveedores_ia: Mapping[str, Any]) -> dict[str, Any]:
+    """Preflight informativo del productor shadow de IA generada; no cuenta para `listo`.
+
+    Solo lee el perfil vigente, la autorización del proveedor y la aceptación de
+    smoke. `activo` indica que una corrida construiría el request: perfil en shadow,
+    clave, versión de dataset, autorización con destino en la allowlist de la clave
+    y aceptación vigente de la revisión del perfil. Una señal shadow nunca bloquea
+    la corrida, así que su ausencia no vuelve no listo al worker.
+    """
+    from .adaptadores.inferencia.innti_http import destino_https_aprobado
+
+    informe: dict[str, Any] = {"activo": False}
+    try:
+        perfil = postgres.perfil_vigente()
+        config_ia = dict(getattr(perfil, "ia_generada", None) or {}) if perfil is not None else {}
+        informe["modo"] = config_ia.get("modo")
+        if config_ia.get("modo") != "shadow":
+            return informe
+        servicio = str(config_ia.get("servicio") or "")
+        revision = str(config_ia.get("revision_autorizada") or "")
+        prompt = str(config_ia.get("prompt_version") or "")
+        autorizacion = postgres.consultar_autorizacion_proveedor_ia_generada(servicio) or {}
+        aceptada = postgres.consultar_aceptacion_proveedor_ia_generada(
+            servicio, servicio, revision, prompt)
+    except Exception as exc:  # noqa: BLE001 - solo clase y código, nunca el mensaje
+        informe["causa"] = describir_error(exc)
+        return informe
+    autorizado = bool(autorizacion.get("autorizado"))
+    informe.update({
+        "servicio": servicio,
+        "revision": revision,
+        "clave_configurada": bool(proveedores_ia.get("api_key")),
+        "version_dataset_configurada": bool(proveedores_ia.get("version_dataset")),
+        "autorizado": autorizado,
+        "destino_aprobado": autorizado and destino_https_aprobado(
+            str(autorizacion.get("destino_base_url") or ""),
+            frozenset(proveedores_ia.get("hosts_aprobados") or ())),
+        "aceptacion_vigente": bool(aceptada),
+    })
+    informe["activo"] = all(informe[requisito] for requisito in _REQUISITOS_IA_GENERADA)
+    return informe
 
 
 def diagnosticar_sondas(sondas: Mapping[str, Callable[[], Any]]) -> dict[str, Any]:
@@ -375,6 +428,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.preflight:
         sondas["comprobar_perfil_vigente"] = lambda: comprobar_perfil_vigente(postgres)
         informe = diagnosticar_sondas(sondas)
+        informe["ia_generada"] = diagnosticar_ia_generada(postgres, proveedores_ia)
         informe.update({"modo": "preflight", "worker_id": config.worker_id,
                         "entorno": config.entorno})
         # ASCII escapado: la consola de Windows redirigida no escribe UTF-8.

@@ -33,6 +33,8 @@ def _png() -> bytes:
 
 
 PNG = _png()
+#: Destino que autoriza la base para `innti-dev`: el gateway de Quipux.
+GATEWAY = "https://litellm.quipux.com/v1"
 EVID = "22222222-2222-4222-8222-222222222222"
 
 
@@ -45,8 +47,10 @@ def _respuesta(estado="evaluada", clasificacion="ia_generada", indicador=0.8, co
 
 
 class _Gobierno:
-    def __init__(self, *, autorizado=True, aceptado=True, cache=None, reserva_error=False):
+    def __init__(self, *, autorizado=True, aceptado=True, cache=None, reserva_error=False,
+                 destino=None):
         self.autorizado = autorizado
+        self.destino = destino or GATEWAY
         self.aceptado = aceptado
         self.cache = cache or {}
         self.reserva_error = reserva_error
@@ -59,7 +63,7 @@ class _Gobierno:
         return GobiernoIA(
             autorizacion=lambda: {
                 "autorizado": self.autorizado,
-                "destino_base_url": "https://api.innti.dev",
+                "destino_base_url": self.destino,
                 "retencion_modo": "zdr_contrato",
                 "retencion_dias": 0,
                 "retencion_vigencia": "2026-12-31",
@@ -328,7 +332,7 @@ def test_limite_segundos_autorizado_acota_el_request():
     )
     adaptador._gobierno = GobiernoIA(
         autorizacion=lambda: {
-            "autorizado": True, "destino_base_url": "https://api.innti.dev",
+            "autorizado": True, "destino_base_url": GATEWAY,
             "retencion_modo": "zdr_contrato", "retencion_dias": 0,
             "retencion_vigencia": "2026-12-31", "limite_segundos": 1},
         aceptacion=lambda *_a: True,
@@ -372,3 +376,100 @@ def test_dos_evaluaciones_producen_session_ids_distintos():
     sesiones = [request.headers.get("x-opencode-session") for request in _handler.llamadas]
     assert all(sesion is not None for sesion in sesiones)
     assert sesiones[0] != sesiones[1]
+
+
+# ── Allowlist de hosts por proveedor ────────────────────────────────────────
+
+
+@pytest.mark.parametrize("destino", [
+    "https://api.innti.dev",
+    "https://api.innti.dev/v1",
+    "https://otro.example.com/v1",
+    "https://litellm.quipux.com.evil.test/v1",
+    "https://litellm.quipux.com:8443/v1",
+    "https://usuario:clave@litellm.quipux.com/v1",
+    "https://litellm.quipux.com/v1?token=x",
+    "https://opencode.ai/zen/go/v1",
+])
+def test_destino_fuera_de_la_allowlist_no_acepta_ni_reserva_ni_envia(destino, caplog):
+    """La base autoriza el destino, pero la clave de innti-dev solo viaja a su gateway."""
+    gobierno = _Gobierno(destino=destino)
+    adaptador = _adaptador(_handler(_respuesta()), gobierno)
+    _handler.llamadas = []
+    with caplog.at_level("WARNING", logger="qtpillo_worker.adaptadores.inferencia.ia_generada"):
+        resultado = adaptador.evaluar(PNG, evidencia_id=EVID)
+    assert resultado["detalle"]["causa"] == "destino_no_aprobado"
+    # Desacuerdo entre la base y la allowlist: `fallida` visible, no una omisión.
+    assert resultado["detalle"]["estado_detector"] == "fallida"
+    assert resultado["medicion"]["estado"] == "shadow"
+    assert resultado["medicion"]["motivo_omision"] is None
+    assert [r.getMessage() for r in caplog.records] == [
+        "ia_generada_destino_no_aprobado servicio=innti-dev"]
+    assert resultado["indicador"] is None
+    assert _handler.llamadas == []
+    assert gobierno.reservas == 0
+    assert gobierno.aceptaciones == 0
+    assert gobierno.cierres == []
+    assert "clave-secreta" not in json.dumps(resultado)
+
+
+def test_destino_aprobado_lleva_la_clave_solo_al_gateway():
+    gobierno = _Gobierno()
+    adaptador = _adaptador(_handler(_respuesta()), gobierno)
+    _handler.llamadas = []
+    resultado = adaptador.evaluar(PNG, evidencia_id=EVID)
+    assert resultado["detalle"]["estado_detector"] == "evaluada"
+    assert [str(request.url) for request in _handler.llamadas] == [
+        "https://litellm.quipux.com/v1/chat/completions"]
+    assert _handler.llamadas[0].headers.get("authorization") == "Bearer clave-secreta"
+
+
+def _adaptador_de(servicio, destino, *, hosts_aprobados=None):
+    gobierno = _Gobierno(destino=destino)
+    adaptador = IAGeneradaRemota(
+        servicio=servicio, api_key="clave-del-proveedor",
+        transporte=httpx.MockTransport(_handler(_respuesta())), gobierno=gobierno.gobierno(),
+        version_dataset="ds-2026-09-v1", timeout_ms_por_evidencia=1000,
+        timeout_ms_corrida=3000, hosts_aprobados=hosts_aprobados,
+    )
+    return adaptador, gobierno
+
+
+@pytest.mark.parametrize(("servicio", "destino", "viaja"), [
+    ("innti-dev", GATEWAY, True),
+    ("innti-dev", "https://opencode.ai/zen/go/v1", False),
+    ("deepseek-v4-flash-vision-exp", "https://opencode.ai/zen/go/v1", True),
+    ("deepseek-v4-flash-vision-exp", GATEWAY, False),
+    ("servicio-sin-proveedor", GATEWAY, False),
+    ("servicio-sin-proveedor", "https://opencode.ai/zen/go/v1", False),
+])
+def test_cada_clave_solo_viaja_al_gateway_de_su_proveedor(servicio, destino, viaja):
+    adaptador, gobierno = _adaptador_de(servicio, destino)
+    _handler.llamadas = []
+    resultado = adaptador.evaluar(PNG, evidencia_id=EVID)
+    if viaja:
+        assert resultado["detalle"]["estado_detector"] == "evaluada"
+        assert len(_handler.llamadas) == 1 and gobierno.reservas == 1
+    else:
+        assert resultado["detalle"]["causa"] == "destino_no_aprobado"
+        assert _handler.llamadas == [] and gobierno.reservas == 0
+
+
+def test_hosts_declarados_por_quien_elige_la_clave_mandan():
+    cerrado, gobierno = _adaptador_de("innti-dev", GATEWAY, hosts_aprobados=frozenset())
+    _handler.llamadas = []
+    assert cerrado.evaluar(PNG, evidencia_id=EVID)["detalle"]["causa"] == "destino_no_aprobado"
+    assert _handler.llamadas == [] and gobierno.reservas == 0
+    abierto, _ = _adaptador_de("innti-dev", GATEWAY,
+                               hosts_aprobados=frozenset({"litellm.quipux.com"}))
+    assert abierto.evaluar(PNG, evidencia_id=EVID)["detalle"]["estado_detector"] == "evaluada"
+
+
+def test_request_directo_a_destino_no_aprobado_no_sale():
+    """Aunque se salte `evaluar`, `_request` no envía la clave fuera de la allowlist."""
+    adaptador = _adaptador(_handler(_respuesta()), _Gobierno())
+    _handler.llamadas = []
+    with pytest.raises(IAGeneradaError) as exc:
+        adaptador._request(PNG, "https://api.innti.dev", 1.0)
+    assert exc.value.causa == "destino_no_aprobado"
+    assert _handler.llamadas == []

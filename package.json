@@ -36,6 +36,8 @@
     "entorno:comprobar": "bash scripts/entorno.sh --comprobar",
     "worker:local": "bash scripts/worker_local.sh",
     "worker:local:comprobar": "bash scripts/worker_local.sh --comprobar",
+    "worker:local:preflight": "bash scripts/worker_local.sh --preflight",
+    "worker:egoblur:instalar": "bash scripts/instalar_egoblur.sh",
     "worker:contratos": "uv run --directory services/worker python -m qtpillo_worker.contratos_cli",
     "worker:pipeline:e2e": "bash scripts/pipeline_e2e.sh",
     "verify": "python -m uv run --frozen python scripts/verify.py",

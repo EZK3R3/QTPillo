@@ -22,6 +22,8 @@ from typing import Any
 from qtpillo_pixelguard.dataset import CANDIDATOS_IA_GENERADA
 
 from .adaptadores.inferencia.ia_generada import (
+    SERVICIO_IA_GENERADA,
+    SERVICIO_SECUNDARIO_IA_GENERADA,
     GobiernoIA,
     IAGeneradaRemota,
     PROMPT_VERSION_IA_GENERADA,
@@ -32,6 +34,8 @@ from .benchmark_ia_generada import (
     reporte_a_evaluacion_corrida,
 )
 from .config import (
+    HOSTS_APROBADOS_INNTI_DEV,
+    HOSTS_APROBADOS_OPENCODE_GO,
     ConfiguracionProveedoresRemotos,
     cargar_configuracion_dataset,
     cargar_configuracion_remota,
@@ -54,10 +58,21 @@ def candidatos_ia_generada_activos(worker: Any) -> tuple[str, ...]:
     )
 
 
-def _api_key_remota(config: ConfiguracionProveedoresRemotos, candidato: str) -> str:
-    """Credencial del gateway por candidato (mismo mapeo que el smoke)."""
-    return (config.innti_dev_api_key if candidato == "innti-dev"
-            else config.opencode_go_api_key)
+def _credencial_remota(
+    config: ConfiguracionProveedoresRemotos, candidato: str,
+) -> tuple[str, frozenset[str]]:
+    """Clave del gateway del candidato y los únicos hosts a los que puede viajar.
+
+    `innti-dev` usa la clave del gateway de Quipux y el secundario la de OpenCode
+    Go; cada una solo viaja a los hosts de su proveedor, aunque la autorización de
+    la base declare otro destino. Un candidato sin proveedor conocido no recibe
+    clave ni destino.
+    """
+    if candidato == SERVICIO_IA_GENERADA:
+        return config.innti_dev_api_key, HOSTS_APROBADOS_INNTI_DEV
+    if candidato == SERVICIO_SECUNDARIO_IA_GENERADA:
+        return config.opencode_go_api_key, HOSTS_APROBADOS_OPENCODE_GO
+    return "", frozenset()
 
 
 def _gobierno(
@@ -100,18 +115,19 @@ def _gobierno(
 def construir_adaptador(
     worker: Any, servicio: str, api_key: str, version: str,
     *, transporte: Any = None, registro: dict[str, Any] | None = None,
+    hosts_aprobados: frozenset[str] | None = None,
 ) -> IAGeneradaRemota:
     return IAGeneradaRemota(
         servicio=servicio, revision=revision_autorizada(servicio),
         api_key=api_key, transporte=transporte,
         gobierno=_gobierno(worker, servicio, registro=registro),
-        version_dataset=version,
+        version_dataset=version, hosts_aprobados=hosts_aprobados,
     )
 
 
 def ejecutar_smoke(
     worker: Any, *, candidato: str, imagen: bytes, api_key: str, version: str,
-    transporte: Any = None,
+    transporte: Any = None, hosts_aprobados: frozenset[str] | None = None,
 ) -> dict[str, Any]:
     """Aceptación explícita: una imagen, una transferencia auditada, cero métricas.
 
@@ -121,7 +137,8 @@ def ejecutar_smoke(
     """
     registro: dict[str, Any] = {}
     adaptador = construir_adaptador(
-        worker, candidato, api_key, version, transporte=transporte, registro=registro)
+        worker, candidato, api_key, version, transporte=transporte, registro=registro,
+        hosts_aprobados=hosts_aprobados)
     resultado = adaptador.evaluar(imagen, contexto="smoke", origen_dato="real")
     estado = resultado["detalle"]["estado_detector"]
     if estado in ("evaluada", "abstencion"):
@@ -224,19 +241,20 @@ def main(argv: list[str] | None = None) -> int:
     if args.comando == "smoke":
         with open(args.imagen, "rb") as fh:
             imagen = fh.read()
+        clave, hosts = _credencial_remota(config, args.candidato)
         salida = ejecutar_smoke(worker, candidato=args.candidato, imagen=imagen,
-                                api_key=_api_key_remota(config, args.candidato),
-                                version=args.version)
+                                api_key=clave, version=args.version,
+                                hosts_aprobados=hosts)
     else:
         repositorio = PostgresRepositorio(os.environ["QTPILLO_DATABASE_URL"])
         muestras = repositorio.preparar_benchmark_ia_generada(args.version, args.particion)
         storage = SupabaseStorage(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
         bucket = cargar_configuracion_dataset(os.environ).dataset_bucket
-        candidatos = {
-            nombre: construir_adaptador(
-                worker, nombre, _api_key_remota(config, nombre), args.version)
-            for nombre in candidatos_activos
-        }
+        candidatos = {}
+        for nombre in candidatos_activos:
+            clave, hosts = _credencial_remota(config, nombre)
+            candidatos[nombre] = construir_adaptador(
+                worker, nombre, clave, args.version, hosts_aprobados=hosts)
         salida = ejecutar_run(
             worker, repositorio, version=args.version, particion=args.particion,
             perfil_ejecucion_id=args.perfil_ejecucion_id, muestras=muestras,

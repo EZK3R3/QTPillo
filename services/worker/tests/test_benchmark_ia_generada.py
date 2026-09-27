@@ -16,6 +16,11 @@ from qtpillo_worker.benchmark_ia_generada import (
 
 
 SHA = "a" * 64
+#: Destino que autoriza la base por proveedor: cada clave va a su propio gateway.
+_DESTINOS = {
+    "innti-dev": "https://litellm.quipux.com/v1",
+    "deepseek-v4-flash-vision-exp": "https://opencode.ai/zen/go/v1",
+}
 
 
 def _png() -> bytes:
@@ -53,7 +58,8 @@ class _WorkerIA:
             return None
         return {
             "id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "autorizado": True,
-            "destino_base_url": "https://api.innti.dev", "retencion_modo": "zdr_contrato",
+            "destino_base_url": _DESTINOS.get(nombre, "https://litellm.quipux.com/v1"),
+            "retencion_modo": "zdr_contrato",
             "retencion_dias": 0, "retencion_vigencia": "2026-12-31",
             "limite_segundos": 30, "limite_costo_usd": 0,
         }
@@ -367,6 +373,59 @@ def test_cli_smoke_sin_autorizacion_no_transfiere():
     assert salida["estado"] == "desactivada"
     assert worker.reservas == []
     assert worker.aceptaciones == []
+
+
+def test_credencial_remota_ata_clave_y_hosts_por_candidato():
+    from qtpillo_worker.benchmark_ia_generada_cli import _credencial_remota
+    from qtpillo_worker.config import ConfiguracionProveedoresRemotos
+
+    config = ConfiguracionProveedoresRemotos(
+        innti_dev_api_key="clave-innti", opencode_go_api_key="clave-opencode")
+    assert _credencial_remota(config, "innti-dev") == (
+        "clave-innti", frozenset({"litellm.quipux.com"}))
+    assert _credencial_remota(config, "deepseek-v4-flash-vision-exp") == (
+        "clave-opencode", frozenset({"opencode.ai"}))
+    assert _credencial_remota(config, "candidato-desconocido") == ("", frozenset())
+
+
+class _WorkerDestino(_WorkerIA):
+    """La autorización de la base apunta a un destino fijo, sea cual sea el proveedor."""
+
+    def __init__(self, destino: str, **kwargs):
+        super().__init__(**kwargs)
+        self._destino = destino
+
+    def consultar_autorizacion_proveedor_ia_generada(self, nombre):
+        autorizacion = super().consultar_autorizacion_proveedor_ia_generada(nombre)
+        return None if autorizacion is None else dict(autorizacion, destino_base_url=self._destino)
+
+
+@pytest.mark.parametrize(("candidato", "destino"), [
+    ("deepseek-v4-flash-vision-exp", "https://litellm.quipux.com/v1"),
+    ("innti-dev", "https://opencode.ai/zen/go/v1"),
+    ("innti-dev", "https://api.innti.dev"),
+])
+def test_cli_smoke_con_destino_de_otro_proveedor_no_transfiere(candidato, destino):
+    """El smoke real exige el gateway del dueño de la clave: sin request, reserva ni aceptación."""
+    from qtpillo_worker.benchmark_ia_generada_cli import ejecutar_smoke
+    from qtpillo_worker.config import (
+        HOSTS_APROBADOS_INNTI_DEV,
+        HOSTS_APROBADOS_OPENCODE_GO,
+    )
+
+    llamadas: list[httpx.Request] = []
+    worker = _WorkerDestino(destino, aceptado=False)
+    hosts = (HOSTS_APROBADOS_INNTI_DEV if candidato == "innti-dev"
+             else HOSTS_APROBADOS_OPENCODE_GO)
+    salida = ejecutar_smoke(
+        worker, candidato=candidato, imagen=_png(), api_key="clave", version="ds-2026-09-v1",
+        transporte=httpx.MockTransport(lambda r: llamadas.append(r) or _respuesta_ia()),
+        hosts_aprobados=hosts,
+    )
+    assert salida["estado"] == "fallida"
+    assert salida["causa"] == "destino_no_aprobado"
+    assert llamadas == []
+    assert worker.reservas == [] and worker.aceptaciones == [] and worker.cierres == []
 
 
 def test_cli_run_sin_muestras_falla():

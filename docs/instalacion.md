@@ -54,6 +54,8 @@ Los valores con secretos viven fuera de git, en un único directorio: `QTPILLO_E
 ```bash
 source scripts/entorno.sh worker          # deploy | remoto | api | mcp | simulador | worker | e2e | todo
 pnpm entorno:comprobar worker             # presentes y faltantes por perfil, con el archivo de origen, sin valores
+pnpm worker:egoblur:instalar              # EgoBlur Gen2 desde los zip oficiales descargados (runtime, pesos verificados y smoke)
+pnpm worker:local:preflight               # comprueba todo una vez sin tocar la cola (0 listo, 1 no listo)
 pnpm worker:local                         # worker con el perfil worker (bash scripts/worker_local.sh)
 QTPILLO_ENV_DIR=<otro directorio> pnpm entorno:comprobar api   # con la configuración en otra carpeta
 ```

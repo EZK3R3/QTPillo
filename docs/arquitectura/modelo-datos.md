@@ -2776,6 +2776,7 @@ Las decisiones de la base que cruzan módulos están en [decisiones.md](decision
 | Decisión | Detalle | Objeto |
 |---|---|---|
 | Autorización enriquecida | `dataset_proveedores_remotos` suma `destino_base_url` (HTTPS exacto), `retencion_modo` (`api`/`zdr_contrato`), `retencion_dias` y `retencion_vigencia`; `imagen_original` exige todos ellos | migración 66 |
+| Destino acotado por el worker | `destino_base_url` no basta para enviar la clave: el worker exige que su host esté en la allowlist del proveedor dueño de la clave (`litellm.quipux.com` para `innti-dev`, `opencode.ai` para el secundario). Fuera de ella no consulta la aceptación, no reserva transferencia ni envía request; la señal queda `fallida` con causa `destino_no_aprobado` | `services/worker` (sin objeto de base) |
 | Reserva y cierre únicos | `dataset_transferencias` tipa `contexto` (`corrida`/`benchmark`/`smoke`), admite `iniciada`, guarda `autorizacion_snapshot` y cierra una sola vez | `reservar_transferencia_ia_generada`, `cerrar_transferencia_ia_generada` |
 | Aceptación de smoke | Una fila por combinación proveedor/servicio/modelo/revisión/prompt, con imagen explícita y sha | `dataset_proveedores_aceptacion` |
 | Caché reproducible | Clave `sha256_original + servicio + modelo + revision + prompt`; solo `evaluada`/abstención válida; nunca guarda respuesta ni prompt | `cache_ia_generada` |

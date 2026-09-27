@@ -110,15 +110,16 @@ def _respuesta(indicador: float = 0.9) -> httpx.Response:
     return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(salida)}}]})
 
 
-def _perfil_y_ejecutor(handler):
+def _perfil_y_ejecutor(handler, *, destino="https://litellm.quipux.com/v1", registro=None):
     perfil = cargar_perfil(_perfil_v8())
+    registro = registro if registro is not None else {}
     gobierno = GobiernoIA(
         autorizacion=lambda: {
-            "autorizado": True, "destino_base_url": "https://api.innti.dev",
+            "autorizado": True, "destino_base_url": destino,
             "retencion_modo": "zdr_contrato", "retencion_dias": 0,
             "retencion_vigencia": "2026-12-31"},
         aceptacion=lambda *_a: True,
-        reservar=lambda **_k: "tx-1",
+        reservar=lambda **_k: registro.setdefault("reservas", []).append(1) or "tx-1",
         cerrar=lambda *_a: None,
         consultar_cache=lambda *_a: None,
         fijar_cache=lambda *_a: None,
@@ -182,6 +183,39 @@ def test_timeout_conserva_corrida_y_detalle_valido():
     assert senal["detalle"]["estado_detector"] == "fallida"
     assert senal["detalle"]["causa"] == "timeout"
     # La corrida completa sigue siendo válida: el timeout solo afecta a su señal.
+    assert resultado["score"] == 100.0
+    esquema = json.loads(
+        (Path(__file__).resolve().parents[3]
+         / "packages/contracts/schemas/senal_detalle.v1.json").read_text(encoding="utf-8")
+    )
+    jsonschema.validate(senal["detalle"], esquema)
+
+
+def test_destino_no_aprobado_no_invalida_la_corrida():
+    """Destino fuera de la allowlist: señal omitida, sin reserva ni request, corrida válida."""
+    import json
+    from pathlib import Path
+
+    import jsonschema
+
+    llamadas: list[httpx.Request] = []
+    registro: dict = {}
+    perfil, productores = _perfil_y_ejecutor(
+        lambda request: llamadas.append(request) or _respuesta(),
+        destino="https://api.innti.dev", registro=registro)
+    resultado = componer_corrida(
+        perfil, _mediciones_deterministas(), productores=productores,
+        contextos_por_evidencia={EVID: {"original": _png(), "origen_dato": "real"}},
+        origen_dato="real",
+    )
+    senal = next(s for s in resultado["evidencias"][0]["senales"] if s["clave"] == "ia_generada_prob")
+    assert senal["estado_evaluacion"] == "shadow"
+    assert senal["valor"] is None
+    assert senal["detalle"]["estado_detector"] == "fallida"
+    assert senal["detalle"]["causa"] == "destino_no_aprobado"
+    assert senal["peso"] == senal["contribucion"] == 0.0
+    assert llamadas == [] and "reservas" not in registro
+    # La corrida conserva su score: la señal shadow no puntúa ni bloquea.
     assert resultado["score"] == 100.0
     esquema = json.loads(
         (Path(__file__).resolve().parents[3]
