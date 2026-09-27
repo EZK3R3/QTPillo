@@ -6,6 +6,9 @@ import { BotonComponent, MENSAJE_FALTAN_OBLIGATORIOS } from './boton.component';
  * §14 / CA-afordancia-botones-bloqueados — `qx-boton` con `motivo`: el envoltorio explica el bloqueo
  * por campos obligatorios en hover/focus/tap y lo ata al botón con `aria-describedby`; sin motivo
  * (o con el botón habilitado u ocupado) no muestra nada y el comportamiento no cambia.
+ *
+ * El mensaje vive dentro del envoltorio (contrato intacto): se pinta `position: fixed` al revelarse,
+ * pero su nodo y sus `data-testid` derivados existen con el motivo, sin necesidad de hover.
  */
 
 interface OpcionesMontaje {
@@ -100,6 +103,62 @@ describe('qx-boton con motivo', () => {
     envoltorio()?.click();
     await refrescar();
     expect(envoltorio()?.classList.contains('tocado')).toBe(false);
+  });
+
+  it('el tap se limpia al salir el puntero y al perder el foco (el mensaje deja de estar visible)', async () => {
+    const { porTestid, refrescar } = await montar({ testid: 'demo', motivo: MENSAJE_FALTAN_OBLIGATORIOS, deshabilitado: true });
+
+    const envoltorio = () => porTestid<HTMLElement>('demo-envoltorio');
+    const visible = () => porTestid<HTMLElement>('demo-motivo')?.classList.contains('visible') ?? false;
+
+    // Tras un click el mensaje se revela; sacar el mouse lo apaga.
+    envoltorio()?.click();
+    await refrescar();
+    expect(envoltorio()?.classList.contains('tocado')).toBe(true);
+    expect(visible()).toBe(true);
+    envoltorio()?.dispatchEvent(new Event('pointerleave'));
+    await refrescar();
+    expect(envoltorio()?.classList.contains('tocado')).toBe(false);
+    expect(visible()).toBe(false);
+
+    // Al perder el foco también se limpia.
+    envoltorio()?.click();
+    await refrescar();
+    expect(visible()).toBe(true);
+    envoltorio()?.dispatchEvent(new Event('focusout'));
+    await refrescar();
+    expect(envoltorio()?.classList.contains('tocado')).toBe(false);
+    expect(visible()).toBe(false);
+  });
+
+  it('en táctil el primer tap revela, el pointerleave del dedo no apaga y el segundo tap cierra', async () => {
+    const { porTestid, refrescar } = await montar({ testid: 'demo', motivo: MENSAJE_FALTAN_OBLIGATORIOS, deshabilitado: true });
+
+    const envoltorio = () => porTestid<HTMLElement>('demo-envoltorio');
+    const visible = () => porTestid<HTMLElement>('demo-motivo')?.classList.contains('visible') ?? false;
+    const leaveTactil = () => {
+      const evento = new Event('pointerleave') as Event & { pointerType: string };
+      evento.pointerType = 'touch';
+      return evento;
+    };
+
+    envoltorio()?.dispatchEvent(leaveTactil());
+    envoltorio()?.click();
+    await refrescar();
+    expect(envoltorio()?.classList.contains('tocado')).toBe(true);
+    expect(visible()).toBe(true);
+
+    // El pointerleave que sigue a levantar el dedo no apaga el primer tap.
+    envoltorio()?.dispatchEvent(leaveTactil());
+    await refrescar();
+    expect(envoltorio()?.classList.contains('tocado')).toBe(true);
+    expect(visible()).toBe(true);
+
+    // El segundo tap lo cierra.
+    envoltorio()?.click();
+    await refrescar();
+    expect(envoltorio()?.classList.contains('tocado')).toBe(false);
+    expect(visible()).toBe(false);
   });
 
   it('sin mensaje el tap nunca marca tocado', async () => {
