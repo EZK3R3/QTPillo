@@ -1,6 +1,6 @@
 import { esAlarmaFirma, resumirFirmas, type VerificacionFirma } from '../../../compartido/custodia/firma.logica';
 import { describirEvento } from '../../../compartido/custodia/payload-custodia';
-import { guiaEstado } from '../../../compartido/estados/estados-guia';
+import { ROTULO_ACCIONES_POSIBLES, guiaEstado } from '../../../compartido/estados/estados-guia';
 import { formatearNumero } from '../../../compartido/ui/formato-es-co';
 import { presentarDecisionUmbral } from '../../../compartido/ui/score-card.logica';
 import { ETIQUETA_ACCION, ETIQUETA_CATEGORIA } from '../decision.logica';
@@ -197,10 +197,10 @@ export function resumenCaso(d: ExpedienteCompleto, firmas: Readonly<Record<numbe
   const guia = guiaEstado(d.reporte.estado);
   const acciones = guia?.acciones_permitidas ?? [];
   const accion: TarjetaResumen = d.reporte.esPropio
-    ? { clave: 'accion', titulo: 'Qué te toca', valor: 'No puedes decidir', detalle: 'Tú creaste este reporte: lo decide otra persona', tono: 'aviso', seccion: 'exp-guia' }
+    ? { clave: 'accion', titulo: ROTULO_ACCIONES_POSIBLES, valor: 'No puedes decidir', detalle: 'Tú creaste este reporte: lo decide otra persona', tono: 'aviso', seccion: 'exp-guia' }
     : {
         clave: 'accion',
-        titulo: 'Qué te toca',
+        titulo: ROTULO_ACCIONES_POSIBLES,
         valor: acciones.length ? (acciones.length === 4 ? 'Decidir con motivo' : `${acciones.map((a) => ETIQUETA_ACCION[a]).join(' o ')} con motivo`) : 'Nada que decidir',
         detalle: guia ? `Siguiente paso: ${guia.siguiente_paso}` : 'Estado desconocido',
         tono: acciones.length ? 'neutro' : 'ok',

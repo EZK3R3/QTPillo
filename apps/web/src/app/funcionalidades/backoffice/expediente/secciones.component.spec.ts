@@ -88,14 +88,24 @@ describe('GuiaEstadoComponent', () => {
   // El panel recuerda su estado en sessionStorage: no dejarlo para otras pruebas del mismo worker.
   afterEach(() => sessionStorage.removeItem(CLAVE_GUIA_ABIERTA));
 
-  it('en revisión: qué hacer, qué NO hacer, siguiente paso, acciones y eventos esperados marcados', async () => {
-    const { porTestid, fixture } = await pintar(GuiaEstadoComponent, { estado: 'en_revision', accionesPresentes: ['score_calculado'] });
+  it('en revisión: qué hacer, qué NO hacer, siguiente paso, decisiones posibles y hitos registrados o pendientes', async () => {
+    const { porTestid, fixture, raiz } = await pintar(GuiaEstadoComponent, { estado: 'en_revision', accionesPresentes: ['score_calculado'] });
     expect(porTestid('guia-que-hacer')?.textContent).toContain('Confirmar código y literal uno mismo');
-    expect(porTestid('guia-que-no-hacer')?.textContent).toContain('Aprobar por el score');
+    expect(porTestid('guia-que-no-hacer')?.textContent).toContain('Aprobar solo por el resultado de la IA');
     expect(porTestid('guia-siguiente-paso')?.textContent).toContain('Una decisión humana');
+    expect(porTestid('guia-acciones')?.textContent).toContain('Decisiones posibles en este estado');
+    expect(porTestid('guia-acciones')?.textContent).toContain('Son decisiones que pueden corresponder a este estado');
     expect(porTestid('guia-acciones')?.textContent).toContain('Marcar duplicado');
+    expect(raiz.textContent).not.toContain('Acciones permitidas');
+    expect(raiz.textContent).not.toContain('Lo produce');
+    expect(raiz.textContent).not.toContain('Eventos esperados');
     const eventos = [...(porTestid('guia-eventos')?.querySelectorAll<HTMLElement>('.evento') ?? [])];
     expect(eventos.map((e) => e.dataset['presente'])).toEqual(['true', 'false', 'false', 'false']);
+    expect(porTestid('guia-eventos')?.textContent).toContain('Registrado');
+    expect(porTestid('guia-eventos')?.textContent).toContain('Todavía no registrado');
+    expect(porTestid('guia-eventos')?.textContent).toContain('contactá con administración');
+    const pendiente = eventos.find((e) => e.dataset['presente'] === 'false');
+    expect(pendiente?.getAttribute('aria-label') ?? '').not.toMatch(/error|falla|alarma/i);
     const abrir = vi.fn();
     fixture.componentInstance.abrirGuia.subscribe(abrir);
     porTestid('btn-guia-completa')?.click();
@@ -128,8 +138,13 @@ describe('GuiaEstadosDialogoComponent', () => {
       { provide: DialogRef, useValue: { close: cerrar } },
     ]);
     expect(raiz.querySelectorAll('[role="tab"]')).toHaveLength(4);
+    expect(porTestid('tab-guia-analisis')?.textContent?.trim()).toBe('Qué pasó con el análisis');
+    expect(porTestid('tab-guia-eventos')?.textContent?.trim()).toBe('Historial de custodia');
     expect(porTestid('guia-fila-en_revision')?.dataset['actual']).toBe('true');
-    expect(porTestid('guia-fila-en_revision')?.textContent).toContain('Puede pasar a: Aprobado, Rechazado, Devuelto a análisis, Duplicado');
+    expect(porTestid('guia-fila-en_revision')?.textContent).toContain('Qué está pasando');
+    expect(porTestid('guia-fila-en_revision')?.textContent).toContain('Se actualizó por');
+    expect(porTestid('guia-fila-en_revision')?.textContent).toContain('Decisiones posibles en este estado');
+    expect(porTestid('guia-fila-en_revision')?.textContent).toContain('Posibles estados siguientes: Aprobado, Rechazado, Devuelto a análisis, Duplicado');
 
     const buscar = porTestid('input-buscar-guia') as HTMLInputElement;
     buscar.value = 'retencion';
@@ -141,10 +156,13 @@ describe('GuiaEstadosDialogoComponent', () => {
     porTestid('tab-guia-eventos')?.click();
     await refrescar();
     expect(porTestid('guia-fila-retencion_solicitada')).not.toBeNull();
-    buscar.value = 'firma';
+    buscar.value = 'quien decidio';
     buscar.dispatchEvent(new Event('input'));
     await refrescar();
-    expect(porTestid('guia-fila-decision_registrada')?.textContent).toContain('se firma (Ed25519)');
+    expect(porTestid('guia-fila-decision_registrada')?.textContent).toContain('Qué ocurrió');
+    expect(porTestid('guia-fila-decision_registrada')?.textContent).toContain('Qué comprobar');
+    expect(porTestid('guia-fila-decision_registrada')?.textContent).toContain('Cuándo pedir ayuda');
+    expect(raiz.textContent).not.toContain('Ed25519');
 
     buscar.value = '';
     buscar.dispatchEvent(new Event('input'));
@@ -153,7 +171,8 @@ describe('GuiaEstadosDialogoComponent', () => {
     expect(raiz.textContent).toContain('Ningún score aprueba');
     porTestid('tab-guia-analisis')?.click();
     await refrescar();
-    expect(porTestid('guia-fila-incompleto')?.textContent).toContain('bloqueante');
+    expect(porTestid('guia-fila-incompleto')?.textContent).toContain('comprobación necesaria');
+    expect(porTestid('guia-fila-completado')?.textContent).toContain('Terminado');
     porTestid('btn-cerrar-guia')?.click();
     expect(cerrar).toHaveBeenCalled();
   });
@@ -306,9 +325,10 @@ describe('TrazabilidadAnalisisComponent', () => {
   it('corrida vigente con su significado, barra de etapas, detalle, NeuroCNT y datos simulados', async () => {
     const { porTestid, todos, raiz } = await pintar(TrazabilidadAnalisisComponent, { lectura: { datos: TRAZA, disponible: true } });
     expect(porTestid('traza-corrida')?.dataset['estado']).toBe('completado');
+    expect(porTestid('traza-corrida')?.textContent).toContain('Terminado');
     expect(porTestid('traza-corrida')?.textContent).toContain('intento 1 de 3');
     expect(porTestid('traza-corrida')?.textContent).toContain('datos simulados');
-    expect(raiz.textContent).toContain('Terminó con score');
+    expect(raiz.textContent).toContain('El análisis terminó con un resultado');
     expect(porTestid('traza-barra')?.children).toHaveLength(3);
     const etapas = todos('traza-etapa');
     expect(etapas.map((e) => e.dataset['estado'])).toEqual(['ok', 'omitida', 'fallido']);

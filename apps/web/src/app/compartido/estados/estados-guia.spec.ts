@@ -2,10 +2,13 @@ import { Constants } from '@contratos/generated/database.types';
 
 import { accionesPermitidas } from './acciones-decision';
 import {
+  ACLARACION_ACCIONES_POSIBLES,
   GUIA_ESTADOS,
   GUIA_ESTADOS_ANALISIS,
   GUIA_EVENTOS_CUSTODIA,
   GUIA_NUNCA,
+  ORIENTACION_EVENTOS_PENDIENTES,
+  ROTULO_ACCIONES_POSIBLES,
   TRANSICIONES,
   etiquetaPersonal,
   guiaEstado,
@@ -14,8 +17,9 @@ import {
 import { presentarEstado } from '../ui/estados';
 
 /**
- * T08 — la guía de estados de la UI replica guia-estados.md y es exhaustiva frente a los enums generados: un valor nuevo
- * de `estado_reporte`, `estado_analisis` o `accion_custodia` rompe estas pruebas hasta que se documente.
+ * T08 — la guía de estados de la UI es una adaptación operativa (lenguaje de revisión) de guia-estados.md y es
+ * exhaustiva frente a los enums generados: un valor nuevo de `estado_reporte`, `estado_analisis` o `accion_custodia`
+ * rompe estas pruebas hasta que se documente.
  */
 
 const ordenado = (valores: readonly string[]) => [...valores].sort();
@@ -75,11 +79,11 @@ describe('estados-guia — contenido de guia-estados.md', () => {
     });
   });
 
-  it('cada estado tiene significado, quién lo produce, qué hacer, qué no hacer, siguiente paso y eventos del enum', () => {
+  it('cada estado tiene significado, actualizado por, qué hacer, qué no hacer, siguiente paso y eventos del enum', () => {
     const acciones = new Set<string>(Constants.public.Enums.accion_custodia);
     for (const ficha of Object.values(GUIA_ESTADOS)) {
       expect(ficha.significado.length).toBeGreaterThan(20);
-      expect(ficha.quien_lo_produce.length).toBeGreaterThan(3);
+      expect(['el sistema', 'una persona que revisa', 'el sistema o una persona que revisa']).toContain(ficha.actualizado_por);
       expect(ficha.que_hacer.length).toBeGreaterThan(0);
       expect(ficha.que_no_hacer.length).toBeGreaterThan(0);
       expect(ficha.siguiente_paso.length).toBeGreaterThan(3);
@@ -95,7 +99,7 @@ describe('estados-guia — contenido de guia-estados.md', () => {
       .map((e) => e.accion);
     expect(firmados).toEqual(['decision_registrada']);
     for (const e of Object.values(GUIA_EVENTOS_CUSTODIA)) {
-      expect(e.significado && e.emisor && e.que_revisar && e.alarmas).toBeTruthy();
+      expect(e.que_ocurrio && e.que_comprobar && e.cuando_pedir_ayuda).toBeTruthy();
     }
   });
 
@@ -105,6 +109,65 @@ describe('estados-guia — contenido de guia-estados.md', () => {
     expect(guiaEstado(null)).toBeNull();
     expect(etiquetaPersonal('descartado')).toBe('Descartado por el análisis');
     expect(etiquetaPersonal(undefined)).toBe('Sin estado');
+  });
+});
+
+describe('estados-guia — lenguaje de revisión, sin detalle técnico', () => {
+  it('los seis estados de análisis tienen su etiqueta humana exacta', () => {
+    const etiquetas = Object.fromEntries(Object.values(GUIA_ESTADOS_ANALISIS).map((f) => [f.estado, f.etiqueta]));
+    expect(etiquetas).toEqual({
+      pendiente: 'En espera',
+      en_proceso: 'En curso',
+      completado: 'Terminado',
+      incompleto: 'Necesita revisión',
+      fallido: 'No se completó',
+      cancelado: 'Cancelado',
+    });
+  });
+
+  it('la ficha de evento expone los tres campos de lenguaje claro', () => {
+    for (const e of Object.values(GUIA_EVENTOS_CUSTODIA)) {
+      expect(e.que_ocurrio.length).toBeGreaterThan(10);
+      expect(e.que_comprobar.length).toBeGreaterThan(5);
+      expect(e.cuando_pedir_ayuda.length).toBeGreaterThan(10);
+      expect(e).not.toHaveProperty('emisor');
+      expect(e).not.toHaveProperty('alarmas');
+      expect(e).not.toHaveProperty('significado');
+      expect(e).not.toHaveProperty('que_revisar');
+    }
+  });
+
+  it('la orientación de hitos pendientes escala a administración sin declarar falla automática', () => {
+    expect(ORIENTACION_EVENTOS_PENDIENTES).toContain('contactá con administración');
+    expect(ORIENTACION_EVENTOS_PENDIENTES).toContain('persona técnica');
+    expect(ORIENTACION_EVENTOS_PENDIENTES).toContain('todavía no estén registrados no significa automáticamente que haya un problema');
+    // Ningún evento convierte por sí solo su ausencia en una condición de falla o alarma.
+    for (const e of Object.values(GUIA_EVENTOS_CUSTODIA)) {
+      expect(e.cuando_pedir_ayuda).not.toContain('Todavía no');
+      expect(e.cuando_pedir_ayuda).not.toContain('no está registrado');
+    }
+  });
+
+  it('el rótulo y la aclaración de acciones expresan posibilidades, no permisos', () => {
+    expect(ROTULO_ACCIONES_POSIBLES).toBe('Decisiones posibles en este estado');
+    expect(ACLARACION_ACCIONES_POSIBLES).toContain('pueden corresponder a este estado');
+    expect(ACLARACION_ACCIONES_POSIBLES).toContain('depende del caso y de tus permisos');
+  });
+
+  it('ningún valor visible nombra productor técnico, algoritmo ni campo interno', () => {
+    const visibles = [
+      ...Object.values(GUIA_ESTADOS).flatMap((f) => [f.significado, f.actualizado_por, f.siguiente_paso, ...f.que_hacer, ...f.que_no_hacer]),
+      ...Object.values(GUIA_ESTADOS_ANALISIS).flatMap((f) => [f.etiqueta, f.significado, f.que_hacer, f.que_no_hacer]),
+      ...Object.values(GUIA_EVENTOS_CUSTODIA).flatMap((f) => [f.que_ocurrio, f.que_comprobar, f.cuando_pedir_ayuda]),
+      ...GUIA_NUNCA.flatMap((r) => [r.regla, r.porque]),
+    ].join(' ');
+    for (const prohibido of ['Emisor', 'Trigger', 'Ed25519', 'SHA-256', 'disponible_en', 'latido_en', 'worker', 'trigger', 'payload', 'N+1']) {
+      expect(visibles).not.toContain(prohibido);
+    }
+    // El copy visible no nombra firma ni mecanismo de ejecución, ni expone bandas técnicas crudas.
+    expect(visibles).not.toMatch(/\bfirmad[ao]\b/i);
+    expect(visibles).not.toContain('por qué vía');
+    expect(visibles).not.toMatch(/\bbandas?\b/i);
   });
 });
 

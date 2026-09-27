@@ -144,11 +144,13 @@ describe('ChainTimelineComponent', () => {
     expect(sinClave.porTestid('cadena-firma-alarma')).toBeNull();
   });
 
-  it('«Qué significa» despliega la guía del evento, el payload traducido y las alarmas comprobables', async () => {
+  it('«Qué ocurrió» despliega la guía del evento en lenguaje de revisión, el payload traducido y las alarmas comprobables', async () => {
     const roto: EventoCustodiaVista = { ...EVENTO_2, secuencia: 2, payload: { score_id: 's1', score_x100: 4000 } };
     const { todos } = await pintar({ eventos: [EVENTO_1, roto, DECISION], firmas: { 3: VALIDA } });
     const [creado, score, decision] = todos('evento-detalle');
-    expect(creado?.textContent).toContain('Nació el expediente');
+    expect(creado?.textContent).toContain('Se creó el expediente');
+    expect(creado?.textContent).toContain('Qué comprobar');
+    expect(creado?.textContent).toContain('Cuándo pedir ayuda');
     expect(creado?.textContent).toContain('Cámara en vivo');
     expect(creado?.textContent).toContain('Este evento no se firma');
     expect(score?.textContent).toContain('no es el de la score card');

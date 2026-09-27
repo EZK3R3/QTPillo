@@ -28,7 +28,7 @@ import {
     } @else if (vigente(); as c) {
       <p class="corrida" data-testid="traza-corrida" [attr.data-estado]="c.estado">
         <strong>Corrida v{{ c.version }}</strong> · intento {{ c.intento }} de {{ c.maxIntentos }} ·
-        <span class="estado">{{ c.estado }}</span> · {{ duracionFmt(c.duracionMs) }}
+        <span class="estado">{{ etiqueta(c.estado) }}</span> · {{ duracionFmt(c.duracionMs) }}
         @if (c.pipelineVersion) {
           · pipeline {{ c.pipelineVersion }}
         }
@@ -85,7 +85,7 @@ import {
         <p class="nota" data-testid="traza-anteriores">
           Corridas anteriores:
           @for (a of anteriores(); track a.id; let ultimo = $last) {
-            v{{ a.version }} {{ a.estado }} ({{ fecha(a.creadoEn) }}){{ ultimo ? '' : ' · ' }}
+            v{{ a.version }} {{ etiqueta(a.estado) }} ({{ fecha(a.creadoEn) }}){{ ultimo ? '' : ' · ' }}
           }
         </p>
       }
@@ -146,5 +146,10 @@ export class TrazabilidadAnalisisComponent {
 
   protected significado(estado: string): string {
     return (GUIA_ESTADOS_ANALISIS as Readonly<Record<string, { significado: string }>>)[estado]?.significado ?? '';
+  }
+
+  /** Etiqueta humana del estado del análisis; un valor fuera del enum se muestra tal cual. */
+  protected etiqueta(estado: string): string {
+    return (GUIA_ESTADOS_ANALISIS as Readonly<Record<string, { etiqueta: string }>>)[estado]?.etiqueta ?? estado;
   }
 }

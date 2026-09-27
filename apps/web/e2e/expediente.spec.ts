@@ -239,6 +239,13 @@ async function violacionesSerias(page: Page) {
     .map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`);
 }
 
+async function violacionesSeriasDe(page: Page, selector: string) {
+  const resultado = await new AxeBuilder({ page }).include(selector).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
+  return resultado.violations
+    .filter((v) => IMPACTOS_SERIOS.has(v.impact ?? ''))
+    .map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`);
+}
+
 test.describe('expediente en revisión con datos interceptados (E1, E8)', () => {
   test.skip(() => !configurado, 'Falta apps/web/.env (la clave del almacenamiento de la sesión sale de PUBLIC_SUPABASE_URL)');
   test.skip(({ isMobile }) => isMobile, 'El backoffice se prueba en escritorio');
@@ -326,6 +333,76 @@ test.describe('expediente en revisión con datos interceptados (E1, E8)', () => 
       expect(registro.accesos.slice(0, indice), `${descarga} sin registro de acceso previo`).toContain(`rpc:${id}`);
     }
     expect(registro.accesos.filter((a) => a.startsWith('rpc:')).sort()).toEqual([`rpc:${REDACTADA_1}`, `rpc:${REDACTADA_2}`]);
+
+    expect(registro.escrituras).toEqual([]);
+    expect(registro.storageNoPermitido).toEqual([]);
+    expect(registro.authRed).toEqual([]);
+    expect(registro.sinFixture).toEqual([]);
+  });
+
+  test('guía en lenguaje de revisión, hito pendiente que no es fallo y axe del diálogo en claro y oscuro', async ({ page }) => {
+    test.setTimeout(120_000);
+    const clave = `sb-${new URL(URL_SUPABASE).hostname.split('.')[0]}-auth-token`;
+    await page.addInitScript(([k, v]) => localStorage.setItem(k, v), [clave, JSON.stringify(sesionSintetica())] as const);
+    const registro = await interceptar(page);
+
+    await page.goto(`/backoffice/${REPORTE}`);
+    await expect(page.getByTestId('expediente-cabecera')).toBeVisible();
+
+    // Panel «Guía de este estado»: rótulos operativos y decisiones como posibilidades.
+    const guia = page.getByTestId('guia-estado');
+    await guia.scrollIntoViewIfNeeded();
+    await expect(guia.getByTestId('btn-guia-estado')).toHaveAttribute('aria-expanded', 'true');
+    await expect(guia).toContainText('Qué está pasando');
+    await expect(guia).toContainText('Se actualizó por');
+    await expect(guia).toContainText('Decisiones posibles en este estado');
+    await expect(guia).toContainText('Son decisiones que pueden corresponder a este estado');
+    await expect(guia).not.toContainText('Acciones permitidas');
+    await expect(guia).not.toContainText('Lo produce');
+    await expect(guia).not.toContainText('Eventos esperados');
+
+    // Hitos: uno registrado y uno pendiente; el pendiente no se anuncia como falla.
+    const eventos = guia.getByTestId('guia-eventos');
+    await expect(eventos).toContainText('Registrado');
+    await expect(eventos).toContainText('Todavía no registrado');
+    await expect(eventos).toContainText('contactá con administración');
+    const pendiente = eventos.locator('.evento[data-presente="false"]').first();
+    expect((await pendiente.getAttribute('aria-label')) ?? '').not.toMatch(/error|falla|alarma/i);
+
+    // Guía completa: pestañas y copy de revisión, sin jerga técnica.
+    await guia.getByTestId('btn-guia-completa').click();
+    const dialogo = page.getByTestId('dialogo-guia-estados');
+    await expect(dialogo).toBeVisible();
+    await expect(dialogo.getByTestId('tab-guia-analisis')).toHaveText('Qué pasó con el análisis');
+    await expect(dialogo.getByTestId('tab-guia-eventos')).toHaveText('Historial de custodia');
+    await expect(dialogo).toContainText('Qué está pasando');
+    await expect(dialogo).toContainText('Se actualizó por');
+    await expect(dialogo).toContainText('Decisiones posibles en este estado');
+    await expect(dialogo).toContainText('Posibles estados siguientes');
+    await expect(dialogo).not.toContainText('Lo produce');
+    await expect(dialogo).not.toContainText('se firma (Ed25519)');
+
+    await emularEsquema(page, 'light');
+    expect(await violacionesSeriasDe(page, '[data-testid="dialogo-guia-estados"]')).toEqual([]);
+    await emularEsquema(page, 'dark');
+    expect(await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(true);
+    expect(await violacionesSeriasDe(page, '[data-testid="dialogo-guia-estados"]')).toEqual([]);
+
+    await dialogo.getByTestId('btn-cerrar-guia').click();
+    await expect(dialogo).toHaveCount(0);
+
+    // Detalle de un evento: comprensión sin emisor técnico ni algoritmo de firma.
+    await page.locator('#exp-cadena').scrollIntoViewIfNeeded();
+    const detalle = page.locator('[data-testid="evento-custodia"][data-accion="reporte_creado"] [data-testid="evento-detalle"]');
+    await detalle.scrollIntoViewIfNeeded();
+    await detalle.locator('summary').click();
+    await expect(detalle).toContainText('Qué ocurrió');
+    await expect(detalle).toContainText('Qué comprobar');
+    await expect(detalle).toContainText('Cuándo pedir ayuda');
+    const textoDetalle = (await detalle.textContent()) ?? '';
+    expect(textoDetalle).not.toContain('Emisor');
+    expect(textoDetalle).not.toContain('Trigger');
+    expect(textoDetalle).not.toContain('Ed25519');
 
     expect(registro.escrituras).toEqual([]);
     expect(registro.storageNoPermitido).toEqual([]);

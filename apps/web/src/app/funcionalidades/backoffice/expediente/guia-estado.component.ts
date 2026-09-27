@@ -1,7 +1,14 @@
 import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 
-import { guiaEstado } from '../../../compartido/estados/estados-guia';
+import {
+  ACLARACION_ACCIONES_POSIBLES,
+  ORIENTACION_EVENTOS_PENDIENTES,
+  ROTULO_ACCIONES_POSIBLES,
+  ROTULO_HITO_PENDIENTE,
+  ROTULO_HITO_REGISTRADO,
+  guiaEstado,
+} from '../../../compartido/estados/estados-guia';
 import { ETIQUETA_ACCION_CUSTODIA } from '../../../compartido/ui/evento-custodia.component';
 import { ETIQUETA_ACCION } from '../decision.logica';
 import { qxGuia, qxHacer, qxNoHacer, qxPendiente } from '../../../compartido/ui/iconos-expediente';
@@ -26,9 +33,9 @@ function guardarAbierta(abierta: boolean): void {
 }
 
 /**
- * «Guía de este estado» (T08/T14): qué significa el estado actual, qué hacer, qué NO hacer, el siguiente paso, las
- * acciones permitidas y los eventos que la cadena debería mostrar en este estado (✓ si ya están). Plegable y
- * recordado por sesión. Enlaza a la guía completa (diálogo con las tablas de `estados-guia.ts`).
+ * «Guía de este estado» (T08/T14): qué está pasando, qué hacer, qué NO hacer, el siguiente paso, las decisiones
+ * posibles y los hitos que la cadena muestra o aún no registra. Plegable y recordado por sesión. Enlaza a la guía
+ * completa (diálogo con las tablas de `estados-guia.ts`).
  */
 @Component({
   selector: 'qx-guia-estado',
@@ -48,7 +55,7 @@ function guardarAbierta(abierta: boolean): void {
         </button>
       </div>
       <div id="guia-estado-cuerpo" class="cuerpo" [hidden]="!abierta()">
-        <p class="significado">{{ g.significado }} <span class="quien">Lo produce: {{ g.quien_lo_produce }}.</span></p>
+        <p class="significado"><strong>Qué está pasando:</strong> {{ g.significado }} <span class="quien">Se actualizó por: {{ g.actualizado_por }}.</span></p>
         <div class="listas">
           <section aria-labelledby="guia-hacer" data-testid="guia-que-hacer">
             <h3 id="guia-hacer">Qué hacer</h3>
@@ -70,23 +77,25 @@ function guardarAbierta(abierta: boolean): void {
         <dl class="pie">
           <div data-testid="guia-siguiente-paso"><dt>Siguiente paso</dt><dd>{{ g.siguiente_paso }}</dd></div>
           <div data-testid="guia-acciones">
-            <dt>Acciones permitidas</dt>
+            <dt>{{ rotuloAcciones }}</dt>
             <dd>
               @for (a of g.acciones_permitidas; track a) {
                 <span class="chip">{{ etiquetaAccion[a] }}</span>
               } @empty {
                 Ninguna: este estado no admite decisión.
               }
+              <span class="nota">{{ aclaracionAcciones }}</span>
             </dd>
           </div>
           <div data-testid="guia-eventos">
-            <dt>Eventos esperados en la cadena</dt>
+            <dt>Hitos registrados o que pueden aparecer</dt>
             <dd>
               @for (e of eventos(); track e.accion) {
-                <span class="chip evento" [attr.data-presente]="e.presente" [attr.aria-label]="e.etiqueta + (e.presente ? ': ya está en la cadena' : ': aún no aparece')">
-                  <ng-icon [name]="e.presente ? 'qxHacer' : 'qxPendiente'" size="14" strokeWidth="1.5" aria-hidden="true" />{{ e.etiqueta }}
+                <span class="chip evento" [attr.data-presente]="e.presente" [attr.aria-label]="e.etiqueta + ': ' + (e.presente ? rotuloRegistrado : rotuloPendiente)">
+                  <ng-icon [name]="e.presente ? 'qxHacer' : 'qxPendiente'" size="14" strokeWidth="1.5" aria-hidden="true" />{{ (e.presente ? rotuloRegistrado : rotuloPendiente) + ': ' + e.etiqueta }}
                 </span>
               }
+              <span class="nota">{{ orientacionEventos }}</span>
             </dd>
           </div>
         </dl>
@@ -102,6 +111,7 @@ function guardarAbierta(abierta: boolean): void {
     .cuerpo { padding: 0 var(--qx-space-3) var(--qx-space-3); font-size: var(--qx-size-sm); color: var(--qx-text-body); }
     .significado { margin: 0 0 var(--qx-space-2); }
     .quien { color: var(--qx-text-muted); }
+    .nota { flex-basis: 100%; color: var(--qx-text-muted); font-size: var(--qx-size-xs); }
     .listas { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: var(--qx-space-2) var(--qx-space-4); }
     h3 { margin: 0 0 var(--qx-space-1); font-size: var(--qx-size-sm); color: var(--qx-success); }
     .no h3 { color: var(--qx-warning); }
@@ -126,6 +136,11 @@ export class GuiaEstadoComponent {
   readonly abrirGuia = output<void>();
 
   protected readonly etiquetaAccion = ETIQUETA_ACCION;
+  protected readonly rotuloAcciones = ROTULO_ACCIONES_POSIBLES;
+  protected readonly aclaracionAcciones = ACLARACION_ACCIONES_POSIBLES;
+  protected readonly orientacionEventos = ORIENTACION_EVENTOS_PENDIENTES;
+  protected readonly rotuloRegistrado = ROTULO_HITO_REGISTRADO;
+  protected readonly rotuloPendiente = ROTULO_HITO_PENDIENTE;
   protected readonly abierta = signal(leerAbierta());
   protected readonly guia = computed(() => guiaEstado(this.estado()));
   protected readonly eventos = computed(() => {

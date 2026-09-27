@@ -89,8 +89,9 @@ export function presentacionFirma(
 
 /**
  * Un evento de `qx-chain-timeline` (§9.3): punto con el color de la integridad, ícono del actor, secuencia, acción,
- * hora del servidor, hash truncado y el estado de la firma verificada en el navegador; «Qué significa» despliega la
- * guía del evento (guia-estados.md §4), su payload traducido y las alarmas comprobables. Host `role="listitem"`.
+ * hora del servidor, hash truncado y el estado de la firma verificada en el navegador; «Qué ocurrió» despliega la
+ * guía del evento (guia-estados.md §4) en lenguaje de revisión, su payload traducido y las alarmas comprobables. Host
+ * `role="listitem"`.
  */
 @Component({
   selector: 'qx-evento-custodia',
@@ -150,10 +151,9 @@ export function presentacionFirma(
         }
       </p>
       <details class="mas" data-testid="evento-detalle">
-        <summary>Qué significa</summary>
+        <summary>Qué ocurrió</summary>
         @if (guia(); as g) {
-          <p class="texto">{{ g.significado }}</p>
-          <p class="texto"><span class="rotulo">Emisor:</span> {{ g.emisor }}</p>
+          <p class="texto">{{ g.que_ocurrio }}</p>
         }
         @if (detalle().lineas.length) {
           <dl class="payload" aria-label="Datos del evento (sin datos personales)">
@@ -168,11 +168,11 @@ export function presentacionFirma(
         @if (firma() !== 'no-aplica') {
           <p class="texto">{{ explicacionFirma() }}</p>
         } @else {
-          <p class="texto nota">Este evento no se firma: solo la decisión humana lleva firma Ed25519. Su integridad la garantiza el encadenamiento.</p>
+          <p class="texto nota">Este evento no se firma: solo la decisión humana lleva firma. Su integridad la garantiza el encadenamiento.</p>
         }
         @if (guia(); as g) {
-          <p class="texto"><span class="rotulo">Qué revisar:</span> {{ g.que_revisar }}</p>
-          <p class="texto"><span class="rotulo">Señales de alarma:</span> {{ g.alarmas }}</p>
+          <p class="texto"><span class="rotulo">Qué comprobar:</span> {{ g.que_comprobar }}</p>
+          <p class="texto"><span class="rotulo">Cuándo pedir ayuda:</span> {{ g.cuando_pedir_ayuda }}</p>
         }
         @for (a of detalle().alarmas; track a) {
           <p class="texto roja" role="alert">{{ a }}</p>
@@ -265,7 +265,7 @@ export class EventoCustodiaComponent {
     if (f === 'sin-firma') {
       return 'Sin firma: la API no tenía clave configurada o registrada al decidir. La decisión sigue siendo válida y su integridad la garantiza la cadena; avisa a administración para configurar la clave.';
     }
-    if (f === 'sin-verificar') return 'El evento lleva firma Ed25519; esta vista no la verificó.';
+    if (f === 'sin-verificar') return 'El evento lleva firma; esta vista no la verificó.';
     if (f === 'no-aplica') return '';
     return EXPLICACION_VERIFICACION[f];
   });

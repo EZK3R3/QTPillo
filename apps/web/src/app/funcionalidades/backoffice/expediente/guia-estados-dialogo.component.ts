@@ -2,10 +2,12 @@ import { DIALOG_DATA, Dialog, DialogRef } from '@angular/cdk/dialog';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 
 import {
+  ACLARACION_ACCIONES_POSIBLES,
   GUIA_ESTADOS,
   GUIA_ESTADOS_ANALISIS,
   GUIA_EVENTOS_CUSTODIA,
   GUIA_NUNCA,
+  ROTULO_ACCIONES_POSIBLES,
   TRANSICIONES,
   etiquetaPersonal,
 } from '../../../compartido/estados/estados-guia';
@@ -23,8 +25,8 @@ export interface DatosGuiaEstados {
 
 const PESTANAS: readonly { readonly clave: PestanaGuia; readonly etiqueta: string }[] = [
   { clave: 'estados', etiqueta: 'Estados del reporte' },
-  { clave: 'analisis', etiqueta: 'Corridas de análisis' },
-  { clave: 'eventos', etiqueta: 'Eventos de la cadena' },
+  { clave: 'analisis', etiqueta: 'Qué pasó con el análisis' },
+  { clave: 'eventos', etiqueta: 'Historial de custodia' },
   { clave: 'nunca', etiqueta: 'Qué no hacer nunca' },
 ];
 
@@ -35,9 +37,9 @@ const normalizar = (t: string) =>
     .toLowerCase();
 
 /**
- * «Guía de estados y eventos» dentro del backoffice (T14): las tablas de `estados-guia.ts` —réplica de
- * docs/arquitectura/guia-estados.md, que no es navegable desde la app— con búsqueda. Se abre desde la bandeja y desde
- * el expediente; se carga con `import()` solo al pedirla.
+ * «Guía de estados y eventos» dentro del backoffice (T14): la adaptación operativa de `estados-guia.ts` —el detalle
+ * técnico vive en docs/arquitectura/guia-estados.md, que no es navegable desde la app— con búsqueda. Se abre desde la
+ * bandeja y desde el expediente; se carga con `import()` solo al pedirla.
  */
 @Component({
   selector: 'qx-guia-estados-dialogo',
@@ -49,7 +51,7 @@ const normalizar = (t: string) =>
       <h2 id="qx-guia-titulo">Guía de estados y eventos</h2>
       <label class="buscar">
         <span class="qx-visually-hidden">Buscar en la guía</span>
-        <input type="search" placeholder="Buscar: devolver, firma, sello…" [value]="consulta()" (input)="consulta.set(valor($event))" data-testid="input-buscar-guia" />
+        <input type="search" placeholder="Buscar: devolver, duplicado, sello…" [value]="consulta()" (input)="consulta.set(valor($event))" data-testid="input-buscar-guia" />
       </label>
     </div>
     <div class="pestanas" role="tablist" aria-label="Secciones de la guía">
@@ -59,20 +61,22 @@ const normalizar = (t: string) =>
         </button>
       }
     </div>
-    <div id="guia-panel" class="panel" role="tabpanel" [attr.aria-labelledby]="'guia-tab-' + pestana()">
+    <div id="guia-panel" class="panel" role="tabpanel" tabindex="0" [attr.aria-labelledby]="'guia-tab-' + pestana()">
       @switch (pestana()) {
         @case ('estados') {
           @for (f of estados(); track f.estado) {
             <article [attr.data-actual]="f.estado === actual() ? 'true' : null" [attr.data-testid]="'guia-fila-' + f.estado">
               <h3>{{ f.etiqueta_personal }} <span class="nota">· el ciudadano ve «{{ f.etiqueta_ciudadana }}»{{ f.estado === actual() ? ' · estado de este expediente' : '' }}</span></h3>
-              <p>{{ f.significado }} <span class="nota">Lo produce: {{ f.quien_lo_produce }}.</span></p>
+              <p><span class="rot">Qué está pasando:</span> {{ f.significado }}</p>
+              <p class="nota">Se actualizó por: {{ f.actualizado_por }}.</p>
               <div class="dos">
                 <div><p class="rot ok">Qué hacer</p><ul>@for (x of f.que_hacer; track x) {<li>{{ x }}</li>}</ul></div>
                 <div><p class="rot no">Qué NO hacer</p><ul>@for (x of f.que_no_hacer; track x) {<li>{{ x }}</li>}</ul></div>
               </div>
               <p class="nota">
-                Acciones: {{ acciones(f.acciones_permitidas) }} · Siguiente paso: {{ f.siguiente_paso }} · Puede pasar a: {{ destinos(f.estado) }}
+                {{ rotuloAcciones }}: {{ acciones(f.acciones_permitidas) }} · Siguiente paso: {{ f.siguiente_paso }} · Posibles estados siguientes: {{ destinos(f.estado) }}
               </p>
+              <p class="nota">{{ aclaracionAcciones }}</p>
             </article>
           } @empty {
             <p class="nota">Nada coincide con la búsqueda.</p>
@@ -81,7 +85,7 @@ const normalizar = (t: string) =>
         @case ('analisis') {
           @for (f of analisis(); track f.estado) {
             <article [attr.data-testid]="'guia-fila-' + f.estado">
-              <h3 class="mono">{{ f.estado }}</h3>
+              <h3>{{ f.etiqueta }}</h3>
               <p>{{ f.significado }}</p>
               <p><span class="rot ok">Qué hacer:</span> {{ f.que_hacer }}</p>
               <p><span class="rot no">Qué NO hacer:</span> {{ f.que_no_hacer }}</p>
@@ -93,10 +97,10 @@ const normalizar = (t: string) =>
         @case ('eventos') {
           @for (f of eventos(); track f.accion) {
             <article [attr.data-testid]="'guia-fila-' + f.accion">
-              <h3>{{ etiquetaEvento(f.accion) }} <span class="nota mono">{{ f.accion }}{{ f.firmado ? ' · se firma (Ed25519)' : '' }}</span></h3>
-              <p>{{ f.significado }} <span class="nota">Emisor: {{ f.emisor }}.</span></p>
-              <p><span class="rot ok">Qué revisar:</span> {{ f.que_revisar }}</p>
-              <p><span class="rot no">Señales de alarma:</span> {{ f.alarmas }}</p>
+              <h3>{{ etiquetaEvento(f.accion) }}</h3>
+              <p><span class="rot ok">Qué ocurrió:</span> {{ f.que_ocurrio }}</p>
+              <p><span class="rot ok">Qué comprobar:</span> {{ f.que_comprobar }}</p>
+              <p><span class="rot no">Cuándo pedir ayuda:</span> {{ f.cuando_pedir_ayuda }}</p>
             </article>
           } @empty {
             <p class="nota">Nada coincide con la búsqueda.</p>
@@ -146,6 +150,8 @@ export class GuiaEstadosDialogoComponent {
   protected readonly ref = inject(DialogRef);
 
   protected readonly pestanas = PESTANAS;
+  protected readonly rotuloAcciones = ROTULO_ACCIONES_POSIBLES;
+  protected readonly aclaracionAcciones = ACLARACION_ACCIONES_POSIBLES;
   protected readonly pestana = signal<PestanaGuia>(this.datos?.pestana ?? 'estados');
   protected readonly actual = signal(this.datos?.estado ?? null);
   protected readonly consulta = signal('');
@@ -158,15 +164,15 @@ export class GuiaEstadosDialogoComponent {
 
   protected readonly estados = computed(() =>
     Object.values(GUIA_ESTADOS).filter((f) =>
-      this.coincide(f.estado, f.etiqueta_personal, f.etiqueta_ciudadana, f.significado, f.que_hacer, f.que_no_hacer, f.siguiente_paso),
+      this.coincide(f.estado, f.etiqueta_personal, f.etiqueta_ciudadana, f.significado, f.actualizado_por, f.que_hacer, f.que_no_hacer, f.siguiente_paso),
     ),
   );
   protected readonly analisis = computed(() =>
-    Object.values(GUIA_ESTADOS_ANALISIS).filter((f) => this.coincide(f.estado, f.significado, f.que_hacer, f.que_no_hacer)),
+    Object.values(GUIA_ESTADOS_ANALISIS).filter((f) => this.coincide(f.estado, f.etiqueta, f.significado, f.que_hacer, f.que_no_hacer)),
   );
   protected readonly eventos = computed(() =>
     Object.values(GUIA_EVENTOS_CUSTODIA).filter((f) =>
-      this.coincide(f.accion, ETIQUETA_ACCION_CUSTODIA[f.accion] ?? '', f.significado, f.emisor, f.que_revisar, f.alarmas, f.firmado ? 'firma' : ''),
+      this.coincide(f.accion, ETIQUETA_ACCION_CUSTODIA[f.accion] ?? '', f.que_ocurrio, f.que_comprobar, f.cuando_pedir_ayuda),
     ),
   );
   protected readonly nunca = computed(() => GUIA_NUNCA.filter((r) => this.coincide(r.regla, r.porque)));
