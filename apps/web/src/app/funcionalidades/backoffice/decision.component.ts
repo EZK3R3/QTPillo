@@ -10,6 +10,7 @@ import { formatearNumero } from '../../compartido/ui/formato-es-co';
 import {
   ACCIONES,
   CATEGORIAS_MOTIVO,
+  CATEGORIAS_RECHAZO_RECURRENTE,
   ETIQUETA_ACCION,
   ETIQUETA_CATEGORIA,
   ErrorDecisionRegistrada,
@@ -170,7 +171,7 @@ export const AVISO_SIN_FIRMA =
                 <label for="dec-categoria">Categoría del motivo</label>
                 <select id="dec-categoria" (change)="cambiarCategoria(valor($event))" data-testid="select-categoria">
                   <option value="" [selected]="!categoria()">Elige una categoría</option>
-                  @for (c of categorias; track c) {
+                  @for (c of categorias(); track c) {
                     <option [value]="c" [selected]="categoria() === c">{{ etiquetaCategoria[c] }}</option>
                   }
                 </select>
@@ -264,7 +265,6 @@ export class DecisionComponent {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   protected readonly acciones = ACCIONES;
-  protected readonly categorias = CATEGORIAS_MOTIVO;
   protected readonly etiquetaAccion = ETIQUETA_ACCION;
   protected readonly etiquetaCategoria = ETIQUETA_CATEGORIA;
   protected readonly etiquetaFuente = ETIQUETA_FUENTE;
@@ -294,7 +294,11 @@ export class DecisionComponent {
   protected readonly enviando = signal(false);
   protected readonly resultado = signal<Resultado | null>(null);
 
-  protected readonly permitidas = computed(() => (this.contexto().esPropio ? [] : accionesPermitidas(this.contexto().estado)));
+  protected readonly permitidas = computed(() => (this.contexto().esPropio ? [] : accionesPermitidas(this.contexto().estado, this.contexto().errorAnalisisRecurrente === true)));
+  /** El rechazo excepcional solo ofrece las dos categorías que la base le permite. */
+  protected readonly categorias = computed<readonly CategoriaMotivo[]>(() =>
+    this.accion() === 'rechazar' && this.contexto().errorAnalisisRecurrente === true ? CATEGORIAS_RECHAZO_RECURRENTE : CATEGORIAS_MOTIVO,
+  );
   protected readonly etiquetaEstado = computed(() => presentarEstado(this.contexto().estado).etiqueta);
   protected readonly infraccion = computed(() => this.catalogo().find((i) => i.codigo === this.codigo()) ?? null);
   protected readonly literales = computed(() => this.infraccion()?.literales ?? []);

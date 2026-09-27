@@ -36,7 +36,7 @@ begin
   end if;
 end
 $$;
-select plan(117);
+select plan(123);
 
 -- ── Helpers ─────────────────────────────────────────────────────────────────
 -- claims() construye los claims verificados que la API/MCP reenvia con set_config.
@@ -750,6 +750,73 @@ select is(
      from pg_policies where schemaname = 'public' and tablename = 'dataset_muestras'
       and 'qtpillo_api' = any(roles)),
   'SELECT:qtpillo_api', 'la unica politica de qtpillo_api sobre el dataset es la de lectura');           -- 117
+
+-- =============================================================================
+-- 10. Cerrar el bucle del error de análisis por MCP (lote 98)
+-- =============================================================================
+-- b9: en revision con score, devuelto, reanalisis cerrado como incompleto.
+select pg_temp.corrida_completa('56000000-0000-4000-8000-0000000000b9',
+  '56000000-0000-4000-8000-000000000001', '56000000-0000-4000-8000-0000000000e9', 55);
+-- La devolucion se inserta con el uuid minimo: en la transaccion de la prueba todas las
+-- decisiones comparten su `creado_en`, asi que el desempate `id desc` de la idempotencia
+-- tiene que dejar como ultima decision, sin ambiguedad, al rechazo excepcional.
+insert into public.decisiones (id, reporte_id, validador_id, accion, categoria_motivo, motivo)
+values ('00000000-0000-4000-8000-000000000001', '56000000-0000-4000-8000-0000000000b9',
+        '56000000-0000-4000-8000-000000000002', 'devolver', 'datos_incompletos',
+        'Primera devolucion del expediente b9.');
+update public.analisis set estado = 'en_proceso'
+ where reporte_id = '56000000-0000-4000-8000-0000000000b9' and version = 2;
+set local role qtpillo_worker;
+select public.marcar_analisis_incompleto_definitivo(
+  (select id from public.analisis where reporte_id = '56000000-0000-4000-8000-0000000000b9' and version = 2),
+  'reanalisis_fallido', 'El reanalisis de b9 volvio a fallar.');
+reset role;
+do $$ begin
+  perform set_config('qtpillo.t65_b9', pg_temp.mcp(pg_temp.claims('56000000-0000-4000-8000-000000000002'),
+    '56000000-0000-4000-8000-0000000000b9',
+    '{"accion":"rechazar","categoria_motivo":"otro","motivo":"No fue posible verificar el expediente tras el reanalisis fallido."}',
+    '56000000-0000-4000-8000-0000000000c1'), true);
+end $$;
+select matches(pg_temp.j('qtpillo.t65_b9') ->> 'decision_id', '^[0-9a-f]{8}-[0-9a-f]{4}-',
+  'la MCP acepta el rechazo excepcional sin score del reanalisis fallido');                              -- 118
+select is(
+  (select d.accion::text || '|' || d.categoria_motivo::text || '|' || coalesce(d.score_id::text, 'null')
+        || '|' || d.via::text
+     from public.decisiones d where d.id::text = pg_temp.j('qtpillo.t65_b9') ->> 'decision_id')
+  || '|' || (select estado::text from public.reportes where id = '56000000-0000-4000-8000-0000000000b9'),
+  'rechazar|otro|null|mcp|rechazado',
+  'la fila excepcional queda rechazada, via mcp y con score_id nulo aunque el reporte tenia score');      -- 119
+select ok(
+  (select decision_final_en is not null from public.reportes where id = '56000000-0000-4000-8000-0000000000b9'),
+  'el rechazo excepcional por MCP fija el ancla de retencion');                                           -- 120
+select is(
+  (select bool_and(x like 'ERROR P0001: decision_estado_invalido%') from unnest(array[
+     pg_temp.mcp(pg_temp.claims('56000000-0000-4000-8000-000000000002'), '56000000-0000-4000-8000-0000000000b9',
+       '{"accion":"devolver","categoria_motivo":"datos_incompletos","motivo":"Segunda devolucion desde la recurrencia."}',
+       '56000000-0000-4000-8000-0000000000c1'),
+     pg_temp.mcp(pg_temp.claims('56000000-0000-4000-8000-000000000002'), '56000000-0000-4000-8000-0000000000b9',
+       '{"accion":"aprobar","codigo_confirmado":"C.02","literal_confirmado":"a","motivo":"Aprobar pese al reanalisis fallido."}',
+       '56000000-0000-4000-8000-0000000000c1'),
+     pg_temp.mcp(pg_temp.claims('56000000-0000-4000-8000-000000000002'), '56000000-0000-4000-8000-0000000000b9',
+       '{"accion":"marcar_duplicado","reporte_duplicado_de":"56000000-0000-4000-8000-0000000000a1","motivo":"Marcar duplicado pese al reanalisis fallido."}',
+       '56000000-0000-4000-8000-0000000000c1')
+   ]) as t(x)),
+  true, 'la MCP no puede aprobar, duplicar ni devolver de nuevo la misma recurrencia');                   -- 121
+select ok(
+  (select integra from public.verificar_cadena('56000000-0000-4000-8000-0000000000b9')),
+  'la cadena de b9 sigue integra tras el rechazo excepcional');                                           -- 122
+do $$ begin
+  perform set_config('qtpillo.t65_b9r', pg_temp.mcp(pg_temp.claims('56000000-0000-4000-8000-000000000002'),
+    '56000000-0000-4000-8000-0000000000b9',
+    '{"accion":"rechazar","categoria_motivo":"otro","motivo":"No fue posible verificar el expediente tras el reanalisis fallido."}',
+    '56000000-0000-4000-8000-0000000000c1'), true);
+end $$;
+select is(
+  coalesce(pg_temp.j('qtpillo.t65_b9r') ->> 'repetida', pg_temp.j('qtpillo.t65_b9r') ->> 'decision_id') || '|'
+    || coalesce(pg_temp.j('qtpillo.t65_b9r') ->> 'decision_id', '') || '|'
+    || (select count(*)::text from public.decisiones where reporte_id = '56000000-0000-4000-8000-0000000000b9'),
+  'true|' || (pg_temp.j('qtpillo.t65_b9') ->> 'decision_id') || '|2',
+  'el reintento MCP del rechazo excepcional devuelve repetida = true sin nueva fila');                    -- 123
 
 select * from finish();
 rollback;

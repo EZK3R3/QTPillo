@@ -237,6 +237,46 @@ describe('ExpedienteService.cargar (T14/T15)', () => {
     const sinReporte = montar({ ...tablasCompletas(), reportes: [] });
     expect(await sinReporte.servicio.cargar(REPORTE)).toBeNull();
   });
+
+  it('error de análisis recurrente: devolver previa + corrida fallida posterior → true', async () => {
+    const tablas = tablasCompletas();
+    tablas['reportes'] = [{ ...REPORTE_FILA, estado: 'error_analisis' }];
+    tablas['decisiones'] = [
+      { id: 'd1', accion: 'devolver', categoria_motivo: 'datos_incompletos', codigo_confirmado: null, literal_confirmado: null, motivo: 'Devolución sintética.', creado_en: '2026-09-14T15:00:00Z', via: 'backoffice' },
+    ];
+    tablas['analisis'] = [
+      { id: 'an-2', version: 2, intento: 3, max_intentos: 3, estado: 'incompleto', duracion_ms: null, pipeline_version: 'v10', error_codigo: 'senal_bloqueante_no_calculable', origen_dato: 'real', creado_en: '2026-09-14T15:00:05Z', finalizado_en: '2026-09-14T15:10:00Z' },
+    ];
+    const { servicio } = montar(tablas);
+    const d = await servicio.cargar(REPORTE);
+    expect(d?.reporte.errorAnalisisRecurrente).toBe(true);
+  });
+
+  it('error de análisis sin devolución previa (versión mayor o primer error) → false', async () => {
+    const tablas = tablasCompletas();
+    tablas['reportes'] = [{ ...REPORTE_FILA, estado: 'error_analisis' }];
+    // Una corrida v2 fallida sin ninguna decisión devolver no acredita el bucle.
+    tablas['decisiones'] = [];
+    tablas['analisis'] = [
+      { id: 'an-2', version: 2, intento: 3, max_intentos: 3, estado: 'fallido', duracion_ms: null, pipeline_version: 'v10', error_codigo: 'worker_sin_latido', origen_dato: 'real', creado_en: '2026-09-14T15:00:05Z', finalizado_en: '2026-09-14T15:10:00Z' },
+    ];
+    const { servicio } = montar(tablas);
+    const d = await servicio.cargar(REPORTE);
+    expect(d?.reporte.errorAnalisisRecurrente).toBe(false);
+  });
+
+  it('si la lectura de análisis falla, la señal queda false sin tumbar el expediente', async () => {
+    const tablas = tablasCompletas();
+    tablas['reportes'] = [{ ...REPORTE_FILA, estado: 'error_analisis' }];
+    tablas['decisiones'] = [
+      { id: 'd1', accion: 'devolver', categoria_motivo: 'datos_incompletos', codigo_confirmado: null, literal_confirmado: null, motivo: 'Devolución sintética.', creado_en: '2026-09-14T15:00:00Z', via: 'backoffice' },
+    ];
+    tablas['analisis'] = new Error('permission denied');
+    const { servicio } = montar(tablas);
+    const d = await servicio.cargar(REPORTE);
+    expect(d?.traza?.disponible).toBe(false);
+    expect(d?.reporte.errorAnalisisRecurrente).toBe(false);
+  });
 });
 
 describe('ExpedienteService.actividadOperativa (CA-cadena-custodia-colapsable)', () => {

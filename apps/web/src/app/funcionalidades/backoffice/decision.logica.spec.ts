@@ -30,6 +30,14 @@ describe('accionesPermitidas (§6.2)', () => {
       expect(accionesPermitidas(estado)).toEqual([]);
     }
   });
+
+  it('con el segundo argumento describe el bucle: error_analisis recurrente solo rechaza', () => {
+    expect(accionesPermitidas('error_analisis', true)).toEqual(['rechazar']);
+    expect(accionesPermitidas('error_analisis', false)).toEqual(['devolver']);
+    // El default sigue describiendo el primer error: las guías genéricas no cambian.
+    expect(accionesPermitidas('error_analisis')).toEqual(['devolver']);
+    expect(accionesPermitidas('en_revision', true)).toEqual(['aprobar', 'rechazar', 'devolver', 'marcar_duplicado']);
+  });
 });
 
 describe('validarDecision', () => {
@@ -68,6 +76,28 @@ describe('validarDecision', () => {
     expect(campos(borrador({ accion: 'rechazar', categoria: 'otro' }), { ...ctx, esPropio: true })).toEqual(['autor']);
     expect(campos(borrador({}))).toEqual(['accion']);
   });
+
+  it('rechazo excepcional: sin score vale, pero solo con evidencia_insuficiente u otro', () => {
+    const recurrente = { ...ctx, estado: 'error_analisis', errorAnalisisRecurrente: true } as ContextoDecision;
+    // Con score histórico vigente y categoría permitida, no hay ningún error.
+    expect(campos(borrador({ accion: 'rechazar', categoria: 'evidencia_insuficiente' }), recurrente)).toEqual([]);
+    // Sin score en absoluto: el rechazo excepcional sigue siendo válido.
+    expect(campos(borrador({ accion: 'rechazar', categoria: 'otro' }), { ...recurrente, scoreVigenteId: null })).toEqual([]);
+    // Una categoría que describe fraude o inexistencia no se admite.
+    expect(campos(borrador({ accion: 'rechazar', categoria: 'fraude_sospechado' }), recurrente)).toEqual(['categoria']);
+    expect(campos(borrador({ accion: 'rechazar', categoria: 'no_es_infraccion' }), recurrente)).toEqual(['categoria']);
+  });
+
+  it('rechazo excepcional: aprobar, duplicar y devolver quedan bloqueados por estado', () => {
+    const recurrente = { ...ctx, estado: 'error_analisis', errorAnalisisRecurrente: true } as ContextoDecision;
+    expect(campos(borrador({ accion: 'aprobar', codigo: 'C.02', confirmaCodigo: true }), recurrente)).toContain('estado');
+    expect(campos(borrador({ accion: 'marcar_duplicado', duplicadoDe: ORIGINAL }), recurrente)).toContain('estado');
+    expect(campos(borrador({ accion: 'devolver', categoria: 'datos_incompletos' }), recurrente)).toEqual(['estado']);
+    // El primer error sigue siendo recuperable: solo devolver.
+    const primerError = { ...ctx, estado: 'error_analisis', scoreVigenteId: null } as ContextoDecision;
+    expect(campos(borrador({ accion: 'devolver', categoria: 'datos_incompletos' }), primerError)).toEqual([]);
+    expect(campos(borrador({ accion: 'rechazar', categoria: 'otro' }), primerError)).toContain('estado');
+  });
 });
 
 describe('construirInsert', () => {
@@ -98,6 +128,15 @@ describe('construirInsert', () => {
     const fila = construirInsert(borrador({ accion: 'devolver', categoria: 'datos_incompletos' }), { ...ctx, estado: 'error_analisis', scoreVigenteId: null });
     expect(fila.score_id).toBeNull();
     expect(fila.categoria_motivo).toBe('datos_incompletos');
+  });
+
+  it('rechazo excepcional: descarta el score histórico y lo deja nulo', () => {
+    const recurrente = { ...ctx, estado: 'error_analisis', errorAnalisisRecurrente: true } as ContextoDecision;
+    // Aunque el reporte todavía apunte a un score de una corrida anterior, la fila no lo cita.
+    const fila = construirInsert(borrador({ accion: 'rechazar', categoria: 'evidencia_insuficiente' }), recurrente);
+    expect(fila).toEqual({ reporte_id: REPORTE, accion: 'rechazar', motivo: MOTIVO, score_id: null, categoria_motivo: 'evidencia_insuficiente' });
+    // El rechazo ordinario de en_revision sigue citando el score vigente.
+    expect(construirInsert(borrador({ accion: 'rechazar', categoria: 'otro' }), ctx).score_id).toBe(SCORE);
   });
 
   it('marcar duplicado lleva el original y la categoría duplicado', () => {

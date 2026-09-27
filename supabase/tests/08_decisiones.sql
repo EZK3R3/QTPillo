@@ -430,6 +430,204 @@ select throws_ok(
 reset role; set local request.jwt.claims to '';
 
 -- =============================================================================
+-- E15 · lote 98: cerrar el bucle del error de análisis tras una devolución fallida
+-- Primer error y versión aislada solo devuelven; la recurrencia real (devolución +
+-- corrida fallida/incompleta posterior) solo rechaza, sin score, con las dos categorías
+-- permitidas, y fija el ancla de retención.
+-- =============================================================================
+set local request.jwt.claims to '';
+
+-- R4: primer error (una corrida incompleta, sin devolución previa) y R6: en revisión con
+-- score. Se arman con el cierre definitivo ya probado (marcar_analisis_incompleto_definitivo).
+insert into public.reportes (id, autor_id, ubicacion, aviso_legal_id, consentimiento_hash)
+values
+ ('08000000-0000-4000-8000-0000000000f4', '08000000-0000-4000-8000-000000000003',
+  extensions.st_setsrid(extensions.st_makepoint(-75.5812, 6.2442), 4326)::extensions.geography,
+  (select id from public.avisos_legales where vigente_hasta is null),
+  (select sha256 from public.avisos_legales where vigente_hasta is null)),
+ ('08000000-0000-4000-8000-0000000000f5', '08000000-0000-4000-8000-000000000003',
+  extensions.st_setsrid(extensions.st_makepoint(-75.5812, 6.2442), 4326)::extensions.geography,
+  (select id from public.avisos_legales where vigente_hasta is null),
+  (select sha256 from public.avisos_legales where vigente_hasta is null)),
+ ('08000000-0000-4000-8000-0000000000f3', '08000000-0000-4000-8000-000000000001',
+  extensions.st_setsrid(extensions.st_makepoint(-75.5812, 6.2442), 4326)::extensions.geography,
+  (select id from public.avisos_legales where vigente_hasta is null),
+  (select sha256 from public.avisos_legales where vigente_hasta is null));
+update public.reportes set estado = 'en_analisis'
+ where id in ('08000000-0000-4000-8000-0000000000f3','08000000-0000-4000-8000-0000000000f4',
+              '08000000-0000-4000-8000-0000000000f5');
+insert into public.analisis (reporte_id, version, estado, finalizado_en, error_codigo)
+values
+ ('08000000-0000-4000-8000-0000000000f3', 1, 'incompleto', now() - interval '2 hours', 'senal_bloqueante_no_calculable'),
+ ('08000000-0000-4000-8000-0000000000f3', 2, 'incompleto', now() - interval '2 hours', 'senal_bloqueante_no_calculable'),
+ ('08000000-0000-4000-8000-0000000000f4', 1, 'incompleto', now() - interval '2 hours', 'senal_bloqueante_no_calculable');
+update public.reportes set estado = 'error_analisis'
+ where id in ('08000000-0000-4000-8000-0000000000f3','08000000-0000-4000-8000-0000000000f4');
+-- R6: en revision con score oficial (corrida completa), para el rechazo ordinario sin score.
+select pg_temp.corrida_completa('08000000-0000-4000-8000-0000000000f6',
+  '08000000-0000-4000-8000-000000000003', '08000000-0000-4000-8000-0000000000d6', 55);
+
+select ok(not public.es_error_analisis_recurrente('08000000-0000-4000-8000-0000000000f4'),
+  'una sola corrida incompleta sin devolucion previa NO es recurrencia');
+select ok(not public.es_error_analisis_recurrente('08000000-0000-4000-8000-0000000000f3'),
+  'version > 1 sin decision devolver tampoco acredita la recurrencia');
+
+-- Primer error: rechazar se bloquea; devolver sigue siendo la salida.
+select throws_like(
+  $$insert into public.decisiones (reporte_id, validador_id, accion, categoria_motivo, motivo)
+    values ('08000000-0000-4000-8000-0000000000f4', '08000000-0000-4000-8000-000000000002',
+            'rechazar', 'evidencia_insuficiente', 'No se pudo verificar el primer error de analisis.')$$,
+  '%decision_estado_invalido%', 'el primer error de analisis no admite rechazar (solo devolver)');
+select lives_ok(
+  $$insert into public.decisiones (reporte_id, validador_id, accion, categoria_motivo, motivo)
+    values ('08000000-0000-4000-8000-0000000000f4', '08000000-0000-4000-8000-000000000002',
+            'devolver', 'datos_incompletos', 'Primera devolucion para reprocesar el analisis.')$$,
+  'el primer error de analisis si admite devolver');
+
+-- Version aislada (v2 sin devolver): rechazar tampoco entra.
+select throws_like(
+  $$insert into public.decisiones (reporte_id, validador_id, accion, categoria_motivo, motivo)
+    values ('08000000-0000-4000-8000-0000000000f3', '08000000-0000-4000-8000-000000000002',
+            'rechazar', 'evidencia_insuficiente', 'Rechazar una version alta sin devolucion previa.')$$,
+  '%decision_estado_invalido%', 'version > 1 sin devolver no habilita el rechazo excepcional');
+
+-- Rechazo ordinario sin score en en_revision: sigue fallando.
+select throws_like(
+  $$insert into public.decisiones (reporte_id, validador_id, accion, categoria_motivo, motivo)
+    values ('08000000-0000-4000-8000-0000000000f6', '08000000-0000-4000-8000-000000000002',
+            'rechazar', 'evidencia_insuficiente', 'Rechazo ordinario sin citar el score vigente.')$$,
+  '%decision_score_requerido%', 'un rechazo ordinario sin score sigue fallando');
+
+-- ── Recurrencia real: devolucion + corrida posterior fallida ────────────────
+-- R1 y R2: en revision con score, devueltos, reanalisis cerrado como incompleto.
+select pg_temp.corrida_completa('08000000-0000-4000-8000-0000000000f1',
+  '08000000-0000-4000-8000-000000000001', '08000000-0000-4000-8000-0000000000d1', 55);
+select pg_temp.corrida_completa('08000000-0000-4000-8000-0000000000f2',
+  '08000000-0000-4000-8000-000000000001', '08000000-0000-4000-8000-0000000000d2', 55);
+set local role qtpillo_api;
+set local request.jwt.claims to '{"sub":"08000000-0000-4000-8000-000000000002","role":"authenticated"}';
+select lives_ok(
+  $$select * from public.registrar_decision_api('08000000-0000-4000-8000-0000000000f1',
+      '{"accion":"devolver","categoria_motivo":"datos_incompletos","motivo":"Primera devolucion del expediente f1."}')$$,
+  'R1: se devuelve la primera vez');
+select lives_ok(
+  $$select * from public.registrar_decision_api('08000000-0000-4000-8000-0000000000f2',
+      '{"accion":"devolver","categoria_motivo":"datos_incompletos","motivo":"Primera devolucion del expediente f2."}')$$,
+  'R2: se devuelve la primera vez');
+reset role; set local request.jwt.claims to '';
+-- El worker toma cada v2 (nace pendiente) y la cierra de forma definitiva.
+update public.analisis set estado = 'en_proceso'
+ where reporte_id = '08000000-0000-4000-8000-0000000000f1' and version = 2;
+update public.analisis set estado = 'en_proceso'
+ where reporte_id = '08000000-0000-4000-8000-0000000000f2' and version = 2;
+set local role qtpillo_worker;
+select public.marcar_analisis_incompleto_definitivo(
+  (select id from public.analisis where reporte_id = '08000000-0000-4000-8000-0000000000f1' and version = 2),
+  'reanalisis_fallido', 'El reanalisis de f1 volvio a fallar.');
+select public.marcar_analisis_incompleto_definitivo(
+  (select id from public.analisis where reporte_id = '08000000-0000-4000-8000-0000000000f2' and version = 2),
+  'reanalisis_fallido', 'El reanalisis de f2 volvio a fallar.');
+reset role;
+
+select ok(public.es_error_analisis_recurrente('08000000-0000-4000-8000-0000000000f1'),
+  'R1: devolucion + corrida posterior incompleta acredita la recurrencia');
+select is(
+  (select estado::text from public.reportes where id = '08000000-0000-4000-8000-0000000000f1'),
+  'error_analisis', 'R1 vuelve a estar en error_analisis');
+
+-- R1: solo rechazar; las otras tres y la categoria libre del rechazo se bloquean.
+select throws_like(
+  $$insert into public.decisiones (reporte_id, validador_id, accion, categoria_motivo, motivo)
+    values ('08000000-0000-4000-8000-0000000000f1', '08000000-0000-4000-8000-000000000002',
+            'devolver', 'datos_incompletos', 'Segunda devolucion desde la recurrencia.')$$,
+  '%decision_estado_invalido%', 'la recurrencia no admite una segunda devolucion');
+select throws_like(
+  $$insert into public.decisiones (reporte_id, validador_id, accion, codigo_confirmado, motivo)
+    values ('08000000-0000-4000-8000-0000000000f1', '08000000-0000-4000-8000-000000000002',
+            'aprobar', 'C.02', 'Aprobar pese al reanalisis fallido.')$$,
+  '%decision_estado_invalido%', 'la recurrencia no admite aprobar');
+select throws_like(
+  $$insert into public.decisiones (reporte_id, validador_id, accion, categoria_motivo, motivo)
+    values ('08000000-0000-4000-8000-0000000000f1', '08000000-0000-4000-8000-000000000002',
+            'rechazar', 'fraude_sospechado', 'Describir el fallo tecnico como sospecha de fraude.')$$,
+  '%decision_categoria_invalida%', 'el rechazo excepcional no admite describir fraude');
+
+-- R1: el rechazo excepcional con categoria designada, sin score, es la salida.
+set local role qtpillo_api;
+set local request.jwt.claims to '{"sub":"08000000-0000-4000-8000-000000000002","role":"authenticated"}';
+select lives_ok(
+  $$select * from public.registrar_decision_api('08000000-0000-4000-8000-0000000000f1',
+      jsonb_build_object('accion', 'rechazar', 'categoria_motivo', 'evidencia_insuficiente',
+        'motivo', 'No fue posible verificar el expediente tras el reanalisis fallido.',
+        'score_id', (select score_vigente_id from public.reportes where id = '08000000-0000-4000-8000-0000000000f1')))$$,
+  'el rechazo excepcional cita el score historico y la API lo registra');
+reset role; set local request.jwt.claims to '';
+
+select is(
+  (select d.accion::text || '|' || d.categoria_motivo::text || '|' || coalesce(d.score_id::text, 'null')
+     from public.decisiones d
+    where d.reporte_id = '08000000-0000-4000-8000-0000000000f1' and d.accion = 'rechazar'),
+  'rechazar|evidencia_insuficiente|null',
+  'el rechazo excepcional persiste con score_id nulo aunque el reporte tenia score historico');
+select ok(
+  (select estado = 'rechazado' and decision_final_en is not null
+     from public.reportes where id = '08000000-0000-4000-8000-0000000000f1'),
+  'el rechazo excepcional cierra el reporte y fija el ancla de retencion');
+select ok(
+  (select integra from public.verificar_cadena('08000000-0000-4000-8000-0000000000f1')),
+  'la cadena de R1 sigue integra tras el rechazo excepcional');
+select ok(
+  exists (select 1 from public.custodia_eventos ce
+           where ce.reporte_id = '08000000-0000-4000-8000-0000000000f1'
+             and ce.accion = 'decision_registrada' and ce.payload ->> 'score_id' = ''),
+  'el evento del rechazo excepcional cita score_id vacio, no un score historico');
+
+-- R2: el rechazo excepcional sin score explicito tambien es valido.
+set local role qtpillo_api;
+set local request.jwt.claims to '{"sub":"08000000-0000-4000-8000-000000000002","role":"authenticated"}';
+select lives_ok(
+  $$select * from public.registrar_decision_api('08000000-0000-4000-8000-0000000000f2',
+      '{"accion":"rechazar","categoria_motivo":"otro","motivo":"No fue posible verificar el expediente tras el reanalisis."}')$$,
+  'el rechazo excepcional sin score es valido');
+reset role; set local request.jwt.claims to '';
+select is(
+  (select coalesce(d.score_id::text, 'null') || '|' || r.estado::text
+     from public.decisiones d join public.reportes r on r.id = d.reporte_id
+    where d.reporte_id = '08000000-0000-4000-8000-0000000000f2' and d.accion = 'rechazar'),
+  'null|rechazado', 'R2 queda rechazado con score_id nulo');
+
+-- R3: recurrencia sin score historico (v1 fallida, devolucion, v2 fallida).
+set local role qtpillo_api;
+set local request.jwt.claims to '{"sub":"08000000-0000-4000-8000-000000000002","role":"authenticated"}';
+select lives_ok(
+  $$select * from public.registrar_decision_api('08000000-0000-4000-8000-0000000000f3',
+      '{"accion":"devolver","categoria_motivo":"datos_incompletos","motivo":"Devolver el primer error sin score para reprocesar."}')$$,
+  'devolver un error sin score es legal (tabla y CHECK)');
+reset role; set local request.jwt.claims to '';
+update public.analisis set estado = 'en_proceso'
+ where reporte_id = '08000000-0000-4000-8000-0000000000f3' and version = 3;
+set local role qtpillo_worker;
+select public.marcar_analisis_incompleto_definitivo(
+  (select id from public.analisis where reporte_id = '08000000-0000-4000-8000-0000000000f3' and version = 3),
+  'reanalisis_fallido', 'El reanalisis de f3 volvio a fallar.');
+reset role;
+select ok(public.es_error_analisis_recurrente('08000000-0000-4000-8000-0000000000f3')
+          and (select score_vigente_id is null from public.reportes where id = '08000000-0000-4000-8000-0000000000f3'),
+  'R3: recurrencia real sin ningun score vigente');
+set local role qtpillo_api;
+set local request.jwt.claims to '{"sub":"08000000-0000-4000-8000-000000000002","role":"authenticated"}';
+select lives_ok(
+  $$select * from public.registrar_decision_api('08000000-0000-4000-8000-0000000000f3',
+      '{"accion":"rechazar","categoria_motivo":"otro","motivo":"No fue posible verificar el expediente tras el reanalisis."}')$$,
+  'el rechazo excepcional sin ningun score historico es valido');
+reset role; set local request.jwt.claims to '';
+select is(
+  (select coalesce(d.score_id::text, 'null') || '|' || r.estado::text
+     from public.decisiones d join public.reportes r on r.id = d.reporte_id
+    where d.reporte_id = '08000000-0000-4000-8000-0000000000f3' and d.accion = 'rechazar'),
+  'null|rechazado', 'R3 queda rechazado con score_id nulo');
+
+-- =============================================================================
 -- E14 · lote 45: decisiones append-only con la unica excepcion de la retencion del motivo
 -- Todo DELETE, TRUNCATE y UPDATE aborta (P0001); solo el owner, sobre un reporte elegible por
 -- una politica purgar_reporte activa, anula el texto del motivo con el resto de la fila

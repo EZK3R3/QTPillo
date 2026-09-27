@@ -451,6 +451,46 @@ describe('ExpedienteComponent', { timeout: 20_000 }, () => {
     expect(porTestid('formulario-decision')).toBeNull();
   });
 
+  it('error de análisis recurrente: solo Rechazar, sin score card y con aviso de score histórico', async () => {
+    const d = expediente();
+    const { raiz, porTestid, refrescar } = await montar({
+      ...d,
+      reporte: { ...d.reporte, estado: 'error_analisis', errorAnalisisRecurrente: true },
+    });
+    expect(porTestid('aviso-score-historico')?.textContent).toContain('Score de una corrida anterior');
+    expect(porTestid('aviso-score-historico')?.textContent).toContain('la corrida actual falló');
+    expect(raiz.querySelector('qx-score-card')).toBeNull();
+    expect(ACCIONES.map((id) => (porTestid(id) as HTMLButtonElement | null)?.disabled)).toEqual([true, false, true, true]);
+
+    // El rechazo excepcional solo ofrece las dos categorías que la base le permite.
+    porTestid('btn-rechazar')?.click();
+    await refrescar();
+    const categoria = porTestid('select-categoria') as HTMLSelectElement | null;
+    expect([...(categoria?.options ?? [])].map((o) => o.value)).toEqual(['', 'evidencia_insuficiente', 'otro']);
+  });
+
+  it('error de análisis recurrente: la trazabilidad muestra la corrida fallida sin el diagnóstico bruto', async () => {
+    const d = expediente();
+    const { raiz, porTestid } = await montar({
+      ...d,
+      reporte: { ...d.reporte, estado: 'error_analisis', errorAnalisisRecurrente: true },
+      traza: {
+        disponible: true,
+        datos: {
+          corridas: [
+            { id: 'an-2', version: 2, intento: 1, maxIntentos: 3, estado: 'incompleto', duracionMs: null, pipelineVersion: 'v10', errorCodigo: 'senal_bloqueante_no_calculable', origenDato: 'real', creadoEn: '2026-09-14T15:00:05Z', finalizadoEn: '2026-09-14T15:10:00Z' },
+          ],
+          etapas: [{ orden: 1, etapa: 'integridad', estado: 'fallido', duracionMs: 5, motivoOmision: null, error: 'detalle técnico crudo que no debe verse' }],
+          neurocnt: null,
+        },
+      },
+    });
+    expect(porTestid('traza-corrida')?.textContent).toContain('Corrida v2');
+    expect(porTestid('traza-corrida')?.textContent).toContain('senal_bloqueante_no_calculable');
+    expect(porTestid('traza-finalizado')?.textContent).not.toBe('');
+    expect(raiz.textContent).not.toContain('detalle técnico crudo');
+  });
+
   describe('expediente rediseñado (T14)', () => {
     it('cabecera, resumen en 10 s, guía del estado, índice y todas las secciones con datos', async () => {
       const { porTestid, todos, servicio } = await montar(expedienteCompleto({ score: { id: SCORE, card: card() } }));

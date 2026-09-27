@@ -509,3 +509,165 @@ test.describe('historiales colapsables del expediente (CA-cadena-custodia-colaps
     expect(registro.sinFixture).toEqual([]);
   });
 });
+
+/**
+ * Cerrar el bucle del error de análisis sin red ni credenciales reales. Se responden
+ * `reportes`, `decisiones`, `analisis` y `analisis_etapas` con fixtures sintéticos antes de
+ * interceptar; toda escritura sigue bloqueada y registrada.
+ */
+const RESPUESTAS_MUTABLES = RESPUESTAS as unknown as Record<string, unknown[]>;
+
+interface FixtureErrorAnalisis {
+  readonly recurrente: boolean;
+}
+
+function respuestasErrorAnalisis({ recurrente }: FixtureErrorAnalisis): Record<string, unknown[]> {
+  return {
+    reportes: [
+      {
+        id: REPORTE,
+        autor_id: AUTOR,
+        numero_expediente: EXPEDIENTE,
+        estado: 'error_analisis',
+        estado_cambiado_en: '2026-09-14T15:20:00Z',
+        recibido_en: '2026-09-14T15:00:00Z',
+        capturado_en: '2026-09-14T14:59:30Z',
+        tipo_vehiculo_declarado: 'carro',
+        origen_captura: 'live',
+        precision_gps_m: 12,
+        score_vigente_id: SCORE,
+        duplicado_de: null,
+        ciudades: { nombre: 'Medellín' },
+      },
+    ],
+    decisiones: recurrente
+      ? [
+          {
+            id: '0e2e0000-0000-4000-8000-000000000701',
+            accion: 'devolver',
+            categoria_motivo: 'datos_incompletos',
+            codigo_confirmado: null,
+            literal_confirmado: null,
+            motivo: 'Devolución sintética previa al reanálisis fallido.',
+            creado_en: '2026-09-14T15:05:00Z',
+            via: 'api',
+          },
+        ]
+      : [],
+    analisis: [
+      {
+        id: '0e2e0000-0000-4000-8000-000000000601',
+        version: recurrente ? 2 : 1,
+        intento: 3,
+        max_intentos: 3,
+        estado: recurrente ? 'incompleto' : 'fallido',
+        duracion_ms: null,
+        pipeline_version: 'v10',
+        error_codigo: 'senal_bloqueante_no_calculable',
+        origen_dato: 'real',
+        creado_en: '2026-09-14T15:05:05Z',
+        finalizado_en: '2026-09-14T15:12:00Z',
+      },
+    ],
+    analisis_etapas: [
+      { orden: 1, etapa: 'integridad', estado: 'ok', duracion_ms: 12, motivo_omision: null, error: null },
+      { orden: 2, etapa: 'splicing', estado: 'fallido', duracion_ms: 4, motivo_omision: null, error: 'detalle técnico crudo que no debe verse' },
+    ],
+  };
+}
+
+async function conRespuestas<T>(overrides: Record<string, unknown[]>, cuerpo: () => Promise<T>): Promise<T> {
+  const previos: Record<string, unknown[]> = {};
+  for (const clave of Object.keys(overrides)) previos[clave] = RESPUESTAS_MUTABLES[clave] ?? [];
+  Object.assign(RESPUESTAS_MUTABLES, overrides);
+  try {
+    return await cuerpo();
+  } finally {
+    Object.assign(RESPUESTAS_MUTABLES, previos);
+  }
+}
+
+test.describe('expediente con error de análisis (E15, lote 98)', () => {
+  test.skip(() => !configurado, 'Falta apps/web/.env (la clave del almacenamiento de la sesión sale de PUBLIC_SUPABASE_URL)');
+  test.skip(({ isMobile }) => isMobile, 'El backoffice se prueba en escritorio');
+
+  async function abrir(page: Page): Promise<Registro> {
+    const clave = `sb-${new URL(URL_SUPABASE).hostname.split('.')[0]}-auth-token`;
+    await page.addInitScript(([k, v]) => localStorage.setItem(k, v), [clave, JSON.stringify(sesionSintetica())] as const);
+    const registro = await interceptar(page);
+    await page.goto(`/backoffice/${REPORTE}`);
+    await expect(page.getByTestId('expediente-cabecera')).toBeVisible();
+    return registro;
+  }
+
+  test('reanálisis fallido tras devolución: solo Rechazar, sin score card, con resumen legible y eje claro/oscuro', async ({ page }) => {
+    test.setTimeout(120_000);
+    const errores: string[] = [];
+    page.on('console', (m) => {
+      if (m.type() === 'error') errores.push(m.text());
+    });
+    page.on('pageerror', (e) => errores.push(e.message));
+
+    await conRespuestas(respuestasErrorAnalisis({ recurrente: true }), async () => {
+      const registro = await abrir(page);
+
+      // La única salida es Rechazar; las otras tres quedan bloqueadas.
+      await expect(page.getByTestId('btn-rechazar')).toBeEnabled();
+      await expect(page.getByTestId('btn-aprobar')).toBeDisabled();
+      await expect(page.getByTestId('btn-devolver')).toBeDisabled();
+      await expect(page.getByTestId('btn-duplicado')).toBeDisabled();
+
+      // El score histórico no aparenta ser el resultado actual.
+      await page.locator('#exp-score').scrollIntoViewIfNeeded();
+      await expect(page.getByTestId('aviso-score-historico')).toBeVisible();
+      await expect(page.getByTestId('aviso-score-historico')).toContainText('Score de una corrida anterior');
+      await expect(page.getByTestId('score-card')).toHaveCount(0);
+
+      // Resumen del fallo: corrida v2, código y finalización; sin diagnóstico bruto.
+      await page.locator('#exp-analisis').scrollIntoViewIfNeeded();
+      await expect(page.getByTestId('traza-corrida')).toContainText('Corrida v2');
+      await expect(page.getByTestId('traza-corrida')).toContainText('senal_bloqueante_no_calculable');
+      await expect(page.getByTestId('traza-finalizado')).not.toHaveText('');
+      await expect(page.locator('#exp-analisis')).not.toContainText('detalle técnico crudo');
+
+      // El formulario de rechazo se completa sin score y sin enviar.
+      await page.getByTestId('btn-rechazar').click();
+      const categoria = page.getByTestId('select-categoria');
+      await expect(categoria.locator('option')).toHaveCount(3);
+      await expect(categoria.locator('option')).toHaveText(['Elige una categoría', 'Evidencia insuficiente', 'Otro']);
+      await categoria.selectOption('evidencia_insuficiente');
+      await page.getByTestId('input-motivo').fill('No fue posible verificar el expediente tras el reanálisis fallido.');
+      await expect(page.getByTestId('btn-registrar-decision')).toBeEnabled();
+
+      expect(errores).toEqual([]);
+      await emularEsquema(page, 'light');
+      expect(await violacionesSerias(page)).toEqual([]);
+      await emularEsquema(page, 'dark');
+      expect(await violacionesSerias(page)).toEqual([]);
+
+      expect(registro.escrituras).toEqual([]);
+      expect(registro.storageNoPermitido).toEqual([]);
+      expect(registro.authRed).toEqual([]);
+      expect(registro.sinFixture).toEqual([]);
+    });
+  });
+
+  test('primer error de análisis: solo Devolver; Rechazar no abre formulario ni escribe', async ({ page }) => {
+    await conRespuestas(respuestasErrorAnalisis({ recurrente: false }), async () => {
+      const registro = await abrir(page);
+
+      await expect(page.getByTestId('btn-devolver')).toBeEnabled();
+      await expect(page.getByTestId('btn-rechazar')).toBeDisabled();
+      await expect(page.getByTestId('btn-aprobar')).toBeDisabled();
+      await expect(page.getByTestId('btn-duplicado')).toBeDisabled();
+
+      await page.getByTestId('btn-rechazar').click({ force: true });
+      await expect(page.getByTestId('formulario-decision')).toHaveCount(0);
+
+      expect(registro.escrituras).toEqual([]);
+      expect(registro.storageNoPermitido).toEqual([]);
+      expect(registro.authRed).toEqual([]);
+      expect(registro.sinFixture).toEqual([]);
+    });
+  });
+});

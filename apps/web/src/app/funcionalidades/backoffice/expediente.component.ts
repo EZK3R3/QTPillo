@@ -227,7 +227,11 @@ const SECCIONES: readonly { readonly id: string; readonly etiqueta: string }[] =
 
                 <section aria-labelledby="exp-score">
                   <h2 id="exp-score" tabindex="-1">Score anti-fraude</h2>
-                  @if (d.score?.card; as card) {
+                  @if (errorAnalisisRecurrente() && d.score) {
+                    <qx-aviso tono="info" titulo="Score de una corrida anterior" testid="aviso-score-historico">
+                      Este score es de una corrida anterior; la corrida actual falló, por lo que no se usa para decidir este cierre.
+                    </qx-aviso>
+                  } @else if (d.score?.card; as card) {
                     @defer (on viewport; on idle) {
                       <qx-score-card [card]="card" [evidenciaId]="evidenciaScore()" (evidenciaCambio)="alElegirEnScore($event)" />
                     } @placeholder {
@@ -247,7 +251,7 @@ const SECCIONES: readonly { readonly id: string; readonly etiqueta: string }[] =
                 <section aria-labelledby="exp-analisis">
                   <h2 id="exp-analisis" tabindex="-1">Trazabilidad del análisis</h2>
                   @defer (on viewport; on idle) {
-                    <qx-trazabilidad-analisis [lectura]="d.traza ?? sinTraza" />
+                    <qx-trazabilidad-analisis [lectura]="d.traza ?? sinTraza" [errorAnalisisRecurrente]="errorAnalisisRecurrente()" />
                   } @placeholder {
                     <qx-esqueleto [lineas]="3" />
                   }
@@ -459,8 +463,11 @@ export class ExpedienteComponent {
       estado: r?.estado ?? 'recibido',
       scoreVigenteId: r?.scoreVigenteId ?? null,
       esPropio: r?.esPropio ?? false,
+      errorAnalisisRecurrente: r?.errorAnalisisRecurrente ?? false,
     };
   });
+  /** El error de análisis es recurrente: la corrida vigente falló tras una devolución previa. */
+  protected readonly errorAnalisisRecurrente = computed(() => this.datos()?.reporte.errorAnalisisRecurrente === true);
   /** Solo administración con la API de custodia configurada puede pedir el original (DA-06); la RLS y la API son la barrera. */
   protected readonly originalDisponible = computed(() => this.sesion.rol() === 'administrador' && this.originalServicio.disponible);
   protected readonly originalUrl = computed(() => {

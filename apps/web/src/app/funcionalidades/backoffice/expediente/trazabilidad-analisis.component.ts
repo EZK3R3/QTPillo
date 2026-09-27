@@ -38,6 +38,9 @@ import {
         @if (c.errorCodigo) {
           · <span class="error mono">{{ c.errorCodigo }}</span>
         }
+        @if (c.finalizadoEn) {
+          · finalizó <span class="mono" data-testid="traza-finalizado">{{ fecha(c.finalizadoEn) }}</span>
+        }
       </p>
       <p class="nota">{{ significado(c.estado) }}</p>
       @if (etapas().length) {
@@ -59,7 +62,7 @@ import {
                 @if (motivo(e.motivoOmision); as m) {
                   <span class="det">Omitida: {{ m }}</span>
                 }
-                @if (e.error) {
+                @if (e.error && !errorAnalisisRecurrente()) {
                   <span class="det error">{{ e.error }}</span>
                 }
               </li>
@@ -122,6 +125,12 @@ import {
 })
 export class TrazabilidadAnalisisComponent {
   readonly lectura = input.required<Lectura<TrazaAnalisis | null>>();
+  /**
+   * Bajo un error de análisis recurrente se oculta el texto técnico de cada etapa: el
+   * fallo no prueba nada sobre el fondo y no es diagnóstico para la persona validadora.
+   * La versión, el estado, el código y el nombre/estado de la etapa fallida se conservan.
+   */
+  readonly errorAnalisisRecurrente = input(false);
 
   protected readonly etapa = ETIQUETA_ETAPA;
   protected readonly estadoEtapa = ETIQUETA_ESTADO_ETAPA;

@@ -24,7 +24,7 @@ begin
   end if;
 end
 $$;
-select plan(62);
+select plan(68);
 
 -- ── Helpers ─────────────────────────────────────────────────────────────────
 -- claims() construye los claims verificados que la API reenvia con set_config.
@@ -492,6 +492,60 @@ select ok(
   (select bool_and((select integra from public.verificar_cadena(r.id)))
      from public.reportes r where r.id::text like '34000000-0000-4000-8000-0000000000a%'),
   'las siete cadenas siguen integras');
+
+-- =============================================================================
+-- 6. Cerrar el bucle del error de análisis por la API (lote 98)
+-- =============================================================================
+-- b9: en revision con score, devuelto, reanalisis cerrado como incompleto.
+select pg_temp.corrida_completa('34000000-0000-4000-8000-0000000000b9',
+  '34000000-0000-4000-8000-000000000001', '34000000-0000-4000-8000-0000000000e9', 55);
+do $$ begin
+  perform set_config('qtpillo.t34_b9dev', pg_temp.decidir(pg_temp.claims('34000000-0000-4000-8000-000000000002'),
+    '34000000-0000-4000-8000-0000000000b9',
+    '{"accion":"devolver","categoria_motivo":"datos_incompletos","motivo":"Primera devolucion del expediente b9."}'), true);
+end $$;
+update public.analisis set estado = 'en_proceso'
+ where reporte_id = '34000000-0000-4000-8000-0000000000b9' and version = 2;
+set local role qtpillo_worker;
+select public.marcar_analisis_incompleto_definitivo(
+  (select id from public.analisis where reporte_id = '34000000-0000-4000-8000-0000000000b9' and version = 2),
+  'reanalisis_fallido', 'El reanalisis de b9 volvio a fallar.');
+reset role;
+do $$ begin
+  perform set_config('qtpillo.t34_b9', pg_temp.decidir(pg_temp.claims('34000000-0000-4000-8000-000000000002'),
+    '34000000-0000-4000-8000-0000000000b9',
+    '{"accion":"rechazar","categoria_motivo":"evidencia_insuficiente","motivo":"No fue posible verificar el expediente tras el reanalisis fallido."}'), true);
+end $$;
+select matches(pg_temp.j('qtpillo.t34_b9') ->> 'decision_id', '^[0-9a-f]{8}-[0-9a-f]{4}-',
+  'la API acepta el rechazo excepcional sin score del reanalisis fallido');
+select is(
+  (select d.accion::text || '|' || d.categoria_motivo::text || '|' || coalesce(d.score_id::text, 'null')
+        || '|' || d.via::text
+     from public.decisiones d where d.id::text = pg_temp.j('qtpillo.t34_b9') ->> 'decision_id')
+  || '|' || (select estado::text from public.reportes where id = '34000000-0000-4000-8000-0000000000b9'),
+  'rechazar|evidencia_insuficiente|null|api|rechazado',
+  'la fila excepcional queda rechazada, via api y con score_id nulo aunque el reporte tenia score');
+select ok(
+  (select decision_final_en is not null from public.reportes where id = '34000000-0000-4000-8000-0000000000b9'),
+  'el rechazo excepcional fija el ancla de retencion');
+select is(
+  (select bool_and(x like 'ERROR P0001: decision_estado_invalido%') from unnest(array[
+     pg_temp.decidir(pg_temp.claims('34000000-0000-4000-8000-000000000002'), '34000000-0000-4000-8000-0000000000b9',
+       '{"accion":"devolver","categoria_motivo":"datos_incompletos","motivo":"Segunda devolucion desde la recurrencia."}'),
+     pg_temp.decidir(pg_temp.claims('34000000-0000-4000-8000-000000000002'), '34000000-0000-4000-8000-0000000000b9',
+       '{"accion":"aprobar","codigo_confirmado":"C.02","literal_confirmado":"a","motivo":"Aprobar pese al reanalisis fallido."}'),
+     pg_temp.decidir(pg_temp.claims('34000000-0000-4000-8000-000000000002'), '34000000-0000-4000-8000-0000000000b9',
+       '{"accion":"marcar_duplicado","reporte_duplicado_de":"34000000-0000-4000-8000-0000000000a1","motivo":"Marcar duplicado pese al reanalisis fallido."}')
+   ]) as t(x)),
+  true, 'la API no puede aprobar, duplicar ni devolver de nuevo la misma recurrencia');
+select ok(
+  (select integra from public.verificar_cadena('34000000-0000-4000-8000-0000000000b9')),
+  'la cadena de b9 sigue integra tras el rechazo excepcional');
+select is(
+  (select count(*)::int from public.decisiones where reporte_id = '34000000-0000-4000-8000-0000000000b9')::text
+  || '|' || (select count(*)::int from public.custodia_eventos
+              where reporte_id = '34000000-0000-4000-8000-0000000000b9' and accion = 'decision_registrada')::text,
+  '2|2', 'los tres intentos prohibidos no dejan decisiones ni eventos extra');
 
 select * from finish();
 rollback;

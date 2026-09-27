@@ -29,6 +29,13 @@ export const CATEGORIAS_MOTIVO: readonly CategoriaMotivo[] = [
   'otro',
 ];
 
+/**
+ * Categorías del rechazo excepcional: tras un reanálisis fallido la persona solo puede decir
+ * que no pudo verificar el expediente, nunca que el hecho sea falso o inexistente (el fallo
+ * técnico no prueba nada sobre el fondo). Deben coincidir con las que admite la base.
+ */
+export const CATEGORIAS_RECHAZO_RECURRENTE: readonly CategoriaMotivo[] = ['evidencia_insuficiente', 'otro'];
+
 export const ETIQUETA_CATEGORIA: Readonly<Record<CategoriaMotivo, string>> = {
   evidencia_insuficiente: 'Evidencia insuficiente',
   fraude_sospechado: 'Sospecha de manipulación',
@@ -72,6 +79,11 @@ export interface ContextoDecision {
   readonly scoreVigenteId: string | null;
   /** La sesión es la autora del reporte (el trigger lo rechazaría). */
   readonly esPropio: boolean;
+  /**
+   * El reporte volvió a `error_analisis` después de una devolución cuyo reanálisis falló:
+   * la única salida es el rechazo humano sin score. Por defecto `false` (primer error).
+   */
+  readonly errorAnalisisRecurrente?: boolean;
 }
 
 export type CampoDecision =
@@ -100,13 +112,14 @@ export function validarDecision(b: BorradorDecision, ctx: ContextoDecision): Err
   if (!b.accion) {
     errores.push({ campo: 'accion', mensaje: 'Elige una acción.' });
   } else {
-    if (!accionesPermitidas(ctx.estado).includes(b.accion)) {
+    const rechazoRecurrente = b.accion === 'rechazar' && ctx.errorAnalisisRecurrente === true;
+    if (!accionesPermitidas(ctx.estado, ctx.errorAnalisisRecurrente === true).includes(b.accion)) {
       errores.push({
         campo: 'estado',
         mensaje: `El expediente está en «${etiquetaPersonal(ctx.estado)}»: no admite «${ETIQUETA_ACCION[b.accion]}».`,
       });
     }
-    if (b.accion !== 'devolver' && !ctx.scoreVigenteId) {
+    if (b.accion !== 'devolver' && !ctx.scoreVigenteId && !rechazoRecurrente) {
       errores.push({ campo: 'score', mensaje: 'El expediente no tiene score vigente: solo se puede devolver.' });
     }
     if (b.accion === 'aprobar') {
@@ -116,6 +129,11 @@ export function validarDecision(b: BorradorDecision, ctx: ContextoDecision): Err
     }
     if ((b.accion === 'rechazar' || b.accion === 'devolver') && !b.categoria) {
       errores.push({ campo: 'categoria', mensaje: 'Elige la categoría del motivo.' });
+    } else if (rechazoRecurrente && b.categoria && !CATEGORIAS_RECHAZO_RECURRENTE.includes(b.categoria)) {
+      errores.push({
+        campo: 'categoria',
+        mensaje: 'El reanálisis fallido no prueba que el hecho sea falso: elige «Evidencia insuficiente» u «Otro».',
+      });
     }
     if (b.accion === 'marcar_duplicado') {
       if (!b.duplicadoDe) errores.push({ campo: 'duplicado', mensaje: 'Busca y elige el reporte original.' });
@@ -146,11 +164,13 @@ export function construirInsert(b: BorradorDecision, ctx: ContextoDecision): Dec
   if (errores.length || !accion) {
     throw new Error(`decision_invalida: ${errores.map((e) => e.campo).join(',')}`);
   }
+  const rechazoRecurrente = accion === 'rechazar' && ctx.errorAnalisisRecurrente === true;
   const fila: DecisionInsert = {
     reporte_id: ctx.reporteId,
     accion,
     motivo: b.motivo.trim(),
-    score_id: ctx.scoreVigenteId,
+    // El rechazo excepcional no cita un score histórico: la corrida fallida no produjo uno.
+    score_id: rechazoRecurrente ? null : ctx.scoreVigenteId,
   };
   if (b.clasificacionIaId) fila.clasificacion_ia_id = b.clasificacionIaId;
   switch (accion) {

@@ -70,6 +70,13 @@ export interface ReporteExpediente {
   readonly duplicadoDe: string | null;
   /** Calculado en el cliente; el `autor_id` nunca sale de este servicio. */
   readonly esPropio: boolean;
+  /**
+   * Derivado del historial ya cargado: el reporte volvió a `error_analisis` después de una
+   * devolución cuyo reanálisis terminó fallido o incompleto. Si las lecturas accesorias de
+   * historial fallan queda `false` (la pantalla conserva la salida segura). Nunca expone el
+   * diagnóstico bruto del fallo.
+   */
+  readonly errorAnalisisRecurrente?: boolean;
   /** Punto que tocó el ciudadano sobre la foto (normalizado 0..1). */
   readonly tapX?: number | null;
   readonly tapY?: number | null;
@@ -311,6 +318,25 @@ export class ExpedienteService {
     const filasCorridas = corridas.error ? null : (corridas.data ?? []);
     const filasNeurocnt = neurocnt.error ? [] : (neurocnt.data ?? []);
     const vigente = filasCorridas?.[0] ?? null;
+    // Recurrencia del error de análisis: misma secuencia temporal que la base acredita —
+    // una devolución persistida y una corrida del mismo reporte fallida/incompleta
+    // finalizada después. No usa `version > 1` ni pide una lectura extra.
+    const corridasCargadas = filasCorridas ?? [];
+    const decisionesCargadas = decisiones.error ? [] : (decisiones.data ?? []);
+    const errorAnalisisRecurrente =
+      r.estado === 'error_analisis' &&
+      !decisiones.error &&
+      filasCorridas !== null &&
+      decisionesCargadas.some(
+        (d) =>
+          d.accion === 'devolver' &&
+          corridasCargadas.some(
+            (a) =>
+              (a.estado === 'fallido' || a.estado === 'incompleto') &&
+              a.finalizado_en !== null &&
+              new Date(a.finalizado_en).getTime() >= new Date(d.creado_en).getTime(),
+          ),
+      );
     const codigos = [
       ...new Set([
         ...propuestas.map((p) => p.codigo),
@@ -355,6 +381,7 @@ export class ExpedienteService {
         scoreVigenteId: r.score_vigente_id,
         duplicadoDe: r.duplicado_de,
         esPropio: r.autor_id === this.sesion.uid(),
+        errorAnalisisRecurrente,
         tapX: r.tap_x,
         tapY: r.tap_y,
         metadatos: leerMetadatosCaptura(r.metadatos_captura),
