@@ -70,6 +70,7 @@ CHECKS = (
     ["-m", "pytest", "--import-mode=prepend", "-m", "not integracion", "-p", "no:cacheprovider",
      "packages/pixelguard/tests/test_outcome_incompleto_etapas.py",
      "services/worker/tests/test_composicion_corrida.py",
+     "services/worker/tests/test_score_card_ia_generada.py",
      "services/worker/tests/test_contratos_perfil.py",
      "services/worker/tests/test_contratos_cli.py",
      "services/worker/tests/test_diagnostico_cierres.py",

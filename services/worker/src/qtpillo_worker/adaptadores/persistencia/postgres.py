@@ -711,8 +711,39 @@ class PostgresRepositorio:
         return {"analisis_id": aid, "evidencias": len(evidencias), "estado": "parcial"}
 
 
+def _esquema_score_card() -> dict[str, Any]:
+    schema_path = next(
+        padre / "packages" / "contracts" / "schemas" / "score_card.v3.json"
+        for padre in (Path(__file__).resolve().parent, *Path(__file__).resolve().parents)
+        if (padre / "packages" / "contracts" / "schemas" / "score_card.v3.json").is_file()
+    )
+    with open(schema_path, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def _senal_score_card(senal: dict[str, Any], detalle_permitido: frozenset[str]) -> dict[str, Any]:
+    """Señal de la score card: el detalle se proyecta a las claves que declara score_card.v3.
+
+    El detalle completo (senal_detalle.v1, p. ej. `servicio`, `prompt_version` y `categorias_ia` de
+    IA generada) se persiste en senales_antifraude.detalle; la score card solo expone lo que admite su
+    contrato, que es el mismo literal del CHECK `scores_card_esquema` de la base.
+    """
+    fila = {clave: senal[clave] for clave in (
+        "clave", "familia", "estado_evaluacion", "motivo_omision", "valor",
+        "valor_bool", "puntaje", "confianza", "peso_nominal", "peso",
+        "contribucion", "penalizacion", "umbral_aplicado", "modelo_id",
+        "explicacion", "evidencia_salida_id",
+        "detalle",
+    )}
+    if isinstance(fila["detalle"], dict):
+        fila["detalle"] = {c: v for c, v in fila["detalle"].items() if c in detalle_permitido}
+    return fila
+
+
 def _construir_score_card(resultado: dict[str, Any], perfil: Any) -> dict[str, Any]:
     """Construye y valida el snapshot cerrado exigido por score_card.v3."""
+    esquema = _esquema_score_card()
+    detalle_permitido = frozenset(esquema["$defs"]["senal"]["properties"]["detalle"]["properties"])
     evidencias = []
     vetos = []
     omitidas = []
@@ -725,13 +756,7 @@ def _construir_score_card(resultado: dict[str, Any], perfil: Any) -> dict[str, A
             "senales_evaluadas": evidencia.get("senales_evaluadas", 0),
             "confianza_media": evidencia.get("confianza_media"),
             "senales": [
-                {clave: senal[clave] for clave in (
-                    "clave", "familia", "estado_evaluacion", "motivo_omision", "valor",
-                    "valor_bool", "puntaje", "confianza", "peso_nominal", "peso",
-                    "contribucion", "penalizacion", "umbral_aplicado", "modelo_id",
-                     "explicacion", "evidencia_salida_id",
-                     "detalle",
-                )}
+                _senal_score_card(senal, detalle_permitido)
                 for senal in evidencia.get("senales", []) or []
             ],
             "vetos": evidencia.get("vetos_aplicados", []),
@@ -761,13 +786,7 @@ def _construir_score_card(resultado: dict[str, Any], perfil: Any) -> dict[str, A
         "senales_catalogo": resultado.get("senales_catalogo", len(_valor(perfil, "umbrales", {}) or {})),
     }
     import jsonschema
-    schema_path = next(
-        padre / "packages" / "contracts" / "schemas" / "score_card.v3.json"
-        for padre in (Path(__file__).resolve().parent, *Path(__file__).resolve().parents)
-        if (padre / "packages" / "contracts" / "schemas" / "score_card.v3.json").is_file()
-    )
-    with open(schema_path, encoding="utf-8") as fh:
-        jsonschema.validate(score_card, json.load(fh))
+    jsonschema.validate(score_card, esquema)
     return score_card
 
 
