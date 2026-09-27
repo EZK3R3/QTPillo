@@ -506,6 +506,37 @@ def _persistir_etapas_cierre(
         )
 
 
+def _resolver_placa_objetivo(
+    deps: dict[str, Callable[..., Any]], trabajo: dict[str, Any],
+    evidencias_ids: list[str],
+) -> dict[str, Any]:
+    """Mapa ``evidencia_id -> bbox`` del objetivo; ``{}`` si no hay puerto o falla.
+
+    El arnés puede inyectar el mapa directo en ``deps`` (compat); en producción
+    el puerto ``objetivo_redaccion`` lo resuelve desde la base. Fail-closed: una
+    lectura fallida, sin puerto o con forma inesperada no conserva ninguna placa
+    (``decidir_regiones`` oculta todas) y nunca registra bytes ni la bbox.
+    """
+    if "placa_objetivo_por_evidencia" in deps:
+        inyectado = deps.get("placa_objetivo_por_evidencia")
+        return inyectado if isinstance(inyectado, dict) else {}
+    puerto = deps.get("objetivo_redaccion")
+    if not callable(puerto):
+        return {}
+    try:
+        resultado = puerto(trabajo.get("reporte_id"), list(evidencias_ids))
+    except Exception as exc:  # noqa: BLE001 — un fallo de lectura jamás conserva placas
+        log.warning(
+            "objetivo_redaccion_fallido analisis=%s clase=%s",
+            trabajo.get("analisis_id"), type(exc).__name__,
+        )
+        return {}
+    if not isinstance(resultado, dict):
+        return {}
+    mapa = resultado.get("placa_objetivo_por_evidencia")
+    return mapa if isinstance(mapa, dict) else {}
+
+
 def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
     """Orquesta una corrida con dependencias inyectadas (puertos, sin SQL directo).
 
@@ -696,6 +727,13 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
         modelos_por_etapa = getattr(perfil, "modelos_por_etapa", {}) or {}
         modelo_redaccion = modelos_por_etapa.get("redaccion") or trabajo.get("modelo_id")
         originales_por_id = dict(zip(evidencias_ids, originales))
+        # Ubicación objetivo de la redacción, fail-closed: sin puerto, sin fila
+        # o con bbox inválida no se pasa la clave y `decidir_regiones` oculta
+        # todas las placas (incluida la del objetivo). El arnés puede inyectar el
+        # mapa directo para no tocar la base.
+        placa_objetivo_por_evidencia = _resolver_placa_objetivo(
+            deps, trabajo, evidencias_ids
+        )
         # The port is opt-in for legacy unit harnesses; production composition
         # and the contractual E2E test inject it explicitly.
         if "coordinar_redaccion" in deps:
@@ -709,8 +747,7 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
                         if isinstance(deps.get("detecciones_por_evidencia"), dict) else None,
                         vehiculos=deps.get("vehiculos_por_evidencia", {}).get(evidencia_id)
                         if isinstance(deps.get("vehiculos_por_evidencia"), dict) else None,
-                        placa_objetivo_bbox=deps.get("placa_objetivo_por_evidencia", {}).get(evidencia_id)
-                        if isinstance(deps.get("placa_objetivo_por_evidencia"), dict) else None,
+                        placa_objetivo_bbox=placa_objetivo_por_evidencia.get(evidencia_id),
                         detector=deps.get("detector"),
                         consultar_derivada=deps.get("consultar_derivada"),
                         escribir_derivada=deps.get("escribir_derivada"),

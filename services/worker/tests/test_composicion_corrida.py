@@ -16,7 +16,8 @@ CLAVES_ESPERADAS = {
     "obtener_contexto_geotemporal_reporte", "coordinar_contexto",
     "persistir_contexto_geotemporal_reporte", "extraer_exif_saneado",
     "verificar_c2pa", "coordinar_redaccion", "consultar_derivada",
-    "escribir_derivada", "confirmar_registro", "persistir_senales_deterministicas",
+    "escribir_derivada", "confirmar_registro", "objetivo_redaccion",
+    "persistir_senales_deterministicas",
     "marcar_derivada_verificada", "persistir_parcial", "persistir_etapas_cierre",
     "detalle_cierre",
 }
@@ -53,7 +54,6 @@ def _fakes():
         buscar_near_duplicates_ca5=lambda *_a: [],
         obtener_contexto_geotemporal_reporte=lambda *_a: None,
         persistir_contexto_geotemporal_reporte=lambda *_a: None,
-        marcar_derivada_verificada=lambda *_a: "evidencias_derivada_verificada",
     )
     repositorio = SimpleNamespace(
         persistir_resultado=lambda *_a, **_k: None,
@@ -62,6 +62,8 @@ def _fakes():
         registrar_derivada=lambda *_a: None,
         consultar_derivada=lambda *_a: None,
         escribir_etapas=lambda *_a, **_k: None,
+        objetivo_redaccion=lambda *_a: {"placa_objetivo_por_evidencia": {}},
+        marcar_derivada_verificada=lambda *_a: "evidencias_derivada_verificada",
     )
     storage = SimpleNamespace(
         descargar_origen=lambda *_a: b"",
@@ -135,10 +137,32 @@ def test_coordinar_redaccion_inyectado():
     assert deps["coordinar_redaccion"] is marcador
 
 
-def test_marcar_derivada_verificada_proviene_del_postgres():
-    postgres, _, _, _ = _fakes()
-    deps = _construir(postgres=postgres)
-    assert deps["marcar_derivada_verificada"] is postgres.marcar_derivada_verificada
+def test_marcar_derivada_verificada_proviene_del_repositorio():
+    _, repositorio, _, _ = _fakes()
+    deps = _construir(repositorio=repositorio)
+    assert deps["marcar_derivada_verificada"] is repositorio.marcar_derivada_verificada
+
+
+def test_objetivo_redaccion_proviene_del_repositorio():
+    _, repositorio, _, _ = _fakes()
+    deps = _construir(repositorio=repositorio)
+    assert deps["objetivo_redaccion"] is repositorio.objetivo_redaccion
+
+
+def test_raiz_productiva_bindea_puertos_del_repositorio():
+    """La raíz real (PostgresWorker + PostgresRepositorio) no referencia atributos ausentes.
+
+    Los dobles con `SimpleNamespace` podían ocultar un `postgres.marcar_derivada_verificada`
+    inexistente; con los adaptadores reales la raíz debe construirse sin AttributeError.
+    """
+    from qtpillo_worker.adaptadores.postgres import PostgresWorker
+    from qtpillo_worker.adaptadores.persistencia.postgres import PostgresRepositorio
+
+    postgres = PostgresWorker("postgres://test")
+    repositorio = PostgresRepositorio("postgres://test")
+    deps = _construir(postgres=postgres, repositorio=repositorio)
+    assert deps["marcar_derivada_verificada"] == repositorio.marcar_derivada_verificada
+    assert deps["objetivo_redaccion"] == repositorio.objetivo_redaccion
 
 
 def test_detalle_cierre_configurable():

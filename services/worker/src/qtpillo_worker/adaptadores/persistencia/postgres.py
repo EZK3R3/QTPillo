@@ -51,6 +51,29 @@ def _json_opcional(valor: Any) -> str | None:
     return None if valor is None else _json(valor)
 
 
+def _bbox_objetivo(valor: Any) -> list[float] | None:
+    """Normaliza la bbox 0..1 del objeto objetivo; ``None`` si no es utilizable.
+
+    Debe coincidir con la validez que exige NeuralMask: cuatro números en
+    ``[0, 1]`` y ancho/alto positivos. Un valor dudoso se descarta para que el
+    llamante quede en fail-closed (no se pasa la clave y todas las placas se
+    ocultan). El booleano se rechaza porque en Python es subclase de ``int``.
+    """
+    if not isinstance(valor, (list, tuple)) or len(valor) != 4:
+        return None
+    normalizada: list[float] = []
+    for item in valor:
+        if isinstance(item, bool) or not isinstance(item, (int, float)):
+            return None
+        numero = float(item)
+        if not (0.0 <= numero <= 1.0):
+            return None
+        normalizada.append(numero)
+    if normalizada[2] <= 0.0 or normalizada[3] <= 0.0:
+        return None
+    return normalizada
+
+
 class PostgresRepositorio:
     """Repositorio de las siete fases, con commit y rollback por fase.
 
@@ -89,6 +112,52 @@ class PostgresRepositorio:
                            (evidencia_id, modelo_id))
             row = cur.fetchone()
         return None if row is None or row[0] is None else str(row[0])
+
+    def objetivo_redaccion(
+        self, reporte_id: str | None, evidencia_ids: list[str],
+    ) -> dict[str, Any]:
+        """Mapa ``placa_objetivo_por_evidencia`` del vehículo objetivo del reporte.
+
+        Prefiere la fila objetivo de ``vehiculos_reporte`` (bbox ya persistida por
+        la etapa de detección en producción); si no existe, usa
+        ``reportes.metadatos_captura -> 'objetivo' -> 'bbox'`` (la caja que eligió
+        el dispositivo en el navegador o el tap del ciudadano) sobre la evidencia
+        principal de la corrida (``es_principal``; si no, ``orden`` mínimo). La
+        forma de retorno es ``{"placa_objetivo_por_evidencia": {ev_id: bbox}}``.
+
+        Una bbox ausente, fuera de ``[0, 1]`` o degenerada no produce entrada: el
+        llamante queda en fail-closed (todas las placas ocultas). Nunca se
+        persisten bytes ni la bbox en los logs.
+        """
+        vacio = {"placa_objetivo_por_evidencia": {}}
+        if not reporte_id:
+            return vacio
+        with self._fase("objetivo_redaccion") as cur:
+            self._ejecutar(cur, """
+                select evidencia_id::text, bbox
+                  from public.vehiculos_reporte
+                 where reporte_id = %s and es_objetivo
+                 limit 1
+            """, (reporte_id,))
+            fila = cur.fetchone()
+            if fila is None:
+                self._ejecutar(cur, """
+                    select e.id::text,
+                           r.metadatos_captura -> 'objetivo' -> 'bbox'
+                      from public.reportes r
+                      join public.evidencias e on e.id = any(%s::uuid[])
+                     where r.id = %s
+                     order by e.es_principal desc, e.orden asc
+                     limit 1
+                """, (list(evidencia_ids or []), reporte_id))
+                fila = cur.fetchone()
+        if fila is None:
+            return vacio
+        evidencia_id = fila[0]
+        bbox = _bbox_objetivo(fila[1])
+        if evidencia_id is None or bbox is None:
+            return vacio
+        return {"placa_objetivo_por_evidencia": {str(evidencia_id): bbox}}
 
     def preparar_benchmark_recaptura(self, version: str, particion: str = "test") -> list[dict[str, Any]]:
         """Obtiene solo metadatos autorizados; los bytes los resuelve Storage en memoria."""

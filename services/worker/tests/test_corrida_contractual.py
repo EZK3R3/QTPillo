@@ -158,6 +158,85 @@ class ContratoCorrida(unittest.TestCase):
                 evidencias,
             )
 
+    def test_objetivo_redaccion_puerto_entrega_bbox_por_evidencia(self):
+        """El puerto resuelve la bbox y llega al coordinador por evidencia."""
+        perfil = perfil_e2e()
+        vistos = {}
+
+        def coordinar(evidencia_id, _original, **kwargs):
+            vistos[evidencia_id] = kwargs.get("placa_objetivo_bbox")
+            return {"evidencia_id": evidencia_id, "derivada_id": evidencia_id,
+                    "artefactos": []}
+
+        deps, _ = self._deps(["buena", "otra"], perfil=perfil, coord=coordinar)
+        deps["objetivo_redaccion"] = lambda reporte_id, ids: {
+            "placa_objetivo_por_evidencia": {"buena": [0.1, 0.1, 0.2, 0.2]}
+        }
+
+        self.assertEqual(procesar_corrida(deps).accion, "completar")
+        # La evidencia con bbox conserva su zona; la que no la tiene queda oculta.
+        self.assertEqual(vistos, {"buena": [0.1, 0.1, 0.2, 0.2], "otra": None})
+
+    def test_objetivo_redaccion_bbox_invalida_no_pasa_clave(self):
+        """Sin bbox utilizable el coordinador recibe None (fail-closed)."""
+        perfil = perfil_e2e()
+        vistos = {}
+
+        def coordinar(evidencia_id, _original, **kwargs):
+            vistos[evidencia_id] = kwargs.get("placa_objetivo_bbox")
+            return {"evidencia_id": evidencia_id, "derivada_id": evidencia_id,
+                    "artefactos": []}
+
+        deps, _ = self._deps(["evidencia-1"], perfil=perfil, coord=coordinar)
+        deps["objetivo_redaccion"] = lambda *_a: {"placa_objetivo_por_evidencia": {}}
+
+        self.assertEqual(procesar_corrida(deps).accion, "completar")
+        self.assertEqual(vistos, {"evidencia-1": None})
+
+    def test_objetivo_redaccion_puerto_que_falla_no_conserva_placas(self):
+        """Un fallo de lectura no bloquea la corrida y oculta todas las placas."""
+        perfil = perfil_e2e()
+        vistos = {}
+
+        def coordinar(evidencia_id, _original, **kwargs):
+            vistos[evidencia_id] = kwargs.get("placa_objetivo_bbox")
+            return {"evidencia_id": evidencia_id, "derivada_id": evidencia_id,
+                    "artefactos": []}
+
+        def puerto_que_falla(*_a):
+            raise RuntimeError("lectura no disponible")
+
+        deps, _ = self._deps(["evidencia-1"], perfil=perfil, coord=coordinar)
+        deps["objetivo_redaccion"] = puerto_que_falla
+
+        with self.assertLogs("qtpillo_worker.orquestacion.analisis", level="WARNING") as captura:
+            self.assertEqual(procesar_corrida(deps).accion, "completar")
+
+        self.assertEqual(vistos, {"evidencia-1": None})
+        self.assertTrue(any("objetivo_redaccion_fallido" in linea for linea in captura.output))
+        # El log no filtra la bbox ni bytes: solo analisis y clase de error.
+        self.assertNotIn("lectura no disponible", "\n".join(captura.output))
+
+    def test_objetivo_redaccion_inyectado_gana_sobre_el_puerto(self):
+        """Compat de arneses: el mapa inyectado evita tocar la base."""
+        perfil = perfil_e2e()
+        vistos = {}
+
+        def coordinar(evidencia_id, _original, **kwargs):
+            vistos[evidencia_id] = kwargs.get("placa_objetivo_bbox")
+            return {"evidencia_id": evidencia_id, "derivada_id": evidencia_id,
+                    "artefactos": []}
+
+        def puerto_no_llamado(*_a):
+            raise AssertionError("el puerto no debe invocarse si el mapa viene inyectado")
+
+        deps, _ = self._deps(["evidencia-1"], perfil=perfil, coord=coordinar)
+        deps["placa_objetivo_por_evidencia"] = {"evidencia-1": [0.4, 0.4, 0.1, 0.1]}
+        deps["objetivo_redaccion"] = puerto_no_llamado
+
+        self.assertEqual(procesar_corrida(deps).accion, "completar")
+        self.assertEqual(vistos, {"evidencia-1": [0.4, 0.4, 0.1, 0.1]})
+
     def test_perfil_sin_redaccion_preserva_fallback(self):
         bruto = perfil_valido(minimo_senales=1, familias_obligatorias=["metadatos"])
         # Sin redaccion pero con productores para las etapas del pipeline.
