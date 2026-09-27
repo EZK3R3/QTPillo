@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import type { DecisionRegistradaV1 } from '@contratos/generated/ts/decision_registrada.v1';
 
 import type { VerificacionFirma } from '../custodia/firma.logica';
-import { ChainTimelineComponent, estadoPunto, type EventoCustodiaVista, type IntegridadCadena, type SelloVista } from './chain-timeline.component';
+import { ChainTimelineComponent, estadoPunto, type EventoAuditoriaVista, type EventoCustodiaVista, type IntegridadCadena, type SelloVista } from './chain-timeline.component';
 import { presentacionFirma } from './evento-custodia.component';
 
 /**
@@ -66,6 +66,10 @@ interface Entradas {
   inmediata?: DecisionRegistradaV1 | null;
   firmas?: Readonly<Record<number, VerificacionFirma>> | null;
   sellos?: readonly SelloVista[];
+  auditoria?: readonly EventoAuditoriaVista[];
+  totalAuditoria?: number;
+  cadenaExpandida?: boolean;
+  actividadExpandida?: boolean;
 }
 
 async function pintar(entradas: Entradas) {
@@ -75,6 +79,10 @@ async function pintar(entradas: Entradas) {
   fixture.componentRef.setInput('inmediata', entradas.inmediata ?? null);
   fixture.componentRef.setInput('firmas', entradas.firmas === undefined ? {} : entradas.firmas);
   fixture.componentRef.setInput('sellos', entradas.sellos ?? []);
+  fixture.componentRef.setInput('auditoria', entradas.auditoria ?? []);
+  fixture.componentRef.setInput('totalAuditoria', entradas.totalAuditoria ?? 0);
+  fixture.componentRef.setInput('cadenaExpandida', entradas.cadenaExpandida ?? false);
+  fixture.componentRef.setInput('actividadExpandida', entradas.actividadExpandida ?? false);
   fixture.componentRef.setInput('contexto', { numeroExpediente: 'QTP-2026-000342', origenCaptura: 'live', scoreVigente: { id: 's1', score: 80 } });
   fixture.detectChanges();
   await fixture.whenStable();
@@ -231,5 +239,66 @@ describe('ChainTimelineComponent', () => {
     expect(presentacionFirma(DECISION, null)).toBe('sin-verificar');
     expect(presentacionFirma(DECISION, {})).toBe('verificando');
     expect(presentacionFirma(DECISION, { 3: VALIDA })).toBe('valida');
+  });
+
+  describe('historiales colapsables (CA-cadena-custodia-colapsable)', () => {
+    const ACTIVIDAD: readonly EventoAuditoriaVista[] = [
+      { id: '201', accion: 'verify.publico', actorTipo: 'ciudadano', ocurridoEn: '2026-09-14T16:00:00Z', resultado: 'ok' },
+    ];
+
+    it('las dos secciones nacen plegadas y resumen la secuencia máxima y el último registro con el total', async () => {
+      const desordenada: readonly EventoCustodiaVista[] = [
+        { ...EVENTO_1, secuencia: 3 },
+        { ...EVENTO_1, secuencia: 9 },
+        { ...EVENTO_1, secuencia: 5 },
+      ];
+      const { porTestid } = await pintar({ eventos: desordenada, auditoria: ACTIVIDAD, totalAuditoria: 201 });
+      expect(porTestid('seccion-cadena')).not.toBeNull();
+      expect(porTestid('seccion-actividad')).not.toBeNull();
+      expect(porTestid('toggle-cadena')?.getAttribute('aria-expanded')).toBe('false');
+      expect(porTestid('toggle-actividad')?.getAttribute('aria-expanded')).toBe('false');
+      expect(porTestid('resumen-cadena')?.textContent).toContain('#9');
+      expect(porTestid('resumen-actividad')?.textContent).toContain('201 registros');
+      expect(porTestid('resumen-actividad')?.textContent).toContain('Consulta de la verificación pública');
+    });
+
+    it('cada control emite exclusivamente su salida y refleja su aria-expanded', async () => {
+      const { fixture, porTestid } = await pintar({ eventos: EVENTOS, auditoria: ACTIVIDAD, totalAuditoria: 201 });
+      const emitidas: string[] = [];
+      fixture.componentInstance.abrirCadena.subscribe(() => emitidas.push('cadena'));
+      fixture.componentInstance.abrirActividad.subscribe(() => emitidas.push('actividad'));
+
+      porTestid('toggle-cadena')?.click();
+      expect(emitidas).toEqual(['cadena']);
+
+      porTestid('toggle-actividad')?.click();
+      expect(emitidas).toEqual(['cadena', 'actividad']);
+
+      fixture.componentRef.setInput('cadenaExpandida', true);
+      fixture.detectChanges();
+      expect(porTestid('toggle-cadena')?.getAttribute('aria-expanded')).toBe('true');
+      expect(porTestid('toggle-actividad')?.getAttribute('aria-expanded')).toBe('false');
+      fixture.componentRef.setInput('actividadExpandida', true);
+      fixture.detectChanges();
+      expect(porTestid('toggle-actividad')?.getAttribute('aria-expanded')).toBe('true');
+    });
+
+    it('sin datos no inventa resumen: mensajes vacíos y ningún contador positivo', async () => {
+      const { porTestid, raiz } = await pintar({ eventos: [], auditoria: [], totalAuditoria: 0 });
+      expect(porTestid('resumen-cadena')?.textContent).toContain('no tiene eventos visibles');
+      expect(porTestid('resumen-actividad')?.textContent).toContain('Sin actividad operativa registrada.');
+      expect(raiz.textContent).not.toContain('registros');
+    });
+
+    it('la actividad se marca con un punto circular de 8 px, no con un cuadrado', async () => {
+      const { porTestid } = await pintar({ eventos: EVENTOS, auditoria: ACTIVIDAD, totalAuditoria: 201 });
+      const punto = porTestid('resumen-actividad')?.querySelector<HTMLElement>('.punto-operativo');
+      expect(punto).not.toBeNull();
+      expect(punto?.getAttribute('aria-hidden')).toBe('true');
+      const estilo = getComputedStyle(punto as HTMLElement);
+      expect(estilo.borderRadius).toBe('50%');
+      expect(estilo.width).toBe('8px');
+      expect(punto?.classList.contains('cuadro')).toBe(false);
+    });
   });
 });

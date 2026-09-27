@@ -169,8 +169,15 @@ interface Registro {
   readonly sinFixture: string[];
 }
 
-async function interceptar(page: Page): Promise<Registro> {
+/** Overrides opcionales de los fixtures para el escenario de paginación de actividad. */
+interface OpcionesIntercepcion {
+  /** Filas sintéticas de `auditoria_log` (201 en el escenario de paginación); por defecto, ninguna. */
+  readonly auditoria?: unknown[];
+}
+
+async function interceptar(page: Page, opciones: OpcionesIntercepcion = {}): Promise<Registro> {
   const registro: Registro = { accesos: [], escrituras: [], storageNoPermitido: [], authRed: [], sinFixture: [] };
+  const respuestas: Readonly<Record<string, unknown[]>> = opciones.auditoria ? { ...RESPUESTAS, auditoria_log: opciones.auditoria } : RESPUESTAS;
   const imagenes: Record<string, Buffer> = {
     [RUTA_REDACTADA_1]: await sharp({ create: { width: 960, height: 720, channels: 3, background: { r: 92, g: 108, b: 128 } } }).jpeg({ quality: 70 }).toBuffer(),
     [RUTA_REDACTADA_2]: await sharp({ create: { width: 960, height: 720, channels: 3, background: { r: 120, g: 96, b: 84 } } }).jpeg({ quality: 70 }).toBuffer(),
@@ -210,11 +217,19 @@ async function interceptar(page: Page): Promise<Registro> {
       await route.abort('blockedbyclient');
       return;
     }
-    const filas = RESPUESTAS[recurso];
+    const filas = respuestas[recurso];
     if (!filas) registro.sinFixture.push(recurso);
     const objeto = (peticion.headers()['accept'] ?? '').includes('vnd.pgrst.object');
-    const cuerpo = objeto ? (filas?.[0] ?? null) : (filas ?? []);
-    await route.fulfill({ status: 200, contentType: 'application/json; charset=utf-8', body: JSON.stringify(cuerpo) });
+    const url = new URL(peticion.url());
+    const offset = Number(url.searchParams.get('offset') ?? '0');
+    const limite = url.searchParams.get('limit');
+    const recorte = limite === null ? filas : (filas ?? []).slice(offset, offset + Number(limite));
+    const cuerpo = objeto ? (recorte?.[0] ?? null) : (recorte ?? []);
+    const encabezados: Record<string, string> = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'Content-Range' };
+    if (filas && /count=(exact|planned|estimated)/.test(peticion.headers()['prefer'] ?? '')) {
+      encabezados['Content-Range'] = recorte?.length ? `${offset}-${offset + recorte.length - 1}/${filas.length}` : `*/${filas.length}`;
+    }
+    await route.fulfill({ status: 200, contentType: 'application/json; charset=utf-8', headers: encabezados, body: JSON.stringify(cuerpo) });
   });
 
   await page.route('**/storage/v1/**', async (route) => {
@@ -404,6 +419,90 @@ test.describe('expediente en revisión con datos interceptados (E1, E8)', () => 
     expect(textoDetalle).not.toContain('Trigger');
     expect(textoDetalle).not.toContain('Ed25519');
 
+    expect(registro.escrituras).toEqual([]);
+    expect(registro.storageNoPermitido).toEqual([]);
+    expect(registro.authRed).toEqual([]);
+    expect(registro.sinFixture).toEqual([]);
+  });
+});
+
+test.describe('historiales colapsables del expediente (CA-cadena-custodia-colapsable)', () => {
+  test.skip(() => !configurado, 'Falta apps/web/.env (la clave del almacenamiento de la sesión sale de PUBLIC_SUPABASE_URL)');
+  test.skip(({ isMobile }) => isMobile, 'El backoffice se prueba en escritorio');
+
+  test('resúmenes plegados, ventanas independientes y actividad de 201 con paginación y axe', async ({ page }) => {
+    test.setTimeout(120_000);
+
+    // 201 registros con el mismo `ocurrido_en`: el desempate por id DESC deja 201 primero y 1 último.
+    const AUDITORIA_201 = Array.from({ length: 201 }, (_, i) => ({
+      id: 201 - i,
+      accion: 'verify.publico',
+      actor_tipo: 'ciudadano',
+      ocurrido_en: '2026-09-14T15:00:00Z',
+      resultado: 'ok',
+    }));
+
+    const clave = `sb-${new URL(URL_SUPABASE).hostname.split('.')[0]}-auth-token`;
+    await page.addInitScript(([k, v]) => localStorage.setItem(k, v), [clave, JSON.stringify(sesionSintetica())] as const);
+    const registro = await interceptar(page, { auditoria: AUDITORIA_201 });
+
+    await page.goto(`/backoffice/${REPORTE}`);
+    await expect(page.getByTestId('expediente-cabecera')).toBeVisible();
+
+    // Ambas secciones nacen plegadas con su resumen: la secuencia más alta y el total exacto.
+    await page.locator('#exp-cadena').scrollIntoViewIfNeeded();
+    await expect(page.getByTestId('toggle-cadena')).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.getByTestId('toggle-actividad')).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.getByTestId('resumen-cadena')).toContainText('#4');
+    await expect(page.getByTestId('resumen-actividad')).toContainText('201 registros');
+    await expect(page.getByTestId('resumen-actividad')).toContainText('Consulta de la verificación pública');
+
+    // Abrir y cerrar la cadena no altera el estado de actividad.
+    await page.getByTestId('toggle-cadena').click();
+    const dialogoCadena = page.getByTestId('dialogo-historial-cadena');
+    await expect(dialogoCadena).toBeVisible();
+    await expect(dialogoCadena.getByTestId('evento-custodia')).toHaveCount(4);
+    await expect(page.getByTestId('dialogo-historial-actividad')).toHaveCount(0);
+    await expect(page.getByTestId('toggle-cadena')).toHaveAttribute('aria-expanded', 'true');
+    await dialogoCadena.getByTestId('btn-cerrar-historial').click();
+    await expect(dialogoCadena).toHaveCount(0);
+    await expect(page.getByTestId('toggle-cadena')).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.getByTestId('toggle-actividad')).toHaveAttribute('aria-expanded', 'false');
+
+    // Abrir actividad deja cadena plegada; el historial completo se recorre en su ventana.
+    await page.getByTestId('toggle-actividad').click();
+    const dialogoActividad = page.getByTestId('dialogo-historial-actividad');
+    await expect(dialogoActividad).toBeVisible();
+    await expect(page.getByTestId('toggle-cadena')).toHaveAttribute('aria-expanded', 'false');
+    await expect(dialogoActividad.getByTestId('pagina-actividad')).toHaveText('1–200 de 201');
+    await expect(dialogoActividad.getByTestId('actividad-anterior')).toBeDisabled();
+    await expect(dialogoActividad.getByTestId('actividad-siguiente')).toBeEnabled();
+    await expect(dialogoActividad.locator('.punto-operativo').first()).toBeVisible();
+    const tipoMarcador = await dialogoActividad.locator('.punto-operativo').first().evaluate((el) => getComputedStyle(el).borderRadius);
+    expect(tipoMarcador).toBe('50%');
+
+    await dialogoActividad.getByTestId('actividad-siguiente').click();
+    await expect(dialogoActividad.getByTestId('pagina-actividad')).toHaveText('201–201 de 201');
+    await expect(dialogoActividad.getByTestId('actividad-anterior')).toBeEnabled();
+    await expect(dialogoActividad.getByTestId('actividad-siguiente')).toBeDisabled();
+    await expect(dialogoActividad.locator('.punto-operativo')).toHaveCount(1);
+
+    // Axe sobre la ventana abierta en claro y oscuro.
+    await emularEsquema(page, 'light');
+    expect(await violacionesSerias(page)).toEqual([]);
+    await emularEsquema(page, 'dark');
+    expect(await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(true);
+    expect(await violacionesSerias(page)).toEqual([]);
+
+    // Volver y cerrar: la ventana de actividad no toca la cadena.
+    await dialogoActividad.getByTestId('actividad-anterior').click();
+    await expect(dialogoActividad.getByTestId('pagina-actividad')).toHaveText('1–200 de 201');
+    await dialogoActividad.getByTestId('btn-cerrar-historial').click();
+    await expect(dialogoActividad).toHaveCount(0);
+    await expect(page.getByTestId('toggle-actividad')).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.getByTestId('toggle-cadena')).toHaveAttribute('aria-expanded', 'false');
+
+    // Invariantes de red del flujo de lectura.
     expect(registro.escrituras).toEqual([]);
     expect(registro.storageNoPermitido).toEqual([]);
     expect(registro.authRed).toEqual([]);

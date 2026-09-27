@@ -17,21 +17,65 @@ type Filas = Record<string, unknown>;
 interface Respuesta {
   readonly data: unknown;
   readonly error: unknown;
+  readonly count?: number;
 }
 
-/** Constructor encadenable y «thenable» como el de supabase-js; cada tabla responde sus filas sin filtrar. */
+/** Registro de lo que cada tabla encadenó: columnas, conteo, orden y rango solicitados. */
+export interface LlamadaFalsa {
+  readonly tabla: string;
+  select: string | null;
+  count: string | null;
+  readonly orden: { columna: string; ascendente: boolean }[];
+  range: [number, number] | null;
+}
+
+function ordenarPor(lista: Filas[], columna: string, ascendente: boolean): Filas[] {
+  return [...lista].sort((a, b) => {
+    const va = a[columna] as string | number | null | undefined;
+    const vb = b[columna] as string | number | null | undefined;
+    if (va === vb) return 0;
+    if (va === null || va === undefined) return 1;
+    if (vb === null || vb === undefined) return -1;
+    return (va < vb ? -1 : 1) * (ascendente ? 1 : -1);
+  });
+}
+
+/** Constructor encadenable y «thenable» como el de supabase-js; aplica el orden y el rango solicitados. */
 function clienteFalso(tablas: Record<string, Filas[] | Error>, rpc: Record<string, unknown[]> = {}) {
   const consultas: string[] = [];
+  const llamadas: LlamadaFalsa[] = [];
   const construir = (tabla: string) => {
     let unica = false;
+    const llamada: LlamadaFalsa = { tabla, select: null, count: null, orden: [], range: null };
+    llamadas.push(llamada);
     const respuesta = (): Respuesta => {
       const filas = tablas[tabla];
       if (filas instanceof Error) return { data: null, error: filas };
-      const lista = filas ?? [];
-      return { data: unica ? (lista[0] ?? null) : lista, error: null };
+      let lista = filas ?? [];
+      for (const { columna, ascendente } of llamada.orden) lista = ordenarPor(lista, columna, ascendente);
+      const total = lista.length;
+      const recortada = llamada.range ? lista.slice(llamada.range[0], llamada.range[1] + 1) : lista;
+      return { data: unica ? (recortada[0] ?? null) : recortada, error: null, count: total };
     };
     const builder: Record<string, unknown> = {};
-    for (const metodo of ['select', 'eq', 'is', 'order', 'limit', 'in', 'gte', 'lte']) builder[metodo] = () => builder;
+    for (const metodo of ['eq', 'is', 'in', 'gte', 'lte']) builder[metodo] = () => builder;
+    builder['select'] = (columnas: string, opciones?: { count?: string }) => {
+      llamada.select = columnas;
+      llamada.count = opciones?.count ?? null;
+      return builder;
+    };
+    builder['order'] = (columna: string, opciones?: { ascending?: boolean }) => {
+      llamada.orden.push({ columna, ascendente: opciones?.ascending !== false });
+      return builder;
+    };
+    builder['limit'] = (n: number) => {
+      llamada.range = [0, n - 1];
+      return builder;
+    };
+    builder['range'] = (desde: number, hasta: number) => {
+      llamada.range = [desde, hasta];
+      return builder;
+    };
     builder['maybeSingle'] = () => {
       unica = true;
       return builder;
@@ -45,7 +89,7 @@ function clienteFalso(tablas: Record<string, Filas[] | Error>, rpc: Record<strin
     schema: () => ({ from: construir }),
     rpc: (nombre: string) => Promise.resolve({ data: rpc[nombre] ?? [], error: null }),
   };
-  return { cliente, consultas };
+  return { cliente, consultas, llamadas };
 }
 
 const REPORTE_FILA = {
@@ -132,7 +176,7 @@ function montar(tablas: Record<string, Filas[] | Error>) {
       { provide: SesionService, useValue: { uid: () => 'validador' } },
     ],
   });
-  return { servicio: TestBed.inject(ExpedienteService), consultas: falso.consultas };
+  return { servicio: TestBed.inject(ExpedienteService), consultas: falso.consultas, llamadas: falso.llamadas };
 }
 
 describe('ExpedienteService.cargar (T14/T15)', () => {
@@ -192,5 +236,65 @@ describe('ExpedienteService.cargar (T14/T15)', () => {
     TestBed.resetTestingModule();
     const sinReporte = montar({ ...tablasCompletas(), reportes: [] });
     expect(await sinReporte.servicio.cargar(REPORTE)).toBeNull();
+  });
+});
+
+describe('ExpedienteService.actividadOperativa (CA-cadena-custodia-colapsable)', () => {
+  /** 201 registros con el mismo `ocurrido_en`: el desempate por id DESC decide «más reciente». */
+  const fila = (id: number): Filas => ({ id, accion: 'verify.publico', actor_tipo: 'ciudadano', ocurrido_en: '2026-09-14T14:00:00Z', resultado: 'ok' });
+  const volumen = (total: number): Filas[] => Array.from({ length: total }, (_, i) => fila(total - i));
+
+  it('la carga inicial pide una sola actividad descendente con conteo exacto y solo columnas permitidas', async () => {
+    const tablas = tablasCompletas();
+    tablas['auditoria_log'] = volumen(201);
+    const { servicio, llamadas } = montar(tablas);
+    const d = await servicio.cargar(REPORTE);
+    expect(d?.totalAuditoria).toBe(201);
+    expect(d?.auditoria).toHaveLength(1);
+    expect(d?.auditoria[0]?.id).toBe('201');
+
+    const inicial = llamadas.find((l) => l.tabla === 'auditoria_log');
+    expect(inicial?.select?.split(', ').sort()).toEqual(['accion', 'actor_tipo', 'id', 'ocurrido_en', 'resultado']);
+    expect(inicial?.count).toBe('exact');
+    expect(inicial?.orden).toEqual([
+      { columna: 'ocurrido_en', ascendente: false },
+      { columna: 'id', ascendente: false },
+    ]);
+    expect(inicial?.range).toEqual([0, 0]);
+  });
+
+  it('pagina de 200: página 0 trae 0..199 y la 1 el resto, con el total exacto', async () => {
+    const tablas = tablasCompletas();
+    tablas['auditoria_log'] = volumen(201);
+    const { servicio, llamadas } = montar(tablas);
+
+    const p0 = await servicio.actividadOperativa(REPORTE, 0);
+    expect(p0.pagina).toBe(0);
+    expect(p0.total).toBe(201);
+    expect(p0.filas).toHaveLength(200);
+    expect(p0.filas[0]?.id).toBe('201');
+
+    const p1 = await servicio.actividadOperativa(REPORTE, 1);
+    expect(p1.pagina).toBe(1);
+    expect(p1.total).toBe(201);
+    expect(p1.filas).toHaveLength(1);
+    expect(p1.filas[0]?.id).toBe('1');
+
+    const paginas = llamadas.filter((l) => l.tabla === 'auditoria_log');
+    expect(paginas.map((l) => l.range)).toEqual([
+      [0, 199],
+      [200, 399],
+    ]);
+    expect(paginas[0]?.select).toBe('id, accion, actor_tipo, ocurrido_en, resultado');
+  });
+
+  it('una lectura de actividad que falla deja el resumen en cero y rechaza en la ventana', async () => {
+    const tablas = tablasCompletas();
+    tablas['auditoria_log'] = new Error('permission denied');
+    const { servicio } = montar(tablas);
+    const d = await servicio.cargar(REPORTE);
+    expect(d?.totalAuditoria).toBe(0);
+    expect(d?.auditoria).toEqual([]);
+    await expect(servicio.actividadOperativa(REPORTE, 0)).rejects.toThrow();
   });
 });

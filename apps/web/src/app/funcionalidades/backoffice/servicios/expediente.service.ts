@@ -49,6 +49,11 @@ import {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ZONA_BOGOTA = 'America/Bogota';
 
+/** Columnas de `auditoria_log` que ve el expediente: nunca `ip`, `user_agent`, `actor_id` ni `detalle`. */
+const COLUMNAS_ACTIVIDAD = 'id, accion, actor_tipo, ocurrido_en, resultado' as const;
+/** Tamaño de página de la actividad operativa en su ventana (compatible con el volumen actual). */
+export const TAMANO_PAGINA_ACTIVIDAD = 200;
+
 export interface ReporteExpediente {
   readonly id: string;
   readonly numeroExpediente: string | null;
@@ -136,6 +141,14 @@ export interface EventoCustodiaExpediente extends EventoCustodiaVista {
   readonly firma?: string | null;
 }
 
+/** Página del historial de actividad operativa (200 registros por página, orden estable). */
+export interface PaginaActividadOperativa {
+  readonly filas: readonly EventoAuditoriaVista[];
+  /** Total exacto del historial del reporte; nunca el tamaño de la página. */
+  readonly total: number;
+  readonly pagina: number;
+}
+
 export interface ExpedienteCompleto {
   readonly reporte: ReporteExpediente;
   readonly originales: readonly EvidenciaOriginal[];
@@ -148,7 +161,10 @@ export interface ExpedienteCompleto {
   /** false si la lectura de soportes normativos no está permitida o falló. */
   readonly soportesDisponibles: boolean;
   readonly custodia: readonly EventoCustodiaExpediente[];
+  /** Solo el registro más reciente (el resumen); el historial completo va por `actividadOperativa()`. */
   readonly auditoria: readonly EventoAuditoriaVista[];
+  /** Conteo exacto de `auditoria_log` del reporte; `0` si la lectura accesoria falló. */
+  readonly totalAuditoria: number;
   readonly integridad: IntegridadCadena | null;
   readonly sellos: readonly SelloVista[];
   readonly decisiones: readonly DecisionPrevia[];
@@ -222,10 +238,11 @@ export class ExpedienteService {
           .order('secuencia'),
         c
           .from('auditoria_log')
-          .select('id, accion, actor_tipo, ocurrido_en, resultado')
+          .select(COLUMNAS_ACTIVIDAD, { count: 'exact' })
           .eq('reporte_id', id)
-          .order('ocurrido_en')
-          .limit(200),
+          .order('ocurrido_en', { ascending: false })
+          .order('id', { ascending: false })
+          .limit(1),
         c.rpc('verificar_cadena', { p_reporte_id: id }),
         c
           .from('decisiones')
@@ -289,6 +306,8 @@ export class ExpedienteService {
       neurocntEjecucionId: x.neurocnt_ejecucion_id ?? null,
     }));
     const filasCustodia = custodia.data ?? [];
+    const filasAuditoria = auditoria.error ? [] : (auditoria.data ?? []);
+    const totalAuditoria = auditoria.error ? 0 : (auditoria.count ?? filasAuditoria.length);
     const filasCorridas = corridas.error ? null : (corridas.data ?? []);
     const filasNeurocnt = neurocnt.error ? [] : (neurocnt.data ?? []);
     const vigente = filasCorridas?.[0] ?? null;
@@ -393,13 +412,8 @@ export class ExpedienteService {
         claveFirmaId: e.clave_firma_id,
         payload: e.payload && typeof e.payload === 'object' && !Array.isArray(e.payload) ? (e.payload as Record<string, unknown>) : {},
       })),
-      auditoria: (auditoria.error ? [] : (auditoria.data ?? [])).map((a) => ({
-        id: String(a.id),
-        accion: a.accion,
-        actorTipo: a.actor_tipo,
-        ocurridoEn: a.ocurrido_en,
-        resultado: a.resultado,
-      })),
+      auditoria: filasAuditoria.map((a) => this.aActividad(a)),
+      totalAuditoria,
       integridad: filaIntegridad
         ? {
             integra: filaIntegridad.integra,
@@ -458,6 +472,36 @@ export class ExpedienteService {
       claves,
       picoPlaca: datosPicoPlaca,
     };
+  }
+
+  /**
+   * Historial completo de actividad operativa del reporte, página a página (200 registros), siempre en
+   * `ocurrido_en DESC, id DESC` y solo con las cinco columnas permitidas. Propaga el error: la ventana
+   * distingue «falló» de «sin actividad» y ofrece reintento en lugar de mostrar una lista vacía.
+   */
+  async actividadOperativa(reporteId: string, pagina = 0): Promise<PaginaActividadOperativa> {
+    const desde = pagina * TAMANO_PAGINA_ACTIVIDAD;
+    const { data, error, count } = await this.supabase.cliente
+      .from('auditoria_log')
+      .select(COLUMNAS_ACTIVIDAD, { count: 'exact' })
+      .eq('reporte_id', reporteId)
+      .order('ocurrido_en', { ascending: false })
+      .order('id', { ascending: false })
+      .range(desde, desde + TAMANO_PAGINA_ACTIVIDAD - 1);
+    if (error) throw error;
+    const filas = (data ?? []).map((a) => this.aActividad(a));
+    return { filas, total: count ?? filas.length, pagina };
+  }
+
+  /** Fila de `auditoria_log` → vista de actividad del expediente (sin campos administrativos). */
+  private aActividad(a: {
+    readonly id: number;
+    readonly accion: string;
+    readonly actor_tipo: string;
+    readonly ocurrido_en: string;
+    readonly resultado: string;
+  }): EventoAuditoriaVista {
+    return { id: String(a.id), accion: a.accion, actorTipo: a.actor_tipo, ocurridoEn: a.ocurrido_en, resultado: a.resultado };
   }
 
   /**

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import type { DecisionRegistradaV1 } from '@contratos/generated/ts/decision_registrada.v1';
 
@@ -73,7 +73,7 @@ const PROVEEDOR: Readonly<Record<string, string>> = { opentimestamps: 'OpenTimes
 const OBJETIVO: Readonly<Record<string, string>> = { expediente: 'cabeza del expediente', evidencia: 'evidencia' };
 
 /** Acciones de `auditoria_log` más frecuentes en el expediente, en palabras del personal. */
-const ACCION_AUDITORIA: Readonly<Record<string, string>> = {
+export const ACCION_AUDITORIA: Readonly<Record<string, string>> = {
   'evidencia.url_firmada': 'Descarga de una evidencia',
   'api.decision_firmada': 'Decisión firmada por la API',
   'api.sello_solicitado': 'Sello de tiempo solicitado por la API',
@@ -165,22 +165,45 @@ export function estadoPunto(secuencia: number, integridad: IntegridadCadena | nu
       </qx-aviso>
     }
 
-    <h3 class="subtitulo">Eventos encadenados</h3>
-    @if (eventos().length) {
-      <div class="linea" role="list" aria-label="Eventos de la cadena de custodia">
-        @for (e of eventos(); track e.secuencia) {
-          <qx-evento-custodia
-            [evento]="e"
-            [punto]="punto(e.secuencia)"
-            [ruptura]="e.secuencia === integridad()?.primeraRuptura"
-            [firmas]="firmas()"
-            [contexto]="contexto()"
-          />
+    <section class="historial" data-testid="seccion-cadena">
+      <h3 class="subtitulo">
+        <button
+          type="button"
+          class="control"
+          data-testid="toggle-cadena"
+          aria-controls="panel-historial-cadena"
+          [attr.aria-expanded]="cadenaExpandida()"
+          (click)="abrirCadena.emit()"
+        >
+          <span class="control-titulo">Eventos encadenados</span>
+          <span class="control-resumen" data-testid="resumen-cadena">
+            @if (ultimoEvento(); as e) {
+              <span class="secuencia">#{{ e.secuencia }}</span> {{ accion(e.accion) }} · {{ actor(e.actorTipo) }} ·
+              <time [attr.datetime]="e.ocurridoEn">{{ fecha(e.ocurridoEn) }}</time>
+            } @else {
+              La cadena todavía no tiene eventos visibles.
+            }
+          </span>
+        </button>
+      </h3>
+      <div id="panel-historial-cadena" class="panel" [hidden]="!cadenaExpandida()">
+        @if (eventos().length) {
+          <div class="linea" role="list" aria-label="Eventos de la cadena de custodia">
+            @for (e of eventos(); track e.secuencia) {
+              <qx-evento-custodia
+                [evento]="e"
+                [punto]="punto(e.secuencia)"
+                [ruptura]="e.secuencia === integridad()?.primeraRuptura"
+                [firmas]="firmas()"
+                [contexto]="contexto()"
+              />
+            }
+          </div>
+        } @else {
+          <p class="vacio">La cadena todavía no tiene eventos visibles.</p>
         }
       </div>
-    } @else {
-      <p class="vacio">La cadena todavía no tiene eventos visibles.</p>
-    }
+    </section>
 
     @if (inmediataVisible(); as i) {
       <div class="inmediata" role="note" aria-label="Confirmación inmediata de la API de custodia" data-estado="sin-verificar" data-testid="evento-custodia-inmediato">
@@ -198,19 +221,33 @@ export function estadoPunto(secuencia: number, integridad: IntegridadCadena | nu
       </div>
     }
 
-    <h3 class="subtitulo">Actividad operativa <span class="sin-hash">sin encadenar: no verificable criptográficamente</span></h3>
-    @if (auditoria().length) {
-      <ol class="operativa" data-testid="auditoria-operativa">
-        @for (a of auditoria(); track a.id) {
-          <li>
-            <span class="cuadro" aria-hidden="true"></span>
-            {{ accionAuditoria(a.accion) }} · {{ actor(a.actorTipo) }} · <time [attr.datetime]="a.ocurridoEn">{{ fecha(a.ocurridoEn) }}</time> · {{ a.resultado }}
-          </li>
-        }
-      </ol>
-    } @else {
-      <p class="vacio">Sin actividad operativa registrada.</p>
-    }
+    <section class="historial" data-testid="seccion-actividad">
+      <h3 class="subtitulo">
+        <button
+          type="button"
+          class="control"
+          data-testid="toggle-actividad"
+          aria-controls="panel-historial-actividad"
+          [attr.aria-expanded]="actividadExpandida()"
+          (click)="abrirActividad.emit()"
+        >
+          <span class="control-titulo">Actividad operativa <span class="sin-hash">sin encadenar: no verificable criptográficamente</span></span>
+          <span class="control-resumen" data-testid="resumen-actividad">
+            @if (ultimaActividad(); as a) {
+              <span class="punto-operativo" aria-hidden="true"></span>
+              {{ accionAuditoria(a.accion) }} · {{ actor(a.actorTipo) }} ·
+              <time [attr.datetime]="a.ocurridoEn">{{ fecha(a.ocurridoEn) }}</time> · {{ a.resultado }} ·
+              <span class="total">{{ totalAuditoria() }} {{ totalAuditoria() === 1 ? 'registro' : 'registros' }}</span>
+            } @else {
+              Sin actividad operativa registrada.
+            }
+          </span>
+        </button>
+      </h3>
+      <div id="panel-historial-actividad" class="panel" [hidden]="!actividadExpandida()">
+        <p class="vacio">El historial completo se recorre en su ventana.</p>
+      </div>
+    </section>
   `,
   styles: `
     :host { display: flex; flex-direction: column; gap: var(--qx-space-2); font-size: var(--qx-size-sm); }
@@ -234,15 +271,22 @@ export function estadoPunto(secuencia: number, integridad: IntegridadCadena | nu
     .detalle { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; color: var(--qx-text-muted); font-size: var(--qx-size-xs); }
     .secuencia { font-family: var(--qx-font-mono); color: var(--qx-text-muted); }
     .marca-inmediata { color: var(--qx-info); margin-left: var(--qx-space-1); font-size: var(--qx-size-xs); }
-    ol { list-style: none; margin: 0; padding: 0; }
-    .operativa li { display: flex; align-items: center; gap: var(--qx-space-2); padding: 2px 0; color: var(--qx-text-muted); font-size: var(--qx-size-xs); }
-    .cuadro { flex: none; width: 8px; height: 8px; border: 1.5px solid var(--qx-border); }
+    .historial { display: flex; flex-direction: column; }
+    .control { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: var(--qx-space-1) var(--qx-space-2); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius-sm); background: var(--qx-bg-subtle); color: var(--qx-text); font: inherit; text-align: left; cursor: pointer; }
+    .control:hover { border-color: var(--qx-border); }
+    .control-titulo { font-weight: var(--qx-weight-bold); font-size: var(--qx-size-sm); }
+    .control-resumen { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; color: var(--qx-text-muted); font-size: var(--qx-size-xs); }
+    .control-resumen .total { color: var(--qx-text-body); }
+    .panel { padding: var(--qx-space-2) 0 0 var(--qx-space-2); }
+    .punto-operativo { flex: none; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--qx-text-muted); }
     .vacio { margin: 0; color: var(--qx-text-muted); }
   `,
 })
 export class ChainTimelineComponent {
   readonly eventos = input.required<readonly EventoCustodiaVista[]>();
   readonly auditoria = input<readonly EventoAuditoriaVista[]>([]);
+  /** Total exacto de `auditoria_log` del reporte; el resumen lo muestra. `0` si la lectura accesoria falló. */
+  readonly totalAuditoria = input(0);
   readonly integridad = input<IntegridadCadena | null>(null);
   readonly sellos = input<readonly SelloVista[]>([]);
   /** Respuesta literal de la API tras decidir (`decision_registrada.v1`); se oculta cuando la base ya trae ese evento. */
@@ -251,6 +295,13 @@ export class ChainTimelineComponent {
   readonly firmas = input<Readonly<Record<number, VerificacionFirma>> | null>(null);
   /** Datos del expediente para las alarmas del payload (número, origen, score vigente, órdenes de evidencia). */
   readonly contexto = input<ContextoCadena>({});
+  /** Estado de cada historial, gobernado por el padre; activar el control abre su ventana. */
+  readonly cadenaExpandida = input(false);
+  readonly actividadExpandida = input(false);
+
+  /** El control de una sección se activó: el padre abre (o deduplica) su ventana. */
+  readonly abrirCadena = output<void>();
+  readonly abrirActividad = output<void>();
 
   protected readonly fecha = formatearFechaHora;
   protected readonly etiquetaFirma = ETIQUETA_FIRMA;
@@ -264,6 +315,13 @@ export class ChainTimelineComponent {
       this.firmas() ?? {},
     ),
   );
+  /** Evento de custodia más reciente por secuencia máxima (aunque la lista no venga ordenada). */
+  protected readonly ultimoEvento = computed<EventoCustodiaVista | null>(() => {
+    const eventos = this.eventos();
+    return eventos.length ? eventos.reduce((max, e) => (e.secuencia > max.secuencia ? e : max)) : null;
+  });
+  /** Actividad más reciente: la primera fila del historial ya ordenado (`ocurrido_en DESC, id DESC`). */
+  protected readonly ultimaActividad = computed<EventoAuditoriaVista | null>(() => this.auditoria()[0] ?? null);
   protected readonly textoFirmas = computed(() => {
     const r = this.resumen();
     const decisionesSinFirma = this.eventos().filter((e) => e.accion === 'decision_registrada' && !e.firmado).length;

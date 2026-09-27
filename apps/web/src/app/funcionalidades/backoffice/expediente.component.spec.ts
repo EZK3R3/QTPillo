@@ -6,7 +6,7 @@ import { provideRouter } from '@angular/router';
 import type { DecisionRegistradaV1 } from '@contratos/generated/ts/decision_registrada.v1';
 import type { ScoreCardV3 } from '@contratos/generated/ts/score_card.v3';
 import * as noble from '@noble/ed25519';
-import { of } from 'rxjs';
+import { Subject } from 'rxjs';
 import { vi } from 'vitest';
 
 import { AccesoNoRegistrado } from '../../compartido/clientes/acceso-evidencia';
@@ -19,6 +19,7 @@ import type { ResultadoDecision } from './decision/puerto-decision';
 import { ExpedienteComponent } from './expediente.component';
 import { expedienteCompleto } from './expediente/expediente.fixtures';
 import { GuiaEstadosDialogoComponent } from './expediente/guia-estados-dialogo.component';
+import { HistorialesDialogoComponent } from './expediente/historiales-dialogo.component';
 import { MotivoOriginalComponent } from './motivo-original.component';
 import { leerDetalleMotor, leerGuardrails } from './propuestas.logica';
 import { BandejaService } from './servicios/bandeja.service';
@@ -160,6 +161,7 @@ function expediente(esPropio = false): ExpedienteCompleto {
       { secuencia: 2, accion: 'score_calculado', actorTipo: 'sistema', ocurridoEn: '2026-09-14T14:05:00Z', hash: 'c'.repeat(64), firmado: false },
     ],
     auditoria: [],
+    totalAuditoria: 0,
     integridad: { integra: true, eventos: 2, primeraRuptura: null, hashCabeza: 'c'.repeat(64) },
     sellos: [],
     decisiones: [],
@@ -193,6 +195,7 @@ async function montar(datos: ExpedienteCompleto, opciones: Opciones = {}) {
   const servicio = {
     cargar: vi.fn(async () => datos),
     descargarDerivada: vi.fn(opciones.descargar ?? (async (d: { id: string; ruta: string }) => `blob:${d.ruta.split('/').pop() ?? ''}`)),
+    actividadOperativa: vi.fn(async () => ({ filas: [], total: 0, pagina: 0 })),
   };
   const decision = { via: 'insert', catalogo: vi.fn(async () => []), buscarPorExpediente: vi.fn(async () => null), registrar: vi.fn(async () => SIN_FIRMA) };
   const cerrar = vi.fn();
@@ -203,8 +206,15 @@ async function montar(datos: ExpedienteCompleto, opciones: Opciones = {}) {
     ),
   };
   const motivo = opciones.motivo === undefined ? 'auditoria_custodia' : opciones.motivo;
+  /** Cierres de los diálogos abiertos, para que el spec decida cuándo se cierran (Escape, fondo o botón). */
+  const cierres: Subject<unknown>[] = [];
   const dialog = {
-    open: vi.fn((componente: unknown) => ({ closed: of(componente === MotivoOriginalComponent ? motivo : true) })),
+    open: vi.fn((componente: unknown) => {
+      const closed = new Subject<unknown>();
+      cierres.push(closed);
+      if (componente === MotivoOriginalComponent) queueMicrotask(() => { closed.next(motivo); closed.complete(); });
+      return { closed };
+    }),
     openDialogs: [] as unknown[],
   };
   TestBed.configureTestingModule({
@@ -247,6 +257,7 @@ async function montar(datos: ExpedienteCompleto, opciones: Opciones = {}) {
     original,
     cerrar,
     dialog,
+    cierres,
     refrescar,
     porTestid: (id: string) => raiz.querySelector<HTMLElement>(`[data-testid="${id}"]`),
     todos: (id: string) => [...raiz.querySelectorAll<HTMLElement>(`[data-testid="${id}"]`)],
@@ -641,6 +652,55 @@ describe('ExpedienteComponent', { timeout: 20_000 }, () => {
       await refrescar();
       expect(porTestid('imagen-original')).toBeNull();
       expect(porTestid('original-error')?.textContent).toContain('API-VENCIDO');
+    });
+  });
+
+  describe('historiales independientes (CA-cadena-custodia-colapsable)', () => {
+    it('abrir cadena despliega solo su sección, no recarga el expediente y cerrar la repliega', async () => {
+      const d = expediente();
+      const { porTestid, refrescar, dialog, cierres, servicio } = await montar(d);
+      expect(porTestid('toggle-cadena')?.getAttribute('aria-expanded')).toBe('false');
+      expect(porTestid('toggle-actividad')?.getAttribute('aria-expanded')).toBe('false');
+      expect(servicio.cargar).toHaveBeenCalledTimes(1);
+
+      porTestid('toggle-cadena')?.click();
+      await refrescar();
+      await vi.waitFor(() => expect(dialog.open).toHaveBeenCalledTimes(1));
+      expect(dialog.open).toHaveBeenCalledWith(
+        HistorialesDialogoComponent,
+        expect.objectContaining({ data: expect.objectContaining({ tipo: 'custodia', eventos: d.custodia, integridad: d.integridad }) }),
+      );
+      expect(porTestid('toggle-cadena')?.getAttribute('aria-expanded')).toBe('true');
+      expect(porTestid('toggle-actividad')?.getAttribute('aria-expanded')).toBe('false');
+      expect(servicio.cargar).toHaveBeenCalledTimes(1);
+
+      cierres[0]?.next(true);
+      cierres[0]?.complete();
+      await refrescar();
+      expect(porTestid('toggle-cadena')?.getAttribute('aria-expanded')).toBe('false');
+      expect(porTestid('toggle-actividad')?.getAttribute('aria-expanded')).toBe('false');
+    });
+
+    it('abrir actividad mientras la cadena sigue abierta y cerrar solo repliega actividad', async () => {
+      const { porTestid, refrescar, dialog, cierres } = await montar(expediente());
+
+      porTestid('toggle-cadena')?.click();
+      await vi.waitFor(() => expect(dialog.open).toHaveBeenCalledTimes(1));
+      porTestid('toggle-actividad')?.click();
+      await vi.waitFor(() => expect(dialog.open).toHaveBeenCalledTimes(2));
+      expect(dialog.open).toHaveBeenLastCalledWith(
+        HistorialesDialogoComponent,
+        expect.objectContaining({ data: { tipo: 'actividad', reporteId: REPORTE } }),
+      );
+      await refrescar();
+      expect(porTestid('toggle-cadena')?.getAttribute('aria-expanded')).toBe('true');
+      expect(porTestid('toggle-actividad')?.getAttribute('aria-expanded')).toBe('true');
+
+      cierres[1]?.next(true);
+      cierres[1]?.complete();
+      await refrescar();
+      expect(porTestid('toggle-actividad')?.getAttribute('aria-expanded')).toBe('false');
+      expect(porTestid('toggle-cadena')?.getAttribute('aria-expanded')).toBe('true');
     });
   });
 });

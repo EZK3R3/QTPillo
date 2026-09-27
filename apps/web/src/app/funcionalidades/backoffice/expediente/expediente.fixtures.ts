@@ -220,6 +220,7 @@ export function expedienteCompleto(parcial: Partial<ExpedienteCompleto> = {}): E
       { secuencia: 2, accion: 'expediente_asignado', actorTipo: 'sistema', ocurridoEn: '2026-09-14T14:00:00Z', hash: 'c'.repeat(64), firmado: false, payload: { numero_expediente: 'QTP-2026-000342' } },
     ],
     auditoria: [],
+    totalAuditoria: 0,
     integridad: { integra: true, eventos: 2, primeraRuptura: null, hashCabeza: 'c'.repeat(64) },
     sellos: [],
     decisiones: [],

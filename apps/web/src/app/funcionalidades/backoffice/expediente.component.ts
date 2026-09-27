@@ -259,11 +259,16 @@ const SECCIONES: readonly { readonly id: string; readonly etiqueta: string }[] =
                     <qx-chain-timeline
                       [eventos]="d.custodia"
                       [auditoria]="d.auditoria"
+                      [totalAuditoria]="d.totalAuditoria"
                       [integridad]="d.integridad"
                       [sellos]="d.sellos"
                       [inmediata]="decisionInmediata()"
                       [firmas]="firmas()"
                       [contexto]="contextoCadena()"
+                      [cadenaExpandida]="cadenaAbierta()"
+                      [actividadExpandida]="actividadAbierta()"
+                      (abrirCadena)="abrirHistorialCadena()"
+                      (abrirActividad)="abrirHistorialActividad()"
                     />
                   } @placeholder {
                     <qx-esqueleto [lineas]="6" />
@@ -372,6 +377,9 @@ export class ExpedienteComponent {
   protected readonly decisionInmediata = signal<DecisionRegistradaV1 | null>(null);
   /** Verificación Ed25519 en el navegador por secuencia (vacío mientras verifica). */
   protected readonly firmas = signal<Readonly<Record<number, VerificacionFirma>>>({});
+  /** Historiales: cada ventana repliega solo su propia sección al cerrarse. */
+  protected readonly cadenaAbierta = signal(false);
+  protected readonly actividadAbierta = signal(false);
 
   private readonly decision = viewChild(DecisionComponent);
   /** Contador de solicitudes del original: una respuesta de una solicitud vieja se cierra y se descarta. */
@@ -545,6 +553,38 @@ export class ExpedienteComponent {
   protected async abrirGuiaCompleta(): Promise<void> {
     const { abrirGuiaEstados } = await import('./expediente/guia-estados-dialogo.component');
     abrirGuiaEstados(this.dialog, { pestana: 'estados', estado: this.datos()?.reporte.estado ?? null });
+  }
+
+  /**
+   * Abre el historial de la cadena en su ventana (import diferido). El `DialogRef` repliega solo esta
+   * sección al cerrarse —botón, Escape o fondo—; mientras esté abierta el control queda desplegado. No
+   * recarga el expediente y no toca el historial de actividad.
+   */
+  protected async abrirHistorialCadena(): Promise<void> {
+    const datos = this.datos();
+    if (!datos || this.cadenaAbierta()) return;
+    const { abrirHistorialCadena } = await import('./expediente/historiales-dialogo.component');
+    const ref = abrirHistorialCadena(this.dialog, {
+      tipo: 'custodia',
+      eventos: datos.custodia,
+      integridad: datos.integridad,
+      firmas: this.firmas(),
+      contexto: this.contextoCadena(),
+    });
+    if (!ref) return;
+    this.cadenaAbierta.set(true);
+    ref.closed.subscribe(() => this.cadenaAbierta.set(false));
+  }
+
+  /** Abre el historial de actividad operativa, paginado en su propia ventana. Independiente del de cadena. */
+  protected async abrirHistorialActividad(): Promise<void> {
+    const datos = this.datos();
+    if (!datos || this.actividadAbierta()) return;
+    const { abrirHistorialActividad } = await import('./expediente/historiales-dialogo.component');
+    const ref = abrirHistorialActividad(this.dialog, { tipo: 'actividad', reporteId: datos.reporte.id });
+    if (!ref) return;
+    this.actividadAbierta.set(true);
+    ref.closed.subscribe(() => this.actividadAbierta.set(false));
   }
 
   protected alElegirEvidencia(id: string): void {
