@@ -48,10 +48,10 @@ export type DatosHistorial = DatosHistorialCustodia | DatosHistorialActividad;
   template: `
     @if (custodia(); as c) {
       <h2 id="qx-historial-cadena-titulo" class="titulo">Eventos encadenados</h2>
-      <p class="nota">La cadena completa, en orden de secuencia. Su integridad la recalcula la base; cada firma se verifica en este navegador.</p>
-      @if (c.eventos.length) {
+      <p class="nota">La cadena completa, del más reciente al más antiguo. Su integridad la recalcula la base; cada firma se verifica en este navegador.</p>
+      @if (eventosCadena().length) {
         <div class="linea" role="list" aria-label="Eventos de la cadena de custodia">
-          @for (e of c.eventos; track e.secuencia) {
+          @for (e of eventosCadena(); track e.secuencia) {
             <qx-evento-custodia
               [evento]="e"
               [punto]="punto(e.secuencia)"
@@ -96,18 +96,18 @@ export type DatosHistorial = DatosHistorialCustodia | DatosHistorialActividad;
     </div>
   `,
   styles: `
-    :host { display: flex; flex-direction: column; gap: var(--qx-space-3); width: min(720px, calc(100vw - 2 * var(--qx-space-4))); max-height: calc(100dvh - 2 * var(--qx-space-5)); padding: var(--qx-space-5); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius-lg); background: var(--qx-bg); color: var(--qx-text-body); box-shadow: var(--qx-shadow-3); font-size: var(--qx-size-sm); }
-    .titulo { margin: 0; font-size: var(--qx-size-h3); color: var(--qx-text); }
-    .nota { margin: 0; color: var(--qx-text-muted); font-size: var(--qx-size-xs); }
-    .linea { display: flex; flex-direction: column; }
+    :host { display: flex; flex-direction: column; gap: var(--qx-space-3); width: min(720px, calc(100vw - 2 * var(--qx-space-4))); max-height: calc(100dvh - 2 * var(--qx-space-5)); overflow: hidden; padding: var(--qx-space-5); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius-lg); background: var(--qx-bg); color: var(--qx-text-body); box-shadow: var(--qx-shadow-3); font-size: var(--qx-size-sm); }
+    .titulo { flex: none; margin: 0; font-size: var(--qx-size-h3); color: var(--qx-text); }
+    .nota { flex: none; margin: 0; color: var(--qx-text-muted); font-size: var(--qx-size-xs); }
+    .linea { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow-y: auto; }
     .rango { margin: 0; color: var(--qx-text-muted); font-size: var(--qx-size-xs); }
     ol { list-style: none; margin: 0; padding: 0; }
-    .operativa { overflow: auto; }
+    .operativa { flex: 1 1 auto; min-height: 0; overflow: auto; }
     .operativa li { display: flex; align-items: center; gap: var(--qx-space-2); padding: 2px 0; color: var(--qx-text-muted); font-size: var(--qx-size-xs); }
     .punto-operativo { flex: none; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--qx-text-muted); }
     .vacio { margin: 0; color: var(--qx-text-muted); }
     .paginacion, .acciones { display: flex; flex-wrap: wrap; gap: var(--qx-space-2); }
-    .acciones { justify-content: flex-end; }
+    .acciones { flex: none; justify-content: flex-end; }
     .enlace { border: 0; background: none; color: var(--qx-text-link); text-decoration: underline; cursor: pointer; font: inherit; }
   `,
 })
@@ -120,6 +120,10 @@ export class HistorialesDialogoComponent implements OnInit {
 
   protected readonly hostTestid = computed(() => (this.datos.tipo === 'custodia' ? 'dialogo-historial-cadena' : 'dialogo-historial-actividad'));
   protected readonly custodia = computed<DatosHistorialCustodia | null>(() => (this.datos.tipo === 'custodia' ? this.datos : null));
+  /** Cadena en orden descendente por `secuencia` (el evento más reciente primero); no muta el input. */
+  protected readonly eventosCadena = computed<readonly EventoCustodiaVista[]>(() =>
+    [...(this.custodia()?.eventos ?? [])].sort((a, b) => b.secuencia - a.secuencia),
+  );
 
   protected readonly pagina = signal(0);
   /** Última página pedida (aunque haya fallado): el reintento vuelve a intentarla, no la que se muestra. */

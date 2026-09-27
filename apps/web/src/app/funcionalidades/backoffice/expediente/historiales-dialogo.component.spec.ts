@@ -64,6 +64,23 @@ describe('HistorialesDialogoComponent (CA-cadena-custodia-colapsable)', () => {
     expect(actividadOperativa).not.toHaveBeenCalled();
   });
 
+  it('la ventana de cadena ordena del evento más reciente al más antiguo', async () => {
+    const { todos } = await montarComponente(HistorialesDialogoComponent, proveedores(DATOS_CUSTODIA, vi.fn()));
+    const eventos = todos('evento-custodia');
+    expect(eventos).toHaveLength(2);
+    expect(eventos[0].getAttribute('data-accion')).toBe('score_calculado');
+    expect(eventos[1].getAttribute('data-accion')).toBe('reporte_creado');
+  });
+
+  it('la ventana de cadena vacía conserva el vacío explícito', async () => {
+    const { raiz, todos } = await montarComponente(
+      HistorialesDialogoComponent,
+      proveedores({ ...DATOS_CUSTODIA, eventos: [] }, vi.fn()),
+    );
+    expect(todos('evento-custodia')).toHaveLength(0);
+    expect(raiz.textContent).toContain('La cadena todavía no tiene eventos visibles.');
+  });
+
   it('la ventana de actividad pagina de 200 e informa rango y total', async () => {
     const actividadOperativa = vi.fn(async (_reporteId: string, indice: number) =>
       indice === 0 ? { filas: pagina(200, 2), total: 201, pagina: 0 } : { filas: pagina(1, 1), total: 201, pagina: 1 },
