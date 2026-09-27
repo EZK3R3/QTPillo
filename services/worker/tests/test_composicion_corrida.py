@@ -17,7 +17,8 @@ CLAVES_ESPERADAS = {
     "persistir_contexto_geotemporal_reporte", "extraer_exif_saneado",
     "verificar_c2pa", "coordinar_redaccion", "consultar_derivada",
     "escribir_derivada", "confirmar_registro", "persistir_senales_deterministicas",
-    "persistir_parcial", "persistir_etapas_cierre", "detalle_cierre",
+    "marcar_derivada_verificada", "persistir_parcial", "persistir_etapas_cierre",
+    "detalle_cierre",
 }
 
 
@@ -52,6 +53,7 @@ def _fakes():
         buscar_near_duplicates_ca5=lambda *_a: [],
         obtener_contexto_geotemporal_reporte=lambda *_a: None,
         persistir_contexto_geotemporal_reporte=lambda *_a: None,
+        marcar_derivada_verificada=lambda *_a: "evidencias_derivada_verificada",
     )
     repositorio = SimpleNamespace(
         persistir_resultado=lambda *_a, **_k: None,
@@ -131,6 +133,12 @@ def test_coordinar_redaccion_inyectado():
     marcador = lambda *_a, **_k: {"artefactos": []}
     deps = _construir(coordinar_redaccion_fn=marcador)
     assert deps["coordinar_redaccion"] is marcador
+
+
+def test_marcar_derivada_verificada_proviene_del_postgres():
+    postgres, _, _, _ = _fakes()
+    deps = _construir(postgres=postgres)
+    assert deps["marcar_derivada_verificada"] is postgres.marcar_derivada_verificada
 
 
 def test_detalle_cierre_configurable():

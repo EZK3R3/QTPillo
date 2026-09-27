@@ -376,6 +376,23 @@ class PostgresRepositorio:
                 row = cur.fetchone()
         return {**artefacto, "id": str(row[0]) if row else artefacto["evidencia_id"]}
 
+    def marcar_derivada_verificada(self, evidencia_id: str) -> str:
+        """Fija la integridad de la derivada redactada ya reconciliada.
+
+        Escribe una sola vez (`coalesce`) sobre la fila existente y solo si es
+        una redactada viva; no toca originales ni miniaturas. Falla cerrado: si
+        la base rechaza el UPDATE, la excepción se propaga a la fase de redacción.
+        """
+        with self._fase("evidencias_derivada_verificada") as cur:
+            self._ejecutar(cur, """
+                update public.evidencias
+                   set integridad_verificada_en = coalesce(integridad_verificada_en, now())
+                 where id = %s
+                   and tipo = 'redactada'
+                   and purgado_en is null
+            """, (evidencia_id,))
+        return "evidencias_derivada_verificada"
+
     @contextmanager
     def _fase(self, nombre: str) -> Iterator[Any]:
         """Abre exactamente una transacción para una fase."""

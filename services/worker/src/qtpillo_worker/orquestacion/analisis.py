@@ -718,6 +718,7 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
                         ocr_consumidor=deps.get("ocr_por_evidencia", {}).get(evidencia_id)
                         if isinstance(deps.get("ocr_por_evidencia"), dict) else None,
                         ref_ejecucion=f"{analisis_id}:{evidencia_id}",
+                        marcar_derivada_verificada=deps.get("marcar_derivada_verificada"),
                     )
                     redacciones.append(redaccion)
                     redacciones_por_id[evidencia_id] = redaccion

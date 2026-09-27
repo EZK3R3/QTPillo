@@ -289,6 +289,7 @@ class ContratoCorrida(unittest.TestCase):
         perfil = perfil_e2e()
         estado = {}
         publicaciones = []
+        marcadas = []
 
         def consultar(eid, modelo):
             return estado.get((eid, modelo))
@@ -321,6 +322,7 @@ class ContratoCorrida(unittest.TestCase):
         }
         deps["escribir_derivada"] = escribir
         deps["confirmar_registro"] = confirmar
+        deps["marcar_derivada_verificada"] = marcadas.append
 
         self.assertEqual(procesar_corrida(deps).accion, "completar")
         self.assertEqual(len(publicaciones), 2)
@@ -328,6 +330,10 @@ class ContratoCorrida(unittest.TestCase):
         self.assertEqual(len(publicaciones), 2)
         self.assertEqual(llamadas["completados"], 2)
         self.assertEqual(set(estado), {(evidencia, MODELO_PERFIL)})
+        # HF-neurocnt-derivada-integridad: la primera pasada marca la redactada
+        # recien reconciliada; la segunda reutiliza y debe volver a marcarla, de
+        # modo que una derivada historica sin integridad tambien quede procesable.
+        self.assertEqual(marcadas, ["derivada-redactada", "derivada-redactada"])
 
 
 class FronteraOCR(unittest.TestCase):

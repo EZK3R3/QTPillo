@@ -342,6 +342,7 @@ def construir_dependencias_corrida(
         "consultar_derivada": repositorio.consultar_derivada,
         "escribir_derivada": escribir_derivada,
         "confirmar_registro": repositorio.registrar_derivada,
+        "marcar_derivada_verificada": postgres.marcar_derivada_verificada,
         "persistir_senales_deterministicas": repositorio.persistir_senales_deterministicas,
         "persistir_parcial": repositorio.persistir_parcial,
     })
