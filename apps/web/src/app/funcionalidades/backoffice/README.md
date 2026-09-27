@@ -81,7 +81,13 @@ Orden de `BACKOFFICE_ROUTES`: `''`, `metricas`, `mapa`, `integracion`, `verifica
 - **Decisión** (`decision.logica.ts`, `decision.service.ts`, [`decision/`](decision/README.md)): cuatro acciones
   con el mismo peso; aprobar exige código, literal (si el código tiene literales) y la casilla «Confirmo el
   código y el literal»; rechazar/devolver exigen categoría; duplicado exige el expediente original; motivo de
-  10 a 2000 caracteres; `score_id = reportes.score_vigente_id`. Resumen en `qx-dialogo-confirmacion` y registro
+  10 a 2000 caracteres; `score_id = reportes.score_vigente_id`. Las cuatro acciones son `qx-boton bloque` (mismo
+  componente con tooltip accesible) y siguen visibles aunque estén bloqueadas: si el estado no admite una acción
+  o el reporte es propio, el envoltorio explica en hover, foco y toque el motivo real —nombra el estado del
+  personal y, en «Error de análisis» ajeno, indica «Puedes «Devolver».»; en reporte propio, «No puedes decidir
+  sobre un reporte que tú mismo creaste.»— concatenando ambos motivos si concurren, sin habilitar el control.
+  Mientras el sistema registra la decisión (`enviando`) las acciones se deshabilitan sin motivo de negocio.
+  Resumen en `qx-dialogo-confirmacion` y registro
   por `PUERTO_DECISION` (DA-22): `api` (predeterminado cuando hay `PUBLIC_API_URL`) envía `decision_solicitud.v1`
   a `POST /v1/reportes/{id}/decisiones` y muestra `firma.estado` y `sello.estado` (`decision-firma`,
   `decision-sello`); `insert` (entornos sin API) hace el INSERT con el JWT y la pantalla muestra `aviso-sin-firma`.
@@ -152,7 +158,8 @@ lectura antes de dar el rol por ausente.
 `cadena-firma-alarma`, `sello-<estado>`, `capas-visor`, `toggle-capa-<capa>`, `btn-guia-completa-bandeja`, los de las
 secciones del expediente en [`expediente/README.md`](expediente/README.md),
 `decision-motivo-retirado`, `decision`,
-`btn-aprobar`, `btn-rechazar`, `btn-devolver`, `btn-duplicado`, `select-codigo`,
+`btn-aprobar`, `btn-rechazar`, `btn-devolver`, `btn-duplicado` (con sus derivados de `qx-boton`
+`btn-<accion>-envoltorio` y `btn-<accion>-motivo`), `select-codigo`,
 `select-literal`, `chk-confirmo-codigo`, `select-categoria`, `input-duplicado`, `input-motivo`,
 `btn-registrar-decision`, `decision-resultado`, `decision-firma`, `decision-sello`, `aviso-sin-firma`,
 `dialogo-confirmacion`, `dialogo-confirmar`,

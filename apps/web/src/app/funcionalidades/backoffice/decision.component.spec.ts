@@ -221,6 +221,77 @@ describe('DecisionComponent', () => {
     expect(porTestid<HTMLButtonElement>('btn-duplicado')?.disabled).toBe(true);
   });
 
+  it('en error_analisis no propio las tres acciones bloqueadas explican el estado y ofrecen «Devolver»', async () => {
+    const { porTestid } = await montar({ ...CONTEXTO, estado: 'error_analisis', scoreVigenteId: null });
+
+    expect(porTestid<HTMLButtonElement>('btn-devolver')?.disabled).toBe(false);
+    for (const id of ['btn-aprobar', 'btn-rechazar', 'btn-duplicado']) {
+      expect(porTestid<HTMLButtonElement>(id)?.disabled).toBe(true);
+      const motivo = porTestid<HTMLElement>(`${id}-motivo`);
+      expect(motivo?.textContent).toContain('Error de análisis');
+      expect(motivo?.textContent).toContain('Puedes «Devolver».');
+      expect(porTestid<HTMLButtonElement>(id)?.getAttribute('aria-describedby')).toBe(motivo?.id);
+    }
+    expect(porTestid('btn-devolver-motivo')).toBeNull();
+  });
+
+  it('en un estado sin acciones cada acción nombra el estado real y ninguna inventa una alternativa', async () => {
+    const { porTestid } = await montar({ ...CONTEXTO, estado: 'aprobado', scoreVigenteId: null });
+
+    for (const id of ['btn-aprobar', 'btn-rechazar', 'btn-devolver', 'btn-duplicado']) {
+      expect(porTestid<HTMLButtonElement>(id)?.disabled).toBe(true);
+      const texto = porTestid(`${id}-motivo`)?.textContent ?? '';
+      expect(texto).toContain('Aprobado');
+      expect(texto).not.toContain('Puedes «Devolver».');
+    }
+    expect(porTestid('decision-no-disponible')).not.toBeNull();
+  });
+
+  it('reporte propio en revisión: las cuatro acciones explican autoría y conserva el aviso general', async () => {
+    const { porTestid } = await montar({ ...CONTEXTO, esPropio: true });
+
+    expect(porTestid('aviso-reporte-propio')).not.toBeNull();
+    expect(porTestid('decision-no-disponible')).toBeNull();
+    for (const id of ['btn-aprobar', 'btn-rechazar', 'btn-devolver', 'btn-duplicado']) {
+      expect(porTestid<HTMLButtonElement>(id)?.disabled).toBe(true);
+      expect(porTestid(`${id}-motivo`)?.textContent).toContain('No puedes decidir sobre un reporte que tú mismo creaste.');
+    }
+  });
+
+  it('reporte propio en error_analisis: Aprobar reúne estado y autoría en orden y Devolver solo autoría', async () => {
+    const { porTestid } = await montar({ ...CONTEXTO, estado: 'error_analisis', scoreVigenteId: null, esPropio: true });
+
+    const autoria = 'No puedes decidir sobre un reporte que tú mismo creaste.';
+    const aprobar = porTestid('btn-aprobar-motivo')?.textContent ?? '';
+    expect(aprobar).toContain('Error de análisis');
+    expect(aprobar).toContain(autoria);
+    expect(aprobar.indexOf('Error de análisis')).toBeLessThan(aprobar.indexOf(autoria));
+
+    const devolver = porTestid('btn-devolver-motivo')?.textContent ?? '';
+    expect(devolver).toContain(autoria);
+    expect(devolver).not.toContain('Error de análisis');
+    expect(devolver).not.toContain('Puedes «Devolver».');
+
+    for (const id of ['btn-aprobar', 'btn-rechazar', 'btn-devolver', 'btn-duplicado']) {
+      expect(porTestid<HTMLButtonElement>(id)?.disabled).toBe(true);
+    }
+  });
+
+  it('acciones habilitadas y envío en curso no muestran motivo de negocio', async () => {
+    const { porTestid, rechazar } = await montar(CONTEXTO, { registrar: () => new Promise<ResultadoDecision>(() => undefined) });
+
+    for (const id of ['btn-aprobar', 'btn-rechazar', 'btn-devolver', 'btn-duplicado']) {
+      expect(porTestid<HTMLButtonElement>(id)?.disabled).toBe(false);
+      expect(porTestid(`${id}-motivo`)).toBeNull();
+    }
+
+    await rechazar();
+    for (const id of ['btn-aprobar', 'btn-rechazar', 'btn-devolver', 'btn-duplicado']) {
+      expect(porTestid(`${id}-motivo`)).toBeNull();
+      expect(porTestid<HTMLButtonElement>(id)?.getAttribute('aria-describedby')).toBeNull();
+    }
+  });
+
   it('camino insert: confirma avisando «sin firma», registra la fila de construirInsert y muestra aviso-sin-firma; emite el resultado', async () => {
     const { porTestid, servicio, dialog, registradas, rechazar } = await montar();
     await rechazar();

@@ -169,15 +169,21 @@ interface Registro {
   readonly sinFixture: string[];
 }
 
-/** Overrides opcionales de los fixtures para el escenario de paginación de actividad. */
+/** Overrides opcionales de los fixtures para los escenarios parametrizados. */
 interface OpcionesIntercepcion {
   /** Filas sintéticas de `auditoria_log` (201 en el escenario de paginación); por defecto, ninguna. */
   readonly auditoria?: unknown[];
+  /** Filas sintéticas de `reportes` (para los estados de decisión); por defecto, las de `RESPUESTAS`. */
+  readonly reportes?: readonly unknown[];
 }
 
 async function interceptar(page: Page, opciones: OpcionesIntercepcion = {}): Promise<Registro> {
   const registro: Registro = { accesos: [], escrituras: [], storageNoPermitido: [], authRed: [], sinFixture: [] };
-  const respuestas: Readonly<Record<string, unknown[]>> = opciones.auditoria ? { ...RESPUESTAS, auditoria_log: opciones.auditoria } : RESPUESTAS;
+  const respuestas: Readonly<Record<string, unknown[]>> = {
+    ...RESPUESTAS,
+    ...(opciones.auditoria ? { auditoria_log: opciones.auditoria } : {}),
+    ...(opciones.reportes ? { reportes: [...opciones.reportes] } : {}),
+  };
   const imagenes: Record<string, Buffer> = {
     [RUTA_REDACTADA_1]: await sharp({ create: { width: 960, height: 720, channels: 3, background: { r: 92, g: 108, b: 128 } } }).jpeg({ quality: 70 }).toBuffer(),
     [RUTA_REDACTADA_2]: await sharp({ create: { width: 960, height: 720, channels: 3, background: { r: 120, g: 96, b: 84 } } }).jpeg({ quality: 70 }).toBuffer(),
@@ -418,6 +424,119 @@ test.describe('expediente en revisión con datos interceptados (E1, E8)', () => 
     expect(textoDetalle).not.toContain('Emisor');
     expect(textoDetalle).not.toContain('Trigger');
     expect(textoDetalle).not.toContain('Ed25519');
+
+    expect(registro.escrituras).toEqual([]);
+    expect(registro.storageNoPermitido).toEqual([]);
+    expect(registro.authRed).toEqual([]);
+    expect(registro.sinFixture).toEqual([]);
+  });
+
+  const reportesBase = () => (RESPUESTAS['reportes'] as Record<string, unknown>[])[0];
+
+  /** Inyecta la sesión sintética, intercepta el expediente con el reporte dado y abre el panel «Decisión». */
+  async function abrirExpediente(page: Page, reporte: Record<string, unknown>): Promise<Registro> {
+    const clave = `sb-${new URL(URL_SUPABASE).hostname.split('.')[0]}-auth-token`;
+    await page.addInitScript(([k, v]) => localStorage.setItem(k, v), [clave, JSON.stringify(sesionSintetica())] as const);
+    const registro = await interceptar(page, { reportes: [reporte] });
+    await page.goto(`/backoffice/${REPORTE}`);
+    await expect(page.getByTestId('expediente-cabecera')).toBeVisible();
+    await page.getByTestId('decision').scrollIntoViewIfNeeded();
+    return registro;
+  }
+
+  test('error_analisis no propio: solo Devolver disponible y cada bloqueo explica el motivo al pasar, enfocar y tocar', async ({ page }) => {
+    test.setTimeout(120_000);
+    const errores: string[] = [];
+    page.on('console', (m) => {
+      if (m.type() === 'error') errores.push(m.text());
+    });
+    page.on('pageerror', (e) => errores.push(e.message));
+
+    const registro = await abrirExpediente(page, { ...reportesBase(), estado: 'error_analisis', score_vigente_id: null });
+
+    await expect(page.getByTestId('btn-devolver')).toBeEnabled();
+    for (const id of ['btn-aprobar', 'btn-rechazar', 'btn-duplicado']) await expect(page.getByTestId(id)).toBeDisabled();
+
+    const aprobar = page.getByTestId('btn-aprobar');
+    const envoltorio = page.getByTestId('btn-aprobar-envoltorio');
+    const motivo = page.getByTestId('btn-aprobar-motivo');
+    await expect(motivo).not.toBeVisible();
+
+    await envoltorio.hover();
+    await expect(motivo).toBeVisible();
+    await expect(motivo).toContainText('Error de análisis');
+    await expect(motivo).toContainText('Puedes «Devolver».');
+    await expect(aprobar).toHaveAttribute('aria-describedby', (await motivo.getAttribute('id')) ?? '');
+
+    await envoltorio.focus();
+    await expect(motivo).toBeVisible();
+
+    await envoltorio.click();
+    await expect(aprobar).toBeDisabled();
+    await expect(motivo).toBeVisible();
+
+    expect(errores).toEqual([]);
+
+    await emularEsquema(page, 'light');
+    expect(await violacionesSerias(page)).toEqual([]);
+    await emularEsquema(page, 'dark');
+    expect(await violacionesSerias(page)).toEqual([]);
+
+    expect(registro.escrituras).toEqual([]);
+    expect(registro.storageNoPermitido).toEqual([]);
+    expect(registro.authRed).toEqual([]);
+    expect(registro.sinFixture).toEqual([]);
+  });
+
+  test('reporte propio en error_analisis: aviso general, cuatro acciones bloqueadas y motivo compuesto sin escrituras', async ({ page }) => {
+    test.setTimeout(120_000);
+    const errores: string[] = [];
+    page.on('console', (m) => {
+      if (m.type() === 'error') errores.push(m.text());
+    });
+    page.on('pageerror', (e) => errores.push(e.message));
+
+    const registro = await abrirExpediente(page, { ...reportesBase(), estado: 'error_analisis', score_vigente_id: null, autor_id: VALIDADOR });
+
+    await expect(page.getByTestId('aviso-reporte-propio')).toBeVisible();
+    for (const id of ['btn-aprobar', 'btn-rechazar', 'btn-devolver', 'btn-duplicado']) await expect(page.getByTestId(id)).toBeDisabled();
+
+    await page.getByTestId('btn-aprobar-envoltorio').hover();
+    const aprobar = page.getByTestId('btn-aprobar-motivo');
+    await expect(aprobar).toBeVisible();
+    await expect(aprobar).toContainText('Error de análisis');
+    await expect(aprobar).toContainText('No puedes decidir sobre un reporte que tú mismo creaste.');
+
+    await page.getByTestId('btn-devolver-envoltorio').hover();
+    const devolver = page.getByTestId('btn-devolver-motivo');
+    await expect(devolver).toBeVisible();
+    await expect(devolver).toContainText('No puedes decidir sobre un reporte que tú mismo creaste.');
+    await expect(devolver).not.toContainText('Error de análisis');
+    await expect(devolver).not.toContainText('Puedes «Devolver».');
+
+    expect(errores).toEqual([]);
+
+    await emularEsquema(page, 'light');
+    expect(await violacionesSerias(page)).toEqual([]);
+    await emularEsquema(page, 'dark');
+    expect(await violacionesSerias(page)).toEqual([]);
+
+    expect(registro.escrituras).toEqual([]);
+    expect(registro.storageNoPermitido).toEqual([]);
+    expect(registro.authRed).toEqual([]);
+    expect(registro.sinFixture).toEqual([]);
+  });
+
+  test('en revisión las cuatro acciones habilitadas no muestran motivo ni ayuda de bloqueo', async ({ page }) => {
+    test.setTimeout(120_000);
+    const registro = await abrirExpediente(page, reportesBase());
+
+    for (const id of ['btn-aprobar', 'btn-rechazar', 'btn-devolver', 'btn-duplicado']) {
+      const accion = page.getByTestId(id);
+      await expect(accion).toBeEnabled();
+      await expect(page.getByTestId(`${id}-motivo`)).toHaveCount(0);
+      await expect(accion).not.toHaveAttribute('aria-describedby', /.+/);
+    }
 
     expect(registro.escrituras).toEqual([]);
     expect(registro.storageNoPermitido).toEqual([]);

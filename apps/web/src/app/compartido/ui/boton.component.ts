@@ -31,8 +31,11 @@ let contador = 0;
       <button
         [type]="tipo()"
         [class]="clases()"
+        [class.pulsado]="presionado() === true"
         [disabled]="deshabilitado() || ocupado()"
         [attr.aria-busy]="ocupado() ? 'true' : null"
+        [attr.aria-pressed]="presionado()"
+        [attr.aria-keyshortcuts]="atajo()"
         [attr.aria-label]="etiqueta() || null"
         [attr.aria-describedby]="mensaje() ? idMensaje : null"
         [attr.data-testid]="testid() || null"
@@ -66,6 +69,7 @@ let contador = 0;
     .primaria:not(:disabled):hover { background: var(--qx-blue); color: var(--qx-white); }
     .secundaria { background: transparent; color: var(--qx-text-link); border-color: var(--qx-text-link); }
     .secundaria:not(:disabled):hover { background: var(--qx-bg-subtle); }
+    .pulsado { background: var(--qx-btn-bg); color: var(--qx-btn-fg); border-color: var(--qx-btn-bg); }
     .peligro { background: var(--qx-danger-bg); color: var(--qx-danger); border-color: var(--qx-danger); }
     .peligro:not(:disabled):hover { background: var(--qx-danger-bg); border-color: var(--qx-danger); filter: brightness(0.97); }
     .fantasma { background: transparent; color: var(--qx-text-body); }
@@ -98,6 +102,10 @@ export class BotonComponent {
    * se muestra como mensaje en hover/focus/tap; vacío o sin bloqueo no muestra nada.
    */
   readonly motivo = input<string | null>(null);
+  /** Estado pulsado para controles de selección; `null` no emite `aria-pressed`. */
+  readonly presionado = input<boolean | null>(null);
+  /** Atajo de teclado del control; `null` no emite `aria-keyshortcuts`. */
+  readonly atajo = input<string | null>(null);
 
   readonly pulsado = output<MouseEvent>();
 

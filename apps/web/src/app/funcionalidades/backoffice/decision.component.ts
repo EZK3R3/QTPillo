@@ -2,6 +2,7 @@ import { LiveAnnouncer } from '@angular/cdk/a11y';
 import { Dialog } from '@angular/cdk/dialog';
 import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, computed, inject, input, output, signal } from '@angular/core';
 
+import { etiquetaPersonal } from '../../compartido/estados/estados-guia';
 import { AvisoComponent } from '../../compartido/ui/aviso.component';
 import { BotonComponent, MENSAJE_FALTAN_OBLIGATORIOS } from '../../compartido/ui/boton.component';
 import { abrirConfirmacion, type FilaResumen } from '../../compartido/ui/dialogo-confirmacion.component';
@@ -71,17 +72,19 @@ export const AVISO_SIN_FIRMA =
         <h2 id="titulo-decision">Decisión</h2>
         <div class="acciones" role="group" aria-label="Acción de la decisión">
           @for (a of acciones; track a) {
-            <button
-              type="button"
-              class="accion"
-              [attr.aria-pressed]="accion() === a"
-              [attr.aria-keyshortcuts]="teclaAccion[a]"
-              [disabled]="!permitidas().includes(a) || enviando()"
-              (click)="seleccionarAccion(a)"
-              [attr.data-testid]="testidAccion[a]"
+            <qx-boton
+              bloque
+              variante="secundaria"
+              [deshabilitado]="bloqueada(a)"
+              [ocupado]="enviando()"
+              [motivo]="motivoAccion(a)"
+              [presionado]="accion() === a"
+              [atajo]="teclaAccion[a]"
+              [testid]="testidAccion[a]"
+              (pulsado)="seleccionarAccion(a)"
             >
               {{ etiquetaAccion[a] }} <kbd>{{ teclaAccion[a] }}</kbd>
-            </button>
+            </qx-boton>
           }
         </div>
       </div>
@@ -94,7 +97,7 @@ export const AVISO_SIN_FIRMA =
       @if (contexto().esPropio) {
         <qx-aviso tono="danger" titulo="Reporte propio" testid="aviso-reporte-propio">No puedes decidir sobre un reporte que tú mismo creaste.</qx-aviso>
       }
-      @if (!permitidas().length) {
+      @if (!permitidasPorEstado().length) {
         <p class="nota" data-testid="decision-no-disponible">
           El expediente está en «{{ etiquetaEstado() }}»: no admite decisiones.
         </p>
@@ -226,9 +229,7 @@ export const AVISO_SIN_FIRMA =
     .cabecera { display: flex; align-items: center; flex-wrap: wrap; gap: var(--qx-space-3); }
     h2 { margin: 0; font-size: var(--qx-size-h3); line-height: var(--qx-lh-h3); }
     .acciones { display: grid; grid-template-columns: repeat(4, minmax(8rem, 1fr)); gap: var(--qx-space-2); flex: 1; }
-    .accion { min-height: var(--qx-tap-min); padding: 0 var(--qx-space-3); border: 1px solid var(--qx-text-link); border-radius: var(--qx-radius); background: var(--qx-bg); color: var(--qx-text-link); font: var(--qx-weight-bold) var(--qx-size-sm) / 1.2 var(--qx-font); cursor: pointer; }
-    .accion[aria-pressed='true'] { background: var(--qx-btn-bg); color: var(--qx-btn-fg); border-color: var(--qx-btn-bg); }
-    .accion:disabled { opacity: 0.45; cursor: not-allowed; }
+    .acciones qx-boton { min-height: var(--qx-tap-min); }
     kbd { margin-left: 4px; padding: 0 4px; border: 1px solid currentColor; border-radius: var(--qx-radius-sm); font-family: var(--qx-font-mono); font-size: var(--qx-size-xs); opacity: 0.8; }
     .nota, .ayuda { margin: 0; font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
     .formulario { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--qx-space-2) var(--qx-space-3); align-items: start; }
@@ -299,6 +300,8 @@ export class DecisionComponent {
   protected readonly categorias = computed<readonly CategoriaMotivo[]>(() =>
     this.accion() === 'rechazar' && this.contexto().errorAnalisisRecurrente === true ? CATEGORIAS_RECHAZO_RECURRENTE : CATEGORIAS_MOTIVO,
   );
+  /** Acciones que el estado admite (incluida la excepción de rechazo recurrente), sin mezclar la autoría: el estado y la autoría se explican por separado. */
+  protected readonly permitidasPorEstado = computed(() => accionesPermitidas(this.contexto().estado, this.contexto().errorAnalisisRecurrente === true));
   protected readonly etiquetaEstado = computed(() => presentarEstado(this.contexto().estado).etiqueta);
   protected readonly infraccion = computed(() => this.catalogo().find((i) => i.codigo === this.codigo()) ?? null);
   protected readonly literales = computed(() => this.infraccion()?.literales ?? []);
@@ -336,9 +339,34 @@ export class DecisionComponent {
     void this.cargarCatalogo();
   }
 
+  /** Una acción está bloqueada cuando el estado no la admite o el reporte es de quien revisa. */
+  protected bloqueada(accion: AccionDecision): boolean {
+    return !this.permitidas().includes(accion);
+  }
+
+  /**
+   * Motivo visible de la acción bloqueada: primero la restricción por estado (nombrando el estado del
+   * personal) y luego la autoría; en «Error de análisis» ajeno se indica «Devolver» como alternativa.
+   * Sin bloqueo devuelve `null` para no inventar una explicación.
+   */
+  protected motivoAccion(accion: AccionDecision): string | null {
+    if (!this.bloqueada(accion)) return null;
+    const motivos: string[] = [];
+    if (!this.permitidasPorEstado().includes(accion)) {
+      motivos.push(`El expediente está en «${etiquetaPersonal(this.contexto().estado)}»: no admite «${this.etiquetaAccion[accion]}».`);
+      if (this.contexto().estado === 'error_analisis' && !this.contexto().esPropio && this.permitidasPorEstado().includes('devolver')) {
+        motivos.push('Puedes «Devolver».');
+      }
+    }
+    if (this.contexto().esPropio) {
+      motivos.push('No puedes decidir sobre un reporte que tú mismo creaste.');
+    }
+    return motivos.join(' ');
+  }
+
   /** API de los atajos del expediente (a, r, d, u). */
   seleccionarAccion(accion: AccionDecision): void {
-    if (!this.permitidas().includes(accion) || this.enviando()) return;
+    if (this.bloqueada(accion) || this.enviando()) return;
     this.accion.set(accion);
     this.resultado.set(null);
     if (accion === 'aprobar' && !this.codigo()) this.prellenar();

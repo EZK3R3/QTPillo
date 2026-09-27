@@ -13,6 +13,8 @@ interface OpcionesMontaje {
   readonly motivo?: string | null;
   readonly deshabilitado?: boolean;
   readonly ocupado?: boolean;
+  readonly presionado?: boolean | null;
+  readonly atajo?: string | null;
 }
 
 async function montar(opciones: OpcionesMontaje = {}) {
@@ -23,6 +25,8 @@ async function montar(opciones: OpcionesMontaje = {}) {
   fixture.componentRef.setInput('motivo', opciones.motivo ?? null);
   fixture.componentRef.setInput('deshabilitado', opciones.deshabilitado ?? false);
   fixture.componentRef.setInput('ocupado', opciones.ocupado ?? false);
+  if (opciones.presionado !== undefined) fixture.componentRef.setInput('presionado', opciones.presionado);
+  if (opciones.atajo !== undefined) fixture.componentRef.setInput('atajo', opciones.atajo);
   fixture.detectChanges();
   await fixture.whenStable();
   const raiz = fixture.nativeElement as HTMLElement;
@@ -127,5 +131,50 @@ describe('qx-boton con motivo', () => {
     expect(sinTestid.raiz.querySelector('[data-testid$="-motivo"]')).toBeNull();
     expect(sinTestid.raiz.querySelector('[data-testid$="-envoltorio"]')).toBeNull();
     expect(sinTestid.raiz.querySelector('[role="tooltip"]')?.textContent).toBe(MENSAJE_FALTAN_OBLIGATORIOS);
+  });
+});
+
+describe('qx-boton con semántica opcional de acción', () => {
+  it('con presionado y atajo declara aria-pressed y aria-keyshortcuts', async () => {
+    const { porTestid } = await montar({ testid: 'demo', presionado: true, atajo: 'a' });
+
+    const boton = porTestid<HTMLButtonElement>('demo');
+    expect(boton?.getAttribute('aria-pressed')).toBe('true');
+    expect(boton?.getAttribute('aria-keyshortcuts')).toBe('a');
+    expect(boton?.classList.contains('pulsado')).toBe(true);
+  });
+
+  it('aria-pressed en false sigue emitiéndose para el control no seleccionado', async () => {
+    const { porTestid } = await montar({ testid: 'demo', presionado: false });
+
+    const boton = porTestid<HTMLButtonElement>('demo');
+    expect(boton?.getAttribute('aria-pressed')).toBe('false');
+    expect(boton?.classList.contains('pulsado')).toBe(false);
+  });
+
+  it('sin presionado ni atajo no emite aria-pressed ni aria-keyshortcuts', async () => {
+    const { porTestid } = await montar({ testid: 'demo' });
+
+    const boton = porTestid<HTMLButtonElement>('demo');
+    expect(boton?.hasAttribute('aria-pressed')).toBe(false);
+    expect(boton?.hasAttribute('aria-keyshortcuts')).toBe(false);
+  });
+
+  it('un botón bloqueado con motivo conserva disabled, aria-describedby, wrapper enfocable y su acción', async () => {
+    const { porTestid } = await montar({
+      testid: 'demo',
+      motivo: MENSAJE_FALTAN_OBLIGATORIOS,
+      deshabilitado: true,
+      presionado: false,
+      atajo: 'r',
+    });
+
+    const boton = porTestid<HTMLButtonElement>('demo');
+    const mensaje = porTestid<HTMLElement>('demo-motivo');
+    expect(boton?.disabled).toBe(true);
+    expect(boton?.getAttribute('aria-describedby')).toBe(mensaje?.id);
+    expect(porTestid<HTMLElement>('demo-envoltorio')?.getAttribute('tabindex')).toBe('0');
+    expect(boton?.getAttribute('aria-pressed')).toBe('false');
+    expect(boton?.getAttribute('aria-keyshortcuts')).toBe('r');
   });
 });
