@@ -1,6 +1,6 @@
 # Mapa de los componentes
 
-Mapa de ubicaciones, pruebas y gates de cada módulo sobre la [arquitectura acordada](arquitectura.md). Monorepo con workspaces pnpm y uv, sin subtree ni submódulos. `apps/web` (normativa en [`web.md`](web.md)), `services/api`, `services/mcp`, `packages/dominio`, `packages/adaptadores`, `services/simulador` y `packages/contracts` están implementados y se prueban con los comandos de la sección «Pruebas y gates por componente». `infra/contenedores` e `infra/despliegue` conservan solo una descripción de responsabilidad: no exportan funciones, clientes ni servidores, y sus README explican la aceptación futura sin representar pruebas ni artefactos generados. El estado de `services/worker`, `packages/pixelguard` y `packages/clasificador` lo fija el README de cada uno.
+Mapa de ubicaciones, pruebas y gates de cada módulo sobre la [arquitectura acordada](arquitectura.md). Monorepo con workspaces pnpm y uv, sin subtree ni submódulos. `apps/web` (normativa en [`web.md`](web.md)), `services/api`, `services/mcp`, `packages/dominio`, `packages/adaptadores`, `services/simulador` y `packages/contracts` están implementados y se prueban con los comandos de la sección «Pruebas y gates por componente». `infra/contenedores` contiene las imágenes de producción de la web, la API, el MCP y el worker, e `infra/despliegue` describe su despliegue con Dokploy en el VPS del piloto. El estado de `services/worker`, `packages/pixelguard` y `packages/clasificador` lo fija el README de cada uno.
 
 ## Ubicación del código
 
@@ -170,8 +170,8 @@ scripts/
 
 infra/
   pg-harness/             arnés existente
-  contenedores/           reserva de composición de servicios
-  despliegue/             reserva de operación por entorno
+  contenedores/           Dockerfile de web, API, MCP y worker
+  despliegue/             despliegue con Dokploy (dominios, configuración, modelos, operación)
 ```
 
 Los directorios Python incluyen `__init__.py`. Puntos de entrada: `services/api` arranca con `uvicorn --app-dir services/api/src qtpillo_api.composicion:crear_app_desde_entorno --factory`; `services/simulador` con `services/simulador/simular.py`, que añade `src` al `sys.path`. `services/mcp` es un paquete instalado del workspace y arranca con `python -m uv run --frozen python -m qtpillo_mcp` (stdio o HTTP según `QTPILLO_MCP_TRANSPORTE`); el arranque de `services/worker` lo documenta su README.

@@ -201,7 +201,10 @@ Las piezas, por si hay que hacerlo a mano; todas quedan fuera del repositorio:
    el mismo lock salvo `vrs` (lectura de grabaciones VRS de Aria: sin rueda para
    Windows y sin uso en `infer.py`). La rueda de torch para Windows se publica como
    `2.9.1+cpu`: la comparación de versiones sigue PEP 440 y descarta la etiqueta
-   local. El venv se declara en `EGOBLUR_RUNTIME_PYTHON`.
+   local. El venv se declara en `EGOBLUR_RUNTIME_PYTHON`. En Linux x86_64 se instala
+   `runtime-egoblur/requirements.linux-cpu.lock` (mismas versiones en rueda CPU, sin
+   CUDA), que es lo que usa la imagen de producción
+   ([infra/contenedores](../../infra/contenedores/README.md)).
 
 2. **Pesos Gen2** (Apache-2.0): se obtienen en
    <https://www.projectaria.com/tools/egoblur/> con el formulario del sitio

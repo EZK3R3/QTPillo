@@ -1,6 +1,6 @@
 # Instalación y verificación
 
-Cómo aplicar las migraciones de `supabase/migrations/` y correr las pruebas, en local (con Docker), en el arnés (sin Docker) y en el proyecto remoto del reto; cómo instalar y probar la aplicación web (§6); y cómo arrancar la API de custodia y el simulador en local (§7).
+Cómo aplicar las migraciones de `supabase/migrations/` y correr las pruebas, en local (con Docker), en el arnés (sin Docker) y en el proyecto remoto del reto; cómo instalar y probar la aplicación web (§6); cómo arrancar la API de custodia y el simulador en local (§7); y dónde está el despliegue de producción (§10).
 
 ## 0. Requisitos
 
@@ -363,7 +363,7 @@ Máximo 3 corridas por hora (30 inicios de sesión por hora por IP). La captura 
 
 ### 6.6 Despliegue: cabeceras HTTP
 
-`dist/web/browser` es estático: sirve cualquier hosting con HTTPS y fallback SPA a `index.html`. El hosting envía las cabeceras de [web.md](arquitectura/web.md) §10 (fuente: `apps/web/scripts/cabeceras-hosting.mjs`) con el `<ref>` del proyecto:
+`dist/web/browser` es estático: sirve cualquier hosting con HTTPS y fallback SPA a `index.html`. El hosting envía las cabeceras de [web.md](arquitectura/web.md) §10 (fuente: `apps/web/scripts/cabeceras-hosting.mjs`) con el `<ref>` del proyecto. La imagen de producción (`infra/contenedores/web.Dockerfile`, §10) las escribe en su configuración de nginx con `apps/web/scripts/generar-nginx.mjs`:
 
 ```http
 Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' blob: data: https://<ref>.supabase.co; connect-src 'self' https://<ref>.supabase.co wss://<ref>.supabase.co; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
@@ -501,3 +501,7 @@ python -m uv run --frozen python -m qtpillo_sim_externo.receptor --puerto 8765  
 ```
 
 Salida `0`: todo cumple; `1`: algún paso no cumple; `2`: configuración inválida (nombra la variable, nunca su valor).
+
+## 10. Despliegue de producción
+
+La web (portal y backoffice), la API, el MCP y el worker corren en un VPS con Dokploy, construidos desde la rama `development` con las imágenes de [`infra/contenedores`](../infra/contenedores/README.md): `https://app.qtpillo.com` (portal), `https://backoffice.qtpillo.com`, `https://api.qtpillo.com` y `https://mcp.qtpillo.com`. La base sigue en el proyecto de Supabase del reto (§4). Dominios, configuración por app, montajes, modelos del worker, Auth, operación y verificación están en [`infra/despliegue`](../infra/despliegue/README.md).

@@ -25,7 +25,7 @@ sigue vigente para base de datos y no se toca desde este CA.
 |---|---|---|
 | Python | `>=3.13` (fijado en `services/worker/pyproject.toml`) | `3.12.x` (`>=3.12,<3.13` en `services/worker/runtime-egoblur/pyproject.toml`) |
 | Gestor Python | `uv >=0.12` | `uv >=0.12` (mismo binario, proyecto separado) |
-| Paquetes blur | `torch==2.8.0` (CPU) + `Pillow==11.3.0` — el worker **nunca** importa torch/egoblur en proceso para esta capacidad | `egoblur==2.0.1` + `torch==2.9.1` + `torchvision==0.24.1` (lock propio `services/worker/runtime-egoblur/requirements.lock` con hashes) |
+| Paquetes blur | `torch==2.8.0` (CPU) + `Pillow==11.3.0` — el worker **nunca** importa torch/egoblur en proceso para esta capacidad | `egoblur==2.0.1` + `torch==2.9.1` + `torchvision==0.24.1` (lock propio con hashes: `services/worker/runtime-egoblur/requirements.lock`; en Linux x86_64, `requirements.linux-cpu.lock`) |
 | Comprobación | `uv lock --check` limpio en la raíz; `torch 2.8.0` intacto en `uv.lock` | `EGOBLUR_RUNTIME_DIR=<dir> <dir>/.venv/bin/python <dir>/check.py` → exit 0 + `{"ok":true,"python":"3.12.x","egoblur":"2.0.1","torch":"2.9.1","torchvision":"0.24.1"}` |
 | Red | Solo para la descarga inicial del instalador; **el runtime jamás usa red** | Solo para `bootstrap.sh` (instalación del lock); inferencia/smoke con `red_aislada()` y sin sockets |
 
@@ -43,9 +43,17 @@ Windows (Git Bash): `bootstrap.sh` instala el mismo lock con sus hashes salvo
 `vrs` (lectura de grabaciones VRS de Aria, sin rueda para Windows y sin uso en
 `infer.py`), sin resolver dependencias de plataforma. La rueda de torch para
 Windows se publica como `2.9.1+cpu`; `check.py` y la frontera comparan la versión
-pública (PEP 440), así que `2.9.1+cpu` cumple `torch==2.9.1`. El arranque del
-worker con la configuración local centralizada está en
-[services/worker/README.md](../services/worker/README.md).
+pública (PEP 440), así que `2.9.1+cpu` cumple `torch==2.9.1`.
+
+Linux x86_64 (servidor y contenedor del worker): la rueda de torch de PyPI declara
+los paquetes `nvidia-*` de CUDA, que `requirements.lock` no fija, y
+`--require-hashes` la rechaza. `bootstrap.sh` instala allí
+`requirements.linux-cpu.lock`: las mismas versiones en su rueda CPU
+(`torch==2.9.1+cpu`, `torchvision==0.24.1+cpu`) desde el índice de PyTorch
+(`--torch-backend cpu`), con hashes y sin CUDA. Se regenera con el comando de su
+cabecera. El arranque del worker con la configuración local centralizada está en
+[services/worker/README.md](../services/worker/README.md), y su imagen de
+producción en [infra/contenedores](../infra/contenedores/README.md).
 
 ### 1.1. Manifiesto dual: canónico vs operativo
 
@@ -120,7 +128,8 @@ export EGOBLUR_RUNTIME_DIR=$(pwd)/services/worker/runtime-egoblur
 bash services/worker/runtime-egoblur/bootstrap.sh
 # Esperado: exit 0 + {"ok":true,"python":"3.12.x","egoblur":"2.0.1",
 #   "torch":"2.9.1","torchvision":"0.24.1"}. Instala requirements.lock
-# (con hashes) en <runtime-dir>/.venv sin tocar el workspace global.
+# (requirements.linux-cpu.lock en Linux x86_64), con hashes, en
+# <runtime-dir>/.venv sin tocar el workspace global.
 
 # 1) Validar el manifiesto (no toca disco fuera de stdout)
 python3 services/worker/scripts/descargar_egoblur.py \

@@ -1,0 +1,55 @@
+# Contexto de las imágenes de infra/contenedores (raíz del monorepo): solo código versionado.
+# Nada de secretos, pesos, entornos locales ni artefactos de build aunque existan en el checkout.
+.git
+**/node_modules
+**/.venv
+**/__pycache__
+**/*.py[cod]
+**/.pytest_cache
+**/.ruff_cache
+**/.mypy_cache
+**/.angular
+**/dist
+**/coverage
+.coverage
+.coverage.*
+
+# Secretos y entorno (el contenedor recibe su configuración del orquestador)
+.env
+.env.*
+!.env.example
+**/.env
+**/*.pem
+**/*.key
+**/*.age
+claves/
+
+# Pesos de modelos: se montan en tiempo de ejecución, nunca van en la imagen
+modelos/*
+!modelos/MANIFIESTO.json
+!modelos/CATNET_MANIFIESTO.json
+**/*.onnx
+**/*.pt
+**/*.pth
+**/*.safetensors
+**/*.jit
+apps/web/public/modelos/detector/
+
+# Archivos personales del stack de IA y temporales
+.claude/
+CLAUDE.md
+AGENTS.md
+.mcp.json
+opencode.json
+.engram/
+.opencode/
+.agents/
+.atl/
+.temp/
+**/.tmp/
+.worktrees/
+infra/pg-harness/.cache/
+datasets/**/*.jpg
+datasets/**/*.jpeg
+datasets/**/*.png
+evaluacion/

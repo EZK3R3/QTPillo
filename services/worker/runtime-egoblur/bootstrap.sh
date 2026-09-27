@@ -21,6 +21,12 @@
 # dependencias (--no-deps): el lock ya es el cierre completo y las dependencias
 # solo-Windows que no fija (colorama de tqdm) son opcionales.
 #
+# Linux x86_64 (servidor y contenedor del worker): la rueda de torch de PyPI declara
+# los paquetes nvidia-* de CUDA, que requirements.lock no fija, y --require-hashes la
+# rechaza. Se instala requirements.linux-cpu.lock: las mismas versiones en su rueda
+# CPU (torch 2.9.1+cpu, torchvision 0.24.1+cpu) desde el índice de PyTorch, con
+# hashes y sin CUDA. check.py compara versiones sin la etiqueta local.
+#
 # Sales: 0 + JSON de versiones en stdout | !=0 fail-closed en stderr.
 set -euo pipefail
 
@@ -32,6 +38,10 @@ case "$(uname -s 2>/dev/null || echo desconocido)" in
   MINGW*|MSYS*|CYGWIN*) ES_WINDOWS=1; PYBIN="$VENV/Scripts/python.exe" ;;
   *)                    ES_WINDOWS=0; PYBIN="$VENV/bin/python" ;;
 esac
+ES_LINUX_X86=0
+if [ "$(uname -s 2>/dev/null)" = "Linux" ] && [ "$(uname -m 2>/dev/null)" = "x86_64" ]; then
+  ES_LINUX_X86=1
+fi
 # uv como binario o, si no está en el PATH, como módulo del Python del sistema.
 if command -v uv >/dev/null 2>&1; then
   UV=(uv)
@@ -63,6 +73,13 @@ if [ "$ES_WINDOWS" = "1" ]; then
   "${UV[@]}" pip install --python "$PYBIN" --no-deps --require-hashes -r "$LOCK_WINDOWS"
   rm -f "$LOCK_WINDOWS"
   trap - EXIT
+elif [ "$ES_LINUX_X86" = "1" ]; then
+  if [ ! -f "$RUNTIME_DIR/requirements.linux-cpu.lock" ]; then
+    echo "bootstrap: falta requirements.linux-cpu.lock en $RUNTIME_DIR (codigo=MODELO_NO_DISPONIBLE)" >&2
+    exit 3
+  fi
+  "${UV[@]}" pip install --python "$PYBIN" --torch-backend cpu --require-hashes \
+    -r "$RUNTIME_DIR/requirements.linux-cpu.lock"
 else
   "${UV[@]}" pip install --python "$PYBIN" --require-hashes -r "$RUNTIME_DIR/requirements.lock"
 fi

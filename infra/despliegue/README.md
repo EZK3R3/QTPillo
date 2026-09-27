@@ -1,5 +1,100 @@
-# Despliegue pendiente
+# Despliegue en Dokploy
 
-Reserva de configuración por entorno, procesos, dominios y observabilidad cuando se elija alojamiento. Un monorepo permite desplegar web, API, worker y MCP por separado.
+Producción del piloto: un VPS de Hostinger (KVM 4: 4 vCPU AMD EPYC, 16 GB, 200 GB NVMe, Ubuntu 24.04, EE. UU.) con [Dokploy](https://docs.dokploy.com), que construye las imágenes de [`infra/contenedores`](../contenedores/README.md) desde la rama `development` y las ejecuta en Docker Swarm detrás de Traefik con certificados de Let's Encrypt. La base de datos, Auth, Storage y Realtime siguen en Supabase (`qtpillo-development`, AWS us-east-2): el VPS no aloja ninguna base, y por eso está en la costa este de EE. UU., cerca del pooler que usan el worker, la API y el MCP.
 
-Antes de publicar: validar contratos, migraciones, identidades y variables por servicio. Las credenciales administrativas de despliegue no son las de runtime. La guía compartida de instalación y HANDOVER determinan la evidencia existente y los pendientes.
+## Superficies y dominios
+
+| App de Dokploy | Dominio | Imagen | Puerto | Qué sirve |
+|---|---|---|---|---|
+| `portal` | `app.qtpillo.com` | `web.Dockerfile` con `PUBLIC_SUPERFICIE=portal` | 8080 | PWA ciudadana: captura en vivo, seguimiento, cuenta, infracciones, verificación pública |
+| `backoffice` | `backoffice.qtpillo.com` | `web.Dockerfile` con `PUBLIC_SUPERFICIE=backoffice` | 8080 | Validación, expediente, métricas, administración y consola de integración |
+| `api` | `api.qtpillo.com` | `api.Dockerfile` | 8000 | API de custodia (`/v1`) y espejo REST de integración |
+| `mcp` | `mcp.qtpillo.com` | `mcp.Dockerfile` | 8100 | Servidor MCP HTTP (`/mcp`, `/mcp/opencode`, `/salud`, metadata OAuth) |
+| `worker` | sin dominio | `worker.Dockerfile` | — | Cola `analisis`: PixelGuard, redacción EgoBlur, DINOv2 y NeuroCNT |
+
+El panel de Dokploy está en `https://panel.qtpillo.com`; el puerto 3000 del host no se publica. El DNS del dominio tiene un registro A por subdominio (`app`, `backoffice`, `api`, `mcp`, `panel`) hacia la IP del VPS y ningún AAAA. Portal y backoffice son orígenes distintos ([decisiones.md](../../docs/arquitectura/decisiones.md) DA-54): la sesión del personal pasa del uno al otro por el fragmento de la navegación, nunca por cookies.
+
+## Construcción
+
+Cada app usa el proveedor GitHub de Dokploy (GitHub App `dokploy-deploy-qtpillo` sobre `EZK3R3/QTPillo`), rama `development`, tipo de build `Dockerfile` con contexto en la raíz del monorepo. Un push a `development` redespliega solo las apps cuyas rutas vigiladas cambian:
+
+| App | Rutas vigiladas |
+|---|---|
+| `portal`, `backoffice` | `apps/web/**`, `packages/contracts/**`, `package.json`, `pnpm-lock.yaml`, `infra/contenedores/web.Dockerfile` |
+| `api` | `services/api/**`, `packages/**`, `pyproject.toml`, `uv.lock`, `infra/contenedores/api.Dockerfile` |
+| `mcp` | `services/mcp/**`, `packages/**`, `pyproject.toml`, `uv.lock`, `infra/contenedores/mcp.Dockerfile` |
+| `worker` | `services/worker/**`, `packages/**`, `modelos/*.json`, `pyproject.toml`, `uv.lock`, `infra/contenedores/worker.Dockerfile` |
+
+Dokploy compila en el propio VPS, una construcción a la vez. La del worker es la más larga: la primera tarda unos minutos y deja una imagen de unos 13 GB, porque `uv.lock` resuelve torch con los paquetes de CUDA en Linux; con la caché de capas, un cambio de código solo reconstruye las capas finales.
+
+## Configuración
+
+Los valores viven en el entorno de cada app en Dokploy y salen de los mismos archivos locales que usa el desarrollo ([instalacion.md](../../docs/instalacion.md) §0.1). Ninguno está en el repositorio ni en las imágenes.
+
+**Web: argumentos de build** (valores públicos; la guarda de `generar-environment.mjs` rechaza secretos):
+
+| Variable | `portal` | `backoffice` |
+|---|---|---|
+| `PUBLIC_SUPABASE_URL`, `PUBLIC_SUPABASE_ANON_KEY` | del proyecto | del proyecto |
+| `PUBLIC_SUPERFICIE` | `portal` | `backoffice` |
+| `PUBLIC_API_URL` | `https://api.qtpillo.com` | `https://api.qtpillo.com` |
+| `PUBLIC_MCP_URL` | vacía | `https://mcp.qtpillo.com` |
+| `PUBLIC_PORTAL_URL`, `PUBLIC_BACKOFFICE_URL` | los dos orígenes | los dos orígenes |
+| `PUBLIC_INGESTA_ADAPTADOR` | `rpc` | `rpc` |
+| `PUBLIC_POLLING_MS` | `30000` | `30000` |
+| `PUBLIC_CAPTURA_GALERIA` | vacía: solo captura en vivo | vacía |
+| `QX_DETECTOR_OBLIGATORIO` | `1` | `1` |
+
+Los orígenes de la API y del MCP están en `connect-src` de la meta CSP de `apps/web/src/index.html`, como exige la guarda. Las cabeceras HTTP (CSP con el host exacto de Supabase, HSTS, `Permissions-Policy` por superficie) las genera `apps/web/scripts/generar-nginx.mjs` desde `cabeceras-hosting.mjs` al construir la imagen.
+
+**API** (`api`): `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` y `SUPABASE_API_DB_URL` de `.env.supabase-runtime.local`; `QTPILLO_API_RECIBO_CLAVE` y `OTS_CALENDARS` de `.env.api.local`; `QTPILLO_FIRMA_PRIVADA_PATH=/secretos/firma.pem`; `QTPILLO_SUPABASE_REFS_PERMITIDOS=tbfavkyhghnxzjtbtedt`; `QTPILLO_API_CORS_ORIGENES=https://app.qtpillo.com,https://backoffice.qtpillo.com`; `QTPILLO_API_LOG_LEVEL=INFO`.
+
+**MCP** (`mcp`): `SUPABASE_URL` y `SUPABASE_API_DB_URL`; `QTPILLO_SUPABASE_REFS_PERMITIDOS`, `QTPILLO_FIRMA_PRIVADA_PATH` y `OTS_CALENDARS` como la API; `QTPILLO_MCP_TRANSPORTE=http`, `QTPILLO_MCP_HOST=0.0.0.0`, `QTPILLO_MCP_PORT=8100`, `QTPILLO_MCP_PATH=/mcp`; `QTPILLO_MCP_ORIGENES_PERMITIDOS=https://backoffice.qtpillo.com`; `QTPILLO_MCP_PUBLIC_URL=https://mcp.qtpillo.com` y `QTPILLO_MCP_BACKOFFICE_URL=https://backoffice.qtpillo.com` (canal OpenCode con OAuth).
+
+**Worker** (`worker`): `QTPILLO_DATABASE_URL` (la URL de `qtpillo_worker`, `SUPABASE_DB_URL` de `.env.supabase-runtime.local`), `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY` (solo Storage); `QTPILLO_WORKER_ID=worker-vps-qtpillo`; `QTPILLO_ENTORNO=produccion` (Open-Meteo y Overpass reales, DINOv2 obligatorio); rutas de modelos bajo `/modelos` (`DINOV2_MODELO_DIR`, `MODELOS_DIR`, `NEURALMASK_EGOBLUR_ROSTRO_JIT`, `NEURALMASK_EGOBLUR_PLACA_JIT`, `NEURALMASK_EGOBLUR_MANIFIESTO`); `NEURALMASK_EGOBLUR_TIMEOUT_MS=120000`; `INNTI_DEV_API_KEY` de `.env.remota.local` y las banderas y UUID `NEUROCNT_*` y `DATASET_VERSION_INICIAL` de `.env.worker.local`; `WORKER_CONCURRENCY=1`. `EGOBLUR_RUNTIME_DIR` y `EGOBLUR_RUNTIME_PYTHON` vienen fijadas en la imagen.
+
+**Montajes** (bind, solo lectura):
+
+| Ruta del host | Ruta en el contenedor | Apps |
+|---|---|---|
+| `/opt/qtpillo/secretos/firma.pem` (propietario uid 10001, modo 0400) | `/secretos/firma.pem` | `api`, `mcp` |
+| `/opt/qtpillo/modelos` (propietario uid 10001) | `/modelos` | `worker` |
+
+## Modelos del worker
+
+Se provisionan una vez en el host, fuera de las imágenes:
+
+1. **DINOv2** (Apache-2.0, revisión fijada): `docker run --rm --user 10001 -v /opt/qtpillo/modelos:/modelos <imagen del worker> python scripts/descargar_dinov2.py --provision --model-dir /modelos/dinov2-base`, y `--check-only` con `--network none` debe salir 0.
+2. **EgoBlur Gen2** (Apache-2.0): el par JIT se obtiene con el formulario de Project Aria ([instalacion-egoblur.md](../../docs/instalacion-egoblur.md)), así que se copia desde el equipo de la persona operadora a `/opt/qtpillo/modelos` y se comprueba su SHA-256 contra el manifiesto operativo.
+3. **Manifiesto operativo**: `smoke_egoblur.py` corre en el contenedor, homologa el par en el runtime aislado y escribe `/opt/qtpillo/modelos/MANIFIESTO.local.json` con rutas del contenedor. Después, `python -m qtpillo_worker --preflight` debe responder `"listo": true`.
+
+CAT-Net (etapa `splicing` en sombra) queda apagado: exige el socket de Docker dentro del worker y una imagen cuya receta no está en el repositorio.
+
+## Supabase
+
+Auth del proyecto: `site_url = https://app.qtpillo.com`; `uri_allow_list` con los dos orígenes (`https://app.qtpillo.com/**`, `https://backoffice.qtpillo.com/**`) además de los locales de desarrollo; rotación de refresh tokens con reuso de 10 s, que exige el traspaso al backoffice ([instalacion.md](../../docs/instalacion.md) §6.7). Se configura por la Management API leyendo antes la configuración vigente. Sin CAPTCHA ni SMTP propio: los correos salen con la plantilla por defecto de Supabase.
+
+## Operación
+
+| Tarea | Cómo |
+|---|---|
+| Redesplegar | push a `development` (según las rutas vigiladas) o «Deploy» de la app en el panel |
+| Registros | panel → app → Logs, o `docker service logs -f <appName>` en el VPS |
+| Detener el worker | «Stop» en el panel: SIGTERM deja la corrida activa recuperable por `recuperar_analisis_colgados` |
+| Revertir | revertir el commit en `development` y redesplegar; las migraciones siguen su propio flujo forward ([instalacion.md](../../docs/instalacion.md) §4) |
+| Rotar un secreto | cambiarlo en el entorno de la app y redesplegar; la clave de firma se rota registrando una nueva ([instalacion.md](../../docs/instalacion.md) §7.3) |
+
+## Servidor
+
+SSH solo con llave (`/etc/ssh/sshd_config.d/00-qtpillo.conf`), fail2ban en `sshd`, 4 GiB de swap, actualizaciones de seguridad automáticas y rotación de logs de Docker (10 MB × 3). El cortafuegos de Hostinger acepta solo 22, 80 y 443: filtra antes de Docker, que publica puertos sin pasar por UFW.
+
+## Verificación tras cada despliegue
+
+```bash
+curl -s https://api.qtpillo.com/v1/salud                 # {"estado":"ok",...}
+curl -s https://mcp.qtpillo.com/salud                    # {"estado":"ok","transporte":"http",...}
+curl -sI https://app.qtpillo.com/ | grep -Ei "content-security|strict-transport|x-content|referrer|permissions"
+curl -sI https://backoffice.qtpillo.com/ | grep -Ei "content-security|permissions"   # sin wasm-unsafe-eval ni cámara
+```
+
+Las cabeceras se comparan con [web.md](../../docs/arquitectura/web.md) §10. El worker se comprueba con `python -m qtpillo_worker --preflight` dentro de su contenedor, que no toma trabajo de la cola.

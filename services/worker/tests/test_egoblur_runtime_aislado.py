@@ -590,6 +590,27 @@ class TestHigieneLockAislado(unittest.TestCase):
             self.assertIn(pin, lock)
         self.assertIn("--hash=sha256:", lock)
 
+    def test_lock_linux_cpu_mismas_versiones_sin_cuda(self):
+        # En Linux x86_64 la rueda de torch de PyPI declara los paquetes nvidia-* de CUDA, que
+        # requirements.lock no fija: `--require-hashes` la rechaza. El lock CPU fija las mismas
+        # versiones con la etiqueta local +cpu (PEP 440; check.py la descarta) y sin CUDA.
+        base = os.path.join(os.path.dirname(__file__), "..", "runtime-egoblur")
+        with open(os.path.join(base, "requirements.linux-cpu.lock"), encoding="utf-8") as fh:
+            lock = fh.read()
+        for pin in ("egoblur==2.0.1", "torch==2.9.1+cpu", "torchvision==0.24.1+cpu"):
+            self.assertIn(pin, lock)
+        self.assertIn("--torch-backend cpu", lock)
+        self.assertIn("--hash=sha256:", lock)
+        self.assertNotRegex(lock, r"(?m)^(nvidia-|triton==)")
+
+    def test_bootstrap_usa_el_lock_cpu_en_linux(self):
+        base = os.path.join(os.path.dirname(__file__), "..", "runtime-egoblur")
+        with open(os.path.join(base, "bootstrap.sh"), encoding="utf-8") as fh:
+            script = fh.read()
+        self.assertIn("requirements.linux-cpu.lock", script)
+        self.assertIn("--torch-backend cpu", script)
+        self.assertIn("--require-hashes", script)
+
     def test_workspace_intacto(self):
         with open(os.path.join(os.path.dirname(__file__), "..", "pyproject.toml"),
                   encoding="utf-8") as fh:
