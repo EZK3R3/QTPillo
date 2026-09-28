@@ -2,17 +2,23 @@ import { ChangeDetectionStrategy, Component, computed, input, output, signal } f
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
+import fixtureIngesta from '@contratos/examples/ingesta_reporte.v1.valido.json';
+import type { IngestaReporteV1 } from '@contratos/generated/ts/ingesta_reporte.v1';
 import { vi } from 'vitest';
 
 import { PUERTO_CAPTCHA, type PuertoCaptcha } from '../../compartido/captcha/puerto-captcha';
 import { SesionService } from '../../compartido/clientes/sesion.service';
 import { SupabaseService } from '../../compartido/clientes/supabase.service';
+import { PUERTO_MEDICION, type EventoPantalla } from '../../compartido/medicion/puerto-medicion';
 import { CARGAR_GALERIA, MODO_GALERIA } from './galeria/modo-galeria';
+import { ErrorIngesta, PUERTO_INGESTA } from './ingesta/puerto-ingesta';
 import type { DatosRevision, DisparoVisor, FotoCapturada } from './modelo';
 import { ReportarComponent } from './reportar.component';
+import { ALMACEN_COLA, AlmacenColaMemoria, type EntradaCola } from './servicios/almacen-cola';
 import { espejoExif } from './servicios/exif-escritura';
 import { construirMetadatosGaleria } from './servicios/metadatos-captura';
-import { ColaOfflineService } from './servicios/cola-offline.service';
+import { ColaOfflineService, FABRICA_CANAL_COLA } from './servicios/cola-offline.service';
+import { SubidaEvidenciasService } from './servicios/subida-evidencias.service';
 import { ConsentimientoService, ErrorConsentimiento, type AvisoLegal, type ConsentimientoGuardado } from './servicios/consentimiento.service';
 import { HuellaService } from './servicios/huella.service';
 import { ImagenService, LIMITES_RESPALDO } from './servicios/imagen.service';
@@ -135,11 +141,14 @@ function sesionSimulada(uidPrevio: string | null, falla = false) {
   return { uid, asegurarSesion, creadas, tokens, listo: vi.fn(async () => undefined), tieneSesion: computed(() => uid() !== null) };
 }
 
-function colaSimulada(opciones: { error?: ErrorColaSimulado; fallaEncolar?: boolean; reconsentidas?: number } = {}) {
+function colaSimulada(opciones: { error?: ErrorColaSimulado; fallaEncolar?: boolean; reconsentidas?: number; fallaReconsentir?: boolean } = {}) {
   let ultimo: string | null = null;
   return {
     iniciar: vi.fn(),
-    reconsentir: vi.fn(async () => opciones.reconsentidas ?? 0),
+    reconsentir: vi.fn(async () => {
+      if (opciones.fallaReconsentir) throw new Error('IndexedDB no disponible (sintético)');
+      return opciones.reconsentidas ?? 0;
+    }),
     encolar: vi.fn(async (entrada: { reporte_id: string }) => {
       if (opciones.fallaEncolar) throw new Error('IndexedDB no disponible (sintético)');
       ultimo = entrada.reporte_id;
@@ -181,6 +190,8 @@ interface OpcionesMontaje {
   puerto?: PuertoCaptcha;
   /** Sustituye el visor por el doble (solo las pruebas que emiten disparos; el resto usa el visor real). */
   visorFalso?: boolean;
+  /** Usa el `ColaOfflineService` real; la prueba provee su almacén, su ingesta y su subida. */
+  colaReal?: boolean;
 }
 
 async function montar(op: OpcionesMontaje = {}) {
@@ -193,7 +204,7 @@ async function montar(op: OpcionesMontaje = {}) {
       ...(op.supabase ? [{ provide: SupabaseService, useValue: op.supabase }] : []),
       ...(op.puerto ? [{ provide: PUERTO_CAPTCHA, useValue: op.puerto }] : []),
       { provide: ConsentimientoService, useValue: consentimientos },
-      { provide: ColaOfflineService, useValue: cola },
+      ...(op.colaReal ? [] : [{ provide: ColaOfflineService, useValue: cola }]),
       { provide: ImagenService, useValue: { cargarLimites: vi.fn(async () => LIMITES_RESPALDO), limites: signal(LIMITES_RESPALDO), capturarFotograma: vi.fn() } },
       { provide: HuellaService, useValue: { huella: vi.fn(async () => 'f'.repeat(32)) } },
       { provide: MODO_GALERIA, useValue: op.galeria ?? '' },
@@ -417,6 +428,126 @@ describe('ReportarComponent', () => {
       expect(consentimientos.aceptar).toHaveBeenCalledWith(AVISO);
       expect(cola.reconsentir).toHaveBeenCalledWith(ACEPTADO.aviso_legal_id, ACEPTADO.sha256);
       await vi.waitFor(() => expect(cola.procesar).toHaveBeenCalledWith({ ignorarEspera: true }));
+    });
+  });
+
+  /**
+   * P-01 — con el aviso vigente cargado del servidor y ya aceptado, abrir la captura reestampa la cola con él (lo
+   * guardado con otro aviso se envía con este); sin red no se reestampa, porque sin el aviso vigente no se sabe cuál
+   * vale. Si la base rechaza el consentimiento de un envío, «Reportar otra» vuelve a preparar la captura.
+   */
+  describe('reconsentimiento (P-01)', () => {
+    const conSesion = () => ({ provide: SesionService, useValue: sesionSimulada(UID_PREVIO) });
+    const pausa = () => new Promise((ok) => setTimeout(ok, 0));
+
+    it('con el aviso vigente ya aceptado, preparar reestampa la cola con él y la envía si cambió alguna entrada', async () => {
+      const cola = colaSimulada({ reconsentidas: 2 });
+      const consentimientos = consentimientoSimulado({ aceptado: true, guardado: ACEPTADO });
+      const { fixture } = await montar({ sesion: conSesion(), consentimientos, cola });
+      await esperarPaso(fixture, 'captura');
+      expect(cola.reconsentir).toHaveBeenCalledTimes(1);
+      expect(cola.reconsentir).toHaveBeenCalledWith(ACEPTADO.aviso_legal_id, ACEPTADO.sha256);
+      await vi.waitFor(() => expect(cola.procesar).toHaveBeenCalledWith({ ignorarEspera: true }));
+    });
+
+    it('si la reestampa no cambió nada no reprocesa; si la cola falla, la captura sigue igual', async () => {
+      for (const cola of [colaSimulada(), colaSimulada({ fallaReconsentir: true })]) {
+        TestBed.resetTestingModule();
+        const consentimientos = consentimientoSimulado({ aceptado: true, guardado: ACEPTADO });
+        const { fixture } = await montar({ sesion: conSesion(), consentimientos, cola });
+        await esperarPaso(fixture, 'captura');
+        await vi.waitFor(() => expect(cola.reconsentir).toHaveBeenCalledTimes(1));
+        await pausa();
+        expect(cola.procesar).not.toHaveBeenCalled();
+        expect(porTestid(fixture, 'pantalla-reportar')?.getAttribute('data-paso')).toBe('captura');
+      }
+    });
+
+    it('sin red (con un consentimiento guardado) captura sin reestampar; con un aviso aún no aceptado, espera la aceptación', async () => {
+      const sinRed = colaSimulada({ reconsentidas: 1 });
+      const guardadoSinRed = consentimientoSimulado({ falla: new ErrorConsentimiento('CON-RED'), guardado: ACEPTADO });
+      const primero = await montar({ sesion: conSesion(), consentimientos: guardadoSinRed, cola: sinRed });
+      await esperarPaso(primero.fixture, 'captura');
+      await pausa();
+      expect(sinRed.reconsentir).not.toHaveBeenCalled();
+      expect(sinRed.procesar).not.toHaveBeenCalled();
+      TestBed.resetTestingModule();
+
+      const pendiente = colaSimulada({ reconsentidas: 1 });
+      const segundo = await montar({ sesion: conSesion(), cola: pendiente });
+      await esperarPaso(segundo.fixture, 'consentimiento');
+      await pausa();
+      expect(pendiente.reconsentir).not.toHaveBeenCalled();
+      interno(segundo.fixture).aceptarConsentimiento();
+      await esperarPaso(segundo.fixture, 'captura');
+      expect(pendiente.reconsentir).toHaveBeenCalledWith(ACEPTADO.aviso_legal_id, ACEPTADO.sha256);
+    });
+
+    it('con la cola real: lo guardado con el aviso anterior se envía con el vigente al abrir la captura con él ya aceptado', async () => {
+      const base = fixtureIngesta.value as IngestaReporteV1;
+      const almacen = new AlmacenColaMemoria();
+      const guardada: EntradaCola = {
+        reporte_id: base.reporte_id,
+        uid: UID_PREVIO,
+        payload: { ...base, aviso_legal_id: '0e2e0000-0000-4000-8000-0000000000a0', consentimiento_hash: 'd'.repeat(64) },
+        blobs: base.evidencias.map((e, i) => ({ evidencia_id: `e${i}`, ruta_storage: e.ruta_storage, mime: e.mime, blob: new Blob([new Uint8Array(4)]), subido: true })),
+        estado: 'pendiente',
+        intentos: 1,
+        ultimo_codigo: 'ING-RED',
+        ultimo_tipo: 'red',
+        ultimo_mensaje: 'Sin conexión',
+        proximo_intento_en: 0,
+        creado_en: '2026-09-14T14:00:00.000Z',
+      };
+      await almacen.guardar(guardada);
+      const ingerir = vi.fn(async (p: IngestaReporteV1) => {
+        if (p.aviso_legal_id !== AVISO.id || p.consentimiento_hash !== AVISO.sha256) throw new ErrorIngesta('consentimiento', 'AVISO');
+        return { reporte_id: p.reporte_id, estado: 'recibido' as const, recibido_en: '2026-09-14T15:00:00Z', ya_recibido: false };
+      });
+      TestBed.configureTestingModule({
+        providers: [
+          ColaOfflineService,
+          { provide: ALMACEN_COLA, useValue: almacen },
+          { provide: PUERTO_INGESTA, useValue: { ingerir } },
+          { provide: SubidaEvidenciasService, useValue: { subir: vi.fn(async () => 'subido' as const) } },
+          { provide: FABRICA_CANAL_COLA, useValue: null },
+        ],
+      });
+      const consentimientos = consentimientoSimulado({ aceptado: true, guardado: ACEPTADO });
+      const { fixture } = await montar({ sesion: conSesion(), consentimientos, colaReal: true });
+      await esperarPaso(fixture, 'captura');
+      await vi.waitFor(async () => expect(await almacen.listar()).toEqual([]));
+      expect(ingerir).toHaveBeenLastCalledWith(expect.objectContaining({ reporte_id: base.reporte_id, aviso_legal_id: AVISO.id, consentimiento_hash: AVISO.sha256 }));
+    });
+
+    it('si la base rechaza el consentimiento del envío, «Reportar otra» vuelve a preparar la captura con el aviso vigente', async () => {
+      const cola = colaSimulada({
+        error: { tipo: 'consentimiento', mensajeHumano: 'El aviso de tratamiento de datos cambió. Léelo y acéptalo para enviar el reporte.', codigo: 'ING-CON-AVISO' },
+      });
+      const consentimientos = consentimientoSimulado({ aceptado: true, guardado: ACEPTADO });
+      const { fixture } = await montar({ sesion: conSesion(), consentimientos, cola });
+      await esperarPaso(fixture, 'captura');
+      await enviarSinVisor(fixture);
+      expect(porTestid(fixture, 'recibo-reporte')?.textContent).toContain('Código ING-CON-AVISO.');
+
+      // El aviso vigente ya es otro y todavía no se ha aceptado: se muestra para aceptarlo.
+      consentimientos.estaAceptado.mockReturnValue(false);
+      porTestid(fixture, 'btn-reportar-otra')?.click();
+      await esperarPaso(fixture, 'consentimiento');
+      expect(consentimientos.cargarVigente).toHaveBeenCalledTimes(2);
+
+      // Un rechazo por otro motivo no vuelve a preparar: «Reportar otra» va directo a la captura.
+      interno(fixture).aceptarConsentimiento();
+      await esperarPaso(fixture, 'captura');
+      TestBed.resetTestingModule();
+      const otraCola = colaSimulada({ error: { tipo: 'validacion', mensajeHumano: 'La base rechazó un dato del reporte.', codigo: 'ING-VAL' } });
+      const otros = consentimientoSimulado({ aceptado: true, guardado: ACEPTADO });
+      const segundo = await montar({ sesion: conSesion(), consentimientos: otros, cola: otraCola });
+      await esperarPaso(segundo.fixture, 'captura');
+      await enviarSinVisor(segundo.fixture);
+      porTestid(segundo.fixture, 'btn-reportar-otra')?.click();
+      await esperarPaso(segundo.fixture, 'captura');
+      expect(otros.cargarVigente).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -692,6 +823,63 @@ describe('ReportarComponent', () => {
       fixture.detectChanges();
       await fixture.whenStable();
       expect(porTestid(fixture, 'btn-subir-galeria')).toBeNull();
+    });
+  });
+
+  describe('medición anónima del embudo (R5.5)', () => {
+    /** Puerto de medición falso: lo que la pantalla registra, en orden. */
+    function medicionFalsa() {
+      const eventos: EventoPantalla[] = [];
+      TestBed.configureTestingModule({ providers: [{ provide: PUERTO_MEDICION, useValue: { registrar: (e: EventoPantalla) => eventos.push(e) } }] });
+      return eventos;
+    }
+    const pasos = (eventos: readonly EventoPantalla[]) => eventos.flatMap((e) => (e.tipo === 'captura' ? [e.paso] : []));
+    const codigos = (eventos: readonly EventoPantalla[]) => eventos.flatMap((e) => (e.tipo === 'error' ? [e.codigo] : []));
+
+    it('abrir, aceptar el aviso, cada foto con su forma de marcar el vehículo y el envío directo', async () => {
+      const eventos = medicionFalsa();
+      const { fixture } = await montar({ sesion: { provide: SesionService, useValue: sesionSimulada(UID_PREVIO) }, visorFalso: true });
+      await esperarPaso(fixture, 'consentimiento');
+      expect(pasos(eventos)).toEqual(['abrir']);
+      interno(fixture).aceptarConsentimiento();
+      await esperarPaso(fixture, 'captura');
+      expect(pasos(eventos)).toEqual(['abrir', 'aviso_aceptado']);
+
+      const objetivo = { clase: 'car', caja: { x: 0.1, y: 0.1, ancho: 0.3, alto: 0.3 }, confianza: 0.9 } as unknown as DisparoVisor['objetivo'];
+      visorFalso(fixture).disparo.emit(disparo(1));
+      visorFalso(fixture).disparo.emit({ ...disparo(2), objetivo });
+      await vi.waitFor(() => expect(interno(fixture).fotos()).toHaveLength(2));
+      expect(pasos(eventos).slice(2)).toEqual(['foto_tomada', 'vehiculo_manual', 'foto_tomada', 'vehiculo_detector']);
+
+      await interno(fixture).enviar(REVISION);
+      await esperarPaso(fixture, 'recibo');
+      expect(pasos(eventos).at(-1)).toBe('envio_directo');
+      expect(codigos(eventos)).toEqual([]);
+      // Nada de lo registrado lleva el uid, el reporte ni la ubicación.
+      expect(JSON.stringify(eventos)).not.toMatch(/0e2e0000|6\.24|-75\.58/);
+    });
+
+    it('un envío que queda en el dispositivo cuenta como en cola; el error se registra con su código salvo el de red', async () => {
+      for (const [error, esperado] of [
+        [{ tipo: 'validacion', mensajeHumano: 'La base rechazó un dato del reporte.', codigo: 'ING-VAL' }, ['ING-VAL']],
+        [{ tipo: 'red', mensajeHumano: 'Sin conexión', codigo: 'ING-RED' }, []],
+      ] as const) {
+        TestBed.resetTestingModule();
+        const eventos = medicionFalsa();
+        const consentimientos = consentimientoSimulado({ aceptado: true, guardado: ACEPTADO });
+        const { fixture } = await montar({ sesion: { provide: SesionService, useValue: sesionSimulada(UID_PREVIO) }, consentimientos, cola: colaSimulada({ error }) });
+        await esperarPaso(fixture, 'captura');
+        await enviarSinVisor(fixture);
+        expect(pasos(eventos).at(-1)).toBe('envio_en_cola');
+        expect(codigos(eventos)).toEqual(esperado);
+      }
+    });
+
+    it('un error al preparar la captura se registra con el código que ve la persona', async () => {
+      const eventos = medicionFalsa();
+      const { fixture } = await montar({ sesion: { provide: SesionService, useValue: sesionSimulada(null, true) } });
+      await esperarPaso(fixture, 'error');
+      expect(codigos(eventos)).toEqual(['SES-INI']);
     });
   });
 });

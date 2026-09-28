@@ -18,6 +18,20 @@ function aplanar(rutas: Routes): Route[] {
 
 const lazy = (r: Route) => Boolean(r.loadChildren || r.loadComponent);
 
+/** Rutas institucionales públicas (R1.1): en `todo` y `portal`, nunca en `backoffice`; hijas con su `title`. */
+const INSTITUCIONALES = {
+  privacidad: ['', 'politica'],
+  terminos: [''],
+  'derechos-de-autor': [''],
+  accesibilidad: [''],
+  'como-funciona': [''],
+  transparencia: [''],
+  contacto: [''],
+  'mapa-del-sitio': [''],
+} as const;
+const CAMINOS_INSTITUCIONALES = Object.keys(INSTITUCIONALES);
+const CIUDADANAS = ['', 'reportar', 'mis-reportes', 'mi-cuenta', 'infracciones', ...CAMINOS_INSTITUCIONALES];
+
 describe('rutasPorSuperficie', () => {
   it('routes es la superficie del entorno generado (todo por defecto)', () => {
     expect(environment.superficie).toBe('todo');
@@ -25,11 +39,41 @@ describe('rutasPorSuperficie', () => {
   });
 
   it.each([
-    ['todo', ['', 'reportar', 'mis-reportes', 'mi-cuenta', 'infracciones', 'backoffice', 'entrar', 'autorizar-mcp', 'confirmar-decision', 'verificar', '**']],
-    ['portal', ['', 'reportar', 'mis-reportes', 'mi-cuenta', 'infracciones', 'backoffice', 'entrar', 'verificar', '**']],
+    [
+      'todo',
+      [
+        '', 'reportar', 'mis-reportes', 'mi-cuenta', 'infracciones', 'privacidad', 'terminos', 'derechos-de-autor', 'accesibilidad',
+        'como-funciona', 'transparencia', 'contacto', 'mapa-del-sitio', 'backoffice', 'entrar', 'autorizar-mcp', 'confirmar-decision',
+        'verificar', '**',
+      ],
+    ],
+    [
+      'portal',
+      [
+        '', 'reportar', 'mis-reportes', 'mi-cuenta', 'infracciones', 'privacidad', 'terminos', 'derechos-de-autor', 'accesibilidad',
+        'como-funciona', 'transparencia', 'contacto', 'mapa-del-sitio', 'backoffice', 'entrar', 'verificar', '**',
+      ],
+    ],
     ['backoffice', ['', 'backoffice', 'entrar', 'autorizar-mcp', 'confirmar-decision', 'verificar', '**']],
   ] as const)('%s registra %j', (superficie, esperado) => {
     expect(caminos(rutasPorSuperficie(superficie))).toEqual(esperado);
+  });
+
+  it.each(
+    (['todo', 'portal'] as const).flatMap((superficie) =>
+      CAMINOS_INSTITUCIONALES.map((camino) => [superficie, camino] as const),
+    ),
+  )('%s: /%s es lazy, pública (sin guardas) y sus hijas llevan title es-CO y cargan su pantalla', async (superficie, camino) => {
+    const ruta = rutasPorSuperficie(superficie).find((r) => r.path === camino)!;
+    expect(ruta.loadChildren).toBeTypeOf('function');
+    expect(ruta.canMatch ?? ruta.canActivate ?? ruta.title).toBeUndefined();
+    const hijas = (await (ruta.loadChildren as () => Promise<Routes>)()) as Routes;
+    expect(caminos(hijas)).toEqual(INSTITUCIONALES[camino as keyof typeof INSTITUCIONALES]);
+    for (const hija of hijas) {
+      expect(hija.title, `/${camino}/${hija.path}`).toMatch(/^\S.* — QTPillo$/);
+      expect(hija.canMatch ?? hija.canActivate).toBeUndefined();
+      await expect((hija.loadComponent as () => Promise<unknown>)()).resolves.toBeTypeOf('function');
+    }
   });
 
   it.each(['todo', 'portal', 'backoffice'] as const)('%s: /verificar/** es lazy e igual en todas (el QR es compartible)', (superficie) => {
@@ -47,18 +91,18 @@ describe('rutasPorSuperficie', () => {
     }
     // Las únicas cargas lazy del portal son ciudadanas o la verificación pública.
     const lazies = aplanar(portal).filter(lazy).map((r) => r.path);
-    expect(lazies).toEqual(['', 'reportar', 'mis-reportes', 'mi-cuenta', 'infracciones', 'verificar']);
+    expect(lazies).toEqual([...CIUDADANAS, 'verificar']);
     expect(portal.at(-1)).toEqual({ path: '**', redirectTo: '' });
   });
 
-  it('backoffice: / y lo desconocido redirigen a /entrar; no hay rutas ciudadanas', () => {
+  it('backoffice: / y lo desconocido redirigen a /entrar; no hay rutas ciudadanas ni institucionales', () => {
     const backoffice = rutasPorSuperficie('backoffice');
     expect(backoffice[0]).toEqual({ path: '', pathMatch: 'full', redirectTo: 'entrar' });
     expect(backoffice.at(-1)).toEqual({ path: '**', redirectTo: 'entrar' });
     const lazies = aplanar(backoffice).filter(lazy).map((r) => r.path);
     expect(lazies).toEqual(['', '**', 'entrar', 'autorizar-mcp', 'confirmar-decision', 'verificar']);
-    for (const ciudadana of ['reportar', 'mis-reportes', 'mi-cuenta', 'infracciones']) {
-      expect(aplanar(backoffice).some((r) => r.path === ciudadana)).toBe(false);
+    for (const ciudadana of CIUDADANAS.filter(Boolean)) {
+      expect(aplanar(backoffice).some((r) => r.path === ciudadana), ciudadana).toBe(false);
     }
   });
 

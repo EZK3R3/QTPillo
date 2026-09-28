@@ -1,6 +1,8 @@
 /*
- * Tokens de diseño de QTPillo — copia literal de docs/arquitectura/diseno-marca.md §3.1 (claro)
- * y §12 (oscuro). Única ubicación permitida para colores hexadecimales en apps/web/src.
+ * Tokens de diseño de QTPillo — copia literal de docs/arquitectura/diseno-marca.md §3.1 (claro),
+ * §12 (oscuro) y §11 (alto contraste y escala de texto). Única ubicación permitida para colores
+ * hexadecimales en apps/web/src; packages/contracts/design/quipux-tokens.json declara los mismos
+ * (scripts/comparar-tokens.mjs) y scripts/auditar-contraste.mjs mide cada par.
  */
 :root {
   /* ── Marca: principales ────────────────────────────────── */
@@ -67,8 +69,8 @@
   --qx-shadow-2: 0 2px 8px rgba(33, 28, 51, .08), 0 1px 3px rgba(33, 28, 51, .04);
   --qx-shadow-3: 0 8px 24px rgba(33, 28, 51, .12);
 
-  /* ── Foco: obligatorio y visible ───────────────────────── */
-  --qx-focus-ring: 0 0 0 3px rgba(46, 19, 245, .35);
+  /* ── Foco: obligatorio, visible y opaco, en el color del enlace (≥ 3:1: 7,2:1 sobre --qx-bg-sunken) ── */
+  --qx-focus-ring: 0 0 0 3px var(--qx-text-link);
 
   /* ── Layout ────────────────────────────────────────────── */
   --qx-container:   1200px;
@@ -100,7 +102,7 @@
     --qx-shadow-1: 0 1px 2px rgba(0,0,0,.4);
     --qx-shadow-2: 0 2px 8px rgba(0,0,0,.45);
     --qx-shadow-3: 0 8px 24px rgba(0,0,0,.55);
-    --qx-focus-ring: 0 0 0 3px rgba(155, 140, 255, .45);
+    --qx-focus-ring: 0 0 0 3px var(--qx-text-link);   /* 5,9:1 sobre --qx-bg-subtle */
   }
 }
 
@@ -127,7 +129,115 @@
   --qx-shadow-1: 0 1px 2px rgba(0,0,0,.4);
   --qx-shadow-2: 0 2px 8px rgba(0,0,0,.45);
   --qx-shadow-3: 0 8px 24px rgba(0,0,0,.55);
-  --qx-focus-ring: 0 0 0 3px rgba(155, 140, 255, .45);
+  --qx-focus-ring: 0 0 0 3px var(--qx-text-link);   /* 5,9:1 sobre --qx-bg-subtle */
+}
+
+/*
+ * ── Alto contraste (§11): data-contraste="alto" en <html> ───────────────────
+ * Texto ≥ 7:1 (AAA) y bordes, rellenos y anillo de foco ≥ 3:1, en claro y en oscuro. Fondo puro, texto en la
+ * tinta de marca (casi negro) o casi blanco, secundario al nivel del cuerpo y bordes visibles. Los estados
+ * conservan su matiz: en claro se oscurecen; en oscuro se aclaran los que no llegaban a 7:1 (danger, neutral).
+ * Cada -bg se recalcula hacia el fondo puro y el relleno de estado es su mismo color de texto. El anillo de
+ * foco es opaco, en el color del enlace. La variante oscura redefine todo lo que redefine la clara (si no,
+ * heredaría su valor por orden de fuente) y se declara igual en los dos bloques oscuros.
+ */
+:root[data-contraste="alto"] {
+  --qx-text:        #211C33;   /* tinta de marca   16,4:1 sobre --qx-bg */
+  --qx-text-body:   #211C33;
+  --qx-text-muted:  #211C33;   /* al nivel del cuerpo */
+  --qx-text-link:   #2E13F5;   /* azul eléctrico    8,3:1; 7,2:1 sobre --qx-bg-sunken */
+
+  --qx-bg:          #FFFFFF;
+  --qx-bg-subtle:   #F7F7FA;
+  --qx-bg-sunken:   #EFEFF4;
+  --qx-border:      #4A4459;   /* 8,1:1 sobre --qx-bg-sunken */
+  --qx-border-soft: #7C768D;   /* 3,8:1 sobre --qx-bg-sunken */
+
+  --qx-success: #065C3B;  --qx-success-bg: #EBFBF3;  --qx-success-fill: #065C3B;
+  --qx-warning: #764305;  --qx-warning-bg: #FFF5E8;  --qx-warning-fill: #764305;
+  --qx-danger:  #A20720;  --qx-danger-bg:  #FFF4F4;  --qx-danger-fill:  #A20720;
+  --qx-info:    #005963;  --qx-info-bg:    #EAFBFD;  --qx-info-fill:    #005963;
+  --qx-neutral: #4F4F4F;  --qx-neutral-bg: #F6F6F9;  --qx-neutral-fill: #4F4F4F;
+
+  --qx-focus-ring: 0 0 0 3px var(--qx-text-link);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"])[data-contraste="alto"] {
+    --qx-text:        #F5F4F8;   /* casi blanco   19,2:1 sobre --qx-bg */
+    --qx-text-body:   #F5F4F8;
+    --qx-text-muted:  #F5F4F8;
+    --qx-text-link:   #AEA5FE;   /* 7,5:1 sobre --qx-bg-subtle */
+
+    --qx-bg:          #000000;
+    --qx-bg-subtle:   #211C33;   /* el azul oscuro de marca sigue siendo la tarjeta y el fondo del logo */
+    --qx-bg-sunken:   #0F0C17;
+    --qx-border:      #A19CB0;   /* 6,2:1 sobre --qx-bg-subtle */
+    --qx-border-soft: #7C768D;   /* 3,8:1 sobre --qx-bg-subtle */
+
+    --qx-success: #6FD9A6;  --qx-success-bg: #001C0D;  --qx-success-fill: #6FD9A6;
+    --qx-warning: #F5B968;  --qx-warning-bg: #221200;  --qx-warning-fill: #F5B968;
+    --qx-danger:  #FE8F97;  --qx-danger-bg:  #2D060C;  --qx-danger-fill:  #FE8F97;
+    --qx-info:    #7FD6E0;  --qx-info-bg:    #001A1E;  --qx-info-fill:    #7FD6E0;
+    --qx-neutral: #B2ADC1;  --qx-neutral-bg: #17141F;  --qx-neutral-fill: #B2ADC1;
+
+    --qx-focus-ring: 0 0 0 3px var(--qx-text-link);
+  }
+}
+
+/* Mismas declaraciones, para el conmutador manual (data-theme="dark") */
+:root[data-theme="dark"][data-contraste="alto"] {
+  --qx-text:        #F5F4F8;
+  --qx-text-body:   #F5F4F8;
+  --qx-text-muted:  #F5F4F8;
+  --qx-text-link:   #AEA5FE;
+
+  --qx-bg:          #000000;
+  --qx-bg-subtle:   #211C33;
+  --qx-bg-sunken:   #0F0C17;
+  --qx-border:      #A19CB0;
+  --qx-border-soft: #7C768D;
+
+  --qx-success: #6FD9A6;  --qx-success-bg: #001C0D;  --qx-success-fill: #6FD9A6;
+  --qx-warning: #F5B968;  --qx-warning-bg: #221200;  --qx-warning-fill: #F5B968;
+  --qx-danger:  #FE8F97;  --qx-danger-bg:  #2D060C;  --qx-danger-fill:  #FE8F97;
+  --qx-info:    #7FD6E0;  --qx-info-bg:    #001A1E;  --qx-info-fill:    #7FD6E0;
+  --qx-neutral: #B2ADC1;  --qx-neutral-bg: #17141F;  --qx-neutral-fill: #B2ADC1;
+
+  --qx-focus-ring: 0 0 0 3px var(--qx-text-link);
+}
+
+/*
+ * ── Escala de texto (§11): data-texto en <html> ─────────────────────────────
+ * 112,5 %, 125 % y 150 % de cada tamaño, redondeados a px enteros. Las alturas de línea son proporciones y
+ * escalan solas. Sin atributo rigen los tamaños de :root.
+ */
+:root[data-texto="grande"] {
+  --qx-size-display: 45px;
+  --qx-size-h1:      36px;
+  --qx-size-h2:      27px;
+  --qx-size-h3:      23px;
+  --qx-size-body:    18px;
+  --qx-size-sm:      16px;
+  --qx-size-xs:      14px;
+}
+:root[data-texto="muy_grande"] {
+  --qx-size-display: 50px;
+  --qx-size-h1:      40px;
+  --qx-size-h2:      30px;
+  --qx-size-h3:      25px;
+  --qx-size-body:    20px;
+  --qx-size-sm:      18px;
+  --qx-size-xs:      15px;
+}
+:root[data-texto="maximo"] {
+  --qx-size-display: 60px;
+  --qx-size-h1:      48px;
+  --qx-size-h2:      36px;
+  --qx-size-h3:      30px;
+  --qx-size-body:    24px;
+  --qx-size-sm:      21px;
+  --qx-size-xs:      18px;
 }
 
 /* ── Familias de señal del score card (§5.3) ─────────────────────────────── */

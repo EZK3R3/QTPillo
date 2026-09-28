@@ -1,0 +1,120 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/estadisticas_publicas.v1.json",
+  "title": "estadisticas_publicas.v1",
+  "description": "Instantánea pública de las cifras del piloto (QTPillo en cifras y datos abiertos de /transparencia, resumen de la portada). La calcula public.calcular_estadisticas_publicas() cada hora (pg_cron) y la guarda en public.estadisticas_publicas_instantaneas.datos, cuyo CHECK es copia literal de este esquema expandido; anon y authenticated leen la última con public.estadisticas_publicas(). Solo cuentan los reportes de origen real, con el origen de metricas_operacion.v1 (el origen_dato del análisis de su score vigente, DA-67): los simulados y los que aún no tienen score vigente no se publican. totales cuenta todos esos reportes y ultimos_30_dias los recibidos en los últimos 30 días, ambos por su estado actual (un reporte purgado por la retención cuenta con el estado que tenía al purgarse). Cada cifra es un objeto {n, suprimido}: con menos de k reportes, o cuando la supresión complementaria la oculta porque restando cifras publicadas se podría deducir una celda suprimida, sale con n null y suprimido true. Toda n publicada está redondeada al múltiplo de 5 más cercano y nunca es menor que 5, así que las cifras de una desagregación no tienen por qué sumar su total. Sin score, banda, umbral, motivo, geografía, hora del día ni identificadores.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "generado_en", "k", "totales", "ultimos_30_dias", "mediana_horas_decision_90d", "integridad", "por_codigo", "por_mes"],
+  "properties": {
+    "version": { "type": "integer", "const": 1 },
+    "generado_en": { "type": "string", "minLength": 1, "maxLength": 40, "format": "date-time" },
+    "k": {
+      "description": "Mínimo de reportes para publicar una cifra: greatest(5, k_minimo) con k_minimo de la configuración mapa_calor (mapa_calor.v1), redondeado hacia arriba a múltiplo de 5 para que el redondeo de las cifras nunca revele un valor exacto.",
+      "type": "integer",
+      "minimum": 5,
+      "maximum": 100
+    },
+    "totales": { "$ref": "#/$defs/cifras_periodo" },
+    "ultimos_30_dias": { "$ref": "#/$defs/cifras_periodo" },
+    "mediana_horas_decision_90d": {
+      "description": "Mediana, en horas, entre la recepción y la primera decisión humana de los reportes decididos por una persona en los últimos 90 días; null cuando fueron menos de k.",
+      "anyOf": [{ "type": "number", "minimum": 0 }, { "type": "null" }]
+    },
+    "integridad": {
+      "description": "Expedientes con la cadena de custodia verificada (verificar_cadena()) y cuántos resultaron íntegros.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["expedientes", "integros"],
+      "properties": {
+        "expedientes": { "$ref": "#/$defs/cifra" },
+        "integros": { "$ref": "#/$defs/cifra" }
+      }
+    },
+    "por_codigo": {
+      "description": "Reportes aprobados por código de infracción confirmado (Res. 3027/2010); otros agrupa los códigos fuera de la lista. Sin repetir código.",
+      "type": "array",
+      "maxItems": 6,
+      "items": { "$ref": "#/$defs/fila_codigo" }
+    },
+    "por_mes": {
+      "description": "Hasta seis meses calendario de Bogotá, en orden ascendente y sin repetir: reportes recibidos en el mes y cuántos de ellos están aprobados.",
+      "type": "array",
+      "maxItems": 6,
+      "items": { "$ref": "#/$defs/fila_mes" }
+    }
+  },
+  "$defs": {
+    "cifra": {
+      "description": "n redondeado al múltiplo de 5 más cercano, de al menos 5, con suprimido false; o n null con suprimido true.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["n", "suprimido"],
+          "properties": {
+            "n": { "type": "integer", "minimum": 5 },
+            "suprimido": { "type": "boolean", "const": false }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["n", "suprimido"],
+          "properties": {
+            "n": { "type": "null" },
+            "suprimido": { "type": "boolean", "const": true }
+          }
+        }
+      ]
+    },
+    "cifras_periodo": {
+      "description": "recibidos: reportes recibidos; en_proceso: aún sin resultado; decididos_por_persona: con una decisión humana que cerró el reporte; aprobados; rechazados; no_verificables: descartados por el análisis automático (estado descartado). en_proceso, aprobados, rechazados, no_verificables y un resto que nunca se publica (duplicados) reparten recibidos, y la supresión complementaria se aplica sobre ese reparto. decididos_por_persona (aprobados, rechazados y duplicados marcados por una persona) sale suprimida si lo está aprobados o rechazados o si esos duplicados son menos de k.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["recibidos", "en_proceso", "decididos_por_persona", "aprobados", "rechazados", "no_verificables"],
+      "properties": {
+        "recibidos": { "$ref": "#/$defs/cifra" },
+        "en_proceso": { "$ref": "#/$defs/cifra" },
+        "decididos_por_persona": { "$ref": "#/$defs/cifra" },
+        "aprobados": { "$ref": "#/$defs/cifra" },
+        "rechazados": { "$ref": "#/$defs/cifra" },
+        "no_verificables": { "$ref": "#/$defs/cifra" }
+      }
+    },
+    "fila_codigo": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["codigo", "n", "suprimido"],
+          "properties": {
+            "codigo": { "type": "string", "enum": ["C.02", "C.03", "C.14", "C.24", "B.03", "otros"] },
+            "n": { "type": "integer", "minimum": 5 },
+            "suprimido": { "type": "boolean", "const": false }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["codigo", "n", "suprimido"],
+          "properties": {
+            "codigo": { "type": "string", "enum": ["C.02", "C.03", "C.14", "C.24", "B.03", "otros"] },
+            "n": { "type": "null" },
+            "suprimido": { "type": "boolean", "const": true }
+          }
+        }
+      ]
+    },
+    "fila_mes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mes", "recibidos", "aprobados"],
+      "properties": {
+        "mes": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$" },
+        "recibidos": { "$ref": "#/$defs/cifra" },
+        "aprobados": { "$ref": "#/$defs/cifra" }
+      }
+    }
+  }
+}

@@ -3,11 +3,19 @@ import type { AlmacenCola, EntradaCola } from './almacen-cola';
 /** Código de una entrada guardada por otra sesión del mismo dispositivo. */
 export const CODIGO_OTRA_SESION = 'COL-UID';
 
-/** Cerrojo compartido por envíos, descartes y purga (esta pestaña y las demás). */
+/** Cerrojo compartido por envíos, descartes, purga y reestampa del consentimiento (esta pestaña y las demás). */
 export const NOMBRE_CERROJO = 'qtpillo-cola-envios';
 
-/** Ejecuta `tarea` solo si nadie más (esta u otra pestaña) la está ejecutando. Devuelve si corrió. */
-export type EjecutorExclusivo = (nombre: string, tarea: () => Promise<void>) => Promise<boolean>;
+export interface OpcionesEjecucion {
+  /** Espera a que el cerrojo se libere en vez de rendirse; la tarea siempre corre. */
+  readonly esperar?: boolean;
+}
+
+/**
+ * Ejecuta `tarea` solo si nadie más (esta u otra pestaña) la está ejecutando. Devuelve si corrió: sin `esperar`, false
+ * cuando otra ejecución tiene el cerrojo; con `esperar`, la tarea corre cuando se libera.
+ */
+export type EjecutorExclusivo = (nombre: string, tarea: () => Promise<void>, opciones?: OpcionesEjecucion) => Promise<boolean>;
 
 /**
  * Días que el dispositivo conserva una captura que YA NO puede enviarse desde la sesión actual (de

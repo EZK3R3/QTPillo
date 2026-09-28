@@ -1,0 +1,13 @@
+/*
+ * Fuentes de la interfaz servidas desde el propio origen (@fontsource 5.3, OFL-1.1): Lato 400 y 700 para el texto y
+ * JetBrains Mono 400 para huellas, placas y expedientes (diseno-marca §6). Sin Google Fonts: la CSP solo admite
+ * `font-src 'self'` (src/index.html y scripts/cabeceras-hosting.mjs).
+ *
+ * Subconjunto `latin` (U+0000-00FF, U+2000-206F, €…): cubre las vocales con tilde, ñ, ü, ¿, ¡, « », comillas
+ * tipográficas, rayas y puntos suspensivos del español. Cada @font-face trae `font-display: swap`: el texto se ve con la
+ * fuente del sistema mientras llega la propia. El build copia los .woff2 (y el respaldo .woff) a `media/` con hash de
+ * contenido y el service worker precarga los .woff2 en el grupo `app` (ngsw-config.json).
+ */
+@import '@fontsource/lato/latin-400.css';
+@import '@fontsource/lato/latin-700.css';
+@import '@fontsource/jetbrains-mono/latin-400.css';

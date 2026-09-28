@@ -1,0 +1,77 @@
+/*
+ * Preferencias de accesibilidad de la persona (atributos data-* en <html>): texto, contraste, espaciado, enlaces,
+ * movimiento y lectura. Los aplica PreferenciasAccesibilidadService (compartido/accesibilidad); sin atributo rige el
+ * valor por defecto. Los colores del alto contraste y la escala de tamaños viven en tokens.css. Esta hoja va fuera de
+ * capas, después de Tailwind: gana a @layer base. `!important` solo donde una preferencia de la persona debe imponerse
+ * a la maquetación de un componente (como una hoja de estilo de usuario).
+ */
+
+/* ── Enlaces subrayados: preferencia propia y parte del alto contraste ── */
+:root:is([data-enlaces="subrayados"], [data-contraste="alto"]) a[href] {
+  text-decoration-line: underline !important;
+  text-decoration-thickness: max(1px, 0.07em);
+  text-underline-offset: 0.18em;
+}
+
+/* ── Alto contraste: bordes de 2 px en campos y botones; marcadores de campo al nivel del cuerpo ── */
+:root[data-contraste="alto"] :is(button, select, textarea, input:not([type="checkbox"], [type="radio"], [type="range"])) {
+  border-width: 2px;
+}
+:root[data-contraste="alto"] ::placeholder { color: var(--qx-text-muted); opacity: 1; }
+
+/* ── Espaciado de lectura (WCAG 1.4.12): interlineado 1,5, letras 0,12 em, palabras 0,16 em, párrafos 2 em ── */
+:root[data-espaciado="amplio"] body :not([aria-hidden="true"], [aria-hidden="true"] *, svg, svg *) {
+  line-height: 1.5 !important;
+  letter-spacing: 0.12em !important;
+  word-spacing: 0.16em !important;
+}
+:root[data-espaciado="amplio"] body p { margin-block-end: 2em !important; }
+
+/* ── Movimiento reducido por preferencia: la regla de §11, aunque el sistema no lo pida ── */
+:root[data-movimiento="reducido"] { scroll-behavior: auto !important; }
+:root[data-movimiento="reducido"] *,
+:root[data-movimiento="reducido"] *::before,
+:root[data-movimiento="reducido"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+/* ── Texto grande sin desplazamiento horizontal (WCAG 1.4.10): una palabra larga se parte antes que desbordar ── */
+:root[data-texto] body { overflow-wrap: break-word; }
+:root[data-texto]:not([data-lectura-facil]) :is(h1, h2, h3) { hyphens: auto; }
+
+/* ── Lectura fácil: los documentos empiezan por «Lo esencial», destacado ── */
+:root[data-lectura-facil] [data-testid="documento-legal"] > [data-testid="documento-esencial"] {
+  order: -1;
+  border: 2px solid var(--qx-text-link);
+  font-size: calc(var(--qx-size-body) * 1.125);
+  line-height: 1.6;
+}
+
+/* ── Lectura en voz: el bloque que se está leyendo (se impone al fondo de la tarjeta que lo contiene) ── */
+[data-leyendo] {
+  outline: 3px solid var(--qx-text-link) !important;
+  outline-offset: 4px;
+  border-radius: var(--qx-radius-sm);
+  background-color: var(--qx-info-bg) !important;
+}
+
+/* ── Nada con foco queda tapado por la cabecera fija ni por la barra inferior del móvil (WCAG 2.4.11) ── */
+html { scroll-padding-top: calc(64px + 1px + var(--qx-space-3)); }
+@media (max-width: 767px) {
+  html {
+    scroll-padding-bottom: calc(26px + var(--qx-size-xs) * 1.6 + 2 * var(--qx-space-1) + 1px + env(safe-area-inset-bottom, 0px) + var(--qx-space-3));
+  }
+}
+
+/* ── Panel de ajustes: el diálogo de la CDK lo centra; en móvil, hoja anclada abajo ── */
+@media (max-width: 767px) {
+  .qx-panel-accesibilidad-hoja { align-self: flex-end; }
+}
+
+/* ── Colores forzados (Windows): el anillo de foco es una sombra y desaparece; el contorno del sistema lo sustituye ── */
+@media (forced-colors: active) {
+  :focus-visible { outline: 3px solid Highlight !important; outline-offset: 2px; }
+}

@@ -26,5 +26,11 @@ Los ejemplos de los esquemas con CHECK los usan además las pruebas generadas `s
 | `listado_reportes.v1` | `listado_reportes.v1.valido.json` | `listado_reportes.v1.invalido.json` |
 | `estadisticas_integracion.v1` | `estadisticas_integracion.v1.valido.json` | `estadisticas_integracion.v1.invalido.json` |
 | `decision_integracion.v1` | `decision_integracion.v1.valido.json` | `decision_integracion.v1.invalido.json` |
+| `metricas_operacion.v1` | `metricas_operacion.v1.valido.json` | `metricas_operacion.v1.invalido.json` |
+| `estadisticas_publicas.v1` | `estadisticas_publicas.v1.valido.json` | `estadisticas_publicas.v1.invalido.json` |
+| `eventos_uso.v1` | `eventos_uso.v1.valido.json` | `eventos_uso.v1.invalido.json` |
+| `metricas_uso.v1` | `metricas_uso.v1.valido.json` | `metricas_uso.v1.invalido.json` |
+
+Los cuatro ejemplos de métricas y medición los valida además `test_metricas_contracts.py` con semántica 2020-12 y draft-7 (la de `pg_jsonschema`). El válido de `estadisticas_publicas.v1` muestra la supresión simple y la complementaria con k = 5; el de `eventos_uso.v1` trae un evento de cada tipo y las rutas con parámetro como patrón.
 
 Los once ejemplos de la API HTTP (los siete de la API y los cuatro de integración, que sirven de mocks a Prism para SSDD/Dei) los valida además `test_api_contracts.py` (jsonschema) y ninguno respalda un CHECK de la base.

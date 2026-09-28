@@ -161,8 +161,8 @@ Fuente única de verdad. Dónde viven en el código y cómo se comprueban: §3.3
   --qx-shadow-2: 0 2px 8px rgba(33, 28, 51, .08), 0 1px 3px rgba(33, 28, 51, .04);
   --qx-shadow-3: 0 8px 24px rgba(33, 28, 51, .12);
 
-  /* ── Foco: obligatorio y visible ───────────────────────── */
-  --qx-focus-ring: 0 0 0 3px rgba(46, 19, 245, .35);
+  /* ── Foco: obligatorio, visible y opaco, en el color del enlace (≥ 3:1: 7,2:1 sobre --qx-bg-sunken) ── */
+  --qx-focus-ring: 0 0 0 3px var(--qx-text-link);
 
   /* ── Layout ────────────────────────────────────────────── */
   --qx-container:   1200px;
@@ -188,6 +188,32 @@ Fuente única de verdad. Dónde viven en el código y cómo se comprueban: §3.3
       "danger":  { "fg": "#C72432", "bg": "#FBE3E5", "fill": "#E86470" },
       "info":    { "fg": "#0F6C77", "bg": "#E3F4F6", "fill": "#61C7D0" },
       "neutral": { "fg": "#6B6B6B", "bg": "#F0F0F3", "fill": "#AEABAB" }
+    },
+    "contraste_alto": {
+      "claro": {
+        "text":    { "default": "#211C33", "body": "#211C33", "muted": "#211C33", "link": "#2E13F5" },
+        "surface": { "base": "#FFFFFF", "subtle": "#F7F7FA", "sunken": "#EFEFF4" },
+        "border":  { "default": "#4A4459", "soft": "#7C768D" },
+        "state":   {
+          "success": { "fg": "#065C3B", "bg": "#EBFBF3", "fill": "#065C3B" },
+          "warning": { "fg": "#764305", "bg": "#FFF5E8", "fill": "#764305" },
+          "danger":  { "fg": "#A20720", "bg": "#FFF4F4", "fill": "#A20720" },
+          "info":    { "fg": "#005963", "bg": "#EAFBFD", "fill": "#005963" },
+          "neutral": { "fg": "#4F4F4F", "bg": "#F6F6F9", "fill": "#4F4F4F" }
+        }
+      },
+      "oscuro": {
+        "text":    { "default": "#F5F4F8", "body": "#F5F4F8", "muted": "#F5F4F8", "link": "#AEA5FE" },
+        "surface": { "base": "#000000", "subtle": "#211C33", "sunken": "#0F0C17" },
+        "border":  { "default": "#A19CB0", "soft": "#7C768D" },
+        "state":   {
+          "success": { "fg": "#6FD9A6", "bg": "#001C0D", "fill": "#6FD9A6" },
+          "warning": { "fg": "#F5B968", "bg": "#221200", "fill": "#F5B968" },
+          "danger":  { "fg": "#FE8F97", "bg": "#2D060C", "fill": "#FE8F97" },
+          "info":    { "fg": "#7FD6E0", "bg": "#001A1E", "fill": "#7FD6E0" },
+          "neutral": { "fg": "#B2ADC1", "bg": "#17141F", "fill": "#B2ADC1" }
+        }
+      }
     }
   },
   "font": { "sans": "Lato", "mono": "JetBrains Mono" },
@@ -200,11 +226,11 @@ Fuente única de verdad. Dónde viven en el código y cómo se comprueban: §3.3
 
 | archivo | contenido |
 |---|---|
-| `apps/web/src/styles/tokens.css` | El bloque `:root` de §3.1 y el modo oscuro de §12, declarado con los mismos valores en `@media (prefers-color-scheme: dark)` y en `:root[data-theme="dark"]`. Única ubicación de colores hexadecimales en `apps/web/src` |
+| `apps/web/src/styles/tokens.css` | El bloque `:root` de §3.1 y el modo oscuro de §12, declarado con los mismos valores en `@media (prefers-color-scheme: dark)` y en `:root[data-theme="dark"]`; el alto contraste (`:root[data-contraste="alto"]` y su variante oscura, también en los dos bloques oscuros) y la escala de texto (`:root[data-texto]`) de §11. Única ubicación de colores hexadecimales en `apps/web/src` |
 | `apps/web/src/styles.css` | Tailwind CSS 4 en modo CSS-first: `@theme inline` expone cada token como utilidad (`bg-qx-bg-subtle`, `text-qx-muted`, `rounded-qx`) que emite `var(--qx-*)` y sigue el modo oscuro. No existe `tailwind.config.ts` |
 | `packages/contracts/design/quipux-tokens.json` | El JSON de §3.2 con los mismos valores que `tokens.css`; lo consume `apps/web/scripts/generar-iconos.mjs` para los íconos de la PWA |
 
-`apps/web/scripts/auditar-contraste.mjs` (`pnpm --filter web contraste`, incluido en `pnpm --filter web check`) mide los pares de texto sobre `--qx-bg`, `--qx-bg-subtle` y el `-bg` de cada estado en claro y oscuro, exige 4,5:1 y comprueba que los dos bloques oscuros coinciden. Ningún script compara `quipux-tokens.json` con `tokens.css`: un cambio de color actualiza este documento y los dos archivos a la vez. Ningún color se escribe a mano en un componente.
+`apps/web/scripts/auditar-contraste.mjs` (`pnpm --filter web contraste`, incluido en `pnpm --filter web check`) mide los pares de texto sobre `--qx-bg`, `--qx-bg-subtle` y el `-bg` de cada estado en claro y oscuro con 4,5:1, el anillo de foco con 3:1 y el alto contraste de §11.1 (texto con 7:1; bordes, rellenos y anillo con 3:1), y comprueba que los bloques oscuros coinciden. `apps/web/scripts/comparar-tokens.mjs` (también en `check`) exige que `quipux-tokens.json` declare los mismos colores del tema claro y del alto contraste que `tokens.css`: un cambio de color actualiza este documento y los dos archivos a la vez. Ningún color se escribe a mano en un componente.
 
 ---
 
@@ -220,13 +246,15 @@ Fuente única de verdad. Dónde viven en el código y cómo se comprueban: §3.3
 | Documentos jurídicos y técnicos | Arial | Aplica a la propuesta de 10 páginas si se entrega como documento formal |
 | Datos técnicos monoespaciados | JetBrains Mono | **Extensión declarada**: hashes, placas y números de expediente necesitan ancho fijo, y el manual no cubre el caso |
 
-**Carga de Lato** (solo los pesos que se usan, para no penalizar la PWA en 3G):
+**Carga de las fuentes** (solo los pesos que se usan, para no penalizar la PWA en 3G): Lato 400 y 700 y JetBrains Mono 400 se sirven desde el propio origen con `@fontsource` (SIL Open Font License 1.1), subconjunto `latin` (tildes, ñ, ü, ¿, ¡ y comillas tipográficas incluidas), en `apps/web/src/styles/fuentes.css`:
 
-```html
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700&display=swap" rel="stylesheet">
+```css
+@import '@fontsource/lato/latin-400.css';
+@import '@fontsource/lato/latin-700.css';
+@import '@fontsource/jetbrains-mono/latin-400.css';
 ```
+
+Cada `@font-face` trae `font-display: swap`. Ninguna visita contacta a un servicio de fuentes de terceros: la CSP solo admite `font-src 'self'` ([`web.md`](web.md) §10) y el service worker precarga los `.woff2` (§12 de `web.md`).
 
 El peso 600 (semibold) **no existe en Lato**; donde el sistema pide semibold se usa 700: por eso `--qx-weight-semibold` vale 700 en §3.1 y en `tokens.css`.
 
@@ -627,13 +655,14 @@ No es una capa opcional: la app la usa cualquier persona, en la calle, con una m
 
 | requisito | valor | por qué |
 |---|---|---|
-| Contraste de texto | **AA (4,5:1)** mínimo; los tokens de §3 y §12 lo cumplen sobre `--qx-bg`, `--qx-bg-subtle` y el `-bg` de cada estado (`apps/web/scripts/auditar-contraste.mjs` lo comprueba en `pnpm --filter web check`) | §2 documenta las excepciones y sus reemplazos |
-| Contraste de componentes | **3:1** para bordes de campo, iconos funcionales y el anillo de foco | |
-| Foco visible | `--qx-focus-ring` **siempre**. Nunca `outline: none` sin sustituto | Navegación por teclado en el backoffice |
+| Contraste de texto | **AA (4,5:1)** mínimo; los tokens de §3 y §12 lo cumplen sobre `--qx-bg`, `--qx-bg-subtle` y el `-bg` de cada estado (`apps/web/scripts/auditar-contraste.mjs` lo comprueba en `pnpm --filter web check`). Con el alto contraste, **AAA (7:1)** (§11.1) | §2 documenta las excepciones y sus reemplazos |
+| Contraste de componentes | **3:1** para bordes de campo, iconos funcionales y el anillo de foco. El anillo lo cumple medido (como mínimo 7,2:1 en claro y 5,9:1 en oscuro); en alto contraste también los bordes y los rellenos de estado | |
+| Foco visible | `--qx-focus-ring` **siempre**: 3 px opacos en el color del enlace. Nunca `outline: none` sin sustituto: con colores forzados (Windows) la sombra desaparece y un contorno `Highlight` de 3 px la reemplaza | Navegación por teclado en el backoffice |
 | Objetivo táctil | **44 × 44 px** en la PWA y en `/verificar` | Uso a una mano, en movimiento |
 | Tamaño mínimo de texto | **16 px** en la PWA | Evita el zoom automático de iOS en formularios |
 | El color nunca es la única señal | Todo estado lleva **texto**; toda señal del score card lleva **número**; los iconos llevan etiqueta accesible | Daltonismo: rojo y verde son indistinguibles para ~8 % de los hombres |
-| Movimiento | Respetar `prefers-reduced-motion`; sin animaciones de más de 200 ms en transiciones de estado | |
+| Movimiento | Respetar `prefers-reduced-motion` y el ajuste «Reducir movimiento»; sin animaciones de más de 200 ms en transiciones de estado | |
+| Ajustes de la persona | Tamaño del texto (§11.2), contraste alto (§11.1), espaciado de lectura, enlaces subrayados, movimiento reducido, lectura fácil, escuchar la página y tema (§11.3) | Cada persona lee distinto; el ajuste es suyo y se guarda en su dispositivo |
 | Idioma | `lang="es-CO"` | Lectores de pantalla y correctores |
 | Formularios | `label` asociado siempre; el error se anuncia con `aria-live="polite"` | |
 | Cámara | Alternativa textual y mensaje claro si se deniega el permiso, con cómo concederlo | Sin cámara no hay producto: el error tiene que ser accionable |
@@ -643,7 +672,50 @@ No es una capa opcional: la app la usa cualquier persona, en la calle, con una m
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+@media (forced-colors: active) {
+  :focus-visible { outline: 3px solid Highlight !important; outline-offset: 2px; }
+}
 ```
+
+### 11.1 Alto contraste
+
+`data-contraste="alto"` en `<html>` cambia los tokens en claro y en oscuro: texto **≥ 7:1 (AAA)** y bordes, rellenos y anillo de foco **≥ 3:1**, medidos por `auditar-contraste.mjs`. Deriva de la paleta de marca, no inventa otra identidad: fondo puro, texto en la tinta de marca (`#211C33`) o casi blanco (`#F5F4F8`), el secundario al nivel del cuerpo, el enlace en azul eléctrico (aclarado en oscuro) y los estados con su matiz, más oscuros en claro; en oscuro solo se aclaran danger y neutral, que no llegaban a 7:1. Cada `-bg` se recalcula hacia el fondo puro y el relleno de estado es su mismo color de texto. En oscuro, `--qx-bg-subtle` sigue siendo `#211C33`, el fondo autorizado del logo negativo (§12). `styles/accesibilidad.css` añade enlaces subrayados y bordes de 2 px en campos y botones.
+
+Contraste medido: sobre `--qx-bg` / `--qx-bg-subtle` / el `-bg` del estado (en texto y bordes, la tercera cifra es sobre `--qx-bg-sunken`).
+
+| token | claro | contraste | oscuro | contraste |
+|---|---|---|---|---|
+| texto, cuerpo y secundario | `#211C33` | 16,4 / 15,4 / 14,3 | `#F5F4F8` | 19,2 / 15,0 / 17,7 |
+| enlace y anillo de foco | `#2E13F5` | 8,3 / 7,8 / 7,2 | `#AEA5FE` | 9,6 / 7,5 / 8,9 |
+| superficies (base, subtle, sunken) | `#FFFFFF`, `#F7F7FA`, `#EFEFF4` | — | `#000000`, `#211C33`, `#0F0C17` | — |
+| borde | `#4A4459` | 9,3 / 8,7 / 8,1 | `#A19CB0` | 7,9 / 6,2 / 7,3 |
+| borde suave | `#7C768D` | 4,3 / 4,1 / 3,8 | `#7C768D` | 4,8 / 3,8 / 4,5 |
+| success (texto y relleno) / `-bg` | `#065C3B` / `#EBFBF3` | 8,1 / 7,5 / 7,5 | `#6FD9A6` / `#001C0D` | 12,2 / 9,5 / 10,4 |
+| warning | `#764305` / `#FFF5E8` | 8,2 / 7,6 / 7,6 | `#F5B968` / `#221200` | 12,0 / 9,4 / 10,4 |
+| danger | `#A20720` / `#FFF4F4` | 8,1 / 7,6 / 7,5 | `#FE8F97` / `#2D060C` | 9,6 / 7,5 / 8,4 |
+| info | `#005963` / `#EAFBFD` | 8,0 / 7,5 / 7,6 | `#7FD6E0` / `#001A1E` | 12,6 / 9,9 / 10,8 |
+| neutral | `#4F4F4F` / `#F6F6F9` | 8,2 / 7,7 / 7,6 | `#B2ADC1` / `#17141F` | 9,6 / 7,5 / 8,3 |
+
+Los mínimos son 7,2:1 para texto (el enlace sobre `--qx-bg-sunken`, en claro) y 3,8:1 para componentes (el borde suave). El anillo de foco del alto contraste es `0 0 0 3px var(--qx-text-link)`, como el de §3.1. La variante oscura redefine todo lo que redefine la clara y se declara igual en los dos bloques oscuros.
+
+### 11.2 Tamaño del texto
+
+`data-texto` redefine los siete tamaños (px enteros); las alturas de línea son proporciones y escalan solas. Sin atributo rigen los de §4.2.
+
+| token | normal | grande (112,5 %) | muy grande (125 %) | máximo (150 %) |
+|---|---|---|---|---|
+| display / h1 / h2 / h3 | 40 / 32 / 24 / 20 | 45 / 36 / 27 / 23 | 50 / 40 / 30 / 25 | 60 / 48 / 36 / 30 |
+| cuerpo / pequeño / micro | 16 / 14 / 12 | 18 / 16 / 14 | 20 / 18 / 15 | 24 / 21 / 18 |
+
+Una palabra larga se parte antes que desbordar a 320 px y los títulos se dividen con guion, salvo con lectura fácil.
+
+### 11.3 Otros ajustes
+
+- **Espaciado de lectura** (`data-espaciado="amplio"`): WCAG 1.4.12, con interlineado 1,5, letras 0,12 em, palabras 0,16 em y párrafos 2 em.
+- **Subrayar enlaces** (`data-enlaces="subrayados"`): todo enlace subrayado.
+- **Reducir movimiento** (`data-movimiento="reducido"`): la regla de movimiento reducido aunque el dispositivo no la pida, también en las gráficas.
+- **Lectura fácil** (`data-lectura-facil`): los documentos empiezan por «Lo esencial», destacado, y «Cómo funciona» muestra su versión breve.
+- **Escuchar la página**: solo con voces del dispositivo en español; el bloque que se lee se resalta con un contorno de 3 px en el color del enlace sobre `--qx-info-bg`.
 
 ---
 
@@ -677,7 +749,7 @@ El manual no lo contempla, pero una app que se usa **de noche en la calle** lo n
     --qx-shadow-1: 0 1px 2px rgba(0,0,0,.4);
     --qx-shadow-2: 0 2px 8px rgba(0,0,0,.45);
     --qx-shadow-3: 0 8px 24px rgba(0,0,0,.55);
-    --qx-focus-ring: 0 0 0 3px rgba(155, 140, 255, .45);
+    --qx-focus-ring: 0 0 0 3px var(--qx-text-link);
   }
 }
 :root[data-theme="dark"] { /* mismas declaraciones, para el conmutador manual */ }
@@ -694,6 +766,8 @@ Contrastes WCAG 2.1 del modo oscuro, medidos sobre el fondo real de cada uso: el
 | `--qx-neutral` | `#A19CB0` | 6,0 : 1 (`#23202C`) | 6,9 : 1 | 6,2 : 1 |
 | `--qx-text-muted` | `#A19CB0` | — | 6,9 : 1 | 6,2 : 1 |
 | `--qx-text-link` | `#9B8CFF` | — | 6,7 : 1 | 5,9 : 1 |
+
+El anillo de foco (`0 0 0 3px var(--qx-text-link)`) mide 6,7 : 1 sobre `--qx-bg`, 5,9 : 1 sobre `--qx-bg-subtle` y 7,0 : 1 sobre `--qx-bg-sunken`: por encima del 3 : 1 que pide §11. El alto contraste oscuro está en §11.1.
 
 | regla del modo oscuro | valor |
 |---|---|

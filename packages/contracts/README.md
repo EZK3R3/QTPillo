@@ -11,7 +11,7 @@ TypeScript (PWA/backoffice) y los modelos Pydantic (API, worker, MCP), y Postgre
 `pg_jsonschema` para rechazar el JSONB que no cumpla. Por eso cambiar un esquema cambia a la vez la base y el código:
 no hay dos definiciones que puedan desalinearse, y un dato personal que el esquema no admite no puede colarse por ningún lado.
 
-**Estado**: `schemas/` tiene **52 esquemas JSON** (draft 2020-12). El inventario vigente es el contenido de ese
+**Estado**: `schemas/` tiene **58 esquemas JSON** (draft 2020-12). El inventario vigente es el contenido de ese
 directorio; incluye contratos base, NeuroCNT, backoffice, frontera/dataset y API HTTP. `openapi/` contiene `qtpillo-api.yaml`,
 exportado desde la API con `scripts/exportar_openapi.py --write` y comparado en `pnpm verify` (`--check`). `examples/`
 valida en CI los ejemplos que existen, `generated/ts/` se regenera con `pnpm contracts:ts` y `generated/py/` con
@@ -20,7 +20,7 @@ El [mapa de componentes](../../docs/arquitectura/estructura-componentes.md) dist
 
 ```
 packages/contracts/
-  schemas/        52 archivos JSON Schema. Fuente de verdad de los payloads compartidos.
+  schemas/        58 archivos JSON Schema. Fuente de verdad de los payloads compartidos.
   congelados/     copias byte a byte de esquemas con los que se generó una migración aplicada cuyo CHECK reemplaza otra
                   (lote26/detecciones.v1.json, lote29/neurocnt_hechos_visuales.v1.json, lote44/detecciones.v1.json);
                   los generadores las usan para reproducir las migraciones 26, 29 y 44
@@ -75,6 +75,10 @@ packages/contracts/
 | `listado_reportes.v1` | **Página de reportes con expediente**: `items[≤ 100]` con `numero_expediente`, `estado`, `ciudad`, `recibido_en` al minuto, `codigo_infraccion`, `score` y `decision_umbral`; `limite` 1..100 y `siguiente_cursor` opaco (`<recibido_en ISO>\|<uuid>`) o null | Salida de `listar_reportes` (tool MCP y `GET /v1/integracion/reportes`); orden `recibido_en desc, id desc`, sin placa ni ubicación |
 | `estadisticas_integracion.v1` | **Métricas del reto** con un solo `origen` (`real` o `simulado`, nunca mezclado): `cobertura` (`v_cobertura_metricas`), `metricas {fraude[], clasificacion[], ocr, latencias[], integridad {reportes, integros, pct_integros}, guardrails}` con los identificadores de §14.8 del modelo de datos, null con origen simulado, y `conteos {por_estado[], por_codigo[]}` | Salida de `estadisticas` (tool MCP y `GET /v1/integracion/estadisticas`) |
 | `decision_integracion.v1` | **Decisión registrada por integración** con el JWT de un validador humano: `decision_id`, `reporte_id`, `numero_expediente`, `accion` (`aprobar` \| `rechazar`), `estado_reporte`, `creado_en`, `custodia {evento_id, secuencia, hash}` y `repetida`; sin firma ni sello (se comprueban con `verificar_integridad`) | Salida de `decidir_integracion` (tools MCP `aprobar`/`rechazar` y `POST /v1/integracion/expedientes/{numero}/decisiones`); la entrada es `decision_solicitud.v1` |
+| `metricas_operacion.v1` | **Métricas de operación del piloto** con un solo `origen` (`real` \| `simulado`; el de su score vigente, DA-12): `desde`/`hasta` (1 a 366 días de Bogotá), `ciudad_id` DANE o null, `volumen[]` (un día por elemento, con `por_estado` de los diez estados), `embudo`, `tiempos` (`captura_recepcion`, `recepcion_analisis`, `recepcion_decision` con `{p50_s, p95_s, n}`), `cola {consumidor, pendientes, en_proceso, mas_antigua_s}`, `bandas_decision[]` (banda × acción), `concordancia {n, coincide, corregido, sin_propuesta}`, `mapa_horario[≤ 168]` (día ISO × hora), `plataformas[]` (plataforma × `origen_captura`), `integridad`, `custodia {sellos, firmas}` y `sin_origen {reportes}`; sin identificadores | Salida de `public.metricas_operacion(p_origen, p_desde, p_hasta, p_ciudad_id)` (validador y administrador); pestaña Operación de `/backoffice/metricas`, que la valida con `validador-esquema` |
+| `estadisticas_publicas.v1` | **Instantánea pública** de `/transparencia` y la portada: `k` (≥ 5), `totales` y `ultimos_30_dias` (`recibidos`, `en_proceso`, `decididos_por_persona`, `aprobados`, `rechazados`, `no_verificables`), `mediana_horas_decision_90d`, `integridad {expedientes, integros}`, `por_codigo[≤ 6]` (C.02, C.03, C.14, C.24, B.03, `otros`) y `por_mes[≤ 6]`. Cada cifra es `{n, suprimido}` con `oneOf`: `n` ≥ 5 con `suprimido: false`, o `n: null` con `suprimido: true` (k-anonimato y supresión complementaria sobre el reparto real de recibidos, con un resto que no se publica); toda `n` publicada va redondeada al múltiplo de 5 más cercano y `k` es múltiplo de 5. Solo reportes de origen `real` (el del análisis de su score vigente, DA-67; sin score vigente no se publican); sin score, banda, umbral, motivo, geografía, hora ni identificadores | `public.estadisticas_publicas_instantaneas.datos` (CHECK `estadisticas_publicas_instantaneas_datos_esquema`, copia literal expandida); la escribe `calcular_estadisticas_publicas()` (pg_cron horario) y la lee `estadisticas_publicas()` (`anon`, `authenticated`) |
+| `eventos_uso.v1` | **Lote de medición de uso** opt-in (DA-65): `visita_id` (UUID v4 por carga), `cliente_version` `qtpillo-pwa/…`, `contexto {superficie, plataforma, modo, pantalla}` y `eventos[1..50]`, `oneOf` de seis objetos cerrados por `tipo`: `vista`, `captura` (+`paso`), `error` (+`codigo` de la UI), `vital` (+`metrica` LCP/INP/CLS/FCP/TTFB y `valor` 0..600 000), `accesibilidad` (+`preferencia`) y `verificacion` (+`resultado`), todos con `ruta` (21 patrones de lista cerrada) y `ms_desde_carga` 0..86 400 000. Sin `$ref`: el archivo es el literal. Sin IP, User-Agent, identificadores ni texto libre | Argumento de `public.registrar_eventos_uso(p_lote jsonb)` (solo `anon`, clave anon sin JWT), que lo valida con `json_matches_schema` y repite la coherencia por tipo en plpgsql; tipo TS `EventoUso` para el puerto de medición de la web |
+| `metricas_uso.v1` | **Métricas de uso** de la interfaz ciudadana: `visitas {total, por_dia[], por_plataforma, por_modo, por_pantalla}` (una visita es una carga), `vistas[]` por ruta, `embudo_captura[]` por paso, `vitales[]` (p75 por métrica y ruta, con `n`), `errores[≤ 100]` por código, `accesibilidad[]` por preferencia y `verificacion[]` por resultado; listas cerradas de `eventos_uso.v1` | Salida de `public.metricas_uso(p_desde, p_hasta)` (validador y administrador); pestaña Uso de la app de `/backoffice/metricas` |
 
 ## Reglas
 
@@ -101,10 +105,11 @@ packages/contracts/
 
 `scripts/generar_py.py --write` genera el paquete uv `qtpillo-contratos` (miembro del workspace; `pydantic>=2.13.5,<3` y
 `jsonschema[format-nongpl]>=4.26,<5`, ambas MIT y sin dependencias GPL) con `datamodel-code-generator`; `--check` falla
-ante cualquier deriva, incluida una edición manual. Se publican diecisiete contratos (`PUBLICADOS_PY`): los 7 de la API,
+ante cualquier deriva, incluida una edición manual. Se publican veintiún contratos (`PUBLICADOS_PY`): los 7 de la API,
 `ingesta_reporte.v1`, `evaluacion_corrida.v1`, `contexto_reporte.v1` y los 4 de integración (`expediente_integracion.v1`,
 `listado_reportes.v1`, `estadisticas_integracion.v1`, `decision_integracion.v1`), `escenario_integracion.v1`,
-`integracion_demo.v1` y `metadatos_captura.v1`. Cada uno es un módulo `<nombre>_v1.py` con su clase raíz
+`integracion_demo.v1`, `metadatos_captura.v1` y los 4 de métricas y medición (`metricas_operacion.v1`,
+`estadisticas_publicas.v1`, `eventos_uso.v1`, `metricas_uso.v1`). Cada uno es un módulo `<nombre>_v1.py` con su clase raíz
 (`ProblemaV1`, `ReciboOriginalV1`, `ReporteCreadoV1`, `UrlEvidenciaV1`, `DecisionSolicitudV1`, `DecisionRegistradaV1`,
 `VerificacionExpedienteV1`, `IngestaReporteV1`, `EvaluacionCorridaV1`), reexportada desde `qtpillo_contratos`.
 
@@ -148,6 +153,7 @@ se omiten y la función aplica sus `default` (`origen_captura` es obligatorio en
 python -m uv run python packages/contracts/check_contracts.py --check    # incluye el lint pg_jsonschema y los demás generadores
 python -m uv run python packages/contracts/backoffice_contracts.py --check
 python -m uv run python packages/contracts/pg_jsonschema_contracts.py --check
+python -m uv run python packages/contracts/metricas_contracts.py --check   # lote de métricas y medición (--literal: SQL a copiar)
 python -m uv run python packages/contracts/scripts/generar_py.py --check  # generated/py sin deriva (--write regenera)
 python -m uv run pytest packages/contracts -q   # los 7 archivos de prueba; pnpm verify omite test_generar_py.py
 pnpm contracts:ts        # regenera generated/ts/ desde schemas/ (determinista: dos ejecuciones, mismo archivo)
@@ -164,3 +170,5 @@ NeuroCNT añade diez schemas versionados y siete vinculaciones SQL generadas por
 `backoffice_contracts.py` genera las cinco vinculaciones de la migración 44 (`evaluacion_corrida.v1`, `limites_ingesta.v1`, `mapa_calor.v1`, `metas_reto.v1` y `detecciones.v1`) y su prueba 32: paridad exacta, rechazo de `null`, aceptación del ejemplo válido y rechazo del inválido en pg_jsonschema real, con `skip` en el arnés. `check_contracts.py --check` compara esos generados y los suma a `--export-query`/`--validate-export` cuando existen, porque sus tablas nacen en las migraciones 37 a 39.
 
 `pg_jsonschema_contracts.py` genera la migración 46 y su prueba 33: reemplaza los CHECK de `detecciones.v1` y `neurocnt_hechos_visuales.v1` por literales que `pg_jsonschema` aplica (DA-37) y añade `neurocnt_visual_salida_bbox_positiva`, el jsonpath que exige `ancho > 0` y `alto > 0` en la bbox de NeuroCNT porque un único `items` no expresa esa diferencia entre posiciones; así el conjunto que acepta la base no cambia. `bbox_sin_area()` es su espejo en Python. Las copias de los esquemas con los que se generaron las migraciones 29 y 44 quedan en `congelados/lote29/` y `congelados/lote44/`, y las pruebas 20 y 32 omiten la restricción reemplazada. `test_pg_jsonschema_contracts.py` prueba el lint, la equivalencia del conjunto aceptado (validadores 2020-12 y draft-7) y la convención pgTAP de los cuatro archivos generados.
+
+`metricas_contracts.py` vigila la parte contractual del lote de métricas y medición, cuya migración (`*_metricas_y_medicion.sql`) y prueba se escriben a mano: los cuatro contratos del lote pasan el lint de `pg_jsonschema` y sus ejemplos se aceptan o rechazan igual con semántica 2020-12 y draft-7; cuando la migración existe, el CHECK `estadisticas_publicas_instantaneas_datos_esquema` y el `json_matches_schema(…, p_lote::json)` de `registrar_eventos_uso` deben ser copia exacta del esquema expandido, y la prueba del lote, cuando existe, debe comparar el CHECK con `pg_constraint` usando el mismo literal. `--literal` imprime las líneas SQL que se copian (y, con un nombre de contrato, su literal, para comparar en pgTAP la salida de `metricas_operacion()` y `metricas_uso()`). `check_contracts.py --check` lo ejecuta y suma el CHECK al export del arnés cuando la migración existe; `test_metricas_contracts.py` prueba cada violación, las listas cerradas compartidas entre `eventos_uso.v1` y `metricas_uso.v1`, la compuerta de deriva con una migración simulada y los modelos Pydantic.

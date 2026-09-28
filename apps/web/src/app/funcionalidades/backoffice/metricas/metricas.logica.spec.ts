@@ -11,6 +11,7 @@ import {
   METRICAS_POR_FAMILIA,
   SELECCION_SERIE_INICIAL,
   VISTAS_EN_VIVO,
+  VISTAS_METRICAS,
   aFilaTabla,
   agruparPorFamilia,
   columnasSerie,
@@ -26,6 +27,7 @@ import {
   filasTablaFraude,
   filasTablaLatencias,
   filasTablaSerie,
+  filasVista,
   formatearObjetivo,
   formatearValor,
   metaDe,
@@ -42,6 +44,7 @@ import {
   testidMeta,
   traducirErrorMetricas,
   valorGrafica,
+  vistaMetricas,
   type FilaEvaluacion,
   type Meta,
 } from './metricas.logica';
@@ -395,6 +398,15 @@ describe('vistas en vivo', () => {
     const cobertura = VISTAS_EN_VIVO.find((v) => v.vista === 'v_cobertura_metricas');
     expect(cobertura?.columnas.find((c) => c.clave === 'corridas_reales')?.etiqueta).toBe('Reales');
     expect(cobertura?.columnas.find((c) => c.clave === 'pct_real')?.etiqueta).toBe('% reales');
+    // pct_real y pct_integros llegan en 0..100 desde la base: nunca se multiplican otra vez.
+    expect(cobertura?.columnas.find((c) => c.clave === 'pct_real')?.formato).toBe('porcentaje_100');
+    const integridad = VISTAS_EN_VIVO.find((v) => v.vista === 'v_integridad_cadena');
+    expect(integridad).toMatchObject({ seleccion: 'pct_integros', limite: 1, conteo: 'expedientes' });
+    expect(integridad?.columnas).toEqual([
+      { clave: 'expedientes', etiqueta: 'Expedientes con cadena', formato: 'entero' },
+      { clave: 'pct_integros', etiqueta: 'Íntegros', formato: 'porcentaje_100' },
+    ]);
+    expect(VISTAS_EN_VIVO.flatMap((v) => v.columnas).filter((c) => c.clave.startsWith('pct_')).every((c) => c.formato === 'porcentaje_100')).toBe(true);
     expect(aFilaTabla({ integra: true, eventos: 4, reporte_id: 'x', primera_ruptura: null, extra: { a: 1 }, nada: undefined })).toEqual({
       integra: 'Sí',
       eventos: 4,
@@ -404,6 +416,30 @@ describe('vistas en vivo', () => {
       nada: null,
     });
     expect(aFilaTabla({ integra: false })).toEqual({ integra: 'No' });
+  });
+
+  it('filasVista añade el conteo exacto a la fila de la ventana global y descarta lo que no es una fila', () => {
+    const integridad = VISTAS_EN_VIVO.find((v) => v.vista === 'v_integridad_cadena')!;
+    const fraude = VISTAS_EN_VIVO.find((v) => v.vista === 'v_metricas_fraude')!;
+    expect(filasVista(integridad, [{ pct_integros: 100 }], 148)).toEqual([{ pct_integros: 100, expedientes: 148 }]);
+    expect(filasVista(integridad, [{ pct_integros: 100 }], null)).toEqual([{ pct_integros: 100, expedientes: null }]);
+    expect(filasVista(integridad, [], 0)).toEqual([]);
+    expect(filasVista(fraude, [{ categoria: 'recaptura', vp: 3 }, null, 'x', [1]], 9)).toEqual([{ categoria: 'recaptura', vp: 3 }]);
+    expect(filasVista(fraude, null, null)).toEqual([]);
+  });
+});
+
+describe('vistas del tablero', () => {
+  it('evaluacion por defecto; la URL solo elige entre evaluacion, operacion y uso', () => {
+    expect(VISTAS_METRICAS.map((v) => v.id)).toEqual(['evaluacion', 'operacion', 'uso']);
+    expect(VISTAS_METRICAS.map((v) => v.etiqueta)).toEqual(['Evaluación', 'Operación', 'Uso de la app']);
+    expect(vistaMetricas(null)).toBe('evaluacion');
+    expect(vistaMetricas(undefined)).toBe('evaluacion');
+    expect(vistaMetricas('')).toBe('evaluacion');
+    expect(vistaMetricas('operacion')).toBe('operacion');
+    expect(vistaMetricas('uso')).toBe('uso');
+    expect(vistaMetricas('corridas')).toBe('evaluacion');
+    expect(vistaMetricas('toString')).toBe('evaluacion');
   });
 });
 
@@ -424,6 +460,14 @@ describe('traducirErrorMetricas', () => {
     [new TypeError('Failed to fetch'), 'MET-RED'],
     [{ message: 'NetworkError when attempting to fetch resource.' }, 'MET-RED'],
     [{ code: '23514', message: 'violates check constraint' }, 'MET-DESC'],
+    [{ code: '42501', message: 'metricas_no_autorizadas: las metricas son de validacion y administracion' }, 'MET-ROL'],
+    [{ code: 'PGRST202', message: 'Could not find the function public.metricas_operacion' }, 'MET-NO-DISPONIBLE'],
+    [{ code: 'QX-SIN-RPC', message: 'rpc_no_disponible: metricas_uso' }, 'MET-NO-DISPONIBLE'],
+    [{ code: 'P0001', message: 'rango_fechas_invalido: desde <= hasta y como maximo 366 dias' }, 'MET-RANGO'],
+    [{ code: '22007', message: 'invalid input syntax for type date' }, 'MET-RANGO'],
+    [{ code: '22008', message: 'date/time field value out of range' }, 'MET-RANGO'],
+    [{ code: 'P0001', message: 'origen_invalido: el origen es real o simulado' }, 'MET-FILTRO'],
+    [{ code: 'P0001', message: 'ciudad_invalida: la ciudad es un codigo DANE de 5 digitos' }, 'MET-FILTRO'],
     [null, 'MET-DESC'],
     [undefined, 'MET-DESC'],
   ];

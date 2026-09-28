@@ -3,6 +3,7 @@ import { ChangeDetectionStrategy, Component, afterRenderEffect, computed, inject
 import type { EChartsCoreOption, EChartsInitOpts } from 'echarts/core';
 import { NgxEchartsDirective } from 'ngx-echarts';
 
+import { PreferenciasAccesibilidadService } from '../accesibilidad/preferencias-accesibilidad.service';
 import { TemaService } from '../tema/tema.service';
 import { combinarOpciones, describirAria, leerPaletaGraficas, opcionesBase, type PaletaGraficas } from './tema-graficas';
 
@@ -58,17 +59,20 @@ export class GraficaComponent {
   protected readonly initOpts: EChartsInitOpts = { renderer: 'svg' };
 
   private readonly tema = inject(TemaService);
+  private readonly ajustes = inject(PreferenciasAccesibilidadService);
   private readonly documento = inject(DOCUMENT);
   private readonly paleta = signal<PaletaGraficas>(this.leerPaleta());
 
+  // Sin animación si la persona pide movimiento reducido en su dispositivo o en los ajustes de accesibilidad.
   protected readonly opcionesFinales = computed(() =>
-    describirAria(combinarOpciones(opcionesBase(this.paleta(), this.movimientoReducido()), this.opciones()), this.resumen()),
+    describirAria(combinarOpciones(opcionesBase(this.paleta(), this.ajustes.movimientoReducido()), this.opciones()), this.resumen()),
   );
 
   constructor() {
-    // Tras pintar con el tema nuevo, los tokens de <html> ya son los definitivos y se releen.
+    // Tras pintar con el tema o los ajustes nuevos (el alto contraste cambia los tokens), se releen los de <html>.
     afterRenderEffect(() => {
       this.tema.efectivo();
+      this.ajustes.preferencias();
       this.paleta.set(this.leerPaleta());
     });
   }
@@ -77,9 +81,5 @@ export class GraficaComponent {
     const ventana = this.documento.defaultView;
     const estilo = ventana?.getComputedStyle?.(this.documento.documentElement) ?? SIN_ESTILO;
     return leerPaletaGraficas(estilo);
-  }
-
-  private movimientoReducido(): boolean {
-    return this.documento.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   }
 }

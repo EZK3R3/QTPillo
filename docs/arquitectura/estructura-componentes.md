@@ -8,25 +8,37 @@ Mapa de ubicaciones, pruebas y gates de cada módulo sobre la [arquitectura acor
 apps/web/                  Angular 22; normativa en web.md
   src/
     index.html             CSP, lang es-CO y manifest
-    styles/tokens.css      tokens de diseno-marca (única ubicación de hex)
+    styles/tokens.css      tokens de diseno-marca, incluido el alto contraste (única ubicación de hex)
+    styles/fuentes.css     Lato y JetBrains Mono desde el propio origen (@fontsource)
+    styles/accesibilidad.css  ajustes de accesibilidad por atributos data-* en <html>
     environments/          forma versionada + archivos generados desde .env
     app/
       app.routes.ts        rutas lazy y guards por rol
-      inicio/              portada
+      inicio/              portada, «Tu seguridad primero» y resumen de cifras diferido
       funcionalidades/
         captura/           /reportar: consentimiento, cámara, cola offline e ingesta write-first
         seguimiento/       /mis-reportes: estados, Realtime y sondeo
-        infracciones/      catálogo, pico y placa y transparencia
-        acceso/            /entrar y «sin acceso»
-        backoffice/        bandeja, expediente, decisión humana y administración
+        infracciones/      catálogo, pico y placa y «Así cuidamos tu reporte»
+        privacidad/        /privacidad (Centro de privacidad) y /privacidad/politica
+        legal/             /terminos y /derechos-de-autor
+        accesibilidad/     /accesibilidad: declaración y ajustes incrustados
+        como-funciona/     /como-funciona: guía de uso en lectura fácil
+        transparencia/     /transparencia: cifras públicas, datos abiertos y resumen de la portada
+        institucional/     /contacto y /mapa-del-sitio
+        acceso/            /entrar, «sin acceso» y las pantallas del canal OAuth del MCP
+        backoffice/        bandeja, expediente, decisión humana, métricas y administración
         verificacion/      /verificar: consulta pública por expediente o QR
       compartido/
         clientes/          Supabase, sesión y Realtime
         guards/            rolGuard
         tema/              claro, oscuro y sistema
-        ui/                componentes qx-* reutilizables
+        ui/                componentes qx-* reutilizables, encabezado de página y documento legal
+        privacidad/        decisión sobre la medición, franja, registro del almacenamiento y gate
+        accesibilidad/     preferencias, aplicador, panel y lectura en voz
+        medicion/          medición de uso anónima y opcional (eventos_uso.v1)
+        institucional/     pie ciudadano y del personal, hoja «Más», contacto de demostración y rutas públicas
   e2e/                     Playwright por superficie
-  scripts/                 guarda de Node, entorno, contraste e íconos
+  scripts/                 guarda de Node, entorno, contraste, íconos, cabeceras, chunks y registro de almacenamiento
 
 services/api/              FastAPI; README con rutas, variables, identidades y gates
   src/qtpillo_api/
@@ -147,20 +159,22 @@ packages/adaptadores/      librería qtpillo_adaptadores compartida por services
   tests/                  conexión psycopg falsa; fronteras de import por AST
 
 packages/contracts/
-  schemas/                52 JSON Schema (draft 2020-12), incluidos contexto_reporte.v1, los cinco de salida de integración, escenario_integracion.v1 e integracion_demo.v1
+  schemas/                58 JSON Schema (draft 2020-12), incluidos contexto_reporte.v1, los cinco de salida de integración, escenario_integracion.v1,
+                          integracion_demo.v1 y los cuatro de métricas y medición (metricas_operacion, metricas_uso, estadisticas_publicas, eventos_uso)
   openapi/                qtpillo-api.yaml exportado por scripts/exportar_openapi.py y qtpillo-integracion.yaml (--integracion:
                           /v1/integracion/* y /v1/salud, contrato de SSDD y Dei y fuente del mock Prism), ambos comparados en
                           pnpm verify; README
   examples/               parejas .valido/.invalido validadas por test_contracts.py
   generated/
     database.types.ts     tipos de la base generados desde Supabase real
-    ts/                   18 tipos TypeScript publicados de JSON Schema (pnpm contracts:ts)
+    ts/                   tipos TypeScript de los esquemas publicados en PUBLICADOS de generar_ts.mjs (pnpm contracts:ts)
     py/qtpillo_contratos  paquete uv de modelos Pydantic (scripts/generar_py.py): base.py (ContratoValidado), _esquemas.py, un módulo por contrato
   scripts/                generar_py.py (--write | --check) · exportar_openapi.py (--write | --check) · generar_ts.mjs
 
 supabase/
-  migrations/             86 archivos de migración actuales (85 numerados, lotes 01–79, y 1 legacy; incluye forwards CA7 y posteriores; historia protegida)
-  tests/                  61 archivos pgTAP actuales (incluye CA7 recaptura shadow, corpus CNT, canal de decisiones MCP y modo demo de integración)
+  migrations/             109 archivos de migración actuales (108 numerados, lotes 01–100, y 1 legacy; incluye forwards CA7 y posteriores; historia protegida)
+  tests/                  84 archivos pgTAP actuales (incluye CA7 recaptura shadow, corpus CNT, canal de decisiones MCP, modo demo de integración,
+                          métricas y medición de uso y aviso legal 2026-09-v2)
   seed.sql                demostración local existente
 
 scripts/
@@ -180,7 +194,7 @@ Los directorios Python incluyen `__init__.py`. Puntos de entrada: `services/api`
 
 | Componente | Consume | Produce | Límite |
 |---|---|---|---|
-| Web (`apps/web`) | Tipos generados de `packages/contracts`, tablas y RPC autorizados por RLS con la sesión del usuario, `services/api` con el adaptador `api` (originales con recibo, ingesta, URL de evidencia, decisiones firmadas) | Captura, seguimiento, backoffice y verificación; reportes write-first y decisiones humanas | Solo clave anon; sin `service_role`, conexiones SQL ni `http://`; el ciudadano nunca recibe score ([web.md](web.md)) |
+| Web (`apps/web`) | Tipos generados de `packages/contracts`, tablas y RPC autorizados por RLS con la sesión del usuario, `services/api` con el adaptador `api` (originales con recibo, ingesta, URL de evidencia, decisiones firmadas) | Captura, seguimiento, backoffice y verificación; reportes write-first y decisiones humanas; páginas institucionales y documentos legales, cifras públicas y, solo con permiso, la medición de uso anónima | Solo clave anon; sin `service_role`, conexiones SQL ni `http://`; el ciudadano nunca recibe score; ninguna cookie ni tercero por defecto, y la medición viaja sin el JWT de la sesión ([web.md](web.md), [decisiones.md](decisiones.md) DA-63 a DA-65) |
 | API (`services/api`) | JWT verificado con el JWKS del proyecto, api key `qtp_`, JWT del validador en `Qtpillo-Validador` para decidir por integración, contratos generados, puertos del dominio, `qtpillo_adaptadores` | Once operaciones `/v1` (cinco bajo `/v1/integracion/*`), `qtpillo-api.yaml` y `qtpillo-integracion.yaml` exportados, errores `problema.v1` | Sin lógica de negocio propia; `service_role` solo en `FirmadorUrlsStorage`; nunca abre originales; sin INSERT directo en `decisiones`; sin `UPDATE reportes`; nunca conecta a la base con el token del usuario ([decisiones.md](decisiones.md) DA-25, DA-34, DA-36, DA-42, DA-51) |
 | MCP (`services/mcp`) | api key `qtp_` (Bearer en HTTP, `QTPILLO_MCP_API_KEY` en stdio), `validador_jwt` para decidir, contratos, casos de uso del dominio y `qtpillo_adaptadores` | Seis tools con `outputSchema` literal de `packages/contracts`, errores como code del catálogo, una fila de `auditoria_log` por llamada | No duplicar casos de uso ni SQL; nunca importar `services/api` ni mencionar `service_role` (`verificar_base.py`); nunca registrar la api key ni el JWT (DA-44, DA-49, DA-51, DA-52) |
 | Dominio (`packages/dominio`) | `qtpillo_contratos` y puertos (`Protocol`) | Once casos de uso, el catálogo cerrado de integración y `ErrorDominio` | Solo `pydantic` y `qtpillo_contratos`; sin transporte, SQL ni criptografía (`tests/test_fronteras_dominio.py` y `scripts/verificar_base.py`) |

@@ -62,6 +62,9 @@ describe('ComprobanteReporteComponent', () => {
     expect(porTestid('qr-codigo')?.getAttribute('data-valor')).toBe(`${location.origin}/verificar/QTP-2026-000123`);
     expect(porTestid('lnk-verificar-comprobante')?.getAttribute('href')).toBe('/verificar/QTP-2026-000123');
     expect(porTestid('comprobante-codigo')?.textContent).toBe('C.02');
+    // Quien revisa aprueba el reporte; la infracción la establece la autoridad (Ley 769, art. 129).
+    expect(porTestid('comprobante-codigo')?.previousElementSibling?.textContent).toBe('Código con que se aprobó');
+    expect(raiz.textContent).not.toMatch(/infracción confirmada/i);
     expect(porTestid('badge-estado')?.textContent).toContain('Aprobado');
     expect(porTestid('comprobante-sin-datos')?.textContent).toContain('no contiene datos personales');
     expect(porTestid('franja-superior')).not.toBeNull();

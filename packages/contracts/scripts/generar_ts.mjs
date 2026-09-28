@@ -41,6 +41,10 @@ const PUBLICADOS = [
   "escenario_integracion.v1",
   "integracion_demo.v1",
   "metadatos_captura.v1",
+  "metricas_operacion.v1",
+  "estadisticas_publicas.v1",
+  "eventos_uso.v1",
+  "metricas_uso.v1",
 ];
 
 const BANNER = [

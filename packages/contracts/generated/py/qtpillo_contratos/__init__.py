@@ -18,3 +18,7 @@ from .decision_integracion_v1 import DecisionIntegracionV1 as DecisionIntegracio
 from .escenario_integracion_v1 import EscenarioIntegracionV1 as EscenarioIntegracionV1
 from .integracion_demo_v1 import IntegracionDemoV1 as IntegracionDemoV1
 from .metadatos_captura_v1 import MetadatosCapturaV1 as MetadatosCapturaV1
+from .metricas_operacion_v1 import MetricasOperacionV1 as MetricasOperacionV1
+from .estadisticas_publicas_v1 import EstadisticasPublicasV1 as EstadisticasPublicasV1
+from .eventos_uso_v1 import EventosUsoV1 as EventosUsoV1
+from .metricas_uso_v1 import MetricasUsoV1 as MetricasUsoV1

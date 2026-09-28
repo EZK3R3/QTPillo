@@ -140,7 +140,8 @@ select is((select count(*)::int from public.dias_no_habiles where ciudad_id is n
           'ningun festivo local todavia');
 
 -- ── Modelos ─────────────────────────────────────────────────────────────────
-select is((select count(*)::int from public.modelos_ia), 18, 'dieciocho modelos registrados');
+select is((select count(*)::int from public.modelos_ia), 19,
+          'diecinueve modelos registrados, incluido ocr-plate-recognizer (20261001000600_99_ocr_plate_recognizer_identidad)');
 select is((select count(*)::int from public.modelos_ia where licencia = 'AGPL-3.0'), 0,
           'NINGUN modelo es AGPL-3.0');
 select is((select array_agg(clave order by clave) from public.modelos_ia where not activo),
@@ -304,14 +305,17 @@ select is((select count(*)::int from public.politicas_retencion where base_legal
           'las seis llevan el marcador [DEFAULT]: los plazos aun no tienen base legal confirmada');
 select ok((select bool_and(activa) from public.politicas_retencion), 'las seis estan activas');
 
-select is((select count(*)::int from public.avisos_legales), 1, 'un solo aviso legal sembrado');
-select is((select version from public.avisos_legales where vigente_hasta is null), '2026-09-v1',
-          'el aviso vigente es 2026-09-v1');
+select is((select count(*)::int from public.avisos_legales), 2,
+          'dos avisos legales sembrados: 2026-09-v1 cerrado y 2026-09-v2');
+select is((select version from public.avisos_legales where vigente_hasta is null), '2026-09-v2',
+          'el aviso vigente es 2026-09-v2');
+select ok((select vigente_hasta is not null from public.avisos_legales where version = '2026-09-v1'),
+          '2026-09-v1 esta cerrado');
 select ok((select contenido_md like '%Ley 1581 de 2012%' from public.avisos_legales where vigente_hasta is null),
-          'el aviso cita la Ley 1581 de 2012');
+          'el aviso vigente cita la Ley 1581 de 2012');
 
 -- ── Jobs y claves ───────────────────────────────────────────────────────────
-select is((select count(*)::int from cron.job), 4, 'cuatro jobs, sin duplicados tras reaplicar');
+select is((select count(*)::int from cron.job), 6, 'seis jobs, sin duplicados tras reaplicar');
 select is((select count(*)::int
              from public.claves_firma k
             where not exists (select 1

@@ -104,9 +104,65 @@ export function parsearMarkdown(md: string | null | undefined): BloqueMd[] {
 }
 
 /**
+ * true si el elemento de lista es solo un enlace (sin texto alrededor): entonces el enlace es el objetivo táctil entero
+ * del elemento y se pinta con 44 px. Un enlace en medio de una frase sigue en línea (WCAG 2.5.8 lo exceptúa).
+ */
+export function esSoloEnlace(nodos: readonly InlineMd[]): boolean {
+  return nodos.length === 1 && nodos[0]?.tipo === 'enlace';
+}
+
+/** Texto visible de unos fragmentos en línea (sin marcas): el de un título para su ancla o para un índice. */
+export function textoPlano(nodos: readonly InlineMd[]): string {
+  return nodos
+    .map((nodo) => nodo.texto)
+    .join('')
+    .trim();
+}
+
+/** Longitud máxima del segmento de un ancla derivado del texto. */
+const MAX_SEGMENTO_ANCLA = 60;
+
+/**
+ * Segmento estable de un ancla: minúsculas sin tildes, solo `a-z`, `0-9` y guiones, a lo sumo 60 caracteres.
+ * El mismo texto da siempre el mismo segmento; sin letras ni números, `seccion`.
+ */
+export function slugAncla(texto: string): string {
+  const segmento = texto
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, MAX_SEGMENTO_ANCLA)
+    .replace(/-+$/, '');
+  return segmento || 'seccion';
+}
+
+/**
+ * Ids de los títulos de `bloques`, en su orden (`null` en lo que no es título): `<prefijo>-<texto del título>`. Un id
+ * repetido recibe `-2`, `-3`… (el primero libre) para que cada uno sea único en el documento. `qx-markdown` y
+ * cualquier índice que se arme del mismo texto con el mismo prefijo obtienen los mismos ids.
+ */
+export function anclasDeTitulos(bloques: readonly BloqueMd[], prefijo: string): (string | null)[] {
+  const base = slugAncla(prefijo);
+  const usados = new Set<string>();
+  return bloques.map((bloque) => {
+    if (bloque.tipo !== 'titulo') return null;
+    const propio = `${base}-${slugAncla(textoPlano(bloque.contenido))}`;
+    let id = propio;
+    for (let n = 2; usados.has(id); n++) id = `${propio}-${n}`;
+    usados.add(id);
+    return id;
+  });
+}
+
+/**
  * Markdown seguro: pinta el árbol de `parsearMarkdown` con control de flujo de plantilla.
  * Sin `innerHTML` ni `bypassSecurityTrust*`; los enlaces abren en otra pestaña con
  * `rel="noopener noreferrer"`.
+ *
+ * Anclas opcionales: con `prefijoAnclas`, cada `h2` y `h3` lleva el id de `anclasDeTitulos` y `tabindex="-1"` para
+ * recibir el foco desde un índice. Sin él la salida no cambia: ni ids ni `tabindex`.
  */
 @Component({
   selector: 'qx-markdown',
@@ -133,15 +189,19 @@ export function parsearMarkdown(md: string | null | undefined): BloqueMd[] {
         @switch (bloque.tipo) {
           @case ('titulo') {
             @if (bloque.nivel === 2) {
-              <h2><ng-container *ngTemplateOutlet="enLinea; context: { $implicit: bloque.contenido }" /></h2>
+              <h2 [attr.id]="anclas()?.[$index] ?? null" [attr.tabindex]="anclas() ? -1 : null">
+                <ng-container *ngTemplateOutlet="enLinea; context: { $implicit: bloque.contenido }" />
+              </h2>
             } @else {
-              <h3><ng-container *ngTemplateOutlet="enLinea; context: { $implicit: bloque.contenido }" /></h3>
+              <h3 [attr.id]="anclas()?.[$index] ?? null" [attr.tabindex]="anclas() ? -1 : null">
+                <ng-container *ngTemplateOutlet="enLinea; context: { $implicit: bloque.contenido }" />
+              </h3>
             }
           }
           @case ('lista') {
             <ul>
               @for (item of bloque.items; track $index) {
-                <li><ng-container *ngTemplateOutlet="enLinea; context: { $implicit: item }" /></li>
+                <li [class.solo-enlace]="esSoloEnlace(item)"><ng-container *ngTemplateOutlet="enLinea; context: { $implicit: item }" /></li>
               }
             </ul>
           }
@@ -161,11 +221,22 @@ export function parsearMarkdown(md: string | null | undefined): BloqueMd[] {
     p { margin: 0 0 var(--qx-space-3); }
     ul { margin: 0 0 var(--qx-space-3); padding-left: var(--qx-space-5); color: var(--qx-text-body); }
     li + li { margin-top: var(--qx-space-1); }
+    /* Un elemento de lista que es solo un enlace: el enlace es el objetivo táctil (44 × 44 px). */
+    li.solo-enlace > a { display: inline-flex; align-items: center; min-height: var(--qx-tap-min); min-width: var(--qx-tap-min); }
     strong { color: var(--qx-text); }
+    /* Un título al que se salta desde un índice no queda bajo la cabecera fija. */
+    h2[id], h3[id] { scroll-margin-top: calc(var(--qx-space-8) + var(--qx-space-6)); }
   `,
 })
 export class MarkdownSeguroComponent {
   readonly contenido = input.required<string>();
+  /** Prefijo de los ids de los títulos (p. ej. el id del documento). Sin él (o vacío) no hay anclas. */
+  readonly prefijoAnclas = input<string | null>(null);
 
   protected readonly bloques = computed(() => parsearMarkdown(this.contenido()));
+  protected readonly esSoloEnlace = esSoloEnlace;
+  protected readonly anclas = computed(() => {
+    const prefijo = this.prefijoAnclas();
+    return prefijo ? anclasDeTitulos(this.bloques(), prefijo) : null;
+  });
 }

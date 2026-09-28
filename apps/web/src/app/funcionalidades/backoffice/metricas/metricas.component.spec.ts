@@ -1,7 +1,9 @@
 import { computed, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 import metasValidas from '@contratos/examples/metas_reto.v1.valido.json';
+import operacionValida from '@contratos/examples/metricas_operacion.v1.valido.json';
+import usoValido from '@contratos/examples/metricas_uso.v1.valido.json';
 import type { MetasRetoV1 } from '@contratos/generated/ts/metas_reto.v1';
 import { provideEchartsCore } from 'ngx-echarts';
 import { vi } from 'vitest';
@@ -11,9 +13,12 @@ import { SalidaSesionService } from '../../captura/servicios/salida-sesion.servi
 import { MetricasComponent } from './metricas.component';
 import { VISTAS_EN_VIVO, type FilaEvaluacion } from './metricas.logica';
 import { ErrorMetricas, MetricasService, type MetasCargadas, type VistaEnVivoCargada } from './metricas.service';
+import { OperacionService } from './operacion/operacion.service';
+import { UsoService } from './uso/uso.service';
 
 /**
- * E1 — `/backoffice/metricas`: origen explícito (`real` por defecto), cada % con su n, metas de
+ * E1 — `/backoffice/metricas`: tres vistas por `?vista=` (Evaluación por defecto, Operación, Uso de la app) con un
+ * `tablist` navegable con flechas; en Evaluación, origen explícito (`real` por defecto), cada % con su n, metas de
  * `metas_reto` (cumple / no cumple / sin meta), `aviso-simulado` en cada tarjeta y gráfica con
  * `simulado` y nunca mezclado con `real`, estado vacío sin ceros, evolución por `evaluaciones_serie`,
  * en vivo solo con datos reales y la sección Corridas solo para el administrador. ECharts falso; sin red.
@@ -56,9 +61,16 @@ function filas(origen: 'real' | 'simulado'): FilaEvaluacion[] {
 
 const METAS: MetasCargadas = { metas: metasValidas.value as MetasRetoV1, version: 1, valida: true, errores: [], ausente: false };
 
+/** Filas con el formato real de la base: `pct_integros` y `pct_real` ya vienen en 0..100. */
+const FILAS_VIVO: Readonly<Record<string, VistaEnVivoCargada['filas']>> = {
+  v_metricas_ocr: [{ muestras: 12, aciertos: 9, exactitud: 0.75 }],
+  v_integridad_cadena: [{ pct_integros: 100, expedientes: 45 }],
+  v_cobertura_metricas: [{ corridas_reales: 1, corridas_simuladas: 2, corridas_totales: 3, contextos_simulados: 1, pct_real: 33.33 }],
+};
+
 const VISTAS: VistaEnVivoCargada[] = VISTAS_EN_VIVO.map((v) => ({
   ...v,
-  filas: v.vista === 'v_metricas_ocr' ? [{ muestras: 12, aciertos: 9, exactitud: 0.75 }] : [],
+  filas: FILAS_VIVO[v.vista] ?? [],
   error: v.vista === 'v_metricas_guardrails' ? 'MET-ROL' : null,
 }));
 
@@ -95,7 +107,7 @@ async function esperarA(condicion: () => boolean, tick: () => void, ms = 2000): 
   }
 }
 
-async function montar(rol: RolUsuario = 'validador', parcial: Partial<Servicio> = {}) {
+async function montar(rol: RolUsuario = 'validador', parcial: Partial<Servicio> = {}, url = '/') {
   (globalThis as unknown as { ResizeObserver?: unknown }).ResizeObserver ??= class {
     observe(): void {
       /* nada */
@@ -109,6 +121,8 @@ async function montar(rol: RolUsuario = 'validador', parcial: Partial<Servicio> 
   };
   TestBed.resetTestingModule();
   const servicio = servicioFalso(parcial);
+  const operacion = { cargar: vi.fn(async () => operacionValida.value), ciudades: vi.fn(async () => [{ codigoDane: '05001', nombre: 'Medellín' }]) };
+  const uso = { cargar: vi.fn(async () => usoValido.value) };
   const usuario = signal({ id: 'u1' });
   TestBed.configureTestingModule({
     providers: [
@@ -120,8 +134,11 @@ async function montar(rol: RolUsuario = 'validador', parcial: Partial<Servicio> 
         useValue: { usuario, rol: signal<RolUsuario>(rol), tieneSesion: computed(() => usuario() !== null), esAnonimo: computed(() => false), listo: () => Promise.resolve() },
       },
       { provide: SalidaSesionService, useValue: { cerrarSesion: async () => 'salio' as const } },
+      { provide: OperacionService, useValue: operacion },
+      { provide: UsoService, useValue: uso },
     ],
   });
+  await TestBed.inject(Router).navigateByUrl(url);
   const fixture = TestBed.createComponent(MetricasComponent);
   const raiz = fixture.nativeElement as HTMLElement;
   const tick = () => fixture.detectChanges();
@@ -140,8 +157,88 @@ async function montar(rol: RolUsuario = 'validador', parcial: Partial<Servicio> 
     await sinEsqueleto();
   };
   await sinEsqueleto();
-  return { fixture, raiz, servicio, porTestid, todos, elegir, pulsar, sinEsqueleto, tick };
+  return { fixture, raiz, servicio, operacion, uso, porTestid, todos, elegir, pulsar, sinEsqueleto, tick };
 }
+
+/** Paneles de pestaña visibles (fuera de un contenedor `hidden`). */
+const panelesVisibles = (raiz: HTMLElement) => [...raiz.querySelectorAll('[role="tabpanel"]')].filter((p) => !p.closest('[hidden]'));
+
+describe('MetricasComponent — vistas por ?vista=', () => {
+  it('Evaluación por defecto: tablist de tres pestañas, la URL sin parámetro y un solo tabpanel en la página', async () => {
+    const { raiz, porTestid, operacion, uso } = await montar();
+    const pestanas = [...raiz.querySelectorAll<HTMLButtonElement>('[role="tablist"][aria-label="Vistas de las métricas"] [role="tab"]')];
+    expect(pestanas.map((p) => p.textContent?.trim())).toEqual(['Evaluación', 'Operación', 'Uso de la app']);
+    expect(pestanas.map((p) => p.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false']);
+    expect(pestanas.map((p) => p.tabIndex)).toEqual([0, -1, -1]);
+    expect(porTestid('pantalla-metricas')?.getAttribute('data-vista')).toBe('evaluacion');
+    expect(raiz.querySelector('#panel-vista-evaluacion')?.getAttribute('role')).toBe('region');
+    expect(raiz.querySelector('#panel-vista-operacion')?.hasAttribute('hidden')).toBe(true);
+    expect(raiz.querySelector('#panel-vista-operacion')?.getAttribute('role')).toBeNull();
+    // Como exige el e2e de métricas: un único [role="tabpanel"] en todo el DOM, el de la sección de Evaluación.
+    expect(raiz.querySelectorAll('[role="tabpanel"]')).toHaveLength(1);
+    expect(porTestid('panel-operacion')).toBeNull();
+    expect(operacion.cargar).not.toHaveBeenCalled();
+    expect(uso.cargar).not.toHaveBeenCalled();
+  });
+
+  it('pulsar Operación escribe ?vista=operacion, carga su vista diferida y marca data-origen con su origen', async () => {
+    const { fixture, raiz, porTestid, operacion, tick } = await montar();
+    porTestid('tab-vista-operacion')?.click();
+    await fixture.whenStable();
+    expect(TestBed.inject(Router).url).toBe('/?vista=operacion');
+    await esperarA(() => !!porTestid('panel-operacion') && !raiz.querySelector('[data-testid="panel-operacion"] [data-testid="esqueleto"]'), tick);
+    expect(operacion.cargar).toHaveBeenCalledTimes(1);
+    expect(porTestid('tab-vista-operacion')?.getAttribute('aria-selected')).toBe('true');
+    expect(raiz.querySelector('#panel-vista-operacion')?.getAttribute('role')).toBe('tabpanel');
+    expect(raiz.querySelector('#panel-vista-evaluacion')?.hasAttribute('hidden')).toBe(true);
+    expect(panelesVisibles(raiz).map((p) => p.id)).toEqual(['panel-vista-operacion']);
+    expect(porTestid('pantalla-metricas')?.getAttribute('data-origen')).toBe('real');
+    expect(porTestid('op-recibidos')?.textContent).toContain('24');
+
+    // Volver a Evaluación deja la URL sin parámetro y conserva la vista ya cargada.
+    porTestid('tab-vista-evaluacion')?.click();
+    await fixture.whenStable();
+    tick();
+    expect(TestBed.inject(Router).url).toBe('/');
+    expect(porTestid('panel-operacion')).not.toBeNull();
+  });
+
+  it('?vista=uso al abrir: la vista de uso, sin data-origen y sin pedir la evaluación', async () => {
+    const { porTestid, servicio, uso, tick } = await montar('validador', {}, '/?vista=uso');
+    await esperarA(() => !!porTestid('uso-periodo'), tick);
+    expect(porTestid('tab-vista-uso')?.getAttribute('aria-selected')).toBe('true');
+    expect(porTestid('pantalla-metricas')?.hasAttribute('data-origen')).toBe(false);
+    expect(uso.cargar).toHaveBeenCalledTimes(1);
+    expect(servicio.ultima).not.toHaveBeenCalled();
+  });
+
+  it('las flechas, Inicio y Fin mueven el foco entre pestañas sin cambiar de vista; Enter activa', async () => {
+    const { fixture, porTestid } = await montar();
+    const teclear = (key: string, keyCode: number) => {
+      const evento = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+      Object.defineProperty(evento, 'keyCode', { value: keyCode });
+      document.activeElement?.dispatchEvent(evento);
+    };
+    porTestid('tab-vista-evaluacion')?.focus();
+    teclear('ArrowRight', 39);
+    expect(document.activeElement).toBe(porTestid('tab-vista-operacion'));
+    teclear('End', 35);
+    expect(document.activeElement).toBe(porTestid('tab-vista-uso'));
+    teclear('ArrowRight', 39);
+    expect(document.activeElement).toBe(porTestid('tab-vista-evaluacion'));
+    teclear('ArrowLeft', 37);
+    expect(document.activeElement).toBe(porTestid('tab-vista-uso'));
+    teclear('Home', 36);
+    expect(document.activeElement).toBe(porTestid('tab-vista-evaluacion'));
+    teclear('ArrowDown', 40);
+    expect(document.activeElement).toBe(porTestid('tab-vista-evaluacion'));
+    expect(TestBed.inject(Router).url).toBe('/');
+    (document.activeElement as HTMLButtonElement).click();
+    porTestid('tab-vista-uso')?.click();
+    await fixture.whenStable();
+    expect(TestBed.inject(Router).url).toBe('/?vista=uso');
+  });
+});
 
 describe('MetricasComponent — resumen', () => {
   it('pide evaluaciones_ultima con origen real y partición test por defecto y muestra procedencia, tarjetas con n y metas', async () => {
@@ -290,6 +387,12 @@ describe('MetricasComponent — evolución, en vivo y corridas', () => {
     expect(porTestid('vivo-v_metricas_ocr')?.textContent).toContain('75,0 %');
     expect(porTestid('vivo-v_metricas_fraude')?.textContent).toContain('Sin datos');
     expect(porTestid('vivo-v_metricas_guardrails')?.textContent).toContain('MET-ROL');
+    // pct_integros = 100 en la base → «100,0 %», nunca «10.000,0 %»; pct_real 33,33 → «33,3 %».
+    const integridad = porTestid('vivo-v_integridad_cadena')?.textContent ?? '';
+    expect(integridad).toContain('100,0 %');
+    expect(integridad).toContain('45');
+    expect(integridad).not.toContain('10.000');
+    expect(porTestid('vivo-v_cobertura_metricas')?.textContent).toContain('33,3 %');
   });
 
   it('el validador no ve la pestaña Corridas y el administrador sí, con la sección de ingreso', async () => {

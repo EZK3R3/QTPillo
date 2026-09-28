@@ -1,5 +1,5 @@
 import * as echarts from 'echarts/core';
-import { BarChart, LineChart, MapChart } from 'echarts/charts';
+import { BarChart, HeatmapChart, LineChart, MapChart } from 'echarts/charts';
 import {
   AriaComponent,
   DatasetComponent,
@@ -12,7 +12,8 @@ import {
 import { SVGRenderer } from 'echarts/renderers';
 
 /**
- * ECharts modular (DA-15): solo las series, componentes y el renderizador SVG que usan métricas y mapa.
+ * ECharts modular (DA-15): solo las series, componentes y el renderizador SVG que usan métricas y mapa (`HeatmapChart`
+ * con `VisualMap` para el mapa día × hora de la pestaña Operación).
  * Lo importa únicamente `proveedores-graficas.ts`, que a su vez entra solo en los `providers` de las rutas
  * lazy `metricas` y `mapa`; `scripts/verificar-chunks.mjs` falla si echarts o zrender llegan al chunk inicial.
  * El mapa recibe el polígono como objeto GeoJSON (nunca como texto), así ECharts no ejecuta código y la CSP
@@ -20,6 +21,7 @@ import { SVGRenderer } from 'echarts/renderers';
  */
 echarts.use([
   BarChart,
+  HeatmapChart,
   LineChart,
   MapChart,
   GridComponent,

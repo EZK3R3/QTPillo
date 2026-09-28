@@ -14,7 +14,28 @@ import { VERIFICACION_INTEGRA } from '../src/app/funcionalidades/verificacion/ve
 
 const expect = expectBase.configure({ timeout: 15_000 });
 const RAIZ_WEB = process.cwd();
-const RUTAS_PUBLICAS = ['/', '/infracciones', '/infracciones/pico-y-placa', '/infracciones/transparencia', '/verificar'];
+/** Rutas sin sesión: las de la PWA, `/verificar` y las institucionales y legales de la interfaz ciudadana. */
+const RUTAS_PUBLICAS = [
+  '/',
+  '/infracciones',
+  '/infracciones/pico-y-placa',
+  '/infracciones/transparencia',
+  '/verificar',
+  '/privacidad',
+  '/privacidad/politica',
+  '/terminos',
+  '/derechos-de-autor',
+  '/accesibilidad',
+  '/como-funciona',
+  '/transparencia',
+  '/contacto',
+  '/mapa-del-sitio',
+];
+/**
+ * Rutas donde se recorre el foco con Tab: la portada y las nuevas con formularios, documentos y listas de enlaces. Sin
+ * decisión de privacidad sembrada: la franja y sus dos botones también se recorren.
+ */
+const RUTAS_FOCO = ['/', '/privacidad', '/terminos', '/accesibilidad', '/contacto'];
 
 function leerEnv(ruta: string): Record<string, string> {
   if (!existsSync(ruta)) return {};
@@ -56,6 +77,7 @@ async function objetivosPequenos(page: Page): Promise<{ pequenos: string[]; enLi
     const fueraDePantalla: string[] = [];
     const describir = (el: HTMLElement, caja: DOMRect) =>
       `${el.tagName.toLowerCase()}${el.dataset['testid'] ? `[${el.dataset['testid']}]` : ''} «${(el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 32)}» ${Math.round(caja.width)}×${Math.round(caja.height)}`;
+    const normalizar = (texto: string | null) => (texto ?? '').replace(/\s+/g, ' ').trim();
     for (const el of Array.from(document.querySelectorAll<HTMLElement>(selector))) {
       const estilo = getComputedStyle(el);
       if (estilo.display === 'none' || estilo.visibility === 'hidden') continue;
@@ -73,11 +95,16 @@ async function objetivosPequenos(page: Page): Promise<{ pequenos: string[]; enLi
         fueraDePantalla.push(describir(el, caja));
         continue;
       }
-      // Excepción «en línea» de WCAG 2.5.8: un enlace dentro de un párrafo se mide con la línea de texto.
-      // Se listan aparte (anotación) para que no queden ocultos.
-      if (el.tagName === 'A' && estilo.display === 'inline' && el.closest('p')) {
-        enLinea.push(describir(el, caja));
-        continue;
+      // Excepción «en línea» de WCAG 2.5.8: un enlace dentro de una frase se mide con la línea de texto. Es frase el
+      // párrafo, elemento de lista, definición o celda con más texto que el propio enlace (p. ej. «Normas: [Ley 1581 de
+      // 2012], [Decreto 1377 de 2013]»). Un bloque que es solo el enlace, aunque sea un párrafo, no es una frase: el
+      // enlace se mide. Los exceptuados se listan aparte (anotación) para revisarlos.
+      if (el.tagName === 'A' && estilo.display === 'inline') {
+        const bloque = el.closest('p, li, dd, td');
+        if (bloque && normalizar(bloque.textContent).length > normalizar(el.textContent).length) {
+          enLinea.push(describir(el, caja));
+          continue;
+        }
       }
       if (caja.width < MINIMO || caja.height < MINIMO) pequenos.push(describir(el, caja));
     }
@@ -204,6 +231,63 @@ test.describe('fundamentos: tipografía (E1)', () => {
   });
 });
 
+test.describe('fundamentos: tipografía del propio origen (D3)', () => {
+  test('Lato 400/700 cargada desde este servidor en woff2 (@fontsource); ninguna fuente ni hoja de estilo de terceros', async ({ page }) => {
+    const fuentes: { url: string; estado: number }[] = [];
+    const externas: string[] = [];
+    page.on('response', (r) => {
+      if (r.request().resourceType() === 'font') fuentes.push({ url: r.url(), estado: r.status() });
+    });
+    page.on('request', (r) => {
+      if (/(^|\.)fonts\.(googleapis|gstatic)\.com$/.test(new URL(r.url()).hostname)) externas.push(r.url());
+    });
+    await esperarCarga(page, '/');
+    const pesos = await page.evaluate(async () => {
+      await document.fonts.ready;
+      return [...document.fonts].filter((f) => f.family.replace(/["']/g, '') === 'Lato' && f.status === 'loaded').map((f) => f.weight);
+    });
+    expect(new Set(pesos)).toEqual(new Set(['400', '700']));
+    expect(externas, 'ninguna petición a Google Fonts').toEqual([]);
+    const origen = new URL(page.url()).origin;
+    expect(fuentes.length).toBeGreaterThan(0);
+    for (const fuente of fuentes) {
+      expect(new URL(fuente.url).origin, fuente.url).toBe(origen);
+      expect(fuente.url, 'woff2: los navegadores con woff2 no piden el respaldo .woff').toMatch(/\.woff2(\?|$)/);
+      expect(fuente.estado, fuente.url).toBe(200);
+    }
+    const hojas = await page.evaluate(() => [...document.styleSheets].map((s) => s.href).filter((h): h is string => Boolean(h)));
+    for (const hoja of hojas) expect(new URL(hoja).origin, hoja).toBe(origen);
+  });
+});
+
+test.describe('fundamentos: barra de navegación móvil a 320 px (R1.3)', () => {
+  test.use({ viewport: { width: 320, height: 640 } });
+  test.skip(({ isMobile }) => !isMobile, 'La barra inferior es de la interfaz móvil');
+
+  test('cuatro enlaces y «Más»: cinco controles de al menos 44 × 44 px dentro de la pantalla y sin solaparse', async ({ page }) => {
+    await esperarCarga(page, '/');
+    const barra = page.locator('nav.nav-movil');
+    await expect(barra.getByTestId('nav-mas')).toBeVisible();
+    const controles = await barra.locator('li > a, li button').evaluateAll((els) =>
+      els.map((el) => {
+        const caja = el.getBoundingClientRect();
+        return { nombre: (el.textContent ?? '').trim(), izquierda: caja.left, derecha: caja.right, ancho: caja.width, alto: caja.height };
+      }),
+    );
+    expect(controles.map((c) => c.nombre)).toEqual(['Inicio', 'Reportar', 'Mis reportes', 'Infracciones', 'Más']);
+    for (const c of controles) {
+      expect(c.ancho, `${c.nombre}: ancho`).toBeGreaterThanOrEqual(43.5);
+      expect(c.alto, `${c.nombre}: alto`).toBeGreaterThanOrEqual(43.5);
+      expect(c.izquierda, `${c.nombre}: dentro de la pantalla`).toBeGreaterThanOrEqual(0);
+      expect(c.derecha, `${c.nombre}: dentro de la pantalla`).toBeLessThanOrEqual(320);
+    }
+    for (let i = 1; i < controles.length; i++) {
+      expect(controles[i]!.izquierda, `${controles[i]!.nombre} no se monta sobre ${controles[i - 1]!.nombre}`).toBeGreaterThanOrEqual(controles[i - 1]!.derecha - 0.5);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  });
+});
+
 test.describe('fundamentos: objetivo táctil de 44 px en la PWA y /verificar (E1)', () => {
   for (const ruta of RUTAS_PUBLICAS) {
     test(`${ruta}: todo control interactivo mide al menos 44 × 44 px`, async ({ page }) => {
@@ -217,28 +301,30 @@ test.describe('fundamentos: objetivo táctil de 44 px en la PWA y /verificar (E1
 });
 
 test.describe('fundamentos: foco y movimiento (E1)', () => {
-  test('el foco de teclado siempre es visible con el anillo --qx-focus-ring', async ({ page }, info) => {
-    test.skip(info.project.name !== 'escritorio', 'La navegación con Tab se prueba en escritorio');
-    await esperarCarga(page, '/');
-    const sinAnillo: string[] = [];
-    let recorridos = 0;
-    for (let i = 0; i < 14; i++) {
-      await page.keyboard.press('Tab');
-      const foco = await page.evaluate(() => {
-        const el = document.activeElement as HTMLElement | null;
-        if (!el || el === document.body) return null;
-        const estilo = getComputedStyle(el);
-        const anillo = /0px 0px 0px 3px/.test(estilo.boxShadow);
-        const contorno = estilo.outlineStyle !== 'none' && Number.parseFloat(estilo.outlineWidth) >= 2;
-        return { visible: el.matches(':focus-visible') && (anillo || contorno), nombre: `${el.tagName.toLowerCase()} ${el.dataset['testid'] ?? ''} «${(el.textContent ?? '').trim().slice(0, 24)}»` };
-      });
-      if (!foco) continue;
-      recorridos++;
-      if (!foco.visible) sinAnillo.push(foco.nombre);
-    }
-    expect(recorridos).toBeGreaterThanOrEqual(8);
-    expect(sinAnillo).toEqual([]);
-  });
+  for (const ruta of RUTAS_FOCO) {
+    test(`${ruta}: el foco de teclado siempre es visible con el anillo --qx-focus-ring`, async ({ page }, info) => {
+      test.skip(info.project.name !== 'escritorio', 'La navegación con Tab se prueba en escritorio');
+      await esperarCarga(page, ruta);
+      const sinAnillo: string[] = [];
+      let recorridos = 0;
+      for (let i = 0; i < 14; i++) {
+        await page.keyboard.press('Tab');
+        const foco = await page.evaluate(() => {
+          const el = document.activeElement as HTMLElement | null;
+          if (!el || el === document.body) return null;
+          const estilo = getComputedStyle(el);
+          const anillo = /0px 0px 0px 3px/.test(estilo.boxShadow);
+          const contorno = estilo.outlineStyle !== 'none' && Number.parseFloat(estilo.outlineWidth) >= 2;
+          return { visible: el.matches(':focus-visible') && (anillo || contorno), nombre: `${el.tagName.toLowerCase()} ${el.dataset['testid'] ?? ''} «${(el.textContent ?? '').trim().slice(0, 24)}»` };
+        });
+        if (!foco) continue;
+        recorridos++;
+        if (!foco.visible) sinAnillo.push(foco.nombre);
+      }
+      expect(recorridos).toBeGreaterThanOrEqual(8);
+      expect(sinAnillo).toEqual([]);
+    });
+  }
 
   test.describe('sin preferencia de movimiento', () => {
     test.use({ reducedMotion: 'no-preference' });

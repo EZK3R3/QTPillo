@@ -1,9 +1,22 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, resolve } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import { Generator } from '@angular/service-worker/config';
 
 import { PERMISOS_POR_SUPERFICIE, SUPERFICIES_CON_WASM, cabecerasHosting, origenDe, politicaContenido } from './cabeceras-hosting.mjs';
+import { fuentesCsp } from './generar-environment.mjs';
+import { verificarManifiesto } from './verificar-ngsw.mjs';
 
 const directivas = (csp) => new Map(csp.split(';').map((d) => d.trim().split(/\s+/)).map(([n, ...f]) => [n, f]));
+
+const raizWeb = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const leer = (ruta) => readFileSync(resolve(raizWeb, ruta), 'utf8');
+const requerir = createRequire(import.meta.url);
+const SUPERFICIES = ['portal', 'backoffice', 'todo'];
 
 test('cabeceras de hosting: CSP con frame-ancestors, sin unsafe-inline en scripts y host exacto de Supabase', () => {
   const csp = directivas(politicaContenido({ supabaseUrl: 'https://abcdefgh.supabase.co' }));
@@ -97,4 +110,69 @@ test("cabeceras por superficie (G4): 'wasm-unsafe-eval' solo en portal y todo, n
     assert.deepEqual(directivas(politica).get('worker-src'), ["'self'"], `${superficie}: MediaPipe no usa workers blob:`);
   }
   assert.deepEqual(directivas(politicaContenido()).get('script-src'), ["'self'"], 'sin superficie explícita, politicaContenido no añade wasm');
+});
+
+test("fuentes propias (R2.14): font-src 'self' y style-src sin terceros en las tres superficies, con y sin CAPTCHA", () => {
+  for (const captchaOrigenes of [[], ['https://challenges.cloudflare.com']]) {
+    for (const superficie of SUPERFICIES) {
+      const csp = cabecerasHosting({ superficie, supabaseUrl: 'https://abcdefgh.supabase.co', captchaOrigenes })['Content-Security-Policy'];
+      assert.deepEqual(directivas(csp).get('font-src'), ["'self'"], superficie);
+      assert.deepEqual(directivas(csp).get('style-src'), ["'self'", "'unsafe-inline'"], superficie);
+      assert.doesNotMatch(csp, /fonts\.(googleapis|gstatic)\.com/, superficie);
+    }
+  }
+});
+
+test('X-Frame-Options: DENY en las tres superficies, junto a frame-ancestors none', () => {
+  for (const superficie of SUPERFICIES) {
+    const cabeceras = cabecerasHosting({ superficie, supabaseUrl: 'https://abcdefgh.supabase.co' });
+    assert.equal(cabeceras['X-Frame-Options'], 'DENY', superficie);
+    assert.deepEqual(directivas(cabeceras['Content-Security-Policy']).get('frame-ancestors'), ["'none'"], superficie);
+  }
+});
+
+test('meta CSP de src/index.html: sin Google Fonts y con las mismas fuentes que la cabecera en las directivas comunes', () => {
+  const index = leer('src/index.html');
+  assert.doesNotMatch(index, /fonts\.g/, 'ni preconnect ni hoja de Google Fonts');
+  assert.doesNotMatch(index, /<link\b[^>]*rel="(preconnect|stylesheet)"[^>]*https:/, 'ninguna hoja ni conexión previa a otro origen');
+  const cabecera = directivas(cabecerasHosting({ superficie: 'todo', supabaseUrl: 'https://abcdefgh.supabase.co' })['Content-Security-Policy']);
+  for (const directiva of ['default-src', 'script-src', 'style-src', 'font-src', 'object-src', 'base-uri', 'form-action']) {
+    assert.deepEqual(fuentesCsp(index, directiva), cabecera.get(directiva), directiva);
+  }
+  // Producción (DA-54): la meta conserva la API y el MCP propios en connect-src.
+  const conexion = fuentesCsp(index, 'connect-src');
+  for (const origen of ['https://api.qtpillo.com', 'https://mcp.qtpillo.com']) assert.ok(conexion.includes(origen), origen);
+});
+
+test('ngsw: precarga en el grupo app los .woff2 que el build copia a media/ y deja el respaldo .woff en un grupo lazy', async () => {
+  const config = JSON.parse(leer('ngsw-config.json'));
+  // Nombres como los escribe @angular/build con outputHashing all: media/[name]-[hash].[ext].
+  const fuentes = ['/media/lato-latin-400-normal-ABCDEFGH.woff2', '/media/lato-latin-700-normal-IJKLMNOP.woff2', '/media/jetbrains-mono-latin-400-normal-QRSTUVWX.woff2'];
+  const respaldo = '/media/lato-latin-400-normal-YZ234567.woff';
+  const archivos = ['/index.html', '/main-ABCDEFGH.js', '/styles-ABCDEFGH.css', '/icons/isologo.svg', ...fuentes, respaldo];
+  const sistema = { list: async () => archivos, read: async () => '', hash: async () => '0' };
+  const manifiesto = await new Generator(sistema, '/').process(config);
+  const grupo = (nombre) => manifiesto.assetGroups.find((g) => g.name === nombre);
+  assert.equal(grupo('app').installMode, 'prefetch');
+  for (const fuente of fuentes) assert.ok(grupo('app').urls.includes(fuente), fuente);
+  assert.ok(!grupo('app').urls.includes(respaldo), 'el .woff no se precarga: los navegadores con woff2 no lo piden');
+  assert.equal(grupo('assets').installMode, 'lazy');
+  assert.ok(grupo('assets').urls.includes(respaldo));
+  assert.deepEqual(verificarManifiesto(manifiesto).errores, []);
+});
+
+test('fuentes.css: solo @fontsource (OFL-1.1) latin de Lato 400 y 700 y JetBrains Mono 400, con font-display swap y archivos locales', () => {
+  const css = leer('src/styles/fuentes.css');
+  const importadas = [...css.matchAll(/@import\s+'([^']+)';/g)].map((m) => m[1]);
+  assert.deepEqual(importadas, ['@fontsource/lato/latin-400.css', '@fontsource/lato/latin-700.css', '@fontsource/jetbrains-mono/latin-400.css']);
+  assert.doesNotMatch(css, /url\(|https?:/, 'fuentes.css no trae URLs propias ni remotas');
+  for (const hoja of importadas) {
+    const contenido = readFileSync(requerir.resolve(hoja), 'utf8');
+    assert.match(contenido, /font-display: swap;/, hoja);
+    const urls = [...contenido.matchAll(/url\(([^)]+)\)/g)].map((m) => m[1]);
+    assert.ok(urls.length > 0 && urls.every((u) => u.startsWith('./files/') && /-latin-\d{3}-normal\.woff2?$/.test(u)), `${hoja}: ${urls.join(', ')}`);
+  }
+  for (const paquete of ['@fontsource/lato', '@fontsource/jetbrains-mono']) {
+    assert.equal(requerir(`${paquete}/package.json`).license, 'OFL-1.1', paquete);
+  }
 });

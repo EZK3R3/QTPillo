@@ -1,5 +1,6 @@
 import { DestroyRef, Injectable, inject, signal } from '@angular/core';
 
+import { PUERTO_MEDICION } from '../../../compartido/medicion/puerto-medicion';
 import type { AjustesPista } from './metadatos-captura';
 
 export type EstadoCamara = 'inactiva' | 'solicitando' | 'activa' | 'denegada' | 'no_disponible' | 'ocupada';
@@ -30,6 +31,8 @@ export class CamaraService {
   private readonly _estado = signal<EstadoCamara>('inactiva');
   readonly estado = this._estado.asReadonly();
   private flujo: MediaStream | null = null;
+  /** Medición anónima del embudo: permiso de cámara concedido o denegado (solo con permiso de medición). */
+  private readonly medicion = inject(PUERTO_MEDICION);
 
   constructor() {
     inject(DestroyRef).onDestroy(() => this.detener());
@@ -51,10 +54,13 @@ export class CamaraService {
       video.muted = true;
       await video.play().catch(() => undefined);
       this._estado.set('activa');
+      this.medicion.registrar({ tipo: 'captura', paso: 'camara_concedida' });
     } catch (e) {
       const nombre = (e as { name?: string }).name ?? '';
-      if (nombre === 'NotAllowedError' || nombre === 'SecurityError') this._estado.set('denegada');
-      else if (nombre === 'NotReadableError' || nombre === 'AbortError') this._estado.set('ocupada');
+      if (nombre === 'NotAllowedError' || nombre === 'SecurityError') {
+        this._estado.set('denegada');
+        this.medicion.registrar({ tipo: 'captura', paso: 'camara_denegada' });
+      } else if (nombre === 'NotReadableError' || nombre === 'AbortError') this._estado.set('ocupada');
       else this._estado.set('no_disponible');
     }
   }

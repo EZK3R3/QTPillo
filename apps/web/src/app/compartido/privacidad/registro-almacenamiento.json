@@ -1,0 +1,135 @@
+{
+  "version": 1,
+  "entradas": [
+    {
+      "clave": "sb-<ref>-auth-token",
+      "patron": true,
+      "almacen": "localStorage",
+      "categoria": "necesaria",
+      "finalidad": "Mantener tu sesión abierta en este dispositivo para que envíes reportes y sigas su estado sin volver a entrar.",
+      "conservacion": "Hasta que cierres la sesión o borres los datos de QTPillo en este dispositivo.",
+      "superficie": ["portal", "backoffice"],
+      "valor_visible": false
+    },
+    {
+      "clave": "sb-<ref>-auth-token",
+      "patron": true,
+      "almacen": "broadcastChannel",
+      "categoria": "coordinacion",
+      "finalidad": "Mantener la misma sesión en todas las pestañas abiertas: si sales en una, sales en todas.",
+      "conservacion": "No guarda nada: el aviso llega a las pestañas abiertas y desaparece.",
+      "superficie": ["portal", "backoffice"],
+      "valor_visible": false
+    },
+    {
+      "clave": "qtpillo.consentimiento",
+      "patron": false,
+      "almacen": "localStorage",
+      "categoria": "necesaria",
+      "finalidad": "Recordar qué aviso de privacidad aceptaste y cuándo, para no pedírtelo en cada reporte.",
+      "conservacion": "Hasta que borres los datos de QTPillo en este dispositivo. Si publicamos un aviso nuevo, te pedimos aceptarlo y se reemplaza.",
+      "superficie": ["portal"],
+      "valor_visible": true
+    },
+    {
+      "clave": "qtpillo.privacidad",
+      "patron": false,
+      "almacen": "localStorage",
+      "categoria": "necesaria",
+      "finalidad": "Recordar tu decisión sobre la medición anónima (si la permitiste o no, cuándo y con qué versión de la política) para respetarla en cada visita.",
+      "conservacion": "Hasta que cambies tu decisión en el Centro de privacidad o borres los datos de QTPillo en este dispositivo.",
+      "superficie": ["portal"],
+      "valor_visible": true
+    },
+    {
+      "clave": "qtpillo-cola",
+      "patron": false,
+      "almacen": "indexedDB",
+      "categoria": "necesaria",
+      "finalidad": "Guardar en el dispositivo los reportes que todavía no se han enviado (fotos, ubicación y datos de la captura) para enviarlos cuando haya conexión.",
+      "conservacion": "Cada reporte se borra en cuanto se confirma su envío. Si ya no puede enviarse desde tu sesión, se borra a los 7 días de la captura, o antes si lo descartas.",
+      "superficie": ["portal", "backoffice"],
+      "valor_visible": false
+    },
+    {
+      "clave": "ngsw:*",
+      "patron": true,
+      "almacen": "cacheStorage",
+      "categoria": "necesaria",
+      "finalidad": "Guardar una copia de la aplicación y del catálogo público de infracciones para que abra rápido y funcione sin conexión. No contiene datos tuyos.",
+      "conservacion": "Se renueva con cada versión de la aplicación. La copia del catálogo vence a los 7 días.",
+      "superficie": ["portal", "backoffice"],
+      "valor_visible": false
+    },
+    {
+      "clave": "qtpillo-cola-envios",
+      "patron": false,
+      "almacen": "webLocks",
+      "categoria": "coordinacion",
+      "finalidad": "Evitar que dos pestañas envíen o borren el mismo reporte al mismo tiempo.",
+      "conservacion": "No guarda nada: existe solo mientras se envía o se borra un reporte.",
+      "superficie": ["portal", "backoffice"],
+      "valor_visible": false
+    },
+    {
+      "clave": "qtpillo-cola",
+      "patron": false,
+      "almacen": "broadcastChannel",
+      "categoria": "coordinacion",
+      "finalidad": "Avisar a las otras pestañas abiertas que la lista de reportes pendientes cambió.",
+      "conservacion": "No guarda nada: el aviso llega a las pestañas abiertas y desaparece.",
+      "superficie": ["portal", "backoffice"],
+      "valor_visible": false
+    },
+    {
+      "clave": "qtpillo.tema",
+      "patron": false,
+      "almacen": "localStorage",
+      "categoria": "preferencia",
+      "finalidad": "Recordar si elegiste el tema claro o el oscuro. Si no eliges, no se guarda nada y se usa el de tu dispositivo.",
+      "conservacion": "Hasta que vuelvas a cambiar el tema o borres los datos de QTPillo en este dispositivo.",
+      "superficie": ["portal", "backoffice"],
+      "valor_visible": true
+    },
+    {
+      "clave": "qtpillo.accesibilidad",
+      "patron": false,
+      "almacen": "localStorage",
+      "categoria": "preferencia",
+      "finalidad": "Recordar tus ajustes de accesibilidad: tamaño del texto, contraste, espaciado, enlaces subrayados, movimiento, lectura fácil y velocidad de la voz.",
+      "conservacion": "Hasta que cambies tus ajustes o borres los datos de QTPillo en este dispositivo.",
+      "superficie": ["portal"],
+      "valor_visible": true
+    },
+    {
+      "clave": "qtpillo.pwa.instalacion",
+      "patron": false,
+      "almacen": "localStorage",
+      "categoria": "preferencia",
+      "finalidad": "Recordar que cerraste el aviso para instalar la aplicación, para no repetirlo en cada visita.",
+      "conservacion": "Hasta que borres los datos de QTPillo en este dispositivo. Pasados 14 días, el aviso puede volver a aparecer.",
+      "superficie": ["portal"],
+      "valor_visible": true
+    },
+    {
+      "clave": "qtpillo.picoplaca.recordatorio",
+      "patron": false,
+      "almacen": "localStorage",
+      "categoria": "preferencia",
+      "finalidad": "Solo si activas el recordatorio: guardar un dígito de tu placa, su posición, el tipo de vehículo y la ciudad para mostrarte cuándo tienes pico y placa. Nunca guarda la placa completa.",
+      "conservacion": "Hasta que desactives el recordatorio o borres los datos de QTPillo en este dispositivo.",
+      "superficie": ["portal"],
+      "valor_visible": true
+    },
+    {
+      "clave": "qtpillo.backoffice.guia-estado",
+      "patron": false,
+      "almacen": "sessionStorage",
+      "categoria": "preferencia",
+      "finalidad": "Recordar si dejaste abierta o cerrada la guía del estado en el expediente.",
+      "conservacion": "Hasta que cierres la pestaña del navegador.",
+      "superficie": ["backoffice"],
+      "valor_visible": true
+    }
+  ]
+}

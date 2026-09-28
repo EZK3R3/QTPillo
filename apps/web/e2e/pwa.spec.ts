@@ -15,10 +15,13 @@ import { emularEsquema } from './fixtures/esquema';
 
 const expect = expectBase.configure({ timeout: 15_000 });
 const CLAVE = 'qtpillo.pwa.instalacion';
+/** Decisión sobre la medición anónima: la única clave que escribe decidir en la franja de privacidad. */
+const CLAVE_PRIVACIDAD = 'qtpillo.privacidad';
 const DIA_MS = 24 * 60 * 60 * 1000;
 const UA_IOS =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
-const HOSTS_PERMITIDOS = /(^|\.)supabase\.co$|^fonts\.(googleapis|gstatic)\.com$/;
+/** Único host externo permitido: el proyecto Supabase (las fuentes salen del propio origen, D3). */
+const HOSTS_PERMITIDOS = /(^|\.)supabase\.co$/;
 const IMPACTOS_SERIOS = new Set(['serious', 'critical']);
 
 test.use({ serviceWorkers: 'block', colorScheme: 'light' });
@@ -217,7 +220,44 @@ test.describe('Chromium: aviso diferido con beforeinstallprompt (S2)', () => {
     expect(await emitirBeforeInstallPrompt(page)).toBe(true);
     await interactuar(page);
     await sinAvisos(page);
+    // Tampoco la franja de privacidad: una captura no se interrumpe.
+    await expect(page.getByTestId('franja-privacidad')).toHaveCount(0);
     expect(await prompts(page)).toBe(0);
+    expect(hostsNuevos(hosts)).toEqual([]);
+  });
+});
+
+test.describe('franja de privacidad y aviso de instalación (R2.5, DA-45)', () => {
+  test('decidir en la franja escribe solo qtpillo.privacidad con la forma exacta; la franja y el aviso conviven; «Ahora no» suma solo qtpillo.pwa.instalacion', async ({ page }) => {
+    const hosts = vigilarHosts(page);
+    await abrirPortada(page);
+    await expect(page.getByTestId('franja-privacidad')).toBeVisible();
+    const antes = await claves(page);
+    expect(antes, 'abrir la portada no escribe ninguna decisión').not.toContain(CLAVE_PRIVACIDAD);
+
+    // El aviso de instalación aparece con la franja todavía en pantalla; ambos accesibles.
+    await emitirBeforeInstallPrompt(page);
+    await interactuar(page);
+    await expect(page.getByTestId('aviso-instalacion')).toBeVisible();
+    await expect(page.getByTestId('franja-privacidad')).toBeVisible();
+    await axeClaroYOscuro(page);
+
+    const inicio = Date.now();
+    await page.getByTestId('btn-solo-necesario').click();
+    await expect(page.getByTestId('franja-privacidad')).toHaveCount(0);
+    expect(await claves(page)).toEqual([...antes, CLAVE_PRIVACIDAD].sort());
+    const texto = (await page.evaluate((k) => localStorage.getItem(k), CLAVE_PRIVACIDAD)) ?? '';
+    expect(texto).toMatch(/^\{"esquema":1,"version_politica":"1\.0","decidido_en":"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z","medicion":false\}$/);
+    expect(Date.parse((JSON.parse(texto) as { decidido_en: string }).decidido_en)).toBeGreaterThanOrEqual(inicio - 1000);
+
+    await page.getByTestId('btn-descartar-instalacion').click();
+    await expect(page.getByTestId('aviso-instalacion')).toHaveCount(0);
+    expect(await claves(page)).toEqual([...antes, CLAVE_PRIVACIDAD, CLAVE].sort());
+
+    await page.reload({ waitUntil: 'load' });
+    await expect(page.getByTestId('pantalla-inicio')).toBeVisible();
+    await expect(page.getByTestId('franja-privacidad')).toHaveCount(0);
+    await expect(page.getByTestId('reserva-franja')).toHaveCount(0);
     expect(hostsNuevos(hosts)).toEqual([]);
   });
 });

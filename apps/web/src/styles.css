@@ -1,13 +1,18 @@
 /*
  * Hoja global de apps/web.
  * 1. tokens.css: la única fuente de colores (diseno-marca.md §3.1 + §12).
- * 2. Tailwind 4: @theme inline mapea TODOS los tokens a utilidades (bg-qx-dark, text-qx-muted,
+ * 2. fuentes.css: Lato y JetBrains Mono servidas desde el propio origen.
+ * 3. Tailwind 4: @theme inline mapea TODOS los tokens a utilidades (bg-qx-dark, text-qx-muted,
  *    font-sans, rounded-qx, shadow-qx-2, p-qx-4…). `inline` hace que la utilidad emita var(--qx-*)
  *    y por tanto siga el modo oscuro sin duplicar valores.
- * 3. Reglas base de §4.2 (tipografía) y §11 (foco, movimiento reducido, tamaño mínimo 16 px).
+ * 4. accesibilidad.css: ajustes que la persona elige (texto, contraste, espaciado, enlaces, movimiento).
+ * 5. Reglas base de §4.2 (tipografía) y §11 (foco, movimiento reducido, tamaño mínimo 16 px).
+ * Los @import van juntos al principio: CSS ignora un @import que aparece después de otra regla.
  */
 @import './styles/tokens.css';
+@import './styles/fuentes.css';
 @import 'tailwindcss';
+@import './styles/accesibilidad.css';
 
 @theme inline {
   /* Colores de marca y texto */
@@ -166,4 +171,39 @@
 @utility qx-visually-hidden {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
   overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+
+/*
+ * Reservas de las ranuras diferidas: ocupan el sitio de lo que llega con @defer para que el contenido no salte cuando
+ * aparece (franja de privacidad, botón de accesibilidad, pie institucional y resumen de cifras de la portada). Las
+ * que se cargan al acercarse a la vista (`on viewport`) son además el elemento que se observa.
+ */
+/* Alturas de la franja medidas en el build de producción con Lato: 289,8 px a 320; 240,2 px a 412; 163,4 px a 768; 107,4 px desde 1024. */
+.qx-reserva-franja { min-block-size: 16.75rem; }
+@media (min-width: 400px) { .qx-reserva-franja { min-block-size: 15rem; } }
+@media (min-width: 768px) { .qx-reserva-franja { min-block-size: 10.25rem; } }
+@media (min-width: 1024px) { .qx-reserva-franja { min-block-size: 6.75rem; } }
+.qx-reserva-boton { display: inline-block; flex: none; inline-size: var(--qx-tap-min); block-size: var(--qx-tap-min); }
+.qx-reserva-pie { min-block-size: 24rem; }
+.qx-reserva-pie.compacta { min-block-size: var(--qx-space-8); }
+.qx-reserva-cifras { min-block-size: 10rem; }
+
+/* Hoja «Más»: el CDK centra el diálogo con estilos en línea; la hoja se ancla abajo, como una hoja inferior. */
+.cdk-global-overlay-wrapper:has(> .qx-hoja-inferior) { align-items: flex-end !important; }
+
+/*
+ * Barra móvil con texto «muy grande» o «máximo»: con sus etiquetas, los cinco controles piden 324 y 371 px y no caben a
+ * 320 px (WCAG 1.4.10). Quedan los íconos de 44 px; la etiqueta sigue en el DOM, oculta a la vista, como nombre accesible.
+ */
+:root:is([data-texto='muy_grande'], [data-texto='maximo']) .nav-movil :is(a, button) > span {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+
+/* Al imprimir sale solo el contenido de la página: la cabecera, la navegación, el pie y los avisos de la app no. */
+@media print {
+  qx-root > .saltar,
+  qx-root > .cabecera,
+  qx-root > .avisos-pwa,
+  qx-root > .pie,
+  qx-root > .nav-movil { display: none !important; }
 }

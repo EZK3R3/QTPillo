@@ -4,6 +4,7 @@ import type { EChartsCoreOption } from 'echarts/core';
 import { provideEchartsCore } from 'ngx-echarts';
 import { vi } from 'vitest';
 
+import { PreferenciasAccesibilidadService } from '../accesibilidad/preferencias-accesibilidad.service';
 import { GraficaComponent } from './grafica.component';
 import { TOKENS_CATEGORICOS } from './tema-graficas';
 
@@ -140,6 +141,18 @@ describe('qx-grafica', () => {
       label: { enabled: true, description: 'Mapa de calor con 4 celdas de 500 m' },
     });
     expect(lienzo.getAttribute('aria-label')).toBe('Mapa de calor con 4 celdas de 500 m');
+  });
+
+  it('sin animación cuando la persona pide reducir el movimiento en los ajustes, aunque el sistema no lo pida (R3.4)', async () => {
+    const { fixture, falso, ultimaOpcion } = await montar();
+    expect(ultimaOpcion()['animation']).toBe(true);
+    TestBed.inject(PreferenciasAccesibilidadService).actualizar({ movimiento: 'reducido' });
+    fixture.detectChanges();
+    await esperarA(() => falso.setOption.mock.calls.length > 1);
+    expect(ultimaOpcion()['animation']).toBe(false);
+    TestBed.inject(PreferenciasAccesibilidadService).restablecer();
+    localStorage.clear();
+    document.documentElement.removeAttribute('data-movimiento');
   });
 
   it('al cambiar las opciones vuelve a llamar a setOption con las nuevas series', async () => {

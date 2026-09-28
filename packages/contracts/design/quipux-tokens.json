@@ -1,5 +1,5 @@
 {
-  "$comment": "Tokens de diseño de QTPillo (docs/arquitectura/diseno-marca.md §3.2). Fuente compartida por apps/web y cualquier consumidor futuro; apps/web/src/styles/tokens.css es su copia CSS.",
+  "$comment": "Tokens de diseño de QTPillo (docs/arquitectura/diseno-marca.md §3.2 y §11). Fuente compartida por apps/web y cualquier consumidor futuro; apps/web/src/styles/tokens.css es su copia CSS y apps/web/scripts/comparar-tokens.mjs exige que coincidan.",
   "color": {
     "brand":   { "dark": "#211C33", "cyan": "#61C7D0", "blue": "#2E13F5",
                  "purple": "#5B19D1", "green": "#5DC99A", "orange": "#F2A341" },
@@ -13,6 +13,33 @@
       "danger":  { "fg": "#C72432", "bg": "#FBE3E5", "fill": "#E86470" },
       "info":    { "fg": "#0F6C77", "bg": "#E3F4F6", "fill": "#61C7D0" },
       "neutral": { "fg": "#6B6B6B", "bg": "#F0F0F3", "fill": "#AEABAB" }
+    },
+    "contraste_alto": {
+      "$comment": "Alto contraste (data-contraste=\"alto\"): texto ≥ 7:1 y bordes y rellenos ≥ 3:1. claro = :root[data-contraste=\"alto\"]; oscuro = los dos bloques oscuros con [data-contraste=\"alto\"] de tokens.css. El anillo de foco (0 0 0 3px en el color de text.link) no lleva hex propio.",
+      "claro": {
+        "text":    { "default": "#211C33", "body": "#211C33", "muted": "#211C33", "link": "#2E13F5" },
+        "surface": { "base": "#FFFFFF", "subtle": "#F7F7FA", "sunken": "#EFEFF4" },
+        "border":  { "default": "#4A4459", "soft": "#7C768D" },
+        "state":   {
+          "success": { "fg": "#065C3B", "bg": "#EBFBF3", "fill": "#065C3B" },
+          "warning": { "fg": "#764305", "bg": "#FFF5E8", "fill": "#764305" },
+          "danger":  { "fg": "#A20720", "bg": "#FFF4F4", "fill": "#A20720" },
+          "info":    { "fg": "#005963", "bg": "#EAFBFD", "fill": "#005963" },
+          "neutral": { "fg": "#4F4F4F", "bg": "#F6F6F9", "fill": "#4F4F4F" }
+        }
+      },
+      "oscuro": {
+        "text":    { "default": "#F5F4F8", "body": "#F5F4F8", "muted": "#F5F4F8", "link": "#AEA5FE" },
+        "surface": { "base": "#000000", "subtle": "#211C33", "sunken": "#0F0C17" },
+        "border":  { "default": "#A19CB0", "soft": "#7C768D" },
+        "state":   {
+          "success": { "fg": "#6FD9A6", "bg": "#001C0D", "fill": "#6FD9A6" },
+          "warning": { "fg": "#F5B968", "bg": "#221200", "fill": "#F5B968" },
+          "danger":  { "fg": "#FE8F97", "bg": "#2D060C", "fill": "#FE8F97" },
+          "info":    { "fg": "#7FD6E0", "bg": "#001A1E", "fill": "#7FD6E0" },
+          "neutral": { "fg": "#B2ADC1", "bg": "#17141F", "fill": "#B2ADC1" }
+        }
+      }
     }
   },
   "font": { "sans": "Lato", "mono": "JetBrains Mono" },

@@ -2,7 +2,11 @@ import { ChangeDetectionStrategy, Component, input, signal } from '@angular/core
 
 import { formatearNumero } from '../ui/formato-es-co';
 
-export type FormatoColumna = 'porcentaje' | 'entero' | 'ms' | 'texto';
+/**
+ * `porcentaje`: una tasa 0..1 (se multiplica por 100); `porcentaje_100`: un porcentaje que ya viene en 0..100, como
+ * `pct_integros` y `pct_real` de las vistas de la base (se muestra tal cual).
+ */
+export type FormatoColumna = 'porcentaje' | 'porcentaje_100' | 'entero' | 'ms' | 'texto';
 
 export interface ColumnaTabla {
   readonly clave: string;
@@ -12,13 +16,21 @@ export interface ColumnaTabla {
 
 export type FilaTabla = Readonly<Record<string, string | number | null | undefined>>;
 
-/** Celda en es-CO: tasas 0..1 como «83,3 %», enteros con punto de miles, milisegundos con unidad; vacío → «—». */
+/**
+ * Celda en es-CO: tasas 0..1 como «83,3 %», porcentajes que ya vienen en 0..100 como «100,0 %», enteros con punto de
+ * miles, milisegundos con unidad; vacío → «—». Un `numeric` de PostgREST que llega como texto se lee como número.
+ */
 export function formatearCelda(valor: string | number | null | undefined, formato: FormatoColumna = 'texto'): string {
   if (valor === null || valor === undefined || valor === '') return '—';
+  if (formato === 'porcentaje_100' && typeof valor === 'string' && valor.trim() !== '' && Number.isFinite(Number(valor))) {
+    return `${formatearNumero(Number(valor), 1)} %`;
+  }
   if (typeof valor !== 'number') return String(valor);
   switch (formato) {
     case 'porcentaje':
       return Number.isFinite(valor) ? `${formatearNumero(valor * 100, 1)} %` : '—';
+    case 'porcentaje_100':
+      return Number.isFinite(valor) ? `${formatearNumero(valor, 1)} %` : '—';
     case 'entero':
       return formatearNumero(valor, 0);
     case 'ms':

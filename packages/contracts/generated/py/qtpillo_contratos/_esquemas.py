@@ -4889,6 +4889,1550 @@ _TEXTOS = {
   "title": "metadatos_captura.v1",
   "type": "object"
 }""",
+    'qtpillo_contratos.metricas_operacion_v1.MetricasOperacionV1': r"""{
+  "$defs": {
+    "conteo": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "dia": {
+      "format": "date",
+      "maxLength": 10,
+      "minLength": 10,
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "type": "string"
+    },
+    "por_estado": {
+      "additionalProperties": false,
+      "description": "Reportes por estado actual (enum estado_reporte); cada estado presente, con 0 si no hay.",
+      "properties": {
+        "aprobado": {
+          "$ref": "#/$defs/conteo"
+        },
+        "descartado": {
+          "$ref": "#/$defs/conteo"
+        },
+        "devuelto": {
+          "$ref": "#/$defs/conteo"
+        },
+        "duplicado": {
+          "$ref": "#/$defs/conteo"
+        },
+        "en_analisis": {
+          "$ref": "#/$defs/conteo"
+        },
+        "en_revision": {
+          "$ref": "#/$defs/conteo"
+        },
+        "error_analisis": {
+          "$ref": "#/$defs/conteo"
+        },
+        "purgado": {
+          "$ref": "#/$defs/conteo"
+        },
+        "rechazado": {
+          "$ref": "#/$defs/conteo"
+        },
+        "recibido": {
+          "$ref": "#/$defs/conteo"
+        }
+      },
+      "required": [
+        "recibido",
+        "en_analisis",
+        "error_analisis",
+        "descartado",
+        "en_revision",
+        "aprobado",
+        "rechazado",
+        "devuelto",
+        "duplicado",
+        "purgado"
+      ],
+      "type": "object"
+    },
+    "segundos": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "tiempo": {
+      "additionalProperties": false,
+      "description": "p50_s y p95_s en segundos, null cuando n es 0; n es el número de pares medidos.",
+      "properties": {
+        "n": {
+          "$ref": "#/$defs/conteo"
+        },
+        "p50_s": {
+          "$ref": "#/$defs/segundos"
+        },
+        "p95_s": {
+          "$ref": "#/$defs/segundos"
+        }
+      },
+      "required": [
+        "p50_s",
+        "p95_s",
+        "n"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://qtpillo.quipux.com/schemas/metricas_operacion.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Métricas de operación del piloto para la pestaña Operación de /backoffice/metricas: salida de public.metricas_operacion(p_origen, p_desde, p_hasta, p_ciudad_id), que solo ejecutan validador y administrador. Un solo origen por respuesta, nunca mezclado (DA-12): el origen de un reporte es el origen_dato del análisis de su score vigente y los reportes sin score vigente se cuentan únicamente en sin_origen. Salvo cola, cada cifra se refiere a los reportes del origen recibidos en el rango (y de la ciudad, si se filtra); días y horas en America/Bogota sobre recibido_en; el rango [desde, hasta] incluye ambos extremos y tiene de 1 a 366 días. Solo conteos, percentiles y códigos de catálogo: sin identificadores de reportes ni datos personales.",
+  "properties": {
+    "bandas_decision": {
+      "description": "Cruce de la banda del score vigente (decision_umbral; sin_score si no hay) con la acción de la última decisión humana (sin_decision si no hay). Sin repetir el par; un par ausente vale 0.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "accion": {
+            "enum": [
+              "aprobar",
+              "rechazar",
+              "devolver",
+              "marcar_duplicado",
+              "sin_decision"
+            ],
+            "type": "string"
+          },
+          "banda": {
+            "enum": [
+              "descartar",
+              "revisar",
+              "aceptar",
+              "sin_score"
+            ],
+            "type": "string"
+          },
+          "n": {
+            "$ref": "#/$defs/conteo"
+          }
+        },
+        "required": [
+          "banda",
+          "accion",
+          "n"
+        ],
+        "type": "object"
+      },
+      "maxItems": 20,
+      "type": "array"
+    },
+    "ciudad_id": {
+      "anyOf": [
+        {
+          "maxLength": 5,
+          "minLength": 5,
+          "pattern": "^[0-9]{5}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Código DANE de la ciudad filtrada; null sin filtro."
+    },
+    "cola": {
+      "additionalProperties": false,
+      "description": "Estado actual de la cola (tabla analisis) del consumidor que produce el origen: worker para real, simulador para simulado. No depende del rango ni de la ciudad. mas_antigua_s: segundos desde creado_en de la corrida pendiente más antigua; null sin pendientes.",
+      "properties": {
+        "consumidor": {
+          "enum": [
+            "worker",
+            "simulador"
+          ],
+          "type": "string"
+        },
+        "en_proceso": {
+          "$ref": "#/$defs/conteo"
+        },
+        "mas_antigua_s": {
+          "$ref": "#/$defs/segundos"
+        },
+        "pendientes": {
+          "$ref": "#/$defs/conteo"
+        }
+      },
+      "required": [
+        "consumidor",
+        "pendientes",
+        "en_proceso",
+        "mas_antigua_s"
+      ],
+      "type": "object"
+    },
+    "concordancia": {
+      "additionalProperties": false,
+      "description": "Aprobaciones del rango según el código de la clasificación de IA que la decisión tuvo a la vista (decisiones.clasificacion_ia_id) frente al código confirmado por la persona: n = coincide + corregido + sin_propuesta.",
+      "properties": {
+        "coincide": {
+          "$ref": "#/$defs/conteo"
+        },
+        "corregido": {
+          "$ref": "#/$defs/conteo"
+        },
+        "n": {
+          "$ref": "#/$defs/conteo"
+        },
+        "sin_propuesta": {
+          "$ref": "#/$defs/conteo"
+        }
+      },
+      "required": [
+        "n",
+        "coincide",
+        "corregido",
+        "sin_propuesta"
+      ],
+      "type": "object"
+    },
+    "custodia": {
+      "additionalProperties": false,
+      "description": "sellos: sellos de tiempo (sellos_tiempo) de los reportes del rango por estado; firmas: eventos decision_registrada firmados con Ed25519 o pendientes de firma.",
+      "properties": {
+        "firmas": {
+          "additionalProperties": false,
+          "properties": {
+            "firmadas": {
+              "$ref": "#/$defs/conteo"
+            },
+            "pendientes": {
+              "$ref": "#/$defs/conteo"
+            }
+          },
+          "required": [
+            "firmadas",
+            "pendientes"
+          ],
+          "type": "object"
+        },
+        "sellos": {
+          "additionalProperties": false,
+          "properties": {
+            "confirmado": {
+              "$ref": "#/$defs/conteo"
+            },
+            "fallido": {
+              "$ref": "#/$defs/conteo"
+            },
+            "pendiente": {
+              "$ref": "#/$defs/conteo"
+            }
+          },
+          "required": [
+            "pendiente",
+            "confirmado",
+            "fallido"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "sellos",
+        "firmas"
+      ],
+      "type": "object"
+    },
+    "desde": {
+      "$ref": "#/$defs/dia"
+    },
+    "embudo": {
+      "additionalProperties": false,
+      "description": "Recorrido de los reportes del rango: recibidos; analizados (análisis vigente terminado); y, por estado actual, en_revision (esperan una decisión humana), aprobados, rechazados, devueltos, descartados (No verificable, automático), duplicados y error_analisis.",
+      "properties": {
+        "analizados": {
+          "$ref": "#/$defs/conteo"
+        },
+        "aprobados": {
+          "$ref": "#/$defs/conteo"
+        },
+        "descartados": {
+          "$ref": "#/$defs/conteo"
+        },
+        "devueltos": {
+          "$ref": "#/$defs/conteo"
+        },
+        "duplicados": {
+          "$ref": "#/$defs/conteo"
+        },
+        "en_revision": {
+          "$ref": "#/$defs/conteo"
+        },
+        "error_analisis": {
+          "$ref": "#/$defs/conteo"
+        },
+        "rechazados": {
+          "$ref": "#/$defs/conteo"
+        },
+        "recibidos": {
+          "$ref": "#/$defs/conteo"
+        }
+      },
+      "required": [
+        "recibidos",
+        "analizados",
+        "en_revision",
+        "aprobados",
+        "rechazados",
+        "devueltos",
+        "descartados",
+        "duplicados",
+        "error_analisis"
+      ],
+      "type": "object"
+    },
+    "generado_en": {
+      "format": "date-time",
+      "maxLength": 40,
+      "minLength": 1,
+      "type": "string"
+    },
+    "hasta": {
+      "$ref": "#/$defs/dia"
+    },
+    "integridad": {
+      "additionalProperties": false,
+      "description": "Expedientes del rango con la cadena de custodia verificada por verificar_cadena() y cuántos resultaron íntegros (integros no supera expedientes).",
+      "properties": {
+        "expedientes": {
+          "$ref": "#/$defs/conteo"
+        },
+        "integros": {
+          "$ref": "#/$defs/conteo"
+        }
+      },
+      "required": [
+        "expedientes",
+        "integros"
+      ],
+      "type": "object"
+    },
+    "mapa_horario": {
+      "description": "Reportes por día de la semana ISO (1 lunes, 7 domingo) y hora (0 a 23) de recibido_en en Bogotá. Sin repetir la celda; una celda ausente vale 0.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "dia_semana": {
+            "maximum": 7,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "hora": {
+            "maximum": 23,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "n": {
+            "$ref": "#/$defs/conteo"
+          }
+        },
+        "required": [
+          "dia_semana",
+          "hora",
+          "n"
+        ],
+        "type": "object"
+      },
+      "maxItems": 168,
+      "type": "array"
+    },
+    "origen": {
+      "enum": [
+        "real",
+        "simulado"
+      ],
+      "type": "string"
+    },
+    "plataformas": {
+      "description": "Reportes por plataforma del dispositivo (metadatos_captura.dispositivo.plataforma agrupada en android, ios, escritorio u otra; desconocida sin ese dato) y vía de captura (reportes.origen_captura). Sin repetir el par; un par ausente vale 0.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "n": {
+            "$ref": "#/$defs/conteo"
+          },
+          "plataforma": {
+            "enum": [
+              "android",
+              "ios",
+              "escritorio",
+              "otra",
+              "desconocida"
+            ],
+            "type": "string"
+          },
+          "via": {
+            "enum": [
+              "live",
+              "galeria",
+              "desconocido"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "plataforma",
+          "via",
+          "n"
+        ],
+        "type": "object"
+      },
+      "maxItems": 15,
+      "type": "array"
+    },
+    "sin_origen": {
+      "additionalProperties": false,
+      "description": "Reportes del rango (y de la ciudad) sin score vigente y, por tanto, sin origen: no entran en ninguna otra cifra de la respuesta y son los mismos para real y simulado.",
+      "properties": {
+        "reportes": {
+          "$ref": "#/$defs/conteo"
+        }
+      },
+      "required": [
+        "reportes"
+      ],
+      "type": "object"
+    },
+    "tiempos": {
+      "additionalProperties": false,
+      "description": "Percentiles 50 y 95 en segundos (percentile_cont) y pares medidos: captura_recepcion (capturado_en que declara el dispositivo hasta recibido_en; las diferencias negativas por reloj adelantado no se cuentan), recepcion_analisis (recibido_en hasta finalizado_en del análisis vigente) y recepcion_decision (recibido_en hasta la primera decisión humana).",
+      "properties": {
+        "captura_recepcion": {
+          "$ref": "#/$defs/tiempo"
+        },
+        "recepcion_analisis": {
+          "$ref": "#/$defs/tiempo"
+        },
+        "recepcion_decision": {
+          "$ref": "#/$defs/tiempo"
+        }
+      },
+      "required": [
+        "captura_recepcion",
+        "recepcion_analisis",
+        "recepcion_decision"
+      ],
+      "type": "object"
+    },
+    "version": {
+      "const": 1,
+      "type": "integer"
+    },
+    "volumen": {
+      "description": "Un elemento por día del rango, en orden ascendente, también los días sin reportes: total recibido ese día y su reparto por estado actual.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "dia": {
+            "$ref": "#/$defs/dia"
+          },
+          "por_estado": {
+            "$ref": "#/$defs/por_estado"
+          },
+          "total": {
+            "$ref": "#/$defs/conteo"
+          }
+        },
+        "required": [
+          "dia",
+          "total",
+          "por_estado"
+        ],
+        "type": "object"
+      },
+      "maxItems": 366,
+      "minItems": 1,
+      "type": "array"
+    }
+  },
+  "required": [
+    "version",
+    "origen",
+    "desde",
+    "hasta",
+    "ciudad_id",
+    "generado_en",
+    "volumen",
+    "embudo",
+    "tiempos",
+    "cola",
+    "bandas_decision",
+    "concordancia",
+    "mapa_horario",
+    "plataformas",
+    "integridad",
+    "custodia",
+    "sin_origen"
+  ],
+  "title": "metricas_operacion.v1",
+  "type": "object"
+}""",
+    'qtpillo_contratos.estadisticas_publicas_v1.EstadisticasPublicasV1': r"""{
+  "$defs": {
+    "cifra": {
+      "description": "n redondeado al múltiplo de 5 más cercano, de al menos 5, con suprimido false; o n null con suprimido true.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "n": {
+              "minimum": 5,
+              "type": "integer"
+            },
+            "suprimido": {
+              "const": false,
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "n",
+            "suprimido"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "n": {
+              "type": "null"
+            },
+            "suprimido": {
+              "const": true,
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "n",
+            "suprimido"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "cifras_periodo": {
+      "additionalProperties": false,
+      "description": "recibidos: reportes recibidos; en_proceso: aún sin resultado; decididos_por_persona: con una decisión humana que cerró el reporte; aprobados; rechazados; no_verificables: descartados por el análisis automático (estado descartado). en_proceso, aprobados, rechazados, no_verificables y un resto que nunca se publica (duplicados) reparten recibidos, y la supresión complementaria se aplica sobre ese reparto. decididos_por_persona (aprobados, rechazados y duplicados marcados por una persona) sale suprimida si lo está aprobados o rechazados o si esos duplicados son menos de k.",
+      "properties": {
+        "aprobados": {
+          "$ref": "#/$defs/cifra"
+        },
+        "decididos_por_persona": {
+          "$ref": "#/$defs/cifra"
+        },
+        "en_proceso": {
+          "$ref": "#/$defs/cifra"
+        },
+        "no_verificables": {
+          "$ref": "#/$defs/cifra"
+        },
+        "rechazados": {
+          "$ref": "#/$defs/cifra"
+        },
+        "recibidos": {
+          "$ref": "#/$defs/cifra"
+        }
+      },
+      "required": [
+        "recibidos",
+        "en_proceso",
+        "decididos_por_persona",
+        "aprobados",
+        "rechazados",
+        "no_verificables"
+      ],
+      "type": "object"
+    },
+    "fila_codigo": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "codigo": {
+              "enum": [
+                "C.02",
+                "C.03",
+                "C.14",
+                "C.24",
+                "B.03",
+                "otros"
+              ],
+              "type": "string"
+            },
+            "n": {
+              "minimum": 5,
+              "type": "integer"
+            },
+            "suprimido": {
+              "const": false,
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "codigo",
+            "n",
+            "suprimido"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "codigo": {
+              "enum": [
+                "C.02",
+                "C.03",
+                "C.14",
+                "C.24",
+                "B.03",
+                "otros"
+              ],
+              "type": "string"
+            },
+            "n": {
+              "type": "null"
+            },
+            "suprimido": {
+              "const": true,
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "codigo",
+            "n",
+            "suprimido"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "fila_mes": {
+      "additionalProperties": false,
+      "properties": {
+        "aprobados": {
+          "$ref": "#/$defs/cifra"
+        },
+        "mes": {
+          "maxLength": 7,
+          "minLength": 7,
+          "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$",
+          "type": "string"
+        },
+        "recibidos": {
+          "$ref": "#/$defs/cifra"
+        }
+      },
+      "required": [
+        "mes",
+        "recibidos",
+        "aprobados"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://qtpillo.quipux.com/schemas/estadisticas_publicas.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Instantánea pública de las cifras del piloto (QTPillo en cifras y datos abiertos de /transparencia, resumen de la portada). La calcula public.calcular_estadisticas_publicas() cada hora (pg_cron) y la guarda en public.estadisticas_publicas_instantaneas.datos, cuyo CHECK es copia literal de este esquema expandido; anon y authenticated leen la última con public.estadisticas_publicas(). Solo cuentan los reportes de origen real, con el origen de metricas_operacion.v1 (el origen_dato del análisis de su score vigente, DA-67): los simulados y los que aún no tienen score vigente no se publican. totales cuenta todos esos reportes y ultimos_30_dias los recibidos en los últimos 30 días, ambos por su estado actual (un reporte purgado por la retención cuenta con el estado que tenía al purgarse). Cada cifra es un objeto {n, suprimido}: con menos de k reportes, o cuando la supresión complementaria la oculta porque restando cifras publicadas se podría deducir una celda suprimida, sale con n null y suprimido true. Toda n publicada está redondeada al múltiplo de 5 más cercano y nunca es menor que 5, así que las cifras de una desagregación no tienen por qué sumar su total. Sin score, banda, umbral, motivo, geografía, hora del día ni identificadores.",
+  "properties": {
+    "generado_en": {
+      "format": "date-time",
+      "maxLength": 40,
+      "minLength": 1,
+      "type": "string"
+    },
+    "integridad": {
+      "additionalProperties": false,
+      "description": "Expedientes con la cadena de custodia verificada (verificar_cadena()) y cuántos resultaron íntegros.",
+      "properties": {
+        "expedientes": {
+          "$ref": "#/$defs/cifra"
+        },
+        "integros": {
+          "$ref": "#/$defs/cifra"
+        }
+      },
+      "required": [
+        "expedientes",
+        "integros"
+      ],
+      "type": "object"
+    },
+    "k": {
+      "description": "Mínimo de reportes para publicar una cifra: greatest(5, k_minimo) con k_minimo de la configuración mapa_calor (mapa_calor.v1), redondeado hacia arriba a múltiplo de 5 para que el redondeo de las cifras nunca revele un valor exacto.",
+      "maximum": 100,
+      "minimum": 5,
+      "type": "integer"
+    },
+    "mediana_horas_decision_90d": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Mediana, en horas, entre la recepción y la primera decisión humana de los reportes decididos por una persona en los últimos 90 días; null cuando fueron menos de k."
+    },
+    "por_codigo": {
+      "description": "Reportes aprobados por código de infracción confirmado (Res. 3027/2010); otros agrupa los códigos fuera de la lista. Sin repetir código.",
+      "items": {
+        "$ref": "#/$defs/fila_codigo"
+      },
+      "maxItems": 6,
+      "type": "array"
+    },
+    "por_mes": {
+      "description": "Hasta seis meses calendario de Bogotá, en orden ascendente y sin repetir: reportes recibidos en el mes y cuántos de ellos están aprobados.",
+      "items": {
+        "$ref": "#/$defs/fila_mes"
+      },
+      "maxItems": 6,
+      "type": "array"
+    },
+    "totales": {
+      "$ref": "#/$defs/cifras_periodo"
+    },
+    "ultimos_30_dias": {
+      "$ref": "#/$defs/cifras_periodo"
+    },
+    "version": {
+      "const": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "generado_en",
+    "k",
+    "totales",
+    "ultimos_30_dias",
+    "mediana_horas_decision_90d",
+    "integridad",
+    "por_codigo",
+    "por_mes"
+  ],
+  "title": "estadisticas_publicas.v1",
+  "type": "object"
+}""",
+    'qtpillo_contratos.eventos_uso_v1.EventosUsoV1': r"""{
+  "$id": "https://qtpillo.quipux.com/schemas/eventos_uso.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Lote de medición de uso que la interfaz ciudadana envía a public.registrar_eventos_uso(jsonb) con la clave anon y sin el JWT de la persona, solo si la persona permitió la medición (DA-65). Una visita es una carga de la app: visita_id es aleatorio por carga y no se guarda en el dispositivo. Sin IP, User-Agent, identificadores de reporte, expediente o persona, coordenadas ni texto libre: ruta es el patrón de una lista cerrada (los parámetros quedan como :id y :expediente; una ruta fuera de la lista es otra) y un error es un código de la interfaz. Cada evento lleva exactamente los campos de su tipo (oneOf de objetos cerrados, sin $ref: la base usa este archivo como literal de json_matches_schema). La base fija recibido_en, repite en plpgsql la coherencia por tipo (vital con metrica y valor, error con codigo, captura con paso, accesibilidad con preferencia, verificacion con resultado) y descarta sin error lo que supera los topes diario y por visita.",
+  "properties": {
+    "cliente_version": {
+      "description": "qtpillo-pwa/<versión de package.json>, el mismo valor que cliente_version de la ingesta.",
+      "maxLength": 40,
+      "minLength": 13,
+      "pattern": "^qtpillo-pwa/[0-9A-Za-z.+-]{1,28}$",
+      "type": "string"
+    },
+    "contexto": {
+      "additionalProperties": false,
+      "description": "Contexto grueso de la visita, común a todos los eventos del lote. superficie: build de la interfaz ciudadana (el backoffice no se mide); plataforma: por navigator.userAgentData.platform o el User-Agent grueso, nunca el User-Agent completo; modo: app si la ventana es standalone (instalada), navegador si es una pestaña; pantalla: por el ancho de la ventana.",
+      "properties": {
+        "modo": {
+          "enum": [
+            "app",
+            "navegador"
+          ],
+          "type": "string"
+        },
+        "pantalla": {
+          "enum": [
+            "movil",
+            "tableta",
+            "escritorio"
+          ],
+          "type": "string"
+        },
+        "plataforma": {
+          "enum": [
+            "android",
+            "ios",
+            "escritorio",
+            "otra"
+          ],
+          "type": "string"
+        },
+        "superficie": {
+          "enum": [
+            "portal",
+            "todo"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "superficie",
+        "plataforma",
+        "modo",
+        "pantalla"
+      ],
+      "title": "contexto_visita",
+      "type": "object"
+    },
+    "eventos": {
+      "description": "De 1 a 50 eventos por lote. ms_desde_carga: milisegundos enteros desde la carga de la app (performance.now() redondeado), nunca un instante absoluto.",
+      "items": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "description": "Navegación a una ruta (NavigationEnd).",
+            "properties": {
+              "ms_desde_carga": {
+                "maximum": 86400000,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "ruta": {
+                "enum": [
+                  "/",
+                  "/reportar",
+                  "/mis-reportes",
+                  "/mis-reportes/:id",
+                  "/mis-reportes/:id/comprobante",
+                  "/mi-cuenta",
+                  "/infracciones",
+                  "/infracciones/pico-y-placa",
+                  "/infracciones/transparencia",
+                  "/verificar",
+                  "/verificar/:expediente",
+                  "/privacidad",
+                  "/privacidad/politica",
+                  "/terminos",
+                  "/derechos-de-autor",
+                  "/accesibilidad",
+                  "/como-funciona",
+                  "/transparencia",
+                  "/contacto",
+                  "/mapa-del-sitio",
+                  "otra"
+                ],
+                "type": "string"
+              },
+              "tipo": {
+                "const": "vista",
+                "type": "string"
+              }
+            },
+            "required": [
+              "tipo",
+              "ruta",
+              "ms_desde_carga"
+            ],
+            "title": "evento_vista",
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Paso alcanzado en el flujo de captura.",
+            "properties": {
+              "ms_desde_carga": {
+                "maximum": 86400000,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "paso": {
+                "enum": [
+                  "abrir",
+                  "aviso_aceptado",
+                  "camara_concedida",
+                  "camara_denegada",
+                  "foto_tomada",
+                  "vehiculo_detector",
+                  "vehiculo_manual",
+                  "envio_directo",
+                  "envio_en_cola",
+                  "envio_confirmado"
+                ],
+                "type": "string"
+              },
+              "ruta": {
+                "enum": [
+                  "/",
+                  "/reportar",
+                  "/mis-reportes",
+                  "/mis-reportes/:id",
+                  "/mis-reportes/:id/comprobante",
+                  "/mi-cuenta",
+                  "/infracciones",
+                  "/infracciones/pico-y-placa",
+                  "/infracciones/transparencia",
+                  "/verificar",
+                  "/verificar/:expediente",
+                  "/privacidad",
+                  "/privacidad/politica",
+                  "/terminos",
+                  "/derechos-de-autor",
+                  "/accesibilidad",
+                  "/como-funciona",
+                  "/transparencia",
+                  "/contacto",
+                  "/mapa-del-sitio",
+                  "otra"
+                ],
+                "type": "string"
+              },
+              "tipo": {
+                "const": "captura",
+                "type": "string"
+              }
+            },
+            "required": [
+              "tipo",
+              "ruta",
+              "ms_desde_carga",
+              "paso"
+            ],
+            "title": "evento_captura",
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Error mostrado por la interfaz, como código estable de la UI (por ejemplo CAP-FALLO); nunca el texto del error ni el de la base.",
+            "properties": {
+              "codigo": {
+                "maxLength": 67,
+                "minLength": 5,
+                "pattern": "^[A-Z]{2,4}(-[A-Z0-9]{2,20}){1,3}$",
+                "type": "string"
+              },
+              "ms_desde_carga": {
+                "maximum": 86400000,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "ruta": {
+                "enum": [
+                  "/",
+                  "/reportar",
+                  "/mis-reportes",
+                  "/mis-reportes/:id",
+                  "/mis-reportes/:id/comprobante",
+                  "/mi-cuenta",
+                  "/infracciones",
+                  "/infracciones/pico-y-placa",
+                  "/infracciones/transparencia",
+                  "/verificar",
+                  "/verificar/:expediente",
+                  "/privacidad",
+                  "/privacidad/politica",
+                  "/terminos",
+                  "/derechos-de-autor",
+                  "/accesibilidad",
+                  "/como-funciona",
+                  "/transparencia",
+                  "/contacto",
+                  "/mapa-del-sitio",
+                  "otra"
+                ],
+                "type": "string"
+              },
+              "tipo": {
+                "const": "error",
+                "type": "string"
+              }
+            },
+            "required": [
+              "tipo",
+              "ruta",
+              "ms_desde_carga",
+              "codigo"
+            ],
+            "title": "evento_error",
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Web Vital medido con la biblioteca web-vitals: valor en milisegundos, salvo CLS, que no tiene unidad.",
+            "properties": {
+              "metrica": {
+                "enum": [
+                  "LCP",
+                  "INP",
+                  "CLS",
+                  "FCP",
+                  "TTFB"
+                ],
+                "type": "string"
+              },
+              "ms_desde_carga": {
+                "maximum": 86400000,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "ruta": {
+                "enum": [
+                  "/",
+                  "/reportar",
+                  "/mis-reportes",
+                  "/mis-reportes/:id",
+                  "/mis-reportes/:id/comprobante",
+                  "/mi-cuenta",
+                  "/infracciones",
+                  "/infracciones/pico-y-placa",
+                  "/infracciones/transparencia",
+                  "/verificar",
+                  "/verificar/:expediente",
+                  "/privacidad",
+                  "/privacidad/politica",
+                  "/terminos",
+                  "/derechos-de-autor",
+                  "/accesibilidad",
+                  "/como-funciona",
+                  "/transparencia",
+                  "/contacto",
+                  "/mapa-del-sitio",
+                  "otra"
+                ],
+                "type": "string"
+              },
+              "tipo": {
+                "const": "vital",
+                "type": "string"
+              },
+              "valor": {
+                "maximum": 600000,
+                "minimum": 0,
+                "type": "number"
+              }
+            },
+            "required": [
+              "tipo",
+              "ruta",
+              "ms_desde_carga",
+              "metrica",
+              "valor"
+            ],
+            "title": "evento_vital",
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Preferencia de accesibilidad activa: una por preferencia al iniciar la visita y otra cada vez que la persona activa una.",
+            "properties": {
+              "ms_desde_carga": {
+                "maximum": 86400000,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "preferencia": {
+                "enum": [
+                  "texto_grande",
+                  "texto_muy_grande",
+                  "texto_maximo",
+                  "contraste_alto",
+                  "espaciado_amplio",
+                  "enlaces_subrayados",
+                  "movimiento_reducido",
+                  "lectura_facil",
+                  "lector_voz"
+                ],
+                "type": "string"
+              },
+              "ruta": {
+                "enum": [
+                  "/",
+                  "/reportar",
+                  "/mis-reportes",
+                  "/mis-reportes/:id",
+                  "/mis-reportes/:id/comprobante",
+                  "/mi-cuenta",
+                  "/infracciones",
+                  "/infracciones/pico-y-placa",
+                  "/infracciones/transparencia",
+                  "/verificar",
+                  "/verificar/:expediente",
+                  "/privacidad",
+                  "/privacidad/politica",
+                  "/terminos",
+                  "/derechos-de-autor",
+                  "/accesibilidad",
+                  "/como-funciona",
+                  "/transparencia",
+                  "/contacto",
+                  "/mapa-del-sitio",
+                  "otra"
+                ],
+                "type": "string"
+              },
+              "tipo": {
+                "const": "accesibilidad",
+                "type": "string"
+              }
+            },
+            "required": [
+              "tipo",
+              "ruta",
+              "ms_desde_carga",
+              "preferencia"
+            ],
+            "title": "evento_accesibilidad",
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Resultado de /verificar: integra o alterada según cadena.integra de verificacion_expediente.v1, no_encontrado o error; nunca el estado ni el número del expediente.",
+            "properties": {
+              "ms_desde_carga": {
+                "maximum": 86400000,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "resultado": {
+                "enum": [
+                  "integra",
+                  "alterada",
+                  "no_encontrado",
+                  "error"
+                ],
+                "type": "string"
+              },
+              "ruta": {
+                "enum": [
+                  "/",
+                  "/reportar",
+                  "/mis-reportes",
+                  "/mis-reportes/:id",
+                  "/mis-reportes/:id/comprobante",
+                  "/mi-cuenta",
+                  "/infracciones",
+                  "/infracciones/pico-y-placa",
+                  "/infracciones/transparencia",
+                  "/verificar",
+                  "/verificar/:expediente",
+                  "/privacidad",
+                  "/privacidad/politica",
+                  "/terminos",
+                  "/derechos-de-autor",
+                  "/accesibilidad",
+                  "/como-funciona",
+                  "/transparencia",
+                  "/contacto",
+                  "/mapa-del-sitio",
+                  "otra"
+                ],
+                "type": "string"
+              },
+              "tipo": {
+                "const": "verificacion",
+                "type": "string"
+              }
+            },
+            "required": [
+              "tipo",
+              "ruta",
+              "ms_desde_carga",
+              "resultado"
+            ],
+            "title": "evento_verificacion",
+            "type": "object"
+          }
+        ],
+        "title": "evento_uso"
+      },
+      "maxItems": 50,
+      "minItems": 1,
+      "type": "array"
+    },
+    "version": {
+      "const": 1,
+      "type": "integer"
+    },
+    "visita_id": {
+      "description": "UUID v4 en minúsculas (crypto.randomUUID()) generado al cargar la app; identifica la carga, no a la persona.",
+      "maxLength": 36,
+      "minLength": 36,
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "version",
+    "visita_id",
+    "cliente_version",
+    "contexto",
+    "eventos"
+  ],
+  "title": "eventos_uso.v1",
+  "type": "object"
+}""",
+    'qtpillo_contratos.metricas_uso_v1.MetricasUsoV1': r"""{
+  "$defs": {
+    "conteo": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "dia": {
+      "format": "date",
+      "maxLength": 10,
+      "minLength": 10,
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "type": "string"
+    },
+    "metrica": {
+      "enum": [
+        "LCP",
+        "INP",
+        "CLS",
+        "FCP",
+        "TTFB"
+      ],
+      "type": "string"
+    },
+    "paso": {
+      "enum": [
+        "abrir",
+        "aviso_aceptado",
+        "camara_concedida",
+        "camara_denegada",
+        "foto_tomada",
+        "vehiculo_detector",
+        "vehiculo_manual",
+        "envio_directo",
+        "envio_en_cola",
+        "envio_confirmado"
+      ],
+      "type": "string"
+    },
+    "preferencia": {
+      "enum": [
+        "texto_grande",
+        "texto_muy_grande",
+        "texto_maximo",
+        "contraste_alto",
+        "espaciado_amplio",
+        "enlaces_subrayados",
+        "movimiento_reducido",
+        "lectura_facil",
+        "lector_voz"
+      ],
+      "type": "string"
+    },
+    "resultado": {
+      "enum": [
+        "integra",
+        "alterada",
+        "no_encontrado",
+        "error"
+      ],
+      "type": "string"
+    },
+    "ruta": {
+      "enum": [
+        "/",
+        "/reportar",
+        "/mis-reportes",
+        "/mis-reportes/:id",
+        "/mis-reportes/:id/comprobante",
+        "/mi-cuenta",
+        "/infracciones",
+        "/infracciones/pico-y-placa",
+        "/infracciones/transparencia",
+        "/verificar",
+        "/verificar/:expediente",
+        "/privacidad",
+        "/privacidad/politica",
+        "/terminos",
+        "/derechos-de-autor",
+        "/accesibilidad",
+        "/como-funciona",
+        "/transparencia",
+        "/contacto",
+        "/mapa-del-sitio",
+        "otra"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "https://qtpillo.quipux.com/schemas/metricas_uso.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Métricas de uso de la interfaz ciudadana para la pestaña Uso de la app de /backoffice/metricas: salida de public.metricas_uso(p_desde, p_hasta), que solo ejecutan validador y administrador, calculada sobre public.eventos_uso (lotes eventos_uso.v1). Solo cuentan las visitas que permitieron la medición; una visita es una carga de la app (visita_id distinto), no una persona. Días en America/Bogota sobre recibido_en; el rango [desde, hasta] incluye ambos extremos y tiene de 1 a 366 días (los eventos se conservan 90 días). Las listas cerradas de ruta, paso, métrica, preferencia y resultado son las de eventos_uso.v1.",
+  "properties": {
+    "accesibilidad": {
+      "description": "Visitas con cada preferencia de accesibilidad activa (adopción). Sin repetir preferencia; una preferencia ausente vale 0.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "preferencia": {
+            "$ref": "#/$defs/preferencia"
+          },
+          "visitas": {
+            "$ref": "#/$defs/conteo"
+          }
+        },
+        "required": [
+          "preferencia",
+          "visitas"
+        ],
+        "type": "object"
+      },
+      "maxItems": 9,
+      "type": "array"
+    },
+    "desde": {
+      "$ref": "#/$defs/dia"
+    },
+    "embudo_captura": {
+      "description": "Visitas que alcanzaron cada paso de la captura. Sin repetir paso; un paso ausente vale 0.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "paso": {
+            "$ref": "#/$defs/paso"
+          },
+          "visitas": {
+            "$ref": "#/$defs/conteo"
+          }
+        },
+        "required": [
+          "paso",
+          "visitas"
+        ],
+        "type": "object"
+      },
+      "maxItems": 10,
+      "type": "array"
+    },
+    "errores": {
+      "description": "Eventos error por código de la interfaz, de mayor a menor; como máximo los 100 más frecuentes.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "codigo": {
+            "maxLength": 67,
+            "minLength": 5,
+            "pattern": "^[A-Z]{2,4}(-[A-Z0-9]{2,20}){1,3}$",
+            "type": "string"
+          },
+          "n": {
+            "$ref": "#/$defs/conteo"
+          }
+        },
+        "required": [
+          "codigo",
+          "n"
+        ],
+        "type": "object"
+      },
+      "maxItems": 100,
+      "type": "array"
+    },
+    "generado_en": {
+      "format": "date-time",
+      "maxLength": 40,
+      "minLength": 1,
+      "type": "string"
+    },
+    "hasta": {
+      "$ref": "#/$defs/dia"
+    },
+    "verificacion": {
+      "description": "Eventos verificacion por resultado. Sin repetir resultado; un resultado ausente vale 0.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "n": {
+            "$ref": "#/$defs/conteo"
+          },
+          "resultado": {
+            "$ref": "#/$defs/resultado"
+          }
+        },
+        "required": [
+          "resultado",
+          "n"
+        ],
+        "type": "object"
+      },
+      "maxItems": 4,
+      "type": "array"
+    },
+    "version": {
+      "const": 1,
+      "type": "integer"
+    },
+    "visitas": {
+      "additionalProperties": false,
+      "description": "Visitas del rango: total, por día (un elemento por día del rango, en orden ascendente, también los días sin visitas) y su reparto por plataforma, modo y pantalla del contexto de la visita.",
+      "properties": {
+        "por_dia": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "dia": {
+                "$ref": "#/$defs/dia"
+              },
+              "visitas": {
+                "$ref": "#/$defs/conteo"
+              }
+            },
+            "required": [
+              "dia",
+              "visitas"
+            ],
+            "type": "object"
+          },
+          "maxItems": 366,
+          "minItems": 1,
+          "type": "array"
+        },
+        "por_modo": {
+          "additionalProperties": false,
+          "properties": {
+            "app": {
+              "$ref": "#/$defs/conteo"
+            },
+            "navegador": {
+              "$ref": "#/$defs/conteo"
+            }
+          },
+          "required": [
+            "app",
+            "navegador"
+          ],
+          "type": "object"
+        },
+        "por_pantalla": {
+          "additionalProperties": false,
+          "properties": {
+            "escritorio": {
+              "$ref": "#/$defs/conteo"
+            },
+            "movil": {
+              "$ref": "#/$defs/conteo"
+            },
+            "tableta": {
+              "$ref": "#/$defs/conteo"
+            }
+          },
+          "required": [
+            "movil",
+            "tableta",
+            "escritorio"
+          ],
+          "type": "object"
+        },
+        "por_plataforma": {
+          "additionalProperties": false,
+          "properties": {
+            "android": {
+              "$ref": "#/$defs/conteo"
+            },
+            "escritorio": {
+              "$ref": "#/$defs/conteo"
+            },
+            "ios": {
+              "$ref": "#/$defs/conteo"
+            },
+            "otra": {
+              "$ref": "#/$defs/conteo"
+            }
+          },
+          "required": [
+            "android",
+            "ios",
+            "escritorio",
+            "otra"
+          ],
+          "type": "object"
+        },
+        "total": {
+          "$ref": "#/$defs/conteo"
+        }
+      },
+      "required": [
+        "total",
+        "por_dia",
+        "por_plataforma",
+        "por_modo",
+        "por_pantalla"
+      ],
+      "type": "object"
+    },
+    "vistas": {
+      "description": "Eventos vista por patrón de ruta. Sin repetir ruta; una ruta ausente vale 0.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "n": {
+            "$ref": "#/$defs/conteo"
+          },
+          "ruta": {
+            "$ref": "#/$defs/ruta"
+          }
+        },
+        "required": [
+          "ruta",
+          "n"
+        ],
+        "type": "object"
+      },
+      "maxItems": 21,
+      "type": "array"
+    },
+    "vitales": {
+      "description": "Percentil 75 (percentile_cont(0.75)) de cada Web Vital por ruta, en milisegundos salvo CLS, que no tiene unidad; n es el número de mediciones. Solo pares con mediciones, sin repetir el par.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "metrica": {
+            "$ref": "#/$defs/metrica"
+          },
+          "n": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "p75": {
+            "maximum": 600000,
+            "minimum": 0,
+            "type": "number"
+          },
+          "ruta": {
+            "$ref": "#/$defs/ruta"
+          }
+        },
+        "required": [
+          "metrica",
+          "ruta",
+          "p75",
+          "n"
+        ],
+        "type": "object"
+      },
+      "maxItems": 105,
+      "type": "array"
+    }
+  },
+  "required": [
+    "version",
+    "desde",
+    "hasta",
+    "generado_en",
+    "visitas",
+    "vistas",
+    "embudo_captura",
+    "vitales",
+    "errores",
+    "accesibilidad",
+    "verificacion"
+  ],
+  "title": "metricas_uso.v1",
+  "type": "object"
+}""",
 }
 
 ESQUEMAS: dict[str, dict] = {clave: json.loads(texto) for clave, texto in _TEXTOS.items()}

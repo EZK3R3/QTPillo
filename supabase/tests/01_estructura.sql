@@ -1,6 +1,6 @@
 -- =============================================================================
 -- QTPillo · test 01 · estructura del esquema canonico
--- Garantia: las migraciones dejan EXACTAMENTE el modelo de modelo-datos.md: 50 tablas en
+-- Garantia: las migraciones dejan EXACTAMENTE el modelo de modelo-datos.md: 57 tablas en
 -- public + 9 en antifraude, 38 enums, 10 vistas con security_invoker, las funciones
 -- clave con la volatilidad correcta, los roles del worker, la API y el simulador sin
 -- bypassrls y la cola viviendo en public.analisis (sin esquema de mensajeria), con su
@@ -23,7 +23,7 @@ select has_schema('extensions', 'existe el esquema extensions');
 select hasnt_schema('pgmq',
   'NO existe esquema de mensajeria: la cola del worker es la propia tabla public.analisis');
 
--- ── Las 56 tablas ───────────────────────────────────────────────────────────
+-- ── Las 66 tablas ───────────────────────────────────────────────────────────
 select has_table('public', t, 'tabla public.' || t || ' existe')
   from unnest(array[
     'perfiles','avisos_legales','infracciones','infraccion_literales','parametros_anuales',
@@ -36,7 +36,8 @@ select has_table('public', t, 'tabla public.' || t || ' existe')
     'dataset_transferencias','dataset_retiros','dataset_retiros_version',
     'dataset_proveedores_aceptacion','cache_ia_generada',
     'evaluaciones_corridas','evaluacion_resultados',
-    'mcp_oauth_clientes','mcp_oauth_grants','mcp_oauth_codigos','mcp_oauth_tokens','mcp_confirmaciones_decision']) as t;
+    'mcp_oauth_clientes','mcp_oauth_grants','mcp_oauth_codigos','mcp_oauth_tokens','mcp_confirmaciones_decision',
+    'estadisticas_publicas_instantaneas','eventos_uso']) as t;
 
 select has_table('antifraude', t, 'tabla antifraude.' || t || ' existe')
   from unnest(array[
@@ -44,8 +45,8 @@ select has_table('antifraude', t, 'tabla antifraude.' || t || ' existe')
     'calibracion_senales','senales_antifraude','scores_evidencia','scores',
     'evidencia_embeddings']) as t;
 
-select is((select count(*)::int from pg_tables where schemaname = 'public'), 55,
-  'public tiene exactamente 55 tablas');
+select is((select count(*)::int from pg_tables where schemaname = 'public'), 57,
+  'public tiene exactamente 57 tablas');
 select is((select count(*)::int from pg_tables where schemaname = 'antifraude'), 9,
   'antifraude tiene exactamente 9 tablas');
 
@@ -217,7 +218,10 @@ select has_function('public', f, 'funcion public.' || f || ' existe')
     'marcar_analisis_incompleto_simulado','solicitar_sello_expediente',
     'registrar_decision_api','registrar_decision_canal','registrar_decision_mcp',
     'dataset_crear_version','dataset_retirar_version','preparar_benchmark_splicing',
-    'reportes_asignar_numero','reportes_metadatos_inmutables']) as f;
+    'reportes_asignar_numero','reportes_metadatos_inmutables','metricas_operacion','metricas_uso',
+    'registrar_eventos_uso','estadisticas_publicas','calcular_estadisticas_publicas',
+    'estadisticas_suprimir','estadisticas_proteger_periodo','estadisticas_proteger_meses',
+    'estadisticas_cifra','retencion_eventos_uso']) as f;
 
 select has_function('antifraude', f, 'funcion antifraude.' || f || ' existe')
   from unnest(array[
@@ -230,8 +234,8 @@ select has_function('antifraude', f, 'funcion antifraude.' || f || ' existe')
 select hasnt_function('public', 'encolar_reporte', 'no queda ninguna funcion de encolado externo');
 select is(
   (select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname in ('public','antifraude')), 201,
-  'hay exactamente 201 funciones entre public y antifraude: el lote 82 sumo publicar_fuente_normativa, el 83 fuentes_normativas_habilitadas, el 86 registrar_decision_canal y registrar_decision_mcp, el 88 preparar_benchmark_splicing, el 92 tomar_neurocnt_de, el 95 las quince puertas OAuth y de confirmacion, el 96 reportes_asignar_numero, reportes_metadatos_inmutables y metadatos_captura_anonimizados y el 98 es_error_analisis_recurrente');
+    where n.nspname in ('public','antifraude')), 211,
+  'hay exactamente 211 funciones entre public y antifraude: el lote 82 sumo publicar_fuente_normativa, el 83 fuentes_normativas_habilitadas, el 86 registrar_decision_canal y registrar_decision_mcp, el 88 preparar_benchmark_splicing, el 92 tomar_neurocnt_de, el 95 las quince puertas OAuth y de confirmacion, el 96 reportes_asignar_numero, reportes_metadatos_inmutables y metadatos_captura_anonimizados, el 98 es_error_analisis_recurrente y el 99 metricas_operacion, metricas_uso, registrar_eventos_uso, estadisticas_publicas, calcular_estadisticas_publicas, estadisticas_suprimir, estadisticas_proteger_periodo, estadisticas_proteger_meses, estadisticas_cifra y retencion_eventos_uso');
 
 -- E14 · lote 45: decisiones append-only con la unica excepcion de la retencion del motivo.
 select has_function('public', f, 'funcion public.' || f || ' existe')

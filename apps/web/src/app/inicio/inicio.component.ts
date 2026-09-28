@@ -31,7 +31,9 @@ import { PatronConvergenciaComponent } from '../compartido/ui/patron-convergenci
 import { PanelAccesoComponent } from '../funcionalidades/cuenta/panel-acceso.component';
 import { MODO_GALERIA } from '../funcionalidades/captura/galeria/modo-galeria';
 import { RecordatorioPicoPlacaComponent } from '../funcionalidades/infracciones/recordatorio-pico-placa.component';
+import { CifrasPortadaComponent } from '../funcionalidades/transparencia/cifras-portada.component';
 import { ConsultaRapidaComponent } from './consulta-rapida.component';
+import { SeguridadPrimeroComponent } from './seguridad-primero.component';
 
 interface Paso {
   readonly titulo: string;
@@ -78,8 +80,8 @@ const PASOS: readonly Paso[] = [
     icono: 'lucideScanEye',
   },
   {
-    titulo: 'Una persona decide',
-    texto: 'Alguien del equipo de validación revisa la evidencia y toma la decisión. Tú sigues el estado de tu reporte en todo momento.',
+    titulo: 'Una persona aprueba o rechaza',
+    texto: 'Ninguna infracción se aprueba sin que una persona del equipo de validación la revise. Tú sigues el estado de tu reporte en todo momento.',
     icono: 'lucideUserCheck',
   },
 ];
@@ -99,7 +101,11 @@ const GARANTIA_FOTO: Readonly<Record<'' | 'demo', Garantia>> = {
 
 const GARANTIAS: readonly Garantia[] = [
   { titulo: 'Tu identidad no se publica', texto: 'La verificación pública de un expediente no muestra quién lo reportó.', icono: 'lucideEyeOff' },
-  { titulo: 'No acusamos a nadie', texto: 'La tecnología ayuda a revisar, pero cada decisión la toma una persona.', icono: 'lucideUserCheck' },
+  {
+    titulo: 'La IA no sanciona',
+    texto: 'La tecnología ayuda a revisar, pero ninguna infracción se aprueba sin que una persona la revise.',
+    icono: 'lucideUserCheck',
+  },
   { titulo: 'Todo se puede verificar', texto: 'Cualquier persona puede comprobar que la evidencia de un expediente no se alteró.', icono: 'lucideQrCode' },
 ];
 
@@ -108,8 +114,10 @@ const GARANTIAS: readonly Garantia[] = [
  * historial, Pico y placa hoy, Verificar, Infracciones) y, al lado, el panel de acceso (`qx-panel-acceso`: entrar o crear
  * cuenta con el correo, sin contraseña; saludo y resumen con sesión; «Ir al backoffice» para el personal) y el semáforo
  * de pico y placa del dígito recordado (`qx-recordatorio-pico-placa`). Panel y recordatorio se cargan diferidos: no
- * pesan en la portada ni retrasan el CTA. Abrirla NO crea sesión ni llama a Auth. Debajo: cómo funciona, lo que
- * garantizamos y la consulta rápida de pico y placa (`qx-consulta-rapida`).
+ * pesan en la portada ni retrasan el CTA. Abrirla NO crea sesión ni llama a Auth. Debajo: «Tu seguridad primero»
+ * (`qx-seguridad-primero`), cómo funciona, lo que garantizamos, el resumen de cifras públicas (`qx-cifras-portada`,
+ * `@defer (on viewport)` con espacio reservado) y la consulta rápida de pico y placa
+ * (`qx-consulta-rapida`). Ninguno añade botones: la portada conserva un único CTA.
  */
 @Component({
   selector: 'qx-inicio',
@@ -124,6 +132,8 @@ const GARANTIAS: readonly Garantia[] = [
     PanelAccesoComponent,
     PatronConvergenciaComponent,
     RecordatorioPicoPlacaComponent,
+    SeguridadPrimeroComponent,
+    CifrasPortadaComponent,
   ],
   viewProviders: [
     provideIcons({
@@ -150,8 +160,9 @@ const GARANTIAS: readonly Garantia[] = [
           </p>
           <h1 id="titulo-inicio">Viste una infracción de tránsito. Repórtala con una foto que nadie puede alterar.</h1>
           <p class="entrada">
-            Tomas la foto en vivo, tocas el vehículo y la envías. Protegemos la evidencia desde tu teléfono, una
-            persona la revisa y cualquiera puede comprobar que no se modificó. No te pedimos tu nombre.
+            Tomas la foto en vivo, tocas el vehículo y la envías. Protegemos la evidencia desde tu teléfono y cualquiera
+            puede comprobar que no se modificó. Ninguna infracción se aprueba sin que una persona la revise. No te pedimos
+            tu nombre.
           </p>
           <qx-boton class="cta-reportar" bloque variante="primaria" [grande]="true" testid="btn-reportar" (pulsado)="irAReportar()">
             <ng-icon name="lucideCamera" size="24" strokeWidth="1.5" aria-hidden="true" />
@@ -188,10 +199,12 @@ const GARANTIAS: readonly Garantia[] = [
         </div>
       </section>
 
+      <qx-seguridad-primero />
+
       <section class="qx-container como" aria-labelledby="titulo-como" data-testid="como-funciona">
         <div class="como-encabezado">
           <h2 id="titulo-como">Cómo funciona</h2>
-          <p>Cuatro momentos. Muchas comprobaciones convergen en una decisión que siempre toma una persona.</p>
+          <p>Cuatro momentos. Muchas comprobaciones automáticas ayudan a revisar, y la aprobación siempre pasa por una persona.</p>
         </div>
         <div class="como-cuerpo">
           <qx-patron-convergencia class="patron" [activo]="pasoActivo()" />
@@ -231,6 +244,13 @@ const GARANTIAS: readonly Garantia[] = [
           }
         </ul>
       </section>
+
+      <!-- Resumen de cifras públicas: llega al acercarse a la vista, con su espacio reservado -->
+      @defer (on viewport) {
+        <qx-cifras-portada />
+      } @placeholder {
+        <div class="qx-reserva-cifras" aria-hidden="true" data-testid="reserva-cifras"></div>
+      }
 
       <qx-consulta-rapida />
     </div>

@@ -1,6 +1,15 @@
 import { TestBed } from '@angular/core/testing';
 
-import { MarkdownSeguroComponent, esEnlaceSeguro, parsearEnLinea, parsearMarkdown } from './markdown-seguro.component';
+import {
+  MarkdownSeguroComponent,
+  anclasDeTitulos,
+  esEnlaceSeguro,
+  esSoloEnlace,
+  parsearEnLinea,
+  parsearMarkdown,
+  slugAncla,
+  textoPlano,
+} from './markdown-seguro.component';
 
 describe('parsearMarkdown (subconjunto seguro)', () => {
   it('reconoce títulos, párrafos multilínea y listas', () => {
@@ -68,5 +77,100 @@ describe('MarkdownSeguroComponent', () => {
     expect(raiz.querySelector('b')).toBeNull();
     expect(raiz.querySelectorAll('li')[0]?.textContent?.trim()).toBe('<b>uno</b>');
     expect(raiz.querySelectorAll('li')[1]?.textContent?.trim()).toBe('malo');
+  });
+});
+
+describe('elementos de lista que son solo un enlace (objetivo táctil de 44 px)', () => {
+  it('esSoloEnlace: un único enlace seguro; texto, negrita, mezcla o enlace descartado no cuentan', () => {
+    expect(esSoloEnlace(parsearEnLinea('[SIC](https://www.sic.gov.co/)'))).toBe(true);
+    expect(esSoloEnlace(parsearEnLinea('Lee la [ley](https://www.sic.gov.co/) hoy'))).toBe(false);
+    expect(esSoloEnlace(parsearEnLinea('[uno](https://a.co/) [dos](https://b.co/)'))).toBe(false);
+    expect(esSoloEnlace(parsearEnLinea('**Solo negrita**'))).toBe(false);
+    expect(esSoloEnlace(parsearEnLinea('[malo](javascript:alert(1))'))).toBe(false);
+    expect(esSoloEnlace([])).toBe(false);
+  });
+
+  it('solo ese <li> lleva la clase solo-enlace; el enlace en medio de una frase sigue en línea', async () => {
+    const fixture = TestBed.createComponent(MarkdownSeguroComponent);
+    fixture.componentRef.setInput(
+      'contenido',
+      '- [Superintendencia de Industria y Comercio](https://www.sic.gov.co/)\n- Consulta la [SIC](https://www.sic.gov.co/) primero\n- Texto sin enlace',
+    );
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const items = [...(fixture.nativeElement as HTMLElement).querySelectorAll('li')];
+    expect(items.map((li) => li.classList.contains('solo-enlace'))).toEqual([true, false, false]);
+    expect(items[0]?.querySelector('a')?.getAttribute('href')).toBe('https://www.sic.gov.co/');
+    expect(items[2]?.hasAttribute('class')).toBe(false);
+  });
+});
+
+describe('anclas de los títulos (opcionales)', () => {
+  it('textoPlano une el texto visible de negritas y enlaces', () => {
+    expect(textoPlano(parsearEnLinea('Tus **derechos** y la [ley](https://www.funcionpublica.gov.co/ley-1581) '))).toBe('Tus derechos y la ley');
+  });
+
+  it('slugAncla: minúsculas sin tildes, solo letras, números y guiones, estable y acotado', () => {
+    expect(slugAncla('¿Qué datos tratamos y para qué?')).toBe('que-datos-tratamos-y-para-que');
+    expect(slugAncla('Consultas (10 + 5 días hábiles)')).toBe('consultas-10-5-dias-habiles');
+    expect(slugAncla('Ñandú Über')).toBe('nandu-uber');
+    expect(slugAncla('¡¿…?!')).toBe('seccion');
+    expect(slugAncla('')).toBe('seccion');
+    // El corte a 60 cae justo después de un guion: se recorta para no terminar en guion.
+    const largo = slugAncla(`${'abcde '.repeat(12)}final`);
+    expect(largo).toBe(Array(10).fill('abcde').join('-'));
+    expect(largo.length).toBe(59);
+    expect(slugAncla('¿Qué datos tratamos y para qué?')).toBe(slugAncla('¿Qué datos tratamos y para qué?'));
+  });
+
+  it('anclasDeTitulos: id por título con el prefijo, null en lo demás y únicos aunque se repitan', () => {
+    const bloques = parsearMarkdown('## Alcance\n\nTexto\n\n### Alcance\n\n- uno\n\n## Alcance 2\n\n## **Alcance**');
+    expect(anclasDeTitulos(bloques, 'Términos')).toEqual([
+      'terminos-alcance',
+      null,
+      'terminos-alcance-2',
+      null,
+      // «Alcance 2» ya estaba tomado por la repetición anterior: toma el siguiente libre.
+      'terminos-alcance-2-2',
+      'terminos-alcance-3',
+    ]);
+    expect(anclasDeTitulos(parsearMarkdown('Solo texto'), 'x')).toEqual([null]);
+  });
+
+  it('sin prefijoAnclas la salida es la de siempre: títulos sin id ni tabindex', async () => {
+    const fixture = TestBed.createComponent(MarkdownSeguroComponent);
+    fixture.componentRef.setInput('contenido', '## Uno\n\nTexto\n\n### Dos');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const raiz = fixture.nativeElement as HTMLElement;
+    for (const titulo of raiz.querySelectorAll('h2, h3')) {
+      expect([...titulo.attributes].map((a) => a.name).filter((n) => !n.startsWith('_ngcontent'))).toEqual([]);
+    }
+    fixture.componentRef.setInput('prefijoAnclas', '');
+    fixture.detectChanges();
+    expect(raiz.querySelector('[id], [tabindex]')).toBeNull();
+  });
+
+  it('con prefijoAnclas cada h2 y h3 lleva su id y tabindex="-1"; lo demás no cambia', async () => {
+    const md = '## Uno\n\nTexto con **negrita**.\n\n### Dos\n\n- punto';
+    const sin = TestBed.createComponent(MarkdownSeguroComponent);
+    sin.componentRef.setInput('contenido', md);
+    sin.detectChanges();
+    const con = TestBed.createComponent(MarkdownSeguroComponent);
+    con.componentRef.setInput('contenido', md);
+    con.componentRef.setInput('prefijoAnclas', 'politica-privacidad');
+    con.detectChanges();
+    await con.whenStable();
+    const raiz = con.nativeElement as HTMLElement;
+    expect(raiz.querySelector('h2')?.id).toBe('politica-privacidad-uno');
+    expect(raiz.querySelector('h3')?.id).toBe('politica-privacidad-dos');
+    expect([...raiz.querySelectorAll('h2, h3')].map((t) => t.getAttribute('tabindex'))).toEqual(['-1', '-1']);
+    expect(raiz.querySelectorAll('[id]')).toHaveLength(2);
+    // Quitados id y tabindex, el HTML es idéntico al de la versión sin anclas.
+    for (const titulo of raiz.querySelectorAll('h2, h3')) {
+      titulo.removeAttribute('id');
+      titulo.removeAttribute('tabindex');
+    }
+    expect(raiz.innerHTML).toBe((sin.nativeElement as HTMLElement).innerHTML);
   });
 });

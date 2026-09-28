@@ -1,8 +1,9 @@
 -- =============================================================================
 -- QTPillo · test 22 · EXECUTE de funciones en public y antifraude
 -- Cubre E1.3 y E11 (sdd/reto1-bo-base-datos/spec) y E8 (sdd/reto1-api-custodia-conector/spec)
--- · valida lotes 31, 36, 42, 48 y 73
--- Garantia: anon y authenticated ejecutan solo su lista blanca de funciones; una funcion
+-- · valida lotes 31, 36, 42, 48, 73 y 99
+-- Garantia: anon y authenticated ejecutan solo su lista blanca de funciones (la medicion
+-- de uso, registrar_eventos_uso, es solo de anon); una funcion
 -- nueva no hereda EXECUTE para anon, authenticated ni los roles de conexion
 -- (qtpillo_worker, qtpillo_api, qtpillo_simulador); neuralmask_derivada_valida es solo
 -- del worker; qtpillo_api conserva registrar_acceso_evidencia y ejecuta
@@ -31,7 +32,8 @@ where n.nspname in ('public','antifraude') and p.prokind = 'f'
   and not exists (select 1 from pg_depend d where d.classid='pg_proc'::regclass
     and d.objid=p.oid and d.deptype='e')
   and p.proname not in ('custodia_hash_canonico','custodia_payload_valido',
-    'verificar_cadena','verificar_expediente','limites_captura')
+    'verificar_cadena','verificar_expediente','limites_captura','estadisticas_publicas')
+  and not (r.rol='anon' and p.proname in ('registrar_eventos_uso'))
   and not (r.rol='authenticated' and p.proname in ('app_rol','app_es_validador',
     'app_es_anonimo','perfil_por_id','registrar_acceso_evidencia',
     'neurocnt_url_permitida','crear_reporte','publicar_perfil',
@@ -40,7 +42,8 @@ where n.nspname in ('public','antifraude') and p.prokind = 'f'
     'mapa_calor_reportes','serie_reportes','crear_cliente_integracion',
     'rotar_cliente_integracion','cambiar_activo_cliente_integracion',
     'crear_borrador_perfil','publicar_configuracion','registrar_clave_firma',
-    'reservar_analisis_simulacion','publicar_corpus_cnt','publicar_fuente_normativa'))
+    'reservar_analisis_simulacion','publicar_corpus_cnt','publicar_fuente_normativa',
+    'metricas_operacion','metricas_uso'))
 order by r.rol, n.nspname, p.proname;
 
 -- E11: el comportamiento efectivo del DEFAULT, no su representacion, para todos los roles
@@ -92,6 +95,31 @@ from (values ('public.app_es_administrador()'), ('public.mis_reportes()'),
   ('public.publicar_fuente_normativa(jsonb)')) v(f);
 
 select is(pg_temp.puede('anon', 'public.limites_captura()'), true, 'anon conserva limites de captura');
+
+-- Lote 99: cifras publicas para anon y authenticated, medicion solo de anon (sin sesion) y
+-- metricas del backoffice para authenticated, con la guarda de rol dentro.
+select is(pg_temp.puede(r, 'public.estadisticas_publicas()'), r in ('anon', 'authenticated'),
+  r || (case when r in ('anon', 'authenticated') then ' ejecuta' else ' no ejecuta' end) || ' estadisticas_publicas()')
+  from (values ('anon'), ('authenticated'), ('service_role'), ('qtpillo_worker'), ('qtpillo_api'),
+               ('qtpillo_simulador')) as v(r);
+select is(pg_temp.puede(r, 'public.registrar_eventos_uso(jsonb)'), r = 'anon',
+  r || (case when r = 'anon' then ' ejecuta' else ' no ejecuta' end) || ' registrar_eventos_uso(jsonb)')
+  from (values ('anon'), ('authenticated'), ('service_role'), ('qtpillo_worker'), ('qtpillo_api'),
+               ('qtpillo_simulador')) as v(r);
+select is(pg_temp.puede(r, f), r = 'authenticated',
+  r || (case when r = 'authenticated' then ' ejecuta ' else ' no ejecuta ' end) || f)
+  from (values ('public.metricas_operacion(public.origen_dato,date,date,text)'),
+               ('public.metricas_uso(date,date)')) as g(f)
+ cross join (values ('anon'), ('authenticated'), ('service_role'), ('qtpillo_worker'), ('qtpillo_api'),
+                    ('qtpillo_simulador')) as v(r);
+select is(pg_temp.puede(r, f), false, r || ' no ejecuta ' || f || ': solo el propietario y pg_cron')
+  from (values ('public.calcular_estadisticas_publicas()'), ('public.retencion_eventos_uso()'),
+               ('public.estadisticas_suprimir(bigint[],integer,boolean,boolean[],boolean[],integer[])'),
+               ('public.estadisticas_proteger_periodo(bigint[],integer)'),
+               ('public.estadisticas_proteger_meses(bigint[],bigint[],integer,boolean,boolean)'),
+               ('public.estadisticas_cifra(bigint,boolean)')) as g(f)
+ cross join (values ('anon'), ('authenticated'), ('service_role'), ('qtpillo_worker'), ('qtpillo_api'),
+                    ('qtpillo_simulador')) as v(r);
 select is(pg_temp.puede('authenticated', 'public.registrar_acceso_evidencia(uuid,text)'), true,
   'authenticated conserva acceso auditado');
 select is(pg_temp.puede('qtpillo_worker', 'public.tomar_analisis(text)'), true, 'worker conserva su cola');

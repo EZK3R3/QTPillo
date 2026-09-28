@@ -1,0 +1,152 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/eventos_uso.v1.json",
+  "title": "eventos_uso.v1",
+  "description": "Lote de medición de uso que la interfaz ciudadana envía a public.registrar_eventos_uso(jsonb) con la clave anon y sin el JWT de la persona, solo si la persona permitió la medición (DA-65). Una visita es una carga de la app: visita_id es aleatorio por carga y no se guarda en el dispositivo. Sin IP, User-Agent, identificadores de reporte, expediente o persona, coordenadas ni texto libre: ruta es el patrón de una lista cerrada (los parámetros quedan como :id y :expediente; una ruta fuera de la lista es otra) y un error es un código de la interfaz. Cada evento lleva exactamente los campos de su tipo (oneOf de objetos cerrados, sin $ref: la base usa este archivo como literal de json_matches_schema). La base fija recibido_en, repite en plpgsql la coherencia por tipo (vital con metrica y valor, error con codigo, captura con paso, accesibilidad con preferencia, verificacion con resultado) y descarta sin error lo que supera los topes diario y por visita.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "visita_id", "cliente_version", "contexto", "eventos"],
+  "properties": {
+    "version": { "type": "integer", "const": 1 },
+    "visita_id": {
+      "description": "UUID v4 en minúsculas (crypto.randomUUID()) generado al cargar la app; identifica la carga, no a la persona.",
+      "type": "string",
+      "minLength": 36,
+      "maxLength": 36,
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "cliente_version": {
+      "description": "qtpillo-pwa/<versión de package.json>, el mismo valor que cliente_version de la ingesta.",
+      "type": "string",
+      "minLength": 13,
+      "maxLength": 40,
+      "pattern": "^qtpillo-pwa/[0-9A-Za-z.+-]{1,28}$"
+    },
+    "contexto": {
+      "title": "contexto_visita",
+      "description": "Contexto grueso de la visita, común a todos los eventos del lote. superficie: build de la interfaz ciudadana (el backoffice no se mide); plataforma: por navigator.userAgentData.platform o el User-Agent grueso, nunca el User-Agent completo; modo: app si la ventana es standalone (instalada), navegador si es una pestaña; pantalla: por el ancho de la ventana.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["superficie", "plataforma", "modo", "pantalla"],
+      "properties": {
+        "superficie": { "type": "string", "enum": ["portal", "todo"] },
+        "plataforma": { "type": "string", "enum": ["android", "ios", "escritorio", "otra"] },
+        "modo": { "type": "string", "enum": ["app", "navegador"] },
+        "pantalla": { "type": "string", "enum": ["movil", "tableta", "escritorio"] }
+      }
+    },
+    "eventos": {
+      "description": "De 1 a 50 eventos por lote. ms_desde_carga: milisegundos enteros desde la carga de la app (performance.now() redondeado), nunca un instante absoluto.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 50,
+      "items": {
+        "title": "evento_uso",
+        "oneOf": [
+          {
+            "title": "evento_vista",
+            "description": "Navegación a una ruta (NavigationEnd).",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["tipo", "ruta", "ms_desde_carga"],
+            "properties": {
+              "tipo": { "type": "string", "const": "vista" },
+              "ruta": {
+                "type": "string",
+                "enum": ["/", "/reportar", "/mis-reportes", "/mis-reportes/:id", "/mis-reportes/:id/comprobante", "/mi-cuenta", "/infracciones", "/infracciones/pico-y-placa", "/infracciones/transparencia", "/verificar", "/verificar/:expediente", "/privacidad", "/privacidad/politica", "/terminos", "/derechos-de-autor", "/accesibilidad", "/como-funciona", "/transparencia", "/contacto", "/mapa-del-sitio", "otra"]
+              },
+              "ms_desde_carga": { "type": "integer", "minimum": 0, "maximum": 86400000 }
+            }
+          },
+          {
+            "title": "evento_captura",
+            "description": "Paso alcanzado en el flujo de captura.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["tipo", "ruta", "ms_desde_carga", "paso"],
+            "properties": {
+              "tipo": { "type": "string", "const": "captura" },
+              "ruta": {
+                "type": "string",
+                "enum": ["/", "/reportar", "/mis-reportes", "/mis-reportes/:id", "/mis-reportes/:id/comprobante", "/mi-cuenta", "/infracciones", "/infracciones/pico-y-placa", "/infracciones/transparencia", "/verificar", "/verificar/:expediente", "/privacidad", "/privacidad/politica", "/terminos", "/derechos-de-autor", "/accesibilidad", "/como-funciona", "/transparencia", "/contacto", "/mapa-del-sitio", "otra"]
+              },
+              "ms_desde_carga": { "type": "integer", "minimum": 0, "maximum": 86400000 },
+              "paso": {
+                "type": "string",
+                "enum": ["abrir", "aviso_aceptado", "camara_concedida", "camara_denegada", "foto_tomada", "vehiculo_detector", "vehiculo_manual", "envio_directo", "envio_en_cola", "envio_confirmado"]
+              }
+            }
+          },
+          {
+            "title": "evento_error",
+            "description": "Error mostrado por la interfaz, como código estable de la UI (por ejemplo CAP-FALLO); nunca el texto del error ni el de la base.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["tipo", "ruta", "ms_desde_carga", "codigo"],
+            "properties": {
+              "tipo": { "type": "string", "const": "error" },
+              "ruta": {
+                "type": "string",
+                "enum": ["/", "/reportar", "/mis-reportes", "/mis-reportes/:id", "/mis-reportes/:id/comprobante", "/mi-cuenta", "/infracciones", "/infracciones/pico-y-placa", "/infracciones/transparencia", "/verificar", "/verificar/:expediente", "/privacidad", "/privacidad/politica", "/terminos", "/derechos-de-autor", "/accesibilidad", "/como-funciona", "/transparencia", "/contacto", "/mapa-del-sitio", "otra"]
+              },
+              "ms_desde_carga": { "type": "integer", "minimum": 0, "maximum": 86400000 },
+              "codigo": { "type": "string", "minLength": 5, "maxLength": 67, "pattern": "^[A-Z]{2,4}(-[A-Z0-9]{2,20}){1,3}$" }
+            }
+          },
+          {
+            "title": "evento_vital",
+            "description": "Web Vital medido con la biblioteca web-vitals: valor en milisegundos, salvo CLS, que no tiene unidad.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["tipo", "ruta", "ms_desde_carga", "metrica", "valor"],
+            "properties": {
+              "tipo": { "type": "string", "const": "vital" },
+              "ruta": {
+                "type": "string",
+                "enum": ["/", "/reportar", "/mis-reportes", "/mis-reportes/:id", "/mis-reportes/:id/comprobante", "/mi-cuenta", "/infracciones", "/infracciones/pico-y-placa", "/infracciones/transparencia", "/verificar", "/verificar/:expediente", "/privacidad", "/privacidad/politica", "/terminos", "/derechos-de-autor", "/accesibilidad", "/como-funciona", "/transparencia", "/contacto", "/mapa-del-sitio", "otra"]
+              },
+              "ms_desde_carga": { "type": "integer", "minimum": 0, "maximum": 86400000 },
+              "metrica": { "type": "string", "enum": ["LCP", "INP", "CLS", "FCP", "TTFB"] },
+              "valor": { "type": "number", "minimum": 0, "maximum": 600000 }
+            }
+          },
+          {
+            "title": "evento_accesibilidad",
+            "description": "Preferencia de accesibilidad activa: una por preferencia al iniciar la visita y otra cada vez que la persona activa una.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["tipo", "ruta", "ms_desde_carga", "preferencia"],
+            "properties": {
+              "tipo": { "type": "string", "const": "accesibilidad" },
+              "ruta": {
+                "type": "string",
+                "enum": ["/", "/reportar", "/mis-reportes", "/mis-reportes/:id", "/mis-reportes/:id/comprobante", "/mi-cuenta", "/infracciones", "/infracciones/pico-y-placa", "/infracciones/transparencia", "/verificar", "/verificar/:expediente", "/privacidad", "/privacidad/politica", "/terminos", "/derechos-de-autor", "/accesibilidad", "/como-funciona", "/transparencia", "/contacto", "/mapa-del-sitio", "otra"]
+              },
+              "ms_desde_carga": { "type": "integer", "minimum": 0, "maximum": 86400000 },
+              "preferencia": {
+                "type": "string",
+                "enum": ["texto_grande", "texto_muy_grande", "texto_maximo", "contraste_alto", "espaciado_amplio", "enlaces_subrayados", "movimiento_reducido", "lectura_facil", "lector_voz"]
+              }
+            }
+          },
+          {
+            "title": "evento_verificacion",
+            "description": "Resultado de /verificar: integra o alterada según cadena.integra de verificacion_expediente.v1, no_encontrado o error; nunca el estado ni el número del expediente.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["tipo", "ruta", "ms_desde_carga", "resultado"],
+            "properties": {
+              "tipo": { "type": "string", "const": "verificacion" },
+              "ruta": {
+                "type": "string",
+                "enum": ["/", "/reportar", "/mis-reportes", "/mis-reportes/:id", "/mis-reportes/:id/comprobante", "/mi-cuenta", "/infracciones", "/infracciones/pico-y-placa", "/infracciones/transparencia", "/verificar", "/verificar/:expediente", "/privacidad", "/privacidad/politica", "/terminos", "/derechos-de-autor", "/accesibilidad", "/como-funciona", "/transparencia", "/contacto", "/mapa-del-sitio", "otra"]
+              },
+              "ms_desde_carga": { "type": "integer", "minimum": 0, "maximum": 86400000 },
+              "resultado": { "type": "string", "enum": ["integra", "alterada", "no_encontrado", "error"] }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

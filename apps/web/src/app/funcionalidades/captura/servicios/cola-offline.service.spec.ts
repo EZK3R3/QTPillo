@@ -5,6 +5,7 @@ import { vi } from 'vitest';
 
 import fixtureValido from '@contratos/examples/ingesta_reporte.v1.valido.json';
 import { SesionService } from '../../../compartido/clientes/sesion.service';
+import { PUERTO_MEDICION, type EventoPantalla } from '../../../compartido/medicion/puerto-medicion';
 import { ESPERA_LIMITE_RESPALDO_MS, ErrorIngesta, PUERTO_INGESTA, mensajeErrorIngesta, type PuertoIngesta } from '../ingesta/puerto-ingesta';
 import { ALMACEN_COLA, AlmacenColaMemoria, type EntradaCola } from './almacen-cola';
 import {
@@ -105,6 +106,26 @@ describe('ColaOfflineService', () => {
     ]);
     expect(await almacen.listar()).toEqual([]);
     expect(cola.pendientes()).toBe(0);
+  });
+
+  it('con la medición permitida, la confirmación de la base cuenta un paso envio_confirmado; un fallo no cuenta', async () => {
+    const eventos: EventoPantalla[] = [];
+    TestBed.configureTestingModule({ providers: [{ provide: PUERTO_MEDICION, useValue: { registrar: (e: EventoPantalla) => eventos.push(e) } }] });
+    let fallar = true;
+    const { cola } = configurar({
+      ingerir: async (p: IngestaReporteV1) => {
+        if (fallar) throw new ErrorIngesta('red');
+        return { reporte_id: p.reporte_id, estado: 'recibido', recibido_en: '2026-09-14T13:42:09Z', ya_recibido: false };
+      },
+    });
+    await cola.encolar(entradaNueva());
+    await cola.encolar(entradaNueva('0e2e0000-0000-4000-8000-00000000c0c0'));
+    await cola.procesar({ ignorarEspera: true });
+    expect(eventos).toEqual([]);
+    fallar = false;
+    const resumen = await cola.procesar({ ignorarEspera: true });
+    expect(resumen.enviados).toHaveLength(2);
+    expect(eventos).toEqual([{ tipo: 'captura', paso: 'envio_confirmado' }]);
   });
 
   it('sin red: queda pendiente con backoff y el reintento no vuelve a subir lo ya subido', async () => {

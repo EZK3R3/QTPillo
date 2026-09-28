@@ -156,9 +156,10 @@ interface ResumenPortada {
     .resumen { font-weight: var(--qx-weight-bold); color: var(--qx-text); }
     .formulario { display: flex; flex-direction: column; gap: var(--qx-space-2); }
     label { font-weight: var(--qx-weight-bold); color: var(--qx-text); }
-    .fila { display: flex; flex-wrap: wrap; gap: var(--qx-space-2); }
+    .fila { display: flex; flex-wrap: wrap; gap: var(--qx-space-2); min-width: 0; }
     input[type='email'] {
-      flex: 1 1 220px; min-height: var(--qx-tap-min); padding: 0 var(--qx-space-3); border: 1px solid var(--qx-border);
+      flex: 1 1 220px; min-width: 0; max-width: 100%; box-sizing: border-box;
+      min-height: var(--qx-tap-min); padding: 0 var(--qx-space-3); border: 1px solid var(--qx-border);
       border-radius: var(--qx-radius); background: var(--qx-bg); color: var(--qx-text); font-size: var(--qx-size-body);
     }
     .error { min-height: 1.5em; color: var(--qx-danger); font-size: var(--qx-size-sm); }

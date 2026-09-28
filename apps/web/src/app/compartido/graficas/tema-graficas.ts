@@ -55,7 +55,8 @@ export function leerPaletaGraficas(estilo: EstiloTokens): PaletaGraficas {
 /**
  * Opciones comunes a toda gráfica: colores de la paleta, tipografía de marca, `aria` con `decal` (patrones
  * que distinguen las series sin depender del color), sin animación cuando la persona pide movimiento
- * reducido y fondo transparente para heredar la superficie. Cada gráfica añade sus series encima.
+ * reducido (en su dispositivo o en los ajustes de accesibilidad: `PreferenciasAccesibilidadService.movimientoReducido`)
+ * y fondo transparente para heredar la superficie. Cada gráfica añade sus series encima.
  */
 export function opcionesBase(paleta: PaletaGraficas, movimientoReducido: boolean): EChartsCoreOption {
   return {

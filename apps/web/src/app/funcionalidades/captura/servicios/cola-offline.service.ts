@@ -1,6 +1,7 @@
 import { DestroyRef, Injectable, InjectionToken, computed, inject, signal } from '@angular/core';
 
 import { SesionService } from '../../../compartido/clientes/sesion.service';
+import { PUERTO_MEDICION } from '../../../compartido/medicion/puerto-medicion';
 import {
   PUERTO_INGESTA,
   clasificarErrorIngesta,
@@ -13,27 +14,41 @@ import { ALMACEN_COLA, nombresObjetoDe, type EntradaCola } from './almacen-cola'
 import { CODIGO_OTRA_SESION, NOMBRE_CERROJO, purgarVencidasEn, type EjecutorExclusivo } from './retencion-cola';
 import { SubidaEvidenciasService } from './subida-evidencias.service';
 
-export { CODIGO_OTRA_SESION, NOMBRE_CERROJO, type EjecutorExclusivo } from './retencion-cola';
+export { CODIGO_OTRA_SESION, NOMBRE_CERROJO, type EjecutorExclusivo, type OpcionesEjecucion } from './retencion-cola';
 
-let ocupadoSinLocks = false;
+/** Tarea que tiene el cerrojo del módulo (navegadores sin Web Locks: solo excluye dentro de la pestaña). */
+let enCursoSinLocks: Promise<void> | null = null;
 
-/** Web Locks (`ifAvailable`) cuando existen; si no, un cerrojo del módulo (misma pestaña). */
-export const ejecutorPorDefecto: EjecutorExclusivo = async (nombre, tarea) => {
+/**
+ * Web Locks cuando existen; si no, un cerrojo del módulo (misma pestaña). Sin `esperar` pide el cerrojo con
+ * `ifAvailable` y se rinde si está tomado; con `esperar`, hace cola hasta que se libera.
+ */
+export const ejecutorPorDefecto: EjecutorExclusivo = async (nombre, tarea, opciones = {}) => {
   const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
   if (locks?.request) {
+    if (opciones.esperar) {
+      return locks.request(nombre, async () => {
+        await tarea();
+        return true;
+      });
+    }
     return locks.request(nombre, { ifAvailable: true }, async (lock) => {
       if (!lock) return false;
       await tarea();
       return true;
     });
   }
-  if (ocupadoSinLocks) return false;
-  ocupadoSinLocks = true;
+  while (enCursoSinLocks) {
+    if (!opciones.esperar) return false;
+    await enCursoSinLocks.catch(() => undefined);
+  }
+  const enCurso = tarea();
+  enCursoSinLocks = enCurso;
   try {
-    await tarea();
+    await enCurso;
     return true;
   } finally {
-    ocupadoSinLocks = false;
+    enCursoSinLocks = null;
   }
 };
 
@@ -68,6 +83,21 @@ export function esperaPorLimite(entrada: EntradaCola): boolean {
   return entrada.estado === 'pendiente' && entrada.ultimo_tipo === 'limite';
 }
 
+/**
+ * La entrada con el consentimiento aceptado (`aviso_legal_id` y `consentimiento_hash` del payload), o `null` si no
+ * cambia: es de otra sesión (el consentimiento es personal), se está enviando o ya lleva ese par. Una rechazada por
+ * consentimiento vuelve a `pendiente` sin espera; cualquier otra conserva su estado, sus intentos y su espera, y solo
+ * cambia el payload. Una rechazada que ya lleva el par aceptado no se toca: reintentarla repetiría el rechazo.
+ */
+export function reestampar(entrada: EntradaCola, uid: string, avisoLegalId: string, consentimientoHash: string): EntradaCola | null {
+  const { payload } = entrada;
+  if (entrada.uid !== uid || entrada.estado === 'enviando') return null;
+  if (payload.aviso_legal_id === avisoLegalId && payload.consentimiento_hash === consentimientoHash) return null;
+  const reestampada: EntradaCola = { ...entrada, payload: { ...payload, aviso_legal_id: avisoLegalId, consentimiento_hash: consentimientoHash } };
+  if (entrada.estado !== 'error' || entrada.ultimo_tipo !== 'consentimiento') return reestampada;
+  return { ...reestampada, estado: 'pendiente', ultimo_codigo: null, ultimo_tipo: null, ultimo_mensaje: null, proximo_intento_en: 0 };
+}
+
 export interface ResumenProceso {
   /** false si otra ejecución (esta u otra pestaña) tenía el cerrojo. */
   readonly ejecutado: boolean;
@@ -90,7 +120,8 @@ export type ResultadoDescarte = 'descartada' | 'inexistente' | 'ocupada';
  * `procesar()` sube cada original (saltando los ya subidos), ingiere y borra la entrada al confirmar.
  * Se dispara al iniciar, en `online`, `focus`, `visibilitychange` y con un temporizador de backoff.
  * Nunca hay dos `procesar()` a la vez: se serializan en la instancia y se excluyen entre pestañas
- * con Web Locks. Una entrada de otra sesión se marca, no se descarta sola: la persona puede
+ * con Web Locks. `reconsentir()` usa el mismo cerrojo y espera a que se libere, así que nunca pisa un
+ * envío ni un envío la pisa. Una entrada de otra sesión se marca, no se descarta sola: la persona puede
  * descartarla del dispositivo y, bloqueada más de `PLAZO_RETENCION_DISPOSITIVO_DIAS`, se purga al iniciar.
  * Un rechazo por `limite` (DA-08) deja la entrada `pendiente` hasta `esperaTrasLimite` sin backoff
  * exponencial y sin que `online`, `focus` ni «Reintentar» la adelanten; la cola sigue con las demás.
@@ -104,6 +135,8 @@ export class ColaOfflineService {
   private readonly ejecutor = inject(EJECUTOR_EXCLUSIVO);
   private readonly ahora = inject(RELOJ_COLA);
   private readonly canal = inject(FABRICA_CANAL_COLA)?.() ?? null;
+  /** Medición anónima del embudo: cada reporte que la base confirma (solo con permiso de medición). */
+  private readonly medicion = inject(PUERTO_MEDICION);
 
   private readonly _entradas = signal<readonly EntradaCola[]>([]);
   /** Entradas del dispositivo (sin los Blobs expuestos a la vista más allá del conteo). */
@@ -212,22 +245,28 @@ export class ColaOfflineService {
     this.avisar();
   }
 
-  /** Tras aceptar un aviso nuevo, las entradas rechazadas por consentimiento vuelven a la cola con él. */
+  /**
+   * Reestampa con el aviso aceptado cada entrada de la sesión actual que lleve otro (`reestampar`) y devuelve cuántas
+   * cambió. Corre con el cerrojo de envíos y espera a que se libere: nunca a la vez que un envío de esta u otra
+   * pestaña, así que la entrada que se estaba enviando se reestampa con el estado en que la dejó ese envío (si terminó
+   * rechazada por consentimiento, vuelve a `pendiente`).
+   */
   async reconsentir(avisoLegalId: string, consentimientoHash: string): Promise<number> {
     let n = 0;
-    for (const e of await this.almacen.listar()) {
-      if (e.ultimo_tipo !== 'consentimiento') continue;
-      n++;
-      await this.almacen.guardar({
-        ...e,
-        payload: { ...e.payload, aviso_legal_id: avisoLegalId, consentimiento_hash: consentimientoHash },
-        estado: 'pendiente',
-        ultimo_codigo: null,
-        ultimo_tipo: null,
-        ultimo_mensaje: null,
-        proximo_intento_en: 0,
-      });
-    }
+    await this.ejecutor(
+      NOMBRE_CERROJO,
+      async () => {
+        const uid = this.sesion.uid();
+        if (!uid) return;
+        for (const entrada of await this.almacen.listar()) {
+          const reestampada = reestampar(entrada, uid, avisoLegalId, consentimientoHash);
+          if (!reestampada) continue;
+          await this.almacen.guardar(reestampada);
+          n++;
+        }
+      },
+      { esperar: true },
+    );
     if (n) {
       await this.refrescar();
       this.avisar();
@@ -271,7 +310,11 @@ export class ColaOfflineService {
       await this.refrescar();
       this.programarReintento();
     }
-    if (enviados.length) this.ultimoEnvio.set(enviados);
+    if (enviados.length) {
+      this.ultimoEnvio.set(enviados);
+      // El embudo cuenta visitas: un paso por visita basta aunque se confirmen varios reportes.
+      this.medicion.registrar({ tipo: 'captura', paso: 'envio_confirmado' });
+    }
     if (ejecutado) this.avisar();
     return { ejecutado, enviados, errores };
   }

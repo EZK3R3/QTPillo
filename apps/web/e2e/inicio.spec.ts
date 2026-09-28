@@ -12,8 +12,10 @@ import {
   UID_CUENTA_NUEVA,
   VOCABULARIO_MOTOR,
   historialSintetico,
+  PORCENTAJE,
   interceptarPortal,
   inyectarSesion,
+  pintarPie,
   violacionesClaroYOscuro,
   volcarAlmacenamiento,
   volcarDom,
@@ -65,7 +67,9 @@ test.describe('humo: la app arranca y es accesible', () => {
   test('/verificar funciona sin sesión y sin violaciones serias', async ({ page }) => {
     await page.goto('/verificar');
     await expect(page.getByTestId('input-expediente')).toBeVisible();
-    await expect(page.getByTestId('pie-sin-datos')).toContainText('Sin datos personales');
+    // Pie ciudadano: el tratamiento de datos remite a la Política y la verificación pública no muestra datos personales.
+    await expect(page.getByTestId('pie-sin-datos')).toContainText('La verificación pública no muestra datos personales.');
+    await expect(page.getByTestId('pie-sin-datos-politica')).toHaveAttribute('href', '/privacidad/politica');
     expect(await violacionesSerias(page)).toEqual([]);
   });
 
@@ -108,16 +112,23 @@ test.describe('portada: propuesta de valor y accesos (E3)', () => {
     await expect(page.getByTestId('input-placa')).toBeVisible();
   });
 
-  test('el texto visible de la portada no usa jerga técnica', async ({ page }) => {
+  test('el texto visible de la portada, con la franja de privacidad y el pie institucional, no usa jerga técnica, vocabulario del motor ni porcentajes', async ({ page }) => {
     const JERGA = ['hash', 'SHA', 'RLS', 'JWT', 'score', 'PixelGuard', 'pgTAP', 'Supabase', 'API', 'uuid', 'umbral'];
     await page.goto('/', { waitUntil: 'networkidle' });
     await expect(page.getByTestId('pantalla-inicio')).toBeVisible();
     await expect(page.getByTestId('como-funciona').locator('li.paso')).toHaveCount(4);
+    await expect(page.getByTestId('franja-privacidad')).toBeVisible();
+    // El pie institucional se pinta al entrar en pantalla: se lleva a la vista para medir también su texto.
+    await pintarPie(page);
     const texto = await page.locator('body').innerText();
+    expect(texto).toContain('Datos de demostración');
     expect(texto.length).toBeGreaterThan(200);
     // Palabra completa y sin distinguir mayúsculas: «SHA-256» o «API» cuentan; «rápida» no contiene «api».
     const encontradas = JERGA.filter((termino) => new RegExp(`(?<![\\p{L}\\p{N}])${termino}(?![\\p{L}\\p{N}])`, 'iu').test(texto));
     expect(encontradas).toEqual([]);
+    const dom = await volcarDom(page);
+    expect(dom).not.toMatch(VOCABULARIO_MOTOR);
+    expect(dom, 'ningún porcentaje en la portada ni en su pie').not.toMatch(PORCENTAJE);
   });
 
   test.describe('con movimiento reducido', () => {

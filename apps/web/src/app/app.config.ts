@@ -11,8 +11,10 @@ import { provideRouter, withComponentInputBinding, withInMemoryScrolling } from 
 import { provideServiceWorker } from '@angular/service-worker';
 
 import { routes } from './app.routes';
+import { proveedoresAccesibilidad } from './compartido/accesibilidad/proveedores-accesibilidad';
 import { TRASPASO_SESION } from './compartido/clientes/traspaso-sesion';
 import { TraspasoSesionService } from './compartido/clientes/traspaso-sesion.service';
+import { proveedoresMedicion } from './compartido/medicion/proveedores-medicion';
 import { ActualizacionPwaService } from './compartido/pwa/actualizacion-pwa.service';
 import { InstalacionPwaService } from './compartido/pwa/instalacion-pwa.service';
 import { purgarColaDiferida } from './funcionalidades/captura/servicios/purga-diferida';
@@ -49,5 +51,9 @@ export const appConfig: ApplicationConfig = {
       inject(InstalacionPwaService).iniciar();
       inject(ActualizacionPwaService).iniciar();
     }),
+    // Preferencias de accesibilidad de la persona (contrato I3), aplicadas en <html> antes del primer render de rutas.
+    ...proveedoresAccesibilidad(),
+    // Medición de uso anónima y opcional (contrato I7): sin proveedores, `PUERTO_MEDICION` descarta todo evento.
+    ...proveedoresMedicion(),
   ],
 };

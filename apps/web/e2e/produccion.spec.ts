@@ -41,7 +41,8 @@ const RUTAS = SUPERFICIE === 'backoffice' ? ['/entrar', '/verificar'] : ['/', '/
 const CIUDADANA = SUPERFICIE !== 'backoffice';
 const CON_BACKOFFICE = SUPERFICIE !== 'portal';
 const IMPACTOS_SERIOS = new Set(['serious', 'critical']);
-const HOSTS_PERMITIDOS = /(^|\.)supabase\.co$|^fonts\.(googleapis|gstatic)\.com$/;
+/** Único host externo permitido: el proyecto Supabase. Las fuentes salen del propio origen (D3, `font-src 'self'`). */
+const HOSTS_PERMITIDOS = /(^|\.)supabase\.co$/;
 const CSP = /Content Security Policy|inline event handler|Refused to|unsafe-eval|EvalError/i;
 
 function leerEnv(ruta: string): Record<string, string> {
@@ -200,6 +201,72 @@ test('C2-E9: con PUBLIC_MCP_URL su origen está en connect-src (index y cabecera
   expect(errores.filter((t) => CSP.test(t)), 'violaciones CSP en consola').toEqual([]);
 });
 
+/** Directiva de una política CSP (cabecera o `<meta>`) como lista de fuentes; `null` si no está. */
+function directiva(politica: string, nombre: string): string[] | null {
+  const bloque = politica
+    .split(';')
+    .map((b) => b.trim())
+    .find((b) => b.toLowerCase().startsWith(`${nombre} `) || b.toLowerCase() === nombre);
+  return bloque ? bloque.split(/\s+/).slice(1) : null;
+}
+
+test('cabeceras del hosting: X-Frame-Options DENY, font-src y style-src solo del propio origen en la cabecera y en la meta, sin Google Fonts', async ({ page }) => {
+  const respuesta = await page.goto(RUTAS[0], { waitUntil: 'load' });
+  expect(respuesta?.status()).toBe(200);
+  const cabeceras = respuesta?.headers() ?? {};
+  expect(cabeceras['x-frame-options']).toBe('DENY');
+  expect(cabeceras['x-content-type-options']).toBe('nosniff');
+  expect(cabeceras['referrer-policy']).toBe('no-referrer');
+  const csp = cabeceras['content-security-policy'] ?? '';
+  expect(directiva(csp, 'font-src')).toEqual(["'self'"]);
+  expect(directiva(csp, 'style-src')).toEqual(["'self'", "'unsafe-inline'"]);
+  expect(directiva(csp, 'frame-ancestors')).toEqual(["'none'"]);
+  const meta = (await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content')) ?? '';
+  expect(directiva(meta, 'font-src'), 'meta CSP del index servido').toEqual(["'self'"]);
+  for (const politica of [csp, meta]) expect(politica).not.toMatch(/fonts\.(googleapis|gstatic)\.com/);
+  await expect(page.locator('link[href*="fonts.googleapis.com"], link[href*="fonts.gstatic.com"]')).toHaveCount(0);
+});
+
+test('las fuentes .woff2 de la hoja global se sirven desde el propio origen con 200 y font/woff2', async ({ page, request }) => {
+  await page.goto(RUTAS[0], { waitUntil: 'load' });
+  const hoja = await page.evaluate(() => [...document.styleSheets].map((s) => s.href ?? '').find((h) => h.includes('/styles-')) ?? '');
+  expect(hoja, 'hoja global styles-*.css enlazada').not.toBe('');
+  const origen = new URL(page.url()).origin;
+  expect(new URL(hoja).origin).toBe(origen);
+  const css = await (await request.get(hoja)).text();
+  const fuentes = [...new Set([...css.matchAll(/url\(\s*["']?([^"')]+\.woff2)["']?\s*\)/g)].map((m) => new URL(m[1] ?? '', hoja).href))];
+  expect(fuentes.length, 'la hoja global declara fuentes woff2 propias').toBeGreaterThanOrEqual(2);
+  for (const fuente of fuentes) {
+    expect(new URL(fuente).origin, fuente).toBe(origen);
+    const r = await request.get(fuente);
+    expect.soft(r.status(), fuente).toBe(200);
+    expect.soft(r.headers()['content-type'], fuente).toBe('font/woff2');
+  }
+  expect(test.info().errors.length, 'fuentes fallidas (detalle arriba)').toBe(0);
+  const cargadas = await page.evaluate(async () => {
+    await document.fonts.ready;
+    return [...document.fonts].filter((f) => f.status === 'loaded').map((f) => `${f.family.replace(/["']/g, '')} ${f.weight}`);
+  });
+  if (CIUDADANA) expect(cargadas).toEqual(expect.arrayContaining(['Lato 400', 'Lato 700']));
+});
+
+test('al imprimir un documento legal solo sale el documento: ni cabecera, ni franja, ni pie, ni navegación', async ({ page }) => {
+  test.skip(!CIUDADANA, 'La superficie backoffice no tiene documentos legales');
+  const errores = capturarErrores(page);
+  await page.goto('/privacidad/politica', { waitUntil: 'load' });
+  await expect(page.getByTestId('pantalla-privacidad-politica')).toBeVisible();
+  await expect(page.getByTestId('franja-privacidad'), 'sin decisión, la franja está en pantalla').toBeVisible();
+  await expect(page.getByTestId('documento-huella')).toHaveAttribute('data-estado', 'lista');
+  await page.emulateMedia({ media: 'print' });
+  for (const oculto of ['header.cabecera', 'footer.pie', 'nav.nav-movil', '[data-testid="franja-privacidad"]', '[data-testid="btn-imprimir"]']) {
+    await expect(page.locator(oculto), `${oculto} no se imprime`).toBeHidden();
+  }
+  await expect(page.getByTestId('documento-texto')).toBeVisible();
+  await expect(page.getByTestId('documento-huella').locator('.huella-completa')).toBeVisible();
+  await page.emulateMedia({ media: 'screen' });
+  expect(errores.filter((t) => CSP.test(t)), 'violaciones CSP en consola').toEqual([]);
+});
+
 test('/mi-cuenta sin sesión: no crea sesión (ningún POST /auth/v1/signup) y el CAPTCHA queda inactivo sin script del proveedor (E7, E8.1)', async ({ page }) => {
   test.skip(!CIUDADANA, 'La superficie backoffice no tiene /mi-cuenta');
   const errores = capturarErrores(page);
@@ -298,6 +365,20 @@ test.describe('backoffice con sesión inyectada y PostgREST interceptado (sin in
       await expect(page.getByTestId(ciudadano), ciudadano).toHaveCount(0);
     }
     await expect(page.getByTestId('pie-sin-datos')).toContainText('Entorno del personal');
+    // Pie del personal: solo los documentos del portal ciudadano y la versión (en `todo`, enlaces de la app; en
+    // `backoffice`, a PUBLIC_PORTAL_URL en otra pestaña; sin esa URL no hay pie). Nada ciudadano: ni franja ni canales.
+    await expect(page.getByTestId('franja-privacidad')).toHaveCount(0);
+    if (SUPERFICIE !== 'backoffice' || PORTAL_URL) {
+      const documentos = ['/terminos', '/privacidad/politica', '/derechos-de-autor', '/accesibilidad'];
+      await page.locator('footer.pie').scrollIntoViewIfNeeded();
+      const pie = page.getByTestId('pie-personal');
+      await expect(pie).toBeVisible();
+      const enlaces = await pie.locator('a').evaluateAll((as) => as.map((a) => a.getAttribute('href')));
+      expect(enlaces).toEqual(SUPERFICIE === 'backoffice' ? documentos.map((ruta) => `${PORTAL_URL}${ruta}`) : documentos);
+      await expect(page.getByTestId('pie-personal-version')).toHaveText(/^QTPillo · Versión \S+ · \d{4}$/);
+      await expect(page.getByTestId('pie-portal')).toHaveCount(0);
+      await expect(page.getByTestId('pie-tel-123')).toHaveCount(0);
+    }
     expect(registro.escriturasNoPermitidas).toEqual([]);
     expect(errores.filter((t) => CSP.test(t)), 'violaciones CSP en consola').toEqual([]);
     await axeClaroYOscuro(page);

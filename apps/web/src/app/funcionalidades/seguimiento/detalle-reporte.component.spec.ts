@@ -92,6 +92,11 @@ describe('DetalleReporteComponent', () => {
     expect(raiz.querySelector(`a[href="/verificar/${EXPEDIENTE}"]`)).not.toBeNull();
     expect(porTestid('expediente')?.querySelector('[data-testid="hash-valor"]')?.textContent?.trim()).toBe(EXPEDIENTE);
     expect(porTestid('detalle-numero-expediente')?.textContent).toContain(EXPEDIENTE);
+    // Quien revisa aprueba el reporte; la infracción la establece la autoridad (Ley 769, art. 129).
+    const aprobado = raiz.querySelector('.confirmado');
+    expect(aprobado?.textContent?.replace(/\s+/g, ' ').trim()).toBe('Reporte aprobado con el código C.02');
+    expect(aprobado?.querySelector('.qx-mono')?.textContent).toBe('C.02');
+    expect(raiz.textContent).not.toMatch(/infracción confirmada/i);
   });
 
   it('muestra la derivada redactada descargada de su ruta, nunca el original', async () => {

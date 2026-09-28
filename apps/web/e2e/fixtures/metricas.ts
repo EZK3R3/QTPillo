@@ -4,10 +4,13 @@ import { resolve } from 'node:path';
 import type { Page } from '@playwright/test';
 
 /**
- * Fixtures e2e de `/backoffice/metricas` (E1, E2), compartidos por `metricas.spec.ts` y `produccion.spec.ts`: sesión
- * sintética del validador o del administrador (JWT sin firma válida que nunca llega a Supabase), filas de la corrida
- * simulada con la forma de las RPC `evaluaciones_ultima`/`evaluaciones_serie`, metas del reto e intercepción de
- * PostgREST que responde las lecturas y registra las RPC de escritura (cualquier otra escritura se aborta).
+ * Fixtures e2e de `/backoffice/metricas` (E1, E2), compartidos por `metricas.spec.ts`, `metricas-operacion.spec.ts`,
+ * `institucional.spec.ts` y `produccion.spec.ts`: sesión sintética del validador o del administrador (JWT sin firma
+ * válida que nunca llega a Supabase), filas de la corrida simulada con la forma de las RPC
+ * `evaluaciones_ultima`/`evaluaciones_serie`, metas del reto, `metricas_operacion` y `metricas_uso` respondidas con
+ * los ejemplos válidos de `packages/contracts/examples/` (con el origen y el rango pedidos), las ciudades activas del
+ * filtro e intercepción de PostgREST que responde las lecturas y registra las RPC listadas (cualquier otra escritura o
+ * RPC se aborta).
  */
 
 export const RUTA_FIXTURE = resolve(process.cwd(), 'e2e', 'fixtures', 'evaluacion_corrida.simulada.json');
@@ -104,6 +107,58 @@ export const METAS_RETO = {
   ],
 };
 
+// ── Operación y Uso de la app (lote 99) ──────────────────────────────────────────────────
+const RAIZ_MONOREPO = resolve(process.cwd(), '..', '..');
+
+/**
+ * Instancia (`value`) del ejemplo de un contrato de `packages/contracts/examples/`: el válido por defecto, o el inválido
+ * (el que la interfaz debe rechazar con fallo cerrado).
+ */
+export function valorEjemplo<T = Record<string, unknown>>(esquema: string, tipo: 'valido' | 'invalido' = 'valido'): T {
+  const ejemplo = JSON.parse(readFileSync(resolve(RAIZ_MONOREPO, 'packages/contracts/examples', `${esquema}.${tipo}.json`), 'utf8')) as { value: T };
+  return ejemplo.value;
+}
+
+/** Ciudades activas que devuelve `ciudades` al filtro de la Operación (códigos DANE reales, sin datos de reportes). */
+export const CIUDADES_ACTIVAS = [
+  { codigo_dane: '11001', nombre: 'Bogotá' },
+  { codigo_dane: '05001', nombre: 'Medellín' },
+] as const;
+
+/** Respuesta de una RPC de métricas: estado HTTP y cuerpo. */
+export interface RespuestaRpcE2e {
+  readonly status?: number;
+  readonly cuerpo: unknown;
+}
+
+/**
+ * `metricas_operacion` como la base: el ejemplo válido de `metricas_operacion.v1` devolviendo el origen, el rango y la
+ * ciudad pedidos (la base los repite; la pantalla rechaza otro origen).
+ */
+export function operacionComoLaBase(argumentos: Record<string, unknown>): RespuestaRpcE2e {
+  return {
+    cuerpo: {
+      ...valorEjemplo<Record<string, unknown>>('metricas_operacion.v1'),
+      origen: argumentos['p_origen'],
+      desde: argumentos['p_desde'],
+      hasta: argumentos['p_hasta'],
+      ciudad_id: argumentos['p_ciudad_id'] ?? null,
+    },
+  };
+}
+
+/** `metricas_uso` como la base: el ejemplo válido de `metricas_uso.v1` con el rango pedido. */
+export function usoComoLaBase(argumentos: Record<string, unknown>): RespuestaRpcE2e {
+  return { cuerpo: { ...valorEjemplo<Record<string, unknown>>('metricas_uso.v1'), desde: argumentos['p_desde'], hasta: argumentos['p_hasta'] } };
+}
+
+export interface OpcionesMetricas {
+  /** Respuesta de `rpc/metricas_operacion` según sus argumentos; por defecto, `operacionComoLaBase`. */
+  readonly operacion?: (argumentos: Record<string, unknown>) => RespuestaRpcE2e;
+  /** Respuesta de `rpc/metricas_uso` según sus argumentos; por defecto, `usoComoLaBase`. */
+  readonly uso?: (argumentos: Record<string, unknown>) => RespuestaRpcE2e;
+}
+
 export interface Registro {
   readonly registros: unknown[];
   readonly retiros: { p_corrida_id?: string; p_motivo?: string }[];
@@ -112,10 +167,26 @@ export interface Registro {
   readonly sinFixture: string[];
   /** Lecturas de evaluaciones con su origen: la pantalla nunca debe pedir `real` mientras muestra `simulado`. */
   readonly lecturasEvaluaciones: { rpc: string; origen: string | undefined }[];
+  /** Argumentos de cada llamada a `rpc/metricas_operacion`, en orden. */
+  readonly operacion: Record<string, unknown>[];
+  /** Argumentos de cada llamada a `rpc/metricas_uso`, en orden. */
+  readonly uso: Record<string, unknown>[];
+  /** `Authorization` de cada lectura de métricas de Operación y Uso (el JWT de la sesión del personal). */
+  readonly autorizacionesMetricas: string[];
 }
 
-export async function interceptarMetricas(page: Page, rol: Rol): Promise<Registro> {
-  const registro: Registro = { registros: [], retiros: [], escriturasNoPermitidas: [], authRed: [], sinFixture: [], lecturasEvaluaciones: [] };
+export async function interceptarMetricas(page: Page, rol: Rol, opciones: OpcionesMetricas = {}): Promise<Registro> {
+  const registro: Registro = {
+    registros: [],
+    retiros: [],
+    escriturasNoPermitidas: [],
+    authRed: [],
+    sinFixture: [],
+    lecturasEvaluaciones: [],
+    operacion: [],
+    uso: [],
+    autorizacionesMetricas: [],
+  };
   /** Corridas visibles para `evaluaciones_corridas`: crece cuando el administrador registra una. */
   const corridas: Record<string, unknown>[] = [];
 
@@ -178,6 +249,15 @@ export async function interceptarMetricas(page: Page, rol: Rol): Promise<Registr
       return;
     }
 
+    if (metodo === 'POST' && (recurso === 'rpc/metricas_operacion' || recurso === 'rpc/metricas_uso')) {
+      const operacion = recurso === 'rpc/metricas_operacion';
+      (operacion ? registro.operacion : registro.uso).push(cuerpo);
+      registro.autorizacionesMetricas.push(peticion.headers()['authorization'] ?? '');
+      const respuesta = operacion ? (opciones.operacion ?? operacionComoLaBase)(cuerpo) : (opciones.uso ?? usoComoLaBase)(cuerpo);
+      await responder(respuesta.cuerpo, respuesta.status ?? 200);
+      return;
+    }
+
     if (metodo === 'POST' && recurso === 'rpc/retirar_evaluacion_corrida') {
       registro.retiros.push(cuerpo as { p_corrida_id?: string; p_motivo?: string });
       const corrida = corridas.find((c) => c['id'] === cuerpo['p_corrida_id']);
@@ -214,6 +294,7 @@ export async function interceptarMetricas(page: Page, rol: Rol): Promise<Registr
       v_latencias_etapas: [],
       v_integridad_cadena: [],
       v_cobertura_metricas: [{ corridas_reales: 0, corridas_simuladas: 3, corridas_totales: 3, contextos_simulados: 1, pct_real: 0 }],
+      ciudades: [...CIUDADES_ACTIVAS],
     };
     const filas = lecturas[recurso];
     if (!filas) registro.sinFixture.push(recurso);
