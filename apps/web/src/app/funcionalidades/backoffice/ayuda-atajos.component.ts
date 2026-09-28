@@ -88,6 +88,19 @@ export function esTeclaDeAtajo(evento: KeyboardEvent): boolean {
         </dl>
       </section>
     }
+    @if (mostrarGuiaConfianza) {
+      <section data-testid="guia-confianza" aria-labelledby="qx-guia-confianza-titulo">
+        <h3 id="qx-guia-confianza-titulo">Cómo leer la confianza estimada</h3>
+        <div class="escala" role="img" aria-label="Escala de 0 a 1: junto al 0, menos seguridad; junto al 1, más seguridad">
+          <span class="extremo" aria-hidden="true">0</span>
+          <span class="barra" aria-hidden="true"><span class="lleno" aria-hidden="true"></span></span>
+          <span class="extremo" aria-hidden="true">1</span>
+        </div>
+        <p class="leyenda-extremos" aria-hidden="true"><span>menos seguridad</span><span>más seguridad</span></p>
+        <p class="nota">Qué tan seguro estaba el análisis automático al marcar un dato.</p>
+        <p class="nota">No es un porcentaje ni una probabilidad: no reemplaza tu revisión.</p>
+      </section>
+    }
     <div class="acciones">
       <qx-boton variante="secundaria" testid="btn-cerrar-atajos" (pulsado)="ref.close()">Cerrar</qx-boton>
     </div>
@@ -101,11 +114,22 @@ export function esTeclaDeAtajo(evento: KeyboardEvent): boolean {
     dd { margin: 0; }
     kbd { display: inline-block; min-width: 1.5em; margin-right: 4px; padding: 0 4px; border: 1px solid var(--qx-border); border-radius: var(--qx-radius-sm); background: var(--qx-bg-subtle); font-family: var(--qx-font-mono); font-size: var(--qx-size-xs); text-align: center; }
     .acciones { display: flex; justify-content: flex-end; }
+    .escala { display: flex; align-items: center; gap: var(--qx-space-2); margin: var(--qx-space-1) 0 2px; }
+    .escala .extremo { font-family: var(--qx-font-mono); font-size: var(--qx-size-xs); color: var(--qx-text-muted); }
+    .escala .barra { flex: 1; height: 6px; border-radius: var(--qx-radius-pill); background: var(--qx-bg-sunken); overflow: hidden; }
+    .escala .lleno { display: block; height: 100%; width: 100%; background: var(--qx-blue); opacity: 0.55; }
+    .leyenda-extremos { display: flex; justify-content: space-between; margin: 0 0 var(--qx-space-1); font-size: var(--qx-size-xs); color: var(--qx-text-muted); }
+    .nota { margin: 0; font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
+    .nota + .nota { margin-top: 2px; }
   `,
 })
 export class AyudaAtajosComponent {
   protected readonly grupos = inject<readonly GrupoAtajos[]>(DIALOG_DATA);
   protected readonly ref = inject(DialogRef);
+
+  protected get mostrarGuiaConfianza(): boolean {
+    return this.grupos.includes(ATAJOS_EXPEDIENTE);
+  }
 }
 
 export function abrirAyudaAtajos(dialog: Dialog, grupos: readonly GrupoAtajos[]): void {

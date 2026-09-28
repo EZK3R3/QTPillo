@@ -1,4 +1,4 @@
-import { Dialog } from '@angular/cdk/dialog';
+import { DIALOG_DATA, Dialog, DialogRef } from '@angular/cdk/dialog';
 import { signal } from '@angular/core';
 import { DeferBlockBehavior, DeferBlockState, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
@@ -15,7 +15,8 @@ import { SesionService, type RolUsuario } from '../../compartido/clientes/sesion
 import { EvidenceViewerComponent } from '../../compartido/ui/evidence-viewer.component';
 import { leerDetecciones } from '../../compartido/ui/evidence-viewer.logica';
 import { bytesAHex, mensajeDeHash, sha256Hex } from '../../compartido/custodia/verificador-firma';
-import { ATAJOS_EXPEDIENTE, ATAJOS_GENERALES, ATAJOS_VISOR, AyudaAtajosComponent } from './ayuda-atajos.component';
+import { montarComponente } from './admin/pruebas-admin.fixtures';
+import { ATAJOS_EXPEDIENTE, ATAJOS_GENERALES, ATAJOS_VISOR, AyudaAtajosComponent, type GrupoAtajos } from './ayuda-atajos.component';
 import { DecisionComponent } from './decision.component';
 import type { ResultadoDecision } from './decision/puerto-decision';
 import { ExpedienteComponent } from './expediente.component';
@@ -818,6 +819,22 @@ describe('ExpedienteComponent', { timeout: 20_000 }, () => {
   });
 
   describe('ayuda del visor (CA-ayuda-visor-evidencias)', () => {
+    /** Monta el diálogo de ayuda con la `data` capturada de `dialog.open` (TestBed propio, ya no hace falta el expediente). */
+    async function montarGuia(data: readonly GrupoAtajos[]) {
+      const cerrar = vi.fn();
+      return montarComponente(AyudaAtajosComponent, [
+        { provide: DIALOG_DATA, useValue: data },
+        { provide: DialogRef, useValue: { close: cerrar } },
+      ]);
+    }
+
+    /** La `data` con la que se abrió el último diálogo, sin depender del tipo del mock. */
+    function datosDeApertura(dialog: { open: { mock: { calls: unknown[][] } } }): readonly GrupoAtajos[] {
+      const opciones = dialog.open.mock.calls.at(-1)?.[1] as { data?: readonly GrupoAtajos[] } | undefined;
+      if (!opciones?.data) throw new Error('la ayuda no se abrió con data');
+      return opciones.data;
+    }
+
     it('el botón «¿Cómo usar el visor?» abre la misma ventana de atajos que «Atajos ?»', async () => {
       const { fixture, dialog } = await montar(expediente());
       const visor = fixture.debugElement.query(By.directive(EvidenceViewerComponent)).componentInstance as EvidenceViewerComponent;
@@ -857,6 +874,48 @@ describe('ExpedienteComponent', { timeout: 20_000 }, () => {
       expect(otros).not.toHaveBeenCalled();
       expect(servicio.cargar).toHaveBeenCalledTimes(1);
       expect(porTestid('visor-evidencia')).not.toBeNull();
+    });
+
+    it('«¿Cómo usar el visor?» abre la ayuda del expediente con la sección «Cómo leer la confianza estimada»', async () => {
+      const { fixture, dialog } = await montar(expediente());
+      const visor = fixture.debugElement.query(By.directive(EvidenceViewerComponent)).componentInstance as EvidenceViewerComponent;
+
+      visor.ayudaSolicitada.emit();
+      await vi.waitFor(() => expect(dialog.open).toHaveBeenCalledTimes(1));
+
+      const data = datosDeApertura(dialog);
+      expect(data).toEqual([ATAJOS_EXPEDIENTE, ATAJOS_VISOR, ATAJOS_GENERALES]);
+
+      const { porTestid } = await montarGuia(data);
+      const seccion = porTestid('guia-confianza');
+      expect(seccion).not.toBeNull();
+      expect(seccion?.querySelector('h3')?.textContent).toBe('Cómo leer la confianza estimada');
+      expect(seccion?.querySelector('.escala')?.getAttribute('aria-label')).toBe('Escala de 0 a 1: junto al 0, menos seguridad; junto al 1, más seguridad');
+      expect([...(seccion?.querySelectorAll('.nota') ?? [])].map((n) => n.textContent)).toEqual([
+        'Qué tan seguro estaba el análisis automático al marcar un dato.',
+        'No es un porcentaje ni una probabilidad: no reemplaza tu revisión.',
+      ]);
+    });
+
+    it('la tecla «?» abre la misma ayuda con la misma sección de confianza', async () => {
+      const { dialog } = await montar(expediente());
+
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: '?' }));
+      await vi.waitFor(() => expect(dialog.open).toHaveBeenCalledTimes(1));
+
+      const data = datosDeApertura(dialog);
+      expect(data).toEqual([ATAJOS_EXPEDIENTE, ATAJOS_VISOR, ATAJOS_GENERALES]);
+
+      const { porTestid } = await montarGuia(data);
+      expect(porTestid('guia-confianza')).not.toBeNull();
+      expect(porTestid('guia-confianza')?.querySelector('h3')?.textContent).toBe('Cómo leer la confianza estimada');
+    });
+
+    it('en otra pantalla (solo ATAJOS_GENERALES) la ayuda no trae la sección de confianza', async () => {
+      const { porTestid, raiz } = await montarGuia([ATAJOS_GENERALES]);
+
+      expect(porTestid('guia-confianza')).toBeNull();
+      expect([...raiz.querySelectorAll('section h3')].map((h) => h.textContent)).toEqual(['En todo el backoffice']);
     });
   });
 
