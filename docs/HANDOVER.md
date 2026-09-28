@@ -895,14 +895,25 @@ Pedido del usuario: aplicar las migraciones pendientes y dejar al día `developm
 ### 2026-09-28 · Mapa forense de CAT-Net en producción
 
 - **Síntoma.** Con CAT-Net encendido, `splicing_prob` terminaba `fallida` con `error_modelo` y `detalle` vacío, y la base no tenía ningún `mapa_forense`. La frontera del worker desplegado sí producía el mapa: una foto de 1280×960 da un PNG de 320×240 en 13,5 s.
-- **Causas.** Dos barreras en la publicación del mapa, en este orden:
+- **Causas.** Tres barreras en la publicación del mapa, en este orden:
   1. El bucket `evidencias-derivadas` y el CHECK `evidencias_mime` solo admitían jpeg y webp para las derivadas, pero el mapa es un PNG sin pérdida (CA9). El lote 103 (`20261002000200_103_mapa_forense_png`) añade `image/png` al bucket y fija `image/png` para `mapa_forense`.
   2. `PostgresRepositorio.registrar_derivada` enviaba `regiones_redactadas = '{}'` para una derivada sin regiones, y `evidencias_regiones_esquema` solo admite NULL o un array. Ahora envía NULL.
+  3. `escribir_derivadas`, la fase `derivadas` de la corrida, repetía el `'{}'`. Como el CHECK se evalúa antes del árbitro de `on conflict`, el mapa que el productor ya había registrado hacía fallar la corrida en persistencia. En el reintento la subida chocaba con el objeto existente (`x-upsert: false`) y la señal volvía a `fallida`. También envía NULL ahora.
 - **Pruebas.**
   - pgTAP 04, 09 y 25 usan mapas PNG y rechazan un mapa en webp.
   - `services/worker/tests/test_mapa_forense_base.py`, incluida en `scripts/verify.py`, ata a la última definición en las migraciones: el MIME, la ruta, las dimensiones y las regiones que publica y registra el worker, y la señal shadow frente a `senal_detalle.v1` y `score_card.v3`. Sin las correcciones falla.
 - **Gates.**
   - Arnés sin Docker con las 114 migraciones y pgTAP: `TOTAL ok=4246 not_ok=2`, perfiles 10, cargan 8. Las dos fallas son el mensaje localizado de `61_neurocnt_consulta_operacion.sql` (el PostgreSQL local responde en español); con `PGOPTIONS='-c lc_messages=C'` coinciden.
-  - pytest del worker que usa el repositorio Postgres: 261 aprobadas.
+  - pytest del worker que usa el repositorio Postgres: 262 aprobadas.
   - Bloque CAT-Net en Windows: las mismas 14 fallas de base que `development` (envoltorio Docker y scripts ejecutables).
 - **Remoto.** `db push --dry-run` listó solo la 103, con 0 filas en riesgo; tras el push, 114 = 114. El bucket admite `image/png` y `evidencias_mime` quedó validado. pgTAP remoto 04, 09 y 25: `REMOTO TOTAL ok=134 not_ok=0`.
+- **Producción.** Worker redesplegado con `916abc0`. El humo de galería (dos fotos casi iguales) dio QTP-2026-001425 y QTP-2026-001426 completados con `origen_dato = real`:
+  - `splicing_prob` en shadow con `estado_detector = evaluada`;
+  - mapa PNG de 320×240 registrado como `mapa_forense` (15 681 y 4 058 bytes) y enlazado por `evidencia_salida_id`;
+  - indicador en la score card de 0,402 y 0,031, con área sospechosa de 0,40 % y 0,02 %;
+  - 14,7 y 13,5 s de CAT-Net y el evento `evidencia_derivada_creada` del mapa en la cadena;
+  - el worker, sin avisos desde el despliegue.
+- **Pendientes.**
+  - Si una fase posterior falla después de publicar el mapa, el reintento no lo reutiliza: la subida choca con el objeto existente y `splicing_prob` queda `fallida`, aunque la corrida completa. Lo cierra reutilizar el mapa ya registrado (`derivada_de` + `modelo_id`) antes de subir.
+  - QTP-2026-001422 y QTP-2026-001423 conservan el mapa registrado en su primer intento, sin señal que lo referencie.
+  - La fila `splicing-catnet` de `modelos_ia` sigue «pendiente de registro».
