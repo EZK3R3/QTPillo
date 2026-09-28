@@ -9,7 +9,6 @@ from qtpillo_worker.composicion import (
     construir_productores_configurados,
 )
 from qtpillo_worker.adaptadores.inferencia.productores import (
-    ProductorNoDisponible,
     _productor_near_duplicates,
     construir_productores_por_etapa,
 )
@@ -170,21 +169,32 @@ def test_near_dup_registra_productor_real_con_capacidad_dinov2(dinov2_modelo_dir
     assert ejecutor.callable({})["mediciones_por_evidencia"] == {}
 
 
-def test_near_dup_sin_capacidad_dinov2_conserva_fail_closed():
-    """T3a negativo: sin dir ni pre-siembra no se registra el productor real."""
+def test_near_dup_sin_capacidad_dinov2_reporta_omitida():
+    """T3a negativo: sin dir ni pre-siembra el productor declarado sin adaptador
+    se reporta omitido con causa (no falla ni fabrica valor)."""
     declaracion = ProductorDeclaracion(
         productor_id="dinov2_near_duplicates",
         modelo_id="22222222-2222-4222-8222-222222222222",
         senales_esperadas=("embedding_near_dup",),
     )
-    perfil = SimpleNamespace(productores_por_etapa={"duplicados": (declaracion,)})
+    perfil = SimpleNamespace(
+        productores_por_etapa={"duplicados": (declaracion,)},
+        umbrales={"embedding_near_dup": {"familia": "duplicado"}},
+    )
 
     ejecutores = construir_productores_por_etapa(
         perfil, registro={}, dinov2_modelo_dir=None
     )
 
-    with pytest.raises(ProductorNoDisponible):
-        ejecutores["duplicados"][0].callable({})
+    ejecutor = ejecutores["duplicados"][0]
+    assert getattr(ejecutor.callable, "no_disponible", False) is True
+    salida = ejecutor.callable({"e1": {"original": b"x", "origen_dato": "real"}})
+    medicion = salida["mediciones_por_evidencia"]["e1"][0]
+    assert medicion["clave"] == "embedding_near_dup"
+    assert medicion["estado"] == "omitida"
+    assert medicion["motivo_omision"] == "desactivada_por_configuracion"
+    assert medicion["valor"] is None
+    assert medicion["detalle"]["causa"] == "adaptador_no_disponible"
 
 
 def test_composicion_productiva_no_autodescubre_puertos_contexto_geotemporal():

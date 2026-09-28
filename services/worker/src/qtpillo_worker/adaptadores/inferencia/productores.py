@@ -5,27 +5,100 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from qtpillo_pixelguard.contratos import ProductorEjecutor
+from qtpillo_pixelguard.contratos import ProductorDeclaracion, ProductorEjecutor
 
 
 class ProductorNoDisponible(RuntimeError):
-    """La implementación registrada para un productor no está disponible."""
+    """Compat: excepción histórica del productor sin adaptador.
+
+    La ruta sin adaptador ya no la lanza: materializa mediciones `omitida` con
+    causa (CA-productores-sin-adaptador). Se conserva exportada para no romper
+    importadores históricos.
+    """
 
 
 ProductorCallable = Callable[[dict[str, dict[str, Any]]], dict[str, Any]]
 
+#: Causa distintiva por `modelo_clave` para un productor declarado sin adaptador.
+#: No introduce taxonomía: es texto de explicación; el motivo contractual sigue
+#: siendo `desactivada_por_configuracion` y el slug interno `adaptador_no_disponible`.
+CAUSA_SIN_ADAPTADOR_POR_MODELO: dict[str, str] = {
+    "deteccion-objetos": (
+        "modelo pendiente de aprovisionamiento/licencia "
+        "(placeholder [RF-DETR o D-FINE, A FIJAR EN APPLY])"
+    ),
+    "redaccion-egoblur-gen2": "sin adaptador implementado",
+    "ocr-fast-alpr": "sin adaptador implementado",
+    "vlm-claude-haiku-4-5": "sin adaptador implementado",
+}
 
-def _productor_no_disponible(productor_id: str) -> ProductorCallable:
-    def _fallar(_contextos: dict[str, dict[str, Any]]) -> dict[str, Any]:
-        raise ProductorNoDisponible(
-            f"productor {productor_id!r} no tiene adaptador de inferencia registrado"
+_CAUSA_SIN_ADAPTADOR_DEFAULT = "sin adaptador implementado"
+
+
+def _causa_sin_adaptador(modelo_clave: Any) -> str:
+    """Causa legible por modelo; default con la clave para modelos futuros."""
+    if isinstance(modelo_clave, str) and modelo_clave:
+        return CAUSA_SIN_ADAPTADOR_POR_MODELO.get(
+            modelo_clave, f"{_CAUSA_SIN_ADAPTADOR_DEFAULT}: {modelo_clave}"
         )
+    return _CAUSA_SIN_ADAPTADOR_DEFAULT
 
-    # Marca distinguible para la verificación barata de capacidad (T3): permite
-    # reportar lo declarado sin capacidad real sin ejecutar el productor ni
-    # depender del texto de la excepción.
-    _fallar.no_disponible = True
-    return _fallar
+
+def _productor_no_disponible(
+    declaracion: ProductorDeclaracion,
+    familias_por_senal: Mapping[str, str] | None = None,
+) -> ProductorCallable:
+    """Stub omitido para una capacidad declarada sin adaptador registrado.
+
+    Regla general (presente y futuro): un productor declarado sin adaptador no
+    fabrica valores ni pinta un fallo. Retorna mediciones `omitida` con causa
+    distinguible por modelo. La marca `no_disponible=True` queda como única
+    autoridad para que el pipeline colapse la etapa a `omitida` sin ejecutar ni
+    parsear excepciones.
+    """
+    familias = dict(familias_por_senal or {})
+    causa = _causa_sin_adaptador(getattr(declaracion, "modelo_clave", None))
+    productor_id = str(getattr(declaracion, "productor_id", "") or "")
+    modelo_clave = getattr(declaracion, "modelo_clave", None)
+    senales = tuple(getattr(declaracion, "senales_esperadas", ()) or ())
+
+    def _omitir(contextos: dict[str, dict[str, Any]]) -> dict[str, Any]:
+        mediciones_por_evidencia: dict[str, list[dict[str, Any]]] = {}
+        for evidencia_id, ctx in contextos.items():
+            mediciones_por_evidencia[evidencia_id] = [
+                {
+                    "clave": senal,
+                    "familia": familias.get(senal, "calidad"),
+                    "estado": "omitida",
+                    "motivo_omision": "desactivada_por_configuracion",
+                    "valor": None,
+                    "valor_bool": None,
+                    "confianza": None,
+                    "modelo_clave": modelo_clave,
+                    "explicacion": f"{causa} (productor {productor_id})",
+                    "detalle": {
+                        "estado_detector": "no_disponible",
+                        "causa": "adaptador_no_disponible",
+                        "modo": "sin_adaptador",
+                        "productor_id": productor_id,
+                        "modelo_clave": modelo_clave,
+                        "origen_dato": str(ctx.get("origen_dato") or "real"),
+                    },
+                }
+                for senal in senales
+            ]
+        return {
+            "mediciones_por_evidencia": mediciones_por_evidencia,
+            "embeddings": [],
+            "artefactos": [],
+            "metricas": {
+                "estado_detector": "no_disponible",
+                "causa": "adaptador_no_disponible",
+            },
+        }
+
+    _omitir.no_disponible = True
+    return _omitir
 
 
 def construir_productores_por_etapa(
@@ -165,6 +238,11 @@ def construir_productores_por_etapa(
     if "motor-reglas-pico-placa" not in implementaciones:
         from qtpillo_pixelguard.senales import productor_ubicacion_reporte
         implementaciones["motor-reglas-pico-placa"] = productor_ubicacion_reporte
+    familias_por_senal = {
+        clave: str(configuracion["familia"])
+        for clave, configuracion in (getattr(perfil, "umbrales", {}) or {}).items()
+        if isinstance(configuracion, dict) and configuracion.get("familia")
+    }
     salida: dict[str, list[ProductorEjecutor]] = {}
     for etapa, declaraciones in perfil.productores_por_etapa.items():
         ejecutores: list[ProductorEjecutor] = []
@@ -179,7 +257,9 @@ def construir_productores_por_etapa(
                     implementacion = implementaciones[clave]
                     break
             if implementacion is None:
-                implementacion = _productor_no_disponible(declaracion.productor_id)
+                implementacion = _productor_no_disponible(
+                    declaracion, familias_por_senal
+                )
             ejecutores.append(
                 ProductorEjecutor(
                     declaracion=declaracion,

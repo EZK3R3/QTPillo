@@ -52,6 +52,44 @@ def test_proyeccion_no_toca_etapas_no_fallidas():
     assert proyectar_etapa(etapa, "detallado") == etapa
 
 
+def _etapa_omitida():
+    return {
+        "etapa": "deteccion", "orden": 9, "estado": "omitida",
+        "motivo_omision": "desactivada_por_configuracion", "error": None,
+        "metricas": {"causa": "adaptador_no_disponible",
+                     "productores_no_disponibles": 1},
+        "senales_omitidas": ["calidad_imagen"], "senales_fallidas": [],
+        "trazabilidad": [{
+            "productor_id": "deteccion-objetos",
+            "modelo_id": "00000000-0000-4000-8000-000000000009",
+            "categoria_fallo": None, "duracion_ms": 0.0, "intento": 1,
+        }],
+    }
+
+
+def test_proyeccion_omitida_pasa_intacta_sin_error_ni_reservadas():
+    """CA-productores-sin-adaptador: `omitida` no gana error ni claves reservadas."""
+    etapa = _etapa_omitida()
+    for detalle in ("detallado", "minimo"):
+        fila = proyectar_etapa(etapa, detalle)
+        assert fila == etapa
+        assert fila["error"] is None
+        assert "productor_fallido" not in fila["metricas"]
+        assert fila["metricas"]["causa"] == "adaptador_no_disponible"
+
+
+def test_barrido_proyeccion_ok_omitida_nunca_con_error():
+    etapas = [
+        _etapa_fallida(),
+        _etapa_omitida(),
+        {"etapa": "integridad", "estado": "ok", "error": None, "metricas": {}},
+    ]
+    for detalle in ("detallado", "minimo"):
+        for fila in proyectar_etapas(etapas, detalle):
+            if fila["estado"] in ("ok", "omitida"):
+                assert fila.get("error") is None
+
+
 def test_persistir_etapas_cierre_sanea_y_no_enmascara():
     recibidas = []
 

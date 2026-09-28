@@ -372,6 +372,155 @@ class TestMaterializacionSenales(unittest.TestCase):
         self.assertIn("phash_dup", etapas[0]["senales_fallidas"])
 
 
+class TestProductorSinAdaptador(unittest.TestCase):
+    """CA-productores-sin-adaptador: productor declarado sin adaptador.
+
+    La etapa y sus señales se reportan `omitida` con causa, sin fabricar
+    valores ni pintar fallos falsos; un adaptador real que falla sigue
+    fail-closed (`fallido`).
+    """
+
+    def _stub_omitido(self, declaracion, familia="duplicado"):
+        def _call(ctxs):
+            return {
+                "mediciones_por_evidencia": {
+                    eid: [
+                        {
+                            "clave": senal, "familia": familia, "estado": "omitida",
+                            "motivo_omision": "desactivada_por_configuracion",
+                            "valor": None, "valor_bool": None, "confianza": None,
+                            "explicacion": "sin adaptador implementado",
+                            "detalle": {
+                                "causa": "adaptador_no_disponible",
+                                "modo": "sin_adaptador",
+                            },
+                        }
+                        for senal in declaracion.senales_esperadas
+                    ]
+                    for eid in ctxs
+                },
+            }
+
+        _call.no_disponible = True
+        return _call
+
+    def _solo_sin_adaptador(self, declaracion):
+        perfil = cargar_perfil(_perfil_duplicados())
+        ctxs = {EV1: {"original": b"PNG", "origen_dato": "real"}}
+        return perfil, ctxs, ProductorEjecutor(
+            declaracion=declaracion, callable=self._stub_omitido(declaracion),
+        )
+
+    def test_etapa_totalmente_sin_adaptador_es_omitida(self):
+        declaracion = ProductorDeclaracion(
+            productor_id="dup_stub", modelo_id=M1,
+            senales_esperadas=("phash_dup",),
+        )
+        perfil, ctxs, prod = self._solo_sin_adaptador(declaracion)
+        etapas, mediciones, _, _ = ejecutar_pipeline(
+            perfil, {"duplicados": [prod]}, ctxs, intento=1,
+        )
+        etapa = etapas[0]
+        self.assertEqual(etapa["estado"], "omitida")
+        self.assertEqual(etapa["motivo_omision"], "desactivada_por_configuracion")
+        self.assertIsNone(etapa["error"])
+        self.assertEqual(etapa["senales_fallidas"], [])
+        self.assertEqual(etapa["senales_omitidas"], ["phash_dup"])
+        self.assertEqual(etapa["metricas"]["causa"], "adaptador_no_disponible")
+        self.assertEqual(etapa["metricas"]["productores_no_disponibles"], 1)
+        self.assertEqual(etapa["metricas"]["productores_ejecutados"], 0)
+        self.assertIsNone(etapa["trazabilidad"][0]["categoria_fallo"])
+        self.assertEqual(mediciones[EV1][0]["estado"], "omitida")
+        self.assertIsNone(mediciones[EV1][0]["valor"])
+        self.assertIsNone(mediciones[EV1][0]["valor_bool"])
+        self.assertIsNone(mediciones[EV1][0]["confianza"])
+        self.assertNotIn("modelo_clave", mediciones[EV1][0])
+
+    def test_etapa_sin_adaptador_sin_senales_es_omitida_sin_mediciones(self):
+        declaracion = ProductorDeclaracion(
+            productor_id="redaccion_stub", modelo_id=M1,
+            senales_esperadas=(),
+        )
+        perfil, ctxs, prod = self._solo_sin_adaptador(declaracion)
+        etapas, mediciones, _, _ = ejecutar_pipeline(
+            perfil, {"duplicados": [prod]}, ctxs, intento=1,
+        )
+        etapa = etapas[0]
+        self.assertEqual(etapa["estado"], "omitida")
+        self.assertEqual(etapa["senales_omitidas"], [])
+        self.assertIsNone(etapa["error"])
+        self.assertEqual(mediciones[EV1], [])
+
+    def test_etapa_mixta_no_colapsa_a_omitida(self):
+        stub_decl = ProductorDeclaracion(
+            productor_id="dup_stub", modelo_id=M2,
+            senales_esperadas=("phash_dup",),
+        )
+        real_decl = ProductorDeclaracion(
+            productor_id="dup_real", modelo_id=M1,
+            senales_esperadas=("embedding_near_dup",),
+        )
+        perfil = cargar_perfil(_perfil_duplicados())
+        ctxs = {EV1: {"original": b"PNG", "origen_dato": "real"}}
+        prods = [
+            ProductorEjecutor(
+                declaracion=stub_decl, callable=self._stub_omitido(stub_decl),
+            ),
+            ProductorEjecutor(
+                declaracion=real_decl,
+                callable=lambda ctxs: {
+                    "mediciones_por_evidencia": {
+                        eid: [_medicion_ok("embedding_near_dup", "duplicado", 0.4)]
+                        for eid in ctxs
+                    },
+                },
+            ),
+        ]
+        etapas, mediciones, _, _ = ejecutar_pipeline(
+            perfil, {"duplicados": prods}, ctxs, intento=1,
+        )
+        etapa = etapas[0]
+        self.assertEqual(etapa["estado"], "ok")
+        self.assertIsNone(etapa["error"])
+        estados = {m["clave"]: m["estado"] for m in mediciones[EV1]}
+        self.assertEqual(estados["phash_dup"], "omitida")
+        self.assertEqual(estados["embedding_near_dup"], "evaluada")
+
+    def test_adaptador_real_sin_senales_que_falla_conserva_fallido(self):
+        """Fail-closed: un adaptador registrado que falla no se degrada a omitida."""
+        def _explota(_ctxs):
+            raise ValueError("cableado roto")
+
+        declaracion = ProductorDeclaracion(
+            productor_id="redaccion_real", modelo_id=M1,
+            senales_esperadas=(),
+        )
+        perfil = cargar_perfil(_perfil_duplicados())
+        ctxs = {EV1: {"original": b"PNG", "origen_dato": "real"}}
+        prod = ProductorEjecutor(declaracion=declaracion, callable=_explota)
+        etapas, _, _, _ = ejecutar_pipeline(
+            perfil, {"duplicados": [prod]}, ctxs, intento=1,
+        )
+        etapa = etapas[0]
+        self.assertEqual(etapa["estado"], "fallido")
+        self.assertIsNotNone(etapa["error"])
+        self.assertEqual(etapa["senales_fallidas"], [])
+
+    def test_barrido_ok_omitida_sin_error(self):
+        """Ningún registro `ok`/`omitida` lleva error poblado."""
+        declaracion = ProductorDeclaracion(
+            productor_id="dup_stub", modelo_id=M1,
+            senales_esperadas=("phash_dup",),
+        )
+        perfil, ctxs, prod = self._solo_sin_adaptador(declaracion)
+        etapas, _, _, _ = ejecutar_pipeline(
+            perfil, {"duplicados": [prod]}, ctxs, intento=1,
+        )
+        for etapa in etapas:
+            if etapa["estado"] in ("ok", "omitida"):
+                self.assertIsNone(etapa["error"], etapa)
+
+
 class TestCompuerta(unittest.TestCase):
     def test_compuerta_cerrada_omite_sin_ejecutar(self):
         """Compuerta → omitida con sin_sospecha_previa (sin productores ejecutados)."""

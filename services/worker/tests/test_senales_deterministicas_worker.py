@@ -9,12 +9,10 @@ from qtpillo_worker.adaptadores.fuentes.exif import extraer_exif_saneado
 from qtpillo_worker.adaptadores.persistencia.postgres import PostgresRepositorio
 from qtpillo_worker.adaptadores.postgres import PostgresWorker
 from qtpillo_worker.adaptadores.inferencia import (
-    ProductorNoDisponible,
     construir_productores_por_etapa,
 )
 from qtpillo_pixelguard.contratos import ProductorDeclaracion
 from types import SimpleNamespace
-import pytest
 
 
 def _jpeg_con_exif() -> bytes:
@@ -183,7 +181,7 @@ def test_perfil_por_id_carga_forma_rpc_enriquecida_v3():
     assert perfil.productores_por_etapa == {}
 
 
-def test_factory_productores_no_instala_noop_si_falta_adaptador():
+def test_factory_productores_instala_stub_omitido_si_falta_adaptador():
     declaracion = ProductorDeclaracion(
         productor_id="ia-real",
         modelo_id="modelo-real",
@@ -194,8 +192,18 @@ def test_factory_productores_no_instala_noop_si_falta_adaptador():
 
     productores = construir_productores_por_etapa(perfil)
 
-    with pytest.raises(ProductorNoDisponible, match="no tiene adaptador"):
-        productores["ia_generada"][0].callable({"e1": {"original": b"jpeg"}})
+    ejecutor = productores["ia_generada"][0]
+    # La marca `no_disponible` es la única autoridad de "sin implementación".
+    assert getattr(ejecutor.callable, "no_disponible", False) is True
+    salida = ejecutor.callable({"e1": {"original": b"jpeg", "origen_dato": "real"}})
+    medicion = salida["mediciones_por_evidencia"]["e1"][0]
+    assert medicion["clave"] == "ia_generada_prob"
+    assert medicion["estado"] == "omitida"
+    assert medicion["motivo_omision"] == "desactivada_por_configuracion"
+    assert medicion["valor"] is None
+    assert medicion["valor_bool"] is None
+    assert medicion["confianza"] is None
+    assert medicion["detalle"]["causa"] == "adaptador_no_disponible"
 
 
 def test_factory_productores_conecta_adaptador_registrado():

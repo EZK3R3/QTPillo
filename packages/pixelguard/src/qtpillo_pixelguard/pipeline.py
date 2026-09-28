@@ -434,12 +434,65 @@ def ejecutar_pipeline(
                 )
             )
             continue
+        if all(
+            getattr(p.callable, "no_disponible", False) for p in prods_etapa
+        ):
+            # Regla general: etapa totalmente sin adaptador registrado. No se
+            # ejecuta ningún callable ni se materializa fallo: la etapa y sus
+            # señales se reportan `omitida` con causa, sin fabricar valores
+            # (CA-productores-sin-adaptador).
+            inicio_sin = _ahora_iso()
+            traz_sin: list[dict[str, Any]] = []
+            senales_omitidas_sin: list[str] = []
+            for productor in prods_etapa:
+                decl_sin = productor.declaracion
+                contextos_autorizados = {
+                    eid: dict(ctx) for eid, ctx in contextos_por_evidencia.items()
+                }
+                producido = productor.callable(contextos_autorizados) or {}
+                meds_ev = producido.get("mediciones_por_evidencia") or {}
+                for eid, mediciones in meds_ev.items():
+                    if eid not in mediciones_por_evidencia:
+                        mediciones_por_evidencia[eid] = []
+                    for medicion in mediciones or []:
+                        normalizada = dict(medicion)
+                        normalizada.pop("modelo_clave", None)
+                        normalizada["modelo_id"] = decl_sin.modelo_id
+                        mediciones_por_evidencia[eid].append(normalizada)
+                for senal in decl_sin.senales_esperadas:
+                    if senal not in senales_omitidas_sin:
+                        senales_omitidas_sin.append(senal)
+                traz_sin.append({
+                    "productor_id": decl_sin.productor_id,
+                    "modelo_id": decl_sin.modelo_id,
+                    "categoria_fallo": None,
+                    "duracion_ms": 0.0,
+                    "intento": intento,
+                })
+            registros.append(
+                construir_registro_etapa(
+                    etapa, orden, "omitida",
+                    iniciado_en=inicio_sin, finalizado_en=_ahora_iso(),
+                    motivo_omision="desactivada_por_configuracion",
+                    metricas={
+                        "latencia_modelo_ms": 0.0,
+                        "productores_ejecutados": 0,
+                        "productores_no_disponibles": len(prods_etapa),
+                        "causa": "adaptador_no_disponible",
+                    },
+                    senales_omitidas=senales_omitidas_sin,
+                    senales_fallidas=[],
+                    trazabilidad=traz_sin,
+                )
+            )
+            continue
         inicio = _ahora_iso()
         traz_etapa: list[dict[str, Any]] = []
         senales_fallidas_etapa: list[str] = []
         metricas_etapa: dict[str, Any] = {}
         max_latencia = 0.0
         error_agregado: Optional[str] = None
+        hubo_fallo = False
         for productor in prods_etapa:
             decl = productor.declaracion
             contextos_autorizados: dict[str, dict[str, Any]] = {}
@@ -521,6 +574,7 @@ def ejecutar_pipeline(
             else:
                 # Fallo: materializar señales esperadas, medir duracion_ms
                 # ya tomada; categoría según tipo de fallo.
+                hubo_fallo = True
                 motivo = resultado.get("_motivo_senal", "error_modelo")
                 meds_material, lista_senales = _materializar_senales_fallidas(
                     decl, motivo, contextos_por_evidencia, familias_por_senal
@@ -552,12 +606,16 @@ def ejecutar_pipeline(
         for k, v in ({"productores_ejecutados": len(traz_etapa)}.items()):
             metricas_etapa.setdefault(k, v)
         fin = _ahora_iso()
-        estado = "fallido" if senales_fallidas_etapa else "ok"
+        estado = "fallido" if (senales_fallidas_etapa or hubo_fallo) else "ok"
+        # Invariante estado–error: `ok`/`omitida` jamás llevan error poblado.
+        # Un fallo real de un adaptador registrado (aunque no declare señales)
+        # mantiene el fail-closed como etapa `fallido` con su error.
+        error_etapa = error_agregado if estado == "fallido" else None
         registros.append(
             construir_registro_etapa(
                 etapa, orden, estado,
                 iniciado_en=inicio, finalizado_en=fin,
-                error=error_agregado,
+                error=error_etapa,
                 metricas=metricas_etapa,
                 senales_omitidas=[],
                 senales_fallidas=senales_fallidas_etapa,
