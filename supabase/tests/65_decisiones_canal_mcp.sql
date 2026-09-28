@@ -36,7 +36,7 @@ begin
   end if;
 end
 $$;
-select plan(123);
+select plan(129);
 
 -- ── Helpers ─────────────────────────────────────────────────────────────────
 -- claims() construye los claims verificados que la API/MCP reenvia con set_config.
@@ -817,6 +817,51 @@ select is(
     || (select count(*)::text from public.decisiones where reporte_id = '56000000-0000-4000-8000-0000000000b9'),
   'true|' || (pg_temp.j('qtpillo.t65_b9') ->> 'decision_id') || '|2',
   'el reintento MCP del rechazo excepcional devuelve repetida = true sin nueva fila');                    -- 123
+
+-- =============================================================================
+-- 11. Rechazo sin evaluación vigente por MCP (lote 100)
+-- =============================================================================
+-- b8: en revision sin score vigente.
+insert into public.reportes (id, autor_id, ubicacion, aviso_legal_id, consentimiento_hash)
+values ('56000000-0000-4000-8000-0000000000b8', '56000000-0000-4000-8000-000000000001',
+  extensions.st_setsrid(extensions.st_makepoint(-75.5812, 6.2442), 4326)::extensions.geography,
+  (select id from public.avisos_legales where vigente_hasta is null),
+  (select sha256 from public.avisos_legales where vigente_hasta is null));
+update public.reportes set estado = 'en_analisis' where id = '56000000-0000-4000-8000-0000000000b8';
+update public.reportes set estado = 'en_revision' where id = '56000000-0000-4000-8000-0000000000b8';
+-- La categoría sigue restringida sin evaluación.
+select matches(pg_temp.mcp(pg_temp.claims('56000000-0000-4000-8000-000000000002'), '56000000-0000-4000-8000-0000000000b8',
+    '{"accion":"rechazar","categoria_motivo":"no_es_infraccion","motivo":"La imagen no muestra la infraccion alegada."}',
+    '56000000-0000-4000-8000-0000000000c1'),
+  '^ERROR P0001: decision_categoria_invalida', 'sin evaluacion la MCP no describe el fondo');            -- 124
+-- Aprobar y duplicar sin score siguen bloqueados por el CHECK.
+select matches(pg_temp.mcp(pg_temp.claims('56000000-0000-4000-8000-000000000002'), '56000000-0000-4000-8000-0000000000b8',
+    '{"accion":"aprobar","codigo_confirmado":"C.02","literal_confirmado":"a","motivo":"Vehiculo sobre el anden, placa legible."}',
+    '56000000-0000-4000-8000-0000000000c1'),
+  '^ERROR 23514', 'aprobar sin evaluacion no pasa el CHECK decisiones_score');                            -- 125
+select matches(pg_temp.mcp(pg_temp.claims('56000000-0000-4000-8000-000000000002'), '56000000-0000-4000-8000-0000000000b8',
+    '{"accion":"marcar_duplicado","reporte_duplicado_de":"56000000-0000-4000-8000-0000000000a2","motivo":"Mismo vehiculo, misma esquina, un minuto despues."}',
+    '56000000-0000-4000-8000-0000000000c1'),
+  '^ERROR 23514', 'marcar duplicado sin evaluacion no pasa el CHECK decisiones_score');                   -- 126
+-- El rechazo sin evaluación es la salida.
+do $$ begin
+  perform set_config('qtpillo.t65_b8', pg_temp.mcp(pg_temp.claims('56000000-0000-4000-8000-000000000002'),
+    '56000000-0000-4000-8000-0000000000b8',
+    '{"accion":"rechazar","categoria_motivo":"otro","motivo":"El analisis no produjo evaluacion oficial para este expediente."}',
+    '56000000-0000-4000-8000-0000000000c1'), true);
+end $$;
+select matches(pg_temp.j('qtpillo.t65_b8') ->> 'decision_id', '^[0-9a-f]{8}-[0-9a-f]{4}-',
+  'la MCP acepta el rechazo sin evaluacion de un expediente en revision');                                -- 127
+select is(
+  (select d.accion::text || '|' || d.categoria_motivo::text || '|' || coalesce(d.score_id::text, 'null')
+        || '|' || d.via::text
+     from public.decisiones d where d.id::text = pg_temp.j('qtpillo.t65_b8') ->> 'decision_id')
+  || '|' || (select estado::text from public.reportes where id = '56000000-0000-4000-8000-0000000000b8'),
+  'rechazar|otro|null|mcp|rechazado',
+  'la fila sin evaluacion queda rechazada, via mcp y con score_id nulo');                                 -- 128
+select ok(
+  (select decision_final_en is not null from public.reportes where id = '56000000-0000-4000-8000-0000000000b8'),
+  'el rechazo sin evaluacion por MCP fija el ancla de retencion');                                        -- 129
 
 select * from finish();
 rollback;

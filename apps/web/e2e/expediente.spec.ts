@@ -758,7 +758,7 @@ async function conRespuestas<T>(overrides: Record<string, unknown[]>, cuerpo: ()
   }
 }
 
-test.describe('expediente con error de análisis (E15, lote 98)', () => {
+test.describe('expediente sin evaluación vigente o con error de análisis (E15, lotes 98/100)', () => {
   test.skip(() => !configurado, 'Falta apps/web/.env (la clave del almacenamiento de la sesión sale de PUBLIC_SUPABASE_URL)');
   test.skip(({ isMobile }) => isMobile, 'El backoffice se prueba en escritorio');
 
@@ -834,6 +834,49 @@ test.describe('expediente con error de análisis (E15, lote 98)', () => {
 
       await page.getByTestId('btn-rechazar').click({ force: true });
       await expect(page.getByTestId('formulario-decision')).toHaveCount(0);
+
+      expect(registro.escrituras).toEqual([]);
+      expect(registro.storageNoPermitido).toEqual([]);
+      expect(registro.authRed).toEqual([]);
+      expect(registro.sinFixture).toEqual([]);
+    });
+  });
+
+  test('en revisión sin evaluación: Rechazar ofrece las dos categorías y habilita el registro sin escribir', async ({ page }) => {
+    test.setTimeout(120_000);
+    const errores: string[] = [];
+    page.on('console', (m) => {
+      if (m.type() === 'error') errores.push(m.text());
+    });
+    page.on('pageerror', (e) => errores.push(e.message));
+
+    const reporte = (RESPUESTAS['reportes'] as Record<string, unknown>[])[0]!;
+    await conRespuestas({ reportes: [{ ...reporte, score_vigente_id: null }], scores: [] }, async () => {
+      const registro = await abrir(page);
+
+      // El aviso deja de afirmar que la única salida es devolver.
+      await page.locator('#exp-score').scrollIntoViewIfNeeded();
+      await expect(page.getByTestId('aviso-sin-score')).toBeVisible();
+      await expect(page.getByTestId('aviso-sin-score')).toContainText('Sin evaluación vigente');
+      await expect(page.getByTestId('aviso-sin-score')).not.toContainText('Solo se puede devolver');
+
+      // Rechazar sigue siendo una acción de en_revision y el formulario se completa sin score.
+      await expect(page.getByTestId('btn-rechazar')).toBeEnabled();
+      await page.getByTestId('btn-rechazar').click();
+      const categoria = page.getByTestId('select-categoria');
+      await expect(categoria.locator('option')).toHaveCount(3);
+      await expect(categoria.locator('option')).toHaveText(['Elige una categoría', 'Evidencia insuficiente', 'Otro']);
+      await expect(page.getByTestId('btn-registrar-decision')).toBeDisabled();
+      await categoria.selectOption('evidencia_insuficiente');
+      await page.getByTestId('input-motivo').fill('El análisis no produjo una evaluación oficial para este expediente.');
+      await expect(page.getByTestId('btn-registrar-decision')).toBeEnabled();
+
+      expect(errores).toEqual([]);
+      await emularEsquema(page, 'light');
+      expect(await violacionesSerias(page)).toEqual([]);
+      await emularEsquema(page, 'dark');
+      expect(await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(true);
+      expect(await violacionesSerias(page)).toEqual([]);
 
       expect(registro.escrituras).toEqual([]);
       expect(registro.storageNoPermitido).toEqual([]);

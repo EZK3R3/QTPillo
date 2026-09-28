@@ -251,7 +251,12 @@ const SECCIONES: readonly { readonly id: string; readonly etiqueta: string }[] =
                     </qx-aviso>
                   } @else {
                     <qx-aviso tono="info" titulo="Sin evaluación vigente" testid="aviso-sin-score">
-                      El análisis no produjo una evaluación para este expediente. Solo se puede devolver.
+                      El análisis no produjo una evaluación para este expediente.
+                      @if (d.reporte.estado === 'error_analisis') {
+                        Solo se puede devolver.
+                      } @else {
+                        Se puede devolver para un nuevo análisis o rechazar como evidencia insuficiente.
+                      }
                     </qx-aviso>
                   }
                 </section>

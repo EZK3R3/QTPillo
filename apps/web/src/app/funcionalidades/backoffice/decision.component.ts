@@ -11,7 +11,7 @@ import { formatearNumero } from '../../compartido/ui/formato-es-co';
 import {
   ACCIONES,
   CATEGORIAS_MOTIVO,
-  CATEGORIAS_RECHAZO_RECURRENTE,
+  CATEGORIAS_RECHAZO_SIN_SCORE,
   ETIQUETA_ACCION,
   ETIQUETA_CATEGORIA,
   ErrorDecisionRegistrada,
@@ -296,9 +296,11 @@ export class DecisionComponent {
   protected readonly resultado = signal<Resultado | null>(null);
 
   protected readonly permitidas = computed(() => (this.contexto().esPropio ? [] : accionesPermitidas(this.contexto().estado, this.contexto().errorAnalisisRecurrente === true)));
-  /** El rechazo excepcional solo ofrece las dos categorías que la base le permite. */
+  /** El rechazo sin score solo ofrece las dos categorías que la base le permite. */
   protected readonly categorias = computed<readonly CategoriaMotivo[]>(() =>
-    this.accion() === 'rechazar' && this.contexto().errorAnalisisRecurrente === true ? CATEGORIAS_RECHAZO_RECURRENTE : CATEGORIAS_MOTIVO,
+    this.accion() === 'rechazar' && (this.contexto().errorAnalisisRecurrente === true || !this.contexto().scoreVigenteId)
+      ? CATEGORIAS_RECHAZO_SIN_SCORE
+      : CATEGORIAS_MOTIVO,
   );
   /** Acciones que el estado admite (incluida la excepción de rechazo recurrente), sin mezclar la autoría: el estado y la autoría se explican por separado. */
   protected readonly permitidasPorEstado = computed(() => accionesPermitidas(this.contexto().estado, this.contexto().errorAnalisisRecurrente === true));

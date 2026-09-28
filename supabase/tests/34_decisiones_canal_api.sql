@@ -24,7 +24,7 @@ begin
   end if;
 end
 $$;
-select plan(68);
+select plan(74);
 
 -- ── Helpers ─────────────────────────────────────────────────────────────────
 -- claims() construye los claims verificados que la API reenvia con set_config.
@@ -546,6 +546,48 @@ select is(
   || '|' || (select count(*)::int from public.custodia_eventos
               where reporte_id = '34000000-0000-4000-8000-0000000000b9' and accion = 'decision_registrada')::text,
   '2|2', 'los tres intentos prohibidos no dejan decisiones ni eventos extra');
+
+-- =============================================================================
+-- 7. Rechazo sin evaluación vigente por la API (lote 100)
+-- =============================================================================
+-- b8: en revision sin score vigente.
+insert into public.reportes (id, autor_id, ubicacion, aviso_legal_id, consentimiento_hash)
+values ('34000000-0000-4000-8000-0000000000b8', '34000000-0000-4000-8000-000000000001',
+  extensions.st_setsrid(extensions.st_makepoint(-75.5812, 6.2442), 4326)::extensions.geography,
+  (select id from public.avisos_legales where vigente_hasta is null),
+  (select sha256 from public.avisos_legales where vigente_hasta is null));
+update public.reportes set estado = 'en_analisis' where id = '34000000-0000-4000-8000-0000000000b8';
+update public.reportes set estado = 'en_revision' where id = '34000000-0000-4000-8000-0000000000b8';
+
+-- La categoría sigue restringida sin evaluación.
+select matches(pg_temp.decidir(pg_temp.claims('34000000-0000-4000-8000-000000000002'), '34000000-0000-4000-8000-0000000000b8',
+    '{"accion":"rechazar","categoria_motivo":"no_es_infraccion","motivo":"La imagen no muestra la infraccion alegada."}'),
+  '^ERROR P0001: decision_categoria_invalida', 'sin evaluacion la API no describe el fondo');
+-- Aprobar y duplicar sin score siguen bloqueados por el CHECK.
+select matches(pg_temp.decidir(pg_temp.claims('34000000-0000-4000-8000-000000000002'), '34000000-0000-4000-8000-0000000000b8',
+    '{"accion":"aprobar","codigo_confirmado":"C.02","literal_confirmado":"a","motivo":"Vehiculo sobre el anden, placa legible."}'),
+  '^ERROR 23514', 'aprobar sin evaluacion no pasa el CHECK decisiones_score');
+select matches(pg_temp.decidir(pg_temp.claims('34000000-0000-4000-8000-000000000002'), '34000000-0000-4000-8000-0000000000b8',
+    '{"accion":"marcar_duplicado","reporte_duplicado_de":"34000000-0000-4000-8000-0000000000a2","motivo":"Mismo vehiculo, misma esquina, un minuto despues."}'),
+  '^ERROR 23514', 'marcar duplicado sin evaluacion no pasa el CHECK decisiones_score');
+-- El rechazo sin evaluación es la salida.
+do $$ begin
+  perform set_config('qtpillo.t34_b8', pg_temp.decidir(pg_temp.claims('34000000-0000-4000-8000-000000000002'),
+    '34000000-0000-4000-8000-0000000000b8',
+    '{"accion":"rechazar","categoria_motivo":"evidencia_insuficiente","motivo":"El analisis no produjo evaluacion oficial para este expediente."}'), true);
+end $$;
+select matches(pg_temp.j('qtpillo.t34_b8') ->> 'decision_id', '^[0-9a-f]{8}-[0-9a-f]{4}-',
+  'la API acepta el rechazo sin evaluacion de un expediente en revision');
+select is(
+  (select d.accion::text || '|' || d.categoria_motivo::text || '|' || coalesce(d.score_id::text, 'null')
+        || '|' || d.via::text
+     from public.decisiones d where d.id::text = pg_temp.j('qtpillo.t34_b8') ->> 'decision_id')
+  || '|' || (select estado::text from public.reportes where id = '34000000-0000-4000-8000-0000000000b8'),
+  'rechazar|evidencia_insuficiente|null|api|rechazado',
+  'la fila sin evaluacion queda rechazada, via api y con score_id nulo');
+select ok(
+  (select decision_final_en is not null from public.reportes where id = '34000000-0000-4000-8000-0000000000b8'),
+  'el rechazo sin evaluacion fija el ancla de retencion');
 
 select * from finish();
 rollback;

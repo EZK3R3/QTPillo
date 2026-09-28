@@ -628,6 +628,85 @@ select is(
   'null|rechazado', 'R3 queda rechazado con score_id nulo');
 
 -- =============================================================================
+-- E15b · lote 100: un expediente sin evaluación vigente se rechaza
+-- En `en_revision` con `score_vigente_id is null` el rechazo deja de exigir score: la
+-- persona no puede fundamentarse en una evaluación que no existe. Aprueba y marcar
+-- duplicado siguen bloqueados por el CHECK decisiones_score; devolver sigue siendo legal.
+-- =============================================================================
+insert into public.reportes (id, autor_id, ubicacion, aviso_legal_id, consentimiento_hash)
+values
+ ('08000000-0000-4000-8000-0000000000f7', '08000000-0000-4000-8000-000000000003',
+  extensions.st_setsrid(extensions.st_makepoint(-75.5812, 6.2442), 4326)::extensions.geography,
+  (select id from public.avisos_legales where vigente_hasta is null),
+  (select sha256 from public.avisos_legales where vigente_hasta is null)),
+ ('08000000-0000-4000-8000-0000000000f8', '08000000-0000-4000-8000-000000000003',
+  extensions.st_setsrid(extensions.st_makepoint(-75.5812, 6.2442), 4326)::extensions.geography,
+  (select id from public.avisos_legales where vigente_hasta is null),
+  (select sha256 from public.avisos_legales where vigente_hasta is null)),
+ ('08000000-0000-4000-8000-0000000000f9', '08000000-0000-4000-8000-000000000003',
+  extensions.st_setsrid(extensions.st_makepoint(-75.5812, 6.2442), 4326)::extensions.geography,
+  (select id from public.avisos_legales where vigente_hasta is null),
+  (select sha256 from public.avisos_legales where vigente_hasta is null));
+update public.reportes set estado = 'en_analisis'
+ where id in ('08000000-0000-4000-8000-0000000000f7','08000000-0000-4000-8000-0000000000f8',
+              '08000000-0000-4000-8000-0000000000f9');
+update public.reportes set estado = 'en_revision'
+ where id in ('08000000-0000-4000-8000-0000000000f7','08000000-0000-4000-8000-0000000000f8',
+              '08000000-0000-4000-8000-0000000000f9');
+select is(
+  (select count(*)::int from public.reportes
+    where id in ('08000000-0000-4000-8000-0000000000f7','08000000-0000-4000-8000-0000000000f8',
+                 '08000000-0000-4000-8000-0000000000f9')
+      and estado = 'en_revision' and score_vigente_id is null), 3,
+  'fixture: tres expedientes en revision sin evaluacion vigente');
+
+-- La categoría sigue restringida: sin evaluación no se describe el fondo.
+select throws_like(
+  $$insert into public.decisiones (reporte_id, validador_id, accion, categoria_motivo, motivo)
+    values ('08000000-0000-4000-8000-0000000000f8', '08000000-0000-4000-8000-000000000002',
+            'rechazar', 'no_es_infraccion', 'Rechazo sin evaluacion describiendo el fondo alegado.')$$,
+  '%decision_categoria_invalida%', 'sin evaluacion el rechazo no admite describir el fondo');
+
+-- Aprobar y marcar duplicado no pueden prescindir del score.
+select throws_ok(
+  $$insert into public.decisiones (reporte_id, validador_id, accion, codigo_confirmado, motivo)
+    values ('08000000-0000-4000-8000-0000000000f9', '08000000-0000-4000-8000-000000000002',
+            'aprobar', 'C.02', 'Aprobar sin que exista una evaluacion oficial.')$$,
+  '23514', null, 'aprobar sin score se rechaza aunque el reporte no tenga evaluacion');
+select throws_ok(
+  $$insert into public.decisiones (reporte_id, validador_id, accion, reporte_duplicado_de, motivo)
+    values ('08000000-0000-4000-8000-0000000000f9', '08000000-0000-4000-8000-000000000002',
+            'marcar_duplicado', '08000000-0000-4000-8000-0000000000f7',
+            'Duplicado sin score ni evaluacion oficial.')$$,
+  '23514', null, 'marcar duplicado sin score sigue bloqueado por decisiones_score');
+
+-- Devolver sigue siendo legal sin evaluación.
+select lives_ok(
+  $$insert into public.decisiones (reporte_id, validador_id, accion, categoria_motivo, motivo)
+    values ('08000000-0000-4000-8000-0000000000f9', '08000000-0000-4000-8000-000000000002',
+            'devolver', 'datos_incompletos', 'Devolver un expediente sin evaluacion para reprocesar.')$$,
+  'devolver sin evaluacion sigue siendo legal');
+
+-- El rechazo sin evaluación con categoría permitida es la salida.
+select lives_ok(
+  $$insert into public.decisiones (reporte_id, validador_id, accion, categoria_motivo, motivo)
+    values ('08000000-0000-4000-8000-0000000000f7', '08000000-0000-4000-8000-000000000002',
+            'rechazar', 'evidencia_insuficiente', 'El analisis no produjo evaluacion; no se puede verificar el hecho.')$$,
+  'un expediente sin evaluacion se rechaza como evidencia insuficiente sin citar score');
+select is(
+  (select d.accion::text || '|' || d.categoria_motivo::text || '|' || coalesce(d.score_id::text, 'null')
+     from public.decisiones d where d.reporte_id = '08000000-0000-4000-8000-0000000000f7'),
+  'rechazar|evidencia_insuficiente|null',
+  'la decision del rechazo sin evaluacion queda con score_id nulo');
+select ok(
+  (select estado = 'rechazado' and decision_final_en is not null
+     from public.reportes where id = '08000000-0000-4000-8000-0000000000f7'),
+  'el rechazo sin evaluacion cierra el reporte y fija el ancla de retencion');
+select ok(
+  (select integra from public.verificar_cadena('08000000-0000-4000-8000-0000000000f7')),
+  'la cadena del rechazo sin evaluacion sigue integra');
+
+-- =============================================================================
 -- E14 · lote 45: decisiones append-only con la unica excepcion de la retencion del motivo
 -- Todo DELETE, TRUNCATE y UPDATE aborta (P0001); solo el owner, sobre un reporte elegible por
 -- una politica purgar_reporte activa, anula el texto del motivo con el resto de la fila

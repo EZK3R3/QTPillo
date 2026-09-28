@@ -68,9 +68,17 @@ describe('validarDecision', () => {
     expect(campos(borrador({ accion: 'rechazar', categoria: 'otro', motivo: 'x'.repeat(2001) }))).toEqual(['motivo']);
   });
 
-  it('sin score vigente solo se puede devolver; el estado y la autoría también bloquean', () => {
+  it('sin score vigente: en_revision admite rechazar como evidencia insuficiente u otro; aprobar y duplicar siguen bloqueados', () => {
     const sinScore = { ...ctx, scoreVigenteId: null };
-    expect(campos(borrador({ accion: 'rechazar', categoria: 'otro' }), sinScore)).toEqual(['score']);
+    // El rechazo sin evaluación es la salida nueva: solo con las dos categorías que no juzgan el fondo.
+    expect(campos(borrador({ accion: 'rechazar', categoria: 'evidencia_insuficiente' }), sinScore)).toEqual([]);
+    expect(campos(borrador({ accion: 'rechazar', categoria: 'otro' }), sinScore)).toEqual([]);
+    expect(campos(borrador({ accion: 'rechazar', categoria: 'no_es_infraccion' }), sinScore)).toEqual(['categoria']);
+    expect(campos(borrador({ accion: 'rechazar', categoria: 'fraude_sospechado' }), sinScore)).toEqual(['categoria']);
+    // Aprobar y marcar duplicado no pueden prescindir del score.
+    expect(campos(borrador({ accion: 'aprobar', codigo: 'C.02', confirmaCodigo: true }), sinScore)).toEqual(['score']);
+    expect(campos(borrador({ accion: 'marcar_duplicado', duplicadoDe: ORIGINAL }), sinScore)).toEqual(['score']);
+    // El estado y la autoría siguen bloqueando.
     expect(campos(borrador({ accion: 'devolver', categoria: 'datos_incompletos' }), { ...sinScore, estado: 'error_analisis' })).toEqual([]);
     expect(campos(borrador({ accion: 'aprobar', codigo: 'C.02', confirmaCodigo: true }), { ...ctx, estado: 'error_analisis' })).toEqual(['estado']);
     expect(campos(borrador({ accion: 'rechazar', categoria: 'otro' }), { ...ctx, esPropio: true })).toEqual(['autor']);
@@ -137,6 +145,11 @@ describe('construirInsert', () => {
     expect(fila).toEqual({ reporte_id: REPORTE, accion: 'rechazar', motivo: MOTIVO, score_id: null, categoria_motivo: 'evidencia_insuficiente' });
     // El rechazo ordinario de en_revision sigue citando el score vigente.
     expect(construirInsert(borrador({ accion: 'rechazar', categoria: 'otro' }), ctx).score_id).toBe(SCORE);
+  });
+
+  it('rechazo sin evaluación vigente: la fila queda con score_id nulo', () => {
+    const fila = construirInsert(borrador({ accion: 'rechazar', categoria: 'evidencia_insuficiente' }), { ...ctx, scoreVigenteId: null });
+    expect(fila).toEqual({ reporte_id: REPORTE, accion: 'rechazar', motivo: MOTIVO, score_id: null, categoria_motivo: 'evidencia_insuficiente' });
   });
 
   it('marcar duplicado lleva el original y la categoría duplicado', () => {

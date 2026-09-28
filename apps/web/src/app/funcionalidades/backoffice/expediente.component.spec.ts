@@ -471,6 +471,25 @@ describe('ExpedienteComponent', { timeout: 20_000 }, () => {
     expect([...(categoria?.options ?? [])].map((o) => o.value)).toEqual(['', 'evidencia_insuficiente', 'otro']);
   });
 
+  it('sin evaluación vigente en revisión: el aviso ofrece devolver o rechazar como evidencia insuficiente', async () => {
+    const d = expediente();
+    const { porTestid } = await montar({ ...d, score: null, reporte: { ...d.reporte, scoreVigenteId: null } });
+    const aviso = porTestid('aviso-sin-score');
+    expect(aviso?.textContent).toContain('Sin evaluación vigente');
+    expect(aviso?.textContent).toContain('rechazar como evidencia insuficiente');
+    expect(aviso?.textContent).not.toContain('Solo se puede devolver');
+  });
+
+  it('sin evaluación vigente en error de análisis: el aviso mantiene «Solo se puede devolver»', async () => {
+    const d = expediente();
+    const { porTestid } = await montar({
+      ...d,
+      score: null,
+      reporte: { ...d.reporte, estado: 'error_analisis', scoreVigenteId: null },
+    });
+    expect(porTestid('aviso-sin-score')?.textContent).toContain('Solo se puede devolver');
+  });
+
   it('error de análisis recurrente: la trazabilidad muestra la corrida fallida sin el diagnóstico bruto', async () => {
     const d = expediente();
     const { raiz, porTestid } = await montar({

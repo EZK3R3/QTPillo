@@ -126,6 +126,33 @@ describe('DecisionComponent', () => {
     expect(registrar()?.disabled).toBe(false);
   });
 
+  it('sin score vigente en revisión: rechazar ofrece las dos categorías y habilita el registro', async () => {
+    const { porTestid, refrescar } = await montar({ ...CONTEXTO, scoreVigenteId: null });
+
+    // Aprobar sigue bloqueado por la ausencia de score.
+    porTestid<HTMLButtonElement>('btn-aprobar')?.click();
+    await refrescar();
+    expect(porTestid('decision-pendientes')?.textContent).toContain('score');
+
+    porTestid<HTMLButtonElement>('btn-rechazar')?.click();
+    await refrescar();
+    const categoria = porTestid<HTMLSelectElement>('select-categoria');
+    if (!categoria) throw new Error('sin select de categoría');
+    expect([...categoria.options].map((o) => o.value)).toEqual(['', 'evidencia_insuficiente', 'otro']);
+
+    const registrar = () => porTestid<HTMLButtonElement>('btn-registrar-decision');
+    expect(registrar()?.disabled).toBe(true);
+
+    categoria.value = 'evidencia_insuficiente';
+    categoria.dispatchEvent(new Event('change'));
+    const motivo = porTestid<HTMLTextAreaElement>('input-motivo');
+    if (!motivo) throw new Error('sin motivo');
+    motivo.value = 'El análisis no produjo una evaluación; no se puede verificar el hecho.';
+    motivo.dispatchEvent(new Event('input'));
+    await refrescar();
+    expect(registrar()?.disabled).toBe(false);
+  });
+
   it('muestra «Faltan campos obligatorios» cuando falta un dato de la decisión', async () => {
     const { porTestid, refrescar } = await montar();
     porTestid<HTMLButtonElement>('btn-rechazar')?.click();
