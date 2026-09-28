@@ -1,6 +1,7 @@
 import unittest
 import os
 import sys
+from types import SimpleNamespace
 
 RAIZ = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 sys.path.insert(0, os.path.join(RAIZ, "packages", "pixelguard", "src"))
@@ -8,8 +9,10 @@ sys.path.insert(0, os.path.join(RAIZ, "packages", "pixelguard", "tests"))
 sys.path.insert(0, os.path.join(RAIZ, "services", "worker", "src"))
 
 from qtpillo_worker.adaptadores.persistencia import MemoriaRepositorio
+from qtpillo_worker.adaptadores.postgres import PostgresWorker
 from qtpillo_worker.adaptadores.storage import AlmacenDerivadas
-from qtpillo_worker.orquestacion.analisis import validar_resultado
+from qtpillo_worker.composicion import construir_dependencias_corrida
+from qtpillo_worker.orquestacion.analisis import procesar_corrida, validar_resultado
 from qtpillo_pixelguard.perfil import cargar_perfil
 from qtpillo_pixelguard.contratos import ProductorEjecutor
 from qtpillo_worker.pixelguard import ejecutar_pixelguard
@@ -113,3 +116,107 @@ class TestAceptacionProductiva(unittest.TestCase):
         )
         self.assertEqual(len(repo.tablas["embeddings"]), 1)
         self.assertLessEqual(repo.tablas["scores"][0]["score"], 39)
+
+
+class _CursorEspiaOrigen:
+    description = [("declarar_origen_analisis",)]
+
+    def __init__(self, registro):
+        self.registro = registro
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def execute(self, sql, params):
+        self.registro.append((sql, params))
+
+    def fetchone(self):
+        return None
+
+
+class _ConexionEspiaOrigen:
+    def __init__(self, registro):
+        self.registro = registro
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def cursor(self):
+        return _CursorEspiaOrigen(self.registro)
+
+    def commit(self):
+        pass
+
+
+def _fallo_posterior(*_args, **_kwargs):
+    raise RuntimeError("fallo posterior a la declaracion")
+
+
+class TestOrigenDatoCosturaProductiva(unittest.TestCase):
+    """CA-origen-dato-metricas: costura productiva del origen efectivo.
+
+    Reproduce el formato real de la base y las conexiones como producción: la
+    composición real (`construir_dependencias_corrida`) cablea el puerto al
+    adaptador `PostgresWorker`, cuyo `_call` emite la RPC productiva
+    `select public.declarar_origen_analisis(%s,%s)`. El resto de bordes
+    (Storage/DB y cursor) son dobles; la semántica de la base (declare-once,
+    reserva, reintento y métricas oficiales) se verifica en pgTAP
+    `supabase/tests/102_declarar_origen_corrida.sql`.
+    """
+
+    SQL = "select public.declarar_origen_analisis(%s,%s)"
+
+    def _deps(self, *, origenes):
+        from test_origen_dato_corrida import (
+            ANALISIS_ID,
+            _config,
+            _deps_corrida,
+            _repositorio_fake,
+        )
+
+        registro: list = []
+        postgres = PostgresWorker(
+            "postgres://test", connect=lambda _url: _ConexionEspiaOrigen(registro)
+        )
+        deps, _observado = _deps_corrida(origenes=origenes)
+        deps.pop("declarar_origen", None)
+        composicion = construir_dependencias_corrida(
+            config=_config(),
+            postgres=postgres,
+            repositorio=_repositorio_fake(),
+            storage=SimpleNamespace(
+                descargar_origen=lambda *_a: b"",
+                subir_derivada=lambda *_a: None,
+                borrar_derivada=lambda *_a: None,
+            ),
+            coordinador_contexto=SimpleNamespace(preparar=lambda datos: datos),
+            incluir_neurocnt=False,
+        )
+        deps["declarar_origen"] = composicion["declarar_origen"]
+        return deps, registro, ANALISIS_ID
+
+    def test_origen_dato_real_declara_por_la_composicion(self):
+        deps, registro, analisis_id = self._deps(origenes=("real", "real"))
+        decision = procesar_corrida(deps)
+        self.assertEqual(decision.accion, "completar")
+        self.assertEqual(registro, [(self.SQL, (analisis_id, "real"))])
+
+    def test_origen_dato_simulado_no_declara(self):
+        deps, registro, _analisis_id = self._deps(origenes=("real", "simulado"))
+        decision = procesar_corrida(deps)
+        self.assertEqual(decision.accion, "completar")
+        self.assertEqual(registro, [])
+
+    def test_origen_dato_real_que_falla_despues_igual_declara(self):
+        deps, registro, analisis_id = self._deps(origenes=("real", "real"))
+        deps["llamar_pixelguard"] = _fallo_posterior
+        decision = procesar_corrida(deps)
+        self.assertEqual(registro, [(self.SQL, (analisis_id, "real"))])
+        self.assertNotEqual(decision.accion, "completar")
+

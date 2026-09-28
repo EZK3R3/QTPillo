@@ -249,6 +249,17 @@ class PostgresWorker:
     def completar_analisis(self, analisis_id: str) -> None:
         with self._call("select public.completar_analisis(%s)", (analisis_id,)): pass
 
+    def declarar_origen_analisis(self, analisis_id: str, origen: str) -> None:
+        """Declara el origen efectivo de la corrida apenas se conoce (declare-once).
+
+        El RPC solo acepta `real` y es idempotente: una corrida ya real o reservada para
+        simulación no se reetiqueta. El worker lo invoca temprano, fail-safe; un fallo de
+        marcado nunca tumba la corrida (sub-reporta, no infla).
+        """
+        with self._call(
+            "select public.declarar_origen_analisis(%s,%s)", (analisis_id, origen)
+        ): pass
+
     def perfil_por_id(self, perfil_id: str) -> Any:
         with self._call("select * from antifraude.perfil_por_id(%s)", (perfil_id,)) as cur:
             fila = self._one(cur)

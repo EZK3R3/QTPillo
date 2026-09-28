@@ -103,6 +103,7 @@ def componer_dependencias(
     registrar_evaluacion_corrida: Callable[..., Any] | None = None,
     persistir_etapas_cierre: Callable[..., Any] | None = None,
     detalle_cierre: str = "detallado",
+    declarar_origen: Callable[..., Any] | None = None,
 ) -> dict[str, Callable[..., Any]]:
     """Inyecta paquetes puros + adaptadores para `procesar_corrida`.
 
@@ -186,6 +187,10 @@ def componer_dependencias(
         deps["registrar_evaluacion_corrida"] = registrar_evaluacion_corrida
     if persistir_etapas_cierre is not None:
         deps["persistir_etapas_cierre"] = persistir_etapas_cierre
+    # Opt-in: la declaración temprana del origen solo existe cuando se inyecta el puerto.
+    # Los arneses legacy sin él conservan el comportamiento (origen queda simulado).
+    if callable(declarar_origen):
+        deps["declarar_origen"] = declarar_origen
     deps["detalle_cierre"] = detalle_cierre
     return deps
 
@@ -372,6 +377,8 @@ def construir_dependencias_corrida(
         persistir_contexto_geotemporal_reporte=postgres.persistir_contexto_geotemporal_reporte,
         persistir_etapas_cierre=repositorio.escribir_etapas,
         detalle_cierre=getattr(config, "cierre_detalle", "detallado"),
+        # `getattr` tolera arneses con dobles que no exponen el adaptador RPC.
+        declarar_origen=getattr(postgres, "declarar_origen_analisis", None),
     )
     deps.update({
         "extraer_exif_saneado": extraer_exif_saneado,

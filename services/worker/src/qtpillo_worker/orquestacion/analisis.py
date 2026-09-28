@@ -506,6 +506,31 @@ def _persistir_etapas_cierre(
         )
 
 
+def _declarar_origen_corrida(
+    deps: dict[str, Callable[..., Any]], analisis_id: Any, origen_corrida: str,
+) -> None:
+    """Declara el origen efectivo apenas se conoce; fail-safe por contrato.
+
+    Solo se invoca con `real`: una corrida simulada no escribe (el DEFAULT ya la deja
+    simulada) y nunca se anticipa `real`. Si el puerto falta o falla, se registra y la
+    corrida continúa: la dirección de error aceptable es sub-reportar (quedar simulada),
+    jamás inflar ni abortar una corrida real por un fallo de marcado. Una corrida real
+    que falla después conserva el origen ya declarado.
+    """
+    if origen_corrida != "real":
+        return
+    declarar = deps.get("declarar_origen")
+    if not callable(declarar):
+        return
+    try:
+        declarar(analisis_id, "real")
+    except Exception as exc:  # noqa: BLE001 — el marcado nunca tumba la corrida
+        log.warning(
+            "declarar_origen_fallido analisis=%s %s",
+            analisis_id, describir_error(exc),
+        )
+
+
 def _resolver_placa_objetivo(
     deps: dict[str, Callable[..., Any]], trabajo: dict[str, Any],
     evidencias_ids: list[str],
@@ -832,6 +857,10 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
             if horas:
                 metricas_deterministicas["hora_recepcion_servicio_confiable"] = all(horas)
             origen_corrida = origen_dato_corrida([hecho.origen_dato for hecho in hechos])
+            # Declaración temprana: el origen se registra apenas se conoce, antes de
+            # cualquier rama que pueda fallar o retornar. Un fallo posterior conserva
+            # el origen ya declarado; un fallo aquí no tumba la corrida (sub-reporta).
+            _declarar_origen_corrida(deps, analisis_id, origen_corrida)
         # NeuralMask/EgoBlur precede PixelGuard. Cada evidencia tiene su propio
         # estado: un fallo no interrumpe la preparación de las restantes, pero
         # tampoco permite cerrar la corrida con un score parcial.
