@@ -8,8 +8,9 @@
  * Cada PNG se recomprime con paleta (sharp) hasta quedar ≤ 300 kB; el script termina con exit 1 si
  * una captura no tiene las dimensiones exactas o no cabe en el límite.
  *
- * Solo se permiten peticiones a 127.0.0.1 y a Google Fonts: Supabase, la API y cualquier otro host se
- * cortan, así que la captura no depende del remoto ni contiene datos. Service workers bloqueados.
+ * Solo se permiten peticiones a 127.0.0.1 (la app y sus fuentes, servidas desde el propio origen): Supabase, la API y
+ * cualquier otro host se cortan, así que la captura no depende del remoto ni contiene datos. Service workers
+ * bloqueados.
  *
  * Uso (tras `pnpm --filter web build`): pnpm --filter web capturas [--puerto 4330]
  * Después hay que volver a construir para que dist incluya las capturas nuevas.
@@ -40,7 +41,16 @@ export const CAPTURAS = [
   },
 ];
 
-const HOSTS_PERMITIDOS = new Set(['127.0.0.1', 'fonts.googleapis.com', 'fonts.gstatic.com']);
+const HOSTS_PERMITIDOS = new Set(['127.0.0.1']);
+
+/**
+ * Decisión sobre la medición anónima sembrada en cada contexto (`PreferenciasPrivacidadService`, esquema 1): con ella la
+ * franja de privacidad no aparece. «Solo lo necesario» vale con cualquier versión de la política.
+ */
+export const DECISION_PRIVACIDAD = {
+  clave: 'qtpillo.privacidad',
+  valor: JSON.stringify({ esquema: 1, version_politica: '1.0', decidido_en: '2026-09-27T00:00:00.000Z', medicion: false }),
+};
 
 /** Recomprime con paleta bajando la calidad hasta caber en el límite. */
 export async function comprimir(png, limite = LIMITE_BYTES) {
@@ -91,6 +101,8 @@ async function principal() {
         const host = new URL(ruta.request().url()).hostname;
         return HOSTS_PERMITIDOS.has(host) ? ruta.continue() : ruta.abort();
       });
+      // La captura muestra la portada, no la franja de privacidad: se siembra una decisión («Solo lo necesario»).
+      await contexto.addInitScript((decision) => localStorage.setItem(decision.clave, decision.valor), DECISION_PRIVACIDAD);
       const pagina = await contexto.newPage();
       await pagina.goto(`http://127.0.0.1:${puerto}/`, { waitUntil: 'networkidle' });
       await pagina.getByTestId('pantalla-inicio').waitFor();

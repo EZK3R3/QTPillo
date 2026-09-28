@@ -23,8 +23,8 @@ export function ultimaActualizacion(fila: Pick<FilaMisReportes, 'decision_creado
 
 /**
  * Comprobante ciudadano (`/mis-reportes/:id/comprobante`, `data.layout = 'documento'`, DA-48, S7): hoja imprimible con
- * las franjas de marca QUIPUX, el número de expediente legible, estado, fechas del servidor, el código confirmado si se
- * aprobó y un QR a `/verificar/:expediente`, disponible desde la recepción (el número se asigna al recibir). Sale de
+ * las franjas de marca QUIPUX, el número de expediente legible, estado, fechas del servidor, el código con que se aprobó
+ * (si se aprobó) y un QR a `/verificar/:expediente`, disponible desde la recepción (el número se asigna al recibir). Sale de
  * `v_mis_reportes` (la RLS solo deja ver lo propio): nunca score, señales, motivo, validador ni datos personales. Una
  * fila sin número (respaldo para datos anteriores al número al recibir) → aviso sin QR; ajeno, inexistente o abierto sin
  * sesión → «No encontramos este reporte» (aquí no se crea ninguna sesión: quien llega sin una nunca podrá ver el
@@ -122,7 +122,7 @@ export function ultimaActualizacion(fila: Pick<FilaMisReportes, 'decision_creado
                 </div>
                 @if (f.estado === 'aprobado' && f.decision_codigo_confirmado) {
                   <div>
-                    <dt>Infracción confirmada</dt>
+                    <dt>Código con que se aprobó</dt>
                     <dd class="qx-mono" data-testid="comprobante-codigo">{{ f.decision_codigo_confirmado }}</dd>
                   </div>
                 }

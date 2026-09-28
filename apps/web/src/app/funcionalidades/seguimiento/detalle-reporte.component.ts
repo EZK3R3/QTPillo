@@ -64,7 +64,7 @@ import { VincularCorreoComponent } from './vincular-correo.component';
             </p>
             <p class="explicacion" data-testid="explicacion-estado">{{ explicacion() }}</p>
             @if (d.fila.estado === 'aprobado' && d.fila.decision_codigo_confirmado) {
-              <p class="confirmado">Infracción confirmada: <span class="qx-mono">{{ d.fila.decision_codigo_confirmado }}</span></p>
+              <p class="confirmado">Reporte aprobado con el código <span class="qx-mono">{{ d.fila.decision_codigo_confirmado }}</span></p>
             }
 
             @if (imagenUrl()) {

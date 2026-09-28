@@ -1,0 +1,23 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/eventos_uso.v1.json",
+  "description": "Ejemplo INVALIDO. Debe RECHAZARSE por seis motivos independientes: (1) ip en la raiz (additionalProperties: false); (2) contexto.user_agent: el User-Agent completo nunca viaja; (3) visita_id en mayusculas y sin la version 4; (4) ruta con el identificador concreto del reporte en lugar del patron /mis-reportes/:id; (5) evento vista con valor, un campo de otro tipo (oneOf de objetos cerrados); (6) evento vital sin valor y evento error con codigo en texto libre.",
+  "value": {
+    "version": 1,
+    "visita_id": "3F2B8C1E-5D4A-1B7E-9C2F-1A6D8E0B4C93",
+    "cliente_version": "qtpillo-pwa/0.0.0",
+    "ip": "181.51.0.10",
+    "contexto": {
+      "superficie": "portal",
+      "plataforma": "android",
+      "modo": "navegador",
+      "pantalla": "movil",
+      "user_agent": "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36"
+    },
+    "eventos": [
+      { "tipo": "vista", "ruta": "/mis-reportes/5e8d1c2b-7a6f-4e3d-9c1b-0a2f3e4d5c6b", "ms_desde_carga": 300 },
+      { "tipo": "vista", "ruta": "/", "ms_desde_carga": 0, "valor": 12 },
+      { "tipo": "vital", "ruta": "/", "ms_desde_carga": 1840, "metrica": "LCP" },
+      { "tipo": "error", "ruta": "/reportar", "ms_desde_carga": 15020, "codigo": "No se pudo tomar la foto" }
+    ]
+  }
+}

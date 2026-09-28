@@ -13,13 +13,14 @@ import { emularEsquema } from './fixtures/esquema';
  * fixtures de `fixtures/mapa-calor.ts`. Comprueba filtros por defecto y bloqueo de filtros inválidos (sin
  * llamada a la base), argumentos exactos de las RPC, `k-minimo` de `meta`, aviso de supresión con ese k,
  * mapa y tablas, serie por día/semana, estado vacío honesto, que la página solo habla con `self`,
- * `*.supabase.co` y Google Fonts (sin teselas), y axe en claro y oscuro. La variante real contra Medellín
+ * `*.supabase.co` (sin teselas ni fuentes de terceros), y axe en claro y oscuro. La variante real contra Medellín
  * corre solo con credenciales del validador e2e y no escribe nada.
  */
 
 const expect = expectBase.configure({ timeout: 20_000 });
 const IMPACTOS_SERIOS = new Set(['serious', 'critical']);
-const HOSTS_PERMITIDOS = /(^|\.)supabase\.co$|^fonts\.(googleapis|gstatic)\.com$/;
+/** Único host externo permitido: el proyecto Supabase (sin teselas; las fuentes salen del propio origen). */
+const HOSTS_PERMITIDOS = /(^|\.)supabase\.co$/;
 
 function leerEnv(ruta: string): Record<string, string> {
   if (!existsSync(ruta)) return {};

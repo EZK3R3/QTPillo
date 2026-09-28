@@ -26,6 +26,11 @@ export function leerEnv(ruta: string): Record<string, string> {
 
 const web = leerEnv(resolve(process.cwd(), '.env'));
 export const URL_SUPABASE = web['PUBLIC_SUPABASE_URL'] || process.env['PUBLIC_SUPABASE_URL'] || '';
+/**
+ * Clave pública del proyecto (anon o `sb_publishable_…`), la misma que recibe la app. Solo se compara (`===`) dentro de
+ * las pruebas: nunca se imprime ni se pasa a un `expect` que la mostraría al fallar.
+ */
+export const CLAVE_PUBLICA = web['PUBLIC_SUPABASE_ANON_KEY'] || process.env['PUBLIC_SUPABASE_ANON_KEY'] || '';
 export const CONFIGURADO = URL_SUPABASE.length > 0;
 export const CLAVE_SESION = CONFIGURADO ? `sb-${new URL(URL_SUPABASE).hostname.split('.')[0]}-auth-token` : 'sb-sin-configurar-auth-token';
 
@@ -307,6 +312,111 @@ export async function violacionesClaroYOscuro(page: Page): Promise<string[]> {
   await emularEsquema(page, 'light');
   return [...claro, ...oscuro];
 }
+
+/**
+ * Pone o quita `data-contraste="alto"` en `<html>`, el mismo atributo que aplica la preferencia «Contraste alto», y
+ * espera a que terminen las transiciones que dispara el cambio de tokens (axe no debe medir colores a mitad de camino).
+ */
+async function fijarContrasteAlto(page: Page, alto: boolean): Promise<void> {
+  await page.evaluate((activar) => {
+    if (activar) document.documentElement.dataset['contraste'] = 'alto';
+    else delete document.documentElement.dataset['contraste'];
+  }, alto);
+  await page.waitForFunction(() =>
+    document.getAnimations().every((a) => !(a instanceof CSSTransition) || a.playState !== 'running'),
+  );
+}
+
+/**
+ * axe (wcag2a, wcag2aa, wcag21aa; serias y críticas) en los tres modos que promete la declaración de accesibilidad:
+ * claro, oscuro y contraste alto. El contraste alto se mide sobre los dos temas, como lo aplica `data-contraste="alto"`
+ * (tokens.css redefine claro y oscuro). Devuelve las violaciones con su modo y deja la página como estaba: el atributo
+ * de contraste que tuviera (por ejemplo, una preferencia guardada) y el esquema claro.
+ */
+export async function violacionesTresModos(page: Page): Promise<string[]> {
+  const previo = await page.evaluate(() => document.documentElement.dataset['contraste'] === 'alto');
+  const modos = [
+    { nombre: 'claro', esquema: 'light', alto: false },
+    { nombre: 'oscuro', esquema: 'dark', alto: false },
+    { nombre: 'alto contraste claro', esquema: 'light', alto: true },
+    { nombre: 'alto contraste oscuro', esquema: 'dark', alto: true },
+  ] as const;
+  const violaciones: string[] = [];
+  for (const modo of modos) {
+    await fijarContrasteAlto(page, modo.alto);
+    await emularEsquema(page, modo.esquema);
+    violaciones.push(...(await violacionesSerias(page)).map((v) => `${modo.nombre} · ${v}`));
+  }
+  await fijarContrasteAlto(page, previo);
+  await emularEsquema(page, 'light');
+  return violaciones;
+}
+
+// ── Semillas del dispositivo ──────────────────────────────────────────────────────────────
+/** Clave de la decisión sobre la medición anónima (`privacidad.logica.ts`). */
+export const CLAVE_PRIVACIDAD = 'qtpillo.privacidad';
+/** Clave de las preferencias de accesibilidad (`accesibilidad.logica.ts`). */
+export const CLAVE_ACCESIBILIDAD = 'qtpillo.accesibilidad';
+/**
+ * «Solo lo necesario» con la política vigente: el texto exacto que escribe `serializar` (esos cuatro campos, en ese
+ * orden). `leerDecision` rechaza cualquier otra forma, y con ella la franja de privacidad no se pinta.
+ */
+export const DECISION_SOLO_NECESARIO = '{"esquema":1,"version_politica":"1.0","decidido_en":"2026-09-27T00:00:00.000Z","medicion":false}';
+/** Permiso expreso de medición anónima con la política vigente (misma forma exacta). */
+export const DECISION_MEDICION = '{"esquema":1,"version_politica":"1.0","decidido_en":"2026-09-27T00:00:00.000Z","medicion":true}';
+
+/**
+ * Siembra la decisión de privacidad antes de cada carga (`addInitScript`): para los specs que NO prueban la franja.
+ * Vuelve a escribirse en cada navegación y recarga; un spec que comprueba que se borra la siembra con `evaluate`.
+ */
+export async function sembrarDecisionPrivacidad(page: Page, valor: string = DECISION_SOLO_NECESARIO): Promise<void> {
+  await page.addInitScript((texto) => localStorage.setItem('qtpillo.privacidad', texto), valor);
+}
+
+/** Preferencias de accesibilidad guardadas con la forma de `qtpillo.accesibilidad` (esquema 1). */
+export interface SemillaAccesibilidad {
+  readonly texto?: 'normal' | 'grande' | 'muy_grande' | 'maximo';
+  readonly contraste?: 'normal' | 'alto';
+  readonly espaciado?: 'normal' | 'amplio';
+  readonly enlaces?: 'normal' | 'subrayados';
+  readonly movimiento?: 'sistema' | 'reducido';
+  readonly lectura_facil?: boolean;
+  readonly voz?: { readonly velocidad: 0.75 | 1 | 1.25 };
+}
+
+/** Siembra `qtpillo.accesibilidad` antes de cada carga: lo no indicado queda con su valor por defecto. */
+export async function sembrarAccesibilidad(page: Page, preferencias: SemillaAccesibilidad): Promise<void> {
+  const valor = JSON.stringify({
+    esquema: 1,
+    texto: 'normal',
+    contraste: 'normal',
+    espaciado: 'normal',
+    enlaces: 'normal',
+    movimiento: 'sistema',
+    lectura_facil: false,
+    voz: { velocidad: 1 },
+    ...preferencias,
+  });
+  await page.addInitScript((texto) => localStorage.setItem('qtpillo.accesibilidad', texto), valor);
+}
+
+/** El navegador envía Global Privacy Control (`navigator.globalPrivacyControl === true`) desde antes de cargar. */
+export async function activarGpc(page: Page): Promise<void> {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'globalPrivacyControl', { value: true, configurable: true }));
+}
+
+/**
+ * Lleva el pie institucional a la vista para que su `@defer (on viewport)` lo pinte y espera al pie de la interfaz
+ * (`pie-portal` en la ciudadana, `pie-personal` en la del backoffice).
+ */
+export async function pintarPie(page: Page, pie: 'pie-portal' | 'pie-personal' = 'pie-portal'): Promise<void> {
+  await page.locator('footer.pie').scrollIntoViewIfNeeded();
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await page.getByTestId(pie).waitFor({ state: 'visible' });
+}
+
+/** Porcentajes o «/100» en un texto: la interfaz ciudadana solo muestra conteos y fechas. */
+export const PORCENTAJE = /\b\d{1,3}([.,]\d+)?\s*(\/\s*100|%)/;
 
 /**
  * Vocabulario del motor que el DOM ciudadano nunca muestra (S6, R2).

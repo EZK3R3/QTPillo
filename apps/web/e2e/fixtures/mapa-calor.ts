@@ -78,8 +78,8 @@ function respuestasTablas(): Readonly<Record<string, unknown[]>> {
 
 /**
  * Intercepta Auth (se bloquea y se registra), PostgREST (tablas y las dos RPC con los fixtures) y Storage
- * (bloqueado). Registra además todo host externo para que el spec exija que solo se hable con `self`,
- * `*.supabase.co` y Google Fonts.
+ * (bloqueado). Registra además todo host externo para que el spec exija que solo se hable con `self` y
+ * `*.supabase.co` (las fuentes salen del propio origen).
  */
 export async function interceptarMapa(page: Page, opciones: OpcionesIntercepcion = {}): Promise<RegistroMapa> {
   const registro: RegistroMapa = { mapa: [], serie: [], escrituras: [], authRed: [], sinFixture: [], hostsExternos: new Set() };

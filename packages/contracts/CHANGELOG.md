@@ -7,6 +7,29 @@ el esquema cambia antes que el código; breaking = versión mayor + archivo nuev
 
 ### Added
 
+- `design/quipux-tokens.json`: `color.contraste_alto.claro` y `color.contraste_alto.oscuro` (24 colores cada uno) con el
+  juego de alto contraste de `apps/web/src/styles/tokens.css` (`data-contraste="alto"`: texto ≥ 7:1 y componentes
+  ≥ 3:1, DA-69); `apps/web/scripts/comparar-tokens.mjs` los compara en los dos sentidos.
+- Cuatro contratos de métricas y medición (change `reto1-metricas-base`, DA-12, DA-37, DA-65 a DA-67), con pareja de
+  ejemplos `.valido`/`.invalido`, modelo Pydantic (`PUBLICADOS_PY`, 21 modelos), tipo TS publicado (`PUBLICADOS`, 29) y
+  `test_metricas_contracts.py` (semánticas 2020-12 y draft-7):
+  - `metricas_operacion.v1`: salida de `metricas_operacion()` con un solo `origen` y `sin_origen` aparte; volumen diario
+    por estado, embudo, tiempos p50/p95 con `n`, cola del consumidor del origen, bandas × acción, concordancia de código
+    IA–persona, mapa 7 × 24, plataformas × `origen_captura`, integridad, sellos y firmas.
+  - `estadisticas_publicas.v1`: instantánea pública con `k` ≥ 5 (múltiplo de 5) y cada cifra como `{n, suprimido}`
+    (`oneOf`: `n` ≥ 5 publicada, redondeada al múltiplo de 5 más cercano, o `n` null suprimida; la supresión
+    complementaria se aplica sobre el reparto real de recibidos, con un resto que no se publica), `totales`,
+    `ultimos_30_dias`, mediana de horas a la decisión, integridad, `por_codigo` (C.02, C.03, C.14, C.24, B.03,
+    `otros`) y `por_mes`; sin score, banda, umbral, motivo, geografía, hora ni identificadores. Respalda el CHECK
+    `estadisticas_publicas_instantaneas_datos_esquema`.
+  - `eventos_uso.v1`: lote de medición opt-in (1..50 eventos), `oneOf` de seis objetos cerrados por `tipo` con rutas de
+    lista cerrada; sin `$ref`, es el literal de `json_matches_schema` en `registrar_eventos_uso()`.
+  - `metricas_uso.v1`: salida de `metricas_uso()` con visitas, vistas, embudo de captura, Web Vitals p75, errores,
+    accesibilidad y verificación, con las listas cerradas de `eventos_uso.v1`.
+- `metricas_contracts.py` (`--check`, `--literal`): lint `pg_jsonschema` de los cuatro contratos y, cuando existe la
+  migración `*_metricas_y_medicion.sql`, copia exacta del CHECK y del literal del lote y comparación en su prueba;
+  `check_contracts.py --check` lo ejecuta y suma el CHECK al export del arnés.
+
 - `metadatos_captura.v1` (change `reto1-expediente-captura-demo`, D-C1): metadatos de la captura con `version` 1, `via`
   (`camara` | `galeria`), `dispositivo` por UA Client Hints (plataforma y móvil de baja entropía; `modelo` de alta
   entropía, que identifica el teléfono del autor y la retención quita al purgar junto con `exif_escrito.make`/`model`),

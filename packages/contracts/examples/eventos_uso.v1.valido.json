@@ -1,0 +1,27 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/eventos_uso.v1.json",
+  "description": "Ejemplo VALIDO: lote de una visita desde la app instalada en un movil Android, con al menos un evento de cada tipo. Las rutas con parametro van como patron (/mis-reportes/:id, /verificar/:expediente). Sin IP, User-Agent, identificadores de reporte o expediente ni datos personales.",
+  "value": {
+    "version": 1,
+    "visita_id": "3f2b8c1e-5d4a-4b7e-9c2f-1a6d8e0b4c93",
+    "cliente_version": "qtpillo-pwa/0.0.0",
+    "contexto": { "superficie": "portal", "plataforma": "android", "modo": "app", "pantalla": "movil" },
+    "eventos": [
+      { "tipo": "vista", "ruta": "/", "ms_desde_carga": 0 },
+      { "tipo": "accesibilidad", "ruta": "/", "ms_desde_carga": 12, "preferencia": "texto_grande" },
+      { "tipo": "vital", "ruta": "/", "ms_desde_carga": 1840, "metrica": "LCP", "valor": 1623.4 },
+      { "tipo": "vital", "ruta": "/", "ms_desde_carga": 1850, "metrica": "CLS", "valor": 0.02 },
+      { "tipo": "vista", "ruta": "/reportar", "ms_desde_carga": 5230 },
+      { "tipo": "captura", "ruta": "/reportar", "ms_desde_carga": 5231, "paso": "abrir" },
+      { "tipo": "captura", "ruta": "/reportar", "ms_desde_carga": 8120, "paso": "aviso_aceptado" },
+      { "tipo": "captura", "ruta": "/reportar", "ms_desde_carga": 9400, "paso": "camara_concedida" },
+      { "tipo": "error", "ruta": "/reportar", "ms_desde_carga": 15020, "codigo": "CAP-FALLO" },
+      { "tipo": "captura", "ruta": "/reportar", "ms_desde_carga": 17800, "paso": "foto_tomada" },
+      { "tipo": "captura", "ruta": "/reportar", "ms_desde_carga": 21950, "paso": "envio_confirmado" },
+      { "tipo": "vista", "ruta": "/mis-reportes/:id", "ms_desde_carga": 42100 },
+      { "tipo": "vital", "ruta": "/mis-reportes/:id", "ms_desde_carga": 42600, "metrica": "INP", "valor": 168 },
+      { "tipo": "vista", "ruta": "/verificar/:expediente", "ms_desde_carga": 60500 },
+      { "tipo": "verificacion", "ruta": "/verificar/:expediente", "ms_desde_carga": 61200, "resultado": "integra" }
+    ]
+  }
+}

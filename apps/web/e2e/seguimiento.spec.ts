@@ -11,11 +11,13 @@ import {
   CONFIGURADO as CONFIGURADO_B1,
   EXPEDIENTE_APROBADO,
   EXPEDIENTE_RECIBIDO,
+  PORCENTAJE,
   REPORTE,
   VOCABULARIO_MOTOR,
   historialSintetico,
   interceptarPortal,
   inyectarSesion as inyectarSesionSintetica,
+  pintarPie,
   violacionesClaroYOscuro,
   volcarDom,
 } from './fixtures/portal-ciudadano';
@@ -196,10 +198,13 @@ test.describe('B1 historial y comprobante con sesión inyectada (S5–S7, S11)',
     await expect(page.getByTestId('item-numero-expediente')).toHaveCount(7);
     await expect(page.getByTestId('conteo-historial')).toHaveText('Mostrando tus 7 reportes');
 
+    // La franja de privacidad (sin decisión) y el pie institucional, ya pintado, entran en la misma comprobación.
+    await expect(page.getByTestId('franja-privacidad')).toBeVisible();
+    await pintarPie(page);
     const dom = await volcarDom(page);
     expect(dom).not.toMatch(VOCABULARIO_MOTOR);
     // Ningún número fuera de conteos y fechas: ni porcentajes ni «/100».
-    expect(dom).not.toMatch(/\b\d{1,3}([.,]\d+)?\s*(\/\s*100|%)/);
+    expect(dom).not.toMatch(PORCENTAJE);
     expect(await violacionesClaroYOscuro(page)).toEqual([]);
   });
 
@@ -252,13 +257,21 @@ test.describe('B1 historial y comprobante con sesión inyectada (S5–S7, S11)',
     await expect(page.getByTestId('filtro-grupo-todos')).toHaveAttribute('aria-pressed', 'true');
   });
 
-  test('S7 comprobante propio aprobado: documento sin cabecera, QR y enlace a /verificar/:expediente, código confirmado, impresión; axe claro/oscuro', async ({ page }) => {
+  test('S7 comprobante propio aprobado: documento sin cabecera, QR y enlace a /verificar/:expediente, código con que se aprobó, impresión; axe claro/oscuro', async ({ page }) => {
     await page.addInitScript(() => {
       (window as unknown as { __impresiones: number }).__impresiones = 0;
       window.print = () => {
         (window as unknown as { __impresiones: number }).__impresiones += 1;
       };
     });
+    // Quien revisa aprueba el reporte con un código; la infracción la establece la autoridad de tránsito.
+    const infraccionConfirmada = /infracci\S* confirmad|confirm\S* la infracci/i;
+    await page.goto(`/mis-reportes/${REPORTE.aprobado}`);
+    const detalle = page.getByTestId('pantalla-detalle-reporte');
+    await expect(detalle).toHaveAttribute('data-estado-carga', 'listo');
+    await expect(detalle).toContainText('Reporte aprobado con el código C.02');
+    await expect(detalle, 'el detalle no atribuye a quien revisa la confirmación de una infracción').not.toContainText(infraccionConfirmada);
+
     await page.goto('/mis-reportes');
     await page.locator(`[data-testid="lnk-comprobante"][data-reporte-id="${REPORTE.aprobado}"]`).click();
     await expect(page).toHaveURL(new RegExp(`/mis-reportes/${REPORTE.aprobado}/comprobante$`));
@@ -271,6 +284,8 @@ test.describe('B1 historial y comprobante con sesión inyectada (S5–S7, S11)',
     await expect(page.getByTestId('qr-codigo')).toHaveAttribute('data-valor', `${origen}/verificar/${EXPEDIENTE_APROBADO}`);
     await expect(page.getByTestId('lnk-verificar-comprobante')).toHaveAttribute('href', `/verificar/${EXPEDIENTE_APROBADO}`);
     await expect(page.getByTestId('comprobante-codigo')).toHaveText('C.02');
+    await expect(comprobante).toContainText('Código con que se aprobó');
+    await expect(comprobante, 'el comprobante no atribuye a quien revisa la confirmación de una infracción').not.toContainText(infraccionConfirmada);
     await expect(page.getByTestId('comprobante-sin-datos')).toContainText('Este comprobante no contiene datos personales');
     const dom = await volcarDom(page);
     expect(dom).not.toMatch(VOCABULARIO_MOTOR);

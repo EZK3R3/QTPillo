@@ -19,7 +19,13 @@ import { filter, map } from 'rxjs';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideBookOpen, lucideCamera, lucideHouse, lucideListChecks, lucideShieldCheck } from '@ng-icons/lucide';
 
+import { BotonAccesibilidadComponent } from './compartido/accesibilidad/boton-accesibilidad.component';
 import { SesionService } from './compartido/clientes/sesion.service';
+import { BotonMasComponent } from './compartido/institucional/boton-mas.component';
+import { PiePersonalComponent } from './compartido/institucional/pie-personal.component';
+import { PiePortalComponent } from './compartido/institucional/pie-portal.component';
+import { FranjaPrivacidadComponent } from './compartido/privacidad/franja-privacidad.component';
+import { PreferenciasPrivacidadService } from './compartido/privacidad/preferencias-privacidad.service';
 import { ActualizacionPwaService } from './compartido/pwa/actualizacion-pwa.service';
 import { AvisoActualizacionComponent } from './compartido/pwa/aviso-actualizacion.component';
 import { AvisoInstalacionComponent } from './compartido/pwa/aviso-instalacion.component';
@@ -122,8 +128,11 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
 /**
  * Layout raíz: cabecera con isologo + «QUIPUX» + «QTPillo», «Ir al backoffice» (solo validador o administrador,
  * rol de `perfiles.rol`; tono institucional, carga diferida), conmutador de tema, navegación
- * (barra inferior de 44 px en móvil; enlaces en escritorio), <main> con el router y pie con
- * «Sin datos personales» y el enlace a la verificación pública.
+ * (barra inferior de 44 px en móvil; enlaces en escritorio), <main> con el router y pie: una línea con el tratamiento
+ * de datos (enlace a la Política de privacidad) y «Verificar un expediente», y debajo el pie institucional diferido
+ * (`@defer (on viewport)`): `qx-pie-portal` en la interfaz ciudadana y `qx-pie-personal` en la del
+ * backoffice. La barra móvil ciudadana suma «Más» (`qx-boton-mas`, un botón diferido `on idle` con su hueco reservado),
+ * que abre la hoja con el resto de destinos.
  *
  * Avisos de la PWA (instalación y versión nueva, `compartido/pwa`): bajo <main> y sobre el pie; en
  * móvil quedan fijos encima de la navegación inferior sin taparla. No se pintan en modo documento
@@ -139,6 +148,12 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
  * Modo documento: si la ruta hoja declara `data.layout = 'documento'`, no se pintan cabecera,
  * navegación ni pie (el documento aporta sus franjas). Hay un único `<router-outlet>` para que el
  * cambio de modo no vuelva a crear la pantalla activa.
+ *
+ * Ranuras de la interfaz ciudadana, diferidas para no pesar en el bundle inicial: «Ajustes de accesibilidad»
+ * (`qx-boton-accesibilidad`, `@defer (on idle)` junto al conmutador de tema, con su hueco reservado) y la franja de
+ * privacidad (`qx-franja-privacidad`, `@defer (on immediate)` entre la cabecera y `<main>`, con altura reservada)
+ * mientras `PreferenciasPrivacidadService.pendiente()` sea verdadero, salvo en `/reportar`, en modo documento y en el
+ * backoffice (`mostrarFranja`).
  */
 @Component({
   selector: 'qx-root',
@@ -154,6 +169,11 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
     AvisoActualizacionComponent,
     BotonBackofficeComponent,
     BotonPortalComponent,
+    BotonAccesibilidadComponent,
+    FranjaPrivacidadComponent,
+    BotonMasComponent,
+    PiePortalComponent,
+    PiePersonalComponent,
   ],
   viewProviders: [provideIcons({ lucideHouse, lucideCamera, lucideListChecks, lucideBookOpen, lucideShieldCheck })],
   template: `
@@ -199,9 +219,26 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
               <qx-boton-backoffice [compacto]="true" />
             }
           }
+          @if (!enBackoffice()) {
+            <!-- Carga diferida: el botón y el panel de accesibilidad no entran en el bundle inicial -->
+            @defer (on idle) {
+              <qx-boton-accesibilidad />
+            } @placeholder {
+              <span class="qx-reserva-boton" aria-hidden="true"></span>
+            }
+          }
           <qx-tema-toggle />
         </div>
       </header>
+    }
+
+    @if (mostrarFranja()) {
+      <!-- Franja de privacidad en el flujo, bajo la cabecera; la altura reservada evita que el contenido salte -->
+      @defer (on immediate) {
+        <qx-franja-privacidad />
+      } @placeholder {
+        <div class="qx-reserva-franja" aria-hidden="true" data-testid="reserva-franja"></div>
+      }
     }
 
     <main id="contenido" class="contenido" [class.documento]="modoDocumento()" tabindex="-1">
@@ -226,7 +263,11 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
           @if (enBackoffice()) {
             <p class="sin-datos" data-testid="pie-sin-datos">Entorno del personal de validación. Cada acceso a una evidencia queda registrado.</p>
           } @else {
-            <p class="sin-datos" data-testid="pie-sin-datos">Sin datos personales. Las evidencias se guardan con huella verificable.</p>
+            <p class="sin-datos" data-testid="pie-sin-datos">
+              Tratamos tus datos según la
+              <a routerLink="/privacidad/politica" data-testid="pie-sin-datos-politica">Política de privacidad</a>. La
+              verificación pública no muestra datos personales.
+            </p>
           }
           <a [routerLink]="rutaVerificar()" class="verificar" data-testid="pie-verificar">Verificar un expediente</a>
           @if (enBackoffice()) {
@@ -235,6 +276,20 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
             }
           }
         </div>
+        <!-- Pie institucional diferido: llega al acercarse a la vista y no pesa en el bundle inicial -->
+        @if (enBackoffice()) {
+          @defer (on viewport) {
+            <qx-pie-personal />
+          } @placeholder {
+            <div class="qx-reserva-pie compacta" aria-hidden="true"></div>
+          }
+        } @else {
+          @defer (on viewport) {
+            <qx-pie-portal />
+          } @placeholder {
+            <div class="qx-reserva-pie" aria-hidden="true" data-testid="reserva-pie"></div>
+          }
+        }
       </footer>
 
       <nav class="nav nav-movil" aria-label="Principal (móvil)">
@@ -250,6 +305,16 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
                 <ng-icon [name]="enlace.icono" size="24" strokeWidth="1.5" aria-hidden="true" />
                 <span>{{ enlace.etiqueta }}</span>
               </a>
+            </li>
+          }
+          @if (!enBackoffice()) {
+            <!-- «Más» es un botón diferido con su hueco reservado: la barra conserva sus cuatro enlaces y la hoja se carga al pulsarlo -->
+            <li>
+              @defer (on idle) {
+                <qx-boton-mas />
+              } @placeholder {
+                <span class="qx-reserva-boton" aria-hidden="true"></span>
+              }
             </li>
           }
         </ul>
@@ -285,7 +350,7 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
       .nav-escritorio { display: none; }
       .nav-movil { display: block; position: fixed; inset-inline: 0; bottom: 0; z-index: 10; background: var(--qx-bg); border-top: 1px solid var(--qx-border-soft); padding-bottom: env(safe-area-inset-bottom); }
       .nav-movil ul { justify-content: space-around; }
-      .nav-movil a { flex-direction: column; gap: 2px; padding: var(--qx-space-1) var(--qx-space-2); min-width: var(--qx-tap-min); font-size: var(--qx-size-xs); font-weight: var(--qx-weight-regular); }
+      .nav-movil a { flex-direction: column; gap: 2px; padding: var(--qx-space-1); min-width: var(--qx-tap-min); font-size: var(--qx-size-xs); font-weight: var(--qx-weight-regular); }
       .contenido { padding-bottom: calc(var(--qx-space-8) + var(--qx-tap-min)); }
       .pie { padding-bottom: calc(var(--qx-tap-min) + var(--qx-space-3)); }
       .producto { display: none; }
@@ -311,6 +376,7 @@ export class AppComponent {
   private readonly router = inject(Router);
   private readonly instalacion = inject(InstalacionPwaService);
   private readonly actualizacion = inject(ActualizacionPwaService);
+  private readonly privacidad = inject(PreferenciasPrivacidadService);
 
   /** Superficie de este despliegue (DA-54). */
   protected readonly esSuperficieBackoffice = inject(SUPERFICIE) === 'backoffice';
@@ -347,6 +413,14 @@ export class AppComponent {
 
   /** En `/reportar` los avisos de la PWA esperan: no se interrumpe una captura. */
   protected readonly enCaptura = computed(() => enFlujoDeCaptura(this.url()));
+
+  /**
+   * Franja de privacidad: en la interfaz ciudadana mientras la decisión esté pendiente, salvo en `/reportar` (no se
+   * interrumpe una captura) y en modo documento (se imprime o se comparte).
+   */
+  protected readonly mostrarFranja = computed(
+    () => !this.enBackoffice() && this.privacidad.pendiente() && !this.enCaptura() && !this.modoDocumento(),
+  );
 
   /** El contenedor de avisos solo existe si hay algo que avisar (sin landmark vacío). */
   protected readonly hayAvisosPwa = computed(

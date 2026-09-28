@@ -1,0 +1,43 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/estadisticas_publicas.v1.json",
+  "description": "Ejemplo VALIDO con cifras sinteticas y k = 5: C.14 tiene 4 aprobados y sale suprimido; como era la unica celda suprimida de por_codigo, la menor restante (otros, 5) se suprime tambien. En por_mes, julio tiene 3 recibidos y 1 aprobado; por supresion complementaria se ocultan tambien las cifras de agosto, la menor restante de cada columna. Sin score, banda, umbral, motivo, geografia, hora del dia ni identificadores.",
+  "value": {
+    "version": 1,
+    "generado_en": "2026-09-27T14:07:00.412958+00:00",
+    "k": 5,
+    "totales": {
+      "recibidos": { "n": 148, "suprimido": false },
+      "en_proceso": { "n": 21, "suprimido": false },
+      "decididos_por_persona": { "n": 96, "suprimido": false },
+      "aprobados": { "n": 71, "suprimido": false },
+      "rechazados": { "n": 25, "suprimido": false },
+      "no_verificables": { "n": 31, "suprimido": false }
+    },
+    "ultimos_30_dias": {
+      "recibidos": { "n": 95, "suprimido": false },
+      "en_proceso": { "n": 19, "suprimido": false },
+      "decididos_por_persona": { "n": 55, "suprimido": false },
+      "aprobados": { "n": 44, "suprimido": false },
+      "rechazados": { "n": 11, "suprimido": false },
+      "no_verificables": { "n": 21, "suprimido": false }
+    },
+    "mediana_horas_decision_90d": 18.5,
+    "integridad": {
+      "expedientes": { "n": 148, "suprimido": false },
+      "integros": { "n": 148, "suprimido": false }
+    },
+    "por_codigo": [
+      { "codigo": "C.02", "n": 40, "suprimido": false },
+      { "codigo": "C.03", "n": 7, "suprimido": false },
+      { "codigo": "C.14", "n": null, "suprimido": true },
+      { "codigo": "C.24", "n": 9, "suprimido": false },
+      { "codigo": "B.03", "n": 6, "suprimido": false },
+      { "codigo": "otros", "n": null, "suprimido": true }
+    ],
+    "por_mes": [
+      { "mes": "2026-07", "recibidos": { "n": null, "suprimido": true }, "aprobados": { "n": null, "suprimido": true } },
+      { "mes": "2026-08", "recibidos": { "n": null, "suprimido": true }, "aprobados": { "n": null, "suprimido": true } },
+      { "mes": "2026-09", "recibidos": { "n": 87, "suprimido": false }, "aprobados": { "n": 41, "suprimido": false } }
+    ]
+  }
+}

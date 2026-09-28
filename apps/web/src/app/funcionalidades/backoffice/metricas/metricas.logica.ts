@@ -579,11 +579,21 @@ export interface DefinicionVista {
   readonly vista: VistaEnVivo;
   readonly titulo: string;
   readonly columnas: readonly ColumnaTabla[];
+  /** Columnas que se piden (`select`); sin valor, todas. */
+  readonly seleccion?: string;
+  /** Filas que se piden como máximo (`limit`); sin valor, todas. */
+  readonly limite?: number;
+  /** Clave de la celda que recibe el total de filas de la vista (`count: 'exact'`), sin traerlas. */
+  readonly conteo?: string;
 }
 
 /**
  * Las siete vistas del lote 12/39 que cuentan solo reportes reales (o separan reales y simulados, como
  * `v_cobertura_metricas`). Se muestran tal cual, etiquetadas «real, en vivo», sin agregar con las corridas.
+ * `pct_integros` y `pct_real` llegan de la base en 0..100 (`round(100.0 * …, 2)`): se muestran con `porcentaje_100`,
+ * sin multiplicar otra vez. `v_integridad_cadena` tiene una fila por reporte y `pct_integros` es una ventana sobre
+ * todas (`over ()`), igual en cada fila: se pide una sola fila con esa columna y el número de expedientes con cadena
+ * sale del conteo exacto de la vista. Las columnas de un reporte concreto no se muestran: no describen el total.
  */
 export const VISTAS_EN_VIVO: readonly DefinicionVista[] = [
   {
@@ -646,12 +656,12 @@ export const VISTAS_EN_VIVO: readonly DefinicionVista[] = [
   {
     vista: 'v_integridad_cadena',
     titulo: 'Integridad de la cadena (en vivo)',
+    seleccion: 'pct_integros',
+    limite: 1,
+    conteo: 'expedientes',
     columnas: [
-      { clave: 'reporte_id', etiqueta: 'Reporte' },
-      { clave: 'eventos', etiqueta: 'Eventos', formato: 'entero' },
-      { clave: 'integra', etiqueta: 'Íntegra' },
-      { clave: 'pct_integros', etiqueta: 'Íntegros', formato: 'porcentaje' },
-      { clave: 'primera_ruptura', etiqueta: 'Primera ruptura', formato: 'entero' },
+      { clave: 'expedientes', etiqueta: 'Expedientes con cadena', formato: 'entero' },
+      { clave: 'pct_integros', etiqueta: 'Íntegros', formato: 'porcentaje_100' },
     ],
   },
   {
@@ -662,10 +672,22 @@ export const VISTAS_EN_VIVO: readonly DefinicionVista[] = [
       { clave: 'corridas_simuladas', etiqueta: 'Simuladas', formato: 'entero' },
       { clave: 'corridas_totales', etiqueta: 'Totales', formato: 'entero' },
       { clave: 'contextos_simulados', etiqueta: 'Contextos simulados', formato: 'entero' },
-      { clave: 'pct_real', etiqueta: '% reales', formato: 'porcentaje' },
+      { clave: 'pct_real', etiqueta: '% reales', formato: 'porcentaje_100' },
     ],
   },
 ];
+
+/**
+ * Filas de una vista para su tabla: cada una con `aFilaTabla` y, si la vista declara `conteo`, el total de filas de la
+ * vista en esa celda (`null` si PostgREST no lo informó). Lo que no es un objeto se descarta.
+ */
+export function filasVista(definicion: DefinicionVista, datos: unknown, total: number | null): FilaTabla[] {
+  const filas = (Array.isArray(datos) ? datos : [])
+    .filter((f): f is Readonly<Record<string, unknown>> => typeof f === 'object' && f !== null && !Array.isArray(f))
+    .map(aFilaTabla);
+  const conteo = definicion.conteo;
+  return conteo ? filas.map((f) => ({ ...f, [conteo]: total })) : filas;
+}
 
 /** Fila de una vista → celdas de `qx-tabla-datos` (booleanos como «Sí»/«No»; lo demás tal cual). */
 export function aFilaTabla(fila: Readonly<Record<string, unknown>>): FilaTabla {
@@ -676,6 +698,27 @@ export function aFilaTabla(fila: Readonly<Record<string, unknown>>): FilaTabla {
     else salida[clave] = valor === undefined ? null : JSON.stringify(valor);
   }
   return salida;
+}
+
+// ── Vistas del tablero ───────────────────────────────────────────────────────────────────────
+
+/** Vista de `/backoffice/metricas?vista=`: Evaluación (predeterminada), Operación y Uso de la app. */
+export type VistaMetricas = 'evaluacion' | 'operacion' | 'uso';
+
+export interface DefinicionVistaMetricas {
+  readonly id: VistaMetricas;
+  readonly etiqueta: string;
+}
+
+export const VISTAS_METRICAS: readonly DefinicionVistaMetricas[] = [
+  { id: 'evaluacion', etiqueta: 'Evaluación' },
+  { id: 'operacion', etiqueta: 'Operación' },
+  { id: 'uso', etiqueta: 'Uso de la app' },
+];
+
+/** Vista pedida en la URL; sin valor o con uno desconocido, `evaluacion`. */
+export function vistaMetricas(valor: string | null | undefined): VistaMetricas {
+  return VISTAS_METRICAS.find((v) => v.id === valor)?.id ?? 'evaluacion';
 }
 
 // ── Errores ──────────────────────────────────────────────────────────────────────────────────
@@ -709,6 +752,15 @@ export function traducirErrorMetricas(error: unknown): ErrorHumano {
   }
   if (/evaluacion_inexistente/.test(texto) || codigo === 'P0002') {
     return { codigo: 'MET-INEXISTENTE', mensaje: 'No encontramos esa corrida de evaluación.' };
+  }
+  if (codigo === 'PGRST202' || /rpc_no_disponible|could not find the function/i.test(texto)) {
+    return { codigo: 'MET-NO-DISPONIBLE', mensaje: 'Esta vista necesita una función de la base que aún no está disponible en este entorno.' };
+  }
+  if (/rango_fechas_invalido/.test(texto) || codigo === '22007' || codigo === '22008') {
+    return { codigo: 'MET-RANGO', mensaje: 'Revisa el rango de fechas: de 1 a 366 días y la fecha inicial antes de la final.' };
+  }
+  if (/origen_invalido|ciudad_invalida/.test(texto)) {
+    return { codigo: 'MET-FILTRO', mensaje: 'Revisa los filtros: el origen es real o simulado y la ciudad, una de la lista.' };
   }
   if (/failed to fetch|networkerror|network request failed|load failed/i.test(texto)) {
     return { codigo: 'MET-RED', mensaje: 'No pudimos conectar con el servidor. Inténtalo de nuevo.' };

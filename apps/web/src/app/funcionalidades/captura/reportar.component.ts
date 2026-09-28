@@ -3,6 +3,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, ViewContainerRef, compu
 import { CaptchaComponent, pedidorCaptcha } from '../../compartido/captcha/captcha.component';
 import { traducirErrorCaptcha } from '../../compartido/captcha/captcha.logica';
 import { SesionService } from '../../compartido/clientes/sesion.service';
+import { PUERTO_MEDICION } from '../../compartido/medicion/puerto-medicion';
 import { BotonComponent } from '../../compartido/ui/boton.component';
 import { EsqueletoComponent } from '../../compartido/ui/esqueleto.component';
 import { EstadoVacioComponent } from '../../compartido/ui/estado-vacio.component';
@@ -34,6 +35,9 @@ const NUMERO_PASO: Readonly<Partial<Record<Paso, number>>> = { consentimiento: 1
  * `/reportar`: consentimiento → captura en vivo → revisión → recibo. El reporte se guarda en el
  * dispositivo ANTES del primer intento de red; el recibo dice si la base ya lo recibió. Sin sesión
  * persistida y con el CAPTCHA activo (DA-19), pide el token `anonimo` antes de crear la sesión anónima.
+ * Con el aviso vigente aceptado (al prepararse o al aceptarlo), la cola se reestampa con él: lo guardado
+ * con otro aviso se envía con este. Si la base rechaza el consentimiento de un envío, «Reportar otra»
+ * vuelve a preparar la captura con el aviso vigente.
  * Con `PUBLIC_CAPTURA_GALERIA=demo` (DA-61) el paso de captura ofrece además «Subir desde galería»: la foto se completa
  * en `qx-captura-galeria` (chunk propio, `CARGAR_GALERIA` + `createComponent`) y vuelve como un disparo más, declarado
  * `via = galeria`. Un
@@ -143,6 +147,8 @@ export class ReportarComponent {
   private readonly huella = inject(HuellaService);
   private readonly modoGaleria = inject(MODO_GALERIA);
   private readonly cargarGaleria = inject(CARGAR_GALERIA);
+  /** Medición anónima del embudo (solo con permiso; nunca cambia el flujo). */
+  private readonly medicion = inject(PUERTO_MEDICION);
   private readonly anclaGaleria = viewChild.required('anclaGaleria', { read: ViewContainerRef });
   private galeriaRef: ComponentRef<ComponenteGaleria> | null = null;
   private readonly captcha = viewChild(CaptchaComponent);
@@ -151,6 +157,8 @@ export class ReportarComponent {
   protected readonly paso = signal<Paso>('cargando');
   protected readonly aviso = signal<AvisoLegal | null>(null);
   private readonly consentimiento = signal<ConsentimientoGuardado | null>(null);
+  /** El último envío volvió rechazado por consentimiento: «Reportar otra» prepara de nuevo la captura. */
+  private avisoRechazado = false;
   protected readonly fotos = signal<readonly FotoCapturada[]>([]);
   protected readonly enviando = signal(false);
   protected readonly recibo = signal<Recibo | null>(null);
@@ -168,6 +176,7 @@ export class ReportarComponent {
   });
 
   constructor() {
+    this.medicion.registrar({ tipo: 'captura', paso: 'abrir' });
     this.cola.iniciar();
     void this.imagen.cargarLimites();
     void this.preparar();
@@ -191,7 +200,10 @@ export class ReportarComponent {
       const aviso = await this.consentimientos.cargarVigente();
       this.aviso.set(aviso);
       if (this.consentimientos.estaAceptado(aviso)) {
-        this.consentimiento.set(this.consentimientos.guardado());
+        const guardado = this.consentimientos.guardado();
+        this.consentimiento.set(guardado);
+        // El aviso vigente llegó del servidor y ya está aceptado: lo guardado con otro aviso se reestampa con este.
+        if (guardado) this.reconsentirCola(guardado);
         this.paso.set('captura');
       } else {
         this.paso.set('consentimiento');
@@ -199,7 +211,8 @@ export class ReportarComponent {
     } catch (e) {
       const guardado = this.consentimientos.guardado();
       if (e instanceof ErrorConsentimiento && e.codigo === 'CON-RED' && guardado) {
-        // Sin red pero con un consentimiento aceptado: se captura; la base lo validará al enviar.
+        // Sin red pero con un consentimiento aceptado: se captura y la base lo validará al enviar. Sin el aviso vigente
+        // no se sabe cuál vale, así que la cola no se reestampa.
         this.consentimiento.set(guardado);
         this.paso.set('captura');
         return;
@@ -214,10 +227,23 @@ export class ReportarComponent {
     if (!aviso) return;
     const registro = this.consentimientos.aceptar(aviso);
     this.consentimiento.set(registro);
-    void this.cola.reconsentir(registro.aviso_legal_id, registro.sha256).then((n) => {
-      if (n) void this.cola.procesar({ ignorarEspera: true });
-    });
+    this.medicion.registrar({ tipo: 'captura', paso: 'aviso_aceptado' });
+    this.reconsentirCola(registro);
     this.paso.set('captura');
+  }
+
+  /**
+   * Reestampa la cola con el consentimiento del aviso vigente (`ColaOfflineService.reconsentir`) y, si cambió alguna
+   * entrada, la envía sin esperar el backoff. Si la cola falla, lo guardado sigue en el dispositivo y se reestampa la
+   * próxima vez que se prepare la captura.
+   */
+  private reconsentirCola(registro: Pick<ConsentimientoGuardado, 'aviso_legal_id' | 'sha256'>): void {
+    void this.cola
+      .reconsentir(registro.aviso_legal_id, registro.sha256)
+      .then((n) => {
+        if (n) void this.cola.procesar({ ignorarEspera: true });
+      })
+      .catch(() => undefined);
   }
 
   protected async alDisparar(disparo: DisparoVisor): Promise<void> {
@@ -230,6 +256,10 @@ export class ReportarComponent {
     this.fotos.update((fotos) => [...fotos, foto]);
     const n = this.fotos().length;
     this.anuncio.set(`Foto ${n} de ${this.limite()} tomada`);
+    if (disparo.metadatos?.via !== 'galeria') {
+      this.medicion.registrar({ tipo: 'captura', paso: 'foto_tomada' });
+      this.medicion.registrar({ tipo: 'captura', paso: disparo.objetivo ? 'vehiculo_detector' : 'vehiculo_manual' });
+    }
     if (n >= this.limite()) this.paso.set('revision');
   }
 
@@ -303,6 +333,9 @@ export class ReportarComponent {
       const resumen = await this.cola.procesar({ ignorarEspera: true });
       const confirmado = resumen.enviados.find((r) => r.reporte_id === reporte_id);
       const error = resumen.errores.find((x) => x.reporte_id === reporte_id)?.error;
+      this.avisoRechazado = error?.tipo === 'consentimiento';
+      this.medicion.registrar({ tipo: 'captura', paso: confirmado ? 'envio_directo' : 'envio_en_cola' });
+      if (error && error.tipo !== 'red') this.medicion.registrar({ tipo: 'error', codigo: error.codigo });
       this.recibo.set({
         reporte_id,
         envio: confirmado ? 'enviado' : 'pendiente',
@@ -331,12 +364,20 @@ export class ReportarComponent {
 
   protected reportarOtra(): void {
     this.recibo.set(null);
+    if (this.avisoRechazado) {
+      // La base no aceptó el consentimiento de esta captura: el aviso vigente cambió. Se prepara de nuevo (aviso nuevo
+      // o, si ya está aceptado, reestampa de la cola) en vez de capturar otra vez con el anterior.
+      this.avisoRechazado = false;
+      void this.preparar();
+      return;
+    }
     this.paso.set('captura');
   }
 
   private fallarCarga(mensaje: string, codigo: string): void {
     this.errorCarga.set({ mensaje, codigo });
     this.paso.set('error');
+    this.medicion.registrar({ tipo: 'error', codigo });
   }
 
   private liberar(fotos: readonly FotoCapturada[]): void {

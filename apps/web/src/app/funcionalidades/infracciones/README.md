@@ -8,7 +8,7 @@ normativos con la clave anon (RLS `*_select_publico`). Rutas en `infracciones.ro
 |---|---|---|
 | `/infracciones` | `catalogo.component.ts` (`qx-catalogo-infracciones`) | Tarjetas desplegables de las infracciones vigentes: descripción, categoría, artículo CNT, inmovilización, fuente, literales, valor en SMLDV y en COP del año vigente, medios electrónicos y descuentos si existen, guía «Qué debe verse en tu foto» y búsqueda sin tildes. |
 | `/infracciones/pico-y-placa` | `pico-placa.component.ts` (`qx-pico-placa`) | Consulta en vivo por placa, tipo y fecha/hora de la ciudad, con motivo, regla, fuente, exenciones y vista semanal interactiva; con una consulta válida, la casilla opcional «Recordar mi dígito en este teléfono» (`qx-recordatorio-toggle`, DA-41). |
-| `/infracciones/transparencia` | `transparencia.component.ts` (`qx-transparencia`) | Recorrido «Qué pasa con tu foto» (pestañas WAI-ARIA, teclado y deslizamiento), quién decide, qué ves y qué no, aviso legal vigente (`qx-markdown` + `qx-hash`), derechos Ley 1581/2012 y cómo verificar un expediente. |
+| `/infracciones/transparencia` | `transparencia.component.ts` (`qx-transparencia`) | «Así cuidamos tu reporte»: recorrido «Qué pasa con tu foto» (pestañas WAI-ARIA, teclado y deslizamiento), quién decide (la IA propone; con la evidencia comprobada una persona aprueba o rechaza; el sistema cierra solo «No verificable» y las copias exactas «Ya reportado»), «La inteligencia artificial ayuda; ninguna infracción se aprueba sin que una persona la revise» (qué hace y qué no, sin cifras internas, con enlace a `/transparencia`), qué ves y qué no, aviso legal vigente (`qx-markdown` + `qx-hash`), derechos Ley 1581/2012 y cómo verificar un expediente. |
 
 ## Piezas
 
@@ -63,7 +63,9 @@ normativos con la clave anon (RLS `*_select_publico`). Rutas en `infracciones.ro
   instantes UTC, festivo nacional y local, carro y moto, filas reales del lote 21, y `evaluarDigito` ≡ `evaluarPicoPlaca`
   en 6 casos), `valores.spec.ts`, `recordatorio.logica.spec.ts`,
   `recordatorio-pico-placa.service.spec.ts` (exactamente 4 claves, «Olvidar», fallo cerrado),
-  `recordatorio-pico-placa.component.spec.ts` (semáforo y casilla) y `pico-placa.component.spec.ts` (sin placa en el almacenamiento).
+  `recordatorio-pico-placa.component.spec.ts` (semáforo y casilla), `pico-placa.component.spec.ts` (sin placa en el almacenamiento)
+  y `transparencia.component.spec.ts` (sección de IA con enlace a `/transparencia`, sin revisión humana universal, los
+  cierres automáticos, 9 pasos y sin vocabulario del análisis).
 - Playwright: `e2e/infracciones.spec.ts` (catálogo, pico y placa sin persistencia, transparencia sin
   vocabulario del motor, axe por ruta).
 
@@ -77,8 +79,9 @@ normativos con la clave anon (RLS `*_select_publico`). Rutas en `infracciones.ro
 `pantalla-pico-placa`, `input-placa`, `tipo-<tipo_vehiculo>`, `input-fecha`, `input-hora`, `btn-ahora`,
 `picoplaca-resultado` (+ `data-motivo`, `data-tono`), `picoplaca-detalle`, `picoplaca-semana`,
 `semana-dia-<1..7>`, `aviso-privacidad-placa`, `btn-reintentar-pp` ·
-`pantalla-transparencia`, `recorrido-foto`, `recorrido-paso-<1..9>`, `recorrido-panel`, `btn-paso-anterior`,
-`btn-paso-siguiente`, `quien-decide`, `que-ves`, `tus-datos`, `aviso-legal`, `aviso-titulo`, `aviso-version`,
+`pantalla-infracciones-transparencia` (`pantalla-transparencia` es de `/transparencia`), `recorrido-foto`,
+`recorrido-paso-<1..9>`, `recorrido-panel`, `btn-paso-anterior`, `btn-paso-siguiente`, `quien-decide`,
+`cierres-automaticos`, `seccion-ia`, `lnk-transparencia-cifras`, `que-ves`, `tus-datos`, `aviso-legal`, `aviso-titulo`, `aviso-version`,
 `aviso-detalle`, `aviso-no-disponible`, `como-verificar`, `lnk-verificar-expediente`.
 Recordatorio (DA-41): `recordatorio-toggle`, `chk-recordar-digito`, `recordatorio-guardado`, `btn-olvidar-digito`,
 `btn-actualizar-digito`; en la portada `recordatorio-pico-placa` (`data-tono`, `data-motivo`), `lnk-recordatorio-detalle`.

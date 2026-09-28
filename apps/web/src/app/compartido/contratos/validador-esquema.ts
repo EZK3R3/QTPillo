@@ -5,10 +5,12 @@ import { Validator, type OutputUnit, type Schema } from '@cfworker/json-schema';
  * `new Function`, así la CSP sigue sin `unsafe-eval` (DA-29). Los esquemas son los mismos archivos de
  * `packages/contracts/schemas/` (fuente única, DA-26) y cada uno se carga con `import()` solo cuando una
  * pantalla lo necesita. La base sigue siendo quien decide: aquí solo se evita una llamada que fallaría.
- * Los dos últimos son respuestas de la API de custodia (`url_evidencia.v1`, `decision_registrada.v1`): en ejecución
- * la web las comprueba con las guardas síncronas de `compartido/clientes/api-custodia.logica.ts` y no las valida aquí;
- * están disponibles para validarlas contra el JSON Schema completo, y `guardas-contrato.spec.ts` ata esas guardas (y
- * las de `captura/ingesta/ingesta-api.logica.ts`) a los esquemas y ejemplos de `packages/contracts`.
+ * Las respuestas de la API de custodia (`url_evidencia.v1`, `decision_registrada.v1`): en ejecución la web las comprueba
+ * con las guardas síncronas de `compartido/clientes/api-custodia.logica.ts` y no las valida aquí; están disponibles para
+ * validarlas contra el JSON Schema completo, y `guardas-contrato.spec.ts` ata esas guardas (y las de
+ * `captura/ingesta/ingesta-api.logica.ts`) a los esquemas y ejemplos de `packages/contracts`. Las salidas de
+ * `metricas_operacion()`, `metricas_uso()` (pestañas del backoffice) y `estadisticas_publicas()` (`/transparencia`) se
+ * validan aquí antes de pintarlas.
  */
 export type NombreEsquema =
   | 'evaluacion_corrida.v1'
@@ -28,7 +30,10 @@ export type NombreEsquema =
   | 'listado_reportes.v1'
   | 'decision_integracion.v1'
   | 'verificacion_expediente.v1'
-  | 'estadisticas_integracion.v1';
+  | 'estadisticas_integracion.v1'
+  | 'metricas_operacion.v1'
+  | 'metricas_uso.v1'
+  | 'estadisticas_publicas.v1';
 
 export interface ErrorEsquema {
   /** JSON Pointer de la instancia (`/metas/0/objetivo`); `/` para la raíz. */
@@ -69,6 +74,9 @@ const CARGADORES: Readonly<Record<NombreEsquema, Cargador>> = {
   'decision_integracion.v1': () => import('@contratos/schemas/decision_integracion.v1.json').then(esquemaDe),
   'verificacion_expediente.v1': () => import('@contratos/schemas/verificacion_expediente.v1.json').then(esquemaDe),
   'estadisticas_integracion.v1': () => import('@contratos/schemas/estadisticas_integracion.v1.json').then(esquemaDe),
+  'metricas_operacion.v1': () => import('@contratos/schemas/metricas_operacion.v1.json').then(esquemaDe),
+  'metricas_uso.v1': () => import('@contratos/schemas/metricas_uso.v1.json').then(esquemaDe),
+  'estadisticas_publicas.v1': () => import('@contratos/schemas/estadisticas_publicas.v1.json').then(esquemaDe),
 };
 
 /**

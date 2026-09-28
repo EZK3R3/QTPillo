@@ -8,7 +8,7 @@ import { validarContraEsquema, type ErrorEsquema } from '../../../compartido/con
 import type { FilaTabla } from '../../../compartido/graficas/tabla-datos.component';
 import {
   VISTAS_EN_VIVO,
-  aFilaTabla,
+  filasVista,
   metasDuplicadas,
   normalizarFilas,
   traducirErrorMetricas,
@@ -146,14 +146,23 @@ export class MetricasService {
     return { metas, version: data.version, valida: true, errores: [], ausente: false };
   }
 
-  /** Las siete vistas en vivo, cada una con su propio resultado o error: una que falle no oculta a las demás. */
+  /**
+   * Las siete vistas en vivo, cada una con su propio resultado o error: una que falle no oculta a las demás. Cada vista
+   * pide sus columnas (`seleccion`), su límite de filas y, si lo declara, el conteo exacto (`v_integridad_cadena`: una
+   * fila con `pct_integros` y el número de expedientes con cadena).
+   */
   async enVivo(): Promise<VistaEnVivoCargada[]> {
     return Promise.all(
       VISTAS_EN_VIVO.map(async (definicion) => {
-        const { data, error } = await this.ejecutar(() => this.supabase.cliente.from(definicion.vista).select('*'));
-        if (error) return { ...definicion, filas: [], error: traducirErrorMetricas(error).codigo };
-        const filas = ((data ?? []) as readonly Record<string, unknown>[]).map(aFilaTabla);
-        return { ...definicion, filas, error: null };
+        const respuesta = await this.ejecutar(() => {
+          const consulta = this.supabase.cliente
+            .from(definicion.vista)
+            .select(definicion.seleccion ?? '*', definicion.conteo ? { count: 'exact' } : undefined);
+          return definicion.limite ? consulta.limit(definicion.limite) : consulta;
+        });
+        if (respuesta.error) return { ...definicion, filas: [], error: traducirErrorMetricas(respuesta.error).codigo };
+        const total = 'count' in respuesta && typeof respuesta.count === 'number' ? respuesta.count : null;
+        return { ...definicion, filas: filasVista(definicion, respuesta.data, total), error: null };
       }),
     );
   }

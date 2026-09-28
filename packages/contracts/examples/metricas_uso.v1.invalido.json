@@ -1,0 +1,36 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/metricas_uso.v1.json",
+  "description": "Ejemplo INVALIDO. Debe RECHAZARSE por seis motivos independientes: (1) visitantes_unicos en la raiz: una visita es una carga, nunca una persona (additionalProperties: false); (2) visitas.por_plataforma con windows, fuera de la lista cerrada; (3) vistas con la ruta concreta de un reporte en lugar del patron; (4) vitales con FID, que no es una de las metricas medidas, y n 0; (5) errores con codigo en texto libre; (6) verificacion con resultado aprobado: nunca el estado del reporte.",
+  "value": {
+    "version": 1,
+    "desde": "2026-09-25",
+    "hasta": "2026-09-27",
+    "generado_en": "2026-09-27T19:31:12.004511+00:00",
+    "visitantes_unicos": 40,
+    "visitas": {
+      "total": 57,
+      "por_dia": [
+        { "dia": "2026-09-25", "visitas": 18 },
+        { "dia": "2026-09-26", "visitas": 22 },
+        { "dia": "2026-09-27", "visitas": 17 }
+      ],
+      "por_plataforma": { "android": 38, "ios": 11, "escritorio": 7, "otra": 1, "windows": 7 },
+      "por_modo": { "app": 21, "navegador": 36 },
+      "por_pantalla": { "movil": 47, "tableta": 3, "escritorio": 7 }
+    },
+    "vistas": [
+      { "ruta": "/mis-reportes/5e8d1c2b-7a6f-4e3d-9c1b-0a2f3e4d5c6b", "n": 1 }
+    ],
+    "embudo_captura": [],
+    "vitales": [
+      { "metrica": "FID", "ruta": "/", "p75": 12, "n": 0 }
+    ],
+    "errores": [
+      { "codigo": "no se pudo enviar", "n": 2 }
+    ],
+    "accesibilidad": [],
+    "verificacion": [
+      { "resultado": "aprobado", "n": 3 }
+    ]
+  }
+}

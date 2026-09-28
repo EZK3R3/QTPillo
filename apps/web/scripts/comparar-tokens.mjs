@@ -1,10 +1,14 @@
 #!/usr/bin/env node
 /**
  * E9.4: `packages/contracts/design/quipux-tokens.json` (fuente de la marca, diseno-marca.md §3.2) y
- * `src/styles/tokens.css` (§3.1) declaran los mismos colores. Este script compara el tema claro token por
- * token con `MAPA_TOKENS` (color.brand, text, surface, border y state → `--qx-*`) y termina con exit 1 si
- * algún valor difiere o falta en alguno de los dos archivos. Solo el tema claro: el oscuro (§12) no está en
- * el JSON y lo audita auditar-contraste.mjs. Sin dependencias; encadenado en `pnpm --filter web check`.
+ * `src/styles/tokens.css` (§3.1) declaran los mismos colores. Este script compara token por token:
+ *   - el tema claro con `MAPA_TOKENS` (color.brand, text, surface, border y state → `--qx-*`);
+ *   - el alto contraste (§11) con `MAPA_TOKENS_ALTO`: `color.contraste_alto.claro.*` con lo que declara
+ *     `:root[data-contraste="alto"]` y `color.contraste_alto.oscuro.*` con `:root[data-theme="dark"][data-contraste="alto"]`
+ *     (auditar-contraste.mjs exige que el bloque de `@media` sea idéntico). Aquí también cuenta al revés: un color
+ *     del alto contraste sin ruta en el JSON es una diferencia.
+ * Termina con exit 1 si algún valor difiere o falta en alguno de los dos archivos. El oscuro por defecto (§12) no
+ * está en el JSON y lo audita auditar-contraste.mjs. Sin dependencias; encadenado en `pnpm --filter web check`.
  *
  * Uso: node scripts/comparar-tokens.mjs [--json <ruta>] [--css <ruta>]
  */
@@ -53,6 +57,37 @@ export const MAPA_TOKENS = Object.freeze({
   'color.state.neutral.fill': '--qx-neutral-fill',
 });
 
+/** Temas del alto contraste en el JSON (`color.contraste_alto.<tema>`). */
+export const TEMAS_ALTO = Object.freeze(['claro', 'oscuro']);
+
+/** Ruta dentro de `color.contraste_alto.<tema>` → variable CSS que redefine el alto contraste. */
+export const MAPA_TOKENS_ALTO = Object.freeze({
+  'text.default': '--qx-text',
+  'text.body': '--qx-text-body',
+  'text.muted': '--qx-text-muted',
+  'text.link': '--qx-text-link',
+  'surface.base': '--qx-bg',
+  'surface.subtle': '--qx-bg-subtle',
+  'surface.sunken': '--qx-bg-sunken',
+  'border.default': '--qx-border',
+  'border.soft': '--qx-border-soft',
+  'state.success.fg': '--qx-success',
+  'state.success.bg': '--qx-success-bg',
+  'state.success.fill': '--qx-success-fill',
+  'state.warning.fg': '--qx-warning',
+  'state.warning.bg': '--qx-warning-bg',
+  'state.warning.fill': '--qx-warning-fill',
+  'state.danger.fg': '--qx-danger',
+  'state.danger.bg': '--qx-danger-bg',
+  'state.danger.fill': '--qx-danger-fill',
+  'state.info.fg': '--qx-info',
+  'state.info.bg': '--qx-info-bg',
+  'state.info.fill': '--qx-info-fill',
+  'state.neutral.fg': '--qx-neutral',
+  'state.neutral.bg': '--qx-neutral-bg',
+  'state.neutral.fill': '--qx-neutral-fill',
+});
+
 /** Valor en `objeto` de la ruta con puntos; `undefined` si falta un tramo. */
 export function leerRuta(objeto, ruta) {
   return ruta.split('.').reduce((actual, tramo) => (actual !== null && typeof actual === 'object' ? actual[tramo] : undefined), objeto);
@@ -78,6 +113,31 @@ export function compararTokens(json, css, mapa = MAPA_TOKENS) {
   return diferencias;
 }
 
+/**
+ * Compara `color.contraste_alto` del JSON con los bloques de alto contraste del CSS (lo que cada bloque declara,
+ * no la cascada). Mismas diferencias `{ ruta, token, json, css }`; un color del CSS sin ruta en `mapa` sale con
+ * `ruta` = `color.contraste_alto.<tema>` y `json: null`.
+ */
+export function compararTokensAlto(json, css, mapa = MAPA_TOKENS_ALTO) {
+  const { propios } = leerTemas(css).alto;
+  const bloques = { claro: propios.claro, oscuro: propios.oscuroManual };
+  const mapeados = new Set(Object.values(mapa));
+  const diferencias = [];
+  for (const tema of TEMAS_ALTO) {
+    const grupo = `color.contraste_alto.${tema}`;
+    for (const [subruta, token] of Object.entries(mapa)) {
+      const ruta = `${grupo}.${subruta}`;
+      const enJson = normalizarHex(leerRuta(json, ruta));
+      const enCss = bloques[tema][token] ?? null;
+      if (enJson === null || enCss === null || enJson !== enCss) diferencias.push({ ruta, token, json: enJson, css: enCss });
+    }
+    for (const [token, valor] of Object.entries(bloques[tema])) {
+      if (!mapeados.has(token)) diferencias.push({ ruta: grupo, token, json: null, css: valor });
+    }
+  }
+  return diferencias;
+}
+
 function leerArgumento(argumentos, nombre) {
   const indice = argumentos.indexOf(nombre);
   return indice >= 0 && argumentos[indice + 1] ? resolve(raizWeb, argumentos[indice + 1]) : null;
@@ -89,12 +149,15 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const rutaCss = leerArgumento(argumentos, '--css') ?? RUTA_CSS;
   const json = JSON.parse(readFileSync(rutaJson, 'utf8'));
   const css = readFileSync(rutaCss, 'utf8');
-  const diferencias = compararTokens(json, css);
+  const diferencias = [...compararTokens(json, css), ...compararTokensAlto(json, css)];
   if (diferencias.length) {
-    console.error(`comparar-tokens: ${diferencias.length} token(es) difieren entre quipux-tokens.json y tokens.css (tema claro):`);
-    for (const d of diferencias) console.error(`  ${d.ruta.padEnd(30)} ${d.token.padEnd(20)} json ${d.json ?? '—'}  css ${d.css ?? '—'}`);
-    console.error('comparar-tokens: un cambio de color actualiza diseno-marca.md §3 y los dos archivos a la vez (E9.4).');
+    console.error(`comparar-tokens: ${diferencias.length} token(es) difieren entre quipux-tokens.json y tokens.css (tema claro y alto contraste):`);
+    for (const d of diferencias) console.error(`  ${d.ruta.padEnd(48)} ${d.token.padEnd(20)} json ${d.json ?? '—'}  css ${d.css ?? '—'}`);
+    console.error('comparar-tokens: un cambio de color actualiza diseno-marca.md (§3 o §11) y los dos archivos a la vez (E9.4).');
     process.exit(1);
   }
-  console.log(`comparar-tokens: ${Object.keys(MAPA_TOKENS).length} tokens del tema claro coinciden entre quipux-tokens.json y tokens.css.`);
+  const alto = Object.keys(MAPA_TOKENS_ALTO).length;
+  console.log(
+    `comparar-tokens: ${Object.keys(MAPA_TOKENS).length} tokens del tema claro y ${alto * TEMAS_ALTO.length} del alto contraste (${alto} en claro y ${alto} en oscuro) coinciden entre quipux-tokens.json y tokens.css.`,
+  );
 }

@@ -2,7 +2,7 @@
 -- QTPillo · test 10 · cola de analisis en tabla, jobs programados y retencion
 -- Garantia: el worker opera la cola SOLO por funciones (tomar con SKIP LOCKED, latir,
 -- reintentar con backoff, marcar incompleto, cancelar); tres fallos dejan el reporte en
--- error_analisis; un worker muerto se recupera por el job; los 4 jobs existen; y la
+-- error_analisis; un worker muerto se recupera por el job; los 6 jobs existen; y la
 -- retencion borra binarios y campos de negocio pero NUNCA la cadena.
 -- =============================================================================
 begin;
@@ -20,19 +20,30 @@ end
 $$;
 select * from no_plan();
 
--- ── Los cuatro jobs, y ninguna cola externa ─────────────────────────────────
+-- ── Los seis jobs, y ninguna cola externa ───────────────────────────────────
 select hasnt_schema('pgmq', 'no hay esquema de mensajeria: la cola es public.analisis');
 select is((select count(*)::int from cron.job
             where jobname in ('retencion_diaria','retencion_reconciliar',
-                              'analisis_recuperar_colgados','ping_actividad')), 4,
-  'los cuatro jobs estan programados');
-select is((select count(*)::int from cron.job), 4, 'y no hay ningun otro');
+                              'analisis_recuperar_colgados','ping_actividad',
+                              'estadisticas_publicas_refrescar','retencion_eventos_uso')), 6,
+  'los seis jobs estan programados');
+select is((select count(*)::int from cron.job), 6, 'y no hay ningun otro');
 select is((select schedule from cron.job where jobname = 'retencion_diaria'), '15 3 * * *',
   'retencion_diaria a las 03:15');
 select is((select schedule from cron.job where jobname = 'retencion_reconciliar'), '*/10 * * * *',
   'retencion_reconciliar cada 10 minutos: cierra el ciclo asincrono del borrado');
 select is((select schedule from cron.job where jobname = 'analisis_recuperar_colgados'), '*/5 * * * *',
   'analisis_recuperar_colgados cada 5 minutos');
+select is((select schedule from cron.job where jobname = 'estadisticas_publicas_refrescar'), '7 * * * *',
+  'estadisticas_publicas_refrescar cada hora, al minuto 7');
+select ok(
+  (select command like '%calcular_estadisticas_publicas()%' from cron.job where jobname = 'estadisticas_publicas_refrescar'),
+  'y escribe la instantanea con calcular_estadisticas_publicas()');
+select is((select schedule from cron.job where jobname = 'retencion_eventos_uso'), '45 3 * * *',
+  'retencion_eventos_uso a las 03:45');
+select ok(
+  (select command like '%retencion_eventos_uso()%' from cron.job where jobname = 'retencion_eventos_uso'),
+  'y borra los eventos de uso de mas de 90 dias con retencion_eventos_uso()');
 select is((select schedule from cron.job where jobname = 'ping_actividad'), '0 */6 * * *',
   'ping_actividad cada 6 horas');
 select ok(

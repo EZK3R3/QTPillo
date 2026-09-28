@@ -10,9 +10,25 @@ import { CatalogoService } from '../funcionalidades/infracciones/catalogo.servic
 import { RecordatorioPicoPlacaService } from '../funcionalidades/infracciones/recordatorio-pico-placa.service';
 import type { RecordatorioDigito } from '../funcionalidades/infracciones/recordatorio.logica';
 import { ReportesService } from '../funcionalidades/seguimiento/reportes.service';
+import { VOCABULARIO_MOTOR, problemasDeVocabulario, volcarTextoYAtributos } from '../compartido/institucional/vocabulario.fixtures';
 import { InicioComponent } from './inicio.component';
+import { PAUTAS_SEGURIDAD } from './seguridad-primero.component';
 
 /** R1 / S1–S4 / S9 — la portada es el hub: CTA dominante, accesos, panel de acceso y recordatorio diferidos. */
+
+/**
+ * jsdom no trae IntersectionObserver: el `@defer (on viewport)` del resumen de cifras lo necesita para registrar su
+ * disparador. Un observador inerte basta: estas pruebas resuelven los bloques diferidos a mano.
+ */
+class ObservadorInerte {
+  observe = (): void => undefined;
+  unobserve = (): void => undefined;
+  disconnect = (): void => undefined;
+  takeRecords = (): [] => [];
+}
+if (typeof globalThis.IntersectionObserver !== 'function') {
+  Object.defineProperty(globalThis, 'IntersectionObserver', { value: ObservadorInerte, configurable: true, writable: true });
+}
 
 function montar(
   op: { usuario?: { id: string; is_anonymous: boolean; email?: string } | null; rol?: RolUsuario | null; recordatorio?: RecordatorioDigito | null; galeria?: '' | 'demo' } = {},
@@ -56,8 +72,13 @@ function montar(
   fixture.detectChanges();
   const raiz = fixture.nativeElement as HTMLElement;
   const porTestid = (id: string) => raiz.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+  /**
+   * Resuelve el diferido del panel de acceso y del recordatorio (el primero de la plantilla). El resumen de cifras
+   * (segundo, `qx-cifras-portada`) se queda en su reserva: su contenido y su spec son del change de métricas.
+   */
   const completarDiferidos = async () => {
-    for (const bloque of await fixture.getDeferBlocks()) await bloque.render(DeferBlockState.Complete);
+    const [panel] = await fixture.getDeferBlocks();
+    await panel?.render(DeferBlockState.Complete);
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
@@ -120,5 +141,52 @@ describe('InicioComponent (hub del ciudadano)', () => {
     expect(porTestid('recordatorio-pico-placa')).not.toBeNull();
     expect(catalogo.cargarPicoPlaca).toHaveBeenCalled();
     expect(raiz.textContent).not.toMatch(/score|señal|confianza/i);
+  });
+
+  it('R1.12: «Tu seguridad primero» sin botones nuevos; la Línea 123 es un enlace tel: y los botones siguen siendo dos', async () => {
+    const { porTestid, completarDiferidos } = montar();
+    const seguridad = porTestid('seguridad-primero')!;
+    expect(seguridad.querySelector('h2')?.textContent?.trim()).toBe('Tu seguridad primero');
+    expect([...seguridad.querySelectorAll('li')].map((li) => li.textContent?.trim())).toEqual(PAUTAS_SEGURIDAD);
+    const texto = seguridad.textContent ?? '';
+    expect(texto).toContain('No reportes mientras conduces');
+    expect(texto).toContain('confrontes');
+    expect(texto).toContain('espacio público');
+    expect(porTestid('lnk-llamar-123-inicio')?.getAttribute('href')).toBe('tel:123');
+    expect(seguridad.querySelector('button')).toBeNull();
+    // Entre la portada y «Cómo funciona».
+    expect(porTestid('como-funciona')!.compareDocumentPosition(seguridad) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    await completarDiferidos();
+    const botones = [...(porTestid('pantalla-inicio')?.querySelectorAll('button') ?? [])].map((b) => b.getAttribute('data-testid'));
+    expect(botones).toEqual(['btn-reportar', 'btn-enviar-acceso']);
+  });
+
+  it('R1.12: el resumen de cifras es una ranura diferida al acercarse a la vista, con su espacio reservado, antes de la consulta rápida', async () => {
+    const { fixture, porTestid } = montar();
+    expect(await fixture.getDeferBlocks()).toHaveLength(2);
+    const reserva = porTestid('reserva-cifras')!;
+    expect(reserva.classList.contains('qx-reserva-cifras')).toBe(true);
+    expect(reserva.getAttribute('aria-hidden')).toBe('true');
+    expect(porTestid('garantias')!.compareDocumentPosition(reserva) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(reserva.compareDocumentPosition(porTestid('consulta-rapida')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('veracidad: ninguna infracción se aprueba sin revisión humana, sin prometer que una persona toma cada decisión', () => {
+    const { raiz, porTestid } = montar();
+    const texto = (raiz.textContent ?? '').replace(/\s+/g, ' ');
+    expect(texto).not.toMatch(/cada decisión la toma una persona|siempre toma una persona|toma la decisión|una persona la revisa y/i);
+    expect(texto).toContain('Ninguna infracción se aprueba sin que una persona la revise.');
+    expect(porTestid('paso-4')?.textContent).toContain('Ninguna infracción se aprueba sin que una persona del equipo de validación la revise.');
+    expect(porTestid('garantias')?.textContent).toContain('ninguna infracción se aprueba sin que una persona la revise');
+    // Mismos testids, cuatro pasos y cuatro garantías.
+    expect(raiz.querySelectorAll('[data-testid="como-funciona"] li.paso')).toHaveLength(4);
+    expect(porTestid('garantias')?.querySelectorAll('li')).toHaveLength(4);
+  });
+
+  it('sin vocabulario del motor en texto ni atributos, y sin jerga técnica ni porcentajes en el texto (como los e2e de /)', async () => {
+    const { raiz, completarDiferidos } = montar();
+    await completarDiferidos();
+    expect(VOCABULARIO_MOTOR.test(volcarTextoYAtributos(raiz))).toBe(false);
+    expect(problemasDeVocabulario(raiz.textContent ?? '')).toEqual([]);
   });
 });

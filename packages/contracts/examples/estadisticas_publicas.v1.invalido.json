@@ -1,0 +1,37 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/estadisticas_publicas.v1.json",
+  "description": "Ejemplo INVALIDO. Debe RECHAZARSE por seis motivos independientes: (1) k 3, por debajo del piso de 5; (2) score_promedio en la raiz: el score nunca se publica (additionalProperties: false); (3) totales.rechazados publicado con n 3 (una cifra publicada nunca es menor que 5); (4) totales.aprobados suprimido pero con n 12 (suprimida exige n null); (5) por_codigo con D.02, fuera de la lista, y con ciudad (sin geografia); (6) por_mes con mes 2026-9 fuera del formato AAAA-MM.",
+  "value": {
+    "version": 1,
+    "generado_en": "2026-09-27T14:07:00.412958+00:00",
+    "k": 3,
+    "score_promedio": 71.4,
+    "totales": {
+      "recibidos": { "n": 148, "suprimido": false },
+      "en_proceso": { "n": 21, "suprimido": false },
+      "decididos_por_persona": { "n": 96, "suprimido": false },
+      "aprobados": { "n": 12, "suprimido": true },
+      "rechazados": { "n": 3, "suprimido": false },
+      "no_verificables": { "n": 31, "suprimido": false }
+    },
+    "ultimos_30_dias": {
+      "recibidos": { "n": 95, "suprimido": false },
+      "en_proceso": { "n": 19, "suprimido": false },
+      "decididos_por_persona": { "n": 55, "suprimido": false },
+      "aprobados": { "n": 44, "suprimido": false },
+      "rechazados": { "n": 11, "suprimido": false },
+      "no_verificables": { "n": 21, "suprimido": false }
+    },
+    "mediana_horas_decision_90d": 18.5,
+    "integridad": {
+      "expedientes": { "n": 148, "suprimido": false },
+      "integros": { "n": 148, "suprimido": false }
+    },
+    "por_codigo": [
+      { "codigo": "D.02", "n": 9, "suprimido": false, "ciudad": "Medellin" }
+    ],
+    "por_mes": [
+      { "mes": "2026-9", "recibidos": { "n": 87, "suprimido": false }, "aprobados": { "n": 41, "suprimido": false } }
+    ]
+  }
+}

@@ -118,6 +118,13 @@ export const MODULOS_AJENOS = {
     'src/app/funcionalidades/seguimiento/',
     'src/app/funcionalidades/cuenta/',
     'src/app/funcionalidades/infracciones/',
+    // Páginas institucionales públicas del portal: el pie del personal las enlaza en el portal, nunca las carga.
+    'src/app/funcionalidades/privacidad/',
+    'src/app/funcionalidades/legal/',
+    'src/app/funcionalidades/accesibilidad/',
+    'src/app/funcionalidades/como-funciona/',
+    'src/app/funcionalidades/transparencia/',
+    'src/app/funcionalidades/institucional/',
   ],
   todo: [],
 };

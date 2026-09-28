@@ -1,6 +1,6 @@
 {
   "$comentario": "Umbrales de cobertura de líneas por capa (DA-31). Solo pueden subir: scripts/umbral-cobertura.mjs falla si un valor baja respecto a los pisos de DA-31 o al JSON commiteado en origin/development. Rutas relativas a apps/web; los patrones admiten *, ** y {a,b}.",
-  "global": { "lineas": 85 },
+  "global": { "lineas": 90 },
   "capas": {
     "cola": {
       "modo": "agregada",
@@ -16,7 +16,7 @@
     },
     "captura": {
       "modo": "agregada",
-      "lineas": 85,
+      "lineas": 90,
       "patrones": ["src/app/funcionalidades/captura/**"]
     },
     "administracion": {
@@ -56,7 +56,20 @@
         "src/app/funcionalidades/backoffice/expediente/lectura.ts",
         "src/app/compartido/custodia/firma.logica.ts",
         "src/app/compartido/custodia/payload-custodia.ts",
-        "src/app/compartido/ui/seleccion-vehiculo.logica.ts"
+        "src/app/compartido/ui/seleccion-vehiculo.logica.ts",
+        "src/app/compartido/ui/documento-legal.logica.ts",
+        "src/app/compartido/ui/encabezado-pagina.logica.ts",
+        "src/app/compartido/institucional/contacto-institucional.logica.ts",
+        "src/app/compartido/institucional/rutas-publicas.ts",
+        "src/app/funcionalidades/institucional/contacto.contenido.ts",
+        "src/app/compartido/accesibilidad/*.logica.ts",
+        "src/app/compartido/accesibilidad/aplicador-accesibilidad.ts",
+        "src/app/compartido/medicion/*.logica.ts",
+        "src/app/funcionalidades/backoffice/metricas/operacion/*.logica.ts",
+        "src/app/funcionalidades/backoffice/metricas/uso/*.logica.ts",
+        "src/app/funcionalidades/transparencia/*.logica.ts",
+        "src/app/compartido/privacidad/*.logica.ts",
+        "src/app/funcionalidades/privacidad/*.logica.ts"
       ]
     }
   }

@@ -1,0 +1,45 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/metricas_operacion.v1.json",
+  "description": "Ejemplo INVALIDO. Debe RECHAZARSE por seis motivos independientes: (1) origen mixto: un solo origen por respuesta (DA-12); (2) reporte_ids en la raiz: sin identificadores de reportes (additionalProperties: false); (3) ciudad_id con el nombre de la ciudad en lugar del codigo DANE; (4) volumen[0].por_estado sin purgado y con archivado, fuera del enum estado_reporte; (5) tiempos.captura_recepcion.p50_s negativo; (6) mapa_horario con hora 24 y dia_semana 0.",
+  "value": {
+    "version": 1,
+    "origen": "mixto",
+    "desde": "2026-09-21",
+    "hasta": "2026-09-27",
+    "ciudad_id": "Medellin",
+    "generado_en": "2026-09-27T19:30:05.118204+00:00",
+    "reporte_ids": ["5e8d1c2b-7a6f-4e3d-9c1b-0a2f3e4d5c6b"],
+    "volumen": [
+      { "dia": "2026-09-21", "total": 3, "por_estado": { "recibido": 0, "en_analisis": 0, "error_analisis": 0, "descartado": 0, "en_revision": 0, "aprobado": 2, "rechazado": 1, "devuelto": 0, "duplicado": 0, "archivado": 0 } }
+    ],
+    "embudo": {
+      "recibidos": 3,
+      "analizados": 3,
+      "en_revision": 0,
+      "aprobados": 2,
+      "rechazados": 1,
+      "devueltos": 0,
+      "descartados": 0,
+      "duplicados": 0,
+      "error_analisis": 0
+    },
+    "tiempos": {
+      "captura_recepcion": { "p50_s": -3.5, "p95_s": 12.0, "n": 3 },
+      "recepcion_analisis": { "p50_s": 21.5, "p95_s": 64.0, "n": 3 },
+      "recepcion_decision": { "p50_s": null, "p95_s": null, "n": 0 }
+    },
+    "cola": { "consumidor": "worker", "pendientes": 0, "en_proceso": 0, "mas_antigua_s": null },
+    "bandas_decision": [],
+    "concordancia": { "n": 2, "coincide": 2, "corregido": 0, "sin_propuesta": 0 },
+    "mapa_horario": [
+      { "dia_semana": 0, "hora": 24, "n": 3 }
+    ],
+    "plataformas": [],
+    "integridad": { "expedientes": 3, "integros": 3 },
+    "custodia": {
+      "sellos": { "pendiente": 0, "confirmado": 3, "fallido": 0 },
+      "firmas": { "firmadas": 3, "pendientes": 0 }
+    },
+    "sin_origen": { "reportes": 0 }
+  }
+}

@@ -9,6 +9,11 @@
  * CAPTCHA (`captchaOrigenes`) entran en `script-src` y `frame-src` solo cuando hay clave (DA-19). El origen del
  * servidor MCP (`mcpUrl`) entra en `connect-src` porque la consola de integración lo llama con `fetch`.
  *
+ * Fuentes (D3, R2.14): Lato y JetBrains Mono salen del propio origen (@fontsource, `src/styles/fuentes.css`), así que
+ * `font-src` y `style-src` solo admiten `'self'` (más `'unsafe-inline'` en estilos, que usan los componentes) y ninguna
+ * visita contacta a un tercero por defecto. `X-Frame-Options: DENY` repite `frame-ancestors 'none'` para los navegadores
+ * que no aplican esa directiva (endurecimiento de la Res. MinTIC 1519 de 2020, Anexo 3, tomada como modelo).
+ *
  * Por superficie (DA-54): el backoffice no captura, así que su `Permissions-Policy` niega también cámara y ubicación;
  * portal y todo las permiten al propio origen. El otro origen (portal ↔ backoffice) nunca entra en `connect-src` ni en
  * `form-action`: se llega a él navegando con `location.assign` o un enlace. `Referrer-Policy: no-referrer` en todas: el
@@ -53,8 +58,8 @@ export function politicaContenido({ supabaseUrl = '', apiUrl = '', mcpUrl = '', 
   return [
     "default-src 'self'",
     `script-src ${scripts.join(' ')}`,
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-    'font-src https://fonts.gstatic.com',
+    "style-src 'self' 'unsafe-inline'",
+    "font-src 'self'",
     `img-src ${imagenes.join(' ')}`,
     `connect-src ${conexion.join(' ')}`,
     ...(captchaOrigenes.length ? [`frame-src ${captchaOrigenes.join(' ')}`] : []),
@@ -84,6 +89,7 @@ export function cabecerasHosting({ superficie = 'todo', ...opciones } = {}) {
   return {
     'Content-Security-Policy': politicaContenido({ ...opciones, wasm: SUPERFICIES_CON_WASM.includes(superficie) }),
     'Strict-Transport-Security': 'max-age=63072000; includeSubDomains',
+    'X-Frame-Options': 'DENY',
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
     'Permissions-Policy': permisos,

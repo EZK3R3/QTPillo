@@ -2,20 +2,46 @@
 /**
  * Auditoría de contraste WCAG 2.1 de los tokens de src/styles/tokens.css. Sin dependencias.
  *
- * Lee el bloque `:root` claro y el bloque `:root[data-theme="dark"]` (que se superpone al claro),
- * comprueba que el bloque `@media (prefers-color-scheme: dark)` declara exactamente los mismos
- * valores que el conmutador manual, y mide cada par texto/fondo que pintan los componentes:
+ * Lee las reglas de tokens.css por selector (también dentro de `@media (prefers-color-scheme: dark)`):
+ *   - `:root` (claro) y `:root[data-theme="dark"]` (se superpone al claro); el bloque
+ *     `@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) }` debe declarar exactamente lo mismo;
+ *   - el alto contraste: `:root[data-contraste="alto"]` (claro) y su variante oscura, declarada igual en
+ *     `@media (prefers-color-scheme: dark) { :root:not([data-theme="light"])[data-contraste="alto"] }` y en
+ *     `:root[data-theme="dark"][data-contraste="alto"]`, que además redefine todo lo que redefine el claro
+ *     (si no, en modo oscuro heredaría un valor del alto contraste claro).
+ *
+ * Temas por defecto (claro y oscuro), texto ≥ 4,5:1 (AA) en los pares de `pares()`:
  *   - `--qx-{success,warning,danger,info,neutral}` sobre su `-bg`, sobre `--qx-bg` y sobre `--qx-bg-subtle`;
- *   - `--qx-text-muted` y `--qx-text-link` sobre `--qx-bg` y `--qx-bg-subtle`.
- * Imprime una tabla por tema y termina con exit 1 si algún par baja de 4,5:1 (AA texto normal)
- * o si los dos bloques oscuros divergen.
+ *   - `--qx-text-muted` y `--qx-text-link` sobre `--qx-bg` y `--qx-bg-subtle`; `--qx-white` sobre `--qx-blue`;
+ *   - y el anillo de foco (WCAG 1.4.11): `0 0 0 3px` con un color opaco, ≥ 3:1 sobre las tres superficies.
+ * Alto contraste (claro y oscuro):
+ *   - texto ≥ 7:1 (AAA): los mismos pares más `paresTextoAlto()` (títulos, cuerpo, secundario y enlaces sobre las
+ *     tres superficies, cuerpo sobre cada `-bg`, texto invertido sobre `--qx-text`);
+ *   - componentes ≥ 3:1: `paresComponentesAlto()` (bordes sobre las tres superficies; relleno de cada estado sobre
+ *     las tres superficies y sobre su `-bg`) y el anillo de foco, que debe ser `0 0 0 3px` con un color opaco.
+ * Imprime una tabla por tema y termina con exit 1 si algún par baja de su mínimo o si la estructura de bloques falla.
  */
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const MINIMO_AA = 4.5;
+export const MINIMO_AAA = 7;
+export const MINIMO_COMPONENTE = 3;
 export const ESTADOS = ['success', 'warning', 'danger', 'info', 'neutral'];
+export const SUPERFICIES = ['--qx-bg', '--qx-bg-subtle', '--qx-bg-sunken'];
+
+/** Selectores (normalizados) de los bloques de tema de tokens.css. */
+export const SELECTORES = Object.freeze({
+  claro: ':root',
+  oscuroManual: ':root[data-theme="dark"]',
+  oscuroMedia: ':root:not([data-theme="light"])',
+  altoClaro: ':root[data-contraste="alto"]',
+  altoOscuroManual: ':root[data-theme="dark"][data-contraste="alto"]',
+  altoOscuroMedia: ':root:not([data-theme="light"])[data-contraste="alto"]',
+});
+
+const MEDIA_OSCURO = /prefers-color-scheme\s*:\s*dark/;
 
 /** Luminancia relativa WCAG 2.1 de un color `#RRGGBB`. */
 export function luminancia(hex) {
@@ -34,40 +60,139 @@ export function contraste(a, b) {
   return (claro + 0.05) / (oscuro + 0.05);
 }
 
-/** Declaraciones `--qx-*: #hex` de un fragmento CSS (ignora comentarios). */
-function declaraciones(css) {
-  const sinComentarios = css.replace(/\/\*[\s\S]*?\*\//g, '');
-  const valores = {};
-  for (const m of sinComentarios.matchAll(/(--qx-[a-z0-9-]+)\s*:\s*(#[0-9a-fA-F]{6})\s*;/g)) {
-    valores[m[1]] = m[2].toUpperCase();
+/** Selector con espacios eliminados y comillas dobles: `:root[data-theme='dark']` → `:root[data-theme="dark"]`. */
+export function normalizarSelector(selector) {
+  return selector.replace(/\s+/g, '').replace(/'/g, '"');
+}
+
+/**
+ * Reglas `selector { … }` de una hoja: las de primer nivel (`media: null`) y las anidadas en un `@media`
+ * (`media` = su condición). Sin comentarios; ignora sentencias `@…;` sin bloque.
+ */
+export function reglas(css, media = null) {
+  const texto = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  const lista = [];
+  let inicio = 0;
+  while (inicio < texto.length) {
+    const abre = texto.indexOf('{', inicio);
+    if (abre < 0) break;
+    const preludio = texto.slice(inicio, abre).split(';').pop().trim();
+    let profundidad = 0;
+    let cierre = -1;
+    for (let i = abre; i < texto.length; i++) {
+      if (texto[i] === '{') profundidad++;
+      else if (texto[i] === '}' && --profundidad === 0) {
+        cierre = i;
+        break;
+      }
+    }
+    if (cierre < 0) throw new Error('bloque CSS sin cerrar');
+    const cuerpo = texto.slice(abre + 1, cierre);
+    if (preludio.startsWith('@media')) lista.push(...reglas(cuerpo, preludio.slice('@media'.length).trim()));
+    else if (!preludio.startsWith('@')) lista.push({ media, selector: normalizarSelector(preludio), cuerpo });
+    inicio = cierre + 1;
   }
+  return lista;
+}
+
+/** Declaraciones `--qx-*: valor;` de un cuerpo CSS, con el valor en crudo y los espacios colapsados. */
+function declaracionesCrudas(cuerpo) {
+  const valores = {};
+  for (const m of cuerpo.matchAll(/(--qx-[a-z0-9-]+)\s*:\s*([^;{}]+);/g)) valores[m[1]] = m[2].trim().replace(/\s+/g, ' ');
   return valores;
 }
 
-/** Contenido entre la llave que abre en `desde` y su llave de cierre. */
-function bloque(css, desde) {
-  const abre = css.indexOf('{', desde);
-  let profundidad = 0;
-  for (let i = abre; i < css.length; i++) {
-    if (css[i] === '{') profundidad++;
-    else if (css[i] === '}' && --profundidad === 0) return css.slice(abre + 1, i);
-  }
-  throw new Error('bloque CSS sin cerrar');
+/** Solo las declaraciones de color `#RRGGBB`, en mayúsculas. */
+function soloHex(crudas) {
+  return Object.fromEntries(
+    Object.entries(crudas)
+      .filter(([, v]) => /^#[0-9a-f]{6}$/i.test(v))
+      .map(([k, v]) => [k, v.toUpperCase()]),
+  );
 }
 
-/** Tokens claros, oscuros (conmutador) y oscuros (media query) de tokens.css. */
+/**
+ * Tokens de tokens.css por tema. Los mapas `claro`, `oscuro`, `oscuroManual` y `oscuroMedia` son de colores hex;
+ * `alto.claro` y `alto.oscuro` son los valores efectivos con el alto contraste activo (cascada completa);
+ * `alto.propios` y `crudos` guardan lo que declara cada bloque; `anillo` y `alto.anillo` son el `--qx-focus-ring`
+ * efectivo (en crudo) de cada tema.
+ */
 export function leerTemas(css) {
-  const primero = css.search(/^:root\s*\{/m);
-  if (primero < 0) throw new Error('no se encontró el bloque :root claro');
-  const claro = declaraciones(bloque(css, primero));
-  const oscuroManual = {};
-  for (const m of css.matchAll(/^:root\[data-theme="dark"\]\s*\{/gm)) Object.assign(oscuroManual, declaraciones(bloque(css, m.index)));
-  const oscuroMedia = {};
-  for (const m of css.matchAll(/@media\s*\(prefers-color-scheme:\s*dark\)\s*\{/g)) Object.assign(oscuroMedia, declaraciones(bloque(css, m.index)));
-  return { claro, oscuro: { ...claro, ...oscuroManual }, oscuroManual, oscuroMedia };
+  const todas = reglas(css);
+  const juntar = (enMedia, selector) =>
+    Object.assign(
+      {},
+      ...todas.filter((r) => (enMedia ? r.media !== null && MEDIA_OSCURO.test(r.media) : r.media === null) && r.selector === selector).map((r) => declaracionesCrudas(r.cuerpo)),
+    );
+  if (!todas.some((r) => r.media === null && r.selector === SELECTORES.claro)) throw new Error('no se encontró el bloque :root claro');
+
+  const crudos = {
+    claro: juntar(false, SELECTORES.claro),
+    oscuroManual: juntar(false, SELECTORES.oscuroManual),
+    oscuroMedia: juntar(true, SELECTORES.oscuroMedia),
+    altoClaro: juntar(false, SELECTORES.altoClaro),
+    altoOscuroManual: juntar(false, SELECTORES.altoOscuroManual),
+    altoOscuroMedia: juntar(true, SELECTORES.altoOscuroMedia),
+  };
+  const claro = soloHex(crudos.claro);
+  const oscuroManual = soloHex(crudos.oscuroManual);
+  const propios = { claro: soloHex(crudos.altoClaro), oscuroManual: soloHex(crudos.altoOscuroManual), oscuroMedia: soloHex(crudos.altoOscuroMedia) };
+  const anillo = (...bloques) => bloques.map((b) => b['--qx-focus-ring']).find((v) => v !== undefined) ?? null;
+
+  // Una regla con colores fuera de las seis combinaciones conocidas escaparía a la auditoría.
+  const primerNivel = new Set([SELECTORES.claro, SELECTORES.oscuroManual, SELECTORES.altoClaro, SELECTORES.altoOscuroManual]);
+  const enMediaOscura = new Set([SELECTORES.oscuroMedia, SELECTORES.altoOscuroMedia]);
+  const conocida = (r) => (r.media === null ? primerNivel.has(r.selector) : MEDIA_OSCURO.test(r.media) && enMediaOscura.has(r.selector));
+  const desconocidos = todas
+    .filter((r) => !conocida(r) && Object.keys(soloHex(declaracionesCrudas(r.cuerpo))).length > 0)
+    .map((r) => (r.media === null ? r.selector : `@media ${r.media} { ${r.selector} }`));
+
+  return {
+    claro,
+    oscuro: { ...claro, ...oscuroManual },
+    oscuroManual,
+    oscuroMedia: soloHex(crudos.oscuroMedia),
+    anillo: { claro: anillo(crudos.claro), oscuro: anillo(crudos.oscuroManual, crudos.claro) },
+    alto: {
+      claro: { ...claro, ...propios.claro },
+      oscuro: { ...claro, ...oscuroManual, ...propios.claro, ...propios.oscuroManual },
+      propios,
+      anillo: {
+        claro: anillo(crudos.altoClaro, crudos.claro),
+        oscuro: anillo(crudos.altoOscuroManual, crudos.altoClaro, crudos.oscuroManual, crudos.claro),
+      },
+    },
+    crudos,
+    desconocidos,
+  };
 }
 
-/** Pares [texto, fondo] auditados. */
+/** Claves cuyo valor difiere entre dos mapas de declaraciones. */
+function divergentes(a, b) {
+  return Object.keys({ ...a, ...b }).filter((k) => a[k] !== b[k]);
+}
+
+/**
+ * Fallos de estructura: bloques oscuros que divergen (por defecto y alto contraste), alto contraste ausente,
+ * tokens del alto contraste claro que el oscuro no redefine y reglas de color con un selector no reconocido.
+ */
+export function problemasEstructura(temas) {
+  const { crudos } = temas;
+  const problemas = [];
+  const oscuros = divergentes(crudos.oscuroManual, crudos.oscuroMedia);
+  if (oscuros.length) problemas.push(`los bloques oscuros (@media y [data-theme="dark"]) divergen en ${oscuros.join(', ')}`);
+  if (!Object.keys(crudos.altoClaro).length) problemas.push(`falta el alto contraste claro (${SELECTORES.altoClaro})`);
+  if (!Object.keys(crudos.altoOscuroManual).length) problemas.push(`falta el alto contraste oscuro del conmutador (${SELECTORES.altoOscuroManual})`);
+  if (!Object.keys(crudos.altoOscuroMedia).length) problemas.push(`falta el alto contraste oscuro del sistema (@media (prefers-color-scheme: dark) { ${SELECTORES.altoOscuroMedia} })`);
+  const altos = divergentes(crudos.altoOscuroManual, crudos.altoOscuroMedia);
+  if (altos.length) problemas.push(`los bloques oscuros del alto contraste (@media y [data-theme="dark"]) divergen en ${altos.join(', ')}`);
+  const heredados = Object.keys(crudos.altoClaro).filter((k) => !(k in crudos.altoOscuroManual));
+  if (heredados.length) problemas.push(`el alto contraste oscuro no redefine ${heredados.join(', ')}: en modo oscuro heredaría el valor del alto contraste claro`);
+  if (temas.desconocidos.length) problemas.push(`reglas de color con un selector no reconocido: ${temas.desconocidos.join(' · ')}`);
+  return problemas;
+}
+
+/** Pares [texto, fondo] auditados en los dos temas por defecto (≥ 4,5:1) y en el alto contraste (≥ 7:1). */
 export function pares() {
   const lista = [];
   for (const e of ESTADOS) {
@@ -79,48 +204,108 @@ export function pares() {
   return lista;
 }
 
-/** Mide todos los pares de un tema; devuelve filas con `ok`. */
-export function auditar(tokens) {
-  return pares().map(([texto, fondo]) => {
+/** Pares de texto que el alto contraste exige además de `pares()`, también a ≥ 7:1. */
+export function paresTextoAlto() {
+  const lista = [];
+  for (const t of ['--qx-text', '--qx-text-body']) for (const f of SUPERFICIES) lista.push([t, f]);
+  lista.push(['--qx-text-muted', '--qx-bg-sunken'], ['--qx-text-link', '--qx-bg-sunken']);
+  // Cuerpo de qx-aviso sobre el fondo del estado; texto invertido del botón sólido en modo oscuro.
+  for (const e of ESTADOS) lista.push(['--qx-text-body', `--qx-${e}-bg`]);
+  lista.push(['--qx-text-invert', '--qx-text']);
+  return lista;
+}
+
+/** Pares de componentes (WCAG 1.4.11) que el alto contraste exige a ≥ 3:1: bordes y rellenos de estado. */
+export function paresComponentesAlto() {
+  const lista = [];
+  for (const b of ['--qx-border', '--qx-border-soft']) for (const f of SUPERFICIES) lista.push([b, f]);
+  for (const e of ESTADOS) for (const f of [...SUPERFICIES, `--qx-${e}-bg`]) lista.push([`--qx-${e}-fill`, f]);
+  return lista;
+}
+
+/** Mide `lista` en un tema; cada fila lleva su `minimo` y `ok`. */
+export function auditar(tokens, { minimo = MINIMO_AA, lista = pares(), tipo = 'texto' } = {}) {
+  return lista.map(([texto, fondo]) => {
     if (!tokens[texto] || !tokens[fondo]) throw new Error(`token ausente: ${tokens[texto] ? fondo : texto}`);
     const ratio = contraste(tokens[texto], tokens[fondo]);
-    return { texto, fondo, colorTexto: tokens[texto], colorFondo: tokens[fondo], ratio, ok: ratio >= MINIMO_AA };
+    return { tipo, texto, fondo, colorTexto: tokens[texto], colorFondo: tokens[fondo], ratio, minimo, ok: ratio >= minimo };
   });
 }
 
-function imprimir(tema, filas) {
-  console.log(`\n${tema}`);
-  console.log(`${'texto'.padEnd(18)} ${'fondo'.padEnd(18)} ${'hex texto'.padEnd(9)} ${'hex fondo'.padEnd(9)} ${'ratio'.padStart(7)}  AA`);
+/** Color opaco de un anillo `0 0 0 3px <#hex | var(--qx-…)>` resuelto con `tokens`; `null` si no tiene esa forma. */
+export function colorAnillo(valor, tokens) {
+  const m = /^0 0 0 3px (?:(#[0-9a-f]{6})|var\((--qx-[a-z0-9-]+)\))$/i.exec((valor ?? '').trim().replace(/\s+/g, ' '));
+  if (!m) return null;
+  return m[1] ? m[1].toUpperCase() : (tokens[m[2]] ?? null);
+}
+
+/** El anillo de foco (por defecto y en alto contraste): 3 px opacos y ≥ 3:1 sobre las tres superficies. */
+export function auditarAnillo(tokens, valor) {
+  const color = colorAnillo(valor, tokens);
+  return SUPERFICIES.map((fondo) => {
+    const ratio = color ? contraste(color, tokens[fondo]) : 0;
+    return { tipo: 'anillo', texto: '--qx-focus-ring', fondo, colorTexto: color ?? '—', colorFondo: tokens[fondo], ratio, minimo: MINIMO_COMPONENTE, ok: ratio >= MINIMO_COMPONENTE, valor };
+  });
+}
+
+/** Todas las filas del alto contraste de un tema: texto ≥ 7:1, componentes y anillo ≥ 3:1. */
+export function auditarAlto(tokens, anillo) {
+  return [
+    ...auditar(tokens, { minimo: MINIMO_AAA, lista: [...pares(), ...paresTextoAlto()] }),
+    ...auditar(tokens, { minimo: MINIMO_COMPONENTE, lista: paresComponentesAlto(), tipo: 'componente' }),
+    ...auditarAnillo(tokens, anillo),
+  ];
+}
+
+/** `7.2345` → `7,23:1`; `4.5` → `4,5:1` (mínimos con sus decimales exactos). */
+const razon = (n, exacta = false) => `${exacta ? String(n) : n.toFixed(2)}`.replace('.', ',') + ':1';
+
+/** Texto de la columna «resultado»: `ok` o la causa del fallo, legible sin mirar las demás columnas. */
+export function resultado(f) {
+  if (f.ok) return 'ok';
+  if (f.tipo === 'anillo' && f.colorTexto === '—') return `FALLA: el anillo debe ser «0 0 0 3px» con un color opaco (#hex o var(--qx-…)); hay «${f.valor ?? 'nada'}»`;
+  return `FALLA: ${f.texto} sobre ${f.fondo} da ${razon(f.ratio)}, menos de ${razon(f.minimo, true)}`;
+}
+
+function imprimir(titulo, filas) {
+  console.log(`\n${titulo}`);
+  console.log(`${'tipo'.padEnd(10)} ${'token'.padEnd(18)} ${'sobre'.padEnd(18)} ${'hex'.padEnd(9)} ${'hex fondo'.padEnd(9)} ${'ratio'.padStart(8)} ${'mínimo'.padStart(6)}  resultado`);
   for (const f of filas) {
-    const ratio = `${f.ratio.toFixed(2).replace('.', ',')}:1`;
-    console.log(`${f.texto.padEnd(18)} ${f.fondo.padEnd(18)} ${f.colorTexto.padEnd(9)} ${f.colorFondo.padEnd(9)} ${ratio.padStart(7)}  ${f.ok ? 'ok' : 'FALLA'}`);
+    console.log(
+      `${f.tipo.padEnd(10)} ${f.texto.padEnd(18)} ${f.fondo.padEnd(18)} ${f.colorTexto.padEnd(9)} ${f.colorFondo.padEnd(9)} ${razon(f.ratio).padStart(8)} ${razon(f.minimo, true).padStart(6)}  ${resultado(f)}`,
+    );
   }
 }
 
 function principal() {
   const ruta = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'styles', 'tokens.css');
   const temas = leerTemas(readFileSync(ruta, 'utf8'));
-  let fallos = 0;
+  const problemas = problemasEstructura(temas);
+  for (const p of problemas) console.error(`auditar-contraste: ${p}`);
+  let fallos = problemas.length;
 
-  const divergentes = Object.keys({ ...temas.oscuroManual, ...temas.oscuroMedia }).filter(
-    (k) => temas.oscuroManual[k] !== temas.oscuroMedia[k],
-  );
-  if (divergentes.length) {
-    console.error(`auditar-contraste: los bloques oscuros (media query y data-theme) divergen en ${divergentes.join(', ')}`);
-    fallos += divergentes.length;
-  }
-
-  for (const [tema, tokens] of [['claro', temas.claro], ['oscuro', temas.oscuro]]) {
-    const filas = auditar(tokens);
-    imprimir(tema, filas);
+  const tablas = [
+    ['claro · texto ≥ 4,5:1 (AA), anillo de foco ≥ 3:1', [...auditar(temas.claro), ...auditarAnillo(temas.claro, temas.anillo.claro)]],
+    ['oscuro · texto ≥ 4,5:1 (AA), anillo de foco ≥ 3:1', [...auditar(temas.oscuro), ...auditarAnillo(temas.oscuro, temas.anillo.oscuro)]],
+    ['alto contraste claro · texto ≥ 7:1 (AAA), componentes ≥ 3:1', auditarAlto(temas.alto.claro, temas.alto.anillo.claro)],
+    ['alto contraste oscuro · texto ≥ 7:1 (AAA), componentes ≥ 3:1', auditarAlto(temas.alto.oscuro, temas.alto.anillo.oscuro)],
+  ];
+  for (const [titulo, filas] of tablas) {
+    imprimir(titulo, filas);
     fallos += filas.filter((f) => !f.ok).length;
   }
 
   if (fallos) {
-    console.error(`\nauditar-contraste: ${fallos} fallo(s); mínimo AA ${MINIMO_AA}:1 para texto normal.`);
+    console.error(
+      `\nauditar-contraste: ${fallos} fallo(s). Mínimos: 4,5:1 para texto y 3:1 para el anillo de foco en los temas por defecto; en alto contraste, 7:1 para texto y 3:1 para bordes, rellenos y el anillo de foco.`,
+    );
     process.exit(1);
   }
-  console.log(`\nauditar-contraste: ${pares().length * 2} pares por encima de ${MINIMO_AA}:1.`);
+  const texto = [...pares(), ...paresTextoAlto()].length * 2;
+  const componentes = (paresComponentesAlto().length + SUPERFICIES.length) * 2;
+  console.log(
+    `\nauditar-contraste: ${pares().length * 2} pares ≥ 4,5:1 y ${SUPERFICIES.length * 2} medidas del anillo de foco ≥ 3:1 en claro y oscuro; alto contraste: ${texto} pares de texto ≥ 7:1 y ${componentes} de componentes ≥ 3:1 en claro y oscuro; bloques oscuros idénticos.`,
+  );
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) principal();

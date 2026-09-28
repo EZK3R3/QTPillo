@@ -1,7 +1,7 @@
 import { PlatformLocation } from '@angular/common';
 import { MOCK_PLATFORM_LOCATION_CONFIG, MockPlatformLocation } from '@angular/common/testing';
-import { Component } from '@angular/core';
-import { DeferBlockState, TestBed, type ComponentFixture } from '@angular/core/testing';
+import { Component, signal } from '@angular/core';
+import { DeferBlockBehavior, DeferBlockState, TestBed, type ComponentFixture } from '@angular/core/testing';
 import {
   NavigationCancel,
   NavigationCancellationCode,
@@ -14,16 +14,37 @@ import {
 } from '@angular/router';
 import { SwUpdate, type VersionEvent } from '@angular/service-worker';
 import { Subject } from 'rxjs';
+import { vi } from 'vitest';
 
 import { AppComponent, esRutaBackoffice, layoutDeHoja, rutaVerificacion, urlDeArranque, urlDeEvento } from './app.component';
+import { PanelAccesibilidadService } from './compartido/accesibilidad/panel-accesibilidad.service';
 import { SesionService } from './compartido/clientes/sesion.service';
 import { SupabaseService } from './compartido/clientes/supabase.service';
+import { PreferenciasPrivacidadService } from './compartido/privacidad/preferencias-privacidad.service';
 import { ActualizacionPwaService, MODO_DESARROLLO_PWA } from './compartido/pwa/actualizacion-pwa.service';
 import { InstalacionPwaService, type BeforeInstallPromptEvent } from './compartido/pwa/instalacion-pwa.service';
 import { SUPERFICIE, URL_PORTAL } from './compartido/superficie/superficie-activa';
 
 @Component({ selector: 'qx-pantalla-prueba', template: '<p data-testid="pantalla-prueba">pantalla</p>' })
 class PantallaPruebaComponent {}
+
+/**
+ * jsdom no trae IntersectionObserver: el pie institucional (`@defer (on viewport)`) lo necesita para registrar su
+ * disparador. Un observador inerte basta: las pruebas resuelven los bloques diferidos a mano.
+ */
+class ObservadorInerte {
+  observe = (): void => undefined;
+  unobserve = (): void => undefined;
+  disconnect = (): void => undefined;
+  takeRecords = (): [] => [];
+}
+if (typeof globalThis.IntersectionObserver !== 'function') {
+  Object.defineProperty(globalThis, 'IntersectionObserver', { value: ObservadorInerte, configurable: true, writable: true });
+}
+
+/** Texto veraz del pie ciudadano (D6): la cadena de custodia conserva el código interno de la cuenta. */
+const TEXTO_PIE_CIUDADANO = 'Tratamos tus datos según la Política de privacidad. La verificación pública no muestra datos personales.';
+const textoPie = (el: HTMLElement) => (el.querySelector('[data-testid="pie-sin-datos"]')?.textContent ?? '').replace(/\s+/g, ' ').trim();
 
 const RUTAS = [
   { path: '', pathMatch: 'full' as const, component: PantallaPruebaComponent },
@@ -74,7 +95,7 @@ describe('AppComponent (layout raíz)', () => {
     return { fixture, el: fixture.nativeElement as HTMLElement };
   }
 
-  it('muestra la marca, la navegación, el conmutador de tema y el pie sin datos personales', async () => {
+  it('muestra la marca, la navegación, el conmutador de tema y el pie con el tratamiento de datos veraz', async () => {
     const fixture = TestBed.createComponent(AppComponent);
     await fixture.whenStable();
     const el = fixture.nativeElement as HTMLElement;
@@ -82,7 +103,12 @@ describe('AppComponent (layout raíz)', () => {
     expect(el.querySelector('[data-testid="marca"]')?.textContent).toContain('QTPillo');
     expect(el.querySelector('[data-testid="tema-toggle"]')).not.toBeNull();
     expect(el.querySelector('main#contenido router-outlet')).not.toBeNull();
-    expect(el.querySelector('[data-testid="pie-sin-datos"]')?.textContent).toContain('Sin datos personales');
+    expect(textoPie(el)).toBe(TEXTO_PIE_CIUDADANO);
+    expect(textoPie(el)).not.toMatch(/cadena de custodia no guarda|sin datos personales\./i);
+    // El enlace a la política va en línea dentro del párrafo.
+    const politica = el.querySelector('[data-testid="pie-sin-datos"] a[data-testid="pie-sin-datos-politica"]');
+    expect(politica?.getAttribute('href')).toBe('/privacidad/politica');
+    expect(politica?.textContent?.trim()).toBe('Política de privacidad');
     expect(el.querySelector('[data-testid="pie-verificar"]')?.getAttribute('href')).toBe('/verificar');
   });
 
@@ -262,12 +288,17 @@ describe('AppComponent (superficie backoffice, DA-54)', () => {
     expect(el.querySelector('[data-testid="pie-ir-portal"]')?.getAttribute('href')).toBe('https://portal.qtpillo.test');
     expect(el.querySelector('[data-testid="pie-sin-datos"]')?.textContent).toContain('Entorno del personal');
     expect(el.querySelector('[data-testid="btn-ir-backoffice"]')).toBeNull();
+    // Pie del personal: los documentos legales en el portal ciudadano; nada del pie ciudadano ni «Más».
+    expect(el.querySelector('footer.pie [data-testid="pie-personal-terminos"]')?.getAttribute('href')).toBe('https://portal.qtpillo.test/terminos');
+    expect(el.querySelector('[data-testid="pie-portal"]')).toBeNull();
+    expect(el.querySelector('[data-testid="nav-mas"]')).toBeNull();
   });
 
   it('sin PUBLIC_PORTAL_URL (desarrollo) no pinta enlaces al portal', async () => {
     const el = await montar('');
     expect(el.querySelector('[data-testid="lnk-ir-portal"]')).toBeNull();
     expect(el.querySelector('[data-testid="pie-ir-portal"]')).toBeNull();
+    expect(el.querySelector('[data-testid="pie-personal"]')).toBeNull();
   });
 
   it('no ofrece instalar la PWA ciudadana: sin contenedor de avisos aunque el navegador lo permita', async () => {
@@ -361,10 +392,14 @@ describe('AppComponent (superficie todo: la maquetación la decide la ruta, DA-5
     expect(el.querySelector('[data-testid="nav-reportar"]')).not.toBeNull();
     expect(el.querySelector('[data-testid="etiqueta-entorno"]')).toBeNull();
     expect(el.querySelector('[data-testid="marca"]')?.getAttribute('href')).toBe('/');
-    expect(el.querySelector('[data-testid="pie-sin-datos"]')?.textContent).toContain('Sin datos personales');
+    expect(textoPie(el)).toBe(TEXTO_PIE_CIUDADANO);
     expect(el.querySelector('[data-testid="lnk-ir-portal"]')).toBeNull();
     expect(el.querySelector('[data-testid="pie-ir-portal"]')).toBeNull();
     expect(el.querySelector('[data-testid="pie-verificar"]')?.getAttribute('href')).toBe('/verificar');
+    // «Más» (un botón) en la barra móvil y el pie ciudadano diferido; nada del pie del personal.
+    expect(el.querySelector('nav.nav-movil button[data-testid="nav-mas"]')).not.toBeNull();
+    expect(el.querySelector('footer.pie [data-testid="pie-portal"]')).not.toBeNull();
+    expect(el.querySelector('[data-testid="pie-personal"]')).toBeNull();
   }
 
   function esperarBackoffice(el: HTMLElement) {
@@ -389,6 +424,10 @@ describe('AppComponent (superficie todo: la maquetación la decide la ruta, DA-5
     expect([...el.querySelectorAll('.nav-movil a')].map((a) => a.getAttribute('href'))).toEqual(['/backoffice', '/backoffice/verificar']);
     expect(el.querySelector('footer.pie [data-testid="pie-verificar"]')?.getAttribute('href')).toBe('/backoffice/verificar');
     expect(el.querySelector('[data-testid="nav-verificar"]')).toBeNull();
+    // Sin «Más» ni pie ciudadano: el pie del personal enlaza los documentos legales con el router (superficie todo).
+    expect(el.querySelector('[data-testid="nav-mas"]')).toBeNull();
+    expect(el.querySelector('[data-testid="pie-portal"]')).toBeNull();
+    expect(el.querySelector('footer.pie [data-testid="pie-personal-terminos"]')?.getAttribute('href')).toBe('/terminos');
   }
 
   for (const url of ['/', '/reportar', '/verificar']) {
@@ -454,6 +493,159 @@ describe('AppComponent (superficie todo: la maquetación la decide la ruta, DA-5
     await TestBed.inject(Router).navigateByUrl('/');
     await pintar(fixture);
     expect(el.querySelector('[data-testid="avisos-pwa"] [data-testid="aviso-instalacion"]')).not.toBeNull();
+  });
+});
+
+/**
+ * Ranuras de los contratos I1–I5: la franja de privacidad y «Ajustes de accesibilidad». Los servicios van dobles para
+ * que las pruebas valgan igual con la implementación nula y con la definitiva; los `@defer` se resuelven a mano para
+ * ver también las reservas de espacio.
+ */
+describe('AppComponent (ranuras de privacidad y accesibilidad)', () => {
+  const pendiente = signal(false);
+  const panel = { abierto: signal(false), abrir: vi.fn(), cerrar: vi.fn() };
+
+  beforeEach(async () => {
+    pendiente.set(false);
+    panel.abrir.mockClear();
+    await TestBed.configureTestingModule({
+      imports: [AppComponent],
+      deferBlockBehavior: DeferBlockBehavior.Manual,
+      providers: [
+        provideRouter(RUTAS),
+        { provide: SupabaseService, useValue: { configurado: false, cliente: {} } },
+        { provide: SwUpdate, useValue: SW_DOBLE },
+        { provide: MODO_DESARROLLO_PWA, useValue: false },
+        { provide: SUPERFICIE, useValue: 'todo' },
+        { provide: URL_PORTAL, useValue: '' },
+        { provide: PreferenciasPrivacidadService, useValue: { pendiente, medicionPermitida: signal(false), decidir: vi.fn(), borrar: vi.fn() } },
+        { provide: PanelAccesibilidadService, useValue: panel },
+      ],
+    }).compileComponents();
+  });
+
+  async function montarEn(url: string) {
+    const fixture = TestBed.createComponent(AppComponent);
+    await TestBed.inject(Router).navigateByUrl(url);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    return { fixture, el: fixture.nativeElement as HTMLElement };
+  }
+
+  async function completarDiferidos(fixture: ComponentFixture<AppComponent>) {
+    for (const bloque of await fixture.getDeferBlocks()) await bloque.render(DeferBlockState.Complete);
+    fixture.detectChanges();
+    await fixture.whenStable();
+  }
+
+  const posicion = (a: Node, b: Node) => a.compareDocumentPosition(b);
+
+  it('cabecera ciudadana: hueco reservado y después «Ajustes de accesibilidad» junto al tema; abre el panel desde el botón', async () => {
+    const { fixture, el } = await montarEn('/');
+    const reserva = el.querySelector('header.cabecera .qx-reserva-boton');
+    expect(reserva?.getAttribute('aria-hidden')).toBe('true');
+    expect(reserva?.nextElementSibling?.tagName).toBe('QX-TEMA-TOGGLE');
+
+    await completarDiferidos(fixture);
+    expect(el.querySelector('header.cabecera .qx-reserva-boton')).toBeNull();
+    const anfitrion = el.querySelector('header.cabecera qx-boton-accesibilidad')!;
+    expect(anfitrion.nextElementSibling?.tagName).toBe('QX-TEMA-TOGGLE');
+    const boton = anfitrion.querySelector<HTMLButtonElement>('button[aria-label="Ajustes de accesibilidad"]')!;
+    expect(boton.getAttribute('data-testid')).toBe('btn-accesibilidad');
+    // Trazado de Lucide local (iconos-accesibilidad.ts): no engorda el bundle inicial.
+    expect(boton.querySelector('ng-icon')?.getAttribute('name')).toBe('qxAccesibilidad');
+    boton.click();
+    expect(panel.abrir).toHaveBeenCalledTimes(1);
+    expect(anfitrion.contains(panel.abrir.mock.calls[0]?.[0] as Node)).toBe(true);
+    // La navegación no cambia: dos <nav> y los cuatro enlaces de la barra móvil.
+    expect(el.querySelectorAll('nav')).toHaveLength(2);
+    expect([...el.querySelectorAll('.nav-movil a')].map((a) => a.textContent?.trim())).toEqual(['Inicio', 'Reportar', 'Mis reportes', 'Infracciones']);
+  });
+
+  it('decisión pendiente: la franja va en el flujo bajo la cabecera y antes de <main>, con la altura reservada mientras llega', async () => {
+    pendiente.set(true);
+    const { fixture, el } = await montarEn('/');
+    const reserva = el.querySelector('[data-testid="reserva-franja"]')!;
+    expect(reserva.classList.contains('qx-reserva-franja')).toBe(true);
+    expect(reserva.getAttribute('aria-hidden')).toBe('true');
+
+    await completarDiferidos(fixture);
+    expect(el.querySelector('[data-testid="reserva-franja"]')).toBeNull();
+    const franja = el.querySelector('qx-franja-privacidad')!;
+    expect(posicion(el.querySelector('header.cabecera')!, franja) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(posicion(franja, el.querySelector('main#contenido')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(franja.closest('header, main, footer, nav')).toBeNull();
+
+    // Al decidir, desaparece.
+    pendiente.set(false);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(el.querySelector('qx-franja-privacidad')).toBeNull();
+  });
+
+  it('sin decisión pendiente no hay franja ni reserva', async () => {
+    const { fixture, el } = await montarEn('/app');
+    await completarDiferidos(fixture);
+    expect(el.querySelector('qx-franja-privacidad')).toBeNull();
+    expect(el.querySelector('[data-testid="reserva-franja"]')).toBeNull();
+  });
+
+  for (const url of ['/reportar', '/documento/QTP-2026-000342', '/backoffice', '/entrar']) {
+    it(`${url}: nunca hay franja aunque la decisión esté pendiente`, async () => {
+      pendiente.set(true);
+      const { fixture, el } = await montarEn(url);
+      await completarDiferidos(fixture);
+      expect(el.querySelector('qx-franja-privacidad')).toBeNull();
+      expect(el.querySelector('[data-testid="reserva-franja"]')).toBeNull();
+    });
+  }
+
+  it('/verificar (pública) sigue la maquetación ciudadana: franja pendiente y botón de accesibilidad', async () => {
+    pendiente.set(true);
+    const { fixture, el } = await montarEn('/verificar');
+    await completarDiferidos(fixture);
+    expect(el.querySelector('qx-franja-privacidad')).not.toBeNull();
+    expect(el.querySelector('header.cabecera qx-boton-accesibilidad')).not.toBeNull();
+  });
+
+  it('pie ciudadano diferido con reserva y sin <nav>; «Más» es el quinto control (un botón) de la barra móvil', async () => {
+    const { fixture, el } = await montarEn('/');
+    const reserva = el.querySelector('footer.pie [data-testid="reserva-pie"]');
+    expect(reserva?.classList.contains('qx-reserva-pie')).toBe(true);
+    expect(reserva?.getAttribute('aria-hidden')).toBe('true');
+    expect(el.querySelector('[data-testid="pie-portal"]')).toBeNull();
+    // «Más» llega diferido: mientras tanto, su hueco de 44 px en el quinto puesto de la barra.
+    expect(el.querySelectorAll('nav.nav-movil > ul > li')).toHaveLength(5);
+    expect(el.querySelector('nav.nav-movil > ul > li:last-child .qx-reserva-boton')?.getAttribute('aria-hidden')).toBe('true');
+    expect(el.querySelector('[data-testid="nav-mas"]')).toBeNull();
+
+    await completarDiferidos(fixture);
+    const mas = el.querySelector<HTMLButtonElement>('nav.nav-movil > ul > li:last-child button[data-testid="nav-mas"]');
+    expect(mas?.getAttribute('aria-haspopup')).toBe('dialog');
+    expect(mas?.getAttribute('aria-expanded')).toBe('false');
+    expect(el.querySelector('nav.nav-movil .qx-reserva-boton')).toBeNull();
+    expect(el.querySelector('footer.pie [data-testid="pie-portal"]')).not.toBeNull();
+    expect(el.querySelector('[data-testid="reserva-pie"]')).toBeNull();
+    expect(el.querySelector('footer nav')).toBeNull();
+    expect(el.querySelectorAll('nav')).toHaveLength(2);
+    expect([...el.querySelectorAll('.nav-movil a')].map((a) => a.textContent?.trim())).toEqual(['Inicio', 'Reportar', 'Mis reportes', 'Infracciones']);
+  });
+
+  it('interfaz del backoffice: reserva compacta y pie del personal diferido, sin «Más»', async () => {
+    const { fixture, el } = await montarEn('/backoffice');
+    expect(el.querySelector('footer.pie .qx-reserva-pie.compacta')).not.toBeNull();
+    expect(el.querySelector('[data-testid="nav-mas"]')).toBeNull();
+    await completarDiferidos(fixture);
+    expect(el.querySelector('footer.pie [data-testid="pie-personal"]')).not.toBeNull();
+    expect(el.querySelector('[data-testid="pie-portal"]')).toBeNull();
+  });
+
+  it('en la interfaz del backoffice no hay botón de accesibilidad ni su reserva', async () => {
+    const { fixture, el } = await montarEn('/backoffice');
+    expect(el.querySelector('.qx-reserva-boton')).toBeNull();
+    await completarDiferidos(fixture);
+    expect(el.querySelector('qx-boton-accesibilidad')).toBeNull();
+    expect(el.querySelector('[data-testid="btn-accesibilidad"]')).toBeNull();
   });
 });
 

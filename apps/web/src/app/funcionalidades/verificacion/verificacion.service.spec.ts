@@ -2,7 +2,8 @@ import { TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 
 import { SupabaseService } from '../../compartido/clientes/supabase.service';
-import { VERIFICACION_INTEGRA } from './verificacion.fixtures';
+import { PUERTO_MEDICION, type EventoPantalla } from '../../compartido/medicion/puerto-medicion';
+import { VERIFICACION_ROTA, VERIFICACION_INTEGRA } from './verificacion.fixtures';
 import { VerificacionService } from './verificacion.service';
 
 interface RespuestaRpc {
@@ -54,6 +55,31 @@ describe('VerificacionService', () => {
   it('una respuesta de otro expediente se rechaza', async () => {
     const { servicio } = montar({ data: VERIFICACION_INTEGRA, error: null });
     expect((await servicio.verificar('QTP-2026-000999')).estado).toBe('respuesta_invalida');
+  });
+
+  it('con la medición permitida registra el resultado según la cadena y el código VER-*, nunca el número del expediente', async () => {
+    const casos: readonly [RespuestaRpc | Error, string, readonly unknown[]][] = [
+      [{ data: VERIFICACION_INTEGRA, error: null }, 'QTP-2026-000342', [{ tipo: 'verificacion', resultado: 'integra' }]],
+      [{ data: VERIFICACION_ROTA, error: null }, 'QTP-2026-000343', [{ tipo: 'verificacion', resultado: 'alterada' }]],
+      [{ data: null, error: null }, 'QTP-2099-999999', [{ tipo: 'verificacion', resultado: 'no_encontrado' }]],
+      [
+        { data: null, error: { message: 'TypeError: Failed to fetch' } },
+        'QTP-2026-000342',
+        [
+          { tipo: 'verificacion', resultado: 'error' },
+          { tipo: 'error', codigo: 'VER-RED' },
+        ],
+      ],
+      [{ data: null, error: null }, 'QTP-26-42', []],
+    ];
+    for (const [respuesta, numero, esperados] of casos) {
+      TestBed.resetTestingModule();
+      const eventos: EventoPantalla[] = [];
+      TestBed.configureTestingModule({ providers: [{ provide: PUERTO_MEDICION, useValue: { registrar: (e: EventoPantalla) => eventos.push(e) } }] });
+      await montar(respuesta).servicio.verificar(numero);
+      expect(eventos, numero).toEqual(esperados);
+      expect(JSON.stringify(eventos)).not.toContain(numero);
+    }
   });
 
   it('error de red → sin_conexion; error del servidor o excepción → error con código corto', async () => {

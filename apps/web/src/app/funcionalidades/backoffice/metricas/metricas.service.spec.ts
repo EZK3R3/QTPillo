@@ -4,6 +4,7 @@ import metasValidas from '@contratos/examples/metas_reto.v1.valido.json';
 import type { EvaluacionCorridaV1 } from '@contratos/generated/ts/evaluacion_corrida.v1';
 
 import { SupabaseService } from '../../../compartido/clientes/supabase.service';
+import { formatearCelda } from '../../../compartido/graficas/tabla-datos.component';
 import { VISTAS_EN_VIVO } from './metricas.logica';
 import { CORRIDAS_LISTADAS, ErrorMetricas, MetricasService } from './metricas.service';
 
@@ -20,12 +21,14 @@ interface Peticion {
   readonly args?: unknown;
   readonly filtros: [string, ...unknown[]][];
   select?: string;
+  /** `count` pedido en las opciones de `select` (`exact` para el conteo de una vista). */
+  conteo?: string;
   orden?: unknown;
   limite?: number;
   unica?: boolean;
 }
 
-type Respuesta = { data: unknown; error: unknown } | Error;
+type Respuesta = { data: unknown; error: unknown; count?: number | null } | Error;
 type Responder = (peticion: Peticion) => Respuesta;
 
 function clienteFalso(responder: Responder) {
@@ -36,8 +39,9 @@ function clienteFalso(responder: Responder) {
   };
   const constructor = (p: Peticion) => {
     const c = {
-      select: (columnas: string) => {
+      select: (columnas: string, opciones?: { count?: string }) => {
         p.select = columnas;
+        if (opciones?.count) p.conteo = opciones.count;
         return c;
       },
       eq: (columna: string, valor: unknown) => {
@@ -172,17 +176,33 @@ describe('MetricasService — lecturas', () => {
   });
 
   it('enVivo consulta las siete vistas y una que falle no oculta a las demás', async () => {
-    const { servicio, peticiones } = montar((p) =>
-      p.nombre === 'v_metricas_ocr'
-        ? { data: null, error: { code: '42501', message: 'permission denied for view v_metricas_ocr' } }
-        : ok(p.nombre === 'v_integridad_cadena' ? [{ reporte_id: 'r1', eventos: 4, integra: true, pct_integros: 1, primera_ruptura: null }] : []),
-    );
+    // Formato real de la base: pct_integros y pct_real ya vienen en 0..100 (round(100.0 * …, 2)).
+    const { servicio, peticiones } = montar((p) => {
+      if (p.nombre === 'v_metricas_ocr') return { data: null, error: { code: '42501', message: 'permission denied for view v_metricas_ocr' } };
+      if (p.nombre === 'v_integridad_cadena') return { data: [{ pct_integros: 100 }], error: null, count: 45 };
+      if (p.nombre === 'v_cobertura_metricas') return ok([{ corridas_totales: 3, corridas_reales: 1, corridas_simuladas: 2, pct_real: 33.33, contextos_simulados: 1 }]);
+      return ok([]);
+    });
     const vistas = await servicio.enVivo();
     expect(peticiones.map((p) => p.nombre)).toEqual(VISTAS_EN_VIVO.map((v) => v.vista));
-    expect(peticiones.every((p) => p.select === '*')).toBe(true);
+    expect(peticiones.filter((p) => p.nombre !== 'v_integridad_cadena').every((p) => p.select === '*' && p.limite === undefined && p.conteo === undefined)).toBe(true);
     expect(vistas.find((v) => v.vista === 'v_metricas_ocr')).toMatchObject({ filas: [], error: 'MET-ROL' });
-    expect(vistas.find((v) => v.vista === 'v_integridad_cadena')).toMatchObject({ error: null, filas: [{ reporte_id: 'r1', eventos: 4, integra: 'Sí', pct_integros: 1, primera_ruptura: null }] });
     expect(vistas.find((v) => v.vista === 'v_metricas_fraude')?.filas).toEqual([]);
+
+    // v_integridad_cadena: una fila por reporte con la ventana global pct_integros → una sola fila (limit=1) y el conteo exacto.
+    expect(peticiones.find((p) => p.nombre === 'v_integridad_cadena')).toMatchObject({ select: 'pct_integros', limite: 1, conteo: 'exact' });
+    const integridad = vistas.find((v) => v.vista === 'v_integridad_cadena');
+    expect(integridad).toMatchObject({ error: null, filas: [{ pct_integros: 100, expedientes: 45 }] });
+    const celdas = (v: typeof integridad) => v?.columnas.map((c) => formatearCelda(v.filas[0]?.[c.clave], c.formato));
+    expect(celdas(integridad)).toEqual(['45', '100,0 %']);
+    expect(celdas(vistas.find((v) => v.vista === 'v_cobertura_metricas'))).toEqual(['1', '2', '3', '1', '33,3 %']);
+  });
+
+  it('enVivo sin conteo informado deja el número de expedientes vacío y nunca inventa filas', async () => {
+    const { servicio } = montar((p) => (p.nombre === 'v_integridad_cadena' ? ok([{ pct_integros: 100 }]) : ok(null)));
+    const vistas = await servicio.enVivo();
+    expect(vistas.find((v) => v.vista === 'v_integridad_cadena')?.filas).toEqual([{ pct_integros: 100, expedientes: null }]);
+    expect(vistas.find((v) => v.vista === 'v_cobertura_metricas')?.filas).toEqual([]);
   });
 
   it('corridas lista las más recientes sin payload', async () => {

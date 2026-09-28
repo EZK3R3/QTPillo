@@ -53,7 +53,7 @@ describe('opcionesBase', () => {
     expect(JSON.stringify(opciones)).not.toMatch(/#[0-9a-f]{3,8}\b/i);
   });
 
-  it('respeta prefers-reduced-motion apagando la animación', () => {
+  it('apaga la animación con movimiento reducido (del dispositivo o de los ajustes de accesibilidad)', () => {
     expect((opcionesBase(paleta, true) as Record<string, unknown>)['animation']).toBe(false);
     expect((opcionesBase(paleta, false) as Record<string, unknown>)['animation']).toBe(true);
   });

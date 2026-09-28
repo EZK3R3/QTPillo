@@ -200,6 +200,9 @@ test.describe('captura en vivo (E5, E6)', () => {
     // Paso 1: consentimiento (contexto nuevo: nunca aceptado en este dispositivo)
     await expect(page.getByTestId('indicador-pasos')).toHaveAttribute('data-paso', '1', { timeout: 30_000 });
     await expect(page.getByTestId('btn-consentir')).toBeVisible();
+    // Línea de enlaces del consentimiento (R2.13): los Términos y la Política, en línea, sin cambiar el flujo.
+    await expect(page.getByTestId('consentimiento-terminos')).toHaveAttribute('href', '/terminos');
+    await expect(page.getByTestId('consentimiento-politica')).toHaveAttribute('href', '/privacidad/politica');
     await alPaso?.('consentimiento');
     await page.getByTestId('btn-consentir').click();
     const consentimiento = await page.evaluate(() => localStorage.getItem('qtpillo.consentimiento'));

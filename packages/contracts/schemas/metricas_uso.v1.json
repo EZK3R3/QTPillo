@@ -1,0 +1,172 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/metricas_uso.v1.json",
+  "title": "metricas_uso.v1",
+  "description": "Métricas de uso de la interfaz ciudadana para la pestaña Uso de la app de /backoffice/metricas: salida de public.metricas_uso(p_desde, p_hasta), que solo ejecutan validador y administrador, calculada sobre public.eventos_uso (lotes eventos_uso.v1). Solo cuentan las visitas que permitieron la medición; una visita es una carga de la app (visita_id distinto), no una persona. Días en America/Bogota sobre recibido_en; el rango [desde, hasta] incluye ambos extremos y tiene de 1 a 366 días (los eventos se conservan 90 días). Las listas cerradas de ruta, paso, métrica, preferencia y resultado son las de eventos_uso.v1.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "desde", "hasta", "generado_en", "visitas", "vistas", "embudo_captura", "vitales", "errores", "accesibilidad", "verificacion"],
+  "properties": {
+    "version": { "type": "integer", "const": 1 },
+    "desde": { "$ref": "#/$defs/dia" },
+    "hasta": { "$ref": "#/$defs/dia" },
+    "generado_en": { "type": "string", "minLength": 1, "maxLength": 40, "format": "date-time" },
+    "visitas": {
+      "description": "Visitas del rango: total, por día (un elemento por día del rango, en orden ascendente, también los días sin visitas) y su reparto por plataforma, modo y pantalla del contexto de la visita.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["total", "por_dia", "por_plataforma", "por_modo", "por_pantalla"],
+      "properties": {
+        "total": { "$ref": "#/$defs/conteo" },
+        "por_dia": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 366,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["dia", "visitas"],
+            "properties": {
+              "dia": { "$ref": "#/$defs/dia" },
+              "visitas": { "$ref": "#/$defs/conteo" }
+            }
+          }
+        },
+        "por_plataforma": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["android", "ios", "escritorio", "otra"],
+          "properties": {
+            "android": { "$ref": "#/$defs/conteo" },
+            "ios": { "$ref": "#/$defs/conteo" },
+            "escritorio": { "$ref": "#/$defs/conteo" },
+            "otra": { "$ref": "#/$defs/conteo" }
+          }
+        },
+        "por_modo": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["app", "navegador"],
+          "properties": {
+            "app": { "$ref": "#/$defs/conteo" },
+            "navegador": { "$ref": "#/$defs/conteo" }
+          }
+        },
+        "por_pantalla": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["movil", "tableta", "escritorio"],
+          "properties": {
+            "movil": { "$ref": "#/$defs/conteo" },
+            "tableta": { "$ref": "#/$defs/conteo" },
+            "escritorio": { "$ref": "#/$defs/conteo" }
+          }
+        }
+      }
+    },
+    "vistas": {
+      "description": "Eventos vista por patrón de ruta. Sin repetir ruta; una ruta ausente vale 0.",
+      "type": "array",
+      "maxItems": 21,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ruta", "n"],
+        "properties": {
+          "ruta": { "$ref": "#/$defs/ruta" },
+          "n": { "$ref": "#/$defs/conteo" }
+        }
+      }
+    },
+    "embudo_captura": {
+      "description": "Visitas que alcanzaron cada paso de la captura. Sin repetir paso; un paso ausente vale 0.",
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["paso", "visitas"],
+        "properties": {
+          "paso": { "$ref": "#/$defs/paso" },
+          "visitas": { "$ref": "#/$defs/conteo" }
+        }
+      }
+    },
+    "vitales": {
+      "description": "Percentil 75 (percentile_cont(0.75)) de cada Web Vital por ruta, en milisegundos salvo CLS, que no tiene unidad; n es el número de mediciones. Solo pares con mediciones, sin repetir el par.",
+      "type": "array",
+      "maxItems": 105,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["metrica", "ruta", "p75", "n"],
+        "properties": {
+          "metrica": { "$ref": "#/$defs/metrica" },
+          "ruta": { "$ref": "#/$defs/ruta" },
+          "p75": { "type": "number", "minimum": 0, "maximum": 600000 },
+          "n": { "type": "integer", "minimum": 1 }
+        }
+      }
+    },
+    "errores": {
+      "description": "Eventos error por código de la interfaz, de mayor a menor; como máximo los 100 más frecuentes.",
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["codigo", "n"],
+        "properties": {
+          "codigo": { "type": "string", "minLength": 5, "maxLength": 67, "pattern": "^[A-Z]{2,4}(-[A-Z0-9]{2,20}){1,3}$" },
+          "n": { "$ref": "#/$defs/conteo" }
+        }
+      }
+    },
+    "accesibilidad": {
+      "description": "Visitas con cada preferencia de accesibilidad activa (adopción). Sin repetir preferencia; una preferencia ausente vale 0.",
+      "type": "array",
+      "maxItems": 9,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["preferencia", "visitas"],
+        "properties": {
+          "preferencia": { "$ref": "#/$defs/preferencia" },
+          "visitas": { "$ref": "#/$defs/conteo" }
+        }
+      }
+    },
+    "verificacion": {
+      "description": "Eventos verificacion por resultado. Sin repetir resultado; un resultado ausente vale 0.",
+      "type": "array",
+      "maxItems": 4,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["resultado", "n"],
+        "properties": {
+          "resultado": { "$ref": "#/$defs/resultado" },
+          "n": { "$ref": "#/$defs/conteo" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "dia": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "format": "date" },
+    "conteo": { "type": "integer", "minimum": 0 },
+    "ruta": {
+      "type": "string",
+      "enum": ["/", "/reportar", "/mis-reportes", "/mis-reportes/:id", "/mis-reportes/:id/comprobante", "/mi-cuenta", "/infracciones", "/infracciones/pico-y-placa", "/infracciones/transparencia", "/verificar", "/verificar/:expediente", "/privacidad", "/privacidad/politica", "/terminos", "/derechos-de-autor", "/accesibilidad", "/como-funciona", "/transparencia", "/contacto", "/mapa-del-sitio", "otra"]
+    },
+    "paso": {
+      "type": "string",
+      "enum": ["abrir", "aviso_aceptado", "camara_concedida", "camara_denegada", "foto_tomada", "vehiculo_detector", "vehiculo_manual", "envio_directo", "envio_en_cola", "envio_confirmado"]
+    },
+    "metrica": { "type": "string", "enum": ["LCP", "INP", "CLS", "FCP", "TTFB"] },
+    "preferencia": {
+      "type": "string",
+      "enum": ["texto_grande", "texto_muy_grande", "texto_maximo", "contraste_alto", "espaciado_amplio", "enlaces_subrayados", "movimiento_reducido", "lectura_facil", "lector_voz"]
+    },
+    "resultado": { "type": "string", "enum": ["integra", "alterada", "no_encontrado", "error"] }
+  }
+}

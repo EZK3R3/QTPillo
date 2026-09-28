@@ -152,6 +152,50 @@ test('DA-54: la detección es por prefijo de directorio, no por lista de archivo
   assert.ok(!entradaAjena('src/app/compartido/pwa/captura-instalacion.ts', 'src/app/funcionalidades/captura/'));
 });
 
+test('DA-54: el build backoffice no trae las páginas institucionales del portal; compartido/ sí puede viajar', async () => {
+  const { MODULOS_AJENOS, modulosAjenos } = await import('./verificar-chunks.mjs');
+  const areas = ['privacidad', 'legal', 'accesibilidad', 'como-funciona', 'transparencia', 'institucional'];
+  for (const area of areas) {
+    assert.ok(MODULOS_AJENOS.backoffice.includes(`src/app/funcionalidades/${area}/`), area);
+    assert.ok(!MODULOS_AJENOS.portal.some((m) => m.includes(`/${area}/`)), `${area} es del portal`);
+    // Cualquier archivo del área, también uno que todavía no existe, en cualquier chunk del backoffice hace fallar el gate.
+    const build = { outputs: { [`chunk-${area}.js`]: { inputs: { [`src/app/funcionalidades/${area}/pieza-futura.component.ts`]: {} } } } };
+    assert.equal(modulosAjenos(build, 'backoffice').length, 1, area);
+    assert.deepEqual(modulosAjenos(build, 'portal'), [], area);
+    assert.deepEqual(modulosAjenos(build, 'todo'), [], area);
+  }
+  // Lo compartido (pie del personal, documento legal, contratos de privacidad, accesibilidad y medición) no es ajeno.
+  const compartido = {
+    outputs: {
+      'main.js': {
+        inputs: {
+          'src/app/compartido/institucional/pie-personal.component.ts': {},
+          'src/app/compartido/ui/documento-legal.component.ts': {},
+          'src/app/compartido/privacidad/preferencias-privacidad.service.ts': {},
+          'src/app/compartido/accesibilidad/proveedores-accesibilidad.ts': {},
+          'src/app/compartido/medicion/puerto-medicion.ts': {},
+        },
+      },
+    },
+  };
+  assert.deepEqual(modulosAjenos(compartido, 'backoffice'), []);
+  // Un nombre parecido fuera del prefijo no se confunde con un área; `infracciones/transparencia` (otra pantalla, con
+  // nombre parecido al área `transparencia`) cae bajo el prefijo de `infracciones`.
+  const vecinos = {
+    outputs: {
+      'chunk-x.js': {
+        inputs: {
+          'src/app/funcionalidades/legales-otros/algo.ts': {},
+          'src/app/funcionalidades/infracciones/transparencia.component.ts': {},
+        },
+      },
+    },
+  };
+  assert.deepEqual(modulosAjenos(vecinos, 'backoffice'), [
+    { chunk: 'chunk-x.js', entradas: ['src/app/funcionalidades/infracciones/transparencia.component.ts'] },
+  ]);
+});
+
 test('DA-54: como orden, con un módulo de backoffice/integracion en el build del portal, termina en exit 1', async () => {
   // La prueba del gate de verdad: no la función, sino el proceso que `construir.mjs` y CI ejecutan. Un stats.json
   // sintético con un chunk lazy de `backoffice/integracion` tiene que hacer fallar la corrida con `--superficie portal`

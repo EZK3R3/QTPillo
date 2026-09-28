@@ -41,6 +41,38 @@ const cargar = {
     typeof QX_SUPERFICIE === 'undefined' || QX_SUPERFICIE !== 'backoffice'
       ? () => import('./funcionalidades/infracciones/infracciones.routes').then((m) => m.INFRACCIONES_ROUTES)
       : ajena,
+  privacidad:
+    typeof QX_SUPERFICIE === 'undefined' || QX_SUPERFICIE !== 'backoffice'
+      ? () => import('./funcionalidades/privacidad/privacidad.routes').then((m) => m.PRIVACIDAD_ROUTES)
+      : ajena,
+  terminos:
+    typeof QX_SUPERFICIE === 'undefined' || QX_SUPERFICIE !== 'backoffice'
+      ? () => import('./funcionalidades/legal/terminos.routes').then((m) => m.TERMINOS_ROUTES)
+      : ajena,
+  derechosAutor:
+    typeof QX_SUPERFICIE === 'undefined' || QX_SUPERFICIE !== 'backoffice'
+      ? () => import('./funcionalidades/legal/derechos-autor.routes').then((m) => m.DERECHOS_AUTOR_ROUTES)
+      : ajena,
+  accesibilidad:
+    typeof QX_SUPERFICIE === 'undefined' || QX_SUPERFICIE !== 'backoffice'
+      ? () => import('./funcionalidades/accesibilidad/accesibilidad.routes').then((m) => m.ACCESIBILIDAD_ROUTES)
+      : ajena,
+  comoFunciona:
+    typeof QX_SUPERFICIE === 'undefined' || QX_SUPERFICIE !== 'backoffice'
+      ? () => import('./funcionalidades/como-funciona/como-funciona.routes').then((m) => m.COMO_FUNCIONA_ROUTES)
+      : ajena,
+  transparencia:
+    typeof QX_SUPERFICIE === 'undefined' || QX_SUPERFICIE !== 'backoffice'
+      ? () => import('./funcionalidades/transparencia/transparencia.routes').then((m) => m.TRANSPARENCIA_ROUTES)
+      : ajena,
+  contacto:
+    typeof QX_SUPERFICIE === 'undefined' || QX_SUPERFICIE !== 'backoffice'
+      ? () => import('./funcionalidades/institucional/contacto.routes').then((m) => m.CONTACTO_ROUTES)
+      : ajena,
+  mapaSitio:
+    typeof QX_SUPERFICIE === 'undefined' || QX_SUPERFICIE !== 'backoffice'
+      ? () => import('./funcionalidades/institucional/mapa-sitio.routes').then((m) => m.MAPA_SITIO_ROUTES)
+      : ajena,
   backoffice:
     typeof QX_SUPERFICIE === 'undefined' || QX_SUPERFICIE !== 'portal'
       ? () => import('./funcionalidades/backoffice/backoffice.routes').then((m) => m.BACKOFFICE_ROUTES)
@@ -63,6 +95,11 @@ const cargar = {
 const TITULO_INICIO = 'QTPillo — Foto-detección ciudadana';
 const TITULO_ENTRAR = 'Entrar al backoffice — QTPillo';
 
+/**
+ * Rutas de la interfaz ciudadana (`portal` y `todo`). Las institucionales (privacidad, términos, derechos de autor,
+ * accesibilidad, cómo funciona, transparencia, contacto y mapa del sitio) son públicas, sin guardas ni sesión, y fijan
+ * el `title` en sus hijas (`<área>.routes.ts`).
+ */
 function rutasCiudadanas(): Routes {
   return [
     { path: '', pathMatch: 'full', title: TITULO_INICIO, loadComponent: cargar.inicio },
@@ -70,6 +107,14 @@ function rutasCiudadanas(): Routes {
     { path: 'mis-reportes', loadChildren: cargar.seguimiento },
     { path: 'mi-cuenta', loadChildren: cargar.cuenta },
     { path: 'infracciones', loadChildren: cargar.infracciones },
+    { path: 'privacidad', loadChildren: cargar.privacidad },
+    { path: 'terminos', loadChildren: cargar.terminos },
+    { path: 'derechos-de-autor', loadChildren: cargar.derechosAutor },
+    { path: 'accesibilidad', loadChildren: cargar.accesibilidad },
+    { path: 'como-funciona', loadChildren: cargar.comoFunciona },
+    { path: 'transparencia', loadChildren: cargar.transparencia },
+    { path: 'contacto', loadChildren: cargar.contacto },
+    { path: 'mapa-del-sitio', loadChildren: cargar.mapaSitio },
   ];
 }
 

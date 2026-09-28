@@ -1,0 +1,64 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/metricas_uso.v1.json",
+  "description": "Ejemplo VALIDO con cifras sinteticas: tres dias de visitas que permitieron la medicion. por_dia trae los tres dias y los repartos por plataforma, modo y pantalla suman el total de visitas; las rutas con parametro van como patron. Sin identificadores de visita ni datos personales.",
+  "value": {
+    "version": 1,
+    "desde": "2026-09-25",
+    "hasta": "2026-09-27",
+    "generado_en": "2026-09-27T19:31:12.004511+00:00",
+    "visitas": {
+      "total": 57,
+      "por_dia": [
+        { "dia": "2026-09-25", "visitas": 18 },
+        { "dia": "2026-09-26", "visitas": 22 },
+        { "dia": "2026-09-27", "visitas": 17 }
+      ],
+      "por_plataforma": { "android": 38, "ios": 11, "escritorio": 7, "otra": 1 },
+      "por_modo": { "app": 21, "navegador": 36 },
+      "por_pantalla": { "movil": 47, "tableta": 3, "escritorio": 7 }
+    },
+    "vistas": [
+      { "ruta": "/", "n": 61 },
+      { "ruta": "/reportar", "n": 34 },
+      { "ruta": "/mis-reportes", "n": 19 },
+      { "ruta": "/mis-reportes/:id", "n": 12 },
+      { "ruta": "/verificar/:expediente", "n": 9 },
+      { "ruta": "/privacidad", "n": 4 },
+      { "ruta": "otra", "n": 2 }
+    ],
+    "embudo_captura": [
+      { "paso": "abrir", "visitas": 30 },
+      { "paso": "aviso_aceptado", "visitas": 27 },
+      { "paso": "camara_concedida", "visitas": 24 },
+      { "paso": "camara_denegada", "visitas": 2 },
+      { "paso": "foto_tomada", "visitas": 22 },
+      { "paso": "vehiculo_detector", "visitas": 14 },
+      { "paso": "vehiculo_manual", "visitas": 7 },
+      { "paso": "envio_directo", "visitas": 17 },
+      { "paso": "envio_en_cola", "visitas": 4 },
+      { "paso": "envio_confirmado", "visitas": 20 }
+    ],
+    "vitales": [
+      { "metrica": "LCP", "ruta": "/", "p75": 2140.5, "n": 48 },
+      { "metrica": "INP", "ruta": "/reportar", "p75": 168, "n": 22 },
+      { "metrica": "CLS", "ruta": "/", "p75": 0.04, "n": 50 },
+      { "metrica": "FCP", "ruta": "/", "p75": 1210, "n": 51 },
+      { "metrica": "TTFB", "ruta": "/", "p75": 380.2, "n": 52 }
+    ],
+    "errores": [
+      { "codigo": "CAP-FALLO", "n": 3 },
+      { "codigo": "API-RED", "n": 2 },
+      { "codigo": "CON-RED", "n": 1 }
+    ],
+    "accesibilidad": [
+      { "preferencia": "texto_grande", "visitas": 6 },
+      { "preferencia": "movimiento_reducido", "visitas": 5 },
+      { "preferencia": "contraste_alto", "visitas": 3 },
+      { "preferencia": "lectura_facil", "visitas": 2 }
+    ],
+    "verificacion": [
+      { "resultado": "integra", "n": 8 },
+      { "resultado": "no_encontrado", "n": 1 }
+    ]
+  }
+}

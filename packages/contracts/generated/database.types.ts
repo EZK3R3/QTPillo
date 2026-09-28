@@ -2322,6 +2322,24 @@ export type Database = {
           },
         ]
       }
+      estadisticas_publicas_instantaneas: {
+        Row: {
+          datos: Json
+          generado_en: string
+          id: string
+        }
+        Insert: {
+          datos: Json
+          generado_en?: string
+          id?: string
+        }
+        Update: {
+          datos?: Json
+          generado_en?: string
+          id?: string
+        }
+        Relationships: []
+      }
       evaluacion_consultas: {
         Row: {
           consulta_id: string
@@ -2589,6 +2607,66 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      eventos_uso: {
+        Row: {
+          cliente_version: string
+          codigo: string | null
+          id: number
+          metrica: string | null
+          modo: string
+          ms_desde_carga: number
+          pantalla: string
+          paso: string | null
+          plataforma: string
+          preferencia: string | null
+          recibido_en: string
+          resultado: string | null
+          ruta: string
+          superficie: string
+          tipo: string
+          valor: number | null
+          visita_id: string
+        }
+        Insert: {
+          cliente_version: string
+          codigo?: string | null
+          id?: never
+          metrica?: string | null
+          modo: string
+          ms_desde_carga: number
+          pantalla: string
+          paso?: string | null
+          plataforma: string
+          preferencia?: string | null
+          recibido_en?: string
+          resultado?: string | null
+          ruta: string
+          superficie: string
+          tipo: string
+          valor?: number | null
+          visita_id: string
+        }
+        Update: {
+          cliente_version?: string
+          codigo?: string | null
+          id?: never
+          metrica?: string | null
+          modo?: string
+          ms_desde_carga?: number
+          pantalla?: string
+          paso?: string | null
+          plataforma?: string
+          preferencia?: string | null
+          recibido_en?: string
+          resultado?: string | null
+          ruta?: string
+          superficie?: string
+          tipo?: string
+          valor?: number | null
+          visita_id?: string
+        }
+        Relationships: []
       }
       evidencias: {
         Row: {
@@ -4122,6 +4200,7 @@ export type Database = {
         }
         Returns: string
       }
+      calcular_estadisticas_publicas: { Args: never; Returns: Json }
       cambiar_activo_cliente_integracion: {
         Args: { p_activo: boolean; p_cliente_id: string }
         Returns: undefined
@@ -4299,6 +4378,40 @@ export type Database = {
           p_reporte_id: string
         }
         Returns: number
+      }
+      es_error_analisis_recurrente: {
+        Args: { p_reporte_id: string }
+        Returns: boolean
+      }
+      estadisticas_cifra: {
+        Args: { p_n: number; p_suprimida: boolean }
+        Returns: Json
+      }
+      estadisticas_proteger_meses: {
+        Args: {
+          p_aprobados: number[]
+          p_aprobados_suprimido?: boolean
+          p_k: number
+          p_recibidos: number[]
+          p_recibidos_suprimido?: boolean
+        }
+        Returns: boolean[]
+      }
+      estadisticas_proteger_periodo: {
+        Args: { p_celdas: number[]; p_k: number }
+        Returns: boolean[]
+      }
+      estadisticas_publicas: { Args: never; Returns: Json }
+      estadisticas_suprimir: {
+        Args: {
+          p_conteos: number[]
+          p_k: number
+          p_ocultas?: boolean[]
+          p_prioridad?: number[]
+          p_suprimidas?: boolean[]
+          p_total_suprimido?: boolean
+        }
+        Returns: boolean[]
       }
       evaluacion_conteo: { Args: { p: Json }; Returns: number }
       evaluacion_tasa_coherente: {
@@ -4603,6 +4716,19 @@ export type Database = {
         }[]
       }
       metadatos_captura_anonimizados: { Args: { p: Json }; Returns: Json }
+      metricas_operacion: {
+        Args: {
+          p_ciudad_id?: string
+          p_desde: string
+          p_hasta: string
+          p_origen: Database["public"]["Enums"]["origen_dato"]
+        }
+        Returns: Json
+      }
+      metricas_uso: {
+        Args: { p_desde: string; p_hasta: string }
+        Returns: Json
+      }
       mis_reportes: {
         Args: never
         Returns: {
@@ -4816,6 +4942,7 @@ export type Database = {
         Args: { p_corrida: Json }
         Returns: string
       }
+      registrar_eventos_uso: { Args: { p_lote: Json }; Returns: Json }
       registrar_neurocnt: {
         Args: {
           p_analisis_id: string
@@ -4879,6 +5006,7 @@ export type Database = {
         }
         Returns: string
       }
+      retencion_eventos_uso: { Args: never; Returns: Json }
       retirar_evaluacion_corrida: {
         Args: { p_corrida_id: string; p_motivo: string }
         Returns: undefined

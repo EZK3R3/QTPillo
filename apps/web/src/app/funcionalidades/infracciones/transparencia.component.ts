@@ -1,11 +1,19 @@
 import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, signal, viewChildren } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideArrowRight, lucideEye, lucideEyeOff, lucideListChecks, lucideSparkles, lucideUserCheck } from '@ng-icons/lucide';
+import {
+  lucideArrowRight,
+  lucideEye,
+  lucideEyeOff,
+  lucideListChecks,
+  lucideSparkles,
+  lucideUserCheck,
+} from '@ng-icons/lucide';
 
 import { BotonComponent } from '../../compartido/ui/boton.component';
 import { EsqueletoComponent } from '../../compartido/ui/esqueleto.component';
 import { HashComponent } from '../../compartido/ui/hash.component';
+import { qxRevisar } from '../../compartido/ui/iconos-guia';
 import { MarkdownSeguroComponent } from '../../compartido/ui/markdown-seguro.component';
 import { PatronConvergenciaComponent } from '../../compartido/ui/patron-convergencia.component';
 import { presentarEstado, type EstadoReporte } from '../../compartido/ui/estados';
@@ -69,8 +77,8 @@ const RECORRIDO: readonly PasoRecorrido[] = [
   {
     id: 'decision',
     corto: 'Decisión',
-    titulo: 'Una persona decide',
-    texto: 'Una persona del equipo de validación, distinta de quien reporta, revisa la evidencia y la propuesta. Aprueba, rechaza o pide un nuevo análisis, y siempre deja escrito el motivo.',
+    titulo: 'Una persona revisa antes de aprobar',
+    texto: 'Si la evidencia se pudo comprobar, una persona del equipo de validación, distinta de quien reporta, revisa la evidencia y la propuesta. Aprueba, rechaza o pide un nuevo análisis, y siempre deja escrito el motivo. Ninguna infracción se aprueba sin esa revisión.',
     registro: ['La decisión, quién la tomó en su rol y el motivo.'],
   },
   {
@@ -105,9 +113,11 @@ const FECHA = new Intl.DateTimeFormat('es-CO', { day: 'numeric', month: 'long', 
     MarkdownSeguroComponent,
     PatronConvergenciaComponent,
   ],
-  viewProviders: [provideIcons({ lucideArrowRight, lucideEye, lucideEyeOff, lucideListChecks, lucideSparkles, lucideUserCheck })],
+  viewProviders: [
+    provideIcons({ lucideArrowRight, lucideEye, lucideEyeOff, lucideListChecks, lucideSparkles, lucideUserCheck, qxRevisar }),
+  ],
   template: `
-    <div class="qx-container-narrow" data-testid="pantalla-transparencia">
+    <div class="qx-container-narrow" data-testid="pantalla-infracciones-transparencia">
       <a class="volver" routerLink="/infracciones">Infracciones</a>
       <h1>Así cuidamos tu reporte</h1>
       <p class="intro">Qué pasa con tu foto, quién decide, qué ves y qué no, y cómo tratamos tus datos.</p>
@@ -173,8 +183,18 @@ const FECHA = new Intl.DateTimeFormat('es-CO', { day: 'numeric', month: 'long', 
               <p>Sugiere un código oficial y explica por qué. No aprueba ni rechaza nada.</p>
             </li>
             <li>
-              <h3><ng-icon name="lucideUserCheck" size="20" strokeWidth="1.5" aria-hidden="true" />Una persona decide</h3>
-              <p>Alguien con rol de validación, distinto de quien reporta, toma la decisión y registra el motivo.</p>
+              <h3><ng-icon name="lucideUserCheck" size="20" strokeWidth="1.5" aria-hidden="true" />Una persona aprueba o rechaza</h3>
+              <p>
+                Si la evidencia se pudo comprobar, alguien con rol de validación, distinto de quien reporta, aprueba o rechaza y
+                registra el motivo. Ninguna infracción se aprueba sin esa revisión.
+              </p>
+            </li>
+            <li data-testid="cierres-automaticos">
+              <h3><ng-icon name="qxRevisar" size="20" strokeWidth="1.5" aria-hidden="true" />El sistema cierra lo que no se puede comprobar</h3>
+              <p>
+                Si la foto no se puede comprobar, el reporte queda «No verificable». Si es una copia exacta de otra que ya llegó,
+                queda «Ya reportado». Esos reportes no pasan a una persona y no son una acusación.
+              </p>
             </li>
             <li>
               <h3><ng-icon name="lucideListChecks" size="20" strokeWidth="1.5" aria-hidden="true" />Tú haces seguimiento</h3>
@@ -182,6 +202,31 @@ const FECHA = new Intl.DateTimeFormat('es-CO', { day: 'numeric', month: 'long', 
             </li>
           </ul>
         </div>
+      </section>
+
+      <section aria-labelledby="titulo-ia" data-testid="seccion-ia">
+        <h2 id="titulo-ia">La inteligencia artificial ayuda; ninguna infracción se aprueba sin que una persona la revise</h2>
+        <div class="columnas">
+          <div class="columna">
+            <h3><ng-icon name="lucideSparkles" size="20" strokeWidth="1.5" aria-hidden="true" />Qué hace</h3>
+            <ul>
+              <li>Propone qué infracción podría ser, con los códigos oficiales de la Resolución 3027 de 2010, y explica por qué.</li>
+              <li>Para proponer el código usa la foto difuminada: los rostros y las placas de otras personas no se ven.</li>
+              <li>Ayuda a revisar las fotos, junto con otras comprobaciones automáticas.</li>
+            </ul>
+          </div>
+          <div class="columna">
+            <h3><ng-icon name="lucideUserCheck" size="20" strokeWidth="1.5" aria-hidden="true" />Qué no hace</h3>
+            <ul>
+              <li>No aprueba reportes ni pone multas.</li>
+              <li>No reemplaza a la persona que revisa: su propuesta es una ayuda para esa revisión.</li>
+              <li>No te acusa: «No verificable» significa que la evidencia no alcanzó para comprobarla.</li>
+            </ul>
+          </div>
+        </div>
+        <a class="cta" routerLink="/transparencia" data-testid="lnk-transparencia-cifras">
+          Mira cómo va el piloto en Transparencia <ng-icon name="lucideArrowRight" size="20" strokeWidth="1.5" aria-hidden="true" />
+        </a>
       </section>
 
       <section aria-labelledby="titulo-ves" data-testid="que-ves">

@@ -57,17 +57,17 @@ hora) de forma atómica (`set -o noclobber`) y borrarlo al terminar; si existe, 
 | `pnpm install` | instala el workspace; el `postinstall` de `web` genera `src/environments/environment*.ts`, `src/index.desarrollo.html` y `src/index.backoffice.html` |
 | `pnpm --filter web start` | guarda de Node → entorno → modelo del detector (`descargar-detector.mjs`) → `ng serve` en `http://localhost:4200` (configuración `development`, índice de desarrollo) |
 | `pnpm --filter web lint` | guarda de Node → `eslint .` (TypeScript, plantillas y accesibilidad) |
-| `pnpm --filter web check` | guarda → entorno en modo producción → `node --test` de los ocho `scripts/*.test.mjs` → auditoría de contraste → `scripts/comparar-tokens.mjs` → `scripts/verificar-manifest.mjs` → `ng build --configuration=production --stats-json` → `scripts/verificar-chunks.mjs` → `scripts/verificar-ngsw.mjs` → `tsc -p tsconfig.app.json --noEmit` |
+| `pnpm --filter web check` | guarda → entorno en modo producción → `node --test` de los diez `scripts/*.test.mjs` → auditoría de contraste → `scripts/comparar-tokens.mjs` → `scripts/verificar-manifest.mjs` → `scripts/verificar-almacenamiento.mjs` (todo almacenamiento de `src/` declarado en el registro; ninguna cookie) → `ng build --configuration=production --stats-json` → `scripts/verificar-chunks.mjs` → `scripts/verificar-ngsw.mjs` → `tsc -p tsconfig.app.json --noEmit` |
 | `pnpm --filter web test` | guarda → entorno → `ng test` (Vitest, jsdom, `maxWorkers: '25%'`) |
 | `pnpm --filter web build [--configuration development]` | guarda → `scripts/construir.mjs`: entorno en modo producción (o desarrollo si la configuración lo es) → modelo del detector (`descargar-detector.mjs`) → `ng build` con las mismas opciones → `apps/web/dist/web/browser`. Con `PUBLIC_API_URL` loopback, producción termina con exit 1 (DA-30) y `development` usa el índice de desarrollo |
 | `pnpm --filter web e2e` | guarda → `playwright test` (levanta `ng serve` en 4200 o reutiliza uno fuera de CI); no pasa `--workers` a Playwright: ver «Pruebas» |
 | `pnpm --filter web e2e:produccion` | tras `build`: guarda → `playwright test` solo con `e2e/produccion.spec.ts` y `e2e/pwa.spec.ts` contra `dist/web/browser` servido por `scripts/servir-dist.mjs` (127.0.0.1:4321, cabeceras de hosting); rutas públicas sin sesión, manifest y service worker servidos y aviso de instalación de la PWA |
 | `pnpm --filter web verificar-chunks` | tras un build con `--stats-json`: falla si `echarts`, `zrender`, `ngx-echarts`, `@cfworker` o `@mediapipe` entran en el bundle inicial (los scripts que carga `dist/web/browser/index.html` y sus importaciones estáticas) |
 | `pnpm --filter web umbral-cobertura` | tras `ng test --coverage`: aplica `scripts/umbrales-cobertura.json` sobre `coverage/web/coverage-summary.json` (DA-31); `--capa <nombre>` evalúa una sola capa; una capa o un patrón sin archivos falla; los umbrales solo pueden subir respecto a los pisos de DA-31 y a `origin/development`, y ninguna capa pierde patrones ni cambia de modo |
-| `pnpm --filter web contraste` | mide 40 pares WCAG de `tokens.css` en claro y oscuro |
+| `pnpm --filter web contraste` | mide en `tokens.css` los 40 pares WCAG de texto (≥ 4,5:1) y el anillo de foco (≥ 3:1) en claro y oscuro, y el juego de alto contraste (`data-contraste="alto"`: 68 pares de texto ≥ 7:1 y 58 de componentes ≥ 3:1) en claro y oscuro |
 | `pnpm --filter web detector` | `scripts/descargar-detector.mjs`: deja EfficientDet-Lite0 en `public/modelos/detector/` (ignorado) con el SHA-256 de `detector.manifiesto.json` (versionado) y escribe `estado.json`; idempotente; sin red o con otra huella avisa y no falla, salvo `QX_DETECTOR_OBLIGATORIO=1`. Lo invocan `build`, `check` y `start` |
 | `pnpm --filter web iconos` | regenera `public/icons/*.png` desde `isologo.svg` (y los tres `atajo-*-96.png` de los `shortcuts` del manifest desde los glifos Lucide) con los colores de `packages/contracts/design/quipux-tokens.json` |
-| `pnpm --filter web capturas` | tras `build`: sirve `dist/web/browser` con `servir-dist.mjs` y escribe con Playwright headless `public/capturas/portada-movil.png` (1080×1920) y `escritorio.png` (1920×1080), tema claro, solo 127.0.0.1 y Google Fonts, ≤ 300 kB cada una; hay que regenerarlas y volver a construir cuando cambia la portada, la cabecera, la navegación o los tokens de color |
+| `pnpm --filter web capturas` | tras `build`: sirve `dist/web/browser` con `servir-dist.mjs` y escribe con Playwright headless `public/capturas/portada-movil.png` (1080×1920) y `escritorio.png` (1920×1080), tema claro, solo peticiones a 127.0.0.1 (las fuentes salen del propio origen), ≤ 300 kB cada una; hay que regenerarlas y volver a construir cuando cambia la portada, la cabecera, la navegación o los tokens de color |
 | `pnpm --filter web entorno` | solo regenera `src/environments/environment*.ts`, `src/index.desarrollo.html` y `src/index.backoffice.html` |
 | `pnpm --filter web requerir-node` | solo comprueba la versión de Node |
 | `pnpm contracts:ts [esquema\|--todos]` | (raíz) genera tipos TS de JSON Schema en `packages/contracts/generated/ts/` |
@@ -132,7 +132,7 @@ Variables de proceso de los e2e (nunca en `apps/web/.env`, que viaja al navegado
 apps/web/
   angular.json · package.json · tsconfig*.json · eslint.config.js · ngsw-config.json · playwright.config.ts · vitest-base.config.ts · .postcssrc.json
   scripts/        requerir-node · generar-environment · construir · auditar-contraste · comparar-tokens · generar-iconos · servir-dist
-                  cabeceras-hosting · verificar-chunks · verificar-ngsw · verificar-manifest · umbral-cobertura (+ umbrales-cobertura.json) · *.test.mjs
+                  cabeceras-hosting · generar-nginx · verificar-chunks · verificar-ngsw · verificar-manifest · verificar-almacenamiento · umbral-cobertura (+ umbrales-cobertura.json) · *.test.mjs
   public/         icons/ (isologo provisional + PNG generados) · robots.txt
   e2e/            inicio · fundamentos · infracciones · verificacion · sesion-anonima · captura · seguimiento · cuenta · acceso · backoffice
                   expediente · metricas · mapa · admin · api-local · decision-real · realtime · produccion
@@ -142,14 +142,18 @@ apps/web/
     index.desarrollo.html generado (ignorado): index.html + API loopback en connect-src; solo configuración development
     index.backoffice.html generado (ignorado): el de desarrollo sin 'wasm-unsafe-eval'; configuración backoffice (A-06)
     manifest.webmanifest  diseno-marca §6.3
-    styles.css            tokens + Tailwind 4 (@theme inline) + reglas base y utilidades qx-*
+    styles.css            tokens + fuentes + Tailwind 4 (@theme inline) + accesibilidad + reglas base, utilidades qx-*,
+                          reservas de las ranuras diferidas (.qx-reserva-*) e impresión
     styles/tokens.css     diseno-marca §3.1 y §12 (única ubicación de hex)
+    styles/fuentes.css · styles/accesibilidad.css
     environments/         environment.tipo.ts (versionado) + environment*.ts (generados)
     app/
       app.config.ts · app.routes.ts · app.component.ts · inicio/
       compartido/         clientes (Supabase, sesión, Realtime, API de custodia) · guards · tema · ui · graficas (ECharts)
                           contratos (validador de JSON Schema) · captcha (puerto y Turnstile)
+                          institucional (pies, «Más», contacto, enlaces oficiales, rutas públicas) · privacidad · accesibilidad · medicion
       funcionalidades/    acceso · captura · seguimiento · cuenta · infracciones · verificacion
+                          privacidad · legal · accesibilidad · como-funciona · transparencia · institucional (contacto, mapa del sitio)
                           backoffice (bandeja, expediente, decision/, metricas/, mapa/, admin/, integracion/)
 ```
 
@@ -162,7 +166,7 @@ configuraciones desde `@contratos/generated/ts/*`; esquemas JSON desde `@contrat
 
 | nivel | archivos | notas |
 |---|---|---|
-| Scripts | `scripts/scripts.test.mjs`, `cabeceras-hosting.test.mjs`, `verificar-chunks.test.mjs`, `umbral-cobertura.test.mjs`, `verificar-ngsw.test.mjs`, `tokens.test.mjs`, `verificar-manifest.test.mjs`, `descargar-detector.test.mjs` | guardas de entorno (API, índice de desarrollo, CAPTCHA, decisión), construir, contraste, Node, cabeceras, chunks, umbrales, manifiesto ngsw, tokens, manifest de la PWA (íconos y capturas por su IHDR) y modelo del detector (manifiesto, descarga, idempotencia, huella distinta, sin red); corren en `check` |
+| Scripts | `scripts/scripts.test.mjs`, `cabeceras-hosting.test.mjs`, `generar-nginx.test.mjs`, `verificar-chunks.test.mjs`, `umbral-cobertura.test.mjs`, `verificar-ngsw.test.mjs`, `tokens.test.mjs`, `verificar-manifest.test.mjs`, `descargar-detector.test.mjs`, `verificar-almacenamiento.test.mjs` | guardas de entorno (API, índice de desarrollo, CAPTCHA, decisión), construir, contraste, Node, cabeceras (fuentes propias, `X-Frame-Options`, paridad con la meta), nginx, chunks, umbrales, manifiesto ngsw, tokens, manifest de la PWA (íconos y capturas por su IHDR), modelo del detector (manifiesto, descarga, idempotencia, huella distinta, sin red) y registro de almacenamiento (literales, claves armadas, IndexedDB, cookies); corren en `check` |
 | Unitarias | `src/**/*.spec.ts` | lógica pura y componentes; Vitest con jsdom. `check` no comprueba sus tipos: `tsc -p tsconfig.spec.json --noEmit` aparte |
 | Cobertura | `ng test --coverage` → `coverage/web/coverage-summary.json` (reporters `text-summary`, `json-summary`, `html`) | `scripts/umbral-cobertura.mjs` aplica DA-31: líneas globales ≥ 75 %; `cola`, `captura` y `administracion` ≥ 80 % (agregadas); `logica_pura_nueva` ≥ 95 % por archivo (pisos; el JSON puede fijar más); una capa o un patrón sin archivos falla; los valores del JSON solo suben y sus patrones no se pierden. Vitest no escribe el resumen si alguna prueba falla |
 | e2e | `e2e/*.spec.ts` | proyectos `escritorio` (Desktop Chrome) y `movil` (Pixel 7), `es-CO`, `America/Bogota`, axe en claro y oscuro; `produccion.spec.ts` y `pwa.spec.ts` solo con `e2e:produccion` |
@@ -246,6 +250,7 @@ proyecto remoto, de credenciales y de la cuota.
 - Las escrituras de administración sobre `configuraciones`, perfiles de ejecución, clientes de integración y claves de firma son RPC (DA-17); una api key se muestra una sola vez y no se persiste.
 - `real` y `simulado` nunca se mezclan en un agregado; el mapa solo recibe celdas con `n ≥ k_minimo`.
 - Ningún color hex fuera de `tokens.css` (las gráficas leen los tokens `--qx-*` en tiempo de ejecución); íconos Lucide 1,5; objetivos de 44 px; foco `--qx-focus-ring`; 16 px mínimo; `lang="es-CO"`.
-- Nada de `http://` ni terceros fuera de la CSP (`self`, `*.supabase.co`, Google Fonts; el proveedor de CAPTCHA solo con clave).
+- Nada de `http://` ni terceros fuera de la CSP (`self`, `*.supabase.co`, la API y el MCP propios; el proveedor de CAPTCHA solo con clave). Las fuentes salen del propio origen (`@fontsource`).
+- Todo almacenamiento del navegador se declara en `src/app/compartido/privacidad/registro-almacenamiento.json` (lo exige `scripts/verificar-almacenamiento.mjs`, que lee el AST: todo literal `qtpillo.*`/`qtpillo-*`, `setItem` y las escrituras por propiedad o índice sobre `localStorage` y `sessionStorage`, `openDB`/`indexedDB.open` y `caches.open`); ninguna escritura de cookie.
 - ECharts y `@cfworker/json-schema` solo desde rutas lazy; GeoJSON siempre como objeto; sin `unsafe-eval`.
 - Los umbrales de cobertura de `scripts/umbrales-cobertura.json` solo suben.

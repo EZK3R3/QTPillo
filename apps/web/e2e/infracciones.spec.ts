@@ -134,8 +134,9 @@ test.describe('infracciones: pico y placa', () => {
 });
 
 test.describe('infracciones: transparencia', () => {
-  test('recorrido navegable por teclado, aviso vigente y sin revelar el motor', async ({ page }) => {
+  test('recorrido navegable por teclado, aviso vigente, sección de la IA y sin revelar el motor', async ({ page }) => {
     await page.goto('/infracciones/transparencia');
+    await expect(page.getByTestId('pantalla-infracciones-transparencia')).toBeVisible();
     const primero = page.getByTestId('recorrido-paso-1');
     await expect(primero).toHaveAttribute('aria-selected', 'true');
     await primero.focus();
@@ -153,6 +154,12 @@ test.describe('infracciones: transparencia', () => {
     await page.getByTestId('aviso-detalle').locator('summary').press('Enter');
     await expect(page.getByTestId('aviso-detalle').getByTestId('markdown')).toContainText('Ley 1581');
     await expect(page.getByTestId('lnk-verificar-expediente')).toHaveAttribute('href', '/verificar');
+
+    // La IA ayuda y una persona aprueba: ninguna infracción se aprueba sin revisión humana; enlaza las cifras públicas.
+    const ia = page.getByTestId('seccion-ia');
+    await expect(ia.locator('h2')).toHaveText('La inteligencia artificial ayuda; ninguna infracción se aprueba sin que una persona la revise');
+    await expect(page.getByTestId('lnk-transparencia-cifras')).toHaveAttribute('href', '/transparencia');
+    await expect(page.getByTestId('cierres-automaticos')).toBeVisible();
 
     const texto = (await page.locator('main').innerText()).toLowerCase();
     expect(texto).not.toMatch(/\bumbral(es)?\b/);

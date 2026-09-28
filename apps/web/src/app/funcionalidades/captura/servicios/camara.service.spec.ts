@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 
+import { PUERTO_MEDICION, type EventoPantalla } from '../../../compartido/medicion/puerto-medicion';
 import { CamaraService, instruccionesPermisoCamara } from './camara.service';
 
 /** E5 — visor en vivo: getUserMedia con la cámara trasera, sin alternativa de archivo, y mensaje accionable sin cámara. */
@@ -91,6 +92,27 @@ describe('CamaraService', () => {
     await camara.iniciar(visor());
     TestBed.resetTestingModule();
     expect(segundo.pistas.every((p) => p.stop.mock.calls.length === 1)).toBe(true);
+  });
+
+  it('con la medición permitida registra el permiso concedido o denegado; otros fallos no son un paso del embudo', async () => {
+    const eventos: EventoPantalla[] = [];
+    const conMedicion = (): CamaraService => {
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({ providers: [CamaraService, { provide: PUERTO_MEDICION, useValue: { registrar: (e: EventoPantalla) => eventos.push(e) } }] });
+      return TestBed.inject(CamaraService);
+    };
+    instalarCamara(async () => flujoFalso().flujo);
+    await conMedicion().iniciar(visor());
+    for (const nombre of ['NotAllowedError', 'NotReadableError']) {
+      instalarCamara(async () => {
+        throw Object.assign(new Error('sintético'), { name: nombre });
+      });
+      await conMedicion().iniciar(visor());
+    }
+    expect(eventos).toEqual([
+      { tipo: 'captura', paso: 'camara_concedida' },
+      { tipo: 'captura', paso: 'camara_denegada' },
+    ]);
   });
 
   it('el mensaje de permiso denegado dice cómo concederlo en cada navegador', () => {

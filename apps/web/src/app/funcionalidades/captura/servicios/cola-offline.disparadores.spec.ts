@@ -209,6 +209,43 @@ describe('ejecutorPorDefecto (un solo envío a la vez)', () => {
     expect(otra).toHaveBeenCalledTimes(1);
   });
 
+  it('sin Web Locks, con esperar la tarea hace cola y corre cuando se libera el cerrojo; sin esperar se rinde', async () => {
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: undefined });
+    const orden: string[] = [];
+    let liberar: () => void = () => undefined;
+    const primera = ejecutorPorDefecto('qtpillo-prueba', () => new Promise<void>((ok) => (liberar = () => (orden.push('primera'), ok()))));
+    const segunda = ejecutorPorDefecto('qtpillo-prueba', async () => void orden.push('segunda'), { esperar: true });
+    expect(await ejecutorPorDefecto('qtpillo-prueba', async () => void orden.push('rendida'))).toBe(false);
+    await new Promise((ok) => setTimeout(ok, 0));
+    expect(orden).toEqual([]);
+
+    liberar();
+    expect(await primera).toBe(true);
+    expect(await segunda).toBe(true);
+    expect(orden).toEqual(['primera', 'segunda']);
+  });
+
+  it('sin Web Locks, si la tarea que tiene el cerrojo falla, la que espera corre igual', async () => {
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: undefined });
+    let fallar: (error: Error) => void = () => undefined;
+    const primera = ejecutorPorDefecto('qtpillo-prueba', () => new Promise<void>((_ok, mal) => (fallar = mal)));
+    const tarea = vi.fn(async () => undefined);
+    const segunda = ejecutorPorDefecto('qtpillo-prueba', tarea, { esperar: true });
+    fallar(new Error('IndexedDB bloqueada'));
+    await expect(primera).rejects.toThrow('IndexedDB bloqueada');
+    expect(await segunda).toBe(true);
+    expect(tarea).toHaveBeenCalledTimes(1);
+  });
+
+  it('con Web Locks y esperar pide el cerrojo sin ifAvailable (hace cola hasta que se libera)', async () => {
+    const request = vi.fn(async (_nombre: string, cb: (lock: Lock | null) => Promise<boolean>) => cb({ name: 'qtpillo-prueba', mode: 'exclusive' } as Lock));
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: { request } });
+    const tarea = vi.fn(async () => undefined);
+    expect(await ejecutorPorDefecto('qtpillo-prueba', tarea, { esperar: true })).toBe(true);
+    expect(request).toHaveBeenCalledWith('qtpillo-prueba', expect.any(Function));
+    expect(tarea).toHaveBeenCalledTimes(1);
+  });
+
   it('con Web Locks pide el cerrojo con ifAvailable y no corre si otra pestaña lo tiene', async () => {
     let disponible = false;
     const request = vi.fn(async (_nombre: string, _opciones: LockOptions, cb: (lock: Lock | null) => Promise<boolean>) =>

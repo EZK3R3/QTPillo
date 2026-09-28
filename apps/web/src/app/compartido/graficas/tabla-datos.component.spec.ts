@@ -32,6 +32,16 @@ describe('formatearCelda', () => {
     expect(formatearCelda('', 'texto')).toBe('—');
     expect(formatearCelda(Number.NaN, 'porcentaje')).toBe('—');
   });
+
+  it('porcentaje_100 muestra tal cual el porcentaje 0..100 que entrega la base (100, no 1): «100,0 %», nunca «10.000,0 %»', () => {
+    expect(formatearCelda(100, 'porcentaje_100')).toBe('100,0 %');
+    expect(formatearCelda(66.67, 'porcentaje_100')).toBe('66,7 %');
+    expect(formatearCelda(0, 'porcentaje_100')).toBe('0,0 %');
+    expect(formatearCelda('33.33', 'porcentaje_100')).toBe('33,3 %');
+    expect(formatearCelda('n/d', 'porcentaje_100')).toBe('n/d');
+    expect(formatearCelda(Number.POSITIVE_INFINITY, 'porcentaje_100')).toBe('—');
+    expect(formatearCelda(null, 'porcentaje_100')).toBe('—');
+  });
 });
 
 describe('qx-tabla-datos', () => {
