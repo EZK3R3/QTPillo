@@ -169,6 +169,24 @@ class PostgresRepositorio:
             log.warning("persistencia_sonda_fallida %s", describir_error(exc))
             return False
 
+    def consultar_mapa_forense(self, evidencia_id: str, modelo_id: str) -> dict[str, str] | None:
+        """Mapa forense vivo ya registrado para (original, modelo): su id y su sha256.
+
+        `evidencias_mapa_forense_uq` admite uno por pareja; el reintento de una corrida
+        lo reutiliza en vez de subir otro.
+        """
+        with self._fase("consultar_mapa_forense") as cur:
+            self._ejecutar(cur, """
+                select id, sha256_servidor
+                  from public.evidencias
+                 where tipo = 'mapa_forense'
+                   and derivada_de = %s
+                   and modelo_id = %s
+                   and purgado_en is null
+            """, (evidencia_id, modelo_id))
+            row = cur.fetchone()
+        return None if row is None else {"id": str(row[0]), "sha256": str(row[1])}
+
     def consultar_derivada(self, evidencia_id: str, modelo_id: str) -> str | None:
         """Return only a reconciled derivative id (row + Storage object)."""
         with self._fase("consultar_derivada") as cur:

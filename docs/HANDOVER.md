@@ -917,3 +917,23 @@ Pedido del usuario: aplicar las migraciones pendientes y dejar al día `developm
   - Si una fase posterior falla después de publicar el mapa, el reintento no lo reutiliza: la subida choca con el objeto existente y `splicing_prob` queda `fallida`, aunque la corrida completa. Lo cierra reutilizar el mapa ya registrado (`derivada_de` + `modelo_id`) antes de subir.
   - QTP-2026-001422 y QTP-2026-001423 conservan el mapa registrado en su primer intento, sin señal que lo referencie.
   - La fila `splicing-catnet` de `modelos_ia` sigue «pendiente de registro».
+
+### 2026-09-28 · Reintentos de CAT-Net y pendientes del despliegue
+
+- **Reintentos.** Hay un mapa por original y modelo (`evidencias_mapa_forense_uq`). Antes de subir, el productor consulta el ya registrado (`PostgresRepositorio.consultar_mapa_forense`, lectura permitida por `evidencias_select_worker`):
+  - si la inferencia repetida da los mismos bytes (SHA-256), lo enlaza sin volver a subirlo ni registrarlo;
+  - si difieren, `splicing_prob` queda `fallida` con `mapa_registrado_distinto` y el mapa registrado no se toca;
+  - si la consulta falla, la señal queda `fallida` con `fallo_productor` y no se sube nada.
+- **Producción.**
+  - Con el rol `qtpillo_worker`, la consulta devuelve exactamente el mapa de QTP-2026-001425.
+  - Dos inferencias sobre el mismo JPEG dieron el mismo PNG byte a byte: CAT-Net es determinista en CPU con 4 hilos.
+  - Los mapas de QTP-2026-001422 y QTP-2026-001423, registrados sin señal, se enlazan en una reanálisis.
+- **Pruebas.** `test_catnet_productor.py` cubre la reutilización, el mapa distinto, la ausencia de mapa, la consulta fallida y el wiring. `test_mapa_forense_base.py` cubre la consulta del repositorio y la unicidad por original y modelo.
+- **Gates.** Suite completa del worker en Windows: 1270 aprobadas y 54 fallidas. Son exactamente las 54 de `development` sin el cambio, que tiene 1262 aprobadas: las pruebas nuevas son las 8 de diferencia.
+- **Puerto 3000.** Retirada la regla del cortafuegos de Hostinger. Desde fuera el puerto no responde y el panel sigue en `https://panel.qtpillo.com` (200).
+- **Registro de `splicing-catnet` (pendiente de decisión).**
+  - Estado del catálogo: la fila dice `licencia` «… pendiente de registro», `pesos_sha256` nulo y `licencia_aprobada` y `autorizacion_operativa` en false.
+  - Ni el worker ni ninguna función SQL la leen. La ejecución se autoriza con la atestación local (`CATNET_MANIFIESTO.local.json`: `APTO`, aprobador `hector.medina`, 2026-09-28, pesos `f82aaafd…`).
+  - Licencias: el README del commit `331b8059` declara el código Apache-2.0 y los pesos CC-BY-4.0 (con atribución), con código de HRNet bajo MIT.
+  - La fila está publicada, así que `modelo_publicado_inmutable` rechaza cambios salvo `activo`.
+  - Opciones: una migración correctiva con la excepción auditada del lote 70, que completa la ficha sin cambiar la identidad del modelo; una versión nueva del modelo con perfil v12; o mantenerla pendiente hasta CA10.

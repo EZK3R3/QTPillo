@@ -184,6 +184,7 @@ def construir_productores_por_etapa(
                 escribir_derivada=catnet_callbacks.get("escribir_derivada"),
                 confirmar_registro=catnet_callbacks.get("confirmar_registro"),
                 borrar_derivada=catnet_callbacks.get("borrar_derivada"),
+                consultar_mapa=catnet_callbacks.get("consultar_mapa"),
                 log=catnet_callbacks.get("log"),
             )
             implementaciones.setdefault("catnet_splicing_shadow", productor_catnet)

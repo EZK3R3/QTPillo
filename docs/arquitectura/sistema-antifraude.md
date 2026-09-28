@@ -245,7 +245,9 @@ oficialidad del conjunto (D-3).
 **Salida → señales**: `splicing_prob` ∈ [0, 1] en **shadow** (peso, contribución
 y veto nulos; el score no cambia), y `trufor_prob` omitida. El mapa de
 manipulación se persiste como evidencia derivada `mapa_forense` (PNG lossless,
-lado ≤ 1024) referenciado desde la señal. La UI de superposición en el score
+lado ≤ 1024) referenciado desde la señal. CAT-Net es determinista en CPU con los
+hilos fijos: el reintento de una corrida enlaza el mapa ya registrado si los bytes
+coinciden y, si no, deja la señal `fallida` con `mapa_registrado_distinto`. La UI de superposición en el score
 card **no** pertenece a este CA: la referencia queda disponible en el contrato.
 
 **Benchmark gobernado**: CAT-Net local es el productor principal y su

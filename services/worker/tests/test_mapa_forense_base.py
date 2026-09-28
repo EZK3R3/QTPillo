@@ -213,6 +213,46 @@ def test_la_redactada_conserva_sus_regiones():
     assert json.loads(_regiones_de_la_fase_derivadas("redactada", regiones)) == regiones
 
 
+class _CursorConFila(_Cursor):
+    def __init__(self, fila) -> None:
+        super().__init__()
+        self.fila = fila
+
+    def fetchone(self):
+        return self.fila
+
+
+def _consultar_mapa(fila):
+    """Resultado, SQL normalizado y parámetros de `consultar_mapa_forense`."""
+    conexion = _Conexion()
+    conexion.cursor_falso = _CursorConFila(fila)
+    repositorio = PostgresRepositorio("postgres://prueba", connect=lambda _url: conexion)
+    resultado = repositorio.consultar_mapa_forense(EVIDENCIA, "11111111-1111-4111-8111-111111111111")
+    sql, params = conexion.cursor_falso.sentencias[0]
+    return resultado, " ".join(sql.split()), params
+
+
+def test_la_consulta_del_mapa_busca_el_mapa_vivo_del_original_y_modelo():
+    mapa = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+    resultado, sql, params = _consultar_mapa((mapa, "a" * 64))
+    assert resultado == {"id": mapa, "sha256": "a" * 64}
+    for condicion in ("tipo = 'mapa_forense'", "derivada_de = %s", "modelo_id = %s", "purgado_en is null"):
+        assert condicion in sql, condicion
+    assert params == (EVIDENCIA, "11111111-1111-4111-8111-111111111111")
+
+
+def test_sin_mapa_registrado_la_consulta_devuelve_none():
+    resultado, _sql, _params = _consultar_mapa(None)
+    assert resultado is None
+
+
+def test_la_consulta_usa_la_unicidad_del_mapa_por_original_y_modelo():
+    # `evidencias_mapa_forense_uq (derivada_de, modelo_id) where tipo = 'mapa_forense'`: la
+    # consulta por esa pareja devuelve a lo sumo un mapa, el que referencia la cadena.
+    indice = _ultima(r"create unique index if not exists evidencias_mapa_forense_uq\s+on public\.evidencias \(([^)]*)\) where tipo = 'mapa_forense'")
+    assert [c.strip() for c in indice.group(1).split(",")] == ["derivada_de", "modelo_id"]
+
+
 def _esquema_vigente(restriccion: str) -> dict:
     """JSON Schema literal del último CHECK `<restriccion>` de las migraciones."""
     literal = _ultima(restriccion + r" check \(extensions\.json_matches_schema\('(.*?)'::json").group(1)

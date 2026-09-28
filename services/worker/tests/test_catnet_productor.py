@@ -234,7 +234,7 @@ class _StorageFake:
         self.borrados.append(ruta)
 
 
-def _productor(tmp_path, storage, respuestas):
+def _productor(tmp_path, storage, respuestas, consultar_mapa=None):
     respuestas = list(respuestas)
 
     def runner(_pedido, _timeout):
@@ -246,6 +246,7 @@ def _productor(tmp_path, storage, respuestas):
         escribir_derivada=storage.escribir,
         confirmar_registro=storage.confirmar,
         borrar_derivada=storage.borrar,
+        consultar_mapa=consultar_mapa,
     )
 
 
@@ -309,6 +310,64 @@ class TestProductor:
         productor = _productor(tmp_path, storage, [_respuesta()])
         salida = productor({EV1: _ctx(mime="image/png")})
         assert salida["mediciones_por_evidencia"][EV1][0]["estado"] == "shadow"
+
+    def test_reintento_reutiliza_el_mapa_registrado(self, tmp_path):
+        # Un intento anterior ya subió y registró el mapa de esta evidencia con este
+        # modelo; la inferencia repetida produce los mismos bytes: se enlaza el mismo
+        # mapa sin volver a subirlo ni registrarlo.
+        storage = _StorageFake()
+        existente = {"id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+                     "sha256": hashlib.sha256(PNG).hexdigest()}
+        consultas = []
+        productor = _productor(
+            tmp_path, storage, [_respuesta()],
+            consultar_mapa=lambda ev, modelo: consultas.append((ev, modelo)) or existente,
+        )
+        salida = productor({EV1: _ctx()})
+        medicion = salida["mediciones_por_evidencia"][EV1][0]
+        assert medicion["estado"] == "shadow"
+        assert medicion["valor"] == 0.77
+        assert medicion["evidencia_salida_id"] == existente["id"]
+        assert medicion["detalle"]["mapa_evidencia_id"] == existente["id"]
+        assert storage.subidos == {}
+        assert salida["artefactos"] == []
+        assert consultas == [(EV1, MODELO)]
+
+    def test_reintento_con_mapa_distinto_falla_cerrado(self, tmp_path):
+        # Los bytes nuevos no son los registrados: no se sobrescribe el mapa que ya
+        # referencia la cadena ni se enlaza uno que no corresponde a esta medición.
+        storage = _StorageFake()
+        existente = {"id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "sha256": "0" * 64}
+        productor = _productor(tmp_path, storage, [_respuesta()],
+                               consultar_mapa=lambda *_: existente)
+        salida = productor({EV1: _ctx()})
+        medicion = salida["mediciones_por_evidencia"][EV1][0]
+        assert medicion["estado"] == "fallida"
+        assert medicion["valor"] is None
+        assert medicion["detalle"]["causa"] == "mapa_registrado_distinto"
+        assert storage.subidos == {}
+        assert salida["artefactos"] == []
+
+    def test_sin_mapa_registrado_publica_uno_nuevo(self, tmp_path):
+        storage = _StorageFake()
+        productor = _productor(tmp_path, storage, [_respuesta()],
+                               consultar_mapa=lambda *_: None)
+        salida = productor({EV1: _ctx()})
+        assert salida["mediciones_por_evidencia"][EV1][0]["estado"] == "shadow"
+        assert len(storage.subidos) == 1
+        assert len(salida["artefactos"]) == 1
+
+    def test_consulta_del_mapa_fallida_falla_cerrado(self, tmp_path):
+        storage = _StorageFake()
+
+        def consultar(*_):
+            raise RuntimeError("postgres no disponible")
+
+        productor = _productor(tmp_path, storage, [_respuesta()], consultar_mapa=consultar)
+        medicion = productor({EV1: _ctx()})["mediciones_por_evidencia"][EV1][0]
+        assert medicion["estado"] == "fallida"
+        assert medicion["detalle"]["causa"] == "fallo_productor"
+        assert storage.subidos == {}
 
     def test_desactivado_nunca_fabrica_cero(self):
         salida = productor_catnet_desactivado({EV1: _ctx()})
@@ -534,3 +593,34 @@ class TestWiring:
         )
         salida = fabricados["splicing"][0].callable({EV1: _ctx()})
         assert salida["mediciones_por_evidencia"][EV1][0]["estado"] == "shadow"
+
+    def test_el_wiring_entrega_la_consulta_del_mapa(self, tmp_path):
+        from qtpillo_pixelguard.contratos import ProductorDeclaracion
+        from qtpillo_worker.adaptadores.inferencia.productores import (
+            construir_productores_por_etapa,
+        )
+
+        storage = _StorageFake()
+        frontera = FronteraCATNet(
+            configuracion=_config(tmp_path), runner=lambda *_: _respuesta()
+        )
+        perfil = _PerfilFake({"splicing": [
+            ProductorDeclaracion(
+                productor_id="catnet_splicing_shadow", modelo_id=MODELO,
+                modelo_clave="splicing-catnet", senales_esperadas=("splicing_prob",),
+            ),
+        ]})
+        existente = {"id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+                     "sha256": hashlib.sha256(PNG).hexdigest()}
+        fabricados = construir_productores_por_etapa(
+            perfil, {}, catnet=frontera,
+            catnet_callbacks={
+                "escribir_derivada": storage.escribir,
+                "confirmar_registro": storage.confirmar,
+                "borrar_derivada": storage.borrar,
+                "consultar_mapa": lambda *_: existente,
+            },
+        )
+        salida = fabricados["splicing"][0].callable({EV1: _ctx()})
+        assert salida["mediciones_por_evidencia"][EV1][0]["evidencia_salida_id"] == existente["id"]
+        assert storage.subidos == {}

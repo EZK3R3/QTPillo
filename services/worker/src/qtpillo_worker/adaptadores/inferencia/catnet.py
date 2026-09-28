@@ -15,6 +15,9 @@ observables; peso, contribución, veto y umbral son cero/null. El mapa se public
 por callbacks inyectados (Storage + registro) y su UUID se enlaza en
 ``evidencia_salida_id``/``detalle.mapa_evidencia_id``. Si el registro falla, se
 compensa el objeto subido y la medición queda fallida sin valor ni referencia.
+Un reintento de la corrida reutiliza el mapa ya registrado del mismo original y
+modelo cuando sus bytes coinciden (SHA-256); si difieren, la medición queda
+fallida con ``mapa_registrado_distinto`` y el mapa registrado no se toca.
 
 Sin subprocess real, sin pesos y sin red en la suite normal: runner, reloj,
 Storage y registro se inyectan.
@@ -75,6 +78,7 @@ CODS = {
     "salida_invalida": "salida_invalida",
     "fallo_interno": "fallo_productor",
     "compensacion": "registro_derivada_fallido",
+    "mapa_distinto": "mapa_registrado_distinto",
 }
 
 CAMPOS_EXITO = (
@@ -504,6 +508,7 @@ class CATNetProductor:
         escribir_derivada: Optional[Callable[..., dict]] = None,
         confirmar_registro: Optional[Callable[[dict], dict]] = None,
         borrar_derivada: Optional[Callable[[str], None]] = None,
+        consultar_mapa: Optional[Callable[[str, str], Optional[dict]]] = None,
         log: Optional[Callable[[str], None]] = None,
     ) -> None:
         self.frontera = frontera
@@ -512,6 +517,8 @@ class CATNetProductor:
         self.escribir_derivada = escribir_derivada
         self.confirmar_registro = confirmar_registro
         self.borrar_derivada = borrar_derivada
+        # (evidencia_id, modelo_id) -> {"id", "sha256"} del mapa ya registrado, o None.
+        self.consultar_mapa = consultar_mapa
         self.log = log or (lambda _mensaje: None)
 
     def __call__(self, contextos: dict[str, dict[str, Any]]) -> dict[str, Any]:
@@ -591,6 +598,25 @@ class CATNetProductor:
     def _publicar(
         self, evidencia_id: str, salida: dict[str, Any], origen: str,
     ) -> tuple[dict[str, Any], Optional[dict[str, Any]]]:
+        # Un reintento de la corrida encuentra el mapa que un intento anterior ya subió
+        # y registró (uno por original y modelo). Si los bytes medidos ahora son los
+        # mismos, se enlaza ese mapa sin volver a subirlo; si difieren, no se sobrescribe
+        # ni se enlaza un mapa que no corresponde a esta medición.
+        if self.consultar_mapa is not None:
+            try:
+                existente = self.consultar_mapa(evidencia_id, self.modelo_id)
+            except Exception:  # noqa: BLE001 — sin consulta no se decide a ciegas
+                return _medicion_no_evaluable(
+                    "splicing_prob", "fallida", CODS["fallo_interno"],
+                    self.modelo_id, origen,
+                ), None
+            if existente:
+                if existente.get("sha256") != hashlib.sha256(salida["mapa_png"]).hexdigest():
+                    return _medicion_no_evaluable(
+                        "splicing_prob", "fallida", CODS["mapa_distinto"],
+                        self.modelo_id, origen,
+                    ), None
+                return self._medicion_shadow(salida, origen, str(existente["id"])), None
         ruta = None
         artefacto = None
         try:
@@ -617,8 +643,12 @@ class CATNetProductor:
                 "splicing_prob", "fallida", CODS["fallo_interno"],
                 self.modelo_id, origen,
             ), None
+        return self._medicion_shadow(salida, origen, mapa_id), artefacto
 
-        medicion = {
+    def _medicion_shadow(
+        self, salida: dict[str, Any], origen: str, mapa_id: str,
+    ) -> dict[str, Any]:
+        return {
             "clave": "splicing_prob",
             "familia": "splicing",
             "estado": "shadow",
@@ -646,7 +676,6 @@ class CATNetProductor:
                 "origen_dato": origen,
             },
         }
-        return medicion, artefacto
 
     def _compensar(self, ruta: Optional[str]) -> None:
         if ruta and self.borrar_derivada is not None:

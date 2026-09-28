@@ -365,6 +365,8 @@ def construir_dependencias_corrida(
                 "escribir_derivada": escribir_derivada,
                 "confirmar_registro": repositorio.registrar_derivada,
                 "borrar_derivada": borrar_derivada,
+                # `getattr` tolera arneses con dobles que no exponen la consulta.
+                "consultar_mapa": getattr(repositorio, "consultar_mapa_forense", None),
             },
         ),
         obtener_embedding_ca5=postgres.obtener_embedding_ca5,
