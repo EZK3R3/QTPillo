@@ -210,12 +210,16 @@ def _mapear_http_a_error(codigo, ref: str) -> NeuralMaskError:
     )
 
 
-def ampliar_bbox_con_margen(bbox_norm, ancho: int, alto: int, margen_rel=None):
+def ampliar_bbox_con_margen(bbox_norm, ancho: int, alto: int, margen_rel=None, aplicar_tope: bool = True):
     """Amplia bbox 0..1 con margen por lado y retorna (x0,y0,x1,y1) en px.
 
     Margen por lado: mw=margen*w, mh=margen*h. Clamp a bordes, contencion
-    integra de la placa, estrictamente menor que la imagen completa y
-    max<=LADO_MAX_RECORTE. Invalida/cubre-toda -> SALIDA_INVALIDA.
+    integra de la placa y estrictamente menor que la imagen completa
+    (invalida/cubre-toda -> SALIDA_INVALIDA). Con aplicar_tope=True (default,
+    contrato historico) rechaza si max > LADO_MAX_RECORTE; con
+    aplicar_tope=False el tope de tamano queda a cargo del consumidor OCR
+    (downscale en extraer_crop_desde_derivada), sin rechazar la bbox por
+    tamano.
     """
     ref = str(uuid.uuid4())
     if not _bbox_valida(bbox_norm):
@@ -254,9 +258,37 @@ def ampliar_bbox_con_margen(bbox_norm, ancho: int, alto: int, margen_rel=None):
         raise NeuralMaskError("SALIDA_INVALIDA", False, ref)
     if x0 == 0 and y0 == 0 and x1 == ancho and y1 == alto:
         raise NeuralMaskError("SALIDA_INVALIDA", False, ref)
-    if max(x1 - x0, y1 - y0) > LADO_MAX_RECORTE:
+    if aplicar_tope and max(x1 - x0, y1 - y0) > LADO_MAX_RECORTE:
         raise NeuralMaskError("SALIDA_INVALIDA", False, ref)
     return (x0, y0, x1, y1)
+
+
+def _reducir_crop_al_tope(rgb: bytes, ancho: int, alto: int, ref: str):
+    """Downscale PIL LANCZOS preservando aspecto a max == LADO_MAX_RECORTE.
+
+    Fail-closed: sin PIL o fallo de decodificacion -> SALIDA_INVALIDA (mismo
+    criterio que codificar_crop_jpeg). Nunca rechaza el crop por tamano: el
+    resultado siempre cabe en el invariante de RecorteEfimero/codificar.
+    """
+    try:
+        from PIL import Image  # type: ignore
+    except Exception as exc:
+        raise NeuralMaskError("SALIDA_INVALIDA", False, ref) from exc
+    if ancho >= alto:
+        nw = LADO_MAX_RECORTE
+        nh = max(1, int(round(alto * LADO_MAX_RECORTE / ancho)))
+    else:
+        nh = LADO_MAX_RECORTE
+        nw = max(1, int(round(ancho * LADO_MAX_RECORTE / alto)))
+    try:
+        img = Image.frombytes("RGB", (ancho, alto), rgb)
+        img = img.resize((nw, nh), Image.LANCZOS)
+        ajustado = img.tobytes()
+    except Exception as exc:
+        raise NeuralMaskError("SALIDA_INVALIDA", False, ref) from exc
+    if len(ajustado) != nw * nh * 3:
+        raise NeuralMaskError("SALIDA_INVALIDA", False, ref)
+    return ajustado, nw, nh
 
 
 def _decodificar_derivada(derivada_bytes: bytes):
@@ -290,7 +322,8 @@ def extraer_crop_desde_derivada(derivada_bytes: bytes, bbox_norm, margen_rel=Non
     Nunca desde el original: el llamante pasa bytes de la derivada ya
     reconciliada; esta funcion no recibe original_bytes ni acepta la
     derivada completa (estrictamente menor). El crop vive solo en memoria
-    para RecorteEfimero; nunca se persiste.
+    para RecorteEfimero; nunca se persiste. Si el crop ampliado excede
+    LADO_MAX_RECORTE se reduce por downscale (nunca se rechaza por tamano).
     """
     ref = ref_ejecucion or str(uuid.uuid4())
     if not isinstance(bbox_norm, (list, tuple)) or not _bbox_valida(bbox_norm):
@@ -300,15 +333,21 @@ def extraer_crop_desde_derivada(derivada_bytes: bytes, bbox_norm, margen_rel=Non
     ancho, alto, rgb = _decodificar_derivada(derivada_bytes)
     if len(rgb) != ancho * alto * 3:
         raise NeuralMaskError("SALIDA_INVALIDA", False, ref)
-    x0, y0, x1, y1 = ampliar_bbox_con_margen(bbox_norm, ancho, alto, margen_rel)
+    x0, y0, x1, y1 = ampliar_bbox_con_margen(
+        bbox_norm, ancho, alto, margen_rel, aplicar_tope=False
+    )
     w_crop, h_crop = x1 - x0, y1 - y0
     out = bytearray(w_crop * h_crop * 3)
     for yy in range(h_crop):
         src = ((y0 + yy) * ancho + x0) * 3
         dst = yy * w_crop * 3
         out[dst:dst + w_crop * 3] = rgb[src:src + w_crop * 3]
+    if max(w_crop, h_crop) > LADO_MAX_RECORTE:
+        rgb_crop, w_crop, h_crop = _reducir_crop_al_tope(bytes(out), w_crop, h_crop, ref)
+    else:
+        rgb_crop = bytes(out)
     log_neuralmask("ocr_placas", ref, "crop_ampliado_ok")
-    return (bytes(out), w_crop, h_crop)
+    return (rgb_crop, w_crop, h_crop)
 
 
 def normalizar_score(score) -> float:

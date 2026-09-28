@@ -730,5 +730,58 @@ class TestHigieneOCR:
         assert resultado is None
 
 
+# ---------------------------------------------------------------------------
+# HF-ocr-crop-tap-grande — costura: crop grande se ajusta por downscale
+# ---------------------------------------------------------------------------
+
+
+class TestCropGrandeDownscale:
+    """Regresión HF-ocr-crop-tap-grande (heurística `corrección urgente`).
+
+    Reproduce la costura productiva con la FORMA real de la base: derivada JPEG
+    de imagen grande, caja tap 0.3 (postgres) y margen OCR 0.5. Antes del fix el
+    crop 480x720 superaba LADO_MAX_RECORTE y el OCR de la placa objetivo nunca
+    corría; ahora se reduce por downscale y el proveedor se invoca una sola vez.
+    """
+
+    def test_crop_grande_se_reduce_y_ocr_entrega(self):
+        from neuralmask.ocr_placas import (
+            ampliar_bbox_con_margen,
+            extraer_crop_desde_derivada,
+            procesar_ocr_objetivo,
+        )
+
+        derivada = _imagen_jpeg(800, 1200)
+        objetivo = [0.3, 0.3, 0.3, 0.3]
+
+        rgb_crop, w_crop, h_crop = extraer_crop_desde_derivada(
+            derivada, objetivo, 0.5, "ref-crop-grande",
+        )
+        assert max(w_crop, h_crop) <= 640
+        assert (w_crop, h_crop) == (427, 640)
+        assert len(rgb_crop) == w_crop * h_crop * 3
+
+        llamadas = {"n": 0}
+
+        def transporte(crop, _timeout):
+            llamadas["n"] += 1
+            assert crop[:2] == b"\xff\xd8"
+            return {"results": [{"plate": "ABC123", "score": 0.92}]}
+
+        salida = procesar_ocr_objetivo(
+            derivada, objetivo, transporte, umbral=0.80, timeout_ms=10000,
+            ref_ejecucion="ref-ocr-grande",
+        )
+        assert salida["ocr_entrega"]["estado"] == "entregada"
+        assert salida["ocr_entrega"]["texto"] == "ABC123"
+        assert llamadas == {"n": 1}
+
+        # Cubre-toda sigue fallando cerrado (contrato preservado).
+        with pytest.raises(NeuralMaskError):
+            ampliar_bbox_con_margen([0.0, 0.0, 1.0, 1.0], 800, 1200, 0.5)
+        with pytest.raises(NeuralMaskError):
+            extraer_crop_desde_derivada(derivada, [0.0, 0.0, 1.0, 1.0], 0.5, "ref-cubre")
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-q"]))
