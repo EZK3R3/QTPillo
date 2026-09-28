@@ -119,6 +119,7 @@ htmlcov/
 
 .flowtask/
 .temp/
+.archify/
 
 # Graphify outputs and local state
 graphify-out/
