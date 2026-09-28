@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import ast
 import io
+import sys
+import time
 import unittest
+from unittest import mock
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageOps
 
 from qtpillo_worker.adaptadores.inferencia.recaptura import (
     MODELO_RECAPTURA,
@@ -81,6 +84,100 @@ class TestRecapturaDetector(unittest.TestCase):
         self.assertEqual(list(salida["mediciones_por_evidencia"]), ["b", "a"])
         self.assertEqual(salida["metricas"]["evidencias_evaluadas"], 1)
         self.assertEqual(salida["metricas"]["evidencias_no_evaluables"], 1)
+
+    def test_producir_no_cobra_la_importacion_fria_al_presupuesto(self) -> None:
+        """La primera llamada del proceso evalúa, no expira por importar torch."""
+
+        class _DetectorDependenciaFria(RecapturaDetectorCPU):
+            def __init__(self, *, retardo_s: float, **kwargs) -> None:
+                super().__init__(**kwargs)
+                self._retardo_s = retardo_s
+                self._fria = True
+
+            def _dependencias(self):
+                dependencias = super()._dependencias()
+                if self._fria:
+                    self._fria = False
+                    time.sleep(self._retardo_s)
+                return dependencias
+
+        import torch
+
+        detector = _DetectorDependenciaFria(
+            retardo_s=0.6,
+            torch_module=torch,
+            image_module=(Image, ImageOps),
+            timeout_ms_por_evidencia=500,
+            timeout_ms_corrida=1500,
+        )
+        salida = detector.producir({"e1": {"original": _png(), "origen_dato": "simulado"}})
+        detalle = salida["mediciones_por_evidencia"]["e1"][0]["detalle"]
+
+        self.assertEqual(detalle["estado_detector"], "evaluada")
+        self.assertIsNone(detalle["causa"])
+        self.assertEqual(salida["metricas"]["evidencias_evaluadas"], 1)
+        self.assertEqual(salida["metricas"]["evidencias_no_evaluables"], 0)
+
+    def test_producir_con_dependencia_ausente_no_fabrica_valor(self) -> None:
+        with mock.patch.dict(sys.modules, {"torch": None}):
+            salida = RecapturaDetectorCPU().producir(
+                {"e1": {"original": _png(), "origen_dato": "simulado"}}
+            )
+        medicion = salida["mediciones_por_evidencia"]["e1"][0]
+
+        self.assertEqual(medicion["detalle"]["causa"], "dependencia_ausente")
+        self.assertIsNone(medicion["valor"])
+        self.assertIsNone(medicion["confianza"])
+        self.assertEqual(salida["metricas"]["evidencias_evaluadas"], 0)
+        self.assertEqual(salida["metricas"]["evidencias_no_evaluables"], 1)
+
+    def test_reflejos_vectorizado_equivale_al_bucle_por_pixel(self) -> None:
+        import torch
+
+        detector = RecapturaDetectorCPU()
+        image = detector._abrir(_png())
+        vistas = detector._vistas(image, torch)
+        self.assertTrue(vistas)
+
+        for vista in vistas:
+            reflejos_bucle = 0
+            for rojo, verde, azul in vista.pixels:
+                maximo = max(rojo, verde, azul)
+                if maximo >= 245 and maximo - min(rojo, verde, azul) <= 12:
+                    reflejos_bucle += 1
+            esperado = round(
+                float(
+                    max(
+                        0.0,
+                        min(1.0, reflejos_bucle / max(1, len(vista.pixels)) * 12.0),
+                    )
+                ),
+                6,
+            )
+            _, _, _, reflejos_score, _ = detector._componentes(vista, torch)
+            self.assertEqual(reflejos_score, esperado)
+
+    def test_cierre_por_timeout_reporta_duracion_real(self) -> None:
+        import torch
+
+        class _DetectorLento(RecapturaDetectorCPU):
+            def evaluar(self, original: bytes, *, origen_dato: str = "real"):
+                time.sleep(0.2)
+                return super().evaluar(original, origen_dato=origen_dato)
+
+        detector = _DetectorLento(
+            torch_module=torch,
+            image_module=(Image, ImageOps),
+            timeout_ms_por_evidencia=50,
+            timeout_ms_corrida=1500,
+        )
+        salida = detector.producir({"e1": {"original": _png(), "origen_dato": "simulado"}})
+        detalle = salida["mediciones_por_evidencia"]["e1"][0]["detalle"]
+
+        self.assertEqual(detalle["causa"], "timeout")
+        self.assertGreater(detalle["duracion_ms"], 0.0)
+        self.assertGreaterEqual(detalle["duracion_ms"], 45.0)
+        self.assertLess(detalle["duracion_ms"], 200.0)
 
     def test_imports_no_abren_clientes_de_red_db_o_storage(self) -> None:
         tree = ast.parse(open(__file__.replace("test_recaptura_detector.py", "../src/qtpillo_worker/adaptadores/inferencia/recaptura.py"), encoding="utf-8").read())

@@ -99,6 +99,15 @@ class RecapturaDetectorCPU:
         self.timeout_ms_por_evidencia = timeout_ms_por_evidencia
         self.timeout_ms_corrida = timeout_ms_corrida
 
+    def _base(self, origen_dato: str) -> dict[str, Any]:
+        return {
+            "revision_modelo": self.revision,
+            "productor_id": PRODUCTOR_RECAPTURA,
+            "origen_dato": origen_dato,
+            "pipeline": "v7",
+            "modo": "shadow",
+        }
+
     def _dependencias(self) -> tuple[Any, Any]:
         if self._torch is None:
             try:
@@ -194,15 +203,10 @@ class RecapturaDetectorCPU:
         por_columna = torch.mean(torch.abs(centrada), dim=0)
         bandas = _round((float(torch.std(por_fila)) + float(torch.std(por_columna))) / (2.0 * desviacion + 1e-9))
 
-        reflejos = 0
-        saturados = 0
-        for red, verde, azul in vista.pixels:
-            maximo = max(red, verde, azul)
-            minimo = min(red, verde, azul)
-            if maximo >= 245:
-                saturados += 1
-                if maximo - minimo <= 12:
-                    reflejos += 1
+        canales = torch.tensor(vista.pixels, dtype=torch.int64)
+        max_c = torch.max(canales, dim=1).values
+        min_c = torch.min(canales, dim=1).values
+        reflejos = int(((max_c >= 245) & ((max_c - min_c) <= 12)).sum())
         reflejos_score = _round(reflejos / max(1, len(vista.pixels)) * 12.0)
         indicador = _round(0.45 * moire + 0.30 * cuadricula + 0.20 * bandas + 0.05 * reflejos_score)
         return moire, cuadricula, bandas, reflejos_score, desviacion
@@ -212,13 +216,7 @@ class RecapturaDetectorCPU:
         inicio = self._monotonic()
         if origen_dato not in ("real", "simulado"):
             origen_dato = "simulado"
-        base = {
-            "revision_modelo": self.revision,
-            "productor_id": PRODUCTOR_RECAPTURA,
-            "origen_dato": origen_dato,
-            "pipeline": "v7",
-            "modo": "shadow",
-        }
+        base = self._base(origen_dato)
         if not self.licencia_aprobada:
             return self._no_evaluable(base, "licencia_no_aprobada", inicio)
         if self.revision != REVISION_RECAPTURA:
@@ -317,31 +315,18 @@ class RecapturaDetectorCPU:
     ) -> dict[str, Any]:
         """Run one evidence with a bounded wait and discard tardy output."""
         limite_ms = min(float(self.timeout_ms_por_evidencia), max(0.0, restante_ms))
+        # ``inicio`` marks the real start of the bounded tramo so a timeout
+        # closure reports the elapsed duration instead of a fabricated ~0 ms.
+        inicio = self._monotonic()
         if limite_ms <= 0:
-            inicio = self._monotonic()
-            base = {
-                "revision_modelo": self.revision,
-                "productor_id": PRODUCTOR_RECAPTURA,
-                "origen_dato": origen_dato,
-                "pipeline": "v7",
-                "modo": "shadow",
-            }
-            return self._no_evaluable(base, "timeout", inicio)
+            return self._no_evaluable(self._base(origen_dato), "timeout", inicio)
         executor = ThreadPoolExecutor(max_workers=1)
         future = executor.submit(self.evaluar, original, origen_dato=origen_dato)
         try:
             return future.result(timeout=limite_ms / 1000.0)
         except TimeoutError:
             future.cancel()
-            inicio = self._monotonic()
-            base = {
-                "revision_modelo": self.revision,
-                "productor_id": PRODUCTOR_RECAPTURA,
-                "origen_dato": origen_dato,
-                "pipeline": "v7",
-                "modo": "shadow",
-            }
-            return self._no_evaluable(base, "timeout", inicio)
+            return self._no_evaluable(self._base(origen_dato), "timeout", inicio)
         finally:
             # A tardy detector cannot publish or persist data.  In particular,
             # do not use the context-manager shutdown, which waits forever.
@@ -351,19 +336,35 @@ class RecapturaDetectorCPU:
         """Procesa 1..3 contextos en orden de inserción estable."""
         if not isinstance(contextos, dict) or not 1 <= len(contextos) <= 3:
             raise RecapturaError("salida_invalida", "se esperan 1..3 evidencias")
+        # Las dependencias pesadas (torch/Pillow) se resuelven UNA vez ANTES
+        # del tramo cronometrado: el primer import de torch puede exceder el
+        # presupuesto por evidencia y reportarse como timeout espurio.
+        try:
+            self._dependencias()
+            dependencias_ok = True
+        except RecapturaDependenciaAusente:
+            dependencias_ok = False
         mediciones: dict[str, list[dict[str, Any]]] = {}
         estados: dict[str, int] = {}
         latencias: list[float] = []
         inicio_corrida = self._monotonic()
         for evidencia_id, contexto in contextos.items():
-            restante_ms = self.timeout_ms_corrida - (
-                self._monotonic() - inicio_corrida
-            ) * 1000.0
-            resultado = self._evaluar_con_timeout(
-                contexto.get("original", b""),
-                origen_dato=str(contexto.get("origen_dato", "real")),
-                restante_ms=restante_ms,
-            )
+            if dependencias_ok:
+                restante_ms = self.timeout_ms_corrida - (
+                    self._monotonic() - inicio_corrida
+                ) * 1000.0
+                resultado = self._evaluar_con_timeout(
+                    contexto.get("original", b""),
+                    origen_dato=str(contexto.get("origen_dato", "real")),
+                    restante_ms=restante_ms,
+                )
+            else:
+                origen_dato = str(contexto.get("origen_dato", "real"))
+                if origen_dato not in ("real", "simulado"):
+                    origen_dato = "simulado"
+                resultado = self._no_evaluable(
+                    self._base(origen_dato), "dependencia_ausente", self._monotonic()
+                )
             mediciones[evidencia_id] = [resultado["medicion"]]
             estados[resultado["estado_detector"]] = estados.get(resultado["estado_detector"], 0) + 1
             latencias.append(float(resultado["duracion_ms"]))
