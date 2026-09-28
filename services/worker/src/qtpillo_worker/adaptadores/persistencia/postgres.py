@@ -139,6 +139,46 @@ def normalizar_placa_base(texto: Any) -> str | None:
     return candidato if _PLACA_BASE_RE.match(candidato) else None
 
 
+#: Clases vehiculares del enum `tipo_vehiculo` que una detección VLM puede
+#: registrar como vehículo no objetivo.
+_CLASES_VEHICULO_VLM: dict[str, str] = {
+    "carro": "carro", "moto": "moto", "taxi": "taxi",
+    "bus": "bus", "camion": "camion", "bicicleta": "bicicleta",
+}
+
+_CODIGO_VLM_RE = re.compile(r"^[A-H][.][0-9]{2}$")
+_LITERAL_VLM_RE = re.compile(r"^[a-z]$")
+
+
+def _propuesta_vlm_valida(propuesta: Any) -> bool:
+    """Forma mínima de ``vlm_salida.v1`` antes de persistir una clasificación.
+
+    Espeja el CHECK de la base: no sustituye la FK compuesta ni el esquema, solo
+    evita escribir una propuesta claramente inválida.
+    """
+    if not isinstance(propuesta, dict):
+        return False
+    codigo = propuesta.get("codigo")
+    if codigo is not None and (
+        not isinstance(codigo, str) or not _CODIGO_VLM_RE.match(codigo)
+    ):
+        return False
+    literal = propuesta.get("literal")
+    if literal is not None and (
+        not isinstance(literal, str) or not _LITERAL_VLM_RE.match(literal)
+    ):
+        return False
+    confianza = propuesta.get("confianza")
+    if isinstance(confianza, bool) or not isinstance(confianza, (int, float, Decimal)):
+        return False
+    if not 0 <= float(confianza) <= 1:
+        return False
+    razonamiento = propuesta.get("razonamiento")
+    if not isinstance(razonamiento, str) or not razonamiento or len(razonamiento) > 2000:
+        return False
+    return True
+
+
 def _normalizar_identificador(valor: Any) -> str | None:
     """Normaliza un identificador a ``str`` no vacío, o ``None``.
 
@@ -476,6 +516,128 @@ class PostgresRepositorio:
                 values (%s, %s, true, %s::jsonb, %s)
             """, (reporte_id, evidencia_id, _json(bbox), estado))
             return {"estado": "registrado", "intento": estado}
+
+    def registrar_clasificacion_vlm(
+        self,
+        reporte_id: Any,
+        analisis_id: Any,
+        evidencia_id: Any,
+        propuesta: Any,
+        modelo_id: Any,
+        prompt_version: str = "clasificacion.v1",
+    ) -> dict[str, Any]:
+        """Persiste una clasificación de fuente ``vlm`` (propuesta de la Res. 3027).
+
+        Valida la forma mínima en Python antes de escribir: una propuesta
+        inválida se descarta sin tocar la base. El código/literal los valida la
+        base por FK compuesta y el esquema vlm por CHECK; un rechazo de la base
+        hace rollback de la fase y se reporta como descartada (la corrida sigue).
+        Nunca se captura la FK como éxito ni se registra el literal.
+        """
+        reporte_id = _normalizar_identificador(reporte_id)
+        if reporte_id is None:
+            return {"estado": "descartada", "motivo": "reporte_invalido"}
+        analisis = _normalizar_identificador(analisis_id)
+        if analisis is None:
+            return {"estado": "descartada", "motivo": "analisis_invalido"}
+        evidencia_id = _normalizar_identificador(evidencia_id)
+        if evidencia_id is None:
+            return {"estado": "descartada", "motivo": "evidencia_invalida"}
+        modelo = _normalizar_identificador(modelo_id)
+        if modelo is None:
+            return {"estado": "descartada", "motivo": "modelo_invalido"}
+        if not _propuesta_vlm_valida(propuesta):
+            return {"estado": "descartada", "motivo": "propuesta_invalida"}
+        codigo = propuesta.get("codigo")
+        literal = propuesta.get("literal")
+        confianza = float(propuesta["confianza"])
+        razonamiento = str(propuesta["razonamiento"])
+        evidencia_visual = propuesta.get("evidencia_visual")
+        try:
+            with self._fase("registrar_clasificacion_vlm") as cur:
+                self._ejecutar(cur, """
+                    insert into public.clasificaciones
+                      (analisis_id, reporte_id, fuente, codigo_infraccion, literal,
+                       confianza, razonamiento, evidencia_visual, respuesta_cruda,
+                       esquema_valido, modelo_id, prompt_version)
+                    values (%s, %s, 'vlm', %s, %s, %s, %s, %s::jsonb, %s::jsonb,
+                            true, %s, %s)
+                """, (
+                    analisis, reporte_id, codigo, literal, confianza, razonamiento,
+                    _json(evidencia_visual if isinstance(evidencia_visual, list) else []),
+                    _json(propuesta), modelo, prompt_version,
+                ))
+        except Exception as exc:  # noqa: BLE001 — rechazo de la base = descartada
+            log.warning(
+                "clasificacion_vlm_no_persistida clase=%s", type(exc).__name__,
+            )
+            return {"estado": "descartada", "motivo": "persistencia_rechazada"}
+        return {"estado": "registrada"}
+
+    def registrar_detecciones_vlm(
+        self,
+        reporte_id: Any,
+        evidencia_id: Any,
+        detecciones: Any,
+        modelo_clave: str | None = None,
+    ) -> dict[str, Any]:
+        """Registra detecciones VLM como vehículos no objetivo (``es_objetivo=false``).
+
+        Solo las clases vehiculares del enum se insertan; clases no vehiculares
+        (p. ej. ``persona``) o bboxes no utilizables se omiten con un conteo, sin
+        exponer la clase cruda. La idempotencia ante reintento borra primero las
+        no-objetivo previas de (reporte, evidencia); JAMÁS toca ``es_objetivo=true``
+        (propiedad del camino de lectura de placa).
+        """
+        del modelo_clave  # la trazabilidad viaja en la etapa `deteccion`
+        reporte_id = _normalizar_identificador(reporte_id)
+        if reporte_id is None:
+            return {"estado": "descartada", "motivo": "reporte_invalido"}
+        evidencia_id = _normalizar_identificador(evidencia_id)
+        if evidencia_id is None:
+            return {"estado": "descartada", "motivo": "evidencia_invalida"}
+        if not isinstance(detecciones, list):
+            return {"estado": "descartada", "motivo": "detecciones_invalidas"}
+        filas: list[tuple[str, list[float]]] = []
+        omitidas = 0
+        for deteccion in detecciones:
+            if not isinstance(deteccion, dict):
+                omitidas += 1
+                continue
+            clase = deteccion.get("clase")
+            tipo = (
+                _CLASES_VEHICULO_VLM.get(str(clase).lower())
+                if isinstance(clase, str) else None
+            )
+            if tipo is None:
+                omitidas += 1
+                continue
+            bbox = _bbox_objetivo(deteccion.get("bbox"))
+            if bbox is None:
+                omitidas += 1
+                continue
+            filas.append((tipo, bbox))
+        if omitidas:
+            log.info("detecciones_vlm_omitidas n=%d", omitidas)
+        try:
+            with self._fase("registrar_detecciones_vlm") as cur:
+                self._ejecutar(cur, """
+                    delete from public.vehiculos_reporte
+                     where reporte_id = %s and evidencia_id = %s
+                       and es_objetivo = false
+                """, (reporte_id, evidencia_id))
+                for tipo, bbox in filas:
+                    self._ejecutar(cur, """
+                        insert into public.vehiculos_reporte
+                          (reporte_id, evidencia_id, es_objetivo, bbox, tipo_vehiculo)
+                        values (%s, %s, false, %s::jsonb, %s)
+                    """, (reporte_id, evidencia_id, _json(bbox), tipo))
+        except Exception as exc:  # noqa: BLE001 — rechazo de la base = descartada
+            log.warning(
+                "detecciones_vlm_no_persistidas clase=%s", type(exc).__name__,
+            )
+            return {"estado": "descartada", "motivo": "persistencia_rechazada"}
+        return {"estado": "registradas", "n": len(filas)}
 
     def preparar_benchmark_recaptura(self, version: str, particion: str = "test") -> list[dict[str, Any]]:
         """Obtiene solo metadatos autorizados; los bytes los resuelve Storage en memoria."""

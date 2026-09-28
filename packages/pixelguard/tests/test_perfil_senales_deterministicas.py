@@ -403,7 +403,7 @@ def test_fixture_rpc_v3_carga_con_ownership_unico_y_deterministas_sin_productor(
         ("redaccion", "redaccion-egoblur-gen2"),
         ("ocr_placa", "ocr-fast-alpr"),
         ("deteccion", "deteccion-objetos"),
-        ("clasificacion_vlm", "vlm-claude-haiku-4-5"),
+        ("clasificacion_vlm", "vlm-innti-dev"),
         ("motor_reglas", "motor-reglas-pico-placa"),
     ]
     payload["modelos"] = [
@@ -610,3 +610,41 @@ def test_perfil_v9_historico_conserva_v1():
     payload["clave"] = "perfil-2026-09-v9"
     perfil = cargar_perfil(payload)
     assert perfil.ia_generada["prompt_version"] == "ia-generada.v1"
+
+
+def test_perfil_vlm_innti_ownership_por_etapa():
+    """El VLM innti resuelve su ownership por etapa: deteccion sí, clasificacion no."""
+    payload = perfil_valido()
+    payload["pipeline"]["etapas"] = [
+        "integridad", "contexto", "duplicados", "deteccion", "clasificacion_vlm", "score",
+    ]
+    payload["modelos"] = [
+        {"etapa": "integridad", "modelo_id": PERFIL_ID},
+        {"etapa": "contexto", "modelo_id": PERFIL_ID},
+        {"etapa": "duplicados", "modelo_id": PERFIL_ID},
+        {"etapa": "deteccion", "modelo_id": PERFIL_ID, "clave": "vlm-innti-dev"},
+        {"etapa": "clasificacion_vlm", "modelo_id": PERFIL_ID, "clave": "vlm-innti-dsp"},
+    ]
+
+    perfil = cargar_perfil(payload)
+
+    assert perfil.productores_por_etapa["deteccion"][0].senales_esperadas == ("calidad_imagen",)
+    assert perfil.productores_por_etapa["clasificacion_vlm"][0].senales_esperadas == ()
+
+
+def test_perfil_vlm_innti_clasificacion_no_colisiona_con_deteccion():
+    """Ambas etapas declaran la misma clave VLM sin colisión de señales."""
+    payload = perfil_valido()
+    payload["pipeline"]["etapas"] = ["deteccion", "clasificacion_vlm", "score"]
+    payload["modelos"] = [
+        {"etapa": "deteccion", "modelo_id": PERFIL_ID, "clave": "vlm-innti-dev"},
+        {"etapa": "clasificacion_vlm", "modelo_id": PERFIL_ID, "clave": "vlm-innti-dev"},
+    ]
+    perfil = cargar_perfil(payload)
+    ownership = [
+        senal
+        for prods in perfil.productores_por_etapa.values()
+        for prod in prods
+        for senal in prod.senales_esperadas
+    ]
+    assert ownership == ["calidad_imagen"]

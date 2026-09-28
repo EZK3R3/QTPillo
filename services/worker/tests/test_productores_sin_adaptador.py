@@ -49,16 +49,16 @@ MODELOS_V10_MINIMO = [
         "insumos": ["original"], "senales_esperadas": [], "version": "gen2",
     },
     {
-        "clave": "ocr-fast-alpr", "etapa": "ocr_placa",
-        "productor_id": "ocr-fast-alpr", "modelo_id": MODELO_OCR,
+        "clave": "ocr-plate-recognizer", "etapa": "ocr_placa",
+        "productor_id": "ocr-plate-recognizer", "modelo_id": MODELO_OCR,
         "insumos": ["original"], "senales_esperadas": [],
-        "version": "[A-FIJAR-EN-APPLY]",
+        "version": "cloud-1",
     },
     {
-        "clave": "vlm-claude-haiku-4-5", "etapa": "clasificacion_vlm",
-        "productor_id": "vlm-claude-haiku-4-5", "modelo_id": MODELO_VLM,
+        "clave": "vlm-innti-dev", "etapa": "clasificacion_vlm",
+        "productor_id": "vlm-innti-dev", "modelo_id": MODELO_VLM,
         "insumos": ["original"], "senales_esperadas": [],
-        "version": "claude-haiku-4-5",
+        "version": "innti-dev+prompt:clasificacion.v1",
     },
 ]
 
@@ -142,19 +142,28 @@ def test_costura_v10_sin_adaptador_cuatro_etapas_omitidas():
         # Sin señales declaradas: omitida sin mediciones fantasma.
         assert por_etapa[nombre]["senales_omitidas"] == []
 
+    # `deteccion-objetos` es una clave de ejecución diferida (su señal real la
+    # produce el puente VLM): el stub no fabrica la omitida para no colisionar
+    # en la fusión. El resto de claves sin adaptador conservan su emisión.
     for eid in (EV1, EV2):
-        assert [m["clave"] for m in mediciones[eid]] == ["calidad_imagen"]
-        medicion = mediciones[eid][0]
-        assert medicion["estado"] == "omitida"
-        assert medicion["motivo_omision"] == "desactivada_por_configuracion"
-        assert medicion["valor"] is None
-        assert medicion["valor_bool"] is None
-        assert medicion["confianza"] is None
-        assert medicion["detalle"]["causa"] == "adaptador_no_disponible"
-        assert "aprovisionamiento/licencia" in medicion["explicacion"]
+        assert mediciones[eid] == []
 
     assert embeddings == []
     assert artefactos == []
+
+
+def test_diferidas_emiten_mediciones_vacias_sin_perder_senales_omitidas():
+    perfil = cargar_perfil(_perfil_v10_minimo())
+    etapas, mediciones, _, _ = _correr(perfil)
+    deteccion = {e["etapa"]: e for e in etapas}["deteccion"]
+
+    assert deteccion["estado"] == "omitida"
+    assert deteccion["motivo_omision"] == "desactivada_por_configuracion"
+    # La señal declarada se conserva aunque no haya medición ficticia.
+    assert deteccion["senales_omitidas"] == ["calidad_imagen"]
+    assert deteccion["trazabilidad"][0]["categoria_fallo"] is None
+    for eid in (EV1, EV2):
+        assert mediciones.get(eid) == []
 
 
 def test_costura_v10_sin_adaptador_no_ok_con_error_y_score_invariante():
@@ -183,8 +192,8 @@ def test_costura_v10_sin_adaptador_no_ok_con_error_y_score_invariante():
 def test_causas_distinguibles_por_modelo_y_regla_general_futura():
     declaraciones = [
         ProductorDeclaracion(
-            productor_id="deteccion-objetos", modelo_id=MODELO_DETECCION,
-            modelo_clave="deteccion-objetos", senales_esperadas=("calidad_imagen",),
+            productor_id="ocr-fast-alpr", modelo_id=MODELO_DETECCION,
+            modelo_clave="ocr-fast-alpr", senales_esperadas=("calidad_imagen",),
         ),
         ProductorDeclaracion(
             productor_id="vlm-claude-haiku-4-5", modelo_id=MODELO_VLM,
@@ -197,7 +206,7 @@ def test_causas_distinguibles_por_modelo_y_regla_general_futura():
     ]
     perfil = SimpleNamespace(
         productores_por_etapa={
-            "deteccion": (declaraciones[0],),
+            "ocr_placa": (declaraciones[0],),
             "clasificacion_vlm": (declaraciones[1],),
             "runt": (declaraciones[2],),
         },
@@ -214,7 +223,7 @@ def test_causas_distinguibles_por_modelo_y_regla_general_futura():
         assert medicion["confianza"] is None
         return medicion["explicacion"]
 
-    assert "aprovisionamiento/licencia" in explicacion("deteccion")
+    assert explicacion("ocr_placa").startswith("sin adaptador implementado")
     vlm = explicacion("clasificacion_vlm")
     assert vlm.startswith("sin adaptador implementado")
     assert "aprovisionamiento" not in vlm
@@ -222,7 +231,23 @@ def test_causas_distinguibles_por_modelo_y_regla_general_futura():
     assert explicacion("runt").startswith(
         "sin adaptador implementado: modelo-futuro-xyz"
     )
-    assert "deteccion-objetos" in CAUSA_SIN_ADAPTADOR_POR_MODELO
+    # La causa del placeholder de detección sigue disponible en el mapa aunque
+    # su stub sea diferido (no emite la omitida).
+    assert "aprovisionamiento/licencia" in CAUSA_SIN_ADAPTADOR_POR_MODELO["deteccion-objetos"]
+
+
+def test_clave_diferida_no_emite_medicion_omitida():
+    declaracion = ProductorDeclaracion(
+        productor_id="deteccion-objetos", modelo_id=MODELO_DETECCION,
+        modelo_clave="deteccion-objetos", senales_esperadas=("calidad_imagen",),
+    )
+    perfil = SimpleNamespace(
+        productores_por_etapa={"deteccion": (declaracion,)},
+        umbrales={"calidad_imagen": {"familia": "calidad"}},
+    )
+    ejecutores = construir_productores_por_etapa(perfil, {})
+    salida = ejecutores["deteccion"][0].callable({EV1: {"origen_dato": "real"}})
+    assert salida["mediciones_por_evidencia"] == {EV1: []}
 
 
 @pytest.mark.parametrize("causa", ["modelo-inexistente-abc"])

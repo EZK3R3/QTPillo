@@ -40,7 +40,7 @@ def test_etapas_sin_modelo_reciben_productor_estructural(perfil_seed_fila, catal
         assert [d.modelo_id for d in declaraciones] == [MOTOR_LOCAL]
         assert perfil_sim.modelo_de_etapa(etapa) is None, "MOTOR_LOCAL nunca llega a la base"
     assert perfil_sim.modelo_de_etapa("redaccion") == modelo_id_de("redaccion-egoblur-gen2")
-    assert perfil_sim.modelo_de_etapa("clasificacion_vlm") == modelo_id_de("vlm-claude-haiku-4-5")
+    assert perfil_sim.modelo_de_etapa("clasificacion_vlm") == modelo_id_de("vlm-innti-dev")
 
 
 def test_no_sobrescribe_familia_ni_politica_explicitas(perfil_pixelguard_fila, catalogo_seed):

@@ -577,3 +577,44 @@ def cargar_configuracion_ocr(
         timeout_ms=timeout_ms,
         confianza_min=confianza_min,
     )
+
+
+@dataclass(frozen=True, slots=True)
+class ConfiguracionVLMInnti:
+    """Destino del VLM innti para las capacidades de percepción.
+
+    La credencial es la vigente de innti (``INNTI_DEV_API_KEY``); el modelo se
+    resuelve desde la declaración del perfil, no desde acá. La URL es un
+    parámetro de despliegue validado contra la allowlist del gateway de Quipux;
+    nunca lleva credenciales ni se expone como secreto.
+    """
+
+    base_url: str = ""
+
+    def __repr__(self) -> str:  # nunca exponer la URL con detalle
+        return "ConfiguracionVLMInnti(base_url_configurada={!r})".format(
+            bool(self.base_url)
+        )
+
+
+#: Gateway OpenAI-compatible por defecto del VLM innti (mismo que ia_generada).
+VLM_INNTI_BASE_URL_DEFAULT = "https://litellm.quipux.com"
+
+
+def cargar_configuracion_vlm_innti(
+    env: Mapping[str, str] | None = None,
+) -> ConfiguracionVLMInnti:
+    """Carga el destino VLM con default del gateway y validación de allowlist.
+
+    Sin ``VLM_INNTI_BASE_URL`` se usa el gateway por defecto. Una URL fuera de
+    la allowlist de innti se degrada al default (nunca se abre red a un destino
+    no aprobado).
+    """
+    env = os.environ if env is None else env
+    valor = str(env.get("VLM_INNTI_BASE_URL", "") or "").strip()
+    if not valor:
+        return ConfiguracionVLMInnti(base_url=VLM_INNTI_BASE_URL_DEFAULT)
+    try:
+        return ConfiguracionVLMInnti(base_url=_url_innti_aprobada(valor, "VLM_INNTI_BASE_URL"))
+    except ConfiguracionInvalida:
+        return ConfiguracionVLMInnti(base_url=VLM_INNTI_BASE_URL_DEFAULT)

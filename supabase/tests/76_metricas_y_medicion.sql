@@ -234,7 +234,7 @@ language sql as $f$
   insert into public.clasificaciones (analisis_id, reporte_id, fuente, codigo_infraccion, confianza,
                                       razonamiento, esquema_valido, modelo_id, prompt_version)
   select s.analisis_id, p_reporte, 'vlm', p_codigo, 0.9, 'razonamiento sintetico de la prueba 76', true,
-         (select m.id from public.modelos_ia m where m.clave = 'vlm-claude-haiku-4-5'), 'v1'
+         (select m.id from public.modelos_ia m where m.clave = 'vlm-innti-dev'), 'v1'
     from public.reportes r
     join antifraude.scores s on s.id = r.score_vigente_id
    where r.id = p_reporte

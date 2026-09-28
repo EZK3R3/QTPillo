@@ -66,7 +66,19 @@ SENALES_POR_MODELO_CLAVE: dict[str, tuple[str, ...]] = {
     "deteccion-objetos": ("calidad_imagen",),
     "redaccion-egoblur-gen2": (),
     "ocr-fast-alpr": (),
-    "vlm-claude-haiku-4-5": (),
+    "ocr-plate-recognizer": (),
+    "vlm-innti-dev": (),
+    "vlm-innti-dsp": (),
+}
+
+#: Modelos VLM de percepción servidos por el proveedor corporativo innti. Una
+#: misma clave se usa en dos etapas y su ownership depende de la etapa:
+#: `deteccion` produce `calidad_imagen`; `clasificacion_vlm` no produce señal
+#: (persiste una clasificación, no una medición de score).
+MODELOS_VLM_INNTI = frozenset({"vlm-innti-dev", "vlm-innti-dsp"})
+SENALES_VLM_INNTI_POR_ETAPA: dict[str, tuple[str, ...]] = {
+    "deteccion": ("calidad_imagen",),
+    "clasificacion_vlm": (),
 }
 
 SENALES_REQUIEREN_PRODUCTOR = frozenset(
@@ -736,6 +748,12 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
             if not isinstance(senales_raw, (list, tuple)):
                 raise PerfilInvalido("perfil.modelos.senales_esperadas: lista o tupla")
             senales = tuple(str(senal) for senal in senales_raw)
+        elif clave_modelo in MODELOS_VLM_INNTI:
+            # El VLM innti se declara igual en `deteccion` y `clasificacion_vlm`:
+            # solo la primera es dueña de una señal. La segunda no produce
+            # mediciones (persiste la clasificación por otra vía).
+            candidatas = SENALES_VLM_INNTI_POR_ETAPA.get(etapa, ())
+            senales = tuple(senal for senal in candidatas if senal in umbrales)
         elif isinstance(clave_modelo, str) and clave_modelo in SENALES_POR_MODELO_CLAVE:
             # DINOv2 aparece tanto en `duplicados` (produce la señal) como
             # en `embeddings` (persiste el vector); solo la primera fila es

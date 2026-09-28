@@ -97,6 +97,63 @@ def motivo_desde_fallo(exc: Exception) -> str:
     return MOTIVO_FALLO_DEFINITIVO
 
 
+def _vlm_sin_intento() -> dict[str, Any]:
+    """Estado del VLM cuando no hubo intento (sin consumidor o derivada reusada)."""
+    return {
+        "vlm_clasificacion": None,
+        "vlm_detecciones": None,
+        "intento_clasificacion": "no_intentada",
+        "intento_deteccion": "no_intentada",
+        "motivo_vlm_clasificacion": MOTIVO_SIN_CONSUMIDOR,
+        "motivo_vlm_deteccion": MOTIVO_SIN_CONSUMIDOR,
+    }
+
+
+def _coordinar_vlm(
+    redactada: bytes, vlm_consumidor: dict[str, Any] | None, ref_ejecucion: str,
+) -> dict[str, Any]:
+    """Corre el VLM post-boundary sobre la derivada redactada; fallo jamás propaga.
+
+    Los dos prompts son independientes: clasificación y detección se reportan por
+    separado con su intento (`obtenida`/`sin_resultado`) y su motivo codificado.
+    Sin consumidor no hay intento ni llamadas.
+    """
+    estado = _vlm_sin_intento()
+    if vlm_consumidor is None:
+        return estado
+    try:
+        from neuralmask.vlm_innti import procesar_vlm_objetivo
+
+        entregas = procesar_vlm_objetivo(
+            redactada,
+            transport=vlm_consumidor.get("transport"),
+            timeout_ms=vlm_consumidor.get("timeout_ms") or 60000,
+            ref_ejecucion=ref_ejecucion,
+        )
+    except Exception as exc:  # noqa: BLE001 — el fallo VLM nunca tumba la corrida
+        log_neuralmask(
+            "pipeline:entregar_protegidas", ref_ejecucion,
+            "vlm_puente_fallido clase=%s" % type(exc).__name__,
+        )
+        entregas = {}
+    for nombre, sufijo in (
+        ("vlm_clasificacion", "clasificacion"),
+        ("vlm_detecciones", "deteccion"),
+    ):
+        entrega = entregas.get(nombre) if isinstance(entregas, dict) else None
+        estado[nombre] = entrega
+        if isinstance(entrega, dict) and entrega.get("estado") == "entregada":
+            estado["intento_" + sufijo] = "obtenida"
+            estado["motivo_vlm_" + sufijo] = None
+        else:
+            estado["intento_" + sufijo] = "sin_resultado"
+            estado["motivo_vlm_" + sufijo] = (
+                (motivo_desde_envelope(entrega) if isinstance(entrega, dict) else None)
+                or MOTIVO_FALLO_DEFINITIVO
+            )
+    return estado
+
+
 def coordinar_redaccion(
     evidencia_id: str,
     original_bytes: bytes,
@@ -110,6 +167,7 @@ def coordinar_redaccion(
     escribir_derivada: Callable[..., dict[str, Any]] | None = None,
     confirmar_registro: Callable[..., dict[str, Any]] | None = None,
     ocr_consumidor: dict[str, Any] | None = None,
+    vlm_consumidor: dict[str, Any] | None = None,
     descargar_derivada: Callable[[str], bytes] | None = None,
     ref_ejecucion: str = "",
     marcar_derivada_verificada: Callable[[str], Any] | None = None,
@@ -193,6 +251,7 @@ def coordinar_redaccion(
             "evidencia_id": evidencia_id, "derivada_id": existente,
             "reutilizada": True, "artefactos": [], "ocr_entrega": ocr_entrega,
             "intento_placa": intento_placa, "motivo_placa": motivo_placa,
+            **_vlm_sin_intento(),
         }
 
     meta = {}
@@ -312,6 +371,11 @@ def coordinar_redaccion(
         "artefactos": artefactos, "derivada_id": derivada_id,
         "ocr_entrega": ocr_entrega, "intento_placa": intento_placa,
         "motivo_placa": motivo_placa,
+        # VLM post-boundary (patrón OCR): corre sobre la derivada ya publicada y
+        # marcada; un fallo queda aislado y reportado por prompt.
+        **_coordinar_vlm(
+            redactada, vlm_consumidor, salida.get("ref_ejecucion", ref_ejecucion),
+        ),
     })
     return salida
 

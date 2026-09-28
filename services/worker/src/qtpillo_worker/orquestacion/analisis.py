@@ -32,6 +32,7 @@ from qtpillo_pixelguard.senales import (
 from qtpillo_pixelguard.contratos import OutcomeCorrida
 from qtpillo_pixelguard.contratos import ResultadoInvalido
 from qtpillo_pixelguard.pipeline import (
+    construir_registro_etapa,
     reconciliar_etapas_ejecutadas_fuera_de_registro,
 )
 from qtpillo_pixelguard.embeddings import (
@@ -601,6 +602,150 @@ def _resolver_ocr_por_evidencia(
     return resultado if isinstance(resultado, dict) else {}
 
 
+def _resolver_vlm_por_evidencia(
+    deps: dict[str, Callable[..., Any]],
+    trabajo: dict[str, Any],
+    evidencias_ids: list[str],
+    perfil: Any,
+) -> dict[str, Any]:
+    """Mapa ``evidencia_id -> consumidor VLM``; ``{}`` sin declaración/proveedor.
+
+    El servicio se resuelve desde la declaración del perfil
+    (``vlm-innti-dev``/``vlm-innti-dsp``), de modo que alternar de modelo es
+    cambiar el perfil, no el código. Sin declaración, sin credencial o con un
+    destino no aprobado no hay consumidor: cero llamadas.
+    """
+    inyectado = deps.get("vlm_por_evidencia")
+    if isinstance(inyectado, dict):
+        return inyectado
+    productores = getattr(perfil, "productores_por_etapa", {}) or {}
+    declaracion = None
+    for etapa in ("clasificacion_vlm", "deteccion"):
+        for prod in productores.get(etapa, ()) or ():
+            if str(getattr(prod, "modelo_clave", "") or "").startswith("vlm-innti"):
+                declaracion = prod
+                break
+        if declaracion is not None:
+            break
+    if declaracion is None:
+        return {}
+    proveedores = deps.get("proveedores_ia")
+    if isinstance(proveedores, dict):
+        api_key = str(proveedores.get("api_key") or "")
+        transporte_http = proveedores.get("transporte")
+    elif proveedores is not None:
+        api_key = str(getattr(proveedores, "api_key", "") or "")
+        transporte_http = getattr(proveedores, "transporte", None)
+    else:
+        return {}
+    vlm_config = deps.get("vlm_config")
+    base_url = getattr(vlm_config, "base_url", "") if vlm_config is not None else ""
+    if not api_key or not base_url:
+        return {}
+    try:
+        from ..adaptadores.inferencia.vlm_innti import (
+            construir_transporte_vlm,
+            resolver_servicio,
+        )
+
+        servicio = resolver_servicio(getattr(declaracion, "modelo_clave", None))
+        transporte = construir_transporte_vlm(
+            servicio, api_key=api_key, base_url=base_url,
+            transporte_http=transporte_http,
+        )
+    except Exception as exc:  # noqa: BLE001 — sin transporte no hay VLM, la corrida sigue
+        log.warning(
+            "vlm_por_evidencia_fallido analisis=%s clase=%s",
+            trabajo.get("analisis_id"), type(exc).__name__,
+        )
+        return {}
+    consumidor = {
+        "transport": transporte,
+        "timeout_ms": 60000,
+        "servicio": servicio,
+        "modelo_clave": getattr(declaracion, "modelo_clave", None),
+        "modelo_id": getattr(declaracion, "modelo_id", None),
+        "productor_id": getattr(declaracion, "productor_id", None),
+    }
+    return {str(eid): dict(consumidor) for eid in evidencias_ids}
+
+
+def _servicio_vlm(redaccion: dict[str, Any]) -> str | None:
+    entrega = redaccion.get("vlm_detecciones") or redaccion.get("vlm_clasificacion")
+    if isinstance(entrega, dict) and isinstance(entrega.get("modelo"), str):
+        return entrega["modelo"]
+    return None
+
+
+def _inyectar_calidad_vlm(
+    mediciones: dict[str, list[dict[str, Any]]] | None,
+    redacciones_por_id: dict[str, dict[str, Any]],
+    perfil: Any,
+    *,
+    origen_dato: str = "real",
+) -> dict[str, list[dict[str, Any]]] | None:
+    """Anexa ``calidad_imagen`` (evaluada) por evidencia con detección VLM válida.
+
+    La señal entra como medición de entrada pre-pipeline (misma fusión canónica
+    y score): peso 0, fuera de compuertas, solo puede mejorar `minimo_senales`.
+    No muta el dict de entrada: devuelve una copia por evidencia.
+    """
+    if not isinstance(mediciones, dict):
+        return mediciones
+    productores = getattr(perfil, "productores_por_etapa", {}) or {}
+    declaracion = next(
+        (
+            prod for prod in productores.get("deteccion", ()) or ()
+            if str(getattr(prod, "modelo_clave", "") or "").startswith("vlm-innti")
+        ),
+        None,
+    )
+    if declaracion is None:
+        return mediciones
+    modelo_id = getattr(declaracion, "modelo_id", None)
+    modelo_clave = getattr(declaracion, "modelo_clave", None)
+    salida = {eid: list(meds or []) for eid, meds in mediciones.items()}
+    for eid, redaccion in (redacciones_por_id or {}).items():
+        if eid not in salida or not isinstance(redaccion, dict):
+            continue
+        entrega = redaccion.get("vlm_detecciones")
+        if not isinstance(entrega, dict) or entrega.get("estado") != "entregada":
+            continue
+        detecciones = entrega.get("detecciones") or []
+        confianzas = [
+            float(d.get("confianza"))
+            for d in detecciones
+            if isinstance(d, dict) and isinstance(d.get("confianza"), (int, float))
+            and not isinstance(d.get("confianza"), bool)
+        ]
+        valor = max(confianzas) if confianzas else 0.0
+        servicio = entrega.get("modelo") or _servicio_vlm(redaccion) or ""
+        salida[eid] = salida[eid] + [{
+            "clave": "calidad_imagen",
+            "familia": "calidad",
+            "estado": "evaluada",
+            "motivo_omision": None,
+            "valor": valor,
+            "valor_bool": None,
+            "confianza": valor,
+            "modelo_clave": modelo_clave,
+            "modelo_id": modelo_id,
+            "explicacion": "deteccion VLM innti sobre redactada",
+            "detalle": {
+                "estado_detector": "evaluada",
+                "productor_id": getattr(declaracion, "productor_id", None),
+                "modelo": servicio,
+                "servicio": servicio,
+                "prompt_version": "deteccion.v1",
+                "pipeline": "v10",
+                "origen_dato": origen_dato if origen_dato in ("real", "simulado") else "real",
+                "confianza": valor,
+                "duracion_ms": 0.0,
+            },
+        }]
+    return salida
+
+
 def _registrar_intento_placa(
     deps: dict[str, Callable[..., Any]],
     trabajo: dict[str, Any],
@@ -763,6 +908,206 @@ def _persistir_lectura_placa(
         "lectura_placa_registrada estado=%s analisis=%s evidencia=%s",
         estado_registro, analisis_id, evidencia_id,
     )
+
+
+#: Etapas cuyo estado se corrige worker-side tras el puente post-boundary.
+_ETAPAS_VLM_WORKER = ("ocr_placa", "clasificacion_vlm", "deteccion")
+
+#: Señales que una etapa VLM intentada-fallida no pudo producir.
+_SENALES_FALLIDAS_VLM = {"deteccion": ["calidad_imagen"], "clasificacion_vlm": [], "ocr_placa": []}
+
+
+def _decl_worker(perfil: Any, etapa: str) -> Any:
+    """Declaración de productor dueña de la etapa corregida (o ``None``)."""
+    productores = getattr(perfil, "productores_por_etapa", {}) or {}
+    for prod in productores.get(etapa, ()) or ():
+        clave = str(getattr(prod, "modelo_clave", "") or "")
+        if etapa == "ocr_placa":
+            if clave == "ocr-plate-recognizer":
+                return prod
+        elif clave.startswith("vlm-innti"):
+            return prod
+    return None
+
+
+def _categoria_fallo_vlm(entrega: Any) -> str:
+    """Categoría cerrada de un fallo VLM (``CATEGORIAS_FALLO``)."""
+    envelope = entrega.get("envelope") if isinstance(entrega, dict) else None
+    codigo = envelope.get("codigo") if isinstance(envelope, dict) else None
+    if codigo == "TIMEOUT":
+        return "timeout"
+    if codigo == "SALIDA_INVALIDA":
+        return "salida_invalida"
+    return "fallo_productor"
+
+
+def _persistir_vlm(
+    deps: dict[str, Callable[..., Any]],
+    trabajo: dict[str, Any],
+    analisis_id: Any,
+    redacciones_por_id: dict[str, dict[str, Any]],
+    perfil: Any,
+) -> dict[str, dict[str, str]]:
+    """Persiste clasificación y detecciones VLM entregadas; nunca interrumpe.
+
+    Devuelve ``{evidencia_id: {"clasificacion": estado, "detecciones": estado}}``
+    con estados ``ok``/``descartada``/``fallida``/``sin_puerto``/``sin_intento``
+    para que la corrección de etapas solo declare `ok` lo realmente persistido.
+    """
+    decl_clasificacion = _decl_worker(perfil, "clasificacion_vlm")
+    decl_deteccion = _decl_worker(perfil, "deteccion")
+    resultado: dict[str, dict[str, str]] = {}
+    for eid, redaccion in (redacciones_por_id or {}).items():
+        if not isinstance(redaccion, dict):
+            continue
+        estados = {"clasificacion": "sin_intento", "detecciones": "sin_intento"}
+        entrega_cl = redaccion.get("vlm_clasificacion")
+        if isinstance(entrega_cl, dict) and entrega_cl.get("estado") == "entregada":
+            puerto = deps.get("registrar_clasificacion_vlm")
+            if not callable(puerto):
+                estados["clasificacion"] = "sin_puerto"
+            else:
+                try:
+                    salida = puerto(
+                        trabajo.get("reporte_id"), analisis_id, eid,
+                        entrega_cl.get("propuesta"),
+                        getattr(decl_clasificacion, "modelo_id", None),
+                    )
+                    estados["clasificacion"] = (
+                        "ok" if isinstance(salida, dict)
+                        and salida.get("estado") in ("registrada", "actualizada")
+                        else "descartada"
+                    )
+                except Exception as exc:  # noqa: BLE001 — aislado por evidencia
+                    log.warning(
+                        "clasificacion_vlm_no_persistida analisis=%s evidencia=%s clase=%s",
+                        analisis_id, eid, type(exc).__name__,
+                    )
+                    estados["clasificacion"] = "fallida"
+        elif isinstance(entrega_cl, dict):
+            estados["clasificacion"] = "fallida"
+        entrega_det = redaccion.get("vlm_detecciones")
+        if isinstance(entrega_det, dict) and entrega_det.get("estado") == "entregada":
+            puerto = deps.get("registrar_detecciones_vlm")
+            if not callable(puerto):
+                estados["detecciones"] = "sin_puerto"
+            else:
+                try:
+                    salida = puerto(
+                        trabajo.get("reporte_id"), eid,
+                        entrega_det.get("detecciones"),
+                        getattr(decl_deteccion, "modelo_clave", None),
+                    )
+                    estados["detecciones"] = (
+                        "ok" if isinstance(salida, dict) and salida.get("estado") == "registradas"
+                        else "descartada"
+                    )
+                except Exception as exc:  # noqa: BLE001 — aislado por evidencia
+                    log.warning(
+                        "detecciones_vlm_no_persistidas analisis=%s evidencia=%s clase=%s",
+                        analisis_id, eid, type(exc).__name__,
+                    )
+                    estados["detecciones"] = "fallida"
+        elif isinstance(entrega_det, dict):
+            estados["detecciones"] = "fallida"
+        resultado[eid] = estados
+    return resultado
+
+
+def _reemitir_etapa_worker(
+    etapa: str,
+    registro: dict[str, Any],
+    redacciones_por_id: dict[str, dict[str, Any]],
+    perfil: Any,
+    persistencias_ok: dict[str, dict[str, str]],
+) -> dict[str, Any] | None:
+    """Re-emite una etapa omitida como `ok`/`fallido` según la evidencia real."""
+    declaracion = _decl_worker(perfil, etapa)
+    if declaracion is None:
+        return None
+    obtenida = False
+    intentada_fallida = False
+    entrega_fallida: Any = None
+    for eid, redaccion in (redacciones_por_id or {}).items():
+        if not isinstance(redaccion, dict):
+            continue
+        if etapa == "ocr_placa":
+            intento = redaccion.get("intento_placa")
+            persistido = True  # la lectura se persiste en el loop de redacción
+            entrega = redaccion.get("ocr_entrega")
+        elif etapa == "clasificacion_vlm":
+            intento = redaccion.get("intento_clasificacion")
+            persistido = (persistencias_ok.get(eid) or {}).get("clasificacion") == "ok"
+            entrega = redaccion.get("vlm_clasificacion")
+        else:
+            intento = redaccion.get("intento_deteccion")
+            persistido = (persistencias_ok.get(eid) or {}).get("detecciones") == "ok"
+            entrega = redaccion.get("vlm_detecciones")
+        if intento == "obtenida" and persistido:
+            obtenida = True
+        elif intento == "sin_resultado" and etapa != "ocr_placa":
+            intentada_fallida = True
+            entrega_fallida = entrega_fallida if entrega_fallida is not None else entrega
+    metricas = dict(registro.get("metricas") or {})
+    metricas["via_ejecucion"] = "orquestacion_worker"
+    if obtenida:
+        return construir_registro_etapa(
+            etapa, int(registro.get("orden", 1)), "ok",
+            iniciado_en=registro.get("iniciado_en"),
+            finalizado_en=registro.get("finalizado_en"),
+            motivo_omision=None, error=None, metricas=metricas,
+            senales_omitidas=[], senales_fallidas=[],
+            trazabilidad=registro.get("trazabilidad"),
+        )
+    if intentada_fallida:
+        categoria = _categoria_fallo_vlm(entrega_fallida)
+        trazabilidad = [{
+            "productor_id": str(getattr(declaracion, "productor_id", "") or etapa),
+            "modelo_id": getattr(declaracion, "modelo_id", None),
+            "categoria_fallo": categoria,
+            "duracion_ms": 0.0,
+            "intento": 1,
+        }]
+        return construir_registro_etapa(
+            etapa, int(registro.get("orden", 1)), "fallido",
+            iniciado_en=registro.get("iniciado_en"),
+            finalizado_en=registro.get("finalizado_en"),
+            error=categoria, metricas=metricas,
+            senales_omitidas=[], senales_fallidas=list(_SENALES_FALLIDAS_VLM.get(etapa, [])),
+            trazabilidad=trazabilidad,
+        )
+    return None
+
+
+def _corregir_etapas_worker(
+    etapas: list[dict[str, Any]] | None,
+    redacciones_por_id: dict[str, dict[str, Any]],
+    perfil: Any,
+    persistencias_ok: dict[str, dict[str, str]],
+) -> list[dict[str, Any]]:
+    """Corrige SOLO `ocr_placa`/`clasificacion_vlm`/`deteccion` omitidas por config.
+
+    No toca otras etapas ni compuertas: re-emite por el constructor canónico con
+    la `trazabilidad` preservada y `metricas.via_ejecucion="orquestacion_worker"`.
+    """
+    salida: list[dict[str, Any]] = []
+    for registro in etapas or []:
+        if not isinstance(registro, dict):
+            salida.append(registro)
+            continue
+        etapa = str(registro.get("etapa"))
+        if (
+            etapa not in _ETAPAS_VLM_WORKER
+            or registro.get("estado") != "omitida"
+            or registro.get("motivo_omision") != "desactivada_por_configuracion"
+        ):
+            salida.append(registro)
+            continue
+        corregida = _reemitir_etapa_worker(
+            etapa, registro, redacciones_por_id, perfil, persistencias_ok,
+        )
+        salida.append(corregida if corregida is not None else registro)
+    return salida
 
 
 def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
@@ -973,6 +1318,12 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
         ocr_por_evidencia = _resolver_ocr_por_evidencia(
             deps, trabajo, evidencias_ids, placa_objetivo_por_evidencia
         )
+        # VLM fail-closed: la misma derivada redactada alimenta clasificación y
+        # detección en el puente post-boundary. Sin declaración innti, sin
+        # credencial o con destino no aprobado no hay consumidor (cero llamadas).
+        vlm_por_evidencia = _resolver_vlm_por_evidencia(
+            deps, trabajo, evidencias_ids, perfil
+        )
         # The port is opt-in for legacy unit harnesses; production composition
         # and the contractual E2E test inject it explicitly.
         if "coordinar_redaccion" in deps:
@@ -1005,6 +1356,7 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
                         escribir_derivada=deps.get("escribir_derivada"),
                         confirmar_registro=deps.get("confirmar_registro"),
                         ocr_consumidor=ocr_por_evidencia.get(evidencia_id),
+                        vlm_consumidor=vlm_por_evidencia.get(evidencia_id),
                         # Reintento de lectura sobre la derivada ya publicada
                         # (devolución): solo la composición lo inyecta; sin la
                         # clave el reuso queda como antes (arneses legacy).
@@ -1330,6 +1682,12 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
             contexto_evidencia.setdefault("analisis_id", analisis_id)
 
         deps.get("latir", lambda _aid: None)(analisis_id)
+        # Calidad VLM: medición de entrada pre-pipeline (peso 0). El puente ya
+        # corrió; un dict nuevo por evidencia evita mutar el de entrada y la
+        # colisión con los stubs diferidos (que emiten mediciones vacías).
+        mediciones = _inyectar_calidad_vlm(
+            mediciones, redacciones_por_id, perfil, origen_dato=origen_corrida,
+        )
         llamar_pixelguard = deps["llamar_pixelguard"]
         # `inspeccionar_integridad` se conserva como discriminador de la
         # nueva vs. la antigua composición. Si no se inyecta, se usa la ruta
@@ -1421,6 +1779,17 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
                 combinados,
                 None,
                 perfil=perfil,
+            )
+        # VLM: persistencia de clasificación/detecciones y corrección del estado
+        # declarado de las tres etapas worker-side, antes de la validación
+        # contractual (el constructor canónico mantiene el contrato cerrado).
+        persistencias_vlm = _persistir_vlm(
+            deps, trabajo, analisis_id, redacciones_por_id, perfil,
+        )
+        etapas_a_corregir = resultado.get("etapas")
+        if isinstance(etapas_a_corregir, list):
+            resultado["etapas"] = _corregir_etapas_worker(
+                etapas_a_corregir, redacciones_por_id, perfil, persistencias_vlm,
             )
         validador = deps.get("validar", validar_resultado)
         try:

@@ -204,7 +204,7 @@ begin
                                       confianza, razonamiento, esquema_valido, modelo_id, prompt_version)
   values (('36000000-0000-4000-8000-0000000000c' || right(p_reporte::text, 1))::uuid, v_ana, p_reporte,
           'vlm', 'C.02', 'a', 0.9, 'Vehiculo estacionado sobre el anden.', true,
-          (select id from public.modelos_ia where clave = 'vlm-claude-haiku-4-5'), 'p1');
+          (select id from public.modelos_ia where clave = 'vlm-innti-dev'), 'p1');
   update public.analisis set estado = 'completado' where id = v_ana;
   return v_ana;
 end $$;

@@ -32,7 +32,7 @@ MODELOS_SEED = {
     "ia_generada": ["detector-ia-siglip-dinov2"], "recaptura": ["recaptura-fft-gb"],
     "splicing": ["splicing-trufor", "splicing-catnet"], "duplicados": ["hash-phash-imagehash", "embedding-dinov2-base"],
     "embeddings": ["embedding-dinov2-base"], "redaccion": ["redaccion-egoblur-gen2"], "ocr_placa": ["ocr-fast-alpr"],
-    "deteccion": ["deteccion-objetos"], "clasificacion_vlm": ["vlm-claude-haiku-4-5"],
+    "deteccion": ["deteccion-objetos"], "clasificacion_vlm": ["vlm-innti-dev"],
     "motor_reglas": ["motor-reglas-pico-placa"],
 }
 

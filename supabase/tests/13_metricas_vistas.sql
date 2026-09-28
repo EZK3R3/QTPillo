@@ -197,7 +197,7 @@ begin
   insert into public.clasificaciones (analisis_id, reporte_id, fuente, codigo_infraccion, confianza,
     razonamiento, esquema_valido, modelo_id, prompt_version, guardrails)
   values (p_ana, p_reporte, 'vlm', p_codigo, 0.9, 'razonamiento sintetico', true,
-          (select id from public.modelos_ia where clave = 'vlm-claude-haiku-4-5'), 'v1', p_guardrails)
+          (select id from public.modelos_ia where clave = 'vlm-innti-dev'), 'v1', p_guardrails)
   returning id into v_clas;
   update public.reportes set clasificacion_vigente_id = v_clas where id = p_reporte;
   insert into public.vehiculos_reporte (reporte_id, evidencia_id, es_objetivo, bbox, placa, placa_confianza)

@@ -252,7 +252,8 @@ que el worker puede ejecutar. Con la configuración local sin claves remotas:
 | `splicing` | `splicing_trufor_shadow` | inactivo: licencia no aprobada |
 | `redaccion`, `miniatura` | NeuralMask/EgoBlur | exige la provisión anterior |
 | `motor_reglas` | `motor-reglas-pico-placa` (`gps_en_ciudad`, `exif_gps_desvio`) | activo |
-| `deteccion`, `ocr_placa`, `clasificacion_vlm` | `deteccion-objetos`, `ocr-fast-alpr`, `vlm-claude-haiku-4-5` | sin adaptador en el worker: `calidad_imagen` sale `fallida` con peso cero; las clasificaciones las escribe NeuroCNT cuando sus fronteras están habilitadas |
+| `deteccion`, `clasificacion_vlm` | `vlm-innti-dev` (parametrizable a `vlm-innti-dsp` por perfil) | capacidades VLM servidas por el gateway innti (`litellm.quipux.com`, `INNTI_DEV_API_KEY`); el perfil v12 las declara; la fila vestigial `vlm-claude-haiku-4-5` quedó retirada (`activo=false`) |
+| `ocr_placa` | `ocr-plate-recognizer` | lector real de la placa objetivo (Plate Recognizer Cloud); el perfil v12 re-apunta la etapa |
 
 ## Ciclo de una corrida
 

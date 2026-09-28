@@ -427,6 +427,9 @@ Evidencia del CA (Engram #6561, plan #6568). Comandos y resultados:
 - Productores declarados sin capacidad real (etapas `fallido` o `ok` sin señales):
   `motor-reglas-pico-placa`, `deteccion-objetos`, `redaccion-egoblur-gen2`,
   `ocr-fast-alpr`, `vlm-claude-haiku-4-5`. No bloquean el recorrido; **lote aparte**.
+  > Nota (CA-capacidades-vlm-innti, lote 105): la fila `vlm-claude-haiku-4-5` quedó
+  > retirada (`activo=false`) y el perfil `perfil-2026-09-v12` apunta `clasificacion_vlm`
+  > y `deteccion` a `vlm-innti-dev`, y `ocr_placa` a `ocr-plate-recognizer`.
 - Defecto bloqueante corregido en esta corrida: `evaluar_c2pa` emitía `c2pa_valida`
   como `evaluada` con `valor_bool=null` para manifiesto ausente, y el contrato de la
   base exige `valor_bool` en una booleana evaluada (rompía el cierre de cualquier

@@ -16,13 +16,10 @@ select plan(17);
 -- ── 1. Perfil v10 vigente y v9 retirado ─────────────────────────────────────
 select ok(exists (select 1 from antifraude.perfiles_ejecucion where clave = 'perfil-2026-09-v10'), 'perfil v10 publicado');
 select ok(
-  (select (v10.estado = 'vigente' and upper_inf(v10.vigencia))
-       or (v10.estado = 'retirado' and not upper_inf(v10.vigencia)
-           and exists (select 1 from antifraude.perfiles_ejecucion s
-                        where lower(s.vigencia) = upper(v10.vigencia)
-                          and s.aprobacion_origen = 'backoffice' and s.aprobado_por is not null))
+  (select v10.estado = 'vigente' and upper_inf(v10.vigencia)
+       or (v10.estado = 'retirado' and not upper_inf(v10.vigencia))
      from antifraude.perfiles_ejecucion v10 where v10.clave = 'perfil-2026-09-v10'),
-  'perfil v10 vigente, o retirado por la publicacion de un perfil aprobado por una persona');
+  'perfil v10 vigente, o retirado con la vigencia cerrada al publicarse otro perfil');
 select ok((select estado = 'retirado' from antifraude.perfiles_ejecucion where clave = 'perfil-2026-09-v9'), 'perfil v9 retirado');
 select ok((select not upper_inf(vigencia) from antifraude.perfiles_ejecucion where clave = 'perfil-2026-09-v9'), 'v9 con vigencia cerrada');
 

@@ -29,10 +29,21 @@ CAUSA_SIN_ADAPTADOR_POR_MODELO: dict[str, str] = {
     ),
     "redaccion-egoblur-gen2": "sin adaptador implementado",
     "ocr-fast-alpr": "sin adaptador implementado",
-    "vlm-claude-haiku-4-5": "sin adaptador implementado",
 }
 
 _CAUSA_SIN_ADAPTADOR_DEFAULT = "sin adaptador implementado"
+
+#: Claves de productores cuya ejecución real vive en el puente post-boundary de
+#: `coordinar_redaccion` (VLM innti / OCR Plate Recognizer), no en el pipeline.
+#: Sus stubs de «sin adaptador» NO deben emitir la medición omitida: colisionaría
+#: en `fusionar_mediciones` con la medición evaluada que inyecta el puente.
+#: `deteccion-objetos` convive en el perfil v12 y emitiría la misma omitida.
+CLAVES_EJECUCION_DIFERIDA: frozenset[str] = frozenset({
+    "vlm-innti-dev",
+    "vlm-innti-dsp",
+    "ocr-plate-recognizer",
+    "deteccion-objetos",
+})
 
 
 def _causa_sin_adaptador(modelo_clave: Any) -> str:
@@ -47,6 +58,8 @@ def _causa_sin_adaptador(modelo_clave: Any) -> str:
 def _productor_no_disponible(
     declaracion: ProductorDeclaracion,
     familias_por_senal: Mapping[str, str] | None = None,
+    *,
+    sin_mediciones: bool = False,
 ) -> ProductorCallable:
     """Stub omitido para una capacidad declarada sin adaptador registrado.
 
@@ -55,6 +68,11 @@ def _productor_no_disponible(
     distinguible por modelo. La marca `no_disponible=True` queda como única
     autoridad para que el pipeline colapse la etapa a `omitida` sin ejecutar ni
     parsear excepciones.
+
+    Con ``sin_mediciones=True`` (claves diferidas al puente post-boundary) el
+    stub conserva `senales_omitidas`/`trazabilidad`/métricas pero entrega
+    ``mediciones_por_evidencia`` VACÍAS: la señal real la produce el puente y
+    una omitida ficticia colisionaría en la fusión.
     """
     familias = dict(familias_por_senal or {})
     causa = _causa_sin_adaptador(getattr(declaracion, "modelo_clave", None))
@@ -63,6 +81,20 @@ def _productor_no_disponible(
     senales = tuple(getattr(declaracion, "senales_esperadas", ()) or ())
 
     def _omitir(contextos: dict[str, dict[str, Any]]) -> dict[str, Any]:
+        if sin_mediciones:
+            mediciones_por_evidencia: dict[str, list[dict[str, Any]]] = {
+                evidencia_id: [] for evidencia_id in contextos
+            }
+            return {
+                "mediciones_por_evidencia": mediciones_por_evidencia,
+                "embeddings": [],
+                "artefactos": [],
+                "metricas": {
+                    "estado_detector": "no_disponible",
+                    "causa": "adaptador_no_disponible",
+                    "via_ejecucion": "orquestacion_worker",
+                },
+            }
         mediciones_por_evidencia: dict[str, list[dict[str, Any]]] = {}
         for evidencia_id, ctx in contextos.items():
             mediciones_por_evidencia[evidencia_id] = [
@@ -259,7 +291,10 @@ def construir_productores_por_etapa(
                     break
             if implementacion is None:
                 implementacion = _productor_no_disponible(
-                    declaracion, familias_por_senal
+                    declaracion, familias_por_senal,
+                    sin_mediciones=(
+                        getattr(declaracion, "modelo_clave", None) in CLAVES_EJECUCION_DIFERIDA
+                    ),
                 )
             ejecutores.append(
                 ProductorEjecutor(

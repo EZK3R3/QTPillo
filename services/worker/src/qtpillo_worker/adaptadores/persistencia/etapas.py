@@ -29,6 +29,17 @@ def proyectar_etapa(etapa: dict[str, Any], detalle: str = "detallado") -> dict[s
         productor fallido. Nunca agrega columnas ni migraciones.
     """
     fila = dict(etapa)
+    # `modelo_id` no viaja en el contrato cerrado de la etapa: se deriva del
+    # único `modelo_id` no-nulo de la trazabilidad (single-producer) y queda
+    # `None` con multi-productor o ausencia. `escribir_etapas` lo hereda.
+    if not fila.get("modelo_id"):
+        modelos = {
+            t.get("modelo_id")
+            for t in (etapa.get("trazabilidad") or [])
+            if isinstance(t, dict) and t.get("modelo_id") is not None
+        }
+        if len(modelos) == 1:
+            fila["modelo_id"] = next(iter(modelos))
     if fila.get("estado") != "fallido":
         return fila
     metricas = dict(etapa.get("metricas") or {})

@@ -350,6 +350,8 @@ def _correr(env: Mapping[str, str] | None = None, *,
             dinov2=DobleEmbeddings(), registro_inferencia=registro,
             proveedores_ia=None, coordinar_redaccion_fn=doble_redaccion,
             incluir_neurocnt=False,
+            # E2E-CLI: sin `config_vlm` ni `proveedores_ia` el VLM queda omitido
+            # (cero llamadas); el arnés dobla la redacción y no abre red.
         )
         deps["tomar_analisis"] = lambda: _tomar_analisis_propio(
             postgres, WORKER_ID, datos.reporte_id,

@@ -216,6 +216,7 @@ def construir_dependencias_corrida(
     config_neurocnt_vlm: Any = None,
     config_neurocnt_evaluador: Any = None,
     config_ocr: Any = None,
+    config_vlm: Any = None,
 ) -> dict[str, Callable[..., Any]]:
     """Raíz de composición reutilizable de una corrida.
 
@@ -425,4 +426,19 @@ def construir_dependencias_corrida(
     registrar_intento = getattr(repositorio, "registrar_intento_placa", None)
     if callable(registrar_intento):
         deps["registrar_intento_placa"] = registrar_intento
+    # Puertos VLM: persistencia de clasificación (fuente vlm) y detecciones. Sin
+    # los métodos del repositorio la etapa se corrige igual a `fallido`, pero no
+    # se declara persistencia (fail-closed).
+    registrar_clasificacion = getattr(repositorio, "registrar_clasificacion_vlm", None)
+    if callable(registrar_clasificacion):
+        deps["registrar_clasificacion_vlm"] = registrar_clasificacion
+    registrar_detecciones = getattr(repositorio, "registrar_detecciones_vlm", None)
+    if callable(registrar_detecciones):
+        deps["registrar_detecciones_vlm"] = registrar_detecciones
+    # VLM innti: credencial vigente y destino validado por allowlist. El modelo
+    # se resuelve desde la declaración del perfil, no desde acá.
+    if proveedores_ia is not None:
+        deps["proveedores_ia"] = proveedores_ia
+    if config_vlm is not None:
+        deps["vlm_config"] = config_vlm
     return deps

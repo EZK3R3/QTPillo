@@ -112,7 +112,7 @@ insert into public.clasificaciones (analisis_id, reporte_id, fuente, codigo_infr
                                     razonamiento, esquema_valido, modelo_id, prompt_version)
 values ('25000000-0000-4000-8000-0000000000c1', '25000000-0000-4000-8000-0000000000a1', 'vlm', 'C.02',
         0.9, 'vehiculo estacionado sobre el anden', true,
-        (select id from public.modelos_ia where clave = 'vlm-claude-haiku-4-5'), 'p1');
+        (select id from public.modelos_ia where clave = 'vlm-innti-dev'), 'p1');
 update public.reportes set estado = 'en_analisis' where id = '25000000-0000-4000-8000-0000000000a1';
 update public.reportes set estado = 'en_revision' where id = '25000000-0000-4000-8000-0000000000a1';
 -- devolver deja el reporte en devuelto y crea la corrida version 2.

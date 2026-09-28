@@ -59,7 +59,7 @@ El arnés lee `QTPILLO_ENTORNO=desarrollo`, `QTPILLO_DATABASE_URL`, `SUPABASE_UR
 
 El informe separa `hallazgos` (productores declarados sin capacidad — hoy
 `motor-reglas-pico-placa`, `deteccion-objetos` y los productores sin señales
-`redaccion-egoblur-gen2`, `ocr-fast-alpr`, `vlm-claude-haiku-4-5` — y etapas `fallido`
+`redaccion-egoblur-gen2`, `ocr-fast-alpr`, `vlm-innti-dev` — y etapas `fallido`
 con su motivo persistido) de `desvios` (etapas que no coinciden con la tabla pinneada,
 una regresión). Los `fallido` por productores sin implementación no detienen el recorrido
 y se listan; un desvío sí sale 2. El informe publica además `minimo_senales`,

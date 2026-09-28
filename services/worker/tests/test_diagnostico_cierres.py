@@ -68,11 +68,17 @@ def _etapa_omitida():
 
 
 def test_proyeccion_omitida_pasa_intacta_sin_error_ni_reservadas():
-    """CA-productores-sin-adaptador: `omitida` no gana error ni claves reservadas."""
+    """CA-productores-sin-adaptador: `omitida` no gana error ni claves reservadas.
+
+    CA-capacidades-vlm-innti: la proyección deriva `modelo_id` del único
+    productor de la trazabilidad; el resto de la fila queda intacto.
+    """
     etapa = _etapa_omitida()
     for detalle in ("detallado", "minimo"):
         fila = proyectar_etapa(etapa, detalle)
-        assert fila == etapa
+        assert fila == {
+            **etapa, "modelo_id": "00000000-0000-4000-8000-000000000009",
+        }
         assert fila["error"] is None
         assert "productor_fallido" not in fila["metricas"]
         assert fila["metricas"]["causa"] == "adaptador_no_disponible"
@@ -106,10 +112,15 @@ def _etapa_ok_reconciliada():
 
 
 def test_proyeccion_ok_reconciliada_pasa_intacta():
-    """CA-estado-etapas-analisis/T3: el `ok` reconciliado conserva su detalle."""
+    """CA-estado-etapas-analisis/T3: el `ok` reconciliado conserva su detalle.
+
+    CA-capacidades-vlm-innti: se añade `modelo_id` derivado del único productor.
+    """
     etapa = _etapa_ok_reconciliada()
     for detalle in ("detallado", "minimo"):
-        assert proyectar_etapa(etapa, detalle) == etapa
+        assert proyectar_etapa(etapa, detalle) == {
+            **etapa, "modelo_id": "505e425d-9083-4980-bfc8-b8ec71160b49",
+        }
 
 
 def test_proyeccion_fallido_real_conserva_error_fail_closed():

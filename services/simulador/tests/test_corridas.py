@@ -114,7 +114,7 @@ def test_corrida_completa_solo_funciones_simuladas_y_orden_de_fases(perfil_seed_
     clasificacion = base.sql_de(MARCADORES_FASE["clasificacion"])[0]["params"]
     assert clasificacion[2] == "vlm" and clasificacion[3] == "C.02" and clasificacion[5] == 0.5
     validar(json.loads(clasificacion[8]), "vlm_salida.v1")
-    assert clasificacion[12] == modelo_id_de("vlm-claude-haiku-4-5") and clasificacion[13] == "simulador-v1"
+    assert clasificacion[12] == modelo_id_de("vlm-innti-dev") and clasificacion[13] == "simulador-v1"
     assert base.sql_de("update public.reportes set clasificacion_vigente_id")[0]["params"] == (
         "30000000-0000-4000-8000-0000000000f1", REPORTE_ID)
     assert base.sql_de(MARCADORES_FASE["cierre"])[0]["params"] == ("simulador-v1", ANALISIS_ID)
