@@ -85,9 +85,9 @@ contrato y deja su fila de auditoría. Nunca con un INSERT directo.
 obligatorio), `btn-invocar`, `errores-invocacion`, `resultado-codigo`, `resultado-contrato`, `resultado-json`,
 `aviso-playground-oculto`, `transporte-sin-configurar` ·
 **Línea de tiempo**: `linea-tiempo-llamada`, `hito-{peticion,respuesta,auditoria,custodia}` ·
-**Escenarios**: `tabla-escenarios`, `fila-escenario-<nombre>`, `btn-ejecutar-<nombre>`, `input-semilla`,
-`expediente-demo`, `btn-escenario-transporte-{mcp,rest}`, `tabla-pasos`, `paso-<id>`, `resumen-corrida`,
-`aviso-demo-apagado`, `escenarios-sin-clave`.
+**Escenarios**: `catalogo-escenarios`, `tarjeta-escenario-<nombre>`, `prep-<nombre>`, `motivo-<nombre>`,
+`btn-ejecutar-<nombre>`, `expediente-demo`, `btn-escenario-transporte-{mcp,rest}`, `tabla-pasos`, `paso-<id>`,
+`resumen-corrida`, `aviso-demo-apagado`, `escenarios-sin-clave`.
 
 ## Cómo probarlo en local
 

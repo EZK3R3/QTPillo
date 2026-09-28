@@ -11,8 +11,10 @@ import {
   cargarEscenarios,
   ejecutarEscenario,
   escenarioVisible,
+  preparacionEscenario,
   resumir,
   type NombreEscenario,
+  type Preparacion,
   type ResultadoPaso,
   type ResumenCorrida,
 } from './escenarios.logica';
@@ -80,11 +82,6 @@ const CONTRATOS: readonly NombreEsquema[] = [
                 </div>
               </div>
               <div class="campo">
-                <label for="semilla">Semilla</label>
-                <input id="semilla" type="number" min="0" data-testid="input-semilla" [value]="semilla() ?? ''" (input)="cambiarSemilla(valor($event))" />
-                <p class="ayuda">Vacía = la semilla del escenario. La misma semilla repite los mismos valores generados.</p>
-              </div>
-              <div class="campo">
                 <span class="etiqueta">Expediente designado</span>
                 <p class="ayuda mono" data-testid="expediente-demo">{{ demo()?.expedienteDemo ?? 'sin designar' }}</p>
                 <p class="ayuda">Es el único sobre el que un escenario decide. El cliente de la demo es {{ demo()?.clienteDemo ?? '—' }}.</p>
@@ -98,33 +95,32 @@ const CONTRATOS: readonly NombreEsquema[] = [
       </div>
 
       @if (demoActivo()) {
-        <div class="envoltura">
-          <table class="tabla" data-testid="tabla-escenarios">
-            <thead>
-              <tr><th scope="col">Escenario</th><th scope="col">Qué demuestra</th><th scope="col">Transportes</th><th scope="col"></th></tr>
-            </thead>
-            <tbody>
-              @for (e of escenarios(); track e.nombre) {
-                <tr [attr.data-testid]="'fila-escenario-' + e.nombre">
-                  <td class="mono">{{ e.nombre }}</td>
-                  <td>{{ e.descripcion }}</td>
-                  <td class="mono">{{ e.transportes.join(', ') }}</td>
-                  <td>
-                    <button
-                      type="button"
-                      class="aplicar"
-                      [attr.data-testid]="'btn-ejecutar-' + e.nombre"
-                      [disabled]="!puedeEjecutar(e)"
-                      (click)="ejecutar(e)"
-                    >
-                      Ejecutar
-                    </button>
-                  </td>
-                </tr>
+        <ul class="catalogo" data-testid="catalogo-escenarios">
+          @for (e of escenarios(); track e.nombre) {
+            <li class="tarjeta" [class.no-ejecutable]="!preparacionDe(e).ejecutable" [attr.data-testid]="'tarjeta-escenario-' + e.nombre">
+              <div class="tarjeta-cabecera">
+                <h4 class="mono">{{ e.nombre }}</h4>
+                <span class="badge" [attr.data-testid]="'prep-' + e.nombre" [attr.data-prep]="preparacionDe(e).codigo">
+                  {{ etiquetaPreparacion(preparacionDe(e)) }}
+                </span>
+              </div>
+              <p class="descripcion">{{ e.descripcion }}</p>
+              <p class="transporte-linea mono">{{ e.transportes.join(', ') }}</p>
+              @if (preparacionDe(e).motivo; as motivo) {
+                <p class="motivo" [attr.data-testid]="'motivo-' + e.nombre">{{ motivo }}</p>
               }
-            </tbody>
-          </table>
-        </div>
+              <button
+                type="button"
+                class="ejecutar"
+                [attr.data-testid]="'btn-ejecutar-' + e.nombre"
+                [disabled]="!puedeEjecutar(e)"
+                (click)="ejecutar(e)"
+              >
+                Ejecutar
+              </button>
+            </li>
+          }
+        </ul>
       }
 
       @if (activo(); as nombre) {
@@ -179,6 +175,33 @@ const CONTRATOS: readonly NombreEsquema[] = [
     }
     .opciones button[aria-checked='true'] { border-color: var(--qx-text-link); color: var(--qx-text-link); font-weight: var(--qx-weight-bold); }
     .opciones button:disabled { opacity: 0.55; cursor: not-allowed; }
+    .catalogo {
+      list-style: none; margin: 0; padding: 0; display: grid; gap: var(--qx-space-3);
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    }
+    .tarjeta {
+      display: flex; flex-direction: column; gap: var(--qx-space-2); padding: var(--qx-space-4);
+      border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius); background: var(--qx-bg-subtle);
+    }
+    .tarjeta.no-ejecutable { opacity: 0.75; }
+    .tarjeta-cabecera { display: flex; align-items: baseline; justify-content: space-between; gap: var(--qx-space-2); }
+    .tarjeta h4 { margin: 0; font-size: var(--qx-size-sm); }
+    .tarjeta .descripcion { margin: 0; color: var(--qx-text-body); font-size: var(--qx-size-sm); }
+    .tarjeta .transporte-linea { margin: 0; color: var(--qx-text-muted); }
+    .tarjeta .motivo { margin: 0; color: var(--qx-danger); font-size: var(--qx-size-xs); }
+    .badge {
+      flex: none; padding: 0 var(--qx-space-2); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius-pill);
+      background: var(--qx-bg); color: var(--qx-text-muted); font-size: var(--qx-size-xs); white-space: nowrap;
+    }
+    .badge[data-prep='ok'] { color: var(--qx-success); border-color: var(--qx-success); }
+    .badge[data-prep='requiere-validador'] { color: var(--qx-text-link); border-color: var(--qx-text-link); }
+    .badge:not([data-prep='ok']):not([data-prep='requiere-validador']) { background: var(--qx-danger-bg); }
+    .tarjeta .ejecutar {
+      align-self: flex-start; margin-top: auto; min-height: var(--qx-tap-min); padding: 0 var(--qx-space-3);
+      border: 1px solid var(--qx-text-link); border-radius: var(--qx-radius); background: var(--qx-bg);
+      color: var(--qx-text-link); cursor: pointer; font-size: var(--qx-size-sm); font-weight: var(--qx-weight-bold);
+    }
+    .tarjeta .ejecutar:disabled { opacity: 0.55; cursor: not-allowed; }
     tr[data-estado='fallo'] { background: var(--qx-danger-bg); }
     tr[data-estado='omitido'] td { color: var(--qx-text-muted); }
     [data-testid='resumen-corrida'][data-fallos='0'] { color: var(--qx-success); font-weight: var(--qx-weight-bold); }
@@ -191,7 +214,6 @@ export class EscenariosComponent {
 
   protected readonly transportes = TRANSPORTES;
   protected readonly transporte = signal<TransporteIntegracion>(this.integracion.cliente.disponible('mcp') ? 'mcp' : 'rest');
-  protected readonly semilla = signal<number | null>(null);
   protected readonly escenarios = signal<EscenarioIntegracionV1[]>([]);
   protected readonly demo = signal<ModoDemo | null>(null);
   protected readonly cargando = signal(true);
@@ -202,6 +224,18 @@ export class EscenariosComponent {
   protected readonly aviso = signal<{ tono: 'info' | 'success' | 'warning' | 'danger'; titulo: string; texto: string } | null>(null);
 
   protected readonly demoActivo = computed(() => this.demo()?.activo === true);
+
+  /** Preparación declarada de cada escenario visible: qué puede correr de un clic, con su motivo. */
+  protected readonly preparacion = computed<ReadonlyMap<NombreEscenario, Preparacion>>(() => {
+    const contexto = {
+      demo: this.demo(),
+      hayClave: this.claves.hayClave(),
+      hayRestringida: this.claves.hayRestringida(),
+      transporte: this.transporte(),
+      transporteDisponible: this.disponible(this.transporte()),
+    };
+    return new Map(this.escenarios().map((escenario) => [escenario.nombre, preparacionEscenario(escenario, contexto)] as const));
+  });
 
   constructor() {
     void this.cargar();
@@ -219,10 +253,6 @@ export class EscenariosComponent {
     }
   }
 
-  protected valor(evento: Event): string {
-    return (evento.target as HTMLInputElement).value;
-  }
-
   protected etiquetaTransporte(t: TransporteIntegracion): string {
     return ETIQUETA_TRANSPORTE[t];
   }
@@ -235,18 +265,23 @@ export class EscenariosComponent {
     return `${codigoInt(codigo)} (${codigo})`;
   }
 
-  protected cambiarSemilla(valor: string): void {
-    const numero = Number.parseInt(valor, 10);
-    this.semilla.set(Number.isFinite(numero) && numero >= 0 ? numero : null);
+  /** Preparación de un escenario de la lista; todos los visibles tienen entrada en el mapa. */
+  protected preparacionDe(escenario: EscenarioIntegracionV1): Preparacion {
+    return this.preparacion().get(escenario.nombre) ?? { ejecutable: false, codigo: 'transporte-no-disponible', motivo: null };
+  }
+
+  protected etiquetaPreparacion(preparacion: Preparacion): string {
+    if (preparacion.codigo === 'ok') return 'Listo';
+    if (preparacion.codigo === 'requiere-validador') return 'Requiere validador';
+    if (preparacion.codigo === 'sin-expediente') return 'Falta el expediente';
+    if (preparacion.codigo === 'sin-clave') return 'Falta la api key';
+    if (preparacion.codigo === 'sin-restringida') return 'Falta la clave sin scope';
+    if (preparacion.codigo === 'transporte-no-disponible') return 'Transporte no disponible';
+    return 'Transporte no aplica';
   }
 
   protected puedeEjecutar(escenario: EscenarioIntegracionV1): boolean {
-    return (
-      !this.corriendo() &&
-      this.claves.hayClave() &&
-      this.disponible(this.transporte()) &&
-      (escenario.transportes as readonly string[]).includes(this.transporte())
-    );
+    return !this.corriendo() && (this.preparacion().get(escenario.nombre)?.ejecutable ?? false);
   }
 
   protected async ejecutar(escenario: EscenarioIntegracionV1): Promise<void> {
@@ -260,7 +295,7 @@ export class EscenariosComponent {
         escenario,
         {
           transporte: this.transporte(),
-          semilla: this.semilla() ?? escenario.semilla_defecto,
+          semilla: escenario.semilla_defecto,
           expedienteDemo: demo?.expedienteDemo ?? null,
           apiKey: this.claves.valor(),
           apiKeyRestringida: this.claves.valorRestringida() || null,

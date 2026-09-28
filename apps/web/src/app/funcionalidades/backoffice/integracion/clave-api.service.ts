@@ -19,6 +19,8 @@ export class ClaveApiService {
   readonly valorRestringida = this.restringida.asReadonly();
 
   readonly hayClave = computed(() => this.clave() !== '');
+  /** Hay clave sin scope en memoria; nunca su valor, solo la booleanidad que la preparación necesita. */
+  readonly hayRestringida = computed(() => this.restringida() !== '');
   readonly valida = computed(() => esApiKey(this.clave()));
   /** Lo único que puede verse en pantalla: `qtp_a1b2c3d4…9f0`. */
   readonly enmascarada = computed(() => enmascararApiKey(this.clave()));

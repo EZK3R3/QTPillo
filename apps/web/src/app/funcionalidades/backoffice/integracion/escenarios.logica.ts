@@ -1,6 +1,7 @@
 import type { EscenarioIntegracionV1, Espera, Paso } from '@contratos/generated/ts/escenario_integracion.v1';
 
 import type { RespuestaIntegracion, ToolIntegracion, TransporteIntegracion } from '../../../compartido/clientes/integracion-cliente';
+import { ETIQUETA_TRANSPORTE, type ModoDemo } from './integracion.logica';
 
 /**
  * Escenarios de un clic de la consola: la MISMA definición que ejecuta el simulador
@@ -8,9 +9,9 @@ import type { RespuestaIntegracion, ToolIntegracion, TransporteIntegracion } fro
  * semántica que `services/sim-externo/.../escenarios.py`:
  *
  * 1. **Variables** `${…}` de los argumentos, con una semilla que fija los valores aleatorios:
- *    `expediente_inexistente` = `QTP-0000-NNNNNN`; `expediente` = el designado en `integracion_demo`
- *    (o el que la persona escriba para las lecturas); `codigo_expediente` = `clasificacion.codigo` de la
- *    última consulta correcta de `${expediente}`. Una variable sin valor deja el paso `omitido`.
+ *    `expediente_inexistente` = `QTP-0000-NNNNNN`; `expediente` = el designado en `integracion_demo`;
+ *    `codigo_expediente` = `clasificacion.codigo` de la última consulta correcta de `${expediente}`.
+ *    Una variable sin valor es una anomalía visible (`fallo`), nunca un `omitido` silencioso.
  * 2. **Credencial**: `cliente` (la api key del playground), `restringida` (la de un cliente sin el scope) o
  *    `invalida` (una clave con forma `qtp_<64 hex>` derivada de la semilla que no existe).
  * 3. **Validador**: `sesion` = el JWT del validador que tiene la consola abierta; `ausente` = sin JWT.
@@ -110,6 +111,82 @@ export function variablesIniciales(semilla: number, expediente: string | null): 
   const variables: VariablesEscenario = { expediente_inexistente: expedienteInexistente(semilla) };
   if (expediente) variables.expediente = expediente;
   return variables;
+}
+
+// --------------------------------------------------------------------------- preparación declarada
+
+/** Código de preparación de un escenario: por qué puede o no correr de un clic antes de intentarlo. */
+export type CodigoPreparacion =
+  | 'ok'
+  | 'sin-expediente'
+  | 'sin-clave'
+  | 'sin-restringida'
+  | 'transporte-no-disponible'
+  | 'transporte-no-aplica'
+  | 'requiere-validador';
+
+/** Lo que la vista declara de un escenario antes de correrlo. */
+export interface Preparacion {
+  readonly ejecutable: boolean;
+  readonly codigo: CodigoPreparacion;
+  readonly motivo: string | null;
+}
+
+/** Lo que el montaje de la demostración y la sesión aportan a la preparación de un escenario. */
+export interface ContextoPreparacion {
+  readonly demo: ModoDemo | null;
+  readonly hayClave: boolean;
+  readonly hayRestringida: boolean;
+  readonly transporte: TransporteIntegracion;
+  readonly transporteDisponible: boolean;
+}
+
+/** ¿Algún paso de la definición referencia `${nombre}` entre sus argumentos? Misma detección que `resolverArgumentos`. */
+function usaVariable(argumentos: Readonly<Record<string, unknown>>, nombre: string): boolean {
+  return Object.values(argumentos).some((valor) => typeof valor === 'string' && VARIABLE.exec(valor)?.[1] === nombre);
+}
+
+/**
+ * Un escenario necesita el expediente designado si algún paso lo usa (`${expediente}`) o si escribe.
+ * La detección es por escaneo de la definición, nunca por lista de nombres: así cubre escenarios futuros.
+ */
+export function necesitaExpediente(definicion: EscenarioIntegracionV1): boolean {
+  return definicion.pasos.some((paso) => paso.escribe || usaVariable(paso.argumentos as Record<string, unknown>, 'expediente'));
+}
+
+/**
+ * Prepara un escenario para la corrida de un clic. Orden de evaluación: primero el transporte, luego la
+ * credencial que la demostración no puede proveer y, por último, la sesión de validador — que no bloquea,
+ * porque la sesión se evalúa al correr. Un escenario no ejecutable conserva su motivo accionable.
+ */
+export function preparacionEscenario(definicion: EscenarioIntegracionV1, contexto: ContextoPreparacion): Preparacion {
+  const etiqueta = ETIQUETA_TRANSPORTE[contexto.transporte];
+  if (!definicion.pasos.some((paso) => paso.espera[contexto.transporte] !== undefined)) {
+    return { ejecutable: false, codigo: 'transporte-no-aplica', motivo: `Este escenario no declara pasos para ${etiqueta}.` };
+  }
+  if (!contexto.transporteDisponible) {
+    return { ejecutable: false, codigo: 'transporte-no-disponible', motivo: `El transporte ${etiqueta} no está disponible.` };
+  }
+  const usaCliente = definicion.pasos.some((paso) => (paso.credencial ?? 'cliente') === 'cliente');
+  if (!contexto.hayClave && usaCliente) {
+    return { ejecutable: false, codigo: 'sin-clave', motivo: 'Introduce la api key en el Playground: los escenarios la usan y nunca se guarda.' };
+  }
+  if (necesitaExpediente(definicion) && !contexto.demo?.expedienteDemo) {
+    return {
+      ejecutable: false,
+      codigo: 'sin-expediente',
+      motivo: 'Sin expediente designado: publícalo en Administración › Configuraciones (integracion_demo.expediente_demo).',
+    };
+  }
+  const usaRestringida = definicion.pasos.some((paso) => paso.credencial === 'restringida');
+  if (usaRestringida && !contexto.hayRestringida) {
+    return { ejecutable: false, codigo: 'sin-restringida', motivo: 'Introduce la api key sin scope en el Playground.' };
+  }
+  const usaValidador = definicion.pasos.some((paso) => (paso.tool === 'aprobar' || paso.tool === 'rechazar') && paso.validador === 'sesion');
+  if (usaValidador) {
+    return { ejecutable: true, codigo: 'requiere-validador', motivo: 'Requiere tu sesión de validador humano: decide con tu usuario.' };
+  }
+  return { ejecutable: true, codigo: 'ok', motivo: null };
 }
 
 export interface ArgumentosResueltos {
@@ -234,10 +311,8 @@ export interface ResultadoPaso {
 export interface ContextoEscenario {
   readonly transporte: TransporteIntegracion;
   readonly semilla: number;
-  /** Expediente designado en `integracion_demo`: el único sobre el que se decide. */
+  /** Expediente designado en `integracion_demo`: el único sobre el que se lee y se decide. */
   readonly expedienteDemo: string | null;
-  /** Expediente que la persona eligió para las lecturas cuando no hay designado. */
-  readonly expedienteLectura?: string | null;
   readonly apiKey: string;
   readonly apiKeyRestringida?: string | null;
 }
@@ -261,15 +336,24 @@ export interface PuertosEscenario {
   alAvanzar?(resultado: ResultadoPaso): void;
 }
 
-const omitido = (base: Omit<ResultadoPaso, 'estado' | 'codigo' | 'duracionMs' | 'httpEstado' | 'motivo' | 'datos'>, motivo: string): ResultadoPaso => ({
+type BasePaso = Omit<ResultadoPaso, 'estado' | 'codigo' | 'duracionMs' | 'httpEstado' | 'motivo' | 'datos'>;
+
+/** Desenlace de un paso que no llegó a invocar: sin código, sin duración y sin datos, solo con su motivo. */
+const desenlace = (estado: 'omitido' | 'fallo', base: BasePaso, motivo: string): ResultadoPaso => ({
   ...base,
-  estado: 'omitido',
+  estado,
   codigo: null,
   duracionMs: 0,
   httpEstado: null,
   motivo,
   datos: null,
 });
+
+/** Cancelación explícita de la persona: el único desenlace `omitido` normal de una demostración. */
+const omitido = (base: BasePaso, motivo: string): ResultadoPaso => desenlace('omitido', base, motivo);
+
+/** Anomalía: falta un valor pese a que la preparación declaró el escenario ejecutable. */
+const anomalia = (base: BasePaso, motivo: string): ResultadoPaso => desenlace('fallo', base, motivo);
 
 /**
  * Ejecuta un escenario paso a paso por un transporte y devuelve un resultado por paso ejecutado. Los pasos
@@ -280,7 +364,7 @@ export async function ejecutarEscenario(
   contexto: ContextoEscenario,
   puertos: PuertosEscenario,
 ): Promise<ResultadoPaso[]> {
-  const variables = variablesIniciales(contexto.semilla, contexto.expedienteDemo ?? contexto.expedienteLectura ?? null);
+  const variables = variablesIniciales(contexto.semilla, contexto.expedienteDemo ?? null);
   const resultados: ResultadoPaso[] = [];
   for (const paso of definicion.pasos) {
     const espera = paso.espera[contexto.transporte];
@@ -316,13 +400,13 @@ async function ejecutarPaso(
     repeticiones: repetir,
   };
 
-  if (faltante !== null) return omitido(base, `Falta el valor de \${${faltante}}.`);
+  if (faltante !== null) return anomalia(base, `Anomalía: falta el valor de \${${faltante}} pese a preparación ejecutable.`);
 
   if (paso.escribe) {
     if (!contexto.expedienteDemo) return omitido(base, 'Un paso que decide solo corre sobre el expediente designado en el modo demo.');
     argumentos['numero_expediente'] = contexto.expedienteDemo;
     const confirmado = await puertos.confirmar({ escenario, paso: paso.id, tool, expediente: contexto.expedienteDemo });
-    if (!confirmado) return omitido({ ...base, expediente: contexto.expedienteDemo }, 'Sin confirmación: no se envió nada.');
+    if (!confirmado) return omitido({ ...base, expediente: contexto.expedienteDemo }, 'No enviado por decisión de la persona (canceló la confirmación).');
   }
 
   const credencial = paso.credencial ?? 'cliente';

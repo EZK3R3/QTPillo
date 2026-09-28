@@ -12,11 +12,14 @@ import {
   evaluarResultado,
   expedienteInexistente,
   generador,
+  necesitaExpediente,
+  preparacionEscenario,
   resolverArgumentos,
   resumir,
   valorEnRuta,
   variablesIniciales,
   type ContextoEscenario,
+  type ContextoPreparacion,
   type PuertosEscenario,
   type ResultadoPaso,
 } from './escenarios.logica';
@@ -69,6 +72,21 @@ const escenarioDe = (pasos: EscenarioIntegracionV1['pasos']): EscenarioIntegraci
   semilla_defecto: 11,
   pasos,
 });
+
+const preparacionCtx = (sobre: Partial<ContextoPreparacion> = {}): ContextoPreparacion => ({
+  demo: { activo: true, clienteDemo: 'Innti', expedienteDemo: 'QTP-2026-000123', ocultar: [] },
+  hayClave: true,
+  hayRestringida: true,
+  transporte: 'mcp',
+  transporteDisponible: true,
+  ...sobre,
+});
+
+const porNombre = (escenarios: readonly EscenarioIntegracionV1[], nombre: string): EscenarioIntegracionV1 => {
+  const encontrado = escenarios.find((e) => e.nombre === nombre);
+  if (!encontrado) throw new Error(`sin escenario ${nombre}`);
+  return encontrado;
+};
 
 describe('catálogo de escenarios', () => {
   it('carga los diez del contrato en el orden del enum, con rate_limit al final', async () => {
@@ -129,6 +147,71 @@ describe('semilla y variables', () => {
   });
 });
 
+describe('necesita expediente', () => {
+  it('marca los escenarios que leen o escriben sobre el designado y ninguno más', async () => {
+    const escenarios = await cargarEscenarios();
+    const conExpediente = escenarios.filter((e) => necesitaExpediente(e)).map((e) => e.nombre);
+    expect(new Set(conExpediente)).toEqual(new Set(['consultar_expediente', 'verificar_integridad', 'decidir_con_validador', 'decision_repetida_idempotente']));
+    expect(necesitaExpediente(porNombre(escenarios, 'error_expediente_inexistente'))).toBe(false);
+  });
+});
+
+describe('preparación declarada', () => {
+  it('declara listo un escenario de consulta con el montaje completo', async () => {
+    const escenarios = await cargarEscenarios();
+    expect(preparacionEscenario(porNombre(escenarios, 'consultar_expediente'), preparacionCtx())).toEqual({ ejecutable: true, codigo: 'ok', motivo: null });
+  });
+
+  it('sin expediente designado lo declara no ejecutable y dice dónde corregirlo', async () => {
+    const escenarios = await cargarEscenarios();
+    const sinDesignado = preparacionCtx({ demo: { activo: true, clienteDemo: 'Innti', expedienteDemo: null, ocultar: [] } });
+    const preparacion = preparacionEscenario(porNombre(escenarios, 'consultar_expediente'), sinDesignado);
+    expect(preparacion).toMatchObject({ ejecutable: false, codigo: 'sin-expediente' });
+    expect(preparacion.motivo).toContain('Administración › Configuraciones');
+  });
+
+  it('sin api key no declara ejecutable el escenario que usa la credencial del cliente', async () => {
+    const escenarios = await cargarEscenarios();
+    const preparacion = preparacionEscenario(porNombre(escenarios, 'estadisticas'), preparacionCtx({ hayClave: false }));
+    expect(preparacion).toMatchObject({ ejecutable: false, codigo: 'sin-clave' });
+    expect(preparacion.motivo).toContain('Playground');
+  });
+
+  it('el escenario de clave inválida corre sin api key: su credencial deriva de la semilla', async () => {
+    const escenarios = await cargarEscenarios();
+    const preparacion = preparacionEscenario(porNombre(escenarios, 'error_api_key_invalida'), preparacionCtx({ hayClave: false }));
+    expect(preparacion).toEqual({ ejecutable: true, codigo: 'ok', motivo: null });
+  });
+
+  it('sin la clave sin scope declara que se introduce en el Playground', async () => {
+    const escenarios = await cargarEscenarios();
+    const preparacion = preparacionEscenario(porNombre(escenarios, 'error_scope_faltante'), preparacionCtx({ hayRestringida: false }));
+    expect(preparacion).toMatchObject({ ejecutable: false, codigo: 'sin-restringida' });
+    expect(preparacion.motivo).toContain('Playground');
+  });
+
+  it('sin transporte disponible lo declara nombrando su etiqueta', async () => {
+    const escenarios = await cargarEscenarios();
+    const preparacion = preparacionEscenario(porNombre(escenarios, 'consultar_expediente'), preparacionCtx({ transporteDisponible: false }));
+    expect(preparacion).toMatchObject({ ejecutable: false, codigo: 'transporte-no-disponible' });
+    expect(preparacion.motivo).toContain('MCP (Innti)');
+  });
+
+  it('un escenario sin pasos para el transporte elegido declara que no aplica', () => {
+    const soloMcp = escenarioDe([{ id: 'consulta', tool: 'consultar_expediente', argumentos: {}, escribe: false, espera: { mcp: espera() } }]);
+    const preparacion = preparacionEscenario(soloMcp, preparacionCtx({ transporte: 'rest' }));
+    expect(preparacion).toMatchObject({ ejecutable: false, codigo: 'transporte-no-aplica' });
+    expect(preparacion.motivo).toContain('REST (SSDD/Dei)');
+  });
+
+  it('los escenarios de decisión requieren el validador pero siguen siendo ejecutables', async () => {
+    const escenarios = await cargarEscenarios();
+    const preparacion = preparacionEscenario(porNombre(escenarios, 'decidir_con_validador'), preparacionCtx());
+    expect(preparacion).toMatchObject({ ejecutable: true, codigo: 'requiere-validador' });
+    expect(preparacion.motivo).toContain('validador humano');
+  });
+});
+
 describe('evaluación de un paso', () => {
   it('lee rutas con puntos y distingue ausente de nulo', () => {
     const datos = { cadena: { integra: true }, decision: null };
@@ -182,12 +265,13 @@ describe('ejecución de un escenario', () => {
     expect(resultados.map((r) => r.paso)).toEqual(['ambos']);
   });
 
-  it('omite el paso cuando falta una variable, cuando no hay clave y cuando no hay sesión de validador', async () => {
+  it('declara anomalía cuando falta una variable y omite cuando no hay clave ni sesión de validador', async () => {
     const sinExpediente = escenarioDe([
       { id: 'consulta', tool: 'consultar_expediente', argumentos: { numero_expediente: '${expediente}' }, escribe: false, espera: { mcp: espera() } },
     ]);
     const [porVariable] = await ejecutarEscenario(sinExpediente, contexto(), puertos());
-    expect(porVariable.estado).toBe('omitido');
+    expect(porVariable.estado).toBe('fallo');
+    expect(porVariable.motivo).toContain('Anomalía');
     expect(porVariable.motivo).toContain('${expediente}');
 
     const conRestringida = escenarioDe([
@@ -210,22 +294,22 @@ describe('ejecución de un escenario', () => {
     expect(sinSesion.motivo).toContain('sesión de validador');
   });
 
-  it('un paso que escribe exige expediente designado y confirmación explícita', async () => {
+  it('un paso que escribe declara anomalía sin expediente designado y omite explícitamente si se cancela', async () => {
     const definicion = escenarioDe([
       { id: 'aprobar', tool: 'aprobar', argumentos: { numero_expediente: '${expediente}', motivo: 'x'.repeat(12) }, escribe: true, validador: 'sesion', espera: { mcp: espera({ auditoria_accion: 'mcp.aprobar', custodia_evento: 'decision_registrada' }) } },
     ]);
-    const [sinDesignado] = await ejecutarEscenario(definicion, contexto({ expedienteLectura: 'QTP-2026-000001' }), puertos());
-    expect(sinDesignado.estado).toBe('omitido');
-    expect(sinDesignado.motivo).toContain('expediente designado');
+    const [sinDesignado] = await ejecutarEscenario(definicion, contexto(), puertos());
+    expect(sinDesignado.estado).toBe('fallo');
+    expect(sinDesignado.motivo).toContain('Anomalía');
 
     const cancelada = grabador(() => [respuesta()]);
     const [cancelado] = await ejecutarEscenario(definicion, contexto({ expedienteDemo: 'QTP-2026-000009' }), puertos({ confirmar: async () => false, invocar: cancelada.invocar }));
     expect(cancelado.estado).toBe('omitido');
-    expect(cancelado.motivo).toContain('Sin confirmación');
+    expect(cancelado.motivo).toContain('canceló la confirmación');
     expect(cancelada.llamadas).toHaveLength(0);
 
     const aceptada = grabador(() => [respuesta({ datos: { accion: 'aprobar' } })]);
-    const [hecho] = await ejecutarEscenario(definicion, contexto({ expedienteDemo: 'QTP-2026-000009', expedienteLectura: 'QTP-2026-000001' }), puertos({ invocar: aceptada.invocar }));
+    const [hecho] = await ejecutarEscenario(definicion, contexto({ expedienteDemo: 'QTP-2026-000009' }), puertos({ invocar: aceptada.invocar }));
     expect(hecho.estado).toBe('ok');
     expect(hecho.expediente).toBe('QTP-2026-000009');
     expect(hecho.custodiaEvento).toBe('decision_registrada');
