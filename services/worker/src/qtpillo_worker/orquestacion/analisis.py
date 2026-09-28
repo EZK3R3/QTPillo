@@ -28,6 +28,9 @@ from qtpillo_pixelguard.senales import (
 )
 from qtpillo_pixelguard.contratos import OutcomeCorrida
 from qtpillo_pixelguard.contratos import ResultadoInvalido
+from qtpillo_pixelguard.pipeline import (
+    reconciliar_etapas_ejecutadas_fuera_de_registro,
+)
 from qtpillo_pixelguard.embeddings import (
     EmbeddingError,
     ejecutar_fase_embeddings,
@@ -1338,6 +1341,24 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
                     por_ruta[ruta] = artefacto
                 combinados.append(artefacto)
         resultado["artefactos"] = combinados
+        # Reconciliación post-fusión: los artefactos `redactada`/`miniatura` de
+        # `coordinar_redaccion` recién existen aquí (se fusionan DESPUÉS de
+        # `llamar_pixelguard`), así que el pipeline no pudo verlos. Se re-aplica
+        # el helper con los artefactos combinados: `redaccion`/`miniatura`
+        # omitidas con evidencia se reportan `ok` (idempotente: las etapas ya
+        # `ok` no se retocan). Las señales y el score no se re-chequean aquí
+        # (el pipeline ya reconcilió ambos con sus mediciones y el agregado);
+        # pasar `{}` no es un atajo: en este punto la única evidencia nueva son
+        # los artefactos fusionados.
+        etapas_resultado = resultado.get("etapas")
+        if isinstance(etapas_resultado, list):
+            resultado["etapas"] = reconciliar_etapas_ejecutadas_fuera_de_registro(
+                etapas_resultado,
+                {},
+                combinados,
+                None,
+                perfil=perfil,
+            )
         validador = deps.get("validar", validar_resultado)
         try:
             validador(

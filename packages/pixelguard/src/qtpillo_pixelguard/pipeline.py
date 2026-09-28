@@ -710,6 +710,159 @@ def _incorporar_metricas_deterministicas(
     return salida
 
 
+#: Artefactos con etapa propia: son la evidencia de que la comprobación se
+#: ejecutó por la vía de orquestación (redacción/miniatura) aunque su etapa no
+#: tenga productor registrado. `mapa_forense` pertenece a `splicing`, que ya
+#: tiene productor, y no entra en esta ruta.
+_ARTEFACTO_A_ETAPA: dict[str, str] = {
+    "redactada": "redaccion",
+    "miniatura": "miniatura",
+}
+
+#: Slugs internos de la vía de ejecución, expuestos solo en
+#: `metricas.via_ejecucion` (detalle interno, no estado visible).
+_VIA_EJECUCION_DETERMINISTICA = "deterministica_previa"
+_VIA_EJECUCION_REDACCION = "orquestacion_redaccion"
+_VIA_EJECUCION_SCORE = "calculo_agregacion"
+
+
+def _senales_a_etapas(perfil: Any = None) -> dict[str, set[str]]:
+    """Mapa `clave de señal -> etapas responsables`.
+
+    Base: `_SENALES_POR_ETAPA_CANONICA` (perfil.py). Override dinámico: las
+    `senales_esperadas` declaradas por el perfil vigente se **suman** al mapa
+    (unión, no reemplazo): una señal puede ser evidencia de la etapa canónica y
+    de la etapa que la declaró, sin perder la responsabilidad canónica. Una
+    clave desconocida no mapea a ninguna etapa y por eso no voltea nada
+    (dirección de fallo: sub-reportar).
+    """
+    from .perfil import _SENALES_POR_ETAPA_CANONICA
+
+    mapa: dict[str, set[str]] = {}
+    for etapa, claves in _SENALES_POR_ETAPA_CANONICA.items():
+        for clave in claves:
+            mapa.setdefault(str(clave), set()).add(str(etapa))
+    for etapa, declaraciones in (
+        getattr(perfil, "productores_por_etapa", {}) or {}
+    ).items():
+        for declaracion in declaraciones:
+            for clave in getattr(declaracion, "senales_esperadas", ()) or ():
+                mapa.setdefault(str(clave), set()).add(str(etapa))
+    return mapa
+
+
+def _score_calculado(score_calculado: Any) -> bool:
+    """Evidencia de `score`: agregado construido con su score y score_bruto.
+
+    La etapa `score` no tiene productor ni señales: su «ejecución» es el cálculo
+    del agregado. Si el resultado viene incompleto (sin score/score_bruto) la
+    etapa no se toca. Cuando el dict trae `evidencias`, se exige que no esté
+    vacío (misma exigencia que `construir_resultado`).
+    """
+    if not isinstance(score_calculado, dict):
+        return False
+    if score_calculado.get("score") is None or score_calculado.get("score_bruto") is None:
+        return False
+    if "evidencias" in score_calculado:
+        return bool(score_calculado.get("evidencias"))
+    return True
+
+
+def reconciliar_etapas_ejecutadas_fuera_de_registro(
+    etapas: list[dict[str, Any]] | None,
+    mediciones_por_evidencia: dict[str, list[dict[str, Any]]] | None,
+    artefactos: list[dict[str, Any]] | None,
+    score_calculado: Any = None,
+    *,
+    perfil: Any = None,
+) -> list[dict[str, Any]]:
+    """Re-emite como `ok` la etapa sin productor que dejó evidencia verificable.
+
+    Regla general (presente y futuro), por TIPO de evidencia —nunca por nombre
+    de etapa—: una comprobación `omitida/desactivada_por_configuracion` se
+    reporta `ok` si (a) al menos una de sus señales quedó `evaluada`, (b) produjo
+    un artefacto con etapa propia (`redactada`/`miniatura`) o (c) es la etapa
+    `score` y el agregado se calculó. La vía concreta viaja como detalle interno
+    en `metricas.via_ejecucion`, sin cambiar el estado visible.
+
+    Nunca se voltea: `ok`/`fallido` (intactos), la compuerta `sin_sospecha_previa`
+    (no-evaluación genuina) y toda etapa sin evidencia (sigue `omitida` con su
+    motivo). La operación es idempotente: una etapa ya `ok` no se retoca.
+    """
+    etapas = list(etapas or [])
+    mapa_senales = _senales_a_etapas(perfil)
+
+    claves_evaluadas: set[str] = set()
+    for mediciones in (mediciones_por_evidencia or {}).values():
+        for medicion in mediciones or []:
+            if not isinstance(medicion, dict):
+                continue
+            if medicion.get("estado") != "evaluada":
+                continue
+            clave = medicion.get("clave")
+            if clave:
+                claves_evaluadas.add(str(clave))
+
+    etapas_con_senal: set[str] = set()
+    for clave in claves_evaluadas:
+        etapas_con_senal.update(mapa_senales.get(clave, ()))
+
+    etapas_con_artefacto: set[str] = set()
+    for artefacto in artefactos or []:
+        if not isinstance(artefacto, dict):
+            continue
+        tipo = artefacto.get("tipo")
+        etapa_artefacto = _ARTEFACTO_A_ETAPA.get(str(tipo)) if tipo is not None else None
+        if etapa_artefacto is not None:
+            etapas_con_artefacto.add(etapa_artefacto)
+
+    score_listo = _score_calculado(score_calculado)
+
+    salida: list[dict[str, Any]] = []
+    for registro in etapas:
+        if not isinstance(registro, dict):
+            salida.append(registro)
+            continue
+        if (
+            registro.get("estado") != "omitida"
+            or registro.get("motivo_omision") != "desactivada_por_configuracion"
+        ):
+            salida.append(registro)
+            continue
+        etapa = str(registro.get("etapa"))
+        via: Optional[str] = None
+        if etapa == "score" and score_listo:
+            via = _VIA_EJECUCION_SCORE
+        elif etapa in etapas_con_artefacto:
+            via = _VIA_EJECUCION_REDACCION
+        elif etapa in etapas_con_senal:
+            via = _VIA_EJECUCION_DETERMINISTICA
+        if via is None:
+            salida.append(registro)
+            continue
+        # Re-emisión exclusivamente por el constructor canónico: `ok` exige
+        # `motivo_omision=None` y `error=None`; la traza original se conserva
+        # tal cual (no se fabrica ejecución) y la vía queda en `metricas`.
+        metricas = dict(registro.get("metricas") or {})
+        metricas["via_ejecucion"] = via
+        salida.append(
+            construir_registro_etapa(
+                etapa,
+                int(registro.get("orden", 0)),
+                "ok",
+                iniciado_en=registro.get("iniciado_en"),
+                finalizado_en=registro.get("finalizado_en"),
+                motivo_omision=None,
+                error=None,
+                metricas=metricas,
+                senales_omitidas=[],
+                senales_fallidas=[],
+                trazabilidad=registro.get("trazabilidad"),
+            )
+        )
+    return salida
+
+
 def _outcome_incompleto(
     exc: Exception, etapas: list[dict[str, Any]] | None,
 ) -> OutcomeCorrida:
@@ -793,13 +946,26 @@ def componer_corrida(
             etapas_legado = _incorporar_metricas_deterministicas(
                 etapas_legado, metricas_deterministicas
             )
+            etapas_legado = reconciliar_etapas_ejecutadas_fuera_de_registro(
+                etapas_legado, mediciones_por_evidencia, [], None, perfil=perfil,
+            )
             calculadas = [
                 calcular_evidencia(eid, meds, perfil)
                 for eid, meds in mediciones_por_evidencia.items()
             ]
-            return construir_resultado(
+            resultado_legado = construir_resultado(
                 perfil, calculadas, etapas_legado, origen_dato=origen_dato,
             )
+            resultado_legado["etapas"] = reconciliar_etapas_ejecutadas_fuera_de_registro(
+                resultado_legado["etapas"], mediciones_por_evidencia, [],
+                {
+                    "score": resultado_legado["score"],
+                    "score_bruto": resultado_legado["score_bruto"],
+                    "evidencias": resultado_legado["evidencias"],
+                },
+                perfil=perfil,
+            )
+            return resultado_legado
         except (CorridaIncompleta, SenalesInsuficientes) as exc:
             return _outcome_incompleto(exc, etapas_legado)
 
@@ -825,15 +991,34 @@ def componer_corrida(
         etapas = _incorporar_metricas_deterministicas(
             etapas, metricas_deterministicas
         )
+        # Reconciliación post-ejecución: señales determinísticas que el
+        # pipeline ya ve (fusionadas) voltean sus etapas sin productor. Los
+        # artefactos de redacción/miniatura se re-aplican en la orquestación
+        # (analisis.py) tras fusionarlos; aquí son idempotentes si ya están.
+        etapas = reconciliar_etapas_ejecutadas_fuera_de_registro(
+            etapas, mediciones_pipeline, artefactos, None, perfil=perfil,
+        )
         calculadas = [
             calcular_evidencia(eid, meds, perfil)
             for eid, meds in mediciones_pipeline.items()
         ]
-        return construir_resultado(
+        resultado = construir_resultado(
             perfil, calculadas, etapas,
             origen_dato=origen_dato,
             embeddings=embeddings, artefactos=artefactos,
         )
+        # La etapa `score` no tiene productor ni señales: se reconcilia recién
+        # cuando existe el agregado calculado.
+        resultado["etapas"] = reconciliar_etapas_ejecutadas_fuera_de_registro(
+            resultado["etapas"], mediciones_pipeline, artefactos,
+            {
+                "score": resultado["score"],
+                "score_bruto": resultado["score_bruto"],
+                "evidencias": resultado["evidencias"],
+            },
+            perfil=perfil,
+        )
+        return resultado
     except (CorridaIncompleta, SenalesInsuficientes) as exc:
         return _outcome_incompleto(exc, etapas)
 

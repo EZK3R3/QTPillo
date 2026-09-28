@@ -90,6 +90,39 @@ def test_barrido_proyeccion_ok_omitida_nunca_con_error():
                 assert fila.get("error") is None
 
 
+def _etapa_ok_reconciliada():
+    """Forma real de una etapa `omitida` re-emitida `ok` por el motor."""
+    return {
+        "etapa": "redaccion", "orden": 8, "estado": "ok",
+        "motivo_omision": None, "error": None,
+        "metricas": {"via_ejecucion": "orquestacion_redaccion"},
+        "senales_omitidas": [], "senales_fallidas": [],
+        "trazabilidad": [{
+            "productor_id": "redaccion-egoblur-gen2",
+            "modelo_id": "505e425d-9083-4980-bfc8-b8ec71160b49",
+            "categoria_fallo": None, "duracion_ms": 0.0, "intento": 1,
+        }],
+    }
+
+
+def test_proyeccion_ok_reconciliada_pasa_intacta():
+    """CA-estado-etapas-analisis/T3: el `ok` reconciliado conserva su detalle."""
+    etapa = _etapa_ok_reconciliada()
+    for detalle in ("detallado", "minimo"):
+        assert proyectar_etapa(etapa, detalle) == etapa
+
+
+def test_proyeccion_fallido_real_conserva_error_fail_closed():
+    """Regresión fail-closed: un fallo real sigue proyectando su categoría."""
+    etapa = _etapa_fallida()
+    detallado = proyectar_etapa(etapa, "detallado")
+    minimo = proyectar_etapa(etapa, "minimo")
+    assert detallado["error"].startswith("fallo_productor:")
+    assert minimo["error"] == "fallo_productor"
+    assert minimo["metricas"]["productor_fallido"] == "motor-reglas-pico-placa"
+
+
+
 def test_persistir_etapas_cierre_sanea_y_no_enmascara():
     recibidas = []
 
