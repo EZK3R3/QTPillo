@@ -12,8 +12,10 @@ import { vi } from 'vitest';
 import { AccesoNoRegistrado } from '../../compartido/clientes/acceso-evidencia';
 import { ErrorApi, type MotivoOriginal } from '../../compartido/clientes/api-custodia.logica';
 import { SesionService, type RolUsuario } from '../../compartido/clientes/sesion.service';
+import { EvidenceViewerComponent } from '../../compartido/ui/evidence-viewer.component';
 import { leerDetecciones } from '../../compartido/ui/evidence-viewer.logica';
 import { bytesAHex, mensajeDeHash, sha256Hex } from '../../compartido/custodia/verificador-firma';
+import { ATAJOS_EXPEDIENTE, ATAJOS_GENERALES, ATAJOS_VISOR, AyudaAtajosComponent } from './ayuda-atajos.component';
 import { DecisionComponent } from './decision.component';
 import type { ResultadoDecision } from './decision/puerto-decision';
 import { ExpedienteComponent } from './expediente.component';
@@ -741,6 +743,49 @@ describe('ExpedienteComponent', { timeout: 20_000 }, () => {
       await refrescar();
       expect(porTestid('toggle-actividad')?.getAttribute('aria-expanded')).toBe('false');
       expect(porTestid('toggle-cadena')?.getAttribute('aria-expanded')).toBe('true');
+    });
+  });
+
+  describe('ayuda del visor (CA-ayuda-visor-evidencias)', () => {
+    it('el botón «¿Cómo usar el visor?» abre la misma ventana de atajos que «Atajos ?»', async () => {
+      const { fixture, dialog } = await montar(expediente());
+      const visor = fixture.debugElement.query(By.directive(EvidenceViewerComponent)).componentInstance as EvidenceViewerComponent;
+
+      visor.ayudaSolicitada.emit();
+      await vi.waitFor(() => expect(dialog.open).toHaveBeenCalledTimes(1));
+      expect(dialog.open).toHaveBeenCalledWith(
+        AyudaAtajosComponent,
+        expect.objectContaining({ data: [ATAJOS_EXPEDIENTE, ATAJOS_VISOR, ATAJOS_GENERALES] }),
+      );
+    });
+
+    it('con la ayuda ya abierta no se abre una segunda ventana (dedupe)', async () => {
+      const { fixture, dialog } = await montar(expediente());
+      dialog.openDialogs.push({ componentInstance: Object.create(AyudaAtajosComponent.prototype) });
+      const visor = fixture.debugElement.query(By.directive(EvidenceViewerComponent)).componentInstance as EvidenceViewerComponent;
+
+      visor.ayudaSolicitada.emit();
+      visor.ayudaSolicitada.emit();
+      await fixture.whenStable();
+      expect(dialog.open).not.toHaveBeenCalled();
+    });
+
+    it('abrir la ayuda no recarga el expediente ni dispara otros outputs del visor', async () => {
+      const { fixture, servicio, dialog, refrescar, porTestid } = await montar(expediente());
+      const visor = fixture.debugElement.query(By.directive(EvidenceViewerComponent)).componentInstance as EvidenceViewerComponent;
+      const otros = vi.fn();
+      visor.seleccionCambio.subscribe(otros);
+      visor.mapaSolicitado.subscribe(otros);
+      visor.originalSolicitado.subscribe(otros);
+      visor.originalCerrado.subscribe(otros);
+      expect(servicio.cargar).toHaveBeenCalledTimes(1);
+
+      visor.ayudaSolicitada.emit();
+      await refrescar();
+      await vi.waitFor(() => expect(dialog.open).toHaveBeenCalledTimes(1));
+      expect(otros).not.toHaveBeenCalled();
+      expect(servicio.cargar).toHaveBeenCalledTimes(1);
+      expect(porTestid('visor-evidencia')).not.toBeNull();
     });
   });
 });

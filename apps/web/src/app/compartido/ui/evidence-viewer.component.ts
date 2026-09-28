@@ -15,7 +15,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideEye, lucideLock, lucideRotateCcw, lucideZoomIn, lucideZoomOut } from '@ng-icons/lucide';
+import { lucideCircleHelp, lucideEye, lucideLock, lucideRotateCcw, lucideZoomIn, lucideZoomOut } from '@ng-icons/lucide';
 
 import { AvisoComponent } from './aviso.component';
 import { CapasVisorComponent } from './capas-visor.component';
@@ -72,7 +72,7 @@ const PASO_DESPLAZAMIENTO = 40;
   selector: 'qx-evidence-viewer',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [NgIcon, AvisoComponent, EsqueletoComponent, CapasVisorComponent],
-  viewProviders: [provideIcons({ lucideZoomIn, lucideZoomOut, lucideRotateCcw, lucideLock, lucideEye })],
+  viewProviders: [provideIcons({ lucideZoomIn, lucideZoomOut, lucideRotateCcw, lucideLock, lucideEye, lucideCircleHelp })],
   host: { 'data-testid': 'evidence-viewer' },
   template: `
     <div class="pestanas" role="tablist" aria-label="Versión de la evidencia">
@@ -143,6 +143,9 @@ const PASO_DESPLAZAMIENTO = 40;
         data-testid="toggle-overlays"
       >
         <ng-icon name="lucideEye" size="20" strokeWidth="1.5" aria-hidden="true" /> Capas
+      </button>
+      <button type="button" (click)="ayudaSolicitada.emit()" aria-label="¿Cómo usar el visor?" data-testid="btn-ayuda-visor">
+        <ng-icon name="lucideCircleHelp" size="20" strokeWidth="1.5" aria-hidden="true" /> ¿Cómo usar el visor?
       </button>
       @if (pestana() === 'mapa' && actual()?.mapas.length) {
         @if ((actual()?.mapas.length ?? 0) > 1) {
@@ -230,9 +233,7 @@ const PASO_DESPLAZAMIENTO = 40;
               </qx-aviso>
             }
           }
-          <p id="ev-ayuda-teclado" class="ayuda">
-            Usá los controles para ampliar; atajos de teclado en «Atajos ?».
-          </p>
+          <p id="ev-ayuda-teclado" class="qx-visually-hidden">Ampliá la imagen con los controles de la barra. La ayuda de uso está en el botón ¿Cómo usar el visor?</p>
         } @else {
           <qx-aviso tono="warning" titulo="Imagen protegida no disponible" testid="sin-redactada">
             {{ ev.error ?? 'No está disponible la imagen protegida. No decidas sin poder revisar la evidencia; recargá o escalá el caso.' }}
@@ -336,6 +337,8 @@ export class EvidenceViewerComponent {
   readonly originalSolicitado = output<string>();
   /** Se salió de la pestaña «original» o cambió la evidencia: el dueño revoca el `blob:`. */
   readonly originalCerrado = output<void>();
+  /** La persona pidió la ayuda de uso del visor: el dueño abre el diálogo de atajos (mismo que «Atajos ?»). */
+  readonly ayudaSolicitada = output<void>();
 
   protected readonly fmt = formatearNumero;
   protected readonly pestana = signal<Pestana>('redactada');

@@ -51,11 +51,12 @@ async function pintar(evidencias: readonly VistaEvidencia[], entradas: Entradas 
   fixture.componentRef.setInput('originalCargando', entradas.originalCargando ?? false);
   fixture.componentRef.setInput('originalError', entradas.originalError ?? null);
   fixture.componentRef.setInput('originalMotivo', entradas.originalMotivo ?? null);
-  const salidas = { mapa: vi.fn(), original: vi.fn(), cerrado: vi.fn(), seleccion: vi.fn() };
+  const salidas = { mapa: vi.fn(), original: vi.fn(), cerrado: vi.fn(), seleccion: vi.fn(), ayuda: vi.fn() };
   fixture.componentInstance.mapaSolicitado.subscribe(salidas.mapa);
   fixture.componentInstance.originalSolicitado.subscribe(salidas.original);
   fixture.componentInstance.originalCerrado.subscribe(salidas.cerrado);
   fixture.componentInstance.seleccionCambio.subscribe(salidas.seleccion);
+  fixture.componentInstance.ayudaSolicitada.subscribe(salidas.ayuda);
   const refrescar = async () => {
     fixture.detectChanges();
     await fixture.whenStable();
@@ -266,6 +267,76 @@ describe('EvidenceViewerComponent', () => {
       porTestid('btn-reintentar-original')?.click();
       await refrescar();
       expect(salidas.original).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('ayuda de uso del visor (CA-ayuda-visor-evidencias)', () => {
+    it('el botón «¿Cómo usar el visor?» sigue a «Capas», es un botón nativo con ícono decorativo y emite al activarlo', async () => {
+      const { porTestid, refrescar, salidas } = await pintar([vista()]);
+      const boton = porTestid('btn-ayuda-visor');
+      expect(boton).not.toBeNull();
+      expect(boton?.tagName).toBe('BUTTON');
+      expect((boton as HTMLButtonElement).type).toBe('button');
+      expect(boton?.getAttribute('aria-label')).toBe('¿Cómo usar el visor?');
+      expect(boton?.textContent).toContain('¿Cómo usar el visor?');
+      expect(boton?.querySelector('ng-icon')?.getAttribute('aria-hidden')).toBe('true');
+
+      const herramientas = porTestid('toggle-overlays')?.parentElement;
+      expect(herramientas?.classList.contains('herramientas')).toBe(true);
+      expect(porTestid('toggle-overlays')?.nextElementSibling).toBe(boton);
+
+      boton?.click();
+      await refrescar();
+      expect(salidas.ayuda).toHaveBeenCalledTimes(1);
+    });
+
+    it('es alcanzable con Tab y responde a Enter y Espacio (activación nativa del botón)', async () => {
+      const { porTestid, refrescar, salidas } = await pintar([vista()]);
+      const boton = porTestid('btn-ayuda-visor') as HTMLButtonElement;
+      boton.focus();
+      expect(document.activeElement).toBe(boton);
+
+      // jsdom no sintetiza el click de la activación nativa de <button>; el navegador lo emite desde Enter
+      // (keydown) y desde Espacio (keyup). Se replica ese paso de plataforma para medir la emisión observable.
+      const activar = (fase: 'keydown' | 'keyup', tecla: string) => {
+        boton.dispatchEvent(new KeyboardEvent(fase, { key: tecla, bubbles: true, cancelable: true }));
+        boton.click();
+      };
+      activar('keydown', 'Enter');
+      await refrescar();
+      activar('keyup', ' ');
+      await refrescar();
+      expect(salidas.ayuda).toHaveBeenCalledTimes(2);
+    });
+
+    it('conserva la descripción accesible del visor sin texto de atajos visible bajo la imagen', async () => {
+      const { raiz, porTestid } = await pintar([vista()]);
+      expect(porTestid('visor-evidencia')?.getAttribute('aria-describedby')).toBe('ev-ayuda-teclado');
+
+      const descripcion = raiz.querySelector<HTMLElement>('#ev-ayuda-teclado');
+      expect(descripcion).not.toBeNull();
+      expect(descripcion?.classList.contains('qx-visually-hidden')).toBe(true);
+      expect(descripcion?.textContent?.trim()).not.toBe('');
+      expect(descripcion?.textContent).toContain('controles');
+      expect(descripcion?.textContent?.toLowerCase()).toContain('botón');
+
+      const visibles = [...raiz.querySelectorAll('p')].filter((p) => !p.classList.contains('qx-visually-hidden'));
+      expect(visibles.some((p) => /atajos/i.test(p.textContent ?? ''))).toBe(false);
+    });
+
+    it('el botón sigue en la barra mientras la imagen protegida carga', async () => {
+      const { porTestid } = await pintar([vista({ cargando: true })]);
+      const boton = porTestid('btn-ayuda-visor');
+      expect(boton).not.toBeNull();
+      expect(boton?.parentElement?.classList.contains('herramientas')).toBe(true);
+    });
+
+    it('el botón sigue en la barra cuando la imagen protegida no está disponible', async () => {
+      const { porTestid } = await pintar([vista({ redactadaUrl: null, miniaturaUrl: null })]);
+      expect(porTestid('sin-redactada')).not.toBeNull();
+      const boton = porTestid('btn-ayuda-visor');
+      expect(boton).not.toBeNull();
+      expect(boton?.parentElement?.classList.contains('herramientas')).toBe(true);
     });
   });
 });

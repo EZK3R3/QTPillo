@@ -160,6 +160,7 @@ const SECCIONES: readonly { readonly id: string; readonly etiqueta: string }[] =
                       (mapaSolicitado)="cargarMapa($event)"
                       (originalSolicitado)="solicitarOriginal($event)"
                       (originalCerrado)="cerrarOriginal()"
+                      (ayudaSolicitada)="abrirAyuda()"
                     />
                   } @placeholder {
                     <qx-esqueleto [lineas]="1" alto="360px" />
