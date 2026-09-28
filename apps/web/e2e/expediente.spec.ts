@@ -297,8 +297,8 @@ test.describe('expediente en revisión con datos interceptados (E1, E8)', () => 
     await expect(cabecera).toContainText('ciudadano');
     await expect(page.getByTestId('rol-actual')).toHaveText('Validador');
 
-    // Navegación operativa: la consola «Integración» ya no se enlaza.
-    await expect(page.getByTestId('nav-integracion')).toHaveCount(0);
+    // Navegación operativa: la consola «Integración» vuelve a enlazarse.
+    await expect(page.getByTestId('nav-integracion')).toBeVisible();
     await expect(page.getByTestId('nav-verificar')).toBeVisible();
 
     // Cabecera y resumen en lenguaje operativo.
@@ -386,7 +386,7 @@ test.describe('expediente en revisión con datos interceptados (E1, E8)', () => 
 
     // Ningún detalle técnico retirado vuelve a aparecer en la pantalla completa.
     const texto = await page.getByTestId('expediente').innerText();
-    for (const retirado of ['Integración', 'Hash de cabeza', 'Redactada', 'Mapa forense', 'NeuroCNT', 'VLM', 'Motor de reglas', 'Score bruto', 'Perfil', 'pipeline', 'Ed25519']) {
+    for (const retirado of ['Hash de cabeza', 'Redactada', 'Mapa forense', 'NeuroCNT', 'VLM', 'Motor de reglas', 'Score bruto', 'Perfil', 'pipeline', 'Ed25519']) {
       expect(texto, `no debería reaparecer «${retirado}»`).not.toContain(retirado);
     }
 

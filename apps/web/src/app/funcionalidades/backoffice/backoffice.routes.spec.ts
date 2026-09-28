@@ -71,8 +71,8 @@ describe('NavegacionBackofficeComponent', () => {
     await fixture.whenStable();
     const el = fixture.nativeElement as HTMLElement;
     expect(el.querySelector('[data-testid="nav-verificar"]')?.getAttribute('href')).toBe('/backoffice/verificar');
-    expect([...el.querySelectorAll('ul a')].map((a) => a.textContent?.trim())).toEqual(['Bandeja', 'Métricas', 'Mapa', 'Verificar']);
-    expect(el.querySelector('[data-testid="nav-integracion"]')).toBeNull();
+    expect(el.querySelector('[data-testid="nav-integracion"]')?.getAttribute('href')).toBe('/backoffice/integracion');
+    expect([...el.querySelectorAll('ul a')].map((a) => a.textContent?.trim())).toEqual(['Bandeja', 'Métricas', 'Mapa', 'Integración', 'Verificar']);
   });
 });
 
