@@ -59,7 +59,7 @@ class RecapturaDependenciaAusente(RecapturaError):
 @dataclass(frozen=True)
 class _Vista:
     tensor: Any
-    pixels: Any
+    canales: Any
 
 
 def _round(value: float) -> float:
@@ -161,12 +161,17 @@ class RecapturaDetectorCPU:
                 continue
             seen.add(box)
             crop = image.crop(box)
-            values = list(crop.getdata())
-            tensor = torch.tensor(
-                [0.299 * r + 0.587 * g + 0.114 * b for r, g, b in values],
-                dtype=torch.float64,
-            ).reshape(side, side)
-            vistas.append(_Vista(tensor=tensor, pixels=values))
+            # ``tobytes`` entrega los bytes crudos RGB a nivel C; el tensor
+            # comparte memoria con el ``bytearray`` escribible y las
+            # conversiones siguientes (float64/int64) copian.  Elimina el
+            # bucle Python por píxel sin cambiar la fórmula ni el redondeo.
+            raw = torch.frombuffer(
+                bytearray(crop.tobytes()), dtype=torch.uint8
+            ).reshape(side, side, 3)
+            lum = raw.to(torch.float64)
+            tensor = 0.299 * lum[..., 0] + 0.587 * lum[..., 1] + 0.114 * lum[..., 2]
+            canales = raw.reshape(-1, 3).to(torch.int64)
+            vistas.append(_Vista(tensor=tensor, canales=canales))
         return vistas
 
     @staticmethod
@@ -203,11 +208,11 @@ class RecapturaDetectorCPU:
         por_columna = torch.mean(torch.abs(centrada), dim=0)
         bandas = _round((float(torch.std(por_fila)) + float(torch.std(por_columna))) / (2.0 * desviacion + 1e-9))
 
-        canales = torch.tensor(vista.pixels, dtype=torch.int64)
+        canales = vista.canales
         max_c = torch.max(canales, dim=1).values
         min_c = torch.min(canales, dim=1).values
         reflejos = int(((max_c >= 245) & ((max_c - min_c) <= 12)).sum())
-        reflejos_score = _round(reflejos / max(1, len(vista.pixels)) * 12.0)
+        reflejos_score = _round(reflejos / max(1, canales.shape[0]) * 12.0)
         indicador = _round(0.45 * moire + 0.30 * cuadricula + 0.20 * bandas + 0.05 * reflejos_score)
         return moire, cuadricula, bandas, reflejos_score, desviacion
 

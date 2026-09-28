@@ -15,6 +15,7 @@ from qtpillo_worker.adaptadores.inferencia.recaptura import (
     MODELO_RECAPTURA,
     REVISION_RECAPTURA,
     RecapturaDetectorCPU,
+    _Vista,
 )
 
 
@@ -30,6 +31,71 @@ def _png(*, plano: bool = False, lado: int = 128) -> bytes:
     salida = io.BytesIO()
     image.save(salida, format="PNG")
     return salida.getvalue()
+
+
+def _vistas_referencia(detector, image):
+    """Reproduce el bucle Python por píxel previo a la vectorización.
+
+    Es la referencia independiente del motor: arma ``tensor`` (luminancia) y
+    ``canales`` con ``list(crop.getdata())`` y la comprensión Python original.
+    """
+
+    import torch
+
+    width, height = image.size
+    side = min(detector.ventana_lado, width, height)
+    positions = [
+        ((width - side) // 2, (height - side) // 2),
+        (0, 0),
+        (max(0, width - side), 0),
+        (0, max(0, height - side)),
+        (max(0, width - side), max(0, height - side)),
+    ]
+    vistas = []
+    seen: set[tuple[int, int, int, int]] = set()
+    for left, top in positions:
+        box = (left, top, left + side, top + side)
+        if box in seen:
+            continue
+        seen.add(box)
+        values = list(image.crop(box).getdata())
+        tensor = torch.tensor(
+            [0.299 * r + 0.587 * g + 0.114 * b for r, g, b in values],
+            dtype=torch.float64,
+        ).reshape(side, side)
+        canales = torch.tensor(values, dtype=torch.int64)
+        vistas.append(_Vista(tensor=tensor, canales=canales))
+    return vistas
+
+
+def _indicador_referencia(componentes):
+    """Agrega el indicador y las categorías con la semántica de ``evaluar``."""
+
+    moire = max(item[0] for item in componentes)
+    cuadricula = max(item[1] for item in componentes)
+    bandas = max(item[2] for item in componentes)
+    reflejos = max(item[3] for item in componentes)
+    indicador = round(
+        float(
+            max(
+                0.0,
+                min(
+                    1.0,
+                    0.45 * moire + 0.30 * cuadricula + 0.20 * bandas + 0.05 * reflejos,
+                ),
+            )
+        ),
+        6,
+    )
+    categorias = [
+        nombre
+        for nombre, valor in zip(
+            ("moire", "cuadricula_pixeles", "bandas_refresco", "reflejos"),
+            (moire, cuadricula, bandas, reflejos),
+        )
+        if valor >= 0.60
+    ]
+    return indicador, categorias
 
 
 class TestRecapturaDetector(unittest.TestCase):
@@ -131,31 +197,45 @@ class TestRecapturaDetector(unittest.TestCase):
         self.assertEqual(salida["metricas"]["evidencias_evaluadas"], 0)
         self.assertEqual(salida["metricas"]["evidencias_no_evaluables"], 1)
 
-    def test_reflejos_vectorizado_equivale_al_bucle_por_pixel(self) -> None:
+    def test_vistas_y_componentes_equivale_al_bucle_por_pixel(self) -> None:
+        """El motor vectorizado conserva tensor, canales y componentes."""
+
         import torch
 
         detector = RecapturaDetectorCPU()
-        image = detector._abrir(_png())
-        vistas = detector._vistas(image, torch)
-        self.assertTrue(vistas)
+        image = detector._abrir(_png(lado=600))
+        referencia = _vistas_referencia(detector, image)
+        vectorizado = detector._vistas(image, torch)
 
-        for vista in vistas:
-            reflejos_bucle = 0
-            for rojo, verde, azul in vista.pixels:
-                maximo = max(rojo, verde, azul)
-                if maximo >= 245 and maximo - min(rojo, verde, azul) <= 12:
-                    reflejos_bucle += 1
-            esperado = round(
-                float(
-                    max(
-                        0.0,
-                        min(1.0, reflejos_bucle / max(1, len(vista.pixels)) * 12.0),
-                    )
-                ),
-                6,
+        self.assertEqual(len(vectorizado), len(referencia))
+        self.assertGreater(len(vectorizado), 1)
+        for obtenida, esperada in zip(vectorizado, referencia):
+            self.assertTrue(torch.equal(obtenida.tensor, esperada.tensor))
+            self.assertTrue(torch.equal(obtenida.canales, esperada.canales))
+            self.assertEqual(
+                detector._componentes(obtenida, torch),
+                detector._componentes(esperada, torch),
             )
-            _, _, _, reflejos_score, _ = detector._componentes(vista, torch)
-            self.assertEqual(reflejos_score, esperado)
+
+    def test_indicador_y_categorias_equivalentes(self) -> None:
+        """El indicador y las categorías son idénticos a la referencia."""
+
+        import torch
+
+        detector = RecapturaDetectorCPU()
+        datos = _png(lado=600)
+        image = detector._abrir(datos)
+        referencia = [
+            detector._componentes(vista, torch)
+            for vista in _vistas_referencia(detector, image)
+        ]
+        esperado_indicador, esperado_categorias = _indicador_referencia(referencia)
+
+        salida = detector.evaluar(datos, origen_dato="simulado")
+
+        self.assertEqual(salida["estado_detector"], "evaluada")
+        self.assertEqual(salida["indicador"], esperado_indicador)
+        self.assertEqual(salida["categorias"], esperado_categorias)
 
     def test_cierre_por_timeout_reporta_duracion_real(self) -> None:
         import torch
