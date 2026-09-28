@@ -71,6 +71,27 @@ línea JSON por stdout:
 - `{"ok": false, "codigo": "salida_invalida"}` con payload inválido o child sin JSON;
 - `{"ok": false, "codigo": "fallo_interno"}` ante otro fallo interno.
 
+## Runtime en la imagen del worker
+
+En producción el runtime aprobado viaja dentro de la imagen del worker
+(`infra/contenedores/worker.Dockerfile`), sin Docker ni privilegios: el sistema de
+archivos de una imagen `python:3.6-slim-buster` con torch `1.1.0` y torchvision
+`0.3.0` CPU (más jpegio, torch_dct, yacs y el resto de dependencias del commit
+autorizado, con versiones fijadas) se copia en `/opt/catnet/root`, y
+`/opt/catnet/python` (`infra/contenedores/catnet-python.sh`) lo ejecuta con su
+propio cargador y `--library-path`, de modo que sus bibliotecas no alcanzan a los
+procesos que lance. Hace lo mismo que el envoltorio Docker: entra en
+`CATNET_SOURCE_DIR` (el upstream resuelve `experiments/CAT_full.yaml` relativo al
+directorio de trabajo), sin escribir bytecode y con la caché de matplotlib en `/tmp`.
+La frontera lo recibe en `CATNET_RUNTIME_PYTHON` y aplica su propio timeout al
+proceso; el tope de memoria es el del contenedor del worker. La imagen corre
+`check.py` al construirse, y la atestación se hace con
+`--runtime-python /opt/catnet/python`.
+
+Los negativos de `smoke_catnet.py --live` son propios del contenedor (imagen Docker
+inexistente); con este runtime se ejecutan los chequeos estáticos y la inferencia
+real (`_inferencia_live`, directa y por pedazos, con `--repetir 2`).
+
 ## Medición por pedazos
 
 Cuando el lado mayor del JPEG supera **1024 px**, el shim no corre el modelo

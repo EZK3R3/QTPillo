@@ -248,7 +248,7 @@ que el worker puede ejecutar. Con la configuración local sin claves remotas:
 | `duplicados`, `embeddings` | `duplicados_hashes`, `dinov2_near_duplicates`, `dinov2_embeddings` | activos con `DINOV2_MODELO_DIR` |
 | `recaptura` | `recaptura_pantalla_shadow` (FFT en CPU) | activo en shadow: peso y contribución cero |
 | `ia_generada` | `ia_generada_remota_shadow` | activo en shadow con `INNTI_DEV_API_KEY`, `DATASET_VERSION_INICIAL`, autorización del proveedor con destino en `litellm.quipux.com` y aceptación de smoke vigente (`--preflight` lo resume en `ia_generada.activo`); sin alguno no reserva ni abre red. Un destino fuera de la allowlist queda `fallida` con causa `destino_no_aprobado`. Peso y contribución cero |
-| `splicing` | `catnet_splicing_shadow` | desactivado sin `CATNET_*`, imagen Docker, pesos y atestación (ver `runtime-catnet/README.md`); solo corre si la compuerta `embedding_near_dup ≥ 0,92` se abre |
+| `splicing` | `catnet_splicing_shadow` | desactivado sin `CATNET_*`, runtime aprobado (imagen Docker en desarrollo; `/opt/catnet/python` en la imagen de producción), pesos y atestación (ver `runtime-catnet/README.md`); solo corre si la compuerta `embedding_near_dup ≥ 0,92` se abre |
 | `splicing` | `splicing_trufor_shadow` | inactivo: licencia no aprobada |
 | `redaccion`, `miniatura` | NeuralMask/EgoBlur | exige la provisión anterior |
 | `motor_reglas` | `motor-reglas-pico-placa` (`gps_en_ciudad`, `exif_gps_desvio`) | activo |

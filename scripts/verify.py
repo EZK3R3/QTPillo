@@ -57,6 +57,7 @@ CHECKS = (
      "packages/pixelguard/tests/test_splicing_shadow.py",
      "services/worker/tests/test_catnet_runtime_aislado.py",
      "services/worker/tests/test_catnet_runtime_docker.py",
+     "services/worker/tests/test_catnet_runtime_imagen.py",
      "services/worker/tests/test_catnet_productor.py",
      "services/worker/tests/test_catnet_atestacion.py",
      "services/worker/tests/test_catnet_smoke.py",

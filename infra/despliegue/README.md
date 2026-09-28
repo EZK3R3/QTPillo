@@ -51,14 +51,17 @@ Los orígenes de la API y del MCP están en `connect-src` de la meta CSP de `app
 
 **MCP** (`mcp`): `SUPABASE_URL` y `SUPABASE_API_DB_URL`; `QTPILLO_SUPABASE_REFS_PERMITIDOS`, `QTPILLO_FIRMA_PRIVADA_PATH` y `OTS_CALENDARS` como la API; `QTPILLO_MCP_TRANSPORTE=http`, `QTPILLO_MCP_HOST=0.0.0.0`, `QTPILLO_MCP_PORT=8100`, `QTPILLO_MCP_PATH=/mcp`; `QTPILLO_MCP_ORIGENES_PERMITIDOS=https://backoffice.qtpillo.com`; `QTPILLO_MCP_PUBLIC_URL=https://mcp.qtpillo.com` y `QTPILLO_MCP_BACKOFFICE_URL=https://backoffice.qtpillo.com` (canal OpenCode con OAuth).
 
-**Worker** (`worker`): `QTPILLO_DATABASE_URL` (la URL de `qtpillo_worker`, `SUPABASE_DB_URL` de `.env.supabase-runtime.local`), `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY` (solo Storage); `QTPILLO_WORKER_ID=worker-vps-qtpillo`; `QTPILLO_ENTORNO=produccion` (Open-Meteo y Overpass reales, DINOv2 obligatorio); rutas de modelos bajo `/modelos` (`DINOV2_MODELO_DIR`, `MODELOS_DIR`, `NEURALMASK_EGOBLUR_ROSTRO_JIT`, `NEURALMASK_EGOBLUR_PLACA_JIT`, `NEURALMASK_EGOBLUR_MANIFIESTO`); `NEURALMASK_EGOBLUR_TIMEOUT_MS=120000`; `INNTI_DEV_API_KEY` de `.env.remota.local` y las banderas y UUID `NEUROCNT_*` y `DATASET_VERSION_INICIAL` de `.env.worker.local`; lectura de la placa objetivo con Plate Recognizer: `NEURALMASK_OCR_HABILITADO=1`, `NEURALMASK_PLATE_RECOGNIZER_URL=https://api.platerecognizer.com/v1/plate-reader/` (de `.env.worker.local`) y `NEURALMASK_PLATE_RECOGNIZER_TOKEN` (de `.env.remota.local`); un fallo del proveedor no detiene la corrida, la lectura queda como no utilizable; `WORKER_CONCURRENCY=1`. `EGOBLUR_RUNTIME_DIR` y `EGOBLUR_RUNTIME_PYTHON` vienen fijadas en la imagen.
+**Worker** (`worker`): `QTPILLO_DATABASE_URL` (la URL de `qtpillo_worker`, `SUPABASE_DB_URL` de `.env.supabase-runtime.local`), `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY` (solo Storage); `QTPILLO_WORKER_ID=worker-vps-qtpillo`; `QTPILLO_ENTORNO=produccion` (Open-Meteo y Overpass reales, DINOv2 obligatorio); rutas de modelos bajo `/modelos` (`DINOV2_MODELO_DIR`, `MODELOS_DIR`, `NEURALMASK_EGOBLUR_ROSTRO_JIT`, `NEURALMASK_EGOBLUR_PLACA_JIT`, `NEURALMASK_EGOBLUR_MANIFIESTO`); `NEURALMASK_EGOBLUR_TIMEOUT_MS=120000`; `INNTI_DEV_API_KEY` de `.env.remota.local` y las banderas y UUID `NEUROCNT_*` y `DATASET_VERSION_INICIAL` de `.env.worker.local`; lectura de la placa objetivo con Plate Recognizer: `NEURALMASK_OCR_HABILITADO=1`, `NEURALMASK_PLATE_RECOGNIZER_URL=https://api.platerecognizer.com/v1/plate-reader/` (de `.env.worker.local`) y `NEURALMASK_PLATE_RECOGNIZER_TOKEN` (de `.env.remota.local`); un fallo del proveedor no detiene la corrida, la lectura queda como no utilizable; `WORKER_CONCURRENCY=1`. CAT-Net: `CATNET_SOURCE_DIR=/opt/qtpillo/catnet/CAT-Net`, `CATNET_PESOS=/opt/qtpillo/catnet/CAT_full_v2.pth.tar`, `CATNET_MANIFIESTO=/opt/qtpillo/catnet/CATNET_MANIFIESTO.local.json`, `CATNET_NUM_THREADS=4` y `CATNET_TIMEOUT_MS=450000`. `EGOBLUR_RUNTIME_DIR`, `EGOBLUR_RUNTIME_PYTHON`, `CATNET_RUNTIME_DIR` y `CATNET_RUNTIME_PYTHON` vienen fijadas en la imagen.
 
 **Montajes** (bind, solo lectura):
 
 | Ruta del host | Ruta en el contenedor | Apps |
 |---|---|---|
-| `/opt/qtpillo/secretos/firma.pem` (propietario uid 10001, modo 0400) | `/secretos/firma.pem` | `api`, `mcp` |
-| `/opt/qtpillo/modelos` (propietario uid 10001) | `/modelos` | `worker` |
+| `/opt/qtpillo/secretos/firma.pem` | `/secretos/firma.pem` | `api`, `mcp` |
+| `/opt/qtpillo/modelos` | `/modelos` | `worker` |
+| `/opt/qtpillo/catnet` | `/opt/qtpillo/catnet` (misma ruta, la que atesta el manifiesto) | `worker` |
+
+Los archivos montados pertenecen a root y son legibles (0444 la clave, 0644 y 0755 el resto): el usuario de los contenedores (uid 10001) los lee pero no puede modificarlos, aunque Dokploy los monte en lectura y escritura.
 
 ## Modelos del worker
 
@@ -68,7 +71,7 @@ Se provisionan una vez en el host, fuera de las imágenes:
 2. **EgoBlur Gen2** (Apache-2.0): el par JIT se obtiene con el formulario de Project Aria ([instalacion-egoblur.md](../../docs/instalacion-egoblur.md)), así que se copia desde el equipo de la persona operadora a `/opt/qtpillo/modelos` y se comprueba su SHA-256 contra el manifiesto operativo.
 3. **Manifiesto operativo**: `smoke_egoblur.py` corre en el contenedor, homologa el par en el runtime aislado y escribe `/opt/qtpillo/modelos/MANIFIESTO.local.json` con rutas del contenedor. Después, `python -m qtpillo_worker --preflight` debe responder `"listo": true`.
 
-CAT-Net (etapa `splicing` en sombra) queda apagado: exige el socket de Docker dentro del worker y una imagen cuya receta no está en el repositorio.
+4. **CAT-Net v2** (etapa `splicing` en sombra; código Apache-2.0, pesos CC-BY-4.0): en `/opt/qtpillo/catnet` viven el tarball del commit autorizado (`CAT-Net.tar.gz`), su checkout (`CAT-Net/`), los pesos `CAT_full_v2.pth.tar` y el manifiesto `CATNET_MANIFIESTO.local.json`. El manifiesto lo escribe `atestar_catnet.py` dentro de un contenedor de la imagen del worker: `--runtime-python /opt/catnet/python`, rutas bajo `/opt/qtpillo/catnet` y `--aprobador` de la persona responsable. El runtime aprobado (Python 3.6, torch 1.1.0, torchvision 0.3.0) viaja en la imagen del worker y no usa Docker ([runtime-catnet](../../services/worker/runtime-catnet/README.md)). Solo corre cuando la compuerta `embedding_near_dup ≥ 0,92` se abre, y cada inferencia tarda del orden de 10 a 15 s por evidencia en esta CPU.
 
 ## Supabase
 
