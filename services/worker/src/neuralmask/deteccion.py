@@ -51,9 +51,16 @@ MODELO_VERSION = "gen2"
 CLASES_PERMITIDAS = ("rostro", "placa")
 BACKEND_UNICO = "egoblur-jit"
 
-# [DEFAULT] Arranque conservador; la calibracion final la fija la
-# evaluacion sobre fotos PWA (T4). Versionados en codigo, no por env.
-UMBRALES_POR_VERSION = {"gen2": {"rostro": 0.50, "placa": 0.50}}
+# Umbrales de sensibilidad por version (en codigo, no por env). En la rama sin
+# evidencia de calibracion (CA-neuralmask-recall-caras-parciales) NO se fijan
+# valores nuevos: `rostro` re-expresa el umbral efectivo ACTUAL del hijo
+# (`UMBRAL_ROSTRO_DEFAULT=0.67416`, default oficial camera-rgb) para que el
+# plomeo `_inferencia_crudos()` -> `inferir_par(umbral_rostro=...)` NO cambie
+# el comportamiento hasta que T4 calibre con evidencia. Hijo y banda
+# fail-closed de `_aplicar_umbrales()` usan el MISMO umbral (evita el gotcha
+# #6916); la banda (PISO_RUIDO <= score < 0.67416) queda inerte porque el hijo
+# no emite por debajo de 0.67416. El umbral de placa no se toca (congelado).
+UMBRALES_POR_VERSION = {"gen2": {"rostro": 0.67416, "placa": 0.50}}
 PISO_RUIDO = 0.30
 EXPANSION_BBOX = 0.0
 
@@ -182,8 +189,34 @@ def validar_detecciones(
         return False
 
 
-def _sin_expansion(bbox):
-    """Retorna el bbox sin alterar (EXPANSION_BBOX = 0.0 hasta calibrar)."""
+def _expandir_bbox(bbox, factor: float = EXPANSION_BBOX):
+    """Dilata un bbox de rostro simetricamente y lo clampea a [0,1].
+
+    factor 0.0 -> identidad exacta (EXPANSION_BBOX sin calibrar). Cada borde
+    crece `w*f/2` / `h*f/2` y el ancho/alto se multiplican por `(1+f)`;
+    el resultado mantiene `x+w <= 1+eps`, `y+h <= 1+eps`, `w,h > 0`. Factor
+    fuera de [0,1] o no finito -> SALIDA_INVALIDA (fail-closed). Solo se
+    aplica a rostros; las placas conservan su bbox intacta.
+    """
+    if not _es_numero(factor) or not (0.0 <= float(factor) <= 1.0):
+        raise NeuralMaskError("SALIDA_INVALIDA", False, str(uuid.uuid4()))
+    x, y, w, h = (float(v) for v in bbox)
+    f = float(factor)
+    nx = x - w * f / 2.0
+    ny = y - h * f / 2.0
+    nw = w * (1.0 + f)
+    nh = h * (1.0 + f)
+    nw = min(max(nw, _EPS_BBOX), 1.0)
+    nh = min(max(nh, _EPS_BBOX), 1.0)
+    nx = max(0.0, min(nx, 1.0 - nw))
+    ny = max(0.0, min(ny, 1.0 - nh))
+    return [nx, ny, nw, nh]
+
+
+def _bbox_final(clase: str, bbox) -> list:
+    """Bbox de salida: expansion solo-rostro; placas intactas (congeladas)."""
+    if clase == "rostro":
+        return _expandir_bbox(bbox, EXPANSION_BBOX)
     return [float(v) for v in bbox]
 
 
@@ -218,7 +251,7 @@ def _aplicar_umbrales(crudos, *, modelo_version: str, ref: str) -> list:
         finales.append(
             {
                 "clase": clase,
-                "bbox": _sin_expansion(bbox),
+                "bbox": _bbox_final(clase, bbox),
                 "confianza": float(confianza),
                 "modelo_clave": MODELO_CLAVE,
                 "modelo_version": modelo_version,
@@ -265,6 +298,10 @@ def _inferencia_crudos(ancho: int, alto: int, rgb: bytes, config: dict, ref: str
 
     Delega a `egoblur_frontera_aislada.inferir_par()` (subprocess con espera
     acotada, verificacion previa de ambos JIT y protocolo oficial BGR).
+    El umbral de rostro vigente (`UMBRALES_POR_VERSION`, la MISMA constante
+    que usa `_aplicar_umbrales()`) viaja como `umbral_rostro` para que el hijo
+    filtre con el mismo umbral que la banda fail-closed del padre (coherencia
+    T2, evita el gotcha #6916). El umbral de placa no se envia (congelado).
     Los errores de la frontera se propagan sin alterar su codigo
     (MODELO_NO_DISPONIBLE / TIMEOUT reintentables, SALIDA_INVALIDA no
     reintentable). La imagen viaja en `config["imagen_bytes"]` (la inyecta
@@ -280,6 +317,7 @@ def _inferencia_crudos(ancho: int, alto: int, rgb: bytes, config: dict, ref: str
         timeout_ms = int(config.get("timeout_ms", TIMEOUT_MS_DEFAULT))
     except (TypeError, ValueError):
         raise NeuralMaskError("SALIDA_INVALIDA", False, ref)
+    umbral_rostro = UMBRALES_POR_VERSION.get(MODELO_VERSION, {}).get("rostro")
     contrato = inferir_par(
         bytes(imagen_bytes),
         rostro_jit=config.get("cara_pesos", ""),
@@ -287,6 +325,7 @@ def _inferencia_crudos(ancho: int, alto: int, rgb: bytes, config: dict, ref: str
         manifiesto=config.get("manifiesto", ""),
         timeout_ms=timeout_ms,
         version=config.get("version", MODELO_VERSION),
+        umbral_rostro=umbral_rostro,
     )
     return _interpretar_salida(contrato, ref)
 

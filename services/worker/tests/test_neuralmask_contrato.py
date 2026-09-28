@@ -1357,7 +1357,7 @@ class TestDeteccionLocal(unittest.TestCase):
         self.assertFalse(validar_detecciones([det]))
 
     def test_deteccion_dudosa_fail_closed(self):
-        """Confianza en [0.30, 0.50): SALIDA_INVALIDA, jamas vacio exitoso."""
+        """Confianza en [0.30, 0.67416): SALIDA_INVALIDA, jamas vacio exitoso."""
         import neuralmask.deteccion as det
 
         with self.assertRaises(det.NeuralMaskError) as ctx:
@@ -1555,14 +1555,135 @@ class TestDeteccionLocal(unittest.TestCase):
                 os.environ["NEURALMASK_BACKEND"] = anterior
 
     def test_deteccion_constantes_versionadas(self):
+        """Rama sin evidencia (CA-neuralmask-recall-caras-parciales): se
+        conservan los valores de arranque; no se fijan valores calibrados sin
+        fotos/detector."""
         import neuralmask.deteccion as det
 
-        self.assertEqual(det.UMBRALES_POR_VERSION, {"gen2": {"rostro": 0.50, "placa": 0.50}})
+        self.assertEqual(det.UMBRALES_POR_VERSION,
+                         {"gen2": {"rostro": 0.67416, "placa": 0.50}})
         self.assertEqual(det.PISO_RUIDO, 0.30)
         self.assertEqual(det.EXPANSION_BBOX, 0.0)
         self.assertEqual(det.MODELO_CLAVE, "redaccion-egoblur-gen2")
         self.assertEqual(det.MODELO_VERSION, "gen2")
         self.assertTrue(callable(det.DetectorRostrosPlacas({}).detectar))
+
+    def test_deteccion_placa_congelada(self):
+        """Placas intactas: umbral padre/hijo y bbox sin expansion (D-4)."""
+        import importlib.util
+
+        import neuralmask.deteccion as det
+
+        self.assertEqual(det.UMBRALES_POR_VERSION["gen2"]["placa"], 0.50)
+        ruta = os.path.join(os.path.dirname(__file__), "..", "runtime-egoblur",
+                            "infer.py")
+        spec = importlib.util.spec_from_file_location(
+            "infer_placa_congelada", os.path.normpath(ruta))
+        modulo = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(modulo)
+        self.assertEqual(modulo.UMBRAL_PLACA_DEFAULT, 0.74475)
+        self.assertEqual(modulo.UMBRAL_ROSTRO_DEFAULT, 0.67416)
+        # La expansion solo aplica a rostro; la placa conserva su bbox.
+        b = [0.6, 0.7, 0.25, 0.12]
+        self.assertEqual(det._bbox_final("placa", b), b)
+        out = det._aplicar_umbrales([_crudo("placa", bbox=b, confianza=0.9)],
+                                    modelo_version="gen2", ref="ref-placa")
+        self.assertEqual(out[0]["bbox"], b)
+
+    def test_expandir_bbox_identidad_y_clamp(self):
+        """EXPANSION_BBOX=0.0 -> identidad; factor>0 dilata y clampea a [0,1]."""
+        import neuralmask.deteccion as det
+
+        b = [0.2, 0.2, 0.2, 0.2]
+        self.assertEqual(det._expandir_bbox(b, 0.0), b)
+        e = det._expandir_bbox(b, 0.2)
+        self.assertGreater(e[2], 0.2)
+        self.assertLess(e[0], 0.2)
+        c = det._expandir_bbox([0.9, 0.9, 0.1, 0.1], 0.5)
+        self.assertTrue(all(0.0 <= v <= 1.0 for v in c))
+        self.assertLessEqual(c[0] + c[2], 1.0 + 1e-6)
+        self.assertLessEqual(c[1] + c[3], 1.0 + 1e-6)
+        self.assertGreater(c[2], 0.0)
+        self.assertGreater(c[3], 0.0)
+        for factor in (9.9, -0.1, float("nan"), True):
+            with self.assertRaises(det.NeuralMaskError) as ctx:
+                det._expandir_bbox(b, factor)
+            self.assertEqual(ctx.exception.codigo, "SALIDA_INVALIDA")
+
+    def test_banda_fail_closed_usa_umbral_vigente(self):
+        """La banda (PISO_RUIDO <= score < umbral) usa el umbral vigente."""
+        import neuralmask.deteccion as det
+
+        umbral = det.UMBRALES_POR_VERSION["gen2"]["rostro"]
+        self.assertEqual(umbral, 0.67416)
+        with self.assertRaises(det.NeuralMaskError) as ctx:
+            det._aplicar_umbrales([_crudo(confianza=umbral - 1e-4)],
+                                  modelo_version="gen2", ref="ref-banda")
+        self.assertEqual(ctx.exception.codigo, "SALIDA_INVALIDA")
+        self.assertFalse(ctx.exception.reintentable)
+        supera = det._aplicar_umbrales([_crudo(confianza=umbral)],
+                                       modelo_version="gen2", ref="ref-banda-ok")
+        self.assertEqual(len(supera), 1)
+
+    def test_plomeo_conserva_umbral_efectivo_actual(self):
+        """Plomeo sin evidencia: NO cambia el umbral efectivo del hijo.
+
+        El umbral de rostro del padre re-expresa `UMBRAL_ROSTRO_DEFAULT`
+        (0.67416), asi el plomeo `_inferencia_crudos -> inferir_par
+        (umbral_rostro=...)` conserva el comportamiento actual y la banda
+        fail-closed (`PISO_RUIDO <= score < 0.67416`) queda inerte porque el
+        hijo no emite por debajo de 0.67416.
+        """
+        import importlib.util
+
+        import neuralmask.deteccion as det
+
+        ruta = os.path.join(os.path.dirname(__file__), "..", "runtime-egoblur",
+                            "infer.py")
+        spec = importlib.util.spec_from_file_location(
+            "infer_umbral_efectivo", os.path.normpath(ruta))
+        modulo = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(modulo)
+        umbral_padre = det.UMBRALES_POR_VERSION["gen2"]["rostro"]
+        self.assertEqual(umbral_padre, 0.67416)
+        self.assertEqual(umbral_padre, modulo.UMBRAL_ROSTRO_DEFAULT)
+        self.assertLess(det.PISO_RUIDO, umbral_padre)
+
+    def test_inferencia_crudos_plomea_umbral_rostro(self):
+        """`_inferencia_crudos` envia el umbral de rostro vigente al hijo."""
+        import neuralmask.deteccion as det
+        import neuralmask.egoblur_frontera_aislada as frontera
+
+        capturado = {}
+        original = frontera.inferir_par
+
+        def falso(imagen_bytes, **kwargs):
+            capturado.update(kwargs)
+            return []
+
+        frontera.inferir_par = falso
+        try:
+            det._inferencia_crudos(
+                16, 12, b"\x00" * (16 * 12 * 3),
+                {"imagen_bytes": b"x", "timeout_ms": 1000}, "ref-plomeo")
+        finally:
+            frontera.inferir_par = original
+        self.assertEqual(
+            capturado.get("umbral_rostro"),
+            det.UMBRALES_POR_VERSION["gen2"]["rostro"])
+        # Sin evidencia el plomeo conserva el umbral efectivo del hijo.
+        self.assertEqual(capturado.get("umbral_rostro"), 0.67416)
+        self.assertNotIn("umbral_placa", capturado)
+
+    def test_deteccion_sin_env_de_umbrales(self):
+        """Los umbrales viven en codigo, no por env (fuente unica D-3)."""
+        import re
+
+        import neuralmask.deteccion as det
+
+        with open(det.__file__, encoding="utf-8") as fh:
+            src = fh.read()
+        self.assertNotRegex(src, r"NEURALMASK_\w*UMBRAL")
 
     def test_deteccion_error_seguro_sin_pii(self):
         import neuralmask.deteccion as det
@@ -1630,6 +1751,49 @@ class TestEvaluacionInforme(unittest.TestCase):
             ev.procesar_dataset(vacio)
         with self.assertRaises((OSError, ValueError)):
             ev.cargar_anotaciones("/no/existe.json")
+
+    def test_gate_sin_evidencia_no_inventa_informe(self):
+        """T7: sin fotos/anotaciones -> mensaje + exit != 0 + sin informe.json."""
+        import contextlib
+        import io
+        import tempfile
+
+        ev = _cargar_script_evaluacion()
+        with tempfile.TemporaryDirectory() as tmp:
+            salida = io.StringIO()
+            with contextlib.redirect_stdout(salida):
+                codigo = ev.main([
+                    "--dataset", os.path.join(tmp, "vacio"),
+                    "--out", os.path.join(tmp, "out"),
+                ])
+            self.assertNotEqual(codigo, 0)
+            self.assertIn("sin evidencia de calibración", salida.getvalue())
+            self.assertFalse(
+                os.path.exists(os.path.join(tmp, "out", "informe.json")))
+            self.assertTrue(
+                os.path.exists(os.path.join(tmp, "out", "informe.md")))
+
+    def test_gate_clasifica_sin_evidencia_vs_malformado(self):
+        """Solo falta de fotos/anotaciones/detector es 'sin evidencia'."""
+        import neuralmask.redaccion as red
+
+        ev = _cargar_script_evaluacion()
+        sin = (
+            FileNotFoundError("anotaciones.json"),
+            RuntimeError("dataset sin fotos: sin metricas inventadas"),
+            ValueError("anotaciones vacias o malformadas"),
+            red.NeuralMaskError("MODELO_NO_DISPONIBLE", True, "ref"),
+            red.NeuralMaskError("TIMEOUT", True, "ref"),
+        )
+        for exc in sin:
+            self.assertTrue(ev._sin_evidencia_de_calibracion(exc), repr(exc))
+        no_sin = (
+            RuntimeError("fotos sin anotacion minima"),
+            ValueError("conteo invalido rostros_n en 'a.jpg'"),
+            red.NeuralMaskError("SALIDA_INVALIDA", False, "ref"),
+        )
+        for exc in no_sin:
+            self.assertFalse(ev._sin_evidencia_de_calibracion(exc), repr(exc))
 
 
 def _cargar_script_descarga():

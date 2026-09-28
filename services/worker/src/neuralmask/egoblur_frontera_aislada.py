@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 import os
 import subprocess
 import time
@@ -35,6 +36,16 @@ MODELO_CLAVE = "redaccion-egoblur-gen2"
 MODELO_VERSION = "gen2"
 CLASES_VALIDAS = ("rostro", "placa")
 MAX_DETECCIONES = 64
+
+
+def _umbral_valido(valor) -> bool:
+    """Umbral opcional 0..1 finito (bool excluido). None no es umbral."""
+    return (
+        isinstance(valor, (int, float))
+        and not isinstance(valor, bool)
+        and math.isfinite(float(valor))
+        and 0.0 <= float(valor) <= 1.0
+    )
 
 
 def version_publica(valor):
@@ -222,8 +233,16 @@ def _validar_deteccion_aislada(item, version: str) -> dict:
 
 def inferir_par(imagen_bytes: bytes, *, rostro_jit: str, placa_jit: str,
                 manifiesto: str, timeout_ms: int = 15000,
-                version: str = MODELO_VERSION) -> list:
+                version: str = MODELO_VERSION,
+                umbral_rostro: float | None = None) -> list:
     """Infiere rostro+placa en el runtime aislado. Retorna contrato validado.
+
+    `umbral_rostro` opcional plomea la sensibilidad de rostro hasta el runtime
+    aislado como `pedido["umbral_rostro"]` (CA-neuralmask-recall-caras-parciales);
+    None no lo envia y el hijo usa su default oficial (0.67416). Fuera de [0,1]
+    o no finito -> SALIDA_INVALIDA no reintentable, antes de tocar el runtime
+    (la incertidumbre jamas se convierte en lista vacia exitosa). El umbral de
+    placa NO se toca (placas congeladas).
 
     Falla cerrado: recurso/runtime ausente o caida -> MODELO_NO_DISPONIBLE;
     espera agotada -> TIMEOUT; salida ajena o identidad invalida ->
@@ -239,6 +258,8 @@ def inferir_par(imagen_bytes: bytes, *, rostro_jit: str, placa_jit: str,
         timeout_ms = int(timeout_ms)
     except Exception:
         raise NeuralMaskError("SALIDA_INVALIDA", False, ref)
+    if umbral_rostro is not None and not _umbral_valido(umbral_rostro):
+        raise NeuralMaskError("SALIDA_INVALIDA", False, ref)
     runtime = resolver_runtime()
     versiones = verificar_runtime(runtime, timeout_ms)
     info = verificar_artefactos(rostro_jit, placa_jit, manifiesto)
@@ -247,6 +268,8 @@ def inferir_par(imagen_bytes: bytes, *, rostro_jit: str, placa_jit: str,
         raise NeuralMaskError("SALIDA_INVALIDA", False, ref)
     pedido = {"imagen_b64": base64.b64encode(bytes(imagen_bytes)).decode("ascii"),
               "rostro_jit": rostro_jit, "placa_jit": placa_jit}
+    if umbral_rostro is not None:
+        pedido["umbral_rostro"] = float(umbral_rostro)
     try:
         proc = subprocess.run(
             [runtime["python_bin"], runtime["infer_py"]],

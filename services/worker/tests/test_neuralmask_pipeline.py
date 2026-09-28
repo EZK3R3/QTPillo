@@ -23,7 +23,9 @@ from neuralmask.pipeline import (  # noqa: E402
 )
 from neuralmask.redaccion import (  # noqa: E402
     NeuralMaskError,
+    aplicar_redaccion_rgb,
     codificar_fixture,
+    decidir_regiones,
     decodificar_fixture,
     generar_miniatura_rgb,
     redactar,
@@ -572,6 +574,136 @@ class TestDeteccionLocal(unittest.TestCase):
                 params.isdisjoint(
                     {"orden", "etapas", "omitir", "saltar", "reordenar"}
                 ))
+
+
+EXT_FOTOS_REALES = (".jpg", ".jpeg", ".png", ".webp")
+
+
+def _rutas_evidencia():
+    """Fotos reales + detector homologado disponibles (fuera de git).
+
+    Retorna (fotos, detector_ok): fotos del dataset PWA y si estan presentes
+    runtime/pesos/manifiesto. Sin evidencia el test de costura hace skip
+    honesto; nunca pasa en falso ni mockea el detector.
+    """
+    raiz = os.path.normpath(
+        os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+    fotos_dir = os.path.join(raiz, "evaluacion", "deteccion-pwa", "fotos")
+    fotos = []
+    if os.path.isdir(fotos_dir):
+        fotos = sorted(
+            f for f in os.listdir(fotos_dir)
+            if f.lower().endswith(EXT_FOTOS_REALES)
+        )
+    runtime = os.environ.get("EGOBLUR_RUNTIME_DIR", "")
+    pesos = (
+        os.environ.get("NEURALMASK_EGOBLUR_ROSTRO_JIT", ""),
+        os.environ.get("NEURALMASK_EGOBLUR_PLACA_JIT", ""),
+    )
+    manifiesto = os.environ.get("NEURALMASK_EGOBLUR_MANIFIESTO", "")
+    detector_ok = (
+        bool(runtime)
+        and all(os.path.isfile(p) for p in pesos)
+        and os.path.isfile(manifiesto)
+    )
+    return fotos, detector_ok
+
+
+def _pil_disponible() -> bool:
+    try:
+        import PIL  # noqa: F401
+
+        return True
+    except Exception:
+        return False
+
+
+def _correr_costura(imagen_bytes: bytes):
+    """Costura productiva real: detectar() -> decidir_regiones() -> pixelado.
+
+    Sin mockear el detector y sin decodificar el fixture como imagen de
+    entrada: la foto real viaja tal cual al detector (conexiones como
+    produccion). Retorna (detecciones, regiones, rgb_redactado).
+    """
+    import io
+
+    from PIL import Image
+
+    from neuralmask.deteccion import detectar
+
+    detecciones = detectar(imagen_bytes, ref_ejecucion="costura-productiva")
+    regiones = decidir_regiones(detecciones, None)
+    img = Image.open(io.BytesIO(imagen_bytes)).convert("RGB")
+    ancho, alto = img.size
+    rgb_red = aplicar_redaccion_rgb(ancho, alto, img.tobytes(), regiones)
+    return detecciones, regiones, rgb_red
+
+
+class TestCosturaProductiva(unittest.TestCase):
+    """T5: costura productiva real (heuristica `correccion urgente`).
+
+    Fotos en formato real de la base + conexiones como produccion. Sin
+    fotos reales ni detector local homologado hace `skip` honesto con
+    razon `sin evidencia de calibración` (visible con `-rs`), nunca
+    `assert True` silencioso.
+    """
+
+    def _exigir_evidencia(self):
+        fotos, detector_ok = _rutas_evidencia()
+        if not fotos or not detector_ok or not _pil_disponible():
+            self.skipTest("sin evidencia de calibración")
+        return fotos
+
+    def _leer_foto(self, raiz_foto):
+        raiz = os.path.normpath(
+            os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+        return os.path.join(raiz, "evaluacion", "deteccion-pwa", "fotos", raiz_foto)
+
+    def test_costura_productiva_recall_parcial(self):
+        fotos = self._exigir_evidencia()
+        with open(self._leer_foto(fotos[0]), "rb") as fh:
+            imagen_bytes = fh.read()
+        detecciones, regiones, rgb_red = _correr_costura(imagen_bytes)
+        # Todo rostro detectado se oculta (decidir_regiones, sin relajar).
+        self.assertEqual(
+            sorted(r["tipo"] for r in regiones if r["tipo"] == "rostro"),
+            ["rostro"] * sum(1 for d in detecciones if d["clase"] == "rostro"),
+        )
+        # Los pixeles cambian DENTRO de las regiones difuminadas...
+        import io
+
+        from PIL import Image
+
+        img = Image.open(io.BytesIO(imagen_bytes)).convert("RGB")
+        ancho, alto = img.size
+        rgb_orig = img.tobytes()
+        if regiones:
+            self.assertTrue(bytes_dentro_cambian(
+                rgb_orig, rgb_red, ancho, alto, regiones))
+            # ...y quedan identicos FUERA de ellas.
+            self.assertTrue(bytes_fuera_iguales(
+                rgb_orig, rgb_red, ancho, alto, regiones))
+        # Over-blur aceptado (prioridad privacidad): no es fallo del test.
+        self.assertEqual(len(rgb_red), len(rgb_orig))
+
+    def test_paridad_dev_prod(self):
+        fotos = self._exigir_evidencia()
+        with open(self._leer_foto(fotos[0]), "rb") as fh:
+            imagen_bytes = fh.read()
+        previo = os.environ.get("ORIGEN_DATO")
+        salidas = {}
+        try:
+            for origen in ("simulado", "real"):
+                os.environ["ORIGEN_DATO"] = origen
+                salidas[origen] = _correr_costura(imagen_bytes)
+        finally:
+            if previo is None:
+                os.environ.pop("ORIGEN_DATO", None)
+            else:
+                os.environ["ORIGEN_DATO"] = previo
+        # Mismos defaults -> regiones y bytes byte-identicos dev/prod.
+        self.assertEqual(salidas["simulado"][1], salidas["real"][1])
+        self.assertEqual(salidas["simulado"][2], salidas["real"][2])
 
 
 if __name__ == "__main__":

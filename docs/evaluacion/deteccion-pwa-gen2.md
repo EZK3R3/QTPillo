@@ -51,11 +51,44 @@ fail-closed) antes de inferir. Su evaluacion de extremo a extremo usa
   ≥ 0.80 sobre el conjunto PWA; si no se alcanza, el informe declara
   **NO APTO** y propone recalibracion/sustitucion en un CA posterior.
 
+## Sin evidencia de calibracion (CA-neuralmask-recall-caras-parciales)
+
+Los dos controles de este CA (sensibilidad de rostro versionada +
+`EXPANSION_BBOX` de cobertura) viven en `deteccion.py` como fuente unica
+en codigo (sin env). El umbral de rostro vigente se plomea hasta el
+runtime aislado (`inferir_par(..., umbral_rostro=...)` →
+`pedido["umbral_rostro"]`) para que el hijo y la banda fail-closed del
+padre usen el MISMO umbral; el umbral y la expansion de **placas quedan
+intactos** (congelados). Sin fotos reales ni detector local no se fijan
+valores nuevos: se conservan los de arranque. El umbral de rostro del
+padre se fija en `0.67416` para re-expresar el umbral efectivo ACTUAL del
+hijo (`UMBRAL_ROSTRO_DEFAULT=0.67416`): el plomeo no cambia el
+comportamiento hasta la calibracion con evidencia (T4) y la banda
+fail-closed (`PISO_RUIDO 0.30 <= score < 0.67416`) queda inerte porque el
+hijo no emite por debajo de 0.67416. Se conservan `PISO_RUIDO 0.30 /
+EXPANSION_BBOX 0.0` y el harness emite `sin evidencia de calibración` (exit != 0,
+sin `informe.json` inventado; solo `informe.md` minimo con la causa).
+
+### Protocolo de revision humana (mandante; conteo solo apoyo)
+
+Checklist foto-por-foto: **¿toda cara identificable a ojo humano quedo
+difuminada? (si/no + foto)**. El recall por conteo es apoyo, no criterio
+de aprobacion. Prioridad privacidad: se acepta over-blur antes que un
+falso negativo (cara identificable expuesta). El punto elegido se fija
+en codigo con comentario `# CALIBRADO CA-neuralmask-recall-caras-parciales
+<fecha-ISO> informe=<sha16> n=<fotos> recall_r=<valor>`.
+
 ## Ultima ejecucion
 
-- Conjunto: pendiente.
-- Denominador: pendiente (n fotos, n rostros, n placas).
-- Recall rostros / placas: pendiente.
-- Falsos negativos: pendiente.
-- Latencia p50 / p95: pendiente.
-- Veredicto: pendiente.
+- Conjunto: sin evidencia de calibración (dataset `evaluacion/deteccion-pwa/`
+  sin fotos reales aportadas; solo plantilla `anotaciones.ejemplo.json`).
+- Denominador: no aplica (sin fotos).
+- Recall rostros / placas: no aplica.
+- Falsos negativos: no aplica.
+- Latencia p50 / p95: no aplica.
+- `UMBRALES_VERSION` efectivo: `gen2` (`rostro 0.67416` — umbral efectivo
+  actual del hijo preservado por plomeo, `placa 0.50`); `PISO_RUIDO 0.30`;
+  `EXPANSION_BBOX 0.0` (valores de arranque, sin calibrar).
+- Veredicto: **sin evidencia de calibración** — causa: sin fotos / detector
+  local no disponible. No se fijaron valores nuevos ni se relajo la
+  proteccion en silencio.

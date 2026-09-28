@@ -12,7 +12,9 @@ Emite en --out: informe.json (+ informe.md espejo). Nunca atribuye
 metricas publicadas del proveedor ni incluye PII/texto de placas.
 
 Reglas honestas:
-- Dataset vacio o sin anotaciones -> exit != 0, sin informe inventado.
+- Dataset vacio o sin anotaciones -> exit != 0, sin informe inventado, con
+  mensaje `sin evidencia de calibración` (rama sin evidencia: no se fijan
+  valores ni se relaja la proteccion en silencio; solo informe.md minimo).
 - Pesos ausentes o fallo operativo -> exit != 0 (los fixtures
   simulados no prueban cumplimiento; solo el main real usa detectar).
 - Criterio de aptitud inicial: recall rostros >= 0.85 y placas >= 0.80;
@@ -229,6 +231,52 @@ def procesar_dataset(dataset_dir: str, detectar_fn=None) -> tuple:
     return construir_informe(conjunto, calcular_metricas(anotaciones, resultados), MODELO_VERSION)
 
 
+def _sin_evidencia_de_calibracion(exc: BaseException) -> bool:
+    """True solo si no se puede evaluar por FALTA de evidencia.
+
+    Dataset sin fotos, anotaciones ausentes/vacias o detector local no
+    disponible (NeuralMaskError MODELO_NO_DISPONIBLE/TIMEOUT). Datos
+    malformados (fotos sin anotacion, conteos invalidos) NO son falta de
+    evidencia: son error de evaluacion.
+    """
+    try:
+        from neuralmask.redaccion import NeuralMaskError
+    except Exception:
+        NeuralMaskError = ()  # type: ignore
+    if NeuralMaskError and isinstance(exc, NeuralMaskError):
+        return exc.codigo in ("MODELO_NO_DISPONIBLE", "TIMEOUT")
+    if isinstance(exc, FileNotFoundError):
+        return True
+    if isinstance(exc, RuntimeError):
+        return str(exc).startswith("dataset sin fotos")
+    if isinstance(exc, ValueError):
+        return str(exc).startswith("anotaciones vacias")
+    return False
+
+
+def _causa_sin_evidencia(exc: BaseException) -> str:
+    """Causa corta, sin PII, para el mensaje y el informe.md minimo."""
+    if isinstance(exc, FileNotFoundError):
+        return "anotaciones ausentes"
+    return str(exc)[:120] or type(exc).__name__
+
+
+def _escribir_informe_sin_evidencia(destino: str, causa: str) -> None:
+    """informe.md minimo (sin informe.json inventado) cuando no hay evidencia."""
+    try:
+        os.makedirs(destino, exist_ok=True)
+        with open(os.path.join(destino, "informe.md"), "w", encoding="utf-8") as f:
+            f.write(
+                "# Evaluacion deteccion PWA (EgoBlur Gen2)\n\n"
+                "- Veredicto: sin evidencia de calibración\n"
+                "- Causa: %s\n"
+                "- Reglas: sin fotos/anotaciones o sin detector local no se fijan "
+                "valores ni se relaja la proteccion en silencio.\n" % causa
+            )
+    except OSError:
+        pass
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
         description="Evalua el detector local sobre fotos reales PWA."
@@ -238,10 +286,16 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     try:
         informe = procesar_dataset(args.dataset)
-    except (OSError, ValueError, RuntimeError) as exc:
-        print("evaluacion imposible: %s" % type(exc).__name__)
-        return 1
-    except Exception:
+    except Exception as exc:
+        if _sin_evidencia_de_calibracion(exc):
+            causa = _causa_sin_evidencia(exc)
+            print("evaluacion imposible: sin evidencia de calibración (%s)" % causa)
+            if args.out:
+                _escribir_informe_sin_evidencia(args.out, causa)
+            return 1
+        if isinstance(exc, (OSError, ValueError, RuntimeError)):
+            print("evaluacion imposible: %s" % type(exc).__name__)
+            return 1
         print("evaluacion imposible: error operativo")
         return 2
     destino = args.out or os.path.join(args.dataset, "informe")
