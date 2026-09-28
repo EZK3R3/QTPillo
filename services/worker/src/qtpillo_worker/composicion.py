@@ -35,6 +35,43 @@ def construir_productores_configurados(
     return construir_productores_por_etapa(perfil, **kwargs)
 
 
+def construir_ocr_por_evidencia(config_ocr: Any) -> Callable[..., dict[str, Any]] | None:
+    """Builder del mapa ``evidencia_id -> consumidor OCR`` (o ``None``).
+
+    Devuelve ``None`` cuando la lectura no está efectivamente habilitada
+    (bandera apagada o credencial ausente): la composición no crea la clave y
+    no se abre ninguna llamada al proveedor. El puerto resultante recibe
+    ``(reporte_id, evidencia_ids, placa_objetivo_por_evidencia)`` y solo arma
+    consumidores para las evidencias con ubicación objetivo utilizable;
+    siempre con ``cola_send=None`` (sin reintento dedicado) y el umbral y el
+    timeout de la configuración por entorno.
+    """
+    if config_ocr is None or not getattr(config_ocr, "habilitado_efectivo", False):
+        return None
+    from neuralmask.ocr_placas import consumidor_ocr_cloud_default
+
+    timeout_ms = getattr(config_ocr, "timeout_ms", 10000)
+    confianza_min = getattr(config_ocr, "confianza_min", 0.80)
+
+    def puerto(
+        reporte_id: Any, evidencia_ids: Any, placa_objetivo_por_evidencia: Any,
+    ) -> dict[str, Any]:
+        del evidencia_ids  # la ubicación ya viene acotada en el mapa objetivo
+        mapa = (
+            placa_objetivo_por_evidencia
+            if isinstance(placa_objetivo_por_evidencia, dict) else {}
+        )
+        return {
+            str(ev_id): consumidor_ocr_cloud_default(
+                cola_send=None, ids=[str(ev_id)], read_ct=0,
+                umbral=confianza_min, timeout_ms=timeout_ms,
+            )
+            for ev_id in mapa
+        }
+
+    return puerto
+
+
 def componer_dependencias(
     tomar_analisis: Callable[..., Any],
     perfil_por_id: Callable[..., Any],
@@ -173,6 +210,7 @@ def construir_dependencias_corrida(
     config_neurocnt: Any = None,
     config_neurocnt_vlm: Any = None,
     config_neurocnt_evaluador: Any = None,
+    config_ocr: Any = None,
 ) -> dict[str, Callable[..., Any]]:
     """Raíz de composición reutilizable de una corrida.
 
@@ -351,4 +389,14 @@ def construir_dependencias_corrida(
     })
     if incluir_neurocnt:
         deps["ejecutar_neurocnt"] = ejecutar_neurocnt
+    # Lectura OCR de la placa objetivo (fail-closed): solo con la bandera, la
+    # URL y el token presentes se inyecta el puerto que arma un consumidor por
+    # evidencia con ubicación objetivo utilizable. Apagada/inefectiva -> la
+    # clave no existe y `analisis.py` no pasa `ocr_consumidor` (cero llamadas).
+    builder_ocr = construir_ocr_por_evidencia(config_ocr)
+    if builder_ocr is not None:
+        deps["ocr_por_evidencia"] = builder_ocr
+    registrar_lectura = getattr(repositorio, "registrar_lectura_placa", None)
+    if callable(registrar_lectura):
+        deps["registrar_lectura_placa"] = registrar_lectura
     return deps

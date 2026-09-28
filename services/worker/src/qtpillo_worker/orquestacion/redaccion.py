@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Any, Callable
 
 from neuralmask.pipeline import procesar_imagen
-from neuralmask.redaccion import NeuralMaskError, clave_modelo
+from neuralmask.redaccion import NeuralMaskError, clave_modelo, log_neuralmask
 
 
 def _invocar(resolved: Any, *args: Any) -> Any:
@@ -109,18 +109,35 @@ def coordinar_redaccion(
     derivada_id = salida.get("derivada_id", evidencia_id)
     ocr_entrega = None
     if ocr_consumidor is not None:
-        from neuralmask.ocr_placas import procesar_ocr_objetivo
-        ocr_entrega = procesar_ocr_objetivo(
-            redactada,
-            placa_objetivo_bbox,
-            transport=ocr_consumidor.get("transport"),
-            umbral=ocr_consumidor.get("umbral"),
-            timeout_ms=ocr_consumidor.get("timeout_ms"),
-            cola_send=ocr_consumidor.get("cola_send"),
-            ids=ocr_consumidor.get("ids"),
-            read_ct=int(ocr_consumidor.get("read_ct", 0) or 0),
-            ref_ejecucion=salida.get("ref_ejecucion", ref_ejecucion),
-        ).get("ocr_entrega")
+        # El OCR corre SOLO aquí, post-boundary, sobre la derivada ya publicada
+        # y marcada (`procesar_imagen` sigue con `ocr_consumidor=None`). Un
+        # fallo del proveedor queda aislado: la redacción y el cierre siguen y
+        # la lectura se reporta como no utilizable.
+        try:
+            from neuralmask.ocr_placas import procesar_ocr_objetivo
+
+            ocr_entrega = procesar_ocr_objetivo(
+                redactada,
+                placa_objetivo_bbox,
+                transport=ocr_consumidor.get("transport"),
+                umbral=ocr_consumidor.get("umbral"),
+                timeout_ms=ocr_consumidor.get("timeout_ms"),
+                cola_send=ocr_consumidor.get("cola_send"),
+                ids=ocr_consumidor.get("ids"),
+                read_ct=int(ocr_consumidor.get("read_ct", 0) or 0),
+                ref_ejecucion=salida.get("ref_ejecucion", ref_ejecucion),
+            ).get("ocr_entrega")
+        except NeuralMaskError as exc:
+            # Diagnóstico saneado: código y etapa, jamás el mensaje crudo (puede
+            # portar eco), la placa, el token, la URL o la bbox.
+            log_neuralmask(
+                "pipeline:entregar_protegidas",
+                salida.get("ref_ejecucion", ref_ejecucion),
+                "ocr_puente_fallido codigo=%s etapa=%s"
+                % (getattr(exc, "codigo", "desconocida"),
+                   getattr(exc, "etapa", None) or "ocr"),
+            )
+            ocr_entrega = None
     salida.update({
         "evidencia_id": evidencia_id, "reutilizada": False,
         "artefactos": artefactos, "derivada_id": derivada_id,

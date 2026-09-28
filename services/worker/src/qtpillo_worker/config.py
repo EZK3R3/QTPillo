@@ -502,3 +502,78 @@ def cargar_configuracion_neurocnt_evaluador(
         timeout_s=timeout_s,
         max_intentos=max_intentos,
     )
+
+
+@dataclass(frozen=True, slots=True)
+class ConfiguracionOCR:
+    """Configuración fail-closed de la lectura OCR de la placa objetivo.
+
+    El interruptor arranca apagado en todos los entornos; la lectura solo se
+    habilita efectivamente con bandera, URL y token presentes. La URL es un
+    parámetro de despliegue y el token un secreto: ninguno se expone en
+    ``__repr__`` (solo sus banderas de presencia).
+    """
+
+    habilitado: bool = False
+    url: str = ""
+    token: str = ""
+    timeout_ms: int = 10000
+    confianza_min: float = 0.80
+
+    @property
+    def habilitado_efectivo(self) -> bool:
+        """Solo con bandera, URL y token la lectura puede abrir red."""
+        return self.habilitado and bool(self.url) and bool(self.token)
+
+    def __repr__(self) -> str:  # nunca exponer el token ni la URL
+        return (
+            "ConfiguracionOCR(habilitado={!r}, url_configurada={!r}, "
+            "token_configurado={!r}, timeout_ms={!r}, confianza_min={!r})"
+        ).format(
+            self.habilitado,
+            bool(self.url),
+            bool(self.token),
+            self.timeout_ms,
+            self.confianza_min,
+        )
+
+
+def cargar_configuracion_ocr(
+    env: Mapping[str, str] | None = None,
+) -> ConfiguracionOCR:
+    """Carga la lectura OCR fail-closed; nunca lanza por credencial ausente.
+
+    Una URL inválida, un timeout o una confianza fuera de rango se degradan al
+    default/apagado en lugar de interrumpir el arranque: sin URL y token la
+    lectura queda apagada y el reporte se comporta exactamente como hoy
+    (cero llamadas al proveedor).
+    """
+    env = os.environ if env is None else env
+    habilitado = _booleano(env, "NEURALMASK_OCR_HABILITADO")
+    url = env.get("NEURALMASK_PLATE_RECOGNIZER_URL", "").strip()
+    token = env.get("NEURALMASK_PLATE_RECOGNIZER_TOKEN", "").strip()
+    try:
+        timeout_ms = int(str(env.get("NEURALMASK_PLATE_RECOGNIZER_TIMEOUT_MS", "10000")).strip())
+    except (TypeError, ValueError):
+        timeout_ms = 10000
+    if not 1 <= timeout_ms <= 60000:
+        timeout_ms = 10000
+    try:
+        confianza_min = float(str(env.get("NEURALMASK_OCR_CONFIANZA_MIN", "0.80")).strip())
+    except (TypeError, ValueError):
+        confianza_min = 0.80
+    if not 0 < confianza_min <= 1:
+        confianza_min = 0.80
+    if url:
+        try:
+            url = _url_https_aprobada(url, "NEURALMASK_PLATE_RECOGNIZER_URL")
+        except ConfiguracionInvalida:
+            # URL inválida: lectura apagada, arranque intacto (fail-closed).
+            url = ""
+    return ConfiguracionOCR(
+        habilitado=habilitado,
+        url=url,
+        token=token,
+        timeout_ms=timeout_ms,
+        confianza_min=confianza_min,
+    )

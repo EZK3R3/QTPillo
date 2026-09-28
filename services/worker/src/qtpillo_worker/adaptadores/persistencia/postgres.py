@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from contextlib import contextmanager
 from decimal import Decimal
 from pathlib import Path
@@ -117,6 +118,24 @@ def caja_desde_punto(x: Any, y: Any, lado: float = LADO_CAJA_TAP) -> list[float]
     x0 = min(max(0.0, xf - mitad), 1.0 - ladof)
     y0 = min(max(0.0, yf - mitad), 1.0 - ladof)
     return [x0, y0, ladof, ladof]
+
+
+#: Formato admitido por la base (`vehiculos_placa_formato`, migración 08):
+#: tres letras, dos dígitos y un último dígito o letra.
+_PLACA_BASE_RE = re.compile(r"^[A-Z]{3}[0-9]{2}[0-9A-Z]$")
+
+
+def normalizar_placa_base(texto: Any) -> str | None:
+    """Normaliza una lectura al formato admitido por la base, o ``None``.
+
+    Mayúsculas y sin espacios ni guiones; lo que no cumple exactamente el
+    formato ``AAA00A`` se descarta sin corregir, completar ni inventar
+    caracteres. Nunca lanza ni registra el valor.
+    """
+    if texto is None:
+        return None
+    candidato = re.sub(r"[\s\-]", "", str(texto).upper())
+    return candidato if _PLACA_BASE_RE.match(candidato) else None
 
 
 class PostgresRepositorio:
@@ -234,6 +253,81 @@ class PostgresRepositorio:
         if fuente == "ninguna" or evidencia_id is None or bbox is None:
             return vacio
         return {"placa_objetivo_por_evidencia": {str(evidencia_id): bbox}}
+
+    def registrar_lectura_placa(
+        self,
+        reporte_id: Any,
+        evidencia_id: Any,
+        bbox_objetivo: Any,
+        texto: Any,
+        confianza: Any,
+        modelo_clave: str = "ocr-plate-recognizer",
+    ) -> dict[str, Any]:
+        """Registra la lectura OCR en la ficha del vehículo objetivo (upsert).
+
+        Valida en Python ANTES de escribir: un texto fuera de formato, una
+        confianza o una bbox inválidas se descartan sin tocar la base
+        (fail-closed, sin corregir ni inventar caracteres). Sin el alta del
+        modelo la lectura no se registra. La fila objetivo del reporte se crea
+        si no existe y se actualiza si existe (nunca un INSERT ciego que rompa
+        ``vehiculos_objetivo_uq``). El retorno y el log jamás contienen la
+        placa, la confianza ni la bbox.
+        """
+        if not isinstance(reporte_id, str) or not reporte_id.strip():
+            return {"estado": "descartada", "motivo": "reporte_invalido"}
+        if not isinstance(evidencia_id, str) or not evidencia_id.strip():
+            return {"estado": "descartada", "motivo": "evidencia_invalida"}
+        if isinstance(confianza, bool) or not isinstance(confianza, (int, float, Decimal)):
+            return {"estado": "descartada", "motivo": "confianza_invalida"}
+        confianza_num = float(confianza)
+        if not 0 < confianza_num <= 1:
+            return {"estado": "descartada", "motivo": "confianza_invalida"}
+        placa = normalizar_placa_base(texto)
+        if placa is None:
+            return {"estado": "descartada", "motivo": "formato_no_admitido"}
+        bbox = _bbox_objetivo(bbox_objetivo)
+        if bbox is None:
+            return {"estado": "descartada", "motivo": "bbox_invalida"}
+        estado = "no_registrada"
+        motivo: str | None = "modelo_sin_alta"
+        with self._fase("registrar_lectura_placa") as cur:
+            self._ejecutar(
+                cur,
+                "select id::text from public.modelos_ia where clave = %s and activo",
+                (modelo_clave,),
+            )
+            fila_modelo = cur.fetchone()
+            if fila_modelo is not None and fila_modelo[0] is not None:
+                modelo_ocr_id = str(fila_modelo[0])
+                self._ejecutar(
+                    cur,
+                    "select id::text from public.vehiculos_reporte "
+                    "where reporte_id = %s and es_objetivo limit 1",
+                    (reporte_id,),
+                )
+                fila_objetivo = cur.fetchone()
+                if fila_objetivo is None or fila_objetivo[0] is None:
+                    self._ejecutar(cur, """
+                        insert into public.vehiculos_reporte
+                          (reporte_id, evidencia_id, es_objetivo, bbox, placa,
+                           placa_confianza, modelo_ocr_id)
+                        values (%s, %s, true, %s::jsonb, %s, %s, %s)
+                    """, (reporte_id, evidencia_id, _json(bbox), placa,
+                          confianza_num, modelo_ocr_id))
+                    estado, motivo = "registrada", None
+                else:
+                    self._ejecutar(cur, """
+                        update public.vehiculos_reporte
+                           set evidencia_id = %s, bbox = %s::jsonb, placa = %s,
+                               placa_confianza = %s, modelo_ocr_id = %s
+                         where id = %s
+                    """, (evidencia_id, _json(bbox), placa, confianza_num,
+                          modelo_ocr_id, str(fila_objetivo[0])))
+                    estado, motivo = "actualizada", None
+        log.info("lectura_placa_registrada estado=%s", estado)
+        if motivo is not None:
+            return {"estado": estado, "motivo": motivo}
+        return {"estado": estado}
 
     def preparar_benchmark_recaptura(self, version: str, particion: str = "test") -> list[dict[str, Any]]:
         """Obtiene solo metadatos autorizados; los bytes los resuelve Storage en memoria."""

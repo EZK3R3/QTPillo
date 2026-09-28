@@ -537,6 +537,81 @@ def _resolver_placa_objetivo(
     return mapa if isinstance(mapa, dict) else {}
 
 
+def _resolver_ocr_por_evidencia(
+    deps: dict[str, Callable[..., Any]],
+    trabajo: dict[str, Any],
+    evidencias_ids: list[str],
+    placa_objetivo_por_evidencia: dict[str, Any],
+) -> dict[str, Any]:
+    """Mapa ``evidencia_id -> consumidor OCR``; ``{}`` si la lectura está apagada.
+
+    El puerto ``ocr_por_evidencia`` puede ser un callable que arma el mapa a
+    partir de la ubicación objetivo ya resuelta (composición de producción) o
+    un dict inyectado por el arnés. Sin puerto no hay consumidores: cero
+    llamadas al proveedor.
+    """
+    puerto = deps.get("ocr_por_evidencia")
+    if callable(puerto):
+        try:
+            resultado = puerto(
+                trabajo.get("reporte_id"), list(evidencias_ids),
+                placa_objetivo_por_evidencia,
+            )
+        except Exception as exc:  # noqa: BLE001 — sin OCR la corrida sigue
+            log.warning(
+                "ocr_por_evidencia_fallido analisis=%s clase=%s",
+                trabajo.get("analisis_id"), type(exc).__name__,
+            )
+            return {}
+    elif isinstance(puerto, dict):
+        resultado = puerto
+    else:
+        return {}
+    return resultado if isinstance(resultado, dict) else {}
+
+
+def _persistir_lectura_placa(
+    deps: dict[str, Callable[..., Any]],
+    trabajo: dict[str, Any],
+    analisis_id: Any,
+    evidencia_id: str,
+    redaccion: dict[str, Any],
+    placa_objetivo_por_evidencia: dict[str, Any],
+) -> None:
+    """Persiste la lectura OCR entregada; nunca interrumpe la corrida.
+
+    La lectura no utilizable deja constancia operativa saneada (sin placa). Un
+    fallo del puerto de persistencia se registra y la corrida continúa: la
+    redacción, la publicación, la clasificación y el cierre no dependen de esto.
+    """
+    entrega = redaccion.get("ocr_entrega") if isinstance(redaccion, dict) else None
+    if not isinstance(entrega, dict) or not entrega:
+        return
+    if entrega.get("estado") != "entregada":
+        log.warning(
+            "ocr_lectura_no_utilizable analisis=%s evidencia=%s codigo=%s",
+            analisis_id, evidencia_id,
+            (entrega.get("envelope") or {}).get("codigo", "desconocido"),
+        )
+        return
+    puerto = deps.get("registrar_lectura_placa")
+    if not callable(puerto):
+        return
+    try:
+        puerto(
+            trabajo.get("reporte_id"),
+            evidencia_id,
+            placa_objetivo_por_evidencia.get(evidencia_id),
+            entrega.get("texto"),
+            entrega.get("confianza_informada"),
+        )
+    except Exception as exc:  # noqa: BLE001 — un fallo de persistencia no tumba la corrida
+        log.warning(
+            "lectura_placa_no_persistida analisis=%s clase=%s",
+            analisis_id, type(exc).__name__,
+        )
+
+
 def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
     """Orquesta una corrida con dependencias inyectadas (puertos, sin SQL directo).
 
@@ -734,6 +809,13 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
         placa_objetivo_por_evidencia = _resolver_placa_objetivo(
             deps, trabajo, evidencias_ids
         )
+        # Lectura OCR fail-closed: solo con la composición habilitada se arma el
+        # consumidor por evidencia (una sola vez, sobre la derivada protegida).
+        # Sin puerto, apagado o sin ubicación objetivo utilizable no hay clave y
+        # `coordinar_redaccion` recibe `ocr_consumidor=None` (cero llamadas).
+        ocr_por_evidencia = _resolver_ocr_por_evidencia(
+            deps, trabajo, evidencias_ids, placa_objetivo_por_evidencia
+        )
         # The port is opt-in for legacy unit harnesses; production composition
         # and the contractual E2E test inject it explicitly.
         if "coordinar_redaccion" in deps:
@@ -752,13 +834,16 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
                         consultar_derivada=deps.get("consultar_derivada"),
                         escribir_derivada=deps.get("escribir_derivada"),
                         confirmar_registro=deps.get("confirmar_registro"),
-                        ocr_consumidor=deps.get("ocr_por_evidencia", {}).get(evidencia_id)
-                        if isinstance(deps.get("ocr_por_evidencia"), dict) else None,
+                        ocr_consumidor=ocr_por_evidencia.get(evidencia_id),
                         ref_ejecucion=f"{analisis_id}:{evidencia_id}",
                         marcar_derivada_verificada=deps.get("marcar_derivada_verificada"),
                     )
                     redacciones.append(redaccion)
                     redacciones_por_id[evidencia_id] = redaccion
+                    _persistir_lectura_placa(
+                        deps, trabajo, analisis_id, evidencia_id, redaccion,
+                        placa_objetivo_por_evidencia,
+                    )
                 except Exception as exc:  # noqa: BLE001
                     fallos_redaccion.append((evidencia_id, exc))
 

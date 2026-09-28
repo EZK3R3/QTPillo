@@ -23,6 +23,7 @@ from .config import (
     cargar_configuracion_neurocnt,
     cargar_configuracion_neurocnt_evaluador,
     cargar_configuracion_neurocnt_vlm,
+    cargar_configuracion_ocr,
     cargar_configuracion_remota,
 )
 from .adaptadores.postgres import PostgresWorker
@@ -361,6 +362,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     config_neurocnt = cargar_configuracion_neurocnt()
     config_neurocnt_vlm = cargar_configuracion_neurocnt_vlm()
     config_neurocnt_evaluador = cargar_configuracion_neurocnt_evaluador()
+    # La lectura OCR arranca apagada: sin bandera/URL/token la composición no
+    # inyecta `ocr_por_evidencia` y no se abre ninguna llamada al proveedor.
+    config_ocr = cargar_configuracion_ocr()
     repositorio_neurocnt = RepositorioNeuroCNTPostgres(config.database_url, entorno=entorno)
     # Provider wrappers own the process-wide LRU, semaphore and rate limiter.
     # Coordinadores remain per corrida so transient report state is not shared.
@@ -407,6 +411,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             config_neurocnt=config_neurocnt,
             config_neurocnt_vlm=config_neurocnt_vlm,
             config_neurocnt_evaluador=config_neurocnt_evaluador,
+            config_ocr=config_ocr,
         )
 
     def comprobar_dinov2() -> bool:
