@@ -9,11 +9,12 @@ Aplica `supabase/migrations/` + `supabase/seed.sql` y corre `supabase/tests/` so
 PGPASSWORD=<contraseña de postgres> HARNESS_PASSES=1 bash infra/pg-harness/run.sh          # migraciones + seed ×2
 PGPASSWORD=<contraseña de postgres> HARNESS_PASSES=1 bash infra/pg-harness/run.sh --tests  # además, pgTAP y el loader de perfiles
 PGPASSWORD=<contraseña de postgres> bash infra/pg-harness/run.sh --keep     # conserva la base qtpillo_harness para inspeccionarla
+PGPASSWORD=<contraseña de postgres> HARNESS_PASSES=1 HARNESS_PRUEBAS="48_* 104_*" bash infra/pg-harness/run.sh --tests  # solo esas pruebas
 ```
 
 El archivo se versiona con modo `100644`: invocarlo siempre como `bash infra/pg-harness/run.sh` (es lo que hacen `pnpm db:harness` y `pnpm db:harness:test`), no por su bit de ejecución.
 
-Variables opcionales: `PGHOST`, `PGPORT`, `PGUSER`, `HARNESS_DB`, `HARNESS_PASSES`, `HARNESS_ORDEN`, `HARNESS_HASTA`, `HARNESS_REMOTO_ULTIMA`, `HARNESS_REMOTO_OMITIDAS`, `HARNESS_REMOTO_REPARADAS`, `HARNESS_HUELLA`, `PYTHON`. `--tests` necesita Python con las dependencias de `uv.lock` (`jsonschema`). Usar `PYTHON=.venv/bin/python` en Linux/macOS o la ruta absoluta de `.venv/Scripts/python.exe` en Windows. La primera ejecución con `--tests` descarga pgTAP 1.3.3 a `infra/pg-harness/.cache/` (ignorado por git) y lo carga como SQL plano en el esquema `tap`.
+Variables opcionales: `PGHOST`, `PGPORT`, `PGUSER`, `HARNESS_DB`, `HARNESS_PASSES`, `HARNESS_ORDEN`, `HARNESS_HASTA`, `HARNESS_REMOTO_ULTIMA`, `HARNESS_REMOTO_OMITIDAS`, `HARNESS_REMOTO_REPARADAS`, `HARNESS_HUELLA`, `HARNESS_PRUEBAS`, `PYTHON`. `HARNESS_PRUEBAS` limita `--tests` a los archivos de `supabase/tests` cuyo nombre casa con alguno de sus patrones (separados por espacio); vacía corre todos. Sirve para iterar un lote: las migraciones se aplican completas igual y la suite entera la corre el CI (`pnpm db:reset` + `supabase test db`). `--tests` necesita Python con las dependencias de `uv.lock` (`jsonschema`). Usar `PYTHON=.venv/bin/python` en Linux/macOS o la ruta absoluta de `.venv/Scripts/python.exe` en Windows. La primera ejecución con `--tests` descarga pgTAP 1.3.3 a `infra/pg-harness/.cache/` (ignorado por git) y lo carga como SQL plano en el esquema `tap`.
 
 Solo admite `localhost`, `127.0.0.1` o `::1` y nombres `qtpillo_harness` / `qtpillo_harness_<sufijo>`. La base indicada se recrea; utilizar un clúster local dedicado. Los roles son globales: el lote 25 anula las contraseñas de `qtpillo_worker` y `qtpillo_api`, y el lote 42 la de `qtpillo_simulador`; no ejecutar contra un clúster usado por servicios QTPillo en funcionamiento.
 
@@ -88,6 +89,7 @@ Al reportar resultados, separar siempre «verificado en Supabase» de «verifica
 ## Trampas conocidas
 
 - `psql` en Windows toma `client_encoding` del codepage de la consola y cambia según cómo se redirige la salida; el script exporta `PGCLIENTENCODING=UTF8` siempre.
+- Un PostgreSQL local en español traduce los mensajes de error y las aserciones que los comparan fallan (`61_neurocnt_consulta_operacion.sql`, «permiso denegado» frente a «permission denied»); exportar `PGOPTIONS='-c lc_messages=C'`.
 - Una función definida en dos migraciones con firmas distintas deja dos sobrecargas tras reaplicar; el arnés lo detecta porque aplica las migraciones tres veces.
 - `convert_to()` es STABLE: no sirve en columnas generadas (usar `extensions.digest(text, text)`).
 - Una función `language sql` resuelve referencias al crearse; si la tabla nace en un lote posterior, usar `plpgsql`.

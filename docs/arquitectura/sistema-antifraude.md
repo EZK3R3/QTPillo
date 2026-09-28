@@ -1319,7 +1319,7 @@ Todos quedan registrados en `public.modelos_ia` con su clave, versión, licencia
 | `recaptura-qtpillo-fft-v1` | Detector propio QTPillo `recaptura_fft_cpu.v1` | `motor_reglas` | `recaptura` | propia | CPU, 500 ms por evidencia / 1500 ms por corrida; solo observación shadow |
 | `recaptura-fft-gb` | Trishgupta44/Real-Photo-Vs-Recapture-Photo (**histórico, excluido de v7**) | `recaptura` | ninguna en el perfil vigente | no autorizado | No se descarga, copia, empaqueta ni usa en producción |
 | `splicing-trufor` | GRIP-UNINA/TruFor | `splicing` | `splicing` | **[según repo, confirmar en el apply]** | Transformer, peso medio-alto. Viable en CPU para pocas imágenes |
-| `splicing-catnet` | mjkwon2021/CAT-Net v2 | `splicing` | `splicing` | **CC-BY 4.0** **[Con fuente: repo]** | Requiere `pytorch==1.1.0` + pesos; CPU viable para el piloto |
+| `splicing-catnet` | mjkwon2021/CAT-Net v2 | `splicing` | `splicing` | código **Apache-2.0**, pesos **CC-BY 4.0** con atribución (README de la revisión `331b8059`; registrado en el lote 104) | Requiere `pytorch==1.1.0` + pesos; CPU viable para el piloto |
 | `embedding-dinov2-base` | facebook/dinov2-base | `embedding` | `duplicados`, `embeddings` | **Apache-2.0** | Vector de 768 dimensiones |
 | `hash-phash-imagehash` | imagehash pHash | `hash_perceptual` | `duplicados` | **BSD-2** | 64 bits; despreciable |
 | `redaccion-egoblur-gen2` | Meta EgoBlur Gen2 | `redaccion` | `redaccion` | **Apache-2.0** | |

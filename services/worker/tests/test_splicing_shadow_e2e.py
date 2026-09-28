@@ -250,7 +250,7 @@ def test_corrida_v9_shadow_e2e_postgres():
             )
             version, autorizacion, pesos = cur.fetchone()
             assert version == REVISION
-            assert autorizacion is False and pesos == "CAT_full_v2"
+            assert autorizacion is True and pesos == "CAT_full_v2"
             cur.execute("select count(*) from antifraude.perfiles_ejecucion where clave='perfil-2026-09-v9'")
             assert cur.fetchone()[0] == 1
 

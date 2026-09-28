@@ -99,7 +99,9 @@ pnpm --filter web lint && pnpm --filter web check && pnpm --filter web test && p
 
 ## Licencias de modelos y componentes
 
-Solo componentes con licencia permisiva: EgoBlur Gen2 (Apache-2.0), RF-DETR / D-FINE (Apache-2.0), fast-alpr + fast-plate-ocr (MIT), detectores de IA-generada con licencia verificada, `python-opentimestamps` (LGPL3, enlazado dinámico), Open-Meteo / Overpass (datos abiertos; atribución). **No se usa Ultralytics YOLO (AGPL-3.0)** ni APIs comerciales de detección; la base lo impide con un `CHECK` sobre la licencia del modelo. Nominatim y Mapillary no participan en el contexto geotemporal del reporte. Datasets públicos reutilizados: CC BY 4.0 (Roboflow Universe) con atribución en `datasets/manifiestos/`.
+Solo componentes con licencia permisiva: EgoBlur Gen2 (Apache-2.0), RF-DETR / D-FINE (Apache-2.0), fast-alpr + fast-plate-ocr (MIT), CAT-Net v2 (código Apache-2.0, pesos CC-BY 4.0; ver atribución), detectores de IA-generada con licencia verificada, `python-opentimestamps` (LGPL3, enlazado dinámico), Open-Meteo / Overpass (datos abiertos; atribución). **No se usa Ultralytics YOLO (AGPL-3.0)** ni APIs comerciales de detección; la base lo impide con un `CHECK` sobre la licencia del modelo. Nominatim y Mapillary no participan en el contexto geotemporal del reporte. Datasets públicos reutilizados: CC BY 4.0 (Roboflow Universe) con atribución en `datasets/manifiestos/`.
+
+Atribución de CAT-Net v2: los pesos `CAT_full_v2` son de Myung-Joon Kwon, Seung-Hun Nam, In-Jae Yu, Heung-Kyu Lee y Changick Kim, «Learning JPEG Compression Artifacts for Image Manipulation Detection and Localization», *International Journal of Computer Vision* 130(8):1875–1895, 2022 (doi:10.1007/s11263-022-01617-5), publicados bajo CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) en https://github.com/mjkwon2021/CAT-Net y usados sin modificaciones; el código del repositorio es Apache-2.0 e incluye HRNet (MIT, Microsoft).
 
 ## Normativa de referencia
 

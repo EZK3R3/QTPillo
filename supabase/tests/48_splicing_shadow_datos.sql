@@ -9,7 +9,7 @@ select plan(24);
 select ok(exists (select 1 from information_schema.columns where table_name = 'dataset_muestras' and column_name = 'etiquetas_splicing'), 'etiquetas splicing en dataset_muestras');
 select ok(exists (select 1 from pg_constraint where conname = 'dataset_etiquetas_splicing_esquema'), 'check cerrado de etiquetas splicing');
 select ok(exists (select 1 from public.modelos_ia where clave = 'splicing-catnet' and version = '331b8059c3f55efec1d9075de79dd153413f2061'), 'CAT-Net fija la revisión autorizada');
-select ok((select (parametros ->> 'autorizacion_operativa')::boolean = false from public.modelos_ia where clave = 'splicing-catnet'), 'CAT-Net no autorizado operativo todavía');
+select ok((select (parametros ->> 'autorizacion_operativa')::boolean from public.modelos_ia where clave = 'splicing-catnet'), 'CAT-Net autorizado a operar en shadow (registro del lote 104)');
 select ok((select (parametros ->> 'pesos_clave') = 'CAT_full_v2' from public.modelos_ia where clave = 'splicing-catnet'), 'pesos lógicos CAT_full_v2');
 select ok((select activo = false from public.modelos_ia where clave = 'splicing-trufor'), 'TruFor queda inactivo por licencia');
 select ok(exists (select 1 from pg_proc where proname = 'autorizar_proveedor_splicing'), 'RPC de autorización existe');

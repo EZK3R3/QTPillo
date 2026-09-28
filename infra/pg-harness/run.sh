@@ -16,6 +16,9 @@
 #            ejecutar su archivo (`supabase migration repair --status applied`); en orden remoto
 #            no se aplican nunca
 #            HARNESS_HUELLA (<archivo>) — escribe la huella del catálogo tras las migraciones
+#            HARNESS_PRUEBAS (vacía = todas) — con --tests, solo los archivos de supabase/tests
+#            cuyo nombre casa con alguno de estos patrones separados por espacio
+#            (p. ej. "04_* 48_* 104_*"); la suite completa la corre el CI
 # Con --tests, además de pgTAP, carga cada perfil con qtpillo_pixelguard.perfil.cargar_perfil.
 # Qué verifica y qué no: infra/pg-harness/README.md
 # =============================================================================
@@ -34,6 +37,8 @@ REMOTO_ULTIMA="${HARNESS_REMOTO_ULTIMA:-20260910000100}"
 REMOTO_OMITIDAS="${HARNESS_REMOTO_OMITIDAS-20260909000099}"
 REMOTO_REPARADAS="${HARNESS_REMOTO_REPARADAS:-}"
 HUELLA="${HARNESS_HUELLA:-}"
+# read -a no expande comodines: los patrones se comparan con [[ == ]] contra cada nombre.
+read -r -a PATRONES_PRUEBAS <<< "${HARNESS_PRUEBAS:-}"
 RUN_TESTS=0; KEEP=0
 for a in "$@"; do
   case "$a" in
@@ -164,6 +169,14 @@ if [ "$RUN_TESTS" = 1 ]; then
   "$PYTHON" "$ROOT/packages/contracts/check_contracts.py" --export-query > "$WORK/contracts-query.sql"
   total_ok=0; total_fail=0; failed_files=()
   for t in "$ROOT"/supabase/tests/*.sql; do
+    if [ "${#PATRONES_PRUEBAS[@]}" -gt 0 ]; then
+      incluida=0
+      for patron in "${PATRONES_PRUEBAS[@]}"; do
+        # shellcheck disable=SC2053 — el patrón se compara como glob a propósito.
+        [[ "$(basename "$t")" == $patron ]] && incluida=1
+      done
+      [ "$incluida" = 1 ] || continue
+    fi
     # -At: sin alineacion ni cabeceras, para que cada linea TAP empiece en la columna 0.
     output_file="$WORK/$(basename "$t").tap"
     export_file="$WORK/$(basename "$t").jsonl"
