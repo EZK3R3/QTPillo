@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import logging
 from contextlib import contextmanager
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
@@ -74,6 +75,50 @@ def _bbox_objetivo(valor: Any) -> list[float] | None:
     return normalizada
 
 
+#: Lado de la caja alrededor del tap; el MISMO valor que usa el front
+#: (``cajaDesdePunto`` en ``vehiculo.logica.ts``). No se inventa un umbral nuevo.
+LADO_CAJA_TAP = 0.3
+
+
+def _es_numero(valor: Any) -> bool:
+    """Número real (admite ``Decimal``: ``tap_x``/``tap_y`` son ``numeric``).
+
+    El booleano se rechaza porque en Python es subclase de ``int`` y no es una
+    coordenada válida.
+    """
+    return not isinstance(valor, bool) and isinstance(valor, (int, float, Decimal))
+
+
+def caja_desde_punto(x: Any, y: Any, lado: float = LADO_CAJA_TAP) -> list[float] | None:
+    """Caja cuadrada de ``lado`` centrada en el punto, recortada a la imagen.
+
+    Espejo de ``cajaDesdePunto`` del front
+    (``apps/web/src/app/funcionalidades/backoffice/expediente/vehiculo.logica.ts``):
+    el ciudadano marca un punto 0..1 y el objetivo es una zona cuadrada a su
+    alrededor. Devuelve ``None`` fail-closed si el punto no es numérico, cae
+    fuera de ``[0, 1]`` o el lado no es un cuadrado positivo que quepa en la
+    imagen; el llamante queda entonces sin ubicación objetivo y todas las placas
+    se ocultan. La bbox resultante cumple la validez de NeuralMask
+    (``_bbox_valida``): ``[x0, y0, lado, lado]`` con ``x0 + lado <= 1`` y
+    ``y0 + lado <= 1``.
+    """
+    if not _es_numero(x) or not _es_numero(y):
+        return None
+    xf = float(x)
+    yf = float(y)
+    if not (0.0 <= xf <= 1.0 and 0.0 <= yf <= 1.0):
+        return None
+    if not _es_numero(lado):
+        return None
+    ladof = float(lado)
+    if not (0.0 < ladof <= 1.0):
+        return None
+    mitad = ladof / 2.0
+    x0 = min(max(0.0, xf - mitad), 1.0 - ladof)
+    y0 = min(max(0.0, yf - mitad), 1.0 - ladof)
+    return [x0, y0, ladof, ladof]
+
+
 class PostgresRepositorio:
     """Repositorio de las siete fases, con commit y rollback por fase.
 
@@ -119,19 +164,28 @@ class PostgresRepositorio:
         """Mapa ``placa_objetivo_por_evidencia`` del vehículo objetivo del reporte.
 
         Prefiere la fila objetivo de ``vehiculos_reporte`` (bbox ya persistida por
-        la etapa de detección en producción); si no existe, usa
-        ``reportes.metadatos_captura -> 'objetivo' -> 'bbox'`` (la caja que eligió
-        el dispositivo en el navegador o el tap del ciudadano) sobre la evidencia
-        principal de la corrida (``es_principal``; si no, ``orden`` mínimo). La
-        forma de retorno es ``{"placa_objetivo_por_evidencia": {ev_id: bbox}}``.
+        la etapa de detección en producción); si no existe o su bbox no es
+        utilizable, usa ``reportes.metadatos_captura -> 'objetivo' -> 'bbox'``
+        (la caja que eligió el dispositivo en el navegador); si tampoco hay caja
+        de dispositivo, deriva una zona cuadrada de lado ``LADO_CAJA_TAP``
+        alrededor del punto ``reportes.tap_x/tap_y`` (el tap del ciudadano). En
+        las tres fuentes la evidencia es la principal de la corrida
+        (``es_principal``; si no, ``orden`` mínimo). La forma de retorno es
+        ``{"placa_objetivo_por_evidencia": {ev_id: bbox}}``.
 
-        Una bbox ausente, fuera de ``[0, 1]`` o degenerada no produce entrada: el
-        llamante queda en fail-closed (todas las placas ocultas). Nunca se
-        persisten bytes ni la bbox en los logs.
+        Una bbox/tap ausente, fuera de ``[0, 1]`` o degenerado no produce entrada:
+        el llamante queda en fail-closed (todas las placas ocultas) y el puerto
+        nunca lanza por un tap malo. El log señala la fuente resuelta
+        (``objetivo|metadatos|tap|ninguna``) sin PII: nunca se persisten bytes,
+        la bbox ni las coordenadas del tap.
         """
         vacio = {"placa_objetivo_por_evidencia": {}}
         if not reporte_id:
+            log.info("objetivo_redaccion_resuelto fuente=ninguna")
             return vacio
+        evidencia_id: str | None = None
+        bbox: list[float] | None = None
+        fuente = "ninguna"
         with self._fase("objetivo_redaccion") as cur:
             self._ejecutar(cur, """
                 select evidencia_id::text, bbox
@@ -140,7 +194,13 @@ class PostgresRepositorio:
                  limit 1
             """, (reporte_id,))
             fila = cur.fetchone()
-            if fila is None:
+            if fila is not None:
+                # Fila objetivo autoritativa: si su bbox no es utilizable se
+                # conserva el fail-closed histórico (no se cae al siguiente nivel).
+                evidencia_id, bbox = fila[0], _bbox_objetivo(fila[1])
+                if evidencia_id is not None and bbox is not None:
+                    fuente = "objetivo"
+            else:
                 self._ejecutar(cur, """
                     select e.id::text,
                            r.metadatos_captura -> 'objetivo' -> 'bbox'
@@ -151,11 +211,27 @@ class PostgresRepositorio:
                      limit 1
                 """, (list(evidencia_ids or []), reporte_id))
                 fila = cur.fetchone()
-        if fila is None:
-            return vacio
-        evidencia_id = fila[0]
-        bbox = _bbox_objetivo(fila[1])
-        if evidencia_id is None or bbox is None:
+                if fila is not None:
+                    evidencia_id, bbox = fila[0], _bbox_objetivo(fila[1])
+                    if evidencia_id is not None and bbox is not None:
+                        fuente = "metadatos"
+                    elif evidencia_id is not None:
+                        # Tercer nivel: zona alrededor del tap del ciudadano sobre
+                        # la misma evidencia principal.
+                        self._ejecutar(cur, """
+                            select e.id::text, r.tap_x, r.tap_y
+                              from public.reportes r
+                              join public.evidencias e on e.id = any(%s::uuid[])
+                             where r.id = %s
+                             order by e.es_principal desc, e.orden asc
+                             limit 1
+                        """, (list(evidencia_ids or []), reporte_id))
+                        fila_tap = cur.fetchone()
+                        caja = None if fila_tap is None else caja_desde_punto(fila_tap[1], fila_tap[2])
+                        if fila_tap is not None and fila_tap[0] is not None and caja is not None:
+                            evidencia_id, bbox, fuente = fila_tap[0], caja, "tap"
+        log.info("objetivo_redaccion_resuelto fuente=%s", fuente)
+        if fuente == "ninguna" or evidencia_id is None or bbox is None:
             return vacio
         return {"placa_objetivo_por_evidencia": {str(evidencia_id): bbox}}
 
