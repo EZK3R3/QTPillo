@@ -30,8 +30,8 @@ select ok(not (select public from storage.buckets where id = 'evidencias-derivad
 select ok(not (select public from storage.buckets where id = 'dataset'), 'idem dataset');
 
 select is((select allowed_mime_types from storage.buckets where id = 'evidencias-derivadas'),
-  array['image/jpeg','image/webp'],
-  'las derivadas solo admiten los dos formatos que produce el worker');
+  array['image/jpeg','image/png','image/webp'],
+  'las derivadas admiten los formatos que produce el worker: jpeg o webp (redactada, miniatura) y png (mapa forense)');
 select is((select allowed_mime_types from storage.buckets where id = 'evidencias-originales'),
   array['image/jpeg','image/png','image/webp','image/heic'],
   'los originales admiten los cuatro MIME que declara limites_captura');

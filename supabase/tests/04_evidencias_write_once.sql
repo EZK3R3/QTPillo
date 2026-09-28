@@ -2,7 +2,7 @@
 -- QTPillo · test 04 · write-once de la evidencia
 -- Garantia: las columnas probatorias del original no se reescriben ni se borran; el
 -- worker si escribe phash, exif y la marca de integridad (una sola vez); los CHECK
--- acoplan tipo, bucket, tamano y ruta; dos mapas forenses por original, uno por modelo.
+-- acoplan tipo, bucket, MIME, tamano y ruta; dos mapas forenses por original, uno por modelo.
 -- =============================================================================
 begin;
 select * from no_plan();
@@ -126,7 +126,7 @@ select throws_ok(
     values ('04000000-0000-4000-8000-0000000000aa','redactada',1,'evidencias-derivadas',
       '04000000-0000-4000-8000-000000000001/04000000-0000-4000-8000-0000000000aa/04000000-0000-4000-8000-0000000000e8_redactada.png',
       'image/png',1000,repeat('ce',32),'04000000-0000-4000-8000-0000000000e1')$$,
-  '23514', null, 'una derivada en png se rechaza: el worker siempre reencoda a jpeg o webp (mismo dominio que el bucket)');
+  '23514', null, 'una redactada en png se rechaza: la redactada y la miniatura son jpeg o webp');
 
 select throws_ok(
   $$insert into public.evidencias (reporte_id, tipo, orden, bucket, ruta_storage, mime,
@@ -164,8 +164,8 @@ select lives_ok(
   $$insert into public.evidencias (reporte_id, tipo, orden, bucket, ruta_storage, mime,
       tamano_bytes, sha256_servidor, derivada_de, modelo_id)
     values ('04000000-0000-4000-8000-0000000000aa','mapa_forense',1,'evidencias-derivadas',
-      '04000000-0000-4000-8000-000000000001/04000000-0000-4000-8000-0000000000aa/04000000-0000-4000-8000-0000000000e1_mapa_trufor_prob.webp',
-      'image/webp', 90000, repeat('1a',32), '04000000-0000-4000-8000-0000000000e1',
+      '04000000-0000-4000-8000-000000000001/04000000-0000-4000-8000-0000000000aa/04000000-0000-4000-8000-0000000000e1_mapa_trufor_prob.png',
+      'image/png', 90000, repeat('1a',32), '04000000-0000-4000-8000-0000000000e1',
       (select id from public.modelos_ia where clave='splicing-trufor'))$$,
   'se admite un mapa forense de TruFor sobre el original');
 
@@ -173,8 +173,8 @@ select lives_ok(
   $$insert into public.evidencias (reporte_id, tipo, orden, bucket, ruta_storage, mime,
       tamano_bytes, sha256_servidor, derivada_de, modelo_id)
     values ('04000000-0000-4000-8000-0000000000aa','mapa_forense',1,'evidencias-derivadas',
-      '04000000-0000-4000-8000-000000000001/04000000-0000-4000-8000-0000000000aa/04000000-0000-4000-8000-0000000000e1_mapa_splicing_prob.webp',
-      'image/webp', 90000, repeat('1b',32), '04000000-0000-4000-8000-0000000000e1',
+      '04000000-0000-4000-8000-000000000001/04000000-0000-4000-8000-0000000000aa/04000000-0000-4000-8000-0000000000e1_mapa_splicing_prob.png',
+      'image/png', 90000, repeat('1b',32), '04000000-0000-4000-8000-0000000000e1',
       (select id from public.modelos_ia where clave='splicing-catnet'))$$,
   'y OTRO de CAT-Net con el MISMO orden: el UNIQUE (reporte_id, tipo, orden) es parcial');
 
@@ -182,10 +182,19 @@ select throws_ok(
   $$insert into public.evidencias (reporte_id, tipo, orden, bucket, ruta_storage, mime,
       tamano_bytes, sha256_servidor, derivada_de, modelo_id)
     values ('04000000-0000-4000-8000-0000000000aa','mapa_forense',1,'evidencias-derivadas',
-      '04000000-0000-4000-8000-000000000001/04000000-0000-4000-8000-0000000000aa/04000000-0000-4000-8000-0000000000e1_mapa_otro.webp',
-      'image/webp', 90000, repeat('1c',32), '04000000-0000-4000-8000-0000000000e1',
+      '04000000-0000-4000-8000-000000000001/04000000-0000-4000-8000-0000000000aa/04000000-0000-4000-8000-0000000000e1_mapa_otro.png',
+      'image/png', 90000, repeat('1c',32), '04000000-0000-4000-8000-0000000000e1',
       (select id from public.modelos_ia where clave='splicing-trufor'))$$,
   '23505', null, 'pero NO dos del mismo modelo: la identidad de un mapa es (original, modelo)');
+
+select throws_ok(
+  $$insert into public.evidencias (reporte_id, tipo, orden, bucket, ruta_storage, mime,
+      tamano_bytes, sha256_servidor, derivada_de, modelo_id)
+    values ('04000000-0000-4000-8000-0000000000aa','mapa_forense',1,'evidencias-derivadas',
+      '04000000-0000-4000-8000-000000000001/04000000-0000-4000-8000-0000000000aa/04000000-0000-4000-8000-0000000000e1_mapa_con_perdida.webp',
+      'image/webp', 90000, repeat('1d',32), '04000000-0000-4000-8000-0000000000e1',
+      (select id from public.modelos_ia where clave='splicing-catnet'))$$,
+  '23514', null, 'un mapa forense en webp se rechaza: el mapa es un PNG sin perdida');
 
 -- Toda derivada deja su evento en la cadena.
 select is(

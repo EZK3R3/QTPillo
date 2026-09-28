@@ -660,7 +660,9 @@ class PostgresRepositorio:
             """, (artefacto["tipo"], artefacto["ruta_storage"], artefacto["mime"],
                    artefacto["tamano_bytes"], artefacto["ancho_px"],
                    artefacto["alto_px"], artefacto["sha256"],
-                   artefacto.get("modelo_id"), _json(artefacto.get("regiones_redactadas")),
+                   # Sin regiones (el mapa forense) va NULL: `evidencias_regiones_esquema`
+                   # solo admite NULL o un array de regiones.
+                   artefacto.get("modelo_id"), _json_opcional(artefacto.get("regiones_redactadas")),
                    artefacto["evidencia_id"]))
             row = cur.fetchone()
             if row is None:
