@@ -364,6 +364,19 @@ def normalizar_score(score) -> float:
     raise NeuralMaskError("SALIDA_INVALIDA", False, ref)
 
 
+def _con_motivo(exc: NeuralMaskError, motivo: str) -> NeuralMaskError:
+    """Adjunta el motivo de diagnóstico del proveedor sin alterar código/envelope.
+
+    Solo diagnóstico: no cambia el tipo, el código, la reintentabilidad ni la
+    referencia de la excepción. Nunca porta placa, bbox, bytes ni credenciales.
+    """
+    try:
+        exc.motivo_proveedor = motivo
+    except Exception:  # noqa: BLE001 — un atributo no seteable no tumba el flujo
+        pass
+    return exc
+
+
 def interpretar_respuesta_cloud(payload: dict, umbral: float, ref_ejecucion: str = "") -> dict:
     """Interpreta respuesta Cloud: unico candidato >= umbral.
 
@@ -379,15 +392,24 @@ def interpretar_respuesta_cloud(payload: dict, umbral: float, ref_ejecucion: str
         raise NeuralMaskError("SALIDA_INVALIDA", False, ref)
     resultados = (payload or {}).get("results") if isinstance(payload, dict) else None
     if not isinstance(resultados, list) or len(resultados) == 0:
-        raise NeuralMaskError("TIMEOUT", True, ref)
+        raise _con_motivo(
+            NeuralMaskError("TIMEOUT", True, ref), "proveedor_sin_candidato",
+        )
     if len(resultados) > 1:
-        raise NeuralMaskError("SALIDA_INVALIDA", False, ref)
+        raise _con_motivo(
+            NeuralMaskError("SALIDA_INVALIDA", False, ref), "proveedor_multi_candidato",
+        )
     unico = resultados[0]
     if not isinstance(unico, dict) or not unico.get("plate"):
-        raise NeuralMaskError("SALIDA_INVALIDA", False, ref)
+        raise _con_motivo(
+            NeuralMaskError("SALIDA_INVALIDA", False, ref), "proveedor_sin_candidato",
+        )
     score = normalizar_score(unico.get("score"))
     if score < umbral:
-        raise NeuralMaskError("SALIDA_INVALIDA", False, ref)
+        raise _con_motivo(
+            NeuralMaskError("SALIDA_INVALIDA", False, ref),
+            "proveedor_confianza_insuficiente",
+        )
     return {
         "texto": str(unico.get("plate")),
         "confianza_informada": score,
@@ -628,6 +650,7 @@ def procesar_ocr_objetivo(
                 "accion": resultado["accion"],
                 **({"delay": resultado["delay"]} if "delay" in resultado else {}),
                 "ref_ejecucion": ref,
+                "motivo": "bbox_no_utilizable",
             },
             "estados": resultado["estados"],
             "envelope": resultado["envelope"],
@@ -650,6 +673,7 @@ def procesar_ocr_objetivo(
                 "accion": resultado["accion"],
                 **({"delay": resultado["delay"]} if "delay" in resultado else {}),
                 "ref_ejecucion": ref,
+                "motivo": "bbox_no_utilizable",
             },
             "estados": resultado["estados"],
             "envelope": resultado["envelope"],
@@ -688,6 +712,7 @@ def procesar_ocr_objetivo(
                 "timeout_ms": int(timeout_ms),
                 "intento": intento_orig,
                 "http_status": http_status,
+                "motivo": getattr(exc, "motivo_proveedor", None),
             }
             ocr_entrega.update(destino_archivo_agotado())
             log_neuralmask(
@@ -716,6 +741,7 @@ def procesar_ocr_objetivo(
             "timeout_ms": int(timeout_ms),
             "intento": intento_orig,
             "http_status": http_status,
+            "motivo": getattr(exc, "motivo_proveedor", None),
         }
         if "delay" in decision:
             ocr_entrega["delay"] = decision["delay"]

@@ -10,7 +10,10 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
 from ..adaptadores.storage import validar_artefacto
-from .redaccion import coordinar_redaccion
+from .redaccion import (
+    coordinar_redaccion,
+    motivo_desde_envelope,
+)
 from ..adaptadores.fuentes.integridad import (
     AccesoTransitorio,
     OriginalInvalido,
@@ -605,17 +608,24 @@ def _registrar_intento_placa(
     evidencia_id: str,
     estado: str,
     placa_objetivo_por_evidencia: dict[str, Any],
+    motivo: str | None = None,
 ) -> None:
     """Registra el resultado del intento cuando no hay lectura utilizable.
 
-    Nunca interrumpe la corrida: si el puerto falta o falla se registra sin
-    exponer placa, bbox ni mensaje crudo. Solo escribe sobre una fila sin placa.
+    Consume el retorno del puerto: un descarte o una fila ausente deja
+    constancia saneada (``intento_placa_no_persistido``) y nunca un ``en_curso``
+    huérfano. Nunca interrumpe la corrida: si el puerto falta o falla se registra
+    sin exponer placa, bbox ni mensaje crudo. Solo escribe sobre una fila sin placa.
     """
     puerto = deps.get("registrar_intento_placa")
     if not callable(puerto):
+        log.warning(
+            "intento_placa_no_persistido analisis=%s evidencia=%s estado=%s motivo=%s causa=sin_puerto",
+            analisis_id, evidencia_id, estado, motivo or "desconocido",
+        )
         return
     try:
-        puerto(
+        resultado = puerto(
             trabajo.get("reporte_id"),
             evidencia_id,
             estado,
@@ -623,8 +633,22 @@ def _registrar_intento_placa(
         )
     except Exception as exc:  # noqa: BLE001 — un fallo de persistencia no tumba la corrida
         log.warning(
-            "intento_placa_no_persistido analisis=%s estado=%s clase=%s",
-            analisis_id, estado, type(exc).__name__,
+            "intento_placa_no_persistido analisis=%s evidencia=%s estado=%s motivo=%s causa=persistencia_fallida clase=%s",
+            analisis_id, evidencia_id, estado, motivo or "desconocido",
+            type(exc).__name__,
+        )
+        return
+    if not isinstance(resultado, dict) or not resultado:
+        log.warning(
+            "intento_placa_no_persistido analisis=%s evidencia=%s estado=%s motivo=%s causa=sin_confirmacion",
+            analisis_id, evidencia_id, estado, motivo or "desconocido",
+        )
+        return
+    if resultado.get("estado") in {"descartada", "sin_fila", "no_registrada"}:
+        log.warning(
+            "intento_placa_no_persistido analisis=%s evidencia=%s estado=%s motivo=%s causa=%s",
+            analisis_id, evidencia_id, estado, motivo or "desconocido",
+            resultado.get("motivo") or resultado.get("estado"),
         )
 
 
@@ -638,44 +662,64 @@ def _persistir_lectura_placa(
 ) -> None:
     """Persiste la lectura OCR entregada; nunca interrumpe la corrida.
 
-    Con el resultado del intento (`intento_placa`) se registra «obtenida»,
-    «intentada sin resultado» o «aún no intentada» en la fila objetivo; una
-    lectura utilizable siempre queda como «obtenida» (CA §3.4–3.5). La lectura
-    no utilizable deja constancia operativa saneada (sin placa). Un fallo del
-    puerto de persistencia se registra y la corrida continúa: la redacción, la
-    publicación, la clasificación y el cierre no dependen de esto.
+    Con el resultado del intento (`intento_placa` + `motivo_placa`) se registra
+    «obtenida», «sin resultado» con su motivo o «aún no intentada» en la fila
+    objetivo; una lectura utilizable siempre queda como «obtenida». El descarte
+    del registrador, una escritura sin filas y un fallo del puerto quedan con
+    constancia saneada (sin placa ni datos sensibles). Un fallo del puerto de
+    persistencia se registra y la corrida continúa: la redacción, la publicación,
+    la clasificación y el cierre no dependen de esto.
     """
     intento = redaccion.get("intento_placa") if isinstance(redaccion, dict) else None
+    motivo = redaccion.get("motivo_placa") if isinstance(redaccion, dict) else None
     if intento in {"sin_resultado", "no_intentada"}:
         _registrar_intento_placa(
             deps, trabajo, analisis_id, evidencia_id, intento,
-            placa_objetivo_por_evidencia,
+            placa_objetivo_por_evidencia, motivo=motivo,
         )
         return
     entrega = redaccion.get("ocr_entrega") if isinstance(redaccion, dict) else None
     if not isinstance(entrega, dict) or not entrega:
-        return
-    if entrega.get("estado") != "entregada":
-        # El intento terminó sin lectura utilizable: se deja constancia
-        # `sin_resultado` para que el expediente diga «No se pudo leer la placa»
-        # en lugar de quedar en `en_curso`. Un fallo aquí no tumba la corrida.
+        # Ni entrega ni intento declarado: no hubo intento observable. Nunca se
+        # deja la fila en `en_curso` por un retorno vacío.
         log.warning(
-            "ocr_lectura_no_utilizable analisis=%s evidencia=%s codigo=%s",
+            "ocr_entrega_ausente analisis=%s evidencia=%s motivo=entrega_ausente",
             analisis_id, evidencia_id,
-            (entrega.get("envelope") or {}).get("codigo", "desconocido"),
         )
         _registrar_intento_placa(
             deps, trabajo, analisis_id, evidencia_id, "sin_resultado",
-            placa_objetivo_por_evidencia,
+            placa_objetivo_por_evidencia, motivo="entrega_ausente",
+        )
+        return
+    if entrega.get("estado") != "entregada":
+        # El intento terminó sin lectura utilizable: se deja constancia
+        # `sin_resultado` con su motivo para que el expediente diga «No se pudo
+        # leer la placa» en lugar de quedar en `en_curso`. Un fallo aquí no tumba
+        # la corrida. Nunca se registra la placa, la bbox ni el mensaje crudo.
+        envelope = entrega.get("envelope")
+        codigo = envelope.get("codigo") if isinstance(envelope, dict) else None
+        motivo = motivo or motivo_desde_envelope(entrega) or "proveedor_fallo_definitivo"
+        log.warning(
+            "ocr_lectura_no_utilizable analisis=%s evidencia=%s estado=%s codigo=%s etapa=%s motivo=%s",
+            analisis_id, evidencia_id, entrega.get("estado"), codigo,
+            entrega.get("etapa"), motivo,
+        )
+        _registrar_intento_placa(
+            deps, trabajo, analisis_id, evidencia_id, "sin_resultado",
+            placa_objetivo_por_evidencia, motivo=motivo,
         )
         return
     puerto = deps.get("registrar_lectura_placa")
     if not callable(puerto):
         # Lectura entregada pero sin puerto de persistencia: la fila no puede
         # quedar en `en_curso`; se registra el intento sin resultado.
+        log.warning(
+            "lectura_placa_sin_puerto analisis=%s evidencia=%s motivo=sin_puerto",
+            analisis_id, evidencia_id,
+        )
         _registrar_intento_placa(
             deps, trabajo, analisis_id, evidencia_id, "sin_resultado",
-            placa_objetivo_por_evidencia,
+            placa_objetivo_por_evidencia, motivo="sin_puerto",
         )
         return
     try:
@@ -693,18 +737,32 @@ def _persistir_lectura_placa(
         )
         _registrar_intento_placa(
             deps, trabajo, analisis_id, evidencia_id, "sin_resultado",
-            placa_objetivo_por_evidencia,
+            placa_objetivo_por_evidencia, motivo="persistencia_fallida",
         )
         return
-    # El upsert descarta en Python (formato, confianza, bbox, modelo sin alta):
-    # ese descarte tampoco puede quedar en `en_curso` ni pisar una placa obtenida.
-    if isinstance(resultado, dict) and resultado.get("estado") in {
-        "descartada", "no_registrada",
-    }:
+    # El upsert descarta en Python (formato, confianza, bbox, modelo sin alta), no
+    # confirma filas o devuelve una forma inesperada: ningún desenlace distinto de
+    # «registrada»/«actualizada» puede quedar en `en_curso` ni pisar una placa
+    # obtenida. Fail-closed: una confirmación ausente no se declara éxito.
+    estado_registro = resultado.get("estado") if isinstance(resultado, dict) else None
+    if estado_registro not in {"registrada", "actualizada"}:
+        motivo_registro = (
+            (resultado.get("motivo") if isinstance(resultado, dict) else None)
+            or estado_registro or "sin_confirmacion"
+        )
+        log.warning(
+            "ocr_descarte motivo=%s analisis=%s evidencia=%s estado=%s",
+            motivo_registro, analisis_id, evidencia_id, estado_registro,
+        )
         _registrar_intento_placa(
             deps, trabajo, analisis_id, evidencia_id, "sin_resultado",
-            placa_objetivo_por_evidencia,
+            placa_objetivo_por_evidencia, motivo=motivo_registro,
         )
+        return
+    log.info(
+        "lectura_placa_registrada estado=%s analisis=%s evidencia=%s",
+        estado_registro, analisis_id, evidencia_id,
+    )
 
 
 def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
@@ -924,7 +982,12 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
                     if evidencia_id in ocr_por_evidencia:
                         # El intento de completar la lectura arranca sin acción del
                         # validador; se deja constancia «en curso» por si la corrida
-                        # se interrumpe antes de tener resultado (CA §3.1).
+                        # se interrumpe antes de tener resultado (CA §3.1). La línea
+                        # de diagnóstico marca que el proveedor fue llamado.
+                        log.info(
+                            "proveedor_llamado analisis=%s evidencia=%s",
+                            analisis_id, evidencia_id,
+                        )
                         _registrar_intento_placa(
                             deps, trabajo, analisis_id, evidencia_id, "en_curso",
                             placa_objetivo_por_evidencia,

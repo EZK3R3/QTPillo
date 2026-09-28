@@ -141,6 +141,11 @@ class PostgresWorker:
             trabajo = self._one(cur)
         if trabajo is None or not trabajo.get("reporte_id"):
             return trabajo
+        # La base entrega `reporte_id` como `uuid.UUID`; se normaliza aquí, junto
+        # al casteo existente de `evidencia_ids`, para que los registradores no
+        # rechacen la lectura por la forma del identificador (#7152/#7155). Nunca
+        # se registra el valor.
+        trabajo["reporte_id"] = str(trabajo["reporte_id"])
         # La corrida queda estampada con la versión del pipeline de SU perfil;
         # registrar_neurocnt la exige (neurocnt_pipeline_no_fijado). Grant de columna
         # y política analisis_update_worker; nunca pisa un valor ya fijado. Si falla,

@@ -46,6 +46,57 @@ def _artefacto_contractual(artefacto: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+#: Motivos codificados del desenlace de la lectura de placa (CA §desenlace).
+#: Nunca contienen placa, ubicación, bytes, URLs ni credenciales.
+MOTIVO_FALLO_TRANSITORIO = "proveedor_fallo_transitorio_sin_reintento"
+MOTIVO_FALLO_DEFINITIVO = "proveedor_fallo_definitivo"
+MOTIVO_SIN_CONSUMIDOR = "apagado_o_sin_credencial"
+MOTIVO_SIN_DERIVADA = "sin_derivada"
+MOTIVO_SIN_UBICACION = "sin_ubicacion"
+
+
+def motivo_desde_envelope(entrega: Any) -> str | None:
+    """Motivo codificado de una entrega OCR no utilizable (sin PII).
+
+    Prioriza el motivo de diagnóstico del adaptador (`proveedor_sin_candidato`,
+    `proveedor_multi_candidato`, `proveedor_confianza_insuficiente`); sin él,
+    deriva del envelope (`reintentable`/`codigo`). Nunca lee texto, bbox ni bytes.
+    """
+    if not isinstance(entrega, dict):
+        return None
+    motivo = entrega.get("motivo")
+    if isinstance(motivo, str) and motivo:
+        return motivo
+    envelope = entrega.get("envelope")
+    if not isinstance(envelope, dict):
+        return None
+    if envelope.get("reintentable") is True:
+        return MOTIVO_FALLO_TRANSITORIO
+    return MOTIVO_FALLO_DEFINITIVO if envelope.get("codigo") else None
+
+
+def motivo_desde_fallo(exc: Exception) -> str:
+    """Motivo codificado de un fallo OCR; nunca expone mensaje ni datos.
+
+    El adaptador re-lanza `SALIDA_INVALIDA` cuando un fallo transitorio no tiene
+    cola de reintento; se conserva el código del fallo de origen (contexto
+    encadenado) para que el desenlace distinga «transitorio sin reintento» de
+    «definitivo». Solo lee atributos del envelope seguro.
+    """
+    vistos: set[int] = set()
+    candidata: Any = exc
+    while isinstance(candidata, BaseException) and id(candidata) not in vistos:
+        vistos.add(id(candidata))
+        if isinstance(candidata, NeuralMaskError):
+            motivo = getattr(candidata, "motivo_proveedor", None)
+            if isinstance(motivo, str) and motivo:
+                return motivo
+            if getattr(candidata, "reintentable", False):
+                return MOTIVO_FALLO_TRANSITORIO
+        candidata = getattr(candidata, "__context__", None)
+    return MOTIVO_FALLO_DEFINITIVO
+
+
 def coordinar_redaccion(
     evidencia_id: str,
     original_bytes: bytes,
@@ -81,57 +132,67 @@ def coordinar_redaccion(
         # devolucion de un expediente (y cualquier reproceso que reutilice la
         # derivada). Los bytes salen SIEMPRE de la derivada publicada, nunca del
         # original ni de una derivada nueva. Sin consumidor, sin bbox utilizable
-        # o sin puerto de descarga no hay intento: se conserva el reuso previo.
+        # o sin puerto de descarga no hay intento: se conserva el reuso previo
+        # con el motivo de la no-intentacion.
         ocr_entrega = None
         intento_placa = "no_intentada"
-        if (
-            ocr_consumidor is not None
-            and descargar_derivada is not None
-            and _bbox_valida(placa_objetivo_bbox)
-        ):
-            try:
-                from neuralmask.ocr_placas import procesar_ocr_objetivo
+        motivo_placa: str | None = MOTIVO_SIN_CONSUMIDOR
+        if ocr_consumidor is not None:
+            if descargar_derivada is None:
+                motivo_placa = MOTIVO_SIN_DERIVADA
+            elif not _bbox_valida(placa_objetivo_bbox):
+                motivo_placa = MOTIVO_SIN_UBICACION
+            else:
+                motivo_placa = None
+                try:
+                    from neuralmask.ocr_placas import procesar_ocr_objetivo
 
-                bytes_derivada = descargar_derivada(existente)
-                ocr_entrega = procesar_ocr_objetivo(
-                    bytes_derivada,
-                    placa_objetivo_bbox,
-                    transport=ocr_consumidor.get("transport"),
-                    umbral=ocr_consumidor.get("umbral"),
-                    timeout_ms=ocr_consumidor.get("timeout_ms"),
-                    cola_send=ocr_consumidor.get("cola_send"),
-                    ids=ocr_consumidor.get("ids"),
-                    read_ct=int(ocr_consumidor.get("read_ct", 0) or 0),
-                    ref_ejecucion=ref_ejecucion,
-                ).get("ocr_entrega")
-            except NeuralMaskError as exc:
-                # Diagnóstico saneado: código y etapa, jamás el mensaje crudo,
-                # la placa, el token, la URL, la bbox ni los bytes.
-                log_neuralmask(
-                    "pipeline:entregar_protegidas",
-                    ref_ejecucion,
-                    "ocr_puente_fallido codigo=%s etapa=%s"
-                    % (getattr(exc, "codigo", "desconocida"),
-                       getattr(exc, "etapa", None) or "ocr"),
+                    bytes_derivada = descargar_derivada(existente)
+                    ocr_entrega = procesar_ocr_objetivo(
+                        bytes_derivada,
+                        placa_objetivo_bbox,
+                        transport=ocr_consumidor.get("transport"),
+                        umbral=ocr_consumidor.get("umbral"),
+                        timeout_ms=ocr_consumidor.get("timeout_ms"),
+                        cola_send=ocr_consumidor.get("cola_send"),
+                        ids=ocr_consumidor.get("ids"),
+                        read_ct=int(ocr_consumidor.get("read_ct", 0) or 0),
+                        ref_ejecucion=ref_ejecucion,
+                    ).get("ocr_entrega")
+                except NeuralMaskError as exc:
+                    # Diagnóstico saneado: código y etapa, jamás el mensaje crudo,
+                    # la placa, el token, la URL, la bbox ni los bytes.
+                    log_neuralmask(
+                        "pipeline:entregar_protegidas",
+                        ref_ejecucion,
+                        "ocr_puente_fallido codigo=%s etapa=%s"
+                        % (getattr(exc, "codigo", "desconocida"),
+                           getattr(exc, "etapa", None) or "ocr"),
+                    )
+                    ocr_entrega = None
+                    motivo_placa = motivo_desde_fallo(exc)
+                except Exception as exc:  # noqa: BLE001 — la descarga fallida nunca tumba la corrida
+                    log_neuralmask(
+                        "pipeline:entregar_protegidas",
+                        ref_ejecucion,
+                        "ocr_reuso_fallido clase=%s" % type(exc).__name__,
+                    )
+                    ocr_entrega = None
+                    motivo_placa = MOTIVO_FALLO_DEFINITIVO
+                intento_placa = (
+                    "obtenida"
+                    if isinstance(ocr_entrega, dict)
+                    and ocr_entrega.get("estado") == "entregada"
+                    else "sin_resultado"
                 )
-                ocr_entrega = None
-            except Exception as exc:  # noqa: BLE001 — la descarga fallida nunca tumba la corrida
-                log_neuralmask(
-                    "pipeline:entregar_protegidas",
-                    ref_ejecucion,
-                    "ocr_reuso_fallido clase=%s" % type(exc).__name__,
-                )
-                ocr_entrega = None
-            intento_placa = (
-                "obtenida"
-                if isinstance(ocr_entrega, dict)
-                and ocr_entrega.get("estado") == "entregada"
-                else "sin_resultado"
-            )
+                if intento_placa == "sin_resultado" and motivo_placa is None:
+                    motivo_placa = (
+                        motivo_desde_envelope(ocr_entrega) or MOTIVO_FALLO_DEFINITIVO
+                    )
         return {
             "evidencia_id": evidencia_id, "derivada_id": existente,
             "reutilizada": True, "artefactos": [], "ocr_entrega": ocr_entrega,
-            "intento_placa": intento_placa,
+            "intento_placa": intento_placa, "motivo_placa": motivo_placa,
         }
 
     meta = {}
@@ -196,13 +257,15 @@ def coordinar_redaccion(
     ocr_entrega = None
     # Resultado del intento de lectura para la fila objetivo: sin consumidor o
     # con derivada reutilizada no hubo intento; un fallo del proveedor o una
-    # entrega no utilizable es «intentada sin resultado».
+    # entrega no utilizable es «intentada sin resultado» con su motivo.
     intento_placa = "no_intentada"
+    motivo_placa: str | None = MOTIVO_SIN_CONSUMIDOR
     if ocr_consumidor is not None:
         # El OCR corre SOLO aquí, post-boundary, sobre la derivada ya publicada
         # y marcada (`procesar_imagen` sigue con `ocr_consumidor=None`). Un
         # fallo del proveedor queda aislado: la redacción y el cierre siguen y
         # la lectura se reporta como no utilizable.
+        motivo_placa = None
         try:
             from neuralmask.ocr_placas import procesar_ocr_objetivo
 
@@ -228,15 +291,27 @@ def coordinar_redaccion(
                    getattr(exc, "etapa", None) or "ocr"),
             )
             ocr_entrega = None
+            motivo_placa = motivo_desde_fallo(exc)
+        except Exception as exc:  # noqa: BLE001 — el fallo OCR nunca tumba la corrida
+            log_neuralmask(
+                "pipeline:entregar_protegidas",
+                salida.get("ref_ejecucion", ref_ejecucion),
+                "ocr_puente_fallido clase=%s" % type(exc).__name__,
+            )
+            ocr_entrega = None
+            motivo_placa = MOTIVO_FALLO_DEFINITIVO
         intento_placa = (
             "obtenida"
             if isinstance(ocr_entrega, dict) and ocr_entrega.get("estado") == "entregada"
             else "sin_resultado"
         )
+        if intento_placa == "sin_resultado" and motivo_placa is None:
+            motivo_placa = motivo_desde_envelope(ocr_entrega) or MOTIVO_FALLO_DEFINITIVO
     salida.update({
         "evidencia_id": evidencia_id, "reutilizada": False,
         "artefactos": artefactos, "derivada_id": derivada_id,
         "ocr_entrega": ocr_entrega, "intento_placa": intento_placa,
+        "motivo_placa": motivo_placa,
     })
     return salida
 

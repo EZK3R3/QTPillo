@@ -18,6 +18,10 @@ from qtpillo_worker.orquestacion.analisis import _persistir_lectura_placa
 
 
 class CursorFalso:
+    #: Confirmación por filas que exige el repositorio (T3): el doble declara
+    #: una fila afectada por defecto y cada test lo ajusta si necesita 0.
+    rowcount = 1
+
     def __init__(self, respuestas):
         self.respuestas = list(respuestas)
         self.sentencias: list[tuple[str, tuple]] = []
@@ -93,6 +97,64 @@ class TestRegistrarLecturaObtenida:
         assert "update public.vehiculos_reporte" in sql
         assert "intento_estado = 'obtenida'" in sql
 
+    def test_update_sin_filas_es_fallida(self):
+        # Confirmación por filas (T3): un UPDATE que no afecta filas no declara
+        # «actualizada» — es un fallo observable, nunca un éxito aparente.
+        repo, cursor, _conexion = _repo([("modelo-uuid",), ("fila-objetivo",)])
+        cursor.rowcount = 0
+
+        resultado = repo.registrar_lectura_placa(
+            "rep-1", "ev-2", [0.1, 0.1, 0.2, 0.2], "XYZ98A", 0.88,
+        )
+
+        assert resultado == {"estado": "fallida", "motivo": "escritura_sin_filas"}
+
+    def test_insert_sin_filas_es_fallida(self):
+        repo, cursor, _conexion = _repo([("modelo-uuid",), None])
+        cursor.rowcount = 0
+
+        resultado = repo.registrar_lectura_placa(
+            "rep-1", "ev-1", [0.1, 0.1, 0.2, 0.2], "XYZ98A", 0.88,
+        )
+
+        assert resultado == {"estado": "fallida", "motivo": "escritura_sin_filas"}
+
+    def test_acepta_uuid_en_los_registradores(self):
+        # La base entrega UUID; el registrador acepta la forma equivalente y la
+        # normaliza (T1), de modo que la lectura nunca se pierde por el tipo.
+        from uuid import UUID
+
+        reporte = UUID("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
+        evidencia = UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+        repo, cursor, _conexion = _repo([("modelo-uuid",), ("fila-objetivo",)])
+
+        resultado = repo.registrar_lectura_placa(
+            reporte, evidencia, [0.35, 0.35, 0.3, 0.3], "abc12d", Decimal("0.9300"),
+        )
+
+        assert resultado == {"estado": "actualizada"}
+        select_params = next(
+            params for sql, params in cursor.sentencias
+            if "where reporte_id" in sql.lower()
+        )
+        assert str(reporte) in select_params
+        update_params = next(
+            params for sql, params in cursor.sentencias
+            if "update public.vehiculos_reporte" in sql.lower()
+        )
+        assert str(evidencia) in update_params
+
+    def test_reporte_vacio_es_reporte_invalido_sin_escribir(self):
+        repo, cursor, conexion = _repo([])
+
+        resultado = repo.registrar_lectura_placa(
+            "   ", "ev-1", [0.4, 0.4, 0.2, 0.2], "ABC12D", 0.9,
+        )
+
+        assert resultado == {"estado": "descartada", "motivo": "reporte_invalido"}
+        assert cursor.sentencias == []
+        assert conexion.commits == 0
+
     @pytest.mark.parametrize("texto,confianza,bbox", [
         ("AB12", 0.9, [0.4, 0.4, 0.2, 0.2]),       # forma
         ("ABC12D", 0, [0.4, 0.4, 0.2, 0.2]),       # confianza
@@ -157,6 +219,19 @@ class TestRegistrarIntento:
         assert resultado == {"estado": "descartada", "motivo": "estado_invalido"}
         assert cursor.sentencias == []
         assert conexion.commits == 0
+
+    def test_acepta_uuid(self):
+        from uuid import UUID
+
+        repo, _cursor, _conexion = _repo([("fila-objetivo", None)])
+
+        resultado = repo.registrar_intento_placa(
+            UUID("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"),
+            UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
+            "sin_resultado", [0.4, 0.4, 0.2, 0.2],
+        )
+
+        assert resultado == {"estado": "actualizado", "intento": "sin_resultado"}
 
 
 class TestCosturaProductiva:

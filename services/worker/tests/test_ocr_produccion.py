@@ -541,6 +541,10 @@ class TestReuseOCR:
 
 
 class CursorFalso:
+    #: Confirmación por filas que exige el repositorio (T3): el doble declara
+    #: una fila afectada por defecto y cada test lo ajusta si necesita 0.
+    rowcount = 1
+
     def __init__(self, respuestas):
         self.respuestas = list(respuestas)
         self.sentencias: list[tuple[str, tuple]] = []

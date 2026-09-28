@@ -139,6 +139,42 @@ def normalizar_placa_base(texto: Any) -> str | None:
     return candidato if _PLACA_BASE_RE.match(candidato) else None
 
 
+def _normalizar_identificador(valor: Any) -> str | None:
+    """Normaliza un identificador a ``str`` no vacío, o ``None``.
+
+    La base entrega ``reporte_id``/``evidencia_id`` como ``uuid.UUID``; los
+    registradores aceptan la forma equivalente normalizándola, de modo que la
+    lectura nunca se pierde por la forma del identificador (#7152/#7155). Un
+    ``None``, un booleano, un texto vacío o un valor no normalizable queda
+    ``None``: el llamante responde ``reporte_invalido``/``evidencia_invalida``
+    sin tocar la base. Nunca registra el valor.
+    """
+    if valor is None or isinstance(valor, bool):
+        return None
+    if isinstance(valor, str):
+        return valor.strip() or None
+    if isinstance(valor, UUID):
+        return str(valor)
+    try:
+        texto = str(valor).strip()
+    except Exception:  # noqa: BLE001 — un __str__ roto no tumba el registro
+        return None
+    return texto or None
+
+
+def _filas_afectadas(cur: Any) -> int | None:
+    """Filas afectadas por la última sentencia, o ``None`` sin confirmación.
+
+    Fail-closed: un driver que no informa un ``rowcount`` entero no confirma la
+    escritura, así que el llamante la trata como fallo observable en vez de
+    declarar un «guardado» aparente (CA §escritura, #7155 hallazgo 6).
+    """
+    valor = getattr(cur, "rowcount", None)
+    if isinstance(valor, bool) or not isinstance(valor, int):
+        return None
+    return valor
+
+
 class PostgresRepositorio:
     """Repositorio de las siete fases, con commit y rollback por fase.
 
@@ -323,9 +359,11 @@ class PostgresRepositorio:
         presentarla como «sin lectura». El retorno y el log jamás contienen la
         placa, la confianza ni la bbox.
         """
-        if not isinstance(reporte_id, str) or not reporte_id.strip():
+        reporte_id = _normalizar_identificador(reporte_id)
+        if reporte_id is None:
             return {"estado": "descartada", "motivo": "reporte_invalido"}
-        if not isinstance(evidencia_id, str) or not evidencia_id.strip():
+        evidencia_id = _normalizar_identificador(evidencia_id)
+        if evidencia_id is None:
             return {"estado": "descartada", "motivo": "evidencia_invalida"}
         if isinstance(confianza, bool) or not isinstance(confianza, (int, float, Decimal)):
             return {"estado": "descartada", "motivo": "confianza_invalida"}
@@ -376,6 +414,12 @@ class PostgresRepositorio:
                     """, (evidencia_id, _json(bbox), placa, confianza_num,
                           modelo_ocr_id, str(fila_objetivo[0])))
                     estado, motivo = "actualizada", None
+                # Confirmación por filas: solo una escritura que afecta al menos
+                # una fila declara éxito. 0 filas o un driver sin `rowcount` es
+                # fallo observable, nunca un «guardado» aparente (#7155 hallazgo 6).
+                if not _filas_afectadas(cur):
+                    estado, motivo = "fallida", "escritura_sin_filas"
+                    log.warning("lectura_placa_no_confirmada estado=%s", estado)
         log.info("lectura_placa_registrada estado=%s", estado)
         if motivo is not None:
             return {"estado": estado, "motivo": motivo}
@@ -396,9 +440,11 @@ class PostgresRepositorio:
         se crea únicamente cuando la bbox objetivo es utilizable; si no, no hay
         dónde registrar y se informa ``sin_fila`` sin romper la corrida.
         """
-        if not isinstance(reporte_id, str) or not reporte_id.strip():
+        reporte_id = _normalizar_identificador(reporte_id)
+        if reporte_id is None:
             return {"estado": "descartada", "motivo": "reporte_invalido"}
-        if not isinstance(evidencia_id, str) or not evidencia_id.strip():
+        evidencia_id = _normalizar_identificador(evidencia_id)
+        if evidencia_id is None:
             return {"estado": "descartada", "motivo": "evidencia_invalida"}
         if estado not in ("no_intentada", "en_curso", "sin_resultado"):
             return {"estado": "descartada", "motivo": "estado_invalido"}

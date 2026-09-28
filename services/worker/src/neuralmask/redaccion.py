@@ -29,9 +29,12 @@ from __future__ import annotations
 
 import datetime
 import hashlib
+import logging
 import os
 import struct
 import uuid
+
+_log = logging.getLogger("neuralmask")
 
 CODIGOS_ERROR = (
     "ORIGINAL_NO_EXISTE",
@@ -76,9 +79,17 @@ def error_seguro(codigo: str, reintentable: bool, ref_ejecucion: str) -> dict:
 
 
 def log_neuralmask(fuente: str, ref_ejecucion: str, mensaje: str) -> str:
-    """Linea de log con prefijo, timestamp UTC, fuente y referencia. Sin PII."""
+    """Emite la línea de log y la retorna (compat). Sin PII.
+
+    El módulo la emite DE VERDAD vía ``logging``: construirla y descartarla era
+    el bug de observabilidad de la lectura de placa (#7155 hallazgo 2). Mantiene
+    firma, prefijo, timestamp UTC, fuente y referencia para los llamantes que
+    todavía consumen la cadena retornada.
+    """
     ts = datetime.datetime.now(datetime.timezone.utc).isoformat()
-    return "[NeuralMask] %s fuente=%s ref=%s %s" % (ts, fuente, ref_ejecucion, mensaje)
+    linea = "[NeuralMask] %s fuente=%s ref=%s %s" % (ts, fuente, ref_ejecucion, mensaje)
+    _log.info(linea)
+    return linea
 
 
 def clave_modelo() -> str:
