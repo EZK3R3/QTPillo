@@ -399,4 +399,7 @@ def construir_dependencias_corrida(
     registrar_lectura = getattr(repositorio, "registrar_lectura_placa", None)
     if callable(registrar_lectura):
         deps["registrar_lectura_placa"] = registrar_lectura
+    registrar_intento = getattr(repositorio, "registrar_intento_placa", None)
+    if callable(registrar_intento):
+        deps["registrar_intento_placa"] = registrar_intento
     return deps

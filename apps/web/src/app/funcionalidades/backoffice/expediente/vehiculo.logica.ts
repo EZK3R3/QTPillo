@@ -1,4 +1,4 @@
-import type { EvidenciaOriginal, ExpedienteCompleto } from '../servicios/expediente.service';
+import type { EvidenciaOriginal, ExpedienteCompleto, VehiculoExpediente } from '../servicios/expediente.service';
 import type { HechoVisual } from './modelo';
 
 /**
@@ -213,4 +213,60 @@ export function describirHecho(h: Pick<HechoVisual, 'clave' | 'valor' | 'indeter
 /** El hecho de NeuroCNT con esa clave (el de mayor confianza). */
 export function hechoPorClave(hechos: readonly HechoVisual[], clave: string): HechoVisual | null {
   return [...hechos].filter((h) => h.clave === clave).sort((a, b) => b.confianza - a.confianza)[0] ?? null;
+}
+
+/**
+ * Estado real de la lectura de placa (CA §2.1–2.5). «Placa ilegible» no es un estado del flujo:
+ * un dato legacy marcado ilegible se presenta como lectura no disponible.
+ */
+export type EstadoLecturaPlaca =
+  | 'obtenida'
+  | 'no-intentada'
+  | 'en-curso'
+  | 'sin-resultado'
+  | 'no-disponible'
+  | 'consulta-fallida';
+
+/** Textos literales del CA para los estados sin lectura utilizable (lenguaje no técnico). */
+export const MENSAJE_PLACA: Readonly<Record<Exclude<EstadoLecturaPlaca, 'obtenida'>, string>> = {
+  'no-intentada': 'La placa todavía no se ha leído',
+  'en-curso': 'La placa todavía no se ha leído',
+  'sin-resultado': 'No se pudo leer la placa',
+  'no-disponible': 'Lectura de placa no disponible',
+  'consulta-fallida': 'No pudimos consultar la lectura de placa en este momento',
+};
+
+export interface LecturaPlacaVista {
+  readonly estado: EstadoLecturaPlaca;
+  /** Placa en mayúsculas solo cuando la lectura es utilizable. */
+  readonly texto: string;
+  readonly confianza: number | null;
+  /** Mensaje en lenguaje no técnico cuando la lectura no es utilizable. */
+  readonly mensaje: string;
+}
+
+/**
+ * Estado real de la placa del vehículo objetivo. El fallo de consulta (`consultaFallida`)
+ * se distingue de la ausencia real; una lectura utilizable siempre gana y nunca se presenta
+ * como «sin lectura»; sin intento terminado se dice «todavía no se ha leído».
+ */
+export function presentarLecturaPlaca(
+  vehiculo: Pick<VehiculoExpediente, 'placa' | 'placaLegible' | 'placaConfianza' | 'intentoEstado'> | null | undefined,
+  consultaFallida: boolean,
+): LecturaPlacaVista {
+  if (consultaFallida) {
+    return { estado: 'consulta-fallida', texto: '', confianza: null, mensaje: MENSAJE_PLACA['consulta-fallida'] };
+  }
+  if (vehiculo && !vehiculo.placaLegible) {
+    return { estado: 'no-disponible', texto: '', confianza: null, mensaje: MENSAJE_PLACA['no-disponible'] };
+  }
+  const placa = vehiculo?.placa?.trim();
+  if (placa) {
+    return { estado: 'obtenida', texto: placa.toUpperCase(), confianza: vehiculo?.placaConfianza ?? null, mensaje: '' };
+  }
+  if (vehiculo?.intentoEstado === 'sin_resultado' || vehiculo?.intentoEstado === 'obtenida') {
+    // Sin placa guardada, un intento terminado (o incoherente) es «intentada sin resultado».
+    return { estado: 'sin-resultado', texto: '', confianza: null, mensaje: MENSAJE_PLACA['sin-resultado'] };
+  }
+  return { estado: 'no-intentada', texto: '', confianza: null, mensaje: MENSAJE_PLACA['no-intentada'] };
 }

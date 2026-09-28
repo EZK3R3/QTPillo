@@ -105,8 +105,8 @@ const RESPUESTAS: Readonly<Record<string, unknown[]>> = {
     { id: REDACTADA_2, tipo: 'redactada', orden: 2, derivada_de: ORIGINAL_2, ruta_storage: RUTA_REDACTADA_2, sha256_servidor: hash('d'), hash_coincide: null, integridad_verificada_en: null, detecciones: [] },
   ],
   vehiculos_reporte: [
-    { id: '0e2e0000-0000-4000-8000-000000000301', evidencia_id: ORIGINAL_1, es_objetivo: true, bbox: [0.3, 0.35, 0.4, 0.3], tipo_vehiculo: 'carro', placa: 'QXT127', placa_legible: true, placa_confianza: 0.93 },
-    { id: '0e2e0000-0000-4000-8000-000000000302', evidencia_id: ORIGINAL_2, es_objetivo: true, bbox: [0.28, 0.4, 0.42, 0.28], tipo_vehiculo: 'carro', placa: null, placa_legible: false, placa_confianza: null },
+    { id: '0e2e0000-0000-4000-8000-000000000301', evidencia_id: ORIGINAL_1, es_objetivo: true, bbox: [0.3, 0.35, 0.4, 0.3], tipo_vehiculo: 'carro', placa: 'QXT127', placa_legible: true, placa_confianza: 0.93, intento_estado: 'obtenida', consulta_fallida: false },
+    { id: '0e2e0000-0000-4000-8000-000000000302', evidencia_id: ORIGINAL_2, es_objetivo: true, bbox: [0.28, 0.4, 0.42, 0.28], tipo_vehiculo: 'carro', placa: null, placa_legible: true, placa_confianza: null, intento_estado: 'sin_resultado', consulta_fallida: false },
   ],
   clasificaciones: [
     {
@@ -175,6 +175,8 @@ interface OpcionesIntercepcion {
   readonly auditoria?: unknown[];
   /** Filas sintéticas de `reportes` (para los estados de decisión); por defecto, las de `RESPUESTAS`. */
   readonly reportes?: readonly unknown[];
+  /** Recursos que responden 500 (p. ej. `vehiculos_reporte` para la consulta fallida). */
+  readonly fallar?: readonly string[];
 }
 
 async function interceptar(page: Page, opciones: OpcionesIntercepcion = {}): Promise<Registro> {
@@ -221,6 +223,10 @@ async function interceptar(page: Page, opciones: OpcionesIntercepcion = {}): Pro
     if (!esLectura) {
       registro.escrituras.push(`${metodo} ${recurso}`);
       await route.abort('blockedbyclient');
+      return;
+    }
+    if (opciones.fallar?.includes(recurso)) {
+      await route.fulfill({ status: 500, contentType: 'application/json; charset=utf-8', body: JSON.stringify({ code: 'XX000', message: 'fallo sintético' }) });
       return;
     }
     const filas = respuestas[recurso];
@@ -318,9 +324,12 @@ test.describe('expediente en revisión con datos interceptados (E1, E8)', () => 
     await expect(page.getByTestId('deteccion').first()).toBeVisible();
     await expect(page.getByTestId('aviso-original')).toContainText('El original contiene datos personales');
 
-    // Vehículo objetivo y propuesta sin jerga de motor ni fuentes técnicas.
+    // Vehículo objetivo y propuesta sin jerga de motor ni fuentes técnicas. La placa
+    // utilizable llega a la pantalla y nunca se muestra como «sin lectura».
     await page.locator('#exp-vehiculo').scrollIntoViewIfNeeded();
     await expect(page.getByTestId('tipo-declarado')).toBeVisible();
+    await expect(page.getByTestId('vehiculo-placa')).toContainText('QXT127');
+    await expect(page.getByTestId('vehiculo-placa')).not.toContainText('sin lectura');
     await page.locator('#exp-infraccion').scrollIntoViewIfNeeded();
     await expect(page.getByTestId('ficha-infraccion')).toBeVisible();
     await expect(page.getByTestId('ficha-infraccion')).toContainText('Multa estimada');
@@ -345,14 +354,16 @@ test.describe('expediente en revisión con datos interceptados (E1, E8)', () => 
     await expect(traza).toContainText('Análisis actual · versión 1');
     await expect(traza).not.toContainText('pipeline');
 
-    // Cadena de custodia íntegra y propuestas con sus cuatro alertas.
+    // Cadena de custodia íntegra: la banda es la única afirmación de integridad. Sin
+    // decisiones humanas ni sello no hay tarjetas de firma/fecha ni el texto retirado.
     await page.locator('#exp-cadena').scrollIntoViewIfNeeded();
     await expect(page.getByTestId('chain-timeline')).toBeVisible();
     await expect(page.getByTestId('evento-custodia')).toHaveCount(4);
     await expect(page.getByTestId('cadena-integra')).toContainText('Integridad comprobada para 4 eventos');
-    await expect(page.getByTestId('chain-timeline')).toContainText('Historial sin alteraciones');
-    await expect(page.getByTestId('chain-timeline')).toContainText('Firma de la decisión');
-    await expect(page.getByTestId('chain-timeline')).toContainText('Fecha certificada');
+    await expect(page.getByTestId('chain-timeline')).not.toContainText('Historial sin alteraciones');
+    await expect(page.getByTestId('chain-timeline')).not.toContainText('nada se borró');
+    await expect(page.getByTestId('cadena-firma')).toHaveCount(0);
+    await expect(page.getByTestId('cadena-sellos')).toHaveCount(0);
     await expect(page.getByTestId('chain-timeline')).toContainText('registro de consultas y acciones');
     await expect(page.getByTestId('propuesta')).toHaveCount(2);
     for (const propuesta of await page.getByTestId('propuesta').all()) await expect(propuesta.locator('ul.guardrails li')).toHaveCount(4);
@@ -409,8 +420,83 @@ test.describe('expediente en revisión con datos interceptados (E1, E8)', () => 
     expect(registro.sinFixture).toEqual([]);
   });
 
-  test('guía en lenguaje de revisión, hito pendiente que no es fallo y axe del diálogo en claro y oscuro', async ({ page }) => {
+  test('custodia muestra firma y sello solo con dato; la placa distingue sus estados y la consulta fallida no es lista vacía', async ({ page }) => {
     test.setTimeout(120_000);
+    const clave = `sb-${new URL(URL_SUPABASE).hostname.split('.')[0]}-auth-token`;
+    await page.addInitScript(([k, v]) => localStorage.setItem(k, v), [clave, JSON.stringify(sesionSintetica())] as const);
+    const vehiculo = (placa: string | null, intentoEstado: string, confianza: number | null) => ({
+      id: '0e2e0000-0000-4000-8000-000000000301',
+      evidencia_id: ORIGINAL_1,
+      es_objetivo: true,
+      bbox: [0.3, 0.35, 0.4, 0.3],
+      tipo_vehiculo: 'carro',
+      placa,
+      placa_legible: true,
+      placa_confianza: confianza,
+      intento_estado: intentoEstado,
+      consulta_fallida: false,
+    });
+    const decision = {
+      secuencia: 5,
+      accion: 'decision_registrada',
+      actor_tipo: 'validador',
+      ocurrido_en: '2026-09-14T15:10:00Z',
+      hash: hash('5'),
+      firma: '\\x00',
+      clave_firma_id: null,
+      payload: { accion: 'aprobar', via: 'api', decision_id: '0e2e0000-0000-4000-8000-000000000901' },
+    };
+
+    // (1) Con decisión firmada y sello: firma y fecha aparecen; sin el texto retirado.
+    await conRespuestas(
+      {
+        custodia_eventos: [...(RESPUESTAS['custodia_eventos'] as unknown[]), decision],
+        sellos_tiempo: [{ id: '0e2e0000-0000-4000-8000-000000000801', objetivo_tipo: 'expediente', proveedor: 'opentimestamps', estado: 'fallido', solicitado_en: '2026-09-14T15:11:00Z', confirmado_en: null, hash_sellado: null }],
+        vehiculos_reporte: [vehiculo('QXT127', 'obtenida', 0.93)],
+      },
+      async () => {
+        const registro = await interceptar(page);
+        await page.goto(`/backoffice/${REPORTE}`);
+        await expect(page.getByTestId('expediente-cabecera')).toBeVisible();
+        await expect(page.getByTestId('resumen-vehiculo')).toContainText('Placa QXT127');
+        await page.locator('#exp-vehiculo').scrollIntoViewIfNeeded();
+        await expect(page.getByTestId('vehiculo-placa')).toContainText('QXT127');
+        await page.locator('#exp-cadena').scrollIntoViewIfNeeded();
+        await expect(page.getByTestId('cadena-firma')).toBeVisible();
+        await expect(page.getByTestId('sello-fallido').first()).toBeVisible();
+        await expect(page.getByTestId('chain-timeline')).not.toContainText('Historial sin alteraciones');
+        expect(registro.escrituras).toEqual([]);
+        expect(registro.sinFixture).toEqual([]);
+      },
+    );
+
+    // (2) Sin intento terminado: «La placa todavía no se ha leído».
+    await conRespuestas({ vehiculos_reporte: [vehiculo(null, 'no_intentada', null)] }, async () => {
+      await interceptar(page);
+      await page.goto(`/backoffice/${REPORTE}`);
+      await page.locator('#exp-vehiculo').scrollIntoViewIfNeeded();
+      await expect(page.getByTestId('placa-mensaje')).toContainText('La placa todavía no se ha leído');
+    });
+
+    // (3) Intento terminado sin resultado: «No se pudo leer la placa».
+    await conRespuestas({ vehiculos_reporte: [vehiculo(null, 'sin_resultado', null)] }, async () => {
+      await interceptar(page);
+      await page.goto(`/backoffice/${REPORTE}`);
+      await page.locator('#exp-vehiculo').scrollIntoViewIfNeeded();
+      await expect(page.getByTestId('placa-mensaje')).toContainText('No se pudo leer la placa');
+    });
+
+    // (4) Consulta fallida: mensaje propio, nunca una lista vacía silenciosa.
+    await conRespuestas({ vehiculos_reporte: [vehiculo('QXT127', 'obtenida', 0.93)] }, async () => {
+      const registro = await interceptar(page, { fallar: ['vehiculos_reporte'] });
+      await page.goto(`/backoffice/${REPORTE}`);
+      await page.locator('#exp-vehiculo').scrollIntoViewIfNeeded();
+      await expect(page.getByTestId('placa-mensaje')).toContainText('No pudimos consultar la lectura de placa en este momento');
+      expect(registro.escrituras).toEqual([]);
+    });
+  });
+
+  test('guía en lenguaje de revisión, hito pendiente que no es fallo y axe del diálogo en claro y oscuro', async ({ page }) => {    test.setTimeout(120_000);
     const clave = `sb-${new URL(URL_SUPABASE).hostname.split('.')[0]}-auth-token`;
     await page.addInitScript(([k, v]) => localStorage.setItem(k, v), [clave, JSON.stringify(sesionSintetica())] as const);
     const registro = await interceptar(page);

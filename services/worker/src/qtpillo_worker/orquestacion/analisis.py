@@ -570,6 +570,36 @@ def _resolver_ocr_por_evidencia(
     return resultado if isinstance(resultado, dict) else {}
 
 
+def _registrar_intento_placa(
+    deps: dict[str, Callable[..., Any]],
+    trabajo: dict[str, Any],
+    analisis_id: Any,
+    evidencia_id: str,
+    estado: str,
+    placa_objetivo_por_evidencia: dict[str, Any],
+) -> None:
+    """Registra el resultado del intento cuando no hay lectura utilizable.
+
+    Nunca interrumpe la corrida: si el puerto falta o falla se registra sin
+    exponer placa, bbox ni mensaje crudo. Solo escribe sobre una fila sin placa.
+    """
+    puerto = deps.get("registrar_intento_placa")
+    if not callable(puerto):
+        return
+    try:
+        puerto(
+            trabajo.get("reporte_id"),
+            evidencia_id,
+            estado,
+            placa_objetivo_por_evidencia.get(evidencia_id),
+        )
+    except Exception as exc:  # noqa: BLE001 — un fallo de persistencia no tumba la corrida
+        log.warning(
+            "intento_placa_no_persistido analisis=%s estado=%s clase=%s",
+            analisis_id, estado, type(exc).__name__,
+        )
+
+
 def _persistir_lectura_placa(
     deps: dict[str, Callable[..., Any]],
     trabajo: dict[str, Any],
@@ -580,10 +610,20 @@ def _persistir_lectura_placa(
 ) -> None:
     """Persiste la lectura OCR entregada; nunca interrumpe la corrida.
 
-    La lectura no utilizable deja constancia operativa saneada (sin placa). Un
-    fallo del puerto de persistencia se registra y la corrida continúa: la
-    redacción, la publicación, la clasificación y el cierre no dependen de esto.
+    Con el resultado del intento (`intento_placa`) se registra «obtenida»,
+    «intentada sin resultado» o «aún no intentada» en la fila objetivo; una
+    lectura utilizable siempre queda como «obtenida» (CA §3.4–3.5). La lectura
+    no utilizable deja constancia operativa saneada (sin placa). Un fallo del
+    puerto de persistencia se registra y la corrida continúa: la redacción, la
+    publicación, la clasificación y el cierre no dependen de esto.
     """
+    intento = redaccion.get("intento_placa") if isinstance(redaccion, dict) else None
+    if intento in {"sin_resultado", "no_intentada"}:
+        _registrar_intento_placa(
+            deps, trabajo, analisis_id, evidencia_id, intento,
+            placa_objetivo_por_evidencia,
+        )
+        return
     entrega = redaccion.get("ocr_entrega") if isinstance(redaccion, dict) else None
     if not isinstance(entrega, dict) or not entrega:
         return
@@ -822,6 +862,14 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
             coord = deps["coordinar_redaccion"]
             for evidencia_id in evidencias_ids:
                 try:
+                    if evidencia_id in ocr_por_evidencia:
+                        # El intento de completar la lectura arranca sin acción del
+                        # validador; se deja constancia «en curso» por si la corrida
+                        # se interrumpe antes de tener resultado (CA §3.1).
+                        _registrar_intento_placa(
+                            deps, trabajo, analisis_id, evidencia_id, "en_curso",
+                            placa_objetivo_por_evidencia,
+                        )
                     redaccion = coord(
                         evidencia_id, originales_por_id[evidencia_id],
                         modelo_id=modelo_redaccion,

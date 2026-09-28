@@ -8,7 +8,7 @@ import { codigoConLiteral, propuestaPreferida } from '../propuestas.logica';
 import type { ExpedienteCompleto } from '../servicios/expediente.service';
 import type { MetadatosCaptura } from './modelo';
 import { fichasInfraccion } from './infraccion.logica';
-import { compararTipos, ETIQUETA_FAMILIA, hechoPorClave } from './vehiculo.logica';
+import { compararTipos, ETIQUETA_FAMILIA, hechoPorClave, presentarLecturaPlaca } from './vehiculo.logica';
 
 /**
  * Resumen «en diez segundos» del expediente (T14): QUÉ se denuncia, SOBRE QUÉ vehículo, CON QUÉ respaldo y QUÉ le
@@ -150,7 +150,8 @@ export function resumenCaso(d: ExpedienteCompleto, firmas: Readonly<Record<numbe
     { fuente: 'analisis', valor: objetivo?.tipoVehiculo },
     { fuente: 'neurocnt', valor: typeof hechoPorClave(hechos, 'vehiculo.tipo')?.valor === 'string' ? (hechoPorClave(hechos, 'vehiculo.tipo')?.valor as string) : null },
   ]);
-  const placa = objetivo ? (objetivo.placaLegible && objetivo.placa ? `Placa ${objetivo.placa.toUpperCase()}` : objetivo.placaLegible ? 'Sin lectura de placa' : 'Placa ilegible') : 'Sin lectura de placa';
+  const placaVista = presentarLecturaPlaca(objetivo, d.vehiculosConsultaFallida);
+  const placa = placaVista.estado === 'obtenida' ? `Placa ${placaVista.texto}` : placaVista.mensaje;
   const vehiculo: TarjetaResumen = {
     clave: 'vehiculo',
     titulo: 'Sobre qué vehículo',

@@ -54,6 +54,12 @@ const COLUMNAS_ACTIVIDAD = 'id, accion, actor_tipo, ocurrido_en, resultado' as c
 /** Tamaño de página de la actividad operativa en su ventana (compatible con el volumen actual). */
 export const TAMANO_PAGINA_ACTIVIDAD = 200;
 
+/** Estado del intento de lectura de placa registrado en `vehiculos_reporte` (migración 102). */
+export type EstadoIntentoPlaca = 'no_intentada' | 'en_curso' | 'sin_resultado' | 'obtenida';
+
+/** Columnas de `vehiculos_reporte` que ve el expediente; `intento_estado` distingue 2.2 de 2.3. */
+const COLUMNAS_VEHICULOS = 'id, evidencia_id, es_objetivo, bbox, tipo_vehiculo, placa, placa_legible, placa_confianza, intento_estado' as const;
+
 export interface ReporteExpediente {
   readonly id: string;
   readonly numeroExpediente: string | null;
@@ -122,6 +128,8 @@ export interface VehiculoExpediente {
   readonly placa: string | null;
   readonly placaLegible: boolean;
   readonly placaConfianza: number | null;
+  /** Resultado del intento de lectura (`no_intentada` por defecto en la base). */
+  readonly intentoEstado: EstadoIntentoPlaca;
 }
 
 export interface DecisionPrevia {
@@ -163,6 +171,8 @@ export interface ExpedienteCompleto {
   /** Detecciones por id de evidencia ORIGINAL (las de una derivada se atribuyen a su original). */
   readonly detecciones: Readonly<Record<string, readonly Deteccion[]>>;
   readonly vehiculos: readonly VehiculoExpediente[];
+  /** true si la consulta de `vehiculos_reporte` falló: la pantalla distingue el fallo de la ausencia real. */
+  readonly vehiculosConsultaFallida: boolean;
   readonly score: ScoreExpediente | null;
   readonly propuestas: readonly PropuestaClasificacion[];
   /** false si la lectura de soportes normativos no está permitida o falló. */
@@ -185,6 +195,11 @@ export interface ExpedienteCompleto {
 }
 
 const vacio = <T>(datos: T): Lectura<T> => ({ datos, disponible: false });
+
+/** Normaliza el texto de `intento_estado` al dominio de la vista; un valor raro es «aún no intentada». */
+function aEstadoIntento(valor: string): EstadoIntentoPlaca {
+  return valor === 'en_curso' || valor === 'sin_resultado' || valor === 'obtenida' ? valor : 'no_intentada';
+}
 
 /** Fecha civil (AAAA-MM-DD) de un instante en Bogotá. */
 function fechaBogota(iso: string): string {
@@ -219,7 +234,7 @@ export class ExpedienteService {
     if (error) throw error;
     if (!r) return null;
 
-    const [evidencias, vehiculos, clasificaciones, custodia, auditoria, integridad, decisiones, score, corridas, contexto, neurocnt] =
+    const [evidencias, clasificaciones, custodia, auditoria, integridad, decisiones, score, corridas, contexto, neurocnt, vehiculosRes] =
       await Promise.all([
         c
           .from('evidencias')
@@ -229,10 +244,6 @@ export class ExpedienteService {
           .eq('reporte_id', id)
           .is('purgado_en', null)
           .order('orden'),
-        c
-          .from('vehiculos_reporte')
-          .select('id, evidencia_id, es_objetivo, bbox, tipo_vehiculo, placa, placa_legible, placa_confianza')
-          .eq('reporte_id', id),
         c
           .from('clasificaciones')
           .select('id, fuente, codigo_infraccion, literal, confianza, razonamiento, esquema_valido, guardrails, detalle, creado_en, neurocnt_ejecucion_id')
@@ -279,6 +290,7 @@ export class ExpedienteService {
           .order('version', { ascending: false })
           .order('creado_en', { ascending: false })
           .limit(5),
+        this.vehiculos(id),
       ]);
     if (evidencias.error) throw evidencias.error;
     if (custodia.error) throw custodia.error;
@@ -414,7 +426,7 @@ export class ExpedienteService {
         altoPx: d.alto_px,
       })),
       detecciones,
-      vehiculos: (vehiculos.error ? [] : (vehiculos.data ?? [])).map((v) => ({
+      vehiculos: vehiculosRes.filas.map((v) => ({
         id: v.id,
         evidenciaId: v.evidencia_id,
         esObjetivo: v.es_objetivo,
@@ -423,7 +435,9 @@ export class ExpedienteService {
         placa: v.placa,
         placaLegible: v.placa_legible,
         placaConfianza: v.placa_confianza,
+        intentoEstado: aEstadoIntento(v.intento_estado),
       })),
+      vehiculosConsultaFallida: vehiculosRes.consultaFallida,
       score: filaScore ? { id: filaScore.id, card: esScoreCardV3(filaScore.score_card) ? filaScore.score_card : null } : null,
       propuestas: propuestas.map((p) => ({ ...p, soportes: soportes.porClasificacion.get(p.id) ?? [] })),
       soportesDisponibles: soportes.disponible,
@@ -544,6 +558,19 @@ export class ExpedienteService {
   /** ¿Hay que explicar pico y placa? Si alguien propone C.14 o el motor informó el dígito. */
   private requierePicoPlaca(propuestas: readonly PropuestaClasificacion[]): boolean {
     return propuestas.some((p) => (p.codigo === 'C.14' && p.fuente !== 'humano') || (p.motor?.digito ?? null) !== null);
+  }
+
+  /**
+   * Filas de `vehiculos_reporte` del reporte con un reintento de consulta. Un fallo se distingue
+   * de la ausencia real con `consultaFallida`: la pantalla no convierte el error en lista vacía
+   * (CA §2.4; Inspector #7057). El reintento es solo de consulta, nunca de OCR.
+   */
+  private async vehiculos(id: string) {
+    const consulta = () =>
+      this.supabase.cliente.from('vehiculos_reporte').select(COLUMNAS_VEHICULOS).eq('reporte_id', id);
+    let respuesta = await consulta();
+    if (respuesta.error) respuesta = await consulta();
+    return respuesta.error ? { filas: [], consultaFallida: true } : { filas: respuesta.data ?? [], consultaFallida: false };
   }
 
   private async sellos(reporteId: string, idsEvidencia: readonly string[]): Promise<SelloVista[]> {

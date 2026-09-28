@@ -179,6 +179,7 @@ const SECCIONES: readonly { readonly id: string; readonly etiqueta: string }[] =
                       [comparacion]="comparacionTipos()"
                       [hechos]="hechos()"
                       [vehiculo]="vehiculoObjetivo()"
+                      [consultaFallida]="vehiculosConsultaFallida()"
                     />
                   } @placeholder {
                     <qx-esqueleto [lineas]="4" />
@@ -430,6 +431,7 @@ export class ExpedienteComponent {
     return d ? objetivoDelExpediente(d) : null;
   });
   protected readonly vehiculoObjetivo = computed(() => this.datos()?.vehiculos.find((v) => v.esObjetivo) ?? null);
+  protected readonly vehiculosConsultaFallida = computed(() => this.datos()?.vehiculosConsultaFallida ?? false);
   protected readonly comparacionTipos = computed(() => {
     const d = this.datos();
     const neurocnt = hechoPorClave(this.hechos(), 'vehiculo.tipo')?.valor;

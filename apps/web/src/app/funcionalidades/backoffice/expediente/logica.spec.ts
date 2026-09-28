@@ -23,6 +23,7 @@ import {
   evidenciaPrincipal,
   familiaVehiculo,
   objetivoDelExpediente,
+  presentarLecturaPlaca,
   recorteLupa,
 } from './vehiculo.logica';
 
@@ -175,12 +176,12 @@ describe('resumen: desfase, origen y las cuatro tarjetas', () => {
     const d = expedienteCompleto({
       reporte: { ...base.reporte, estado: 'error_analisis' },
       originales: [{ ...(base.originales[0] as NonNullable<(typeof base.originales)[0]>), hashCoincide: false }],
-      vehiculos: [{ id: 'v', evidenciaId: 'e', esObjetivo: true, bbox: null, tipoVehiculo: 'carro', placa: null, placaLegible: false, placaConfianza: null }],
+      vehiculos: [{ id: 'v', evidenciaId: 'e', esObjetivo: true, bbox: null, tipoVehiculo: 'carro', placa: null, placaLegible: false, placaConfianza: null, intentoEstado: 'sin_resultado' }],
       propuestas: [propuesta({ esquemaValido: false })],
     });
     const [que, vehiculo, respaldo, accion] = resumenCaso(d, {});
     expect(que?.detalle).toContain('Ninguna propuesta cumple su esquema');
-    expect(vehiculo?.detalle).toContain('Placa ilegible');
+    expect(vehiculo?.detalle).toContain('Lectura de placa no disponible');
     expect(respaldo?.detalle).toContain('cotejo de archivos: no coincide');
     expect(respaldo?.tono).toBe('alarma');
     expect(accion?.valor).toBe('Devolver con motivo');
@@ -217,7 +218,7 @@ describe('vehículo objetivo', () => {
   it('objetivo: análisis > dispositivo > zona del tap; la foto principal', () => {
     const d = expedienteCompleto();
     expect(objetivoDelExpediente(d)).toEqual({ evidenciaId: d.originales[0]?.id, bbox: [0.35, 0.45, 0.3, 0.3], fuente: 'dispositivo' });
-    const conAnalisis = { ...d, vehiculos: [{ id: 'v', evidenciaId: d.originales[0]?.id ?? '', esObjetivo: true, bbox: [0.1, 0.1, 0.2, 0.2], tipoVehiculo: 'carro', placa: null, placaLegible: true, placaConfianza: null }] };
+    const conAnalisis = { ...d, vehiculos: [{ id: 'v', evidenciaId: d.originales[0]?.id ?? '', esObjetivo: true, bbox: [0.1, 0.1, 0.2, 0.2], tipoVehiculo: 'carro', placa: null, placaLegible: true, placaConfianza: null, intentoEstado: 'no_intentada' as const }] };
     expect(objetivoDelExpediente(conAnalisis)?.fuente).toBe('analisis');
     const soloTap = { ...d, reporte: { ...d.reporte, metadatos: null } };
     const tap = objetivoDelExpediente(soloTap);
@@ -242,6 +243,18 @@ describe('vehículo objetivo', () => {
     expect(describirHecho({ clave: 'vehiculo.posicion', valor: 'anden', indeterminado: false })).toEqual({ nombre: 'Posición del vehículo', valor: 'sobre el andén' });
     expect(describirHecho({ clave: 'calzada.bloqueada', valor: true, indeterminado: false }).valor).toBe('sí');
     expect(describirHecho({ clave: 'conductor.casco', valor: 'ausente', indeterminado: true }).valor).toBe('indeterminado');
+  });
+
+  it('lectura de placa: utilizable gana; ausencia, sin resultado, consulta fallida y legacy', () => {
+    const v = (placa: string | null, legible: boolean, intentoEstado: 'no_intentada' | 'en_curso' | 'sin_resultado' | 'obtenida') => ({ placa, placaLegible: legible, placaConfianza: 0.9, intentoEstado });
+    expect(presentarLecturaPlaca(v('qxt127', true, 'obtenida'), false)).toMatchObject({ estado: 'obtenida', texto: 'QXT127', confianza: 0.9 });
+    // Una lectura utilizable nunca se presenta como «sin lectura», aunque el intento diga otra cosa.
+    expect(presentarLecturaPlaca(v('qxt127', true, 'no_intentada'), false).estado).toBe('obtenida');
+    expect(presentarLecturaPlaca(v(null, true, 'no_intentada'), false)).toMatchObject({ estado: 'no-intentada', mensaje: 'La placa todavía no se ha leído' });
+    expect(presentarLecturaPlaca(v(null, true, 'en_curso'), false).mensaje).toBe('La placa todavía no se ha leído');
+    expect(presentarLecturaPlaca(v(null, true, 'sin_resultado'), false).mensaje).toBe('No se pudo leer la placa');
+    expect(presentarLecturaPlaca(null, true).mensaje).toBe('No pudimos consultar la lectura de placa en este momento');
+    expect(presentarLecturaPlaca(v(null, false, 'sin_resultado'), false)).toMatchObject({ estado: 'no-disponible', mensaje: 'Lectura de placa no disponible' });
   });
 });
 

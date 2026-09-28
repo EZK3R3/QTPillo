@@ -11,6 +11,7 @@ import {
   ETIQUETA_FUENTE_TIPO,
   describirHecho,
   hechoPorClave,
+  presentarLecturaPlaca,
   recorteLupa,
   type ComparacionTipos,
   type ObjetivoVehiculo,
@@ -97,13 +98,13 @@ const ORIGEN_CAJA: Readonly<Record<ObjetivoVehiculo['fuente'], string>> = {
           <div data-testid="vehiculo-placa">
             <dt>Placa</dt>
             <dd>
-              @if (vehiculo(); as v) {
-                <qx-plate-tag [placa]="v.placa" [legible]="v.placaLegible" [enmascarar]="false" />
-                @if (v.placaConfianza !== null && v.placaLegible) {
-                  <span class="nota">Confianza de lectura estimada: {{ fmt(v.placaConfianza, 2) }}</span>
+              @if (placa().estado === 'obtenida') {
+                <qx-plate-tag [placa]="placa().texto" [legible]="true" [enmascarar]="false" />
+                @if (placa().confianza !== null) {
+                  <span class="nota">Confianza de lectura estimada: {{ fmt(placa().confianza, 2) }}</span>
                 }
               } @else {
-                <span class="nota">Sin lectura de placa del análisis</span>
+                <span class="nota" data-testid="placa-mensaje">{{ placa().mensaje }}</span>
               }
             </dd>
           </div>
@@ -152,10 +153,13 @@ export class VehiculoObjetivoComponent {
   readonly hechos = input<readonly HechoVisual[]>([]);
   /** Vehículo objetivo de `vehiculos_reporte` (placa y lectura), si existe. */
   readonly vehiculo = input<VehiculoExpediente | null>(null);
+  /** La consulta de `vehiculos_reporte` falló: se informa el estado real, no una lista vacía. */
+  readonly consultaFallida = input(false);
 
   protected readonly fmt = formatearNumero;
   protected readonly familia = ETIQUETA_FAMILIA;
   protected readonly fuente = ETIQUETA_FUENTE_TIPO;
+  protected readonly placa = computed(() => presentarLecturaPlaca(this.vehiculo(), this.consultaFallida()));
   protected readonly origenCaja = computed(() => {
     const o = this.objetivo();
     return o ? ORIGEN_CAJA[o.fuente] : '';

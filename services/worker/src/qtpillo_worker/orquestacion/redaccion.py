@@ -74,6 +74,7 @@ def coordinar_redaccion(
         return {
             "evidencia_id": evidencia_id, "derivada_id": existente,
             "reutilizada": True, "artefactos": [], "ocr_entrega": None,
+            "intento_placa": "no_intentada",
         }
 
     meta = {}
@@ -136,6 +137,10 @@ def coordinar_redaccion(
     artefactos = [_artefacto_contractual(artefacto) for artefacto in artefactos]
     derivada_id = salida.get("derivada_id", evidencia_id)
     ocr_entrega = None
+    # Resultado del intento de lectura para la fila objetivo: sin consumidor o
+    # con derivada reutilizada no hubo intento; un fallo del proveedor o una
+    # entrega no utilizable es «intentada sin resultado».
+    intento_placa = "no_intentada"
     if ocr_consumidor is not None:
         # El OCR corre SOLO aquí, post-boundary, sobre la derivada ya publicada
         # y marcada (`procesar_imagen` sigue con `ocr_consumidor=None`). Un
@@ -166,10 +171,15 @@ def coordinar_redaccion(
                    getattr(exc, "etapa", None) or "ocr"),
             )
             ocr_entrega = None
+        intento_placa = (
+            "obtenida"
+            if isinstance(ocr_entrega, dict) and ocr_entrega.get("estado") == "entregada"
+            else "sin_resultado"
+        )
     salida.update({
         "evidencia_id": evidencia_id, "reutilizada": False,
         "artefactos": artefactos, "derivada_id": derivada_id,
-        "ocr_entrega": ocr_entrega,
+        "ocr_entrega": ocr_entrega, "intento_placa": intento_placa,
     })
     return salida
 

@@ -96,13 +96,15 @@ async function pintar(entradas: Entradas) {
 }
 
 describe('ChainTimelineComponent', () => {
-  it('eventos que no se firman no llevan marca de firma; el resumen dice «Sin firma» cuando ninguno lo está', async () => {
-    const { porTestid, todos } = await pintar({ eventos: EVENTOS, integridad: INTEGRA });
+  it('sin decisiones ni sello no hay tarjetas de garantía: la banda es la única afirmación de integridad', async () => {
+    const { porTestid, todos, raiz } = await pintar({ eventos: EVENTOS, integridad: INTEGRA });
     expect(todos('evento-custodia')).toHaveLength(2);
     expect(todos('evento-sin-firma')).toHaveLength(0);
     expect(todos('evento-firmado')).toHaveLength(0);
-    expect(porTestid('cadena-firma')?.textContent).toContain('Sin firma');
-    expect(porTestid('cadena-firma')?.textContent).not.toContain('Pendiente');
+    expect(porTestid('cadena-firma')).toBeNull();
+    expect(porTestid('cadena-sellos')).toBeNull();
+    expect(raiz.textContent).not.toContain(['Historial', 'sin', 'alteraciones'].join(' '));
+    expect(raiz.textContent).not.toContain(['nada', 'se', 'borró'].join(' '));
     expect(porTestid('cadena-integra')).not.toBeNull();
     expect(todos('evento-custodia').map((e) => e.getAttribute('role'))).toEqual(['listitem', 'listitem']);
   });
@@ -110,7 +112,7 @@ describe('ChainTimelineComponent', () => {
   it('decision_registrada sin firma: aviso (la API no tenía clave), no alarma', async () => {
     const { porTestid, todos } = await pintar({ eventos: [...EVENTOS, { ...DECISION, firmado: false }], integridad: INTEGRA });
     expect(todos('evento-sin-firma')).toHaveLength(1);
-    expect(porTestid('cadena-firma')?.textContent).toContain('La decisión no tiene firma');
+    expect(porTestid('cadena-firma')?.textContent?.trim()).toBe('Sin firma');
     expect(porTestid('cadena-firma-alarma')).toBeNull();
     expect(todos('evento-custodia')[2]?.dataset['alarma']).toBeUndefined();
   });
@@ -182,9 +184,26 @@ describe('ChainTimelineComponent', () => {
 
   it('sin eventos el resumen de firma queda «Pendiente» y no hay lista', async () => {
     const { porTestid, raiz } = await pintar({ eventos: [] });
-    expect(porTestid('cadena-firma')?.textContent?.trim()).toBe('Pendiente');
+    expect(porTestid('cadena-firma')).toBeNull();
     expect(porTestid('cadena-sin-verificar')).not.toBeNull();
     expect(raiz.textContent).toContain('La cadena todavía no tiene eventos visibles.');
+  });
+
+  it('cadena rota con firma en alarma y sello fallido: avisos accionables y firma/sello separados', async () => {
+    const rota: IntegridadCadena = { integra: false, eventos: 3, primeraRuptura: 2, hashCabeza: null };
+    const { porTestid, raiz } = await pintar({
+      eventos: [...EVENTOS, DECISION],
+      integridad: rota,
+      firmas: { 3: { ...VALIDA, estado: 'invalida' } },
+      sellos: [{ id: 's3', objetivo: 'expediente', proveedor: 'opentimestamps', estado: 'fallido', solicitadoEn: '2026-09-14T15:00:00Z', confirmadoEn: null }],
+    });
+    expect(porTestid('cadena-rota')?.textContent).toContain('No decidas');
+    expect(raiz.textContent).not.toContain(['nada', 'se', 'borró'].join(' '));
+    expect(raiz.textContent).not.toContain(['sin', 'alteraciones'].join(' '));
+    expect(porTestid('cadena-firma-alarma')?.textContent).toContain('escala a administración');
+    expect(porTestid('sello-fallido')?.textContent).toContain('reintentarlo');
+    expect(porTestid('cadena-firma')?.textContent).toContain('con alerta: 1');
+    expect(porTestid('cadena-sellos')).not.toBeNull();
   });
 
   it('el límite de 200 registros se declara también cuando no hay actividad operativa', async () => {

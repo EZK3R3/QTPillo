@@ -212,6 +212,7 @@ export function expedienteCompleto(parcial: Partial<ExpedienteCompleto> = {}): E
     derivadas: [{ id: REDACTADA, tipo: 'redactada', derivadaDe: ORIGINAL, ruta: `${REPORTE}/${REDACTADA}.jpg`, anchoPx: 1280, altoPx: 960 }],
     detecciones: {},
     vehiculos: [],
+    vehiculosConsultaFallida: false,
     score: null,
     propuestas: [propuesta(), motorPicoPlaca()],
     soportesDisponibles: true,

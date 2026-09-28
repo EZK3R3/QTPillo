@@ -73,10 +73,15 @@ Orden de `BACKOFFICE_ROUTES`: `''`, `metricas`, `mapa`, `integracion`, `verifica
     «Firma inválida ✗» como alarma, «N de M firmas verificadas en este navegador»); cada evento con su ícono de actor
     y un detalle con la guía del evento, el payload traducido y las alarmas comprobables; sellos explicados
     (`pendiente` no es alarma) y la actividad de `auditoria_log` aparte, sin hash. Las decisiones registradas muestran
-    la firma verificada de su evento. Tras una decisión por la API
+    la firma verificada de su evento. La banda de integridad es la ÚNICA afirmación de integridad: no hay tarjeta
+    «Historial sin alteraciones»; firma y sello se muestran solo cuando hay algo que reportar (con decisiones / con
+    sello) y en lenguaje simple. Tras una decisión por la API
     muestra `decision_registrada.v1` como `evento-custodia-inmediato` (firma y sello) hasta que la recarga
     trae el evento desde la base, que es la fuente.
-  - Vehículos con `qx-plate-tag` en claro (V/A) y «— ilegible —» cuando corresponde. El autor se
+  - Vehículos con `qx-plate-tag` en claro (V/A). La lectura de placa dice el estado real: placa + confianza estimada
+    si es utilizable; «La placa todavía no se ha leído» sin intento terminado; «No se pudo leer la placa» si el intento
+    terminó sin resultado; «No pudimos consultar la lectura de placa en este momento» si falló la consulta. El estado
+    «ilegible» no sale del flujo automático. El autor se
     muestra como «ciudadano»; su id no sale del servicio.
 - **Decisión** (`decision.logica.ts`, `decision.service.ts`, [`decision/`](decision/README.md)): cuatro acciones
   con el mismo peso; aprobar exige código, literal (si el código tiene literales) y la casilla «Confirmo el

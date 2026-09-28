@@ -13,11 +13,11 @@ export interface PresentacionPlaca {
 }
 
 /**
- * Qué se pinta: `— ilegible —` si `placa_legible = false` (nunca una placa a medias),
+ * Qué se pinta: `— no disponible —` si `placa_legible = false` (nunca una placa a medias),
  * `— sin lectura —` si aún no hay placa, y la placa (enmascarada salvo que el llamante sea backoffice).
  */
 export function presentarPlaca(placa: string | null | undefined, legible: boolean, enmascarar: boolean): PresentacionPlaca {
-  if (!legible) return { texto: '— ilegible —', legible: false };
+  if (!legible) return { texto: '— no disponible —', legible: false };
   if (!placa || !placa.trim()) return { texto: '— sin lectura —', legible: false };
   return { texto: enmascarar ? enmascararPlaca(placa) : placa.trim().toUpperCase(), legible: true };
 }

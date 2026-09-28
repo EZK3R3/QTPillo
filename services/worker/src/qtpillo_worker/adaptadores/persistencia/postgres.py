@@ -270,7 +270,9 @@ class PostgresRepositorio:
         (fail-closed, sin corregir ni inventar caracteres). Sin el alta del
         modelo la lectura no se registra. La fila objetivo del reporte se crea
         si no existe y se actualiza si existe (nunca un INSERT ciego que rompa
-        ``vehiculos_objetivo_uq``). El retorno y el log jamás contienen la
+        ``vehiculos_objetivo_uq``). Toda lectura utilizable se persiste con
+        ``intento_estado='obtenida'``: ningún descarte ni fallo posterior puede
+        presentarla como «sin lectura». El retorno y el log jamás contienen la
         placa, la confianza ni la bbox.
         """
         if not isinstance(reporte_id, str) or not reporte_id.strip():
@@ -310,8 +312,9 @@ class PostgresRepositorio:
                     self._ejecutar(cur, """
                         insert into public.vehiculos_reporte
                           (reporte_id, evidencia_id, es_objetivo, bbox, placa,
-                           placa_confianza, modelo_ocr_id)
-                        values (%s, %s, true, %s::jsonb, %s, %s, %s)
+                           placa_confianza, modelo_ocr_id, intento_estado,
+                           consulta_fallida)
+                        values (%s, %s, true, %s::jsonb, %s, %s, %s, 'obtenida', false)
                     """, (reporte_id, evidencia_id, _json(bbox), placa,
                           confianza_num, modelo_ocr_id))
                     estado, motivo = "registrada", None
@@ -319,7 +322,8 @@ class PostgresRepositorio:
                     self._ejecutar(cur, """
                         update public.vehiculos_reporte
                            set evidencia_id = %s, bbox = %s::jsonb, placa = %s,
-                               placa_confianza = %s, modelo_ocr_id = %s
+                               placa_confianza = %s, modelo_ocr_id = %s,
+                               intento_estado = 'obtenida', consulta_fallida = false
                          where id = %s
                     """, (evidencia_id, _json(bbox), placa, confianza_num,
                           modelo_ocr_id, str(fila_objetivo[0])))
@@ -328,6 +332,56 @@ class PostgresRepositorio:
         if motivo is not None:
             return {"estado": estado, "motivo": motivo}
         return {"estado": estado}
+
+    def registrar_intento_placa(
+        self,
+        reporte_id: Any,
+        evidencia_id: Any,
+        estado: Any,
+        bbox_objetivo: Any = None,
+    ) -> dict[str, Any]:
+        """Registra el resultado del intento de lectura cuando NO hay lectura utilizable.
+
+        ``estado`` admite ``no_intentada`` / ``en_curso`` / ``sin_resultado``. Solo
+        se escribe sobre la fila objetivo cuando su ``placa`` es NULL: una lectura
+        utilizable nunca se degrada a «sin lectura» (CA §3.5). Si la fila no existe
+        se crea únicamente cuando la bbox objetivo es utilizable; si no, no hay
+        dónde registrar y se informa ``sin_fila`` sin romper la corrida.
+        """
+        if not isinstance(reporte_id, str) or not reporte_id.strip():
+            return {"estado": "descartada", "motivo": "reporte_invalido"}
+        if not isinstance(evidencia_id, str) or not evidencia_id.strip():
+            return {"estado": "descartada", "motivo": "evidencia_invalida"}
+        if estado not in ("no_intentada", "en_curso", "sin_resultado"):
+            return {"estado": "descartada", "motivo": "estado_invalido"}
+        with self._fase("registrar_intento_placa") as cur:
+            self._ejecutar(
+                cur,
+                "select id::text, placa from public.vehiculos_reporte "
+                "where reporte_id = %s and es_objetivo limit 1",
+                (reporte_id,),
+            )
+            fila = cur.fetchone()
+            if fila is not None and fila[0] is not None:
+                if fila[1] is not None:
+                    # Hay lectura utilizable: el intento no la pisa (CA §3.5).
+                    return {"estado": "conservada", "intento": estado}
+                self._ejecutar(
+                    cur,
+                    "update public.vehiculos_reporte set intento_estado = %s "
+                    "where id = %s and placa is null",
+                    (estado, str(fila[0])),
+                )
+                return {"estado": "actualizado", "intento": estado}
+            bbox = _bbox_objetivo(bbox_objetivo)
+            if bbox is None:
+                return {"estado": "sin_fila", "motivo": "bbox_no_utilizable"}
+            self._ejecutar(cur, """
+                insert into public.vehiculos_reporte
+                  (reporte_id, evidencia_id, es_objetivo, bbox, intento_estado)
+                values (%s, %s, true, %s::jsonb, %s)
+            """, (reporte_id, evidencia_id, _json(bbox), estado))
+            return {"estado": "registrado", "intento": estado}
 
     def preparar_benchmark_recaptura(self, version: str, particion: str = "test") -> list[dict[str, Any]]:
         """Obtiene solo metadatos autorizados; los bytes los resuelve Storage en memoria."""

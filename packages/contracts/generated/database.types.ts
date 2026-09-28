@@ -3945,10 +3945,12 @@ export type Database = {
         Row: {
           bbox: Json
           color: string | null
+          consulta_fallida: boolean
           creado_en: string
           es_objetivo: boolean
           evidencia_id: string
           id: string
+          intento_estado: string
           marca: string | null
           modelo_ocr_id: string | null
           placa: string | null
@@ -3962,10 +3964,12 @@ export type Database = {
         Insert: {
           bbox: Json
           color?: string | null
+          consulta_fallida?: boolean
           creado_en?: string
           es_objetivo?: boolean
           evidencia_id: string
           id?: string
+          intento_estado?: string
           marca?: string | null
           modelo_ocr_id?: string | null
           placa?: string | null
@@ -3979,10 +3983,12 @@ export type Database = {
         Update: {
           bbox?: Json
           color?: string | null
+          consulta_fallida?: boolean
           creado_en?: string
           es_objetivo?: boolean
           evidencia_id?: string
           id?: string
+          intento_estado?: string
           marca?: string | null
           modelo_ocr_id?: string | null
           placa?: string | null

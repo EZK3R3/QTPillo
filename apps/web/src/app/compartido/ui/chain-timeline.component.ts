@@ -13,7 +13,7 @@ import {
   type EventoCustodiaVista,
 } from './evento-custodia.component';
 import { formatearFechaHora } from './formato-es-co';
-import { qxBase, qxClave, qxSello } from './iconos-expediente';
+import { qxClave, qxSello } from './iconos-expediente';
 
 export { ETIQUETA_ACCION_CUSTODIA, ETIQUETA_ACTOR, type EstadoPunto, type EventoCustodiaVista };
 
@@ -105,7 +105,7 @@ export function estadoPunto(secuencia: number, integridad: IntegridadCadena | nu
   selector: 'qx-chain-timeline',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [AvisoComponent, NgIcon, EventoCustodiaComponent],
-  viewProviders: [provideIcons({ qxBase, qxClave, qxSello })],
+  viewProviders: [provideIcons({ qxClave, qxSello })],
   host: { 'data-testid': 'chain-timeline' },
   template: `
     @if (integridad(); as i) {
@@ -124,39 +124,36 @@ export function estadoPunto(secuencia: number, integridad: IntegridadCadena | nu
       </qx-aviso>
     }
 
-    <ul class="garantias" aria-label="Qué garantiza cada comprobación">
-      <li>
-        <ng-icon name="qxBase" size="20" strokeWidth="1.5" aria-hidden="true" />
-        <div>
-          <p class="rotulo">Historial sin alteraciones</p>
-          <p>Se recalcula el enlace de cada evento con el anterior: nada se borró, reordenó ni alteró.</p>
-        </div>
-      </li>
-      <li [attr.data-alarma]="resumen().alarmas ? 'true' : null">
-        <ng-icon name="qxClave" size="20" strokeWidth="1.5" aria-hidden="true" />
-        <div>
-          <p class="rotulo">Firma de la decisión</p>
-          <p data-testid="cadena-firma">{{ textoFirmas() }}</p>
-        </div>
-      </li>
-      <li>
-        <ng-icon name="qxSello" size="20" strokeWidth="1.5" aria-hidden="true" />
-        <div>
-          <p class="rotulo">Fecha certificada</p>
-          <div data-testid="cadena-sellos">
-            @for (s of sellos(); track s.id) {
-              <p class="sello" [attr.data-estado]="s.estado" [attr.data-testid]="'sello-' + s.estado">
-                Sello de tiempo {{ estadoSello(s.estado) }} para este {{ objetivo(s.objetivo) }}
-                {{ s.confirmadoEn ? '· confirmado ' + fecha(s.confirmadoEn) : '· pedido ' + fecha(s.solicitadoEn) }}.
-                <span class="nota">{{ sello(s.estado).texto }}</span>
-              </p>
-            } @empty {
-              <p>No hay sello de tiempo registrado. Puede no estar configurado; consultá a administración si lo necesitás.</p>
-            }
-          </div>
-        </div>
-      </li>
-    </ul>
+    @if (hayDecisiones() || sellos().length) {
+      <ul class="garantias" aria-label="Qué garantiza cada comprobación">
+        @if (hayDecisiones()) {
+          <li [attr.data-alarma]="resumen().alarmas ? 'true' : null">
+            <ng-icon name="qxClave" size="20" strokeWidth="1.5" aria-hidden="true" />
+            <div>
+              <p class="rotulo">Firma de la decisión</p>
+              <p data-testid="cadena-firma">{{ textoFirmas() }}</p>
+            </div>
+          </li>
+        }
+        @if (sellos().length) {
+          <li>
+            <ng-icon name="qxSello" size="20" strokeWidth="1.5" aria-hidden="true" />
+            <div>
+              <p class="rotulo">Fecha certificada</p>
+              <div data-testid="cadena-sellos">
+                @for (s of sellos(); track s.id) {
+                  <p class="sello" [attr.data-estado]="s.estado" [attr.data-testid]="'sello-' + s.estado">
+                    Sello de tiempo {{ estadoSello(s.estado) }} para este {{ objetivo(s.objetivo) }}
+                    {{ s.confirmadoEn ? '· confirmado ' + fecha(s.confirmadoEn) : '· pedido ' + fecha(s.solicitadoEn) }}.
+                    <span class="nota">{{ sello(s.estado).texto }}</span>
+                  </p>
+                }
+              </div>
+            </div>
+          </li>
+        }
+      </ul>
+    }
     @if (resumen().alarmas) {
       <qx-aviso tono="danger" titulo="Firma con alarma" testid="cadena-firma-alarma">
         {{ resumen().alarmas === 1 ? 'Un evento firmado tiene una alarma' : resumen().alarmas + ' eventos firmados tienen alarmas' }}: la firma no verifica con la clave pública registrada o la clave no estaba vigente en ese instante. No confíes en esa decisión: escala a administración con el número y la secuencia.
@@ -336,13 +333,11 @@ export class ChainTimelineComponent {
   });
   /** Actividad más reciente: la primera fila del historial ya ordenado (`ocurrido_en DESC, id DESC`). */
   protected readonly ultimaActividad = computed<EventoAuditoriaVista | null>(() => this.auditoria()[0] ?? null);
+  /** Hay decisiones humanas registradas: la firma solo se muestra cuando hay algo que reportar. */
+  protected readonly hayDecisiones = computed(() => this.eventos().some((e) => e.accion === 'decision_registrada'));
   protected readonly textoFirmas = computed(() => {
     const r = this.resumen();
-    const decisionesSinFirma = this.eventos().filter((e) => e.accion === 'decision_registrada' && !e.firmado).length;
-    if (!r.firmados) {
-      if (decisionesSinFirma) return 'La decisión no tiene firma: la API no tenía clave configurada al decidir.';
-      return this.eventos().length ? 'Sin firma: ningún evento firmado todavía (solo se firma la decisión humana).' : 'Pendiente';
-    }
+    if (!r.firmados) return 'Sin firma';
     if (!this.firmas()) return `${r.firmados} ${r.firmados === 1 ? 'evento firmado' : 'eventos firmados'}; esta vista no verifica firmas.`;
     const partes = [`Decisiones con firma comprobada: ${r.verificadas}/${r.firmados}`];
     if (r.pendientes) partes.push(`pendientes: ${r.pendientes}`);

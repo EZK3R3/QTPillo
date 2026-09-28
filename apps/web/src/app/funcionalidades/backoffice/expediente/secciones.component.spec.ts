@@ -237,7 +237,7 @@ describe('VehiculoObjetivoComponent', () => {
       punto: { x: 0.5, y: 0.6 },
       comparacion,
       hechos: HECHOS,
-      vehiculo: { id: 'v', evidenciaId: 'e1', esObjetivo: true, bbox: null, tipoVehiculo: 'carro', placa: 'qxt127', placaLegible: true, placaConfianza: 0.93 },
+      vehiculo: { id: 'v', evidenciaId: 'e1', esObjetivo: true, bbox: null, tipoVehiculo: 'carro', placa: 'qxt127', placaLegible: true, placaConfianza: 0.93, intentoEstado: 'obtenida' },
     });
     const lupa = porTestid('lupa-objetivo');
     expect(lupa?.dataset['fuente']).toBe('dispositivo');
@@ -257,10 +257,36 @@ describe('VehiculoObjetivoComponent', () => {
     });
     expect(sinUrl.porTestid('lupa-vacia')?.textContent).toContain('No se puede ampliar la imagen');
     expect(sinUrl.raiz.textContent).toContain('Ninguna fuente determinó el tipo');
-    expect(sinUrl.porTestid('vehiculo-placa')?.textContent).toContain('Sin lectura de placa');
+    expect(sinUrl.porTestid('vehiculo-placa')?.textContent).toContain('La placa todavía no se ha leído');
     TestBed.resetTestingModule();
     const sinObjetivo = await pintar(VehiculoObjetivoComponent, { comparacion: compararTipos([]) });
     expect(sinObjetivo.porTestid('lupa-vacia')?.textContent).toContain('No hay un vehículo señalado automáticamente');
+  });
+
+  it('estados de placa: utilizable, todavía-no, no-se-pudo, consulta-fallida y legacy no disponible', async () => {
+    const base = { comparacion: compararTipos([]) };
+    const caso = (vehiculo: Record<string, unknown> | null, consultaFallida = false) =>
+      pintar(VehiculoObjetivoComponent, { ...base, vehiculo, consultaFallida });
+    const vehiculo = (placa: string | null, legible: boolean, intentoEstado: string, confianza: number | null = null) => ({
+      id: 'v', evidenciaId: 'e1', esObjetivo: true, bbox: null, tipoVehiculo: 'carro', placa, placaLegible: legible, placaConfianza: confianza, intentoEstado,
+    });
+
+    const utilizable = await caso(vehiculo('qxt127', true, 'obtenida', 0.93));
+    expect(utilizable.porTestid('vehiculo-placa')?.textContent).toContain('QXT127');
+    expect(utilizable.porTestid('vehiculo-placa')?.textContent).toContain('Confianza de lectura estimada: 0,93');
+    expect(utilizable.porTestid('vehiculo-placa')?.textContent).not.toContain('sin lectura');
+    TestBed.resetTestingModule();
+    expect((await caso(vehiculo(null, true, 'no_intentada'))).porTestid('placa-mensaje')?.textContent).toBe('La placa todavía no se ha leído');
+    TestBed.resetTestingModule();
+    expect((await caso(vehiculo(null, true, 'en_curso'))).porTestid('placa-mensaje')?.textContent).toBe('La placa todavía no se ha leído');
+    TestBed.resetTestingModule();
+    expect((await caso(vehiculo(null, true, 'sin_resultado'))).porTestid('placa-mensaje')?.textContent).toBe('No se pudo leer la placa');
+    TestBed.resetTestingModule();
+    expect((await caso(null, true)).porTestid('placa-mensaje')?.textContent).toBe('No pudimos consultar la lectura de placa en este momento');
+    TestBed.resetTestingModule();
+    const legacy = await caso(vehiculo(null, false, 'sin_resultado'));
+    expect(legacy.porTestid('placa-mensaje')?.textContent).toBe('Lectura de placa no disponible');
+    expect(legacy.porTestid('vehiculo-placa')?.textContent).not.toContain('ilegible');
   });
 });
 

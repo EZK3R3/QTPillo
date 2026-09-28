@@ -8,8 +8,8 @@ describe('PlateTag (§9.4)', () => {
     expect(enmascararPlaca('AB')).toBe('••');
   });
 
-  it('ilegible nunca muestra una placa a medias', () => {
-    expect(presentarPlaca('ABC123', false, false)).toEqual({ texto: '— ilegible —', legible: false });
+  it('no disponible nunca muestra una placa a medias', () => {
+    expect(presentarPlaca('ABC123', false, false)).toEqual({ texto: '— no disponible —', legible: false });
     expect(presentarPlaca(null, true, true)).toEqual({ texto: '— sin lectura —', legible: false });
     expect(presentarPlaca('abc123', true, false)).toEqual({ texto: 'ABC123', legible: true });
     expect(presentarPlaca('ABC123', true, true).texto).toBe('A••••3');

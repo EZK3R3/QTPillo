@@ -126,7 +126,7 @@ function expediente(esPropio = false): ExpedienteCompleto {
     ],
     detecciones: { [ORIGINAL]: leerDetecciones([{ clase: 'persona', bbox: [0, 0, 0.1, 0.3], confianza: 0.6 }]) },
     vehiculos: [
-      { id: 'v1', evidenciaId: ORIGINAL, esObjetivo: true, bbox: [0.1, 0.1, 0.3, 0.3], tipoVehiculo: 'carro', placa: 'QXT127', placaLegible: true, placaConfianza: 0.93 },
+      { id: 'v1', evidenciaId: ORIGINAL, esObjetivo: true, bbox: [0.1, 0.1, 0.3, 0.3], tipoVehiculo: 'carro', placa: 'QXT127', placaLegible: true, placaConfianza: 0.93, intentoEstado: 'obtenida' },
     ],
     score: { id: SCORE, card: card() },
     propuestas: [
@@ -158,6 +158,7 @@ function expediente(esPropio = false): ExpedienteCompleto {
       },
     ],
     soportesDisponibles: true,
+    vehiculosConsultaFallida: false,
     custodia: [
       { secuencia: 1, accion: 'reporte_creado', actorTipo: 'ciudadano', ocurridoEn: '2026-09-14T14:00:00Z', hash: 'b'.repeat(64), firmado: false },
       { secuencia: 2, accion: 'score_calculado', actorTipo: 'sistema', ocurridoEn: '2026-09-14T14:05:00Z', hash: 'c'.repeat(64), firmado: false },
@@ -306,10 +307,12 @@ describe('ExpedienteComponent', { timeout: 20_000 }, () => {
     expect(porTestid('aviso-regla-sin-cotejar-propuestas')).not.toBeNull();
     expect(porTestid('pico-placa')?.textContent).toContain('no informó el dígito');
 
-    // ChainTimeline desde custodia_eventos: ningún evento firmado (solo se firma la decisión humana).
+    // ChainTimeline desde custodia_eventos: sin decisiones humanas no hay tarjeta de firma
+    // ni afirmación de «historial sin alteraciones»; la banda es la única afirmación.
     expect(todos('evento-custodia')).toHaveLength(2);
     expect(porTestid('cadena-integra')).not.toBeNull();
-    expect(porTestid('cadena-firma')?.textContent).toContain('ningún evento firmado todavía');
+    expect(porTestid('cadena-firma')).toBeNull();
+    expect(raiz.textContent).not.toContain('Historial sin alteraciones');
     expect(todos('evento-sin-firma')).toHaveLength(0);
     expect(porTestid('evento-custodia-inmediato')).toBeNull();
 
