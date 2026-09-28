@@ -354,13 +354,13 @@ def procesar_imagen(
             metadata = dict(meta_base)
             metadata["regiones_redactadas"] = regiones_red
             objeto = publicar_derivada("redactada", redactada, metadata, modelo_id)
-            artefactos.append(objeto)
             if confirmar_derivada is not None:
                 objeto = confirmar_derivada(objeto)
+            artefactos.append(objeto)
             mini_objeto = publicar_derivada("miniatura", miniatura, metadata, modelo_id)
-            artefactos.append(mini_objeto)
             if confirmar_derivada is not None:
-                confirmar_derivada(mini_objeto)
+                mini_objeto = confirmar_derivada(mini_objeto)
+            artefactos.append(mini_objeto)
         else:
             try:
                 objeto = (

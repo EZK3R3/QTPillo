@@ -182,7 +182,63 @@ def _escritores():
     return escribir, confirmar, publicaciones, marcadas
 
 
+def _escritores_forma_real():
+    """Dobles con la FORMA real de producción (heurística `corrección urgente`).
+
+    `composicion.escribir_derivada` devuelve un artefacto SIN `"id"`, y
+    `PostgresRepositorio.registrar_derivada` devuelve `{**artefacto, "id": <id>}`.
+    El fake conveniente `_escritores` inyecta `"id"` ya en la escritura y hace
+    identidad en la confirmación: esa costura NO existe en producción y ocultaba
+    el `KeyError: 'id'` de `orquestacion/redaccion.py:108`.
+    """
+    publicaciones = []
+    confirmaciones = []
+    marcadas = []
+
+    def escribir(eid, tipo, contenido, *, ancho_px, alto_px, modelo_id,
+                 regiones_redactadas=None):
+        artefacto = {
+            "evidencia_id": eid, "tipo": tipo,
+            "ruta_storage": f"{eid}/{eid}_{tipo}.jpg",
+            "sha256": hashlib.sha256(contenido).hexdigest(),
+            "mime": "image/jpeg", "tamano_bytes": len(contenido),
+            "ancho_px": ancho_px, "alto_px": alto_px, "modelo_id": modelo_id,
+            "regiones_redactadas": regiones_redactadas,
+        }
+        publicaciones.append(artefacto)
+        return artefacto
+
+    def confirmar(artefacto):
+        confirmado = {**artefacto, "id": f"confirmada-{artefacto['tipo']}"}
+        confirmaciones.append(confirmado)
+        return confirmado
+
+    return escribir, confirmar, publicaciones, confirmaciones, marcadas
+
+
 class TestWiringOCR:
+    def test_marca_derivada_con_id_confirmado_costura_real(self):
+        # Regresión HF-pipeline-derivada-confirmada: antes del fix el pipeline
+        # apilaba el objeto PRE-confirmación (sin "id") y `marcar_derivada_verificada`
+        # levantaba KeyError, abortando OCR/VLM. Aquí la escritura no trae "id" y
+        # la confirmación sí, como en producción.
+        escribir, confirmar, publicaciones, _conf, marcadas = _escritores_forma_real()
+        salida = coordinar_redaccion(
+            "ev-1", _imagen_jpeg(), modelo_id=MODELO_PERFIL,
+            detecciones=[{"clase": "placa", "bbox": [0.4, 0.4, 0.2, 0.2], "confianza": 0.9}],
+            placa_objetivo_bbox=[0.4, 0.4, 0.2, 0.2],
+            consultar_derivada=lambda *_a: None,
+            escribir_derivada=escribir, confirmar_registro=confirmar,
+            marcar_derivada_verificada=marcadas.append,
+            ocr_consumidor=None,
+        )
+
+        # El pre-confirm NO trae `id`: marcar con él levantaría KeyError.
+        assert "id" not in publicaciones[0]
+        # Se marca con el id CONFIRMADO, sin KeyError.
+        assert marcadas == ["confirmada-redactada"]
+        assert salida["derivada_id"] == "confirmada-redactada"
+
     def test_entrega_ocr_desde_derivada_protegida_sin_red(self):
         escribir, confirmar, publicaciones, marcadas = _escritores()
         llamadas = {"n": 0, "crop_jpeg": False}
