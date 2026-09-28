@@ -146,8 +146,10 @@ select is((select count(*)::int from public.modelos_ia), 21,
 select is((select count(*)::int from public.modelos_ia where licencia = 'AGPL-3.0'), 0,
           'NINGUN modelo es AGPL-3.0');
 select is((select array_agg(clave order by clave) from public.modelos_ia where not activo),
-          array['deepseek-v4-flash-vision-exp','splicing-trufor','vlm-claude-haiku-4-5'],
-          'todos activos salvo splicing-trufor, deepseek (lote 86) y vlm-claude-haiku-4-5 (retiro soft del lote 105)');
+          array['deepseek-v4-flash-vision-exp','detector-ia-siglip-dinov2','embedding-dinov2-base',
+                'recaptura-fft-gb','splicing-trufor','vlm-claude-haiku-4-5'],
+          'todos activos salvo splicing-trufor, deepseek (lote 86), vlm-claude-haiku-4-5 (lote 105) '
+          'y el catalogo vestigial embedding-dinov2-base/recaptura-fft-gb/detector-ia-siglip-dinov2 (lote 107)');
 select is((select dimension_embedding from public.modelos_ia where clave = 'embedding-dinov2-base'),
           768::smallint, 'el modelo de embeddings declara 768 dimensiones');
 select ok((select bool_and(prompt_version is not null) from public.modelos_ia where tipo = 'vlm'),
