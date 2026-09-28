@@ -12,9 +12,33 @@ from typing import Any, Callable
 from neuralmask.pipeline import procesar_imagen
 from neuralmask.redaccion import NeuralMaskError, clave_modelo, log_neuralmask
 
+#: Claves del DTO de artefacto de `resultado_antifraude.v1`.
+#: El esquema declara `additionalProperties:false`: cualquier clave fuera de
+#: este conjunto (p. ej. el `id` de la fila de `public.evidencias`) invalida el
+#: resultado. Espeja `validar_artefacto` de `adaptadores/storage`.
+CLAVES_ARTEFACTO_CONTRACTUAL = frozenset({
+    "evidencia_id", "tipo", "ruta_storage", "sha256", "mime",
+    "tamano_bytes", "ancho_px", "alto_px", "modelo_id",
+    "regiones_redactadas",
+})
+
 
 def _invocar(resolved: Any, *args: Any) -> Any:
     return resolved(*args) if callable(resolved) else resolved
+
+
+def _artefacto_contractual(artefacto: dict[str, Any]) -> dict[str, Any]:
+    """Retira del artefacto las claves internas de persistencia.
+
+    `registrar_derivada` devuelve la fila + `id`; ese `id` es interno y no
+    puede viajar en `salida["artefactos"]`, que valida contra
+    `resultado_antifraude.v1` (`additionalProperties:false`). Si un artefacto
+    ya trae solo claves contractuales, se devuelve sin cambios.
+    """
+    return {
+        clave: valor for clave, valor in artefacto.items()
+        if clave in CLAVES_ARTEFACTO_CONTRACTUAL
+    }
 
 
 def coordinar_redaccion(
@@ -102,10 +126,14 @@ def coordinar_redaccion(
     # La derivada solo es utilizable por el VLM cuando su integridad quedo
     # fijada. La reconciliacion objeto+fila ya paso dentro de procesar_imagen,
     # asi que se marca aqui, no en el INSERT. Fail-closed: un fallo propaga.
+    # El `id` es interno de persistencia: se consume para marcar la redactada
+    # y NO se propaga en `salida["artefactos"]` (el contrato es cerrado).
     if marcar_derivada_verificada is not None:
         for artefacto in artefactos:
-            if artefacto.get("tipo") == "redactada":
-                marcar_derivada_verificada(artefacto["id"])
+            id_interno = artefacto.get("id")
+            if artefacto.get("tipo") == "redactada" and id_interno is not None:
+                marcar_derivada_verificada(id_interno)
+    artefactos = [_artefacto_contractual(artefacto) for artefacto in artefactos]
     derivada_id = salida.get("derivada_id", evidencia_id)
     ocr_entrega = None
     if ocr_consumidor is not None:
