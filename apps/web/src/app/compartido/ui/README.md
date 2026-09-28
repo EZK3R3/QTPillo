@@ -43,6 +43,11 @@ En `encabezado-pagina.logica.ts`: `Miga`, `MIGA_INICIO`, `trazarMigas()`, `desti
 `fechaVigencia()` (`AAAA-MM-DD` → «26 de septiembre de 2026», formateada en UTC para que ninguna zona la corra un
 día), `huellaSha256()` (UTF-8 exacto, igual que `createHash('sha256').update(texto, 'utf8')` de `node:crypto`;
 `null` sin WebCrypto) y `urlConAncla()`. Las dos lógicas están en la capa `logica_pura_nueva` (≥ 95 % de líneas).
+En `recaptura.logica.ts`, la observación de recaptura por foto: `leerObservacionRecaptura()` (la señal `recaptura`
+del snapshot → estado, causa operativa y categorías generales en palabras; nunca el indicador 0–1, umbrales ni
+valores internos), `senalRecapturaDe()`, `observacionesPorEvidencia()` y `lineasRecapturaParaTraza()`. La consumen
+`qx-score-card` (fila de la familia, `data-testid="observacion-recaptura"`) y `qx-trazabilidad-analisis`
+(una línea por foto, `data-testid="traza-recaptura"`), con el mismo resultado para la misma foto y corrida.
 
 Íconos: `@ng-icons/core` + `@ng-icons/lucide`, registrados por componente con
 `viewProviders: [provideIcons({ lucideX })]` y usados como `<ng-icon name="lucideX" size="20|24|32" strokeWidth="1.5" aria-hidden="true" />`.

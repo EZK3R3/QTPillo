@@ -40,7 +40,7 @@ denuncia, SOBRE QUÉ vehículo, CON QUÉ respaldo y QUÉ le toca a quien revisa,
 | `picoplaca.logica.ts` | Frase, semana y barra de 24 h con el motor puro de `infracciones/picoplaca.ts` |
 | `contexto.logica.ts` | Filas del contexto con «No disponible», clima WMO, vía OSM y fuentes reales frente a simuladas |
 | `captura.logica.ts` | Filas de metadatos con procedencia (voz del personal), alertas (completado por la PWA, GPS del EXIF lejos, marca distinta) y huella |
-| `trazabilidad.logica.ts` | Etiquetas de etapas, motivos de omisión, capacidades de NeuroCNT y duraciones |
+| `trazabilidad.logica.ts` | Etiquetas de etapas, motivos de omisión, capacidades de NeuroCNT y duraciones; reexporta el texto neutro de recaptura (microcopy único en `compartido/ui/recaptura.logica.ts`) |
 | `*.component.ts` | Una sección por componente (OnPush, estilos < 4 kB cada uno) |
 | `guia-estados-dialogo.component.ts` | «Guía de estados y eventos» (estados, corridas, eventos de la cadena, qué no hacer nunca) con búsqueda; se abre con `import()` desde la bandeja (`btn-guia-completa-bandeja`, tecla `g`) y el expediente (`btn-guia-completa`, tecla `g`) |
 | `expediente.fixtures.ts` | Datos sintéticos de todas las secciones para las pruebas |
@@ -63,5 +63,6 @@ denuncia, SOBRE QUÉ vehículo, CON QUÉ respaldo y QUÉ le toca a quien revisa,
 `vehiculo-placa`, `metadatos-captura`, `captura-sin-metadatos`, `fila-captura` (`data-campo`, `data-procedencia`,
 `data-alerta`), `insignia-procedencia`, `huella-evidencia` (`data-estado`), `contexto-hecho`, `ctx-<via|barrio|hora|dia|sol|clima>`
 (`data-disponible`), `ctx-fuentes`, `ctx-simulado`, `ctx-vacio`, `ctx-no-disponible`, `trazabilidad-analisis`,
-`traza-corrida` (`data-estado`), `traza-barra`, `traza-etapa` (`data-etapa`, `data-estado`), `traza-neurocnt`,
+`traza-corrida` (`data-estado`), `traza-barra`, `traza-etapa` (`data-etapa`, `data-estado`), `traza-recaptura`
+(`data-orden`: una línea por foto con la observación de recaptura), `traza-neurocnt`,
 `traza-anteriores`, `traza-vacia`, `decision-firma-verificada` (`data-estado`), `decision-sin-firma`.

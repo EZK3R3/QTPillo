@@ -25,6 +25,7 @@ import { EstadoVacioComponent } from '../../compartido/ui/estado-vacio.component
 import { EvidenceViewerComponent, type VistaEvidencia } from '../../compartido/ui/evidence-viewer.component';
 import { construirCajas, leerPunto } from '../../compartido/ui/evidence-viewer.logica';
 import { formatearFechaHora, formatearNumero } from '../../compartido/ui/formato-es-co';
+import { lineasRecapturaParaTraza } from '../../compartido/ui/recaptura.logica';
 import { ScoreCardComponent } from '../../compartido/ui/score-card.component';
 import { evidenciaDeterminante } from '../../compartido/ui/score-card.logica';
 import { ATAJOS_EXPEDIENTE, ATAJOS_GENERALES, ATAJOS_VISOR, abrirAyudaAtajos, esTeclaDeAtajo } from './ayuda-atajos.component';
@@ -265,7 +266,7 @@ const SECCIONES: readonly { readonly id: string; readonly etiqueta: string }[] =
                 <section aria-labelledby="exp-analisis">
                   <h2 id="exp-analisis" tabindex="-1">Trazabilidad del análisis</h2>
                   @defer (on viewport; on idle) {
-                    <qx-trazabilidad-analisis [lectura]="d.traza ?? sinTraza" [errorAnalisisRecurrente]="errorAnalisisRecurrente()" />
+                    <qx-trazabilidad-analisis [lectura]="d.traza ?? sinTraza" [recapturas]="recapturasTraza()" [errorAnalisisRecurrente]="errorAnalisisRecurrente()" />
                   } @placeholder {
                     <qx-esqueleto [lineas]="3" />
                   }
@@ -407,6 +408,15 @@ export class ExpedienteComponent {
   protected readonly determinanteId = computed(() => {
     const card = this.datos()?.score?.card;
     return card ? (evidenciaDeterminante(card)?.evidencia_id ?? null) : null;
+  });
+  /**
+   * Observación de recaptura por foto para la trazabilidad. Se calcula una sola vez desde el mismo
+   * snapshot `score_card.v3` que pinta el detalle de la evaluación (coherencia por construcción);
+   * las fotos conocidas son los `originales` del expediente.
+   */
+  protected readonly recapturasTraza = computed(() => {
+    const d = this.datos();
+    return lineasRecapturaParaTraza(d?.score?.card ?? null, (d?.originales ?? []).map((o) => o.orden));
   });
   protected readonly sinCotejar = computed(() => reglaSinCotejar(this.datos()?.propuestas ?? []));
   protected readonly hechos = computed(() => this.datos()?.hechos?.datos ?? []);

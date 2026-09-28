@@ -3,6 +3,12 @@ import type { EstadoEtapa, EtapaAnalisis, EtapaCorrida } from './modelo';
 
 /** Trazabilidad del análisis (T14): nombres de etapas, estados y motivos en palabras del personal. */
 
+/**
+ * Texto neutro cuando la corrida no registró la observación de recaptura. Se reexporta desde
+ * `recaptura.logica.ts` para no duplicar el microcopy: las líneas por foto lo muestran tal cual.
+ */
+export { TEXTO_NEUTRO_SIN_REGISTRO } from '../../../compartido/ui/recaptura.logica';
+
 export const ETIQUETA_ETAPA: Readonly<Record<EtapaAnalisis, string>> = {
   integridad: 'Integridad del original',
   exif_gps: 'Datos del archivo y ubicación',

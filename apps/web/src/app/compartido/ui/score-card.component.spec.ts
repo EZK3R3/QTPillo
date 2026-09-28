@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import type { ScoreCardV3 } from '@contratos/generated/ts/score_card.v3';
+import type { ScoreCardV3, Senal } from '@contratos/generated/ts/score_card.v3';
 
 import { ScoreCardComponent } from './score-card.component';
 
@@ -72,6 +72,24 @@ async function pintar(valor: ScoreCardV3, evidenciaId: string | null = null): Pr
   return fixture.nativeElement as HTMLElement;
 }
 
+/** Card con una señal `moire_fft` en observación y el `detalle` realista de la corrida (D10). */
+function conRecaptura(detalle: NonNullable<Senal['detalle']>): ScoreCardV3 {
+  const conShadow = card();
+  const ev = conShadow.evidencias[0];
+  const base = ev?.senales[0];
+  if (!ev || !base) throw new Error('fixture');
+  conShadow.evidencias[0] = {
+    ...ev,
+    senales: [
+      base,
+      { ...base, clave: 'moire_fft', estado_evaluacion: 'shadow', puntaje: null, valor: 0.4, confianza: null, peso_nominal: 0, peso: 0, contribucion: 0, penalizacion: 0, explicacion: 'Heurística FFT en observación.', detalle },
+    ],
+  };
+  return conShadow;
+}
+
+const observations = (raiz: HTMLElement) => [...raiz.querySelectorAll<HTMLElement>('[data-testid="observacion-recaptura"]')];
+
 const porTestid = (raiz: HTMLElement, id: string) => raiz.querySelector(`[data-testid="${id}"]`);
 
 describe('ScoreCardComponent', () => {
@@ -118,6 +136,36 @@ describe('ScoreCardComponent', () => {
     const texto = porTestid(raiz, 'tabla-senales')?.textContent ?? '';
     expect(texto).toContain('En observación (no cuenta en el score)');
     expect(texto).not.toContain('Fallida');
+    expect(porTestid(raiz, 'aviso-aritmetica')).toBeNull();
+  });
+
+  it('la recaptura en observación con timeout dice la causa en palabras, sin valor crudo', async () => {
+    const raiz = await pintar(conRecaptura({ estado_detector: 'no_evaluable', causa: 'timeout', modo: 'shadow', vistas_validas: 0 }), EV);
+    const obs = observations(raiz).find((el) => el.textContent?.includes('tiempo disponible'));
+    expect(obs?.textContent).toContain('No se pudo evaluar: no alcanzó el tiempo disponible.');
+    expect(obs?.textContent).toContain('Esta observación no modifica el puntaje ni la decisión.');
+    const fila = obs?.closest('tr');
+    expect(fila?.querySelector('td.num')?.textContent?.trim()).toBe('—');
+    expect(fila?.textContent).not.toContain('0,400');
+    expect(fila?.textContent).not.toContain('Umbral');
+    expect(porTestid(raiz, 'aviso-aritmetica')).toBeNull();
+  });
+
+  it('la recaptura evaluada con categorías lista los indicios en es-CO', async () => {
+    const raiz = await pintar(conRecaptura({ estado_detector: 'evaluada', categorias: ['moire', 'reflejos'], modo: 'shadow' }), EV);
+    const obs = observations(raiz).find((el) => el.textContent?.includes('fotografía de pantalla (muaré, reflejos)'));
+    expect(obs?.textContent).toContain('Se evaluó: indicios compatibles con fotografía de pantalla (muaré, reflejos).');
+    expect(obs?.textContent).toContain('Esta observación no modifica el puntaje ni la decisión.');
+    expect(porTestid(raiz, 'aviso-aritmetica')).toBeNull();
+  });
+
+  it('la observación de recaptura no expone numéricos, umbrales ni «probabilidad»', async () => {
+    const raiz = await pintar(conRecaptura({ estado_detector: 'evaluada', categorias: ['bandas_refresco'], modo: 'shadow' }), EV);
+    const obs = observations(raiz).find((el) => el.textContent?.includes('bandas de refresco'));
+    expect(obs?.textContent).not.toContain('probabilidad');
+    expect(obs?.textContent).not.toContain('Umbral');
+    expect(obs?.textContent).not.toContain('0,4');
+    expect(porTestid(raiz, 'score-total')?.textContent?.trim()).toBe('80');
     expect(porTestid(raiz, 'aviso-aritmetica')).toBeNull();
   });
 

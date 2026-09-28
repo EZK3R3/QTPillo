@@ -3,6 +3,7 @@ import type { ScoreCardV3, Senal } from '@contratos/generated/ts/score_card.v3';
 
 import { AvisoComponent } from './aviso.component';
 import { formatearNumero } from './formato-es-co';
+import { leerObservacionRecaptura, type ObservacionRecapturaVista } from './recaptura.logica';
 import {
   ETIQUETA_FAMILIA,
   ETIQUETA_MOTIVO_OMISION,
@@ -137,7 +138,12 @@ interface OmitidaVista {
                 <td class="num penaliza">
                   <span class="mini" [style.width.%]="anchoPenalizacion(s)"></span>{{ fmt(s.penalizacion, 2) }}
                 </td>
-                <td class="medicion">{{ medicion(s) }}</td>
+                <td class="medicion">
+                  {{ medicion(s) }}
+                  @if (observacionRecaptura(s); as o) {
+                    <p class="observacion" data-testid="observacion-recaptura">{{ o.texto }} {{ o.aclaracion }}</p>
+                  }
+                </td>
               </tr>
             }
           </tbody>
@@ -236,6 +242,7 @@ interface OmitidaVista {
     .penaliza { position: relative; }
     .mini { display: inline-block; height: 6px; margin-right: 4px; border-radius: 2px; background: var(--qx-danger-fill); vertical-align: middle; max-width: 48px; }
     .medicion { font-size: var(--qx-size-xs); }
+    .observacion { margin: 2px 0 0; color: var(--qx-text-muted); }
     .pie { font-weight: var(--qx-weight-bold); color: var(--qx-success); }
     .ko { color: var(--qx-danger); font-weight: var(--qx-weight-bold); }
     .subtitulo { margin: 0; font-size: var(--qx-size-sm); line-height: var(--qx-lh-sm); }
@@ -306,9 +313,16 @@ export class ScoreCardComponent {
   }
 
   protected valorCrudo(s: Senal): string {
+    // La recaptura no expone su indicador numérico (no calibrado): solo la observación en palabras.
+    if (s.familia === 'recaptura') return '—';
     if (s.valor !== null) return formatearNumero(s.valor, 3);
     if (s.valor_bool !== null) return s.valor_bool ? 'Sí' : 'No';
     return '—';
+  }
+
+  /** Observación de recaptura en lenguaje claro para la fila de su familia; `null` en las demás. */
+  protected observacionRecaptura(s: Senal): ObservacionRecapturaVista | null {
+    return s.familia === 'recaptura' ? leerObservacionRecaptura(s) : null;
   }
 
   protected medicion(s: Senal): string {

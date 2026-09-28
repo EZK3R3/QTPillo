@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, input } from '@angular/co
 
 import { GUIA_ESTADOS_ANALISIS } from '../../../compartido/estados/estados-guia';
 import { formatearFechaHora } from '../../../compartido/ui/formato-es-co';
+import type { LineaRecaptura } from '../../../compartido/ui/recaptura.logica';
 import type { Lectura, TrazaAnalisis } from './modelo';
 import {
   ETIQUETA_ESTADO_ETAPA,
@@ -59,6 +60,11 @@ import {
                 }
                 @if (e.error && !errorAnalisisRecurrente()) {
                   <span class="det error">No se pudo completar {{ etapa[e.etapa] }}; informá el expediente.</span>
+                }
+                @if (e.etapa === 'recaptura') {
+                  @for (r of recapturas(); track r.orden) {
+                    <span class="det" data-testid="traza-recaptura" [attr.data-orden]="r.orden" [attr.data-tono]="r.tono">{{ r.linea }}</span>
+                  }
                 }
               </li>
             }
@@ -126,6 +132,12 @@ export class TrazabilidadAnalisisComponent {
    * La versión, el estado, el código y el nombre/estado de la etapa fallida se conservan.
    */
   readonly errorAnalisisRecurrente = input(false);
+  /**
+   * Observación de recaptura por foto (una línea por evidencia), calculada en `recaptura.logica.ts`.
+   * Sin input (`[]`) el render es idéntico al anterior; la etapa `recaptura` conserva su estado y la
+   * falta de resultado por foto queda visible junto a él.
+   */
+  readonly recapturas = input<readonly LineaRecaptura[]>([]);
 
   protected readonly etapa = ETIQUETA_ETAPA;
   protected readonly estadoEtapa = ETIQUETA_ESTADO_ETAPA;

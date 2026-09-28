@@ -4,7 +4,7 @@ import { DeferBlockBehavior, DeferBlockState, TestBed } from '@angular/core/test
 import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import type { DecisionRegistradaV1 } from '@contratos/generated/ts/decision_registrada.v1';
-import type { ScoreCardV3 } from '@contratos/generated/ts/score_card.v3';
+import type { ScoreCardV3, Senal } from '@contratos/generated/ts/score_card.v3';
 import * as noble from '@noble/ed25519';
 import { Subject } from 'rxjs';
 import { vi } from 'vitest';
@@ -168,6 +168,55 @@ function expediente(esPropio = false): ExpedienteCompleto {
     integridad: { integra: true, eventos: 2, primeraRuptura: null, hashCabeza: 'c'.repeat(64) },
     sellos: [],
     decisiones: [],
+  };
+}
+
+const ORIGINAL_2 = '55555555-5555-4555-8555-555555555555';
+
+/** Evidencia con la señal base y una `moire_fft` en observación con el `detalle` real (D10). */
+function evidenciaConRecaptura(orden: number, evidenciaId: string, detalle: NonNullable<Senal['detalle']>): ScoreCardV3['evidencias'][number] {
+  const base = card().evidencias[0];
+  const senalBase = base?.senales[0];
+  if (!base || !senalBase) throw new Error('fixture');
+  return {
+    ...base,
+    evidencia_id: evidenciaId,
+    orden,
+    senales: [
+      senalBase,
+      { ...senalBase, clave: 'moire_fft', estado_evaluacion: 'shadow', puntaje: null, valor: null, valor_bool: null, confianza: null, peso_nominal: 0, peso: 0, contribucion: 0, penalizacion: 0, explicacion: 'Heurística FFT en observación.', detalle },
+    ],
+  };
+}
+
+function cardDosFotos(): ScoreCardV3 {
+  return {
+    ...card(),
+    evidencia_determinante_id: ORIGINAL,
+    evidencias: [
+      evidenciaConRecaptura(1, ORIGINAL, { estado_detector: 'evaluada', categorias: ['moire', 'reflejos'], modo: 'shadow' }),
+      evidenciaConRecaptura(2, ORIGINAL_2, { estado_detector: 'no_evaluable', causa: 'timeout', modo: 'shadow', vistas_validas: 0 }),
+    ],
+  };
+}
+
+/** Expediente de dos fotos con el registro de recaptura en el score y en la etapa de la traza. */
+function expedienteDosFotos(): ExpedienteCompleto {
+  const d = expediente();
+  const primero = d.originales[0];
+  if (!primero) throw new Error('fixture');
+  return {
+    ...d,
+    originales: [primero, { id: ORIGINAL_2, orden: 2, sha256: 'f'.repeat(64), hashCoincide: true, integridadVerificadaEn: '2026-09-14T14:01:00Z' }],
+    score: { id: SCORE, card: cardDosFotos() },
+    traza: {
+      disponible: true,
+      datos: {
+        corridas: [{ id: 'an-1', version: 1, intento: 1, maxIntentos: 3, estado: 'completado', duracionMs: 5000, pipelineVersion: 'v10', errorCodigo: null, origenDato: 'real', creadoEn: '2026-09-14T15:00:00Z', finalizadoEn: '2026-09-14T15:00:05Z' }],
+        etapas: [{ orden: 1, etapa: 'recaptura', estado: 'ok', duracionMs: 500, motivoOmision: null, error: null }],
+        neurocnt: null,
+      },
+    },
   };
 }
 
@@ -808,6 +857,48 @@ describe('ExpedienteComponent', { timeout: 20_000 }, () => {
       expect(otros).not.toHaveBeenCalled();
       expect(servicio.cargar).toHaveBeenCalledTimes(1);
       expect(porTestid('visor-evidencia')).not.toBeNull();
+    });
+  });
+
+  describe('recaptura visible por foto (CA-recaptura-visible-backoffice)', () => {
+    it('las dos superficies describen el mismo resultado para la misma foto', async () => {
+      const { porTestid, todos, refrescar } = await montar(expedienteDosFotos());
+
+      // Foto 2: chequeo intentado y sin resultado (timeout).
+      porTestid('score-vista-evidencia-2')?.click();
+      await refrescar();
+      const obsDos = todos('observacion-recaptura').find((el) => el.textContent?.includes('tiempo disponible'));
+      expect(obsDos?.textContent).toContain('No se pudo evaluar: no alcanzó el tiempo disponible.');
+      const trazaDos = todos('traza-recaptura').find((el) => el.dataset['orden'] === '2');
+      expect(trazaDos?.textContent).toContain((obsDos?.textContent ?? '').trim());
+      expect(trazaDos?.textContent).toContain('Esta observación no modifica el puntaje ni la decisión.');
+
+      // Foto 1: chequeo completado con categorías compatibles.
+      porTestid('score-vista-evidencia-1')?.click();
+      await refrescar();
+      const obsUno = todos('observacion-recaptura').find((el) => el.textContent?.includes('fotografía de pantalla (muaré, reflejos)'));
+      expect(obsUno?.textContent).toContain('Se evaluó: indicios compatibles con fotografía de pantalla (muaré, reflejos).');
+      const trazaUno = todos('traza-recaptura').find((el) => el.dataset['orden'] === '1');
+      expect(trazaUno?.textContent).toContain((obsUno?.textContent ?? '').trim());
+    });
+
+    it('sin evaluación vigente la traza queda neutra por foto, sin fabricar estado', async () => {
+      const d = expedienteDosFotos();
+      const { todos } = await montar({ ...d, score: null, reporte: { ...d.reporte, scoreVigenteId: null } });
+      const lineas = todos('traza-recaptura');
+      expect(lineas.map((l) => l.dataset['orden'])).toEqual(['1', '2']);
+      for (const linea of lineas) expect(linea.textContent).toContain('Sin registro de esta evaluación en la corrida');
+      expect(todos('observacion-recaptura')).toHaveLength(0);
+    });
+
+    it('un expediente ya analizado muestra el registro sin volver a ejecutar el análisis', async () => {
+      const { servicio, porTestid, todos, refrescar } = await montar(expedienteDosFotos());
+      expect(servicio.cargar).toHaveBeenCalledTimes(1);
+      expect(todos('traza-recaptura').length).toBeGreaterThan(0);
+      porTestid('score-vista-evidencia-2')?.click();
+      await refrescar();
+      expect(todos('observacion-recaptura').length).toBeGreaterThan(0);
+      expect(servicio.cargar).toHaveBeenCalledTimes(1);
     });
   });
 });
