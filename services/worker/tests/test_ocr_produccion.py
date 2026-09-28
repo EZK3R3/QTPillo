@@ -355,7 +355,7 @@ class TestWiringOCR:
         assert "ocr_por_evidencia" not in deps
 
 
-def _deps_composicion(config_ocr):
+def _deps_composicion(config_ocr, *, repositorio=None, storage=None):
     """Dobles mínimos de la raíz de composición; no abre red ni base."""
     return construir_dependencias_corrida(
         config=SimpleNamespace(
@@ -363,12 +363,176 @@ def _deps_composicion(config_ocr):
             max_run_seconds=540, cierre_detalle="minimo",
         ),
         postgres=mock.MagicMock(),
-        repositorio=mock.MagicMock(),
-        storage=mock.MagicMock(),
+        repositorio=repositorio if repositorio is not None else mock.MagicMock(),
+        storage=storage if storage is not None else mock.MagicMock(),
         coordinador_contexto=mock.MagicMock(),
         incluir_neurocnt=False,
         config_ocr=config_ocr,
     )
+
+
+# ---------------------------------------------------------------------------
+# T1 (CA-lectura-placa-hasta-backoffice) — reintento OCR en la rama de reuso
+# ---------------------------------------------------------------------------
+
+
+class TestReuseOCR:
+    """La corrida que reutiliza la derivada reintenta la lectura UNA vez.
+
+    Cubre la devolución de un expediente: los bytes salen de la derivada ya
+    publicada (fake de descarga), nunca del original. `coordinar_redaccion` es la
+    real; los dobles están solo en los bordes (transporte, descarga y marca).
+    """
+
+    def test_reuso_lee_una_vez_sobre_la_derivada_publicada(self):
+        marcadas = []
+        descargas = []
+        llamadas = {"n": 0}
+
+        def descargar_derivada(derivada_id):
+            descargas.append(derivada_id)
+            return _imagen_jpeg()
+
+        def transporte(crop, _timeout):
+            llamadas["n"] += 1
+            assert crop[:2] == b"\xff\xd8"
+            return {"results": [{"plate": "ABC123", "score": 0.92}]}
+
+        salida = coordinar_redaccion(
+            "ev-1", _imagen_jpeg(), modelo_id=MODELO_PERFIL,
+            placa_objetivo_bbox=[0.4, 0.4, 0.2, 0.2],
+            consultar_derivada=lambda *_a: "derivada-existente",
+            descargar_derivada=descargar_derivada,
+            marcar_derivada_verificada=marcadas.append,
+            ocr_consumidor={
+                "transport": transporte, "umbral": 0.80, "timeout_ms": 10000,
+                "cola_send": None,
+            },
+        )
+
+        assert salida["reutilizada"] is True
+        assert salida["derivada_id"] == "derivada-existente"
+        # No se publica ni escribe una derivada nueva.
+        assert salida["artefactos"] == []
+        assert salida["ocr_entrega"]["estado"] == "entregada"
+        assert salida["ocr_entrega"]["texto"] == "ABC123"
+        assert salida["ocr_entrega"]["confianza_informada"] == pytest.approx(0.92)
+        assert salida["intento_placa"] == "obtenida"
+        assert marcadas == ["derivada-existente"]
+        assert descargas == ["derivada-existente"]
+        assert llamadas == {"n": 1}
+
+    def test_reuso_sin_consumidor_no_intenta(self):
+        def descargar(*_a):
+            raise AssertionError("sin consumidor no debe descargar la derivada")
+
+        salida = coordinar_redaccion(
+            "ev-1", _imagen_jpeg(), modelo_id=MODELO_PERFIL,
+            placa_objetivo_bbox=[0.4, 0.4, 0.2, 0.2],
+            consultar_derivada=lambda *_a: "derivada-existente",
+            descargar_derivada=descargar,
+            marcar_derivada_verificada=lambda *_a: None,
+            ocr_consumidor=None,
+        )
+        assert salida["reutilizada"] is True
+        assert salida["ocr_entrega"] is None
+        assert salida["intento_placa"] == "no_intentada"
+
+    def test_reuso_sin_bbox_no_intenta(self):
+        def descargar(*_a):
+            raise AssertionError("sin ubicación objetivo no debe descargar")
+
+        salida = coordinar_redaccion(
+            "ev-1", _imagen_jpeg(), modelo_id=MODELO_PERFIL,
+            placa_objetivo_bbox=None,
+            consultar_derivada=lambda *_a: "derivada-existente",
+            descargar_derivada=descargar,
+            marcar_derivada_verificada=lambda *_a: None,
+            ocr_consumidor={"transport": lambda *_a: None, "umbral": 0.80, "timeout_ms": 10000},
+        )
+        assert salida["reutilizada"] is True
+        assert salida["ocr_entrega"] is None
+        assert salida["intento_placa"] == "no_intentada"
+
+    def test_reuso_sin_puerto_descarga_no_intenta(self):
+        def transporte(*_a):
+            raise AssertionError("sin puerto de descarga no debe haber OCR")
+
+        salida = coordinar_redaccion(
+            "ev-1", _imagen_jpeg(), modelo_id=MODELO_PERFIL,
+            placa_objetivo_bbox=[0.4, 0.4, 0.2, 0.2],
+            consultar_derivada=lambda *_a: "derivada-existente",
+            marcar_derivada_verificada=lambda *_a: None,
+            ocr_consumidor={"transport": transporte, "umbral": 0.80, "timeout_ms": 10000},
+        )
+        assert salida["reutilizada"] is True
+        assert salida["ocr_entrega"] is None
+        assert salida["intento_placa"] == "no_intentada"
+
+    def test_reuso_descarga_fallida_deja_sin_resultado(self):
+        def descargar(*_a):
+            raise RuntimeError("Storage no disponible")
+
+        salida = coordinar_redaccion(
+            "ev-1", _imagen_jpeg(), modelo_id=MODELO_PERFIL,
+            placa_objetivo_bbox=[0.4, 0.4, 0.2, 0.2],
+            consultar_derivada=lambda *_a: "derivada-existente",
+            descargar_derivada=descargar,
+            marcar_derivada_verificada=lambda *_a: None,
+            ocr_consumidor={
+                "transport": lambda *_a: None, "umbral": 0.80, "timeout_ms": 10000,
+                "cola_send": None,
+            },
+        )
+        assert salida["reutilizada"] is True
+        assert salida["ocr_entrega"] is None
+        assert salida["intento_placa"] == "sin_resultado"
+
+    def test_reuso_fallo_de_transporte_deja_sin_resultado(self):
+        def transporte(_crop, _timeout):
+            raise NeuralMaskError("TIMEOUT", True, "ref-prueba")
+
+        salida = coordinar_redaccion(
+            "ev-1", _imagen_jpeg(), modelo_id=MODELO_PERFIL,
+            placa_objetivo_bbox=[0.4, 0.4, 0.2, 0.2],
+            consultar_derivada=lambda *_a: "derivada-existente",
+            descargar_derivada=lambda _id: _imagen_jpeg(),
+            marcar_derivada_verificada=lambda *_a: None,
+            ocr_consumidor={
+                "transport": transporte, "umbral": 0.80, "timeout_ms": 10000,
+                "cola_send": None,
+            },
+        )
+        assert salida["reutilizada"] is True
+        assert salida["ocr_entrega"] is None
+        assert salida["intento_placa"] == "sin_resultado"
+
+    def test_composicion_cablea_descarga_de_la_derivada(self):
+        repositorio = mock.MagicMock()
+        repositorio.ruta_derivada_por_id = lambda derivada_id: {
+            "bucket": "evidencias-derivadas",
+            "ruta_storage": f"{derivada_id}/{derivada_id}_redactada.jpg",
+        }
+
+        def descargar_origen(bucket, ruta):
+            return f"{bucket}:{ruta}".encode()
+
+        storage = mock.MagicMock()
+        storage.descargar_origen = descargar_origen
+        deps = _deps_composicion(
+            None, repositorio=repositorio, storage=storage,
+        )
+
+        assert callable(deps["descargar_derivada"])
+        assert deps["descargar_derivada"]("der-1") == (
+            b"evidencias-derivadas:der-1/der-1_redactada.jpg"
+        )
+
+    def test_composicion_sin_accesor_de_ruta_no_inyecta_descarga(self):
+        repositorio = mock.MagicMock()
+        repositorio.ruta_derivada_por_id = None
+        deps = _deps_composicion(None, repositorio=repositorio)
+        assert "descargar_derivada" not in deps
 
 
 # ---------------------------------------------------------------------------
@@ -513,6 +677,41 @@ class TestPersistenciaLectura:
         )
 
         assert resultado == {"estado": "registrada"}
+
+    def test_ruta_derivada_por_id_devuelve_ubicacion_viva(self):
+        derivada_id = "11111111-1111-4111-8111-111111111111"
+        repo, cursor, conexion = _repo([("evidencias-derivadas", "ev-1/ev-1_redactada.jpg")])
+
+        resultado = repo.ruta_derivada_por_id(derivada_id)
+
+        assert resultado == {
+            "bucket": "evidencias-derivadas",
+            "ruta_storage": "ev-1/ev-1_redactada.jpg",
+        }
+        sql, params = cursor.sentencias[0]
+        normalizado = " ".join(sql.lower().split())
+        assert "from public.evidencias" in normalizado
+        assert "tipo = 'redactada'" in normalizado
+        assert "purgado_en is null" in normalizado
+        assert params == (derivada_id,)
+        assert conexion.commits == 1
+
+    @pytest.mark.parametrize("derivada_id,respuestas", [
+        ("11111111-1111-4111-8111-111111111111", [None]),
+        ("11111111-1111-4111-8111-111111111111", [("evidencias-derivadas", None)]),
+        ("no-es-uuid", []),
+        (None, []),
+        ("", []),
+    ])
+    def test_ruta_derivada_por_id_ausente_o_invalida_no_lanza(self, derivada_id, respuestas):
+        repo, cursor, _ = _repo(respuestas)
+
+        assert repo.ruta_derivada_por_id(derivada_id) is None
+
+        if not isinstance(derivada_id, str) or derivada_id != (
+            "11111111-1111-4111-8111-111111111111"
+        ):
+            assert cursor.sentencias == []
 
 
 # ---------------------------------------------------------------------------
@@ -679,6 +878,123 @@ class TestConsumoOCR:
 
 
 # ---------------------------------------------------------------------------
+# T2 (CA-lectura-placa-hasta-backoffice) — constancia sin_resultado en descarte
+# ---------------------------------------------------------------------------
+
+
+class TestConstanciaDescarte:
+    """Todo intento de lectura no utilizable deja `sin_resultado` (nunca `en_curso`)."""
+
+    def _trabajo(self):
+        return {"reporte_id": "rep-1", "analisis_id": "an-1"}
+
+    def test_entrega_no_utilizable_deja_sin_resultado(self, caplog):
+        registro = []
+        deps = {
+            "registrar_lectura_placa": lambda *_a: (_ for _ in ()).throw(
+                AssertionError("una entrega no utilizable no debe persistir lectura")
+            ),
+            "registrar_intento_placa": lambda rep, ev, estado, bbox: registro.append(
+                (rep, ev, estado)
+            ),
+        }
+        with caplog.at_level(logging.WARNING):
+            _persistir_lectura_placa(
+                deps, self._trabajo(), "an-1", "ev-1",
+                {"ocr_entrega": {
+                    "estado": "archivada",
+                    "envelope": {"codigo": "SALIDA_INVALIDA"},
+                }},
+                {"ev-1": [0.4, 0.4, 0.2, 0.2]},
+            )
+        assert registro == [("rep-1", "ev-1", "sin_resultado")]
+        assert "ocr_lectura_no_utilizable" in caplog.text
+
+    def test_descarte_del_puerto_deja_sin_resultado(self):
+        registro = []
+        deps = {
+            "registrar_lectura_placa": lambda *_a: {
+                "estado": "descartada", "motivo": "formato_no_admitido",
+            },
+            "registrar_intento_placa": lambda rep, ev, estado, bbox: registro.append(estado),
+        }
+        _persistir_lectura_placa(
+            deps, self._trabajo(), "an-1", "ev-1",
+            {"intento_placa": "obtenida", "ocr_entrega": {
+                "estado": "entregada", "texto": "AB12", "confianza_informada": 0.9,
+            }},
+            {"ev-1": [0.4, 0.4, 0.2, 0.2]},
+        )
+        assert registro == ["sin_resultado"]
+
+    def test_modelo_sin_alta_deja_sin_resultado(self):
+        registro = []
+        deps = {
+            "registrar_lectura_placa": lambda *_a: {
+                "estado": "no_registrada", "motivo": "modelo_sin_alta",
+            },
+            "registrar_intento_placa": lambda rep, ev, estado, bbox: registro.append(estado),
+        }
+        _persistir_lectura_placa(
+            deps, self._trabajo(), "an-1", "ev-1",
+            {"intento_placa": "obtenida", "ocr_entrega": {
+                "estado": "entregada", "texto": "ABC123", "confianza_informada": 0.9,
+            }},
+            {"ev-1": [0.4, 0.4, 0.2, 0.2]},
+        )
+        assert registro == ["sin_resultado"]
+
+    def test_lectura_registrada_no_registra_intento(self):
+        registro = []
+        deps = {
+            "registrar_lectura_placa": lambda *_a: {"estado": "registrada"},
+            "registrar_intento_placa": lambda *a: registro.append(a),
+        }
+        _persistir_lectura_placa(
+            deps, self._trabajo(), "an-1", "ev-1",
+            {"intento_placa": "obtenida", "ocr_entrega": {
+                "estado": "entregada", "texto": "ABC123", "confianza_informada": 0.9,
+            }},
+            {"ev-1": [0.4, 0.4, 0.2, 0.2]},
+        )
+        assert registro == []
+
+    def test_fallo_de_persistencia_deja_sin_resultado_sin_tumbar(self, caplog):
+        registro = []
+
+        def boom(*_a):
+            raise RuntimeError("detalle con ABC123")
+
+        deps = {
+            "registrar_lectura_placa": boom,
+            "registrar_intento_placa": lambda rep, ev, estado, bbox: registro.append(estado),
+        }
+        with caplog.at_level(logging.WARNING):
+            _persistir_lectura_placa(
+                deps, self._trabajo(), "an-1", "ev-1",
+                {"intento_placa": "obtenida", "ocr_entrega": {
+                    "estado": "entregada", "texto": "ABC123", "confianza_informada": 0.9,
+                }},
+                {"ev-1": [0.4, 0.4, 0.2, 0.2]},
+            )
+        assert registro == ["sin_resultado"]
+        assert "lectura_placa_no_persistida" in caplog.text
+        assert "ABC123" not in caplog.text
+
+    def test_intento_no_pisa_una_placa_obtenida(self):
+        # `registrar_intento_placa` real: una fila con placa nunca se degrada.
+        repo, cursor, conexion = _repo([("fila-objetivo", "ABC123")])
+
+        resultado = repo.registrar_intento_placa(
+            "rep-1", "ev-1", "sin_resultado", [0.4, 0.4, 0.2, 0.2],
+        )
+
+        assert resultado == {"estado": "conservada", "intento": "sin_resultado"}
+        assert "update public.vehiculos_reporte" not in _sentencias(cursor)
+        assert conexion.commits == 1
+
+
+# ---------------------------------------------------------------------------
 # T4 — Higiene sin PII
 # ---------------------------------------------------------------------------
 
@@ -728,6 +1044,38 @@ class TestHigieneOCR:
             {"ev-1": [0.4, 0.4, 0.2, 0.2]},
         )
         assert resultado is None
+
+    def test_reuso_fallido_no_filtra_sensibles(self):
+        # `log_neuralmask` es un formateador puro: se captura su salida para
+        # comprobar que ni el código de descarga ni el de OCR portan PII.
+        capturado = []
+
+        def descargar(*_a):
+            raise RuntimeError("ABC123 " + SECRETO + " " + URL_VALIDA)
+
+        with mock.patch(
+            "qtpillo_worker.orquestacion.redaccion.log_neuralmask",
+            side_effect=lambda _fuente, _ref, msg: capturado.append(msg),
+        ):
+            salida = coordinar_redaccion(
+                "ev-1", _imagen_jpeg(), modelo_id=MODELO_PERFIL,
+                placa_objetivo_bbox=[0.4, 0.4, 0.2, 0.2],
+                consultar_derivada=lambda *_a: "derivada-existente",
+                descargar_derivada=descargar,
+                marcar_derivada_verificada=lambda *_a: None,
+                ocr_consumidor={
+                    "transport": lambda *_a: None, "umbral": 0.80,
+                    "timeout_ms": 10000, "cola_send": None,
+                },
+            )
+
+        assert salida["intento_placa"] == "sin_resultado"
+        assert capturado, "el fallo de descarga debe registrarse saneado"
+        unido = " ".join(capturado)
+        assert "ocr_reuso_fallido" in unido
+        assert "ABC123" not in unido
+        assert SECRETO not in unido
+        assert URL_VALIDA not in unido
 
 
 # ---------------------------------------------------------------------------

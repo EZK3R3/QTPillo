@@ -250,8 +250,14 @@ class TestPuertoOrquestacion:
                 {"ocr_entrega": {"estado": "agotada", "envelope": {"codigo": "TIMEOUT"}}},
                 {"ev-1": [0.4, 0.4, 0.2, 0.2]},
             )
+        # El lector no se invoca (no hay lectura utilizable): se conserva.
         assert llamadas["lectura"] == []
-        assert llamadas["intento"] == []
+        # CA-lectura-placa-hasta-backoffice (T2): todo descarte deja constancia
+        # `sin_resultado`; antes este camino retornaba en silencio y la fila
+        # quedaba en `en_curso`.
+        assert llamadas["intento"] == [
+            ("rep-1", "ev-1", "sin_resultado", [0.4, 0.4, 0.2, 0.2])
+        ]
         assert "ocr_lectura_no_utilizable" in caplog.text
 
 

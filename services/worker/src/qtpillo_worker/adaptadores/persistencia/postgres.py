@@ -14,6 +14,7 @@ from contextlib import contextmanager
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Callable, Iterator
+from uuid import UUID
 
 from . import ORDEN_FASES, construir_plan, validar_previo_a_escribir
 from .etapas import proyectar_etapas
@@ -194,6 +195,35 @@ class PostgresRepositorio:
                            (evidencia_id, modelo_id))
             row = cur.fetchone()
         return None if row is None or row[0] is None else str(row[0])
+
+    def ruta_derivada_por_id(self, derivada_id: Any) -> dict[str, str] | None:
+        """Ubicación ``(bucket, ruta_storage)`` de una derivada redactada viva.
+
+        Accesor acotado para la lectura OCR de las corridas que reutilizan la
+        derivada ya publicada (devolución de un expediente): dado el id
+        reconciliado por ``consultar_derivada`` devuelve la ubicación de la fila
+        ``public.evidencias`` viva y de tipo ``redactada``. Ausente, purgada,
+        con id inválido o sin ubicación → ``None`` sin lanzar; el llamante queda
+        en fail-closed (sin intento de lectura). Nunca registra bytes ni la ruta.
+        """
+        if not isinstance(derivada_id, str) or not derivada_id.strip():
+            return None
+        try:
+            UUID(derivada_id)
+        except (TypeError, ValueError):
+            return None
+        with self._fase("ruta_derivada_por_id") as cur:
+            self._ejecutar(cur, """
+                select bucket, ruta_storage
+                  from public.evidencias
+                 where id = %s
+                   and tipo = 'redactada'
+                   and purgado_en is null
+            """, (derivada_id,))
+            fila = cur.fetchone()
+        if fila is None or fila[0] is None or fila[1] is None:
+            return None
+        return {"bucket": str(fila[0]), "ruta_storage": str(fila[1])}
 
     def objetivo_redaccion(
         self, reporte_id: str | None, evidencia_ids: list[str],

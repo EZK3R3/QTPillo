@@ -10,7 +10,12 @@ from __future__ import annotations
 from typing import Any, Callable
 
 from neuralmask.pipeline import procesar_imagen
-from neuralmask.redaccion import NeuralMaskError, clave_modelo, log_neuralmask
+from neuralmask.redaccion import (
+    NeuralMaskError,
+    _bbox_valida,
+    clave_modelo,
+    log_neuralmask,
+)
 
 #: Claves del DTO de artefacto de `resultado_antifraude.v1`.
 #: El esquema declara `additionalProperties:false`: cualquier clave fuera de
@@ -54,6 +59,7 @@ def coordinar_redaccion(
     escribir_derivada: Callable[..., dict[str, Any]] | None = None,
     confirmar_registro: Callable[..., dict[str, Any]] | None = None,
     ocr_consumidor: dict[str, Any] | None = None,
+    descargar_derivada: Callable[[str], bytes] | None = None,
     ref_ejecucion: str = "",
     marcar_derivada_verificada: Callable[[str], Any] | None = None,
 ) -> dict[str, Any]:
@@ -71,10 +77,61 @@ def coordinar_redaccion(
         # modo que aqui se repara la marca. Fail-closed: un fallo propaga.
         if marcar_derivada_verificada is not None:
             marcar_derivada_verificada(existente)
+        # Reintento de lectura sobre la derivada YA publicada: cubre la
+        # devolucion de un expediente (y cualquier reproceso que reutilice la
+        # derivada). Los bytes salen SIEMPRE de la derivada publicada, nunca del
+        # original ni de una derivada nueva. Sin consumidor, sin bbox utilizable
+        # o sin puerto de descarga no hay intento: se conserva el reuso previo.
+        ocr_entrega = None
+        intento_placa = "no_intentada"
+        if (
+            ocr_consumidor is not None
+            and descargar_derivada is not None
+            and _bbox_valida(placa_objetivo_bbox)
+        ):
+            try:
+                from neuralmask.ocr_placas import procesar_ocr_objetivo
+
+                bytes_derivada = descargar_derivada(existente)
+                ocr_entrega = procesar_ocr_objetivo(
+                    bytes_derivada,
+                    placa_objetivo_bbox,
+                    transport=ocr_consumidor.get("transport"),
+                    umbral=ocr_consumidor.get("umbral"),
+                    timeout_ms=ocr_consumidor.get("timeout_ms"),
+                    cola_send=ocr_consumidor.get("cola_send"),
+                    ids=ocr_consumidor.get("ids"),
+                    read_ct=int(ocr_consumidor.get("read_ct", 0) or 0),
+                    ref_ejecucion=ref_ejecucion,
+                ).get("ocr_entrega")
+            except NeuralMaskError as exc:
+                # Diagnóstico saneado: código y etapa, jamás el mensaje crudo,
+                # la placa, el token, la URL, la bbox ni los bytes.
+                log_neuralmask(
+                    "pipeline:entregar_protegidas",
+                    ref_ejecucion,
+                    "ocr_puente_fallido codigo=%s etapa=%s"
+                    % (getattr(exc, "codigo", "desconocida"),
+                       getattr(exc, "etapa", None) or "ocr"),
+                )
+                ocr_entrega = None
+            except Exception as exc:  # noqa: BLE001 — la descarga fallida nunca tumba la corrida
+                log_neuralmask(
+                    "pipeline:entregar_protegidas",
+                    ref_ejecucion,
+                    "ocr_reuso_fallido clase=%s" % type(exc).__name__,
+                )
+                ocr_entrega = None
+            intento_placa = (
+                "obtenida"
+                if isinstance(ocr_entrega, dict)
+                and ocr_entrega.get("estado") == "entregada"
+                else "sin_resultado"
+            )
         return {
             "evidencia_id": evidencia_id, "derivada_id": existente,
-            "reutilizada": True, "artefactos": [], "ocr_entrega": None,
-            "intento_placa": "no_intentada",
+            "reutilizada": True, "artefactos": [], "ocr_entrega": ocr_entrega,
+            "intento_placa": intento_placa,
         }
 
     meta = {}

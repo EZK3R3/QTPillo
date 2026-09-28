@@ -396,6 +396,20 @@ def construir_dependencias_corrida(
         "persistir_senales_deterministicas": repositorio.persistir_senales_deterministicas,
         "persistir_parcial": repositorio.persistir_parcial,
     })
+    # Lectura OCR de corridas que reutilizan la derivada ya publicada (p. ej. la
+    # devolución de un expediente): la descarga usa la ubicación de la fila
+    # redactada viva, nunca el original. Solo se inyecta si el repositorio expone
+    # el accesor de ruta; sin él el puente no intenta nada (compat con arneses
+    # que usan dobles sin el método).
+    ruta_derivada = getattr(repositorio, "ruta_derivada_por_id", None)
+    if callable(ruta_derivada):
+        def descargar_derivada(derivada_id: str) -> bytes:
+            acceso = ruta_derivada(derivada_id)
+            if not acceso:
+                raise RuntimeError("Storage no devolvió una referencia autorizada de la derivada")
+            return storage.descargar_origen(acceso["bucket"], acceso["ruta_storage"])
+
+        deps["descargar_derivada"] = descargar_derivada
     if incluir_neurocnt:
         deps["ejecutar_neurocnt"] = ejecutar_neurocnt
     # Lectura OCR de la placa objetivo (fail-closed): solo con la bandera, la

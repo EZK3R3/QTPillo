@@ -653,17 +653,30 @@ def _persistir_lectura_placa(
     if not isinstance(entrega, dict) or not entrega:
         return
     if entrega.get("estado") != "entregada":
+        # El intento terminó sin lectura utilizable: se deja constancia
+        # `sin_resultado` para que el expediente diga «No se pudo leer la placa»
+        # en lugar de quedar en `en_curso`. Un fallo aquí no tumba la corrida.
         log.warning(
             "ocr_lectura_no_utilizable analisis=%s evidencia=%s codigo=%s",
             analisis_id, evidencia_id,
             (entrega.get("envelope") or {}).get("codigo", "desconocido"),
         )
+        _registrar_intento_placa(
+            deps, trabajo, analisis_id, evidencia_id, "sin_resultado",
+            placa_objetivo_por_evidencia,
+        )
         return
     puerto = deps.get("registrar_lectura_placa")
     if not callable(puerto):
+        # Lectura entregada pero sin puerto de persistencia: la fila no puede
+        # quedar en `en_curso`; se registra el intento sin resultado.
+        _registrar_intento_placa(
+            deps, trabajo, analisis_id, evidencia_id, "sin_resultado",
+            placa_objetivo_por_evidencia,
+        )
         return
     try:
-        puerto(
+        resultado = puerto(
             trabajo.get("reporte_id"),
             evidencia_id,
             placa_objetivo_por_evidencia.get(evidencia_id),
@@ -674,6 +687,20 @@ def _persistir_lectura_placa(
         log.warning(
             "lectura_placa_no_persistida analisis=%s clase=%s",
             analisis_id, type(exc).__name__,
+        )
+        _registrar_intento_placa(
+            deps, trabajo, analisis_id, evidencia_id, "sin_resultado",
+            placa_objetivo_por_evidencia,
+        )
+        return
+    # El upsert descarta en Python (formato, confianza, bbox, modelo sin alta):
+    # ese descarte tampoco puede quedar en `en_curso` ni pisar una placa obtenida.
+    if isinstance(resultado, dict) and resultado.get("estado") in {
+        "descartada", "no_registrada",
+    }:
+        _registrar_intento_placa(
+            deps, trabajo, analisis_id, evidencia_id, "sin_resultado",
+            placa_objetivo_por_evidencia,
         )
 
 
@@ -912,6 +939,10 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
                         escribir_derivada=deps.get("escribir_derivada"),
                         confirmar_registro=deps.get("confirmar_registro"),
                         ocr_consumidor=ocr_por_evidencia.get(evidencia_id),
+                        # Reintento de lectura sobre la derivada ya publicada
+                        # (devolución): solo la composición lo inyecta; sin la
+                        # clave el reuso queda como antes (arneses legacy).
+                        descargar_derivada=deps.get("descargar_derivada"),
                         ref_ejecucion=f"{analisis_id}:{evidencia_id}",
                         marcar_derivada_verificada=deps.get("marcar_derivada_verificada"),
                     )
