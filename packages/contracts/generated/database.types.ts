@@ -4372,6 +4372,13 @@ export type Database = {
       dataset_estado_corpus: { Args: { p_version_id: string }; Returns: Json }
       dataset_retirar_version: { Args: { p_version_id: string }; Returns: Json }
       dataset_validar_version: { Args: { p_version_id: string }; Returns: Json }
+      declarar_origen_analisis: {
+        Args: {
+          p_analisis_id: string
+          p_origen: Database["public"]["Enums"]["origen_dato"]
+        }
+        Returns: undefined
+      }
       ejecutar_retencion: { Args: { p_simular?: boolean }; Returns: Json }
       emitir_custodia: {
         Args: {
