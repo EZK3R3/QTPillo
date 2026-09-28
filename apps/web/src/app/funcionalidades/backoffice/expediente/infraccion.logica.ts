@@ -76,7 +76,7 @@ export function multa(ficha: InfraccionCatalogo | null): MultaVista | null {
   if (!ficha || ficha.cuantiaSmldv === null) return null;
   const v = ficha.valor;
   return {
-    smldv: `${numeroCatalogo(ficha.cuantiaSmldv)} SMLDV`,
+    smldv: `${numeroCatalogo(ficha.cuantiaSmldv)} salarios mínimos diarios (SMLDV)`,
     cop: v?.cop !== null && v?.cop !== undefined ? formatearCop(v.cop) : null,
     anio: v?.anio ?? null,
     pendiente: !v || !v.verificado,

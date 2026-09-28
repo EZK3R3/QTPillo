@@ -17,9 +17,6 @@ import { ETIQUETA_FAMILIA, variableFamilia } from './score-card.logica';
   },
   template: `
     <span class="familia">{{ etiqueta() }}</span>
-    @if (clave()) {
-      <span class="clave">{{ clave() }}</span>
-    }
   `,
   styles: `
     :host {
@@ -29,13 +26,10 @@ import { ETIQUETA_FAMILIA, variableFamilia } from './score-card.logica';
       background: var(--qx-bg-subtle); max-width: 100%;
     }
     .familia { font: var(--qx-weight-bold) var(--qx-size-xs) / var(--qx-lh-xs) var(--qx-font); color: var(--qx-text); white-space: nowrap; }
-    .clave { font-family: var(--qx-font-mono); font-size: var(--qx-size-xs); color: var(--qx-text-muted); overflow-wrap: anywhere; }
   `,
 })
 export class SignalChipComponent {
   readonly familia = input.required<Familia>();
-  /** Clave de la señal (`ia_generada_prob`…); opcional cuando el chip nombra solo la familia. */
-  readonly clave = input('');
 
   protected readonly etiqueta = computed(() => ETIQUETA_FAMILIA[this.familia()] ?? this.familia());
   protected readonly color = computed(() => variableFamilia(this.familia()));

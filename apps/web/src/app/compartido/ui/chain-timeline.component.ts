@@ -13,7 +13,6 @@ import {
   type EventoCustodiaVista,
 } from './evento-custodia.component';
 import { formatearFechaHora } from './formato-es-co';
-import { HashComponent } from './hash.component';
 import { qxBase, qxClave, qxSello } from './iconos-expediente';
 
 export { ETIQUETA_ACCION_CUSTODIA, ETIQUETA_ACTOR, type EstadoPunto, type EventoCustodiaVista };
@@ -65,12 +64,14 @@ export const ETIQUETA_SELLO: Readonly<Record<EstadoSello, string>> = {
 /** Sellos OpenTimestamps (guia-estados.md §6.2): qué significa cada estado; `pendiente` no es una alarma. */
 export const EXPLICACION_SELLO: Readonly<Record<string, { readonly etiqueta: string; readonly texto: string }>> = {
   pendiente: { etiqueta: 'Solicitado', texto: 'El calendario confirma en horas; pendiente no es una alarma.' },
-  confirmado: { etiqueta: 'Confirmado', texto: 'El hash quedó anclado en la cadena de bloques: prueba de existencia a esa fecha.' },
-  fallido: { etiqueta: 'Fallido', texto: 'El calendario no confirmó el sello. Pide a administración reintentarlo; la cadena sigue íntegra.' },
+  confirmado: { etiqueta: 'Confirmado', texto: 'Quedó anclado en la cadena de bloques: prueba de existencia a esa fecha.' },
+  fallido: { etiqueta: 'Fallido', texto: 'El calendario no confirmó el sello. Pedí a administración reintentarlo; la cadena sigue íntegra.' },
 };
 
-const PROVEEDOR: Readonly<Record<string, string>> = { opentimestamps: 'OpenTimestamps', rfc3161: 'RFC 3161' };
-const OBJETIVO: Readonly<Record<string, string>> = { expediente: 'cabeza del expediente', evidencia: 'evidencia' };
+/** Palabra operativa del estado del sello (solicitado/confirmado/fallido). */
+const ESTADO_SELLO: Readonly<Record<string, string>> = { pendiente: 'solicitado', confirmado: 'confirmado', fallido: 'fallido', no_solicitado: 'no solicitado', sin_sello: 'sin registrar' };
+
+const OBJETIVO: Readonly<Record<string, string>> = { expediente: 'expediente', evidencia: 'evidencia' };
 
 /** Acciones de `auditoria_log` más frecuentes en el expediente, en palabras del personal. */
 export const ACCION_AUDITORIA: Readonly<Record<string, string>> = {
@@ -103,21 +104,18 @@ export function estadoPunto(secuencia: number, integridad: IntegridadCadena | nu
 @Component({
   selector: 'qx-chain-timeline',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AvisoComponent, HashComponent, NgIcon, EventoCustodiaComponent],
+  imports: [AvisoComponent, NgIcon, EventoCustodiaComponent],
   viewProviders: [provideIcons({ qxBase, qxClave, qxSello })],
   host: { 'data-testid': 'chain-timeline' },
   template: `
     @if (integridad(); as i) {
       @if (i.integra) {
         <qx-aviso tono="success" titulo="Cadena íntegra" testid="cadena-integra">
-          {{ i.eventos }} eventos verificados por la base.
-          @if (i.hashCabeza) {
-            Hash de cabeza <qx-hash [valor]="i.hashCabeza" etiqueta="hash de cabeza" [copiable]="false" />
-          }
+          Integridad comprobada para {{ i.eventos }} eventos.
         </qx-aviso>
       } @else {
         <qx-aviso tono="danger" titulo="Cadena rota" testid="cadena-rota">
-          La verificación falla desde el evento #{{ i.primeraRuptura }} de {{ i.eventos }}. Es un fallo del sistema: no decidas sin escalarlo.
+          La comprobación falla desde el evento #{{ i.primeraRuptura }}. No decidas; contactá a administración con el número de expediente y el evento.
         </qx-aviso>
       }
     } @else {
@@ -130,30 +128,30 @@ export function estadoPunto(secuencia: number, integridad: IntegridadCadena | nu
       <li>
         <ng-icon name="qxBase" size="20" strokeWidth="1.5" aria-hidden="true" />
         <div>
-          <p class="rotulo">Integridad · la base</p>
-          <p>Recalcula cada hash y su enlace con el anterior: nada se borró, reordenó ni alteró.</p>
+          <p class="rotulo">Historial sin alteraciones</p>
+          <p>Se recalcula el enlace de cada evento con el anterior: nada se borró, reordenó ni alteró.</p>
         </div>
       </li>
       <li [attr.data-alarma]="resumen().alarmas ? 'true' : null">
         <ng-icon name="qxClave" size="20" strokeWidth="1.5" aria-hidden="true" />
         <div>
-          <p class="rotulo">Firma Ed25519 · este navegador</p>
+          <p class="rotulo">Firma de la decisión</p>
           <p data-testid="cadena-firma">{{ textoFirmas() }}</p>
         </div>
       </li>
       <li>
         <ng-icon name="qxSello" size="20" strokeWidth="1.5" aria-hidden="true" />
         <div>
-          <p class="rotulo">Sello de tiempo · OpenTimestamps</p>
+          <p class="rotulo">Fecha certificada</p>
           <div data-testid="cadena-sellos">
             @for (s of sellos(); track s.id) {
               <p class="sello" [attr.data-estado]="s.estado" [attr.data-testid]="'sello-' + s.estado">
-                <strong>{{ sello(s.estado).etiqueta }}</strong> · {{ proveedor(s.proveedor) }} sobre la {{ objetivo(s.objetivo) }} ·
-                {{ s.confirmadoEn ? 'confirmado ' + fecha(s.confirmadoEn) : 'pedido ' + fecha(s.solicitadoEn) }}.
+                Sello de tiempo {{ estadoSello(s.estado) }} para este {{ objetivo(s.objetivo) }}
+                {{ s.confirmadoEn ? '· confirmado ' + fecha(s.confirmadoEn) : '· pedido ' + fecha(s.solicitadoEn) }}.
                 <span class="nota">{{ sello(s.estado).texto }}</span>
               </p>
             } @empty {
-              <p>Sin sello: se pide al decidir por la API cuando hay calendarios configurados.</p>
+              <p>No hay sello de tiempo registrado. Puede no estar configurado; consultá a administración si lo necesitás.</p>
             }
           </div>
         </div>
@@ -212,12 +210,13 @@ export function estadoPunto(secuencia: number, integridad: IntegridadCadena | nu
           <strong class="marca-inmediata">confirmación inmediata de la API</strong>
         </p>
         <p class="detalle">
-          {{ actor('validador') }} · <time [attr.datetime]="i.creado_en">{{ fecha(i.creado_en) }}</time> ·
-          <qx-hash [valor]="i.custodia.hash" etiqueta="hash del evento" [copiable]="false" /> ·
-          <span data-testid="inmediato-firma">{{ etiquetaFirma[i.firma.estado] }}</span> ·
-          <span data-testid="inmediato-sello">{{ etiquetaSello[i.sello.estado] }}</span>
+          {{ actor('validador') }} · <time [attr.datetime]="i.creado_en">{{ fecha(i.creado_en) }}</time>
         </p>
-        <p class="detalle">La base confirmará este evento al recargar el expediente; hasta entonces no está verificado por la cadena.</p>
+        <p class="detalle">
+          Decisión recibida; el historial aún se está actualizando. Firma:
+          <span data-testid="inmediato-firma">{{ etiquetaFirma[i.firma.estado] }}</span> · sello:
+          <span data-testid="inmediato-sello">{{ etiquetaSello[i.sello.estado] }}</span>. La base confirmará este evento al recargar el expediente.
+        </p>
       </div>
     }
 
@@ -231,7 +230,7 @@ export function estadoPunto(secuencia: number, integridad: IntegridadCadena | nu
           [attr.aria-expanded]="actividadExpandida()"
           (click)="abrirActividad.emit()"
         >
-          <span class="control-titulo">Actividad operativa <span class="sin-hash">sin encadenar: no verificable criptográficamente</span></span>
+          <span class="control-titulo">Actividad operativa <span class="sin-hash">— registro de consultas y acciones; no es una comprobación de integridad</span></span>
           <span class="control-resumen" data-testid="resumen-actividad">
             @if (ultimaActividad(); as a) {
               <span class="punto-operativo" aria-hidden="true"></span>
@@ -245,7 +244,20 @@ export function estadoPunto(secuencia: number, integridad: IntegridadCadena | nu
         </button>
       </h3>
       <div id="panel-historial-actividad" class="panel" [hidden]="!actividadExpandida()">
+        @if (auditoria().length) {
+          <ol class="operativa" data-testid="auditoria-operativa">
+            @for (a of auditoria(); track a.id) {
+              <li>
+                <span class="punto-operativo" aria-hidden="true"></span>
+                {{ accionAuditoria(a.accion) }} · {{ actor(a.actorTipo) }} · <time [attr.datetime]="a.ocurridoEn">{{ fecha(a.ocurridoEn) }}</time> · {{ a.resultado }}
+              </li>
+            }
+          </ol>
+        }
         <p class="vacio">El historial completo se recorre en su ventana.</p>
+        @if (eventos().length || auditoria().length) {
+          <p class="vacio" data-testid="actividad-limite">Se muestran hasta 200 registros cargados; no es el historial completo.</p>
+        }
       </div>
     </section>
   `,
@@ -279,6 +291,8 @@ export function estadoPunto(secuencia: number, integridad: IntegridadCadena | nu
     .control-resumen .total { color: var(--qx-text-body); }
     .panel { padding: var(--qx-space-2) 0 0 var(--qx-space-2); }
     .punto-operativo { flex: none; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--qx-text-muted); }
+    .operativa { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+    .operativa li { display: flex; align-items: center; gap: var(--qx-space-2); padding: 2px 0; color: var(--qx-text-muted); font-size: var(--qx-size-xs); }
     .vacio { margin: 0; color: var(--qx-text-muted); }
   `,
 })
@@ -330,10 +344,10 @@ export class ChainTimelineComponent {
       return this.eventos().length ? 'Sin firma: ningún evento firmado todavía (solo se firma la decisión humana).' : 'Pendiente';
     }
     if (!this.firmas()) return `${r.firmados} ${r.firmados === 1 ? 'evento firmado' : 'eventos firmados'}; esta vista no verifica firmas.`;
-    const partes = [`${r.verificadas} de ${r.firmados} ${r.firmados === 1 ? 'firma verificada' : 'firmas verificadas'} en este navegador`];
-    if (r.pendientes) partes.push(`${r.pendientes} verificando`);
-    if (r.alarmas) partes.push(`${r.alarmas} con alarma`);
-    if (r.sinVerificar) partes.push(`${r.sinVerificar} sin clave o sin soporte`);
+    const partes = [`Decisiones con firma comprobada: ${r.verificadas}/${r.firmados}`];
+    if (r.pendientes) partes.push(`pendientes: ${r.pendientes}`);
+    if (r.sinVerificar) partes.push(`no comprobables: ${r.sinVerificar}`);
+    if (r.alarmas) partes.push(`con alerta: ${r.alarmas}`);
     return `${partes.join(' · ')}.`;
   });
   protected readonly inmediataVisible = computed<DecisionRegistradaV1 | null>(() => {
@@ -356,8 +370,8 @@ export class ChainTimelineComponent {
     return ACCION_AUDITORIA[clave] ?? clave;
   }
 
-  protected proveedor(clave: string): string {
-    return PROVEEDOR[clave] ?? clave;
+  protected estadoSello(clave: string): string {
+    return ESTADO_SELLO[clave] ?? clave;
   }
 
   protected objetivo(clave: string): string {

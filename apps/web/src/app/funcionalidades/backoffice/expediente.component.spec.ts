@@ -347,7 +347,7 @@ describe('ExpedienteComponent', { timeout: 20_000 }, () => {
     porTestid('tab-mapa')?.click();
     await refrescar();
     await vi.waitFor(() => expect(porTestid('mapa-error')?.textContent).toContain('EXP-ACCESO'));
-    expect(porTestid('mapa-error')?.textContent).toContain('mapa forense');
+    expect(porTestid('mapa-error')?.textContent).toContain('mapa de análisis');
     expect(porTestid('imagen-redactada')?.getAttribute('src')).toBe(`blob:${REDACTADA}.jpg`);
     expect(raiz.textContent).not.toContain('EXP-IMG');
   });
@@ -485,7 +485,7 @@ describe('ExpedienteComponent', { timeout: 20_000 }, () => {
         },
       },
     });
-    expect(porTestid('traza-corrida')?.textContent).toContain('Corrida v2');
+    expect(porTestid('traza-corrida')?.textContent).toContain('Análisis actual · versión 2');
     expect(porTestid('traza-corrida')?.textContent).toContain('senal_bloqueante_no_calculable');
     expect(porTestid('traza-finalizado')?.textContent).not.toBe('');
     expect(raiz.textContent).not.toContain('detalle técnico crudo');
@@ -494,10 +494,10 @@ describe('ExpedienteComponent', { timeout: 20_000 }, () => {
   describe('expediente rediseñado (T14)', () => {
     it('cabecera, resumen en 10 s, guía del estado, índice y todas las secciones con datos', async () => {
       const { porTestid, todos, servicio } = await montar(expedienteCompleto({ score: { id: SCORE, card: card() } }));
-      expect(porTestid('cabecera-desfase')?.textContent).toContain('3 min antes de enviarse');
-      expect(porTestid('cabecera-version')?.textContent).toContain('v1');
+      expect(porTestid('cabecera-desfase')?.textContent).toContain('Difiere de la recepción en');
+      expect(porTestid('cabecera-version')?.textContent).toContain('Análisis actual · versión 1');
       expect(porTestid('resumen-vehiculo')?.textContent).toContain('Automóvil');
-      expect(porTestid('resumen-respaldo')?.textContent).toContain('Score 80');
+      expect(porTestid('resumen-respaldo')?.textContent).toContain('Respaldo disponible: 1 evidencia');
       expect(porTestid('guia-estado')?.textContent).toContain('En revisión');
       expect(todos('indice-expediente')[0]?.querySelectorAll('button')).toHaveLength(10);
       expect(todos('ficha-infraccion').map((f) => f.dataset['codigo'])).toEqual(['C.14', 'C.02']);
@@ -507,7 +507,7 @@ describe('ExpedienteComponent', { timeout: 20_000 }, () => {
       expect(porTestid('lupa-objetivo')?.querySelector('img')?.getAttribute('src')).toMatch(/^blob:/);
       expect(todos('fila-captura').length).toBeGreaterThan(5);
       expect(porTestid('ctx-via')?.textContent).toContain('Carrera 43A');
-      expect(porTestid('traza-corrida')?.textContent).toContain('Corrida v1');
+      expect(porTestid('traza-corrida')?.textContent).toContain('Análisis actual · versión 1');
       // Capas del visor: punto del ciudadano, caja del dispositivo y regiones de hechos, además de las detecciones.
       expect([...(porTestid('capas-visor')?.querySelectorAll<HTMLElement>('[role="switch"]') ?? [])].map((b) => b.dataset['capa'])).toEqual([
         'punto',
@@ -588,10 +588,10 @@ describe('ExpedienteComponent', { timeout: 20_000 }, () => {
       const { porTestid, refrescar } = await montar(await decidido(false));
       await vi.waitFor(async () => {
         await refrescar();
-        expect(porTestid('firma-verificada')?.textContent).toContain('Firma verificada ✓');
+        expect(porTestid('firma-verificada')?.textContent).toContain('Firma comprobada ✓');
       });
-      expect(porTestid('evento-firmado')?.textContent).toContain('api-local-sintetica');
-      expect(porTestid('cadena-firma')?.textContent).toContain('1 de 1 firma verificada en este navegador');
+      expect(porTestid('evento-firmado')?.textContent).not.toContain('api-local-sintetica');
+      expect(porTestid('cadena-firma')?.textContent).toContain('Decisiones con firma comprobada: 1/1');
       expect(porTestid('decision-firma-verificada')?.dataset['estado']).toBe('valida');
       expect(porTestid('cadena-firma-alarma')).toBeNull();
     });
@@ -600,7 +600,7 @@ describe('ExpedienteComponent', { timeout: 20_000 }, () => {
       const { porTestid, refrescar } = await montar(await decidido(true));
       await vi.waitFor(async () => {
         await refrescar();
-        expect(porTestid('firma-invalida')?.textContent).toContain('Firma inválida ✗');
+        expect(porTestid('firma-invalida')?.textContent).toContain('La firma presenta una alerta ✗');
       });
       expect(porTestid('cadena-firma-alarma')).not.toBeNull();
       expect(porTestid('decision-firma-verificada')?.dataset['estado']).toBe('invalida');
@@ -612,7 +612,7 @@ describe('ExpedienteComponent', { timeout: 20_000 }, () => {
     it('el validador ve la pestaña deshabilitada «solo administración con motivo» y su clic no pide nada, aunque haya API', async () => {
       const { porTestid, refrescar, original, dialog } = await montar(expediente(), { rol: 'validador', apiDisponible: true });
       expect(porTestid('tab-original')?.getAttribute('aria-disabled')).toBe('true');
-      expect(porTestid('aviso-original')?.textContent).toContain('solo administración con motivo');
+      expect(porTestid('aviso-original')?.textContent).toContain('contactá a administración');
       porTestid('tab-original')?.click();
       await refrescar();
       expect(dialog.open).not.toHaveBeenCalled();

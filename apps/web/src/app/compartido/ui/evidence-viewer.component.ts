@@ -62,10 +62,10 @@ type Pestana = 'redactada' | 'original' | 'mapa';
 const PASO_DESPLAZAMIENTO = 40;
 
 /**
- * `EvidenceViewer` (§9.2): redactada por defecto; «original» solo para administración con motivo por la API de
- * custodia (deshabilitada para el resto); «mapa forense» solo si existe y se descarga la primera vez que se abre
- * (N-04: cada acceso queda en la cadena, así que no se pide hasta que alguien lo mira). Zoom y desplazamiento con
- * botones, rueda, arrastre y teclado; overlays en `<canvas>` desde las cajas normalizadas, redibujados al
+ * `EvidenceViewer` (§9.2): imagen protegida por defecto; «original» solo para administración con motivo por la API
+ * de custodia (deshabilitada para el resto); «mapa de análisis» solo si existe y se descarga la primera vez que se
+ * abre (N-04: cada acceso queda en la cadena, así que no se pide hasta que alguien lo mira). Zoom y desplazamiento
+ * con botones, rueda, arrastre y teclado; overlays en `<canvas>` desde las cajas normalizadas, redibujados al
  * redimensionar. La imagen se muestra sin filtros ni recortes.
  */
 @Component({
@@ -87,7 +87,7 @@ const PASO_DESPLAZAMIENTO = 40;
         (keydown)="navegarPestanas($event)"
         data-testid="tab-redactada"
       >
-        Redactada
+        Imagen protegida
       </button>
       <button
         type="button"
@@ -116,16 +116,12 @@ const PASO_DESPLAZAMIENTO = 40;
           (keydown)="navegarPestanas($event)"
           data-testid="tab-mapa"
         >
-          Mapa forense
+          Mapa de análisis
         </button>
       }
     </div>
     <qx-aviso id="ev-aviso-original" tono="info" testid="aviso-original">
-      @if (originalDisponible()) {
-        El original contiene datos personales: se abre por la API de custodia con un motivo y el acceso queda registrado en la cadena con tu identidad.
-      } @else {
-        Ver el original requiere la API de custodia y es solo administración con motivo: el acceso queda registrado en la cadena.
-      }
+      El original contiene datos personales. Si es indispensable para revisar este caso, contactá a administración e indicá el número de expediente.
     </qx-aviso>
 
     <div class="herramientas">
@@ -189,7 +185,7 @@ const PASO_DESPLAZAMIENTO = 40;
             class="visor"
             tabindex="0"
             role="group"
-            [attr.aria-label]="'Evidencia ' + ev.orden + (pestana() === 'original' ? ' original' : ' redactada')"
+            [attr.aria-label]="'Evidencia ' + ev.orden + (pestana() === 'original' ? ' original' : ' imagen protegida')"
             aria-describedby="ev-ayuda-teclado"
             [class.arrastrable]="zoom() > 1"
             (wheel)="alRueda($event)"
@@ -204,7 +200,7 @@ const PASO_DESPLAZAMIENTO = 40;
               <img
                 #imagen
                 [src]="src"
-                [alt]="'Evidencia ' + ev.orden + (pestana() === 'original' ? ', original con datos personales' : ', versión redactada')"
+                [alt]="'Evidencia ' + ev.orden + (pestana() === 'original' ? ', original con datos personales' : ', imagen protegida')"
                 draggable="false"
                 (load)="dibujar()"
                 [attr.data-testid]="pestana() === 'original' ? 'imagen-original' : 'imagen-redactada'"
@@ -224,8 +220,9 @@ const PASO_DESPLAZAMIENTO = 40;
             </qx-aviso>
           }
           @if (pestana() === 'mapa') {
+            <p class="ayuda" data-testid="mapa-auxiliar">El mapa de análisis es una visualización auxiliar; no reemplaza la imagen.</p>
             @if (ev.mapaCargando && !mapaActual()?.url) {
-              <p class="ayuda" role="status" data-testid="mapa-cargando">Cargando el mapa forense: el acceso queda registrado en la cadena.</p>
+              <p class="ayuda" role="status" data-testid="mapa-cargando">Cargando el mapa de análisis: el acceso queda registrado en la cadena.</p>
             } @else if (ev.mapaError) {
               <qx-aviso tono="danger" testid="mapa-error">
                 {{ ev.mapaError }}
@@ -234,16 +231,16 @@ const PASO_DESPLAZAMIENTO = 40;
             }
           }
           <p id="ev-ayuda-teclado" class="ayuda">
-            + y − para zoom, 0 para restablecer, flechas para desplazar, [ y ] para recorrer detecciones, O para mostrarlas u ocultarlas.
+            Usá los controles para ampliar; atajos de teclado en «Atajos ?».
           </p>
         } @else {
-          <qx-aviso tono="warning" titulo="Sin versión redactada" testid="sin-redactada">
-            {{ ev.error ?? 'Aún no hay una versión redactada de esta evidencia. El original solo se consulta por la API de custodia.' }}
+          <qx-aviso tono="warning" titulo="Imagen protegida no disponible" testid="sin-redactada">
+            {{ ev.error ?? 'No está disponible la imagen protegida. No decidas sin poder revisar la evidencia; recargá o escalá el caso.' }}
           </qx-aviso>
         }
 
         @if (cajasVisibles().length) {
-          <ul class="leyenda" aria-label="Detecciones de la evidencia">
+          <ul class="leyenda" aria-label="Hallazgos visuales de la evidencia">
             @for (caja of cajasVisibles(); track caja.id; let i = $index) {
               <li>
                 <button
@@ -256,7 +253,7 @@ const PASO_DESPLAZAMIENTO = 40;
                   data-testid="deteccion"
                 >
                   <span class="muestra" aria-hidden="true"></span>
-                  {{ caja.etiqueta }}@if (caja.confianza !== null) { · {{ fmt(caja.confianza, 2) }} }
+                  {{ caja.etiqueta }}@if (caja.confianza !== null) { · Confianza estimada: {{ fmt(caja.confianza, 2) }} }
                 </button>
               </li>
             }
@@ -277,7 +274,7 @@ const PASO_DESPLAZAMIENTO = 40;
               }
               <span>Evidencia {{ ev.orden }}</span>
               @if (ev.id === determinanteId()) {
-                <span class="determinante">determinante</span>
+                <span class="determinante">Evidencia que define el resultado del análisis</span>
               }
             </button>
           </li>

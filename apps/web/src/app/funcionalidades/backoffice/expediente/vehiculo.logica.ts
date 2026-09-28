@@ -45,7 +45,7 @@ export const ETIQUETA_FUENTE_TIPO: Readonly<Record<FuenteTipo, string>> = {
   declarado: 'Declarado por el ciudadano',
   dispositivo: 'Detector del dispositivo',
   analisis: 'Análisis del servidor',
-  neurocnt: 'NeuroCNT (hecho visual)',
+  neurocnt: 'Análisis visual adicional',
 };
 
 export interface LecturaTipo {

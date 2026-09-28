@@ -17,16 +17,12 @@ import {
 import { SignalChipComponent } from './signal-chip.component';
 
 interface VetoVista {
-  readonly clave: string;
-  readonly valor: number;
-  readonly umbral: number;
-  readonly tope: number;
-  readonly operador: 'gte' | 'lte';
+  /** Explicación humana de la comprobación que impuso el tope (nunca la clave técnica). */
+  readonly explicacion: string;
   readonly orden: number | null;
 }
 
 interface OmitidaVista {
-  readonly clave: string;
   readonly motivo: string;
   readonly orden: number | null;
 }
@@ -56,42 +52,37 @@ interface OmitidaVista {
       </div>
       <p class="frase" data-testid="score-frase">{{ frase() }}</p>
       <dl class="meta">
-        <div><dt>Perfil</dt><dd class="mono">{{ card().perfil_clave }}</dd></div>
         <div>
           <dt>Calibración</dt>
           <dd data-testid="score-calibracion">
             @if (card().calibrado) {
               Calibrado
             } @else {
-              No calibrado: el score ordena, no es una probabilidad
+              No calibrado
             }
           </dd>
         </div>
-        @if (card().calibrado && card().probabilidad_fraude !== null) {
-          <div><dt>Probabilidad de fraude</dt><dd>{{ fmt(card().probabilidad_fraude, 2) }}</dd></div>
-        }
-        <div><dt>Score bruto</dt><dd>{{ fmt(card().score_bruto, 2) }}</dd></div>
-        <div><dt>Señales evaluadas</dt><dd>{{ card().senales_evaluadas }} (catálogo activo: {{ card().senales_catalogo }})</dd></div>
+        <div><dt>Comprobaciones disponibles</dt><dd>{{ card().senales_evaluadas }} de {{ card().senales_catalogo }}</dd></div>
         @if (card().probabilidad_plagio !== null) {
-          <div><dt>Plagio (duplicado)</dt><dd>{{ fmt(card().probabilidad_plagio, 2) }}</dd></div>
+          <div><dt>Posible coincidencia con otra evidencia</dt><dd>estimación {{ fmt(card().probabilidad_plagio, 2) }}</dd></div>
         }
       </dl>
+      <p class="nota">Este puntaje no es una probabilidad de fraude.</p>
       @if (card().revision_sugerida) {
         <qx-aviso tono="warning" titulo="Revisión sugerida" testid="aviso-revision-sugerida">
-          Las evidencias no se ponen de acuerdo: divergencia de {{ fmt(card().agregacion.divergencia, 1) }} puntos
-          sobre un promedio de {{ fmt(card().agregacion.promedio, 1) }}.
+          Las evidencias dan resultados distintos: revisalas por separado antes de decidir.
         </qx-aviso>
       }
       @if (!aritmetica().cuadra) {
-        <qx-aviso tono="danger" titulo="Fallo del sistema: la suma no coincide" testid="aviso-aritmetica">
-          El desglose no reproduce el score registrado. No decidas con este score card; informa el expediente (SC-SUMA).
+        <qx-aviso tono="danger" titulo="No se puede usar esta evaluación" testid="aviso-aritmetica">
+          No se puede usar esta evaluación para decidir. No registres una decisión basada en ella; informa el expediente y el código SC-SUMA.
         </qx-aviso>
       }
     </header>
 
-    <div class="selector" role="group" aria-label="Vista del score card">
+    <div class="selector" role="group" aria-label="Vista de la evaluación">
       <button type="button" [attr.aria-pressed]="seleccion() === null" (click)="elegir(null)" data-testid="score-vista-agregada">
-        Reporte (agregado)
+        Resultado global
       </button>
       @for (ev of card().evidencias; track ev.evidencia_id) {
         <button
@@ -102,15 +93,15 @@ interface OmitidaVista {
         >
           Evidencia {{ ev.orden }} · {{ fmt(ev.score, 0) }}
           @if (ev.evidencia_id === determinanteId()) {
-            <span class="determinante">determinante</span>
+            <span class="determinante">Evidencia que fija el resultado global</span>
           }
         </button>
       }
     </div>
 
     @if (evidenciaActual(); as ev) {
-      <section class="familias" aria-label="Aporte por familia">
-        <div class="apilada" role="img" [attr.aria-label]="'Aporte por familia, suma ' + fmt(ev.score_bruto, 2)">
+      <section class="familias" aria-label="Aspectos que redujeron la evaluación">
+        <div class="apilada" role="img" aria-label="Aspectos que redujeron la evaluación">
           @for (f of familias(); track f.familia) {
             <span [style.width.%]="f.contribucion" [style.background]="colorFamilia(f.familia)"></span>
           }
@@ -119,36 +110,30 @@ interface OmitidaVista {
           @for (f of familias(); track f.familia) {
             <li>
               <span class="muestra" [style.background]="colorFamilia(f.familia)"></span>
-              {{ etiquetaFamilia[f.familia] }} · aporta {{ fmt(f.contribucion, 2) }} · penaliza {{ fmt(f.penalizacion, 2) }}
+              {{ etiquetaFamilia[f.familia] }} · {{ f.senales }} {{ f.senales === 1 ? 'comprobación' : 'comprobaciones' }}
             </li>
           }
         </ul>
       </section>
       <div class="envoltura">
         <table class="tabla" data-testid="tabla-senales">
-          <caption class="qx-visually-hidden">Señales de la evidencia {{ ev.orden }} por penalización descendente</caption>
+          <caption class="qx-visually-hidden">Comprobaciones de la evidencia {{ ev.orden }} por penalización descendente</caption>
           <thead>
             <tr>
-              <th scope="col">Señal</th>
-              <th scope="col" class="num">Valor</th>
-              <th scope="col" class="num">Puntaje</th>
-              <th scope="col" class="num">Peso</th>
-              <th scope="col" class="num">Aporta</th>
-              <th scope="col" class="num">Penaliza</th>
-              <th scope="col">Medición</th>
+              <th scope="col">Qué se observó</th>
+              <th scope="col" class="num">Resultado</th>
+              <th scope="col" class="num">Cuánto influyó</th>
+              <th scope="col">Si pudo evaluarse</th>
             </tr>
           </thead>
           <tbody>
             @for (s of senales(); track s.clave) {
               <tr [class.inactiva]="s.estado_evaluacion !== 'evaluada'" data-testid="fila-senal">
                 <td>
-                  <qx-signal-chip [familia]="s.familia" [clave]="s.clave" />
+                  <qx-signal-chip [familia]="s.familia" />
                   <p class="explicacion">{{ s.explicacion }}</p>
                 </td>
                 <td class="num">{{ valorCrudo(s) }}</td>
-                <td class="num">{{ fmt(s.puntaje, 1) }}</td>
-                <td class="num" [title]="'Peso nominal ' + fmt(s.peso_nominal, 3)">{{ fmt(s.peso, 3) }}</td>
-                <td class="num">{{ fmt(s.contribucion, 2) }}</td>
                 <td class="num penaliza">
                   <span class="mini" [style.width.%]="anchoPenalizacion(s)"></span>{{ fmt(s.penalizacion, 2) }}
                 </td>
@@ -156,62 +141,31 @@ interface OmitidaVista {
               </tr>
             }
           </tbody>
-          <tfoot>
-            <tr>
-              <td colspan="7" class="pie" [class.ko]="!aritmeticaActual()?.cuadra" data-testid="score-pie">
-                Σ contribución = {{ fmt(aritmeticaActual()?.suma, 2) }} · score bruto = {{ fmt(ev.score_bruto, 2) }}
-                @if (aritmeticaActual()?.cuadra) {
-                  · cuadra (tolerancia 0,05)
-                } @else {
-                  · NO cuadra: diferencia {{ fmt(aritmeticaActual()?.diferencia, 2) }}
-                }
-              </td>
-            </tr>
-          </tfoot>
         </table>
       </div>
     } @else {
       <section aria-labelledby="sc-agregado">
-        <h3 id="sc-agregado" class="subtitulo">Mínimo con consenso</h3>
-        <p class="nota">
-          El reporte vale lo que su evidencia menos confiable. Promedio {{ fmt(card().agregacion.promedio, 1) }} ·
-          divergencia {{ fmt(card().agregacion.divergencia, 1) }}.
-        </p>
+        <h3 id="sc-agregado" class="subtitulo">Resultado global</h3>
+        <p class="nota">Lo define la evidencia con menor puntaje. Las diferencias entre evidencias requieren revisión.</p>
         <div class="envoltura">
           <table class="tabla" data-testid="tabla-evidencias-score">
-            <caption class="qx-visually-hidden">Score por evidencia</caption>
+            <caption class="qx-visually-hidden">Resultado por evidencia</caption>
             <thead>
               <tr>
                 <th scope="col">Evidencia</th>
-                <th scope="col" class="num">Score</th>
-                <th scope="col" class="num">Bruto</th>
+                <th scope="col" class="num">Resultado</th>
                 <th scope="col">Banda</th>
-                <th scope="col" class="num">Señales</th>
-                <th scope="col" class="num">Confianza media</th>
-                <th scope="col">Σ = bruto</th>
               </tr>
             </thead>
             <tbody>
-              @for (ev of card().evidencias; track ev.evidencia_id; let i = $index) {
+              @for (ev of card().evidencias; track ev.evidencia_id) {
                 <tr>
-                  <td>Evidencia {{ ev.orden }}@if (ev.evidencia_id === determinanteId()) { <span class="determinante">determinante</span> }</td>
+                  <td>Evidencia {{ ev.orden }}@if (ev.evidencia_id === determinanteId()) { <span class="determinante">Evidencia que fija el resultado global</span> }</td>
                   <td class="num">{{ fmt(ev.score, 2) }}</td>
-                  <td class="num">{{ fmt(ev.score_bruto, 2) }}</td>
                   <td>{{ bandaDe(ev.score) }}</td>
-                  <td class="num">{{ ev.senales_evaluadas }}</td>
-                  <td class="num">{{ fmt(ev.confianza_media, 2) }}</td>
-                  <td [class.ko]="!aritmetica().evidencias[i]?.cuadra">{{ aritmetica().evidencias[i]?.cuadra ? 'Cuadra' : 'No cuadra' }}</td>
                 </tr>
               }
             </tbody>
-            <tfoot>
-              <tr>
-                <td colspan="7" class="pie" [class.ko]="!aritmetica().cuadra" data-testid="score-pie">
-                  Score del reporte = mínimo por evidencia ({{ fmt(aritmetica().agregado.minimoScore, 2) }}) ·
-                  {{ aritmetica().cuadra ? 'la aritmética cuadra' : 'la aritmética NO cuadra' }}
-                </td>
-              </tr>
-            </tfoot>
           </table>
         </div>
       </section>
@@ -219,14 +173,11 @@ interface OmitidaVista {
 
     <div class="bloques">
       <section class="bloque" data-testid="score-vetos" aria-labelledby="sc-vetos">
-        <h3 id="sc-vetos" class="subtitulo">Vetos</h3>
+        <h3 id="sc-vetos" class="subtitulo">Límites del puntaje</h3>
         @if (vetos().length) {
           <ul>
             @for (v of vetos(); track $index) {
-              <li>
-                <span class="mono">{{ v.clave }}</span> {{ fmt(v.valor, 2) }} {{ v.operador === 'gte' ? '≥' : '≤' }}
-                {{ fmt(v.umbral, 2) }} → tope {{ v.tope }}@if (v.orden !== null) { · evidencia {{ v.orden }} }
-              </li>
+              <li>Límite aplicado al puntaje: {{ v.explicacion }}@if (v.orden !== null) { · evidencia {{ v.orden }} }</li>
             }
           </ul>
         } @else {
@@ -234,11 +185,11 @@ interface OmitidaVista {
         }
       </section>
       <section class="bloque" data-testid="score-omitidas" aria-labelledby="sc-omitidas">
-        <h3 id="sc-omitidas" class="subtitulo">Omitidas</h3>
+        <h3 id="sc-omitidas" class="subtitulo">Comprobaciones que no pudieron realizarse</h3>
         @if (omitidas().length) {
           <ul>
             @for (o of omitidas(); track $index) {
-              <li><span class="mono">{{ o.clave }}</span> · {{ o.motivo }}@if (o.orden !== null) { · evidencia {{ o.orden }} }</li>
+              <li>{{ o.motivo }}@if (o.orden !== null) { · evidencia {{ o.orden }} }</li>
             }
           </ul>
         } @else {
@@ -315,13 +266,9 @@ export class ScoreCardComponent {
   protected readonly senales = computed(() => ordenarPorPenalizacion(this.evidenciaActual()?.senales ?? []));
   protected readonly familias = computed(() => resumirFamilias(this.evidenciaActual()?.senales ?? []));
   protected readonly maxPenalizacion = computed(() => Math.max(0, ...this.senales().map((s) => s.penalizacion)));
-  protected readonly aritmeticaActual = computed(() => {
-    const ev = this.evidenciaActual();
-    return ev ? (this.aritmetica().evidencias.find((a) => a.evidenciaId === ev.evidencia_id) ?? null) : null;
-  });
   protected readonly descripcionBarra = computed(() => {
     const c = this.card();
-    return `Score ${formatearNumero(c.score, 1)} de 100; umbral bajo ${formatearNumero(c.umbral_bajo, 0)}, umbral alto ${formatearNumero(c.umbral_alto, 0)}`;
+    return `Resultado ${formatearNumero(c.score, 1)}/100; zonas de evaluación baja, media y alta`;
   });
 
   private readonly ordenPorEvidencia = computed(
@@ -330,23 +277,23 @@ export class ScoreCardComponent {
 
   protected readonly vetos = computed<VetoVista[]>(() => {
     const ev = this.evidenciaActual();
-    if (ev) {
-      return ev.vetos.map((v) => ({ clave: v.clave, valor: v.valor, umbral: v.umbral_veto, tope: v.tope_score, operador: v.operador, orden: ev.orden }));
-    }
-    return this.card().vetos.map((v) => ({
-      clave: v.clave,
-      valor: v.valor,
-      umbral: v.umbral_veto,
-      tope: v.tope_score,
-      operador: v.operador,
-      orden: this.ordenPorEvidencia().get(v.evidencia_id) ?? null,
+    const porEvidencia = ev
+      ? ev.vetos.map((v) => ({ veto: v, orden: ev.orden, senales: ev.senales }))
+      : this.card().vetos.map((v) => ({
+          veto: v,
+          orden: this.ordenPorEvidencia().get(v.evidencia_id) ?? null,
+          senales: this.card().evidencias.find((e) => e.evidencia_id === v.evidencia_id)?.senales ?? [],
+        }));
+    return porEvidencia.map(({ veto, orden, senales }) => ({
+      explicacion: senales.find((s) => s.clave === veto.clave)?.explicacion ?? 'una comprobación de la evaluación',
+      orden,
     }));
   });
 
   protected readonly omitidas = computed<OmitidaVista[]>(() => {
     const ev = this.evidenciaActual();
     const lista = ev ? ev.omitidas : this.card().omitidas;
-    return lista.map((o) => ({ clave: o.clave, motivo: ETIQUETA_MOTIVO_OMISION[o.motivo] ?? o.motivo, orden: ev ? ev.orden : null }));
+    return lista.map((o) => ({ motivo: ETIQUETA_MOTIVO_OMISION[o.motivo] ?? o.motivo, orden: ev ? ev.orden : null }));
   });
 
   protected elegir(evidenciaId: string | null): void {
@@ -365,7 +312,7 @@ export class ScoreCardComponent {
   }
 
   protected medicion(s: Senal): string {
-    const confianza = s.confianza !== null ? ` · confianza ${formatearNumero(s.confianza, 2)}` : '';
+    const confianza = s.confianza !== null ? ` · confianza estimada ${formatearNumero(s.confianza, 2)}` : '';
     if (s.estado_evaluacion === 'evaluada') return `Evaluada${confianza}`;
     // Shadow: el detector se ejecutó y se registra para medirlo, pero no pesa en el score ni en la decisión.
     if (s.estado_evaluacion === 'shadow') return `En observación (no cuenta en el score)${confianza}`;

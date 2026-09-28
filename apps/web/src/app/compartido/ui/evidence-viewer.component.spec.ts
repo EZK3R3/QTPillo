@@ -74,7 +74,7 @@ describe('EvidenceViewerComponent', () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  it('abre en la versión redactada; la original está deshabilitada y explica que requiere la API de custodia y es solo administración con motivo', async () => {
+  it('abre en la imagen protegida; la original está deshabilitada y explica que contiene datos personales y que hay que pedirla a administración', async () => {
     const { raiz, porTestid, refrescar, salidas } = await pintar([vista()]);
     expect(porTestid('tab-redactada')?.getAttribute('aria-selected')).toBe('true');
     expect(porTestid('imagen-redactada')?.getAttribute('src')).toBe('blob:redactada-1');
@@ -83,8 +83,8 @@ describe('EvidenceViewerComponent', () => {
     expect(original?.getAttribute('aria-disabled')).toBe('true');
     expect(original?.getAttribute('aria-selected')).toBe('false');
     expect(original?.getAttribute('tabindex')).toBe('-1');
-    expect(porTestid('aviso-original')?.textContent).toContain('requiere la API de custodia');
-    expect(porTestid('aviso-original')?.textContent).toContain('solo administración con motivo');
+    expect(porTestid('aviso-original')?.textContent).toContain('El original contiene datos personales');
+    expect(porTestid('aviso-original')?.textContent).toContain('contactá a administración');
 
     original?.click();
     await refrescar();
@@ -108,7 +108,7 @@ describe('EvidenceViewerComponent', () => {
     expect(porTestid('toggle-overlays')?.getAttribute('aria-checked')).toBe('false');
   });
 
-  it('capas conmutables (T14): punto del ciudadano, caja del dispositivo, hechos NeuroCNT y detecciones, con leyenda', async () => {
+  it('capas conmutables (T14): punto del ciudadano, vehículo señalado al capturar, hallazgos del análisis y detecciones, con leyenda', async () => {
     const cajas = construirCajas(
       [{ clase: 'persona', bbox: [0, 0, 0.1, 0.3], confianza: 0.61 }],
       [],
@@ -126,6 +126,9 @@ describe('EvidenceViewerComponent', () => {
       'analisis',
     ]);
     expect(capas?.textContent).toContain('Punto marcado por el ciudadano');
+    expect(capas?.textContent).toContain('Vehículo señalado al capturar');
+    expect(capas?.textContent).toContain('Hallazgos visuales del análisis');
+    expect(capas?.textContent).not.toContain('NeuroCNT');
     expect(todos('deteccion').map((d) => d.dataset['tipo'])).toEqual(['dispositivo', 'hecho', 'deteccion']);
 
     porTestid('toggle-capa-hechos')?.click();
@@ -138,9 +141,9 @@ describe('EvidenceViewerComponent', () => {
     expect(porTestid('capas-visor')).toBeNull();
   });
 
-  it('sin versión redactada avisa y nunca cae al original', async () => {
+  it('sin imagen protegida avisa y nunca cae al original', async () => {
     const { raiz, porTestid } = await pintar([vista({ redactadaUrl: null, miniaturaUrl: null })]);
-    expect(porTestid('sin-redactada')?.textContent).toContain('El original solo se consulta por la API de custodia');
+    expect(porTestid('sin-redactada')?.textContent).toContain('No está disponible la imagen protegida');
     expect(porTestid('imagen-redactada')).toBeNull();
     expect(raiz.querySelectorAll('img')).toHaveLength(0);
   });
@@ -195,8 +198,8 @@ describe('EvidenceViewerComponent', () => {
     const { porTestid } = await pintar([vista(), vista({ id: EV2, orden: 2, redactadaUrl: 'blob:redactada-2', miniaturaUrl: 'blob:redactada-2' })], { determinanteId: EV2 });
     expect(porTestid('imagen-redactada')?.getAttribute('src')).toBe('blob:redactada-2');
     expect(porTestid('miniatura-2')?.getAttribute('aria-pressed')).toBe('true');
-    expect(porTestid('miniatura-2')?.textContent).toContain('determinante');
-    expect(porTestid('miniatura-1')?.textContent).not.toContain('determinante');
+    expect(porTestid('miniatura-2')?.textContent).toContain('Evidencia que define el resultado del análisis');
+    expect(porTestid('miniatura-1')?.textContent).not.toContain('define el resultado del análisis');
   });
 
   describe('original con motivo (administración con la API)', () => {
@@ -204,7 +207,7 @@ describe('EvidenceViewerComponent', () => {
       const { fixture, porTestid, refrescar, salidas } = await pintar([vista()], { originalDisponible: true });
       const original = porTestid('tab-original');
       expect(original?.getAttribute('aria-disabled')).toBeNull();
-      expect(porTestid('aviso-original')?.textContent).toContain('con un motivo');
+      expect(porTestid('aviso-original')?.textContent).toContain('Si es indispensable para revisar este caso');
 
       original?.click();
       await refrescar();

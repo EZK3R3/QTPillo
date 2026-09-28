@@ -23,8 +23,8 @@ export const CAPAS: readonly CapaOverlay[] = ['punto', 'dispositivo', 'hechos', 
 
 export const ETIQUETA_CAPA: Readonly<Record<CapaOverlay, string>> = {
   punto: 'Punto marcado por el ciudadano',
-  dispositivo: 'Caja del vehículo (dispositivo)',
-  hechos: 'Hechos visuales NeuroCNT',
+  dispositivo: 'Vehículo señalado al capturar',
+  hechos: 'Hallazgos visuales del análisis',
   analisis: 'Detecciones del análisis',
 };
 

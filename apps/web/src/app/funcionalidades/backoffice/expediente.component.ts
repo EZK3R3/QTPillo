@@ -17,7 +17,7 @@ import type { DecisionRegistradaV1 } from '@contratos/generated/ts/decision_regi
 import { AccesoNoRegistrado } from '../../compartido/clientes/acceso-evidencia';
 import { ETIQUETA_MOTIVO_ORIGINAL, traducirErrorApi } from '../../compartido/clientes/api-custodia.logica';
 import { SesionService } from '../../compartido/clientes/sesion.service';
-import { ETIQUETA_VERIFICACION, esAlarmaFirma, huellaCorta, type VerificacionFirma } from '../../compartido/custodia/firma.logica';
+import { ETIQUETA_VERIFICACION, esAlarmaFirma, type VerificacionFirma } from '../../compartido/custodia/firma.logica';
 import { AvisoComponent } from '../../compartido/ui/aviso.component';
 import { ChainTimelineComponent } from '../../compartido/ui/chain-timeline.component';
 import { EsqueletoComponent } from '../../compartido/ui/esqueleto.component';
@@ -54,17 +54,24 @@ type EstadoCarga = 'cargando' | 'listo' | 'no-encontrado' | 'error';
 
 const TECLAS_DECISION: Readonly<Record<string, AccionDecision>> = { a: 'aprobar', r: 'rechazar', d: 'devolver', u: 'marcar_duplicado' };
 
+/** Vía por la que entró una decisión, en palabras (nunca el valor crudo). */
+const VIA_DECISION: Readonly<Record<string, string>> = {
+  backoffice: 'Registrada desde backoffice',
+  api: 'Registrada desde el servicio de custodia',
+  mcp: 'Registrada desde integración',
+};
+
 /** Secciones del índice, en orden de lectura (id del encabezado → texto). */
 const SECCIONES: readonly { readonly id: string; readonly etiqueta: string }[] = [
   { id: 'exp-guia', etiqueta: 'Guía' },
   { id: 'exp-evidencia', etiqueta: 'Evidencia' },
   { id: 'exp-vehiculo', etiqueta: 'Vehículo' },
   { id: 'exp-infraccion', etiqueta: 'Infracción' },
-  { id: 'exp-score', etiqueta: 'Score' },
+  { id: 'exp-score', etiqueta: 'Evaluación de la evidencia' },
   { id: 'exp-captura', etiqueta: 'Captura' },
   { id: 'exp-contexto', etiqueta: 'Contexto' },
   { id: 'exp-analisis', etiqueta: 'Análisis' },
-  { id: 'exp-cadena', etiqueta: 'Cadena' },
+  { id: 'exp-cadena', etiqueta: 'Custodia e integridad' },
   { id: 'exp-decisiones', etiqueta: 'Decisiones' },
 ];
 
@@ -109,7 +116,7 @@ const SECCIONES: readonly { readonly id: string; readonly etiqueta: string }[] =
           <div data-testid="expediente-cargando"><qx-esqueleto [lineas]="10" alto="24px" /></div>
         }
         @case ('no-encontrado') {
-          <qx-estado-vacio data-testid="expediente-no-encontrado" titulo="No encontramos ese expediente" frase="Puede que el enlace esté mal o que ya no esté disponible para tu rol.">
+          <qx-estado-vacio data-testid="expediente-no-encontrado" titulo="No encontramos ese expediente" frase="Puede que el enlace esté mal o que el expediente ya no esté disponible.">
             <a accion routerLink="/backoffice">Volver a la bandeja</a>
           </qx-estado-vacio>
         }
@@ -210,7 +217,7 @@ const SECCIONES: readonly { readonly id: string; readonly etiqueta: string }[] =
                     <p class="nota" data-testid="sin-propuestas">Sin propuestas registradas: clasifica manualmente con la evidencia y el catálogo.</p>
                   }
                   @if (!d.soportesDisponibles) {
-                    <p class="nota">Los soportes normativos no están disponibles para tu rol en este momento.</p>
+                    <p class="nota">No pudimos consultar los soportes normativos en este momento.</p>
                   }
                   @if (d.catalogo && !d.catalogo.disponible) {
                     <p class="nota">La ficha oficial del catálogo no está disponible en este momento.</p>
@@ -226,7 +233,7 @@ const SECCIONES: readonly { readonly id: string; readonly etiqueta: string }[] =
                 </section>
 
                 <section aria-labelledby="exp-score">
-                  <h2 id="exp-score" tabindex="-1">Score anti-fraude</h2>
+                  <h2 id="exp-score" tabindex="-1">Evaluación de la evidencia</h2>
                   @if (errorAnalisisRecurrente() && d.score) {
                     <qx-aviso tono="info" titulo="Score de una corrida anterior" testid="aviso-score-historico">
                       Este score es de una corrida anterior; la corrida actual falló, por lo que no se usa para decidir este cierre.
@@ -238,12 +245,12 @@ const SECCIONES: readonly { readonly id: string; readonly etiqueta: string }[] =
                       <qx-esqueleto [lineas]="8" />
                     }
                   } @else if (d.score) {
-                    <qx-aviso tono="danger" titulo="Fallo del sistema: score card ilegible" testid="aviso-score-card-invalido">
-                      El score vigente no cumple el contrato score_card.v3. No decidas con él; informa el expediente (SC-FORMA).
+                    <qx-aviso tono="danger" titulo="No se puede usar esta evaluación" testid="aviso-score-card-invalido">
+                      No se puede usar esta evaluación para decidir. No registres una decisión basada en ella; informa el expediente y el código SC-FORMA.
                     </qx-aviso>
                   } @else {
-                    <qx-aviso tono="info" titulo="Sin score vigente" testid="aviso-sin-score">
-                      El análisis no produjo un score para este expediente. Solo se puede devolver.
+                    <qx-aviso tono="info" titulo="Sin evaluación vigente" testid="aviso-sin-score">
+                      El análisis no produjo una evaluación para este expediente. Solo se puede devolver.
                     </qx-aviso>
                   }
                 </section>
@@ -284,7 +291,7 @@ const SECCIONES: readonly { readonly id: string; readonly etiqueta: string }[] =
                   @for (dec of d.decisiones; track dec.id) {
                     <div class="decision-previa" data-testid="decision-previa">
                       <p>
-                        <strong>{{ etiquetaAccion[dec.accion] }}</strong> · {{ fecha(dec.creadoEn) }} · vía {{ dec.via }}
+                        <strong>{{ etiquetaAccion[dec.accion] }}</strong> · {{ fecha(dec.creadoEn) }} · {{ viaDecision(dec.via) }}
                         @if (dec.codigo) {
                           · {{ dec.codigo }}{{ dec.literal ? ' lit. ' + dec.literal : '' }}
                         }
@@ -293,7 +300,7 @@ const SECCIONES: readonly { readonly id: string; readonly etiqueta: string }[] =
                         }
                         @if (firmaDecision(dec.id); as f) {
                           <span class="firma-decision" data-testid="decision-firma-verificada" [attr.data-estado]="f.estado" [class.alarma]="esAlarma(f.estado)" [class.ok]="f.estado === 'valida'">
-                            {{ etiquetaVerificacion[f.estado] }}{{ f.estado === 'valida' ? ' ✓' : esAlarma(f.estado) ? ' ✗' : '' }}{{ f.kid ? ' · ' + f.kid + ' · ' + huellaCorta(f.huella) : '' }}
+                            {{ etiquetaVerificacion[f.estado] }}{{ f.estado === 'valida' ? ' ✓' : esAlarma(f.estado) ? ' ✗' : '' }}
                           </span>
                         } @else {
                           <span class="firma-decision" data-testid="decision-sin-firma">Sin firma</span>
@@ -360,7 +367,6 @@ export class ExpedienteComponent {
   protected readonly etiquetaCategoria = ETIQUETA_CATEGORIA;
   protected readonly etiquetaVerificacion = ETIQUETA_VERIFICACION;
   protected readonly esAlarma = esAlarmaFirma;
-  protected readonly huellaCorta = huellaCorta;
   protected readonly secciones = SECCIONES;
   protected readonly sinLectura = { datos: null, disponible: false } as const;
   protected readonly sinTraza = { datos: null, disponible: false } as const;
@@ -369,7 +375,7 @@ export class ExpedienteComponent {
   protected readonly estadoCarga = signal<EstadoCarga>('cargando');
   protected readonly urls = signal<Readonly<Record<string, string>>>({});
   protected readonly erroresImagen = signal<Readonly<Record<string, string>>>({});
-  /** Evidencias originales cuyo mapa forense se está descargando (N-04). */
+  /** Evidencias originales cuyo mapa de análisis se está descargando (N-04). */
   protected readonly mapasCargando = signal<readonly string[]>([]);
   protected readonly evidenciaVisor = signal<string | null>(null);
   protected readonly evidenciaScore = signal<string | null>(null);
@@ -546,6 +552,11 @@ export class ExpedienteComponent {
     const evento = this.datos()?.custodia.find((e) => e.accion === 'decision_registrada' && e.payload?.['decision_id'] === decisionId);
     if (!evento?.firmado) return null;
     return this.firmas()[evento.secuencia] ?? { estado: 'verificando', kid: null, huella: null, motor: null };
+  }
+
+  /** Vía de una decisión en palabras; un valor fuera del catálogo se muestra tal cual. */
+  protected viaDecision(via: string): string {
+    return VIA_DECISION[via] ?? `Registrada desde ${via}`;
   }
 
   /** Lleva a una sección del expediente y le da el foco (para lectores de pantalla y teclado). */
@@ -773,7 +784,7 @@ export class ExpedienteComponent {
   private async descargarDerivadas(datos: ExpedienteCompleto, objetivos: readonly EvidenciaDerivada[]): Promise<void> {
     await Promise.all(
       objetivos.map(async (x) => {
-        const que = x.tipo === 'mapa_forense' ? 'el mapa forense' : 'la versión redactada';
+        const que = x.tipo === 'mapa_forense' ? 'el mapa de análisis' : 'la imagen protegida';
         try {
           const url = await this.servicio.descargarDerivada(x);
           if (this.datos()?.reporte.id !== datos.reporte.id) {

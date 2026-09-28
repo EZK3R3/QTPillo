@@ -115,13 +115,13 @@ describe('ChainTimelineComponent', () => {
     expect(todos('evento-custodia')[2]?.dataset['alarma']).toBeUndefined();
   });
 
-  it('firma verificada en el navegador: ✓ con kid y huella abreviada; resumen «1 de 1»', async () => {
+  it('firma comprobada en el navegador: ✓ sin exponer kid ni huella; resumen «Decisiones con firma comprobada: 1/1»', async () => {
     const { porTestid, todos } = await pintar({ eventos: [...EVENTOS, DECISION], integridad: { ...INTEGRA, eventos: 3 }, firmas: { 3: VALIDA } });
     expect(todos('evento-firmado')).toHaveLength(1);
-    expect(porTestid('firma-verificada')?.textContent).toContain('Firma verificada ✓');
-    expect(porTestid('evento-firmado')?.textContent).toContain('api-local-t19a');
-    expect(porTestid('evento-firmado')?.textContent).toContain('01234567…cdef');
-    expect(porTestid('cadena-firma')?.textContent?.trim()).toBe('1 de 1 firma verificada en este navegador.');
+    expect(porTestid('firma-verificada')?.textContent).toContain('Firma comprobada ✓');
+    expect(porTestid('evento-firmado')?.textContent).not.toContain('api-local-t19a');
+    expect(porTestid('evento-firmado')?.textContent).not.toContain('01234567');
+    expect(porTestid('cadena-firma')?.textContent?.trim()).toBe('Decisiones con firma comprobada: 1/1.');
   });
 
   it('firma inválida: ✗, alarma visible en el evento y en el resumen', async () => {
@@ -129,26 +129,26 @@ describe('ChainTimelineComponent', () => {
       eventos: [...EVENTOS, DECISION],
       firmas: { 3: { ...VALIDA, estado: 'invalida' } },
     });
-    expect(porTestid('firma-invalida')?.textContent).toContain('Firma inválida ✗');
+    expect(porTestid('firma-invalida')?.textContent).toContain('La firma presenta una alerta ✗');
     expect(todos('evento-custodia')[2]?.dataset['alarma']).toBe('true');
     expect(porTestid('cadena-firma-alarma')?.textContent).toContain('Un evento firmado tiene una alarma');
-    expect(porTestid('cadena-firma')?.textContent).toContain('1 con alarma');
+    expect(porTestid('cadena-firma')?.textContent).toContain('con alerta: 1');
   });
 
   it('firma válida con clave fuera de vigencia: ⚠ y alarma (R-F4-01)', async () => {
     const { porTestid, todos } = await pintar({ eventos: [...EVENTOS, DECISION], firmas: { 3: { ...VALIDA, estado: 'clave_fuera_de_vigencia' } } });
-    expect(porTestid('firma-fuera-de-vigencia')?.textContent).toContain('Firma válida con clave fuera de vigencia ⚠');
+    expect(porTestid('firma-fuera-de-vigencia')?.textContent).toContain('La firma presenta una alerta ⚠');
     expect(todos('evento-custodia')[2]?.dataset['alarma']).toBe('true');
     expect(porTestid('cadena-firma-alarma')).not.toBeNull();
   });
 
-  it('mientras verifica dice «Verificando…»; sin clave dice que no es verificable (aviso, no alarma)', async () => {
+  it('mientras verifica dice «Firma sin comprobar aún»; sin clave dice que no se pudo comprobar (aviso, no alarma)', async () => {
     const verificando = await pintar({ eventos: [DECISION] });
-    expect(verificando.porTestid('firma-verificando')?.textContent).toContain('Verificando');
-    expect(verificando.porTestid('cadena-firma')?.textContent).toContain('1 verificando');
+    expect(verificando.porTestid('firma-verificando')?.textContent).toContain('Firma sin comprobar aún');
+    expect(verificando.porTestid('cadena-firma')?.textContent).toContain('pendientes: 1');
     TestBed.resetTestingModule();
     const sinClave = await pintar({ eventos: [DECISION], firmas: { 3: { estado: 'clave_desconocida', kid: null, huella: null, motor: null } } });
-    expect(sinClave.porTestid('firma-no-verificable')?.textContent).toContain('Clave de firma no disponible');
+    expect(sinClave.porTestid('firma-no-verificable')?.textContent).toContain('No se pudo comprobar la firma');
     expect(sinClave.porTestid('cadena-firma-alarma')).toBeNull();
   });
 
@@ -163,8 +163,8 @@ describe('ChainTimelineComponent', () => {
     expect(creado?.textContent).toContain('Este evento no se firma');
     expect(score?.textContent).toContain('no es el de la score card');
     expect(todos('evento-alarma')).toHaveLength(1);
-    expect(decision?.textContent).toContain('Huella del motivo');
-    expect(decision?.textContent).toContain('API de custodia');
+    expect(decision?.textContent).toContain('Servicio de custodia');
+    expect(decision?.textContent).not.toContain('Huella del motivo');
     expect(decision?.textContent).not.toContain('motivo sintético');
   });
 
@@ -176,7 +176,7 @@ describe('ChainTimelineComponent', () => {
     ];
     const { porTestid } = await pintar({ eventos: EVENTOS, sellos });
     expect(porTestid('sello-pendiente')?.textContent).toContain('pendiente no es una alarma');
-    expect(porTestid('sello-confirmado')?.textContent).toContain('Confirmado');
+    expect(porTestid('sello-confirmado')?.textContent).toContain('confirmado');
     expect(porTestid('sello-fallido')?.textContent).toContain('reintentarlo');
   });
 
@@ -185,6 +185,21 @@ describe('ChainTimelineComponent', () => {
     expect(porTestid('cadena-firma')?.textContent?.trim()).toBe('Pendiente');
     expect(porTestid('cadena-sin-verificar')).not.toBeNull();
     expect(raiz.textContent).toContain('La cadena todavía no tiene eventos visibles.');
+  });
+
+  it('el límite de 200 registros se declara también cuando no hay actividad operativa', async () => {
+    const vacia = await pintar({ eventos: EVENTOS });
+    expect(vacia.raiz.textContent).toContain('Sin actividad operativa registrada.');
+    expect(vacia.porTestid('actividad-limite')?.textContent).toContain('200 registros cargados');
+    expect(vacia.porTestid('actividad-limite')?.textContent).toContain('no es el historial completo');
+
+    TestBed.resetTestingModule();
+    const conActividad = await pintar({
+      eventos: EVENTOS,
+      auditoria: [{ id: 'a1', accion: 'verify.publico', actorTipo: 'validador', ocurridoEn: '2026-09-14T15:00:00Z', resultado: 'ok' }],
+    });
+    expect(conActividad.porTestid('auditoria-operativa')).not.toBeNull();
+    expect(conActividad.porTestid('actividad-limite')?.textContent).toContain('no es el historial completo');
   });
 
   it('muestra la decisión registrada por la API como confirmación inmediata con firma y sello, aparte de la cadena', async () => {

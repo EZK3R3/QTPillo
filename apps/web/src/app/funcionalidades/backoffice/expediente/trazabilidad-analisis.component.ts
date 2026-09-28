@@ -8,7 +8,6 @@ import {
   ETIQUETA_ETAPA,
   ETIQUETA_NEUROCNT,
   capacidadLegible,
-  duracion,
   motivoLegible,
   resumenEtapas,
 } from './trazabilidad.logica';
@@ -24,19 +23,16 @@ import {
   host: { 'data-testid': 'trazabilidad-analisis' },
   template: `
     @if (!lectura().disponible) {
-      <p class="nota">La trazabilidad del análisis no está disponible para tu rol en este momento.</p>
+      <p class="nota">No pudimos consultar la trazabilidad del análisis en este momento.</p>
     } @else if (vigente(); as c) {
       <p class="corrida" data-testid="traza-corrida" [attr.data-estado]="c.estado">
-        <strong>Corrida v{{ c.version }}</strong> · intento {{ c.intento }} de {{ c.maxIntentos }} ·
-        <span class="estado">{{ etiqueta(c.estado) }}</span> · {{ duracionFmt(c.duracionMs) }}
-        @if (c.pipelineVersion) {
-          · pipeline {{ c.pipelineVersion }}
-        }
+        <strong>Análisis actual · versión {{ c.version }}</strong> · intento {{ c.intento }} de {{ c.maxIntentos }} ·
+        <span class="estado">{{ etiqueta(c.estado) }}</span>
         @if (c.origenDato === 'simulado') {
           <span class="simulado">datos simulados</span>
         }
         @if (c.errorCodigo) {
-          · <span class="error mono">{{ c.errorCodigo }}</span>
+          · <span class="error">El análisis necesita atención. Informá el expediente y el código {{ c.errorCodigo }}.</span>
         }
         @if (c.finalizadoEn) {
           · finalizó <span class="mono" data-testid="traza-finalizado">{{ fecha(c.finalizadoEn) }}</span>
@@ -51,19 +47,18 @@ import {
         </div>
         <p class="nota">{{ textoResumen() }}</p>
         <details>
-          <summary>Ver las {{ etapas().length }} etapas</summary>
+          <summary>Ver comprobaciones del análisis</summary>
           <ol class="etapas">
             @for (e of etapas(); track e.orden) {
               <li data-testid="traza-etapa" [attr.data-etapa]="e.etapa" [attr.data-estado]="e.estado">
                 <span class="punto" aria-hidden="true"></span>
                 <span class="nombre">{{ etapa[e.etapa] }}</span>
                 <span class="est">{{ estadoEtapa[e.estado] }}</span>
-                <span class="dur">{{ duracionFmt(e.duracionMs) }}</span>
                 @if (motivo(e.motivoOmision); as m) {
                   <span class="det">Omitida: {{ m }}</span>
                 }
                 @if (e.error && !errorAnalisisRecurrente()) {
-                  <span class="det error">{{ e.error }}</span>
+                  <span class="det error">No se pudo completar {{ etapa[e.etapa] }}; informá el expediente.</span>
                 }
               </li>
             }
@@ -74,11 +69,11 @@ import {
       }
       @if (lectura().datos?.neurocnt; as n) {
         <div class="neurocnt" data-testid="traza-neurocnt" [attr.data-estado]="n.estado">
-          <p><strong>NeuroCNT:</strong> {{ neuro(n.estado) }} · intento {{ n.intento }}{{ n.errorCodigo ? ' · ' + n.errorCodigo : '' }}</p>
+          <p><strong>Análisis visual adicional:</strong> {{ neuro(n.estado) }} · intento {{ n.intento }}{{ n.errorCodigo ? ' · El análisis necesita atención; informá el expediente' : '' }}</p>
           @if (n.capacidadesOmitidas.length) {
             <ul>
               @for (o of n.capacidadesOmitidas; track o.capacidad) {
-                <li>{{ capacidad(o.capacidad) }}: {{ motivo(o.motivo) }}</li>
+                <li>No se evaluó {{ capacidad(o.capacidad) }} porque {{ motivo(o.motivo) }}.</li>
               }
             </ul>
           }
@@ -112,7 +107,7 @@ import {
     .barra [data-estado='omitida'] { background: var(--qx-bg-sunken); box-shadow: inset 0 0 0 1px var(--qx-border); }
     summary { cursor: pointer; color: var(--qx-text-link); font-size: var(--qx-size-xs); }
     .etapas { list-style: none; margin: var(--qx-space-1) 0 0; padding: 0; display: grid; gap: 2px; }
-    .etapas li { display: grid; grid-template-columns: 10px minmax(0, 1.4fr) minmax(0, 0.8fr) 4.5rem; gap: var(--qx-space-2); align-items: center; font-size: var(--qx-size-xs); color: var(--qx-text-body); }
+    .etapas li { display: grid; grid-template-columns: 10px minmax(0, 1.4fr) minmax(0, 0.8fr); gap: var(--qx-space-2); align-items: center; font-size: var(--qx-size-xs); color: var(--qx-text-body); }
     .punto { width: 8px; height: 8px; border-radius: 50%; background: var(--qx-neutral-fill); }
     [data-estado='ok'] .punto { background: var(--qx-success-fill); }
     [data-estado='fallido'] .punto { background: var(--qx-danger-fill); }
@@ -134,7 +129,6 @@ export class TrazabilidadAnalisisComponent {
 
   protected readonly etapa = ETIQUETA_ETAPA;
   protected readonly estadoEtapa = ETIQUETA_ESTADO_ETAPA;
-  protected readonly duracionFmt = duracion;
   protected readonly motivo = motivoLegible;
   protected readonly capacidad = capacidadLegible;
   protected readonly fecha = formatearFechaHora;

@@ -41,14 +41,14 @@ export interface VerificacionFirma {
 }
 
 export const ETIQUETA_VERIFICACION: Readonly<Record<EstadoVerificacionFirma, string>> = {
-  verificando: 'Verificando la firma…',
-  valida: 'Firma verificada',
-  invalida: 'Firma inválida',
-  huella_no_coincide: 'Clave con huella distinta',
-  clave_fuera_de_vigencia: 'Firma válida con clave fuera de vigencia',
-  formato_invalido: 'Firma con formato inválido',
-  clave_desconocida: 'Clave de firma no disponible',
-  no_soportado: 'Este navegador no puede verificar Ed25519',
+  verificando: 'Firma sin comprobar aún',
+  valida: 'Firma comprobada',
+  invalida: 'La firma presenta una alerta',
+  huella_no_coincide: 'La firma presenta una alerta',
+  clave_fuera_de_vigencia: 'La firma presenta una alerta',
+  formato_invalido: 'La firma presenta una alerta',
+  clave_desconocida: 'No se pudo comprobar la firma',
+  no_soportado: 'No se pudo comprobar la firma',
 };
 
 /** Explicación larga para el detalle y los lectores de pantalla. */

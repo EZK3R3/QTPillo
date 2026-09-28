@@ -14,7 +14,7 @@ import type { ExplicacionPicoPlaca } from './picoplaca.logica';
   template: `
     <p class="frase" data-testid="pp-frase">{{ e().frase }}</p>
     <ul class="insignias">
-      <li [attr.data-tono]="e().aplica === true ? 'aviso' : 'neutro'">{{ e().aplica === true ? 'El motor dice: aplica' : e().aplica === false ? 'El motor dice: no aplica' : 'Sin veredicto del motor' }}</li>
+      <li [attr.data-tono]="e().aplica === true ? 'aviso' : 'neutro'">{{ e().aplica === true ? 'Según la regla consultada: aplica; confirmá el tipo de vehículo' : e().aplica === false ? 'Según la regla consultada: no aplica; confirmá el tipo de vehículo' : 'Sin veredicto de la regla consultada' }}</li>
       <li [attr.data-tono]="e().verificada === false ? 'aviso' : 'neutro'">{{ e().verificada === true ? 'Regla verificada' : e().verificada === false ? 'Regla sin cotejar' : 'Verificación de la regla sin dato' }}</li>
       @if (e().tipo) {
         <li data-tono="neutro">Reglas para {{ e().tipo }}{{ e().tipoAsumido ? ' (tipo asumido)' : '' }}</li>

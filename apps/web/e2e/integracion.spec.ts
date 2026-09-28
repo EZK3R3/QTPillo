@@ -127,9 +127,9 @@ test.describe('consola de integración (C2)', () => {
   });
 
   // ── E2 · secciones por rol ────────────────────────────────────────────────────────────
-  test('C2-E2: el administrador ve las cinco secciones y llega a la consola desde la navegación', async ({ page }) => {
-    await abrirConsola(page, { perfil: 'administrador' }, '/backoffice');
-    await page.getByTestId('nav-integracion').click();
+  test('C2-E2: el administrador ve las cinco secciones de la consola', async ({ page }) => {
+    // La consola ya no se enlaza en la navegación operativa del backoffice: se llega por URL directa.
+    await abrirConsola(page, { perfil: 'administrador' });
     await expect(page.getByTestId('pantalla-integracion')).toBeVisible({ timeout: 20_000 });
     for (const seccion of ['salud', 'auditoria', 'clientes', 'playground', 'escenarios']) {
       await expect(page.getByTestId(`tab-integracion-${seccion}`)).toBeVisible();

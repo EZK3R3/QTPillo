@@ -22,18 +22,15 @@ import { ETIQUETA_FUENTE, fraseProppuesta, hayGuardrailActivo, type PropuestaCla
       <span class="cifra">{{ fmt(propuesta().confianza, 2) }}</span>
     </div>
     @if (!propuesta().esquemaValido) {
-      <qx-aviso tono="warning">La salida no cumplió su esquema: tómala solo como pista.</qx-aviso>
+      <qx-aviso tono="warning">La propuesta automática llegó incompleta o con formato inválido; usala solo como pista.</qx-aviso>
     }
     @if (propuesta().motor; as m) {
       <p class="nota">
-        Regla {{ m.reglaVerificada === true ? 'verificada' : m.reglaVerificada === false ? 'sin verificar' : 'sin dato' }} ·
-        {{ m.aplica === true ? 'aplica' : m.aplica === false ? 'no aplica' : 'aplicación sin dato' }}
-        @if (m.motivo && !redundante(m.motivo)) {
-          · {{ m.motivo }}
-        }
+        La regla consultada {{ m.reglaVerificada === true ? 'está cotejada' : m.reglaVerificada === false ? 'no está cotejada' : 'no tiene cotejo registrado' }};
+        según esa regla {{ m.aplica === true ? 'aplica' : m.aplica === false ? 'no aplica' : 'no hay aplicación registrada' }}.
       </p>
     }
-    <ul class="guardrails" [attr.aria-label]="'Guardrails de ' + etiquetaFuente[propuesta().fuente]">
+    <ul class="guardrails" aria-label="Alertas de la propuesta">
       @for (g of propuesta().guardrails; track g.clave) {
         <li [class.activo]="g.activo">{{ g.etiqueta }}: {{ g.activo ? 'sí' : 'no' }}</li>
       }
@@ -42,7 +39,7 @@ import { ETIQUETA_FUENTE, fraseProppuesta, hayGuardrailActivo, type PropuestaCla
       <p class="nota alerta">Hay alertas activas: revisa la evidencia antes de confirmar.</p>
     }
     <details>
-      <summary>Razonamiento</summary>
+      <summary>Por qué el análisis sugirió este código</summary>
       <p class="razonamiento">{{ propuesta().razonamiento }}</p>
     </details>
     @if (propuesta().soportes.length) {
@@ -89,9 +86,4 @@ export class PropuestaComponent {
   protected readonly enlaceSeguro = esEnlaceSeguro;
   protected readonly frase = computed(() => fraseProppuesta(this.propuesta()));
   protected readonly alerta = computed(() => hayGuardrailActivo(this.propuesta()));
-
-  /** El motivo que solo repite el veredicto («aplica», «no aplica») no se pinta dos veces. */
-  protected redundante(motivo: string): boolean {
-    return ['aplica', 'no aplica', 'no_aplica'].includes(motivo.trim().toLowerCase());
-  }
 }

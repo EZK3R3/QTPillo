@@ -246,11 +246,12 @@ describe('bandas (§5.2)', () => {
     expect(bandaDeScore(55, 30, 50)).toBe('alta');
   });
 
-  it('la banda alta dice «IA: evidencia auténtica» y ninguna etiqueta dice «aprobado»', () => {
-    expect(presentarBanda(85).etiqueta).toBe('IA: evidencia auténtica');
+  it('la banda alta pide revisión (nunca autenticidad) y ninguna etiqueta dice «aprobado»', () => {
+    expect(presentarBanda(85).etiqueta).toBe('Revisión alta');
     for (const score of [10, 50, 90]) {
       const p = presentarBanda(score);
       expect(`${p.etiqueta} ${p.detalle}`.toLowerCase()).not.toContain('aprobad');
+      expect(`${p.etiqueta} ${p.detalle}`.toLowerCase()).not.toContain('auténtica');
     }
     expect(presentarDecisionUmbral('descartar').tono).toBe('danger');
     expect(presentarDecisionUmbral('revisar').tono).toBe('warning');
@@ -271,19 +272,21 @@ describe('familias, determinante y frase', () => {
     expect(evidenciaDeterminante({ ...fixture(), evidencia_determinante_id: null })?.orden).toBe(1);
   });
 
-  it('la frase explica el score con la señal que más penaliza', () => {
+  it('la frase explica la evaluación con la comprobación que más penaliza', () => {
     expect(frasePrincipal(fixture())).toBe(
-      'Score 52: La probabilidad de imagen generada por IA es alta (0,81 sobre un umbral de 0,65).',
+      'Evaluación de la evidencia: 52/100: La probabilidad de imagen generada por IA es alta (0,81 sobre un umbral de 0,65).',
     );
   });
 
-  it('con veto, la frase explica el tope aplicado', () => {
+  it('con un límite del puntaje, la frase explica el tope aplicado sin claves técnicas', () => {
     const card = {
       ...fixture(),
       score: 39,
       vetos: [{ clave: 'duplicado_phash', evidencia_id: EV1, valor: 0.96, umbral_veto: 0.9, tope_score: 39, operador: 'gte' as const }],
     };
-    expect(frasePrincipal(card)).toContain('un veto de «duplicado_phash» limitó el score bruto de 52 a 39');
+    const frase = frasePrincipal(card);
+    expect(frase).toContain('un límite aplicado al puntaje lo redujo de 52 a 39');
+    expect(frase).not.toContain('duplicado_phash');
   });
 
   it('esScoreCardV3 acepta el fixture y rechaza formas ajenas', () => {

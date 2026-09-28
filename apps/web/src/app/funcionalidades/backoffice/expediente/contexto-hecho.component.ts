@@ -13,12 +13,14 @@ import type { ContextoHecho, Lectura } from './modelo';
   host: { 'data-testid': 'contexto-hecho' },
   template: `
     @if (!lectura().disponible) {
-      <p class="nota" data-testid="ctx-no-disponible">El contexto del hecho no está disponible para tu rol en este momento.</p>
+      <p class="nota" data-testid="ctx-no-disponible">No pudimos consultar el contexto del hecho en este momento.</p>
     } @else if (!lectura().datos) {
       <p class="nota" data-testid="ctx-vacio">El análisis aún no calculó el contexto del hecho (vía, hora local, clima).</p>
     } @else {
       @if (lectura().datos?.origenDato === 'simulado') {
-        <p class="simulado" data-testid="ctx-simulado">Datos simulados: esta corrida usó fuentes de prueba. No los tomes como hechos.</p>
+        <p class="simulado" data-testid="ctx-simulado">
+          Parte del contexto proviene de fuentes de prueba{{ fuentes().simuladas.length ? ' (' + fuentes().simuladas.join(', ') + ')' : '' }}: no lo tomes como hecho confirmado.
+        </p>
       }
       <dl>
         @for (f of filas(); track f.clave) {

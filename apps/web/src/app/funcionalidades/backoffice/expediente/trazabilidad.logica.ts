@@ -5,21 +5,21 @@ import type { EstadoEtapa, EtapaAnalisis, EtapaCorrida } from './modelo';
 
 export const ETIQUETA_ETAPA: Readonly<Record<EtapaAnalisis, string>> = {
   integridad: 'Integridad del original',
-  exif_gps: 'EXIF y GPS',
+  exif_gps: 'Datos del archivo y ubicación',
   contexto: 'Contexto geotemporal',
   duplicados: 'Duplicados',
   recaptura: 'Recaptura de pantalla',
   ia_generada: 'Imagen generada por IA',
-  splicing: 'Empalme (splicing)',
+  splicing: 'Empalme de imagen',
   redaccion: 'Redacción de rostros y placas',
   deteccion: 'Detección de objetos',
   ocr_placa: 'Lectura de placa',
   runt: 'Consulta RUNT',
-  motor_reglas: 'Motor de reglas',
-  clasificacion_vlm: 'Clasificación VLM',
-  embeddings: 'Embeddings',
+  motor_reglas: 'Regla consultada',
+  clasificacion_vlm: 'Análisis de imagen',
+  embeddings: 'Comparación de imágenes',
   miniatura: 'Miniatura',
-  score: 'Score',
+  score: 'Evaluación de la evidencia',
 };
 
 export const ETIQUETA_ESTADO_ETAPA: Readonly<Record<EstadoEtapa, string>> = {
@@ -30,7 +30,7 @@ export const ETIQUETA_ESTADO_ETAPA: Readonly<Record<EstadoEtapa, string>> = {
 };
 
 const MOTIVO: Readonly<Record<string, string>> = {
-  desactivada_por_configuracion: 'desactivada en el perfil de ejecución',
+  desactivada_por_configuracion: 'no se realizó en este análisis',
   sin_sospecha_previa: 'no hubo sospecha previa que la justificara',
   sin_vehiculo: 'no se detectó un vehículo',
   frontera_deshabilitada: 'capacidad deshabilitada en esta instalación',

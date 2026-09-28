@@ -1,11 +1,10 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 
-import { ETIQUETA_VERIFICACION, EXPLICACION_VERIFICACION, esAlarmaFirma, huellaCorta, type VerificacionFirma } from '../custodia/firma.logica';
+import { ETIQUETA_VERIFICACION, EXPLICACION_VERIFICACION, esAlarmaFirma, type VerificacionFirma } from '../custodia/firma.logica';
 import { describirEvento, type ContextoCadena, type ValorPayload } from '../custodia/payload-custodia';
 import { GUIA_EVENTOS_CUSTODIA, type AccionCustodia } from '../estados/estados-guia';
 import { formatearFechaHora } from './formato-es-co';
-import { HashComponent } from './hash.component';
 import { truncarHash } from './truncar-hash';
 import { qxAdministrador, qxAviso, qxClave, qxIa, qxIntegracion, qxInvalida, qxSistema, qxUsuario, qxValida, qxValidador, qxVerificando } from './iconos-expediente';
 
@@ -96,7 +95,7 @@ export function presentacionFirma(
 @Component({
   selector: 'qx-evento-custodia',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [NgIcon, HashComponent],
+  imports: [NgIcon],
   viewProviders: [
     provideIcons({ qxUsuario, qxValidador, qxAdministrador, qxSistema, qxIa, qxIntegracion, qxValida, qxInvalida, qxVerificando, qxAviso, qxClave }),
   ],
@@ -125,8 +124,7 @@ export function presentacionFirma(
         }
       </p>
       <p class="linea">
-        {{ etiquetaActor() }} · <time [attr.datetime]="evento().ocurridoEn">{{ fecha(evento().ocurridoEn) }}</time> ·
-        <qx-hash [valor]="evento().hash" etiqueta="hash del evento" [copiable]="false" />
+        {{ etiquetaActor() }} · <time [attr.datetime]="evento().ocurridoEn">{{ fecha(evento().ocurridoEn) }}</time>
         @switch (firma()) {
           @case ('no-aplica') {}
           @case ('sin-firma') {
@@ -143,9 +141,6 @@ export function presentacionFirma(
             · <span class="firma" data-testid="evento-firmado" [attr.data-firma]="firma()" [class.ok]="firma() === 'valida'" [class.alarma]="firmaEsAlarma()" [class.aviso]="firmaEsAviso()">
               <ng-icon [name]="iconoFirma()" size="14" strokeWidth="1.5" aria-hidden="true" [class.gira]="firma() === 'verificando'" />
               <span [attr.data-testid]="testidFirma()">{{ etiquetaFirma() }}</span>
-              @if (verificacion()?.kid; as kid) {
-                <span class="kid" [title]="'Huella ' + (verificacion()?.huella ?? '')">· {{ kid }} · {{ huellaCorta(verificacion()?.huella) }}</span>
-              }
             </span>
           }
         }
@@ -226,7 +221,6 @@ export class EventoCustodiaComponent {
   readonly contexto = input<ContextoCadena>({});
 
   protected readonly fecha = formatearFechaHora;
-  protected readonly huellaCorta = huellaCorta;
   protected readonly truncar = (v: string) => (v.length > 24 ? truncarHash(v) : v);
 
   protected readonly guia = computed(() => (GUIA_EVENTOS_CUSTODIA as Readonly<Record<string, (typeof GUIA_EVENTOS_CUSTODIA)[AccionCustodia]>>)[this.evento().accion] ?? null);
@@ -235,7 +229,6 @@ export class EventoCustodiaComponent {
   protected readonly iconoActor = computed(() => ICONO_ACTOR[this.evento().actorTipo] ?? 'qxSistema');
   protected readonly detalle = computed(() => describirEvento({ ...this.evento(), payload: this.evento().payload ?? {} }, this.contexto()));
   protected readonly firma = computed(() => presentacionFirma(this.evento(), this.firmas()));
-  protected readonly verificacion = computed(() => this.firmas()?.[this.evento().secuencia] ?? null);
   protected readonly firmaEsAlarma = computed(() => {
     const f = this.firma();
     return f !== 'no-aplica' && f !== 'sin-firma' && f !== 'sin-verificar' && esAlarmaFirma(f);

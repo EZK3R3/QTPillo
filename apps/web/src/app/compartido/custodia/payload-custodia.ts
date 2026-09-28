@@ -50,15 +50,15 @@ const ORIGEN: Readonly<Record<string, string>> = {
 
 const TIPO_EVIDENCIA: Readonly<Record<string, string>> = {
   original: 'Original',
-  redactada: 'Redactada',
+  redactada: 'Imagen protegida',
   miniatura: 'Miniatura',
-  mapa_forense: 'Mapa forense',
+  mapa_forense: 'Mapa de análisis',
 };
 
 const FUENTE: Readonly<Record<string, string>> = {
-  vlm: 'VLM',
-  motor_reglas: 'Motor de reglas',
-  neurocnt: 'NeuroCNT',
+  vlm: 'Análisis de imagen',
+  motor_reglas: 'Regla consultada',
+  neurocnt: 'Análisis visual adicional',
   humano: 'Validación humana',
 };
 
@@ -79,12 +79,12 @@ const CATEGORIA: Readonly<Record<string, string>> = {
   otro: 'Otro',
 };
 
-const VIA: Readonly<Record<string, string>> = { backoffice: 'Backoffice', api: 'API de custodia', mcp: 'Integración (MCP)' };
+const VIA: Readonly<Record<string, string>> = { backoffice: 'Backoffice', api: 'Servicio de custodia', mcp: 'Integración' };
 
 const BANDA: Readonly<Record<string, string>> = {
   descartar: 'Banda baja (descartar)',
   revisar: 'Banda media (revisar)',
-  aceptar: 'Banda alta (IA: evidencia auténtica)',
+  aceptar: 'Banda alta (revisión alta)',
 };
 
 const NEUROCNT: Readonly<Record<string, string>> = {
@@ -95,8 +95,6 @@ const NEUROCNT: Readonly<Record<string, string>> = {
   fallida_reintentable: 'Fallida (se reintenta)',
   fallida_definitiva: 'Fallida definitiva',
 };
-
-const PROVEEDOR: Readonly<Record<string, string>> = { opentimestamps: 'OpenTimestamps', rfc3161: 'RFC 3161' };
 
 /** Motivos de acceso (`registrar_acceso_evidencia`). */
 const MOTIVO_ACCESO: Readonly<Record<string, string>> = {
@@ -136,14 +134,17 @@ function evidencia(id: string | null, contexto: ContextoCadena): string | null {
   return orden ? `Evidencia ${orden}` : id;
 }
 
-/** Filas genéricas para acciones sin traducción específica: solo escalares, con la clave humanizada. */
+/** Claves técnicas que no deben salir a la lectura ordinaria (identificadores, hashes, perfiles, prompts). */
+const CLAVE_TECNICA = /(^|_)(id|uuid|hash|sha256|sha|ejecucion|prompt|perfil|modelo)(_|$)/i;
+
+/** Filas genéricas para acciones sin traducción específica: solo escalares operativos, con la clave humanizada. */
 function genericas(p: ValorPayload): LineaPayload[] {
   return Object.entries(p)
-    .filter(([, v]) => ['string', 'number', 'boolean'].includes(typeof v))
+    .filter(([k, v]) => !CLAVE_TECNICA.test(k) && ['string', 'number', 'boolean'].includes(typeof v))
     .map(([k, v]) => ({
       etiqueta: k.replaceAll('_', ' ').replace(/^./, (c) => c.toUpperCase()),
       valor: typeof v === 'boolean' ? siNo(v) : String(v).slice(0, 200),
-      mono: typeof v === 'string' && /^[0-9a-f-]{32,}$/i.test(v),
+      mono: false,
     }));
 }
 
@@ -165,7 +166,6 @@ export function describirEvento(evento: EventoParaDescribir, contexto: ContextoC
       const origen = texto(p, 'origen_captura');
       agregar('Origen de la captura', origen ? (ORIGEN[origen] ?? origen) : null);
       agregar('Ciudad (DANE)', texto(p, 'ciudad_id') ?? 'Fuera de las ciudades activas');
-      agregar('Aviso legal aceptado', texto(p, 'aviso_legal_id'), true);
       if (evento.secuencia !== 1) alarmas.push(`El nacimiento del expediente no es la secuencia 1 (es la #${evento.secuencia}).`);
       if (origen && contexto.origenCaptura && origen !== contexto.origenCaptura) {
         alarmas.push(`El origen registrado en la cadena (${ORIGEN[origen] ?? origen}) no coincide con el del reporte.`);
@@ -182,20 +182,17 @@ export function describirEvento(evento: EventoParaDescribir, contexto: ContextoC
     }
     case 'evidencia_recibida':
       agregar('Evidencia', entero(p, 'orden') !== null ? `Evidencia ${entero(p, 'orden')}` : null);
-      agregar('SHA-256 del original', texto(p, 'sha256'), true);
       agregar('Tamaño', tamano(entero(p, 'tamano_bytes')));
       agregar('El teléfono declaró su propia huella', siNo(booleano(p, 'hash_cliente_presente')));
       break;
     case 'evidencia_verificada': {
       const coincide = booleano(p, 'hash_cliente_coincide');
-      agregar('SHA-256 recalculado', texto(p, 'sha256'), true);
       agregar('Coincide con la huella del teléfono', coincide === null ? 'Sin huella del teléfono' : siNo(coincide));
       if (coincide === false) alarmas.push('La huella del teléfono no coincide: el archivo cambió entre el dispositivo y el servidor.');
       break;
     }
     case 'analisis_encolado':
       agregar('Versión de la corrida', entero(p, 'version')?.toString());
-      agregar('Perfil de ejecución', texto(p, 'perfil_id'), true);
       break;
     case 'analisis_iniciado':
     case 'analisis_completado':
@@ -203,25 +200,19 @@ export function describirEvento(evento: EventoParaDescribir, contexto: ContextoC
     case 'analisis_reintentado':
       agregar('Versión de la corrida', entero(p, 'version')?.toString());
       agregar('Intento', entero(p, 'intento')?.toString());
-      agregar('Código de error', texto(p, 'error_codigo'), true);
       if (texto(p, 'resultado') === 'incompleto') agregar('Resultado', 'Incompleto: una señal bloqueante no pudo calcularse');
       break;
     case 'evidencia_derivada_creada': {
       const tipo = texto(p, 'tipo');
       agregar('Tipo de derivada', tipo ? (TIPO_EVIDENCIA[tipo] ?? tipo) : null);
       agregar('Derivada de', evidencia(texto(p, 'derivada_de'), contexto), !contexto.ordenEvidencia?.[texto(p, 'derivada_de') ?? '']);
-      agregar('SHA-256 de la derivada', texto(p, 'sha256'), true);
-      agregar('Modelo', texto(p, 'modelo_id'), true);
       break;
     }
     case 'score_calculado': {
       const x100 = entero(p, 'score_x100');
-      const bruto = entero(p, 'score_bruto_x100');
       const banda = texto(p, 'decision_umbral');
-      agregar('Score', x100 !== null ? formatearNumero(x100 / 100, 2) : null);
-      agregar('Score bruto', bruto !== null ? formatearNumero(bruto / 100, 2) : null);
+      agregar('Evaluación de la evidencia', x100 !== null ? formatearNumero(x100 / 100, 2) : null);
       agregar('Banda', banda ? (BANDA[banda] ?? banda) : null);
-      agregar('Vetos', entero(p, 'vetos')?.toString());
       agregar('Evidencias puntuadas', entero(p, 'evidencias')?.toString());
       agregar('Revisión sugerida', siNo(booleano(p, 'revision_sugerida')));
       const vigente = contexto.scoreVigente;
@@ -237,9 +228,8 @@ export function describirEvento(evento: EventoParaDescribir, contexto: ContextoC
       const confianza = entero(p, 'confianza_x10000');
       agregar('Fuente', fuente ? (FUENTE[fuente] ?? fuente) : null);
       agregar('Código propuesto', codigo ? `${codigo}${literal ? ` literal ${literal}` : ''}` : 'Sin código');
-      agregar('Confianza', confianza !== null ? formatearNumero(confianza / 10000, 2) : null);
+      agregar('Confianza estimada', confianza !== null ? formatearNumero(confianza / 10000, 2) : null);
       agregar('Cumple su esquema', siNo(booleano(p, 'esquema_valido')));
-      agregar('Versión del prompt', texto(p, 'prompt_version'));
       break;
     }
     case 'estado_cambiado': {
@@ -263,19 +253,15 @@ export function describirEvento(evento: EventoParaDescribir, contexto: ContextoC
       const scoreId = texto(p, 'score_id');
       const vigente = contexto.scoreVigente;
       if (!scoreId) {
-        agregar('Score de referencia', 'Sin score: se decidió sin score vigente');
-      } else {
-        agregar('Score de referencia (id)', scoreId, true);
-        if (vigente && vigente.id === scoreId) {
-          const banda = vigente.banda ? (BANDA[vigente.banda] ?? vigente.banda) : null;
-          agregar('Score de referencia', `${formatearNumero(vigente.score, 2)}${banda ? ` · ${banda}` : ''} (el vigente)`);
-        } else if (vigente && accion === 'devolver') {
-          agregar('Score de referencia', 'De la corrida anterior: devolver crea una corrida nueva con su propio score');
-        } else if (vigente) {
-          alarmas.push('La decisión se registró con un score que no es el vigente del expediente.');
-        }
+        agregar('Evaluación de referencia', 'Sin evaluación: se decidió sin una vigente');
+      } else if (vigente && vigente.id === scoreId) {
+        const banda = vigente.banda ? (BANDA[vigente.banda] ?? vigente.banda) : null;
+        agregar('Evaluación de referencia', `${formatearNumero(vigente.score, 2)}${banda ? ` · ${banda}` : ''} (la vigente)`);
+      } else if (vigente && accion === 'devolver') {
+        agregar('Evaluación de referencia', 'De la corrida anterior: devolver crea una corrida nueva con su propia evaluación');
+      } else if (vigente) {
+        alarmas.push('La decisión se registró con una evaluación que no es la vigente del expediente.');
       }
-      agregar('Huella del motivo (el motivo nunca entra en la cadena)', texto(p, 'hash_motivo'), true);
       break;
     }
     case 'evidencia_accedida': {
@@ -290,20 +276,18 @@ export function describirEvento(evento: EventoParaDescribir, contexto: ContextoC
       break;
     }
     case 'sello_solicitado':
-    case 'sello_confirmado': {
-      const proveedor = texto(p, 'proveedor');
-      agregar('Proveedor', proveedor ? (PROVEEDOR[proveedor] ?? proveedor) : null);
-      agregar('Hash sellado', texto(p, 'hash_sellado'), true);
+      agregar('Sello de tiempo', 'Solicitado');
       break;
-    }
+    case 'sello_confirmado':
+      agregar('Sello de tiempo', 'Confirmado');
+      break;
     case 'duplicado_marcado':
-      agregar('Duplicado de', texto(p, 'duplicado_de'), true);
+      agregar('Duplicado de', evidencia(texto(p, 'duplicado_de'), contexto) ?? texto(p, 'duplicado_de'));
       break;
     case 'neurocnt_estado': {
       const estado = texto(p, 'estado');
-      agregar('Estado de NeuroCNT', estado ? (NEUROCNT[estado] ?? estado) : null);
+      agregar('Estado del análisis visual adicional', estado ? (NEUROCNT[estado] ?? estado) : null);
       agregar('Intento', entero(p, 'intento')?.toString());
-      agregar('Ejecución', texto(p, 'ejecucion_id'), true);
       break;
     }
     default:

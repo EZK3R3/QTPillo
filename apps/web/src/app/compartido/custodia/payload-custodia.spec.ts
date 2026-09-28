@@ -33,7 +33,7 @@ describe('describirEvento', () => {
     const d = describirEvento(evento('evidencia_verificada', { sha256: 'a'.repeat(64), hash_cliente_coincide: false }));
     expect(valor(d, 'Coincide con la huella del teléfono')).toBe('No');
     expect(d.alarmas[0]).toContain('cambió entre el dispositivo y el servidor');
-    expect(d.lineas.find((l) => l.etiqueta === 'SHA-256 recalculado')?.mono).toBe(true);
+    expect(d.lineas.map((l) => l.etiqueta).join(' ')).not.toContain('SHA-256');
   });
 
   it('estado_cambiado: etiquetas del personal y alarma fuera del ciclo de vida', () => {
@@ -46,14 +46,14 @@ describe('describirEvento', () => {
   it('score_calculado: escalado ×100, banda y alarma si difiere de la score card del mismo score_id', () => {
     const p = { score_id: 's1', score_x100: 9209, score_bruto_x100: 9209, decision_umbral: 'aceptar', vetos: 0, evidencias: 1, revision_sugerida: false };
     const ok = describirEvento(evento('score_calculado', p), { scoreVigente: { id: 's1', score: 92.09 } });
-    expect(valor(ok, 'Score')).toBe('92,09');
-    expect(valor(ok, 'Banda')).toContain('IA: evidencia auténtica');
+    expect(valor(ok, 'Evaluación de la evidencia')).toBe('92,09');
+    expect(valor(ok, 'Banda')).toContain('revisión alta');
     expect(ok.alarmas).toEqual([]);
     expect(describirEvento(evento('score_calculado', p), { scoreVigente: { id: 's1', score: 60 } }).alarmas).toHaveLength(1);
     expect(describirEvento(evento('score_calculado', p), { scoreVigente: { id: 'otro', score: 60 } }).alarmas).toEqual([]);
   });
 
-  it('decision_registrada: acción, código, vía y huella del motivo; nunca el motivo', () => {
+  it('decision_registrada: acción, código y vía; sin identificadores técnicos ni huella del motivo', () => {
     const d = describirEvento(
       evento('decision_registrada', {
         accion: 'aprobar',
@@ -67,28 +67,29 @@ describe('describirEvento', () => {
     );
     expect(valor(d, 'Acción')).toBe('Aprobar');
     expect(valor(d, 'Código confirmado')).toBe('C.02 literal a');
-    expect(valor(d, 'Vía')).toBe('API de custodia');
+    expect(valor(d, 'Vía')).toBe('Servicio de custodia');
     expect(valor(d, 'Categoría')).toBeUndefined();
     expect(d.lineas.map((l) => l.etiqueta).join(' ')).not.toMatch(/^Motivo$/m);
-    // Sin score card cargada solo se puede mostrar el id, sin alarma.
-    expect(d.lineas.find((l) => l.etiqueta === 'Score de referencia (id)')).toEqual({ etiqueta: 'Score de referencia (id)', valor: 's1', mono: true });
+    // Sin score card cargada no hay identificador técnico que mostrar y no hay alarma.
+    expect(valor(d, 'Evaluación de referencia')).toBeUndefined();
+    expect(d.lineas.some((l) => l.valor === 's1')).toBe(false);
+    expect(d.lineas.map((l) => l.etiqueta).join(' ')).not.toContain('Huella');
     expect(d.alarmas).toEqual([]);
   });
 
-  it('decision_registrada: score de referencia con valor y banda si es el vigente; alarma si no lo es; devolver lo explica', () => {
+  it('decision_registrada: evaluación de referencia con valor y banda si es la vigente; alarma si no; devolver lo explica', () => {
     const decision = (accion: string, score_id: string) => evento('decision_registrada', { accion, score_id, via: 'api' }, 20, 'validador');
     const vigente = { scoreVigente: { id: 's1', score: 99.99, banda: 'aceptar' } };
     const igual = describirEvento(decision('aprobar', 's1'), vigente);
-    expect(valor(igual, 'Score de referencia (id)')).toBe('s1');
-    expect(valor(igual, 'Score de referencia')).toBe('99,99 · Banda alta (IA: evidencia auténtica) (el vigente)');
+    expect(valor(igual, 'Evaluación de referencia')).toBe('99,99 · Banda alta (revisión alta) (la vigente)');
     expect(igual.alarmas).toEqual([]);
     const otro = describirEvento(decision('rechazar', 's0'), vigente);
-    expect(valor(otro, 'Score de referencia')).toBeUndefined();
-    expect(otro.alarmas).toEqual(['La decisión se registró con un score que no es el vigente del expediente.']);
+    expect(valor(otro, 'Evaluación de referencia')).toBeUndefined();
+    expect(otro.alarmas).toEqual(['La decisión se registró con una evaluación que no es la vigente del expediente.']);
     const devuelto = describirEvento(decision('devolver', 's0'), vigente);
-    expect(valor(devuelto, 'Score de referencia')).toContain('corrida anterior');
+    expect(valor(devuelto, 'Evaluación de referencia')).toContain('corrida anterior');
     expect(devuelto.alarmas).toEqual([]);
-    expect(valor(describirEvento(decision('devolver', ''), vigente), 'Score de referencia')).toBe('Sin score: se decidió sin score vigente');
+    expect(valor(describirEvento(decision('devolver', ''), vigente), 'Evaluación de referencia')).toBe('Sin evaluación: se decidió sin una vigente');
   });
 
   it('evidencia_accedida: nombra la evidencia por su orden y alarma si un validador abre un original', () => {
@@ -103,15 +104,16 @@ describe('describirEvento', () => {
 
   it('clasificacion_generada, neurocnt_estado y sellos traducidos', () => {
     const c = describirEvento(evento('clasificacion_generada', { fuente: 'neurocnt', codigo: 'C.24', literal: 'e', confianza_x10000: 8412, esquema_valido: true }));
-    expect(valor(c, 'Fuente')).toBe('NeuroCNT');
+    expect(valor(c, 'Fuente')).toBe('Análisis visual adicional');
     expect(valor(c, 'Código propuesto')).toBe('C.24 literal e');
-    expect(valor(c, 'Confianza')).toBe('0,84');
-    expect(valor(describirEvento(evento('neurocnt_estado', { estado: 'completada_con_omisiones', intento: 1 })), 'Estado de NeuroCNT')).toBe(
+    expect(valor(c, 'Confianza estimada')).toBe('0,84');
+    expect(valor(describirEvento(evento('neurocnt_estado', { estado: 'completada_con_omisiones', intento: 1 })), 'Estado del análisis visual adicional')).toBe(
       'Completada con omisiones',
     );
-    expect(valor(describirEvento(evento('sello_solicitado', { proveedor: 'opentimestamps', hash_sellado: 'a'.repeat(64) })), 'Proveedor')).toBe(
-      'OpenTimestamps',
-    );
+    const sello = describirEvento(evento('sello_solicitado', { proveedor: 'opentimestamps', hash_sellado: 'a'.repeat(64) }));
+    expect(valor(sello, 'Sello de tiempo')).toBe('Solicitado');
+    expect(sello.lineas.map((l) => l.etiqueta).join(' ')).not.toContain('Proveedor');
+    expect(sello.lineas.map((l) => l.etiqueta).join(' ')).not.toContain('Hash');
   });
 
   it('evidencias, corridas, derivadas y duplicados: tamaños, intentos, incompleto y evidencia por su orden', () => {
@@ -124,11 +126,11 @@ describe('describirEvento', () => {
     expect(valor(describirEvento(evento('analisis_encolado', { version: 2, perfil_id: 'p1' })), 'Versión de la corrida')).toBe('2');
     const fallido = describirEvento(evento('analisis_fallido', { version: 1, intento: 3, error_codigo: 'W-TIMEOUT', resultado: 'incompleto' }));
     expect(valor(fallido, 'Intento')).toBe('3');
-    expect(valor(fallido, 'Código de error')).toBe('W-TIMEOUT');
     expect(valor(fallido, 'Resultado')).toContain('señal bloqueante');
+    expect(valor(fallido, 'Código de error')).toBeUndefined();
     expect(valor(describirEvento(evento('analisis_completado', { version: 1, intento: 1, error_codigo: '' })), 'Código de error')).toBeUndefined();
     const derivada = describirEvento(evento('evidencia_derivada_creada', { tipo: 'mapa_forense', derivada_de: 'e1', sha256: 'b'.repeat(64) }), { ordenEvidencia: { e1: 1 } });
-    expect(valor(derivada, 'Tipo de derivada')).toBe('Mapa forense');
+    expect(valor(derivada, 'Tipo de derivada')).toBe('Mapa de análisis');
     expect(derivada.lineas.find((l) => l.etiqueta === 'Derivada de')).toEqual({ etiqueta: 'Derivada de', valor: 'Evidencia 1', mono: false });
     expect(describirEvento(evento('evidencia_derivada_creada', { derivada_de: 'otro' })).lineas[0]).toEqual({ etiqueta: 'Derivada de', valor: 'otro', mono: true });
     expect(valor(describirEvento(evento('duplicado_marcado', { duplicado_de: 'r2' })), 'Duplicado de')).toBe('r2');

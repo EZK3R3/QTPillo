@@ -53,21 +53,22 @@ describe('CabeceraExpedienteComponent', () => {
     expect(porTestid('estado-chip')?.textContent).toContain('En revisión');
     expect(porTestid('cabecera-origen')?.textContent).toContain('Cámara en vivo');
     expect(porTestid('cabecera-origen')?.dataset['demo']).toBeUndefined();
-    expect(porTestid('cabecera-version')?.textContent).toContain('v1');
+    expect(porTestid('cabecera-version')?.textContent).toContain('Análisis actual · versión 1');
     expect(porTestid('cabecera-desfase')?.dataset['tono']).toBe('ok');
-    expect(porTestid('cabecera-desfase')?.textContent).toContain('3 min antes de enviarse');
+    expect(porTestid('cabecera-desfase')?.textContent).toContain('Difiere de la recepción en 3 min');
     expect(raiz.textContent).toContain('ciudadano');
     expect(raiz.textContent).toContain('Automóvil');
   });
 
-  it('galería de demostración: insignia de modo demo, escenario y alerta si la vía no cuadra con el origen', async () => {
+  it('galería de demostración: insignia de modo demo, «Caso de demostración» sin el fixture y alerta si la vía no cuadra con el origen', async () => {
     const d = expedienteCompleto();
     const { raiz, porTestid } = await pintar(CabeceraExpedienteComponent, {
       reporte: { ...d.reporte, origenCaptura: 'galeria', capturadoEn: '2026-09-13T10:00:00Z', metadatos: { ...d.reporte.metadatos, escenario_demo: 'mde_festivo' } },
     });
     expect(porTestid('cabecera-origen')?.dataset['demo']).toBe('true');
     expect(porTestid('cabecera-desfase')?.dataset['tono']).toBe('aviso');
-    expect(raiz.textContent).toContain('mde_festivo');
+    expect(porTestid('cabecera-demo')?.textContent).toContain('Caso de demostración');
+    expect(raiz.textContent).not.toContain('mde_festivo');
     expect(raiz.querySelector('[role="alert"]')?.textContent).toContain('no corresponde al origen');
   });
 });
@@ -189,7 +190,8 @@ describe('FichaInfraccionComponent', () => {
     expect(raiz.textContent).toContain('Estacionar un vehículo en sitios prohibidos');
     expect(raiz.textContent).toContain('Sobre andenes o zonas verdes');
     expect(raiz.textContent).toContain('Ley 769/2002 art. 131 lit. C.2');
-    expect(porTestid('ficha-multa')?.textContent).toContain('15 SMLDV');
+    expect(porTestid('ficha-multa')?.textContent).toContain('Multa estimada');
+    expect(porTestid('ficha-multa')?.textContent).toContain('15 salarios mínimos diarios (SMLDV)');
     expect(porTestid('ficha-pendiente-verificacion')).toBeNull();
     expect(raiz.textContent).toContain('aún no está cotejado');
     expect(todos('propuesta')).toHaveLength(1);
@@ -211,11 +213,11 @@ describe('FichaInfraccionComponent', () => {
     expect(raiz.textContent).toContain('Clasificación confirmada por validación humana: C.02 literal a');
   });
 
-  it('multa sin valor verificado: «Pendiente de verificación»', async () => {
+  it('multa sin valor verificado: «valor pendiente de cotejo»', async () => {
     const base = c02 as NonNullable<typeof c02>;
     const catalogo = { ...(base.catalogo as NonNullable<typeof base.catalogo>), valor: null };
     const { porTestid } = await pintar(FichaInfraccionComponent, { ficha: { ...base, catalogo } });
-    expect(porTestid('ficha-pendiente-verificacion')?.textContent).toContain('Pendiente de verificación');
+    expect(porTestid('ficha-pendiente-verificacion')?.textContent).toContain('valor pendiente de cotejo');
   });
 });
 
@@ -253,12 +255,12 @@ describe('VehiculoObjetivoComponent', () => {
       objetivo: { evidenciaId: 'e1', bbox: [0.35, 0.45, 0.3, 0.3], fuente: 'tap' },
       comparacion: compararTipos([]),
     });
-    expect(sinUrl.porTestid('lupa-vacia')?.textContent).toContain('aún no está disponible');
+    expect(sinUrl.porTestid('lupa-vacia')?.textContent).toContain('No se puede ampliar la imagen');
     expect(sinUrl.raiz.textContent).toContain('Ninguna fuente determinó el tipo');
     expect(sinUrl.porTestid('vehiculo-placa')?.textContent).toContain('Sin lectura de placa');
     TestBed.resetTestingModule();
     const sinObjetivo = await pintar(VehiculoObjetivoComponent, { comparacion: compararTipos([]) });
-    expect(sinObjetivo.porTestid('lupa-vacia')?.textContent).toContain('No hay caja ni punto');
+    expect(sinObjetivo.porTestid('lupa-vacia')?.textContent).toContain('No hay un vehículo señalado automáticamente');
   });
 });
 
@@ -299,7 +301,7 @@ describe('ContextoHechoComponent', () => {
 });
 
 describe('MetadatosCapturaComponent', () => {
-  it('cada dato con su procedencia y la huella del servidor frente a la del teléfono', async () => {
+  it('cada dato con su procedencia y el resultado del cotejo de los archivos originales sin exponer las huellas', async () => {
     const d = expedienteCompleto();
     const { todos, porTestid } = await pintar(MetadatosCapturaComponent, { reporte: d.reporte, originales: d.originales });
     const filas = todos('fila-captura');
@@ -322,9 +324,10 @@ describe('MetadatosCapturaComponent', () => {
 });
 
 describe('TrazabilidadAnalisisComponent', () => {
-  it('corrida vigente con su significado, barra de etapas, detalle, NeuroCNT y datos simulados', async () => {
+  it('análisis vigente en lenguaje operativo: estado, barra de comprobaciones, detalle, análisis visual y datos simulados', async () => {
     const { porTestid, todos, raiz } = await pintar(TrazabilidadAnalisisComponent, { lectura: { datos: TRAZA, disponible: true } });
     expect(porTestid('traza-corrida')?.dataset['estado']).toBe('completado');
+    expect(porTestid('traza-corrida')?.textContent).toContain('Análisis actual · versión 1');
     expect(porTestid('traza-corrida')?.textContent).toContain('Terminado');
     expect(porTestid('traza-corrida')?.textContent).toContain('intento 1 de 3');
     expect(porTestid('traza-corrida')?.textContent).toContain('datos simulados');
@@ -333,15 +336,18 @@ describe('TrazabilidadAnalisisComponent', () => {
     const etapas = todos('traza-etapa');
     expect(etapas.map((e) => e.dataset['estado'])).toEqual(['ok', 'omitida', 'fallido']);
     expect(etapas[1]?.textContent).toContain('no hubo sospecha previa');
-    expect(etapas[2]?.textContent).toContain('fallo_productor');
-    expect(porTestid('traza-neurocnt')?.textContent).toContain('uso del casco: capacidad deshabilitada');
+    expect(etapas[2]?.textContent).toContain('No se pudo completar');
+    expect(raiz.textContent).not.toContain('fallo_productor');
+    expect(porTestid('traza-neurocnt')?.textContent).toContain('Análisis visual adicional');
+    expect(porTestid('traza-neurocnt')?.textContent).toContain('No se evaluó uso del casco porque capacidad deshabilitada');
   });
 
-  it('sin corridas visibles y sin permiso', async () => {
+  it('sin análisis visibles y sin permiso: mensaje neutral', async () => {
     const vacia = await pintar(TrazabilidadAnalisisComponent, { lectura: { datos: { corridas: [], etapas: [], neurocnt: null }, disponible: true } });
     expect(vacia.porTestid('traza-vacia')).not.toBeNull();
     TestBed.resetTestingModule();
     const sin = await pintar(TrazabilidadAnalisisComponent, { lectura: { datos: null, disponible: false } });
-    expect(sin.raiz.textContent).toContain('no está disponible para tu rol');
+    expect(sin.raiz.textContent).toContain('No pudimos consultar la trazabilidad');
+    expect(sin.raiz.textContent).not.toContain('para tu rol');
   });
 });

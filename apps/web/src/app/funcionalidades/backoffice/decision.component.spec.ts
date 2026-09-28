@@ -343,8 +343,8 @@ describe('DecisionComponent', () => {
     await rechazar();
     const resultado = porTestid('decision-resultado');
     expect(resultado?.getAttribute('data-tono')).toBe('danger');
-    expect(resultado?.textContent).toContain('solo por la API de custodia');
-    expect(resultado?.textContent).toContain('(DEC-SOLO-API)');
+    expect(resultado?.textContent).toContain('No se pudo registrar de forma segura');
+    expect(resultado?.textContent).toContain('DEC-SOLO-API');
     expect(porTestid('aviso-sin-firma')).toBeNull();
     expect(registradas).toEqual([]);
     expect(porTestid('formulario-decision')).not.toBeNull();

@@ -109,12 +109,12 @@ export const AVISO_SIN_FIRMA =
             @case ('aprobar') {
               @if (propuestas().length) {
                 <div class="campo">
-                  <label for="dec-propuesta">Partir de la propuesta</label>
+                  <label for="dec-propuesta">Usar como punto de partida la propuesta de…</label>
                   <select id="dec-propuesta" (change)="elegirPropuesta(valor($event))" data-testid="select-propuesta">
                     <option value="" [selected]="!propuestaId()">Sin propuesta (clasificación manual)</option>
                     @for (p of propuestas(); track p.id) {
                       <option [value]="p.id" [selected]="propuestaId() === p.id">
-                        {{ etiquetaFuente[p.fuente] }}: {{ codigoLiteral(p.codigo, p.literal) }} ({{ fmt(p.confianza, 2) }})
+                        {{ etiquetaFuente[p.fuente] }}: {{ codigoLiteral(p.codigo, p.literal) }} (confianza estimada {{ fmt(p.confianza, 2) }})
                       </option>
                     }
                   </select>
@@ -467,7 +467,12 @@ export class DecisionComponent {
       this.registrada.emit({ accion, resultado: registro });
     } catch (e) {
       const t = e instanceof ErrorDecisionRegistrada ? { codigo: e.codigo, mensaje: e.message } : traducirErrorDecision(e);
-      this.resultado.set({ tono: 'danger', titulo: 'No se registró la decisión', texto: `${t.mensaje} (${t.codigo})`, registro: null });
+      this.resultado.set({
+        tono: 'danger',
+        titulo: 'No se registró la decisión',
+        texto: `No se pudo registrar de forma segura; informa a administración con el código ${t.codigo}.`,
+        registro: null,
+      });
       this.anunciador.announce(t.mensaje, 'assertive');
     } finally {
       this.enviando.set(false);

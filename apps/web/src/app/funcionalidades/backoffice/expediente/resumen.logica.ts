@@ -4,7 +4,7 @@ import { ROTULO_ACCIONES_POSIBLES, guiaEstado } from '../../../compartido/estado
 import { formatearNumero } from '../../../compartido/ui/formato-es-co';
 import { presentarDecisionUmbral } from '../../../compartido/ui/score-card.logica';
 import { ETIQUETA_ACCION, ETIQUETA_CATEGORIA } from '../decision.logica';
-import { codigoConLiteral, ETIQUETA_FUENTE, propuestaPreferida } from '../propuestas.logica';
+import { codigoConLiteral, propuestaPreferida } from '../propuestas.logica';
 import type { ExpedienteCompleto } from '../servicios/expediente.service';
 import type { MetadatosCaptura } from './modelo';
 import { fichasInfraccion } from './infraccion.logica';
@@ -54,9 +54,9 @@ export function desfaseCaptura(capturadoEn: string | null, recibidoEn: string): 
   const diferencia = recibido - captura;
   const minutos = Math.round(diferencia / MINUTO);
   if (diferencia < -TOLERANCIA_RELOJ_MS) {
-    return { tono: 'alarma', minutos, texto: `Capturada ${duracionHumana(diferencia)} DESPUÉS de recibirse: el reloj del dispositivo no cuadra` };
+    return { tono: 'alarma', minutos, texto: `Difiere de la recepción en ${duracionHumana(diferencia)}: la fecha indicada es posterior a la recepción` };
   }
-  const texto = `Capturada ${duracionHumana(diferencia)} antes de enviarse`;
+  const texto = `Difiere de la recepción en ${duracionHumana(diferencia)}`;
   return diferencia > DESFASE_ALERTA_MIN * MINUTO
     ? { tono: 'aviso', minutos, texto: `${texto} (más de ${DESFASE_ALERTA_MIN} min)` }
     : { tono: 'ok', minutos, texto };
@@ -126,8 +126,8 @@ export function resumenCaso(d: ExpedienteCompleto, firmas: Readonly<Record<numbe
         valor: codigosPropuestos.length > 1 ? codigosPropuestos.join(' · ') : codigoConLiteral(preferida.codigo, preferida.literal),
         detalle:
           codigosPropuestos.length > 1
-            ? `${codigosPropuestos.length} infracciones propuestas; la de mayor confianza: ${codigoConLiteral(preferida.codigo, preferida.literal)} (${ETIQUETA_FUENTE[preferida.fuente]}, ${formatearNumero(preferida.confianza, 2)}). Tú confirmas o corriges`
-            : `${infraccion ? `${infraccion.descripcion.slice(0, 90)}${infraccion.descripcion.length > 90 ? '…' : ''} · ` : ''}Propuesta de ${ETIQUETA_FUENTE[preferida.fuente]} (${formatearNumero(preferida.confianza, 2)}): tú confirmas o corriges`,
+            ? `${codigosPropuestos.length} infracciones propuestas · Propuesta automática; verifica el código con la evidencia`
+            : `${infraccion ? `${infraccion.descripcion.slice(0, 90)}${infraccion.descripcion.length > 90 ? '…' : ''} · ` : ''}Propuesta automática; verifica el código con la evidencia`,
         tono: 'neutro',
         seccion: 'exp-infraccion',
       }
@@ -177,19 +177,28 @@ export function resumenCaso(d: ExpedienteCompleto, firmas: Readonly<Record<numbe
   const alarmasCadena =
     d.custodia.reduce((n, e) => n + describirEvento({ ...e, payload: e.payload ?? {} }, contextoCadena(d)).alarmas.length, 0) +
     Object.values(firmas).filter((f) => esAlarmaFirma(f.estado)).length;
-  const huellas = d.originales.length ? d.originales.every((o) => o.hashCoincide === true) : false;
+  const estadoCadena = !d.integridad ? 'sin verificar' : d.integridad.integra ? 'íntegra' : 'rota';
+  const cotejo = !d.originales.length
+    ? 'sin originales'
+    : d.originales.every((o) => o.hashCoincide === true)
+      ? 'coincide'
+      : d.originales.some((o) => o.hashCoincide === false)
+        ? 'no coincide'
+        : 'sin cotejar';
+  const resultadoAnalisis = card && banda ? `${banda.etiqueta} (${formatearNumero(card.score, 0)}/100)` : d.score ? 'no utilizable' : 'sin score vigente';
   const partes = [
-    d.integridad ? (d.integridad.integra ? 'cadena íntegra' : 'CADENA ROTA') : 'integridad sin verificar',
-    huellas ? 'huella coincide' : d.originales.some((o) => o.hashCoincide === false) ? 'huella NO coincide' : 'huella sin cotejar',
-    `${d.originales.length} ${d.originales.length === 1 ? 'evidencia' : 'evidencias'}`,
+    `resultado del análisis: ${resultadoAnalisis}`,
+    `integridad de la cadena ${estadoCadena}`,
+    `cotejo de archivos: ${cotejo}`,
+    `alertas: ${alarmasCadena}`,
   ];
-  if (resumenFirmasCadena.firmados) partes.push(`${resumenFirmasCadena.verificadas}/${resumenFirmasCadena.firmados} firmas verificadas`);
+  if (resumenFirmasCadena.firmados) partes.push(`decisiones con firma comprobada: ${resumenFirmasCadena.verificadas}/${resumenFirmasCadena.firmados}`);
   const roto = d.integridad?.integra === false || d.originales.some((o) => o.hashCoincide === false);
   const respaldo: TarjetaResumen = {
     clave: 'respaldo',
     titulo: 'Con qué respaldo',
-    valor: card && banda ? `Score ${formatearNumero(card.score, 0)} · ${banda.etiqueta}` : d.score ? 'Score card ilegible' : 'Sin score vigente',
-    detalle: `${partes.join(' · ')}${alarmasCadena ? ` · ${alarmasCadena} ${alarmasCadena === 1 ? 'alarma' : 'alarmas'}` : ''}`,
+    valor: `Respaldo disponible: ${d.originales.length} ${d.originales.length === 1 ? 'evidencia' : 'evidencias'}`,
+    detalle: partes.join(' · '),
     tono: roto || alarmasCadena ? 'alarma' : !card || banda?.tono === 'danger' ? 'aviso' : banda?.tono === 'warning' ? 'aviso' : 'ok',
     seccion: 'exp-score',
   };

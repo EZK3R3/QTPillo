@@ -39,16 +39,16 @@ const ORIGEN_CAJA: Readonly<Record<ObjetivoVehiculo['fuente'], string>> = {
       <figure class="lupa-marco">
         @if (lupa(); as l) {
           <div class="lupa" [style.aspect-ratio]="l.aspecto" [attr.data-fuente]="objetivo()?.fuente" data-testid="lupa-objetivo">
-            <img [src]="url()" alt="Ampliación del vehículo objetivo en la versión redactada" draggable="false" [style.left.%]="l.imagen.izquierda" [style.top.%]="l.imagen.arriba" [style.width.%]="l.imagen.ancho" />
+            <img [src]="url()" alt="Ampliación del vehículo objetivo sobre la imagen protegida" draggable="false" [style.left.%]="l.imagen.izquierda" [style.top.%]="l.imagen.arriba" [style.width.%]="l.imagen.ancho" />
             <span class="caja" aria-hidden="true" [style.left.%]="l.marco.izquierda" [style.top.%]="l.marco.arriba" [style.width.%]="l.marco.ancho" [style.height.%]="l.marco.alto"></span>
             @if (l.punto; as p) {
               <span class="punto" aria-hidden="true" [style.left.%]="p.x" [style.top.%]="p.y"></span>
             }
           </div>
-          <figcaption>Ampliación de la versión redactada · {{ origenCaja() }}</figcaption>
+          <figcaption>Zona ampliada de la imagen protegida · {{ origenCaja() }}</figcaption>
         } @else {
           <div class="vacia" data-testid="lupa-vacia">
-            {{ objetivo() ? 'La versión redactada aún no está disponible para ampliar.' : 'No hay caja ni punto marcado para ubicar el vehículo.' }}
+            {{ objetivo() ? 'No se puede ampliar la imagen.' : 'No hay un vehículo señalado automáticamente; revisá la imagen completa.' }}
           </div>
         }
       </figure>
@@ -63,11 +63,8 @@ const ORIGEN_CAJA: Readonly<Record<ObjetivoVehiculo['fuente'], string>> = {
                 <th scope="row">{{ fuente[f.fuente] }}</th>
                 <td>
                   {{ f.familia ? familia[f.familia] : f.original }}
-                  @if (f.original !== f.familia && f.familia) {
-                    <span class="nota">({{ f.original }})</span>
-                  }
                   @if (f.confianza !== null) {
-                    <span class="nota">· {{ fmt(f.confianza, 2) }}</span>
+                    <span class="nota">· Confianza estimada: {{ fmt(f.confianza, 2) }}</span>
                   }
                 </td>
                 <td class="cotejo">
@@ -103,7 +100,7 @@ const ORIGEN_CAJA: Readonly<Record<ObjetivoVehiculo['fuente'], string>> = {
               @if (vehiculo(); as v) {
                 <qx-plate-tag [placa]="v.placa" [legible]="v.placaLegible" [enmascarar]="false" />
                 @if (v.placaConfianza !== null && v.placaLegible) {
-                  <span class="nota">lectura {{ fmt(v.placaConfianza, 2) }}</span>
+                  <span class="nota">Confianza de lectura estimada: {{ fmt(v.placaConfianza, 2) }}</span>
                 }
               } @else {
                 <span class="nota">Sin lectura de placa del análisis</span>
@@ -176,7 +173,7 @@ export class VehiculoObjetivoComponent {
       const h = hechoPorClave(this.hechos(), clave);
       if (!h) continue;
       const d = describirHecho(h);
-      filas.push({ clave: clave.replace('.', '-'), nombre: d.nombre, valor: d.valor, nota: `NeuroCNT · ${formatearNumero(h.confianza, 2)}` });
+      filas.push({ clave: clave.replace('.', '-'), nombre: d.nombre, valor: d.valor, nota: `Detectado por el análisis visual · confianza estimada ${formatearNumero(h.confianza, 2)}` });
     }
     return filas;
   });

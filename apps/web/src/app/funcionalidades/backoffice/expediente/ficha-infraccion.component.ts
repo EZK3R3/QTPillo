@@ -54,12 +54,12 @@ import { describirHecho } from './vehiculo.logica';
           <div><dt>Categoría</dt><dd>{{ c.categoria ? nombreCategoria(c.categoria) : '—' }}</dd></div>
           <div><dt>Inmovilización</dt><dd>{{ c.inmoviliza === null ? '—' : c.inmoviliza ? 'Sí, inmoviliza el vehículo' : 'No inmoviliza' }}</dd></div>
           <div data-testid="ficha-multa">
-            <dt>Multa{{ multa()?.anio ? ' ' + multa()?.anio : '' }}</dt>
+            <dt>Multa estimada</dt>
             <dd>
               @if (multa(); as m) {
                 {{ m.smldv }}{{ m.cop ? ' · ' + m.cop : '' }}
                 @if (m.pendiente) {
-                  <span class="pendiente" data-testid="ficha-pendiente-verificacion">Pendiente de verificación{{ m.calculado ? ' (calculado)' : '' }}</span>
+                  <span class="pendiente" data-testid="ficha-pendiente-verificacion">; valor pendiente de cotejo</span>
                 }
               } @else {
                 —
@@ -79,14 +79,15 @@ import { describirHecho } from './vehiculo.logica';
     @if (!ficha().confirmada) {
       <h3 class="porque">¿Por qué se propone?</h3>
       <p class="nota">
-        {{ ficha().propuestas.length }} {{ ficha().propuestas.length === 1 ? 'propuesta' : 'propuestas' }} de {{ fuentes() }} · confianza máxima {{ fmt(ficha().confianzaMaxima, 2) }}
+        Propuestas automáticas: {{ ficha().propuestas.length }} ({{ fuentes() }}); mayor confianza estimada: {{ fmt(ficha().confianzaMaxima, 2) }}
       </p>
     }
     @if (ficha().hechos.length) {
       <ul class="hechos" data-testid="ficha-hechos" aria-label="Hechos visuales que la sustentan">
         @for (h of hechos(); track h.id) {
           <li [attr.data-indeterminado]="h.indeterminado ? 'true' : null">
-            <strong>{{ h.nombre }}:</strong> {{ h.valor }} <span class="nota">({{ fmt(h.confianza, 2) }}{{ h.regiones ? ' · ' + h.regiones + (h.regiones === 1 ? ' región' : ' regiones') + ' en la evidencia' : '' }})</span>
+            <strong>{{ h.nombre }}:</strong> {{ h.valor }}
+            <span class="nota">{{ h.regiones ? 'Marcado en ' + h.regiones + (h.regiones === 1 ? ' zona de la imagen' : ' zonas de la imagen') + ' · ' : '' }}confianza estimada {{ fmt(h.confianza, 2) }}</span>
           </li>
         }
       </ul>

@@ -92,7 +92,7 @@ export function explicarPicoPlaca(detalle: DetalleMotor | null, datos: DatosPico
   partes.push(
     digito !== null
       ? `Placa ${posicion === 'primero' ? 'que empieza por' : 'terminada en'} ${digito}`
-      : 'El motor no informó el dígito de la placa: cotéjalo en la evidencia',
+      : 'La regla consultada no informó el dígito de la placa: cotéjalo en la evidencia',
   );
   if (diaSemana && hora) {
     const habil = detalle?.esDiaHabil ?? (hoy ? hoy.noHabil === null : null);
@@ -109,10 +109,10 @@ export function explicarPicoPlaca(detalle: DetalleMotor | null, datos: DatosPico
     detalle?.exento === true
       ? 'vehículo exento: no aplica'
       : detalle?.aplica === true
-        ? 'el motor dice que la restricción APLICA'
+        ? 'según la regla consultada, la restricción APLICA'
         : detalle?.aplica === false
-          ? `el motor dice que NO aplica${detalle.motivo ? ` (${detalle.motivo})` : ''}`
-          : 'sin veredicto del motor de reglas';
+          ? 'según la regla consultada, NO aplica'
+          : 'sin veredicto de la regla consultada';
   partes.push(veredicto);
 
   return {

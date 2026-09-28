@@ -1,24 +1,22 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 
-import { HashComponent } from '../../../compartido/ui/hash.component';
 import type { EvidenciaOriginal, ReporteExpediente } from '../servicios/expediente.service';
 import { ETIQUETA_PROCEDENCIA, TONO_PROCEDENCIA, filasCaptura, huellaEvidencia } from './captura.logica';
 import { evidenciaPrincipal } from './vehiculo.logica';
 
 /**
  * Metadatos de la captura con procedencia (T14): cada dato con de dónde salió (sensor, archivo, dispositivo,
- * generado o escrito por la persona), lo completado por la PWA marcado como aviso, y la huella SHA-256 de cada
- * original (servidor frente a la que declaró el teléfono).
+ * completado por la aplicación o escrito por la persona), lo completado marcado como aviso y el resultado del cotejo
+ * de los archivos originales (coincide, no coincide o sin comparación), sin exponer las huellas técnicas.
  */
 @Component({
   selector: 'qx-metadatos-captura',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [HashComponent],
   host: { 'data-testid': 'metadatos-captura' },
   template: `
     @if (!reporte().metadatos) {
       <p class="nota" data-testid="captura-sin-metadatos">
-        Este reporte no declaró metadatos de captura (integración o ingesta anterior al contrato): la procedencia de cada dato no se conoce.
+        No hay información sobre el origen de estos datos; revisá la evidencia sin atribuirles una procedencia verificada.
       </p>
     }
     <table>
@@ -43,16 +41,11 @@ import { evidenciaPrincipal } from './vehiculo.logica';
         }
       </tbody>
     </table>
-    <h3 class="sub">Huella SHA-256 de los originales</h3>
-    <ul class="huellas" aria-label="Integridad de los originales">
+    <h3 class="sub">Comprobación de los archivos originales</h3>
+    <ul class="huellas" aria-label="Comprobación de los archivos originales">
       @for (h of huellas(); track h.id) {
         <li data-testid="huella-evidencia" [attr.data-estado]="h.estado">
-          <span class="orden">Evidencia {{ h.orden }}</span>
-          <span>Servidor <qx-hash [valor]="h.servidor" etiqueta="huella SHA-256 del servidor" [copiable]="false" /></span>
-          @if (h.cliente) {
-            <span>Teléfono <qx-hash [valor]="h.cliente" etiqueta="huella SHA-256 del teléfono" [copiable]="false" /></span>
-          }
-          <span class="estado">{{ h.texto }}</span>
+          <span class="estado">Archivo {{ h.orden }}: {{ h.texto }}</span>
         </li>
       }
     </ul>

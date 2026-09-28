@@ -5,16 +5,16 @@ import { formatearNumero } from '../../compartido/ui/formato-es-co';
 export type FuenteClasificacion = Database['public']['Enums']['fuente_clasificacion'];
 
 export const ETIQUETA_FUENTE: Readonly<Record<FuenteClasificacion, string>> = {
-  vlm: 'VLM',
-  motor_reglas: 'Motor de reglas',
-  neurocnt: 'NeuroCNT',
+  vlm: 'Análisis de imagen',
+  motor_reglas: 'Regla consultada',
+  neurocnt: 'Análisis visual adicional',
   humano: 'Validación humana',
 };
 
 /** Las cuatro alertas de `clasificaciones.guardrails`, en orden fijo. */
 export const ETIQUETA_GUARDRAIL: Readonly<Record<string, string>> = {
   texto_en_imagen: 'Texto en la imagen',
-  inyeccion_sospechosa: 'Posible inyección de instrucciones',
+  inyeccion_sospechosa: 'La imagen contiene texto que podría influir en el análisis',
   salida_truncada: 'Salida truncada',
   fuera_de_catalogo: 'Código fuera del catálogo',
 };
@@ -97,13 +97,13 @@ export function codigoConLiteral(codigo: string | null, literal: string | null):
   return literal ? `${codigo} literal ${literal}` : codigo;
 }
 
-/** Microcopy §13: la IA propone, la persona confirma o corrige. */
+/** Microcopy §13: la propuesta automática sugiere, la persona confirma o corrige. */
 export function fraseProppuesta(p: PropuestaClasificacion): string {
   const confianza = formatearNumero(p.confianza, 2);
   if (p.fuente === 'humano') return `Clasificación confirmada por validación humana: ${codigoConLiteral(p.codigo, p.literal)}`;
-  const sujeto = p.fuente === 'motor_reglas' ? 'El motor de reglas propone' : 'La IA propone';
-  if (!p.codigo) return `${sujeto} no clasificar (confianza ${confianza}). Clasifica manualmente si corresponde`;
-  return `${sujeto}: ${codigoConLiteral(p.codigo, p.literal)} (confianza ${confianza}). Confirma o corrige`;
+  const sujeto = p.fuente === 'motor_reglas' ? 'La regla consultada sugiere' : 'El análisis propone';
+  if (!p.codigo) return `${sujeto} no clasificar (confianza estimada ${confianza}). Clasifica manualmente si corresponde`;
+  return `${sujeto}: ${codigoConLiteral(p.codigo, p.literal)} (confianza estimada ${confianza}). Confirma o corrige`;
 }
 
 export function hayGuardrailActivo(p: PropuestaClasificacion): boolean {

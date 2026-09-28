@@ -110,7 +110,7 @@ describe('lectura: JSONB tolerantes y sin coordenadas', () => {
 
 describe('resumen: desfase, origen y las cuatro tarjetas', () => {
   it('desfase captura → recepción: ok, aviso (> 5 min) y alarma (posterior)', () => {
-    expect(desfaseCaptura('2026-09-14T13:57:00Z', '2026-09-14T14:00:00Z')).toMatchObject({ tono: 'ok', minutos: 3, texto: 'Capturada 3 min antes de enviarse' });
+    expect(desfaseCaptura('2026-09-14T13:57:00Z', '2026-09-14T14:00:00Z')).toMatchObject({ tono: 'ok', minutos: 3, texto: 'Difiere de la recepción en 3 min' });
     expect(desfaseCaptura('2026-09-13T13:00:00Z', '2026-09-14T14:00:00Z')).toMatchObject({ tono: 'aviso' });
     expect(desfaseCaptura('2026-09-14T14:10:00Z', '2026-09-14T14:00:00Z').tono).toBe('alarma');
     expect(desfaseCaptura('2026-09-14T14:00:30Z', '2026-09-14T14:00:00Z').tono).toBe('ok');
@@ -128,14 +128,14 @@ describe('resumen: desfase, origen y las cuatro tarjetas', () => {
   it('tarjetas: la propuesta es propuesta; el vehículo por consenso; el respaldo con cadena y huella; la acción de la guía', () => {
     const [que, vehiculo, respaldo, accion] = resumenCaso(expedienteCompleto(), {});
     expect(que?.valor).toBe('C.14 · C.02 literal a');
-    expect(que?.detalle).toContain('2 infracciones propuestas; la de mayor confianza: C.14 (Motor de reglas, 1,00)');
-    expect(que?.detalle).toContain('Tú confirmas o corriges');
+    expect(que?.detalle).toContain('2 infracciones propuestas · Propuesta automática; verifica el código con la evidencia');
     expect(resumenCaso(expedienteCompleto({ propuestas: [propuesta()] }), {})[0]?.detalle).toContain('Estacionar un vehículo en sitios prohibidos');
+    expect(resumenCaso(expedienteCompleto({ propuestas: [propuesta()] }), {})[0]?.detalle).toContain('Propuesta automática; verifica el código con la evidencia');
     expect(vehiculo?.valor).toBe('Automóvil');
     expect(vehiculo?.detalle).toContain('3 fuentes coinciden');
-    expect(respaldo?.valor).toBe('Sin score vigente');
-    expect(respaldo?.detalle).toContain('cadena íntegra');
-    expect(respaldo?.detalle).toContain('huella coincide');
+    expect(respaldo?.valor).toBe('Respaldo disponible: 1 evidencia');
+    expect(respaldo?.detalle).toContain('integridad de la cadena íntegra');
+    expect(respaldo?.detalle).toContain('cotejo de archivos: coincide');
     expect(accion?.valor).toBe('Decidir con motivo');
   });
 
@@ -181,7 +181,7 @@ describe('resumen: desfase, origen y las cuatro tarjetas', () => {
     const [que, vehiculo, respaldo, accion] = resumenCaso(d, {});
     expect(que?.detalle).toContain('Ninguna propuesta cumple su esquema');
     expect(vehiculo?.detalle).toContain('Placa ilegible');
-    expect(respaldo?.detalle).toContain('huella NO coincide');
+    expect(respaldo?.detalle).toContain('cotejo de archivos: no coincide');
     expect(respaldo?.tono).toBe('alarma');
     expect(accion?.valor).toBe('Devolver con motivo');
   });
@@ -268,7 +268,7 @@ describe('ficha de la infracción', () => {
   });
 
   it('multa: SMLDV y pesos del año; pendiente si el valor no está verificado', () => {
-    expect(multa(CATALOGO['C.02'] ?? null)).toMatchObject({ smldv: '15 SMLDV', anio: 2026, pendiente: false });
+    expect(multa(CATALOGO['C.02'] ?? null)).toMatchObject({ smldv: '15 salarios mínimos diarios (SMLDV)', anio: 2026, pendiente: false });
     expect(multa(CATALOGO['C.02'] ?? null)?.cop).toContain('875');
     const sinVerificar = { ...(CATALOGO['C.02'] as NonNullable<(typeof CATALOGO)['C.02']>), valor: null };
     expect(multa(sinVerificar)?.pendiente).toBe(true);
@@ -320,14 +320,14 @@ describe('metadatos de la captura con procedencia', () => {
     const d = expedienteCompleto();
     const filas = filasCaptura(d.reporte, d.originales[0] ?? null);
     const por = (c: string) => filas.find((f) => f.clave === c);
-    expect(por('via')?.valor).toBe('Cámara en vivo en la PWA');
+    expect(por('via')?.valor).toBe('Cámara en vivo');
     expect(por('capturado_en')?.procedencia).toBe('camara');
     expect(por('ubicacion')?.procedencia).toBe('gps_dispositivo');
-    expect(por('ubicacion')?.nota).toContain('a 4 m');
+    expect(por('ubicacion')?.nota).toContain('Difiere 4 m de la ubicación declarada');
     expect(por('ubicacion')?.alerta).toBe(false);
     expect(por('marca')?.valor).toBe('Google · Pixel 8');
     expect(por('camara')?.valor).toContain('cámara trasera');
-    expect(por('imagen')?.valor).toBe('JPEG · 1280 × 960 px · 132,2 KB');
+    expect(por('imagen')?.valor).toBe('JPEG · 132,2 KB');
   });
 
   it('galería sin EXIF: completados por la PWA como aviso; GPS lejos alerta; sin metadatos «No declarado»', () => {
@@ -348,11 +348,14 @@ describe('metadatos de la captura con procedencia', () => {
     };
     const filas = filasCaptura(reporte, { ...(d.originales[0] as NonNullable<(typeof d.originales)[0]>), distanciaExifM: 900 });
     const por = (c: string) => filas.find((f) => f.clave === c);
-    expect(por('via')?.nota).toContain('mde_festivo_asuncion');
+    expect(por('via')?.valor).toBe('Archivo de galería · demostración');
+    expect(por('via')?.nota).toBeNull();
     expect(por('capturado_en')?.alerta).toBe(true);
     expect(por('ubicacion')?.alerta).toBe(true);
-    expect(por('ubicacion')?.nota).toBe('Completado por la PWA: el origen no lo traía · El GPS del EXIF está a 900 m de la ubicación del reporte: más de lo que explica la precisión');
-    expect(por('archivo')?.valor).toBe('PNG · sin EXIF · convertido a JPEG en la PWA');
+    expect(por('ubicacion')?.nota).toBe(
+      'Datos completados por la aplicación porque no venían en el origen · Difiere 900 m de la ubicación declarada: más de lo que explica la precisión · Margen de precisión de la ubicación: ± 12 m',
+    );
+    expect(por('archivo')?.valor).toBe('Foto seleccionada: PNG · sin metadatos de origen · convertida para enviarla');
     expect(por('completados')?.valor).toBe('fecha y hora, ubicación');
     const sin = filasCaptura({ ...d.reporte, metadatos: null }, null);
     expect(sin.find((f) => f.clave === 'capturado_en')?.procedencia).toBe('ausente');
@@ -363,7 +366,7 @@ describe('metadatos de la captura con procedencia', () => {
   it('huella: coincide, no coincide y sin huella', () => {
     const o = expedienteCompleto().originales[0] as NonNullable<ReturnType<typeof expedienteCompleto>['originales'][0]>;
     expect(huellaEvidencia(o).estado).toBe('coincide');
-    expect(huellaEvidencia({ ...o, hashCoincide: false }).texto).toContain('NO coincide');
+    expect(huellaEvidencia({ ...o, hashCoincide: false }).texto).toContain('no coincide');
     expect(huellaEvidencia({ ...o, hashCoincide: null }).estado).toBe('sin_huella');
   });
 });
@@ -372,7 +375,8 @@ describe('trazabilidad del análisis', () => {
   it('resumen de etapas, motivos y duraciones en palabras', () => {
     const r = resumenEtapas(expedienteCompleto().traza?.datos?.etapas ?? []);
     expect(r).toMatchObject({ total: 3, ok: 1, omitidas: 1, fallidas: 1, pendientes: 0 });
-    expect(motivoLegible('desactivada_por_configuracion')).toBe('desactivada en el perfil de ejecución');
+    expect(motivoLegible('desactivada_por_configuracion')).toBe('no se realizó en este análisis');
+    expect(motivoLegible('desactivada_por_configuracion')).not.toContain('perfil');
     expect(motivoLegible('otro_motivo')).toBe('otro motivo');
     expect(motivoLegible(null)).toBeNull();
     expect(capacidadLegible('restriccion_por_placa')).toBe('restricción por placa');

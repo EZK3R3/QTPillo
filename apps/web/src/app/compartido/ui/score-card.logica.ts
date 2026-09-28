@@ -98,7 +98,7 @@ export type Banda = 'baja' | 'media' | 'alta';
 export interface PresentacionBanda {
   readonly banda: Banda;
   readonly tono: 'danger' | 'warning' | 'success';
-  /** Etiqueta corta junto al número. La alta dice «IA: evidencia auténtica», nunca «aprobado». */
+  /** Etiqueta corta junto al número. La alta pide revisión, nunca confirma autenticidad ni aprueba. */
   readonly etiqueta: string;
   readonly detalle: string;
 }
@@ -107,20 +107,20 @@ const PRESENTACION_BANDA: Readonly<Record<Banda, PresentacionBanda>> = {
   baja: {
     banda: 'baja',
     tono: 'danger',
-    etiqueta: 'Banda baja',
+    etiqueta: 'Revisión baja',
     detalle: 'Por debajo del umbral bajo: el sistema la descarta sin decisión humana',
   },
   media: {
     banda: 'media',
     tono: 'warning',
-    etiqueta: 'Banda media',
+    etiqueta: 'Revisión media',
     detalle: 'Requiere revisión reforzada',
   },
   alta: {
     banda: 'alta',
     tono: 'success',
-    etiqueta: 'IA: evidencia auténtica',
-    detalle: 'La IA no encontró motivos para dudar de la evidencia; la decisión sigue siendo humana',
+    etiqueta: 'Revisión alta',
+    detalle: 'La evaluación no encontró motivos para dudar de la evidencia; la decisión sigue siendo humana y este puntaje no es una probabilidad',
   },
 };
 
@@ -229,20 +229,20 @@ export function evidenciaDeterminante(card: ScoreCardV3): EvidenciaScore | null 
 }
 
 /**
- * Titular explicado (§13): «Score 52: <explicación de la señal que más penaliza la evidencia determinante>».
- * Nunca un número solo.
+ * Titular explicado (§13): «Evaluación de la evidencia: 52/100: <explicación de la comprobación que más penaliza
+ * la evidencia determinante>». Nunca un número solo y nunca una clave técnica.
  */
 export function frasePrincipal(card: ScoreCardV3): string {
-  const numero = `Score ${formatearNumero(card.score, 0)}`;
+  const numero = `Evaluación de la evidencia: ${formatearNumero(card.score, 0)}/100`;
   const determinante = evidenciaDeterminante(card);
   const peor = determinante
     ? ordenarPorPenalizacion(determinante.senales).find((s) => s.estado_evaluacion === 'evaluada' && s.penalizacion > 0)
     : undefined;
   if (card.score < card.score_bruto && card.vetos.length) {
     const veto = card.vetos.reduce((min, v) => (v.tope_score < min.tope_score ? v : min));
-    return `${numero}: un veto de «${veto.clave}» limitó el score bruto de ${formatearNumero(card.score_bruto, 0)} a ${formatearNumero(veto.tope_score, 0)}`;
+    return `${numero}: un límite aplicado al puntaje lo redujo de ${formatearNumero(card.score_bruto, 0)} a ${formatearNumero(veto.tope_score, 0)}`;
   }
-  if (!peor) return `${numero}: ninguna señal evaluada penaliza la evidencia determinante`;
+  if (!peor) return `${numero}: ninguna comprobación evaluada penaliza la evidencia determinante`;
   return `${numero}: ${peor.explicacion}`;
 }
 

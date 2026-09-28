@@ -1,4 +1,3 @@
-import { formatearNumero } from '../../../compartido/ui/formato-es-co';
 import type { ContextoHecho } from './modelo';
 
 /**
@@ -69,18 +68,8 @@ export function filasContexto(c: ContextoHecho | null): FilaContexto[] {
   const superficie = via?.superficie ? (SUPERFICIE[via.superficie] ?? via.superficie) : null;
   const dia =
     c?.esFestivo === true ? 'Festivo' : c?.esDiaHabil === true ? 'Día hábil' : c?.esDiaHabil === false ? 'Día no hábil' : null;
-  const sol = c?.posicionSol
-    ? `${SOL[c.posicionSol] ?? c.posicionSol}${c.elevacionSolarDeg !== null ? ` (sol a ${formatearNumero(c.elevacionSolarDeg, 0)}°)` : ''}`
-    : null;
-  const clima = c?.clima
-    ? [
-        describirClima(c.clima.codigo),
-        c.clima.nubosidad !== null ? `nubosidad ${formatearNumero(c.clima.nubosidad, 0)} %` : null,
-        c.clima.precipitacionMm !== null ? `precipitación ${formatearNumero(c.clima.precipitacionMm, 1)} mm` : null,
-      ]
-        .filter(Boolean)
-        .join(' · ') || null
-    : null;
+  const sol = c?.posicionSol ? (SOL[c.posicionSol] ?? c.posicionSol) : null;
+  const clima = c?.clima ? describirClima(c.clima.codigo) : null;
   return [
     fila('via', 'Vía aproximada', nombreVia ? [nombreVia, tipoVia, superficie].filter(Boolean).join(' · ') : null),
     fila('barrio', 'Barrio y comuna', [c?.barrio, c?.comuna].filter(Boolean).join(' · ') || null),

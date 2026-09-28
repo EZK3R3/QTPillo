@@ -291,27 +291,69 @@ test.describe('expediente en revisión con datos interceptados (E1, E8)', () => 
     await expect(cabecera).toContainText('ciudadano');
     await expect(page.getByTestId('rol-actual')).toHaveText('Validador');
 
-    // Visor: pestaña redactada activa, original deshabilitado, imagen como blob: y overlays.
+    // Navegación operativa: la consola «Integración» ya no se enlaza.
+    await expect(page.getByTestId('nav-integracion')).toHaveCount(0);
+    await expect(page.getByTestId('nav-verificar')).toBeVisible();
+
+    // Cabecera y resumen en lenguaje operativo.
+    await expect(cabecera).toContainText('Consultar verificación del expediente');
+    await expect(cabecera).toContainText('Análisis actual · versión 1');
+    await expect(cabecera).toContainText('Recibido por el sistema');
+    await expect(cabecera).toContainText('Fecha indicada por el dispositivo');
+    await expect(cabecera).toContainText('Margen de precisión de la ubicación');
+    await expect(page.getByTestId('resumen-respaldo')).toContainText('Respaldo disponible: 2 evidencias');
+    await expect(page.getByTestId('resumen-que')).toContainText('Propuesta automática; verifica el código con la evidencia');
+    await expect(page.getByTestId('indice-expediente')).toContainText('Evaluación de la evidencia');
+    await expect(page.getByTestId('indice-expediente')).toContainText('Custodia e integridad');
+
+    // Visor: imagen protegida activa, original deshabilitado, imagen como blob: y overlays.
     await page.locator('#exp-evidencia').scrollIntoViewIfNeeded();
     const visor = page.getByTestId('evidence-viewer');
     await expect(visor).toBeVisible();
+    await expect(page.getByTestId('tab-redactada')).toHaveText('Imagen protegida');
     await expect(page.getByTestId('tab-redactada')).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByTestId('tab-original')).toHaveAttribute('aria-disabled', 'true');
     await expect(page.getByTestId('tab-original')).toHaveAttribute('aria-selected', 'false');
     await expect(page.getByTestId('imagen-redactada')).toHaveAttribute('src', /^blob:/);
     await expect(page.getByTestId('deteccion').first()).toBeVisible();
+    await expect(page.getByTestId('aviso-original')).toContainText('El original contiene datos personales');
 
-    // Score card con el total agregado (mínimo de las evidencias) y sin fallo aritmético.
+    // Vehículo objetivo y propuesta sin jerga de motor ni fuentes técnicas.
+    await page.locator('#exp-vehiculo').scrollIntoViewIfNeeded();
+    await expect(page.getByTestId('tipo-declarado')).toBeVisible();
+    await page.locator('#exp-infraccion').scrollIntoViewIfNeeded();
+    await expect(page.getByTestId('ficha-infraccion')).toBeVisible();
+    await expect(page.getByTestId('ficha-infraccion')).toContainText('Multa estimada');
+    await expect(page.getByTestId('propuesta').first()).toContainText('confianza estimada');
+
+    // Evaluación de la evidencia con el total agregado (mínimo de las evidencias) y sin fallo aritmético.
     await page.locator('#exp-score').scrollIntoViewIfNeeded();
     await expect(page.getByTestId('score-card')).toBeVisible();
     await expect(page.getByTestId('score-total')).toHaveText(String(CARD.score));
+    await expect(page.locator('#exp-score')).toContainText('Evaluación de la evidencia');
+    await expect(page.getByTestId('score-card')).toContainText('Este puntaje no es una probabilidad de fraude');
     await expect(page.getByTestId('aviso-aritmetica')).toHaveCount(0);
 
-    // Cadena de custodia íntegra y propuestas con sus cuatro guardrails.
+    // Captura, contexto y trazabilidad en lenguaje operativo. Las aserciones de copy apuntan al cuerpo de cada
+    // componente (data-testid), no al <h2> de la sección (#exp-*), que solo contiene el título.
+    await page.locator('#exp-captura').scrollIntoViewIfNeeded();
+    const captura = page.getByTestId('metadatos-captura');
+    await expect(captura).toContainText('Comprobación de los archivos originales');
+    await expect(captura).not.toContainText('SHA-256');
+    await page.locator('#exp-analisis').scrollIntoViewIfNeeded();
+    const traza = page.getByTestId('trazabilidad-analisis');
+    await expect(traza).toContainText('Análisis actual · versión 1');
+    await expect(traza).not.toContainText('pipeline');
+
+    // Cadena de custodia íntegra y propuestas con sus cuatro alertas.
     await page.locator('#exp-cadena').scrollIntoViewIfNeeded();
     await expect(page.getByTestId('chain-timeline')).toBeVisible();
     await expect(page.getByTestId('evento-custodia')).toHaveCount(4);
-    await expect(page.getByTestId('cadena-integra')).toBeVisible();
+    await expect(page.getByTestId('cadena-integra')).toContainText('Integridad comprobada para 4 eventos');
+    await expect(page.getByTestId('chain-timeline')).toContainText('Historial sin alteraciones');
+    await expect(page.getByTestId('chain-timeline')).toContainText('Firma de la decisión');
+    await expect(page.getByTestId('chain-timeline')).toContainText('Fecha certificada');
+    await expect(page.getByTestId('chain-timeline')).toContainText('registro de consultas y acciones');
     await expect(page.getByTestId('propuesta')).toHaveCount(2);
     for (const propuesta of await page.getByTestId('propuesta').all()) await expect(propuesta.locator('ul.guardrails li')).toHaveCount(4);
 
@@ -330,6 +372,12 @@ test.describe('expediente en revisión con datos interceptados (E1, E8)', () => 
     // Elegir una acción no escribe nada y registrar sigue bloqueado sin motivo.
     await page.getByTestId('btn-rechazar').click();
     await expect(page.getByTestId('btn-registrar-decision')).toBeDisabled();
+
+    // Ningún detalle técnico retirado vuelve a aparecer en la pantalla completa.
+    const texto = await page.getByTestId('expediente').innerText();
+    for (const retirado of ['Integración', 'Hash de cabeza', 'Redactada', 'Mapa forense', 'NeuroCNT', 'VLM', 'Motor de reglas', 'Score bruto', 'Perfil', 'pipeline', 'Ed25519']) {
+      expect(texto, `no debería reaparecer «${retirado}»`).not.toContain(retirado);
+    }
 
     // Los errores de consola se evalúan ANTES de inyectar axe: axe-core intenta leer las hojas de
     // estilo de terceros con fetch() y eso dispara, a propósito, la CSP (connect-src) de la app.
@@ -412,9 +460,13 @@ test.describe('expediente en revisión con datos interceptados (E1, E8)', () => 
     await dialogo.getByTestId('btn-cerrar-guia').click();
     await expect(dialogo).toHaveCount(0);
 
-    // Detalle de un evento: comprensión sin emisor técnico ni algoritmo de firma.
+    // Detalle de un evento: comprensión sin emisor técnico ni algoritmo de firma. La cadena vive
+    // plegada (CA-cadena-custodia-colapsable), así que se abre su ventana para inspeccionar el evento.
     await page.locator('#exp-cadena').scrollIntoViewIfNeeded();
-    const detalle = page.locator('[data-testid="evento-custodia"][data-accion="reporte_creado"] [data-testid="evento-detalle"]');
+    await page.getByTestId('toggle-cadena').click();
+    const dialogoCadena = page.getByTestId('dialogo-historial-cadena');
+    await expect(dialogoCadena).toBeVisible();
+    const detalle = dialogoCadena.locator('[data-testid="evento-custodia"][data-accion="reporte_creado"] [data-testid="evento-detalle"]');
     await detalle.scrollIntoViewIfNeeded();
     await detalle.locator('summary').click();
     await expect(detalle).toContainText('Qué ocurrió');
@@ -744,7 +796,7 @@ test.describe('expediente con error de análisis (E15, lote 98)', () => {
 
       // Resumen del fallo: corrida v2, código y finalización; sin diagnóstico bruto.
       await page.locator('#exp-analisis').scrollIntoViewIfNeeded();
-      await expect(page.getByTestId('traza-corrida')).toContainText('Corrida v2');
+      await expect(page.getByTestId('traza-corrida')).toContainText('Análisis actual · versión 2');
       await expect(page.getByTestId('traza-corrida')).toContainText('senal_bloqueante_no_calculable');
       await expect(page.getByTestId('traza-finalizado')).not.toHaveText('');
       await expect(page.locator('#exp-analisis')).not.toContainText('detalle técnico crudo');

@@ -81,18 +81,21 @@ describe('ScoreCardComponent', () => {
     expect(porTestid(raiz, 'score-vetos')?.textContent).toContain('Ninguno');
   });
 
-  it('muestra número, banda con etiqueta y nunca probabilidad sin calibración', async () => {
+  it('muestra número, banda de revisión, la salvedad de no probabilidad y sin contabilidad técnica', async () => {
     const raiz = await pintar(card());
     expect(porTestid(raiz, 'score-total')?.textContent?.trim()).toBe('80');
-    expect(porTestid(raiz, 'score-banda')?.textContent?.trim()).toBe('IA: evidencia auténtica');
+    expect(porTestid(raiz, 'score-banda')?.textContent?.trim()).toBe('Revisión alta');
     expect(porTestid(raiz, 'score-calibracion')?.textContent).toContain('No calibrado');
-    expect(raiz.textContent).not.toContain('Probabilidad de fraude');
+    expect(raiz.textContent).toContain('Este puntaje no es una probabilidad de fraude');
+    expect(raiz.textContent).not.toContain('Perfil');
+    expect(raiz.textContent).not.toContain('Score bruto');
+    expect(raiz.textContent).not.toContain('Σ');
   });
 
-  it('la vista de evidencia pinta el pie Σ = bruto y no alerta cuando cuadra', async () => {
+  it('la vista de evidencia informa sin pie aritmético y no alerta cuando cuadra', async () => {
     const raiz = await pintar(card(), EV);
     expect(porTestid(raiz, 'tabla-senales')).not.toBeNull();
-    expect(porTestid(raiz, 'score-pie')?.textContent).toContain('cuadra (tolerancia 0,05)');
+    expect(porTestid(raiz, 'score-pie')).toBeNull();
     expect(porTestid(raiz, 'aviso-aritmetica')).toBeNull();
   });
 
@@ -124,7 +127,7 @@ describe('ScoreCardComponent', () => {
     if (!ev) throw new Error('fixture');
     roto.evidencias[0] = { ...ev, senales: ev.senales.map((s) => ({ ...s, contribucion: 70 })) };
     const raiz = await pintar(roto, EV);
-    expect(porTestid(raiz, 'aviso-aritmetica')?.textContent).toContain('Fallo del sistema: la suma no coincide');
-    expect(porTestid(raiz, 'score-pie')?.textContent).toContain('NO cuadra');
+    expect(porTestid(raiz, 'aviso-aritmetica')?.textContent).toContain('No se puede usar esta evaluación para decidir');
+    expect(porTestid(raiz, 'aviso-aritmetica')?.textContent).toContain('SC-SUMA');
   });
 });
