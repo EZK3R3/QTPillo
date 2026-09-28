@@ -29,6 +29,7 @@ from .adaptadores.inferencia.catnet import (
 )
 from .benchmark_splicing import construir_reporte, evaluar_candidato, exclusiones
 from .benchmark_splicing_ejecucion import (
+    CATEGORIAS_ANOTADAS,
     construir_universo,
     evaluar_universo,
     reporte_a_evaluacion_corrida,
@@ -121,7 +122,7 @@ def _cmd_run(args: argparse.Namespace, deps: Optional[dict[str, Any]]) -> int:
     hash_coincide = bool(dataset_hash)
     transferencias_cerradas = not repositorio.transferencias_splicing_abiertas(args.version)
     hay_editada_anotada = any(
-        muestra["categoria"] in ("splicing", "copy_move") for muestra in universo
+        muestra["categoria"] in CATEGORIAS_ANOTADAS for muestra in universo
     )
     catalogo_completo = anotacion_pendiente == 0 and hay_editada_anotada
     # Origen derivado, nunca asertado: real solo si todas las anotaciones son real.
@@ -131,6 +132,12 @@ def _cmd_run(args: argparse.Namespace, deps: Optional[dict[str, Any]]) -> int:
     origen_dato = "real" if origenes and origenes <= {"real"} else "simulado"
 
     resultado = evaluar_candidato(resultados, candidato="splicing-catnet")
+    # Fila en ceros = caso no medido declarado; se publica solo en stdout.
+    categorias_no_medidas = [
+        fila["categoria"]
+        for fila in resultado["por_categoria"]
+        if fila["muestras"] == 0 and fila["evaluadas"] == 0
+    ]
     reporte = construir_reporte(
         revision=REVISION_CODIGO,
         revision_pesos_sha256=revision_pesos,
@@ -157,6 +164,8 @@ def _cmd_run(args: argparse.Namespace, deps: Optional[dict[str, Any]]) -> int:
     )
     persistir = deps.get("persistir") or repositorio.registrar_evaluacion_corrida
     evaluacion_id = persistir(payload)
+    for categoria in categorias_no_medidas:
+        print(f"caso no medido: {categoria} (sin material autorizado)")
     print(json.dumps({
         "evaluacion_id": evaluacion_id,
         "oficialidad": reporte["oficialidad"],
@@ -167,6 +176,7 @@ def _cmd_run(args: argparse.Namespace, deps: Optional[dict[str, Any]]) -> int:
         "fallos": resultado["fallos"],
         "causas_por_muestra": causas_por_muestra,
         "detalles_no_medibles": detalles_no_medibles,
+        "categorias_no_medidas": categorias_no_medidas,
     }, ensure_ascii=False))
     return 0
 

@@ -25,6 +25,7 @@ from qtpillo_pixelguard.dataset import (
     EtiquetasRecaptura,
     EtiquetasSplicing,
     EstadoCorpus,
+    METODO_EDICION_SITIO_MANUAL,
     MuestraInvalida,
     ZonaNormalizada,
 )
@@ -395,6 +396,30 @@ class TestIncorporarMuestras(unittest.TestCase):
         etiquetas = recibidas[0]["etiquetas_splicing"]
         self.assertEqual(etiquetas["tipo"], "splicing")
         self.assertEqual(etiquetas["zona"]["ancho"], 0.3)
+        self.assertEqual(etiquetas["origen_dato"], "real")
+
+    def test_persistir_callback_conserva_edicion_sitio(self) -> None:
+        """La edición en el sitio viaja al dict como categoría propia."""
+        decl = DeclaracionMuestra(
+            nombre_archivo="EJ-004.jpg", categoria="editada",
+            etiqueta_fraude=True, etiqueta_plagio=False, licencia="CC-BY-4.0",
+            fuente="pilotointerno", origen_captura="live",
+            dataset_version="ds-2026-09-v1", split="train",
+            etiquetas_splicing=EtiquetasSplicing(
+                tipo="edicion_sitio", metodo=METODO_EDICION_SITIO_MANUAL, semilla=0,
+                zona=ZonaNormalizada(x=0.1, y=0.2, ancho=0.3, alto=0.4),
+                variante="sin_variante", origen_dato="real",
+            ),
+        )
+        recibidas: list[dict[str, Any]] = []
+        inc = IncorporadorMuestras(
+            version_id="ds-2026-09-v1", cantidad_objetivo=6,
+            persistir=recibidas.append,
+        )
+        inc.incorporar_una(decl, str(self.privada / "EJ-003.jpg"), clave_storage="clave-ej-004")
+        etiquetas = recibidas[0]["etiquetas_splicing"]
+        self.assertEqual(etiquetas["tipo"], "edicion_sitio")
+        self.assertEqual(etiquetas["metodo"], METODO_EDICION_SITIO_MANUAL)
         self.assertEqual(etiquetas["origen_dato"], "real")
 
     def test_sin_etiquetas_splicing_es_none(self) -> None:

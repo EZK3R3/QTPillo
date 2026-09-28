@@ -76,6 +76,19 @@ almacenada como PNG queda `no_evaluable` con causa estable
 bloquea la oficialidad. El benchmark no convierte formatos; re-exportar a JPEG
 es decisión del operador.
 
+**Edición en el sitio (`edicion_sitio`).** Una modificación sobre la **misma**
+zona (por ejemplo, una placa repintada) sin pegar nada de otra imagen se anota
+como categoría propia: `tipo: edicion_sitio`, `metodo:
+edicion-sitio-manual.v1`, `semilla: 0` (manual, sin generador),
+`variante: sin_variante`, `origen_dato: real` y la `zona` como rectángulo
+normalizado (fracciones 0..1 de ancho y alto; medir en píxeles con
+`sips -g pixelWidth -g pixelHeight` y dividir por las dimensiones). No se
+re-etiqueta ni se mezcla con `splicing`/`copy_move`. La reincorporación es
+idempotente y **nunca convierte** una etiqueta existente: una muestra `splicing`
+o `copy_move` ya anotada conserva su tipo. El CHECK de `etiquetas_splicing`
+rechaza una `edicion_sitio` con método controlado, variante, semilla distinta de
+0 u origen simulado.
+
 **Oficialidad por productor.** El benchmark de `splicing-catnet` usa el corte
 técnico fijo `0.5` (nunca umbral productivo) y reporta localización (cobertura e
 IoU). Que un candidato remoto quede excluido por **gobernanza** (licencia o

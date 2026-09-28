@@ -68,8 +68,14 @@ VARIANTES_SPLICING: tuple[str, ...] = (
     "recorte_centrado_090",
 )
 
-TIPOS_SPLICING: tuple[str, ...] = ("splicing", "copy_move")
+# Categorías de manipulación local medidas. `edicion_sitio` (placa repintada
+# sobre la misma zona) se reporta como categoría propia y honesta: nunca se
+# re-etiqueta ni se mezcla con pegado/clonado.
+TIPOS_SPLICING: tuple[str, ...] = ("splicing", "copy_move", "edicion_sitio")
 METODO_GENERACION_SPLICING = "splicing-controlado.v1"
+# La edición en el sitio es manual y real: no la produce un generador, así que
+# declara su propio literal de procedencia (semilla 0 = sin generador).
+METODO_EDICION_SITIO_MANUAL = "edicion-sitio-manual.v1"
 SERVICIO_SPLICING_CATNET = "splicing-catnet"
 
 CANDIDATOS_IA_GENERADA: tuple[str, ...] = (
@@ -473,12 +479,19 @@ class EtiquetasSplicing(BaseModel):
     La semilla y el método fijan la reproducibilidad; la zona es un rectángulo
     normalizado (nunca coordenadas de píxeles ni rutas). Las manipulaciones
     generadas se marcan `simulado` y no producen métricas oficiales por sí solas.
+
+    `edicion_sitio` describe una modificación real sobre la misma zona (placa
+    repintada, sin material de otra imagen): su método es
+    ``edicion-sitio-manual.v1``, es siempre ``real``, sin variante y sin
+    generador (``semilla=0``). No se mezcla con pegado/clonado.
     """
 
     model_config = ConfigDict(extra="forbid")
 
-    tipo: Literal["splicing", "copy_move"]
-    metodo: Literal["splicing-controlado.v1"] = METODO_GENERACION_SPLICING
+    tipo: Literal["splicing", "copy_move", "edicion_sitio"]
+    metodo: Literal["splicing-controlado.v1", "edicion-sitio-manual.v1"] = (
+        METODO_GENERACION_SPLICING
+    )
     semilla: StrictInt = Field(ge=0)
     zona: ZonaNormalizada
     variante: Literal[
@@ -487,6 +500,26 @@ class EtiquetasSplicing(BaseModel):
     origen_dato: Literal["real", "simulado"] = "simulado"
     sha256_objetivo: Optional[StrictStr] = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     sha256_fuente: Optional[StrictStr] = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+
+    @model_validator(mode="after")
+    def _metodo_coherente(self) -> "EtiquetasSplicing":
+        """El tipo fija el método y la procedencia; no se admite combinación mixta."""
+        if self.tipo == "edicion_sitio":
+            if self.metodo != METODO_EDICION_SITIO_MANUAL:
+                raise ValueError(
+                    "edicion_sitio exige metodo edicion-sitio-manual.v1"
+                )
+            if self.variante != "sin_variante":
+                raise ValueError("edicion_sitio exige variante sin_variante")
+            if self.origen_dato != "real":
+                raise ValueError("edicion_sitio exige origen_dato real")
+            if self.semilla != 0:
+                raise ValueError("edicion_sitio exige semilla 0 (manual sin generador)")
+        elif self.metodo != METODO_GENERACION_SPLICING:
+            raise ValueError(
+                "splicing/copy_move exigen metodo splicing-controlado.v1"
+            )
+        return self
 
 
 class CandidatoExcluido(BaseModel):
@@ -517,11 +550,15 @@ class LocalizacionSplicing(BaseModel):
 
 
 class CategoriaSplicing(BaseModel):
-    """Desglose por categoría forense (autentica/splicing/copy_move)."""
+    """Desglose por categoría forense (autentica/splicing/copy_move/edicion_sitio).
+
+    Una fila con ``muestras==0`` y ``evaluadas==0`` declara un caso no medido;
+    nunca se omite en silencio.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
-    categoria: Literal["autentica", "splicing", "copy_move"]
+    categoria: Literal["autentica", "splicing", "copy_move", "edicion_sitio"]
     muestras: StrictInt = Field(ge=0)
     evaluadas: StrictInt = Field(ge=0)
     tp: StrictInt = Field(ge=0)
@@ -740,6 +777,7 @@ __all__ = [
     "VARIANTES_SPLICING",
     "TIPOS_SPLICING",
     "METODO_GENERACION_SPLICING",
+    "METODO_EDICION_SITIO_MANUAL",
     "SERVICIO_SPLICING_CATNET",
     "CANDIDATOS_IA_GENERADA",
     "PARTICIONES_VALIDAS",

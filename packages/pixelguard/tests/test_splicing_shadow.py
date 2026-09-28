@@ -28,6 +28,11 @@ from qtpillo_pixelguard.contratos import (  # noqa: E402
     ProductorDeclaracion,
     ProductorEjecutor,
 )
+from qtpillo_pixelguard.dataset import (  # noqa: E402
+    METODO_EDICION_SITIO_MANUAL,
+    ZonaNormalizada,
+)
+from qtpillo_pixelguard.dataset import EtiquetasSplicing  # noqa: E402
 from qtpillo_pixelguard.perfil import PerfilInvalido, cargar_perfil  # noqa: E402
 from qtpillo_pixelguard.pipeline import ejecutar_pipeline  # noqa: E402
 from qtpillo_pixelguard.score import calcular_evidencia  # noqa: E402
@@ -91,6 +96,60 @@ def perfil_v9() -> dict:
         payload["umbrales"]["senales"][clave]["politica"] = "degradante"
         payload["umbrales"]["senales"][clave]["veto"] = None
     return payload
+
+
+def perfil_v13() -> dict:
+    """Perfil v13 (pipeline v10): compuerta de splicing amplia (clave ausente)."""
+    payload = perfil_v9()
+    payload["clave"] = "perfil-2026-09-v13"
+    payload["pipeline"]["version"] = "v10"
+    payload["pipeline"]["ia_generada"]["revision_autorizada"] = (
+        "innti-dev+prompt:ia-generada.v2"
+    )
+    payload["pipeline"]["ia_generada"]["prompt_version"] = "ia-generada.v2"
+    # Compuerta amplia: la clave `splicing` queda ausente (etapa incondicional).
+    payload["pipeline"]["compuertas"] = {}
+    return payload
+
+
+def _productores_splicing(embeddings, invocaciones):
+    def duplicados(ctxs):
+        return {
+            "mediciones_por_evidencia": {
+                eid: [_medicion_dup(v)] for eid, v in zip(ctxs, embeddings)
+            }
+        }
+
+    def splicing(ctxs):
+        invocaciones.append(list(ctxs))
+        return {
+            "mediciones_por_evidencia": {
+                eid: [{
+                    "clave": "splicing_prob", "familia": "splicing",
+                    "estado": "shadow", "motivo_omision": None, "valor": 0.77,
+                    "valor_bool": None, "confianza": None,
+                    "explicacion": "splicing shadow",
+                    "detalle": {
+                        "revision_modelo": "331b8059c3f55efec1d9075de79dd153413f2061",
+                        "revision_pesos_sha256": "a" * 64,
+                        "estado_detector": "evaluada", "causa": None,
+                        "modo": "shadow", "pipeline": "v10",
+                        "productor_id": "catnet_splicing_shadow",
+                        "categorias_forenses": ["splicing"],
+                        "indicador_agregacion": "percentil_99",
+                        "formato_entrada": "jpeg",
+                        "area_sospechosa_pct": 12.5,
+                        "mapa_evidencia_id": MAPA_ID,
+                        "duracion_ms": 1.0, "origen_dato": "real",
+                    },
+                }] for eid in ctxs
+            }
+        }
+
+    return {
+        "duplicados": [_prod("dup", ("embedding_near_dup",), duplicados, ("near_duplicates",))],
+        "splicing": [_prod("sp", ("splicing_prob",), splicing, ("original",))],
+    }
 
 
 def _prod(pid, senales, fn, insumos):
@@ -385,3 +444,118 @@ class TestShadowNeutralidad:
         ]
         resultado = calcular_evidencia(EV[0], mediciones, perfil)
         assert resultado["score_bruto"] == control["score_bruto"]
+
+
+class TestPerfilV13CompuertaAmplia:
+    """La compuerta amplia es una allowlist explícita por clave de perfil."""
+
+    def test_v13_carga_con_compuerta_ausente(self):
+        perfil = cargar_perfil(perfil_v13())
+        assert perfil.clave == "perfil-2026-09-v13"
+        assert perfil.splicing is not None
+        assert perfil.splicing["modo"] == "shadow"
+        assert "splicing" not in perfil.compuertas
+        assert perfil.splicing["timeout_ms_por_evidencia"] == 150000
+        assert perfil.splicing["timeout_ms_corrida"] == 450000
+
+    def test_v13_rechaza_compuerta_presente_vacia(self):
+        payload = perfil_v13()
+        payload["pipeline"]["compuertas"] = {"splicing": {}}
+        with pytest.raises(PerfilInvalido, match="splicing"):
+            cargar_perfil(payload)
+
+    def test_v13_rechaza_compuerta_legacy(self):
+        payload = perfil_v13()
+        payload["pipeline"]["compuertas"] = {
+            "splicing": {
+                "todas": [
+                    {"clave": "embedding_near_dup", "operador": "gte", "valor": 0.92}
+                ]
+            }
+        }
+        with pytest.raises(PerfilInvalido, match="splicing"):
+            cargar_perfil(payload)
+
+    def test_v12_conserva_regla_exacta_y_rechaza_ausente(self):
+        # Un perfil ≤v12 mantiene la exigencia exacta de una cláusula near-dup.
+        payload = perfil_v13()
+        payload["clave"] = "perfil-2026-09-v12"
+        payload["pipeline"]["compuertas"] = {
+            "splicing": {
+                "todas": [
+                    {"clave": "embedding_near_dup", "operador": "gte", "valor": 0.92}
+                ]
+            }
+        }
+        perfil = cargar_perfil(payload)
+        assert "splicing" in perfil.compuertas
+        # Sin la compuerta legacy, un perfil ≤v12 es inválido.
+        payload["pipeline"]["compuertas"] = {}
+        with pytest.raises(PerfilInvalido, match="splicing"):
+            cargar_perfil(payload)
+
+    def test_v13_amplia_ejecuta_sin_near_dup(self):
+        perfil = cargar_perfil(perfil_v13())
+        invocaciones: list = []
+        prods = _productores_splicing([0.10, 0.20, 0.30], invocaciones)
+        ctxs = {eid: {"original": b"x", "near_duplicates": []} for eid in EV}
+        etapas, _, _, _ = ejecutar_pipeline(perfil, prods, ctxs)
+        por_etapa = {e["etapa"]: e for e in etapas}
+        assert por_etapa["splicing"]["estado"] == "ok"
+        assert len(invocaciones) == 1
+        assert len(invocaciones[0]) == 3
+
+
+class TestTaxonomiaEdicionSitio:
+    """`edicion_sitio` es una categoría propia, real y manual."""
+
+    @staticmethod
+    def _zona() -> ZonaNormalizada:
+        return ZonaNormalizada(x=0.1, y=0.2, ancho=0.3, alto=0.1)
+
+    def test_edicion_sitio_valida_con_metodo_manual_zona_real(self):
+        etiqueta = EtiquetasSplicing(
+            tipo="edicion_sitio",
+            metodo=METODO_EDICION_SITIO_MANUAL,
+            semilla=0,
+            zona=self._zona(),
+            variante="sin_variante",
+            origen_dato="real",
+        )
+        assert etiqueta.tipo == "edicion_sitio"
+
+    def test_edicion_sitio_rechaza_metodo_controlado(self):
+        with pytest.raises(ValueError, match="edicion-sitio-manual"):
+            EtiquetasSplicing(
+                tipo="edicion_sitio", metodo="splicing-controlado.v1",
+                semilla=0, zona=self._zona(), origen_dato="real",
+            )
+
+    def test_edicion_sitio_rechaza_origen_simulado(self):
+        with pytest.raises(ValueError, match="origen_dato real"):
+            EtiquetasSplicing(
+                tipo="edicion_sitio", metodo=METODO_EDICION_SITIO_MANUAL,
+                semilla=0, zona=self._zona(), origen_dato="simulado",
+            )
+
+    def test_edicion_sitio_rechaza_variante(self):
+        with pytest.raises(ValueError, match="sin_variante"):
+            EtiquetasSplicing(
+                tipo="edicion_sitio", metodo=METODO_EDICION_SITIO_MANUAL,
+                semilla=0, zona=self._zona(), variante="recompresion_jpeg_q85",
+                origen_dato="real",
+            )
+
+    def test_edicion_sitio_rechaza_semilla_no_cero(self):
+        with pytest.raises(ValueError, match="semilla 0"):
+            EtiquetasSplicing(
+                tipo="edicion_sitio", metodo=METODO_EDICION_SITIO_MANUAL,
+                semilla=3, zona=self._zona(), origen_dato="real",
+            )
+
+    def test_splicing_rechaza_metodo_manual(self):
+        with pytest.raises(ValueError, match="splicing-controlado"):
+            EtiquetasSplicing(
+                tipo="splicing", metodo=METODO_EDICION_SITIO_MANUAL,
+                semilla=1, zona=self._zona(), origen_dato="simulado",
+            )

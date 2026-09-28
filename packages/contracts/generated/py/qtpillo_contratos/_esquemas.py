@@ -1615,6 +1615,7 @@ _TEXTOS = {
     },
     "categoria_splicing": {
       "additionalProperties": false,
+      "description": "Desglose por categoria forense. Una fila con muestras=0 y evaluadas=0 declara un caso no medido; nunca se omite en silencio. edicion_sitio (placa repintada) es categoria propia y no se mezcla con pegado/clonado.",
       "properties": {
         "abstenciones": {
           "$ref": "#/$defs/conteo"
@@ -1623,7 +1624,8 @@ _TEXTOS = {
           "enum": [
             "autentica",
             "splicing",
-            "copy_move"
+            "copy_move",
+            "edicion_sitio"
           ]
         },
         "evaluadas": {

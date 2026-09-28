@@ -18,6 +18,8 @@ from qtpillo_pixelguard.pipeline import componer_corrida
 PERFIL_ID = "33333333-3333-4333-8333-333333333333"
 MODELO = "11111111-1111-4111-8111-111111111111"
 EVID = "22222222-2222-4222-8222-222222222222"
+EVID2 = "22222222-2222-4222-8222-222222222223"
+EVID3 = "22222222-2222-4222-8222-222222222224"
 MAPA = "55555555-5555-4555-8555-555555555555"
 REVISION = "331b8059c3f55efec1d9075de79dd153413f2061"
 NEAR_DUP = 0.92
@@ -112,7 +114,20 @@ def _perfil_v9() -> dict:
     }
 
 
-def _medicion_splicing_shadow() -> dict:
+def _perfil_v13() -> dict:
+    """Perfil v13 (pipeline v10): compuerta de splicing amplia (clave ausente)."""
+    perfil = _perfil_v9()
+    perfil["clave"] = "perfil-2026-09-v13"
+    perfil["pipeline"]["version"] = "v10"
+    perfil["pipeline"]["ia_generada"]["revision_autorizada"] = (
+        "innti-dev+prompt:ia-generada.v2"
+    )
+    perfil["pipeline"]["ia_generada"]["prompt_version"] = "ia-generada.v2"
+    perfil["pipeline"]["compuertas"] = {}
+    return perfil
+
+
+def _medicion_splicing_shadow(pipeline: str = "v9") -> dict:
     return {
         "clave": "splicing_prob", "familia": "splicing", "estado": "shadow",
         "motivo_omision": None, "valor": 0.81, "valor_bool": None,
@@ -122,7 +137,7 @@ def _medicion_splicing_shadow() -> dict:
         "detalle": {
             "revision_modelo": REVISION, "revision_pesos_sha256": "a" * 64,
             "estado_detector": "evaluada", "causa": None, "modo": "shadow",
-            "pipeline": "v9", "productor_id": "catnet_splicing_shadow",
+            "pipeline": pipeline, "productor_id": "catnet_splicing_shadow",
             "categorias_forenses": ["splicing"], "indicador_agregacion": "percentil_99",
             "formato_entrada": "jpeg", "area_sospechosa_pct": 12.0,
             "mapa_evidencia_id": MAPA, "duracion_ms": 1.0, "origen_dato": "real",
@@ -130,10 +145,12 @@ def _medicion_splicing_shadow() -> dict:
     }
 
 
-def _productores(splicing: bool):
+def _productores(splicing: bool, *, pipeline: str = "v9"):
     def splicing_callable(ctxs):
         return {
-            "mediciones_por_evidencia": {eid: [_medicion_splicing_shadow()] for eid in ctxs},
+            "mediciones_por_evidencia": {
+                eid: [_medicion_splicing_shadow(pipeline)] for eid in ctxs
+            },
             "artefactos": [], "embeddings": [], "metricas": {},
         }
 
@@ -204,6 +221,37 @@ def test_corrida_shadow_neutral_con_splicing():
     assert splicing["peso"] == 0.0 and splicing["contribucion"] == 0.0
     assert splicing["evidencia_salida_id"] == MAPA
     # Neutralidad: score y decisión no cambian al añadir splicing shadow.
+    assert con["score"] == sin["score"]
+    assert con["decision_umbral"] == sin["decision_umbral"]
+
+
+def test_corrida_v13_amplia_sin_near_dup():
+    """v13: la etapa corre sobre todas las evidencias aunque no haya near-dup."""
+    perfil = cargar_perfil(_perfil_v13())
+    ctxs = {
+        EVID: {"original": b"\xff\xd8\xff\xe0jpeg1"},
+        EVID2: {"original": b"\xff\xd8\xff\xe0jpeg2"},
+        EVID3: {"original": b"\xff\xd8\xff\xe0jpeg3"},
+    }
+    base = {eid: [_medicion_hash()] for eid in ctxs}
+    con = componer_corrida(
+        perfil, base, productores=_productores(True, pipeline="v10"),
+        contextos_por_evidencia=ctxs,
+    )
+    sin = componer_corrida(
+        perfil, base, productores=_productores(False),
+        contextos_por_evidencia=ctxs,
+    )
+    assert isinstance(con, dict) and isinstance(sin, dict)
+    splicing = [
+        s for e in con["evidencias"] for s in e["senales"]
+        if s["clave"] == "splicing_prob"
+    ]
+    # Sin señal de duplicado, las tres evidencias igual se miden.
+    assert len(splicing) == 3
+    assert all(s["estado_evaluacion"] == "shadow" for s in splicing)
+    assert all(s["peso"] == 0.0 and s["contribucion"] == 0.0 for s in splicing)
+    # Shadow neutral: score y decisión idénticos al control sin splicing.
     assert con["score"] == sin["score"]
     assert con["decision_umbral"] == sin["decision_umbral"]
 
@@ -322,4 +370,51 @@ def test_corrida_v9_shadow_e2e_postgres():
             with pytest.raises(psycopg.errors.Error):
                 cur.execute("select public.validar_splicing_shadow(%s::jsonb)",
                             (json.dumps(operativa),))
+            conexion.rollback()
+
+
+@pytest.mark.integracion
+def test_corrida_v13_amplia_e2e_postgres():
+    """E2E real opt-in: v13 vigente sobre pipeline v10 con la compuerta amplia.
+
+    No es gate de CI. Comprueba el estado publicado por la migración 106 y que
+    las cuatro señales shadow siguen degradantes (guardia contra el volteo
+    silencioso a bloqueante).
+    """
+    database_url = os.environ.get("QTPILLO_TEST_PG_URL")
+    if not database_url:
+        pytest.skip("QTPILLO_TEST_PG_URL requerido para el E2E PostgreSQL explícito")
+    import psycopg
+
+    with psycopg.connect(database_url) as conexion:
+        with conexion.cursor() as cur:
+            cur.execute(
+                "select count(*) from antifraude.perfiles_ejecucion "
+                "where clave = 'perfil-2026-09-v13'"
+            )
+            assert cur.fetchone()[0] == 1
+            cur.execute(
+                "select count(*) from antifraude.perfiles_ejecucion "
+                "where estado = 'vigente'"
+            )
+            assert cur.fetchone()[0] == 1
+            cur.execute(
+                "select cp.valor ->> 'version', cp.valor #>> '{compuertas,splicing}', "
+                "cp.valor #>> '{splicing,timeout_ms_por_evidencia}', "
+                "cp.valor #>> '{splicing,timeout_ms_corrida}' "
+                "from antifraude.perfiles_ejecucion p "
+                "join public.configuraciones cp on cp.id = p.configuracion_pipeline_id "
+                "where p.clave = 'perfil-2026-09-v13'"
+            )
+            version, compuerta, por_evidencia, por_corrida = cur.fetchone()
+            assert version == "v10"
+            assert compuerta is None
+            assert por_evidencia == "150000" and por_corrida == "450000"
+            cur.execute(
+                "select antifraude.politica_senal_perfil(p.id, s)::text "
+                "from antifraude.perfiles_ejecucion p, "
+                "unnest(array['moire_fft','ia_generada_prob','splicing_prob','trufor_prob']) s "
+                "where p.clave = 'perfil-2026-09-v13'"
+            )
+            assert [fila[0] for fila in cur.fetchall()] == ["degradante"] * 4
             conexion.rollback()

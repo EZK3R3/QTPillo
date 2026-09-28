@@ -282,6 +282,79 @@ class TestValidadorYMeta(unittest.TestCase):
         self.assertTrue(
             (ROOT / "supabase/tests/66_splicing_oficialidad_por_productor.sql").exists()
         )
+        self.assertTrue(
+            (ROOT / "supabase/migrations/20261002000500_106_splicing_compuerta_amplia_shadow.sql").exists()
+        )
+        self.assertTrue(
+            (ROOT / "supabase/tests/106_splicing_compuerta_amplia_shadow.sql").exists()
+        )
+
+
+class TestPerfilV13Contract(unittest.TestCase):
+    """La compuerta amplia vive en el perfil v13 y la taxonomía gana edicion_sitio."""
+
+    def _validator_etiquetas(self) -> Draft202012Validator:
+        return Draft202012Validator(splicing_contracts._etiquetas_splicing_schema())
+
+    def test_esquema_etiquetas_acepta_edicion_sitio_manual(self) -> None:
+        self._validator_etiquetas().validate(splicing_contracts._etiqueta_edicion_sitio())
+
+    def test_esquema_etiquetas_conserva_splicing(self) -> None:
+        self._validator_etiquetas().validate(splicing_contracts._etiqueta_splicing())
+
+    def test_esquema_etiquetas_rechaza_metodo_cruzado(self) -> None:
+        invalido = {
+            **splicing_contracts._etiqueta_edicion_sitio(),
+            "metodo": "splicing-controlado.v1",
+        }
+        self.assertFalse(self._validator_etiquetas().is_valid(invalido))
+
+    def test_esquema_etiquetas_rechaza_tipo_desconocido(self) -> None:
+        invalido = {**splicing_contracts._etiqueta_edicion_sitio(), "tipo": "pegado"}
+        self.assertFalse(self._validator_etiquetas().is_valid(invalido))
+
+    def test_esquema_etiquetas_rechaza_splicing_manual(self) -> None:
+        invalido = {
+            **splicing_contracts._etiqueta_splicing(),
+            "metodo": "edicion-sitio-manual.v1",
+        }
+        self.assertFalse(self._validator_etiquetas().is_valid(invalido))
+
+    def test_perfil_v13_declara_v10_y_clave(self) -> None:
+        self.assertEqual(splicing_contracts.PERFIL_V13_CLAVE, "perfil-2026-09-v13")
+        migracion = splicing_contracts.render_perfil_v13()
+        self.assertIn("'perfil-2026-09-v13'", migracion)
+        self.assertIn('"v10"', migracion)
+        self.assertIn("#- '{compuertas,splicing}'", migracion)
+        self.assertIn("20261002000500_106", str(splicing_contracts.MIGRATION_PERFIL_V13))
+
+    def test_categoria_edicion_sitio_admitida_en_reporte(self) -> None:
+        bloque = _bloque_splicing()
+        bloque["resultados"][0]["por_categoria"] = [{
+            "categoria": "edicion_sitio", "muestras": 0, "evaluadas": 0,
+            "tp": 0, "tn": 0, "fp": 0, "fn": 0,
+            "abstenciones": 0, "no_evaluables": 0, "fallos": 0,
+        }]
+        _validator("benchmark_reporte.v1.json").validate({
+            "version": 1, "dataset_version": "ds-2026-09-v1", "dataset_hash": "a" * 64,
+            "particion": "test", "semilla": 1, "fecha": "2026-09-19T00:00:00Z",
+            "estado": "incompleto", "mvp": False, "candidatos": [],
+            "splicing_shadow": bloque,
+        })
+
+    def test_categoria_splicing_desconocida_rechazada(self) -> None:
+        bloque = _bloque_splicing()
+        bloque["resultados"][0]["por_categoria"] = [{
+            "categoria": "inpainting", "muestras": 0, "evaluadas": 0,
+            "tp": 0, "tn": 0, "fp": 0, "fn": 0,
+            "abstenciones": 0, "no_evaluables": 0, "fallos": 0,
+        }]
+        self.assertFalse(_validator("benchmark_reporte.v1.json").is_valid({
+            "version": 1, "dataset_version": "ds-2026-09-v1", "dataset_hash": "a" * 64,
+            "particion": "test", "semilla": 1, "fecha": "2026-09-19T00:00:00Z",
+            "estado": "incompleto", "mvp": False, "candidatos": [],
+            "splicing_shadow": bloque,
+        }))
 
 
 if __name__ == "__main__":

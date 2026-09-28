@@ -34,7 +34,14 @@ from typing import Any, Optional
 from qtpillo_pixelguard.dataset import SERVICIO_SPLICING_CATNET
 
 CORTE_EVALUACION_SPLICING = 0.5
-CATEGORIAS_SPLICING = ("autentica", "splicing", "copy_move")
+# Categorías de medición del forense local. `edicion_sitio` (placa repintada)
+# es una categoría propia y honesta: nunca se mezcla con pegado/clonado. El
+# motor emite SIEMPRE las cuatro filas de `por_categoria`; una fila en ceros
+# declara un caso no medido y el CLI lo imprime explícito.
+CATEGORIAS_MEDICION = ("autentica", "splicing", "copy_move", "edicion_sitio")
+# Alias histórico del nombre previo; el contrato del bloque no cambia.
+CATEGORIAS_SPLICING = CATEGORIAS_MEDICION
+MANIPULACIONES_LOCALES = ("splicing", "copy_move", "edicion_sitio")
 VARIANTES_SPLICING_BENCH = (
     "sin_variante", "recompresion_jpeg_q85", "redimensionado_075", "recorte_centrado_090",
 )
@@ -72,11 +79,11 @@ class ResultadoMuestra:
 
 
 def _categoria_valida(categoria: str) -> bool:
-    return categoria in CATEGORIAS_SPLICING
+    return categoria in CATEGORIAS_MEDICION
 
 
 def _positiva(categoria: str) -> bool:
-    return categoria in ("splicing", "copy_move")
+    return categoria in MANIPULACIONES_LOCALES
 
 
 def _predice_positivo(resultado: ResultadoMuestra) -> Optional[bool]:
@@ -93,11 +100,32 @@ def _percentil(valores: list[float], p: float) -> Optional[float]:
     return round(ordenados[indice], 6)
 
 
+def _latencias_por_tipo(
+    latencias_por_categoria: dict[str, list[float]],
+) -> dict[str, float]:
+    """Latencia representativa (p50) y máxima por tipo, dentro del dict abierto.
+
+    `latencias_ms` admite claves numéricas libres, así que el desglose por tipo
+    vive ahí (`p50_<tipo>`/`max_<tipo>`) sin agregar campos al bloque cerrado.
+    """
+    salida: dict[str, float] = {}
+    for categoria in CATEGORIAS_MEDICION:
+        valores = latencias_por_categoria.get(categoria, [])
+        salida[f"p50_{categoria}"] = _percentil(valores, 0.50) or 0.0
+        salida[f"max_{categoria}"] = round(max(valores), 6) if valores else 0.0
+    return salida
+
+
 def evaluar_candidato(
     muestras: list[ResultadoMuestra], *,
     candidato: str, tipo: str = "local",
 ) -> dict[str, Any]:
-    """Agrega un candidato en el corte técnico fijo. Coherente y sin IDs."""
+    """Agrega un candidato en el corte técnico fijo. Coherente y sin IDs.
+
+    Clasifica por la categoría ya declarada de cada muestra (nunca por heurística
+    de píxeles) y emite las cuatro filas de `por_categoria`; una fila en ceros es
+    un caso no medido declarado.
+    """
     tp = tn = fp = fn = abstenciones = no_evaluables = fallos = 0
     por_categoria: dict[str, dict[str, int]] = {
         categoria: {
@@ -105,10 +133,13 @@ def evaluar_candidato(
             "tp": 0, "tn": 0, "fp": 0, "fn": 0,
             "abstenciones": 0, "no_evaluables": 0, "fallos": 0,
         }
-        for categoria in CATEGORIAS_SPLICING
+        for categoria in CATEGORIAS_MEDICION
     }
     por_variante: dict[str, dict[str, int]] = {}
     latencias: list[float] = []
+    latencias_por_categoria: dict[str, list[float]] = {
+        categoria: [] for categoria in CATEGORIAS_MEDICION
+    }
     con_mapa = 0
     con_zona = 0
     ious: list[float] = []
@@ -124,6 +155,7 @@ def evaluar_candidato(
         })
         seg["muestras"] += 1
         latencias.append(float(muestra.latencia_ms))
+        latencias_por_categoria[muestra.categoria].append(float(muestra.latencia_ms))
         if muestra.tiene_mapa:
             con_mapa += 1
         if muestra.tiene_zona:
@@ -180,10 +212,11 @@ def evaluar_candidato(
             "p50": _percentil(latencias_ordenadas, 0.50) or 0.0,
             "p95": _percentil(latencias_ordenadas, 0.95) or 0.0,
             "max": round(max(latencias_ordenadas), 6) if latencias_ordenadas else 0.0,
+            **_latencias_por_tipo(latencias_por_categoria),
         },
         "costo_usd": 0.0,
         "volumen_bytes": 0,
-        "por_categoria": [por_categoria[c] for c in CATEGORIAS_SPLICING],
+        "por_categoria": [por_categoria[c] for c in CATEGORIAS_MEDICION],
         "por_variante": sorted(por_variante.values(), key=lambda s: s["valor"]),
         "localizacion": {
             "muestras_con_mapa": con_mapa,
@@ -232,6 +265,10 @@ def construir_reporte(
     agregan causa; solo la exclusión operativa bloquea. `resultado_obligatorio_
     ausente` significa "sin ninguna medición del principal" (tp+tn+fp+fn == 0);
     un `no_evaluable`/`fallo` por muestra no vuelve incompleta la corrida.
+
+    Las filas de `por_categoria` las emite `evaluar_candidato`: siempre las cuatro
+    categorías de `CATEGORIAS_MEDICION`, con las que quedan en ceros declarando un
+    caso no medido. `edicion_sitio` no se mezcla con pegado/clonado.
     """
     causas: list[str] = []
     if not dataset_listo:
@@ -302,7 +339,9 @@ __all__ = [
     "CAUSAS_EXCLUSION_GOBERNANZA",
     "CAUSAS_EXCLUSION_OPERATIVA",
     "CAUSAS_NO_OFICIALIDAD",
+    "CATEGORIAS_MEDICION",
     "CATEGORIAS_SPLICING",
+    "MANIPULACIONES_LOCALES",
     "CORTE_EVALUACION_SPLICING",
     "EXCLUIDOS_TRUFOR",
     "EXCLUIDOS_TURBOLENS",

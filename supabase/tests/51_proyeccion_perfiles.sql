@@ -107,8 +107,8 @@ select is(
   (select array_agg(distinct perfil order by perfil) from t51_modelos
     where m ->> 'clave' = 'splicing-catnet' and (m ->> 'productor_id' <> 'splicing-catnet' or m ? 'timeout_ms')
       and perfil in (select clave from antifraude.perfiles_ejecucion where aprobacion_origen = 'migracion')),
-  array['perfil-2026-09-v10','perfil-2026-09-v12','perfil-2026-09-v9'],
-  'solo v9, v10 y v12 publican splicing-catnet con productor_id y presupuesto');
+  array['perfil-2026-09-v10','perfil-2026-09-v12','perfil-2026-09-v13','perfil-2026-09-v9'],
+  'solo v9, v10, v12 y v13 publican splicing-catnet con productor_id y presupuesto');
 
 -- ── 3. El perfil vigente ────────────────────────────────────────────────────
 select is(

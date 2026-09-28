@@ -134,7 +134,7 @@ class CategoriaSplicing(ContratoValidado):
     model_config = ConfigDict(
         extra='forbid',
     )
-    categoria: Literal['autentica', 'splicing', 'copy_move']
+    categoria: Literal['autentica', 'splicing', 'copy_move', 'edicion_sitio']
     muestras: Conteo
     evaluadas: Conteo
     tp: Conteo

@@ -37,8 +37,9 @@ from .benchmark_splicing import ResultadoMuestra, iou
 
 FIRMA_JPEG = b"\xff\xd8\xff"
 FIRMA_PNG = b"\x89PNG\r\n\x1a\n"
-CATEGORIAS_MEDIBLES = ("autentica", "splicing", "copy_move")
-CATEGORIAS_ANOTADAS = ("splicing", "copy_move")
+CATEGORIAS_MEDIBLES = ("autentica", "splicing", "copy_move", "edicion_sitio")
+# Tipos de `editada` que entran al universo con su categoría anotada.
+CATEGORIAS_ANOTADAS = ("splicing", "copy_move", "edicion_sitio")
 CAUSA_ANOTACION_AUSENTE = "anotacion_pendiente"
 CAUSA_ORIGINAL_AUSENTE = "original_ausente"
 REVISION_PESOS_VACIA = "0" * 64

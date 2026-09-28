@@ -55,6 +55,7 @@ CHECKS = (
        "-q"],
     ["-m", "pytest", "--import-mode=prepend", "-m", "not integracion",
      "packages/pixelguard/tests/test_splicing_shadow.py",
+     "packages/pixelguard/tests/test_perfil_senales_deterministicas.py",
      "services/worker/tests/test_catnet_runtime_aislado.py",
      "services/worker/tests/test_catnet_runtime_docker.py",
      "services/worker/tests/test_catnet_runtime_imagen.py",

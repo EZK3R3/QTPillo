@@ -40,9 +40,49 @@ class TestEvaluarCandidato:
             candidato="splicing-catnet",
         )
         assert {c["categoria"] for c in resultado["por_categoria"]} == {
-            "autentica", "splicing", "copy_move"
+            "autentica", "splicing", "copy_move", "edicion_sitio"
         }
         assert resultado["por_variante"][0]["valor"] == "redimensionado_075"
+
+    def test_fila_cero_declara_caso_no_medido(self):
+        resultado = evaluar_candidato(
+            [ResultadoMuestra("splicing", indicador=0.9)],
+            candidato="splicing-catnet",
+        )
+        por_categoria = {c["categoria"]: c for c in resultado["por_categoria"]}
+        assert por_categoria["edicion_sitio"]["muestras"] == 0
+        assert por_categoria["edicion_sitio"]["evaluadas"] == 0
+        assert por_categoria["copy_move"]["muestras"] == 0
+
+    def test_edicion_sitio_cuenta_como_manipulacion(self):
+        resultado = evaluar_candidato(
+            [
+                ResultadoMuestra("edicion_sitio", indicador=0.9, latencia_ms=5.0),
+                ResultadoMuestra("edicion_sitio", indicador=0.1, latencia_ms=15.0),
+            ],
+            candidato="splicing-catnet",
+        )
+        assert resultado["tp"] == 1
+        assert resultado["fn"] == 1
+        por_categoria = {c["categoria"]: c for c in resultado["por_categoria"]}
+        assert por_categoria["edicion_sitio"]["muestras"] == 2
+        assert por_categoria["edicion_sitio"]["evaluadas"] == 2
+        assert por_categoria["edicion_sitio"]["fn"] == 1
+
+    def test_latencias_por_tipo_p50_y_max(self):
+        resultado = evaluar_candidato(
+            [
+                ResultadoMuestra("edicion_sitio", indicador=0.9, latencia_ms=5.0),
+                ResultadoMuestra("edicion_sitio", indicador=0.1, latencia_ms=15.0),
+                ResultadoMuestra("autentica", indicador=0.1, latencia_ms=9.0),
+            ],
+            candidato="splicing-catnet",
+        )
+        latencias = resultado["latencias_ms"]
+        assert latencias["p50_edicion_sitio"] == 5.0
+        assert latencias["max_edicion_sitio"] == 15.0
+        assert latencias["max_autentica"] == 9.0
+        assert latencias["max_splicing"] == 0.0
 
     def test_no_evaluables_no_cuentan(self):
         resultado = evaluar_candidato(

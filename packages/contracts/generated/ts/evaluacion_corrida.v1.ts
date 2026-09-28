@@ -259,8 +259,11 @@ export interface ResultadoCandidatoSplicing {
   por_variante: SegmentoRecaptura[];
   localizacion: LocalizacionSplicing;
 }
+/**
+ * Desglose por categoria forense. Una fila con muestras=0 y evaluadas=0 declara un caso no medido; nunca se omite en silencio. edicion_sitio (placa repintada) es categoria propia y no se mezcla con pegado/clonado.
+ */
 export interface CategoriaSplicing {
-  categoria: "autentica" | "splicing" | "copy_move";
+  categoria: "autentica" | "splicing" | "copy_move" | "edicion_sitio";
   muestras: Conteo;
   evaluadas: Conteo;
   tp: Conteo;

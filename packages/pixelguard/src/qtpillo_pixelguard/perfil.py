@@ -110,6 +110,13 @@ SPLICING_TIMEOUT_MS_POR_EVIDENCIA = 150000
 SPLICING_TIMEOUT_MS_CORRIDA = 450000
 SPLICING_CATEGORIAS_VISIBLES = frozenset({"splicing", "copy_move"})
 
+# Allowlist explícita de claves de perfil cuya compuerta de splicing es amplia en
+# shadow: la clave `splicing` debe estar AUSENTE de `compuertas` (etapa
+# incondicional). Cualquier forma presente —incluido `{}`— es inválida (paridad
+# con `minProperties: 1` de senal_condicion.v1). Los perfiles futuros deciden su
+# compuerta en su propio CA: nunca heredan la amplia por un umbral implícito.
+COMPUERTA_AMPLIA_PERMITIDA = frozenset({"perfil-2026-09-v13"})
+
 _SENALES_POR_ETAPA_CANONICA: dict[str, tuple[str, ...]] = {
     "integridad": (
         "hash_coincide",
@@ -489,6 +496,9 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
     if version_pipeline in VERSIONES_CON_SPLICING:
         # La compuerta forense solo puede abrirse por sospecha previa de similitud.
         # Las señales shadow crudas (ia_generada_prob, moire_fft) nunca participan.
+        # La clave del perfil decide la forma admitida de la compuerta: los
+        # perfiles de la allowlist la llevan amplia (clave ausente); el resto
+        # mantiene la exigencia exacta de una cláusula near-dup.
         if "splicing" in obligatorias:
             raise PerfilInvalido(
                 "perfil.pipeline.familias_obligatorias: splicing no puede ser obligatoria en v9"
@@ -497,20 +507,27 @@ def cargar_perfil(fijado: Any) -> PerfilEjecucion:
             raise PerfilInvalido(
                 "perfil.pipeline.compuertas: moire_fft no puede abrir/cerrar etapa en v9"
             )
-        compuerta_splicing = compuertas.get("splicing")
-        clausulas = _clausulas_compuerta(compuerta_splicing)
-        near_dup_pipeline = pipeline.get("near_dup_umbral")
-        if (
-            clausulas is None
-            or len(clausulas) != 1
-            or clausulas[0].get("clave") != "embedding_near_dup"
-            or clausulas[0].get("operador") != "gte"
-            or clausulas[0].get("valor") != near_dup_pipeline
-        ):
-            raise PerfilInvalido(
-                "perfil.pipeline.compuertas.splicing: exactamente "
-                "embedding_near_dup gte near_dup_umbral"
-            )
+        if fijado.get("clave") in COMPUERTA_AMPLIA_PERMITIDA:
+            if "splicing" in compuertas:
+                raise PerfilInvalido(
+                    "perfil.pipeline.compuertas.splicing: el perfil amplio exige "
+                    "la clave ausente (compuerta incondicional)"
+                )
+        else:
+            compuerta_splicing = compuertas.get("splicing")
+            clausulas = _clausulas_compuerta(compuerta_splicing)
+            near_dup_pipeline = pipeline.get("near_dup_umbral")
+            if (
+                clausulas is None
+                or len(clausulas) != 1
+                or clausulas[0].get("clave") != "embedding_near_dup"
+                or clausulas[0].get("operador") != "gte"
+                or clausulas[0].get("valor") != near_dup_pipeline
+            ):
+                raise PerfilInvalido(
+                    "perfil.pipeline.compuertas.splicing: exactamente "
+                    "embedding_near_dup gte near_dup_umbral"
+                )
 
     pesos = _exigir(fijado.get("pesos"), "perfil: faltan pesos")
     familias = _exigir(pesos.get("familias"), "perfil.pesos: faltan familias")

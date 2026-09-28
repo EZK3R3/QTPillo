@@ -208,11 +208,27 @@ entonces  ejecutar etapa `splicing` (CAT-Net v2 local)
 si no     etapa `splicing` = omitida, motivo_omision = 'sin_sospecha_previa'
 ```
 
-**Implementación vigente v9** (CA-pixelguard-splicing-copy-move): la única
-condición auditable es `embedding_near_dup gte near_dup_umbral`, idéntica en
-`pipeline.compuertas` del perfil y en la proyección RPC. Las señales shadow
-crudas (`ia_generada_prob`, `moire_fft`) **no** abren la etapa. La compuerta vive
-en el perfil versionado (`senal_condicion.v1`), no en código.
+**Compuerta por duplicado cercano.** En los perfiles que declaran la clave
+`splicing` en `pipeline.compuertas`, la única condición auditable es
+`embedding_near_dup gte near_dup_umbral`, idéntica en `pipeline.compuertas` del
+perfil y en la proyección RPC. Las señales shadow crudas (`ia_generada_prob`,
+`moire_fft`) **no** abren la etapa. La compuerta vive en el perfil versionado
+(`senal_condicion.v1`), no en código.
+
+**Medición con compuerta amplia (perfil v13, pipeline v10).** Para medir la
+capacidad real del forense, el perfil vigente ejecuta la etapa `splicing` en
+shadow de forma **incondicional** sobre todas las evidencias JPEG elegibles: la
+clave `splicing` está ausente de `pipeline.compuertas`, así que la etapa no se
+omite por `sin_sospecha_previa`. Los topes siguen siendo 150 s por evidencia y
+450 s por corrida. La señal permanece en shadow (peso, contribución, veto y
+decisión nulos) y las cuatro señales shadow siguen degradantes. La medición
+reporta por tipo (`autentica`, `splicing`, `copy_move`, `edicion_sitio`):
+latencia representativa y máxima, cobertura efectiva y falsos negativos;
+`edicion_sitio` (placa repintada) es una categoría propia y **no** se mezcla con
+pegado/clonado. Una fila en ceros declara un **caso no medido**, nunca se omite
+en silencio. La recomendación de compuerta productiva y su GAP viven en
+`docs/arquitectura/splicing-compuerta-medicion.md`; la activación productiva
+pertenece a un cambio de perfil propio.
 
 CAT-Net v2 se ejecuta **aislado**: el worker Python 3.13 nunca importa `torch`;
 invoca el child `runtime-catnet/infer.py` (Python 3.6 / torch 1.1.0 /

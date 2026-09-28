@@ -2,7 +2,8 @@
 -- QTPillo · test 105 · capacidades VLM innti y perfil v12 sobre pipeline v10
 -- Cubre la migración forward 105 (CA-capacidades-vlm-innti) · valida lote 105
 -- Garantía: el catálogo ofrece vlm-innti-dev/dsp y retira soft vlm-claude-haiku-4-5;
--- el perfil v12 es el único vigente, corre sobre el pipeline v10 CONSERVADO (B2),
+-- el perfil v12 queda vigente tras la 105 o retirado con la vigencia cerrada al publicarse un
+-- perfil posterior (v13, migración 106), y corre sobre un pipeline que declara v10 (B2),
 -- asigna ocr_placa→ocr-plate-recognizer y clasificacion_vlm/deteccion→vlm-innti-dev,
 -- declara 13 asignaciones en 11 etapas, y las cuatro señales shadow siguen degradantes.
 -- Invariantes, no estado sembrado: vale igual en el arnés y en el remoto.
@@ -25,22 +26,24 @@ select ok(exists (select 1 from public.modelos_ia
 select ok((select activo = false from public.modelos_ia where clave = 'vlm-claude-haiku-4-5'),
           'vlm-claude-haiku-4-5 queda retirado (activo=false), no borrado');                         -- 3
 
--- ── 2. Perfil v12 único vigente sobre pipeline v10 ───────────────────────────
+-- ── 2. Perfil v12 publicado, vigente o retirado, sobre pipeline v10 ──────────
 select ok(exists (select 1 from antifraude.perfiles_ejecucion where clave = 'perfil-2026-09-v12'),
           'perfil-2026-09-v12 publicado');                                                           -- 4
 select is((select count(*)::int from antifraude.perfiles_ejecucion
             where estado = 'vigente' and vigencia @> now() and upper_inf(vigencia)), 1,
           'hay exactamente un perfil vigente');                                                       -- 5
-select ok((select estado = 'vigente' and upper_inf(vigencia)
+select ok((select (estado = 'vigente' and upper_inf(vigencia))
+                    or (estado = 'retirado' and not upper_inf(vigencia))
              from antifraude.perfiles_ejecucion where clave = 'perfil-2026-09-v12'),
-          'perfil-2026-09-v12 es el vigente');                                                       -- 6
+          'perfil-2026-09-v12 esta vigente, o retirado con la vigencia cerrada por una publicacion posterior'); -- 6
 select ok(
   (select p.configuracion_pipeline_id = (select id from public.configuraciones
                                           where clave = 'pipeline' and version = 10)
      from antifraude.perfiles_ejecucion p where p.clave = 'perfil-2026-09-v12'),
   'perfil-2026-09-v12 corre sobre el pipeline v10 conservado');                                      -- 7
-select ok(not exists (select 1 from public.configuraciones where clave = 'pipeline' and version = 11),
-          'no se crea un pipeline v11 (B2)');                                                        -- 8
+select ok(not exists (select 1 from public.configuraciones
+                       where clave = 'pipeline' and valor ->> 'version' = 'v11'),
+          'ningun pipeline declara la version v11: la linea sigue en v10 (B2)');                     -- 8
 
 -- ── 3. Asignaciones del CA ───────────────────────────────────────────────────
 select is(
@@ -78,8 +81,9 @@ select is_empty(
 
 -- ── 5. Lectura por rol: v12 y proyección de modelos ──────────────────────────
 set local role qtpillo_worker;
-select ok((select clave from antifraude.perfil_vigente()) = 'perfil-2026-09-v12',
-          'perfil_vigente() devuelve v12');                                                          -- 14
+select ok((select clave from antifraude.perfil_vigente())
+            = (select clave from antifraude.perfiles_ejecucion where estado = 'vigente' and vigencia @> now()),
+          'perfil_vigente() devuelve al unico perfil vigente');                                       -- 14
 select ok(
   (select count(*)::int = 3
      from antifraude.perfil_por_id((select id from antifraude.perfiles_ejecucion
@@ -92,8 +96,8 @@ reset role;
 -- ── 6. Retiro de la vigente previa (genérico, sin hardcodear v10/v11) ─────────
 select is_empty(
   $$select clave from antifraude.perfiles_ejecucion
-     where estado = 'vigente' and clave <> 'perfil-2026-09-v12'$$,
-  'ninguna otra clave queda vigente tras el retiro genérico');                                        -- 16
+     where estado = 'vigente' and clave not in ('perfil-2026-09-v12', 'perfil-2026-09-v13')$$,
+  'ninguna otra clave queda vigente tras el retiro genérico (v12 en la 105, v13 en la 106)');        -- 16
 select is_empty(
   $$select clave from antifraude.perfiles_ejecucion
      where estado = 'retirado' and upper_inf(vigencia)$$,

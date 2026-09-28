@@ -501,6 +501,274 @@ def render_test_oficialidad() -> str:
     )
 
 
+# ---------------------------------------------------------------------------
+# Migración 106: perfil v13 con la compuerta de splicing amplia en shadow
+# ---------------------------------------------------------------------------
+MIGRATION_PERFIL_V13 = (
+    ROOT / "supabase/migrations/20261002000500_106_splicing_compuerta_amplia_shadow.sql"
+)
+SQL_TEST_PERFIL_V13 = ROOT / "supabase/tests/106_splicing_compuerta_amplia_shadow.sql"
+PERFIL_V13_CLAVE = "perfil-2026-09-v13"
+ETIQUETAS_SPLICING_CONSTRAINT = "dataset_etiquetas_splicing_esquema"
+
+
+def _etiquetas_splicing_schema() -> dict[str, Any]:
+    """CHECK cerrado de dataset_muestras.etiquetas_splicing (extendido en 106).
+
+    Añade la categoría ``edicion_sitio`` y su método ``edicion-sitio-manual.v1``
+    con regla cruzada: una edición en el sitio es real, sin variante y sin
+    generador (``semilla=0``). ``splicing``/``copy_move`` conservan el método
+    controlado.
+    """
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["tipo", "metodo", "semilla", "zona", "variante", "origen_dato"],
+        "properties": {
+            "tipo": {"enum": ["splicing", "copy_move", "edicion_sitio"]},
+            "metodo": {"enum": ["splicing-controlado.v1", "edicion-sitio-manual.v1"]},
+            "semilla": {"type": "integer", "minimum": 0},
+            "zona": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["x", "y", "ancho", "alto"],
+                "properties": {
+                    "x": {"type": "number", "minimum": 0, "maximum": 1},
+                    "y": {"type": "number", "minimum": 0, "maximum": 1},
+                    "ancho": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+                    "alto": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+                },
+            },
+            "variante": {
+                "enum": [
+                    "sin_variante", "recompresion_jpeg_q85",
+                    "redimensionado_075", "recorte_centrado_090",
+                ]
+            },
+            "origen_dato": {"enum": ["real", "simulado"]},
+            "sha256_objetivo": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+            "sha256_fuente": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        },
+        "allOf": [
+            {
+                "if": {
+                    "required": ["tipo"],
+                    "properties": {"tipo": {"const": "edicion_sitio"}},
+                },
+                "then": {
+                    "properties": {
+                        "metodo": {"const": "edicion-sitio-manual.v1"},
+                        "variante": {"const": "sin_variante"},
+                        "origen_dato": {"const": "real"},
+                        "semilla": {"const": 0},
+                    }
+                },
+            },
+            {
+                "if": {
+                    "required": ["tipo"],
+                    "properties": {"tipo": {"enum": ["splicing", "copy_move"]}},
+                },
+                "then": {"properties": {"metodo": {"const": "splicing-controlado.v1"}}},
+            },
+        ],
+    }
+
+
+def _etiqueta_edicion_sitio() -> dict[str, Any]:
+    """Anotación válida de edición en el sitio (placa repintada) para el CHECK."""
+    return {
+        "tipo": "edicion_sitio",
+        "metodo": "edicion-sitio-manual.v1",
+        "semilla": 0,
+        "zona": {"x": 0.1, "y": 0.2, "ancho": 0.3, "alto": 0.1},
+        "variante": "sin_variante",
+        "origen_dato": "real",
+    }
+
+
+def _etiqueta_splicing() -> dict[str, Any]:
+    """Anotación válida de splicing controlado (regresión del contrato previo)."""
+    return {
+        "tipo": "splicing",
+        "metodo": "splicing-controlado.v1",
+        "semilla": 7,
+        "zona": {"x": 0.1, "y": 0.2, "ancho": 0.3, "alto": 0.1},
+        "variante": "sin_variante",
+        "origen_dato": "simulado",
+    }
+
+
+def _publicar_perfil_v13() -> str:
+    return """-- Perfil v13: clon del perfil vigente. Su pipeline es una fila nueva con el
+-- mismo version-string v10 y sin la clave `splicing` en `compuertas` (etapa
+-- incondicional en shadow). La retirada es genérica por estado, nunca por clave.
+do $$
+declare
+  v_perfil_vig uuid;
+  v_pipeline_vig uuid;
+  v_pipeline13 uuid;
+  v_perfil13 uuid;
+  v_valor jsonb;
+  v_version integer;
+  v_modelo_catnet uuid;
+  v_modelo_trufor uuid;
+  v_vigentes integer;
+begin
+  select id into v_perfil_vig from antifraude.perfiles_ejecucion
+   where estado = 'vigente' order by id desc limit 1;
+  if v_perfil_vig is null then
+    raise exception 'compuerta_amplia_requiere_perfil_vigente';
+  end if;
+  select configuracion_pipeline_id into v_pipeline_vig
+    from antifraude.perfiles_ejecucion where id = v_perfil_vig;
+  select valor into v_valor from public.configuraciones where id = v_pipeline_vig;
+  if v_valor is null then
+    raise exception 'compuerta_amplia_requiere_pipeline_vigente';
+  end if;
+
+  -- 1. Clonar el pipeline vigente: sin clave `splicing` (amplia) y v10 explícito.
+  v_valor := v_valor #- '{compuertas,splicing}';
+  v_valor := jsonb_set(v_valor, '{version}', '"v10"'::jsonb);
+  v_valor := jsonb_set(v_valor, '{splicing,modo}', '"shadow"'::jsonb);
+  v_valor := jsonb_set(v_valor, '{splicing,timeout_ms_por_evidencia}', '150000'::jsonb);
+  v_valor := jsonb_set(v_valor, '{splicing,timeout_ms_corrida}', '450000'::jsonb);
+  select coalesce(max(version), 0) + 1 into v_version
+    from public.configuraciones where clave = 'pipeline';
+  update public.configuraciones
+     set vigente_hasta = coalesce(vigente_hasta, now())
+   where id = v_pipeline_vig and vigente_hasta is null;
+  insert into public.configuraciones (clave, version, valor, descripcion)
+  values ('pipeline', v_version, v_valor,
+          'Pipeline v10 (snapshot v13): splicing local en shadow, sin compuerta de duplicado.')
+  returning id into v_pipeline13;
+
+  -- 2. Clonar el perfil vigente y publicar v13.
+  insert into antifraude.perfiles_ejecucion
+    (clave, estado, configuracion_pipeline_id, configuracion_pesos_id,
+     configuracion_umbrales_id, configuracion_bandas_id, calibracion_id,
+     regla_agregacion, vigencia, aprobado_en, aprobacion_origen, notas)
+  select 'perfil-2026-09-v13', 'borrador', v_pipeline13,
+         configuracion_pesos_id, configuracion_umbrales_id, configuracion_bandas_id,
+         calibracion_id, regla_agregacion, tstzrange(now(), null, '[)'), now(), 'migracion',
+         'Perfil v13: splicing observable en shadow sin compuerta de duplicado.'
+    from antifraude.perfiles_ejecucion where id = v_perfil_vig
+  returning id into v_perfil13;
+
+  -- 3. Asociaciones: copiar las del vigente y garantizar los productores de splicing.
+  insert into antifraude.perfil_modelos (perfil_id, etapa, modelo_id)
+    select v_perfil13, etapa, modelo_id from antifraude.perfil_modelos
+     where perfil_id = v_perfil_vig
+    on conflict do nothing;
+  select id into v_modelo_catnet from public.modelos_ia where clave = 'splicing-catnet';
+  select id into v_modelo_trufor from public.modelos_ia where clave = 'splicing-trufor';
+  if v_modelo_catnet is null or v_modelo_trufor is null then
+    raise exception 'splicing_modelo_no_registrado';
+  end if;
+  insert into antifraude.perfil_modelos (perfil_id, etapa, modelo_id)
+    values (v_perfil13, 'splicing', v_modelo_catnet),
+           (v_perfil13, 'splicing', v_modelo_trufor)
+    on conflict do nothing;
+
+  -- 4. Retirada genérica por estado y publicación de v13 en la misma transacción.
+  update antifraude.perfiles_ejecucion
+     set estado = 'retirado', vigencia = tstzrange(lower(vigencia), now(), '[)')
+   where estado = 'vigente' and id <> v_perfil13;
+  update antifraude.perfiles_ejecucion set estado = 'vigente' where id = v_perfil13;
+  select count(*) into v_vigentes from antifraude.perfiles_ejecucion where estado = 'vigente';
+  if v_vigentes <> 1 then
+    raise exception 'perfil_v13_vigente_unico_violado';
+  end if;
+end $$;"""
+
+
+def render_perfil_v13() -> str:
+    """Forward migration 106: perfil v13 (compuerta amplia) + CHECK extendido."""
+    literal = sql_literal(_etiquetas_splicing_schema())
+    return "\n".join([
+        "-- Generated by packages/contracts/splicing_contracts.py.",
+        "-- Forward-only: migration 106 publishes perfil v13 cloning the vigente profile.",
+        "-- v13 keeps pipeline v10 and drops the splicing gate key (unconditional in shadow).",
+        "-- It also extends the etiquetas_splicing CHECK with the edicion_sitio category.",
+        "begin;", "",
+        _publicar_perfil_v13(),
+        "",
+        "-- etiquetas_splicing: nueva categoria edicion_sitio y su metodo manual.",
+        "alter table public.dataset_muestras",
+        f"  drop constraint if exists {ETIQUETAS_SPLICING_CONSTRAINT};",
+        "alter table public.dataset_muestras",
+        f"  add constraint {ETIQUETAS_SPLICING_CONSTRAINT} check (",
+        "    etiquetas_splicing is null or extensions.json_matches_schema(",
+        f"      {literal},",
+        "      etiquetas_splicing::json)",
+        "  );",
+        "", "commit;", "",
+    ])
+
+
+def render_test_perfil_v13() -> str:
+    """pgTAP 106: v13 vigente y amplia sobre v10, políticas shadow y CHECK extendido."""
+    literal = sql_literal(_etiquetas_splicing_schema())
+    valido = sql_literal(_etiqueta_edicion_sitio())
+    splicing = sql_literal(_etiqueta_splicing())
+    metodo_invalido = sql_literal(
+        {**_etiqueta_edicion_sitio(), "metodo": "splicing-controlado.v1"}
+    )
+    tipo_invalido = sql_literal({**_etiqueta_edicion_sitio(), "tipo": "pegado"})
+    v13 = (
+        "(select id from antifraude.perfiles_ejecucion "
+        "where clave = 'perfil-2026-09-v13')"
+    )
+    pipeline_v13 = (
+        "(select cp.valor from antifraude.perfiles_ejecucion p "
+        "join public.configuraciones cp on cp.id = p.configuracion_pipeline_id "
+        "where p.clave = 'perfil-2026-09-v13')"
+    )
+    prev = (
+        "(select prev.id from antifraude.perfiles_ejecucion prev "
+        "where prev.estado = 'retirado' "
+        "and upper(prev.vigencia) = (select lower(vigencia) "
+        "from antifraude.perfiles_ejecucion where clave = 'perfil-2026-09-v13') limit 1)"
+    )
+    aserciones = [
+        "select ok(exists (select 1 from antifraude.perfiles_ejecucion where clave = 'perfil-2026-09-v13'), 'perfil v13 publicado');",
+        "select is((select count(*)::int from antifraude.perfiles_ejecucion where estado = 'vigente'), 1, 'un solo perfil vigente');",
+        "select is((select clave from antifraude.perfiles_ejecucion where estado = 'vigente'), 'perfil-2026-09-v13', 'v13 es el perfil vigente');",
+        f"select is(({pipeline_v13} ->> 'version'), 'v10', 'v13 declara pipeline v10');",
+        f"select ok(({pipeline_v13} #>> '{{compuertas,splicing}}') is null, 'la compuerta de splicing esta ausente (amplia)');",
+        f"select is(({pipeline_v13} #>> '{{splicing,modo}}'), 'shadow', 'splicing queda en shadow');",
+        f"select is(({pipeline_v13} #>> '{{splicing,timeout_ms_por_evidencia}}'), '150000', 'tope por evidencia intacto');",
+        f"select is(({pipeline_v13} #>> '{{splicing,timeout_ms_corrida}}'), '450000', 'tope por corrida intacto');",
+        f"select is((select antifraude.politica_senal_perfil({v13}, 'moire_fft')::text), 'degradante', 'moire_fft v13 es no bloqueante');",
+        f"select is((select antifraude.politica_senal_perfil({v13}, 'ia_generada_prob')::text), 'degradante', 'ia_generada_prob v13 es no bloqueante');",
+        f"select is((select antifraude.politica_senal_perfil({v13}, 'splicing_prob')::text), 'degradante', 'splicing_prob v13 es no bloqueante');",
+        f"select is((select antifraude.politica_senal_perfil({v13}, 'trufor_prob')::text), 'degradante', 'trufor_prob v13 es no bloqueante');",
+        f"select ok(exists (select 1 from antifraude.perfil_modelos pm join public.modelos_ia m on m.id = pm.modelo_id where pm.perfil_id = {v13} and m.clave = 'splicing-catnet'), 'CAT-Net asociado a v13');",
+        f"select ok(exists (select 1 from antifraude.perfil_modelos pm join public.modelos_ia m on m.id = pm.modelo_id where pm.perfil_id = {v13} and m.clave = 'splicing-trufor'), 'TruFor asociado a v13');",
+        "select ok((select activo = false from public.modelos_ia where clave = 'splicing-trufor'), 'TruFor sigue inactivo');",
+        f"select ok(exists ({prev}), 'el perfil reemplazado queda retirado');",
+        f"select is((select cp.valor #>> '{{compuertas,splicing,todas,0,clave}}' from antifraude.perfiles_ejecucion prev join public.configuraciones cp on cp.id = prev.configuracion_pipeline_id where prev.id = {prev}), 'embedding_near_dup', 'el perfil reemplazado conserva su compuerta legacy');",
+        "select ok(exists (select 1 from pg_constraint where conname = 'dataset_etiquetas_splicing_esquema'), 'CHECK de etiquetas splicing presente');",
+        "select ok((select pg_get_constraintdef(oid) like '%edicion_sitio%' from pg_constraint where conname = 'dataset_etiquetas_splicing_esquema'), 'el CHECK admite la categoria edicion_sitio');",
+        "select ok((select pg_get_constraintdef(oid) like '%edicion-sitio-manual.v1%' from pg_constraint where conname = 'dataset_etiquetas_splicing_esquema'), 'el CHECK admite el metodo manual');",
+        f"select case when current_setting('qtpillo.harness', true) = 'true' then skip('pg_jsonschema no disponible en arnes; validacion Python separada', 1) else ok(extensions.json_matches_schema({literal}, {valido}), 'el CHECK acepta edicion_sitio manual') end;",
+        f"select case when current_setting('qtpillo.harness', true) = 'true' then skip('pg_jsonschema no disponible en arnes; validacion Python separada', 1) else ok(not extensions.json_matches_schema({literal}, {metodo_invalido}), 'el CHECK rechaza edicion_sitio con metodo controlado') end;",
+        f"select case when current_setting('qtpillo.harness', true) = 'true' then skip('pg_jsonschema no disponible en arnes; validacion Python separada', 1) else ok(not extensions.json_matches_schema({literal}, {tipo_invalido}), 'el CHECK rechaza un tipo desconocido') end;",
+        f"select case when current_setting('qtpillo.harness', true) = 'true' then skip('pg_jsonschema no disponible en arnes; validacion Python separada', 1) else ok(extensions.json_matches_schema({literal}, {splicing}), 'el CHECK conserva el splicing controlado') end;",
+    ]
+    return pgtap(
+        106,
+        "perfil v13 con la compuerta de splicing amplia en shadow",
+        "Cubre la migracion forward 106: clon del perfil vigente y CHECK extendido",
+        "lote 106",
+        "v13 queda como unico perfil vigente sobre pipeline v10 con la compuerta de "
+        "splicing ausente (amplia), los topes 150000/450000 intactos, las cuatro senales "
+        "shadow degradantes, el perfil reemplazado retirado con su compuerta legacy, y el "
+        "CHECK de etiquetas_splicing admite edicion_sitio manual sin romper splicing/copy_move",
+        aserciones,
+    )
+
+
 def check(write: bool = False) -> None:
     document = _schema()
     Draft202012Validator.check_schema(document)
@@ -510,12 +778,32 @@ def check(write: bool = False) -> None:
     )
     score_card = _score_card_schema()
     Draft202012Validator.check_schema(score_card)
+    etiquetas = _etiquetas_splicing_schema()
+    Draft202012Validator.check_schema(etiquetas)
+    validador_etiquetas = Draft202012Validator(etiquetas)
+    validador_etiquetas.validate(_etiqueta_edicion_sitio())
+    validador_etiquetas.validate(_etiqueta_splicing())
+    assert not validador_etiquetas.is_valid(
+        {**_etiqueta_edicion_sitio(), "metodo": "splicing-controlado.v1"}
+    )
+    assert not validador_etiquetas.is_valid(
+        {**_etiqueta_edicion_sitio(), "tipo": "pegado"}
+    )
+    assert not validador_etiquetas.is_valid(
+        {**_etiqueta_splicing(), "metodo": "edicion-sitio-manual.v1"}
+    )
     if write:
         MIGRATION.write_text(render(), encoding="utf-8", newline="\n")
         SQL_TEST.write_text(render_test(), encoding="utf-8", newline="\n")
         MIGRATION_OFICIALIDAD.write_text(render_oficialidad(), encoding="utf-8", newline="\n")
         SQL_TEST_OFICIALIDAD.write_text(
             render_test_oficialidad(), encoding="utf-8", newline="\n"
+        )
+        MIGRATION_PERFIL_V13.write_text(
+            render_perfil_v13(), encoding="utf-8", newline="\n"
+        )
+        SQL_TEST_PERFIL_V13.write_text(
+            render_test_perfil_v13(), encoding="utf-8", newline="\n"
         )
     assert MIGRATION.exists(), f"{MIGRATION.name}: missing; run splicing_contracts.py --write"
     assert SQL_TEST.exists(), f"{SQL_TEST.name}: missing; run splicing_contracts.py --write"
@@ -525,6 +813,12 @@ def check(write: bool = False) -> None:
     assert SQL_TEST_OFICIALIDAD.exists(), (
         f"{SQL_TEST_OFICIALIDAD.name}: missing; run splicing_contracts.py --write"
     )
+    assert MIGRATION_PERFIL_V13.exists(), (
+        f"{MIGRATION_PERFIL_V13.name}: missing; run splicing_contracts.py --write"
+    )
+    assert SQL_TEST_PERFIL_V13.exists(), (
+        f"{SQL_TEST_PERFIL_V13.name}: missing; run splicing_contracts.py --write"
+    )
     assert MIGRATION.read_text(encoding="utf-8") == render(), "migration 72 contract drift"
     assert SQL_TEST.read_text(encoding="utf-8") == render_test(), "pgTAP 50 contract drift"
     assert MIGRATION_OFICIALIDAD.read_text(encoding="utf-8") == render_oficialidad(), (
@@ -532,6 +826,12 @@ def check(write: bool = False) -> None:
     )
     assert SQL_TEST_OFICIALIDAD.read_text(encoding="utf-8") == render_test_oficialidad(), (
         "pgTAP 66 contract drift"
+    )
+    assert MIGRATION_PERFIL_V13.read_text(encoding="utf-8") == render_perfil_v13(), (
+        "migration 106 contract drift"
+    )
+    assert SQL_TEST_PERFIL_V13.read_text(encoding="utf-8") == render_test_perfil_v13(), (
+        "pgTAP 106 contract drift"
     )
 
 
@@ -610,7 +910,7 @@ def main() -> None:
     args = parser.parse_args()
     check(args.write)
     print(
-        "OK: splicing senal_detalle.v1; migration 72/88 and pgTAP 50/66 are canonical"
+        "OK: splicing senal_detalle.v1; migration 72/88/106 and pgTAP 50/66/106 are canonical"
     )
 
 
@@ -621,19 +921,25 @@ __all__ = [
     "CANDIDATOS_AUTORIZADOS",
     "CANDIDATOS_EXCLUIDOS",
     "CORTE_EVALUACION",
+    "ETIQUETAS_SPLICING_CONSTRAINT",
     "MAPPING",
     "MIGRATION",
     "MIGRATION_OFICIALIDAD",
+    "MIGRATION_PERFIL_V13",
+    "PERFIL_V13_CLAVE",
     "SPLICING_REVISION",
     "SPLICING_SERVICIO",
     "SQL_TEST",
     "SQL_TEST_OFICIALIDAD",
+    "SQL_TEST_PERFIL_V13",
     "check",
     "es_oficial",
     "render",
     "render_oficialidad",
+    "render_perfil_v13",
     "render_test",
     "render_test_oficialidad",
+    "render_test_perfil_v13",
     "validar_splicing_shadow",
 ]
 

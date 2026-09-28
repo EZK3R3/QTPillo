@@ -3,9 +3,10 @@
 -- Garantia: los catalogos llegan por migraciones de datos IDEMPOTENTES (el arnes las
 -- aplica tres veces: los conteos exactos lo prueban), toda fila normativa declara fuente y
 -- estado de verificacion, y los perfiles de ejecucion sembrados por migracion forman una sola
--- linea: perfil-2026-09-v12 aprobado por migracion, sin calibrar, con 13 modelos sobre el
--- pipeline v10, y v1..v10 retirados con su vigencia cerrada. v12 es el vigente salvo que la
--- administracion publique otro perfil aprobado por una persona; siempre hay uno solo.
+-- linea: perfiles-2026-09-v12 (CA VLM innti) y v13 (compuerta amplia) aprobados por migracion;
+-- v12 sin calibrar, con 13 modelos; v13 es el vigente sobre el pipeline v10, y v12/v1..v10
+-- quedan retirados con su vigencia cerrada. Siempre hay uno solo; si la administracion publica
+-- otro perfil aprobado por una persona, el vigente pasa a ese.
 -- El corpus CNT llega por la migracion 20260929000100_91_neurocnt_corpus_contenido con el
 -- texto cotejado de los 5 codigos y sus 19 literales (0 PENDIENTE, 0 placeholders) y SIN
 -- verificar; la firma es un acto humano por publicar_corpus_cnt(), asi que el test no
@@ -166,8 +167,8 @@ language sql stable as $f$
 $f$;
 select is((select count(distinct clave)::int from public.configuraciones where creado_por is null), 10,
           'diez claves sembradas: las cinco del motor y la captura mas limites_ingesta, mapa_calor, metas_reto, dataset_limites e integracion_demo');
-select is((select count(*)::int from public.configuraciones where creado_por is null), 23,
-          'veintitres filas sembradas: pipeline v1..v10, pesos_senales v1..v2, umbrales_senales v1..v4 y las demas su v1; reaplicar no duplica versiones');
+select is((select count(*)::int from public.configuraciones where creado_por is null), 24,
+          'veinticuatro filas sembradas: pipeline v1..v11, pesos_senales v1..v2, umbrales_senales v1..v4 y las demas su v1; reaplicar no duplica versiones');
 select is((select count(*)::int from public.configuraciones where vigente_hasta is null), 10,
           'exactamente una version vigente por clave, publique o no la administracion');
 select is((select count(*)::int from (
@@ -180,8 +181,8 @@ select is((select count(*)::int from public.configuraciones c
                                 where x.clave = c.clave and x.creado_por is null)), 0,
           'de las filas sembradas, solo la ultima version de cada clave puede seguir vigente');
 select is((select array_agg(version order by version)::int[] from public.configuraciones
-            where clave = 'pipeline' and creado_por is null), array[1,2,3,4,5,6,7,8,9,10]::int[],
-          'pipeline siembra v1 a v10');
+            where clave = 'pipeline' and creado_por is null), array[1,2,3,4,5,6,7,8,9,10,11]::int[],
+          'pipeline siembra v1 a v11: la compuerta amplia publica su propio snapshot v10');
 select is((select array_agg(version order by version)::int[] from public.configuraciones
             where clave = 'pesos_senales' and creado_por is null), array[1,2]::int[], 'pesos_senales siembra v1 y v2');
 select is((select array_agg(version order by version)::int[] from public.configuraciones
@@ -210,10 +211,10 @@ select is((select count(*)::int from antifraude.senales_catalogo where activa), 
 -- publicacion de un perfil aprobado por una persona.
 select is((select array_agg(clave order by clave collate "C") from antifraude.perfiles_ejecucion
             where aprobacion_origen = 'migracion'),
-          array['perfil-2026-09-v1','perfil-2026-09-v10','perfil-2026-09-v12','perfil-2026-09-v2','perfil-2026-09-v3',
-                'perfil-2026-09-v4','perfil-2026-09-v5','perfil-2026-09-v6','perfil-2026-09-v7',
-                'perfil-2026-09-v8','perfil-2026-09-v9'],
-          'once perfiles sembrados: perfil-2026-09-v1 a perfil-2026-09-v10 mas el v12 del CA VLM innti');
+          array['perfil-2026-09-v1','perfil-2026-09-v10','perfil-2026-09-v12','perfil-2026-09-v13',
+                'perfil-2026-09-v2','perfil-2026-09-v3','perfil-2026-09-v4','perfil-2026-09-v5',
+                'perfil-2026-09-v6','perfil-2026-09-v7','perfil-2026-09-v8','perfil-2026-09-v9'],
+          'doce perfiles sembrados: perfil-2026-09-v1 a perfil-2026-09-v10 mas el v12 del CA VLM innti y el v13 de la compuerta amplia');
 select ok(
   (select calibracion_id is null and aprobacion_origen = 'migracion' and aprobado_en is not null
       and aprobado_por is null
@@ -224,17 +225,17 @@ select is((select count(*)::int from antifraude.perfiles_ejecucion
           'hay exactamente un perfil vigente');
 select ok(
   (select p.estado = 'vigente' and upper_inf(p.vigencia)
-      and p.configuracion_pipeline_id = (select id from public.configuraciones
-                                          where clave = 'pipeline' and version = 10)
-     from antifraude.perfiles_ejecucion p where p.clave = 'perfil-2026-09-v12'),
-  'perfil-2026-09-v12 es el vigente y corre sobre el pipeline v10 conservado (B2)');
+      and (select c.valor ->> 'version' from public.configuraciones c
+            where c.id = p.configuracion_pipeline_id) = 'v10'
+     from antifraude.perfiles_ejecucion p where p.clave = 'perfil-2026-09-v13'),
+  'perfil-2026-09-v13 es el vigente y corre sobre un pipeline que declara v10 (B2)');
 select is((select array_agg(clave order by clave) from antifraude.perfiles_ejecucion
-            where aprobacion_origen = 'migracion' and clave <> 'perfil-2026-09-v12'
+            where aprobacion_origen = 'migracion' and clave <> 'perfil-2026-09-v13'
               and estado = 'retirado' and not upper_inf(vigencia)),
-          array['perfil-2026-09-v1','perfil-2026-09-v10','perfil-2026-09-v2','perfil-2026-09-v3','perfil-2026-09-v4',
-                'perfil-2026-09-v5','perfil-2026-09-v6','perfil-2026-09-v7','perfil-2026-09-v8',
-                'perfil-2026-09-v9'],
-          'v1 a v10 estan retirados con la vigencia cerrada: fuera de la cola, legibles por perfil_por_id()');
+          array['perfil-2026-09-v1','perfil-2026-09-v10','perfil-2026-09-v12','perfil-2026-09-v2',
+                'perfil-2026-09-v3','perfil-2026-09-v4','perfil-2026-09-v5','perfil-2026-09-v6',
+                'perfil-2026-09-v7','perfil-2026-09-v8','perfil-2026-09-v9'],
+          'v1 a v10 y v12 estan retirados con la vigencia cerrada: fuera de la cola, legibles por perfil_por_id()');
 select is(
   (select count(*)::int from antifraude.perfil_modelos pm
     join antifraude.perfiles_ejecucion p on p.id = pm.perfil_id where p.clave = 'perfil-2026-09-v12'), 13,

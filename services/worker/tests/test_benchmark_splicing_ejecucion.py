@@ -73,6 +73,19 @@ def _etiqueta_splicing(*, tipo: str = "splicing", variante: str | None = None) -
     return etiqueta
 
 
+def _etiqueta_edicion_sitio() -> dict:
+    return {
+        "tipo": "edicion_sitio", "metodo": "edicion-sitio-manual.v1", "semilla": 0,
+        "zona": {"x": 0.2, "y": 0.2, "ancho": 0.4, "alto": 0.4},
+        "variante": "sin_variante", "origen_dato": "real",
+    }
+
+
+def _json_de(salida: str) -> dict:
+    """Última línea de stdout: el CLI imprime avisos humanos antes del JSON."""
+    return json.loads(salida.strip().splitlines()[-1])
+
+
 class _FronteraFalsa:
     def __init__(self, *, indicador: float = 0.9, mapa: bytes | None = None,
                  fallar_verificar: bool = False) -> None:
@@ -128,6 +141,21 @@ class TestMimeYUniverso(unittest.TestCase):
 
     def test_universo_ignora_etiqueta_incompleta(self):
         filas = [_fila("editada", etiquetas={"tipo": "splicing"})]
+        universo, pendientes = construir_universo(filas)
+        self.assertEqual(universo, [])
+        self.assertEqual(pendientes, 1)
+
+    def test_universo_incluye_edicion_sitio(self):
+        filas = [_fila("editada", etiquetas=_etiqueta_edicion_sitio(), indice=1)]
+        universo, pendientes = construir_universo(filas)
+        self.assertEqual(pendientes, 0)
+        self.assertEqual([m["categoria"] for m in universo], ["edicion_sitio"])
+        self.assertIsNotNone(universo[0]["zona"])
+
+    def test_universo_edicion_sitio_sin_zona_pendiente(self):
+        filas = [_fila("editada", etiquetas={
+            "tipo": "edicion_sitio", "metodo": "edicion-sitio-manual.v1",
+        })]
         universo, pendientes = construir_universo(filas)
         self.assertEqual(universo, [])
         self.assertEqual(pendientes, 1)
@@ -308,7 +336,7 @@ class TestCliRun(unittest.TestCase):
         rc, repositorio, salida = self._correr(filas)
         self.assertEqual(rc, 0)
         self.assertEqual(len(repositorio.payloads), 1)
-        datos = json.loads(salida)
+        datos = _json_de(salida)
         self.assertEqual(datos["oficialidad"], "oficial")
         self.assertEqual(datos["anotacion_pendiente"], 0)
         self.assertEqual(datos["causas_por_muestra"], {})
@@ -328,7 +356,7 @@ class TestCliRun(unittest.TestCase):
 
         rc, repositorio, salida = self._correr(filas, cargador=cargador)
         self.assertEqual(rc, 0)
-        datos = json.loads(salida)
+        datos = _json_de(salida)
         self.assertEqual(datos["oficialidad"], "oficial")
         self.assertEqual(datos["no_evaluables"], 1)
         self.assertEqual(datos["causas_por_muestra"], {"formato_no_soportado_catnet": 1})
@@ -353,7 +381,7 @@ class TestCliRun(unittest.TestCase):
         rc, repositorio, salida = self._correr(
             filas, frontera=_FronteraMixta(), cargador=lambda _m: _jpeg_real(40, 30))
         self.assertEqual(rc, 0)
-        datos = json.loads(salida)
+        datos = _json_de(salida)
         self.assertEqual(datos["oficialidad"], "oficial")
         self.assertEqual(datos["causas_por_muestra"], {"timeout": 1})
         self.assertEqual(datos["detalles_no_medibles"], [{
@@ -368,6 +396,26 @@ class TestCliRun(unittest.TestCase):
         rc, repositorio, _ = self._correr([])
         self.assertEqual(rc, 2)
         self.assertEqual(repositorio.payloads, [])
+
+    def test_run_edicion_sitio_medida_y_categorias_no_medidas(self):
+        filas = [
+            _fila("autentica", indice=1),
+            _fila("editada", etiquetas=_etiqueta_edicion_sitio(), indice=2),
+        ]
+        rc, repositorio, salida = self._correr(
+            filas, cargador=lambda _m: _jpeg_real(40, 30))
+        self.assertEqual(rc, 0)
+        datos = _json_de(salida)
+        self.assertEqual(datos["oficialidad"], "oficial")
+        self.assertEqual(datos["categorias_no_medidas"], ["splicing", "copy_move"])
+        self.assertIn("caso no medido: copy_move (sin material autorizado)", salida)
+        bloque = repositorio.payloads[0]["resultados"]["splicing_shadow"]
+        por_categoria = {
+            c["categoria"]: c for c in bloque["resultados"][0]["por_categoria"]
+        }
+        self.assertEqual(por_categoria["edicion_sitio"]["muestras"], 1)
+        self.assertEqual(por_categoria["edicion_sitio"]["evaluadas"], 1)
+        self.assertEqual(len(bloque["resultados"][0]["por_categoria"]), 4)
 
     def test_run_universo_vacio_exit_2_sin_persistir(self):
         rc, repositorio, _ = self._correr([_fila("editada", etiquetas=None)])
