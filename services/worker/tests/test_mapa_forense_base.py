@@ -148,23 +148,46 @@ class _Conexion:
         pass
 
 
-def _regiones_registradas(tipo: str, regiones) -> object:
-    """Valor que `registrar_derivada` envía a la columna `regiones_redactadas`."""
-    conexion = _Conexion()
-    repositorio = PostgresRepositorio("postgres://prueba", connect=lambda _url: conexion)
-    ruta = f"{EVIDENCIA}/{EVIDENCIA}/{EVIDENCIA}_{tipo}.png"
-    fila = repositorio.registrar_derivada({
-        "evidencia_id": EVIDENCIA, "tipo": tipo, "ruta_storage": ruta, "sha256": "a" * 64,
+def _parametro(sql: str, params: tuple, columna: str) -> object:
+    """Parámetro que un `insert ... select` enlaza a `columna` (los literales del SELECT no cuentan)."""
+    columnas = [c.strip() for c in re.search(r"\((reporte_id.*?)\)", sql, re.S).group(1).split(",")]
+    expresiones = [e.strip() for e in re.search(r"select\s+(.*?)\s+from\s", sql, re.S | re.I).group(1).split(",")]
+    assert len(columnas) == len(expresiones), (columnas, expresiones)
+    indice = 0
+    for nombre, expresion in zip(columnas, expresiones):
+        if "%s" in expresion:
+            if nombre == columna:
+                return params[indice]
+            indice += 1
+    raise AssertionError(f"{columna} no se enlaza como parámetro")
+
+
+def _artefacto(tipo: str, regiones) -> dict:
+    return {
+        "evidencia_id": EVIDENCIA, "tipo": tipo,
+        "ruta_storage": f"{EVIDENCIA}/{EVIDENCIA}/{EVIDENCIA}_{tipo}.png", "sha256": "a" * 64,
         "mime": "image/png", "tamano_bytes": len(PNG), "ancho_px": 320, "alto_px": 240,
         "modelo_id": "11111111-1111-4111-8111-111111111111", "regiones_redactadas": regiones,
-    })
+    }
+
+
+def _regiones_registradas(tipo: str, regiones) -> object:
+    """Valor que `registrar_derivada` (registro del productor) envía a `regiones_redactadas`."""
+    conexion = _Conexion()
+    repositorio = PostgresRepositorio("postgres://prueba", connect=lambda _url: conexion)
+    fila = repositorio.registrar_derivada(_artefacto(tipo, regiones))
     assert fila["id"] == "66666666-6666-4666-8666-666666666666"
     sql, params = conexion.cursor_falso.sentencias[0]
-    columnas = re.search(r"\((reporte_id.*?)\)", sql, re.S).group(1)
-    nombres = [c.strip() for c in columnas.split(",")]
-    # `reporte_id`, `orden`, `bucket` y `derivada_de` salen del SELECT, no de parámetros.
-    enlazadas = [n for n in nombres if n not in ("reporte_id", "orden", "bucket", "derivada_de")]
-    return params[enlazadas.index("regiones_redactadas")]
+    return _parametro(sql, params, "regiones_redactadas")
+
+
+def _regiones_de_la_fase_derivadas(tipo: str, regiones) -> object:
+    """Valor que `escribir_derivadas` (fase `derivadas` de la corrida) envía a `regiones_redactadas`."""
+    conexion = _Conexion()
+    repositorio = PostgresRepositorio("postgres://prueba", connect=lambda _url: conexion)
+    repositorio.escribir_derivadas("77777777-7777-4777-8777-777777777777", [_artefacto(tipo, regiones)])
+    sql, params = conexion.cursor_falso.sentencias[0]
+    return _parametro(sql, params, "regiones_redactadas")
 
 
 def test_evidencias_regiones_esquema_solo_admite_null_o_un_array():
@@ -178,9 +201,16 @@ def test_el_mapa_forense_se_registra_sin_regiones():
     assert _regiones_registradas("mapa_forense", None) is None
 
 
+def test_la_fase_derivadas_escribe_el_mapa_sin_regiones():
+    # El CHECK se evalúa antes del árbitro de `on conflict`: aunque el productor ya haya
+    # registrado el mapa, un '{}' aquí haría fallar la corrida entera.
+    assert _regiones_de_la_fase_derivadas("mapa_forense", None) is None
+
+
 def test_la_redactada_conserva_sus_regiones():
     regiones = [{"tipo": "placa", "bbox": [0.1, 0.2, 0.3, 0.1]}]
     assert json.loads(_regiones_registradas("redactada", regiones)) == regiones
+    assert json.loads(_regiones_de_la_fase_derivadas("redactada", regiones)) == regiones
 
 
 def _esquema_vigente(restriccion: str) -> dict:

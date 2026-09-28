@@ -857,7 +857,10 @@ class PostgresRepositorio:
                 """, (fila["tipo"], fila.get("orden", 1), fila["ruta_storage"],
                        fila["mime"], fila["tamano_bytes"], fila["ancho_px"],
                        fila["alto_px"], fila["sha256"], fila["derivada_de"],
-                       fila.get("modelo_id"), _json(fila.get("regiones_redactadas")),
+                       # Igual que registrar_derivada: sin regiones va NULL. El CHECK se
+                       # evalúa antes del árbitro de `on conflict`, también para un mapa
+                       # que el productor ya registró.
+                       fila.get("modelo_id"), _json_opcional(fila.get("regiones_redactadas")),
                        analisis_id))
             if not artefactos:
                 self._ejecutar(cur, "select 1", ())
