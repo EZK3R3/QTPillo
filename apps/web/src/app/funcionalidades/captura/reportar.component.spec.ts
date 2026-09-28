@@ -587,7 +587,9 @@ describe('ReportarComponent', () => {
     it('quitar fotos en revisión revoca su URL; sin fotos vuelve a la captura', async () => {
       const { fixture } = await abrirEnCaptura();
       const visor = visorFalso(fixture);
+      // Una foto después de la otra, como en la app: la primera de la lista es la de `blob:sintetica-1`.
       visor.disparo.emit(disparo(1));
+      await vi.waitFor(() => expect(interno(fixture).fotos()).toHaveLength(1));
       visor.disparo.emit(disparo(2));
       await vi.waitFor(async () => {
         fixture.detectChanges();
@@ -846,7 +848,10 @@ describe('ReportarComponent', () => {
       expect(pasos(eventos)).toEqual(['abrir', 'aviso_aceptado']);
 
       const objetivo = { clase: 'car', caja: { x: 0.1, y: 0.1, ancho: 0.3, alto: 0.3 }, confianza: 0.9 } as unknown as DisparoVisor['objetivo'];
+      // Una foto después de la otra, como en la app (el visor no admite otro disparo mientras procesa uno): cada disparo
+      // espera el hash de su foto, así que dos seguidos podrían terminar en otro orden.
       visorFalso(fixture).disparo.emit(disparo(1));
+      await vi.waitFor(() => expect(interno(fixture).fotos()).toHaveLength(1));
       visorFalso(fixture).disparo.emit({ ...disparo(2), objetivo });
       await vi.waitFor(() => expect(interno(fixture).fotos()).toHaveLength(2));
       expect(pasos(eventos).slice(2)).toEqual(['foto_tomada', 'vehiculo_manual', 'foto_tomada', 'vehiculo_detector']);
