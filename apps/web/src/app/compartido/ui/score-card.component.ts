@@ -129,7 +129,7 @@ interface VetoVista {
             <tr>
               <th scope="col">Qué se observó</th>
               <th scope="col" class="num">Resultado</th>
-              <th scope="col" class="num">Cuánto influyó</th>
+              <th scope="col" class="num">Penalización</th>
               <th scope="col">Si pudo evaluarse</th>
             </tr>
           </thead>
