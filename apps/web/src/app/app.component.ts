@@ -36,7 +36,7 @@ import { enFlujoDeCaptura } from './compartido/pwa/instalacion.logica';
 import { SUPERFICIE } from './compartido/superficie/superficie-activa';
 import { BotonBackofficeComponent } from './compartido/ui/boton-backoffice.component';
 import { BotonPortalComponent } from './compartido/ui/boton-portal.component';
-import { IsologoComponent } from './compartido/ui/isologo.component';
+import { LogoComponent } from './compartido/ui/logo.component';
 import { TemaToggleComponent } from './compartido/ui/tema-toggle.component';
 
 interface Enlace {
@@ -137,8 +137,9 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
   e instanceof ResolveEnd || e instanceof NavigationEnd || e instanceof NavigationCancel || e instanceof NavigationError;
 
 /**
- * Layout raíz: cabecera con isologo + «QUIPUX» + «QTPillo», «Ir al backoffice» (solo validador o administrador,
- * rol de `perfiles.rol`; tono institucional, carga diferida), conmutador de tema, navegación
+ * Layout raíz: cabecera con el logo de QTPillo (`qx-logo`: símbolo y letras; solo el símbolo bajo 360 px, o bajo 768 px
+ * en el backoffice, donde lo acompaña la etiqueta del entorno), «Ir al backoffice» (solo validador o administrador, rol
+ * de `perfiles.rol`; tono institucional, carga diferida), conmutador de tema, navegación
  * (barra inferior de 44 px en móvil; enlaces en escritorio), <main> con el router y pie: una línea con el tratamiento
  * de datos (enlace a la Política de privacidad) y «Verificar un expediente», y debajo el pie institucional diferido
  * (`@defer (on viewport)`): `qx-pie-portal` en la interfaz ciudadana y `qx-pie-personal` en la del
@@ -176,12 +177,13 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
 @Component({
   selector: 'qx-root',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '[class.sin-barra-movil]': 'enBackoffice()' },
   imports: [
     RouterOutlet,
     RouterLink,
     RouterLinkActive,
     NgIcon,
-    IsologoComponent,
+    LogoComponent,
     TemaToggleComponent,
     AvisoInstalacionComponent,
     AvisoActualizacionComponent,
@@ -200,11 +202,8 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
     @if (!modoDocumento()) {
       <header class="cabecera">
         <div class="qx-container fila">
-          <a [routerLink]="enBackoffice() ? '/backoffice' : '/'" class="marca" data-testid="marca" [attr.aria-label]="enBackoffice() ? 'QUIPUX, bandeja del backoffice de QTPillo' : 'QUIPUX, inicio de QTPillo'">
-            <qx-isologo variante="marca" [tamano]="40" etiqueta="" />
-            <!-- Wordmark PROVISIONAL: Brandon Grotesque no está disponible; se compone en Lato 700 -->
-            <span class="wordmark" aria-hidden="true">QUIPUX</span>
-            <span class="producto" aria-hidden="true">QTPillo</span>
+          <a [routerLink]="enBackoffice() ? '/backoffice' : '/'" class="marca" data-testid="marca" [attr.aria-label]="enBackoffice() ? 'QTPillo, bandeja del backoffice' : 'QTPillo, inicio'">
+            <qx-logo variante="marca" [alto]="28" [recorte]="enBackoffice() ? 'movil' : 'estrecho'" etiqueta="" />
           </a>
           @if (enBackoffice()) {
             <span class="entorno" data-testid="etiqueta-entorno">Backoffice · validación</span>
@@ -311,6 +310,8 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
         }
       </footer>
 
+      <!-- La interfaz del backoffice no tiene barra inferior: su navegación vive en la subnavegación del backoffice. -->
+      @if (!enBackoffice()) {
       <nav class="nav nav-movil" aria-label="Principal (móvil)">
         <ul>
           @for (enlace of enlaces(); track enlace.ruta) {
@@ -326,18 +327,17 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
               </a>
             </li>
           }
-          @if (!enBackoffice()) {
-            <!-- «Más» es un botón diferido con su hueco reservado: la barra conserva sus cuatro enlaces y la hoja se carga al pulsarlo -->
-            <li>
-              @defer (on idle) {
-                <qx-boton-mas />
-              } @placeholder {
-                <span class="qx-reserva-boton" aria-hidden="true"></span>
-              }
-            </li>
-          }
+          <!-- «Más» es un botón diferido con su hueco reservado: la barra conserva sus cuatro enlaces y la hoja se carga al pulsarlo -->
+          <li>
+            @defer (on idle) {
+              <qx-boton-mas />
+            } @placeholder {
+              <span class="qx-reserva-boton" aria-hidden="true"></span>
+            }
+          </li>
         </ul>
       </nav>
+      }
     }
 
     @if (mostrarAsistente()) {
@@ -353,9 +353,7 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
     .saltar:focus { left: var(--qx-space-2); }
     .cabecera { border-bottom: 1px solid var(--qx-border-soft); background: var(--qx-bg); position: sticky; top: 0; z-index: 10; }
     .fila { display: flex; align-items: center; gap: var(--qx-space-4); min-height: 64px; }
-    .marca { display: inline-flex; align-items: center; gap: var(--qx-space-2); text-decoration: none; color: var(--qx-text); padding: var(--qx-space-1) var(--qx-space-2); border-radius: var(--qx-radius); background: var(--qx-logo-bg); }
-    .wordmark { font: var(--qx-weight-bold) 18px / 1 var(--qx-font); letter-spacing: 0.18em; color: var(--qx-logo-ink); }
-    .producto { font: var(--qx-weight-bold) var(--qx-size-body) / 1 var(--qx-font); color: var(--qx-text); border-left: 1px solid var(--qx-border); padding-left: var(--qx-space-2); }
+    .marca { display: inline-flex; align-items: center; min-height: var(--qx-tap-min); padding-inline: var(--qx-space-1); border-radius: var(--qx-radius); text-decoration: none; }
     .nav ul { display: flex; list-style: none; margin: 0; padding: 0; gap: var(--qx-space-1); }
     .nav a { display: inline-flex; align-items: center; gap: var(--qx-space-1); min-height: var(--qx-tap-min); padding: 0 var(--qx-space-3); border-radius: var(--qx-radius); color: var(--qx-text-body); text-decoration: none; font-weight: var(--qx-weight-bold); }
     .nav a:hover { background: var(--qx-bg-subtle); color: var(--qx-text); }
@@ -380,7 +378,6 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
       .nav-movil a { flex-direction: column; gap: 2px; padding: var(--qx-space-1); min-width: var(--qx-tap-min); font-size: var(--qx-size-xs); font-weight: var(--qx-weight-regular); }
       .contenido { padding-bottom: calc(var(--qx-space-8) + var(--qx-tap-min)); }
       .pie { padding-bottom: calc(var(--qx-tap-min) + var(--qx-space-3)); }
-      .producto { display: none; }
       .marca { margin-right: auto; }
     }
     .contenido.documento { padding: 0; }
@@ -395,6 +392,17 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
         position: fixed; inset-inline: var(--qx-space-3); margin: 0; width: auto;
         bottom: calc(var(--qx-tap-min) + 2 * var(--qx-space-1) + 1px + env(safe-area-inset-bottom) + var(--qx-space-2));
       }
+    }
+    /*
+     * Alto de la barra inferior del móvil, que heredan el lanzador del asistente y los avisos: 0 en la interfaz del
+     * backoffice, que no tiene barra y tampoco reserva su espacio abajo.
+     */
+    @media (max-width: 767px) {
+      :host { --qx-alto-barra-movil: calc(var(--qx-tap-min) + 2 * var(--qx-space-1) + 1px + env(safe-area-inset-bottom)); }
+      :host(.sin-barra-movil) { --qx-alto-barra-movil: 0px; }
+      :host(.sin-barra-movil) .contenido { padding-bottom: var(--qx-space-7); }
+      :host(.sin-barra-movil) .pie { padding-bottom: 0; }
+      :host(.sin-barra-movil) .avisos-pwa { bottom: calc(env(safe-area-inset-bottom) + var(--qx-space-3)); }
     }
   `,
 })

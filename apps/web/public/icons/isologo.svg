@@ -1,23 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Isologo Quipux (provisional)">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="40 40 715 452" fill="none" stroke-width="48" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="QTPillo">
   <!--
-    Isologo PROVISIONAL construido desde la descripción de docs/Guia_Marca_Quipux.md §3-§4:
-    cuatro nodos externos unidos por líneas que convergen en un centro; «expansión» = círculo
-    concéntrico arriba-izquierda; «conexión» = triángulo/flecha abajo-derecha; trazo fino.
-    Sustituir por el archivo oficial de Comunicaciones cuando exista, sin cambiar el viewBox.
+    Símbolo de QTPillo (la cara QT), recortado de docs/marca/qtpillo-logo-positivo.svg. Fuente de
+    scripts/generar-iconos.mjs: la estructura (clase «tinta») va en azul oscuro de marca y la pupila y los tres
+    trazos de captura (clase «acento») en azul eléctrico. El mismo dibujo vive en qx-isologo, qx-logo y el
+    ícono del asistente (scripts/marca.test.mjs lo comprueba).
   -->
-  <!-- líneas que convergen -->
-  <line x1="32" y1="32" x2="18.5" y2="18.5"/>
-  <line x1="32" y1="32" x2="48.5" y2="15.5"/>
-  <line x1="32" y1="32" x2="15.5" y2="48.5"/>
-  <line x1="32" y1="32" x2="45.5" y2="45.5"/>
-  <!-- centro: el punto donde los caminos se cruzan -->
-  <circle cx="32" cy="32" r="2.25" fill="currentColor" stroke="none"/>
-  <!-- expansión: círculo concéntrico -->
-  <circle cx="13" cy="13" r="7"/>
-  <circle cx="13" cy="13" r="2.25" fill="currentColor" stroke="none"/>
-  <!-- nodos -->
-  <circle cx="51" cy="13" r="3"/>
-  <circle cx="13" cy="51" r="3"/>
-  <!-- conexión: triángulo/flecha hacia afuera -->
-  <polygon points="44,50 50,44 56,56"/>
+  <path class="tinta" stroke="#211C33" d="M66.6 290.6a107.1 107.1 0 1 0 214.2 0a107.1 107.1 0 1 0-214.2 0M64 133.1A147.7 147.7 0 0 1 158.9 98.6H539.2A147.7 147.7 0 0 0 634.2 64M350.9 98.6V382.9M421.1 300.5A103.4 103.4 0 0 1 583.6 300.5M182.1 397.3A195.7 195.7 0 0 0 476.5 404.6"/>
+  <path class="acento" stroke="#2E13F5" d="M637.1 193.9L664.8 145.9M675.4 252.9L730.5 247.1M650.2 318.6L687.3 359.8"/>
+  <circle class="acento" fill="#2E13F5" cx="173.7" cy="290.6" r="51.7"/>
 </svg>

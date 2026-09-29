@@ -44,7 +44,7 @@ export interface DetalleEvento {
 
 const ORIGEN: Readonly<Record<string, string>> = {
   live: 'Cámara en vivo',
-  galeria: 'Galería (modo demo)',
+  galeria: 'Galería',
   desconocido: 'Desconocido',
 };
 

@@ -108,6 +108,7 @@ import { qxCamara, qxGaleria, qxVerificar } from '../../../compartido/ui/iconos-
     .desfase[data-tono='aviso'], .desfase[data-tono='alarma'] { flex-basis: 100%; font-size: 14px; /* CA-expediente-jerarquia-visual */ }
     .desfase[data-tono='aviso'] { color: var(--qx-warning); font-weight: var(--qx-weight-bold); }
     .desfase[data-tono='alarma'] { color: var(--qx-danger); font-weight: var(--qx-weight-bold); }
+    @media (max-width: 767.98px) { .volver, .verificar { display: inline-flex; align-items: center; min-height: var(--qx-tap-min); } }
   `,
 })
 export class CabeceraExpedienteComponent {

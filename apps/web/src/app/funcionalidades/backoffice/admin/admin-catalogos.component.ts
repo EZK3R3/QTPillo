@@ -246,6 +246,7 @@ const claveLiteral = (l: Pick<LiteralAdmin, 'codigo_infraccion' | 'literal'>): s
     .botones { display: flex; flex-wrap: wrap; gap: var(--qx-space-2); }
     .errores { margin: 0; padding-inline-start: var(--qx-space-4); color: var(--qx-danger); }
     .nota { color: var(--qx-text-muted); }
+    @media (max-width: 767.98px) { .tabla input { min-width: 12rem; } }
   `,
 })
 export class AdminCatalogosComponent {

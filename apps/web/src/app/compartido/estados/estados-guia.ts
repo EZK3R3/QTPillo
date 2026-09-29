@@ -268,7 +268,7 @@ export const GUIA_NUNCA: readonly ReglaNunca[] = [
   { regla: 'No mostrar al ciudadano el resultado del análisis, las señales ni los datos internos de custodia', porque: 'Permitiría calibrar falsificaciones por ensayo y error.' },
   { regla: 'No ajustar los criterios del análisis por tu cuenta', porque: 'Los criterios son comunes a todos los casos y no se cambian desde la revisión; si algo no cuadra, se reporta a administración.' },
   { regla: 'No acusar en «Descartado» ni en «Rechazado»', porque: 'Al ciudadano se le dice «No verificable» y «No procede»: nadie probó un fraude.' },
-  { regla: 'No tratar una captura de galería como fraude probado', porque: 'La galería solo existe en el modo demo declarado; se penaliza, pero eso no prueba un fraude.' },
+  { regla: 'No tratar una captura de galería como fraude probado', porque: 'La galería solo existe cuando el despliegue la habilita; se penaliza, pero eso no prueba un fraude.' },
 ];
 
 /** Estados de la corrida de análisis (guia-estados.md §3), con su etiqueta humana. */

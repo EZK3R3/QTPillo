@@ -1,19 +1,10 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import type { EstadisticasPublicasV1 } from '@contratos/generated/ts/estadisticas_publicas.v1';
 
+import { NOTA_REDONDEO, estadoCifras, formatearMomento, textoIntegridad, type ErrorTransparencia } from '../../compartido/cifras/cifras.logica';
 import { EsqueletoComponent } from '../../compartido/ui/esqueleto.component';
 import { EstadoVacioComponent } from '../../compartido/ui/estado-vacio.component';
-import {
-  NOTA_REDONDEO,
-  barrasPorCodigo,
-  estadoCifras,
-  formatearMomento,
-  mesesCifras,
-  tarjetasCifras,
-  textoIntegridad,
-  textoMedianaDecision,
-  type ErrorTransparencia,
-} from './cifras.logica';
+import { barrasPorCodigo, mesesCifras, tarjetasCifras, textoMedianaDecision } from './cifras-publicas.logica';
 
 /**
  * «QTPillo en cifras»: tarjetas del piloto (con el dato de los últimos 30 días), expedientes íntegros «X de Y», mediana

@@ -9,7 +9,7 @@ Dueño: `QTPILLO-WEB-EXPERT`.
 
 | superficie | rutas | qué hace |
 |---|---|---|
-| Portada | `/` | hub del ciudadano: CTA dominante «Reportar», accesos a Mi historial, Pico y placa hoy, Verificar e Infracciones; panel de acceso diferido (entrar o crear cuenta con el correo, sin contraseña y sin llamar a Auth al abrir; saludo y resumen con sesión; «Ir al backoffice» para el personal, DA-47) y semáforo de pico y placa del dígito recordado (DA-41) |
+| Portada | `/` | hub del ciudadano: héroe con el símbolo animado y las letras de QTPillo, el CTA dominante «Reportar» y accesos directos a «Consultar infracciones» y a la cuenta; accesos rápidos a Mis reportes, Pico y placa hoy y Verificar; panel de acceso diferido (entrar o crear cuenta con el correo, sin contraseña y sin llamar a Auth al abrir; saludo y resumen con sesión; «Ir al backoffice» para el personal, DA-47) y semáforo de pico y placa del dígito recordado (DA-41) |
 | Captura | `/reportar` | consentimiento por versión con hash, cámara en vivo (galería solo en modo demo con `PUBLIC_CAPTURA_GALERIA=demo`), GPS, tap, hasta 3 fotos, SHA-256, cola offline write-first con purga al arrancar y espera ante el límite de ingesta, ingesta `rpc` o `api` (nombre estable por foto y recibos) |
 | Seguimiento | `/mis-reportes`, `/mis-reportes/:id`, `/mis-reportes/:id/comprobante` | historial sin score con resumen por grupo y filtros de estado y fecha en la URL, Realtime con sondeo de respaldo, línea de tiempo, QR del expediente, comprobante imprimible con QR (DA-48), vincular correo con enlace o código |
 | Cuenta | `/mi-cuenta` | cuenta ciudadana opcional (DA-18): sin guard y sin crear sesión; cinco estados, entrar o vincular con enlace mágico o código de 6 dígitos, mensajes que no revelan cuentas, cerrar sesión con la cola a salvo |
@@ -24,7 +24,7 @@ Dueño: `QTPILLO-WEB-EXPERT`.
 | Asistente | botón fijo abajo a la derecha en el portal y en el backoffice (sección [Asistente](#asistente)) | panel de conversación con la IA de Innti por `services/api` en streaming: dudas de uso, estados, privacidad, verificación, infracciones y pico y placa, con enlaces internos; herramientas que corren en el dispositivo, placa que no sale del teléfono y nada guardado (DA-72) |
 
 Límites vigentes (correo del remoto sin código, CAPTCHA sin activar, decisión firmada e2e pendiente de expedientes en revisión,
-datos normativos por verificar, marca provisional): [`docs/arquitectura/web.md`](../../docs/arquitectura/web.md) §16 y
+datos normativos por verificar): [`docs/arquitectura/web.md`](../../docs/arquitectura/web.md) §16 y
 [`docs/HANDOVER.md`](../../docs/HANDOVER.md) §4.
 
 ## Stack
@@ -45,7 +45,8 @@ datos normativos por verificar, marca provisional): [`docs/arquitectura/web.md`]
 Prohibido: PrimeNG y `@primeuix/themes` (licencia comercial PrimeUI en sus versiones 20–22), Nx, Module Federation,
 `lucide-angular`, ajv (compila con `new Function`), Leaflet/MapLibre y teselas externas, `service_role`, `http://` en `src/`
 (la API local entra solo por el índice de desarrollo generado), `unsafe-eval`, colores hex fuera de `src/styles/tokens.css`
-(excepción: `theme-color` de `index.html` y `manifest.webmanifest`).
+(excepción: `theme-color` y la pantalla de arranque de `index.html`, que se pinta antes de cargar los tokens, y
+`manifest.webmanifest`).
 
 ## Comandos
 
@@ -67,7 +68,7 @@ hora) de forma atómica (`set -o noclobber`) y borrarlo al terminar; si existe, 
 | `pnpm --filter web umbral-cobertura` | tras `ng test --coverage`: aplica `scripts/umbrales-cobertura.json` sobre `coverage/web/coverage-summary.json` (DA-31); `--capa <nombre>` evalúa una sola capa; una capa o un patrón sin archivos falla; los umbrales solo pueden subir respecto a los pisos de DA-31 y a `origin/development`, y ninguna capa pierde patrones ni cambia de modo |
 | `pnpm --filter web contraste` | mide en `tokens.css` los 40 pares WCAG de texto (≥ 4,5:1) y el anillo de foco (≥ 3:1) en claro y oscuro, y el juego de alto contraste (`data-contraste="alto"`: 68 pares de texto ≥ 7:1 y 58 de componentes ≥ 3:1) en claro y oscuro |
 | `pnpm --filter web detector` | `scripts/descargar-detector.mjs`: deja EfficientDet-Lite0 en `public/modelos/detector/` (ignorado) con el SHA-256 de `detector.manifiesto.json` (versionado) y escribe `estado.json`; idempotente; sin red o con otra huella avisa y no falla, salvo `QX_DETECTOR_OBLIGATORIO=1`. Lo invocan `build`, `check` y `start` |
-| `pnpm --filter web iconos` | regenera `public/icons/*.png` desde `isologo.svg` (y los tres `atajo-*-96.png` de los `shortcuts` del manifest desde los glifos Lucide) con los colores de `packages/contracts/design/quipux-tokens.json` |
+| `pnpm --filter web iconos` | regenera `public/icons/*.png` y `favicon.svg` desde `isologo.svg` (el símbolo de QTPillo), la vista previa al compartir `public/compartir/qtpillo.png` (1200 × 630) y los tres `atajo-*-96.png` de los `shortcuts` del manifest desde los glifos Lucide con los colores de `packages/contracts/design/quipux-tokens.json` |
 | `pnpm --filter web capturas` | tras `build`: sirve `dist/web/browser` con `servir-dist.mjs` y escribe con Playwright headless `public/capturas/portada-movil.png` (1080×1920) y `escritorio.png` (1920×1080), tema claro, solo peticiones a 127.0.0.1 (las fuentes salen del propio origen), ≤ 300 kB cada una; hay que regenerarlas y volver a construir cuando cambia la portada, la cabecera, la navegación o los tokens de color |
 | `pnpm --filter web entorno` | solo regenera `src/environments/environment*.ts`, `src/index.desarrollo.html` y `src/index.backoffice.html` |
 | `pnpm --filter web requerir-node` | solo comprueba la versión de Node |
@@ -106,7 +107,7 @@ un valor vacío en `.env` (`PUBLIC_API_URL=`) cuenta como no definido y deja pas
 | `PUBLIC_BACKOFFICE_URL` | vacío u origen `https://host[:puerto]` | obligatoria con `portal`: «Ir al backoffice», `/backoffice/**` y `/entrar` salen a `${PUBLIC_BACKOFFICE_URL}/entrar?volver=…` con el traspaso de sesión (DA-40). En `todo` es opcional: apuntándola al propio origen (loopback, solo en desarrollo) se ensaya el traspaso sin dos despliegues |
 | `PUBLIC_MCP_URL` | vacío, `https://…` o loopback | URL base del servidor MCP (`services/mcp` con `QTPILLO_MCP_TRANSPORTE=http`): la consola de integración llama `POST <URL>/mcp` y `GET <URL>/salud`. Misma regla que `PUBLIC_API_URL` (origen en `connect-src`, loopback solo en desarrollo). Vacía: la consola solo usa el espejo REST y lo dice. El MCP debe autorizar el origen del backoffice en `QTPILLO_MCP_ORIGENES_PERMITIDOS` o el navegador bloqueará la llamada por CORS |
 | `PUBLIC_PORTAL_URL` | vacío u origen `https://host[:puerto]` | obligatoria con `backoffice`: «Ir al portal ciudadano» y «Volver al portal» de ACC-TRASPASO. Distinta de `PUBLIC_BACKOFFICE_URL` |
-| `PUBLIC_CAPTURA_GALERIA` | vacío (por defecto) o `demo` | galería de la captura ciudadana (DA-61). `demo`: botón «Subir desde galería» con la insignia «Modo demo» junto al disparador; la foto se declara `origen_captura = galeria` y el análisis la trata con más cautela que una captura en vivo. Vacía: no existe ni el botón ni el `<input type="file">`. Solo para demostraciones. Se escribe en `src/environments/environment.captura.ts` (generado, ignorado), que solo importa la captura: no suma bytes al bundle inicial. En los e2e, los casos de galería corren con la variable en el proceso de Playwright y sin otro `ng serve` en el puerto (`e2e/fixtures/galeria.ts`) |
+| `PUBLIC_CAPTURA_GALERIA` | vacío (por defecto) o `demo` | galería de la captura ciudadana (DA-61). `demo`: botón secundario «Subir desde galería» junto al disparador (la foto se marca «Foto de galería» y los escenarios se ofrecen como «Lugar y hora de ejemplo»); la foto se declara `origen_captura = galeria` y el análisis la trata con más cautela que una captura en vivo. Vacía: no existe ni el botón ni el `<input type="file">`. Solo para demostraciones. Se escribe en `src/environments/environment.captura.ts` (generado, ignorado), que solo importa la captura: no suma bytes al bundle inicial. En los e2e, los casos de galería corren con la variable en el proceso de Playwright y sin otro `ng serve` en el puerto (`e2e/fixtures/galeria.ts`) |
 
 La guarda termina con exit 1 si una variable `PUBLIC_*` tiene nombre de secreto, si `PUBLIC_SUPABASE_URL` no es `https://`, si la
 clave no es pública (`sb_secret_…`, un JWT con otro rol que `anon` o un formato desconocido), si un adaptador no está en su lista o
@@ -134,7 +135,7 @@ apps/web/
   angular.json · package.json · tsconfig*.json · eslint.config.js · ngsw-config.json · playwright.config.ts · vitest-base.config.ts · .postcssrc.json
   scripts/        requerir-node · generar-environment · construir · auditar-contraste · comparar-tokens · generar-iconos · servir-dist
                   cabeceras-hosting · generar-nginx · verificar-chunks · verificar-ngsw · verificar-manifest · verificar-almacenamiento · umbral-cobertura (+ umbrales-cobertura.json) · *.test.mjs
-  public/         icons/ (isologo provisional + PNG generados) · robots.txt
+  public/         icons/ (símbolo de QTPillo, favicon y PNG generados) · robots.txt
   e2e/            inicio · fundamentos · infracciones · verificacion · sesion-anonima · captura · seguimiento · cuenta · acceso · backoffice
                   expediente · metricas · mapa · admin · api-local · decision-real · realtime · produccion
                   fixtures/ (api-custodia · decision-real · metricas · mapa-calor · evaluacion_corrida.simulada.json; todos sintéticos)

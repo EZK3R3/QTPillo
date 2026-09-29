@@ -391,7 +391,8 @@ test.describe('captura en vivo (E5, E6)', () => {
 
     const entrada = page.getByTestId('input-galeria');
     await expect(entrada).toHaveAttribute('accept', 'image/jpeg,image/png,image/webp,image/heic,image/heif');
-    await expect(page.getByTestId('btn-subir-galeria')).toContainText('Modo demo');
+    await expect(page.getByTestId('btn-subir-galeria')).toHaveText('Subir desde galería');
+    await expect(page.getByTestId('insignia-modo-demo')).toHaveCount(0);
     // PNG sintético sin EXIF: la PWA lo convierte a JPEG y completa fecha y ubicación con el escenario.
     const png = await sharp({ create: { width: 1280, height: 960, channels: 3, background: { r: 96, g: 112, b: 128 } } }).png().toBuffer();
     await entrada.setInputFiles({ name: 'sintetica-e2e.png', mimeType: 'image/png', buffer: png });
@@ -418,7 +419,7 @@ test.describe('captura en vivo (E5, E6)', () => {
     await page.getByTestId('btn-usar-foto-galeria').click();
 
     await expect(page.getByTestId('indicador-pasos')).toHaveAttribute('data-paso', '3', { timeout: 30_000 });
-    await expect(page.getByTestId('insignia-galeria')).toHaveText('Foto de galería (modo demo)');
+    await expect(page.getByTestId('insignia-galeria')).toHaveText('Foto de galería');
     await page.getByTestId('input-descripcion').fill('e2e sintético');
     await page.getByTestId('btn-enviar').click();
     const recibo = page.getByTestId('recibo-reporte');

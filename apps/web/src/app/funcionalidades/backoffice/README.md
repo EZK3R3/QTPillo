@@ -21,8 +21,12 @@ Orden de `BACKOFFICE_ROUTES`: `''`, `metricas`, `mapa`, `integracion`, `verifica
 
 ## Pantallas
 
-- **Bandeja** (`bandeja.service.ts`): conteos por estado como filtros (`en_revision` por defecto),
-  leyenda «Qué significa cada estado» (`<details>` en el orden de `ESTADOS_BANDEJA`, con significado y qué hacer
+- **Bandeja** (`bandeja.service.ts`): arriba, «El piloto en cifras» (`qx-resumen-cifras` de
+  [`compartido/cifras/`](../../compartido/cifras/README.md): recibidos, decididos por una persona e íntegros «X de Y» de
+  `estadisticas_publicas()`, con «Ver métricas» → `/backoffice/metricas`), con `@defer (on idle)` en un espacio
+  reservado (`reserva-cifras-bandeja`, `.cifras-bandeja`): la bandeja pide lo suyo primero y el resumen no la desplaza;
+  una lectura sirve 10 minutos, así el sondeo no la repite. Conteos por estado como filtros (`en_revision` por defecto),
+  leyenda «Qué significa cada estado» (`leyenda-estados.component.ts`, `<details>` en el orden de `ESTADOS_BANDEJA`, con significado y qué hacer
   de `compartido/estados/estados-guia.ts`), número de expediente en mono con botón copiar (`qx-copiar-texto`
   compacto, que no abre la fila), búsqueda por número completo, sus últimos dígitos («123» → QTP-2026-000123) o
   el año (`aplicarFiltroExpediente` de `compartido/ui/numero-expediente.ts`), orden por antigüedad, paginación de 25 con `range()`, banda de score con
@@ -144,9 +148,21 @@ lectura antes de dar el rol por ausente.
 (bandeja y expediente). Visor: `+`/`−`,
 `0`, flechas, `[`/`]`, `o`.
 
+## Móvil
+
+Por debajo de 768 px (la misma franja en que aparece la navegación inferior del layout) ninguna pantalla del backoffice
+desplaza la página a lo ancho: cada tabla ancha vive en su `.envoltura` con `overflow-x: auto` y `position: relative`
+(sin ella, el texto `qx-visually-hidden` de las cabeceras se escapa del contenedor y ensancha la página), y las tablas de
+administración conservan su ancho de tableta (`min-width: 46rem`, `seccion-admin.component.ts`; los campos de catálogos,
+12rem). Fuera de las tablas, enlaces, botones, campos y resúmenes miden 44 px (dentro de una tabla, 32 px siguen siendo
+aceptables). La subnavegación y los filtros por estado de la bandeja son filas que se desplazan solas; en el expediente el
+índice deja de ser fijo y la barra de decisión queda fija abajo, más compacta y sin las pistas de teclado (la interfaz
+del backoffice no tiene barra de navegación inferior: su navegación es la subnavegación).
+
 ## `data-testid`
 
-`bandeja`, `filtro-<estado>`, `estado-chip` (`data-tono`, `data-estado`), `leyenda-estados`, `leyenda-<estado>`,
+`bandeja`, `reserva-cifras-bandeja` y los de `qx-resumen-cifras` (`resumen-cifras`, `lnk-resumen-cifras`…, en
+[`compartido/cifras/`](../../compartido/cifras/README.md)), `filtro-<estado>`, `estado-chip` (`data-tono`, `data-estado`), `leyenda-estados`, `leyenda-<estado>`,
 `input-buscar-expediente`, `bandeja-numero-expediente`, `btn-copiar-expediente`, `fila-bandeja-<n>`, `bandeja-vacia`,
 `btn-actualizar`, `btn-pagina-anterior`, `btn-pagina-siguiente`, `navegacion-backoffice`,
 `nav-bandeja`, `nav-metricas`, `nav-mapa`, `nav-integracion`, `nav-verificar`, `nav-admin`, `pantalla-backoffice-verificar`, `rol-actual`, `btn-atajos`, `btn-salir`, `aviso-salida`, `dialogo-atajos`,

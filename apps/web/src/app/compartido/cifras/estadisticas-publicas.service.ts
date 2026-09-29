@@ -1,8 +1,8 @@
 import { Injectable, InjectionToken, inject } from '@angular/core';
 import type { EstadisticasPublicasV1 } from '@contratos/generated/ts/estadisticas_publicas.v1';
 
-import { SupabaseService } from '../../compartido/clientes/supabase.service';
-import { validarContraEsquema } from '../../compartido/contratos/validador-esquema';
+import { SupabaseService } from '../clientes/supabase.service';
+import { validarContraEsquema } from '../contratos/validador-esquema';
 import { traducirErrorTransparencia, type ErrorTransparencia } from './cifras.logica';
 
 /** Respuesta cruda de `estadisticas_publicas()` (`{ data, error }` de PostgREST), antes de validar el contrato. */
@@ -42,13 +42,14 @@ export class ErrorCifras extends Error implements ErrorTransparencia {
   }
 }
 
-/** La instantánea se recalcula cada hora: una lectura sirve a la portada y a `/transparencia` durante 10 minutos. */
+/** La instantánea se recalcula cada hora: una lectura sirve durante 10 minutos (el sondeo de la bandeja no la repite). */
 export const VIGENCIA_LECTURA_MS = 10 * 60_000;
 
 /**
- * Cifras públicas del piloto (`estadisticas_publicas.v1`) para `/transparencia` y el resumen de la portada, sin sesión.
- * La respuesta se valida contra el contrato antes de pintarla (`TRA-CONTRATO`); `null` significa que la base todavía no
- * calculó ninguna instantánea. Una lectura correcta se reutiliza 10 minutos; una fallida no se guarda.
+ * Cifras públicas del piloto (`estadisticas_publicas.v1`) para `/transparencia` (sin sesión), el resumen de la bandeja del
+ * backoffice y la herramienta de cifras del asistente. La respuesta se valida contra el contrato antes de pintarla
+ * (`TRA-CONTRATO`); `null` significa que la base todavía no calculó ninguna instantánea. Una lectura correcta se
+ * reutiliza 10 minutos; una fallida no se guarda.
  */
 @Injectable({ providedIn: 'root' })
 export class EstadisticasPublicasService {

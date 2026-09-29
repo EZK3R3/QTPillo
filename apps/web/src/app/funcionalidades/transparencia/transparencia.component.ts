@@ -6,9 +6,9 @@ import type { EstadisticasPublicasV1 } from '@contratos/generated/ts/estadistica
 
 import { EncabezadoPaginaComponent } from '../../compartido/ui/encabezado-pagina.component';
 import { CifrasPublicasComponent } from './cifras-publicas.component';
-import { traducirErrorTransparencia, type ErrorTransparencia } from './cifras.logica';
+import { traducirErrorTransparencia, type ErrorTransparencia } from '../../compartido/cifras/cifras.logica';
 import { DatosAbiertosComponent } from './datos-abiertos.component';
-import { ErrorCifras, EstadisticasPublicasService } from './estadisticas-publicas.service';
+import { ErrorCifras, EstadisticasPublicasService } from '../../compartido/cifras/estadisticas-publicas.service';
 
 interface Documento {
   readonly ruta: string;

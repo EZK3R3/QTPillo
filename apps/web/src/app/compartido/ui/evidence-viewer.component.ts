@@ -334,6 +334,7 @@ const PASO_DESPLAZAMIENTO = 40;
     .miniaturas button[aria-pressed='true'] { border-color: var(--qx-text-link); }
     .miniaturas img { width: 96px; height: 64px; object-fit: contain; background: var(--qx-bg-sunken); }
     .determinante { padding: 0 4px; border-radius: var(--qx-radius-sm); background: var(--qx-info-bg); color: var(--qx-info); }
+    @media (max-width: 767.98px) { [role='tab'], .herramientas button, .herramientas select, .leyenda button { min-width: var(--qx-tap-min); min-height: var(--qx-tap-min); } }
   `,
 })
 export class EvidenceViewerComponent {

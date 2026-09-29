@@ -17,11 +17,12 @@ import {
  * Pie institucional, hoja «Más», `/contacto` y `/mapa-del-sitio` (reto1-shell-institucional; cierre R6.1 y R6.2), grupos
  * A y B1: ningún inicio de sesión real.
  *
- * - Pie ciudadano en `/`: secciones plegables a 360 px y en columnas en escritorio, insignia «Datos de demostración»,
- *   la Línea 123 marcable y NINGÚN `tel:` ni `mailto:` de los canales de demostración, enlaces oficiales `https://`
- *   con `noopener noreferrer`, sin barra GOV.CO, y sin vocabulario del motor ni porcentajes.
+ * - Pie ciudadano en `/`: bloque de marca con el logo y las redes oficiales de Quipux, secciones plegables a 360 px y
+ *   en columnas en escritorio, la Línea 123 como único `tel:`, los cuatro correos `@qtpillo.com` como `mailto:`,
+ *   enlaces externos `https://` con `noopener noreferrer`, sin barra GOV.CO, sin avisos de demostración y sin
+ *   vocabulario del motor ni porcentajes.
  * - Hoja «Más» (móvil): quinto control de la barra, foco atrapado, Escape devuelve el foco y cada destino navega.
- * - `/contacto`: plazos de respuesta de ley y solo teléfonos reales marcables.
+ * - `/contacto`: plazos de respuesta de ley, solo teléfonos reales marcables y los correos como `mailto:`.
  * - `/mapa-del-sitio`: cada ruta pública exactamente una vez.
  * - Pie del personal en `/backoffice` (sesión sintética de validador, PostgREST interceptado).
  */
@@ -33,6 +34,22 @@ test.describe.configure({ timeout: 120_000 });
 /** Números reales y verificados que sí se pueden marcar (contacto-institucional.logica.ts). */
 const TEL_LINEA_123 = 'tel:123';
 const TEL_SIGNOS_EN_RED = 'tel:+576016651304';
+/** Los cuatro canales de atención (contacto-institucional.ts). */
+const CORREOS = [
+  'mailto:atencion@qtpillo.com',
+  'mailto:datos.personales@qtpillo.com',
+  'mailto:notificaciones.judiciales@qtpillo.com',
+  'mailto:accesibilidad@qtpillo.com',
+];
+/** Redes oficiales de Quipux, el operador tecnológico. */
+const REDES = [
+  ['linkedin', 'https://www.linkedin.com/company/quipux/'],
+  ['instagram', 'https://www.instagram.com/quipux/'],
+  ['facebook', 'https://www.facebook.com/Quipux.co/'],
+  ['x', 'https://x.com/quipux_co'],
+] as const;
+/** Ningún aviso ni dato de demostración en lo que ve el ciudadano. */
+const DEMOSTRACION = /demostraci|no reciben mensajes|\.example|@QTPilloCO|01 8000/i;
 
 const hrefs = (zona: Locator, selector: string) => zona.locator(selector).evaluateAll((as) => as.map((a) => a.getAttribute('href') ?? ''));
 
@@ -62,14 +79,26 @@ test.describe('pie ciudadano en / (R1.4-R1.6, D6)', () => {
     test.use({ viewport: { width: 360, height: 780 } });
     test.skip(({ isMobile }) => !isMobile, 'El pie plegable se prueba en el proyecto móvil');
 
-    test('secciones plegables de 44 px, insignia de demostración, solo tel:123 y ningún mailto:, enlaces oficiales seguros, sin barra GOV.CO; axe tres modos', async ({ page }) => {
+    test('marca y redes de Quipux, secciones plegables de 44 px, solo tel:123, correos mailto:, enlaces externos seguros, sin barra GOV.CO ni demostración; axe tres modos', async ({ page }) => {
       await sembrarDecisionPrivacidad(page);
       await page.goto('/');
       await pintarPie(page);
       const pie = page.getByTestId('pie-portal');
       await expect(pie).toHaveAttribute('data-disposicion', 'plegable');
 
-      const secciones = ['responsable', 'canales', 'politicas', 'interes'];
+      await expect(page.getByTestId('pie-marca').locator('qx-logo svg')).toHaveAttribute('aria-label', 'QTPillo');
+      await expect(page.getByTestId('pie-lema')).toHaveText('Lo viste, repórtalo: evidencia verificable para cuidar tu ciudad.');
+      await expect(page.getByTestId('pie-redes')).toBeVisible();
+      for (const [red, url] of REDES) {
+        const enlace = page.getByTestId(`red-${red}`);
+        await expect(enlace, red).toHaveAttribute('href', url);
+        await expect(enlace, red).toHaveAttribute('target', '_blank');
+        await expect(enlace, red).toHaveAccessibleName(/^Quipux en .+ \(abre en otra pestaña\)$/);
+        const caja = await enlace.boundingBox();
+        expect(Math.min(caja?.width ?? 0, caja?.height ?? 0), `${red}: 44 px`).toBeGreaterThanOrEqual(43.5);
+      }
+
+      const secciones = ['atencion', 'politicas', 'interes'];
       for (const id of secciones) {
         const seccion = page.getByTestId(`pie-seccion-${id}`);
         await expect(seccion, id).not.toHaveAttribute('open', /.*/);
@@ -78,21 +107,21 @@ test.describe('pie ciudadano en / (R1.4-R1.6, D6)', () => {
         await resumen.click();
         await expect(seccion, id).toHaveAttribute('open', /.*/);
       }
-      await expect(page.getByTestId('pie-demostracion')).toHaveText(/Datos de demostración/);
-      await expect(pie).toContainText('Los datos de contacto de este pie son de demostración');
+      await expect(page.getByTestId('pie-demostracion')).toHaveCount(0);
+      await expect(pie).not.toContainText(DEMOSTRACION);
+      await expect(page.getByTestId('pie-entidad')).toHaveText('Centro de Atención QTPillo');
+      await expect(page.getByTestId('pie-responsable')).toHaveText('Organismo de tránsito del piloto');
+      await expect(page.getByTestId('pie-domicilio')).toHaveText('Medellín, Antioquia, Colombia');
       await expect(page.getByTestId('pie-tel-123')).toHaveAttribute('href', TEL_LINEA_123);
       await expect(page.getByTestId('pie-emergencia')).toContainText('QTPillo no es un canal de emergencias');
 
-      // Canales de demostración como texto: ni tel: ni mailto: (solo la Línea 123, real, se puede marcar).
+      // Sin teléfonos propios: solo la Línea 123 se marca. Los cuatro correos son mailto:.
       expect(await hrefs(pie, 'a[href^="tel:"]')).toEqual([TEL_LINEA_123]);
-      expect(await hrefs(page.locator('body'), 'a[href^="mailto:"]'), 'ningún mailto: en la portada').toEqual([]);
       expect(new Set(await hrefs(page.locator('body'), 'a[href^="tel:"]')), 'en toda la portada solo se marca el 123').toEqual(new Set([TEL_LINEA_123]));
-      for (const canal of ['linea-gratuita', 'conmutador', 'correo-atencion', 'correo-datos']) {
-        await expect(page.getByTestId(`pie-${canal}`).locator('a'), canal).toHaveCount(0);
+      expect(await hrefs(pie, 'a[href^="mailto:"]')).toEqual(CORREOS);
+      for (const retirado of ['pie-linea-gratuita', 'pie-conmutador', 'pie-sede']) {
+        await expect(page.getByTestId(retirado), retirado).toHaveCount(0);
       }
-      // Las redes sociales llevan su marca de demostración junto al dato y no enlazan a ninguna cuenta.
-      await expect(page.getByTestId('pie-redes')).toHaveText(/^@QTPilloCO en .+ \(cuentas de demostración\)$/);
-      await expect(page.getByTestId('pie-redes').locator('a')).toHaveCount(0);
 
       expect(await enlacesExternosSeguros(pie), 'enlaces externos sin https, noopener o noreferrer').toEqual([]);
       for (const id of ['linea-123', 'mintransporte', 'runt', 'simit', 'ansv']) {
@@ -150,9 +179,11 @@ test.describe('pie ciudadano en / (R1.4-R1.6, D6)', () => {
     const pie = page.getByTestId('pie-portal');
     await expect(pie).toHaveAttribute('data-disposicion', 'columnas');
     await expect(pie.locator('details')).toHaveCount(0);
-    await expect(pie.locator('section h2')).toHaveText(['Responsable y sede', 'Canales de atención', 'Políticas y ayuda', 'Enlaces de interés']);
+    await expect(pie.locator('section h2')).toHaveText(['Atención', 'Políticas y ayuda', 'Enlaces de interés']);
+    await expect(pie.getByTestId('pie-redes').locator('a')).toHaveCount(REDES.length);
     expect(await hrefs(pie, 'a[href^="tel:"]')).toEqual([TEL_LINEA_123]);
-    expect(await hrefs(pie, 'a[href^="mailto:"]')).toEqual([]);
+    expect(await hrefs(pie, 'a[href^="mailto:"]')).toEqual(CORREOS);
+    await expect(pie).not.toContainText(DEMOSTRACION);
     expect(await enlacesExternosSeguros(pie)).toEqual([]);
     expect(await violacionesTresModos(page)).toEqual([]);
   });
@@ -214,7 +245,7 @@ test.describe('hoja «Más» de la navegación móvil (R1.3)', () => {
 
 // ── /contacto ───────────────────────────────────────────────────────────────────────────────
 test.describe('/contacto (R1.7)', () => {
-  test('plazos de ley en días hábiles, solo teléfonos reales marcables, ningún mailto:, enlaces oficiales seguros; axe tres modos', async ({ page }) => {
+  test('plazos de ley en días hábiles, solo teléfonos reales marcables, correos mailto:, redes de Quipux, enlaces externos seguros; axe tres modos', async ({ page }) => {
     await sembrarDecisionPrivacidad(page);
     await page.goto('/contacto');
     const pantalla = page.getByTestId('pantalla-contacto');
@@ -232,8 +263,11 @@ test.describe('/contacto (R1.7)', () => {
     await expect(page.getByTestId('contacto-tel-123')).toHaveAttribute('href', TEL_LINEA_123);
     await expect(page.getByTestId('contacto-tel-signos')).toHaveAttribute('href', TEL_SIGNOS_EN_RED);
     const telefonos = await hrefs(page.locator('body'), 'a[href^="tel:"]');
-    expect(telefonos.filter((t) => t !== TEL_LINEA_123 && t !== TEL_SIGNOS_EN_RED), 'ningún teléfono de demostración marcable').toEqual([]);
-    expect(await hrefs(page.locator('body'), 'a[href^="mailto:"]'), 'ningún correo de demostración como mailto:').toEqual([]);
+    expect(telefonos.filter((t) => t !== TEL_LINEA_123 && t !== TEL_SIGNOS_EN_RED), 'solo el 123 y Signos en Red se marcan').toEqual([]);
+    expect(new Set(await hrefs(pantalla, 'a[href^="mailto:"]'))).toEqual(new Set(CORREOS));
+    for (const [red, url] of REDES) await expect(page.getByTestId(`contacto-red-${red}`), red).toHaveAttribute('href', url);
+    await expect(pantalla).not.toContainText(DEMOSTRACION);
+    await expect(page.getByTestId('contacto-demostracion')).toHaveCount(0);
     expect(await enlacesExternosSeguros(pantalla)).toEqual([]);
     const dom = await volcarDom(page);
     expect(dom).not.toMatch(VOCABULARIO_MOTOR);
@@ -285,7 +319,7 @@ test.describe('B1 pie del personal en /backoffice (sesión sintética de validad
     }
     await expect(pie.locator('a')).toHaveCount(4);
     await expect(page.getByTestId('pie-personal-version')).toHaveText(/^QTPillo · Versión \S+ · \d{4}$/);
-    for (const ciudadano of ['pie-portal', 'pie-tel-123', 'pie-demostracion', 'franja-privacidad', 'btn-accesibilidad', 'nav-mas']) {
+    for (const ciudadano of ['pie-portal', 'pie-tel-123', 'pie-redes', 'franja-privacidad', 'btn-accesibilidad', 'nav-mas']) {
       await expect(page.getByTestId(ciudadano), ciudadano).toHaveCount(0);
     }
     expect(registro.escriturasNoPermitidas).toEqual([]);

@@ -84,6 +84,8 @@ const SECCIONES: readonly { readonly id: string; readonly etiqueta: string }[] =
  * secciones pesadas se cargan diferidas (`@defer`), el verificador Ed25519 con `import()` y la guía completa también.
  * Autor: «ciudadano», nunca su id. Placas en claro solo aquí (V/A). Al cargar solo se descargan las redactadas; el
  * mapa forense se pide al abrir su pestaña (N-04) y el original solo lo abre administración con motivo (DA-06).
+ * En móvil (< 768 px) el índice deja de ser fijo, sus botones miden 44 px y la barra de decisión queda fija abajo (la
+ * interfaz del backoffice no tiene barra de navegación inferior), más compacta.
  */
 @Component({
   selector: 'qx-expediente',
@@ -343,7 +345,7 @@ const SECCIONES: readonly { readonly id: string; readonly etiqueta: string }[] =
     </div>
   `,
   styles: `
-    .indice { position: sticky; top: 0; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: 0 0 var(--qx-space-3); padding: 4px 0; background: var(--qx-bg); border-bottom: 1px solid var(--qx-border-soft); }
+    .indice { position: sticky; top: var(--qx-alto-cabecera); z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: 0 0 var(--qx-space-3); padding: 4px 0; background: var(--qx-bg); border-bottom: 1px solid var(--qx-border-soft); }
     .indice-rotulo { flex: none; padding-right: var(--qx-space-2); color: var(--qx-text-muted); font-size: var(--qx-size-xs); font-weight: var(--qx-weight-bold); text-transform: uppercase; letter-spacing: 0.04em; }
     .indice button { flex: none; min-height: 32px; padding: 0 var(--qx-space-2); border: 0; border-radius: var(--qx-radius-sm); background: none; color: var(--qx-text-link); font: inherit; font-size: var(--qx-size-sm); cursor: pointer; }
     .indice button:hover { background: var(--qx-bg-subtle); }
@@ -354,8 +356,8 @@ const SECCIONES: readonly { readonly id: string; readonly etiqueta: string }[] =
     .mas-secciones button { display: block; }
     .columnas { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: var(--qx-space-5); align-items: start; }
     .columna { display: flex; flex-direction: column; gap: var(--qx-space-5); min-width: 0; }
-    section { display: flex; flex-direction: column; gap: var(--qx-space-2); scroll-margin-top: 56px; }
-    h2 { margin: 0; font-size: var(--qx-size-h3); line-height: var(--qx-lh-h3); scroll-margin-top: 56px; }
+    section { display: flex; flex-direction: column; gap: var(--qx-space-2); scroll-margin-top: calc(var(--qx-alto-cabecera) + 56px); }
+    h2 { margin: 0; font-size: var(--qx-size-h3); line-height: var(--qx-lh-h3); scroll-margin-top: calc(var(--qx-alto-cabecera) + 56px); }
     h2:focus { outline: none; }
     h2:focus-visible { box-shadow: var(--qx-focus-ring); border-radius: var(--qx-radius-sm); }
     .sub { margin: var(--qx-space-2) 0 0; font-size: var(--qx-size-sm); }
@@ -368,6 +370,12 @@ const SECCIONES: readonly { readonly id: string; readonly etiqueta: string }[] =
     .barra-decision { position: sticky; bottom: 0; z-index: 5; margin-top: var(--qx-space-4); padding: var(--qx-space-3) var(--qx-space-4); max-height: 55vh; overflow: auto; border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius-lg) var(--qx-radius-lg) 0 0; background: var(--qx-bg); box-shadow: var(--qx-shadow-2); }
     .enlace { margin-left: var(--qx-space-2); border: 0; background: none; color: var(--qx-text-link); text-decoration: underline; cursor: pointer; }
     @media (max-width: 1023px) { .columnas { grid-template-columns: 1fr; } }
+    @media (max-width: 767.98px) {
+      .indice { position: static; }
+      .indice button { min-height: var(--qx-tap-min); }
+      section, h2 { scroll-margin-top: 7.5rem; }
+      .barra-decision { bottom: env(safe-area-inset-bottom); max-height: 45dvh; padding: var(--qx-space-2) var(--qx-space-3); }
+    }
   `,
 })
 export class ExpedienteComponent {

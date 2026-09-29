@@ -18,7 +18,7 @@
 - [3. Tokens de diseño](#3-tokens-de-diseño)
 - [4. Tipografía](#4-tipografía)
 - [5. Semántica de color del dominio](#5-semántica-de-color-del-dominio)
-- [6. Logo, isologo y favicon](#6-logo-isologo-y-favicon)
+- [6. Logo, símbolo y favicon](#6-logo-símbolo-y-favicon)
 - [7. Formas, iconografía y elevación](#7-formas-iconografía-y-elevación)
 - [8. Las tres superficies](#8-las-tres-superficies)
 - [9. Componentes de dominio](#9-componentes-de-dominio)
@@ -308,7 +308,7 @@ halo); las rampas del alto contraste se heredan del tema claro u oscuro.
 |---|---|---|
 | **Toda la interfaz web** | **Lato** | La guía la designa explícitamente para «uso web (sitio oficial, plantillas de correo)» |
 | Materiales gráficos (video-pitch, propuesta impresa) | Bw Modelica | Fuente de marca general |
-| Logotipo | Brandon Grotesque | **Solo el logo.** Nunca en cuerpos de texto |
+| Logotipo de Quipux | Brandon Grotesque | **Solo el logo de Quipux.** Nunca en cuerpos de texto. Las letras de QTPillo no son una fuente: se dibujan con los trazos del símbolo (§6) |
 | Documentos jurídicos y técnicos | Arial | Aplica a la propuesta de 10 páginas si se entrega como documento formal |
 | Datos técnicos monoespaciados | JetBrains Mono | **Extensión declarada**: hashes, placas y números de expediente necesitan ancho fijo, y el manual no cubre el caso |
 
@@ -416,31 +416,39 @@ Once familias necesitan once matices distinguibles y accesibles. Se usa el eje a
 
 ---
 
-## 6. Logo, isologo y favicon
+## 6. Logo, símbolo y favicon
 
-### 6.1 Reglas heredadas de la guía, sin cambios
+QTPillo tiene marca propia, respaldada por Quipux: el **símbolo** (la cara QT) y las **letras** «QTPillo», dibujadas con los mismos trazos redondos. Los originales están en [`docs/marca/`](../marca/) (logo positivo, negativo y a una tinta; letras en negativo y a una tinta) y su construcción y su significado, en [`ConstruccionLogo.md`](../marca/ConstruccionLogo.md). En una línea: la Q es el ojo abierto —y un lente— con la pupila en azul eléctrico; la T es la ceja asimétrica y la nariz; el arco es el guiño; los tres trazos cortos son el instante de la captura; la cola de la Q es la sonrisa. La idea no es «te estoy vigilando», sino «lo vi, puedo registrarlo y aportar a mi ciudad»: la picardía no celebra el castigo.
+
+### 6.1 Reglas
 
 | regla | valor |
 |---|---|
-| Área de reserva | El ancho de una «x» del isologo en los 4 lados. Nada gráfico dentro de esa zona |
-| Tamaño mínimo del logo | **194 px** en web |
-| Tamaño mínimo del isologo | **47 px** en web |
-| Versión positiva | Sobre fondo claro |
-| Versión negativa | Solo sobre `#211C33`, `#2E13F5` o `#5B19D1` |
-| Sobre fotografía | **Siempre con contenedor** (caja de contención). El isologo nunca va suelto sobre una foto |
-| Cobranding | Marca aliada al **75 %** del tamaño de QUIPUX, separación mínima 1x, línea divisoria `#AEABAB` de 1 pt |
+| Colores | Estructura `#211C33` (`--qx-dark`); pupila y trazos de captura `#2E13F5` (`--qx-blue`). Ningún otro color: el significado se mantiene a una tinta |
+| Versiones | **Positiva** sobre fondos claros; **negativa** (blanco) sobre `#211C33`, `#2E13F5`, `#5B19D1` o el fondo del tema oscuro; **una tinta** (`currentColor`) para íconos del sistema, como el del asistente |
+| Tema oscuro | La variante `marca` pinta la estructura en blanco y el acento en el azul eléctrico aclarado (`--qx-text-link`): la pupila sigue siendo el punto de atención y no hace falta contenedor |
+| Proporciones | Nunca estirar, rotar, reordenar ni redibujar. El símbolo mide 715 × 452 unidades y el logo horizontal 2086 × 452. Los trazos del símbolo (48) son más gruesos que los de las letras (30): es parte del dibujo |
+| Aire | Nada toca la ceja ni el ojo: el espacio entre la ceja y la Q es parte de la expresión. Área de reserva: el diámetro de la pupila en los cuatro lados |
+| Tamaños mínimos | Símbolo como marca: 40 px de ancho; como ícono del sistema (el lanzador del asistente, la insignia del recibo), desde 24 px. Logo horizontal: 24 px de alto. Por debajo de 360 px de ancho, la cabecera muestra solo el símbolo |
+| Sobre fotografía | **Siempre con contenedor**; nunca suelto sobre una foto |
+| Relación con Quipux | Producto respaldado: «Un producto de Quipux» y el operador tecnológico aparecen en el pie y en la verificación. El símbolo retoma el lenguaje de puntos, líneas y arcos de Quipux, pero no reproduce ni sustituye su isologo |
+| Movimiento | Solo con los propios trazos: dibujarlos, parpadear el ojo como un obturador, hacer «clic» con los tres trazos, mover la pupila. Sin brillos, halos ni desenfoques sobre el símbolo. Toda animación se apaga con `prefers-reduced-motion` o con «Movimiento reducido» (§11) y el estado de reposo es el símbolo completo |
 
 ### 6.2 Aplicación en QTPillo
 
 | dónde | qué se pone |
 |---|---|
-| Header de la PWA y del backoffice | **Logo completo** QUIPUX + el nombre del producto «QTPillo» como texto separado, no como parte del logo |
-| Favicon y ícono de la PWA | **Isologo (la X)**, en `#2E13F5` sobre blanco para el favicon claro y en blanco sobre `#211C33` para el oscuro |
-| Splash de la PWA | Isologo centrado sobre `#211C33`, respetando el área de reserva |
-| Página `/verificar` | Logo completo en la franja superior y en la inferior, siguiendo la estructura de las plantillas de correo de la guía (§9 del manual): franja superior con isologo + línea divisoria, contenido, franja inferior con logo completo. Es la superficie más «documento oficial» del producto y por eso adopta esa estructura literalmente |
-| Cobranding con el organismo de tránsito | Franja superior: `QUIPUX │ [logo del organismo]` al 75 %, separados por línea vertical `#AEABAB` de 1 pt |
+| Cabecera de la PWA y del backoffice | `qx-logo` horizontal, variante `marca`, 28 px de alto; con `recorte="estrecho"` pasa a ser solo el símbolo por debajo de 360 px. En el backoffice lo acompaña la etiqueta «Backoffice · validación» |
+| Héroe de la portada | `qx-simbolo-vivo` (el símbolo animado) sobre las letras (`qx-logo forma="letras"`), centrados |
+| Pie ciudadano | Logo horizontal, una frase y las redes oficiales de Quipux |
+| Asistente | El lanzador y la cabecera del panel usan el símbolo a una tinta (`qxAsistente`) |
+| Favicon e íconos de la PWA | `public/icons/isologo.svg` es la fuente y `pnpm --filter web iconos` genera los PNG: el símbolo en positivo sobre blanco (180, 192, 512 y el maskable) y `favicon.svg`, que pasa a negativo con el navegador en oscuro |
+| Splash de la PWA | `background_color` `#211C33` con el ícono sobre blanco. Mientras llega el JavaScript, `index.html` pinta el símbolo y las letras centrados (pantalla de arranque sin scripts, que respeta el tema del sistema y el movimiento reducido) |
+| Vista previa al compartir | `public/compartir/qtpillo.png` (1200 × 630, Open Graph): símbolo y letras en negativo sobre `#211C33`, generada por `pnpm --filter web iconos` |
+| `/verificar` y comprobante | Estructura de las plantillas de correo de la guía (§9 del manual): franja superior con el símbolo centrado y línea divisoria; franja inferior con el logo y «Un producto de Quipux» |
+| Cobranding con el organismo de tránsito | `QTPillo │ [logo del organismo]` al 75 %, separados por una línea vertical `#AEABAB` de 1 pt |
 
-> **QTPillo no tiene logo propio.** Es un producto dentro de la marca Quipux; darle una marca gráfica propia contradiría la arquitectura de marca y la regla de «no eliminar el isologo». El nombre se compone tipográficamente en Lato 700.
+Componentes: `qx-isologo` (el símbolo; `tamano` es el ancho), `qx-logo` (`horizontal` o `letras`, `alto`, `recorte`) y `qx-simbolo-vivo` (portada). La geometría es una sola: `apps/web/scripts/marca.test.mjs` comprueba que el SVG fuente, el favicon, los tres componentes, la pantalla de arranque y el ícono del asistente dibujan los mismos trazos —símbolo y letras— que `docs/marca/qtpillo-logo-positivo.svg`.
 
 ### 6.3 Manifiesto de la PWA
 
@@ -462,7 +470,7 @@ Once familias necesitan once matices distinguibles y accesibles. Se usa el eje a
 }
 ```
 
-El ícono `maskable` necesita la X centrada con un 20 % de margen para que Android no la recorte: es el caso en el que el «área de reserva» de la guía y el requisito técnico coinciden.
+El ícono `maskable` reduce el símbolo hasta que toda su diagonal cabe en el círculo seguro de Android (40 % del lado, con un 5 % de margen): es el caso en el que el área de reserva y el requisito técnico coinciden.
 
 ---
 
@@ -475,11 +483,11 @@ La marca define un lenguaje visual de cuatro elementos: **punto, línea, curva, 
 | Familia de íconos | Lineal, trazo **1,5 px**, extremos redondeados, sin relleno, sin sombra. **Lucide** o **Phosphor (regular)** cumplen el criterio; se elige una y no se mezclan |
 | Tamaño base | 20 px en línea de texto, 24 px en botones, 32 px en estados vacíos |
 | Color | Hereda el color del texto (`currentColor`). Nunca un ícono multicolor |
-| Ilustración | Formas geométricas concéntricas derivadas del isologo: círculos que convergen, arcos, puntos. **No** ilustración figurativa ni mascotas |
+| Ilustración | Formas geométricas derivadas del símbolo y del lenguaje de Quipux: círculos (el ojo, el lente), arcos, puntos y trazos cortos. **No** ilustración figurativa ni mascotas: la cara QT es una marca, no un personaje |
 | Elevación | Sombras suaves de los tokens. Máximo `--qx-shadow-3` y solo para modales. **Nunca sombras pesadas**: la guía lo prohíbe explícitamente para los íconos y el criterio se extiende a toda la interfaz |
 | Bordes | 1 px `--qx-border-soft` por defecto. Una tarjeta se distingue por su fondo `--qx-bg-subtle`, no por una sombra fuerte |
 
-**El isologo como patrón**: las cuatro puntas que convergen en un centro son la metáfora exacta del ensemble anti-fraude —varias señales que convergen en un score—. Se usa como motivo del diagrama del score card y del estado vacío del backoffice. Es coherente con el concepto declarado: *«el punto donde los caminos se cruzan»*.
+**El patrón de convergencia** (`qx-patron-convergencia`): cuatro nodos que convergen en un centro, del lenguaje de puntos y líneas de Quipux, son la metáfora exacta del ensemble anti-fraude —varias señales que convergen en un score—. Se usa como motivo del diagrama del score card y del estado vacío del backoffice. Es coherente con el concepto declarado: *«el punto donde los caminos se cruzan»*.
 
 ---
 
@@ -523,8 +531,8 @@ La pantalla de captura es la pieza donde el pilar «Simple» se juega todo.
 │                                 │
 │   Toca el vehículo antes de     │  ← una sola instrucción, 16 px
 │   disparar                      │
-│  ┆ ▣ Subir desde galería  demo ┆│  ← solo en el modo demo declarado:
-└─────────────────────────────────┘     secundario, borde punteado, insignia «Modo demo»
+│  ┆ ▣ Subir desde galería       ┆│  ← solo con PUBLIC_CAPTURA_GALERIA=demo:
+└─────────────────────────────────┘     secundario, borde punteado
 ```
 
 **Decisiones de diseño con motivo**:
@@ -579,10 +587,10 @@ Dos columnas: evidencia a la izquierda, argumento a la derecha, decisión abajo 
 
 ### 8.3 `/verificar` — la superficie pública
 
-Es la única pantalla que se parece a un **documento oficial**, y adopta la estructura de las plantillas de correo de la guía: franja superior con isologo y línea divisoria, contenido a 800 px, franja inferior con el logo completo.
+Es la única pantalla que se parece a un **documento oficial**, y adopta la estructura de las plantillas de correo de la guía: franja superior con el símbolo de QTPillo y línea divisoria, contenido a 800 px, franja inferior con el logo completo y «Un producto de Quipux».
 
 ```
-              ╳  (isologo centrado)
+              ◉‿  (símbolo de QTPillo centrado)
     ──────────────────────────────────────
     Verificación pública de expediente
 
@@ -602,7 +610,7 @@ Es la única pantalla que se parece a un **documento oficial**, y adopta la estr
 
     Este expediente no contiene datos personales.
     ──────────────────────────────────────
-              QUIPUX  (logo completo)
+              QTPillo · Un producto de Quipux  (logo completo)
 ```
 
 | decisión | por qué |
@@ -663,7 +671,7 @@ La pieza «memorable» del producto. Reglas:
 
 | estado | tratamiento |
 |---|---|
-| Vacío | Ilustración geométrica concéntrica derivada del isologo + una frase + la acción principal. Nunca solo «No hay datos» |
+| Vacío | Ilustración geométrica concéntrica derivada del símbolo + una frase + la acción principal. Nunca solo «No hay datos» |
 | Cargando | **Esqueleto** con la forma del contenido, no un spinner. El spinner solo para acciones puntuales |
 | Error de red en la PWA | «Guardado en tu dispositivo. Se enviará cuando haya conexión.» Con el contador de la cola. **Nunca «Error»** |
 | Error del servidor | Mensaje humano + código corto para soporte. Nunca el mensaje técnico crudo |
@@ -685,7 +693,7 @@ Selección «lock-on» del vehículo objetivo. Se superpone al medio: el visor e
 
 ### 9.7 `ParidadMetadatos` (`qx-paridad-metadatos`)
 
-Panel «Lo que trae tu foto», solo en la galería del modo demo. Pone la foto elegida a la par de una captura en vivo: por cada dato que la PWA registra (fecha y hora, ubicación, precisión, marca, modelo, orientación) muestra lo que se enviará, de dónde sale y cómo lo obtiene la cámara en vivo, y arriba «N de 6 datos venían en la foto». Debajo, el formulario «Completa lo que falta» pide la fecha y hora (hora de Colombia, nunca posterior a ahora) y el lugar (el GPS del archivo, la ubicación actual del teléfono, un escenario de demostración o el centro de una ciudad del catálogo).
+Panel «Lo que trae tu foto», solo en la galería (`PUBLIC_CAPTURA_GALERIA=demo`). Pone la foto elegida a la par de una captura en vivo: por cada dato que la PWA registra (fecha y hora, ubicación, precisión, marca, modelo, orientación) muestra lo que se enviará, de dónde sale y cómo lo obtiene la cámara en vivo, y arriba «N de 6 datos venían en la foto». Debajo, el formulario «Completa lo que falta» pide la fecha y hora (hora de Colombia, nunca posterior a ahora) y el lugar (el GPS del archivo, la ubicación actual del teléfono, un escenario de demostración o el centro de una ciudad del catálogo).
 
 | pieza | forma y tokens |
 |---|---|
@@ -837,7 +845,7 @@ El anillo de foco (`0 0 0 3px var(--qx-text-link)`) mide 6,7 : 1 sobre `--qx-bg`
 
 | regla del modo oscuro | valor |
 |---|---|
-| Logo | Versión **negativa** (blanco) sobre `--qx-bg`, que es más oscuro que el `#211C33` autorizado. Se pone el logo dentro de una superficie `--qx-bg-subtle` (= `#211C33`) para respetar la regla de fondos autorizados de la guía |
+| Logo | Estructura en blanco y acento en el azul eléctrico aclarado (`--qx-logo-ink` y `--qx-logo-acento`) sobre `--qx-bg`, sin contenedor (§6.1) |
 | Evidencia | **Nunca** se altera. La foto se muestra sobre un fondo neutro `#0F0C17`, sin filtro ni ajuste |
 | Modo por defecto | El del sistema. Con conmutador manual en ajustes |
 
@@ -872,8 +880,8 @@ Para el momento en que arranque `apps/web`.
 - [ ] Verde, naranja y turquesa **solo como relleno, badge o gráfica**; para texto e íconos, las variantes oscuras de §2.1.
 - [ ] `#AEABAB` **solo en bordes**; para texto secundario, `--qx-text-muted`.
 - [ ] Botones: fondo `#211C33`, texto blanco, radio **8 px**, Lato **700**, 16 px, alto mínimo 44 px.
-- [ ] Isologo como favicon e ícono de la PWA, respetando 47 px mínimos y el área de reserva.
-- [ ] Logo completo solo en header y footer, nunca deformado ni recoloreado.
+- [ ] Símbolo de QTPillo como favicon e ícono de la PWA, respetando los mínimos y el área de reserva de §6.1.
+- [ ] Logo horizontal en cabecera, pie y documentos, nunca deformado ni recoloreado; animaciones solo con sus trazos y apagables.
 - [ ] Íconos de línea, 1,5 px, sin relleno ni sombra, una sola familia.
 - [ ] Jerarquía H1 32 / H2 24 / H3 20 / cuerpo 16, con las alturas de línea de §4.2.
 - [ ] Mono (JetBrains Mono) para hashes, placas y números de expediente; truncado + copiar.
@@ -883,7 +891,7 @@ Para el momento en que arranque `apps/web`.
 - [ ] Cobranding, si aplica: 100 % / 75 %, separación 1x, línea `#AEABAB` de 1 pt.
 - [ ] `/verificar` con la estructura de franja superior / contenido 800 px / franja inferior.
 - [ ] **Ningún score visible en la PWA ciudadana.**
-- [ ] Galería solo con `PUBLIC_CAPTURA_GALERIA=demo`, como acción secundaria y con la insignia «Modo demo».
+- [ ] Galería solo con `PUBLIC_CAPTURA_GALERIA=demo`, como acción secundaria, y la foto declarada `origen_captura = galeria`.
 - [ ] Vehículo marcado con `qx-seleccion-vehiculo` antes de disparar; con el detector no disponible, la marca por tap sigue funcionando.
 - [ ] Evidencia mostrada sin filtro ni recorte, siempre la redactada por defecto.
 
@@ -891,19 +899,19 @@ Para el momento en que arranque `apps/web`.
 
 ## 15. Qué NO hacer
 
-Reglas duras. Las cinco primeras son de la guía; las cinco siguientes son de este producto.
+Reglas duras. Las cinco primeras son de la marca (§6 y la guía de Quipux); las cinco siguientes son de este producto.
 
 | # | prohibición | origen |
 |---|---|---|
-| 1 | Cambiar los colores de la versión positiva del logo | Guía §3 |
-| 2 | Usar el logo sobre fondos distintos de `#211C33`, `#2E13F5` o `#5B19D1` en versión negativa | Guía §3 |
-| 3 | Eliminar el isologo (la X) del logotipo | Guía §3 |
-| 4 | Estirar, estrechar o rotar el logo | Guía §3 |
-| 5 | Poner el isologo sobre una fotografía **sin contenedor** | Guía §4 |
+| 1 | Cambiar los colores de la versión positiva del logo o del símbolo | §6.1; Guía §3 |
+| 2 | Usar la versión negativa sobre fondos distintos de `#211C33`, `#2E13F5`, `#5B19D1` o el fondo del tema oscuro | §6.1; Guía §3 |
+| 3 | Separar, reordenar o redibujar el símbolo y las letras, o quitarle la pupila o los trazos de captura | §6.1 |
+| 4 | Estirar, estrechar o rotar el logo | §6.1; Guía §3 |
+| 5 | Poner el símbolo sobre una fotografía **sin contenedor**, o añadirle brillos, halos o desenfoques | §6.1; Guía §4 |
 | 6 | Usar `#AEABAB`, `#5DC99A`, `#F2A341` o `#61C7D0` como color de texto sobre blanco | §2 de este documento |
 | 7 | Mostrar el **score** o el score card en la PWA del ciudadano | Decisión de seguridad: permitiría calibrar falsificaciones por ensayo y error |
 | 8 | Aplicar cualquier filtro, recorte o corrección de color a una **evidencia** | Destruye el valor probatorio y cambia la huella SHA-256 |
-| 9 | Ofrecer la galería fuera del modo demo declarado, o presentar una foto de galería como captura en vivo | La evidencia nace en vivo: la galería solo existe con `PUBLIC_CAPTURA_GALERIA=demo`, siempre con la insignia «Modo demo», y su reporte se declara `origen_captura = galeria` (DA-61) |
+| 9 | Ofrecer la galería sin `PUBLIC_CAPTURA_GALERIA=demo`, o presentar una foto de galería como captura en vivo | La evidencia nace en vivo: la galería solo existe con esa variable, como acción secundaria, y su reporte se declara `origen_captura = galeria` (DA-61) |
 | 10 | Comunicar un descarte automático como una acusación de fraude | Nadie lo ha acusado: lo descartó un umbral. Tono de marca: cercano y humano |
 
 ---

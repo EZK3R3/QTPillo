@@ -42,7 +42,7 @@ Los valores viven en el entorno de cada app en Dokploy y salen de los mismos arc
 | `PUBLIC_PORTAL_URL`, `PUBLIC_BACKOFFICE_URL` | los dos orígenes | los dos orígenes |
 | `PUBLIC_INGESTA_ADAPTADOR` | `rpc` | `rpc` |
 | `PUBLIC_POLLING_MS` | `30000` | `30000` |
-| `PUBLIC_CAPTURA_GALERIA` | `demo`: «Subir desde galería» con la insignia «Modo demo», reportes con `origen_captura = galeria` que el análisis penaliza sin vetar (DA-61); vacía deja solo la captura en vivo | vacía |
+| `PUBLIC_CAPTURA_GALERIA` | `demo`: «Subir desde galería» (foto marcada «Foto de galería»), reportes con `origen_captura = galeria` que el análisis penaliza sin vetar (DA-61); vacía deja solo la captura en vivo | vacía |
 | `QX_DETECTOR_OBLIGATORIO` | `1` | `1` |
 
 Los orígenes de la API y del MCP están en `connect-src` de la meta CSP de `apps/web/src/index.html`, como exige la guarda. Las cabeceras HTTP (CSP con el host exacto de Supabase, HSTS, `Permissions-Policy` por superficie) las genera `apps/web/scripts/generar-nginx.mjs` desde `cabeceras-hosting.mjs` al construir la imagen.

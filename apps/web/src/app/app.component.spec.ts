@@ -102,8 +102,12 @@ describe('AppComponent (layout raíz)', () => {
     const fixture = TestBed.createComponent(AppComponent);
     await fixture.whenStable();
     const el = fixture.nativeElement as HTMLElement;
-    expect(el.querySelector('[data-testid="marca"]')?.textContent).toContain('QUIPUX');
-    expect(el.querySelector('[data-testid="marca"]')?.textContent).toContain('QTPillo');
+    // La marca es el logo de QTPillo (SVG decorativo); el enlace la nombra.
+    const marca = el.querySelector('[data-testid="marca"]');
+    expect(marca?.getAttribute('aria-label')).toBe('QTPillo, inicio');
+    expect(marca?.querySelector('qx-logo svg')?.getAttribute('aria-hidden')).toBe('true');
+    expect(marca?.textContent).not.toContain('QUIPUX');
+    expect(marca?.querySelector('qx-logo')?.getAttribute('data-recorte')).toBe('estrecho');
     expect(el.querySelector('[data-testid="tema-toggle"]')).not.toBeNull();
     expect(el.querySelector('main#contenido router-outlet')).not.toBeNull();
     expect(textoPie(el)).toBe(TEXTO_PIE_CIUDADANO);
@@ -288,6 +292,8 @@ describe('AppComponent (superficie backoffice, DA-54)', () => {
     expect([...el.querySelectorAll('.nav-escritorio a')]).toHaveLength(0);
     expect(el.querySelector('[data-testid="nav-cabecera-bandeja"]')).toBeNull();
     expect(el.querySelector('[data-testid="nav-cabecera-verificar"]')).toBeNull();
+    // En el móvil del backoffice la marca se reduce al símbolo: la etiqueta del entorno la acompaña.
+    expect(el.querySelector('[data-testid="marca"] qx-logo')?.getAttribute('data-recorte')).toBe('movil');
     expect(el.querySelector('[data-testid="nav-reportar"]')).toBeNull();
     expect(el.querySelector('[data-testid="lnk-ir-portal"]')?.getAttribute('href')).toBe('https://portal.qtpillo.test');
     expect(el.querySelector('[data-testid="pie-ir-portal"]')?.getAttribute('href')).toBe('https://portal.qtpillo.test');

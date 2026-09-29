@@ -32,7 +32,7 @@ describe('PiePersonalComponent (R1.8)', () => {
     ]);
     expect(el.querySelector('[data-testid="pie-personal-version"]')?.textContent).toMatch(/^QTPillo · Versión \d+\.\d+\.\d+\S* · \d{4}$/);
     expect(el.querySelector('a[target]')).toBeNull();
-    for (const ciudadano of ['pie-emergencia', 'pie-demostracion', 'pie-portal']) {
+    for (const ciudadano of ['pie-emergencia', 'pie-marca', 'pie-redes', 'pie-portal']) {
       expect(el.querySelector(`[data-testid="${ciudadano}"]`), ciudadano).toBeNull();
     }
   });

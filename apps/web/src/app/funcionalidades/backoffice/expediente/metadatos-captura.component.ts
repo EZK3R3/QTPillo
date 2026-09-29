@@ -74,6 +74,7 @@ import { evidenciaPrincipal } from './vehiculo.logica';
     [data-estado='coincide'] .estado { color: var(--qx-success); }
     [data-estado='no_coincide'] .estado { color: var(--qx-danger); font-weight: var(--qx-weight-bold); }
     [data-estado='sin_huella'] .estado { color: var(--qx-text-muted); }
+    @media (max-width: 767.98px) { .insignia { white-space: normal; } }
   `,
 })
 export class MetadatosCapturaComponent {

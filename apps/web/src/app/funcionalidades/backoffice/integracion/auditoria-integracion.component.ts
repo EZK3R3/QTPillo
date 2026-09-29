@@ -107,7 +107,12 @@ import { IntegracionService, type FilaAuditoriaIntegracion, type FiltroAuditoria
   styles: `
     .cabecera { display: grid; gap: var(--qx-space-3); }
     .filtros { display: grid; gap: var(--qx-space-3); grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); align-items: end; }
+    .campo { min-width: 0; }
     .campo.boton { align-self: end; }
+    input, select {
+      box-sizing: border-box; width: 100%; min-width: 0; min-height: var(--qx-tap-min); padding: var(--qx-space-2); border: 1px solid var(--qx-border);
+      border-radius: var(--qx-radius-sm); background: var(--qx-bg); color: var(--qx-text-body); font: inherit;
+    }
   `,
 })
 export class AuditoriaIntegracionComponent {
