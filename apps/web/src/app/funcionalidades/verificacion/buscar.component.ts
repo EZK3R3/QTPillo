@@ -96,17 +96,19 @@ import { EJEMPLO_EXPEDIENTE, esExpedienteValido, normalizarExpediente } from './
   styles: `
     .formulario { display: flex; flex-direction: column; gap: var(--qx-space-2); margin-block: var(--qx-space-5) 0; }
     label { font-weight: var(--qx-weight-bold); color: var(--qx-text); }
-    .ayuda { margin: 0; font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
+    /* Apoyos subordinados: se indentan respecto de su referente (label/campo), sin marcas ni decoración. */
+    .ayuda { margin: 0; padding-inline-start: var(--qx-space-4); font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
     .campo { display: flex; flex-wrap: wrap; gap: var(--qx-space-2); }
     input { flex: 1 1 18ch; min-height: var(--qx-tap-min); padding: 0 var(--qx-space-3); border: 1px solid var(--qx-border); border-radius: var(--qx-radius); background: var(--qx-bg); color: var(--qx-text-body); letter-spacing: 0.04em; }
     input[aria-invalid='true'] { border-color: var(--qx-danger); }
     .error { margin: 0; min-height: 1.45em; font-size: var(--qx-size-sm); color: var(--qx-danger); }
-    .qr { margin-top: var(--qx-space-3); }
-    .visor { display: flex; flex-direction: column; gap: var(--qx-space-2); align-items: flex-start; }
+    /* Bloques: ritmo próximo dentro (gap) y separación mayor entre bloques (margin-top). */
+    .qr { display: flex; flex-direction: column; gap: var(--qx-space-2); align-items: flex-start; margin-top: var(--qx-space-6); }
+    .visor { align-self: stretch; display: flex; flex-direction: column; gap: var(--qx-space-2); align-items: flex-start; }
     .video { width: 100%; max-width: 320px; aspect-ratio: 1; object-fit: cover; border-radius: var(--qx-radius); background: var(--qx-bg-sunken); }
-    .alcance { display: grid; gap: var(--qx-space-5); grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); margin-top: var(--qx-space-5); }
+    .alcance { display: grid; gap: var(--qx-space-5); grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); margin-top: var(--qx-space-6); }
     .alcance h2 { font-size: var(--qx-size-h3); line-height: var(--qx-lh-h3); margin: 0 0 var(--qx-space-2); }
-    .alcance ul { margin: 0; padding-left: var(--qx-space-5); display: grid; gap: var(--qx-space-2); }
+    .alcance ul { margin: 0; padding-inline-start: var(--qx-space-4); display: grid; gap: var(--qx-space-2); }
   `,
 })
 export class BuscarComponent {
