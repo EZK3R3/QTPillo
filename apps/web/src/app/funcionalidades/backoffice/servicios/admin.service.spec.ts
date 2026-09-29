@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 
 import { SupabaseService } from '../../../compartido/clientes/supabase.service';
 import { clienteSupabaseFalso, fallo, filas, type ResponderFalso } from '../admin/cliente-supabase.fixtures';
+import { TAMANO_PAGINA_ROLES } from '../admin/roles.logica';
 import { AdminService } from './admin.service';
 
 /**
@@ -160,5 +161,40 @@ describe('AdminService', () => {
   it('un fallo de lectura llega como ErrorAdmin traducido', async () => {
     const { servicio } = montar(() => fallo({ message: 'Failed to fetch' }));
     await expect(servicio.infracciones()).rejects.toMatchObject({ codigo: 'ADM-RED' });
+  });
+
+  it('pagina los perfiles de 10 en 10 con una fila extra y orden estable con desempate id', async () => {
+    const { servicio, consultas } = montar(() =>
+      filas(Array.from({ length: TAMANO_PAGINA_ROLES + 1 }, (_, i) => ({ id: `p${i}`, alias: `cuenta-${i}`, rol: 'ciudadano', activo: true }))),
+    );
+    const pagina = await servicio.paginaPerfiles();
+    expect(consultas[0]).toMatchObject({
+      tabla: 'perfiles',
+      operacion: 'select',
+      columnas: 'id, alias, rol, activo',
+      ordenes: [
+        { columna: 'rol', ascendente: true },
+        { columna: 'creado_en', ascendente: true },
+        { columna: 'id', ascendente: true },
+      ],
+      rango: [0, TAMANO_PAGINA_ROLES],
+    });
+    expect(pagina.filas).toHaveLength(TAMANO_PAGINA_ROLES);
+    expect(pagina.hayMas).toBe(true);
+  });
+
+  it('la página 1 pide el rango siguiente y sin fila extra no hay más', async () => {
+    const { servicio, consultas } = montar(() => filas([{ id: 'p10', alias: 'cuenta-10', rol: 'ciudadano', activo: true }]));
+    const pagina = await servicio.paginaPerfiles(1);
+    expect(consultas[0]?.rango).toEqual([TAMANO_PAGINA_ROLES, TAMANO_PAGINA_ROLES * 2]);
+    expect(pagina.filas).toHaveLength(1);
+    expect(pagina.hayMas).toBe(false);
+  });
+
+  it('una página negativa se protege desde cero y una última página sin filas no tiene siguiente', async () => {
+    const { servicio, consultas } = montar(() => filas([]));
+    const pagina = await servicio.paginaPerfiles(-3);
+    expect(consultas[0]?.rango).toEqual([0, TAMANO_PAGINA_ROLES]);
+    expect(pagina).toEqual({ filas: [], hayMas: false });
   });
 });

@@ -5,6 +5,7 @@ import type { RolUsuario } from '../../../compartido/clientes/sesion.service';
 import { SupabaseService } from '../../../compartido/clientes/supabase.service';
 import { ErrorAdmin, argumentosBorrador, resolverDato, resolverRespuesta, type BorradorPerfil } from '../admin.logica';
 import type { CambioCorpus } from '../admin/catalogos.logica';
+import { TAMANO_PAGINA_ROLES } from '../admin/roles.logica';
 
 export { ErrorAdmin } from '../admin.logica';
 
@@ -43,6 +44,12 @@ export interface ReglaAdmin {
 }
 
 export type PerfilUsuarioAdmin = Pick<Publico['perfiles']['Row'], 'id' | 'alias' | 'rol' | 'activo'>;
+
+/** Página de cuentas de Roles: 10 filas y si queda una siguiente (fila extra pedida al servidor). */
+export interface PaginaPerfiles {
+  readonly filas: PerfilUsuarioAdmin[];
+  readonly hayMas: boolean;
+}
 
 export interface PerfilEjecucionAdmin {
   readonly id: string;
@@ -126,6 +133,26 @@ export class AdminService {
   async perfilesUsuario(): Promise<PerfilUsuarioAdmin[]> {
     const data = await resolverRespuesta(this.supabase.cliente.from('perfiles').select('id, alias, rol, activo').order('rol').order('creado_en'));
     return data ?? [];
+  }
+
+  /**
+   * Una página de 10 cuentas, en el mismo orden agrupado por rol que hoy, con `id` como desempate
+   * (para que la paginación no duplique ni pierda cuentas). Pide una fila extra (`range` inclusivo)
+   * solo para saber si hay siguiente: el servidor nunca manda la lista completa.
+   */
+  async paginaPerfiles(pagina = 0): Promise<PaginaPerfiles> {
+    const desde = Math.max(0, pagina) * TAMANO_PAGINA_ROLES;
+    const data = await resolverRespuesta(
+      this.supabase.cliente
+        .from('perfiles')
+        .select('id, alias, rol, activo')
+        .order('rol')
+        .order('creado_en')
+        .order('id')
+        .range(desde, desde + TAMANO_PAGINA_ROLES),
+    );
+    const filas = data ?? [];
+    return { filas: filas.slice(0, TAMANO_PAGINA_ROLES), hayMas: filas.length > TAMANO_PAGINA_ROLES };
   }
 
   async perfilesEjecucion(): Promise<PerfilEjecucionAdmin[]> {
