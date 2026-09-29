@@ -8,19 +8,15 @@ import {
   CONFIGURADO,
   PORCENTAJE,
   VOCABULARIO_MOTOR,
-  interceptarPortal,
-  inyectarSesion,
   sembrarDecisionPrivacidad,
   violacionesTresModos,
   volcarDom,
 } from './fixtures/portal-ciudadano';
-import { SUPERFICIE } from './fixtures/superficie';
 
 /**
- * `/transparencia` (reto1-metricas-web R5.3; cierre R6.1), grupo A: sin sesión, y el resumen «El piloto en cifras» de la
- * bandeja del backoffice, grupo B1: sesión sintética del validador con PostgREST interceptado, sin inicios de sesión.
- * `estadisticas_publicas()` se intercepta y responde con el ejemplo válido de `estadisticas_publicas.v1` (k = 5, cifras
- * suprimidas por privacidad en `por_codigo` y `por_mes`), así que nada depende de las cifras reales.
+ * `/transparencia` (reto1-metricas-web R5.3; cierre R6.1), sin sesión. `estadisticas_publicas()` se intercepta y
+ * responde con el ejemplo válido de `estadisticas_publicas.v1` (k = 5, cifras suprimidas por privacidad en `por_codigo`
+ * y `por_mes`), así que nada depende de las cifras reales.
  *
  * - Cifras ocultas por privacidad como «oculta por privacidad» (nunca cero ni «menos de k»: la supresión complementaria
  *   oculta también cifras grandes) y sin barra, nota de redondeo a múltiplos de 5, «X de Y» íntegros, mediana en horas,
@@ -29,10 +25,8 @@ import { SUPERFICIE } from './fixtures/superficie';
  * - Datos abiertos: CSV RFC 4180 (cabecera, CRLF, columna `suprimido`) y JSON con la fuente, las condiciones y la
  *   instantánea tal cual, generados en el navegador sin otra petición.
  * - Estados honestos: sin instantánea, todo suprimido y forma inesperada (`TRA-CONTRATO`).
- * - En la bandeja del backoffice, «El piloto en cifras» va arriba de los filtros y de la lista, llega diferido con una
- *   sola lectura, sin porcentajes ni vocabulario del motor, y «Ver métricas» lleva a `/backoffice/metricas`. Que no se
- *   pida nada antes de tiempo lo cubre `bandeja.component.spec.ts` (`DeferBlockBehavior.Manual`).
  *
+ * El resumen «El piloto en cifras» ya no vive en la bandeja del backoffice.
  */
 
 const expect = expectBase.configure({ timeout: 15_000 });
@@ -226,36 +220,5 @@ test.describe('/transparencia: cifras públicas con supresión por k (R5.3)', ()
     const dom = await volcarDom(page);
     expect(dom).not.toMatch(VOCABULARIO_MOTOR);
     expect(dom).not.toContain('71,4');
-  });
-});
-
-test.describe('«El piloto en cifras» en la bandeja del backoffice', () => {
-  test.skip(() => !CONFIGURADO, 'Falta apps/web/.env (la clave de la sesión sale de PUBLIC_SUPABASE_URL)');
-  test.skip(() => SUPERFICIE === 'portal', 'La superficie portal no tiene backoffice');
-
-  test('arriba de los filtros, una sola lectura diferida, sin % ni vocabulario del motor; «Ver métricas» lleva a /backoffice/metricas', async ({ page }) => {
-    await sembrarDecisionPrivacidad(page);
-    await interceptarPortal(page, { perfil: 'validador', restoVacio: true });
-    await inyectarSesion(page, 'validador');
-    const registro = await interceptarCifras(page);
-    await page.goto('/backoffice');
-    await expect(page.getByTestId('bandeja')).toBeVisible();
-
-    const resumen = page.getByTestId('resumen-cifras');
-    await expect(resumen).toHaveAttribute('data-estado', 'lista');
-    await expect(resumen.getByRole('heading', { name: 'El piloto en cifras' })).toBeVisible();
-    await expect(page.getByTestId('resumen-cifra-recibidos')).toContainText('148');
-    await expect(page.getByTestId('resumen-cifra-integros')).toContainText('148 de 148');
-    expect(await resumen.innerText()).not.toMatch(PORCENTAJE);
-    expect(await resumen.evaluate((el) => el.textContent ?? '')).not.toMatch(VOCABULARIO_MOTOR);
-    expect(registro.llamadas, 'una sola lectura de las cifras').toHaveLength(1);
-    expect(registro.otrasEscrituras).toEqual([]);
-
-    const cajaResumen = await resumen.boundingBox();
-    const cajaFiltros = await page.getByTestId('filtro-en_revision').boundingBox();
-    expect(cajaResumen && cajaFiltros && cajaResumen.y + cajaResumen.height <= cajaFiltros.y, 'el resumen va arriba de los filtros').toBe(true);
-
-    await page.getByTestId('lnk-resumen-cifras').click();
-    await expect(page).toHaveURL(/\/backoffice\/metricas$/);
   });
 });
