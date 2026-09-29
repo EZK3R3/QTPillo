@@ -547,8 +547,20 @@ export class MapaTerritorialComponent {
 
   // ── Consultas ──────────────────────────────────────────────────────────────────────
 
+  /**
+   * Escribe el estado en la URL. Los cambios dentro de la misma vista (p. ej. «Colorear por») reemplazan la entrada del
+   * historial y se marcan `scroll: 'manual'` para que la restauración global (`scrollPositionRestoration: 'top'` en
+   * `app.config.ts`) no lleve la página al tope: la posición vertical se conserva sin tocar la política global. Los
+   * cambios que mueven la vista (nivel o padre) entran al historial y sí van al tope.
+   */
   private navegar(estado: EstadoTerritorial, reemplazar: boolean): void {
-    void this.router.navigate([], { relativeTo: this.ruta, queryParams: escribirEstadoUrl(estado), queryParamsHandling: 'merge', replaceUrl: reemplazar });
+    void this.router.navigate([], {
+      relativeTo: this.ruta,
+      queryParams: escribirEstadoUrl(estado),
+      queryParamsHandling: 'merge',
+      replaceUrl: reemplazar,
+      scroll: reemplazar ? 'manual' : undefined,
+    });
   }
 
   private async cargarGeo(estado: EstadoTerritorial): Promise<void> {
