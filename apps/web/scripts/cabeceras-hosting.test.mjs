@@ -141,17 +141,21 @@ test('costura productiva (E6.2): el diagrama de Simulación es SVG inline y no o
   assert.deepEqual(csp.get('script-src'), ["'self'"], 'el SVG inline no añade orígenes ni unsafe-inline a script-src');
   assert.equal(csp.has('frame-src'), false, 'sin CAPTCHA el diagrama no necesita frame-src');
   assert.deepEqual(csp.get('frame-ancestors'), ["'none'"], 'el diagrama no se embebe: frame-ancestors sigue en none');
+  assert.deepEqual(csp.get('font-src'), ["'self'"], 'el diagrama no introduce fuentes data: ni externas');
   assert.equal(cabeceras['X-Frame-Options'], 'DENY');
 
-  // La costura real: el markup que se sirve sale de estos archivos; si alguno metiera un script, un iframe o un HEX,
-  // la CSP de producción lo bloquearía y este test lo delata antes que la consola del navegador.
+  // La costura real: el markup que se sirve sale de estos archivos; si alguno metiera un script, un iframe, una fuente
+  // data: o un HEX, la CSP de producción lo bloquearía y este test lo delata antes que la consola del navegador.
   const componente = leer('src/app/funcionalidades/backoffice/admin/admin-simulacion.component.ts');
   const modelo = leer('src/app/funcionalidades/backoffice/admin/simulacion-diagrama.logica.ts');
-  for (const [nombre, fuente] of [['componente', componente], ['modelo', modelo]]) {
+  const candidate = leer('src/app/funcionalidades/backoffice/admin/simulacion-candidate.json');
+  for (const [nombre, fuente] of [['componente', componente], ['modelo', modelo], ['candidate', candidate]]) {
     assert.doesNotMatch(fuente, /<script/i, `${nombre}: sin scripts inline`);
     assert.doesNotMatch(fuente, /foreignObject/i, `${nombre}: sin foreignObject`);
     assert.doesNotMatch(fuente, /\son[a-z]+\s*=/i, `${nombre}: sin manejadores en línea`);
     assert.doesNotMatch(fuente, /xlink:href|https?:\/\//i, `${nombre}: sin recursos externos`);
+    assert.doesNotMatch(fuente, /@font-face/i, `${nombre}: sin @font-face (font-src 'self')`);
+    assert.doesNotMatch(fuente, /data:(font|application)/i, `${nombre}: sin fuentes data:`);
     assert.doesNotMatch(fuente, /#[0-9a-fA-F]{3,6}\b/, `${nombre}: sin HEX, solo tokens`);
   }
   assert.match(componente, /data-testid="diagrama-pipeline"/, 'el diagrama se identifica con su testid');

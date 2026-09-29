@@ -363,23 +363,24 @@ test.describe('administración ampliada (E4, E5, E6)', () => {
     expect(registro.directas).toEqual([]);
   });
 
-  test('simulación: pinta el diagrama general del pipeline, con el texto paso a paso colapsado (E6.2)', async ({ page }) => {
+  test('simulación: pinta el diagrama general auténtico de Archify, sigue el tema manual y no reserva (E6.2)', async ({ page }) => {
     const registro = await vigilarEscrituras(page);
     await entrar(page, '/backoffice/admin/simulacion');
     await expect(page.getByTestId('aviso-pipeline-general')).toContainText('no el estado de un expediente ni un análisis en tiempo real');
-    await expect(page.getByTestId('diagrama-pipeline')).toBeVisible();
-    for (const frontera of ['origen', 'ingesta', 'analisis', 'decision-cierre']) {
-      await expect(page.getByTestId(`frontera-${frontera}`)).toBeVisible();
-    }
-    await expect(page.getByTestId('nodo-ciudadano-pwa')).toBeVisible();
-    await expect(page.getByTestId('nodo-retencion')).toBeVisible();
+    const diagrama = page.getByTestId('diagrama-pipeline');
+    await expect(diagrama).toBeVisible();
+    await expect(diagrama).toHaveAttribute('role', 'img');
     await expect(page.getByTestId('leyenda-diagrama')).toBeVisible();
-    // La descripción textual queda como alternativa accesible colapsada: presente, con sus 7 pasos, pero no abierta.
-    const textual = page.getByTestId('descripcion-textual-pipeline');
-    await expect(textual).toBeVisible();
-    await expect(textual).not.toHaveAttribute('open', '');
-    await expect(textual.locator('[data-testid^="paso-pipeline-"]')).toHaveCount(7);
+    // La lista textual paso a paso se eliminó por completo; la reserva operativa tampoco vive en esta ruta.
+    await expect(page.getByTestId('descripcion-textual-pipeline')).toHaveCount(0);
     await expect(page.getByTestId('btn-reservar-simulacion')).toHaveCount(0);
+    // El diagrama sigue el tema EFECTIVO (conmutador manual `data-theme`), no solo `prefers-color-scheme`.
+    const colorNodo = () =>
+      page.getByTestId('nodo-decision').locator('rect.c-backend').evaluate((el) => getComputedStyle(el).fill);
+    const claro = await colorNodo();
+    await page.getByTestId('tema-toggle').click();
+    const oscuro = await colorNodo();
+    expect(oscuro).not.toBe(claro);
     // La explicación es estática: no consulta ni escribe la base.
     expect(registro.rpc).toEqual([]);
     expect(registro.directas).toEqual([]);
