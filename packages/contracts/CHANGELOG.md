@@ -45,9 +45,9 @@ el esquema cambia antes que el código; breaking = versión mayor + archivo nuev
   derivadas), cruce entre geometrías, agregado y detalles, cruce entre agregados de distintos niveles (ningún
   territorio publicado bajo un ancestro suprimido) y `supresion_k()`, espejo en Python de `public.supresion_k`;
   `check_contracts.py --check` lo ejecuta. Pruebas en `test_mapa_territorial_contracts.py`.
-- `design/quipux-tokens.json`: `color.mapa` con los 19 colores del mapa territorial (diseno-marca §3.4; change
+- `design/quipux-tokens.json`: `color.mapa` con los 20 colores del mapa territorial (diseno-marca §3.4; change
   `reto1-mapa-territorial`, DA-73): rampa de calor `sec` 1..6, divergente `div` (`neg_3`..`neg_1`, `cero`,
-  `pos_1`..`pos_3`), `suprimido` (`fill`, `trama`), `sin_datos`, `borde` (`default`, `seleccion`) y `resalte`; y
+  `pos_1`..`pos_3`), `suprimido` (`fill`, `trama`), `sin_datos`, `cero` («Sin reportes»), `borde` (`default`, `seleccion`) y `resalte`; y
   `color.contraste_alto.<tema>.mapa` con los cuatro que el alto contraste redefine (`suprimido.trama`, `borde.default`,
   `borde.seleccion`, `resalte`; las rampas se heredan del tema). `apps/web/scripts/comparar-tokens.mjs` los compara con
   `tokens.css` y `auditar-contraste.mjs` mide el anillo doble, la trama y las rampas en los cuatro temas.

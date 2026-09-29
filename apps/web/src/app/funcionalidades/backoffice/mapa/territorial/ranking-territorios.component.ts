@@ -3,9 +3,10 @@ import { ChangeDetectionStrategy, Component, input, output } from '@angular/core
 import type { FilaRanking } from './mapa-territorial.logica';
 
 /**
- * Los diez territorios con mayor valor publicado de la métrica, sincronizados con el mapa: pasar el puntero o el foco
+ * Hasta diez territorios con valor publicado mayor que 0 en la métrica (menos si no hay tantos; un estado vacío que dice
+ * por qué si no hay ninguno), sincronizados con el mapa: pasar el puntero o el foco
  * por una fila enfatiza su región (`enfasis`), una región enfatizada en el mapa marca su fila (`sobre`) y pulsar una
- * fila la selecciona (la seleccionada lleva `aria-pressed`). Nunca incluye lo oculto por privacidad.
+ * fila la selecciona (la seleccionada lleva `aria-pressed`). Nunca incluye lo oculto por privacidad ni un 0.
  */
 @Component({
   selector: 'qx-ranking-territorios',
@@ -41,7 +42,7 @@ import type { FilaRanking } from './mapa-territorial.logica';
           }
         </ol>
       } @else {
-        <p class="vacio" data-testid="ranking-vacio">Ningún territorio tiene un valor publicado para esta métrica.</p>
+        <p class="vacio" data-testid="ranking-vacio">{{ vacio() }}</p>
       }
     </section>
   `,
@@ -68,6 +69,8 @@ import type { FilaRanking } from './mapa-territorial.logica';
 export class RankingTerritoriosComponent {
   readonly titulo = input('Territorios con más reportes');
   readonly filas = input.required<readonly FilaRanking[]>();
+  /** Por qué la lista está vacía (depende de la métrica: `textoRankingVacio`). */
+  readonly vacio = input('Ningún territorio tiene un valor publicado mayor que 0 en esta métrica.');
   readonly seleccionado = input<string | null>(null);
   /** Territorio enfatizado desde el mapa (puntero sobre su región). */
   readonly sobre = input<string | null>(null);

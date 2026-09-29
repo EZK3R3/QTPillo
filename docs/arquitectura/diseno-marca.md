@@ -258,13 +258,14 @@ tokens aparte porque cumplen otra función que la paleta de estados: codifican m
 
 | token | claro | oscuro | alto contraste claro | alto contraste oscuro | uso |
 |---|---|---|---|---|---|
-| `--qx-mapa-sec-1` … `-6` | `#EDA759` `#E68931` `#DA6912` `#C74C09` `#AD3617` `#8B2419` | `#892B20` `#AC3A1D` `#CA531A` `#E16F1E` `#F39136` `#FFB96D` | como claro | como oscuro | Rampa de calor de 6 clases (reportes, densidad, tasas). La clase 1 es la más cercana al fondo |
+| `--qx-mapa-sec-1` … `-6` | `#EDA759` `#E68931` `#DA6912` `#C74C09` `#AD3617` `#8B2419` | `#892B20` `#AC3A1D` `#CA531A` `#E16F1E` `#F39136` `#FFB96D` | como claro | como oscuro | Rampa de calor de 6 clases (reportes, densidad, tasas) solo para valores > 0. La clase 1 es la más cercana al fondo |
 | `--qx-mapa-div-neg-3` … `-neg-1` | `#2953A5` `#4C82C6` `#83B1E1` | `#85B4F0` `#5286D3` `#3057A3` | como claro | como oscuro | Variación: el territorio bajó frente al periodo anterior (neg-3 = la mayor baja) |
 | `--qx-mapa-div-cero` | `#D0CFD2` | `#3D3C40` | como claro | como oscuro | Variación en torno a cero: gris neutro, sin matiz |
 | `--qx-mapa-div-pos-1` … `-pos-3` | `#E29967` `#CF5B28` `#A12D1A` | `#953922` `#D16022` `#F09C59` | como claro | como oscuro | Variación: el territorio subió (pos-3 = la mayor subida) |
 | `--qx-mapa-suprimido` | `#C5C2CB` | `#373341` | `#C5C2CB` | `#373341` | Relleno de lo oculto por privacidad (n < k) |
 | `--qx-mapa-suprimido-trama` | `#65616D` | `#A7A1B2` | `#4A4459` | `#C9C4D6` | Trama diagonal a 45° sobre ese relleno |
 | `--qx-mapa-sin-datos` | `#E8E7EB` | `#27252C` | `#E8E7EB` | `#27252C` | La métrica no se puede calcular (denominador 0 o cifra de origen oculta) |
+| `--qx-mapa-cero` | `#D0CFD2` | `#3D3C40` | `#D0CFD2` | `#3D3C40` | «Sin reportes»: territorio con 0 publicado, fuera de la rampa de calor |
 | `--qx-mapa-borde` | `#FFFFFF` | `#16121F` | `#FFFFFF` | `#000000` | Hueco de 1 px entre territorios, en el color de la superficie |
 | `--qx-mapa-borde-seleccion` | `#211C33` | `#FFFFFF` | `#000000` | `#FFFFFF` | Núcleo del anillo de selección (3 px) |
 | `--qx-mapa-resalte` | `#FFFFFF` | `#0F0C17` | `#FFFFFF` | `#000000` | Halo del anillo de selección, opuesto al núcleo |
@@ -277,6 +278,9 @@ Reglas:
   (ámbar), en lugar de copiar los valores del claro. Siempre va con leyenda de escala en HTML.
 - **Divergente 3 + 1 + 3.** Dos polos opuestos (azul = baja, naranja-rojo = sube) con el mismo número de pasos y un gris
   neutro en el centro, que se lee como «sin cambio». La escala es simétrica alrededor de cero.
+- **Cero no es calor.** Un territorio con 0 reportes publicado se pinta con el neutro `--qx-mapa-cero` («Sin reportes», con su
+  cuenta en la leyenda) y las clases de calor se calculan solo sobre los territorios con reportes; así la rampa arranca en el
+  primer territorio que sí tiene reportes y no tiñe de ámbar lo vacío.
 - **Lo oculto nunca se confunde con un valor.** Relleno gris más trama diagonal (el `decal` de ECharts) y el texto
   «Oculto por privacidad (n < k)» en la leyenda, el tooltip y la tabla: se distingue por trama y etiqueta, no solo por
   color, y nunca se muestra como 0. «Sin dato» es otro gris, sin trama.
@@ -290,7 +294,7 @@ Reglas:
 Validación: las tres rampas pasan `validate_palette.js --ordinal` de la skill dataviz en claro (fondo `#FFFFFF`),
 oscuro (`#16121F`) y alto contraste oscuro (`#000000`); `scripts/auditar-contraste.mjs` mide en los cuatro temas el
 anillo doble, la trama y la clase de cada rampa más cercana al fondo (`auditarMapa`) y que cada rampa se aleje del
-fondo clase a clase (`problemasRampasMapa`); `scripts/comparar-tokens.mjs` exige los 19 tokens en
+fondo clase a clase (`problemasRampasMapa`); `scripts/comparar-tokens.mjs` exige los 20 tokens en
 `color.mapa` y, en `color.contraste_alto.<tema>.mapa`, los cuatro que el alto contraste redefine (trama, borde, núcleo y
 halo); las rampas del alto contraste se heredan del tema claro u oscuro.
 

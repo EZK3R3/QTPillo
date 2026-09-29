@@ -15,12 +15,13 @@
       "neutral": { "fg": "#6B6B6B", "bg": "#F0F0F3", "fill": "#AEABAB" }
     },
     "mapa":    {
-      "$comment": "Mapa territorial (diseno-marca.md §3.4): rampa de calor secuencial de 6 clases, divergente 3 + 1 + 3, lo oculto por privacidad (relleno y trama), sin dato, borde entre territorios y el anillo doble de selección (núcleo y halo).",
+      "$comment": "Mapa territorial (diseno-marca.md §3.4): rampa de calor secuencial de 6 clases (solo valores > 0), divergente 3 + 1 + 3, el neutro «Sin reportes» (cero), lo oculto por privacidad (relleno y trama), sin dato, borde entre territorios y el anillo doble de selección (núcleo y halo).",
       "sec":       { "1": "#EDA759", "2": "#E68931", "3": "#DA6912", "4": "#C74C09", "5": "#AD3617", "6": "#8B2419" },
       "div":       { "neg_3": "#2953A5", "neg_2": "#4C82C6", "neg_1": "#83B1E1", "cero": "#D0CFD2",
                      "pos_1": "#E29967", "pos_2": "#CF5B28", "pos_3": "#A12D1A" },
       "suprimido": { "fill": "#C5C2CB", "trama": "#65616D" },
       "sin_datos": "#E8E7EB",
+      "cero":      "#D0CFD2",
       "borde":     { "default": "#FFFFFF", "seleccion": "#211C33" },
       "resalte":   "#FFFFFF"
     },

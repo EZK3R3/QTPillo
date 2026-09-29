@@ -338,17 +338,17 @@ test('escala de texto: los bloques data-texto solo declaran tamaños (ni colores
 
 // ── Mapa territorial (diseno-marca §3.4) ──────────────────────────────────────
 
-test('mapa territorial: 19 tokens --qx-mapa-* en claro y oscuro; el alto contraste redefine solo trama, borde, núcleo y halo', () => {
+test('mapa territorial: 20 tokens --qx-mapa-* en claro y oscuro; el alto contraste redefine solo trama, borde, núcleo y halo', () => {
   const claro = Object.entries(MAPA_TOKENS).filter(([ruta]) => ruta.startsWith('color.mapa.'));
   const alto = Object.entries(MAPA_TOKENS_ALTO).filter(([ruta]) => ruta.startsWith('mapa.'));
-  assert.equal(claro.length, 19);
+  assert.equal(claro.length, 20);
   for (const [, token] of claro) assert.ok(token.startsWith('--qx-mapa-'), token);
   assert.deepEqual(
     alto.map(([, token]) => token),
     ['--qx-mapa-suprimido-trama', '--qx-mapa-borde', '--qx-mapa-borde-seleccion', '--qx-mapa-resalte'],
   );
   const { crudos } = leerTemas(css);
-  // Claro y los dos bloques oscuros declaran los 19 (el oscuro por defecto no está en el JSON y lo mide la auditoría).
+  // Claro y los dos bloques oscuros declaran los 20 (el oscuro por defecto no está en el JSON y lo mide la auditoría).
   for (const bloque of ['claro', 'oscuroManual', 'oscuroMedia']) {
     for (const [, token] of claro) assert.match(crudos[bloque][token] ?? '', /^#[0-9A-F]{6}$/, `${token} no está en ${bloque}`);
   }

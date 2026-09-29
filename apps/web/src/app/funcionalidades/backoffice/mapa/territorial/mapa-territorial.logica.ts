@@ -341,15 +341,18 @@ export const verificarDetalle = (json: unknown): Promise<DetalleTerritorialV1> =
 
 export type LecturaMetrica =
   | { readonly tipo: 'valor'; readonly valor: number }
+  | { readonly tipo: 'cero' }
   | { readonly tipo: 'suprimido' }
   | { readonly tipo: 'sin_dato'; readonly motivo: string };
 
 /**
- * Valor de la métrica en una fila. Lo suprimido gana siempre (una derivada de una cifra oculta no existe); una derivada
- * nula es «sin dato» con su motivo, nunca 0.
+ * Valor de la métrica en una fila. Lo suprimido gana siempre (una derivada de una cifra oculta no existe); un 0 publicado
+ * es «Sin reportes» (fuera de la rampa de calor) salvo en la variación, donde cuenta la diferencia con el periodo
+ * anterior; una derivada nula es «sin dato» con su motivo, nunca 0.
  */
 export function lecturaMetrica(fila: FilaTerritorio, metrica: MetricaTerritorial, k: number): LecturaMetrica {
   if (fila.suprimido || fila.n === null) return { tipo: 'suprimido' };
+  if (fila.n === 0 && metrica !== 'variacion') return { tipo: 'cero' };
   const sinDato = (motivo: string): LecturaMetrica => ({ tipo: 'sin_dato', motivo });
   switch (metrica) {
     case 'reportes':
@@ -363,8 +366,7 @@ export function lecturaMetrica(fila: FilaTerritorio, metrica: MetricaTerritorial
     case 'aprobacion':
       return fila.tasa_aprobacion === null ? sinDato(`Menos de ${k} decisiones publicadas`) : { tipo: 'valor', valor: fila.tasa_aprobacion };
     case 'descarte':
-      if (fila.tasa_descarte !== null) return { tipo: 'valor', valor: fila.tasa_descarte };
-      return sinDato(fila.n === 0 ? 'Sin reportes' : 'Descartes ocultos por privacidad');
+      return fila.tasa_descarte === null ? sinDato('Descartes ocultos por privacidad') : { tipo: 'valor', valor: fila.tasa_descarte };
   }
 }
 
@@ -385,6 +387,7 @@ export type TokenMapa =
   | '--qx-mapa-suprimido'
   | '--qx-mapa-suprimido-trama'
   | '--qx-mapa-sin-datos'
+  | '--qx-mapa-cero'
   | '--qx-mapa-borde'
   | '--qx-mapa-borde-seleccion'
   | '--qx-mapa-resalte';
@@ -408,6 +411,7 @@ export const TOKENS_MAPA: readonly TokenMapa[] = [
   '--qx-mapa-suprimido',
   '--qx-mapa-suprimido-trama',
   '--qx-mapa-sin-datos',
+  '--qx-mapa-cero',
   '--qx-mapa-borde',
   '--qx-mapa-borde-seleccion',
   '--qx-mapa-resalte',
@@ -425,6 +429,7 @@ export interface ClaseMapa {
 
 export type Asignacion =
   | { readonly tipo: 'clase'; readonly clase: string; readonly valor: number }
+  | { readonly tipo: 'cero' }
   | { readonly tipo: 'suprimido' }
   | { readonly tipo: 'sin_dato'; readonly motivo: string };
 
@@ -433,6 +438,8 @@ export interface Clasificacion {
   readonly escala: 'secuencial' | 'divergente';
   readonly clases: readonly ClaseMapa[];
   readonly asignaciones: ReadonlyMap<string, Asignacion>;
+  /** Territorios con 0 publicado: «Sin reportes», fuera de las clases de calor. */
+  readonly ceros: number;
   readonly suprimidos: number;
   readonly sinDato: number;
 }
@@ -452,9 +459,10 @@ export interface Corte {
 }
 
 /**
- * Clases por cuantiles (como máximo `maxClases`): el 0 tiene su propia clase (la más clara: «sin reportes» es una cifra
- * publicada, no un hueco) y los valores positivos se reparten en cuantiles de igual número de territorios. Cortes que se
- * repiten se funden: nunca hay dos clases con el mismo valor ni una clase vacía.
+ * Clases por cuantiles (como máximo `maxClases`): un 0 que llega aquí (una tasa del 0 % en un territorio con reportes;
+ * los territorios sin reportes no entran, son «Sin reportes») tiene su propia clase, la más cercana al fondo, y los
+ * valores positivos se reparten en cuantiles de igual número de territorios. Cortes que se repiten se funden: nunca hay
+ * dos clases con el mismo valor ni una clase vacía.
  */
 export function cortesCuantiles(valores: readonly number[], maxClases = MAXIMO_CLASES): Corte[] {
   const ordenados = valores.filter((v) => Number.isFinite(v) && v >= 0).sort((a, b) => a - b);
@@ -542,8 +550,9 @@ function formatoClase(metrica: MetricaTerritorial): (v: number) => string {
 }
 
 /**
- * Clasifica las filas por la métrica: secuencial (reportes, densidad, tasas) en ≤ 6 clases por cuantiles o divergente
- * 3 + 1 + 3 (variación) con umbrales simétricos. Lo suprimido y lo sin dato quedan fuera de las clases.
+ * Clasifica las filas por la métrica: secuencial (reportes, densidad, tasas) en ≤ 6 clases de calor por cuantiles
+ * calculados solo sobre los territorios con reportes (n > 0), o divergente 3 + 1 + 3 (variación) con umbrales
+ * simétricos. Los territorios con 0 publicado («Sin reportes»), lo suprimido y lo sin dato quedan fuera de las clases.
  */
 export function clasificar(respuesta: MapaTerritorialV1, metrica: MetricaTerritorial): Clasificacion {
   const k = respuesta.meta.k_minimo;
@@ -551,6 +560,7 @@ export function clasificar(respuesta: MapaTerritorialV1, metrica: MetricaTerrito
   const valores = lecturas.flatMap(([, l]) => (l.tipo === 'valor' ? [l.valor] : []));
   const asignaciones = new Map<string, Asignacion>();
   const cuentas = new Map<string, number>();
+  let ceros = 0;
   let suprimidos = 0;
   let sinDato = 0;
   const asignar = (id: string, clase: string, valor: number) => {
@@ -598,12 +608,11 @@ export function clasificar(respuesta: MapaTerritorialV1, metrica: MetricaTerrito
 
   for (const [id, lectura] of lecturas) {
     if (lectura.tipo === 'valor') asignar(id, claseDe(lectura.valor), lectura.valor);
-    else if (lectura.tipo === 'suprimido') {
+    else {
       asignaciones.set(id, lectura);
-      suprimidos++;
-    } else {
-      asignaciones.set(id, lectura);
-      sinDato++;
+      if (lectura.tipo === 'cero') ceros++;
+      else if (lectura.tipo === 'suprimido') suprimidos++;
+      else sinDato++;
     }
   }
   return {
@@ -611,6 +620,7 @@ export function clasificar(respuesta: MapaTerritorialV1, metrica: MetricaTerrito
     escala,
     clases: clases.map((c) => ({ ...c, territorios: cuentas.get(c.id) ?? 0 })),
     asignaciones,
+    ceros,
     suprimidos,
     sinDato,
   };
@@ -625,18 +635,26 @@ export interface EntradaLeyenda {
   readonly cuenta: number;
   /** Lo oculto lleva trama además del color. */
   readonly trama: boolean;
+  /** `escala`: una clase de la rampa; `estado`: «Sin reportes», lo oculto o lo sin dato, que se leen aparte. */
+  readonly grupo: 'escala' | 'estado';
 }
+
+export const TEXTO_SIN_REPORTES = 'Sin reportes';
 
 /** «Oculto por privacidad (n < 5)»: el k efectivo de la respuesta, nunca un literal. */
 export function etiquetaOculto(k: number): string {
   return `${TEXTO_OCULTO} (n < ${formatearNumero(k, 0)})`;
 }
 
-/** Clases de la escala y, si los hay, lo oculto (con trama) y lo sin dato. */
+/**
+ * Clases de calor de la escala y, aparte y solo si los hay, «Sin reportes» (0 publicado), lo oculto (con trama) y lo
+ * sin dato, cada uno con su cuenta de territorios.
+ */
 export function leyendaMapa(clasificacion: Clasificacion, k: number): EntradaLeyenda[] {
-  const entradas: EntradaLeyenda[] = clasificacion.clases.map((c) => ({ id: c.id, token: c.token, etiqueta: c.etiqueta, cuenta: c.territorios, trama: false }));
-  if (clasificacion.suprimidos) entradas.push({ id: 'suprimido', token: '--qx-mapa-suprimido', etiqueta: etiquetaOculto(k), cuenta: clasificacion.suprimidos, trama: true });
-  if (clasificacion.sinDato) entradas.push({ id: 'sin-dato', token: '--qx-mapa-sin-datos', etiqueta: 'Sin dato', cuenta: clasificacion.sinDato, trama: false });
+  const entradas: EntradaLeyenda[] = clasificacion.clases.map((c) => ({ id: c.id, token: c.token, etiqueta: c.etiqueta, cuenta: c.territorios, trama: false, grupo: 'escala' }));
+  if (clasificacion.ceros) entradas.push({ id: 'sin-reportes', token: '--qx-mapa-cero', etiqueta: TEXTO_SIN_REPORTES, cuenta: clasificacion.ceros, trama: false, grupo: 'estado' });
+  if (clasificacion.suprimidos) entradas.push({ id: 'suprimido', token: '--qx-mapa-suprimido', etiqueta: etiquetaOculto(k), cuenta: clasificacion.suprimidos, trama: true, grupo: 'estado' });
+  if (clasificacion.sinDato) entradas.push({ id: 'sin-dato', token: '--qx-mapa-sin-datos', etiqueta: 'Sin dato', cuenta: clasificacion.sinDato, trama: false, grupo: 'estado' });
   return entradas;
 }
 
@@ -845,18 +863,37 @@ export interface FilaRanking {
   readonly barra: number | null;
 }
 
-/** Los `limite` territorios con mayor valor publicado de la métrica; empate por nombre. Nunca lo oculto. */
+/**
+ * Los `limite` territorios con mayor valor publicado de la métrica, solo los que tienen un valor mayor que 0 (en la
+ * variación, los que subieron): si hay menos, la lista es más corta. Empate por nombre. Nunca lo oculto ni un 0.
+ */
 export function rankingTerritorios(clasificacion: Clasificacion, nombres: NombresTerritorio, limite = 10): FilaRanking[] {
-  const filas = [...clasificacion.asignaciones].flatMap(([id, a]) => (a.tipo === 'clase' ? [{ id, valor: a.valor, nombre: nombreTerritorio(id, nombres) }] : []));
+  const filas = [...clasificacion.asignaciones].flatMap(([id, a]) => (a.tipo === 'clase' && a.valor > 0 ? [{ id, valor: a.valor, nombre: nombreTerritorio(id, nombres) }] : []));
   filas.sort((a, b) => b.valor - a.valor || a.nombre.localeCompare(b.nombre, 'es'));
   const top = filas.slice(0, limite);
-  const maximo = Math.max(0, ...top.map((f) => f.valor));
+  // Ordenados de mayor a menor y todos > 0: el primero es el máximo de las barras.
+  const maximo = top[0]?.valor ?? 1;
   return top.map((f, i) => ({
     ...f,
     posicion: i + 1,
     texto: formatearMetrica(f.valor, clasificacion.metrica),
-    barra: clasificacion.metrica === 'variacion' ? null : maximo > 0 ? f.valor / maximo : 0,
+    barra: clasificacion.metrica === 'variacion' ? null : f.valor / maximo,
   }));
+}
+
+/** Estado vacío honesto del ranking: por qué no hay ningún territorio que listar con esta métrica. */
+export function textoRankingVacio(metrica: MetricaTerritorial): string {
+  switch (metrica) {
+    case 'reportes':
+    case 'densidad':
+      return 'Ningún territorio tiene reportes publicados con estos filtros: los demás tienen 0 o la cifra oculta por privacidad.';
+    case 'variacion':
+      return 'Ningún territorio con cifras publicadas subió frente al periodo anterior.';
+    case 'aprobacion':
+      return 'Ningún territorio tiene una tasa de aprobación publicada mayor que 0 %.';
+    case 'descarte':
+      return 'Ningún territorio tiene una tasa de descarte publicada mayor que 0 %.';
+  }
 }
 
 // ── Detalle ────────────────────────────────────────────────────────────────────────────
@@ -1175,8 +1212,9 @@ export interface EntradaOpcionMapa {
 }
 
 /**
- * Rótulos directos selectivos: solo los territorios con los mayores valores publicados llevan su nombre sobre el mapa;
- * los demás lo muestran al pasar el puntero o al seleccionarlos (y siempre en el tooltip, el ranking y la tabla).
+ * Rótulos directos selectivos: solo los territorios con los mayores valores publicados (> 0: el ranking) llevan su nombre
+ * sobre el mapa; un territorio sin reportes nunca se rotula. Los demás lo muestran al pasar el puntero o al
+ * seleccionarlos (y siempre en el tooltip y la tabla).
  */
 export const ETIQUETAS_DESTACADAS = 5;
 
@@ -1275,6 +1313,12 @@ export function opcionMapaTerritorial({ nombreMapa, geo, respuesta, clasificacio
       area = colorDe.get(asignacion.clase)!;
       value = asignacion.valor;
       valorTexto = textoValorMetrica(asignacion.valor, clasificacion.metrica);
+    } else if (asignacion.tipo === 'cero') {
+      // 0 publicado: neutro fuera de la rampa, para que el calor resalte donde sí hay reportes.
+      area = colores['--qx-mapa-cero'];
+      value = 0;
+      valorTexto = TEXTO_SIN_REPORTES;
+      nota = '0 reportes publicados en el periodo';
     } else if (asignacion.tipo === 'suprimido') {
       area = colores['--qx-mapa-suprimido'];
       valorTexto = etiquetaOculto(k);
@@ -1350,10 +1394,11 @@ export function resumenMapaTerritorial(respuesta: MapaTerritorialV1, clasificaci
   const { meta } = respuesta;
   const [primero] = rankingTerritorios(clasificacion, nombres, 1);
   const mayor = primero ? ` Mayor valor: ${primero.nombre}, ${textoValorMetrica(primero.valor, clasificacion.metrica)}.` : '';
+  const sinReportes = clasificacion.ceros ? ` ${formatoEntero(clasificacion.ceros)} sin reportes.` : '';
   const ocultos = clasificacion.suprimidos ? ` ${formatoEntero(clasificacion.suprimidos)} con la cifra oculta por privacidad.` : '';
   return (
     `Mapa de ${alcance} coloreado por ${ETIQUETA_METRICA[clasificacion.metrica].toLowerCase()}, del ${meta.desde} al ${meta.hasta}, ` +
-    `con orígenes ${meta.origenes.map((o) => ETIQUETA_ORIGEN[o].toLowerCase()).join(', ')}: ${formatoEntero(meta.territorios_total)} territorios.${ocultos}${mayor}`
+    `con orígenes ${meta.origenes.map((o) => ETIQUETA_ORIGEN[o].toLowerCase()).join(', ')}: ${formatoEntero(meta.territorios_total)} territorios.${sinReportes}${ocultos}${mayor}`
   );
 }
 

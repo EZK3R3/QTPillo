@@ -271,7 +271,7 @@ export const RAMPAS_MAPA = Object.freeze({
   sube: ['--qx-mapa-div-pos-1', '--qx-mapa-div-pos-2', '--qx-mapa-div-pos-3'],
 });
 
-/** Todo relleno que puede tener un territorio: las tres rampas, el cero divergente, lo oculto y el sin dato. */
+/** Todo relleno que puede tener un territorio: las tres rampas, el cero divergente, «Sin reportes», lo oculto y el sin dato. */
 export const RELLENOS_MAPA = Object.freeze([
   ...RAMPAS_MAPA.secuencial,
   ...RAMPAS_MAPA.baja,
@@ -279,6 +279,7 @@ export const RELLENOS_MAPA = Object.freeze([
   ...RAMPAS_MAPA.sube,
   '--qx-mapa-suprimido',
   '--qx-mapa-sin-datos',
+  '--qx-mapa-cero',
 ]);
 
 const NUCLEO = '--qx-mapa-borde-seleccion';

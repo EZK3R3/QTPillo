@@ -299,8 +299,9 @@
 
 /*
  * ── Mapa territorial (§3.4) ─────────────────────────────────────────────────
- * Rampa de calor secuencial de 6 clases (ámbar → rojo, un solo arco de matiz ≤ 40°), divergente 3 + 1 + 3 (azul = baja,
- * gris neutro = sin cambio, naranja-rojo = sube), relleno y trama de lo oculto por privacidad, sin dato, borde entre
+ * Rampa de calor secuencial de 6 clases (ámbar → rojo, un solo arco de matiz ≤ 40°) solo para valores > 0, divergente
+ * 3 + 1 + 3 (azul = baja, gris neutro = sin cambio, naranja-rojo = sube), el neutro «Sin reportes» (0 publicado, fuera de
+ * la rampa), relleno y trama de lo oculto por privacidad, sin dato, borde entre
  * territorios y el anillo doble de selección (núcleo + halo: todo relleno contrasta ≥ 3:1 con uno de los dos). En oscuro
  * la rampa invierte el ancla: la clase baja se acerca al fondo y la alta brilla. Validadas con la skill dataviz
  * (--ordinal) y medidas por scripts/auditar-contraste.mjs.
@@ -312,7 +313,7 @@
   --qx-mapa-div-cero:  #D0CFD2;
   --qx-mapa-div-pos-1: #E29967;  --qx-mapa-div-pos-2: #CF5B28;  --qx-mapa-div-pos-3: #A12D1A;
   --qx-mapa-suprimido: #C5C2CB;  --qx-mapa-suprimido-trama: #65616D;
-  --qx-mapa-sin-datos: #E8E7EB;
+  --qx-mapa-sin-datos: #E8E7EB;  --qx-mapa-cero: #D0CFD2;
   --qx-mapa-borde: #FFFFFF;  --qx-mapa-borde-seleccion: #211C33;  --qx-mapa-resalte: #FFFFFF;
 }
 
@@ -324,7 +325,7 @@
     --qx-mapa-div-cero:  #3D3C40;
     --qx-mapa-div-pos-1: #953922;  --qx-mapa-div-pos-2: #D16022;  --qx-mapa-div-pos-3: #F09C59;
     --qx-mapa-suprimido: #373341;  --qx-mapa-suprimido-trama: #A7A1B2;
-    --qx-mapa-sin-datos: #27252C;
+    --qx-mapa-sin-datos: #27252C;  --qx-mapa-cero: #3D3C40;
     --qx-mapa-borde: #16121F;  --qx-mapa-borde-seleccion: #FFFFFF;  --qx-mapa-resalte: #0F0C17;
   }
 }
@@ -335,6 +336,6 @@
   --qx-mapa-div-cero:  #3D3C40;
   --qx-mapa-div-pos-1: #953922;  --qx-mapa-div-pos-2: #D16022;  --qx-mapa-div-pos-3: #F09C59;
   --qx-mapa-suprimido: #373341;  --qx-mapa-suprimido-trama: #A7A1B2;
-  --qx-mapa-sin-datos: #27252C;
+  --qx-mapa-sin-datos: #27252C;  --qx-mapa-cero: #3D3C40;
   --qx-mapa-borde: #16121F;  --qx-mapa-borde-seleccion: #FFFFFF;  --qx-mapa-resalte: #0F0C17;
 }

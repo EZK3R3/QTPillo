@@ -178,6 +178,13 @@ describe('MapaTerritorialComponent', () => {
     expect(por('kpi-total-tendencia')?.textContent?.trim()).toBe('Sube');
     expect(por('miga-actual')?.textContent?.trim()).toBe('Medellín');
     expect(por('leyenda-suprimido')?.textContent).toContain('Oculto por privacidad (n < 5)');
+    // «Sin reportes» va aparte en la leyenda (con su cuenta y la línea que lo separa del calor) y nunca en el ranking.
+    expect(por('leyenda-sin-reportes')?.querySelector('.etiqueta')?.textContent?.trim()).toBe('Sin reportes');
+    expect(por('leyenda-sin-reportes')?.querySelector('.cuenta')?.textContent?.trim()).toBe('1 territorio');
+    expect(por('leyenda-sin-reportes')?.classList.contains('inicio-estados')).toBe(true);
+    expect(por('leyenda-suprimido')?.classList.contains('inicio-estados')).toBe(false);
+    expect(por('ranking-M05001-C03')).toBeNull();
+    expect(por('ranking-territorios')?.querySelectorAll('li')).toHaveLength(5);
     expect(por('atribucion-mapa')?.textContent).toContain('CC BY-SA 4.0');
     expect(por('licencia-conjunto')?.getAttribute('href')).toBe('https://creativecommons.org/licenses/by-sa/4.0/deed.es');
     expect(por('nota-modificaciones')?.textContent).toContain('geometrías simplificadas');
@@ -312,7 +319,8 @@ describe('MapaTerritorialComponent', () => {
   it('el ranking y «Ir a un territorio» seleccionan; el puntero sobre una fila enfatiza la región', { timeout: 15_000 }, async () => {
     const { por, hasta, pulsar, router, falso, refrescar } = await montar();
     const filas = Array.from(por('ranking-territorios')!.querySelectorAll('li'));
-    expect(filas).toHaveLength(6);
+    // Solo las cinco comunas con reportes publicados: ni la del 0 ni las ocultas.
+    expect(filas).toHaveLength(5);
     expect(filas[0]?.textContent).toContain('Comuna sintética 8');
     por('ranking-M05001-C08')!.dispatchEvent(new Event('mouseenter'));
     await refrescar();
@@ -424,7 +432,7 @@ describe('MapaTerritorialComponent', () => {
     expect(por('aviso-todo-oculto')?.textContent).toContain('Todas las cifras quedan ocultas por privacidad con estos filtros');
     expect(por('aviso-todo-oculto')?.textContent).not.toContain('Ningún territorio alcanza');
     expect(por('kpi-total')?.textContent).toContain('Oculto por privacidad');
-    expect(por('ranking-vacio')).not.toBeNull();
+    expect(por('ranking-vacio')?.textContent?.trim()).toBe('Ningún territorio tiene reportes publicados con estos filtros: los demás tienen 0 o la cifra oculta por privacidad.');
   });
 
   it('detalle del ejemplo del contrato: la partición por vehículo suprimida entera se lee «Oculto por privacidad», nunca 0', { timeout: 15_000 }, async () => {
@@ -480,8 +488,15 @@ describe('MapaTerritorialComponent', () => {
       const base = mapaComunas();
       return { ...base, meta: { ...base.meta, territorios_con_reportes: 0, territorios_suprimidos: 0 }, territorios: base.territorios.map((t) => ({ ...t, n: 0, suprimido: false })) };
     };
-    const { por } = await montar('/mapa', { agregados: async () => vacio() });
+    const { por, raiz } = await montar('/mapa', { agregados: async () => vacio() });
     expect(por('aviso-sin-reportes')?.textContent).toContain('las comunas y corregimientos de Medellín');
+    // Todo en 0: la leyenda solo trae «Sin reportes» con su cuenta (sin clases de calor) y el ranking queda vacío.
+    const entradas = Array.from(por('leyenda-mapa')!.querySelectorAll('li')).map((li) => li.getAttribute('data-testid'));
+    expect(entradas).toEqual(['leyenda-sin-reportes']);
+    expect(por('leyenda-sin-reportes')?.querySelector('.cuenta')?.textContent?.trim()).toBe('8 territorios');
+    expect(por('leyenda-sin-reportes')?.classList.contains('inicio-estados')).toBe(false);
+    expect(por('ranking-vacio')).not.toBeNull();
+    expect(raiz().querySelector('[data-testid^="ranking-M05001"]')).toBeNull();
   });
 
   it('errores MAPT-*: rol, forma y geometría se muestran con su código sin texto crudo', { timeout: 15_000 }, async () => {

@@ -62,6 +62,7 @@ import {
   opcionMapaTerritorial,
   rankingTerritorios,
   resumenMapaTerritorial,
+  textoRankingVacio,
   tituloLeyenda,
   traducirErrorTerritorial,
   type ColoresSerie,
@@ -220,6 +221,7 @@ const CAMBIAN_VISTA: readonly (keyof EstadoTerritorial)[] = ['nivel', 'padre'];
               <div class="tarjeta">
                 <qx-ranking-territorios
                   [titulo]="tituloRanking()"
+                  [vacio]="rankingVacio()"
                   [filas]="v.ranking"
                   [seleccionado]="estado().sel"
                   [sobre]="sobre()"
@@ -373,6 +375,7 @@ export class MapaTerritorialComponent {
   });
   protected readonly tituloMapa = computed(() => `${ETIQUETA_METRICA[this.estado().metrica]} · ${this.primeraMayuscula(this.alcance())}`);
   protected readonly tituloRanking = computed(() => this.tituloDeRanking(this.estado().metrica));
+  protected readonly rankingVacio = computed(() => textoRankingVacio(this.estado().metrica));
   private readonly propiedadesPorId = computed(() => new Map((this.geo()?.features ?? []).map((f) => [f.id, f.properties] as const)));
   protected readonly territoriosOrdenados = computed(() =>
     (this.respuesta()?.territorios ?? []).map((t) => ({ id: t.id, nombre: nombreTerritorio(t.id, this.nombres()) })).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')),

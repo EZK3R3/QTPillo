@@ -77,8 +77,10 @@ import {
   textoLq,
   textoMediana,
   textoProfundizar,
+  textoRankingVacio,
   textoValorMetrica,
   tituloLeyenda,
+  TOKENS_SECUENCIALES,
   traducirErrorTerritorial,
   umbralesDivergentes,
   validarFiltros,
@@ -259,7 +261,7 @@ describe('mapa territorial: verificación de las respuestas (fallo cerrado)', ()
 });
 
 describe('mapa territorial: métricas y clases', () => {
-  it('lee cada métrica: lo suprimido gana y una derivada nula es «sin dato» con su motivo', () => {
+  it('lee cada métrica: lo suprimido gana, un 0 publicado es «Sin reportes» (salvo en la variación) y una derivada nula es «sin dato» con su motivo', () => {
     expect(lecturaMetrica(filaBase({ suprimido: true, n: null }), 'densidad', 5)).toEqual({ tipo: 'suprimido' });
     expect(lecturaMetrica(filaBase({}), 'reportes', 5)).toEqual({ tipo: 'valor', valor: 10 });
     expect(lecturaMetrica(filaBase({}), 'densidad', 5)).toEqual({ tipo: 'valor', valor: 2 });
@@ -271,7 +273,13 @@ describe('mapa territorial: métricas y clases', () => {
     expect(lecturaMetrica(filaBase({}), 'aprobacion', 5)).toEqual({ tipo: 'valor', valor: 0.5 });
     expect(lecturaMetrica(filaBase({ tasa_aprobacion: null }), 'aprobacion', 7)).toMatchObject({ motivo: 'Menos de 7 decisiones publicadas' });
     expect(lecturaMetrica(filaBase({}), 'descarte', 5)).toEqual({ tipo: 'valor', valor: 0.1 });
-    expect(lecturaMetrica(filaBase({ tasa_descarte: null, n: 0 }), 'descarte', 5)).toMatchObject({ motivo: 'Sin reportes' });
+    for (const metrica of ['reportes', 'densidad', 'aprobacion', 'descarte'] as const) {
+      expect(lecturaMetrica(filaBase({ n: 0, densidad_km2: 0, tasa_aprobacion: null, tasa_descarte: null }), metrica, 5), metrica).toEqual({ tipo: 'cero' });
+    }
+    // En la variación cuenta la diferencia: 0 frente a 8 es una bajada del 100 %, no «Sin reportes».
+    expect(lecturaMetrica(filaBase({ n: 0, variacion: -1 }), 'variacion', 5)).toEqual({ tipo: 'valor', valor: -1 });
+    // Una tasa del 0 % en un territorio con reportes sí es un valor.
+    expect(lecturaMetrica(filaBase({ tasa_descarte: 0 }), 'descarte', 5)).toEqual({ tipo: 'valor', valor: 0 });
     expect(lecturaMetrica(filaBase({ tasa_descarte: null }), 'descarte', 5)).toMatchObject({ motivo: 'Descartes ocultos por privacidad' });
   });
 
@@ -305,35 +313,44 @@ describe('mapa territorial: métricas y clases', () => {
     expect(umbralesDivergentes([0.5, -0.5])).toEqual([0.5]);
   });
 
-  it('clasifica los reportes de las comunas en la rampa secuencial: 0 en la clase 1, lo oculto aparte', () => {
+  it('clasifica los reportes de las comunas: el calor solo sobre n > 0 (desde la clase 1), el 0 «Sin reportes» y lo oculto aparte', () => {
     const c = clasificar(mapaComunas(), 'reportes');
     expect(c.escala).toBe('secuencial');
+    expect(c.ceros).toBe(1);
     expect(c.suprimidos).toBe(2);
     expect(c.sinDato).toBe(0);
     expect(c.clases.map((k) => [k.etiqueta, k.token, k.territorios])).toEqual([
-      ['0', '--qx-mapa-sec-1', 1],
-      ['7', '--qx-mapa-sec-2', 1],
-      ['12', '--qx-mapa-sec-3', 1],
+      ['7', '--qx-mapa-sec-1', 1],
+      ['12', '--qx-mapa-sec-2', 1],
       ['25', '--qx-mapa-sec-4', 1],
       ['45', '--qx-mapa-sec-5', 1],
       ['60', '--qx-mapa-sec-6', 1],
     ]);
+    expect(c.clases.some((k) => k.min === 0)).toBe(false);
+    expect(c.asignaciones.get('M05001-C03')).toEqual({ tipo: 'cero' });
     expect(c.asignaciones.get('M05001-C04')).toEqual({ tipo: 'suprimido' });
-    expect(c.asignaciones.get('M05001-C08')).toEqual({ tipo: 'clase', clase: 'clase-6', valor: 60 });
+    expect(c.asignaciones.get('M05001-C08')).toEqual({ tipo: 'clase', clase: 'clase-5', valor: 60 });
+    // Todo en 0: ninguna clase de calor, solo «Sin reportes».
+    const todoCero = clasificar({ ...mapaComunas(), territorios: [filaBase({ n: 0 }), filaBase({ id: 'M05001-C02', n: 0 })] }, 'reportes');
+    expect([todoCero.clases, todoCero.ceros]).toEqual([[], 2]);
   });
 
   it('con una sola clase positiva usa un paso medio-alto y las tasas se rotulan en porcentaje', () => {
     // El ejemplo del contrato publica un 0 y una sola cifra positiva.
     const positiva = MAPA_BARRIOS_C14.territorios.find((t) => !t.suprimido && (t.n ?? 0) > 0)!.n!;
     const unica = clasificar(MAPA_BARRIOS_C14, 'reportes');
-    expect(unica.clases.map((c) => [c.etiqueta, c.token])).toEqual([
-      ['0', '--qx-mapa-sec-1'],
-      [String(positiva), '--qx-mapa-sec-4'],
-    ]);
+    expect(unica.clases.map((c) => [c.etiqueta, c.token])).toEqual([[String(positiva), '--qx-mapa-sec-4']]);
+    expect(unica.ceros).toBe(MAPA_BARRIOS_C14.territorios.filter((t) => t.n === 0).length);
     const tasas = clasificar(mapaComunas(), 'aprobacion');
     expect(tasas.clases.map((c) => c.etiqueta)).toEqual(['50 %', '60 %', '75 %', '80 %']);
-    expect(tasas.sinDato).toBe(2);
-    expect(clasificar(mapaComunas(), 'densidad').clases[1]?.etiqueta).toBe('5,7');
+    expect([tasas.ceros, tasas.sinDato]).toEqual([1, 1]);
+    expect(clasificar(mapaComunas(), 'densidad').clases[0]?.etiqueta).toBe('5,7');
+    // Una tasa del 0 % con reportes conserva su clase propia, la más cercana al fondo.
+    const descarte = clasificar({ ...mapaComunas(), territorios: [filaBase({ tasa_descarte: 0 }), filaBase({ id: 'M05001-C02', tasa_descarte: 0.3 })] }, 'descarte');
+    expect(descarte.clases.map((c) => [c.etiqueta, c.token])).toEqual([
+      ['0 %', '--qx-mapa-sec-1'],
+      ['30 %', '--qx-mapa-sec-4'],
+    ]);
     const densidadAlta = clasificar({ ...mapaComunas(), territorios: [filaBase({ densidad_km2: 12.5 }), filaBase({ id: 'M05001-C02', densidad_km2: 30 })] }, 'densidad');
     expect(densidadAlta.clases.map((c) => c.etiqueta)).toEqual(['13', '30']);
   });
@@ -361,6 +378,9 @@ describe('mapa territorial: métricas y clases', () => {
     const vacia = clasificar(mapaComunasPocosReales(), 'variacion');
     expect(vacia.clases.map((k) => k.id)).toEqual(['cero']);
     expect(vacia.sinDato).toBe(2);
+    // En la variación nunca hay «Sin reportes»: 0 % sigue siendo el neutro divergente.
+    expect(vacia.ceros).toBe(0);
+    expect(dos.asignaciones.get('M05001-C02')).toEqual({ tipo: 'clase', clase: 'cero', valor: 0 });
   });
 
   it('formatea valores por métrica en es-CO, con signo en la variación', () => {
@@ -379,12 +399,26 @@ describe('mapa territorial: métricas y clases', () => {
     expect(textoValorMetrica(0.1, 'descarte')).toBe('10 % descartados');
   });
 
-  it('la leyenda trae las clases, lo oculto con trama y su k, y el sin dato solo si lo hay', () => {
+  it('la leyenda trae las clases de calor y, aparte, «Sin reportes» con su cuenta, lo oculto con trama y su k, y el sin dato solo si lo hay', () => {
     const leyenda = leyendaMapa(clasificar(mapaComunas(), 'reportes'), 5);
-    expect(leyenda.at(-1)).toEqual({ id: 'suprimido', token: '--qx-mapa-suprimido', etiqueta: 'Oculto por privacidad (n < 5)', cuenta: 2, trama: true });
+    expect(leyenda.map((e) => [e.id, e.grupo])).toEqual([
+      ['clase-1', 'escala'],
+      ['clase-2', 'escala'],
+      ['clase-3', 'escala'],
+      ['clase-4', 'escala'],
+      ['clase-5', 'escala'],
+      ['sin-reportes', 'estado'],
+      ['suprimido', 'estado'],
+    ]);
+    expect(leyenda.find((e) => e.id === 'sin-reportes')).toEqual({ id: 'sin-reportes', token: '--qx-mapa-cero', etiqueta: 'Sin reportes', cuenta: 1, trama: false, grupo: 'estado' });
+    expect(leyenda.at(-1)).toEqual({ id: 'suprimido', token: '--qx-mapa-suprimido', etiqueta: 'Oculto por privacidad (n < 5)', cuenta: 2, trama: true, grupo: 'estado' });
     expect(leyenda.some((e) => e.id === 'sin-dato')).toBe(false);
+    // «Sin reportes» nunca usa un paso de la rampa de calor.
+    expect(TOKENS_SECUENCIALES).not.toContain(leyenda.find((e) => e.id === 'sin-reportes')?.token);
     const conSinDato = leyendaMapa(clasificar(mapaComunas(), 'aprobacion'), 5);
-    expect(conSinDato.at(-1)).toMatchObject({ id: 'sin-dato', etiqueta: 'Sin dato', cuenta: 2, trama: false });
+    expect(conSinDato.at(-1)).toMatchObject({ id: 'sin-dato', etiqueta: 'Sin dato', cuenta: 1, trama: false, grupo: 'estado' });
+    // La variación no tiene «Sin reportes»: su neutro es la clase «sin cambio» de la escala.
+    expect(leyendaMapa(clasificar(mapaComunas(), 'variacion'), 5).some((e) => e.id === 'sin-reportes')).toBe(false);
     expect(etiquetaOculto(10)).toBe('Oculto por privacidad (n < 10)');
     expect(['reportes', 'densidad', 'variacion', 'aprobacion', 'descarte'].map((m) => tituloLeyenda(m as never))).toEqual([
       'Reportes por territorio',
@@ -517,7 +551,7 @@ describe('mapa territorial: KPIs, ranking y concentración', () => {
     expect(clasificacion.suprimidos).toBe(barrios.territorios.length);
     expect(clasificacion.clases).toEqual([]);
     expect(rankingTerritorios(clasificacion, NOMBRES)).toEqual([]);
-    expect(leyendaMapa(clasificacion, 5)).toEqual([{ id: 'suprimido', token: '--qx-mapa-suprimido', etiqueta: 'Oculto por privacidad (n < 5)', cuenta: 4, trama: true }]);
+    expect(leyendaMapa(clasificacion, 5)).toEqual([{ id: 'suprimido', token: '--qx-mapa-suprimido', etiqueta: 'Oculto por privacidad (n < 5)', cuenta: 4, trama: true, grupo: 'estado' }]);
     const kpis = kpisTerritoriales(barrios, 'El Poblado');
     expect(kpis.find((k) => k.testid === 'kpi-origenes')?.valor).toBe('Oculto por privacidad');
     expect(kpis.find((k) => k.testid === 'kpi-concentracion')?.valor).toBe('Oculto por privacidad');
@@ -542,24 +576,39 @@ describe('mapa territorial: KPIs, ranking y concentración', () => {
     expect(mixto.find((k) => k.testid === 'kpi-origenes')?.valor).toBe('Reales 158 · Simulados oculto');
   });
 
-  it('ranking: publicados de mayor a menor, empate por nombre, barras relativas, nunca lo oculto', () => {
+  it('ranking: solo publicados con valor > 0, de mayor a menor, empate por nombre, barras relativas, nunca lo oculto ni un 0', () => {
     const ranking = rankingTerritorios(clasificar(mapaComunas(), 'reportes'), NOMBRES);
+    // Cinco de ocho: la comuna 3 (0 publicado) y las dos ocultas no entran; la lista es más corta que el límite.
     expect(ranking.map((f) => [f.posicion, f.nombre, f.texto])).toEqual([
       [1, 'Comuna sintética 8', '60'],
       [2, 'Comuna sintética 1', '45'],
       [3, 'Comuna sintética 6', '25'],
       [4, 'Comuna sintética 2', '12'],
       [5, 'Comuna sintética 5', '7'],
-      [6, 'Comuna sintética 3', '0'],
     ]);
     expect(ranking[0]?.barra).toBe(1);
-    expect(ranking.at(-1)?.barra).toBe(0);
+    expect(ranking.at(-1)?.barra).toBeCloseTo(7 / 60, 6);
+    expect(ranking.every((f) => f.valor > 0)).toBe(true);
     expect(rankingTerritorios(clasificar(mapaComunas(), 'reportes'), NOMBRES, 2)).toHaveLength(2);
     const empate = clasificar({ ...mapaComunas(), territorios: [filaBase({ id: 'M05001-C02' }), filaBase({ id: 'M05001-C01' })] }, 'reportes');
     expect(rankingTerritorios(empate, NOMBRES).map((f) => f.id)).toEqual(['M05001-C01', 'M05001-C02']);
     expect(rankingTerritorios(clasificar(mapaComunas(), 'variacion'), NOMBRES)[0]).toMatchObject({ texto: '+50 %', barra: null });
-    const ceros = clasificar({ ...mapaComunas(), territorios: [filaBase({ n: 0 })] }, 'reportes');
-    expect(rankingTerritorios(ceros, NOMBRES)[0]?.barra).toBe(0);
+    // Solo ceros: estado vacío (nunca una fila con 0).
+    const ceros = clasificar({ ...mapaComunas(), territorios: [filaBase({ n: 0 }), filaBase({ id: 'M05001-C02', n: 0 })] }, 'reportes');
+    expect(rankingTerritorios(ceros, NOMBRES)).toEqual([]);
+    // Una tasa del 0 % tampoco entra; en la variación solo los que subieron.
+    const descarte = clasificar({ ...mapaComunas(), territorios: [filaBase({ tasa_descarte: 0 }), filaBase({ id: 'M05001-C02', tasa_descarte: 0.3 })] }, 'descarte');
+    expect(rankingTerritorios(descarte, NOMBRES).map((f) => f.id)).toEqual(['M05001-C02']);
+    expect(rankingTerritorios(clasificar(mapaComunas(), 'variacion'), NOMBRES).every((f) => f.valor > 0)).toBe(true);
+    expect(rankingTerritorios(clasificar(mapaComunasPocosReales(), 'variacion'), NOMBRES)).toEqual([]);
+  });
+
+  it('el estado vacío del ranking dice por qué según la métrica', () => {
+    expect(textoRankingVacio('reportes')).toBe('Ningún territorio tiene reportes publicados con estos filtros: los demás tienen 0 o la cifra oculta por privacidad.');
+    expect(textoRankingVacio('densidad')).toBe(textoRankingVacio('reportes'));
+    expect(textoRankingVacio('variacion')).toBe('Ningún territorio con cifras publicadas subió frente al periodo anterior.');
+    expect(textoRankingVacio('aprobacion')).toContain('tasa de aprobación publicada mayor que 0 %');
+    expect(textoRankingVacio('descarte')).toContain('tasa de descarte publicada mayor que 0 %');
   });
 });
 
@@ -650,8 +699,9 @@ describe('mapa territorial: detalle', () => {
 });
 
 describe('mapa territorial: ECharts', () => {
-  it('lee los 19 tokens del mapa del estilo calculado, recortados', () => {
-    expect(Object.keys(PALETA.colores)).toHaveLength(19);
+  it('lee los 20 tokens del mapa del estilo calculado, recortados', () => {
+    expect(Object.keys(PALETA.colores)).toHaveLength(20);
+    expect(PALETA.colores).toHaveProperty('--qx-mapa-cero');
     expect(PALETA.colores['--qx-mapa-sec-1']).toBe('#000010');
     expect(PALETA.texto).toBe('#111111');
   });
@@ -692,6 +742,13 @@ describe('mapa territorial: ECharts', () => {
     // Rótulos directos solo en los cinco con mayor valor publicado.
     expect(serie.data.filter((d) => d.label.show).map((d) => d.name).sort()).toEqual(['M05001-C01', 'M05001-C02', 'M05001-C05', 'M05001-C06', 'M05001-C08']);
     expect(porId.get('M05001-C08')).toMatchObject({ value: 60, valorTexto: '60 reportes', itemStyle: { areaColor: PALETA.colores['--qx-mapa-sec-6'] } });
+    // El 0 publicado: neutro «Sin reportes», nunca el primer paso de la rampa, y sin rótulo.
+    const cero = porId.get('M05001-C03')!;
+    expect(cero).toMatchObject({ value: 0, valorTexto: 'Sin reportes', nota: '0 reportes publicados en el periodo', label: { show: false } });
+    expect(cero.itemStyle.areaColor).toBe(PALETA.colores['--qx-mapa-cero']);
+    expect(cero.itemStyle.areaColor).not.toBe(PALETA.colores['--qx-mapa-sec-1']);
+    expect(cero.itemStyle.decal).toBeUndefined();
+    expect(porId.get('M05001-C05')?.itemStyle.areaColor).toBe(PALETA.colores['--qx-mapa-sec-1']);
     const oculta = porId.get('M05001-C04')!;
     expect(oculta).toMatchObject({ value: null, valorTexto: 'Oculto por privacidad (n < 5)' });
     expect(oculta.itemStyle.areaColor).toBe(PALETA.colores['--qx-mapa-suprimido']);
@@ -700,8 +757,9 @@ describe('mapa territorial: ECharts', () => {
     expect(JSON.stringify(serie.data)).not.toMatch(/latitud|ubicacion|reporte_id/);
 
     const tasas = opcionMapaTerritorial({ nombreMapa: 'x', geo: GEOJSON_COMUNAS, respuesta, clasificacion: clasificar(respuesta, 'aprobacion'), paleta: PALETA }) as typeof opcion;
-    const sinDato = tasas.series[0]!.data.find((d) => d.name === 'M05001-C03')!;
+    const sinDato = tasas.series[0]!.data.find((d) => d.name === 'M05001-C05')!;
     expect(sinDato).toMatchObject({ valorTexto: 'Sin dato', nota: 'Menos de 5 decisiones publicadas', itemStyle: { areaColor: PALETA.colores['--qx-mapa-sin-datos'] } });
+    expect(tasas.series[0]!.data.find((d) => d.name === 'M05001-C03')).toMatchObject({ valorTexto: 'Sin reportes', itemStyle: { areaColor: PALETA.colores['--qx-mapa-cero'] } });
 
     const nombreLargo = { ...GEOJSON_COMUNAS, features: GEOJSON_COMUNAS.features.map((f, i) => (i ? f : { ...f, properties: { ...f.properties, nombre: 'Un nombre de comuna muy largo para la etiqueta' } })) };
     const larga = opcionMapaTerritorial({ nombreMapa: 'x', geo: nombreLargo, respuesta, clasificacion, paleta: PALETA }) as typeof opcion;
@@ -750,12 +808,13 @@ describe('mapa territorial: ECharts', () => {
     const resumen = resumenMapaTerritorial(respuesta, clasificar(respuesta, 'reportes'), NOMBRES, 'las comunas de Medellín');
     expect(resumen).toBe(
       'Mapa de las comunas de Medellín coloreado por reportes, del 2026-08-29 al 2026-09-27, con orígenes reales, simulados: 8 territorios. ' +
-        '2 con la cifra oculta por privacidad. Mayor valor: Comuna sintética 8, 60 reportes.',
+        '1 sin reportes. 2 con la cifra oculta por privacidad. Mayor valor: Comuna sintética 8, 60 reportes.',
     );
     const vacio = mapaComunasPocosReales();
     expect(resumenMapaTerritorial(vacio, clasificar(vacio, 'variacion'), NOMBRES, 'x')).not.toContain('Mayor valor');
     const sinOcultos = { ...respuesta, territorios: respuesta.territorios.filter((t) => !t.suprimido), meta: { ...respuesta.meta, territorios_total: 6 } };
     expect(resumenMapaTerritorial(sinOcultos, clasificar(sinOcultos, 'reportes'), NOMBRES, 'x')).not.toContain('oculta');
+    expect(resumenMapaTerritorial(respuesta, clasificar(respuesta, 'variacion'), NOMBRES, 'x')).not.toContain('sin reportes');
   });
 });
 

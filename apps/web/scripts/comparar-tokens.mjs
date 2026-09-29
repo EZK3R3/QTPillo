@@ -71,6 +71,7 @@ export const MAPA_TOKENS = Object.freeze({
   'color.mapa.suprimido.fill': '--qx-mapa-suprimido',
   'color.mapa.suprimido.trama': '--qx-mapa-suprimido-trama',
   'color.mapa.sin_datos': '--qx-mapa-sin-datos',
+  'color.mapa.cero': '--qx-mapa-cero',
   'color.mapa.borde.default': '--qx-mapa-borde',
   'color.mapa.borde.seleccion': '--qx-mapa-borde-seleccion',
   'color.mapa.resalte': '--qx-mapa-resalte',
