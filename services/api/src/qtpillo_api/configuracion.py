@@ -11,6 +11,13 @@ Las guardas viven en `qtpillo_adaptadores.configuracion` (compartidas con el ser
   `QTPILLO_ASISTENTE_BASE_URL` (defecto `https://litellm.quipux.com/v1`) solo admite hosts de `HOSTS_APROBADOS_INNTI`
   por HTTPS; loopback solo cuando `SUPABASE_URL` también es loopback (entorno local). Modelo, razonamiento y límites
   tienen valores por defecto y rangos acotados.
+- Voz (DA-74): `QTPILLO_VOZ_HABILITADA` (defecto 1) y `QTPILLO_VOZ_MODELO` (defecto
+  `/app/modelos/voz/es_ES-carlfm-x_low.onnx`; la configuración de Piper es `<modelo>.json`), un archivo `.onnx` cuyo
+  nombre es el de la voz (letras, dígitos, punto, guion y guion bajo, hasta 64). Hilos (2) × concurrencia (1) no pasan
+  de `MAX_NUCLEOS_VOZ`; cola, espera, topes y límites de costo tienen valores por defecto y rangos acotados;
+  `QTPILLO_VOZ_MAX_CARACTERES` no pasa de 300, el `maxLength` de `voz_solicitud.v1`, y `QTPILLO_VOZ_MAX_NORMALIZADOS`
+  no pasa de 600. Que el modelo exista no se comprueba aquí: sin él la API arranca y `GET /v1/voz` dice
+  `disponible: false`.
 """
 
 from __future__ import annotations
@@ -48,6 +55,10 @@ from qtpillo_adaptadores.configuracion import (
 from qtpillo_adaptadores.innti import MODELO_POR_DEFECTO, RAZONAMIENTO_POR_DEFECTO, RAZONAMIENTOS
 
 PATRON_MODELO_ASISTENTE = re.compile(r"^[A-Za-z0-9._:/-]{1,60}$")
+PATRON_NOMBRE_VOZ = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+MODELO_VOZ_POR_DEFECTO = "/app/modelos/voz/es_ES-carlfm-x_low.onnx"
+# La voz nunca ocupa todos los núcleos del VPS (4 vCPU compartidos con el worker): hilos × concurrencia ≤ 2.
+MAX_NUCLEOS_VOZ = 2
 VERDADEROS = frozenset({"1", "true", "si", "sí", "yes", "on"})
 FALSOS = frozenset({"", "0", "false", "no", "off"})
 # variable → (defecto, mínimo, máximo)
@@ -57,6 +68,20 @@ LIMITES_ASISTENTE = {
     "QTPILLO_ASISTENTE_CONCURRENCIA": (6, 1, 200),
     "QTPILLO_ASISTENTE_GLOBAL_POR_MINUTO": (60, 1, 10000),
     "QTPILLO_ASISTENTE_DIARIO": (1500, 1, 1_000_000),
+}
+# variable → (defecto, mínimo, máximo), en el orden de los campos de `ConfiguracionVoz` tras `habilitada` y `modelo`
+LIMITES_VOZ = {
+    "QTPILLO_VOZ_HILOS": (2, 1, 2),
+    "QTPILLO_VOZ_CONCURRENCIA": (1, 1, 2),
+    "QTPILLO_VOZ_EN_ESPERA": (4, 0, 16),
+    "QTPILLO_VOZ_EN_CURSO_POR_IDENTIDAD": (2, 1, 4),
+    "QTPILLO_VOZ_ESPERA_SEGUNDOS": (8, 1, 30),
+    "QTPILLO_VOZ_MAX_CARACTERES": (300, 1, 300),
+    "QTPILLO_VOZ_MAX_NORMALIZADOS": (600, 50, 600),
+    "QTPILLO_VOZ_MAX_FRASES": (6, 1, 8),
+    "QTPILLO_VOZ_CARACTERES_POR_VENTANA": (15_000, 1_000, 1_000_000),
+    "QTPILLO_VOZ_VENTANA_SEGUNDOS": (600, 10, 86_400),
+    "QTPILLO_VOZ_CARACTERES_POR_MINUTO": (6_000, 1_000, 1_000_000),
 }
 
 
@@ -70,6 +95,37 @@ class LimitesAsistente:
     concurrencia: int = 6
     global_por_minuto: int = 60
     diario: int = 1500
+
+
+@dataclass(frozen=True)
+class ConfiguracionVoz:
+    """Voz de QTPillo (DA-74): modelo Piper en ONNX; hilos de ONNX Runtime y síntesis simultáneas (su producto no pasa
+    de `MAX_NUCLEOS_VOZ`); cola acotada, espera máxima para empezar y peticiones en curso por identidad; topes de lo
+    recibido y de lo que se lee (caracteres normalizados y frases); y límites de costo por identidad y del proceso."""
+
+    habilitada: bool = True
+    modelo: Path = Path(MODELO_VOZ_POR_DEFECTO)
+    hilos: int = 2
+    concurrencia: int = 1
+    en_espera: int = 4
+    en_curso_por_identidad: int = 2
+    espera_segundos: int = 8
+    max_caracteres: int = 300
+    max_normalizados: int = 600
+    max_frases: int = 6
+    caracteres_por_ventana: int = 15_000
+    ventana_segundos: int = 600
+    caracteres_por_minuto: int = 6_000
+
+    @property
+    def ruta_configuracion(self) -> Path:
+        """`<modelo>.json`, la configuración de Piper que acompaña al modelo."""
+        return self.modelo.with_name(f"{self.modelo.name}.json")
+
+    @property
+    def nombre(self) -> str:
+        """Nombre de la voz: el del archivo sin `.onnx` (`es_ES-carlfm-x_low`); nunca la ruta."""
+        return self.modelo.stem
 
 
 @dataclass(frozen=True, repr=False)
@@ -95,6 +151,7 @@ class Configuracion:
     asistente_razonamiento: str = RAZONAMIENTO_POR_DEFECTO
     innti_api_key: str = field(default="", repr=False)
     asistente_limites: LimitesAsistente = LimitesAsistente()
+    voz: ConfiguracionVoz = ConfiguracionVoz()
 
     @property
     def asistente_configurado(self) -> bool:
@@ -120,7 +177,8 @@ class Configuracion:
             f"ots_calendars={self.ots_calendars!r}, cors_origenes={self.cors_origenes!r}, host={self.host!r}, "
             f"port={self.port}, log_level={self.log_level!r}, refs_permitidos={sorted(self.refs_permitidos)!r}, "
             f"jwt_algoritmos={self.jwt_algoritmos!r}, asistente_configurado={self.asistente_configurado}, "
-            f"asistente_modelo={self.asistente_modelo!r})"
+            f"asistente_modelo={self.asistente_modelo!r}, voz_habilitada={self.voz.habilitada}, "
+            f"voz={self.voz.nombre!r})"
         )
 
     __str__ = __repr__
@@ -166,6 +224,17 @@ class Configuracion:
             permitir_loopback=es_loopback(urlsplit(supabase_url).hostname),
         )
         limites = LimitesAsistente(*(_entero(env, nombre, *rango) for nombre, rango in LIMITES_ASISTENTE.items()))
+        voz = ConfiguracionVoz(
+            _booleano(env, "QTPILLO_VOZ_HABILITADA", defecto=True),
+            _modelo_voz(env.get("QTPILLO_VOZ_MODELO")),
+            *(_entero(env, nombre, *rango) for nombre, rango in LIMITES_VOZ.items()),
+        )
+        if voz.hilos * voz.concurrencia > MAX_NUCLEOS_VOZ:
+            raise ErrorConfiguracion(
+                f"QTPILLO_VOZ_HILOS x QTPILLO_VOZ_CONCURRENCIA: como mucho {MAX_NUCLEOS_VOZ} nucleos para la voz"
+            )
+        if voz.max_normalizados < voz.max_caracteres:
+            raise ErrorConfiguracion("QTPILLO_VOZ_MAX_NORMALIZADOS: no menor que QTPILLO_VOZ_MAX_CARACTERES")
 
         return cls(
             supabase_url=supabase_url,
@@ -187,6 +256,7 @@ class Configuracion:
             asistente_razonamiento=razonamiento,
             innti_api_key=clave_innti,
             asistente_limites=limites,
+            voz=voz,
         )
 
     @classmethod
@@ -201,13 +271,27 @@ class Configuracion:
         )
 
 
-def _booleano(env: Mapping[str, str], nombre: str) -> bool:
+def _booleano(env: Mapping[str, str], nombre: str, *, defecto: bool = False) -> bool:
     valor = (env.get(nombre) or "").strip().lower()
+    if not valor:
+        return defecto
     if valor in VERDADEROS:
         return True
     if valor in FALSOS:
         return False
     raise ErrorConfiguracion(f"{nombre}: 1 o 0")
+
+
+def _modelo_voz(valor: str | None) -> Path:
+    """Ruta del `.onnx` de la voz; el nombre del archivo es el de la voz. El mensaje de error no repite la ruta."""
+    texto = (valor or "").strip() or MODELO_VOZ_POR_DEFECTO
+    ruta = Path(texto)
+    if "\x00" in texto or ruta.suffix.lower() != ".onnx" or not PATRON_NOMBRE_VOZ.fullmatch(ruta.stem):
+        raise ErrorConfiguracion(
+            "QTPILLO_VOZ_MODELO: ruta a un archivo .onnx cuyo nombre tenga solo letras, digitos, punto, guion o guion "
+            "bajo (hasta 64)"
+        )
+    return ruta
 
 
 def _entero(env: Mapping[str, str], nombre: str, defecto: int, minimo: int, maximo: int) -> int:
@@ -226,8 +310,12 @@ def _entero(env: Mapping[str, str], nombre: str, defecto: int, minimo: int, maxi
 __all__ = [
     "ALGORITMOS_ASIMETRICOS",
     "LIMITES_ASISTENTE",
+    "LIMITES_VOZ",
+    "MAX_NUCLEOS_VOZ",
+    "MODELO_VOZ_POR_DEFECTO",
     "LimitesAsistente",
     "Configuracion",
+    "ConfiguracionVoz",
     "ErrorConfiguracion",
     "HOSTS_LOOPBACK",
     "LONGITUD_MINIMA_CLAVE_RECIBO",

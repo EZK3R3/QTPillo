@@ -295,6 +295,10 @@ describe('AppComponent (superficie backoffice, DA-54)', () => {
     expect(el.querySelector('footer.pie [data-testid="pie-personal-terminos"]')?.getAttribute('href')).toBe('https://portal.qtpillo.test/terminos');
     expect(el.querySelector('[data-testid="pie-portal"]')).toBeNull();
     expect(el.querySelector('[data-testid="nav-mas"]')).toBeNull();
+    // «Ajustes de accesibilidad» también en la cabecera del personal, junto al tema.
+    const accesibilidad = el.querySelector('header.cabecera.personal .acciones qx-boton-accesibilidad');
+    expect(accesibilidad?.querySelector('[data-testid="btn-accesibilidad"]')).not.toBeNull();
+    expect(accesibilidad?.nextElementSibling?.tagName).toBe('QX-TEMA-TOGGLE');
   });
 
   it('sin PUBLIC_PORTAL_URL (desarrollo) no pinta enlaces al portal', async () => {
@@ -643,12 +647,30 @@ describe('AppComponent (ranuras de privacidad y accesibilidad)', () => {
     expect(el.querySelector('[data-testid="pie-portal"]')).toBeNull();
   });
 
-  it('en la interfaz del backoffice no hay botón de accesibilidad ni su reserva', async () => {
-    const { fixture, el } = await montarEn('/backoffice');
-    expect(el.querySelector('.qx-reserva-boton')).toBeNull();
-    await completarDiferidos(fixture);
-    expect(el.querySelector('qx-boton-accesibilidad')).toBeNull();
-    expect(el.querySelector('[data-testid="btn-accesibilidad"]')).toBeNull();
+  for (const url of ['/backoffice', '/entrar']) {
+    it(`${url}: la cabecera del personal también lleva «Ajustes de accesibilidad», diferido con su hueco y junto al tema`, async () => {
+      const { fixture, el } = await montarEn(url);
+      expect(el.querySelector('header.cabecera')?.classList.contains('personal')).toBe(true);
+      const reserva = el.querySelector('header.cabecera .acciones .qx-reserva-boton');
+      expect(reserva?.getAttribute('aria-hidden')).toBe('true');
+      expect(reserva?.nextElementSibling?.tagName).toBe('QX-TEMA-TOGGLE');
+      // «Más» sigue siendo solo de la barra ciudadana.
+      expect(el.querySelector('nav.nav-movil .qx-reserva-boton')).toBeNull();
+
+      await completarDiferidos(fixture);
+      expect(el.querySelector('header.cabecera .qx-reserva-boton')).toBeNull();
+      const anfitrion = el.querySelector('header.cabecera .acciones qx-boton-accesibilidad')!;
+      expect(anfitrion.nextElementSibling?.tagName).toBe('QX-TEMA-TOGGLE');
+      const boton = anfitrion.querySelector<HTMLButtonElement>('[data-testid="btn-accesibilidad"]')!;
+      boton.click();
+      expect(panel.abrir).toHaveBeenCalledWith(boton);
+      expect(el.querySelector('[data-testid="etiqueta-entorno"]')).not.toBeNull();
+    });
+  }
+
+  it('en la interfaz ciudadana la cabecera no lleva la clase del personal', async () => {
+    const { el } = await montarEn('/');
+    expect(el.querySelector('header.cabecera')?.classList.contains('personal')).toBe(false);
   });
 });
 

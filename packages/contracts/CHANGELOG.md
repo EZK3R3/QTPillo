@@ -7,6 +7,17 @@ el esquema cambia antes que el código; breaking = versión mayor + archivo nuev
 
 ### Added
 
+- Dos contratos de la voz de QTPillo (change `reto1-accesibilidad-voz`, DA-74), con pareja de ejemplos
+  `.valido`/`.invalido`, modelo Pydantic (`PUBLICADOS_PY`, 28 modelos) y tipo TS publicado (`PUBLICADOS`, 36):
+  - `voz_solicitud.v1`: cuerpo de `POST /v1/voz/audio`; objeto cerrado `{version: 1, texto, velocidad}` con `texto`
+    de 1 a 300 caracteres con alguno que no sea espacio y `velocidad` `0.75 | 1 | 1.25`.
+  - `voz_estado.v1`: respuesta de `GET /v1/voz`; `{version: 1, disponible, voz, idioma, max_caracteres,
+    velocidades}` sin rutas ni datos de quien pregunta.
+  - `problema.v1` no cambia (su `code` es abierto): la API añade `limite_voz` (429), `voz_ocupada` y
+    `voz_no_disponible` (503); el 422 de un texto que, ya normalizado, supera el tope lleva el mensaje estable
+    `lectura_demasiado_larga`. `openapi/qtpillo-api.yaml` suma `GET /v1/voz` (`estadoVoz`) y `POST /v1/voz/audio`
+    (`sintetizarVoz`, 200 `audio/wav`) y conserva el `enum` numérico de `velocidad` y de `velocidades` (el exportador
+    lo restituye desde el esquema canónico); `qtpillo-integracion.yaml` no cambia.
 - Tres contratos del asistente conversacional (change `reto1-asistente-innti`), con pareja de ejemplos
   `.valido`/`.invalido`:
   - `asistente_consulta.v1`: cuerpo de `POST /v1/asistente/respuestas`; `mensajes[1..24]` con `oneOf` de tres objetos

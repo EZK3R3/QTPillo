@@ -1,6 +1,6 @@
 # services/api — API de custodia de QTPillo (FastAPI)
 
-Transporte HTTP de los casos de uso de [`packages/dominio`](../../packages/dominio/README.md): recepción de originales con recibo, ingesta write-first, URLs firmadas tras registrar el acceso, decisiones humanas firmadas y selladas, verificación pública y espejo REST de integración. Contrato exportado en [`packages/contracts/openapi/qtpillo-api.yaml`](../../packages/contracts/openapi/qtpillo-api.yaml). Dueño: `QTPILLO-API-EXPERT`. Gestor `uv` (`package = false`; el código se importa desde `src`).
+Transporte HTTP de los casos de uso de [`packages/dominio`](../../packages/dominio/README.md): recepción de originales con recibo, ingesta write-first, URLs firmadas tras registrar el acceso, decisiones humanas firmadas y selladas, verificación pública, espejo REST de integración, asistente y voz de QTPillo. Contrato exportado en [`packages/contracts/openapi/qtpillo-api.yaml`](../../packages/contracts/openapi/qtpillo-api.yaml). Dueño: `QTPILLO-API-EXPERT`. Gestor `uv` (`package = false`; el código se importa desde `src`).
 
 ## Arranque local
 
@@ -28,6 +28,12 @@ Variables (plantilla en [`.env.example`](../../.env.example); se cargan en el en
 | `QTPILLO_ASISTENTE_BASE_URL`, `QTPILLO_ASISTENTE_MODELO`, `QTPILLO_ASISTENTE_RAZONAMIENTO` | no | `https://litellm.quipux.com/v1` (loopback solo con Supabase local), `innti-dev`, `minimal` |
 | `QTPILLO_ASISTENTE_MENSAJES_POR_VENTANA`, `QTPILLO_ASISTENTE_VENTANA_MINUTOS`, `QTPILLO_ASISTENTE_CONCURRENCIA`, `QTPILLO_ASISTENTE_GLOBAL_POR_MINUTO` | no | `20`, `10`, `6`, `60` |
 | `QTPILLO_ASISTENTE_DIARIO` | no | `1500` respuestas con IA por día de Bogotá; agotado, la guía sin IA hasta la medianoche |
+| `QTPILLO_VOZ_HABILITADA` | no | defecto `1`; `0` apaga la voz (`GET /v1/voz` → `disponible: false`) |
+| `QTPILLO_VOZ_MODELO` | no | defecto `/app/modelos/voz/es_ES-carlfm-x_low.onnx` (el de la imagen); archivo `.onnx` cuyo nombre es el de la voz, con `<modelo>.json` al lado. Si no existe, la API arranca igual sin voz |
+| `QTPILLO_VOZ_HILOS`, `QTPILLO_VOZ_CONCURRENCIA` | no | `2` hilos de ONNX Runtime por síntesis (1..2) y `1` síntesis a la vez (1..2); su producto no pasa de 2 núcleos |
+| `QTPILLO_VOZ_EN_ESPERA`, `QTPILLO_VOZ_EN_CURSO_POR_IDENTIDAD`, `QTPILLO_VOZ_ESPERA_SEGUNDOS` | no | `4` lecturas esperando (0..16), `2` en curso por identidad (1..4), `8` segundos como mucho para empezar (1..30) |
+| `QTPILLO_VOZ_MAX_CARACTERES`, `QTPILLO_VOZ_MAX_NORMALIZADOS`, `QTPILLO_VOZ_MAX_FRASES` | no | `300` caracteres recibidos (como mucho 300); lo preparado, `600` caracteres normalizados (50..600, no menos que los recibidos) y `6` frases (1..8) |
+| `QTPILLO_VOZ_CARACTERES_POR_VENTANA`, `QTPILLO_VOZ_VENTANA_SEGUNDOS`, `QTPILLO_VOZ_CARACTERES_POR_MINUTO` | no | `15000` caracteres leídos por identidad en `600` s y `6000` por minuto en el proceso (mínimo 1000) |
 
 La configuración falla al arrancar si falta una obligatoria o si una guarda no se cumple; su `repr` nunca muestra secretos.
 
@@ -47,6 +53,8 @@ La configuración falla al arrancar si falta una obligatoria o si una guarda no 
 | `POST /integracion/expedientes/{numero_expediente}/decisiones` (`decision_solicitud.v1`, `accion` aprobar o rechazar) | api key con `expedientes:decidir` + `Qtpillo-Validador: Bearer <jwt>` | 201 `decision_integracion.v1` · 200 si `repetida` | ver «Espejo REST de integración» |
 | `GET /integracion/estadisticas?origen=real\|simulado` | api key con `estadisticas:leer` | 200 `estadisticas_integracion.v1` | ver «Espejo REST de integración» |
 | `POST /asistente/respuestas` (`asistente_consulta.v1`) | pública; `Authorization: Bearer <jwt>` opcional del personal | 200 `text/event-stream` con `asistente_evento.v1` por línea | 413 `cuerpo_demasiado_grande` · 422 `contrato_invalido` · 429 `limite_asistente` + `Retry-After` · 503 `asistente_ocupado` + `Retry-After` (ver «Asistente») |
+| `GET /voz` | pública | 200 `voz_estado.v1`, `Cache-Control: no-store` | — |
+| `POST /voz/audio` (`voz_solicitud.v1`) | pública; `Authorization: Bearer <jwt>` opcional (identidad del límite) | 200 `audio/wav` PCM16 mono, `Cache-Control: no-store` | 413 `cuerpo_demasiado_grande` · 422 `contrato_invalido` (también `lectura_demasiado_larga`) · 429 `limite_voz` + `Retry-After` · 503 `voz_no_disponible` · 503 `voz_ocupada` + `Retry-After` (ver «Voz») |
 
 CORS: solo los orígenes configurados; `GET, POST, OPTIONS`; cabeceras `Authorization, Content-Type, Accept, Qtpillo-Recibos, Qtpillo-Validador, Qtpillo-Validador-Ref`; expone `Retry-After`; sin credenciales; `max_age` 600. Rutas desconocidas y métodos no permitidos también responden `problema.v1`; ningún error incluye trazas, SQL ni el valor rechazado (`errores[{ruta, mensaje}]`).
 
@@ -118,6 +126,27 @@ curl -N -H "Content-Type: application/json" -d '{"mensajes":[{"rol":"usuario","t
 # Con Innti: QTPILLO_ASISTENTE_HABILITADO=1 en .env.api.local; el perfil api toma INNTI_DEV_API_KEY de .env.remota.local.
 ```
 
+## Voz
+
+`GET /v1/voz` y `POST /v1/voz/audio` leen en voz alta, con una voz propia sintetizada en el servidor, lo que la web pide (DA-74): las voces del dispositivo no son fiables (Chrome en Android lista idiomas sin voz instalada y lee en inglés; iOS esconde idiomas). La voz es Piper `es_ES-carlfm-x_low` (VITS exportado a ONNX, 16 000 Hz, un hablante, fonemas espeak `es`) sobre ONNX Runtime en CPU: pesos MIT de `rhasspy/piper-voices`, entrenada desde cero con un dataset de dominio público y sin ajuste desde otra voz, así que no hereda licencias de solo investigación. El paquete `qtpillo_api.voz` convierte el texto en ids del modelo sin espeak-ng ni phonemizer: `normalizacion` (números, fechas, placas, siglas y léxico del producto en palabras) → `fonetica` (fonemas estilo espeak) → `piper.preparar` (frases e ids); `motor.MotorVoz` infiere frase a frase y arma el WAV, y `cola.ColaVoz` decide quién sintetiza y cuándo.
+
+- **Estado** (`GET /v1/voz` → `voz_estado.v1`): `{version, disponible, voz, idioma, max_caracteres, velocidades}` (`es_ES-carlfm-x_low`, `es-ES`), sin credencial y con `Cache-Control: no-store`. `disponible` es `false` mientras el modelo carga (en un hilo, de 10 a 20 s al arrancar; la API atiende desde el primer segundo), sin modelo en disco, si la carga falló o con `QTPILLO_VOZ_HABILITADA=0`. Entonces la web usa la voz del dispositivo.
+- **Audio** (`POST /v1/voz/audio`, `voz_solicitud.v1` = `{version: 1, texto, velocidad}`): `texto` de 1 a 300 caracteres con alguno que no sea espacio y `velocidad` `0.75`, `1` o `1.25`. La web pide una frase a la vez y recibe `audio/wav` (RIFF PCM de 16 bits, mono, 16 000 Hz) con `Content-Length` y `Cache-Control: no-store`. Orden: contrato (422 `contrato_invalido`) → disponible (503 `voz_no_disponible`, sin `Retry-After`) → presupuesto de la identidad y del proceso (429 `limite_voz` + `Retry-After`) → lugar en la cola (503 `voz_ocupada` + `Retry-After: 2` al instante) → cliente aún conectado (si no, no se sintetiza) → en el ejecutor de la voz: preparación con su tope (422 con `errores[{ruta: "$/texto"}]`) → cobro del costo real (429) → síntesis → WAV.
+- **Tope de lo que se lee**: la normalización puede multiplicar el texto («1 %» se lee «uno por ciento», un número largo se lee dígito a dígito), así que lo preparado no pasa de `QTPILLO_VOZ_MAX_NORMALIZADOS` (600) caracteres ni de `QTPILLO_VOZ_MAX_FRASES` (6) frases: si los supera, 422 `contrato_invalido` con el mensaje estable `lectura_demasiado_larga`, antes de inferir nada. Con 600 caracteres salen unos 35 s de audio; la web debe partir los textos largos o con muchas cifras en trozos más cortos.
+- **Cola y núcleos**: la ruta es `async` y la síntesis corre en un ejecutor propio (`ColaVoz`, `QTPILLO_VOZ_CONCURRENCIA` hilos), nunca en el threadpool de anyio que atienden salud, ingesta y verificación: con lecturas esperando, `GET /v1/salud` sigue respondiendo en milisegundos. Como mucho `concurrencia + QTPILLO_VOZ_EN_ESPERA` lecturas en el proceso (5 por defecto) y `QTPILLO_VOZ_EN_CURSO_POR_IDENTIDAD` (2) por identidad; una lectura que no empieza en `QTPILLO_VOZ_ESPERA_SEGUNDOS` (8) se descarta sin sintetizar (503), y también la de un cliente que se desconectó mientras esperaba. Cada síntesis usa `QTPILLO_VOZ_HILOS` hilos de ONNX Runtime (`inter_op` 1) y la configuración no admite más de 2 núcleos en total (defecto 2 hilos × 1 síntesis): el VPS tiene 4 vCPU compartidos con el worker.
+- **Síntesis**: cada frase se infiere con `scales = [noise_scale, length_scale / velocidad, noise_w]` de `<modelo>.json`; las frases se unen con 120 ms de silencio y el pico se escala a 0,95 de la escala completa (un audio casi mudo no se amplifica más de 95 veces). Después del escalado, cada WAV lleva 100 ms de silencio al inicio (una salida Bluetooth o un Android que despierta el audio no se come la primera sílaba) y 250 ms al final (la pausa entre frases, porque la web encadena una respuesta tras otra); `duracion_audio_ms` los incluye. En el portátil de desarrollo, de extremo a extremo (normalización y fonemas incluidos), con 2 hilos una frase de 70 caracteres (5 a 9 s de audio) responde en 1,2 a 2 s (RTF 0,20 a 0,23) y una lectura en el tope (550 caracteres normalizados, 31 s de audio) en 7 s; con 1 hilo, RTF 0,29 a 0,41. La memoria sube unos 95 MB al cargar y unos 200 MB tras varias lecturas largas (la arena de ONNX Runtime conserva lo que usó).
+- **Límites por costo** en memoria del proceso (`LimitadorVoz`, la misma base que el asistente): cada lectura cuesta sus caracteres normalizados más 20; 15 000 por identidad en 10 minutos (unos 16 minutos de audio) y 6 000 por minuto en el proceso. Antes de hacer cola se comprueba que a la identidad le quede presupuesto; el costo real se cobra al preparar, antes de sintetizar. La identidad es `sub:<uuid>` con un JWT válido y no anónimo, o la última entrada de `X-Forwarded-For` (una IPv6 cuenta por su /64). El JWT es opcional: sin él, o con uno inválido, la ruta responde igual y nunca da 401. Las identidades se podan cada minuto.
+- **Privacidad**: el texto vive solo en la pila de la petición. No se guarda texto ni audio, no hay caché y ningún error repite el valor. Cada petición deja una línea `voz_audio` con `caracteres`, `normalizados`, `velocidad`, `frases`, `duracion_audio_ms`, `sintesis_ms`, `espera_ms`, `total_ms`, `resultado` y `causa`; nunca el texto, la IP ni el JWT. El log de acceso de uvicorn (el de la plataforma) sí registra la dirección de cada petición, como en el resto de la API: la línea `voz_audio` no la repite.
+- **Modelo**: [`voz.manifiesto.json`](voz.manifiesto.json) fija la URL (revisión `c10ece1a…` de `rhasspy/piper-voices`), el SHA-256, el tamaño, la licencia con su fuente y el linaje de `es_ES-carlfm-x_low.onnx` (28 130 791 bytes) y `es_ES-carlfm-x_low.onnx.json`. [`herramientas/descargar_voz.py`](herramientas/descargar_voz.py) (solo biblioteca estándar) los baja a `services/api/modelos/voz/` (ignorado por Git): descarga a `.tmp` leyendo como mucho los bytes del manifiesto más uno, verifica tamaño y SHA-256 y renombra; es idempotente y con `--obligatoria` (o `QTPILLO_VOZ_OBLIGATORIA=1`) sale con 1 si no quedan verificados. La imagen de la API los descarga a `/app/modelos/voz` en una capa propia.
+
+```bash
+python services/api/herramientas/descargar_voz.py         # una vez: 28 MB a services/api/modelos/voz/
+# en .env.api.local: QTPILLO_VOZ_MODELO=services/api/modelos/voz/es_ES-carlfm-x_low.onnx
+curl -s http://127.0.0.1:8000/v1/voz
+curl -s -o frase.wav -H "Content-Type: application/json" \
+  -d '{"version":1,"texto":"Tu reporte quedó recibido.","velocidad":1}' http://127.0.0.1:8000/v1/voz/audio
+```
+
 ## Topes del cuerpo
 
 El middleware `seguridad/cuerpo.py::LimiteCuerpo` (ASGI puro, por dentro de CORS) rechaza con 413 `problema.v1` todo cuerpo que supere el tope de su ruta **antes de leerlo**; Starlette parsearía el multipart completo (temporales en disco) y FastAPI leería todo el JSON antes de que la ruta viera un byte.
@@ -164,9 +193,12 @@ src/qtpillo_api/
   dependencias.py       Adaptadores (puertos inyectados), UsuarioActual, ClienteActual, ValidadorOpcional, ServicioPeticion
   documentacion.py      OpenAPI 3.1 ajustado (errores application/problem+json, security por operación)
   seguridad/            jwt.py (JWKS, ES256, aud, iss, extraer_bearer) · api_key.py · cuerpo.py (LimiteCuerpo: 413 antes de leer el cuerpo)
+                        · limites.py (LimitadorVentana, LimitadorAsistente, LimitadorVoz, ip_de)
+  voz/                  normalizacion.py · fonetica.py · piper.py (preparar) · motor.py (MotorVoz: tope, ONNX Runtime, WAV) · cola.py (ColaVoz)
   adaptadores/          postgrest.py · storage.py · postgres.py · recibos.py · firma.py · sellos.py · auditoria.py · traduccion.py · reloj.py · huella.py
-  rutas/                errores.py (problema.v1) · salud · reportes · evidencias · verificacion · integracion
+  rutas/                errores.py (problema.v1) · salud · reportes · evidencias · verificacion · integracion · asistente · voz
   herramientas/claves.py
+herramientas/descargar_voz.py  descarga verificada de la voz (voz.manifiesto.json), sin dependencias
 src/evidencias/acceso.py  lógica pura de acceso a evidencias que importan las pruebas del worker (no se mueve)
 tests/                    TestClient con dobles de todos los puertos, httpx.MockTransport y conexión psycopg falsa
 ```

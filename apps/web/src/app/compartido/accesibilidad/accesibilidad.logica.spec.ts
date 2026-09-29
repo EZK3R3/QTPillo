@@ -1,5 +1,6 @@
 import {
   CLAVE_ACCESIBILIDAD,
+  MOTORES_VOZ,
   PREFERENCIAS_POR_DEFECTO,
   TAMANOS_TEXTO,
   VELOCIDADES_VOZ,
@@ -25,8 +26,9 @@ const TODAS: PreferenciasAccesibilidad = {
   enlaces: 'subrayados',
   movimiento: 'reducido',
   lectura_facil: true,
-  voz: { velocidad: 1.25 },
+  voz: { velocidad: 1.25, motor: 'qtpillo', leer_seleccion: true },
 };
+const VOZ_POR_DEFECTO = { velocidad: 1, motor: 'automatica', leer_seleccion: false };
 
 describe('accesibilidad.logica: forma y valores por defecto', () => {
   it('guarda en qtpillo.accesibilidad con esquema 1 y todo en su valor normal', () => {
@@ -39,9 +41,11 @@ describe('accesibilidad.logica: forma y valores por defecto', () => {
       enlaces: 'normal',
       movimiento: 'sistema',
       lectura_facil: false,
-      voz: { velocidad: 1 },
+      voz: VOZ_POR_DEFECTO,
     });
     expect(Object.isFrozen(PREFERENCIAS_POR_DEFECTO)).toBe(true);
+    expect(Object.isFrozen(PREFERENCIAS_POR_DEFECTO.voz)).toBe(true);
+    expect(MOTORES_VOZ).toEqual(['automatica', 'dispositivo', 'qtpillo']);
     expect(TAMANOS_TEXTO).toEqual(['normal', 'grande', 'muy_grande', 'maximo']);
     expect(VELOCIDADES_VOZ).toEqual([0.75, 1, 1.25]);
   });
@@ -68,8 +72,27 @@ describe('leerPreferencias / normalizarPreferencias (fallo cerrado)', () => {
       extra: 'se ignora',
     });
     expect(mezcla).toEqual({ ...PREFERENCIAS_POR_DEFECTO, contraste: 'alto', enlaces: 'subrayados' });
-    expect(normalizarPreferencias({ esquema: 1, voz: null }).voz).toEqual({ velocidad: 1 });
-    expect(normalizarPreferencias({ esquema: 1, voz: { velocidad: 0.75, otra: 1 } }).voz).toEqual({ velocidad: 0.75 });
+    expect(normalizarPreferencias({ esquema: 1, voz: null }).voz).toEqual(VOZ_POR_DEFECTO);
+    expect(normalizarPreferencias({ esquema: 1, voz: [0.75] }).voz).toEqual(VOZ_POR_DEFECTO);
+    expect(normalizarPreferencias({ esquema: 1, voz: { velocidad: 0.75, otra: 1 } }).voz).toEqual({ ...VOZ_POR_DEFECTO, velocidad: 0.75 });
+  });
+
+  it('lo guardado antes del motor y la selección ({ velocidad }) se lee con automática y sin leer la selección', () => {
+    const viejo = JSON.stringify({ ...PREFERENCIAS_POR_DEFECTO, contraste: 'alto', voz: { velocidad: 1.25 } });
+    expect(leerPreferencias(viejo).voz).toEqual({ velocidad: 1.25, motor: 'automatica', leer_seleccion: false });
+    expect(leerPreferencias(viejo).contraste).toBe('alto');
+  });
+
+  it('un subcampo de la voz inválido toma su valor por defecto sin tirar los demás', () => {
+    expect(normalizarPreferencias({ esquema: 1, voz: { velocidad: 2, motor: 'dispositivo', leer_seleccion: true } }).voz).toEqual({
+      velocidad: 1,
+      motor: 'dispositivo',
+      leer_seleccion: true,
+    });
+    expect(normalizarPreferencias({ esquema: 1, voz: { velocidad: 0.75, motor: 'remota', leer_seleccion: 'si' } }).voz).toEqual({
+      ...VOZ_POR_DEFECTO,
+      velocidad: 0.75,
+    });
   });
 });
 
@@ -79,8 +102,19 @@ describe('combinarPreferencias', () => {
     expect(actual).toEqual({ ...PREFERENCIAS_POR_DEFECTO, texto: 'grande', lectura_facil: true });
     const invalido = combinarPreferencias(actual, { texto: 'enorme' as never, contraste: 'maximo' as never, voz: { velocidad: 3 as never } });
     expect(invalido).toEqual(actual);
-    expect(combinarPreferencias(actual, { voz: { velocidad: 0.75 } }).voz).toEqual({ velocidad: 0.75 });
+    expect(combinarPreferencias(actual, { voz: { velocidad: 0.75 } }).voz).toEqual({ ...VOZ_POR_DEFECTO, velocidad: 0.75 });
     expect(combinarPreferencias(actual, {})).toEqual(actual);
+  });
+
+  it('la voz parcial se mezcla con la vigente: cambiar un subcampo conserva los otros', () => {
+    const conVoz = combinarPreferencias(PREFERENCIAS_POR_DEFECTO, { voz: { motor: 'qtpillo', leer_seleccion: true } });
+    expect(conVoz.voz).toEqual({ velocidad: 1, motor: 'qtpillo', leer_seleccion: true });
+    expect(combinarPreferencias(conVoz, { voz: { velocidad: 1.25 } }).voz).toEqual({ velocidad: 1.25, motor: 'qtpillo', leer_seleccion: true });
+    expect(combinarPreferencias(conVoz, { voz: { leer_seleccion: false, motor: 'nada' as never } }).voz).toEqual({
+      velocidad: 1,
+      motor: 'qtpillo',
+      leer_seleccion: false,
+    });
   });
 
   it('no muta la entrada', () => {
@@ -93,10 +127,14 @@ describe('combinarPreferencias', () => {
 describe('mismasPreferencias, sonPorDefecto y serializarPreferencias', () => {
   it('compara campo a campo, incluida la velocidad de la voz', () => {
     expect(mismasPreferencias(TODAS, structuredClone(TODAS))).toBe(true);
-    expect(mismasPreferencias(TODAS, { ...TODAS, voz: { velocidad: 1 } })).toBe(false);
+    expect(mismasPreferencias(TODAS, { ...TODAS, voz: { ...TODAS.voz, velocidad: 1 } })).toBe(false);
+    expect(mismasPreferencias(TODAS, { ...TODAS, voz: { ...TODAS.voz, motor: 'dispositivo' } })).toBe(false);
+    expect(mismasPreferencias(TODAS, { ...TODAS, voz: { ...TODAS.voz, leer_seleccion: false } })).toBe(false);
     expect(mismasPreferencias(TODAS, { ...TODAS, lectura_facil: false })).toBe(false);
     expect(sonPorDefecto(PREFERENCIAS_POR_DEFECTO)).toBe(true);
-    expect(sonPorDefecto({ ...PREFERENCIAS_POR_DEFECTO, voz: { velocidad: 0.75 } })).toBe(false);
+    expect(sonPorDefecto(normalizarPreferencias({ esquema: 1, voz: { velocidad: 1 } }))).toBe(true);
+    expect(sonPorDefecto({ ...PREFERENCIAS_POR_DEFECTO, voz: { ...VOZ_POR_DEFECTO, velocidad: 0.75 } } as PreferenciasAccesibilidad)).toBe(false);
+    expect(sonPorDefecto({ ...PREFERENCIAS_POR_DEFECTO, voz: { ...VOZ_POR_DEFECTO, motor: 'dispositivo' } } as PreferenciasAccesibilidad)).toBe(false);
   });
 
   it('todo por defecto no se guarda (se borra la clave); lo demás se guarda completo y se relee igual', () => {
@@ -150,8 +188,8 @@ describe('preferencias medidas (eventos_uso.v1)', () => {
     ]);
     expect(preferenciasActivas({ ...PREFERENCIAS_POR_DEFECTO, texto: 'grande' })).toEqual(['texto_grande']);
     expect(preferenciasActivas({ ...PREFERENCIAS_POR_DEFECTO, texto: 'muy_grande' })).toEqual(['texto_muy_grande']);
-    // La velocidad de la voz no es una preferencia medida.
-    expect(preferenciasActivas({ ...PREFERENCIAS_POR_DEFECTO, voz: { velocidad: 1.25 } })).toEqual([]);
+    // Los ajustes de la voz no son preferencias medidas en la instantánea.
+    expect(preferenciasActivas({ ...PREFERENCIAS_POR_DEFECTO, voz: { velocidad: 1.25, motor: 'qtpillo', leer_seleccion: true } })).toEqual([]);
   });
 
   it('al cambiar, solo lo que pasa a estar activo; desactivar no se mide', () => {
@@ -160,6 +198,14 @@ describe('preferencias medidas (eventos_uso.v1)', () => {
     expect(preferenciasActivadas(grande, { ...grande, texto: 'maximo' })).toEqual(['texto_maximo']);
     expect(preferenciasActivadas(TODAS, PREFERENCIAS_POR_DEFECTO)).toEqual([]);
     expect(preferenciasActivadas(grande, { ...grande, contraste: 'alto', lectura_facil: true })).toEqual(['contraste_alto', 'lectura_facil']);
+  });
+
+  it('activar la lectura de la selección se mide como lector_voz; el motor, la velocidad o desactivarla no', () => {
+    const conSeleccion = combinarPreferencias(PREFERENCIAS_POR_DEFECTO, { voz: { leer_seleccion: true } });
+    expect(preferenciasActivadas(PREFERENCIAS_POR_DEFECTO, conSeleccion)).toEqual(['lector_voz']);
+    expect(preferenciasActivadas(conSeleccion, PREFERENCIAS_POR_DEFECTO)).toEqual([]);
+    expect(preferenciasActivadas(conSeleccion, combinarPreferencias(conSeleccion, { voz: { motor: 'qtpillo', velocidad: 0.75 } }))).toEqual([]);
+    expect(preferenciasActivadas(PREFERENCIAS_POR_DEFECTO, combinarPreferencias(conSeleccion, { texto: 'grande' }))).toEqual(['texto_grande', 'lector_voz']);
   });
 });
 

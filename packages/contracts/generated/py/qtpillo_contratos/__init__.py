@@ -27,3 +27,5 @@ from .asistente_evento_v1 import AsistenteEventoV1 as AsistenteEventoV1
 from .territorios_geojson_v1 import TerritoriosGeojsonV1 as TerritoriosGeojsonV1
 from .mapa_territorial_v1 import MapaTerritorialV1 as MapaTerritorialV1
 from .detalle_territorial_v1 import DetalleTerritorialV1 as DetalleTerritorialV1
+from .voz_solicitud_v1 import VozSolicitudV1 as VozSolicitudV1
+from .voz_estado_v1 import VozEstadoV1 as VozEstadoV1

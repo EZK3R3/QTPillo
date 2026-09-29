@@ -22,9 +22,10 @@ export type DocumentoAplicable = Pick<Document, 'documentElement' | 'defaultView
 
 /**
  * Lee `qtpillo.accesibilidad` con fallo cerrado (sin almacenamiento, JSON roto, otra forma o `esquema` distinto de 1:
- * nada activo) y pone o quita los `data-*` de `<html>`.
+ * nada activo) y pone o quita los `data-*` de `<html>`. Devuelve lo leído (`{}` si no vale) para quien necesite otro
+ * campo, como `voz.leer_seleccion`.
  */
-export function aplicarPreferenciasGuardadas(documento: DocumentoAplicable): void {
+export function aplicarPreferenciasGuardadas(documento: DocumentoAplicable): Readonly<Record<string, unknown>> {
   let guardadas: Record<string, unknown> = {};
   try {
     const valor: unknown = JSON.parse(documento.defaultView?.localStorage.getItem(CLAVE_ACCESIBILIDAD) ?? 'null');
@@ -40,16 +41,21 @@ export function aplicarPreferenciasGuardadas(documento: DocumentoAplicable): voi
   }
   if (guardadas['lectura_facil'] === true) raiz.setAttribute('data-lectura-facil', 'si');
   else raiz.removeAttribute('data-lectura-facil');
+  return guardadas;
 }
 
 /**
- * Aplica lo guardado al arrancar y lo vuelve a aplicar cuando otra pestaña cambia los ajustes (evento `storage`).
- * Devuelve la función que deja de escuchar.
+ * Aplica lo guardado al arrancar y lo vuelve a aplicar cuando otra pestaña cambia los ajustes (evento `storage`); cada
+ * vez entrega lo leído a `alLeer`. Devuelve la función que deja de escuchar.
  */
-export function iniciarAplicador(documento: DocumentoAplicable): () => void {
-  aplicarPreferenciasGuardadas(documento);
+export function iniciarAplicador(documento: DocumentoAplicable, alLeer?: (guardadas: Readonly<Record<string, unknown>>) => void): () => void {
+  const aplicar = (): void => {
+    const guardadas = aplicarPreferenciasGuardadas(documento);
+    alLeer?.(guardadas);
+  };
+  aplicar();
   const alAlmacenar = (e: StorageEvent): void => {
-    if (e.key === CLAVE_ACCESIBILIDAD || e.key === null) aplicarPreferenciasGuardadas(documento);
+    if (e.key === CLAVE_ACCESIBILIDAD || e.key === null) aplicar();
   };
   documento.defaultView?.addEventListener('storage', alAlmacenar);
   return () => documento.defaultView?.removeEventListener('storage', alAlmacenar);

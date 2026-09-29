@@ -14,6 +14,7 @@ import {
   violacionesTresModos,
   volcarDom,
 } from './fixtures/portal-ciudadano';
+import { SOLO_VOCES_REMOTAS, dicho, normalizar, seleccionarTexto, simularSintesis, simularVozQtpillo } from './fixtures/voz';
 
 /**
  * Ajustes de accesibilidad (reto1-accesibilidad-ciudadana, R3.2-R3.8; cierre R6.1 y R6.2), grupos A y B1: ningún inicio
@@ -28,7 +29,11 @@ import {
  * - Foco no tapado (WCAG 2.4.11, R3.5): en móvil, tabulando por `/` hasta el último enlace del pie, ningún elemento con
  *   foco queda cubierto por completo y ese enlace queda entero sobre la navegación fija inferior (`scroll-padding`).
  * - Lectura fácil: versión breve de `/como-funciona` y «Lo esencial» primero en un documento.
- * - «Escuchar esta página» con solo voces remotas: no habla y lo explica (`lector-sin-voz`).
+ * - Lectura en voz alta (DA-74, DA-75; dobles de `fixtures/voz.ts`, sin voces ni red reales): con «La de tu
+ *   dispositivo» y solo voces remotas no habla y lo explica (`lector-aviso`); regresión de «Escuchar esta página» desde
+ *   el diálogo del botón de la cabecera (lee `<main>`, nunca el panel); «Leer lo que selecciones»; la voz de QTPillo
+ *   con `/v1/voz` y `/v1/voz/audio` interceptados.
+ * - Botón de accesibilidad en la cabecera del personal (`/entrar`, superficie `todo`) y su cabecera a 320 px.
  * axe (serias y críticas) en claro, oscuro y contraste alto.
  */
 
@@ -171,6 +176,10 @@ test.describe('controles del panel: data-* en <html>, anuncio y persistencia (R3
     }
     await panel.getByTestId('opcion-voz-lenta').check();
     await expect(anuncios(page)).toContainText('Velocidad de la voz: lenta.');
+    await panel.getByTestId('opcion-motor-dispositivo').check();
+    await expect(anuncios(page)).toContainText('Voz de tu dispositivo.');
+    await panel.getByTestId('chk-leer-seleccion').check();
+    await expect(anuncios(page)).toContainText('Lectura de lo que selecciones activada.');
 
     const esperado = {
       esquema: 1,
@@ -180,7 +189,7 @@ test.describe('controles del panel: data-* en <html>, anuncio y persistencia (R3
       enlaces: 'subrayados',
       movimiento: 'reducido',
       lectura_facil: true,
-      voz: { velocidad: 0.75 },
+      voz: { velocidad: 0.75, motor: 'dispositivo', leer_seleccion: true },
     };
     expect(JSON.parse((await page.evaluate((k) => localStorage.getItem(k), CLAVE_ACCESIBILIDAD)) ?? 'null')).toEqual(esperado);
 
@@ -200,6 +209,8 @@ test.describe('controles del panel: data-* en <html>, anuncio y persistencia (R3
     await expect(panel.getByTestId('chk-contraste')).toBeChecked();
     await expect(panel.getByTestId('chk-lectura-facil')).toBeChecked();
     await expect(panel.getByTestId('opcion-voz-lenta')).toBeChecked();
+    await expect(panel.getByTestId('opcion-motor-dispositivo')).toBeChecked();
+    await expect(panel.getByTestId('chk-leer-seleccion')).toBeChecked();
     // Con todas las preferencias aplicadas la página sigue sin violaciones serias.
     expect(await violacionesTresModos(page)).toEqual([]);
 
@@ -400,44 +411,109 @@ test.describe('lectura fácil (R3.6)', () => {
 });
 
 // ── Lectura en voz ──────────────────────────────────────────────────────────────────────────
-test.describe('«Escuchar esta página» sin voz local en español (R3.8)', () => {
-  test('con solo voces remotas no habla, lo explica con la alternativa y no pinta la barra del lector', async ({ page }) => {
+/** Textos del panel: nunca se leen en voz alta. */
+const TEXTOS_PANEL = /Ajustes de accesibilidad|Lectura en voz alta|Leer lo que selecciones|Restablecer/;
+
+test.describe('lectura en voz alta (R3.7, R3.8, DA-74, DA-75)', () => {
+  test('«La de tu dispositivo» con solo voces remotas: no habla, lo explica con la alternativa y no pinta la barra del lector', async ({ page }) => {
     await sembrarDecisionPrivacidad(page);
-    await page.addInitScript(() => {
-      const w = window as unknown as { __qxHablado: number };
-      w.__qxHablado = 0;
-      const voces = [
-        { name: 'Voz remota en español', lang: 'es-CO', localService: false, default: true, voiceURI: 'remota-es' },
-        { name: 'Remote English voice', lang: 'en-US', localService: false, default: false, voiceURI: 'remota-en' },
-      ];
-      const sintesis = {
-        speaking: false,
-        pending: false,
-        paused: false,
-        onvoiceschanged: null,
-        getVoices: () => voces,
-        speak: () => {
-          w.__qxHablado += 1;
-        },
-        cancel: () => undefined,
-        pause: () => undefined,
-        resume: () => undefined,
-        addEventListener: () => undefined,
-        removeEventListener: () => undefined,
-        dispatchEvent: () => true,
-      };
-      Object.defineProperty(window, 'speechSynthesis', { configurable: true, get: () => sintesis });
-    });
+    await sembrarAccesibilidad(page, { voz: { velocidad: 1, motor: 'dispositivo', leer_seleccion: false } });
+    await simularSintesis(page, SOLO_VOCES_REMOTAS);
     await page.goto('/accesibilidad');
     const panel = page.getByTestId('ajustes-accesibilidad');
-    await panel.getByTestId('btn-escuchar-pagina').click();
-    const aviso = panel.getByTestId('lector-sin-voz');
-    await expect(aviso).toBeVisible();
+    const aviso = panel.getByTestId('lector-aviso');
     await expect(aviso).toHaveAttribute('role', 'status');
+    await panel.getByTestId('btn-escuchar-pagina').click();
     await expect(aviso).toContainText('Tu dispositivo no tiene una voz en español que funcione sin internet.');
     await expect(aviso).toContainText('TalkBack en Android o VoiceOver en iPhone');
-    expect(await page.evaluate(() => (window as unknown as { __qxHablado: number }).__qxHablado), 'ninguna llamada a speak()').toBe(0);
+    expect(await dicho(page), 'ninguna llamada a speak() con texto').toEqual([]);
     await expect(page.locator('qx-barra-lector')).toHaveCount(0);
     await expect(page.locator('[data-leyendo]')).toHaveCount(0);
+  });
+
+  test('regresión: «Escuchar esta página» desde el diálogo del botón de la cabecera lee <main>, nunca el panel; Detener quita la barra', async ({ page }) => {
+    await sembrarDecisionPrivacidad(page);
+    await sembrarAccesibilidad(page, { voz: { velocidad: 1, motor: 'dispositivo', leer_seleccion: false } });
+    await simularSintesis(page, undefined, 3000);
+    await page.goto('/como-funciona');
+    await expect(page.locator('main h1').first()).toHaveText(/\S{3,}/);
+    const titulo = normalizar(await page.locator('main h1').first().innerText());
+    await page.getByTestId('btn-accesibilidad').click();
+    const dialogo = page.getByRole('dialog', { name: 'Ajustes de accesibilidad' });
+    await dialogo.getByTestId('btn-escuchar-pagina').click();
+    await expect(dialogo).toHaveCount(0);
+    const barra = page.getByTestId('barra-lector');
+    await expect(barra).toHaveAttribute('data-modo', 'pagina');
+    await expect(page.getByTestId('lector-voz')).toHaveText('Voz de tu dispositivo');
+    await expect(page.getByTestId('btn-lector-pausar')).toBeFocused();
+    await expect.poll(async () => normalizar((await dicho(page)).slice(0, 5).join(' ')), { message: 'el título de <main> entre lo primero' }).toContain(titulo);
+    const frases = await dicho(page);
+    expect(frases.filter((f) => TEXTOS_PANEL.test(f))).toEqual([]);
+    await page.getByTestId('btn-lector-detener').click();
+    await expect(barra).toHaveCount(0);
+  });
+
+  test('«Leer lo que selecciones»: activada en el panel, la selección se lee al momento', async ({ page }) => {
+    await sembrarDecisionPrivacidad(page);
+    await sembrarAccesibilidad(page, { voz: { velocidad: 1, motor: 'dispositivo', leer_seleccion: false } });
+    await simularSintesis(page, undefined, 3000);
+    await page.goto('/accesibilidad');
+    await page.getByTestId('ajustes-accesibilidad').getByTestId('chk-leer-seleccion').check();
+    const seleccionado = normalizar(await seleccionarTexto(page, '[data-testid="documento-texto"] p'));
+    await expect.poll(async () => normalizar((await dicho(page)).join(' '))).toContain(seleccionado.slice(0, 25));
+    await expect(page.getByTestId('barra-lector')).toHaveAttribute('data-modo', 'seleccion');
+    await expect(page.getByTestId('lector-estado')).toHaveText('Leyendo la selección');
+    await page.getByTestId('btn-lector-detener').click();
+    await expect(page.getByTestId('barra-lector')).toHaveCount(0);
+  });
+
+  test('«La de QTPillo»: pide el audio a la API con voz_solicitud.v1 (interceptada) y la barra lo dice', async ({ page }) => {
+    await sembrarDecisionPrivacidad(page);
+    await sembrarAccesibilidad(page, { voz: { velocidad: 1, motor: 'qtpillo', leer_seleccion: false } });
+    await simularSintesis(page, undefined, 3000);
+    const registro = await simularVozQtpillo(page);
+    // En desarrollo la API es loopback: Chromium (Local Network Access) la deniega en headless sin este permiso.
+    await page.context().grantPermissions(['local-network-access']);
+    await page.goto('/accesibilidad');
+    const panel = page.getByTestId('ajustes-accesibilidad');
+    // La pantalla llega diferida con su ruta: se cuenta el grupo «Voz» cuando el panel ya está pintado.
+    await expect(panel.getByTestId('btn-escuchar-pagina')).toBeVisible();
+    test.skip((await panel.getByTestId('ajuste-motor').count()) === 0, 'Este entorno no define PUBLIC_API_URL: no hay voz de QTPillo');
+    await expect(panel.getByTestId('opcion-motor-qtpillo')).toBeChecked();
+    await panel.getByTestId('btn-escuchar-pagina').click();
+    await expect(page.getByTestId('lector-voz')).toHaveText('Voz de QTPillo');
+    expect(registro.audios.length).toBeGreaterThan(0);
+    const cuerpo = registro.audios[0]!.cuerpo as { version: number; texto: string; velocidad: number };
+    expect(cuerpo).toEqual({ version: 1, texto: expect.any(String), velocidad: 1 });
+    expect(cuerpo.texto.length).toBeLessThanOrEqual(300);
+    expect(registro.audios.every((a) => !a.credenciales)).toBe(true);
+    expect(await dicho(page)).toEqual([]);
+    await page.getByTestId('btn-lector-detener').click();
+    await expect(page.getByTestId('barra-lector')).toHaveCount(0);
+  });
+});
+
+// ── Cabecera del personal ───────────────────────────────────────────────────────────────────
+test.describe('ajustes de accesibilidad en la cabecera del personal (/entrar, superficie todo)', () => {
+  test('el botón abre el panel con la sección de voz; axe en tres modos; Escape devuelve el foco', async ({ page }) => {
+    await page.goto('/entrar');
+    await expect(page.getByTestId('etiqueta-entorno')).toBeVisible();
+    const boton = page.getByTestId('btn-accesibilidad');
+    await boton.click();
+    const dialogo = page.getByRole('dialog', { name: 'Ajustes de accesibilidad' });
+    await expect(dialogo.getByTestId('btn-escuchar-pagina')).toBeVisible();
+    await expect(dialogo.getByTestId('lnk-declaracion-accesibilidad')).toHaveAttribute('href', '/accesibilidad');
+    expect(await violacionesTresModos(page)).toEqual([]);
+    await page.keyboard.press('Escape');
+    await expect(dialogo).toHaveCount(0);
+    await expect(boton).toBeFocused();
+  });
+
+  test('a 320 px la cabecera del personal no desborda y el botón queda a la vista', async ({ page, isMobile }) => {
+    test.skip(!isMobile, 'La cabecera del personal a 320 px se prueba en el proyecto móvil');
+    await page.setViewportSize({ width: 320, height: 720 });
+    await page.goto('/entrar');
+    await expect(page.getByTestId('btn-accesibilidad')).toBeInViewport();
+    await sinDesbordeHorizontal(page, '/entrar a 320 px');
   });
 });

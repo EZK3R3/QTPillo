@@ -3,7 +3,8 @@
 Mapa `tipo` → estado: invalido 422, no_autenticado 401, prohibido 403, no_encontrado 404, conflicto 409, limite 429
 (+ `Retry-After` = `ventana_minutos × 60`), dependencia 502. Excepciones por `code`: `original_demasiado_grande` y
 `cuerpo_demasiado_grande` 413 (este último solo lo emite el tope de `seguridad/cuerpo.py`), `mime_no_permitido` 415.
-El asistente responde `limite_asistente` 429 (+ `Retry-After`) y `asistente_ocupado` 503 con `ProblemaHttp` directo.
+El asistente responde `limite_asistente` 429 (+ `Retry-After`) y `asistente_ocupado` 503 con `ProblemaHttp` directo;
+la voz, `limite_voz` 429 y `voz_ocupada` 503 (ambos + `Retry-After`) y `voz_no_disponible` 503.
 Cada ruta puede ajustar un `code` concreto (p. ej. `contrato_invalido` → 400 en originales,
 `respuesta_invalida` → 500 `contrato_salida_invalido` en `/verificar`). Los `ValidationError` de los modelos generados
 se traducen a 422 `contrato_invalido` con `errores[{ruta, mensaje}]`, partiendo el mensaje por `; ` y `: `.
@@ -86,6 +87,9 @@ TITULOS: Mapping[str, str] = {
     "error_interno": "Error interno",
     "limite_asistente": "Se alcanzo el maximo de mensajes al asistente",
     "asistente_ocupado": "El asistente esta atendiendo muchas conversaciones",
+    "limite_voz": "Se alcanzo el maximo de lecturas en voz",
+    "voz_ocupada": "La voz de QTPillo esta atendiendo muchas lecturas",
+    "voz_no_disponible": "La voz de QTPillo no esta disponible",
 }
 CODE_POR_ESTADO_HTTP: Mapping[int, str] = {
     400: "contrato_invalido",
@@ -106,6 +110,9 @@ DETALLES_FIJOS: Mapping[str, str] = {
     "metadatos_incoherentes": "metadatos_captura.via camara exige origen_captura live; via galeria exige origen_captura galeria.",
     "limite_asistente": "Reintenta cuando termine la espera indicada en Retry-After.",
     "asistente_ocupado": "Reintenta en unos segundos.",
+    "limite_voz": "Reintenta cuando termine la espera indicada en Retry-After.",
+    "voz_ocupada": "Reintenta en unos segundos.",
+    "voz_no_disponible": "Usa la voz del dispositivo; GET /v1/voz indica cuando vuelve a estar lista.",
 }
 
 

@@ -417,6 +417,9 @@ La plantilla es `.env.example` en la raíz. Las variables de la API viven en `.e
 | `INNTI_DEV_API_KEY` | API con el asistente habilitado (es la clave del gateway que usa el worker) | vive en `.env.remota.local`; el perfil `api` la toma de ahí sin cargar los demás secretos del worker. Habilitado sin clave, la API no arranca y el error nombra la variable |
 | `QTPILLO_ASISTENTE_BASE_URL`, `QTPILLO_ASISTENTE_MODELO`, `QTPILLO_ASISTENTE_RAZONAMIENTO` | API: gateway, modelo y esfuerzo de razonamiento | `https://litellm.quipux.com/v1` (solo hosts de `HOSTS_APROBADOS_INNTI`; loopback solo con Supabase local), `innti-dev`, `minimal` |
 | `QTPILLO_ASISTENTE_MENSAJES_POR_VENTANA`, `QTPILLO_ASISTENTE_VENTANA_MINUTOS`, `QTPILLO_ASISTENTE_CONCURRENCIA`, `QTPILLO_ASISTENTE_GLOBAL_POR_MINUTO` | API: límites del asistente en memoria del proceso | `20`, `10`, `6`, `60` |
+| `QTPILLO_VOZ_HABILITADA`, `QTPILLO_VOZ_MODELO` | API: voz de QTPillo (`/v1/voz`, DA-74) | `1`; en local `services/api/modelos/voz/es_ES-carlfm-x_low.onnx` (relativa a la raíz desde la que corre uvicorn). Sin el archivo la API arranca y la voz queda no disponible |
+| `QTPILLO_VOZ_HILOS`, `QTPILLO_VOZ_CONCURRENCIA`, `QTPILLO_VOZ_EN_ESPERA`, `QTPILLO_VOZ_EN_CURSO_POR_IDENTIDAD`, `QTPILLO_VOZ_ESPERA_SEGUNDOS` | API: núcleos y cola de la voz | `2`, `1` (hilos × concurrencia ≤ 2), `4`, `2`, `8` |
+| `QTPILLO_VOZ_MAX_CARACTERES`, `QTPILLO_VOZ_MAX_NORMALIZADOS`, `QTPILLO_VOZ_MAX_FRASES`, `QTPILLO_VOZ_CARACTERES_POR_VENTANA`, `QTPILLO_VOZ_VENTANA_SEGUNDOS`, `QTPILLO_VOZ_CARACTERES_POR_MINUTO` | API: topes y límites por costo de la voz | `300`, `600`, `6`, `15000`, `600`, `6000` |
 
 ### 7.2 Arranque de la API
 
@@ -438,6 +441,15 @@ curl -N -H "Content-Type: application/json" \
 ```
 
 La respuesta es un `text/event-stream`: líneas `data:` con eventos `texto` y un `fin` final, cuyo `motor.degradado` es `true` en modo guía y `false` con Innti. Con la web (`pnpm --filter web start`, `PUBLIC_API_URL=http://127.0.0.1:8000`), el botón del asistente aparece abajo a la derecha. Normativa, límites y diagnóstico en [asistente.md](arquitectura/asistente.md).
+
+**Voz.** La lectura en voz alta de la web usa la voz de QTPillo que sintetiza la API (Piper `es_ES-carlfm-x_low`, DA-74). Sus pesos no están en el repositorio: `descargar_voz.py` baja una vez los dos archivos (28 MB) de la revisión fijada en `services/api/voz.manifiesto.json` a `services/api/modelos/voz/`, ignorada por git, y solo los deja si su tamaño y SHA-256 coinciden; es idempotente y usa solo la biblioteca estándar. Después, `QTPILLO_VOZ_MODELO=services/api/modelos/voz/es_ES-carlfm-x_low.onnx` en `.env.api.local` (en una worktree, ruta absoluta o descarga dentro de ella). Sin el modelo la API arranca igual, `GET /v1/voz` responde `disponible: false` y la web usa la voz del dispositivo; el log de arranque dice `voz lista` o `voz no disponible causa=…`. La carga tarda de 10 a 20 s en un hilo aparte.
+
+```bash
+python services/api/herramientas/descargar_voz.py      # --obligatoria sale con 1 si no queda verificada
+curl -s http://127.0.0.1:8000/v1/voz                    # disponible: true tras la carga
+curl -s -o frase.wav -H "Content-Type: application/json" \
+  -d '{"version":1,"texto":"Tu reporte quedó recibido.","velocidad":1}' http://127.0.0.1:8000/v1/voz/audio
+```
 
 ### 7.3 Clave de firma
 

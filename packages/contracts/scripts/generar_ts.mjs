@@ -50,6 +50,8 @@ const PUBLICADOS = [
   "territorios_geojson.v1",
   "mapa_territorial.v1",
   "detalle_territorial.v1",
+  "voz_solicitud.v1",
+  "voz_estado.v1",
 ];
 
 const BANNER = [

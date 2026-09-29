@@ -1,20 +1,20 @@
 import type { DocumentoLegal } from '../../../compartido/ui/documento-legal.logica';
 
 /**
- * Declaración de accesibilidad de QTPillo (Resolución 1519 de 2020 del MinTIC, Anexo 1, como modelo). Texto auditado
- * del programa reto1-experiencia-ciudadana; su versión y su huella SHA-256 están fijadas en
- * `accesibilidad.component.spec.ts`: cambiar el texto obliga a cambiar la versión y la huella.
+ * Declaración de accesibilidad de QTPillo (Resolución 1519 de 2020 del MinTIC, Anexo 1, como modelo). Su versión y la
+ * huella SHA-256 de cada versión publicada están fijadas en `accesibilidad.component.spec.ts`: un texto nuevo exige una
+ * versión nueva, nunca reescribir una publicada.
  */
 export const DECLARACION_ACCESIBILIDAD: DocumentoLegal = {
   id: 'declaracion-accesibilidad',
   titulo: 'Declaración de accesibilidad de QTPillo',
-  version: '1.0',
-  vigenteDesde: '2026-09-27',
+  version: '1.1',
+  vigenteDesde: '2026-09-29',
   esencial: [
     'Queremos que cualquier persona pueda usar QTPillo, con o sin discapacidad.',
     'Tomamos como referencia el nivel AA de las Pautas de Accesibilidad para el Contenido Web (WCAG) 2.1 y apuntamos al nivel AA de la versión 2.2.',
     'QTPillo cumple de forma parcial: algunas partes todavía no cumplen del todo o no las hemos evaluado por completo.',
-    'Puedes cambiar el tamaño del texto, el contraste, el espaciado y el movimiento, subrayar los enlaces, activar la lectura fácil y escuchar la página.',
+    'Puedes cambiar el tamaño del texto, el contraste, el espaciado y el movimiento, subrayar los enlaces, activar la lectura fácil y escuchar la página o el texto que selecciones, con la voz de tu dispositivo o con la de QTPillo.',
     'Si encuentras una barrera, escríbenos. Te respondemos en máximo 15 días hábiles.',
   ],
   contenido: `## Nuestro compromiso
@@ -41,7 +41,7 @@ QTPillo es un piloto y no es una entidad pública. Aplicamos estas normas como r
 - **QTPillo es parcialmente conforme con las WCAG 2.1, nivel AA.** Esto quiere decir que algunas partes todavía no cumplen del todo o no las hemos evaluado por completo.
 - La evaluación es una autoevaluación del equipo del piloto con pruebas automáticas.
 - Todavía no hemos hecho una auditoría externa ni pruebas con personas usuarias con discapacidad.
-- Esta declaración cubre el portal ciudadano: la portada, el reporte, «Mis reportes», «Mi cuenta», la verificación pública y las páginas informativas. El área de revisión del personal sigue las mismas pautas, pero tiene limitaciones propias.
+- Esta declaración cubre el portal ciudadano: la portada, el reporte, «Mis reportes», «Mi cuenta», la verificación pública y las páginas informativas. El área de revisión del personal sigue las mismas pautas y tiene los mismos ajustes de accesibilidad, pero tiene limitaciones propias.
 
 ## Qué comprobamos y cómo
 
@@ -58,7 +58,7 @@ QTPillo es un piloto y no es una entidad pública. Aplicamos estas normas como r
 
 ## Ajustes disponibles en QTPillo
 
-Abre los ajustes con el botón de accesibilidad de la parte superior, desde el menú «Más», desde el pie de página o en esta misma página. Los ajustes se guardan en tu teléfono, no en nuestros servidores.
+Abre los ajustes con el botón de accesibilidad de la parte superior, desde el menú «Más», desde el pie de página o en esta misma página. En el área de revisión del personal, el mismo botón está en la parte superior. Los ajustes se guardan en tu dispositivo, no en nuestros servidores.
 
 - **Tamaño del texto:** normal, grande, muy grande o máximo.
 - **Contraste alto:** más diferencia entre el texto y el fondo, enlaces subrayados y bordes más gruesos, en tema claro y en tema oscuro.
@@ -66,7 +66,11 @@ Abre los ajustes con el botón de accesibilidad de la parte superior, desde el m
 - **Subrayar enlaces:** todos los enlaces se ven subrayados.
 - **Reducir movimiento:** quita las animaciones aunque tu dispositivo no lo pida.
 - **Lectura fácil:** los documentos se abren por su resumen «Lo esencial» y «Cómo funciona» muestra su versión breve.
-- **Escuchar la página:** QTPillo lee en voz alta el contenido con las voces instaladas en tu dispositivo, sin enviar el texto a internet. Puedes pausar, continuar, detener y cambiar la velocidad. Si tu dispositivo no tiene una voz en español que se pueda usar así, te lo decimos y te sugerimos TalkBack o VoiceOver.
+- **Escuchar la página:** QTPillo lee en voz alta todo el texto de la página, en orden. Puedes pausar, continuar, ir a la parte anterior o a la siguiente, detener y cambiar la velocidad. Si no hay ninguna voz disponible, te lo decimos y te sugerimos TalkBack o VoiceOver.
+- **Voz «La de tu dispositivo»:** usa las voces instaladas en tu dispositivo. El texto no sale de tu equipo.
+- **Voz «La de QTPillo»:** nuestro servidor convierte el texto en voz en el momento y te envía el audio. No guardamos ni el texto ni el audio. Necesita conexión a internet.
+- **Voz «Automática»,** la opción inicial: usa la voz de tu dispositivo cuando tiene una voz en español que funciona bien y, si no, la de QTPillo. Si una de las dos falla, sigue con la otra. Cuando te lee la voz de QTPillo, el texto va a nuestro servidor; si no quieres que salga de tu equipo, elige «La de tu dispositivo».
+- **Leer lo que selecciones:** si activas esta opción, QTPillo lee en voz alta el texto que selecciones con el dedo, el ratón o el teclado. No lee lo que escribes en los campos de un formulario.
 - **Tema claro u oscuro.**
 
 ## Otras ayudas en QTPillo
@@ -90,7 +94,8 @@ La zona de la foto es un botón. Su nombre te dice qué hacer y cuántos vehícu
 - **Encuadrar la foto:** tomar la foto exige apuntar la cámara al vehículo. La detección asistida ayuda, pero una persona ciega puede necesitar apoyo para encuadrar.
 - **Lengua de Señas Colombiana:** no tenemos contenidos en Lengua de Señas Colombiana. Puedes usar el servicio Signos en Red del MinTIC.
 - **Lectura fácil:** «Cómo funciona» sigue pautas de lectura fácil y cada documento empieza con «Lo esencial». Todavía no los validamos con personas usuarias. Los demás textos están en lenguaje claro.
-- **Escuchar la página:** depende de las voces instaladas en tu dispositivo.
+- **Escuchar la página:** la voz de tu dispositivo depende de las voces que tenga instaladas. La voz de QTPillo necesita conexión a internet.
+- **Revisión con lectores de pantalla:** todavía no hemos revisado a mano QTPillo con TalkBack ni con VoiceOver.
 - **Lector de códigos QR:** necesita la cámara. Puedes escribir el número de expediente en su lugar.
 - **Correo para entrar a tu cuenta:** llega en inglés, con el formato estándar del proveedor, y trae un enlace para entrar. Durante el piloto puede no llegarte, porque el servicio de correo tiene un cupo bajo y solo entrega a direcciones autorizadas.
 - **PDF de la verificación:** el archivo que guardas desde la página de verificación lo genera tu navegador y puede no ser accesible.
@@ -110,7 +115,7 @@ La zona de la foto es un botón. Su nombre te dice qué hacer y cuántos vehícu
 
 ## Preparación y revisión
 
-- Preparamos esta declaración el 27 de septiembre de 2026, con una autoevaluación.
+- Preparamos esta declaración el 27 de septiembre de 2026, con una autoevaluación, y la actualizamos el 29 de septiembre de 2026.
 - La revisaremos a más tardar el 27 de marzo de 2027, o antes si cambia una función importante.
 - Seguimos la guía del W3C para declaraciones de accesibilidad: [Guía del W3C](https://www.w3.org/WAI/planning/statements/)`,
 };

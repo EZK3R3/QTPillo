@@ -79,4 +79,17 @@ describe('aplicador de accesibilidad (bundle inicial)', () => {
     window.dispatchEvent(new StorageEvent('storage', { key: CLAVE_ACCESIBILIDAD }));
     expect(raiz().hasAttribute('data-texto')).toBe(false);
   });
+
+  it('entrega lo leído a alLeer al arrancar y en cada cambio de otra pestaña ({} si no vale)', () => {
+    const leidas: Readonly<Record<string, unknown>>[] = [];
+    const guardadas = { ...PREFERENCIAS_POR_DEFECTO, voz: { velocidad: 1, motor: 'automatica', leer_seleccion: true } };
+    localStorage.setItem(CLAVE_ACCESIBILIDAD, JSON.stringify(guardadas));
+    const detener = iniciarAplicador(document, (g) => leidas.push(g));
+    expect(leidas).toEqual([guardadas]);
+    localStorage.setItem(CLAVE_ACCESIBILIDAD, '{roto');
+    window.dispatchEvent(new StorageEvent('storage', { key: CLAVE_ACCESIBILIDAD }));
+    expect(leidas.at(-1)).toEqual({});
+    detener();
+    expect(aplicarPreferenciasGuardadas({ documentElement: raiz(), defaultView: null })).toEqual({});
+  });
 });

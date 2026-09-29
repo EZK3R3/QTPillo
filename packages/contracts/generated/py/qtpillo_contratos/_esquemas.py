@@ -8852,6 +8852,102 @@ _TEXTOS = {
   "title": "detalle_territorial.v1",
   "type": "object"
 }""",
+    'qtpillo_contratos.voz_solicitud_v1.VozSolicitudV1': r"""{
+  "$id": "https://qtpillo.quipux.com/schemas/voz_solicitud.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Cuerpo de POST /v1/voz/audio: un fragmento de texto de la pantalla que la web quiere oír con la voz de QTPillo (DA-74). La web parte la lectura en frases de hasta 300 caracteres y pide una a la vez. El texto es transitorio: el servidor lo sintetiza en memoria y no lo guarda ni lo registra, ni en logs ni en caché, y tampoco guarda el audio. La API puede exigir un tope menor (QTPILLO_VOZ_MAX_CARACTERES, publicado en voz_estado.v1.max_caracteres) y rechaza con 422 el texto sin nada pronunciable.",
+  "properties": {
+    "texto": {
+      "description": "Texto a leer, de 1 a 300 caracteres con al menos uno que no sea espacio.",
+      "maxLength": 300,
+      "minLength": 1,
+      "pattern": "\\S",
+      "type": "string"
+    },
+    "velocidad": {
+      "description": "Velocidad de lectura relativa a la natural de la voz: 0.75 más lenta, 1 natural, 1.25 más rápida.",
+      "enum": [
+        0.75,
+        1,
+        1.25
+      ],
+      "type": "number"
+    },
+    "version": {
+      "const": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "texto",
+    "velocidad"
+  ],
+  "title": "voz_solicitud.v1",
+  "type": "object"
+}""",
+    'qtpillo_contratos.voz_estado_v1.VozEstadoV1': r"""{
+  "$id": "https://qtpillo.quipux.com/schemas/voz_estado.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Respuesta de GET /v1/voz: si la voz de QTPillo está lista en este proceso de la API y con qué límites (DA-74). disponible es false mientras el modelo carga al arrancar, si falta, si no carga o si la voz está deshabilitada; entonces la web usa las voces del dispositivo. Sin rutas, versiones de bibliotecas ni datos de quien pregunta.",
+  "properties": {
+    "disponible": {
+      "description": "true solo cuando POST /v1/voz/audio puede sintetizar.",
+      "type": "boolean"
+    },
+    "idioma": {
+      "description": "Etiqueta BCP 47 del idioma de la voz, por ejemplo es-ES.",
+      "maxLength": 16,
+      "minLength": 2,
+      "pattern": "^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$",
+      "type": "string"
+    },
+    "max_caracteres": {
+      "description": "Caracteres admitidos por petición en voz_solicitud.v1.texto.",
+      "maximum": 1000,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "velocidades": {
+      "description": "Velocidades que admite voz_solicitud.v1.velocidad, de menor a mayor.",
+      "items": {
+        "enum": [
+          0.75,
+          1,
+          1.25
+        ],
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 1,
+      "type": "array",
+      "uniqueItems": true
+    },
+    "version": {
+      "const": 1,
+      "type": "integer"
+    },
+    "voz": {
+      "description": "Nombre de la voz configurada, por ejemplo es_ES-carlfm-x_low; se publica aunque no esté disponible.",
+      "maxLength": 64,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9._-]{1,64}$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "version",
+    "disponible",
+    "voz",
+    "idioma",
+    "max_caracteres",
+    "velocidades"
+  ],
+  "title": "voz_estado.v1",
+  "type": "object"
+}""",
 }
 
 ESQUEMAS: dict[str, dict] = {clave: json.loads(texto) for clave, texto in _TEXTOS.items()}
