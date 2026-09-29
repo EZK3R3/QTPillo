@@ -177,21 +177,21 @@ const CONTRATOS: readonly NombreEsquema[] = [
     .opciones button:disabled { opacity: 0.55; cursor: not-allowed; }
     .catalogo {
       list-style: none; margin: 0; padding: 0; display: grid; gap: var(--qx-space-3);
-      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
     }
     .tarjeta {
-      display: flex; flex-direction: column; gap: var(--qx-space-2); padding: var(--qx-space-4);
+      display: flex; flex-direction: column; gap: var(--qx-space-2); padding: var(--qx-space-4); min-width: 0;
       border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius); background: var(--qx-bg-subtle);
     }
     .tarjeta.no-ejecutable { opacity: 0.75; }
-    .tarjeta-cabecera { display: flex; align-items: baseline; justify-content: space-between; gap: var(--qx-space-2); }
-    .tarjeta h4 { margin: 0; font-size: var(--qx-size-sm); }
+    .tarjeta-cabecera { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--qx-space-2); }
+    .tarjeta h4 { margin: 0; font-size: var(--qx-size-sm); min-width: 0; white-space: normal; overflow-wrap: anywhere; }
     .tarjeta .descripcion { margin: 0; color: var(--qx-text-body); font-size: var(--qx-size-sm); }
     .tarjeta .transporte-linea { margin: 0; color: var(--qx-text-muted); }
     .tarjeta .motivo { margin: 0; color: var(--qx-danger); font-size: var(--qx-size-xs); }
     .badge {
-      flex: none; padding: 0 var(--qx-space-2); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius-pill);
-      background: var(--qx-bg); color: var(--qx-text-muted); font-size: var(--qx-size-xs); white-space: nowrap;
+      flex: none; max-width: 100%; padding: 0 var(--qx-space-2); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius-pill);
+      background: var(--qx-bg); color: var(--qx-text-muted); font-size: var(--qx-size-xs); white-space: normal; overflow-wrap: anywhere;
     }
     .badge[data-prep='ok'] { color: var(--qx-success); border-color: var(--qx-success); }
     .badge[data-prep='requiere-validador'] { color: var(--qx-text-link); border-color: var(--qx-text-link); }
