@@ -279,13 +279,15 @@ describe('AppComponent (superficie backoffice, DA-54)', () => {
     return fixture.nativeElement as HTMLElement;
   }
 
-  it('cabecera del personal: etiqueta de entorno, marca a la bandeja, Bandeja y Verificar, portal ciudadano en cabecera y pie', async () => {
+  it('cabecera del personal: etiqueta de entorno, marca a la bandeja, sin Bandeja/Verificar duplicados, portal ciudadano en cabecera y pie', async () => {
     const el = await montar('https://portal.qtpillo.test');
     expect(el.querySelector('[data-testid="etiqueta-entorno"]')?.textContent).toBe('Backoffice · validación');
     expect(el.querySelector('[data-testid="marca"]')?.getAttribute('href')).toBe('/backoffice');
     expect(el.querySelector('[data-testid="marca"]')?.getAttribute('aria-label')).toContain('backoffice');
-    const navegacion = [...el.querySelectorAll('.nav-escritorio a')].map((a) => a.textContent?.trim());
-    expect(navegacion).toEqual(['Bandeja', 'Verificar']);
+    // Deduplicación (CA-expediente-jerarquia-visual): «Bandeja» y «Verificar» viven solo en la subnavegación.
+    expect([...el.querySelectorAll('.nav-escritorio a')]).toHaveLength(0);
+    expect(el.querySelector('[data-testid="nav-cabecera-bandeja"]')).toBeNull();
+    expect(el.querySelector('[data-testid="nav-cabecera-verificar"]')).toBeNull();
     expect(el.querySelector('[data-testid="nav-reportar"]')).toBeNull();
     expect(el.querySelector('[data-testid="lnk-ir-portal"]')?.getAttribute('href')).toBe('https://portal.qtpillo.test');
     expect(el.querySelector('[data-testid="pie-ir-portal"]')?.getAttribute('href')).toBe('https://portal.qtpillo.test');
@@ -406,11 +408,14 @@ describe('AppComponent (superficie todo: la maquetación la decide la ruta, DA-5
   }
 
   function esperarBackoffice(el: HTMLElement) {
-    expect(textos(el, '.nav-escritorio a')).toEqual(['Bandeja', 'Verificar']);
-    expect(textos(el, '.nav-movil a')).toEqual(['Bandeja', 'Verificar']);
-    // Sin choque con `nav-bandeja` de la subnavegación del backoffice.
-    expect(el.querySelector('.nav-escritorio [data-testid="nav-cabecera-bandeja"]')?.getAttribute('href')).toBe('/backoffice');
+    // Deduplicación (CA-expediente-jerarquia-visual): el shell no repite «Bandeja»/«Verificar»; viven una sola vez
+    // en la subnavegación del backoffice.
+    expect(textos(el, '.nav-escritorio a')).toEqual([]);
+    expect(textos(el, '.nav-movil a')).toEqual([]);
+    expect(el.querySelector('[data-testid="nav-cabecera-bandeja"]')).toBeNull();
+    expect(el.querySelector('[data-testid="nav-cabecera-verificar"]')).toBeNull();
     expect(el.querySelector('[data-testid="nav-bandeja"]')).toBeNull();
+    expect(el.querySelector('[data-testid="nav-verificar"]')).toBeNull();
     for (const ciudadano of ['nav-inicio', 'nav-reportar', 'nav-mis-reportes', 'nav-infracciones']) {
       expect(el.querySelector('[data-testid="' + ciudadano + '"]'), ciudadano).toBeNull();
     }
@@ -422,11 +427,8 @@ describe('AppComponent (superficie todo: la maquetación la decide la ruta, DA-5
     expect(el.querySelector('[data-testid="lnk-ir-portal"]')?.textContent).toContain('Ir al portal ciudadano');
     expect(el.querySelector('footer.pie [data-testid="pie-ir-portal"]')?.getAttribute('href')).toBe('/');
     expect(el.querySelector('[data-testid="btn-ir-backoffice"]')).toBeNull();
-    // «Verificar» no saca del backoffice: cabecera (escritorio y móvil) y pie van a /backoffice/verificar.
-    expect(el.querySelector('.nav-escritorio [data-testid="nav-cabecera-verificar"]')?.getAttribute('href')).toBe('/backoffice/verificar');
-    expect([...el.querySelectorAll('.nav-movil a')].map((a) => a.getAttribute('href'))).toEqual(['/backoffice', '/backoffice/verificar']);
+    // «Verificar» del pie sigue llevando a la verificación dentro del backoffice.
     expect(el.querySelector('footer.pie [data-testid="pie-verificar"]')?.getAttribute('href')).toBe('/backoffice/verificar');
-    expect(el.querySelector('[data-testid="nav-verificar"]')).toBeNull();
     // Sin «Más» ni pie ciudadano: el pie del personal enlaza los documentos legales con el router (superficie todo).
     expect(el.querySelector('[data-testid="nav-mas"]')).toBeNull();
     expect(el.querySelector('[data-testid="pie-portal"]')).toBeNull();
@@ -448,10 +450,11 @@ describe('AppComponent (superficie todo: la maquetación la decide la ruta, DA-5
     });
   }
 
-  it('/entrar sin rol de validación: la interfaz es la del personal, pero «Verificar» es la verificación pública', async () => {
+  it('/entrar sin rol de validación: la interfaz es la del personal, pero «Verificar» del pie es la verificación pública', async () => {
     const { el } = await montarEn('/entrar');
     expect(el.querySelector('[data-testid="etiqueta-entorno"]')).not.toBeNull();
-    expect(el.querySelector('[data-testid="nav-cabecera-verificar"]')?.getAttribute('href')).toBe('/verificar');
+    // La cabecera global ya no lleva «Verificar»; el pie conserva la verificación pública para quien no tiene rol.
+    expect(el.querySelector('[data-testid="nav-cabecera-verificar"]')).toBeNull();
     expect(el.querySelector('[data-testid="pie-verificar"]')?.getAttribute('href')).toBe('/verificar');
   });
 
