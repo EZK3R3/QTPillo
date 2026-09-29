@@ -322,8 +322,8 @@ test.describe('backoffice con sesión inyectada y PostgREST interceptado (sin in
   test.skip(() => !CON_BACKOFFICE, 'La superficie portal no tiene rutas del backoffice (salen a su origen)');
   test.skip(({ isMobile }) => isMobile, 'El backoffice se prueba en escritorio');
 
-  test('/backoffice/metricas: estado vacío honesto con real y gráficas ECharts (SVG) simuladas dibujadas bajo la CSP sin unsafe-eval (E1.5, DA-15)', async ({ page }) => {
-    test.setTimeout(90_000);
+  test('/backoffice/metricas: Resumen con real, estado vacío honesto en Benchmark y gráficas ECharts (SVG) de Producción, Benchmark simulado y el Sankey de Infracciones y ciudadanía dibujadas bajo la CSP sin unsafe-eval (E1.5, DA-15, DA-81)', async ({ page }) => {
+    test.setTimeout(120_000);
     const errores = capturarErrores(page);
     const hosts = vigilarHosts(page);
     await page.addInitScript(([k, v]) => localStorage.setItem(k, v), [claveSesion(URL_SUPABASE), JSON.stringify(sesionMetricas('validador'))] as const);
@@ -331,11 +331,23 @@ test.describe('backoffice con sesión inyectada y PostgREST interceptado (sin in
 
     await page.goto('/backoffice/metricas');
     await expect(page.getByTestId('pantalla-metricas')).toBeVisible();
-    await expect(page.getByTestId('selector-origen')).toHaveValue('real');
+    await expect(page.getByTestId('ev-selector-origen')).toHaveValue('real');
+    // Resumen por defecto: KPIs y mapa de evidencia (12 × 4) sin celdas pendientes.
+    await expect(page.getByTestId('kpis-evaluacion')).toBeVisible();
+    await expect(page.locator('[data-testid^="evidencia-"][data-estado]')).toHaveCount(48);
+    await expect(page.locator('[data-estado="pendiente"]')).toHaveCount(0);
+
+    // Producción: su chunk diferido y el de la zona de descarte (markArea) cargan bajo la CSP; histograma en SVG.
+    await page.getByTestId('tab-metricas-produccion').click();
+    await expect(page.getByTestId('grafica-triage').locator('svg').first()).toBeVisible();
+    await expect(page.getByTestId('grafica-triage').locator('canvas')).toHaveCount(0);
+
+    // Benchmark con real: ninguna corrida → estado vacío, sin tarjetas.
+    await page.getByTestId('tab-metricas-benchmark').click();
     await expect(page.getByTestId('estado-vacio-metricas')).toBeVisible();
     await expect(page.locator('[data-testid^="tarjeta-metrica-"]')).toHaveCount(0);
 
-    await page.getByTestId('selector-origen').selectOption('simulado');
+    await page.getByTestId('ev-selector-origen').selectOption('simulado');
     await expect(page.getByTestId('aviso-simulado-global')).toBeVisible();
     await expect(page.locator('[data-testid^="tarjeta-metrica-"]')).toHaveCount(7);
     for (const grafica of ['grafica-fraude', 'grafica-clasificacion', 'grafica-latencias']) {
@@ -343,6 +355,12 @@ test.describe('backoffice con sesión inyectada y PostgREST interceptado (sin in
       await expect(page.getByTestId(grafica).locator('canvas')).toHaveCount(0);
     }
     await expect(page.getByTestId('tab-metricas-corridas')).toHaveCount(0);
+
+    // Infracciones y ciudadanía: el Sankey se registra en su propio chunk y se dibuja en SVG bajo la CSP.
+    await page.getByTestId('tab-vista-impacto').click();
+    await expect(page.getByTestId('grafica-flujo').locator('svg').first()).toBeVisible();
+    await expect(page.getByTestId('grafica-flujo').locator('canvas')).toHaveCount(0);
+    await expect(page.getByTestId('ranking-comunas')).toBeVisible();
 
     expect(registro.escriturasNoPermitidas).toEqual([]);
     expect(registro.authRed).toEqual([]);
