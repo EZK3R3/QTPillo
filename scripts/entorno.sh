@@ -10,7 +10,8 @@
 #                                (qtpillo_worker, qtpillo_api, qtpillo_simulador)
 #   .env.api.local               API de custodia: clave del recibo, clave privada de firma, calendarios OTS
 #   .env.remota.local            secretos de los proveedores remotos del worker (INNTI_DEV_API_KEY,
-#                                OPENCODE_GO_API_KEY, NEURALMASK_PLATE_RECOGNIZER_TOKEN)
+#                                OPENCODE_GO_API_KEY, NEURALMASK_PLATE_RECOGNIZER_TOKEN); el perfil api
+#                                toma de aquí solo INNTI_DEV_API_KEY (motor del asistente)
 #   .env.worker.local            parámetros del worker sin secretos (id, entorno, modelos, NeuralMask,
 #                                NeuroCNT, CAT-Net, tiempos)
 #   .env.mcp.local               servidor MCP (opcional)
@@ -27,6 +28,8 @@
 #
 # Reglas:
 #   - Nunca imprime valores. Nunca ejecuta el contenido de los archivos (sin eval ni source).
+#   - Un perfil puede tomar de un archivo solo las variables que necesita (`_qtp_parciales`): la API
+#     local no recibe los demás secretos de los proveedores del worker.
 #   - Una variable que ya existe en el proceso tiene prioridad sobre la del archivo.
 #   - Tolera finales de línea CRLF, comillas simples o dobles y el prefijo `export`.
 #   - `${NOMBRE}` se sustituye por el valor ya definido (proceso o línea anterior), como en
@@ -71,6 +74,14 @@ _qtp_archivos() {
   esac
 }
 
+# Archivos de los que un perfil toma solo algunas variables: «archivo:VAR1,VAR2» separados por espacio.
+_qtp_parciales() {
+  case "$1" in
+    api) echo ".env.remota.local:INNTI_DEV_API_KEY" ;;
+    *)   echo "" ;;
+  esac
+}
+
 # Variables obligatorias por perfil (las opcionales no bloquean).
 _qtp_obligatorias() {
   case "$1" in
@@ -87,7 +98,7 @@ _qtp_obligatorias() {
 
 _qtp_opcionales() {
   case "$1" in
-    api)    echo "QTPILLO_FIRMA_PRIVADA_PATH OTS_CALENDARS QTPILLO_SUPABASE_REFS_PERMITIDOS QTPILLO_JWT_ALGORITMOS" ;;
+    api)    echo "QTPILLO_FIRMA_PRIVADA_PATH OTS_CALENDARS QTPILLO_SUPABASE_REFS_PERMITIDOS QTPILLO_JWT_ALGORITMOS QTPILLO_ASISTENTE_HABILITADO INNTI_DEV_API_KEY QTPILLO_ASISTENTE_BASE_URL QTPILLO_ASISTENTE_MODELO QTPILLO_ASISTENTE_RAZONAMIENTO" ;;
     mcp)    echo "QTPILLO_MCP_API_KEY QTPILLO_MCP_TRANSPORTE QTPILLO_FIRMA_PRIVADA_PATH QTPILLO_SUPABASE_REFS_PERMITIDOS" ;;
     worker) echo "MODELOS_DIR NEURALMASK_EGOBLUR_ROSTRO_JIT NEURALMASK_EGOBLUR_PLACA_JIT NEURALMASK_EGOBLUR_MANIFIESTO NEURALMASK_EGOBLUR_TIMEOUT_MS EGOBLUR_RUNTIME_DIR EGOBLUR_RUNTIME_PYTHON INNTI_DEV_API_KEY OPENCODE_GO_API_KEY NEURALMASK_PLATE_RECOGNIZER_TOKEN NEUROCNT_VLM_HABILITADO NEUROCNT_VLM_BASE_URL NEUROCNT_VLM_MODELO_ID NEUROCNT_EVALUADOR_HABILITADO NEUROCNT_EVALUADOR_BASE_URL NEUROCNT_EVALUADOR_MODELO_ID NEUROCNT_CONSULTA_HABILITADA DATASET_VERSION_INICIAL WORKER_CONCURRENCY WORKER_LOG_LEVEL" ;;
     *)      echo "" ;;
@@ -108,9 +119,10 @@ _qtp_expandir() {
 }
 
 # Lee KEY=VALOR de un archivo sin ejecutarlo; exporta solo lo que el proceso no define.
+# Con un segundo argumento («VAR1,VAR2») ignora cualquier otra variable del archivo.
 # Deja en _QTP_ORIGEN_<KEY> el archivo del que salió cada variable (para --comprobar).
 _qtp_cargar_archivo() {
-  local archivo="$1" linea clave valor literal
+  local archivo="$1" permitidas="${2:-}" linea clave valor literal
   [ -f "$archivo" ] || return 0
   while IFS= read -r linea || [ -n "$linea" ]; do
     linea="${linea%$'\r'}"
@@ -121,6 +133,7 @@ _qtp_cargar_archivo() {
     clave="${linea%%=*}"
     clave="${clave%"${clave##*[![:space:]]}"}"
     [[ "$clave" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+    if [ -n "$permitidas" ]; then case ",$permitidas," in *",$clave,"*) ;; *) continue ;; esac; fi
     valor="${linea#*=}"
     valor="${valor#"${valor%%[![:space:]]*}"}"
     valor="${valor%"${valor##*[![:space:]]}"}"
@@ -183,10 +196,11 @@ _qtp_derivados() {
 
 # Carga un perfil. Devuelve 1 si falta alguna obligatoria (y las nombra por stderr, sin valores).
 qtp_cargar() {
-  local perfil="$1" dir archivo faltan=""
+  local perfil="$1" dir archivo parcial faltan=""
   _qtp_archivos "$perfil" >/dev/null || { echo "entorno: perfil desconocido «$perfil» (deploy|remoto|api|mcp|simulador|worker|e2e|todo)" >&2; return 2; }
   dir="$(qtp_env_dir)"
   for archivo in $(_qtp_archivos "$perfil"); do _qtp_cargar_archivo "$dir/$archivo"; done
+  for parcial in $(_qtp_parciales "$perfil"); do _qtp_cargar_archivo "$dir/${parcial%%:*}" "${parcial#*:}"; done
   _qtp_derivados "$perfil"
   for clave in $(_qtp_obligatorias "$perfil"); do
     [ -n "${!clave:-}" ] || faltan="$faltan $clave"
@@ -200,13 +214,17 @@ qtp_cargar() {
 
 # Informe sin valores: nombre, estado y origen.
 qtp_comprobar() {
-  local perfil="$1" dir clave origen estado rc=0
+  local perfil="$1" dir clave origen estado archivo parcial rc=0
   dir="$(qtp_env_dir)"
   qtp_cargar "$perfil" 2>/dev/null || rc=$?
   [ "$rc" -eq 2 ] && { qtp_cargar "$perfil"; return 2; }
   echo "entorno: perfil $perfil · directorio $dir"
   for archivo in $(_qtp_archivos "$perfil"); do
     if [ -f "$dir/$archivo" ]; then echo "  archivo  $archivo"; else echo "  archivo  $archivo (no existe)"; fi
+  done
+  for parcial in $(_qtp_parciales "$perfil"); do
+    archivo="${parcial%%:*}"
+    if [ -f "$dir/$archivo" ]; then echo "  archivo  $archivo (solo ${parcial#*:})"; else echo "  archivo  $archivo (no existe; solo ${parcial#*:})"; fi
   done
   for clave in $(_qtp_obligatorias "$perfil") $(_qtp_opcionales "$perfil"); do
     origen="_QTP_ORIGEN_$clave"

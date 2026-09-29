@@ -7,17 +7,24 @@ Las guardas viven en `qtpillo_adaptadores.configuracion` (compartidas con el ser
 - `QTPILLO_API_RECIBO_CLAVE` es base64 de al menos 32 bytes.
 - `QTPILLO_API_CORS_ORIGENES` no admite `*`.
 - `QTPILLO_JWT_ALGORITMOS` solo admite algoritmos asimétricos (defecto `ES256`); no existe secreto compartido (DA-25).
+- Asistente: `QTPILLO_ASISTENTE_HABILITADO` (defecto 0: responde la guía sin IA); habilitado exige `INNTI_DEV_API_KEY`.
+  `QTPILLO_ASISTENTE_BASE_URL` (defecto `https://litellm.quipux.com/v1`) solo admite hosts de `HOSTS_APROBADOS_INNTI`
+  por HTTPS; loopback solo cuando `SUPABASE_URL` también es loopback (entorno local). Modelo, razonamiento y límites
+  tienen valores por defecto y rangos acotados.
 """
 
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from qtpillo_adaptadores.configuracion import (
     ALGORITMO_JWT_POR_DEFECTO,
+    URL_INNTI_POR_DEFECTO,
     ALGORITMOS_ASIMETRICOS,
     HOST_POR_DEFECTO,
     HOSTS_LOOPBACK,
@@ -29,13 +36,40 @@ from qtpillo_adaptadores.configuracion import (
     REF_POR_DEFECTO,
     ErrorConfiguracion,
     decodificar_clave_recibo,
+    es_loopback,
     validar_algoritmos,
     validar_calendarios,
     validar_db_url,
     validar_origenes_cors,
     validar_refs,
+    validar_url_innti,
     validar_url_supabase,
 )
+from qtpillo_adaptadores.innti import MODELO_POR_DEFECTO, RAZONAMIENTO_POR_DEFECTO, RAZONAMIENTOS
+
+PATRON_MODELO_ASISTENTE = re.compile(r"^[A-Za-z0-9._:/-]{1,60}$")
+VERDADEROS = frozenset({"1", "true", "si", "sí", "yes", "on"})
+FALSOS = frozenset({"", "0", "false", "no", "off"})
+# variable → (defecto, mínimo, máximo)
+LIMITES_ASISTENTE = {
+    "QTPILLO_ASISTENTE_MENSAJES_POR_VENTANA": (20, 1, 1000),
+    "QTPILLO_ASISTENTE_VENTANA_MINUTOS": (10, 1, 1440),
+    "QTPILLO_ASISTENTE_CONCURRENCIA": (6, 1, 200),
+    "QTPILLO_ASISTENTE_GLOBAL_POR_MINUTO": (60, 1, 10000),
+    "QTPILLO_ASISTENTE_DIARIO": (1500, 1, 1_000_000),
+}
+
+
+@dataclass(frozen=True)
+class LimitesAsistente:
+    """Límites del asistente en memoria del proceso: por identidad, concurrencia, presupuesto global por minuto y
+    respuestas con IA por día (hora de Bogotá; al agotarse responde la guía sin IA)."""
+
+    mensajes_por_ventana: int = 20
+    ventana_minutos: int = 10
+    concurrencia: int = 6
+    global_por_minuto: int = 60
+    diario: int = 1500
 
 
 @dataclass(frozen=True, repr=False)
@@ -55,6 +89,22 @@ class Configuracion:
     log_level: str = NIVEL_LOG_POR_DEFECTO
     refs_permitidos: frozenset[str] = frozenset({REF_POR_DEFECTO})
     jwt_algoritmos: tuple[str, ...] = (ALGORITMO_JWT_POR_DEFECTO,)
+    asistente_habilitado: bool = False
+    asistente_base_url: str = URL_INNTI_POR_DEFECTO
+    asistente_modelo: str = MODELO_POR_DEFECTO
+    asistente_razonamiento: str = RAZONAMIENTO_POR_DEFECTO
+    innti_api_key: str = field(default="", repr=False)
+    asistente_limites: LimitesAsistente = LimitesAsistente()
+
+    @property
+    def asistente_configurado(self) -> bool:
+        """El motor Innti se crea solo si el asistente está habilitado y hay clave."""
+        return self.asistente_habilitado and bool(self.innti_api_key)
+
+    @property
+    def asistente_permite_loopback(self) -> bool:
+        """El gateway puede ser loopback solo en un entorno local (Supabase también en loopback)."""
+        return es_loopback(urlsplit(self.supabase_url).hostname)
 
     @property
     def jwks_url(self) -> str:
@@ -69,7 +119,8 @@ class Configuracion:
             f"Configuracion(supabase_url={self.supabase_url!r}, firma_privada_path={self.firma_privada_path!r}, "
             f"ots_calendars={self.ots_calendars!r}, cors_origenes={self.cors_origenes!r}, host={self.host!r}, "
             f"port={self.port}, log_level={self.log_level!r}, refs_permitidos={sorted(self.refs_permitidos)!r}, "
-            f"jwt_algoritmos={self.jwt_algoritmos!r})"
+            f"jwt_algoritmos={self.jwt_algoritmos!r}, asistente_configurado={self.asistente_configurado}, "
+            f"asistente_modelo={self.asistente_modelo!r})"
         )
 
     __str__ = __repr__
@@ -99,8 +150,25 @@ class Configuracion:
         if not host or any(caracter.isspace() for caracter in host):
             raise ErrorConfiguracion("QTPILLO_API_HOST: nombre de host o direccion")
 
+        supabase_url = validar_url_supabase(requerido("SUPABASE_URL"), refs)
+        habilitado = _booleano(env, "QTPILLO_ASISTENTE_HABILITADO")
+        clave_innti = (env.get("INNTI_DEV_API_KEY") or "").strip()
+        if habilitado and not clave_innti:
+            raise ErrorConfiguracion("INNTI_DEV_API_KEY: obligatoria con QTPILLO_ASISTENTE_HABILITADO=1")
+        modelo = (env.get("QTPILLO_ASISTENTE_MODELO") or MODELO_POR_DEFECTO).strip()
+        if not PATRON_MODELO_ASISTENTE.fullmatch(modelo):
+            raise ErrorConfiguracion("QTPILLO_ASISTENTE_MODELO: identificador de modelo de 1 a 60 caracteres")
+        razonamiento = (env.get("QTPILLO_ASISTENTE_RAZONAMIENTO") or RAZONAMIENTO_POR_DEFECTO).strip().lower()
+        if razonamiento not in RAZONAMIENTOS:
+            raise ErrorConfiguracion("QTPILLO_ASISTENTE_RAZONAMIENTO: minimal, low, medium o high")
+        base_url = validar_url_innti(
+            env.get("QTPILLO_ASISTENTE_BASE_URL") or URL_INNTI_POR_DEFECTO,
+            permitir_loopback=es_loopback(urlsplit(supabase_url).hostname),
+        )
+        limites = LimitesAsistente(*(_entero(env, nombre, *rango) for nombre, rango in LIMITES_ASISTENTE.items()))
+
         return cls(
-            supabase_url=validar_url_supabase(requerido("SUPABASE_URL"), refs),
+            supabase_url=supabase_url,
             supabase_anon_key=requerido("SUPABASE_ANON_KEY"),
             supabase_service_role_key=requerido("SUPABASE_SERVICE_ROLE_KEY"),
             supabase_api_db_url=validar_db_url(requerido("SUPABASE_API_DB_URL"), refs),
@@ -113,6 +181,12 @@ class Configuracion:
             log_level=nivel,
             refs_permitidos=refs,
             jwt_algoritmos=validar_algoritmos(env.get("QTPILLO_JWT_ALGORITMOS")),
+            asistente_habilitado=habilitado,
+            asistente_base_url=base_url,
+            asistente_modelo=modelo,
+            asistente_razonamiento=razonamiento,
+            innti_api_key=clave_innti,
+            asistente_limites=limites,
         )
 
     @classmethod
@@ -127,8 +201,32 @@ class Configuracion:
         )
 
 
+def _booleano(env: Mapping[str, str], nombre: str) -> bool:
+    valor = (env.get(nombre) or "").strip().lower()
+    if valor in VERDADEROS:
+        return True
+    if valor in FALSOS:
+        return False
+    raise ErrorConfiguracion(f"{nombre}: 1 o 0")
+
+
+def _entero(env: Mapping[str, str], nombre: str, defecto: int, minimo: int, maximo: int) -> int:
+    texto = (env.get(nombre) or "").strip()
+    if not texto:
+        return defecto
+    try:
+        valor = int(texto)
+    except ValueError:
+        raise ErrorConfiguracion(f"{nombre}: entero entre {minimo} y {maximo}") from None
+    if not minimo <= valor <= maximo:
+        raise ErrorConfiguracion(f"{nombre}: entero entre {minimo} y {maximo}")
+    return valor
+
+
 __all__ = [
     "ALGORITMOS_ASIMETRICOS",
+    "LIMITES_ASISTENTE",
+    "LimitesAsistente",
     "Configuracion",
     "ErrorConfiguracion",
     "HOSTS_LOOPBACK",

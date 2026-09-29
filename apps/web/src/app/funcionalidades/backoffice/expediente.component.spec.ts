@@ -771,6 +771,11 @@ describe('ExpedienteComponent', { timeout: 20_000 }, () => {
     });
   });
 
+  /*
+   * Abrir un historial resuelve un import diferido y, en la misma tarea, llama a `dialog.open` y marca la sección
+   * abierta. `vi.waitFor` sobre `dialog.open` solo garantiza ese estado: la vista zoneless se pinta en una tarea
+   * posterior. Por eso cada aserción de `aria-expanded` va después de `refrescar()`, que la pinta de inmediato.
+   */
   describe('historiales independientes (CA-cadena-custodia-colapsable)', () => {
     it('abrir cadena despliega solo su sección, no recarga el expediente y cerrar la repliega', async () => {
       const d = expediente();
@@ -786,6 +791,7 @@ describe('ExpedienteComponent', { timeout: 20_000 }, () => {
         HistorialesDialogoComponent,
         expect.objectContaining({ data: expect.objectContaining({ tipo: 'custodia', eventos: d.custodia, integridad: d.integridad }) }),
       );
+      await refrescar();
       expect(porTestid('toggle-cadena')?.getAttribute('aria-expanded')).toBe('true');
       expect(porTestid('toggle-actividad')?.getAttribute('aria-expanded')).toBe('false');
       expect(servicio.cargar).toHaveBeenCalledTimes(1);
@@ -802,6 +808,10 @@ describe('ExpedienteComponent', { timeout: 20_000 }, () => {
 
       porTestid('toggle-cadena')?.click();
       await vi.waitFor(() => expect(dialog.open).toHaveBeenCalledTimes(1));
+      await refrescar();
+      expect(porTestid('toggle-cadena')?.getAttribute('aria-expanded')).toBe('true');
+      expect(porTestid('toggle-actividad')?.getAttribute('aria-expanded')).toBe('false');
+
       porTestid('toggle-actividad')?.click();
       await vi.waitFor(() => expect(dialog.open).toHaveBeenCalledTimes(2));
       expect(dialog.open).toHaveBeenLastCalledWith(

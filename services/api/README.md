@@ -23,6 +23,11 @@ Variables (plantilla en [`.env.example`](../../.env.example); se cargan en el en
 | `QTPILLO_API_HOST`, `QTPILLO_API_PORT`, `QTPILLO_API_LOG_LEVEL` | no | `127.0.0.1`, `8000`, `INFO` |
 | `QTPILLO_SUPABASE_REFS_PERMITIDOS` | no | defecto `tbfavkyhghnxzjtbtedt`; `SUPABASE_URL` y `SUPABASE_API_DB_URL` deben apuntar a un ref de la lista o a loopback |
 | `QTPILLO_JWT_ALGORITMOS` | no | defecto `ES256`; solo asimétricos (no existe secreto compartido) |
+| `QTPILLO_ASISTENTE_HABILITADO` | no | `1` activa el motor Innti del asistente; defecto `0`: responde la guía sin IA |
+| `INNTI_DEV_API_KEY` | con el asistente habilitado | clave del gateway de Innti; solo viaja a `litellm.quipux.com` por HTTPS; `repr=False` |
+| `QTPILLO_ASISTENTE_BASE_URL`, `QTPILLO_ASISTENTE_MODELO`, `QTPILLO_ASISTENTE_RAZONAMIENTO` | no | `https://litellm.quipux.com/v1` (loopback solo con Supabase local), `innti-dev`, `minimal` |
+| `QTPILLO_ASISTENTE_MENSAJES_POR_VENTANA`, `QTPILLO_ASISTENTE_VENTANA_MINUTOS`, `QTPILLO_ASISTENTE_CONCURRENCIA`, `QTPILLO_ASISTENTE_GLOBAL_POR_MINUTO` | no | `20`, `10`, `6`, `60` |
+| `QTPILLO_ASISTENTE_DIARIO` | no | `1500` respuestas con IA por día de Bogotá; agotado, la guía sin IA hasta la medianoche |
 
 La configuración falla al arrancar si falta una obligatoria o si una guarda no se cumple; su `repr` nunca muestra secretos.
 
@@ -41,6 +46,7 @@ La configuración falla al arrancar si falta una obligatoria o si una guarda no 
 | `GET /integracion/reportes?estado&ciudad&desde&hasta&codigo_infraccion&limite&cursor` | api key con `expedientes:leer` | 200 `listado_reportes.v1` | ver «Espejo REST de integración» |
 | `POST /integracion/expedientes/{numero_expediente}/decisiones` (`decision_solicitud.v1`, `accion` aprobar o rechazar) | api key con `expedientes:decidir` + `Qtpillo-Validador: Bearer <jwt>` | 201 `decision_integracion.v1` · 200 si `repetida` | ver «Espejo REST de integración» |
 | `GET /integracion/estadisticas?origen=real\|simulado` | api key con `estadisticas:leer` | 200 `estadisticas_integracion.v1` | ver «Espejo REST de integración» |
+| `POST /asistente/respuestas` (`asistente_consulta.v1`) | pública; `Authorization: Bearer <jwt>` opcional del personal | 200 `text/event-stream` con `asistente_evento.v1` por línea | 413 `cuerpo_demasiado_grande` · 422 `contrato_invalido` · 429 `limite_asistente` + `Retry-After` · 503 `asistente_ocupado` + `Retry-After` (ver «Asistente») |
 
 CORS: solo los orígenes configurados; `GET, POST, OPTIONS`; cabeceras `Authorization, Content-Type, Accept, Qtpillo-Recibos, Qtpillo-Validador, Qtpillo-Validador-Ref`; expone `Retry-After`; sin credenciales; `max_age` 600. Rutas desconocidas y métodos no permitidos también responden `problema.v1`; ningún error incluye trazas, SQL ni el valor rechazado (`errores[{ruta, mensaje}]`).
 
@@ -81,6 +87,36 @@ curl -s -X POST -H "Authorization: Bearer $KEY" -H "Qtpillo-Validador: Bearer $J
 ```
 
 Sin QTPillo desplegado, SSDD/Dei desarrollan contra el mock Prism descrito en [`packages/contracts/openapi/README.md`](../../packages/contracts/openapi/README.md).
+
+## Asistente
+
+`POST /v1/asistente/respuestas` responde con el conocimiento curado de [`packages/dominio`](../../packages/dominio/README.md) (`qtpillo_dominio.asistente`) y con herramientas que la web ejecuta en el dispositivo; el servidor no guarda conversaciones. Sin `QTPILLO_ASISTENTE_HABILITADO=1` e `INNTI_DEV_API_KEY` responde la guía sin IA (`fin.motivo = degradado`), también si el motor falla antes del primer texto.
+
+Orden de la ruta, todo antes de abrir el stream: límite (identidad `sub` del JWT válido o última entrada de `X-Forwarded-For`) → audiencia (`personal` solo con JWT de validador o administrador según `perfiles.rol`, leído con el propio JWT y guardado cinco minutos; cualquier otro caso, `publico`, nunca 401) → reglas del turno (422 con la ruta del mensaje, p. ej. `$/mensajes/3/llamada_id`) → cupo de transmisión (503) → stream.
+
+Stream (`text/event-stream; charset=utf-8`, `Cache-Control: no-store`, `X-Accel-Buffering: no`): cada evento es `data: <json>` más una línea vacía y el JSON cumple `asistente_evento.v1`:
+
+| `tipo` | campos | qué hace la web |
+|---|---|---|
+| `texto` | `texto` (1..2000, Markdown sin emojis ni enlaces externos) | lo agrega a la respuesta en curso |
+| `herramientas` | `llamadas[1..4]` `{id, nombre, argumentos}` | las ejecuta y reenvía el historial con un mensaje `herramienta` por llamada |
+| `fin` | `motivo` (`completo`, `herramientas`, `degradado`, `limite_herramientas`), `enlaces`, `sugerencias`, `fuentes`, `motor` | cierra la respuesta |
+| `error` | `code` (`motor_interrumpido`, `error_interno`), `detail` opcional | conserva lo recibido y ofrece reintentar |
+
+Cada respuesta termina con exactamente un `fin` o un `error`. El texto acumulado se corta en 2500 caracteres (el máximo de un mensaje `asistente` del historial). Máximo tres rondas de herramientas por pregunta: con los resultados de la tercera, el modelo responde sin herramientas (`limite_herramientas`); una cuarta es 422.
+
+Límites en memoria del proceso: 20 mensajes por identidad en 10 minutos (una IPv6 cuenta por su /64) y 60 por minuto en total (429 con `Retry-After` en segundos), 6 transmisiones simultáneas (503) y 1 500 respuestas con IA por día de Bogotá (después, la guía sin IA hasta la medianoche, con `causa=cupo_diario_agotado`). Cada cupo se libera al terminar el stream y vence a los 60 s si una desconexión lo dejó abierto; las identidades sin mensajes en la ventana y los roles vencidos se podan cada minuto. El tope de 64 KiB del cuerpo aplica igual (413); un resultado de herramienta con más de 10 niveles de anidamiento es 422.
+
+Cada petición deja una línea `asistente_respuesta` con audiencia, motivo, degradado y su causa, la causa del motor (`primer_byte_agotado`, `lectura_agotada`, `marcado_herramienta`, `estado_http`…), si se retiró marcado de herramientas del texto, error, rondas, llamadas al motor, herramientas pedidas, inválidas y emitidas, ocultaciones, caracteres, tokens, primer texto y duración en ms, cancelación, modelo, `prompt_version` y versión del conocimiento; nunca mensajes, respuestas, resultados, JWT ni claves. El adaptador `MotorInnti` deja además una línea `innti_transmision` por llamada al gateway (traza, estado HTTP, intentos y causas de los reintentos, causa final, tokens en caché, costo, si hubo marcado).
+
+Plazos del motor: conexión 5 s, primer byte 10 s desde el envío, 20 s sin datos después y 45 s en total; al terminar bien, espera hasta 0,5 s el final del cuerpo para reutilizar la conexión (keep-alive) y solo apaga el socket ante plazo, cancelación o error; un reintento mientras no se haya entregado ningún fragmento (primer byte agotado, silencio o corte sin texto, 408/425/429/5xx, error dentro del stream, marcado de herramienta ilegible o fin por `length` sin texto, que se repite con `max_tokens` 2000) y después la guía sin IA. Si el modelo escribe la llamada a una herramienta como texto (marcado de MiniMax: `<tool_call>`, `<invoke>`, `<parameter>`, `[tool_call]`, `]<]minimax[>[`), el adaptador la convierte en llamada y el dominio retira cualquier resto; las marcas `[PLACA_n]` se leen «tu placa». Una `fecha` de pico y placa fuera de [hoy − 7, hoy + 60] días se quita de la llamada.
+
+```bash
+# Guía sin IA (sin clave):
+source scripts/entorno.sh api && python -m uv run --frozen uvicorn --app-dir services/api/src qtpillo_api.composicion:crear_app_desde_entorno --factory --host 127.0.0.1 --port 8000
+curl -N -H "Content-Type: application/json" -d '{"mensajes":[{"rol":"usuario","texto":"¿Cómo reporto?"}],"contexto":{"superficie":"portal","ruta":"/","herramientas":[]}}' http://127.0.0.1:8000/v1/asistente/respuestas
+# Con Innti: QTPILLO_ASISTENTE_HABILITADO=1 en .env.api.local; el perfil api toma INNTI_DEV_API_KEY de .env.remota.local.
+```
 
 ## Topes del cuerpo
 

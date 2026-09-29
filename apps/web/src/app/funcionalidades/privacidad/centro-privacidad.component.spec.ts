@@ -51,6 +51,10 @@ describe('CentroPrivacidadComponent (/privacidad)', () => {
     vi.clearAllMocks();
   });
 
+  // «Tu elección» usa el PreferenciasPrivacidadService real y guarda `qtpillo.privacidad`. Vitest corre sin aislar
+  // (jsdom compartido en el worker): sin esta limpieza la clave llega a la spec siguiente.
+  afterEach(() => localStorage.clear());
+
   it('conserva la pantalla del contrato I8 y lee el dispositivo al abrir', async () => {
     const { el } = await montar();
     expect(el.querySelector('[data-testid="pantalla-privacidad"]')).not.toBeNull();

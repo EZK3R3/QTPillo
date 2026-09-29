@@ -520,7 +520,7 @@ test.describe('expediente en revisión con datos interceptados (E1, E8)', () => 
     const eventos = guia.getByTestId('guia-eventos');
     await expect(eventos).toContainText('Registrado');
     await expect(eventos).toContainText('Todavía no registrado');
-    await expect(eventos).toContainText('contactá con administración');
+    await expect(eventos).toContainText('contacta con administración');
     const pendiente = eventos.locator('.evento[data-presente="false"]').first();
     expect((await pendiente.getAttribute('aria-label')) ?? '').not.toMatch(/error|falla|alarma/i);
 

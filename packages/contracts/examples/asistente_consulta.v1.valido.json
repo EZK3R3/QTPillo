@@ -1,0 +1,37 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/asistente_consulta.v1.json",
+  "description": "Ejemplo VALIDO: segunda ronda de un turno con herramienta. La persona pregunta por pico y placa con su placa ya reemplazada en el dispositivo por [PLACA_1]; el asistente pidio consultar_pico_y_placa y la web devuelve el resultado calculado localmente, sin la placa.",
+  "value": {
+    "mensajes": [
+      { "rol": "usuario", "texto": "¿Mi placa [PLACA_1] tiene pico y placa hoy en Medellín?" },
+      {
+        "rol": "asistente",
+        "texto": "",
+        "llamadas": [
+          { "id": "call_1", "nombre": "consultar_pico_y_placa", "argumentos": { "ciudad": "Medellín", "placa": "[PLACA_1]", "tipo_vehiculo": "carro" } }
+        ]
+      },
+      {
+        "rol": "herramienta",
+        "llamada_id": "call_1",
+        "nombre": "consultar_pico_y_placa",
+        "resultado": {
+          "ciudad": "Medellín",
+          "fecha": "2026-09-28",
+          "dia": "lunes",
+          "aplica": true,
+          "motivo": "restringido",
+          "franja": "05:00-20:00",
+          "digitos_del_dia": [6, 9],
+          "fuente": "Decreto municipal de ejemplo",
+          "verificado": false
+        }
+      }
+    ],
+    "contexto": {
+      "superficie": "portal",
+      "ruta": "/infracciones/pico-y-placa",
+      "herramientas": ["consultar_infracciones", "consultar_pico_y_placa", "verificar_expediente", "consultar_cifras_publicas"]
+    }
+  }
+}

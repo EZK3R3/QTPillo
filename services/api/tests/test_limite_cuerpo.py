@@ -21,6 +21,7 @@ from qtpillo_dominio.casos_uso.ingesta import TAMANO_MAXIMO_ORIGINAL
 RUTA_ORIGINALES = f"/v1/reportes/{d.REPORTE_ID}/originales"
 RUTA_REPORTES = "/v1/reportes"
 RUTA_DECISIONES = f"/v1/reportes/{d.REPORTE_ID}/decisiones"
+RUTA_ASISTENTE = "/v1/asistente/respuestas"
 TRES_MIB = 3 * 1024 * 1024
 CIEN_KIB = 100 * 1024
 TROZO = 16 * 1024
@@ -85,7 +86,7 @@ def test_el_413_del_tope_se_decide_antes_de_autenticar_y_sin_consultar_el_jwks(c
     nada_invocado(mundo)
 
 
-@pytest.mark.parametrize("ruta", [RUTA_REPORTES, RUTA_DECISIONES])
+@pytest.mark.parametrize("ruta", [RUTA_REPORTES, RUTA_DECISIONES, RUTA_ASISTENTE])
 def test_413_json_de_100_kib_por_content_length(cliente: TestClient, mundo, ruta: str) -> None:  # noqa: ANN001
     respuesta = cliente.post(ruta, content=json_grande(CIEN_KIB), headers=da.bearer(da.token()) | JSON)
     cuerpo = problema_413(respuesta, "cuerpo_demasiado_grande")

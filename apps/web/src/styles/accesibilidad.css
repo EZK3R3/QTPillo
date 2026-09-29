@@ -58,11 +58,14 @@
   background-color: var(--qx-info-bg) !important;
 }
 
-/* ── Nada con foco queda tapado por la cabecera fija ni por la barra inferior del móvil (WCAG 2.4.11) ── */
-html { scroll-padding-top: calc(64px + 1px + var(--qx-space-3)); }
+/*
+ * ── Nada con foco queda tapado por la cabecera fija, la barra inferior del móvil ni el lanzador del asistente
+ *    (56 px, abajo a la derecha, sobre la barra en móvil) (WCAG 2.4.11) ──
+ */
+html { scroll-padding: calc(64px + 1px + var(--qx-space-3)) 0 calc(56px + 2 * var(--qx-space-5)); }
 @media (max-width: 767px) {
   html {
-    scroll-padding-bottom: calc(26px + var(--qx-size-xs) * 1.6 + 2 * var(--qx-space-1) + 1px + env(safe-area-inset-bottom, 0px) + var(--qx-space-3));
+    scroll-padding-bottom: calc(26px + var(--qx-size-xs) * 1.6 + 2 * var(--qx-space-1) + 1px + env(safe-area-inset-bottom, 0px) + var(--qx-space-2) + 56px + var(--qx-space-3));
   }
 }
 

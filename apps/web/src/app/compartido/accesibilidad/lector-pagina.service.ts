@@ -13,7 +13,7 @@ import {
 import { NavigationStart, Router } from '@angular/router';
 
 import { PUERTO_MEDICION } from '../medicion/puerto-medicion';
-import { elegirVoz, planLectura } from './lector.logica';
+import { elegirVoz, planLectura, trocear } from './lector.logica';
 import { PreferenciasAccesibilidadService } from './preferencias-accesibilidad.service';
 
 /**
@@ -36,6 +36,9 @@ const ESPERA_VOCES_MS = 1500;
  * llevándolo al centro de la pantalla (sin animación si la persona pide movimiento reducido). La velocidad sale de
  * las preferencias en cada frase. Pausar, continuar y detener también están en una barra flotante no modal. Se detiene
  * al navegar y al salir de la página. Llega diferido con el panel; cada inicio se mide como `lector_voz`.
+ *
+ * `leerTexto` lee un texto suelto (la respuesta del asistente) con la misma voz local, el mismo troceo y la misma
+ * velocidad, sin resaltar bloques ni mostrar la barra: quien lo llama ofrece su propio «Detener».
  */
 @Injectable({ providedIn: 'root' })
 export class LectorPaginaService {
@@ -51,7 +54,8 @@ export class LectorPaginaService {
   /** Qué hace el lector ahora. */
   readonly estado: Signal<EstadoLector> = this._estado.asReadonly();
 
-  private cola: { elemento: Element; frase: string }[] = [];
+  /** Frases pendientes; `elemento` es el bloque que se resalta (null en `leerTexto`). */
+  private cola: { elemento: Element | null; frase: string }[] = [];
   private indice = 0;
   private voz: SpeechSynthesisVoice | null = null;
   private resaltado: Element | null = null;
@@ -88,6 +92,27 @@ export class LectorPaginaService {
     this.fijar('leyendo');
     this.medicion.registrar({ tipo: 'accesibilidad', preferencia: 'lector_voz' });
     void this.mostrarBarra();
+    this.hablar(generacion);
+    return 'leyendo';
+  }
+
+  /**
+   * Lee en voz alta `texto` (ya sin marcas) con una voz local en español, en frases de `trocear`. Detiene cualquier
+   * lectura en curso. Devuelve `leyendo`, `sin_voz`, `no_disponible` o `inactivo` (texto vacío). No mide ni muestra la
+   * barra: `detener()` lo corta.
+   */
+  async leerTexto(texto: string): Promise<EstadoLector> {
+    const sintesis = this.sintesis;
+    if (!sintesis) return this.fijar('no_disponible');
+    const voz = await this.vozLocal(sintesis);
+    if (!voz) return this.fijar('sin_voz');
+    this.detener();
+    this.cola = trocear(texto).map((frase) => ({ elemento: null, frase }));
+    if (!this.cola.length) return this.fijar('inactivo');
+    this.voz = voz;
+    this.indice = 0;
+    const generacion = ++this.generacion;
+    this.fijar('leyendo');
     this.hablar(generacion);
     return 'leyendo';
   }

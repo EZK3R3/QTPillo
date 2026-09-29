@@ -1,0 +1,21 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/asistente_conocimiento.v1.json",
+  "description": "Ejemplo INVALIDO. Debe RECHAZARSE por cinco motivos independientes: (1) version que no es fecha; (2) ruta externa en el mapa; (3) audiencia desconocida; (4) ficha sin fuentes; (5) enlace externo en la ficha.",
+  "value": {
+    "version": "reciente",
+    "rutas": [
+      { "ruta": "https://example.test", "etiqueta": "Externo", "descripcion": "Sitio ajeno.", "audiencia": "todos", "superficies": ["portal"] }
+    ],
+    "fichas": [
+      {
+        "id": "guia.pasos",
+        "titulo": "Pasos",
+        "audiencia": "publico",
+        "palabras_clave": ["reportar", "pasos", "foto"],
+        "contenido": "Texto.",
+        "enlaces": ["https://example.test"],
+        "preguntas": ["¿Y ahora?"]
+      }
+    ]
+  }
+}

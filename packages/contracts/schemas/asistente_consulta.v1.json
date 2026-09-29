@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/asistente_consulta.v1.json",
+  "title": "asistente_consulta.v1",
+  "description": "Cuerpo de POST /v1/asistente/respuestas. El servidor no guarda conversaciones: la web envía en cada petición el historial reciente (hasta 24 mensajes) y el contexto de la pantalla. La web oculta antes de enviar placas ([PLACA_n], el mapa queda solo en el dispositivo), correos, teléfonos y documentos; el dominio vuelve a ocultarlos. Reglas que este esquema no expresa y valida el dominio antes de transmitir (422): el último mensaje es de rol usuario o herramienta, cada llamada_id corresponde a una llamada del mensaje de asistente anterior, como máximo 3 rondas de herramientas por turno, argumentos válidos para cada herramienta y resultado serializado de 4 KiB como máximo.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["mensajes", "contexto"],
+  "properties": {
+    "mensajes": {
+      "description": "Historial en orden cronológico, de 1 a 24 mensajes; el último es de la persona o el resultado de una herramienta.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 24,
+      "items": {
+        "title": "mensaje_asistente",
+        "oneOf": [
+          {
+            "title": "mensaje_usuario",
+            "description": "Pregunta de la persona, ya sin datos personales.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["rol", "texto"],
+            "properties": {
+              "rol": { "type": "string", "const": "usuario" },
+              "texto": { "type": "string", "minLength": 1, "maxLength": 1000 }
+            }
+          },
+          {
+            "title": "mensaje_respuesta",
+            "description": "Respuesta anterior del asistente tal como la recibió la web, con las llamadas a herramientas que pidió en esa ronda.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["rol", "texto"],
+            "properties": {
+              "rol": { "type": "string", "const": "asistente" },
+              "texto": { "type": "string", "minLength": 0, "maxLength": 2500 },
+              "llamadas": {
+                "type": "array",
+                "minItems": 0,
+                "maxItems": 4,
+                "items": { "$ref": "#/$defs/llamada" }
+              }
+            }
+          },
+          {
+            "title": "mensaje_herramienta",
+            "description": "Resultado de una herramienta que la web ejecutó en el dispositivo con sus propios motores; sin placa ni datos personales.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["rol", "llamada_id", "nombre", "resultado"],
+            "properties": {
+              "rol": { "type": "string", "const": "herramienta" },
+              "llamada_id": { "$ref": "#/$defs/llamada_id" },
+              "nombre": { "$ref": "#/$defs/nombre_herramienta" },
+              "resultado": {
+                "description": "Objeto con el resultado de la herramienta; el dominio exige como máximo 4 KiB serializado.",
+                "type": "object",
+                "maxProperties": 40,
+                "additionalProperties": true
+              }
+            }
+          }
+        ]
+      }
+    },
+    "contexto": {
+      "title": "contexto_asistente",
+      "description": "Dónde está la persona y qué puede ejecutar este build. superficie: build de la web; ruta: solo el camino, sin consulta ni fragmento; herramientas: las que la web sabe ejecutar en el dispositivo (el servidor ofrece al modelo la intersección con el catálogo de la audiencia y la superficie).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["superficie", "ruta", "herramientas"],
+      "properties": {
+        "superficie": { "type": "string", "enum": ["portal", "backoffice", "todo"] },
+        "ruta": { "type": "string", "minLength": 1, "maxLength": 120, "pattern": "^/([A-Za-z0-9_.-][A-Za-z0-9/_.-]{0,119})?$" },
+        "herramientas": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/nombre_herramienta" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "nombre_herramienta": {
+      "type": "string",
+      "enum": ["consultar_infracciones", "consultar_pico_y_placa", "verificar_expediente", "consultar_cifras_publicas"]
+    },
+    "llamada_id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9_-]{1,64}$" },
+    "llamada": {
+      "description": "Llamada a una herramienta pedida por el modelo y validada por el dominio.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "nombre", "argumentos"],
+      "properties": {
+        "id": { "$ref": "#/$defs/llamada_id" },
+        "nombre": { "$ref": "#/$defs/nombre_herramienta" },
+        "argumentos": {
+          "description": "Argumentos escalares; el dominio los valida contra el esquema de cada herramienta.",
+          "type": "object",
+          "maxProperties": 8,
+          "additionalProperties": { "type": ["string", "integer", "boolean"], "maxLength": 60 }
+        }
+      }
+    }
+  }
+}

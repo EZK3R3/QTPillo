@@ -2,13 +2,17 @@
 
 `Adaptadores` agrupa las implementaciones de los puertos del dominio; `crear_app` las deja en `app.state` y las rutas
 las reciben por `Depends`. La identidad la deciden `VerificadorJwt` (JWT) o `autenticar_cliente` (api key); el rol de
-negocio lo decide la base con el JWT reenviado o con los claims.
+negocio lo decide la base con el JWT reenviado o con los claims. Para el asistente, `CacheRoles` guarda cinco minutos el
+rol de `perfiles` por `sub` y `exp`; sin consultor de roles, o ante cualquier fallo, la audiencia es la pública.
 """
 
 from __future__ import annotations
 
+import threading
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Annotated
+from typing import Annotated, Protocol
 
 from fastapi import Depends, Header, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -24,6 +28,7 @@ from qtpillo_dominio.puertos import (
     FirmadorEventos,
     FirmadorUrls,
     Huella,
+    MotorConversacional,
     Reloj,
     RepositorioServicio,
     RepositorioUsuario,
@@ -33,6 +38,12 @@ from qtpillo_adaptadores.jwt import VerificadorJwt, extraer_bearer, token_invali
 
 from qtpillo_api.adaptadores.auditoria import ServicioConContexto, contexto_de_peticion
 from qtpillo_api.seguridad.api_key import api_key_invalida, extraer_api_key
+
+
+class ConsultorRoles(Protocol):
+    """Rol de negocio del propio usuario leído de la base con su JWT (`RepositorioPostgrest.rol_de`)."""
+
+    def rol_de(self, usuario: Usuario) -> str | None: ...
 
 
 @dataclass(frozen=True)
@@ -49,6 +60,8 @@ class Adaptadores:
     verificador: VerificadorRecibos
     firmador_eventos: FirmadorEventos | None = None
     calendario: CalendarioSellos | None = None
+    motor_asistente: MotorConversacional | None = None
+    roles: ConsultorRoles | None = None
 
     @classmethod
     def para_documentacion(cls) -> Adaptadores:
@@ -64,6 +77,68 @@ class Adaptadores:
             emisor=marcador,  # type: ignore[arg-type]
             verificador=marcador,  # type: ignore[arg-type]
         )
+
+
+class CacheRoles:
+    """Rol por `(sub, exp)` durante `ttl_segundos`; solo se guardan roles leídos, nunca los fallos.
+
+    Las entradas vencidas se olvidan en cada consulta (como mucho una vez por minuto) y en `podar()`, que el proceso de
+    la API llama cada minuto: ningún `sub` queda en memoria más de `ttl_segundos` y un minuto.
+    """
+
+    PERIODO_PODA_SEGUNDOS = 60.0
+
+    def __init__(
+        self,
+        consultor: ConsultorRoles | None,
+        *,
+        ttl_segundos: float = 300.0,
+        maximo: int = 5000,
+        reloj: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._consultor = consultor
+        self._ttl = ttl_segundos
+        self._maximo = maximo
+        self._reloj = reloj
+        self._lock = threading.Lock()
+        self._roles: dict[tuple[str, object], tuple[str, float]] = {}
+        self._ultima_poda = reloj()
+
+    def _podar(self, ahora: float) -> None:
+        self._roles = {clave: valor for clave, valor in self._roles.items() if valor[1] > ahora}
+        self._ultima_poda = ahora
+
+    def podar(self) -> None:
+        with self._lock:
+            self._podar(self._reloj())
+
+    def __len__(self) -> int:
+        with self._lock:
+            return len(self._roles)
+
+    def rol(self, usuario: Usuario) -> str | None:
+        if self._consultor is None:
+            return None
+        clave = (str(usuario.uid), usuario.claims.get("exp"))
+        ahora = self._reloj()
+        with self._lock:
+            if ahora - self._ultima_poda >= self.PERIODO_PODA_SEGUNDOS:
+                self._podar(ahora)
+            guardado = self._roles.get(clave)
+            if guardado is not None and guardado[1] > ahora:
+                return guardado[0]
+        try:
+            rol = self._consultor.rol_de(usuario)
+        except Exception:  # noqa: BLE001 — sin rol la audiencia es la pública, nunca un error
+            return None
+        if rol is None:
+            return None
+        with self._lock:
+            if len(self._roles) >= self._maximo:
+                self._podar(ahora)
+            if len(self._roles) < self._maximo:
+                self._roles[clave] = (rol, ahora + self._ttl)
+        return rol
 
 
 class _NoDisponible:
@@ -164,6 +239,8 @@ ServicioPeticion = Annotated[ServicioConContexto, Depends(servicio_de)]
 __all__ = [
     "CABECERA_VALIDADOR",
     "Adaptadores",
+    "CacheRoles",
+    "ConsultorRoles",
     "AdaptadoresApp",
     "ClienteActual",
     "ServicioPeticion",

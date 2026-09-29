@@ -6,6 +6,9 @@
 - La clave de recibos es base64 de al menos 32 bytes.
 - Los orígenes CORS no admiten `*`.
 - Los algoritmos JWT solo admiten asimétricos (defecto `ES256`); no existe secreto compartido (DA-25).
+- La URL del gateway de Innti (`HOSTS_APROBADOS_INNTI`) es HTTPS a un host de la lista, sin credenciales, consulta,
+  fragmento ni puerto: es el único destino al que viaja `INNTI_DEV_API_KEY`. Loopback solo si el llamador lo permite
+  (entornos locales).
 
 Cada servicio compone su propia `Configuracion` (variables distintas) con estas funciones.
 """
@@ -31,6 +34,10 @@ ALGORITMOS_ASIMETRICOS = frozenset(
 NIVELES_LOG = frozenset({"DEBUG", "INFO", "WARNING", "ERROR"})
 PATRON_REF = re.compile(r"^[a-z]{20}$")
 SUFIJO_POOLER = ".pooler.supabase.com"
+#: Hosts a los que puede viajar `INNTI_DEV_API_KEY`: el gateway OpenAI-compatible (LiteLLM) de Quipux. Solo hosts que
+#: opera Quipux: un dominio sin dueño en la lista expondría la clave a quien lo registrara.
+HOSTS_APROBADOS_INNTI = frozenset({"litellm.quipux.com"})
+URL_INNTI_POR_DEFECTO = "https://litellm.quipux.com/v1"
 
 
 class ErrorConfiguracion(ValueError):
@@ -126,6 +133,30 @@ def validar_algoritmos(texto: str | None) -> tuple[str, ...]:
     return tuple(dict.fromkeys(algoritmos))
 
 
+def destino_innti_aprobado(url: str, *, permitir_loopback: bool = False) -> bool:
+    """`True` si la clave de Innti puede viajar a `url`: HTTPS a un host aprobado sin credenciales, consulta, fragmento
+    ni puerto; con `permitir_loopback`, también `http(s)://loopback[:puerto]` (pruebas y desarrollo local)."""
+    try:
+        partes = urlsplit(url)
+        puerto = partes.port
+    except ValueError:
+        return False
+    host = (partes.hostname or "").lower()
+    if any(ord(caracter) < 33 for caracter in url) or partes.username or partes.password or partes.query or partes.fragment:
+        return False
+    if permitir_loopback and _es_loopback(host) and partes.scheme in {"http", "https"}:
+        return True
+    return partes.scheme == "https" and host in HOSTS_APROBADOS_INNTI and puerto is None and "@" not in partes.netloc
+
+
+def validar_url_innti(url: str, *, permitir_loopback: bool = False, variable: str = "QTPILLO_ASISTENTE_BASE_URL") -> str:
+    """URL base del gateway sin barra final; fuera de la lista de hosts aprobados falla nombrando la variable."""
+    valor = url.strip().rstrip("/")
+    if not destino_innti_aprobado(valor, permitir_loopback=permitir_loopback):
+        raise ErrorConfiguracion(f"{variable}: se espera https://<host aprobado>[/ruta] sin credenciales, consulta, fragmento ni puerto")
+    return valor
+
+
 def lista_de_entorno(texto: str | None, por_defecto: str = "") -> list[str]:
     """Lista separada por comas, sin vacíos ni espacios."""
     return _lista(texto, por_defecto)
@@ -139,6 +170,7 @@ __all__ = [
     "ALGORITMOS_ASIMETRICOS",
     "ALGORITMO_JWT_POR_DEFECTO",
     "ErrorConfiguracion",
+    "HOSTS_APROBADOS_INNTI",
     "HOSTS_LOOPBACK",
     "HOST_POR_DEFECTO",
     "LONGITUD_MINIMA_CLAVE_RECIBO",
@@ -149,7 +181,9 @@ __all__ = [
     "PUERTO_POR_DEFECTO",
     "REF_POR_DEFECTO",
     "SUFIJO_POOLER",
+    "URL_INNTI_POR_DEFECTO",
     "decodificar_clave_recibo",
+    "destino_innti_aprobado",
     "es_loopback",
     "lista_de_entorno",
     "validar_algoritmos",
@@ -157,5 +191,6 @@ __all__ = [
     "validar_db_url",
     "validar_origenes_cors",
     "validar_refs",
+    "validar_url_innti",
     "validar_url_supabase",
 ]

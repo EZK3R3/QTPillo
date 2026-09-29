@@ -67,6 +67,20 @@ describe('TransparenciaComponent (/infracciones/transparencia)', () => {
     expect(panel).toContain('Ninguna infracción se aprueba sin esa revisión.');
   });
 
+  it('el número de expediente se asigna al recibir el reporte, no al aprobarlo (guia-estados §5)', () => {
+    const el = montar();
+    (q(el, 'recorrido-paso-8') as HTMLButtonElement).click();
+    redibujar();
+    const panel = q(el, 'recorrido-panel')!.textContent ?? '';
+    expect(panel).toContain('Cualquiera puede verificar el expediente');
+    expect(panel).toContain('Tu reporte recibe su número de expediente y su código QR en cuanto llega.');
+    expect(panel).toContain('esté o no decidido el reporte');
+    const ves = (q(el, 'que-ves')!.textContent ?? '').replace(/\s+/g, ' ');
+    expect(ves).toContain('El número de expediente de tu reporte, desde que lo recibimos.');
+    const todo = (el.textContent ?? '').replace(/\s+/g, ' ');
+    expect(todo).not.toMatch(/reporte aprobado recibe un número|número de expediente cuando tu reporte se aprueba/i);
+  });
+
   it('ningún texto trae vocabulario del análisis', () => {
     const texto = montar().textContent ?? '';
     expect(texto).not.toMatch(VOCABULARIO_MOTOR);

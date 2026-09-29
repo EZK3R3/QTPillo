@@ -38,7 +38,11 @@ import { enlacesPiePersonal } from './rutas-publicas';
   `,
   styles: `
     :host { display: block; }
-    .pie-personal { display: flex; flex-wrap: wrap; align-items: center; gap: var(--qx-space-1) var(--qx-space-4); padding-block: var(--qx-space-2) var(--qx-space-4); }
+    /* Abajo queda el hueco del lanzador del asistente (56 px, fijo abajo a la derecha): el último enlace nunca queda debajo. */
+    .pie-personal {
+      display: flex; flex-wrap: wrap; align-items: center; gap: var(--qx-space-1) var(--qx-space-4);
+      padding-block: var(--qx-space-2) calc(var(--qx-space-4) + 56px + var(--qx-space-5));
+    }
     .titulo, .version { margin: 0; font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
     ul { display: flex; flex-wrap: wrap; gap: 0 var(--qx-space-4); list-style: none; margin: 0; padding: 0; }
     a { display: inline-flex; align-items: center; min-height: var(--qx-tap-min); min-width: var(--qx-tap-min); }

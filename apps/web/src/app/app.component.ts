@@ -19,7 +19,9 @@ import { filter, map } from 'rxjs';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideBookOpen, lucideCamera, lucideHouse, lucideListChecks, lucideShieldCheck } from '@ng-icons/lucide';
 
+import { environment } from '../environments/environment';
 import { BotonAccesibilidadComponent } from './compartido/accesibilidad/boton-accesibilidad.component';
+import { AsistenteLanzadorComponent } from './compartido/asistente/asistente-lanzador.component';
 import { SesionService } from './compartido/clientes/sesion.service';
 import { BotonMasComponent } from './compartido/institucional/boton-mas.component';
 import { PiePersonalComponent } from './compartido/institucional/pie-personal.component';
@@ -89,6 +91,16 @@ export function layoutDeHoja(raiz: ActivatedRouteSnapshot | null | undefined): s
 }
 
 /**
+ * Pantallas donde el lanzador del asistente sí cabe: nunca en `/entrar`, ni en la interfaz del backoffice sin rol de
+ * validación, ni en el expediente (`/backoffice/<id>`), cuya barra de decisión ocupa la esquina inferior derecha.
+ */
+export function asistenteVisibleEn(url: string, enBackoffice: boolean, conRolBackoffice: boolean): boolean {
+  const ruta = url.split(/[?#]/, 1)[0] ?? '';
+  if (ruta === '/entrar' || (enBackoffice && !conRolBackoffice)) return false;
+  return !/^\/backoffice\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ruta);
+}
+
+/**
  * URL con la que arranca la maquetación: la del router si ya navegó; si no, la del navegador (`Location.path()`,
  * `''` en la raíz), porque `router.url` vale `/` hasta que termina la navegación inicial.
  */
@@ -154,6 +166,11 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
  * privacidad (`qx-franja-privacidad`, `@defer (on immediate)` entre la cabecera y `<main>`, con altura reservada)
  * mientras `PreferenciasPrivacidadService.pendiente()` sea verdadero, salvo en `/reportar`, en modo documento y en el
  * backoffice (`mostrarFranja`).
+ *
+ * Asistente (`qx-asistente-lanzador`, `@defer (on idle)`, sin hueco reservado: es fijo abajo a la derecha): solo con
+ * `PUBLIC_API_URL`, fuera del modo documento, de `/reportar`, de `/entrar` y del expediente, sin avisos de la PWA en
+ * pantalla y, en la interfaz del backoffice, con rol de validación (`mostrarAsistente`). Hasta que la persona envía una
+ * pregunta no hay ninguna llamada a la API.
  */
 @Component({
   selector: 'qx-root',
@@ -174,6 +191,7 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
     BotonMasComponent,
     PiePortalComponent,
     PiePersonalComponent,
+    AsistenteLanzadorComponent,
   ],
   viewProviders: [provideIcons({ lucideHouse, lucideCamera, lucideListChecks, lucideBookOpen, lucideShieldCheck })],
   template: `
@@ -320,6 +338,13 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
         </ul>
       </nav>
     }
+
+    @if (mostrarAsistente()) {
+      <!-- Carga diferida: el lanzador llega en reposo y el panel con import() al primer clic -->
+      @defer (on idle) {
+        <qx-asistente-lanzador />
+      }
+    }
   `,
   styles: `
     :host { display: flex; flex-direction: column; min-height: 100dvh; }
@@ -438,5 +463,18 @@ export class AppComponent {
 
   protected readonly enlaces = computed<readonly Enlace[]>(() =>
     this.enBackoffice() ? enlacesBackoffice(this.rutaVerificar()) : ENLACES_BASE,
+  );
+
+  /** Sin `PUBLIC_API_URL` no hay asistente. */
+  private readonly asistenteConfigurado = environment.apiUrl.trim() !== '';
+
+  /** Lanzador del asistente: ver la descripción del componente. */
+  protected readonly mostrarAsistente = computed(
+    () =>
+      this.asistenteConfigurado &&
+      !this.modoDocumento() &&
+      !this.enCaptura() &&
+      !this.hayAvisosPwa() &&
+      asistenteVisibleEn(this.url(), this.enBackoffice(), this.esBackoffice()),
   );
 }

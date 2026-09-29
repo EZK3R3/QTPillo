@@ -10,6 +10,11 @@ errores y dejan una fila de auditoría por llamada. Decisiones de diseño: [deci
 QTPillo responde; no llama. No emite webhooks ni notificaciones: el sistema externo consulta cuando lo necesita
 ([arquitectura.md](arquitectura.md) §11).
 
+Innti aparece en dos papeles distintos. Aquí es **cliente** de QTPillo: consulta y decide por el MCP con su api key y
+sus scopes. En el asistente conversacional es el **motor**: la API le envía texto minimizado por el gateway de Quipux
+para responder dudas de la ciudadanía y del personal, sin api key de integración, sin expedientes ni datos personales
+([asistente.md](asistente.md), DA-72).
+
 ## 1. Identidades
 
 | identidad | quién es | cómo se presenta | qué verifica QTPillo |

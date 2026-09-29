@@ -182,4 +182,65 @@ describe('LectorPaginaService (R3.7, R3.8)', () => {
     expect(lector.estado()).toBe('inactivo');
     await vi.waitFor(() => expect(document.querySelector('[data-testid="barra-lector"]')).toBeNull());
   });
+
+  describe('leerTexto (respuesta del asistente)', () => {
+    it('lee el texto en frases con la voz local y la velocidad elegida, sin resaltar, sin barra y sin medir', async () => {
+      const { sintesis, dichos, terminar } = sintesisFalsa([{ name: 'Local Colombia', lang: 'es-CO', localService: true }]);
+      vi.stubGlobal('speechSynthesis', sintesis);
+      TestBed.inject(PreferenciasAccesibilidadService).actualizar({ voz: { velocidad: 0.75 } });
+      const lector = TestBed.inject(LectorPaginaService);
+
+      expect(await lector.leerTexto('  Tu reporte está en revisión.   Una persona lo decide.  ')).toBe('leyendo');
+      expect(dichos[0]).toMatchObject({ text: 'Tu reporte está en revisión.', lang: 'es-CO', rate: 0.75 });
+      expect(main.querySelector('[data-leyendo]')).toBeNull();
+      terminar();
+      expect(dichos[1]).toMatchObject({ text: 'Una persona lo decide.' });
+      terminar();
+      expect(lector.estado()).toBe('inactivo');
+      expect(eventos).toEqual([]);
+      await new Promise((resolver) => setTimeout(resolver, 0));
+      expect(document.querySelector('[data-testid="barra-lector"]')).toBeNull();
+    });
+
+    it('una frase larga se trocea en partes de hasta 200 caracteres', async () => {
+      const { sintesis, dichos } = sintesisFalsa([{ name: 'Local', lang: 'es-CO', localService: true }]);
+      vi.stubGlobal('speechSynthesis', sintesis);
+      const lector = TestBed.inject(LectorPaginaService);
+      await lector.leerTexto(`${'palabra '.repeat(40)}fin.`);
+      expect(dichos[0]!.text.length).toBeLessThanOrEqual(200);
+    });
+
+    it('detiene la lectura de la página en curso y su barra; detener() la corta', async () => {
+      const { sintesis, dichos } = sintesisFalsa([{ name: 'Local', lang: 'es-CO', localService: true }]);
+      vi.stubGlobal('speechSynthesis', sintesis);
+      const lector = TestBed.inject(LectorPaginaService);
+      await lector.leer();
+      expect(main.querySelector('h1')!.hasAttribute('data-leyendo')).toBe(true);
+      await lector.leerTexto('Respuesta.');
+      expect(main.querySelector('[data-leyendo]')).toBeNull();
+      expect(dichos.at(-1)!.text).toBe('Respuesta.');
+      lector.detener();
+      expect(lector.estado()).toBe('inactivo');
+      expect(sintesis.cancel).toHaveBeenCalled();
+    });
+
+    it('texto vacío: inactivo y nada que decir', async () => {
+      const { sintesis } = sintesisFalsa([{ name: 'Local', lang: 'es-CO', localService: true }]);
+      vi.stubGlobal('speechSynthesis', sintesis);
+      expect(await TestBed.inject(LectorPaginaService).leerTexto('   ')).toBe('inactivo');
+      expect(sintesis.speak).not.toHaveBeenCalled();
+    });
+
+    it('sin voz local en español: sin_voz', async () => {
+      const { sintesis } = sintesisFalsa([{ name: 'Remota', lang: 'es-CO', localService: false }]);
+      vi.stubGlobal('speechSynthesis', sintesis);
+      expect(await TestBed.inject(LectorPaginaService).leerTexto('Hola.')).toBe('sin_voz');
+      expect(sintesis.speak).not.toHaveBeenCalled();
+    });
+
+    it('sin síntesis de voz: no_disponible', async () => {
+      vi.stubGlobal('speechSynthesis', undefined);
+      expect(await TestBed.inject(LectorPaginaService).leerTexto('Hola.')).toBe('no_disponible');
+    });
+  });
 });

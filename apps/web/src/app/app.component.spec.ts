@@ -16,8 +16,11 @@ import { SwUpdate, type VersionEvent } from '@angular/service-worker';
 import { Subject } from 'rxjs';
 import { vi } from 'vitest';
 
-import { AppComponent, esRutaBackoffice, layoutDeHoja, rutaVerificacion, urlDeArranque, urlDeEvento } from './app.component';
+import { environment } from '../environments/environment';
+import { AppComponent, asistenteVisibleEn, esRutaBackoffice, layoutDeHoja, rutaVerificacion, urlDeArranque, urlDeEvento } from './app.component';
 import { PanelAccesibilidadService } from './compartido/accesibilidad/panel-accesibilidad.service';
+import { AsistenteCliente } from './compartido/asistente/asistente.cliente';
+import { AsistenteService } from './compartido/asistente/asistente.service';
 import { SesionService } from './compartido/clientes/sesion.service';
 import { SupabaseService } from './compartido/clientes/supabase.service';
 import { PreferenciasPrivacidadService } from './compartido/privacidad/preferencias-privacidad.service';
@@ -760,5 +763,119 @@ describe('AppComponent (recarga en /backoffice con la guarda pendiente, superfic
     expect(router.url).toBe('/');
     expect(etiquetaEntorno(el)).toBeNull();
     expect(el.querySelector('[data-testid="nav-reportar"]')).not.toBeNull();
+  });
+});
+
+describe('asistenteVisibleEn', () => {
+  it('nunca en /entrar, ni en el backoffice sin rol, ni en el expediente con su barra de decisión', () => {
+    expect(asistenteVisibleEn('/', false, false)).toBe(true);
+    expect(asistenteVisibleEn('/infracciones?x=1', false, false)).toBe(true);
+    expect(asistenteVisibleEn('/entrar', true, false)).toBe(false);
+    expect(asistenteVisibleEn('/entrar?volver=%2F', true, true)).toBe(false);
+    expect(asistenteVisibleEn('/backoffice', true, false)).toBe(false);
+    expect(asistenteVisibleEn('/backoffice', true, true)).toBe(true);
+    expect(asistenteVisibleEn('/backoffice/metricas', true, true)).toBe(true);
+    expect(asistenteVisibleEn('/backoffice/0b0e0000-0000-4000-8000-000000000001', true, true)).toBe(false);
+  });
+});
+
+describe('AppComponent (asistente, AS-R02)', () => {
+  const EXPEDIENTE = '/backoffice/0b0e0000-0000-4000-8000-000000000001';
+  const apiOriginal = environment.apiUrl;
+  const transmitir = vi.fn(async (_c: unknown, emitir: (e: object) => void) => {
+    emitir({ tipo: 'texto', texto: 'Hola.' });
+    emitir({ tipo: 'fin', motivo: 'completo', enlaces: [], sugerencias: [], fuentes: [], motor: { modelo: null, degradado: true, audiencia: 'publico', prompt_version: 'a1b2c3d4e5f6' } });
+  });
+
+  beforeEach(async () => {
+    Object.assign(environment, { apiUrl: 'https://api.example.test' });
+    transmitir.mockClear();
+    await TestBed.configureTestingModule({
+      imports: [AppComponent],
+      deferBlockBehavior: DeferBlockBehavior.Manual,
+      providers: [
+        provideRouter([...RUTAS, { path: 'backoffice/:id', component: PantallaPruebaComponent }]),
+        { provide: SupabaseService, useValue: { configurado: false, cliente: {} } },
+        { provide: SwUpdate, useValue: SW_DOBLE },
+        { provide: MODO_DESARROLLO_PWA, useValue: false },
+        { provide: SUPERFICIE, useValue: 'todo' },
+        { provide: URL_PORTAL, useValue: '' },
+        { provide: AsistenteCliente, useValue: { configurado: true, transmitir } },
+      ],
+    }).compileComponents();
+  });
+
+  afterEach(() => Object.assign(environment, { apiUrl: apiOriginal }));
+
+  async function pintar(fixture: ComponentFixture<AppComponent>) {
+    fixture.detectChanges();
+    await fixture.whenStable();
+    for (const bloque of await fixture.getDeferBlocks()) await bloque.render(DeferBlockState.Complete);
+    fixture.detectChanges();
+    await fixture.whenStable();
+  }
+
+  async function montarEn(url: string) {
+    const fixture = TestBed.createComponent(AppComponent);
+    await TestBed.inject(Router).navigateByUrl(url);
+    await pintar(fixture);
+    return { fixture, el: fixture.nativeElement as HTMLElement };
+  }
+
+  const lanzador = (el: HTMLElement) => el.querySelector('qx-asistente-lanzador');
+
+  it('en / el lanzador llega diferido, sin reserva, como último elemento de la raíz y sin llamar a la API (AC-01.3)', async () => {
+    const { el } = await montarEn('/');
+    expect(lanzador(el)).not.toBeNull();
+    expect(el.lastElementChild?.tagName.toLowerCase()).toBe('qx-asistente-lanzador');
+    expect(el.querySelector('[data-testid="btn-asistente"]')?.getAttribute('aria-label')).toBe('Abrir el asistente');
+    expect(transmitir).not.toHaveBeenCalled();
+  });
+
+  for (const url of ['/reportar', '/entrar', '/documento/QTP-2026-000342', '/backoffice']) {
+    it(`${url}: sin lanzador (AC-02.1)`, async () => {
+      const { el } = await montarEn(url);
+      expect(lanzador(el)).toBeNull();
+    });
+  }
+
+  it('con sesión de validación en /backoffice sí; en el expediente no', async () => {
+    const sesion = TestBed.inject(SesionService);
+    await sesion.listo();
+    sesion.usuario.set({ id: 'u-val', is_anonymous: false } as never);
+    sesion.rol.set('validador');
+    const { fixture, el } = await montarEn('/backoffice');
+    expect(lanzador(el)).not.toBeNull();
+    await TestBed.inject(Router).navigateByUrl(EXPEDIENTE);
+    await pintar(fixture);
+    expect(lanzador(el)).toBeNull();
+  });
+
+  it('sin PUBLIC_API_URL no hay lanzador', async () => {
+    Object.assign(environment, { apiUrl: '  ' });
+    const { el } = await montarEn('/');
+    expect(lanzador(el)).toBeNull();
+  });
+
+  it('con avisos de la PWA en pantalla el lanzador se oculta', async () => {
+    TestBed.inject(ActualizacionPwaService).iniciar();
+    versiones.next({ type: 'VERSION_READY', currentVersion: { hash: 'a' }, latestVersion: { hash: 'b' } });
+    const { el } = await montarEn('/app');
+    expect(el.querySelector('[data-testid="avisos-pwa"]')).not.toBeNull();
+    expect(lanzador(el)).toBeNull();
+  });
+
+  it('ir a /reportar desmonta el lanzador; al volver reaparece y la conversación en memoria sigue ahí (AC-02.3)', async () => {
+    const { fixture, el } = await montarEn('/');
+    const asistente = TestBed.inject(AsistenteService);
+    await asistente.enviar('Pregunta');
+    expect(asistente.mensajes()).toHaveLength(2);
+    await TestBed.inject(Router).navigateByUrl('/reportar');
+    await pintar(fixture);
+    expect(lanzador(el)).toBeNull();
+    await TestBed.inject(Router).navigateByUrl('/');
+    await pintar(fixture);
+    expect(lanzador(el)).not.toBeNull();
+    expect(TestBed.inject(AsistenteService).mensajes()).toHaveLength(2);
   });
 });

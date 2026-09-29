@@ -67,9 +67,15 @@ jobs:
       - run: pnpm --filter web exec node scripts/generar-environment.mjs
       - run: pnpm --filter web exec ng test --coverage
       - run: pnpm --filter web exec node scripts/umbral-cobertura.mjs
+      # El dist del gate declara la API para que exista el asistente (e2e/asistente.spec.ts); servir-dist.mjs arma
+      # connect-src con el mismo origen. El gate intercepta toda llamada a la API: no sale ninguna petición.
       - run: pnpm --filter web build
+        env:
+          PUBLIC_API_URL: https://api.qtpillo.com
       - run: pnpm --filter web exec playwright install --with-deps chromium
       - run: pnpm --filter web e2e:produccion
+        env:
+          PUBLIC_API_URL: https://api.qtpillo.com
 
   web-superficies:
     # DA-54: lo que se despliega es lo que se prueba. Un build por superficie (portal y backoffice) con los orígenes
@@ -91,6 +97,8 @@ jobs:
       PUBLIC_SUPERFICIE: ${{ matrix.superficie }}
       PUBLIC_BACKOFFICE_URL: https://backoffice.qtpillo.test
       PUBLIC_PORTAL_URL: https://portal.qtpillo.test
+      # API del asistente en el build y en servir-dist.mjs (connect-src); el gate la intercepta con page.route.
+      PUBLIC_API_URL: https://api.qtpillo.com
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0

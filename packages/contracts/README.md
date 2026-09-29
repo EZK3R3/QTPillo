@@ -11,8 +11,8 @@ TypeScript (PWA/backoffice) y los modelos Pydantic (API, worker, MCP), y Postgre
 `pg_jsonschema` para rechazar el JSONB que no cumpla. Por eso cambiar un esquema cambia a la vez la base y el código:
 no hay dos definiciones que puedan desalinearse, y un dato personal que el esquema no admite no puede colarse por ningún lado.
 
-**Estado**: `schemas/` tiene **58 esquemas JSON** (draft 2020-12). El inventario vigente es el contenido de ese
-directorio; incluye contratos base, NeuroCNT, backoffice, frontera/dataset y API HTTP. `openapi/` contiene `qtpillo-api.yaml`,
+**Estado**: `schemas/` tiene **61 esquemas JSON** (draft 2020-12). El inventario vigente es el contenido de ese
+directorio; incluye contratos base, NeuroCNT, backoffice, frontera/dataset, API HTTP y asistente. `openapi/` contiene `qtpillo-api.yaml`,
 exportado desde la API con `scripts/exportar_openapi.py --write` y comparado en `pnpm verify` (`--check`). `examples/`
 valida en CI los ejemplos que existen, `generated/ts/` se regenera con `pnpm contracts:ts` y `generated/py/` con
 `scripts/generar_py.py --write`.
@@ -20,11 +20,12 @@ El [mapa de componentes](../../docs/arquitectura/estructura-componentes.md) dist
 
 ```
 packages/contracts/
-  schemas/        58 archivos JSON Schema. Fuente de verdad de los payloads compartidos.
+  schemas/        61 archivos JSON Schema. Fuente de verdad de los payloads compartidos.
   congelados/     copias byte a byte de esquemas con los que se generó una migración aplicada cuyo CHECK reemplaza otra
                   (lote26/detecciones.v1.json, lote29/neurocnt_hechos_visuales.v1.json, lote44/detecciones.v1.json);
                   los generadores las usan para reproducir las migraciones 26, 29 y 44
-  openapi/        qtpillo-api.yaml (exportado por FastAPI y comparado en CI); qtpillo-integracion.yaml es alcance del change de integración (MCP)
+  openapi/        qtpillo-api.yaml (exportado por FastAPI y comparado en CI) y qtpillo-integracion.yaml (subconjunto para
+                  integradores: /v1/integracion/* y /v1/salud, fuente del mock Prism)
   examples/       ejemplos .valido/.invalido por esquema (test_contracts.py los valida; sirven de fixtures y mocks)
     escenarios/   diez escenarios de integración (escenario_integracion.v1), fuente única del simulador externo y
                   de la consola del backoffice (test_escenarios_integracion.py)
@@ -79,6 +80,9 @@ packages/contracts/
 | `estadisticas_publicas.v1` | **Instantánea pública** de `/transparencia` y la portada: `k` (≥ 5), `totales` y `ultimos_30_dias` (`recibidos`, `en_proceso`, `decididos_por_persona`, `aprobados`, `rechazados`, `no_verificables`), `mediana_horas_decision_90d`, `integridad {expedientes, integros}`, `por_codigo[≤ 6]` (C.02, C.03, C.14, C.24, B.03, `otros`) y `por_mes[≤ 6]`. Cada cifra es `{n, suprimido}` con `oneOf`: `n` ≥ 5 con `suprimido: false`, o `n: null` con `suprimido: true` (k-anonimato y supresión complementaria sobre el reparto real de recibidos, con un resto que no se publica); toda `n` publicada va redondeada al múltiplo de 5 más cercano y `k` es múltiplo de 5. Solo reportes de origen `real` (el del análisis de su score vigente, DA-67; sin score vigente no se publican); sin score, banda, umbral, motivo, geografía, hora ni identificadores | `public.estadisticas_publicas_instantaneas.datos` (CHECK `estadisticas_publicas_instantaneas_datos_esquema`, copia literal expandida); la escribe `calcular_estadisticas_publicas()` (pg_cron horario) y la lee `estadisticas_publicas()` (`anon`, `authenticated`) |
 | `eventos_uso.v1` | **Lote de medición de uso** opt-in (DA-65): `visita_id` (UUID v4 por carga), `cliente_version` `qtpillo-pwa/…`, `contexto {superficie, plataforma, modo, pantalla}` y `eventos[1..50]`, `oneOf` de seis objetos cerrados por `tipo`: `vista`, `captura` (+`paso`), `error` (+`codigo` de la UI), `vital` (+`metrica` LCP/INP/CLS/FCP/TTFB y `valor` 0..600 000), `accesibilidad` (+`preferencia`) y `verificacion` (+`resultado`), todos con `ruta` (21 patrones de lista cerrada) y `ms_desde_carga` 0..86 400 000. Sin `$ref`: el archivo es el literal. Sin IP, User-Agent, identificadores ni texto libre | Argumento de `public.registrar_eventos_uso(p_lote jsonb)` (solo `anon`, clave anon sin JWT), que lo valida con `json_matches_schema` y repite la coherencia por tipo en plpgsql; tipo TS `EventoUso` para el puerto de medición de la web |
 | `metricas_uso.v1` | **Métricas de uso** de la interfaz ciudadana: `visitas {total, por_dia[], por_plataforma, por_modo, por_pantalla}` (una visita es una carga), `vistas[]` por ruta, `embudo_captura[]` por paso, `vitales[]` (p75 por métrica y ruta, con `n`), `errores[≤ 100]` por código, `accesibilidad[]` por preferencia y `verificacion[]` por resultado; listas cerradas de `eventos_uso.v1` | Salida de `public.metricas_uso(p_desde, p_hasta)` (validador y administrador); pestaña Uso de la app de `/backoffice/metricas` |
+| `asistente_consulta.v1` | **Consulta al asistente**: `mensajes[1..24]` (`oneOf` cerrado por `rol`: `usuario` 1..1000 caracteres, `asistente` 0..2500 con `llamadas[0..4]`, `herramienta` con `llamada_id`, `nombre` y `resultado` de hasta 40 propiedades) y `contexto {superficie, ruta, herramientas[0..4]}` (ruta sin consulta ni fragmento; herramientas del dispositivo en enum cerrado). Placas como `[PLACA_n]`; correos, teléfonos y documentos ocultos por la web y de nuevo por el dominio. El dominio valida lo que el esquema no expresa (último mensaje, `llamada_id` ↔ llamada previa, rondas, argumentos por herramienta, resultado ≤ 4 KiB) | Cuerpo de `POST /v1/asistente/respuestas` (Pydantic `AsistenteConsultaV1` en la API; tipo TS en el cliente del asistente de la web) |
+| `asistente_evento.v1` | **Evento del asistente en streaming**: objeto con `tipo` (`texto`, `herramientas`, `fin`, `error`) y `allOf` de `if`/`then` que exige y prohíbe campos por tipo; `fin` con `motivo`, `enlaces[0..4]` internos con etiqueta del mapa, `sugerencias[0..3]`, `fuentes[0..3]` y `motor {modelo, degradado, audiencia, prompt_version}`; `error` con `code` y `detail` opcional. Sin datos personales, score, señales, pesos ni umbrales | JSON de cada línea `data:` del `text/event-stream` de `POST /v1/asistente/respuestas` (Pydantic `AsistenteEventoV1` en el dominio; tipo TS en la web) |
+| `asistente_conocimiento.v1` | **Conocimiento curado del asistente**: `version` (fecha), `rutas` (camino, etiqueta, descripción, audiencia `publico`/`personal`, superficies) y `fichas` (id, título, audiencia, 3..20 palabras clave, contenido Markdown ≤ 1600, enlaces del mapa, 1..3 preguntas, 1..4 fuentes del repo) | `packages/dominio/src/qtpillo_dominio/asistente/conocimiento.json`; solo lo valida pytest (no se publica a Pydantic ni a TypeScript) |
 
 ## Reglas
 
@@ -97,7 +101,7 @@ packages/contracts/
   en `shadow`; CA10 conserva la decisión de activación.
 - API y MCP importan los mismos modelos Pydantic generados; la PWA y el backoffice los mismos tipos TS.
 - En recaptura, `modelo_id` es el UUID de `modelos_ia`, `modelo_clave` es `recaptura-qtpillo-fft-v1` para lookup/benchmark y `productor_id` es `recaptura_pantalla_shadow`; la clave nunca se persiste como UUID.
-- Los esquemas que la API expone por HTTP (los 7 de la tabla e `ingesta_reporte.v1`) no respaldan ningún CHECK de
+- Los esquemas que la API expone por HTTP (los 7 de la tabla, `ingesta_reporte.v1` y los dos del asistente) no respaldan ningún CHECK de
   la base, pero tampoco usan `prefixItems` ni `items` booleano, así que el lint de `check_contracts.py` los acepta
   y podrían copiarse a SQL sin cambios.
 
@@ -105,11 +109,12 @@ packages/contracts/
 
 `scripts/generar_py.py --write` genera el paquete uv `qtpillo-contratos` (miembro del workspace; `pydantic>=2.13.5,<3` y
 `jsonschema[format-nongpl]>=4.26,<5`, ambas MIT y sin dependencias GPL) con `datamodel-code-generator`; `--check` falla
-ante cualquier deriva, incluida una edición manual. Se publican veintiún contratos (`PUBLICADOS_PY`): los 7 de la API,
+ante cualquier deriva, incluida una edición manual. Se publican veintitrés contratos (`PUBLICADOS_PY`): los 7 de la API,
 `ingesta_reporte.v1`, `evaluacion_corrida.v1`, `contexto_reporte.v1` y los 4 de integración (`expediente_integracion.v1`,
 `listado_reportes.v1`, `estadisticas_integracion.v1`, `decision_integracion.v1`), `escenario_integracion.v1`,
 `integracion_demo.v1`, `metadatos_captura.v1` y los 4 de métricas y medición (`metricas_operacion.v1`,
-`estadisticas_publicas.v1`, `eventos_uso.v1`, `metricas_uso.v1`). Cada uno es un módulo `<nombre>_v1.py` con su clase raíz
+`estadisticas_publicas.v1`, `eventos_uso.v1`, `metricas_uso.v1`) y los 2 del asistente (`asistente_consulta.v1`,
+`asistente_evento.v1`). Cada uno es un módulo `<nombre>_v1.py` con su clase raíz
 (`ProblemaV1`, `ReciboOriginalV1`, `ReporteCreadoV1`, `UrlEvidenciaV1`, `DecisionSolicitudV1`, `DecisionRegistradaV1`,
 `VerificacionExpedienteV1`, `IngestaReporteV1`, `EvaluacionCorridaV1`), reexportada desde `qtpillo_contratos`.
 

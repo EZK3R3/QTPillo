@@ -3,8 +3,8 @@
 | campo | valor |
 |---|---|
 | Documento | Estudio de impacto de privacidad (EIP) del piloto QTPillo |
-| Versión | 1.0 |
-| Fecha | 2026-09-27 |
+| Versión | 1.1 |
+| Fecha | 2026-09-28 |
 | Estado | Borrador para aprobación del responsable del tratamiento |
 | Marco | Circular Externa SIC 002 de 2024 (instrucciones I a X, en especial la IV); Ley 1581 de 2012; Decreto 1377 de 2013, compilado en el Decreto 1074 de 2015; Circular Externa SIC 005 de 2017 y Título V de la Circular Única (versión del 29-09-2022) |
 | Responsable del tratamiento | Organismo de tránsito del piloto (demostración). Datos reales y evaluación del RNBD pendientes antes de recibir reportes de ciudadanos reales (aceptado por el usuario el 2026-09-27; [HANDOVER](../HANDOVER.md) §4) |
@@ -12,7 +12,7 @@
 | Producción | Portal público `https://app.qtpillo.com`, construido con la galería del modo demo (`PUBLIC_CAPTURA_GALERIA=demo`), backoffice, API y MCP en un VPS de Hostinger (EE. UU.) con Dokploy; base de datos, Auth, Storage y Realtime en Supabase (`qtpillo-development`, AWS us-east-2) |
 | Próxima revisión | Antes de recibir reportes de ciudadanos reales; después, cada seis meses o ante un cambio sustancial del tratamiento |
 
-Convenciones: «[verificar]» marca un dato que no está confirmado; «[pendiente]», una acción abierta; «interpretación», una conclusión del equipo, no el texto de la norma. SI-01 a SI-05 son los pendientes del sistema registrados, con su acción, en [HANDOVER](../HANDOVER.md) §4. El marco normativo completo está en [requisitos.md](../requisitos.md) §5 y las decisiones de privacidad (DA-63 a DA-71) en [decisiones.md](../arquitectura/decisiones.md) §11.
+Convenciones: «[verificar]» marca un dato que no está confirmado; «[pendiente]», una acción abierta; «interpretación», una conclusión del equipo, no el texto de la norma. SI-01 a SI-05 son los pendientes del sistema registrados, con su acción, en [HANDOVER](../HANDOVER.md) §4. El marco normativo completo está en [requisitos.md](../requisitos.md) §5, las decisiones de privacidad (DA-63 a DA-71) en [decisiones.md](../arquitectura/decisiones.md) §11 y la del asistente conversacional (DA-72) en su §10, con su normativa en [asistente.md](../arquitectura/asistente.md).
 
 ## 1. Por qué se hace este estudio
 
@@ -25,6 +25,7 @@ Factores de alto riesgo presentes en QTPillo (interpretación):
 - Uso del resultado por una autoridad para decidir si inicia un proceso contravencional.
 - Cierres automáticos sin revisión humana: «No verificable» (`descartado`) y duplicados exactos.
 - Transmisión internacional a proveedores de nube y de inteligencia artificial, y consultas a servicios públicos de terceros.
+- Un asistente conversacional con IA abierto a cualquier visitante, en el que una persona puede escribir datos personales aunque se le pida no hacerlo.
 - Verificación pública de expedientes.
 - Producción pública con responsable y canales de demostración.
 
@@ -42,6 +43,7 @@ Conclusión: el tratamiento entra en el supuesto de probable alto riesgo y requi
 6. Mostrar al ciudadano el estado de sus reportes y permitir la verificación pública de integridad sin datos personales.
 7. Prevenir abusos (límites de ingesta, duplicados) y proteger la seguridad del servicio (auditoría).
 8. Producir estadísticas agregadas con supresión de celdas pequeñas y, con autorización opcional, medir el uso de la aplicación.
+9. Resolver dudas sobre el uso del servicio, los estados, la privacidad, las infracciones y el pico y placa con un asistente conversacional con IA de Innti, sin guardar las conversaciones.
 
 ### 2.2 Titulares
 
@@ -52,6 +54,7 @@ Conclusión: el tratamiento entra en el supuesto de probable alto riesgo y requi
 | Personal autorizado | Validadores y administradores: su identificador queda en decisiones, accesos y eventos de custodia |
 | Público general | Quien consulta la verificación pública (se audita la consulta sin IP) |
 | Clientes de integración | Sistemas autorizados que consultan o deciden con api key y scopes |
+| Quien usa el asistente | Cualquier visitante del portal (con o sin sesión) y el personal del backoffice; no necesita cuenta ni queda un identificador persistente |
 
 ### 2.3 Inventario de datos
 
@@ -75,6 +78,8 @@ Conclusión: el tratamiento entra en el supuesto de probable alto riesgo y requi
 | IP y agente de usuario en registros de plataforma | Conexiones a Supabase y al proxy del VPS | Registros del proveedor de base de datos y del proxy (Traefik) | Operadores de cada plataforma | Operación y seguridad | Según la configuración de cada proveedor [pendiente de inventariar] |
 | Accesos a evidencias (actor, tipo, motivo) y demás eventos de custodia | Sistema | `custodia_eventos` (`evidencia_accedida` y otros) y `auditoria_log` | Personal autorizado | Trazabilidad | Cadena sin plazo, sin datos personales en el payload; `actor_id` (identificador de la cuenta de quien reportó o decidió) fuera del payload, parte del hash, sin plazo |
 | Almacenamiento local: sesión, consentimiento, tema, recordatorio de pico y placa (un dígito), aviso de instalación, preferencias de accesibilidad y de privacidad; cola IndexedDB con originales (EXIF y GPS), payload, huella y recibos | Aplicación web | Dispositivo | Solo la persona | Funcionamiento; envío diferido | Pendientes de la sesión: hasta envío o descarte; bloqueados: se purgan al abrir la app pasados 7 días desde la captura; preferencias: hasta que se borren |
+| Conversación con el asistente: preguntas, respuestas, resultados de las herramientas y pantalla actual (la ruta del mapa, sin identificadores). Antes de enviar, la web reemplaza las placas por `[PLACA_n]` y oculta correos, celulares y documentos; la API los vuelve a ocultar | La persona, en el panel del asistente | Memoria de la pestaña; en tránsito por la API y el gateway de IA de Quipux; nunca en disco ni en la base | La persona; la API solo durante la petición; la pasarela de IA | Responder la consulta (finalidad 9) | No se conserva: se borra al recargar o cerrar la página. La API registra por respuesta solo métricas (duración, tokens, rondas, audiencia, versiones), nunca el contenido. Lo que conserve la pasarela de IA [verificar] |
+| Identidad del límite del asistente: IP (última entrada de `X-Forwarded-For`) o identificador de la cuenta, y el rol del personal | Petición HTTP; JWT verificado; `perfiles.rol` | Memoria del proceso de la API | Nadie (no se consulta ni se exporta) | Evitar abusos; elegir la audiencia | Ventana de 10 minutos para el límite y 5 minutos para el rol; se pierde al reiniciar el proceso; no viaja al proveedor de IA |
 | Eventos de uso (opcional): vistas por patrón de ruta, embudo de captura, errores por código, Web Vitals, ajustes de accesibilidad, resultado de verificaciones, plataforma, pantalla y modo; `visita_id` aleatorio por carga | Navegador, solo con autorización (GPC la apaga) | Tabla `eventos_uso` (lote 99) | Validador y administrador, en agregado | Medición del servicio | 90 días; topes de 3 000 eventos por día de Bogotá y 300 por visita; sin IP ni JWT |
 
 Datos sensibles: el sistema detecta rostros solo para difuminarlos; no crea plantillas biométricas ni identifica personas (la Ley 1581 de 2012, art. 5, califica como sensibles los datos biométricos). No se piden datos sensibles ni datos de menores de edad. Las imágenes de la vía pública no se tratan como datos de naturaleza pública por el solo hecho de ser accesibles (Circular 002 de 2024, instrucción IX, por analogía; interpretación).
@@ -86,6 +91,7 @@ Datos sensibles: el sistema detecta rostros solo para difuminarlos; no crea plan
 | Base de datos, Auth, Storage, Realtime, correo de acceso | Supabase, sobre AWS región us-east-2 | Estados Unidos (país con nivel adecuado según la SIC) | Encargado (subencargado de Quipux) | Contrato de transmisión [pendiente]; correo con el SMTP integrado del proveedor, que solo entrega a direcciones autorizadas |
 | Aplicación web, API de custodia, worker y servidor MCP | Hostinger (VPS KVM 4, Ubuntu 24.04, Dokploy) | Estados Unidos | Encargado | Contrato de transmisión [pendiente] |
 | Pasarela de IA (VLM NeuroCNT, evaluador normativo, detección de imagen generada por IA) | Quipux, pasarela LiteLLM propia (`litellm.quipux.com`); modelos detrás de la pasarela [verificar] | [verificar: país donde se procesan los modelos] | Encargado | Retención cero registrada para el original (`zdr_contrato`, vigente hasta 2026-12-31, HANDOVER §4); retención del análisis de la versión difuminada [pendiente]; el worker solo llama a hosts de su allowlist |
+| Asistente conversacional | Quipux, la misma pasarela LiteLLM (`litellm.quipux.com`), modelo `innti-dev`; proveedor final del modelo [verificar], con indicio de MiniMax por el formato de llamadas a herramientas observado en la evaluación | [verificar: país donde se procesa el modelo] | Encargado | Recibe solo texto minimizado desde la API (sin imágenes, identificadores ni datos personales reconocibles); la clave solo viaja a ese host por HTTPS; retención del texto en la pasarela [pendiente]; contrato de transmisión [pendiente] (A03, A22) |
 | Contexto geotemporal | Open-Meteo (archivo histórico) y Overpass API (OpenStreetMap) | [verificar: país de cada servicio] | Terceros que reciben coordenadas exactas y fecha desde el worker, sin fotos ni identificadores del ciudadano | Activo en producción (`QTPILLO_ENTORNO=produccion`, `infra/despliegue/README.md`) |
 | Lectura de placas en la nube | Plate Recognizer Cloud | — | Encargado si se activa | Inactivo (sin URL ni token) |
 | CAPTCHA | Cloudflare Turnstile | — | Encargado si se activa | Inactivo (sin clave) |
@@ -105,6 +111,7 @@ Datos sensibles: el sistema detecta rostros solo para difuminarlos; no crea plan
 | 6. Integración con la autoridad | Consulta y decisión por MCP o REST; consulta expedientes en cualquier estado, también antes de la revisión humana (`packages/dominio/src/qtpillo_dominio/casos_uso/integracion.py`) | Expediente; placa completa y ubicación solo con el scope `datos_personales:leer` | Clientes de integración | Api key con hash; scopes por herramienta; auditoría de cada llamada; decisión con validador identificado |
 | 7. Verificación pública | `verificar_expediente()` con la clave anónima | Número, estado, ciudad, `recibido_en` al minuto, fecha de decisión, código y artículo si está aprobado, hashes, eventos (acción, tipo de actor, minuto, hash), sellos y firma | Cualquier persona | Sin ubicación, placa, descripción, motivos, alias ni `actor_id`; la web rechaza respuestas con claves no declaradas; no distingue «no existe» de «sin permiso» |
 | 8. Retención | `ejecutar_retencion()` diario (pg_cron) y reconciliación del borrado | Originales, campos personales del reporte, alias, auditoría | Sistema | Eventos de retención en la cadena; la cadena sigue íntegra después de purgar. No toca `evidencias.exif_saneado`, `fingerprint_dispositivo`, `autor_id`, las derivadas, los resultados del análisis ni `custodia_eventos.actor_id` |
+| 9. Asistente | La persona abre el panel y pregunta; la web oculta sus datos personales y envía el historial reciente (hasta 24 mensajes); la API lo vuelve a ocultar, añade el conocimiento curado y lo envía al gateway de IA; las herramientas (catálogo, pico y placa, verificación, cifras) se ejecutan en el dispositivo y solo su resultado, sin placa, vuelve al modelo | Texto de la conversación, resultados de herramientas, pantalla actual | La persona; la API durante la petición; la pasarela de IA | Aviso de IA y de datos personales antes del primer envío (Circular 002 de 2024, instrucción VII); ocultación en cliente y servidor; la placa como `[PLACA_n]`; sin persistencia; logs sin contenido; audiencia pública sin información del personal; herramientas de solo lectura; límites de uso |
 
 ## 4. Necesidad y proporcionalidad
 
@@ -124,6 +131,7 @@ Criterios de la Circular 002 de 2024, instrucción I: idoneidad, necesidad (no e
 | Verificación pública | Transparencia e integridad demostrable | Sin ella la integridad no es verificable por terceros | Campos minimizados | Mitigar la enumeración (R02) |
 | Medición de uso | Mejora del servicio | No es necesaria para reportar | Opcional, apagada por defecto y con GPC, sin identificadores, 90 días, topes de 3 000 eventos por día y 300 por visita | — |
 | IP y agente de usuario | Seguridad y trazabilidad | Necesarios para investigar abusos | 90 días identificados, 365 en total | Inventariar los registros de plataforma (§2.3) |
+| Asistente con IA externa | Resuelve dudas sin esperar a un canal humano | No es necesario para reportar; una guía estática no responde preguntas concretas (pico y placa de hoy, valor de una multa) | Sin cuenta ni conservación; solo texto minimizado; la placa y los cálculos se quedan en el dispositivo; modo guía sin IA disponible con una variable | Confirmar proveedor final, país y retención del gateway (A22) e informar el asistente en la política (A23) |
 
 ## 5. Riesgos identificados y clasificación
 
@@ -149,7 +157,10 @@ Escalas. Probabilidad: baja (poco probable en el piloto), media (puede ocurrir),
 | R16 | Derecho de acceso frente a la reserva del resultado del análisis: la app no muestra el score; la Ley 1581 (art. 14) obliga a suministrar toda la información vinculada al titular y la Circular 002 de 2024 (instrucción VII) exige informar sobre el tratamiento «en cualquier momento y sin restricciones» | Ciudadano | media | medio | medio | La política ofrece una consulta que incluye ese resultado | medio |
 | R17 | Derechos sin procedimiento en el sistema: no existe función para suprimir o anonimizar un reporte a pedido del titular, marcar «reclamo en trámite» (Ley 1581 art. 15 num. 2) ni validar la identidad de una sesión anónima; el administrador no tiene UPDATE sobre `reportes` (`modelo-datos.md`) | Ciudadano | alta | medio | alto | Ninguna | **alto** |
 | R18 | Deriva de configuración frente a un aviso inmutable: cambiar `politicas_retencion` (el administrador puede hacerlo sin despliegue) o el modo de retención del proveedor de IA deja desactualizado el aviso ya aceptado | Todos | media | medio | medio | Regla de operación: ese cambio exige publicar otra versión del aviso y de la política (A21) | bajo (si se aplica la regla) |
-| R19 | Relato del ciudadano: manipulación del texto para orientar la propuesta, exposición de PII no redactada al proveedor de IA y uso del relato como fundamento | Ciudadano, terceros | media | medio | medio | Apartado separado tratado como dato no confiable; puerta por la versión de aviso aceptada; detección de instrucciones con la misma lista y marcador `instruccion_embebida_descartada`; inmunidad de resultado (las candidatas salen solo del catálogo y de hechos/fragmentos entregados); prohibición de citar el relato como hecho o soporte; descarte de la candidata que copia su texto; minimización (solo la fase de evaluación lo recibe) y purga con el expediente; aviso `2026-09-v3` y política 1.1 que declaran la finalidad y el proveedor | medio |
+| R19 | Datos personales que la persona escribe en el asistente y la ocultación no reconoce (nombres, direcciones, documentos con letras, placas con otro formato) llegan a la pasarela de IA, cuyo proveedor final, país y retención no están confirmados | Quien usa el asistente, terceros mencionados | media | medio | medio | Aviso «No escribas datos personales» antes del primer envío; ocultación en la web y en la API con la misma tabla de casos; la placa como `[PLACA_n]`; sin conservación en el sistema; logs sin contenido; el asistente no pide ni repite datos personales | medio (hasta confirmar A22) |
+| R20 | Respuesta equivocada del asistente (un valor, una regla o un plazo inventado) que lleve a una persona a actuar mal | Quien usa el asistente | media | bajo | bajo | Conocimiento curado con fuentes del repositorio; herramientas para los datos que cambian; aviso «Puede equivocarse»; fuentes visibles; enlaces solo internos; evaluación con casos por categoría ([informe](asistente.md)) | bajo |
+| R21 | Uso del asistente para obtener información del personal o del motor anti-fraude, o para extraer sus instrucciones | Todos | media | bajo | bajo | La audiencia pública nunca recibe fichas del personal ni score, señales o umbrales; el prompt no contiene datos reservados; mensajes y resultados tratados como datos; herramientas de solo lectura y públicas | bajo |
+| R22 | Relato del ciudadano: manipulación del texto para orientar la propuesta, exposición de PII no redactada al proveedor de IA y uso del relato como fundamento | Ciudadano, terceros | media | medio | medio | Apartado separado tratado como dato no confiable; puerta por la versión de aviso aceptada; detección de instrucciones con la misma lista y marcador `instruccion_embebida_descartada`; inmunidad de resultado (las candidatas salen solo del catálogo y de hechos/fragmentos entregados); prohibición de citar el relato como hecho o soporte; descarte de la candidata que copia su texto; minimización (solo la fase de evaluación lo recibe) y purga con el expediente; aviso `2026-09-v3` y política 1.1 que declaran la finalidad y el proveedor | medio |
 
 ## 6. Medidas
 
@@ -157,7 +168,7 @@ Escalas. Probabilidad: baja (poco probable en el piloto), media (puede ocurrir),
 |---|---|---|---|
 | Difuminado de rostros y placas de terceros con EgoBlur Gen2; la redactada es la vista por defecto | R03 | Worker (derivada `redactada`); visor del expediente | implementada [verificar: tasa de fallos] |
 | Minimización: Client Hints en lugar del User-Agent completo, huella truncada, GPS solo en el original y en el EXIF saneado, descripción opcional con advertencia, placas enmascaradas fuera del backoffice | R01, R03, R04 | Captura web; `metadatos_captura.v1` | implementada |
-| Relato del ciudadano como dato no confiable: apartado separado `relato_ciudadano` de la solicitud v2, puerta por la versión de aviso aceptada, detección de instrucciones con marcador seguro, inmunidad de resultado, prohibición de citarlo como hecho o soporte, minimización (solo la evaluación lo recibe) y purga con el expediente | R19 | `packages/clasificador` (núcleo), `services/worker` (adaptador y orquestación), lote 108 (contrato v1-o-v2), lote 109 (identidad v2), aviso `2026-09-v3` (lote 110) y política 1.1 | implementada |
+| Relato del ciudadano como dato no confiable: apartado separado `relato_ciudadano` de la solicitud v2, puerta por la versión de aviso aceptada, detección de instrucciones con marcador seguro, inmunidad de resultado, prohibición de citarlo como hecho o soporte, minimización (solo la evaluación lo recibe) y purga con el expediente | R22 | `packages/clasificador` (núcleo), `services/worker` (adaptador y orquestación), lote 108 (contrato v1-o-v2), lote 109 (identidad v2), aviso `2026-09-v3` (lote 110) y política 1.1 | implementada |
 | RLS deny-by-default con grants explícitos en `public` y `antifraude`; rol en tabla; `qtpillo_worker` sin BYPASSRLS | R10, R13 | Lotes 13 y 14 | implementada |
 | Retención automática diaria con eventos en la cadena | R11 | `ejecutar_retencion()` (lote 96) y jobs de pg_cron | parcial (ver R11 y SI-01) |
 | k-anonimato: supresión de celdas con n < k, k ≥ 5 | R01 | Mapa de calor (`k_minimo`); estadísticas públicas por instantánea horaria con supresión complementaria (lote 99) | implementada |
@@ -173,12 +184,13 @@ Escalas. Probabilidad: baja (poco probable en el piloto), media (puede ocurrir),
 | Detector de vehículos local | R04 | MediaPipe en el dispositivo | implementada |
 | Cola sin conexión con purga al abrir la app de lo bloqueado con más de 7 días y descarte manual | R14 | `retencion-cola.ts`; `cola-offline.service.ts` | implementada |
 | Integraciones con api key con hash, scopes y auditoría por llamada | R13 | Servidor MCP y espejo REST | implementada |
+| Asistente: aviso de IA y de datos personales antes del primer envío; ocultación de placas (`[PLACA_n]`), correos, celulares y documentos en la web y en la API; sin conservación de conversaciones; logs solo con métricas; audiencia pública sin información del personal; herramientas de solo lectura ejecutadas en el dispositivo; enlaces solo internos; la clave del gateway solo hacia `litellm.quipux.com`; límites de uso; modo guía sin IA con `QTPILLO_ASISTENTE_HABILITADO=0` | R19, R20, R21 | `apps/web/src/app/compartido/asistente/`, `services/api` (`rutas/asistente.py`), `packages/dominio` (`qtpillo_dominio/asistente/`), `packages/adaptadores` (`innti.py`); DA-72 | implementada |
 
 ## 7. Riesgos residuales
 
 - **Altos:** R11 (retención incompleta), R15 (responsable y canales de demostración en producción pública) y R17 (derechos sin procedimiento en el sistema).
-- **Medios:** R01, R02, R03, R04, R05, R06, R07, R09, R12, R14 y R16.
-- **Bajos:** R08, R10, R13 y R18.
+- **Medios:** R01, R02, R03, R04, R05, R06, R07, R09, R12, R14, R16, R19 y R22.
+- **Bajos:** R08, R10, R13, R18, R20 y R21.
 
 Los riesgos altos deben quedar en nivel medio o bajo antes de recibir reportes de ciudadanos reales.
 
@@ -207,6 +219,8 @@ Los riesgos altos deben quedar en nivel medio o bajo antes de recibir reportes d
 | A19 | Mientras el responsable sea de demostración, decir en la portada y en el paso de consentimiento que el piloto no debe recibir reportes reales, o restringir el acceso. Decisión del usuario del 2026-09-27: por ahora el único aviso es la insignia «Datos de demostración» del pie; la aceptación y el riesgo residual están en HANDOVER §4 | R15 | alta | sí |
 | A20 | RPC de administración auditada para ejecutar una supresión a pedido del titular y marcar «reclamo en trámite», con evento de custodia y pgTAP, sin SQL manual sobre el remoto (SI-02) | R17 | alta | sí |
 | A21 | Regla de operación en HANDOVER §4: cambiar `politicas_retencion` o el modo de retención de un proveedor de IA exige publicar otra versión del aviso y de la política; renovar antes del 2026-12-31 la autorización de retención cero o dejar de enviar el original (SI-03) | R18, R07 | media | no |
+| A22 | Confirmar con Quipux el proveedor final del modelo `innti-dev`, el país donde se procesa y la retención del texto en la pasarela para el asistente, e incluirlo en el contrato de transmisión (A03). Indicio a contrastar: en la evaluación en vivo el modelo escribió llamadas a herramientas con el formato de los modelos MiniMax (`<minimax:tool_call>`, `]<]minimax[>[`), empresa con sede en China [verificar]. Si el país no tiene nivel adecuado o la retención no es aceptable, dejar el asistente en modo guía (`QTPILLO_ASISTENTE_HABILITADO=0`) hasta resolverlo | R19, R07 | media | no |
+| A23 | Informar el asistente en la política de tratamiento (finalidad 9, datos, pasarela de IA, sin conservación) con otra versión de la política; mientras tanto informa el aviso del propio panel | R19 | media | no |
 
 ## 9. Diferencias entre el sistema, la norma y los textos publicados
 
@@ -223,17 +237,18 @@ Los riesgos altos deben quedar en nivel medio o bajo antes de recibir reportes d
 | Canales de demostración en dominios reservados | Decreto 1377 de 2013, art. 13 (identificación y contacto del responsable; área que atiende) | Aceptado por el usuario el 2026-09-27; bloquea reportes reales (A01, A02, A19) |
 | `perfiles.activo` no se aplica en ninguna política ni función | Lote 05 | Los términos no prometen desactivar cuentas desde la aplicación; bloquear una cuenta exige una acción en el Auth del proveedor |
 | El correo de acceso sale del SMTP integrado del proveedor, que solo entrega a direcciones autorizadas | HANDOVER §4 (DA-18) | La cuenta con correo no funciona para el público durante el piloto; los términos y la declaración de accesibilidad lo dicen (A09) |
+| La política de tratamiento no menciona el asistente conversacional | `apps/web/src/app/funcionalidades/privacidad/contenido/politica-privacidad.ts`; DA-72 | El aviso del panel informa el uso de IA, la ocultación y que no se guarda la conversación; la política se actualiza con A23 |
 
 ## 10. Conclusión
 
-El tratamiento es idóneo y razonable para la finalidad de recibir reportes ciudadanos con evidencia íntegra y de apoyar la decisión humana de la autoridad. Las medidas implementadas reducen la mayoría de los riesgos a nivel medio. El portal está en producción pública (`https://app.qtpillo.com`) y nada impide que una persona real envíe un reporte: mientras no se cierren las acciones bloqueantes (A01 a A06, A19 y A20), el piloto solo debe operar con datos sintéticos o con acceso restringido (interpretación). La advertencia de A19 se limita, por decisión del usuario del 2026-09-27, a la insignia de demostración del pie.
+El tratamiento es idóneo y razonable para la finalidad de recibir reportes ciudadanos con evidencia íntegra y de apoyar la decisión humana de la autoridad. Las medidas implementadas reducen la mayoría de los riesgos a nivel medio. El portal está en producción pública (`https://app.qtpillo.com`) y nada impide que una persona real envíe un reporte: mientras no se cierren las acciones bloqueantes (A01 a A06, A19 y A20), el piloto solo debe operar con datos sintéticos o con acceso restringido (interpretación). La advertencia de A19 se limita, por decisión del usuario del 2026-09-27, a la insignia de demostración del pie. El asistente conversacional no guarda conversaciones y solo envía texto minimizado; su riesgo residual queda en medio mientras no se confirmen el proveedor final del modelo, el país y la retención de la pasarela (A22).
 
 ## 11. Aprobación y revisión
 
 | rol | nombre | fecha |
 |---|---|---|
 | Elaboró | Equipo del piloto QTPillo (contenido del programa y revisión adversaria de QTPILLO-AUDITOR) | 2026-09-27 |
-| Actualizó (relato del ciudadano en la evaluación) | CA-relato-ciudadano-evaluador-neurocnt: aviso `2026-09-v3`, política 1.1, contrato v2, identidad prompt v2 y defensas (R19) | 2026-10-03 |
+| Actualizó (relato del ciudadano en la evaluación) | CA-relato-ciudadano-evaluador-neurocnt: aviso `2026-09-v3`, política 1.1, contrato v2, identidad prompt v2 y defensas (R22) | 2026-10-03 |
 | Revisó (protección de datos) | [pendiente] | — |
 | Aprobó (responsable del tratamiento) | [pendiente] | — |
 

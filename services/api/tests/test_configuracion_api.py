@@ -156,3 +156,65 @@ def test_la_configuracion_de_documentacion_es_loopback_y_valida() -> None:
     config = Configuracion.para_documentacion()
     assert config.supabase_url.startswith("http://127.0.0.1")
     assert len(config.recibo_clave) >= 32
+
+
+# ----------------------------------------------------------------------------- asistente (AS-R21)
+
+CLAVE_INNTI = "sk-innti-de-prueba-nunca-visible"
+
+
+def test_asistente_por_defecto_deshabilitado_en_modo_guia() -> None:
+    config = Configuracion.desde_entorno(entorno())
+    assert not config.asistente_habilitado and not config.asistente_configurado
+    assert config.asistente_base_url == "https://litellm.quipux.com/v1"
+    assert config.asistente_modelo == "innti-dev" and config.asistente_razonamiento == "minimal"
+    assert config.asistente_limites.mensajes_por_ventana == 20 and config.asistente_limites.ventana_minutos == 10
+    assert config.asistente_limites.concurrencia == 6 and config.asistente_limites.global_por_minuto == 60
+    assert config.asistente_limites.diario == 1500
+    assert "asistente_configurado=False" in repr(config)
+
+
+def test_asistente_habilitado_sin_clave_falla_nombrando_la_variable() -> None:
+    with pytest.raises(ErrorConfiguracion) as exc:
+        Configuracion.desde_entorno(entorno(QTPILLO_ASISTENTE_HABILITADO="1"))
+    assert "INNTI_DEV_API_KEY" in str(exc.value)
+
+
+def test_asistente_habilitado_con_clave_y_repr_sin_la_clave() -> None:
+    config = Configuracion.desde_entorno(entorno(QTPILLO_ASISTENTE_HABILITADO="1", INNTI_DEV_API_KEY=CLAVE_INNTI,
+                                                 QTPILLO_ASISTENTE_RAZONAMIENTO="LOW", QTPILLO_ASISTENTE_CONCURRENCIA="3"))
+    assert config.asistente_configurado and config.asistente_razonamiento == "low" and config.asistente_limites.concurrencia == 3
+    texto = repr(config) + str(config)
+    assert CLAVE_INNTI not in texto and "asistente_configurado=True" in texto
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["https://evil.test/v1", "http://litellm.quipux.com/v1", "https://litellm.quipux.com:444/v1", "https://litellm.quipux.com/v1?k=secreto"],
+)
+def test_url_del_gateway_fuera_de_la_allowlist(url: str) -> None:
+    with pytest.raises(ErrorConfiguracion) as exc:
+        Configuracion.desde_entorno(entorno(QTPILLO_ASISTENTE_BASE_URL=url))
+    assert "QTPILLO_ASISTENTE_BASE_URL" in str(exc.value) and "secreto" not in str(exc.value) and "evil" not in str(exc.value)
+
+
+def test_gateway_en_loopback_solo_con_supabase_en_loopback() -> None:
+    local = Configuracion.desde_entorno(entorno(QTPILLO_ASISTENTE_BASE_URL="http://127.0.0.1:4010/v1"))
+    assert local.asistente_base_url == "http://127.0.0.1:4010/v1" and local.asistente_permite_loopback
+    with pytest.raises(ErrorConfiguracion):
+        Configuracion.desde_entorno(entorno(SUPABASE_URL="https://tbfavkyhghnxzjtbtedt.supabase.co",
+                                            QTPILLO_ASISTENTE_BASE_URL="http://127.0.0.1:4010/v1"))
+
+
+@pytest.mark.parametrize(
+    "variable,valor",
+    [("QTPILLO_ASISTENTE_HABILITADO", "quizas"), ("QTPILLO_ASISTENTE_MODELO", "modelo con espacios"),
+     ("QTPILLO_ASISTENTE_RAZONAMIENTO", "maximo"), ("QTPILLO_ASISTENTE_MENSAJES_POR_VENTANA", "0"),
+     ("QTPILLO_ASISTENTE_VENTANA_MINUTOS", "abc"), ("QTPILLO_ASISTENTE_CONCURRENCIA", "999"),
+     ("QTPILLO_ASISTENTE_GLOBAL_POR_MINUTO", "-1"), ("QTPILLO_ASISTENTE_DIARIO", "0")],
+)
+def test_valores_del_asistente_fuera_de_rango_nombran_la_variable(variable: str, valor: str) -> None:
+    with pytest.raises(ErrorConfiguracion) as exc:
+        Configuracion.desde_entorno(entorno(**{variable: valor}))
+    assert variable in str(exc.value)
+    assert len(valor) < 3 or valor not in str(exc.value).replace(variable, "")

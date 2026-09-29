@@ -17,7 +17,8 @@ servicio) y traducen `ErrorDominio` a `problem+json` o al error de la herramient
 | `errores.py` | `ErrorDominio(code, tipo, detalle)`: `code` con el patrón de `problema.v1`; `tipo` ∈ invalido, no_autenticado, prohibido, no_encontrado, conflicto, limite, dependencia; `detalle` sin datos personales (para `limite`: `{eje, ventana_minutos, maximo}`) |
 | `identidad.py` | `Usuario(uid, anonimo, jwt, claims)` con `repr` sin JWT ni claims; `ClienteIntegracion(id, nombre, scopes)` |
 | `modelos.py` | reexporta los contratos (`ReciboOriginalV1`, `ReporteCreadoV1`, `UrlEvidenciaV1`, `DecisionSolicitudV1`, `DecisionRegistradaV1`, `VerificacionExpedienteV1`, `IngestaReporteV1`, `ProblemaV1`) y define los tipos internos `DatosRecibo`, `AccesoEvidencia`, `EventoCustodia`, `DecisionBase`, `DecisionIntegracionBase` (+ `repetida`), `FiltrosListado`, `Cursor` (`<recibido_en ISO>\|<uuid>`), `ResultadoCalendario`, `RegistroAuditoria`; `a_iso8601`, `a_minuto_utc`, `instante`; reexporta también `ExpedienteIntegracionV1`, `ListadoReportesV1`, `EstadisticasIntegracionV1`, `DecisionIntegracionV1` |
-| `puertos.py` | `Protocol`s: `RepositorioUsuario` (PostgREST con el JWT), `RepositorioServicio` (conexión `qtpillo_api`), `Auditor`, `AlmacenOriginales`, `FirmadorUrls`, `FirmadorEventos`, `CalendarioSellos`, `Reloj`, `Huella`, `EmisorRecibos`, `VerificadorRecibos` |
+| `puertos.py` | `Protocol`s: `RepositorioUsuario` (PostgREST con el JWT), `RepositorioServicio` (conexión `qtpillo_api`), `Auditor`, `AlmacenOriginales`, `FirmadorUrls`, `FirmadorEventos`, `CalendarioSellos`, `Reloj`, `Huella`, `EmisorRecibos`, `VerificadorRecibos`, `MotorConversacional` (`transmitir(PeticionMotor) -> Iterator[FragmentoMotor]`, con `MensajeMotor`, `HerramientaMotor`, `LlamadaMotor`, `TextoMotor` y `FinMotor` neutros respecto del proveedor) |
+| `asistente/` | asistente conversacional (ver «Asistente»): `conocimiento.json` y `conocimiento.py`, `privacidad.py`, `herramientas.py`, `instrucciones.py`, `enlaces.py`, `conversacion.py` |
 | `casos_uso/ingesta.py` | `recibir_original` (E1) e `ingerir_reporte` (E2) |
 | `casos_uso/evidencias.py` | `url_evidencia` (E3) |
 | `casos_uso/decisiones.py` | `registrar_decision` (E4) |
@@ -89,6 +90,30 @@ Los adaptadores lanzan los demás (`ruta_ajena`, `token_invalido`, `reporte_ya_r
 `decision_estado_invalido`, `score_desactualizado`, `decision_solicitud_invalida`, `custodia_inmutable`,
 `base_datos_no_disponible`); el dominio los propaga o decide sobre ellos.
 
+## Asistente
+
+`qtpillo_dominio.asistente` concentra todo lo que decide el asistente conversacional; `services/api` solo lo transporta
+y `packages/adaptadores` (`MotorInnti`) solo habla con el gateway. Normativa completa: [asistente.md](../../docs/arquitectura/asistente.md).
+
+| módulo | contenido |
+|---|---|
+| `conocimiento.json` | mapa de 23 rutas (17 públicas y 6 del personal) y 53 fichas (38 `publico`, 15 `personal`) con fuentes del repositorio; forma `asistente_conocimiento.v1` |
+| `conocimiento.py` | `cargar_conocimiento()` (por defecto el archivo del paquete, en caché): valida la forma, ids y rutas únicos y enlaces presentes en el mapa, o lanza `ConocimientoInvalido`; `Conocimiento.fichas_para`, `rutas_para`, `ruta_actual` y `buscar` (BM25 determinista: título ×3, palabras clave ×2, contenido ×1, más una bonificación por palabra clave completa) |
+| `privacidad.py` | `ocultar_datos_personales(texto) -> (texto, conteos)` y `ocultar_en_valor`: correos, celulares de Colombia, documentos y placas de carro y de moto; respeta `QTP-AAAA-NNNNNN`, montos con `$`, `[PLACA_n]` y números cortos |
+| `herramientas.py` | `CATALOGO` de las cuatro herramientas del dispositivo con su descripción, parámetros JSON y superficies; `herramientas_ofrecidas` (intersección de lo declarado con la audiencia y la superficie); `validar_argumentos` con modelos estrictos (`None` = llamada descartada); `MAX_BYTES_RESULTADO` = 4096 |
+| `instrucciones.py` | `prompt_estable(conocimiento, audiencia, superficie)` y `mensaje_contexto(...)` (fecha y hora de Bogotá, UTC−05:00 fijo); `PROMPT_VERSION`, literal de 12 hexadecimales que una prueba recalcula sobre `texto_versionado()` |
+| `enlaces.py` | `rutas_permitidas`, `sanear` y `FiltroTexto` (limpieza en streaming: enlaces solo a rutas permitidas, sin autoenlaces, URLs sueltas, emojis ni admiración), `enlaces_de` y `enlaces_de_rutas` (máximo 4) |
+| `conversacion.py` | `preparar_turno(consulta, *, audiencia, conocimiento, reloj, limites) -> TurnoPreparado` y `responder_asistente(turno, *, motor, metricas) -> Iterator[AsistenteEventoV1]`; `LimitesConversacion` (3 rondas, 12 preguntas, 4 KiB por resultado, 2 500 caracteres por respuesta, 2 000 por evento) y `MetricasTurno` (solo métricas, nunca contenido) |
+
+- `preparar_turno` es ansiosa: corre antes de abrir el stream y lanza `ErrorDominio("contrato_invalido", "invalido",
+  {"campo": "mensajes/<i>/…"})` por las reglas que el JSON Schema no expresa (último mensaje, resultados que responden a
+  una llamada previa, llamadas válidas, rondas, tamaño de resultados). Oculta datos personales y recorta el historial.
+- `responder_asistente` termina siempre con exactamente un `fin` o un `error`. Con `motor=None`, o si el motor lanza
+  `ErrorDominio` de tipo `dependencia` (`motor_no_disponible`, `motor_rechazo`, `motor_interrumpido`) antes del primer
+  texto, o termina sin texto, responde la guía sin IA (`fin.motivo = degradado`); un fallo después del primer texto es
+  `error` con `code = motor_interrumpido`. Las llamadas inválidas del modelo se descartan; si no queda ninguna y no hubo
+  texto, pide al motor una respuesta sin herramientas.
+
 ## Reglas que aplican
 
 1. Ninguna operación usa `service_role` salvo firmar la URL de una evidencia tras registrar el acceso (`FirmadorUrls`).
@@ -109,6 +134,9 @@ python -m uv run --frozen python -m pytest packages/dominio -q
 python -m uv run --frozen --with pytest-cov python -m pytest packages/dominio -q --cov=qtpillo_dominio --cov-report=term-missing
 ```
 
-Sin red ni base: dobles de todos los puertos en `tests/dobles_dominio.py`; reloj fijo. Las implementaciones reales
+Sin red ni base: dobles de todos los puertos en `tests/dobles_dominio.py`; reloj fijo. El asistente se prueba con motores
+dobles, el conocimiento mínimo de `tests/fixtures/conocimiento_minimo.json` y la tabla de ocultación
+`tests/fixtures/privacidad_casos.json`, que comparte con la web; `test_conocimiento_rutas_dominio.py` valida el conocimiento
+real contra el esquema, las rutas de la web, las fuentes del repositorio y las reglas de redacción. Las implementaciones reales
 de los puertos compartidas por API y MCP viven en `packages/adaptadores` (`qtpillo_adaptadores`). Cobertura mínima exigida: 90 %
 de líneas del paquete.

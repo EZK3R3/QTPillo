@@ -16,20 +16,22 @@ Piloto para el **Reto 1 de Quipux (Retos de Innovación 2026)**: el ciudadano ca
 | Instalar el modelo de datos (Docker, arnés sin Docker o remoto) y la aplicación web | [`docs/instalacion.md`](docs/instalacion.md) |
 | Diseñar pantallas con la marca Quipux | [`docs/arquitectura/diseno-marca.md`](docs/arquitectura/diseno-marca.md) |
 | Construir o cambiar la aplicación web: rutas, sesión, ingesta, backoffice, pruebas | [`docs/arquitectura/web.md`](docs/arquitectura/web.md) |
+| Entender o cambiar el asistente: flujo, contratos, herramientas, conocimiento, seguridad y privacidad | [`docs/arquitectura/asistente.md`](docs/arquitectura/asistente.md) |
 | Saber en qué estado está el proyecto, quién hace qué y cómo retomar | [`docs/HANDOVER.md`](docs/HANDOVER.md) |
 | Ver la forma de cada dato que cruza una frontera entre módulos | [`packages/contracts/README.md`](packages/contracts/README.md) |
 
 ## Estado
 
-El repositorio contiene el **modelo de datos canónico** (84 archivos de migración actuales, 59 archivos pgTAP, 46 contratos JSON), la **arquitectura de módulos** con el contrato de cada uno y la **aplicación web** Angular de `apps/web` ([normativa](docs/arquitectura/web.md)). Las cifras históricas se conservan en `docs/HANDOVER.md`; el estado de cada módulo está en su README y el orden de construcción, en `arquitectura.md` §10.
+El repositorio contiene el **modelo de datos canónico** (118 archivos de migración actuales, 90 archivos pgTAP, 61 contratos JSON), la **arquitectura de módulos** con el contrato de cada uno, la **aplicación web** Angular de `apps/web` ([normativa](docs/arquitectura/web.md)) y un **asistente conversacional** con IA de Innti en el portal y el backoffice, que responde con conocimiento curado y herramientas ejecutadas en el dispositivo, sin guardar conversaciones ([normativa](docs/arquitectura/asistente.md)). Las cifras históricas se conservan en `docs/HANDOVER.md`; el estado de cada módulo está en su README y el orden de construcción, en `arquitectura.md` §10.
 
 | pieza | estado |
 |---|---|
-| `supabase/migrations/` | 84 archivos de migración actuales: historial y correcciones forward CA3/CA4/CA5/CA7; nunca se reescriben migraciones aplicadas |
-| `supabase/tests/` | 59 archivos pgTAP actuales: regresiones de dominio, permisos, contratos y CA7; cifras históricas en `docs/HANDOVER.md` |
-| `packages/contracts/schemas/` | 46 esquemas JSON compartidos por PWA, API, worker, MCP y Postgres |
+| `supabase/migrations/` | 118 archivos de migración actuales: historial y correcciones forward CA3/CA4/CA5/CA7; nunca se reescriben migraciones aplicadas |
+| `supabase/tests/` | 90 archivos pgTAP actuales: regresiones de dominio, permisos, contratos y CA7; cifras históricas en `docs/HANDOVER.md` |
+| `packages/contracts/schemas/` | 61 esquemas JSON compartidos por PWA, API, worker, MCP y Postgres |
+| Asistente | panel del portal y del backoffice; `POST /v1/asistente/respuestas` en streaming con el motor de Innti o, sin él, la guía sin IA; la placa no sale del dispositivo ([`docs/arquitectura/asistente.md`](docs/arquitectura/asistente.md)) |
 | `apps/web/` | Angular 22: captura write-first con cola offline, seguimiento, infracciones, backoffice y verificación pública; `lint`, `check`, `test`, `build` y `e2e:produccion` en CI; e2e completa contra el proyecto de desarrollo; `sdd-verify` PASS WITH WARNINGS |
-| Inventario (remoto, 31 de 36 migraciones aplicadas) | 49 tablas · 36 enums · 10 vistas · 189 políticas RLS · 4 jobs · 17 señales · 11 modelos · 1 perfil de ejecución |
+| Inventario del remoto | Migraciones aplicadas en `qtpillo-development` (`supabase migration list`) y su evidencia: ver [HANDOVER](docs/HANDOVER.md) §2 |
 | Supabase remoto | `qtpillo-development` con baseline CA5 reconciliado y guards 56/57 activados; forward 58 solo después de gates locales y backup read-only |
 
 La especificación de [NeuroCNT](docs/arquitectura/neurocnt.md) concentra los contratos y decisiones para implementar la nueva clasificación. Las fuentes normativas se habilitan tras verificación; no hay fuentes ficticias activas.
@@ -58,15 +60,17 @@ La especificación de [NeuroCNT](docs/arquitectura/neurocnt.md) concentra los co
 
 | carpeta | qué contiene | dueño |
 |---|---|---|
-| `apps/web/` | Angular 22: PWA de captura, backoffice y verificación pública | `QTPILLO-WEB-EXPERT` |
-| `services/api/` | FastAPI: ingesta write-first, custodia, decisiones, verificación, espejo REST | `QTPILLO-API-EXPERT` |
+| `apps/web/` | Angular 22: PWA de captura, backoffice, verificación pública y panel del asistente | `QTPILLO-WEB-EXPERT` |
+| `services/api/` | FastAPI: ingesta write-first, custodia, decisiones, verificación, espejo REST, asistente | `QTPILLO-API-EXPERT` |
 | `services/worker/` | Toma la cola, orquesta PixelGuard y el clasificador, persiste en `antifraude` | `QTPILLO-PIPELINE-EXPERT` |
 | `services/mcp/` | Servidor MCP (FastMCP) para Innti | `QTPILLO-INTEGRACION-EXPERT` |
 | `packages/pixelguard/` | Motor anti-fraude puro (sin base de datos) | `QTPILLO-PIPELINE-EXPERT` |
 | `packages/clasificador/` | NeuroCNT: hechos y candidatas CNT sustentadas (sin base de datos) | `QTPILLO-PIPELINE-EXPERT` |
-| `packages/dominio/` | Casos de uso compartidos por API y MCP | `QTPILLO-API-EXPERT` |
+| `packages/dominio/` | Casos de uso compartidos por API y MCP; asistente (conocimiento curado, privacidad, herramientas, instrucciones) | `QTPILLO-API-EXPERT` |
+| `packages/adaptadores/` | Adaptadores compartidos por API y MCP (PostgreSQL, JWT, firma, sellos) y el motor del asistente sobre el gateway de Innti | `QTPILLO-API-EXPERT` |
+| `evaluacion/` | Evaluaciones reproducibles, entre ellas la del asistente | `QTPILLO-QA-EXPERT` |
 | `packages/contracts/` | JSON Schema + OpenAPI + tipos generados | `QTPILLO-API-EXPERT` |
-| `supabase/` | `config.toml`, 84 archivos de migración, `seed.sql` (demo), 59 archivos pgTAP | `QTPILLO-SUPABASE-EXPERT` |
+| `supabase/` | `config.toml`, 118 archivos de migración, `seed.sql` (demo), 90 archivos pgTAP | `QTPILLO-SUPABASE-EXPERT` |
 | `infra/pg-harness/` | Arnés para migraciones y pruebas sobre PostgreSQL 17 sin Docker | — |
 | `datasets/` | Manifiestos y verdad de referencia (binarios fuera de git) | — |
 | `docs/` | Requisitos, arquitectura, modelo de datos, anti-fraude, marca, instalación, HANDOVER | — |
@@ -75,7 +79,7 @@ La especificación de [NeuroCNT](docs/arquitectura/neurocnt.md) concentra los co
 
 ```bash
 pnpm install                                # workspace JS
-supabase start && pnpm db:reset             # Supabase local (Docker): 84 archivos de migración + seed
+supabase start && pnpm db:reset             # Supabase local (Docker): 118 archivos de migración + seed
 pnpm db:test                                # pgTAP
 pnpm db:types                               # tipos TS (public + antifraude)
 PGPASSWORD=<pwd> pnpm db:harness:test       # sin Docker: arnés sobre el PostgreSQL 17 local

@@ -1,4 +1,6 @@
+import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { Router, provideRouter } from '@angular/router';
 
 import {
   MarkdownSeguroComponent,
@@ -7,8 +9,10 @@ import {
   esSoloEnlace,
   parsearEnLinea,
   parsearMarkdown,
+  politicaHttps,
   slugAncla,
   textoPlano,
+  type PoliticaEnlaces,
 } from './markdown-seguro.component';
 
 describe('parsearMarkdown (subconjunto seguro)', () => {
@@ -172,5 +176,96 @@ describe('anclas de los títulos (opcionales)', () => {
       titulo.removeAttribute('tabindex');
     }
     expect(raiz.innerHTML).toBe((sin.nativeElement as HTMLElement).innerHTML);
+  });
+});
+
+describe('opciones del parser (política de enlaces y listas numeradas)', () => {
+  /** Política de ejemplo: `/ruta` permitida → router; `https://sic.gov.co/…` → externo; todo lo demás, texto. */
+  const politica: PoliticaEnlaces = (destino) => {
+    if (destino === '/verificar' || destino === '/como-funciona') return { tipo: 'ruta', ruta: destino };
+    if (destino.startsWith('https://www.sic.gov.co/')) return { tipo: 'enlace', href: destino };
+    return null;
+  };
+
+  it('sin opciones, «1.» sigue siendo texto de párrafo y las rutas relativas quedan planas (comportamiento de siempre)', () => {
+    expect(parsearMarkdown('1. Uno\n2. Dos')).toEqual([{ tipo: 'parrafo', contenido: [{ tipo: 'texto', texto: '1. Uno 2. Dos' }] }]);
+    expect(parsearEnLinea('[ver](/verificar)')).toEqual([{ tipo: 'texto', texto: 'ver' }]);
+    expect(politicaHttps('https://quipux.com')).toEqual({ tipo: 'enlace', href: 'https://quipux.com' });
+    expect(politicaHttps('/verificar')).toBeNull();
+  });
+
+  it('la política decide: ruta interna, externo de la lista blanca o texto plano', () => {
+    expect(parsearEnLinea('[Verificar](/verificar), [SIC](https://www.sic.gov.co/x), [otro](https://evil.test) y [panel](/backoffice)', politica)).toEqual([
+      { tipo: 'ruta', texto: 'Verificar', ruta: '/verificar' },
+      { tipo: 'texto', texto: ', ' },
+      { tipo: 'enlace', texto: 'SIC', href: 'https://www.sic.gov.co/x' },
+      { tipo: 'texto', texto: ', otro y panel' },
+    ]);
+    expect(esSoloEnlace(parsearEnLinea('[Verificar](/verificar)', politica))).toBe(true);
+    expect(textoPlano(parsearEnLinea('Ve a [Verificar](/verificar)', politica))).toBe('Ve a Verificar');
+  });
+
+  it('listas numeradas: <ol> con su inicio; cambiar de viñetas a números cierra la lista', () => {
+    const bloques = parsearMarkdown('Pasos:\n1. Abre\n2) Toma la foto\n- Nota\n\n3. Envía', { listasNumeradas: true, enlaces: politica });
+    expect(bloques).toEqual([
+      { tipo: 'parrafo', contenido: [{ tipo: 'texto', texto: 'Pasos:' }] },
+      { tipo: 'lista', ordenada: true, inicio: 1, items: [[{ tipo: 'texto', texto: 'Abre' }], [{ tipo: 'texto', texto: 'Toma la foto' }]] },
+      { tipo: 'lista', items: [[{ tipo: 'texto', texto: 'Nota' }]] },
+      { tipo: 'lista', ordenada: true, inicio: 3, items: [[{ tipo: 'texto', texto: 'Envía' }]] },
+    ]);
+    expect(parsearMarkdown('- a\n1. b', { listasNumeradas: true })).toEqual([
+      { tipo: 'lista', items: [[{ tipo: 'texto', texto: 'a' }]] },
+      { tipo: 'lista', ordenada: true, inicio: 1, items: [[{ tipo: 'texto', texto: 'b' }]] },
+    ]);
+    // Los títulos también pasan por la política.
+    expect(parsearMarkdown('## [Ir](/verificar)', { enlaces: politica })).toEqual([
+      { tipo: 'titulo', nivel: 2, contenido: [{ tipo: 'ruta', texto: 'Ir', ruta: '/verificar' }] },
+    ]);
+  });
+});
+
+describe('MarkdownSeguroComponent: texto en línea', () => {
+  it('el texto junto a una negrita o un enlace no arrastra espacios de la plantilla', async () => {
+    const fixture = TestBed.createComponent(MarkdownSeguroComponent);
+    fixture.componentRef.setInput('contenido', '**Sí**, hoy aplica: lee [la guía](https://quipux.com).');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect((fixture.nativeElement as HTMLElement).querySelector('p')?.textContent).toBe('Sí, hoy aplica: lee la guía.');
+  });
+});
+
+describe('MarkdownSeguroComponent con opciones', () => {
+  @Component({ selector: 'qx-vacia-md', template: '' })
+  class VaciaComponent {}
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({ providers: [provideRouter([{ path: '**', component: VaciaComponent }])] });
+  });
+
+  it('pinta la ruta interna con routerLink (sin target) y avisa al pulsarla; ol con start; testid configurable', async () => {
+    const fixture = TestBed.createComponent(MarkdownSeguroComponent);
+    const politica: PoliticaEnlaces = (d) => (d === '/verificar' ? { tipo: 'ruta', ruta: d } : politicaHttps(d));
+    fixture.componentRef.setInput('contenido', 'Ve a [Verificar](/verificar) o [SIC](https://www.sic.gov.co/).\n\n3. Tres\n4. Cuatro\n\n1. Uno');
+    fixture.componentRef.setInput('politicaEnlaces', politica);
+    fixture.componentRef.setInput('listasNumeradas', true);
+    fixture.componentRef.setInput('testid', 'asistente-respuesta-md');
+    const seguidas: string[] = [];
+    fixture.componentInstance.rutaSeguida.subscribe((ruta) => seguidas.push(ruta));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const raiz = fixture.nativeElement as HTMLElement;
+    expect(raiz.querySelector('[data-testid="asistente-respuesta-md"]')).not.toBeNull();
+    expect(raiz.querySelector('[data-testid="markdown"]')).toBeNull();
+    const [interno, externo] = [...raiz.querySelectorAll('a')];
+    expect(interno?.getAttribute('href')).toBe('/verificar');
+    expect(interno?.hasAttribute('target')).toBe(false);
+    expect(externo?.getAttribute('target')).toBe('_blank');
+    const listas = [...raiz.querySelectorAll('ol')];
+    expect(listas.map((ol) => ol.getAttribute('start'))).toEqual(['3', null]);
+    expect(raiz.querySelector('ul')).toBeNull();
+    interno?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
+    await fixture.whenStable();
+    expect(seguidas).toEqual(['/verificar']);
+    expect(TestBed.inject(Router).url).toBe('/verificar');
   });
 });

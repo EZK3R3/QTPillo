@@ -13,7 +13,8 @@ Implementa los puertos de `qtpillo_dominio.puertos` que necesitan **los dos** tr
 | `firma.py` | `FirmadorEd25519` (PEM PKCS#8 de `QTPILLO_FIRMA_PRIVADA_PATH`; `huella` = sha256 de la clave pública cruda) |
 | `sellos.py` | `CalendarioOts` (HTTP mínimo a `OTS_CALENDARS`, timeout 5 s) |
 | `reloj.py`, `huella.py` | `RelojSistema` (UTC), `HuellaSha256` |
-| `configuracion.py` | `ErrorConfiguracion` y las guardas `validar_refs`, `validar_url_supabase`, `validar_db_url`, `validar_origenes_cors(texto, *, variable, por_defecto)`, `validar_calendarios`, `validar_algoritmos`, `decodificar_clave_recibo`; cada servicio compone su propia `Configuracion` |
+| `configuracion.py` | `ErrorConfiguracion` y las guardas `validar_refs`, `validar_url_supabase`, `validar_db_url`, `validar_origenes_cors(texto, *, variable, por_defecto)`, `validar_calendarios`, `validar_algoritmos`, `decodificar_clave_recibo`; `HOSTS_APROBADOS_INNTI = {litellm.quipux.com}`, `destino_innti_aprobado` y `validar_url_innti` (HTTPS a un host de la lista, sin credenciales, consulta, fragmento ni puerto; loopback solo si el llamador lo permite); cada servicio compone su propia `Configuracion` |
+| `innti.py` | `MotorInnti(ConfiguracionInnti, *, cliente, observador)`: el `MotorConversacional` del asistente sobre el gateway OpenAI-compatible de Innti. `POST {base_url}/chat/completions` con `stream: true`, mensajes y herramientas en formato OpenAI (los dos mensajes de sistema separados, para la caché de prefijo del gateway), `temperature` 0,2, `max_tokens` 900 y `reasoning_effort` configurable. Comprueba el destino antes de cada envío, sin redirecciones; tiempos de 5 s de conexión, 20 s sin datos y 45 s en total; tope de 512 KiB; un reintento solo antes del primer byte (408, 425, 429, 5xx, errores de conexión); parser SSE con `tool_calls` acumulados por `index`. Errores `ErrorDominio` de tipo `dependencia` (`motor_no_disponible`, `motor_rechazo`, `motor_interrumpido`) sin cuerpo, URL ni clave; `repr` sin clave; una línea `innti_transmision` por llamada, solo con métricas |
 
 ## Fronteras
 
@@ -21,10 +22,12 @@ Implementa los puertos de `qtpillo_dominio.puertos` que necesitan **los dos** tr
 |---|---|
 | dependencias permitidas | `qtpillo-dominio` (puertos, errores, modelos), `qtpillo-contratos`, `psycopg[binary]`, `pyjwt[crypto]`, `cryptography`, `httpx`; nada de `fastapi`, `starlette`, `uvicorn` ni FastMCP |
 | lo importan | `services/api` y `services/mcp`; nunca `packages/dominio` (que no conoce infraestructura) ni los paquetes puros |
-| prohibido | importar `qtpillo_api`, `qtpillo_mcp`, `qtpillo_worker` o `qtpillo_simulador`; `service_role`; claims del validador fuera de la transacción de `registrar_decision_api()`/`registrar_decision_mcp()`; lógica de negocio (vive en el dominio) |
+| prohibido | importar `qtpillo_api`, `qtpillo_mcp`, `qtpillo_worker` o `qtpillo_simulador`; `service_role`; claims del validador fuera de la transacción de `registrar_decision_api()`/`registrar_decision_mcp()`; enviar `INNTI_DEV_API_KEY` fuera de `HOSTS_APROBADOS_INNTI`; lógica de negocio (vive en el dominio, también la del asistente) |
 | se queda en cada servicio | lo propio de su transporte: en `services/api`, PostgREST y Storage con el JWT del usuario (`FirmadorUrlsStorage`, único uso de `service_role`), recibos HMAC y auditoría con contexto HTTP; en `services/mcp`, los adaptadores de FastMCP. Cada servicio compone su propia `Configuracion` con las guardas de `configuracion.py` |
 
-Un adaptador entra aquí cuando lo necesitan los dos transportes; si solo lo usa uno, vive en ese servicio.
+Un adaptador entra aquí cuando lo necesitan dos consumidores que no pueden importarse entre sí: los dos transportes o,
+en el caso de `MotorInnti`, la API y la evaluación en vivo del asistente (`evaluacion/asistente`); si solo lo usa uno,
+vive en ese servicio. El worker tiene su propio cliente del gateway y su propia allowlist: ni lo importa ni es importado.
 
 ## Reexports en `qtpillo_api`
 
@@ -41,5 +44,7 @@ vacío), en un cambio que mueva esos imports y pase `pnpm verify`; `services/mcp
 python -m uv run --frozen python -m pytest --import-mode=importlib -m "not integracion" packages/adaptadores/tests -q
 ```
 
-Sin red ni base: conexión psycopg falsa con `fetchone`/`fetchall`. `firma`, `sellos`, `jwt` y `configuracion` se prueban
+Sin red ni base: conexión psycopg falsa con `fetchone`/`fetchall`; `MotorInnti` con `httpx.MockTransport`
+(`test_innti_adaptadores.py`: texto en streaming, herramientas en varios fragmentos, reintentos, cortes, host no aprobado,
+tope de bytes y `repr` sin clave). `firma`, `sellos`, `jwt` y `configuracion` se prueban
 además por `services/api/tests` (`test_adaptadores.py`, `test_seguridad.py`, `test_configuracion_api.py`).

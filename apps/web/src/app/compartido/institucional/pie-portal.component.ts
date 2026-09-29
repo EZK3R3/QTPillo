@@ -136,7 +136,8 @@ const CONSULTA_ESCRITORIO = '(min-width: 768px)';
   `,
   styles: `
     :host { display: block; }
-    .pie-portal { display: grid; gap: var(--qx-space-4); padding-block: var(--qx-space-5) var(--qx-space-6); }
+    /* Abajo queda el hueco del lanzador del asistente (56 px, fijo abajo a la derecha): el último enlace nunca queda debajo. */
+    .pie-portal { display: grid; gap: var(--qx-space-4); padding-block: var(--qx-space-5) calc(var(--qx-space-6) + 56px + var(--qx-space-2)); }
     .emergencia {
       display: flex; align-items: center; gap: var(--qx-space-3); padding: var(--qx-space-2) var(--qx-space-4);
       border-radius: var(--qx-radius); background: var(--qx-danger-bg); color: var(--qx-danger);

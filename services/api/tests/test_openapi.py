@@ -1,4 +1,4 @@
-"""E7 y E11 — OpenAPI 3.1: once rutas, seguridad por operación, errores `problem+json`, dos YAML iguales a lo exportado."""
+"""E7 y E11 — OpenAPI 3.1: doce rutas, seguridad por operación, errores `problem+json`, dos YAML iguales a lo exportado."""
 
 from __future__ import annotations
 
@@ -24,6 +24,7 @@ RUTAS_ESPERADAS = {
     "/v1/integracion/reportes": {"get": "api_key"},
     "/v1/integracion/expedientes/{numero_expediente}/decisiones": {"post": "api_key"},
     "/v1/integracion/estadisticas": {"get": "api_key"},
+    "/v1/asistente/respuestas": {"post": "opcional"},
 }
 RUTAS_INTEGRACION = {r for r in RUTAS_ESPERADAS if r.startswith("/v1/integracion/")} | {"/v1/salud"}
 
@@ -42,6 +43,8 @@ def test_version_rutas_y_seguridad_por_operacion() -> None:
             assert "operationId" in operacion
             if esquema is None:
                 assert operacion["security"] == [], "las rutas publicas declaran security vacia"
+            elif esquema == "opcional":
+                assert operacion["security"] == [{}, {"bearer_jwt": []}], "JWT opcional: sin credencial o con bearer_jwt"
             else:
                 assert operacion["security"] == [{esquema: []}]
     assert set(documento["components"]["securitySchemes"]) == {"bearer_jwt", "api_key"}
@@ -91,6 +94,11 @@ def test_las_respuestas_de_exito_usan_los_contratos_generados() -> None:
         esquema = documento["paths"][ruta][metodo]["requestBody"]["content"]["application/json"]["schema"]
         assert esquema == {"$ref": f"#/components/schemas/{modelo}"}
     assert "429" in documento["paths"]["/v1/reportes"]["post"]["responses"]
+    asistente = documento["paths"]["/v1/asistente/respuestas"]["post"]
+    assert asistente["requestBody"]["content"]["application/json"]["schema"] == {"$ref": "#/components/schemas/AsistenteConsultaV1"}
+    assert asistente["responses"]["200"]["content"] == {"text/event-stream": {"schema": {"$ref": "#/components/schemas/AsistenteEventoV1"}}}
+    assert set(asistente["responses"]) == {"200", "413", "422", "429", "503"}
+    assert "AsistenteEventoV1" in documento["components"]["schemas"] and asistente["tags"] == ["asistente"]
     assert "Qtpillo-Recibos" in [p["name"] for p in documento["paths"]["/v1/reportes"]["post"]["parameters"]]
 
 
@@ -139,7 +147,8 @@ def test_el_yaml_de_integracion_es_el_subconjunto_exportado() -> None:
     for modelo in ("ExpedienteIntegracionV1", "ListadoReportesV1", "DecisionIntegracionV1", "EstadisticasIntegracionV1",
                    "VerificacionExpedienteV1", "DecisionSolicitudV1", "ProblemaV1"):
         assert modelo in esquemas, modelo
-    for ajeno in ("IngestaReporteV1", "ReciboOriginalV1", "UrlEvidenciaV1", "DecisionRegistradaV1", "ReporteCreadoV1"):
+    for ajeno in ("IngestaReporteV1", "ReciboOriginalV1", "UrlEvidenciaV1", "DecisionRegistradaV1", "ReporteCreadoV1",
+                  "AsistenteConsultaV1", "AsistenteEventoV1"):
         assert ajeno not in esquemas, ajeno
     referencias = set(exportar_openapi._referencias(documento))
     assert referencias <= set(esquemas), "toda referencia del subconjunto resuelve dentro del archivo"

@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { ClaveApiService } from './clave-api.service';
 
@@ -11,7 +11,16 @@ function servicio(): ClaveApiService {
   return TestBed.inject(ClaveApiService);
 }
 
+/** El builder corre Vitest sin aislar: el jsdom (y su almacenamiento) se comparte con las demás specs del worker. */
+function vaciarAlmacenamiento(): void {
+  localStorage.clear();
+  sessionStorage.clear();
+}
+
 describe('ClaveApiService', () => {
+  beforeEach(vaciarAlmacenamiento);
+  afterEach(vaciarAlmacenamiento);
+
   it('nace vacío, recorta espacios y solo enseña la clave enmascarada', () => {
     const claves = servicio();
     expect(claves.hayClave()).toBe(false);

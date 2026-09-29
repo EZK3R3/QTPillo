@@ -203,3 +203,36 @@ def test_perfil_desconocido_y_directorio(tmp_path: Path) -> None:
                                text=True, capture_output=True, check=False)
     assert resultado.returncode == 0
     assert Path(resultado.stdout.strip()).resolve() == tmp_path.resolve()
+
+
+def test_api_toma_de_remota_solo_la_clave_del_asistente(tmp_path: Path) -> None:
+    _runtime(tmp_path)
+    _escribir(tmp_path, ".env.supabase-runtime.local",
+              (tmp_path / ".env.supabase-runtime.local").read_text(encoding="utf-8")
+              + f"SUPABASE_API_DB_URL=postgresql://qtpillo_api.abc:{_MARCA}@db.example.com:5432/postgres\n")
+    _escribir(tmp_path, ".env.api.local", f"QTPILLO_API_RECIBO_CLAVE={_MARCA}-recibo\nQTPILLO_ASISTENTE_HABILITADO=1\n")
+    _escribir(tmp_path, ".env.remota.local",
+              f"INNTI_DEV_API_KEY={_MARCA}-innti\nOPENCODE_GO_API_KEY={_MARCA}-opencode\n"
+              f"NEURALMASK_PLATE_RECOGNIZER_TOKEN={_MARCA}-placas\n", crlf=True)
+    rc, env, stderr = _cargar(tmp_path, "api")
+    assert rc == 0, stderr
+    assert env["INNTI_DEV_API_KEY"] == f"{_MARCA}-innti" and env["QTPILLO_ASISTENTE_HABILITADO"] == "1"
+    assert "OPENCODE_GO_API_KEY" not in env and "NEURALMASK_PLATE_RECOGNIZER_TOKEN" not in env
+    _, worker, _ = _cargar(tmp_path, "worker")
+    assert worker["OPENCODE_GO_API_KEY"] == f"{_MARCA}-opencode"
+    resultado = _comprobar(tmp_path, "api")
+    salida = resultado.stdout + resultado.stderr
+    assert resultado.returncode == 0 and _MARCA not in salida
+    assert ".env.remota.local (solo INNTI_DEV_API_KEY)" in salida and "INNTI_DEV_API_KEY" in salida
+
+
+def test_api_sin_archivo_remoto_sigue_completa(tmp_path: Path) -> None:
+    _runtime(tmp_path)
+    _escribir(tmp_path, ".env.supabase-runtime.local",
+              (tmp_path / ".env.supabase-runtime.local").read_text(encoding="utf-8")
+              + f"SUPABASE_API_DB_URL=postgresql://qtpillo_api.abc:{_MARCA}@db.example.com:5432/postgres\n")
+    _escribir(tmp_path, ".env.api.local", f"QTPILLO_API_RECIBO_CLAVE={_MARCA}-recibo\n")
+    rc, env, stderr = _cargar(tmp_path, "api")
+    assert rc == 0, stderr
+    assert "INNTI_DEV_API_KEY" not in env
+    assert "(no existe; solo INNTI_DEV_API_KEY)" in _comprobar(tmp_path, "api").stdout

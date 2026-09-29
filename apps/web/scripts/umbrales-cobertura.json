@@ -69,7 +69,8 @@
         "src/app/funcionalidades/backoffice/metricas/uso/*.logica.ts",
         "src/app/funcionalidades/transparencia/*.logica.ts",
         "src/app/compartido/privacidad/*.logica.ts",
-        "src/app/funcionalidades/privacidad/*.logica.ts"
+        "src/app/funcionalidades/privacidad/*.logica.ts",
+        "src/app/compartido/asistente/*.logica.ts"
       ]
     }
   }
