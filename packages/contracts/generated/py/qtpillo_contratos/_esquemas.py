@@ -7063,6 +7063,1795 @@ _TEXTOS = {
   "title": "asistente_evento.v1",
   "type": "object"
 }""",
+    'qtpillo_contratos.territorios_geojson_v1.TerritoriosGeojsonV1': r"""{
+  "$defs": {
+    "ciudad_id": {
+      "description": "Código DANE de la ciudad (public.ciudades.codigo_dane).",
+      "maxLength": 5,
+      "minLength": 5,
+      "pattern": "^[0-9]{5}$",
+      "type": "string"
+    },
+    "feature": {
+      "additionalProperties": false,
+      "description": "Un territorio. id repite properties.id para que el mapa lo use como nombre de la región.",
+      "properties": {
+        "geometry": {
+          "$ref": "#/$defs/multipoligono"
+        },
+        "id": {
+          "$ref": "#/$defs/territorio_id"
+        },
+        "properties": {
+          "$ref": "#/$defs/propiedades"
+        },
+        "type": {
+          "const": "Feature",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "geometry",
+        "properties"
+      ],
+      "type": "object"
+    },
+    "fuente": {
+      "additionalProperties": false,
+      "description": "Fila de public.fuentes_geograficas sin su huella SHA-256 de archivo (que se verifica al regenerar los datos, no en el cliente).",
+      "properties": {
+        "atribucion": {
+          "maxLength": 300,
+          "minLength": 10,
+          "type": "string"
+        },
+        "codigo": {
+          "maxLength": 40,
+          "minLength": 3,
+          "pattern": "^[a-z0-9_]{3,40}$",
+          "type": "string"
+        },
+        "conjunto": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "consultado_en": {
+          "format": "date",
+          "maxLength": 10,
+          "minLength": 10,
+          "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$",
+          "type": "string"
+        },
+        "entidad": {
+          "maxLength": 120,
+          "minLength": 1,
+          "type": "string"
+        },
+        "licencia": {
+          "$ref": "#/$defs/licencia"
+        },
+        "url": {
+          "format": "uri",
+          "maxLength": 500,
+          "minLength": 9,
+          "pattern": "^https://",
+          "type": "string"
+        }
+      },
+      "required": [
+        "codigo",
+        "entidad",
+        "conjunto",
+        "url",
+        "licencia",
+        "atribucion",
+        "consultado_en"
+      ],
+      "type": "object"
+    },
+    "licencia": {
+      "enum": [
+        "CC BY 4.0",
+        "CC BY-SA 4.0"
+      ],
+      "type": "string"
+    },
+    "multipoligono": {
+      "additionalProperties": false,
+      "description": "Geometría GeoJSON MultiPolygon de extensions.st_asgeojson(geom, 5): polígonos, anillos (el primero exterior) y anillos cerrados de al menos cuatro posiciones.",
+      "properties": {
+        "coordinates": {
+          "items": {
+            "items": {
+              "items": {
+                "$ref": "#/$defs/posicion"
+              },
+              "maxItems": 50000,
+              "minItems": 4,
+              "type": "array"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "type": "array"
+          },
+          "maxItems": 1000,
+          "minItems": 1,
+          "type": "array"
+        },
+        "type": {
+          "const": "MultiPolygon",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "coordinates"
+      ],
+      "type": "object"
+    },
+    "nivel": {
+      "description": "1 municipio, 2 comuna, corregimiento o área especial, 3 barrio, vereda, área institucional o área especial.",
+      "maximum": 3,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "posicion": {
+      "description": "[longitud, latitud] en grados WGS 84 (RFC 7946); el rango de cada eje lo comprueba mapa_territorial_contracts.py.",
+      "items": {
+        "maximum": 180,
+        "minimum": -180,
+        "type": "number"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "propiedades": {
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "nivel": {
+                "const": 1
+              }
+            },
+            "required": [
+              "nivel"
+            ]
+          },
+          "then": {
+            "properties": {
+              "id": {
+                "pattern": "^M[0-9]{5}$"
+              },
+              "padre_id": {
+                "type": "null"
+              },
+              "tipo": {
+                "const": "municipio"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "nivel": {
+                "const": 2
+              }
+            },
+            "required": [
+              "nivel"
+            ]
+          },
+          "then": {
+            "properties": {
+              "id": {
+                "pattern": "^M[0-9]{5}-C[0-9A-Z]{2,4}$"
+              },
+              "padre_id": {
+                "pattern": "^M[0-9]{5}$",
+                "type": "string"
+              },
+              "tipo": {
+                "enum": [
+                  "comuna",
+                  "corregimiento",
+                  "area_especial"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "nivel": {
+                "const": 3
+              }
+            },
+            "required": [
+              "nivel"
+            ]
+          },
+          "then": {
+            "properties": {
+              "id": {
+                "pattern": "^M[0-9]{5}-C[0-9A-Z]{2,4}-B[0-9A-Z]{1,8}$"
+              },
+              "padre_id": {
+                "pattern": "^M[0-9]{5}-C[0-9A-Z]{2,4}$",
+                "type": "string"
+              },
+              "tiene_hijos": {
+                "const": false
+              },
+              "tipo": {
+                "enum": [
+                  "barrio",
+                  "vereda",
+                  "area_institucional",
+                  "area_especial"
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "description": "Atributos del territorio; cp es el punto de etiqueta [longitud, latitud], dentro del polígono. El tipo, el formato del id y el padre dependen del nivel, igual que en las restricciones de public.territorios.",
+      "properties": {
+        "area_km2": {
+          "description": "Área en km² calculada en una proyección de áreas iguales, con tres decimales.",
+          "exclusiveMinimum": 0,
+          "maximum": 100000,
+          "type": "number"
+        },
+        "cp": {
+          "$ref": "#/$defs/posicion"
+        },
+        "id": {
+          "$ref": "#/$defs/territorio_id"
+        },
+        "nivel": {
+          "$ref": "#/$defs/nivel"
+        },
+        "nombre": {
+          "maxLength": 120,
+          "minLength": 1,
+          "type": "string"
+        },
+        "padre_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/territorio_id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tiene_hijos": {
+          "description": "true cuando el territorio tiene divisiones en el nivel siguiente (se puede profundizar).",
+          "type": "boolean"
+        },
+        "tipo": {
+          "$ref": "#/$defs/tipo_territorio"
+        }
+      },
+      "required": [
+        "id",
+        "nombre",
+        "tipo",
+        "nivel",
+        "padre_id",
+        "area_km2",
+        "cp",
+        "tiene_hijos"
+      ],
+      "type": "object"
+    },
+    "territorio_id": {
+      "description": "Identificador jerárquico de public.territorios: M<DANE> en el nivel 1, <padre>-C<comuna> en el 2 y <padre>-B<barrio> en el 3; todo id empieza por el de su padre seguido de un guion.",
+      "maxLength": 22,
+      "minLength": 6,
+      "pattern": "^M[0-9]{5}(-C[0-9A-Z]{2,4}(-B[0-9A-Z]{1,8})?)?$",
+      "type": "string"
+    },
+    "tipo_territorio": {
+      "description": "Enum public.tipo_territorio.",
+      "enum": [
+        "municipio",
+        "comuna",
+        "corregimiento",
+        "barrio",
+        "vereda",
+        "area_institucional",
+        "area_especial"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "https://qtpillo.quipux.com/schemas/territorios_geojson.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Geometrías de las divisiones territoriales de una ciudad para el mapa territorial del backoffice: salida de public.territorios_geojson(p_ciudad_id, p_nivel, p_padre_id) (validador y administrador). Es una FeatureCollection GeoJSON (RFC 7946, WGS 84, longitud antes que latitud, 5 decimales) con dos miembros propios: version y meta. Trae los territorios del nivel pedido, todos o solo los descendientes de padre_id, ordenados por id y sin repetir (lo garantiza la función; mapa_territorial_contracts.py lo comprueba). Cada feature lleva el polígono simplificado y properties con nombre, tipo, nivel, padre, área y punto de etiqueta; meta lleva la licencia del conjunto derivado y todas las fuentes, que la web muestra como atribución. Sin datos de reportes: el conteo por territorio es mapa_territorial.v1.",
+  "properties": {
+    "features": {
+      "items": {
+        "$ref": "#/$defs/feature"
+      },
+      "maxItems": 400,
+      "type": "array"
+    },
+    "meta": {
+      "additionalProperties": false,
+      "properties": {
+        "ciudad_id": {
+          "$ref": "#/$defs/ciudad_id"
+        },
+        "fuentes": {
+          "description": "Todas las fuentes de public.fuentes_geograficas, se pida el nivel que se pida: la atribución y la licencia compartir igual acompañan siempre al conjunto.",
+          "items": {
+            "$ref": "#/$defs/fuente"
+          },
+          "maxItems": 10,
+          "minItems": 1,
+          "type": "array"
+        },
+        "licencia_conjunto": {
+          "$ref": "#/$defs/licencia",
+          "description": "Licencia del conjunto derivado que sirve la base: CC BY-SA 4.0 en cuanto alguna fuente lo es (compartir igual)."
+        },
+        "nivel": {
+          "$ref": "#/$defs/nivel"
+        },
+        "padre_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/territorio_id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Territorio cuyos descendientes del nivel pedido se devuelven; null devuelve el nivel completo de la ciudad."
+        }
+      },
+      "required": [
+        "ciudad_id",
+        "nivel",
+        "padre_id",
+        "licencia_conjunto",
+        "fuentes"
+      ],
+      "type": "object"
+    },
+    "type": {
+      "const": "FeatureCollection",
+      "type": "string"
+    },
+    "version": {
+      "const": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "type",
+    "version",
+    "meta",
+    "features"
+  ],
+  "title": "territorios_geojson.v1",
+  "type": "object"
+}""",
+    'qtpillo_contratos.mapa_territorial_v1.MapaTerritorialV1': r"""{
+  "$defs": {
+    "cifra": {
+      "description": "Cuenta publicada (n entero, 0 o al menos k) con suprimido false, o suprimida (entre 1 y k-1, complementaria, por un ancestro o por su total; también 0) con n null y suprimido true.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "n": {
+              "maximum": 2147483647,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "suprimido": {
+              "const": false,
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "n",
+            "suprimido"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "n": {
+              "type": "null"
+            },
+            "suprimido": {
+              "const": true,
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "n",
+            "suprimido"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "cifra_origen": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/cifra"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Cifra de un origen seleccionado, o null si el origen no está seleccionado."
+    },
+    "ciudad_id": {
+      "description": "Código DANE de la ciudad (public.ciudades.codigo_dane).",
+      "maxLength": 5,
+      "minLength": 5,
+      "pattern": "^[0-9]{5}$",
+      "type": "string"
+    },
+    "fecha": {
+      "description": "Día calendario de America/Bogota (AAAA-MM-DD).",
+      "format": "date",
+      "maxLength": 10,
+      "minLength": 10,
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$",
+      "type": "string"
+    },
+    "fila_territorio": {
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "else": {
+            "properties": {
+              "n": {
+                "type": "integer"
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "suprimido": {
+                "const": true
+              }
+            },
+            "required": [
+              "suprimido"
+            ]
+          },
+          "then": {
+            "properties": {
+              "codigo_principal": {
+                "type": "null"
+              },
+              "densidad_km2": {
+                "type": "null"
+              },
+              "n": {
+                "type": "null"
+              },
+              "participacion_principal": {
+                "type": "null"
+              },
+              "tasa_aprobacion": {
+                "type": "null"
+              },
+              "tasa_descarte": {
+                "type": "null"
+              },
+              "variacion": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "else": {
+            "properties": {
+              "n_anterior": {
+                "type": "integer"
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "suprimido_anterior": {
+                "const": true
+              }
+            },
+            "required": [
+              "suprimido_anterior"
+            ]
+          },
+          "then": {
+            "properties": {
+              "n_anterior": {
+                "type": "null"
+              },
+              "variacion": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "codigo_principal": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "codigo_principal"
+            ]
+          },
+          "then": {
+            "properties": {
+              "participacion_principal": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ],
+      "description": "Cifras de un territorio. n y n_anterior siguen la regla de cifra (suprimida: null; también un 0 puede salir suprimido). densidad_km2 = n / area_km2 con n publicada; variacion = (n - n_anterior) / n_anterior con n y n_anterior publicadas y n_anterior mayor que 0; las demás exigen n publicada y mayor que 0: tasa_aprobacion = aprobados / (aprobados + rechazados) con ambas celdas publicadas en la partición por estado del territorio y al menos k decididos; tasa_descarte = descartados / n con la celda publicada; codigo_principal es el de mayor cuenta publicada entre C.02, C.03, C.14, C.24 y B.03 en la partición por código (empate: el primero en ese orden) y participacion_principal su proporción de n. Las particiones por estado y por código son las de detalle_territorial.v1. Proporciones en [0, 1] con 4 decimales.",
+      "properties": {
+        "codigo_principal": {
+          "anyOf": [
+            {
+              "enum": [
+                "C.02",
+                "C.03",
+                "C.14",
+                "C.24",
+                "B.03"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "densidad_km2": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/territorio_id"
+        },
+        "n": {
+          "anyOf": [
+            {
+              "maximum": 2147483647,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "n_anterior": {
+          "anyOf": [
+            {
+              "maximum": 2147483647,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "participacion_principal": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "suprimido": {
+          "type": "boolean"
+        },
+        "suprimido_anterior": {
+          "type": "boolean"
+        },
+        "tasa_aprobacion": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tasa_descarte": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "variacion": {
+          "anyOf": [
+            {
+              "maximum": 1000000,
+              "minimum": -1,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "n",
+        "suprimido",
+        "n_anterior",
+        "suprimido_anterior",
+        "densidad_km2",
+        "variacion",
+        "tasa_aprobacion",
+        "tasa_descarte",
+        "codigo_principal",
+        "participacion_principal"
+      ],
+      "type": "object"
+    },
+    "filtros": {
+      "additionalProperties": false,
+      "description": "Eco normalizado de los filtros aplicados; null significa sin filtro. sin_clasificar selecciona los reportes sin clasificación vigente.",
+      "properties": {
+        "codigos": {
+          "anyOf": [
+            {
+              "items": {
+                "maxLength": 14,
+                "minLength": 4,
+                "pattern": "^([A-Z][.][0-9]{2}|sin_clasificar)$",
+                "type": "string"
+              },
+              "maxItems": 200,
+              "type": "array",
+              "uniqueItems": true
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "estados": {
+          "anyOf": [
+            {
+              "items": {
+                "enum": [
+                  "recibido",
+                  "en_analisis",
+                  "error_analisis",
+                  "descartado",
+                  "en_revision",
+                  "aprobado",
+                  "rechazado",
+                  "devuelto",
+                  "duplicado",
+                  "purgado"
+                ],
+                "type": "string"
+              },
+              "maxItems": 10,
+              "type": "array",
+              "uniqueItems": true
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tipos_vehiculo": {
+          "anyOf": [
+            {
+              "items": {
+                "enum": [
+                  "carro",
+                  "moto",
+                  "taxi",
+                  "bus",
+                  "camion",
+                  "bicicleta",
+                  "otro"
+                ],
+                "type": "string"
+              },
+              "maxItems": 7,
+              "type": "array",
+              "uniqueItems": true
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "estados",
+        "codigos",
+        "tipos_vehiculo"
+      ],
+      "type": "object"
+    },
+    "k_minimo": {
+      "description": "k aplicado: greatest(5, k_minimo) con k_minimo de la configuración vigente mapa_calor (mapa_calor.v1), sin redondeo.",
+      "maximum": 100,
+      "minimum": 5,
+      "type": "integer"
+    },
+    "origen": {
+      "enum": [
+        "real",
+        "simulado",
+        "sin_origen"
+      ],
+      "type": "string"
+    },
+    "origenes": {
+      "description": "Orígenes seleccionados (p_origenes), sin repetir y en el orden real, simulado, sin_origen (la función lo garantiza; el esquema no puede exigir el orden).",
+      "items": {
+        "$ref": "#/$defs/origen"
+      },
+      "maxItems": 3,
+      "minItems": 1,
+      "type": "array",
+      "uniqueItems": true
+    },
+    "por_origen": {
+      "additionalProperties": false,
+      "description": "Las tres claves siempre presentes: null si el origen no está en origenes; si lo está, su cifra. Las seleccionadas forman una partición del total del nodo con supresión primaria y complementaria en el orden real, simulado, sin_origen; con el total suprimido, todas las seleccionadas salen suprimidas, y con un solo origen su cifra es el total.",
+      "properties": {
+        "real": {
+          "$ref": "#/$defs/cifra_origen"
+        },
+        "simulado": {
+          "$ref": "#/$defs/cifra_origen"
+        },
+        "sin_origen": {
+          "$ref": "#/$defs/cifra_origen"
+        }
+      },
+      "required": [
+        "real",
+        "simulado",
+        "sin_origen"
+      ],
+      "type": "object"
+    },
+    "territorio_id": {
+      "description": "Identificador jerárquico de public.territorios (territorios_geojson.v1).",
+      "maxLength": 22,
+      "minLength": 6,
+      "pattern": "^M[0-9]{5}(-C[0-9A-Z]{2,4}(-B[0-9A-Z]{1,8})?)?$",
+      "type": "string"
+    }
+  },
+  "$id": "https://qtpillo.quipux.com/schemas/mapa_territorial.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Reportes agregados por división territorial para el mapa territorial del backoffice: salida de public.mapa_territorial_reportes(p_ciudad_id, p_desde, p_hasta, p_nivel, p_padre_id, p_origenes, p_estados, p_codigos, p_tipos_vehiculo) (validador y administrador). Cada reporte cuenta a lo sumo en una hoja (la que cubre su ubicación; empate por el menor id) y un territorio suma sus hojas. Trae una fila por territorio del alcance, también los de cero, ordenadas por id, y las cifras del periodo pedido y del inmediatamente anterior de igual número de días (días de America/Bogota sobre recibido_en; purgado nunca cuenta). Privacidad por k-anonimato, para que ninguna cifra suprimida se despeje sumando o restando las que publican las tres funciones con los mismos periodo, filtros y orígenes: toda cuenta entre 1 y k-1 sale como {n: null, suprimido: true}, así que una cifra publicada es 0 o al menos k. La partición raíz (municipios de la ciudad y reportes fuera del área mapeada) solo lleva esa supresión primaria y, si suprime alguna celda, oculta los totales que la incluyen (reportes_dentro y reportes_filtrados). Toda otra partición (hijos de un territorio, orígenes) lleva además supresión complementaria en un orden fijo, nunca por valor (hermanos por id; orígenes real, simulado, sin_origen; DA-66, DA-73): se suprime una a una la primera celda positiva que siga publicada hasta que las suprimidas sumen al menos 2k e incluyan alguna no primaria, y si no se alcanza se suprimen todas, también los ceros. Un territorio con algún ancestro suprimido sale suprimido, y con reportes_alcance suprimido por_origen sale suprimido entero. Las métricas derivadas se calculan solo con cifras y celdas publicadas (tasas, código principal y participación, además, con la cifra del territorio mayor que 0) y son null en otro caso o con denominador 0. El origen de un reporte es el origen_dato del análisis de su score vigente, o sin_origen si no lo tiene; mezclar orígenes es una excepción acotada al mapa territorial del backoffice, que la web señala con una insignia. Sin identificadores, ubicaciones ni textos de reportes.",
+  "properties": {
+    "meta": {
+      "additionalProperties": false,
+      "properties": {
+        "alcance_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/territorio_id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Territorio cuya cifra es reportes_alcance: padre_id si se pidió; el municipio de la ciudad (M<DANE>) en los niveles 2 y 3 sin padre; null en el nivel 1 sin padre, donde el alcance es todo lo mapeado (reportes_dentro)."
+        },
+        "anterior_desde": {
+          "$ref": "#/$defs/fecha"
+        },
+        "anterior_hasta": {
+          "$ref": "#/$defs/fecha"
+        },
+        "ciudad_id": {
+          "$ref": "#/$defs/ciudad_id"
+        },
+        "desde": {
+          "$ref": "#/$defs/fecha"
+        },
+        "filtros": {
+          "$ref": "#/$defs/filtros"
+        },
+        "hasta": {
+          "$ref": "#/$defs/fecha"
+        },
+        "k_minimo": {
+          "$ref": "#/$defs/k_minimo"
+        },
+        "nivel": {
+          "description": "Nivel de los territorios de la respuesta (1 municipio, 2 comuna o corregimiento, 3 barrio o vereda).",
+          "maximum": 3,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "origenes": {
+          "$ref": "#/$defs/origenes"
+        },
+        "padre_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/territorio_id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Territorio cuyos descendientes del nivel pedido forman el alcance; null, el nivel completo de la ciudad."
+        },
+        "por_origen": {
+          "$ref": "#/$defs/por_origen",
+          "description": "Reparto de reportes_alcance entre los orígenes seleccionados."
+        },
+        "reportes_alcance": {
+          "$ref": "#/$defs/cifra",
+          "description": "Cifra del territorio alcance_id, la misma que tiene como fila en cualquier otra consulta; reportes_dentro si alcance_id es null."
+        },
+        "reportes_alcance_anterior": {
+          "$ref": "#/$defs/cifra"
+        },
+        "reportes_dentro": {
+          "$ref": "#/$defs/cifra",
+          "description": "Reportes cuya ubicación cae en alguna hoja territorial de la ciudad (suma de sus municipios); publicado solo si lo están todos los municipios."
+        },
+        "reportes_filtrados": {
+          "$ref": "#/$defs/cifra",
+          "description": "Reportes de la ciudad que cumplen los filtros en el periodo: reportes_dentro + reportes_fuera, publicado solo si ambas lo están."
+        },
+        "reportes_filtrados_anterior": {
+          "$ref": "#/$defs/cifra"
+        },
+        "reportes_fuera": {
+          "$ref": "#/$defs/cifra",
+          "description": "Reportes de la ciudad fuera del área mapeada (ninguna hoja cubre su ubicación); celda de la partición raíz, con solo supresión primaria."
+        },
+        "territorios_con_reportes": {
+          "description": "Territorios con n publicada mayor que 0.",
+          "maximum": 400,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "territorios_suprimidos": {
+          "description": "Territorios con n suprimida.",
+          "maximum": 400,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "territorios_total": {
+          "description": "Filas de territorios (todos los del alcance).",
+          "maximum": 400,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ciudad_id",
+        "nivel",
+        "padre_id",
+        "alcance_id",
+        "desde",
+        "hasta",
+        "anterior_desde",
+        "anterior_hasta",
+        "origenes",
+        "por_origen",
+        "k_minimo",
+        "filtros",
+        "reportes_filtrados",
+        "reportes_dentro",
+        "reportes_fuera",
+        "reportes_alcance",
+        "reportes_filtrados_anterior",
+        "reportes_alcance_anterior",
+        "territorios_total",
+        "territorios_con_reportes",
+        "territorios_suprimidos"
+      ],
+      "type": "object"
+    },
+    "territorios": {
+      "description": "Una fila por territorio del alcance, en orden de id.",
+      "items": {
+        "$ref": "#/$defs/fila_territorio"
+      },
+      "maxItems": 400,
+      "type": "array"
+    },
+    "version": {
+      "const": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "meta",
+    "territorios"
+  ],
+  "title": "mapa_territorial.v1",
+  "type": "object"
+}""",
+    'qtpillo_contratos.detalle_territorial_v1.DetalleTerritorialV1': r"""{
+  "$defs": {
+    "cifra": {
+      "description": "Cuenta publicada (n entero, 0 o al menos k) con suprimido false, o suprimida (entre 1 y k-1, complementaria, por un ancestro o por su total; también 0) con n null y suprimido true.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "n": {
+              "maximum": 2147483647,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "suprimido": {
+              "const": false,
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "n",
+            "suprimido"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "n": {
+              "type": "null"
+            },
+            "suprimido": {
+              "const": true,
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "n",
+            "suprimido"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "cifra_origen": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/cifra"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Cifra de un origen seleccionado, o null si el origen no está seleccionado."
+    },
+    "clave_codigo": {
+      "description": "Código de infracción (Res. 3027/2010) de la clasificación vigente; otros agrupa los demás códigos y sin_clasificar los reportes sin clasificación vigente.",
+      "enum": [
+        "C.02",
+        "C.03",
+        "C.14",
+        "C.24",
+        "B.03",
+        "otros",
+        "sin_clasificar"
+      ],
+      "type": "string"
+    },
+    "clave_estado": {
+      "description": "Estado actual del reporte (enum public.estado_reporte sin purgado, que nunca cuenta).",
+      "enum": [
+        "recibido",
+        "en_analisis",
+        "error_analisis",
+        "descartado",
+        "en_revision",
+        "aprobado",
+        "rechazado",
+        "devuelto",
+        "duplicado"
+      ],
+      "type": "string"
+    },
+    "clave_vehiculo": {
+      "description": "Tipo de vehículo declarado por el ciudadano (enum public.tipo_vehiculo); no_declarado cuando no lo indicó.",
+      "enum": [
+        "carro",
+        "moto",
+        "taxi",
+        "bus",
+        "camion",
+        "bicicleta",
+        "otro",
+        "no_declarado"
+      ],
+      "type": "string"
+    },
+    "detalle_publicado": {
+      "additionalProperties": false,
+      "description": "Territorio con n publicada: n y todas sus particiones.",
+      "properties": {
+        "ciudad_n": {
+          "$ref": "#/$defs/cifra",
+          "description": "reportes_dentro de la ciudad con los mismos filtros y orígenes: suprimida si lo está algún municipio, igual que en mapa_territorial.v1."
+        },
+        "ciudad_por_codigo": {
+          "description": "Reparto de ciudad_n por código, siete filas en el orden de clave_codigo, con supresión primaria y complementaria; suprimido entero si ciudad_n lo está. Con por_codigo permite el cociente de localización.",
+          "items": {
+            "$ref": "#/$defs/fila_codigo"
+          },
+          "maxItems": 7,
+          "minItems": 7,
+          "type": "array"
+        },
+        "mediana_horas_decision": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Mediana, en horas con un decimal, entre recibido_en y decision_final_en de los reportes decididos del territorio; null con menos de k decididos."
+        },
+        "meta": {
+          "$ref": "#/$defs/meta"
+        },
+        "n": {
+          "description": "Reportes del territorio en el periodo con los filtros y orígenes (0 o al menos k).",
+          "maximum": 2147483647,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "por_codigo": {
+          "description": "Siete filas en el orden de clave_codigo.",
+          "items": {
+            "$ref": "#/$defs/fila_codigo"
+          },
+          "maxItems": 7,
+          "minItems": 7,
+          "type": "array"
+        },
+        "por_dia_franja": {
+          "description": "Veintiocho filas (7 días × 4 franjas) en orden de día y franja.",
+          "items": {
+            "$ref": "#/$defs/fila_dia_franja"
+          },
+          "maxItems": 28,
+          "minItems": 28,
+          "type": "array"
+        },
+        "por_estado": {
+          "description": "Nueve filas en el orden de clave_estado.",
+          "items": {
+            "$ref": "#/$defs/fila_estado"
+          },
+          "maxItems": 9,
+          "minItems": 9,
+          "type": "array"
+        },
+        "por_origen": {
+          "$ref": "#/$defs/por_origen"
+        },
+        "por_tipo_vehiculo": {
+          "description": "Ocho filas en el orden de clave_vehiculo.",
+          "items": {
+            "$ref": "#/$defs/fila_vehiculo"
+          },
+          "maxItems": 8,
+          "minItems": 8,
+          "type": "array"
+        },
+        "serie_semanal": {
+          "description": "Una fila por semana ISO que toca el periodo, identificada por su lunes, en orden ascendente.",
+          "items": {
+            "$ref": "#/$defs/fila_semana"
+          },
+          "maxItems": 54,
+          "minItems": 1,
+          "type": "array"
+        },
+        "suprimido": {
+          "const": false,
+          "type": "boolean"
+        },
+        "territorio": {
+          "$ref": "#/$defs/territorio"
+        },
+        "version": {
+          "const": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "territorio",
+        "suprimido",
+        "meta",
+        "n",
+        "por_origen",
+        "por_codigo",
+        "por_estado",
+        "por_tipo_vehiculo",
+        "por_dia_franja",
+        "serie_semanal",
+        "ciudad_n",
+        "ciudad_por_codigo",
+        "mediana_horas_decision"
+      ],
+      "type": "object"
+    },
+    "detalle_suprimido": {
+      "additionalProperties": false,
+      "description": "Territorio con n suprimida, en su partición o por un ancestro: sin cifras ni particiones.",
+      "properties": {
+        "meta": {
+          "$ref": "#/$defs/meta"
+        },
+        "suprimido": {
+          "const": true,
+          "type": "boolean"
+        },
+        "territorio": {
+          "$ref": "#/$defs/territorio"
+        },
+        "version": {
+          "const": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "territorio",
+        "suprimido",
+        "meta"
+      ],
+      "type": "object"
+    },
+    "dia": {
+      "description": "Día de la semana ISO en America/Bogota: 1 lunes … 7 domingo.",
+      "maximum": 7,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "fecha": {
+      "description": "Día calendario de America/Bogota (AAAA-MM-DD).",
+      "format": "date",
+      "maxLength": 10,
+      "minLength": 10,
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$",
+      "type": "string"
+    },
+    "fila_codigo": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "clave": {
+              "$ref": "#/$defs/clave_codigo"
+            },
+            "n": {
+              "maximum": 2147483647,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "suprimido": {
+              "const": false,
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "clave",
+            "n",
+            "suprimido"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "clave": {
+              "$ref": "#/$defs/clave_codigo"
+            },
+            "n": {
+              "type": "null"
+            },
+            "suprimido": {
+              "const": true,
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "clave",
+            "n",
+            "suprimido"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "fila_dia_franja": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "dia": {
+              "$ref": "#/$defs/dia"
+            },
+            "franja": {
+              "$ref": "#/$defs/franja"
+            },
+            "n": {
+              "maximum": 2147483647,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "suprimido": {
+              "const": false,
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "dia",
+            "franja",
+            "n",
+            "suprimido"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "dia": {
+              "$ref": "#/$defs/dia"
+            },
+            "franja": {
+              "$ref": "#/$defs/franja"
+            },
+            "n": {
+              "type": "null"
+            },
+            "suprimido": {
+              "const": true,
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "dia",
+            "franja",
+            "n",
+            "suprimido"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "fila_estado": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "clave": {
+              "$ref": "#/$defs/clave_estado"
+            },
+            "n": {
+              "maximum": 2147483647,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "suprimido": {
+              "const": false,
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "clave",
+            "n",
+            "suprimido"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "clave": {
+              "$ref": "#/$defs/clave_estado"
+            },
+            "n": {
+              "type": "null"
+            },
+            "suprimido": {
+              "const": true,
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "clave",
+            "n",
+            "suprimido"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "fila_semana": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "n": {
+              "maximum": 2147483647,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "semana": {
+              "$ref": "#/$defs/fecha"
+            },
+            "suprimido": {
+              "const": false,
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "semana",
+            "n",
+            "suprimido"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "n": {
+              "type": "null"
+            },
+            "semana": {
+              "$ref": "#/$defs/fecha"
+            },
+            "suprimido": {
+              "const": true,
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "semana",
+            "n",
+            "suprimido"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "fila_vehiculo": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "clave": {
+              "$ref": "#/$defs/clave_vehiculo"
+            },
+            "n": {
+              "maximum": 2147483647,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "suprimido": {
+              "const": false,
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "clave",
+            "n",
+            "suprimido"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "clave": {
+              "$ref": "#/$defs/clave_vehiculo"
+            },
+            "n": {
+              "type": "null"
+            },
+            "suprimido": {
+              "const": true,
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "clave",
+            "n",
+            "suprimido"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "franja": {
+      "description": "Franja de seis horas en America/Bogota sobre recibido_en: 0 de 00 a 06, 1 de 06 a 12, 2 de 12 a 18, 3 de 18 a 24.",
+      "maximum": 3,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "meta": {
+      "additionalProperties": false,
+      "description": "Periodo, orígenes, k y filtros con los que se calculó el detalle (mapa_territorial.v1).",
+      "properties": {
+        "desde": {
+          "$ref": "#/$defs/fecha"
+        },
+        "filtros": {
+          "additionalProperties": false,
+          "description": "Eco normalizado de los filtros aplicados; null significa sin filtro.",
+          "properties": {
+            "codigos": {
+              "anyOf": [
+                {
+                  "items": {
+                    "maxLength": 14,
+                    "minLength": 4,
+                    "pattern": "^([A-Z][.][0-9]{2}|sin_clasificar)$",
+                    "type": "string"
+                  },
+                  "maxItems": 200,
+                  "type": "array",
+                  "uniqueItems": true
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "estados": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "recibido",
+                      "en_analisis",
+                      "error_analisis",
+                      "descartado",
+                      "en_revision",
+                      "aprobado",
+                      "rechazado",
+                      "devuelto",
+                      "duplicado",
+                      "purgado"
+                    ],
+                    "type": "string"
+                  },
+                  "maxItems": 10,
+                  "type": "array",
+                  "uniqueItems": true
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "tipos_vehiculo": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "carro",
+                      "moto",
+                      "taxi",
+                      "bus",
+                      "camion",
+                      "bicicleta",
+                      "otro"
+                    ],
+                    "type": "string"
+                  },
+                  "maxItems": 7,
+                  "type": "array",
+                  "uniqueItems": true
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "estados",
+            "codigos",
+            "tipos_vehiculo"
+          ],
+          "type": "object"
+        },
+        "hasta": {
+          "$ref": "#/$defs/fecha"
+        },
+        "k_minimo": {
+          "description": "k aplicado: greatest(5, k_minimo) con k_minimo de la configuración vigente mapa_calor (mapa_calor.v1), sin redondeo.",
+          "maximum": 100,
+          "minimum": 5,
+          "type": "integer"
+        },
+        "origenes": {
+          "$ref": "#/$defs/origenes"
+        }
+      },
+      "required": [
+        "desde",
+        "hasta",
+        "origenes",
+        "k_minimo",
+        "filtros"
+      ],
+      "type": "object"
+    },
+    "origen": {
+      "enum": [
+        "real",
+        "simulado",
+        "sin_origen"
+      ],
+      "type": "string"
+    },
+    "origenes": {
+      "description": "Orígenes seleccionados (p_origenes), sin repetir y en el orden real, simulado, sin_origen (la función lo garantiza; el esquema no puede exigir el orden).",
+      "items": {
+        "$ref": "#/$defs/origen"
+      },
+      "maxItems": 3,
+      "minItems": 1,
+      "type": "array",
+      "uniqueItems": true
+    },
+    "por_origen": {
+      "additionalProperties": false,
+      "description": "Las tres claves siempre presentes: null si el origen no está en meta.origenes; si lo está, su cifra. Las seleccionadas reparten n con supresión primaria y complementaria en el orden real, simulado, sin_origen; con un solo origen su cifra es n.",
+      "properties": {
+        "real": {
+          "$ref": "#/$defs/cifra_origen"
+        },
+        "simulado": {
+          "$ref": "#/$defs/cifra_origen"
+        },
+        "sin_origen": {
+          "$ref": "#/$defs/cifra_origen"
+        }
+      },
+      "required": [
+        "real",
+        "simulado",
+        "sin_origen"
+      ],
+      "type": "object"
+    },
+    "territorio": {
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "nivel": {
+                "const": 1
+              }
+            },
+            "required": [
+              "nivel"
+            ]
+          },
+          "then": {
+            "properties": {
+              "id": {
+                "pattern": "^M[0-9]{5}$"
+              },
+              "padre_id": {
+                "type": "null"
+              },
+              "tipo": {
+                "const": "municipio"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "nivel": {
+                "const": 2
+              }
+            },
+            "required": [
+              "nivel"
+            ]
+          },
+          "then": {
+            "properties": {
+              "id": {
+                "pattern": "^M[0-9]{5}-C[0-9A-Z]{2,4}$"
+              },
+              "padre_id": {
+                "pattern": "^M[0-9]{5}$",
+                "type": "string"
+              },
+              "tipo": {
+                "enum": [
+                  "comuna",
+                  "corregimiento",
+                  "area_especial"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "nivel": {
+                "const": 3
+              }
+            },
+            "required": [
+              "nivel"
+            ]
+          },
+          "then": {
+            "properties": {
+              "id": {
+                "pattern": "^M[0-9]{5}-C[0-9A-Z]{2,4}-B[0-9A-Z]{1,8}$"
+              },
+              "padre_id": {
+                "pattern": "^M[0-9]{5}-C[0-9A-Z]{2,4}$",
+                "type": "string"
+              },
+              "tipo": {
+                "enum": [
+                  "barrio",
+                  "vereda",
+                  "area_institucional",
+                  "area_especial"
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "description": "Atributos del territorio consultado; el tipo, el formato del id y el padre dependen del nivel (territorios_geojson.v1).",
+      "properties": {
+        "area_km2": {
+          "exclusiveMinimum": 0,
+          "maximum": 100000,
+          "type": "number"
+        },
+        "id": {
+          "$ref": "#/$defs/territorio_id"
+        },
+        "nivel": {
+          "maximum": 3,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "nombre": {
+          "maxLength": 120,
+          "minLength": 1,
+          "type": "string"
+        },
+        "padre_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/territorio_id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tipo": {
+          "enum": [
+            "municipio",
+            "comuna",
+            "corregimiento",
+            "barrio",
+            "vereda",
+            "area_institucional",
+            "area_especial"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "nombre",
+        "tipo",
+        "nivel",
+        "padre_id",
+        "area_km2"
+      ],
+      "type": "object"
+    },
+    "territorio_id": {
+      "description": "Identificador jerárquico de public.territorios (territorios_geojson.v1).",
+      "maxLength": 22,
+      "minLength": 6,
+      "pattern": "^M[0-9]{5}(-C[0-9A-Z]{2,4}(-B[0-9A-Z]{1,8})?)?$",
+      "type": "string"
+    }
+  },
+  "$id": "https://qtpillo.quipux.com/schemas/detalle_territorial.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Detalle de un territorio para el panel del mapa territorial del backoffice: salida de public.detalle_territorial_reportes(p_territorio_id, p_desde, p_hasta, p_origenes, p_estados, p_codigos, p_tipos_vehiculo) (validador y administrador), con los mismos filtros, orígenes y k que mapa_territorial.v1. Si la cifra del territorio está suprimida (en su partición o porque lo está un ancestro), la respuesta es solo {version, territorio, suprimido: true, meta}: ninguna partición, para que no se pueda reconstruir lo que el agregado oculta. Si no, trae n y sus particiones, cada una con las categorías en un orden fijo: por origen (real, simulado, sin_origen), por código (C.02, C.03, C.14, C.24, B.03, otros, sin_clasificar), por estado (el orden del enum, sin purgado), por tipo de vehículo declarado (no_declarado al final), por día ISO × franja de seis horas de America/Bogota sobre recibido_en y por semana ISO; y las cifras de la ciudad para comparar (reportes_dentro y su reparto por código). Cada celda es {n, suprimido}: suprimida con n null. Cada partición de n lleva supresión primaria (1 a k-1) y complementaria en el orden fijo de sus categorías, nunca por valor (DA-66, DA-73): una a una, la primera celda positiva que siga publicada, hasta que las suprimidas sumen al menos 2k e incluyan alguna no primaria; si no se alcanza, todas, también los ceros. Sin identificadores, ubicaciones ni textos de reportes.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/detalle_publicado"
+    },
+    {
+      "$ref": "#/$defs/detalle_suprimido"
+    }
+  ],
+  "required": [
+    "version",
+    "territorio",
+    "suprimido",
+    "meta"
+  ],
+  "title": "detalle_territorial.v1",
+  "type": "object"
+}""",
 }
 
 ESQUEMAS: dict[str, dict] = {clave: json.loads(texto) for clave, texto in _TEXTOS.items()}

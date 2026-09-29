@@ -47,6 +47,9 @@ const PUBLICADOS = [
   "metricas_uso.v1",
   "asistente_consulta.v1",
   "asistente_evento.v1",
+  "territorios_geojson.v1",
+  "mapa_territorial.v1",
+  "detalle_territorial.v1",
 ];
 
 const BANNER = [

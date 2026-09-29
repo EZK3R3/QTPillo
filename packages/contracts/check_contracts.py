@@ -268,6 +268,7 @@ def main():
     import integracion_demo_contracts
     import metadatos_captura_contracts
     import metricas_contracts
+    import mapa_territorial_contracts
     # Backoffice constraints join the export only once migration 44 exists: its tables are
     # created by migrations 37-39, and querying them earlier would break the harness.
     backoffice = backoffice_contracts.MAPPINGS if backoffice_contracts.generados_presentes() else []
@@ -339,11 +340,13 @@ def main():
     metadatos_captura_contracts.check()
     # Also lints eventos_uso.v1 (literal of registrar_eventos_uso) and the two metric outputs.
     estado_metricas = metricas_contracts.check()
-    state = "generated" if generated else "migration 44 and test 32 pending: backoffice_contracts.py --write"
+    # Outputs of the territorial map RPCs: no CHECK, but lint, examples, coherence and cross-check of the examples.
+    estado_mapa = mapa_territorial_contracts.check()
+    state ="generated" if generated else "migration 44 and test 32 pending: backoffice_contracts.py --write"
     print(f"OK: {len(schemas)} schemas; {len(MAPPINGS)} base constraints in migration 26 ({len(CONGELADOS)} frozen) "
           f"+ {len(NEUROCNT_MAPPINGS)} NeuroCNT + {len(backoffice_contracts.MAPPINGS)} backoffice ({state}) "
           f"+ {len(pg_jsonschema_contracts.MAPPINGS)} replaced in migration 46; pg_jsonschema lint clean on {len({m[2] for m in generadores})} constraints; "
-          f"metricas: {estado_metricas}")
+          f"metricas: {estado_metricas}; mapa territorial: {estado_mapa}")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,117 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/territorios_geojson.v1.json",
+  "description": "Ejemplo VALIDO: nivel 3 bajo la comuna M05001-C14, con un alcance sintetico de cuatro territorios (tres barrios y un area institucional) ordenados por id. Nombres, codigos, geometrias (cuadrados de 0,005 grados), areas y puntos de etiqueta son sinteticos; las fuentes muestran la forma de public.fuentes_geograficas y la licencia compartir igual del conjunto. Los mismos ids usan los ejemplos validos de mapa_territorial.v1 y detalle_territorial.v1.",
+  "value": {
+    "type": "FeatureCollection",
+    "version": 1,
+    "meta": {
+      "ciudad_id": "05001",
+      "nivel": 3,
+      "padre_id": "M05001-C14",
+      "licencia_conjunto": "CC BY-SA 4.0",
+      "fuentes": [
+        {
+          "codigo": "dane_mgn2024_municipios",
+          "entidad": "DANE",
+          "conjunto": "Marco Geoestadistico Nacional 2024: municipios",
+          "url": "https://geoportal.dane.gov.co/",
+          "licencia": "CC BY 4.0",
+          "atribucion": "DANE, Marco Geoestadistico Nacional 2024 (CC BY 4.0)",
+          "consultado_en": "2026-09-28"
+        },
+        {
+          "codigo": "geomedellin_barrios_veredas",
+          "entidad": "Alcaldia de Medellin, GeoMedellin",
+          "conjunto": "Barrios y veredas",
+          "url": "https://geomedellin-m-medellin.opendata.arcgis.com/",
+          "licencia": "CC BY-SA 4.0",
+          "atribucion": "Alcaldia de Medellin, GeoMedellin: barrios y veredas (CC BY-SA 4.0)",
+          "consultado_en": "2026-09-28"
+        },
+        {
+          "codigo": "geomedellin_comunas_corregimientos",
+          "entidad": "Alcaldia de Medellin, GeoMedellin",
+          "conjunto": "Comunas y corregimientos",
+          "url": "https://geomedellin-m-medellin.opendata.arcgis.com/",
+          "licencia": "CC BY-SA 4.0",
+          "atribucion": "Alcaldia de Medellin, GeoMedellin: comunas y corregimientos (CC BY-SA 4.0)",
+          "consultado_en": "2026-09-28"
+        }
+      ]
+    },
+    "features": [
+      {
+        "type": "Feature",
+        "id": "M05001-C14-B1401",
+        "geometry": {
+          "type": "MultiPolygon",
+          "coordinates": [[[[-75.575, 6.205], [-75.57, 6.205], [-75.57, 6.21], [-75.575, 6.21], [-75.575, 6.205]]]]
+        },
+        "properties": {
+          "id": "M05001-C14-B1401",
+          "nombre": "Barrio de ejemplo 1",
+          "tipo": "barrio",
+          "nivel": 3,
+          "padre_id": "M05001-C14",
+          "area_km2": 0.306,
+          "cp": [-75.5725, 6.2075],
+          "tiene_hijos": false
+        }
+      },
+      {
+        "type": "Feature",
+        "id": "M05001-C14-B1402",
+        "geometry": {
+          "type": "MultiPolygon",
+          "coordinates": [[[[-75.57, 6.205], [-75.565, 6.205], [-75.565, 6.21], [-75.57, 6.21], [-75.57, 6.205]]]]
+        },
+        "properties": {
+          "id": "M05001-C14-B1402",
+          "nombre": "Barrio de ejemplo 2",
+          "tipo": "barrio",
+          "nivel": 3,
+          "padre_id": "M05001-C14",
+          "area_km2": 0.306,
+          "cp": [-75.5675, 6.2075],
+          "tiene_hijos": false
+        }
+      },
+      {
+        "type": "Feature",
+        "id": "M05001-C14-B1403",
+        "geometry": {
+          "type": "MultiPolygon",
+          "coordinates": [[[[-75.575, 6.2], [-75.57, 6.2], [-75.57, 6.205], [-75.575, 6.205], [-75.575, 6.2]]]]
+        },
+        "properties": {
+          "id": "M05001-C14-B1403",
+          "nombre": "Barrio de ejemplo 3",
+          "tipo": "barrio",
+          "nivel": 3,
+          "padre_id": "M05001-C14",
+          "area_km2": 0.306,
+          "cp": [-75.5725, 6.2025],
+          "tiene_hijos": false
+        }
+      },
+      {
+        "type": "Feature",
+        "id": "M05001-C14-BINST4",
+        "geometry": {
+          "type": "MultiPolygon",
+          "coordinates": [[[[-75.57, 6.2], [-75.565, 6.2], [-75.565, 6.205], [-75.57, 6.205], [-75.57, 6.2]]]]
+        },
+        "properties": {
+          "id": "M05001-C14-BINST4",
+          "nombre": "Area institucional de ejemplo",
+          "tipo": "area_institucional",
+          "nivel": 3,
+          "padre_id": "M05001-C14",
+          "area_km2": 0.306,
+          "cp": [-75.5675, 6.2025],
+          "tiene_hijos": false
+        }
+      }
+    ]
+  }
+}

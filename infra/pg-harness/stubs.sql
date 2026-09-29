@@ -23,7 +23,8 @@ end
 $$;
 
 -- -----------------------------------------------------------------------------
--- 1. Esquema extensions: pgcrypto REAL + stubs de PostGIS, pgvector y pg_jsonschema
+-- 1. Esquema extensions: pgcrypto REAL + stubs de pgvector y pg_jsonschema
+--    (los de PostGIS están en stubs_postgis.sql; run.sh los omite con HARNESS_POSTGIS=real)
 -- -----------------------------------------------------------------------------
 create schema if not exists extensions;
 create extension if not exists pgcrypto with schema extensions;
@@ -37,31 +38,6 @@ create or replace function extensions.json_matches_schema(schema json, instance 
 returns boolean language sql immutable as $$ select true $$;
 create or replace function extensions.jsonb_matches_schema(schema json, instance jsonb)
 returns boolean language sql immutable as $$ select true $$;
-
--- PostGIS: un punto se representa como texto 'lon lat'. adapt.sed sustituye los tipos.
-create or replace function extensions.st_makepoint(lon double precision, lat double precision)
-returns text language sql immutable as $$ select lon::text || ' ' || lat::text $$;
-create or replace function extensions.st_setsrid(g text, srid integer)
-returns text language sql immutable as $$ select g $$;
-create or replace function extensions.st_x(g text)
-returns double precision language sql immutable as $$ select split_part(g, ' ', 1)::double precision $$;
-create or replace function extensions.st_y(g text)
-returns double precision language sql immutable as $$ select split_part(g, ' ', 2)::double precision $$;
--- El geofence devuelve TRUE para cualquier polígono no nulo: toda ciudad activa con
--- límite «contiene» cualquier punto. Suficiente para ejercitar la asignación.
-create or replace function extensions.st_contains(a text, b text)
-returns boolean language sql immutable as $$ select a is not null $$;
-create or replace function extensions.st_dwithin(a text, b text, d double precision)
-returns boolean language sql immutable as $$ select false $$;
-create or replace function extensions.st_geomfromtext(t text, srid integer default 4326)
-returns text language sql immutable as $$ select t $$;
-create or replace function extensions.st_multi(t text)
-returns text language sql immutable as $$ select t $$;
-create or replace function extensions.st_makeenvelope(
-  xmin double precision, ymin double precision, xmax double precision, ymax double precision, srid integer default 4326)
-returns text language sql immutable as $$
-  select format('BOX(%s %s,%s %s)', xmin, ymin, xmax, ymax)
-$$;
 
 -- pgvector: el vector se guarda como texto y la distancia coseno es 1 (nada se parece).
 create or replace function extensions.harness_cosine(a text, b text)

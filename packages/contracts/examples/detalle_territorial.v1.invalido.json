@@ -1,0 +1,21 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/detalle_territorial.v1.json",
+  "description": "Ejemplo INVALIDO. Debe RECHAZARSE por cuatro motivos independientes: (1) falta meta, comun a las dos ramas; (2) territorio suprimido que trae n y por_estado (la rama suprimida no lleva cifras ni particiones); (3) por_estado con la clave purgado, que nunca cuenta; (4) una fila de por_estado suprimida con n 2.",
+  "value": {
+    "version": 1,
+    "territorio": {
+      "id": "M05001-C14-B1402",
+      "nombre": "Barrio de ejemplo 2",
+      "tipo": "barrio",
+      "nivel": 3,
+      "padre_id": "M05001-C14",
+      "area_km2": 0.306
+    },
+    "suprimido": true,
+    "n": 3,
+    "por_estado": [
+      { "clave": "purgado", "n": 1, "suprimido": false },
+      { "clave": "aprobado", "n": 2, "suprimido": true }
+    ]
+  }
+}

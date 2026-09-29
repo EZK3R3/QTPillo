@@ -1,0 +1,62 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/mapa_territorial.v1.json",
+  "description": "Ejemplo INVALIDO. Debe RECHAZARSE por seis motivos independientes: (1) meta.origenes repite real (sin repetidos); (2) meta.por_origen sin la clave sin_origen (las tres claves siempre presentes); (3) reportes_fuera suprimida pero con n 3 (suprimida exige n null); (4) una fila suprimida con n 3; (5) una fila con id fuera del patron de public.territorios; (6) una fila con la clave latitud, que no existe (sin ubicaciones de reportes).",
+  "value": {
+    "version": 1,
+    "meta": {
+      "ciudad_id": "05001",
+      "nivel": 3,
+      "padre_id": "M05001-C14",
+      "alcance_id": "M05001-C14",
+      "desde": "2026-08-29",
+      "hasta": "2026-09-27",
+      "anterior_desde": "2026-07-30",
+      "anterior_hasta": "2026-08-28",
+      "origenes": ["real", "real"],
+      "por_origen": {
+        "real": { "n": 22, "suprimido": false },
+        "simulado": null
+      },
+      "k_minimo": 5,
+      "filtros": { "estados": null, "codigos": null, "tipos_vehiculo": null },
+      "reportes_filtrados": { "n": null, "suprimido": true },
+      "reportes_dentro": { "n": 140, "suprimido": false },
+      "reportes_fuera": { "n": 3, "suprimido": true },
+      "reportes_alcance": { "n": 22, "suprimido": false },
+      "reportes_filtrados_anterior": { "n": 131, "suprimido": false },
+      "reportes_alcance_anterior": { "n": 18, "suprimido": false },
+      "territorios_total": 2,
+      "territorios_con_reportes": 1,
+      "territorios_suprimidos": 1
+    },
+    "territorios": [
+      {
+        "id": "M05001-C14-B1402",
+        "n": 3,
+        "suprimido": true,
+        "n_anterior": 5,
+        "suprimido_anterior": false,
+        "densidad_km2": null,
+        "variacion": null,
+        "tasa_aprobacion": null,
+        "tasa_descarte": null,
+        "codigo_principal": null,
+        "participacion_principal": null
+      },
+      {
+        "id": "C14-B1403",
+        "n": 7,
+        "suprimido": false,
+        "n_anterior": 0,
+        "suprimido_anterior": false,
+        "densidad_km2": 22.8758,
+        "variacion": null,
+        "tasa_aprobacion": 1,
+        "tasa_descarte": 0,
+        "codigo_principal": "C.02",
+        "participacion_principal": 1,
+        "latitud": 6.2025
+      }
+    ]
+  }
+}

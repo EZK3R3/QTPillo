@@ -1,0 +1,107 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/detalle_territorial.v1.json",
+  "description": "Ejemplo VALIDO con cifras sinteticas y k = 5: detalle publicado de M05001-C14-B1403 (n 7 en mapa_territorial.v1.valido.json) con los mismos periodo, origenes y filtros. Sus 7 reportes son de origen real, estan aprobados, clasificados C.02, recibidos un martes entre las 06 y las 12 y en la semana del lunes 2026-09-14. por_tipo_vehiculo [carro 5, moto 2]: el 2 se suprime (primaria) y la complementaria en orden fijo (DA-66, DA-73) suprime el carro, pero las suprimidas suman 7 < 2k, asi que la particion sale suprimida entera, ceros incluidos. Las demas particiones no tienen cuentas entre 1 y k-1 y se publican con sus ceros. ciudad_n (140) es reportes_dentro de la ciudad y ciudad_por_codigo su reparto.",
+  "value": {
+    "version": 1,
+    "territorio": {
+      "id": "M05001-C14-B1403",
+      "nombre": "Barrio de ejemplo 3",
+      "tipo": "barrio",
+      "nivel": 3,
+      "padre_id": "M05001-C14",
+      "area_km2": 0.306
+    },
+    "suprimido": false,
+    "meta": {
+      "desde": "2026-08-29",
+      "hasta": "2026-09-27",
+      "origenes": ["real", "sin_origen"],
+      "k_minimo": 5,
+      "filtros": { "estados": null, "codigos": null, "tipos_vehiculo": null }
+    },
+    "n": 7,
+    "por_origen": {
+      "real": { "n": 7, "suprimido": false },
+      "simulado": null,
+      "sin_origen": { "n": 0, "suprimido": false }
+    },
+    "por_codigo": [
+      { "clave": "C.02", "n": 7, "suprimido": false },
+      { "clave": "C.03", "n": 0, "suprimido": false },
+      { "clave": "C.14", "n": 0, "suprimido": false },
+      { "clave": "C.24", "n": 0, "suprimido": false },
+      { "clave": "B.03", "n": 0, "suprimido": false },
+      { "clave": "otros", "n": 0, "suprimido": false },
+      { "clave": "sin_clasificar", "n": 0, "suprimido": false }
+    ],
+    "por_estado": [
+      { "clave": "recibido", "n": 0, "suprimido": false },
+      { "clave": "en_analisis", "n": 0, "suprimido": false },
+      { "clave": "error_analisis", "n": 0, "suprimido": false },
+      { "clave": "descartado", "n": 0, "suprimido": false },
+      { "clave": "en_revision", "n": 0, "suprimido": false },
+      { "clave": "aprobado", "n": 7, "suprimido": false },
+      { "clave": "rechazado", "n": 0, "suprimido": false },
+      { "clave": "devuelto", "n": 0, "suprimido": false },
+      { "clave": "duplicado", "n": 0, "suprimido": false }
+    ],
+    "por_tipo_vehiculo": [
+      { "clave": "carro", "n": null, "suprimido": true },
+      { "clave": "moto", "n": null, "suprimido": true },
+      { "clave": "taxi", "n": null, "suprimido": true },
+      { "clave": "bus", "n": null, "suprimido": true },
+      { "clave": "camion", "n": null, "suprimido": true },
+      { "clave": "bicicleta", "n": null, "suprimido": true },
+      { "clave": "otro", "n": null, "suprimido": true },
+      { "clave": "no_declarado", "n": null, "suprimido": true }
+    ],
+    "por_dia_franja": [
+      { "dia": 1, "franja": 0, "n": 0, "suprimido": false },
+      { "dia": 1, "franja": 1, "n": 0, "suprimido": false },
+      { "dia": 1, "franja": 2, "n": 0, "suprimido": false },
+      { "dia": 1, "franja": 3, "n": 0, "suprimido": false },
+      { "dia": 2, "franja": 0, "n": 0, "suprimido": false },
+      { "dia": 2, "franja": 1, "n": 7, "suprimido": false },
+      { "dia": 2, "franja": 2, "n": 0, "suprimido": false },
+      { "dia": 2, "franja": 3, "n": 0, "suprimido": false },
+      { "dia": 3, "franja": 0, "n": 0, "suprimido": false },
+      { "dia": 3, "franja": 1, "n": 0, "suprimido": false },
+      { "dia": 3, "franja": 2, "n": 0, "suprimido": false },
+      { "dia": 3, "franja": 3, "n": 0, "suprimido": false },
+      { "dia": 4, "franja": 0, "n": 0, "suprimido": false },
+      { "dia": 4, "franja": 1, "n": 0, "suprimido": false },
+      { "dia": 4, "franja": 2, "n": 0, "suprimido": false },
+      { "dia": 4, "franja": 3, "n": 0, "suprimido": false },
+      { "dia": 5, "franja": 0, "n": 0, "suprimido": false },
+      { "dia": 5, "franja": 1, "n": 0, "suprimido": false },
+      { "dia": 5, "franja": 2, "n": 0, "suprimido": false },
+      { "dia": 5, "franja": 3, "n": 0, "suprimido": false },
+      { "dia": 6, "franja": 0, "n": 0, "suprimido": false },
+      { "dia": 6, "franja": 1, "n": 0, "suprimido": false },
+      { "dia": 6, "franja": 2, "n": 0, "suprimido": false },
+      { "dia": 6, "franja": 3, "n": 0, "suprimido": false },
+      { "dia": 7, "franja": 0, "n": 0, "suprimido": false },
+      { "dia": 7, "franja": 1, "n": 0, "suprimido": false },
+      { "dia": 7, "franja": 2, "n": 0, "suprimido": false },
+      { "dia": 7, "franja": 3, "n": 0, "suprimido": false }
+    ],
+    "serie_semanal": [
+      { "semana": "2026-08-24", "n": 0, "suprimido": false },
+      { "semana": "2026-08-31", "n": 0, "suprimido": false },
+      { "semana": "2026-09-07", "n": 0, "suprimido": false },
+      { "semana": "2026-09-14", "n": 7, "suprimido": false },
+      { "semana": "2026-09-21", "n": 0, "suprimido": false }
+    ],
+    "ciudad_n": { "n": 140, "suprimido": false },
+    "ciudad_por_codigo": [
+      { "clave": "C.02", "n": 60, "suprimido": false },
+      { "clave": "C.03", "n": 20, "suprimido": false },
+      { "clave": "C.14", "n": 25, "suprimido": false },
+      { "clave": "C.24", "n": 10, "suprimido": false },
+      { "clave": "B.03", "n": 5, "suprimido": false },
+      { "clave": "otros", "n": 12, "suprimido": false },
+      { "clave": "sin_clasificar", "n": 8, "suprimido": false }
+    ],
+    "mediana_horas_decision": 18.4
+  }
+}

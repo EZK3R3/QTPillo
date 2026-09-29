@@ -1,0 +1,263 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/mapa_territorial.v1.json",
+  "title": "mapa_territorial.v1",
+  "description": "Reportes agregados por división territorial para el mapa territorial del backoffice: salida de public.mapa_territorial_reportes(p_ciudad_id, p_desde, p_hasta, p_nivel, p_padre_id, p_origenes, p_estados, p_codigos, p_tipos_vehiculo) (validador y administrador). Cada reporte cuenta a lo sumo en una hoja (la que cubre su ubicación; empate por el menor id) y un territorio suma sus hojas. Trae una fila por territorio del alcance, también los de cero, ordenadas por id, y las cifras del periodo pedido y del inmediatamente anterior de igual número de días (días de America/Bogota sobre recibido_en; purgado nunca cuenta). Privacidad por k-anonimato, para que ninguna cifra suprimida se despeje sumando o restando las que publican las tres funciones con los mismos periodo, filtros y orígenes: toda cuenta entre 1 y k-1 sale como {n: null, suprimido: true}, así que una cifra publicada es 0 o al menos k. La partición raíz (municipios de la ciudad y reportes fuera del área mapeada) solo lleva esa supresión primaria y, si suprime alguna celda, oculta los totales que la incluyen (reportes_dentro y reportes_filtrados). Toda otra partición (hijos de un territorio, orígenes) lleva además supresión complementaria en un orden fijo, nunca por valor (hermanos por id; orígenes real, simulado, sin_origen; DA-66, DA-73): se suprime una a una la primera celda positiva que siga publicada hasta que las suprimidas sumen al menos 2k e incluyan alguna no primaria, y si no se alcanza se suprimen todas, también los ceros. Un territorio con algún ancestro suprimido sale suprimido, y con reportes_alcance suprimido por_origen sale suprimido entero. Las métricas derivadas se calculan solo con cifras y celdas publicadas (tasas, código principal y participación, además, con la cifra del territorio mayor que 0) y son null en otro caso o con denominador 0. El origen de un reporte es el origen_dato del análisis de su score vigente, o sin_origen si no lo tiene; mezclar orígenes es una excepción acotada al mapa territorial del backoffice, que la web señala con una insignia. Sin identificadores, ubicaciones ni textos de reportes.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "meta", "territorios"],
+  "properties": {
+    "version": { "type": "integer", "const": 1 },
+    "meta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ciudad_id", "nivel", "padre_id", "alcance_id", "desde", "hasta", "anterior_desde", "anterior_hasta",
+                   "origenes", "por_origen", "k_minimo", "filtros", "reportes_filtrados", "reportes_dentro",
+                   "reportes_fuera", "reportes_alcance", "reportes_filtrados_anterior", "reportes_alcance_anterior",
+                   "territorios_total", "territorios_con_reportes", "territorios_suprimidos"],
+      "properties": {
+        "ciudad_id": { "$ref": "#/$defs/ciudad_id" },
+        "nivel": {
+          "description": "Nivel de los territorios de la respuesta (1 municipio, 2 comuna o corregimiento, 3 barrio o vereda).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3
+        },
+        "padre_id": {
+          "description": "Territorio cuyos descendientes del nivel pedido forman el alcance; null, el nivel completo de la ciudad.",
+          "anyOf": [{ "$ref": "#/$defs/territorio_id" }, { "type": "null" }]
+        },
+        "alcance_id": {
+          "description": "Territorio cuya cifra es reportes_alcance: padre_id si se pidió; el municipio de la ciudad (M<DANE>) en los niveles 2 y 3 sin padre; null en el nivel 1 sin padre, donde el alcance es todo lo mapeado (reportes_dentro).",
+          "anyOf": [{ "$ref": "#/$defs/territorio_id" }, { "type": "null" }]
+        },
+        "desde": { "$ref": "#/$defs/fecha" },
+        "hasta": { "$ref": "#/$defs/fecha" },
+        "anterior_desde": { "$ref": "#/$defs/fecha" },
+        "anterior_hasta": { "$ref": "#/$defs/fecha" },
+        "origenes": { "$ref": "#/$defs/origenes" },
+        "por_origen": {
+          "description": "Reparto de reportes_alcance entre los orígenes seleccionados.",
+          "$ref": "#/$defs/por_origen"
+        },
+        "k_minimo": { "$ref": "#/$defs/k_minimo" },
+        "filtros": { "$ref": "#/$defs/filtros" },
+        "reportes_filtrados": {
+          "description": "Reportes de la ciudad que cumplen los filtros en el periodo: reportes_dentro + reportes_fuera, publicado solo si ambas lo están.",
+          "$ref": "#/$defs/cifra"
+        },
+        "reportes_dentro": {
+          "description": "Reportes cuya ubicación cae en alguna hoja territorial de la ciudad (suma de sus municipios); publicado solo si lo están todos los municipios.",
+          "$ref": "#/$defs/cifra"
+        },
+        "reportes_fuera": {
+          "description": "Reportes de la ciudad fuera del área mapeada (ninguna hoja cubre su ubicación); celda de la partición raíz, con solo supresión primaria.",
+          "$ref": "#/$defs/cifra"
+        },
+        "reportes_alcance": {
+          "description": "Cifra del territorio alcance_id, la misma que tiene como fila en cualquier otra consulta; reportes_dentro si alcance_id es null.",
+          "$ref": "#/$defs/cifra"
+        },
+        "reportes_filtrados_anterior": { "$ref": "#/$defs/cifra" },
+        "reportes_alcance_anterior": { "$ref": "#/$defs/cifra" },
+        "territorios_total": {
+          "description": "Filas de territorios (todos los del alcance).",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 400
+        },
+        "territorios_con_reportes": {
+          "description": "Territorios con n publicada mayor que 0.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 400
+        },
+        "territorios_suprimidos": {
+          "description": "Territorios con n suprimida.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 400
+        }
+      }
+    },
+    "territorios": {
+      "description": "Una fila por territorio del alcance, en orden de id.",
+      "type": "array",
+      "maxItems": 400,
+      "items": { "$ref": "#/$defs/fila_territorio" }
+    }
+  },
+  "$defs": {
+    "ciudad_id": {
+      "description": "Código DANE de la ciudad (public.ciudades.codigo_dane).",
+      "type": "string",
+      "minLength": 5,
+      "maxLength": 5,
+      "pattern": "^[0-9]{5}$"
+    },
+    "territorio_id": {
+      "description": "Identificador jerárquico de public.territorios (territorios_geojson.v1).",
+      "type": "string",
+      "minLength": 6,
+      "maxLength": 22,
+      "pattern": "^M[0-9]{5}(-C[0-9A-Z]{2,4}(-B[0-9A-Z]{1,8})?)?$"
+    },
+    "fecha": {
+      "description": "Día calendario de America/Bogota (AAAA-MM-DD).",
+      "type": "string",
+      "minLength": 10,
+      "maxLength": 10,
+      "format": "date",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"
+    },
+    "k_minimo": {
+      "description": "k aplicado: greatest(5, k_minimo) con k_minimo de la configuración vigente mapa_calor (mapa_calor.v1), sin redondeo.",
+      "type": "integer",
+      "minimum": 5,
+      "maximum": 100
+    },
+    "origen": {
+      "type": "string",
+      "enum": ["real", "simulado", "sin_origen"]
+    },
+    "origenes": {
+      "description": "Orígenes seleccionados (p_origenes), sin repetir y en el orden real, simulado, sin_origen (la función lo garantiza; el esquema no puede exigir el orden).",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 3,
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/origen" }
+    },
+    "cifra": {
+      "description": "Cuenta publicada (n entero, 0 o al menos k) con suprimido false, o suprimida (entre 1 y k-1, complementaria, por un ancestro o por su total; también 0) con n null y suprimido true.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["n", "suprimido"],
+          "properties": {
+            "n": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
+            "suprimido": { "type": "boolean", "const": false }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["n", "suprimido"],
+          "properties": {
+            "n": { "type": "null" },
+            "suprimido": { "type": "boolean", "const": true }
+          }
+        }
+      ]
+    },
+    "cifra_origen": {
+      "description": "Cifra de un origen seleccionado, o null si el origen no está seleccionado.",
+      "anyOf": [{ "$ref": "#/$defs/cifra" }, { "type": "null" }]
+    },
+    "por_origen": {
+      "description": "Las tres claves siempre presentes: null si el origen no está en origenes; si lo está, su cifra. Las seleccionadas forman una partición del total del nodo con supresión primaria y complementaria en el orden real, simulado, sin_origen; con el total suprimido, todas las seleccionadas salen suprimidas, y con un solo origen su cifra es el total.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["real", "simulado", "sin_origen"],
+      "properties": {
+        "real": { "$ref": "#/$defs/cifra_origen" },
+        "simulado": { "$ref": "#/$defs/cifra_origen" },
+        "sin_origen": { "$ref": "#/$defs/cifra_origen" }
+      }
+    },
+    "filtros": {
+      "description": "Eco normalizado de los filtros aplicados; null significa sin filtro. sin_clasificar selecciona los reportes sin clasificación vigente.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["estados", "codigos", "tipos_vehiculo"],
+      "properties": {
+        "estados": {
+          "anyOf": [
+            {
+              "type": "array",
+              "maxItems": 10,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "enum": ["recibido", "en_analisis", "error_analisis", "descartado", "en_revision", "aprobado", "rechazado",
+                         "devuelto", "duplicado", "purgado"]
+              }
+            },
+            { "type": "null" }
+          ]
+        },
+        "codigos": {
+          "anyOf": [
+            {
+              "type": "array",
+              "maxItems": 200,
+              "uniqueItems": true,
+              "items": { "type": "string", "minLength": 4, "maxLength": 14, "pattern": "^([A-Z][.][0-9]{2}|sin_clasificar)$" }
+            },
+            { "type": "null" }
+          ]
+        },
+        "tipos_vehiculo": {
+          "anyOf": [
+            {
+              "type": "array",
+              "maxItems": 7,
+              "uniqueItems": true,
+              "items": { "type": "string", "enum": ["carro", "moto", "taxi", "bus", "camion", "bicicleta", "otro"] }
+            },
+            { "type": "null" }
+          ]
+        }
+      }
+    },
+    "fila_territorio": {
+      "description": "Cifras de un territorio. n y n_anterior siguen la regla de cifra (suprimida: null; también un 0 puede salir suprimido). densidad_km2 = n / area_km2 con n publicada; variacion = (n - n_anterior) / n_anterior con n y n_anterior publicadas y n_anterior mayor que 0; las demás exigen n publicada y mayor que 0: tasa_aprobacion = aprobados / (aprobados + rechazados) con ambas celdas publicadas en la partición por estado del territorio y al menos k decididos; tasa_descarte = descartados / n con la celda publicada; codigo_principal es el de mayor cuenta publicada entre C.02, C.03, C.14, C.24 y B.03 en la partición por código (empate: el primero en ese orden) y participacion_principal su proporción de n. Las particiones por estado y por código son las de detalle_territorial.v1. Proporciones en [0, 1] con 4 decimales.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "n", "suprimido", "n_anterior", "suprimido_anterior", "densidad_km2", "variacion",
+                   "tasa_aprobacion", "tasa_descarte", "codigo_principal", "participacion_principal"],
+      "properties": {
+        "id": { "$ref": "#/$defs/territorio_id" },
+        "n": { "anyOf": [{ "type": "integer", "minimum": 0, "maximum": 2147483647 }, { "type": "null" }] },
+        "suprimido": { "type": "boolean" },
+        "n_anterior": { "anyOf": [{ "type": "integer", "minimum": 0, "maximum": 2147483647 }, { "type": "null" }] },
+        "suprimido_anterior": { "type": "boolean" },
+        "densidad_km2": { "anyOf": [{ "type": "number", "minimum": 0 }, { "type": "null" }] },
+        "variacion": { "anyOf": [{ "type": "number", "minimum": -1, "maximum": 1000000 }, { "type": "null" }] },
+        "tasa_aprobacion": { "anyOf": [{ "type": "number", "minimum": 0, "maximum": 1 }, { "type": "null" }] },
+        "tasa_descarte": { "anyOf": [{ "type": "number", "minimum": 0, "maximum": 1 }, { "type": "null" }] },
+        "codigo_principal": {
+          "anyOf": [{ "type": "string", "enum": ["C.02", "C.03", "C.14", "C.24", "B.03"] }, { "type": "null" }]
+        },
+        "participacion_principal": { "anyOf": [{ "type": "number", "minimum": 0, "maximum": 1 }, { "type": "null" }] }
+      },
+      "allOf": [
+        {
+          "if": { "required": ["suprimido"], "properties": { "suprimido": { "const": true } } },
+          "then": {
+            "properties": {
+              "n": { "type": "null" },
+              "densidad_km2": { "type": "null" },
+              "variacion": { "type": "null" },
+              "tasa_aprobacion": { "type": "null" },
+              "tasa_descarte": { "type": "null" },
+              "codigo_principal": { "type": "null" },
+              "participacion_principal": { "type": "null" }
+            }
+          },
+          "else": { "properties": { "n": { "type": "integer" } } }
+        },
+        {
+          "if": { "required": ["suprimido_anterior"], "properties": { "suprimido_anterior": { "const": true } } },
+          "then": { "properties": { "n_anterior": { "type": "null" }, "variacion": { "type": "null" } } },
+          "else": { "properties": { "n_anterior": { "type": "integer" } } }
+        },
+        {
+          "if": { "required": ["codigo_principal"], "properties": { "codigo_principal": { "type": "null" } } },
+          "then": { "properties": { "participacion_principal": { "type": "null" } } }
+        }
+      ]
+    }
+  }
+}

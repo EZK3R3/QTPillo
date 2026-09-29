@@ -1,0 +1,36 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/territorios_geojson.v1.json",
+  "description": "Ejemplo INVALIDO. Debe RECHAZARSE por cinco motivos independientes: (1) meta.fuentes vacio (la atribucion acompana siempre al conjunto); (2) la geometria es Polygon, no MultiPolygon; (3) properties de nivel 3 con tipo comuna (el tipo depende del nivel); (4) properties con la clave reportes, que no existe (sin datos de reportes en las geometrias); (5) id en minusculas, fuera del patron de public.territorios.",
+  "value": {
+    "type": "FeatureCollection",
+    "version": 1,
+    "meta": {
+      "ciudad_id": "05001",
+      "nivel": 3,
+      "padre_id": "M05001-C14",
+      "licencia_conjunto": "CC BY-SA 4.0",
+      "fuentes": []
+    },
+    "features": [
+      {
+        "type": "Feature",
+        "id": "m05001-c14-b1401",
+        "geometry": {
+          "type": "Polygon",
+          "coordinates": [[[-75.575, 6.205], [-75.57, 6.205], [-75.57, 6.21], [-75.575, 6.21], [-75.575, 6.205]]]
+        },
+        "properties": {
+          "id": "M05001-C14-B1401",
+          "nombre": "Barrio de ejemplo 1",
+          "tipo": "comuna",
+          "nivel": 3,
+          "padre_id": "M05001-C14",
+          "area_km2": 0.306,
+          "cp": [-75.5725, 6.2075],
+          "tiene_hijos": false,
+          "reportes": 12
+        }
+      }
+    ]
+  }
+}

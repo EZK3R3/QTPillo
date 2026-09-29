@@ -22,6 +22,35 @@ el esquema cambia antes que el código; breaking = versión mayor + archivo nuev
   - `asistente_conocimiento.v1`: forma del conocimiento curado del dominio (`version`, `rutas` del mapa con audiencia y
     superficies, `fichas` con palabras clave, contenido Markdown ≤ 1600, enlaces del mapa, preguntas y 1..4 fuentes
     del repo). Solo lo valida pytest; no se publica a Pydantic ni a TypeScript.
+- Tres contratos del mapa territorial del backoffice (change `reto1-mapa-territorial`, DA-12, DA-67, DA-73), salidas de las
+  funciones de validador y administrador, con pareja de ejemplos `.valido`/`.invalido` que describen el mismo caso y se
+  cruzan, modelo Pydantic (`PUBLICADOS_PY`, 26 modelos) y tipo TS publicado (`PUBLICADOS`, 34). Ninguna cifra suprimida
+  se despeja con sumas y restas entre las tres funciones: partición raíz (municipios y fuera del área mapeada) con solo
+  supresión primaria y sus totales ocultos si suprime algo; demás particiones con complementaria en orden fijo, nunca por
+  valor (hermanos por id, categorías del contrato, orígenes `real`, `simulado`, `sin_origen`; DA-66), hasta que las
+  suprimidas sumen al menos 2k (o todas, ceros incluidos); territorios bajo un ancestro suprimido, suprimidos:
+  - `territorios_geojson.v1`: FeatureCollection GeoJSON de `territorios_geojson()` con `version`, `meta` (ciudad, nivel,
+    padre, licencia del conjunto y todas las fuentes con su atribución) y `features[≤ 400]` con `MultiPolygon` y
+    `properties {id, nombre, tipo, nivel, padre_id, area_km2, cp, tiene_hijos}`; tipo, id y padre según el nivel.
+  - `mapa_territorial.v1`: agregado de `mapa_territorial_reportes()` con la cifra `{n, suprimido}` (`oneOf`: `n` ≥ 0
+    publicada o `n` null suprimida), `meta.origenes[1..3]` sin repetir de `real`, `simulado` y `sin_origen`,
+    `meta.por_origen` con las tres claves (null si el origen no está seleccionado), periodo anterior, reparto
+    dentro/fuera del área mapeada, alcance, eco de filtros y una fila por territorio con cifras y derivadas.
+  - `detalle_territorial.v1`: `detalle_territorial_reportes()` con `oneOf` en la raíz: detalle suprimido (solo
+    `version`, `territorio`, `suprimido: true` y `meta`) o publicado con `n`, `por_origen` y las particiones por
+    código, estado (sin `purgado`), tipo de vehículo (con `no_declarado`), día × franja, semana ISO y las de la ciudad.
+- `mapa_territorial_contracts.py` (`--check`, `--validar`, `--cruzar`, `--literal`): lint `pg_jsonschema`, ejemplos en
+  semánticas 2020-12 y draft-7, coherencia que el esquema no expresa (orden, jerarquía, partición raíz, supresión
+  complementaria en orden fijo hasta 2k, supresión heredada de los ancestros, `por_origen`, periodo anterior y
+  derivadas), cruce entre geometrías, agregado y detalles, cruce entre agregados de distintos niveles (ningún
+  territorio publicado bajo un ancestro suprimido) y `supresion_k()`, espejo en Python de `public.supresion_k`;
+  `check_contracts.py --check` lo ejecuta. Pruebas en `test_mapa_territorial_contracts.py`.
+- `design/quipux-tokens.json`: `color.mapa` con los 19 colores del mapa territorial (diseno-marca §3.4; change
+  `reto1-mapa-territorial`, DA-73): rampa de calor `sec` 1..6, divergente `div` (`neg_3`..`neg_1`, `cero`,
+  `pos_1`..`pos_3`), `suprimido` (`fill`, `trama`), `sin_datos`, `borde` (`default`, `seleccion`) y `resalte`; y
+  `color.contraste_alto.<tema>.mapa` con los cuatro que el alto contraste redefine (`suprimido.trama`, `borde.default`,
+  `borde.seleccion`, `resalte`; las rampas se heredan del tema). `apps/web/scripts/comparar-tokens.mjs` los compara con
+  `tokens.css` y `auditar-contraste.mjs` mide el anillo doble, la trama y las rampas en los cuatro temas.
 - `design/quipux-tokens.json`: `color.contraste_alto.claro` y `color.contraste_alto.oscuro` (24 colores cada uno) con el
   juego de alto contraste de `apps/web/src/styles/tokens.css` (`data-contraste="alto"`: texto ≥ 7:1 y componentes
   ≥ 3:1, DA-69); `apps/web/scripts/comparar-tokens.mjs` los compara en los dos sentidos.

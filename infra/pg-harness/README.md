@@ -14,7 +14,7 @@ PGPASSWORD=<contraseña de postgres> HARNESS_PASSES=1 HARNESS_PRUEBAS="48_* 104_
 
 El archivo se versiona con modo `100644`: invocarlo siempre como `bash infra/pg-harness/run.sh` (es lo que hacen `pnpm db:harness` y `pnpm db:harness:test`), no por su bit de ejecución.
 
-Variables opcionales: `PGHOST`, `PGPORT`, `PGUSER`, `HARNESS_DB`, `HARNESS_PASSES`, `HARNESS_ORDEN`, `HARNESS_HASTA`, `HARNESS_REMOTO_ULTIMA`, `HARNESS_REMOTO_OMITIDAS`, `HARNESS_REMOTO_REPARADAS`, `HARNESS_HUELLA`, `HARNESS_PRUEBAS`, `PYTHON`. `HARNESS_PRUEBAS` limita `--tests` a los archivos de `supabase/tests` cuyo nombre casa con alguno de sus patrones (separados por espacio); vacía corre todos. Sirve para iterar un lote: las migraciones se aplican completas igual y la suite entera la corre el CI (`pnpm db:reset` + `supabase test db`). `--tests` necesita Python con las dependencias de `uv.lock` (`jsonschema`). Usar `PYTHON=.venv/bin/python` en Linux/macOS o la ruta absoluta de `.venv/Scripts/python.exe` en Windows. La primera ejecución con `--tests` descarga pgTAP 1.3.3 a `infra/pg-harness/.cache/` (ignorado por git) y lo carga como SQL plano en el esquema `tap`.
+Variables opcionales: `PGHOST`, `PGPORT`, `PGUSER`, `HARNESS_DB`, `HARNESS_PASSES`, `HARNESS_ORDEN`, `HARNESS_HASTA`, `HARNESS_REMOTO_ULTIMA`, `HARNESS_REMOTO_OMITIDAS`, `HARNESS_REMOTO_REPARADAS`, `HARNESS_HUELLA`, `HARNESS_PRUEBAS`, `HARNESS_POSTGIS`, `PYTHON`. `HARNESS_PRUEBAS` limita `--tests` a los archivos de `supabase/tests` cuyo nombre casa con alguno de sus patrones (separados por espacio); vacía corre todos. Sirve para iterar un lote: las migraciones se aplican completas igual y la suite entera la corre el CI (`pnpm db:reset` + `supabase test db`). `--tests` necesita Python con las dependencias de `uv.lock` (`jsonschema`). Usar `PYTHON=.venv/bin/python` en Linux/macOS o la ruta absoluta de `.venv/Scripts/python.exe` en Windows. La primera ejecución con `--tests` descarga pgTAP 1.3.3 a `infra/pg-harness/.cache/` (ignorado por git) y lo carga como SQL plano en el esquema `tap`.
 
 Solo admite `localhost`, `127.0.0.1` o `::1` y nombres `qtpillo_harness` / `qtpillo_harness_<sufijo>`. La base indicada se recrea; utilizar un clúster local dedicado. Los roles son globales: el lote 25 anula las contraseñas de `qtpillo_worker` y `qtpillo_api`, y el lote 42 la de `qtpillo_simulador`; no ejecutar contra un clúster usado por servicios QTPillo en funcionamiento.
 
@@ -57,9 +57,24 @@ diff huella_estandar.txt huella_remoto.txt            # vacío: el orden no camb
 HARNESS_ORDEN=remoto PGPASSWORD=… bash infra/pg-harness/run.sh --tests   # pgTAP sobre el catálogo en orden remoto
 ```
 
-Límites de la comparación con el remoto: el arnés sustituye `geography`, `geometry` y `vector` por `text` (`adapt.sed`), así que las firmas que usan esos tipos difieren; los privilegios de esquema y de `storage.objects` que Supabase concede por su cuenta no existen en los stubs. Los roles son globales del clúster: una corrida con `HARNESS_HASTA` muestra en la sección `rol` los roles que una corrida anterior creó con migraciones posteriores.
+Límites de la comparación con el remoto: el arnés sustituye `vector` por `text` (`adapt.sed`) y, en modo stubs, también `geography` y `geometry` (`adapt_postgis.sed`), así que las firmas que usan esos tipos difieren; los privilegios de esquema y de `storage.objects` que Supabase concede por su cuenta no existen en los stubs. Los roles son globales del clúster: una corrida con `HARNESS_HASTA` muestra en la sección `rol` los roles que una corrida anterior creó con migraciones posteriores.
 
-## Qué emula (`stubs.sql`) y qué sustituye (`adapt.sed`)
+## PostGIS: stubs o real (`HARNESS_POSTGIS`)
+
+| valor | efecto |
+|---|---|
+| `stubs` (por defecto) | carga `stubs_postgis.sql` después de `stubs.sql` y aplica `adapt_postgis.sed` además de `adapt.sed`: `geography`/`geometry` pasan a `text` y las funciones de PostGIS son stubs |
+| `real` | no carga `stubs_postgis.sql` ni aplica `adapt_postgis.sed`; el lote 01 crea la extensión `postgis` del clúster en el esquema `extensions`. Exige PostGIS instalado en el clúster (lo comprueba al empezar) |
+
+El modo real sirve para lo que los stubs no pueden comprobar: validez y áreas de las geometrías de `public.territorios`, la asignación de un punto a su territorio con `st_covers`, los índices GiST y el mapa de celdas (`st_hexagongrid`). Se usa con `HARNESS_PRUEBAS` para los archivos que lo necesitan; la suite completa sigue siendo la del modo stubs, porque algunas pruebas cuentan con el geofence de los stubs (toda ciudad activa «contiene» cualquier punto). pgvector, pg_jsonschema, pg_cron, pg_net y Vault siguen emulados en ambos modos.
+
+```bash
+# PostgreSQL 17 con PostGIS en el PATH (p. ej. un clúster aislado en el puerto 5439, auth trust)
+PGHOST=127.0.0.1 PGPORT=5439 PGUSER=postgres HARNESS_DB=qtpillo_harness_gis HARNESS_POSTGIS=real \
+  HARNESS_PASSES=1 HARNESS_PRUEBAS="111_*" bash infra/pg-harness/run.sh --tests
+```
+
+## Qué emula (`stubs.sql`, `stubs_postgis.sql`) y qué sustituye (`adapt.sed`, `adapt_postgis.sed`)
 
 | pieza de Supabase | en el arnés | consecuencia |
 |---|---|---|
@@ -70,7 +85,7 @@ Límites de la comparación con el remoto: el arnés sustituye `geography`, `geo
 | `net.http_delete` | devuelve un `request_id` y registra `status 200` | la retención y su reconciliación cierran el ciclo sin red |
 | `vault.decrypted_secrets`, `vault.create_secret` | tabla + función, con dos secretos de mentira | `vault_secreto()` funciona |
 | `pgcrypto` | **real** (viene con PostgreSQL) | hashes de custodia y del aviso legal son los verdaderos |
-| PostGIS | `geography`/`geometry` → `text`; `st_makepoint` devuelve `'lon lat'`; `st_contains` devuelve `true` para cualquier polígono no nulo | el geofence asigna la primera ciudad activa a cualquier punto; `latitud`/`longitud` generadas sí son correctas |
+| PostGIS (`HARNESS_POSTGIS=stubs`) | `geography`/`geometry` → `text`; `st_makepoint` devuelve `'lon lat'`; `st_contains` devuelve `true` para cualquier polígono no nulo; la geometría de un territorio es su GeoJSON de origen (`st_geomfromgeojson`, `st_makevalid`, `st_collectionextract`, `st_asgeojson` y `st_geohash` son la identidad), `st_isvalid` y `st_covers` devuelven `true`; los índices GiST se omiten | el geofence asigna la primera ciudad activa a cualquier punto; `latitud`/`longitud` generadas sí son correctas; en el mapa territorial todo reporte cae en la hoja de menor id, lo que basta para probar la forma de la salida y la supresión de extremo a extremo |
 | pgvector | `vector(768)` y `vector` sin dimensión → `text`; índice HNSW → btree; `<=>` devuelve siempre 1 | `buscar_near_duplicates` nunca encuentra vecinos |
 | `pg_jsonschema` | `json_matches_schema` devuelve `true` | **los CHECK de esquema JSON no se verifican**: un JSON malformado pasa |
 | `pgtap` | cargado como SQL en el esquema `tap` | `plan`, `is`, `throws_ok`, `policies_are`… disponibles |
@@ -78,7 +93,7 @@ Límites de la comparación con el remoto: el arnés sustituye `geography`, `geo
 ## Qué NO queda verificado (y lo verifica `supabase db reset` + `supabase test db`)
 
 1. La instalación real de las extensiones `with schema extensions` (es lo primero que puede fallar en Supabase).
-2. La semántica de PostGIS: geofence real por polígono, índices GiST.
+2. La semántica de PostGIS: geofence real por polígono, índices GiST, geometrías y asignación del mapa territorial (salvo con `HARNESS_POSTGIS=real`, que usa el PostGIS del clúster local, cuya versión puede no ser la de Supabase).
 3. pgvector: tipo, índice HNSW, distancia coseno real.
 4. `pg_jsonschema`: los casos negativos de los CHECK de esquema.
 5. `pg_cron` ejecutando los jobs y `pg_net` llamando a la Storage API.

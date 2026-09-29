@@ -24,3 +24,6 @@ from .eventos_uso_v1 import EventosUsoV1 as EventosUsoV1
 from .metricas_uso_v1 import MetricasUsoV1 as MetricasUsoV1
 from .asistente_consulta_v1 import AsistenteConsultaV1 as AsistenteConsultaV1
 from .asistente_evento_v1 import AsistenteEventoV1 as AsistenteEventoV1
+from .territorios_geojson_v1 import TerritoriosGeojsonV1 as TerritoriosGeojsonV1
+from .mapa_territorial_v1 import MapaTerritorialV1 as MapaTerritorialV1
+from .detalle_territorial_v1 import DetalleTerritorialV1 as DetalleTerritorialV1

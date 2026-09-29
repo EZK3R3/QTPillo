@@ -718,6 +718,10 @@ export type Database = {
         Returns: Json
       }
       publicar_perfil: { Args: { p_borrador_id: string }; Returns: string }
+      recaptura_confirmada: {
+        Args: { p_analisis: string; p_evidencia?: string }
+        Returns: boolean
+      }
       validar_activacion_ca5: { Args: never; Returns: undefined }
     }
     Enums: {
@@ -2902,6 +2906,42 @@ export type Database = {
           },
         ]
       }
+      fuentes_geograficas: {
+        Row: {
+          atribucion: string
+          codigo: string
+          conjunto: string
+          consultado_en: string
+          creado_en: string
+          entidad: string
+          huella_sha256: string
+          licencia: string
+          url: string
+        }
+        Insert: {
+          atribucion: string
+          codigo: string
+          conjunto: string
+          consultado_en: string
+          creado_en?: string
+          entidad: string
+          huella_sha256: string
+          licencia: string
+          url: string
+        }
+        Update: {
+          atribucion?: string
+          codigo?: string
+          conjunto?: string
+          consultado_en?: string
+          creado_en?: string
+          entidad?: string
+          huella_sha256?: string
+          licencia?: string
+          url?: string
+        }
+        Relationships: []
+      }
       fuentes_normativas: {
         Row: {
           activa: boolean
@@ -3887,6 +3927,82 @@ export type Database = {
         }
         Relationships: []
       }
+      territorios: {
+        Row: {
+          actualizado_en: string
+          area_km2: number
+          ciudad_id: string
+          codigo_fuente: string
+          creado_en: string
+          etiqueta_lat: number
+          etiqueta_lon: number
+          fuente_codigo: string
+          geom: unknown
+          id: string
+          municipio_dane: string
+          nivel: number
+          nombre: string
+          padre_id: string | null
+          tipo: Database["public"]["Enums"]["tipo_territorio"]
+        }
+        Insert: {
+          actualizado_en?: string
+          area_km2: number
+          ciudad_id: string
+          codigo_fuente: string
+          creado_en?: string
+          etiqueta_lat: number
+          etiqueta_lon: number
+          fuente_codigo: string
+          geom: unknown
+          id: string
+          municipio_dane: string
+          nivel: number
+          nombre: string
+          padre_id?: string | null
+          tipo: Database["public"]["Enums"]["tipo_territorio"]
+        }
+        Update: {
+          actualizado_en?: string
+          area_km2?: number
+          ciudad_id?: string
+          codigo_fuente?: string
+          creado_en?: string
+          etiqueta_lat?: number
+          etiqueta_lon?: number
+          fuente_codigo?: string
+          geom?: unknown
+          id?: string
+          municipio_dane?: string
+          nivel?: number
+          nombre?: string
+          padre_id?: string | null
+          tipo?: Database["public"]["Enums"]["tipo_territorio"]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "territorios_ciudad_id_fkey"
+            columns: ["ciudad_id"]
+            isOneToOne: false
+            referencedRelation: "ciudades"
+            referencedColumns: ["codigo_dane"]
+          },
+          {
+            foreignKeyName: "territorios_fuente_codigo_fkey"
+            columns: ["fuente_codigo"]
+            isOneToOne: false
+            referencedRelation: "fuentes_geograficas"
+            referencedColumns: ["codigo"]
+          },
+          {
+            foreignKeyName: "territorios_padre_id_fkey"
+            columns: ["padre_id"]
+            isOneToOne: false
+            referencedRelation: "territorios"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       valores_comparendo: {
         Row: {
           anio: number
@@ -4379,6 +4495,18 @@ export type Database = {
         }
         Returns: undefined
       }
+      detalle_territorial_reportes: {
+        Args: {
+          p_codigos?: string[]
+          p_desde: string
+          p_estados?: Database["public"]["Enums"]["estado_reporte"][]
+          p_hasta: string
+          p_origenes?: string[]
+          p_territorio_id: string
+          p_tipos_vehiculo?: Database["public"]["Enums"]["tipo_vehiculo"][]
+        }
+        Returns: Json
+      }
       ejecutar_retencion: { Args: { p_simular?: boolean }; Returns: Json }
       emitir_custodia: {
         Args: {
@@ -4572,6 +4700,75 @@ export type Database = {
           p_tamano_celda_m?: number
         }
         Returns: Json
+      }
+      mapa_territorial_celdas: {
+        Args: {
+          p_claves: Json
+          p_k: number
+          p_suprimir_todo?: boolean
+          p_valores: number[]
+        }
+        Returns: Json
+      }
+      mapa_territorial_parametros: {
+        Args: {
+          p_codigos: string[]
+          p_desde: string
+          p_estados: Database["public"]["Enums"]["estado_reporte"][]
+          p_hasta: string
+          p_origenes: string[]
+          p_tipos_vehiculo: Database["public"]["Enums"]["tipo_vehiculo"][]
+        }
+        Returns: Record<string, unknown>
+      }
+      mapa_territorial_publicacion: {
+        Args: {
+          p_ciudad_id: string
+          p_cuentas: number[]
+          p_fuera: number
+          p_hojas: string[]
+          p_k: number
+        }
+        Returns: {
+          id: string
+          n: number
+          nivel: number
+          publicado: number
+        }[]
+      }
+      mapa_territorial_reportes: {
+        Args: {
+          p_ciudad_id: string
+          p_codigos?: string[]
+          p_desde: string
+          p_estados?: Database["public"]["Enums"]["estado_reporte"][]
+          p_hasta: string
+          p_nivel: number
+          p_origenes?: string[]
+          p_padre_id?: string
+          p_tipos_vehiculo?: Database["public"]["Enums"]["tipo_vehiculo"][]
+        }
+        Returns: Json
+      }
+      mapa_territorial_universo: {
+        Args: {
+          p_ciudad_id: string
+          p_codigos: string[]
+          p_estados: Database["public"]["Enums"]["estado_reporte"][]
+          p_fin: string
+          p_inicio: string
+          p_origenes: string[]
+          p_tipos_vehiculo: Database["public"]["Enums"]["tipo_vehiculo"][]
+        }
+        Returns: {
+          codigo: string
+          decision_final_en: string
+          estado: Database["public"]["Enums"]["estado_reporte"]
+          hoja: string
+          origen: string
+          recibido_en: string
+          tipo_vehiculo: Database["public"]["Enums"]["tipo_vehiculo"]
+        }[]
       }
       marcar_analisis_incompleto: {
         Args: { p_analisis_id: string; p_error: string; p_error_codigo: string }
@@ -5056,6 +5253,14 @@ export type Database = {
         }
         Returns: string
       }
+      supresion_k: {
+        Args: { p_k: number; p_valores: number[] }
+        Returns: Record<string, unknown>
+      }
+      territorios_geojson: {
+        Args: { p_ciudad_id: string; p_nivel: number; p_padre_id?: string }
+        Returns: Json
+      }
       tomar_analisis: {
         Args: { p_worker_id: string }
         Returns: {
@@ -5326,6 +5531,14 @@ export type Database = {
         | "deteccion_objetos"
         | "motor_reglas"
         | "llm"
+      tipo_territorio:
+        | "municipio"
+        | "comuna"
+        | "corregimiento"
+        | "barrio"
+        | "vereda"
+        | "area_institucional"
+        | "area_especial"
       tipo_valor_hecho: "texto" | "numero" | "booleano"
       tipo_vehiculo:
         | "carro"
@@ -5634,6 +5847,15 @@ export const Constants = {
         "deteccion_objetos",
         "motor_reglas",
         "llm",
+      ],
+      tipo_territorio: [
+        "municipio",
+        "comuna",
+        "corregimiento",
+        "barrio",
+        "vereda",
+        "area_institucional",
+        "area_especial",
       ],
       tipo_valor_hecho: ["texto", "numero", "booleano"],
       tipo_vehiculo: [

@@ -1,0 +1,57 @@
+{
+  "descripcion": "Fuentes de los territorios del Valle de Aburrá (public.territorios y public.fuentes_geograficas). preparar_territorios.mjs descarga cada url en crudos/<archivo>, exige su sha256 y escribe la migración de datos 112.",
+  "herramienta": {
+    "nombre": "mapshaper",
+    "version": "0.6.121",
+    "licencia": "MPL-2.0",
+    "url": "https://github.com/mbloch/mapshaper"
+  },
+  "licencia_conjunto": "CC BY-SA 4.0",
+  "modificaciones": "Geometrías simplificadas (10 m barrios y veredas, 20 m municipios vecinos), disueltas (comunas, corregimientos y Medellín a partir de barrios y veredas), recortadas (municipios vecinos sin la parte que se solapa con Medellín), reparadas (st_makevalid) y con coordenadas de 5 decimales.",
+  "fuentes": [
+    {
+      "codigo": "dane_mgn2024_municipios",
+      "archivo": "dane_mgn2024_municipios.geojson",
+      "entidad": "Departamento Administrativo Nacional de Estadística – DANE",
+      "conjunto": "Marco Geoestadístico Nacional 2024 (MGN2024) · municipios",
+      "url": "https://portalgis.dane.gov.co/mparcgis/rest/services/MGN2024/Serv_CapasMGN_2024/FeatureServer/317/query?where=mpio_cdpmp%20IN%20(%2705001%27,%2705079%27,%2705088%27,%2705129%27,%2705212%27,%2705266%27,%2705308%27,%2705360%27,%2705380%27,%2705631%27)&outFields=mpio_cdpmp,mpio_cnmbr&outSR=4326&f=geojson",
+      "licencia": "CC BY 4.0",
+      "atribucion": "Departamento Administrativo Nacional de Estadística – DANE: www.dane.gov.co",
+      "consultado_en": "2026-09-28",
+      "sha256": "cfefed70b717d075b789f50ce1695f0cdd8edeedcc71a2cca6d1633b0c1a261c",
+      "evidencia_licencia": "https://www.arcgis.com/home/item.html?id=513f6215f89f4cc183223598b5b74def",
+      "evidencia_estado": "verificada 2026-09-28: el licenseInfo del ítem «Marco Geoestadístico Nacional (MGN) 2024 – Niveles Geográficos» (DatosDIG_DANE) ofrece la información georreferenciada del DANE bajo Creative Commons y cita la sección 3(a)(1) de CC BY 4.0 con la atribución «Departamento Administrativo Nacional de Estadística - DANE: www.dane.gov.co»",
+      "licencia_url": "https://creativecommons.org/licenses/by/4.0/deed.es"
+    },
+    {
+      "codigo": "geomedellin_barrios_veredas",
+      "archivo": "geomedellin_barrios_veredas.geojson",
+      "entidad": "Distrito Especial de Ciencia, Tecnología e Innovación de Medellín",
+      "conjunto": "GeoMedellín · barrios y veredas (Planeac_Barrio_Vereda_DM)",
+      "url": "https://services1.arcgis.com/FZVaYraI7sEGQ6rF/arcgis/rest/services/Planeac_Barrio_Vereda_DM/FeatureServer/0/query?where=1%3D1&outFields=*&outSR=4326&f=geojson",
+      "licencia": "CC BY-SA 4.0",
+      "atribucion": "Distrito Especial de Ciencia, Tecnología e Innovación de Medellín – GeoMedellín (Departamento Administrativo de Planeación)",
+      "consultado_en": "2026-09-28",
+      "sha256": "775cd5551f0e738ad9fd22829343c99462987fe4518a1767901c5a3cb71bab32",
+      "evidencia_licencia": "https://www.medellin.gov.co/giscatalogacion4/srv/api/records/61a04bc9-2991-4495-8491-7f18f40a2972",
+      "evidencia_estado": "verificar: el registro de catálogo «Barrios y Veredas» no se pudo leer el 2026-09-28 (HTTP 403/404); la licencia se asume igual a la del límite de comunas y corregimientos del mismo catálogo",
+      "licencia_url": "https://creativecommons.org/licenses/by-sa/4.0/deed.es",
+      "confirmar": "confirmar con GeoMedellín: el registro de catálogo «Barrios y Veredas» no se pudo leer; la licencia CC BY-SA 4.0 se asume igual a la del límite de comunas"
+    },
+    {
+      "codigo": "geomedellin_comunas_corregimientos",
+      "archivo": "geomedellin_comunas_corregimientos.json",
+      "entidad": "Distrito Especial de Ciencia, Tecnología e Innovación de Medellín",
+      "conjunto": "GeoMedellín · comunas y corregimientos (comunas_y_corregimientos), nombres oficiales",
+      "url": "https://services1.arcgis.com/FZVaYraI7sEGQ6rF/arcgis/rest/services/comunas_y_corregimientos/FeatureServer/0/query?where=1%3D1&outFields=codigo,nombre&returnGeometry=false&f=json",
+      "licencia": "CC BY-SA 4.0",
+      "atribucion": "Distrito Especial de Ciencia Tecnología e Innovación de Medellín - GeoMedellín - Dato proporcionado por Secretaría de Gestión y Control Territorial",
+      "consultado_en": "2026-09-28",
+      "sha256": "b3ebdca61084c60eae0b98070fce88024091a533784419fda423373c40ee9f66",
+      "evidencia_licencia": "https://www.medellin.gov.co/giscatalogacion/giscatalogacion/api/records/e296bbe3-4ec6-43da-9584-92e86b6f9065",
+      "evidencia_estado": "verificada 2026-09-28: el registro «Límite Catastral de Comunas y Corregimientos» declara CC BY SA (https://creativecommons.org/licenses/by-sa/4.0/deed.es) y exige la cita «Distrito Especial de Ciencia Tecnología e Innovación de Medellín - GeoMedellín - Dato proporcionado por Secretaría de Gestión y Control Territorial»; añade «La información no puede ser comercializada o transferida» y «La información descargada no es valida como certificación o prueba»",
+      "licencia_url": "https://creativecommons.org/licenses/by-sa/4.0/deed.es",
+      "confirmar": "confirmar con GeoMedellín: la cláusula «La información no puede ser comercializada o transferida» del registro no es compatible con CC BY-SA 4.0"
+    }
+  ]
+}

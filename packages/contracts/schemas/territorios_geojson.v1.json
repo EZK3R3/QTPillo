@@ -1,0 +1,195 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/territorios_geojson.v1.json",
+  "title": "territorios_geojson.v1",
+  "description": "Geometrías de las divisiones territoriales de una ciudad para el mapa territorial del backoffice: salida de public.territorios_geojson(p_ciudad_id, p_nivel, p_padre_id) (validador y administrador). Es una FeatureCollection GeoJSON (RFC 7946, WGS 84, longitud antes que latitud, 5 decimales) con dos miembros propios: version y meta. Trae los territorios del nivel pedido, todos o solo los descendientes de padre_id, ordenados por id y sin repetir (lo garantiza la función; mapa_territorial_contracts.py lo comprueba). Cada feature lleva el polígono simplificado y properties con nombre, tipo, nivel, padre, área y punto de etiqueta; meta lleva la licencia del conjunto derivado y todas las fuentes, que la web muestra como atribución. Sin datos de reportes: el conteo por territorio es mapa_territorial.v1.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["type", "version", "meta", "features"],
+  "properties": {
+    "type": { "type": "string", "const": "FeatureCollection" },
+    "version": { "type": "integer", "const": 1 },
+    "meta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ciudad_id", "nivel", "padre_id", "licencia_conjunto", "fuentes"],
+      "properties": {
+        "ciudad_id": { "$ref": "#/$defs/ciudad_id" },
+        "nivel": { "$ref": "#/$defs/nivel" },
+        "padre_id": {
+          "description": "Territorio cuyos descendientes del nivel pedido se devuelven; null devuelve el nivel completo de la ciudad.",
+          "anyOf": [{ "$ref": "#/$defs/territorio_id" }, { "type": "null" }]
+        },
+        "licencia_conjunto": {
+          "description": "Licencia del conjunto derivado que sirve la base: CC BY-SA 4.0 en cuanto alguna fuente lo es (compartir igual).",
+          "$ref": "#/$defs/licencia"
+        },
+        "fuentes": {
+          "description": "Todas las fuentes de public.fuentes_geograficas, se pida el nivel que se pida: la atribución y la licencia compartir igual acompañan siempre al conjunto.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10,
+          "items": { "$ref": "#/$defs/fuente" }
+        }
+      }
+    },
+    "features": {
+      "type": "array",
+      "maxItems": 400,
+      "items": { "$ref": "#/$defs/feature" }
+    }
+  },
+  "$defs": {
+    "ciudad_id": {
+      "description": "Código DANE de la ciudad (public.ciudades.codigo_dane).",
+      "type": "string",
+      "minLength": 5,
+      "maxLength": 5,
+      "pattern": "^[0-9]{5}$"
+    },
+    "nivel": {
+      "description": "1 municipio, 2 comuna, corregimiento o área especial, 3 barrio, vereda, área institucional o área especial.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3
+    },
+    "territorio_id": {
+      "description": "Identificador jerárquico de public.territorios: M<DANE> en el nivel 1, <padre>-C<comuna> en el 2 y <padre>-B<barrio> en el 3; todo id empieza por el de su padre seguido de un guion.",
+      "type": "string",
+      "minLength": 6,
+      "maxLength": 22,
+      "pattern": "^M[0-9]{5}(-C[0-9A-Z]{2,4}(-B[0-9A-Z]{1,8})?)?$"
+    },
+    "tipo_territorio": {
+      "description": "Enum public.tipo_territorio.",
+      "type": "string",
+      "enum": ["municipio", "comuna", "corregimiento", "barrio", "vereda", "area_institucional", "area_especial"]
+    },
+    "licencia": {
+      "type": "string",
+      "enum": ["CC BY 4.0", "CC BY-SA 4.0"]
+    },
+    "fuente": {
+      "description": "Fila de public.fuentes_geograficas sin su huella SHA-256 de archivo (que se verifica al regenerar los datos, no en el cliente).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["codigo", "entidad", "conjunto", "url", "licencia", "atribucion", "consultado_en"],
+      "properties": {
+        "codigo": { "type": "string", "minLength": 3, "maxLength": 40, "pattern": "^[a-z0-9_]{3,40}$" },
+        "entidad": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "conjunto": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "url": { "type": "string", "minLength": 9, "maxLength": 500, "format": "uri", "pattern": "^https://" },
+        "licencia": { "$ref": "#/$defs/licencia" },
+        "atribucion": { "type": "string", "minLength": 10, "maxLength": 300 },
+        "consultado_en": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "format": "date",
+          "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$"
+        }
+      }
+    },
+    "posicion": {
+      "description": "[longitud, latitud] en grados WGS 84 (RFC 7946); el rango de cada eje lo comprueba mapa_territorial_contracts.py.",
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": { "type": "number", "minimum": -180, "maximum": 180 }
+    },
+    "multipoligono": {
+      "description": "Geometría GeoJSON MultiPolygon de extensions.st_asgeojson(geom, 5): polígonos, anillos (el primero exterior) y anillos cerrados de al menos cuatro posiciones.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "coordinates"],
+      "properties": {
+        "type": { "type": "string", "const": "MultiPolygon" },
+        "coordinates": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1000,
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "items": {
+              "type": "array",
+              "minItems": 4,
+              "maxItems": 50000,
+              "items": { "$ref": "#/$defs/posicion" }
+            }
+          }
+        }
+      }
+    },
+    "propiedades": {
+      "description": "Atributos del territorio; cp es el punto de etiqueta [longitud, latitud], dentro del polígono. El tipo, el formato del id y el padre dependen del nivel, igual que en las restricciones de public.territorios.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "nombre", "tipo", "nivel", "padre_id", "area_km2", "cp", "tiene_hijos"],
+      "properties": {
+        "id": { "$ref": "#/$defs/territorio_id" },
+        "nombre": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "tipo": { "$ref": "#/$defs/tipo_territorio" },
+        "nivel": { "$ref": "#/$defs/nivel" },
+        "padre_id": { "anyOf": [{ "$ref": "#/$defs/territorio_id" }, { "type": "null" }] },
+        "area_km2": {
+          "description": "Área en km² calculada en una proyección de áreas iguales, con tres decimales.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 100000
+        },
+        "cp": { "$ref": "#/$defs/posicion" },
+        "tiene_hijos": {
+          "description": "true cuando el territorio tiene divisiones en el nivel siguiente (se puede profundizar).",
+          "type": "boolean"
+        }
+      },
+      "allOf": [
+        {
+          "if": { "required": ["nivel"], "properties": { "nivel": { "const": 1 } } },
+          "then": {
+            "properties": {
+              "id": { "pattern": "^M[0-9]{5}$" },
+              "tipo": { "const": "municipio" },
+              "padre_id": { "type": "null" }
+            }
+          }
+        },
+        {
+          "if": { "required": ["nivel"], "properties": { "nivel": { "const": 2 } } },
+          "then": {
+            "properties": {
+              "id": { "pattern": "^M[0-9]{5}-C[0-9A-Z]{2,4}$" },
+              "tipo": { "enum": ["comuna", "corregimiento", "area_especial"] },
+              "padre_id": { "type": "string", "pattern": "^M[0-9]{5}$" }
+            }
+          }
+        },
+        {
+          "if": { "required": ["nivel"], "properties": { "nivel": { "const": 3 } } },
+          "then": {
+            "properties": {
+              "id": { "pattern": "^M[0-9]{5}-C[0-9A-Z]{2,4}-B[0-9A-Z]{1,8}$" },
+              "tipo": { "enum": ["barrio", "vereda", "area_institucional", "area_especial"] },
+              "padre_id": { "type": "string", "pattern": "^M[0-9]{5}-C[0-9A-Z]{2,4}$" },
+              "tiene_hijos": { "const": false }
+            }
+          }
+        }
+      ]
+    },
+    "feature": {
+      "description": "Un territorio. id repite properties.id para que el mapa lo use como nombre de la región.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "geometry", "properties"],
+      "properties": {
+        "type": { "type": "string", "const": "Feature" },
+        "id": { "$ref": "#/$defs/territorio_id" },
+        "geometry": { "$ref": "#/$defs/multipoligono" },
+        "properties": { "$ref": "#/$defs/propiedades" }
+      }
+    }
+  }
+}

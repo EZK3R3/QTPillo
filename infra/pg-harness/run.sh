@@ -19,6 +19,9 @@
 #            HARNESS_PRUEBAS (vacía = todas) — con --tests, solo los archivos de supabase/tests
 #            cuyo nombre casa con alguno de estos patrones separados por espacio
 #            (p. ej. "04_* 48_* 104_*"); la suite completa la corre el CI
+#            HARNESS_POSTGIS (stubs | real) — stubs (por defecto): stubs_postgis.sql y
+#            adapt_postgis.sed; real: la extensión postgis del clúster, sin stubs ni
+#            sustituciones de PostGIS
 # Con --tests, además de pgTAP, carga cada perfil con qtpillo_pixelguard.perfil.cargar_perfil.
 # Qué verifica y qué no: infra/pg-harness/README.md
 # =============================================================================
@@ -37,6 +40,7 @@ REMOTO_ULTIMA="${HARNESS_REMOTO_ULTIMA:-20260910000100}"
 REMOTO_OMITIDAS="${HARNESS_REMOTO_OMITIDAS-20260909000099}"
 REMOTO_REPARADAS="${HARNESS_REMOTO_REPARADAS:-}"
 HUELLA="${HARNESS_HUELLA:-}"
+POSTGIS="${HARNESS_POSTGIS:-stubs}"
 # read -a no expande comodines: los patrones se comparan con [[ == ]] contra cada nombre.
 read -r -a PATRONES_PRUEBAS <<< "${HARNESS_PRUEBAS:-}"
 RUN_TESTS=0; KEEP=0
@@ -56,6 +60,7 @@ done
 [[ "$REMOTO_ULTIMA" =~ ^[0-9]{14}$ ]] || { echo 'HARNESS_REMOTO_ULTIMA debe ser una versión de 14 dígitos.' >&2; exit 2; }
 [[ "$REMOTO_OMITIDAS" =~ ^([0-9]{14}( [0-9]{14})*)?$ ]] || { echo 'HARNESS_REMOTO_OMITIDAS debe ser una lista de versiones de 14 dígitos separadas por espacio.' >&2; exit 2; }
 [[ "$REMOTO_REPARADAS" =~ ^([0-9]{14}( [0-9]{14})*)?$ ]] || { echo 'HARNESS_REMOTO_REPARADAS debe ser una lista de versiones de 14 dígitos separadas por espacio.' >&2; exit 2; }
+[[ "$POSTGIS" =~ ^(stubs|real)$ ]] || { echo 'HARNESS_POSTGIS debe ser stubs o real.' >&2; exit 2; }
 PYTHON="${PYTHON:-python}"
 if [ "$RUN_TESTS" = 1 ]; then "$PYTHON" --version >/dev/null; fi
 
@@ -72,8 +77,18 @@ log "Base $DB (recreada)"
 psql -w -v ON_ERROR_STOP=1 -q -d postgres -c "drop database if exists $DB with (force)"
 psql -w -v ON_ERROR_STOP=1 -q -d postgres -c "create database $DB encoding 'UTF8'"
 
-log "Stubs de plataforma"
+log "Stubs de plataforma · PostGIS $POSTGIS"
 psql_db -f "$HARNESS/stubs.sql"
+if [ "$POSTGIS" = stubs ]; then
+  psql_db -f "$HARNESS/stubs_postgis.sql"
+else
+  # La extensión la crea el lote 01 (`create extension if not exists postgis with schema
+  # extensions`); aquí solo se comprueba que el clúster la tiene instalada.
+  if [ "$(psql_db -Atc "select count(*) from pg_available_extensions where name = 'postgis'")" != 1 ]; then
+    echo 'HARNESS_POSTGIS=real exige la extensión postgis instalada en el clúster.' >&2
+    exit 2
+  fi
+fi
 
 # pgTAP como SQL plano en el esquema `tap` (sin instalar la extensión)
 if [ "$RUN_TESTS" = 1 ]; then
@@ -91,7 +106,9 @@ if [ "$RUN_TESTS" = 1 ]; then
 fi
 
 # Migraciones adaptadas
-adapt() { sed -f "$HARNESS/adapt.sed" "$1" > "$WORK/$(basename "$1")"; echo "$WORK/$(basename "$1")"; }
+SED_SCRIPTS=(-f "$HARNESS/adapt.sed")
+if [ "$POSTGIS" = stubs ]; then SED_SCRIPTS+=(-f "$HARNESS/adapt_postgis.sed"); fi
+adapt() { sed "${SED_SCRIPTS[@]}" "$1" > "$WORK/$(basename "$1")"; echo "$WORK/$(basename "$1")"; }
 
 version() { local b; b="$(basename "$1")"; printf '%s' "${b%%_*}"; }
 

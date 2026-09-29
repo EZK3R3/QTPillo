@@ -1,7 +1,7 @@
 -- =============================================================================
 -- QTPillo · test 22 · EXECUTE de funciones en public y antifraude
 -- Cubre E1.3 y E11 (sdd/reto1-bo-base-datos/spec) y E8 (sdd/reto1-api-custodia-conector/spec)
--- · valida lotes 31, 36, 42, 48, 73 y 99
+-- · valida lotes 31, 36, 42, 48, 73, 99 y 111
 -- Garantia: anon y authenticated ejecutan solo su lista blanca de funciones (la medicion
 -- de uso, registrar_eventos_uso, es solo de anon); una funcion
 -- nueva no hereda EXECUTE para anon, authenticated ni los roles de conexion
@@ -43,7 +43,8 @@ where n.nspname in ('public','antifraude') and p.prokind = 'f'
     'rotar_cliente_integracion','cambiar_activo_cliente_integracion',
     'crear_borrador_perfil','publicar_configuracion','registrar_clave_firma',
     'reservar_analisis_simulacion','publicar_corpus_cnt','publicar_fuente_normativa',
-    'metricas_operacion','metricas_uso'))
+    'metricas_operacion','metricas_uso','territorios_geojson','mapa_territorial_reportes',
+    'detalle_territorial_reportes'))
 order by r.rol, n.nspname, p.proname;
 
 -- E11: el comportamiento efectivo del DEFAULT, no su representacion, para todos los roles
@@ -92,7 +93,10 @@ from (values ('public.app_es_administrador()'), ('public.mis_reportes()'),
   ('public.publicar_configuracion(text,jsonb,text)'),
   ('public.registrar_clave_firma(text,text,uuid)'),
   ('public.reservar_analisis_simulacion(uuid)'),
-  ('public.publicar_fuente_normativa(jsonb)')) v(f);
+  ('public.publicar_fuente_normativa(jsonb)'),
+  ('public.territorios_geojson(text,smallint,text)'),
+  ('public.mapa_territorial_reportes(text,date,date,smallint,text,text[],public.estado_reporte[],text[],public.tipo_vehiculo[])'),
+  ('public.detalle_territorial_reportes(text,date,date,text[],public.estado_reporte[],text[],public.tipo_vehiculo[])')) v(f);
 
 select is(pg_temp.puede('anon', 'public.limites_captura()'), true, 'anon conserva limites de captura');
 
