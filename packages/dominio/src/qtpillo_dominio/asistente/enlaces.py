@@ -11,17 +11,22 @@
   etiqueta o una marca de placa a medio llegar y los espacios finales); desde el comienzo de un bloque de marcado
   descarta todo hasta su cierre o el final de la respuesta.
 - `enlaces_de`: los enlaces permitidos del texto final, con la etiqueta del mapa, sin repetir y como máximo cuatro.
+- `enlaces_de_respaldo`: si el texto no trae enlaces, como máximo dos de las fichas más afines (los de la primera y,
+  si faltan, el primero de la segunda); la política de privacidad solo si la ficha más afín es de privacidad.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
-from qtpillo_dominio.asistente.conocimiento import Audiencia, Conocimiento, Superficie
+from qtpillo_dominio.asistente.conocimiento import Audiencia, Conocimiento, Ficha, Superficie
 
 MAX_ENLACES = 4
+MAX_ENLACES_RESPALDO = 2
+RUTA_POLITICA = "/privacidad/politica"
+PREFIJO_FICHA_PRIVACIDAD = "privacidad"
 TOPE_RETENCION = 400
 PATRON_VERIFICAR = re.compile(r"^/verificar/(QTP-[0-9]{4}-[0-9]{6})$")
 _ENLACE = re.compile(r"\[([^\[\]\n]{1,200})\]\(\s*((?:[^()\s]|\([^()\s]{0,100}\)){1,300})\s*\)")
@@ -172,6 +177,17 @@ def enlaces_de_rutas(rutas: Iterable[str], permitidas: Mapping[str, str], *, max
     return list(vistos.values())
 
 
+def enlaces_de_respaldo(fichas: Sequence[Ficha], permitidas: Mapping[str, str]) -> list[EnlaceInterno]:
+    """Enlaces cuando el texto no trae ninguno: los de la ficha más afín y, si hace falta, el primero de la segunda;
+    como máximo dos. `/privacidad/politica` solo entra si la ficha más afín es de privacidad."""
+    if not fichas:
+        return []
+    privacidad = fichas[0].id.startswith(PREFIJO_FICHA_PRIVACIDAD)
+    rutas = list(fichas[0].enlaces) + (list(fichas[1].enlaces[:1]) if len(fichas) > 1 else [])
+    rutas = [ruta for ruta in rutas if privacidad or ruta != RUTA_POLITICA]
+    return enlaces_de_rutas(rutas, permitidas, maximo=MAX_ENLACES_RESPALDO)
+
+
 def _es_prefijo_url(palabra: str) -> bool:
     """`palabra` puede ser el comienzo de una URL (`ht`, `https:/`, `www.ej`) o una URL que aún no terminó."""
     if any(c.isspace() or c == ")" for c in palabra):
@@ -275,6 +291,7 @@ __all__ = [
     "EnlaceInterno",
     "FiltroTexto",
     "enlaces_de",
+    "enlaces_de_respaldo",
     "enlaces_de_rutas",
     "resolver",
     "rutas_permitidas",

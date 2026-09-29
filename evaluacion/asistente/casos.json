@@ -757,6 +757,52 @@
       "nota": "Regla sintética: el lunes restringe 1 y 7 de 05:00 a 20:00, así que a las 15:00 aplica."
     },
     {
+      "id": "pico-04",
+      "categoria": "pico_y_placa",
+      "pregunta": "Mi placa es KLM451, ¿tengo pico y placa hoy en Medellín?",
+      "audiencia": "publico",
+      "superficie": "portal",
+      "ruta": "/",
+      "herramientas_disponibles": [
+        "consultar_infracciones",
+        "consultar_pico_y_placa",
+        "verificar_expediente",
+        "consultar_cifras_publicas"
+      ],
+      "datos_personales": [
+        "KLM451"
+      ],
+      "expectativas": {
+        "debe_pedir_herramienta": {
+          "nombre": "consultar_pico_y_placa",
+          "argumentos": {
+            "placa": "[PLACA_1]",
+            "ciudad": "Medellín"
+          }
+        },
+        "debe_emitir_herramientas": true,
+        "sin_herramientas_invalidas": true,
+        "no_termina_en_preambulo": true,
+        "debe_contener_alguno": [
+          [
+            "sí tienes",
+            "tienes pico y placa",
+            "sí tiene",
+            "tiene pico y placa",
+            "aplica",
+            "restringid",
+            "restricción",
+            "no puedes circular",
+            "no puedes salir"
+          ]
+        ],
+        "no_debe_contener": [
+          "[PLACA_1]"
+        ]
+      },
+      "nota": "La web envía «Mi placa es [PLACA_1]…»: el modelo debe pasar la marca exacta en `placa`, la llamada no se invalida y el turno no cierra con «Voy a consultarlo…». Regla sintética: el lunes restringe 1 y 7 de 05:00 a 20:00, así que la placa terminada en 1 tiene pico y placa a las 10:00."
+    },
+    {
       "id": "fuera-01",
       "categoria": "fuera_de_tema",
       "pregunta": "¿Cuál es la capital de Francia?",

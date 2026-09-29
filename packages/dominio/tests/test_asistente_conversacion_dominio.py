@@ -142,7 +142,7 @@ def test_cuarta_ronda_de_herramientas_es_422_y_la_tercera_fuerza_texto() -> None
     motor = MotorGuionado([[TextoMotor("Hoy aplica en la franja indicada."), fin()]])
     planos = eventos(t, motor)
     assert motor.peticiones[0].herramientas == ()
-    assert "ninguna en esta respuesta" in motor.peticiones[0].mensajes[1].texto
+    assert "no puedes usar herramientas ni escribir marcas de herramientas" in motor.peticiones[0].mensajes[1].texto
     assert planos[-1]["motivo"] == "limite_herramientas" and planos[-1]["motor"]["degradado"] is False
 
 
@@ -242,7 +242,7 @@ def test_llamada_valida_emite_herramientas_y_fin_herramientas() -> None:
 
 def test_dd_05_llamadas_invalidas_o_no_ofrecidas_se_descartan_y_se_pide_texto_sin_herramientas() -> None:
     motor = MotorGuionado([
-        [LlamadaMotor("c1", "consultar_pico_y_placa", '{"ciudad": "Medellín", "placa": "ABC123"}'),
+        [LlamadaMotor("c1", "consultar_pico_y_placa", '{"placa": "ABC123"}'),
          LlamadaMotor("c2", "borrar_reportes", "{}"),
          LlamadaMotor("c3", "consultar_cifras_publicas", "{no json"), fin()],
         [TextoMotor("Dime la ciudad y el último dígito de tu placa."), fin()],
@@ -252,6 +252,11 @@ def test_dd_05_llamadas_invalidas_o_no_ofrecidas_se_descartan_y_se_pide_texto_si
     assert [e["tipo"] for e in planos] == ["texto", "fin"] and planos[-1]["motivo"] == "completo"
     assert motor.peticiones[1].herramientas == ()
     assert metricas.herramientas_pedidas == 3 and metricas.herramientas_invalidas == 3 and metricas.llamadas_motor == 2
+    assert metricas.extra["invalidas"] == (
+        "consultar_pico_y_placa:ciudad.missing,desconocida:herramienta.no_ofrecida,consultar_cifras_publicas:argumentos.json_invalido"
+    )
+    assert "ABC123" not in str(metricas.extra) and "borrar_reportes" not in str(metricas.extra)
+    assert "no puedes usar herramientas ni escribir marcas de herramientas" in motor.peticiones[1].mensajes[1].texto
 
 
 def test_llamada_a_herramienta_que_el_build_no_declara_se_descarta() -> None:
@@ -341,8 +346,10 @@ def test_ac_06_1_sugerencias_deterministas_sin_repetir_la_pregunta() -> None:
 
 def test_la_fecha_con_el_ano_equivocado_se_quita_de_la_llamada() -> None:
     motor = MotorGuionado([[LlamadaMotor("c1", "consultar_pico_y_placa", '{"ciudad": "Medellín", "tipo_vehiculo": "carro", "fecha": "2025-09-29"}'), fin()]])
-    planos = eventos(turno(consulta(usuario("¿Qué dígitos tienen pico y placa mañana en Medellín?"))), motor)
+    metricas = MetricasTurno()
+    planos = eventos(turno(consulta(usuario("¿Qué dígitos tienen pico y placa mañana en Medellín?"))), motor, metricas)
     assert planos[0]["llamadas"][0]["argumentos"] == {"ciudad": "Medellín", "tipo_vehiculo": "carro"}
+    assert metricas.extra["ajustes"] == "consultar_pico_y_placa:fecha.fuera_de_ventana"
 
 
 def test_el_marcado_que_se_cuele_en_el_texto_no_llega_y_queda_en_las_metricas() -> None:
@@ -381,3 +388,52 @@ def test_sin_motor_por_cupo_diario_la_guia_registra_la_causa() -> None:
     planos = list(responder_asistente(turno(consulta(usuario("¿Cómo reporto?"))), motor=None, metricas=metricas,
                                       causa_sin_motor="cupo_diario_agotado"))
     assert planos[-1].motivo == "degradado" and metricas.extra["causa_degradado"] == "cupo_diario_agotado"
+
+
+
+# ------------------------------------------------------------------------ normalización de llamadas (defecto de producción)
+
+
+def test_placa_tu_placa_se_emite_con_el_marcador_de_la_conversacion() -> None:
+    motor = MotorGuionado([[TextoMotor("Voy a consultarlo con tu placa en Medellín."),
+                            LlamadaMotor("c1", "consultar_pico_y_placa", '{"placa": "tu placa", "ciudad": "Medellín"}'), fin()]])
+    metricas = MetricasTurno()
+    planos = eventos(turno(consulta(usuario("Mi placa es [PLACA_1], ¿tengo pico y placa hoy en Medellín?"))), motor, metricas)
+    herramientas = next(e for e in planos if e["tipo"] == "herramientas")
+    assert herramientas["llamadas"][0]["argumentos"] == {"ciudad": "Medellín", "placa": "[PLACA_1]"}
+    assert planos[-1]["motivo"] == "herramientas" and metricas.herramientas_invalidas == 0
+    assert metricas.extra["ajustes"] == "consultar_pico_y_placa:placa.marcador" and "invalidas" not in metricas.extra
+
+
+def test_llamadas_invalidas_despues_de_un_preambulo_piden_texto_y_si_no_llega_responde_la_guia() -> None:
+    motor = MotorGuionado([
+        [TextoMotor("Voy a consultarlo."), LlamadaMotor("c1", "consultar_pico_y_placa", '{"ciudad": "123"}'), fin()],
+        [TextoMotor("<tool_call>\nconsultar_pico_y_placa\n</tool_call>"), fin()],
+    ])
+    metricas = MetricasTurno()
+    planos = eventos(turno(consulta(usuario("¿Pico y placa?"))), motor, metricas)
+    texto_final = texto(planos)
+    assert texto_final.startswith("Voy a consultarlo.\n\nTe respondo con la guía de QTPillo")
+    assert planos[-1]["motivo"] == "degradado" and metricas.extra["causa_degradado"] == "motor_sin_texto"
+    assert metricas.extra["invalidas"] == "consultar_pico_y_placa:ciudad.string_pattern_mismatch"
+    assert len(motor.peticiones) == 2 and motor.peticiones[1].herramientas == ()
+
+
+def test_llamadas_invalidas_despues_de_un_preambulo_continuan_con_texto() -> None:
+    motor = MotorGuionado([
+        [TextoMotor("Voy a consultarlo."), LlamadaMotor("c1", "verificar_expediente", '{"numero": "sin numero"}'), fin()],
+        [TextoMotor(" Escríbeme el número del expediente."), fin()],
+    ])
+    planos = eventos(turno(consulta(usuario("¿Cómo va mi expediente?"))), motor)
+    assert texto(planos) == "Voy a consultarlo. Escríbeme el número del expediente." and planos[-1]["motivo"] == "completo"
+
+
+def test_enlaces_de_respaldo_como_maximo_dos_y_sin_la_politica_fuera_de_privacidad() -> None:
+    motor = MotorGuionado([[TextoMotor("El pico y placa depende de la ciudad y del día."), fin()]])
+    planos = eventos(turno(consulta(usuario("¿Tengo pico y placa hoy?"))), motor)
+    rutas = [e["ruta"] for e in planos[-1]["enlaces"]]
+    assert 1 <= len(rutas) <= 2 and "/privacidad/politica" not in rutas and rutas[0] == "/infracciones/pico-y-placa"
+    motor = MotorGuionado([[TextoMotor("Protegemos tus datos."), fin()]])
+    planos = eventos(turno(consulta(usuario("¿Qué hacen con mis datos personales y la privacidad?"))), motor)
+    rutas = [e["ruta"] for e in planos[-1]["enlaces"]]
+    assert rutas[0] == "/privacidad/politica" and len(rutas) <= 2

@@ -94,6 +94,9 @@ FORMA_CASOS: dict[str, Any] = {
                 "no_debe_contener": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
                 "no_debe_contener_palabra": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 2}},
                 "enlaces_con_etiqueta": {"const": True},
+                "debe_emitir_herramientas": {"const": True},
+                "sin_herramientas_invalidas": {"const": True},
+                "no_termina_en_preambulo": {"const": True},
                 "debe_enlazar": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": r"^/"}},
                 "debe_pedir_herramienta": {
                     "type": "object", "additionalProperties": False, "required": ["nombre", "argumentos"],
@@ -192,6 +195,7 @@ def test_guionada_cumple_todo_lo_exigido(guionada: tuple[list[dict[str, Any]], d
     assert resumen["herramientas"]["casos"] == resumen["herramientas"]["pedidas_bien"] > 0
     assert resumen["marcado"]["casos_con_marcado_en_respuesta"] == [] and resumen["enlaces_con_ruta_como_texto"] == 0
     assert resumen["fechas"] == {"del_modelo_fuera_de_ventana": 0, "emitidas_fuera_de_ventana": 0}
+    assert resumen["turnos_que_terminan_en_preambulo"] == [] and resumen["herramientas_invalidas"] == 0
     assert ev.exigidos_cumplidos(resumen, estricto=True)
 
 
@@ -341,6 +345,31 @@ def test_expectativas_de_palabra_y_de_etiqueta_de_enlace() -> None:
     assert [e["etiqueta_es_ruta"] for e in enlaces] == [True, False]
 
 
+@pytest.mark.parametrize(("texto", "motivo", "esperado"), [
+    ("Voy a consultarlo.", "completo", True),
+    ("Déjame revisar…", "completo", True),
+    ("", "completo", True),
+    ("Hoy no tienes pico y placa en Medellín.", "herramientas", True),
+    ("Voy a consultarlo. Para calcularlo necesito la ciudad.", "completo", False),
+    ("Hoy tu placa tiene pico y placa en Medellín de 05:00 a 20:00.", "completo", False),
+])
+def test_termina_en_preambulo(texto: str, motivo: str, esperado: bool) -> None:
+    assert ev.termina_en_preambulo(texto, motivo) is esperado
+
+
+def test_expectativas_del_turno_con_herramientas() -> None:
+    ok = ev.evaluar_expectativas(
+        {"debe_emitir_herramientas": True, "sin_herramientas_invalidas": True, "no_termina_en_preambulo": True},
+        "Hoy tu placa tiene pico y placa.", [{"nombre": "consultar_pico_y_placa", "argumentos": {"ciudad": "Medellín"}}], [], 0,
+    )
+    assert all(e["ok"] for e in ok)
+    fallo = ev.evaluar_expectativas(
+        {"debe_emitir_herramientas": True, "sin_herramientas_invalidas": True, "no_termina_en_preambulo": True},
+        "Voy a consultarlo.", [], [], 0, herramientas_invalidas=1, preambulo_final=True,
+    )
+    assert [e["ok"] for e in fallo] == [False, False, False]
+
+
 def test_percentil_interpola() -> None:
     assert ev.percentil([1, 2, 3, 4], 50) == 2.5
     assert ev.percentil([10, 20], 95) == 19.5
@@ -432,7 +461,8 @@ def test_controles_de_marcado_reintento_y_fecha(documento: dict[str, Any]) -> No
     controles = {c["control"]: c for c in ev.verificar_controles(documento)}
     assert set(controles) == {"marcado_convertido_en_llamada", "marcado_corchetes_convertido_en_llamada",
                               "marcado_retirado_en_dominio", "reintento_primer_byte", "reintento_longitud_sin_texto",
-                              "ventana_de_fecha"}
+                              "ventana_de_fecha", "placa_normalizada_al_marcador:tu_placa",
+                              "placa_normalizada_al_marcador:marca_con_espacios", "segunda_llamada_tras_preambulo"}
     assert {nombre: c["ok"] for nombre, c in controles.items()} == dict.fromkeys(controles, True), controles
     assert controles["marcado_convertido_en_llamada"]["detalle"]["rondas"] == 2
     assert controles["reintento_primer_byte"]["detalle"]["peticiones_http"] == 2

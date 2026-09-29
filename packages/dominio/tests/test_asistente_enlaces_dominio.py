@@ -202,3 +202,31 @@ def test_a11_un_determinante_ante_la_marca_no_se_duplica(texto: str, esperado: s
     assert sanear(texto, PUBLICO) == esperado
     filtro = FiltroTexto(PUBLICO)
     assert "".join(filtro.alimentar(texto[i : i + tamano]) for i in range(0, len(texto), tamano)) + filtro.cerrar() == esperado
+
+
+
+# ------------------------------------------------------------------------ enlaces de respaldo
+
+
+def ficha(id_ficha: str, enlaces: tuple[str, ...]):  # noqa: ANN201
+    from qtpillo_dominio.asistente.conocimiento import Ficha
+
+    return Ficha(id=id_ficha, titulo="Título", audiencia="publico", palabras_clave=("a", "b", "c"), contenido="Texto.",
+                 enlaces=enlaces, preguntas=("¿Pregunta?",), fuentes=("docs/arquitectura/asistente.md",))
+
+
+def test_respaldo_como_en_produccion_sin_la_politica_ni_ruido() -> None:
+    from qtpillo_dominio.asistente.enlaces import enlaces_de_respaldo
+
+    permitidas = {**PUBLICO, "/infracciones": "Infracciones y valores"}
+    fichas = [ficha("infracciones.pico-y-placa", ("/infracciones/pico-y-placa",)),
+              ficha("asistente.sobre", ("/privacidad/politica", "/como-funciona")),
+              ficha("infracciones.valores", ("/infracciones",))]
+    assert [e.ruta for e in enlaces_de_respaldo(fichas, permitidas)] == ["/infracciones/pico-y-placa"]
+    fichas[1] = ficha("guia.pasos", ("/como-funciona", "/reportar"))
+    assert [e.ruta for e in enlaces_de_respaldo(fichas, permitidas)] == ["/infracciones/pico-y-placa", "/como-funciona"]
+    tres = [ficha("guia.pasos", ("/reportar", "/como-funciona", "/mis-reportes")), ficha("otra.x", ("/contacto",))]
+    assert [e.ruta for e in enlaces_de_respaldo(tres, permitidas)] == ["/reportar", "/como-funciona"]
+    privacidad = [ficha("privacidad.datos", ("/privacidad/politica",)), ficha("guia.pasos", ("/reportar",))]
+    assert [e.ruta for e in enlaces_de_respaldo(privacidad, permitidas)] == ["/privacidad/politica", "/reportar"]
+    assert enlaces_de_respaldo([], permitidas) == []

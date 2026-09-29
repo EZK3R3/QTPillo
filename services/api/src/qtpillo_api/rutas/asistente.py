@@ -79,13 +79,15 @@ def conocimiento_de(request: Request) -> Conocimiento:
 def _registrar(metricas: MetricasTurno, inicio: float, primer_texto: float | None, cancelado: bool) -> None:
     ms = lambda t: None if t is None else round((t - inicio) * 1000)  # noqa: E731
     _log.info(
-        "asistente_respuesta audiencia=%s motivo=%s degradado=%s causa=%s causa_motor=%s marcado_retirado=%s error=%s "
+        "asistente_respuesta audiencia=%s motivo=%s degradado=%s causa=%s causa_motor=%s marcado_retirado=%s invalidas=%s "
+        "ajustes=%s error=%s "
         "rondas=%d llamadas_motor=%d "
         "herramientas_pedidas=%d herramientas_invalidas=%d herramientas_emitidas=%d ocultaciones=%d caracteres=%d "
         "tokens_entrada=%s tokens_salida=%s primer_texto_ms=%s duracion_ms=%s cancelado=%s modelo=%s "
         "prompt_version=%s conocimiento_version=%s",
         metricas.audiencia, metricas.motivo, metricas.degradado, metricas.extra.get("causa_degradado"),
-        metricas.extra.get("causa_motor"), bool(metricas.extra.get("marcado_retirado")), metricas.error,
+        metricas.extra.get("causa_motor"), bool(metricas.extra.get("marcado_retirado")), metricas.extra.get("invalidas"),
+        metricas.extra.get("ajustes"), metricas.error,
         metricas.rondas, metricas.llamadas_motor, metricas.herramientas_pedidas, metricas.herramientas_invalidas,
         metricas.herramientas_emitidas, metricas.ocultaciones, metricas.caracteres, metricas.tokens_entrada,
         metricas.tokens_salida, ms(primer_texto), ms(time.monotonic()), cancelado, metricas.modelo,

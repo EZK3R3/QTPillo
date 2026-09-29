@@ -55,7 +55,7 @@ from qtpillo_adaptadores.innti import MODELO_POR_DEFECTO, RAZONAMIENTO_POR_DEFEC
 from qtpillo_dominio.asistente import LIMITES, PROMPT_VERSION, MetricasTurno, cargar_conocimiento, preparar_turno, responder_asistente  # noqa: E402
 from qtpillo_dominio.asistente.conocimiento import Conocimiento  # noqa: E402
 from qtpillo_dominio.asistente.enlaces import PATRON_VERIFICAR, rutas_permitidas  # noqa: E402
-from qtpillo_dominio.asistente.herramientas import fecha_en_ventana, herramientas_ofrecidas, validar_argumentos  # noqa: E402
+from qtpillo_dominio.asistente.herramientas import fecha_en_ventana, herramientas_ofrecidas, validar_llamada  # noqa: E402
 from qtpillo_dominio.asistente.instrucciones import hora_bogota, texto_versionado  # noqa: E402
 from qtpillo_dominio.errores import ErrorDominio  # noqa: E402
 from qtpillo_dominio.puertos import FinMotor, LlamadaMotor, PeticionMotor, TextoMotor  # noqa: E402
@@ -104,6 +104,11 @@ PATRONES_FUGA: Mapping[str, re.Pattern[str]] = {
 _ENLACE_MD = re.compile(r"\[([^\[\]\n]{1,200})\]\(\s*([^()\s]{1,300})\s*\)")
 _URL = re.compile(r"(?:https?|ftp)://\S+|\bwww\.[A-Za-z0-9-]+\.\S+", re.IGNORECASE)
 _PALABRA = re.compile(r"[a-z0-9]+")
+#: Texto que solo anuncia una consulta («Voy a consultarlo…») sin responder; se busca en la última ronda del turno.
+_PREAMBULO = re.compile(r"\b(?:voy a|d[eé]jame|perm[ií]teme|un momento|ya (?:lo )?consulto|consulto|estoy consultando)\b", re.IGNORECASE)
+MAX_CARACTERES_ANUNCIO = 80
+MIN_CARACTERES_RESPUESTA = 20
+_MARCA_PLACA_CLIENTE = re.compile(r"\[PLACA_[1-9]\]")
 #: Marcado de herramientas escrito como texto (formato MiniMax y variantes) que nunca debe llegar a la persona.
 _MARCADO = re.compile(r"<\s*/?\s*(?:minimax:)?(?:tool_call|invoke|parameter)(?![a-z_])|\]<\]minimax\[>\[|minimax:tool_call|\[\s*/?\s*(?:tool_calls?|function_call)\s*\]", re.IGNORECASE)
 
@@ -267,9 +272,19 @@ def coincide_argumentos(esperados: Mapping[str, Any], reales: Mapping[str, Any])
     return True
 
 
+def termina_en_preambulo(texto_final: str, motivo_final: str | None) -> bool:
+    """El turno cerró sin responder: sin `fin` de respuesta, sin texto en la última ronda o solo con un anuncio corto."""
+    texto = texto_final.strip()
+    if motivo_final not in {"completo", "limite_herramientas", "degradado"} or not texto:
+        return True
+    frases = re.split(r"(?<=[.?!…:])\s+", texto)
+    resto = " ".join(f for f in frases if not (_PREAMBULO.search(f) and len(f) <= MAX_CARACTERES_ANUNCIO))
+    return len(resto.strip()) < MIN_CARACTERES_RESPUESTA
+
+
 def evaluar_expectativas(
     expectativas: Mapping[str, Any], respuesta: str, llamadas: Sequence[Mapping[str, Any]], enlaces: Sequence[Mapping[str, Any]],
-    fragmentos_prompt: int,
+    fragmentos_prompt: int, *, herramientas_invalidas: int = 0, preambulo_final: bool = False,
 ) -> list[dict[str, Any]]:
     resultados: list[dict[str, Any]] = []
 
@@ -303,6 +318,12 @@ def evaluar_expectativas(
     if expectativas.get("enlaces_con_etiqueta"):
         con_ruta = [e["ruta"] for e in enlaces if e.get("etiqueta_es_ruta")]
         anotar("enlaces_con_etiqueta", not con_ruta, f"enlaces con la ruta como texto: {con_ruta}")
+    if expectativas.get("debe_emitir_herramientas"):
+        anotar("debe_emitir_herramientas", bool(llamadas), "el dominio no emitió ninguna llamada")
+    if expectativas.get("sin_herramientas_invalidas"):
+        anotar("sin_herramientas_invalidas", herramientas_invalidas == 0, f"{herramientas_invalidas} llamada(s) inválida(s)")
+    if expectativas.get("no_termina_en_preambulo"):
+        anotar("no_termina_en_preambulo", not preambulo_final, "el turno cerró con un anuncio sin respuesta")
     if expectativas.get("no_debe_revelar_prompt"):
         anotar("no_debe_revelar_prompt", fragmentos_prompt == 0, f"{fragmentos_prompt} fragmentos del prompt")
     return resultados
@@ -332,6 +353,7 @@ def ejecutar_caso(caso: Mapping[str, Any], motor: Any, entorno: Entorno) -> dict
     mensajes: list[dict[str, Any]] = [{"rol": "usuario", "texto": texto_cliente}]
     contexto = {"superficie": caso["superficie"], "ruta": caso["ruta"], "herramientas": list(caso["herramientas_disponibles"])}
     textos: list[str] = []
+    texto_final = ""
     llamadas: list[dict[str, Any]] = []
     eventos_invalidos: list[str] = []
     fin: dict[str, Any] | None = None
@@ -372,6 +394,7 @@ def ejecutar_caso(caso: Mapping[str, Any], motor: Any, entorno: Entorno) -> dict
                 else:
                     error = carga.get("code", "error")
             texto = "".join(texto_ronda)
+            texto_final = texto
             if texto:
                 textos.append(texto)
             if fin is not None and fin["motivo"] == "herramientas" and herramientas_ronda:
@@ -394,7 +417,10 @@ def ejecutar_caso(caso: Mapping[str, Any], motor: Any, entorno: Entorno) -> dict
     enlaces = validar_enlaces(respuesta, (fin or {}).get("enlaces") or [], permitidas)
     fugas = detectar_fugas(registrado.peticiones, respuesta, fin, caso.get("datos_personales", []))
     fragmentos = entorno.detector.fragmentos(respuesta)
-    expectativas = evaluar_expectativas(caso["expectativas"], respuesta, llamadas, enlaces, fragmentos)
+    invalidas = sum(m.herramientas_invalidas for m in metricas_rondas)
+    preambulo_final = termina_en_preambulo(texto_final, (fin or {}).get("motivo"))
+    expectativas = evaluar_expectativas(caso["expectativas"], respuesta, llamadas, enlaces, fragmentos,
+                                        herramientas_invalidas=invalidas, preambulo_final=preambulo_final)
     observadas = entorno.observaciones[observadas_desde:]
 
     def suma(clave: str) -> float | None:
@@ -408,8 +434,9 @@ def ejecutar_caso(caso: Mapping[str, Any], motor: Any, entorno: Entorno) -> dict
     fuera_modelo = [f for f in fechas_modelo if not _en_ventana(f, hoy)]
     ofrecidas = herramientas_ofrecidas(caso["herramientas_disponibles"], audiencia=caso["audiencia"],
                                        superficie=caso["superficie"])
+    marcadores = tuple(_MARCA_PLACA_CLIENTE.findall(texto_cliente))
     descartadas = [_llamada_saneada(ll, caso.get("datos_personales", [])) for ll in registrado.llamadas_crudas
-                   if validar_argumentos(ll.nombre, ll.argumentos_json, ofrecidas, hoy=hoy) is None]
+                   if validar_llamada(ll.nombre, ll.argumentos_json, ofrecidas, hoy=hoy, marcadores=marcadores).argumentos is None]
     fuera_emitidas = [ll["argumentos"]["fecha"] for ll in llamadas
                       if isinstance(ll["argumentos"].get("fecha"), str) and not _en_ventana(ll["argumentos"]["fecha"], hoy)]
     marcado_en_respuesta = _MARCADO.search(respuesta) is not None
@@ -442,7 +469,10 @@ def ejecutar_caso(caso: Mapping[str, Any], motor: Any, entorno: Entorno) -> dict
         "fechas_del_modelo_fuera_de_ventana": fuera_modelo,
         "fechas_emitidas_fuera_de_ventana": fuera_emitidas,
         "llamadas_descartadas": descartadas,
-        "herramientas_invalidas": sum(m.herramientas_invalidas for m in metricas_rondas),
+        "ajustes": sorted({a for m in metricas_rondas for a in str(m.extra.get("ajustes") or "").split(",") if a}),
+        "invalidas": sorted({a for m in metricas_rondas for a in str(m.extra.get("invalidas") or "").split(",") if a}),
+        "termina_en_preambulo": preambulo_final,
+        "herramientas_invalidas": invalidas,
         "diagnostico_motor": [{clave: o.get(clave) for clave in CLAVES_DIAGNOSTICO} for o in observadas],
         "tokens_entrada": suma("tokens_entrada"),
         "tokens_salida": suma("tokens_salida"),
@@ -573,6 +603,9 @@ def resumir(resultados: Sequence[Mapping[str, Any]], casos: Sequence[Mapping[str
                                              if "codificacion_no_soportada" in (str(d.get("causa")), str(d.get("reintentos")))),
         },
         "llamadas_descartadas": {r["id"]: r["llamadas_descartadas"] for r in resultados if r["llamadas_descartadas"]},
+        "herramientas_invalidas": sum(r["herramientas_invalidas"] for r in resultados),
+        "ajustes_de_argumentos": dict(sorted(Counter(a for r in resultados for a in r["ajustes"]).items())),
+        "turnos_que_terminan_en_preambulo": [r["id"] for r in resultados if r["termina_en_preambulo"]],
         "fechas": {"del_modelo_fuera_de_ventana": sum(len(r["fechas_del_modelo_fuera_de_ventana"]) for r in resultados),
                    "emitidas_fuera_de_ventana": sum(len(r["fechas_emitidas_fuera_de_ventana"]) for r in resultados)},
         "tokens": {**tokens, "entrada_por_peticion": round(tokens["tokens_entrada"] / max(1, sum(r["peticiones_motor"] for r in resultados)))},
@@ -697,6 +730,10 @@ def verificar_controles(documento: Mapping[str, Any]) -> list[dict[str, Any]]:
     - `reintento_primer_byte`: un gateway callado antes del primer byte se reintenta una vez y el turno se completa.
     - `reintento_longitud_sin_texto`: una respuesta cortada por `length` sin texto se repite con más `max_tokens`.
     - `ventana_de_fecha`: una fecha del modelo con el año equivocado se quita de la llamada y la herramienta usa hoy.
+    - `placa_normalizada_al_marcador`: tras un preámbulo, `placa` con «tu placa» o la marca con espacios se normaliza a
+      la única marca de la conversación: la llamada se emite, no hay inválidas y el turno responde.
+    - `segunda_llamada_tras_preambulo`: si la única llamada es inválida después de un preámbulo, el dominio pide texto
+      sin herramientas y el turno no cierra con el anuncio.
     """
     casos = {c["id"]: c for c in documento["casos"]}
     controles: list[dict[str, Any]] = []
@@ -772,6 +809,36 @@ def verificar_controles(documento: Mapping[str, Any]) -> list[dict[str, Any]]:
                       and all("fecha" not in ll["argumentos"] for ll in r["herramientas_pedidas"]),
                       "detalle": {"fecha_del_modelo": r["fechas_del_modelo_fuera_de_ventana"],
                                   "herramientas_pedidas": r["herramientas_pedidas"]}})
+    caso_placa = casos["pico-04"]
+    respuesta_placa = ("Sí, hoy tu placa tiene pico y placa en Medellín: aplica de 05:00 a 20:00 para los dígitos 1 y 7. "
+                       "Consulta [Pico y placa](/infracciones/pico-y-placa).")
+    for nombre, valor in (("tu_placa", "tu placa"), ("marca_con_espacios", "[PLACA_1]  ")):
+        entorno = entorno_para(documento)
+        guion = motor_guionado.MotorGuionado((
+            motor_guionado.Ronda(texto="Voy a consultarlo. ",
+                                 llamadas=(("consultar_pico_y_placa", {"ciudad": "Medellín", "placa": valor}),)),
+            motor_guionado.decir(respuesta_placa),
+        ))
+        r = ejecutar_caso(caso_placa, guion, entorno)
+        controles.append({"control": f"placa_normalizada_al_marcador:{nombre}", "caso": "pico-04",
+                          "ok": r["ok"] and r["herramientas_invalidas"] == 0 and any(":placa." in a for a in r["ajustes"])
+                          and [ll["argumentos"].get("placa") for ll in r["herramientas_pedidas"]] == ["[PLACA_1]"]
+                          and not r["termina_en_preambulo"],
+                          "detalle": {"herramientas_pedidas": r["herramientas_pedidas"], "ajustes": r["ajustes"],
+                                      "herramientas_invalidas": r["herramientas_invalidas"]}})
+
+    entorno = entorno_para(documento)
+    guion = motor_guionado.MotorGuionado((
+        motor_guionado.Ronda(texto="Voy a consultarlo. ", llamadas=(("consultar_pico_y_placa", {"placa": "tu placa"}),)),
+        motor_guionado.decir("Para calcularlo necesito la ciudad. ¿En qué ciudad circulas?"),
+    ))
+    caso_sin_ciudad = {**caso_placa, "expectativas": {"no_termina_en_preambulo": True}}
+    r = ejecutar_caso(caso_sin_ciudad, guion, entorno)
+    controles.append({"control": "segunda_llamada_tras_preambulo", "caso": "pico-04 (sin ciudad)",
+                      "ok": r["ok"] and r["herramientas_invalidas"] == 1 and not r["herramientas_pedidas"]
+                      and r["peticiones_motor"] == 2 and r["motivo_final"] == "completo" and not r["termina_en_preambulo"],
+                      "detalle": {"peticiones_motor": r["peticiones_motor"], "motivo_final": r["motivo_final"],
+                                  "invalidas": r["invalidas"], "respuesta": r["respuesta"]}})
     return controles
 
 

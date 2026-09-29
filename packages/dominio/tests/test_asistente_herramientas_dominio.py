@@ -114,3 +114,96 @@ def test_fecha_de_pico_y_placa_fuera_de_la_ventana_se_descarta_sin_invalidar_la_
                                     hoy=date(2026, 9, 28))
     assert argumentos == ({"ciudad": "Medellín", "digito": 3, "fecha": fecha} if conservada else {"ciudad": "Medellín", "digito": 3})
     assert validar_argumentos("consultar_pico_y_placa", {"ciudad": "Cali", "fecha": fecha}, CATALOGO)["fecha"] == fecha
+
+
+
+# ------------------------------------------------------------------------ normalización tolerante con salida estricta
+
+from qtpillo_dominio.asistente.herramientas import POR_NOMBRE, validar_llamada  # noqa: E402
+
+HOY = date(2026, 9, 28)
+UNA = ("[PLACA_1]",)
+DOS = ("[PLACA_1]", "[PLACA_2]")
+
+
+@pytest.mark.parametrize(
+    "argumentos,marcadores,esperado,ajustes",
+    [
+        ({"ciudad": "Medellín", "placa": "[PLACA_1]  "}, UNA, {"ciudad": "Medellín", "placa": "[PLACA_1]"}, ("placa.recortada",)),
+        ({"ciudad": "Medellín", "placa": "tu placa"}, UNA, {"ciudad": "Medellín", "placa": "[PLACA_1]"}, ("placa.marcador",)),
+        ({"ciudad": "Medellín", "placa": "[PLACA]"}, UNA, {"ciudad": "Medellín", "placa": "[PLACA_1]"}, ("placa.marcador",)),
+        ({"ciudad": "Medellín", "placa": "PLACA_1"}, UNA, {"ciudad": "Medellín", "placa": "[PLACA_1]"}, ("placa.marcador",)),
+        ({"ciudad": "Medellín", "placa": "tu placa"}, (), {"ciudad": "Medellín"}, ("placa.quitada",)),
+        ({"ciudad": "Medellín", "placa": "placa 1"}, DOS, {"ciudad": "Medellín", "placa": "[PLACA_1]"}, ("placa.marcador",)),
+        ({"ciudad": "Medellín", "placa": "tu placa"}, DOS, {"ciudad": "Medellín", "placa": "[PLACA_2]"}, ("placa.marcador",)),
+        ({"ciudad": "Medellín", "placa": "[placa_2]"}, ("[PLACA_2]", "[PLACA_1]"), {"ciudad": "Medellín", "placa": "[PLACA_2]"},
+         ("placa.marcador",)),
+        ({"ciudad": "Medellín", "fecha": "hoy"}, UNA, {"ciudad": "Medellín"}, ("fecha.quitada",)),
+        ({"ciudad": "Medellín", "fecha": "2025-09-29"}, UNA, {"ciudad": "Medellín"}, ("fecha.fuera_de_ventana",)),
+        ({"ciudad": "Medellín", "fecha": "2026-10-02"}, UNA, {"ciudad": "Medellín", "fecha": "2026-10-02"}, ()),
+        ({"ciudad": "Medellín", "fecha": "2026/9/29"}, UNA, {"ciudad": "Medellín", "fecha": "2026-09-29"}, ("fecha.normalizada",)),
+        ({"ciudad": "Medellín", "fecha": "2026-02-30"}, UNA, {"ciudad": "Medellín"}, ("fecha.quitada",)),
+        ({"ciudad": "Medellín", "hora": "7:05"}, UNA, {"ciudad": "Medellín", "hora": "07:05"}, ("hora.normalizada",)),
+        ({"ciudad": "Medellín", "hora": "18:30:00"}, UNA, {"ciudad": "Medellín", "hora": "18:30"}, ("hora.normalizada",)),
+        ({"ciudad": "Medellín", "hora": "25:00"}, UNA, {"ciudad": "Medellín"}, ("hora.quitada",)),
+        ({"ciudad": "Medellín", "tipo_vehiculo": "particular"}, UNA, {"ciudad": "Medellín", "tipo_vehiculo": "carro"},
+         ("tipo_vehiculo.sinonimo",)),
+        ({"ciudad": "Medellín", "tipo_vehiculo": "Motocicleta"}, UNA, {"ciudad": "Medellín", "tipo_vehiculo": "moto"},
+         ("tipo_vehiculo.sinonimo",)),
+        ({"ciudad": "Medellín", "tipo_vehiculo": "Automóvil"}, UNA, {"ciudad": "Medellín", "tipo_vehiculo": "carro"},
+         ("tipo_vehiculo.sinonimo",)),
+        ({"ciudad": "Medellín", "tipo_vehiculo": "nave espacial"}, UNA, {"ciudad": "Medellín"}, ("tipo_vehiculo.quitado",)),
+        ({"ciudad": "Medellín", "digito": "7"}, UNA, {"ciudad": "Medellín", "digito": 7}, ("digito.normalizado",)),
+        ({"ciudad": "Medellín", "digito": "siete"}, UNA, {"ciudad": "Medellín"}, ("digito.quitado",)),
+        ({"ciudad": "Medellín", "digito": True}, UNA, {"ciudad": "Medellín"}, ("digito.quitado",)),
+        ({"ciudad": "  Santa   Marta ", "pais": "Colombia"}, UNA, {"ciudad": "Santa Marta"}, ("claves_ajenas.ignoradas",)),
+    ],
+)
+def test_pico_y_placa_normaliza_la_entrada_y_emite_estricto(argumentos: dict, marcadores: tuple, esperado: dict,
+                                                             ajustes: tuple) -> None:
+    validacion = validar_llamada("consultar_pico_y_placa", json.dumps(argumentos), CATALOGO, hoy=HOY, marcadores=marcadores)
+    assert validacion.argumentos == esperado and validacion.errores == ()
+    assert validacion.ajustes == tuple(f"consultar_pico_y_placa:{a}" for a in ajustes)
+    assert set(validacion.argumentos) <= set(POR_NOMBRE["consultar_pico_y_placa"].parametros["properties"])
+
+
+@pytest.mark.parametrize(
+    "argumentos,error",
+    [
+        ({"placa": "[PLACA_1]"}, "ciudad.missing"),
+        ({"ciudad": "  "}, "ciudad.string_too_short"),
+        ({"ciudad": "ABC123"}, "ciudad.string_pattern_mismatch"),
+        ({"ciudad": 123}, "ciudad.string_type"),
+    ],
+)
+def test_una_ciudad_invalida_invalida_la_llamada_y_el_error_no_lleva_valores(argumentos: dict, error: str) -> None:
+    validacion = validar_llamada("consultar_pico_y_placa", argumentos, CATALOGO, hoy=HOY, marcadores=UNA)
+    assert validacion.argumentos is None and f"consultar_pico_y_placa:{error}" in validacion.errores
+    assert "ABC123" not in str(validacion) and "123" not in "".join(validacion.errores)
+
+
+@pytest.mark.parametrize(
+    "nombre,argumentos,esperado",
+    [
+        ("consultar_infracciones", {"codigo": "c14"}, {"codigo": "C.14"}),
+        ("consultar_infracciones", {"codigo": "C 14"}, {"codigo": "C.14"}),
+        ("consultar_infracciones", {"codigo": "c-2"}, {"codigo": "C.02"}),
+        ("consultar_infracciones", {"codigo": "C.24 literal e"}, {"codigo": "C.24"}),
+        ("consultar_infracciones", {"codigo": "casco", "extra": 1}, {}),
+        ("verificar_expediente", {"numero": "qtp-2026-000123"}, {"numero": "QTP-2026-000123"}),
+        ("verificar_expediente", {"numero": " QTP 2026 000123 "}, {"numero": "QTP-2026-000123"}),
+        ("consultar_cifras_publicas", {"todo": True}, {}),
+    ],
+)
+def test_codigo_y_expediente_se_normalizan(nombre: str, argumentos: dict, esperado: dict) -> None:
+    validacion = validar_llamada(nombre, argumentos, CATALOGO, hoy=HOY)
+    assert validacion.argumentos == esperado and validacion.errores == ()
+
+
+def test_expediente_ilegible_y_herramienta_no_ofrecida_son_invalidas_sin_valores() -> None:
+    ilegible = validar_llamada("verificar_expediente", {"numero": "mi expediente 123"}, CATALOGO)
+    assert ilegible.argumentos is None and ilegible.errores == ("verificar_expediente:numero.string_pattern_mismatch",)
+    ajena = validar_llamada("borrar_todo", {}, CATALOGO)
+    assert ajena.errores == ("desconocida:herramienta.no_ofrecida",)
+    no_ofrecida = validar_llamada("consultar_cifras_publicas", {}, [])
+    assert no_ofrecida.errores == ("consultar_cifras_publicas:herramienta.no_ofrecida",)

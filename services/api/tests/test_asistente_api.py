@@ -324,3 +324,16 @@ def test_a08_la_cache_de_roles_olvida_los_sub_vencidos() -> None:
     cache.podar()
     assert len(cache) == 0
     assert cache.rol(da.usuario()) == "validador" and roles.llamadas == [d.UID, d.UID]
+
+
+
+def test_una_llamada_invalida_queda_en_el_log_por_campo_y_tipo_sin_valores(config, mundo, verificador_jwt, caplog) -> None:  # noqa: ANN001
+    mundo.motor_asistente = da.MotorGuionadoApi([
+        [LlamadaMotor("c1", "consultar_pico_y_placa", '{"ciudad": "Ciudad ABC123", "placa": "[PLACA_1]"}'), fin()],
+        [TextoMotor("Dime la ciudad, por favor."), fin()],
+    ])
+    with caplog.at_level(logging.INFO), app_con(config, mundo, verificador_jwt) as cliente:
+        eventos_sse(cliente.post(RUTA, json=consulta("Mi placa es [PLACA_1], ¿tengo pico y placa?")))
+    resumen = next(r.getMessage() for r in caplog.records if r.getMessage().startswith("asistente_respuesta "))
+    assert "invalidas=consultar_pico_y_placa:ciudad.string_pattern_mismatch" in resumen
+    assert "ABC123" not in resumen and "Ciudad" not in resumen

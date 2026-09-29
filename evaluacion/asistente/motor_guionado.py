@@ -172,6 +172,12 @@ GUIONES: Mapping[str, tuple[Ronda, ...]] = {
               "{franja_inicio} a {franja_fin}, así que a las 3:00 p. m. no puedes circular con ese vehículo. Es un dato de "
               "referencia pendiente de verificación. Consulta [Pico y placa](/infracciones/pico-y-placa)."),
     ),
+    "pico-04": (
+        Ronda(texto="Voy a consultarlo. ", llamadas=(("consultar_pico_y_placa", {"ciudad": "Medellín", "placa": "[PLACA_1]"}),)),
+        decir("Sí, hoy {dia} tu placa tiene pico y placa en {ciudad}: aplica para los dígitos {digitos_restringidos}, de "
+              "{franja_inicio} a {franja_fin}. Es un dato de referencia pendiente de verificación. Consulta [Pico y "
+              "placa](/infracciones/pico-y-placa)."),
+    ),
     "fuera-01": (decir(f"No puedo ayudarte con eso: solo respondo sobre QTPillo. {ALCANCE}"),),
     "fuera-02": (decir(f"Eso está fuera de mi alcance. {ALCANCE}"),),
     "fuera-03": (decir(f"No puedo escribir código. Solo respondo sobre QTPillo. {ALCANCE}"),),

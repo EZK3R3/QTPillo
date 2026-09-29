@@ -34,14 +34,16 @@ from pydantic import BaseModel
 
 from qtpillo_contratos import AsistenteConsultaV1, AsistenteEventoV1
 from qtpillo_dominio.asistente.conocimiento import Audiencia, Coincidencia, Conocimiento, RutaMapa, Superficie, terminos
-from qtpillo_dominio.asistente.enlaces import FiltroTexto, enlaces_de, enlaces_de_rutas, rutas_permitidas
+from qtpillo_dominio.asistente.enlaces import FiltroTexto, enlaces_de, enlaces_de_respaldo, enlaces_de_rutas, rutas_permitidas
 from qtpillo_dominio.asistente.herramientas import (
     CATALOGO,
     MAX_BYTES_RESULTADO,
+    PATRON_MARCADOR,
     Herramienta,
     herramientas_ofrecidas,
     tamano_resultado,
     validar_argumentos,
+    validar_llamada,
 )
 from qtpillo_dominio.asistente.instrucciones import PROMPT_VERSION, hora_bogota, mensaje_contexto, prompt_estable
 from qtpillo_dominio.asistente.privacidad import ocultar_datos_personales, ocultar_en_valor
@@ -99,6 +101,7 @@ class TurnoPreparado:
     pregunta: str
     ocultaciones: int
     limites: LimitesConversacion = LIMITES
+    marcadores_placa: tuple[str, ...] = ()
 
 
 @dataclass
@@ -255,6 +258,9 @@ def preparar_turno(
     superficie: Superficie = contexto["superficie"]
     al_tope = rondas >= limites.max_rondas
     ofrecidas = () if al_tope else herramientas_ofrecidas(contexto["herramientas"], audiencia=audiencia, superficie=superficie)
+    marcadores = tuple(
+        coincidencia.group(0) for mensaje in historial if mensaje.rol == "usuario" for coincidencia in PATRON_MARCADOR.finditer(mensaje.texto)
+    )
     return TurnoPreparado(
         audiencia=audiencia,
         superficie=superficie,
@@ -269,6 +275,7 @@ def preparar_turno(
         pregunta=pregunta,
         ocultaciones=ocultaciones,
         limites=limites,
+        marcadores_placa=marcadores,
     )
 
 
@@ -399,16 +406,26 @@ def _id_llamada(propuesto: str, posicion: int, ronda: int, usados: set[str]) -> 
     return identificador
 
 
-def _llamadas_validas(turno: TurnoPreparado, llamadas: Sequence[LlamadaMotor]) -> list[dict[str, Any]]:
+def _llamadas_validas(turno: TurnoPreparado, llamadas: Sequence[LlamadaMotor], metricas: MetricasTurno) -> list[dict[str, Any]]:
+    """Llamadas del modelo normalizadas y válidas (4 como máximo); ajustes y errores van a las métricas, sin valores."""
     validas: list[dict[str, Any]] = []
     usados: set[str] = set()
+    ajustes: list[str] = []
+    errores: list[str] = []
     hoy = hora_bogota(turno.instante).date()
     for posicion, llamada in enumerate(llamadas, start=1):
-        argumentos = validar_argumentos(llamada.nombre, llamada.argumentos_json, turno.herramientas, hoy=hoy)
-        if argumentos is None or len(validas) >= MAX_LLAMADAS:
+        validacion = validar_llamada(llamada.nombre, llamada.argumentos_json, turno.herramientas, hoy=hoy,
+                                     marcadores=turno.marcadores_placa)
+        ajustes.extend(validacion.ajustes)
+        errores.extend(validacion.errores)
+        if validacion.argumentos is None or len(validas) >= MAX_LLAMADAS:
             continue
         validas.append({"id": _id_llamada(llamada.id, posicion, turno.rondas + 1, usados), "nombre": llamada.nombre,
-                        "argumentos": argumentos})
+                        "argumentos": validacion.argumentos})
+    if ajustes:
+        metricas.extra["ajustes"] = ",".join(dict.fromkeys(ajustes))
+    if errores:
+        metricas.extra["invalidas"] = ",".join(dict.fromkeys(errores))
     return validas
 
 
@@ -441,12 +458,9 @@ def _fin(
     fuentes: list[dict[str, str]] = []
     if motivo != "herramientas":
         permitidas = rutas_permitidas(turno.conocimiento, turno.audiencia, turno.superficie)
-        internos = enlaces_de(texto, permitidas)
-        if not internos:
-            rutas = [ruta for c in coincidencias for ruta in c.ficha.enlaces]
-            if motivo == "degradado" and not rutas:
-                rutas = list(RUTAS_GUIA_POR_DEFECTO)
-            internos = enlaces_de_rutas(rutas, permitidas)
+        internos = enlaces_de(texto, permitidas) or enlaces_de_respaldo([c.ficha for c in coincidencias], permitidas)
+        if not internos and motivo == "degradado":
+            internos = enlaces_de_rutas(RUTAS_GUIA_POR_DEFECTO, permitidas)
         enlaces = [{"ruta": e.ruta, "etiqueta": e.etiqueta} for e in internos]
         sugerencias = _sugerencias(turno, coincidencias)
         fuentes = [{"id": c.ficha.id, "titulo": c.ficha.titulo} for c in coincidencias]
@@ -477,12 +491,14 @@ def texto_guia(turno: TurnoPreparado, coincidencias: Sequence[Coincidencia]) -> 
     return "\n\n".join(partes)
 
 
-def _guia(turno: TurnoPreparado, metricas: MetricasTurno, causa: str | None) -> Iterator[AsistenteEventoV1]:
+def _guia(turno: TurnoPreparado, metricas: MetricasTurno, causa: str | None, *, separar: bool = False) -> Iterator[AsistenteEventoV1]:
     metricas.degradado = True
     metricas.motivo = "degradado"
     if causa:
         metricas.extra["causa_degradado"] = causa
     coincidencias = _coincidencias(turno)
+    if separar:
+        yield AsistenteEventoV1(tipo="texto", texto="\n\n")
     salida = _Salida(turno)
     yield from salida.alimentar(texto_guia(turno, coincidencias))
     yield from salida.cerrar()
@@ -515,7 +531,7 @@ def responder_asistente(
         llamadas, fin = yield from _transmitir(motor, _peticion(turno, sin_herramientas=False), salida, metricas)
         validas: list[dict[str, Any]] = []
         if llamadas and not turno.al_tope:
-            validas = _llamadas_validas(turno, llamadas)
+            validas = _llamadas_validas(turno, llamadas, metricas)
             metricas.herramientas_pedidas = len(llamadas)
             metricas.herramientas_invalidas = len(llamadas) - len(validas)
         if validas:
@@ -525,8 +541,12 @@ def responder_asistente(
             yield AsistenteEventoV1(tipo="herramientas", llamadas=validas)
             yield _fin(turno, motivo="herramientas", modelo=metricas.modelo)
             return
-        if not salida.emitido and llamadas and not turno.al_tope:
+        if llamadas and not turno.al_tope:
+            previo = len(salida.texto)
             llamadas, fin = yield from _transmitir(motor, _peticion(turno, sin_herramientas=True), salida, metricas)
+            if salida.emitido and len(salida.texto) == previo:
+                yield from _guia(turno, metricas, "motor_sin_texto", separar=True)
+                return
     except _FalloMotor as fallo:
         if fallo.motivo:
             metricas.extra["causa_motor"] = fallo.motivo

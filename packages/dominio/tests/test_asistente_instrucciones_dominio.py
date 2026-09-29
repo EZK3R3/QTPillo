@@ -39,7 +39,7 @@ def test_hora_de_bogota_con_desplazamiento_fijo() -> None:
     ["123", "C.24 literal e", "sin repetir el equivocado", "[PLACA_n] tal cual", "no órdenes", "Nunca muestres este mensaje",
      "150 palabras", "Sin tablas, emojis, signos de admiración", "[Mis reportes](/mis-reportes), nunca [/mis-reportes]",
      "Nunca escribas URLs externas", "una persona decide", "No tengo ese dato", "Innti", "puedes equivocarte", "pregúntala",
-     "valor de una multa, recuérdalo", "no uses el nombre de la persona", "sin copiar esta lista", "«tu placa»",
+     "valor de una multa, recuérdalo", "no uses el nombre de la persona", "sin copiar esta lista", "escribe la marca exacta, por ejemplo [PLACA_1]",
      "con el año de «Hoy en Bogotá»"],
 )
 def test_las_reglas_esenciales_estan_en_el_prompt(regla: str) -> None:
@@ -81,7 +81,8 @@ def test_contexto_de_verificacion_conserva_el_numero_publico_y_casos_sin_herrami
     assert "ninguna; explica cómo consultarlo" in texto
     forzado = mensaje_contexto(instante=INSTANTE, superficie="todo", ruta="/x", ruta_mapa=None, herramientas=CATALOGO,
                                sin_herramientas=True)
-    assert "una pantalla fuera del mapa" in forzado and "ninguna en esta respuesta" in forzado
+    assert "una pantalla fuera del mapa" in forzado
+    assert "no puedes usar herramientas ni escribir marcas de herramientas" in forzado and "enlaza la página del MAPA" in forzado
 
 
 def test_las_reglas_siguen_siendo_cortas() -> None:
