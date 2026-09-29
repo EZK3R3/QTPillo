@@ -1,7 +1,5 @@
 import type { Database } from '@contratos/generated/database.types';
 
-import { formatearNumero } from '../../compartido/ui/formato-es-co';
-
 export type FuenteClasificacion = Database['public']['Enums']['fuente_clasificacion'];
 
 export const ETIQUETA_FUENTE: Readonly<Record<FuenteClasificacion, string>> = {
@@ -99,11 +97,9 @@ export function codigoConLiteral(codigo: string | null, literal: string | null):
 
 /** Microcopy §13: la propuesta automática sugiere, la persona confirma o corrige. */
 export function fraseProppuesta(p: PropuestaClasificacion): string {
-  const confianza = formatearNumero(p.confianza, 2);
   if (p.fuente === 'humano') return `Clasificación confirmada por validación humana: ${codigoConLiteral(p.codigo, p.literal)}`;
-  const sujeto = p.fuente === 'motor_reglas' ? 'La regla consultada sugiere' : 'El análisis propone';
-  if (!p.codigo) return `${sujeto} no clasificar (confianza estimada ${confianza}). Clasifica manualmente si corresponde`;
-  return `${sujeto}: ${codigoConLiteral(p.codigo, p.literal)} (confianza estimada ${confianza}). Confirma o corrige`;
+  if (!p.codigo) return 'Propone no clasificar. Clasifica manualmente si corresponde';
+  return 'Propone esta infracción. Confirma o corrige.';
 }
 
 export function hayGuardrailActivo(p: PropuestaClasificacion): boolean {

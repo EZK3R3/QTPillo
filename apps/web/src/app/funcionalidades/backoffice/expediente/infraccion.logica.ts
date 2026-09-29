@@ -85,6 +85,38 @@ export function multa(ficha: InfraccionCatalogo | null): MultaVista | null {
   };
 }
 
+export interface ReferenciaVista {
+  /** Referencia legible (norma + entidad) sin los identificadores ni las URL de cotejo. */
+  readonly corta: string;
+  /** Referencia almacenada completa, siempre sin mutilar. */
+  readonly completa: string;
+  /** `true` solo si la corta es una derivación útil de la completa (hay algo que revelar). */
+  readonly tieneDetalle: boolean;
+}
+
+/** Marcadores que separan la referencia legible de los identificadores o enlaces de cotejo. */
+const MARCADORES_REFERENCIA: readonly string[] = ['SISJUR', 'SUIN', 'sisinjur', 'suin', 'https://', 'http://', 'Ver en', 'Consulta en', 'Portal', ' | '];
+
+/**
+ * Referencia normativa en dos niveles: primero la parte legible (norma + entidad) y, a demanda, la referencia
+ * almacenada completa. Nunca inventa ni mutila: si no hay separador confiable (o la derivación es degenerada) devuelve
+ * la completa con `tieneDetalle:false`. `null` o blanco → `null`.
+ */
+export function referenciaCorta(fuente: string | null): ReferenciaVista | null {
+  if (fuente === null) return null;
+  const completa = fuente.trim();
+  if (!completa) return null;
+  let corte = -1;
+  for (const marcador of MARCADORES_REFERENCIA) {
+    const indice = completa.indexOf(marcador);
+    if (indice > 0 && (corte === -1 || indice < corte)) corte = indice;
+  }
+  if (corte === -1) return { corta: completa, completa, tieneDetalle: false };
+  const corta = completa.slice(0, corte).replace(/[·|;,:,\-–—\s]+$/u, '').trim();
+  if (corta.length < 15 || corta.length >= completa.length * 0.95) return { corta: completa, completa, tieneDetalle: false };
+  return { corta, completa, tieneDetalle: true };
+}
+
 /** Descripción del literal propuesto dentro de la ficha oficial, si existe. */
 export function descripcionLiteral(ficha: InfraccionCatalogo | null, literal: string): string | null {
   return ficha?.literales.find((l) => l.literal.toLowerCase() === literal.toLowerCase())?.descripcion ?? null;

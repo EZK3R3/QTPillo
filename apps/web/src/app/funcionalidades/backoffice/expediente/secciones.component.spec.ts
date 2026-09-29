@@ -275,6 +275,7 @@ describe('GuiaEstadosDialogoComponent', () => {
 
 describe('FichaInfraccionComponent', () => {
   const [c14, c02] = fichasInfraccion([propuesta(), motorPicoPlaca()], CATALOGO, HECHOS);
+  const c02Base = c02 as NonNullable<typeof c02>;
 
   it('ficha oficial: código, literal, descripción, artículo, multa, pendiente de verificación, propuestas y hechos', async () => {
     const { raiz, porTestid, todos } = await pintar(FichaInfraccionComponent, { ficha: c02 });
@@ -312,6 +313,106 @@ describe('FichaInfraccionComponent', () => {
     const catalogo = { ...(base.catalogo as NonNullable<typeof base.catalogo>), valor: null };
     const { porTestid } = await pintar(FichaInfraccionComponent, { ficha: { ...base, catalogo } });
     expect(porTestid('ficha-pendiente-verificacion')?.textContent).toContain('valor pendiente de cotejo');
+  });
+
+  it('fuente normativa: corta sin identificadores y completa a demanda', async () => {
+    const larga = 'Resolución 3027 de 2010, Ministerio de Transporte | SUIN: x · SISJUR: y https://ejemplo.test/norma';
+    const catalogo = { ...(c02Base.catalogo as NonNullable<typeof c02Base.catalogo>), fuenteNormativa: larga };
+    const { porTestid } = await pintar(FichaInfraccionComponent, { ficha: { ...c02Base, catalogo } });
+    const corta = porTestid('ficha-fuente-corta');
+    expect(corta?.textContent).toBe('Resolución 3027 de 2010, Ministerio de Transporte');
+    expect(corta?.textContent).not.toContain('SUIN');
+    expect(corta?.textContent).not.toContain('https');
+    const detalle = porTestid('ficha-fuente-detalle') as HTMLDetailsElement | null;
+    expect(detalle).not.toBeNull();
+    expect(detalle?.open).toBe(false);
+    expect(detalle?.querySelector('summary')?.textContent).toBe('Ver referencia completa');
+    expect(detalle?.querySelector('p')?.textContent).toBe(larga);
+  });
+
+  it('fuente simple sin control de detalle, forma no derivable sin mutilar y sin referencia «—»', async () => {
+    const simple = await pintar(FichaInfraccionComponent, { ficha: c02Base });
+    expect(simple.porTestid('ficha-fuente-corta')?.textContent).toBe('Res. 3027/2010');
+    expect(simple.porTestid('ficha-fuente-detalle')).toBeNull();
+
+    TestBed.resetTestingModule();
+    const corta = { ...(c02Base.catalogo as NonNullable<typeof c02Base.catalogo>), fuenteNormativa: 'X' };
+    const noDerivable = await pintar(FichaInfraccionComponent, { ficha: { ...c02Base, catalogo: corta } });
+    expect(noDerivable.porTestid('ficha-fuente-corta')?.textContent).toBe('X');
+    expect(noDerivable.porTestid('ficha-fuente-detalle')).toBeNull();
+
+    TestBed.resetTestingModule();
+    const nula = { ...(c02Base.catalogo as NonNullable<typeof c02Base.catalogo>), fuenteNormativa: null };
+    const sinFuente = await pintar(FichaInfraccionComponent, { ficha: { ...c02Base, catalogo: nula } });
+    const ddFuente = [...sinFuente.raiz.querySelectorAll('.datos div')]
+      .find((d) => d.querySelector('dt')?.textContent === 'Fuente normativa')
+      ?.querySelector('dd');
+    expect(sinFuente.porTestid('ficha-fuente-corta')).toBeNull();
+    expect(ddFuente?.textContent?.trim()).toBe('—');
+  });
+
+  it('multa en dos niveles: principal SMLDV y equivalente en pesos', async () => {
+    const { porTestid } = await pintar(FichaInfraccionComponent, { ficha: c02Base });
+    expect(porTestid('ficha-multa')?.textContent).toContain('Multa estimada');
+    expect(porTestid('ficha-multa-principal')?.textContent).toBe('15 salarios mínimos diarios (SMLDV)');
+    const equivalente = porTestid('ficha-multa-equivalente');
+    expect(equivalente?.textContent).toContain('Equivalente:');
+    expect(equivalente?.textContent).toContain('875');
+  });
+
+  it('sin equivalente solo queda el principal y sin multa «—»', async () => {
+    const catalogoSinCop = {
+      ...(c02Base.catalogo as NonNullable<typeof c02Base.catalogo>),
+      valor: { ...(c02Base.catalogo as NonNullable<typeof c02Base.catalogo>).valor!, cop: null },
+    };
+    const sinCop = await pintar(FichaInfraccionComponent, { ficha: { ...c02Base, catalogo: catalogoSinCop } });
+    expect(sinCop.porTestid('ficha-multa-equivalente')).toBeNull();
+    expect(sinCop.porTestid('ficha-multa-principal')?.textContent).toBe('15 salarios mínimos diarios (SMLDV)');
+
+    TestBed.resetTestingModule();
+    const catalogoSinMulta = { ...(c02Base.catalogo as NonNullable<typeof c02Base.catalogo>), cuantiaSmldv: null };
+    const sinMulta = await pintar(FichaInfraccionComponent, { ficha: { ...c02Base, catalogo: catalogoSinMulta } });
+    expect(sinMulta.porTestid('ficha-multa-principal')).toBeNull();
+    expect(sinMulta.porTestid('ficha-multa')?.textContent?.trim().endsWith('—')).toBe(true);
+  });
+
+  it('«¿Por qué se propone?» sin línea agregada con una sola propuesta', async () => {
+    const { porTestid, raiz } = await pintar(FichaInfraccionComponent, { ficha: c02Base });
+    expect(raiz.textContent).toContain('¿Por qué se propone?');
+    expect(porTestid('ficha-propuestas-resumen')).toBeNull();
+    expect(raiz.textContent).not.toContain('Propuestas automáticas');
+    expect(raiz.textContent).not.toContain('mayor confianza');
+  });
+
+  it('con varias propuestas: una sola línea cantidad+fuentes, sin confianza máxima', async () => {
+    const [multi] = fichasInfraccion([propuesta(), propuesta({ id: 'p-vlm', fuente: 'vlm', confianza: 0.6 })], CATALOGO, HECHOS);
+    const { todos, porTestid, raiz } = await pintar(FichaInfraccionComponent, { ficha: multi! });
+    expect(todos('ficha-propuestas-resumen')).toHaveLength(1);
+    expect(porTestid('ficha-propuestas-resumen')?.textContent).toBe('2 propuestas: Análisis visual adicional, Análisis de imagen');
+    expect(raiz.textContent).not.toContain('mayor confianza');
+    expect(todos('propuesta')).toHaveLength(2);
+  });
+
+  it('frase llana, confianza rotulada una sola vez y número solo en la cifra', async () => {
+    const { porTestid, todos } = await pintar(FichaInfraccionComponent, { ficha: c02Base });
+    const tarjeta = porTestid('propuesta') as HTMLElement;
+    const frase = tarjeta.querySelector('.frase')?.textContent ?? '';
+    expect(frase).toContain('Propone esta infracción. Confirma o corrige.');
+    expect(frase).not.toContain('0,84');
+    expect(frase).not.toContain('C.02');
+    expect(frase).not.toContain('literal a');
+    expect(porTestid('propuesta-confianza-etiqueta')?.textContent).toBe('Confianza estimada');
+    expect(todos('propuesta-confianza')).toHaveLength(1);
+    expect(porTestid('propuesta-confianza')?.textContent).toBe('0,84');
+    const texto = tarjeta.textContent ?? '';
+    expect(texto.split('0,84').length - 1).toBe(1);
+  });
+
+  it('no clasificar conserva la confianza y la invitación manual', async () => {
+    const [sinCodigo] = fichasInfraccion([propuesta({ id: 'p-nada', fuente: 'vlm', codigo: null, literal: null, confianza: 0.5 })], CATALOGO, HECHOS);
+    const { porTestid } = await pintar(FichaInfraccionComponent, { ficha: sinCodigo! });
+    expect(porTestid('propuesta')?.textContent).toContain('Propone no clasificar. Clasifica manualmente si corresponde');
+    expect(porTestid('propuesta-confianza')?.textContent).toBe('0,50');
   });
 });
 

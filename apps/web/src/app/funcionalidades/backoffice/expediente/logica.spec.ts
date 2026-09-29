@@ -5,7 +5,7 @@ import { scoreCardSintetica } from '../../../compartido/ui/score-card.fixtures';
 import { filasCaptura, huellaEvidencia, tamanoHumano, umbralDistanciaM } from './captura.logica';
 import { describirClima, filasContexto, resumenFuentes, tieneRelato } from './contexto.logica';
 import { CATALOGO, CONTEXTO, HECHOS, ORIGINAL, PICO_PLACA, RELATO_500, RELATO_HOSTIL, RELATO_SIMPLE, SCORE, expedienteCompleto, motorPicoPlaca, propuesta } from './expediente.fixtures';
-import { descripcionLiteral, fichasInfraccion, multa } from './infraccion.logica';
+import { descripcionLiteral, fichasInfraccion, multa, referenciaCorta } from './infraccion.logica';
 import {
   coordenadasExif,
   distanciaMetros,
@@ -326,6 +326,38 @@ describe('ficha de la infracción', () => {
     expect(multa(sinVerificar)?.pendiente).toBe(true);
     expect(multa(null)).toBeNull();
     expect(descripcionLiteral(CATALOGO['C.02'] ?? null, 'A')).toContain('andenes');
+  });
+});
+
+describe('referencia normativa en dos niveles', () => {
+  it('nulo, vacío y solo-espacios no tienen referencia', () => {
+    expect(referenciaCorta(null)).toBeNull();
+    expect(referenciaCorta('')).toBeNull();
+    expect(referenciaCorta('   ')).toBeNull();
+  });
+
+  it('una referencia corta sin marcadores se muestra completa y sin detalle', () => {
+    expect(referenciaCorta('Res. 3027/2010')).toEqual({ corta: 'Res. 3027/2010', completa: 'Res. 3027/2010', tieneDetalle: false });
+  });
+
+  it('una referencia larga con identificadores deriva la corta sin ellos y conserva la completa', () => {
+    const larga = 'Resolución 3027 de 2010, Ministerio de Transporte | SUIN: x · SISJUR: y https://ejemplo.test/norma';
+    const r = referenciaCorta(larga);
+    expect(r?.tieneDetalle).toBe(true);
+    expect(r?.corta).toBe('Resolución 3027 de 2010, Ministerio de Transporte');
+    expect(r?.corta).not.toContain('SUIN');
+    expect(r?.corta).not.toContain('SISJUR');
+    expect(r?.corta).not.toContain('https');
+    expect(r?.completa).toBe(larga);
+  });
+
+  it('una derivación degenerada (corta < 15) cae a la referencia completa', () => {
+    const fuente = 'Res. 3027 | SUIN: x';
+    expect(referenciaCorta(fuente)).toEqual({ corta: fuente, completa: fuente, tieneDetalle: false });
+  });
+
+  it('una referencia de un solo carácter se muestra completa sin mutilar', () => {
+    expect(referenciaCorta('X')).toEqual({ corta: 'X', completa: 'X', tieneDetalle: false });
   });
 });
 

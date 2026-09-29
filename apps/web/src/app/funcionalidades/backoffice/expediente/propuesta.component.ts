@@ -6,9 +6,10 @@ import { esEnlaceSeguro } from '../../../compartido/ui/markdown-seguro.component
 import { ETIQUETA_FUENTE, fraseProppuesta, hayGuardrailActivo, type PropuestaClasificacion } from '../propuestas.logica';
 
 /**
- * Una propuesta de clasificación (VLM, motor de reglas o NeuroCNT) dentro de su ficha: la frase «La IA propone…
- * Confirma o corrige», la barra de confianza, los cuatro guardrails siempre visibles, el detalle del motor, el
- * razonamiento y los soportes normativos (enlaces solo `https://`). Nunca una decisión.
+ * Una propuesta de clasificación (VLM, motor de reglas o NeuroCNT) dentro de su ficha: la frase llana («Propone esta
+ * infracción. Confirma o corrige.» o «Propone no clasificar. Clasifica manualmente si corresponde»), la barra de
+ * confianza con su cifra rotulada («Confianza estimada»), los cuatro guardrails siempre visibles, el detalle del motor,
+ * el razonamiento y los soportes normativos (enlaces solo `https://`). Nunca una decisión.
  */
 @Component({
   selector: 'qx-propuesta',
@@ -19,7 +20,8 @@ import { ETIQUETA_FUENTE, fraseProppuesta, hayGuardrailActivo, type PropuestaCla
     <p class="frase"><strong>{{ etiquetaFuente[propuesta().fuente] }}</strong> · {{ frase() }}</p>
     <div class="confianza" role="img" [attr.aria-label]="'Confianza ' + fmt(propuesta().confianza, 2)">
       <span class="barra"><span class="lleno" [style.width.%]="propuesta().confianza * 100"></span></span>
-      <span class="cifra">{{ fmt(propuesta().confianza, 2) }}</span>
+      <span class="etiqueta-confianza" data-testid="propuesta-confianza-etiqueta">Confianza estimada</span>
+      <span class="cifra" data-testid="propuesta-confianza">{{ fmt(propuesta().confianza, 2) }}</span>
     </div>
     @if (!propuesta().esquemaValido) {
       <qx-aviso tono="warning">La propuesta automática llegó incompleta o con formato inválido; usala solo como pista.</qx-aviso>
@@ -67,6 +69,7 @@ import { ETIQUETA_FUENTE, fraseProppuesta, hayGuardrailActivo, type PropuestaCla
     .barra { flex: 1; max-width: 12rem; height: 6px; border-radius: var(--qx-radius-pill); background: var(--qx-bg-sunken); overflow: hidden; }
     .lleno { display: block; height: 100%; background: var(--qx-blue); }
     .cifra { font-variant-numeric: tabular-nums; font-size: var(--qx-size-xs); color: var(--qx-text-muted); }
+    .etiqueta-confianza { font-size: var(--qx-size-xs); color: var(--qx-text-muted); }
     .nota { margin: 0; font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
     .alerta { color: var(--qx-warning); }
     .guardrails, .soportes { list-style: none; margin: var(--qx-space-1) 0 0; padding: 0; }
