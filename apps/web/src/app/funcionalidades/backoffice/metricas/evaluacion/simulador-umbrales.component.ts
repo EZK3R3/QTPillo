@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, input, model } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, model, signal } from '@angular/core';
 
 import { formatearNumero } from '../../../../compartido/ui/formato-es-co';
 import { sufijoOrigen, type OrigenDato } from '../metricas.logica';
@@ -7,13 +7,18 @@ import { UMBRAL_MAXIMO, UMBRAL_MINIMO, ajustarUmbrales, simular, textoDiferencia
 
 let contador = 0;
 
+/** Espera desde el último paso del deslizador hasta anunciar el resultado al lector de pantalla. */
+export const ESPERA_ANUNCIO_MS = 500;
+
 /**
  * Simulador de umbrales (EV-07): dos deslizadores accesibles (`sim-bajo`, `sim-alto`, con etiqueta y el valor en texto)
  * que recalculan en el navegador, sobre los bins del periodo, las aprobaciones que se habrían descartado
  * (`sim-aprobaciones-perdidas`), los rechazos que no llegarían a una persona (`sim-trabajo-ahorrado`), la carga humana
  * (`sim-carga`) y los descartes que pasarían a revisión sin haber sido verificados (`sim-sin-verificar`), todo en
  * `sim-resultado`. `sim-nota-alto` explica que el umbral alto solo cambia la etiqueta. `sim-restablecer` vuelve a los
- * umbrales del perfil. Solo simula: nunca escribe perfiles ni configuraciones.
+ * umbrales del perfil. El resultado visible no es una región viva: `sim-anuncio` (`role="status"`, solo para el lector
+ * de pantalla) resume el resultado `ESPERA_ANUNCIO_MS` después del último cambio, no en cada paso del deslizador. Cifras
+ * en es-CO. Solo simula: nunca escribe perfiles ni configuraciones.
  */
 @Component({
   selector: 'qx-simulador-umbrales',
@@ -35,7 +40,7 @@ let contador = 0;
         </p>
       }
       @if (vigente().perfiles > 1) {
-        <p class="nota">{{ vigente().perfiles }} perfiles puntuaron el periodo; el simulador parte del más reciente.</p>
+        <p class="nota">{{ entero(vigente().perfiles) }} perfiles puntuaron el periodo; el simulador parte del más reciente.</p>
       }
       <div class="controles">
         <div class="control">
@@ -76,30 +81,31 @@ let contador = 0;
         </div>
         <button type="button" class="restablecer" [disabled]="sinCambios()" (click)="restablecer()" data-testid="sim-restablecer">Volver a los umbrales vigentes</button>
       </div>
-      <div class="resultado" role="status" aria-live="polite" data-testid="sim-resultado">
+      <div class="resultado" data-testid="sim-resultado">
         <dl>
           <div>
             <dt>Aprobaciones que se habrían descartado</dt>
-            <dd><strong data-testid="sim-aprobaciones-perdidas">{{ r().aprobacionesPerdidas }}</strong> de {{ r().aprobados }} aprobadas</dd>
+            <dd><strong data-testid="sim-aprobaciones-perdidas">{{ entero(r().aprobacionesPerdidas) }}</strong> de {{ entero(r().aprobados) }} aprobadas</dd>
           </div>
           <div>
             <dt>Rechazos que ya no llegarían a una persona</dt>
             <dd>
-              <strong data-testid="sim-trabajo-ahorrado">{{ r().trabajoAhorrado }}</strong> de {{ r().rechazados }} rechazados ·
-              {{ r().trabajoAhorradoFraude }} por manipulación
+              <strong data-testid="sim-trabajo-ahorrado">{{ entero(r().trabajoAhorrado) }}</strong> de {{ entero(r().rechazados) }} rechazados ·
+              {{ entero(r().trabajoAhorradoFraude) }} por manipulación
             </dd>
           </div>
           <div>
             <dt>Carga humana</dt>
-            <dd><strong data-testid="sim-carga">{{ r().carga }}</strong> reportes · vigente {{ cargaVigente() }} ({{ diferenciaCarga() }})</dd>
+            <dd><strong data-testid="sim-carga">{{ entero(r().carga) }}</strong> reportes · vigente {{ entero(cargaVigente()) }} ({{ diferenciaCarga() }})</dd>
           </div>
           <div>
             <dt>Descartes que pasarían a revisión</dt>
-            <dd><strong data-testid="sim-sin-verificar">{{ r().sinVerificar }}</strong> de {{ r().descartadosIa }} descartados por la IA; nadie los ha verificado</dd>
+            <dd><strong data-testid="sim-sin-verificar">{{ entero(r().sinVerificar) }}</strong> de {{ entero(r().descartadosIa) }} descartados por la IA; nadie los ha verificado</dd>
           </div>
         </dl>
         <p class="nota" data-testid="sim-nota-alto">{{ notaAlto() }}</p>
       </div>
+      <p class="sr" role="status" aria-live="polite" data-testid="sim-anuncio">{{ anuncio() }}</p>
     </section>
   `,
   styles: `
@@ -121,6 +127,7 @@ let contador = 0;
     dt { font-size: var(--qx-size-xs); color: var(--qx-text-muted); font-weight: var(--qx-weight-bold); }
     dd { margin: 0; font-size: var(--qx-size-sm); color: var(--qx-text); }
     strong { font-size: var(--qx-size-h3); font-variant-numeric: tabular-nums; }
+    .sr { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   `,
 })
 export class SimuladorUmbralesComponent {
@@ -134,6 +141,11 @@ export class SimuladorUmbralesComponent {
   protected readonly minimo = UMBRAL_MINIMO;
   protected readonly maximo = UMBRAL_MAXIMO;
   protected readonly umbral = textoUmbral;
+  /** Cifra entera en es-CO, con punto de miles. */
+  protected readonly entero = (n: number): string => formatearNumero(n, 0);
+  /** Lo que lee el lector de pantalla: vacío hasta que la persona mueve un umbral y deja de moverlo. */
+  protected readonly anuncio = signal('');
+  private temporizador: ReturnType<typeof setTimeout> | null = null;
 
   protected readonly sufijo = computed(() => sufijoOrigen(this.origen()));
   protected readonly r = computed(() => simular(this.bins(), this.umbrales()));
@@ -145,9 +157,23 @@ export class SimuladorUmbralesComponent {
     const cambio = r.cambioEtiqueta === 1 ? '1 reporte cambiaría' : `${formatearNumero(r.cambioEtiqueta, 0)} reportes cambiarían`;
     return (
       `El umbral alto solo cambia la etiqueta entre «revisar» y «aceptar»: las dos llegan a una persona, así que no cambia qué se ` +
-      `descarta ni la carga. Con alto ${this.umbrales().alto}, ${cambio} de etiqueta (${r.aRevisar} en «revisar» y ${r.aAceptar} en «aceptar»).`
+      `descarta ni la carga. Con alto ${this.umbrales().alto}, ${cambio} de etiqueta (${this.entero(r.aRevisar)} en «revisar» y ${this.entero(r.aAceptar)} en «aceptar»).`
     );
   });
+  /** Resumen que se anuncia tras mover un umbral. */
+  protected readonly textoAnuncio = computed(() => {
+    const r = this.r();
+    const u = this.umbrales();
+    return (
+      `Con bajo ${u.bajo} y alto ${u.alto}: ${this.entero(r.aprobacionesPerdidas)} de ${this.entero(r.aprobados)} aprobaciones se habrían descartado, ` +
+      `${this.entero(r.trabajoAhorrado)} de ${this.entero(r.rechazados)} rechazos no llegarían a una persona y la carga humana sería de ` +
+      `${this.entero(r.carga)} reportes (vigente ${this.entero(this.cargaVigente())}).`
+    );
+  });
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => this.cancelarAnuncio());
+  }
 
   protected mover(cual: 'bajo' | 'alto', evento: Event): void {
     const campo = evento.target as HTMLInputElement;
@@ -155,9 +181,25 @@ export class SimuladorUmbralesComponent {
     this.umbrales.set(nuevos);
     // Un valor fuera de su rango (bajo ≥ alto) se corrige también en el deslizador.
     if (Number(campo.value) !== nuevos[cual]) campo.value = String(nuevos[cual]);
+    this.programarAnuncio();
   }
 
   protected restablecer(): void {
     this.umbrales.set({ bajo: this.vigente().bajo, alto: this.vigente().alto });
+    this.programarAnuncio();
+  }
+
+  /** Anuncia el resultado cuando el deslizador lleva `ESPERA_ANUNCIO_MS` quieto (cada paso reinicia la espera). */
+  private programarAnuncio(): void {
+    this.cancelarAnuncio();
+    this.temporizador = setTimeout(() => {
+      this.temporizador = null;
+      this.anuncio.set(this.textoAnuncio());
+    }, ESPERA_ANUNCIO_MS);
+  }
+
+  private cancelarAnuncio(): void {
+    if (this.temporizador !== null) clearTimeout(this.temporizador);
+    this.temporizador = null;
   }
 }

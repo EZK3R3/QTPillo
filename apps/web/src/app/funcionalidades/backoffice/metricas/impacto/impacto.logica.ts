@@ -7,7 +7,7 @@ import type { ColumnaTabla, FilaTabla } from '../../../../compartido/graficas/ta
 import { MARCAS, type PaletaGraficas } from '../../../../compartido/graficas/tema-graficas';
 import { formatearNumero } from '../../../../compartido/ui/formato-es-co';
 import { ACCIONES, CATEGORIAS_MOTIVO, ETIQUETA_ACCION, ETIQUETA_CATEGORIA } from '../../decision.logica';
-import { fraccion, type Fraccion } from '../estadistica.logica';
+import { fraccion, sufijoNPequeno, type Fraccion } from '../estadistica.logica';
 import { ETIQUETA_ORIGEN } from '../metricas.logica';
 import { formatearDia } from '../periodo.logica';
 
@@ -84,10 +84,18 @@ export const ETIQUETA_RESULTADO: Readonly<Record<Resultado, string>> = {
   en_proceso: 'En proceso',
 };
 
-/** Color categórico fijo de cada banda (`--qx-grafica-1..3`): el color sigue a la entidad. */
+/** Orden fijo de las bandas (descartar, revisar, aceptar). */
 const INDICE_BANDA: Readonly<Record<Banda, number>> = { descartar: 0, revisar: 1, aceptar: 2 };
-/** Opacidad de los enlaces del Sankey: el color de su banda al 35 %. */
+/**
+ * Color de cada resultado en TODA la vista (DA-81): el mismo en el recorrido (Sankey) y en las infracciones por código,
+ * así un color significa una sola cosa: aprobado g1, rechazado g2 y en espera g4; el resto de resultados, las bandas y
+ * «Recibidos» van en el gris de contexto con su rótulo.
+ */
+export const COLOR_RESULTADO: Readonly<Partial<Record<Resultado, number>>> = { aprobado: 0, rechazado: 1, en_espera: 3 };
+/** Opacidad de los enlaces del Sankey: el color de su resultado al 35 %. */
 export const OPACIDAD_ENLACE = 0.35;
+/** Por debajo de este ancho del lienzo (móvil, 320–480 px) los rótulos del Sankey van dentro del diagrama. */
+export const ANCHO_ESTRECHO_SANKEY = 480;
 export const NODO_RECIBIDOS = 'Recibidos';
 
 export function nodoBanda(banda: Banda): string {
@@ -119,18 +127,26 @@ export function etiquetaNodo(parametros: { readonly name?: unknown; readonly val
   return typeof parametros.value === 'number' ? `${nombre}: ${entero(parametros.value)}` : nombre;
 }
 
+/** Color de un resultado en la vista (`COLOR_RESULTADO`); sin color propio, el gris de contexto. */
+export function colorResultado(r: Resultado, paleta: Pick<PaletaGraficas, 'categorica' | 'contexto'>): string {
+  const i = COLOR_RESULTADO[r];
+  return i === undefined ? paleta.contexto : (paleta.categorica[i] ?? paleta.contexto);
+}
+
 /**
- * Sankey de tres niveles (IM-03): Recibidos → banda sugerida por la IA → resultado. Los nodos de banda llevan su color
- * categórico y los enlaces el de su banda al 35 %; Recibidos y los resultados van en el gris de contexto. Orden fijo
- * (`layoutIterations: 0`), rótulos directos con la cifra en el color del texto (nunca el de la serie) y sin arrastre.
+ * Sankey de tres niveles (IM-03): Recibidos → banda sugerida por la IA → resultado. Cada resultado lleva el color que
+ * tiene en toda la vista (`COLOR_RESULTADO`) y sus enlaces ese color al 35 %; Recibidos, las bandas y lo que llega a
+ * ellas van en el gris de contexto: la banda se lee en su rótulo. Orden fijo (`layoutIterations: 0`), rótulos directos
+ * con la cifra en el color del texto (nunca el de la serie), con un halo del color de la superficie, y sin arrastre. En un
+ * lienzo estrecho (`media`, ≤ 480 px) el margen de los rótulos desaparece y van dentro del diagrama: Recibidos encima de
+ * su nodo y bandas y resultados a la izquierda del suyo.
  */
-export function opcionFlujo(d: MetricasImpacto, paleta: Pick<PaletaGraficas, 'categorica' | 'contexto' | 'texto'>): EChartsCoreOption {
+export function opcionFlujo(d: MetricasImpacto, paleta: Pick<PaletaGraficas, 'categorica' | 'contexto' | 'texto' | 'fondo'>): EChartsCoreOption {
   const porBanda = totalesPorBanda(d);
   const porResultado = totalesPorResultado(d);
   const bandas = BANDAS.filter((b) => porBanda[b] > 0);
   const resultados = RESULTADOS.filter((r) => porResultado[r] > 0);
-  const colorBanda = (b: Banda): string => paleta.categorica[INDICE_BANDA[b]] ?? paleta.contexto;
-  const enlace = (b: Banda) => ({ color: colorBanda(b), opacity: OPACIDAD_ENLACE });
+  const enlace = (color: string) => ({ color, opacity: OPACIDAD_ENLACE });
   return {
     tooltip: { trigger: 'item' },
     series: [
@@ -147,17 +163,41 @@ export function opcionFlujo(d: MetricasImpacto, paleta: Pick<PaletaGraficas, 'ca
         layoutIterations: 0,
         draggable: false,
         emphasis: { focus: 'adjacency', lineStyle: { opacity: 0.6 } },
-        label: { color: paleta.texto, formatter: etiquetaNodo },
+        label: { color: paleta.texto, formatter: etiquetaNodo, textBorderColor: paleta.fondo, textBorderWidth: 3 },
         lineStyle: { curveness: 0.5 },
         data: [
           { name: NODO_RECIBIDOS, itemStyle: { color: paleta.contexto } },
-          ...bandas.map((b) => ({ name: nodoBanda(b), itemStyle: { color: colorBanda(b) } })),
-          ...resultados.map((r) => ({ name: ETIQUETA_RESULTADO[r], itemStyle: { color: paleta.contexto } })),
+          ...bandas.map((b) => ({ name: nodoBanda(b), itemStyle: { color: paleta.contexto } })),
+          ...resultados.map((r) => ({ name: ETIQUETA_RESULTADO[r], itemStyle: { color: colorResultado(r, paleta) } })),
         ],
         links: [
-          ...bandas.map((b) => ({ source: NODO_RECIBIDOS, target: nodoBanda(b), value: porBanda[b], lineStyle: enlace(b) })),
-          ...flujoOrdenado(d).map((f) => ({ source: nodoBanda(f.banda), target: ETIQUETA_RESULTADO[f.resultado], value: f.n, lineStyle: enlace(f.banda) })),
+          ...bandas.map((b) => ({ source: NODO_RECIBIDOS, target: nodoBanda(b), value: porBanda[b], lineStyle: enlace(paleta.contexto) })),
+          ...flujoOrdenado(d).map((f) => ({
+            source: nodoBanda(f.banda),
+            target: ETIQUETA_RESULTADO[f.resultado],
+            value: f.n,
+            lineStyle: enlace(colorResultado(f.resultado, paleta)),
+          })),
         ],
+      },
+    ],
+    media: [
+      {
+        query: { maxWidth: ANCHO_ESTRECHO_SANKEY },
+        option: {
+          series: [
+            {
+              left: 8,
+              right: 8,
+              top: 28,
+              levels: [
+                { depth: 0, label: { position: [0, -20], align: 'left' } },
+                { depth: 1, label: { position: 'left' } },
+                { depth: 2, label: { position: 'left' } },
+              ],
+            },
+          ],
+        },
       },
     ],
   };
@@ -267,7 +307,10 @@ export function kpisImpacto(d: MetricasImpacto, descripciones: ReadonlyMap<strin
       testid: 'kpi-im-placas',
       etiqueta: 'Placas legibles',
       valor: valorFraccion(lectura),
-      detalle: lectura.valor === null ? 'Ningún vehículo objetivo detectado' : `${lectura.texto} vehículos objetivo con placa leída · ${plural(placas.distintas, 'placa distinta', 'placas distintas')}`,
+      detalle:
+        lectura.valor === null
+          ? 'Ningún vehículo objetivo detectado'
+          : `${lectura.texto} vehículos objetivo con placa leída · ${textoIc(lectura)} · ${plural(placas.distintas, 'placa distinta', 'placas distintas')}`,
       nPequeno: lectura.nPequeno,
     },
   ];
@@ -289,11 +332,11 @@ interface SerieInfraccion {
   readonly color: number | 'contexto';
 }
 
-/** Series apiladas en orden fijo: aprobado g1, rechazado g2, en espera g4 y el resto en el gris de contexto. */
+/** Series apiladas en orden fijo con el color de su resultado en la vista (`COLOR_RESULTADO`): g1, g2, g4 y contexto. */
 export const SERIES_INFRACCIONES: readonly SerieInfraccion[] = [
-  { clave: 'aprobados', etiqueta: 'Aprobados', color: 0 },
-  { clave: 'rechazados', etiqueta: 'Rechazados', color: 1 },
-  { clave: 'en_espera', etiqueta: 'En espera', color: 3 },
+  { clave: 'aprobados', etiqueta: 'Aprobados', color: COLOR_RESULTADO.aprobado! },
+  { clave: 'rechazados', etiqueta: 'Rechazados', color: COLOR_RESULTADO.rechazado! },
+  { clave: 'en_espera', etiqueta: 'En espera', color: COLOR_RESULTADO.en_espera! },
   { clave: 'otros', etiqueta: 'Otros resultados', color: 'contexto' },
 ];
 
@@ -347,7 +390,13 @@ export const COLUMNAS_INFRACCIONES: readonly ColumnaTabla[] = [
   { clave: 'otros', etiqueta: 'Otros resultados', formato: 'entero' },
   { clave: 'confirmados', etiqueta: 'Aprobados con este código', formato: 'entero' },
   { clave: 'aprobacion', etiqueta: 'Aprobación entre decididos', formato: 'porcentaje' },
+  { clave: 'aprobacion_ic', etiqueta: 'Aprobados de decididos · IC 95 % (Wilson)' },
 ];
+
+/** «3 de 4 · IC 95 %: 30,1 %–95,4 % · n pequeño»; sin decididos, «No calculable (n = 0)». */
+export function textoAprobacionIc(f: Fraccion): string {
+  return f.valor === null ? f.texto : `${f.texto} · ${textoIc(f)}${sufijoNPequeno(f)}`;
+}
 
 export function filasInfracciones(d: MetricasImpacto, descripciones: ReadonlyMap<string, string>): FilaTabla[] {
   return codigosOrdenados(d).map((c) => ({
@@ -360,6 +409,7 @@ export function filasInfracciones(d: MetricasImpacto, descripciones: ReadonlyMap
     otros: otrosResultados(c),
     confirmados: c.confirmados,
     aprobacion: fraccion(c.aprobados, c.aprobados + c.rechazados).valor,
+    aprobacion_ic: textoAprobacionIc(fraccion(c.aprobados, c.aprobados + c.rechazados)),
   }));
 }
 
@@ -462,7 +512,7 @@ export function filasTramos(d: MetricasImpacto): FilaTabla[] {
       aprobados: t.aprobados,
       rechazados: t.rechazados,
       aprobacion: f.valor,
-      ic95: f.ic95 ? `${pct(f.ic95.bajo)}–${pct(f.ic95.alto)}` : null,
+      ic95: f.ic95 ? `${pct(f.ic95.bajo)}–${pct(f.ic95.alto)}${sufijoNPequeno(f)}` : null,
     };
   });
 }
@@ -537,7 +587,8 @@ export function alcanceLectura(d: MetricasImpacto): string {
   const { vehiculos_objetivo, con_placa, distintas } = d.placas;
   if (vehiculos_objetivo === 0) return 'Ningún reporte del periodo tiene un vehículo objetivo detectado: no hay placas que leer.';
   const f = fraccion(con_placa, vehiculos_objetivo);
-  return `${f.texto} vehículos objetivo con placa leída (${pct(f.valor as number)}); ${plural(distintas, 'placa distinta', 'placas distintas')}. La purga anula la placa, así que estas cifras bajan con la retención.`;
+  const tasa = f.valor === null ? 'no calculable' : `${pct(f.valor)}; ${textoIc(f)}${sufijoNPequeno(f)}`;
+  return `${entero(con_placa)} de ${entero(vehiculos_objetivo)} vehículos objetivo con placa leída (${tasa}); ${plural(distintas, 'placa distinta', 'placas distintas')}. La purga anula la placa, así que estas cifras bajan con la retención.`;
 }
 
 // ── Decisiones ───────────────────────────────────────────────────────────────────────────────

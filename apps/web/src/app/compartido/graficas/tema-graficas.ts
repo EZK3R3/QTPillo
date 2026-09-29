@@ -33,6 +33,25 @@ export const TOKENS_BASE = {
   fuente: '--qx-font',
 } as const;
 
+/** Nombre de la serie que agrupa varias entidades sin color propio (en `--qx-grafica-contexto`). */
+export const NOMBRE_OTROS = 'Otros';
+
+/**
+ * Posición de color de una entidad por su CLAVE (DA-81): su lugar en `orden`, el orden canónico de todas las entidades
+ * posibles de la dimensión (no solo de las que se ven). Las cinco primeras llevan `--qx-grafica-1..5`; las demás, o una
+ * clave fuera de `orden`, `null` (gris de contexto). Así un filtro que oculta entidades nunca repinta a las que quedan.
+ */
+export function indiceColorEntidad(clave: string, orden: readonly string[]): number | null {
+  const i = orden.indexOf(clave);
+  return i >= 0 && i < TOKENS_CATEGORICOS.length ? i : null;
+}
+
+/** Color de una entidad por su clave (`indiceColorEntidad`); sin color propio, el gris de contexto. */
+export function colorEntidad(clave: string, orden: readonly string[], paleta: Pick<PaletaGraficas, 'categorica' | 'contexto'>): string {
+  const i = indiceColorEntidad(clave, orden);
+  return i === null ? paleta.contexto : (paleta.categorica[i] ?? paleta.contexto);
+}
+
 /** Medidas de las marcas (diseno-marca §3.5): barras ≤ 24 px con esquina de 4 px, líneas de 2 px, marcadores ≥ 8 px. */
 export const MARCAS = { anchoBarraMax: 24, radioBarra: 4, grosorLinea: 2, marcador: 8, anilloMarcador: 2 } as const;
 

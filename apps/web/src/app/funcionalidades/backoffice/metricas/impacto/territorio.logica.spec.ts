@@ -1,3 +1,4 @@
+import { padreValido } from '../../mapa/territorial/estado-url';
 import {
   ErrorFormaTerritorial,
   NOTA_MODIFICACIONES,
@@ -13,6 +14,7 @@ import {
   construirTerritorio,
   metadatosTerritorio,
   nombresDesdeGeojson,
+  parametrosMapaTerritorial,
   resumenRanking,
   textoCuentasTerritorio,
   textoPrivacidad,
@@ -39,6 +41,12 @@ describe('territorio.logica — alcance y argumentos', () => {
       geojson: { p_ciudad_id: '05001', p_nivel: 2 },
       agregados: { p_ciudad_id: '05001', p_nivel: 2, p_desde: '2026-08-29', p_hasta: '2026-09-27', p_origenes: ['simulado'] },
     });
+  });
+
+  it('el enlace al mapa territorial abre las comunas de Medellín con el periodo y el origen de la vista', () => {
+    expect(parametrosMapaTerritorial('real', RANGO)).toEqual({ nivel: '2', padre: 'M05001', desde: '2026-08-29', hasta: '2026-09-27', origenes: 'real' });
+    // El mapa acepta ese padre para el nivel 2 (un municipio es de nivel 1).
+    expect(padreValido(parametrosMapaTerritorial('simulado', RANGO).padre, 2)).toBe(true);
   });
 });
 

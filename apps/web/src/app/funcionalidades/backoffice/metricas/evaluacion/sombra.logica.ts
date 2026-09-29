@@ -14,7 +14,7 @@ import { estiloSerieLinea } from '../../../../compartido/graficas/tema-graficas'
 import type { EjeMatriz } from '../../../../compartido/graficas/matriz-calor.logica';
 import type { ColumnaTabla, FilaTabla } from '../../../../compartido/graficas/tabla-datos.component';
 import { formatearNumero } from '../../../../compartido/ui/formato-es-co';
-import { fraccion, type Fraccion } from '../estadistica.logica';
+import { N_PEQUENO_TEXTO, fraccion, sufijoNPequeno, textoFraccion, type Fraccion } from '../estadistica.logica';
 import { COLUMNAS_PROCEDENCIA, metricasConfusion, type MetricasConfusion, type ProcedenciaCorrida } from './benchmark.logica';
 
 /**
@@ -280,19 +280,8 @@ export function filasIntervalosCandidatos(resultados: readonly Candidato[]): Fil
   });
 }
 
-export const N_PEQUENO_TEXTO = 'n pequeño';
-
-/** « · n pequeño» si alguna proporción tiene 0 < n < 30 (EV-14); vacío si no. */
-export function sufijoNPequeno(...fracciones: readonly Fraccion[]): string {
-  return fracciones.some((f) => f.nPequeno) ? ` · ${N_PEQUENO_TEXTO}` : '';
-}
-
-/** «75,0 % (3 de 4; IC 95 %: 30,1–95,4 %)» o «No calculable (n = 0)». */
-export function textoFraccion(f: Fraccion): string {
-  if (f.valor === null || !f.ic95) return f.texto;
-  const pct = (v: number) => formatearNumero(v * 100, 1);
-  return `${pct(f.valor)} % (${f.texto}; IC 95 %: ${pct(f.ic95.bajo)}–${pct(f.ic95.alto)} %)`;
-}
+/** Los textos de proporción viven en `estadistica.logica` (los comparten todas las pestañas de métricas). */
+export { N_PEQUENO_TEXTO, sufijoNPequeno, textoFraccion };
 
 export const COLUMNAS_CANDIDATOS: readonly ColumnaTabla[] = [
   { clave: 'candidato', etiqueta: 'Candidato' },

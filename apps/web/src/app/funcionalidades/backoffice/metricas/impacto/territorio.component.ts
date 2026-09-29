@@ -16,6 +16,7 @@ import {
   codigoErrorTerritorio,
   construirTerritorio,
   metadatosTerritorio,
+  parametrosMapaTerritorial,
   resumenRanking,
   textoCuentasTerritorio,
   textoPrivacidad,
@@ -101,7 +102,7 @@ import {
     .posicion { grid-row: 1 / 3; color: var(--qx-text-muted); text-align: right; font-variant-numeric: tabular-nums; }
     .nombre { color: var(--qx-text); overflow-wrap: anywhere; }
     .valor { color: var(--qx-text); font-weight: var(--qx-weight-bold); font-variant-numeric: tabular-nums; }
-    .pista { grid-column: 2 / 4; height: 12px; border-radius: var(--qx-radius-sm); background: var(--qx-bg-sunken); overflow: hidden; }
+    .pista { grid-column: 2 / 4; height: 12px; overflow: hidden; }
     .barra { display: block; height: 100%; border-radius: 0 4px 4px 0; background: var(--qx-grafica-1); }
     a { display: inline-flex; align-items: center; align-self: flex-start; min-height: var(--qx-tap-min); color: var(--qx-text-link); font-weight: var(--qx-weight-bold); }
     .simulado { align-self: flex-start; margin: 0; padding: 2px var(--qx-space-2); border-radius: var(--qx-radius-pill); background: var(--qx-warning-bg); color: var(--qx-warning); font-size: var(--qx-size-xs); font-weight: var(--qx-weight-bold); }
@@ -129,7 +130,7 @@ export class ImpactoTerritorioComponent {
   protected readonly privacidad = computed(() => (this.territorio() ? textoPrivacidad(this.territorio() as TerritorioImpacto) : ''));
   protected readonly resumen = computed(() => resumenRanking(this.territorio()?.ranking ?? []));
   protected readonly metadatos = computed(() => (this.territorio() ? metadatosTerritorio(this.territorio() as TerritorioImpacto, this.origen(), this.rango()) : []));
-  protected readonly parametrosMapa = computed(() => ({ desde: this.rango().desde, hasta: this.rango().hasta, origenes: this.origen() }));
+  protected readonly parametrosMapa = computed(() => parametrosMapaTerritorial(this.origen(), this.rango()));
 
   private origenCargado: OrigenDato | null = null;
 

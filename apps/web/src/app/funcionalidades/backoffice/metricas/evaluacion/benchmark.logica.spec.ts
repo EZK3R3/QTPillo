@@ -8,6 +8,7 @@ import {
   exactitudCodigo,
   exactitudOcr,
   f1DesdeConteos,
+  bloqueAusente,
   familiaConDatos,
   latenciaTotal,
   metricasConfusion,
@@ -76,6 +77,11 @@ describe('benchmark.logica — lectura de las corridas', () => {
     expect(procedenciaDeFila({ ...FILA, id: '' })).toBeNull();
     expect(procedenciaDeFila({ ...FILA, ejecutada_en: 5 })).toBeNull();
     expect(procedenciaDeFila({ ...FILA, origen_dato: 'mixto' })).toBeNull();
+  });
+
+  it('bloqueAusente: solo null, undefined o un arreglo vacío; un tipo inesperado no está ausente (se valida)', () => {
+    expect([null, undefined, []].map(bloqueAusente)).toEqual([true, true, true]);
+    expect(['x', 0, true, {}, [1]].map(bloqueAusente)).toEqual([false, false, false, false, false]);
   });
 
   it('familiaConDatos: arreglo no vacío u objeto no nulo', () => {

@@ -61,7 +61,7 @@ describe('ImpactoTerritorioComponent', () => {
     expect(porTestid('licencia-fuente-geomedellin_comunas_corregimientos')?.textContent).toBe('CC BY-SA 4.0');
     expect(porTestid('licencia-fuente-dane_mgn2024_municipios')?.textContent).toBe('CC BY 4.0');
     const enlace = porTestid('enlace-mapa-territorial') as HTMLAnchorElement;
-    expect(enlace.getAttribute('href')).toBe('/backoffice/mapa?desde=2026-08-29&hasta=2026-09-27&origenes=real');
+    expect(enlace.getAttribute('href')).toBe('/backoffice/mapa?nivel=2&padre=M05001&desde=2026-08-29&hasta=2026-09-27&origenes=real');
     expect(porTestid('im-territorio')?.getAttribute('data-origen')).toBe('real');
     expect(porTestid('aviso-simulado')).toBeNull();
     // Ninguna coordenada del GeoJSON llega al DOM.

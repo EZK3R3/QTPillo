@@ -39,6 +39,7 @@ import {
   opcionClasificacion,
   opcionFraude,
   opcionSerie,
+  ordenColorDimensiones,
   procedenciaDe,
   seleccionarFamilia,
   sufijoOrigen,
@@ -61,6 +62,8 @@ import {
 
 const CORRIDA = 'c0000000-0000-4000-8000-000000000001';
 const CORRIDA_2 = 'c0000000-0000-4000-8000-000000000002';
+/** Paleta falsa: cada token es su nombre corto, para comprobar qué color recibe cada serie. */
+const PALETA_SERIE = { categorica: ['g1', 'g2', 'g3', 'g4', 'g5'], contexto: 'ctx' };
 
 function fila(parcial: Partial<FilaEvaluacion> & Pick<FilaEvaluacion, 'familia' | 'metrica' | 'dimension_tipo' | 'dimension_valor'>): FilaEvaluacion {
   return {
@@ -396,9 +399,9 @@ describe('gráficas y tablas', () => {
       ...fraude,
     ];
     const metas: MetasRetoV1 = { version: 1, metas: [meta({ objetivo: 0.8 })] };
-    const opcion = opcionSerie(serie, SELECCION_SERIE_INICIAL, metas) as {
+    const opcion = opcionSerie(serie, SELECCION_SERIE_INICIAL, metas, PALETA_SERIE) as {
       xAxis: { data: string[] };
-      series: { name: string; type: string; data: (number | null)[]; markLine?: { data: { yAxis: number; name: string }[] } }[];
+      series: { name: string; type: string; data: (number | null)[]; lineStyle: { color: string }; markLine?: { data: { yAxis: number; name: string }[] } }[];
       legend: { show: boolean; top?: number };
       grid: { top?: number };
     };
@@ -412,11 +415,26 @@ describe('gráficas y tablas', () => {
     expect(opcion.series[0].markLine?.data[0]).toEqual({ yAxis: 80, name: 'Meta ≥ 80,0 %' });
     expect(opcion.series[1].markLine).toBeUndefined();
 
-    const soloIa = opcionSerie(serie, { ...SELECCION_SERIE_INICIAL, dimensionValor: 'ia_generada' }, null) as { series: { name: string }[] };
+    // Color por entidad (DA-81): recaptura y generada por IA conservan su color del catálogo de categorías.
+    expect(opcion.series.map((s) => s.lineStyle.color)).toEqual(['g2', 'g4']);
+    const soloIa = opcionSerie(serie, { ...SELECCION_SERIE_INICIAL, dimensionValor: 'ia_generada' }, null, PALETA_SERIE) as {
+      series: { name: string; lineStyle: { color: string }; itemStyle: { color: string } }[];
+    };
     expect(soloIa.series.map((s) => s.name)).toEqual(['Generada por IA']);
+    // Elegir una dimensión no la repinta.
+    expect(soloIa.series[0]!.lineStyle.color).toBe('g4');
+    expect(soloIa.series[0]!.itemStyle.color).toBe('g4');
 
     expect(corridasDeSerie(serie).map((c) => c.id)).toEqual([CORRIDA, CORRIDA_2]);
     expect(corridasDeSerie([])).toEqual([]);
+  });
+
+  it('ordenColorDimensiones: catálogo de categorías; el resto por dimensionesDe; más de cinco etapas → el resto en el contexto', () => {
+    expect(ordenColorDimensiones(fraude)).toEqual(['autentica', 'recaptura', 'editada', 'ia_generada', 'duplicada']);
+    expect(ordenColorDimensiones(clasificacion)).toEqual(['C.02', 'C.14']);
+    const etapas = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((etapa) => ({ ...latencias[0]!, dimension_tipo: 'etapa', dimension_valor: etapa, metrica: 'p95_ms' as const }));
+    const opcion = opcionSerie(etapas, { familia: 'latencia', metrica: 'p95_ms', dimensionValor: null }, null, PALETA_SERIE) as { series: { lineStyle: { color: string } }[] };
+    expect(opcion.series.map((s) => s.lineStyle.color)).toEqual(['g1', 'g2', 'g3', 'g4', 'g5', 'ctx', 'ctx']);
   });
 
   it('filasTablaSerie y columnasSerie respetan la métrica y el filtro de dimensión', () => {
@@ -434,7 +452,7 @@ describe('gráficas y tablas', () => {
   });
 
   it('una serie sin metas no dibuja líneas de referencia y una gráfica sin filas no tiene barras', () => {
-    const sinMetas = opcionSerie(fraude, SELECCION_SERIE_INICIAL, null) as { series: { markLine?: unknown }[] };
+    const sinMetas = opcionSerie(fraude, SELECCION_SERIE_INICIAL, null, PALETA_SERIE) as { series: { markLine?: unknown }[] };
     expect(sinMetas.series.every((s) => s.markLine === undefined)).toBe(true);
     expect((opcionFraude([]) as { series: { data: unknown[] }[] }).series.every((s) => s.data.length === 0)).toBe(true);
     expect(vistaLatencias([])).toEqual([]);

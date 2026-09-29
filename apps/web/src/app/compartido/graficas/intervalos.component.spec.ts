@@ -53,8 +53,15 @@ describe('qx-grafica-intervalos (GR-05)', () => {
       '1 de 2',
       '30,0 % (IC 95 %: 20,0 %–40,0 %)',
     ]);
-    for (const pista of Array.from(tabla.querySelectorAll('tbody td.pista'))) expect(pista.getAttribute('aria-hidden')).toBe('true');
-    expect(tabla.querySelector('thead .sr')?.textContent?.trim()).toBe('Intervalo');
+    // A-04: la columna de la pista es decorativa en la cabecera y en el cuerpo: el lector recorre dos columnas que cuadran.
+    for (const pista of Array.from(tabla.querySelectorAll('td.pista, th.pista'))) expect(pista.getAttribute('aria-hidden')).toBe('true');
+    expect(tabla.querySelectorAll('thead th:not([aria-hidden])')).toHaveLength(2);
+    expect(tabla.querySelector('tbody tr')!.querySelectorAll('th, td:not([aria-hidden])')).toHaveLength(2);
+    // Región desplazable con nombre y enfocable (scrollable-region-focusable).
+    const region = figura.querySelector('.envoltura')!;
+    expect(region.getAttribute('role')).toBe('region');
+    expect(region.getAttribute('tabindex')).toBe('0');
+    expect(region.getAttribute('aria-label')).toBe('Sospecha de la IA frente a la persona');
     expect(figura.querySelector('[data-testid="intervalos-sospecha-recall"]')).not.toBeNull();
   });
 
@@ -96,7 +103,8 @@ describe('qx-grafica-intervalos (GR-05)', () => {
     ]);
     fixture.detectChanges();
     expect(figura.getAttribute('data-escala')).toBe('log');
-    expect(figura.querySelector('thead .sr')?.textContent?.trim()).toBe('Intervalo en escala logarítmica');
+    expect(figura.querySelector('caption')?.textContent?.trim()).toBe('Sospecha de la IA frente a la persona (escala logarítmica)');
+    expect(figura.querySelector('.envoltura')?.getAttribute('aria-label')).toBe('Sospecha de la IA frente a la persona (escala logarítmica)');
     expect(Array.from(figura.querySelectorAll('thead .marca')).map((m) => m.textContent?.trim())).toEqual(['1 s', '10 s']);
     expect(figura.querySelector('td.num')?.textContent?.trim()).toBe('1,2 s · 9 s');
     fixture.componentInstance.filas.set([]);

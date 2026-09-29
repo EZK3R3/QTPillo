@@ -5,13 +5,15 @@ import { formatearCelda, type ColumnaTabla, type FilaTabla } from '../../../comp
 /**
  * Tabla visible de las pestañas Operación y Uso de la app (las cifras que no tienen gráfica): `caption` con el título,
  * cabeceras con `scope="col"`, la primera columna como cabecera de fila y las celdas en es-CO (`formatearCelda`). Sin
- * filas dice «Sin datos», nunca ceros de relleno. Se desplaza en horizontal dentro de su contenedor.
+ * filas dice «Sin datos», nunca ceros de relleno. Se desplaza en horizontal dentro de su contenedor, que es una región
+ * con nombre (el `caption`) y enfocable (`tabindex="0"`, foco visible con `--qx-focus-ring`): quien usa teclado puede
+ * desplazarla con las flechas (WCAG 2.1.1, regla axe `scrollable-region-focusable`).
  */
 @Component({
   selector: 'qx-tabla-metricas',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="envoltura" [attr.data-testid]="testid()">
+    <div class="envoltura" role="region" tabindex="0" [attr.aria-label]="caption()" [attr.data-testid]="testid()">
       <table>
         <caption>{{ caption() }}</caption>
         <thead>
@@ -44,6 +46,7 @@ import { formatearCelda, type ColumnaTabla, type FilaTabla } from '../../../comp
   styles: `
     :host { display: block; }
     .envoltura { overflow-x: auto; }
+    .envoltura:focus-visible { outline: none; box-shadow: var(--qx-focus-ring); border-radius: var(--qx-radius-sm); }
     table { width: 100%; border-collapse: collapse; font-size: var(--qx-size-sm); line-height: var(--qx-lh-sm); }
     caption { text-align: left; padding: 0 0 var(--qx-space-2); font-weight: var(--qx-weight-bold); color: var(--qx-text); }
     th, td { padding: var(--qx-space-1) var(--qx-space-2); border-bottom: 1px solid var(--qx-border-soft); text-align: left; color: var(--qx-text-body); white-space: nowrap; }

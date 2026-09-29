@@ -155,7 +155,7 @@ test.describe('métricas · Infracciones y ciudadanía (metricas_impacto.v1)', (
     const enlace = page.getByTestId('enlace-mapa-territorial');
     const href = new URL((await enlace.getAttribute('href')) ?? '', 'http://x');
     expect(href.pathname).toBe('/backoffice/mapa');
-    expect(Object.fromEntries(href.searchParams)).toEqual({ desde: rango.desde, hasta: rango.hasta, origenes: 'real' });
+    expect(Object.fromEntries(href.searchParams)).toEqual({ nivel: '2', padre: 'M05001', desde: rango.desde, hasta: rango.hasta, origenes: 'real' });
     expect(registro.territorio.mapa).toEqual([{ p_ciudad_id: '05001', p_nivel: 2, p_desde: rango.desde, p_hasta: rango.hasta, p_origenes: ['real'] }]);
     expect(registro.territorio.geojson).toEqual([{ p_ciudad_id: '05001', p_nivel: 2 }]);
 

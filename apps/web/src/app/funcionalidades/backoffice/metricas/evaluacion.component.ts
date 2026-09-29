@@ -1,8 +1,11 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { DOCUMENT } from '@angular/common';
+import { ChangeDetectionStrategy, Component, afterRenderEffect, computed, inject, signal } from '@angular/core';
 
 import { SesionService } from '../../../compartido/clientes/sesion.service';
 import { GraficaComponent } from '../../../compartido/graficas/grafica.component';
 import { TablaDatosComponent, formatearCelda, type ColumnaTabla, type FilaTabla } from '../../../compartido/graficas/tabla-datos.component';
+import { leerPaletaGraficas, type PaletaGraficas } from '../../../compartido/graficas/tema-graficas';
+import { TemaService } from '../../../compartido/tema/tema.service';
 import { AvisoComponent } from '../../../compartido/ui/aviso.component';
 import { EsqueletoComponent } from '../../../compartido/ui/esqueleto.component';
 import { EstadoVacioComponent } from '../../../compartido/ui/estado-vacio.component';
@@ -50,6 +53,8 @@ import {
 import { ErrorMetricas, MetricasService, type MetasCargadas, type VistaEnVivoCargada } from './metricas.service';
 import { OperacionService, type CiudadFiltro } from './operacion/operacion.service';
 import { rangoPorDefecto, type RangoFechas } from './periodo.logica';
+
+const SIN_ESTILO = { getPropertyValue: () => '' };
 
 type Pestana = 'resumen' | 'produccion' | 'sombra' | 'benchmark' | 'evolucion' | 'en-vivo' | 'corridas';
 
@@ -246,7 +251,7 @@ const NOTAS_FILTROS: NotasFiltros = {
                   } @else if (!v.filas.length) {
                     <p class="nota">Sin datos</p>
                   } @else {
-                    <div class="envoltura">
+                    <div class="envoltura" role="region" tabindex="0" [attr.aria-label]="v.titulo">
                       <table>
                         <caption class="qx-visually-hidden">{{ v.titulo }}</caption>
                         <thead>
@@ -305,6 +310,7 @@ const NOTAS_FILTROS: NotasFiltros = {
     .vista { display: flex; flex-direction: column; gap: var(--qx-space-2); }
     .vista h3 { margin: 0; font-size: var(--qx-size-body); }
     .envoltura { overflow-x: auto; }
+    .envoltura:focus-visible { outline: none; box-shadow: var(--qx-focus-ring); border-radius: var(--qx-radius-sm); }
     table { width: 100%; border-collapse: collapse; font-size: var(--qx-size-sm); line-height: var(--qx-lh-sm); }
     th, td { padding: var(--qx-space-1) var(--qx-space-2); border-bottom: 1px solid var(--qx-border-soft); text-align: left; color: var(--qx-text-body); }
     th { color: var(--qx-text); font-weight: var(--qx-weight-bold); }
@@ -316,6 +322,10 @@ export class MetricasEvaluacionComponent {
   private readonly evaluacion = inject(EvaluacionService);
   private readonly operacion = inject(OperacionService);
   private readonly sesion = inject(SesionService);
+  private readonly tema = inject(TemaService);
+  private readonly documento = inject(DOCUMENT);
+  /** Paleta de las gráficas leída de los tokens vigentes (la Evolución pinta cada dimensión con su color). */
+  private readonly paleta = signal<PaletaGraficas>(this.leerPaleta());
 
   protected readonly particiones = PARTICIONES;
   protected readonly familias = FAMILIAS;
@@ -401,7 +411,7 @@ export class MetricasEvaluacionComponent {
     const tipo = this.tipoDimensionSerie();
     return `Dimensión (${(ETIQUETA_DIMENSION as Readonly<Record<string, string>>)[tipo] ?? tipo})`;
   });
-  protected readonly opcionSerie = computed(() => opcionSerie(this.filasSerie(), this.seleccion(), this.metas()));
+  protected readonly opcionSerie = computed(() => opcionSerie(this.filasSerie(), this.seleccion(), this.metas(), this.paleta()));
   protected readonly columnasSerie = computed(() => columnasSerie(this.seleccion().metrica));
   protected readonly filasTablaSerie = computed(() => filasTablaSerie(this.filasSerie(), this.seleccion()));
   protected readonly tituloSerie = computed(() => {
@@ -420,11 +430,21 @@ export class MetricasEvaluacionComponent {
   private serieCargadaPara: string | null = null;
 
   constructor() {
+    // Tras pintar con el tema nuevo, los tokens de <html> ya son los definitivos: la Evolución relee la paleta.
+    afterRenderEffect(() => {
+      this.tema.efectivo();
+      this.paleta.set(this.leerPaleta());
+    });
     void this.cargarMetas();
     void this.cargarCiudades();
     this.cargarCorridas(true);
     this.cargarProduccion(true);
     this.cargarVivo(true);
+  }
+
+  private leerPaleta(): PaletaGraficas {
+    const ventana = this.documento.defaultView;
+    return leerPaletaGraficas(ventana?.getComputedStyle?.(this.documento.documentElement) ?? SIN_ESTILO);
   }
 
   protected valor(evento: Event): string {

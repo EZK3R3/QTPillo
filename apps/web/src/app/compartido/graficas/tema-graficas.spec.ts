@@ -1,9 +1,11 @@
 import {
   MARCAS,
+  NOMBRE_OTROS,
   TOKENS_BASE,
   TOKENS_CATEGORICOS,
   TOKENS_SECUENCIALES,
   TOKEN_CONTEXTO,
+  colorEntidad,
   combinarOpciones,
   describirAria,
   esObjetoPlano,
@@ -11,6 +13,7 @@ import {
   estiloSerieBarra,
   estiloSerieLinea,
   fusionarProfundo,
+  indiceColorEntidad,
   leerPaletaGraficas,
   opcionesBase,
   type EstiloTokens,
@@ -94,6 +97,26 @@ describe('estiloEjes y marcas', () => {
     expect(estiloSerieBarra()).toEqual({ barMaxWidth: 24, itemStyle: { borderRadius: [4, 4, 0, 0] } });
     expect(estiloSerieBarra(true)).toEqual({ barMaxWidth: 24, itemStyle: { borderRadius: [0, 4, 4, 0] } });
     expect(estiloSerieLinea(paleta)).toEqual({ lineStyle: { width: 2 }, symbolSize: 8, itemStyle: { borderColor: paleta.fondo, borderWidth: 2 } });
+  });
+});
+
+describe('color por entidad (DA-81)', () => {
+  const paleta = { categorica: ['g1', 'g2', 'g3', 'g4', 'g5'], contexto: 'ctx' };
+  const orden = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
+
+  it('el color sale de la clave en el orden canónico, no de la posición entre las visibles', () => {
+    expect(['a', 'c', 'e'].map((k) => colorEntidad(k, orden, paleta))).toEqual(['g1', 'g3', 'g5']);
+    // Un filtro que deja solo «c» no la repinta.
+    expect(colorEntidad('c', orden, paleta)).toBe('g3');
+    expect(indiceColorEntidad('d', orden)).toBe(3);
+  });
+
+  it('más allá de la quinta, o fuera del orden, va en el gris de contexto', () => {
+    expect(indiceColorEntidad('f', orden)).toBeNull();
+    expect(colorEntidad('g', orden, paleta)).toBe('ctx');
+    expect(colorEntidad('z', orden, paleta)).toBe('ctx');
+    expect(colorEntidad('a', orden, { categorica: [], contexto: 'ctx' })).toBe('ctx');
+    expect(NOMBRE_OTROS).toBe('Otros');
   });
 });
 

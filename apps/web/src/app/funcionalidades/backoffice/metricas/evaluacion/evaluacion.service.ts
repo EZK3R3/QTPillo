@@ -12,7 +12,7 @@ import {
   CORRIDAS_BENCHMARK,
   FAMILIAS_BENCHMARK,
   SELECCION_BENCHMARK,
-  familiaConDatos,
+  bloqueAusente,
   procedenciaDeFila,
   punteroResultados,
   type BloquesBenchmark,
@@ -44,8 +44,8 @@ export class EvaluacionService {
 
   /**
    * Evaluación continua del periodo (origen, rango y ciudad): el filtro se valida antes de llamar (`MET-RANGO`,
-   * `MET-FILTRO`), la respuesta contra `metricas_evaluacion_continua.v1` y su origen contra el pedido (`MET-CONTRATO`,
-   * fallo cerrado, DA-12). Sin la función en la base, `MET-NO-DISPONIBLE`.
+   * `MET-FILTRO`), la respuesta contra `metricas_evaluacion_continua.v1` y su origen, periodo y ciudad contra los pedidos
+   * (`MET-CONTRATO`, fallo cerrado, DA-12). Sin la función en la base, `MET-NO-DISPONIBLE`.
    */
   async continua(filtro: FiltroOperacion): Promise<MetricasEvaluacionContinuaV1> {
     const problema = problemaFiltro(filtro);
@@ -58,12 +58,16 @@ export class EvaluacionService {
     if (!(await validarContraEsquema('metricas_evaluacion_continua.v1', data)).valido) throw new ErrorMetricas('MET-CONTRATO', MENSAJE_CONTRATO_CONTINUA);
     const datos = data as MetricasEvaluacionContinuaV1;
     if (datos.origen !== filtro.origen) throw new ErrorMetricas('MET-CONTRATO', 'La base respondió con un origen distinto del pedido: no se muestra.');
+    if (datos.desde !== filtro.rango.desde || datos.hasta !== filtro.rango.hasta || datos.ciudad_id !== filtro.ciudadId) {
+      throw new ErrorMetricas('MET-CONTRATO', 'La base respondió con un periodo o una ciudad distintos de los pedidos: no se muestra.');
+    }
     return datos;
   }
 
   /**
    * Benchmark (DD-2): las `CORRIDAS_BENCHMARK` corridas no retiradas más recientes del origen y la partición, cada una
-   * con las familias que trae con datos. Un bloque que no cumple su fragmento invalida la lectura entera.
+   * con las familias que trae con datos. Un bloque presente (no nulo ni vacío) que no cumple su fragmento, también uno de
+   * tipo inesperado, invalida la lectura entera (`MET-CONTRATO`): nunca se omite en silencio.
    */
   async benchmark(filtro: FiltroEvaluacion): Promise<CorridaBenchmark[]> {
     const { data, error } = await this.consultar(() =>
@@ -85,7 +89,7 @@ export class EvaluacionService {
       const bloques: Partial<Record<keyof BloquesBenchmark, unknown>> = {};
       for (const familia of FAMILIAS_BENCHMARK) {
         const valor = fila[familia];
-        if (!familiaConDatos(valor)) continue;
+        if (bloqueAusente(valor)) continue;
         if (!(await validarFragmento('evaluacion_corrida.v1', punteroResultados(familia), valor)).valido) throw new ErrorMetricas('MET-CONTRATO', MENSAJE_CONTRATO);
         bloques[familia] = valor;
       }
@@ -133,18 +137,19 @@ export class EvaluacionService {
     const fila = (Array.isArray(data) ? data[0] : null) as Record<string, unknown> | null | undefined;
     const procedencia = procedenciaDeFila(fila);
     const bloque = fila?.['bloque'];
-    if (!procedencia || procedencia.origen !== filtro.origen || !familiaConDatos(bloque)) return { resultado: { estado: 'vacio' }, excluidos: [] };
+    if (!procedencia || procedencia.origen !== filtro.origen || bloqueAusente(bloque)) return { resultado: { estado: 'vacio' }, excluidos: [] };
     const contrato = await validarFragmento('evaluacion_corrida.v1', punteroResultados(`${detector}_shadow`), bloque);
     // El origen del bloque también debe ser el pedido: nunca se muestra un bloque simulado como real.
     if (!contrato.valido || (bloque as { origen_dato?: unknown }).origen_dato !== filtro.origen) {
       return { resultado: { estado: 'error', codigo: 'MET-CONTRATO', mensaje: MENSAJE_CONTRATO }, excluidos: [] };
     }
+    // Los candidatos excluidos de la corrida: ausentes o nulos, ninguno; presentes pero fuera del contrato, fallo cerrado.
     const excluidos = fila?.['excluidos'];
-    const excluidosValidos =
-      Array.isArray(excluidos) && (await validarFragmento('evaluacion_corrida.v1', punteroResultados('candidatos_excluidos'), excluidos)).valido
-        ? (excluidos as CandidatoExcluido[])
-        : [];
-    return { resultado: { estado: 'ok', bloque, procedencia }, excluidos: excluidosValidos };
+    if (excluidos === null || excluidos === undefined) return { resultado: { estado: 'ok', bloque, procedencia }, excluidos: [] };
+    if (!(await validarFragmento('evaluacion_corrida.v1', punteroResultados('candidatos_excluidos'), excluidos)).valido) {
+      return { resultado: { estado: 'error', codigo: 'MET-CONTRATO', mensaje: MENSAJE_CONTRATO }, excluidos: [] };
+    }
+    return { resultado: { estado: 'ok', bloque, procedencia }, excluidos: excluidos as CandidatoExcluido[] };
   }
 
   /** Una consulta de supabase-js puede resolver `{ error }` o lanzar (red caída): ambos casos se unifican. */

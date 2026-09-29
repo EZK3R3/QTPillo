@@ -83,6 +83,14 @@ export function procedenciaDeFila(fila: unknown): ProcedenciaCorrida | null {
 }
 
 /** Una familia «trae datos» si su arreglo no está vacío o su objeto no es nulo. */
+/**
+ * El bloque no viene: ausente, `null` o un arreglo vacío. Cualquier otro valor (también uno de tipo inesperado, como un
+ * texto o un número) se valida contra su fragmento del contrato y, si no lo cumple, la lectura falla cerrada.
+ */
+export function bloqueAusente(valor: unknown): boolean {
+  return valor === null || valor === undefined || (Array.isArray(valor) && valor.length === 0);
+}
+
 export function familiaConDatos(valor: unknown): boolean {
   if (Array.isArray(valor)) return valor.length > 0;
   return valor !== null && typeof valor === 'object';

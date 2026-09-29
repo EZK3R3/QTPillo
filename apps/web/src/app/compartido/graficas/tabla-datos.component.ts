@@ -70,7 +70,8 @@ let contador = 0;
  * Tabla accesible asociada a una gráfica: los mismos datos, en texto, detrás de «Ver como tabla» con
  * `aria-expanded`. Es el camino que tiene una persona con lector de pantalla (o sin ver el gráfico) para
  * leer las cifras exactas; la gráfica solo resume. Con `descargable`, «Descargar CSV» entrega esas filas
- * (`csvDeTabla`) sin abrir la tabla ni pasar por la red.
+ * (`csvDeTabla`) sin abrir la tabla ni pasar por la red. La tabla abierta se desplaza en horizontal dentro de una región
+ * con nombre y enfocable (`tabindex="0"`), para desplazarla con el teclado.
  */
 @Component({
   selector: 'qx-tabla-datos',
@@ -95,7 +96,7 @@ let contador = 0;
         }
       </div>
       @if (abierta()) {
-        <div class="envoltura" [id]="id">
+        <div class="envoltura" role="region" tabindex="0" [attr.aria-label]="caption()" [id]="id">
           <table>
             <caption>{{ caption() }}</caption>
             <thead>
@@ -132,6 +133,7 @@ let contador = 0;
       font-size: var(--qx-size-sm); font-weight: var(--qx-weight-bold); cursor: pointer;
     }
     .envoltura { overflow-x: auto; margin-top: var(--qx-space-2); }
+    .envoltura:focus-visible { outline: none; box-shadow: var(--qx-focus-ring); border-radius: var(--qx-radius-sm); }
     table { width: 100%; border-collapse: collapse; font-size: var(--qx-size-sm); line-height: var(--qx-lh-sm); }
     caption { text-align: left; padding: var(--qx-space-2) 0; color: var(--qx-text-muted); }
     th, td { padding: var(--qx-space-1) var(--qx-space-2); border-bottom: 1px solid var(--qx-border-soft); text-align: left; color: var(--qx-text-body); }

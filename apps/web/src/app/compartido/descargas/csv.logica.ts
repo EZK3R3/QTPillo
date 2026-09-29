@@ -25,9 +25,12 @@ export function celdaCsv(valor: ValorCsv): string {
   return /[",\n\r]/.test(seguro) ? `"${seguro.replace(/"/g, '""')}"` : seguro;
 }
 
-/** Línea de metadatos: `# texto`, con los saltos de línea del texto convertidos en espacios. */
+/**
+ * Línea de metadatos: una sola celda `# texto`, con los saltos de línea del texto convertidos en espacios y pasada por
+ * `celdaCsv` (con comas o comillas va entre comillas dobles y no se parte en columnas).
+ */
 export function lineaMetadatos(texto: string): string {
-  return `# ${texto.replace(/[\r\n]+/g, ' ')}`;
+  return celdaCsv(`# ${texto.replace(/[\r\n]+/g, ' ')}`);
 }
 
 /**

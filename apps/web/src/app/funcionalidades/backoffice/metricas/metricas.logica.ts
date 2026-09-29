@@ -4,6 +4,7 @@ import type { MetasRetoV1 } from '@contratos/generated/ts/metas_reto.v1';
 import type { EChartsCoreOption } from 'echarts/core';
 
 import type { FilaIntervalos } from '../../../compartido/graficas/intervalos.logica';
+import { colorEntidad, type PaletaGraficas } from '../../../compartido/graficas/tema-graficas';
 import type { ColumnaTabla, FilaTabla } from '../../../compartido/graficas/tabla-datos.component';
 import { formatearFechaCorta, formatearNumero } from '../../../compartido/ui/formato-es-co';
 import type { ErrorHumano } from '../decision.logica';
@@ -552,12 +553,29 @@ export function corridasDeSerie(filas: readonly FilaEvaluacion[]): { id: string;
 }
 
 /**
- * Evolución de una métrica: una línea por dimensión (o solo la elegida) sobre las corridas de la serie
- * (mismo origen y partición). La meta de esa dimensión, si existe, va como línea de referencia.
+ * Orden canónico de color de las dimensiones de una métrica (DA-81): las categorías de fraude en su catálogo y el resto
+ * en el orden de `dimensionesDe` sobre TODAS las filas de la métrica. Elegir una dimensión no cambia este orden, así que
+ * no la repinta.
  */
-export function opcionSerie(filas: readonly FilaEvaluacion[], seleccion: SeleccionSerie, metas: MetasRetoV1 | null): EChartsCoreOption {
+export function ordenColorDimensiones(filas: readonly FilaEvaluacion[]): readonly string[] {
+  return filas.length > 0 && filas.every((f) => f.dimension_tipo === 'categoria') ? CATEGORIAS_FRAUDE : dimensionesDe(filas);
+}
+
+/**
+ * Evolución de una métrica: una línea por dimensión (o solo la elegida) sobre las corridas de la serie
+ * (mismo origen y partición). La meta de esa dimensión, si existe, va como línea de referencia. Cada línea lleva el color
+ * de su dimensión (`ordenColorDimensiones`); de la sexta en adelante van en el gris de contexto con su nombre (una tasa
+ * no se suma en «Otros»).
+ */
+export function opcionSerie(
+  filas: readonly FilaEvaluacion[],
+  seleccion: SeleccionSerie,
+  metas: MetasRetoV1 | null,
+  paleta: Pick<PaletaGraficas, 'categorica' | 'contexto'>,
+): EChartsCoreOption {
   const propias = filas.filter((f) => f.familia === seleccion.familia && f.metrica === seleccion.metrica);
   const corridas = corridasDeSerie(propias);
+  const orden = ordenColorDimensiones(propias);
   const dimensiones = dimensionesDe(propias).filter((d) => seleccion.dimensionValor === null || d === seleccion.dimensionValor);
   return {
     // Multi-serie: leyenda visible con banda propia (`top: 0`) que no pisa la línea del cero ni las marcas.
@@ -569,9 +587,12 @@ export function opcionSerie(filas: readonly FilaEvaluacion[], seleccion: Selecci
       const filasDimension = propias.filter((f) => f.dimension_valor === d);
       const tipo = filasDimension[0]?.dimension_tipo ?? 'total';
       const meta = metaDe(metas, seleccion.familia, seleccion.metrica, tipo, d);
+      const color = colorEntidad(d, orden, paleta);
       return {
         name: etiquetaDimensionValor(tipo, d),
         type: 'line',
+        itemStyle: { color },
+        lineStyle: { color },
         connectNulls: false,
         data: corridas.map((c) => valorGrafica(seleccion.metrica, filasDimension.find((f) => f.corrida_id === c.id)?.valor ?? null)),
         ...(meta ? { markLine: { symbol: 'none', data: [{ yAxis: valorGrafica(meta.metrica, meta.objetivo), name: `Meta ${formatearObjetivo(meta)}` }] } } : {}),

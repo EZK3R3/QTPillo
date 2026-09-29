@@ -2,10 +2,11 @@ import { Constants, type Database } from '@contratos/generated/database.types';
 import type { EChartsCoreOption } from 'echarts/core';
 
 import type { ColumnaTabla, FilaTabla } from '../../../compartido/graficas/tabla-datos.component';
-import type { PaletaGraficas } from '../../../compartido/graficas/tema-graficas';
+import { NOMBRE_OTROS, colorEntidad, indiceColorEntidad, type PaletaGraficas } from '../../../compartido/graficas/tema-graficas';
 import { presentarEstado, type EstadoReporte } from '../../../compartido/ui/estados';
 import { formatearNumero } from '../../../compartido/ui/formato-es-co';
 import { esFechaIso, type ArgumentosMapaCalor } from './mapa-calor.logica';
+import { CODIGOS_PRINCIPALES } from './territorial/mapa-territorial.logica';
 
 /**
  * Lógica pura de la serie de reportes (`serie_reportes`): argumentos a partir de los filtros del mapa,
@@ -147,7 +148,42 @@ export function etiquetaPeriodo(periodo: string, granularidad: Granularidad): st
 export const ETIQUETA_GRANULARIDAD: Readonly<Record<Granularidad, string>> = { dia: 'Día', semana: 'Semana' };
 export const ETIQUETA_AGRUPACION: Readonly<Record<AgruparSerie, string>> = { estado: 'Estado', codigo: 'Código de infracción' };
 
-/** Barras apiladas por periodo, una serie por grupo; colores y `decal` los pone la base de `qx-grafica`. */
+/**
+ * Orden canónico de color de los estados (DA-81): el color sigue al estado, no a su posición entre los que se ven.
+ * Aprobado, rechazado y en revisión coinciden con «Infracciones y ciudadanía» (g1, g2 y g4).
+ */
+export const ORDEN_COLOR_ESTADOS: readonly string[] = ['aprobado', 'rechazado', 'descartado', 'en_revision', 'devuelto'];
+/** Orden canónico de color de los códigos: los cinco del reto; los demás y «Sin clasificar» van en el gris de contexto. */
+export const ORDEN_COLOR_CODIGOS: readonly string[] = CODIGOS_PRINCIPALES;
+
+interface SerieColoreada {
+  readonly nombre: string;
+  readonly color: string;
+  readonly datos: readonly number[];
+}
+
+/**
+ * Series de la gráfica con el color de su clave (`colorEntidad`): primero los grupos con color propio, en su orden; los que
+ * no lo tienen van al final en el gris de contexto, con su nombre si es uno solo y sumados en «Otros» si son varios.
+ */
+export function seriesColoreadas(agrupada: SerieAgrupada, paleta: Pick<PaletaGraficas, 'categorica' | 'contexto'>): SerieColoreada[] {
+  const orden = agrupada.agruparPor === 'estado' ? ORDEN_COLOR_ESTADOS : ORDEN_COLOR_CODIGOS;
+  const datos = (g: GrupoSerie) => agrupada.valores.get(g.clave)!;
+  const conColor = agrupada.grupos.filter((g) => indiceColorEntidad(g.clave, orden) !== null);
+  const sinColor = agrupada.grupos.filter((g) => indiceColorEntidad(g.clave, orden) === null);
+  const otros: SerieColoreada[] =
+    sinColor.length === 1
+      ? [{ nombre: sinColor[0]!.etiqueta, color: paleta.contexto, datos: datos(sinColor[0]!) }]
+      : sinColor.length > 1
+        ? [{ nombre: NOMBRE_OTROS, color: paleta.contexto, datos: agrupada.periodos.map((_, i) => sinColor.reduce((s, g) => s + datos(g)[i]!, 0)) }]
+        : [];
+  return [...conColor.map((g) => ({ nombre: g.etiqueta, color: colorEntidad(g.clave, orden, paleta), datos: datos(g) })), ...otros];
+}
+
+/**
+ * Barras apiladas por periodo, una serie por grupo con el color de su clave (`seriesColoreadas`); el `decal` lo pone la
+ * base de `qx-grafica`. La tabla conserva todos los grupos por separado.
+ */
 export function opcionSerieReportes(agrupada: SerieAgrupada, granularidad: Granularidad, paleta: PaletaGraficas): EChartsCoreOption {
   return {
     tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
@@ -163,12 +199,13 @@ export function opcionSerieReportes(agrupada: SerieAgrupada, granularidad: Granu
       axisLabel: { color: paleta.textoSecundario },
       splitLine: { lineStyle: { color: paleta.borde } },
     },
-    series: agrupada.grupos.map((g) => ({
+    series: seriesColoreadas(agrupada, paleta).map((s) => ({
       type: 'bar',
-      name: g.etiqueta,
+      name: s.nombre,
       stack: 'reportes',
+      itemStyle: { color: s.color },
       emphasis: { focus: 'series' },
-      data: [...agrupada.valores.get(g.clave)!],
+      data: [...s.datos],
     })),
   };
 }

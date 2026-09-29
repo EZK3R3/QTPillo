@@ -14,6 +14,7 @@ import { AvisoComponent } from '../../../../compartido/ui/aviso.component';
 import { EsqueletoComponent } from '../../../../compartido/ui/esqueleto.component';
 import { EstadoVacioComponent } from '../../../../compartido/ui/estado-vacio.component';
 import { formatearNumero } from '../../../../compartido/ui/formato-es-co';
+import { textoFraccion } from '../estadistica.logica';
 import { ETIQUETA_ORIGEN, sufijoOrigen, type OrigenDato } from '../metricas.logica';
 import { formatearDia } from '../periodo.logica';
 import { TablaMetricasComponent } from '../tabla-metricas.component';
@@ -256,7 +257,12 @@ export interface TarjetaRespaldo {
                     @for (p of placa(); track p.clave) {
                       <div>
                         <dt>{{ p.etiqueta }}</dt>
-                        <dd [attr.data-testid]="'prod-placa-' + p.clave">{{ p.valor }}</dd>
+                        <dd [attr.data-testid]="'prod-placa-' + p.clave">
+                          {{ p.valor }}
+                          @if (p.nPequeno) {
+                            <span class="chip" data-testid="prod-n-pequeno">n pequeño</span>
+                          }
+                        </dd>
                       </div>
                     }
                   </dl>
@@ -385,7 +391,7 @@ export class ProduccionComponent {
   protected readonly sospechaDetalle = computed(() => {
     const s = this.sospecha();
     if (!s) return 'Ninguna persona aprobó ni rechazó reportes con score en el periodo.';
-    return `Precisión ${s.precision.texto} · Recall ${s.recall.texto} · ${this.entero(s.sinVerificar)} sin verificar`;
+    return `Precisión ${textoFraccion(s.precision)} · Recall ${textoFraccion(s.recall)} · ${this.entero(s.sinVerificar)} sin verificar`;
   });
   protected readonly sospechaPequena = computed(() => {
     const s = this.sospecha();
@@ -408,13 +414,17 @@ export class ProduccionComponent {
     const c = this.codigo();
     return c?.exacta.valor != null ? this.pct(c.exacta.valor) : 'No calculable';
   });
+  /** Exacta y top-k con su x de n y su IC de Wilson; el chip «n pequeño» si cualquiera de las dos lo tiene. */
   protected readonly codigoDetalle = computed(() => {
     const c = this.codigo();
     if (!c) return 'Sin aprobaciones con código confirmado en el periodo.';
-    const topK = c.topK?.valor != null ? ` · entre las candidatas (top-k): ${c.topK.texto} (${this.pct(c.topK.valor)})` : '';
-    return `${c.exacta.texto}${topK} · ${this.entero(c.sinPropuesta)} sin propuesta`;
+    const topK = c.topK ? ` · entre las candidatas (top-k): ${textoFraccion(c.topK)}` : '';
+    return `Exacta: ${textoFraccion(c.exacta)}${topK} · ${this.entero(c.sinPropuesta)} sin propuesta`;
   });
-  protected readonly codigoPequeno = computed(() => !!this.codigo()?.exacta.nPequeno);
+  protected readonly codigoPequeno = computed(() => {
+    const c = this.codigo();
+    return !!c && (c.exacta.nPequeno || !!c.topK?.nPequeno);
+  });
   protected readonly matriz = computed(() => {
     const d = this.continua();
     return d ? matrizCodigos(d.clasificacion) : null;

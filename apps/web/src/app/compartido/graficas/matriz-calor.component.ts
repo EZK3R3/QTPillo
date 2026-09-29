@@ -14,7 +14,7 @@ import { clasificarMatriz, type EjeMatriz, type FormatoMatriz, type ValorMatriz 
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <figure [attr.data-testid]="testid()">
-      <div class="envoltura">
+      <div class="envoltura" role="region" tabindex="0" [attr.aria-label]="caption()">
         <table>
           <caption>{{ caption() }}</caption>
           <thead>
@@ -67,6 +67,7 @@ import { clasificarMatriz, type EjeMatriz, type FormatoMatriz, type ValorMatriz 
     :host { display: block; }
     figure { margin: 0; }
     .envoltura { overflow-x: auto; }
+    .envoltura:focus-visible { outline: none; box-shadow: var(--qx-focus-ring); border-radius: var(--qx-radius-sm); }
     table { border-collapse: separate; border-spacing: 2px; font-size: var(--qx-size-sm); line-height: var(--qx-lh-sm); }
     caption { text-align: left; padding-bottom: var(--qx-space-2); color: var(--qx-text-muted); }
     th { padding: var(--qx-space-1) var(--qx-space-2); color: var(--qx-text); font-weight: var(--qx-weight-bold); text-align: left; }

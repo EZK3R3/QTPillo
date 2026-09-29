@@ -41,6 +41,15 @@ describe('construirCsv', () => {
   it('lineaMetadatos convierte los saltos en espacios', () => {
     expect(lineaMetadatos('uno\n\ndos')).toBe('# uno dos');
   });
+
+  it('lineaMetadatos es una sola celda: con comas o comillas va entre comillas dobles (A-08)', () => {
+    expect(lineaMetadatos('Periodo: 2026-09-01 a 2026-09-29 (días de Bogotá, ambos incluidos)')).toBe(
+      '"# Periodo: 2026-09-01 a 2026-09-29 (días de Bogotá, ambos incluidos)"',
+    );
+    expect(lineaMetadatos('Filtro "C.02" activo')).toBe('"# Filtro ""C.02"" activo"');
+    const csv = construirCsv(['a'], [], ['Ciudad: Medellín, Antioquia']);
+    expect(csv.slice(1).split('\r\n')[0]).toBe('"# Ciudad: Medellín, Antioquia"');
+  });
 });
 
 describe('nombreSeguroCsv', () => {

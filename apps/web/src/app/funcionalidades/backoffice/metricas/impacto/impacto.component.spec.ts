@@ -215,6 +215,9 @@ describe('MetricasImpactoComponent', () => {
     const soloSinOrigen = await montar(async () => conCambios({ universo: { reportes: 0, decididos: 0, sin_origen: 1 } }));
     expect(soloSinOrigen.porTestid('estado-vacio-impacto')?.textContent).toContain('Sin reportes de este origen');
     expect(soloSinOrigen.porTestid('im-sin-origen')?.textContent).toContain('1 reporte del rango aún no tiene');
+    // Cifras con punto de miles en es-CO (A-13).
+    const muchos = await montar(async () => conCambios({ universo: { reportes: 0, decididos: 0, sin_origen: 1240 } }));
+    expect(muchos.porTestid('im-sin-origen')?.textContent).toContain('1.240 reportes del rango aún no tienen');
   });
 
   it('bloques sin datos lo dicen: sin propuestas, sin vehículos, sin decisiones', async () => {

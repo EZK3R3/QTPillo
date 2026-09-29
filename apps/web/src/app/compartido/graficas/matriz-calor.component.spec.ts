@@ -46,6 +46,9 @@ describe('qx-matriz-calor (GR-06)', () => {
     const { figura } = montar();
     const tabla = figura.querySelector('table')!;
     expect(tabla.querySelector('caption')?.textContent?.trim()).toBe('Código propuesto por la IA frente al confirmado');
+    expect(tabla.parentElement?.getAttribute('role')).toBe('region');
+    expect(tabla.parentElement?.getAttribute('tabindex')).toBe('0');
+    expect(tabla.parentElement?.getAttribute('aria-label')).toBe('Código propuesto por la IA frente al confirmado');
     expect(Array.from(tabla.querySelectorAll('thead th')).map((th) => th.textContent?.trim())).toEqual(['Propuesto / Confirmado', 'C.02', 'C.14']);
     expect(Array.from(tabla.querySelectorAll('tbody th[scope="row"]')).map((th) => th.textContent?.trim())).toEqual(['C.02', 'C.14']);
     expect(Array.from(tabla.querySelectorAll('tbody td .cifra')).map((c) => c.textContent?.trim())).toEqual(['9', '1', '0', 'Oculto']);

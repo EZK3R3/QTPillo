@@ -13,7 +13,7 @@ import { TemaService } from '../../../../compartido/tema/tema.service';
 import { AvisoComponent } from '../../../../compartido/ui/aviso.component';
 import { EsqueletoComponent } from '../../../../compartido/ui/esqueleto.component';
 import { EstadoVacioComponent } from '../../../../compartido/ui/estado-vacio.component';
-import { formatearFechaHora } from '../../../../compartido/ui/formato-es-co';
+import { formatearFechaHora, formatearNumero } from '../../../../compartido/ui/formato-es-co';
 import { CargaSeccion } from '../evaluacion/carga-seccion';
 import { FiltrosMetricasComponent, type FiltrosMetricas, type NotasFiltros } from '../filtros/filtros-metricas.component';
 import { AVISO_SIMULADO, ETIQUETA_ORIGEN, ORIGENES, sufijoOrigen, type OrigenDato } from '../metricas.logica';
@@ -115,7 +115,7 @@ const NOTAS_FILTROS: NotasFiltros = {
               <p class="nota" data-testid="im-periodo">{{ periodo() }} · calculado el {{ fechaHora(d.generado_en) }}</p>
               @if (d.universo.sin_origen > 0) {
                 <qx-aviso tono="info" titulo="Reportes sin origen" testid="im-sin-origen">
-                  {{ d.universo.sin_origen }} {{ d.universo.sin_origen === 1 ? 'reporte del rango aún no tiene' : 'reportes del rango aún no tienen' }} score vigente: no
+                  {{ entero(d.universo.sin_origen) }} {{ d.universo.sin_origen === 1 ? 'reporte del rango aún no tiene' : 'reportes del rango aún no tienen' }} score vigente: no
                   tienen origen y no entran en ninguna cifra de esta vista. Son los mismos para real y simulado.
                 </qx-aviso>
               }
@@ -157,7 +157,7 @@ const NOTAS_FILTROS: NotasFiltros = {
                     <p class="nota" data-testid="im-infracciones-vacio">Ningún reporte del periodo tiene una propuesta de código de la IA.</p>
                   }
                   <p class="nota" data-testid="im-sin-propuesta">
-                    {{ d.infracciones.sin_propuesta }} {{ d.infracciones.sin_propuesta === 1 ? 'reporte' : 'reportes' }} sin propuesta de código. La propuesta es la de mayor
+                    {{ entero(d.infracciones.sin_propuesta) }} {{ d.infracciones.sin_propuesta === 1 ? 'reporte' : 'reportes' }} sin propuesta de código. La propuesta es la de mayor
                     confianza del análisis vigente; «Aprobados con este código» cuenta las aprobaciones que la persona confirmó con ese código, tuvieran o no esa propuesta.
                   </p>
                 </section>
@@ -236,6 +236,8 @@ export class MetricasImpactoComponent {
   protected readonly notas = NOTAS_FILTROS;
   protected readonly avisoSimulado = AVISO_SIMULADO;
   protected readonly fechaHora = formatearFechaHora;
+  /** Cifra entera en es-CO, con punto de miles. */
+  protected readonly entero = (n: number): string => formatearNumero(n, 0);
   protected readonly columnasFlujo = COLUMNAS_FLUJO;
   protected readonly columnasInfracciones = COLUMNAS_INFRACCIONES;
   protected readonly columnasVias = COLUMNAS_VIAS;

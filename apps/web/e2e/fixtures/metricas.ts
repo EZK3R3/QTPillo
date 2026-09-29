@@ -20,6 +20,7 @@ import { agregadosSinteticos, geojsonSintetico, type Args } from './mapa-territo
  * - Operación y Uso: `metricas_operacion` y `metricas_uso` con los ejemplos válidos.
  * - Infracciones y ciudadanía: `metricas_impacto` con el ejemplo válido, el catálogo `infracciones` y el ranking por
  *   comunas (`territorios_geojson`, `mapa_territorial_reportes`) con los datos sintéticos del mapa territorial.
+ * - Bandeja: «El piloto en cifras» (`estadisticas_publicas`) con el ejemplo válido de `estadisticas_publicas.v1`.
  *
  * Toda RPC de métricas responde con el origen, el periodo y la ciudad PEDIDOS (la base los repite; la pantalla falla
  * cerrada con `MET-CONTRATO` si no coinciden). Sin placas, identificadores de personas, coordenadas ni textos libres.
@@ -360,6 +361,8 @@ export interface Registro {
   readonly territorio: { readonly geojson: Args[]; readonly mapa: Args[] };
   /** `Authorization` de cada RPC de métricas (Operación, Uso, evaluación continua e impacto): el JWT del personal. */
   readonly autorizacionesMetricas: string[];
+  /** Llamadas a `rpc/estadisticas_publicas` («El piloto en cifras» de la bandeja), con el ejemplo válido del contrato. */
+  readonly estadisticasPublicas: string[];
 }
 
 /** Vistas en vivo: con `v_integridad_cadena` como la base, una fila y el conteo exacto en `Content-Range`. */
@@ -381,6 +384,7 @@ export async function interceptarMetricas(page: Page, rol: Rol, opciones: Opcion
     impacto: [],
     territorio: { geojson: [], mapa: [] },
     autorizacionesMetricas: [],
+    estadisticasPublicas: [],
   };
   /** Corridas visibles para `evaluaciones_corridas`: crece cuando el administrador registra una. */
   const corridas: Record<string, unknown>[] = [];
@@ -457,6 +461,13 @@ export async function interceptarMetricas(page: Page, rol: Rol, opciones: Opcion
       registro.autorizacionesMetricas.push(peticion.headers()['authorization'] ?? '');
       const respuesta = metricas.responder(cuerpo);
       await responder(respuesta.cuerpo, respuesta.status ?? 200);
+      return;
+    }
+
+    // «El piloto en cifras» de la bandeja: la instantánea pública (k-anonimato), la misma que ve /transparencia.
+    if (metodo === 'POST' && recurso === 'rpc/estadisticas_publicas') {
+      registro.estadisticasPublicas.push(metodo);
+      await responder(valorEjemplo('estadisticas_publicas.v1'));
       return;
     }
 

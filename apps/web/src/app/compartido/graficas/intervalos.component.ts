@@ -15,8 +15,10 @@ import {
 /**
  * Intervalos como tabla accesible (GR-05, DD-8): una fila por categoría con su etiqueta, la pista donde se dibuja cada
  * punto con la línea de su intervalo (IC 95 % o p50–p95) sobre un eje lineal o logarítmico, y las cifras en texto. La
- * pista es decorativa (`aria-hidden`): el lector de pantalla lee la etiqueta y las cifras. Color de serie solo en las
- * marcas (`--qx-grafica-*`); el texto usa los tokens de texto. Leyenda en HTML solo con dos series o más.
+ * columna de la pista es decorativa (`aria-hidden` en su cabecera y en cada celda, así el lector de pantalla recorre dos
+ * columnas que cuadran: la etiqueta y las cifras); la escala logarítmica se dice en el `caption`. Color de serie solo en
+ * las marcas (`--qx-grafica-*`); el texto usa los tokens de texto. Leyenda en HTML solo con dos series o más. La tabla se
+ * desplaza en horizontal dentro de una región con nombre y enfocable (`tabindex="0"`).
  */
 @Component({
   selector: 'qx-grafica-intervalos',
@@ -30,15 +32,14 @@ import {
           }
         </ul>
       }
-      <div class="envoltura">
+      <div class="envoltura" role="region" tabindex="0" [attr.aria-label]="captionCompleto()">
         <table>
-          <caption>{{ caption() }}</caption>
+          <caption>{{ captionCompleto() }}</caption>
           <thead>
             <tr>
               <th scope="col">{{ columnaEtiqueta() }}</th>
-              <th scope="col" class="pista">
-                <span class="sr">{{ escala() === 'log' ? 'Intervalo en escala logarítmica' : 'Intervalo' }}</span>
-                <span class="carril" aria-hidden="true">
+              <th scope="col" class="pista" aria-hidden="true">
+                <span class="carril">
                   @for (t of eje(); track t.valor; let primero = $first; let ultimo = $last) {
                     <span class="marca" [class.inicio]="primero" [class.fin]="ultimo" [style.left.%]="t.posicion">{{ t.etiqueta }}</span>
                   }
@@ -82,6 +83,7 @@ import {
     :host { display: block; --anillo: var(--qx-bg); }
     figure { margin: 0; }
     .envoltura { overflow-x: auto; }
+    .envoltura:focus-visible { outline: none; box-shadow: var(--qx-focus-ring); border-radius: var(--qx-radius-sm); }
     table { width: 100%; border-collapse: collapse; font-size: var(--qx-size-sm); line-height: var(--qx-lh-sm); }
     caption { text-align: left; padding-bottom: var(--qx-space-2); color: var(--qx-text-muted); }
     th, td { padding: var(--qx-space-1) var(--qx-space-2); border-bottom: 1px solid var(--qx-border-soft); text-align: left; color: var(--qx-text-body); font-weight: var(--qx-weight-regular); }
@@ -107,7 +109,6 @@ import {
     .leyenda { display: flex; flex-wrap: wrap; gap: var(--qx-space-1) var(--qx-space-3); margin: 0 0 var(--qx-space-2); padding: 0; list-style: none; font-size: var(--qx-size-xs); color: var(--qx-text-muted); }
     .leyenda li { display: inline-flex; align-items: center; gap: var(--qx-space-1); }
     .leyenda .punto { position: static; margin: 0; }
-    .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   `,
 })
 export class GraficaIntervalosComponent {
@@ -125,6 +126,11 @@ export class GraficaIntervalosComponent {
   readonly rotuloIntervalo = input<string | null>(ROTULO_IC);
   readonly testid = input('grafica-intervalos');
 
+  /** El `caption` dice la escala logarítmica cuando aplica (la cabecera de la pista es decorativa). */
+  protected readonly captionCompleto = computed(() => {
+    const caption = this.caption();
+    return this.escala() === 'log' && !/escala logarítmica/i.test(caption) ? `${caption} (escala logarítmica)` : caption;
+  });
   private readonly dominioEfectivo = computed(() => dominioIntervalos(this.filas(), this.escala(), this.formato(), this.dominio()));
   protected readonly eje = computed(() => marcasEje(this.dominioEfectivo(), this.escala(), this.formato()));
   protected readonly dibujadas = computed(() =>

@@ -22,6 +22,7 @@ import {
   matrizCodigos,
   opcionTriage,
   resumenTriage,
+  celdaConTasa,
   textoConTasa,
   textoUmbral,
   textoUsd,
@@ -37,8 +38,9 @@ const ESTILO = { contexto: 'gris', texto: 'texto', zona: 'hundido' };
 interface SerieOpcion {
   name: string;
   stack: string;
-  data: [number, number][];
-  itemStyle?: { color?: string };
+  data: ([number, number] | { value: [number, number]; itemStyle: { borderRadius: number[] } })[];
+  barMaxWidth?: number;
+  itemStyle?: { color?: string; borderRadius?: unknown };
   markLine?: { data: { xAxis: number; name: string; lineStyle: { type: string } }[] };
   markArea?: { itemStyle: { color: string; opacity: number }; data: [{ xAxis: number; name: string }, { xAxis: number }][] };
 }
@@ -84,7 +86,16 @@ describe('produccion-continua — triage', () => {
     expect(opcion.series.map((s) => s.name)).toEqual(GRUPOS_TRIAGE.map((g) => g.etiqueta));
     expect(opcion.series.every((s) => s.stack === 'triage')).toBe(true);
     expect(opcion.series[0]!.data[8]).toEqual([42.5, 0]);
-    expect(opcion.series[1]!.data[8]).toEqual([42.5, 1]);
+    // A-14: la esquina de 4 px solo en el extremo de la pila (el último grupo no nulo del tramo).
+    expect(opcion.series[1]!.data[8]).toEqual({ value: [42.5, 1], itemStyle: { borderRadius: [4, 4, 0, 0] } });
+    expect(opcion.series[4]!.data[2]).toEqual({ value: [12.5, 2], itemStyle: { borderRadius: [4, 4, 0, 0] } });
+    expect(opcion.series[0]!.data[0]).toEqual([2.5, 0]);
+    // Tramo 14 (70–74): aprobados arriba de la pila, sin nada más encima.
+    expect(opcion.series[0]!.data[14]).toEqual({ value: [72.5, 3], itemStyle: { borderRadius: [4, 4, 0, 0] } });
+    // Ninguna serie lleva la esquina en todos sus tramos, y ningún tramo vacío la lleva.
+    expect(opcion.series.every((s) => s.itemStyle?.borderRadius === undefined && s.barMaxWidth === 24)).toBe(true);
+    const conEsquina = opcion.series.flatMap((s) => s.data.filter((d) => !Array.isArray(d)));
+    expect(conEsquina).toHaveLength(tramosTriage(D.triage).filter((t) => t.total > 0).length);
     // La serie automática va en el gris de contexto; las demás toman la paleta categórica en orden.
     expect(opcion.series[4]!.itemStyle?.color).toBe('gris');
     expect(opcion.series[0]!.itemStyle?.color).toBeUndefined();
@@ -126,7 +137,7 @@ describe('produccion-continua — sospecha, código y etapas', () => {
   it('precisión (g1) y recall (g2) con su IC de Wilson y x de n en el texto', () => {
     const [precision, recall] = filasSospecha(sospechaDesdeTriage(D.triage)!);
     expect(precision).toMatchObject({ clave: 'precision', marcas: [{ serie: 0, punto: 0.4 }] });
-    expect(precision!.texto).toMatch(/^40,0 % \(IC 95 %: .+–.+\) · 2 de 5$/);
+    expect(precision!.texto).toMatch(/^40,0 % \(IC 95 %: .+–.+\) · 2 de 5 · n pequeño$/);
     expect(recall).toMatchObject({ clave: 'recall', marcas: [{ serie: 1, punto: 1, hasta: 1 }] });
     const vacia = filasSospecha({ ...sospechaDesdeTriage(D.triage)!, precision: { x: 0, n: 0, valor: null, ic95: null, nPequeno: false, texto: 'No calculable (n = 0)' } });
     expect(vacia[0]).toMatchObject({ marcas: [{ punto: null, desde: null, hasta: null }], texto: 'No calculable (n = 0)' });
@@ -148,7 +159,7 @@ describe('produccion-continua — sospecha, código y etapas', () => {
     const filas = filasCodigoPorFuente(D.clasificacion);
     expect(filas.map((f) => f['fuente'])).toEqual(['Regla consultada', 'Análisis de imagen', 'Sin propuesta a la vista']);
     expect(filas[1]).toMatchObject({ aprobaciones: 4, coinciden: 3 });
-    expect(filas[1]!['exactitud']).toMatch(/^75,0 % .* · 3 de 4$/);
+    expect(filas[1]!['exactitud']).toMatch(/^75,0 % .* · 3 de 4 · n pequeño$/);
     expect(filas[2]).toMatchObject({ aprobaciones: 1, coinciden: null, exactitud: 'No aplica' });
   });
 
@@ -187,8 +198,16 @@ describe('produccion-continua — señales, guardrails, costo y placa', () => {
 
   it('guardrails por fuente como x de n con su tasa', () => {
     const [vlm] = filasGuardrails(D.guardrails);
-    expect(vlm).toMatchObject({ fuente: 'Análisis de imagen', clasificaciones: 14, esquema: '14 de 14 (100,0 %)', texto: '3 de 14 (21,4 %)', catalogo: '1 de 14 (7,1 %)' });
+    expect(vlm).toMatchObject({
+      fuente: 'Análisis de imagen',
+      clasificaciones: 14,
+      esquema: '100,0 % (14 de 14; IC 95 %: 78,5–100,0 %) · n pequeño',
+      texto: '21,4 % (3 de 14; IC 95 %: 7,6–47,6 %) · n pequeño',
+      catalogo: '7,1 % (1 de 14; IC 95 %: 1,3–31,5 %) · n pequeño',
+    });
     expect(textoConTasa(0, 0)).toBe('0 de 0');
+    expect(celdaConTasa(0, 0)).toBe('0 de 0');
+    expect(celdaConTasa(30, 40)).toBe('75,0 % (30 de 40; IC 95 %: 59,8–85,8 %)');
   });
 
   it('costo por componente; «Sin costo registrado» cuando ninguna llamada lo registra', () => {
@@ -202,7 +221,8 @@ describe('produccion-continua — señales, guardrails, costo y placa', () => {
 
   it('lectura de placa en conteos (nunca la placa) con la tasa de lectura', () => {
     const datos = datosPlaca(D.placa);
-    expect(datos.find((d) => d.clave === 'obtenidas')?.valor).toBe('13 de 16 (81,3 %)');
+    expect(datos.find((d) => d.clave === 'obtenidas')).toMatchObject({ valor: '81,3 % (13 de 16; IC 95 %: 57,0–93,4 %)', nPequeno: true });
+    expect(datosPlaca({ ...D.placa, intentadas: 0, obtenidas: 0 }).find((d) => d.clave === 'obtenidas')).toMatchObject({ valor: '0 de 0', nPequeno: false });
     expect(datos.find((d) => d.clave === 'confianza')?.valor).toBe('0,87 · 13 lecturas');
     expect(datosPlaca({ ...D.placa, confianza_p50: null }).find((d) => d.clave === 'confianza')?.valor).toBe('Sin lecturas con confianza');
     expect(JSON.stringify(datos)).not.toMatch(/[A-Z]{3}[0-9]{2}[0-9A-Z]/);

@@ -5,6 +5,7 @@ import type { ColumnaTabla, FilaTabla } from '../../../../compartido/graficas/ta
 import { formatearNumero } from '../../../../compartido/ui/formato-es-co';
 import {
   CIUDAD_TERRITORIAL,
+  ID_CIUDAD_TERRITORIAL,
   NOMBRE_CIUDAD_TERRITORIAL,
   NOTA_MODIFICACIONES,
   TEXTO_OCULTO,
@@ -51,6 +52,14 @@ export function argumentosTerritorio(origen: OrigenDato, rango: RangoFechas): Ar
     geojson: argumentosGeojson(NIVEL_COMUNAS, null),
     agregados: { p_ciudad_id: CIUDAD_TERRITORIAL, p_nivel: NIVEL_COMUNAS, p_desde: rango.desde, p_hasta: rango.hasta, p_origenes: [origen] },
   };
+}
+
+/**
+ * Parámetros de `enlace-mapa-territorial` (los de `mapa/territorial/estado-url.ts`): el mapa abre en el mismo nivel
+ * (comunas y corregimientos) con Medellín como territorio de la vista, el periodo y el origen de la vista.
+ */
+export function parametrosMapaTerritorial(origen: OrigenDato, rango: RangoFechas): Readonly<Record<'nivel' | 'padre' | 'desde' | 'hasta' | 'origenes', string>> {
+  return { nivel: String(NIVEL_COMUNAS), padre: ID_CIUDAD_TERRITORIAL, desde: rango.desde, hasta: rango.hasta, origenes: origen };
 }
 
 /** Nombre de cada territorio del GeoJSON (solo `properties.nombre`; la geometría no se usa). */

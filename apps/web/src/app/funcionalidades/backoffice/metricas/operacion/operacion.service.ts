@@ -17,7 +17,7 @@ export interface CiudadFiltro {
 /**
  * Datos de la pestaña Operación con la sesión del personal: `metricas_operacion(p_origen, p_desde, p_hasta,
  * p_ciudad_id)` por `FUENTE_METRICAS_OPERACION` (la base exige validación o administración), validada contra
- * `metricas_operacion.v1` antes de pintarla (`MET-CONTRATO`) y con el mismo origen pedido (fallo cerrado, DA-12). Las
+ * `metricas_operacion.v1` antes de pintarla (`MET-CONTRATO`) y con el mismo origen, periodo y ciudad pedidos (fallo cerrado, DA-12). Las
  * ciudades del filtro salen de `ciudades` (activas). Errores como `ErrorMetricas` con código `MET-*`, nunca el texto
  * de la base.
  */
@@ -41,6 +41,9 @@ export class OperacionService {
     if (!contrato.valido) throw new ErrorMetricas('MET-CONTRATO', 'La respuesta de la base no cumple el contrato metricas_operacion.v1: no se muestra.');
     const datos = respuesta.data as MetricasOperacionV1;
     if (datos.origen !== filtro.origen) throw new ErrorMetricas('MET-CONTRATO', 'La base respondió con un origen distinto del pedido: no se muestra.');
+    if (datos.desde !== filtro.rango.desde || datos.hasta !== filtro.rango.hasta || datos.ciudad_id !== filtro.ciudadId) {
+      throw new ErrorMetricas('MET-CONTRATO', 'La base respondió con un periodo o una ciudad distintos de los pedidos: no se muestra.');
+    }
     return datos;
   }
 

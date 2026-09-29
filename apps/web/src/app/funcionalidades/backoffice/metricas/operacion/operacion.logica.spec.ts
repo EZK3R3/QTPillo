@@ -2,6 +2,7 @@ import operacionValida from '@contratos/examples/metricas_operacion.v1.valido.js
 import type { MetricasOperacionV1 } from '@contratos/generated/ts/metricas_operacion.v1';
 
 import { formatearCelda } from '../../../../compartido/graficas/tabla-datos.component';
+import { fraccion } from '../estadistica.logica';
 import {
   ACCIONES,
   BANDAS,
@@ -36,6 +37,7 @@ import {
   resumenPeriodo,
   salidasEmbudo,
   tarjetasOperacion,
+  textoConversion,
   textoDeTotal,
 } from './operacion.logica';
 
@@ -113,6 +115,16 @@ describe('operación: volumen, embudo y tiempos', () => {
     expect(filas[0]).toMatchObject({ paso: 'Recibidos', n: 24, conversion: null, proporcion: 1 });
     expect(formatearCelda(filas[2]?.['conversion'], 'porcentaje')).toBe('79,2 %');
     expect(formatearCelda(filas[3]?.['proporcion'], 'porcentaje')).toBe('41,7 %');
+    // A-03: la conversión con su x de n, el IC de Wilson y el chip «n pequeño» en texto.
+    expect(filas.map((f) => f['conversion_ic'])).toEqual([
+      null,
+      '24 de 24 · IC 95 %: 86,2 %–100,0 % · n pequeño',
+      '19 de 24 · IC 95 %: 59,5 %–90,8 % · n pequeño',
+      '10 de 19 · IC 95 %: 31,7 %–72,7 % · n pequeño',
+    ]);
+    expect(pasosEmbudo(D)[2]!.conversionFraccion).toMatchObject({ x: 19, n: 24, nPequeno: true });
+    expect(textoConversion(fraccion(30, 40))).toBe('30 de 40 · IC 95 %: 59,8 %–85,8 %');
+    expect(textoConversion(fraccion(0, 0))).toBe('No calculable (n = 0)');
     expect(salidasEmbudo(D)).toBe(
       'Salen antes de una persona: 4 no verificables, 1 duplicados (por la IA o por una persona: esta fuente no lo distingue) y 0 con error de análisis. 9 siguen esperando una decisión.',
     );
@@ -122,6 +134,7 @@ describe('operación: volumen, embudo y tiempos', () => {
     const vacio = con({ embudo: { ...D.embudo, recibidos: 0, analizados: 0 } });
     expect(filasEmbudo(vacio)[0]?.['proporcion']).toBeNull();
     expect(pasosEmbudo(vacio)[2]?.conversion).toBeNull();
+    expect(filasEmbudo(vacio)[1]?.['conversion_ic']).toBe('No calculable (n = 0)');
   });
 
   it('gráfica del embudo: barras horizontales en orden, rampa de un tono y la conversión como etiqueta directa en el color del texto', () => {
@@ -132,7 +145,12 @@ describe('operación: volumen, embudo y tiempos', () => {
     const serie = opcion.series[0] as unknown as { label: { color: string }; data: { value: number; itemStyle: { color: string }; label: { formatter: string } }[] };
     expect(serie.data.map((d) => d.value)).toEqual([24, 24, 19, 10]);
     expect(serie.data.map((d) => d.itemStyle.color)).toEqual(['s6', 's5', 's4', 's3']);
-    expect(serie.data.map((d) => d.label.formatter)).toEqual(['24', '24 · 100,0 % del anterior', '19 · 79,2 % del anterior', '10 · 52,6 % del anterior']);
+    expect(serie.data.map((d) => d.label.formatter)).toEqual([
+      '24',
+      '24 de 24 · 100,0 % del anterior · n pequeño',
+      '19 de 24 · 79,2 % del anterior · n pequeño',
+      '10 de 19 · 52,6 % del anterior · n pequeño',
+    ]);
     expect(serie.label.color).toBe('texto');
   });
 

@@ -33,7 +33,7 @@ const ICONO_META: Readonly<Record<string, string>> = {
   imports: [EsqueletoComponent, NgIcon],
   viewProviders: [provideIcons({ lucideCircleCheck, lucideCircleX, lucideCircleDashed, lucideCircleMinus })],
   template: `
-    <div class="mapa" data-testid="mapa-evidencia" [attr.data-origen]="origen()" [class.recargando]="recargando()">
+    <div class="mapa" role="region" tabindex="0" [attr.aria-label]="titulo()" data-testid="mapa-evidencia" [attr.data-origen]="origen()" [class.recargando]="recargando()">
       <div role="table" [attr.aria-label]="titulo()" class="tabla">
         <div role="rowgroup">
           <div role="row" class="fila cabecera">
@@ -88,6 +88,7 @@ const ICONO_META: Readonly<Record<string, string>> = {
   styles: `
     :host { display: block; }
     .mapa { overflow-x: auto; transition: opacity .2s; }
+    .mapa:focus-visible { outline: none; box-shadow: var(--qx-focus-ring); border-radius: var(--qx-radius-sm); }
     .recargando { opacity: .6; }
     .fila { display: grid; grid-template-columns: minmax(10rem, 1.2fr) repeat(4, minmax(7.5rem, 1fr)); border-bottom: 1px solid var(--qx-border-soft); }
     .fila > * { padding: var(--qx-space-2); min-width: 0; font-size: var(--qx-size-sm); line-height: var(--qx-lh-sm); color: var(--qx-text-body); overflow-wrap: anywhere; }

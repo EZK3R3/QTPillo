@@ -4,12 +4,12 @@ import type { EChartsCoreOption } from 'echarts/core';
 import { formatearMs, formatearValor, type FilaIntervalos } from '../../../../compartido/graficas/intervalos.logica';
 import type { EjeMatriz } from '../../../../compartido/graficas/matriz-calor.logica';
 import type { ColumnaTabla, FilaTabla } from '../../../../compartido/graficas/tabla-datos.component';
-import { estiloSerieBarra } from '../../../../compartido/graficas/tema-graficas';
+import { MARCAS } from '../../../../compartido/graficas/tema-graficas';
 import { ETIQUETA_FAMILIA } from '../../../../compartido/ui/score-card.logica';
 import { formatearNumero } from '../../../../compartido/ui/formato-es-co';
 import { ETIQUETA_ETAPA } from '../../expediente/trazabilidad.logica';
 import { ETIQUETA_FUENTE } from '../../propuestas.logica';
-import { fraccion, type Fraccion } from '../estadistica.logica';
+import { fraccion, sufijoNPequeno, textoFraccion, type Fraccion } from '../estadistica.logica';
 import { esRechazoPorFraude, type SospechaProduccion } from './produccion.logica';
 import type { UmbralesSimulados, UmbralesVigentes } from './simulador.logica';
 
@@ -121,7 +121,8 @@ export const OPACIDAD_ZONA_DESCARTE = 0.55;
 /**
  * Histograma apilado por resultado en tramos de 5 sobre un eje numérico 0..100, con la zona de descarte (bajo simulado)
  * en `--qx-bg-sunken`, los umbrales vigentes con línea continua y los simulados, si difieren, discontinua. `conZona`
- * falso omite la zona (su `markArea` aún no está registrado en ECharts).
+ * falso omite la zona (su `markArea` aún no está registrado en ECharts). Barras de hasta 24 px con la esquina de 4 px
+ * solo en el extremo de cada pila (el último grupo no nulo del tramo), nunca entre tramos apilados.
  */
 export function opcionTriage(
   triage: readonly BinTriage[],
@@ -131,6 +132,9 @@ export function opcionTriage(
   conZona = true,
 ): EChartsCoreOption {
   const tramos = tramosTriage(triage);
+  const radio = MARCAS.radioBarra;
+  const gruposAlReves = [...GRUPOS_TRIAGE].reverse();
+  const tope = tramos.map((t) => gruposAlReves.find((g) => t.porGrupo[g.id] > 0)?.id ?? null);
   const linea = (nombre: string, valor: number, tipo: 'solid' | 'dashed') => ({
     xAxis: valor,
     name: nombre,
@@ -164,9 +168,12 @@ export function opcionTriage(
       name: g.etiqueta,
       type: 'bar',
       stack: 'triage',
-      ...estiloSerieBarra(),
-      ...(g.id === 'automatico' ? { itemStyle: { ...(estiloSerieBarra()['itemStyle'] as object), color: estilo.contexto } } : {}),
-      data: tramos.map((t) => [t.indice * ANCHO_TRAMO + ANCHO_TRAMO / 2, t.porGrupo[g.id]]),
+      barMaxWidth: MARCAS.anchoBarraMax,
+      ...(g.id === 'automatico' ? { itemStyle: { color: estilo.contexto } } : {}),
+      data: tramos.map((t, j) => {
+        const punto = [t.indice * ANCHO_TRAMO + ANCHO_TRAMO / 2, t.porGrupo[g.id]];
+        return tope[j] === g.id ? { value: punto, itemStyle: { borderRadius: [radio, radio, 0, 0] } } : punto;
+      }),
       ...(i === 0 ? marcas : {}),
     })),
   };
@@ -182,8 +189,11 @@ export function resumenTriage(triage: readonly BinTriage[], vigente: UmbralesVig
 
 // ── Sospecha ─────────────────────────────────────────────────────────────────────────────────
 
+/** «66,7 % (IC 95 %: 20,8 %–93,9 %) · 2 de 3 · n pequeño»: valor, IC de Wilson, x de n y el chip en texto. */
 const pctTexto = (f: Fraccion): string =>
-  f.valor === null || !f.ic95 ? f.texto : `${formatearValor(f.valor, 'porcentaje')} (IC 95 %: ${formatearValor(f.ic95.bajo, 'porcentaje')}–${formatearValor(f.ic95.alto, 'porcentaje')}) · ${f.texto}`;
+  f.valor === null || !f.ic95
+    ? f.texto
+    : `${formatearValor(f.valor, 'porcentaje')} (IC 95 %: ${formatearValor(f.ic95.bajo, 'porcentaje')}–${formatearValor(f.ic95.alto, 'porcentaje')}) · ${f.texto}${sufijoNPequeno(f)}`;
 
 /** Precisión y recall de la sospecha como intervalos (punto + IC de Wilson); precisión g1, recall g2. */
 export function filasSospecha(s: SospechaProduccion): FilaIntervalos[] {
@@ -358,10 +368,15 @@ export function filasSenales(senales: ContinuaV1['senales']): FilaTabla[] {
 
 // ── Guardrails, costo y placa ───────────────────────────────────────────────────────────────
 
-/** «3 de 14 (21,4 %)»; sin denominador, «0 de 0». */
+/** Proporción con su IC de Wilson: «21,4 % (3 de 14; IC 95 %: 7,6–47,6 %)»; sin denominador, «0 de 0». */
 export function textoConTasa(x: number, n: number): string {
   const f = fraccion(x, n);
-  return f.valor === null ? `${formatearNumero(x, 0)} de ${formatearNumero(n, 0)}` : `${f.texto} (${formatearValor(f.valor, 'porcentaje')})`;
+  return f.valor === null ? `${formatearNumero(x, 0)} de ${formatearNumero(n, 0)}` : textoFraccion(f);
+}
+
+/** `textoConTasa` para una celda de tabla, con el chip «n pequeño» en texto (« · n pequeño») si 0 < n < 30. */
+export function celdaConTasa(x: number, n: number): string {
+  return `${textoConTasa(x, n)}${sufijoNPequeno(fraccion(x, n))}`;
 }
 
 export const COLUMNAS_GUARDRAILS: readonly ColumnaTabla[] = [
@@ -378,11 +393,11 @@ export function filasGuardrails(g: ContinuaV1['guardrails']): FilaTabla[] {
   return g.map((f) => ({
     fuente: ETIQUETA_FUENTE[f.fuente],
     clasificaciones: f.clasificaciones,
-    esquema: textoConTasa(f.esquema_valido, f.clasificaciones),
-    texto: textoConTasa(f.texto_en_imagen, f.clasificaciones),
-    inyeccion: textoConTasa(f.inyeccion_sospechosa, f.clasificaciones),
-    truncada: textoConTasa(f.salida_truncada, f.clasificaciones),
-    catalogo: textoConTasa(f.fuera_de_catalogo, f.clasificaciones),
+    esquema: celdaConTasa(f.esquema_valido, f.clasificaciones),
+    texto: celdaConTasa(f.texto_en_imagen, f.clasificaciones),
+    inyeccion: celdaConTasa(f.inyeccion_sospechosa, f.clasificaciones),
+    truncada: celdaConTasa(f.salida_truncada, f.clasificaciones),
+    catalogo: celdaConTasa(f.fuera_de_catalogo, f.clasificaciones),
   }));
 }
 
@@ -428,15 +443,21 @@ export interface DatoPlaca {
   readonly clave: string;
   readonly etiqueta: string;
   readonly valor: string;
+  /** Una tasa con 0 < n < 30: la cifra lleva el chip «n pequeño». */
+  readonly nPequeno?: boolean;
 }
 
-/** Lectura de placa del vehículo objetivo (conteos; nunca la placa): la tasa de lectura no es exactitud. */
+/**
+ * Lectura de placa del vehículo objetivo (conteos; nunca la placa): la tasa de lectura no es exactitud. Las dos tasas
+ * llevan su x de n, el IC de Wilson y el chip «n pequeño».
+ */
 export function datosPlaca(p: ContinuaV1['placa']): DatoPlaca[] {
   const entero = (n: number) => formatearNumero(n, 0);
+  const tasa = (clave: string, etiqueta: string, x: number, n: number): DatoPlaca => ({ clave, etiqueta, valor: textoConTasa(x, n), nPequeno: fraccion(x, n).nPequeno });
   return [
     { clave: 'objetivo', etiqueta: 'Vehículos objetivo', valor: entero(p.vehiculos_objetivo) },
-    { clave: 'intentadas', etiqueta: 'Lectura intentada', valor: textoConTasa(p.intentadas, p.vehiculos_objetivo) },
-    { clave: 'obtenidas', etiqueta: 'Lectura obtenida (de las intentadas)', valor: textoConTasa(p.obtenidas, p.intentadas) },
+    tasa('intentadas', 'Lectura intentada', p.intentadas, p.vehiculos_objetivo),
+    tasa('obtenidas', 'Lectura obtenida (de las intentadas)', p.obtenidas, p.intentadas),
     { clave: 'sin-resultado', etiqueta: 'Sin resultado · en curso', valor: `${entero(p.sin_resultado)} · ${entero(p.en_curso)}` },
     { clave: 'con-placa', etiqueta: 'Con placa hoy · legibles', valor: `${entero(p.con_placa)} · ${entero(p.legibles)}` },
     { clave: 'consulta-fallida', etiqueta: 'Consulta fallida', valor: entero(p.consulta_fallida) },

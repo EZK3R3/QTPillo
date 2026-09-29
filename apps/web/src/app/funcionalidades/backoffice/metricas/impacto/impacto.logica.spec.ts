@@ -1,10 +1,13 @@
 import ejemplo from '@contratos/examples/metricas_impacto.v1.valido.json';
 
-import { wilson } from '../estadistica.logica';
+import { fraccion, wilson } from '../estadistica.logica';
 import { formatearDia } from '../periodo.logica';
 import { IMPACTO, conCambios } from './impacto.fixtures';
 import {
+  ANCHO_ESTRECHO_SANKEY,
   BANDAS,
+  COLOR_RESULTADO,
+  COLUMNAS_INFRACCIONES,
   COLUMNAS_TRAMOS,
   DIAS_IMPACTO,
   NODO_RECIBIDOS,
@@ -15,6 +18,7 @@ import {
   altoInfracciones,
   aprobacion,
   codigosOrdenados,
+  colorResultado,
   concordanciaVehiculos,
   ejesDecisiones,
   ejesVehiculos,
@@ -43,6 +47,7 @@ import {
   resumenInfracciones,
   resumenPeriodoImpacto,
   textoA14,
+  textoAprobacionIc,
   textoIc,
   totalDecisiones,
   totalesPorBanda,
@@ -67,7 +72,7 @@ interface Serie {
   readonly data: readonly (number | { readonly value: number; readonly itemStyle: { readonly borderRadius: readonly number[] } })[];
 }
 
-const PALETA = { categorica: ['#g1', '#g2', '#g3', '#g4', '#g5'], contexto: '#ctx', texto: '#txt' };
+const PALETA = { categorica: ['#g1', '#g2', '#g3', '#g4', '#g5'], contexto: '#ctx', texto: '#txt', fondo: '#bg' };
 const PLACA = /[A-Z]{3}[0-9]{2}[0-9A-Z]/;
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-/i;
 
@@ -131,39 +136,69 @@ describe('impacto.logica — recorrido (Sankey)', () => {
     expect(RESULTADOS).toHaveLength(8);
   });
 
-  it('tres niveles: Recibidos → banda (su color) → resultado (contexto); enlaces del color de su banda al 35 %', () => {
-    const opcion = opcionFlujo(IMPACTO, PALETA) as { series: [{ type: string; data: { name: string; itemStyle: { color: string } }[]; links: { source: string; target: string; value: number; lineStyle: { color: string; opacity: number } }[]; layoutIterations: number; label: { color: string } }] };
+  it('tres niveles: Recibidos → banda (contexto) → resultado con su color de la vista; enlaces del color del resultado al 35 %', () => {
+    interface Opcion {
+      series: [
+        {
+          type: string;
+          data: { name: string; itemStyle: { color: string } }[];
+          links: { source: string; target: string; value: number; lineStyle: { color: string; opacity: number } }[];
+          layoutIterations: number;
+          right: number;
+          label: { color: string; textBorderColor: string };
+        },
+      ];
+      media: { query: { maxWidth: number }; option: { series: { left: number; right: number; levels: { depth: number; label: { position: unknown } }[] }[] } }[];
+    }
+    const opcion = opcionFlujo(IMPACTO, PALETA) as unknown as Opcion;
     const serie = opcion.series[0];
     expect(serie.type).toBe('sankey');
     expect(serie.layoutIterations).toBe(0);
-    expect(serie.label.color).toBe('#txt');
+    expect(serie.label).toMatchObject({ color: '#txt', textBorderColor: '#bg' });
+    // A-09: el color significa lo mismo en toda la vista — aprobado g1, rechazado g2 y en espera g4, como en las infracciones.
     expect(serie.data.map((n) => [n.name, n.itemStyle.color])).toEqual([
       [NODO_RECIBIDOS, '#ctx'],
-      ['IA: descartar', '#g1'],
-      ['IA: revisar', '#g2'],
-      ['IA: aceptar', '#g3'],
-      ['Aprobado', '#ctx'],
-      ['Rechazado', '#ctx'],
+      ['IA: descartar', '#ctx'],
+      ['IA: revisar', '#ctx'],
+      ['IA: aceptar', '#ctx'],
+      ['Aprobado', '#g1'],
+      ['Rechazado', '#g2'],
       ['Devuelto', '#ctx'],
       ['Duplicado (persona)', '#ctx'],
       ['Duplicado (IA)', '#ctx'],
       ['Descartado por la IA', '#ctx'],
-      ['En espera de revisión', '#ctx'],
+      ['En espera de revisión', '#g4'],
+    ]);
+    const colorInfraccion = new Map(SERIES_INFRACCIONES.map((x) => [x.clave, x.color]));
+    expect([colorInfraccion.get('aprobados'), colorInfraccion.get('rechazados'), colorInfraccion.get('en_espera')]).toEqual([
+      COLOR_RESULTADO.aprobado,
+      COLOR_RESULTADO.rechazado,
+      COLOR_RESULTADO.en_espera,
     ]);
     expect(serie.links.slice(0, 3)).toEqual([
-      { source: 'Recibidos', target: 'IA: descartar', value: 4, lineStyle: { color: '#g1', opacity: OPACIDAD_ENLACE } },
-      { source: 'Recibidos', target: 'IA: revisar', value: 8, lineStyle: { color: '#g2', opacity: 0.35 } },
-      { source: 'Recibidos', target: 'IA: aceptar', value: 6, lineStyle: { color: '#g3', opacity: 0.35 } },
+      { source: 'Recibidos', target: 'IA: descartar', value: 4, lineStyle: { color: '#ctx', opacity: OPACIDAD_ENLACE } },
+      { source: 'Recibidos', target: 'IA: revisar', value: 8, lineStyle: { color: '#ctx', opacity: 0.35 } },
+      { source: 'Recibidos', target: 'IA: aceptar', value: 6, lineStyle: { color: '#ctx', opacity: 0.35 } },
     ]);
     expect(serie.links).toHaveLength(12);
-    expect(serie.links.at(-1)).toEqual({ source: 'IA: aceptar', target: 'En espera de revisión', value: 1, lineStyle: { color: '#g3', opacity: 0.35 } });
-    // Una banda sin reportes no tiene nodo; sin color categórico, la banda cae al contexto.
-    const soloRevisar = opcionFlujo(conCambios({ flujo: [{ banda: 'revisar', resultado: 'en_proceso', n: 2 }] }), { ...PALETA, categorica: ['#g1'] }) as typeof opcion;
+    expect(serie.links.at(-1)).toEqual({ source: 'IA: aceptar', target: 'En espera de revisión', value: 1, lineStyle: { color: '#g4', opacity: 0.35 } });
+    // A-18: en un lienzo estrecho los rótulos van dentro del diagrama, sin la reserva de 184 px.
+    expect(serie.right).toBe(184);
+    expect(opcion.media[0]!.query.maxWidth).toBe(ANCHO_ESTRECHO_SANKEY);
+    expect(opcion.media[0]!.option.series[0]).toMatchObject({ left: 8, right: 8 });
+    expect(opcion.media[0]!.option.series[0]!.levels.map((l) => [l.depth, l.label.position])).toEqual([
+      [0, [0, -20]],
+      [1, 'left'],
+      [2, 'left'],
+    ]);
+    // Una banda sin reportes no tiene nodo; un resultado sin color categórico cae al contexto.
+    const soloRevisar = opcionFlujo(conCambios({ flujo: [{ banda: 'revisar', resultado: 'aprobado', n: 2 }] }), { ...PALETA, categorica: [] }) as unknown as Opcion;
     expect(soloRevisar.series[0].data.map((n) => [n.name, n.itemStyle.color])).toEqual([
       ['Recibidos', '#ctx'],
       ['IA: revisar', '#ctx'],
-      ['En proceso', '#ctx'],
+      ['Aprobado', '#ctx'],
     ]);
+    expect(colorResultado('en_proceso', PALETA)).toBe('#ctx');
   });
 
   it('rótulos directos con la cifra en es-CO y un resumen en texto', () => {
@@ -209,7 +244,12 @@ describe('impacto.logica — aprobación e indicadores', () => {
     expect(kpis[2]!.detalle).toMatch(/^6 de 9 decididos · IC 95 %: .+ · sin contar 1 devuelto \(no es decisión final\)$/);
     expect(kpis[2]!.nPequeno).toBe(true);
     expect(kpis[3]).toMatchObject({ valor: 'C.02', detalle: 'Estacionar en sitio prohibido · 9 de 16 reportes con propuesta de la IA' });
-    expect(kpis[4]).toMatchObject({ etiqueta: 'Placas legibles', valor: '76,5 %', detalle: '13 de 17 vehículos objetivo con placa leída · 11 placas distintas', nPequeno: true });
+    expect(kpis[4]).toMatchObject({
+      etiqueta: 'Placas legibles',
+      valor: '76,5 %',
+      detalle: '13 de 17 vehículos objetivo con placa leída · IC 95 %: 52,7 %–90,4 % · 11 placas distintas',
+      nPequeno: true,
+    });
     for (const k of kpis) {
       expect(k.valor + k.detalle).not.toMatch(PLACA);
       expect(k.valor + k.detalle).not.toMatch(UUID);
@@ -291,9 +331,12 @@ describe('impacto.logica — infracciones', () => {
       otros: 1,
       confirmados: 3,
       aprobacion: 4 / 6,
+      aprobacion_ic: '4 de 6 · IC 95 %: 30,0 %–90,3 % · n pequeño',
     });
-    expect(filas[2]).toMatchObject({ codigo: 'C.03', descripcion: null, aprobacion: 0 });
-    expect(filas[3]).toMatchObject({ codigo: 'B.03', aprobacion: null });
+    expect(filas[2]).toMatchObject({ codigo: 'C.03', descripcion: null, aprobacion: 0, aprobacion_ic: '0 de 1 · IC 95 %: 0,0 %–79,3 % · n pequeño' });
+    expect(filas[3]).toMatchObject({ codigo: 'B.03', aprobacion: null, aprobacion_ic: 'No calculable (n = 0)' });
+    expect(COLUMNAS_INFRACCIONES.at(-1)).toEqual({ clave: 'aprobacion_ic', etiqueta: 'Aprobados de decididos · IC 95 % (Wilson)' });
+    expect(textoAprobacionIc(fraccion(30, 40))).toBe('30 de 40 · IC 95 %: 59,8 %–85,8 %');
   });
 });
 
@@ -324,7 +367,7 @@ describe('impacto.logica — ciudadanía', () => {
     const filas = filasTramos(IMPACTO);
     expect(filas.map((f) => f['tramo'])).toEqual(['1 reporte', '2 a 3 reportes', '4 a 9 reportes', '10 o más reportes']);
     expect(filas[0]).toMatchObject({ autores: 9, reportes: 9, aprobados: 3, rechazados: 2, aprobacion: 0.6 });
-    expect(filas[0]!['ic95']).toMatch(/^\d+,\d %–\d+,\d %$/);
+    expect(filas[0]!['ic95']).toBe('23,1 %–88,2 % · n pequeño');
     expect(filas[3]).toMatchObject({ autores: 0, reportes: 0, aprobacion: null, ic95: null });
     expect(COLUMNAS_TRAMOS.map((c) => c.clave)).toEqual(['tramo', 'autores', 'reportes', 'aprobados', 'rechazados', 'aprobacion', 'ic95']);
 
@@ -373,8 +416,12 @@ describe('impacto.logica — placas (solo cantidades)', () => {
     expect(textoA14(1)).toMatch(/^1 par de persona y placa con dos o más reportes .*hostigamiento.*bandeja/);
     expect(textoA14(3)).toMatch(/^3 pares de persona/);
     expect(alcanceLectura(IMPACTO)).toBe(
-      '13 de 17 vehículos objetivo con placa leída (76,5 %); 11 placas distintas. La purga anula la placa, así que estas cifras bajan con la retención.',
+      '13 de 17 vehículos objetivo con placa leída (76,5 %; IC 95 %: 52,7 %–90,4 % · n pequeño); 11 placas distintas. La purga anula la placa, así que estas cifras bajan con la retención.',
     );
+    // A-19: una respuesta incoherente (más placas leídas que vehículos) no pinta «NaN %».
+    const incoherente = alcanceLectura(conCambios({ placas: { ...IMPACTO.placas, vehiculos_objetivo: 2, con_placa: 5 } }));
+    expect(incoherente).toMatch(/^5 de 2 vehículos objetivo con placa leída \(no calculable\)/);
+    expect(incoherente).not.toContain('NaN');
     expect(alcanceLectura(conCambios({ placas: { ...IMPACTO.placas, vehiculos_objetivo: 0, con_placa: 0, distintas: 0 } }))).toMatch(/^Ningún reporte del periodo/);
   });
 });

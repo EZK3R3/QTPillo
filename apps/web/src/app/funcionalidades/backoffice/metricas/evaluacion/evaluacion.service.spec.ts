@@ -116,6 +116,11 @@ describe('EvaluacionService — benchmark', () => {
   it('un bloque que no cumple su fragmento de evaluacion_corrida.v1 invalida la lectura (MET-CONTRATO)', async () => {
     const { servicio } = montar(() => ({ data: [{ ...PROCEDENCIA, ocr: { muestras: -1, aciertos: 0, exactitud: 2 } }], error: null }));
     await expect(servicio.benchmark(FILTRO)).rejects.toMatchObject({ codigo: 'MET-CONTRATO' });
+    // A-12: un bloque de tipo inesperado no se omite: falla cerrado.
+    for (const raro of ['texto', 7, true]) {
+      const { servicio: tipo } = montar(() => ({ data: [{ ...PROCEDENCIA, cobertura: RESULTADOS.cobertura, fraude: raro }], error: null }));
+      await expect(tipo.benchmark(FILTRO), String(raro)).rejects.toMatchObject({ codigo: 'MET-CONTRATO' });
+    }
   });
 
   it('traduce el error de PostgREST y la red caída a ErrorMetricas', async () => {
@@ -171,7 +176,7 @@ describe('EvaluacionService — detectores en sombra', () => {
     expect((await mezclado.sombra({ origen: 'real', particion: 'test' })).recaptura).toMatchObject({ estado: 'error', codigo: 'MET-CONTRATO' });
   });
 
-  it('excluidos que no cumplen su fragmento se descartan; el error de un detector no oculta a los demás', async () => {
+  it('excluidos fuera de su fragmento fallan cerrado (MET-CONTRATO, A-12); el error de un detector no oculta a los demás', async () => {
     const { servicio } = montar((p) => {
       if (p.select?.includes('recaptura_shadow')) return { data: null, error: { code: '42501', message: 'permission denied' } };
       if (p.select?.includes('ia_generada_shadow')) return new TypeError('Failed to fetch');
@@ -180,8 +185,20 @@ describe('EvaluacionService — detectores en sombra', () => {
     const sombra = await servicio.sombra({ origen: 'real', particion: 'test' });
     expect(sombra.recaptura).toMatchObject({ estado: 'error', codigo: 'MET-ROL' });
     expect(sombra.ia_generada).toMatchObject({ estado: 'error', codigo: 'MET-RED' });
-    expect(sombra.splicing.estado).toBe('ok');
+    expect(sombra.splicing).toMatchObject({ estado: 'error', codigo: 'MET-CONTRATO' });
     expect(sombra.excluidos).toEqual([]);
+
+    // Un bloque de tipo inesperado tampoco se toma por vacío; excluidos nulos o ausentes son ninguno.
+    const { servicio: otro } = montar((p) => {
+      if (p.select?.includes('recaptura_shadow')) return { data: [{ ...real, bloque: 'texto' }], error: null };
+      if (p.select?.includes('ia_generada_shadow')) return { data: [{ ...real, bloque: [] }], error: null };
+      return { data: [{ ...real, bloque: SPLICING, excluidos: null }], error: null };
+    });
+    const otra = await otro.sombra({ origen: 'real', particion: 'test' });
+    expect(otra.recaptura).toMatchObject({ estado: 'error', codigo: 'MET-CONTRATO' });
+    expect(otra.ia_generada).toEqual({ estado: 'vacio' });
+    expect(otra.splicing.estado).toBe('ok');
+    expect(otra.excluidos).toEqual([]);
   });
 });
 
@@ -215,11 +232,18 @@ describe('EvaluacionService — evaluación continua', () => {
     expect(fuente).not.toHaveBeenCalled();
   });
 
-  it('fallo cerrado: fuera del contrato u otro origen → MET-CONTRATO', async () => {
+  it('fallo cerrado: fuera del contrato, otro origen, otro periodo u otra ciudad → MET-CONTRATO', async () => {
     const invalida = montarContinua(async () => ({ data: { ...CONTINUA, reporte_ids: ['x'] }, error: null }));
     await expect(invalida.servicio.continua(FILTRO_CONTINUA)).rejects.toMatchObject({ codigo: 'MET-CONTRATO' });
     const otroOrigen = montarContinua(async () => ({ data: { ...CONTINUA, origen: 'simulado' }, error: null }));
     await expect(otroOrigen.servicio.continua(FILTRO_CONTINUA)).rejects.toMatchObject({ codigo: 'MET-CONTRATO' });
+    // A-11: la base repite el periodo y la ciudad; si no son los pedidos, no se pinta.
+    const otroPeriodo = montarContinua(async () => ({ data: { ...CONTINUA, desde: '2026-08-01' }, error: null }));
+    await expect(otroPeriodo.servicio.continua(FILTRO_CONTINUA)).rejects.toMatchObject({ codigo: 'MET-CONTRATO' });
+    const otroFin = montarContinua(async () => ({ data: { ...CONTINUA, hasta: '2026-09-28' }, error: null }));
+    await expect(otroFin.servicio.continua(FILTRO_CONTINUA)).rejects.toMatchObject({ codigo: 'MET-CONTRATO' });
+    const otraCiudad = montarContinua(async () => ({ data: { ...CONTINUA, ciudad_id: null }, error: null }));
+    await expect(otraCiudad.servicio.continua(FILTRO_CONTINUA)).rejects.toMatchObject({ codigo: 'MET-CONTRATO' });
   });
 
   it('función inexistente → MET-NO-DISPONIBLE; red caída → MET-RED; nunca el texto de la base', async () => {
@@ -235,7 +259,8 @@ describe('EvaluacionService — evaluación continua', () => {
   });
 
   it('el puerto por defecto llama a la RPC con la sesión del cliente y, sin ciudad, no envía p_ciudad_id', async () => {
-    const rpc = vi.fn(async () => ({ data: CONTINUA, error: null }));
+    // Como la base: la respuesta repite la ciudad pedida (sin ciudad, `null`).
+    const rpc = vi.fn(async (_nombre: string, a: { p_ciudad_id?: string }) => ({ data: { ...CONTINUA, ciudad_id: a.p_ciudad_id ?? null }, error: null }));
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({ providers: [{ provide: SupabaseService, useValue: { configurado: true, cliente: { rpc } } }] });
     const servicio = TestBed.inject(EvaluacionService);

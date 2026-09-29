@@ -21,7 +21,18 @@ import {
   type ProcedenciaCorrida,
 } from './benchmark.logica';
 import type { EvidenciaProduccion } from './produccion.logica';
-import { detectoresEvaluados, formatearCorte, puntoEn, rangoF1, textoFraccion, type Candidato, type ResultadoSombra, type SombraCargada } from './sombra.logica';
+import {
+  DETECTORES_SOMBRA,
+  ETIQUETA_DETECTOR,
+  detectoresEvaluados,
+  formatearCorte,
+  puntoEn,
+  rangoF1,
+  textoFraccion,
+  type Candidato,
+  type ResultadoSombra,
+  type SombraCargada,
+} from './sombra.logica';
 
 /**
  * Mapa de evidencia del Resumen (EV-03, design §2): 12 filas (las métricas del reto) × 4 columnas (Benchmark,
@@ -468,14 +479,31 @@ export function metaDeFila(id: FilaEvidencia, metas: MetasCargadas['metas']): Me
   return metaDe(metas, familia, metrica, 'total', 'total') ?? (familia === 'latencia' ? metaDe(metas, familia, metrica, 'etapa', 'total') : null);
 }
 
-/** La primera celda medida con un valor único, en el orden Benchmark → Base en vivo → Producción. */
-function referenciaMeta(celdas: Omit<Record<ColumnaEvidencia, CeldaEvidencia>, 'meta'>): [ColumnaEvidencia, CeldaEvidencia] | null {
+/**
+ * Celdas que miden otra cosa que la métrica de su meta: la inyección de Producción es la tasa de ALERTA del guardrail (sin
+ * verdad de terreno), no la `tasa_desviacion` que fija `metas_reto`.
+ */
+const MIDE_OTRA_METRICA: ReadonlySet<`${ColumnaEvidencia}:${FilaEvidencia}`> = new Set(['produccion:inyeccion']);
+
+/**
+ * Una celda se compara con la meta si es una medición oficial de la misma métrica: con valor único, sin el chip
+ * `sombra` (un detector en sombra no decide) y sin medir otra cosa (`MIDE_OTRA_METRICA`).
+ */
+export function comparableConMeta(id: FilaEvidencia, columna: ColumnaEvidencia, celda: CeldaEvidencia): boolean {
+  return celda.estado === 'medido' && celda.valor !== null && !celda.chips.includes('sombra') && !MIDE_OTRA_METRICA.has(`${columna}:${id}`);
+}
+
+/** La primera celda comparable con la meta, en el orden Benchmark → Base en vivo → Producción. */
+function referenciaMeta(id: FilaEvidencia, celdas: Omit<Record<ColumnaEvidencia, CeldaEvidencia>, 'meta'>): [ColumnaEvidencia, CeldaEvidencia] | null {
   for (const columna of ['benchmark', 'vivo', 'produccion'] as const) {
     const c = celdas[columna];
-    if (c.estado === 'medido' && c.valor !== null) return [columna, c];
+    if (comparableConMeta(id, columna, c)) return [columna, c];
   }
   return null;
 }
+
+/** Texto de la celda Meta cuando ninguna medición oficial de la misma métrica existe. */
+export const SIN_MEDICION_COMPARABLE = 'Sin medición oficial comparable';
 
 function celdaMeta(id: FilaEvidencia, celdas: Omit<Record<ColumnaEvidencia, CeldaEvidencia>, 'meta'>, e: EntradasMapa): CeldaEvidencia {
   if (!FILAS_EVIDENCIA.find((f) => f.id === id)!.meta) return noAplica('sin_meta_aplicable');
@@ -485,7 +513,7 @@ function celdaMeta(id: FilaEvidencia, celdas: Omit<Record<ColumnaEvidencia, Celd
   if (!fuente.datos.valida || !fuente.datos.metas) return { ...sinMedicion('metas_no_validas', 'Sin meta'), estadoMeta: 'sin_meta' };
   const meta = metaDeFila(id, fuente.datos.metas);
   if (!meta) return { ...sinMedicion('sin_meta', 'Sin meta'), estadoMeta: 'sin_meta' };
-  const referencia = referenciaMeta(celdas);
+  const referencia = referenciaMeta(id, celdas);
   const estadoMeta = referencia ? compararMeta(referencia[1].valor, meta) : 'sin_dato';
   return {
     ...VACIA,
@@ -493,7 +521,7 @@ function celdaMeta(id: FilaEvidencia, celdas: Omit<Record<ColumnaEvidencia, Celd
     valor: meta.objetivo,
     unidad: meta.metrica === 'p50_ms' || meta.metrica === 'p95_ms' ? 'ms' : 'tasa',
     texto: `Meta ${formatearObjetivo(meta)}`,
-    detalle: referencia ? `${ETIQUETA_ESTADO_META[estadoMeta]} con ${ETIQUETA_COLUMNA[referencia[0]]}` : 'Sin dato para comparar',
+    detalle: referencia ? `${ETIQUETA_ESTADO_META[estadoMeta]} con ${ETIQUETA_COLUMNA[referencia[0]]}` : SIN_MEDICION_COMPARABLE,
     procedencia: meta.fuente ?? 'metas_reto',
     razon: null,
     objetivo: meta,
@@ -577,31 +605,47 @@ function kpiDeFila(mapa: readonly FilaMapa[], fila: FilaEvidencia, orden: readon
   return { testid, etiqueta, valor: 'Sin medición', detalle: primera.detalle, fuente: '', meta: metaKpi(f.celdas.meta, null), chips: [], pendiente: false };
 }
 
+const ETIQUETA_KPI_SOMBRA = 'Detectores en sombra evaluados';
+
+/**
+ * KPI de los detectores en sombra: «x de 3» solo cuenta lecturas que respondieron. Si alguna falló, el detalle nombra
+ * cuáles y con qué código; si ninguna quedó evaluada y alguna falló, no se afirma un «0 de 3»: «Sin lectura».
+ */
+function kpiSombra(sombra: Fuente<SombraCargada>): KpiResumen {
+  const base = { testid: 'kpi-sombra', etiqueta: ETIQUETA_KPI_SOMBRA, meta: null } as const;
+  if (sombra.estado !== 'listo') {
+    return {
+      ...base,
+      valor: 'Sin medición',
+      detalle: sombra.estado === 'error' ? `${EXPLICACION_RAZON.error_lectura} (${sombra.codigo})` : '',
+      fuente: '',
+      chips: [],
+      pendiente: sombra.estado === 'pendiente',
+    };
+  }
+  const evaluados = detectoresEvaluados(sombra.datos);
+  const fallidos = DETECTORES_SOMBRA.flatMap((d) => {
+    const r = sombra.datos[d];
+    return r.estado === 'error' ? [`${ETIQUETA_DETECTOR[d]} (${r.codigo})`] : [];
+  });
+  const sinLectura = fallidos.length > 0 ? `No se pudo leer: ${fallidos.join(', ')}.` : '';
+  if (fallidos.length > 0 && evaluados === 0) {
+    return { ...base, valor: 'Sin lectura', detalle: sinLectura, fuente: 'Detectores en sombra', chips: [], pendiente: false };
+  }
+  return {
+    ...base,
+    valor: `${evaluados} de 3`,
+    detalle: ['Recaptura, generada por IA y splicing: se evalúan sin decidir nada.', sinLectura].filter(Boolean).join(' '),
+    fuente: 'Detectores en sombra',
+    chips: ['sombra'],
+    pendiente: false,
+  };
+}
+
 /** Fila KPI del Resumen (EV-04): integridad, sospecha, código, latencia p95, filas con evidencia y detectores en sombra. */
 export function kpisResumen(mapa: readonly FilaMapa[], sombra: Fuente<SombraCargada>): KpiResumen[] {
   const evidencia = filasConEvidencia(mapa);
-  const sombraKpi: KpiResumen =
-    sombra.estado === 'listo'
-      ? {
-          testid: 'kpi-sombra',
-          etiqueta: 'Detectores en sombra evaluados',
-          valor: `${detectoresEvaluados(sombra.datos)} de 3`,
-          detalle: 'Recaptura, generada por IA y splicing: se evalúan sin decidir nada.',
-          fuente: 'Detectores en sombra',
-          meta: null,
-          chips: ['sombra'],
-          pendiente: false,
-        }
-      : {
-          testid: 'kpi-sombra',
-          etiqueta: 'Detectores en sombra evaluados',
-          valor: 'Sin medición',
-          detalle: sombra.estado === 'error' ? `${EXPLICACION_RAZON.error_lectura} (${sombra.codigo})` : '',
-          fuente: '',
-          meta: null,
-          chips: [],
-          pendiente: sombra.estado === 'pendiente',
-        };
+  const sombraKpi = kpiSombra(sombra);
   return [
     kpiDeFila(mapa, 'integridad', ['vivo', 'benchmark'], 'kpi-integridad', 'Integridad de la cadena'),
     kpiDeFila(mapa, 'fraude-sistema', ['produccion'], 'kpi-sospecha', 'Sospecha de la IA frente a la persona'),

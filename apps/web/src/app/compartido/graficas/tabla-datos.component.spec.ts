@@ -81,6 +81,9 @@ describe('qx-tabla-datos', () => {
       ['ia_generada', '—', '0', '—'],
     ]);
     expect(raiz.querySelector('[aria-controls]')?.getAttribute('aria-controls')).toBe(raiz.querySelector('.envoltura')?.id);
+    // La tabla se desplaza en una región con nombre y enfocable con el teclado (scrollable-region-focusable).
+    const region = raiz.querySelector('.envoltura')!;
+    expect([region.getAttribute('role'), region.getAttribute('tabindex'), region.getAttribute('aria-label')]).toEqual(['region', '0', raiz.querySelector('caption')?.textContent?.trim()]);
     boton.click();
     await fixture.whenStable();
     expect(raiz.querySelector('table')).toBeNull();

@@ -4,6 +4,7 @@ import type { EChartsCoreOption } from 'echarts/core';
 import { estiloSerieBarra, type PaletaGraficas } from '../../../../compartido/graficas/tema-graficas';
 import type { ColumnaTabla, FilaTabla } from '../../../../compartido/graficas/tabla-datos.component';
 import { formatearNumero } from '../../../../compartido/ui/formato-es-co';
+import { fraccion, sufijoNPequeno, type Fraccion } from '../estadistica.logica';
 import type { OrigenDato } from '../metricas.logica';
 import { formatearDia, formatearDuracion, problemaRango, type ProblemaRango, type RangoFechas } from '../periodo.logica';
 
@@ -150,6 +151,8 @@ export interface PasoEmbudo {
   readonly n: number;
   /** n del paso sobre el anterior; `null` en el primero o si el anterior es 0. */
   readonly conversion: number | null;
+  /** La conversión como proporción «x de n» con su IC de Wilson (DA-79); `null` en el primero. */
+  readonly conversionFraccion: Fraccion | null;
   /** n del paso sobre los recibidos; `null` sin recibidos. */
   readonly sobreRecibidos: number | null;
 }
@@ -162,8 +165,9 @@ export function pasosEmbudo(d: MetricasOperacion): PasoEmbudo[] {
   return PASOS_EMBUDO.map((p) => {
     const n = valores[p.clave];
     const conversion = anterior !== null && anterior > 0 ? n / anterior : null;
+    const conversionFraccion = anterior === null ? null : fraccion(n, anterior);
     anterior = n;
-    return { ...p, n, conversion, sobreRecibidos: e.recibidos > 0 ? n / e.recibidos : null };
+    return { ...p, n, conversion, conversionFraccion, sobreRecibidos: e.recibidos > 0 ? n / e.recibidos : null };
   });
 }
 
@@ -171,12 +175,36 @@ export const COLUMNAS_EMBUDO: readonly ColumnaTabla[] = [
   { clave: 'paso', etiqueta: 'Paso' },
   { clave: 'n', etiqueta: 'Reportes', formato: 'entero' },
   { clave: 'conversion', etiqueta: 'Del paso anterior', formato: 'porcentaje' },
+  { clave: 'conversion_ic', etiqueta: 'Del paso anterior · x de n · IC 95 % (Wilson)' },
   { clave: 'proporcion', etiqueta: 'Sobre los recibidos', formato: 'porcentaje' },
 ];
 
-/** Cada paso con su n, la conversión desde el anterior y la proporción sobre los recibidos («—» si no hay base). */
+/** «19 de 24 · IC 95 %: 59,5 %–90,8 % · n pequeño»; sin base, «No calculable (n = 0)»; el primer paso, `null`. */
+export function textoConversion(f: Fraccion | null): string | null {
+  if (!f) return null;
+  if (f.valor === null || !f.ic95) return f.texto;
+  return `${f.texto} · IC 95 %: ${formatearNumero(f.ic95.bajo * 100, 1)} %–${formatearNumero(f.ic95.alto * 100, 1)} %${sufijoNPequeno(f)}`;
+}
+
+/**
+ * Cada paso con su n, la conversión desde el anterior (valor y, en su columna, x de n con el IC de Wilson y el chip «n
+ * pequeño» en texto) y la proporción sobre los recibidos («—» si no hay base).
+ */
 export function filasEmbudo(d: MetricasOperacion): FilaTabla[] {
-  return pasosEmbudo(d).map((p) => ({ paso: p.etiqueta, n: p.n, conversion: p.conversion, proporcion: p.sobreRecibidos }));
+  return pasosEmbudo(d).map((p) => ({
+    paso: p.etiqueta,
+    n: p.n,
+    conversion: p.conversion,
+    conversion_ic: textoConversion(p.conversionFraccion),
+    proporcion: p.sobreRecibidos,
+  }));
+}
+
+/** Rótulo directo de un paso: su n y, desde el segundo, «x de n · 79,2 %» del anterior (con « · n pequeño» si aplica). */
+function rotuloEmbudo(p: PasoEmbudo): string {
+  const f = p.conversionFraccion;
+  if (!f || f.valor === null) return entero(p.n);
+  return `${f.texto} · ${formatearNumero(f.valor * 100, 1)} % del anterior${sufijoNPequeno(f)}`;
 }
 
 /** Lo que sale del recorrido antes de una persona y lo que sigue esperando, en una frase. */
@@ -213,7 +241,7 @@ export function opcionEmbudo(d: MetricasOperacion, paleta: Pick<PaletaGraficas, 
         data: pasos.map((p, i) => ({
           value: p.n,
           itemStyle: { color: paleta.secuencial[RAMPA_EMBUDO[i]!] },
-          label: { formatter: p.conversion === null ? entero(p.n) : `${entero(p.n)} · ${formatearNumero(p.conversion * 100, 1)} % del anterior` },
+          label: { formatter: rotuloEmbudo(p) },
         })),
       },
     ],

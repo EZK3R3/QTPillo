@@ -135,7 +135,7 @@ interface SeccionSombra {
                           <div><dt>Precisión</dt><dd>{{ fraccionTexto(p.precision) }}</dd></div>
                           <div><dt>Recall</dt><dd>{{ fraccionTexto(p.recall) }}</dd></div>
                           <div><dt>Cobertura</dt><dd>{{ tasa(p.cobertura) }}</dd></div>
-                          <div><dt>Abstenciones · no evaluables · fallos</dt><dd>{{ p.abstenciones }} · {{ p.noEvaluables }} · {{ p.fallos }}</dd></div>
+                          <div><dt>Abstenciones · no evaluables · fallos</dt><dd>{{ entero(p.abstenciones) }} · {{ entero(p.noEvaluables) }} · {{ entero(p.fallos) }}</dd></div>
                           <div><dt>Muestras evaluadas</dt><dd>{{ fraccionTexto(evaluadas()) }}</dd></div>
                           <div><dt>Latencias</dt><dd>{{ latencias() }}</dd></div>
                         </dl>
@@ -213,6 +213,8 @@ export class SombraComponent {
   protected readonly etiquetaExclusion = ETIQUETA_EXCLUSION;
   protected readonly corteTexto = formatearCorte;
   protected readonly fraccionTexto = textoFraccion;
+  /** Cifra entera en es-CO, con punto de miles. */
+  protected readonly entero = (n: number): string => formatearNumero(n, 0);
 
   protected readonly simulado = computed(() => this.origen() === 'simulado');
   protected readonly sufijo = computed(() => sufijoOrigen(this.origen()));

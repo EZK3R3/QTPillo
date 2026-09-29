@@ -325,8 +325,13 @@ Reglas:
 
 - **La forma antes que el color.** Un número solo es una tarjeta (stat tile), no una gráfica; comparaciones por barras,
   evolución por líneas, intervalos y matrices en tablas HTML.
-- **Orden fijo que sigue a la entidad.** La serie 1 es siempre `--qx-grafica-1`; un filtro que oculta series nunca repinta
-  las que quedan. Con más de 5 categorías, las 5 principales llevan color y el resto se agrupa en «otros» con el contexto.
+- **El color sigue a la entidad.** Cada entidad (una categoría, un estado, un código, un resultado) tiene su color por su
+  clave, según un orden canónico fijo de su catálogo, no según las series que se ven: la primera de ese orden es
+  `--qx-grafica-1`, y un filtro que oculta series nunca repinta las que quedan. Con más de 5 entidades en el catálogo, las
+  5 primeras llevan color y el resto va en el gris de contexto: si varias aparecen en la misma gráfica se agrupan en
+  «Otros» cuando son conteos (se suman) y, en líneas de tasas, cada una conserva su nombre en ese gris.
+- **Un color, un significado por vista.** Dentro de una misma vista, dos gráficas que comparten un color muestran la misma
+  entidad; lo que no la comparte va en el contexto con su rótulo.
 - **Estados solo con ícono y texto.** Cumplir o no una meta, lo simulado y los avisos usan los tokens de estado con su
   ícono y su palabra, nunca como color de una serie.
 - **Marcas.** Barras de hasta 24 px con esquina de 4 px solo en el extremo del dato; líneas de 2 px; marcadores de al

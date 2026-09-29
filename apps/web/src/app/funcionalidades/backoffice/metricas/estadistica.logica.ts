@@ -68,6 +68,21 @@ export function fraccion(x: number, n: number): Fraccion {
   };
 }
 
+/** Texto del chip «n pequeño» (n < `N_PEQUENO`). */
+export const N_PEQUENO_TEXTO = 'n pequeño';
+
+/** « · n pequeño» si alguna proporción tiene 0 < n < 30 (EV-14): el chip en texto, para celdas de tabla; vacío si no. */
+export function sufijoNPequeno(...fracciones: readonly Fraccion[]): string {
+  return fracciones.some((f) => f.nPequeno) ? ` · ${N_PEQUENO_TEXTO}` : '';
+}
+
+/** «75,0 % (3 de 4; IC 95 %: 30,1–95,4 %)» o, si no es calculable, «No calculable (n = 0)». */
+export function textoFraccion(f: Fraccion): string {
+  if (f.valor === null || !f.ic95) return f.texto;
+  const pct = (v: number) => formatearNumero(v * 100, 1);
+  return `${pct(f.valor)} % (${f.texto}; IC 95 %: ${pct(f.ic95.bajo)}–${pct(f.ic95.alto)} %)`;
+}
+
 /** Conteos de un bin de score: cuántos positivos y negativos cayeron en él. */
 export interface BinAuc {
   readonly valor: number;

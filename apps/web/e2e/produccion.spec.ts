@@ -438,11 +438,12 @@ test.describe('backoffice con sesión inyectada y PostgREST interceptado (sin in
 
     await page.goto('/backoffice');
     await expect(page.getByTestId('navegacion-backoffice')).toBeVisible();
-    await expect(page.getByTestId('nav-cabecera-verificar')).toHaveAttribute('href', '/backoffice/verificar');
+    // «Verificar» vive solo en la subnavegación del backoffice (la cabecera no lo duplica) y en el pie.
+    await expect(page.getByTestId('nav-cabecera-verificar')).toHaveCount(0);
     await expect(page.getByTestId('nav-verificar')).toHaveAttribute('href', '/backoffice/verificar');
     await expect(page.getByTestId('pie-verificar')).toHaveAttribute('href', '/backoffice/verificar');
 
-    await page.getByTestId('nav-cabecera-verificar').click();
+    await page.getByTestId('nav-verificar').click();
     await page.waitForURL((url) => url.pathname === '/backoffice/verificar');
     await expect(page.getByTestId('pantalla-backoffice-verificar').getByTestId('pantalla-verificar')).toBeVisible();
     await expect(page.getByTestId('etiqueta-entorno')).toHaveText('Backoffice · validación');

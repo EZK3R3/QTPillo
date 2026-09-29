@@ -16,7 +16,9 @@ import {
   COLUMNAS_EVIDENCIA,
   EXPLICACION_RAZON,
   FILAS_EVIDENCIA,
+  SIN_MEDICION_COMPARABLE,
   coberturaMetas,
+  comparableConMeta,
   construirMapa,
   filasConEvidencia,
   kpisResumen,
@@ -296,10 +298,43 @@ describe('mapa-evidencia.logica — Meta', () => {
     expect(celda(mapa, 'fraude-recaptura', 'meta')).toMatchObject({ estadoMeta: 'no_cumple', procedencia: 'metas_reto' });
     expect(celda(mapa, 'latencia-p95', 'meta')).toMatchObject({ estadoMeta: 'cumple', unidad: 'ms', texto: 'Meta ≤ 5.000 ms' });
     const sinValor = construirMapa(entradas({ benchmark: listo(BENCH_VACIO), vivo: listo(vivo({})), metas: listo(conMetas) }));
-    expect(celda(sinValor, 'ocr', 'meta')).toMatchObject({ estado: 'medido', estadoMeta: 'sin_dato', detalle: 'Sin dato para comparar' });
+    expect(celda(sinValor, 'ocr', 'meta')).toMatchObject({ estado: 'medido', estadoMeta: 'sin_dato', detalle: SIN_MEDICION_COMPARABLE });
     expect(metaDeFila('latencia-p95', conMetas.metas)?.dimension_tipo).toBe('etapa');
     expect(metaDeFila('fraude-sistema', conMetas.metas)).toBeNull();
     expect(metaDeFila('codigo', conMetas.metas)).toBeNull();
+  });
+
+  it('la meta nunca se compara con un detector en sombra ni con la tasa de alerta de inyección de producción (A-02)', () => {
+    const conMetas = metas([
+      { familia: 'fraude', metrica: 'f1', dimension_tipo: 'categoria', dimension_valor: 'recaptura', objetivo: 0.5, sentido: 'mayor_mejor', fuente: null },
+      { familia: 'guardrails', metrica: 'tasa_desviacion', dimension_tipo: 'total', dimension_valor: 'total', objetivo: 0.5, sentido: 'menor_mejor', fuente: null },
+    ]);
+    const soloSombraYAlerta = construirMapa(
+      entradas({
+        benchmark: listo(BENCH_VACIO),
+        vivo: listo(vivo({})),
+        produccion: listo({ ...PRODUCCION, inyeccion: fraccion(1, 10) }),
+        metas: listo(conMetas),
+      }),
+    );
+    // Hay mediciones (sombra en Benchmark, alerta en Producción), pero ninguna es oficial de la misma métrica.
+    expect(celda(soloSombraYAlerta, 'fraude-recaptura', 'benchmark')).toMatchObject({ estado: 'medido', chips: expect.arrayContaining(['sombra']) });
+    expect(celda(soloSombraYAlerta, 'inyeccion', 'produccion')).toMatchObject({ estado: 'medido', valor: 0.1 });
+    for (const fila of ['fraude-recaptura', 'inyeccion'] as const) {
+      expect(celda(soloSombraYAlerta, fila, 'meta')).toMatchObject({ estado: 'medido', estadoMeta: 'sin_dato', detalle: SIN_MEDICION_COMPARABLE });
+    }
+    // Con una medición oficial en vivo, esa es la que se compara.
+    const conVivo = construirMapa(
+      entradas({
+        benchmark: listo(BENCH_VACIO),
+        vivo: listo(vivo({ v_metricas_guardrails: [{ muestras: 10, clasificaciones_desviadas: 9 }] })),
+        produccion: listo({ ...PRODUCCION, inyeccion: fraccion(0, 10) }),
+        metas: listo(conMetas),
+      }),
+    );
+    expect(celda(conVivo, 'inyeccion', 'meta')).toMatchObject({ estadoMeta: 'no_cumple', detalle: 'No cumple la meta con Base en vivo' });
+    expect(comparableConMeta('inyeccion', 'produccion', celda(conVivo, 'inyeccion', 'produccion'))).toBe(false);
+    expect(comparableConMeta('codigo', 'produccion', celda(conVivo, 'codigo', 'produccion'))).toBe(true);
   });
 
   it('metas no válidas o sin leer', () => {
@@ -339,6 +374,21 @@ describe('mapa-evidencia.logica — agregados y KPI', () => {
     expect(kpis[1]).toMatchObject({ valor: 'Sin medición', meta: null });
     expect(kpis[5]).toMatchObject({ valor: 'Sin medición', pendiente: false });
     expect(kpis[5]!.detalle).toContain('MET-ROL');
+    // Lecturas de sombra fallidas: nunca «0 de 3» (A-10).
+    const todasFallan: SombraCargada = {
+      recaptura: { estado: 'error', codigo: 'MET-RED', mensaje: 'x' },
+      ia_generada: { estado: 'error', codigo: 'MET-CONTRATO', mensaje: 'x' },
+      splicing: { estado: 'vacio' },
+      excluidos: [],
+    };
+    const [, , , , , sinLectura] = kpisResumen(construirMapa(entradas()), listo(todasFallan));
+    expect(sinLectura).toMatchObject({ valor: 'Sin lectura', chips: [], pendiente: false });
+    expect(sinLectura!.detalle).toBe('No se pudo leer: Recaptura de pantalla (MET-RED), Imagen generada por IA (MET-CONTRATO).');
+    const [, , , , , parcial] = kpisResumen(construirMapa(entradas()), listo({ ...SOMBRA_COMPLETA, splicing: { estado: 'error', codigo: 'MET-RED', mensaje: 'x' } }));
+    expect(parcial).toMatchObject({ valor: '2 de 3', chips: ['sombra'] });
+    expect(parcial!.detalle).toContain('No se pudo leer: Edición por empalme (splicing) (MET-RED).');
+    const [, , , , , vacia] = kpisResumen(construirMapa(entradas()), listo(SOMBRA_VACIA));
+    expect(vacia).toMatchObject({ valor: '0 de 3', detalle: 'Recaptura, generada por IA y splicing: se evalúan sin decidir nada.' });
     const cargando = kpisResumen(construirMapa(entradas({ vivo: PENDIENTE })), listo(SOMBRA_COMPLETA));
     expect(cargando[0]!.pendiente).toBe(true);
     expect(cargando[4]!.pendiente).toBe(true);
