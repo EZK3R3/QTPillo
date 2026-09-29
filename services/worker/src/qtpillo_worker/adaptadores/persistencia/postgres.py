@@ -153,8 +153,10 @@ _LITERAL_VLM_RE = re.compile(r"^[a-z]$")
 def _propuesta_vlm_valida(propuesta: Any) -> bool:
     """Forma mínima de ``vlm_salida.v1`` antes de persistir una clasificación.
 
-    Espeja el CHECK de la base: no sustituye la FK compuesta ni el esquema, solo
-    evita escribir una propuesta claramente inválida.
+    Espeja el CHECK de la base y ``propuesta_valida`` (neuralmask): no sustituye
+    la FK compuesta ni el esquema, solo evita escribir una propuesta claramente
+    inválida. El ``razonamiento`` puede ser vacío: el contrato solo exige
+    ``string`` ≤2000.
     """
     if not isinstance(propuesta, dict):
         return False
@@ -174,7 +176,7 @@ def _propuesta_vlm_valida(propuesta: Any) -> bool:
     if not 0 <= float(confianza) <= 1:
         return False
     razonamiento = propuesta.get("razonamiento")
-    if not isinstance(razonamiento, str) or not razonamiento or len(razonamiento) > 2000:
+    if not isinstance(razonamiento, str) or len(razonamiento) > 2000:
         return False
     return True
 

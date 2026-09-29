@@ -969,6 +969,8 @@ def _persistir_vlm(
     Devuelve ``{evidencia_id: {"clasificacion": estado, "detecciones": estado}}``
     con estados ``ok``/``descartada``/``fallida``/``sin_puerto``/``sin_intento``
     para que la corrección de etapas solo declare `ok` lo realmente persistido.
+    Un descarte conserva su ``motivo`` en ``<arm>_motivo`` para que la etapa lo
+    exponga en sus métricas en vez de silenciarlo.
     """
     decl_clasificacion = _decl_worker(perfil, "clasificacion_vlm")
     decl_deteccion = _decl_worker(perfil, "deteccion")
@@ -989,11 +991,15 @@ def _persistir_vlm(
                         entrega_cl.get("propuesta"),
                         getattr(decl_clasificacion, "modelo_id", None),
                     )
-                    estados["clasificacion"] = (
-                        "ok" if isinstance(salida, dict)
-                        and salida.get("estado") in ("registrada", "actualizada")
-                        else "descartada"
-                    )
+                    if isinstance(salida, dict) and salida.get("estado") in (
+                        "registrada", "actualizada",
+                    ):
+                        estados["clasificacion"] = "ok"
+                    else:
+                        estados["clasificacion"] = "descartada"
+                        motivo = salida.get("motivo") if isinstance(salida, dict) else None
+                        if isinstance(motivo, str) and motivo:
+                            estados["clasificacion_motivo"] = motivo
                 except Exception as exc:  # noqa: BLE001 — aislado por evidencia
                     log.warning(
                         "clasificacion_vlm_no_persistida analisis=%s evidencia=%s clase=%s",
@@ -1014,10 +1020,13 @@ def _persistir_vlm(
                         entrega_det.get("detecciones"),
                         getattr(decl_deteccion, "modelo_clave", None),
                     )
-                    estados["detecciones"] = (
-                        "ok" if isinstance(salida, dict) and salida.get("estado") == "registradas"
-                        else "descartada"
-                    )
+                    if isinstance(salida, dict) and salida.get("estado") == "registradas":
+                        estados["detecciones"] = "ok"
+                    else:
+                        estados["detecciones"] = "descartada"
+                        motivo = salida.get("motivo") if isinstance(salida, dict) else None
+                        if isinstance(motivo, str) and motivo:
+                            estados["detecciones_motivo"] = motivo
                 except Exception as exc:  # noqa: BLE001 — aislado por evidencia
                     log.warning(
                         "detecciones_vlm_no_persistidas analisis=%s evidencia=%s clase=%s",
@@ -1037,33 +1046,48 @@ def _reemitir_etapa_worker(
     perfil: Any,
     persistencias_ok: dict[str, dict[str, str]],
 ) -> dict[str, Any] | None:
-    """Re-emite una etapa omitida como `ok`/`fallido` según la evidencia real."""
+    """Re-emite una etapa omitida como `ok`/`fallido` según la evidencia real.
+
+    Un intento ``obtenida`` que no se persistió (descarte o puerto ausente) es
+    una corrección a ``fallido``, no una omisión: la etapa nunca debe quedar
+    silenciada como ``omitida/desactivada_por_configuracion``.
+    """
     declaracion = _decl_worker(perfil, etapa)
     if declaracion is None:
         return None
     obtenida = False
     intentada_fallida = False
     entrega_fallida: Any = None
+    motivo_persistencia: str | None = None
     for eid, redaccion in (redacciones_por_id or {}).items():
         if not isinstance(redaccion, dict):
             continue
+        motivo: Any = None
         if etapa == "ocr_placa":
             intento = redaccion.get("intento_placa")
             persistido = True  # la lectura se persiste en el loop de redacción
             entrega = redaccion.get("ocr_entrega")
         elif etapa == "clasificacion_vlm":
             intento = redaccion.get("intento_clasificacion")
-            persistido = (persistencias_ok.get(eid) or {}).get("clasificacion") == "ok"
+            persistencia = persistencias_ok.get(eid) or {}
+            persistido = persistencia.get("clasificacion") == "ok"
+            motivo = persistencia.get("clasificacion_motivo")
             entrega = redaccion.get("vlm_clasificacion")
         else:
             intento = redaccion.get("intento_deteccion")
-            persistido = (persistencias_ok.get(eid) or {}).get("detecciones") == "ok"
+            persistencia = persistencias_ok.get(eid) or {}
+            persistido = persistencia.get("detecciones") == "ok"
+            motivo = persistencia.get("detecciones_motivo")
             entrega = redaccion.get("vlm_detecciones")
         if intento == "obtenida" and persistido:
             obtenida = True
-        elif intento == "sin_resultado" and etapa != "ocr_placa":
+        elif etapa != "ocr_placa" and (
+            intento == "sin_resultado" or (intento == "obtenida" and not persistido)
+        ):
             intentada_fallida = True
             entrega_fallida = entrega_fallida if entrega_fallida is not None else entrega
+            if isinstance(motivo, str) and motivo and not motivo_persistencia:
+                motivo_persistencia = motivo
     metricas = dict(registro.get("metricas") or {})
     metricas["via_ejecucion"] = "orquestacion_worker"
     if obtenida:
@@ -1077,6 +1101,8 @@ def _reemitir_etapa_worker(
         )
     if intentada_fallida:
         categoria = _categoria_fallo_vlm(entrega_fallida)
+        if motivo_persistencia:
+            metricas["motivo_persistencia"] = motivo_persistencia
         trazabilidad = [{
             "productor_id": str(getattr(declaracion, "productor_id", "") or etapa),
             "modelo_id": getattr(declaracion, "modelo_id", None),

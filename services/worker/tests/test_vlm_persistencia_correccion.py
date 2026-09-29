@@ -113,6 +113,21 @@ class TestRegistrarClasificacion:
         assert conexion.commits == 1
         assert conexion.rollbacks == 0
 
+    def test_razonamiento_vacio_no_descarta_por_forma(self):
+        # El contrato `vlm_salida.v1` (y `propuesta_valida` de neuralmask) solo
+        # exigen `razonamiento: string ≤2000`, no no-vacío (#7588).
+        repo, cursor, conexion = _repo()
+        propuesta = dict(PROPUESTA, razonamiento="")
+
+        resultado = repo.registrar_clasificacion_vlm(
+            "rep-1", "an-1", "ev-1", propuesta, MODELO_VLM,
+        )
+
+        assert resultado == {"estado": "registrada"}
+        assert "insert into public.clasificaciones" in _sentencias(cursor)
+        assert conexion.commits == 1
+        assert conexion.rollbacks == 0
+
     @pytest.mark.parametrize("propuesta,motivo", [
         ({"codigo": "ZZZ", "confianza": 0.9, "razonamiento": "x"}, "propuesta_invalida"),
         ({"codigo": "C.02", "confianza": 2.0, "razonamiento": "x"}, "propuesta_invalida"),
@@ -315,6 +330,65 @@ class TestCorreccionEtapas:
         corregidas = _corregir_etapas_worker(etapas, redacciones, _perfil_worker(), persist)
         assert corregidas[0] == otra
 
+    def test_clasificacion_obtenida_no_persistida_deja_fallido(self):
+        # Bug #7588: «obtenida y no persistida» caía en `return None` y la etapa
+        # quedaba omitida/desactivada_por_configuracion, silenciando el descarte.
+        etapas = [_etapa_omitida("clasificacion_vlm")]
+        redacciones = {"ev-1": {
+            "intento_clasificacion": "obtenida",
+            "vlm_clasificacion": {"estado": "entregada", "propuesta": dict(PROPUESTA)},
+        }}
+        persist = {"ev-1": {
+            "clasificacion": "descartada",
+            "clasificacion_motivo": "propuesta_invalida",
+        }}
+
+        corregidas = {e["etapa"]: e for e in _corregir_etapas_worker(
+            etapas, redacciones, _perfil_worker(), persist,
+        )}
+
+        etapa = corregidas["clasificacion_vlm"]
+        assert etapa["estado"] == "fallido"
+        assert etapa["motivo_omision"] is None
+        assert etapa["metricas"]["via_ejecucion"] == "orquestacion_worker"
+        assert etapa["metricas"]["motivo_persistencia"] == "propuesta_invalida"
+        assert etapa["trazabilidad"][0]["productor_id"] == "clasificacion_vlm-productor"
+        assert etapa["trazabilidad"][0]["categoria_fallo"] == "fallo_productor"
+
+    def test_descarte_productivo_conserva_motivo_y_fallido(self):
+        # Costura productiva (heurística `corrección urgente`): puerto real sobre
+        # conexión falsa que rechaza la escritura, como en producción.
+        def _connect(_url):
+            conexion_falsa = ConexionFalsa(CursorFalso())
+
+            def _cursor():
+                raise RuntimeError("fk violada")
+
+            conexion_falsa.cursor = _cursor
+            return conexion_falsa
+
+        repo = PostgresRepositorio("postgres://test", connect=_connect)
+        redaccion = {
+            "intento_clasificacion": "obtenida",
+            "vlm_clasificacion": {"estado": "entregada", "propuesta": dict(PROPUESTA)},
+        }
+        persist = _persistir_vlm(
+            {"registrar_clasificacion_vlm": repo.registrar_clasificacion_vlm},
+            {"reporte_id": "rep-1"}, "an-1", {"ev-1": redaccion}, _perfil_worker(),
+        )
+        assert persist["ev-1"]["clasificacion"] == "descartada"
+        assert persist["ev-1"]["clasificacion_motivo"] == "persistencia_rechazada"
+
+        corregidas = {e["etapa"]: e for e in _corregir_etapas_worker(
+            [_etapa_omitida("clasificacion_vlm")], {"ev-1": redaccion},
+            _perfil_worker(), persist,
+        )}
+        assert corregidas["clasificacion_vlm"]["estado"] == "fallido"
+        assert (
+            corregidas["clasificacion_vlm"]["metricas"]["motivo_persistencia"]
+            == "persistencia_rechazada"
+        )
+
 
 class TestPersistirVlm:
     def test_persiste_clasificacion_y_detecciones(self):
@@ -349,3 +423,27 @@ class TestPersistirVlm:
             deps, {"reporte_id": "rep-1"}, "an-1", {"ev-1": redaccion}, _perfil_worker(),
         )
         assert resultado["ev-1"] == {"clasificacion": "fallida", "detecciones": "fallida"}
+
+    def test_descarte_conserva_motivo(self):
+        deps = {
+            "registrar_clasificacion_vlm": lambda *a: {
+                "estado": "descartada", "motivo": "propuesta_invalida",
+            },
+            "registrar_detecciones_vlm": lambda *a: {
+                "estado": "descartada", "motivo": "detecciones_invalidas",
+            },
+        }
+        redaccion = {
+            "vlm_clasificacion": {"estado": "entregada", "propuesta": dict(PROPUESTA)},
+            "vlm_detecciones": {"estado": "entregada", "detecciones": "x"},
+        }
+
+        resultado = _persistir_vlm(
+            deps, {"reporte_id": "rep-1"}, "an-1", {"ev-1": redaccion}, _perfil_worker(),
+        )
+
+        assert resultado["ev-1"]["clasificacion"] == "descartada"
+        assert resultado["ev-1"]["clasificacion_motivo"] == "propuesta_invalida"
+        assert resultado["ev-1"]["detecciones"] == "descartada"
+        assert resultado["ev-1"]["detecciones_motivo"] == "detecciones_invalidas"
+
