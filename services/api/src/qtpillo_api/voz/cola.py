@@ -8,9 +8,12 @@ compartidos con salud, ingesta, verificación e integración), así que una aval
   o esperando) y `en_curso_por_identidad` por identidad. Sin lugar, `VozOcupada` al instante (503 `voz_ocupada` +
   `Retry-After`), con la causa `cola_llena` o `identidad_ocupada`.
 - `ejecutar(trabajo, desconectado=...)` corre el trabajo en `ThreadPoolExecutor(max_workers=concurrencia)`, nunca en el
-  threadpool de anyio. Un trabajo que no empieza en `espera_segundos` se descarta sin correr (`VozOcupada`,
-  `espera_vencida`) y uno cuyo cliente se desconectó mientras esperaba, también (`ClienteDesconectado`): la voz no
-  sintetiza para nadie. Mientras espera, un vigilante pregunta cada `sondeo_segundos` si el cliente sigue ahí.
+  threadpool de anyio. Un temporizador mide la espera: si el trabajo no empieza en `espera_segundos`, se cancela sin
+  correr y responde `VozOcupada` (`espera_vencida`) en ese instante, no cuando termina el que va delante. Uno cuyo
+  cliente se desconectó mientras esperaba también se cancela sin correr (`ClienteDesconectado`): la voz no sintetiza
+  para nadie. Mientras espera, un vigilante pregunta cada `sondeo_segundos` si el cliente sigue ahí.
+- `abrir()` y `cerrar()` siguen el ciclo de vida de la aplicación (`lifespan` en `composicion.py`): al apagar, lo que
+  espera se descarta y lo que corre termina; un `ejecutar` con la cola cerrada es `VozNoDisponible`.
 
 Con los defectos (`concurrencia` 1, `en_espera` 4, 2 por identidad) la voz ocupa como mucho un hilo de síntesis con
 los `QTPILLO_VOZ_HILOS` de ONNX Runtime y hay a lo sumo cinco lecturas en el proceso.
@@ -26,13 +29,14 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Generic, TypeVar
 
-from qtpillo_api.voz.motor import VozOcupada
+from qtpillo_api.voz.motor import VozNoDisponible, VozOcupada
 
 if TYPE_CHECKING:
     from qtpillo_api.configuracion import ConfiguracionVoz
 
 T = TypeVar("T")
 SONDEO_SEGUNDOS = 0.25
+PREFIJO_HILOS = "qtpillo-voz"
 
 
 class ClienteDesconectado(Exception):
@@ -70,7 +74,7 @@ class ColaVoz:
         sondeo_segundos: float = SONDEO_SEGUNDOS,
         reloj: Callable[[], float] = time.monotonic,
     ) -> None:
-        self._ejecutor = ThreadPoolExecutor(max_workers=concurrencia, thread_name_prefix="qtpillo-voz")
+        self._concurrencia = concurrencia
         self._capacidad = concurrencia + en_espera
         self._por_identidad_max = en_curso_por_identidad
         self._espera = espera_segundos
@@ -79,6 +83,8 @@ class ColaVoz:
         self._lock = threading.Lock()
         self._total = 0
         self._por_identidad: dict[str, int] = {}
+        self._ejecutor: ThreadPoolExecutor | None = None
+        self.abrir()
 
     @classmethod
     def desde_configuracion(cls, config: ConfiguracionVoz) -> ColaVoz:
@@ -88,6 +94,27 @@ class ColaVoz:
             en_curso_por_identidad=config.en_curso_por_identidad,
             espera_segundos=float(config.espera_segundos),
         )
+
+    # ------------------------------------------------------------------ ciclo de vida
+
+    def abrir(self) -> None:
+        """Crea el ejecutor si no hay uno abierto (arranque de la aplicación)."""
+        with self._lock:
+            if self._ejecutor is None:
+                self._ejecutor = ThreadPoolExecutor(max_workers=self._concurrencia, thread_name_prefix=PREFIJO_HILOS)
+
+    def cerrar(self) -> None:
+        """Descarta lo que espera y deja terminar lo que corre (apagado de la aplicación); idempotente."""
+        with self._lock:
+            ejecutor, self._ejecutor = self._ejecutor, None
+        if ejecutor is not None:
+            ejecutor.shutdown(wait=False, cancel_futures=True)
+
+    @property
+    def abierta(self) -> bool:
+        return self._ejecutor is not None
+
+    # ------------------------------------------------------------------ admisión
 
     @property
     def en_curso(self) -> int:
@@ -115,13 +142,27 @@ class ColaVoz:
             else:
                 self._por_identidad.pop(identidad, None)
 
+    # ------------------------------------------------------------------ ejecución
+
     async def ejecutar(
         self, trabajo: Callable[[], T], *, desconectado: Callable[[], Awaitable[bool]] | None = None
     ) -> Ejecucion[T]:
-        """Corre `trabajo` en el ejecutor propio; descarta sin correrlo el que espera de más o cuyo cliente se fue."""
+        """Corre `trabajo` en el ejecutor propio. Si no empieza en `espera_segundos`, lo cancela y lanza `VozOcupada`
+        en ese instante; si el cliente se va mientras espera, lo cancela y lanza `ClienteDesconectado`."""
+        ejecutor = self._ejecutor
+        if ejecutor is None:
+            raise VozNoDisponible("cola_cerrada")
+        bucle = asyncio.get_running_loop()
         encolado = self._reloj()
         cancelado = threading.Event()
+        empezo = asyncio.Event()
         comienzo: list[float] = []
+
+        def avisar_comienzo() -> None:
+            try:
+                bucle.call_soon_threadsafe(empezo.set)
+            except RuntimeError:  # el bucle ya cerró: nadie espera este aviso
+                pass
 
         def correr() -> T:
             if cancelado.is_set():
@@ -130,14 +171,23 @@ class ColaVoz:
             if ahora - encolado > self._espera:
                 raise VozOcupada("espera_vencida")
             comienzo.append(ahora)
+            avisar_comienzo()
             return trabajo()
 
-        concurrente = self._ejecutor.submit(correr)
+        try:
+            concurrente = ejecutor.submit(correr)
+        except RuntimeError:  # cerrada entre la comprobación y el envío
+            raise VozNoDisponible("cola_cerrada") from None
         futuro = asyncio.wrap_future(concurrente)
+        aviso = asyncio.ensure_future(empezo.wait())
         vigilante = None
         if desconectado is not None:
             vigilante = asyncio.create_task(self._vigilar(desconectado, cancelado, concurrente.cancel))
         try:
+            restante = max(0.0, self._espera - (self._reloj() - encolado))
+            await asyncio.wait({aviso, futuro}, timeout=restante, return_when=asyncio.FIRST_COMPLETED)
+            if not aviso.done() and not futuro.done() and concurrente.cancel():
+                raise VozOcupada("espera_vencida")
             valor = await futuro
         except asyncio.CancelledError:
             tarea = asyncio.current_task()
@@ -147,6 +197,7 @@ class ColaVoz:
             concurrente.cancel()
             raise
         finally:
+            aviso.cancel()
             if vigilante is not None:
                 vigilante.cancel()
         inicio = comienzo[0] if comienzo else encolado
@@ -162,9 +213,5 @@ class ColaVoz:
                 return
             await asyncio.sleep(self._sondeo)
 
-    def cerrar(self) -> None:
-        """Descarta lo que espera y deja terminar lo que corre (apagado del proceso)."""
-        self._ejecutor.shutdown(wait=False, cancel_futures=True)
 
-
-__all__ = ["SONDEO_SEGUNDOS", "ClienteDesconectado", "ColaVoz", "Ejecucion", "Turno"]
+__all__ = ["PREFIJO_HILOS", "SONDEO_SEGUNDOS", "ClienteDesconectado", "ColaVoz", "Ejecucion", "Turno"]

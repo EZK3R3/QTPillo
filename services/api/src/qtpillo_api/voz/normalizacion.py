@@ -32,30 +32,32 @@ préstamos ingleses del producto a su lectura hispana (cookies → «cukis», wo
 
 Un cardinal que termina en uno se apocopa delante de un sustantivo («un reporte», «veintiún días», «una foto»,
 «doscientas personas»); el género del sustantivo se deduce de su terminación y de una lista corta de excepciones. Las
-siglas desconocidas de hasta ocho letras se deletrean con los nombres de las letras (a, be, ce… doble u, equis, ye,
+siglas desconocidas se deletrean con los nombres de las letras (a, be, ce… doble u, equis, ye,
 zeta) salvo las que se leen como palabra (pronunciables de cuatro letras o más, o conocidas). Los números de seis
 cifras o más sin separador y los que empiezan por cero se leen dígito a dígito.
 
-Entrada hostil: `normalizar` nunca lanza con un `str` y ninguna expresión regular retrocede de forma catastrófica (no
-hay cuantificadores anidados ambiguos; `_pronunciable` es un recorrido lineal con tope de 20 letras). La expansión está
-acotada: una corrida de símbolos que se leen como palabra («%%%», «@ @ @») se lee una vez, una corrida de más de 20
-cifras se resume («un número de treinta cifras»), una sigla sin vocales de más de ocho letras no se deletrea y la
-salida nunca pasa de `2 × len(texto) + 80` caracteres (se corta en la última palabra que cabe). Tras las pasadas que
-más expanden (números y símbolos) el texto intermedio se recorta al doble de ese tope, para que las pasadas
-siguientes no trabajen sobre texto que igual se descartará.
+Sin pérdida y con entrada hostil: `normalizar` nunca lanza con un `str`, nunca descarta ni recorta contenido legible y
+ninguna expresión regular retrocede de forma catastrófica (no hay cuantificadores anidados ambiguos; `_pronunciable` es
+un recorrido lineal con tope de 20 letras). Solo se colapsa lo que no pierde sentido: una corrida de un mismo símbolo
+(«%%%», «@ @ @», «!!!») se lee una vez. Las corridas largas de cifras se leen completas, dígito a dígito (con más de
+20 cifras nunca pasan por `int`). La expansión está acotada por construcción, porque cada carácter produce una salida
+de longitud acotada: `len(normalizar(t)) <= FACTOR_EXPANSION * len(t) + 80` (el factor es el del peor caso medido en
+`test_voz_robustez.py`). El límite de lo que se sintetiza lo pone el motor (caracteres normalizados y frases), no la
+normalización.
 """
 
 from __future__ import annotations
 
 import re
 import unicodedata
+from functools import lru_cache
 
-__all__ = ["MAXIMO_DIGITOS", "cardinal", "deletrear", "normalizar", "ordinal"]
+__all__ = ["FACTOR_EXPANSION", "HOLGURA_EXPANSION", "MAXIMO_DIGITOS", "cardinal", "deletrear", "normalizar",
+           "ordinal"]
 
 MAXIMO_DIGITOS = 20
-MAXIMO_DELETREO = 8
 MAXIMO_PRONUNCIABLE = 20
-EXPANSION_MAXIMA = 2
+FACTOR_EXPANSION = 14
 HOLGURA_EXPANSION = 80
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -112,14 +114,12 @@ def _menor_mil(n: int, forma: str) -> str:
 def cardinal(n: int, forma: str = "m") -> str:
     """Cardinal en palabras. `forma`: `m` (uno), `a` (un, delante de sustantivo masculino) o `f` (una, doscientas).
 
-    Desde 10¹⁵ se lee dígito a dígito (y con más de 20 cifras, «un número de N cifras»).
+    Desde 10¹⁵ se lee dígito a dígito.
     """
     if n < 0:
         return "menos " + cardinal(-n, forma)
     if n == 0:
         return "cero"
-    if n >= 10**MAXIMO_DIGITOS:
-        return "un número de más de veinte cifras"
     if n >= 10**15:
         return _digitos(str(n))
     billones, resto = divmod(n, 10**12)
@@ -173,11 +173,8 @@ def ordinal(n: int, femenino: bool = False, apocope: bool = False) -> str:
 
 
 def _digitos(cifras: str) -> str:
-    """Dígito a dígito; más de `MAXIMO_DIGITOS` cifras se resumen («un número de treinta cifras»)."""
-    solo = [c for c in cifras if c in _CIFRAS_ASCII]
-    if len(solo) > MAXIMO_DIGITOS:
-        return f"un número de {cardinal(len(solo), 'f')} cifras"
-    return " ".join(_DIGITOS[int(c)] for c in solo)
+    """Dígito a dígito, todas las cifras ASCII de `cifras`."""
+    return " ".join(_DIGITOS[int(c)] for c in cifras if c in _CIFRAS_ASCII)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -207,7 +204,7 @@ def _genero(siguiente: str | None) -> str | None:
     if not siguiente:
         return None
     palabra = siguiente.lower()
-    if palabra in _FUNCIONALES or not palabra.isalpha():
+    if len(palabra) < 2 or palabra in _FUNCIONALES or not palabra.isalpha():
         return None
     if palabra in _FEMENINOS:
         return "f"
@@ -501,8 +498,8 @@ _EMOJI = re.compile(
 )
 _ESPACIOS = re.compile(r"[\s\u00a0\u2000-\u200b\u202f\u205f\u3000]+")
 _ELIPSIS = re.compile(r"\.{3,}")
-_SIMBOLO_REPETIDO = re.compile(r"([^\w\s])(?: ?\1)+")
-_SIMBOLOS_PALABRA = re.compile(r"([&@+=#%§°×½⅓⅔¼¾⅕⅛])(?: ?[&@+=#%§°×½⅓⅔¼¾⅕⅛]){2,}")
+_ROMANO = re.compile("[\u2160-\u2188]")
+_SIMBOLO_REPETIDO = re.compile(r"([^\w\s]|[½⅓⅔¼¾⅕⅛])(?: ?\1)+")
 
 _FECHA_ISO = re.compile(r"(?<![\d/.\-])(\d{4})-(\d{1,2})-(\d{1,2})(?![\d/\-])")
 _FECHA_BARRA = re.compile(r"(?<![\d/.])(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4}|\d{2})(?![\d/]|\.\d)")
@@ -535,6 +532,8 @@ _LINEA_EMERGENCIA = re.compile(
 _NUMERAL_CIFRA = re.compile(r"# ?(?=\d)")
 _RANGO = re.compile(r"(?<![\w\-.,/])(\d{1,5}) ?[–\-] ?(\d{1,5})(?![\w\-/]|[.,]\d)")
 _LETRA_CIFRA = re.compile(r"(?<=\d)(?=[A-Za-zÁÉÍÓÚÑáéíóúñ])|(?<=[A-Za-zÁÉÍÓÚÑáéíóúñ])(?=\d)")
+# Huellas, identificadores y otros tramos de 8 o más letras y cifras mezcladas: carácter a carácter.
+_ALFANUMERICO_LARGO = re.compile(r"\b(?=[A-Za-z]*[0-9])(?=[0-9]*[A-Za-z])[A-Za-z0-9]{8,}\b")
 _VERSION = re.compile(r"(?<![\d.,])\d+(?:\.\d+)+(?!\d)(?!\.\d)")
 _MILLARES = re.compile(r"\d{1,3}(?:\.\d{3})+")
 _NUMERO = re.compile(r"(?<!\w)(-)?(\d{1,3}(?:\.\d{3})+|\d{1,3}(?: \d{3})+|\d+)(,\d+)?(?![\d\w])")
@@ -598,11 +597,12 @@ _FRACCIONES = frozenset("½⅓⅔¼¾⅕⅛")
 def _cifras_ascii(texto: str) -> str:
     """Cifras de cualquier escritura (árabe, índica, de ancho completo, matemáticas, superíndices, círculos) → ASCII.
 
-    Los números romanos Unicode (Ⅷ) pasan a su valor; las fracciones comunes (½) se leen con los símbolos. ² y ³ tras
-    m, km o cm se conservan para leer las unidades cuadradas y cúbicas. Las letras que no son latinas (árabe, CJK,
-    hangul…) y los caracteres de control se vuelven espacio, los de formato (bidi, anchura cero, guion suave)
-    desaparecen y los separadores de línea Unicode son saltos de línea: la voz no los lee y así no pegan ni separan
-    palabras vecinas.
+    Los números romanos del bloque «Number Forms» (Ⅷ, U+2160–U+2188) se leen por su valor; las numeraciones de otras
+    escrituras antiguas (cuneiforme, egea, gótica) no se leen, como las letras no latinas. Las fracciones comunes (½)
+    se leen con los símbolos. ² y ³ tras m, km o cm se conservan para leer las unidades cuadradas y cúbicas. Las letras
+    que no son latinas (árabe, CJK, hangul…) y los caracteres de control se vuelven espacio, los de formato (bidi,
+    anchura cero, guion suave) desaparecen y los separadores de línea Unicode son saltos de línea: la voz no los lee y
+    así no pegan ni separan palabras vecinas.
     """
     texto = texto.translate(_CONTROLES_ASCII)
     if texto.isascii():
@@ -610,25 +610,42 @@ def _cifras_ascii(texto: str) -> str:
     salida = []
     anterior = ""
     for c in texto:
-        if c.isascii():
+        if c.isascii() or (c in "²³" and anterior == "m"):
             salida.append(c)
-        elif (categoria := unicodedata.category(c)) in ("Cf", "Cc", "Zl", "Zp"):
-            salida.append("\n" if c in "\x85\u2028\u2029" else "" if categoria == "Cf" else " ")
-        elif not c.isnumeric():
-            latina = not c.isalpha() or c in "ºª" or unicodedata.name(c, "").startswith("LATIN")
-            salida.append(c if latina else " ")
-        elif c in "²³" and anterior == "m":
-            salida.append(c)
-        elif c in _FRACCIONES:
-            salida.append(c)
-        elif (valor := unicodedata.digit(c, None)) is not None:
-            salida.append(str(valor))
         else:
-            numero = unicodedata.numeric(c, None)
-            romano = unicodedata.category(c) == "Nl" and numero is not None and numero == int(numero)
-            salida.append(f" {int(numero)} " if romano and numero is not None else " ")
+            salida.append(_equivalente(c))
         anterior = c
     return "".join(salida)
+
+
+@lru_cache(maxsize=8192)
+def _equivalente(c: str) -> str:
+    """Lectura de un carácter no ASCII (el ² o ³ de una unidad lo decide el contexto en `_cifras_ascii`)."""
+    categoria = unicodedata.category(c)
+    if categoria in ("Cf", "Cc", "Zl", "Zp"):
+        return "\n" if c in "\x85\u2028\u2029" else "" if categoria == "Cf" else " "
+    if not c.isnumeric():
+        latina = not c.isalpha() or c in "ºª" or unicodedata.name(c, "").startswith("LATIN")
+        return c if latina else " "
+    if c in _FRACCIONES:
+        return c
+    valor = unicodedata.digit(c, None)
+    if valor is not None:
+        return str(valor)
+    if "\u2160" <= c <= "\u2188" and _romano(c) is not None:
+        return c
+    return " "
+
+
+def _romano(c: str) -> int | None:
+    """Valor entero de un número romano del bloque «Number Forms» (Ⅷ → 8), o `None`."""
+    numero = unicodedata.numeric(c, None)
+    return int(numero) if numero is not None and numero == int(numero) else None
+
+
+def _sub_romano(c: re.Match[str]) -> str:
+    valor = _romano(c.group(0))
+    return " " if valor is None else f" {cardinal(valor)} "
 
 
 def _markdown(texto: str) -> str:
@@ -782,8 +799,6 @@ def _sub_version(c: re.Match[str]) -> str:
     if _MILLARES.fullmatch(texto):
         return texto
     partes = texto.split(".")
-    if len(partes) > MAXIMO_DIGITOS:
-        return _digitos(texto)
     return " punto ".join(_digitos(p) if p.startswith("0") and len(p) > 1 else _numero(p) for p in partes)
 
 
@@ -848,7 +863,7 @@ def _sub_dinero(c: re.Match[str]) -> str:
     texto = cardinal(entero, "a")
     if decimales:
         texto += " coma " + _decimales(decimales)
-    elif entero % 10**6 == 0:
+    elif entero and entero % 10**6 == 0:
         moneda = "de " + moneda
     return f"{texto} {moneda}"
 
@@ -912,14 +927,14 @@ def _sub_sigla(c: re.Match[str]) -> str:
         return clave
     plural = palabra.endswith("s") and palabra[:-1].isupper() and len(palabra) > 2
     base = palabra[:-1] if plural else palabra
-    if (len(base) >= 4 and _pronunciable(base)) or len(base) > MAXIMO_DELETREO:
+    if len(base) >= 4 and _pronunciable(base):
         return clave
     return deletrear(base) + ("s" if plural else "")
 
 
 def _sub_sin_vocales(c: re.Match[str]) -> str:
-    """Un tramo sin vocales se deletrea («js» → «jota ese»); con más de ocho letras no se lee."""
-    return deletrear(c.group(0)) if len(c.group(0)) <= MAXIMO_DELETREO else " "
+    """Un tramo sin vocales se deletrea («js» → «jota ese», «bcdf» → «be ce de efe»)."""
+    return deletrear(c.group(0))
 
 
 def _dividir_camello(c: re.Match[str]) -> str:
@@ -963,14 +978,16 @@ _SIMBOLO = re.compile("|".join(re.escape(s) for s in _SIMBOLOS))
 
 def _letras_espanolas(texto: str) -> str:
     """Solo letras españolas: á é í ó ú ü ñ se conservan; otras tildes (à, ç, ö) se quitan."""
-    salida = []
-    for c in texto:
-        if c.isascii() or c in "áéíóúüñÁÉÍÓÚÜÑ":
-            salida.append(c)
-            continue
-        descompuesto = unicodedata.normalize("NFD", c)
-        salida.append("".join(d for d in descompuesto if not unicodedata.combining(d)))
-    return "".join(salida)
+    if texto.isascii():
+        return texto
+    return "".join(c if c.isascii() else _sin_tilde_ajena(c) for c in texto)
+
+
+@lru_cache(maxsize=8192)
+def _sin_tilde_ajena(c: str) -> str:
+    if c in "áéíóúüñÁÉÍÓÚÜÑ":
+        return c
+    return "".join(d for d in unicodedata.normalize("NFD", c) if not unicodedata.combining(d))
 
 
 def _mas_fuerte(c: re.Match[str]) -> str:
@@ -1008,21 +1025,12 @@ def _limpiar_signos(texto: str) -> str:
     return _ESPACIO_SIMPLE.sub(" ", texto).strip()
 
 
-def _acotar(texto: str, maximo: int) -> str:
-    """Corta en la última palabra que cabe en `maximo` caracteres y cierra con punto."""
-    if len(texto) <= maximo:
-        return texto
-    corte = texto.rfind(" ", 0, maximo)
-    texto = texto[: corte if corte > 0 else maximo].rstrip(" ,;:¿¡")
-    return texto if not texto or texto[-1] in ".?!" else texto + "."
-
-
 def normalizar(texto: str) -> str:
     """Texto español → palabras en minúscula y puntuación `, . ; : ? ! ¿ ¡`, listo para `fonemizar`.
 
-    Nunca lanza con un `str` y la salida no pasa de `2 × len(texto) + 80` caracteres.
+    Nunca lanza con un `str`, no descarta contenido legible y la salida no pasa de
+    `FACTOR_EXPANSION × len(texto) + HOLGURA_EXPANSION` caracteres.
     """
-    limite = EXPANSION_MAXIMA * len(texto) + HOLGURA_EXPANSION
     texto = _letras_espanolas(_cifras_ascii(unicodedata.normalize("NFC", texto)).translate(_EQUIVALENCIAS))
     texto = _markdown(texto)
     texto = _ESPACIOS.sub(" ", texto)
@@ -1033,7 +1041,6 @@ def normalizar(texto: str) -> str:
     texto = _URL.sub(_sub_url, texto)
     texto = _PLACA_ENMASCARADA.sub(_sub_placa_enmascarada, texto)
     texto = _ENMASCARADO.sub(" oculto ", texto)
-    texto = _SIMBOLOS_PALABRA.sub(r"\1", texto)
     texto = _SIMBOLO_REPETIDO.sub(r"\1", texto)
 
     for patron, valor in _LEXICO_ESPECIAL:
@@ -1061,13 +1068,15 @@ def normalizar(texto: str) -> str:
     texto = _NUMERAL_CIFRA.sub(" número ", texto)
     texto = _UNIDAD.sub(_sub_unidad, texto)
     texto = _RANGO.sub(_sub_rango, texto)
+    texto = _ALFANUMERICO_LARGO.sub(lambda c: " " + deletrear(c.group(0)) + " ", texto)
     texto = _LETRA_CIFRA.sub(" ", texto)
     texto = _ETC.sub(_sub_etc, texto)
     texto = _VERSION.sub(_sub_version, texto)
-    texto = _sub_numero(texto)[: 2 * limite]
+    texto = _sub_numero(texto)
 
     texto = _BARRA_ENTRE_PALABRAS.sub(" o ", texto)
-    texto = _SIMBOLO.sub(_sub_simbolo, texto)[: 2 * limite]
+    texto = _ROMANO.sub(_sub_romano, texto)
+    texto = _SIMBOLO.sub(_sub_simbolo, texto)
     texto = _GUION_SUELTO.sub(", ", texto)
     texto = _GUION_ENTRE_PALABRAS.sub(" ", texto)
     texto = _ELIPSIS_FINAL.sub(".", texto)
@@ -1082,4 +1091,4 @@ def normalizar(texto: str) -> str:
 
     texto = texto.lower()
     texto = _SIN_VOCALES.sub(_sub_sin_vocales, texto)
-    return _acotar(_puntuacion(texto), limite)
+    return _puntuacion(texto)

@@ -63,6 +63,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 __all__ = ["ATONAS", "EXCEPCIONES", "SECUNDARIAS", "VOCES", "fonemizar", "fonemizar_palabra"]
 
@@ -91,6 +92,7 @@ EXCEPCIONES: dict[str, str] = {
 }
 _B_OCLUSIVA = frozenset({"t", "m", "B", "D", "N", "k", "p"})
 _D_OCLUSIVA = frozenset({"t", "m", "N", "k", "p", "D"})
+_MARCA_PRIMARIA = {"tonica": PRIMARIO, "acentuada": PRIMARIO, "secundaria": SECUNDARIO}
 
 
 @dataclass
@@ -343,15 +345,21 @@ def _fija_a_segs(fija: str) -> list[_Seg]:
     return segs
 
 
-def _analizar(texto: str, voz: str, con_sufijo: bool = True) -> _Palabra:
+@lru_cache(maxsize=4096)
+def _analizar(texto: str, voz: str) -> _Palabra:
+    """Análisis de una palabra, en caché: nada lo modifica después (el acento de fin de tramo lo decide `_tramo`)."""
+    return _construir(texto, voz)
+
+
+def _construir(texto: str, voz: str, con_sufijo: bool = True) -> _Palabra:
     p = _Palabra(texto)
     if texto in EXCEPCIONES:
         p.tipo = "fija"
         p.segs = _fija_a_segs(EXCEPCIONES[texto])
         return p
     if con_sufijo and _es_adverbio_mente(texto):
-        base = _analizar(texto[:-5], voz, con_sufijo=False)
-        base.sufijo_mente = _analizar("mente", voz, con_sufijo=False)
+        base = _construir(texto[:-5], voz, con_sufijo=False)
+        base.sufijo_mente = _construir("mente", voz, con_sufijo=False)
         base.sufijo_mente.segs[1].acento = "mente"
         base.texto = texto
         return base
@@ -369,43 +377,45 @@ def _todos(p: _Palabra) -> list[_Seg]:
     return p.segs + (p.sufijo_mente.segs if p.sufijo_mente else [])
 
 
-def _resolver(palabras: list[_Palabra], voz: str) -> list[str]:
-    """Alófonos con el contexto del tramo; devuelve la cadena fonémica de cada palabra."""
+def _resolver(palabras: list[_Palabra], tipos: list[str], voz: str) -> list[str]:
+    """Alófonos con el contexto del tramo; devuelve la cadena fonémica de cada palabra (`tipos[w]` es su acento)."""
     todas = [_todos(p) for p in palabras]
-    plano = [(w, k) for w, segs in enumerate(todas) for k in range(len(segs))]
-    salida: list[list[str]] = [[] for _ in palabras]
+    plano = [s for segs in todas for s in segs]
+    salida: list[str] = []
     previo = ""  # último sonido del tramo; "" tras pausa
-    for posicion, (w, k) in enumerate(plano):
-        p, segs, s = palabras[w], todas[w], todas[w][k]
-        if s.vocal:
-            salida[w].append(_marca(p, s, k) + _vocal(p, s, segs, k))
-            previo = s.base
-            continue
-        siguientes = [todas[w2][k2] for w2, k2 in plano[posicion + 1: posicion + 3]]
-        sig = siguientes[0] if siguientes else None
-        despues = siguientes[1] if len(siguientes) > 1 else None
-        misma = k + 1 < len(segs)
-        antes_s_final = k + 2 == len(segs) and segs[-1].fon == "s"
-        fon = _consonante(s, previo, sig, despues, inicio=k == 0, final=k + 1 == len(segs),
-                          antes_s_final=antes_s_final, misma=misma, voz=voz)
-        salida[w].append(fon)
-        previo = fon[-1] if fon else previo
-    return ["".join(partes) for partes in salida]
+    posicion = 0
+    for p, tipo, segs in zip(palabras, tipos, todas, strict=True):
+        partes: list[str] = []
+        n = len(segs)
+        for k, s in enumerate(segs):
+            if s.vocal:
+                partes.append(_marca(p, tipo, s, k) + _vocal(p, tipo, s, segs, k))
+                previo = s.base
+            else:
+                sig = plano[posicion + 1] if posicion + 1 < len(plano) else None
+                despues = plano[posicion + 2] if posicion + 2 < len(plano) else None
+                fon = _consonante(s, previo, sig, despues, inicio=k == 0, final=k + 1 == n,
+                                  antes_s_final=k + 2 == n and segs[-1].fon == "s", misma=k + 1 < n, voz=voz)
+                partes.append(fon)
+                previo = fon[-1] if fon else previo
+            posicion += 1
+        salida.append("".join(partes))
+    return salida
 
 
-def _marca(p: _Palabra, s: _Seg, k: int) -> str:
+def _marca(p: _Palabra, tipo: str, s: _Seg, k: int) -> str:
     if s.acento in (PRIMARIO, SECUNDARIO):
         return s.acento
     if s.acento == "mente":
         return PRIMARIO
     if k == p.primario:
-        return {"tonica": PRIMARIO, "acentuada": PRIMARIO, "secundaria": SECUNDARIO}.get(p.tipo, "")
-    if p.tipo == "tonica" and k in p.secundarios:
+        return _MARCA_PRIMARIA.get(tipo, "")
+    if tipo == "tonica" and k in p.secundarios:
         return SECUNDARIO
     return ""
 
 
-def _vocal(p: _Palabra, s: _Seg, segs: list[_Seg], k: int) -> str:
+def _vocal(p: _Palabra, tipo: str, s: _Seg, segs: list[_Seg], k: int) -> str:
     if s.glide == "creciente":
         return "j" if s.base == "i" else "w"
     if s.glide == "decreciente":
@@ -415,7 +425,7 @@ def _vocal(p: _Palabra, s: _Seg, segs: list[_Seg], k: int) -> str:
         if s.base == "i":
             return "j" if anterior is not None and anterior.base == "u" else "ɪ"
         return "w" if anterior is not None and anterior.base == "o" else "ʊ"
-    if (s.base == "e" and not s.tilde and k == p.primario and p.tipo in ("tonica", "acentuada")
+    if (s.base == "e" and not s.tilde and k == p.primario and tipo in ("tonica", "acentuada")
             and k + 2 < len(p.segs) and p.segs[k + 1].fon == "N" and not p.segs[k + 2].vocal
             and not (k + 3 == len(p.segs) and p.segs[k + 2].fon == "s")):
         return "ɛ"
@@ -468,10 +478,10 @@ def _consonante(s: _Seg, previo: str, sig: _Seg | None, despues: _Seg | None, *,
 
 def _tramo(palabras: list[_Palabra], voz: str) -> list[str]:
     """Un tramo entre signos de puntuación: la última palabra, si es átona o secundaria, recibe el primario."""
-    ultima = palabras[-1] if palabras else None
-    if ultima is not None and ultima.tipo in ("atona", "secundaria") and ultima.texto != "y":
-        ultima.tipo = "acentuada"
-    return _resolver(palabras, voz)
+    tipos = [p.tipo for p in palabras]
+    if tipos and tipos[-1] in ("atona", "secundaria") and palabras[-1].texto != "y":
+        tipos[-1] = "acentuada"
+    return _resolver(palabras, tipos, voz)
 
 
 _TOKEN = re.compile(r"[a-zñáéíóúü]+|[,.;:?!¿¡]")

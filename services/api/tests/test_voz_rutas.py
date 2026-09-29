@@ -208,22 +208,35 @@ def test_como_mucho_dos_lecturas_en_curso_por_identidad(config, mundo, verificad
     assert sorted(r.status_code for r in resultados) == [200, 200]
 
 
-def test_turno_que_no_llega_en_la_espera_maxima_es_503_sin_sintetizar(config, mundo, verificador_jwt) -> None:  # noqa: ANN001
+def test_turno_que_no_llega_en_la_espera_maxima_es_503_a_tiempo_y_sin_sintetizar(config, mundo, verificador_jwt) -> None:  # noqa: ANN001
     bloqueo = threading.Event()
     sesion = dv.SesionFalsa(bloqueo=bloqueo)
-    cola = ColaVoz(concurrencia=1, en_espera=4, espera_segundos=0.2)
+    cola = ColaVoz(concurrencia=1, en_espera=4, espera_segundos=0.3)
     resultados: list = []
     with app_voz(config, mundo, verificador_jwt, motor=dv.motor_listo(sesion), cola=cola) as cliente:
         hilo = en_hilo(cliente, resultados, AUDIO, json=solicitud(), headers=ip("198.51.100.1"))
         assert sesion.en_curso.wait(5)
-        segunda: list = []
-        hilo_2 = en_hilo(cliente, segunda, AUDIO, json=solicitud(texto="Otra frase."), headers=ip("198.51.100.2"))
-        time.sleep(0.4)
+        inicio = time.monotonic()
+        segunda = cliente.post(AUDIO, json=solicitud(texto="Otra frase."), headers=ip("198.51.100.2"))
+        demora = time.monotonic() - inicio
+        seguia_bloqueada = not bloqueo.is_set()
         bloqueo.set()
         hilo.join(10)
-        hilo_2.join(10)
-    problema(segunda[0], 503, "voz_ocupada")
+    problema(segunda, 503, "voz_ocupada")
+    assert segunda.headers["retry-after"] == "2" and seguia_bloqueada and demora < 1.0, demora
+    assert resultados[0].status_code == 200
     assert len(sesion.entradas) == 1, "la lectura vencida no llega a la inferencia"
+    assert cola.en_curso == 0
+
+
+def test_el_ciclo_de_vida_abre_y_cierra_el_ejecutor_de_la_voz(config, mundo, verificador_jwt) -> None:  # noqa: ANN001
+    app = crear(config, mundo, verificador_jwt)
+    cola: ColaVoz = app.state.cola_voz
+    with TestClient(app, raise_server_exceptions=False) as cliente:
+        assert cola.abierta and cliente.post(AUDIO, json=solicitud()).status_code == 200
+    assert not cola.abierta, "al apagar la app, el ejecutor se cierra"
+    with TestClient(app, raise_server_exceptions=False) as cliente:
+        assert cola.abierta and cliente.post(AUDIO, json=solicitud()).status_code == 200
 
 
 def test_con_lecturas_en_espera_la_salud_responde_en_menos_de_200_ms(config, mundo, verificador_jwt) -> None:  # noqa: ANN001

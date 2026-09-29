@@ -6,7 +6,7 @@ import re
 
 import pytest
 
-from qtpillo_api.voz.normalizacion import cardinal, normalizar, ordinal
+from qtpillo_api.voz.normalizacion import cardinal, deletrear, normalizar, ordinal
 
 SALIDA_VALIDA = re.compile(r"^[a-zñáéíóúü ,.;:?!¿¡]*$")
 
@@ -153,8 +153,8 @@ def test_ordinal(numero: int, femenino: bool, apocope: bool, esperado: str) -> N
         ("%%%%%", "por ciento"),
         ("@ @ @", "arroba"),
         ("¡¡¡Hola!!! ¿¿Qué??", "¡hola! ¿qué?"),
-        ("Código 1234567890123456789012345.", "código un número de veinticinco cifras."),
-        ("1" + ".000" * 10, "un número de treinta y una cifras"),
+        ("Código 1234567890123456789012345.", "código " + deletrear("1234567890123456789012345") + "."),
+        ("1" + ".000" * 10, " ".join(["uno"] + ["cero"] * 30)),
         ("Hola\x00mundo y a\ud800b.", "hola mundo y a be."),
         # Puntuación y espacios
         ("¿Qué  pasó?¡Nada!", "¿qué pasó? ¡nada!"),
@@ -183,3 +183,76 @@ def test_salida_solo_palabras_y_puntuacion_y_estable(texto: str) -> None:
     assert SALIDA_VALIDA.match(salida), salida
     assert "  " not in salida and salida == salida.strip()
     assert normalizar(salida) == salida
+
+
+HUELLA = "3f9a0c7e5b21d4f8a6c09e7b3d2f1a5c8e4b7d0a9f6c3e2b1d8a7f4c5e6b9d0a"
+# Frases reales de hasta 160 caracteres (lo que manda la web) cargadas de cifras: la normalización es SIN PÉRDIDA, cada
+# número y código se lee completo y el texto que sigue a las cifras sigue ahí.
+FRASES_REALES = [
+    (
+        f"La huella SHA-256 del reporte QTP-2026-000123 es {HUELLA}. "
+        "Coincide con la del expediente.",
+        "la huella sha doscientos cincuenta y seis del reporte cu te pe dos mil veintiséis, cero cero cero uno dos "
+        f"tres es {deletrear(HUELLA)}. coincide con la del expediente.",
+    ),
+    (
+        "Llama al 601 665 1304 o al +57 300 123 4567 antes de las 5:30 p. m. del 29/09/2026; también al 123.",
+        "llama al seis cero uno, seis seis cinco, uno tres cero cuatro o al más cinco siete, tres cero cero, uno dos "
+        "tres, cuatro cinco seis siete antes de las cinco y treinta de la tarde del veintinueve de septiembre de dos "
+        "mil veintiséis; también al uno dos tres.",
+    ),
+    (
+        "La multa por C.14 es de $ 1.423.500 (15 SMDLV) según la Ley 769 de 2002, art. 131; "
+        "el SOAT vence el 2026-10-01.",
+        "la multa por ce catorce es de un millón cuatrocientos veintitrés mil quinientos pesos, quince ese eme de ele "
+        "uve, según la ley setecientos sesenta y nueve de dos mil dos, artículo ciento treinta y uno; el soat vence el "
+        "primero de octubre de dos mil veintiséis.",
+    ),
+    (
+        "El C.02 y el C.24 lit. e aplican a la placa ABC123 y a la moto XYZ12D desde el 29-sep-2026 a las 14:30.",
+        "el ce cero dos y el ce veinticuatro literal e aplican a la placa a be ce uno dos tres y a la moto equis ye "
+        "zeta uno dos de desde el veintinueve de septiembre de dos mil veintiséis a las catorce y treinta.",
+    ),
+    (
+        "Expediente QTP-2026-000123: 3 evidencias, 1 validador, 98,5 % de confianza y $ 2.000.000 de multa.",
+        "expediente cu te pe dos mil veintiséis, cero cero cero uno dos tres: tres evidencias, un validador, noventa y "
+        "ocho coma cinco por ciento de confianza y dos millones de pesos de multa.",
+    ),
+    (
+        "Res. 3027/2010, Ley 1581/2012 y Decreto 1377 de 2013: 20 días hábiles para responder, hasta el 15/10/2026.",
+        "resolución tres mil veintisiete de dos mil diez, ley mil quinientos ochenta y uno de dos mil doce y decreto "
+        "mil trescientos setenta y siete de dos mil trece: veinte días hábiles para responder, hasta el quince de "
+        "octubre de dos mil veintiséis.",
+    ),
+    (
+        "Referencia 123456789012345678901234567890 recibida a las 8:05 a. m.; revísala.",
+        "referencia " + " ".join(deletrear("1234567890").split() * 3) + " recibida a las ocho y cinco de la mañana; "
+        "revísala.",
+    ),
+    (
+        "Pagaste $ 1.234.567,89 el 1 de octubre a las 23:59 por la infracción C.35; queda un saldo de $ 0.",
+        "pagaste un millón doscientos treinta y cuatro mil quinientos sesenta y siete coma ochenta y nueve pesos el "
+        "primero de octubre a las veintitrés y cincuenta y nueve por la infracción ce treinta y cinco; queda un saldo "
+        "de cero pesos.",
+    ),
+]
+
+
+@pytest.mark.parametrize(("texto", "esperado"), FRASES_REALES)
+def test_frases_reales_sin_perdida(texto: str, esperado: str) -> None:
+    assert len(texto) <= 160
+    assert normalizar(texto) == esperado
+
+
+@pytest.mark.parametrize("cifras", [6, 20, 21, 60, 160])
+def test_corridas_largas_de_cifras_se_leen_completas(cifras: int) -> None:
+    salida = normalizar("Código " + "7" * cifras + " final.")
+    assert salida == "código " + " ".join(["siete"] * cifras) + " final."
+
+
+def test_texto_largo_no_se_recorta() -> None:
+    texto = " ".join(f"Paso {n}: revisa la evidencia {n} del expediente QTP-2026-{n:06d}." for n in range(1, 41))
+    salida = normalizar(texto)
+    assert salida.endswith("revisa la evidencia cuarenta del expediente cu te pe dos mil veintiséis, cero cero cero "
+                           "cero cuatro cero.")
+    assert salida.count("revisa la evidencia") == 40

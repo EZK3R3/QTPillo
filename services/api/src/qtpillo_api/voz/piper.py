@@ -160,14 +160,27 @@ def _nombre(datos: dict[str, object], ruta: Path) -> str:
 
 def ids_fonemas(fonemas: str, config: ConfigVoz) -> list[int]:
     """`^ _ (id _)* $` con el mapa del modelo; lo que no está en el mapa se omite."""
-    mapa = config.mapa
-    relleno = list(mapa[RELLENO])
-    ids = list(mapa[INICIO]) + relleno
+    tabla = _tabla_ids(config)
+    ids = list(tabla[INICIO])
     for simbolo in unicodedata.normalize("NFD", fonemas):
-        if simbolo in mapa:
-            ids += list(mapa[simbolo]) + relleno
-    ids += list(mapa[FIN])
+        seguidos = tabla.get(simbolo)
+        if seguidos is not None:
+            ids.extend(seguidos)
+    ids.extend(config.mapa[FIN])
     return ids
+
+
+def _tabla_ids(config: ConfigVoz) -> dict[str, tuple[int, ...]]:
+    """Fonema → sus ids seguidos del relleno `_` (tuplas: se construye una vez por configuración)."""
+    tabla = _TABLAS.get(id(config))
+    if tabla is None or tabla[0] is not config:
+        relleno = config.mapa[RELLENO]
+        tabla = (config, {simbolo: ids + relleno for simbolo, ids in config.mapa.items()})
+        _TABLAS[id(config)] = tabla
+    return tabla[1]
+
+
+_TABLAS: dict[int, tuple[ConfigVoz, dict[str, tuple[int, ...]]]] = {}
 
 
 _FIN_DE_ORACION = re.compile(r"(?<=[.!?…])\s+|\n+")

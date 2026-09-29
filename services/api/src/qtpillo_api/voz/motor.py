@@ -9,7 +9,9 @@ Ciclo de vida:
 - `preparar(texto, velocidad)` → `Lectura`: valida lo recibido y llama a `qtpillo_api.voz.piper.preparar`
   (normalización, fonemas e ids por frase). Lo preparado tiene un tope duro, porque la normalización puede multiplicar
   el texto («%» se lee «por ciento»): como mucho `max_normalizados` caracteres y `max_frases` frases, o
-  `TextoNoAdmitido` (`lectura_demasiado_larga`) antes de inferir nada.
+  `TextoNoAdmitido` (`lectura_demasiado_larga`) antes de inferir nada. Lo que se sintetiza es todo lo preparado: el
+  motor nunca recorta, así que una lectura o se oye completa o es un 422. Si la preparación falla con cualquier
+  excepción, es `TextoNoAdmitido` (`sin_texto_pronunciable`) y el log solo registra el tipo, nunca el mensaje.
 - `generar(lectura)` → `Sintesis`: una inferencia por frase con `scales = [noise_scale, length_scale / velocidad,
   noise_w]` → frases unidas con 120 ms de silencio → pico escalado a 0,95 de la escala completa → 100 ms de silencio
   delante y 250 ms detrás (añadidos después del escalado, así que no lo alteran) → WAV PCM16 mono al `sample_rate` del
@@ -309,9 +311,15 @@ class MotorVoz:
             raise TextoNoAdmitido("$/texto", "no cumple 'pattern'")
         if len(texto) > self._max_caracteres:
             raise TextoNoAdmitido("$/texto", "no cumple 'maxLength'")
-        frases = tuple(frase for frase in preparar(texto, config) if frase.ids)
+        try:
+            frases = tuple(frase for frase in preparar(texto, config) if frase.ids)
+        except Exception as exc:  # noqa: BLE001 — un texto que la preparación no sabe leer es un 422, nunca un 500
+            # Solo el tipo: el mensaje de la excepción puede llevar el texto recibido.
+            _log.warning("voz preparar_fallido tipo=%s", type(exc).__name__)
+            raise TextoNoAdmitido("$/texto", "sin_texto_pronunciable") from None
         if not frases:
             raise TextoNoAdmitido("$/texto", "sin_texto_pronunciable")
+        # Lo preparado se lee completo o no se lee: el tope es un 422, nunca un recorte.
         normalizados = sum(len(frase.texto) for frase in frases)
         if normalizados > self._max_normalizados or len(frases) > self._max_frases:
             raise TextoNoAdmitido("$/texto", MOTIVO_LECTURA_LARGA)

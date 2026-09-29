@@ -186,6 +186,33 @@ def test_los_errores_no_llevan_el_texto() -> None:
         assert texto not in str(exc.value) and texto not in repr(exc.value)
 
 
+def test_un_fallo_de_la_preparacion_es_422_sin_el_mensaje_ni_el_valor(caplog: pytest.LogCaptureFixture) -> None:
+    def romper(texto: str, config: Any) -> list:
+        raise ValueError(f"no pude leer {texto}")
+
+    sesion = dv.SesionFalsa()
+    motor = MotorVoz.con_sesion(sesion, dv.ConfigVozFalsa(), romper)
+    with caplog.at_level(logging.DEBUG), pytest.raises(TextoNoAdmitido) as exc:
+        motor.preparar("dato privado ZETA-99", 1)
+    assert (exc.value.ruta, exc.value.motivo) == ("$/texto", "sin_texto_pronunciable")
+    assert exc.value.__cause__ is None and exc.value.__suppress_context__
+    assert "voz preparar_fallido tipo=ValueError" in caplog.text
+    assert "ZETA-99" not in caplog.text and "no pude leer" not in caplog.text and not sesion.entradas
+
+
+def test_el_motor_nunca_recorta_lo_preparado() -> None:
+    def muchas(texto: str, config: Any) -> list[dv.FraseFalsa]:
+        return [dv.FraseFalsa(f"frase {i}", "f", (1, 2, 3)) for i in range(7)]
+
+    sesion = dv.SesionFalsa()
+    motor = MotorVoz.con_sesion(sesion, dv.ConfigVozFalsa(), muchas, max_frases=6)
+    with pytest.raises(TextoNoAdmitido) as exc:
+        motor.sintetizar("Siete frases.", 1)
+    assert exc.value.motivo == MOTIVO_LECTURA_LARGA and not sesion.entradas
+    motor = MotorVoz.con_sesion(sesion, dv.ConfigVozFalsa(), muchas, max_frases=7)
+    assert motor.sintetizar("Siete frases.", 1).frases == 7 and len(sesion.entradas) == 7, "todas se sintetizan"
+
+
 def test_preparar_y_generar_por_separado() -> None:
     motor = dv.motor_listo()
     lectura = motor.preparar("Una frase. Otra.", 1.25)

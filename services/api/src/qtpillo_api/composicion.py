@@ -12,12 +12,15 @@ para que un archivo inválido falle antes de atender.
 La voz (`MotorVoz`, DA-74) se crea en `crear_app` sin cargar nada; `crear_app_desde_entorno` carga el modelo en un hilo
 aparte, así que la API atiende de inmediato y `GET /v1/voz` dice `disponible: false` hasta que termina. Sin modelo en
 disco, o si la carga falla, la API sigue arrancando: la voz es un complemento. `ColaVoz` le da a la voz un ejecutor
-propio y una cola acotada, fuera del threadpool que atiende las demás rutas.
+propio y una cola acotada, fuera del threadpool que atiende las demás rutas; `ciclo_de_vida` (el `lifespan` de la app)
+lo abre al arrancar y lo cierra al apagar.
 """
 
 from __future__ import annotations
 
 import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 import httpx
 from fastapi import FastAPI
@@ -61,6 +64,18 @@ MAX_AGE_CORS = 600
 _log = logging.getLogger("qtpillo_api")
 
 
+@asynccontextmanager
+async def ciclo_de_vida(app: FastAPI) -> AsyncIterator[None]:
+    """Arranque y apagado del proceso: abre el ejecutor de la voz y, al apagar, lo cierra (lo que espera se descarta y
+    lo que corre termina)."""
+    cola: ColaVoz = app.state.cola_voz
+    cola.abrir()
+    try:
+        yield
+    finally:
+        cola.cerrar()
+
+
 def crear_app(
     config: Configuracion,
     adaptadores: Adaptadores,
@@ -82,6 +97,7 @@ def crear_app(
         docs_url=None,
         redoc_url=None,
         openapi_url="/openapi.json",
+        lifespan=ciclo_de_vida,
     )
     app.state.config = config
     app.state.adaptadores = adaptadores
@@ -199,6 +215,7 @@ __all__ = [
     "CABECERAS_EXPUESTAS",
     "METODOS_CORS",
     "TITULO",
+    "ciclo_de_vida",
     "crear_adaptadores",
     "crear_app",
     "crear_app_desde_entorno",
