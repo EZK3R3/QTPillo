@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 
-import { SesionService } from './sesion.service';
+import { ESPERAS_TOKEN_RECIEN_EMITIDO, SesionService, esTokenRecienEmitido } from './sesion.service';
 import { OPCIONES_AUTH, SupabaseService, claveAlmacenSesion } from './supabase.service';
 import { TraspasoSesionService } from './traspaso-sesion.service';
 
@@ -360,5 +360,124 @@ describe('SesionService — traspaso desde el portal (DA-40)', () => {
     await b.sesion.listo();
     expect(b.traspaso.aplicar).not.toHaveBeenCalled();
     expect(b.sesion.traspaso()).toBe('ninguno');
+  });
+});
+
+describe('SesionService — lectura del rol justo después de entrar (401 PGRST303)', () => {
+  interface Respuesta {
+    data: { rol: string } | null;
+    error: { code: string; message: string } | null;
+    status: number;
+  }
+  const ok = (rol: string): Respuesta => ({ data: { rol }, error: null, status: 200 });
+  const futuro: Respuesta = { data: null, error: { code: 'PGRST303', message: 'JWT issued at future' }, status: 401 };
+  const caida: Respuesta = { data: null, error: { code: '', message: 'TypeError: Failed to fetch' }, status: 0 };
+
+  /** Respuestas de `perfiles` en cola: cada `maybeSingle` toma la siguiente (valor o promesa diferida). */
+  function conCola(falso: ReturnType<typeof clienteFalso>, cola: (Respuesta | Promise<Respuesta>)[]) {
+    falso.mocks.eq.mockImplementation(() => ({ maybeSingle: vi.fn(async () => cola.shift() ?? ok('ciudadano')) }) as never);
+  }
+
+  function diferida() {
+    let resolver!: (r: Respuesta) => void;
+    const promesa = new Promise<Respuesta>((r) => (resolver = r));
+    return { promesa, resolver };
+  }
+
+  /** El manejador que el servicio registró en `onAuthStateChange`. */
+  function manejador(falso: ReturnType<typeof clienteFalso>) {
+    const llamadas = falso.mocks.auth.onAuthStateChange.mock.calls as unknown as [[(evento: string, sesion: unknown) => void]];
+    return llamadas[0][0];
+  }
+
+  it('reconoce solo el 401 de un token recién emitido; las esperas son cortas y acotadas', () => {
+    expect(esTokenRecienEmitido({ code: 'PGRST303', message: 'JWT issued at future' }, 401)).toBe(true);
+    expect(esTokenRecienEmitido({ code: '', message: 'JWT issued at future' }, 401)).toBe(true);
+    expect(esTokenRecienEmitido({ code: 'PGRST301', message: 'JWT expired' }, 401)).toBe(false);
+    expect(esTokenRecienEmitido({ code: '', message: 'JWT issued at future' }, 500)).toBe(false);
+    expect(esTokenRecienEmitido({ code: 'PGRST303' })).toBe(true);
+    expect(esTokenRecienEmitido({})).toBe(false);
+    expect(esTokenRecienEmitido(null, 401)).toBe(false);
+    expect(ESPERAS_TOKEN_RECIEN_EMITIDO.length).toBeLessThanOrEqual(3);
+    expect(ESPERAS_TOKEN_RECIEN_EMITIDO.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(1500);
+  });
+
+  it('SIGNED_IN (camino sin el reintento de la entrada): 401 PGRST303 y luego 200 → el rol queda leído', async () => {
+    const falso = clienteFalso({ usuario: null, roles: {} });
+    const sesion = configurar(falso);
+    await sesion.listo();
+    conCola(falso, [futuro, ok('validador')]);
+    manejador(falso)('SIGNED_IN', { user: { id: 'u-val', is_anonymous: false } });
+    await vi.waitFor(() => expect(sesion.rol()).toBe('validador'), { timeout: 2_000 });
+    expect(sesion.esBackoffice()).toBe(true);
+    expect(falso.mocks.eq).toHaveBeenCalledTimes(2);
+  });
+
+  it('refrescarRol agota las esperas ante un 401 PGRST303 persistente y deja el rol sin leer', async () => {
+    const falso = clienteFalso({ usuario: { id: 'u-nuevo', is_anonymous: false }, roles: {} });
+    conCola(falso, [futuro, futuro, futuro, futuro]);
+    const sesion = configurar(falso);
+    await sesion.listo();
+    expect(sesion.rol()).toBeNull();
+    // Una lectura inicial más las tres esperas: nunca un bucle sin fin.
+    expect(falso.mocks.eq).toHaveBeenCalledTimes(1 + ESPERAS_TOKEN_RECIEN_EMITIDO.length);
+  });
+
+  it('entrar con contraseña: si la lectura del SIGNED_IN falla y resuelve la última, el rol del validador no queda en null', async () => {
+    const falso = clienteFalso({ usuario: null, roles: {} });
+    const sesion = configurar(falso);
+    await sesion.listo();
+    const delSignedIn = diferida();
+    conCola(falso, [delSignedIn.promesa, ok('validador')]);
+    // Como auth-js: SIGNED_IN se notifica antes de que signInWithPassword resuelva.
+    const signIn = falso.mocks.auth.signInWithPassword.getMockImplementation()!;
+    falso.mocks.auth.signInWithPassword.mockImplementationOnce(async (credenciales) => {
+      manejador(falso)('SIGNED_IN', { user: { id: 'u-val', is_anonymous: false } });
+      return signIn(credenciales);
+    });
+    const rol = await sesion.entrarConContrasena('validador@example.com', 'secreto-sintetico');
+    expect(rol).toBe('validador');
+    // La lectura del SIGNED_IN termina después con un error que no se reintenta.
+    expect(falso.mocks.eq).toHaveBeenCalledTimes(2);
+    delSignedIn.resolver(caida);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(sesion.rol()).toBe('validador');
+    expect(sesion.esBackoffice()).toBe(true);
+  });
+
+  it('dos lecturas concurrentes del mismo usuario: la fallida que resuelve última no pisa el rol leído', async () => {
+    const falso = clienteFalso({ usuario: { id: 'u-adm', is_anonymous: false }, roles: { 'u-adm': 'administrador' } });
+    const sesion = configurar(falso);
+    await sesion.listo();
+    const primera = diferida();
+    const segunda = diferida();
+    conCola(falso, [primera.promesa, segunda.promesa]);
+    const a = sesion.refrescarRol();
+    const b = sesion.refrescarRol();
+    segunda.resolver(ok('validador'));
+    await expect(b).resolves.toBe('validador');
+    primera.resolver({ data: null, error: null, status: 200 });
+    // Una lectura vacía o con error devuelve el rol ya leído para ese usuario.
+    await expect(a).resolves.toBe('validador');
+    expect(sesion.rol()).toBe('validador');
+  });
+
+  it('una lectura fallida sin rol previo del usuario deja el rol en null; la de un usuario que ya salió no toca nada', async () => {
+    const falso = clienteFalso({ usuario: { id: 'anon-7', is_anonymous: true }, roles: { 'anon-7': 'ciudadano' } });
+    const sesion = configurar(falso);
+    await sesion.listo();
+    expect(sesion.rol()).toBe('ciudadano');
+    // Otro usuario entra y su lectura falla: el rol del anterior no se hereda.
+    conCola(falso, [caida]);
+    manejador(falso)('SIGNED_IN', { user: { id: 'u-otro', is_anonymous: false } });
+    await vi.waitFor(() => expect(sesion.rol()).toBeNull());
+    // La sesión se cierra mientras la lectura sigue en curso: su respuesta llega tarde y no pone un rol.
+    const tardia = diferida();
+    conCola(falso, [tardia.promesa]);
+    const lectura = sesion.refrescarRol();
+    manejador(falso)('SIGNED_OUT', null);
+    tardia.resolver(ok('validador'));
+    await expect(lectura).resolves.toBeNull();
+    expect(sesion.rol()).toBeNull();
   });
 });

@@ -17,6 +17,19 @@ export type EstadoTraspaso = 'ninguno' | 'aplicando' | 'ok' | 'rechazado';
 export type TipoCodigoCorreo = 'email' | 'email_change';
 
 /**
+ * Esperas (ms) antes de volver a leer `perfiles.rol` cuando PostgREST rechaza un token recién emitido: justo después de
+ * entrar, el `iat` del JWT puede quedar unas décimas por delante del reloj de PostgREST (401 `PGRST303` «JWT issued at
+ * future»; la tolerancia de `iat` está por verificar en docs). Acotado: agotadas las esperas, la lectura se da por fallida.
+ */
+export const ESPERAS_TOKEN_RECIEN_EMITIDO: readonly number[] = [150, 300, 600];
+
+/** El 401 de un token que PostgREST aún ve «emitido en el futuro»: se reintenta; cualquier otro error, no. */
+export function esTokenRecienEmitido(error: { readonly code?: string; readonly message?: string } | null, status?: number): boolean {
+  if (!error) return false;
+  return error.code === 'PGRST303' || (status === 401 && /issued at future/i.test(error.message ?? ''));
+}
+
+/**
  * Opciones de Auth con el token del CAPTCHA: `{ captchaToken }` con token, `{}` sin él. `captcha.logica` se carga con
  * `import()` solo cuando hay token, así no viaja en el bundle inicial.
  */
@@ -61,6 +74,8 @@ export class SesionService {
   });
 
   private readonly inicial: Promise<void>;
+  /** Usuario cuyo rol se leyó con éxito por última vez: una lectura fallida posterior de ese usuario no lo pisa. */
+  private rolLeidoPara: string | null = null;
 
   constructor() {
     this.inicial = this.inicializar();
@@ -175,21 +190,38 @@ export class SesionService {
     this.rol.set(null);
   }
 
-  /** Vuelve a leer `perfiles.rol` (p. ej. tras un cambio administrativo). */
+  /**
+   * Vuelve a leer `perfiles.rol` (p. ej. tras un cambio administrativo). La entrada con contraseña y el `SIGNED_IN` de
+   * `onAuthStateChange` la llaman casi a la vez, así que:
+   * - un 401 de token recién emitido (`esTokenRecienEmitido`) se reintenta con `ESPERAS_TOKEN_RECIEN_EMITIDO`;
+   * - una lectura fallida (error o sin fila) nunca pisa el rol ya leído con éxito para el mismo usuario, y la respuesta
+   *   de un usuario que ya no es el de la sesión no toca el rol.
+   * Solo protege la interfaz: la autorización sigue en la base (RLS).
+   */
   async refrescarRol(): Promise<RolUsuario | null> {
     const uid = this.uid();
     if (!uid) {
       this.rol.set(null);
       return null;
     }
-    const { data, error } = await this.supabase.cliente
-      .from('perfiles')
-      .select('rol')
-      .eq('id', uid)
-      .maybeSingle();
-    const rol = error || !data ? null : data.rol;
-    this.rol.set(rol);
-    return rol;
+    for (let intento = 0; ; intento++) {
+      const { data, error, status } = await this.supabase.cliente
+        .from('perfiles')
+        .select('rol')
+        .eq('id', uid)
+        .maybeSingle();
+      if (this.uid() !== uid) return null;
+      if (!error && data) {
+        this.rol.set(data.rol);
+        this.rolLeidoPara = uid;
+        return data.rol;
+      }
+      const espera = ESPERAS_TOKEN_RECIEN_EMITIDO[intento];
+      if (espera === undefined || !esTokenRecienEmitido(error, status)) break;
+      await new Promise<void>((resolver) => setTimeout(resolver, espera));
+    }
+    if (this.rolLeidoPara !== uid) this.rol.set(null);
+    return this.rol();
   }
 
   private async inicializar(): Promise<void> {
