@@ -37,6 +37,7 @@
       "lineas": 95,
       "patrones": [
         "src/app/funcionalidades/backoffice/metricas/*.logica.ts",
+        "src/app/funcionalidades/backoffice/metricas/evaluacion/*.logica.ts",
         "src/app/funcionalidades/backoffice/mapa/*.logica.ts",
         "src/app/funcionalidades/backoffice/mapa/territorial/*.logica.ts",
         "src/app/funcionalidades/backoffice/mapa/territorial/estado-url.ts",

@@ -3,18 +3,24 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { SesionService } from '../../../compartido/clientes/sesion.service';
 import { GraficaComponent } from '../../../compartido/graficas/grafica.component';
 import { TablaDatosComponent, formatearCelda, type ColumnaTabla, type FilaTabla } from '../../../compartido/graficas/tabla-datos.component';
+import { TarjetaKpiComponent } from '../../../compartido/graficas/tarjeta-kpi.component';
 import { AvisoComponent } from '../../../compartido/ui/aviso.component';
 import { EsqueletoComponent } from '../../../compartido/ui/esqueleto.component';
 import { EstadoVacioComponent } from '../../../compartido/ui/estado-vacio.component';
-import { formatearFechaHora } from '../../../compartido/ui/formato-es-co';
+import { CargaSeccion } from './evaluacion/carga-seccion';
+import { EvaluacionService } from './evaluacion/evaluacion.service';
+import { ultimasPorFamilia, type BenchmarkPorFamilia } from './evaluacion/benchmark.logica';
+import { construirMapa, type EntradasMapa, type Fuente } from './evaluacion/mapa-evidencia.logica';
+import { produccionDesdeOperacion, type EvidenciaProduccion } from './evaluacion/produccion.logica';
+import { ResumenEvaluacionComponent } from './evaluacion/resumen-evaluacion.component';
+import { SombraComponent } from './evaluacion/sombra.component';
+import type { SombraCargada } from './evaluacion/sombra.logica';
+import { UltimaCorridaComponent } from './evaluacion/ultima-corrida.component';
+import { FiltrosMetricasComponent, type FiltrosMetricas, type NotasFiltros } from './filtros/filtros-metricas.component';
 import { IngresoCorridaComponent } from './ingreso-corrida.component';
 import {
   AVISO_SIMULADO,
-  COLUMNAS_CLASIFICACION,
-  COLUMNAS_FRAUDE,
-  COLUMNAS_LATENCIAS,
   ETIQUETA_DIMENSION,
-  ETIQUETA_ESTADO_META,
   ETIQUETA_FAMILIA,
   ETIQUETA_METRICA,
   ETIQUETA_ORIGEN,
@@ -25,37 +31,26 @@ import {
   PARTICIONES,
   SELECCION_SERIE_INICIAL,
   VISTAS_EN_VIVO,
-  agruparPorFamilia,
   columnasSerie,
   dimensionesDe,
   etiquetaDimensionValor,
-  evaluarMetasFamilia,
-  filasTablaClasificacion,
-  filasTablaFraude,
-  filasTablaLatencias,
   filasTablaSerie,
-  formatearValor,
-  opcionClasificacion,
-  opcionFraude,
-  opcionLatencias,
   opcionSerie,
-  procedenciaDe,
   seleccionarFamilia,
   sufijoOrigen,
-  tarjetasEscalares,
-  testidMeta,
   traducirErrorMetricas,
   type Familia,
   type FilaEvaluacion,
-  type MetaEvaluada,
   type Metrica,
   type OrigenDato,
   type Particion,
   type SeleccionSerie,
 } from './metricas.logica';
 import { ErrorMetricas, MetricasService, type MetasCargadas, type VistaEnVivoCargada } from './metricas.service';
+import { OperacionService, type CiudadFiltro } from './operacion/operacion.service';
+import { rangoPorDefecto, type RangoFechas } from './periodo.logica';
 
-type Pestana = 'resumen' | 'evolucion' | 'en-vivo' | 'corridas';
+type Pestana = 'resumen' | 'produccion' | 'sombra' | 'benchmark' | 'evolucion' | 'en-vivo' | 'corridas';
 
 interface DefinicionPestana {
   readonly id: Pestana;
@@ -64,57 +59,71 @@ interface DefinicionPestana {
 
 const PESTANAS_TODOS: readonly DefinicionPestana[] = [
   { id: 'resumen', etiqueta: 'Resumen' },
+  { id: 'produccion', etiqueta: 'Producción' },
+  { id: 'sombra', etiqueta: 'Detectores en sombra' },
+  { id: 'benchmark', etiqueta: 'Benchmark' },
   { id: 'evolucion', etiqueta: 'Evolución' },
   { id: 'en-vivo', etiqueta: 'En vivo' },
 ];
 const PESTANA_CORRIDAS: DefinicionPestana = { id: 'corridas', etiqueta: 'Corridas' };
 
+/** Periodo inicial de Evaluación: los últimos 90 días de Bogotá (Operación conserva 30). */
+export const DIAS_EVALUACION = 90;
+
+const NOTAS_FILTROS: NotasFiltros = {
+  origen: 'Afecta a todas las secciones; real y simulado nunca se mezclan.',
+  periodo: 'Afecta a Producción y a su columna del Resumen.',
+  ciudad: 'Afecta a Producción.',
+};
+
 /**
- * Vista «Evaluación» de `/backoffice/metricas` (validador y administrador; E1, DA-11, DA-12), la predeterminada. Lee la
- * última corrida de evaluación por origen explícito (`real` por defecto, `simulado` etiquetado en cada tarjeta y
- * gráfica, nunca mezclados) y partición, muestra cada porcentaje con su n, compara con las metas vigentes
- * de `metas_reto` (cumple / no cumple / sin dato / sin meta), grafica la evolución con `evaluaciones_serie`
- * y las vistas en vivo solo para datos reales. Sin filas: estado vacío honesto, nunca ceros. La sección
- * Corridas (registro y retiro) solo aparece al administrador; la RLS y las RPC son la barrera real. El contenedor
+ * Vista «Evaluación» de `/backoffice/metricas` (validador y administrador; E1, EV-01, DA-11, DA-12), la predeterminada:
+ * contenedor con una fila de filtros (`qx-filtros-metricas` con origen, periodo —90 días por defecto— y ciudad, más la
+ * partición del dataset, que solo afecta a las secciones de corridas), el aviso `aviso-simulado-global` con `simulado`
+ * y las subpestañas Resumen, Producción, Detectores en sombra, Benchmark, Evolución, En vivo y, solo para el
+ * administrador, Corridas. Una subpestaña llega la primera vez que se elige y después se conserva oculta con su estado;
+ * solo la activa tiene `role="tabpanel"`. Las lecturas del Resumen (benchmark por familia, sombra, producción, vistas en
+ * vivo y metas) salen en paralelo al abrir y cada sección pinta su esqueleto la primera vez; releer por un cambio de
+ * periodo conserva el cuadro a opacidad reducida y un cambio de origen o partición lo vacía antes de pedir. El contenedor
  * (`qx-metricas`) lee `origenActual` para marcar `data-origen` en `pantalla-metricas`.
  */
 @Component({
   selector: 'qx-metricas-evaluacion',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AvisoComponent, EsqueletoComponent, EstadoVacioComponent, GraficaComponent, TablaDatosComponent, IngresoCorridaComponent],
+  imports: [
+    AvisoComponent,
+    EsqueletoComponent,
+    EstadoVacioComponent,
+    FiltrosMetricasComponent,
+    GraficaComponent,
+    IngresoCorridaComponent,
+    ResumenEvaluacionComponent,
+    SombraComponent,
+    TablaDatosComponent,
+    TarjetaKpiComponent,
+    UltimaCorridaComponent,
+  ],
   template: `
     <div class="evaluacion">
-      <p class="intro">
-        Precisión, recall y F1 por categoría de fraude, exactitud del código, OCR, latencias, integridad y guardrails de la última
-        corrida de evaluación, con su origen (real o simulado) y las metas del reto. Cada porcentaje se acompaña de su número de
-        muestras; las cifras oficiales son solo las de origen real.
-      </p>
-
-      <div class="filtros" role="group" aria-label="Origen y partición de los datos">
-        <div class="campo">
-          <label for="met-origen">Origen de los datos</label>
-          <select id="met-origen" (change)="cambiarOrigen(valor($event))" data-testid="selector-origen">
-            @for (o of origenes; track o) {
-              <option [value]="o" [selected]="origen() === o">{{ etiquetaOrigen[o] }}</option>
-            }
-          </select>
-        </div>
-        <div class="campo">
-          <label for="met-particion">Partición del dataset</label>
-          <select id="met-particion" (change)="cambiarParticion(valor($event))" data-testid="selector-particion">
+      <div class="filtros" role="group" aria-label="Filtros de la evaluación">
+        <qx-filtros-metricas prefijo="ev" etiqueta="Filtros de la evaluación" [valor]="valorFiltros()" [mostrarCiudad]="true" [ciudades]="ciudades()" [notas]="notas" (cambio)="alCambiarFiltros($event)" />
+        <label class="campo">
+          <span>Partición del dataset</span>
+          <select (change)="cambiarParticion(valor($event))" data-testid="selector-particion">
             @for (p of particiones; track p) {
               <option [value]="p" [selected]="particion() === p">{{ etiquetaParticion[p] }}</option>
             }
           </select>
-        </div>
+          <span class="nota">Afecta a Benchmark, Detectores en sombra, Evolución y la columna Benchmark del Resumen.</span>
+        </label>
       </div>
 
       @if (simulado()) {
         <qx-aviso tono="warning" titulo="Datos simulados" testid="aviso-simulado-global">{{ avisoSimulado }}</qx-aviso>
       }
 
-      <div class="pestanas" role="tablist" aria-label="Secciones de métricas">
-        @for (p of pestanas(); track p.id) {
+      <div class="pestanas" role="tablist" aria-label="Secciones de la evaluación">
+        @for (p of pestanas(); track p.id; let i = $index) {
           <button
             type="button"
             role="tab"
@@ -123,6 +132,7 @@ const PESTANA_CORRIDAS: DefinicionPestana = { id: 'corridas', etiqueta: 'Corrida
             [attr.aria-controls]="'panel-' + p.id"
             [tabindex]="pestana() === p.id ? 0 : -1"
             (click)="irA(p.id)"
+            (keydown)="alTeclear($event, i)"
             [attr.data-testid]="'tab-metricas-' + p.id"
           >
             {{ p.etiqueta }}
@@ -130,256 +140,189 @@ const PESTANA_CORRIDAS: DefinicionPestana = { id: 'corridas', etiqueta: 'Corrida
         }
       </div>
 
-      @switch (pestana()) {
-        @case ('resumen') {
-          <div role="tabpanel" id="panel-resumen" aria-labelledby="tab-resumen" class="panel">
-            @if (error(); as e) {
-              <qx-aviso tono="danger" testid="error-metricas">{{ e }}</qx-aviso>
-            }
-            @if (metasCargadas(); as m) {
-              @if (!m.valida) {
-                <qx-aviso tono="warning" titulo="Metas del reto no disponibles" testid="metas-no-validas">
-                  @if (m.ausente) {
-                    No hay una configuración <code>metas_reto</code> vigente: las cifras se muestran sin comparar con metas.
-                  } @else {
-                    La configuración <code>metas_reto</code> vigente (versión {{ m.version }}) no cumple <code>metas_reto.v1</code>; las cifras se
-                    muestran sin comparar. Errores: {{ resumirErrores(m) }}
+      <div class="panel" id="panel-resumen" [attr.role]="rol('resumen')" [attr.aria-labelledby]="etiquetaPanel('resumen')" [hidden]="pestana() !== 'resumen'">
+        <qx-resumen-evaluacion
+          [mapa]="mapa()"
+          [sombra]="sombra.fuente()"
+          [origen]="origen()"
+          [esAdmin]="esAdmin()"
+          [metasListas]="metasCargadas() !== null"
+          [sinOrigen]="produccion.datos()?.sinOrigen ?? 0"
+          [recargando]="recargandoResumen()"
+        />
+      </div>
+
+      <div class="panel" id="panel-produccion" [attr.role]="rol('produccion')" [attr.aria-labelledby]="etiquetaPanel('produccion')" [hidden]="pestana() !== 'produccion'">
+        @if (visitadas().has('produccion')) {
+          <div class="produccion" data-testid="produccion-corte-a" [attr.data-origen]="origen()">
+            <qx-aviso tono="info" titulo="Evaluación continua pendiente" testid="aviso-produccion-lote-114">
+              La distribución del score por resultado humano, el AUC, el simulador de umbrales, la matriz de códigos, las latencias por etapa y la
+              salud de las señales se calculan con la función <code>metricas_evaluacion_continua</code> (lote 114), que aún no está disponible en
+              este entorno. Mientras tanto se muestra lo que ya dan las decisiones del periodo.
+            </qx-aviso>
+            @switch (produccion.fuente().estado) {
+              @case ('pendiente') {
+                <qx-esqueleto [lineas]="4" alto="28px" />
+              }
+              @case ('error') {
+                <qx-aviso tono="danger" testid="error-produccion">No pudimos leer la producción del periodo ({{ codigoProduccion() }}).</qx-aviso>
+              }
+              @default {
+                <div class="tarjetas" role="list" aria-label="Producción del periodo" [class.recargando]="produccion.recargando()">
+                  @for (t of tarjetasProduccion(); track t.testid) {
+                    <qx-tarjeta-kpi role="listitem" [etiqueta]="t.etiqueta + sufijo()" [valor]="t.celda.texto" [detalle]="t.celda.detalle" [fuente]="t.celda.fecha" [origen]="origen()" [testid]="t.testid" />
                   }
-                </qx-aviso>
-              }
-            }
-            @if (cargando()) {
-              <qx-esqueleto [lineas]="6" alto="28px" />
-            } @else if (!filas().length) {
-              @if (!error()) {
-                <qx-estado-vacio titulo="Sin datos" [frase]="fraseVacia()" data-testid="estado-vacio-metricas" />
-              }
-            } @else {
-              @if (procedencia(); as pr) {
-                <p class="procedencia" data-testid="procedencia-corrida">
-                  Corrida del {{ fechaHora(pr.ejecutadaEn) }} · origen <strong>{{ etiquetaOrigen[pr.origen] }}</strong> · partición {{ pr.particion }} ·
-                  dataset {{ pr.datasetVersion }} (<span class="mono">{{ pr.datasetHash.slice(0, 12) }}…</span>) · perfil {{ pr.perfilClave ?? pr.perfilEjecucionId }} ·
-                  prompt {{ pr.promptVersion ?? 'sin VLM' }} · {{ pr.estado }}{{ pr.mvp ? ' · MVP (no calibrada)' : '' }}
+                </div>
+                <p class="nota" data-testid="produccion-sesgo">
+                  Sesgo de verificación: solo cuenta lo que una persona aprobó o rechazó; lo descartado por la IA sin revisión no entra, así que sus
+                  falsos negativos no se miden. Con esta fuente, positivo es cualquier rechazo (no solo por fraude).
                 </p>
               }
-
-              @if (tarjetas().length) {
-                <div class="tarjetas" role="list" aria-label="Métricas escalares">
-                  @for (t of tarjetas(); track t.testid) {
-                    <article class="tarjeta" role="listitem" [attr.data-testid]="t.testid" [attr.data-origen]="origen()">
-                      <h3>{{ t.titulo }}{{ sufijo() }}</h3>
-                      @if (simulado()) {
-                        <span class="badge-simulado" data-testid="aviso-simulado">Simulado</span>
-                      }
-                      <p class="valor">{{ t.texto }}</p>
-                      <p class="meta" [attr.data-testid]="testidMeta(t.meta.estado)" [attr.data-estado]="t.meta.estado">
-                        @if (t.meta.meta) {
-                          Meta {{ t.meta.objetivo }} · {{ etiquetaEstadoMeta[t.meta.estado] }}
-                        } @else {
-                          Sin meta definida
-                        }
-                      </p>
-                    </article>
-                  }
-                </div>
-              }
-
-              @if (porFamilia().fraude.length) {
-                <div class="bloque" [attr.data-origen]="origen()">
-                  <qx-grafica [opciones]="opcionFraude()" [titulo]="etiquetaFamilia.fraude + sufijo()" resumen="Precisión, recall y F1 por categoría de fraude, en porcentaje" testid="grafica-fraude">
-                    @if (simulado()) {
-                      <p class="badge-simulado" data-testid="aviso-simulado">Simulado: no es evidencia del reto</p>
-                    }
-                    <qx-tabla-datos caption="Fraude por categoría: precisión, recall, F1 y n" [columnas]="columnasFraude" [filas]="filasFraude()" testid="tabla-fraude" />
-                  </qx-grafica>
-                  <ul class="metas" aria-label="Metas de fraude" data-testid="metas-fraude">
-                    @for (m of metasFraude(); track m.etiqueta) {
-                      <li [attr.data-testid]="testidMeta(m.estado)" [attr.data-estado]="m.estado">{{ textoMeta(m) }}</li>
-                    } @empty {
-                      <li data-testid="sin-meta">Sin metas definidas para fraude</li>
-                    }
-                  </ul>
-                </div>
-              }
-
-              @if (porFamilia().clasificacion.length) {
-                <div class="bloque" [attr.data-origen]="origen()">
-                  <qx-grafica [opciones]="opcionClasificacion()" [titulo]="etiquetaFamilia.clasificacion + sufijo()" resumen="Exactitud del código de infracción por código oficial, en porcentaje" testid="grafica-clasificacion">
-                    @if (simulado()) {
-                      <p class="badge-simulado" data-testid="aviso-simulado">Simulado: no es evidencia del reto</p>
-                    }
-                    <qx-tabla-datos caption="Clasificación del código: exactitud y n por código" [columnas]="columnasClasificacion" [filas]="filasClasificacion()" testid="tabla-clasificacion" />
-                  </qx-grafica>
-                  <ul class="metas" aria-label="Metas de clasificación" data-testid="metas-clasificacion">
-                    @for (m of metasClasificacion(); track m.etiqueta) {
-                      <li [attr.data-testid]="testidMeta(m.estado)" [attr.data-estado]="m.estado">{{ textoMeta(m) }}</li>
-                    } @empty {
-                      <li data-testid="sin-meta">Sin metas definidas para clasificación</li>
-                    }
-                  </ul>
-                </div>
-              }
-
-              @if (porFamilia().latencia.length) {
-                <div class="bloque" [attr.data-origen]="origen()">
-                  <qx-grafica [opciones]="opcionLatencias()" [titulo]="'Latencias por etapa' + sufijo()" resumen="Latencias p50 y p95 por etapa del pipeline, en milisegundos" testid="grafica-latencias">
-                    @if (simulado()) {
-                      <p class="badge-simulado" data-testid="aviso-simulado">Simulado: no es evidencia del reto</p>
-                    }
-                    <qx-tabla-datos caption="Latencias: p50, p95 y ejecuciones por etapa y total" [columnas]="columnasLatencias" [filas]="filasLatencias()" testid="tabla-latencias" />
-                  </qx-grafica>
-                  <ul class="metas" aria-label="Metas de latencia" data-testid="metas-latencia">
-                    @for (m of metasLatencia(); track m.etiqueta) {
-                      <li [attr.data-testid]="testidMeta(m.estado)" [attr.data-estado]="m.estado">{{ textoMeta(m) }}</li>
-                    } @empty {
-                      <li data-testid="sin-meta">Sin metas definidas para latencia</li>
-                    }
-                  </ul>
-                </div>
-              }
             }
           </div>
         }
+      </div>
 
-        @case ('evolucion') {
-          <div role="tabpanel" id="panel-evolucion" aria-labelledby="tab-evolucion" class="panel">
-            <div class="filtros" role="group" aria-label="Métrica de la evolución">
-              <div class="campo">
-                <label for="met-familia">Familia</label>
-                <select id="met-familia" (change)="cambiarFamilia(valor($event))" data-testid="select-familia">
-                  @for (f of familias; track f) {
-                    <option [value]="f" [selected]="seleccion().familia === f">{{ etiquetaFamilia[f] }}</option>
-                  }
-                </select>
-              </div>
-              <div class="campo">
-                <label for="met-metrica">Métrica</label>
-                <select id="met-metrica" (change)="cambiarMetrica(valor($event))" data-testid="select-metrica">
-                  @for (m of metricasDeFamilia(); track m) {
-                    <option [value]="m" [selected]="seleccion().metrica === m">{{ etiquetaMetrica[m] }}</option>
-                  }
-                </select>
-              </div>
-              <div class="campo">
-                <label for="met-dimension">{{ etiquetaDimensionSerie() }}</label>
-                <select id="met-dimension" [disabled]="dimensionesSerie().length <= 1" (change)="cambiarDimension(valor($event))" data-testid="select-dimension">
-                  <option value="" [selected]="seleccion().dimensionValor === null">Todas</option>
-                  @for (d of dimensionesSerie(); track d) {
-                    <option [value]="d" [selected]="seleccion().dimensionValor === d">{{ nombreDimension(d) }}</option>
-                  }
-                </select>
-              </div>
+      <div class="panel" id="panel-sombra" [attr.role]="rol('sombra')" [attr.aria-labelledby]="etiquetaPanel('sombra')" [hidden]="pestana() !== 'sombra'">
+        @if (visitadas().has('sombra')) {
+          <qx-evaluacion-sombra [fuente]="sombra.fuente()" [origen]="origen()" [particion]="particion()" [recargando]="sombra.recargando()" />
+        }
+      </div>
+
+      <div class="panel" id="panel-benchmark" [attr.role]="rol('benchmark')" [attr.aria-labelledby]="etiquetaPanel('benchmark')" [hidden]="pestana() !== 'benchmark'">
+        @if (visitadas().has('benchmark')) {
+          <qx-ultima-corrida [origen]="origen()" [particion]="particion()" [metasCargadas]="metasCargadas()" [recargas]="recargasCorridas()" />
+        }
+      </div>
+
+      <div class="panel" id="panel-evolucion" [attr.role]="rol('evolucion')" [attr.aria-labelledby]="etiquetaPanel('evolucion')" [hidden]="pestana() !== 'evolucion'">
+        @if (visitadas().has('evolucion')) {
+          <div class="fila-campos" role="group" aria-label="Métrica de la evolución">
+            <div class="campo">
+              <label for="met-familia">Familia</label>
+              <select id="met-familia" (change)="cambiarFamilia(valor($event))" data-testid="select-familia">
+                @for (f of familias; track f) {
+                  <option [value]="f" [selected]="seleccion().familia === f">{{ etiquetaFamilia[f] }}</option>
+                }
+              </select>
             </div>
-            @if (errorSerie(); as e) {
-              <qx-aviso tono="danger" testid="error-serie">{{ e }}</qx-aviso>
-            }
-            @if (cargandoSerie()) {
-              <qx-esqueleto [lineas]="5" alto="28px" />
-            } @else if (!filasSerie().length) {
-              @if (!errorSerie()) {
-                <qx-estado-vacio titulo="Sin corridas" [frase]="fraseVaciaSerie()" data-testid="estado-vacio-serie" />
-              }
-            } @else {
-              <div class="bloque" [attr.data-origen]="origen()">
-                <qx-grafica [opciones]="opcionSerie()" [titulo]="tituloSerie()" [resumen]="resumenSerie()" [testid]="'grafica-serie-' + seleccion().familia">
-                  @if (simulado()) {
-                    <p class="badge-simulado" data-testid="aviso-simulado">Simulado: no es evidencia del reto</p>
-                  }
-                  <qx-tabla-datos [caption]="tituloSerie()" [columnas]="columnasSerie()" [filas]="filasTablaSerie()" testid="tabla-serie" />
-                </qx-grafica>
-              </div>
-            }
+            <div class="campo">
+              <label for="met-metrica">Métrica</label>
+              <select id="met-metrica" (change)="cambiarMetrica(valor($event))" data-testid="select-metrica">
+                @for (m of metricasDeFamilia(); track m) {
+                  <option [value]="m" [selected]="seleccion().metrica === m">{{ etiquetaMetrica[m] }}</option>
+                }
+              </select>
+            </div>
+            <div class="campo">
+              <label for="met-dimension">{{ etiquetaDimensionSerie() }}</label>
+              <select id="met-dimension" [disabled]="dimensionesSerie().length <= 1" (change)="cambiarDimension(valor($event))" data-testid="select-dimension">
+                <option value="" [selected]="seleccion().dimensionValor === null">Todas</option>
+                @for (d of dimensionesSerie(); track d) {
+                  <option [value]="d" [selected]="seleccion().dimensionValor === d">{{ nombreDimension(d) }}</option>
+                }
+              </select>
+            </div>
           </div>
+          @if (errorSerie(); as e) {
+            <qx-aviso tono="danger" testid="error-serie">{{ e }}</qx-aviso>
+          }
+          @if (cargandoSerie()) {
+            <qx-esqueleto [lineas]="5" alto="28px" />
+          } @else if (!filasSerie().length) {
+            @if (!errorSerie()) {
+              <qx-estado-vacio titulo="Sin corridas" [frase]="fraseVaciaSerie()" data-testid="estado-vacio-serie" />
+            }
+          } @else {
+            <div class="bloque" [attr.data-origen]="origen()">
+              <qx-grafica [opciones]="opcionSerie()" [titulo]="tituloSerie()" [resumen]="resumenSerie()" [testid]="'grafica-serie-' + seleccion().familia">
+                @if (simulado()) {
+                  <p class="badge-simulado" data-testid="aviso-simulado">Simulado: no es evidencia del reto</p>
+                }
+                <qx-tabla-datos [caption]="tituloSerie()" [columnas]="columnasSerie()" [filas]="filasTablaSerie()" testid="tabla-serie" />
+              </qx-grafica>
+            </div>
+          }
         }
+      </div>
 
-        @case ('en-vivo') {
-          <div role="tabpanel" id="panel-en-vivo" aria-labelledby="tab-en-vivo" class="panel">
-            @if (simulado()) {
-              <qx-aviso tono="info" titulo="Solo datos reales" testid="en-vivo-solo-real">
-                Las vistas en vivo cuentan únicamente reportes con corridas reales y no tienen variante simulada. Cambia el origen a «Real» para verlas.
-              </qx-aviso>
-            } @else {
-              <p class="nota">
-                Lecturas directas de las vistas de la base sobre los reportes del piloto (real, en vivo). No se agregan con las corridas de evaluación.
-              </p>
-              @if (cargandoVivo()) {
-                <qx-esqueleto [lineas]="6" alto="28px" />
-              } @else {
-                @for (v of vistas(); track v.vista) {
-                  <section class="vista" [attr.data-testid]="'vivo-' + v.vista" [attr.aria-labelledby]="'titulo-' + v.vista">
-                    <h3 [id]="'titulo-' + v.vista">{{ v.titulo }}</h3>
-                    @if (v.error; as codigo) {
-                      <qx-aviso tono="warning">No pudimos leer esta vista ({{ codigo }}).</qx-aviso>
-                    } @else if (!v.filas.length) {
-                      <p class="nota">Sin datos</p>
-                    } @else {
-                      <div class="envoltura">
-                        <table>
-                          <caption class="qx-visually-hidden">{{ v.titulo }}</caption>
-                          <thead>
+      <div class="panel" id="panel-en-vivo" [attr.role]="rol('en-vivo')" [attr.aria-labelledby]="etiquetaPanel('en-vivo')" [hidden]="pestana() !== 'en-vivo'">
+        @if (visitadas().has('en-vivo')) {
+          @if (simulado()) {
+            <qx-aviso tono="info" titulo="Solo datos reales" testid="en-vivo-solo-real">
+              Las vistas en vivo cuentan únicamente reportes con corridas reales y no tienen variante simulada. Cambia el origen a «Real» para verlas.
+            </qx-aviso>
+          } @else {
+            <p class="nota">
+              Lecturas directas de las vistas de la base sobre los reportes del piloto (real, en vivo). No se agregan con las corridas de evaluación.
+            </p>
+            @if (vistas(); as lista) {
+              @for (v of lista; track v.vista) {
+                <section class="vista" [attr.data-testid]="'vivo-' + v.vista" [attr.aria-labelledby]="'titulo-' + v.vista">
+                  <h3 [id]="'titulo-' + v.vista">{{ v.titulo }}</h3>
+                  @if (v.error; as codigo) {
+                    <qx-aviso tono="warning">No pudimos leer esta vista ({{ codigo }}).</qx-aviso>
+                  } @else if (!v.filas.length) {
+                    <p class="nota">Sin datos</p>
+                  } @else {
+                    <div class="envoltura">
+                      <table>
+                        <caption class="qx-visually-hidden">{{ v.titulo }}</caption>
+                        <thead>
+                          <tr>
+                            @for (c of v.columnas; track c.clave) {
+                              <th scope="col" [class.num]="esNumerica(c)">{{ c.etiqueta }}</th>
+                            }
+                          </tr>
+                        </thead>
+                        <tbody>
+                          @for (f of v.filas; track $index) {
                             <tr>
                               @for (c of v.columnas; track c.clave) {
-                                <th scope="col" [class.num]="esNumerica(c)">{{ c.etiqueta }}</th>
+                                <td [class.num]="esNumerica(c)">{{ celda(f, c) }}</td>
                               }
                             </tr>
-                          </thead>
-                          <tbody>
-                            @for (f of v.filas; track $index) {
-                              <tr>
-                                @for (c of v.columnas; track c.clave) {
-                                  <td [class.num]="esNumerica(c)">{{ celda(f, c) }}</td>
-                                }
-                              </tr>
-                            }
-                          </tbody>
-                        </table>
-                      </div>
-                    }
-                  </section>
-                }
+                          }
+                        </tbody>
+                      </table>
+                    </div>
+                  }
+                </section>
               }
+            } @else {
+              <qx-esqueleto [lineas]="6" alto="28px" />
             }
-          </div>
+          }
         }
+      </div>
 
-        @case ('corridas') {
-          <div role="tabpanel" id="panel-corridas" aria-labelledby="tab-corridas" class="panel">
-            @if (esAdmin()) {
-              <qx-ingreso-corrida (registrada)="recargar()" (retirada)="recargar()" />
-            }
-          </div>
-        }
+      @if (esAdmin()) {
+        <div class="panel" id="panel-corridas" [attr.role]="rol('corridas')" [attr.aria-labelledby]="etiquetaPanel('corridas')" [hidden]="pestana() !== 'corridas'">
+          @if (visitadas().has('corridas')) {
+            <qx-ingreso-corrida (registrada)="recargar()" (retirada)="recargar()" />
+          }
+        </div>
       }
     </div>
   `,
   styles: `
     :host { display: block; }
-    .intro { margin: 0 0 var(--qx-space-4); max-width: 80ch; }
-    .filtros { display: flex; flex-wrap: wrap; gap: var(--qx-space-3); margin-bottom: var(--qx-space-3); }
+    .filtros { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--qx-space-3) var(--qx-space-5); margin-bottom: var(--qx-space-3); }
+    .fila-campos { display: flex; flex-wrap: wrap; gap: var(--qx-space-3); }
     .campo { display: flex; flex-direction: column; gap: 4px; font-size: var(--qx-size-sm); min-width: 14rem; }
-    label { font-weight: var(--qx-weight-bold); color: var(--qx-text); font-size: var(--qx-size-sm); }
+    label, .campo > span:first-child { font-weight: var(--qx-weight-bold); color: var(--qx-text); font-size: var(--qx-size-sm); }
     select { min-height: var(--qx-tap-min); padding: 4px var(--qx-space-2); border: 1px solid var(--qx-border); border-radius: var(--qx-radius); background: var(--qx-bg); color: var(--qx-text); font-size: var(--qx-size-sm); }
     .pestanas { display: flex; flex-wrap: wrap; gap: var(--qx-space-1); margin: var(--qx-space-3) 0; border-bottom: 1px solid var(--qx-border-soft); }
     .pestanas button { min-height: var(--qx-tap-min); padding: 0 var(--qx-space-3); border: 0; border-bottom: 3px solid transparent; background: transparent; color: var(--qx-text-body); font: var(--qx-weight-bold) var(--qx-size-sm) / 1.2 var(--qx-font); cursor: pointer; }
     .pestanas button[aria-selected='true'] { color: var(--qx-text-link); border-bottom-color: var(--qx-text-link); }
-    .panel { display: flex; flex-direction: column; gap: var(--qx-space-4); }
-    .procedencia, .nota { margin: 0; font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
-    .mono { font-family: var(--qx-font-mono); font-size: var(--qx-size-xs); }
-    .tarjetas { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: var(--qx-space-3); margin: 0; padding: 0; list-style: none; }
-    .tarjeta { position: relative; display: flex; flex-direction: column; gap: var(--qx-space-1); padding: var(--qx-space-3); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius); background: var(--qx-bg-subtle); }
-    .tarjeta h3 { margin: 0; font-size: var(--qx-size-sm); line-height: var(--qx-lh-sm); color: var(--qx-text-muted); font-weight: var(--qx-weight-bold); }
-    .valor { margin: 0; font-size: var(--qx-size-h3); line-height: var(--qx-lh-h3); color: var(--qx-text); font-variant-numeric: tabular-nums; }
-    .meta { margin: 0; font-size: var(--qx-size-xs); color: var(--qx-text-muted); }
-    .meta[data-estado='cumple'] { color: var(--qx-success); }
-    .meta[data-estado='no_cumple'] { color: var(--qx-danger); }
-    .meta[data-estado='sin_dato'] { color: var(--qx-warning); }
+    .panel, .produccion { display: flex; flex-direction: column; gap: var(--qx-space-4); }
+    .panel[hidden] { display: none; }
+    .nota { margin: 0; font-size: var(--qx-size-sm); font-weight: var(--qx-weight-regular); color: var(--qx-text-muted); }
+    .campo .nota { font-size: var(--qx-size-xs); max-width: 22rem; }
+    .tarjetas { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: var(--qx-space-3); transition: opacity .2s; }
+    .recargando { opacity: .6; }
     .badge-simulado { display: inline-block; align-self: flex-start; margin: 0; padding: 2px var(--qx-space-2); border-radius: var(--qx-radius-pill); background: var(--qx-warning-bg); color: var(--qx-warning); font-size: var(--qx-size-xs); font-weight: var(--qx-weight-bold); }
     .bloque { display: flex; flex-direction: column; gap: var(--qx-space-2); padding: var(--qx-space-3); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius); }
-    .metas { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--qx-space-2); font-size: var(--qx-size-xs); }
-    .metas li { padding: 2px var(--qx-space-2); border-radius: var(--qx-radius-pill); background: var(--qx-neutral-bg); color: var(--qx-text-body); }
-    .metas li[data-estado='cumple'] { background: var(--qx-success-bg); color: var(--qx-success); }
-    .metas li[data-estado='no_cumple'] { background: var(--qx-danger-bg); color: var(--qx-danger); }
-    .metas li[data-estado='sin_dato'] { background: var(--qx-warning-bg); color: var(--qx-warning); }
     .vista { display: flex; flex-direction: column; gap: var(--qx-space-2); }
     .vista h3 { margin: 0; font-size: var(--qx-size-body); }
     .envoltura { overflow-x: auto; }
@@ -387,64 +330,88 @@ const PESTANA_CORRIDAS: DefinicionPestana = { id: 'corridas', etiqueta: 'Corrida
     th, td { padding: var(--qx-space-1) var(--qx-space-2); border-bottom: 1px solid var(--qx-border-soft); text-align: left; color: var(--qx-text-body); }
     th { color: var(--qx-text); font-weight: var(--qx-weight-bold); }
     .num { text-align: right; font-variant-numeric: tabular-nums; }
+    @media (prefers-reduced-motion: reduce) { .tarjetas { transition: none; } }
   `,
 })
 export class MetricasEvaluacionComponent {
   private readonly servicio = inject(MetricasService);
+  private readonly evaluacion = inject(EvaluacionService);
+  private readonly operacion = inject(OperacionService);
   private readonly sesion = inject(SesionService);
 
-  protected readonly origenes = ORIGENES;
   protected readonly particiones = PARTICIONES;
   protected readonly familias = FAMILIAS;
-  protected readonly etiquetaOrigen = ETIQUETA_ORIGEN;
   protected readonly etiquetaParticion = ETIQUETA_PARTICION;
   protected readonly etiquetaFamilia = ETIQUETA_FAMILIA;
   protected readonly etiquetaMetrica = ETIQUETA_METRICA;
-  protected readonly etiquetaEstadoMeta = ETIQUETA_ESTADO_META;
   protected readonly avisoSimulado = AVISO_SIMULADO;
-  protected readonly columnasFraude = COLUMNAS_FRAUDE;
-  protected readonly columnasClasificacion = COLUMNAS_CLASIFICACION;
-  protected readonly columnasLatencias = COLUMNAS_LATENCIAS;
-  protected readonly testidMeta = testidMeta;
-  protected readonly fechaHora = formatearFechaHora;
+  protected readonly notas = NOTAS_FILTROS;
 
   protected readonly origen = signal<OrigenDato>('real');
   protected readonly particion = signal<Particion>('test');
+  protected readonly rango = signal<RangoFechas>(rangoPorDefecto(new Date(), DIAS_EVALUACION));
+  protected readonly ciudad = signal<string | null>(null);
+  protected readonly ciudades = signal<readonly CiudadFiltro[]>([]);
   protected readonly pestana = signal<Pestana>('resumen');
+  /** Subpestañas elegidas al menos una vez: se crean la primera vez y después se conservan ocultas con su estado. */
+  protected readonly visitadas = signal<ReadonlySet<Pestana>>(new Set<Pestana>(['resumen']));
   /** Origen de lo que se muestra: el contenedor lo refleja en `data-origen` de `pantalla-metricas`. */
   readonly origenActual = this.origen.asReadonly();
 
-  protected readonly filas = signal<readonly FilaEvaluacion[]>([]);
-  protected readonly cargando = signal(true);
-  protected readonly error = signal<string | null>(null);
   protected readonly metasCargadas = signal<MetasCargadas | null>(null);
+  protected readonly benchmark = new CargaSeccion<BenchmarkPorFamilia>();
+  protected readonly sombra = new CargaSeccion<SombraCargada>();
+  protected readonly produccion = new CargaSeccion<EvidenciaProduccion>();
+  protected readonly vivo = new CargaSeccion<readonly VistaEnVivoCargada[]>();
+  /** Sube tras registrar o retirar una corrida: Benchmark vuelve a pedir. */
+  protected readonly recargasCorridas = signal(0);
 
   protected readonly seleccion = signal<SeleccionSerie>(SELECCION_SERIE_INICIAL);
   protected readonly filasSerie = signal<readonly FilaEvaluacion[]>([]);
   protected readonly cargandoSerie = signal(false);
   protected readonly errorSerie = signal<string | null>(null);
 
-  protected readonly vistas = signal<readonly VistaEnVivoCargada[]>([]);
-  protected readonly cargandoVivo = signal(false);
-
   protected readonly esAdmin = computed(() => this.sesion.rol() === 'administrador');
   protected readonly pestanas = computed<readonly DefinicionPestana[]>(() => (this.esAdmin() ? [...PESTANAS_TODOS, PESTANA_CORRIDAS] : PESTANAS_TODOS));
   protected readonly simulado = computed(() => this.origen() === 'simulado');
   protected readonly sufijo = computed(() => sufijoOrigen(this.origen()));
-  protected readonly metas = computed(() => this.metasCargadas()?.metas ?? null);
+  private readonly metas = computed(() => this.metasCargadas()?.metas ?? null);
 
-  protected readonly porFamilia = computed(() => agruparPorFamilia(this.filas()));
-  protected readonly procedencia = computed(() => procedenciaDe(this.filas()));
-  protected readonly tarjetas = computed(() => tarjetasEscalares(this.filas(), this.metas()));
-  protected readonly opcionFraude = computed(() => opcionFraude(this.porFamilia().fraude));
-  protected readonly filasFraude = computed(() => filasTablaFraude(this.porFamilia().fraude));
-  protected readonly metasFraude = computed(() => evaluarMetasFamilia(this.filas(), this.metas(), 'fraude'));
-  protected readonly opcionClasificacion = computed(() => opcionClasificacion(this.porFamilia().clasificacion));
-  protected readonly filasClasificacion = computed(() => filasTablaClasificacion(this.porFamilia().clasificacion));
-  protected readonly metasClasificacion = computed(() => evaluarMetasFamilia(this.filas(), this.metas(), 'clasificacion'));
-  protected readonly opcionLatencias = computed(() => opcionLatencias(this.porFamilia().latencia));
-  protected readonly filasLatencias = computed(() => filasTablaLatencias(this.porFamilia().latencia));
-  protected readonly metasLatencia = computed(() => evaluarMetasFamilia(this.filas(), this.metas(), 'latencia'));
+  protected readonly valorFiltros = computed<FiltrosMetricas>(() => ({ origen: this.origen(), desde: this.rango().desde, hasta: this.rango().hasta, ciudad: this.ciudad() }));
+
+  protected readonly entradas = computed<EntradasMapa>(() => {
+    const metas = this.metasCargadas();
+    const fuenteMetas: Fuente<MetasCargadas> = metas ? { estado: 'listo', datos: metas } : { estado: 'pendiente' };
+    return {
+      origen: this.origen(),
+      benchmark: this.benchmark.fuente(),
+      sombra: this.sombra.fuente(),
+      produccion: this.produccion.fuente(),
+      vivo: this.vivo.fuente(),
+      metas: fuenteMetas,
+    };
+  });
+  protected readonly mapa = computed(() => construirMapa(this.entradas()));
+  protected readonly recargandoResumen = computed(
+    () => this.benchmark.recargando() || this.sombra.recargando() || this.produccion.recargando() || this.vivo.recargando(),
+  );
+  protected readonly tarjetasProduccion = computed(() => {
+    const fila = (id: string) => this.mapa().find((f) => f.id === id)!.celdas.produccion;
+    return [
+      { testid: 'prod-a-sospecha', etiqueta: 'Sospecha de la IA frente a la persona', celda: fila('fraude-sistema') },
+      { testid: 'prod-a-codigo', etiqueta: 'Código propuesto confirmado', celda: fila('codigo') },
+    ];
+  });
+  protected readonly codigoProduccion = computed(() => {
+    const f = this.produccion.fuente();
+    return f.estado === 'error' ? f.codigo : '';
+  });
+  /** Vistas en vivo de la pestaña En vivo; `null` mientras se leen. */
+  protected readonly vistas = computed<readonly VistaEnVivoCargada[] | null>(() => {
+    const f = this.vivo.fuente();
+    if (f.estado === 'listo') return f.datos;
+    return f.estado === 'error' ? VISTAS_EN_VIVO.map((v) => ({ ...v, filas: [], error: f.codigo })) : null;
+  });
 
   protected readonly metricasDeFamilia = computed(() => METRICAS_POR_FAMILIA[this.seleccion().familia]);
   /** Filas de la serie que corresponden a la familia y métrica elegidas (la RPC ya filtra; aquí es fallo cerrado). */
@@ -470,44 +437,36 @@ export class MetricasEvaluacionComponent {
   protected readonly resumenSerie = computed(
     () => `Evolución de ${ETIQUETA_METRICA[this.seleccion().metrica]} por corrida de evaluación, origen ${ETIQUETA_ORIGEN[this.origen()].toLowerCase()}`,
   );
-
-  protected readonly fraseVacia = computed(
-    () =>
-      `No hay corridas de evaluación registradas con origen «${ETIQUETA_ORIGEN[this.origen()]}» y partición «${ETIQUETA_PARTICION[this.particion()]}». Cambia los filtros o registra una corrida desde la sección Corridas (administración).`,
-  );
   protected readonly fraseVaciaSerie = computed(
     () => `Ninguna corrida con origen «${ETIQUETA_ORIGEN[this.origen()]}» y partición «${ETIQUETA_PARTICION[this.particion()]}» trae ${ETIQUETA_METRICA[this.seleccion().metrica]} de ${ETIQUETA_FAMILIA[this.seleccion().familia].toLowerCase()}.`,
   );
 
-  private peticionUltima = 0;
   private peticionSerie = 0;
-  private peticionVivo = 0;
   private serieCargadaPara: string | null = null;
-  private vivoCargado = false;
 
   constructor() {
     void this.cargarMetas();
-    void this.cargarUltima();
+    void this.cargarCiudades();
+    this.cargarCorridas(true);
+    this.cargarProduccion(true);
+    this.cargarVivo(true);
   }
 
   protected valor(evento: Event): string {
     return (evento.target as HTMLSelectElement).value;
   }
 
+  /** `tabpanel` solo en la subpestaña activa: en la página hay un único panel de pestaña. */
+  protected rol(pestana: Pestana): 'tabpanel' | null {
+    return this.pestana() === pestana ? 'tabpanel' : null;
+  }
+
+  protected etiquetaPanel(pestana: Pestana): string | null {
+    return this.pestana() === pestana ? `tab-${pestana}` : null;
+  }
+
   protected nombreDimension(valor: string): string {
     return etiquetaDimensionValor(this.tipoDimensionSerie(), valor);
-  }
-
-  protected textoMeta(m: MetaEvaluada): string {
-    const medido = m.fila ? ` (${formatearValor(m.fila.metrica, m.fila.valor, m.fila.n)})` : '';
-    return `${m.etiqueta}: meta ${m.objetivo} · ${ETIQUETA_ESTADO_META[m.estado]}${medido}`;
-  }
-
-  protected resumirErrores(m: MetasCargadas): string {
-    return m.errores
-      .slice(0, 5)
-      .map((e) => `${e.ruta} ${e.mensaje}`)
-      .join('; ');
   }
 
   protected celda(fila: FilaTabla, columna: ColumnaTabla): string {
@@ -518,24 +477,52 @@ export class MetricasEvaluacionComponent {
     return columna.formato !== undefined && columna.formato !== 'texto';
   }
 
+  /** Origen, periodo o ciudad de la fila de filtros. */
+  protected alCambiarFiltros(cambio: Partial<FiltrosMetricas>): void {
+    if (cambio.origen && (ORIGENES as readonly string[]).includes(cambio.origen) && cambio.origen !== this.origen()) {
+      this.cambiarOrigen(cambio.origen);
+      return;
+    }
+    const rango = { desde: cambio.desde ?? this.rango().desde, hasta: cambio.hasta ?? this.rango().hasta };
+    const ciudad = cambio.ciudad !== undefined ? cambio.ciudad : this.ciudad();
+    if (rango.desde === this.rango().desde && rango.hasta === this.rango().hasta && ciudad === this.ciudad()) return;
+    this.rango.set(rango);
+    this.ciudad.set(ciudad);
+    this.cargarProduccion(false);
+  }
+
   /** Cambiar el origen vacía lo mostrado antes de pedir: nunca conviven cifras reales y simuladas. */
-  protected cambiarOrigen(valor: string): void {
-    if (!(ORIGENES as readonly string[]).includes(valor) || valor === this.origen()) return;
-    this.origen.set(valor as OrigenDato);
-    this.reiniciarFiltro();
+  protected cambiarOrigen(origen: OrigenDato): void {
+    this.origen.set(origen);
+    this.reiniciarSerie();
+    this.cargarCorridas(true);
+    this.cargarProduccion(true);
+    this.cargarVivo(true);
   }
 
   protected cambiarParticion(valor: string): void {
     if (!(PARTICIONES as readonly string[]).includes(valor) || valor === this.particion()) return;
     this.particion.set(valor as Particion);
-    this.reiniciarFiltro();
+    this.reiniciarSerie();
+    this.cargarCorridas(true);
   }
 
   protected irA(pestana: Pestana): void {
     if (pestana === 'corridas' && !this.esAdmin()) return;
     this.pestana.set(pestana);
+    if (!this.visitadas().has(pestana)) this.visitadas.set(new Set([...this.visitadas(), pestana]));
     if (pestana === 'evolucion') void this.cargarSerie();
-    if (pestana === 'en-vivo') void this.cargarVivo();
+  }
+
+  /** Flechas, Inicio y Fin mueven el foco entre las subpestañas; Enter o Espacio (clic del botón) la activan. */
+  protected alTeclear(evento: KeyboardEvent, indice: number): void {
+    const total = this.pestanas().length;
+    const destino: Readonly<Record<string, number>> = { ArrowRight: (indice + 1) % total, ArrowLeft: (indice - 1 + total) % total, Home: 0, End: total - 1 };
+    const siguiente = destino[evento.key];
+    if (siguiente === undefined) return;
+    evento.preventDefault();
+    const boton = (evento.currentTarget as HTMLElement).parentElement?.children[siguiente] as HTMLElement | undefined;
+    boton?.focus();
   }
 
   protected cambiarFamilia(valor: string): void {
@@ -556,20 +543,36 @@ export class MetricasEvaluacionComponent {
     this.seleccion.set({ ...this.seleccion(), dimensionValor: valor || null });
   }
 
-  /** Tras registrar o retirar una corrida, el tablero vuelve a pedir sus cifras. */
+  /** Tras registrar o retirar una corrida, las secciones de corridas vuelven a pedir sus cifras. */
   protected recargar(): void {
+    this.recargasCorridas.update((n) => n + 1);
     this.serieCargadaPara = null;
-    void this.cargarUltima();
+    this.cargarCorridas(false);
   }
 
-  private reiniciarFiltro(): void {
-    this.filas.set([]);
+  private reiniciarSerie(): void {
     this.filasSerie.set([]);
     this.serieCargadaPara = null;
-    this.vivoCargado = false;
-    void this.cargarUltima();
     if (this.pestana() === 'evolucion') void this.cargarSerie();
-    if (this.pestana() === 'en-vivo') void this.cargarVivo();
+  }
+
+  /** Benchmark por familia y detectores en sombra, en paralelo (origen y partición). */
+  private cargarCorridas(vaciar: boolean): void {
+    const filtro = { origen: this.origen(), particion: this.particion() };
+    void this.benchmark.cargar(async () => ultimasPorFamilia(await this.evaluacion.benchmark(filtro)), vaciar);
+    void this.sombra.cargar(() => this.evaluacion.sombra(filtro), vaciar);
+  }
+
+  /** Producción del periodo (origen, rango y ciudad) desde `metricas_operacion`. */
+  private cargarProduccion(vaciar: boolean): void {
+    const filtro = { origen: this.origen(), rango: this.rango(), ciudadId: this.ciudad() };
+    void this.produccion.cargar(async () => produccionDesdeOperacion(await this.operacion.cargar(filtro)), vaciar);
+  }
+
+  /** Las siete vistas en vivo solo existen para datos reales. */
+  private cargarVivo(vaciar: boolean): void {
+    if (this.simulado()) this.vivo.fijar([]);
+    else void this.vivo.cargar(() => this.servicio.enVivo(), vaciar);
   }
 
   private async cargarMetas(): Promise<void> {
@@ -581,24 +584,8 @@ export class MetricasEvaluacionComponent {
     }
   }
 
-  private async cargarUltima(): Promise<void> {
-    const peticion = ++this.peticionUltima;
-    const filtro = { origen: this.origen(), particion: this.particion() };
-    this.cargando.set(true);
-    this.error.set(null);
-    try {
-      const filas = await this.servicio.ultima(filtro);
-      if (peticion !== this.peticionUltima) return;
-      // Fallo cerrado: solo se muestran filas del origen pedido.
-      this.filas.set(filas.filter((f) => f.origen_dato === filtro.origen));
-    } catch (e) {
-      if (peticion !== this.peticionUltima) return;
-      const t = this.traducir(e);
-      this.filas.set([]);
-      this.error.set(`${t.mensaje} (${t.codigo})`);
-    } finally {
-      if (peticion === this.peticionUltima) this.cargando.set(false);
-    }
+  private async cargarCiudades(): Promise<void> {
+    this.ciudades.set(await this.operacion.ciudades());
   }
 
   private async cargarSerie(): Promise<void> {
@@ -621,24 +608,6 @@ export class MetricasEvaluacionComponent {
       this.errorSerie.set(`${t.mensaje} (${t.codigo})`);
     } finally {
       if (peticion === this.peticionSerie) this.cargandoSerie.set(false);
-    }
-  }
-
-  private async cargarVivo(): Promise<void> {
-    if (this.simulado() || this.vivoCargado) return;
-    const peticion = ++this.peticionVivo;
-    this.cargandoVivo.set(true);
-    try {
-      const vistas = await this.servicio.enVivo();
-      if (peticion !== this.peticionVivo) return;
-      this.vistas.set(vistas);
-      this.vivoCargado = true;
-    } catch (e) {
-      if (peticion !== this.peticionVivo) return;
-      const codigo = this.traducir(e).codigo;
-      this.vistas.set(VISTAS_EN_VIVO.map((v) => ({ ...v, filas: [], error: codigo })));
-    } finally {
-      if (peticion === this.peticionVivo) this.cargandoVivo.set(false);
     }
   }
 
