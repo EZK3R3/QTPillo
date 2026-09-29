@@ -216,7 +216,7 @@ def _filas_afectadas(cur: Any) -> int | None:
 
 
 class PostgresRepositorio:
-    """Repositorio de las siete fases, con commit y rollback por fase.
+    """Repositorio de las seis fases, con commit y rollback por fase.
 
     ``connect`` se inyecta para que los tests puedan usar una conexión falsa y
     para impedir conexiones durante import.  No se mantienen conexiones ni
@@ -1250,7 +1250,7 @@ class PostgresRepositorio:
                  "score": resultado["score"], "estado": "completado"}
 
     def persistir_resultado(self, resultado: dict[str, Any], trabajo: dict[str, Any], perfil: Any, contexto: dict[str, Any] | None = None) -> dict[str, Any]:
-        """Persiste las siete fases, dejando completar al orquestador."""
+        """Persiste las seis fases, dejando completar al orquestador."""
         validar_previo_a_escribir(resultado)
         if contexto is None:
             contexto = trabajo.get("contexto")
@@ -1287,7 +1287,7 @@ class PostgresRepositorio:
         """Persiste únicamente datos por evidencia de una corrida incompleta.
 
         Una parcial nunca crea score global, contexto, etapas ni dispara el
-        cierre del análisis. Los tres escritores son idempotentes y reciben
+        cierre del análisis. Los dos escritores son idempotentes y reciben
         exclusivamente evidencias que terminaron la fase solicitada.
         """
         if not isinstance(resultado, dict):
