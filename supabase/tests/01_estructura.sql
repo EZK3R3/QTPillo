@@ -234,8 +234,8 @@ select has_function('antifraude', f, 'funcion antifraude.' || f || ' existe')
 select hasnt_function('public', 'encolar_reporte', 'no queda ninguna funcion de encolado externo');
 select is(
   (select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname in ('public','antifraude')), 213,
-  'hay exactamente 213 funciones entre public y antifraude: el lote 82 sumo publicar_fuente_normativa, el 83 fuentes_normativas_habilitadas, el 86 registrar_decision_canal y registrar_decision_mcp, el 88 preparar_benchmark_splicing, el 92 tomar_neurocnt_de, el 95 las quince puertas OAuth y de confirmacion, el 96 reportes_asignar_numero, reportes_metadatos_inmutables y metadatos_captura_anonimizados, el 98 es_error_analisis_recurrente, el 99 metricas_operacion, metricas_uso, registrar_eventos_uso, estadisticas_publicas, calcular_estadisticas_publicas, estadisticas_suprimir, estadisticas_proteger_periodo, estadisticas_proteger_meses, estadisticas_cifra y retencion_eventos_uso, y el 102 declarar_origen_analisis y analisis_origen_inmutable');
+    where n.nspname in ('public','antifraude')), 214,
+  'hay exactamente 214 funciones entre public y antifraude: el lote 82 sumo publicar_fuente_normativa, el 83 fuentes_normativas_habilitadas, el 86 registrar_decision_canal y registrar_decision_mcp, el 88 preparar_benchmark_splicing, el 92 tomar_neurocnt_de, el 95 las quince puertas OAuth y de confirmacion, el 96 reportes_asignar_numero, reportes_metadatos_inmutables y metadatos_captura_anonimizados, el 98 es_error_analisis_recurrente, el 99 metricas_operacion, metricas_uso, registrar_eventos_uso, estadisticas_publicas, calcular_estadisticas_publicas, estadisticas_suprimir, estadisticas_proteger_periodo, estadisticas_proteger_meses, estadisticas_cifra y retencion_eventos_uso, y el 102 declarar_origen_analisis y analisis_origen_inmutable, y el 108 antifraude.recaptura_confirmada');
 
 -- E14 · lote 45: decisiones append-only con la unica excepcion de la retencion del motivo.
 select has_function('public', f, 'funcion public.' || f || ' existe')
