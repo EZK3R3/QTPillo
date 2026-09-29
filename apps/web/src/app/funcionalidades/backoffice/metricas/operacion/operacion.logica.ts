@@ -1,7 +1,7 @@
 import type { MetricasOperacionV1, PorEstado } from '@contratos/generated/ts/metricas_operacion.v1';
 import type { EChartsCoreOption } from 'echarts/core';
 
-import type { PaletaGraficas } from '../../../../compartido/graficas/tema-graficas';
+import { estiloSerieBarra, type PaletaGraficas } from '../../../../compartido/graficas/tema-graficas';
 import type { ColumnaTabla, FilaTabla } from '../../../../compartido/graficas/tabla-datos.component';
 import { formatearNumero } from '../../../../compartido/ui/formato-es-co';
 import type { OrigenDato } from '../metricas.logica';
@@ -128,38 +128,91 @@ export function opcionVolumen(d: MetricasOperacion): EChartsCoreOption {
 
 // ── Embudo ───────────────────────────────────────────────────────────────────────────────────
 
-type ClaveEmbudo = keyof MetricasOperacionV1['embudo'];
+type ClavePasoEmbudo = 'recibidos' | 'analizados' | 'persona' | 'decision';
 
-export const PASOS_EMBUDO: readonly { readonly clave: ClaveEmbudo; readonly etiqueta: string }[] = [
+/**
+ * Pasos sucesivos del recorrido (cada uno contenido en el anterior): recibidos, analizados, los que llegan a una persona
+ * (en revisión, aprobados, rechazados o devueltos) y los que ya tienen decisión (aprobados, rechazados o devueltos). Los
+ * duplicados no entran: esta fuente no dice si los marcó la IA o una persona.
+ */
+export const PASOS_EMBUDO: readonly { readonly clave: ClavePasoEmbudo; readonly etiqueta: string }[] = [
   { clave: 'recibidos', etiqueta: 'Recibidos' },
   { clave: 'analizados', etiqueta: 'Analizados' },
-  { clave: 'en_revision', etiqueta: 'En revisión' },
-  { clave: 'aprobados', etiqueta: 'Aprobados' },
-  { clave: 'rechazados', etiqueta: 'Rechazados' },
-  { clave: 'devueltos', etiqueta: 'Devueltos' },
-  { clave: 'descartados', etiqueta: 'No verificables' },
-  { clave: 'duplicados', etiqueta: 'Duplicados' },
-  { clave: 'error_analisis', etiqueta: 'Error de análisis' },
+  { clave: 'persona', etiqueta: 'Llegan a una persona' },
+  { clave: 'decision', etiqueta: 'Con decisión (sin duplicados)' },
 ];
+
+export interface PasoEmbudo {
+  readonly clave: ClavePasoEmbudo;
+  readonly etiqueta: string;
+  readonly n: number;
+  /** n del paso sobre el anterior; `null` en el primero o si el anterior es 0. */
+  readonly conversion: number | null;
+  /** n del paso sobre los recibidos; `null` sin recibidos. */
+  readonly sobreRecibidos: number | null;
+}
+
+export function pasosEmbudo(d: MetricasOperacion): PasoEmbudo[] {
+  const e = d.embudo;
+  const decision = e.aprobados + e.rechazados + e.devueltos;
+  const valores: Readonly<Record<ClavePasoEmbudo, number>> = { recibidos: e.recibidos, analizados: e.analizados, persona: e.en_revision + decision, decision };
+  let anterior: number | null = null;
+  return PASOS_EMBUDO.map((p) => {
+    const n = valores[p.clave];
+    const conversion = anterior !== null && anterior > 0 ? n / anterior : null;
+    anterior = n;
+    return { ...p, n, conversion, sobreRecibidos: e.recibidos > 0 ? n / e.recibidos : null };
+  });
+}
 
 export const COLUMNAS_EMBUDO: readonly ColumnaTabla[] = [
   { clave: 'paso', etiqueta: 'Paso' },
   { clave: 'n', etiqueta: 'Reportes', formato: 'entero' },
+  { clave: 'conversion', etiqueta: 'Del paso anterior', formato: 'porcentaje' },
   { clave: 'proporcion', etiqueta: 'Sobre los recibidos', formato: 'porcentaje' },
 ];
 
-/** Cada paso con su n y su proporción sobre los recibidos (sin recibidos no hay proporción: «—»). */
+/** Cada paso con su n, la conversión desde el anterior y la proporción sobre los recibidos («—» si no hay base). */
 export function filasEmbudo(d: MetricasOperacion): FilaTabla[] {
-  const recibidos = d.embudo.recibidos;
-  return PASOS_EMBUDO.map((p) => ({ paso: p.etiqueta, n: d.embudo[p.clave], proporcion: recibidos > 0 ? d.embudo[p.clave] / recibidos : null }));
+  return pasosEmbudo(d).map((p) => ({ paso: p.etiqueta, n: p.n, conversion: p.conversion, proporcion: p.sobreRecibidos }));
 }
 
-export function opcionEmbudo(d: MetricasOperacion): EChartsCoreOption {
+/** Lo que sale del recorrido antes de una persona y lo que sigue esperando, en una frase. */
+export function salidasEmbudo(d: MetricasOperacion): string {
+  const e = d.embudo;
+  return (
+    `Salen antes de una persona: ${entero(e.descartados)} no verificables, ${entero(e.duplicados)} duplicados (por la IA o por una persona: ` +
+    `esta fuente no lo distingue) y ${entero(e.error_analisis)} con error de análisis. ${entero(e.en_revision)} siguen esperando una decisión.`
+  );
+}
+
+/** Pasos de la rampa secuencial (`--qx-mapa-sec-6..3`, índices 5..2): todos con contraste ≥ 3:1 en claro y oscuro. */
+const RAMPA_EMBUDO = [5, 4, 3, 2] as const;
+
+/**
+ * Barras horizontales en el orden del recorrido con una rampa ordinal de un tono, y la conversión desde el paso anterior
+ * como etiqueta directa (el primero solo lleva su n). La etiqueta va en el color del texto, nunca en el de la barra.
+ */
+export function opcionEmbudo(d: MetricasOperacion, paleta: Pick<PaletaGraficas, 'secuencial' | 'texto'>): EChartsCoreOption {
+  const pasos = pasosEmbudo(d);
   return {
-    xAxis: { type: 'category', data: PASOS_EMBUDO.map((p) => p.etiqueta), axisLabel: { interval: 0, rotate: 30 } },
-    yAxis: { type: 'value', minInterval: 1 },
+    grid: { left: 8, right: 8, top: 8, bottom: 8, containLabel: true },
+    xAxis: { type: 'value', minInterval: 1, name: 'Reportes' },
+    yAxis: { type: 'category', inverse: true, data: pasos.map((p) => p.etiqueta) },
     tooltip: { trigger: 'axis' },
-    series: [{ name: 'Reportes', type: 'bar', data: PASOS_EMBUDO.map((p) => d.embudo[p.clave]) }],
+    series: [
+      {
+        name: 'Reportes',
+        type: 'bar',
+        ...estiloSerieBarra(true),
+        label: { show: true, position: 'right', color: paleta.texto },
+        data: pasos.map((p, i) => ({
+          value: p.n,
+          itemStyle: { color: paleta.secuencial[RAMPA_EMBUDO[i]!] },
+          label: { formatter: p.conversion === null ? entero(p.n) : `${entero(p.n)} · ${formatearNumero(p.conversion * 100, 1)} % del anterior` },
+        })),
+      },
+    ],
   };
 }
 

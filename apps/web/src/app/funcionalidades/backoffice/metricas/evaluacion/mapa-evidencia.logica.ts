@@ -54,6 +54,7 @@ export type RazonCelda =
   | 'sin_muestras'
   | 'sin_muestras_vivas'
   | 'sin_decisiones'
+  | 'sin_analisis_periodo'
   | 'requiere_continua'
   | 'sin_categoria_humana'
   | 'sin_placa_confirmada'
@@ -74,6 +75,7 @@ export const EXPLICACION_RAZON: Readonly<Record<RazonCelda, string>> = {
   sin_muestras: 'La corrida la trae, pero sin muestras: no es calculable (n = 0).',
   sin_muestras_vivas: 'La vista de la base aún no tiene reportes reales con esta medición; aparece cuando existan muestras etiquetadas.',
   sin_decisiones: 'No hay decisiones humanas en el periodo que permitan medirla. Amplía el periodo o espera a que se decidan reportes.',
+  sin_analisis_periodo: 'No hay análisis completados ni clasificaciones de la IA del origen en el periodo con los que medirla. Amplía el periodo.',
   requiere_continua: 'Se mide con la evaluación continua (función metricas_evaluacion_continua, lote 114), que aún no está disponible aquí.',
   sin_categoria_humana: 'La persona que valida no etiqueta la categoría de fraude: producción no puede medirla.',
   sin_placa_confirmada: 'La decisión humana no confirma la placa: producción no tiene con qué comparar la lectura.',
@@ -354,9 +356,17 @@ function celdaBenchmark(id: FilaEvidencia, e: EntradasMapa): CeldaEvidencia {
 
 // ── Producción ─────────────────────────────────────────────────────────────────────────────────
 
+/** OCR no aplica en producción (la decisión no confirma la placa); con la fuente continua se añade la tasa de lectura. */
+function celdaOcrProduccion(e: EntradasMapa): CeldaEvidencia {
+  const celda = noAplica('sin_placa_confirmada');
+  const lectura = e.produccion.estado === 'listo' ? e.produccion.datos.lecturaPlaca : null;
+  if (!lectura || lectura.valor === null) return celda;
+  return { ...celda, detalle: `${celda.detalle} Tasa de lectura en el periodo (no es exactitud): ${lectura.texto} (${pct(lectura.valor)}).` };
+}
+
 function celdaProduccion(id: FilaEvidencia, e: EntradasMapa): CeldaEvidencia {
   if (id.startsWith('fraude-') && id !== 'fraude-sistema') return noAplica('sin_categoria_humana');
-  if (id === 'ocr') return noAplica('sin_placa_confirmada');
+  if (id === 'ocr') return celdaOcrProduccion(e);
   if (id === 'integridad') return noAplica('ver_en_vivo');
   if (id === 'cobertura-real') return noAplica('solo_corridas');
   const fuente = e.produccion;
@@ -374,15 +384,17 @@ function celdaProduccion(id: FilaEvidencia, e: EntradasMapa): CeldaEvidencia {
       const criterio = p.sospecha.criterio === 'cualquier_rechazo' ? 'positivo = cualquier rechazo (la fuente no trae el motivo)' : 'positivo = rechazo por fraude';
       return celdaConfusion(p.sospecha, base, 'sin_decisiones', `${criterio}; sin verificar: ${formatearNumero(p.sospecha.sinVerificar, 0)}`);
     }
-    case 'codigo':
+    case 'codigo': {
       if (!p.codigo) return { ...sinMedicion('sin_decisiones'), fecha: base.fecha, procedencia: base.procedencia, chips: base.chips };
-      return celdaFraccion(p.codigo.exacta, base, 'sin_decisiones', `${formatearNumero(p.codigo.sinPropuesta, 0)} aprobaciones sin propuesta`);
+      const topK = p.codigo.topK?.valor != null ? ` · entre las candidatas (top-k): ${p.codigo.topK.texto} (${pct(p.codigo.topK.valor)})` : '';
+      return celdaFraccion(p.codigo.exacta, base, 'sin_decisiones', `${formatearNumero(p.codigo.sinPropuesta, 0)} aprobaciones sin propuesta${topK}`);
+    }
     case 'latencia-p50':
     case 'latencia-p95':
       if (!p.latencia) return sinMedicion('requiere_continua');
-      return celdaLatencia(id === 'latencia-p50' ? p.latencia.p50 : p.latencia.p95, p.latencia.n, base, 'sin_decisiones');
+      return celdaLatencia(id === 'latencia-p50' ? p.latencia.p50 : p.latencia.p95, p.latencia.n, base, 'sin_analisis_periodo');
     default:
-      return p.inyeccion ? celdaFraccion(p.inyeccion, base, 'sin_decisiones') : sinMedicion('requiere_continua');
+      return p.inyeccion ? celdaFraccion(p.inyeccion, base, 'sin_analisis_periodo', 'tasa de alerta, sin verdad de terreno') : sinMedicion('requiere_continua');
   }
 }
 

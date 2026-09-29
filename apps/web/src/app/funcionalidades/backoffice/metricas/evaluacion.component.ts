@@ -3,15 +3,16 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { SesionService } from '../../../compartido/clientes/sesion.service';
 import { GraficaComponent } from '../../../compartido/graficas/grafica.component';
 import { TablaDatosComponent, formatearCelda, type ColumnaTabla, type FilaTabla } from '../../../compartido/graficas/tabla-datos.component';
-import { TarjetaKpiComponent } from '../../../compartido/graficas/tarjeta-kpi.component';
 import { AvisoComponent } from '../../../compartido/ui/aviso.component';
 import { EsqueletoComponent } from '../../../compartido/ui/esqueleto.component';
 import { EstadoVacioComponent } from '../../../compartido/ui/estado-vacio.component';
-import { CargaSeccion } from './evaluacion/carga-seccion';
+import { CargaSeccion, codigoError } from './evaluacion/carga-seccion';
 import { EvaluacionService } from './evaluacion/evaluacion.service';
 import { ultimasPorFamilia, type BenchmarkPorFamilia } from './evaluacion/benchmark.logica';
 import { construirMapa, type EntradasMapa, type Fuente } from './evaluacion/mapa-evidencia.logica';
-import { produccionDesdeOperacion, type EvidenciaProduccion } from './evaluacion/produccion.logica';
+import { ProduccionComponent } from './evaluacion/produccion.component';
+import type { TarjetaRespaldo } from './evaluacion/produccion.component';
+import { produccionDesdeContinua, produccionDesdeOperacion, type EvidenciaProduccion } from './evaluacion/produccion.logica';
 import { ResumenEvaluacionComponent } from './evaluacion/resumen-evaluacion.component';
 import { SombraComponent } from './evaluacion/sombra.component';
 import type { SombraCargada } from './evaluacion/sombra.logica';
@@ -82,7 +83,7 @@ const NOTAS_FILTROS: NotasFiltros = {
  * partición del dataset, que solo afecta a las secciones de corridas), el aviso `aviso-simulado-global` con `simulado`
  * y las subpestañas Resumen, Producción, Detectores en sombra, Benchmark, Evolución, En vivo y, solo para el
  * administrador, Corridas. Una subpestaña llega la primera vez que se elige y después se conserva oculta con su estado;
- * solo la activa tiene `role="tabpanel"`. Las lecturas del Resumen (benchmark por familia, sombra, producción, vistas en
+ * solo la activa tiene `role="tabpanel"` (Producción, además, llega con `@defer` en su propio chunk). Las lecturas del Resumen (benchmark por familia, sombra, producción, vistas en
  * vivo y metas) salen en paralelo al abrir y cada sección pinta su esqueleto la primera vez; releer por un cambio de
  * periodo conserva el cuadro a opacidad reducida y un cambio de origen o partición lo vacía antes de pedir. El contenedor
  * (`qx-metricas`) lee `origenActual` para marcar `data-origen` en `pantalla-metricas`.
@@ -97,10 +98,10 @@ const NOTAS_FILTROS: NotasFiltros = {
     FiltrosMetricasComponent,
     GraficaComponent,
     IngresoCorridaComponent,
+    ProduccionComponent,
     ResumenEvaluacionComponent,
     SombraComponent,
     TablaDatosComponent,
-    TarjetaKpiComponent,
     UltimaCorridaComponent,
   ],
   template: `
@@ -154,32 +155,12 @@ const NOTAS_FILTROS: NotasFiltros = {
 
       <div class="panel" id="panel-produccion" [attr.role]="rol('produccion')" [attr.aria-labelledby]="etiquetaPanel('produccion')" [hidden]="pestana() !== 'produccion'">
         @if (visitadas().has('produccion')) {
-          <div class="produccion" data-testid="produccion-corte-a" [attr.data-origen]="origen()">
-            <qx-aviso tono="info" titulo="Evaluación continua pendiente" testid="aviso-produccion-lote-114">
-              La distribución del score por resultado humano, el AUC, el simulador de umbrales, la matriz de códigos, las latencias por etapa y la
-              salud de las señales se calculan con la función <code>metricas_evaluacion_continua</code> (lote 114), que aún no está disponible en
-              este entorno. Mientras tanto se muestra lo que ya dan las decisiones del periodo.
-            </qx-aviso>
-            @switch (produccion.fuente().estado) {
-              @case ('pendiente') {
-                <qx-esqueleto [lineas]="4" alto="28px" />
-              }
-              @case ('error') {
-                <qx-aviso tono="danger" testid="error-produccion">No pudimos leer la producción del periodo ({{ codigoProduccion() }}).</qx-aviso>
-              }
-              @default {
-                <div class="tarjetas" role="list" aria-label="Producción del periodo" [class.recargando]="produccion.recargando()">
-                  @for (t of tarjetasProduccion(); track t.testid) {
-                    <qx-tarjeta-kpi role="listitem" [etiqueta]="t.etiqueta + sufijo()" [valor]="t.celda.texto" [detalle]="t.celda.detalle" [fuente]="t.celda.fecha" [origen]="origen()" [testid]="t.testid" />
-                  }
-                </div>
-                <p class="nota" data-testid="produccion-sesgo">
-                  Sesgo de verificación: solo cuenta lo que una persona aprobó o rechazó; lo descartado por la IA sin revisión no entra, así que sus
-                  falsos negativos no se miden. Con esta fuente, positivo es cualquier rechazo (no solo por fraude).
-                </p>
-              }
-            }
-          </div>
+          <!-- Producción llega en su propio chunk la primera vez que se abre: el Resumen no carga su código. -->
+          @defer (on immediate) {
+            <qx-evaluacion-produccion [fuente]="produccion.fuente()" [origen]="origen()" [recargando]="produccion.recargando()" [respaldo]="tarjetasProduccion()" />
+          } @placeholder {
+            <qx-esqueleto [lineas]="6" alto="28px" />
+          }
         }
       </div>
 
@@ -315,12 +296,10 @@ const NOTAS_FILTROS: NotasFiltros = {
     .pestanas { display: flex; flex-wrap: wrap; gap: var(--qx-space-1); margin: var(--qx-space-3) 0; border-bottom: 1px solid var(--qx-border-soft); }
     .pestanas button { min-height: var(--qx-tap-min); padding: 0 var(--qx-space-3); border: 0; border-bottom: 3px solid transparent; background: transparent; color: var(--qx-text-body); font: var(--qx-weight-bold) var(--qx-size-sm) / 1.2 var(--qx-font); cursor: pointer; }
     .pestanas button[aria-selected='true'] { color: var(--qx-text-link); border-bottom-color: var(--qx-text-link); }
-    .panel, .produccion { display: flex; flex-direction: column; gap: var(--qx-space-4); }
+    .panel { display: flex; flex-direction: column; gap: var(--qx-space-4); }
     .panel[hidden] { display: none; }
     .nota { margin: 0; font-size: var(--qx-size-sm); font-weight: var(--qx-weight-regular); color: var(--qx-text-muted); }
     .campo .nota { font-size: var(--qx-size-xs); max-width: 22rem; }
-    .tarjetas { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: var(--qx-space-3); transition: opacity .2s; }
-    .recargando { opacity: .6; }
     .badge-simulado { display: inline-block; align-self: flex-start; margin: 0; padding: 2px var(--qx-space-2); border-radius: var(--qx-radius-pill); background: var(--qx-warning-bg); color: var(--qx-warning); font-size: var(--qx-size-xs); font-weight: var(--qx-weight-bold); }
     .bloque { display: flex; flex-direction: column; gap: var(--qx-space-2); padding: var(--qx-space-3); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius); }
     .vista { display: flex; flex-direction: column; gap: var(--qx-space-2); }
@@ -330,7 +309,6 @@ const NOTAS_FILTROS: NotasFiltros = {
     th, td { padding: var(--qx-space-1) var(--qx-space-2); border-bottom: 1px solid var(--qx-border-soft); text-align: left; color: var(--qx-text-body); }
     th { color: var(--qx-text); font-weight: var(--qx-weight-bold); }
     .num { text-align: right; font-variant-numeric: tabular-nums; }
-    @media (prefers-reduced-motion: reduce) { .tarjetas { transition: none; } }
   `,
 })
 export class MetricasEvaluacionComponent {
@@ -395,16 +373,13 @@ export class MetricasEvaluacionComponent {
   protected readonly recargandoResumen = computed(
     () => this.benchmark.recargando() || this.sombra.recargando() || this.produccion.recargando() || this.vivo.recargando(),
   );
-  protected readonly tarjetasProduccion = computed(() => {
+  /** Respaldo de Producción sin la evaluación continua: las celdas de Producción del mapa de evidencia. */
+  protected readonly tarjetasProduccion = computed<readonly TarjetaRespaldo[]>(() => {
     const fila = (id: string) => this.mapa().find((f) => f.id === id)!.celdas.produccion;
     return [
-      { testid: 'prod-a-sospecha', etiqueta: 'Sospecha de la IA frente a la persona', celda: fila('fraude-sistema') },
-      { testid: 'prod-a-codigo', etiqueta: 'Código propuesto confirmado', celda: fila('codigo') },
+      { testid: 'prod-respaldo-sospecha', etiqueta: 'Sospecha de la IA frente a la persona', celda: fila('fraude-sistema') },
+      { testid: 'prod-respaldo-codigo', etiqueta: 'Código propuesto confirmado', celda: fila('codigo') },
     ];
-  });
-  protected readonly codigoProduccion = computed(() => {
-    const f = this.produccion.fuente();
-    return f.estado === 'error' ? f.codigo : '';
   });
   /** Vistas en vivo de la pestaña En vivo; `null` mientras se leen. */
   protected readonly vistas = computed<readonly VistaEnVivoCargada[] | null>(() => {
@@ -563,10 +538,20 @@ export class MetricasEvaluacionComponent {
     void this.sombra.cargar(() => this.evaluacion.sombra(filtro), vaciar);
   }
 
-  /** Producción del periodo (origen, rango y ciudad) desde `metricas_operacion`. */
+  /**
+   * Producción del periodo (origen, rango y ciudad) desde `metricas_evaluacion_continua`; si la base aún no tiene esa
+   * función (`MET-NO-DISPONIBLE`), desde `metricas_operacion`. Cualquier otro error se muestra con su código.
+   */
   private cargarProduccion(vaciar: boolean): void {
     const filtro = { origen: this.origen(), rango: this.rango(), ciudadId: this.ciudad() };
-    void this.produccion.cargar(async () => produccionDesdeOperacion(await this.operacion.cargar(filtro)), vaciar);
+    void this.produccion.cargar(async () => {
+      try {
+        return produccionDesdeContinua(await this.evaluacion.continua(filtro));
+      } catch (e) {
+        if (codigoError(e) !== 'MET-NO-DISPONIBLE') throw e;
+        return produccionDesdeOperacion(await this.operacion.cargar(filtro));
+      }
+    }, vaciar);
   }
 
   /** Las siete vistas en vivo solo existen para datos reales. */

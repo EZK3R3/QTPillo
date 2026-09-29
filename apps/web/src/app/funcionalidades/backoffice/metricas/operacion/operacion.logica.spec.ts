@@ -31,8 +31,10 @@ import {
   opcionMapaHorario,
   opcionVolumen,
   operacionVacia,
+  pasosEmbudo,
   problemaFiltro,
   resumenPeriodo,
+  salidasEmbudo,
   tarjetasOperacion,
   textoDeTotal,
 } from './operacion.logica';
@@ -99,13 +101,37 @@ describe('operación: volumen, embudo y tiempos', () => {
     expect((opcion['xAxis'] as { data: unknown[] }).data).toHaveLength(7);
   });
 
-  it('embudo en su orden con la proporción sobre los recibidos; sin recibidos no hay proporción', () => {
+  it('embudo en pasos sucesivos con la conversión desde el anterior y la proporción sobre los recibidos', () => {
+    // Ejemplo: 24 recibidos y analizados; llegan a una persona 9 en revisión + 7 aprobados + 2 rechazados + 1 devuelto = 19;
+    // con decisión 10. Los 4 no verificables, el duplicado y los errores salen antes de una persona.
+    expect(PASOS_EMBUDO.map((p) => p.etiqueta)).toEqual(['Recibidos', 'Analizados', 'Llegan a una persona', 'Con decisión (sin duplicados)']);
+    const pasos = pasosEmbudo(D);
+    expect(pasos.map((p) => p.n)).toEqual([24, 24, 19, 10]);
+    expect(pasos.map((p) => p.conversion)).toEqual([null, 1, 19 / 24, 10 / 19]);
     const filas = filasEmbudo(D);
-    expect(filas.map((f) => f['n'])).toEqual([24, 24, 9, 7, 2, 1, 4, 1, 0]);
-    expect(filas[0]?.['proporcion']).toBe(1);
-    expect(formatearCelda(filas[2]?.['proporcion'], 'porcentaje')).toBe('37,5 %');
-    expect(filasEmbudo(con({ embudo: { ...D.embudo, recibidos: 0 } }))[0]?.['proporcion']).toBeNull();
-    expect((opcionEmbudo(D) as Opcion).series[0]?.data).toEqual(PASOS_EMBUDO.map((p) => D.embudo[p.clave]));
+    expect(filas[0]).toMatchObject({ paso: 'Recibidos', n: 24, conversion: null, proporcion: 1 });
+    expect(formatearCelda(filas[2]?.['conversion'], 'porcentaje')).toBe('79,2 %');
+    expect(formatearCelda(filas[3]?.['proporcion'], 'porcentaje')).toBe('41,7 %');
+    expect(salidasEmbudo(D)).toBe(
+      'Salen antes de una persona: 4 no verificables, 1 duplicados (por la IA o por una persona: esta fuente no lo distingue) y 0 con error de análisis. 9 siguen esperando una decisión.',
+    );
+  });
+
+  it('sin recibidos no hay proporción y un paso anterior en 0 no da conversión', () => {
+    const vacio = con({ embudo: { ...D.embudo, recibidos: 0, analizados: 0 } });
+    expect(filasEmbudo(vacio)[0]?.['proporcion']).toBeNull();
+    expect(pasosEmbudo(vacio)[2]?.conversion).toBeNull();
+  });
+
+  it('gráfica del embudo: barras horizontales en orden, rampa de un tono y la conversión como etiqueta directa en el color del texto', () => {
+    const paleta = { secuencial: ['s1', 's2', 's3', 's4', 's5', 's6'], texto: 'texto' };
+    const opcion = opcionEmbudo(D, paleta) as Opcion & { yAxis: { type: string; inverse: boolean; data: string[] } };
+    expect(opcion.yAxis).toMatchObject({ type: 'category', inverse: true, data: PASOS_EMBUDO.map((p) => p.etiqueta) });
+    const serie = opcion.series[0] as unknown as { label: { color: string }; data: { value: number; itemStyle: { color: string }; label: { formatter: string } }[] };
+    expect(serie.data.map((d) => d.value)).toEqual([24, 24, 19, 10]);
+    expect(serie.data.map((d) => d.itemStyle.color)).toEqual(['s6', 's5', 's4', 's3']);
+    expect(serie.data.map((d) => d.label.formatter)).toEqual(['24', '24 · 100,0 % del anterior', '19 · 79,2 % del anterior', '10 · 52,6 % del anterior']);
+    expect(serie.label.color).toBe('texto');
   });
 
   it('tiempos p50 y p95 legibles, con los pares medidos; sin pares, «—»', () => {

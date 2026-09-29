@@ -212,16 +212,28 @@ describe('mapa-evidencia.logica — Producción', () => {
       ...PRODUCCION,
       fuente: 'continua',
       sospecha: { ...PRODUCCION.sospecha!, criterio: 'rechazo_por_fraude' },
+      codigo: { ...PRODUCCION.codigo!, topK: fraccion(6, 7) },
       latencia: { p50: null, p95: 6100, n: 40 },
       inyeccion: fraccion(2, 50),
+      lecturaPlaca: fraccion(13, 16),
     };
     const conContinua = construirMapa(entradas({ produccion: listo(continua) }));
     expect(celda(conContinua, 'fraude-sistema', 'produccion').detalle).toContain('rechazo por fraude');
     expect(celda(conContinua, 'latencia-p95', 'produccion')).toMatchObject({ estado: 'medido', texto: '6,1 s' });
-    expect(celda(conContinua, 'latencia-p50', 'produccion')).toMatchObject({ estado: 'sin_medicion', razon: 'sin_decisiones' });
+    expect(celda(conContinua, 'latencia-p50', 'produccion')).toMatchObject({ estado: 'sin_medicion', razon: 'sin_analisis_periodo' });
     expect(celda(conContinua, 'inyeccion', 'produccion')).toMatchObject({ estado: 'medido', x: 2, n: 50 });
+    expect(celda(conContinua, 'inyeccion', 'produccion').detalle).toContain('tasa de alerta');
     expect(celda(conContinua, 'codigo', 'produccion').procedencia).toContain('evaluación continua');
+    expect(celda(conContinua, 'codigo', 'produccion').detalle).toContain('top-k): 6 de 7 (85,7 %)');
+    // OCR sigue sin aplicar (la decisión no confirma la placa), con la tasa de lectura como detalle.
+    expect(celda(conContinua, 'ocr', 'produccion')).toMatchObject({ estado: 'no_aplica', razon: 'sin_placa_confirmada' });
+    expect(celda(conContinua, 'ocr', 'produccion').detalle).toContain('Tasa de lectura en el periodo (no es exactitud): 13 de 16 (81,3 %)');
+    expect(celda(mapaConInyeccionVacia(continua), 'inyeccion', 'produccion')).toMatchObject({ estado: 'sin_medicion', razon: 'sin_analisis_periodo' });
   });
+
+  function mapaConInyeccionVacia(p: EvidenciaProduccion) {
+    return construirMapa(entradas({ produccion: listo({ ...p, inyeccion: fraccion(0, 0), lecturaPlaca: null }) }));
+  }
 
   it('error y carga de producción', () => {
     expect(celda(construirMapa(entradas({ produccion: { estado: 'error', codigo: 'MET-RANGO' } })), 'codigo', 'produccion').detalle).toContain('MET-RANGO');

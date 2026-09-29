@@ -2,6 +2,7 @@ import { computed, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import metasValidas from '@contratos/examples/metas_reto.v1.valido.json';
+import continuaValida from '@contratos/examples/metricas_evaluacion_continua.v1.valido.json';
 import operacionValida from '@contratos/examples/metricas_operacion.v1.valido.json';
 import usoValido from '@contratos/examples/metricas_uso.v1.valido.json';
 import type { MetasRetoV1 } from '@contratos/generated/ts/metas_reto.v1';
@@ -102,7 +103,11 @@ function servicioFalso(parcial: Partial<Servicio> = {}) {
   };
 }
 
-async function esperarA(condicion: () => boolean, tick: () => void, ms = 2000): Promise<void> {
+/**
+ * Espera a que se cumpla la condición. Las vistas y Producción llegan con `@defer`: la primera carga de su chunk en jsdom,
+ * con la suite completa en paralelo, puede pasar de 2 s; por eso 5 s.
+ */
+async function esperarA(condicion: () => boolean, tick: () => void, ms = 5000): Promise<void> {
   const limite = Date.now() + ms;
   tick();
   while (!condicion()) {
@@ -112,7 +117,7 @@ async function esperarA(condicion: () => boolean, tick: () => void, ms = 2000): 
   }
 }
 
-async function montar(rol: RolUsuario = 'validador', parcial: Partial<Servicio> = {}, url = '/', parcialEvaluacion: Partial<Pick<EvaluacionService, 'benchmark' | 'sombra'>> = {}) {
+async function montar(rol: RolUsuario = 'validador', parcial: Partial<Servicio> = {}, url = '/', parcialEvaluacion: Partial<Pick<EvaluacionService, 'benchmark' | 'sombra' | 'continua'>> = {}) {
   (globalThis as unknown as { ResizeObserver?: unknown }).ResizeObserver ??= class {
     observe(): void {
       /* nada */
@@ -127,7 +132,15 @@ async function montar(rol: RolUsuario = 'validador', parcial: Partial<Servicio> 
   TestBed.resetTestingModule();
   const servicio = servicioFalso(parcial);
   const operacion = { cargar: vi.fn(async () => operacionValida.value), ciudades: vi.fn(async () => [{ codigoDane: '05001', nombre: 'Medellín' }]) };
-  const evaluacion = { benchmark: vi.fn(async () => []), sombra: vi.fn(async () => SOMBRA_COMPLETA), ...parcialEvaluacion };
+  // Sin la evaluación continua (función inexistente): Producción usa el respaldo de `metricas_operacion`.
+  const evaluacion = {
+    benchmark: vi.fn(async () => []),
+    sombra: vi.fn(async () => SOMBRA_COMPLETA),
+    continua: vi.fn(async (): Promise<never> => {
+      throw new ErrorMetricas('MET-NO-DISPONIBLE', 'Esta vista necesita una función de la base que aún no está disponible en este entorno.');
+    }),
+    ...parcialEvaluacion,
+  };
   const uso = { cargar: vi.fn(async () => usoValido.value) };
   const usuario = signal({ id: 'u1' });
   TestBed.configureTestingModule({
@@ -315,13 +328,16 @@ describe('MetricasComponent — Evaluación: contenedor y Resumen', () => {
     expect(operacion.cargar).toHaveBeenCalledTimes(1);
   });
 
-  it('Producción muestra lo que dan las decisiones del periodo y avisa que la evaluación continua llega con el lote 114', async () => {
-    const { raiz, porTestid, pulsar } = await montar();
+  it('sin la evaluación continua, Producción muestra el respaldo de las decisiones del periodo y lo avisa', async () => {
+    const { raiz, porTestid, pulsar, evaluacion, operacion } = await montar();
+    expect(evaluacion.continua).toHaveBeenCalledWith({ origen: 'real', rango: DIAS_90, ciudadId: null });
+    expect(operacion.cargar).toHaveBeenCalledTimes(1);
     await pulsar('tab-metricas-produccion');
-    expect(porTestid('produccion-corte-a')).not.toBeNull();
-    expect(porTestid('aviso-produccion-lote-114')?.textContent).toContain('metricas_evaluacion_continua');
-    expect(porTestid('prod-a-sospecha')?.textContent).toContain('F1 80,0 %');
-    expect(porTestid('prod-a-codigo')?.textContent).toContain('83,3 %');
+    expect(porTestid('panel-produccion')).not.toBeNull();
+    expect(porTestid('produccion-respaldo')).not.toBeNull();
+    expect(porTestid('aviso-produccion-respaldo')?.textContent).toContain('metricas_evaluacion_continua');
+    expect(porTestid('prod-respaldo-sospecha')?.textContent).toContain('F1 80,0 %');
+    expect(porTestid('prod-respaldo-codigo')?.textContent).toContain('83,3 %');
     expect(porTestid('produccion-sesgo')).not.toBeNull();
     const visibles = [...raiz.querySelectorAll('[role="tabpanel"]')];
     expect(visibles.map((p) => p.id)).toEqual(['panel-produccion']);
@@ -330,11 +346,39 @@ describe('MetricasComponent — Evaluación: contenedor y Resumen', () => {
     expect(porTestid('mapa-evidencia')).not.toBeNull();
   });
 
+  it('con la evaluación continua, Producción la pinta sin pedir metricas_operacion y el Resumen la usa', async () => {
+    const continua = vi.fn(async () => continuaValida.value as unknown as Awaited<ReturnType<EvaluacionService['continua']>>);
+    const { porTestid, pulsar, operacion } = await montar('validador', {}, '/', { continua });
+    expect(operacion.cargar).not.toHaveBeenCalled();
+    expect(porTestid('evidencia-latencia-p95-produccion')?.getAttribute('data-estado')).toBe('medido');
+    expect(porTestid('evidencia-fraude-sistema-produccion')?.textContent).toContain('F1 57,1 %');
+    await pulsar('tab-metricas-produccion');
+    for (const id of ['grafica-triage', 'intervalos-sospecha', 'triage-auc', 'simulador-umbrales', 'matriz-codigos', 'intervalos-etapas', 'tabla-senales', 'prod-placa']) {
+      expect(porTestid(id), id).not.toBeNull();
+    }
+    expect(porTestid('produccion-respaldo')).toBeNull();
+    await pulsar('ev-atajo-30');
+    expect(continua).toHaveBeenCalledTimes(2);
+    expect(operacion.cargar).not.toHaveBeenCalled();
+  });
+
+  it('un error de la evaluación continua que no es de disponibilidad se muestra y no cae al respaldo', async () => {
+    const continua = vi.fn(async (): Promise<never> => {
+      throw new ErrorMetricas('MET-CONTRATO', 'No cumple el contrato.');
+    });
+    const { porTestid, pulsar, operacion } = await montar('validador', {}, '/', { continua });
+    await pulsar('tab-metricas-produccion');
+    expect(porTestid('error-produccion')?.textContent).toContain('MET-CONTRATO');
+    expect(operacion.cargar).not.toHaveBeenCalled();
+  });
+
   it('un error de la producción se muestra con su código', async () => {
-    const { porTestid, pulsar, operacion } = await montar();
+    const { porTestid, pulsar, operacion, tick } = await montar();
     operacion.cargar.mockRejectedValueOnce(new ErrorMetricas('MET-RANGO', 'Rango inválido.'));
     await pulsar('ev-atajo-7');
     await pulsar('tab-metricas-produccion');
+    // El respaldo llega tras intentar la evaluación continua: se espera a que el error se pinte.
+    await esperarA(() => !!porTestid('error-produccion'), tick);
     expect(porTestid('error-produccion')?.textContent).toContain('MET-RANGO');
   });
 

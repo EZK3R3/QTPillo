@@ -5,6 +5,7 @@ import { provideEchartsCore } from 'ngx-echarts';
 import { vi } from 'vitest';
 
 import { ErrorMetricas } from '../metricas.service';
+import { diaBogota, sumarDias } from '../periodo.logica';
 import type { FiltroOperacion } from './operacion.logica';
 import { MetricasOperacionComponent } from './operacion.component';
 import { OperacionService } from './operacion.service';
@@ -143,5 +144,29 @@ describe('MetricasOperacionComponent', () => {
       throw new Error('otra cosa');
     });
     expect(inesperado.porTestid('error-operacion')?.textContent).toContain('(MET-DESC)');
+  });
+
+  it('atajos de periodo: 30 días marcado al abrir; 7 días consulta al pulsarlo con el origen y la ciudad del formulario', async () => {
+    const { porTestid, servicio, fijar, tick } = await montar();
+    expect(porTestid('op-atajo-30')?.getAttribute('aria-pressed')).toBe('true');
+    expect(porTestid('op-atajo-7')?.getAttribute('aria-pressed')).toBe('false');
+    fijar('op-selector-ciudad', '05001');
+    porTestid('op-atajo-7')?.click();
+    tick();
+    const hoy = diaBogota(new Date());
+    expect(servicio.cargar).toHaveBeenLastCalledWith({ origen: 'real', rango: { desde: sumarDias(hoy, -6), hasta: hoy }, ciudadId: '05001' });
+    expect(porTestid('op-atajo-7')?.getAttribute('aria-pressed')).toBe('true');
+    expect((porTestid('op-desde') as HTMLInputElement).value).toBe(sumarDias(hoy, -6));
+    // Unas fechas a mano que no coinciden con ningún atajo los dejan sin marcar.
+    fijar('op-desde', '2026-09-01');
+    tick();
+    expect(porTestid('op-atajo-7')?.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('embudo: pasos sucesivos en la tabla y lo que sale antes de una persona en texto; las tarjetas siguen sin porcentajes', async () => {
+    const { porTestid, raiz } = await montar();
+    expect(porTestid('op-embudo-salidas')?.textContent).toContain('4 no verificables');
+    expect(porTestid('grafica-op-embudo')?.querySelector('figcaption')?.textContent).toContain('Recorrido de los reportes');
+    for (const tarjeta of raiz.querySelectorAll('.tarjeta')) expect(tarjeta.textContent).not.toContain('%');
   });
 });

@@ -27,6 +27,8 @@ import verificacionExpedienteInvalida from '@contratos/examples/verificacion_exp
 import verificacionExpedienteValida from '@contratos/examples/verificacion_expediente.v1.valido.json';
 import estadisticasPublicasInvalidas from '@contratos/examples/estadisticas_publicas.v1.invalido.json';
 import estadisticasPublicasValidas from '@contratos/examples/estadisticas_publicas.v1.valido.json';
+import metricasContinuaInvalida from '@contratos/examples/metricas_evaluacion_continua.v1.invalido.json';
+import metricasContinuaValida from '@contratos/examples/metricas_evaluacion_continua.v1.valido.json';
 import metricasOperacionInvalida from '@contratos/examples/metricas_operacion.v1.invalido.json';
 import metricasOperacionValida from '@contratos/examples/metricas_operacion.v1.valido.json';
 import metricasUsoInvalida from '@contratos/examples/metricas_uso.v1.invalido.json';
@@ -58,7 +60,7 @@ import {
 } from './validador-esquema';
 
 describe('validarContraEsquema', () => {
-  it('conoce exactamente los 24 esquemas que la web valida en el navegador', () => {
+  it('conoce exactamente los 25 esquemas que la web valida en el navegador', () => {
     expect([...NOMBRES_ESQUEMA].sort()).toEqual(
       [
         'decision_integracion.v1',
@@ -75,6 +77,7 @@ describe('validarContraEsquema', () => {
         'mapa_calor.v1',
         'metas_reto.v1',
         'metricas_operacion.v1',
+        'metricas_evaluacion_continua.v1',
         'metricas_uso.v1',
         'pesos_senales.v2',
         'pipeline.v1',
@@ -92,6 +95,7 @@ describe('validarContraEsquema', () => {
   it('valida las salidas de metricas_operacion, metricas_uso y estadisticas_publicas con sus ejemplos válidos e inválidos', async () => {
     const casos: readonly [NombreEsquema, unknown, unknown][] = [
       ['metricas_operacion.v1', metricasOperacionValida.value, metricasOperacionInvalida.value],
+      ['metricas_evaluacion_continua.v1', metricasContinuaValida.value, metricasContinuaInvalida.value],
       ['metricas_uso.v1', metricasUsoValida.value, metricasUsoInvalida.value],
       ['estadisticas_publicas.v1', estadisticasPublicasValidas.value, estadisticasPublicasInvalidas.value],
     ];

@@ -1,16 +1,20 @@
 import { TestBed } from '@angular/core/testing';
 import corridaValida from '@contratos/examples/evaluacion_corrida.v1.valido.json';
+import continuaValida from '@contratos/examples/metricas_evaluacion_continua.v1.valido.json';
 import type { EvaluacionCorridaV1 } from '@contratos/generated/ts/evaluacion_corrida.v1';
+import { vi } from 'vitest';
 
 import { SupabaseService } from '../../../../compartido/clientes/supabase.service';
 import { ErrorMetricas } from '../metricas.service';
 import { EvaluacionService } from './evaluacion.service';
+import { FUENTE_METRICAS_EVALUACION_CONTINUA, type ArgumentosContinua } from './fuente-continua';
 import { IA, RECAPTURA, RECAPTURA_VARIADA, SPLICING } from './sombra.fixtures';
 
 /**
  * Lecturas de Evaluación sobre `evaluaciones_corridas`: benchmark (50 corridas del origen y la partición, no retiradas, en
  * orden, con cada familia por ruta JSON y validada contra su fragmento) y sombra (`limit(1)` por detector con el bloque no
- * nulo filtrado con `->>`). Cliente Supabase falso que registra cada petición; sin red.
+ * nulo filtrado con `->>`) y evaluación continua (`metricas_evaluacion_continua` por su puerto, validada contra su contrato y
+ * su origen). Cliente Supabase y puerto falsos que registran cada petición; sin red.
  */
 
 interface Peticion {
@@ -178,5 +182,66 @@ describe('EvaluacionService — detectores en sombra', () => {
     expect(sombra.ia_generada).toMatchObject({ estado: 'error', codigo: 'MET-RED' });
     expect(sombra.splicing.estado).toBe('ok');
     expect(sombra.excluidos).toEqual([]);
+  });
+});
+
+describe('EvaluacionService — evaluación continua', () => {
+  const CONTINUA = continuaValida.value;
+  const FILTRO_CONTINUA = { origen: 'real', rango: { desde: '2026-09-01', hasta: '2026-09-29' }, ciudadId: '05001' } as const;
+
+  function montarContinua(responder: (a: ArgumentosContinua) => Promise<{ data: unknown; error: unknown }>) {
+    const fuente = vi.fn(responder);
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: SupabaseService, useValue: { configurado: true, cliente: {} } },
+        { provide: FUENTE_METRICAS_EVALUACION_CONTINUA, useValue: fuente },
+      ],
+    });
+    return { servicio: TestBed.inject(EvaluacionService), fuente };
+  }
+
+  it('pide origen, rango y ciudad y devuelve la respuesta que cumple el contrato', async () => {
+    const { servicio, fuente } = montarContinua(async () => ({ data: CONTINUA, error: null }));
+    const datos = await servicio.continua(FILTRO_CONTINUA);
+    expect(fuente).toHaveBeenCalledWith({ p_origen: 'real', p_desde: '2026-09-01', p_hasta: '2026-09-29', p_ciudad_id: '05001' });
+    expect(datos.universo).toEqual({ reportes: 18, con_decision: 11, sin_origen: 2 });
+  });
+
+  it('filtro inválido: no llama a la base (MET-RANGO, MET-FILTRO)', async () => {
+    const { servicio, fuente } = montarContinua(async () => ({ data: CONTINUA, error: null }));
+    await expect(servicio.continua({ ...FILTRO_CONTINUA, rango: { desde: '2026-09-29', hasta: '2026-09-01' } })).rejects.toMatchObject({ codigo: 'MET-RANGO' });
+    await expect(servicio.continua({ ...FILTRO_CONTINUA, ciudadId: 'Medellín' })).rejects.toMatchObject({ codigo: 'MET-FILTRO' });
+    expect(fuente).not.toHaveBeenCalled();
+  });
+
+  it('fallo cerrado: fuera del contrato u otro origen → MET-CONTRATO', async () => {
+    const invalida = montarContinua(async () => ({ data: { ...CONTINUA, reporte_ids: ['x'] }, error: null }));
+    await expect(invalida.servicio.continua(FILTRO_CONTINUA)).rejects.toMatchObject({ codigo: 'MET-CONTRATO' });
+    const otroOrigen = montarContinua(async () => ({ data: { ...CONTINUA, origen: 'simulado' }, error: null }));
+    await expect(otroOrigen.servicio.continua(FILTRO_CONTINUA)).rejects.toMatchObject({ codigo: 'MET-CONTRATO' });
+  });
+
+  it('función inexistente → MET-NO-DISPONIBLE; red caída → MET-RED; nunca el texto de la base', async () => {
+    const noDisponible = montarContinua(async () => ({ data: null, error: { code: 'PGRST202', message: 'Could not find the function public.metricas_evaluacion_continua' } }));
+    const e = await noDisponible.servicio.continua(FILTRO_CONTINUA).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(ErrorMetricas);
+    expect(e).toMatchObject({ codigo: 'MET-NO-DISPONIBLE' });
+    expect((e as Error).message).not.toContain('public.metricas_evaluacion_continua');
+    const red = montarContinua(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    await expect(red.servicio.continua(FILTRO_CONTINUA)).rejects.toMatchObject({ codigo: 'MET-RED' });
+  });
+
+  it('el puerto por defecto llama a la RPC con la sesión del cliente y, sin ciudad, no envía p_ciudad_id', async () => {
+    const rpc = vi.fn(async () => ({ data: CONTINUA, error: null }));
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({ providers: [{ provide: SupabaseService, useValue: { configurado: true, cliente: { rpc } } }] });
+    const servicio = TestBed.inject(EvaluacionService);
+    await servicio.continua(FILTRO_CONTINUA);
+    expect(rpc).toHaveBeenLastCalledWith('metricas_evaluacion_continua', { p_origen: 'real', p_desde: '2026-09-01', p_hasta: '2026-09-29', p_ciudad_id: '05001' });
+    await servicio.continua({ ...FILTRO_CONTINUA, ciudadId: null });
+    expect(rpc).toHaveBeenLastCalledWith('metricas_evaluacion_continua', { p_origen: 'real', p_desde: '2026-09-01', p_hasta: '2026-09-29' });
   });
 });
