@@ -555,7 +555,7 @@
       ],
       "fuentes": [
         "apps/web/src/app/funcionalidades/como-funciona/contenido/guia.ts#PASOS",
-        "apps/web/src/app/funcionalidades/infracciones/transparencia.component.ts#RECORRIDO",
+        "apps/web/src/app/funcionalidades/infracciones/recorrido-foto.component.ts#RECORRIDO",
         "apps/web/src/app/funcionalidades/privacidad/contenido/politica-privacidad.ts#DOCUMENTO"
       ]
     },
@@ -890,7 +890,7 @@
       ],
       "fuentes": [
         "apps/web/src/app/funcionalidades/como-funciona/contenido/guia.ts#GLOSARIO",
-        "apps/web/src/app/funcionalidades/infracciones/transparencia.component.ts#RECORRIDO",
+        "apps/web/src/app/funcionalidades/infracciones/recorrido-foto.component.ts#RECORRIDO",
         "apps/web/src/app/funcionalidades/legal/contenido/terminos.ts#DOCUMENTO",
         "apps/web/src/app/funcionalidades/privacidad/contenido/politica-privacidad.ts#DOCUMENTO"
       ]
