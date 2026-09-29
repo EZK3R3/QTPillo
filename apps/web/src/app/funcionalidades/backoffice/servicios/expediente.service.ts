@@ -227,7 +227,7 @@ export class ExpedienteService {
     const { data: r, error } = await c
       .from('reportes')
       .select(
-        'id, autor_id, numero_expediente, estado, estado_cambiado_en, recibido_en, capturado_en, tipo_vehiculo_declarado, origen_captura, precision_gps_m, score_vigente_id, duplicado_de, ciudad_id, tap_x, tap_y, latitud, longitud, metadatos_captura, ciudades(nombre)',
+        'id, autor_id, numero_expediente, estado, estado_cambiado_en, recibido_en, capturado_en, tipo_vehiculo_declarado, origen_captura, precision_gps_m, score_vigente_id, duplicado_de, ciudad_id, tap_x, tap_y, latitud, longitud, metadatos_captura, descripcion_ciudadano, ciudades(nombre)',
       )
       .eq('id', id)
       .maybeSingle();
@@ -357,7 +357,10 @@ export class ExpedienteService {
     ].filter((x): x is string => !!x);
     const idsClaves = [...new Set(filasCustodia.map((e) => e.clave_firma_id).filter((x): x is string => !!x))];
     const picoPlaca = this.requierePicoPlaca(propuestas) && r.ciudad_id ? { ciudadId: r.ciudad_id, tipo: r.tipo_vehiculo_declarado } : null;
-    const fechaCaptura = (leerContexto(contexto.error ? null : contexto.data)?.instante ?? r.capturado_en ?? r.recibido_en) || r.recibido_en;
+    // El relato vive en `reportes`; se fusiona con la fila de `contexto_reporte` para que `leerContexto()` (el
+    // único mapper tolerante) lo lea junto al contexto calculado. No crea una lectura accesoria nueva.
+    const filaContexto = contexto.error || !contexto.data ? null : { ...contexto.data, descripcion_ciudadano: r.descripcion_ciudadano };
+    const fechaCaptura = (leerContexto(filaContexto)?.instante ?? r.capturado_en ?? r.recibido_en) || r.recibido_en;
 
     const [sellos, soportes, etapas, hechos, claves, catalogo, datosPicoPlaca] = await Promise.all([
       this.sellos(id, idsEvidencia),
@@ -474,7 +477,7 @@ export class ExpedienteService {
         creadoEn: d.creado_en,
         via: d.via,
       })),
-      contexto: contexto.error ? vacio(null) : { datos: leerContexto(contexto.data), disponible: true },
+      contexto: contexto.error ? vacio(null) : { datos: leerContexto(filaContexto), disponible: true },
       traza:
         filasCorridas === null
           ? vacio(null)

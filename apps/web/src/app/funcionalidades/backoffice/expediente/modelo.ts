@@ -96,6 +96,11 @@ export interface ContextoHecho {
   readonly via: { readonly nombre: string | null; readonly tipo: string | null; readonly superficie: string | null } | null;
   readonly fuentes: readonly FuenteContexto[];
   readonly origenDato: Enums['origen_dato'];
+  /**
+   * Texto libre de quien reportó (≤500 en captura). Puede contener datos personales. Nunca insumo de IA.
+   * `null` cuando no hay relato (nunca escrito o anulado por retención): la pantalla no distingue ambos casos.
+   */
+  readonly relatoCiudadano: string | null;
 }
 
 /** Región de un hecho visual sobre una evidencia (`hechos_evidencias`). */

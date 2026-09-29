@@ -179,6 +179,9 @@ export function leerContexto(fila: Objeto | null): ContextoHecho | null {
     via: osm ? { nombre: texto(osm['name'], 80), tipo: texto(osm['highway'], 40), superficie: texto(osm['surface'], 40) } : null,
     fuentes,
     origenDato: fila['origen_dato'] === 'simulado' ? 'simulado' : 'real',
+    // Sin transformación: se pasa íntegro (sin recorte ni corrección). Solo `null`/vacío/solo-espacios → `null`.
+    // No se usa `texto()` porque recorta a 200; el relato puede llegar a 500 en captura.
+    relatoCiudadano: typeof fila['descripcion_ciudadano'] === 'string' && fila['descripcion_ciudadano'].trim() !== '' ? fila['descripcion_ciudadano'] : null,
   };
 }
 

@@ -21,7 +21,10 @@ denuncia, SOBRE QUÉ vehículo, CON QUÉ respaldo y QUÉ le toca a quien revisa,
 5. Columna izquierda (evidencia y hechos): visor con capas conmutables (punto marcado por el ciudadano, caja del
    vehículo del dispositivo, hechos visuales NeuroCNT, detecciones del análisis), `qx-vehiculo-objetivo` (lupa sobre la
    redactada y cotejo del tipo por fuente), `qx-metadatos-captura` (procedencia de cada dato y huellas) y
-   `qx-contexto-hecho`.
+   `qx-contexto-hecho`. Dentro de la zona de contexto, al final y separado del contexto calculado, va el bloque
+   rotulado `relato-ciudadano` («Relato del ciudadano — no verificado», con su procedencia y la advertencia de que no
+   es evidencia ni resultado del análisis): el texto se pinta como texto plano (`{{ }}` + `white-space: pre-line`, sin
+   `innerHTML`) y sin relato se dice `relato-sin-dato` con copy neutro. No se busca, audita ni usa para IA.
 6. Columna derecha (argumento): `qx-ficha-infraccion` por código (ficha oficial y «¿Por qué se propone?»; la
    clasificación humana va en su propia ficha «Confirmada»), `qx-pico-placa-explicado` si hay C.14 o dígito del motor,
    score card, `qx-trazabilidad-analisis`, cadena de custodia (firmas verificadas en el navegador) y decisiones con su
@@ -62,7 +65,8 @@ denuncia, SOBRE QUÉ vehículo, CON QUÉ respaldo y QUÉ le toca a quien revisa,
 (`data-coincide`), `aviso-discrepancia-tipo`, `vehiculo-<vehiculo-posicion|conductor-casco|personas-cantidad>`,
 `vehiculo-placa`, `metadatos-captura`, `captura-sin-metadatos`, `fila-captura` (`data-campo`, `data-procedencia`,
 `data-alerta`), `insignia-procedencia`, `huella-evidencia` (`data-estado`), `contexto-hecho`, `ctx-<via|barrio|hora|dia|sol|clima>`
-(`data-disponible`), `ctx-fuentes`, `ctx-simulado`, `ctx-vacio`, `ctx-no-disponible`, `trazabilidad-analisis`,
+(`data-disponible`), `ctx-fuentes`, `ctx-simulado`, `ctx-vacio`, `ctx-no-disponible`, `relato-ciudadano`, `relato-texto`,
+`relato-sin-dato`, `trazabilidad-analisis`,
 `traza-corrida` (`data-estado`), `traza-barra`, `traza-etapa` (`data-etapa`, `data-estado`), `traza-recaptura`
 (`data-orden`: una línea por foto con la observación de recaptura), `traza-neurocnt`,
 `traza-anteriores`, `traza-vacia`, `decision-firma-verificada` (`data-estado`), `decision-sin-firma`.

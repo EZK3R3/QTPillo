@@ -106,7 +106,16 @@ export const CONTEXTO: ContextoHecho = {
     { nombre: 'osm_overpass', estado: 'simulada', proveedor: 'fixture' },
   ],
   origenDato: 'simulado',
+  relatoCiudadano: null,
 };
+
+/** Relato sintético normal (≤500). */
+export const RELATO_SIMPLE = 'Vi un carro gris parqueado sobre el andén frente al semáforo (sintético).';
+/** Relato hostil: etiquetas, script y URL que el frontend debe leer como texto inerte. */
+export const RELATO_HOSTIL = '<b>Hola</b> <script>alert(1)</script> https://ejemplo.com/x\nsegunda línea';
+/** Relato de exactamente 500 caracteres (el máximo de la captura), con saltos de línea y una URL. */
+const BASE_RELATO_500 = 'Relato sintético con salto de línea y una URL https://ejemplo.com/x\n';
+export const RELATO_500 = BASE_RELATO_500.repeat(Math.ceil(500 / BASE_RELATO_500.length)).slice(0, 500);
 
 export const TRAZA: TrazaAnalisis = {
   corridas: [
@@ -234,3 +243,13 @@ export function expedienteCompleto(parcial: Partial<ExpedienteCompleto> = {}): E
     ...parcial,
   };
 }
+
+/** Expediente con el relato indicado dentro del contexto calculado (o `null` para ausencia honesta). */
+export function expedienteConRelato(relato: string | null): ExpedienteCompleto {
+  return expedienteCompleto({ contexto: { datos: { ...CONTEXTO, relatoCiudadano: relato }, disponible: true } });
+}
+
+/** Expediente con un relato de 500 caracteres (máximo de captura). */
+export const EXPEDIENTE_CON_RELATO = expedienteConRelato(RELATO_500);
+/** Expediente sin relato (nunca escrito o anulado por retención): copy neutro único. */
+export const EXPEDIENTE_SIN_RELATO = expedienteConRelato(null);

@@ -1,6 +1,6 @@
 import { filasCaptura, huellaEvidencia, tamanoHumano, umbralDistanciaM } from './captura.logica';
-import { describirClima, filasContexto, resumenFuentes } from './contexto.logica';
-import { CATALOGO, CONTEXTO, HECHOS, PICO_PLACA, expedienteCompleto, motorPicoPlaca, propuesta } from './expediente.fixtures';
+import { describirClima, filasContexto, resumenFuentes, tieneRelato } from './contexto.logica';
+import { CATALOGO, CONTEXTO, HECHOS, PICO_PLACA, RELATO_500, RELATO_HOSTIL, RELATO_SIMPLE, expedienteCompleto, motorPicoPlaca, propuesta } from './expediente.fixtures';
 import { descripcionLiteral, fichasInfraccion, multa } from './infraccion.logica';
 import {
   coordenadasExif,
@@ -79,6 +79,31 @@ describe('lectura: JSONB tolerantes y sin coordenadas', () => {
     expect(leerC2pa(null)).toBeNull();
     expect(leerCaja([0, 0, 0, 0.2])).toBeNull();
     expect(leerCaja([0.1, 0.1, 0.2, 0.2])).toEqual([0.1, 0.1, 0.2, 0.2]);
+  });
+
+  it('relato del ciudadano: se copia íntegro (500), conserva HTML/URL/saltos y solo-espacios es null', () => {
+    const con500 = leerContexto({ descripcion_ciudadano: RELATO_500 });
+    expect(con500?.relatoCiudadano).toBe(RELATO_500);
+    expect(con500?.relatoCiudadano?.length).toBe(500);
+    const hostil = leerContexto({ descripcion_ciudadano: RELATO_HOSTIL });
+    expect(hostil?.relatoCiudadano).toBe(RELATO_HOSTIL);
+    expect(hostil?.relatoCiudadano).toContain('<script>');
+    expect(hostil?.relatoCiudadano).toContain('https://ejemplo.com/x');
+    expect(hostil?.relatoCiudadano).toContain('\n');
+    expect(leerContexto({ descripcion_ciudadano: RELATO_SIMPLE })?.relatoCiudadano).toBe(RELATO_SIMPLE);
+    expect(leerContexto({ descripcion_ciudadano: null })?.relatoCiudadano).toBeNull();
+    expect(leerContexto({ descripcion_ciudadano: '' })?.relatoCiudadano).toBeNull();
+    expect(leerContexto({ descripcion_ciudadano: '   ' })?.relatoCiudadano).toBeNull();
+    // Fila sin la columna (ausencia de clave): `null` sin lanzar.
+    expect(leerContexto({ barrio: 'La Candelaria' })?.relatoCiudadano).toBeNull();
+  });
+
+  it('tieneRelato: no-blanco cuenta; null, vacío y solo-espacios no', () => {
+    expect(tieneRelato(RELATO_SIMPLE)).toBe(true);
+    expect(tieneRelato('x')).toBe(true);
+    expect(tieneRelato(null)).toBe(false);
+    expect(tieneRelato('')).toBe(false);
+    expect(tieneRelato('   ')).toBe(false);
   });
 
   it('hechos visuales con regiones válidas y las clasificaciones que sustentan', () => {

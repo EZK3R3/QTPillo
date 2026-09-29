@@ -20,7 +20,7 @@ import { ATAJOS_EXPEDIENTE, ATAJOS_GENERALES, ATAJOS_VISOR, AyudaAtajosComponent
 import { DecisionComponent } from './decision.component';
 import type { ResultadoDecision } from './decision/puerto-decision';
 import { ExpedienteComponent } from './expediente.component';
-import { expedienteCompleto } from './expediente/expediente.fixtures';
+import { CONTEXTO, RELATO_HOSTIL, RELATO_SIMPLE, expedienteCompleto, expedienteConRelato } from './expediente/expediente.fixtures';
 import { GuiaEstadosDialogoComponent } from './expediente/guia-estados-dialogo.component';
 import { HistorialesDialogoComponent } from './expediente/historiales-dialogo.component';
 import { MotivoOriginalComponent } from './motivo-original.component';
@@ -242,11 +242,13 @@ interface Opciones {
   apiDisponible?: boolean;
   motivo?: MotivoOriginal | null;
   abrirOriginal?: (id: string, motivo: MotivoOriginal, alRevocar?: () => void) => Promise<OriginalAbierto>;
+  /** Reemplaza la carga del servicio (p. ej. para simular un fallo quién-expide sin relato). */
+  cargar?: () => Promise<ExpedienteCompleto | null>;
 }
 
 async function montar(datos: ExpedienteCompleto, opciones: Opciones = {}) {
   const servicio = {
-    cargar: vi.fn(async () => datos),
+    cargar: vi.fn(opciones.cargar ?? (async () => datos)),
     descargarDerivada: vi.fn(opciones.descargar ?? (async (d: { id: string; ruta: string }) => `blob:${d.ruta.split('/').pop() ?? ''}`)),
     actividadOperativa: vi.fn(async () => ({ filas: [], total: 0, pagina: 0 })),
   };
@@ -958,6 +960,63 @@ describe('ExpedienteComponent', { timeout: 20_000 }, () => {
       await refrescar();
       expect(todos('observacion-recaptura').length).toBeGreaterThan(0);
       expect(servicio.cargar).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('relato del ciudadano (CA-relato-ciudadano-expediente)', () => {
+    it('costura productiva: relato hostil inerte, copy exacto y sin copias al almacenamiento', async () => {
+      const setItem = vi.spyOn(Storage.prototype, 'setItem');
+      const { porTestid, raiz, servicio, decision } = await montar(
+        expedienteCompleto({ contexto: { datos: { ...CONTEXTO, relatoCiudadano: RELATO_HOSTIL }, disponible: true } }),
+      );
+      const bloque = porTestid('relato-ciudadano');
+      expect(bloque).not.toBeNull();
+      expect(bloque?.querySelector('h3')?.textContent).toBe('Relato del ciudadano — no verificado');
+      expect(bloque?.textContent).toContain('Texto escrito por quien reportó.');
+      const texto = porTestid('relato-texto');
+      expect(texto?.textContent).toBe(RELATO_HOSTIL);
+      expect(texto?.querySelectorAll('script, b, a, a[href]').length).toBe(0);
+      expect(raiz.querySelectorAll('[data-testid="relato-texto"] a[href]').length).toBe(0);
+      // El relato no se copia a `localStorage`/`sessionStorage` ni viaja por actividad o decisión.
+      const copias = setItem.mock.calls.map(([, v]) => String(v)).filter((s) => s.includes(RELATO_HOSTIL));
+      expect(copias).toEqual([]);
+      expect(servicio.actividadOperativa).not.toHaveBeenCalled();
+      expect(decision.registrar).not.toHaveBeenCalled();
+    });
+
+    it('sin relato: solo el copy neutro, sin texto', async () => {
+      const { porTestid } = await montar(expedienteConRelato(null));
+      expect(porTestid('relato-sin-dato')?.textContent).toBe('No hay relato disponible para este expediente.');
+      expect(porTestid('relato-texto')).toBeNull();
+    });
+
+    it('error de carga: rige el error global y no hay bloque de relato', async () => {
+      const { porTestid } = await montar(expedienteConRelato(RELATO_SIMPLE), {
+        cargar: async () => {
+          throw new Error('EXP-RED');
+        },
+      });
+      expect(porTestid('expediente-error')).not.toBeNull();
+      expect(porTestid('relato-ciudadano')).toBeNull();
+      expect(porTestid('relato-sin-dato')).toBeNull();
+    });
+
+    it('misma rotulación en dos estados revisables', async () => {
+      for (const estado of ['en_revision', 'recibido'] as const) {
+        TestBed.resetTestingModule();
+        const base = expedienteConRelato(RELATO_SIMPLE);
+        const { porTestid } = await montar({ ...base, reporte: { ...base.reporte, estado } });
+        expect(porTestid('relato-ciudadano')?.querySelector('h3')?.textContent).toBe('Relato del ciudadano — no verificado');
+        expect(porTestid('relato-texto')?.textContent).toBe(RELATO_SIMPLE);
+      }
+    });
+
+    it('visible para validador y administrador (acceso existente, sin guardas nuevas)', async () => {
+      for (const rol of ['validador', 'administrador'] as const) {
+        TestBed.resetTestingModule();
+        const { porTestid } = await montar(expedienteConRelato(RELATO_SIMPLE), { rol });
+        expect(porTestid('relato-texto')?.textContent).toBe(RELATO_SIMPLE);
+      }
     });
   });
 });

@@ -582,6 +582,43 @@ test.describe('expediente en revisión con datos interceptados (E1, E8)', () => 
     return registro;
   }
 
+  test('relato del ciudadano rotulado, texto plano inerte y ausencia honesta', async ({ page }) => {
+    test.setTimeout(120_000);
+    const relato = '<b>Hola</b> <script>alert(1)</script> https://ejemplo.com/x\nsegunda línea';
+    const registro = await abrirExpediente(page, { ...reportesBase(), descripcion_ciudadano: relato });
+
+    await page.locator('#exp-contexto').scrollIntoViewIfNeeded();
+    const bloque = page.getByTestId('relato-ciudadano');
+    await expect(bloque).toBeVisible();
+    await expect(bloque).toContainText('Relato del ciudadano — no verificado');
+    await expect(bloque).toContainText('Texto escrito por quien reportó.');
+    await expect(bloque).toContainText('El sistema no lo comprobó.');
+    const texto = page.getByTestId('relato-texto');
+    await expect(texto).toContainText('<script>alert(1)</script>');
+    await expect(texto).toContainText('https://ejemplo.com/x');
+    await expect(texto.locator('a[href], script, b')).toHaveCount(0);
+    await expect(page.getByTestId('relato-sin-dato')).toHaveCount(0);
+
+    expect(registro.escrituras).toEqual([]);
+    expect(registro.storageNoPermitido).toEqual([]);
+    expect(registro.authRed).toEqual([]);
+    expect(registro.sinFixture).toEqual([]);
+  });
+
+  test('sin relato: ausencia honesta con copy neutro', async ({ page }) => {
+    test.setTimeout(120_000);
+    const registro = await abrirExpediente(page, reportesBase());
+
+    await page.locator('#exp-contexto').scrollIntoViewIfNeeded();
+    await expect(page.getByTestId('relato-sin-dato')).toContainText('No hay relato disponible para este expediente.');
+    await expect(page.getByTestId('relato-texto')).toHaveCount(0);
+
+    expect(registro.escrituras).toEqual([]);
+    expect(registro.storageNoPermitido).toEqual([]);
+    expect(registro.authRed).toEqual([]);
+    expect(registro.sinFixture).toEqual([]);
+  });
+
   test('error_analisis no propio: solo Devolver disponible y cada bloqueo explica el motivo al pasar, enfocar y tocar', async ({ page }) => {
     test.setTimeout(120_000);
     const errores: string[] = [];

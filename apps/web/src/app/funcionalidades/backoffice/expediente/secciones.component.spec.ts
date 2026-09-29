@@ -6,7 +6,7 @@ import { vi } from 'vitest';
 
 import { CabeceraExpedienteComponent } from './cabecera-expediente.component';
 import { ContextoHechoComponent } from './contexto-hecho.component';
-import { CATALOGO, CONTEXTO, HECHOS, PICO_PLACA, TRAZA, expedienteCompleto, motorPicoPlaca, propuesta } from './expediente.fixtures';
+import { CATALOGO, CONTEXTO, HECHOS, PICO_PLACA, RELATO_HOSTIL, RELATO_SIMPLE, TRAZA, expedienteCompleto, motorPicoPlaca, propuesta } from './expediente.fixtures';
 import { FichaInfraccionComponent } from './ficha-infraccion.component';
 import { CLAVE_GUIA_ABIERTA, GuiaEstadoComponent } from './guia-estado.component';
 import { GuiaEstadosDialogoComponent } from './guia-estados-dialogo.component';
@@ -323,6 +323,46 @@ describe('ContextoHechoComponent', () => {
     expect(parcial.porTestid('ctx-clima')?.dataset['disponible']).toBe('false');
     expect(parcial.porTestid('ctx-clima')?.textContent).toContain('No disponible');
     expect(parcial.porTestid('ctx-simulado')).toBeNull();
+  });
+
+  it('relato rotulado: hostil inerte, sin etiquetas activas ni enlaces', async () => {
+    const { porTestid, raiz } = await pintar(ContextoHechoComponent, {
+      lectura: { datos: { ...CONTEXTO, relatoCiudadano: RELATO_HOSTIL }, disponible: true },
+    });
+    const bloque = porTestid('relato-ciudadano');
+    expect(bloque).not.toBeNull();
+    expect(bloque?.querySelector('h3')?.textContent).toBe('Relato del ciudadano — no verificado');
+    expect(bloque?.textContent).toContain('Texto escrito por quien reportó.');
+    expect(bloque?.textContent).toContain(
+      'El sistema no lo comprobó. No es evidencia ni resultado del análisis y no modifica propuestas, puntaje ni decisión.',
+    );
+    const texto = porTestid('relato-texto');
+    expect(texto?.textContent).toBe(RELATO_HOSTIL);
+    expect(texto?.querySelectorAll('script, b, a').length).toBe(0);
+    expect(raiz.querySelectorAll('[data-testid="relato-texto"] a[href]').length).toBe(0);
+    expect(porTestid('relato-sin-dato')).toBeNull();
+    // El «no verificado» es texto, no color de éxito ni sello.
+    expect(texto?.classList.contains('relato-texto')).toBe(true);
+  });
+
+  it('relato presente: muestra el texto íntegro y separado del contexto calculado', async () => {
+    const { porTestid } = await pintar(ContextoHechoComponent, {
+      lectura: { datos: { ...CONTEXTO, relatoCiudadano: RELATO_SIMPLE }, disponible: true },
+    });
+    expect(porTestid('relato-texto')?.textContent).toBe(RELATO_SIMPLE);
+    expect(porTestid('ctx-via')).not.toBeNull();
+  });
+
+  it('sin relato: solo el copy neutro, sin texto inventado ni reconstrucción', async () => {
+    const { porTestid } = await pintar(ContextoHechoComponent, { lectura: { datos: { ...CONTEXTO, relatoCiudadano: null }, disponible: true } });
+    expect(porTestid('relato-sin-dato')?.textContent).toBe('No hay relato disponible para este expediente.');
+    expect(porTestid('relato-texto')).toBeNull();
+  });
+
+  it('sin contexto calculado no hay bloque de relato (no se presenta la ausencia como relato)', async () => {
+    const sinRol = await pintar(ContextoHechoComponent, { lectura: { datos: null, disponible: false } });
+    expect(sinRol.porTestid('relato-ciudadano')).toBeNull();
+    expect(sinRol.porTestid('relato-sin-dato')).toBeNull();
   });
 });
 

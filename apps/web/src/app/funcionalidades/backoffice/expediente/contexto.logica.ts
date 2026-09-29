@@ -7,6 +7,11 @@ import type { ContextoHecho } from './modelo';
 
 export const NO_DISPONIBLE = 'No disponible';
 
+/** ¿Hay relato del ciudadano para mostrar? Un texto solo-espacios cuenta como sin relato (nunca se recorta ni se completa). */
+export function tieneRelato(relato: string | null): boolean {
+  return typeof relato === 'string' && relato.trim() !== '';
+}
+
 /** Códigos de tiempo WMO (Open-Meteo) agrupados en palabras. */
 export function describirClima(codigo: number | null): string | null {
   if (codigo === null) return null;
