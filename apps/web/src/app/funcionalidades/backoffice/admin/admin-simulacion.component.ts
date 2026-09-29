@@ -1,137 +1,77 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { ChangeDetectionStrategy, Component, computed } from '@angular/core';
 
 import { AvisoComponent } from '../../../compartido/ui/aviso.component';
-import { formatearFechaHora } from '../../../compartido/ui/formato-es-co';
-import { HashComponent } from '../../../compartido/ui/hash.component';
-import { AdminSimulacionService, TAMANO_PAGINA_SIMULACION, type AnalisisPendiente } from '../servicios/admin-simulacion.service';
-import { EscrituraAdminService, type AvisoAdmin } from './escritura-admin.service';
+import { NOTA_VIGENCIA_PIPELINE, PASOS_PIPELINE } from './simulacion-pipeline.logica';
 import { SeccionAdminComponent } from './seccion-admin.component';
 
 /**
- * Simulación (E6.2): corridas pendientes del worker que la administración puede reservar para el
- * simulador con `reservar_analisis_simulacion`. Una corrida reservada queda como simulada para
- * siempre y el worker deja de verla; por eso se confirma con ese aviso antes de cada reserva.
+ * Simulación (E6.2): explicación visual general del pipeline de análisis en 7 fases, en lenguaje sencillo.
+ * Es una vista presentacional y estática: no inyecta servicios, no consulta ni escribe la base y no
+ * muestra el recorrido de un expediente. La reserva operativa y su simulador ya no forman parte de esta
+ * ruta; el simulador CLI (`services/simulador`) sigue existiendo fuera de ella.
  */
 @Component({
   selector: 'qx-admin-simulacion',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [SeccionAdminComponent, AvisoComponent, HashComponent, RouterLink],
+  imports: [SeccionAdminComponent, AvisoComponent],
   template: `
     <qx-seccion-admin
       ruta="simulacion"
       titulo="Simulación"
-      descripcion="Corridas de análisis pendientes que el worker todavía no tomó. Reservar una la entrega al simulador."
-      frase="Muestra las corridas de análisis pendientes que pueden reservarse para el simulador; una corrida reservada queda marcada como simulada."
-      [cargando]="cargando()"
-      [vacio]="!cargando() && filas().length === 0 && pagina() === 0"
+      descripcion="Cómo funciona, en general, el análisis de un expediente: una explicación paso a paso, sin datos reales."
+      frase="Explica las fases generales del análisis con sus comprobaciones."
+      [cargando]="false"
+      [vacio]="sinContenido()"
     >
       <div cabecera class="cabecera">
-        <qx-aviso tono="warning" titulo="Las corridas reservadas son simuladas" testid="aviso-simulacion">
-          Una corrida reservada la procesa el simulador y todos sus resultados quedan como simulados; nunca cuentan como reales y el worker deja de verla. Si otro equipo está procesando corridas, avísale antes de reservar.
+        <qx-aviso tono="info" titulo="Una explicación general, no un caso real" testid="aviso-pipeline-general">
+          Esto muestra cómo funciona el pipeline en general, no el estado de un expediente ni un análisis en tiempo real.
         </qx-aviso>
-        @if (aviso(); as a) {
-          <qx-aviso [tono]="a.tono" [titulo]="a.titulo" [descartable]="true" (descartado)="aviso.set(null)" testid="admin-aviso">{{ a.texto }}</qx-aviso>
+        @if (sinContenido()) {
+          <qx-aviso tono="danger" titulo="No pudimos mostrar la explicación" testid="aviso-pipeline-no-disponible">
+            Informá el problema a administración. Podés seguir usando el resto del Backoffice con normalidad.
+          </qx-aviso>
         }
       </div>
 
-      <div class="envoltura">
-        <table class="tabla" data-testid="tabla-analisis-pendientes">
-          <thead>
-            <tr>
-              <th scope="col">Corrida</th><th scope="col">Expediente</th><th scope="col">Versión</th><th scope="col">Creada</th>
-              <th scope="col"><span class="qx-visually-hidden">Acción</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (a of filas(); track a.id) {
-              <tr>
-                <td><qx-hash [valor]="a.id" etiqueta="id de la corrida" [copiable]="false" /></td>
-                <td><a class="mono" [routerLink]="['/backoffice', a.reporteId]">{{ a.reporteId.slice(0, 8) }}…</a></td>
-                <td class="mono">v{{ a.version }}</td>
-                <td>{{ fecha(a.creadoEn) }}</td>
-                <td class="acciones">
-                  <button type="button" class="aplicar" [disabled]="ocupado()" (click)="reservar(a)" data-testid="btn-reservar-simulacion">Reservar para simulación</button>
-                </td>
-              </tr>
-            } @empty {
-              <tr><td colspan="5" class="nota">No hay más corridas pendientes en esta página.</td></tr>
+      <ol class="pipeline" data-testid="guia-pipeline" aria-label="Fases generales del análisis">
+        @for (p of pasos(); track p.id) {
+          <li [attr.data-testid]="'paso-pipeline-' + p.id">
+            <h3>{{ $index + 1 }}. {{ p.titulo }}</h3>
+            <p>{{ p.queHace }}</p>
+            <p class="limite">{{ p.queNoHace }}</p>
+            @if (p.comprobaciones.length) {
+              <details>
+                <summary>Qué se comprueba en esta fase</summary>
+                <ul>
+                  @for (c of p.comprobaciones; track c) {
+                    <li>{{ c }}</li>
+                  }
+                </ul>
+              </details>
             }
-          </tbody>
-        </table>
-      </div>
-      <div class="paginacion">
-        <span class="nota">Página {{ pagina() + 1 }} · {{ tamano }} por página</span>
-        <button type="button" [disabled]="pagina() === 0 || cargando()" (click)="irA(pagina() - 1)" data-testid="btn-pagina-anterior">Anterior</button>
-        <button type="button" [disabled]="!hayMas() || cargando()" (click)="irA(pagina() + 1)" data-testid="btn-pagina-siguiente">Siguiente</button>
-      </div>
+          </li>
+        }
+      </ol>
+      <p class="nota">{{ notaVigencia() }}</p>
     </qx-seccion-admin>
   `,
   styles: `
     .cabecera { display: grid; gap: var(--qx-space-3); }
-    .paginacion button {
-      min-height: var(--qx-tap-min); padding: 0 var(--qx-space-3); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius-sm);
-      background: var(--qx-bg); color: var(--qx-text-body); cursor: pointer;
+    .pipeline { list-style: none; margin: 0; padding: 0 0 0 var(--qx-space-4); border-left: 2px solid var(--qx-border-soft); display: grid; gap: var(--qx-space-4); }
+    .pipeline li { position: relative; }
+    .pipeline li::before {
+      content: ''; position: absolute; left: calc(-1 * var(--qx-space-4) - 5px); top: 6px; width: 8px; height: 8px;
+      border-radius: 50%; background: var(--qx-info-fill);
     }
-    .paginacion button:disabled { opacity: 0.55; cursor: not-allowed; }
-    a { color: var(--qx-text-link); }
+    .pipeline h3 { margin: 0 0 var(--qx-space-1); font-size: var(--qx-size-h3); }
+    .pipeline p { margin: 0; }
+    .limite, .nota { color: var(--qx-text-muted); font-size: var(--qx-size-sm); }
+    summary { cursor: pointer; color: var(--qx-text-link); font-size: var(--qx-size-sm); }
   `,
 })
 export class AdminSimulacionComponent {
-  private readonly servicio = inject(AdminSimulacionService);
-  private readonly escritura = inject(EscrituraAdminService);
-
-  protected readonly tamano = TAMANO_PAGINA_SIMULACION;
-  protected readonly fecha = formatearFechaHora;
-
-  protected readonly cargando = signal(true);
-  protected readonly ocupado = signal(false);
-  protected readonly aviso = signal<AvisoAdmin | null>(null);
-  protected readonly pagina = signal(0);
-  protected readonly filas = signal<AnalisisPendiente[]>([]);
-  protected readonly hayMas = signal(false);
-
-  constructor() {
-    void this.cargar();
-  }
-
-  protected irA(pagina: number): void {
-    if (pagina < 0) return;
-    this.pagina.set(pagina);
-    void this.cargar();
-  }
-
-  protected async reservar(a: AnalisisPendiente): Promise<void> {
-    const resultado = await this.escritura.ejecutar(
-      {
-        titulo: 'Reservar la corrida para simulación',
-        filas: [
-          { etiqueta: 'Corrida', valor: a.id },
-          { etiqueta: 'Expediente', valor: a.reporteId },
-        ],
-        aviso: 'La corrida se procesará como simulada y el worker dejará de verla. Sus resultados nunca contarán como reales y la reserva no se deshace.',
-        textoConfirmar: 'Reservar',
-        peligro: true,
-      },
-      () => this.servicio.reservar(a.id),
-      `Corrida ${a.id.slice(0, 8)}… reservada para el simulador.`,
-      this.aviso,
-      this.ocupado,
-      'No se reservó la corrida',
-    );
-    if (resultado.hecho) await this.cargar();
-  }
-
-  private async cargar(): Promise<void> {
-    this.cargando.set(true);
-    try {
-      const { filas, hayMas } = await this.servicio.pendientes(this.pagina());
-      this.filas.set(filas);
-      this.hayMas.set(hayMas);
-    } catch (e) {
-      this.aviso.set(this.escritura.fallo(e, 'No pudimos cargar las corridas pendientes'));
-    } finally {
-      this.cargando.set(false);
-    }
-  }
+  protected readonly pasos = computed(() => PASOS_PIPELINE);
+  protected readonly sinContenido = computed(() => PASOS_PIPELINE.length === 0);
+  protected readonly notaVigencia = computed(() => NOTA_VIGENCIA_PIPELINE);
 }
