@@ -274,6 +274,7 @@ const SECCIONES: readonly { readonly id: string; readonly etiqueta: string }[] =
 
                 <section aria-labelledby="exp-analisis">
                   <h2 id="exp-analisis" tabindex="-1">Trazabilidad del análisis</h2>
+                  <p class="bajada" data-testid="traza-bajada">Corridas y comprobaciones realizadas para este expediente</p>
                   @defer (on viewport; on idle) {
                     <qx-trazabilidad-analisis [lectura]="d.traza ?? sinTraza" [recapturas]="recapturasTraza()" [errorAnalisisRecurrente]="errorAnalisisRecurrente()" />
                   } @placeholder {
@@ -361,6 +362,7 @@ const SECCIONES: readonly { readonly id: string; readonly etiqueta: string }[] =
     h2:focus { outline: none; }
     h2:focus-visible { box-shadow: var(--qx-focus-ring); border-radius: var(--qx-radius-sm); }
     .sub { margin: var(--qx-space-2) 0 0; font-size: var(--qx-size-sm); }
+    .bajada { margin: 4px 0 0; font-size: var(--qx-size-xs); color: var(--qx-text-muted); }
     .nota { margin: 0; font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
     .decision-previa { margin: 0 0 var(--qx-space-2); font-size: var(--qx-size-sm); }
     .decision-previa p { margin: 0; }

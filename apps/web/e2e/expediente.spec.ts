@@ -385,8 +385,14 @@ test.describe('expediente en revisión con datos interceptados (E1, E8)', () => 
     await expect(captura).toContainText('Comprobación de los archivos originales');
     await expect(captura).not.toContainText('SHA-256');
     await page.locator('#exp-analisis').scrollIntoViewIfNeeded();
+    // La bajada vive en el dueño del título (fuera del `@defer`) y explica qué traza la sección.
+    await expect(page.getByTestId('traza-bajada')).toHaveText('Corridas y comprobaciones realizadas para este expediente');
     const traza = page.getByTestId('trazabilidad-analisis');
-    await expect(traza).toContainText('Análisis actual · versión 1');
+    // Cabecera por niveles: principal (resultado + estado), intermedio (versión/intento) y fecha menor.
+    await expect(traza).toContainText('Análisis actual');
+    await expect(page.getByTestId('traza-estado')).toHaveText('Terminado');
+    await expect(traza).toContainText('Versión 1');
+    await expect(traza).toContainText('intento 1 de 3');
     await expect(traza).not.toContainText('pipeline');
 
     // Cadena de custodia íntegra: la banda es la única afirmación de integridad. Sin
@@ -844,13 +850,28 @@ test.describe('expediente en revisión con datos interceptados (E1, E8)', () => 
     const bloque = page.getByTestId('relato-ciudadano');
     await expect(bloque).toBeVisible();
     await expect(bloque).toContainText('Relato del ciudadano — no verificado');
-    await expect(bloque).toContainText('Texto escrito por quien reportó.');
+    // Rótulo de autoría del recuadro (la procedencia ya no es una línea suelta, sin duplicar la autoría).
+    const recuadro = page.locator('[data-testid="relato-ciudadano"] .relato-recuadro');
+    await expect(recuadro).toBeVisible();
+    await expect(page.getByTestId('relato-rotulo')).toHaveText('Lo que escribió quien reportó');
     await expect(bloque).toContainText('El sistema no lo comprobó.');
     const texto = page.getByTestId('relato-texto');
     await expect(texto).toContainText('<script>alert(1)</script>');
     await expect(texto).toContainText('https://ejemplo.com/x');
     await expect(texto.locator('a[href], script, b')).toHaveCount(0);
     await expect(page.getByTestId('relato-sin-dato')).toHaveCount(0);
+    // Peso principal del relato: color/tamaño de texto principal, por encima de la advertencia secundaria
+    // (superficie neutra; sin semántica de éxito/evidencia).
+    const estilosTexto = await texto.evaluate((el) => {
+      const s = getComputedStyle(el);
+      return { color: s.color, fontSize: s.fontSize };
+    });
+    const estilosAdvertencia = await page.locator('[data-testid="relato-ciudadano"] .advertencia').evaluate((el) => {
+      const s = getComputedStyle(el);
+      return { color: s.color, fontSize: s.fontSize };
+    });
+    expect(estilosTexto.color).not.toBe(estilosAdvertencia.color);
+    expect(estilosTexto.fontSize).not.toBe(estilosAdvertencia.fontSize);
 
     expect(registro.escrituras).toEqual([]);
     expect(registro.storageNoPermitido).toEqual([]);
@@ -1172,9 +1193,16 @@ test.describe('expediente sin evaluación vigente o con error de análisis (E15,
 
       // Resumen del fallo: corrida v2, código y finalización; sin diagnóstico bruto.
       await page.locator('#exp-analisis').scrollIntoViewIfNeeded();
-      await expect(page.getByTestId('traza-corrida')).toContainText('Análisis actual · versión 2');
+      await expect(page.getByTestId('traza-corrida')).toContainText('Análisis actual');
+      await expect(page.getByTestId('traza-corrida')).toContainText('Versión 2');
       await expect(page.getByTestId('traza-corrida')).toContainText('senal_bloqueante_no_calculable');
       await expect(page.getByTestId('traza-finalizado')).not.toHaveText('');
+      // El aviso de fallo conserva presencia propia y queda por encima de la fecha (nivel menor).
+      const avisoFallo = page.getByTestId('traza-corrida').locator('.error');
+      await expect(avisoFallo).toBeVisible();
+      const cajaAviso = await avisoFallo.boundingBox();
+      const cajaFecha = await page.getByTestId('traza-finalizado').boundingBox();
+      expect(cajaAviso!.y).toBeLessThan(cajaFecha!.y);
       await expect(page.locator('#exp-analisis')).not.toContainText('detalle técnico crudo');
 
       // El formulario de rechazo se completa sin score y sin enviar.

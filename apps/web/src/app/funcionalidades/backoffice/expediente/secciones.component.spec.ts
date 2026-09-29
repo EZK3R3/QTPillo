@@ -567,24 +567,37 @@ describe('ContextoHechoComponent', () => {
     expect(parcial.porTestid('ctx-simulado')).toBeNull();
   });
 
-  it('relato rotulado: hostil inerte, sin etiquetas activas ni enlaces', async () => {
+  it('relato rotulado: recuadro neutro, hostil inerte, sin etiquetas activas ni enlaces', async () => {
     const { porTestid, raiz } = await pintar(ContextoHechoComponent, {
       lectura: { datos: { ...CONTEXTO, relatoCiudadano: RELATO_HOSTIL }, disponible: true },
     });
     const bloque = porTestid('relato-ciudadano');
     expect(bloque).not.toBeNull();
     expect(bloque?.querySelector('h3')?.textContent).toBe('Relato del ciudadano — no verificado');
-    expect(bloque?.textContent).toContain('Texto escrito por quien reportó.');
-    expect(bloque?.textContent).toContain(
-      'El sistema no lo comprobó. No es evidencia ni resultado del análisis y no modifica propuestas, puntaje ni decisión.',
-    );
+    // La procedencia deja de ser línea suelta: es el rótulo del recuadro, sin duplicar la autoría.
+    const rotulo = porTestid('relato-rotulo');
+    expect(rotulo?.textContent).toBe('Lo que escribió quien reportó');
+    const cuadro = rotulo?.closest('.relato-recuadro');
+    expect(cuadro).not.toBeNull();
+    // La autoría se menciona una sola vez (rótulo del recuadro), sin procedencia duplicada.
+    expect((bloque?.textContent ?? '').match(/Lo que escribió quien reportó/g) ?? []).toHaveLength(1);
     const texto = porTestid('relato-texto');
+    expect(texto?.parentElement).toBe(cuadro);
+    // Peso principal sin semántica de éxito/evidencia: texto plano con la clase del relato.
+    expect(texto?.className).toBe('relato-texto');
     expect(texto?.textContent).toBe(RELATO_HOSTIL);
     expect(texto?.querySelectorAll('script, b, a').length).toBe(0);
     expect(raiz.querySelectorAll('[data-testid="relato-texto"] a[href]').length).toBe(0);
+    // La advertencia queda fuera del recuadro, como explicación secundaria, después del texto.
+    const advertencia = bloque?.querySelector('.advertencia');
+    expect(advertencia?.closest('.relato-recuadro')).toBeNull();
+    expect(advertencia?.textContent).toBe(
+      'El sistema no lo comprobó. No es evidencia ni resultado del análisis y no modifica propuestas, puntaje ni decisión.',
+    );
+    // Orden DOM visible: rótulo → texto → advertencia.
+    expect(((rotulo as Node).compareDocumentPosition(texto as Node) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0).toBe(true);
+    expect((((texto as Node).compareDocumentPosition(advertencia as Node) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0)).toBe(true);
     expect(porTestid('relato-sin-dato')).toBeNull();
-    // El «no verificado» es texto, no color de éxito ni sello.
-    expect(texto?.classList.contains('relato-texto')).toBe(true);
   });
 
   it('relato presente: muestra el texto íntegro y separado del contexto calculado', async () => {
@@ -595,10 +608,13 @@ describe('ContextoHechoComponent', () => {
     expect(porTestid('ctx-via')).not.toBeNull();
   });
 
-  it('sin relato: solo el copy neutro, sin texto inventado ni reconstrucción', async () => {
+  it('sin relato: solo el copy neutro, sin recuadro ni rótulo ni texto inventado', async () => {
     const { porTestid } = await pintar(ContextoHechoComponent, { lectura: { datos: { ...CONTEXTO, relatoCiudadano: null }, disponible: true } });
     expect(porTestid('relato-sin-dato')?.textContent).toBe('No hay relato disponible para este expediente.');
     expect(porTestid('relato-texto')).toBeNull();
+    expect(porTestid('relato-rotulo')).toBeNull();
+    expect(porTestid('relato-ciudadano')?.querySelector('.relato-recuadro')).toBeNull();
+    expect(porTestid('relato-ciudadano')?.querySelector('h3')?.textContent).toBe('Relato del ciudadano — no verificado');
   });
 
   it('sin contexto calculado no hay bloque de relato (no se presenta la ausencia como relato)', async () => {
@@ -688,13 +704,18 @@ describe('MetadatosCapturaComponent', () => {
 });
 
 describe('TrazabilidadAnalisisComponent', () => {
-  it('análisis vigente en lenguaje operativo: estado, barra de comprobaciones, detalle, análisis visual y datos simulados', async () => {
+  it('análisis vigente en lenguaje operativo: estado principal, identificación y fecha, barra, detalle y datos simulados', async () => {
     const { porTestid, todos, raiz } = await pintar(TrazabilidadAnalisisComponent, { lectura: { datos: TRAZA, disponible: true } });
     expect(porTestid('traza-corrida')?.dataset['estado']).toBe('completado');
-    expect(porTestid('traza-corrida')?.textContent).toContain('Análisis actual · versión 1');
-    expect(porTestid('traza-corrida')?.textContent).toContain('Terminado');
+    // Nivel principal: resultado + estado con su etiqueta humana.
+    expect(porTestid('traza-corrida')?.textContent).toContain('Análisis actual');
+    expect(porTestid('traza-estado')?.textContent).toBe('Terminado');
+    // Nivel intermedio (versión/intento) y fecha en el nivel menor: no se oculta ningún valor.
+    expect(porTestid('traza-corrida')?.textContent).toContain('Versión 1');
     expect(porTestid('traza-corrida')?.textContent).toContain('intento 1 de 3');
     expect(porTestid('traza-corrida')?.textContent).toContain('datos simulados');
+    expect(porTestid('traza-finalizado')?.textContent).not.toBe('');
+    expect(porTestid('traza-corrida')?.textContent).toContain('Finalizó');
     expect(raiz.textContent).toContain('El análisis terminó con un resultado');
     expect(porTestid('traza-barra')?.children).toHaveLength(3);
     const etapas = todos('traza-etapa');
@@ -704,6 +725,44 @@ describe('TrazabilidadAnalisisComponent', () => {
     expect(raiz.textContent).not.toContain('fallo_productor');
     expect(porTestid('traza-neurocnt')?.textContent).toContain('Análisis visual adicional');
     expect(porTestid('traza-neurocnt')?.textContent).toContain('No se evaluó uso del casco porque capacidad deshabilitada');
+  });
+
+  it('el aviso de fallo conserva presencia propia (sin clase nota) tras el principal; sin finalización no hay línea de fecha', async () => {
+    const fallida = {
+      ...TRAZA,
+      corridas: [{ ...TRAZA.corridas[0], estado: 'fallido' as const, errorCodigo: 'E-123', finalizadoEn: null, origenDato: 'real' as const }],
+    };
+    const { porTestid } = await pintar(TrazabilidadAnalisisComponent, { lectura: { datos: fallida, disponible: true } });
+    const corrida = porTestid('traza-corrida');
+    expect(corrida?.dataset['estado']).toBe('fallido');
+    const aviso = corrida?.querySelector('.error');
+    expect(aviso?.textContent).toContain('El análisis necesita atención. Informá el expediente y el código E-123.');
+    // No queda al nivel de la fecha ni con la clase de nota secundaria.
+    expect(aviso?.classList.contains('nota')).toBe(false);
+    expect(porTestid('traza-finalizado')).toBeNull();
+    expect(corrida?.textContent).not.toContain('Finalizó');
+    // El aviso precede a la identificación de la corrida (nivel intermedio).
+    const identidad = corrida?.querySelector('.identidad');
+    expect((((aviso as Node).compareDocumentPosition(identidad as Node)) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0).toBe(true);
+  });
+
+  it('cada estado se lee con su etiqueta humana en el nivel principal, sin aprobación implícita', async () => {
+    const estados = [
+      ['pendiente', 'En espera'],
+      ['en_proceso', 'En curso'],
+      ['completado', 'Terminado'],
+      ['incompleto', 'Necesita revisión'],
+      ['fallido', 'No se completó'],
+      ['cancelado', 'Cancelado'],
+    ] as const;
+    for (const [estado, etiqueta] of estados) {
+      TestBed.resetTestingModule();
+      const datos = { ...TRAZA, corridas: [{ ...TRAZA.corridas[0], estado }] };
+      const { porTestid } = await pintar(TrazabilidadAnalisisComponent, { lectura: { datos, disponible: true } });
+      // El estado es texto legible con su etiqueta humana; no se presenta como aprobación del caso.
+      expect(porTestid('traza-estado')?.textContent, estado).toBe(etiqueta);
+      expect(porTestid('traza-estado')?.textContent?.toLowerCase(), estado).not.toContain('aprobado');
+    }
   });
 
   it('sin análisis visibles y sin permiso: mensaje neutral', async () => {

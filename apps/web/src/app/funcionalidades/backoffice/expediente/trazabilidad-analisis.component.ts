@@ -27,16 +27,19 @@ import {
       <p class="nota">No pudimos consultar la trazabilidad del análisis en este momento.</p>
     } @else if (vigente(); as c) {
       <p class="corrida" data-testid="traza-corrida" [attr.data-estado]="c.estado">
-        <strong>Análisis actual · versión {{ c.version }}</strong> · intento {{ c.intento }} de {{ c.maxIntentos }} ·
-        <span class="estado">{{ etiqueta(c.estado) }}</span>
+        <span class="principal">
+          <strong>Análisis actual</strong>
+          <span class="estado" data-testid="traza-estado">{{ etiqueta(c.estado) }}</span>
+        </span>
         @if (c.origenDato === 'simulado') {
           <span class="simulado">datos simulados</span>
         }
         @if (c.errorCodigo) {
-          · <span class="error">El análisis necesita atención. Informá el expediente y el código {{ c.errorCodigo }}.</span>
+          <span class="error">El análisis necesita atención. Informá el expediente y el código {{ c.errorCodigo }}.</span>
         }
+        <span class="identidad">Versión {{ c.version }} · intento {{ c.intento }} de {{ c.maxIntentos }}</span>
         @if (c.finalizadoEn) {
-          · finalizó <span class="mono" data-testid="traza-finalizado">{{ fecha(c.finalizadoEn) }}</span>
+          <span class="fecha-menor">Finalizó <span class="mono" data-testid="traza-finalizado">{{ fecha(c.finalizadoEn) }}</span></span>
         }
       </p>
       <p class="nota">{{ significado(c.estado) }}</p>
@@ -101,7 +104,12 @@ import {
     :host { display: flex; flex-direction: column; gap: var(--qx-space-2); font-size: var(--qx-size-sm); }
     p { margin: 0; }
     .corrida { color: var(--qx-text); }
-    .estado { font-family: var(--qx-font-mono); }
+    /* Jerarquía por peso/orden/tamaño: principal (resultado + estado), intermedio (versión/intento) y fecha menor. */
+    .principal { display: block; }
+    .principal strong { font-weight: var(--qx-weight-bold); }
+    .estado { display: inline-block; margin-left: 4px; font-family: var(--qx-font-mono); font-weight: var(--qx-weight-bold); }
+    .identidad { display: block; margin-top: 2px; color: var(--qx-text-body); font-size: var(--qx-size-xs); }
+    .fecha-menor { display: block; margin-top: 2px; color: var(--qx-text-muted); font-size: var(--qx-size-xs); }
     .mono { font-family: var(--qx-font-mono); }
     .simulado { margin-left: 4px; padding: 0 6px; border-radius: var(--qx-radius-sm); background: var(--qx-warning-bg); color: var(--qx-warning); font-size: var(--qx-size-xs); font-weight: var(--qx-weight-bold); }
     .error { color: var(--qx-danger); }
