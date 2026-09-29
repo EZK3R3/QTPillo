@@ -2225,6 +2225,87 @@ components:
       - verificado_en
       title: VerificacionExpedienteV1
       type: object
+    VozEstadoV1:
+      additionalProperties: false
+      properties:
+        disponible:
+          description: true solo cuando POST /v1/voz/audio puede sintetizar.
+          title: Disponible
+          type: boolean
+        idioma:
+          description: Etiqueta BCP 47 del idioma de la voz, por ejemplo es-ES.
+          maxLength: 16
+          minLength: 2
+          pattern: ^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$
+          title: Idioma
+          type: string
+        max_caracteres:
+          description: Caracteres admitidos por petición en voz_solicitud.v1.texto.
+          maximum: 1000.0
+          minimum: 1.0
+          title: Max Caracteres
+          type: integer
+        velocidades:
+          description: Velocidades que admite voz_solicitud.v1.velocidad, de menor a mayor.
+          items:
+            enum:
+            - 0.75
+            - 1
+            - 1.25
+            type: number
+          maxItems: 3
+          minItems: 1
+          title: Velocidades
+          type: array
+        version:
+          const: 1
+          title: Version
+          type: integer
+        voz:
+          description: Nombre de la voz configurada, por ejemplo es_ES-carlfm-x_low; se publica aunque no esté disponible.
+          maxLength: 64
+          minLength: 1
+          pattern: ^[A-Za-z0-9._-]{1,64}$
+          title: Voz
+          type: string
+      required:
+      - version
+      - disponible
+      - voz
+      - idioma
+      - max_caracteres
+      - velocidades
+      title: VozEstadoV1
+      type: object
+    VozSolicitudV1:
+      additionalProperties: false
+      properties:
+        texto:
+          description: Texto a leer, de 1 a 300 caracteres con al menos uno que no sea espacio.
+          maxLength: 300
+          minLength: 1
+          pattern: \S
+          title: Texto
+          type: string
+        velocidad:
+          description: 'Velocidad de lectura relativa a la natural de la voz: 0.75 más lenta, 1 natural, 1.25 más
+            rápida.'
+          enum:
+          - 0.75
+          - 1
+          - 1.25
+          title: Velocidad
+          type: number
+        version:
+          const: 1
+          title: Version
+          type: integer
+      required:
+      - version
+      - texto
+      - velocidad
+      title: VozSolicitudV1
+      type: object
     qtpillo_contratos__asistente_consulta_v1__Llamada:
       additionalProperties: false
       properties:
@@ -3517,6 +3598,81 @@ paths:
       summary: Verificacion publica de un expediente
       tags:
       - verificacion
+  /v1/voz:
+    get:
+      description: 'Dice si POST /v1/voz/audio puede sintetizar en este proceso y con que limites: nombre de la
+        voz, idioma, caracteres por peticion y velocidades. disponible es false mientras el modelo carga al arrancar,
+        sin modelo, si no cargo o con la voz deshabilitada; la web usa entonces la voz del dispositivo. Publica
+        sin credencial y con Cache-Control: no-store.'
+      operationId: estadoVoz
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VozEstadoV1'
+          description: 'Estado de la voz (voz_estado.v1), con Cache-Control: no-store.'
+      security: []
+      summary: Estado de la voz de QTPillo
+      tags:
+      - voz
+  /v1/voz/audio:
+    post:
+      description: 'Sintetiza en el servidor, con la voz de QTPillo (Piper es_ES-carlfm-x_low, ONNX en CPU), una
+        frase de la pantalla y la devuelve en audio/wav. La web pide una frase a la vez. Lo que se lee, ya normalizado,
+        tiene un tope (600 caracteres y 6 frases por defecto) y el limite cobra esos caracteres. Sin Authorization
+        responde igual; con el JWT de una sesion, los limites cuentan por persona en lugar de por direccion de red.
+        No guarda el texto ni el audio y responde con Cache-Control: no-store.'
+      operationId: sintetizarVoz
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VozSolicitudV1'
+        required: true
+      responses:
+        '200':
+          content:
+            audio/wav:
+              schema:
+                contentMediaType: audio/wav
+                type: string
+          description: WAV RIFF PCM de 16 bits, mono, a la frecuencia del modelo (16000 Hz para es_ES-carlfm-x_low).
+        '413':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: Cuerpo de mas de 65536 bytes rechazado antes de leerlo (cuerpo_demasiado_grande).
+        '422':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: No cumple voz_solicitud.v1, supera max_caracteres de GET /v1/voz, no tiene nada pronunciable
+            o lo que se leeria ya normalizado supera el tope (contrato_invalido, con la ruta $/texto o $/velocidad
+            en errores; mensajes no cumple 'maxLength', sin_texto_pronunciable o lectura_demasiado_larga).
+        '429':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: 'Demasiado texto leido: 15000 caracteres normalizados por persona en 10 minutos o 6000 por
+            minuto en total (limite_voz); Retry-After en segundos.'
+        '503':
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemaV1'
+          description: La voz no esta lista, falta el modelo o esta deshabilitada (voz_no_disponible), o la cola
+            esta llena, la misma persona ya tiene 2 lecturas en curso o el turno no llego en la espera maxima (voz_ocupada,
+            con Retry-After).
+      security:
+      - {}
+      - bearer_jwt: []
+      summary: Leer un texto con la voz de QTPillo
+      tags:
+      - voz
 servers:
 - description: 'Desarrollo local: uvicorn en loopback (PUBLIC_API_URL de la web).'
   url: http://localhost:8000

@@ -11,8 +11,8 @@ TypeScript (PWA/backoffice) y los modelos Pydantic (API, worker, MCP), y Postgre
 `pg_jsonschema` para rechazar el JSONB que no cumpla. Por eso cambiar un esquema cambia a la vez la base y el código:
 no hay dos definiciones que puedan desalinearse, y un dato personal que el esquema no admite no puede colarse por ningún lado.
 
-**Estado**: `schemas/` tiene **65 esquemas JSON** (draft 2020-12). El inventario vigente es el contenido de ese
-directorio; incluye contratos base, NeuroCNT, backoffice, frontera/dataset, API HTTP, asistente y mapa territorial.
+**Estado**: `schemas/` tiene **67 esquemas JSON** (draft 2020-12). El inventario vigente es el contenido de ese
+directorio; incluye contratos base, NeuroCNT, backoffice, frontera/dataset, API HTTP, asistente, mapa territorial y voz.
 `openapi/` contiene `qtpillo-api.yaml`, exportado desde la API con `scripts/exportar_openapi.py --write` y comparado en
 `pnpm verify` (`--check`). `examples/`
 valida en CI los ejemplos que existen, `generated/ts/` se regenera con `pnpm contracts:ts` y `generated/py/` con
@@ -21,7 +21,7 @@ El [mapa de componentes](../../docs/arquitectura/estructura-componentes.md) dist
 
 ```
 packages/contracts/
-  schemas/        65 archivos JSON Schema. Fuente de verdad de los payloads compartidos.
+  schemas/        67 archivos JSON Schema. Fuente de verdad de los payloads compartidos.
   congelados/     copias byte a byte de esquemas con los que se generó una migración aplicada cuyo CHECK reemplaza otra
                   (lote26/detecciones.v1.json, lote29/neurocnt_hechos_visuales.v1.json, lote44/detecciones.v1.json);
                   los generadores las usan para reproducir las migraciones 26, 29 y 44
@@ -83,6 +83,8 @@ packages/contracts/
 | `metricas_uso.v1` | **Métricas de uso** de la interfaz ciudadana: `visitas {total, por_dia[], por_plataforma, por_modo, por_pantalla}` (una visita es una carga), `vistas[]` por ruta, `embudo_captura[]` por paso, `vitales[]` (p75 por métrica y ruta, con `n`), `errores[≤ 100]` por código, `accesibilidad[]` por preferencia y `verificacion[]` por resultado; listas cerradas de `eventos_uso.v1` | Salida de `public.metricas_uso(p_desde, p_hasta)` (validador y administrador); pestaña Uso de la app de `/backoffice/metricas` |
 | `asistente_consulta.v1` | **Consulta al asistente**: `mensajes[1..24]` (`oneOf` cerrado por `rol`: `usuario` 1..1000 caracteres, `asistente` 0..2500 con `llamadas[0..4]`, `herramienta` con `llamada_id`, `nombre` y `resultado` de hasta 40 propiedades) y `contexto {superficie, ruta, herramientas[0..4]}` (ruta sin consulta ni fragmento; herramientas del dispositivo en enum cerrado). Placas como `[PLACA_n]`; correos, teléfonos y documentos ocultos por la web y de nuevo por el dominio. El dominio valida lo que el esquema no expresa (último mensaje, `llamada_id` ↔ llamada previa, rondas, argumentos por herramienta, resultado ≤ 4 KiB) | Cuerpo de `POST /v1/asistente/respuestas` (Pydantic `AsistenteConsultaV1` en la API; tipo TS en el cliente del asistente de la web) |
 | `asistente_evento.v1` | **Evento del asistente en streaming**: objeto con `tipo` (`texto`, `herramientas`, `fin`, `error`) y `allOf` de `if`/`then` que exige y prohíbe campos por tipo; `fin` con `motivo`, `enlaces[0..4]` internos con etiqueta del mapa, `sugerencias[0..3]`, `fuentes[0..3]` y `motor {modelo, degradado, audiencia, prompt_version}`; `error` con `code` y `detail` opcional. Sin datos personales, score, señales, pesos ni umbrales | JSON de cada línea `data:` del `text/event-stream` de `POST /v1/asistente/respuestas` (Pydantic `AsistenteEventoV1` en el dominio; tipo TS en la web) |
+| `voz_solicitud.v1` | **Frase para la voz de QTPillo** (DA-74): objeto cerrado `{version: 1, texto, velocidad}` con `texto` de 1 a 300 caracteres y al menos uno que no sea espacio (`pattern` `\S`) y `velocidad` en `0.75`, `1` o `1.25`. El texto es transitorio: la API lo sintetiza en memoria y no lo guarda ni lo registra | Cuerpo de `POST /v1/voz/audio` (Pydantic `VozSolicitudV1` en la API; tipo TS en la web). La API puede exigir un tope menor (`voz_estado.v1.max_caracteres`) y rechaza con 422 el texto sin nada pronunciable |
+| `voz_estado.v1` | **Estado de la voz**: `{version: 1, disponible, voz, idioma, max_caracteres, velocidades}`; `voz` es el nombre de la voz (`^[A-Za-z0-9._-]{1,64}$`, nunca una ruta), `idioma` una etiqueta BCP 47 (`es-ES`), `max_caracteres` 1..1000 y `velocidades` 1..3 sin repetir del mismo enum. Sin rutas, versiones de bibliotecas ni datos de quien pregunta | Respuesta de `GET /v1/voz` (Pydantic `VozEstadoV1`; tipo TS en la web, que usa la voz del dispositivo mientras `disponible` sea false) |
 | `asistente_conocimiento.v1` | **Conocimiento curado del asistente**: `version` (fecha), `rutas` (camino, etiqueta, descripción, audiencia `publico`/`personal`, superficies) y `fichas` (id, título, audiencia, 3..20 palabras clave, contenido Markdown ≤ 1600, enlaces del mapa, 1..3 preguntas, 1..4 fuentes del repo) | `packages/dominio/src/qtpillo_dominio/asistente/conocimiento.json`; solo lo valida pytest (no se publica a Pydantic ni a TypeScript) |
 | `territorios_geojson.v1` | **Geometrías del mapa territorial**: FeatureCollection GeoJSON (RFC 7946, WGS 84, 5 decimales) con `version` 1, `meta {ciudad_id, nivel, padre_id, licencia_conjunto, fuentes[1..10]}` (todas las filas de `fuentes_geograficas` sin su huella: código, entidad, conjunto, URL `https`, licencia CC BY 4.0 \| CC BY-SA 4.0, atribución y fecha de consulta) y `features[≤ 400]` ordenadas por id, cada una con su `MultiPolygon` y `properties {id, nombre, tipo, nivel, padre_id, area_km2, cp, tiene_hijos}`. El tipo, el formato del id (`M<DANE>`, `-C<comuna>`, `-B<barrio>`) y el padre dependen del nivel (`if`/`then`, las mismas reglas que las restricciones de `public.territorios`). Sin datos de reportes | Salida de `public.territorios_geojson(p_ciudad_id, p_nivel, p_padre_id)` (validador y administrador, DA-73); la pestaña Territorios de `/backoffice/mapa` la valida con `validador-esquema` y la registra en el mapa por `properties.id` |
 | `mapa_territorial.v1` | **Reportes por división territorial**: `meta` (ciudad, nivel, padre, `alcance_id`, periodo y periodo anterior de igual duración en días de Bogotá, `origenes[1..3]` sin repetir de `real`, `simulado` y `sin_origen`, `por_origen` con las tres claves —null si el origen no está seleccionado—, `k_minimo` 5..100, eco de `filtros`, `reportes_filtrados`, `reportes_dentro`, `reportes_fuera`, `reportes_alcance` y sus anteriores, y conteos de territorios) y `territorios[≤ 400]` por id con `n`/`suprimido`, `n_anterior`/`suprimido_anterior`, `densidad_km2`, `variacion`, `tasa_aprobacion`, `tasa_descarte`, `codigo_principal` y `participacion_principal`. Cada cifra es `{n, suprimido}` con `oneOf` (`n` ≥ 0 publicada o `n` null suprimida); las filas siguen la misma regla y una fila suprimida no lleva derivadas (`if`/`then`/`else`). k-anonimato sin cifras despejables entre las tres funciones: la partición raíz (municipios y fuera del área mapeada) solo lleva supresión primaria (1 a k-1) y oculta los totales que incluyen una celda suprimida (`reportes_dentro`, `reportes_filtrados`); las demás particiones, además, complementaria en orden fijo, nunca por valor (hermanos por id, orígenes `real`, `simulado`, `sin_origen`; DA-66, DA-73): la primera celda positiva publicada, una a una, hasta que las suprimidas sumen al menos 2k, o todas, ceros incluidos; un territorio con un ancestro suprimido sale suprimido. Sin identificadores, ubicaciones ni textos de reportes | Salida de `public.mapa_territorial_reportes(...)` (validador y administrador, DA-73); pestaña Territorios de `/backoffice/mapa`. Mezclar orígenes solo ocurre aquí y la web lo señala con insignia |
@@ -107,7 +109,7 @@ packages/contracts/
   en `shadow`; CA10 conserva la decisión de activación.
 - API y MCP importan los mismos modelos Pydantic generados; la PWA y el backoffice los mismos tipos TS.
 - En recaptura, `modelo_id` es el UUID de `modelos_ia`, `modelo_clave` es `recaptura-qtpillo-fft-v1` para lookup/benchmark y `productor_id` es `recaptura_pantalla_shadow`; la clave nunca se persiste como UUID.
-- Los esquemas que la API expone por HTTP (los 7 de la tabla, `ingesta_reporte.v1` y los dos del asistente) no respaldan ningún CHECK de
+- Los esquemas que la API expone por HTTP (los 7 de la tabla, `ingesta_reporte.v1`, los dos del asistente y los dos de la voz) no respaldan ningún CHECK de
   la base, pero tampoco usan `prefixItems` ni `items` booleano, así que el lint de `check_contracts.py` los acepta
   y podrían copiarse a SQL sin cambios.
 
@@ -121,8 +123,10 @@ ante cualquier deriva, incluida una edición manual. Se publican veintiocho cont
 `integracion_demo.v1`, `metadatos_captura.v1`, los 4 de métricas y medición (`metricas_operacion.v1`,
 `estadisticas_publicas.v1`, `eventos_uso.v1`, `metricas_uso.v1`), los 2 del asistente (`asistente_consulta.v1`,
 `asistente_evento.v1`; `asistente_conocimiento.v1` solo lo valida pytest), los 3 del mapa territorial
-(`territorios_geojson.v1`, `mapa_territorial.v1`, `detalle_territorial.v1`) y los 2 de evaluación e impacto
-(`metricas_evaluacion_continua.v1`, `metricas_impacto.v1`). Cada uno es un módulo `<nombre>_v1.py` con su clase raíz
+(`territorios_geojson.v1`, `mapa_territorial.v1`, `detalle_territorial.v1`), los 2 de evaluación e impacto
+(`metricas_evaluacion_continua.v1`, `metricas_impacto.v1`) y los 2 de la voz (`voz_solicitud.v1`, `voz_estado.v1`;
+el `enum` numérico de `velocidad` se genera como `Literal[1] | float` y lo acota la validación canónica). Cada uno es
+un módulo `<nombre>_v1.py` con su clase raíz
 (`ProblemaV1`, `ReciboOriginalV1`, `ReporteCreadoV1`, `UrlEvidenciaV1`, `DecisionSolicitudV1`, `DecisionRegistradaV1`,
 `VerificacionExpedienteV1`, `IngestaReporteV1`, `EvaluacionCorridaV1`), reexportada desde `qtpillo_contratos`.
 `detalle_territorial.v1` tiene `oneOf` en la raíz, así que `DetalleTerritorialV1` es un `RootModel` de

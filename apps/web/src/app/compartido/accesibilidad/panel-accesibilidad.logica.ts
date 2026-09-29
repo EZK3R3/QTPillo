@@ -1,13 +1,14 @@
 import type { PreferenciaTema } from '../tema/tema.service';
 import type {
   CambioPreferencias,
+  MotorVoz,
   PreferenciasAccesibilidad,
   TamanoTexto,
   VelocidadVoz,
 } from './accesibilidad.logica';
 
 /**
- * Textos y opciones del panel «Ajustes de accesibilidad» (solo lo usa el panel, que llega diferido). Voz de
+ * Textos y opciones del panel «Ajustes de accesibilidad» (los usan el panel y el asistente, que llegan diferidos). Voz de
  * diseno-marca §13: segunda persona, sin jerga y sin signos de admiración; sin porcentajes ni vocabulario del análisis.
  */
 
@@ -29,6 +30,34 @@ export const OPCIONES_VELOCIDAD: readonly Opcion<VelocidadVoz>[] = [
   { valor: 0.75, etiqueta: 'Lenta', id: 'lenta' },
   { valor: 1, etiqueta: 'Normal', id: 'normal' },
   { valor: 1.25, etiqueta: 'Rápida', id: 'rapida' },
+];
+
+/** Voz que lee (DA-75), con su ayuda: dice con honestidad qué sale del equipo y qué no. */
+export interface OpcionMotor extends Opcion<MotorVoz> {
+  readonly ayuda: string;
+  /** Frase del anuncio al elegirla. */
+  readonly anuncio: string;
+}
+
+export const OPCIONES_MOTOR: readonly OpcionMotor[] = [
+  {
+    valor: 'automatica',
+    etiqueta: 'Automática',
+    ayuda: 'Usa la voz de tu dispositivo si tiene una en español que funcione bien y, si no, la de QTPillo. Con la de QTPillo, el texto va a nuestro servidor.',
+    anuncio: 'Voz automática.',
+  },
+  {
+    valor: 'dispositivo',
+    etiqueta: 'La de tu dispositivo',
+    ayuda: 'Usa las voces instaladas en tu equipo. El texto no sale de él.',
+    anuncio: 'Voz de tu dispositivo.',
+  },
+  {
+    valor: 'qtpillo',
+    etiqueta: 'La de QTPillo',
+    ayuda: 'Nuestro servidor convierte el texto en voz en el momento. No guardamos ni el texto ni el audio. Necesita internet.',
+    anuncio: 'Voz de QTPillo.',
+  },
 ];
 
 export const OPCIONES_TEMA: readonly Opcion<PreferenciaTema>[] = [
@@ -98,7 +127,11 @@ export function anuncioCambio(anterior: PreferenciasAccesibilidad, nueva: Prefer
     frases.push(nueva.movimiento === 'reducido' ? 'Movimiento reducido.' : 'El movimiento sigue la configuración de tu dispositivo.');
   }
   if (anterior.lectura_facil !== nueva.lectura_facil) frases.push(nueva.lectura_facil ? 'Lectura fácil activada.' : 'Lectura fácil desactivada.');
+  if (anterior.voz.motor !== nueva.voz.motor) frases.push(OPCIONES_MOTOR.find((o) => o.valor === nueva.voz.motor)?.anuncio ?? 'Cambiamos la voz.');
   if (anterior.voz.velocidad !== nueva.voz.velocidad) frases.push(`Velocidad de la voz: ${etiquetaDe(OPCIONES_VELOCIDAD, nueva.voz.velocidad)}.`);
+  if (anterior.voz.leer_seleccion !== nueva.voz.leer_seleccion) {
+    frases.push(nueva.voz.leer_seleccion ? 'Lectura de lo que selecciones activada.' : 'Lectura de lo que selecciones desactivada.');
+  }
   return frases.join(' ');
 }
 
@@ -109,18 +142,54 @@ export function anuncioTema(tema: PreferenciaTema): string {
 
 export const ANUNCIO_RESTABLECIDO = 'Restablecimos los ajustes iniciales.';
 
-export const AYUDA_LECTOR = 'QTPillo lee en voz alta el contenido con las voces de tu dispositivo, sin enviar el texto a internet.';
+export const AYUDA_LECTOR = 'QTPillo lee en voz alta todo el texto de la página, en orden, con la voz que elijas.';
+
+/** Ayuda de la casilla «Leer lo que selecciones». */
+export const AYUDA_SELECCION =
+  'Selecciona un texto con el dedo, el ratón o el teclado y QTPillo lo lee en voz alta. No lee lo que escribes en los campos de un formulario.';
+
+const LECTOR_DE_PANTALLA = 'usa el lector de pantalla de tu teléfono: TalkBack en Android o VoiceOver en iPhone';
+
+/** Lo que dice el panel por cada aviso del lector (DA-75): el porqué y qué puedes hacer. */
+const MENSAJES_AVISO: Readonly<Record<string, string>> = {
+  sin_voz_dispositivo: `Tu dispositivo no tiene una voz en español que funcione sin internet. Elige la voz de QTPillo o ${LECTOR_DE_PANTALLA}.`,
+  sin_sintesis: `Tu navegador no puede leer en voz alta con la voz de tu dispositivo. Elige la voz de QTPillo o ${LECTOR_DE_PANTALLA}.`,
+  qtpillo_sin_conexion: 'La voz de QTPillo necesita internet y no hay conexión. Revisa tu conexión o elige la voz de tu dispositivo.',
+  qtpillo_no_disponible: 'La voz de QTPillo no está disponible en este momento. Elige la voz de tu dispositivo o intenta más tarde.',
+  qtpillo_ocupada: 'La voz de QTPillo está atendiendo a muchas personas. Intenta de nuevo en un momento o elige la voz de tu dispositivo.',
+  qtpillo_limite: 'Usaste la voz de QTPillo muchas veces seguidas. Intenta de nuevo en un momento o elige la voz de tu dispositivo.',
+  fallo_voz: 'La voz dejó de responder. Intenta de nuevo o elige otra voz.',
+  cambio_a_qtpillo: 'La voz de tu dispositivo no respondió. Seguimos con la voz de QTPillo.',
+  cambio_a_dispositivo: 'La voz de QTPillo no respondió. Seguimos con la voz de tu dispositivo.',
+};
+
+/** Lo que dice el panel por cada estado cuando no hay un aviso que lo explique. */
+const MENSAJES_ESTADO: Readonly<Record<string, string>> = {
+  preparando: 'Preparando la voz…',
+  sin_voz: `No encontramos una voz en español con qué leer. Para escuchar la página, ${LECTOR_DE_PANTALLA}.`,
+  no_disponible: `Tu navegador no puede leer en voz alta. Para escuchar la página, ${LECTOR_DE_PANTALLA}.`,
+  error: 'No pudimos leer en voz alta. Intenta de nuevo o elige otra voz.',
+};
+
+/** Estados en los que la lectura sigue en marcha: ahí solo se dicen los cambios de voz. */
+const EN_MARCHA = new Set(['preparando', 'leyendo', 'en_pausa']);
+
+/** Avisos que sugieren elegir la voz de QTPillo: sin ella en este despliegue se dice solo la alternativa del sistema. */
+const SUGIEREN_QTPILLO = new Set(['sin_voz_dispositivo', 'sin_sintesis']);
 
 /**
- * Mensaje honesto cuando no se puede escuchar la página (R3.8): sin voz local en español o sin síntesis de voz en el
- * navegador. Nunca se usa una voz remota. `null` si el lector puede funcionar.
+ * Mensaje honesto y accionable del lector (R3.8, DA-75), o `null` si no hay nada que decir. Con `aviso`, el detalle:
+ * durante la lectura solo los cambios automáticos de voz (`cambio_a_*`); sin lectura en marcha, el porqué de la falla
+ * y la alternativa (la otra voz, TalkBack o VoiceOver, esperar un momento). Sin `aviso` (lo que pasa el asistente), el
+ * mensaje del estado. `vozQtpillo: false` (despliegue sin la voz de QTPillo) nunca la sugiere. Nunca menciona
+ * porcentajes ni vocabulario del análisis.
  */
-export function mensajeLector(estado: string): string | null {
-  if (estado === 'sin_voz') {
-    return 'Tu dispositivo no tiene una voz en español que funcione sin internet. Para escuchar la página, usa el lector de pantalla de tu teléfono: TalkBack en Android o VoiceOver en iPhone.';
+export function mensajeLector(estado: string, aviso: string | null = null, opciones: { readonly vozQtpillo?: boolean } = {}): string | null {
+  const conQtpillo = opciones.vozQtpillo ?? true;
+  if (aviso && MENSAJES_AVISO[aviso] && (conQtpillo || !SUGIEREN_QTPILLO.has(aviso))) {
+    const esCambio = aviso.startsWith('cambio_');
+    if (esCambio === EN_MARCHA.has(estado)) return MENSAJES_AVISO[aviso];
   }
-  if (estado === 'no_disponible') {
-    return 'Tu navegador no puede leer en voz alta. Para escuchar la página, usa el lector de pantalla de tu teléfono: TalkBack en Android o VoiceOver en iPhone.';
-  }
-  return null;
+  if (!conQtpillo && aviso === 'sin_sintesis') return MENSAJES_ESTADO['no_disponible']!;
+  return MENSAJES_ESTADO[estado] ?? null;
 }

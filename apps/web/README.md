@@ -63,7 +63,7 @@ hora) de forma atómica (`set -o noclobber`) y borrarlo al terminar; si existe, 
 | `pnpm --filter web test` | guarda → entorno → `ng test` (Vitest, jsdom, `maxWorkers: '25%'`) |
 | `pnpm --filter web build [--configuration development]` | guarda → `scripts/construir.mjs`: entorno en modo producción (o desarrollo si la configuración lo es) → modelo del detector (`descargar-detector.mjs`) → `ng build` con las mismas opciones → `apps/web/dist/web/browser`. Con `PUBLIC_API_URL` loopback, producción termina con exit 1 (DA-30) y `development` usa el índice de desarrollo |
 | `pnpm --filter web e2e` | guarda → `playwright test` (levanta `ng serve` en 4200 o reutiliza uno fuera de CI); no pasa `--workers` a Playwright: ver «Pruebas» |
-| `pnpm --filter web e2e:produccion` | tras `build`: guarda → `playwright test` solo con `e2e/produccion.spec.ts`, `e2e/pwa.spec.ts` y `e2e/asistente.spec.ts` contra `dist/web/browser` servido por `scripts/servir-dist.mjs` (127.0.0.1:4321, cabeceras de hosting); rutas públicas sin sesión, manifest y service worker servidos, aviso de instalación de la PWA y el asistente con el stream simulado |
+| `pnpm --filter web e2e:produccion` | tras `build`: guarda → `playwright test` solo con `e2e/produccion.spec.ts`, `e2e/pwa.spec.ts`, `e2e/asistente.spec.ts` y `e2e/lector-voz.spec.ts` contra `dist/web/browser` servido por `scripts/servir-dist.mjs` (127.0.0.1:4321, cabeceras de hosting); rutas públicas sin sesión, manifest y service worker servidos, aviso de instalación de la PWA, el asistente con el stream simulado y la lectura en voz alta con dobles de la Web Speech API y la voz de QTPillo interceptada |
 | `pnpm --filter web verificar-chunks` | tras un build con `--stats-json`: falla si `echarts`, `zrender`, `ngx-echarts`, `@cfworker` o `@mediapipe` entran en el bundle inicial (los scripts que carga `dist/web/browser/index.html` y sus importaciones estáticas) |
 | `pnpm --filter web umbral-cobertura` | tras `ng test --coverage`: aplica `scripts/umbrales-cobertura.json` sobre `coverage/web/coverage-summary.json` (DA-31); `--capa <nombre>` evalúa una sola capa; una capa o un patrón sin archivos falla; los umbrales solo pueden subir respecto a los pisos de DA-31 y a `origin/development`, y ninguna capa pierde patrones ni cambia de modo |
 | `pnpm --filter web contraste` | mide en `tokens.css` los 40 pares WCAG de texto (≥ 4,5:1) y el anillo de foco (≥ 3:1) en claro y oscuro, y el juego de alto contraste (`data-contraste="alto"`: 68 pares de texto ≥ 7:1 y 58 de componentes ≥ 3:1) en claro y oscuro |
@@ -171,7 +171,7 @@ configuraciones desde `@contratos/generated/ts/*`; esquemas JSON desde `@contrat
 | Scripts | `scripts/scripts.test.mjs`, `cabeceras-hosting.test.mjs`, `generar-nginx.test.mjs`, `verificar-chunks.test.mjs`, `umbral-cobertura.test.mjs`, `verificar-ngsw.test.mjs`, `tokens.test.mjs`, `verificar-manifest.test.mjs`, `descargar-detector.test.mjs`, `verificar-almacenamiento.test.mjs` | guardas de entorno (API, índice de desarrollo, CAPTCHA, decisión), construir, contraste, Node, cabeceras (fuentes propias, `X-Frame-Options`, paridad con la meta), nginx, chunks, umbrales, manifiesto ngsw, tokens, manifest de la PWA (íconos y capturas por su IHDR), modelo del detector (manifiesto, descarga, idempotencia, huella distinta, sin red) y registro de almacenamiento (literales, claves armadas, IndexedDB, cookies); corren en `check` |
 | Unitarias | `src/**/*.spec.ts` | lógica pura y componentes; Vitest con jsdom. `check` no comprueba sus tipos: `tsc -p tsconfig.spec.json --noEmit` aparte |
 | Cobertura | `ng test --coverage` → `coverage/web/coverage-summary.json` (reporters `text-summary`, `json-summary`, `html`) | `scripts/umbral-cobertura.mjs` aplica DA-31: líneas globales ≥ 75 %; `cola`, `captura` y `administracion` ≥ 80 % (agregadas); `logica_pura_nueva` ≥ 95 % por archivo (pisos; el JSON puede fijar más); una capa o un patrón sin archivos falla; los valores del JSON solo suben y sus patrones no se pierden. Vitest no escribe el resumen si alguna prueba falla |
-| e2e | `e2e/*.spec.ts` | proyectos `escritorio` (Desktop Chrome) y `movil` (Pixel 7), `es-CO`, `America/Bogota`, axe en claro y oscuro; `produccion.spec.ts`, `pwa.spec.ts` y `asistente.spec.ts` solo con `e2e:produccion` |
+| e2e | `e2e/*.spec.ts` | proyectos `escritorio` (Desktop Chrome) y `movil` (Pixel 7), `es-CO`, `America/Bogota`, axe en claro y oscuro; `produccion.spec.ts`, `pwa.spec.ts`, `asistente.spec.ts` y `lector-voz.spec.ts` solo con `e2e:produccion` |
 
 Las cifras de la última corrida verde (Vitest, cobertura por capa, `node --test`, e2e y bundle) viven en una sola fuente:
 [`docs/arquitectura/web.md`](../../docs/arquitectura/web.md) §13, fila «Cifras vigentes».
@@ -264,6 +264,11 @@ Sobre el build de producción, `scripts/servir-dist.mjs` arma la CSP con la `PUB
 ella `connect-src` no incluye la API y el navegador bloquea la llamada. El e2e `e2e/asistente.spec.ts` corre en el gate de
 producción (`e2e:produccion`) con el stream simulado por `page.route('**/v1/asistente/respuestas*')`, sin red ni inicios de
 sesión; necesita un build con `PUBLIC_API_URL` (en CI, `https://api.qtpillo.com`) para que el lanzador exista.
+
+La voz de QTPillo de la lectura en voz alta (DA-74) usa la misma `PUBLIC_API_URL` (`GET /v1/voz` y
+`POST /v1/voz/audio`); sin ella el panel de accesibilidad solo ofrece la voz del dispositivo. El e2e
+`e2e/lector-voz.spec.ts` corre en el gate de producción con dobles de la Web Speech API y la voz interceptada con
+`page.route` (`e2e/fixtures/voz.ts`, un WAV generado en la prueba), sin red.
 
 ## Reglas
 

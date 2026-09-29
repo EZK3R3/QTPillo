@@ -33,9 +33,11 @@ Los ejemplos de los esquemas con CHECK los usan además las pruebas generadas `s
 | `territorios_geojson.v1` | `territorios_geojson.v1.valido.json` | `territorios_geojson.v1.invalido.json` |
 | `mapa_territorial.v1` | `mapa_territorial.v1.valido.json` | `mapa_territorial.v1.invalido.json` |
 | `detalle_territorial.v1` | `detalle_territorial.v1.valido.json` | `detalle_territorial.v1.invalido.json` |
+| `voz_solicitud.v1` | `voz_solicitud.v1.valido.json` | `voz_solicitud.v1.invalido.json` |
+| `voz_estado.v1` | `voz_estado.v1.valido.json` | `voz_estado.v1.invalido.json` |
 
 Los tres válidos del mapa territorial describen el mismo caso sintético con k = 5 y se cruzan entre sí (`mapa_territorial_contracts.py`): cuatro territorios de nivel 3 bajo `M05001-C14` (geometrías de 0,005 grados), el agregado con orígenes `real` y `sin_origen` (`por_origen.simulado` null), supresión primaria y complementaria en orden fijo de id entre hermanos (las suprimidas suman al menos 2k) y un cero publicado, y el detalle del único territorio publicado con reportes, con una partición suprimida entera (ceros incluidos) porque su complementaria no alcanza 2k, y de cuyas particiones salen las derivadas de su fila. Los usa la web como fixtures (`mapa-territorial.fixtures.ts`). Los inválidos muestran una cifra suprimida con `n`, orígenes repetidos, `por_origen` sin una clave, un detalle suprimido con particiones y el estado `purgado`.
 
 Los cuatro ejemplos de métricas y medición los valida además `test_metricas_contracts.py` con semántica 2020-12 y draft-7 (la de `pg_jsonschema`). El válido de `estadisticas_publicas.v1` muestra la supresión simple y la complementaria con k = 5; el de `eventos_uso.v1` trae un evento de cada tipo y las rutas con parámetro como patrón.
 
-Los once ejemplos de la API HTTP (los siete de la API y los cuatro de integración, que sirven de mocks a Prism para SSDD/Dei) los valida además `test_api_contracts.py` (jsonschema) y ninguno respalda un CHECK de la base.
+Los quince ejemplos de la API HTTP (los siete de la API, los cuatro de integración, que sirven de mocks a Prism para SSDD/Dei, los dos del asistente y los dos de la voz) los valida además `test_api_contracts.py` (jsonschema) y ninguno respalda un CHECK de la base.

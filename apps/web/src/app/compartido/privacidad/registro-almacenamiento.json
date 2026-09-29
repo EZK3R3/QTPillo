@@ -96,9 +96,9 @@
       "patron": false,
       "almacen": "localStorage",
       "categoria": "preferencia",
-      "finalidad": "Recordar tus ajustes de accesibilidad: tamaño del texto, contraste, espaciado, enlaces subrayados, movimiento, lectura fácil y velocidad de la voz.",
+      "finalidad": "Recordar tus ajustes de accesibilidad: tamaño del texto, contraste, espaciado, enlaces subrayados, movimiento, lectura fácil y, para escuchar en voz alta, la voz que elegiste, su velocidad y si se lee el texto que selecciones.",
       "conservacion": "Hasta que cambies tus ajustes o borres los datos de QTPillo en este dispositivo.",
-      "superficie": ["portal"],
+      "superficie": ["portal", "backoffice"],
       "valor_visible": true
     },
     {

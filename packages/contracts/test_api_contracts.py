@@ -10,7 +10,7 @@ ROOT = Path(__file__).parent
 NOMBRES = ('problema', 'recibo_original', 'reporte_creado', 'url_evidencia',
            'decision_solicitud', 'decision_registrada', 'verificacion_expediente',
            'expediente_integracion', 'listado_reportes', 'estadisticas_integracion', 'decision_integracion',
-           'asistente_consulta', 'asistente_evento')
+           'asistente_consulta', 'asistente_evento', 'voz_solicitud', 'voz_estado')
 
 
 def validador(nombre):

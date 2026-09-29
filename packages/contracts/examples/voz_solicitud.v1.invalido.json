@@ -1,0 +1,10 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/voz_solicitud.v1.json",
+  "description": "Ejemplo INVALIDO. Debe RECHAZARSE por cuatro motivos independientes: (1) correo en la raiz (additionalProperties: false); (2) version distinta de 1; (3) texto solo con espacios (pattern); (4) velocidad fuera del enum.",
+  "value": {
+    "correo": "persona@example.test",
+    "version": 2,
+    "texto": "   ",
+    "velocidad": 2
+  }
+}

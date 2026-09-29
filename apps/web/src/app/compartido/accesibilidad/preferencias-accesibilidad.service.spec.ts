@@ -79,7 +79,13 @@ describe('PreferenciasAccesibilidadService', () => {
     servicio.actualizar({ lectura_facil: false, voz: { velocidad: 0.75 } });
     expect(raiz().hasAttribute('data-lectura-facil')).toBe(false);
     expect(eventos).toHaveLength(2);
-    expect(servicio.preferencias().voz).toEqual({ velocidad: 0.75 });
+    expect(servicio.preferencias().voz).toEqual({ velocidad: 0.75, motor: 'automatica', leer_seleccion: false });
+
+    // La voz parcial se mezcla; activar la lectura de la selección se mide como lector_voz.
+    servicio.actualizar({ voz: { leer_seleccion: true } });
+    expect(servicio.preferencias().voz).toEqual({ velocidad: 0.75, motor: 'automatica', leer_seleccion: true });
+    expect(eventos.at(-1)).toEqual({ tipo: 'accesibilidad', preferencia: 'lector_voz' });
+    expect(JSON.parse(guardadas()!).voz).toEqual({ velocidad: 0.75, motor: 'automatica', leer_seleccion: true });
   });
 
   it('un cambio sin efecto (mismo valor o no admitido) no guarda ni mide', () => {

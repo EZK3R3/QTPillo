@@ -5,10 +5,10 @@ import { qxAccesibilidad } from './iconos-accesibilidad';
 import { PanelAccesibilidadService } from './panel-accesibilidad.service';
 
 /**
- * Botón «Ajustes de accesibilidad» de la cabecera ciudadana (contrato I5, `qx-boton-accesibilidad`, sin entradas):
- * 44 px, solo el ícono con su nombre accesible, al lado del conmutador de tema. Abre el panel con
- * `PanelAccesibilidadService.abrir(<este botón>)` para que el foco vuelva aquí al cerrarlo. `AppComponent` lo carga
- * diferido (`@defer (on idle)`): no entra en el bundle inicial.
+ * Botón «Ajustes de accesibilidad» de la cabecera (contrato I5, `qx-boton-accesibilidad`, sin entradas), en la interfaz
+ * ciudadana y en la del personal (backoffice y `/entrar`): 44 px, solo el ícono con su nombre accesible, al lado del
+ * conmutador de tema. Abre el panel con `PanelAccesibilidadService.abrir(<este botón>)` para que el foco vuelva aquí al
+ * cerrarlo. `AppComponent` lo carga diferido (`@defer (on idle)`): no entra en el bundle inicial.
  */
 @Component({
   selector: 'qx-boton-accesibilidad',

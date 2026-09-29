@@ -1,0 +1,9 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/voz_solicitud.v1.json",
+  "description": "Ejemplo VALIDO: una frase de la guía de captura a velocidad natural.",
+  "value": {
+    "version": 1,
+    "texto": "Toma la foto en vivo, con la placa y la infracción a la vista.",
+    "velocidad": 1
+  }
+}

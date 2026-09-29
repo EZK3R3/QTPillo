@@ -1,4 +1,4 @@
-"""E7 y E11 — OpenAPI 3.1: doce rutas, seguridad por operación, errores `problem+json`, dos YAML iguales a lo exportado."""
+"""E7 y E11 — OpenAPI 3.1: catorce rutas, seguridad por operación, errores `problem+json`, dos YAML iguales a lo exportado."""
 
 from __future__ import annotations
 
@@ -25,6 +25,8 @@ RUTAS_ESPERADAS = {
     "/v1/integracion/expedientes/{numero_expediente}/decisiones": {"post": "api_key"},
     "/v1/integracion/estadisticas": {"get": "api_key"},
     "/v1/asistente/respuestas": {"post": "opcional"},
+    "/v1/voz": {"get": None},
+    "/v1/voz/audio": {"post": "opcional"},
 }
 RUTAS_INTEGRACION = {r for r in RUTAS_ESPERADAS if r.startswith("/v1/integracion/")} | {"/v1/salud"}
 

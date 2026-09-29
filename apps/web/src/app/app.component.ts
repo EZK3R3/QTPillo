@@ -158,16 +158,19 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
  * en la superficie `backoffice` o navega a `/` en `todo`. «Verificar un expediente» (pie) lleva a
  * `/backoffice/verificar` con rol de validación (`rutaVerificacion`). `/verificar` es pública y conserva la
  * maquetación ciudadana en `todo`.
+ * En el móvil (< 768 px) la cabecera del personal no cabe en una fila de 320 px: se parte en dos (marca y etiqueta del
+ * entorno; debajo, las acciones alineadas a la derecha) y deja de ser fija para no tapar el foco.
  *
  * Modo documento: si la ruta hoja declara `data.layout = 'documento'`, no se pintan cabecera,
  * navegación ni pie (el documento aporta sus franjas). Hay un único `<router-outlet>` para que el
  * cambio de modo no vuelva a crear la pantalla activa.
  *
- * Ranuras de la interfaz ciudadana, diferidas para no pesar en el bundle inicial: «Ajustes de accesibilidad»
- * (`qx-boton-accesibilidad`, `@defer (on idle)` junto al conmutador de tema, con su hueco reservado) y la franja de
- * privacidad (`qx-franja-privacidad`, `@defer (on immediate)` entre la cabecera y `<main>`, con altura reservada)
- * mientras `PreferenciasPrivacidadService.pendiente()` sea verdadero, salvo en `/reportar`, en modo documento y en el
- * backoffice (`mostrarFranja`).
+ * Ranuras diferidas para no pesar en el bundle inicial: «Ajustes de accesibilidad» (`qx-boton-accesibilidad`,
+ * `@defer (on idle)` junto al conmutador de tema, con su hueco reservado) en la cabecera de las dos interfaces, la
+ * ciudadana y la del personal (también en `/entrar`), y la franja de privacidad (`qx-franja-privacidad`,
+ * `@defer (on immediate)` entre la cabecera y `<main>`, con altura reservada) mientras
+ * `PreferenciasPrivacidadService.pendiente()` sea verdadero, salvo en `/reportar`, en modo documento y en el backoffice
+ * (`mostrarFranja`).
  *
  * Asistente (`qx-asistente-lanzador`, `@defer (on idle)`, sin hueco reservado: es fijo abajo a la derecha): solo con
  * `PUBLIC_API_URL`, fuera del modo documento, de `/reportar`, de `/entrar` y del expediente, sin avisos de la PWA en
@@ -200,7 +203,7 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
   template: `
     <a class="saltar" href="#contenido">Ir al contenido</a>
     @if (!modoDocumento()) {
-      <header class="cabecera">
+      <header class="cabecera" [class.personal]="enBackoffice()">
         <div class="qx-container fila">
           <a [routerLink]="enBackoffice() ? '/backoffice' : '/'" class="marca" data-testid="marca" [attr.aria-label]="enBackoffice() ? 'QTPillo, bandeja del backoffice' : 'QTPillo, inicio'">
             <qx-logo variante="marca" [alto]="28" [recorte]="enBackoffice() ? 'movil' : 'estrecho'" etiqueta="" />
@@ -226,26 +229,38 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
               }
             </ul>
           </nav>
-          @if (enBackoffice()) {
-            <!-- Carga diferida, como «Ir al backoffice»: la vuelta al portal no entra en el bundle inicial -->
-            @defer {
-              <qx-boton-portal [compacto]="true" />
+          <!-- Acciones de la cabecera: en el móvil del backoffice bajan juntas a una segunda fila -->
+          <div class="acciones">
+            @if (enBackoffice()) {
+              <!-- Carga diferida, como «Ir al backoffice»: la vuelta al portal no entra en el bundle inicial -->
+              @defer {
+                <qx-boton-portal [compacto]="true" />
+              }
+            } @else if (esBackoffice()) {
+              <!-- Carga diferida: el botón y su navegación no entran en el bundle inicial -->
+              @defer {
+                <qx-boton-backoffice [compacto]="true" />
+              }
             }
-          } @else if (esBackoffice()) {
-            <!-- Carga diferida: el botón y su navegación no entran en el bundle inicial -->
-            @defer {
-              <qx-boton-backoffice [compacto]="true" />
+            <!--
+              Carga diferida en las dos interfaces: el botón y el panel de accesibilidad no entran en el bundle inicial.
+              Un bloque por interfaz: al cambiar de una a otra (superficie todo) se crea de nuevo, como el resto de la cabecera.
+            -->
+            @if (enBackoffice()) {
+              @defer (on idle) {
+                <qx-boton-accesibilidad />
+              } @placeholder {
+                <span class="qx-reserva-boton" aria-hidden="true"></span>
+              }
+            } @else {
+              @defer (on idle) {
+                <qx-boton-accesibilidad />
+              } @placeholder {
+                <span class="qx-reserva-boton" aria-hidden="true"></span>
+              }
             }
-          }
-          @if (!enBackoffice()) {
-            <!-- Carga diferida: el botón y el panel de accesibilidad no entran en el bundle inicial -->
-            @defer (on idle) {
-              <qx-boton-accesibilidad />
-            } @placeholder {
-              <span class="qx-reserva-boton" aria-hidden="true"></span>
-            }
-          }
-          <qx-tema-toggle />
+            <qx-tema-toggle />
+          </div>
         </div>
       </header>
     }
@@ -363,6 +378,8 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
       display: inline-flex; align-items: center; min-height: 32px; padding: 0 var(--qx-space-3); border-radius: var(--qx-radius);
       background: var(--qx-dark); color: var(--qx-white); font: var(--qx-weight-bold) var(--qx-size-sm) / 1 var(--qx-font); white-space: nowrap;
     }
+    /* Sin caja propia: los botones siguen siendo hijos de la fila (mismo espacio entre ellos que el resto). */
+    .acciones { display: contents; }
     .contenido { flex: 1; padding-block: var(--qx-space-5) var(--qx-space-6); }
     .contenido:focus { outline: none; }
     .pie { border-top: 1px solid var(--qx-border-soft); background: var(--qx-bg-subtle); }
@@ -379,6 +396,16 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
       .contenido { padding-bottom: calc(var(--qx-space-8) + var(--qx-tap-min)); }
       .pie { padding-bottom: calc(var(--qx-tap-min) + var(--qx-space-3)); }
       .marca { margin-right: auto; }
+      /*
+       * Cabecera del backoffice en el móvil: marca, etiqueta del entorno y tres botones no caben en una fila de 320 px.
+       * La fila se parte: la etiqueta se queda junto a la marca (su texto se divide en dos líneas si hace falta) y las
+       * acciones bajan juntas, alineadas a la derecha. Con dos filas deja de ser fija para no tapar el foco (WCAG 2.4.11);
+       * Bandeja y Verificar siguen en la barra inferior.
+       */
+      .cabecera.personal { position: static; }
+      .personal .fila { flex-wrap: wrap; gap: var(--qx-space-2) var(--qx-space-3); padding-block: var(--qx-space-2); }
+      .personal .entorno { flex: 1 1 0; max-width: max-content; justify-content: center; padding-block: var(--qx-space-1); white-space: normal; line-height: 1.2; text-align: center; }
+      .personal .acciones { display: flex; align-items: center; gap: var(--qx-space-2); margin-left: auto; }
     }
     .contenido.documento { padding: 0; }
     .avisos-pwa {

@@ -34,6 +34,8 @@ modelos/*
 **/*.safetensors
 **/*.jit
 apps/web/public/modelos/detector/
+# La imagen de la API descarga la voz en su propia capa (api.Dockerfile); la copia local no entra
+services/api/modelos/
 
 # Archivos personales del stack de IA y temporales
 .claude/
