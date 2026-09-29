@@ -5,6 +5,7 @@ import type { RolUsuario } from '../../../compartido/clientes/sesion.service';
 import { SupabaseService } from '../../../compartido/clientes/supabase.service';
 import { ErrorAdmin, argumentosBorrador, resolverDato, resolverRespuesta, type BorradorPerfil } from '../admin.logica';
 import type { CambioCorpus } from '../admin/catalogos.logica';
+import type { NuevaReglaInput } from '../admin/reglas-alta.logica';
 import { TAMANO_PAGINA_ROLES } from '../admin/roles.logica';
 
 export { ErrorAdmin } from '../admin.logica';
@@ -31,6 +32,7 @@ export type LiteralAdmin = Pick<
 
 export interface ReglaAdmin {
   readonly id: string;
+  readonly ciudadId: string;
   readonly ciudad: string;
   readonly tipoVehiculo: string;
   readonly diaSemana: number;
@@ -41,6 +43,12 @@ export interface ReglaAdmin {
   readonly vigenteDesde: string;
   readonly vigenteHasta: string | null;
   readonly verificado: boolean;
+}
+
+/** Opción del selector de ciudad del alta: el `codigo_dane` viaja a la fila, el nombre se muestra. */
+export interface CiudadOpcion {
+  readonly codigoDane: string;
+  readonly nombre: string;
 }
 
 export type PerfilUsuarioAdmin = Pick<Publico['perfiles']['Row'], 'id' | 'alias' | 'rol' | 'activo'>;
@@ -67,8 +75,8 @@ export interface PerfilEjecucionAdmin {
   readonly bandasId: string;
 }
 
-interface RespuestaEscritura {
-  readonly data: readonly unknown[] | null;
+interface RespuestaEscritura<T = unknown> {
+  readonly data: readonly T[] | null;
   readonly error: unknown;
 }
 
@@ -117,6 +125,7 @@ export class AdminService {
     );
     return (data ?? []).map((r) => ({
       id: r.id,
+      ciudadId: r.ciudad_id,
       ciudad: r.ciudades?.nombre ?? r.ciudad_id,
       tipoVehiculo: r.tipo_vehiculo,
       diaSemana: r.dia_semana,
@@ -128,6 +137,25 @@ export class AdminService {
       vigenteHasta: r.vigente_hasta,
       verificado: r.verificado,
     }));
+  }
+
+  /** Ciudades para el selector del alta, por nombre. A diferencia del filtro de métricas, incluye las inactivas. */
+  async ciudades(): Promise<CiudadOpcion[]> {
+    const data = await resolverRespuesta(this.supabase.cliente.from('ciudades').select('codigo_dane, nombre').order('nombre'));
+    return (data ?? []).map((c) => ({ codigoDane: c.codigo_dane, nombre: c.nombre }));
+  }
+
+  /**
+   * Alta de una regla de pico y placa con el JWT del administrador: INSERT directo (RLS `_insert_admin`
+   * y grant `insert` ya lo permiten; no hay migración nueva). `reglas-alta.logica.ts` tradujo el
+   * borrador a snake_case y forzó `verificado: false`; la base valida las restricciones `reglas_pp_*`.
+   * Un INSERT filtrado por la RLS afecta 0 filas sin error: eso es `ADM-SIN-FILA`.
+   */
+  async crearRegla(input: NuevaReglaInput): Promise<string> {
+    const fila = await this.unaFila<{ id: string }>(
+      this.supabase.cliente.from('reglas_pico_placa').insert({ ...input, verificado: false }).select('id'),
+    );
+    return fila.id;
   }
 
   async perfilesUsuario(): Promise<PerfilUsuarioAdmin[]> {
@@ -210,8 +238,11 @@ export class AdminService {
     return resolverDato(this.supabase.cliente.schema('antifraude').rpc('publicar_perfil', { p_borrador_id: borradorId }));
   }
 
-  private async unaFila(peticion: PromiseLike<RespuestaEscritura>): Promise<void> {
+  /** Una escritura con `select`: si la RLS filtra (0 filas, sin error) no se da por aplicada. */
+  private async unaFila<T>(peticion: PromiseLike<RespuestaEscritura<T>>): Promise<T> {
     const data = await resolverRespuesta(peticion);
-    if (!data?.length) throw ErrorAdmin.desde({ message: 'sin_fila' });
+    const fila = data?.[0];
+    if (!fila) throw ErrorAdmin.desde({ message: 'sin_fila' });
+    return fila;
   }
 }

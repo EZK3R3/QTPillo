@@ -4,7 +4,7 @@ import { AvisoComponent } from '../../../compartido/ui/aviso.component';
 import { BotonComponent } from '../../../compartido/ui/boton.component';
 import { formatearFechaHora } from '../../../compartido/ui/formato-es-co';
 import { HashComponent } from '../../../compartido/ui/hash.component';
-import { AdminService, type InfraccionAdmin, type LiteralAdmin, type ReglaAdmin } from '../servicios/admin.service';
+import { AdminService, type CiudadOpcion, type InfraccionAdmin, type LiteralAdmin, type ReglaAdmin } from '../servicios/admin.service';
 import {
   construirPublicacionCorpus,
   crearCambioInfraccion,
@@ -19,9 +19,34 @@ import {
   type FilaDiff,
 } from './catalogos.logica';
 import { EscrituraAdminService, type AvisoAdmin } from './escritura-admin.service';
+import {
+  aFilaRegla,
+  DIAS_SEMANA,
+  hayDuplicada,
+  POSICIONES_DIGITO,
+  TIPOS_VEHICULO,
+  validarRegla,
+  type BorradorRegla,
+} from './reglas-alta.logica';
 import { SeccionAdminComponent } from './seccion-admin.component';
 
 const DIAS = ['', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
+
+/** Borrador inicial del alta: sin ciudad ni tipo, lunes, 05:00–20:00, vigencia abierta y sin excepciones. */
+const ALTA_VACIA: BorradorRegla = {
+  ciudadId: '',
+  tipoVehiculo: '',
+  diaSemana: 1,
+  digitosTexto: '',
+  posicionDigito: 'ultimo',
+  horaInicio: '05:00',
+  horaFin: '20:00',
+  vigenteDesde: '',
+  vigenteHasta: '',
+  fuenteNormativa: '',
+  aplicaDiasNoHabiles: false,
+  exencionesTexto: '',
+};
 
 /** Máximo de literales visibles al abrir; el resto se alcanza con el control «Mostrar todos». */
 const MAX_LITERALES_VISIBLES = 5;
@@ -235,6 +260,89 @@ const claveLiteral = (l: Pick<LiteralAdmin, 'codigo_infraccion' | 'literal'>): s
           </button>
         </div>
       }
+
+      <section class="alta">
+        <h3>Registrar regla</h3>
+        <p class="nota">La regla nace sin verificar y con «aplicar en días no hábiles» desactivado. La vigencia queda abierta si dejás vacía la fecha hasta.</p>
+        <div class="campos">
+          <label class="campo">
+            <span>Ciudad</span>
+            <select data-testid="alta-regla-ciudad" [disabled]="ocupado()" (change)="editarAlta('ciudadId', valor($event))">
+              <option value="" [selected]="altaRegla().ciudadId === ''">Elige una ciudad</option>
+              @for (c of ciudades(); track c.codigoDane) {
+                <option [value]="c.codigoDane" [selected]="altaRegla().ciudadId === c.codigoDane">{{ c.nombre }}</option>
+              }
+            </select>
+          </label>
+          <label class="campo">
+            <span>Tipo de vehículo</span>
+            <select data-testid="alta-regla-tipo" [disabled]="ocupado()" (change)="editarAlta('tipoVehiculo', valor($event))">
+              <option value="" [selected]="altaRegla().tipoVehiculo === ''">Elige un tipo</option>
+              @for (t of tiposVehiculo; track t) {
+                <option [value]="t" [selected]="altaRegla().tipoVehiculo === t">{{ t }}</option>
+              }
+            </select>
+          </label>
+          <label class="campo">
+            <span>Día</span>
+            <select data-testid="alta-regla-dia" [disabled]="ocupado()" (change)="editarAlta('diaSemana', numero($event))">
+              @for (d of diasSemana; track d) {
+                <option [value]="d" [selected]="altaRegla().diaSemana === d">{{ dia(d) }}</option>
+              }
+            </select>
+          </label>
+          <label class="campo">
+            <span>Dígitos (0–9, separados por comas)</span>
+            <input data-testid="alta-regla-digitos" [value]="altaRegla().digitosTexto" [disabled]="ocupado()" (input)="editarAlta('digitosTexto', valor($event))" />
+          </label>
+          <label class="campo">
+            <span>Posición del dígito</span>
+            <select data-testid="alta-regla-posicion" [disabled]="ocupado()" (change)="editarAlta('posicionDigito', valor($event))">
+              @for (p of posicionesDigito; track p) {
+                <option [value]="p" [selected]="altaRegla().posicionDigito === p">{{ p }}</option>
+              }
+            </select>
+          </label>
+          <label class="campo">
+            <span>Hora inicio</span>
+            <input type="time" data-testid="alta-regla-hora-inicio" [value]="altaRegla().horaInicio" [disabled]="ocupado()" (input)="editarAlta('horaInicio', valor($event))" />
+          </label>
+          <label class="campo">
+            <span>Hora fin</span>
+            <input type="time" data-testid="alta-regla-hora-fin" [value]="altaRegla().horaFin" [disabled]="ocupado()" (input)="editarAlta('horaFin', valor($event))" />
+          </label>
+          <label class="campo">
+            <span>Vigente desde</span>
+            <input type="date" data-testid="alta-regla-desde" [value]="altaRegla().vigenteDesde" [disabled]="ocupado()" (input)="editarAlta('vigenteDesde', valor($event))" />
+          </label>
+          <label class="campo">
+            <span>Vigente hasta (opcional)</span>
+            <input type="date" data-testid="alta-regla-hasta" [value]="altaRegla().vigenteHasta" [disabled]="ocupado()" (input)="editarAlta('vigenteHasta', valor($event))" />
+          </label>
+          <label class="campo">
+            <span>Fuente normativa</span>
+            <input data-testid="alta-regla-fuente" [value]="altaRegla().fuenteNormativa" [disabled]="ocupado()" (input)="editarAlta('fuenteNormativa', valor($event))" />
+          </label>
+          <label class="campo">
+            <span>Excepciones (opcional, separadas por comas)</span>
+            <input data-testid="alta-regla-exenciones" [value]="altaRegla().exencionesTexto" [disabled]="ocupado()" (input)="editarAlta('exencionesTexto', valor($event))" />
+          </label>
+          <label class="campo casilla">
+            <input type="checkbox" data-testid="alta-regla-no-habiles" [checked]="altaRegla().aplicaDiasNoHabiles" [disabled]="ocupado()" (change)="editarAlta('aplicaDiasNoHabiles', marcado($event))" />
+            <span>Aplicar en días no hábiles</span>
+          </label>
+        </div>
+        @if (erroresAlta().length) {
+          <ul class="errores" data-testid="errores-regla">
+            @for (e of erroresAlta(); track e) {
+              <li>{{ e }}</li>
+            }
+          </ul>
+        }
+        <div class="botones">
+          <qx-boton testid="btn-registrar-regla" [deshabilitado]="ocupado()" [ocupado]="ocupado()" (pulsado)="registrarRegla()">Registrar regla</qx-boton>
+        </div>
+      </section>
     </qx-seccion-admin>
   `,
   styles: `
@@ -242,7 +350,17 @@ const claveLiteral = (l: Pick<LiteralAdmin, 'codigo_infraccion' | 'literal'>): s
       min-height: var(--qx-tap-min); width: 100%; padding: var(--qx-space-2); border: 1px solid var(--qx-border);
       border-radius: var(--qx-radius-sm); background: var(--qx-bg); color: var(--qx-text-body); font: inherit;
     }
+    select {
+      min-height: var(--qx-tap-min); width: 100%; padding: var(--qx-space-2); border: 1px solid var(--qx-border);
+      border-radius: var(--qx-radius-sm); background: var(--qx-bg); color: var(--qx-text-body); font: inherit;
+    }
     .publicacion { display: grid; gap: var(--qx-space-3); margin-block: var(--qx-space-4); }
+    .alta { display: grid; gap: var(--qx-space-3); margin-block: var(--qx-space-4); }
+    .campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--qx-space-3); }
+    .campo { display: grid; gap: var(--qx-space-1); }
+    .campo > span { color: var(--qx-text-muted); }
+    .campo.casilla { grid-auto-flow: column; align-items: center; justify-content: start; gap: var(--qx-space-2); }
+    .campo.casilla input { width: auto; min-height: auto; }
     .botones { display: flex; flex-wrap: wrap; gap: var(--qx-space-2); }
     .errores { margin: 0; padding-inline-start: var(--qx-space-4); color: var(--qx-danger); }
     .nota { color: var(--qx-text-muted); }
@@ -274,6 +392,14 @@ export class AdminCatalogosComponent {
   protected readonly borradoresLiteral = signal<Record<string, BorradorCorpus>>({});
   protected readonly revision = signal<RevisionCorpus | null>(null);
 
+  protected readonly ciudades = signal<CiudadOpcion[]>([]);
+  /** Borrador del alta: al fallar se conserva tal cual; solo se limpia tras un registro exitoso. */
+  protected readonly altaRegla = signal<BorradorRegla>({ ...ALTA_VACIA });
+  protected readonly erroresAlta = signal<readonly string[]>([]);
+  protected readonly tiposVehiculo = TIPOS_VEHICULO;
+  protected readonly diasSemana = DIAS_SEMANA;
+  protected readonly posicionesDigito = POSICIONES_DIGITO;
+
   protected readonly vacio = computed(() => !this.cargando() && this.infracciones().length + this.literales().length + this.reglas().length === 0);
   protected readonly puedePublicar = computed(() => {
     const r = this.revision();
@@ -290,6 +416,24 @@ export class AdminCatalogosComponent {
 
   protected valor(evento: Event): string {
     return (evento.target as HTMLInputElement).value;
+  }
+
+  protected numero(evento: Event): number {
+    return Number(this.valor(evento));
+  }
+
+  protected marcado(evento: Event): boolean {
+    return (evento.target as HTMLInputElement).checked;
+  }
+
+  /** Edita un campo del borrador del alta y descarta los errores ya mostrados. */
+  protected editarAlta(campo: keyof BorradorRegla, valor: string | number | boolean): void {
+    this.altaRegla.update((b) => ({ ...b, [campo]: valor }) as BorradorRegla);
+    this.erroresAlta.set([]);
+  }
+
+  protected nombreCiudad(codigo: string): string {
+    return this.ciudades().find((c) => c.codigoDane === codigo)?.nombre ?? codigo;
   }
 
   protected bInfra(codigo: string): BorradorCorpus {
@@ -392,6 +536,48 @@ export class AdminCatalogosComponent {
     );
   }
 
+  /**
+   * Alta de una regla: valida en local (y contra la lista visible), revisa con la persona
+   * administradora y recién entonces escribe. En éxito recarga y limpia; en cualquier fallo el
+   * borrador queda intacto para corregir o reintentar sin volver a cargar los datos.
+   */
+  protected async registrarRegla(): Promise<void> {
+    const borrador = this.altaRegla();
+    const errores = validarRegla(borrador);
+    if (errores.length === 0 && hayDuplicada(this.reglas(), borrador)) {
+      errores.push('Ya existe una regla para esa ciudad, tipo de vehículo, día y fecha desde.');
+    }
+    this.erroresAlta.set(errores);
+    if (errores.length) return;
+    const fila = aFilaRegla(borrador);
+    const confirmado = await this.escritura.confirmar({
+      titulo: 'Registrar regla de pico y placa',
+      filas: [
+        { etiqueta: 'Ciudad', valor: this.nombreCiudad(borrador.ciudadId) },
+        { etiqueta: 'Vehículo', valor: borrador.tipoVehiculo },
+        { etiqueta: 'Día', valor: this.dia(borrador.diaSemana) },
+        { etiqueta: 'Dígitos', valor: fila.digitos.join(', ') || '—' },
+        { etiqueta: 'Horario', valor: `${borrador.horaInicio}–${borrador.horaFin}` },
+        { etiqueta: 'Vigencia', valor: `${borrador.vigenteDesde} → ${borrador.vigenteHasta || 'abierta'}` },
+        { etiqueta: 'Fuente normativa', valor: borrador.fuenteNormativa },
+      ],
+      aviso: 'La regla nace sin verificar: quedará marcada como no cotejada hasta su verificación.',
+    });
+    if (!confirmado) return;
+    this.ocupado.set(true);
+    try {
+      await this.servicio.crearRegla(fila);
+      this.aviso.set(this.escritura.exito('Regla registrada. Queda sin verificar hasta su cotejo.', 'Regla registrada'));
+      this.altaRegla.set({ ...ALTA_VACIA });
+      this.erroresAlta.set([]);
+      await this.cargar();
+    } catch (e) {
+      this.aviso.set(this.escritura.fallo(e, 'No se registró la regla'));
+    } finally {
+      this.ocupado.set(false);
+    }
+  }
+
   private async escribir(confirmacion: { titulo: string; filas?: { etiqueta: string; valor: string }[]; aviso?: string }, accion: () => Promise<void>, textoExito: string): Promise<void> {
     const confirmado = await this.escritura.confirmar(confirmacion);
     if (!confirmado) return;
@@ -410,10 +596,16 @@ export class AdminCatalogosComponent {
   private async cargar(): Promise<void> {
     this.cargando.set(true);
     try {
-      const [infracciones, literales, reglas] = await Promise.all([this.servicio.infracciones(), this.servicio.literales(), this.servicio.reglas()]);
+      const [infracciones, literales, reglas, ciudades] = await Promise.all([
+        this.servicio.infracciones(),
+        this.servicio.literales(),
+        this.servicio.reglas(),
+        this.servicio.ciudades(),
+      ]);
       this.infracciones.set(infracciones);
       this.literales.set(literales);
       this.reglas.set(reglas);
+      this.ciudades.set(ciudades);
       this.borradoresInfraccion.set(Object.fromEntries(infracciones.map((i) => [i.codigo, estadoInfraccion(i)])));
       this.borradoresLiteral.set(Object.fromEntries(literales.map((l) => [claveLiteral(l), estadoLiteral(l)])));
     } catch (e) {
