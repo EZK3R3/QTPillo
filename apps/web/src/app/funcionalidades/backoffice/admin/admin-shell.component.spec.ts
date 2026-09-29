@@ -70,7 +70,7 @@ describe('AdminShellComponent y ADMIN_ROUTES', () => {
       expect(cuerpo?.textContent, seccion.ruta).toMatch(/todavía no tiene versiones/);
     } else if (seccion.ruta === 'simulacion') {
       // Simulación es la explicación estática del pipeline: no depende de datos ni pinta estado vacío.
-      expect(cuerpo?.querySelector('[data-testid="guia-pipeline"]'), seccion.ruta).not.toBeNull();
+      expect(cuerpo?.querySelector('[data-testid="diagrama-pipeline"]'), seccion.ruta).not.toBeNull();
     } else {
       expect(cuerpo?.querySelector('[data-testid="estado-vacio"]')?.textContent, seccion.ruta).toMatch(/Sin datos/);
     }

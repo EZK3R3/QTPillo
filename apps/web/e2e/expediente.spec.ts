@@ -368,7 +368,7 @@ test.describe('expediente en revisión con datos interceptados (E1, E8)', () => 
     await page.locator('#exp-infraccion').scrollIntoViewIfNeeded();
     await expect(page.getByTestId('ficha-infraccion')).toBeVisible();
     await expect(page.getByTestId('ficha-infraccion')).toContainText('Multa estimada');
-    await expect(page.getByTestId('propuesta').first()).toContainText('confianza estimada');
+    await expect(page.getByTestId('propuesta').first()).toContainText('Confianza estimada');
 
     // Evaluación de la evidencia con el total agregado (mínimo de las evidencias) y sin fallo aritmético.
     await page.locator('#exp-score').scrollIntoViewIfNeeded();
@@ -385,8 +385,14 @@ test.describe('expediente en revisión con datos interceptados (E1, E8)', () => 
     await expect(captura).toContainText('Comprobación de los archivos originales');
     await expect(captura).not.toContainText('SHA-256');
     await page.locator('#exp-analisis').scrollIntoViewIfNeeded();
+    // La bajada vive en el dueño del título (fuera del `@defer`) y explica qué traza la sección.
+    await expect(page.getByTestId('traza-bajada')).toHaveText('Corridas y comprobaciones realizadas para este expediente');
     const traza = page.getByTestId('trazabilidad-analisis');
-    await expect(traza).toContainText('Análisis actual · versión 1');
+    // Cabecera por niveles: principal (resultado + estado), intermedio (versión/intento) y fecha menor.
+    await expect(traza).toContainText('Análisis actual');
+    await expect(page.getByTestId('traza-estado')).toHaveText('Terminado');
+    await expect(traza).toContainText('Versión 1');
+    await expect(traza).toContainText('intento 1 de 3');
     await expect(traza).not.toContainText('pipeline');
 
     // Cadena de custodia íntegra: la banda es la única afirmación de integridad. Sin
@@ -737,6 +743,91 @@ test.describe('expediente en revisión con datos interceptados (E1, E8)', () => 
     });
   });
 
+  test('ficha legible: referencia corta, multa en dos niveles y confianza única (costura productiva)', async ({ page }) => {
+    test.setTimeout(120_000);
+    const clave = `sb-${new URL(URL_SUPABASE).hostname.split('.')[0]}-auth-token`;
+    await page.addInitScript(([k, v]) => localStorage.setItem(k, v), [clave, JSON.stringify(sesionSintetica())] as const);
+
+    const LARGA = 'Resolución 3027 de 2010, Ministerio de Transporte | SUIN: x · SISJUR: y https://ejemplo.test/norma';
+    const infracciones = [
+      {
+        codigo: 'C.02',
+        descripcion: 'Estacionar en sitios prohibidos (sintético)',
+        articulo_cnt: 'Ley 769/2002 art. 131 lit. C.2',
+        categoria: 'C',
+        cuantia_smldv: 15,
+        inmoviliza: false,
+        fuente_normativa: LARGA,
+        verificado: true,
+      },
+    ];
+    const clasificaciones = [
+      {
+        id: '0e2e0000-0000-4000-8000-000000000401',
+        fuente: 'vlm',
+        codigo_infraccion: 'C.02',
+        literal: null,
+        confianza: 0.81,
+        razonamiento: 'Carro detenido sobre el andén peatonal (sintético).',
+        esquema_valido: true,
+        guardrails: { texto_en_imagen: false },
+        detalle: {},
+        creado_en: '2026-09-14T15:04:00Z',
+      },
+    ];
+    await conRespuestas({ infracciones, clasificaciones }, async () => {
+      const registro = await interceptar(page);
+      await page.goto(`/backoffice/${REPORTE}`);
+      await expect(page.getByTestId('expediente-cabecera')).toBeVisible();
+
+      await page.locator('#exp-infraccion').scrollIntoViewIfNeeded();
+      const ficha = page.getByTestId('ficha-infraccion').first();
+      await expect(ficha).toBeVisible();
+      await expect(ficha).toContainText('Propuesta · no es una decisión');
+      await expect(page.getByTestId('expediente')).not.toContainText('Propuestas automáticas');
+
+      // (1) Referencia corta sin identificadores y completa a demanda, nativo y re-cerrable.
+      const corta = page.getByTestId('ficha-fuente-corta');
+      await expect(corta).toHaveText('Resolución 3027 de 2010, Ministerio de Transporte');
+      await expect(corta).not.toContainText('SUIN');
+      await expect(corta).not.toContainText('https');
+      const detalle = page.getByTestId('ficha-fuente-detalle');
+      const completa = detalle.locator('p');
+      await expect(completa).toBeHidden();
+      await detalle.locator('summary').click();
+      await expect(completa).toBeVisible();
+      await expect(completa).toContainText('SUIN');
+      await expect(completa).toContainText(LARGA);
+      await detalle.locator('summary').click();
+      await expect(completa).toBeHidden();
+
+      // (2) Multa en dos niveles: principal SMLDV y equivalente en pesos.
+      await expect(page.getByTestId('ficha-multa-principal')).toHaveText('15 salarios mínimos diarios (SMLDV)');
+      await expect(page.getByTestId('ficha-multa-equivalente')).toContainText('Equivalente:');
+
+      // (3) Una sola propuesta: sin línea agregada.
+      await expect(page.getByTestId('ficha-propuestas-resumen')).toHaveCount(0);
+      await expect(page.getByTestId('propuesta')).toHaveCount(1);
+
+      // (4) Frase llana; «Confianza estimada» rotulada una vez y el número solo en la cifra.
+      const tarjeta = page.getByTestId('propuesta').first();
+      await expect(tarjeta.locator('.frase')).toContainText('Propone esta infracción. Confirma o corrige.');
+      await expect(tarjeta.locator('.frase')).not.toContainText('0,81');
+      await expect(page.getByTestId('propuesta-confianza-etiqueta')).toHaveText('Confianza estimada');
+      await expect(page.getByTestId('propuesta-confianza')).toHaveText('0,81');
+
+      await emularEsquema(page, 'light');
+      expect(await violacionesSerias(page)).toEqual([]);
+      await emularEsquema(page, 'dark');
+      expect(await violacionesSerias(page)).toEqual([]);
+
+      expect(registro.escrituras).toEqual([]);
+      expect(registro.storageNoPermitido).toEqual([]);
+      expect(registro.authRed).toEqual([]);
+      expect(registro.sinFixture).toEqual([]);
+    });
+  });
+
   const reportesBase = () => (RESPUESTAS['reportes'] as Record<string, unknown>[])[0];
 
   /** Inyecta la sesión sintética, intercepta el expediente con el reporte dado y abre el panel «Decisión». */
@@ -759,13 +850,28 @@ test.describe('expediente en revisión con datos interceptados (E1, E8)', () => 
     const bloque = page.getByTestId('relato-ciudadano');
     await expect(bloque).toBeVisible();
     await expect(bloque).toContainText('Relato del ciudadano — no verificado');
-    await expect(bloque).toContainText('Texto escrito por quien reportó.');
+    // Rótulo de autoría del recuadro (la procedencia ya no es una línea suelta, sin duplicar la autoría).
+    const recuadro = page.locator('[data-testid="relato-ciudadano"] .relato-recuadro');
+    await expect(recuadro).toBeVisible();
+    await expect(page.getByTestId('relato-rotulo')).toHaveText('Lo que escribió quien reportó');
     await expect(bloque).toContainText('El sistema no lo comprobó.');
     const texto = page.getByTestId('relato-texto');
     await expect(texto).toContainText('<script>alert(1)</script>');
     await expect(texto).toContainText('https://ejemplo.com/x');
     await expect(texto.locator('a[href], script, b')).toHaveCount(0);
     await expect(page.getByTestId('relato-sin-dato')).toHaveCount(0);
+    // Peso principal del relato: color/tamaño de texto principal, por encima de la advertencia secundaria
+    // (superficie neutra; sin semántica de éxito/evidencia).
+    const estilosTexto = await texto.evaluate((el) => {
+      const s = getComputedStyle(el);
+      return { color: s.color, fontSize: s.fontSize };
+    });
+    const estilosAdvertencia = await page.locator('[data-testid="relato-ciudadano"] .advertencia').evaluate((el) => {
+      const s = getComputedStyle(el);
+      return { color: s.color, fontSize: s.fontSize };
+    });
+    expect(estilosTexto.color).not.toBe(estilosAdvertencia.color);
+    expect(estilosTexto.fontSize).not.toBe(estilosAdvertencia.fontSize);
 
     expect(registro.escrituras).toEqual([]);
     expect(registro.storageNoPermitido).toEqual([]);
@@ -1087,9 +1193,16 @@ test.describe('expediente sin evaluación vigente o con error de análisis (E15,
 
       // Resumen del fallo: corrida v2, código y finalización; sin diagnóstico bruto.
       await page.locator('#exp-analisis').scrollIntoViewIfNeeded();
-      await expect(page.getByTestId('traza-corrida')).toContainText('Análisis actual · versión 2');
+      await expect(page.getByTestId('traza-corrida')).toContainText('Análisis actual');
+      await expect(page.getByTestId('traza-corrida')).toContainText('Versión 2');
       await expect(page.getByTestId('traza-corrida')).toContainText('senal_bloqueante_no_calculable');
       await expect(page.getByTestId('traza-finalizado')).not.toHaveText('');
+      // El aviso de fallo conserva presencia propia y queda por encima de la fecha (nivel menor).
+      const avisoFallo = page.getByTestId('traza-corrida').locator('.error');
+      await expect(avisoFallo).toBeVisible();
+      const cajaAviso = await avisoFallo.boundingBox();
+      const cajaFecha = await page.getByTestId('traza-finalizado').boundingBox();
+      expect(cajaAviso!.y).toBeLessThan(cajaFecha!.y);
       await expect(page.locator('#exp-analisis')).not.toContainText('detalle técnico crudo');
 
       // El formulario de rechazo se completa sin score y sin enviar.

@@ -65,8 +65,10 @@ denuncia, SOBRE QUÉ vehículo, CON QUÉ respaldo y QUÉ le toca a quien revisa,
 `guia-siguiente-paso`, `guia-acciones`, `guia-eventos`, `dialogo-guia-estados`, `input-buscar-guia`,
 `tab-guia-<estados|analisis|eventos|nunca>`,
 `guia-fila-<clave>` (`data-actual`), `btn-cerrar-guia`, `propuestas`, `ficha-infraccion` (`data-codigo`,
-`data-confirmada`), `ficha-confirmada`, `ficha-multa`, `ficha-pendiente-verificacion`, `ficha-hechos`, `propuesta`
-(`data-fuente`), `sin-propuestas`, `pico-placa`, `pp-frase`, `pp-dia-<1..7>` (`data-captura`, `data-restringido`),
+`data-confirmada`), `ficha-confirmada`, `ficha-multa`, `ficha-multa-principal`, `ficha-multa-equivalente`,
+`ficha-pendiente-verificacion`, `ficha-fuente-corta`, `ficha-fuente-detalle`, `ficha-propuestas-resumen`, `ficha-hechos`,
+`propuesta`
+(`data-fuente`), `propuesta-confianza`, `propuesta-confianza-etiqueta`, `sin-propuestas`, `pico-placa`, `pp-frase`, `pp-dia-<1..7>` (`data-captura`, `data-restringido`),
 `pp-barra`, `vehiculo-objetivo`, `lupa-objetivo` (`data-fuente`), `lupa-vacia`, `tipo-<declarado|dispositivo|analisis|neurocnt>`
 (`data-coincide`), `aviso-discrepancia-tipo`, `vehiculo-<vehiculo-posicion|conductor-casco|personas-cantidad>`,
 `vehiculo-placa`, `metadatos-captura`, `captura-sin-metadatos`, `fila-captura` (`data-campo`, `data-procedencia`,

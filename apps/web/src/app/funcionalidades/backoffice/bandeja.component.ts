@@ -22,7 +22,6 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideRefreshCw } from '@ng-icons/lucide';
 
 import { environment } from '../../../environments/environment';
-import { ResumenCifrasComponent } from '../../compartido/cifras/resumen-cifras.component';
 import { etiquetaPersonal } from '../../compartido/estados/estados-guia';
 import { AvisoComponent } from '../../compartido/ui/aviso.component';
 import { CopiarTextoComponent } from '../../compartido/ui/copiar-texto.component';
@@ -65,12 +64,12 @@ export class FilaBandejaDirective implements FocusableOption {
 }
 
 /**
- * Bandeja de validación (E8a): «El piloto en cifras» arriba (`qx-resumen-cifras` con `@defer (on idle)` en un espacio
- * reservado: la bandeja pide lo suyo primero y el resumen no la desplaza), conteos por estado como filtros, búsqueda
+ * Bandeja de validación (E8a): conteos por estado como filtros, búsqueda
  * por expediente, orden por antigüedad, paginación con `range()`, columnas densas y filas navegables por teclado. Se
  * actualiza por sondeo cada `environment.pollingMs` (`PUBLIC_POLLING_MS`) conservando la selección. En móvil (< 768 px)
  * los controles miden 44 px, los filtros por estado forman una fila que se desplaza sola y la tabla se desplaza dentro
- * de su envoltura, nunca la página.
+ * de su envoltura, nunca la página. Las cifras públicas («El piloto en cifras», E18) ya no viven aquí: el acceso a
+ * Métricas queda en la navegación del backoffice.
  */
 @Component({
   selector: 'qx-bandeja',
@@ -86,7 +85,6 @@ export class FilaBandejaDirective implements FocusableOption {
     CopiarTextoComponent,
     EsqueletoComponent,
     EstadoVacioComponent,
-    ResumenCifrasComponent,
   ],
   viewProviders: [provideIcons({ lucideRefreshCw })],
   host: { '(document:keydown)': 'alTeclaGlobal($event)' },
@@ -106,14 +104,6 @@ export class FilaBandejaDirective implements FocusableOption {
           <ng-icon name="lucideRefreshCw" size="20" strokeWidth="1.5" aria-hidden="true" /> Actualizar
         </button>
       </header>
-
-      <div class="cifras-bandeja">
-        @defer (on idle) {
-          <qx-resumen-cifras ruta="/backoffice/metricas" etiqueta="Ver métricas" />
-        } @placeholder {
-          <div aria-hidden="true" data-testid="reserva-cifras-bandeja"></div>
-        }
-      </div>
 
       <div class="filtros" role="group" aria-label="Filtrar por estado">
         @for (estado of estados; track estado) {
@@ -233,7 +223,6 @@ export class FilaBandejaDirective implements FocusableOption {
     .actualizacion { margin: 0 0 0 auto; font-size: var(--qx-size-xs); color: var(--qx-text-muted); }
     .actualizar, .paginacion button { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 var(--qx-space-3); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius); background: var(--qx-bg); color: var(--qx-text-body); cursor: pointer; font-size: var(--qx-size-sm); }
     .paginacion button:disabled { opacity: 0.5; cursor: not-allowed; }
-    .cifras-bandeja { min-block-size: 11.25rem; margin-block-start: var(--qx-space-3); }
     .filtros { display: flex; flex-wrap: wrap; gap: var(--qx-space-1); margin: var(--qx-space-3) 0; }
     .chip { display: inline-flex; align-items: center; gap: var(--qx-space-1); min-height: 32px; padding: 0 var(--qx-space-2); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius-pill); background: var(--qx-bg); cursor: pointer; }
     .chip[aria-pressed='true'] { border-color: var(--qx-text-link); box-shadow: inset 0 0 0 1px var(--qx-text-link); }
@@ -269,7 +258,6 @@ export class FilaBandejaDirective implements FocusableOption {
       .filtros { flex-wrap: nowrap; overflow-x: auto; padding: 2px; }
       .chip { flex: none; }
       .buscar input { width: 100%; }
-      .cifras-bandeja { min-block-size: 17.5rem; }
     }
   `,
 })

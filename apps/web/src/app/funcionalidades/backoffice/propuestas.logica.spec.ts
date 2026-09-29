@@ -60,11 +60,12 @@ describe('guardrails y motor de reglas', () => {
 
 describe('microcopy de la propuesta (§13)', () => {
   it('la propuesta automática sugiere y la persona confirma o corrige', () => {
-    expect(fraseProppuesta(base({}))).toBe('El análisis propone: C.02 literal a (confianza estimada 0,84). Confirma o corrige');
+    expect(fraseProppuesta(base({}))).toBe('Propone esta infracción. Confirma o corrige.');
     expect(fraseProppuesta(base({ fuente: 'motor_reglas', codigo: 'C.14', literal: null, confianza: 1 }))).toBe(
-      'La regla consultada sugiere: C.14 (confianza estimada 1,00). Confirma o corrige',
+      'Propone esta infracción. Confirma o corrige.',
     );
     expect(fraseProppuesta(base({ fuente: 'humano' }))).toContain('confirmada por validación humana');
+    expect(fraseProppuesta(base({ fuente: 'vlm', codigo: null, literal: null }))).toBe('Propone no clasificar. Clasifica manualmente si corresponde');
   });
 });
 

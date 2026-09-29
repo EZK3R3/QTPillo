@@ -5,8 +5,8 @@ import { lucideBookOpen, lucideUserRound } from '@ng-icons/lucide';
 
 import { SesionService } from '../compartido/clientes/sesion.service';
 import { LogoComponent } from '../compartido/ui/logo.component';
+import { SimboloVivoComponent } from '../compartido/ui/simbolo-vivo.component';
 import { BotonReportarComponent } from './boton-reportar.component';
-import { SimboloVivoComponent } from './simbolo-vivo.component';
 
 /**
  * Nombre del acceso a la cuenta en el héroe: «Mi cuenta» con una cuenta (sesión no anónima); «Iniciar sesión» sin

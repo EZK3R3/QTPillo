@@ -197,6 +197,21 @@ export const NOTA_DIAGRAMA_GENERAL =
 export const RESUMEN_DIAGRAMA =
   'Diagrama general del análisis: ciudadano/PWA, API e ingesta, cola, worker, integridad, contexto, forense, escena, puntaje con PixelGuard y NeuroCNT, validador, decisión y retención. Explicación general, no un caso real ni tiempo real.';
 
+/**
+ * Título accesible del render auténtico de Archify (`simulacion-candidate.json` → `admin-simulacion.component.ts`).
+ * El dibujo de cajas y flechas NO se autoría aquí: se genera con Archify y se integra inline; este módulo conserva
+ * el modelo lógico como validador de contenido (13 nodos, 4 fronteras, 5 etapas, anotación) y las etiquetas.
+ */
+export const TITULO_DIAGRAMA = 'Diagrama general del pipeline de análisis de QTPillo';
+
+/**
+ * Descripción accesible del render (texto de `<desc>`): orden de la cadena y semántica de los trazos. No depende
+ * del color: nombra la secuencia y distingue flecha sólida (flujo) de punteada (aporte de señal).
+ */
+export const DESCRIPCION_DIAGRAMA =
+  'Orden: ciudadano y PWA, API e ingesta, cola y base, worker, integridad, contexto, forense, escena y puntaje con aportes de señal de PixelGuard y NeuroCNT, validador, decisión y retención. Flecha sólida indica flujo general; flecha punteada indica aporte de señal, no decisión. Explicación general, no un caso real ni tiempo real.';
+
+
 /** Los ids de los nodos en el orden del flujo. */
 export function ordenNodos(nodos: readonly NodoDiagrama[] = NODOS_DIAGRAMA): readonly string[] {
   return nodos.map((nodo) => nodo.id);

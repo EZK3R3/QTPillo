@@ -36,13 +36,15 @@ import type { ContextoHecho, Lectura } from './modelo';
 
       <section class="relato" data-testid="relato-ciudadano" aria-labelledby="titulo-relato">
         <h3 id="titulo-relato">Relato del ciudadano — no verificado</h3>
-        <p class="procedencia">Texto escrito por quien reportó.</p>
-        <p class="advertencia">El sistema no lo comprobó. No es evidencia ni resultado del análisis y no modifica propuestas, puntaje ni decisión.</p>
         @if (tieneRelato(relato())) {
-          <p class="relato-texto" data-testid="relato-texto">{{ lectura().datos?.relatoCiudadano }}</p>
+          <div class="relato-recuadro">
+            <p class="relato-rotulo" data-testid="relato-rotulo">Lo que escribió quien reportó</p>
+            <p class="relato-texto" data-testid="relato-texto">{{ lectura().datos?.relatoCiudadano }}</p>
+          </div>
         } @else {
           <p class="relato-vacio" data-testid="relato-sin-dato">No hay relato disponible para este expediente.</p>
         }
+        <p class="advertencia">El sistema no lo comprobó. No es evidencia ni resultado del análisis y no modifica propuestas, puntaje ni decisión.</p>
       </section>
     }
   `,
@@ -56,8 +58,11 @@ import type { ContextoHecho, Lectura } from './modelo';
     .simulado { margin: 0 0 var(--qx-space-2); padding: 4px var(--qx-space-2); border-radius: var(--qx-radius-sm); background: var(--qx-warning-bg); color: var(--qx-warning); font-size: var(--qx-size-xs); font-weight: var(--qx-weight-bold); }
     .relato { margin-top: var(--qx-space-3); padding-top: var(--qx-space-2); border-top: 1px solid var(--qx-border-soft); }
     .relato h3 { margin: 0; font-size: var(--qx-size-sm); }
-    .procedencia, .advertencia { margin: var(--qx-space-1) 0 0; color: var(--qx-text-muted); font-size: var(--qx-size-xs); }
-    .relato-texto { margin: var(--qx-space-2) 0 0; white-space: pre-line; overflow-wrap: anywhere; }
+    /* Superficie neutra: distingue el relato sin usar semántica de éxito/evidencia. */
+    .relato-recuadro { margin-top: var(--qx-space-2); padding: var(--qx-space-2) var(--qx-space-3); border: 1px solid var(--qx-border); border-radius: var(--qx-radius-sm); background: var(--qx-bg-subtle); }
+    .relato-rotulo { margin: 0; color: var(--qx-text-muted); font-size: var(--qx-size-xs); }
+    .relato-texto { margin: var(--qx-space-1) 0 0; color: var(--qx-text); font-size: var(--qx-size-sm); white-space: pre-line; overflow-wrap: anywhere; }
+    .advertencia { margin: var(--qx-space-1) 0 0; color: var(--qx-text-muted); font-size: var(--qx-size-xs); }
     .relato-vacio { margin: var(--qx-space-2) 0 0; color: var(--qx-text-muted); font-style: italic; }
   `,
 })

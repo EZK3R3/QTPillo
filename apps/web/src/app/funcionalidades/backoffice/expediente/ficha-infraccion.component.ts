@@ -3,7 +3,7 @@ import { ChangeDetectionStrategy, Component, computed, input } from '@angular/co
 import { AvisoComponent } from '../../../compartido/ui/aviso.component';
 import { formatearNumero } from '../../../compartido/ui/formato-es-co';
 import { ETIQUETA_FUENTE } from '../propuestas.logica';
-import { descripcionLiteral, ETIQUETA_CATEGORIA_INFRACCION, multa, type FichaInfraccion } from './infraccion.logica';
+import { descripcionLiteral, ETIQUETA_CATEGORIA_INFRACCION, multa, referenciaCorta, type FichaInfraccion } from './infraccion.logica';
 import { PropuestaComponent } from './propuesta.component';
 import { describirHecho } from './vehiculo.logica';
 
@@ -57,7 +57,10 @@ import { describirHecho } from './vehiculo.logica';
             <dt>Multa estimada</dt>
             <dd>
               @if (multa(); as m) {
-                {{ m.smldv }}{{ m.cop ? ' · ' + m.cop : '' }}
+                <span data-testid="ficha-multa-principal">{{ m.smldv }}</span>
+                @if (m.cop) {
+                  <span class="equivalente" data-testid="ficha-multa-equivalente">Equivalente: {{ m.cop }}</span>
+                }
                 @if (m.pendiente) {
                   <span class="pendiente" data-testid="ficha-pendiente-verificacion">; valor pendiente de cotejo</span>
                 }
@@ -66,7 +69,22 @@ import { describirHecho } from './vehiculo.logica';
               }
             </dd>
           </div>
-          <div><dt>Fuente normativa</dt><dd>{{ c.fuenteNormativa ?? '—' }}</dd></div>
+          <div>
+            <dt>Fuente normativa</dt>
+            <dd>
+              @if (referencia(); as r) {
+                <span data-testid="ficha-fuente-corta">{{ r.corta }}</span>
+                @if (r.tieneDetalle) {
+                  <details data-testid="ficha-fuente-detalle">
+                    <summary>Ver referencia completa</summary>
+                    <p>{{ r.completa }}</p>
+                  </details>
+                }
+              } @else {
+                —
+              }
+            </dd>
+          </div>
         </dl>
         @if (!c.verificado) {
           <p class="pendiente-ficha">El texto de esta ficha aún no está cotejado con la fuente oficial.</p>
@@ -78,9 +96,9 @@ import { describirHecho } from './vehiculo.logica';
 
     @if (!ficha().confirmada) {
       <h3 class="porque">¿Por qué se propone?</h3>
-      <p class="nota">
-        Propuestas automáticas: {{ ficha().propuestas.length }} ({{ fuentes() }}); mayor confianza estimada: {{ fmt(ficha().confianzaMaxima, 2) }}
-      </p>
+      @if (ficha().propuestas.length > 1) {
+        <p class="nota" data-testid="ficha-propuestas-resumen">{{ ficha().propuestas.length }} propuestas: {{ fuentes() }}</p>
+      }
     }
     @if (ficha().hechos.length) {
       <ul class="hechos" data-testid="ficha-hechos" aria-label="Hechos visuales que la sustentan">
@@ -116,6 +134,7 @@ import { describirHecho } from './vehiculo.logica';
     dt { color: var(--qx-text-muted); font-size: var(--qx-size-xs); }
     dd { margin: 0; color: var(--qx-text); }
     .pendiente { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: var(--qx-radius-sm); background: var(--qx-warning-bg); color: var(--qx-warning); font-size: var(--qx-size-xs); font-weight: var(--qx-weight-bold); }
+    .equivalente { display: block; font-size: var(--qx-size-xs); color: var(--qx-text-muted); }
     .pendiente-ficha { margin: 0; color: var(--qx-warning); font-size: var(--qx-size-xs); }
     .porque { margin: var(--qx-space-1) 0 0; font-size: var(--qx-size-sm); color: var(--qx-text); }
     .nota { margin: 0; color: var(--qx-text-muted); }
@@ -131,6 +150,7 @@ export class FichaInfraccionComponent {
 
   protected readonly fmt = formatearNumero;
   protected readonly multa = computed(() => multa(this.ficha().catalogo));
+  protected readonly referencia = computed(() => referenciaCorta(this.ficha().catalogo?.fuenteNormativa ?? null));
   protected readonly fuentes = computed(() => this.ficha().fuentes.map((f) => ETIQUETA_FUENTE[f]).join(', '));
   protected readonly hechos = computed(() =>
     this.ficha().hechos.map((h) => ({ id: h.id, ...describirHecho(h), confianza: h.confianza, regiones: h.regiones.length, indeterminado: h.indeterminado })),

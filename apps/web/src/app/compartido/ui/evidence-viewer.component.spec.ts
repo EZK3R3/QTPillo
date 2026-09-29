@@ -351,4 +351,167 @@ describe('EvidenceViewerComponent', () => {
       expect(boton?.parentElement?.classList.contains('herramientas')).toBe(true);
     });
   });
+
+  describe('visor acotado y 100 % = imagen completa (CA-evidencia-visor-ayudas)', () => {
+    const leerZoom = (raiz: HTMLElement) => raiz.querySelector('.zoom')?.textContent ?? '';
+
+    it('abre con la imagen completa al 100 %, cambia de evidencia en 100 % y «Restablecer» vuelve a 100 %', async () => {
+      const { raiz, porTestid, refrescar } = await pintar([
+        vista({ redactadaUrl: 'blob:larga' }),
+        vista({ id: EV2, orden: 2, redactadaUrl: 'blob:larga-2', miniaturaUrl: 'blob:larga-2' }),
+      ]);
+      expect(leerZoom(raiz)).toContain('100');
+
+      porTestid('miniatura-2')?.click();
+      await refrescar();
+      expect(leerZoom(raiz)).toContain('100');
+
+      porTestid('btn-acercar')?.click();
+      await refrescar();
+      expect(leerZoom(raiz)).not.toContain('100');
+
+      porTestid('btn-restablecer-zoom')?.click();
+      await refrescar();
+      expect(leerZoom(raiz)).toContain('100');
+    });
+
+    it('el contenedor del visor queda acotado de forma adaptable (clamp + dvh), no con un alto fijo', async () => {
+      const { porTestid } = await pintar([vista()]);
+      const visor = porTestid('visor-evidencia');
+      expect(visor).not.toBeNull();
+      const cota = getComputedStyle(visor as HTMLElement).maxHeight;
+      expect(cota).not.toBe('none');
+      expect(cota).toContain('clamp');
+      expect(cota).toContain('68vh');
+    });
+
+    it('acercar amplía dentro del área, el alto del visor no cambia y el paneo con flechas funciona', async () => {
+      const { raiz, porTestid, refrescar } = await pintar([vista()]);
+      const visor = porTestid('visor-evidencia') as HTMLElement;
+      const cotaAntes = getComputedStyle(visor).maxHeight;
+
+      porTestid('btn-acercar')?.click();
+      await refrescar();
+      porTestid('btn-acercar')?.click();
+      await refrescar();
+      expect(leerZoom(raiz)).toContain('150');
+      expect(getComputedStyle(visor).maxHeight).toBe(cotaAntes);
+
+      const enviar = (key: string) => visor.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+      expect(() => enviar('ArrowLeft')).not.toThrow();
+      expect(() => enviar('ArrowDown')).not.toThrow();
+      expect(leerZoom(raiz)).toContain('150');
+    });
+
+    it('cajas y punto siguen al tamaño renderizado de la imagen al 100 % y con zoom (canvas)', async () => {
+      const { raiz, porTestid, refrescar } = await pintar([vista()]);
+      const img = porTestid('imagen-redactada') as HTMLImageElement;
+      const canvas = raiz.querySelector('canvas.overlay') as HTMLCanvasElement;
+      const ratio = globalThis.devicePixelRatio || 1;
+
+      Object.defineProperty(img, 'clientWidth', { value: 300, configurable: true });
+      Object.defineProperty(img, 'clientHeight', { value: 200, configurable: true });
+      img.dispatchEvent(new Event('load'));
+      expect(canvas.width).toBe(Math.round(300 * ratio));
+      expect(canvas.height).toBe(Math.round(200 * ratio));
+      expect(canvas.style.width).toBe('300px');
+      expect(canvas.style.height).toBe('200px');
+
+      porTestid('btn-acercar')?.click();
+      await refrescar();
+      img.dispatchEvent(new Event('load'));
+      expect(canvas.style.width).toBe('300px');
+      expect(canvas.style.height).toBe('200px');
+    });
+  });
+
+  describe('explicación del mapa de análisis (CA-evidencia-visor-ayudas)', () => {
+    const conMapa = () => vista({ mapas: [{ id: 'm1', etiqueta: 'Mapa 1', url: null }] });
+
+    it('en la pestaña del mapa muestra la explicación breve y despliega la larga con «¿Cómo leerlo?»', async () => {
+      const { porTestid, refrescar } = await pintar([conMapa()]);
+      porTestid('tab-mapa')?.click();
+      await refrescar();
+
+      expect(porTestid('aviso-mapa')?.textContent).toContain('indicios de manipulación local');
+      expect(porTestid('aviso-mapa')?.textContent).toContain('No lee la placa');
+      expect(porTestid('btn-detalle-mapa')?.getAttribute('aria-expanded')).toBe('false');
+      expect(porTestid('instruccion-mapa')).toBeNull();
+
+      porTestid('btn-detalle-mapa')?.click();
+      await refrescar();
+      expect(porTestid('btn-detalle-mapa')?.getAttribute('aria-expanded')).toBe('true');
+      const larga = porTestid('instruccion-mapa')?.textContent ?? '';
+      expect(larga).toContain('archivo original');
+      expect(larga).toContain('mapa de intensidad');
+      expect(larga).toContain('no reemplaza la imagen protegida');
+      expect(larga).toContain('no significa que sea auténtica');
+
+      porTestid('btn-detalle-mapa')?.click();
+      await refrescar();
+      expect(porTestid('btn-detalle-mapa')?.getAttribute('aria-expanded')).toBe('false');
+      expect(porTestid('instruccion-mapa')).toBeNull();
+    });
+
+    it('la explicación vive solo en la pestaña del mapa y el aviso del original se conserva en todas', async () => {
+      const { porTestid, refrescar } = await pintar([conMapa()]);
+      expect(porTestid('aviso-mapa')).toBeNull();
+      expect(porTestid('aviso-original')).not.toBeNull();
+
+      porTestid('tab-mapa')?.click();
+      await refrescar();
+      expect(porTestid('aviso-mapa')).not.toBeNull();
+
+      porTestid('tab-redactada')?.click();
+      await refrescar();
+      expect(porTestid('aviso-mapa')).toBeNull();
+      expect(porTestid('aviso-original')).not.toBeNull();
+    });
+
+    it('con el mapa cargando o con error, la explicación sigue visible', async () => {
+      const cargando = await pintar([vista({ mapas: [{ id: 'm1', etiqueta: 'Mapa 1', url: null }], mapaCargando: true })]);
+      cargando.porTestid('tab-mapa')?.click();
+      await cargando.refrescar();
+      expect(cargando.porTestid('aviso-mapa')).not.toBeNull();
+      expect(cargando.porTestid('mapa-cargando')).not.toBeNull();
+      TestBed.resetTestingModule();
+      vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+
+      const conError = await pintar([vista({ mapas: [{ id: 'm1', etiqueta: 'Mapa 1', url: null }], mapaError: 'No pudimos descargar el mapa forense (EXP-IMG).' })]);
+      conError.porTestid('tab-mapa')?.click();
+      await conError.refrescar();
+      expect(conError.porTestid('aviso-mapa')).not.toBeNull();
+      expect(conError.porTestid('mapa-error')).not.toBeNull();
+    });
+
+    it('la nota suelta «mapa-auxiliar» ya no se renderiza en ninguna pestaña', async () => {
+      const { raiz, porTestid, refrescar } = await pintar([conMapa()]);
+      porTestid('tab-mapa')?.click();
+      await refrescar();
+      expect(porTestid('mapa-auxiliar')).toBeNull();
+      expect(raiz.querySelector('[data-testid="mapa-auxiliar"]')).toBeNull();
+    });
+
+    it('«¿Cómo leerlo?» responde a Enter y Espacio (activación nativa del botón)', async () => {
+      const { porTestid, refrescar } = await pintar([conMapa()]);
+      porTestid('tab-mapa')?.click();
+      await refrescar();
+      const boton = porTestid('btn-detalle-mapa') as HTMLButtonElement;
+      expect(boton).not.toBeNull();
+      expect(boton.tagName).toBe('BUTTON');
+      boton.focus();
+      expect(document.activeElement).toBe(boton);
+
+      const activar = (fase: 'keydown' | 'keyup', tecla: string) => {
+        boton.dispatchEvent(new KeyboardEvent(fase, { key: tecla, bubbles: true, cancelable: true }));
+        boton.click();
+      };
+      activar('keydown', 'Enter');
+      await refrescar();
+      expect(porTestid('instruccion-mapa')).not.toBeNull();
+      activar('keyup', ' ');
+      await refrescar();
+      expect(porTestid('instruccion-mapa')).toBeNull();
+    });
+  });
 });

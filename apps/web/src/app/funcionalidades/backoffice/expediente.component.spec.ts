@@ -561,7 +561,8 @@ describe('ExpedienteComponent', { timeout: 20_000 }, () => {
         },
       },
     });
-    expect(porTestid('traza-corrida')?.textContent).toContain('Análisis actual · versión 2');
+    expect(porTestid('traza-corrida')?.textContent).toContain('Análisis actual');
+    expect(porTestid('traza-corrida')?.textContent).toContain('Versión 2');
     expect(porTestid('traza-corrida')?.textContent).toContain('senal_bloqueante_no_calculable');
     expect(porTestid('traza-finalizado')?.textContent).not.toBe('');
     expect(raiz.textContent).not.toContain('detalle técnico crudo');
@@ -588,7 +589,8 @@ describe('ExpedienteComponent', { timeout: 20_000 }, () => {
       expect(porTestid('lupa-objetivo')?.querySelector('img')?.getAttribute('src')).toMatch(/^blob:/);
       expect(todos('fila-captura').length).toBeGreaterThan(5);
       expect(porTestid('ctx-via')?.textContent).toContain('Carrera 43A');
-      expect(porTestid('traza-corrida')?.textContent).toContain('Análisis actual · versión 1');
+      expect(porTestid('traza-corrida')?.textContent).toContain('Análisis actual');
+      expect(porTestid('traza-corrida')?.textContent).toContain('Versión 1');
       // Capas del visor: punto del ciudadano, caja del dispositivo y regiones de hechos, además de las detecciones.
       expect([...(porTestid('capas-visor')?.querySelectorAll<HTMLElement>('[role="switch"]') ?? [])].map((b) => b.dataset['capa'])).toEqual([
         'punto',
@@ -954,7 +956,8 @@ describe('ExpedienteComponent', { timeout: 20_000 }, () => {
       const { porTestid, raiz } = await montarGuia([ATAJOS_GENERALES]);
 
       expect(porTestid('guia-confianza')).toBeNull();
-      expect([...raiz.querySelectorAll('section h3')].map((h) => h.textContent)).toEqual(['En todo el backoffice']);
+      // La ayuda siempre termina con los atajos de la lectura en voz alta.
+      expect([...raiz.querySelectorAll('section h3')].map((h) => h.textContent)).toEqual(['En todo el backoffice', 'En todas las pantallas']);
     });
   });
 
@@ -1009,7 +1012,9 @@ describe('ExpedienteComponent', { timeout: 20_000 }, () => {
       const bloque = porTestid('relato-ciudadano');
       expect(bloque).not.toBeNull();
       expect(bloque?.querySelector('h3')?.textContent).toBe('Relato del ciudadano — no verificado');
-      expect(bloque?.textContent).toContain('Texto escrito por quien reportó.');
+      expect(porTestid('relato-rotulo')?.textContent).toBe('Lo que escribió quien reportó');
+      expect(porTestid('relato-rotulo')?.closest('.relato-recuadro')).not.toBeNull();
+      expect((bloque?.textContent ?? '').match(/Lo que escribió quien reportó/g) ?? []).toHaveLength(1);
       const texto = porTestid('relato-texto');
       expect(texto?.textContent).toBe(RELATO_HOSTIL);
       expect(texto?.querySelectorAll('script, b, a, a[href]').length).toBe(0);

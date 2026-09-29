@@ -13,7 +13,7 @@ import {
 import { NavigationStart, Router } from '@angular/router';
 
 import { PUERTO_MEDICION } from '../medicion/puerto-medicion';
-import { planLectura, trocear } from './lector.logica';
+import { planLectura, textoDeSeleccion, trocear } from './lector.logica';
 import { MotorDispositivo } from './motor-dispositivo';
 import { MotorQtpillo, TOKEN_SESION_VOZ, VOZ_API_URL } from './motor-qtpillo';
 import {
@@ -26,6 +26,7 @@ import {
   type SituacionMotores,
 } from './motor-voz.logica';
 import { PreferenciasAccesibilidadService } from './preferencias-accesibilidad.service';
+import { REGISTRO_LECTOR } from './registro-lector';
 
 export type { AvisoLector, EstadoLector, ModoLectura, MotorActivo } from './motor-voz.logica';
 
@@ -123,6 +124,8 @@ export class LectorPaginaService {
   private resolverInicio: ((estado: EstadoLector) => void) | null = null;
   private resaltado: Element | null = null;
   private barra: Cerrable | null = null;
+  /** Texto de la selección que se lee (modo `seleccion`), para no volver a empezarla. */
+  private textoSeleccion: string | null = null;
 
   constructor() {
     const suscripcion = inject(Router).events.subscribe((e) => {
@@ -130,11 +133,15 @@ export class LectorPaginaService {
     });
     const alSalir = (): void => this.detener();
     this.ventana?.addEventListener('pagehide', alSalir);
+    // Los atajos de teclado llegan sin el lector: lo encuentran aquí.
+    const registro = inject(REGISTRO_LECTOR);
+    registro.lector = this;
     inject(DestroyRef).onDestroy(() => {
       suscripcion.unsubscribe();
       this.ventana?.removeEventListener('pagehide', alSalir);
       this.detener();
       this.dispositivo.destruir();
+      if (registro.lector === this) registro.lector = null;
     });
   }
 
@@ -172,7 +179,25 @@ export class LectorPaginaService {
   async leerTexto(texto: string, modo: 'texto' | 'seleccion' = 'texto'): Promise<EstadoLector> {
     this.prepararAudio();
     const pasos = trocear(texto).map((frase, bloque) => ({ frase, elemento: null, bloque }));
-    return this.iniciar(pasos, modo, pasos.length);
+    const inicio = this.iniciar(pasos, modo, pasos.length);
+    if (modo === 'seleccion' && pasos.length) this.textoSeleccion = texto;
+    return inicio;
+  }
+
+  /**
+   * Atajo Alt+Mayús+L: si hay una selección legible (de al menos 2 caracteres, fuera de campos editables y de lo
+   * `data-no-leer`) la lee en modo `seleccion`; si no, lee la página. Reemplaza la lectura en curso. Como `leer` y
+   * `leerTexto`, prepara el audio antes de cualquier espera (va dentro del `keydown`).
+   */
+  async leerSeleccionOPagina(): Promise<EstadoLector> {
+    const texto = textoDeSeleccion(this.documento.getSelection(), this.documento.activeElement);
+    return texto.length > 1 ? this.leerTexto(texto, 'seleccion') : this.leer();
+  }
+
+  /** true si ahora lee, prepara o tiene en pausa exactamente esta selección (la selección no la vuelve a empezar). */
+  leeLaSeleccion(texto: string): boolean {
+    const estado = this._estado();
+    return this.textoSeleccion === texto && (estado === 'preparando' || estado === 'leyendo' || estado === 'en_pausa');
   }
 
   /** Dice `FRASE_MUESTRA` con el motor y la velocidad vigentes (modo `texto`). */
@@ -406,6 +431,7 @@ export class LectorPaginaService {
     this._motor.set(null);
     this._posicion.set(null);
     this.resaltar(null);
+    this.textoSeleccion = null;
     this.resolver('inactivo');
   }
 

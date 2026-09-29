@@ -363,23 +363,65 @@ test.describe('administración ampliada (E4, E5, E6)', () => {
     expect(registro.directas).toEqual([]);
   });
 
-  test('simulación: pinta el diagrama general del pipeline, con el texto paso a paso colapsado (E6.2)', async ({ page }) => {
+  test('simulación: diagrama auténtico interactivo (un y dos toques), tema manual y sin reserva (E6.2)', async ({ page }) => {
     const registro = await vigilarEscrituras(page);
     await entrar(page, '/backoffice/admin/simulacion');
     await expect(page.getByTestId('aviso-pipeline-general')).toContainText('no el estado de un expediente ni un análisis en tiempo real');
-    await expect(page.getByTestId('diagrama-pipeline')).toBeVisible();
-    for (const frontera of ['origen', 'ingesta', 'analisis', 'decision-cierre']) {
-      await expect(page.getByTestId(`frontera-${frontera}`)).toBeVisible();
-    }
-    await expect(page.getByTestId('nodo-ciudadano-pwa')).toBeVisible();
-    await expect(page.getByTestId('nodo-retencion')).toBeVisible();
+    const diagrama = page.getByTestId('diagrama-pipeline');
+    await expect(diagrama).toBeVisible();
+    // `group` (no `img`): el SVG contiene nodos operables y debe exponerlos al lector de pantalla.
+    await expect(diagrama).toHaveAttribute('role', 'group');
     await expect(page.getByTestId('leyenda-diagrama')).toBeVisible();
-    // La descripción textual queda como alternativa accesible colapsada: presente, con sus 7 pasos, pero no abierta.
-    const textual = page.getByTestId('descripcion-textual-pipeline');
-    await expect(textual).toBeVisible();
-    await expect(textual).not.toHaveAttribute('open', '');
-    await expect(textual.locator('[data-testid^="paso-pipeline-"]')).toHaveCount(7);
+    // La lista textual paso a paso se eliminó por completo; la reserva operativa tampoco vive en esta ruta.
+    await expect(page.getByTestId('descripcion-textual-pipeline')).toHaveCount(0);
     await expect(page.getByTestId('btn-reservar-simulacion')).toHaveCount(0);
+
+    // Un toque: foco con la vecindad del objeto, resultado anunciable y regla visible.
+    const resultado = page.getByTestId('resultado-ruta');
+    await expect(resultado).toHaveAttribute('role', 'status');
+    await expect(page.getByTestId('regla-reinicio')).toBeVisible();
+    await expect(page.getByTestId('nota-significado')).toContainText('no indica causalidad');
+    await expect(page.getByTestId('nodo-worker')).toHaveAttribute('role', 'button');
+    await page.getByTestId('nodo-api-ingesta').click();
+    await expect(resultado).toContainText('Origen API e ingesta. Vecinos');
+    await expect(page.getByTestId('nodo-cola-base')).toHaveClass(/es-vecino/);
+    await expect(page.getByTestId('nodo-worker')).toHaveClass(/es-atenuado/);
+    // El mismo objeto conserva el origen (no calcula ruta a sí mismo).
+    await page.getByTestId('nodo-api-ingesta').click();
+    await expect(resultado).toContainText('Origen API e ingesta conservado');
+    await page.getByTestId('btn-limpiar-seleccion').click();
+
+    // Dos toques por los selectores textuales (equivalentes al SVG): ruta dirigida mínima y trazo explícito.
+    await page.getByTestId('selector-textual-origen').selectOption('ciudadano-pwa');
+    await expect(page.getByTestId('selector-textual-destino')).toBeEnabled();
+    await page.getByTestId('selector-textual-destino').selectOption('decision');
+    await expect(resultado).toContainText('Ruta desde Ciudadano con la PWA hasta Decisión');
+    await expect(page.getByTestId('btn-reproducir-trazo')).toBeEnabled();
+    await page.getByTestId('btn-reproducir-trazo').click();
+    await page.getByTestId('btn-limpiar-seleccion').click();
+    await expect(resultado).toContainText('Sin selección');
+
+    // Un par sin ruta dirigida: no se inventa la inversa.
+    await page.getByTestId('nodo-decision').click();
+    await page.getByTestId('nodo-ciudadano-pwa').click();
+    await expect(resultado).toContainText('No hay ruta siguiendo las flechas');
+    await page.getByTestId('btn-limpiar-seleccion').click();
+
+    // El diagrama sigue el tema EFECTIVO (conmutador manual `data-theme`), no solo `prefers-color-scheme`.
+    const colorNodo = () =>
+      page.getByTestId('nodo-decision').locator('rect.c-backend').evaluate((el) => getComputedStyle(el).fill);
+    const claro = await colorNodo();
+    await page.getByTestId('tema-toggle').click();
+    const oscuro = await colorNodo();
+    expect(oscuro).not.toBe(claro);
+
+    // Móvil 390 px: la selección textual sigue siendo usable dentro del scroll horizontal.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByTestId('selector-textual-origen').selectOption('escena');
+    await expect(resultado).toContainText('Origen Datos protegidos y escena');
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.getByTestId('btn-limpiar-seleccion').click();
+
     // La explicación es estática: no consulta ni escribe la base.
     expect(registro.rpc).toEqual([]);
     expect(registro.directas).toEqual([]);

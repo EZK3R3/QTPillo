@@ -5,7 +5,7 @@ import { scoreCardSintetica } from '../../../compartido/ui/score-card.fixtures';
 import { filasCaptura, huellaEvidencia, tamanoHumano, umbralDistanciaM } from './captura.logica';
 import { describirClima, filasContexto, resumenFuentes, tieneRelato } from './contexto.logica';
 import { CATALOGO, CONTEXTO, HECHOS, ORIGINAL, PICO_PLACA, RELATO_500, RELATO_HOSTIL, RELATO_SIMPLE, SCORE, expedienteCompleto, motorPicoPlaca, propuesta } from './expediente.fixtures';
-import { descripcionLiteral, fichasInfraccion, multa } from './infraccion.logica';
+import { descripcionLiteral, fichasInfraccion, multa, referenciaCorta } from './infraccion.logica';
 import {
   coordenadasExif,
   distanciaMetros,
@@ -329,6 +329,38 @@ describe('ficha de la infracción', () => {
   });
 });
 
+describe('referencia normativa en dos niveles', () => {
+  it('nulo, vacío y solo-espacios no tienen referencia', () => {
+    expect(referenciaCorta(null)).toBeNull();
+    expect(referenciaCorta('')).toBeNull();
+    expect(referenciaCorta('   ')).toBeNull();
+  });
+
+  it('una referencia corta sin marcadores se muestra completa y sin detalle', () => {
+    expect(referenciaCorta('Res. 3027/2010')).toEqual({ corta: 'Res. 3027/2010', completa: 'Res. 3027/2010', tieneDetalle: false });
+  });
+
+  it('una referencia larga con identificadores deriva la corta sin ellos y conserva la completa', () => {
+    const larga = 'Resolución 3027 de 2010, Ministerio de Transporte | SUIN: x · SISJUR: y https://ejemplo.test/norma';
+    const r = referenciaCorta(larga);
+    expect(r?.tieneDetalle).toBe(true);
+    expect(r?.corta).toBe('Resolución 3027 de 2010, Ministerio de Transporte');
+    expect(r?.corta).not.toContain('SUIN');
+    expect(r?.corta).not.toContain('SISJUR');
+    expect(r?.corta).not.toContain('https');
+    expect(r?.completa).toBe(larga);
+  });
+
+  it('una derivación degenerada (corta < 15) cae a la referencia completa', () => {
+    const fuente = 'Res. 3027 | SUIN: x';
+    expect(referenciaCorta(fuente)).toEqual({ corta: fuente, completa: fuente, tieneDetalle: false });
+  });
+
+  it('una referencia de un solo carácter se muestra completa sin mutilar', () => {
+    expect(referenciaCorta('X')).toEqual({ corta: 'X', completa: 'X', tieneDetalle: false });
+  });
+});
+
 describe('pico y placa explicado', () => {
   it('frase, semana y barra con la regla del día de la captura', () => {
     const e = explicarPicoPlaca(motorPicoPlaca().motor, PICO_PLACA, '2026-09-15T13:42:07Z');
@@ -380,6 +412,13 @@ describe('metadatos de la captura con procedencia', () => {
     expect(por('marca')?.valor).toBe('Google · Pixel 8');
     expect(por('camara')?.valor).toContain('cámara trasera');
     expect(por('imagen')?.valor).toBe('JPEG · 132,2 KB');
+    // Las aclaraciones fijas viven en `ayuda` (indicador), no en la nota visible.
+    expect(por('capturado_en')?.nota).toBeNull();
+    expect(por('capturado_en')?.ayuda).toContain('comparala con la hora de recepción del sistema');
+    expect(por('dispositivo')?.ayuda).toContain('no verifica por sí sola el dispositivo');
+    expect(por('imagen')?.nota).toBeNull();
+    expect(por('imagen')?.ayuda).toBe('Sin credenciales de origen de contenido; su ausencia no prueba manipulación');
+    expect(por('ubicacion')?.ayuda).toBe('Margen de precisión de la ubicación: ± 12 m');
   });
 
   it('galería sin EXIF: completados por la PWA como aviso; GPS lejos alerta; sin metadatos «No declarado»', () => {
@@ -405,8 +444,9 @@ describe('metadatos de la captura con procedencia', () => {
     expect(por('capturado_en')?.alerta).toBe(true);
     expect(por('ubicacion')?.alerta).toBe(true);
     expect(por('ubicacion')?.nota).toBe(
-      'Datos completados por la aplicación porque no venían en el origen · Difiere 900 m de la ubicación declarada: más de lo que explica la precisión · Margen de precisión de la ubicación: ± 12 m',
+      'Datos completados por la aplicación porque no venían en el origen · Difiere 900 m de la ubicación declarada: más de lo que explica la precisión',
     );
+    expect(por('ubicacion')?.ayuda).toBe('Margen de precisión de la ubicación: ± 12 m');
     expect(por('archivo')?.valor).toBe('Foto seleccionada: PNG · sin metadatos de origen · convertida para enviarla');
     expect(por('completados')?.valor).toBe('fecha y hora, ubicación');
     const sin = filasCaptura({ ...d.reporte, metadatos: null }, null);

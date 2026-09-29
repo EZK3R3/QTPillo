@@ -21,18 +21,15 @@ Orden de `BACKOFFICE_ROUTES`: `''`, `metricas`, `mapa`, `integracion`, `verifica
 
 ## Pantallas
 
-- **Bandeja** (`bandeja.service.ts`): arriba, «El piloto en cifras» (`qx-resumen-cifras` de
-  [`compartido/cifras/`](../../compartido/cifras/README.md): recibidos, decididos por una persona e íntegros «X de Y» de
-  `estadisticas_publicas()`, con «Ver métricas» → `/backoffice/metricas`), con `@defer (on idle)` en un espacio
-  reservado (`reserva-cifras-bandeja`, `.cifras-bandeja`): la bandeja pide lo suyo primero y el resumen no la desplaza;
-  una lectura sirve 10 minutos, así el sondeo no la repite. Conteos por estado como filtros (`en_revision` por defecto),
+- **Bandeja** (`bandeja.service.ts`): conteos por estado como filtros (`en_revision` por defecto),
   leyenda «Qué significa cada estado» (`leyenda-estados.component.ts`, `<details>` en el orden de `ESTADOS_BANDEJA`, con significado y qué hacer
   de `compartido/estados/estados-guia.ts`), número de expediente en mono con botón copiar (`qx-copiar-texto`
   compacto, que no abre la fila), búsqueda por número completo, sus últimos dígitos («123» → QTP-2026-000123) o
   el año (`aplicarFiltroExpediente` de `compartido/ui/numero-expediente.ts`), orden por antigüedad, paginación de 25 con `range()`, banda de score con
   etiqueta y número, `revision_sugerida` y evidencias. Filas navegables con `FocusKeyManager`
   (↑/↓, j/k, Inicio/Fin, Enter). Se actualiza cada `environment.pollingMs` conservando la selección;
-  el score se une desde `antifraude.scores` en el cliente.
+  el score se une desde `antifraude.scores` en el cliente. El resumen «El piloto en cifras» ya no vive aquí: el
+  acceso a Métricas queda en la navegación del backoffice.
 - **Expediente** (`expediente.service.ts`; secciones en [`expediente/`](expediente/README.md)): cabecera (número con
   copiar y «Verificar integridad», estado del personal, origen de la captura —galería = modo demo—, versión del
   análisis, recibido y capturado con su desfase), resumen «en diez segundos» (qué se denuncia o se decidió, sobre qué
@@ -161,8 +158,7 @@ del backoffice no tiene barra de navegación inferior: su navegación es la subn
 
 ## `data-testid`
 
-`bandeja`, `reserva-cifras-bandeja` y los de `qx-resumen-cifras` (`resumen-cifras`, `lnk-resumen-cifras`…, en
-[`compartido/cifras/`](../../compartido/cifras/README.md)), `filtro-<estado>`, `estado-chip` (`data-tono`, `data-estado`), `leyenda-estados`, `leyenda-<estado>`,
+`bandeja`, `filtro-<estado>`, `estado-chip` (`data-tono`, `data-estado`), `leyenda-estados`, `leyenda-<estado>`,
 `input-buscar-expediente`, `bandeja-numero-expediente`, `btn-copiar-expediente`, `fila-bandeja-<n>`, `bandeja-vacia`,
 `btn-actualizar`, `btn-pagina-anterior`, `btn-pagina-siguiente`, `navegacion-backoffice`,
 `nav-bandeja`, `nav-metricas`, `nav-mapa`, `nav-integracion`, `nav-verificar`, `nav-admin`, `pantalla-backoffice-verificar`, `rol-actual`, `btn-atajos`, `btn-salir`, `aviso-salida`, `dialogo-atajos`,
