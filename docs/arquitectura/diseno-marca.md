@@ -487,7 +487,7 @@ La marca define un lenguaje visual de cuatro elementos: **punto, línea, curva, 
 | Elevación | Sombras suaves de los tokens. Máximo `--qx-shadow-3` y solo para modales. **Nunca sombras pesadas**: la guía lo prohíbe explícitamente para los íconos y el criterio se extiende a toda la interfaz |
 | Bordes | 1 px `--qx-border-soft` por defecto. Una tarjeta se distingue por su fondo `--qx-bg-subtle`, no por una sombra fuerte |
 
-**El patrón de convergencia** (`qx-patron-convergencia`): cuatro nodos que convergen en un centro, del lenguaje de puntos y líneas de Quipux, son la metáfora exacta del ensemble anti-fraude —varias señales que convergen en un score—. Se usa como motivo del diagrama del score card y del estado vacío del backoffice. Es coherente con el concepto declarado: *«el punto donde los caminos se cruzan»*.
+**El símbolo como ilustración**: `qx-simbolo-vivo` (la cara QT animada) ilustra el héroe de la portada y «Quién decide» en `/infracciones/transparencia`: la mirada atenta que acompaña cada paso. Los estados vacíos usan su lente concéntrica con la pupila y los tres trazos de captura, y los pasos de un proceso se unen con el trazo corto y redondo del símbolo (líneas de tiempo, viñetas y barras de progreso).
 
 ---
 

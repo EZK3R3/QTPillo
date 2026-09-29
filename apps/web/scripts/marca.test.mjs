@@ -61,8 +61,8 @@ test('las trazas coinciden con el logo oficial de docs/marca (círculos y línea
   }
 });
 
-test('el símbolo animado de la portada dibuja las mismas piezas por separado', () => {
-  const vivo = leer('src', 'app', 'inicio', 'simbolo-vivo.component.ts');
+test('el símbolo animado (qx-simbolo-vivo) dibuja las mismas piezas por separado', () => {
+  const vivo = leer('src', 'app', 'compartido', 'ui', 'simbolo-vivo.component.ts');
   for (const pieza of [...ESTRUCTURA.split(/(?=M)/), ...TRAZOS.split(/(?=M)/)]) {
     assert.ok(vivo.includes(`d="${pieza}"`), pieza);
   }

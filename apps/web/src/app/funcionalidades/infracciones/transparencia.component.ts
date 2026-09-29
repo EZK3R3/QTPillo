@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, signal, viewChildren } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
@@ -10,92 +10,14 @@ import {
   lucideUserCheck,
 } from '@ng-icons/lucide';
 
-import { BotonComponent } from '../../compartido/ui/boton.component';
 import { EsqueletoComponent } from '../../compartido/ui/esqueleto.component';
 import { HashComponent } from '../../compartido/ui/hash.component';
 import { qxRevisar } from '../../compartido/ui/iconos-guia';
 import { MarkdownSeguroComponent } from '../../compartido/ui/markdown-seguro.component';
-import { PatronConvergenciaComponent } from '../../compartido/ui/patron-convergencia.component';
+import { SimboloVivoComponent } from '../../compartido/ui/simbolo-vivo.component';
 import { presentarEstado, type EstadoReporte } from '../../compartido/ui/estados';
 import { CatalogoService } from './catalogo.service';
-
-interface PasoRecorrido {
-  readonly id: string;
-  readonly corto: string;
-  readonly titulo: string;
-  readonly texto: string;
-  readonly registro: readonly string[];
-}
-
-/**
- * El recorrido traduce el flujo de extremo a extremo de docs/arquitectura/arquitectura.md §4 a lenguaje
- * ciudadano. Explica QUÉ se hace y POR QUÉ, nunca CÓMO decide el análisis de autenticidad por dentro.
- */
-const RECORRIDO: readonly PasoRecorrido[] = [
-  {
-    id: 'captura',
-    corto: 'Captura',
-    titulo: 'Tomas la foto en vivo',
-    texto: 'La app abre la cámara y la foto se toma en ese momento: no hay opción de elegir imágenes guardadas. Tocas el vehículo para indicar a cuál te refieres.',
-    registro: ['La ubicación y la precisión que reporta tu teléfono.', 'La hora de captura del dispositivo. La hora oficial de recepción la fija el servidor.'],
-  },
-  {
-    id: 'huella',
-    corto: 'Huella',
-    titulo: 'Tu teléfono le saca una huella a cada foto',
-    texto: 'Antes de enviarla se calcula una huella digital (SHA-256) de cada imagen. Funciona como una firma: si la foto cambiara aunque fuera un punto, la huella sería otra.',
-    registro: ['La huella de cada foto, calculada en tu dispositivo.'],
-  },
-  {
-    id: 'recepcion',
-    corto: 'Recepción',
-    titulo: 'La evidencia llega y se comprueba',
-    texto: 'Al recibir tu reporte volvemos a calcular la huella y la comparamos con la de tu teléfono. La foto original se guarda en un espacio donde no se puede reemplazar ni editar.',
-    registro: ['El primer eslabón de la cadena de custodia: qué llegó y cuándo, sin datos personales.'],
-  },
-  {
-    id: 'terceros',
-    corto: 'Terceros',
-    titulo: 'Protegemos a otras personas',
-    texto: 'Un proceso automático difumina los rostros y las placas de terceros. Quien revisa tu reporte trabaja con esa versión difuminada; el original no se toca.',
-    registro: ['La versión difuminada, enlazada al original en la cadena de custodia.'],
-  },
-  {
-    id: 'autenticidad',
-    corto: 'Autenticidad',
-    titulo: 'Revisamos que la foto sea auténtica',
-    texto: 'Varias comprobaciones automáticas ayudan a detectar imágenes alteradas o que no corresponden a una captura real. No publicamos cómo funcionan por dentro: si lo hiciéramos, alguien podría estudiarlas para engañar al sistema.',
-    registro: ['El resultado queda disponible solo para el equipo de validación.'],
-  },
-  {
-    id: 'propuesta',
-    corto: 'Propuesta IA',
-    titulo: 'La IA propone un código oficial',
-    texto: 'Con la imagen difuminada, la inteligencia artificial sugiere qué infracción podría ser, usando solo los códigos oficiales de la Resolución 3027 de 2010, y explica por qué. Es una propuesta: no aprueba ni sanciona.',
-    registro: ['La propuesta y su explicación, identificadas con el modelo que las generó.'],
-  },
-  {
-    id: 'decision',
-    corto: 'Decisión',
-    titulo: 'Una persona revisa antes de aprobar',
-    texto: 'Si la evidencia se pudo comprobar, una persona del equipo de validación, distinta de quien reporta, revisa la evidencia y la propuesta. Aprueba, rechaza o pide un nuevo análisis, y siempre deja escrito el motivo. Ninguna infracción se aprueba sin esa revisión.',
-    registro: ['La decisión, quién la tomó en su rol y el motivo.'],
-  },
-  {
-    id: 'verificacion',
-    corto: 'Verificación',
-    titulo: 'Cualquiera puede verificar el expediente',
-    texto: 'Tu reporte recibe su número de expediente y su código QR en cuanto llega. Con ellos cualquier persona comprueba, esté o no decidido el reporte, que la evidencia no se alteró, sin ver datos personales. La cadena se refuerza con un sello de tiempo y una firma digital.',
-    registro: ['El sello de tiempo y la firma de la cadena de custodia.'],
-  },
-  {
-    id: 'retencion',
-    corto: 'Retención',
-    titulo: 'Los datos no se guardan para siempre',
-    texto: 'Las fotos originales y el expediente se eliminan o se anonimizan cuando se cumplen los plazos del aviso de tratamiento de datos. Las huellas se conservan, sin datos personales, para que la verificación siga funcionando.',
-    registro: ['Un evento de retención con la huella de lo que se borró.'],
-  },
-];
+import { RecorridoFotoComponent } from './recorrido-foto.component';
 
 const ESTADOS_VISIBLES: readonly EstadoReporte[] = ['recibido', 'en_analisis', 'en_revision', 'aprobado', 'rechazado', 'descartado'];
 const FECHA = new Intl.DateTimeFormat('es-CO', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Bogota' });
@@ -107,11 +29,11 @@ const FECHA = new Intl.DateTimeFormat('es-CO', { day: 'numeric', month: 'long', 
   imports: [
     RouterLink,
     NgIcon,
-    BotonComponent,
     EsqueletoComponent,
     HashComponent,
     MarkdownSeguroComponent,
-    PatronConvergenciaComponent,
+    RecorridoFotoComponent,
+    SimboloVivoComponent,
   ],
   viewProviders: [
     provideIcons({ lucideArrowRight, lucideEye, lucideEyeOff, lucideListChecks, lucideSparkles, lucideUserCheck, qxRevisar }),
@@ -125,58 +47,13 @@ const FECHA = new Intl.DateTimeFormat('es-CO', { day: 'numeric', month: 'long', 
       <section aria-labelledby="titulo-recorrido" data-testid="recorrido-foto">
         <h2 id="titulo-recorrido">Qué pasa con tu foto</h2>
         <p class="ayuda">Recorre los pasos con los botones, las flechas del teclado o deslizando.</p>
-        <div class="pista" role="tablist" aria-label="Pasos del recorrido">
-          @for (p of pasos; track p.id; let i = $index) {
-            <button
-              #tab
-              type="button"
-              role="tab"
-              class="punto"
-              [id]="'tab-' + p.id"
-              [class.hecho]="i < actual()"
-              [attr.aria-selected]="i === actual()"
-              aria-controls="panel-recorrido"
-              [tabIndex]="i === actual() ? 0 : -1"
-              [attr.data-testid]="'recorrido-paso-' + (i + 1)"
-              [attr.aria-label]="'Paso ' + (i + 1) + ': ' + p.corto"
-              (click)="ir(i)"
-              (keydown)="alTeclear($event, i)"
-            >
-              <span class="bolita" aria-hidden="true">{{ i + 1 }}</span>
-              <span class="rotulo">{{ p.corto }}</span>
-            </button>
-          }
-        </div>
-        <div
-          id="panel-recorrido"
-          role="tabpanel"
-          class="panel"
-          tabindex="0"
-          data-testid="recorrido-panel"
-          [attr.aria-labelledby]="'tab-' + paso().id"
-          (pointerdown)="inicioX = $event.clientX"
-          (pointerup)="alSoltar($event.clientX)"
-        >
-          <p class="contador">Paso {{ actual() + 1 }} de {{ pasos.length }}</p>
-          <h3>{{ paso().titulo }}</h3>
-          <p>{{ paso().texto }}</p>
-          <h4>Qué queda registrado</h4>
-          <ul>
-            @for (r of paso().registro; track r) {
-              <li>{{ r }}</li>
-            }
-          </ul>
-          <div class="navegacion">
-            <qx-boton variante="fantasma" testid="btn-paso-anterior" [deshabilitado]="actual() === 0" (pulsado)="ir(actual() - 1)">Anterior</qx-boton>
-            <qx-boton variante="secundaria" testid="btn-paso-siguiente" [deshabilitado]="actual() === pasos.length - 1" (pulsado)="ir(actual() + 1)">Siguiente</qx-boton>
-          </div>
-        </div>
+        <qx-recorrido-foto />
       </section>
 
       <section aria-labelledby="titulo-quien" data-testid="quien-decide">
         <h2 id="titulo-quien">Quién decide</h2>
         <div class="quien">
-          <qx-patron-convergencia class="patron" [activo]="3" />
+          <qx-simbolo-vivo class="simbolo" />
           <ul class="tarjetas">
             <li>
               <h3><ng-icon name="lucideSparkles" size="20" strokeWidth="1.5" aria-hidden="true" />La IA propone</h3>
@@ -239,7 +116,7 @@ const FECHA = new Intl.DateTimeFormat('es-CO', { day: 'numeric', month: 'long', 
                 El estado de tu reporte:
                 <span class="estados">
                   @for (e of estados; track e.etiqueta) {
-                    <span class="estado" [attr.data-tono]="e.tono" data-testid="estado-ejemplo"><span class="punto" aria-hidden="true"></span>{{ e.etiqueta }}</span>
+                    <span class="estado" [attr.data-tono]="e.tono" data-testid="estado-ejemplo"><span class="estado-punto" aria-hidden="true"></span>{{ e.etiqueta }}</span>
                   }
                 </span>
               </li>
@@ -330,40 +207,34 @@ const FECHA = new Intl.DateTimeFormat('es-CO', { day: 'numeric', month: 'long', 
     .volver, .cta { display: inline-flex; align-items: center; min-height: var(--qx-tap-min); font-weight: var(--qx-weight-bold); }
     .intro { margin-top: var(--qx-space-2); }
     .ayuda { font-size: var(--qx-size-sm); color: var(--qx-text-muted); margin-top: var(--qx-space-2); }
-    .pista { position: relative; display: flex; justify-content: space-between; margin-block: var(--qx-space-4); overflow-x: auto; }
-    .pista::before { content: ''; position: absolute; left: 22px; right: 22px; top: 21px; border-top: 1.5px solid var(--qx-border); }
-    .punto {
-      position: relative; display: flex; flex-direction: column; align-items: center; gap: var(--qx-space-1);
-      min-width: var(--qx-tap-min); min-height: var(--qx-tap-min); padding: 0; border: 0; background: none; color: var(--qx-text-muted); cursor: pointer;
-    }
-    .bolita {
-      display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; box-sizing: border-box;
-      border: 1.5px solid var(--qx-border); background: var(--qx-bg); font-weight: var(--qx-weight-bold); transition: background-color 150ms, color 150ms;
-    }
-    .punto.hecho .bolita { border-color: var(--qx-text-link); color: var(--qx-text-link); }
-    .punto[aria-selected='true'] .bolita { background: var(--qx-text-link); border-color: var(--qx-text-link); color: var(--qx-bg); }
-    .punto[aria-selected='true'] { color: var(--qx-text); }
-    .rotulo { display: none; font-size: var(--qx-size-xs); font-weight: var(--qx-weight-bold); }
-    .panel { padding: var(--qx-space-5); border-radius: var(--qx-radius); background: var(--qx-bg-subtle); touch-action: pan-y; }
-    .panel h3 { font-size: var(--qx-size-h3); line-height: var(--qx-lh-h3); margin-block: var(--qx-space-1) var(--qx-space-2); }
-    .panel h4 { margin-top: var(--qx-space-4); font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
-    .panel ul { margin: var(--qx-space-1) 0 0; padding-left: var(--qx-space-5); }
-    .contador { font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
-    .navegacion { display: flex; justify-content: space-between; gap: var(--qx-space-3); margin-top: var(--qx-space-5); }
     .quien { display: grid; gap: var(--qx-space-5); }
-    .patron { width: min(220px, 60vw); margin-inline: auto; }
+    .simbolo { width: min(200px, 56vw); margin-inline: auto; }
     .tarjetas { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--qx-space-3); }
-    .tarjetas li, .columna, .aviso { padding: var(--qx-space-4); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius); }
+    .tarjetas li, .columna, .aviso { padding: var(--qx-space-4); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius-lg); }
+    .tarjetas li { background: var(--qx-bg); transition: border-color 160ms, transform 160ms; }
+    .tarjetas li:hover { border-color: var(--qx-text-link); transform: translateY(-1px); }
     .tarjetas p { margin-top: var(--qx-space-1); }
+    .tarjetas h3 ng-icon, .columna h3 ng-icon { color: var(--qx-text-link); }
     .columnas { display: grid; gap: var(--qx-space-3); }
-    .columna ul, .derechos, .pasos-verificar { margin: var(--qx-space-2) 0 0; padding-left: var(--qx-space-5); display: grid; gap: var(--qx-space-2); }
+    .columna ul, .derechos, .pasos-verificar { margin: var(--qx-space-2) 0 0; padding: 0; list-style: none; display: grid; gap: var(--qx-space-2); }
+    /* Viñeta con el trazo corto y redondo del símbolo; los pasos de verificación, numerados en círculo */
+    .columna li, .derechos li { position: relative; padding-left: var(--qx-space-5); }
+    .columna li::before, .derechos li::before {
+      content: ''; position: absolute; left: 2px; top: 0.72em; width: 10px; height: 3px; border-radius: 3px; background: var(--qx-text-link);
+    }
+    .pasos-verificar { counter-reset: paso; }
+    .pasos-verificar li { counter-increment: paso; position: relative; min-height: 28px; padding-left: 40px; }
+    .pasos-verificar li::before {
+      content: counter(paso); position: absolute; left: 0; top: -1px; display: grid; place-items: center; width: 28px; height: 28px;
+      border-radius: 50%; background: var(--qx-text-link); color: var(--qx-bg); font-size: var(--qx-size-sm); font-weight: var(--qx-weight-bold);
+    }
     .estados { display: flex; flex-wrap: wrap; gap: var(--qx-space-1); margin-top: var(--qx-space-1); }
     .estado { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px 2px 6px; border-radius: var(--qx-radius-pill); background: var(--qx-neutral-bg); color: var(--qx-text-body); font-size: var(--qx-size-xs); font-weight: var(--qx-weight-bold); }
-    .punto { width: 6px; height: 6px; border-radius: 50%; background: var(--qx-neutral-fill); }
-    [data-tono='info'] .punto { background: var(--qx-info-fill); }
-    [data-tono='warning'] .punto { background: var(--qx-warning-fill); }
-    [data-tono='success'] .punto { background: var(--qx-success-fill); }
-    [data-tono='danger'] .punto { background: var(--qx-danger-fill); }
+    .estado-punto { width: 6px; height: 6px; border-radius: 50%; background: var(--qx-neutral-fill); }
+    [data-tono='info'] .estado-punto { background: var(--qx-info-fill); }
+    [data-tono='warning'] .estado-punto { background: var(--qx-warning-fill); }
+    [data-tono='success'] .estado-punto { background: var(--qx-success-fill); }
+    [data-tono='danger'] .estado-punto { background: var(--qx-danger-fill); }
     .aviso { margin-bottom: var(--qx-space-5); }
     dl { display: grid; gap: var(--qx-space-2); margin: var(--qx-space-3) 0 0; }
     dt { font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
@@ -374,7 +245,6 @@ const FECHA = new Intl.DateTimeFormat('es-CO', { day: 'numeric', month: 'long', 
     section > h3 { margin-top: var(--qx-space-3); }
     .cta { gap: var(--qx-space-2); margin-top: var(--qx-space-4); }
     @media (min-width: 640px) {
-      .rotulo { display: block; }
       .columnas { grid-template-columns: 1fr 1fr; }
       .quien { grid-template-columns: 200px 1fr; align-items: center; }
       dl div { display: grid; grid-template-columns: 10rem 1fr; }
@@ -384,46 +254,10 @@ const FECHA = new Intl.DateTimeFormat('es-CO', { day: 'numeric', month: 'long', 
 export class TransparenciaComponent {
   protected readonly catalogo = inject(CatalogoService);
 
-  protected readonly pasos = RECORRIDO;
   protected readonly estados = ESTADOS_VISIBLES.map((e) => presentarEstado(e));
-  protected readonly actual = signal(0);
-  protected readonly paso = computed(() => RECORRIDO[this.actual()] ?? RECORRIDO[0]!);
-  protected inicioX: number | null = null;
-
-  private readonly tabs = viewChildren('tab', { read: ElementRef });
 
   constructor() {
     void this.catalogo.cargarAviso();
-  }
-
-  protected ir(indice: number, enfocar = false): void {
-    const destino = Math.max(0, Math.min(RECORRIDO.length - 1, indice));
-    this.actual.set(destino);
-    if (enfocar) (this.tabs()[destino]?.nativeElement as HTMLElement | undefined)?.focus();
-  }
-
-  /** Patrón de pestañas WAI-ARIA: flechas, Inicio y Fin mueven la selección y el foco. */
-  protected alTeclear(evento: KeyboardEvent, indice: number): void {
-    const destinos: Readonly<Record<string, number>> = {
-      ArrowRight: indice + 1,
-      ArrowDown: indice + 1,
-      ArrowLeft: indice - 1,
-      ArrowUp: indice - 1,
-      Home: 0,
-      End: RECORRIDO.length - 1,
-    };
-    const destino = destinos[evento.key];
-    if (destino === undefined) return;
-    evento.preventDefault();
-    this.ir(destino, true);
-  }
-
-  protected alSoltar(x: number): void {
-    if (this.inicioX === null) return;
-    const delta = x - this.inicioX;
-    this.inicioX = null;
-    if (Math.abs(delta) < 48) return;
-    this.ir(this.actual() + (delta < 0 ? 1 : -1));
   }
 
   protected fecha(valor: string): string {

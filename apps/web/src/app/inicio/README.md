@@ -7,7 +7,7 @@ que ya exista.
 | pieza | qué hace |
 |---|---|
 | `heroe.component.ts` | `qx-heroe`: el símbolo animado y las letras de QTPillo centrados, el título «¿Viste una infracción? Repórtala.», una frase, el CTA y dos accesos directos: «Consultar infracciones» (`lnk-infracciones`, `/infracciones`) y la cuenta (`nav-mi-cuenta`, `/mi-cuenta`: «Mi cuenta» con una cuenta, «Iniciar sesión» sin sesión o con la anónima, `etiquetaAccesoCuenta`). Detrás, anillos de lente que se expanden desde el símbolo |
-| `simbolo-vivo.component.ts` | `qx-simbolo-vivo` (decorativo): los trazos del símbolo se dibujan al entrar, la pupila aparece y los tres trazos de captura destellan; cada 7 s el ojo parpadea como un obturador y los trazos hacen «clic». Con puntero fino la pupila lo sigue (`mirada`, acotada al ojo); en táctil mira a los lados. `atento` (hover o foco en «Reportar») abre el ojo |
+| `compartido/ui/simbolo-vivo.component.ts` | `qx-simbolo-vivo` (decorativo, compartido con `/infracciones/transparencia`): los trazos del símbolo se dibujan al entrar, la pupila aparece y los tres trazos de captura destellan; cada 7 s el ojo parpadea como un obturador y los trazos hacen «clic». Con puntero fino la pupila lo sigue (`mirada`, acotada al ojo); en táctil mira a los lados. `atento` (hover o foco en «Reportar») abre el ojo |
 | `boton-reportar.component.ts` | `qx-boton-reportar`: el `<button>` `btn-reportar` que navega a `/reportar`, con la cámara y los tres trazos de captura; halo que respira y un brillo que lo recorre; con hover o foco, azul eléctrico y trazos que destellan |
 | `inicio.component.ts` (+spec) | compone la portada: héroe; accesos rápidos (Mis reportes, Pico y placa hoy, Verificar); «Tu cuenta» con el panel de acceso y el recordatorio de pico y placa diferidos (`@defer (on idle)`); cómo funciona; lo que garantizamos; «Tu seguridad primero»; la consulta rápida. Las secciones entran con un desplazamiento ligado al scroll (solo transform, sin cambiar la opacidad del texto) |
 | `pasos-portada.component.ts` | `qx-pasos-portada`: los cuatro momentos como línea de tiempo con el trazo redondo de la marca (vertical en móvil, horizontal desde 960 px) y el enlace a `/infracciones/transparencia` |
@@ -42,6 +42,6 @@ y «Ir al backoffice» al personal; el recordatorio (DA-41) solo aparece si la p
 `inicio.component.spec.ts` (héroe, CTA único, accesos directos y etiqueta de la cuenta, símbolo atento con el CTA,
 accesos rápidos, orden de las secciones y sin cifras, diferidos sin Auth, base ni catálogo; validador con resumen y
 botón del backoffice; «Tu seguridad primero» sin botones; garantía de la galería; textos veraces; vocabulario y sin
-demostraciones), `simbolo-vivo.component.spec.ts` (mirada acotada, movimiento reducido, piezas del símbolo); e2e
+demostraciones), `compartido/ui/simbolo-vivo.component.spec.ts` (mirada acotada, movimiento reducido, piezas del símbolo); e2e
 `apps/web/e2e/inicio.spec.ts` y `produccion.spec.ts`. Si cambia la portada, regenerar las capturas del manifest:
 `pnpm --filter web build && pnpm --filter web capturas` y volver a construir.

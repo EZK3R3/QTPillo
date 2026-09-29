@@ -30,8 +30,8 @@ export function movimientoReducido(documento: Document): boolean {
 }
 
 /**
- * Símbolo de QTPillo animado para el héroe de la portada (decorativo: `aria-hidden`; la marca la nombran las letras de
- * al lado). Al entrar se dibujan los trazos (ojo, ceja, nariz, sonrisa y guiño), aparece la pupila y destellan los tres
+ * Símbolo de QTPillo animado (decorativo: `aria-hidden`; la marca la nombra el texto de al lado): el héroe de la portada
+ * y la ilustración de «Quién decide» en `/infracciones/transparencia`. Al entrar se dibujan los trazos (ojo, ceja, nariz, sonrisa y guiño), aparece la pupila y destellan los tres
  * trazos de captura; después, cada 7 s, el ojo parpadea como un obturador y los trazos hacen «clic». Con un puntero fino
  * la pupila sigue al puntero; en pantallas táctiles mira a un lado y al otro de vez en cuando. `atento` (el CTA
  * «Reportar» con hover o foco) abre el ojo y adelanta los trazos: «lo vi».

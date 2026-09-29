@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 
 import { MIRADA_MAXIMA, SimboloVivoComponent, mirada, movimientoReducido } from './simbolo-vivo.component';
 
-describe('SimboloVivoComponent (símbolo animado de la portada)', () => {
+describe('SimboloVivoComponent (símbolo animado)', () => {
   it('la pupila mira hacia el puntero sin salirse del ojo', () => {
     expect(mirada(0, 0)).toEqual({ x: 0, y: 0 });
     expect(mirada(1000, 0)).toEqual({ x: MIRADA_MAXIMA, y: 0 });
