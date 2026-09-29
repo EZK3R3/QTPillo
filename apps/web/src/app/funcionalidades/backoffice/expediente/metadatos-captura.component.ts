@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 
+import { AyudaInfoComponent } from '../../../compartido/ui/ayuda-info.component';
 import type { EvidenciaOriginal, ReporteExpediente } from '../servicios/expediente.service';
 import { ETIQUETA_PROCEDENCIA, TONO_PROCEDENCIA, filasCaptura, huellaEvidencia } from './captura.logica';
 import { evidenciaPrincipal } from './vehiculo.logica';
@@ -12,6 +13,7 @@ import { evidenciaPrincipal } from './vehiculo.logica';
 @Component({
   selector: 'qx-metadatos-captura',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [AyudaInfoComponent],
   host: { 'data-testid': 'metadatos-captura' },
   template: `
     @if (!reporte().metadatos) {
@@ -25,7 +27,12 @@ import { evidenciaPrincipal } from './vehiculo.logica';
       <tbody>
         @for (f of filas(); track f.clave) {
           <tr data-testid="fila-captura" [attr.data-campo]="f.clave" [attr.data-procedencia]="f.procedencia" [attr.data-alerta]="f.alerta ? 'true' : null">
-            <th scope="row">{{ f.etiqueta }}</th>
+            <th scope="row">
+              {{ f.etiqueta }}
+              @if (f.ayuda) {
+                <qx-ayuda-info [texto]="f.ayuda" [testid]="'ayuda-' + f.clave" />
+              }
+            </th>
             <td>
               {{ f.valor }}
               @if (f.nota) {

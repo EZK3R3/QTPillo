@@ -468,7 +468,8 @@ describe('VehiculoObjetivoComponent', () => {
 
     const utilizable = await caso(vehiculo('qxt127', true, 'obtenida', 0.93));
     expect(utilizable.porTestid('vehiculo-placa')?.textContent).toContain('QXT127');
-    expect(utilizable.porTestid('vehiculo-placa')?.textContent).toContain('Confianza de lectura estimada: 0,93');
+    expect(utilizable.porTestid('ayuda-placa')?.textContent).toContain('Confianza de lectura estimada: 0,93');
+    expect(utilizable.porTestid('vehiculo-placa')?.querySelector('.nota')).toBeNull();
     expect(utilizable.porTestid('vehiculo-placa')?.textContent).not.toContain('sin lectura');
     TestBed.resetTestingModule();
     expect((await caso(vehiculo(null, true, 'no_intentada'))).porTestid('placa-mensaje')?.textContent).toBe('La placa todavía no se ha leído');
@@ -482,6 +483,52 @@ describe('VehiculoObjetivoComponent', () => {
     const legacy = await caso(vehiculo(null, false, 'sin_resultado'));
     expect(legacy.porTestid('placa-mensaje')?.textContent).toBe('Lectura de placa no disponible');
     expect(legacy.porTestid('vehiculo-placa')?.textContent).not.toContain('ilegible');
+  });
+
+  it('las confianzas pasan al indicador y siguen visibles fuente, tipo, cotejo, placa y pie de la lupa', async () => {
+    const conConfianza = compararTipos([
+      { fuente: 'declarado', valor: 'moto', confianza: 0.81 },
+      { fuente: 'dispositivo', valor: 'car', confianza: 0.88 },
+      { fuente: 'neurocnt', valor: 'automovil', confianza: 0.95 },
+    ]);
+    const { porTestid } = await pintar(VehiculoObjetivoComponent, {
+      objetivo: { evidenciaId: 'e1', bbox: [0.35, 0.45, 0.3, 0.3], fuente: 'dispositivo' },
+      url: 'blob:redactada',
+      anchoPx: 1280,
+      altoPx: 960,
+      comparacion: conConfianza,
+      hechos: HECHOS,
+      vehiculo: { id: 'v', evidenciaId: 'e1', esObjetivo: true, bbox: null, tipoVehiculo: 'carro', placa: 'qxt127', placaLegible: true, placaConfianza: 0.93, intentoEstado: 'obtenida' },
+    });
+
+    expect(porTestid('ayuda-tipo-declarado')?.textContent).toContain('Confianza estimada: 0,81');
+    expect(porTestid('ayuda-tipo-dispositivo')?.textContent).toContain('Confianza estimada: 0,88');
+    expect(porTestid('ayuda-tipo-neurocnt')?.textContent).toContain('Confianza estimada: 0,95');
+    expect(porTestid('ayuda-placa')?.textContent).toContain('Confianza de lectura estimada: 0,93');
+    expect(porTestid('ayuda-vehiculo-posicion')?.textContent).toContain('Confianza estimada: 0,91');
+
+    // Ya no se ven números de confianza como texto (clase .nota) en tipos ni placa.
+    expect(porTestid('tipo-dispositivo')?.querySelector('.nota')).toBeNull();
+    expect(porTestid('vehiculo-placa')?.querySelector('.nota')).toBeNull();
+
+    // Sigue visible la procedencia del hecho y el pie de la lupa.
+    expect(porTestid('vehiculo-vehiculo-posicion')?.textContent).toContain('Detectado por el análisis visual');
+    expect(porTestid('lupa-objetivo')?.parentElement?.querySelector('figcaption')?.textContent).toContain('Caja que eligió el detector del dispositivo');
+
+    // Fuente, tipo, cotejo y aviso de discrepancia intactos.
+    expect(porTestid('tipo-declarado')?.textContent).toContain('Declarado por el ciudadano');
+    expect(porTestid('tipo-declarado')?.textContent).toContain('Motocicleta');
+    expect(porTestid('tipo-declarado')?.querySelector('.cotejo')?.textContent).toContain('Discrepa');
+    expect(porTestid('aviso-discrepancia-tipo')).not.toBeNull();
+  });
+
+  it('sin confianza no renderiza ningún indicador', async () => {
+    const { raiz, porTestid } = await pintar(VehiculoObjetivoComponent, {
+      comparacion: compararTipos([{ fuente: 'declarado', valor: 'moto' }]),
+      vehiculo: { id: 'v', evidenciaId: 'e1', esObjetivo: true, bbox: null, tipoVehiculo: 'carro', placa: null, placaLegible: true, placaConfianza: null, intentoEstado: 'no_intentada' },
+    });
+    expect(raiz.querySelectorAll('qx-ayuda-info')).toHaveLength(0);
+    expect(porTestid('placa-mensaje')?.textContent).toBe('La placa todavía no se ha leído');
   });
 });
 
@@ -581,6 +628,62 @@ describe('MetadatosCapturaComponent', () => {
     });
     expect(porTestid('captura-sin-metadatos')).not.toBeNull();
     expect(porTestid('huella-evidencia')?.dataset['estado']).toBe('no_coincide');
+  });
+
+  it('las aclaraciones fijas pasan al indicador de información y dejan de verse como nota', async () => {
+    const d = expedienteCompleto();
+    const { raiz, todos } = await pintar(MetadatosCapturaComponent, { reporte: d.reporte, originales: d.originales });
+    const fila = (campo: string) => todos('fila-captura').find((f) => f.dataset['campo'] === campo);
+    const ayuda = (campo: string) => fila(campo)?.querySelector<HTMLElement>('qx-ayuda-info')?.textContent ?? '';
+
+    expect(ayuda('capturado_en')).toContain('Hora informada por el dispositivo; comparala con la hora de recepción del sistema');
+    expect(ayuda('dispositivo')).toContain('Información comunicada por el navegador; no verifica por sí sola el dispositivo');
+    expect(ayuda('imagen')).toContain('Sin credenciales de origen de contenido; su ausencia no prueba manipulación');
+    expect(ayuda('ubicacion')).toContain('Margen de precisión de la ubicación: ± 12 m');
+
+    // Ya no ocupan el texto bajo el valor.
+    expect(fila('capturado_en')?.querySelector('.nota-fila')).toBeNull();
+    expect(fila('dispositivo')?.querySelector('.nota-fila')).toBeNull();
+    expect(fila('imagen')?.querySelector('.nota-fila')).toBeNull();
+    const notaUbicacion = fila('ubicacion')?.querySelector('.nota-fila')?.textContent ?? '';
+    expect(notaUbicacion).not.toContain('Margen de precisión');
+    expect(notaUbicacion).toContain('Difiere 4 m');
+
+    // La tabla conserva su disposición.
+    expect([...raiz.querySelectorAll('thead th')].map((th) => th.textContent?.trim())).toEqual(['Dato', 'Valor', 'Procedencia']);
+    expect(fila('ubicacion')?.dataset['procedencia']).toBe('gps_dispositivo');
+  });
+
+  it('las discrepancias y advertencias siguen visibles como texto (nunca pasan a la ayuda)', async () => {
+    const d = expedienteCompleto();
+    const base = d.originales[0] as NonNullable<(typeof d.originales)[0]>;
+    const reporte = { ...d.reporte, metadatos: { ...(d.reporte.metadatos as NonNullable<typeof d.reporte.metadatos>), campos_completados: ['make'] } };
+    const originales = [{ ...base, exif: { ...base.exif, make: 'Apple' }, distanciaExifM: 500, c2paPresente: null }];
+    const { todos } = await pintar(MetadatosCapturaComponent, { reporte, originales });
+    const fila = (campo: string) => todos('fila-captura').find((f) => f.dataset['campo'] === campo);
+
+    expect(fila('ubicacion')?.querySelector('.nota-fila')?.textContent).toContain('más de lo que explica la precisión');
+    expect(fila('marca')?.querySelector('.nota-fila')?.textContent).toContain('no coinciden con los declarados');
+    expect(fila('completados')?.querySelector('.nota-fila')?.textContent).toContain('los completó y lo declaró');
+    expect(fila('marca')?.querySelector('qx-ayuda-info')).toBeNull();
+    expect(fila('completados')?.querySelector('qx-ayuda-info')).toBeNull();
+  });
+
+  it('cada indicador anuncia su ayuda a lectores de pantalla y es alcanzable con teclado', async () => {
+    const d = expedienteCompleto();
+    const { raiz, porTestid } = await pintar(MetadatosCapturaComponent, { reporte: d.reporte, originales: d.originales });
+    const boton = porTestid('ayuda-dispositivo-info') as HTMLButtonElement;
+    expect(boton).not.toBeNull();
+    expect(boton.tagName).toBe('BUTTON');
+    expect(boton.getAttribute('aria-label')).toContain('Información comunicada por el navegador');
+
+    const id = boton.getAttribute('aria-describedby') ?? '';
+    const tooltip = raiz.querySelector<HTMLElement>(`#${id}`);
+    expect(tooltip?.getAttribute('role')).toBe('tooltip');
+    expect(tooltip?.textContent).toContain('no verifica por sí sola el dispositivo');
+
+    boton.focus();
+    expect(document.activeElement).toBe(boton);
   });
 });
 

@@ -38,7 +38,10 @@ export interface FilaCaptura {
   readonly etiqueta: string;
   readonly valor: string;
   readonly procedencia: ProcedenciaVista | null;
+  /** Nota visible bajo el valor: discrepancias y advertencias que nunca deben ocultarse. */
   readonly nota: string | null;
+  /** Aclaración fija del dato, disponible desde el indicador de información; `null` si no aplica. */
+  readonly ayuda: string | null;
   readonly alerta: boolean;
 }
 
@@ -103,6 +106,7 @@ export function filasCaptura(reporte: ReporteExpediente, original: EvidenciaOrig
     valor: m ? (m.via === 'camara' ? 'Cámara en vivo' : 'Archivo de galería') : 'No declarado',
     procedencia: null,
     nota: null,
+    ayuda: null,
     alerta: false,
   });
   filas.push({
@@ -110,7 +114,8 @@ export function filasCaptura(reporte: ReporteExpediente, original: EvidenciaOrig
     etiqueta: 'Hora informada por el dispositivo',
     valor: reporte.capturadoEn ? formatearFechaHora(reporte.capturadoEn) : 'No declarada',
     procedencia: proc('capturado_en'),
-    nota: nota('capturado_en') ?? 'Hora informada por el dispositivo; comparala con la hora de recepción del sistema.',
+    nota: nota('capturado_en'),
+    ayuda: 'Hora informada por el dispositivo; comparala con la hora de recepción del sistema.',
     alerta: completados.has('capturado_en'),
   });
 
@@ -125,8 +130,8 @@ export function filasCaptura(reporte: ReporteExpediente, original: EvidenciaOrig
       unir(
         nota('ubicacion'),
         distancia !== null ? `Difiere ${formatearNumero(distancia, 0)} m de la ubicación declarada${lejos ? ': más de lo que explica la precisión' : ''}` : null,
-        reporte.precisionGpsM !== null ? `Margen de precisión de la ubicación: ± ${formatearNumero(reporte.precisionGpsM, 0)} m` : null,
       ) || null,
+    ayuda: reporte.precisionGpsM !== null ? `Margen de precisión de la ubicación: ± ${formatearNumero(reporte.precisionGpsM, 0)} m` : null,
     alerta: lejos || completados.has('ubicacion'),
   });
 
@@ -138,6 +143,7 @@ export function filasCaptura(reporte: ReporteExpediente, original: EvidenciaOrig
     valor: marca ?? 'No disponible',
     procedencia: proc('make'),
     nota: coincideMarca ? nota('make') : 'Los datos detectados en el archivo no coinciden con los declarados',
+    ayuda: null,
     alerta: !coincideMarca,
   });
   const orientacion = escrito?.orientation ?? exif?.orientation ?? null;
@@ -147,6 +153,7 @@ export function filasCaptura(reporte: ReporteExpediente, original: EvidenciaOrig
     valor: orientacion !== null ? (ORIENTACION[orientacion] ?? 'Orientación no reconocida') : 'No disponible',
     procedencia: proc('orientacion'),
     nota: nota('orientacion'),
+    ayuda: null,
     alerta: false,
   });
   if (m) {
@@ -155,7 +162,8 @@ export function filasCaptura(reporte: ReporteExpediente, original: EvidenciaOrig
       etiqueta: 'Dispositivo',
       valor: unir(m.dispositivo.plataforma, m.dispositivo.modelo, m.dispositivo.movil === true ? 'móvil' : m.dispositivo.movil === false ? 'escritorio' : null) || 'No declarado',
       procedencia: null,
-      nota: 'Información comunicada por el navegador; no verifica por sí sola el dispositivo',
+      nota: null,
+      ayuda: 'Información comunicada por el navegador; no verifica por sí sola el dispositivo',
       alerta: false,
     });
   }
@@ -166,6 +174,7 @@ export function filasCaptura(reporte: ReporteExpediente, original: EvidenciaOrig
       valor: m.camara.facing_mode === 'environment' ? 'cámara trasera' : m.camara.facing_mode === 'user' ? 'cámara frontal' : 'Cámara',
       procedencia: 'camara',
       nota: null,
+      ayuda: null,
       alerta: m.camara.facing_mode === 'user',
     });
   }
@@ -178,6 +187,7 @@ export function filasCaptura(reporte: ReporteExpediente, original: EvidenciaOrig
       } metadatos de origen${m.archivo.convertido ? ' · convertida para enviarla' : ''}`,
       procedencia: 'exif_archivo',
       nota: null,
+      ayuda: null,
       alerta: !m.archivo.exif_presente,
     });
   }
@@ -188,6 +198,7 @@ export function filasCaptura(reporte: ReporteExpediente, original: EvidenciaOrig
       valor: [...completados].map((c) => CAMPO[c] ?? c).join(', '),
       procedencia: 'generado',
       nota: 'El origen no traía estos datos; la aplicación los completó y lo declaró',
+      ayuda: null,
       alerta: true,
     });
   }
@@ -197,7 +208,8 @@ export function filasCaptura(reporte: ReporteExpediente, original: EvidenciaOrig
       etiqueta: 'Imagen recibida',
       valor: unir(original.mime ? (MIME[original.mime] ?? original.mime) : null, tamanoHumano(original.tamanoBytes)),
       procedencia: 'servidor',
-      nota:
+      nota: null,
+      ayuda:
         original.c2paPresente === true
           ? 'Con credenciales de origen de contenido'
           : original.c2paPresente === false

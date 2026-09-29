@@ -412,6 +412,13 @@ describe('metadatos de la captura con procedencia', () => {
     expect(por('marca')?.valor).toBe('Google · Pixel 8');
     expect(por('camara')?.valor).toContain('cámara trasera');
     expect(por('imagen')?.valor).toBe('JPEG · 132,2 KB');
+    // Las aclaraciones fijas viven en `ayuda` (indicador), no en la nota visible.
+    expect(por('capturado_en')?.nota).toBeNull();
+    expect(por('capturado_en')?.ayuda).toContain('comparala con la hora de recepción del sistema');
+    expect(por('dispositivo')?.ayuda).toContain('no verifica por sí sola el dispositivo');
+    expect(por('imagen')?.nota).toBeNull();
+    expect(por('imagen')?.ayuda).toBe('Sin credenciales de origen de contenido; su ausencia no prueba manipulación');
+    expect(por('ubicacion')?.ayuda).toBe('Margen de precisión de la ubicación: ± 12 m');
   });
 
   it('galería sin EXIF: completados por la PWA como aviso; GPS lejos alerta; sin metadatos «No declarado»', () => {
@@ -437,8 +444,9 @@ describe('metadatos de la captura con procedencia', () => {
     expect(por('capturado_en')?.alerta).toBe(true);
     expect(por('ubicacion')?.alerta).toBe(true);
     expect(por('ubicacion')?.nota).toBe(
-      'Datos completados por la aplicación porque no venían en el origen · Difiere 900 m de la ubicación declarada: más de lo que explica la precisión · Margen de precisión de la ubicación: ± 12 m',
+      'Datos completados por la aplicación porque no venían en el origen · Difiere 900 m de la ubicación declarada: más de lo que explica la precisión',
     );
+    expect(por('ubicacion')?.ayuda).toBe('Margen de precisión de la ubicación: ± 12 m');
     expect(por('archivo')?.valor).toBe('Foto seleccionada: PNG · sin metadatos de origen · convertida para enviarla');
     expect(por('completados')?.valor).toBe('fecha y hora, ubicación');
     const sin = filasCaptura({ ...d.reporte, metadatos: null }, null);

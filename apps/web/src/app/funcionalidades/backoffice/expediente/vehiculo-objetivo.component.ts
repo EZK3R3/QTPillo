@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, input } from '@angular/co
 import { NgIcon, provideIcons } from '@ng-icons/core';
 
 import { AvisoComponent } from '../../../compartido/ui/aviso.component';
+import { AyudaInfoComponent } from '../../../compartido/ui/ayuda-info.component';
 import { formatearNumero } from '../../../compartido/ui/formato-es-co';
 import { PlateTagComponent } from '../../../compartido/ui/plate-tag.component';
 import type { VehiculoExpediente } from '../servicios/expediente.service';
@@ -32,7 +33,7 @@ const ORIGEN_CAJA: Readonly<Record<ObjetivoVehiculo['fuente'], string>> = {
 @Component({
   selector: 'qx-vehiculo-objetivo',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [NgIcon, AvisoComponent, PlateTagComponent],
+  imports: [NgIcon, AvisoComponent, PlateTagComponent, AyudaInfoComponent],
   viewProviders: [provideIcons({ qxValida, qxAviso, qxDuda })],
   host: { 'data-testid': 'vehiculo-objetivo' },
   template: `
@@ -65,7 +66,7 @@ const ORIGEN_CAJA: Readonly<Record<ObjetivoVehiculo['fuente'], string>> = {
                 <td>
                   {{ f.familia ? familia[f.familia] : f.original }}
                   @if (f.confianza !== null) {
-                    <span class="nota">· Confianza estimada: {{ fmt(f.confianza, 2) }}</span>
+                    <qx-ayuda-info [texto]="'Confianza estimada: ' + fmt(f.confianza, 2)" [testid]="'ayuda-tipo-' + f.fuente" />
                   }
                 </td>
                 <td class="cotejo">
@@ -92,7 +93,7 @@ const ORIGEN_CAJA: Readonly<Record<ObjetivoVehiculo['fuente'], string>> = {
           @for (h of hechosVista(); track h.clave) {
             <div [attr.data-testid]="'vehiculo-' + h.clave">
               <dt>{{ h.nombre }}</dt>
-              <dd>{{ h.valor }} <span class="nota">{{ h.nota }}</span></dd>
+              <dd>{{ h.valor }} <span class="nota">{{ h.nota }}</span> @if (h.ayuda) { <qx-ayuda-info [texto]="h.ayuda" [testid]="'ayuda-' + h.clave" /> }</dd>
             </div>
           }
           <div data-testid="vehiculo-placa">
@@ -101,7 +102,7 @@ const ORIGEN_CAJA: Readonly<Record<ObjetivoVehiculo['fuente'], string>> = {
               @if (placa().estado === 'obtenida') {
                 <qx-plate-tag [placa]="placa().texto" [legible]="true" [enmascarar]="false" />
                 @if (placa().confianza !== null) {
-                  <span class="nota">Confianza de lectura estimada: {{ fmt(placa().confianza, 2) }}</span>
+                  <qx-ayuda-info [texto]="'Confianza de lectura estimada: ' + fmt(placa().confianza, 2)" testid="ayuda-placa" />
                 }
               } @else {
                 <span class="nota" data-testid="placa-mensaje">{{ placa().mensaje }}</span>
@@ -172,12 +173,18 @@ export class VehiculoObjetivoComponent {
     return recorteLupa(o.bbox, ancho, alto, this.punto());
   });
   protected readonly hechosVista = computed(() => {
-    const filas: { clave: string; nombre: string; valor: string; nota: string }[] = [];
+    const filas: { clave: string; nombre: string; valor: string; nota: string; ayuda: string }[] = [];
     for (const clave of ['vehiculo.posicion', 'conductor.casco', 'personas.cantidad']) {
       const h = hechoPorClave(this.hechos(), clave);
       if (!h) continue;
       const d = describirHecho(h);
-      filas.push({ clave: clave.replace('.', '-'), nombre: d.nombre, valor: d.valor, nota: `Detectado por el análisis visual · confianza estimada ${formatearNumero(h.confianza, 2)}` });
+      filas.push({
+        clave: clave.replace('.', '-'),
+        nombre: d.nombre,
+        valor: d.valor,
+        nota: 'Detectado por el análisis visual',
+        ayuda: `Confianza estimada: ${formatearNumero(h.confianza, 2)}`,
+      });
     }
     return filas;
   });

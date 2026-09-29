@@ -176,6 +176,27 @@ const PASO_DESPLAZAMIENTO = 40;
       }
     </div>
 
+    @if (pestana() === 'mapa') {
+      <qx-aviso tono="info" testid="aviso-mapa">
+        El mapa señala zonas con indicios de manipulación local de la foto. No lee la placa ni confirma por sí solo una infracción.
+        <button
+          type="button"
+          class="enlace"
+          data-testid="btn-detalle-mapa"
+          [attr.aria-expanded]="detalleMapaAbierto()"
+          aria-controls="ev-instruccion-mapa"
+          (click)="detalleMapaAbierto.set(!detalleMapaAbierto())"
+        >
+          ¿Cómo leerlo?
+        </button>
+        @if (detalleMapaAbierto()) {
+          <p class="instruccion-original" id="ev-instruccion-mapa" data-testid="instruccion-mapa">
+            Se calcula sobre el archivo original de la foto y muestra, como un mapa de intensidad, dónde el análisis encontró indicios de una posible edición local. Es una ayuda para orientar la revisión: no reemplaza la imagen protegida y no agrega ni confirma infracciones. Que una foto no tenga mapa, o que el mapa no marque zonas, no significa que sea auténtica.
+          </p>
+        }
+      </qx-aviso>
+    }
+
     @if (mostrarOverlays() && capasPresentes().length) {
       <qx-capas-visor [capas]="capasPresentes()" [ocultas]="capasOcultas()" (alternar)="alternarCapa($event)" />
     }
@@ -241,7 +262,6 @@ const PASO_DESPLAZAMIENTO = 40;
             </qx-aviso>
           }
           @if (pestana() === 'mapa') {
-            <p class="ayuda" data-testid="mapa-auxiliar">El mapa de análisis es una visualización auxiliar; no reemplaza la imagen.</p>
             @if (ev.mapaCargando && !mapaActual()?.url) {
               <p class="ayuda" role="status" data-testid="mapa-cargando">Cargando el mapa de análisis: el acceso queda registrado en la cadena.</p>
             } @else if (ev.mapaError) {
@@ -313,10 +333,10 @@ const PASO_DESPLAZAMIENTO = 40;
     [role='switch'][aria-checked='true'] { border-color: var(--qx-text-link); color: var(--qx-text-link); }
     .zoom { min-width: 3.5rem; text-align: center; font-variant-numeric: tabular-nums; }
     .control { color: var(--qx-text-muted); }
-    .visor { position: relative; overflow: hidden; border-radius: var(--qx-radius); background: var(--qx-bg-sunken); touch-action: none; }
+    .visor { position: relative; overflow: hidden; border-radius: var(--qx-radius); background: var(--qx-bg-sunken); touch-action: none; max-height: clamp(280px, calc(100dvh - 22rem), 68vh); min-height: 280px; }
     .visor.arrastrable { cursor: grab; }
-    .lienzo { position: relative; transform-origin: center center; }
-    .lienzo img { display: block; width: 100%; height: auto; max-height: 70vh; object-fit: contain; user-select: none; }
+    .lienzo { position: relative; transform-origin: center center; max-height: inherit; }
+    .lienzo img { display: block; width: 100%; height: auto; max-height: inherit; object-fit: contain; user-select: none; }
     .lienzo .mapa { position: absolute; inset: 0; width: 100%; height: 100%; mix-blend-mode: normal; }
     .overlay { position: absolute; inset: 0; pointer-events: none; }
     .ayuda { margin: 0; font-size: var(--qx-size-xs); color: var(--qx-text-muted); }
@@ -365,6 +385,8 @@ export class EvidenceViewerComponent {
   protected readonly mostrarOverlays = signal(true);
   /** Aviso del original: la instrucción completa se ofrece a demanda (nunca solo icono). */
   protected readonly detalleOriginalAbierto = signal(false);
+  /** Explicación del mapa de análisis: la instrucción de lectura se ofrece a demanda (patrón del aviso del original). */
+  protected readonly detalleMapaAbierto = signal(false);
   protected readonly resaltada = signal(-1);
   protected readonly zoom = signal(1);
   protected readonly desplazamiento = signal({ x: 0, y: 0 });
