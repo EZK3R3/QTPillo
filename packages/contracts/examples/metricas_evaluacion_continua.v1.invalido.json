@@ -1,0 +1,30 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/metricas_evaluacion_continua.v1.json",
+  "description": "Ejemplo INVALIDO. Debe RECHAZARSE por seis motivos independientes: (1) reporte_ids en la raiz: sin identificadores de reportes (additionalProperties: false); (2) triage[0].score 101, fuera de 0..100; (3) triage[1] con resultado aprobado y motivo fraude_sospechado: el motivo solo acompana a rechazado o devuelto; (4) umbrales[0].perfil_clave con un uuid en lugar de la clave del perfil; (5) etapas[0].etapa ocr, fuera del enum etapa_analisis; (6) placa.valores con una placa: el bloque solo lleva conteos.",
+  "value": {
+    "version": 1,
+    "origen": "real",
+    "desde": "2026-09-01",
+    "hasta": "2026-09-29",
+    "ciudad_id": "05001",
+    "generado_en": "2026-09-29T15:42:10.482113+00:00",
+    "reporte_ids": ["5e8d1c2b-7a6f-4e3d-9c1b-0a2f3e4d5c6b"],
+    "universo": { "reportes": 2, "con_decision": 1, "sin_origen": 0 },
+    "triage": [
+      { "score": 101, "banda": "aceptar", "resultado": "en_espera", "motivo": null, "n": 1 },
+      { "score": 72, "banda": "aceptar", "resultado": "aprobado", "motivo": "fraude_sospechado", "n": 1 }
+    ],
+    "umbrales": [
+      { "perfil_clave": "7c1e2f4a-9b3d-4e5f-8a6b-1c2d3e4f5a6b", "umbral_bajo": 40, "umbral_alto": 70, "reportes": 2, "ultimo_calculo": "2026-09-28T21:14:03.52+00:00" }
+    ],
+    "clasificacion": { "aprobaciones": 1, "pares": [{ "propuesto": "C.02", "fuente": "vlm", "confirmado": "C.02", "en_candidatas": true, "n": 1 }] },
+    "guardrails": [],
+    "costo": { "corridas": 2, "componentes": [] },
+    "etapas": [
+      { "etapa": "ocr", "orden": 10, "corridas": 2, "ok": 2, "omitidas": 0, "fallidas": 0, "p50_ms": 1320, "p95_ms": 2780, "omisiones": [] }
+    ],
+    "total": { "corridas": 2, "p50_ms": 9120, "p95_ms": 9400 },
+    "senales": [],
+    "placa": { "vehiculos_objetivo": 2, "intentadas": 2, "obtenidas": 2, "sin_resultado": 0, "en_curso": 0, "con_placa": 2, "legibles": 2, "consulta_fallida": 0, "confianza_p50": 0.9, "con_confianza": 2, "valores": ["ABC123"] }
+  }
+}

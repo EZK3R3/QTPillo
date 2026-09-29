@@ -1,0 +1,47 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/metricas_impacto.v1.json",
+  "description": "Ejemplo INVALIDO. Debe RECHAZARSE por seis motivos independientes: (1) k en la raiz: la vista no lleva supresion ni su parametro (additionalProperties: false); (2) ciudadania.tramos[0].autores con la forma {n, suprimido} de una cifra suprimida: aqui cada cifra es un conteo entero; (3) ciudadania con solo tres tramos: van siempre los cuatro; (4) placas.reincidencia[0] con la lista de placas en lugar de su cantidad; (5) decisiones[0] rechazar sin categoria_motivo; (6) decisiones[1] con autor_id, un uuid de la persona que decidio.",
+  "value": {
+    "version": 1,
+    "origen": "real",
+    "desde": "2026-09-01",
+    "hasta": "2026-09-29",
+    "ciudad_id": "05001",
+    "generado_en": "2026-09-29T15:42:11.037520+00:00",
+    "k": 5,
+    "universo": { "reportes": 3, "decididos": 2, "sin_origen": 0 },
+    "flujo": [{ "banda": "revisar", "resultado": "rechazado", "n": 2 }, { "banda": "aceptar", "resultado": "en_espera", "n": 1 }],
+    "infracciones": { "sin_propuesta": 0, "codigos": [{ "codigo": "C.02", "propuestos": 3, "aprobados": 0, "rechazados": 2, "en_espera": 1, "confirmados": 0 }] },
+    "vehiculos": [{ "declarado": "carro", "detectado": "carro", "n": 3 }],
+    "ciudadania": {
+      "autores": 2,
+      "nuevos": 2,
+      "recurrentes": 0,
+      "anonimas": 1,
+      "registradas": 1,
+      "tramos": [
+        { "tramo": "1", "autores": { "n": null, "suprimido": true }, "reportes": 1, "aprobados": 0, "rechazados": 1 },
+        { "tramo": "2-3", "autores": 1, "reportes": 2, "aprobados": 0, "rechazados": 1 },
+        { "tramo": "4-9", "autores": 0, "reportes": 0, "aprobados": 0, "rechazados": 0 }
+      ],
+      "con_relato": 1,
+      "con_tipo_declarado": 3,
+      "avisos": [{ "version": "2026-09-v3", "reportes": 3 }]
+    },
+    "placas": {
+      "vehiculos_objetivo": 3,
+      "con_placa": 3,
+      "distintas": 2,
+      "reincidencia": [
+        { "tramo": "1", "placas": ["ABC123"] },
+        { "tramo": "2", "placas": 1 },
+        { "tramo": "3+", "placas": 0 }
+      ],
+      "pares_autor_placa_repetidos": 1
+    },
+    "decisiones": [
+      { "accion": "rechazar", "categoria_motivo": null, "via": "backoffice", "n": 2 },
+      { "accion": "aprobar", "categoria_motivo": null, "via": "backoffice", "n": 1, "autor_id": "5e8d1c2b-7a6f-4e3d-9c1b-0a2f3e4d5c6b" }
+    ]
+  }
+}

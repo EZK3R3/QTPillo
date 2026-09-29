@@ -722,6 +722,15 @@ export type Database = {
         Args: { p_analisis: string; p_evidencia?: string }
         Returns: boolean
       }
+      reconciliar_senales_score: {
+        Args: {
+          p_analisis_id: string
+          p_evidencia_id: string
+          p_score: Json
+          p_senales: Json
+        }
+        Returns: undefined
+      }
       validar_activacion_ca5: { Args: never; Returns: undefined }
     }
     Enums: {
@@ -4926,6 +4935,33 @@ export type Database = {
         }[]
       }
       metadatos_captura_anonimizados: { Args: { p: Json }; Returns: Json }
+      metricas_evaluacion_continua: {
+        Args: {
+          p_ciudad_id?: string
+          p_desde: string
+          p_hasta: string
+          p_origen: Database["public"]["Enums"]["origen_dato"]
+        }
+        Returns: Json
+      }
+      metricas_guardas: {
+        Args: {
+          p_ciudad_id: string
+          p_desde: string
+          p_hasta: string
+          p_origen: Database["public"]["Enums"]["origen_dato"]
+        }
+        Returns: undefined
+      }
+      metricas_impacto: {
+        Args: {
+          p_ciudad_id?: string
+          p_desde: string
+          p_hasta: string
+          p_origen: Database["public"]["Enums"]["origen_dato"]
+        }
+        Returns: Json
+      }
       metricas_operacion: {
         Args: {
           p_ciudad_id?: string
@@ -4934,6 +4970,33 @@ export type Database = {
           p_origen: Database["public"]["Enums"]["origen_dato"]
         }
         Returns: Json
+      }
+      metricas_universo: {
+        Args: {
+          p_ciudad_id: string
+          p_desde: string
+          p_hasta: string
+          p_origen: Database["public"]["Enums"]["origen_dato"]
+        }
+        Returns: {
+          analisis_id: string
+          autor_id: string
+          aviso_legal_id: string
+          banda: Database["public"]["Enums"]["decision_umbral"]
+          con_relato: boolean
+          estado_final: Database["public"]["Enums"]["estado_reporte"]
+          motivo: Database["public"]["Enums"]["categoria_motivo"]
+          perfil_ejecucion_id: string
+          reporte_id: string
+          resultado: string
+          revision_sugerida: boolean
+          score: number
+          score_id: string
+          tipo_vehiculo_declarado: Database["public"]["Enums"]["tipo_vehiculo"]
+          umbral_alto: number
+          umbral_bajo: number
+          vetado: boolean
+        }[]
       }
       metricas_uso: {
         Args: { p_desde: string; p_hasta: string }

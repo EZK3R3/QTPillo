@@ -1,0 +1,182 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/metricas_impacto.v1.json",
+  "title": "metricas_impacto.v1",
+  "description": "Analítica de impacto del piloto para la vista Infracciones y ciudadanía de /backoffice/metricas: salida de public.metricas_impacto(p_origen, p_desde, p_hasta, p_ciudad_id), que solo ejecutan validador y administrador. Un solo origen por respuesta, nunca mezclado: el origen de un reporte es el origen_dato del análisis de su score vigente y los reportes sin score vigente se cuentan únicamente en universo.sin_origen. Cada bloque se refiere a los reportes del origen recibidos en el rango (y de la ciudad, si se filtra); días en America/Bogota sobre recibido_en; el rango [desde, hasta] incluye ambos extremos y tiene de 1 a 366 días. Conteos exactos, sin supresión por k, porque la vista es interna; aun así la respuesta no contiene placas, identificadores de reportes, autores o validadores, coordenadas ni textos: las personas y las placas aparecen solo como cantidades agregadas.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "origen", "desde", "hasta", "ciudad_id", "generado_en", "universo", "flujo", "infracciones", "vehiculos", "ciudadania", "placas", "decisiones"],
+  "properties": {
+    "version": { "type": "integer", "const": 1 },
+    "origen": { "type": "string", "enum": ["real", "simulado"] },
+    "desde": { "$ref": "#/$defs/dia" },
+    "hasta": { "$ref": "#/$defs/dia" },
+    "ciudad_id": {
+      "description": "Código DANE de la ciudad filtrada; null sin filtro.",
+      "anyOf": [{ "type": "string", "minLength": 5, "maxLength": 5, "pattern": "^[0-9]{5}$" }, { "type": "null" }]
+    },
+    "generado_en": { "type": "string", "minLength": 1, "maxLength": 40, "format": "date-time" },
+    "universo": {
+      "description": "reportes: reportes del origen en el rango; decididos: cuántos de ellos tienen al menos una decisión humana, también los devueltos (una decisión no es necesariamente final); sin_origen: reportes del rango (y de la ciudad) sin score vigente, que no entran en ningún otro bloque y son los mismos para real y simulado.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reportes", "decididos", "sin_origen"],
+      "properties": {
+        "reportes": { "$ref": "#/$defs/conteo" },
+        "decididos": { "$ref": "#/$defs/conteo" },
+        "sin_origen": { "$ref": "#/$defs/conteo" }
+      }
+    },
+    "flujo": {
+      "description": "Recorrido recibidos → banda del score vigente → resultado: una fila por par presente de banda y resultado con n reportes (resultado con el mismo significado que en metricas_evaluacion_continua.v1). Sin repetir el par; un par ausente vale 0.",
+      "type": "array",
+      "maxItems": 24,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["banda", "resultado", "n"],
+        "properties": {
+          "banda": { "type": "string", "enum": ["descartar", "revisar", "aceptar"] },
+          "resultado": { "type": "string", "enum": ["aprobado", "rechazado", "devuelto", "duplicado_humano", "duplicado_ia", "descartado_ia", "en_espera", "en_proceso"] },
+          "n": { "$ref": "#/$defs/conteo_positivo" }
+        }
+      }
+    },
+    "infracciones": {
+      "description": "Infracciones por código oficial. La propuesta principal de un reporte es la clasificación no humana de su análisis vigente con código de mayor confianza; puede diferir de la clasificación que la persona tuvo a la vista al decidir (la de clasificacion.pares en metricas_evaluacion_continua.v1). sin_propuesta: reportes sin esa propuesta. codigos: una fila por código presente con los reportes que lo tienen como propuesta principal (propuestos) y, entre ellos, aprobados, rechazados y en_espera por su resultado; confirmados cuenta las aprobaciones cuyo código confirmado por la persona es ese código, tuvieran o no esa propuesta.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sin_propuesta", "codigos"],
+      "properties": {
+        "sin_propuesta": { "$ref": "#/$defs/conteo" },
+        "codigos": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["codigo", "propuestos", "aprobados", "rechazados", "en_espera", "confirmados"],
+            "properties": {
+              "codigo": { "type": "string", "minLength": 4, "maxLength": 4, "pattern": "^[A-H][.][0-9]{2}$" },
+              "propuestos": { "$ref": "#/$defs/conteo" },
+              "aprobados": { "$ref": "#/$defs/conteo" },
+              "rechazados": { "$ref": "#/$defs/conteo" },
+              "en_espera": { "$ref": "#/$defs/conteo" },
+              "confirmados": { "$ref": "#/$defs/conteo" }
+            }
+          }
+        }
+      }
+    },
+    "vehiculos": {
+      "description": "Tipo de vehículo que declara la persona (no_declarado si no lo indicó) frente al tipo del vehículo objetivo detectado (no_detectado si no hay); el tipo detectado es el del reporte y puede provenir de una corrida anterior del mismo reporte: una fila por par presente con n reportes. Sin repetir el par; un par ausente vale 0.",
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["declarado", "detectado", "n"],
+        "properties": {
+          "declarado": { "type": "string", "enum": ["carro", "moto", "taxi", "bus", "camion", "bicicleta", "otro", "no_declarado"] },
+          "detectado": { "type": "string", "enum": ["carro", "moto", "taxi", "bus", "camion", "bicicleta", "otro", "no_detectado"] },
+          "n": { "$ref": "#/$defs/conteo_positivo" }
+        }
+      }
+    },
+    "ciudadania": {
+      "description": "Participación ciudadana agregada, nunca por persona: autores distintos del universo; nuevos y recurrentes (con algún reporte recibido antes de desde, de cualquier origen y ciudad: el origen describe al motor, no a la persona); anonimas y registradas según el estado actual de la cuenta del autor; tramos por número de reportes del autor en el rango, siempre los cuatro en el orden 1, 2-3, 4-9, 10+, con sus autores, reportes, aprobados y rechazados; con_relato: reportes con descripción del ciudadano (baja con la retención, porque la purga anula el relato); con_tipo_declarado: reportes con tipo de vehículo declarado; avisos: reportes por versión del aviso legal aceptado.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["autores", "nuevos", "recurrentes", "anonimas", "registradas", "tramos", "con_relato", "con_tipo_declarado", "avisos"],
+      "properties": {
+        "autores": { "$ref": "#/$defs/conteo" },
+        "nuevos": { "$ref": "#/$defs/conteo" },
+        "recurrentes": { "$ref": "#/$defs/conteo" },
+        "anonimas": { "$ref": "#/$defs/conteo" },
+        "registradas": { "$ref": "#/$defs/conteo" },
+        "tramos": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["tramo", "autores", "reportes", "aprobados", "rechazados"],
+            "properties": {
+              "tramo": { "type": "string", "enum": ["1", "2-3", "4-9", "10+"] },
+              "autores": { "$ref": "#/$defs/conteo" },
+              "reportes": { "$ref": "#/$defs/conteo" },
+              "aprobados": { "$ref": "#/$defs/conteo" },
+              "rechazados": { "$ref": "#/$defs/conteo" }
+            }
+          }
+        },
+        "con_relato": { "$ref": "#/$defs/conteo" },
+        "con_tipo_declarado": { "$ref": "#/$defs/conteo" },
+        "avisos": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["version", "reportes"],
+            "properties": {
+              "version": { "type": "string", "minLength": 10, "maxLength": 20, "pattern": "^[0-9]{4}-[0-9]{2}-v[0-9]+$" },
+              "reportes": { "$ref": "#/$defs/conteo_positivo" }
+            }
+          }
+        }
+      }
+    },
+    "placas": {
+      "description": "Placas del vehículo objetivo como cantidades, nunca sus valores. La lectura es la del reporte y puede provenir de una corrida anterior del mismo reporte; la purga anula la placa, así que con_placa y distintas bajan con la retención. vehiculos_objetivo, con_placa (lectura presente) y distintas; reincidencia por número de reportes de la misma placa en el rango, siempre los tres tramos en el orden 1, 2, 3+ con las placas de cada uno; pares_autor_placa_repetidos: pares de autor y placa con dos o más reportes.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["vehiculos_objetivo", "con_placa", "distintas", "reincidencia", "pares_autor_placa_repetidos"],
+      "properties": {
+        "vehiculos_objetivo": { "$ref": "#/$defs/conteo" },
+        "con_placa": { "$ref": "#/$defs/conteo" },
+        "distintas": { "$ref": "#/$defs/conteo" },
+        "reincidencia": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["tramo", "placas"],
+            "properties": {
+              "tramo": { "type": "string", "enum": ["1", "2", "3+"] },
+              "placas": { "$ref": "#/$defs/conteo" }
+            }
+          }
+        },
+        "pares_autor_placa_repetidos": { "$ref": "#/$defs/conteo" }
+      }
+    },
+    "decisiones": {
+      "description": "Todas las decisiones humanas sobre los reportes del universo, una fila por combinación presente de acción, categoria_motivo (obligatoria al rechazar o devolver; null si la decisión no la lleva) y vía, con n decisiones. Sin validadores ni textos de motivo.",
+      "type": "array",
+      "maxItems": 96,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["accion", "categoria_motivo", "via", "n"],
+        "properties": {
+          "accion": { "type": "string", "enum": ["aprobar", "rechazar", "devolver", "marcar_duplicado"] },
+          "categoria_motivo": { "anyOf": [{ "$ref": "#/$defs/categoria_motivo" }, { "type": "null" }] },
+          "via": { "type": "string", "enum": ["backoffice", "mcp", "api"] },
+          "n": { "$ref": "#/$defs/conteo_positivo" }
+        },
+        "if": { "properties": { "accion": { "enum": ["rechazar", "devolver"] } } },
+        "then": { "properties": { "categoria_motivo": { "$ref": "#/$defs/categoria_motivo" } } }
+      }
+    }
+  },
+  "$defs": {
+    "dia": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "format": "date" },
+    "conteo": { "type": "integer", "minimum": 0 },
+    "conteo_positivo": { "type": "integer", "minimum": 1 },
+    "categoria_motivo": { "type": "string", "enum": ["evidencia_insuficiente", "fraude_sospechado", "no_es_infraccion", "duplicado", "datos_incompletos", "fuera_de_jurisdiccion", "otro"] }
+  }
+}
