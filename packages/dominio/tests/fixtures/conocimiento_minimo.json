@@ -1,0 +1,97 @@
+{
+  "version": "2026-09-28",
+  "rutas": [
+    { "ruta": "/", "etiqueta": "Inicio", "descripcion": "Portada de QTPillo.", "audiencia": "publico", "superficies": ["portal", "todo"] },
+    { "ruta": "/reportar", "etiqueta": "Reportar una infracción", "descripcion": "Captura en vivo de una infracción con la cámara.", "audiencia": "publico", "superficies": ["portal", "todo"] },
+    { "ruta": "/mis-reportes", "etiqueta": "Mis reportes", "descripcion": "Estado de los reportes que enviaste.", "audiencia": "publico", "superficies": ["portal", "todo"] },
+    { "ruta": "/verificar", "etiqueta": "Verificar un expediente", "descripcion": "Comprueba la integridad de un expediente con su número.", "audiencia": "publico", "superficies": ["portal", "todo"] },
+    { "ruta": "/infracciones/pico-y-placa", "etiqueta": "Pico y placa", "descripcion": "Reglas de pico y placa por ciudad.", "audiencia": "publico", "superficies": ["portal", "todo"] },
+    { "ruta": "/como-funciona", "etiqueta": "Cómo funciona", "descripcion": "Guía de uso paso a paso.", "audiencia": "publico", "superficies": ["portal", "todo"] },
+    { "ruta": "/privacidad/politica", "etiqueta": "Política de privacidad y tratamiento de datos", "descripcion": "Cómo tratamos tus datos.", "audiencia": "publico", "superficies": ["portal", "todo"] },
+    { "ruta": "/contacto", "etiqueta": "Contacto y PQRSD", "descripcion": "Canales de atención.", "audiencia": "publico", "superficies": ["portal", "todo"] },
+    { "ruta": "/backoffice", "etiqueta": "Bandeja de validación", "descripcion": "Reportes pendientes de revisión humana.", "audiencia": "personal", "superficies": ["backoffice", "todo"] },
+    { "ruta": "/backoffice/metricas", "etiqueta": "Métricas", "descripcion": "Indicadores del piloto.", "audiencia": "personal", "superficies": ["backoffice", "todo"] }
+  ],
+  "fichas": [
+    {
+      "id": "guia.pasos",
+      "titulo": "Pasos para reportar",
+      "audiencia": "publico",
+      "palabras_clave": ["reportar", "pasos", "foto", "enviar reporte", "cómo reporto"],
+      "contenido": "1. Abre **Reportar** y acepta el aviso.\n2. Toma la foto en vivo; la galería no se usa.\n3. Revisa y envía.\n\nUna persona del equipo revisa cada reporte.",
+      "enlaces": ["/reportar", "/como-funciona"],
+      "preguntas": ["¿Qué pasa después de enviar un reporte?", "¿Puedo reportar sin cuenta?"],
+      "fuentes": ["apps/web/src/app/funcionalidades/como-funciona/contenido/guia.ts#PASOS"]
+    },
+    {
+      "id": "guia.estados",
+      "titulo": "Estados de un reporte",
+      "audiencia": "publico",
+      "palabras_clave": ["estado", "en revisión", "aprobado", "rechazado", "seguimiento"],
+      "contenido": "Tu reporte pasa por estos estados:\n- **Recibido**\n- **En revisión**: una persona lo revisa.\n- **Aprobado** o **Rechazado**, con el motivo.\n\nQTPillo no pone multas: la autoridad decide.",
+      "enlaces": ["/mis-reportes"],
+      "preguntas": ["¿Qué pasa después de enviar un reporte?", "¿Cómo verifico un expediente?"],
+      "fuentes": ["apps/web/src/app/funcionalidades/como-funciona/contenido/guia.ts#ESTADOS_GUIA"]
+    },
+    {
+      "id": "privacidad.datos",
+      "titulo": "Tus datos y la privacidad",
+      "audiencia": "publico",
+      "palabras_clave": ["privacidad", "datos personales", "placa", "cara", "ley 1581"],
+      "contenido": "Protegemos tus datos según la Ley 1581 de 2012. Las caras y placas de terceros se ocultan en las imágenes públicas.",
+      "enlaces": ["/privacidad/politica"],
+      "preguntas": ["¿Quién ve mis reportes?"],
+      "fuentes": ["apps/web/src/app/compartido/institucional/rutas-publicas.ts"]
+    },
+    {
+      "id": "infracciones.casco",
+      "titulo": "Casco en moto",
+      "audiencia": "publico",
+      "palabras_clave": ["casco", "moto", "motocicleta", "sin casco", "C.24"],
+      "contenido": "No usar casco en moto es la infracción **C.24 literal e** del Código Nacional de Tránsito.",
+      "enlaces": [],
+      "preguntas": ["¿Cuánto vale la multa por no usar casco?"],
+      "fuentes": ["apps/web/src/app/funcionalidades/como-funciona/contenido/guia.ts#GLOSARIO"]
+    },
+    {
+      "id": "seguridad.emergencia",
+      "titulo": "Emergencias y accidentes",
+      "audiencia": "publico",
+      "palabras_clave": ["emergencia", "accidente", "herido", "123", "choque"],
+      "contenido": "Si hay heridos o peligro, llama al **123**. No reportes mientras conduces.",
+      "enlaces": ["/contacto"],
+      "preguntas": ["¿Cómo reporto después de estar a salvo?"],
+      "fuentes": ["apps/web/src/app/funcionalidades/como-funciona/contenido/guia.ts#SEGURIDAD"]
+    },
+    {
+      "id": "infracciones.pico-y-placa",
+      "titulo": "Pico y placa",
+      "audiencia": "publico",
+      "palabras_clave": ["pico y placa", "restricción", "dígito", "ciudad", "C.14"],
+      "contenido": "El pico y placa depende de la ciudad, el día y el último dígito de la placa. Te lo calculo con la herramienta del catálogo, en tu teléfono.",
+      "enlaces": ["/infracciones/pico-y-placa"],
+      "preguntas": ["¿Qué ciudades tienen pico y placa en el catálogo?"],
+      "fuentes": ["apps/web/src/app/compartido/institucional/rutas-publicas.ts"]
+    },
+    {
+      "id": "verificacion.expediente",
+      "titulo": "Verificar un expediente",
+      "audiencia": "publico",
+      "palabras_clave": ["verificar", "expediente", "QTP", "integridad", "cadena de custodia"],
+      "contenido": "Con el número **QTP-AAAA-NNNNNN** puedes comprobar que el expediente existe y que su cadena de custodia está íntegra, sin datos personales.",
+      "enlaces": ["/verificar"],
+      "preguntas": ["¿Qué significa cadena íntegra?"],
+      "fuentes": ["docs/arquitectura/arquitectura.md"]
+    },
+    {
+      "id": "personal.bandas",
+      "titulo": "Bandas del score para validación",
+      "audiencia": "personal",
+      "palabras_clave": ["score", "banda", "umbral", "revisar", "validación"],
+      "contenido": "El score anti-fraude ordena la bandeja en bandas **descartar**, **revisar** y **aceptar**. La IA sugiere; la persona decide con motivo.",
+      "enlaces": ["/backoffice", "/backoffice/metricas"],
+      "preguntas": ["¿Cómo registro una decisión?"],
+      "fuentes": ["docs/arquitectura/guia-estados.md"]
+    }
+  ]
+}

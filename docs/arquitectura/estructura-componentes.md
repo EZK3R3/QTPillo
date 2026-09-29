@@ -1,6 +1,6 @@
 # Mapa de los componentes
 
-Mapa de ubicaciones, pruebas y gates de cada módulo sobre la [arquitectura acordada](arquitectura.md). Monorepo con workspaces pnpm y uv, sin subtree ni submódulos. `apps/web` (normativa en [`web.md`](web.md)), `services/api`, `services/mcp`, `packages/dominio`, `packages/adaptadores`, `services/simulador` y `packages/contracts` están implementados y se prueban con los comandos de la sección «Pruebas y gates por componente». `infra/contenedores` contiene las imágenes de producción de la web, la API, el MCP y el worker, e `infra/despliegue` describe su despliegue con Dokploy en el VPS del piloto. El estado de `services/worker`, `packages/pixelguard` y `packages/clasificador` lo fija el README de cada uno.
+Mapa de ubicaciones, pruebas y gates de cada módulo sobre la [arquitectura acordada](arquitectura.md). Monorepo con workspaces pnpm y uv, sin subtree ni submódulos. `apps/web` (normativa en [`web.md`](web.md)), `services/api`, `services/mcp`, `packages/dominio`, `packages/adaptadores`, `services/simulador` y `packages/contracts` están implementados y se prueban con los comandos de la sección «Pruebas y gates por componente». `infra/contenedores` contiene las imágenes de producción de la web, la API, el MCP y el worker, e `infra/despliegue` describe su despliegue con Dokploy en el VPS del piloto. El asistente conversacional atraviesa la web, la API, el dominio y los adaptadores; su normativa está en [`asistente.md`](asistente.md) y su evaluación en `evaluacion/asistente`. El estado de `services/worker`, `packages/pixelguard` y `packages/clasificador` lo fija el README de cada uno.
 
 ## Ubicación del código
 
@@ -37,23 +37,28 @@ apps/web/                  Angular 22; normativa en web.md
         accesibilidad/     preferencias, aplicador, panel y lectura en voz
         medicion/          medición de uso anónima y opcional (eventos_uso.v1)
         institucional/     pie ciudadano y del personal, hoja «Más», contacto de demostración y rutas públicas
+        asistente/         lanzador y panel del asistente, cliente del stream, lógica pura y herramientas del dispositivo
   e2e/                     Playwright por superficie
   scripts/                 guarda de Node, entorno, contraste, íconos, cabeceras, chunks y registro de almacenamiento
 
 services/api/              FastAPI; README con rutas, variables, identidades y gates
   src/qtpillo_api/
-    configuracion.py       Configuracion.desde_entorno() con guardas de proyecto, pooler, CORS, algoritmos; repr sin secretos
-    composicion.py         crear_app(config, adaptadores) · crear_app_desde_entorno() (uvicorn --factory) · crear_app_para_documentacion()
-    dependencias.py        Adaptadores (puertos inyectados), UsuarioActual (JWT), ClienteActual (api key), validador de integración
-                           (Qtpillo-Validador), ServicioPeticion
-    documentacion.py       OpenAPI 3.1: errores application/problem+json, seguridad por operación
+    configuracion.py       Configuracion.desde_entorno() con guardas de proyecto, pooler, CORS, algoritmos y del asistente
+                           (gateway de Innti, modelo, límites); repr sin secretos
+    composicion.py         crear_app(config, adaptadores) · crear_app_desde_entorno() (uvicorn --factory; carga el conocimiento del
+                           asistente al arrancar) · crear_app_para_documentacion()
+    dependencias.py        Adaptadores (puertos inyectados, motor del asistente opcional), UsuarioActual (JWT), ClienteActual
+                           (api key), validador de integración (Qtpillo-Validador), ServicioPeticion, CacheRoles (rol del personal)
+    documentacion.py       OpenAPI 3.1: errores application/problem+json, seguridad por operación, 200 text/event-stream del asistente
     seguridad/             api_key.py (forma qtp_<64 hex>) · cuerpo.py (tope de cuerpo) · jwt.py (reexporta qtpillo_adaptadores.jwt)
-    adaptadores/           propios del transporte HTTP: postgrest.py (JWT del usuario) · storage.py (subida con JWT;
+                           · limites.py (LimitadorAsistente: por identidad, global y concurrencia)
+    adaptadores/           propios del transporte HTTP: postgrest.py (JWT del usuario; rol_de para el asistente) · storage.py (subida con JWT;
                            FirmadorUrlsStorage, único uso de service_role) · recibos.py (HMAC) · auditoria.py
                            reexportan qtpillo_adaptadores: postgres.py · firma.py · sellos.py · traduccion.py · reloj.py · huella.py
     rutas/                 errores.py (problema.v1) · salud · reportes (originales, ingesta, decisiones) · evidencias · verificacion
                            · integracion (/v1/integracion/*: expedientes/{numero}, reportes, expedientes/{numero}/decisiones,
                            expedientes/{numero}/integridad, estadisticas; RutaIntegracion audita toda invocación)
+                           · asistente (POST /v1/asistente/respuestas en text/event-stream)
     herramientas/claves.py generar · publica · registrar (clave Ed25519 fuera del repositorio)
   src/evidencias/acceso.py lógica pura de acceso a evidencias que importan las pruebas del worker
   tests/                   TestClient con dobles de los puertos, JWKS estático, httpx.MockTransport y conexión psycopg falsa
@@ -136,7 +141,16 @@ packages/dominio/          librería qtpillo_dominio; README con casos de uso, p
     modelos.py            reexporta los contratos de qtpillo_contratos; DatosRecibo, AccesoEvidencia, EventoCustodia, DecisionBase,
                           DecisionIntegracionBase, FiltrosListado, Cursor, ResultadoCalendario, RegistroAuditoria
     puertos.py            Protocol: RepositorioUsuario, RepositorioServicio, Auditor, AlmacenOriginales, FirmadorUrls, FirmadorEventos,
-                          CalendarioSellos, Reloj, Huella, EmisorRecibos, VerificadorRecibos
+                          CalendarioSellos, Reloj, Huella, EmisorRecibos, VerificadorRecibos, MotorConversacional (con sus
+                          mensajes, herramientas y fragmentos neutros)
+    asistente/
+      conocimiento.json   mapa de rutas y fichas curadas con fuentes del repositorio (asistente_conocimiento.v1)
+      conocimiento.py     carga validada y recuperación léxica determinista (BM25 por campos ponderados)
+      privacidad.py       ocultación de correos, celulares, documentos y placas
+      herramientas.py     catálogo de las cuatro herramientas del dispositivo y validación estricta de argumentos
+      instrucciones.py    mensaje de sistema estable y de contexto; PROMPT_VERSION
+      enlaces.py          rutas permitidas y limpieza del texto en streaming (enlaces, URLs, emojis, admiración)
+      conversacion.py     preparar_turno · responder_asistente · modo guía
     casos_uso/
       comun.py            auditar_sin_fallar
       ingesta.py          recibir_original · ingerir_reporte
@@ -155,12 +169,16 @@ packages/adaptadores/      librería qtpillo_adaptadores compartida por services
     jwt.py                VerificadorJwt (JWKS del proyecto, ES256, aud, iss, exp) · JwksEstatico · extraer_bearer
     firma.py · sellos.py  FirmadorEd25519 · CalendarioOts
     reloj.py · huella.py  RelojSistema (UTC) · HuellaSha256
-    configuracion.py      ErrorConfiguracion y guardas (refs permitidos, URL de Supabase, DSN, CORS, calendarios, algoritmos)
-  tests/                  conexión psycopg falsa; fronteras de import por AST
+    innti.py              MotorInnti: motor del asistente sobre el gateway OpenAI-compatible de Innti (stream, herramientas,
+                          reintento antes del primer byte, tiempos y tope de bytes); ConfiguracionInnti con repr sin clave
+    configuracion.py      ErrorConfiguracion y guardas (refs permitidos, URL de Supabase, DSN, CORS, calendarios, algoritmos,
+                          HOSTS_APROBADOS_INNTI y la URL del gateway)
+  tests/                  conexión psycopg falsa; httpx.MockTransport para el gateway; fronteras de import por AST
 
 packages/contracts/
-  schemas/                58 JSON Schema (draft 2020-12), incluidos contexto_reporte.v1, los cinco de salida de integración, escenario_integracion.v1,
-                          integracion_demo.v1 y los cuatro de métricas y medición (metricas_operacion, metricas_uso, estadisticas_publicas, eventos_uso)
+  schemas/                61 JSON Schema (draft 2020-12), incluidos contexto_reporte.v1, los cinco de salida de integración, escenario_integracion.v1,
+                          integracion_demo.v1, los cuatro de métricas y medición (metricas_operacion, metricas_uso, estadisticas_publicas,
+                          eventos_uso) y los tres del asistente (asistente_consulta, asistente_evento, asistente_conocimiento)
   openapi/                qtpillo-api.yaml exportado por scripts/exportar_openapi.py y qtpillo-integracion.yaml (--integracion:
                           /v1/integracion/* y /v1/salud, contrato de SSDD y Dei y fuente del mock Prism), ambos comparados en
                           pnpm verify; README
@@ -176,6 +194,11 @@ supabase/
   tests/                  87 archivos pgTAP actuales (incluye CA7 recaptura shadow, corpus CNT, canal de decisiones MCP, modo demo de integración,
                           métricas y medición de uso y aviso legal 2026-09-v2)
   seed.sql                demostración local existente
+
+evaluacion/
+  asistente/              casos del asistente por categoría, motor guionado, herramientas de prueba y evaluador (guionado en
+                          pnpm verify; en vivo con QTPILLO_ASISTENTE_EVAL_LIVE=1); informe en docs/evaluacion/asistente.md
+  deteccion-pwa/          anotaciones de ejemplo de la detección en la PWA
 
 scripts/
   verify.py               gate compartido (pnpm verify)
@@ -195,10 +218,11 @@ Los directorios Python incluyen `__init__.py`. Puntos de entrada: `services/api`
 | Componente | Consume | Produce | Límite |
 |---|---|---|---|
 | Web (`apps/web`) | Tipos generados de `packages/contracts`, tablas y RPC autorizados por RLS con la sesión del usuario, `services/api` con el adaptador `api` (originales con recibo, ingesta, URL de evidencia, decisiones firmadas) | Captura, seguimiento, backoffice y verificación; reportes write-first y decisiones humanas; páginas institucionales y documentos legales, cifras públicas y, solo con permiso, la medición de uso anónima | Solo clave anon; sin `service_role`, conexiones SQL ni `http://`; el ciudadano nunca recibe score; ninguna cookie ni tercero por defecto, y la medición viaja sin el JWT de la sesión ([web.md](web.md), [decisiones.md](decisiones.md) DA-63 a DA-65) |
-| API (`services/api`) | JWT verificado con el JWKS del proyecto, api key `qtp_`, JWT del validador en `Qtpillo-Validador` para decidir por integración, contratos generados, puertos del dominio, `qtpillo_adaptadores` | Once operaciones `/v1` (cinco bajo `/v1/integracion/*`), `qtpillo-api.yaml` y `qtpillo-integracion.yaml` exportados, errores `problema.v1` | Sin lógica de negocio propia; `service_role` solo en `FirmadorUrlsStorage`; nunca abre originales; sin INSERT directo en `decisiones`; sin `UPDATE reportes`; nunca conecta a la base con el token del usuario ([decisiones.md](decisiones.md) DA-25, DA-34, DA-36, DA-42, DA-51) |
+| API (`services/api`) | JWT verificado con el JWKS del proyecto, api key `qtp_`, JWT del validador en `Qtpillo-Validador` para decidir por integración, contratos generados, puertos del dominio, `qtpillo_adaptadores`; para el asistente, el gateway de Innti por `MotorInnti` | Doce operaciones `/v1` (cinco bajo `/v1/integracion/*` y `POST /v1/asistente/respuestas` en `text/event-stream`), `qtpillo-api.yaml` y `qtpillo-integracion.yaml` exportados, errores `problema.v1` | Sin lógica de negocio propia; `service_role` solo en `FirmadorUrlsStorage`; nunca abre originales; sin INSERT directo en `decisiones`; sin `UPDATE reportes`; nunca conecta a la base con el token del usuario; no guarda conversaciones ni registra su contenido ([decisiones.md](decisiones.md) DA-25, DA-34, DA-36, DA-42, DA-51, DA-72) |
 | MCP (`services/mcp`) | api key `qtp_` (Bearer en HTTP, `QTPILLO_MCP_API_KEY` en stdio), `validador_jwt` para decidir, contratos, casos de uso del dominio y `qtpillo_adaptadores` | Seis tools con `outputSchema` literal de `packages/contracts`, errores como code del catálogo, una fila de `auditoria_log` por llamada | No duplicar casos de uso ni SQL; nunca importar `services/api` ni mencionar `service_role` (`verificar_base.py`); nunca registrar la api key ni el JWT (DA-44, DA-49, DA-51, DA-52) |
-| Dominio (`packages/dominio`) | `qtpillo_contratos` y puertos (`Protocol`) | Once casos de uso, el catálogo cerrado de integración y `ErrorDominio` | Solo `pydantic` y `qtpillo_contratos`; sin transporte, SQL ni criptografía (`tests/test_fronteras_dominio.py` y `scripts/verificar_base.py`) |
-| Adaptadores (`packages/adaptadores`) | Puertos del dominio, contratos, PostgreSQL como `qtpillo_api`, JWKS del proyecto, clave Ed25519, calendarios OTS | Implementaciones de los puertos compartidas por API y MCP | Sin imports de `qtpillo_api`, `qtpillo_mcp`, `qtpillo_worker` ni `qtpillo_simulador` (`verificar_base.py` y sus pruebas por AST); sin `service_role`; claims del validador solo en la transacción de la función de decisión (DA-49) |
+| Dominio (`packages/dominio`) | `qtpillo_contratos` y puertos (`Protocol`) | Once casos de uso, el catálogo cerrado de integración, el asistente (`preparar_turno`, `responder_asistente` y el conocimiento curado) y `ErrorDominio` | Solo `pydantic`, `qtpillo_contratos` y la biblioteca estándar; sin transporte, SQL ni criptografía (`tests/test_fronteras_dominio.py` y `scripts/verificar_base.py`) |
+| Adaptadores (`packages/adaptadores`) | Puertos del dominio, contratos, PostgreSQL como `qtpillo_api`, JWKS del proyecto, clave Ed25519, calendarios OTS, gateway de Innti | Implementaciones de los puertos compartidas por API y MCP; `MotorInnti` para la API y la evaluación del asistente | Sin imports de `qtpillo_api`, `qtpillo_mcp`, `qtpillo_worker` ni `qtpillo_simulador` (`verificar_base.py` y sus pruebas por AST); sin `service_role`; claims del validador solo en la transacción de la función de decisión (DA-49); la clave de Innti solo hacia `HOSTS_APROBADOS_INNTI` (DA-72) |
+| Evaluación del asistente (`evaluacion/asistente`) | Casos por categoría, `MotorInnti` en vivo o un motor guionado, herramientas de prueba | Informe con exactitud, enlaces válidos, fugas, inyección, latencias y tokens ([asistente.md](asistente.md) §10) | Datos sintéticos; la clave solo por el entorno, nunca en la salida; en vivo solo con `QTPILLO_ASISTENTE_EVAL_LIVE=1` |
 | Contratos generados (`packages/contracts/generated/py`) | JSON Schema de `schemas/` | Modelos Pydantic que validan el dato crudo contra su esquema | Generado, no se edita; sin imports de servicios (`verificar_base.py`) |
 | PixelGuard | Imágenes, contexto y perfil fijado | `resultado_antifraude.v1` | Sin red ni persistencia; score no decide el expediente |
 | Clasificador | Derivadas, catálogo, hechos, fragmentos y puertos | Contratos NeuroCNT | Sin originales, SQL ni clientes de proveedor concretos |
@@ -221,20 +245,21 @@ NeuralMask queda ubicado como capacidad de redacción coordinada por el worker, 
 
 | Componente | Pruebas | Comando | Gate que lo cubre |
 |---|---|---|---|
-| `packages/dominio` | 253 unitarias con dobles de todos los puertos y reloj fijo; `test_fronteras_dominio.py` por AST | `python -m uv run --frozen python -m pytest --import-mode=importlib -m "not integracion" packages/dominio/tests -q` | `pnpm verify`; fronteras también en `scripts/verificar_base.py` |
-| `packages/adaptadores` | 45 unitarias sobre una conexión psycopg falsa (SQL emitido, claims en la transacción de decisión, `resultado_para_base`) y fronteras de import por AST | `python -m uv run --frozen python -m pytest --import-mode=importlib -m "not integracion" packages/adaptadores/tests -q` | `pnpm verify`; fronteras también en `scripts/verificar_base.py` |
-| `services/api` | 273 unitarias (`TestClient`, JWKS estático, `MockTransport`, conexión falsa; `test_integracion_api.py` para el espejo REST) + 5 de integración en `test_integracion_remota.py` (marcador `integracion`) | unitarias: `python -m uv run --frozen python -m pytest --import-mode=importlib -m "not integracion" services/api/tests -q`; integración: `QTPILLO_API_TEST_INTEGRACION=1` con la API en `QTPILLO_API_URL` y credenciales e2e | `pnpm verify`; `exportar_openapi.py --check` y `--integracion --check`; `npx @redocly/cli lint packages/contracts/openapi/qtpillo-api.yaml packages/contracts/openapi/qtpillo-integracion.yaml` |
+| `packages/dominio` | 478 unitarias con dobles de todos los puertos y reloj fijo, incluidas las del asistente y la del conocimiento curado (`test_conocimiento_rutas_dominio.py`); `test_fronteras_dominio.py` por AST | `python -m uv run --frozen python -m pytest --import-mode=importlib -m "not integracion" packages/dominio/tests -q` | `pnpm verify`; fronteras también en `scripts/verificar_base.py` |
+| `packages/adaptadores` | 76 unitarias sobre una conexión psycopg falsa (SQL emitido, claims en la transacción de decisión, `resultado_para_base`), `MotorInnti` con `httpx.MockTransport` y fronteras de import por AST | `python -m uv run --frozen python -m pytest --import-mode=importlib -m "not integracion" packages/adaptadores/tests -q` | `pnpm verify`; fronteras también en `scripts/verificar_base.py` |
+| `services/api` | 336 unitarias (`TestClient`, JWKS estático, `MockTransport`, conexión falsa; `test_integracion_api.py` para el espejo REST; `test_asistente_api.py` y `test_limites_asistente_api.py` para el asistente) + 5 de integración en `test_integracion_remota.py` (marcador `integracion`) | unitarias: `python -m uv run --frozen python -m pytest --import-mode=importlib -m "not integracion" services/api/tests -q`; integración: `QTPILLO_API_TEST_INTEGRACION=1` con la API en `QTPILLO_API_URL` y credenciales e2e | `pnpm verify`; `exportar_openapi.py --check` y `--integracion --check`; `npx @redocly/cli lint packages/contracts/openapi/qtpillo-api.yaml packages/contracts/openapi/qtpillo-integracion.yaml` |
 | `services/sim-externo` | 107 sin red: diez escenarios × MCP y REST con la fila de auditoría de cada llamada, catálogo de errores, idempotencia, ráfaga, semilla, CLI (0/1/2), informe y receptor sin secretos, configuración, clientes y fronteras por AST | `python -m uv run --frozen python -m pytest --import-mode=importlib -m "not integracion" services/sim-externo/tests -q` | `pnpm verify`; fronteras y `service_role` en `scripts/verificar_base.py` |
 | `services/simulador` | 102 unitarias (conexión falsa, `MockTransport`, perfil del seed) + 3 de integración en `test_integracion_arnes.py` (marcador `integracion`) | unitarias: `python -m uv run --frozen python -m pytest --import-mode=importlib -m "not integracion" services/simulador/tests -q`; integración: `QTPILLO_TEST_PG_URL` contra el arnés (`README` del simulador) | `pnpm verify` |
 | `packages/contracts/generated/py` | `test_modelos_py.py` (validación por esquema, sin valores en los errores); `test_generar_py.py` (regeneración sin deriva, fuera de `pnpm verify`) | `python -m uv run --frozen python packages/contracts/scripts/generar_py.py --check`; `python -m uv run pytest packages/contracts -q` | `pnpm verify` (`generar_py.py --check`, `test_modelos_py.py`) |
-| `packages/contracts/openapi` | `services/api/tests/test_openapi.py` (3.1.0, once operaciones, seguridad por operación, subconjunto de integración, iguales a los dos YAML) | `python -m uv run --frozen python packages/contracts/scripts/exportar_openapi.py --check` y `--integracion --check` | `pnpm verify` |
-| `services/mcp` | 158 unitarias: seis tools con `fastmcp.Client` en memoria (argumentos y `outputSchema` del contrato, scopes, validador humano, minimización, límites de entrada), una fila de auditoría por desenlace, límite por cliente, configuración, api key, `/salud`, CORS y 401 con `httpx` ASGI; cobertura 98 % | `python -m uv run --frozen python -m pytest --import-mode=importlib -m "not integracion" services/mcp/tests -q` | `pnpm verify`; fronteras y `service_role` en `scripts/verificar_base.py` |
-| los cinco juntos | 831 unitarias | `python -m uv run --frozen python -m pytest --import-mode=importlib -m "not integracion" packages/dominio/tests packages/adaptadores/tests services/api/tests services/mcp/tests services/simulador/tests -q` | `pnpm verify` (`scripts/verify.py`) |
+| `packages/contracts/openapi` | `services/api/tests/test_openapi.py` (3.1.0, doce operaciones, seguridad por operación incluida la opcional del asistente, subconjunto de integración, iguales a los dos YAML) | `python -m uv run --frozen python packages/contracts/scripts/exportar_openapi.py --check` y `--integracion --check` | `pnpm verify` |
+| `services/mcp` | 436 unitarias: seis tools con `fastmcp.Client` en memoria (argumentos y `outputSchema` del contrato, scopes, validador humano, minimización, límites de entrada), una fila de auditoría por desenlace, límite por cliente, configuración, api key, `/salud`, CORS y 401 con `httpx` ASGI; cobertura 98 % | `python -m uv run --frozen python -m pytest --import-mode=importlib -m "not integracion" services/mcp/tests -q` | `pnpm verify`; fronteras y `service_role` en `scripts/verificar_base.py` |
+| `evaluacion/asistente` | evaluación guionada del asistente con un motor determinista y herramientas de prueba (`test_evaluacion_asistente.py`); la corrida en vivo contra el gateway queda fuera de `pnpm verify` | `python -m uv run --frozen python -m pytest --import-mode=importlib evaluacion/asistente -q`; en vivo, `QTPILLO_ASISTENTE_EVAL_LIVE=1` con `INNTI_DEV_API_KEY` en el entorno (README de la carpeta) | `pnpm verify` (guionada) |
+| los cinco juntos | 1 428 unitarias | `python -m uv run --frozen python -m pytest --import-mode=importlib -m "not integracion" packages/dominio/tests packages/adaptadores/tests services/api/tests services/mcp/tests services/simulador/tests -q` | `pnpm verify` (`scripts/verify.py`) |
 
 ## Dependencias y ejecución
 
 - `services/api`, `services/simulador` y `services/worker` mantienen `tool.uv.package = false`: `uv sync` resuelve sus dependencias y el código se importa desde `src` (`--app-dir services/api/src`; `simular.py` añade `src` al `sys.path`). `services/mcp`, `packages/dominio`, `packages/adaptadores`, `packages/pixelguard`, `packages/clasificador` y `packages/contracts/generated/py` son paquetes Hatchling instaladas en el entorno del workspace. Las versiones quedan fijadas en `uv.lock` (`uv lock --check`).
-- Dependencias de runtime: la API declara `fastapi`, `uvicorn`, `python-multipart`, `httpx`, `pyjwt[crypto]`, `cryptography`, `psycopg[binary]`, `pyyaml`, `qtpillo-contratos`, `qtpillo-dominio` y `qtpillo-adaptadores`; los adaptadores `httpx`, `pyjwt[crypto]`, `cryptography`, `psycopg[binary]`, `qtpillo-contratos` y `qtpillo-dominio`; el dominio solo `pydantic` y `qtpillo-contratos`; el simulador `qtpillo-pixelguard`, `qtpillo-contratos`, `psycopg[binary]`, `httpx` y `jsonschema`. el MCP `fastmcp` (3.2.x), `uvicorn`, `httpx`, `psycopg[binary]`, `pyjwt[crypto]`, `cryptography`, `qtpillo-contratos`, `qtpillo-dominio` y `qtpillo-adaptadores`.
+- Dependencias de runtime: la API declara `fastapi`, `uvicorn`, `python-multipart`, `httpx`, `pyjwt[crypto]`, `cryptography`, `psycopg[binary]`, `pyyaml`, `qtpillo-contratos`, `qtpillo-dominio` y `qtpillo-adaptadores`; los adaptadores `httpx`, `pyjwt[crypto]`, `cryptography`, `psycopg[binary]`, `qtpillo-contratos` y `qtpillo-dominio`; el dominio solo `pydantic` y `qtpillo-contratos`; el simulador `qtpillo-pixelguard`, `qtpillo-contratos`, `psycopg[binary]`, `httpx` y `jsonschema`; el MCP `fastmcp` (3.2.x), `uvicorn`, `httpx`, `psycopg[binary]`, `pyjwt[crypto]`, `cryptography`, `qtpillo-contratos`, `qtpillo-dominio` y `qtpillo-adaptadores`.
 - `apps/web` es una aplicación Angular 22 con rutas lazy y pipeline propio (`lint`, `check`, `test`, `build`, `e2e`); declara sus dependencias en su `package.json` y en `pnpm-lock.yaml`; su normativa está en [web.md](web.md).
 - Artefactos generados, nunca escritos a mano: `packages/contracts/generated/database.types.ts` desde Supabase real; `generated/ts/` con `pnpm contracts:ts`; `generated/py/` con `scripts/generar_py.py --write`; `openapi/qtpillo-api.yaml` con `scripts/exportar_openapi.py --write` y `openapi/qtpillo-integracion.yaml` con `--integracion --write`. Los `--check` corren en `pnpm verify`.
 

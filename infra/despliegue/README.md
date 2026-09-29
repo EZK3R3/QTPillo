@@ -8,7 +8,7 @@ Producción del piloto: un VPS de Hostinger (KVM 4: 4 vCPU AMD EPYC, 16 GB, 200 
 |---|---|---|---|---|
 | `portal` | `app.qtpillo.com` | `web.Dockerfile` con `PUBLIC_SUPERFICIE=portal` | 8080 | PWA ciudadana: captura en vivo, seguimiento, cuenta, infracciones, verificación pública |
 | `backoffice` | `backoffice.qtpillo.com` | `web.Dockerfile` con `PUBLIC_SUPERFICIE=backoffice` | 8080 | Validación, expediente, métricas, administración y consola de integración |
-| `api` | `api.qtpillo.com` | `api.Dockerfile` | 8000 | API de custodia (`/v1`) y espejo REST de integración |
+| `api` | `api.qtpillo.com` | `api.Dockerfile` | 8000 | API de custodia (`/v1`), espejo REST de integración y asistente (`/v1/asistente/respuestas`) |
 | `mcp` | `mcp.qtpillo.com` | `mcp.Dockerfile` | 8100 | Servidor MCP HTTP (`/mcp`, `/mcp/opencode`, `/salud`, metadata OAuth) |
 | `worker` | sin dominio | `worker.Dockerfile` | — | Cola `analisis`: PixelGuard, redacción EgoBlur, DINOv2 y NeuroCNT |
 
@@ -47,7 +47,7 @@ Los valores viven en el entorno de cada app en Dokploy y salen de los mismos arc
 
 Los orígenes de la API y del MCP están en `connect-src` de la meta CSP de `apps/web/src/index.html`, como exige la guarda. Las cabeceras HTTP (CSP con el host exacto de Supabase, HSTS, `Permissions-Policy` por superficie) las genera `apps/web/scripts/generar-nginx.mjs` desde `cabeceras-hosting.mjs` al construir la imagen.
 
-**API** (`api`): `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` y `SUPABASE_API_DB_URL` de `.env.supabase-runtime.local`; `QTPILLO_API_RECIBO_CLAVE` y `OTS_CALENDARS` de `.env.api.local`; `QTPILLO_FIRMA_PRIVADA_PATH=/secretos/firma.pem`; `QTPILLO_SUPABASE_REFS_PERMITIDOS=tbfavkyhghnxzjtbtedt`; `QTPILLO_API_CORS_ORIGENES=https://app.qtpillo.com,https://backoffice.qtpillo.com`; `QTPILLO_API_LOG_LEVEL=INFO`.
+**API** (`api`): `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` y `SUPABASE_API_DB_URL` de `.env.supabase-runtime.local`; `QTPILLO_API_RECIBO_CLAVE` y `OTS_CALENDARS` de `.env.api.local`; `QTPILLO_FIRMA_PRIVADA_PATH=/secretos/firma.pem`; `QTPILLO_SUPABASE_REFS_PERMITIDOS=tbfavkyhghnxzjtbtedt`; `QTPILLO_API_CORS_ORIGENES=https://app.qtpillo.com,https://backoffice.qtpillo.com`; `QTPILLO_API_LOG_LEVEL=INFO`. Asistente ([asistente.md](../../docs/arquitectura/asistente.md) §9): `QTPILLO_ASISTENTE_HABILITADO=1` solo si la decisión de activar el motor en producción está registrada en [HANDOVER](../../docs/HANDOVER.md) §4 (proveedor final, país y retención de la pasarela, EIP A22); mientras no lo esté, `QTPILLO_ASISTENTE_HABILITADO=0`. Con `1`, `INNTI_DEV_API_KEY` de `.env.remota.local` (la misma clave del gateway que usa el worker). `QTPILLO_ASISTENTE_BASE_URL`, `QTPILLO_ASISTENTE_MODELO`, `QTPILLO_ASISTENTE_RAZONAMIENTO` y los límites `QTPILLO_ASISTENTE_*` (entre ellos `QTPILLO_ASISTENTE_DIARIO`, 1 500 respuestas con IA por día) quedan en sus valores por defecto. Sin la bandera, o con `0`, el asistente responde la guía sin IA; habilitado sin clave, la API no arranca. La web no necesita variables propias del asistente: usa `PUBLIC_API_URL`, que su CSP admite.
 
 **MCP** (`mcp`): `SUPABASE_URL` y `SUPABASE_API_DB_URL`; `QTPILLO_SUPABASE_REFS_PERMITIDOS`, `QTPILLO_FIRMA_PRIVADA_PATH` y `OTS_CALENDARS` como la API; `QTPILLO_MCP_TRANSPORTE=http`, `QTPILLO_MCP_HOST=0.0.0.0`, `QTPILLO_MCP_PORT=8100`, `QTPILLO_MCP_PATH=/mcp`; `QTPILLO_MCP_ORIGENES_PERMITIDOS=https://backoffice.qtpillo.com`; `QTPILLO_MCP_PUBLIC_URL=https://mcp.qtpillo.com` y `QTPILLO_MCP_BACKOFFICE_URL=https://backoffice.qtpillo.com` (canal OpenCode con OAuth).
 
@@ -95,6 +95,8 @@ SSH solo con llave (`/etc/ssh/sshd_config.d/00-qtpillo.conf`), fail2ban en `sshd
 
 ```bash
 curl -s https://api.qtpillo.com/v1/salud                 # {"estado":"ok",...}
+curl -sN -H "Content-Type: application/json" -d '{"mensajes":[{"rol":"usuario","texto":"¿Cómo reporto?"}],"contexto":{"superficie":"portal","ruta":"/","herramientas":[]}}' \
+  https://api.qtpillo.com/v1/asistente/respuestas        # eventos data: …; el fin trae "degradado":false con Innti
 curl -s https://mcp.qtpillo.com/salud                    # {"estado":"ok","transporte":"http",...}
 curl -sI https://app.qtpillo.com/ | grep -Ei "content-security|strict-transport|x-content|referrer|permissions"
 curl -sI https://backoffice.qtpillo.com/ | grep -Ei "content-security|permissions"   # sin wasm-unsafe-eval ni cámara

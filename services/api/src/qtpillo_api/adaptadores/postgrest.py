@@ -5,6 +5,9 @@
 `code` es el SQLSTATE y `details` el DETAIL de PL/pgSQL [No verificado: PostgREST publica el DETAIL en `details`;
 se leen también `detail` y `hint`]. `limite_ingesta` (P0001) conserva `{eje, ventana_minutos, maximo}` para
 `Retry-After`. Un JWT rechazado por PostgREST (401, `PGRST30x`) es `token_invalido`.
+
+`rol_de` lee `GET /rest/v1/perfiles?select=rol&id=eq.<sub>` con el mismo JWT (política `perfiles_select_propio`): el rol
+de negocio lo decide la base, nunca un claim. Cualquier fallo devuelve `None` (el asistente responde como público).
 """
 
 from __future__ import annotations
@@ -23,6 +26,8 @@ from qtpillo_dominio.modelos import AccesoEvidencia, ReporteCreadoV1
 from qtpillo_adaptadores.traduccion import LISTA_ACCESO_EVIDENCIA, LISTA_CREAR_REPORTE, ListaBlanca, traducir
 
 TIMEOUT = httpx.Timeout(20.0, connect=5.0)
+TIMEOUT_ROL = httpx.Timeout(5.0, connect=3.0)
+ROLES_PERFIL = frozenset({"ciudadano", "validador", "administrador"})
 ACEPTA_OBJETO = "application/vnd.pgrst.object+json"
 
 
@@ -101,4 +106,24 @@ class RepositorioPostgrest:
         return AccesoEvidencia(bucket=bucket, ruta_storage=ruta, ttl_segundos=ttl)
 
 
-__all__ = ["ACEPTA_OBJETO", "RepositorioPostgrest"]
+    def rol_de(self, usuario: Usuario) -> str | None:
+        """Rol de `perfiles` para el propio usuario (RLS con su JWT); `None` ante cualquier fallo o sin fila."""
+        try:
+            respuesta = self._cliente.get(
+                f"{self._url}/rest/v1/perfiles",
+                params={"select": "rol", "id": f"eq.{usuario.uid}"},
+                headers={"apikey": self._anon, "Authorization": f"Bearer {usuario.jwt}", "Accept": "application/json"},
+                timeout=TIMEOUT_ROL,
+            )
+        except httpx.HTTPError:
+            return None
+        if respuesta.status_code != 200:
+            return None
+        datos = _json(respuesta)
+        if not isinstance(datos, list) or len(datos) != 1 or not isinstance(datos[0], Mapping):
+            return None
+        rol = datos[0].get("rol")
+        return rol if isinstance(rol, str) and rol in ROLES_PERFIL else None
+
+
+__all__ = ["ACEPTA_OBJETO", "ROLES_PERFIL", "RepositorioPostgrest"]

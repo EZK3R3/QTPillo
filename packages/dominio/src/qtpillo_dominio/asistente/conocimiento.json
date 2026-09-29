@@ -1,0 +1,1965 @@
+{
+  "version": "2026-09-28",
+  "rutas": [
+    {
+      "ruta": "/",
+      "etiqueta": "Inicio",
+      "descripcion": "Portada de QTPillo: botón para reportar y accesos a Mis reportes, pico y placa, verificación e infracciones.",
+      "audiencia": "publico",
+      "superficies": [
+        "portal",
+        "todo"
+      ]
+    },
+    {
+      "ruta": "/reportar",
+      "etiqueta": "Reportar una infracción",
+      "descripcion": "Toma hasta 3 fotos en vivo, marca el vehículo y envía tu reporte. La primera vez te muestra el aviso de datos.",
+      "audiencia": "publico",
+      "superficies": [
+        "portal",
+        "todo"
+      ]
+    },
+    {
+      "ruta": "/mis-reportes",
+      "etiqueta": "Mis reportes",
+      "descripcion": "Estado, número de expediente y comprobante de los reportes de tu sesión o de tu cuenta.",
+      "audiencia": "publico",
+      "superficies": [
+        "portal",
+        "todo"
+      ]
+    },
+    {
+      "ruta": "/verificar",
+      "etiqueta": "Verificar un expediente",
+      "descripcion": "Comprueba con el número de expediente o su código QR que la evidencia no cambió. Sin datos personales.",
+      "audiencia": "publico",
+      "superficies": [
+        "portal",
+        "backoffice",
+        "todo"
+      ]
+    },
+    {
+      "ruta": "/mi-cuenta",
+      "etiqueta": "Mi cuenta",
+      "descripcion": "Vincula tu correo para conservar tus reportes y verlos desde otro celular.",
+      "audiencia": "publico",
+      "superficies": [
+        "portal",
+        "todo"
+      ]
+    },
+    {
+      "ruta": "/infracciones",
+      "etiqueta": "Infracciones y valores",
+      "descripcion": "Códigos oficiales que QTPillo recibe, con su descripción, su fuente, el valor del año y qué debe verse en la foto.",
+      "audiencia": "publico",
+      "superficies": [
+        "portal",
+        "todo"
+      ]
+    },
+    {
+      "ruta": "/infracciones/pico-y-placa",
+      "etiqueta": "Pico y placa",
+      "descripcion": "Consulta si una placa tiene pico y placa en una fecha y hora. El cálculo se hace en tu teléfono.",
+      "audiencia": "publico",
+      "superficies": [
+        "portal",
+        "todo"
+      ]
+    },
+    {
+      "ruta": "/como-funciona",
+      "etiqueta": "Cómo funciona",
+      "descripcion": "Guía en lectura fácil: pasos para reportar, qué significa cada estado, palabras y preguntas frecuentes.",
+      "audiencia": "publico",
+      "superficies": [
+        "portal",
+        "todo"
+      ]
+    },
+    {
+      "ruta": "/infracciones/transparencia",
+      "etiqueta": "Así cuidamos tu reporte",
+      "descripcion": "Qué pasa con tu foto, quién decide, qué ves y qué no, tus datos y cómo verificar un expediente.",
+      "audiencia": "publico",
+      "superficies": [
+        "portal",
+        "todo"
+      ]
+    },
+    {
+      "ruta": "/transparencia",
+      "etiqueta": "Transparencia",
+      "descripcion": "QTPillo en cifras, datos abiertos, documentos y cómo medimos.",
+      "audiencia": "publico",
+      "superficies": [
+        "portal",
+        "todo"
+      ]
+    },
+    {
+      "ruta": "/terminos",
+      "etiqueta": "Términos y condiciones",
+      "descripcion": "Condiciones de uso de QTPillo: qué es, uso seguro y responsable, límites y contacto.",
+      "audiencia": "publico",
+      "superficies": [
+        "portal",
+        "todo"
+      ]
+    },
+    {
+      "ruta": "/privacidad/politica",
+      "etiqueta": "Política de privacidad y tratamiento de datos",
+      "descripcion": "Qué datos tratamos, para qué, con quién, cuánto tiempo los guardamos y cómo ejercer tus derechos.",
+      "audiencia": "publico",
+      "superficies": [
+        "portal",
+        "todo"
+      ]
+    },
+    {
+      "ruta": "/derechos-de-autor",
+      "etiqueta": "Derechos de autor",
+      "descripcion": "A quién pertenece QTPillo, licencias, uso de tus fotos y cómo reutilizar las cifras públicas.",
+      "audiencia": "publico",
+      "superficies": [
+        "portal",
+        "todo"
+      ]
+    },
+    {
+      "ruta": "/privacidad",
+      "etiqueta": "Centro de privacidad",
+      "descripcion": "Tu elección sobre la medición anónima, lo que QTPillo guarda en tu teléfono, descargar una copia y borrar.",
+      "audiencia": "publico",
+      "superficies": [
+        "portal",
+        "todo"
+      ]
+    },
+    {
+      "ruta": "/accesibilidad",
+      "etiqueta": "Accesibilidad",
+      "descripcion": "Ajustes de accesibilidad y Declaración de accesibilidad de QTPillo.",
+      "audiencia": "publico",
+      "superficies": [
+        "portal",
+        "todo"
+      ]
+    },
+    {
+      "ruta": "/contacto",
+      "etiqueta": "Contacto y PQRSD",
+      "descripcion": "Canales de atención de demostración, plazos de respuesta, emergencias y protección de datos.",
+      "audiencia": "publico",
+      "superficies": [
+        "portal",
+        "todo"
+      ]
+    },
+    {
+      "ruta": "/mapa-del-sitio",
+      "etiqueta": "Mapa del sitio",
+      "descripcion": "Todas las páginas públicas de QTPillo en un solo lugar.",
+      "audiencia": "publico",
+      "superficies": [
+        "portal",
+        "todo"
+      ]
+    },
+    {
+      "ruta": "/backoffice",
+      "etiqueta": "Bandeja de validación",
+      "descripcion": "Reportes por estado con su número de expediente, banda del score y revisión sugerida. Desde aquí se abre cada expediente.",
+      "audiencia": "personal",
+      "superficies": [
+        "backoffice",
+        "todo"
+      ]
+    },
+    {
+      "ruta": "/backoffice/metricas",
+      "etiqueta": "Métricas del reto",
+      "descripcion": "Evaluación, operación y uso de la app, por origen real o simulado, con metas y el n de cada cifra.",
+      "audiencia": "personal",
+      "superficies": [
+        "backoffice",
+        "todo"
+      ]
+    },
+    {
+      "ruta": "/backoffice/mapa",
+      "etiqueta": "Mapa de calor",
+      "descripcion": "Celdas agregadas de reportes sobre el límite de la ciudad y serie por día o semana, con el k mínimo visible.",
+      "audiencia": "personal",
+      "superficies": [
+        "backoffice",
+        "todo"
+      ]
+    },
+    {
+      "ruta": "/backoffice/integracion",
+      "etiqueta": "Consola de integración",
+      "descripcion": "Salud de la API y del MCP, auditoría de llamadas y, para administración, clientes, playground y escenarios.",
+      "audiencia": "personal",
+      "superficies": [
+        "backoffice",
+        "todo"
+      ]
+    },
+    {
+      "ruta": "/backoffice/verificar",
+      "etiqueta": "Verificar un expediente (backoffice)",
+      "descripcion": "La verificación pública de un expediente, sin salir del backoffice.",
+      "audiencia": "personal",
+      "superficies": [
+        "backoffice",
+        "todo"
+      ]
+    },
+    {
+      "ruta": "/backoffice/admin/catalogos",
+      "etiqueta": "Administración · Catálogos",
+      "descripcion": "Infracciones y literales del corpus CNT con borrador, revisión de diferencias y publicación atómica. Solo administración.",
+      "audiencia": "personal",
+      "superficies": [
+        "backoffice",
+        "todo"
+      ]
+    }
+  ],
+  "fichas": [
+    {
+      "id": "que-es",
+      "titulo": "Qué es QTPillo y qué no es",
+      "audiencia": "publico",
+      "palabras_clave": [
+        "qué es qtpillo",
+        "para qué sirve",
+        "aplicación",
+        "app",
+        "piloto",
+        "multa",
+        "pone multas",
+        "comparendo",
+        "fotomulta",
+        "quipux",
+        "autoridad de tránsito",
+        "demostración",
+        "quién está detrás"
+      ],
+      "contenido": "QTPillo es una aplicación web para reportar infracciones de tránsito con fotos que tomas en vivo desde tu celular.\n\n- Es un **piloto**: una prueba del servicio, con alcance y duración limitados.\n- Quipux S.A.S. desarrolla y opera su tecnología.\n- El responsable de tus datos es el Organismo de tránsito del piloto. Sus datos de contacto son de demostración y todavía no reciben mensajes ni llamadas.\n\nLo que QTPillo **no** es:\n\n- No pone multas ni comparendos. Tu reporte es información que la autoridad de tránsito valora.\n- No es un sistema de fotomultas.\n- No es un canal de emergencias. En una emergencia, llama al 123.\n\nLa inteligencia artificial no sanciona. Ninguna infracción se aprueba sin que una persona la revise. La autoridad de tránsito decide si abre un proceso, y ese proceso ocurre por fuera de QTPillo.",
+      "enlaces": [
+        "/",
+        "/como-funciona",
+        "/terminos"
+      ],
+      "preguntas": [
+        "¿Cómo reporto una infracción?",
+        "¿Quién decide si mi reporte procede?",
+        "¿La inteligencia artificial decide?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/legal/contenido/terminos.ts#DOCUMENTO",
+        "apps/web/src/app/funcionalidades/como-funciona/contenido/guia.ts#PREGUNTAS",
+        "apps/web/src/app/compartido/institucional/contacto-institucional.ts#CONTACTO_INSTITUCIONAL"
+      ]
+    },
+    {
+      "id": "en-una-frase",
+      "titulo": "QTPillo en una frase y lo esencial",
+      "audiencia": "publico",
+      "palabras_clave": [
+        "resumen",
+        "en una frase",
+        "lo esencial",
+        "explicación corta",
+        "cómo funciona",
+        "lectura fácil",
+        "resumido",
+        "explícame"
+      ],
+      "contenido": "**En una frase:** QTPillo te ayuda a reportar una infracción de tránsito con una foto segura. Si la foto se puede comprobar, una persona revisa tu reporte.\n\nLo esencial:\n\n- Con QTPillo reportas una infracción de tránsito.\n- Tomas una foto en ese momento con tu celular.\n- Si la foto se puede comprobar, una persona revisa tu reporte.\n- QTPillo no pone multas.\n- En una emergencia, llama al 123.\n\nLa guía completa está en «Cómo funciona». Si activas la lectura fácil, esa página muestra su versión breve.",
+      "enlaces": [
+        "/como-funciona"
+      ],
+      "preguntas": [
+        "¿Cuáles son los pasos para reportar?",
+        "¿Qué significa cada estado de mi reporte?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/como-funciona/contenido/guia.ts#ESENCIAL_GUIA",
+        "apps/web/src/app/funcionalidades/como-funciona/contenido/guia.ts#EN_UNA_FRASE",
+        "apps/web/src/app/funcionalidades/como-funciona/README.md"
+      ]
+    },
+    {
+      "id": "seguridad.al-reportar",
+      "titulo": "Tu seguridad primero y emergencias",
+      "audiencia": "publico",
+      "palabras_clave": [
+        "seguridad",
+        "peligro",
+        "emergencia",
+        "accidente",
+        "herido",
+        "choque",
+        "123",
+        "policía",
+        "discutir",
+        "pelea",
+        "conductor agresivo",
+        "amenaza",
+        "parqueadero privado",
+        "riesgo",
+        "miedo"
+      ],
+      "contenido": "Tu seguridad va primero. Ningún reporte vale más que tu integridad.\n\n- No discutas con nadie. No confrontes ni sigas a nadie.\n- Toma la foto desde la calle o el andén.\n- No entres a casas ni a parqueaderos privados.\n- No te pares en la vía.\n- Si sientes peligro, aléjate.\n- Enfoca el vehículo, no a las personas.\n- No compartas las fotos fuera de QTPillo.\n\nQTPillo no atiende emergencias. Si hay un accidente, una persona herida o un peligro inmediato, llama al **123**, el número único de emergencias y seguridad de la Policía Nacional.\n\nLos canales de atención de QTPillo son de demostración: todavía no reciben mensajes ni llamadas. No sirven para pedir ayuda.\n\nSolo son reales el **123**, para emergencias, y **Signos en Red** (601 665 1304), para interpretación en Lengua de Señas Colombiana.",
+      "enlaces": [
+        "/como-funciona",
+        "/contacto"
+      ],
+      "preguntas": [
+        "¿Puedo reportar mientras manejo?",
+        "¿Cuáles son los pasos para reportar?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/como-funciona/contenido/guia.ts#SEGURIDAD",
+        "apps/web/src/app/funcionalidades/infracciones/guia-foto.ts#CUIDADOS_AL_CAPTURAR",
+        "apps/web/src/app/funcionalidades/legal/contenido/terminos.ts#DOCUMENTO",
+        "apps/web/src/app/compartido/institucional/contacto-institucional.ts#LINEA_EMERGENCIAS"
+      ]
+    },
+    {
+      "id": "seguridad.conduciendo",
+      "titulo": "No reportes mientras conduces",
+      "audiencia": "publico",
+      "palabras_clave": [
+        "conduciendo",
+        "manejando",
+        "mientras manejo",
+        "al volante",
+        "reportar manejando",
+        "conductor",
+        "acompañante",
+        "copiloto",
+        "celular al conducir"
+      ],
+      "contenido": "No reportes mientras conduces.\n\n- Si vas manejando, pide a otra persona que tome la foto.\n- O detente en un lugar seguro y permitido.\n- No te acerques a vehículos en movimiento.\n- No cruces por lugares peligrosos.\n\nTu seguridad y la de las demás personas están por encima de cualquier reporte.",
+      "enlaces": [
+        "/como-funciona",
+        "/terminos"
+      ],
+      "preguntas": [
+        "¿Qué hago en una emergencia?",
+        "¿Cuáles son los pasos para reportar?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/como-funciona/contenido/guia.ts#SEGURIDAD",
+        "apps/web/src/app/funcionalidades/legal/contenido/terminos.ts#DOCUMENTO"
+      ]
+    },
+    {
+      "id": "reportar.pasos",
+      "titulo": "Pasos para reportar una infracción",
+      "audiencia": "publico",
+      "palabras_clave": [
+        "reportar",
+        "cómo reporto",
+        "denunciar",
+        "pasos",
+        "enviar reporte",
+        "tomar foto",
+        "hacer un reporte",
+        "infracción",
+        "empezar",
+        "cómo se usa"
+      ],
+      "contenido": "Así reportas, paso a paso:\n\n1. **Aceptas el aviso.** Antes de tu primer reporte ves un aviso sobre tus datos. Tocas «Acepto y continúo».\n2. **Abres la cámara.** QTPillo te pide permiso para usar la cámara y tu ubicación.\n3. **Tocas el vehículo.** QTPillo lo marca con un recuadro. Luego tocas «Tomar foto». Puedes tomar hasta 3 fotos.\n4. **Revisas y envías.** Mira tus fotos y toca «Enviar reporte».\n5. **Si no tienes internet**, tu teléfono guarda el reporte y lo envía después.\n6. **La tecnología revisa la foto** y la inteligencia artificial propone cuál es la infracción.\n7. **Una persona decide** si el reporte se aprueba.\n\nSolo sirven las fotos que tomas en ese momento. No necesitas crear una cuenta ni dar tu nombre.",
+      "enlaces": [
+        "/reportar",
+        "/como-funciona"
+      ],
+      "preguntas": [
+        "¿Qué pasa después de enviar mi reporte?",
+        "¿Qué debe verse en la foto?",
+        "¿Qué hago si no tengo internet?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/como-funciona/contenido/guia.ts#PASOS",
+        "apps/web/src/app/funcionalidades/como-funciona/contenido/guia.ts#PREGUNTAS",
+        "apps/web/src/app/funcionalidades/captura/README.md"
+      ]
+    },
+    {
+      "id": "reportar.aviso",
+      "titulo": "El aviso de datos antes de tu primer reporte",
+      "audiencia": "publico",
+      "palabras_clave": [
+        "aviso",
+        "consentimiento",
+        "autorización",
+        "acepto y continúo",
+        "tratamiento de datos",
+        "aceptar",
+        "aviso legal",
+        "permiso de datos"
+      ],
+      "contenido": "Antes de tu primer reporte, QTPillo te muestra un aviso.\n\n- El aviso explica qué datos usamos y para qué.\n- Si estás de acuerdo, tocas «Acepto y continúo».\n- Abrir la aplicación o no responder no cuenta como aceptación.\n- Solo te mostramos el aviso otra vez si cambia. Si cambia, lo aceptas de nuevo para enviar lo que tengas guardado.\n- El aviso tiene una huella: un código que permite comprobar que el texto que aceptas es exactamente el publicado.\n\nPuedes consultar la información pública sin aceptar nada, por ejemplo el catálogo de infracciones o la verificación de un expediente.",
+      "enlaces": [
+        "/reportar",
+        "/privacidad/politica",
+        "/terminos"
+      ],
+      "preguntas": [
+        "¿Qué datos guardan de mí?",
+        "¿Puedo borrar mis datos?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/como-funciona/contenido/guia.ts#PASOS",
+        "apps/web/src/app/funcionalidades/legal/contenido/terminos.ts#DOCUMENTO",
+        "apps/web/src/app/funcionalidades/infracciones/transparencia.component.ts#TransparenciaComponent",
+        "apps/web/src/app/funcionalidades/captura/README.md"
+      ]
+    },
+    {
+      "id": "reportar.camara-ubicacion",
+      "titulo": "Cámara y ubicación: si no te deja tomar la foto",
+      "audiencia": "publico",
+      "palabras_clave": [
+        "cámara",
+        "no me deja",
+        "permiso",
+        "ubicación",
+        "gps",
+        "cámara bloqueada",
+        "no abre la cámara",
+        "galería",
+        "foto guardada",
+        "tomar foto no funciona",
+        "iphone",
+        "android",
+        "localización"
+      ],
+      "contenido": "Para reportar, QTPillo necesita la cámara y tu ubicación.\n\n- La ubicación muestra dónde pasó la infracción. Espera a que QTPillo la encuentre.\n- El botón «Tomar foto» se activa cuando la cámara y la ubicación están listas y marcaste el vehículo.\n- Si la cámara está bloqueada, da el permiso en el navegador. En Android: toca el ícono junto a la dirección, luego Permisos, Cámara y Permitir. En iPhone: Ajustes, Safari, Cámara y Permitir.\n- Si otra aplicación está usando la cámara, ciérrala e inténtalo de nuevo.\n- Sin permiso de ubicación no puedes continuar. Actívalo en el navegador.\n\nSolo sirven las fotos que tomas en ese momento. No puedes subir fotos guardadas. Así protegemos la evidencia. En una instalación de demostración puede aparecer «Subir desde galería»; esa foto queda marcada como de galería.\n\nLa detección del vehículo funciona dentro de tu teléfono. El video de la cámara no se envía a ningún servidor.",
+      "enlaces": [
+        "/reportar",
+        "/accesibilidad"
+      ],
+      "preguntas": [
+        "¿Cómo marco el vehículo?",
+        "¿Qué hago si no tengo internet?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/captura/servicios/camara.service.ts#instruccionesPermisoCamara",
+        "apps/web/src/app/funcionalidades/captura/visor-camara.component.ts#VisorCamaraComponent",
+        "apps/web/src/app/funcionalidades/como-funciona/contenido/guia.ts#PASOS",
+        "apps/web/src/app/funcionalidades/privacidad/contenido/politica-privacidad.ts#DOCUMENTO"
+      ]
+    },
+    {
+      "id": "reportar.vehiculo-fotos",
+      "titulo": "Marcar el vehículo, tomar las fotos y enviar",
+      "audiencia": "publico",
+      "palabras_clave": [
+        "marcar vehículo",
+        "tocar el carro",
+        "recuadro",
+        "cuántas fotos",
+        "tres fotos",
+        "enviar",
+        "descripción",
+        "tipo de vehículo",
+        "quitar foto",
+        "foto mala",
+        "vehículo marcado",
+        "lector de pantalla"
+      ],
+      "contenido": "En la pantalla de la cámara:\n\n- Toca el vehículo de la infracción. QTPillo lo marca con un recuadro y escribe «Vehículo marcado».\n- Antes de cada foto, marca el vehículo.\n- Toca «Tomar foto». Puedes tomar hasta 3 fotos.\n\nAntes de enviar:\n\n- Mira tus fotos. Si una no quedó bien, quítala y toma otra.\n- Si quieres, elige el tipo de vehículo y escribe qué pasó.\n- No escribas nombres, placas, teléfonos ni documentos.\n- Toca «Enviar reporte».\n\nEn «Infracciones y valores» cada código explica qué debe verse en tu foto. Si usas lector de pantalla o teclado, la Declaración de accesibilidad explica cómo marcar el vehículo.",
+      "enlaces": [
+        "/reportar",
+        "/infracciones",
+        "/accesibilidad"
+      ],
+      "preguntas": [
+        "¿Qué infracciones puedo reportar?",
+        "¿Qué pasa después de enviar mi reporte?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/como-funciona/contenido/guia.ts#PASOS",
+        "apps/web/src/app/funcionalidades/infracciones/guia-foto.ts#GUIA_FOTO",
+        "apps/web/src/app/funcionalidades/accesibilidad/contenido/declaracion.ts#DECLARACION_ACCESIBILIDAD"
+      ]
+    },
+    {
+      "id": "reportar.sin-internet",
+      "titulo": "Sin internet o con límite de envíos",
+      "audiencia": "publico",
+      "palabras_clave": [
+        "sin internet",
+        "sin conexión",
+        "sin datos",
+        "offline",
+        "no se envió",
+        "pendiente de envío",
+        "límite",
+        "muchos reportes",
+        "no se envía",
+        "guardado en el teléfono",
+        "wifi"
+      ],
+      "contenido": "Si no tienes internet, tu teléfono guarda el reporte.\n\n- Cuando vuelva el internet, abre QTPillo y tu teléfono lo envía.\n- Mientras tanto, ves el reporte en «Mis reportes» como pendiente de envío.\n- El número de expediente se asigna cuando el reporte llega a nuestros servidores.\n- Los reportes guardados incluyen tus fotos y la ubicación. Protege tu teléfono con bloqueo de pantalla.\n\nSi un reporte guardado ya no se puede enviar, por ejemplo porque cerraste la sesión, puedes descartarlo. Si no lo haces, QTPillo lo borra la próxima vez que lo abras, pasados 7 días desde la foto.\n\nPara proteger el servicio, hay un límite de reportes por cuenta y por teléfono en cierto tiempo. Si llegas al límite, tu reporte queda guardado en el teléfono y se envía más tarde.",
+      "enlaces": [
+        "/mis-reportes",
+        "/privacidad"
+      ],
+      "preguntas": [
+        "¿Dónde veo mis reportes?",
+        "¿Cuándo recibo el número de expediente?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/como-funciona/contenido/guia.ts#PASOS",
+        "apps/web/src/app/funcionalidades/legal/contenido/terminos.ts#DOCUMENTO",
+        "apps/web/src/app/funcionalidades/privacidad/contenido/politica-privacidad.ts#DOCUMENTO"
+      ]
+    },
+    {
+      "id": "despues.que-pasa",
+      "titulo": "Qué pasa después de enviar tu reporte",
+      "audiencia": "publico",
+      "palabras_clave": [
+        "después de enviar",
+        "qué pasa",
+        "quién revisa",
+        "quién decide",
+        "revisión",
+        "aprobación",
+        "persona revisa",
+        "proceso",
+        "autoridad de tránsito"
+      ],
+      "contenido": "Después de enviar:\n\n1. **La tecnología revisa la foto.** Un sistema revisa que la foto sea real y que nadie la haya cambiado.\n2. **La inteligencia artificial propone** cuál es la infracción, con los códigos oficiales de la Resolución 3027 de 2010, y explica por qué. Usa la foto con las caras y las placas de otras personas borrosas.\n3. **Una persona decide.** Si la foto se pudo comprobar, una persona del equipo de validación, distinta de quien reporta, revisa tu reporte. Puede aprobarlo, decidir que no procede, pedir que se analice otra vez o marcarlo como ya reportado. Siempre deja escrito el motivo.\n4. **La autoridad de tránsito** decide si abre un proceso con los reportes aprobados.\n\nSi el sistema no puede comprobar la foto, el reporte queda «No verificable». Si la foto es igual a otra que ya llegó, queda «Ya reportado». Esos reportes no pasan a una persona.\n\nSigues el estado en «Mis reportes».",
+      "enlaces": [
+        "/infracciones/transparencia",
+        "/mis-reportes",
+        "/como-funciona"
+      ],
+      "preguntas": [
+        "¿Qué significa cada estado?",
+        "¿La inteligencia artificial decide?",
+        "¿Quién ve mis fotos?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/como-funciona/contenido/guia.ts#PASOS",
+        "apps/web/src/app/funcionalidades/infracciones/transparencia.component.ts#RECORRIDO",
+        "apps/web/src/app/funcionalidades/privacidad/contenido/politica-privacidad.ts#DOCUMENTO"
+      ]
+    },
+    {
+      "id": "ia.propone-persona-decide",
+      "titulo": "La inteligencia artificial propone y una persona decide",
+      "audiencia": "publico",
+      "palabras_clave": [
+        "inteligencia artificial",
+        "ia",
+        "la ia decide",
+        "la ia multa",
+        "robot",
+        "algoritmo",
+        "automático",
+        "máquina",
+        "entrenar",
+        "propuesta",
+        "sanciona"
+      ],
+      "contenido": "La inteligencia artificial ayuda. Ninguna infracción se aprueba sin que una persona la revise.\n\nQué hace:\n\n- Propone qué infracción podría ser, con los códigos oficiales de la Resolución 3027 de 2010, y explica por qué.\n- Para proponer el código usa la foto difuminada: los rostros y las placas de otras personas no se ven.\n- Ayuda a revisar las fotos, junto con otras comprobaciones automáticas.\n\nQué no hace:\n\n- No aprueba reportes ni pone multas.\n- No reemplaza a la persona que revisa. Su propuesta es una ayuda para esa revisión.\n- No te acusa. «No verificable» significa que la evidencia no alcanzó para comprobarla.\n\nNo usamos tus fotos para entrenar modelos de inteligencia artificial.",
+      "enlaces": [
+        "/infracciones/transparencia",
+        "/transparencia"
+      ],
+      "preguntas": [
+        "¿Qué pasa después de enviar mi reporte?",
+        "¿Quién ve mis fotos?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/infracciones/transparencia.component.ts#TransparenciaComponent",
+        "apps/web/src/app/funcionalidades/como-funciona/contenido/guia.ts#PREGUNTAS",
+        "apps/web/src/app/funcionalidades/privacidad/contenido/politica-privacidad.ts#DOCUMENTO"
+      ]
+    },
+    {
+      "id": "estados.en-curso",
+      "titulo": "Estados mientras tu reporte avanza",
+      "audiencia": "publico",
+      "palabras_clave": [
+        "estado",
+        "recibido",
+        "analizando",
+        "en revisión",
+        "reprocesando",
+        "en qué va",
+        "mi reporte",
+        "seguimiento",
+        "esperar",
+        "estado del reporte"
+      ],
+      "contenido": "Si tu reporte dice uno de estos estados, sigue en camino:\n\n- **Recibido:** recibimos tu reporte. Ya tiene número de expediente. Puedes esperar. Pronto empieza la revisión.\n- **Analizando:** la tecnología está revisando tus fotos. Puedes esperar.\n- **En revisión:** tu reporte espera la revisión de una persona. Puedes esperar. El resultado aparece en «Mis reportes».\n- **Reprocesando:** una persona pidió que la tecnología revise tus fotos otra vez. Puedes esperar.\n\nNo tienes que hacer nada más. Si tu reporte todavía no llegó a nuestros servidores, «Mis reportes» lo muestra como pendiente de envío.\n\nQTPillo no envía avisos por correo; el estado se ve en «Mis reportes».",
+      "enlaces": [
+        "/mis-reportes",
+        "/como-funciona"
+      ],
+      "preguntas": [
+        "¿Qué significa «No verificable»?",
+        "¿Qué pasa cuando aprueban mi reporte?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/como-funciona/contenido/guia.ts#ESTADOS_GUIA",
+        "apps/web/src/app/compartido/ui/estados.ts#PRESENTACION_ESTADOS",
+        "apps/web/src/app/funcionalidades/legal/contenido/terminos.ts#DOCUMENTO",
+        "apps/web/src/app/funcionalidades/privacidad/contenido/politica-privacidad.ts#DOCUMENTO"
+      ]
+    },
+    {
+      "id": "estados.decididos",
+      "titulo": "Aprobado, No procede y Ya reportado",
+      "audiencia": "publico",
+      "palabras_clave": [
+        "aprobado",
+        "no procede",
+        "rechazado",
+        "ya reportado",
+        "duplicado",
+        "resultado",
+        "me rechazaron",
+        "me aprobaron",
+        "reporte aprobado",
+        "multa",
+        "comparendo",
+        "por qué no procede"
+      ],
+      "contenido": "Si tu reporte dice uno de estos estados, ya tiene un resultado:\n\n- **Aprobado:** una persona aprobó tu reporte. No tienes que hacer nada más. La autoridad de tránsito decide si abre un proceso. Puedes ver tu comprobante.\n- **No procede:** una persona revisó tu reporte y decidió que no sigue adelante. No es una acusación.\n- **Ya reportado:** el mismo hecho ya estaba reportado. Tu reporte queda unido al primero. Esto lo decide el sistema o una persona. No tienes que reportarlo otra vez.\n\nQue tu reporte se apruebe no es una multa. QTPillo no pone multas. QTPillo no envía avisos por correo; el estado se ve en «Mis reportes».\n\nSi crees que hubo un error: los canales de atención y el de protección de datos son de demostración y todavía no reciben mensajes. Cuando estén activos, podrás escribirnos.\n\nSolo son reales el **123**, para emergencias, y **Signos en Red** (601 665 1304), para interpretación en Lengua de Señas Colombiana.",
+      "enlaces": [
+        "/mis-reportes",
+        "/contacto"
+      ],
+      "preguntas": [
+        "¿Dónde veo mi comprobante?",
+        "¿Cómo presento un reclamo?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/como-funciona/contenido/guia.ts#ESTADOS_GUIA",
+        "apps/web/src/app/compartido/ui/estados.ts#PRESENTACION_ESTADOS",
+        "apps/web/src/app/funcionalidades/privacidad/contenido/politica-privacidad.ts#DOCUMENTO",
+        "apps/web/src/app/compartido/institucional/contacto-institucional.ts#CONTACTO_INSTITUCIONAL"
+      ]
+    },
+    {
+      "id": "estados.no-verificable",
+      "titulo": "Qué significa «No verificable»",
+      "audiencia": "publico",
+      "palabras_clave": [
+        "no verificable",
+        "descartado",
+        "no pudieron comprobar",
+        "foto rechazada",
+        "foto falsa",
+        "me acusan",
+        "poca luz",
+        "foto movida",
+        "reflejo",
+        "por qué no verificable"
+      ],
+      "contenido": "Si tu reporte dice «No verificable», la tecnología no pudo comprobar tus fotos.\n\n- Puede pasar por poca luz, una foto movida o un reflejo.\n- No es una acusación.\n- Ese reporte no pasa a una persona.\n\nQué puedes hacer:\n\n- En tu próximo reporte, busca buena luz y mantén quieto el celular.\n- Si no estás de acuerdo, la vía prevista es una consulta o un reclamo por el canal de protección de datos. Ese canal es de demostración y todavía no recibe mensajes.\n\nLa aplicación no muestra el detalle del análisis automático. Así evitamos que alguien lo use para aprender a engañar al sistema. La información que tenemos sobre tu reporte se pide con una consulta por ese canal, cuando esté activo.\n\nSolo son reales el **123**, para emergencias, y **Signos en Red** (601 665 1304), para interpretación en Lengua de Señas Colombiana.",
+      "enlaces": [
+        "/infracciones/transparencia",
+        "/contacto",
+        "/privacidad/politica"
+      ],
+      "preguntas": [
+        "¿Cuáles son mis derechos sobre mis datos?",
+        "¿Qué debe verse en la foto?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/como-funciona/contenido/guia.ts#ESTADOS_GUIA",
+        "apps/web/src/app/funcionalidades/como-funciona/contenido/guia.ts#PREGUNTAS",
+        "apps/web/src/app/funcionalidades/privacidad/contenido/politica-privacidad.ts#DOCUMENTO",
+        "apps/web/src/app/compartido/institucional/contacto-institucional.ts#CONTACTO_INSTITUCIONAL"
+      ]
+    },
+    {
+      "id": "estados.error-archivado",
+      "titulo": "Error técnico y Archivado",
+      "audiencia": "publico",
+      "palabras_clave": [
+        "error técnico",
+        "falló",
+        "error",
+        "archivado",
+        "purgado",
+        "borraron",
+        "fotos borradas",
+        "incidencia",
+        "con incidencia",
+        "problema"
+      ],
+      "contenido": "Si tu reporte dice uno de estos estados:\n\n- **Error técnico:** algo falló en nuestro sistema. No es un problema de tu reporte. Puedes esperar. El equipo puede pedir que se analice otra vez.\n- **Archivado:** terminó el tiempo para guardar el reporte completo. Borramos las fotos originales, la descripción, la placa y el motivo de la decisión. Con el número de expediente todavía puedes comprobar que la evidencia no cambió.\n\nEn «Mis reportes» puedes filtrar tus reportes por grupos: Enviados, En revisión, Decididos, Archivados y Con incidencia.",
+      "enlaces": [
+        "/mis-reportes",
+        "/verificar"
+      ],
+      "preguntas": [
+        "¿Cuánto tiempo guardan mis datos?",
+        "¿Cómo verifico un expediente?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/como-funciona/contenido/guia.ts#ESTADOS_GUIA",
+        "apps/web/src/app/funcionalidades/seguimiento/historial.logica.ts#ETIQUETA_GRUPO",
+        "apps/web/src/app/compartido/ui/estados.ts#PRESENTACION_ESTADOS"
+      ]
+    },
+    {
+      "id": "expediente.numero-comprobante",
+      "titulo": "Número de expediente y comprobante",
+      "audiencia": "publico",
+      "palabras_clave": [
+        "número de expediente",
+        "expediente",
+        "qtp",
+        "comprobante",
+        "recibo",
+        "código qr",
+        "constancia",
+        "imprimir",
+        "pdf",
+        "número del reporte",
+        "radicado"
+      ],
+      "contenido": "El número de expediente es el número de tu reporte.\n\n- Se ve así: QTP-2026-000123.\n- Se asigna cuando el reporte llega a nuestros servidores. Un reporte guardado sin internet todavía no lo tiene.\n- Con ese número puedes buscar tu reporte y comprobar que nadie lo cambió.\n- Al enviar, el recibo muestra el número y el botón «Copiar número».\n\nEn «Mis reportes», cada reporte con número tiene su **comprobante**:\n\n- Muestra el número, el estado, las fechas y un código QR para verificar el expediente.\n- Si el reporte fue aprobado, muestra el código con que se aprobó.\n- No contiene datos personales.\n- Puedes imprimirlo o guardarlo en PDF.",
+      "enlaces": [
+        "/mis-reportes",
+        "/verificar"
+      ],
+      "preguntas": [
+        "¿Cómo verifico que nadie cambió mi reporte?",
+        "¿Dónde veo mis reportes?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/como-funciona/contenido/guia.ts#GLOSARIO",
+        "apps/web/src/app/funcionalidades/seguimiento/README.md",
+        "apps/web/src/app/funcionalidades/seguimiento/comprobante-reporte.component.ts#ComprobanteReporteComponent",
+        "apps/web/src/app/funcionalidades/captura/README.md"
+      ]
+    },
+    {
+      "id": "mis-reportes.sesion-anonima",
+      "titulo": "Mis reportes y la sesión anónima",
+      "audiencia": "publico",
+      "palabras_clave": [
+        "mis reportes",
+        "historial",
+        "dónde veo",
+        "sesión anónima",
+        "anónimo",
+        "sin cuenta",
+        "sin registrarme",
+        "perdí mis reportes",
+        "ver mis reportes",
+        "buscar reporte",
+        "no aparecen mis reportes",
+        "me avisan",
+        "avisos por correo",
+        "notificaciones"
+      ],
+      "contenido": "En «Mis reportes» ves tus reportes.\n\n- Cada reporte muestra su estado y su número de expediente.\n- Puedes buscar por número y filtrar por grupo de estado o por fecha.\n- Solo ves tus propios reportes.\n- Con la pantalla abierta, el estado se actualiza solo.\n\nQTPillo no envía avisos por correo; el estado se ve en «Mis reportes».\n\nNo necesitas crear una cuenta. QTPillo usa una **sesión anónima**:\n\n- Es una forma de usar QTPillo sin dar tu nombre ni tu correo.\n- Tu teléfono guarda la sesión.\n- Si borras la sesión, ya no ves tus reportes.\n- Para no perderlos, puedes vincular tu correo en «Mi cuenta». Así, si cambias de teléfono o borras los datos del navegador, podrás volver a verlos.",
+      "enlaces": [
+        "/mis-reportes",
+        "/mi-cuenta"
+      ],
+      "preguntas": [
+        "¿Cómo vinculo mi correo?",
+        "¿Qué pasa si borro los datos del teléfono?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/como-funciona/contenido/guia.ts#GLOSARIO",
+        "apps/web/src/app/funcionalidades/seguimiento/README.md",
+        "apps/web/src/app/funcionalidades/seguimiento/vincular-correo.component.ts#VincularCorreoComponent",
+        "apps/web/src/app/funcionalidades/privacidad/contenido/politica-privacidad.ts#DOCUMENTO"
+      ]
+    },
+    {
+      "id": "cuenta.vincular-correo",
+      "titulo": "Mi cuenta: vincular tu correo y entrar",
+      "audiencia": "publico",
+      "palabras_clave": [
+        "cuenta",
+        "correo",
+        "email",
+        "vincular",
+        "registrarme",
+        "iniciar sesión",
+        "entrar",
+        "código de 6 dígitos",
+        "enlace",
+        "otro celular",
+        "cambiar de celular",
+        "celular nuevo",
+        "no me llega el correo",
+        "contraseña",
+        "avisos por correo",
+        "notificaciones",
+        "para qué sirve el correo"
+      ],
+      "contenido": "La cuenta es opcional. Sirve para conservar tus reportes y verlos desde otro celular. Si cambias de teléfono o borras los datos del navegador, podrás volver a verlos.\n\nEl correo solo sirve para eso y para entrar con un enlace o un código. QTPillo no envía avisos por correo; el estado se ve en «Mis reportes».\n\n**Vincular tu correo** (si usas una sesión anónima):\n\n- En «Mi cuenta» o en «Mis reportes» escribe tu correo.\n- Te enviamos un enlace y un código de 6 dígitos para confirmarlo.\n- Al confirmar, tus reportes quedan guardados con tu correo.\n\n**Entrar desde otro celular:**\n\n- En «Mi cuenta» escribe tu correo.\n- Si ese correo guarda tus reportes, te llega un enlace y un código para entrar.\n\nLa ciudadanía no usa contraseña.\n\nDurante el piloto el correo puede no llegarte: el servicio de correo tiene un cupo bajo y solo entrega a direcciones autorizadas. El correo llega en inglés.",
+      "enlaces": [
+        "/mi-cuenta",
+        "/mis-reportes"
+      ],
+      "preguntas": [
+        "¿Dónde veo mis reportes?",
+        "¿Puedo borrar mis datos?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/cuenta/README.md",
+        "apps/web/src/app/funcionalidades/seguimiento/vincular-correo.component.ts#VincularCorreoComponent",
+        "apps/web/src/app/funcionalidades/privacidad/contenido/politica-privacidad.ts#DOCUMENTO",
+        "apps/web/src/app/funcionalidades/accesibilidad/contenido/declaracion.ts#DECLARACION_ACCESIBILIDAD"
+      ]
+    },
+    {
+      "id": "verificacion.publica",
+      "titulo": "Verificar un expediente",
+      "audiencia": "publico",
+      "palabras_clave": [
+        "verificar",
+        "verificación",
+        "comprobar",
+        "qr",
+        "escanear",
+        "integridad",
+        "alterada",
+        "cambiaron mi foto",
+        "validar expediente",
+        "cadena íntegra",
+        "cadena rota",
+        "número no encontrado"
+      ],
+      "contenido": "En «Verificar un expediente» compruebas que la evidencia no cambió desde que llegó a QTPillo.\n\n- No necesitas cuenta.\n- Escribe el número de expediente, pega el enlace de verificación o escanea el código QR.\n- Funciona con cualquier expediente numerado, esté o no decidido.\n\nQué comprueba:\n\n- Que la cadena de custodia está completa.\n- La huella de cada foto y si coincide con la que calculó el teléfono.\n- El sello de tiempo y la firma, cuando ya existen.\n\nMuestra la ciudad, el estado, las fechas y, si el reporte fue aprobado, el código de la infracción. No muestra fotos, ubicación, placas ni datos de quien reportó.\n\nSi no encuentra el número, revisa que esté completo.",
+      "enlaces": [
+        "/verificar"
+      ],
+      "preguntas": [
+        "¿Qué es la cadena de custodia?",
+        "¿Qué es la huella de la foto?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/verificacion/README.md",
+        "apps/web/src/app/funcionalidades/verificacion/buscar.component.ts#BuscarComponent",
+        "apps/web/src/app/funcionalidades/legal/contenido/terminos.ts#DOCUMENTO",
+        "docs/arquitectura/guia-estados.md"
+      ]
+    },
+    {
+      "id": "verificacion.huella-cadena",
+      "titulo": "Huella de la foto y cadena de custodia",
+      "audiencia": "publico",
+      "palabras_clave": [
+        "huella",
+        "hash",
+        "cadena de custodia",
+        "custodia",
+        "sello de tiempo",
+        "firma digital",
+        "alterar",
+        "modificar la foto",
+        "prueba",
+        "evidencia",
+        "nadie la cambió"
+      ],
+      "contenido": "**Huella de la foto:**\n\n- Es un código que tu teléfono calcula con cada foto antes de enviarla.\n- Si alguien cambia la foto, aunque sea un punto, la huella cambia.\n- Al recibirla, volvemos a calcular la huella y la comparamos. Así sabemos que la foto es la misma que tomaste.\n- La foto original se guarda en un espacio donde no se puede reemplazar ni editar.\n\n**Cadena de custodia:**\n\n- Es la lista de todo lo que pasó con tu reporte.\n- Cada paso queda anotado con su fecha y su hora: cuándo llegó, cuándo se analizó y cuándo se decidió.\n- Nadie puede borrar ni cambiar un paso sin que se note.\n- Se refuerza con un sello de tiempo y una firma digital.\n- No incluye tu nombre, tu correo, la ubicación ni la placa.",
+      "enlaces": [
+        "/verificar",
+        "/infracciones/transparencia"
+      ],
+      "preguntas": [
+        "¿Cómo verifico un expediente?",
+        "¿Quién ve mis fotos?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/como-funciona/contenido/guia.ts#GLOSARIO",
+        "apps/web/src/app/funcionalidades/infracciones/transparencia.component.ts#RECORRIDO",
+        "apps/web/src/app/funcionalidades/legal/contenido/terminos.ts#DOCUMENTO",
+        "apps/web/src/app/funcionalidades/privacidad/contenido/politica-privacidad.ts#DOCUMENTO"
+      ]
+    },
+    {
+      "id": "privacidad.fotos",
+      "titulo": "Quién ve tus fotos",
+      "audiencia": "publico",
+      "palabras_clave": [
+        "quién ve mis fotos",
+        "fotos",
+        "privacidad",
+        "caras",
+        "rostros",
+        "borrosas",
+        "difuminadas",
+        "placas de otros",
+        "publican mis fotos",
+        "foto original",
+        "mis fotos"
+      ],
+      "contenido": "Tus fotos no se publican.\n\n- Las ven las personas autorizadas que revisan los reportes.\n- Las ven con las caras y las placas de otras personas borrosas.\n- No ven tu nombre ni tu correo.\n- En casos justificados, la administración puede ver la foto original. Debe indicar el motivo y ese acceso queda registrado.\n- El sistema de inteligencia artificial también analiza las fotos.\n- La verificación pública no muestra fotos ni datos personales.\n\nLas fotos originales se borran 90 días después de la decisión final.\n\nTus fotos siguen siendo tuyas. Solo autorizas su uso para tramitar tu reporte, verificarlo y producir estadísticas sin datos personales.",
+      "enlaces": [
+        "/infracciones/transparencia",
+        "/privacidad/politica"
+      ],
+      "preguntas": [
+        "¿Cuánto tiempo guardan mis datos?",
+        "¿Puedo borrar mis datos?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/como-funciona/contenido/guia.ts#PREGUNTAS",
+        "apps/web/src/app/funcionalidades/privacidad/contenido/politica-privacidad.ts#DOCUMENTO",
+        "apps/web/src/app/funcionalidades/legal/contenido/derechos-autor.ts#DOCUMENTO"
+      ]
+    },
+    {
+      "id": "privacidad.centro",
+      "titulo": "Centro de privacidad: lo que guarda tu teléfono",
+      "audiencia": "publico",
+      "palabras_clave": [
+        "centro de privacidad",
+        "borrar",
+        "borrar datos",
+        "eliminar",
+        "mis datos",
+        "cookies",
+        "descargar copia",
+        "teléfono",
+        "preferencias",
+        "borrar todo",
+        "limpiar"
+      ],
+      "contenido": "En el Centro de privacidad ves y borras lo que QTPillo guarda en tu teléfono.\n\nTu teléfono guarda: la sesión, la autorización que aceptaste, los reportes pendientes de envío con sus fotos, tus preferencias y tu decisión sobre la medición.\n\nPuedes:\n\n- **Descargar una copia**, sin fotos ni ubicación.\n- **Borrar tus preferencias**: tema, ajustes de accesibilidad, recordatorio de pico y placa y aviso de instalación.\n- **Borrar todo** lo de QTPillo en este teléfono. También se borran los reportes sin enviar. Si tu sesión es anónima, pierdes el acceso a tus reportes desde este teléfono. No se puede deshacer.\n\nLos reportes ya enviados siguen en QTPillo. Lo que guardamos en nuestros servidores se pide borrar por el canal de protección de datos. Ese canal es de demostración y todavía no recibe mensajes.\n\nSolo son reales el **123**, para emergencias, y **Signos en Red** (601 665 1304), para interpretación en Lengua de Señas Colombiana.\n\nQTPillo no usa cookies. La medición anónima de uso es opcional y está apagada hasta que la actives.",
+      "enlaces": [
+        "/privacidad"
+      ],
+      "preguntas": [
+        "¿Qué mide la medición anónima?",
+        "¿Cuáles son mis derechos sobre mis datos?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/privacidad/README.md",
+        "apps/web/src/app/funcionalidades/privacidad/centro-privacidad.logica.ts#datosBorrarTodo",
+        "apps/web/src/app/funcionalidades/como-funciona/contenido/guia.ts#PREGUNTAS",
+        "apps/web/src/app/funcionalidades/privacidad/contenido/politica-privacidad.ts#DOCUMENTO"
+      ]
+    },
+    {
+      "id": "privacidad.medicion",
+      "titulo": "Medición anónima de uso",
+      "audiencia": "publico",
+      "palabras_clave": [
+        "medición",
+        "medición anónima",
+        "analítica",
+        "rastreo",
+        "me rastrean",
+        "cookies",
+        "estadísticas de uso",
+        "gpc",
+        "tracking",
+        "no rastrear",
+        "qué miden"
+      ],
+      "contenido": "La medición anónima de uso es opcional.\n\n- Está apagada hasta que la actives. No hay casillas marcadas de antemano.\n- Si no eliges, no medimos.\n- Si tu navegador pide no ser rastreado con el Control Global de Privacidad (GPC), queda apagada y no te preguntamos.\n- Puedes cambiar tu decisión cuando quieras en el Centro de privacidad.\n\nSi la permites, medimos qué pantallas visitas, qué pasos del reporte completas, errores, tiempos de carga, qué ajustes de accesibilidad usas, el resultado de las verificaciones de expedientes y el tipo de dispositivo.\n\nNunca medimos fotos, ubicación, placas, tu correo ni lo que escribes. Cada visita lleva un código al azar que cambia cada vez que abres QTPillo. Guardamos la medición 90 días.",
+      "enlaces": [
+        "/privacidad",
+        "/transparencia"
+      ],
+      "preguntas": [
+        "¿Qué guarda QTPillo en mi teléfono?",
+        "¿Quién ve mis fotos?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/privacidad/centro-privacidad.logica.ts#MEDIMOS",
+        "apps/web/src/app/funcionalidades/privacidad/centro-privacidad.logica.ts#NUNCA_MEDIMOS",
+        "apps/web/src/app/funcionalidades/privacidad/contenido/politica-privacidad.ts#DOCUMENTO",
+        "apps/web/src/app/funcionalidades/transparencia/README.md"
+      ]
+    },
+    {
+      "id": "privacidad.derechos",
+      "titulo": "Tus derechos sobre tus datos",
+      "audiencia": "publico",
+      "palabras_clave": [
+        "derechos",
+        "habeas data",
+        "ley 1581",
+        "suprimir",
+        "rectificar",
+        "revocar",
+        "consulta",
+        "reclamo",
+        "sic",
+        "superintendencia",
+        "protección de datos",
+        "borrar mis datos del servidor"
+      ],
+      "contenido": "Según la Ley 1581 de 2012, puedes:\n\n- Conocer, actualizar y rectificar tus datos.\n- Pedir prueba de la autorización que diste.\n- Saber cómo hemos usado tus datos.\n- Revocar tu autorización o pedir que suprimamos tus datos.\n- Acceder gratis a tus datos.\n- Presentar una queja ante la Superintendencia de Industria y Comercio, después de tu consulta o tu reclamo ante nosotros.\n\nCómo hacerlo:\n\n- La vía es el canal de protección de datos. Es un canal de demostración: todavía no recibe mensajes.\n- Si usas una sesión anónima, indica el número de expediente y la fecha y la hora aproximadas del reporte.\n- Respondemos las consultas en 10 días hábiles y los reclamos en 15 días hábiles.\n\nLa huella de las fotos y la cadena de custodia se conservan para que el expediente siga siendo verificable. No incluyen tu nombre, tu correo, la ubicación ni la placa.\n\nSolo son reales el **123**, para emergencias, y **Signos en Red** (601 665 1304), para interpretación en Lengua de Señas Colombiana.",
+      "enlaces": [
+        "/privacidad/politica",
+        "/contacto"
+      ],
+      "preguntas": [
+        "¿Qué datos tratan y por cuánto tiempo?",
+        "¿Cómo presento una petición o un reclamo?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/privacidad/contenido/politica-privacidad.ts#DOCUMENTO",
+        "apps/web/src/app/funcionalidades/institucional/contacto.contenido.ts#PLAZOS_DATOS",
+        "apps/web/src/app/funcionalidades/infracciones/transparencia.component.ts#TransparenciaComponent",
+        "apps/web/src/app/compartido/institucional/contacto-institucional.ts#CONTACTO_INSTITUCIONAL"
+      ]
+    },
+    {
+      "id": "privacidad.datos-plazos",
+      "titulo": "Qué datos tratamos, dónde y por cuánto tiempo",
+      "audiencia": "publico",
+      "palabras_clave": [
+        "qué datos",
+        "datos personales",
+        "dónde guardan",
+        "servidores",
+        "estados unidos",
+        "cuánto tiempo",
+        "retención",
+        "90 días",
+        "borran las fotos",
+        "venden mis datos",
+        "publicidad",
+        "huella del dispositivo"
+      ],
+      "contenido": "Cuando reportas tratamos: de 1 a 3 fotos con su fecha, hora y ubicación, la marca y el modelo del teléfono, la huella del dispositivo, el vehículo que marcaste y, si los das, el tipo de vehículo y la descripción. No te pedimos nombre ni documento.\n\nDónde: Supabase, sobre Amazon Web Services, y Hostinger, en Estados Unidos, un país con nivel adecuado de protección según la Superintendencia de Industria y Comercio. Quipux opera la tecnología desde Colombia.\n\nCuánto tiempo:\n\n- Fotos originales: se borran 90 días después de la decisión final.\n- Expediente: 365 días después de la decisión final borramos la descripción, la placa leída y el motivo de la decisión. El reporte pasa a «Archivado».\n- Reportes «No verificable»: lo mismo, 30 días después de quedar en ese estado.\n- Huellas de las fotos y cadena de custodia: se conservan sin plazo, sin datos personales.\n\nNo vendemos tus datos ni los usamos para publicidad.",
+      "enlaces": [
+        "/privacidad/politica",
+        "/privacidad"
+      ],
+      "preguntas": [
+        "¿Cuáles son mis derechos sobre mis datos?",
+        "¿Quién ve mis fotos?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/privacidad/contenido/politica-privacidad.ts#DOCUMENTO",
+        "apps/web/src/app/funcionalidades/privacidad/centro-privacidad.logica.ts#TERCEROS"
+      ]
+    },
+    {
+      "id": "legal.terminos",
+      "titulo": "Términos y condiciones: lo esencial",
+      "audiencia": "publico",
+      "palabras_clave": [
+        "términos",
+        "condiciones",
+        "reglas de uso",
+        "uso responsable",
+        "información falsa",
+        "fraude procesal",
+        "responsabilidad",
+        "prohibido",
+        "menores de edad",
+        "acuerdo",
+        "interrupciones"
+      ],
+      "contenido": "Lo esencial de los Términos y condiciones de uso:\n\n- QTPillo es un piloto para reportar infracciones con fotos que tomas en vivo. Quipux opera su tecnología.\n- QTPillo no pone multas. Ninguna infracción se aprueba sin que una persona la revise, y la autoridad de tránsito decide si inicia un proceso.\n- Nunca reportes mientras conduces y no confrontes a nadie.\n- Reporta solo hechos reales que veas desde el espacio público. No prepares escenas ni modifiques las fotos.\n- No uses QTPillo para perseguir, vigilar o molestar a una persona.\n- Presentar información falsa para engañar a una autoridad puede tener consecuencias legales.\n- Si tienes menos de 18 años, solo puedes reportar con la autorización y el acompañamiento de tu madre, tu padre o tu representante legal.\n- Es un piloto: puede tener interrupciones o pausas.\n- Para enviar un reporte aceptas estos términos tocando «Acepto y continúo».",
+      "enlaces": [
+        "/terminos"
+      ],
+      "preguntas": [
+        "¿Qué datos guardan de mí?",
+        "¿Quién decide si mi reporte procede?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/legal/contenido/terminos.ts#DOCUMENTO",
+        "apps/web/src/app/funcionalidades/legal/README.md"
+      ]
+    },
+    {
+      "id": "legal.derechos-autor",
+      "titulo": "Derechos de autor y uso de tus fotos",
+      "audiencia": "publico",
+      "palabras_clave": [
+        "derechos de autor",
+        "copyright",
+        "licencia",
+        "mis fotos son mías",
+        "reutilizar",
+        "citar la fuente",
+        "código abierto",
+        "marca",
+        "propiedad intelectual"
+      ],
+      "contenido": "Lo esencial de la Política de derechos de autor:\n\n- El software, la marca y los contenidos de QTPillo tienen dueño y están protegidos.\n- Tus fotos siguen siendo tuyas. Solo autorizas su uso para tramitar tu reporte, verificarlo y producir estadísticas sin datos personales.\n- Puedes reutilizar los textos informativos y los datos abiertos de «QTPillo en cifras» si citas la fuente.\n- QTPillo usa tipografías, íconos y programas de código abierto con licencias que permiten este uso.\n- No usa modelos de inteligencia artificial con licencias que obliguen a publicar el código del servicio, como la AGPL.\n- Si ves un uso indebido de los contenidos o de una evidencia, la vía prevista son los canales de atención. Son de demostración y todavía no reciben mensajes.\n\nSolo son reales el **123**, para emergencias, y **Signos en Red** (601 665 1304), para interpretación en Lengua de Señas Colombiana.",
+      "enlaces": [
+        "/derechos-de-autor",
+        "/transparencia"
+      ],
+      "preguntas": [
+        "¿Dónde veo las cifras del piloto?",
+        "¿Quién ve mis fotos?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/legal/contenido/derechos-autor.ts#DOCUMENTO",
+        "apps/web/src/app/funcionalidades/legal/README.md",
+        "apps/web/src/app/compartido/institucional/contacto-institucional.ts#CONTACTO_INSTITUCIONAL"
+      ]
+    },
+    {
+      "id": "infracciones.catalogo",
+      "titulo": "Infracciones que puedes reportar",
+      "audiencia": "publico",
+      "palabras_clave": [
+        "infracciones",
+        "qué puedo reportar",
+        "qué infracciones puedo reportar",
+        "códigos",
+        "c.02",
+        "c.03",
+        "c.14",
+        "c.24",
+        "b.03",
+        "mal parqueado",
+        "estacionado",
+        "parqueado en el andén",
+        "doble fila",
+        "bloquear",
+        "sin placa",
+        "placa tapada",
+        "resolución 3027",
+        "catálogo",
+        "tipos de infracción"
+      ],
+      "contenido": "QTPillo recibe estos códigos oficiales de la Resolución 3027 de 2010:\n\n- **C.02:** estacionar un vehículo en sitios prohibidos. Por ejemplo, sobre andenes o zonas verdes, en doble fila, frente a hidrantes o en entradas de garajes.\n- **C.03:** bloquear una calzada o un cruce con un vehículo, salvo cuando se deba a un accidente de tránsito.\n- **C.14:** transitar por sitios restringidos o en días y horas prohibidas. Aquí entra el pico y placa.\n- **C.24 literal e:** conducir moto sin casco, quien conduce o quien acompaña.\n- **B.03:** conducir un vehículo sin placas, o con placas tapadas o en condiciones que impiden identificarlas.\n\nEn «Infracciones y valores» cada código muestra su descripción oficial, su fuente, el valor del año y qué debe verse en tu foto. Si un dato todavía no se ha cotejado con el texto oficial, aparece «Pendiente de verificación».",
+      "enlaces": [
+        "/infracciones",
+        "/reportar"
+      ],
+      "preguntas": [
+        "¿Cuánto vale la multa?",
+        "¿Qué es el pico y placa?",
+        "¿Qué debe verse en la foto?"
+      ],
+      "fuentes": [
+        "supabase/migrations/20260929000100_91_neurocnt_corpus_contenido.sql",
+        "apps/web/src/app/funcionalidades/infracciones/guia-foto.ts#GUIA_FOTO",
+        "apps/web/src/app/funcionalidades/infracciones/catalogo.component.ts#CatalogoComponent",
+        "docs/requisitos.md"
+      ]
+    },
+    {
+      "id": "infracciones.valores",
+      "titulo": "Cuánto vale la multa",
+      "audiencia": "publico",
+      "palabras_clave": [
+        "cuánto vale",
+        "valor de la multa",
+        "cuánto cuesta",
+        "precio",
+        "multa",
+        "comparendo",
+        "salario mínimo",
+        "smldv",
+        "descuento",
+        "cuánto me cobran",
+        "simit",
+        "tarifa"
+      ],
+      "contenido": "El valor de cada multa lo muestra «Infracciones y valores». El asistente también puede consultarlo en el catálogo.\n\n- El valor se expresa en salarios mínimos diarios y en dinero del año vigente.\n- Como el salario mínimo cambia cada año, el valor también cambia cada año.\n- Si hay descuentos o valores por medios electrónicos, el catálogo los muestra.\n- Si un valor todavía no se cotejó con el texto oficial, aparece «Pendiente de verificación». Tómalo como referencia.\n\nQTPillo no pone multas. La autoridad de tránsito decide si abre un proceso. Para saber si tienes comparendos o multas, consulta el SIMIT de la Federación Colombiana de Municipios.",
+      "enlaces": [
+        "/infracciones"
+      ],
+      "preguntas": [
+        "¿Qué infracciones puedo reportar?",
+        "¿Qué es el pico y placa?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/infracciones/README.md",
+        "apps/web/src/app/funcionalidades/infracciones/valores.ts#valorDeInfraccion",
+        "apps/web/src/app/funcionalidades/infracciones/catalogo.component.ts#CatalogoComponent",
+        "apps/web/src/app/compartido/institucional/enlaces-oficiales.ts#ENLACES_OFICIALES"
+      ]
+    },
+    {
+      "id": "infracciones.casco",
+      "titulo": "Moto sin casco: código C.24 literal e",
+      "audiencia": "publico",
+      "palabras_clave": [
+        "casco",
+        "sin casco",
+        "moto",
+        "motocicleta",
+        "motociclista",
+        "parrillero",
+        "acompañante de moto",
+        "c.24",
+        "literal e",
+        "motorizado"
+      ],
+      "contenido": "Conducir moto sin casco se reporta con el código **C.24 literal e**.\n\n- La norma exige que quien conduce y quien acompaña usen casco de seguridad.\n- También establece que no usar el casco cuando corresponde da lugar a la inmovilización del vehículo.\n\nQué debe verse en tu foto:\n\n- La motocicleta en la vía.\n- Quien conduce o acompaña sin casco. Su rostro se difumina antes de que alguien revise la foto.\n- La placa de la moto, si es visible.\n\nToma la foto desde un lugar seguro. No confrontes ni sigas a nadie.",
+      "enlaces": [
+        "/infracciones",
+        "/reportar"
+      ],
+      "preguntas": [
+        "¿Cuánto vale la multa?",
+        "¿Qué infracciones puedo reportar?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/infracciones/guia-foto.ts#GUIA_FOTO",
+        "supabase/migrations/20260929000100_91_neurocnt_corpus_contenido.sql",
+        "docs/requisitos.md"
+      ]
+    },
+    {
+      "id": "infracciones.foto-por-codigo",
+      "titulo": "Qué debe verse en la foto según la infracción",
+      "audiencia": "publico",
+      "palabras_clave": [
+        "qué debe verse",
+        "cómo tomar la foto",
+        "buena foto",
+        "encuadre",
+        "placa legible",
+        "mal estacionado",
+        "parqueado",
+        "bloqueo",
+        "paso peatonal",
+        "sin placa",
+        "evidencia útil"
+      ],
+      "contenido": "Orientación práctica para que tu foto sea útil. No es texto legal.\n\n- **Mal estacionado (C.02):** el vehículo completo y el lugar donde está detenido. Lo que muestra que ahí no se puede estacionar: el andén, la zona reservada, la doble fila o la distancia a la acera o a la esquina. La placa, si se ve.\n- **Bloqueo (C.03):** el vehículo detenido sobre la calzada, el cruce o el paso peatonal. Lo que queda bloqueado. Una referencia del lugar, como la esquina o el semáforo.\n- **Pico y placa (C.14):** la placa completa y legible, y el vehículo circulando, no estacionado. No necesitas anotar la hora: la registra el sistema al recibir tu reporte.\n- **Sin placa (B.03):** la parte donde debería ir la placa, y que se note si falta, está tapada o no se puede leer.\n- **Sin casco (C.24 literal e):** la moto en la vía y quien va sin casco.\n\nToma la foto desde un lugar seguro.",
+      "enlaces": [
+        "/infracciones",
+        "/reportar"
+      ],
+      "preguntas": [
+        "¿Cómo marco el vehículo?",
+        "¿Qué pasa después de enviar mi reporte?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/infracciones/guia-foto.ts#GUIA_FOTO",
+        "apps/web/src/app/funcionalidades/infracciones/guia-foto.ts#CUIDADOS_AL_CAPTURAR"
+      ]
+    },
+    {
+      "id": "pico-y-placa",
+      "titulo": "Pico y placa",
+      "audiencia": "publico",
+      "palabras_clave": [
+        "pico y placa",
+        "pico y placa hoy",
+        "restricción",
+        "dígito",
+        "último número",
+        "puedo salir",
+        "puedo circular",
+        "festivo",
+        "medellín",
+        "horario",
+        "c.14",
+        "recordatorio",
+        "tengo pico y placa"
+      ],
+      "contenido": "El pico y placa limita cuándo pueden circular algunos vehículos según un dígito de su placa. Circular en días y horas prohibidas se reporta con el código C.14.\n\nLa restricción depende de:\n\n- La ciudad.\n- El tipo de vehículo, por ejemplo carro o moto.\n- El día y la hora. En un festivo puede no aplicar.\n- El dígito de la placa que usa la regla de esa ciudad: el primero o el último.\n\nEn «Pico y placa» consultas una placa en una fecha y hora. El asistente también puede calcularlo con su herramienta.\n\n- El cálculo se hace en tu teléfono. La placa no se guarda ni se envía.\n- Si quieres, QTPillo recuerda en tu teléfono solo un dígito, nunca la placa completa.\n- La consulta es informativa y no reemplaza la norma de tu ciudad. Si un dato aparece como «Pendiente de verificación», aún no se cotejó con el decreto oficial.",
+      "enlaces": [
+        "/infracciones/pico-y-placa"
+      ],
+      "preguntas": [
+        "¿Mi placa tiene pico y placa hoy?",
+        "¿Qué infracciones puedo reportar?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/infracciones/README.md",
+        "apps/web/src/app/funcionalidades/infracciones/pico-placa.component.ts#PicoPlacaComponent",
+        "apps/web/src/app/funcionalidades/privacidad/contenido/politica-privacidad.ts#DOCUMENTO",
+        "supabase/migrations/20260929000100_91_neurocnt_corpus_contenido.sql"
+      ]
+    },
+    {
+      "id": "transparencia.cifras",
+      "titulo": "Transparencia y QTPillo en cifras",
+      "audiencia": "publico",
+      "palabras_clave": [
+        "transparencia",
+        "cifras",
+        "estadísticas",
+        "cuántos reportes",
+        "datos abiertos",
+        "csv",
+        "json",
+        "cómo va el piloto",
+        "oculta por privacidad",
+        "números del piloto"
+      ],
+      "contenido": "En «Transparencia» ves cómo va el piloto.\n\n- **QTPillo en cifras:** reportes recibidos, decididos por una persona, aprobados, No procede, No verificables y en proceso, expedientes íntegros y el tiempo hasta la primera decisión.\n- Las cifras son aproximadas: se redondean a múltiplos de 5.\n- Solo publicamos una cifra cuando agrupa al menos 5 reportes. Si no, aparece «oculta por privacidad». Nunca es un cero.\n- Si todavía no hay suficientes reportes reales, la página lo avisa.\n- **Datos abiertos:** descarga las cifras en CSV o JSON. Puedes reutilizarlas si citas la fuente.\n\nTambién enlaza «Así cuidamos tu reporte», los documentos legales y «Cómo medimos».\n\nEl asistente puede consultar la última publicación de las cifras.",
+      "enlaces": [
+        "/transparencia",
+        "/infracciones/transparencia"
+      ],
+      "preguntas": [
+        "¿Cómo cuidan mi reporte?",
+        "¿Qué mide la medición anónima?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/transparencia/README.md",
+        "apps/web/src/app/funcionalidades/privacidad/contenido/politica-privacidad.ts#DOCUMENTO",
+        "apps/web/src/app/funcionalidades/legal/contenido/derechos-autor.ts#DOCUMENTO"
+      ]
+    },
+    {
+      "id": "accesibilidad.ajustes",
+      "titulo": "Accesibilidad: ajustes y lectura en voz",
+      "audiencia": "publico",
+      "palabras_clave": [
+        "accesibilidad",
+        "letra grande",
+        "tamaño del texto",
+        "contraste",
+        "lector de pantalla",
+        "leer en voz alta",
+        "escuchar la página",
+        "ciego",
+        "baja visión",
+        "sordo",
+        "lengua de señas",
+        "tema oscuro",
+        "lectura fácil",
+        "discapacidad"
+      ],
+      "contenido": "Abre los ajustes con el botón de accesibilidad de arriba, desde el menú «Más», desde el pie de página o en la página de Accesibilidad. Se guardan en tu teléfono, no en nuestros servidores.\n\nPuedes:\n\n- Cambiar el tamaño del texto: normal, grande, muy grande o máximo.\n- Activar el contraste alto.\n- Dar más espacio entre líneas, palabras y letras.\n- Subrayar todos los enlaces.\n- Reducir el movimiento.\n- Activar la **lectura fácil**.\n- **Escuchar la página** con las voces de tu dispositivo, sin enviar el texto a internet.\n- Elegir tema claro u oscuro.\n\nQTPillo cumple de forma parcial el nivel AA de las pautas WCAG 2.1. Para reportar una barrera está el correo de accesibilidad, que es de demostración y todavía no recibe mensajes. El plazo previsto es de 15 días hábiles.\n\nSolo son reales el **123**, para emergencias, y **Signos en Red** (601 665 1304), para interpretación en Lengua de Señas Colombiana.",
+      "enlaces": [
+        "/accesibilidad",
+        "/mapa-del-sitio"
+      ],
+      "preguntas": [
+        "¿Cómo marco el vehículo con lector de pantalla?",
+        "¿Dónde encuentro cada página?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/accesibilidad/contenido/declaracion.ts#DECLARACION_ACCESIBILIDAD",
+        "apps/web/src/app/compartido/institucional/contacto-institucional.ts#TELEFONO_SIGNOS_EN_RED"
+      ]
+    },
+    {
+      "id": "contacto.pqrsd",
+      "titulo": "Contacto y PQRSD",
+      "audiencia": "publico",
+      "palabras_clave": [
+        "contacto",
+        "pqrsd",
+        "queja",
+        "reclamo",
+        "petición",
+        "sugerencia",
+        "denuncia",
+        "teléfono",
+        "correo de atención",
+        "hablar con alguien",
+        "atención",
+        "soporte",
+        "ayuda",
+        "línea gratuita",
+        "signos en red",
+        "canales de demostración"
+      ],
+      "contenido": "Los canales de atención de QTPillo son **de demostración** del piloto: todavía no reciben mensajes ni llamadas. Hoy no sirven para presentar una petición ni para pedir ayuda. Cuando estén activos, podrás escribirnos, llamarnos o visitarnos. Los ves en «Contacto y PQRSD».\n\nSolo dos números son reales:\n\n- **123:** emergencias y seguridad.\n- **Signos en Red (MinTIC):** 601 665 1304, interpretación en Lengua de Señas Colombiana.\n\nPQRSD son peticiones, quejas, reclamos, sugerencias y denuncias. La ley fija el plazo para responder:\n\n- Petición general, queja, reclamo, sugerencia o denuncia: 15 días hábiles.\n- Petición de documentos o de información: 10 días hábiles.\n- Consulta sobre temas a nuestro cargo: 30 días hábiles.\n\nCuando los canales estén activos, incluye el número de expediente si tu petición es sobre un reporte. Nunca incluyas el enlace ni el código de acceso que recibas por correo. El canal de protección de datos también es de demostración.",
+      "enlaces": [
+        "/contacto",
+        "/mapa-del-sitio"
+      ],
+      "preguntas": [
+        "¿Cuáles son mis derechos sobre mis datos?",
+        "¿Qué hago en una emergencia?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/institucional/contacto.contenido.ts#ESENCIAL_CONTACTO",
+        "apps/web/src/app/funcionalidades/institucional/contacto.contenido.ts#PLAZOS_PQRSD",
+        "apps/web/src/app/compartido/institucional/contacto-institucional.ts#CONTACTO_INSTITUCIONAL",
+        "apps/web/src/app/funcionalidades/institucional/README.md"
+      ]
+    },
+    {
+      "id": "asistente.sobre",
+      "titulo": "Sobre este asistente",
+      "audiencia": "publico",
+      "palabras_clave": [
+        "asistente",
+        "chat",
+        "chatbot",
+        "quién eres",
+        "eres una ia",
+        "innti",
+        "guardan la conversación",
+        "privacidad del chat",
+        "te equivocas",
+        "sin ia",
+        "respuesta de la guía"
+      ],
+      "contenido": "Este asistente responde dudas sobre QTPillo.\n\n- Usa inteligencia artificial de Innti. Puede equivocarse.\n- Responde con la información de QTPillo y con consultas que hace en tu teléfono: el catálogo de infracciones, el pico y placa, la verificación de un expediente y las cifras públicas.\n- No decide reportes. No aprueba, no rechaza y no pone multas. Una persona decide.\n- No guarda las conversaciones. Si recargas o cierras la página, la conversación se borra.\n- No escribas datos personales. Antes de enviar tu mensaje ocultamos placas, correos, teléfonos y documentos.\n- Para el pico y placa, tu placa no sale de tu teléfono.\n- Si la inteligencia artificial no está disponible, ves una respuesta de la guía, sin IA.\n\nEn una emergencia, llama al 123.",
+      "enlaces": [
+        "/privacidad/politica",
+        "/como-funciona"
+      ],
+      "preguntas": [
+        "¿Qué infracciones puedo reportar?",
+        "¿Mi placa tiene pico y placa hoy?",
+        "¿Quién ve mis fotos?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/compartido/asistente/asistente-panel.component.ts#AsistentePanelComponent",
+        "packages/dominio/src/qtpillo_dominio/asistente/instrucciones.py#REGLAS",
+        "packages/contracts/schemas/asistente_consulta.v1.json",
+        "packages/contracts/schemas/asistente_evento.v1.json"
+      ]
+    },
+    {
+      "id": "app.instalar",
+      "titulo": "Instalar QTPillo en tu pantalla de inicio",
+      "audiencia": "publico",
+      "palabras_clave": [
+        "instalar",
+        "descargar la app",
+        "app",
+        "aplicación",
+        "pantalla de inicio",
+        "play store",
+        "app store",
+        "ícono",
+        "acceso directo",
+        "iphone",
+        "android"
+      ],
+      "contenido": "QTPillo es una aplicación web. La abres desde el navegador de tu celular y también la puedes instalar. Así abre más rápido y funciona sin conexión.\n\n- En Chrome y navegadores parecidos, QTPillo te muestra el aviso «Instala QTPillo en tu pantalla de inicio» con el botón «Instalar».\n- En iPhone, con Safari: toca **Compartir**, elige **Añadir a pantalla de inicio** y toca **Añadir**.\n- Si prefieres no instalarla, toca «Ahora no».\n\nEl navegador guarda una copia de la aplicación y del catálogo público de infracciones para abrir rápido y funcionar sin conexión. Esa copia no contiene datos tuyos.",
+      "enlaces": [
+        "/"
+      ],
+      "preguntas": [
+        "¿Qué hago si no tengo internet?",
+        "¿Cuáles son los pasos para reportar?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/compartido/pwa/aviso-instalacion.component.ts#AvisoInstalacionComponent",
+        "apps/web/src/app/funcionalidades/legal/contenido/terminos.ts#DOCUMENTO",
+        "apps/web/src/app/funcionalidades/privacidad/centro-privacidad.logica.ts#TEXTO_COPIA_APLICACION"
+      ]
+    },
+    {
+      "id": "ayuda.mapa-del-sitio",
+      "titulo": "Dónde encuentro cada página",
+      "audiencia": "publico",
+      "palabras_clave": [
+        "mapa del sitio",
+        "dónde encuentro",
+        "páginas",
+        "menú",
+        "menú más",
+        "navegar",
+        "secciones",
+        "índice",
+        "buscar una página"
+      ],
+      "contenido": "El «Mapa del sitio» reúne todas las páginas públicas de QTPillo en cuatro grupos:\n\n- **Servicios:** Inicio, Reportar una infracción, Mis reportes, Verificar un expediente y Mi cuenta.\n- **Información:** Infracciones y valores, Pico y placa, Cómo funciona, Así cuidamos tu reporte y Transparencia.\n- **Políticas:** Términos y condiciones, Política de privacidad y tratamiento de datos y Derechos de autor.\n- **Atención y ayuda:** Centro de privacidad, Accesibilidad, Contacto y PQRSD y Mapa del sitio.\n\nVarias de estas páginas también están en el menú «Más» y en el pie de página.",
+      "enlaces": [
+        "/mapa-del-sitio",
+        "/"
+      ],
+      "preguntas": [
+        "¿Cómo reporto una infracción?",
+        "¿Cómo verifico un expediente?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/compartido/institucional/rutas-publicas.ts#RUTAS_PUBLICAS",
+        "apps/web/src/app/compartido/institucional/rutas-publicas.ts#GRUPOS_RUTAS",
+        "apps/web/src/app/funcionalidades/institucional/README.md"
+      ]
+    },
+    {
+      "id": "personal.bandeja",
+      "titulo": "Bandeja de validación y atajos",
+      "audiencia": "personal",
+      "palabras_clave": [
+        "bandeja",
+        "lista de reportes",
+        "pendientes",
+        "filtros",
+        "buscar expediente",
+        "atajos",
+        "teclado",
+        "en revisión",
+        "paginación",
+        "revisión sugerida",
+        "copiar número"
+      ],
+      "contenido": "La bandeja lista los reportes por estado. Por defecto muestra «En revisión».\n\n- Los conteos por estado sirven de filtros. La leyenda «Qué significa cada estado» explica cada uno.\n- El número de expediente tiene botón copiar. Buscas por número completo, por sus últimos dígitos («123» encuentra QTP-2026-000123) o por el año.\n- Orden por antigüedad y páginas de 25.\n- Cada fila muestra la banda del score con su etiqueta y su número, la revisión sugerida y las evidencias.\n- Se actualiza sola y conserva tu selección.\n\nAtajos: flechas o j/k para moverte, Enter para abrir, / para buscar, r para actualizar, g para la guía de estados y ? para la ayuda. En el expediente, a, r, d y u preparan la acción y b vuelve a la bandeja.",
+      "enlaces": [
+        "/backoffice"
+      ],
+      "preguntas": [
+        "¿Qué reviso en un expediente en revisión?",
+        "¿Qué significan las bandas del score?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/backoffice/README.md",
+        "apps/web/src/app/funcionalidades/backoffice/bandeja.component.ts#BandejaComponent"
+      ]
+    },
+    {
+      "id": "personal.estados-espera",
+      "titulo": "Recibido, En análisis y Devuelto a análisis",
+      "audiencia": "personal",
+      "palabras_clave": [
+        "recibido",
+        "en análisis",
+        "devuelto a análisis",
+        "reprocesando",
+        "no puedo decidir",
+        "botones bloqueados",
+        "espera",
+        "trazabilidad",
+        "corrida",
+        "guía de estados",
+        "hitos"
+      ],
+      "contenido": "En estos estados no hay decisión posible.\n\n- **Recibido** (ciudadano: «Recibido»): el reporte ya está registrado con su número de expediente y la hora de recepción del servidor. Espera a que el análisis comience; si tarda mucho, consulta la trazabilidad o pide ayuda a administración. No pidas el original para adelantar la revisión ni reenvíes el reporte.\n- **En análisis** (ciudadano: «Analizando»): el análisis comprueba la integridad de la imagen y calcula un resultado. Espera y sigue las etapas en la trazabilidad. No tomes un resultado parcial como definitivo.\n- **Devuelto a análisis** (ciudadano: «Reprocesando»): una persona devolvió el caso y se analiza con una corrida nueva. No es una decisión final. Cuando vuelva a «En revisión», compara con el análisis anterior. No decidas con el análisis anterior ni devuelvas otra vez antes de que termine.\n\nAlgunos hitos de la cadena aparecen solo cuando el caso llega a esa etapa. Que todavía no estén registrados no significa automáticamente que haya un problema.",
+      "enlaces": [
+        "/backoffice"
+      ],
+      "preguntas": [
+        "¿Qué hago con un error de análisis?",
+        "¿Qué reviso en un expediente en revisión?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/compartido/estados/estados-guia.ts#FICHAS",
+        "docs/arquitectura/guia-estados.md",
+        "apps/web/src/app/compartido/estados/acciones-decision.ts#accionesPermitidas"
+      ]
+    },
+    {
+      "id": "personal.en-revision",
+      "titulo": "En revisión: qué revisar antes de decidir",
+      "audiencia": "personal",
+      "palabras_clave": [
+        "en revisión",
+        "revisar expediente",
+        "qué revisar",
+        "aprobar",
+        "checklist",
+        "expediente",
+        "visor",
+        "redactada",
+        "propuesta",
+        "guía del estado",
+        "vehículo objetivo"
+      ],
+      "contenido": "**En revisión** significa que el análisis terminó y el caso espera una decisión humana. Un resultado favorable de la IA no equivale a una aprobación.\n\nQué revisar:\n\n- La imagen redactada y las capas del visor.\n- El vehículo objetivo y el tipo por fuente, con sus discrepancias.\n- La score card: banda, vetos, comprobaciones omitidas y la evidencia que fija el resultado global.\n- La propuesta de código con sus soportes normativos.\n- El contexto de la captura, los metadatos con su procedencia y la cadena de custodia.\n\nQué hacer: confirma tú mismo el código y el literal, y decide con un motivo.\n\nQué no hacer:\n\n- Aprobar solo por el resultado de la IA, sin revisar.\n- Decidir un reporte que creaste tú.\n- Pedir la imagen original sin motivo.\n- Compartir la placa fuera del backoffice.\n\nDecisiones posibles: Aprobar, Rechazar, Devolver y Marcar duplicado.",
+      "enlaces": [
+        "/backoffice"
+      ],
+      "preguntas": [
+        "¿Cómo registro una decisión?",
+        "¿Qué significan las bandas del score?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/compartido/estados/estados-guia.ts#FICHAS",
+        "apps/web/src/app/funcionalidades/backoffice/expediente/README.md",
+        "docs/arquitectura/guia-estados.md"
+      ]
+    },
+    {
+      "id": "personal.estados-finales",
+      "titulo": "Aprobado, Rechazado, Duplicado, Descartado y Purgado",
+      "audiencia": "personal",
+      "palabras_clave": [
+        "aprobado",
+        "rechazado",
+        "duplicado",
+        "descartado por el análisis",
+        "purgado",
+        "retención",
+        "estado final",
+        "reabrir",
+        "fraude",
+        "no procede",
+        "descartado"
+      ],
+      "contenido": "- **Aprobado** (ciudadano: «Aprobado»): una persona confirmó la infracción con su código y literal. Es definitiva. Consulta el registro de la decisión y su sello si corresponde. No registres otra decisión ni reabras el caso por otro camino.\n- **Rechazado** (ciudadano: «No procede»): una persona concluyó que no procede. No comuniques al ciudadano el motivo interno ni la categoría.\n- **Duplicado** (ciudadano: «Ya reportado»): el hecho ya estaba reportado y el caso queda enlazado al original. Revisa el original. No lo trates como fraude: es otra foto del mismo hecho.\n- **Descartado por el análisis** (ciudadano: «No verificable»): el análisis concluyó que no requiere revisión, sin decisión humana. Úsalo como referencia de calidad y, si parece equivocado, repórtalo a administración. No lo presentes como fraude probado ni lo reproceses por fuera del flujo.\n- **Purgado por retención** (ciudadano: «Archivado»): se borraron los originales y se anonimizaron los datos personales. La cadena se conserva íntegra. No esperes ver imágenes ni ubicación.\n\nLos cuatro primeros se conservan hasta que vence el plazo de retención.",
+      "enlaces": [
+        "/backoffice",
+        "/backoffice/verificar"
+      ],
+      "preguntas": [
+        "¿Cómo verifico la cadena de un expediente?",
+        "¿Qué hago con un error de análisis?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/compartido/estados/estados-guia.ts#FICHAS",
+        "docs/arquitectura/guia-estados.md"
+      ]
+    },
+    {
+      "id": "personal.decision",
+      "titulo": "Registrar una decisión con motivo",
+      "audiencia": "personal",
+      "palabras_clave": [
+        "decisión",
+        "decidir",
+        "aprobar",
+        "rechazar",
+        "devolver",
+        "marcar duplicado",
+        "motivo",
+        "categoría",
+        "literal",
+        "confirmar código",
+        "no me deja aprobar",
+        "reporte propio",
+        "firma de la decisión"
+      ],
+      "contenido": "Hay cuatro acciones con el mismo peso: **Aprobar**, **Rechazar**, **Devolver** y **Marcar duplicado**. Se decide desde «En revisión». Desde «Error de análisis» solo se devuelve; si el reanálisis vuelve a fallar, solo se rechaza.\n\nRequisitos:\n\n- Motivo de 10 a 2000 caracteres. El motivo nunca entra en la cadena: entra su hash.\n- Aprobar: código, literal si el código tiene literales y la casilla «Confirmo el código y el literal».\n- Rechazar y Devolver: categoría del motivo (evidencia insuficiente, sospecha de manipulación, no es una infracción, duplicado, datos incompletos, fuera de jurisdicción u otro).\n- Marcar duplicado: el expediente original. Un reporte no puede ser duplicado de sí mismo.\n- Aprobar y marcar duplicado exigen el score vigente. Sin score vigente, rechazar solo admite «Evidencia insuficiente» u «Otro».\n\nNunca:\n\n- Decidir un reporte que creaste tú. La base lo rechaza.\n- Cambiar el estado del reporte a mano.\n- Decidir fuera de la API de custodia: solo por ella la decisión queda firmada.\n\nSi el expediente cambió mientras decidías, recárgalo y revisa de nuevo.",
+      "enlaces": [
+        "/backoffice"
+      ],
+      "preguntas": [
+        "¿Qué hago con un error de análisis?",
+        "¿Qué significa una firma inválida?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/backoffice/decision.logica.ts#validarDecision",
+        "apps/web/src/app/funcionalidades/backoffice/decision.logica.ts#ETIQUETA_CATEGORIA",
+        "docs/arquitectura/guia-estados.md",
+        "apps/web/src/app/funcionalidades/backoffice/README.md"
+      ]
+    },
+    {
+      "id": "personal.error-analisis",
+      "titulo": "Error de análisis y devolución",
+      "audiencia": "personal",
+      "palabras_clave": [
+        "error de análisis",
+        "error técnico",
+        "devolver",
+        "reanálisis",
+        "falló el análisis",
+        "incompleto",
+        "fallido",
+        "corrida",
+        "rechazar sin score",
+        "reintentar",
+        "cola"
+      ],
+      "contenido": "**Error de análisis** (ciudadano: «Error técnico») significa que el análisis no pudo completarse después de varios intentos. La evidencia está a salvo, pero no hay un resultado sobre el que decidir.\n\nQué hacer:\n\n1. Consulta el motivo del error en la trazabilidad del análisis.\n2. Corregida la causa (worker caído, modelo no disponible, configuración), **devuelve** el caso con categoría y motivo. Se crea una corrida nueva y se analiza otra vez.\n\nQué no hacer:\n\n- Aprobar o rechazar sin un resultado del análisis.\n- Devolver una y otra vez sin que cambie nada.\n- Pedir que alguien cambie el estado a mano.\n\nSi el reporte vuelve a «Error de análisis» después de una devolución cuyo reanálisis falló, la única salida es **rechazar sin score**, con la categoría «Evidencia insuficiente» u «Otro»: el reanálisis fallido no prueba que el hecho sea falso.\n\nUna corrida «incompleto» no es una evidencia fraudulenta: una comprobación bloqueante no pudo calcularse.",
+      "enlaces": [
+        "/backoffice"
+      ],
+      "preguntas": [
+        "¿Cómo registro una decisión?",
+        "¿Qué significan las bandas del score?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/compartido/estados/estados-guia.ts#FICHAS",
+        "apps/web/src/app/compartido/estados/acciones-decision.ts#accionesPermitidas",
+        "apps/web/src/app/funcionalidades/backoffice/decision.logica.ts#CATEGORIAS_RECHAZO_SIN_SCORE",
+        "docs/arquitectura/guia-estados.md"
+      ]
+    },
+    {
+      "id": "personal.score",
+      "titulo": "Score, bandas y revisión sugerida",
+      "audiencia": "personal",
+      "palabras_clave": [
+        "score",
+        "puntaje",
+        "banda",
+        "revisión baja",
+        "revisión media",
+        "revisión alta",
+        "umbral",
+        "revisión sugerida",
+        "veto",
+        "score card",
+        "probabilidad",
+        "sc-suma",
+        "evidencia determinante",
+        "la ia sugiere"
+      ],
+      "contenido": "La score card resume la evaluación de autenticidad de la evidencia, de 0 a 100. **La IA sugiere, no dictamina**: la decisión siempre es humana.\n\n- **Revisión baja:** por debajo del umbral bajo. El sistema la descarta sin decisión humana (Descartado por el análisis).\n- **Revisión media:** requiere revisión reforzada.\n- **Revisión alta:** la evaluación no encontró motivos para dudar de la evidencia. No aprueba nada.\n\nLos umbrales vienen del perfil de ejecución vigente y la barra los marca.\n\n- Este puntaje no es una probabilidad de fraude.\n- El score del reporte es el menor de sus evidencias; la score card dice cuál fija el resultado global.\n- **Revisión sugerida:** las evidencias dan resultados distintos. Revísalas por separado antes de decidir. No cambia la banda.\n- Un veto limita el score cuando falla una comprobación grave.\n- Si la suma no cuadra, aparece «No se puede usar esta evaluación». No decidas con ella e informa el expediente con el código SC-SUMA.\n\nNunca muestres al ciudadano el score, las comprobaciones, los pesos ni los umbrales.",
+      "enlaces": [
+        "/backoffice"
+      ],
+      "preguntas": [
+        "¿Qué reviso en un expediente en revisión?",
+        "¿Cómo leo las propuestas de código?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/compartido/ui/score-card.logica.ts#PRESENTACION_BANDA",
+        "apps/web/src/app/compartido/ui/score-card.component.ts#ScoreCardComponent",
+        "docs/arquitectura/sistema-antifraude.md",
+        "docs/arquitectura/diseno-marca.md"
+      ]
+    },
+    {
+      "id": "personal.propuestas",
+      "titulo": "Propuestas de código: NeuroCNT, VLM y reglas",
+      "audiencia": "personal",
+      "palabras_clave": [
+        "propuesta",
+        "neurocnt",
+        "candidata",
+        "candidatas sustentadas",
+        "vlm",
+        "motor de reglas",
+        "regla sin cotejar",
+        "por qué se propone",
+        "código propuesto",
+        "confirma o corrige",
+        "soportes normativos",
+        "guardrails"
+      ],
+      "contenido": "El expediente muestra propuestas automáticas de código, por ejemplo «El análisis propone: C.02 literal a (confianza estimada 0,84). Confirma o corrige». **La IA sugiere, no dictamina.**\n\n- **NeuroCNT:** un modelo de visión observa hechos y otro modelo los relaciona con fragmentos normativos. Produce cero, una o varias candidatas sustentadas en los hechos y fragmentos citados. Ninguna aprueba ni sanciona.\n- Sin soporte suficiente, NeuroCNT cierra sin candidata: no fuerza una clasificación.\n- **Motor de reglas:** «La regla consultada sugiere…». Si la regla no está cotejada, o se propone pico y placa (C.14) sin una regla verificada, aparece «Regla sin cotejar».\n- La ficha de la infracción explica «¿Por qué se propone?» junto a la ficha oficial del código.\n- La propuesta preferida solo prellena el formulario. Tú confirmas código y literal con la casilla.\n- La clasificación humana aparece en su ficha «Confirmada» después de aprobar.",
+      "enlaces": [
+        "/backoffice",
+        "/backoffice/admin/catalogos"
+      ],
+      "preguntas": [
+        "¿Cómo registro una decisión?",
+        "¿Qué significan las bandas del score?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/backoffice/propuestas.logica.ts#reglaSinCotejar",
+        "apps/web/src/app/funcionalidades/backoffice/propuestas.logica.ts#propuestaPreferida",
+        "docs/arquitectura/neurocnt.md",
+        "docs/arquitectura/diseno-marca.md"
+      ]
+    },
+    {
+      "id": "personal.custodia",
+      "titulo": "Cadena de custodia, firma y sello en el expediente",
+      "audiencia": "personal",
+      "palabras_clave": [
+        "cadena de custodia",
+        "firma",
+        "firma inválida",
+        "sin firma",
+        "ed25519",
+        "sello",
+        "opentimestamps",
+        "sello pendiente",
+        "cadena rota",
+        "integridad",
+        "alarma",
+        "eventos"
+      ],
+      "contenido": "La cadena de custodia registra cada evento del expediente, encadenado por hash y secuencia, sin datos personales. La emiten la base y sus funciones, nunca el cliente.\n\n- La banda de integridad es la única afirmación de integridad del expediente.\n- **Firma Ed25519:** solo la lleva «decision_registrada» cuando la decisión se registró por la API o por una integración con clave configurada. El backoffice la verifica en tu navegador con la clave pública registrada.\n- Firma verificada: nada que hacer. Firma inválida: alarma; no confíes en la decisión y escala a administración con el número y la secuencia. Sin firma en una decisión: avisa a administración para configurar la clave; la decisión sigue siendo válida.\n- **Sello de tiempo (OpenTimestamps):** «pendiente» no es una alarma; la confirmación tarda horas.\n\nOtras alarmas: cadena rota (no decidas y escala a administración), huella del cliente que no coincide y acceso a un original fuera de la administración con motivo o del worker.",
+      "enlaces": [
+        "/backoffice/verificar",
+        "/backoffice"
+      ],
+      "preguntas": [
+        "¿Cómo verifico un expediente desde el backoffice?",
+        "¿Quién puede abrir la imagen original?"
+      ],
+      "fuentes": [
+        "docs/arquitectura/guia-estados.md",
+        "apps/web/src/app/funcionalidades/backoffice/README.md"
+      ]
+    },
+    {
+      "id": "personal.original-accesos",
+      "titulo": "Imagen redactada, original y accesos",
+      "audiencia": "personal",
+      "palabras_clave": [
+        "original",
+        "imagen original",
+        "redactada",
+        "ver original",
+        "motivo del acceso",
+        "acceso",
+        "evidencia_accedida",
+        "placa en claro",
+        "difuminada",
+        "pestaña original"
+      ],
+      "contenido": "- La vista por defecto es la imagen **redactada**: rostros y placas de terceros difuminados.\n- La placa del vehículo reportado se ve en claro solo en el backoffice. No la compartas fuera de él.\n- El **original** solo lo abre la administración, con motivo y con la API de custodia. Para el validador la pestaña está deshabilitada.\n- Para abrirlo eliges uno de tres motivos y confirmas. El acceso vence pronto y el archivo nunca se guarda.\n- Cada acceso a una evidencia queda en la cadena como «evidencia_accedida».\n- No pidas el original para adelantar una revisión.\n\nAl ciudadano solo le llega la etiqueta de su estado. Nunca le muestres el score, las comprobaciones, los pesos, los umbrales ni el motivo interno.",
+      "enlaces": [
+        "/backoffice"
+      ],
+      "preguntas": [
+        "¿Qué significa una firma inválida?",
+        "¿Qué reviso en un expediente en revisión?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/backoffice/README.md",
+        "docs/arquitectura/guia-estados.md",
+        "apps/web/src/app/funcionalidades/privacidad/contenido/politica-privacidad.ts#DOCUMENTO"
+      ]
+    },
+    {
+      "id": "personal.metricas",
+      "titulo": "Métricas del reto",
+      "audiencia": "personal",
+      "palabras_clave": [
+        "métricas",
+        "evaluación",
+        "precisión",
+        "f1",
+        "latencia",
+        "p95",
+        "operación",
+        "uso de la app",
+        "simulado",
+        "origen real",
+        "metas",
+        "corrida de evaluación"
+      ],
+      "contenido": "«Métricas del reto» tiene tres vistas:\n\n- **Evaluación** (predeterminada): la última corrida de evaluación por origen explícito, cada porcentaje con su n, las metas vigentes y la evolución por corrida.\n- **Operación:** volumen, embudo, tiempos p50 y p95, cola, mapa día por hora, bandas por acción, concordancia, integridad, sellos y firmas.\n- **Uso de la app:** solo cuenta las visitas que permitieron la medición.\n\nCómo leerlas:\n\n- El origen «real» es el predeterminado. El «simulado» va etiquetado en cada tarjeta y gráfica y nunca se mezcla con el real.\n- Sin datos, la pantalla muestra un estado vacío honesto, nunca ceros.\n- Solo la administración registra y retira corridas.",
+      "enlaces": [
+        "/backoffice/metricas"
+      ],
+      "preguntas": [
+        "¿Qué muestra el mapa de calor?",
+        "¿Qué significan las bandas del score?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/backoffice/metricas/README.md",
+        "docs/requisitos.md"
+      ]
+    },
+    {
+      "id": "personal.mapa",
+      "titulo": "Mapa de calor",
+      "audiencia": "personal",
+      "palabras_clave": [
+        "mapa",
+        "mapa de calor",
+        "celdas",
+        "zonas",
+        "k mínimo",
+        "supresión",
+        "serie",
+        "por día",
+        "por semana",
+        "dónde hay más reportes"
+      ],
+      "contenido": "El «Mapa de calor» muestra celdas agregadas de reportes sobre el límite de la ciudad.\n\n- Eliges ciudad, fechas (hasta 366 días), tamaño de celda y, si quieres, estados o códigos. Luego tocas «Consultar».\n- Solo se publica una celda con al menos k reportes. El k mínimo siempre está visible y hay un aviso cuando se suprimen celdas.\n- No hay coordenadas individuales ni puntos: ninguna ubicación de un reporte llega al navegador.\n- El mapa tiene una tabla accesible con los mismos datos.\n- La serie muestra los reportes por día o por semana, agrupados por estado o por código.\n\nLo ven la validación y la administración. La base vuelve a comprobar el rol en cada consulta.",
+      "enlaces": [
+        "/backoffice/mapa"
+      ],
+      "preguntas": [
+        "¿Qué muestran las métricas del reto?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/backoffice/mapa/README.md"
+      ]
+    },
+    {
+      "id": "personal.integracion",
+      "titulo": "Consola de integración con Innti, SSDD y Dei",
+      "audiencia": "personal",
+      "palabras_clave": [
+        "integración",
+        "mcp",
+        "innti",
+        "ssdd",
+        "dei",
+        "api key",
+        "playground",
+        "escenarios",
+        "auditoría de integración",
+        "salud",
+        "espejo rest",
+        "herramientas mcp"
+      ],
+      "contenido": "La consola llama a las mismas seis herramientas que un sistema externo, por el servidor MCP o por el espejo REST: consultar expediente, listar reportes, aprobar, rechazar, verificar integridad y estadísticas.\n\nPor cada llamada muestra la petición, la respuesta, la fila de auditoría y el evento de la cadena de custodia.\n\n- **Salud** de la API y del MCP, con la última llamada auditada. Validación y administración.\n- **Auditoría** de las llamadas de integración, filtrable. Validación y administración.\n- **Clientes**, **Playground** y **Escenarios**: solo administración. Los escenarios necesitan el modo demo.\n\nLa api key que escribes vive solo en la memoria de la pestaña y se borra al salir de la consola. Un agente no decide: sin el JWT de una persona con rol de validación, una api key no aprueba ni rechaza nada.",
+      "enlaces": [
+        "/backoffice/integracion"
+      ],
+      "preguntas": [
+        "¿Cómo verifico un expediente desde el backoffice?",
+        "¿Cómo registro una decisión?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/backoffice/integracion/README.md",
+        "docs/arquitectura/integracion.md"
+      ]
+    },
+    {
+      "id": "personal.verificacion-interna",
+      "titulo": "Verificar un expediente desde el backoffice",
+      "audiencia": "personal",
+      "palabras_clave": [
+        "verificar",
+        "verificación interna",
+        "verificar integridad",
+        "cadena íntegra",
+        "cadena rota",
+        "lector qr",
+        "copiar enlace",
+        "número de expediente",
+        "buscar expediente",
+        "purgado"
+      ],
+      "contenido": "En «Verificar» del backoffice compruebas la integridad de un expediente sin salir del backoffice.\n\n- Es la misma verificación pública, sin datos personales.\n- Buscas por número, pegas el enlace o usas el lector QR. «Verificar otro» se queda en el backoffice.\n- El QR y «Copiar enlace» dan el enlace público de verificación.\n- Desde la cabecera de un expediente, «Verificar integridad» abre esta pantalla con su número.\n- Responde por cualquier expediente numerado, decidido o no. Un número inexistente responde igual que uno sin permiso.\n- Un expediente purgado sigue verificándose.\n\nMuestra el resultado («Cadena íntegra» o «Cadena rota»), las huellas de las evidencias, los eventos, los sellos y la firma.",
+      "enlaces": [
+        "/backoffice/verificar"
+      ],
+      "preguntas": [
+        "¿Qué significa una firma inválida?",
+        "¿Qué hago si la cadena está rota?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/backoffice/README.md",
+        "apps/web/src/app/funcionalidades/verificacion/README.md",
+        "docs/arquitectura/guia-estados.md"
+      ]
+    },
+    {
+      "id": "personal.administracion",
+      "titulo": "Administración: catálogos y demás secciones",
+      "audiencia": "personal",
+      "palabras_clave": [
+        "administración",
+        "admin",
+        "catálogos",
+        "corpus cnt",
+        "publicar corpus",
+        "roles",
+        "perfiles de ejecución",
+        "configuraciones",
+        "claves de firma",
+        "clientes de integración",
+        "simulación",
+        "auditoría",
+        "sin acceso"
+      ],
+      "contenido": "La administración es solo para el rol administrador. Tiene ocho secciones: Catálogos, Roles, Perfiles de ejecución, Configuraciones, Clientes de integración, Claves de firma, Simulación y Auditoría. Abre en Catálogos. El validador ve «sin acceso».\n\n- **Catálogos:** infracciones y literales del corpus CNT con borrador local. «Revisar» muestra errores o diferencias y «Publicar» hace una sola publicación atómica.\n- **Perfiles de ejecución:** un cambio de pesos o umbrales es un perfil nuevo publicado. El vigente no se edita.\n- **Claves de firma:** solo claves públicas. Una privada se rechaza sin enviarse.\n\nToda escritura pide confirmación. Configuraciones, perfiles, clientes y claves se escriben con llamadas auditadas de la base. Las reglas de pico y placa se marcan como verificadas fila por fila.",
+      "enlaces": [
+        "/backoffice/admin/catalogos"
+      ],
+      "preguntas": [
+        "¿Cómo leo las propuestas de código?",
+        "¿Qué muestra la consola de integración?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/backoffice/admin/README.md",
+        "apps/web/src/app/funcionalidades/backoffice/admin/admin.routes.ts#SECCIONES_ADMIN",
+        "docs/arquitectura/guia-estados.md",
+        "docs/requisitos.md"
+      ]
+    }
+  ]
+}

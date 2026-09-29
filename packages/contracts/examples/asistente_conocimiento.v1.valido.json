@@ -1,0 +1,23 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/asistente_conocimiento.v1.json",
+  "description": "Ejemplo VALIDO: mapa con una ruta publica y una del personal, y una ficha publica con enlace del mapa y fuente del repo.",
+  "value": {
+    "version": "2026-09-28",
+    "rutas": [
+      { "ruta": "/como-funciona", "etiqueta": "Cómo funciona", "descripcion": "Guía de uso paso a paso.", "audiencia": "publico", "superficies": ["portal", "todo"] },
+      { "ruta": "/backoffice", "etiqueta": "Bandeja de validación", "descripcion": "Reportes pendientes de revisión humana.", "audiencia": "personal", "superficies": ["backoffice", "todo"] }
+    ],
+    "fichas": [
+      {
+        "id": "guia.pasos",
+        "titulo": "Pasos para reportar",
+        "audiencia": "publico",
+        "palabras_clave": ["reportar", "pasos", "foto"],
+        "contenido": "1. Toma la foto en vivo.\n2. Revisa y envía.\n\nUna persona revisa cada reporte.",
+        "enlaces": ["/como-funciona"],
+        "preguntas": ["¿Qué pasa después de enviar un reporte?"],
+        "fuentes": ["apps/web/src/app/funcionalidades/como-funciona/contenido/guia.ts#PASOS"]
+      }
+    ]
+  }
+}

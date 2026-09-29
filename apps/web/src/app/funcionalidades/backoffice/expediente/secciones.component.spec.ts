@@ -104,7 +104,7 @@ describe('GuiaEstadoComponent', () => {
     expect(eventos.map((e) => e.dataset['presente'])).toEqual(['true', 'false', 'false', 'false']);
     expect(porTestid('guia-eventos')?.textContent).toContain('Registrado');
     expect(porTestid('guia-eventos')?.textContent).toContain('Todavía no registrado');
-    expect(porTestid('guia-eventos')?.textContent).toContain('contactá con administración');
+    expect(porTestid('guia-eventos')?.textContent).toContain('contacta con administración');
     const pendiente = eventos.find((e) => e.dataset['presente'] === 'false');
     expect(pendiente?.getAttribute('aria-label') ?? '').not.toMatch(/error|falla|alarma/i);
     const abrir = vi.fn();

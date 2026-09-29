@@ -7,6 +7,21 @@ el esquema cambia antes que el código; breaking = versión mayor + archivo nuev
 
 ### Added
 
+- Tres contratos del asistente conversacional (change `reto1-asistente-innti`), con pareja de ejemplos
+  `.valido`/`.invalido`:
+  - `asistente_consulta.v1`: cuerpo de `POST /v1/asistente/respuestas`; `mensajes[1..24]` con `oneOf` de tres objetos
+    cerrados por `rol` (`usuario` 1..1000, `asistente` 0..2500 con `llamadas[0..4]`, `herramienta` con `llamada_id`,
+    `nombre` y `resultado` de hasta 40 propiedades) y `contexto {superficie, ruta, herramientas[0..4]}`; la ruta sin
+    consulta ni fragmento y las cuatro herramientas del dispositivo en enum cerrado. Modelo Pydantic y tipo TS
+    publicados.
+  - `asistente_evento.v1`: JSON de cada línea `data:` del `text/event-stream`; objeto raíz con `tipo` (`texto`,
+    `herramientas`, `fin`, `error`) y `allOf` de `if`/`then` que exige los campos de cada tipo y prohíbe los ajenos
+    (la raíz queda `ContratoValidado`: un `oneOf` en la raíz generaría un `RootModel`). `fin` lleva `motivo`,
+    `enlaces[0..4]` internos, `sugerencias[0..3]`, `fuentes[0..3]` y `motor {modelo, degradado, audiencia,
+    prompt_version}`. Modelo Pydantic y tipo TS publicados (`PUBLICADOS_PY`, 23 modelos; `PUBLICADOS`, 31).
+  - `asistente_conocimiento.v1`: forma del conocimiento curado del dominio (`version`, `rutas` del mapa con audiencia y
+    superficies, `fichas` con palabras clave, contenido Markdown ≤ 1600, enlaces del mapa, preguntas y 1..4 fuentes
+    del repo). Solo lo valida pytest; no se publica a Pydantic ni a TypeScript.
 - `design/quipux-tokens.json`: `color.contraste_alto.claro` y `color.contraste_alto.oscuro` (24 colores cada uno) con el
   juego de alto contraste de `apps/web/src/styles/tokens.css` (`data-contraste="alto"`: texto ≥ 7:1 y componentes
   ≥ 3:1, DA-69); `apps/web/scripts/comparar-tokens.mjs` los compara en los dos sentidos.

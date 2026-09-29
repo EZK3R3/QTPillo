@@ -138,7 +138,7 @@ describe('estados-guia — lenguaje de revisión, sin detalle técnico', () => {
   });
 
   it('la orientación de hitos pendientes escala a administración sin declarar falla automática', () => {
-    expect(ORIENTACION_EVENTOS_PENDIENTES).toContain('contactá con administración');
+    expect(ORIENTACION_EVENTOS_PENDIENTES).toContain('contacta con administración');
     expect(ORIENTACION_EVENTOS_PENDIENTES).toContain('persona técnica');
     expect(ORIENTACION_EVENTOS_PENDIENTES).toContain('todavía no estén registrados no significa automáticamente que haya un problema');
     // Ningún evento convierte por sí solo su ausencia en una condición de falla o alarma.
@@ -169,6 +169,19 @@ describe('estados-guia — lenguaje de revisión, sin detalle técnico', () => {
     expect(visibles).not.toContain('por qué vía');
     expect(visibles).not.toMatch(/\bbandas?\b/i);
   });
+
+  it('tutea, como pide la marca: sin voseo en ningún texto visible', () => {
+    const visibles = [
+      ORIENTACION_EVENTOS_PENDIENTES,
+      ...Object.values(GUIA_ESTADOS).flatMap((f) => [f.significado, f.siguiente_paso, ...f.que_hacer, ...f.que_no_hacer]),
+      ...Object.values(GUIA_ESTADOS_ANALISIS).flatMap((f) => [f.significado, f.que_hacer, f.que_no_hacer]),
+      ...Object.values(GUIA_EVENTOS_CUSTODIA).flatMap((f) => [f.que_ocurrio, f.que_comprobar, f.cuando_pedir_ayuda]),
+      ...GUIA_NUNCA.flatMap((r) => [r.regla, r.porque]),
+    ].join(' ');
+    expect(visibles).not.toMatch(/\b(vos|necesitás|contactá|podés|tenés|querés|revisá|confirmá|consultá|pedí|indicá)\b/iu);
+    expect(ORIENTACION_EVENTOS_PENDIENTES).toContain('Si necesitas más información, contacta con administración');
+    expect(GUIA_ESTADOS.en_revision.que_no_hacer).toContain('Decidir un reporte que tú mismo creaste.');
+  });
 });
 
 describe('estados-guia — ciclo de vida (§1) y «qué no hacer nunca» (§7)', () => {
@@ -178,13 +191,29 @@ describe('estados-guia — ciclo de vida (§1) y «qué no hacer nunca» (§7)',
     for (const destinos of Object.values(TRANSICIONES)) for (const d of destinos) expect(estados.has(d)).toBe(true);
   });
 
-  it('las decisiones humanas solo salen de en_revision (y devolver de error_analisis); purgado es terminal', () => {
+  it('las decisiones humanas salen de en_revision y, de error_analisis, solo devolver o rechazar; purgado es terminal', () => {
     expect(transicionPermitida('en_revision', 'aprobado')).toBe(true);
     expect(transicionPermitida('error_analisis', 'devuelto')).toBe(true);
+    // Tras un reanálisis fallido la única salida es rechazar sin resultado del análisis (guia-estados.md §1).
+    expect(TRANSICIONES.error_analisis).toEqual(['en_analisis', 'devuelto', 'rechazado']);
+    expect(transicionPermitida('error_analisis', 'aprobado')).toBe(false);
+    expect(transicionPermitida('error_analisis', 'duplicado')).toBe(false);
     expect(transicionPermitida('en_analisis', 'aprobado')).toBe(false);
     expect(transicionPermitida('recibido', 'en_revision')).toBe(false);
     expect(TRANSICIONES.purgado).toEqual([]);
     expect(transicionPermitida('zz', 'aprobado')).toBe(false);
+  });
+
+  it('error de análisis: devolver en el primer error y rechazar sin resultado del análisis, con «Evidencia insuficiente» u «Otro», si el reanálisis falla', () => {
+    const ficha = GUIA_ESTADOS.error_analisis;
+    const texto = [...ficha.que_hacer, ...ficha.que_no_hacer, ficha.siguiente_paso].join(' ');
+    expect(texto).not.toContain('Aprobar o rechazar sin un resultado del análisis');
+    expect(ficha.que_hacer.join(' ')).toContain('En el primer error');
+    expect(ficha.que_hacer.join(' ')).toContain('rechazar sin resultado del análisis, con la categoría «Evidencia insuficiente» u «Otro»');
+    expect(ficha.que_no_hacer).toContain('Rechazar en el primer error: primero se devuelve para un nuevo análisis.');
+    expect(ficha.que_no_hacer).toContain('Aprobar o marcar como duplicado.');
+    expect(ficha.siguiente_paso).toContain('una persona lo rechaza y el caso se cierra');
+    expect(GUIA_ESTADOS.rechazado.significado).toContain('cuando un nuevo análisis también falló');
   });
 
   it('cada regla de §7 dice qué y por qué', () => {

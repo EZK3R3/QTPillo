@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import time
+from pathlib import Path
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -23,6 +24,7 @@ import dobles_dominio as d
 from jwt import PyJWK
 
 from qtpillo_api.seguridad.jwt import JwksEstatico
+from qtpillo_dominio.asistente import cargar_conocimiento
 from qtpillo_dominio.identidad import Usuario
 
 # ----------------------------------------------------------------------------- entorno de prueba
@@ -109,6 +111,43 @@ class JwksContador:
 
 def usuario(uid: UUID = d.UID, *, anonimo: bool = False) -> Usuario:
     return Usuario(uid=uid, anonimo=anonimo, jwt=token(uid, anonimo=anonimo), claims={"sub": str(uid), "role": "authenticated", "is_anonymous": anonimo})
+
+
+# ----------------------------------------------------------------------------- asistente
+
+#: Conocimiento de prueba del asistente (el real lo mantiene el contenido curado del dominio).
+CONOCIMIENTO_MINIMO = cargar_conocimiento(Path(__file__).resolve().parents[3] / "packages/dominio/tests/fixtures/conocimiento_minimo.json")
+
+
+@dataclass
+class RolesFalsos:
+    """`ConsultorRoles`: rol por uid (sin entrada → `None`); cuenta las consultas para probar la caché."""
+
+    roles: dict[UUID, str] = field(default_factory=dict)
+    llamadas: list[UUID] = field(default_factory=list)
+    falla: bool = False
+
+    def rol_de(self, usuario: Usuario) -> str | None:
+        self.llamadas.append(usuario.uid)
+        if self.falla:
+            raise RuntimeError("base no disponible")
+        return self.roles.get(usuario.uid)
+
+
+@dataclass
+class MotorGuionadoApi:
+    """`MotorConversacional` de prueba: cada petición consume un guion de fragmentos (o excepciones)."""
+
+    guiones: list[list[Any]] = field(default_factory=list)
+    modelo: str = "innti-dev"
+    peticiones: list[Any] = field(default_factory=list)
+
+    def transmitir(self, peticion: Any):  # noqa: ANN201 — generador de FragmentoMotor
+        self.peticiones.append(peticion)
+        for paso in self.guiones.pop(0):
+            if isinstance(paso, BaseException):
+                raise paso
+            yield paso
 
 
 # ----------------------------------------------------------------------------- psycopg falso
@@ -229,6 +268,9 @@ def cuerpo_json(peticion: httpx.Request) -> Any:
 
 
 __all__ = [
+    "CONOCIMIENTO_MINIMO",
+    "MotorGuionadoApi",
+    "RolesFalsos",
     "ANON_KEY",
     "CLAVE_RECIBOS_B64",
     "EMISOR",

@@ -1,0 +1,156 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/asistente_evento.v1.json",
+  "title": "asistente_evento.v1",
+  "description": "Evento de la respuesta en streaming de POST /v1/asistente/respuestas: el JSON de cada línea data: del text/event-stream. tipo decide los campos: texto (fragmento incremental de la respuesta en Markdown), herramientas (la web las ejecuta en el dispositivo y reenvía el historial con los resultados), fin (cierre con enlaces internos permitidos, sugerencias, fichas de conocimiento usadas y datos del motor) y error (cierre por falla después de empezar a transmitir). Cada respuesta termina con exactamente un evento fin o error. Sin datos personales, score, señales, pesos ni umbrales.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["tipo"],
+  "properties": {
+    "tipo": { "type": "string", "enum": ["texto", "herramientas", "fin", "error"] },
+    "texto": {
+      "description": "Fragmento de la respuesta en Markdown, sin emojis.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000
+    },
+    "llamadas": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4,
+      "items": { "$ref": "#/$defs/llamada" }
+    },
+    "motivo": {
+      "description": "completo: respuesta terminada; herramientas: la web debe ejecutar las llamadas y reenviar; degradado: respuesta de la guía sin IA; limite_herramientas: se alcanzó el máximo de rondas y el modelo respondió sin herramientas.",
+      "type": "string",
+      "enum": ["completo", "herramientas", "degradado", "limite_herramientas"]
+    },
+    "enlaces": {
+      "description": "Rutas internas permitidas para la audiencia y la superficie, con la etiqueta del mapa del sitio.",
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 4,
+      "items": { "$ref": "#/$defs/enlace" }
+    },
+    "sugerencias": {
+      "description": "Preguntas de seguimiento deterministas tomadas de las fichas más afines.",
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 3,
+      "items": { "type": "string", "minLength": 1, "maxLength": 120 }
+    },
+    "fuentes": {
+      "description": "Fichas del conocimiento curado en que se apoya la respuesta.",
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 3,
+      "items": { "$ref": "#/$defs/fuente" }
+    },
+    "motor": { "$ref": "#/$defs/motor" },
+    "code": {
+      "description": "Código estable del error (por ejemplo motor_interrumpido).",
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 61,
+      "pattern": "^[a-z][a-z0-9_]{2,60}$"
+    },
+    "detail": {
+      "description": "Explicación para la persona, sin datos internos.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "tipo": { "const": "texto" } }, "required": ["tipo"] },
+      "then": {
+        "required": ["texto"],
+        "not": { "anyOf": [
+          { "required": ["llamadas"] }, { "required": ["motivo"] }, { "required": ["enlaces"] }, { "required": ["sugerencias"] },
+          { "required": ["fuentes"] }, { "required": ["motor"] }, { "required": ["code"] }, { "required": ["detail"] }
+        ] }
+      }
+    },
+    {
+      "if": { "properties": { "tipo": { "const": "herramientas" } }, "required": ["tipo"] },
+      "then": {
+        "required": ["llamadas"],
+        "not": { "anyOf": [
+          { "required": ["texto"] }, { "required": ["motivo"] }, { "required": ["enlaces"] }, { "required": ["sugerencias"] },
+          { "required": ["fuentes"] }, { "required": ["motor"] }, { "required": ["code"] }, { "required": ["detail"] }
+        ] }
+      }
+    },
+    {
+      "if": { "properties": { "tipo": { "const": "fin" } }, "required": ["tipo"] },
+      "then": {
+        "required": ["motivo", "enlaces", "sugerencias", "fuentes", "motor"],
+        "not": { "anyOf": [
+          { "required": ["texto"] }, { "required": ["llamadas"] }, { "required": ["code"] }, { "required": ["detail"] }
+        ] }
+      }
+    },
+    {
+      "if": { "properties": { "tipo": { "const": "error" } }, "required": ["tipo"] },
+      "then": {
+        "required": ["code"],
+        "not": { "anyOf": [
+          { "required": ["texto"] }, { "required": ["llamadas"] }, { "required": ["motivo"] }, { "required": ["enlaces"] },
+          { "required": ["sugerencias"] }, { "required": ["fuentes"] }, { "required": ["motor"] }
+        ] }
+      }
+    }
+  ],
+  "$defs": {
+    "nombre_herramienta": {
+      "type": "string",
+      "enum": ["consultar_infracciones", "consultar_pico_y_placa", "verificar_expediente", "consultar_cifras_publicas"]
+    },
+    "llamada": {
+      "description": "Llamada a una herramienta validada por el dominio: nombre ofrecido y argumentos que cumplen su esquema.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "nombre", "argumentos"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9_-]{1,64}$" },
+        "nombre": { "$ref": "#/$defs/nombre_herramienta" },
+        "argumentos": {
+          "type": "object",
+          "maxProperties": 8,
+          "additionalProperties": { "type": ["string", "integer", "boolean"], "maxLength": 60 }
+        }
+      }
+    },
+    "enlace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ruta", "etiqueta"],
+      "properties": {
+        "ruta": { "type": "string", "minLength": 1, "maxLength": 160, "pattern": "^/([A-Za-z0-9_.-][A-Za-z0-9/_.-]{0,158})?$" },
+        "etiqueta": { "type": "string", "minLength": 1, "maxLength": 80 }
+      }
+    },
+    "fuente": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "titulo"],
+      "properties": {
+        "id": { "type": "string", "minLength": 3, "maxLength": 60, "pattern": "^[a-z0-9.-]{3,60}$" },
+        "titulo": { "type": "string", "minLength": 1, "maxLength": 80 }
+      }
+    },
+    "motor": {
+      "description": "modelo: identificador del modelo que respondió, null en la guía sin IA; prompt_version: 12 hexadecimales del prompt estable.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["modelo", "degradado", "audiencia", "prompt_version"],
+      "properties": {
+        "modelo": { "type": ["string", "null"], "minLength": 1, "maxLength": 60 },
+        "degradado": { "type": "boolean" },
+        "audiencia": { "type": "string", "enum": ["publico", "personal"] },
+        "prompt_version": { "type": "string", "minLength": 12, "maxLength": 12, "pattern": "^[a-f0-9]{12}$" }
+      }
+    }
+  }
+}

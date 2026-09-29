@@ -33,7 +33,7 @@ export const ROTULO_HITO_PENDIENTE = 'Todavía no registrado';
 
 /** Orientación única ante hitos que aún no aparecen; la ausencia no es una falla. */
 export const ORIENTACION_EVENTOS_PENDIENTES =
-  'Algunos hitos aparecen solo cuando el caso llega a esa etapa. Que todavía no estén registrados no significa automáticamente que haya un problema. Si necesitás más información, contactá con administración para que te ayude o te derive con una persona técnica.';
+  'Algunos hitos aparecen solo cuando el caso llega a esa etapa. Que todavía no estén registrados no significa automáticamente que haya un problema. Si necesitas más información, contacta con administración para que te ayude o te derive con una persona técnica.';
 
 export interface GuiaEstado {
   readonly estado: EstadoReporte;
@@ -108,11 +108,21 @@ const FICHAS: Readonly<Record<EstadoReporte, FichaEstado>> = {
   },
   error_analisis: {
     etiqueta_personal: 'Error de análisis',
-    significado: 'El análisis no pudo completarse después de varios intentos. La evidencia está a salvo, pero por ahora no hay un resultado sobre el que decidir.',
+    significado: 'El análisis no pudo completarse después de varios intentos. La evidencia está a salvo, pero no hay un resultado del análisis sobre el que decidir el fondo del caso.',
     actualizado_por: 'el sistema',
-    que_hacer: ['Consultar el motivo del error en la trazabilidad.', 'Si corresponde, devolver el caso con categoría y motivo para que se analice de nuevo.'],
-    que_no_hacer: ['Aprobar o rechazar sin un resultado del análisis.', 'Devolver una y otra vez sin que cambie nada.', 'Intentar saltar el análisis para decidir directamente.'],
-    siguiente_paso: 'Si una persona devuelve el caso, se analiza de nuevo.',
+    que_hacer: [
+      'Consultar el motivo del error en la trazabilidad.',
+      'En el primer error, una vez corregida la causa, devolver el caso con categoría y motivo para que se analice de nuevo.',
+      'Si el nuevo análisis también falla, rechazar sin resultado del análisis, con la categoría «Evidencia insuficiente» u «Otro» y un motivo que explique el cierre: es la única salida.',
+    ],
+    que_no_hacer: [
+      'Aprobar o marcar como duplicado.',
+      'Rechazar en el primer error: primero se devuelve para un nuevo análisis.',
+      'Rechazar con una categoría que acuse manipulación o que diga que no hubo infracción: sin resultado del análisis no hay con qué sostenerla.',
+      'Devolver una y otra vez sin corregir la causa.',
+      'Pedir que alguien cambie el estado del caso a mano para saltar el análisis.',
+    ],
+    siguiente_paso: 'Si una persona devuelve el caso, se analiza de nuevo. Si ese nuevo análisis también falla, una persona lo rechaza y el caso se cierra.',
     eventos_custodia: ['analisis_fallido', 'estado_cambiado', 'decision_registrada', 'analisis_encolado'],
   },
   en_revision: {
@@ -126,7 +136,7 @@ const FICHAS: Readonly<Record<EstadoReporte, FichaEstado>> = {
     ],
     que_no_hacer: [
       'Aprobar solo por el resultado de la IA, sin revisar.',
-      'Decidir un reporte que creaste vos mismo.',
+      'Decidir un reporte que tú mismo creaste.',
       'Pedir la imagen original sin motivo.',
       'Compartir la placa fuera del backoffice.',
     ],
@@ -153,7 +163,8 @@ const FICHAS: Readonly<Record<EstadoReporte, FichaEstado>> = {
   },
   rechazado: {
     etiqueta_personal: 'Rechazado',
-    significado: 'Una persona concluyó que la infracción no procede. Al ciudadano se le comunica «No procede», sin acusación.',
+    significado:
+      'Una persona concluyó que la infracción no procede: al revisar el caso o, cuando un nuevo análisis también falló, al cerrarlo sin resultado del análisis. Al ciudadano se le comunica «No procede», sin acusación.',
     actualizado_por: 'una persona que revisa',
     que_hacer: ['Consultar el registro de la decisión y, si corresponde, su sello de tiempo.'],
     que_no_hacer: ['Comunicar al ciudadano el motivo interno o la categoría.'],
@@ -223,7 +234,8 @@ export function etiquetaPersonal(estado: string | null | undefined): string {
 export const TRANSICIONES: Readonly<Record<EstadoReporte, readonly EstadoReporte[]>> = {
   recibido: ['en_analisis', 'duplicado'],
   en_analisis: ['en_revision', 'descartado', 'error_analisis', 'duplicado'],
-  error_analisis: ['en_analisis', 'devuelto'],
+  // `rechazado`: decisión humana tras un reanálisis fallido (guia-estados.md §1), sin resultado del análisis.
+  error_analisis: ['en_analisis', 'devuelto', 'rechazado'],
   en_revision: ['aprobado', 'rechazado', 'devuelto', 'duplicado'],
   devuelto: ['en_analisis'],
   aprobado: ['purgado'],

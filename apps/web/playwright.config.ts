@@ -8,9 +8,10 @@ import { defineConfig, devices, type PlaywrightTestConfig } from '@playwright/te
  * Los proyectos cubren escritorio (backoffice) y móvil (PWA ciudadana).
  *
  * Gate de producción (`pnpm --filter web e2e:produccion`, o `QX_E2E_PRODUCCION=1`): solo
- * `e2e/produccion.spec.ts` y `e2e/pwa.spec.ts` (PWA instalable, sin sesión), contra `dist/web/browser` servido
+ * `e2e/produccion.spec.ts`, `e2e/pwa.spec.ts` (PWA instalable, sin sesión) y `e2e/asistente.spec.ts` (asistente con la
+ * API, Supabase y Realtime interceptados; necesita un build con `PUBLIC_API_URL`), contra `dist/web/browser` servido
  * por `scripts/servir-dist.mjs` en 4321 con las cabeceras de hosting; no levanta `ng serve`. El resto de la suite
- * nunca corre esos dos specs.
+ * nunca corre esos specs.
  */
 const produccion =
   process.env['npm_lifecycle_event'] === 'e2e:produccion' ||
@@ -24,7 +25,7 @@ const produccion =
 const PUERTO_SERVE = Number.parseInt(process.env['QX_E2E_PUERTO'] ?? '4200', 10);
 const URL_SERVE = `http://localhost:${PUERTO_SERVE}`;
 
-const SPECS_PRODUCCION = ['produccion.spec.ts', 'pwa.spec.ts'];
+const SPECS_PRODUCCION = ['produccion.spec.ts', 'pwa.spec.ts', 'asistente.spec.ts'];
 
 const gateProduccion: Pick<PlaywrightTestConfig, 'projects' | 'webServer'> & {
   testMatch: string[];

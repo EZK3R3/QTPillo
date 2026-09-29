@@ -8,11 +8,15 @@ Convenciones para los adaptadores:
   `qtpillo_api`; `FirmadorUrls` es el único punto que usa `service_role` y solo en `/storage/v1/object/sign`.
 - La criptografía (HMAC del recibo, sha256, Ed25519) vive fuera: `EmisorRecibos`, `VerificadorRecibos`, `Huella`,
   `FirmadorEventos`.
+- `MotorConversacional` es el modelo de lenguaje del asistente: recibe una `PeticionMotor` neutra (sin formato de
+  proveedor) y devuelve fragmentos en orden. Sus fallos son `ErrorDominio(code, "dependencia")` con `code` en
+  `CODES_MOTOR`, sin cuerpo de respuesta, URL ni secreto.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal, Protocol
 from uuid import UUID
@@ -276,17 +280,103 @@ class VerificadorRecibos(Protocol):
     def verificar(self, recibo: str, ahora: datetime) -> DatosRecibo: ...
 
 
+# ---------------------------------------------------------------------------------------------- asistente
+
+RolMotor = Literal["sistema", "usuario", "asistente", "herramienta"]
+CODES_MOTOR = ("motor_no_disponible", "motor_interrumpido", "motor_rechazo")
+"""`motor_no_disponible`: no hubo respuesta utilizable (red, tiempo, 5xx, 429 tras el reintento); `motor_interrumpido`:
+la transmisión se cortó después de empezar; `motor_rechazo`: el proveedor rechazó la petición (4xx sin reintento)."""
+
+
+@dataclass(frozen=True)
+class LlamadaMotor:
+    """Llamada a herramienta: la que pide el modelo (argumentos JSON tal como llegaron) o la del historial ya validada."""
+
+    id: str
+    nombre: str
+    argumentos_json: str
+
+
+@dataclass(frozen=True)
+class MensajeMotor:
+    """Mensaje neutro para el motor. `herramienta` lleva `llamada_id`, `nombre` y el resultado JSON en `texto`."""
+
+    rol: RolMotor
+    texto: str = ""
+    llamadas: tuple[LlamadaMotor, ...] = ()
+    llamada_id: str | None = None
+    nombre: str | None = None
+
+
+@dataclass(frozen=True)
+class HerramientaMotor:
+    """Herramienta ofrecida al modelo: nombre, descripción y JSON Schema de sus parámetros."""
+
+    nombre: str
+    descripcion: str
+    parametros: Mapping[str, object] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class PeticionMotor:
+    """Mensajes en orden (los de sistema primero) y herramientas ofrecidas; sin herramientas, el modelo responde texto."""
+
+    mensajes: tuple[MensajeMotor, ...]
+    herramientas: tuple[HerramientaMotor, ...] = ()
+
+
+@dataclass(frozen=True)
+class TextoMotor:
+    """Fragmento de texto de la respuesta, en el orden en que llega."""
+
+    texto: str
+
+
+@dataclass(frozen=True)
+class FinMotor:
+    """Cierre de una transmisión completa; tokens y modelo solo si el proveedor los informó."""
+
+    modelo: str | None = None
+    motivo: str | None = None
+    tokens_entrada: int | None = None
+    tokens_salida: int | None = None
+
+
+FragmentoMotor = TextoMotor | LlamadaMotor | FinMotor
+
+
+class MotorConversacional(Protocol):
+    """Modelo de lenguaje del asistente en streaming.
+
+    Contrato: produce `TextoMotor` a medida que llegan, luego cada `LlamadaMotor` completa y por último un `FinMotor`.
+    Antes del primer fragmento puede reintentar; después nunca. Cualquier fallo es `ErrorDominio` con `tipo`
+    `dependencia` y `code` en `CODES_MOTOR`.
+    """
+
+    def transmitir(self, peticion: PeticionMotor) -> Iterator[FragmentoMotor]: ...
+
+
 __all__ = [
+    "CODES_MOTOR",
     "AlmacenOriginales",
     "Auditor",
     "CalendarioSellos",
     "EmisorRecibos",
+    "FinMotor",
     "FirmadorEventos",
     "FirmadorUrls",
+    "FragmentoMotor",
+    "HerramientaMotor",
     "Huella",
+    "LlamadaMotor",
+    "MensajeMotor",
+    "MotorConversacional",
+    "PeticionMotor",
     "Reloj",
     "RepositorioServicio",
     "RepositorioUsuario",
     "ResultadoSubida",
+    "RolMotor",
+    "TextoMotor",
     "VerificadorRecibos",
 ]

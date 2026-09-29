@@ -6,7 +6,7 @@ coincida con la base. Audiencia: el personal; el ciudadano solo ve la etiqueta c
 
 | archivo | qué exporta |
 |---|---|
-| `acciones-decision.ts` | `AccionDecision`, `ACCIONES` y `accionesPermitidas(estado)` (decidir solo desde `en_revision`; `devolver` también desde `error_analisis`). `backoffice/decision.logica.ts` los reexporta |
+| `acciones-decision.ts` | `AccionDecision`, `ACCIONES` y `accionesPermitidas(estado, errorAnalisisRecurrente?)` (decidir desde `en_revision`; desde `error_analisis`, `devolver` en el primer error y solo `rechazar`, sin resultado del análisis y con «Evidencia insuficiente» u «Otro», cuando el reanálisis de una devolución volvió a fallar). `backoffice/decision.logica.ts` los reexporta |
 | `estados-guia.ts` | `GUIA_ESTADOS` (`Record<estado_reporte, GuiaEstado>`: `etiqueta_personal`, `etiqueta_ciudadana` y `tono` **derivados** de `presentarEstado()`, `significado`, `quien_lo_produce`, `que_hacer[]`, `que_no_hacer[]`, `acciones_permitidas` **derivadas** de `accionesPermitidas()`, `siguiente_paso`, `eventos_custodia[]`), `guiaEstado()`, `etiquetaPersonal()`; `GUIA_ESTADOS_ANALISIS` (`Record<estado_analisis, …>`: `significado`, `que_hacer`, `que_no_hacer`); `GUIA_EVENTOS_CUSTODIA` (`Record<accion_custodia, …>`: `significado`, `emisor`, `firmado` —solo `decision_registrada`—, `que_revisar`, `alarmas`); `TRANSICIONES` y `transicionPermitida(de, a)` (ciclo de vida de §1: la cadena marca como alarma un `estado_cambiado` fuera del diagrama); `GUIA_NUNCA` («Qué no hacer nunca», §7) |
 
 `estados-guia.spec.ts` compara las claves con los enums generados (`Constants.public.Enums`): un valor nuevo de

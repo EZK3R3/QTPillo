@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import importlib.util
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -53,6 +54,8 @@ class Mundo:
     firmador_urls: d.FirmadorUrlsFalso
     firmador_eventos: d.FirmadorEventosFalso | None
     calendario: d.CalendarioFalso | None
+    motor_asistente: Any = None
+    roles: da.RolesFalsos = field(default_factory=da.RolesFalsos)
 
     def adaptadores(self) -> Adaptadores:
         return Adaptadores(
@@ -66,6 +69,8 @@ class Mundo:
             verificador=self.recibos,
             firmador_eventos=self.firmador_eventos,
             calendario=self.calendario,
+            motor_asistente=self.motor_asistente,
+            roles=self.roles,
         )
 
 
@@ -99,7 +104,7 @@ def mundo() -> Mundo:
 
 @pytest.fixture
 def app(config: Configuracion, mundo: Mundo, verificador_jwt: VerificadorJwt):
-    return crear_app(config, mundo.adaptadores(), verificador_jwt=verificador_jwt)
+    return crear_app(config, mundo.adaptadores(), verificador_jwt=verificador_jwt, conocimiento_asistente=da.CONOCIMIENTO_MINIMO)
 
 
 @pytest.fixture

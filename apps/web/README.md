@@ -21,6 +21,7 @@ Dueño: `QTPILLO-WEB-EXPERT`.
 | Consola de integración | `/backoffice/integracion`, `/auditoria`, `/clientes`, `/playground`, `/escenarios` | V/A: salud de la API y del servidor MCP con sondeo y auditoría de las llamadas `integracion.*` y `mcp.*` (sin IP, agente, actor ni detalle; el validador solo ve las suyas). Solo administrador: clientes, playground de las seis herramientas por MCP o por el espejo REST con la api key **solo en memoria**, y los diez escenarios del contrato de un clic con el modo demo (DA-43, DA-53). Cada llamada muestra petición → respuesta → fila de auditoría → evento de custodia |
 | PWA instalable | todas salvo el modo documento y `/reportar` | manifest con `id`, capturas y atajos (Reportar, Mis reportes, Verificar; funcionan sin sesión), aviso de instalación propio tras la primera interacción con hoja de pasos en iOS y descarte de 14 días, aviso de versión nueva con confirmación (`compartido/pwa`, DA-45, DA-46) |
 | Verificación | `/verificar`, `/verificar/:expediente` | documento público sin datos personales con integridad, evidencias, cadena, sellos, firma, QR e impresión |
+| Asistente | botón fijo abajo a la derecha en el portal y en el backoffice (sección [Asistente](#asistente)) | panel de conversación con la IA de Innti por `services/api` en streaming: dudas de uso, estados, privacidad, verificación, infracciones y pico y placa, con enlaces internos; herramientas que corren en el dispositivo, placa que no sale del teléfono y nada guardado (DA-72) |
 
 Límites vigentes (correo del remoto sin código, CAPTCHA sin activar, decisión firmada e2e pendiente de expedientes en revisión,
 datos normativos por verificar, marca provisional): [`docs/arquitectura/web.md`](../../docs/arquitectura/web.md) §16 y
@@ -61,7 +62,7 @@ hora) de forma atómica (`set -o noclobber`) y borrarlo al terminar; si existe, 
 | `pnpm --filter web test` | guarda → entorno → `ng test` (Vitest, jsdom, `maxWorkers: '25%'`) |
 | `pnpm --filter web build [--configuration development]` | guarda → `scripts/construir.mjs`: entorno en modo producción (o desarrollo si la configuración lo es) → modelo del detector (`descargar-detector.mjs`) → `ng build` con las mismas opciones → `apps/web/dist/web/browser`. Con `PUBLIC_API_URL` loopback, producción termina con exit 1 (DA-30) y `development` usa el índice de desarrollo |
 | `pnpm --filter web e2e` | guarda → `playwright test` (levanta `ng serve` en 4200 o reutiliza uno fuera de CI); no pasa `--workers` a Playwright: ver «Pruebas» |
-| `pnpm --filter web e2e:produccion` | tras `build`: guarda → `playwright test` solo con `e2e/produccion.spec.ts` y `e2e/pwa.spec.ts` contra `dist/web/browser` servido por `scripts/servir-dist.mjs` (127.0.0.1:4321, cabeceras de hosting); rutas públicas sin sesión, manifest y service worker servidos y aviso de instalación de la PWA |
+| `pnpm --filter web e2e:produccion` | tras `build`: guarda → `playwright test` solo con `e2e/produccion.spec.ts`, `e2e/pwa.spec.ts` y `e2e/asistente.spec.ts` contra `dist/web/browser` servido por `scripts/servir-dist.mjs` (127.0.0.1:4321, cabeceras de hosting); rutas públicas sin sesión, manifest y service worker servidos, aviso de instalación de la PWA y el asistente con el stream simulado |
 | `pnpm --filter web verificar-chunks` | tras un build con `--stats-json`: falla si `echarts`, `zrender`, `ngx-echarts`, `@cfworker` o `@mediapipe` entran en el bundle inicial (los scripts que carga `dist/web/browser/index.html` y sus importaciones estáticas) |
 | `pnpm --filter web umbral-cobertura` | tras `ng test --coverage`: aplica `scripts/umbrales-cobertura.json` sobre `coverage/web/coverage-summary.json` (DA-31); `--capa <nombre>` evalúa una sola capa; una capa o un patrón sin archivos falla; los umbrales solo pueden subir respecto a los pisos de DA-31 y a `origin/development`, y ninguna capa pierde patrones ni cambia de modo |
 | `pnpm --filter web contraste` | mide en `tokens.css` los 40 pares WCAG de texto (≥ 4,5:1) y el anillo de foco (≥ 3:1) en claro y oscuro, y el juego de alto contraste (`data-contraste="alto"`: 68 pares de texto ≥ 7:1 y 58 de componentes ≥ 3:1) en claro y oscuro |
@@ -96,7 +97,7 @@ un valor vacío en `.env` (`PUBLIC_API_URL=`) cuenta como no definido y deja pas
 | `PUBLIC_SUPABASE_URL` | `https://<ref>.supabase.co` o vacío | vacío = la app arranca sin datos (`SupabaseService.configurado = false`) |
 | `PUBLIC_SUPABASE_ANON_KEY` | clave anon/publishable | `sb_publishable_…` o un JWT con `role = anon` (la guarda decodifica el payload); la RLS es la barrera real |
 | `PUBLIC_INGESTA_ADAPTADOR` | `rpc` (por defecto) o `api` | `rpc`: la web sube los originales a Storage y llama a `crear_reporte()` por PostgREST; `api` (DA-20, DA-21): `POST /v1/reportes/{id}/originales` por foto con nombre estable y recibo, y `POST /v1/reportes` con `Qtpillo-Recibos` (exige `PUBLIC_API_URL` y la API en marcha). `e2e/api-local.spec.ts` exige `api`; `e2e/captura.spec.ts` asume `rpc` |
-| `PUBLIC_API_URL` | vacío, `https://…` o `http://localhost` / `http://127.0.0.1` (`.env.example`: `http://localhost:8000`) | `https://`: su origen debe estar en `connect-src` de `src/index.html`. Loopback (API local): solo desarrollo; el origen entra en `src/index.desarrollo.html`, que usa la configuración `development` (`ng serve`, `ng test`, `build --configuration development`); `src/index.html` nunca lleva `http://` y un build de producción con loopback (`check`, `build`) termina con exit 1 (DA-30): para esos gates déjala vacía o usa `https://`. `ng serve` lee el índice de desarrollo al arrancar: tras cambiarla, regenera el entorno y reinícialo. Con URL, la pestaña «original» del administrador y las decisiones por la API quedan disponibles |
+| `PUBLIC_API_URL` | vacío, `https://…` o `http://localhost` / `http://127.0.0.1` (`.env.example`: `http://localhost:8000`) | Sin ella no hay asistente. `https://`: su origen debe estar en `connect-src` de `src/index.html`. Loopback (API local): solo desarrollo; el origen entra en `src/index.desarrollo.html`, que usa la configuración `development` (`ng serve`, `ng test`, `build --configuration development`); `src/index.html` nunca lleva `http://` y un build de producción con loopback (`check`, `build`) termina con exit 1 (DA-30): para esos gates déjala vacía o usa `https://`. `ng serve` lee el índice de desarrollo al arrancar: tras cambiarla, regenera el entorno y reinícialo. Con URL, la pestaña «original» del administrador y las decisiones por la API quedan disponibles |
 | `PUBLIC_DECISION_ADAPTADOR` | vacío (recomendado), `api` o `insert` | camino de las decisiones humanas (DA-22); la decisión exige la API de custodia. Sin definir toma `api` cuando hay `PUBLIC_API_URL` y, sin ella, cae en `insert` con aviso para que el build siga en verde, pero con el INSERT directo de `decisiones` revocado a las sesiones (migración 50) ese camino no registra decisiones y termina en `DEC-SOLO-API`. `api` explícito sin `PUBLIC_API_URL` termina con exit 1. Para decidir desde una web local hay que arrancar la API y fijar su URL |
 | `PUBLIC_CAPTCHA_PROVEEDOR` | vacío (por defecto) o `turnstile` | proveedor de CAPTCHA con nombre neutral (DA-19); va junto con la clave |
 | `PUBLIC_CAPTCHA_SITE_KEY` | vacío (por defecto) o clave pública del sitio | con clave, `https://challenges.cloudflare.com` debe estar en `script-src` y `frame-src` de `src/index.html` (y en las cabeceras del hosting); sin clave no debe estar. La clave secreta vive solo en Auth de Supabase. Activarlo es acción de la persona responsable del proyecto ([`docs/instalacion.md`](../../docs/instalacion.md) §6) |
@@ -169,7 +170,7 @@ configuraciones desde `@contratos/generated/ts/*`; esquemas JSON desde `@contrat
 | Scripts | `scripts/scripts.test.mjs`, `cabeceras-hosting.test.mjs`, `generar-nginx.test.mjs`, `verificar-chunks.test.mjs`, `umbral-cobertura.test.mjs`, `verificar-ngsw.test.mjs`, `tokens.test.mjs`, `verificar-manifest.test.mjs`, `descargar-detector.test.mjs`, `verificar-almacenamiento.test.mjs` | guardas de entorno (API, índice de desarrollo, CAPTCHA, decisión), construir, contraste, Node, cabeceras (fuentes propias, `X-Frame-Options`, paridad con la meta), nginx, chunks, umbrales, manifiesto ngsw, tokens, manifest de la PWA (íconos y capturas por su IHDR), modelo del detector (manifiesto, descarga, idempotencia, huella distinta, sin red) y registro de almacenamiento (literales, claves armadas, IndexedDB, cookies); corren en `check` |
 | Unitarias | `src/**/*.spec.ts` | lógica pura y componentes; Vitest con jsdom. `check` no comprueba sus tipos: `tsc -p tsconfig.spec.json --noEmit` aparte |
 | Cobertura | `ng test --coverage` → `coverage/web/coverage-summary.json` (reporters `text-summary`, `json-summary`, `html`) | `scripts/umbral-cobertura.mjs` aplica DA-31: líneas globales ≥ 75 %; `cola`, `captura` y `administracion` ≥ 80 % (agregadas); `logica_pura_nueva` ≥ 95 % por archivo (pisos; el JSON puede fijar más); una capa o un patrón sin archivos falla; los valores del JSON solo suben y sus patrones no se pierden. Vitest no escribe el resumen si alguna prueba falla |
-| e2e | `e2e/*.spec.ts` | proyectos `escritorio` (Desktop Chrome) y `movil` (Pixel 7), `es-CO`, `America/Bogota`, axe en claro y oscuro; `produccion.spec.ts` y `pwa.spec.ts` solo con `e2e:produccion` |
+| e2e | `e2e/*.spec.ts` | proyectos `escritorio` (Desktop Chrome) y `movil` (Pixel 7), `es-CO`, `America/Bogota`, axe en claro y oscuro; `produccion.spec.ts`, `pwa.spec.ts` y `asistente.spec.ts` solo con `e2e:produccion` |
 
 Las cifras de la última corrida verde (Vitest, cobertura por capa, `node --test`, e2e y bundle) viven en una sola fuente:
 [`docs/arquitectura/web.md`](../../docs/arquitectura/web.md) §13, fila «Cifras vigentes».
@@ -238,6 +239,30 @@ roles y perfiles; `admin.spec.ts` recorre las ocho secciones. `cuenta.spec.ts` i
 envía correos reales. La verificación pública, la portada y los fundamentos corren en los dos proyectos.
 CI (`.github/workflows/base.yml`, job `web`, con historial completo) ejecuta `lint`, `check`, `tsc -p tsconfig.spec.json`, `ng test --coverage` + `umbral-cobertura.mjs` (DA-31), `build` y `e2e:produccion`; la suite e2e no corre en CI porque depende del
 proyecto remoto, de credenciales y de la cuota.
+
+## Asistente
+
+Lanzador (`qx-asistente-lanzador`, `@defer (on idle)`) y panel (`import()` al primer clic) de
+[`src/app/compartido/asistente`](src/app/compartido/asistente/README.md), con sus `data-testid`. La web llama a
+`POST <PUBLIC_API_URL>/v1/asistente/respuestas?ngsw-bypass=1` solo cuando la persona envía una pregunta, ejecuta las
+herramientas en el dispositivo (catálogo, pico y placa, verificación y cifras, con la clave anon), oculta la placa como
+`[PLACA_n]` y no guarda nada en el navegador. Marco, llamadas y privacidad: [`web.md`](../../docs/arquitectura/web.md) §1, §3
+y §10; API, contratos, audiencias, límites y seguridad: [`asistente.md`](../../docs/arquitectura/asistente.md) (DA-72).
+
+Probarlo en local:
+
+1. Arrancar la API en `:8000` con el perfil `api` ([`instalacion.md`](../../docs/instalacion.md) §7). Sin
+   `QTPILLO_ASISTENTE_HABILITADO=1` responde la guía sin IA («Respuesta de la guía, sin IA»); con `1`, el perfil toma
+   `INNTI_DEV_API_KEY` de `.env.remota.local` y responde Innti.
+2. Fijar `PUBLIC_API_URL=http://localhost:8000` en `apps/web/.env`, regenerar el entorno (`pnpm --filter web entorno`) y
+   arrancar `pnpm --filter web start`: el índice de desarrollo lleva la API local en `connect-src`.
+3. En `/` el botón aparece abajo a la derecha cuando el navegador queda en reposo; no aparece en `/reportar`, `/entrar`,
+   modo documento, con avisos de la PWA, en el backoffice sin rol ni en el expediente.
+
+Sobre el build de producción, `scripts/servir-dist.mjs` arma la CSP con la `PUBLIC_API_URL` del proceso al servir: sin
+ella `connect-src` no incluye la API y el navegador bloquea la llamada. El e2e `e2e/asistente.spec.ts` corre en el gate de
+producción (`e2e:produccion`) con el stream simulado por `page.route('**/v1/asistente/respuestas*')`, sin red ni inicios de
+sesión; necesita un build con `PUBLIC_API_URL` (en CI, `https://api.qtpillo.com`) para que el lanzador exista.
 
 ## Reglas
 

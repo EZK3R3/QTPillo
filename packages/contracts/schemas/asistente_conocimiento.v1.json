@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/asistente_conocimiento.v1.json",
+  "title": "asistente_conocimiento.v1",
+  "description": "Conocimiento curado del asistente (packages/dominio/src/qtpillo_dominio/asistente/conocimiento.json): el mapa de rutas de la app y las fichas con hechos verificados en archivos del repo. Solo lo valida pytest; no se publica a Pydantic ni a TypeScript. Las fichas de audiencia publico no llevan score, señales, pesos, umbrales ni bandas; las de personal son para validadores y administradores. Cada enlace de una ficha existe en rutas; cada fuente es un archivo del repo, opcionalmente con el símbolo o sección tras #.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "rutas", "fichas"],
+  "properties": {
+    "version": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+    "rutas": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 60,
+      "items": { "$ref": "#/$defs/ruta" }
+    },
+    "fichas": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 120,
+      "items": { "$ref": "#/$defs/ficha" }
+    }
+  },
+  "$defs": {
+    "audiencia": { "type": "string", "enum": ["publico", "personal"] },
+    "camino": { "type": "string", "minLength": 1, "maxLength": 160, "pattern": "^/([a-z0-9_-][a-z0-9/_-]{0,158})?$" },
+    "ruta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ruta", "etiqueta", "descripcion", "audiencia", "superficies"],
+      "properties": {
+        "ruta": { "$ref": "#/$defs/camino" },
+        "etiqueta": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "descripcion": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "audiencia": { "$ref": "#/$defs/audiencia" },
+        "superficies": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": { "type": "string", "enum": ["portal", "backoffice", "todo"] }
+        }
+      }
+    },
+    "ficha": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "titulo", "audiencia", "palabras_clave", "contenido", "enlaces", "preguntas", "fuentes"],
+      "properties": {
+        "id": { "type": "string", "minLength": 3, "maxLength": 60, "pattern": "^[a-z0-9.-]{3,60}$" },
+        "titulo": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "audiencia": { "$ref": "#/$defs/audiencia" },
+        "palabras_clave": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 20,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1, "maxLength": 40 }
+        },
+        "contenido": {
+          "description": "Markdown de lectura fácil: frases cortas, listas con - o 1., negrita con **; sin tablas, emojis ni enlaces externos.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1600
+        },
+        "enlaces": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/camino" }
+        },
+        "preguntas": {
+          "description": "Preguntas de seguimiento que el asistente ofrece como sugerencias.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "items": { "type": "string", "minLength": 1, "maxLength": 120 }
+        },
+        "fuentes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": { "type": "string", "minLength": 1, "maxLength": 240, "pattern": "^[A-Za-z0-9_.-][A-Za-z0-9_./-]{0,199}(#\\S{1,80})?$" }
+        }
+      }
+    }
+  }
+}

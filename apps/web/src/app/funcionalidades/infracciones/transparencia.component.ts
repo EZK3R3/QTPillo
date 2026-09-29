@@ -85,7 +85,7 @@ const RECORRIDO: readonly PasoRecorrido[] = [
     id: 'verificacion',
     corto: 'Verificación',
     titulo: 'Cualquiera puede verificar el expediente',
-    texto: 'El reporte aprobado recibe un número de expediente y un código QR. Con ellos cualquier persona comprueba que la evidencia no se alteró, sin ver datos personales. La cadena se refuerza con un sello de tiempo y una firma digital.',
+    texto: 'Tu reporte recibe su número de expediente y su código QR en cuanto llega. Con ellos cualquier persona comprueba, esté o no decidido el reporte, que la evidencia no se alteró, sin ver datos personales. La cadena se refuerza con un sello de tiempo y una firma digital.',
     registro: ['El sello de tiempo y la firma de la cadena de custodia.'],
   },
   {
@@ -243,7 +243,7 @@ const FECHA = new Intl.DateTimeFormat('es-CO', { day: 'numeric', month: 'long', 
                   }
                 </span>
               </li>
-              <li>El número de expediente cuando tu reporte se aprueba.</li>
+              <li>El número de expediente de tu reporte, desde que lo recibimos.</li>
               <li>La verificación pública de cualquier expediente.</li>
             </ul>
           </div>

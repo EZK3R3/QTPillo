@@ -1,0 +1,11 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/asistente_evento.v1.json",
+  "description": "Ejemplo INVALIDO. Debe RECHAZARSE por cuatro motivos independientes: (1) evento texto que ademas trae llamadas (cada tipo lleva solo sus campos); (2) texto vacio; (3) score en la raiz (additionalProperties: false; el asistente nunca expone el score); (4) enlace externo con esquema https.",
+  "value": {
+    "tipo": "texto",
+    "texto": "",
+    "llamadas": [{ "id": "call_1", "nombre": "consultar_cifras_publicas", "argumentos": {} }],
+    "score": 87,
+    "enlaces": [{ "ruta": "https://example.test", "etiqueta": "Sitio externo" }]
+  }
+}

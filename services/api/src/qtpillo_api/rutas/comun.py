@@ -43,6 +43,18 @@ DESCRIPCIONES_INTEGRACION: Mapping[int, str] = {
 }
 
 
+# Asistente: errores antes de empezar a transmitir; después, el stream cierra con un evento `error`.
+DESCRIPCIONES_ASISTENTE: Mapping[int, str] = {
+    413: "Cuerpo de mas de 65536 bytes rechazado antes de leerlo (cuerpo_demasiado_grande).",
+    422: (
+        "No cumple asistente_consulta.v1 o las reglas del turno: ultimo mensaje de usuario o herramienta, resultados que "
+        "responden a una llamada previa, como maximo 3 rondas de herramientas y resultados de 4 KiB (contrato_invalido)."
+    ),
+    429: "Demasiados mensajes: 20 por persona en 10 minutos o 60 por minuto en total (limite_asistente); Retry-After en segundos.",
+    503: "Hay demasiadas respuestas en curso (asistente_ocupado); Retry-After en segundos.",
+}
+
+
 def respuestas_problema(
     *estados: int, descripciones: Mapping[int, str] | None = None
 ) -> dict[int | str, dict[str, Any]]:
@@ -56,4 +68,4 @@ def json_contrato(modelo: BaseModel, status_code: int, cabeceras: Mapping[str, s
     return JSONResponse(modelo.model_dump(mode="json"), status_code=status_code, headers=dict(cabeceras or {}) or None)
 
 
-__all__ = ["DESCRIPCIONES", "DESCRIPCIONES_INTEGRACION", "json_contrato", "respuestas_problema"]
+__all__ = ["DESCRIPCIONES", "DESCRIPCIONES_ASISTENTE", "DESCRIPCIONES_INTEGRACION", "json_contrato", "respuestas_problema"]

@@ -1,8 +1,11 @@
 """OpenAPI 3.1 de la API: lo genera FastAPI y aquí se ajusta para que sea contrato (`packages/contracts/openapi`).
 
 Ajustes deterministas: los errores (`status ≥ 400`) se publican como `application/problem+json` con el esquema
-`ProblemaV1`; los esquemas de validación por defecto de FastAPI (`HTTPValidationError`, `ValidationError`) se
-retiran porque ninguna respuesta los usa; las respuestas 201/200 conservan los modelos generados de `qtpillo_contratos`.
+`ProblemaV1`, sea cual sea el tipo de la ruta (la del asistente responde `text/event-stream`); los esquemas de
+validación por defecto de FastAPI (`HTTPValidationError`, `ValidationError`) se retiran porque ninguna respuesta los
+usa; las respuestas 201/200 conservan los modelos generados de `qtpillo_contratos`. Un éxito `text/event-stream`
+declara como esquema solo el `$ref` del evento de cada línea `data:` (`AsistenteEventoV1`), sin el `type: string`
+que FastAPI agrega a las respuestas que no son JSON.
 """
 
 from __future__ import annotations
@@ -17,6 +20,7 @@ VERSION_OPENAPI = "3.1.0"
 SERVIDORES = [{"url": "http://localhost:8000", "description": "Desarrollo local: uvicorn en loopback (PUBLIC_API_URL de la web)."}]
 MEDIA_JSON = "application/json"
 MEDIA_PROBLEMA = "application/problem+json"
+MEDIA_SSE = "text/event-stream"
 ESQUEMAS_FASTAPI = ("HTTPValidationError", "ValidationError")
 DESCRIPCION = (
     "API de custodia de QTPillo: recepcion de originales con recibo, ingesta write-first por crear_reporte(), URLs "
@@ -47,11 +51,18 @@ def ajustar_openapi(esquema: dict[str, Any]) -> dict[str, Any]:
             if not isinstance(operacion, dict):
                 continue
             for estado, respuesta in operacion.get("responses", {}).items():
-                if not str(estado).isdigit() or int(estado) < 400:
+                if not str(estado).isdigit():
                     continue
                 contenido = respuesta.get("content", {})
+                if int(estado) < 400:
+                    evento = contenido.get(MEDIA_SSE, {}).get("schema")
+                    if isinstance(evento, dict) and "$ref" in evento:
+                        contenido[MEDIA_SSE]["schema"] = {"$ref": evento["$ref"]}
+                    continue
                 if MEDIA_JSON in contenido:
                     contenido[MEDIA_PROBLEMA] = contenido.pop(MEDIA_JSON)
+                elif len(contenido) == 1 and MEDIA_PROBLEMA not in contenido:
+                    respuesta["content"] = {MEDIA_PROBLEMA: next(iter(contenido.values()))}
     componentes = esquema.get("components", {}).get("schemas", {})
     for nombre in ESQUEMAS_FASTAPI:
         if nombre in componentes and not _referenciado(esquema, nombre):
@@ -75,4 +86,4 @@ def esquema_openapi(app: FastAPI) -> dict[str, Any]:
     return app.openapi_schema
 
 
-__all__ = ["DESCRIPCION", "MEDIA_PROBLEMA", "VERSION_OPENAPI", "ajustar_openapi", "esquema_openapi"]
+__all__ = ["DESCRIPCION", "MEDIA_PROBLEMA", "MEDIA_SSE", "VERSION_OPENAPI", "ajustar_openapi", "esquema_openapi"]

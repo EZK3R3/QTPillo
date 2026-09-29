@@ -6435,6 +6435,634 @@ _TEXTOS = {
   "title": "metricas_uso.v1",
   "type": "object"
 }""",
+    'qtpillo_contratos.asistente_consulta_v1.AsistenteConsultaV1': r"""{
+  "$defs": {
+    "llamada": {
+      "additionalProperties": false,
+      "description": "Llamada a una herramienta pedida por el modelo y validada por el dominio.",
+      "properties": {
+        "argumentos": {
+          "additionalProperties": {
+            "maxLength": 60,
+            "type": [
+              "string",
+              "integer",
+              "boolean"
+            ]
+          },
+          "description": "Argumentos escalares; el dominio los valida contra el esquema de cada herramienta.",
+          "maxProperties": 8,
+          "type": "object"
+        },
+        "id": {
+          "$ref": "#/$defs/llamada_id"
+        },
+        "nombre": {
+          "$ref": "#/$defs/nombre_herramienta"
+        }
+      },
+      "required": [
+        "id",
+        "nombre",
+        "argumentos"
+      ],
+      "type": "object"
+    },
+    "llamada_id": {
+      "maxLength": 64,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]{1,64}$",
+      "type": "string"
+    },
+    "nombre_herramienta": {
+      "enum": [
+        "consultar_infracciones",
+        "consultar_pico_y_placa",
+        "verificar_expediente",
+        "consultar_cifras_publicas"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "https://qtpillo.quipux.com/schemas/asistente_consulta.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Cuerpo de POST /v1/asistente/respuestas. El servidor no guarda conversaciones: la web envía en cada petición el historial reciente (hasta 24 mensajes) y el contexto de la pantalla. La web oculta antes de enviar placas ([PLACA_n], el mapa queda solo en el dispositivo), correos, teléfonos y documentos; el dominio vuelve a ocultarlos. Reglas que este esquema no expresa y valida el dominio antes de transmitir (422): el último mensaje es de rol usuario o herramienta, cada llamada_id corresponde a una llamada del mensaje de asistente anterior, como máximo 3 rondas de herramientas por turno, argumentos válidos para cada herramienta y resultado serializado de 4 KiB como máximo.",
+  "properties": {
+    "contexto": {
+      "additionalProperties": false,
+      "description": "Dónde está la persona y qué puede ejecutar este build. superficie: build de la web; ruta: solo el camino, sin consulta ni fragmento; herramientas: las que la web sabe ejecutar en el dispositivo (el servidor ofrece al modelo la intersección con el catálogo de la audiencia y la superficie).",
+      "properties": {
+        "herramientas": {
+          "items": {
+            "$ref": "#/$defs/nombre_herramienta"
+          },
+          "maxItems": 4,
+          "minItems": 0,
+          "type": "array",
+          "uniqueItems": true
+        },
+        "ruta": {
+          "maxLength": 120,
+          "minLength": 1,
+          "pattern": "^/([A-Za-z0-9_.-][A-Za-z0-9/_.-]{0,119})?$",
+          "type": "string"
+        },
+        "superficie": {
+          "enum": [
+            "portal",
+            "backoffice",
+            "todo"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "superficie",
+        "ruta",
+        "herramientas"
+      ],
+      "title": "contexto_asistente",
+      "type": "object"
+    },
+    "mensajes": {
+      "description": "Historial en orden cronológico, de 1 a 24 mensajes; el último es de la persona o el resultado de una herramienta.",
+      "items": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "description": "Pregunta de la persona, ya sin datos personales.",
+            "properties": {
+              "rol": {
+                "const": "usuario",
+                "type": "string"
+              },
+              "texto": {
+                "maxLength": 1000,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "rol",
+              "texto"
+            ],
+            "title": "mensaje_usuario",
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Respuesta anterior del asistente tal como la recibió la web, con las llamadas a herramientas que pidió en esa ronda.",
+            "properties": {
+              "llamadas": {
+                "items": {
+                  "$ref": "#/$defs/llamada"
+                },
+                "maxItems": 4,
+                "minItems": 0,
+                "type": "array"
+              },
+              "rol": {
+                "const": "asistente",
+                "type": "string"
+              },
+              "texto": {
+                "maxLength": 2500,
+                "minLength": 0,
+                "type": "string"
+              }
+            },
+            "required": [
+              "rol",
+              "texto"
+            ],
+            "title": "mensaje_respuesta",
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Resultado de una herramienta que la web ejecutó en el dispositivo con sus propios motores; sin placa ni datos personales.",
+            "properties": {
+              "llamada_id": {
+                "$ref": "#/$defs/llamada_id"
+              },
+              "nombre": {
+                "$ref": "#/$defs/nombre_herramienta"
+              },
+              "resultado": {
+                "additionalProperties": true,
+                "description": "Objeto con el resultado de la herramienta; el dominio exige como máximo 4 KiB serializado.",
+                "maxProperties": 40,
+                "type": "object"
+              },
+              "rol": {
+                "const": "herramienta",
+                "type": "string"
+              }
+            },
+            "required": [
+              "rol",
+              "llamada_id",
+              "nombre",
+              "resultado"
+            ],
+            "title": "mensaje_herramienta",
+            "type": "object"
+          }
+        ],
+        "title": "mensaje_asistente"
+      },
+      "maxItems": 24,
+      "minItems": 1,
+      "type": "array"
+    }
+  },
+  "required": [
+    "mensajes",
+    "contexto"
+  ],
+  "title": "asistente_consulta.v1",
+  "type": "object"
+}""",
+    'qtpillo_contratos.asistente_evento_v1.AsistenteEventoV1': r"""{
+  "$defs": {
+    "enlace": {
+      "additionalProperties": false,
+      "properties": {
+        "etiqueta": {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string"
+        },
+        "ruta": {
+          "maxLength": 160,
+          "minLength": 1,
+          "pattern": "^/([A-Za-z0-9_.-][A-Za-z0-9/_.-]{0,158})?$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ruta",
+        "etiqueta"
+      ],
+      "type": "object"
+    },
+    "fuente": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "maxLength": 60,
+          "minLength": 3,
+          "pattern": "^[a-z0-9.-]{3,60}$",
+          "type": "string"
+        },
+        "titulo": {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "titulo"
+      ],
+      "type": "object"
+    },
+    "llamada": {
+      "additionalProperties": false,
+      "description": "Llamada a una herramienta validada por el dominio: nombre ofrecido y argumentos que cumplen su esquema.",
+      "properties": {
+        "argumentos": {
+          "additionalProperties": {
+            "maxLength": 60,
+            "type": [
+              "string",
+              "integer",
+              "boolean"
+            ]
+          },
+          "maxProperties": 8,
+          "type": "object"
+        },
+        "id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "type": "string"
+        },
+        "nombre": {
+          "$ref": "#/$defs/nombre_herramienta"
+        }
+      },
+      "required": [
+        "id",
+        "nombre",
+        "argumentos"
+      ],
+      "type": "object"
+    },
+    "motor": {
+      "additionalProperties": false,
+      "description": "modelo: identificador del modelo que respondió, null en la guía sin IA; prompt_version: 12 hexadecimales del prompt estable.",
+      "properties": {
+        "audiencia": {
+          "enum": [
+            "publico",
+            "personal"
+          ],
+          "type": "string"
+        },
+        "degradado": {
+          "type": "boolean"
+        },
+        "modelo": {
+          "maxLength": 60,
+          "minLength": 1,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "prompt_version": {
+          "maxLength": 12,
+          "minLength": 12,
+          "pattern": "^[a-f0-9]{12}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "modelo",
+        "degradado",
+        "audiencia",
+        "prompt_version"
+      ],
+      "type": "object"
+    },
+    "nombre_herramienta": {
+      "enum": [
+        "consultar_infracciones",
+        "consultar_pico_y_placa",
+        "verificar_expediente",
+        "consultar_cifras_publicas"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "https://qtpillo.quipux.com/schemas/asistente_evento.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "tipo": {
+            "const": "texto"
+          }
+        },
+        "required": [
+          "tipo"
+        ]
+      },
+      "then": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "llamadas"
+              ]
+            },
+            {
+              "required": [
+                "motivo"
+              ]
+            },
+            {
+              "required": [
+                "enlaces"
+              ]
+            },
+            {
+              "required": [
+                "sugerencias"
+              ]
+            },
+            {
+              "required": [
+                "fuentes"
+              ]
+            },
+            {
+              "required": [
+                "motor"
+              ]
+            },
+            {
+              "required": [
+                "code"
+              ]
+            },
+            {
+              "required": [
+                "detail"
+              ]
+            }
+          ]
+        },
+        "required": [
+          "texto"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "tipo": {
+            "const": "herramientas"
+          }
+        },
+        "required": [
+          "tipo"
+        ]
+      },
+      "then": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "texto"
+              ]
+            },
+            {
+              "required": [
+                "motivo"
+              ]
+            },
+            {
+              "required": [
+                "enlaces"
+              ]
+            },
+            {
+              "required": [
+                "sugerencias"
+              ]
+            },
+            {
+              "required": [
+                "fuentes"
+              ]
+            },
+            {
+              "required": [
+                "motor"
+              ]
+            },
+            {
+              "required": [
+                "code"
+              ]
+            },
+            {
+              "required": [
+                "detail"
+              ]
+            }
+          ]
+        },
+        "required": [
+          "llamadas"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "tipo": {
+            "const": "fin"
+          }
+        },
+        "required": [
+          "tipo"
+        ]
+      },
+      "then": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "texto"
+              ]
+            },
+            {
+              "required": [
+                "llamadas"
+              ]
+            },
+            {
+              "required": [
+                "code"
+              ]
+            },
+            {
+              "required": [
+                "detail"
+              ]
+            }
+          ]
+        },
+        "required": [
+          "motivo",
+          "enlaces",
+          "sugerencias",
+          "fuentes",
+          "motor"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "tipo": {
+            "const": "error"
+          }
+        },
+        "required": [
+          "tipo"
+        ]
+      },
+      "then": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "texto"
+              ]
+            },
+            {
+              "required": [
+                "llamadas"
+              ]
+            },
+            {
+              "required": [
+                "motivo"
+              ]
+            },
+            {
+              "required": [
+                "enlaces"
+              ]
+            },
+            {
+              "required": [
+                "sugerencias"
+              ]
+            },
+            {
+              "required": [
+                "fuentes"
+              ]
+            },
+            {
+              "required": [
+                "motor"
+              ]
+            }
+          ]
+        },
+        "required": [
+          "code"
+        ]
+      }
+    }
+  ],
+  "description": "Evento de la respuesta en streaming de POST /v1/asistente/respuestas: el JSON de cada línea data: del text/event-stream. tipo decide los campos: texto (fragmento incremental de la respuesta en Markdown), herramientas (la web las ejecuta en el dispositivo y reenvía el historial con los resultados), fin (cierre con enlaces internos permitidos, sugerencias, fichas de conocimiento usadas y datos del motor) y error (cierre por falla después de empezar a transmitir). Cada respuesta termina con exactamente un evento fin o error. Sin datos personales, score, señales, pesos ni umbrales.",
+  "properties": {
+    "code": {
+      "description": "Código estable del error (por ejemplo motor_interrumpido).",
+      "maxLength": 61,
+      "minLength": 3,
+      "pattern": "^[a-z][a-z0-9_]{2,60}$",
+      "type": "string"
+    },
+    "detail": {
+      "description": "Explicación para la persona, sin datos internos.",
+      "maxLength": 300,
+      "minLength": 1,
+      "type": "string"
+    },
+    "enlaces": {
+      "description": "Rutas internas permitidas para la audiencia y la superficie, con la etiqueta del mapa del sitio.",
+      "items": {
+        "$ref": "#/$defs/enlace"
+      },
+      "maxItems": 4,
+      "minItems": 0,
+      "type": "array"
+    },
+    "fuentes": {
+      "description": "Fichas del conocimiento curado en que se apoya la respuesta.",
+      "items": {
+        "$ref": "#/$defs/fuente"
+      },
+      "maxItems": 3,
+      "minItems": 0,
+      "type": "array"
+    },
+    "llamadas": {
+      "items": {
+        "$ref": "#/$defs/llamada"
+      },
+      "maxItems": 4,
+      "minItems": 1,
+      "type": "array"
+    },
+    "motivo": {
+      "description": "completo: respuesta terminada; herramientas: la web debe ejecutar las llamadas y reenviar; degradado: respuesta de la guía sin IA; limite_herramientas: se alcanzó el máximo de rondas y el modelo respondió sin herramientas.",
+      "enum": [
+        "completo",
+        "herramientas",
+        "degradado",
+        "limite_herramientas"
+      ],
+      "type": "string"
+    },
+    "motor": {
+      "$ref": "#/$defs/motor"
+    },
+    "sugerencias": {
+      "description": "Preguntas de seguimiento deterministas tomadas de las fichas más afines.",
+      "items": {
+        "maxLength": 120,
+        "minLength": 1,
+        "type": "string"
+      },
+      "maxItems": 3,
+      "minItems": 0,
+      "type": "array"
+    },
+    "texto": {
+      "description": "Fragmento de la respuesta en Markdown, sin emojis.",
+      "maxLength": 2000,
+      "minLength": 1,
+      "type": "string"
+    },
+    "tipo": {
+      "enum": [
+        "texto",
+        "herramientas",
+        "fin",
+        "error"
+      ],
+      "type": "string"
+    }
+  },
+  "required": [
+    "tipo"
+  ],
+  "title": "asistente_evento.v1",
+  "type": "object"
+}""",
 }
 
 ESQUEMAS: dict[str, dict] = {clave: json.loads(texto) for clave, texto in _TEXTOS.items()}

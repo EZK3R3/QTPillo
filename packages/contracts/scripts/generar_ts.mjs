@@ -45,6 +45,8 @@ const PUBLICADOS = [
   "estadisticas_publicas.v1",
   "eventos_uso.v1",
   "metricas_uso.v1",
+  "asistente_consulta.v1",
+  "asistente_evento.v1",
 ];
 
 const BANNER = [

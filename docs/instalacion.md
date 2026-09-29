@@ -44,7 +44,7 @@ Los valores con secretos viven fuera de git, en un único directorio: `QTPILLO_E
 | `.env.supabase-deploy.local` | `SUPABASE_PROJECT_REF`, `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD`, `SUPABASE_POOL` | CLI de Supabase, `pgtap_remoto.sh`, huella |
 | `.env.supabase-runtime.local` | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, URLs de `qtpillo_worker`, `qtpillo_api` y `qtpillo_simulador` | worker, API, MCP, simulador, `perfil_snapshot_remoto.sh` |
 | `.env.api.local` | `QTPILLO_API_RECIBO_CLAVE`, `QTPILLO_FIRMA_PRIVADA_PATH`, `OTS_CALENDARS` | API, MCP |
-| `.env.remota.local` | secretos de proveedores remotos: `INNTI_DEV_API_KEY` (NeuroCNT VLM y evaluador, productor remoto de IA generada), `OPENCODE_GO_API_KEY` (secundario de IA generada, solo smoke y benchmark), `NEURALMASK_PLATE_RECOGNIZER_TOKEN` (OCR de placas); vacías = esos proveedores apagados. La clave sola no los enciende: NeuroCNT exige además `NEUROCNT_*_HABILITADO=1`, `*_BASE_URL` y `*_MODELO_ID`, y la IA generada, autorización y smoke aceptados en la base | worker |
+| `.env.remota.local` | secretos de proveedores remotos: `INNTI_DEV_API_KEY` (NeuroCNT VLM y evaluador, productor remoto de IA generada), `OPENCODE_GO_API_KEY` (secundario de IA generada, solo smoke y benchmark), `NEURALMASK_PLATE_RECOGNIZER_TOKEN` (OCR de placas); vacías = esos proveedores apagados. La clave sola no los enciende: NeuroCNT exige además `NEUROCNT_*_HABILITADO=1`, `*_BASE_URL` y `*_MODELO_ID`, y la IA generada, autorización y smoke aceptados en la base | worker; el perfil `api` toma de aquí solo `INNTI_DEV_API_KEY` (motor del asistente) |
 | `.env.worker.local` | `QTPILLO_WORKER_ID`, `QTPILLO_ENTORNO`, `DINOV2_MODELO_DIR`, `MODELOS_DIR`, rutas de NeuralMask (EgoBlur) y CAT-Net, banderas `NEUROCNT_*`, tiempos `WORKER_*` (sin secretos) | worker |
 | `.env.mcp.local` | variables `QTPILLO_MCP_*` (opcional) | MCP |
 | `.env.web-e2e.local` | usuarios `E2E_*` de prueba | e2e de `apps/web` |
@@ -413,6 +413,10 @@ La plantilla es `.env.example` en la raíz. Las variables de la API viven en `.e
 | `OTS_CALENDARS` | calendarios OpenTimestamps | vacío = sin red y `sello.estado = no_solicitado` |
 | `QTPILLO_SUPABASE_REFS_PERMITIDOS` | guarda de ambos servicios | por defecto el ref del reto; `SUPABASE_URL` y las URL de base deben apuntar a un ref de la lista o a loopback |
 | `QTPILLO_ADMIN_EMAIL`, `QTPILLO_ADMIN_PASSWORD` | solo `claves.py registrar` y `simular.py reservar` | sesión de una persona administradora; nunca por argumento ni impresas |
+| `QTPILLO_ASISTENTE_HABILITADO` | API: motor del asistente | `1` usa Innti; vacía o `0` responde la guía sin IA ([asistente](arquitectura/asistente.md) §9) |
+| `INNTI_DEV_API_KEY` | API con el asistente habilitado (es la clave del gateway que usa el worker) | vive en `.env.remota.local`; el perfil `api` la toma de ahí sin cargar los demás secretos del worker. Habilitado sin clave, la API no arranca y el error nombra la variable |
+| `QTPILLO_ASISTENTE_BASE_URL`, `QTPILLO_ASISTENTE_MODELO`, `QTPILLO_ASISTENTE_RAZONAMIENTO` | API: gateway, modelo y esfuerzo de razonamiento | `https://litellm.quipux.com/v1` (solo hosts de `HOSTS_APROBADOS_INNTI`; loopback solo con Supabase local), `innti-dev`, `minimal` |
+| `QTPILLO_ASISTENTE_MENSAJES_POR_VENTANA`, `QTPILLO_ASISTENTE_VENTANA_MINUTOS`, `QTPILLO_ASISTENTE_CONCURRENCIA`, `QTPILLO_ASISTENTE_GLOBAL_POR_MINUTO` | API: límites del asistente en memoria del proceso | `20`, `10`, `6`, `60` |
 
 ### 7.2 Arranque de la API
 
@@ -422,6 +426,18 @@ curl http://127.0.0.1:8000/v1/salud        # {estado, version}
 ```
 
 La configuración falla al arrancar si falta una variable obligatoria o si una URL apunta fuera de la guarda; su `repr` no muestra secretos. El contrato es `packages/contracts/openapi/qtpillo-api.yaml`, exportado por FastAPI y comparado en `pnpm verify` (`exportar_openapi.py --check`). Con la web, `PUBLIC_INGESTA_ADAPTADOR=api` y `PUBLIC_API_URL=http://127.0.0.1:8000` (§6.2). Las decisiones llegan a la base por `registrar_decision_api()` como `qtpillo_api` con los claims verificados del JWT ([modelo-datos.md](arquitectura/modelo-datos.md) §7.2).
+
+**Asistente.** Sin `QTPILLO_ASISTENTE_HABILITADO=1` la API responde la guía sin IA, sin red hacia el gateway: sirve para probar el panel y el stream sin clave. Con Innti, poner `QTPILLO_ASISTENTE_HABILITADO=1` en `.env.api.local` y cargar el perfil `api`, que toma `INNTI_DEV_API_KEY` de `.env.remota.local`; `pnpm entorno:comprobar api` confirma que está presente sin mostrarla. El log de arranque dice si el asistente usa el motor o la guía.
+
+```bash
+source scripts/entorno.sh api
+python -m uv run --frozen uvicorn --app-dir services/api/src qtpillo_api.composicion:crear_app_desde_entorno --factory --host 127.0.0.1 --port 8000
+curl -N -H "Content-Type: application/json" \
+  -d '{"mensajes":[{"rol":"usuario","texto":"¿Cómo reporto una infracción?"}],"contexto":{"superficie":"portal","ruta":"/","herramientas":[]}}' \
+  http://127.0.0.1:8000/v1/asistente/respuestas
+```
+
+La respuesta es un `text/event-stream`: líneas `data:` con eventos `texto` y un `fin` final, cuyo `motor.degradado` es `true` en modo guía y `false` con Innti. Con la web (`pnpm --filter web start`, `PUBLIC_API_URL=http://127.0.0.1:8000`), el botón del asistente aparece abajo a la derecha. Normativa, límites y diagnóstico en [asistente.md](arquitectura/asistente.md).
 
 ### 7.3 Clave de firma
 

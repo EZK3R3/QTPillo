@@ -22,3 +22,5 @@ from .metricas_operacion_v1 import MetricasOperacionV1 as MetricasOperacionV1
 from .estadisticas_publicas_v1 import EstadisticasPublicasV1 as EstadisticasPublicasV1
 from .eventos_uso_v1 import EventosUsoV1 as EventosUsoV1
 from .metricas_uso_v1 import MetricasUsoV1 as MetricasUsoV1
+from .asistente_consulta_v1 import AsistenteConsultaV1 as AsistenteConsultaV1
+from .asistente_evento_v1 import AsistenteEventoV1 as AsistenteEventoV1
