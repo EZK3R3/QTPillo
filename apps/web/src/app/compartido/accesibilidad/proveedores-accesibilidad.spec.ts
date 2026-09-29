@@ -8,7 +8,13 @@ import { proveedoresAccesibilidad } from './proveedores-accesibilidad';
 
 /** Activación diferida del lector de la selección desde el arranque (bundle inicial). */
 describe('proveedoresAccesibilidad: lector de la selección guardado activo', () => {
-  let lector: { prepararAudio: ReturnType<typeof vi.fn>; leerTexto: ReturnType<typeof vi.fn>; detener: ReturnType<typeof vi.fn>; modo: ReturnType<typeof signal> };
+  let lector: {
+    prepararAudio: ReturnType<typeof vi.fn>;
+    leerTexto: ReturnType<typeof vi.fn>;
+    detener: ReturnType<typeof vi.fn>;
+    leeLaSeleccion: ReturnType<typeof vi.fn>;
+    modo: ReturnType<typeof signal>;
+  };
   let parrafo: HTMLElement;
   const conSeleccion = JSON.stringify({ ...PREFERENCIAS_POR_DEFECTO, voz: { velocidad: 1, motor: 'automatica', leer_seleccion: true } });
 
@@ -28,7 +34,7 @@ describe('proveedoresAccesibilidad: lector de la selección guardado activo', ()
 
   beforeEach(() => {
     localStorage.clear();
-    lector = { prepararAudio: vi.fn(), leerTexto: vi.fn(async () => 'leyendo'), detener: vi.fn(), modo: signal(null) };
+    lector = { prepararAudio: vi.fn(), leerTexto: vi.fn(async () => 'leyendo'), detener: vi.fn(), leeLaSeleccion: vi.fn(() => false), modo: signal(null) };
     parrafo = document.createElement('p');
     parrafo.textContent = 'Texto de la página.';
     document.body.appendChild(parrafo);

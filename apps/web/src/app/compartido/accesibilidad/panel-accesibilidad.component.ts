@@ -8,12 +8,14 @@ import { lucideX } from '@ng-icons/lucide';
 import { SUPERFICIE, URL_PORTAL } from '../superficie/superficie-activa';
 import { TemaService, type PreferenciaTema } from '../tema/tema.service';
 import type { CambioPreferencias } from './accesibilidad.logica';
+import { ARIA_ATAJOS } from './atajos-lector.logica';
 import { qxEnlaceExterno } from './iconos-accesibilidad';
 import { LectorPaginaService } from './lector-pagina.service';
 import { LectorSeleccionService } from './lector-seleccion.service';
 import { VOZ_API_URL } from './motor-qtpillo';
 import {
   ANUNCIO_RESTABLECIDO,
+  AYUDA_ATAJOS_LECTOR,
   AYUDA_LECTOR,
   AYUDA_SELECCION,
   INTERRUPTORES,
@@ -167,9 +169,18 @@ let instancias = 0;
         <p class="ayuda" [id]="prefijo + '-ayuda-seleccion'">{{ ayudaSeleccion }}</p>
       </div>
       <div class="botones">
-        <button type="button" class="boton principal" data-testid="btn-escuchar-pagina" (click)="escuchar()">Escuchar esta página</button>
+        <button
+          type="button"
+          class="boton principal"
+          [attr.aria-keyshortcuts]="atajoEscuchar"
+          data-testid="btn-escuchar-pagina"
+          (click)="escuchar()"
+        >
+          Escuchar esta página
+        </button>
         <button type="button" class="boton" data-testid="btn-probar-voz" (click)="probar()">Probar la voz</button>
       </div>
+      <p class="ayuda sin-sangria" data-testid="lector-atajos">{{ ayudaAtajos }}</p>
       <p class="estado-lector" [class.con-mensaje]="!!mensaje()" role="status" data-testid="lector-aviso">{{ mensaje() ?? '' }}</p>
     </section>
 
@@ -274,6 +285,9 @@ export class PanelAccesibilidadComponent {
   protected readonly velocidades = OPCIONES_VELOCIDAD;
   protected readonly motores = OPCIONES_MOTOR;
   protected readonly ayudaLector = AYUDA_LECTOR;
+  protected readonly ayudaAtajos = AYUDA_ATAJOS_LECTOR;
+  /** `aria-keyshortcuts` de «Escuchar esta página» (Alt+Mayús+L). */
+  protected readonly atajoEscuchar = ARIA_ATAJOS.leer;
   protected readonly ayudaSeleccion = AYUDA_SELECCION;
   protected readonly preferencias = this.ajustes.preferencias;
   /** El despliegue tiene la voz de QTPillo (`PUBLIC_API_URL`): sin ella, solo la del dispositivo y no se elige voz. */

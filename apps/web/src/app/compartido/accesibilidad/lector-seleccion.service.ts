@@ -102,6 +102,8 @@ export class LectorSeleccionService {
     if (ultima && ultima.texto === texto && (!this.deshecha || ahora - ultima.instante < VENTANA_REPETICION_MS)) return;
     this.ultima = { texto, instante: ahora };
     this.deshecha = false;
+    // Ya la lee (p. ej. la empezó el atajo Alt+Mayús+L y esto es soltar Mayús): no se vuelve a empezar.
+    if (this.lector.leeLaSeleccion(texto)) return;
     void this.lector.leerTexto(texto, 'seleccion');
   }
 

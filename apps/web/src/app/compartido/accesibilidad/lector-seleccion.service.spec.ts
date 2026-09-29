@@ -11,6 +11,7 @@ describe('LectorSeleccionService (leer lo que selecciono)', () => {
     prepararAudio: ReturnType<typeof vi.fn>;
     leerTexto: ReturnType<typeof vi.fn>;
     detener: ReturnType<typeof vi.fn>;
+    leeLaSeleccion: ReturnType<typeof vi.fn>;
     modo: ReturnType<typeof signal<ModoLectura | null>>;
   };
   let raiz: HTMLElement;
@@ -41,7 +42,13 @@ describe('LectorSeleccionService (leer lo que selecciono)', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     localStorage.clear();
-    lector = { prepararAudio: vi.fn(), leerTexto: vi.fn(async () => 'leyendo'), detener: vi.fn(), modo: signal<ModoLectura | null>(null) };
+    lector = {
+      prepararAudio: vi.fn(),
+      leerTexto: vi.fn(async () => 'leyendo'),
+      detener: vi.fn(),
+      leeLaSeleccion: vi.fn(() => false),
+      modo: signal<ModoLectura | null>(null),
+    };
     raiz = document.createElement('main');
     raiz.innerHTML = `
       <p id="parrafo">Tu reporte está en revisión.</p>
@@ -166,6 +173,16 @@ describe('LectorSeleccionService (leer lo que selecciono)', () => {
     vi.advanceTimersByTime(VENTANA_REPETICION_MS);
     leer($('otro'), true);
     expect(lector.leerTexto).toHaveBeenCalledTimes(4);
+  });
+
+  it('si el lector ya lee esa selección (la empezó Alt+Mayús+L y esto es soltar Mayús), no la vuelve a empezar', () => {
+    montar();
+    lector.leeLaSeleccion.mockReturnValue(true);
+    seleccionar($('parrafo'));
+    $('parrafo').dispatchEvent(new KeyboardEvent('keyup', { key: 'Shift', bubbles: true }));
+    vi.advanceTimersByTime(ANTIRREBOTE_GESTO_MS);
+    expect(lector.leeLaSeleccion).toHaveBeenCalledWith('Tu reporte está en revisión.');
+    expect(lector.leerTexto).not.toHaveBeenCalled();
   });
 
   it('al desactivar la preferencia deja de escuchar y detiene una lectura de la selección', () => {

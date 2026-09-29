@@ -3,6 +3,8 @@
  * se lee de la página (en orden y por bloque visual) y qué texto de una selección se puede leer.
  */
 
+import { SELECTOR_CAMPO_EDITABLE } from './atajos-lector.logica';
+
 /** Lo que el lector usa de `SpeechSynthesisVoice`. */
 export interface VozSintesis {
   readonly name: string;
@@ -48,21 +50,8 @@ const EXCLUIDO = [
   'option',
 ].join(', ');
 
-/** `input` que no son de texto: casillas, opciones, botones, deslizadores, color, archivo, imagen y ocultos. */
-const INPUT_NO_TEXTO = ['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file', 'image', 'hidden'];
-/**
- * Campos editables de texto (text, search, email, url, tel, password, number, date…, `textarea`, `select` y
- * `[contenteditable]`): lo que se selecciona en ellos no se lee, y las contraseñas nunca. El foco en una casilla, una
- * opción o un botón (el interruptor del panel, por ejemplo) no impide leer la selección de la página.
- */
-const EDITABLE = [
-  `input${INPUT_NO_TEXTO.map((tipo) => `:not([type="${tipo}" i])`).join('')}`,
-  'textarea',
-  'select',
-  '[contenteditable]:not([contenteditable="false"])',
-].join(', ');
 /** Donde una selección no se lee: campos editables y lo marcado `data-no-leer`. */
-const SELECCION_NO_LEIBLE = `${EDITABLE}, [data-no-leer]`;
+const SELECCION_NO_LEIBLE = `${SELECTOR_CAMPO_EDITABLE}, [data-no-leer]`;
 
 const normalizarIdioma = (idioma: string): string => idioma.trim().replace('_', '-').toLowerCase();
 const esEspanol = (idioma: string): boolean => /^es(-|$)/.test(normalizarIdioma(idioma));
@@ -330,7 +319,7 @@ const elementoDe = (nodo: Node | null | undefined): Element | null =>
  */
 export function textoDeSeleccion(seleccion: SeleccionLeible | null | undefined, activo?: Element | null): string {
   if (!seleccion || seleccion.isCollapsed || seleccion.rangeCount < 1) return '';
-  if (activo?.closest(EDITABLE)) return '';
+  if (activo?.closest(SELECTOR_CAMPO_EDITABLE)) return '';
   const comun = seleccion.getRangeAt?.(0).commonAncestorContainer;
   for (const nodo of [seleccion.anchorNode, seleccion.focusNode, comun]) {
     if (elementoDe(nodo)?.closest(SELECCION_NO_LEIBLE)) return '';

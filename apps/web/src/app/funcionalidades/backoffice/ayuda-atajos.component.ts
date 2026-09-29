@@ -1,6 +1,7 @@
 import { DIALOG_DATA, Dialog, DialogRef } from '@angular/cdk/dialog';
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 
+import { TECLAS_ATAJOS } from '../../compartido/accesibilidad/atajos-lector.logica';
 import { BotonComponent } from '../../compartido/ui/boton.component';
 
 export interface Atajo {
@@ -11,11 +12,27 @@ export interface Atajo {
 export interface GrupoAtajos {
   readonly titulo: string;
   readonly atajos: readonly Atajo[];
+  /** Aclaración breve bajo el grupo. */
+  readonly nota?: string;
 }
 
 export const ATAJOS_GENERALES: GrupoAtajos = {
   titulo: 'En todo el backoffice',
   atajos: [{ teclas: ['?'], accion: 'Mostrar esta ayuda' }],
+};
+
+/**
+ * Lectura en voz alta (`AtajosLectorService`, también en el portal): la ayuda los muestra siempre, al final. Usan
+ * Alt+Mayús, que `esTeclaDeAtajo` descarta, así que no chocan con los atajos de una letra de estas pantallas.
+ */
+export const ATAJOS_LECTURA: GrupoAtajos = {
+  titulo: 'En todas las pantallas',
+  atajos: [
+    { teclas: [TECLAS_ATAJOS.leer], accion: 'Escuchar lo que selecciones o, si no hay nada seleccionado, la página' },
+    { teclas: [TECLAS_ATAJOS.pausar], accion: 'Pausar o continuar la lectura en voz alta' },
+    { teclas: [TECLAS_ATAJOS.detener], accion: 'Detener la lectura en voz alta' },
+  ],
+  nota: 'En Mac, usa Opción en lugar de Alt.',
 };
 
 export const ATAJOS_BANDEJA: GrupoAtajos = {
@@ -63,7 +80,7 @@ export function esTeclaDeAtajo(evento: KeyboardEvent): boolean {
   return !(etiqueta === 'INPUT' || etiqueta === 'TEXTAREA' || etiqueta === 'SELECT' || objetivo.isContentEditable);
 }
 
-/** Diálogo de ayuda de atajos (`?`), documentado en pantalla. */
+/** Diálogo de ayuda de atajos (`?`), documentado en pantalla; termina siempre con los de la lectura en voz alta. */
 @Component({
   selector: 'qx-ayuda-atajos',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -86,6 +103,9 @@ export function esTeclaDeAtajo(evento: KeyboardEvent): boolean {
             </div>
           }
         </dl>
+        @if (grupo.nota) {
+          <p class="nota nota-grupo">{{ grupo.nota }}</p>
+        }
       </section>
     }
     @if (mostrarGuiaConfianza) {
@@ -111,6 +131,7 @@ export function esTeclaDeAtajo(evento: KeyboardEvent): boolean {
     h3 { margin: 0 0 var(--qx-space-1); font-size: var(--qx-size-sm); }
     dl { margin: 0; }
     .fila { display: grid; grid-template-columns: 9rem 1fr; gap: var(--qx-space-2); padding: 2px 0; font-size: var(--qx-size-sm); }
+    .nota-grupo { margin-top: var(--qx-space-1); }
     dd { margin: 0; }
     kbd { display: inline-block; min-width: 1.5em; margin-right: 4px; padding: 0 4px; border: 1px solid var(--qx-border); border-radius: var(--qx-radius-sm); background: var(--qx-bg-subtle); font-family: var(--qx-font-mono); font-size: var(--qx-size-xs); text-align: center; }
     .acciones { display: flex; justify-content: flex-end; }
@@ -124,7 +145,7 @@ export function esTeclaDeAtajo(evento: KeyboardEvent): boolean {
   `,
 })
 export class AyudaAtajosComponent {
-  protected readonly grupos = inject<readonly GrupoAtajos[]>(DIALOG_DATA);
+  protected readonly grupos: readonly GrupoAtajos[] = [...inject<readonly GrupoAtajos[]>(DIALOG_DATA), ATAJOS_LECTURA];
   protected readonly ref = inject(DialogRef);
 
   protected get mostrarGuiaConfianza(): boolean {

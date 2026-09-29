@@ -3,7 +3,16 @@ import type { Provider } from '@angular/core';
 import { vi } from 'vitest';
 
 import { montarComponente } from './admin/pruebas-admin.fixtures';
-import { ATAJOS_BANDEJA, ATAJOS_EXPEDIENTE, ATAJOS_GENERALES, ATAJOS_VISOR, AyudaAtajosComponent, type GrupoAtajos } from './ayuda-atajos.component';
+import {
+  ATAJOS_BANDEJA,
+  ATAJOS_EXPEDIENTE,
+  ATAJOS_GENERALES,
+  ATAJOS_LECTURA,
+  ATAJOS_VISOR,
+  AyudaAtajosComponent,
+  esTeclaDeAtajo,
+  type GrupoAtajos,
+} from './ayuda-atajos.component';
 
 /**
  * CA-guia-confianza-visor — «Cómo leer la confianza estimada» en la ayuda: aparece solo cuando el diálogo
@@ -73,7 +82,7 @@ describe('AyudaAtajosComponent (CA-guia-confianza-visor)', () => {
 
       expect(raiz.getAttribute('data-testid')).toBe('dialogo-atajos');
       expect(porTestid('guia-confianza')).toBeNull();
-      expect(titulosGrupos(raiz)).toEqual(datos.map((g) => g.titulo));
+      expect(titulosGrupos(raiz)).toEqual([...datos.map((g) => g.titulo), 'En todas las pantallas']);
     }
   });
 
@@ -85,6 +94,7 @@ describe('AyudaAtajosComponent (CA-guia-confianza-visor)', () => {
       'Expediente',
       'Visor de evidencia (con el foco en la imagen)',
       'En todo el backoffice',
+      'En todas las pantallas',
     ]);
     const teclas = [...raiz.querySelectorAll('kbd')].map((k) => k.textContent);
     for (const tecla of ['a', 'r', 'd', 'u', 'b', 'g', '?', '+', '−', '0', '←', '→', '↑', '↓', '[', ']', 'o']) {
@@ -93,5 +103,29 @@ describe('AyudaAtajosComponent (CA-guia-confianza-visor)', () => {
 
     await pulsar('btn-cerrar-atajos');
     expect(cerrar).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('AyudaAtajosComponent: lectura en voz alta en todas las pantallas', () => {
+  it('termina siempre con «En todas las pantallas»: los tres atajos de la lectura y la nota para Mac', async () => {
+    for (const datos of [[ATAJOS_GENERALES], DATOS_EXPEDIENTE] as const) {
+      const { providers } = proveedores(datos);
+      const { raiz } = await montarComponente(AyudaAtajosComponent, providers);
+      const secciones = [...raiz.querySelectorAll('section')].filter((s) => s.getAttribute('data-testid') !== 'guia-confianza');
+      const lectura = secciones.at(-1)!;
+      expect(lectura.querySelector('h3')?.textContent).toBe('En todas las pantallas');
+      expect([...lectura.querySelectorAll('kbd')].map((k) => k.textContent)).toEqual(['Alt + Mayús + L', 'Alt + Mayús + P', 'Alt + Mayús + D']);
+      expect([...lectura.querySelectorAll('dd')].map((d) => d.textContent)).toEqual(ATAJOS_LECTURA.atajos.map((a) => a.accion));
+      expect(lectura.querySelector('.nota')?.textContent).toBe('En Mac, usa Opción en lugar de Alt.');
+    }
+  });
+
+  it('Alt+Mayús nunca es un atajo de una letra del backoffice: no choca con «d», «r», «?» ni los demás', () => {
+    for (const code of ['KeyL', 'KeyP', 'KeyD']) {
+      const evento = new KeyboardEvent('keydown', { code, key: code.slice(3).toLowerCase(), altKey: true, shiftKey: true });
+      expect(esTeclaDeAtajo(evento)).toBe(false);
+    }
+    const letras = [ATAJOS_GENERALES, ATAJOS_BANDEJA, ATAJOS_EXPEDIENTE, ATAJOS_VISOR].flatMap((g) => g.atajos.flatMap((a) => a.teclas));
+    expect(letras.some((t) => /alt/i.test(t))).toBe(false);
   });
 });

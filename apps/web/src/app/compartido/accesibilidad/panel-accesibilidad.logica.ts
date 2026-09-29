@@ -6,6 +6,7 @@ import type {
   TamanoTexto,
   VelocidadVoz,
 } from './accesibilidad.logica';
+import { TECLAS_ATAJOS } from './atajos-lector.logica';
 
 /**
  * Textos y opciones del panel «Ajustes de accesibilidad» (los usan el panel y el asistente, que llegan diferidos). Voz de
@@ -143,6 +144,9 @@ export function anuncioTema(tema: PreferenciaTema): string {
 export const ANUNCIO_RESTABLECIDO = 'Restablecimos los ajustes iniciales.';
 
 export const AYUDA_LECTOR = 'QTPillo lee en voz alta todo el texto de la página, en orden, con la voz que elijas.';
+
+/** Atajos de la lectura en voz alta, bajo «Escuchar esta página». */
+export const AYUDA_ATAJOS_LECTOR = `Con el teclado, en cualquier pantalla: ${TECLAS_ATAJOS.leer} escucha lo que selecciones o, si no hay nada seleccionado, la página; ${TECLAS_ATAJOS.pausar} pausa o continúa, y ${TECLAS_ATAJOS.detener} detiene. En Mac, usa Opción en lugar de Alt.`;
 
 /** Ayuda de la casilla «Leer lo que selecciones». */
 export const AYUDA_SELECCION =
