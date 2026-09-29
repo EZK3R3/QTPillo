@@ -16,6 +16,10 @@
 #                                NeuroCNT, CAT-Net, tiempos)
 #   .env.mcp.local               servidor MCP (opcional)
 #   .env.web-e2e.local           usuarios de prueba de los e2e de apps/web
+#   .env.smtp.local              SMTP propio de Auth (Resend): SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS,
+#                                SMTP_REMITENTE, SMTP_NOMBRE. Solo lo carga el perfil auth, que además toma
+#                                de .env.supabase-deploy.local solo el ref y el token de acceso
+#                                (infra/supabase-remoto/configurar_auth.py)
 #
 # La plantilla con TODOS los nombres es `.env.example` (versionada, sin valores).
 #
@@ -24,7 +28,7 @@
 #   bash scripts/entorno.sh --comprobar <perfil>   lista qué variables hay y cuáles faltan (sin valores)
 #   bash scripts/entorno.sh --dir                  imprime el directorio de configuración resuelto
 #
-# Perfiles: deploy | remoto | api | mcp | simulador | worker | e2e | todo
+# Perfiles: deploy | remoto | api | mcp | simulador | worker | e2e | auth | todo
 #
 # Reglas:
 #   - Nunca imprime valores. Nunca ejecuta el contenido de los archivos (sin eval ni source).
@@ -69,6 +73,7 @@ _qtp_archivos() {
     simulador) echo ".env.supabase-runtime.local" ;;
     worker)    echo ".env.supabase-runtime.local .env.remota.local .env.worker.local" ;;
     e2e)       echo ".env.web-e2e.local" ;;
+    auth)      echo ".env.smtp.local" ;;
     todo)      echo ".env.supabase-deploy.local .env.supabase-runtime.local .env.api.local .env.remota.local .env.worker.local .env.mcp.local .env.web-e2e.local" ;;
     *)         return 1 ;;
   esac
@@ -77,8 +82,9 @@ _qtp_archivos() {
 # Archivos de los que un perfil toma solo algunas variables: «archivo:VAR1,VAR2» separados por espacio.
 _qtp_parciales() {
   case "$1" in
-    api) echo ".env.remota.local:INNTI_DEV_API_KEY" ;;
-    *)   echo "" ;;
+    api)  echo ".env.remota.local:INNTI_DEV_API_KEY" ;;
+    auth) echo ".env.supabase-deploy.local:SUPABASE_PROJECT_REF,SUPABASE_ACCESS_TOKEN" ;;
+    *)    echo "" ;;
   esac
 }
 
@@ -92,12 +98,14 @@ _qtp_obligatorias() {
     simulador) echo "SUPABASE_URL SUPABASE_ANON_KEY QTPILLO_SIMULADOR_DB_URL" ;;
     worker)    echo "QTPILLO_WORKER_ID QTPILLO_DATABASE_URL SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY QTPILLO_ENTORNO DINOV2_MODELO_DIR" ;;
     e2e)       echo "E2E_SUPABASE_URL E2E_VALIDADOR_EMAIL E2E_VALIDADOR_PASSWORD E2E_ADMIN_EMAIL E2E_ADMIN_PASSWORD" ;;
+    auth)      echo "SUPABASE_PROJECT_REF SUPABASE_ACCESS_TOKEN SMTP_HOST SMTP_PORT SMTP_USER SMTP_PASS SMTP_REMITENTE SMTP_NOMBRE" ;;
     todo)      echo "" ;;
   esac
 }
 
 _qtp_opcionales() {
   case "$1" in
+    auth)   echo "QTPILLO_SUPABASE_REFS_PERMITIDOS" ;;
     api)    echo "QTPILLO_FIRMA_PRIVADA_PATH OTS_CALENDARS QTPILLO_SUPABASE_REFS_PERMITIDOS QTPILLO_JWT_ALGORITMOS QTPILLO_ASISTENTE_HABILITADO INNTI_DEV_API_KEY QTPILLO_ASISTENTE_BASE_URL QTPILLO_ASISTENTE_MODELO QTPILLO_ASISTENTE_RAZONAMIENTO" ;;
     mcp)    echo "QTPILLO_MCP_API_KEY QTPILLO_MCP_TRANSPORTE QTPILLO_FIRMA_PRIVADA_PATH QTPILLO_SUPABASE_REFS_PERMITIDOS" ;;
     worker) echo "MODELOS_DIR NEURALMASK_EGOBLUR_ROSTRO_JIT NEURALMASK_EGOBLUR_PLACA_JIT NEURALMASK_EGOBLUR_MANIFIESTO NEURALMASK_EGOBLUR_TIMEOUT_MS EGOBLUR_RUNTIME_DIR EGOBLUR_RUNTIME_PYTHON INNTI_DEV_API_KEY OPENCODE_GO_API_KEY NEURALMASK_PLATE_RECOGNIZER_TOKEN NEUROCNT_VLM_HABILITADO NEUROCNT_VLM_BASE_URL NEUROCNT_VLM_MODELO_ID NEUROCNT_EVALUADOR_HABILITADO NEUROCNT_EVALUADOR_BASE_URL NEUROCNT_EVALUADOR_MODELO_ID NEUROCNT_CONSULTA_HABILITADA DATASET_VERSION_INICIAL WORKER_CONCURRENCY WORKER_LOG_LEVEL" ;;
@@ -178,6 +186,8 @@ _qtp_derivados() {
       fi
       ;;
   esac
+  # auth no deduce QTPILLO_SUPABASE_REFS_PERMITIDOS del ref cargado: la guarda de configurar_auth.py
+  # admite por defecto solo el proyecto del reto.
   case "$1" in
     api|mcp|todo)
       if [ -z "${QTPILLO_SUPABASE_REFS_PERMITIDOS:-}" ] && [ -n "${SUPABASE_PROJECT_REF:-}" ]; then
@@ -197,7 +207,7 @@ _qtp_derivados() {
 # Carga un perfil. Devuelve 1 si falta alguna obligatoria (y las nombra por stderr, sin valores).
 qtp_cargar() {
   local perfil="$1" dir archivo parcial faltan=""
-  _qtp_archivos "$perfil" >/dev/null || { echo "entorno: perfil desconocido «$perfil» (deploy|remoto|api|mcp|simulador|worker|e2e|todo)" >&2; return 2; }
+  _qtp_archivos "$perfil" >/dev/null || { echo "entorno: perfil desconocido «$perfil» (deploy|remoto|api|mcp|simulador|worker|e2e|auth|todo)" >&2; return 2; }
   dir="$(qtp_env_dir)"
   for archivo in $(_qtp_archivos "$perfil"); do _qtp_cargar_archivo "$dir/$archivo"; done
   for parcial in $(_qtp_parciales "$perfil"); do _qtp_cargar_archivo "$dir/${parcial%%:*}" "${parcial#*:}"; done

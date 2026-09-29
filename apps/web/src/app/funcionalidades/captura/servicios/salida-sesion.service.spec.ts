@@ -11,7 +11,10 @@ import { ALMACEN_COLA, AlmacenColaMemoria, type EntradaCola } from './almacen-co
 import { EJECUTOR_EXCLUSIVO, FABRICA_CANAL_COLA, type EjecutorExclusivo } from './cola-offline.service';
 import { SalidaSesionService } from './salida-sesion.service';
 
-/** A-04 — cerrar sesión no deja capturas de ese uid sin decisión: seguir, salir y enviar después, o descartar. */
+/**
+ * A-04 — cerrar sesión no deja capturas de ese uid sin decisión: seguir, salir y enviar después, o descartar.
+ * DA-76 — el alcance (`local` por defecto, `global` a pedido) llega tal cual a `SesionService.cerrarSesion`.
+ */
 
 const UID = '5e8d1c2b-7a6f-4e3d-9c1b-0a2f3e4d5c6b';
 const OTRO = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d';
@@ -36,7 +39,7 @@ function entrada(id: string, uid: string): EntradaCola {
 async function configurar(op: { cierre?: unknown; ejecutor?: EjecutorExclusivo; entradas?: EntradaCola[] } = {}) {
   const almacen = new AlmacenColaMemoria();
   for (const e of op.entradas ?? []) await almacen.guardar(e);
-  const cerrarSesion = vi.fn(async () => undefined);
+  const cerrarSesion = vi.fn(async (_alcance?: 'local' | 'global') => undefined);
   const open = vi.fn(() => ({ closed: of(op.cierre) }));
   const canal = { postMessage: vi.fn(), close: vi.fn(), onmessage: null };
   TestBed.configureTestingModule({
@@ -52,12 +55,23 @@ async function configurar(op: { cierre?: unknown; ejecutor?: EjecutorExclusivo; 
 }
 
 describe('SalidaSesionService', () => {
-  it('sin capturas de esta cuenta cierra sesión sin preguntar (las de otra sesión no cuentan)', async () => {
+  it('sin capturas de esta cuenta cierra sesión sin preguntar (las de otra sesión no cuentan), local por defecto', async () => {
     const f = await configurar({ entradas: [entrada('ajena', OTRO)] });
     expect(await f.salida.cerrarSesion()).toBe('salio');
     expect(f.open).not.toHaveBeenCalled();
-    expect(f.cerrarSesion).toHaveBeenCalledTimes(1);
+    expect(f.cerrarSesion.mock.calls).toStrictEqual([['local']]);
     expect(await f.almacen.listar()).toHaveLength(1);
+  });
+
+  it('transmite el alcance global a SesionService, también tras «Salir y enviar después»', async () => {
+    const sinCapturas = await configurar();
+    expect(await sinCapturas.salida.cerrarSesion('global')).toBe('salio');
+    expect(sinCapturas.cerrarSesion.mock.calls).toStrictEqual([['global']]);
+    TestBed.resetTestingModule();
+    const conCapturas = await configurar({ entradas: [entrada('propia', UID)], cierre: 'alternativa' });
+    expect(await conCapturas.salida.cerrarSesion('global')).toBe('salio');
+    expect(conCapturas.cerrarSesion.mock.calls).toStrictEqual([['global']]);
+    expect(await conCapturas.almacen.listar()).toHaveLength(1);
   });
 
   it('con capturas pregunta; «Seguir en la sesión» (o Escape) no cierra ni borra', async () => {
@@ -83,7 +97,7 @@ describe('SalidaSesionService', () => {
     expect(await f.salida.cerrarSesion()).toBe('salio');
     expect((await f.almacen.listar()).map((e) => e.reporte_id)).toEqual(['ajena']);
     expect(f.canal.postMessage).toHaveBeenCalledWith('cambio');
-    expect(f.cerrarSesion).toHaveBeenCalledTimes(1);
+    expect(f.cerrarSesion.mock.calls).toStrictEqual([['local']]);
   });
 
   it('si un envío tiene el cerrojo no borra ni cierra sesión', async () => {

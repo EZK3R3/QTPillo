@@ -1,6 +1,7 @@
 import type { DecisionPrivacidad } from '../../compartido/privacidad/privacidad.logica';
 import {
   DATOS_BORRAR_PREFERENCIAS,
+  EXPLICACION_COOKIES,
   MEDIMOS,
   NOTA_MEDICION,
   NUNCA_MEDIMOS,
@@ -60,10 +61,24 @@ describe('lo que guarda el dispositivo', () => {
     expect(textoCola(null, 'memoria')).toContain('no permite guardar reportes');
   });
 
-  it('cookies: el conteo real, con cero explícito', () => {
-    expect(textoCookies(0)).toBe('QTPillo no usa cookies. En este navegador no hay ninguna cookie de este sitio.');
-    expect(textoCookies(1)).toContain('hay 1 cookie de este sitio');
+  it('cookies: el conteo real, con cero explícito, seguido de la explicación', () => {
+    expect(textoCookies(0)).toBe(`QTPillo no usa cookies. En este navegador no hay ninguna cookie de este sitio. ${EXPLICACION_COOKIES}`);
+    expect(textoCookies(1)).toContain('hay 1 cookie de este sitio: QTPillo no las crea ni las usa.');
     expect(textoCookies(2)).toContain('hay 2 cookies de este sitio');
+    expect(textoCookies(2).endsWith(EXPLICACION_COOKIES)).toBe(true);
+  });
+
+  it('cookies: «cookies y datos de sitios» es el almacenamiento de la lista y __cf_bm es de Cloudflare en el dominio de Supabase (E13.3)', () => {
+    expect(EXPLICACION_COOKIES).toContain('«cookies y datos de sitios»');
+    expect(EXPLICACION_COOKIES).toContain('lo que ves en la lista de arriba, no cookies');
+    expect(EXPLICACION_COOKIES).toContain('Cloudflare');
+    expect(EXPLICACION_COOKIES).toContain('__cf_bm');
+    expect(EXPLICACION_COOKIES).toContain('en el dominio de Supabase (supabase.co)');
+    expect(EXPLICACION_COOKIES).toContain('30 minutos');
+    expect(EXPLICACION_COOKIES).toContain('QTPillo no la crea ni la lee.');
+    // Honesto: la cookie de Cloudflare es posible, no segura, y nunca es del dominio de QTPillo.
+    expect(EXPLICACION_COOKIES).toContain('puede poner');
+    expect(EXPLICACION_COOKIES).not.toMatch(/qtpillo\.com/);
   });
 
   it('espacio usado con y sin cuota', () => {
@@ -85,7 +100,7 @@ describe('confirmaciones', () => {
       { etiqueta: 'Tu sesión', valor: 'Es anónima: perderás el acceso a tus reportes desde este dispositivo' },
       { etiqueta: 'Copia de la aplicación', valor: 'Se conserva: no contiene datos tuyos y permite abrir QTPillo sin conexión' },
     ]);
-    expect(datos.aviso).toContain('vincula tu correo en «Mi cuenta»');
+    expect(datos.aviso).toBe('No se puede deshacer. Si quieres conservar el acceso a tus reportes, crea tu cuenta antes de borrar.');
     expect(datos.peligro).toBe(true);
     expect(datos.textoConfirmar).toBe('Borrar todo');
   });
@@ -94,7 +109,7 @@ describe('confirmaciones', () => {
     expect(datosBorrarTodo(1, 'con_correo').filas?.[0]?.valor).toBe('1 reporte sin enviar se perderá');
     expect(datosBorrarTodo(0, 'ninguna').filas?.[0]?.valor).toBe('Ninguno');
     expect(datosBorrarTodo(null, 'ninguna').filas?.[0]?.valor).toContain('No pudimos contarlos');
-    expect(datosBorrarTodo(0, 'con_correo').filas?.[1]?.valor).toContain('podrás volver a entrar con tu correo');
+    expect(datosBorrarTodo(0, 'con_correo').filas?.[1]?.valor).toBe('Se cierra en este dispositivo: podrás volver a entrar con tu correo y tu contraseña');
     expect(datosBorrarTodo(0, 'ninguna').filas?.[1]?.valor).toBe('No hay una sesión abierta');
     expect(datosBorrarTodo(0, 'con_correo').aviso).toBe('No se puede deshacer.');
   });
@@ -107,18 +122,40 @@ describe('confirmaciones', () => {
 });
 
 describe('terceros', () => {
-  it('proveedor de nube, alojamiento, IA de Quipux, clima y mapas; sin Google Fonts', () => {
-    expect(TERCEROS.map((t) => t.id)).toEqual(['quipux', 'supabase', 'hostinger', 'ia-quipux', 'open-meteo', 'overpass']);
-    expect(TERCEROS.find((t) => t.id === 'supabase')?.donde).toContain('us-east-2');
-    expect(TERCEROS.find((t) => t.id === 'hostinger')?.donde).toContain('Estados Unidos');
-    expect(TERCEROS.find((t) => t.id === 'open-meteo')?.datos).toContain('ubicación y la fecha');
+  const tercero = (id: string) => TERCEROS.find((t) => t.id === id);
+
+  it('proveedor de nube, alojamiento, correo de la cuenta, IA de Quipux, clima y mapas; sin Google Fonts', () => {
+    expect(TERCEROS.map((t) => t.id)).toEqual(['quipux', 'supabase', 'hostinger', 'resend', 'ia-quipux', 'open-meteo', 'overpass']);
+    expect(tercero('supabase')?.donde).toContain('us-east-2');
+    expect(tercero('hostinger')?.donde).toContain('Estados Unidos');
+    expect(tercero('open-meteo')?.datos).toContain('ubicación y la fecha');
     expect(JSON.stringify(TERCEROS)).not.toMatch(/google fonts/i);
     expect(TEXTO_SIN_TERCEROS_AL_MOSTRAR).toContain('no usamos Google Fonts');
   });
 
-  it('Turnstile aparece solo con el CAPTCHA activo', () => {
+  it('Resend envía los correos de la cuenta desde el dominio propio, en Estados Unidos y sin seguimiento (E13.3)', () => {
+    const resend = tercero('resend')!;
+    expect(resend.nombre).toBe('Resend');
+    expect(resend.paraQue).toContain('Envía los correos de tu cuenta desde no-reply@qtpillo.com');
+    expect(resend.paraQue).toContain('no se registra si los abres ni si haces clic en sus enlaces');
+    expect(resend.datos).toBe('Tu correo y el contenido de cada correo de tu cuenta.');
+    expect(resend.donde).toContain('Estados Unidos (región us-east-1)');
+  });
+
+  it('Supabase guarda las cuentas sin que nadie pueda leer la contraseña; los correos los envía Resend', () => {
+    expect(tercero('supabase')?.paraQue).not.toMatch(/correo/i);
+    expect(tercero('supabase')?.datos).toContain('tu correo y tu contraseña, guardada de forma que nadie puede leerla');
+    expect(JSON.stringify(TERCEROS)).not.toMatch(/vincul/i);
+  });
+
+  it('la IA de Quipux recibe también la descripción, como dice la Política', () => {
+    expect(tercero('ia-quipux')?.datos).toContain('la descripción que escribes');
+  });
+
+  it('Turnstile aparece solo con el CAPTCHA activo y dice en qué momentos del acceso', () => {
     expect(terceros(false)).toBe(TERCEROS);
     expect(terceros(true).at(-1)).toBe(TURNSTILE);
     expect(terceros(true)).toHaveLength(TERCEROS.length + 1);
+    expect(TURNSTILE.paraQue).toContain('al crear una sesión o una cuenta, al entrar y al pedir o usar un código o un enlace de correo');
   });
 });

@@ -19,6 +19,7 @@ import { ColaPendientesComponent } from '../captura/cola-pendientes.component';
 import { formatearFechaHora } from '../captura/formato';
 import { ColaOfflineService } from '../captura/servicios/cola-offline.service';
 import { MENSAJE_CORREO_CONFIRMADO } from '../cuenta/cuenta.logica';
+import { InvitacionCuentaComponent } from '../cuenta/invitacion-cuenta.component';
 import { alTransitarCuenta } from '../cuenta/transicion-cuenta';
 import { FiltrosHistorialComponent } from './filtros-historial.component';
 import {
@@ -34,7 +35,6 @@ import {
 } from './historial.logica';
 import { ErrorLectura, ReportesService, type FilaMisReportes } from './reportes.service';
 import { ResumenReportesComponent } from './resumen-reportes.component';
-import { VincularCorreoComponent } from './vincular-correo.component';
 
 const REFRESCO_MIN_MS = 5_000;
 
@@ -46,8 +46,9 @@ const REFRESCO_MIN_MS = 5_000;
  * filtra en el servidor sobre mis filas (número completo, últimos dígitos o año, saneado). Nunca score, señales, motivo
  * ni validador.
  * Sin sesión persistida y con el CAPTCHA activo (DA-19) pide el token `anonimo` antes de crear la sesión.
- * `qx-vincular-correo` solo existe mientras la sesión es anónima: al confirmar el correo desaparece con ella y es esta
- * pantalla la que, por la transición de la sesión (`alTransitarCuenta`), muestra «Correo confirmado».
+ * Con la sesión anónima invita a crear una cuenta (`qx-invitacion-cuenta`, DA-76) con el número de reportes de la lista;
+ * si la conversión se confirma en otra pestaña, la invitación desaparece con la sesión anónima y la pantalla muestra
+ * «Correo confirmado» (`alTransitarCuenta`).
  */
 @Component({
   selector: 'qx-mis-reportes',
@@ -64,7 +65,7 @@ const REFRESCO_MIN_MS = 5_000;
     ColaPendientesComponent,
     FiltrosHistorialComponent,
     ResumenReportesComponent,
-    VincularCorreoComponent,
+    InvitacionCuentaComponent,
   ],
   viewProviders: [provideIcons({ lucideChevronRight, lucideFileText, lucideSearchX, lucideUserRound })],
   template: `
@@ -163,7 +164,7 @@ const REFRESCO_MIN_MS = 5_000;
       }
 
       @if (sesion.esAnonimo() && sesion.tieneSesion()) {
-        <qx-vincular-correo />
+        <qx-invitacion-cuenta class="invitacion" [reportes]="reportesInvitacion()" [volver]="'/mis-reportes'" />
       } @else if (correoConfirmado()) {
         <qx-aviso class="aviso-confirmado" tono="success" testid="aviso-correo-confirmado">{{ mensajeConfirmado }}</qx-aviso>
       }
@@ -202,7 +203,8 @@ const REFRESCO_MIN_MS = 5_000;
     .cta { display: inline-flex; align-items: center; gap: var(--qx-space-2); border: 0; cursor: pointer; font-size: var(--qx-size-body); min-height: var(--qx-tap-min); padding: 0 var(--qx-space-5); border-radius: var(--qx-radius); background: var(--qx-btn-bg); color: var(--qx-btn-fg); font-weight: var(--qx-weight-bold); text-decoration: none; }
     .error-accion { display: flex; flex-direction: column; align-items: center; gap: var(--qx-space-2); }
     .codigo { font-family: var(--qx-font-mono); font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
-    .aviso-confirmado { margin-top: var(--qx-space-6); }
+    .aviso-confirmado, .invitacion { margin-top: var(--qx-space-6); }
+    .invitacion:empty { display: none; }
   `,
 })
 export class MisReportesComponent {
@@ -236,6 +238,8 @@ export class MisReportesComponent {
     { initialValue: leerFiltrosDeParams((clave) => this.ruta.snapshot.queryParamMap.get(clave)) },
   );
   protected readonly resumen = computed(() => resumirHistorial(this.filas()));
+  /** Reportes de la sesión anónima para la invitación: la lista completa (sin búsqueda) ya los cuenta. */
+  protected readonly reportesInvitacion = computed(() => (this.estado() === 'listo' && !this.busqueda() ? this.filas().length : null));
   protected readonly visibles = computed(() => filtrarHistorial(this.filas(), this.filtros()));
   protected readonly textoConteo = computed(() => {
     const total = this.filas().length;

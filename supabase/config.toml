@@ -173,14 +173,17 @@ enable_anonymous_sign_ins = true
 # Allow/disallow testing manual linking of accounts
 enable_manual_linking = false
 # Passwords shorter than this value will be rejected as weak. Minimum 6, recommended 8 or more.
-minimum_password_length = 6
+# Contraseñas de 8 a 72 bytes sin reglas de composición (DA-76, NIST 800-63B); el cliente rechaza además las
+# contraseñas comunes y el propio correo.
+minimum_password_length = 8
 # Passwords that do not meet the following requirements will be rejected as weak. Supported values
 # are: `letters_digits`, `lower_upper_letters_digits`, `lower_upper_letters_digits_symbols`
 password_requirements = ""
 
 [auth.rate_limit]
 # Number of emails that can be sent per hour. Requires auth.email.smtp to be enabled.
-email_sent = 2
+# En el proyecto remoto rige con el SMTP propio (Resend); con el SMTP de Supabase el tope es 2 por hora.
+email_sent = 30
 # Number of SMS messages that can be sent per hour. Requires auth.sms to be enabled.
 sms_sent = 30
 # Number of anonymous sign-ins that can be made per hour per IP address. Requires enable_anonymous_sign_ins = true.
@@ -207,11 +210,22 @@ enable_signup = true
 # addresses. If disabled, only the new email is required to confirm.
 double_confirm_changes = true
 # If enabled, users need to confirm their email address before signing in.
-enable_confirmations = false
+# Activada: la cuenta queda activa solo al confirmar el correo. Con esta confirmación y la de SMS activas
+# ([auth.sms] enable_confirmations), /signup ante un correo ya confirmado responde 200 con un usuario ficticio
+# (id nuevo, identities vacío) y sin enviar correo; ante uno sin confirmar reenvía la confirmación y conserva la
+# contraseña y los datos del primer alta. Si cualquiera de las dos se autoconfirma, responde 422
+# user_already_exists ante un correo ya confirmado.
+enable_confirmations = true
 # If enabled, users will need to reauthenticate or have logged in recently to change their password.
+# El proyecto remoto exige además la contraseña actual para cambiarla
+# (security_update_password_require_current_password). GoTrue exime la cuenta que aún no tiene contraseña y toda
+# sesión abierta con un código o un enlace de correo (AMR otp, magiclink o recovery: alta, enlace mágico,
+# invitación, cambio de correo y recuperación), no solo la recuperación. La CLI no expone esa clave: solo la fija
+# infra/supabase-remoto/configurar_auth.py.
 secure_password_change = false
 # Controls the minimum amount of time that must pass before sending another signup confirmation or password reset email.
-max_frequency = "1s"
+# 60 s: la web ofrece «Reenviar» al cumplirse ese plazo.
+max_frequency = "60s"
 # Number of characters used in the email OTP.
 otp_length = 6
 # Number of seconds before the email OTP expires (defaults to 1 hour).
@@ -227,32 +241,60 @@ otp_expiry = 3600
 # admin_email = "admin@email.com"
 # sender_name = "Admin"
 
-# Uncomment to customize email template
-# [auth.email.template.invite]
-# subject = "You have been invited"
-# content_path = "./supabase/templates/invite.html"
+# Correos de Auth en español (DA-76). Cada enlace abre una página de la web con el token en el fragmento,
+# `{{ .RedirectTo }}/<página>#token_hash={{ .TokenHash }}&type=<tipo>`, y la página lo verifica solo cuando la
+# persona pulsa (un escáner de enlaces no lo consume). El cliente pasa como redirección el origen desnudo y la
+# ruta la fija la plantilla; sin redirección permitida, GoTrue usa site_url. Sin imágenes ni seguimiento, y el
+# código nunca en el asunto. Estos mismos asuntos y archivos son los que infra/supabase-remoto/configurar_auth.py
+# aplica al proyecto remoto.
+# El content_path de una plantilla es relativo a la raíz del repositorio.
+[auth.email.template.confirmation]
+subject = "Confirma tu correo en QTPillo"
+content_path = "./supabase/templates/confirmacion.html"
 
-# Enlace mágico y código de 6 dígitos para entrar (DA-18).
-[auth.email.template.magic_link]
-subject = "Tu enlace y codigo para entrar a QTPillo"
-content_path = "./supabase/templates/enlace_magico.html"
+[auth.email.template.recovery]
+subject = "Crea una contraseña nueva en QTPillo"
+content_path = "./supabase/templates/recuperacion.html"
 
-# Vinculación del correo a la sesión anónima y cambio de correo (DA-18).
 [auth.email.template.email_change]
 subject = "Confirma tu correo en QTPillo"
 content_path = "./supabase/templates/cambio_correo.html"
 
-# Uncomment to customize notification email template
-# [auth.email.notification.password_changed]
-# enabled = true
-# subject = "Your password has been changed"
-# content_path = "./templates/password_changed_notification.html"
+[auth.email.template.magic_link]
+subject = "Tu acceso a QTPillo"
+content_path = "./supabase/templates/enlace_magico.html"
+
+[auth.email.template.invite]
+subject = "Te invitaron a QTPillo"
+content_path = "./supabase/templates/invitacion.html"
+
+[auth.email.template.reauthentication]
+subject = "Tu código de verificación de QTPillo"
+content_path = "./supabase/templates/reautenticacion.html"
+
+# Avisos de seguridad a la cuenta. El content_path de un aviso es relativo a supabase/ (la CLI resuelve los
+# avisos contra ese directorio y las plantillas contra la raíz).
+[auth.email.notification.password_changed]
+enabled = true
+# GoTrue lo envía cada vez que la cuenta recibe una contraseña: también la primera (cuenta que venía de una sesión
+# anónima) y la que reemplaza la de un alta previa sin confirmar.
+subject = "Se creó o se cambió la contraseña de tu cuenta de QTPillo"
+content_path = "./templates/aviso_contrasena.html"
+
+[auth.email.notification.email_changed]
+enabled = true
+subject = "Se cambió el correo de tu cuenta de QTPillo"
+content_path = "./templates/aviso_correo.html"
 
 [auth.sms]
 # Allow/disallow new user signups via SMS to your project.
 enable_signup = false
 # If enabled, users need to confirm their phone number before signing in.
-enable_confirmations = false
+# Activada aunque el alta por teléfono está deshabilitada: GoTrue combina esta autoconfirmación con la del
+# correo al decidir si /signup responde 422 user_already_exists. supabase start la traduce a
+# GOTRUE_SMS_AUTOCONFIRM=false, y configurar_auth.py fija sms_autoconfirm=false en el remoto
+# (supabase config push no se usa: la CLI 2.84.2 la envía sin negar).
+enable_confirmations = true
 # Template for sending OTP to users
 template = "Your code is {{ .Code }}"
 # Controls the minimum amount of time that must pass before sending another sms otp.

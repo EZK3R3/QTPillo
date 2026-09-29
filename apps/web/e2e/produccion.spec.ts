@@ -15,11 +15,13 @@ import { emularEsquema } from './fixtures/esquema';
  * Gate de producción (`pnpm --filter web e2e:produccion`, tras `build`): sirve `dist/web/browser` con
  * `scripts/servir-dist.mjs` y comprueba lo que `ng serve` de desarrollo no puede ver, sin consumir inicios de
  * sesión (E11.4):
- * - rutas públicas sin sesión (`/`, `/infracciones`, `/verificar`, `/mi-cuenta`): la hoja global `styles-*.css`
- *   se aplica bajo la CSP, el index no lleva manejadores `on*` ni `<script>` inline, cero violaciones CSP en
- *   consola y axe sin violaciones serias en claro y oscuro;
- * - `/mi-cuenta` no crea sesión (ningún `POST /auth/v1/signup`) y el CAPTCHA queda inactivo sin script del proveedor (E7, E8.1);
- * - `/` sin sesión: el panel de acceso no hace ningún `POST /auth/v1/*` hasta enviar el correo, y al enviarlo solo `/otp` (S1, S2);
+ * - rutas públicas sin sesión (`/`, `/infracciones`, `/verificar`, `/mi-cuenta`, `/ingresar`, `/crear-cuenta` y
+ *   `/recuperar-contrasena`; en `backoffice`, `/entrar`, `/verificar` y `/recuperar-contrasena`): la hoja global
+ *   `styles-*.css` se aplica bajo la CSP, el index no lleva manejadores `on*` ni `<script>` inline, cero violaciones CSP
+ *   en consola y axe sin violaciones serias en claro y oscuro;
+ * - `/mi-cuenta` no crea sesión ni tiene formularios de acceso, y en `/ingresar` y `/crear-cuenta` el CAPTCHA queda
+ *   inactivo sin script del proveedor (E7, E8.1, DA-76);
+ * - `/` sin sesión: el panel de acceso enlaza a `/ingresar` y `/crear-cuenta` sin ningún `POST /auth/v1/*` (S1);
  * - `/backoffice/metricas` y `/backoffice/mapa` (pestañas «Territorios», la predeterminada, y «Celdas») con sesión
  *   inyectada y PostgREST interceptado: las gráficas (ECharts SVG) y el GeoJSON como objeto se dibujan bajo la CSP sin
  *   `unsafe-eval` y el CSV del mapa territorial se descarga (E1.5, E3.1, DA-15, MT-67);
@@ -39,7 +41,10 @@ import { emularEsquema } from './fixtures/esquema';
  */
 
 const expect = expectBase.configure({ timeout: 20_000 });
-const RUTAS = SUPERFICIE === 'backoffice' ? ['/entrar', '/verificar'] : ['/', '/infracciones', '/verificar', '/mi-cuenta'];
+const RUTAS =
+  SUPERFICIE === 'backoffice'
+    ? ['/entrar', '/verificar', '/recuperar-contrasena']
+    : ['/', '/infracciones', '/verificar', '/mi-cuenta', '/ingresar', '/crear-cuenta', '/recuperar-contrasena'];
 const CIUDADANA = SUPERFICIE !== 'backoffice';
 const CON_BACKOFFICE = SUPERFICIE !== 'portal';
 const IMPACTOS_SERIOS = new Set(['serious', 'critical']);
@@ -269,8 +274,8 @@ test('al imprimir un documento legal solo sale el documento: ni cabecera, ni fra
   expect(errores.filter((t) => CSP.test(t)), 'violaciones CSP en consola').toEqual([]);
 });
 
-test('/mi-cuenta sin sesión: no crea sesión (ningún POST /auth/v1/signup) y el CAPTCHA queda inactivo sin script del proveedor (E7, E8.1)', async ({ page }) => {
-  test.skip(!CIUDADANA, 'La superficie backoffice no tiene /mi-cuenta');
+test('/mi-cuenta sin sesión no crea sesión ni tiene formularios de acceso; /ingresar y /crear-cuenta, con el CAPTCHA inactivo sin script del proveedor (E7, E8.1, DA-76)', async ({ page }) => {
+  test.skip(!CIUDADANA, 'La superficie backoffice no tiene /mi-cuenta, /ingresar ni /crear-cuenta');
   const errores = capturarErrores(page);
   const auth: string[] = [];
   page.on('request', (r) => {
@@ -281,16 +286,22 @@ test('/mi-cuenta sin sesión: no crea sesión (ningún POST /auth/v1/signup) y e
   await page.goto('/mi-cuenta', { waitUntil: 'load' });
   await expect(page.getByTestId('pantalla-mi-cuenta')).toBeVisible();
   await expect(page.getByTestId('estado-cuenta')).toHaveAttribute('data-estado', 'sin_sesion');
-  await expect(page.getByTestId('form-entrar-cuenta')).toBeVisible();
-  await expect(page.getByTestId('captcha')).toHaveAttribute('data-activo', 'false');
-  await expect(page.locator('script[src*="challenges.cloudflare.com"]')).toHaveCount(0);
-  await expect(page.locator('iframe')).toHaveCount(0);
-  expect(auth.filter((a) => a.startsWith('POST'))).toEqual([]);
+  await expect(page.getByTestId('lnk-ingresar-mi-cuenta')).toBeVisible();
+  await expect(page.getByTestId('lnk-crear-cuenta-mi-cuenta')).toBeVisible();
+  await expect(page.getByTestId('form-entrar-cuenta')).toHaveCount(0);
+  await expect(page.getByTestId('form-codigo-cuenta')).toHaveCount(0);
+  for (const ruta of ['/ingresar', '/crear-cuenta']) {
+    await page.goto(ruta, { waitUntil: 'load' });
+    await expect(page.getByTestId('captcha'), ruta).toHaveAttribute('data-activo', 'false');
+    await expect(page.locator('script[src*="challenges.cloudflare.com"]'), ruta).toHaveCount(0);
+    await expect(page.locator('iframe'), ruta).toHaveCount(0);
+  }
+  expect(auth.filter((a) => a.startsWith('POST')), 'abrir estas pantallas no llama a Auth').toEqual([]);
   expect(await page.evaluate((clave) => localStorage.getItem(clave), configurado ? claveSesion(URL_SUPABASE) : 'sb-sin-configurar-auth-token')).toBeNull();
   expect(errores.filter((t) => CSP.test(t))).toEqual([]);
 });
 
-test('/ sin sesión: el panel de acceso no hace ningún POST /auth/v1/* hasta enviar el formulario; al enviar, uno solo a /otp (S1, S2)', async ({ page }) => {
+test('/ sin sesión: el panel de acceso enlaza a /ingresar y /crear-cuenta y abrir la portada no hace ningún POST /auth/v1/* (S1, DA-76)', async ({ page }) => {
   test.skip(!configurado, 'Falta apps/web/.env (el panel necesita el cliente Supabase configurado)');
   test.skip(!CIUDADANA, 'La superficie backoffice no tiene portada');
   const errores = capturarErrores(page);
@@ -299,21 +310,15 @@ test('/ sin sesión: el panel de acceso no hace ningún POST /auth/v1/* hasta en
     const url = new URL(r.url());
     if (/\/auth\/v1\//.test(url.pathname)) auth.push(`${r.method()} ${url.pathname}`);
   });
-  // Solo el envío se intercepta: nunca sale un correo real desde el gate.
-  await page.route('**/auth/v1/otp**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
 
   await page.goto('/', { waitUntil: 'load' });
   const panel = page.getByTestId('panel-acceso');
   await expect(panel).toHaveAttribute('data-estado', 'sin_sesion');
-  await expect(panel.getByTestId('btn-enviar-acceso')).toBeEnabled();
+  await expect(panel.getByTestId('lnk-ingresar-portada')).toHaveAttribute('href', '/ingresar');
+  await expect(panel.getByTestId('lnk-crear-cuenta-portada')).toHaveAttribute('href', '/crear-cuenta');
   await page.waitForLoadState('networkidle');
   expect(auth.filter((a) => a.startsWith('POST')), 'POST a Auth al abrir la portada').toEqual([]);
   expect(await page.evaluate((clave) => localStorage.getItem(clave), claveSesion(URL_SUPABASE))).toBeNull();
-
-  await panel.getByTestId('input-correo-portada').fill('persona.sintetica@example.com');
-  await panel.getByTestId('btn-enviar-acceso').click();
-  await expect(panel.getByTestId('aviso-acceso-enviado')).toBeVisible();
-  expect(auth.filter((a) => a.startsWith('POST'))).toEqual(['POST /auth/v1/otp']);
   expect(errores.filter((t) => CSP.test(t)), 'violaciones CSP en consola').toEqual([]);
 });
 
@@ -420,11 +425,12 @@ test.describe('backoffice con sesión inyectada y PostgREST interceptado (sin in
 
     await page.goto('/backoffice');
     await expect(page.getByTestId('navegacion-backoffice')).toBeVisible();
-    await expect(page.getByTestId('nav-cabecera-verificar')).toHaveAttribute('href', '/backoffice/verificar');
+    // La cabecera del backoffice no duplica la navegación del personal: «Verificar» está en la navegación y en el pie.
+    await expect(page.getByTestId('nav-cabecera-verificar')).toHaveCount(0);
     await expect(page.getByTestId('nav-verificar')).toHaveAttribute('href', '/backoffice/verificar');
     await expect(page.getByTestId('pie-verificar')).toHaveAttribute('href', '/backoffice/verificar');
 
-    await page.getByTestId('nav-cabecera-verificar').click();
+    await page.getByTestId('nav-verificar').click();
     await page.waitForURL((url) => url.pathname === '/backoffice/verificar');
     await expect(page.getByTestId('pantalla-backoffice-verificar').getByTestId('pantalla-verificar')).toBeVisible();
     await expect(page.getByTestId('etiqueta-entorno')).toHaveText('Backoffice · validación');
@@ -686,8 +692,8 @@ test.describe('superficie backoffice (DA-54, S4, S5)', () => {
     expect(errores.filter((t) => CSP.test(t)), 'violaciones CSP en consola').toEqual([]);
   });
 
-  test('las rutas ciudadanas no existen: /reportar, /mis-reportes, /mi-cuenta e /infracciones terminan en /entrar', async ({ page }) => {
-    for (const ruta of ['/reportar', '/mis-reportes', '/mi-cuenta', '/infracciones']) {
+  test('las rutas ciudadanas no existen: /reportar, /mis-reportes, /mi-cuenta, /ingresar, /crear-cuenta e /infracciones terminan en /entrar', async ({ page }) => {
+    for (const ruta of ['/reportar', '/mis-reportes', '/mi-cuenta', '/ingresar', '/crear-cuenta', '/infracciones']) {
       await page.goto(ruta, { waitUntil: 'load' });
       await expect(page, ruta).toHaveURL(/\/entrar$/);
       await expect(page.getByTestId('pantalla-entrar')).toBeVisible();

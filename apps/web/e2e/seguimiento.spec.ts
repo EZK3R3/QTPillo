@@ -1,12 +1,11 @@
-import { existsSync, readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { resolve } from 'node:path';
 
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js';
 import sharp from 'sharp';
 
+import { credencialesE2e, entornoWeb } from './fixtures/configuracion-local';
 import {
   CONFIGURADO as CONFIGURADO_B1,
   EXPEDIENTE_APROBADO,
@@ -29,20 +28,8 @@ import {
  * sesión en el remoto (≤ 3 corridas/h); el grupo B1 del final no: usa la sesión sintética.
  */
 
-function leerEnv(ruta: string): Record<string, string> {
-  if (!existsSync(ruta)) return {};
-  const valores: Record<string, string> = {};
-  for (const linea of readFileSync(ruta, 'utf8').split(/\r?\n/)) {
-    const limpia = linea.trim();
-    const igual = limpia.indexOf('=');
-    if (!limpia || limpia.startsWith('#') || igual < 1) continue;
-    valores[limpia.slice(0, igual).trim()] = limpia.slice(igual + 1).trim().replace(/^['"]|['"]$/g, '');
-  }
-  return valores;
-}
-
-const web = leerEnv(resolve(process.cwd(), '.env'));
-const e2e = leerEnv(resolve(process.cwd(), '..', '..', '.env.web-e2e.local'));
+const web = entornoWeb();
+const e2e = credencialesE2e();
 const URL_SUPABASE = web['PUBLIC_SUPABASE_URL'] ?? '';
 const ANON = web['PUBLIC_SUPABASE_ANON_KEY'] ?? '';
 const EMAIL = e2e['E2E_CIUDADANO_EMAIL'] ?? '';
@@ -123,7 +110,7 @@ test.describe('mis reportes (E7)', () => {
     await expect(lista.getByTestId('badge-estado').first()).toBeVisible();
     await expect(page.getByTestId('modo-actualizacion')).toBeVisible();
     await expect(page.getByTestId('pantalla-mis-reportes')).not.toContainText(/score|puntaje/i);
-    await expect(page.getByTestId('vincular-correo')).toHaveCount(0); // sesión con correo: no se invita
+    await expect(page.getByTestId('invitacion-cuenta')).toHaveCount(0); // sesión con correo: no se invita a crear cuenta
     expect(await violacionesSerias(page)).toEqual([]);
   });
 

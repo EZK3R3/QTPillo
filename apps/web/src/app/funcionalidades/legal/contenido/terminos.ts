@@ -1,8 +1,10 @@
 import type { DocumentoLegal } from '../../../compartido/ui/documento-legal.logica';
+import { VERSION_TERMINOS } from './version-terminos';
 
 /**
  * Términos y condiciones de uso de QTPillo (R2.10): condiciones, alcances y límites de uso, derechos y deberes, límites de
- * responsabilidad, contacto y aceptación electrónica (Ley 527 de 1999).
+ * responsabilidad, la cuenta opcional con correo y contraseña, contacto y aceptación electrónica (Ley 527 de 1999). Su
+ * versión es `VERSION_TERMINOS`, la que se registra al crear una cuenta.
  *
  * Texto publicado: «Lo esencial» en `esencial` y el resto en `contenido`, en el subconjunto de `qx-markdown`. Cambiar
  * una sola letra exige una versión nueva y su huella: la spec recalcula la huella y la compara con las publicadas.
@@ -10,14 +12,15 @@ import type { DocumentoLegal } from '../../../compartido/ui/documento-legal.logi
 export const DOCUMENTO: DocumentoLegal = {
   id: 'terminos',
   titulo: 'Términos y condiciones de uso de QTPillo',
-  version: '1.0',
-  vigenteDesde: '2026-09-27',
+  version: VERSION_TERMINOS,
+  vigenteDesde: '2026-09-29',
   esencial: [
     'QTPillo es un piloto para reportar infracciones de tránsito con fotos que tomas en vivo desde tu celular. Quipux opera su tecnología.',
     'QTPillo no pone multas. Ninguna infracción se aprueba sin que una persona la revise, y la autoridad de tránsito decide si inicia un proceso.',
     'Tu seguridad va primero: nunca reportes mientras conduces y no confrontes a nadie.',
     'Reporta solo hechos reales que veas desde el espacio público.',
     'QTPillo no atiende emergencias. Si hay una emergencia, llama al 123.',
+    'Para reportar no necesitas una cuenta. Si creas una, es personal: cuida tu contraseña y no la compartas.',
     'Protegemos tu evidencia con la huella de cada foto y una cadena de custodia, que permiten comprobar que nadie la cambió.',
     'Tratamos tus datos según la Política de tratamiento de datos personales.',
   ],
@@ -28,12 +31,13 @@ QTPillo es una aplicación web que abres desde el navegador de tu celular, en ap
 QTPillo es un piloto: una prueba del servicio, con alcance y duración limitados.
 
 - **Quipux S.A.S.** desarrolla y opera la tecnología de QTPillo. Su dirección es Carrera 43A n.º 3 Sur-130, Medellín.
-- **El Organismo de tránsito del piloto (demostración)** es el responsable del tratamiento de tus datos y quien decide si inicia un proceso con los reportes aprobados. Sus datos son de demostración.
+- **El Organismo de tránsito del piloto** es el responsable del tratamiento de tus datos y quien decide si inicia un proceso con los reportes aprobados.
 
 ## Aceptación de estos términos
 
 - Puedes consultar la información pública de QTPillo sin aceptar nada, por ejemplo, el catálogo de infracciones o la verificación de un expediente.
 - Para enviar un reporte, aceptas estos términos y la autorización de tratamiento de datos personales con una acción clara: tocar «Acepto y continúo». Abrir la aplicación o no responder no cuenta como aceptación.
+- Para crear una cuenta, aceptas estos términos y la Política de tratamiento de datos personales al marcar la casilla de autorización del formulario. Guardamos con tu cuenta la versión de cada documento que aceptaste.
 - La ley colombiana reconoce los acuerdos que se hacen por medios electrónicos (Ley 527 de 1999, artículo 14).
 
 ## Versiones y cambios
@@ -46,8 +50,18 @@ QTPillo es un piloto: una prueba del servicio, con alcance y duración limitados
 
 - Cualquier persona puede consultar la información pública y verificar un expediente.
 - Para reportar necesitas un celular con cámara y ubicación. Si no tienes internet al tomar la foto, el reporte se envía después.
-- No necesitas crear una cuenta ni dar tu nombre: QTPillo usa una sesión anónima en tu teléfono. Si quieres ver tus reportes desde otro dispositivo, puedes vincular tu correo en «Mi cuenta».
-- QTPillo está pensado para personas mayores de edad y no verifica la edad de quien lo usa. Si tienes menos de 18 años, solo puedes reportar con la autorización y el acompañamiento de tu madre, tu padre o tu representante legal.
+- No necesitas crear una cuenta ni dar tu nombre para reportar: QTPillo usa una sesión anónima en tu teléfono. Si quieres ver tus reportes desde otro dispositivo, puedes crear una cuenta con tu correo y una contraseña. Los reportes de tu sesión anónima pasan a tu cuenta.
+- QTPillo está pensado para personas mayores de edad y no verifica la edad de quien lo usa. Si tienes menos de 18 años, solo puedes reportar o crear una cuenta con la autorización y el acompañamiento de tu madre, tu padre o tu representante legal.
+
+## Tu cuenta
+
+- La cuenta es opcional. Para crearla, confirmas tu correo con el código o el enlace que te enviamos y eliges una contraseña de al menos 8 caracteres que no sea una contraseña común ni tu correo.
+- La cuenta es personal: no la compartas ni uses la de otra persona.
+- Mantén tu contraseña en secreto y no la uses en otros servicios.
+- Nadie de QTPillo te pedirá por correo, por teléfono ni por mensajes tu contraseña o los códigos que te enviamos: solo los escribes en QTPillo. Nuestros correos llegan desde no-reply@qtpillo.com.
+- Te avisamos por correo cuando cambian la contraseña o el correo de tu cuenta.
+- Si olvidaste tu contraseña, si recibes un aviso de un cambio que no hiciste o si crees que otra persona entró a tu cuenta, crea una contraseña nueva con «¿Olvidaste tu contraseña?». Al cambiarla, cerramos la sesión en los demás dispositivos. Si no puedes recuperar tu cuenta, escríbenos por los canales de «Atención a la ciudadanía».
+- En «Mi cuenta» puedes cambiar tu contraseña y cerrar la sesión en este dispositivo o en todos. Para suprimir tu cuenta, escríbenos desde el correo de la cuenta.
 
 ## Cómo reportar de forma segura y responsable
 
@@ -98,7 +112,7 @@ Tu seguridad y la de las demás personas están por encima de cualquier reporte.
 
 - QTPillo es un piloto. Puede tener interrupciones, cambios o pausas por mantenimiento, mejoras o seguridad.
 - No garantizamos que el servicio esté disponible siempre ni que funcione en todos los teléfonos y navegadores.
-- Durante el piloto, el correo para entrar a tu cuenta puede no llegarte: el servicio de correo que usamos tiene un cupo bajo y solo entrega a direcciones autorizadas.
+- Durante el piloto, los correos de la cuenta tienen un cupo de envíos limitado. Si se agota, un correo puede tardar o no llegarte: revisa tu carpeta de correo no deseado y pide otro pasado un minuto.
 - Si el piloto termina, lo anunciaremos en QTPillo y trataremos tus datos según la Política de tratamiento de datos personales.
 
 ## Propiedad intelectual
@@ -109,14 +123,15 @@ Tu seguridad y la de las demás personas están por encima de cualquier reporte.
 ## Responsabilidad
 
 - Eres responsable de la información que envías y de cumplir las normas de tránsito y de convivencia mientras usas QTPillo.
+- Si tienes una cuenta, eres responsable de custodiar tu contraseña y de cambiarla si crees que otra persona la conoce.
 - Las decisiones sobre procesos de tránsito son de la autoridad competente.
 - QTPillo no responde por fallas de tu teléfono, de tu conexión a internet ni de servicios que no controla.
 - Nada en estos términos limita los derechos que la ley colombiana te reconoce.
 
 ## Datos personales
 
-- Tratamos tus datos según la Ley 1581 de 2012, la autorización que aceptas al reportar y la Política de tratamiento de datos personales.
-- Supabase, sobre Amazon Web Services, guarda los datos y las fotos, y Hostinger aloja la aplicación y el análisis, en Estados Unidos, país con nivel adecuado de protección según la Superintendencia de Industria y Comercio.
+- Tratamos tus datos según la Ley 1581 de 2012, la autorización que aceptas al reportar o al crear tu cuenta y la Política de tratamiento de datos personales.
+- Supabase, sobre Amazon Web Services, guarda los datos, las fotos y las cuentas; Hostinger aloja la aplicación y el análisis, y Resend envía los correos de las cuentas. Los tres están en Estados Unidos, país con nivel adecuado de protección según la Superintendencia de Industria y Comercio.
 - El servicio de inteligencia artificial de Quipux y los servicios públicos de clima y de mapas también reciben datos. Si alguno trata datos en otro país, al aceptar la autorización de tratamiento de datos autorizas ese envío de forma expresa.
 - En el Centro de privacidad puedes ver, descargar y borrar lo que QTPillo guarda en tu teléfono.
 
@@ -140,11 +155,11 @@ Los plazos se cuentan en días hábiles desde que recibimos tu petición (Ley 17
 
 ## Contacto
 
-- Correo: atencion@qtpillo.example
-- Línea gratuita: 01 8000 000 000
-- Todos los canales, horarios y direcciones están en «Atención a la ciudadanía».
-- Estos datos de contacto son de demostración del piloto: no corresponden a una entidad real y todavía no reciben mensajes ni llamadas.`,
+- Centro de Atención QTPillo, en Medellín, Antioquia, Colombia.
+- Correo: atencion@qtpillo.com
+- Horario: Lunes a viernes, de 7:30 a. m. a 5:30 p. m., excepto festivos.
+- Todos los canales de atención están en «Atención a la ciudadanía».`,
 };
 
 /** SHA-256 (UTF-8, hexadecimal) de `DOCUMENTO.contenido`. */
-export const HUELLA_SHA256 = '01069996a153cb6c7a59b71c9f0645ea73ec1a3ca8a133a053caf4fc7981f1eb';
+export const HUELLA_SHA256 = '7f6f2622b0a7bde0c1417dd5d609ebf70eaebd8742720ac12e3b73358b696da0';

@@ -67,10 +67,21 @@ export function textoCola(pendientes: number | null, donde: DondeCola): string {
     : `Hay ${pendientes} reportes sin enviar guardados en este dispositivo, con sus fotos y su ubicación.`;
 }
 
+/**
+ * Qué muestra el navegador como «cookies y datos de sitios» y la cookie técnica `__cf_bm` que Cloudflare, delante de
+ * Supabase, puede poner en el dominio del proveedor (gestión de bots, 30 minutos). QTPillo no la crea ni la lee
+ * (Política, «Cookies y almacenamiento en tu teléfono»).
+ */
+export const EXPLICACION_COOKIES =
+  'Tu navegador muestra las cookies y el almacenamiento de los sitios juntos, con nombres como «cookies y datos de sitios»: lo que aparece ahí de QTPillo es lo que ves en la lista de arriba, no cookies. Aparte, Cloudflare, que protege los servidores de Supabase, nuestro proveedor de base de datos, puede poner en el dominio de Supabase (supabase.co) una cookie técnica llamada __cf_bm, que dura 30 minutos. QTPillo no la crea ni la lee.';
+
+/** «¿Y las cookies?»: el conteo real de `document.cookie` de este sitio, seguido de `EXPLICACION_COOKIES`. */
 export function textoCookies(cookies: number): string {
-  if (cookies === 0) return 'QTPillo no usa cookies. En este navegador no hay ninguna cookie de este sitio.';
-  const cuantas = cookies === 1 ? 'hay 1 cookie' : `hay ${cookies} cookies`;
-  return `QTPillo no usa cookies. En este navegador ${cuantas} de este sitio: QTPillo no las crea ni las usa.`;
+  const conteo =
+    cookies === 0
+      ? 'QTPillo no usa cookies. En este navegador no hay ninguna cookie de este sitio.'
+      : `QTPillo no usa cookies. En este navegador ${cookies === 1 ? 'hay 1 cookie' : `hay ${cookies} cookies`} de este sitio: QTPillo no las crea ni las usa.`;
+  return `${conteo} ${EXPLICACION_COOKIES}`;
 }
 
 export function textoEspacio(usado: number, cuota: number | null): string {
@@ -94,7 +105,7 @@ export function datosBorrarTodo(pendientes: number | null, sesion: TipoSesion): 
     sesion === 'anonima'
       ? 'Es anónima: perderás el acceso a tus reportes desde este dispositivo'
       : sesion === 'con_correo'
-        ? 'Se cierra: podrás volver a entrar con tu correo'
+        ? 'Se cierra en este dispositivo: podrás volver a entrar con tu correo y tu contraseña'
         : 'No hay una sesión abierta';
   return {
     titulo: '¿Borrar todo lo de QTPillo en este dispositivo?',
@@ -107,7 +118,7 @@ export function datosBorrarTodo(pendientes: number | null, sesion: TipoSesion): 
     ],
     aviso:
       sesion === 'anonima'
-        ? 'No se puede deshacer. Si quieres conservar el acceso a tus reportes, vincula tu correo en «Mi cuenta» antes de borrar.'
+        ? 'No se puede deshacer. Si quieres conservar el acceso a tus reportes, crea tu cuenta antes de borrar.'
         : 'No se puede deshacer.',
     textoConfirmar: 'Borrar todo',
     textoCancelar: 'Cancelar',
@@ -146,8 +157,8 @@ export const TERCEROS: readonly Tercero[] = [
   {
     id: 'supabase',
     nombre: 'Supabase, sobre Amazon Web Services',
-    paraQue: 'Base de datos, cuentas y almacenamiento de las fotos. También envía los correos para entrar a tu cuenta.',
-    datos: 'Los datos y las fotos de los reportes, y tu correo si vinculas una cuenta.',
+    paraQue: 'Base de datos, cuentas y almacenamiento de las fotos.',
+    datos: 'Los datos y las fotos de los reportes y, si creas una cuenta, tu correo y tu contraseña, guardada de forma que nadie puede leerla.',
     donde: 'Estados Unidos (región us-east-2), país con nivel adecuado de protección según la Superintendencia de Industria y Comercio.',
   },
   {
@@ -158,10 +169,18 @@ export const TERCEROS: readonly Tercero[] = [
     donde: 'Estados Unidos, país con nivel adecuado de protección según la Superintendencia de Industria y Comercio.',
   },
   {
+    id: 'resend',
+    nombre: 'Resend',
+    paraQue:
+      'Envía los correos de tu cuenta desde no-reply@qtpillo.com: el código y el enlace para confirmar tu correo o crear una contraseña nueva, y los avisos de seguridad. Los correos no llevan seguimiento: no se registra si los abres ni si haces clic en sus enlaces.',
+    datos: 'Tu correo y el contenido de cada correo de tu cuenta.',
+    donde: 'Estados Unidos (región us-east-1), país con nivel adecuado de protección según la Superintendencia de Industria y Comercio.',
+  },
+  {
     id: 'ia-quipux',
     nombre: 'Servicio de inteligencia artificial de Quipux',
     paraQue: 'Ayuda a revisar la evidencia y a proponer el código de la infracción. No sanciona.',
-    datos: 'La versión difuminada de la foto y, para revisar si fue generada con inteligencia artificial, la original, que no conserva después de analizarla.',
+    datos: 'La versión difuminada de la foto, la descripción que escribes y, para revisar si fue generada con inteligencia artificial, la original, que no conserva después de analizarla.',
     donde: 'A través de la pasarela propia de Quipux.',
   },
   { id: 'open-meteo', nombre: 'Open-Meteo', paraQue: 'Da el clima del lugar y la hora del reporte.', datos: UBICACION_Y_FECHA, donde: SERVICIO_PUBLICO },
@@ -171,7 +190,8 @@ export const TERCEROS: readonly Tercero[] = [
 export const TURNSTILE: Tercero = {
   id: 'turnstile',
   nombre: 'Cloudflare Turnstile',
-  paraQue: 'Comprueba que quien crea una sesión es una persona y no un programa automático. Solo aparece al crear la sesión.',
+  paraQue:
+    'Comprueba que es una persona, y no un programa automático, quien usa el acceso. Aparece solo al crear una sesión o una cuenta, al entrar y al pedir o usar un código o un enlace de correo.',
   datos: 'Datos técnicos de tu navegador en ese momento.',
   donde: 'Servicio de Cloudflare en internet.',
 };

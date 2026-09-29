@@ -1,9 +1,9 @@
 import type { EstadoReporte } from '../../../compartido/ui/estados';
 
 /**
- * «Cómo funciona QTPillo»: guía de uso en lectura fácil (pautas de referencia UNE 153101:2018 EX). Texto auditado del
- * programa reto1-experiencia-ciudadana, en datos para pintarlo con pictogramas, los estados de
- * `compartido/ui/estados.ts` y enlaces a las pantallas que nombra. Frases cortas, una idea por frase, sin jerga.
+ * «Cómo funciona QTPillo»: guía de uso en lectura fácil (pautas de referencia UNE 153101:2018 EX), en datos para pintarlo
+ * con pictogramas, los estados de `compartido/ui/estados.ts` y enlaces a las pantallas que nombra. Frases cortas, una
+ * idea por frase, sin jerga. La página muestra su versión y su vigencia: cambiar el texto exige una versión nueva.
  */
 
 /** Enlace interno que acompaña un bloque (en lectura fácil, el enlace va en su propia línea). */
@@ -38,8 +38,8 @@ export interface PreguntaGuia {
   readonly enlace?: EnlaceGuia;
 }
 
-export const VERSION_GUIA = '1.0';
-export const VIGENCIA_GUIA = '2026-09-27';
+export const VERSION_GUIA = '1.1';
+export const VIGENCIA_GUIA = '2026-09-29';
 
 export const ESENCIAL_GUIA: readonly string[] = [
   'Con QTPillo reportas una infracción de tránsito.',
@@ -228,7 +228,17 @@ export const GLOSARIO: readonly TerminoGuia[] = [
       'Es una forma de usar QTPillo sin dar tu nombre ni tu correo.',
       'Tu teléfono guarda la sesión.',
       'Si borras la sesión, ya no ves tus reportes.',
-      'Para no perderlos, puedes vincular tu correo en «Mi cuenta».',
+      'Para no perderlos, crea una cuenta con tu correo y una contraseña.',
+      'Los reportes de tu teléfono pasan a tu cuenta.',
+    ],
+  },
+  {
+    termino: 'Cuenta',
+    frases: [
+      'Es opcional. Puedes reportar sin cuenta.',
+      'Entras con tu correo y tu contraseña.',
+      'Con tu cuenta ves tus reportes en otro celular.',
+      'Nadie de QTPillo te pide tu contraseña.',
     ],
   },
 ];
@@ -242,8 +252,15 @@ export const PREGUNTAS: readonly PreguntaGuia[] = [
   },
   {
     pregunta: '¿Tengo que crear una cuenta?',
-    respuesta: 'No. Puedes reportar sin dar tu nombre ni tu correo. Si quieres ver tus reportes en otro celular, vincula tu correo en «Mi cuenta».',
-    enlace: { ruta: '/mi-cuenta', texto: 'Mi cuenta' },
+    respuesta:
+      'No. Puedes reportar sin dar tu nombre ni tu correo. Si quieres ver tus reportes en otro celular, crea una cuenta con tu correo y una contraseña. La creas en «Crear cuenta» o en «Mi cuenta». Los reportes de tu teléfono pasan a tu cuenta.',
+    enlace: { ruta: '/crear-cuenta', texto: 'Crear cuenta' },
+  },
+  {
+    pregunta: '¿Qué hago si olvidé mi contraseña?',
+    respuesta:
+      'En «Ingresar», toca «¿Olvidaste tu contraseña?». Escribe tu correo. Te enviamos un código y un enlace. Con ellos creas una contraseña nueva.',
+    enlace: { ruta: '/recuperar-contrasena', texto: '¿Olvidaste tu contraseña?' },
   },
   {
     pregunta: '¿Puedo usar una foto que ya tenía guardada?',
@@ -267,7 +284,7 @@ export const PREGUNTAS: readonly PreguntaGuia[] = [
   {
     pregunta: '¿Puedo borrar mis datos?',
     respuesta:
-      'Sí. En el Centro de privacidad borras lo que QTPillo guarda en tu teléfono. Para borrar lo que guardamos en nuestros servidores, escríbenos al canal de protección de datos.',
+      'Sí. En el Centro de privacidad borras lo que QTPillo guarda en tu teléfono. Para borrar lo que guardamos en nuestros servidores, escríbenos al canal de protección de datos. Si tienes una cuenta, escríbenos desde su correo.',
     enlace: { ruta: '/privacidad', texto: 'Centro de privacidad' },
   },
   { pregunta: '¿Qué hago en una emergencia?', respuesta: 'Llama al 123. QTPillo no atiende emergencias.' },

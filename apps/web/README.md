@@ -9,12 +9,13 @@ Dueño: `QTPILLO-WEB-EXPERT`.
 
 | superficie | rutas | qué hace |
 |---|---|---|
-| Portada | `/` | hub del ciudadano: héroe con el símbolo animado y las letras de QTPillo, el CTA dominante «Reportar» y accesos directos a «Consultar infracciones» y a la cuenta; accesos rápidos a Mis reportes, Pico y placa hoy y Verificar; panel de acceso diferido (entrar o crear cuenta con el correo, sin contraseña y sin llamar a Auth al abrir; saludo y resumen con sesión; «Ir al backoffice» para el personal, DA-47) y semáforo de pico y placa del dígito recordado (DA-41) |
+| Portada | `/` | hub del ciudadano: héroe con el símbolo animado y las letras de QTPillo, el CTA dominante «Reportar» y accesos directos a «Consultar infracciones» y a la cuenta; accesos rápidos a Mis reportes, Pico y placa hoy y Verificar; panel de acceso diferido sin formularios ni llamadas a Auth (sin sesión, «Iniciar sesión» y «Crear cuenta»; con sesión anónima, la invitación a crear la cuenta; saludo y resumen con cuenta; «Ir al backoffice» para el personal, DA-47) y semáforo de pico y placa del dígito recordado (DA-41). La cabecera ciudadana lleva «Ingresar» o «Mi cuenta» (`qx-boton-cuenta`, `btn-cabecera-ingresar` / `btn-cabecera-cuenta`) |
 | Captura | `/reportar` | consentimiento por versión con hash, cámara en vivo (galería solo en modo demo con `PUBLIC_CAPTURA_GALERIA=demo`), GPS, tap, hasta 3 fotos, SHA-256, cola offline write-first con purga al arrancar y espera ante el límite de ingesta, ingesta `rpc` o `api` (nombre estable por foto y recibos) |
-| Seguimiento | `/mis-reportes`, `/mis-reportes/:id`, `/mis-reportes/:id/comprobante` | historial sin score con resumen por grupo y filtros de estado y fecha en la URL, Realtime con sondeo de respaldo, línea de tiempo, QR del expediente, comprobante imprimible con QR (DA-48), vincular correo con enlace o código |
-| Cuenta | `/mi-cuenta` | cuenta ciudadana opcional (DA-18): sin guard y sin crear sesión; cinco estados, entrar o vincular con enlace mágico o código de 6 dígitos, mensajes que no revelan cuentas, cerrar sesión con la cola a salvo |
+| Seguimiento | `/mis-reportes`, `/mis-reportes/:id`, `/mis-reportes/:id/comprobante` | historial sin score con resumen por grupo y filtros de estado y fecha en la URL, Realtime con sondeo de respaldo, línea de tiempo, QR del expediente, comprobante imprimible con QR (DA-48) e invitación a crear la cuenta con una sesión anónima |
+| Cuenta | `/ingresar`, `/crear-cuenta`, `/mi-cuenta` | cuenta opcional con correo y contraseña para la ciudadanía y el personal (DA-18, DA-76), sin guard y sin crear sesión al abrir: crear la cuenta (alta, o conversión de la sesión anónima que conserva el `uid` y sus reportes) confirmando el correo con código de 6 dígitos o enlace; entrar con contraseña y, con rol del personal, «Ir al backoffice» o «Seguir en el portal»; en «Mi cuenta», cambiar la contraseña con la actual y cerrar la sesión en el dispositivo o en todos; mensajes que no revelan cuentas. Raíces `pantalla-ingresar`, `pantalla-crear-cuenta`, `pantalla-mi-cuenta` |
+| Credenciales | `/recuperar-contrasena`, `/restablecer-contrasena`, `/confirmar-correo` | en las tres superficies, sin sesión previa: recuperar la contraseña con código o con el enlace del correo, confirmar el correo (alta, conversión e invitación) y crear la contraseña; el `token_hash` del enlace queda en memoria, sale de la URL antes de pintar y solo se usa al pulsar. Raíces `pantalla-recuperar-contrasena`, `pantalla-restablecer-contrasena`, `pantalla-confirmar-correo` ([README](src/app/funcionalidades/credenciales/README.md)) |
 | Infracciones | `/infracciones`, `/infracciones/pico-y-placa`, `/infracciones/transparencia` | catálogo con valores del año vigente y fuentes (también sin conexión tras visitarlo), simulador de pico y placa sin persistir la placa con recordatorio opcional de un solo dígito, recorrido «Qué pasa con tu foto» |
-| Acceso | `/entrar?volver=` | contraseña o enlace mágico sin revelar cuentas, con CAPTCHA si está activo; «sin acceso» en la misma URL |
+| Acceso | `/entrar?volver=` | contraseña o enlace mágico sin revelar cuentas, con CAPTCHA si está activo, «¿Olvidaste tu contraseña?» y el enlace al portal; «sin acceso» en la misma URL |
 | Backoffice | `/backoffice`, `/backoffice/:id` | bandeja por estado; expediente con visor (redactada, mapa forense a demanda, original solo administración con motivo por la API), score card, propuestas, cadena con firma y decisión humana con motivo por la API o por INSERT |
 | Métricas y mapa | `/backoffice/metricas`, `/backoffice/mapa` | V/A: métricas del reto por origen explícito (`real` o `simulado` etiquetado), metas, evolución, vistas en vivo y corridas (administrador); mapa de calor agregado con `k_minimo` y series |
 | Administración | `/backoffice/admin/{catalogos,roles,perfiles,configuraciones,clientes,claves,simulacion,auditoria}` | solo administrador: catálogos y roles, perfiles de ejecución con publicación atómica, configuraciones con esquema y diff, clientes de integración con api key mostrada una vez, claves de firma públicas, reserva para simulación y auditoría acotada; escrituras por RPC (DA-17) |
@@ -23,7 +24,7 @@ Dueño: `QTPILLO-WEB-EXPERT`.
 | Verificación | `/verificar`, `/verificar/:expediente` | documento público sin datos personales con integridad, evidencias, cadena, sellos, firma, QR e impresión |
 | Asistente | botón fijo abajo a la derecha en el portal y en el backoffice (sección [Asistente](#asistente)) | panel de conversación con la IA de Innti por `services/api` en streaming: dudas de uso, estados, privacidad, verificación, infracciones y pico y placa, con enlaces internos; herramientas que corren en el dispositivo, placa que no sale del teléfono y nada guardado (DA-72) |
 
-Límites vigentes (correo del remoto sin código, CAPTCHA sin activar, decisión firmada e2e pendiente de expedientes en revisión,
+Límites vigentes (cupo del correo de Auth, CAPTCHA sin activar, decisión firmada e2e pendiente de expedientes en revisión,
 datos normativos por verificar): [`docs/arquitectura/web.md`](../../docs/arquitectura/web.md) §16 y
 [`docs/HANDOVER.md`](../../docs/HANDOVER.md) §4.
 
@@ -136,9 +137,10 @@ apps/web/
   scripts/        requerir-node · generar-environment · construir · auditar-contraste · comparar-tokens · generar-iconos · servir-dist
                   cabeceras-hosting · generar-nginx · verificar-chunks · verificar-ngsw · verificar-manifest · verificar-almacenamiento · umbral-cobertura (+ umbrales-cobertura.json) · *.test.mjs
   public/         icons/ (símbolo de QTPillo, favicon y PNG generados) · robots.txt
-  e2e/            inicio · fundamentos · infracciones · verificacion · sesion-anonima · captura · seguimiento · cuenta · acceso · backoffice
-                  expediente · metricas · mapa · admin · api-local · decision-real · realtime · produccion
-                  fixtures/ (api-custodia · decision-real · metricas · mapa-calor · evaluacion_corrida.simulada.json; todos sintéticos)
+  e2e/            inicio · fundamentos · infracciones · verificacion · sesion-anonima · captura · seguimiento · cuenta · credenciales · acceso
+                  backoffice · expediente · metricas · mapa · admin · api-local · decision-real · realtime · produccion · correo-real
+                  fixtures/ (api-custodia · auth-credenciales · decision-real · metricas · mapa-calor · evaluacion_corrida.simulada.json;
+                  todos sintéticos)
   src/
     index.html            lang es-CO, CSP (sin http:// ni unsafe-eval), fuentes, manifest, theme-color
     index.desarrollo.html generado (ignorado): index.html + API loopback en connect-src; solo configuración development
@@ -154,7 +156,7 @@ apps/web/
       compartido/         clientes (Supabase, sesión, Realtime, API de custodia) · guards · tema · ui · graficas (ECharts)
                           contratos (validador de JSON Schema) · captcha (puerto y Turnstile)
                           institucional (pies, «Más», contacto, enlaces oficiales, rutas públicas) · privacidad · accesibilidad · medicion
-      funcionalidades/    acceso · captura · seguimiento · cuenta · infracciones · verificacion
+      funcionalidades/    acceso · captura · seguimiento · cuenta · credenciales (las tres superficies) · infracciones · verificacion
                           privacidad · legal · accesibilidad · como-funciona · transparencia · institucional (contacto, mapa del sitio)
                           backoffice (bandeja, expediente, decision/, metricas/, mapa/, admin/, integracion/)
 ```
@@ -195,10 +197,10 @@ Los specs se agrupan por lo que consumen y se corren por archivos:
 | grupo | specs | inicios de sesión | workers |
 |---|---|---|---|
 | A | `inicio`, `infracciones`, `fundamentos`, `verificacion` (sin sesión; los dos proyectos) | ninguno | 2 |
-| B1 | `expediente`, `metricas`, `cuenta`, `mapa` (sesión sintética inyectada en localStorage y PostgREST o Auth interceptados; la variante real de `mapa` usa al validador) y `sesion-anonima` (`movil`, sesiones anónimas reales) | los anónimos de `sesion-anonima` y el validador de la variante real de `mapa` | 2 |
+| B1 | `expediente`, `metricas`, `cuenta`, `credenciales`, `mapa` (sesión sintética inyectada en localStorage y PostgREST o Auth interceptados; `credenciales` con el Auth simulado de `fixtures/auth-credenciales.ts`; la variante real de `mapa` usa al validador) y `sesion-anonima` (`movil`, sesiones anónimas reales) | los anónimos de `sesion-anonima` y el validador de la variante real de `mapa` | 2 |
 | B2 | `acceso`, `backoffice`, `admin` (cuentas reales, `escritorio`) y `seguimiento` (anónimas y ciudadano, los dos proyectos) | varios por corrida | 2 |
 | C | `captura` (`movil`, cámara falsa; crea reportes «e2e sintético») | anónimos | 1 |
-| aparte | `api-local` (API real en `:8000`), `produccion` y `pwa` (solo con `pnpm --filter web e2e:produccion`, tras `build`), `decision-real` y `realtime` (expedientes designados con `QX_E2E_REPORTE_EN_REVISION`) | 3 en `api-local`; 1 en `decision-real`; 2 en `realtime`; ninguno en `produccion` ni en `pwa` | 1; `decision-real` y `realtime` como máximo 2 corridas por tarea |
+| aparte | `api-local` (API real en `:8000`), `produccion` y `pwa` (solo con `pnpm --filter web e2e:produccion`, tras `build`), `decision-real` y `realtime` (expedientes designados con `QX_E2E_REPORTE_EN_REVISION`), `correo-real` (solo con `E2E_CORREO_REAL=1` y `--project=movil`: correos reales a un buzón temporal de mail.tm, fuera de CI) | 3 en `api-local`; 1 en `decision-real`; 2 en `realtime`; los de las cuentas sintéticas en `correo-real`; ninguno en `produccion` ni en `pwa` | 1; `decision-real` y `realtime` como máximo 2 corridas por tarea; `correo-real` envía unos cuatro correos del cupo del proyecto por corrida |
 
 Memoria y workers: Playwright usa por defecto la mitad de los núcleos lógicos y, con la suite completa, Chromium puede agotar la
 memoria (`Target crashed`). Limita `--workers` y corre por grupos. `pnpm --filter web e2e -- --workers=N` no pasa la opción a
@@ -236,8 +238,8 @@ escritorio; `captura`, `sesion-anonima` y `cuenta` solo en móvil (captura con C
 aborta la subida y no escribe); `realtime` corre una vez con sus propios contextos. El expediente real de `backoffice.spec.ts` se
 omite si el remoto no tiene expedientes en revisión y lo cubre `expediente.spec.ts` con fixtures interceptados y una sesión de
 validador inyectada. `backoffice.spec.ts` comprueba la redirección de `/backoffice/admin` a `catalogos` y las tablas de catálogos,
-roles y perfiles; `admin.spec.ts` recorre las ocho secciones. `cuenta.spec.ts` intercepta `/auth/v1/otp` y `/auth/v1/verify`: no
-envía correos reales. La verificación pública, la portada y los fundamentos corren en los dos proyectos.
+roles y perfiles; `admin.spec.ts` recorre las ocho secciones. `cuenta.spec.ts` y `credenciales.spec.ts` interceptan Auth: no envían correos
+reales; `correo-real.spec.ts` sí, solo con `E2E_CORREO_REAL=1`, y anota sus cuentas sintéticas para retirarlas (HANDOVER §4). La verificación pública, la portada y los fundamentos corren en los dos proyectos.
 CI (`.github/workflows/base.yml`, job `web`, con historial completo) ejecuta `lint`, `check`, `tsc -p tsconfig.spec.json`, `ng test --coverage` + `umbral-cobertura.mjs` (DA-31), `build` y `e2e:produccion`; la suite e2e no corre en CI porque depende del
 proyecto remoto, de credenciales y de la cuota.
 
@@ -258,7 +260,8 @@ Probarlo en local:
 2. Fijar `PUBLIC_API_URL=http://localhost:8000` en `apps/web/.env`, regenerar el entorno (`pnpm --filter web entorno`) y
    arrancar `pnpm --filter web start`: el índice de desarrollo lleva la API local en `connect-src`.
 3. En `/` el botón aparece abajo a la derecha cuando el navegador queda en reposo; no aparece en `/reportar`, `/entrar`,
-   modo documento, con avisos de la PWA, en el backoffice sin rol ni en el expediente.
+   `/ingresar`, `/crear-cuenta`, las páginas de credenciales, modo documento, con avisos de la PWA, en el backoffice sin rol
+   ni en el expediente.
 
 Sobre el build de producción, `scripts/servir-dist.mjs` arma la CSP con la `PUBLIC_API_URL` del proceso al servir: sin
 ella `connect-src` no incluye la API y el navegador bloquea la llamada. El e2e `e2e/asistente.spec.ts` corre en el gate de
@@ -273,8 +276,8 @@ La voz de QTPillo de la lectura en voz alta (DA-74) usa la misma `PUBLIC_API_URL
 ## Reglas
 
 - Solo la clave anon/publishable; la RLS es la barrera real y el front solo oculta (`rolGuard`). La API de custodia recibe el JWT de la sesión, nunca la clave anon.
-- El rol viene de `perfiles.rol`, nunca de los claims. La sesión anónima se crea solo cuando una pantalla la pide; `/mi-cuenta` nunca la crea.
-- Los mensajes de acceso y de cuenta no revelan si un correo existe.
+- El rol viene de `perfiles.rol`, nunca de los claims. La sesión anónima se crea solo cuando una pantalla la pide; `/mi-cuenta`, `/ingresar`, `/crear-cuenta` y las páginas de credenciales nunca la crean.
+- Los mensajes de acceso y de cuenta no revelan si un correo existe. La contraseña y el `token_hash` de los enlaces de correo viven solo en memoria: nunca en el almacenamiento, la URL, los registros, la medición ni el asistente.
 - El ciudadano nunca ve score, señales ni payload de custodia; `descartado` se presenta neutro («No verificable»).
 - El original nunca se pide por Storage desde el front: solo el administrador, con motivo, por la API; las placas se enmascaran fuera del backoffice.
 - Decidir es pedir a la API una fila nueva en `decisiones` (`registrar_decision_api()`, con firma y sello); nunca un UPDATE de `reportes.estado`.

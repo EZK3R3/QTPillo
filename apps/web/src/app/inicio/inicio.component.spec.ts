@@ -11,7 +11,7 @@ import { RecordatorioPicoPlacaService } from '../funcionalidades/infracciones/re
 import type { RecordatorioDigito } from '../funcionalidades/infracciones/recordatorio.logica';
 import { ReportesService } from '../funcionalidades/seguimiento/reportes.service';
 import { VOCABULARIO_MOTOR, problemasDeVocabulario, volcarTextoYAtributos } from '../compartido/institucional/vocabulario.fixtures';
-import { etiquetaAccesoCuenta } from './heroe.component';
+import { accesoCuenta } from './heroe.component';
 import { InicioComponent } from './inicio.component';
 import { PAUTAS_SEGURIDAD } from './seguridad-primero.component';
 
@@ -88,21 +88,41 @@ describe('InicioComponent (hub del ciudadano)', () => {
     expect(infracciones.getAttribute('href')).toBe('/infracciones');
     expect(infracciones.textContent?.trim()).toBe('Consultar infracciones');
     const cuenta = porTestid('nav-mi-cuenta')!;
-    expect(cuenta.getAttribute('href')).toBe('/mi-cuenta');
+    expect(cuenta.getAttribute('href')).toBe('/ingresar');
+    expect(cuenta.getAttribute('data-estado')).toBe('ingresar');
     expect(cuenta.textContent?.trim()).toBe('Iniciar sesión');
     expect(porTestid('btn-reportar')!.compareDocumentPosition(infracciones) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(infracciones.closest('[data-testid="heroe"]')).not.toBeNull();
   });
 
-  it('el acceso a la cuenta dice «Mi cuenta» solo con una cuenta; sin sesión o con la sesión anónima, «Iniciar sesión»', () => {
-    expect(etiquetaAccesoCuenta(false, true)).toBe('Iniciar sesión');
-    expect(etiquetaAccesoCuenta(true, true)).toBe('Iniciar sesión');
-    expect(etiquetaAccesoCuenta(true, false)).toBe('Mi cuenta');
+  it('el acceso a la cuenta sigue a qx-boton-cuenta: sin cuenta «Iniciar sesión» a /ingresar; con una cuenta «Mi cuenta» a /mi-cuenta', () => {
+    const ingresar = { estado: 'ingresar', etiqueta: 'Iniciar sesión', ruta: '/ingresar' };
+    const cuenta = { estado: 'cuenta', etiqueta: 'Mi cuenta', ruta: '/mi-cuenta' };
+    expect(accesoCuenta(false, false, true)).toEqual(ingresar);
+    expect(accesoCuenta(false, true, true), 'la sesión anónima de reporte no es una cuenta').toEqual(ingresar);
+    expect(accesoCuenta(false, true, false)).toEqual(cuenta);
     const { porTestid, usuario, fixture } = montar({ usuario: { id: 'u-1', is_anonymous: true } });
     expect(porTestid('nav-mi-cuenta')?.textContent?.trim()).toBe('Iniciar sesión');
+    expect(porTestid('nav-mi-cuenta')?.getAttribute('href')).toBe('/ingresar');
     usuario.set({ id: 'u-1', is_anonymous: false, email: 'c@example.com' });
     fixture.detectChanges();
     expect(porTestid('nav-mi-cuenta')?.textContent?.trim()).toBe('Mi cuenta');
+    expect(porTestid('nav-mi-cuenta')?.getAttribute('href')).toBe('/mi-cuenta');
+    expect(porTestid('nav-mi-cuenta')?.getAttribute('data-estado')).toBe('cuenta');
+  });
+
+  it('mientras se lee la sesión no pinta ningún nombre (no parpadea): reserva su hueco, oculto al lector', () => {
+    expect(accesoCuenta(true, false, true)).toBeNull();
+    expect(accesoCuenta(true, true, false)).toBeNull();
+    const { porTestid, sesion, fixture } = montar();
+    sesion.cargando.set(true);
+    fixture.detectChanges();
+    expect(porTestid('nav-mi-cuenta')).toBeNull();
+    expect(porTestid('reserva-acceso-cuenta')?.getAttribute('aria-hidden')).toBe('true');
+    sesion.cargando.set(false);
+    fixture.detectChanges();
+    expect(porTestid('nav-mi-cuenta')?.getAttribute('href')).toBe('/ingresar');
+    expect(porTestid('reserva-acceso-cuenta')).toBeNull();
   });
 
   it('con hover o foco en «Reportar» el símbolo del héroe se pone atento', () => {
@@ -146,6 +166,11 @@ describe('InicioComponent (hub del ciudadano)', () => {
     expect(porTestid('panel-acceso')).toBeNull();
     await completarDiferidos();
     expect(porTestid('panel-acceso')?.getAttribute('data-estado')).toBe('sin_sesion');
+    // Sin sesión, el panel lleva a las páginas de la cuenta (DA-76): ni correo ni botón de envío en la portada.
+    expect(porTestid('lnk-ingresar-portada')?.getAttribute('href')).toBe('/ingresar');
+    expect(porTestid('lnk-crear-cuenta-portada')?.getAttribute('href')).toBe('/crear-cuenta');
+    expect(porTestid('input-correo-portada')).toBeNull();
+    expect(porTestid('btn-enviar-acceso')).toBeNull();
     expect(porTestid('recordatorio-pico-placa')).toBeNull();
     expect(sesion.asegurarSesion).not.toHaveBeenCalled();
     expect(reportes.contar).not.toHaveBeenCalled();
@@ -165,6 +190,7 @@ describe('InicioComponent (hub del ciudadano)', () => {
     expect(porTestid('recordatorio-pico-placa')).not.toBeNull();
     expect(catalogo.cargarPicoPlaca).toHaveBeenCalled();
     expect(porTestid('nav-mi-cuenta')?.textContent?.trim()).toBe('Mi cuenta');
+    expect(porTestid('nav-mi-cuenta')?.getAttribute('href')).toBe('/mi-cuenta');
     expect(raiz.textContent).not.toMatch(/score|señal|confianza/i);
   });
 

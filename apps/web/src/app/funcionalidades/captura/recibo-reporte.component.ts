@@ -7,6 +7,7 @@ import { BotonComponent } from '../../compartido/ui/boton.component';
 import { CopiarTextoComponent } from '../../compartido/ui/copiar-texto.component';
 import { IsologoComponent } from '../../compartido/ui/isologo.component';
 import { StateBadgeComponent } from '../../compartido/ui/state-badge.component';
+import { InvitacionCuentaComponent } from '../cuenta/invitacion-cuenta.component';
 import { formatearFechaHora } from './formato';
 import type { Recibo } from './modelo';
 
@@ -14,12 +15,13 @@ import type { Recibo } from './modelo';
  * Recibo del reporte: confirma lo que la base fijó (número de expediente, estado y hora de recepción) o, si quedó en el
  * dispositivo, lo dice sin alarma. El número `QTP-AAAA-NNNNNN` se muestra grande, en mono, con botón copiar y enlace a
  * `/verificar/<número>`; en la cola offline aún no existe: se asigna al sincronizar. `recibo-aviso` trae el mensaje humano de la ingesta (p. ej. el
- * límite de ingesta, DA-08) con su código; nunca muestra puntajes ni el detalle técnico.
+ * límite de ingesta, DA-08) con su código; nunca muestra puntajes ni el detalle técnico. Enviado con la sesión anónima,
+ * invita a crear una cuenta para conservar los reportes (`qx-invitacion-cuenta`, DA-76): la captura nunca la pide.
  */
 @Component({
   selector: 'qx-recibo-reporte',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, NgIcon, BotonComponent, CopiarTextoComponent, IsologoComponent, StateBadgeComponent],
+  imports: [RouterLink, NgIcon, BotonComponent, CopiarTextoComponent, IsologoComponent, StateBadgeComponent, InvitacionCuentaComponent],
   viewProviders: [provideIcons({ lucideCheck, lucideCloudOff })],
   template: `
     <article class="recibo" data-testid="recibo-reporte" [attr.data-reporte-id]="recibo().reporte_id" [attr.data-envio]="recibo().envio" aria-labelledby="titulo-recibo">
@@ -87,6 +89,9 @@ import type { Recibo } from './modelo';
         <qx-boton variante="secundaria" testid="btn-reportar-otra" (pulsado)="otro.emit()">Reportar otra</qx-boton>
       </div>
     </article>
+    @if (recibo().envio === 'enviado') {
+      <qx-invitacion-cuenta class="invitacion" [volver]="'/mis-reportes'" />
+    }
   `,
   styles: `
     :host { display: block; }
@@ -110,6 +115,8 @@ import type { Recibo } from './modelo';
     .verificar { display: inline-flex; align-items: center; min-height: var(--qx-tap-min); font-weight: var(--qx-weight-bold); color: var(--qx-text-link); }
     .ir { display: inline-flex; align-items: center; justify-content: center; min-height: var(--qx-tap-min); padding: var(--qx-space-2) var(--qx-space-5); border-radius: var(--qx-radius); background: var(--qx-btn-bg); color: var(--qx-btn-fg); font-weight: var(--qx-weight-bold); text-decoration: none; }
     .ir:hover { background: var(--qx-blue); color: var(--qx-white); }
+    .invitacion { margin-top: var(--qx-space-4); }
+    .invitacion:empty { display: none; }
   `,
 })
 export class ReciboReporteComponent {

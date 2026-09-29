@@ -4,6 +4,7 @@ import { ROLES_BACKOFFICE } from './compartido/clientes/sesion.service';
 import { rolGuard } from './compartido/guards/rol.guard';
 import { salidaAlBackoffice } from './compartido/guards/salida-backoffice.guard';
 import type { Superficie } from './compartido/superficie/superficie';
+import { CREDENCIALES_ROUTES } from './funcionalidades/credenciales/credenciales.routes';
 import { environment } from '../environments/environment';
 
 /**
@@ -36,6 +37,14 @@ const cargar = {
   cuenta:
     typeof QX_SUPERFICIE === 'undefined' || QX_SUPERFICIE !== 'backoffice'
       ? () => import('./funcionalidades/cuenta/cuenta.routes').then((m) => m.CUENTA_ROUTES)
+      : ajena,
+  ingresar:
+    typeof QX_SUPERFICIE === 'undefined' || QX_SUPERFICIE !== 'backoffice'
+      ? () => import('./funcionalidades/cuenta/cuenta.routes').then((m) => m.INGRESAR_ROUTES)
+      : ajena,
+  crearCuenta:
+    typeof QX_SUPERFICIE === 'undefined' || QX_SUPERFICIE !== 'backoffice'
+      ? () => import('./funcionalidades/cuenta/cuenta.routes').then((m) => m.CREAR_CUENTA_ROUTES)
       : ajena,
   infracciones:
     typeof QX_SUPERFICIE === 'undefined' || QX_SUPERFICIE !== 'backoffice'
@@ -96,9 +105,10 @@ const TITULO_INICIO = 'QTPillo — Foto-detección ciudadana';
 const TITULO_ENTRAR = 'Entrar al backoffice — QTPillo';
 
 /**
- * Rutas de la interfaz ciudadana (`portal` y `todo`). Las institucionales (privacidad, términos, derechos de autor,
- * accesibilidad, cómo funciona, transparencia, contacto y mapa del sitio) son públicas, sin guardas ni sesión, y fijan
- * el `title` en sus hijas (`<área>.routes.ts`).
+ * Rutas de la interfaz ciudadana (`portal` y `todo`). La cuenta (`/mi-cuenta`, `/ingresar?volver=` y
+ * `/crear-cuenta?volver=`, DA-76) no lleva guardas: abrirla no crea sesión ni llama a Auth. Las institucionales
+ * (privacidad, términos, derechos de autor, accesibilidad, cómo funciona, transparencia, contacto y mapa del sitio) son
+ * públicas, sin guardas ni sesión. Unas y otras fijan el `title` en sus hijas (`<área>.routes.ts`).
  */
 function rutasCiudadanas(): Routes {
   return [
@@ -106,6 +116,8 @@ function rutasCiudadanas(): Routes {
     { path: 'reportar', loadChildren: cargar.captura },
     { path: 'mis-reportes', loadChildren: cargar.seguimiento },
     { path: 'mi-cuenta', loadChildren: cargar.cuenta },
+    { path: 'ingresar', loadChildren: cargar.ingresar },
+    { path: 'crear-cuenta', loadChildren: cargar.crearCuenta },
     { path: 'infracciones', loadChildren: cargar.infracciones },
     { path: 'privacidad', loadChildren: cargar.privacidad },
     { path: 'terminos', loadChildren: cargar.terminos },
@@ -136,28 +148,47 @@ function rutasDelPersonal(): Routes {
 const verificar = { path: 'verificar', loadChildren: cargar.verificacion };
 
 /**
+ * Páginas de credenciales (DA-76): `/recuperar-contrasena`, `/restablecer-contrasena` y `/confirmar-correo`, las mismas
+ * en las tres superficies y sin condición de `QX_SUPERFICIE` (como `/verificar`): los correos de Auth enlazan al origen
+ * que los pidió, portal o backoffice. `credenciales.routes.ts` solo declara los `import()` de cada página.
+ */
+function rutasDeCredenciales(): Routes {
+  return [...CREDENCIALES_ROUTES];
+}
+
+/**
  * Rutas de la única app según la superficie del despliegue (DA-54), lazy por pantalla. El backoffice se oculta por
  * `canMatch` con el rol de `perfiles.rol`; la RLS es la barrera real. Cada pantalla expone
- * `data-testid="pantalla-<ruta>"`. `/mi-cuenta` no lleva guard y abrirla no crea sesión. `/verificar/**` existe en
- * todas: el QR del expediente es compartible.
+ * `data-testid="pantalla-<ruta>"`. `/mi-cuenta`, `/ingresar` y `/crear-cuenta` no llevan guard y abrirlas no crea
+ * sesión. `/verificar/**` y las páginas de credenciales existen en todas: el QR del expediente es compartible y los
+ * correos de Auth vuelven al origen que los pidió.
  * - `todo`: las tres superficies en el mismo origen.
- * - `portal`: rutas ciudadanas; `/backoffice/**` y `/entrar` salen al origen del backoffice (`salidaAlBackoffice`).
- * - `backoffice`: `/entrar`, `/backoffice/**` y `/verificar/**`; `/` y lo desconocido → `/entrar`.
+ * - `portal`: rutas ciudadanas y de credenciales; `/backoffice/**` y `/entrar` salen al origen del backoffice
+ *   (`salidaAlBackoffice`).
+ * - `backoffice`: `/entrar`, `/backoffice/**`, las páginas de credenciales y `/verificar/**`; `/` y lo desconocido
+ *   (también `/ingresar` y `/crear-cuenta`, que son del portal) → `/entrar`.
  */
 export function rutasPorSuperficie(superficie: Superficie): Routes {
   if (superficie === 'backoffice') {
-    return [{ path: '', pathMatch: 'full', redirectTo: 'entrar' }, ...rutasDelPersonal(), verificar, { path: '**', redirectTo: 'entrar' }];
+    return [
+      { path: '', pathMatch: 'full', redirectTo: 'entrar' },
+      ...rutasDelPersonal(),
+      ...rutasDeCredenciales(),
+      verificar,
+      { path: '**', redirectTo: 'entrar' },
+    ];
   }
   if (superficie === 'portal') {
     return [
       ...rutasCiudadanas(),
+      ...rutasDeCredenciales(),
       { path: 'backoffice', canMatch: [salidaAlBackoffice], children: [{ path: '**', children: [] }] },
       { path: 'entrar', title: TITULO_ENTRAR, canMatch: [salidaAlBackoffice], children: [] },
       verificar,
       { path: '**', redirectTo: '' },
     ];
   }
-  return [...rutasCiudadanas(), ...rutasDelPersonal(), verificar, { path: '**', redirectTo: '' }];
+  return [...rutasCiudadanas(), ...rutasDeCredenciales(), ...rutasDelPersonal(), verificar, { path: '**', redirectTo: '' }];
 }
 
 export const routes: Routes = rutasPorSuperficie(environment.superficie);

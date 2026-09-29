@@ -4,7 +4,7 @@
     {
       "ruta": "/",
       "etiqueta": "Inicio",
-      "descripcion": "Portada de QTPillo: botón para reportar y accesos a Mis reportes, pico y placa, verificación e infracciones.",
+      "descripcion": "Portada de QTPillo: botón para reportar, accesos a infracciones, Mis reportes, pico y placa y verificación, y el acceso a tu cuenta.",
       "audiencia": "publico",
       "superficies": [
         "portal",
@@ -45,7 +45,7 @@
     {
       "ruta": "/mi-cuenta",
       "etiqueta": "Mi cuenta",
-      "descripcion": "Vincula tu correo para conservar tus reportes y verlos desde otro celular.",
+      "descripcion": "Tu cuenta opcional con correo y contraseña: iniciar sesión o crearla y, con la sesión abierta, cambiar la contraseña o cerrar la sesión.",
       "audiencia": "publico",
       "superficies": [
         "portal",
@@ -607,7 +607,7 @@
         "esperar",
         "estado del reporte"
       ],
-      "contenido": "Si tu reporte dice uno de estos estados, sigue en camino:\n\n- **Recibido:** recibimos tu reporte. Ya tiene número de expediente. Puedes esperar. Pronto empieza la revisión.\n- **Analizando:** la tecnología está revisando tus fotos. Puedes esperar.\n- **En revisión:** tu reporte espera la revisión de una persona. Puedes esperar. El resultado aparece en «Mis reportes».\n- **Reprocesando:** una persona pidió que la tecnología revise tus fotos otra vez. Puedes esperar.\n\nNo tienes que hacer nada más. Si tu reporte todavía no llegó a nuestros servidores, «Mis reportes» lo muestra como pendiente de envío.\n\nQTPillo no envía avisos por correo; el estado se ve en «Mis reportes».",
+      "contenido": "Si tu reporte dice uno de estos estados, sigue en camino:\n\n- **Recibido:** recibimos tu reporte. Ya tiene número de expediente. Puedes esperar. Pronto empieza la revisión.\n- **Analizando:** la tecnología está revisando tus fotos. Puedes esperar.\n- **En revisión:** tu reporte espera la revisión de una persona. Puedes esperar. El resultado aparece en «Mis reportes».\n- **Reprocesando:** una persona pidió que la tecnología revise tus fotos otra vez. Puedes esperar.\n\nNo tienes que hacer nada más. Si tu reporte todavía no llegó a nuestros servidores, «Mis reportes» lo muestra como pendiente de envío.\n\nQTPillo no envía avisos por correo sobre tus reportes; el estado se ve en «Mis reportes».",
       "enlaces": [
         "/mis-reportes",
         "/como-funciona"
@@ -641,7 +641,7 @@
         "comparendo",
         "por qué no procede"
       ],
-      "contenido": "Si tu reporte dice uno de estos estados, ya tiene un resultado:\n\n- **Aprobado:** una persona aprobó tu reporte. No tienes que hacer nada más. La autoridad de tránsito decide si abre un proceso. Puedes ver tu comprobante.\n- **No procede:** una persona revisó tu reporte y decidió que no sigue adelante. No es una acusación.\n- **Ya reportado:** el mismo hecho ya estaba reportado. Tu reporte queda unido al primero. Esto lo decide el sistema o una persona. No tienes que reportarlo otra vez.\n\nQue tu reporte se apruebe no es una multa. QTPillo no pone multas. QTPillo no envía avisos por correo; el estado se ve en «Mis reportes».\n\nSi crees que hubo un error, escríbenos a atencion@qtpillo.com con el número de expediente. Si se trata de tus datos, escribe a datos.personales@qtpillo.com.\n\nEn una emergencia, llama al **123**. Para interpretación en Lengua de Señas Colombiana está **Signos en Red** (601 665 1304).",
+      "contenido": "Si tu reporte dice uno de estos estados, ya tiene un resultado:\n\n- **Aprobado:** una persona aprobó tu reporte. No tienes que hacer nada más. La autoridad de tránsito decide si abre un proceso. Puedes ver tu comprobante.\n- **No procede:** una persona revisó tu reporte y decidió que no sigue adelante. No es una acusación.\n- **Ya reportado:** el mismo hecho ya estaba reportado. Tu reporte queda unido al primero. Esto lo decide el sistema o una persona. No tienes que reportarlo otra vez.\n\nQue tu reporte se apruebe no es una multa. QTPillo no pone multas. QTPillo no envía avisos por correo sobre tus reportes; el estado se ve en «Mis reportes».\n\nSi crees que hubo un error, escríbenos a atencion@qtpillo.com con el número de expediente. Si se trata de tus datos, escribe a datos.personales@qtpillo.com.\n\nEn una emergencia, llama al **123**. Para interpretación en Lengua de Señas Colombiana está **Signos en Red** (601 665 1304).",
       "enlaces": [
         "/mis-reportes",
         "/contacto"
@@ -774,59 +774,210 @@
         "avisos por correo",
         "notificaciones"
       ],
-      "contenido": "En «Mis reportes» ves tus reportes.\n\n- Cada reporte muestra su estado y su número de expediente.\n- Puedes buscar por número y filtrar por grupo de estado o por fecha.\n- Solo ves tus propios reportes.\n- Con la pantalla abierta, el estado se actualiza solo.\n\nQTPillo no envía avisos por correo; el estado se ve en «Mis reportes».\n\nNo necesitas crear una cuenta. QTPillo usa una **sesión anónima**:\n\n- Es una forma de usar QTPillo sin dar tu nombre ni tu correo.\n- Tu teléfono guarda la sesión.\n- Si borras la sesión, ya no ves tus reportes.\n- Para no perderlos, puedes vincular tu correo en «Mi cuenta». Así, si cambias de teléfono o borras los datos del navegador, podrás volver a verlos.",
+      "contenido": "En «Mis reportes» ves tus reportes.\n\n- Cada reporte muestra su estado y su número de expediente.\n- Puedes buscar por número y filtrar por grupo de estado o por fecha.\n- Solo ves tus propios reportes.\n- Con la pantalla abierta, el estado se actualiza solo.\n\nQTPillo no envía avisos por correo sobre tus reportes; el estado se ve en «Mis reportes».\n\nPara reportar no necesitas una cuenta. QTPillo usa una **sesión anónima**:\n\n- Es una forma de usar QTPillo sin dar tu nombre ni tu correo.\n- Tu teléfono guarda la sesión, y tus reportes quedan ligados a ese teléfono.\n- Si borras la sesión o los datos del navegador, ya no ves tus reportes.\n- Para no perderlos, crea una cuenta con tu correo y una contraseña en este mismo teléfono: toca «Crear cuenta» en «Mis reportes» o en «Mi cuenta». Tus reportes pasan a tu cuenta y los ves desde cualquier celular.",
       "enlaces": [
         "/mis-reportes",
         "/mi-cuenta"
       ],
       "preguntas": [
-        "¿Cómo vinculo mi correo?",
-        "¿Qué pasa si borro los datos del teléfono?"
+        "¿Cómo creo una cuenta?",
+        "¿Qué pasa si borro los datos del teléfono?",
+        "¿Cómo inicio sesión?"
       ],
       "fuentes": [
         "apps/web/src/app/funcionalidades/como-funciona/contenido/guia.ts#GLOSARIO",
         "apps/web/src/app/funcionalidades/seguimiento/README.md",
-        "apps/web/src/app/funcionalidades/seguimiento/vincular-correo.component.ts#VincularCorreoComponent",
+        "apps/web/src/app/funcionalidades/cuenta/invitacion-cuenta.component.ts#InvitacionCuentaComponent",
         "apps/web/src/app/funcionalidades/privacidad/contenido/politica-privacidad.ts#DOCUMENTO"
       ]
     },
     {
-      "id": "cuenta.vincular-correo",
-      "titulo": "Mi cuenta: vincular tu correo y entrar",
+      "id": "cuenta.mi-cuenta",
+      "titulo": "Mi cuenta: qué es la cuenta y qué puedes hacer",
       "audiencia": "publico",
       "palabras_clave": [
+        "mi cuenta",
         "cuenta",
-        "correo",
-        "email",
-        "vincular",
-        "registrarme",
-        "iniciar sesión",
-        "entrar",
-        "código de 6 dígitos",
-        "enlace",
-        "otro celular",
-        "cambiar de celular",
-        "celular nuevo",
-        "no me llega el correo",
-        "contraseña",
+        "para qué sirve la cuenta",
+        "cuenta opcional",
+        "cambiar contraseña",
+        "cambiar mi contraseña",
+        "cerrar sesión",
+        "cerrar sesión en todos",
+        "salir de mi cuenta",
+        "eliminar mi cuenta",
+        "borrar mi cuenta",
+        "correos de la cuenta",
+        "correo de qtpillo",
         "avisos por correo",
         "notificaciones",
-        "para qué sirve el correo"
+        "me piden la contraseña",
+        "cierro sesión",
+        "cambio mi contraseña",
+        "me pidieron mi contraseña"
       ],
-      "contenido": "La cuenta es opcional. Sirve para conservar tus reportes y verlos desde otro celular. Si cambias de teléfono o borras los datos del navegador, podrás volver a verlos.\n\nEl correo solo sirve para eso y para entrar con un enlace o un código. QTPillo no envía avisos por correo; el estado se ve en «Mis reportes».\n\n**Vincular tu correo** (si usas una sesión anónima):\n\n- En «Mi cuenta» o en «Mis reportes» escribe tu correo.\n- Te enviamos un enlace y un código de 6 dígitos para confirmarlo.\n- Al confirmar, tus reportes quedan guardados con tu correo.\n\n**Entrar desde otro celular:**\n\n- En «Mi cuenta» escribe tu correo.\n- Si ese correo guarda tus reportes, te llega un enlace y un código para entrar.\n\nLa ciudadanía no usa contraseña.\n\nDurante el piloto el correo puede no llegarte: el servicio de correo tiene un cupo bajo y solo entrega a direcciones autorizadas. El correo llega en inglés.",
+      "contenido": "La cuenta es opcional: puedes reportar sin cuenta. Con una cuenta entras con tu correo y tu contraseña y ves tus reportes desde cualquier celular, aunque borres los datos del navegador.\n\nSi no has iniciado sesión, «Mi cuenta» te lleva a iniciar sesión o a crear tu cuenta. Con tu sesión abierta puedes:\n\n- Ver el correo de tu cuenta.\n- **Cambiar tu contraseña:** escribes la actual y la nueva. Cerramos tu sesión en los demás dispositivos.\n- **Cerrar sesión** en este dispositivo o **en todos los dispositivos**.\n- Saber cómo eliminar tu cuenta: escribe desde su correo a atencion@qtpillo.com. La huella de las fotos y la cadena de custodia se conservan sin tu correo.\n\nLos correos de tu cuenta llegan desde no-reply@qtpillo.com: el código y el enlace para confirmar tu correo o crear una contraseña nueva, y un aviso cuando cambian tu contraseña o tu correo. QTPillo no envía avisos por correo sobre tus reportes; el estado se ve en «Mis reportes».\n\nNadie de QTPillo te pedirá tu contraseña ni tus códigos: solo los escribes en QTPillo. No los escribas en este chat. Por seguridad, ni QTPillo ni este asistente dicen si un correo tiene cuenta.",
       "enlaces": [
         "/mi-cuenta",
-        "/mis-reportes"
+        "/mis-reportes",
+        "/contacto"
       ],
       "preguntas": [
-        "¿Dónde veo mis reportes?",
-        "¿Puedo borrar mis datos?"
+        "¿Cómo creo una cuenta?",
+        "¿Qué hago si olvidé mi contraseña?",
+        "¿Dónde veo mis reportes?"
       ],
       "fuentes": [
         "apps/web/src/app/funcionalidades/cuenta/README.md",
-        "apps/web/src/app/funcionalidades/seguimiento/vincular-correo.component.ts#VincularCorreoComponent",
-        "apps/web/src/app/funcionalidades/privacidad/contenido/politica-privacidad.ts#DOCUMENTO",
-        "apps/web/src/app/funcionalidades/accesibilidad/contenido/declaracion.ts#DECLARACION_ACCESIBILIDAD"
+        "apps/web/src/app/funcionalidades/cuenta/mi-cuenta.component.ts#MiCuentaComponent",
+        "apps/web/src/app/funcionalidades/legal/contenido/terminos.ts#DOCUMENTO",
+        "apps/web/src/app/funcionalidades/privacidad/contenido/politica-privacidad.ts#DOCUMENTO"
+      ]
+    },
+    {
+      "id": "cuenta.crear",
+      "titulo": "Crear una cuenta y conservar tus reportes",
+      "audiencia": "publico",
+      "palabras_clave": [
+        "crear cuenta",
+        "crear una cuenta",
+        "cómo creo una cuenta",
+        "registrarme",
+        "registro",
+        "conservar mis reportes",
+        "guardar mis reportes",
+        "reportes sin cuenta",
+        "otro celular",
+        "cambiar de celular",
+        "cambié de celular",
+        "celular nuevo",
+        "código de 6 dígitos",
+        "confirmar mi correo",
+        "no me llega el correo",
+        "casilla de autorización",
+        "requisitos de la contraseña"
+      ],
+      "contenido": "La cuenta es opcional. Sirve para conservar tus reportes y verlos desde cualquier celular, aunque borres los datos del navegador.\n\nAsí la creas:\n\n1. Toca «Crear cuenta» en la portada, en «Mi cuenta» o en «Mis reportes».\n2. Escribe tu correo y una contraseña de al menos 8 caracteres. No puede ser una contraseña común ni tu correo.\n3. Marca la casilla de autorización: aceptas los Términos y condiciones y la Política de tratamiento de datos personales.\n4. Te enviamos un correo con un código de 6 dígitos y un enlace. Escribe el código o abre el enlace. Vencen en 1 hora.\n\n**Reportes que hiciste sin cuenta:** crea la cuenta en el mismo teléfono donde reportaste. Tus reportes pasan a tu cuenta. Si cambiaste de teléfono y aún tienes el anterior, créala en el anterior y luego inicia sesión en el nuevo.\n\nSi no te llega el correo, puede tardar unos minutos: durante el piloto, el envío de correos tiene un cupo limitado. Revisa la carpeta de correo no deseado y pide otro pasado un minuto. Si ese correo ya tiene una cuenta confirmada, no te llega: inicia sesión o usa «¿Olvidaste tu contraseña?».\n\nSi creaste la cuenta en la app instalada y abres el enlace en el navegador, al terminar vuelve a la app e inicia sesión con tu contraseña.",
+      "enlaces": [
+        "/mi-cuenta",
+        "/mis-reportes",
+        "/terminos",
+        "/privacidad/politica"
+      ],
+      "preguntas": [
+        "¿Cómo inicio sesión?",
+        "¿Qué hago si olvidé mi contraseña?",
+        "¿Qué datos tratan y por cuánto tiempo?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/cuenta/crear-cuenta.component.ts#CrearCuentaComponent",
+        "apps/web/src/app/funcionalidades/como-funciona/contenido/guia.ts#PREGUNTAS",
+        "apps/web/src/app/funcionalidades/legal/contenido/terminos.ts#DOCUMENTO",
+        "apps/web/src/app/funcionalidades/privacidad/contenido/politica-privacidad.ts#DOCUMENTO"
+      ]
+    },
+    {
+      "id": "cuenta.ingresar",
+      "titulo": "Iniciar sesión con tu correo y tu contraseña",
+      "audiencia": "publico",
+      "palabras_clave": [
+        "iniciar sesión",
+        "inicio sesión",
+        "cómo inicio sesión",
+        "ingresar",
+        "entrar",
+        "cómo entro",
+        "entrar a mi cuenta",
+        "login",
+        "no puedo entrar",
+        "correo y contraseña",
+        "ya tengo cuenta",
+        "sesión anónima con reportes"
+      ],
+      "contenido": "Si ya tienes una cuenta, así inicias sesión:\n\n1. En la portada o en «Mi cuenta», toca «Iniciar sesión». También está el botón «Ingresar», arriba.\n2. Escribe tu correo y tu contraseña y toca «Iniciar sesión».\n3. Si todavía no confirmaste tu correo, te enviamos un código de 6 dígitos para confirmarlo.\n\nSi no puedes entrar, revisa tu correo y tu contraseña o usa «¿Olvidaste tu contraseña?». ¿Aún no tienes cuenta? Toca «Crear cuenta».\n\n**Si en este teléfono reportaste sin cuenta:** al iniciar sesión, esa sesión anónima se cierra. Ya no ves esos reportes desde aquí, los pendientes de envío no se envían y esos reportes no pasan a la cuenta con la que entras. Su revisión sigue igual. Para conservarlos, crea tu cuenta desde esa sesión antes de iniciar sesión. QTPillo te avisa antes y te pide confirmar.\n\nPara salir, usa «Cerrar sesión» en «Mi cuenta».",
+      "enlaces": [
+        "/mi-cuenta",
+        "/",
+        "/mis-reportes"
+      ],
+      "preguntas": [
+        "¿Qué hago si olvidé mi contraseña?",
+        "¿Cómo creo una cuenta?",
+        "¿Cómo cierro sesión?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/cuenta/ingresar.component.ts#IngresarComponent",
+        "apps/web/src/app/funcionalidades/credenciales/credenciales.logica.ts#textoReemplazo",
+        "apps/web/src/app/compartido/ui/boton-cuenta.component.ts#BotonCuentaComponent",
+        "apps/web/src/app/funcionalidades/cuenta/README.md"
+      ]
+    },
+    {
+      "id": "cuenta.recuperar-contrasena",
+      "titulo": "Si olvidaste tu contraseña",
+      "audiencia": "publico",
+      "palabras_clave": [
+        "olvidé mi contraseña",
+        "olvidé la contraseña",
+        "olvidaste tu contraseña",
+        "recuperar contraseña",
+        "recuperar mi cuenta",
+        "restablecer contraseña",
+        "contraseña nueva",
+        "no recuerdo mi contraseña",
+        "cuenta sin contraseña",
+        "alguien entró a mi cuenta",
+        "aviso de un cambio",
+        "código de recuperación"
+      ],
+      "contenido": "Si olvidaste tu contraseña, creas una nueva:\n\n1. Ve a iniciar sesión y toca «¿Olvidaste tu contraseña?».\n2. Escribe tu correo y toca «Enviar código».\n3. Te enviamos un correo con un código de 6 dígitos y un enlace.\n4. Escribe el código y tu contraseña nueva. También puedes abrir el enlace y crearla ahí.\n\n- El código y el enlace vencen en 1 hora y sirven una sola vez.\n- Al guardar la contraseña nueva, cerramos tu sesión en los demás dispositivos y te avisamos por correo.\n- Si tu cuenta todavía no tiene contraseña, la creas de la misma forma.\n- Si no te llega el correo, puede tardar unos minutos. Revisa la carpeta de correo no deseado y pide otro pasado un minuto. Solo llega si hay una cuenta con ese correo.\n\nSi recibes un aviso de un cambio que no hiciste o crees que otra persona entró a tu cuenta, crea una contraseña nueva así. Si no puedes recuperar tu cuenta, escribe a atencion@qtpillo.com.\n\nNadie de QTPillo te pedirá tu contraseña ni tus códigos.",
+      "enlaces": [
+        "/mi-cuenta",
+        "/contacto"
+      ],
+      "preguntas": [
+        "¿Cómo inicio sesión?",
+        "¿Cómo cambio mi contraseña?",
+        "¿Cómo cierro sesión en todos mis dispositivos?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/credenciales/recuperar-contrasena.component.ts#RecuperarContrasenaComponent",
+        "apps/web/src/app/funcionalidades/credenciales/README.md",
+        "apps/web/src/app/funcionalidades/legal/contenido/terminos.ts#DOCUMENTO",
+        "apps/web/src/app/funcionalidades/privacidad/contenido/politica-privacidad.ts#DOCUMENTO"
+      ]
+    },
+    {
+      "id": "cuenta.equipo",
+      "titulo": "El equipo de validación entra con la misma cuenta",
+      "audiencia": "publico",
+      "palabras_clave": [
+        "backoffice",
+        "equipo de validación",
+        "equipo de administración",
+        "soy validador",
+        "validador",
+        "validadora",
+        "entrar al backoffice",
+        "ir al backoffice",
+        "cómo entro al backoffice",
+        "acceso al backoffice",
+        "seguir en el portal"
+      ],
+      "contenido": "Si eres del equipo de validación o de administración, usas la misma cuenta con tu correo y tu contraseña.\n\n- En el portal, inicia sesión con tu correo y tu contraseña. Verás «Tu cuenta tiene acceso al backoffice de validación» con dos opciones: «Ir al backoffice» o «Seguir en el portal». Nada cambia de pantalla sin que lo elijas.\n- Si prefieres, en la página de iniciar sesión toca «Entra directo al backoffice» y entra desde «Entrar al backoffice».\n- Con tu sesión abierta, arriba y en «Mi cuenta» ves el botón «Ir al backoffice».\n- Si olvidaste tu contraseña, usa «¿Olvidaste tu contraseña?».\n\nUna cuenta creada en «Crear cuenta» es de la ciudadanía. El acceso al backoffice lo da la administración de QTPillo.",
+      "enlaces": [
+        "/mi-cuenta",
+        "/"
+      ],
+      "preguntas": [
+        "¿Qué hago si olvidé mi contraseña?",
+        "¿Cómo inicio sesión?"
+      ],
+      "fuentes": [
+        "apps/web/src/app/funcionalidades/credenciales/tarjeta-puente.component.ts#TarjetaPuenteComponent",
+        "apps/web/src/app/funcionalidades/credenciales/credenciales.logica.ts#destinoTrasAcceso",
+        "apps/web/src/app/funcionalidades/cuenta/ingresar.component.ts#IngresarComponent",
+        "docs/arquitectura/decisiones.md"
       ]
     },
     {
@@ -944,7 +1095,7 @@
         "borrar todo",
         "limpiar"
       ],
-      "contenido": "En el Centro de privacidad ves y borras lo que QTPillo guarda en tu teléfono.\n\nTu teléfono guarda: la sesión, la autorización que aceptaste, los reportes pendientes de envío con sus fotos, tus preferencias y tu decisión sobre la medición.\n\nPuedes:\n\n- **Descargar una copia**, sin fotos ni ubicación.\n- **Borrar tus preferencias**: tema, ajustes de accesibilidad, recordatorio de pico y placa y aviso de instalación.\n- **Borrar todo** lo de QTPillo en este teléfono. También se borran los reportes sin enviar. Si tu sesión es anónima, pierdes el acceso a tus reportes desde este teléfono. No se puede deshacer.\n\nLos reportes ya enviados siguen en QTPillo. Lo que guardamos en nuestros servidores se pide borrar por el canal de protección de datos: datos.personales@qtpillo.com.\n\nEn una emergencia, llama al **123**. Para interpretación en Lengua de Señas Colombiana está **Signos en Red** (601 665 1304).\n\nQTPillo no usa cookies. La medición anónima de uso es opcional y está apagada hasta que la actives.",
+      "contenido": "En el Centro de privacidad ves y borras lo que QTPillo guarda en tu teléfono.\n\nTu teléfono guarda: la sesión, la autorización que aceptaste, los reportes pendientes de envío con sus fotos, tus preferencias y tu decisión sobre la medición.\n\nPuedes:\n\n- **Descargar una copia**, sin fotos ni ubicación.\n- **Borrar tus preferencias**: tema, ajustes de accesibilidad, recordatorio de pico y placa y aviso de instalación.\n- **Borrar todo** lo de QTPillo en este teléfono. También se borran los reportes sin enviar. Si tu sesión es anónima, pierdes el acceso a tus reportes desde este teléfono: para conservarlo, crea tu cuenta antes de borrar. Si tienes cuenta, vuelves a entrar con tu correo y tu contraseña. No se puede deshacer.\n\nLos reportes ya enviados siguen en QTPillo. Lo que guardamos en nuestros servidores se pide borrar por el canal de protección de datos: datos.personales@qtpillo.com.\n\nEn una emergencia, llama al **123**. Para interpretación en Lengua de Señas Colombiana está **Signos en Red** (601 665 1304).\n\nQTPillo no usa cookies. La medición anónima de uso es opcional y está apagada hasta que la actives.",
       "enlaces": [
         "/privacidad"
       ],
@@ -1010,7 +1161,7 @@
         "protección de datos",
         "borrar mis datos del servidor"
       ],
-      "contenido": "Según la Ley 1581 de 2012, puedes:\n\n- Conocer, actualizar y rectificar tus datos.\n- Pedir prueba de la autorización que diste.\n- Saber cómo hemos usado tus datos.\n- Revocar tu autorización o pedir que suprimamos tus datos.\n- Acceder gratis a tus datos.\n- Presentar una queja ante la Superintendencia de Industria y Comercio, después de tu consulta o tu reclamo ante nosotros.\n\nCómo hacerlo:\n\n- La vía es el canal de protección de datos: escribe a datos.personales@qtpillo.com.\n- Si usas una sesión anónima, indica el número de expediente y la fecha y la hora aproximadas del reporte.\n- Respondemos las consultas en 10 días hábiles y los reclamos en 15 días hábiles.\n\nLa huella de las fotos y la cadena de custodia se conservan para que el expediente siga siendo verificable. No incluyen tu nombre, tu correo, la ubicación ni la placa.\n\nEn una emergencia, llama al **123**. Para interpretación en Lengua de Señas Colombiana está **Signos en Red** (601 665 1304).",
+      "contenido": "Según la Ley 1581 de 2012, puedes:\n\n- Conocer, actualizar y rectificar tus datos.\n- Pedir prueba de la autorización que diste.\n- Saber cómo hemos usado tus datos.\n- Revocar tu autorización o pedir que suprimamos tus datos.\n- Acceder gratis a tus datos.\n- Presentar una queja ante la Superintendencia de Industria y Comercio, después de tu consulta o tu reclamo ante nosotros.\n\nCómo hacerlo:\n\n- La vía es el canal de protección de datos: escribe a datos.personales@qtpillo.com.\n- Si usas una sesión anónima, indica el número de expediente y la fecha y la hora aproximadas del reporte.\n- Si tienes una cuenta, escribe desde el correo de tu cuenta.\n- Respondemos las consultas en 10 días hábiles y los reclamos en 15 días hábiles.\n\nLa huella de las fotos y la cadena de custodia se conservan para que el expediente siga siendo verificable. No incluyen tu nombre, tu correo, la ubicación ni la placa.\n\nEn una emergencia, llama al **123**. Para interpretación en Lengua de Señas Colombiana está **Signos en Red** (601 665 1304).",
       "enlaces": [
         "/privacidad/politica",
         "/contacto"
@@ -1044,7 +1195,7 @@
         "publicidad",
         "huella del dispositivo"
       ],
-      "contenido": "Cuando reportas tratamos: de 1 a 3 fotos con su fecha, hora y ubicación, la marca y el modelo del teléfono, la huella del dispositivo, el vehículo que marcaste y, si los das, el tipo de vehículo y la descripción. No te pedimos nombre ni documento.\n\nDónde: Supabase, sobre Amazon Web Services, y Hostinger, en Estados Unidos, un país con nivel adecuado de protección según la Superintendencia de Industria y Comercio. Quipux opera la tecnología desde Colombia.\n\nCuánto tiempo:\n\n- Fotos originales: se borran 90 días después de la decisión final.\n- Expediente: 365 días después de la decisión final borramos la descripción, la placa leída y el motivo de la decisión. El reporte pasa a «Archivado».\n- Reportes «No verificable»: lo mismo, 30 días después de quedar en ese estado.\n- Huellas de las fotos y cadena de custodia: se conservan sin plazo, sin datos personales.\n\nNo vendemos tus datos ni los usamos para publicidad.",
+      "contenido": "Cuando reportas tratamos: de 1 a 3 fotos con su fecha, hora y ubicación, la marca y el modelo del teléfono, la huella del dispositivo, el vehículo que marcaste y, si los das, el tipo de vehículo y la descripción. No te pedimos nombre ni documento. Si creas una cuenta, también tratamos tu correo, tu contraseña guardada de forma que nadie puede leerla, la versión de los Términos y de la Política que aceptaste y el registro de tus inicios de sesión y de los cambios de la cuenta.\n\nDónde: Supabase, sobre Amazon Web Services, Hostinger y Resend, que envía los correos de tu cuenta, en Estados Unidos, un país con nivel adecuado de protección según la Superintendencia de Industria y Comercio. Quipux opera la tecnología desde Colombia.\n\nCuánto tiempo:\n\n- Fotos originales: se borran 90 días después de la decisión final.\n- Expediente: 365 días después de la decisión final borramos la descripción, la placa leída y el motivo de la decisión. El reporte pasa a «Archivado».\n- Reportes «No verificable»: lo mismo, 30 días después de quedar en ese estado.\n- Huellas de las fotos y cadena de custodia: se conservan sin plazo, sin datos personales.\n- Tu cuenta: mientras la mantengas o hasta que pidas suprimirla.\n\nNo vendemos tus datos ni los usamos para publicidad.",
       "enlaces": [
         "/privacidad/politica",
         "/privacidad"
@@ -1376,7 +1527,7 @@
         "correo",
         "redes sociales"
       ],
-      "contenido": "Los canales de atención de QTPillo son del Centro de Atención QTPillo, en Medellín, de lunes a viernes, de 7:30 a. m. a 5:30 p. m., excepto festivos. Los ves en «Contacto y PQRSD».\n\n- **Atención a la ciudadanía:** atencion@qtpillo.com.\n- **Protección de datos personales:** datos.personales@qtpillo.com.\n- **Accesibilidad:** accesibilidad@qtpillo.com.\n- **Notificaciones judiciales:** notificaciones.judiciales@qtpillo.com.\n\nQTPillo no tiene una línea telefónica propia. Para emergencias y seguridad, llama al **123**. Para interpretación en Lengua de Señas Colombiana está **Signos en Red (MinTIC):** 601 665 1304. Las redes sociales del pie son las de Quipux, que opera QTPillo.\n\nPQRSD son peticiones, quejas, reclamos, sugerencias y denuncias. La ley fija el plazo para responder:\n\n- Petición general, queja, reclamo, sugerencia o denuncia: 15 días hábiles.\n- Petición de documentos o de información: 10 días hábiles.\n- Consulta sobre temas a nuestro cargo: 30 días hábiles.\n\nSi tu petición es sobre un reporte, escríbenos con el número de expediente. Nunca incluyas el enlace ni el código de acceso que recibas por correo.",
+      "contenido": "Los canales de atención de QTPillo son del Centro de Atención QTPillo, en Medellín, de lunes a viernes, de 7:30 a. m. a 5:30 p. m., excepto festivos. Los ves en «Contacto y PQRSD».\n\n- **Atención a la ciudadanía:** atencion@qtpillo.com.\n- **Protección de datos personales:** datos.personales@qtpillo.com.\n- **Accesibilidad:** accesibilidad@qtpillo.com.\n- **Notificaciones judiciales:** notificaciones.judiciales@qtpillo.com.\n\nQTPillo no tiene una línea telefónica propia. Para emergencias y seguridad, llama al **123**. Para interpretación en Lengua de Señas Colombiana está **Signos en Red (MinTIC):** 601 665 1304. Las redes sociales del pie son las de Quipux, que opera QTPillo.\n\nPQRSD son peticiones, quejas, reclamos, sugerencias y denuncias. La ley fija el plazo para responder:\n\n- Petición general, queja, reclamo, sugerencia o denuncia: 15 días hábiles.\n- Petición de documentos o de información: 10 días hábiles.\n- Consulta sobre temas a nuestro cargo: 30 días hábiles.\n\nSi tu petición es sobre un reporte, escríbenos con el número de expediente. Nunca incluyas tu contraseña ni el código o el enlace que te enviamos por correo.",
       "enlaces": [
         "/contacto",
         "/mapa-del-sitio"
@@ -1407,9 +1558,10 @@
         "privacidad del chat",
         "te equivocas",
         "sin ia",
-        "respuesta de la guía"
+        "respuesta de la guía",
+        "tiene cuenta"
       ],
-      "contenido": "Este asistente responde dudas sobre QTPillo.\n\n- Usa inteligencia artificial de Innti. Puede equivocarse.\n- Responde con la información de QTPillo y con consultas que hace en tu teléfono: el catálogo de infracciones, el pico y placa, la verificación de un expediente y las cifras públicas.\n- No decide reportes. No aprueba, no rechaza y no pone multas. Una persona decide.\n- No guarda las conversaciones. Si recargas o cierras la página, la conversación se borra.\n- No escribas datos personales. Antes de enviar tu mensaje ocultamos placas, correos, teléfonos y documentos.\n- Para el pico y placa, tu placa no sale de tu teléfono.\n- Si la inteligencia artificial no está disponible, ves una respuesta de la guía, sin IA.\n\nEn una emergencia, llama al 123.",
+      "contenido": "Este asistente responde dudas sobre QTPillo.\n\n- Usa inteligencia artificial de Innti. Puede equivocarse.\n- Responde con la información de QTPillo y con consultas que hace en tu teléfono: el catálogo de infracciones, el pico y placa, la verificación de un expediente y las cifras públicas.\n- No decide reportes. No aprueba, no rechaza y no pone multas. Una persona decide.\n- No guarda las conversaciones. Si recargas o cierras la página, la conversación se borra.\n- No escribas datos personales ni tu contraseña. Antes de enviar tu mensaje ocultamos placas, correos, teléfonos y documentos.\n- No consulta tu cuenta ni sabe si un correo tiene cuenta. Nunca te pide tu contraseña ni tus códigos.\n- Para el pico y placa, tu placa no sale de tu teléfono.\n- Si la inteligencia artificial no está disponible, ves una respuesta de la guía, sin IA.\n\nEn una emergencia, llama al 123.",
       "enlaces": [
         "/privacidad/politica",
         "/como-funciona"

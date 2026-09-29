@@ -19,7 +19,7 @@ describe('TerminosComponent (/terminos)', () => {
     expect(el.querySelectorAll('h1')).toHaveLength(1);
     expect(el.querySelector('h1')?.textContent?.trim()).toBe(DOCUMENTO.titulo);
     expect(el.querySelector('[data-testid="documento-legal"]')?.getAttribute('data-documento')).toBe('terminos');
-    expect(el.querySelector('[data-testid="documento-version"]')?.textContent?.trim()).toBe('1.0');
+    expect(el.querySelector('[data-testid="documento-version"]')?.textContent?.trim()).toBe(DOCUMENTO.version);
     expect(el.querySelectorAll('[data-testid="documento-esencial"] li')).toHaveLength(DOCUMENTO.esencial.length);
   });
 

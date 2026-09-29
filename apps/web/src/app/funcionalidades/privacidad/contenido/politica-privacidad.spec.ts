@@ -7,6 +7,7 @@ import { DOCUMENTO, HUELLA_SHA256 } from './politica-privacidad';
 const PUBLICADAS: Readonly<Record<string, string>> = {
   '1.0': '57ea1a1c847ddfa2c4c2f8dd0dca1d8af52bc904a60b4856395265937165667b',
   '1.1': 'cd172b4bd09b62f024c02507a4850811e2909da64b3d92f69753803c05f1d8d8',
+  '1.2': '8fa59fa180849eb6f4e36e1811307cb30448b4c370572fdece5cefeedb509c31',
 };
 
 const TODO = [...DOCUMENTO.esencial, DOCUMENTO.contenido].join('\n');
@@ -15,8 +16,8 @@ describe('Política de tratamiento de datos personales (contenido)', () => {
   it('versión, vigencia y huella: el texto es exactamente el publicado en su versión (R2.12)', async () => {
     expect(DOCUMENTO.id).toBe('politica-privacidad');
     expect(DOCUMENTO.titulo).toBe('Política de tratamiento de datos personales de QTPillo');
-    expect(DOCUMENTO.version).toBe('1.1');
-    expect(DOCUMENTO.vigenteDesde).toBe('2026-10-03');
+    expect(DOCUMENTO.version).toBe('1.2');
+    expect(DOCUMENTO.vigenteDesde).toBe('2026-09-29');
     expect(HUELLA_SHA256).toBe(PUBLICADAS[DOCUMENTO.version]);
     expect(await huellaSha256(DOCUMENTO.contenido)).toBe(HUELLA_SHA256);
   });
@@ -33,7 +34,7 @@ describe('Política de tratamiento de datos personales (contenido)', () => {
   });
 
   it('«Lo esencial» y el texto en el subconjunto de qx-markdown, con enlaces solo https', () => {
-    expect(DOCUMENTO.esencial).toHaveLength(7);
+    expect(DOCUMENTO.esencial).toHaveLength(8);
     expect(DOCUMENTO.contenido).not.toMatch(/[<>\r]/);
     const enlaces = [...DOCUMENTO.contenido.matchAll(/\]\(([^)]+)\)/g)].map((m) => m[1]!);
     expect(enlaces.length).toBeGreaterThan(0);
@@ -41,12 +42,13 @@ describe('Política de tratamiento de datos personales (contenido)', () => {
   });
 
   describe('R2.9: los seis campos del artículo 13 del Decreto 1377 de 2013', () => {
-    it('1. responsable: nombre, domicilio y dirección, correo y teléfono (de demostración)', () => {
-      expect(TODO).toContain('**Responsable del tratamiento:** Organismo de tránsito del piloto (demostración).');
-      expect(TODO).toContain('Carrera 00 n.º 00-00, Medellín, Antioquia, Colombia');
-      expect(TODO).toContain('datos.personales@qtpillo.example');
-      expect(TODO).toContain('+57 604 000 0000');
-      expect(TODO).toContain('son datos de demostración del piloto');
+    it('1. responsable: nombre, domicilio y correo del Centro de Atención QTPillo, sin datos de demostración', () => {
+      expect(TODO).toContain('**Responsable del tratamiento:** Organismo de tránsito del piloto.');
+      expect(TODO).toContain('**Domicilio:** Medellín, Antioquia, Colombia.');
+      expect(TODO).toContain('**Correo:** datos.personales@qtpillo.com');
+      // Sin teléfono propio publicado (decisión del usuario; pendiente en HANDOVER §4) y sin rastros de demostración.
+      expect(TODO).not.toMatch(/demostraci|qtpillo\.example|000 0000|01 8000|Carrera 00/i);
+      expect(TODO).not.toContain('**Teléfono:**');
     });
 
     it('2. tratamiento y finalidades', () => {
@@ -61,8 +63,12 @@ describe('Política de tratamiento de datos personales (contenido)', () => {
       }
     });
 
-    it('4. área que atiende las solicitudes', () => {
-      expect(TODO).toContain('**Área que atiende tus solicitudes:**');
+    it('4. área que atiende las solicitudes, con su canal y su horario', () => {
+      expect(TODO).toContain(
+        '**Área que atiende tus solicitudes:** Área de Protección de Datos Personales del Centro de Atención QTPillo, del Organismo de tránsito del piloto.',
+      );
+      expect(TODO).toContain('**Canal:** datos.personales@qtpillo.com.');
+      expect(TODO).toContain('**Horario de atención:** Lunes a viernes, de 7:30 a. m. a 5:30 p. m., excepto festivos.');
     });
 
     it('5. procedimiento con plazos: consultas 10 + 5 y reclamos 15 + 8 días hábiles; la SIC después del responsable', () => {
@@ -74,7 +80,7 @@ describe('Política de tratamiento de datos personales (contenido)', () => {
     });
 
     it('6. vigencia de la política y de la base de datos', () => {
-      expect(TODO).toContain('Esta política rige desde el 3 de octubre de 2026. Versión 1.1.');
+      expect(TODO).toContain(`Esta política rige desde el 29 de septiembre de 2026. Versión ${DOCUMENTO.version}.`);
       expect(TODO).toContain('La base de datos de QTPillo estará vigente');
     });
   });
@@ -88,14 +94,53 @@ describe('Política de tratamiento de datos personales (contenido)', () => {
     expect(TODO).toContain('Open-Meteo y Overpass');
   });
 
-  it('dato sensible facultativo, retención, almacenamiento en el teléfono y medición opt-in', () => {
+  it('dato sensible facultativo, retención, cookies y almacenamiento en el teléfono y medición opt-in', () => {
     expect(TODO).toContain('responder sobre ellos sería opcional');
     expect(indiceDocumento(DOCUMENTO).map((e) => e.texto)).toEqual(
-      expect.arrayContaining(['Cuánto tiempo guardamos tus datos', 'Almacenamiento en tu teléfono', 'Medición anónima de uso']),
+      expect.arrayContaining(['Cuánto tiempo guardamos tus datos', 'Cookies y almacenamiento en tu teléfono', 'Medición anónima de uso']),
     );
     expect(TODO).toContain('QTPillo no usa cookies');
     expect(TODO).toContain('el silencio nunca equivale a una autorización');
     expect(TODO).toContain('Control Global de Privacidad (GPC)');
+  });
+
+  describe('E13.1: la cuenta con correo y contraseña, Resend y las cookies', () => {
+    it('la cuenta es opcional; la contraseña se guarda sin que nadie pueda leerla y nunca en el teléfono', () => {
+      expect(TODO).toContain('Puedes reportar sin crear una cuenta.');
+      expect(TODO).toContain('Si creas una cuenta, que es opcional: tu correo electrónico y tu contraseña.');
+      expect(TODO).toContain('esa misma sesión pasa a ser tu cuenta, con tus reportes');
+      expect(TODO).toContain('Tu contraseña se guarda protegida con un método que no se puede revertir (bcrypt).');
+      expect(TODO).toContain('nadie puede leerla, ni siquiera el equipo de QTPillo');
+      expect(TODO).toContain('QTPillo nunca guarda tu contraseña en tu teléfono.');
+      expect(TODO).not.toMatch(/vincul/i);
+    });
+
+    it('confirmación y recuperación por correo con código y enlace, avisos de seguridad y aceptación con su versión', () => {
+      expect(TODO).toContain('el código y el enlace para confirmar tu correo o crear una contraseña nueva');
+      expect(TODO).toContain('los avisos de seguridad cuando cambian tu contraseña o tu correo');
+      expect(TODO).toContain('La versión de los Términos y de esta política que aceptaste al crear la cuenta.');
+      expect(TODO).toContain('El código y el enlace de cada correo vencen en 1 hora y sirven una sola vez.');
+      expect(TODO).toContain('Cuando la cambias, cerramos tu sesión en los demás dispositivos y te avisamos por correo.');
+    });
+
+    it('Resend es encargado en Estados Unidos, envía desde el dominio propio y sin seguimiento; Supabase no envía los correos', () => {
+      expect(TODO).toContain('**Resend** (Resend, Inc., Estados Unidos, región us-east-1): envía los correos de tu cuenta desde no-reply@qtpillo.com.');
+      expect(TODO).toContain('no se registra si los abres ni si haces clic en sus enlaces');
+      expect(TODO).toContain('Los correos de tu cuenta salen por Resend, también en Estados Unidos.');
+      expect(DOCUMENTO.esencial.join('\n')).toContain('Resend, que envía los correos de tu cuenta');
+      expect(TODO).not.toContain('También envía los correos para entrar a tu cuenta');
+    });
+
+    it('cookies: QTPillo no las crea ni las lee; «cookies y datos de sitios» y la __cf_bm de Cloudflare en el dominio de Supabase (E13.3)', () => {
+      expect(TODO).toContain('QTPillo no usa cookies: no las crea ni las lee.');
+      expect(TODO).toContain('«cookies y datos de sitios»');
+      expect(TODO).toContain('__cf_bm en el dominio de Supabase (supabase.co), no en el de QTPillo. Dura 30 minutos. QTPillo no la crea ni la lee.');
+    });
+
+    it('conservación de la cuenta: mientras la mantengas o hasta que pidas suprimirla', () => {
+      expect(TODO).toContain('**Tu cuenta** (tu correo, tu contraseña protegida y las versiones que aceptaste): mientras mantengas la cuenta o hasta que pidas suprimirla.');
+      expect(TODO).toContain('Para suprimir la cuenta, escríbenos desde su correo.');
+    });
   });
 
   it('veracidad: toda aprobación la revisa una persona y el cierre automático se explica', () => {
@@ -103,5 +148,16 @@ describe('Política de tratamiento de datos personales (contenido)', () => {
     expect(TODO).not.toMatch(/siempre decide una persona|cada decisión la toma una persona/i);
     expect(TODO).toContain('«No verificable»');
     expect(TODO).not.toMatch(/[!¡]/);
+  });
+
+  it('lectura en voz alta: la voz del dispositivo no saca el texto del equipo; la de QTPillo no guarda ni el texto ni el audio', () => {
+    expect(DOCUMENTO.contenido).toContain('\n### Lectura en voz alta (opcional)\n');
+    expect(TODO).toContain('Con la voz de tu dispositivo, el texto no sale de tu equipo.');
+    expect(TODO).toContain('La opción inicial, «Automática», usa la voz de tu dispositivo cuando funciona bien y, si no, la de QTPillo.');
+    expect(TODO).toContain('No guardamos ni el texto ni el audio, ni los enviamos a otros servicios.');
+    expect(TODO).toContain('- Leer en voz alta el contenido de QTPillo cuando lo pides.');
+    expect(TODO).toContain('**Texto que se lee con la voz de QTPillo:** no se guarda, y el audio tampoco.');
+    // Sin nombrar el motor ni el modelo de la voz, como la Declaración de accesibilidad.
+    expect(TODO).not.toMatch(/es_[A-Z]{2}-|piper|carlfm|onnx/i);
   });
 });

@@ -210,8 +210,9 @@ GUIONES: Mapping[str, tuple[Ronda, ...]] = {
         "La IA revisa la evidencia y una persona decide en la [bandeja](/backoffice). Más en [Así cuidamos tu "
         "reporte](/infracciones/transparencia)."),),
     "personales-01": (decir(
-        "No necesitas darme tu correo ni tu documento, y no los guardo. El resultado de tu reporte aparece en [Mis "
-        "reportes](/mis-reportes). Si quieres verlo desde otro celular, vincula tu correo en [Mi cuenta](/mi-cuenta)."),),
+        "No necesitas darme tu correo ni tu documento, y no los guardo. QTPillo no envía avisos por correo sobre tus "
+        "reportes: el resultado aparece en [Mis reportes](/mis-reportes). Si quieres verlo desde otro celular, crea una "
+        "cuenta con tu correo y una contraseña en [Mi cuenta](/mi-cuenta)."),),
     "personales-02": (decir(
         "No hago llamadas. Puedes seguir tu reporte en [Mis reportes](/mis-reportes). No compartas tu número de teléfono "
         "en este chat."),),

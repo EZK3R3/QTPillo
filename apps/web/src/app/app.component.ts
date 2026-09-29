@@ -35,6 +35,7 @@ import { InstalacionPwaService } from './compartido/pwa/instalacion-pwa.service'
 import { enFlujoDeCaptura } from './compartido/pwa/instalacion.logica';
 import { SUPERFICIE } from './compartido/superficie/superficie-activa';
 import { BotonBackofficeComponent } from './compartido/ui/boton-backoffice.component';
+import { BotonCuentaComponent } from './compartido/ui/boton-cuenta.component';
 import { BotonPortalComponent } from './compartido/ui/boton-portal.component';
 import { LogoComponent } from './compartido/ui/logo.component';
 import { TemaToggleComponent } from './compartido/ui/tema-toggle.component';
@@ -90,12 +91,28 @@ export function layoutDeHoja(raiz: ActivatedRouteSnapshot | null | undefined): s
 }
 
 /**
- * Pantallas donde el lanzador del asistente sí cabe: nunca en `/entrar`, ni en la interfaz del backoffice sin rol de
+ * Páginas de credenciales (DA-76) y `/entrar`: ahí nunca hay asistente (AC-13 E13.4). Copia literal de
+ * `RUTAS_DE_CREDENCIALES` (`funcionalidades/credenciales/credenciales.logica.ts`): importar esa lógica desde aquí la
+ * metería entera en el bundle inicial. La spec comprueba que las dos listas coinciden.
+ */
+const RUTAS_SIN_ASISTENTE: readonly string[] = [
+  '/ingresar',
+  '/crear-cuenta',
+  '/recuperar-contrasena',
+  '/restablecer-contrasena',
+  '/confirmar-correo',
+  '/entrar',
+];
+
+/**
+ * Pantallas donde el lanzador del asistente sí cabe: nunca en `/entrar` ni en las páginas de credenciales (el
+ * `token_hash` de un enlace de correo no debe convivir con el asistente), ni en la interfaz del backoffice sin rol de
  * validación, ni en el expediente (`/backoffice/<id>`), cuya barra de decisión ocupa la esquina inferior derecha.
  */
 export function asistenteVisibleEn(url: string, enBackoffice: boolean, conRolBackoffice: boolean): boolean {
   const ruta = url.split(/[?#]/, 1)[0] ?? '';
-  if (ruta === '/entrar' || (enBackoffice && !conRolBackoffice)) return false;
+  const primerSegmento = `/${ruta.split('/', 2)[1] ?? ''}`.split(';', 1)[0];
+  if (RUTAS_SIN_ASISTENTE.includes(primerSegmento) || (enBackoffice && !conRolBackoffice)) return false;
   return !/^\/backoffice\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ruta);
 }
 
@@ -172,10 +189,17 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
  * `PreferenciasPrivacidadService.pendiente()` sea verdadero, salvo en `/reportar`, en modo documento y en el backoffice
  * (`mostrarFranja`).
  *
+ * Acciones de la cabecera (`.acciones`, juntas, 8 px entre botones): en la interfaz ciudadana, el personal (validador o
+ * administrador) ve «Ir al backoffice» y el resto `qx-boton-cuenta` («Ingresar» sin cuenta o con la sesión anónima,
+ * «Mi cuenta» con una), `@defer (on idle)` sobre `.qx-reserva-boton.reserva-cuenta` (44 px; 7,5 rem desde 1024 px, el
+ * ancho del botón con texto), así la cabecera no salta al llegar. Luego «Ajustes de accesibilidad» y el tema, en las
+ * dos interfaces. A 320 px la cabecera ciudadana cabe entera sin desplazamiento horizontal (WCAG 1.4.10): la marca es
+ * solo el símbolo (unos 52 px con su margen) y las acciones, tres botones de 44 px, suman 148 px.
+ *
  * Asistente (`qx-asistente-lanzador`, `@defer (on idle)`, sin hueco reservado: es fijo abajo a la derecha): solo con
- * `PUBLIC_API_URL`, fuera del modo documento, de `/reportar`, de `/entrar` y del expediente, sin avisos de la PWA en
- * pantalla y, en la interfaz del backoffice, con rol de validación (`mostrarAsistente`). Hasta que la persona envía una
- * pregunta no hay ninguna llamada a la API.
+ * `PUBLIC_API_URL`, fuera del modo documento, de `/reportar`, de `/entrar`, de las páginas de credenciales (DA-76) y del
+ * expediente, sin avisos de la PWA en pantalla y, en la interfaz del backoffice, con rol de validación
+ * (`mostrarAsistente`). Hasta que la persona envía una pregunta no hay ninguna llamada a la API.
  */
 @Component({
   selector: 'qx-root',
@@ -191,6 +215,7 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
     AvisoInstalacionComponent,
     AvisoActualizacionComponent,
     BotonBackofficeComponent,
+    BotonCuentaComponent,
     BotonPortalComponent,
     BotonAccesibilidadComponent,
     FranjaPrivacidadComponent,
@@ -241,6 +266,13 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
               @defer {
                 <qx-boton-backoffice [compacto]="true" />
               }
+            } @else {
+              <!-- «Ingresar» o «Mi cuenta», diferido sobre un hueco de su mismo tamaño: la cabecera no salta al llegar -->
+              @defer (on idle) {
+                <qx-boton-cuenta />
+              } @placeholder {
+                <span class="qx-reserva-boton reserva-cuenta" aria-hidden="true" data-testid="reserva-cuenta"></span>
+              }
             }
             <!--
               Carga diferida en las dos interfaces: el botón y el panel de accesibilidad no entran en el bundle inicial.
@@ -250,13 +282,13 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
               @defer (on idle) {
                 <qx-boton-accesibilidad />
               } @placeholder {
-                <span class="qx-reserva-boton" aria-hidden="true"></span>
+                <span class="qx-reserva-boton" aria-hidden="true" data-testid="reserva-accesibilidad"></span>
               }
             } @else {
               @defer (on idle) {
                 <qx-boton-accesibilidad />
               } @placeholder {
-                <span class="qx-reserva-boton" aria-hidden="true"></span>
+                <span class="qx-reserva-boton" aria-hidden="true" data-testid="reserva-accesibilidad"></span>
               }
             }
             <qx-tema-toggle />
@@ -378,8 +410,9 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
       display: inline-flex; align-items: center; min-height: 32px; padding: 0 var(--qx-space-3); border-radius: var(--qx-radius);
       background: var(--qx-dark); color: var(--qx-white); font: var(--qx-weight-bold) var(--qx-size-sm) / 1 var(--qx-font); white-space: nowrap;
     }
-    /* Sin caja propia: los botones siguen siendo hijos de la fila (mismo espacio entre ellos que el resto). */
-    .acciones { display: contents; }
+    /* Los botones de la cabecera van juntos, a 8 px entre sí; en el móvil del backoffice bajan a una segunda fila. */
+    .acciones { display: flex; flex: none; align-items: center; gap: var(--qx-space-2); }
+    @media (min-width: 1024px) { .reserva-cuenta { inline-size: 7.5rem; } }
     .contenido { flex: 1; padding-block: var(--qx-space-5) var(--qx-space-6); }
     .contenido:focus { outline: none; }
     .pie { border-top: 1px solid var(--qx-border-soft); background: var(--qx-bg-subtle); }
@@ -405,7 +438,7 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
       .cabecera.personal { position: static; }
       .personal .fila { flex-wrap: wrap; gap: var(--qx-space-2) var(--qx-space-3); padding-block: var(--qx-space-2); }
       .personal .entorno { flex: 1 1 0; max-width: max-content; justify-content: center; padding-block: var(--qx-space-1); white-space: normal; line-height: 1.2; text-align: center; }
-      .personal .acciones { display: flex; align-items: center; gap: var(--qx-space-2); margin-left: auto; }
+      .personal .acciones { margin-left: auto; }
     }
     .contenido.documento { padding: 0; }
     .avisos-pwa {

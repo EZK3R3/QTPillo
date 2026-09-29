@@ -47,12 +47,13 @@ Los valores con secretos viven fuera de git, en un único directorio: `QTPILLO_E
 | `.env.remota.local` | secretos de proveedores remotos: `INNTI_DEV_API_KEY` (NeuroCNT VLM y evaluador, productor remoto de IA generada), `OPENCODE_GO_API_KEY` (secundario de IA generada, solo smoke y benchmark), `NEURALMASK_PLATE_RECOGNIZER_TOKEN` (OCR de placas); vacías = esos proveedores apagados. La clave sola no los enciende: NeuroCNT exige además `NEUROCNT_*_HABILITADO=1`, `*_BASE_URL` y `*_MODELO_ID`, y la IA generada, autorización y smoke aceptados en la base | worker; el perfil `api` toma de aquí solo `INNTI_DEV_API_KEY` (motor del asistente) |
 | `.env.worker.local` | `QTPILLO_WORKER_ID`, `QTPILLO_ENTORNO`, `DINOV2_MODELO_DIR`, `MODELOS_DIR`, rutas de NeuralMask (EgoBlur) y CAT-Net, banderas `NEUROCNT_*`, tiempos `WORKER_*` (sin secretos) | worker |
 | `.env.mcp.local` | variables `QTPILLO_MCP_*` (opcional) | MCP |
+| `.env.smtp.local` | SMTP propio de Auth (Resend): `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` (la API key de envío, secreto), `SMTP_REMITENTE` y `SMTP_NOMBRE` | `infra/supabase-remoto/configurar_auth.py`, con el perfil `auth` (§4.2) |
 | `.env.web-e2e.local` | usuarios `E2E_*` de prueba | e2e de `apps/web` |
 
 `scripts/entorno.sh` es el único cargador: no ejecuta el contenido de los archivos, tolera CRLF, comillas y `export`, respeta lo que ya define el proceso y nunca imprime valores. `${NOMBRE}` toma el valor ya definido, como en `.env.example` (`${MODELOS_DIR}/…`); entre comillas simples o sin definir queda literal.
 
 ```bash
-source scripts/entorno.sh worker          # deploy | remoto | api | mcp | simulador | worker | e2e | todo
+source scripts/entorno.sh worker          # deploy | remoto | api | mcp | simulador | worker | e2e | auth | todo
 pnpm entorno:comprobar worker             # presentes y faltantes por perfil, con el archivo de origen, sin valores
 pnpm worker:egoblur:instalar              # EgoBlur Gen2 desde los zip oficiales descargados (runtime, pesos verificados y smoke)
 pnpm worker:local:preflight               # comprueba todo una vez sin tocar la cola (0 listo, 1 no listo)
@@ -60,7 +61,7 @@ pnpm worker:local                         # worker con el perfil worker (bash sc
 QTPILLO_ENV_DIR=<otro directorio> pnpm entorno:comprobar api   # con la configuración en otra carpeta
 ```
 
-El perfil `worker` deriva `QTPILLO_DATABASE_URL` de `SUPABASE_DB_URL` y, sin valor explícito, usa `QTPILLO_WORKER_ID=worker-local-<equipo>`, `QTPILLO_ENTORNO=desarrollo` y `DINOV2_MODELO_DIR=~/.qtpillo/modelos/dinov2-base`; los perfiles `api` y `mcp` fijan `QTPILLO_SUPABASE_REFS_PERMITIDOS` al `SUPABASE_PROJECT_REF`. Los modelos y la clave privada de firma viven en `~/.qtpillo/` (fuera del repo). Una copia de configuración recibida de otra persona se incorpora a estos archivos y el original se guarda fuera del repositorio; `/variables/`, `/variables.zip` y `__MACOSX/` están ignorados para que nunca se suban por error.
+El perfil `worker` deriva `QTPILLO_DATABASE_URL` de `SUPABASE_DB_URL` y, sin valor explícito, usa `QTPILLO_WORKER_ID=worker-local-<equipo>`, `QTPILLO_ENTORNO=desarrollo` y `DINOV2_MODELO_DIR=~/.qtpillo/modelos/dinov2-base`; los perfiles `api` y `mcp` fijan `QTPILLO_SUPABASE_REFS_PERMITIDOS` al `SUPABASE_PROJECT_REF`. El perfil `auth` carga los seis `SMTP_*` de `.env.smtp.local` y solo `SUPABASE_PROJECT_REF` y `SUPABASE_ACCESS_TOKEN` de `.env.supabase-deploy.local`, y no deduce `QTPILLO_SUPABASE_REFS_PERMITIDOS` del ref cargado: la guarda de `configurar_auth.py` usa su lista (por defecto, solo el proyecto del reto). Los modelos y la clave privada de firma viven en `~/.qtpillo/` (fuera del repo). Una copia de configuración recibida de otra persona se incorpora a estos archivos y el original se guarda fuera del repositorio; `/variables/`, `/variables.zip` y `__MACOSX/` están ignorados para que nunca se suban por error.
 
 En Windows, `pnpm verify` necesita además el ejecutable `uv.exe` en el PATH: la suite del worker (`services/worker/tests/test_runtime.py`) lanza `uv run` como proceso, y `python -m uv` no basta para eso. Si `uv --version` no responde después de `pip install`, `pip` lo dejó en la carpeta Scripts de Python del usuario (`%APPDATA%\Python\Python313\Scripts`; la imprime `python -c "import sysconfig; print(sysconfig.get_path('scripts', 'nt_user'))"`): anteponerla al PATH de la sesión, `export PATH="$APPDATA/Python/Python313/Scripts:$PATH"` en Git Bash o `$env:Path = "$env:APPDATA\Python\Python313\Scripts;$env:Path"` en PowerShell.
 
@@ -81,21 +82,22 @@ Para el recorrido E2E local del pipeline completo (ingreso → etapas → puntaj
 
 ### 1.1 Auth local: redirecciones y plantillas de correo
 
-`supabase/config.toml` fija la Auth local de la web (DA-18):
+`supabase/config.toml` fija la Auth local de la web (DA-18, DA-76):
 
 | clave | valor | para qué |
 |---|---|---|
-| `[auth] site_url` | `http://localhost:4200` | destino por defecto de los enlaces de correo |
-| `[auth] additional_redirect_urls` | `http://localhost:4200`, `http://localhost:4200/**` | redirecciones admitidas tras entrar |
-| `[auth.email] otp_length` | `6` | código de 6 dígitos junto al enlace |
-| `[auth.email.template.magic_link]` | asunto «Tu enlace y codigo para entrar a QTPillo»; `content_path = "./supabase/templates/enlace_magico.html"` | entrar con enlace mágico o con código |
-| `[auth.email.template.email_change]` | asunto «Confirma tu correo en QTPillo»; `content_path = "./supabase/templates/cambio_correo.html"` | vincular un correo a la sesión anónima y cambiar de correo |
+| `[auth] site_url` | `http://localhost:4200` | base de los enlaces de los avisos y `RedirectTo` por defecto |
+| `[auth] additional_redirect_urls` | `http://localhost:4200`, `http://localhost:4200/**` | orígenes admitidos como `RedirectTo` de los correos |
+| `[auth] minimum_password_length`, `password_requirements` | `8`, `""` | contraseña de al menos 8 caracteres, sin reglas de composición |
+| `[auth.rate_limit] email_sent` | `30` | correos de Auth por hora |
+| `[auth.email] enable_confirmations`, `double_confirm_changes` | `true`, `true` | la cuenta no se activa sin confirmar el correo; un cambio de correo se confirma en la dirección anterior y en la nueva |
+| `[auth.email] max_frequency`, `otp_length`, `otp_expiry` | `"60s"`, `6`, `3600` | 60 s entre correos a una misma dirección; código de 6 dígitos que vence en 1 hora |
+| `[auth.email.template.<tipo>]` | asunto y `content_path` de `confirmation`, `recovery`, `email_change`, `magic_link`, `invite` y `reauthentication` (`./supabase/templates/…`) | correos en español con el código y el enlace a una página propia |
+| `[auth.email.notification.password_changed]`, `[auth.email.notification.email_changed]` | `enabled = true`, asunto y `content_path` (`./templates/…`, relativo a `supabase/`) | avisos de cambio de contraseña y de correo |
 
-Las dos plantillas son HTML mínimo sin recursos externos: llevan el enlace (`{{ .ConfirmationURL }}`) y el código (`{{ .Token }}`), no revelan si la cuenta existe y no incluyen datos de reportes. Auth las carga al arrancar el stack: tras editar `config.toml` o una plantilla, reiniciar con `supabase stop` y `supabase start` (verificar en Supabase). El arnés no emula el correo de Auth y no las renderiza.
+Las plantillas (`confirmacion.html`, `recuperacion.html`, `cambio_correo.html`, `enlace_magico.html`, `invitacion.html`, `reautenticacion.html`, `aviso_contrasena.html` y `aviso_correo.html`) son HTML simple en español (`lang="es"`), con estilos en línea y sin imágenes, recursos externos ni seguimiento. El enlace es `{{ .RedirectTo }}/<página>#token_hash={{ .TokenHash }}&type=<tipo>` (nunca `{{ .ConfirmationURL }}`, que un analizador de enlaces del buzón consumiría) y aparece también como texto; el código de 6 dígitos va en monoespaciado, nunca en el asunto, con «vence en 1 hora y sirve una sola vez» y «nadie de QTPillo te pedirá este código». No revelan si la cuenta existe ni incluyen datos de reportes. Auth las carga al arrancar el stack: tras editar `config.toml` o una plantilla, reiniciar con `supabase stop` y `supabase start`. En local los correos llegan a Mailpit (`[inbucket]`, `http://localhost:54324`). La CLI no expone «exigir la contraseña actual al cambiarla»: solo se aplica en el proyecto (§4). El arnés no emula el correo de Auth y no las renderiza.
 
-`db push` no lleva `config.toml` al proyecto remoto: la Auth remota se configura aparte por la Management API, leyendo antes la configuración vigente y contrastando con ella los nombres de campo. En `qtpillo-development` están aplicados `site_url = http://localhost:4200`, `uri_allow_list = http://localhost:4200,http://localhost:4200/**` y `mailer_otp_length = 6`.
-
-Las plantillas y los asuntos de correo no son configurables ahí: en el plan gratuito con el proveedor de correo por defecto, la Management API responde HTTP 400 («Email template modification is not available for free tier projects using the default email provider»), y ese rechazo alcanza también a `mailer_subjects_*`. Los correos remotos salen con la plantilla y el asunto por defecto de Supabase —solo el enlace— y el código de 6 dígitos únicamente llega al correo con un SMTP propio; las plantillas de `supabase/templates/` rigen en local a través de `config.toml`. El SMTP integrado de Supabase tiene una cuota baja y solo entrega a destinatarios del equipo del proyecto; un SMTP propio queda fuera del piloto.
+`db push` no lleva `config.toml` al proyecto remoto: la Auth del proyecto la aplica `infra/supabase-remoto/configurar_auth.py` desde estos mismos archivos más el SMTP de `.env.smtp.local` (§4.2).
 
 ### 1.2 Supabase local sobre Podman
 
@@ -196,6 +198,7 @@ Pasos operativos que no viajan en migraciones:
 | Contraseñas de servicios | `qtpillo_api` y `qtpillo_simulador`: `python -m uv run --frozen python infra/supabase-remoto/provisionar_credencial.py --rol <rol> --salida <archivo .env fuera del repo>` (primero con `--dry-run`), según [`infra/supabase-remoto/README.md`](../infra/supabase-remoto/README.md): genera la contraseña en el cliente, envía solo el verificador SCRAM-SHA-256, escribe la URL en el archivo indicado, verifica la conexión como el rol y en pantalla deja solo rol, `verificado` y la huella SHA-256 de la URL. `qtpillo_worker` se provisiona aparte, con `alter role qtpillo_worker password '<nueva>';` por `psql`, y no se rota desde esa herramienta | el lote 25 anula las de `qtpillo_worker` y `qtpillo_api`, y el lote 42 la de `qtpillo_simulador` cada vez que se aplica; provisionar valores distintos y seguros DESPUÉS de aplicar migraciones (y otra vez tras un `db reset` local); la herramienta exige `--rotar` para reemplazar una contraseña viva |
 | Clave Ed25519 | `services/api/src/qtpillo_api/herramientas/claves.py generar --salida <ruta fuera del repo>/firma.pem`, `publica --privada <ruta>` y `registrar --privada <ruta> --nombre <kid>` con `QTPILLO_ADMIN_EMAIL`/`QTPILLO_ADMIN_PASSWORD` en el entorno (§7.3); registra solo la pública en `claves_firma` por `registrar_clave_firma()`; la privada queda en `QTPILLO_FIRMA_PRIVADA_PATH` | rotar = registrar otra clave, que cierra la anterior; nada se borra |
 | Comprobar `bypassrls` | `select rolname, rolbypassrls from pg_roles where rolname in ('postgres','qtpillo_worker','qtpillo_api','qtpillo_simulador');` | los tres roles de conexión deben salir `false` |
+| Auth del proyecto | `python -m uv run --frozen python infra/supabase-remoto/configurar_auth.py` con el perfil `auth` (§4.2) | `db push` no lleva `config.toml` ni las plantillas: el SMTP propio, los límites, las redirecciones, los asuntos, las plantillas y los avisos se aplican con esa herramienta |
 
 `db push` no aplica `seed.sql`, y así debe ser: los catálogos normativos y el perfil de ejecución son migraciones de datos; el seed es solo demostración.
 
@@ -233,6 +236,43 @@ Después del push:
 | pgTAP | `strict` (por defecto) exige la extensión prehabilitada y no ejecuta DDL. `isolated-transactional` solo se habilita explícitamente con `QTPILLO_PGTAP_ALLOW_INSTALL=1`, fuera de producción, y revierte la instalación junto con cada transacción |
 | Ejecución | `psql -X -w -v ON_ERROR_STOP=1 -A -t` por archivo; añade `search_path` y `statement_timeout = '60s'`; solo el modo explícito `isolated-transactional` añade `create extension if not exists pgtap`; cada archivo conserva su transacción y su `rollback` |
 | Resultado | valida la salida con `infra/pg-harness/tap_check.py` (Python de `PYTHON`), imprime `ok` y `not ok` por archivo y el total, y termina con error si algún archivo falla |
+
+### 4.2 Auth del proyecto: SMTP propio, plantillas y DNS
+
+El proyecto envía los correos de Auth por el SMTP de Resend (Resend, Inc., Estados Unidos, región us-east-1) desde `no-reply@qtpillo.com` (DA-76). `infra/supabase-remoto/configurar_auth.py` es el único camino para cambiar esa parte de Auth: lee `supabase/config.toml` y `supabase/templates/` (§1.1) y el SMTP de `.env.smtp.local`, compara con el GET de la Management API y aplica solo la diferencia; lo que se cambie a mano en el Dashboard lo revierte la corrida siguiente. Detalle, garantías, códigos de salida y reversión en [`infra/supabase-remoto/README.md`](../infra/supabase-remoto/README.md).
+
+**Requisitos.** `.env.supabase-deploy.local` con `SUPABASE_PROJECT_REF` y `SUPABASE_ACCESS_TOKEN`, y `.env.smtp.local` con `SMTP_HOST=smtp.resend.com`, `SMTP_PORT` (465, 587, 2465 o 2587), `SMTP_USER=resend`, `SMTP_PASS` (la API key de Resend con permiso solo de envío), `SMTP_REMITENTE=no-reply@qtpillo.com` y `SMTP_NOMBRE=QTPillo` (§0.1). En Resend, el dominio verificado con los registros de la tabla siguiente y el seguimiento de aperturas y de clics **apagado**: sin píxel ni reescritura de enlaces, y sin crear el subdominio de seguimiento.
+
+**DNS del dominio** (esquema vigente de Resend; los valores exactos los fija el proveedor y pueden cambiar):
+
+| nombre | registro en la zona | qué publica |
+|---|---|---|
+| `resend._domainkey.qtpillo.com` | TXT con la clave DKIM (`p=…`) | firma DKIM |
+| `send.qtpillo.com` | CNAME a `send.forge.rmta.net.` | el destino publica el MX de rebotes y el SPF |
+| `rsend.qtpillo.com` | CNAME a `rsend.forge.rmta.net.` | el destino publica el MX de rebotes y el SPF |
+| `_dmarc.qtpillo.com` | TXT `v=DMARC1; p=none;` | política DMARC |
+
+Un nombre con CNAME no admite otros registros: nunca añadir MX ni TXT en `send.qtpillo.com` ni en `rsend.qtpillo.com`; si falta algo en ellos, se revisa en Resend. El dominio raíz no tiene MX: `qtpillo.com` envía, pero no recibe correo ([HANDOVER](HANDOVER.md) §4).
+
+**Procedimiento.** Una persona aplica; otra revisa el `--dry-run` antes de cualquier PATCH:
+
+```bash
+bash scripts/entorno.sh --comprobar auth     # presentes y faltantes, sin valores
+source scripts/entorno.sh auth
+python -m uv run --frozen python infra/supabase-remoto/configurar_auth.py --verificar-dns     # DKIM, MX y SPF de send o rsend (siguiendo los CNAME); DMARC como aviso; código 0
+python -m uv run --frozen python infra/supabase-remoto/configurar_auth.py --dry-run           # diff sin secretos, sin PATCH
+python -m uv run --frozen python infra/supabase-remoto/configurar_auth.py --solo smtp         # PATCH 1: SMTP, seguridad, límites y redirecciones
+python -m uv run --frozen python infra/supabase-remoto/configurar_auth.py --solo plantillas   # PATCH 2: asuntos, plantillas y avisos
+python -m uv run --frozen python infra/supabase-remoto/configurar_auth.py --dry-run           # «sin cambios»
+```
+
+El PATCH 1 fija, además del SMTP, `password_min_length = 8`, `rate_limit_email_sent = 30`, `smtp_max_frequency = 60`, `mailer_autoconfirm = false`, `mailer_otp_length = 6`, `mailer_otp_exp = 3600`, `security_update_password_require_current_password = true` (GoTrue exime a la cuenta que aún no tiene contraseña y a toda sesión abierta con un código o un enlace de correo, DA-76) y amplía `uri_allow_list` por unión con `https://app.qtpillo.com`, `https://backoffice.qtpillo.com` y `http://localhost:4200`, cada uno también con `/**`. El PATCH 2 exige el SMTP propio ya aplicado (el plan gratuito rechaza plantillas y asuntos con el proveedor por defecto: HTTP 400) y enlaza páginas de la web (`/confirmar-correo`, `/restablecer-contrasena`, `/recuperar-contrasena`, `/contacto`): se aplica cuando la web publicada ya las tiene o justo antes de publicarla. Cada corrida deja un respaldo JSON sin secretos fuera del repositorio.
+
+**Cuentas del personal.** Nacen solo por invitación: la persona responsable del proyecto invita el correo desde el Dashboard (Authentication → Users → Invite user), el correo `invite` lleva a `/confirmar-correo`, donde la persona crea su contraseña, y después la administración asigna el rol en `/backoffice/admin/roles`. Una cuenta que alguien creó por su cuenta en `/crear-cuenta` no se promueve a validación ni a administración sin que su dueño haga antes la recuperación de la contraseña (`/recuperar-contrasena`): Auth conserva la contraseña del primer alta de un correo sin confirmar, así que esa cuenta pudo nacer con una contraseña fijada por otra persona, y la recuperación la reemplaza y revoca sus sesiones (DA-76).
+
+**Cupo.** Auth envía como máximo 30 correos por hora en el proyecto y uno cada 60 s a una misma dirección, y el plan gratuito de Resend admite 100 correos por día: una ráfaga de altas o recuperaciones agota el cupo para todos ([HANDOVER](HANDOVER.md) §4, A-POR-01).
+
+**Si Resend rechaza el envío.** Un alta que responde 500 «Error sending confirmation email» se diagnostica por SMTP directo con la misma clave: 550 «The qtpillo.com domain is not verified» indica que el dominio no está verificado en Resend (DNS publicado pero sin pulsar «Verify», o registros incompletos): se corrige en Resend y se repite `--verificar-dns` antes de volver a probar.
 
 ## 5. Si algo falla
 
@@ -297,13 +337,13 @@ La web integra Cloudflare Turnstile por un puerto y, sin clave, no carga ningún
 1. Crear el sitio en Cloudflare Turnstile para el origen de la web y guardar la clave secreta solo en Supabase: Dashboard → Authentication → Attack Protection → CAPTCHA → Turnstile.
 2. En `apps/web/.env`: `PUBLIC_CAPTCHA_PROVEEDOR=turnstile` y `PUBLIC_CAPTCHA_SITE_KEY=<clave pública del sitio>`.
 3. Añadir `https://challenges.cloudflare.com` a `script-src` y `frame-src` de la meta CSP de `apps/web/src/index.html` y de las cabeceras del hosting (§6.6). Sin clave, ese origen no debe estar: la guarda lo comprueba en los dos sentidos.
-4. `pnpm --filter web entorno` y comprobar `/reportar`, `/entrar` y `/mi-cuenta`. Para probar sin tráfico real, Turnstile publica claves de prueba que siempre pasan.
+4. `pnpm --filter web entorno` y comprobar `/reportar`, `/ingresar`, `/crear-cuenta`, `/recuperar-contrasena` y `/entrar`. Para probar sin tráfico real, Turnstile publica claves de prueba que siempre pasan.
 
-En local, el equivalente es `[auth.captcha]` de `supabase/config.toml`, hoy comentado.
+Con el CAPTCHA activo, Auth exige el token también en el inicio de sesión por contraseña (*password grant*): antes de activarlo hay que adaptar los clientes que entran así sin navegador (el simulador, el simulador externo y los e2e contra el remoto; [HANDOVER.md](HANDOVER.md) §4, A-POR-01). En local, el equivalente es `[auth.captcha]` de `supabase/config.toml`, hoy comentado.
 
 #### Correo de Auth en el proyecto remoto
 
-`qtpillo-development` tiene aplicados `site_url`, `uri_allow_list` y `mailer_otp_length = 6`, pero no las plantillas ni los asuntos: el plan gratuito con el proveedor de correo por defecto rechaza publicarlos. Los correos remotos salen con la plantilla por defecto de Supabase, en inglés y **solo con el enlace mágico, sin el código de 6 dígitos**. La cuenta ciudadana (`/mi-cuenta`) funciona con el enlace; el formulario de código se prueba en local, donde `supabase/config.toml` y `supabase/templates/` incluyen el código, o con Auth interceptado en `e2e/cuenta.spec.ts`. Con un SMTP propio se pueden publicar las plantillas en el remoto ([HANDOVER.md](HANDOVER.md) §4, fila DA-18). El SMTP integrado de Supabase tiene cuota baja y solo entrega al equipo del proyecto.
+`qtpillo-development` envía los correos de Auth por el SMTP propio (Resend, `no-reply@qtpillo.com`) con los asuntos y las plantillas de `supabase/templates/`, que aplica `infra/supabase-remoto/configurar_auth.py` (§4.2): cada correo trae el código de 6 dígitos y el enlace a la página de la web que lo pidió. Las plantillas se aplican cuando la web publicada tiene las páginas que enlazan. Los flujos de correo se prueban con Auth simulado en `e2e/credenciales.spec.ts` y, con correos reales, en `e2e/correo-real.spec.ts` (solo con `E2E_CORREO_REAL=1`, fuera de CI; envía unos cuatro correos a un buzón temporal y crea cuentas sintéticas en el proyecto, que se anotan en [HANDOVER.md](HANDOVER.md) §4).
 
 ### 6.3 Arranque y pruebas
 
@@ -360,6 +400,9 @@ Máximo 3 corridas por hora (30 inicios de sesión por hora por IP). La captura 
 | Con clave de CAPTCHA, el widget no aparece o la consola muestra una violación de CSP | falta `https://challenges.cloudflare.com` en `script-src` o `frame-src` | añadirlo en la meta y en las cabeceras del hosting (§6.2, «CAPTCHA») |
 | `servir-dist: falta dist/web/browser/index.html` | `e2e:produccion` sin build previo | `pnpm --filter web build` y repetir |
 | Estilos sin aplicar en producción y «Executing inline event handler violates … Content Security Policy» | el build volvió a inlinear CSS crítico | `optimization.styles.inlineCritical: false` en `angular.json` ([web.md](arquitectura/web.md) §10); nunca `'unsafe-inline'` en `script-src` |
+| El alta o la recuperación muestran el mensaje neutro, pero el correo no llega | la pantalla responde igual ante el límite o un fallo del envío: cupo de Auth (30 por hora; 60 s por dirección) o de Resend (100 por día), dominio sin verificar en Resend o el correo en la carpeta de no deseados | revisar los registros de Auth del proyecto y el panel de Resend, y correr `configurar_auth.py --verificar-dns` (§4.2); pedir otro correo pasados 60 s |
+| La página de un enlace de correo muestra `ACC-ENLACE` | la página se recargó (el fragmento se borra al leerlo) o el enlace llegó incompleto | pedir otro correo y abrir el enlace una sola vez |
+| El enlace de un correo abre otro origen | el origen que pidió el correo no está en `uri_allow_list` y Auth usa `site_url` | comprobar `uri_allow_list` del proyecto (§4.2); en local, `additional_redirect_urls` de `config.toml` (§1.1) |
 
 ### 6.6 Despliegue: cabeceras HTTP
 
@@ -389,7 +432,7 @@ La misma app se despliega en uno o dos orígenes ([web.md](arquitectura/web.md) 
 Requisitos del proyecto Supabase (acción de la persona responsable):
 
 1. Rotación de refresh tokens activa con reuso de 10 s (Dashboard → Authentication → Sessions; en local, `enable_refresh_token_rotation = true` y `refresh_token_reuse_interval = 10` de `supabase/config.toml`). El backoffice refresca dos veces al llegar: el refresh token que viajó en la URL queda como abuelo del activo y, pasados los 10 s de reuso, reusarlo responde 400 y cierra esa sesión en el servidor sin entregar tokens (GoTrue sí acepta al padre inmediato del activo, por eso no basta un refresco).
-2. Los dos orígenes en la lista de redirecciones de Auth (`uri_allow_list`) si el personal entra por enlace mágico en el backoffice; `site_url` sigue siendo el del portal.
+2. Los dos orígenes en la lista de redirecciones de Auth (`uri_allow_list`, que amplía `configurar_auth.py`, §4.2): cada correo de Auth vuelve al origen que lo pidió (`/confirmar-correo`, `/restablecer-contrasena`), también el enlace mágico del personal en el backoffice; `site_url` sigue siendo el del portal y es la base de los enlaces de los avisos.
 3. En el hosting del backoffice, las cabeceras de §6.6 con la `Permissions-Policy` del backoffice y fallback SPA a `index.html` (`/` lleva a `/entrar`).
 
 Para ensayar el traspaso en local sin dos despliegues: `PUBLIC_SUPERFICIE=todo` y `PUBLIC_BACKOFFICE_URL=http://localhost:<puerto>` con el mismo puerto de `ng serve --port <puerto>` (loopback solo en desarrollo); «Ir al backoffice» sale a `/entrar#…&type=traspaso` del propio origen y la sesión se reabre rotada. Comprobar después que la barra de direcciones y el historial ya no tienen el fragmento.

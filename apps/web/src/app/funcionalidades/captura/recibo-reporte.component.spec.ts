@@ -1,11 +1,16 @@
+import { computed, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { vi } from 'vitest';
 
+import { SesionService } from '../../compartido/clientes/sesion.service';
 import type { Recibo } from './modelo';
 import { ReciboReporteComponent } from './recibo-reporte.component';
 
-/** T09 — el recibo muestra el número de expediente que asignó la base; en la cola offline dice que se asigna al sincronizar. */
+/**
+ * T09 — el recibo muestra el número de expediente que asignó la base; en la cola offline dice que se asigna al
+ * sincronizar. AC-10 E10.4 — enviado con la sesión anónima, invita a crear una cuenta; con cuenta o pendiente, no.
+ */
 
 const BASE: Recibo = {
   reporte_id: '2f3a9c1e-8b47-4d2a-9f31-6c0e5a7b8d90',
@@ -18,8 +23,17 @@ const BASE: Recibo = {
   aviso: null,
 };
 
-async function montar(recibo: Recibo) {
-  TestBed.configureTestingModule({ providers: [provideRouter([])] });
+async function montar(recibo: Recibo, sesion: { anonima: boolean } = { anonima: true }) {
+  const anonima = signal(sesion.anonima);
+  TestBed.configureTestingModule({
+    providers: [
+      provideRouter([]),
+      {
+        provide: SesionService,
+        useValue: { uid: signal('uid-sintetico'), tieneSesion: computed(() => true), esAnonimo: computed(() => anonima()) },
+      },
+    ],
+  });
   const fixture = TestBed.createComponent(ReciboReporteComponent);
   fixture.componentRef.setInput('recibo', recibo);
   await fixture.whenStable();
@@ -57,5 +71,22 @@ describe('qx-recibo-reporte — número de expediente', () => {
     TestBed.resetTestingModule();
     const vivo = await montar(BASE);
     expect(vivo.porTestid('recibo-galeria')).toBeNull();
+  });
+
+  it('AC-10 E10.4: enviado con la sesión anónima invita a crear la cuenta y vuelve a «Mis reportes»', async () => {
+    const { porTestid } = await montar(BASE);
+    expect(porTestid('invitacion-cuenta')?.textContent).toContain('Crea tu cuenta para conservar tus reportes');
+    expect(porTestid('lnk-crear-cuenta-invitacion')?.getAttribute('href')).toBe('/crear-cuenta?volver=%2Fmis-reportes');
+    expect(porTestid('lnk-ingresar-invitacion')?.getAttribute('href')).toBe('/ingresar?volver=%2Fmis-reportes');
+    // Fuera del recibo: el recibo sigue siendo solo lo que la base fijó.
+    expect(porTestid('recibo-reporte')?.querySelector('[data-testid="invitacion-cuenta"]')).toBeNull();
+  });
+
+  it('pendiente en la cola o con una cuenta, sin invitación', async () => {
+    const pendiente = await montar({ ...BASE, envio: 'pendiente', estado: null, recibido_en: null, numero_expediente: null });
+    expect(pendiente.porTestid('invitacion-cuenta')).toBeNull();
+    TestBed.resetTestingModule();
+    const conCuenta = await montar(BASE, { anonima: false });
+    expect(conCuenta.porTestid('invitacion-cuenta')).toBeNull();
   });
 });

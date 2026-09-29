@@ -8,24 +8,17 @@ import { environment } from '../../../environments/environment';
 export type ClienteSupabase = SupabaseClient<Database>;
 
 /**
- * `detectSessionInUrl` como función (auth-js 2.116 `_isImplicitGrantCallback`): la misma regla que el valor `true`
- * —fragmento con `access_token`, `error`, `error_description` o `error_code`— salvo `type=traspaso`, que consume
- * `TraspasoSesionService` con sus propias guardas (ruta, superficie, antigüedad) y `setSession` + `refreshSession`
- * explícitos (DA-40). Así un enlace mágico sigue creando la sesión y el traspaso nunca se procesa dos veces.
- */
-export function detectarSesionEnUrl(_url: URL, params: Readonly<Record<string, string>>): boolean {
-  return Boolean(params['access_token'] || params['error'] || params['error_description'] || params['error_code']) && params['type'] !== 'traspaso';
-}
-
-/**
- * Opciones de Auth del cliente (DA-18): flujo implícito explícito para que el enlace mágico llegue como
- * `#access_token=…` y `detectSessionInUrl` cree la sesión en cualquier dispositivo o navegador que abra el
- * enlace (PKCE exigiría el mismo navegador que lo pidió). La sesión persiste en localStorage y el JWT se
- * refresca solo.
+ * Opciones de Auth del cliente (DA-18, DA-76). auth-js nunca lee la URL (`detectSessionInUrl: false`): un
+ * `#access_token=…&refresh_token=…` en cualquier ruta no crea ni reemplaza la sesión, así que un enlace preparado con la
+ * sesión de otra cuenta no abre esa cuenta en este navegador sin un clic (login CSRF) ni pisa la sesión anónima con
+ * reportes. Los correos de Auth llegan a páginas propias con `#token_hash=…&type=…`, que la página verifica cuando la
+ * persona pulsa su botón (`verifyOtp`), y el traspaso al backoffice (DA-40) tiene su propia captura en el arranque
+ * (`TraspasoSesionService`, con `setSession`). `flowType: 'implicit'` evita que auth-js guarde un verificador PKCE en el
+ * almacenamiento. La sesión persiste en localStorage y el JWT se refresca solo.
  */
 export const OPCIONES_AUTH = {
   flowType: 'implicit',
-  detectSessionInUrl: detectarSesionEnUrl,
+  detectSessionInUrl: false,
   persistSession: true,
   autoRefreshToken: true,
 } as const;

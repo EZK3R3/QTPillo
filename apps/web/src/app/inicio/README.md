@@ -6,7 +6,7 @@ que ya exista.
 
 | pieza | qué hace |
 |---|---|
-| `heroe.component.ts` | `qx-heroe`: el símbolo animado y las letras de QTPillo centrados, el título «¿Viste una infracción? Repórtala.», una frase, el CTA y dos accesos directos: «Consultar infracciones» (`lnk-infracciones`, `/infracciones`) y la cuenta (`nav-mi-cuenta`, `/mi-cuenta`: «Mi cuenta» con una cuenta, «Iniciar sesión» sin sesión o con la anónima, `etiquetaAccesoCuenta`). Detrás, anillos de lente que se expanden desde el símbolo |
+| `heroe.component.ts` | `qx-heroe`: el símbolo animado y las letras de QTPillo centrados, el título «¿Viste una infracción? Repórtala.», una frase, el CTA y dos accesos directos: «Consultar infracciones» (`lnk-infracciones`, `/infracciones`) y la cuenta (`nav-mi-cuenta`, con la misma lógica que `qx-boton-cuenta`, `accesoCuenta`: «Iniciar sesión» a `/ingresar` sin sesión o con la anónima, «Mi cuenta» a `/mi-cuenta` con una cuenta, `data-estado` `ingresar` o `cuenta`; mientras se lee la sesión, un hueco reservado `reserva-acceso-cuenta`, oculto al lector). Detrás, anillos de lente que se expanden desde el símbolo |
 | `compartido/ui/simbolo-vivo.component.ts` | `qx-simbolo-vivo` (decorativo, compartido con `/infracciones/transparencia`): los trazos del símbolo se dibujan al entrar, la pupila aparece y los tres trazos de captura destellan; cada 7 s el ojo parpadea como un obturador y los trazos hacen «clic». Con puntero fino la pupila lo sigue (`mirada`, acotada al ojo); en táctil mira a los lados. `atento` (hover o foco en «Reportar») abre el ojo |
 | `boton-reportar.component.ts` | `qx-boton-reportar`: el `<button>` `btn-reportar` que navega a `/reportar`, con la cámara y los tres trazos de captura; halo que respira y un brillo que lo recorre; con hover o foco, azul eléctrico y trazos que destellan |
 | `inicio.component.ts` (+spec) | compone la portada: héroe; accesos rápidos (Mis reportes, Pico y placa hoy, Verificar); «Tu cuenta» con el panel de acceso y el recordatorio de pico y placa diferidos (`@defer (on idle)`); cómo funciona; lo que garantizamos; «Tu seguridad primero»; la consulta rápida. Las secciones entran con un desplazamiento ligado al scroll (solo transform, sin cambiar la opacidad del texto) |
@@ -31,7 +31,8 @@ y «Ir al backoffice» al personal; el recordatorio (DA-41) solo aparece si la p
 
 ## `data-testid`
 
-`pantalla-inicio`, `heroe`, `simbolo-vivo`, `btn-reportar`, `lnk-infracciones`, `nav-mi-cuenta`, `lnk-mis-reportes`,
+`pantalla-inicio`, `heroe`, `simbolo-vivo`, `btn-reportar`, `lnk-infracciones`, `nav-mi-cuenta` (`data-estado`),
+`reserva-acceso-cuenta`, `lnk-mis-reportes`,
 `lnk-pico-y-placa-hoy`, `lnk-verificar`, `seccion-cuenta`, `como-funciona`, `paso-1` … `paso-4`,
 `lnk-transparencia-inicio`, `garantias`, `seguridad-primero`, `lnk-llamar-123-inicio`, `consulta-rapida`,
 `lnk-pico-y-placa-inicio`; diferidos: `panel-acceso`, `recordatorio-pico-placa` (y los suyos). Fuera del panel, el

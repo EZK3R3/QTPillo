@@ -85,6 +85,17 @@ describe('CentroPrivacidadComponent (/privacidad)', () => {
     ]);
   });
 
+  it('«¿Y las cookies?» explica el rótulo del navegador y la cookie de Cloudflare; Resend está entre los terceros (E13.3)', async () => {
+    const { el } = await montar();
+    const cookies = el.querySelector('[data-testid="privacidad-cookies"]')!;
+    expect(cookies.querySelector('h2')?.textContent?.trim()).toBe('¿Y las cookies?');
+    expect(cookies.textContent).toContain('En este navegador no hay ninguna cookie de este sitio.');
+    expect(cookies.textContent).toContain('«cookies y datos de sitios»');
+    expect(cookies.textContent).toContain('__cf_bm');
+    expect(cookies.textContent).toContain('QTPillo no la crea ni la lee.');
+    expect(el.querySelector('[data-testid="tercero-resend"]')?.textContent).toContain('no-reply@qtpillo.com');
+  });
+
   it('cargando y no disponible: sin inventario ni acciones', async () => {
     estado.set('cargando');
     resumen.set(null);

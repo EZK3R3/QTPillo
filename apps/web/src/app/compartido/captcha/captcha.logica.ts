@@ -60,7 +60,7 @@ function esCodigoCaptcha(valor: unknown): valor is CodigoErrorCaptcha {
 /**
  * Reconoce un error del CAPTCHA: los propios (`ErrorCaptcha` o `{ codigo: 'CAP-*' }`) y el rechazo de Auth
  * (`captcha_failed`) → `CAP-RECHAZADO`. Cualquier otro error devuelve `null` para que lo traduzca quien
- * corresponda (p. ej. `traducirErrorAcceso`).
+ * corresponda (p. ej. los traductores de `funcionalidades/credenciales/credenciales.logica.ts`).
  */
 export function traducirErrorCaptcha(error: unknown): ErrorCaptcha | null {
   if (error instanceof ErrorCaptcha) return error;

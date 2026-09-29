@@ -12,31 +12,30 @@ export const DOCUMENTO: DocumentoLegal = {
   id: 'politica-privacidad',
   titulo: 'Política de tratamiento de datos personales de QTPillo',
   version: VERSION_POLITICA_PRIVACIDAD,
-  vigenteDesde: '2026-10-03',
+  vigenteDesde: '2026-09-29',
   esencial: [
     'Usamos tus datos para recibir tu reporte, comprobar que la evidencia es auténtica y que la autoridad de tránsito decida si inicia un proceso. Ninguna infracción se aprueba sin que una persona la revise.',
     'La inteligencia artificial ayuda a revisar, pero no sanciona. Si el sistema no logra comprobar las fotos o ya las había recibido, cierra el reporte sin revisión de una persona.',
     'Quien revisa ve las fotos con los rostros y las placas de terceros ocultos.',
+    'Puedes reportar sin crear una cuenta. Si creas una, usamos tu correo para que entres, confirmes que es tuyo y recuperes el acceso. Nadie puede ver tu contraseña, ni siquiera nuestro equipo.',
     'Guardamos tus datos por los plazos de esta política. Por ejemplo, las fotos originales se borran 90 días después de la decisión final.',
     'Puedes conocer, actualizar, rectificar y suprimir tus datos, y revocar tu autorización. Respondemos las consultas en 10 días hábiles y los reclamos en 15 días hábiles.',
-    'Supabase, sobre Amazon Web Services, y Hostinger tratan tus datos en Estados Unidos, un país que la Superintendencia de Industria y Comercio reconoce con nivel adecuado de protección.',
+    'Supabase, sobre Amazon Web Services, Hostinger y Resend, que envía los correos de tu cuenta, tratan tus datos en Estados Unidos, un país que la Superintendencia de Industria y Comercio reconoce con nivel adecuado de protección.',
     'QTPillo no usa cookies, publicidad ni analítica de terceros. La medición anónima de uso es opcional y está apagada hasta que tú la actives.',
   ],
   contenido: `## Quién es responsable de tus datos
 
 Esta política desarrolla la Ley 1581 de 2012 y el Decreto 1377 de 2013, compilado en el Decreto 1074 de 2015.
 
-- **Responsable del tratamiento:** Organismo de tránsito del piloto (demostración).
-- **Dirección:** Carrera 00 n.º 00-00, Medellín, Antioquia, Colombia.
-- **Correo:** datos.personales@qtpillo.example
-- **Teléfono:** +57 604 000 0000
+- **Responsable del tratamiento:** Organismo de tránsito del piloto.
+- **Domicilio:** Medellín, Antioquia, Colombia.
+- **Correo:** datos.personales@qtpillo.com
 - **Encargado del tratamiento:** Quipux S.A.S., operador tecnológico del piloto, Carrera 43A n.º 3 Sur-130, Medellín. Quipux trata los datos por cuenta del responsable y según sus instrucciones. Sitio web: [www.quipux.com](https://www.quipux.com/)
-
-El nombre, la dirección, el correo y el teléfono del responsable son datos de demostración del piloto: no corresponden a una entidad real y sus canales todavía no reciben mensajes ni llamadas.
 
 ## A quién aplica esta política
 
 - A las personas que reportan con QTPillo.
+- A las personas que crean una cuenta en QTPillo.
 - A las personas que aparecen en las fotos o cuyos vehículos aparecen en ellas.
 - A quienes usan la verificación pública o consultan la información de QTPillo.
 - A las personas autorizadas que revisan los reportes, cuya actividad queda registrada.
@@ -58,11 +57,16 @@ El nombre, la dirección, el correo y el teléfono del responsable son datos de 
 ### Tu cuenta
 
 - Un identificador de sesión anónima que se crea en tu teléfono cuando reportas o consultas tus reportes. No te pedimos nombre ni documento.
-- Tu correo electrónico, solo si decides vincular una cuenta.
+- Si creas una cuenta, que es opcional: tu correo electrónico y tu contraseña. Si ya tenías una sesión anónima, esa misma sesión pasa a ser tu cuenta, con tus reportes.
+- Tu contraseña se guarda protegida con un método que no se puede revertir (bcrypt). Así se puede comprobar que la escribiste bien, pero nadie puede leerla, ni siquiera el equipo de QTPillo.
+- La versión de los Términos y de esta política que aceptaste al crear la cuenta.
+- Las fechas en que creaste la cuenta, confirmaste tu correo y entraste por última vez.
+- Los correos de tu cuenta: el código y el enlace para confirmar tu correo o crear una contraseña nueva, y los avisos de seguridad cuando cambian tu contraseña o tu correo.
 
 ### Registros de seguridad
 
 - La dirección IP y el agente de usuario (datos del navegador) en los registros de auditoría de nuestros servicios.
+- Si tienes una cuenta, Supabase registra los inicios de sesión y los cambios de la cuenta, como el de contraseña o de correo, con su fecha y la dirección IP, según sus propias reglas.
 - Los proveedores de alojamiento y de base de datos también pueden registrar la dirección IP de las conexiones en sus registros técnicos, según sus propias reglas.
 - Cada acceso a una evidencia: quién la abrió, cuándo y con qué motivo.
 
@@ -83,7 +87,15 @@ El nombre, la dirección, el correo y el teléfono del responsable son datos de 
 
 - La sesión, la versión de la autorización que aceptaste, los reportes pendientes de envío con sus fotos, tus preferencias (tema, ajustes de accesibilidad, recordatorio de pico y placa y aviso de instalación) y tu decisión sobre la medición anónima de uso.
 - El recordatorio de pico y placa guarda solo un dígito de la placa, nunca la placa completa.
+- QTPillo nunca guarda tu contraseña en tu teléfono. Si tu navegador te ofrece recordarla, la guarda tu navegador, no QTPillo.
 - El detalle de cada dato y su plazo está en el Centro de privacidad.
+
+### Lectura en voz alta (opcional)
+
+- Si pides escuchar una página, el texto que seleccionas o una respuesta, QTPillo lo lee con la voz de tu dispositivo o con la voz de QTPillo, según lo que elijas en los ajustes de accesibilidad. La opción inicial, «Automática», usa la voz de tu dispositivo cuando funciona bien y, si no, la de QTPillo.
+- Con la voz de tu dispositivo, el texto no sale de tu equipo.
+- Con la voz de QTPillo, el texto que se va a leer y la velocidad elegida viajan a nuestro servidor, que convierte el texto en voz en el momento y te envía el audio. No guardamos ni el texto ni el audio, ni los enviamos a otros servicios.
+- QTPillo no lee en voz alta lo que escribes en los campos de un formulario.
 
 ### Medición anónima de uso (opcional)
 
@@ -105,6 +117,8 @@ El nombre, la dirección, el correo y el teléfono del responsable son datos de 
 - Permitir que una persona autorizada revise el reporte y decida.
 - Poner el expediente a disposición de la autoridad de tránsito competente, a través de sistemas autorizados, para que decida si inicia un proceso.
 - Mostrarte el estado de tus reportes en «Mis reportes».
+- Leer en voz alta el contenido de QTPillo cuando lo pides.
+- Si creas una cuenta: confirmar que el correo es tuyo, dejarte entrar con tu contraseña, ayudarte a crear una nueva si la olvidas y avisarte cuando cambien tu contraseña o tu correo.
 - Producir estadísticas agregadas sin datos personales, como las de «QTPillo en cifras». Solo publicamos una cifra cuando agrupa al menos 5 reportes.
 - Medir el uso de la aplicación de forma anónima, solo si lo autorizas.
 - Atender tus peticiones, consultas y reclamos, y cumplir obligaciones legales.
@@ -127,8 +141,9 @@ No vendemos tus datos, no los usamos para publicidad y no los usamos para fines 
 ### Encargados que tratan datos por nuestra cuenta
 
 - **Quipux S.A.S.** (Colombia): opera la tecnología del piloto.
-- **Supabase**, sobre la infraestructura de Amazon Web Services en la región us-east-2 (Estados Unidos): base de datos, autenticación y almacenamiento de las fotos. También envía los correos para entrar a tu cuenta.
-- **Hostinger** (Estados Unidos): aloja los servidores donde funcionan la aplicación, los servicios de consulta y el análisis de las fotos.
+- **Supabase**, sobre la infraestructura de Amazon Web Services en la región us-east-2 (Estados Unidos): base de datos, cuentas y almacenamiento de las fotos. Si creas una cuenta, guarda tu correo y tu contraseña protegida.
+- **Hostinger** (Estados Unidos): aloja los servidores donde funcionan la aplicación, los servicios de consulta, la voz de QTPillo y el análisis de las fotos.
+- **Resend** (Resend, Inc., Estados Unidos, región us-east-1): envía los correos de tu cuenta desde no-reply@qtpillo.com. Recibe tu correo electrónico y el contenido de cada mensaje: el código, el enlace o el aviso. Los correos no llevan imágenes ni seguimiento: no se registra si los abres ni si haces clic en sus enlaces.
 - **Servicio de inteligencia artificial de Quipux**, a través de su propia pasarela: recibe la versión difuminada de la foto, la descripción que escribes y, para revisar si la foto fue generada con inteligencia artificial, la foto original, que no conserva después de analizarla.
 
 ### Otros servicios que reciben datos
@@ -149,7 +164,7 @@ No vendemos tus datos, no los usamos para publicidad y no los usamos para fines 
 
 ## Transferencia y transmisión internacional
 
-- Tus datos se guardan en Estados Unidos, en los servidores de Supabase, y se procesan también en los de Hostinger, en ese mismo país. La Superintendencia de Industria y Comercio incluye a Estados Unidos en su lista de países con nivel adecuado de protección de datos (Circular Externa 005 de 2017 y Título V de la Circular Única, versión del 29 de septiembre de 2022).
+- Tus datos se guardan en Estados Unidos, en los servidores de Supabase, y se procesan también en los de Hostinger, en ese mismo país. Los correos de tu cuenta salen por Resend, también en Estados Unidos. La Superintendencia de Industria y Comercio incluye a Estados Unidos en su lista de países con nivel adecuado de protección de datos (Circular Externa 005 de 2017 y Título V de la Circular Única, versión del 29 de septiembre de 2022).
 - Cuando un proveedor trata datos por nuestra cuenta, hay una transmisión. La ley permite hacerla sin informarte ni pedir tu autorización si existe un contrato de transmisión con el contenido que exige el Decreto 1377 de 2013 (artículos 24 y 25). Aun así, te contamos quiénes son y te pedimos tu autorización.
 - La ley prohíbe transferir datos a países sin nivel adecuado de protección, salvo excepciones como la autorización expresa del titular (Ley 1581 de 2012, artículo 26). Algunos servicios de inteligencia artificial y los servicios públicos de clima y de mapas pueden tratar datos en otros países: por eso el aviso que aceptas al reportar incluye tu autorización expresa para ese envío.
 
@@ -168,10 +183,12 @@ Si pides suprimir tus datos, borramos o anonimizamos lo que no debamos conservar
 
 ## Cómo ejercer tus derechos
 
-- **Área que atiende tus solicitudes:** Área de Protección de Datos Personales del Centro de Atención QTPillo, del Organismo de tránsito del piloto (demostración).
-- **Canal:** datos.personales@qtpillo.example. También puedes usar los canales de «Atención a la ciudadanía». Son canales de demostración: todavía no reciben mensajes.
+- **Área que atiende tus solicitudes:** Área de Protección de Datos Personales del Centro de Atención QTPillo, del Organismo de tránsito del piloto.
+- **Canal:** datos.personales@qtpillo.com. También puedes usar los canales de «Atención a la ciudadanía».
+- **Horario de atención:** Lunes a viernes, de 7:30 a. m. a 5:30 p. m., excepto festivos.
 - **Quién puede pedir:** tú, tus causahabientes, tu representante o apoderado, o quien represente a una niña, un niño o un adolescente.
-- **Cómo te identificas:** si usas una sesión anónima, no sabemos tu nombre. Indica el número de expediente y la fecha y la hora aproximadas del reporte. Si vinculaste un correo, escríbenos desde ese correo. Podemos pedirte más datos para confirmar que el reporte es tuyo antes de entregarte información o cambiar tus datos.
+- **Cómo te identificas:** si usas una sesión anónima, no sabemos tu nombre. Indica el número de expediente y la fecha y la hora aproximadas del reporte. Si tienes una cuenta, escríbenos desde el correo de tu cuenta. Podemos pedirte más datos para confirmar que el reporte o la cuenta son tuyos antes de entregarte información o cambiar tus datos.
+- **Tu cuenta:** en «Mi cuenta» puedes cambiar tu contraseña y cerrar la sesión. Para suprimir la cuenta, escríbenos desde su correo.
 
 ### Consultas
 
@@ -201,6 +218,8 @@ En el Centro de privacidad puedes ver lo que QTPillo guarda en tu teléfono, des
 ## Cómo protegemos tus datos
 
 - La información viaja cifrada entre tu teléfono y nuestros servicios.
+- Tu contraseña se guarda protegida con un método que no se puede revertir. Cuando la cambias, cerramos tu sesión en los demás dispositivos y te avisamos por correo. También te avisamos si cambia el correo de tu cuenta.
+- El código y el enlace de cada correo vencen en 1 hora y sirven una sola vez. Nadie de QTPillo te pedirá por correo, por teléfono ni por mensajes tu contraseña o esos códigos.
 - Cada persona del equipo ve solo lo que su función exige, y la base de datos lo controla en cada consulta.
 - Las fotos originales están en un almacenamiento privado. Quien revisa ve la versión difuminada. Entre las personas del equipo, solo la administración puede abrir una foto original: debe indicar el motivo y ese acceso queda registrado.
 - La placa completa del vehículo reportado solo la ven quienes revisan y los sistemas de la autoridad con permiso expreso.
@@ -220,16 +239,20 @@ En el Centro de privacidad puedes ver lo que QTPillo guarda en tu teléfono, des
 - **Apodo del perfil**, si existe: se borra 30 días después del cierre de tu último reporte.
 - **Dirección IP y agente de usuario** en los registros de auditoría: se anonimizan a los 90 días y se borran a los 365 días.
 - **Huellas de las fotos y cadena de custodia:** se conservan sin plazo para que el expediente siga siendo verificable. No incluyen tu nombre, tu correo, la ubicación ni la placa; solo un código interno de la cuenta que hizo cada paso.
-- **Tu correo y tu cuenta:** mientras mantengas la cuenta o hasta que pidas suprimirla.
+- **Tu cuenta** (tu correo, tu contraseña protegida y las versiones que aceptaste): mientras mantengas la cuenta o hasta que pidas suprimirla.
+- **Correos de tu cuenta:** el código y el enlace vencen en 1 hora. Resend conserva los registros de cada envío según sus propias reglas.
 - **Medición anónima de uso:** 90 días, si la autorizas.
+- **Texto que se lee con la voz de QTPillo:** no se guarda, y el audio tampoco. El servidor los usa solo mientras genera la voz.
 - **En tu teléfono:** los reportes pendientes de tu sesión se guardan hasta que se envían o los descartas; los que ya no se pueden enviar se borran la próxima vez que abras QTPillo, pasados 7 días desde la foto; tus preferencias se guardan hasta que las borres.
 - **Información que recibe la autoridad de tránsito para un proceso:** se conserva según sus propias reglas.
 
 Si cambiamos estos plazos, publicaremos otra versión de esta política antes de aplicarlos.
 
-## Almacenamiento en tu teléfono
+## Cookies y almacenamiento en tu teléfono
 
-- QTPillo no usa cookies. Para funcionar, guarda algunos datos en tu teléfono con el almacenamiento del navegador: tu sesión, la autorización aceptada, los reportes pendientes y tus preferencias.
+- QTPillo no usa cookies: no las crea ni las lee. Para funcionar, guarda algunos datos en tu teléfono con el almacenamiento del navegador: tu sesión, la autorización aceptada, tu decisión sobre la medición anónima, los reportes pendientes, tus preferencias y una copia de la aplicación para abrir sin conexión.
+- Los navegadores muestran las cookies y ese almacenamiento juntos, con nombres como «cookies y datos de sitios». Lo que aparece ahí de QTPillo es ese almacenamiento, no cookies.
+- La aplicación se conecta con Supabase a través de Cloudflare, que protege sus servidores del tráfico automatizado. Cloudflare puede poner una cookie técnica llamada __cf_bm en el dominio de Supabase (supabase.co), no en el de QTPillo. Dura 30 minutos. QTPillo no la crea ni la lee.
 - Lo necesario para que QTPillo funcione no requiere una autorización aparte. Lo opcional, como la medición anónima de uso, solo se activa si tú lo decides.
 - En el Centro de privacidad ves cada dato guardado, para qué sirve y cuánto dura. También puedes descargar una copia y borrar tus preferencias o todo lo de QTPillo en este teléfono.
 - Si borras todo, también se borran los reportes que aún no se han enviado.
@@ -263,11 +286,11 @@ La Superintendencia de Industria y Comercio (SIC) vigila el cumplimiento de la l
 
 ## Vigencia y cambios
 
-- Esta política rige desde el 3 de octubre de 2026. Versión 1.1.
+- Esta política rige desde el 29 de septiembre de 2026. Versión 1.2.
 - La base de datos de QTPillo estará vigente mientras funcione el piloto y, después, durante los plazos de conservación de esta política.
 - Si hacemos un cambio sustancial, te lo comunicamos antes de aplicarlo (Decreto 1377 de 2013, artículo 13). Si el cambio afecta las finalidades, te pediremos que autorices otra vez.
 - Normas: [Ley 1581 de 2012](https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=49981), [Decreto 1377 de 2013](https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=53646) y [Decreto 1074 de 2015](https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=76608).`,
 };
 
 /** SHA-256 (UTF-8, hexadecimal) de `DOCUMENTO.contenido`. */
-export const HUELLA_SHA256 = 'cd172b4bd09b62f024c02507a4850811e2909da64b3d92f69753803c05f1d8d8';
+export const HUELLA_SHA256 = '8fa59fa180849eb6f4e36e1811307cb30448b4c370572fdece5cefeedb509c31';

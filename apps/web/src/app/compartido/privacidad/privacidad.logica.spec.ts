@@ -17,7 +17,7 @@ const texto = (valor: unknown) => JSON.stringify(valor);
 describe('privacidad.logica: clave y versión', () => {
   it('la clave es la declarada en el registro y la versión sigue la política publicada', () => {
     expect(CLAVE_PRIVACIDAD).toBe('qtpillo.privacidad');
-    expect(VERSION_POLITICA_PRIVACIDAD).toBe('1.1');
+    expect(VERSION_POLITICA_PRIVACIDAD).toBe('1.2');
   });
 });
 
@@ -88,11 +88,17 @@ describe('decisionVigente', () => {
   });
 
   it('permitir bajo otra versión de la política no vale: se vuelve a preguntar', () => {
-    expect(decisionVigente(permitida, '1.1')).toBeNull();
+    expect(decisionVigente(permitida, VERSION_POLITICA_PRIVACIDAD)).toBeNull();
+  });
+
+  it('quien permitió la medición con la política 1.1 vuelve a decidir con la vigente (E13.2)', () => {
+    const permitidaCon11: DecisionPrivacidad = { ...permitida, version_politica: '1.1' };
+    expect(decisionVigente(permitidaCon11, VERSION_POLITICA_PRIVACIDAD)).toBeNull();
+    expect(decisionVigente({ ...permitidaCon11, medicion: false }, VERSION_POLITICA_PRIVACIDAD)?.medicion).toBe(false);
   });
 
   it('«Solo lo necesario» sigue valiendo aunque la política cambie', () => {
-    expect(decisionVigente(rechazada, '1.1')).toBe(rechazada);
+    expect(decisionVigente(rechazada, VERSION_POLITICA_PRIVACIDAD)).toBe(rechazada);
   });
 
   it('sin decisión no hay nada vigente', () => {

@@ -1,12 +1,13 @@
 """Pruebas de scripts/entorno.sh: cargador único de la configuración local.
 
 Cubren: resolución del directorio, perfiles, derivados del worker, prioridad del proceso, formato
-de los archivos (CRLF, comillas, `export`, comentarios), que nunca se ejecuta el contenido y que
-`--comprobar` jamás imprime valores.
+de los archivos (CRLF, comillas, `export`, comentarios), que nunca se ejecuta el contenido, que
+`--comprobar` jamás imprime valores y que el perfil auth toma del despliegue solo el ref y el token.
 """
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -43,7 +44,7 @@ def _entorno_limpio(env_dir: Path, **extra: str) -> dict[str, str]:
     env = {k: v for k, v in os.environ.items()
            if not k.startswith(("SUPABASE_", "QTPILLO_", "E2E_", "NEUROCNT_", "WORKER_", "DINOV2_",
                                 "INNTI_", "OPENCODE_", "OTS_", "MODELOS_", "NEURALMASK_", "CATNET_",
-                                "EGOBLUR_", "NO_DEFINIDA"))}
+                                "EGOBLUR_", "SMTP_", "NO_DEFINIDA"))}
     env["QTPILLO_ENV_DIR"] = str(env_dir)
     env["HOME"] = str(env_dir / "home")
     env.update(extra)
@@ -224,6 +225,46 @@ def test_api_toma_de_remota_solo_la_clave_del_asistente(tmp_path: Path) -> None:
     salida = resultado.stdout + resultado.stderr
     assert resultado.returncode == 0 and _MARCA not in salida
     assert ".env.remota.local (solo INNTI_DEV_API_KEY)" in salida and "INNTI_DEV_API_KEY" in salida
+
+
+def _despliegue_y_smtp(env_dir: Path, *, con_clave: bool = True) -> None:
+    _escribir(env_dir, ".env.supabase-deploy.local",
+              "SUPABASE_PROJECT_REF=tbfavkyhghnxzjtbtedt\n"
+              f"SUPABASE_ACCESS_TOKEN={_MARCA}-token\n"
+              f"SUPABASE_DB_PASSWORD={_MARCA}-db\n"
+              f"SUPABASE_POOL=postgresql://postgres.tbfavkyhghnxzjtbtedt:{_MARCA}@pooler.example.com:5432/postgres\n")
+    _escribir(env_dir, ".env.smtp.local",
+              "SMTP_HOST=smtp.resend.com\nSMTP_PORT=465\nSMTP_USER=resend\n"
+              + (f"SMTP_PASS={_MARCA}-smtp\n" if con_clave else "")
+              + "SMTP_REMITENTE=no-reply@qtpillo.com\nSMTP_NOMBRE=QTPillo\n", crlf=True)
+
+
+def test_auth_carga_smtp_y_del_despliegue_solo_ref_y_token(tmp_path: Path) -> None:
+    _despliegue_y_smtp(tmp_path)
+    rc, env, stderr = _cargar(tmp_path, "auth")
+    assert rc == 0, stderr
+    assert env["SMTP_PASS"] == f"{_MARCA}-smtp" and env["SMTP_PORT"] == "465" and env["SMTP_NOMBRE"] == "QTPillo"
+    assert env["SUPABASE_ACCESS_TOKEN"] == f"{_MARCA}-token" and env["SUPABASE_PROJECT_REF"] == "tbfavkyhghnxzjtbtedt"
+    assert "SUPABASE_DB_PASSWORD" not in env and "SUPABASE_POOL" not in env
+    # La guarda de ref de configurar_auth.py no se debilita: el perfil no deduce la lista de refs permitidos.
+    assert "QTPILLO_SUPABASE_REFS_PERMITIDOS" not in env
+    resultado = _comprobar(tmp_path, "auth")
+    salida = resultado.stdout + resultado.stderr
+    assert resultado.returncode == 0 and _MARCA not in salida
+    assert ".env.smtp.local" in salida
+    assert ".env.supabase-deploy.local (solo SUPABASE_PROJECT_REF,SUPABASE_ACCESS_TOKEN)" in salida
+
+
+def test_auth_incompleto_nombra_lo_que_falta_sin_valores(tmp_path: Path) -> None:
+    _despliegue_y_smtp(tmp_path, con_clave=False)
+    rc, _, stderr = _cargar(tmp_path, "auth")
+    assert rc == 1 and "SMTP_PASS" in stderr and _MARCA not in stderr
+    resultado = _comprobar(tmp_path, "auth")
+    salida = resultado.stdout + resultado.stderr
+    assert resultado.returncode == 1 and _MARCA not in salida
+    assert re.search(r"falta\s+SMTP_PASS", salida)
+    (tmp_path / ".env.smtp.local").unlink()
+    assert ".env.smtp.local (no existe)" in _comprobar(tmp_path, "auth").stdout
 
 
 def test_api_sin_archivo_remoto_sigue_completa(tmp_path: Path) -> None:

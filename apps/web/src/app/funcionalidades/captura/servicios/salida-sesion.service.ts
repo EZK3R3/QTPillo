@@ -1,7 +1,7 @@
 import { Dialog } from '@angular/cdk/dialog';
 import { Injectable, inject } from '@angular/core';
 
-import { SesionService } from '../../../compartido/clientes/sesion.service';
+import { SesionService, type AlcanceCierre } from '../../../compartido/clientes/sesion.service';
 import { abrirEleccion } from '../../../compartido/ui/dialogo-confirmacion.component';
 import { ALMACEN_COLA, crearAlmacenCola } from './almacen-cola';
 import { EJECUTOR_EXCLUSIVO, FABRICA_CANAL_COLA, NOMBRE_CERROJO } from './cola-offline.service';
@@ -18,6 +18,9 @@ export const MENSAJE_SALIDA_OCUPADA = 'Se está enviando una captura. Intenta sa
  * como «de otra sesión» y se purgan a los `PLAZO_RETENCION_DISPOSITIVO_DIAS` si nadie vuelve), o
  * descartarlas del dispositivo y salir. El descarte usa el cerrojo de la cola: nunca borra lo que otra
  * pestaña está subiendo.
+ *
+ * `alcance` pasa tal cual a `SesionService.cerrarSesion` (DA-76): `local` por defecto cierra solo la sesión de este
+ * dispositivo; `global` también la de los demás, y la pantalla lo pide solo tras confirmarlo.
  */
 @Injectable({ providedIn: 'root' })
 export class SalidaSesionService {
@@ -32,7 +35,7 @@ export class SalidaSesionService {
     return this.almacenInyectado ?? (this.almacenPropio ??= crearAlmacenCola());
   }
 
-  async cerrarSesion(): Promise<ResultadoSalida> {
+  async cerrarSesion(alcance: AlcanceCierre = 'local'): Promise<ResultadoSalida> {
     const uid = this.sesion.uid();
     const propias = uid ? (await this.almacen.listar()).filter((e) => e.uid === uid) : [];
     if (propias.length) {
@@ -57,7 +60,7 @@ export class SalidaSesionService {
         this.avisarOtrasPestanas();
       }
     }
-    await this.sesion.cerrarSesion();
+    await this.sesion.cerrarSesion(alcance);
     return 'salio';
   }
 

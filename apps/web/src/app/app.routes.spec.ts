@@ -5,9 +5,15 @@ import { vi } from 'vitest';
 import { routes, rutasPorSuperficie } from './app.routes';
 import { NavegacionBackofficeService } from './compartido/clientes/navegacion-backoffice.service';
 import { salidaAlBackoffice } from './compartido/guards/salida-backoffice.guard';
+import { RUTAS_DE_CREDENCIALES } from './funcionalidades/credenciales/credenciales.logica';
+import { CREDENCIALES_ROUTES } from './funcionalidades/credenciales/credenciales.routes';
+import { CREAR_CUENTA_ROUTES, INGRESAR_ROUTES } from './funcionalidades/cuenta/cuenta.routes';
 import { environment } from '../environments/environment';
 
-/** S1 / DA-54 — rutas registradas por superficie; el portal no referencia chunks del backoffice ni de /entrar. */
+/**
+ * S1 / DA-54 / DA-76 — rutas registradas por superficie; el portal no referencia chunks del backoffice ni de /entrar,
+ * el backoffice no registra la cuenta ciudadana y las páginas de credenciales existen en las tres.
+ */
 
 const caminos = (rutas: Routes) => rutas.map((r) => r.path);
 
@@ -30,7 +36,11 @@ const INSTITUCIONALES = {
   'mapa-del-sitio': [''],
 } as const;
 const CAMINOS_INSTITUCIONALES = Object.keys(INSTITUCIONALES);
-const CIUDADANAS = ['', 'reportar', 'mis-reportes', 'mi-cuenta', 'infracciones', ...CAMINOS_INSTITUCIONALES];
+/** Cuenta ciudadana (DA-18, DA-76): solo en `portal` y `todo`. */
+const CUENTA = ['mi-cuenta', 'ingresar', 'crear-cuenta'];
+const CIUDADANAS = ['', 'reportar', 'mis-reportes', ...CUENTA, 'infracciones', ...CAMINOS_INSTITUCIONALES];
+/** Páginas de credenciales (DA-76): en las tres superficies. */
+const CREDENCIALES = ['recuperar-contrasena', 'restablecer-contrasena', 'confirmar-correo'];
 
 describe('rutasPorSuperficie', () => {
   it('routes es la superficie del entorno generado (todo por defecto)', () => {
@@ -42,21 +52,73 @@ describe('rutasPorSuperficie', () => {
     [
       'todo',
       [
-        '', 'reportar', 'mis-reportes', 'mi-cuenta', 'infracciones', 'privacidad', 'terminos', 'derechos-de-autor', 'accesibilidad',
-        'como-funciona', 'transparencia', 'contacto', 'mapa-del-sitio', 'backoffice', 'entrar', 'autorizar-mcp', 'confirmar-decision',
-        'verificar', '**',
+        '', 'reportar', 'mis-reportes', 'mi-cuenta', 'ingresar', 'crear-cuenta', 'infracciones', 'privacidad', 'terminos',
+        'derechos-de-autor', 'accesibilidad', 'como-funciona', 'transparencia', 'contacto', 'mapa-del-sitio',
+        'recuperar-contrasena', 'restablecer-contrasena', 'confirmar-correo', 'backoffice', 'entrar', 'autorizar-mcp',
+        'confirmar-decision', 'verificar', '**',
       ],
     ],
     [
       'portal',
       [
-        '', 'reportar', 'mis-reportes', 'mi-cuenta', 'infracciones', 'privacidad', 'terminos', 'derechos-de-autor', 'accesibilidad',
-        'como-funciona', 'transparencia', 'contacto', 'mapa-del-sitio', 'backoffice', 'entrar', 'verificar', '**',
+        '', 'reportar', 'mis-reportes', 'mi-cuenta', 'ingresar', 'crear-cuenta', 'infracciones', 'privacidad', 'terminos',
+        'derechos-de-autor', 'accesibilidad', 'como-funciona', 'transparencia', 'contacto', 'mapa-del-sitio',
+        'recuperar-contrasena', 'restablecer-contrasena', 'confirmar-correo', 'backoffice', 'entrar', 'verificar', '**',
       ],
     ],
-    ['backoffice', ['', 'backoffice', 'entrar', 'autorizar-mcp', 'confirmar-decision', 'verificar', '**']],
+    [
+      'backoffice',
+      [
+        '', 'backoffice', 'entrar', 'autorizar-mcp', 'confirmar-decision', 'recuperar-contrasena', 'restablecer-contrasena',
+        'confirmar-correo', 'verificar', '**',
+      ],
+    ],
   ] as const)('%s registra %j', (superficie, esperado) => {
     expect(caminos(rutasPorSuperficie(superficie))).toEqual(esperado);
+  });
+
+  it.each(['todo', 'portal', 'backoffice'] as const)(
+    '%s: las páginas de credenciales son las de CREDENCIALES_ROUTES, en la raíz, sin guardas y antes de **',
+    (superficie) => {
+      const rutas = rutasPorSuperficie(superficie);
+      for (const camino of CREDENCIALES) {
+        const indice = rutas.findIndex((r) => r.path === camino);
+        expect(indice, camino).toBeGreaterThan(-1);
+        expect(rutas[indice], camino).toBe(CREDENCIALES_ROUTES.find((r) => r.path === camino));
+        expect(rutas[indice]?.canMatch ?? rutas[indice]?.canActivate, camino).toBeUndefined();
+        expect(rutas[indice]?.loadComponent, camino).toBeTypeOf('function');
+        expect(indice, `${camino} antes de **`).toBeLessThan(rutas.findIndex((r) => r.path === '**'));
+      }
+    },
+  );
+
+  it.each(['todo', 'portal'] as const)(
+    '%s: /ingresar y /crear-cuenta cargan INGRESAR_ROUTES y CREAR_CUENTA_ROUTES, sin guardas (abrirlas no crea sesión)',
+    async (superficie) => {
+      const rutas = rutasPorSuperficie(superficie);
+      for (const [camino, hijas] of [
+        ['ingresar', INGRESAR_ROUTES],
+        ['crear-cuenta', CREAR_CUENTA_ROUTES],
+      ] as const) {
+        const ruta = rutas.find((r) => r.path === camino)!;
+        expect(ruta.canMatch ?? ruta.canActivate ?? ruta.title, camino).toBeUndefined();
+        await expect((ruta.loadChildren as () => Promise<Routes>)(), camino).resolves.toBe(hijas);
+      }
+    },
+  );
+
+  it('backoffice: /ingresar y /crear-cuenta no existen (la cuenta ciudadana es del portal) y caen en ** → /entrar', () => {
+    const backoffice = rutasPorSuperficie('backoffice');
+    for (const camino of CUENTA) expect(aplanar(backoffice).some((r) => r.path === camino), camino).toBe(false);
+    expect(backoffice.at(-1)).toEqual({ path: '**', redirectTo: 'entrar' });
+  });
+
+  it('las rutas de credenciales registradas más /entrar son exactamente RUTAS_DE_CREDENCIALES (nunca destino de «volver»)', () => {
+    const registradas = [...CUENTA.filter((c) => c !== 'mi-cuenta'), ...CREDENCIALES, 'entrar'].map((c) => `/${c}`);
+    expect([...registradas].sort()).toEqual([...RUTAS_DE_CREDENCIALES].sort());
+    for (const camino of registradas) {
+      expect(caminos(rutasPorSuperficie('todo')), camino).toContain(camino.slice(1));
+    }
   });
 
   it.each(
@@ -90,9 +152,9 @@ describe('rutasPorSuperficie', () => {
       expect(ruta.canMatch).toEqual([salidaAlBackoffice]);
       expect(aplanar([ruta]).some(lazy)).toBe(false);
     }
-    // Las únicas cargas lazy del portal son ciudadanas o la verificación pública.
+    // Las únicas cargas lazy del portal son ciudadanas, de credenciales o la verificación pública.
     const lazies = aplanar(portal).filter(lazy).map((r) => r.path);
-    expect(lazies).toEqual([...CIUDADANAS, 'verificar']);
+    expect(lazies).toEqual([...CIUDADANAS, ...CREDENCIALES, 'verificar']);
     expect(portal.at(-1)).toEqual({ path: '**', redirectTo: '' });
   });
 
@@ -101,7 +163,7 @@ describe('rutasPorSuperficie', () => {
     expect(backoffice[0]).toEqual({ path: '', pathMatch: 'full', redirectTo: 'entrar' });
     expect(backoffice.at(-1)).toEqual({ path: '**', redirectTo: 'entrar' });
     const lazies = aplanar(backoffice).filter(lazy).map((r) => r.path);
-    expect(lazies).toEqual(['', '**', 'entrar', 'autorizar-mcp', 'confirmar-decision', 'verificar']);
+    expect(lazies).toEqual(['', '**', 'entrar', 'autorizar-mcp', 'confirmar-decision', ...CREDENCIALES, 'verificar']);
     for (const ciudadana of CIUDADANAS.filter(Boolean)) {
       expect(aplanar(backoffice).some((r) => r.path === ciudadana), ciudadana).toBe(false);
     }

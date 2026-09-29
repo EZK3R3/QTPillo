@@ -1,58 +1,59 @@
-import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, computed, inject, signal, viewChild } from '@angular/core';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { Dialog } from '@angular/cdk/dialog';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 
-import { CaptchaComponent, pedidorCaptcha } from '../../compartido/captcha/captcha.component';
-import { SesionService } from '../../compartido/clientes/sesion.service';
+import { SesionService, type AlcanceCierre } from '../../compartido/clientes/sesion.service';
 import { SupabaseService } from '../../compartido/clientes/supabase.service';
 import { AvisoComponent } from '../../compartido/ui/aviso.component';
 import { BotonBackofficeComponent } from '../../compartido/ui/boton-backoffice.component';
 import { BotonComponent } from '../../compartido/ui/boton.component';
+import { abrirConfirmacion } from '../../compartido/ui/dialogo-confirmacion.component';
 import { EsqueletoComponent } from '../../compartido/ui/esqueleto.component';
-import { correoValido } from '../acceso/acceso.logica';
-import { ALMACEN_COLA, crearAlmacenCola } from '../captura/servicios/almacen-cola';
 import { MENSAJE_SALIDA_OCUPADA, SalidaSesionService } from '../captura/servicios/salida-sesion.service';
-import { VincularCorreoComponent } from '../seguimiento/vincular-correo.component';
-import {
-  DESCRIPCION_CUENTA,
-  MENSAJE_ACCESO_CIUDADANO,
-  MENSAJE_CORREO_CONFIRMADO,
-  enmascararCorreo,
-  errorDeEnlace,
-  estadoCuenta,
-  resultadoAcceso,
-  traeSesionEnlace,
-  type ErrorCuentaHumano,
-  type TransicionCuenta,
-} from './cuenta.logica';
-import { FormCodigoComponent } from './form-codigo.component';
+import { CambiarContrasenaComponent } from './cambiar-contrasena.component';
+import { DESCRIPCION_CUENTA, MENSAJE_CORREO_CONFIRMADO, enmascararCorreo, estadoCuenta, type TransicionCuenta } from './cuenta.logica';
+import { InvitacionCuentaComponent } from './invitacion-cuenta.component';
 import { alTransitarCuenta } from './transicion-cuenta';
 
-const RUTA_MIS_REPORTES = '/mis-reportes';
+export const MENSAJE_SALIDA_FALLIDA = 'No pudimos cerrar la sesión. Inténtalo de nuevo.';
+/** A-08: «Cerrar sesión en todos los dispositivos» falló en Auth, pero la sesión de este dispositivo ya se cerró. */
+export const MENSAJE_SALIDA_GLOBAL_PARCIAL =
+  'Cerramos tu sesión en este dispositivo, pero no pudimos cerrarla en los demás. Vuelve a entrar e inténtalo de nuevo, o cambia tu contraseña para cerrarlas todas.';
 
 /**
- * Mi cuenta (`/mi-cuenta`, DA-18). Lee la sesión que ya exista y nunca llama a `asegurarSesion()`.
- * - `sin_sesion`: entrar con correo (enlace y código de 6 dígitos, `shouldCreateUser: false`); mensajes neutros (E7.3).
- * - `anonima`: vincular correo (`qx-vincular-correo`) o entrar con un correo que ya guarda reportes; si la cola tiene
- *   envíos de este `uid`, avisa y exige la casilla antes de reemplazar la sesión.
- * - `pendiente_confirmacion`: código `email_change` para el correo recién vinculado.
- * - `con_correo` / `personal`: correo enmascarado, cerrar sesión por `SalidaSesionService`; el personal además
- *   «Ir al backoffice» (`qx-boton-backoffice`).
- * El éxito de un código se detecta por la transición de la sesión (`alTransitarCuenta`), no por el output del
- * formulario: `verificarCodigo` cambia `usuario()` antes de resolver y ese cambio retira el formulario de la pantalla.
- * El enlace mágico vuelve aquí (`#access_token=…`, flujo implícito): con la sesión creada sigue a «Mis reportes».
- * No muestra score, señales, pesos, umbrales ni payload de custodia.
+ * Aviso de un cierre de sesión que falló (A-08). auth-js 2.116 borra la sesión de este dispositivo aunque Auth falle o
+ * no responda (`_signOut` con alcance `local` o `global`; solo la conserva si ni siquiera pudo leerla), así que el aviso
+ * depende de si sigue abierta:
+ * - sigue abierta: no se cerró nada y se puede repetir → `MENSAJE_SALIDA_FALLIDA`;
+ * - `global` y ya no está: este dispositivo quedó fuera y los demás no → `MENSAJE_SALIDA_GLOBAL_PARCIAL`, con las dos
+ *   salidas que sí funcionan: volver a entrar y repetir, o cambiar la contraseña (Auth cierra entonces las demás);
+ * - `local` y ya no está: se cerró la de este dispositivo, que era lo pedido → sin aviso.
+ */
+export function avisoSalidaFallida(alcance: AlcanceCierre, sigueAbierta: boolean): string {
+  if (sigueAbierta) return MENSAJE_SALIDA_FALLIDA;
+  return alcance === 'global' ? MENSAJE_SALIDA_GLOBAL_PARCIAL : '';
+}
+
+/**
+ * Mi cuenta (`/mi-cuenta`, DA-18, DA-76, AC-09). Lee la sesión que ya exista y nunca llama a `asegurarSesion()` ni a
+ * Auth al abrirse; no tiene formularios de código.
+ * - `sin_sesion`: enlaces a `/ingresar` y `/crear-cuenta` (la cuenta es opcional).
+ * - `anonima`: `qx-invitacion-cuenta`. `pendiente_confirmacion`: enlace para terminar de crear la cuenta en
+ *   `/crear-cuenta`, que reanuda en el código.
+ * - `con_correo` / `personal`: correo enmascarado, `qx-cambiar-contrasena`, «Cerrar sesión» (solo este dispositivo,
+ *   `SalidaSesionService.cerrarSesion('local')`) y «Cerrar sesión en todos los dispositivos» (`global`, solo tras
+ *   confirmarlo en `qx-dialogo-confirmacion`), y cómo pedir la eliminación de la cuenta. El personal ve además «Ir al
+ *   backoffice» (`qx-boton-backoffice`). Si Auth avisó que la contraseña es débil, sugiere cambiarla. Si el cierre
+ *   falla, el aviso dice lo que de verdad quedó cerrado (`avisoSalidaFallida`).
+ * Nunca muestra score, señales, pesos, umbrales ni payload de custodia.
  */
 @Component({
   selector: 'qx-mi-cuenta',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, AvisoComponent, BotonBackofficeComponent, BotonComponent, CaptchaComponent, EsqueletoComponent, FormCodigoComponent, VincularCorreoComponent],
+  imports: [RouterLink, AvisoComponent, BotonBackofficeComponent, BotonComponent, CambiarContrasenaComponent, EsqueletoComponent, InvitacionCuentaComponent],
   template: `
     <section class="qx-container-narrow pantalla" data-testid="pantalla-mi-cuenta">
       <h1>Mi cuenta</h1>
-      <p class="intro">
-        Tus reportes se guardan con la sesión de este dispositivo. Vincular un correo permite volver a verlos desde otro dispositivo
-        o después de borrar los datos del navegador.
-      </p>
 
       @if (sesion.cargando()) {
         <qx-esqueleto [lineas]="3" alto="20px" />
@@ -61,88 +62,72 @@ const RUTA_MIS_REPORTES = '/mis-reportes';
 
         @if (!supabase.configurado) {
           <qx-aviso tono="danger" titulo="Sin conexión configurada" testid="aviso-sin-configurar">
-            Esta instalación no tiene Supabase configurado (ACC-CONFIG).
+            El acceso con cuenta no está disponible en esta instalación (ACC-CONFIG).
           </qx-aviso>
         }
 
-        @if (errorEnlace(); as e) {
-          <qx-aviso tono="warning" titulo="El enlace no sirvió" testid="aviso-enlace-cuenta">{{ e.mensaje }} <span class="codigo">({{ e.codigo }})</span></qx-aviso>
+        @if (confirmado()) {
+          <qx-aviso tono="success" testid="aviso-correo-confirmado">{{ mensajeConfirmado }}</qx-aviso>
         }
 
         @switch (estado()) {
+          @case ('sin_sesion') {
+            <div class="acceso">
+              <a routerLink="/ingresar" [queryParams]="volverAqui" class="accion principal" data-testid="lnk-ingresar-mi-cuenta">Iniciar sesión</a>
+              <a routerLink="/crear-cuenta" [queryParams]="volverAqui" class="accion secundaria" data-testid="lnk-crear-cuenta-mi-cuenta">Crear cuenta</a>
+            </div>
+            <p class="nota">Puedes reportar sin cuenta; tus reportes quedan en este teléfono.</p>
+          }
           @case ('anonima') {
-            <qx-vincular-correo />
-            @if (pendientes() > 0) {
-              <qx-aviso tono="warning" titulo="Tienes envíos pendientes en este teléfono" testid="aviso-pendientes-cuenta">
-                <p class="texto-aviso">
-                  Hay {{ pendientes() }} {{ pendientes() === 1 ? 'reporte pendiente' : 'reportes pendientes' }} de envío ligados a esta sesión.
-                  Se enviarán solos cuando haya conexión. Si entras con un correo, esta sesión se reemplaza y esos envíos no podrán completarse.
-                </p>
-                <label class="casilla" for="chk-pendientes-cuenta">
-                  <input id="chk-pendientes-cuenta" type="checkbox" [checked]="confirmaPendientes()" (change)="confirmaPendientes.set(marcado($event))" data-testid="chk-pendientes-cuenta" />
-                  Entiendo: entrar con un correo reemplaza esta sesión
-                </label>
-              </qx-aviso>
-            }
-            @if (!entrarConCorreo()) {
-              <button type="button" class="enlace" data-testid="lnk-entrar-con-correo" (click)="pedirEntrar()">¿Ya guardaste tus reportes con un correo? Entra con él</button>
-            }
+            <qx-invitacion-cuenta [volver]="'/mi-cuenta'" />
           }
           @case ('pendiente_confirmacion') {
-            <p class="detalle" data-testid="correo-pendiente-cuenta">Te enviamos un enlace y un código a <strong>{{ correoEnmascarado() }}</strong>.</p>
-            <qx-form-codigo [correo]="correoPendiente()" tipo="email_change" />
+            <p class="detalle" data-testid="correo-pendiente-cuenta">Te falta confirmar {{ correoEnmascarado() }}.</p>
+            <a routerLink="/crear-cuenta" [queryParams]="volverAqui" class="accion principal" data-testid="lnk-continuar-alta-mi-cuenta">
+              Terminar de crear mi cuenta
+            </a>
           }
-          @case ('con_correo') {
-            @if (confirmado()) {
-              <qx-aviso tono="success" testid="aviso-correo-confirmado">{{ mensajeConfirmado }}</qx-aviso>
+          @default {
+            <p class="detalle">Correo: <strong data-testid="correo-cuenta">{{ correoEnmascarado() }}</strong></p>
+            @if (estado() === 'personal') {
+              <div class="personal">
+                <p class="texto">Tu cuenta es del equipo de validación.</p>
+                <qx-boton-backoffice />
+              </div>
             }
-            <p class="detalle">Correo: <strong data-testid="correo-cuenta">{{ correoEnmascarado() }}</strong></p>
-            <qx-boton variante="secundaria" testid="btn-cerrar-sesion-cuenta" [ocupado]="saliendo()" (pulsado)="cerrarSesion()">Cerrar sesión</qx-boton>
-          }
-          @case ('personal') {
-            <p class="detalle">Correo: <strong data-testid="correo-cuenta">{{ correoEnmascarado() }}</strong></p>
-            <div class="acciones-cuenta">
-              <qx-boton-backoffice />
-              <qx-boton variante="secundaria" testid="btn-cerrar-sesion-cuenta" [ocupado]="saliendo()" (pulsado)="cerrarSesion()">Cerrar sesión</qx-boton>
-            </div>
+            @if (sesion.contrasenaDebil()) {
+              <qx-aviso tono="warning" titulo="Te recomendamos cambiar tu contraseña" testid="aviso-contrasena-debil-cuenta">
+                Tu contraseña no cumple la política de seguridad actual. Cámbiala aquí abajo.
+              </qx-aviso>
+            }
+            <qx-cambiar-contrasena />
+
+            <section class="bloque" aria-labelledby="titulo-sesiones-cuenta">
+              <h2 id="titulo-sesiones-cuenta">Sesiones</h2>
+              <p class="texto">«Cerrar sesión» cierra solo la de este dispositivo. Si perdiste un teléfono o crees que alguien entró a tu cuenta, cierra la sesión en todos.</p>
+              <div class="acciones-cuenta">
+                <qx-boton variante="secundaria" testid="btn-cerrar-sesion-cuenta" [ocupado]="saliendo() === 'local'" [deshabilitado]="saliendo() !== null" (pulsado)="cerrarSesion()">
+                  Cerrar sesión
+                </qx-boton>
+                <qx-boton variante="fantasma" testid="btn-cerrar-sesion-todos" [ocupado]="saliendo() === 'global'" [deshabilitado]="saliendo() !== null" (pulsado)="cerrarEnTodos()">
+                  Cerrar sesión en todos los dispositivos
+                </qx-boton>
+              </div>
+            </section>
+
+            <section class="bloque" aria-labelledby="titulo-eliminar-cuenta" data-testid="eliminar-cuenta">
+              <h2 id="titulo-eliminar-cuenta">Eliminar tu cuenta</h2>
+              <p class="texto">
+                Escríbenos desde el correo de tu cuenta por los canales de <a routerLink="/contacto">Atención a la ciudadanía</a> y la suprimimos con
+                tus datos personales. La huella de las fotos y la cadena de custodia se conservan sin tu correo para que los expedientes sigan
+                siendo verificables. Más detalles en la <a routerLink="/privacidad/politica">Política de tratamiento de datos personales</a>.
+              </p>
+            </section>
           }
         }
 
         @if (avisoSalida()) {
           <p class="aviso-salida" role="status" data-testid="aviso-salida-cuenta">{{ avisoSalida() }}</p>
-        }
-
-        @if (mostrarEntrar()) {
-          <form class="formulario" novalidate data-testid="form-entrar-cuenta" (submit)="enviarAcceso($event)" aria-labelledby="titulo-entrar-cuenta">
-            <h2 id="titulo-entrar-cuenta">Entrar con tu correo</h2>
-            <p class="ayuda">Te enviaremos un enlace y un código de 6 dígitos. No necesitas contraseña.</p>
-            <div class="campo">
-              <label for="correo-cuenta">Correo</label>
-              <input
-                #campoCorreo
-                id="correo-cuenta"
-                type="email"
-                autocomplete="email"
-                inputmode="email"
-                required
-                [value]="correo()"
-                (input)="correo.set(valor($event))"
-                aria-describedby="error-acceso-cuenta"
-                data-testid="input-correo-cuenta"
-              />
-            </div>
-            <qx-captcha />
-            <p id="error-acceso-cuenta" class="error" aria-live="polite" data-testid="error-acceso-cuenta">
-              @if (errorAcceso(); as e) {
-                {{ e.mensaje }} <span class="codigo">({{ e.codigo }})</span>
-              }
-            </p>
-            <qx-boton tipo="submit" testid="btn-enviar-acceso-cuenta" [ocupado]="enviando()" [deshabilitado]="bloqueado()">Enviarme el enlace y el código</qx-boton>
-          </form>
-          @if (enviadoA(); as destino) {
-            <qx-aviso tono="info" testid="aviso-acceso-enviado">{{ mensajeEnviado() }}</qx-aviso>
-            <qx-form-codigo [correo]="destino" tipo="email" [bloqueado]="bloqueado()" />
-          }
         }
       }
 
@@ -156,24 +141,20 @@ const RUTA_MIS_REPORTES = '/mis-reportes';
     .pantalla { display: flex; flex-direction: column; gap: var(--qx-space-4); }
     h1, h2 { margin: 0; }
     h2 { font-size: var(--qx-size-h3); line-height: var(--qx-lh-h3); }
-    .intro, .ayuda, .detalle { margin: 0; }
-    .intro, .ayuda { color: var(--qx-text-muted); }
-    .estado { margin: 0; padding: var(--qx-space-3); border-radius: var(--qx-radius); background: var(--qx-bg-subtle); }
-    .formulario { display: flex; flex-direction: column; gap: var(--qx-space-3); padding: var(--qx-space-4); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius-lg); }
-    .campo { display: flex; flex-direction: column; gap: var(--qx-space-1); }
-    label { font-weight: var(--qx-weight-bold); color: var(--qx-text); }
-    input[type='email'] {
-      min-height: var(--qx-tap-min); padding: 0 var(--qx-space-3); border: 1px solid var(--qx-border);
-      border-radius: var(--qx-radius); background: var(--qx-bg); color: var(--qx-text);
+    p { margin: 0; }
+    .nota { color: var(--qx-text-muted); font-size: var(--qx-size-sm); }
+    .texto { color: var(--qx-text-body); }
+    .estado { padding: var(--qx-space-3); border-radius: var(--qx-radius); background: var(--qx-bg-subtle); }
+    .acceso, .acciones-cuenta { display: flex; flex-wrap: wrap; gap: var(--qx-space-2); }
+    .accion {
+      display: inline-flex; align-items: center; justify-content: center; align-self: flex-start; min-height: var(--qx-tap-min);
+      padding: 0 var(--qx-space-5); border-radius: var(--qx-radius); font-weight: var(--qx-weight-bold); text-decoration: none;
     }
-    .error { margin: 0; min-height: 1.5em; color: var(--qx-danger); font-size: var(--qx-size-sm); }
-    .codigo { font-family: var(--qx-font-mono); }
-    .enlace { align-self: flex-start; min-height: var(--qx-tap-min); padding: 0; border: 0; background: transparent; color: var(--qx-text-link); font: var(--qx-weight-bold) var(--qx-size-body) / var(--qx-lh-body) var(--qx-font); text-align: left; cursor: pointer; text-decoration: underline; }
-    .texto-aviso { margin: 0 0 var(--qx-space-2); font-size: var(--qx-size-sm); }
-    .casilla { display: flex; align-items: center; gap: var(--qx-space-2); font-weight: var(--qx-weight-bold); min-height: var(--qx-tap-min); }
-    .casilla input { width: 20px; height: 20px; }
-    .acciones-cuenta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--qx-space-3); }
-    .aviso-salida { margin: 0; color: var(--qx-warning); }
+    .principal { background: var(--qx-btn-bg); color: var(--qx-btn-fg); }
+    .secundaria { border: 1px solid var(--qx-border); background: var(--qx-bg); color: var(--qx-text-link); }
+    .personal { display: flex; flex-wrap: wrap; align-items: center; gap: var(--qx-space-3); }
+    .bloque { display: flex; flex-direction: column; gap: var(--qx-space-2); padding-top: var(--qx-space-4); border-top: 1px solid var(--qx-border-soft); }
+    .aviso-salida { color: var(--qx-warning); }
     .acciones { display: flex; gap: var(--qx-space-4); flex-wrap: wrap; }
     .acciones a { display: inline-flex; align-items: center; min-height: var(--qx-tap-min); font-weight: var(--qx-weight-bold); }
   `,
@@ -182,143 +163,54 @@ export class MiCuentaComponent {
   protected readonly sesion = inject(SesionService);
   protected readonly supabase = inject(SupabaseService);
   private readonly salida = inject(SalidaSesionService);
-  private readonly router = inject(Router);
-  private readonly ruta = inject(ActivatedRoute);
-  private readonly injector = inject(Injector);
-  private readonly almacen = inject(ALMACEN_COLA, { optional: true });
-  private readonly captcha = viewChild(CaptchaComponent);
-  private readonly campoCorreo = viewChild<ElementRef<HTMLInputElement>>('campoCorreo');
-  private readonly pedirToken = pedidorCaptcha(() => this.captcha());
+  private readonly dialog = inject(Dialog);
 
+  protected readonly volverAqui = { volver: '/mi-cuenta' };
   protected readonly estado = computed(() => estadoCuenta(this.sesion.usuario(), this.sesion.rol()));
   protected readonly descripcion = computed(() => DESCRIPCION_CUENTA[this.estado()]);
   protected readonly correoEnmascarado = computed(() => enmascararCorreo(this.sesion.usuario()?.email || this.sesion.usuario()?.new_email));
-  protected readonly correoPendiente = computed(() => this.sesion.usuario()?.new_email ?? '');
 
-  protected readonly entrarConCorreo = signal(false);
-  protected readonly mostrarEntrar = computed(() => this.estado() === 'sin_sesion' || (this.estado() === 'anonima' && this.entrarConCorreo()));
-  protected readonly correo = signal('');
-  protected readonly enviando = signal(false);
-  protected readonly errorAcceso = signal<ErrorCuentaHumano | null>(null);
-  protected readonly enviadoA = signal<string | null>(null);
-  protected readonly mensajeEnviado = signal(MENSAJE_ACCESO_CIUDADANO);
-
-  protected readonly pendientes = signal(0);
-  protected readonly confirmaPendientes = signal(false);
-  protected readonly bloqueado = computed(
-    () => !this.supabase.configurado || (this.estado() === 'anonima' && this.pendientes() > 0 && !this.confirmaPendientes()),
-  );
-
-  protected readonly saliendo = signal(false);
+  protected readonly saliendo = signal<AlcanceCierre | null>(null);
   protected readonly avisoSalida = signal('');
   protected readonly confirmado = signal(false);
   protected readonly mensajeConfirmado = MENSAJE_CORREO_CONFIRMADO;
-  protected readonly errorEnlace = signal<ErrorCuentaHumano | null>(null);
 
   constructor() {
-    void this.alAbrir();
-    alTransitarCuenta(this.sesion, (transicion) => this.alTransitar(transicion));
-  }
-
-  protected valor(evento: Event): string {
-    return (evento.target as HTMLInputElement).value;
-  }
-
-  protected marcado(evento: Event): boolean {
-    return (evento.target as HTMLInputElement).checked;
-  }
-
-  protected pedirEntrar(): void {
-    this.entrarConCorreo.set(true);
-    afterNextRender(() => this.campoCorreo()?.nativeElement.focus(), { injector: this.injector });
-  }
-
-  protected async enviarAcceso(evento: Event): Promise<void> {
-    evento.preventDefault();
-    if (this.enviando() || this.bloqueado()) return;
-    const email = this.correo().trim();
-    if (!correoValido(email)) {
-      this.errorAcceso.set({ codigo: 'ACC-DATOS', mensaje: 'Escribe un correo válido para recibir el enlace y el código.' });
-      return;
-    }
-    this.enviando.set(true);
-    this.errorAcceso.set(null);
-    this.enviadoA.set(null);
-    try {
-      const token = await this.pedirToken('otp');
-      await this.sesion.entrarConEnlace(email, `${globalThis.location.origin}/mi-cuenta`, token);
-      this.mostrarEnviado(email, MENSAJE_ACCESO_CIUDADANO);
-    } catch (e) {
-      const resultado = resultadoAcceso(e);
-      if (resultado.tipo === 'enviado') this.mostrarEnviado(email, resultado.mensaje);
-      else this.errorAcceso.set({ codigo: resultado.codigo, mensaje: resultado.mensaje });
-    } finally {
-      this.enviando.set(false);
-    }
-  }
-
-  /**
-   * La sesión pasó a una cuenta con correo desde un estado sin ella:
-   * - `correo_confirmado` (anónima o pendiente de confirmación → con correo, mismo `uid`): el correo vinculado quedó
-   *   confirmado (código `email_change`, aquí o en `qx-vincular-correo`);
-   * - `entro_con_cuenta` con el formulario de entrar en uso (`enviadoA`): la persona entró con su cuenta (código
-   *   `email` o enlace en otra pestaña) y sigue a «Mis reportes».
-   * `con_correo` → `personal` (el rol llega después) no es una transición.
-   */
-  private alTransitar(transicion: TransicionCuenta): void {
-    if (transicion === 'correo_confirmado') this.confirmado.set(true);
-    else if (this.enviadoA() !== null) void this.router.navigateByUrl(RUTA_MIS_REPORTES);
+    // La conversión confirmada en otra pestaña llega por el almacenamiento: la pantalla lo dice.
+    alTransitarCuenta(this.sesion, (transicion: TransicionCuenta) => {
+      if (transicion === 'correo_confirmado') this.confirmado.set(true);
+    });
   }
 
   protected async cerrarSesion(): Promise<void> {
+    await this.salir('local');
+  }
+
+  /** `global` solo tras confirmarlo: cierra la sesión en todos los dispositivos (AC-09 E9.3). */
+  protected async cerrarEnTodos(): Promise<void> {
     if (this.saliendo()) return;
-    this.saliendo.set(true);
+    const confirmado = await abrirConfirmacion(this.dialog, {
+      titulo: '¿Cerrar sesión en todos los dispositivos?',
+      descripcion:
+        'Se cerrará tu sesión en este dispositivo y en cualquier otro donde hayas entrado con tu cuenta. Para volver a entrar necesitarás tu correo y tu contraseña.',
+      textoConfirmar: 'Cerrar en todos',
+      textoCancelar: 'Cancelar',
+    });
+    if (confirmado) await this.salir('global');
+  }
+
+  private async salir(alcance: AlcanceCierre): Promise<void> {
+    if (this.saliendo()) return;
+    this.saliendo.set(alcance);
     this.avisoSalida.set('');
     try {
-      const resultado = await this.salida.cerrarSesion();
+      const resultado = await this.salida.cerrarSesion(alcance);
       if (resultado === 'ocupada') this.avisoSalida.set(MENSAJE_SALIDA_OCUPADA);
     } catch {
-      this.avisoSalida.set('No pudimos cerrar la sesión. Inténtalo de nuevo.');
+      // auth-js pudo cerrar ya la sesión local (SIGNED_OUT) aunque Auth fallara: el aviso sigue a lo que quedó.
+      this.avisoSalida.set(avisoSalidaFallida(alcance, this.sesion.tieneSesion()));
     } finally {
-      this.saliendo.set(false);
-    }
-  }
-
-  private mostrarEnviado(email: string, mensaje: string): void {
-    this.mensajeEnviado.set(mensaje);
-    this.enviadoA.set(email);
-  }
-
-  /**
-   * Al abrir: si se vuelve de un enlace (`#access_token=…` o `#error=…`), espera a que Auth lo procese
-   * (`listo()`), limpia el fragmento y, con la sesión de la cuenta ya creada, sigue a «Mis reportes».
-   * Después cuenta los envíos pendientes de la sesión anónima. Nunca crea una sesión.
-   */
-  private async alAbrir(): Promise<void> {
-    const fragmentoRuta = this.ruta.snapshot.fragment;
-    const hash = fragmentoRuta ? `#${fragmentoRuta}` : (globalThis.location?.hash ?? '');
-    const errorEnlace = errorDeEnlace(hash);
-    const traeSesion = traeSesionEnlace(hash);
-    this.errorEnlace.set(errorEnlace);
-    await this.sesion.listo();
-    if ((errorEnlace || traeSesion) && globalThis.location?.hash) {
-      globalThis.history.replaceState(globalThis.history.state, '', `${globalThis.location.pathname}${globalThis.location.search}`);
-    }
-    if (traeSesion && this.sesion.tieneSesion() && !this.sesion.esAnonimo()) {
-      await this.router.navigateByUrl(RUTA_MIS_REPORTES, { replaceUrl: true });
-      return;
-    }
-    await this.contarPendientes();
-  }
-
-  private async contarPendientes(): Promise<void> {
-    const uid = this.sesion.uid();
-    if (this.estado() !== 'anonima' || !uid) return;
-    try {
-      const almacen = this.almacen ?? crearAlmacenCola();
-      this.pendientes.set((await almacen.listar()).filter((e) => e.uid === uid).length);
-    } catch {
-      this.pendientes.set(0);
+      this.saliendo.set(null);
     }
   }
 }

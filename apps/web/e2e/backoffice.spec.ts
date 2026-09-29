@@ -31,7 +31,7 @@ const tieneCredencial = (rol: Rol) => !!(CREDENCIALES[`E2E_${rol}_EMAIL`] && CRE
 async function entrar(page: Page, rol: Rol, volver = '/backoffice'): Promise<void> {
   await page.goto(`/entrar?volver=${encodeURIComponent(volver)}`);
   await page.getByTestId('input-correo').fill(CREDENCIALES[`E2E_${rol}_EMAIL`] ?? '');
-  await page.getByTestId('input-contrasena').fill(CREDENCIALES[`E2E_${rol}_PASSWORD`] ?? '');
+  await page.getByTestId('input-contrasena-entrar').fill(CREDENCIALES[`E2E_${rol}_PASSWORD`] ?? '');
   await page.getByTestId('btn-entrar').click();
 }
 

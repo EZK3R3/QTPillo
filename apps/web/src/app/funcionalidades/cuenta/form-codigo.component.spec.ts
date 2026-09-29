@@ -6,7 +6,10 @@ import { SesionService } from '../../compartido/clientes/sesion.service';
 import { MENSAJE_CODIGO_FORMATO, MENSAJE_CODIGO_INVALIDO, TEXTO_ENLACE_O_CODIGO } from './cuenta.logica';
 import { FormCodigoComponent } from './form-codigo.component';
 
-/** DA-18 — código de 6 dígitos: formato sin Auth, verifyOtp por SesionService con el tipo, mensajes neutros y CAPTCHA `verificar`. */
+/**
+ * DA-18 / DA-76 — código de 6 dígitos: formato sin Auth, verifyOtp por SesionService con el tipo, errores de
+ * `traducirErrorVerificacion` (vencido, usado o inexistente → el mismo ACC-CODIGO), CAPTCHA `verificar` y foco.
+ */
 
 const CODIGO_VALIDO = '654321';
 
@@ -14,7 +17,7 @@ function puertoActivo(): PuertoCaptcha {
   return { activo: true, obtenerToken: vi.fn(async (accion: string) => `token-${accion}`), reiniciar: vi.fn() };
 }
 
-async function montar(opciones: { tipo?: 'email' | 'email_change'; bloqueado?: boolean; puerto?: PuertoCaptcha } = {}) {
+async function montar(opciones: { tipo?: 'email' | 'email_change'; bloqueado?: boolean; enfocar?: boolean; puerto?: PuertoCaptcha } = {}) {
   const verificarCodigo = vi.fn(async (_correo: string, codigo: string) => {
     if (codigo !== CODIGO_VALIDO) throw { message: 'Token has expired or is invalid', status: 403, code: 'otp_expired' };
   });
@@ -26,6 +29,7 @@ async function montar(opciones: { tipo?: 'email' | 'email_change'; bloqueado?: b
   fixture.componentRef.setInput('correo', 'persona@example.com');
   if (opciones.tipo) fixture.componentRef.setInput('tipo', opciones.tipo);
   if (opciones.bloqueado !== undefined) fixture.componentRef.setInput('bloqueado', opciones.bloqueado);
+  if (opciones.enfocar !== undefined) fixture.componentRef.setInput('enfocarAlAparecer', opciones.enfocar);
   const verificado = vi.fn();
   fixture.componentInstance.verificado.subscribe(verificado);
   // Vacía la cola de microtareas (token del CAPTCHA + Auth simulado) antes de pintar.
@@ -57,22 +61,44 @@ describe('qx-form-codigo', () => {
     expect((porTestid('input-codigo-cuenta') as HTMLInputElement).autocomplete).toBe('one-time-code');
   });
 
-  it('un código con formato incorrecto no llama a Auth y lo explica (ACC-CODIGO-FORMATO)', async () => {
+  it('con enfocarAlAparecer = false no toma el foco (la página enfoca el encabezado de su paso)', async () => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    const { porTestid } = await montar({ enfocar: false });
+    expect(document.activeElement).not.toBe(porTestid('input-codigo-cuenta'));
+  });
+
+  it('un código con formato incorrecto no llama a Auth, lo explica (ACC-CODIGO-FORMATO) y marca el campo', async () => {
     const { porTestid, enviar, verificarCodigo } = await montar();
     await enviar('12ab');
     expect(verificarCodigo).not.toHaveBeenCalled();
     expect(porTestid('error-codigo-cuenta')?.textContent).toContain(MENSAJE_CODIGO_FORMATO);
     expect(porTestid('error-codigo-cuenta')?.textContent).toContain('ACC-CODIGO-FORMATO');
+    const campo = porTestid('input-codigo-cuenta') as HTMLInputElement;
+    expect(campo.getAttribute('aria-invalid')).toBe('true');
+    expect(campo.getAttribute('aria-describedby')).toBe('error-codigo-cuenta');
+    expect(document.activeElement).toBe(campo);
   });
 
-  it('un código inválido o vencido da el mensaje neutro y conserva el formulario', async () => {
+  it('un código inválido o vencido da el mensaje neutro ACC-CODIGO y conserva el formulario', async () => {
     const { porTestid, enviar, verificarCodigo, verificado } = await montar();
     await enviar('000000');
     expect(verificarCodigo).toHaveBeenCalledWith('persona@example.com', '000000', 'email', null);
     expect(porTestid('error-codigo-cuenta')?.textContent).toContain(MENSAJE_CODIGO_INVALIDO);
+    expect(porTestid('error-codigo-cuenta')?.textContent).toContain('(ACC-CODIGO)');
     expect(porTestid('error-codigo-cuenta')?.textContent).not.toMatch(/existe|registrad|expired/i);
     expect(verificado).not.toHaveBeenCalled();
     expect(porTestid('form-codigo-cuenta')).not.toBeNull();
+  });
+
+  it('límite (429) y red se dicen con su código; nunca el texto de Auth', async () => {
+    const { porTestid, enviar, verificarCodigo } = await montar();
+    verificarCodigo.mockRejectedValueOnce({ name: 'AuthApiError', message: 'Request rate limit reached', status: 429, code: 'over_request_rate_limit' });
+    await enviar('123456');
+    expect(porTestid('error-codigo-cuenta')?.textContent).toContain('ACC-LIMITE');
+    expect(porTestid('error-codigo-cuenta')?.textContent).not.toContain('Request rate limit');
+    verificarCodigo.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await enviar('123456');
+    expect(porTestid('error-codigo-cuenta')?.textContent).toContain('ACC-RED');
   });
 
   it('un código válido (tolerando espacios) verifica con el tipo indicado y emite verificado', async () => {

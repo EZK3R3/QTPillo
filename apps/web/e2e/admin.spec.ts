@@ -52,7 +52,7 @@ const tieneAdmin = !!(CREDENCIALES['E2E_ADMIN_EMAIL'] && CREDENCIALES['E2E_ADMIN
 async function entrar(page: Page, volver = '/backoffice/admin'): Promise<void> {
   await page.goto(`/entrar?volver=${encodeURIComponent(volver)}`);
   await page.getByTestId('input-correo').fill(CREDENCIALES['E2E_ADMIN_EMAIL'] ?? '');
-  await page.getByTestId('input-contrasena').fill(CREDENCIALES['E2E_ADMIN_PASSWORD'] ?? '');
+  await page.getByTestId('input-contrasena-entrar').fill(CREDENCIALES['E2E_ADMIN_PASSWORD'] ?? '');
   await page.getByTestId('btn-entrar').click();
   await expect(page.getByTestId('pantalla-admin')).toBeVisible({ timeout: 20_000 });
 }

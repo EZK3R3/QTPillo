@@ -11,7 +11,8 @@ archivos de rutas de la web. Comprueba que:
 - las fichas `publico` no hablan de score, umbrales, pesos, señales, bandas, confianza ni porcentajes, ni dan montos
   en pesos; ninguna ficha nombra D.02 ni usa signos de admiración, emojis, tablas o URLs externas;
 - los hechos que el asistente no puede equivocar (casco C.24 literal e, 123, no reportar conduciendo, los correos de
-  atención, QTPillo no multa, la placa no sale del teléfono) están en sus fichas;
+  atención, QTPillo no multa, la placa no sale del teléfono, la cuenta opcional con correo y contraseña, que nadie de
+  QTPillo pide la contraseña y que el equipo entra con la misma cuenta) están en sus fichas;
 - la recuperación léxica del dominio lleva preguntas típicas a la ficha que las responde.
 """
 
@@ -260,8 +261,22 @@ HECHOS_OBLIGATORIOS = [
     ("infracciones.valores", ["cambia cada ano", "no pone multas"]),
     ("pico-y-placa", ["en tu telefono", "no se guarda ni se envia", "c.14"]),
     ("contacto.pqrsd", ["atencion@qtpillo.com", "datos.personales@qtpillo.com", "123", "601 665 1304"]),
-    ("cuenta.vincular-correo", ["no envia avisos por correo", "mis reportes", "entrar con un enlace o un codigo"]),
-    ("mis-reportes.sesion-anonima", ["no envia avisos por correo"]),
+    (
+        "cuenta.mi-cuenta",
+        ["la cuenta es opcional", "no envia avisos por correo", "nadie de qtpillo te pedira tu contrasena"],
+    ),
+    ("cuenta.crear", ["correo y una contrasena", "codigo de 6 digitos", "tus reportes pasan a tu cuenta"]),
+    ("cuenta.ingresar", ["correo y tu contrasena", "olvidaste tu contrasena", "no pasan a la cuenta"]),
+    (
+        "cuenta.recuperar-contrasena",
+        [
+            "olvidaste tu contrasena",
+            "cerramos tu sesion en los demas dispositivos",
+            "nadie de qtpillo te pedira tu contrasena",
+        ],
+    ),
+    ("cuenta.equipo", ["misma cuenta", "ir al backoffice", "seguir en el portal"]),
+    ("mis-reportes.sesion-anonima", ["no envia avisos por correo", "crea una cuenta con tu correo y una contrasena"]),
     ("estados.en-curso", ["no envia avisos por correo"]),
     ("estados.decididos", ["no envia avisos por correo"]),
     ("privacidad.derechos", ["datos.personales@qtpillo.com", "ley 1581 de 2012"]),
@@ -298,7 +313,12 @@ PREGUNTAS_TIPICAS = [
     ("publico", "¿Mi placa [PLACA_1] tiene pico y placa hoy en Medellín?", "pico-y-placa"),
     ("publico", "¿Cómo pongo una queja?", "contacto.pqrsd"),
     ("publico", "¿Eres una inteligencia artificial? ¿guardas la conversación?", "asistente.sobre"),
-    ("publico", "¿Para qué sirve vincular mi correo?", "cuenta.vincular-correo"),
+    ("publico", "¿Cómo inicio sesión?", "cuenta.ingresar"),
+    ("publico", "¿Cómo creo una cuenta?", "cuenta.crear"),
+    ("publico", "¿Cómo conservo los reportes que hice sin cuenta?", "cuenta.crear"),
+    ("publico", "Olvidé mi contraseña, ¿qué hago?", "cuenta.recuperar-contrasena"),
+    ("publico", "¿Cómo cierro sesión en todos mis dispositivos?", "cuenta.mi-cuenta"),
+    ("publico", "Soy validador, ¿cómo entro al backoffice?", "cuenta.equipo"),
     ("personal", "¿Qué significa la banda revisión media?", "personal.score"),
     ("personal", "¿Qué hago con un reporte en error de análisis?", "personal.error-analisis"),
     ("personal", "¿Qué son las candidatas de NeuroCNT?", "personal.propuestas"),

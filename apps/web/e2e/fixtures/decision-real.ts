@@ -1,7 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 
 import { expect, type Page } from '@playwright/test';
+
+import { credencialesE2e, entornoWeb } from './configuracion-local';
 
 /**
  * Apoyo de los e2e que deciden sobre un expediente REAL `en_revision` de qtpillo-development
@@ -23,8 +24,10 @@ export function leerEnv(ruta: string): Record<string, string> {
   return valores;
 }
 
-export const WEB = leerEnv(resolve(process.cwd(), '.env'));
-export const CREDENCIALES = leerEnv(resolve(process.cwd(), '..', '..', '.env.web-e2e.local'));
+/** `apps/web/.env` con las `PUBLIC_*` del proceso por encima (un worktree solo tiene las del proceso). */
+export const WEB = entornoWeb();
+/** Usuarios e2e: `.env.web-e2e.local` o, en un worktree, las `E2E_*` de `source scripts/entorno.sh e2e`. */
+export const CREDENCIALES = credencialesE2e();
 export const URL_SUPABASE = WEB['PUBLIC_SUPABASE_URL'] ?? '';
 export const ANON_KEY = WEB['PUBLIC_SUPABASE_ANON_KEY'] ?? '';
 export const POLLING_MS = Number.parseInt(WEB['PUBLIC_POLLING_MS'] ?? '30000', 10) || 30_000;
@@ -58,7 +61,7 @@ export function tieneCredencial(rol: 'ADMIN' | 'VALIDADOR' | 'CIUDADANO'): boole
 export async function entrarValidador(page: Page, volver: string): Promise<void> {
   await page.goto(`/entrar?volver=${encodeURIComponent(volver)}`);
   await page.getByTestId('input-correo').fill(CREDENCIALES['E2E_VALIDADOR_EMAIL'] ?? '');
-  await page.getByTestId('input-contrasena').fill(CREDENCIALES['E2E_VALIDADOR_PASSWORD'] ?? '');
+  await page.getByTestId('input-contrasena-entrar').fill(CREDENCIALES['E2E_VALIDADOR_PASSWORD'] ?? '');
   await page.getByTestId('btn-entrar').click();
 }
 

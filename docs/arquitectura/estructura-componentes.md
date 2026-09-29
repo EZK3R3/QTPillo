@@ -18,6 +18,9 @@ apps/web/                  Angular 22; normativa en web.md
       funcionalidades/
         captura/           /reportar: consentimiento, cámara, cola offline e ingesta write-first
         seguimiento/       /mis-reportes: estados, Realtime y sondeo
+        cuenta/            /ingresar, /crear-cuenta y /mi-cuenta: cuenta opcional con correo y contraseña
+        credenciales/      /recuperar-contrasena, /restablecer-contrasena y /confirmar-correo en las tres superficies, y la
+                           base del acceso (lógica de contraseñas y enlaces, campo de contraseña, aviso de reemplazo, puente)
         infracciones/      catálogo, pico y placa y «Así cuidamos tu reporte»
         privacidad/        /privacidad (Centro de privacidad) y /privacidad/politica
         legal/             /terminos y /derechos-de-autor
@@ -32,7 +35,7 @@ apps/web/                  Angular 22; normativa en web.md
         clientes/          Supabase, sesión y Realtime
         guards/            rolGuard
         tema/              claro, oscuro y sistema
-        ui/                componentes qx-* reutilizables, encabezado de página y documento legal
+        ui/                componentes qx-* reutilizables, encabezado de página, documento legal y botón de cuenta de la cabecera
         privacidad/        decisión sobre la medición, franja, registro del almacenamiento y gate
         accesibilidad/     preferencias, aplicador, panel y lectura en voz
         medicion/          medición de uso anónima y opcional (eventos_uso.v1)
@@ -194,6 +197,10 @@ supabase/
   tests/                  87 archivos pgTAP actuales (incluye CA7 recaptura shadow, corpus CNT, canal de decisiones MCP, modo demo de integración,
                           métricas y medición de uso y aviso legal 2026-09-v2)
   seed.sql                demostración local existente
+  config.toml             stack local de la CLI; Auth: confirmación obligatoria, contraseña mínima de 8, límites de correo,
+                          asuntos y plantillas (los mismos que aplica infra/supabase-remoto/configurar_auth.py en el proyecto)
+  templates/              ocho plantillas de los correos de Auth en español: seis tipos (confirmación, recuperación, cambio de
+                          correo, enlace mágico, invitación, reautenticación) y los avisos de cambio de contraseña y de correo
 
 evaluacion/
   asistente/              casos del asistente por categoría, motor guionado, herramientas de prueba y evaluador (guionado en
@@ -201,12 +208,17 @@ evaluacion/
   deteccion-pwa/          anotaciones de ejemplo de la detección en la PWA
 
 scripts/
+  entorno.sh              único cargador de los .env.*.local por perfil (deploy, remoto, api, mcp, simulador, worker, e2e, auth);
+                          nunca imprime valores
   verify.py               gate compartido (pnpm verify)
   verificar_base.py       TOML, enlaces de la documentación, marcas de tiempo de migraciones y fronteras de paquetes
                           (dominio, contratos generados y adaptadores)
 
 infra/
   pg-harness/             arnés existente
+  supabase-remoto/        operaciones sobre el proyecto del reto: provisionar_credencial.py (credenciales de los roles de servicio)
+                          y configurar_auth.py (Auth del proyecto: SMTP propio, límites, redirecciones, asuntos, plantillas y
+                          avisos, idempotente, con --dry-run, respaldo sin secretos y --verificar-dns)
   contenedores/           Dockerfile de web, API, MCP y worker
   despliegue/             despliegue con Dokploy (dominios, configuración, modelos, operación)
 ```
@@ -253,6 +265,7 @@ NeuralMask queda ubicado como capacidad de redacción coordinada por el worker, 
 | `packages/contracts/generated/py` | `test_modelos_py.py` (validación por esquema, sin valores en los errores); `test_generar_py.py` (regeneración sin deriva, fuera de `pnpm verify`) | `python -m uv run --frozen python packages/contracts/scripts/generar_py.py --check`; `python -m uv run pytest packages/contracts -q` | `pnpm verify` (`generar_py.py --check`, `test_modelos_py.py`) |
 | `packages/contracts/openapi` | `services/api/tests/test_openapi.py` (3.1.0, doce operaciones, seguridad por operación incluida la opcional del asistente, subconjunto de integración, iguales a los dos YAML) | `python -m uv run --frozen python packages/contracts/scripts/exportar_openapi.py --check` y `--integracion --check` | `pnpm verify` |
 | `services/mcp` | 436 unitarias: seis tools con `fastmcp.Client` en memoria (argumentos y `outputSchema` del contrato, scopes, validador humano, minimización, límites de entrada), una fila de auditoría por desenlace, límite por cliente, configuración, api key, `/salud`, CORS y 401 con `httpx` ASGI; cobertura 98 % | `python -m uv run --frozen python -m pytest --import-mode=importlib -m "not integracion" services/mcp/tests -q` | `pnpm verify`; fronteras y `service_role` en `scripts/verificar_base.py` |
+| `infra/supabase-remoto` | sin red (`httpx.MockTransport` y un DoH simulado): `test_configurar_auth.py` (estado deseado desde `config.toml`, guardas con código 2 sin red, `--dry-run` sin PATCH, orden PATCH 1 → GET → PATCH 2 → GET, unión de `uri_allow_list`, idempotencia, ningún secreto en la salida ni en el respaldo, DNS del remitente con cadenas de CNAME) y `test_plantillas_auth.py` (asunto y archivo por tipo, HTML `lang="es"` sin recursos externos ni `{{ .ConfirmationURL }}`, enlace a página propia con `token_hash` en el fragmento, variables por tipo, contraste de los colores); `scripts/test_entorno.py` prueba el cargador y sus perfiles | `python -m uv run --frozen python -m pytest --import-mode=importlib infra/supabase-remoto/tests scripts/test_entorno.py -q` | `pnpm verify` |
 | `evaluacion/asistente` | evaluación guionada del asistente con un motor determinista y herramientas de prueba (`test_evaluacion_asistente.py`); la corrida en vivo contra el gateway queda fuera de `pnpm verify` | `python -m uv run --frozen python -m pytest --import-mode=importlib evaluacion/asistente -q`; en vivo, `QTPILLO_ASISTENTE_EVAL_LIVE=1` con `INNTI_DEV_API_KEY` en el entorno (README de la carpeta) | `pnpm verify` (guionada) |
 | los cinco juntos | 1 428 unitarias | `python -m uv run --frozen python -m pytest --import-mode=importlib -m "not integracion" packages/dominio/tests packages/adaptadores/tests services/api/tests services/mcp/tests services/simulador/tests -q` | `pnpm verify` (`scripts/verify.py`) |
 

@@ -30,12 +30,15 @@ const RUTAS_PUBLICAS = [
   '/transparencia',
   '/contacto',
   '/mapa-del-sitio',
+  '/ingresar',
+  '/crear-cuenta',
+  '/recuperar-contrasena',
 ];
 /**
  * Rutas donde se recorre el foco con Tab: la portada y las nuevas con formularios, documentos y listas de enlaces. Sin
  * decisión de privacidad sembrada: la franja y sus dos botones también se recorren.
  */
-const RUTAS_FOCO = ['/', '/privacidad', '/terminos', '/accesibilidad', '/contacto'];
+const RUTAS_FOCO = ['/', '/privacidad', '/terminos', '/accesibilidad', '/contacto', '/ingresar', '/crear-cuenta'];
 
 function leerEnv(ruta: string): Record<string, string> {
   if (!existsSync(ruta)) return {};

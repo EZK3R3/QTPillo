@@ -6,13 +6,13 @@ Producción del piloto: un VPS de Hostinger (KVM 4: 4 vCPU AMD EPYC, 16 GB, 200 
 
 | App de Dokploy | Dominio | Imagen | Puerto | Qué sirve |
 |---|---|---|---|---|
-| `portal` | `app.qtpillo.com` | `web.Dockerfile` con `PUBLIC_SUPERFICIE=portal` | 8080 | PWA ciudadana: captura en vivo, seguimiento, cuenta, infracciones, verificación pública |
-| `backoffice` | `backoffice.qtpillo.com` | `web.Dockerfile` con `PUBLIC_SUPERFICIE=backoffice` | 8080 | Validación, expediente, métricas, administración y consola de integración |
+| `portal` | `app.qtpillo.com` | `web.Dockerfile` con `PUBLIC_SUPERFICIE=portal` | 8080 | PWA ciudadana: captura en vivo, seguimiento, cuenta con correo y contraseña (`/ingresar`, `/crear-cuenta`, `/mi-cuenta`), páginas de credenciales, infracciones, verificación pública |
+| `backoffice` | `backoffice.qtpillo.com` | `web.Dockerfile` con `PUBLIC_SUPERFICIE=backoffice` | 8080 | Acceso del personal (`/entrar` y páginas de credenciales), validación, expediente, métricas, administración y consola de integración |
 | `api` | `api.qtpillo.com` | `api.Dockerfile` | 8000 | API de custodia (`/v1`), espejo REST de integración y asistente (`/v1/asistente/respuestas`) |
 | `mcp` | `mcp.qtpillo.com` | `mcp.Dockerfile` | 8100 | Servidor MCP HTTP (`/mcp`, `/mcp/opencode`, `/salud`, metadata OAuth) |
 | `worker` | sin dominio | `worker.Dockerfile` | — | Cola `analisis`: PixelGuard, redacción EgoBlur, DINOv2 y NeuroCNT |
 
-El panel de Dokploy está en `https://panel.qtpillo.com`; el puerto 3000 del host no se publica. El DNS del dominio tiene un registro A por subdominio (`app`, `backoffice`, `api`, `mcp`, `panel`) hacia la IP del VPS y ningún AAAA. Portal y backoffice son orígenes distintos ([decisiones.md](../../docs/arquitectura/decisiones.md) DA-54): la sesión del personal pasa del uno al otro por el fragmento de la navegación, nunca por cookies.
+El panel de Dokploy está en `https://panel.qtpillo.com`; el puerto 3000 del host no se publica. El DNS del dominio tiene un registro A por subdominio (`app`, `backoffice`, `api`, `mcp`, `panel`) hacia la IP del VPS y ningún AAAA, y los registros del correo de Auth que envía Resend: DKIM en `resend._domainkey`, CNAME `send` y `rsend` hacia `forge.rmta.net` y DMARC en `_dmarc` ([instalacion.md](../../docs/instalacion.md) §4.2). El dominio no tiene MX: envía correo, pero no lo recibe. Portal y backoffice son orígenes distintos ([decisiones.md](../../docs/arquitectura/decisiones.md) DA-54): la sesión del personal pasa del uno al otro por el fragmento de la navegación, nunca por cookies.
 
 ## Construcción
 
@@ -77,7 +77,7 @@ Se provisionan una vez en el host, fuera de las imágenes:
 
 ## Supabase
 
-Auth del proyecto: `site_url = https://app.qtpillo.com`; `uri_allow_list` con los dos orígenes (`https://app.qtpillo.com/**`, `https://backoffice.qtpillo.com/**`) además de los locales de desarrollo; rotación de refresh tokens con reuso de 10 s, que exige el traspaso al backoffice ([instalacion.md](../../docs/instalacion.md) §6.7). Se configura por la Management API leyendo antes la configuración vigente. Sin CAPTCHA ni SMTP propio: los correos salen con la plantilla por defecto de Supabase.
+Auth del proyecto: `site_url = https://app.qtpillo.com`; `uri_allow_list` con los dos orígenes (`https://app.qtpillo.com`, `https://backoffice.qtpillo.com`, cada uno también con `/**`) además de `http://localhost:4200` para la web local; rotación de refresh tokens con reuso de 10 s, que exige el traspaso al backoffice ([instalacion.md](../../docs/instalacion.md) §6.7). Los correos salen por el SMTP propio de Resend desde `no-reply@qtpillo.com`, con los asuntos, las plantillas en español y los avisos de cambio de contraseña y de correo del repositorio; contraseña mínima de 8, contraseña actual obligatoria para cambiarla (salvo en una sesión abierta con un código o un enlace de correo, que Auth exime), confirmación del correo obligatoria, 30 correos por hora y 60 s entre correos a una misma dirección. Todo eso lo aplica `infra/supabase-remoto/configurar_auth.py` con el perfil `auth` de `scripts/entorno.sh` ([instalacion.md](../../docs/instalacion.md) §4.2); nada se cambia a mano en el Dashboard. Sin CAPTCHA. La web no necesita variables nuevas para el acceso con correo y contraseña: el enlace de cada correo vuelve al origen que lo pidió.
 
 ## Operación
 
@@ -87,7 +87,8 @@ Auth del proyecto: `site_url = https://app.qtpillo.com`; `uri_allow_list` con lo
 | Registros | panel → app → Logs, o `docker service logs -f <appName>` en el VPS |
 | Detener el worker | «Stop» en el panel: SIGTERM deja la corrida activa recuperable por `recuperar_analisis_colgados` |
 | Revertir | revertir el commit en `development` y redesplegar; las migraciones siguen su propio flujo forward ([instalacion.md](../../docs/instalacion.md) §4) |
-| Rotar un secreto | cambiarlo en el entorno de la app y redesplegar; la clave de firma se rota registrando una nueva ([instalacion.md](../../docs/instalacion.md) §7.3) |
+| Rotar un secreto | cambiarlo en el entorno de la app y redesplegar; la clave de firma se rota registrando una nueva ([instalacion.md](../../docs/instalacion.md) §7.3); la clave SMTP de Resend se cambia en `.env.smtp.local` y se aplica con `configurar_auth.py --solo smtp` |
+| Cambiar la Auth del proyecto | editar `supabase/config.toml` o `supabase/templates/` y aplicar con `configurar_auth.py`: `--dry-run` revisado por otra persona, después `--solo smtp` o `--solo plantillas` y un `--dry-run` final «sin cambios» ([instalacion.md](../../docs/instalacion.md) §4.2). Las plantillas enlazan páginas de la web: se aplican cuando el portal y el backoffice publicados las tienen |
 
 ## Servidor
 

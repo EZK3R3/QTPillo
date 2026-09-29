@@ -4,7 +4,7 @@ import { provideRouter } from '@angular/router';
 import { PreferenciasAccesibilidadService } from '../../compartido/accesibilidad/preferencias-accesibilidad.service';
 import { PRESENTACION_ESTADOS } from '../../compartido/ui/estados';
 import { ComoFuncionaComponent } from './como-funciona.component';
-import { ESTADOS_GUIA, GLOSARIO, PASOS, PREGUNTAS } from './contenido/guia';
+import { ESTADOS_GUIA, GLOSARIO, PASOS, PREGUNTAS, VERSION_GUIA, VIGENCIA_GUIA } from './contenido/guia';
 
 const VOCABULARIO_MOTOR = /\b(score|puntaje|umbral(es)?|confianza|señal(es)?|senal(es)?)\b/iu;
 
@@ -60,10 +60,33 @@ describe('ComoFuncionaComponent (/como-funciona)', () => {
   it('enlaza «Así cuidamos tu reporte» y las pantallas que nombra, sin enlaces externos', () => {
     const { el } = montar();
     const destinos = [...el.querySelectorAll<HTMLAnchorElement>('main a, .guia a')].map((a) => a.getAttribute('href'));
-    for (const ruta of ['/infracciones/transparencia', '/accesibilidad', '/mis-reportes', '/mi-cuenta', '/verificar', '/privacidad']) {
+    for (const ruta of [
+      '/infracciones/transparencia',
+      '/accesibilidad',
+      '/mis-reportes',
+      '/crear-cuenta',
+      '/recuperar-contrasena',
+      '/verificar',
+      '/privacidad',
+    ]) {
       expect(destinos).toContain(ruta);
     }
     expect(destinos.every((d) => d?.startsWith('/'))).toBe(true);
+  });
+
+  it('describe el acceso vigente: cuenta opcional con correo y contraseña, los reportes del teléfono pasan a ella y se recupera con «¿Olvidaste tu contraseña?»', () => {
+    expect(VERSION_GUIA).toBe('1.1');
+    expect(VIGENCIA_GUIA).toBe('2026-09-29');
+    const { el } = montar();
+    expect(q(el, 'pantalla-como-funciona')!.textContent).toContain('Versión 1.1, vigente desde el 29 de septiembre de 2026.');
+    const glosario = q(el, 'guia-glosario')!.textContent ?? '';
+    expect(glosario).toContain('crea una cuenta con tu correo y una contraseña');
+    expect(glosario).toContain('Los reportes de tu teléfono pasan a tu cuenta.');
+    expect(glosario).toContain('Nadie de QTPillo te pide tu contraseña.');
+    const preguntas = q(el, 'guia-preguntas')!.textContent ?? '';
+    expect(preguntas).toContain('La creas en «Crear cuenta» o en «Mi cuenta».');
+    expect(preguntas).toContain('En «Ingresar», toca «¿Olvidaste tu contraseña?».');
+    expect(el.textContent).not.toMatch(/vincul/i);
   });
 
   it('con lectura fácil muestra la versión breve y un botón para ver la guía completa', () => {

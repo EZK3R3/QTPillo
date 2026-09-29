@@ -134,7 +134,7 @@ export const MODULOS_AJENOS = {
  * Cada uno está revisado; cualquier otro archivo de esos directorios sigue haciendo fallar el gate.
  */
 export const COMPARTIDOS = {
-  // `destinoSeguro` lo usa el guard de salida del portal; `correoValido` y `traducirErrorAcceso`, la cuenta ciudadana.
+  // `destinoSeguro` lo usan el guard de salida del portal y las credenciales; `correoValido`, la cuenta y las credenciales.
   portal: ['src/app/funcionalidades/acceso/acceso.logica.ts'],
   backoffice: [
     // «Cerrar sesión» del personal pregunta por las capturas sin enviar de su uid (web.md §6).

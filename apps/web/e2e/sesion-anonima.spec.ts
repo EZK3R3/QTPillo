@@ -1,9 +1,8 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 
 import { expect as expectBase, test, type Page } from '@playwright/test';
 
+import { entornoWeb } from './fixtures/configuracion-local';
 import { GALERIA_DEMO } from './fixtures/galeria';
 
 /**
@@ -16,19 +15,7 @@ import { GALERIA_DEMO } from './fixtures/galeria';
 
 const expect = expectBase.configure({ timeout: 30_000 });
 
-function leerEnv(ruta: string): Record<string, string> {
-  if (!existsSync(ruta)) return {};
-  const valores: Record<string, string> = {};
-  for (const linea of readFileSync(ruta, 'utf8').split(/\r?\n/)) {
-    const limpia = linea.trim();
-    const igual = limpia.indexOf('=');
-    if (!limpia || limpia.startsWith('#') || igual < 1) continue;
-    valores[limpia.slice(0, igual).trim()] = limpia.slice(igual + 1).trim().replace(/^['"]|['"]$/g, '');
-  }
-  return valores;
-}
-
-const web = leerEnv(resolve(process.cwd(), '.env'));
+const web = entornoWeb();
 const URL_SUPABASE = web['PUBLIC_SUPABASE_URL'] ?? '';
 const ANON = web['PUBLIC_SUPABASE_ANON_KEY'] ?? '';
 const configurado = Boolean(URL_SUPABASE && ANON);
@@ -68,7 +55,9 @@ test.describe('sesión anónima, consentimiento y cámara denegada (E2, E5, E11)
     if (!sesion) throw new Error('sin sesión en el navegador');
     expect(sesion.user.is_anonymous).toBe(true);
     expect(reclamos(sesion.access_token)).toMatchObject({ sub: sesion.user.id, is_anonymous: true, role: 'authenticated' });
-    await expect(page.getByTestId('vincular-correo')).toBeVisible();
+    // La sesión anónima conserva sus reportes en este teléfono; la lista invita a crear una cuenta para no perderlos.
+    await expect(page.getByTestId('invitacion-cuenta')).toBeVisible();
+    await expect(page.getByTestId('lnk-crear-cuenta-invitacion')).toHaveAttribute('href', /^\/crear-cuenta/);
 
     // E2 / E11: el perfil de esa sesión es ciudadano (leído con su propio JWT; la RLS decide).
     const perfil = await request.get(`${URL_SUPABASE}/rest/v1/perfiles?select=rol&id=eq.${sesion.user.id}`, {

@@ -27,6 +27,7 @@ import { PreferenciasPrivacidadService } from './compartido/privacidad/preferenc
 import { ActualizacionPwaService, MODO_DESARROLLO_PWA } from './compartido/pwa/actualizacion-pwa.service';
 import { InstalacionPwaService, type BeforeInstallPromptEvent } from './compartido/pwa/instalacion-pwa.service';
 import { SUPERFICIE, URL_PORTAL } from './compartido/superficie/superficie-activa';
+import { RUTAS_DE_CREDENCIALES } from './funcionalidades/credenciales/credenciales.logica';
 
 @Component({ selector: 'qx-pantalla-prueba', template: '<p data-testid="pantalla-prueba">pantalla</p>' })
 class PantallaPruebaComponent {}
@@ -558,7 +559,8 @@ describe('AppComponent (ranuras de privacidad y accesibilidad)', () => {
 
   it('cabecera ciudadana: hueco reservado y después «Ajustes de accesibilidad» junto al tema; abre el panel desde el botón', async () => {
     const { fixture, el } = await montarEn('/');
-    const reserva = el.querySelector('header.cabecera .qx-reserva-boton');
+    const reserva = el.querySelector('header.cabecera [data-testid="reserva-accesibilidad"]');
+    expect(reserva?.classList.contains('qx-reserva-boton')).toBe(true);
     expect(reserva?.getAttribute('aria-hidden')).toBe('true');
     expect(reserva?.nextElementSibling?.tagName).toBe('QX-TEMA-TOGGLE');
 
@@ -680,6 +682,70 @@ describe('AppComponent (ranuras de privacidad y accesibilidad)', () => {
   it('en la interfaz ciudadana la cabecera no lleva la clase del personal', async () => {
     const { el } = await montarEn('/');
     expect(el.querySelector('header.cabecera')?.classList.contains('personal')).toBe(false);
+  });
+
+  /** Acciones de la cabecera en orden: etiqueta del elemento o `data-testid` de la reserva. */
+  const acciones = (el: HTMLElement) =>
+    [...el.querySelectorAll('header.cabecera .acciones > *')].map((n) => n.getAttribute('data-testid') ?? n.tagName.toLowerCase());
+
+  it('cabecera ciudadana sin sesión (DA-76, AC-10 E10.3): el hueco de la cuenta va primero y después llega «Ingresar» a /ingresar', async () => {
+    const { fixture, el } = await montarEn('/');
+    const reserva = el.querySelector('header.cabecera [data-testid="reserva-cuenta"]');
+    expect(reserva?.classList.contains('qx-reserva-boton')).toBe(true);
+    expect(reserva?.classList.contains('reserva-cuenta')).toBe(true);
+    expect(reserva?.getAttribute('aria-hidden')).toBe('true');
+    expect(acciones(el)).toEqual(['reserva-cuenta', 'reserva-accesibilidad', 'qx-tema-toggle']);
+    expect(el.querySelector('[data-testid="btn-cabecera-ingresar"]')).toBeNull();
+
+    await completarDiferidos(fixture);
+    expect(acciones(el)).toEqual(['qx-boton-cuenta', 'qx-boton-accesibilidad', 'qx-tema-toggle']);
+    const ingresar = el.querySelector<HTMLAnchorElement>('header.cabecera [data-testid="btn-cabecera-ingresar"]');
+    expect(ingresar?.getAttribute('href')).toBe('/ingresar');
+    expect(ingresar?.textContent?.trim()).toBe('Ingresar');
+    expect(el.querySelector('[data-testid="btn-cabecera-cuenta"]')).toBeNull();
+    expect(el.querySelector('[data-testid="btn-ir-backoffice"]')).toBeNull();
+    // Nada cambia en la navegación.
+    expect(el.querySelectorAll('nav')).toHaveLength(2);
+  });
+
+  it('con la sesión anónima de reporte sigue «Ingresar»; con una cuenta, «Mi cuenta» a /mi-cuenta', async () => {
+    const sesion = TestBed.inject(SesionService);
+    await sesion.listo();
+    sesion.usuario.set({ id: 'u-anon', is_anonymous: true } as never);
+    const { fixture, el } = await montarEn('/app');
+    await completarDiferidos(fixture);
+    expect(el.querySelector('header.cabecera [data-testid="btn-cabecera-ingresar"]')?.getAttribute('href')).toBe('/ingresar');
+
+    sesion.usuario.set({ id: 'u-cuenta', is_anonymous: false } as never);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const cuenta = el.querySelector('header.cabecera [data-testid="btn-cabecera-cuenta"]');
+    expect(cuenta?.getAttribute('href')).toBe('/mi-cuenta');
+    expect(cuenta?.textContent?.trim()).toBe('Mi cuenta');
+    expect(el.querySelector('[data-testid="btn-cabecera-ingresar"]')).toBeNull();
+  });
+
+  it('el personal (validador) ve «Ir al backoffice» en lugar de «Ingresar»/«Mi cuenta», sin la reserva de la cuenta', async () => {
+    const sesion = TestBed.inject(SesionService);
+    await sesion.listo();
+    sesion.usuario.set({ id: 'u-val', is_anonymous: false } as never);
+    sesion.rol.set('validador');
+    const { fixture, el } = await montarEn('/');
+    expect(el.querySelector('[data-testid="reserva-cuenta"]')).toBeNull();
+    await completarDiferidos(fixture);
+    expect(el.querySelector('header.cabecera .acciones [data-testid="btn-ir-backoffice"]')).not.toBeNull();
+    expect(el.querySelector('qx-boton-cuenta')).toBeNull();
+    expect(el.querySelector('[data-testid="btn-cabecera-ingresar"]')).toBeNull();
+    expect(el.querySelector('[data-testid="btn-cabecera-cuenta"]')).toBeNull();
+  });
+
+  it('interfaz del backoffice (todo): ni la cuenta ni su reserva; portal, accesibilidad y tema', async () => {
+    const { fixture, el } = await montarEn('/entrar');
+    expect(el.querySelector('[data-testid="reserva-cuenta"]')).toBeNull();
+    expect(acciones(el)).toEqual(['reserva-accesibilidad', 'qx-tema-toggle']);
+    await completarDiferidos(fixture);
+    expect(el.querySelector('qx-boton-cuenta')).toBeNull();
+    expect(acciones(el)).toEqual(['qx-boton-portal', 'qx-boton-accesibilidad', 'qx-tema-toggle']);
   });
 });
 
@@ -808,6 +874,27 @@ describe('asistenteVisibleEn', () => {
     expect(asistenteVisibleEn('/backoffice/metricas', true, true)).toBe(true);
     expect(asistenteVisibleEn('/backoffice/0b0e0000-0000-4000-8000-000000000001', true, true)).toBe(false);
   });
+
+  it('nunca en las páginas de credenciales (DA-76, AC-13 E13.4): la lista local es RUTAS_DE_CREDENCIALES', () => {
+    for (const ruta of RUTAS_DE_CREDENCIALES) {
+      for (const [enBackoffice, conRol] of [
+        [false, false],
+        [false, true],
+        [true, true],
+      ] as const) {
+        expect(asistenteVisibleEn(ruta, enBackoffice, conRol), `${ruta} ${enBackoffice} ${conRol}`).toBe(false);
+      }
+    }
+    expect(asistenteVisibleEn('/ingresar?volver=%2Fmis-reportes', false, false)).toBe(false);
+    expect(asistenteVisibleEn('/crear-cuenta?volver=%2Finfracciones', false, false)).toBe(false);
+    expect(asistenteVisibleEn('/confirmar-correo#token_hash=0123456789abcdef0123&type=email', false, false)).toBe(false);
+    expect(asistenteVisibleEn('/restablecer-contrasena#token_hash=0123456789abcdef0123&type=recovery', true, true)).toBe(false);
+    expect(asistenteVisibleEn('/recuperar-contrasena;x=1', false, false)).toBe(false);
+    // Solo el primer segmento exacto: rutas parecidas y las demás del portal sí lo tienen.
+    for (const ruta of ['/ingresarx', '/mi-cuenta', '/crear', '/mis-reportes?volver=/ingresar', '/verificar/QTP-2026-000001']) {
+      expect(asistenteVisibleEn(ruta, false, false), ruta).toBe(true);
+    }
+  });
 });
 
 describe('AppComponent (asistente, AS-R02)', () => {
@@ -825,7 +912,11 @@ describe('AppComponent (asistente, AS-R02)', () => {
       imports: [AppComponent],
       deferBlockBehavior: DeferBlockBehavior.Manual,
       providers: [
-        provideRouter([...RUTAS, { path: 'backoffice/:id', component: PantallaPruebaComponent }]),
+        provideRouter([
+          ...RUTAS,
+          { path: 'backoffice/:id', component: PantallaPruebaComponent },
+          ...RUTAS_DE_CREDENCIALES.filter((r) => r !== '/entrar').map((r) => ({ path: r.slice(1), component: PantallaPruebaComponent })),
+        ]),
         { provide: SupabaseService, useValue: { configurado: false, cliente: {} } },
         { provide: SwUpdate, useValue: SW_DOBLE },
         { provide: MODO_DESARROLLO_PWA, useValue: false },
@@ -867,6 +958,15 @@ describe('AppComponent (asistente, AS-R02)', () => {
     it(`${url}: sin lanzador (AC-02.1)`, async () => {
       const { el } = await montarEn(url);
       expect(lanzador(el)).toBeNull();
+    });
+  }
+
+  for (const url of ['/ingresar', '/crear-cuenta', '/recuperar-contrasena', '/restablecer-contrasena#token_hash=0123456789abcdef0123&type=recovery', '/confirmar-correo']) {
+    it(`${url}: sin lanzador en las páginas de credenciales (DA-76, AC-13 E13.4)`, async () => {
+      const { el } = await montarEn(url);
+      expect(lanzador(el)).toBeNull();
+      // La maquetación sigue siendo la ciudadana (superficie todo).
+      expect(el.querySelector('[data-testid="etiqueta-entorno"]')).toBeNull();
     });
   }
 

@@ -9,6 +9,7 @@ import { DECLARACION_ACCESIBILIDAD } from './contenido/declaracion';
 const PUBLICADAS: Readonly<Record<string, string>> = {
   '1.0': '1d80da806855bc29b7cb78b0d010be7b9c824595d975559d856adf1ae2f6e7f5',
   '1.1': 'f37054ed954ade6fb7ab38e2e84e563afb475e3c34c96baceeb3bfe65f9b2925',
+  '1.2': 'ae20496ceb7d5b1bc76deadbf707e5865381b32becbc82bac12f17660f026e89',
 };
 
 const texto = `${DECLARACION_ACCESIBILIDAD.esencial.join('\n')}\n${DECLARACION_ACCESIBILIDAD.contenido}`;
@@ -16,7 +17,7 @@ const texto = `${DECLARACION_ACCESIBILIDAD.esencial.join('\n')}\n${DECLARACION_A
 describe('Declaración de accesibilidad: texto publicado', () => {
   it('tiene versión, vigencia y huella fijadas: el texto es exactamente el publicado en su versión', async () => {
     expect(DECLARACION_ACCESIBILIDAD.id).toBe('declaracion-accesibilidad');
-    expect(DECLARACION_ACCESIBILIDAD.version).toBe('1.1');
+    expect(DECLARACION_ACCESIBILIDAD.version).toBe('1.2');
     expect(DECLARACION_ACCESIBILIDAD.vigenteDesde).toBe('2026-09-29');
     expect(DECLARACION_ACCESIBILIDAD.esencial).toHaveLength(5);
     expect(await huellaSha256(DECLARACION_ACCESIBILIDAD.contenido)).toBe(PUBLICADAS[DECLARACION_ACCESIBILIDAD.version]);
@@ -42,16 +43,29 @@ describe('Declaración de accesibilidad: texto publicado', () => {
     expect(texto).not.toContain('sin enviar el texto a internet');
   });
 
-  it('el canal de accesibilidad es el mismo de «Atención a la ciudadanía» y dice que es de demostración', () => {
-    expect(texto).toContain(
-      'Escribe a accesibilidad@qtpillo.example o usa los canales de «Atención a la ciudadanía». Son canales de demostración: todavía no reciben mensajes.',
-    );
-    expect(texto).not.toContain('@qtpillo.com');
-  });
-
   it('no nombra la voz de QTPillo, su acento ni el modelo', () => {
     expect(texto).not.toMatch(/es_[A-Z]{2}-|piper|carlfm|ald-medium|acento|Méxic/i);
     expect(texto).not.toContain('España');
+  });
+
+  it('cubre el acceso con correo y contraseña: formularios de la cuenta (WCAG 2.2, 3.3.7 y 3.3.8) y sus correos', () => {
+    for (const obligatorio of [
+      'el ingreso, la creación de la cuenta, la recuperación de la contraseña',
+      '**Formularios de la cuenta:**',
+      'cada campo tiene una etiqueta visible',
+      'Puedes pegar el correo, la contraseña y el código',
+      'gestor de contraseñas',
+      'Bloq Mayús',
+      'No te pedimos escribir la contraseña dos veces para confirmarla',
+      '3.3.7 (entrada redundante)',
+      '3.3.8 (autenticación accesible, mínima)',
+      '**Correos de la cuenta:** están en español',
+      'vencen en 1 hora',
+    ]) {
+      expect(texto, obligatorio).toContain(obligatorio);
+    }
+    expect(texto).not.toContain('llega en inglés');
+    expect(texto).not.toContain('solo entrega a direcciones autorizadas');
   });
 
   it('publica el marco, el estándar, el estado honesto, el método, las limitaciones, las ayudas y el canal (R3.9)', () => {
@@ -73,7 +87,7 @@ describe('Declaración de accesibilidad: texto publicado', () => {
       'TalkBack',
       'VoiceOver',
       '**Con teclado:**',
-      'accesibilidad@qtpillo.example',
+      'accesibilidad@qtpillo.com',
       'Ley 1755 de 2015, artículo 14',
       '15 días hábiles',
       'Mapa del sitio',
@@ -84,6 +98,11 @@ describe('Declaración de accesibilidad: texto publicado', () => {
     ]) {
       expect(texto, obligatorio).toContain(obligatorio);
     }
+  });
+
+  it('el canal de accesibilidad es el mismo de «Atención a la ciudadanía», sin datos de demostración', () => {
+    expect(texto).toContain('Escribe a accesibilidad@qtpillo.com o usa los canales de «Atención a la ciudadanía».');
+    expect(texto).not.toMatch(/demostraci|qtpillo\.example/i);
   });
 
   it('solo enlaza a https y nunca con tel: o mailto:', () => {
@@ -116,7 +135,7 @@ describe('AccesibilidadComponent (/accesibilidad)', () => {
     expect(panel.querySelector('[data-testid="btn-cerrar-accesibilidad"]')).toBeNull();
     const documento = pantalla.querySelector('[data-testid="documento-legal"]')!;
     expect(ajustes.compareDocumentPosition(documento) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(documento.querySelector('[data-testid="documento-version"]')?.textContent).toBe('1.1');
+    expect(documento.querySelector('[data-testid="documento-version"]')?.textContent).toBe(DECLARACION_ACCESIBILIDAD.version);
     expect(documento.querySelectorAll('[data-testid="documento-esencial"] li')).toHaveLength(5);
 
     const relacionadas = [...documento.querySelectorAll<HTMLAnchorElement>('[data-testid="accesibilidad-relacionadas"] a')].map((a) => a.getAttribute('href'));

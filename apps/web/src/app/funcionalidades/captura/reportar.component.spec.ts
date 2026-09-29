@@ -138,7 +138,8 @@ function sesionSimulada(uidPrevio: string | null, falla = false) {
     uid.set(UID_NUEVO);
     return UID_NUEVO;
   });
-  return { uid, asegurarSesion, creadas, tokens, listo: vi.fn(async () => undefined), tieneSesion: computed(() => uid() !== null) };
+  // `esAnonimo`: el recibo invita a crear la cuenta solo con la sesión anónima (qx-invitacion-cuenta, DA-76).
+  return { uid, asegurarSesion, creadas, tokens, listo: vi.fn(async () => undefined), tieneSesion: computed(() => uid() !== null), esAnonimo: computed(() => true) };
 }
 
 function colaSimulada(opciones: { error?: ErrorColaSimulado; fallaEncolar?: boolean; reconsentidas?: number; fallaReconsentir?: boolean } = {}) {

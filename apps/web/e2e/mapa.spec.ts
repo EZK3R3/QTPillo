@@ -237,7 +237,7 @@ test.describe('mapa de calor contra qtpillo-development (solo con credenciales e
 
     await page.goto(`/entrar?volver=${encodeURIComponent(RUTA_CELDAS)}`);
     await page.getByTestId('input-correo').fill(CREDENCIALES['E2E_VALIDADOR_EMAIL'] ?? '');
-    await page.getByTestId('input-contrasena').fill(CREDENCIALES['E2E_VALIDADOR_PASSWORD'] ?? '');
+    await page.getByTestId('input-contrasena-entrar').fill(CREDENCIALES['E2E_VALIDADOR_PASSWORD'] ?? '');
     await page.getByTestId('btn-entrar').click();
 
     await expect(page.getByTestId('pantalla-mapa')).toBeVisible();

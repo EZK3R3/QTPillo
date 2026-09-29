@@ -8,19 +8,32 @@ import { LogoComponent } from '../compartido/ui/logo.component';
 import { SimboloVivoComponent } from '../compartido/ui/simbolo-vivo.component';
 import { BotonReportarComponent } from './boton-reportar.component';
 
+/** Acceso a la cuenta del héroe: a qué lleva, con qué nombre y en qué estado (`data-estado`). */
+export interface AccesoCuenta {
+  readonly estado: 'ingresar' | 'cuenta';
+  readonly etiqueta: string;
+  readonly ruta: string;
+}
+
 /**
- * Nombre del acceso a la cuenta en el héroe: «Mi cuenta» con una cuenta (sesión no anónima); «Iniciar sesión» sin
- * sesión o con la sesión anónima del teléfono. Solo lee el estado que ya existe: la portada no crea sesión.
+ * Acceso a la cuenta en el héroe, con la misma lógica que `qx-boton-cuenta` de la cabecera: `null` mientras se lee la
+ * sesión (no parpadea de un nombre al otro); «Iniciar sesión» a `/ingresar` sin sesión o con la sesión anónima del
+ * teléfono, que no es una cuenta; «Mi cuenta» a `/mi-cuenta` con una cuenta. Solo lee el estado que ya existe: la
+ * portada no crea sesión.
  */
-export function etiquetaAccesoCuenta(tieneSesion: boolean, esAnonimo: boolean): string {
-  return tieneSesion && !esAnonimo ? 'Mi cuenta' : 'Iniciar sesión';
+export function accesoCuenta(cargando: boolean, tieneSesion: boolean, esAnonimo: boolean): AccesoCuenta | null {
+  if (cargando) return null;
+  return tieneSesion && !esAnonimo
+    ? { estado: 'cuenta', etiqueta: 'Mi cuenta', ruta: '/mi-cuenta' }
+    : { estado: 'ingresar', etiqueta: 'Iniciar sesión', ruta: '/ingresar' };
 }
 
 /**
  * Héroe de la portada (la primera impresión): el símbolo de QTPillo animado y las letras centrados, una sola frase de
  * propósito, el CTA «Reportar» (`qx-boton-reportar`, la acción dominante) y dos accesos directos debajo: «Consultar
- * infracciones» (`/infracciones`) y la cuenta («Iniciar sesión» o «Mi cuenta», `/mi-cuenta`). Detrás, anillos que se
- * expanden desde el ojo como la lente de una cámara (decorativos, sin animación con movimiento reducido).
+ * infracciones» (`/infracciones`) y la cuenta (`accesoCuenta`: «Iniciar sesión» a `/ingresar` o «Mi cuenta» a
+ * `/mi-cuenta`; mientras se lee la sesión, su hueco queda reservado). Detrás, anillos que se expanden desde el ojo como
+ * la lente de una cámara (decorativos, sin animación con movimiento reducido).
  */
 @Component({
   selector: 'qx-heroe',
@@ -40,9 +53,13 @@ export function etiquetaAccesoCuenta(tieneSesion: boolean, esAnonimo: boolean): 
           <a routerLink="/infracciones" data-testid="lnk-infracciones">
             <ng-icon name="lucideBookOpen" size="22" strokeWidth="1.5" aria-hidden="true" />Consultar infracciones
           </a>
-          <a routerLink="/mi-cuenta" data-testid="nav-mi-cuenta">
-            <ng-icon name="lucideUserRound" size="22" strokeWidth="1.5" aria-hidden="true" />{{ etiquetaCuenta() }}
-          </a>
+          @if (acceso(); as cuenta) {
+            <a [routerLink]="cuenta.ruta" data-testid="nav-mi-cuenta" [attr.data-estado]="cuenta.estado">
+              <ng-icon name="lucideUserRound" size="22" strokeWidth="1.5" aria-hidden="true" />{{ cuenta.etiqueta }}
+            </a>
+          } @else {
+            <span class="reserva" aria-hidden="true" data-testid="reserva-acceso-cuenta"></span>
+          }
         </nav>
       </div>
     </section>
@@ -70,6 +87,7 @@ export function etiquetaAccesoCuenta(tieneSesion: boolean, esAnonimo: boolean): 
     }
     .rapidos a:hover { border-color: var(--qx-text-link); color: var(--qx-text-link); transform: translateY(-1px); }
     .rapidos ng-icon { flex: none; color: var(--qx-text-link); }
+    .reserva { min-height: 52px; }
     /* Anillos de lente desde el ojo del símbolo */
     .anillos { position: absolute; z-index: -1; left: 50%; top: clamp(70px, 17vw, 108px); width: 0; height: 0; }
     .anillos i {
@@ -103,5 +121,5 @@ export class HeroeComponent {
 
   /** El CTA está señalado: el símbolo abre el ojo. */
   protected readonly atento = signal(false);
-  protected readonly etiquetaCuenta = computed(() => etiquetaAccesoCuenta(this.sesion.tieneSesion(), this.sesion.esAnonimo()));
+  protected readonly acceso = computed(() => accesoCuenta(this.sesion.cargando(), this.sesion.tieneSesion(), this.sesion.esAnonimo()));
 }

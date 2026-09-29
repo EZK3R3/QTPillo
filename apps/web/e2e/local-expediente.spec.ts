@@ -494,7 +494,7 @@ test.describe('local: backoffice con el validador del seed y decisión firmada p
   async function entrar(page: Page, volver: string): Promise<void> {
     await page.goto(`/entrar?volver=${encodeURIComponent(volver)}`);
     await page.getByTestId('input-correo').fill(credenciales['E2E_VALIDADOR_EMAIL'] ?? '');
-    await page.getByTestId('input-contrasena').fill(credenciales['E2E_VALIDADOR_PASSWORD'] ?? '');
+    await page.getByTestId('input-contrasena-entrar').fill(credenciales['E2E_VALIDADOR_PASSWORD'] ?? '');
     await page.getByTestId('btn-entrar').click();
   }
 

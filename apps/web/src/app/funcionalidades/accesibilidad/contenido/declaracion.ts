@@ -2,13 +2,13 @@ import type { DocumentoLegal } from '../../../compartido/ui/documento-legal.logi
 
 /**
  * Declaración de accesibilidad de QTPillo (Resolución 1519 de 2020 del MinTIC, Anexo 1, como modelo). Su versión y la
- * huella SHA-256 de cada versión publicada están fijadas en `accesibilidad.component.spec.ts`: un texto nuevo exige una
- * versión nueva, nunca reescribir una publicada.
+ * huella SHA-256 de cada versión publicada están fijadas en `accesibilidad.component.spec.ts` (`PUBLICADAS`): un texto
+ * nuevo exige una versión nueva con su huella, nunca reescribir una publicada.
  */
 export const DECLARACION_ACCESIBILIDAD: DocumentoLegal = {
   id: 'declaracion-accesibilidad',
   titulo: 'Declaración de accesibilidad de QTPillo',
-  version: '1.1',
+  version: '1.2',
   vigenteDesde: '2026-09-29',
   esencial: [
     'Queremos que cualquier persona pueda usar QTPillo, con o sin discapacidad.',
@@ -41,7 +41,7 @@ QTPillo es un piloto y no es una entidad pública. Aplicamos estas normas como r
 - **QTPillo es parcialmente conforme con las WCAG 2.1, nivel AA.** Esto quiere decir que algunas partes todavía no cumplen del todo o no las hemos evaluado por completo.
 - La evaluación es una autoevaluación del equipo del piloto con pruebas automáticas.
 - Todavía no hemos hecho una auditoría externa ni pruebas con personas usuarias con discapacidad.
-- Esta declaración cubre el portal ciudadano: la portada, el reporte, «Mis reportes», «Mi cuenta», la verificación pública y las páginas informativas. El área de revisión del personal sigue las mismas pautas y tiene los mismos ajustes de accesibilidad, pero tiene limitaciones propias.
+- Esta declaración cubre el portal ciudadano: la portada, el reporte, «Mis reportes», «Mi cuenta», el ingreso, la creación de la cuenta, la recuperación de la contraseña, la verificación pública y las páginas informativas. El área de revisión del personal sigue las mismas pautas y tiene los mismos ajustes de accesibilidad, pero tiene limitaciones propias.
 
 ## Qué comprobamos y cómo
 
@@ -54,6 +54,7 @@ QTPillo es un piloto y no es una entidad pública. Aplicamos estas normas como r
 - **Idioma:** las páginas declaran el español de Colombia, para que los lectores de pantalla pronuncien bien.
 - **Color:** el color nunca es la única forma de dar información. Cada estado tiene su texto.
 - **Mensajes:** los errores y los cambios importantes se anuncian a los lectores de pantalla.
+- **Formularios de la cuenta:** cada campo tiene una etiqueta visible, cada error queda unido a su campo y en cada paso el foco va a su título. Puedes pegar el correo, la contraseña y el código, usar el gestor de contraseñas de tu navegador, mostrar u ocultar la contraseña y saber si está activado Bloq Mayús. No te pedimos escribir la contraseña dos veces para confirmarla, y en los pasos siguientes tu correo aparece ya escrito. Así atendemos los criterios 3.3.7 (entrada redundante) y 3.3.8 (autenticación accesible, mínima) de las WCAG 2.2.
 - **Gráficas:** las gráficas tienen un texto o una tabla con los mismos datos.
 
 ## Ajustes disponibles en QTPillo
@@ -97,13 +98,13 @@ La zona de la foto es un botón. Su nombre te dice qué hacer y cuántos vehícu
 - **Escuchar la página:** la voz de tu dispositivo depende de las voces que tenga instaladas. La voz de QTPillo necesita conexión a internet.
 - **Revisión con lectores de pantalla:** todavía no hemos revisado a mano QTPillo con TalkBack ni con VoiceOver.
 - **Lector de códigos QR:** necesita la cámara. Puedes escribir el número de expediente en su lugar.
-- **Correo para entrar a tu cuenta:** llega en inglés, con el formato estándar del proveedor, y trae un enlace para entrar. Durante el piloto puede no llegarte, porque el servicio de correo tiene un cupo bajo y solo entrega a direcciones autorizadas.
+- **Correos de la cuenta:** están en español y en formato simple, con el código y el enlace también escritos como texto. El código y el enlace vencen en 1 hora: si no alcanzas a usarlos, pide otro. Durante el piloto, el cupo de envíos es limitado y un correo puede tardar.
 - **PDF de la verificación:** el archivo que guardas desde la página de verificación lo genera tu navegador y puede no ser accesible.
 - **Área de revisión del personal:** el mapa de calor tiene una tabla alternativa, pero el mapa no es accesible por completo.
 
 ## Cómo reportar una barrera
 
-- Escribe a accesibilidad@qtpillo.example o usa los canales de «Atención a la ciudadanía». Son canales de demostración: todavía no reciben mensajes.
+- Escribe a accesibilidad@qtpillo.com o usa los canales de «Atención a la ciudadanía».
 - Cuéntanos en qué página estabas, qué intentabas hacer, qué pasó, qué dispositivo y navegador usas y, si usas alguna, qué tecnología de apoyo.
 - Te respondemos en máximo 15 días hábiles (Ley 1755 de 2015, artículo 14). Si necesitamos más tiempo, te avisamos antes de que venza el plazo y te decimos cuándo responderemos.
 - Si la barrera te impide hacer algo, te orientamos para hacerlo por otro medio.

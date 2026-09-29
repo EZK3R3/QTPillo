@@ -3,18 +3,21 @@ import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, afterNextRe
 import { CaptchaComponent, pedidorCaptcha } from '../../compartido/captcha/captcha.component';
 import { SesionService, type TipoCodigoCorreo } from '../../compartido/clientes/sesion.service';
 import { BotonComponent } from '../../compartido/ui/boton.component';
-import { TEXTO_ENLACE_O_CODIGO, normalizarCodigo, resultadoCodigo, type ErrorCuentaHumano } from './cuenta.logica';
+import { traducirErrorVerificacion } from '../credenciales/credenciales.logica';
+import { TEXTO_ENLACE_O_CODIGO, normalizarCodigo, type ErrorCuentaHumano } from './cuenta.logica';
 
 /**
- * Formulario del código de 6 dígitos (DA-18): `email` para entrar con una cuenta existente, `email_change` para
- * confirmar el correo recién vinculado. Valida el formato sin llamar a Auth, pide el token del CAPTCHA
- * (`verificar`) si el puerto está activo y traduce el error sin revelar si la cuenta existe. Toma el foco al
- * aparecer (cambio de formulario).
+ * Formulario del código de 6 dígitos (DA-18, DA-76): `email` confirma el alta o el correo de una cuenta que entra sin
+ * haberlo confirmado, `email_change` confirma el correo de la sesión anónima que se convierte en cuenta. Valida el
+ * formato sin llamar a Auth (`ACC-CODIGO-FORMATO`), pide el token del CAPTCHA (`verificar`) si el puerto está activo y
+ * traduce el error con `traducirErrorVerificacion`: vencido, usado, inválido o de una cuenta inexistente → el mismo
+ * `ACC-CODIGO`. Por defecto toma el foco al aparecer; una página que enfoca el encabezado de su paso lo apaga con
+ * `enfocarAlAparecer = false`.
  *
  * `verificado` se emite solo si el formulario sigue montado: `SesionService.verificarCodigo` cambia la sesión
  * (`usuario()`) antes de resolver, y un padre que retire este formulario con ese cambio ya no puede recibir el
- * output (emitir sobre un `OutputRef` destruido solo produce el aviso NG0953). Ese padre debe reaccionar al
- * estado de la sesión, como hace `qx-mi-cuenta`.
+ * output (emitir sobre un `OutputRef` destruido solo produce el aviso NG0953). Ese padre debe reaccionar a la
+ * transición de la sesión (`alTransitarCuenta`).
  */
 @Component({
   selector: 'qx-form-codigo',
@@ -35,6 +38,7 @@ import { TEXTO_ENLACE_O_CODIGO, normalizarCodigo, resultadoCodigo, type ErrorCue
           [value]="codigo()"
           (input)="codigo.set(valor($event))"
           [disabled]="bloqueado()"
+          [attr.aria-invalid]="error() ? 'true' : null"
           aria-describedby="error-codigo-cuenta"
           data-testid="input-codigo-cuenta"
         />
@@ -59,6 +63,7 @@ import { TEXTO_ENLACE_O_CODIGO, normalizarCodigo, resultadoCodigo, type ErrorCue
       border-radius: var(--qx-radius); background: var(--qx-bg); color: var(--qx-text);
       font-family: var(--qx-font-mono); font-size: var(--qx-size-h3); letter-spacing: 0.2em;
     }
+    input[aria-invalid='true'] { border-color: var(--qx-danger); }
     input:disabled { opacity: 0.55; }
     .error { margin: 0; min-height: 1.5em; color: var(--qx-danger); font-size: var(--qx-size-sm); }
     .codigo { font-family: var(--qx-font-mono); }
@@ -68,8 +73,10 @@ export class FormCodigoComponent {
   /** Correo al que se envió el código (el que se verifica). */
   readonly correo = input.required<string>();
   readonly tipo = input<TipoCodigoCorreo>('email');
-  /** Bloqueado hasta que la persona confirme un aviso previo (p. ej. envíos pendientes de la sesión anónima). */
+  /** Bloqueado hasta que la persona confirme un aviso previo. */
   readonly bloqueado = input(false);
+  /** Lleva el foco al campo al aparecer; `false` cuando la página enfoca el encabezado de su paso (AC-14). */
+  readonly enfocarAlAparecer = input(true);
 
   readonly verificado = output<void>();
 
@@ -85,7 +92,9 @@ export class FormCodigoComponent {
   private destruido = false;
 
   constructor() {
-    afterNextRender(() => this.campo().nativeElement.focus());
+    afterNextRender(() => {
+      if (this.enfocarAlAparecer()) this.campo().nativeElement.focus();
+    });
     inject(DestroyRef).onDestroy(() => (this.destruido = true));
   }
 
@@ -99,6 +108,7 @@ export class FormCodigoComponent {
     const normalizado = normalizarCodigo(this.codigo());
     if (!normalizado.valido) {
       this.error.set(normalizado.error);
+      this.campo().nativeElement.focus();
       return;
     }
     this.verificando.set(true);
@@ -110,7 +120,7 @@ export class FormCodigoComponent {
       // La sesión ya cambió dentro de verificarCodigo: si ese cambio retiró este formulario, no hay a quién avisar.
       if (!this.destruido) this.verificado.emit();
     } catch (e) {
-      this.error.set(resultadoCodigo(e));
+      this.error.set(traducirErrorVerificacion(e, 'codigo'));
     } finally {
       this.verificando.set(false);
     }

@@ -3,6 +3,8 @@ import { resolve } from 'node:path';
 
 import AxeBuilder from '@axe-core/playwright';
 import type { Page, Route } from '@playwright/test';
+
+import { VERSION_POLITICA_PRIVACIDAD } from '../../src/app/compartido/privacidad/privacidad.logica';
 import { emularEsquema } from './esquema';
 
 /**
@@ -361,9 +363,12 @@ export const CLAVE_ACCESIBILIDAD = 'qtpillo.accesibilidad';
  * «Solo lo necesario» con la política vigente: el texto exacto que escribe `serializar` (esos cuatro campos, en ese
  * orden). `leerDecision` rechaza cualquier otra forma, y con ella la franja de privacidad no se pinta.
  */
-export const DECISION_SOLO_NECESARIO = '{"esquema":1,"version_politica":"1.0","decidido_en":"2026-09-27T00:00:00.000Z","medicion":false}';
-/** Permiso expreso de medición anónima con la política vigente (misma forma exacta). */
-export const DECISION_MEDICION = '{"esquema":1,"version_politica":"1.0","decidido_en":"2026-09-27T00:00:00.000Z","medicion":true}';
+export const DECISION_SOLO_NECESARIO = `{"esquema":1,"version_politica":"${VERSION_POLITICA_PRIVACIDAD}","decidido_en":"2026-09-27T00:00:00.000Z","medicion":false}`;
+/**
+ * Permiso expreso de medición anónima con la política vigente (misma forma exacta). Un permiso dado con otra versión
+ * no vale (`decisionVigente`): la versión sale de la constante, nunca de un literal.
+ */
+export const DECISION_MEDICION = `{"esquema":1,"version_politica":"${VERSION_POLITICA_PRIVACIDAD}","decidido_en":"2026-09-27T00:00:00.000Z","medicion":true}`;
 
 /**
  * Siembra la decisión de privacidad antes de cada carga (`addInitScript`): para los specs que NO prueban la franja.

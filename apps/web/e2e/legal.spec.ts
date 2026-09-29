@@ -140,6 +140,26 @@ test.describe('franja de privacidad (R2.3-R2.5, D5)', () => {
     await expect(page.getByTestId('eleccion-estado')).toContainText(`con la versión ${POLITICA.version} de la Política de privacidad`);
   });
 
+  test('AC-13 E13.2: un permiso de medición dado con otra versión de la política vuelve a preguntarse; con la vigente, no; «Solo lo necesario» vale con cualquiera', async ({ page }) => {
+    const decision = (version: string, medicion: boolean) =>
+      JSON.stringify({ esquema: 1, version_politica: version, decidido_en: '2026-09-27T00:00:00.000Z', medicion });
+    const casos: readonly (readonly [string, string, 'pendiente' | 'permitida' | 'solo_necesario'])[] = [
+      ['permiso con la versión anterior', decision('1.1', true), 'pendiente'],
+      ['permiso con la versión vigente', decision(POLITICA.version, true), 'permitida'],
+      ['«Solo lo necesario» con la versión anterior', decision('1.1', false), 'solo_necesario'],
+    ];
+    for (const [nombre, texto, estado] of casos) {
+      await page.goto('/privacidad');
+      await page.evaluate(([clave, valor]) => localStorage.setItem(clave, valor), [CLAVE_PRIVACIDAD, texto] as const);
+      await page.goto('/');
+      await expect(page.getByTestId('pantalla-inicio'), nombre).toBeVisible();
+      if (estado === 'pendiente') await expect(page.getByTestId('franja-privacidad'), `${nombre}: la franja vuelve a preguntar`).toBeVisible();
+      else await expect(page.getByTestId('franja-privacidad'), `${nombre}: sin franja`).toHaveCount(0);
+      await page.goto('/privacidad');
+      await expect(page.getByTestId('privacidad-eleccion'), nombre).toHaveAttribute('data-estado', estado);
+    }
+  });
+
   test('con Global Privacy Control no hay franja ni pregunta: la medición queda apagada y no se escribe ninguna decisión', async ({ page }) => {
     await activarGpc(page);
     await page.goto('/', { waitUntil: 'networkidle' });
@@ -212,14 +232,19 @@ test.describe('Centro de privacidad /privacidad (R2.6-R2.8)', () => {
 
     await expect(page.getByTestId('privacidad-cookies')).toHaveAttribute('data-cantidad', '0');
     await expect(page.getByTestId('privacidad-cookies')).toContainText('En este navegador no hay ninguna cookie de este sitio.');
+    // El rótulo del navegador («cookies y datos de sitios») y la cookie técnica de Cloudflare en el dominio de Supabase.
+    await expect(page.getByTestId('privacidad-cookies')).toContainText('cookies y datos de sitios');
+    await expect(page.getByTestId('privacidad-cookies')).toContainText('__cf_bm');
     expect(await context.cookies(), 'ninguna cookie del sitio').toEqual([]);
     await expect(page.getByTestId('privacidad-cola')).toHaveAttribute('data-pendientes', '0');
 
-    for (const tercero of ['quipux', 'supabase', 'hostinger', 'ia-quipux', 'open-meteo', 'overpass']) {
+    for (const tercero of ['quipux', 'supabase', 'resend', 'hostinger', 'ia-quipux', 'open-meteo', 'overpass']) {
       await expect(page.getByTestId(`tercero-${tercero}`), tercero).toBeVisible();
     }
     await expect(page.getByTestId('tercero-turnstile'), 'Turnstile solo con el CAPTCHA activo').toHaveCount(0);
     await expect(page.getByTestId('tercero-supabase')).toContainText('us-east-2');
+    await expect(page.getByTestId('tercero-resend')).toContainText('no-reply@qtpillo.com');
+    await expect(page.getByTestId('tercero-resend')).toContainText('us-east-1');
 
     for (const [testid, ruta] of [
       ['enlace-politica', '/privacidad/politica'],
@@ -257,7 +282,7 @@ test.describe('Centro de privacidad /privacidad (R2.6-R2.8)', () => {
     };
     expect(copia.version).toBe(1);
     expect(copia.sesion).toEqual({ tipo: 'anonima' });
-    expect(copia.privacidad).toEqual({ medicion: false, decidido_en: '2026-09-27T00:00:00.000Z', version_politica: '1.0' });
+    expect(copia.privacidad).toEqual({ medicion: false, decidido_en: '2026-09-27T00:00:00.000Z', version_politica: POLITICA.version });
     expect(copia.cola).toEqual({ pendientes: 0, entradas: [] });
     expect(copia.almacenamiento).toContainEqual(expect.objectContaining({ clave: 'sb-<ref>-auth-token', almacen: 'localStorage', presente: true }));
     await expect(page.getByTestId('privacidad-mensaje')).toContainText(`Descargamos la copia en este dispositivo: ${descarga.suggestedFilename()}.`);
@@ -329,7 +354,7 @@ test.describe('Centro de privacidad /privacidad (R2.6-R2.8)', () => {
     await expect(dialogo).toContainText('¿Borrar todo lo de QTPillo en este dispositivo?');
     await expect(dialogo).toContainText('Ninguno');
     await expect(dialogo).toContainText('Es anónima: perderás el acceso a tus reportes desde este dispositivo');
-    await expect(page.getByTestId('dialogo-aviso')).toContainText('vincula tu correo en «Mi cuenta» antes de borrar');
+    await expect(page.getByTestId('dialogo-aviso')).toContainText('crea tu cuenta antes de borrar');
     await page.getByTestId('dialogo-cancelar').click();
     await expect(dialogo).toHaveCount(0);
     expect(await volcarAlmacenamiento(page), 'cancelar no borra nada').toBe(antes);
@@ -428,6 +453,20 @@ test.describe('documentos legales (R2.9-R2.12)', () => {
       await page.emulateMedia({ media: 'screen' });
     });
   }
+});
+
+test('Política: el índice lleva a «Cookies y almacenamiento en tu teléfono» sin salir de la página (AC-13 E13.1)', async ({ page }) => {
+  await sembrarDecisionPrivacidad(page);
+  await page.goto('/privacidad/politica');
+  const entrada = page.getByTestId('documento-indice').getByRole('link', { name: 'Cookies y almacenamiento en tu teléfono' });
+  const ancla = ((await entrada.getAttribute('href')) ?? '').split('#')[1] ?? '';
+  expect(ancla, 'la entrada del índice tiene ancla').not.toBe('');
+  const antes = page.url();
+  await entrada.click();
+  await expect(page.locator(`[id="${ancla}"]`)).toBeFocused();
+  await expect(page.locator(`[id="${ancla}"]`)).toContainText('Cookies y almacenamiento en tu teléfono');
+  expect(page.url(), 'el índice no navega').toBe(antes);
+  await expect(page.getByTestId('documento-texto')).toContainText('__cf_bm');
 });
 
 // ── Consentimiento de /reportar ─────────────────────────────────────────────────────────────

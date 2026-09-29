@@ -4,12 +4,8 @@ import { expect, test, type Page } from '@playwright/test';
 import {
   CLAVE_RECORDATORIO,
   CLAVE_SESION,
-  CODIGO_VALIDO,
   CONFIGURADO,
-  CORREO,
-  MENSAJE_ACCESO_PORTADA,
   UID,
-  UID_CUENTA_NUEVA,
   VOCABULARIO_MOTOR,
   historialSintetico,
   PORCENTAJE,
@@ -92,7 +88,9 @@ test.describe('portada: propuesta de valor y accesos (E3)', () => {
     await expect(principal.getByTestId('btn-reportar')).toHaveCount(1);
     await expect(principal.getByTestId('btn-reportar')).toBeInViewport();
     await expect(heroe.getByTestId('lnk-infracciones')).toHaveAttribute('href', '/infracciones');
-    await expect(heroe.getByTestId('nav-mi-cuenta')).toHaveAttribute('href', '/mi-cuenta');
+    // Sin sesión, el acceso a la cuenta lleva a iniciar sesión (como `qx-boton-cuenta`); con una cuenta, a /mi-cuenta.
+    await expect(heroe.getByTestId('nav-mi-cuenta')).toHaveAttribute('href', '/ingresar');
+    await expect(heroe.getByTestId('nav-mi-cuenta')).toHaveAttribute('data-estado', 'ingresar');
     await expect(heroe.getByTestId('nav-mi-cuenta')).toHaveText('Iniciar sesión');
     // Fuera del panel de acceso (diferido `on idle`, con sus propios controles), el único botón es «Reportar».
     await expect(principal.getByTestId('panel-acceso')).toHaveAttribute('data-estado', 'sin_sesion');
@@ -175,13 +173,17 @@ test.describe('portada: propuesta de valor y accesos (E3)', () => {
 test.describe('portada hub: panel de acceso por estado (S1–S4, S11)', () => {
   test.skip(() => !CONFIGURADO, 'Falta apps/web/.env (la clave de la sesión sale de PUBLIC_SUPABASE_URL)');
 
-  test('S1 sin sesión: panel sin_sesion, CTA y 4 accesos; ninguna petición a /auth/v1/* ni a v_mis_reportes hasta enviar; axe claro/oscuro', async ({ page }) => {
+  test('S1 sin sesión: panel sin_sesion con «Iniciar sesión» y «Crear cuenta», CTA y 4 accesos; ninguna petición a /auth/v1/* ni a v_mis_reportes; axe claro/oscuro', async ({ page }) => {
     const registro = await interceptarPortal(page, { perfil: null });
     await page.goto('/', { waitUntil: 'networkidle' });
     const panel = page.getByTestId('panel-acceso');
     await expect(panel).toHaveAttribute('data-estado', 'sin_sesion');
-    await expect(panel.getByTestId('input-correo-portada')).toBeVisible();
-    await expect(panel.getByTestId('btn-enviar-acceso')).toHaveText(/Enviarme el enlace o código/);
+    await expect(panel.getByTestId('lnk-ingresar-portada')).toHaveText(/Iniciar sesión/);
+    await expect(panel.getByTestId('lnk-ingresar-portada')).toHaveAttribute('href', '/ingresar');
+    await expect(panel.getByTestId('lnk-crear-cuenta-portada')).toHaveText(/Crear cuenta/);
+    await expect(panel.getByTestId('lnk-crear-cuenta-portada')).toHaveAttribute('href', '/crear-cuenta');
+    await expect(panel.getByTestId('input-correo-portada'), 'el panel no pide el correo').toHaveCount(0);
+    await expect(panel.getByTestId('btn-enviar-acceso'), 'ni envía nada desde la portada').toHaveCount(0);
     await expect(page.getByTestId('btn-reportar')).toBeVisible();
     for (const [testid, href] of [
       ['lnk-mis-reportes', '/mis-reportes'],
@@ -201,51 +203,26 @@ test.describe('portada hub: panel de acceso por estado (S1–S4, S11)', () => {
     expect(await violacionesClaroYOscuro(page)).toEqual([]);
   });
 
-  test('S2 entrar o crear cuenta: un solo POST /otp con create_user y redirect a /mi-cuenta, mensaje neutro, código correcto → sesión y /mis-reportes', async ({ page }) => {
+  test('S2 los enlaces del panel llevan a /crear-cuenta y /ingresar sin llamar a Auth ni crear sesión', async ({ page }) => {
     const registro = await interceptarPortal(page, { perfil: null, filas: [] });
     await page.goto('/');
     const panel = page.getByTestId('panel-acceso');
     await expect(panel).toHaveAttribute('data-estado', 'sin_sesion');
-
-    // Correo inválido: se valida en el cliente y Auth no se toca.
-    await panel.getByTestId('input-correo-portada').fill('no-es-un-correo');
-    await panel.getByTestId('btn-enviar-acceso').click();
-    await expect(panel.getByTestId('error-acceso-portada')).toContainText('ACC-DATOS');
-    expect(registro.auth).toEqual([]);
-
-    await panel.getByTestId('input-correo-portada').fill(CORREO);
-    await panel.getByTestId('btn-enviar-acceso').click();
-    await expect(panel.getByTestId('aviso-acceso-enviado')).toContainText(MENSAJE_ACCESO_PORTADA);
-    await expect(panel.getByTestId('form-codigo-cuenta')).toHaveAttribute('data-tipo', 'email');
-    expect(registro.auth.filter((a) => a.startsWith('POST'))).toEqual(['POST /auth/v1/otp']);
-    expect(registro.otp[0]).toMatchObject({ email: CORREO, create_user: true });
-    expect(registro.otp[0]?.gotrue_meta_security?.captcha_token, 'sin CAPTCHA activo no se envía token').toBeUndefined();
-    const origen = new URL(page.url()).origin;
-    expect(new URL(registro.otpUrls[0] ?? '').searchParams.get('redirect_to')).toBe(`${origen}/mi-cuenta`);
     expect(await volcarDom(page)).not.toMatch(VOCABULARIO_MOTOR);
     expect(await violacionesSerias(page)).toEqual([]);
 
-    await panel.getByTestId('input-codigo-cuenta').fill(CODIGO_VALIDO);
-    await panel.getByTestId('btn-verificar-codigo').click();
-    await expect(page).toHaveURL(/\/mis-reportes$/, { timeout: 15_000 });
-    const guardada = await page.evaluate((k) => localStorage.getItem(k), CLAVE_SESION);
-    expect((JSON.parse(guardada ?? '{}') as { user?: { id?: string; is_anonymous?: boolean } }).user).toMatchObject({ id: UID_CUENTA_NUEVA, is_anonymous: false });
-    expect(registro.verify).toEqual([expect.objectContaining({ email: CORREO, token: CODIGO_VALIDO, type: 'email' })]);
-    expect(registro.auth.filter((a) => a === 'POST /auth/v1/signup'), 'ningún alta anónima').toEqual([]);
+    await panel.getByTestId('lnk-crear-cuenta-portada').click();
+    await expect(page).toHaveURL(/\/crear-cuenta$/);
+    await expect(page.getByTestId('pantalla-crear-cuenta')).toHaveAttribute('data-paso', 'datos');
+    await page.goBack();
+    await page.getByTestId('panel-acceso').getByTestId('lnk-ingresar-portada').click();
+    await expect(page).toHaveURL(/\/ingresar$/);
+    await expect(page.getByTestId('form-ingresar')).toBeVisible();
+    expect(registro.auth.filter((a) => !a.startsWith('GET')), 'ninguna escritura en Auth').toEqual([]);
+    expect(await page.evaluate((k) => localStorage.getItem(k), CLAVE_SESION)).toBeNull();
   });
 
-  test('S2 mensaje neutro único: un límite de Auth (429) muestra el mismo texto y el mismo formulario', async ({ page }) => {
-    await interceptarPortal(page, { perfil: null, otpEstado: 429 });
-    await page.goto('/');
-    const panel = page.getByTestId('panel-acceso');
-    await panel.getByTestId('input-correo-portada').fill('otra.persona@example.com');
-    await panel.getByTestId('btn-enviar-acceso').click();
-    await expect(panel.getByTestId('aviso-acceso-enviado')).toHaveText(MENSAJE_ACCESO_PORTADA);
-    await expect(panel.getByTestId('form-codigo-cuenta')).toBeVisible();
-    await expect(panel).not.toContainText(/existe|registrad|límite|limite|rate/i);
-  });
-
-  test('S3 sesión anónima: conteo de v_mis_reportes con HEAD, vincular correo en el panel, sin crear otra sesión; axe claro/oscuro', async ({ page }) => {
+  test('S3 sesión anónima: conteo de v_mis_reportes con HEAD, invitación a crear la cuenta con esa cifra, sin crear otra sesión; axe claro/oscuro', async ({ page }) => {
     const registro = await interceptarPortal(page, { perfil: 'anonima', filas: historialSintetico() });
     await inyectarSesion(page, 'anonima');
     await page.goto('/');
@@ -253,7 +230,11 @@ test.describe('portada hub: panel de acceso por estado (S1–S4, S11)', () => {
     await expect(panel).toHaveAttribute('data-estado', 'anonima');
     await expect(panel.getByTestId('resumen-portada')).toHaveAttribute('data-total', '7');
     await expect(panel.getByTestId('resumen-portada')).toHaveText('Tienes 7 reportes ligados a este teléfono.');
-    await expect(panel.getByTestId('vincular-correo')).toBeVisible();
+    const invitacion = panel.getByTestId('invitacion-cuenta');
+    await expect(invitacion).toContainText('Crea tu cuenta para conservar tus 7 reportes');
+    await expect(invitacion.getByTestId('lnk-crear-cuenta-invitacion')).toHaveAttribute('href', '/crear-cuenta?volver=%2Fmis-reportes');
+    await expect(invitacion.getByTestId('lnk-ingresar-invitacion')).toHaveAttribute('href', '/ingresar?volver=%2Fmis-reportes');
+    await expect(invitacion.getByTestId('lnk-ingresar-invitacion')).toHaveText(/Ya tengo cuenta/);
     await expect(panel.getByTestId('lnk-historial-portada')).toHaveAttribute('href', '/mis-reportes');
     expect(registro.misReportes).toEqual(['HEAD select=reporte_id']);
     expect(registro.auth.filter((a) => a.startsWith('POST'))).toEqual([]);

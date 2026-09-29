@@ -1,6 +1,7 @@
 # `compartido/captcha` — puerto del CAPTCHA (DA-19)
 
-Las pantallas que crean una sesión o entran piden un token por `PUERTO_CAPTCHA` y se lo pasan a `SesionService`;
+Las pantallas que crean una sesión, entran, piden un correo de Auth o verifican su código o su enlace piden un token por
+`PUERTO_CAPTCHA` y se lo pasan a `SesionService`;
 nunca hablan con el proveedor. Las variables son neutrales (`PUBLIC_CAPTCHA_PROVEEDOR`, `PUBLIC_CAPTCHA_SITE_KEY`) y la
 clave secreta vive solo en la configuración de Auth de Supabase (Attack Protection → CAPTCHA → Turnstile).
 
@@ -17,11 +18,16 @@ clave secreta vive solo en la configuración de Auth de Supabase (Attack Protect
 | pantalla | cuándo | acción |
 |---|---|---|
 | `/reportar`, `/mis-reportes`, `/mis-reportes/:id` | sin sesión persistida y puerto activo, antes de `asegurarSesion(token)` | `anonimo` |
+| `/ingresar` | antes de `entrarConContrasena`; al reenviar la confirmación (`reenviarCorreo('signup', …)`); en el código (`verificarCodigo`, desde `qx-form-codigo`) | `contrasena`, `otp`, `verificar` |
+| `/crear-cuenta` | antes de `registrarse` y de `reenviarCorreo`; en el código | `otp`, `verificar` |
+| `/recuperar-contrasena` | antes de `pedirRecuperacion`; antes de `verificarCodigo(…, 'recovery', …)` | `otp`, `verificar` |
+| `/restablecer-contrasena`, `/confirmar-correo` | al pulsar el botón, antes de `verificarEnlace` | `verificar` |
 | `/entrar` | antes de `entrarConContrasena` y `entrarConEnlace` | `contrasena`, `otp` |
-| `/mi-cuenta` (y el código de `qx-vincular-correo`) | antes de `entrarConEnlace` y de `verificarCodigo` | `otp`, `verificar` |
 
-`updateUser` (vincular correo) no lleva token. `SesionService` añade `options.captchaToken` solo cuando recibe un token
-(`opcionesCaptcha`).
+`convertirAnonima`, `fijarContrasena` (`updateUser`) y `releerSesion` (`refreshSession`) no llevan token: la sesión ya
+existe. `SesionService` añade `options.captchaToken` solo cuando recibe un token (`opcionesCaptcha`). Con el CAPTCHA
+activo en Auth, el inicio de sesión por contraseña también exige el token: los clientes que entran así sin navegador
+(simulador, simulador externo, e2e contra el remoto) deben adaptarse antes de activarlo.
 
 ## Sin clave (E8.1)
 

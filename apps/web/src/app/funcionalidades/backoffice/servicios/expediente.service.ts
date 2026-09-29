@@ -566,7 +566,7 @@ export class ExpedienteService {
   /**
    * Filas de `vehiculos_reporte` del reporte con un reintento de consulta. Un fallo se distingue
    * de la ausencia real con `consultaFallida`: la pantalla no convierte el error en lista vacía
-   * (CA §2.4; Inspector #7057). El reintento es solo de consulta, nunca de OCR.
+   * (CA §2.4; Inspector 7057). El reintento es solo de consulta, nunca de OCR.
    */
   private async vehiculos(id: string) {
     const consulta = () =>

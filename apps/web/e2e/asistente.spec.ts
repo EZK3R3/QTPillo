@@ -478,7 +478,17 @@ test.describe('asistente en la interfaz ciudadana', () => {
     await expect(page.getByTestId('asistente-mensaje-persona')).toHaveCount(1);
     await expect(ultimaRespuesta(page).getByTestId('asistente-respuesta-texto')).toHaveText('Te explico cómo reportar.');
 
-    const ocultas = ['/reportar', '/verificar/QTP-2026-000104', ...(SUPERFICIE === 'todo' ? ['/entrar'] : [])];
+    // DA-76: tampoco en las pantallas de credenciales (AC-13 E13.4).
+    const ocultas = [
+      '/reportar',
+      '/verificar/QTP-2026-000104',
+      '/ingresar',
+      '/crear-cuenta',
+      '/recuperar-contrasena',
+      '/restablecer-contrasena',
+      '/confirmar-correo',
+      ...(SUPERFICIE === 'todo' ? ['/entrar'] : []),
+    ];
     for (const ruta of ocultas) {
       await page.goto(ruta, { waitUntil: 'load' });
       await expect(page.locator('main')).toBeAttached();
@@ -535,10 +545,10 @@ test('AS-R02: sin PUBLIC_API_URL no hay lanzador del asistente', async ({ page }
   await expect(page.getByTestId('btn-asistente')).toHaveCount(0);
 });
 
-test('AS-R02: superficie backoffice sin sesión del personal: sin lanzador en /entrar ni en /verificar', async ({ page }) => {
+test('AS-R02: superficie backoffice sin sesión del personal: sin lanzador en /entrar, /verificar ni /recuperar-contrasena', async ({ page }) => {
   test.skip(SUPERFICIE !== 'backoffice' || !API_URL, 'Solo en el build PUBLIC_SUPERFICIE=backoffice con PUBLIC_API_URL');
   await interceptarSupabase(page);
-  for (const ruta of ['/entrar', '/verificar']) {
+  for (const ruta of ['/entrar', '/verificar', '/recuperar-contrasena']) {
     await page.goto(ruta, { waitUntil: 'load' });
     await expect(page.locator('main')).toBeAttached();
     await esperarReposo(page);

@@ -12,7 +12,10 @@ export type Superficie = (typeof SUPERFICIES)[number];
 
 /** Ruta del backoffice que consume el traspaso. */
 export const RUTA_TRASPASO = '/entrar';
-/** Valor de `type` que marca el fragmento como traspaso propio (auth-js no lo procesa: `detectSessionInUrl`). */
+/**
+ * Valor de `type` que marca el fragmento como traspaso propio: solo lo procesa `TraspasoSesionService` (auth-js no
+ * lee la URL: `detectSessionInUrl: false`).
+ */
 export const TIPO_TRASPASO = 'traspaso';
 /**
  * Margen de 120 s del traspaso: antigüedad máxima del enlace medida con `expires_at − expires_in` del propio

@@ -130,24 +130,24 @@ Del lado del servidor: una llamada inválida se descarta (y se cuenta como `herr
 
 ## 5. Conocimiento
 
-`packages/dominio/src/qtpillo_dominio/asistente/conocimiento.json` (versión `2026-09-28`) tiene la forma de `asistente_conocimiento.v1`:
+`packages/dominio/src/qtpillo_dominio/asistente/conocimiento.json` (versión `2026-09-29`) tiene la forma de `asistente_conocimiento.v1`:
 
 - **Mapa de rutas**: 23 rutas, cada una con etiqueta, descripción, audiencia y superficies. Las 17 públicas son exactamente las de `RUTAS_PUBLICAS` (`apps/web/src/app/compartido/institucional/rutas-publicas.ts`), con la misma etiqueta; las 6 del personal son `/backoffice`, `/backoffice/metricas`, `/backoffice/mapa`, `/backoffice/integracion`, `/backoffice/verificar` y `/backoffice/admin/catalogos`.
-- **Fichas**: 53 (38 `publico` y 15 `personal`), cada una con id, título, 3 a 20 palabras clave, contenido en Markdown de 1 600 caracteres como máximo, hasta cuatro enlaces del mapa, una a tres preguntas de seguimiento y una a cuatro fuentes.
+- **Fichas**: 57 (42 `publico` y 15 `personal`), cada una con id, título, 3 a 20 palabras clave, contenido en Markdown de 1 600 caracteres como máximo, hasta cuatro enlaces del mapa, una a tres preguntas de seguimiento y una a cuatro fuentes.
 - **Fuentes trazables**: cada fuente es un archivo del repositorio, opcionalmente con el símbolo o la sección tras `#` (por ejemplo `apps/web/src/app/funcionalidades/como-funciona/contenido/guia.ts#PASOS`). Las fuentes son las pantallas y los textos que la persona ve (guía de uso, estados, privacidad, documentos legales, infracciones, pico y placa, contacto, accesibilidad) y, para el personal, la [guía de estados](guia-estados.md) y los README del backoffice.
 
 **Carga.** El conocimiento se valida al arrancar la API (`crear_app_desde_entorno`): forma, ids de ficha únicos, rutas únicas y cada enlace de ficha presente en el mapa. Un archivo inválido impide arrancar; nunca falla en mitad de una respuesta.
 
 **Audiencias.** Una ficha `publico` la ven todos; una `personal`, solo el personal. Las rutas de una superficie son las de su build; en `backoffice` se suman las públicas, que la web abre en el portal (`PUBLIC_PORTAL_URL`). Con audiencia `publico`, ninguna ficha ni ruta del personal llega al modelo.
 
-**Uso.** El mensaje de sistema estable lleva todas las fichas visibles para la audiencia, hasta 60 000 caracteres (medido: unos 36 KB para el público y 52 KB para el personal). La recuperación léxica, determinista, elige las fuentes y sugerencias del `fin`, los enlaces cuando el texto no trae ninguno y la ficha del modo guía: texto en minúsculas y sin tildes, palabras vacías del español fuera, raíz ligera por sufijos y BM25 sobre campos ponderados (título ×3, palabras clave ×2, contenido ×1), más una bonificación por cada palabra clave completa que aparece en la pregunta; los empates se resuelven por posición en el archivo. Sin índice vectorial.
+**Uso.** El mensaje de sistema estable lleva todas las fichas visibles para la audiencia, hasta 60 000 caracteres (medido: unos 37 700 caracteres de fichas para el público y 52 300 para el personal). La recuperación léxica, determinista, elige las fuentes y sugerencias del `fin`, los enlaces cuando el texto no trae ninguno y la ficha del modo guía: texto en minúsculas y sin tildes, palabras vacías del español fuera, raíz ligera por sufijos y BM25 sobre campos ponderados (título ×3, palabras clave ×2, contenido ×1), más una bonificación por cada palabra clave completa que aparece en la pregunta; los empates se resuelven por posición en el archivo. Sin índice vectorial.
 
 **Reglas de redacción** (las vigila la prueba):
 
 - Lectura fácil: frases cortas, palabras comunes, tuteo, listas con «-» o «1.» y negrita solo para lo clave.
 - Las fichas `publico` no hablan de score, umbrales, pesos, señales, bandas, confianza ni porcentajes, ni dan montos en pesos (esos los calcula la herramienta con el SMLDV vigente).
 - Ninguna ficha nombra D.02 (el casco es C.24 literal e), usa signos de admiración, emojis, tablas ni URLs externas.
-- Están presentes los hechos que el asistente no puede equivocar: casco C.24 literal e, emergencias al 123, no reportar mientras se conduce, canales de demostración dichos como tales, QTPillo no pone multas y la placa no sale del teléfono.
+- Están presentes los hechos que el asistente no puede equivocar: casco C.24 literal e, emergencias al 123, no reportar mientras se conduce, los correos de atención, QTPillo no pone multas, la placa no sale del teléfono y, sobre la cuenta, que es opcional, que se entra con correo y contraseña, que nadie de QTPillo pide la contraseña ni los códigos y que el equipo de validación entra con la misma cuenta y elige ir al backoffice.
 
 **Prueba que lo vigila.** `packages/dominio/tests/test_conocimiento_rutas_dominio.py`, sin red ni base: valida el archivo contra el esquema; compara las rutas públicas con `rutas-publicas.ts` y las del personal con `backoffice.routes.ts` y `admin.routes.ts`; exige que cada ruta la enlace al menos una ficha y que cada enlace sea visible para la audiencia de su ficha; comprueba que cada fuente existe y que el símbolo tras `#` está en ese archivo; aplica las reglas de redacción; y lleva preguntas típicas a la ficha que las responde.
 
@@ -298,9 +298,9 @@ El [informe de evaluación del asistente](../evaluacion/asistente.md) publica lo
 
 | capa | pruebas |
 |---|---|
-| dominio | `packages/dominio/tests/test_asistente_{privacidad,recuperacion,herramientas,instrucciones,enlaces,conversacion}_dominio.py` y `test_conocimiento_rutas_dominio.py`: 296 casos sin red ni base |
+| dominio | `packages/dominio/tests/test_asistente_{privacidad,recuperacion,herramientas,instrucciones,enlaces,conversacion}_dominio.py` y `test_conocimiento_rutas_dominio.py`: 347 casos sin red ni base |
 | adaptador | `packages/adaptadores/tests/test_innti_adaptadores.py`: 87 casos con `httpx.MockTransport` y un servidor HTTP local con keep-alive (texto en streaming, herramientas en varios fragmentos, marcado de herramientas en el texto partido en trozos, plazo del primer byte y reintento sin fragmentos entregados, fin por `length` sin texto, 401 sin reintento, corte a mitad, host no aprobado, tope de bytes, cuerpo gzip o deflate y bomba de compresión, cierre normal que reutiliza la conexión sin apagar el socket, cancelación que apaga el socket y termina el lector, `repr` sin clave) |
-| API | `services/api/tests/test_asistente_api.py` y `test_limites_asistente_api.py`: 44 casos (marco SSE, audiencias, 413/422/429/503, cupo liberado, cupo diario, IPv6 /64, poda, import sin ciclo, log sin contenido); además `test_openapi.py`, `test_configuracion_api.py` y `test_limite_cuerpo.py` |
+| API | `services/api/tests/test_asistente_api.py` y `test_limites_asistente_api.py`: 45 casos (marco SSE, audiencias, 413/422/429/503, cupo liberado, cupo diario, IPv6 /64, poda, import sin ciclo, log sin contenido); además `test_openapi.py`, `test_configuracion_api.py` y `test_limite_cuerpo.py` |
 | web | specs de `apps/web/src/app/compartido/asistente/` (lógica pura ≥ 95 % de cobertura por archivo) y el e2e `apps/web/e2e/asistente.spec.ts`, con el stream simulado |
 
 ---

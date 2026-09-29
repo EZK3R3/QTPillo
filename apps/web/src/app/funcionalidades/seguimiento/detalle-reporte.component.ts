@@ -14,23 +14,24 @@ import { QrCodigoComponent } from '../../compartido/ui/qr-codigo.component';
 import { StateBadgeComponent } from '../../compartido/ui/state-badge.component';
 import { formatearFechaHora } from '../captura/formato';
 import { MENSAJE_CORREO_CONFIRMADO } from '../cuenta/cuenta.logica';
+import { InvitacionCuentaComponent } from '../cuenta/invitacion-cuenta.component';
 import { alTransitarCuenta } from '../cuenta/transicion-cuenta';
 import { explicarEstado } from './linea-tiempo';
 import { ErrorLectura, ReportesService, type DetalleReporte } from './reportes.service';
-import { VincularCorreoComponent } from './vincular-correo.component';
 
 /**
  * `/mis-reportes/:id`: estado con su explicación, línea de tiempo de la lista blanca, la derivada
  * (redactada o miniatura) si existe y el número de expediente (asignado al recibir) en mono con su QR de verificación;
  * una fila sin número (respaldo para datos anteriores) lo dice sin QR.
  * Sin sesión persistida y con el CAPTCHA activo (DA-19) pide el token `anonimo` antes de crear la sesión.
- * `qx-vincular-correo` solo existe mientras la sesión es anónima: al confirmar el correo desaparece con ella y es esta
- * pantalla la que, por la transición de la sesión (`alTransitarCuenta`), muestra «Correo confirmado».
+ * Con la sesión anónima invita a crear una cuenta (`qx-invitacion-cuenta`, DA-76) y vuelve a este reporte; si la
+ * conversión se confirma en otra pestaña, la invitación desaparece con la sesión anónima y la pantalla muestra
+ * «Correo confirmado» (`alTransitarCuenta`).
  */
 @Component({
   selector: 'qx-detalle-reporte',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, NgIcon, AvisoComponent, CaptchaComponent, EsqueletoComponent, EstadoVacioComponent, HashComponent, QrCodigoComponent, StateBadgeComponent, VincularCorreoComponent],
+  imports: [RouterLink, NgIcon, AvisoComponent, CaptchaComponent, EsqueletoComponent, EstadoVacioComponent, HashComponent, QrCodigoComponent, StateBadgeComponent, InvitacionCuentaComponent],
   viewProviders: [provideIcons({ lucideChevronLeft })],
   template: `
     <section class="qx-container-narrow" data-testid="pantalla-detalle-reporte" [attr.data-estado-carga]="carga()">
@@ -106,7 +107,7 @@ import { VincularCorreoComponent } from './vincular-correo.component';
       }
 
       @if (sesion.esAnonimo() && sesion.tieneSesion() && carga() === 'listo') {
-        <qx-vincular-correo />
+        <qx-invitacion-cuenta class="invitacion" [volver]="'/mis-reportes/' + id()" />
       } @else if (correoConfirmado()) {
         <qx-aviso class="aviso-confirmado" tono="success" testid="aviso-correo-confirmado">{{ mensajeConfirmado }}</qx-aviso>
       }
@@ -138,7 +139,8 @@ import { VincularCorreoComponent } from './vincular-correo.component';
     .linea li:last-child .marca { background: var(--qx-text-link); }
     .texto { color: var(--qx-text); }
     time { font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
-    .aviso-confirmado { margin-top: var(--qx-space-6); }
+    .aviso-confirmado, .invitacion { margin-top: var(--qx-space-6); }
+    .invitacion:empty { display: none; }
   `,
 })
 export class DetalleReporteComponent {

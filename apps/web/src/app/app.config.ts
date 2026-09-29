@@ -22,7 +22,7 @@ import { purgarColaDiferida } from './funcionalidades/captura/servicios/purga-di
 export const appConfig: ApplicationConfig = {
   providers: [
     // DA-40: el primer inicializador captura el fragmento de traspaso y lo quita del historial antes de que arranquen
-    // el router y el cliente Supabase (auth-js además lo ignora: `detectSessionInUrl` excluye `type=traspaso`).
+    // el router y el cliente Supabase (auth-js nunca lee la URL: `detectSessionInUrl: false` en `OPCIONES_AUTH`).
     provideAppInitializer(() => {
       inject(TraspasoSesionService).capturar();
     }),

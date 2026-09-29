@@ -10,7 +10,8 @@ import { BACKOFFICE_URL, SUPERFICIE } from './fixtures/superficie';
  *
  * - **B1** (sin inicio de sesión): Auth y PostgREST interceptados con `page.route`; el fragmento se construye en la
  *   prueba con la sesión sintética de `fixtures/portal-ciudadano.ts`. Cubre los rechazos (antiguo, sin
- *   `refresh_token`, fuera de `/entrar`, el primer `refreshSession` fallido) y que un enlace mágico sigue en auth-js.
+ *   `refresh_token`, fuera de `/entrar`, el primer `refreshSession` fallido) y que un `#access_token` sin `type=traspaso` no crea
+ *   sesión (los enlaces de los correos llevan `token_hash`).
  * - **B2** (un inicio de sesión real con `validador@qtpillo.dev`, escritorio): la superficie `todo` con
  *   `PUBLIC_BACKOFFICE_URL` igual al origen del propio servidor (`ng serve --port 4210` y `baseURL` en 4210), de modo
  *   que «Ir al backoffice» recorre el camino de otro dominio (`location.assign` con fragmento) sin desplegar dos
@@ -107,7 +108,7 @@ async function violacionesSerias(page: Page): Promise<string[]> {
   return resultado.violations.filter((v) => IMPACTOS_SERIOS.has(v.impact ?? '')).map((v) => v.id);
 }
 
-test.describe('B1 traspaso: rechazos y enlace mágico sin inicio de sesión (S3)', () => {
+test.describe('B1 traspaso: rechazos y fragmentos ajenos sin inicio de sesión (S3)', () => {
   test.skip(() => !CONFIGURADO, 'Falta apps/web/.env con PUBLIC_SUPABASE_URL');
   test.skip(() => SUPERFICIE === 'portal', 'El portal no recibe traspasos: se prueba en todo o backoffice');
   test.skip(({ isMobile }) => isMobile, 'El backoffice se prueba en escritorio');
@@ -179,16 +180,16 @@ test.describe('B1 traspaso: rechazos y enlace mágico sin inicio de sesión (S3)
     await expect(page).toHaveURL(/\/entrar\?volver=%2Fbackoffice$/);
   });
 
-  test('un enlace mágico (#access_token sin type=traspaso) sigue procesándolo auth-js y crea la sesión', async ({ page }) => {
+  test('un #access_token sin type=traspaso no crea sesión: ni auth-js ni el traspaso lo procesan (los enlaces de correo usan token_hash)', async ({ page }) => {
     const registro = await interceptar(page);
     const sesion = sesionPortal('validador');
     await page.goto(`/entrar?volver=%2Fbackoffice${fragmento(sesion, { tipo: 'magiclink' })}`);
-    await expect.poll(() => registro.bearerUser.includes(`Bearer ${sesion.access_token}`)).toBe(true);
-    await expect.poll(() => haySesionGuardada(page)).toBe(true);
+    await expect(page.getByTestId('form-entrar')).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    expect(registro.bearerUser.includes(`Bearer ${sesion.access_token}`), 'nadie pidió el usuario del token del fragmento').toBe(false);
+    expect(await haySesionGuardada(page)).toBe(false);
     await expect(page.getByTestId('aviso-traspaso-rechazado')).toHaveCount(0);
-    expect(registro.auth.filter((a) => a === 'POST /token?refresh_token')).toEqual([]);
-    const guardada = await page.evaluate((clave) => JSON.parse(localStorage.getItem(clave) ?? '{}').refresh_token === 'refresh-sintetico', CLAVE_SESION);
-    expect(guardada).toBe(true);
+    expect(registro.auth.filter((a) => /\/(token|user|logout)/.test(a))).toEqual([]);
   });
 });
 
@@ -232,7 +233,7 @@ test.describe('B2 traspaso real portal → backoffice con validador@qtpillo.dev 
     // 1. Único inicio de sesión real (consume 1 de los 30 por hora).
     await page.goto('/entrar?volver=%2Fmi-cuenta');
     await page.getByTestId('input-correo').fill(CREDENCIALES['E2E_VALIDADOR_EMAIL'] ?? '');
-    await page.getByTestId('input-contrasena').fill(CREDENCIALES['E2E_VALIDADOR_PASSWORD'] ?? '');
+    await page.getByTestId('input-contrasena-entrar').fill(CREDENCIALES['E2E_VALIDADOR_PASSWORD'] ?? '');
     await page.getByTestId('btn-entrar').click();
     await expect(page).toHaveURL(/\/mi-cuenta$/, { timeout: 30_000 });
     const boton = page.getByTestId('pantalla-mi-cuenta').getByTestId('btn-ir-backoffice');

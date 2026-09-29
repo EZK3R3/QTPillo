@@ -1,5 +1,6 @@
 import { expect as expectBase, test, type Page } from '@playwright/test';
 
+import { interceptarAuthCredenciales } from './fixtures/auth-credenciales';
 import {
   CLAVE_ACCESIBILIDAD,
   CONFIGURADO,
@@ -24,8 +25,8 @@ import { SOLO_VOCES_REMOTAS, dicho, normalizar, seleccionarTexto, simularSintesi
  *   cierra con Escape o «Cerrar» y devuelve el foco a quien lo abrió.
  * - Cada control fija su atributo `data-*` en `<html>`, se anuncia, se guarda en `qtpillo.accesibilidad` y persiste al
  *   recargar; «Restablecer» lo quita todo.
- * - Texto «máximo» a 320 px sin desplazamiento horizontal (WCAG 1.4.10) en `/` (con la franja y el pie) y en
- *   `/mis-reportes` (sesión sintética).
+ * - Texto «máximo» a 320 px sin desplazamiento horizontal (WCAG 1.4.10) en `/` (con la franja y el pie), en
+ *   `/mis-reportes` (sesión sintética) y en las pantallas de credenciales (Auth simulado).
  * - Foco no tapado (WCAG 2.4.11, R3.5): en móvil, tabulando por `/` hasta el último enlace del pie, ningún elemento con
  *   foco queda cubierto por completo y ese enlace queda entero sobre la navegación fija inferior (`scroll-padding`).
  * - Lectura fácil: versión breve de `/como-funciona` y «Lo esencial» primero en un documento.
@@ -246,6 +247,40 @@ test.describe('texto «máximo» a 320 px sin desplazamiento horizontal (WCAG 1.
       await page.getByTestId(`pie-seccion-${seccion}`).locator('summary').click();
     }
     await sinDesbordeHorizontal(page, 'pie con sus tres secciones abiertas');
+  });
+
+  test('B1 pantallas de credenciales: /ingresar, /crear-cuenta (datos con comprobaciones y código), /restablecer-contrasena (contraseña nueva) y /confirmar-correo (contraseña antes de confirmar)', async ({ page }) => {
+    test.skip(!CONFIGURADO, 'Falta apps/web/.env (la clave de la sesión sintética sale de PUBLIC_SUPABASE_URL)');
+    const correo = 'persona.reflujo@example.com';
+    const servidor = await interceptarAuthCredenciales(page, { cuentas: [{ email: correo, password: 'Brisa-Andina-2026' }] });
+    await sembrarDecisionPrivacidad(page);
+    await sembrarAccesibilidad(page, TEXTO_MAXIMO_CONTRASTE_ALTO);
+
+    await page.goto('/ingresar');
+    await expect(page.getByTestId('form-ingresar')).toBeVisible();
+    await sinDesbordeHorizontal(page, '/ingresar');
+
+    await page.goto('/crear-cuenta');
+    await page.getByTestId('input-correo-crear-cuenta').fill('persona.nueva.reflujo@example.com');
+    await page.getByTestId('input-contrasena-crear-cuenta').fill('Cumbre-Nevada-2027');
+    await expect(page.getByTestId('comprobaciones-contrasena-crear-cuenta')).toBeVisible();
+    await sinDesbordeHorizontal(page, '/crear-cuenta con las comprobaciones');
+    await page.getByTestId('chk-autorizacion').check();
+    await page.getByTestId('btn-crear-cuenta').click();
+    await expect(page.getByTestId('pantalla-crear-cuenta')).toHaveAttribute('data-paso', 'codigo');
+    await sinDesbordeHorizontal(page, '/crear-cuenta en el paso del código');
+
+    await page.goto(`/restablecer-contrasena#token_hash=${servidor.emitir('recovery', correo).tokenHash}&type=recovery`);
+    await page.getByTestId('btn-continuar-enlace').click();
+    await expect(page.getByTestId('input-contrasena-enlace')).toBeVisible();
+    await sinDesbordeHorizontal(page, '/restablecer-contrasena con la contraseña nueva');
+
+    await page.goto(`/confirmar-correo#token_hash=${servidor.emitir('signup', correo).tokenHash}&type=email`);
+    await expect(page.getByTestId('form-comprobar-contrasena')).toBeVisible();
+    await page.getByTestId('input-contrasena-comprobar').fill('Cumbre-Nevada-2027');
+    await expect(page.getByTestId('comprobaciones-contrasena-comprobar')).toBeVisible();
+    await sinDesbordeHorizontal(page, '/confirmar-correo con la contraseña antes de confirmar');
+    expect(servidor.llamadas('/verify'), 'abrir y escribir no confirman nada').toEqual([]);
   });
 
   test('B1 /mis-reportes con sesión sintética, siete reportes y el pie', async ({ page }) => {

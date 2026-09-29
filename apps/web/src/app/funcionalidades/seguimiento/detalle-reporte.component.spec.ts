@@ -12,8 +12,9 @@ import { ReportesService, type DetalleReporte, type FilaMisReportes } from './re
 
 /**
  * E7 — detalle del ciudadano: estado, derivada redactada si existe, QR a /verificar/:expediente y nunca score ni
- * señales. E8.2 — con el CAPTCHA activo pide el token `anonimo` solo sin sesión persistida. E7.2 — al confirmar el
- * correo la tarjeta de vincular desaparece con la sesión anónima y la pantalla muestra el aviso.
+ * señales. E8.2 — con el CAPTCHA activo pide el token `anonimo` solo sin sesión persistida. AC-10 E10.4 — con la sesión
+ * anónima invita a crear la cuenta (vuelve a este reporte); E7.2 — si la conversión se confirma en otra pestaña, la
+ * invitación desaparece con la sesión anónima y la pantalla muestra el aviso.
  */
 
 const ID = '2f3a9c1e-8b47-4d2a-9f31-6c0e5a7b8d90';
@@ -51,8 +52,6 @@ async function montar(valor: DetalleReporte | null, opciones: { conSesion?: bool
     asegurarSesion: vi.fn(async () => 'uid-sintetico'),
     esAnonimo: computed(() => anonimo()),
     tieneSesion: computed(() => conSesion),
-    vincularCorreo: vi.fn(),
-    verificarCodigo: vi.fn(),
   };
   TestBed.configureTestingModule({
     providers: [
@@ -132,26 +131,34 @@ describe('DetalleReporteComponent', () => {
     expect(porTestid('qr-codigo')).toBeNull();
   });
 
-  it('con la sesión anónima ofrece vincular; al confirmar el correo (mismo uid) la tarjeta se retira y muestra «Correo confirmado» (E7.2)', async () => {
+  it('con la sesión anónima invita a crear la cuenta y vuelve a este reporte; al confirmar la conversión (mismo uid) se retira y muestra «Correo confirmado» (E7.2)', async () => {
     const { sesion, porTestid, refrescar } = await montar(detalle({ derivada: false }), { anonima: true });
-    expect(porTestid('vincular-correo')).not.toBeNull();
+    expect(porTestid('invitacion-cuenta')?.textContent).toContain('Crea tu cuenta para conservar tus reportes');
+    expect(porTestid('lnk-crear-cuenta-invitacion')?.getAttribute('href')).toBe(`/crear-cuenta?volver=%2Fmis-reportes%2F${ID}`);
+    expect(porTestid('lnk-ingresar-invitacion')?.getAttribute('href')).toBe(`/ingresar?volver=%2Fmis-reportes%2F${ID}`);
     expect(porTestid('aviso-correo-confirmado')).toBeNull();
     sesion.anonimo.set(false);
     await refrescar();
-    expect(porTestid('vincular-correo')).toBeNull();
+    expect(porTestid('invitacion-cuenta')).toBeNull();
     expect(porTestid('aviso-correo-confirmado')?.textContent).toContain(MENSAJE_CORREO_CONFIRMADO);
   });
 
-  it('abrir con una cuenta, o pasar a otra cuenta, no muestra «Correo confirmado»', async () => {
+  it('un reporte no encontrado no invita a crear cuenta', async () => {
+    const { porTestid } = await montar(null, { anonima: true });
+    expect(porTestid('detalle-no-encontrado')).not.toBeNull();
+    expect(porTestid('invitacion-cuenta')).toBeNull();
+  });
+
+  it('abrir con una cuenta, o pasar a otra cuenta, no invita ni muestra «Correo confirmado»', async () => {
     const conCuenta = await montar(detalle({ derivada: false }));
-    expect(conCuenta.porTestid('vincular-correo')).toBeNull();
+    expect(conCuenta.porTestid('invitacion-cuenta')).toBeNull();
     expect(conCuenta.porTestid('aviso-correo-confirmado')).toBeNull();
     TestBed.resetTestingModule();
     const otra = await montar(detalle({ derivada: false }), { anonima: true });
     otra.sesion.uid.set('uid-otra-cuenta');
     otra.sesion.anonimo.set(false);
     await otra.refrescar();
-    expect(otra.porTestid('vincular-correo')).toBeNull();
+    expect(otra.porTestid('invitacion-cuenta')).toBeNull();
     expect(otra.porTestid('aviso-correo-confirmado')).toBeNull();
   });
 

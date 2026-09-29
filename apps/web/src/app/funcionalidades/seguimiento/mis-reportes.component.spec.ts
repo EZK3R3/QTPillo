@@ -12,9 +12,10 @@ import { MisReportesComponent } from './mis-reportes.component';
 import { ReportesService, type FilaMisReportes } from './reportes.service';
 
 /**
- * E2 / E7 — `/mis-reportes` crea la sesión anónima al abrirse (una vez), lista `v_mis_reportes` sin score, ofrece
- * vincular correo y el acceso a «Mi cuenta»; con el CAPTCHA activo pide el token `anonimo` solo sin sesión (E8.2).
- * E7.2 — al confirmar el correo la tarjeta de vincular desaparece con la sesión anónima y la pantalla muestra el aviso.
+ * E2 / E7 — `/mis-reportes` crea la sesión anónima al abrirse (una vez), lista `v_mis_reportes` sin score, invita a
+ * crear una cuenta (AC-10 E10.4, DA-76) y enlaza a «Mi cuenta»; con el CAPTCHA activo pide el token `anonimo` solo sin
+ * sesión (E8.2). E7.2 — si la conversión se confirma en otra pestaña, la invitación desaparece con la sesión anónima y
+ * la pantalla muestra el aviso.
  */
 
 const UID_PREVIO = '0e2e0000-0000-4000-8000-000000000011';
@@ -47,8 +48,6 @@ function sesionSimulada(uidPrevio: string | null, falla = false, anonima = true)
       uid.set(UID_NUEVO);
       return UID_NUEVO;
     }),
-    vincularCorreo: vi.fn(async () => undefined),
-    verificarCodigo: vi.fn(async (): Promise<void> => undefined),
   };
 }
 
@@ -103,7 +102,7 @@ const FILAS_HISTORIAL = [
 ] as unknown as FilaMisReportes[];
 
 describe('MisReportesComponent', () => {
-  it('sin sesión crea la anónima una vez, lista los reportes propios, se suscribe con ese uid y ofrece vincular correo y «Mi cuenta»', async () => {
+  it('sin sesión crea la anónima una vez, lista los reportes propios, se suscribe con ese uid e invita a crear la cuenta', async () => {
     const sesion = sesionSimulada(null);
     const { fixture, porTestid, reportes, realtime, cola } = montar({ sesion, filas: [FILA] });
     await esperarEstado(fixture, (r) => r.querySelector('[data-testid="lista-reportes"]') !== null);
@@ -115,7 +114,9 @@ describe('MisReportesComponent', () => {
     expect(porTestid('item-reporte')?.getAttribute('data-reporte-id')).toBe(FILA.reporte_id);
     expect(porTestid('modo-actualizacion')?.getAttribute('data-modo')).toBe('polling');
     expect(porTestid('nav-mi-cuenta')?.getAttribute('href')).toBe('/mi-cuenta');
-    expect(porTestid('vincular-correo')).not.toBeNull();
+    expect(porTestid('invitacion-cuenta')?.textContent).toContain('Crea tu cuenta para conservar tu reporte');
+    expect(porTestid('lnk-crear-cuenta-invitacion')?.getAttribute('href')).toBe('/crear-cuenta?volver=%2Fmis-reportes');
+    expect(porTestid('lnk-ingresar-invitacion')?.getAttribute('href')).toBe('/ingresar?volver=%2Fmis-reportes');
     expect(porTestid('captcha')?.getAttribute('data-activo')).toBe('false');
     expect((fixture.nativeElement as HTMLElement).textContent).not.toMatch(/score|señal|payload/i);
   });
@@ -136,64 +137,47 @@ describe('MisReportesComponent', () => {
     expect(raiz.textContent).toContain('No pudimos cargar tus reportes');
   });
 
-  describe('correo confirmado (E7.2)', () => {
-    const escribir = (campo: HTMLElement | null, valor: string) => {
-      (campo as HTMLInputElement).value = valor;
-      campo?.dispatchEvent(new Event('input'));
-    };
-
-    it('al verificar el código en «vincular», la tarjeta se retira con la sesión anónima y la pantalla muestra «Correo confirmado» sin NG0953', async () => {
+  describe('invitación y correo confirmado (AC-10 E10.4, E7.2)', () => {
+    it('la invitación lleva la cifra de la lista completa; con una búsqueda, sin cifra', async () => {
       const sesion = sesionSimulada(UID_PREVIO);
-      let terminarAuth!: () => void;
-      // Como SesionService.verificarCodigo real: la sesión deja de ser anónima (mismo uid) y la promesa sigue viva.
-      sesion.verificarCodigo.mockImplementationOnce(async () => {
-        sesion.anonimo.set(false);
-        await new Promise<void>((resolver) => (terminarAuth = resolver));
-      });
-      const avisos = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-      try {
-        const { fixture, porTestid } = montar({ sesion, filas: [FILA] });
-        await esperarEstado(fixture, (r) => r.querySelector('[data-testid="input-correo"]') !== null);
-        expect(porTestid('aviso-correo-confirmado')).toBeNull();
-
-        escribir(porTestid('input-correo'), 'persona@example.com');
-        porTestid('vincular-correo')?.querySelector('form')?.dispatchEvent(new Event('submit', { cancelable: true }));
-        await esperarEstado(fixture, (r) => r.querySelector('[data-testid="form-codigo-cuenta"]') !== null);
-        escribir(porTestid('input-codigo-cuenta'), '123456');
-        porTestid('form-codigo-cuenta')?.dispatchEvent(new Event('submit', { cancelable: true }));
-
-        await esperarEstado(fixture, (r) => r.querySelector('[data-testid="aviso-correo-confirmado"]') !== null);
-        expect(sesion.verificarCodigo).toHaveBeenCalledWith('persona@example.com', '123456', 'email_change', null);
-        expect(porTestid('vincular-correo')).toBeNull();
-        expect(porTestid('aviso-correo-confirmado')?.textContent).toContain(MENSAJE_CORREO_CONFIRMADO);
-        expect(porTestid('lista-reportes')).not.toBeNull();
-
-        terminarAuth();
-        await new Promise<void>((resolver) => setTimeout(resolver, 0));
-        fixture.detectChanges();
-        await fixture.whenStable();
-        expect(avisos.mock.calls.flat().map(String).filter((a) => /NG0953|destroyed/i.test(a))).toEqual([]);
-        expect(sesion.asegurarSesion).toHaveBeenCalledTimes(1);
-      } finally {
-        avisos.mockRestore();
-      }
+      const { fixture, porTestid, raiz } = montar({ sesion, filas: FILAS_HISTORIAL });
+      // Mientras la lista carga, la invitación no da cifra; con la lista completa, sí.
+      await esperarEstado(fixture, (r) => (r.querySelector('[data-testid="invitacion-cuenta"]')?.textContent ?? '').includes('tus 3 reportes'));
+      expect(porTestid('invitacion-cuenta')?.textContent).toContain('Crea tu cuenta para conservar tus 3 reportes');
+      const buscar = porTestid('input-buscar-mis-reportes') as HTMLInputElement;
+      buscar.value = '000101';
+      buscar.dispatchEvent(new Event('input'));
+      await esperarEstado(fixture, () => (raiz.querySelector('[data-testid="invitacion-cuenta"]')?.textContent ?? '').includes('conservar tus reportes'));
     });
 
-    it('abrir con una cuenta ya confirmada no ofrece vincular ni muestra el aviso', async () => {
+    it('si la conversión se confirma en otra pestaña, la invitación se retira con la sesión anónima y la pantalla muestra «Correo confirmado»', async () => {
+      const sesion = sesionSimulada(UID_PREVIO);
+      const { fixture, porTestid } = montar({ sesion, filas: [FILA] });
+      await esperarEstado(fixture, (r) => r.querySelector('[data-testid="invitacion-cuenta"]') !== null);
+      expect(porTestid('aviso-correo-confirmado')).toBeNull();
+      sesion.anonimo.set(false);
+      await esperarEstado(fixture, (r) => r.querySelector('[data-testid="aviso-correo-confirmado"]') !== null);
+      expect(porTestid('invitacion-cuenta')).toBeNull();
+      expect(porTestid('aviso-correo-confirmado')?.textContent).toContain(MENSAJE_CORREO_CONFIRMADO);
+      expect(porTestid('lista-reportes')).not.toBeNull();
+      expect(sesion.asegurarSesion).toHaveBeenCalledTimes(1);
+    });
+
+    it('abrir con una cuenta no invita ni muestra el aviso', async () => {
       const sesion = sesionSimulada(UID_PREVIO, false, false);
       const { fixture, porTestid } = montar({ sesion, filas: [FILA] });
       await esperarEstado(fixture, (r) => r.querySelector('[data-testid="lista-reportes"]') !== null);
-      expect(porTestid('vincular-correo')).toBeNull();
+      expect(porTestid('invitacion-cuenta')).toBeNull();
       expect(porTestid('aviso-correo-confirmado')).toBeNull();
     });
 
     it('pasar a otra cuenta (otro uid) no es confirmar el correo de esta sesión', async () => {
       const sesion = sesionSimulada(UID_PREVIO);
       const { fixture, porTestid } = montar({ sesion, filas: [FILA] });
-      await esperarEstado(fixture, (r) => r.querySelector('[data-testid="vincular-correo"]') !== null);
+      await esperarEstado(fixture, (r) => r.querySelector('[data-testid="invitacion-cuenta"]') !== null);
       sesion.uid.set(UID_OTRA_CUENTA);
       sesion.anonimo.set(false);
-      await esperarEstado(fixture, (r) => r.querySelector('[data-testid="vincular-correo"]') === null);
+      await esperarEstado(fixture, (r) => r.querySelector('[data-testid="invitacion-cuenta"]') === null);
       expect(porTestid('aviso-correo-confirmado')).toBeNull();
     });
   });

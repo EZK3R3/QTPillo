@@ -57,8 +57,8 @@ export const RELOJ_TRASPASO = new InjectionToken<() => number>('RELOJ_TRASPASO',
  * deben devolver refresh tokens distintos. GoTrue acepta el reuso del padre inmediato del token activo (le devuelve una
  * sesión válida aun fuera de la ventana de reuso); tras el doble refresco el token del fragmento es abuelo del activo y
  * su reuso pasada esa ventana responde 400 y cierra la sesión en el servidor, sin entregar tokens. Cualquier error
- * descarta la sesión con `signOut({ scope: 'local' })`. auth-js no ve el fragmento: `detectSessionInUrl` excluye
- * `type=traspaso`.
+ * descarta la sesión con `signOut({ scope: 'local' })`. Solo este servicio procesa el fragmento: auth-js nunca lee la
+ * URL (`detectSessionInUrl: false` en `OPCIONES_AUTH` de `supabase.service.ts`).
  */
 @Injectable({ providedIn: 'root' })
 export class TraspasoSesionService implements TraspasoSesion {
@@ -84,9 +84,9 @@ export class TraspasoSesionService implements TraspasoSesion {
   }
 
   /**
-   * Lee el fragmento una sola vez. Un fragmento sin `type=traspaso` (enlace mágico) queda intacto para auth-js. Un
-   * traspaso en otra ruta u otra superficie se ignora y se borra; uno incompleto o antiguo se borra y queda como
-   * rechazo para que `/entrar` muestre ACC-TRASPASO.
+   * Lee el fragmento una sola vez. Un fragmento sin `type=traspaso` queda intacto: los enlaces de los correos de Auth
+   * (`#token_hash=…&type=…`) los lee su página, y auth-js no lee la URL. Un traspaso en otra ruta u otra superficie se
+   * ignora y se borra; uno incompleto o antiguo se borra y queda como rechazo para que `/entrar` muestre ACC-TRASPASO.
    */
   capturar(): void {
     if (this.leido) return;

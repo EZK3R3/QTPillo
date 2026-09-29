@@ -12,8 +12,9 @@ export const CAPTCHA_ACTIVO = new InjectionToken<boolean>('CAPTCHA_ACTIVO', {
 
 /**
  * «Quién más recibe datos» del Centro de privacidad (R2.6): los encargados y servicios de la Política de tratamiento de
- * datos personales (Quipux, Supabase sobre AWS en Estados Unidos, Hostinger en Estados Unidos, el servicio de
- * inteligencia artificial de Quipux, Open-Meteo y Overpass), y Cloudflare Turnstile solo si el CAPTCHA está activo.
+ * datos personales (Quipux, Supabase sobre AWS en Estados Unidos, Hostinger en Estados Unidos, Resend en Estados Unidos
+ * para los correos de la cuenta, el servicio de inteligencia artificial de Quipux, Open-Meteo y Overpass), y Cloudflare
+ * Turnstile solo si el CAPTCHA está activo.
  */
 @Component({
   selector: 'qx-terceros-privacidad',
