@@ -72,6 +72,7 @@
         "src/app/compartido/medicion/*.logica.ts",
         "src/app/funcionalidades/backoffice/metricas/operacion/*.logica.ts",
         "src/app/funcionalidades/backoffice/metricas/uso/*.logica.ts",
+        "src/app/funcionalidades/backoffice/metricas/impacto/*.logica.ts",
         "src/app/funcionalidades/transparencia/*.logica.ts",
         "src/app/compartido/privacidad/*.logica.ts",
         "src/app/funcionalidades/privacidad/*.logica.ts",

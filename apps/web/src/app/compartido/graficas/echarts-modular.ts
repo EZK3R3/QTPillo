@@ -1,5 +1,11 @@
 import * as echarts from 'echarts/core';
-import { BarChart, HeatmapChart, LineChart, MapChart } from 'echarts/charts';
+// Cada serie por su ruta y no por el barril `echarts/charts`: con el barril, el bundler lleva a este chunk compartido
+// cualquier serie que otra vista registre en su chunk diferido (el Sankey de «Infracciones y ciudadanía»), aunque este
+// módulo no la use (DD-7, GR-08). Tipos en src/tipos/librerias-echarts.d.ts.
+import { install as BarChart } from 'echarts/lib/chart/bar/install.js';
+import { install as HeatmapChart } from 'echarts/lib/chart/heatmap/install.js';
+import { install as LineChart } from 'echarts/lib/chart/line/install.js';
+import { install as MapChart } from 'echarts/lib/chart/map/install.js';
 import {
   AriaComponent,
   DatasetComponent,

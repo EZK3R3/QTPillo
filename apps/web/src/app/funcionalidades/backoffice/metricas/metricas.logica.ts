@@ -702,8 +702,8 @@ export function aFilaTabla(fila: Readonly<Record<string, unknown>>): FilaTabla {
 
 // ── Vistas del tablero ───────────────────────────────────────────────────────────────────────
 
-/** Vista de `/backoffice/metricas?vista=`: Evaluación (predeterminada), Operación y Uso de la app. */
-export type VistaMetricas = 'evaluacion' | 'operacion' | 'uso';
+/** Vista de `/backoffice/metricas?vista=`: Evaluación (predeterminada), Operación, Infracciones y ciudadanía y Uso de la app. */
+export type VistaMetricas = 'evaluacion' | 'operacion' | 'impacto' | 'uso';
 
 export interface DefinicionVistaMetricas {
   readonly id: VistaMetricas;
@@ -713,6 +713,7 @@ export interface DefinicionVistaMetricas {
 export const VISTAS_METRICAS: readonly DefinicionVistaMetricas[] = [
   { id: 'evaluacion', etiqueta: 'Evaluación' },
   { id: 'operacion', etiqueta: 'Operación' },
+  { id: 'impacto', etiqueta: 'Infracciones y ciudadanía' },
   { id: 'uso', etiqueta: 'Uso de la app' },
 ];
 

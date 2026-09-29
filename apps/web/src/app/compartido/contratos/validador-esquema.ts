@@ -9,7 +9,7 @@ import { Validator, type OutputUnit, type Schema } from '@cfworker/json-schema';
  * con las guardas síncronas de `compartido/clientes/api-custodia.logica.ts` y no las valida aquí; están disponibles para
  * validarlas contra el JSON Schema completo, y `guardas-contrato.spec.ts` ata esas guardas (y las de
  * `captura/ingesta/ingesta-api.logica.ts`) a los esquemas y ejemplos de `packages/contracts`. Las salidas de
- * `metricas_operacion()`, `metricas_uso()` (pestañas del backoffice), `estadisticas_publicas()` (`/transparencia`) y las tres
+ * `metricas_operacion()`, `metricas_uso()`, `metricas_impacto()` (pestañas del backoffice), `estadisticas_publicas()` (`/transparencia`) y las tres
  * del mapa territorial (`territorios_geojson()`, `mapa_territorial_reportes()`, `detalle_territorial_reportes()`) se validan
  * aquí antes de pintarlas.
  */
@@ -34,6 +34,7 @@ export type NombreEsquema =
   | 'estadisticas_integracion.v1'
   | 'metricas_operacion.v1'
   | 'metricas_uso.v1'
+  | 'metricas_impacto.v1'
   | 'estadisticas_publicas.v1'
   | 'territorios_geojson.v1'
   | 'mapa_territorial.v1'
@@ -80,6 +81,7 @@ const CARGADORES: Readonly<Record<NombreEsquema, Cargador>> = {
   'estadisticas_integracion.v1': () => import('@contratos/schemas/estadisticas_integracion.v1.json').then(esquemaDe),
   'metricas_operacion.v1': () => import('@contratos/schemas/metricas_operacion.v1.json').then(esquemaDe),
   'metricas_uso.v1': () => import('@contratos/schemas/metricas_uso.v1.json').then(esquemaDe),
+  'metricas_impacto.v1': () => import('@contratos/schemas/metricas_impacto.v1.json').then(esquemaDe),
   'estadisticas_publicas.v1': () => import('@contratos/schemas/estadisticas_publicas.v1.json').then(esquemaDe),
   'territorios_geojson.v1': () => import('@contratos/schemas/territorios_geojson.v1.json').then(esquemaDe),
   'mapa_territorial.v1': () => import('@contratos/schemas/mapa_territorial.v1.json').then(esquemaDe),

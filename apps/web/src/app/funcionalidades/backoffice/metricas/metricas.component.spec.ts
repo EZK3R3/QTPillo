@@ -10,7 +10,11 @@ import { vi } from 'vitest';
 
 import { SesionService, type RolUsuario } from '../../../compartido/clientes/sesion.service';
 import { SalidaSesionService } from '../../captura/servicios/salida-sesion.service';
+import { GEOJSON_COMUNAS, mapaComunas } from '../mapa/territorial/mapa-territorial.fixtures';
+import { PUERTO_MAPA_TERRITORIAL } from '../mapa/territorial/puerto-mapa-territorial';
 import { EvaluacionService } from './evaluacion/evaluacion.service';
+import { IMPACTO } from './impacto/impacto.fixtures';
+import { ImpactoService } from './impacto/impacto.service';
 import { SOMBRA_COMPLETA } from './evaluacion/sombra.fixtures';
 import { MetricasComponent } from './metricas.component';
 import { VISTAS_EN_VIVO, type FilaEvaluacion } from './metricas.logica';
@@ -20,7 +24,8 @@ import { UsoService } from './uso/uso.service';
 import { diaBogota, sumarDias } from './periodo.logica';
 
 /**
- * E1 — `/backoffice/metricas`: tres vistas por `?vista=` (Evaluación por defecto, Operación, Uso de la app) con un
+ * E1 — `/backoffice/metricas`: cuatro vistas por `?vista=` (Evaluación por defecto, Operación, Infracciones y ciudadanía,
+ * Uso de la app) con un
  * `tablist` navegable con flechas; en Evaluación, el contenedor con filtros (origen, periodo de 90 días, ciudad y
  * partición) y subpestañas con un solo `tabpanel`: Resumen (lecturas en paralelo y mapa de evidencia), Producción,
  * Detectores en sombra, Benchmark (la última corrida: origen explícito, cada % con su n, metas de `metas_reto`,
@@ -28,6 +33,16 @@ import { diaBogota, sumarDias } from './periodo.logica';
  * Evolución por `evaluaciones_serie`, En vivo solo con datos reales y Corridas solo para el administrador. ECharts
  * falso; sin red.
  */
+
+// Pantalla con cuatro vistas diferidas: con la máquina compartida (otras suites, builds y cobertura v8) la primera carga
+// de un chunk tarda varios segundos. Las esperas terminan en cuanto se cumple su condición; aquí solo se amplía el límite.
+vi.setConfig({ testTimeout: 30_000 });
+
+// La vista de impacto registra el Sankey de ECharts real al cargarse: esa evaluación (ECharts completo, sin el doble de
+// `provideEchartsCore`) se paga una vez aquí y no dentro del límite de una prueba.
+beforeAll(async () => {
+  await import('./impacto/impacto.component');
+}, 120_000);
 
 const CORRIDA = 'c0000000-0000-4000-8000-000000000001';
 
@@ -102,7 +117,7 @@ function servicioFalso(parcial: Partial<Servicio> = {}) {
   };
 }
 
-async function esperarA(condicion: () => boolean, tick: () => void, ms = 2000): Promise<void> {
+async function esperarA(condicion: () => boolean, tick: () => void, ms = 10_000): Promise<void> {
   const limite = Date.now() + ms;
   tick();
   while (!condicion()) {
@@ -112,7 +127,14 @@ async function esperarA(condicion: () => boolean, tick: () => void, ms = 2000): 
   }
 }
 
-async function montar(rol: RolUsuario = 'validador', parcial: Partial<Servicio> = {}, url = '/', parcialEvaluacion: Partial<Pick<EvaluacionService, 'benchmark' | 'sombra'>> = {}) {
+async function montar(
+  rol: RolUsuario = 'validador',
+  parcial: Partial<Servicio> = {},
+  url = '/',
+  parcialEvaluacion: Partial<Pick<EvaluacionService, 'benchmark' | 'sombra'>> = {},
+  /** Paciencia de las esperas de la pantalla. */
+  espera = 10_000,
+) {
   (globalThis as unknown as { ResizeObserver?: unknown }).ResizeObserver ??= class {
     observe(): void {
       /* nada */
@@ -129,6 +151,8 @@ async function montar(rol: RolUsuario = 'validador', parcial: Partial<Servicio> 
   const operacion = { cargar: vi.fn(async () => operacionValida.value), ciudades: vi.fn(async () => [{ codigoDane: '05001', nombre: 'Medellín' }]) };
   const evaluacion = { benchmark: vi.fn(async () => []), sombra: vi.fn(async () => SOMBRA_COMPLETA), ...parcialEvaluacion };
   const uso = { cargar: vi.fn(async () => usoValido.value) };
+  const impacto = { cargar: vi.fn(async (f: { origen: 'real' | 'simulado' }) => ({ ...IMPACTO, origen: f.origen })), descripciones: vi.fn(async () => new Map<string, string>()) };
+  const territorial = { geojson: vi.fn(async () => GEOJSON_COMUNAS), agregados: vi.fn(async () => mapaComunas()), detalle: vi.fn(), codigos: vi.fn(async () => []) };
   const usuario = signal({ id: 'u1' });
   TestBed.configureTestingModule({
     providers: [
@@ -143,6 +167,8 @@ async function montar(rol: RolUsuario = 'validador', parcial: Partial<Servicio> 
       { provide: OperacionService, useValue: operacion },
       { provide: UsoService, useValue: uso },
       { provide: EvaluacionService, useValue: evaluacion },
+      { provide: ImpactoService, useValue: impacto },
+      { provide: PUERTO_MAPA_TERRITORIAL, useValue: territorial },
     ],
   });
   await TestBed.inject(Router).navigateByUrl(url);
@@ -151,7 +177,7 @@ async function montar(rol: RolUsuario = 'validador', parcial: Partial<Servicio> 
   const tick = () => fixture.detectChanges();
   const porTestid = (id: string) => raiz.querySelector<HTMLElement>(`[data-testid="${id}"]`);
   const todos = (id: string) => [...raiz.querySelectorAll<HTMLElement>(`[data-testid="${id}"]`)];
-  const sinEsqueleto = () => esperarA(() => !raiz.querySelector('[data-testid="esqueleto"]'), tick);
+  const sinEsqueleto = (ms = espera) => esperarA(() => !raiz.querySelector('[data-testid="esqueleto"]'), tick, ms);
   const elegir = async (testid: string, valor: string) => {
     const select = porTestid(testid) as HTMLSelectElement | null;
     if (!select) throw new Error(`sin ${testid}`);
@@ -164,19 +190,23 @@ async function montar(rol: RolUsuario = 'validador', parcial: Partial<Servicio> 
     await sinEsqueleto();
   };
   await sinEsqueleto();
-  return { fixture, raiz, servicio, operacion, uso, evaluacion, porTestid, todos, elegir, pulsar, sinEsqueleto, tick };
+  return { fixture, raiz, servicio, operacion, uso, impacto, territorial, evaluacion, porTestid, todos, elegir, pulsar, sinEsqueleto, tick };
 }
 
 /** Paneles de pestaña visibles (fuera de un contenedor `hidden`). */
 const panelesVisibles = (raiz: HTMLElement) => [...raiz.querySelectorAll('[role="tabpanel"]')].filter((p) => !p.closest('[hidden]'));
 
 describe('MetricasComponent — vistas por ?vista=', () => {
-  it('Evaluación por defecto: tablist de tres pestañas, la URL sin parámetro y un solo tabpanel en la página', async () => {
-    const { raiz, porTestid, operacion, uso } = await montar();
+  it('Evaluación por defecto: tablist de cuatro pestañas, la URL sin parámetro y un solo tabpanel en la página', async () => {
+    const { raiz, porTestid, operacion, uso, impacto } = await montar();
     const pestanas = [...raiz.querySelectorAll<HTMLButtonElement>('[role="tablist"][aria-label="Vistas de las métricas"] [role="tab"]')];
-    expect(pestanas.map((p) => p.textContent?.trim())).toEqual(['Evaluación', 'Operación', 'Uso de la app']);
-    expect(pestanas.map((p) => p.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false']);
-    expect(pestanas.map((p) => p.tabIndex)).toEqual([0, -1, -1]);
+    expect(pestanas.map((p) => p.textContent?.trim())).toEqual(['Evaluación', 'Operación', 'Infracciones y ciudadanía', 'Uso de la app']);
+    expect(pestanas.map((p) => p.getAttribute('data-testid'))).toEqual(['tab-vista-evaluacion', 'tab-vista-operacion', 'tab-vista-impacto', 'tab-vista-uso']);
+    expect(pestanas.map((p) => p.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false', 'false']);
+    expect(pestanas.map((p) => p.tabIndex)).toEqual([0, -1, -1, -1]);
+    expect(porTestid('panel-vista-impacto')?.hasAttribute('hidden')).toBe(true);
+    expect(porTestid('panel-vista-impacto')?.getAttribute('role')).toBeNull();
+    expect(impacto.cargar).not.toHaveBeenCalled();
     expect(porTestid('pantalla-metricas')?.getAttribute('data-vista')).toBe('evaluacion');
     expect(raiz.querySelector('#panel-vista-evaluacion')?.getAttribute('role')).toBe('region');
     expect(raiz.querySelector('#panel-vista-operacion')?.hasAttribute('hidden')).toBe(true);
@@ -221,6 +251,34 @@ describe('MetricasComponent — vistas por ?vista=', () => {
     expect(servicio.ultima).not.toHaveBeenCalled();
   });
 
+  it('?vista=impacto al abrir: su panel diferido es el único tabpanel, pide 90 días de origen real y marca data-origen', async () => {
+    const { raiz, porTestid, impacto, territorial, servicio, tick } = await montar('validador', {}, '/?vista=impacto');
+    await esperarA(() => !!porTestid('kpi-im-reportes') && !!porTestid('ranking-comunas'), tick);
+    expect(porTestid('tab-vista-impacto')?.getAttribute('aria-selected')).toBe('true');
+    expect(porTestid('pantalla-metricas')?.getAttribute('data-vista')).toBe('impacto');
+    expect(porTestid('pantalla-metricas')?.getAttribute('data-origen')).toBe('real');
+    expect(panelesVisibles(raiz).map((p) => p.id)).toEqual(['panel-vista-impacto']);
+    expect(raiz.querySelectorAll('[role="tabpanel"]')).toHaveLength(1);
+    expect(impacto.cargar).toHaveBeenCalledWith(expect.objectContaining({ origen: 'real', rango: DIAS_90, ciudadId: null }));
+    expect(territorial.agregados).toHaveBeenCalledWith(expect.objectContaining({ p_nivel: 2, p_origenes: ['real'] }));
+    // La evaluación no se creó: no se pidió ninguna corrida.
+    expect(servicio.ultima).not.toHaveBeenCalled();
+  });
+
+  it('pulsar Infracciones y ciudadanía escribe ?vista=impacto; con simulado, data-origen de la pantalla es simulado', async () => {
+    const { fixture, porTestid, tick } = await montar();
+    porTestid('tab-vista-impacto')?.click();
+    await fixture.whenStable();
+    expect(TestBed.inject(Router).url).toBe('/?vista=impacto');
+    await esperarA(() => !!porTestid('kpi-im-reportes'), tick);
+    const origen = porTestid('im-selector-origen') as HTMLSelectElement;
+    origen.value = 'simulado';
+    origen.dispatchEvent(new Event('change'));
+    await esperarA(() => porTestid('kpi-im-reportes')?.getAttribute('data-origen') === 'simulado', tick);
+    expect(porTestid('pantalla-metricas')?.getAttribute('data-origen')).toBe('simulado');
+    expect(porTestid('im-aviso-simulado')).not.toBeNull();
+  });
+
   it('las flechas, Inicio y Fin mueven el foco entre pestañas sin cambiar de vista; Enter activa', async () => {
     const { fixture, porTestid } = await montar();
     const teclear = (key: string, keyCode: number) => {
@@ -231,6 +289,8 @@ describe('MetricasComponent — vistas por ?vista=', () => {
     porTestid('tab-vista-evaluacion')?.focus();
     teclear('ArrowRight', 39);
     expect(document.activeElement).toBe(porTestid('tab-vista-operacion'));
+    teclear('ArrowRight', 39);
+    expect(document.activeElement).toBe(porTestid('tab-vista-impacto'));
     teclear('End', 35);
     expect(document.activeElement).toBe(porTestid('tab-vista-uso'));
     teclear('ArrowRight', 39);
