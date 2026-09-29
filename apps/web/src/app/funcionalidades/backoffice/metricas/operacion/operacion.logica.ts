@@ -119,6 +119,8 @@ export function filasVolumen(d: MetricasOperacion): FilaTabla[] {
 /** Línea de reportes recibidos por día (también los días sin reportes, como los trae la base). */
 export function opcionVolumen(d: MetricasOperacion): EChartsCoreOption {
   return {
+    // Serie única: la leyenda es redundante con el figcaption y se suprime (evita el solape sobre el cero).
+    legend: { show: false },
     xAxis: { type: 'category', data: d.volumen.map((v) => formatearDia(v.dia)) },
     yAxis: { type: 'value', minInterval: 1 },
     tooltip: { trigger: 'axis' },
@@ -156,6 +158,8 @@ export function filasEmbudo(d: MetricasOperacion): FilaTabla[] {
 
 export function opcionEmbudo(d: MetricasOperacion): EChartsCoreOption {
   return {
+    // Serie única: la leyenda es redundante con el figcaption y se suprime (evita el solape sobre el cero).
+    legend: { show: false },
     xAxis: { type: 'category', data: PASOS_EMBUDO.map((p) => p.etiqueta), axisLabel: { interval: 0, rotate: 30 } },
     yAxis: { type: 'value', minInterval: 1 },
     tooltip: { trigger: 'axis' },

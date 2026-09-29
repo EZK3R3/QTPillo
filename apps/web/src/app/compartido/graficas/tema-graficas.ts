@@ -75,9 +75,26 @@ export function opcionesBase(paleta: PaletaGraficas, movimientoReducido: boolean
   };
 }
 
-/** Combina la base con las opciones propias de una gráfica (las propias mandan clave a clave). */
+/**
+ * Combina la base con las opciones propias de una gráfica. Las propias mandan clave a clave, salvo `grid` y
+ * `legend`, que se fusionan en profundidad (la base aporta sus valores por defecto y las propias pisan solo
+ * las claves que definen). Así una gráfica de serie única puede apagar la leyenda (`legend: { show: false }`)
+ * sin perder el `textStyle` de marca de la base, y una multi-serie puede reservar banda (`legend: { show: true,
+ * top: 0 }` + `grid.top`) sin borrar el resto de la rejilla. No muta las entradas.
+ */
 export function combinarOpciones(base: EChartsCoreOption, propias: EChartsCoreOption): EChartsCoreOption {
-  return { ...base, ...propias };
+  const combinadas = { ...base, ...propias } as Record<string, unknown>;
+  for (const clave of ['grid', 'legend'] as const) {
+    const deBase = (base as Record<string, unknown>)[clave];
+    const dePropias = (propias as Record<string, unknown>)[clave];
+    if (deBase !== undefined || dePropias !== undefined) {
+      combinadas[clave] = {
+        ...(deBase as Record<string, unknown> | undefined),
+        ...(dePropias as Record<string, unknown> | undefined),
+      };
+    }
+  }
+  return combinadas as EChartsCoreOption;
 }
 
 /**

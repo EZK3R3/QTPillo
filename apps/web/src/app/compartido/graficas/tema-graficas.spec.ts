@@ -70,6 +70,25 @@ describe('combinarOpciones', () => {
     expect(combinadas['animation']).toBe(false);
     expect(combinadas['aria']).toEqual({ enabled: true, decal: { show: true } });
   });
+
+  it('fusiona `grid` y `legend` en profundidad: la base aporta defaults y las propias pisan solo sus claves', () => {
+    const base = opcionesBase(leerPaletaGraficas(estiloFalso()), false);
+    const textStyleBase = { color: `valor(${TOKENS_BASE.textoSecundario})` };
+    const legendBase = { textStyle: textStyleBase };
+
+    // Serie única: `show: false` propio no borra el `textStyle` de marca de la base.
+    const apagada = combinarOpciones(base, { legend: { show: false }, series: [] }) as Record<string, unknown>;
+    expect(apagada['legend']).toEqual({ ...legendBase, show: false });
+
+    // Multi-serie: un `grid` propio con solo `top` conserva el resto de la rejilla de la base.
+    const conBanda = combinarOpciones(base, { legend: { show: true, top: 0 }, grid: { top: 56 } }) as Record<string, unknown>;
+    expect(conBanda['legend']).toMatchObject({ ...legendBase, show: true, top: 0 });
+    expect(conBanda['grid']).toEqual({ left: 8, right: 8, top: 56, bottom: 8, containLabel: true });
+
+    // No muta las entradas.
+    expect((base['legend'] as Record<string, unknown>)['show']).toBeUndefined();
+    expect((base['grid'] as Record<string, unknown>)['top']).toBe(40);
+  });
 });
 
 describe('describirAria (E3.1)', () => {
