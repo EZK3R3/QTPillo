@@ -9052,7 +9052,7 @@ _TEXTOS = {
     },
     "costo": {
       "additionalProperties": false,
-      "description": "Consumo de modelos en todas las corridas de análisis de los reportes del origen (también las no vigentes). corridas: corridas contadas. componentes: una fila por componente presente con llamadas, cuántas registran costo, tokens de entrada y salida y costo_usd sumado (null cuando ninguna llamada registra costo).",
+      "description": "Consumo de modelos en todas las corridas de análisis de los reportes del origen (también las no vigentes); una corrida pendiente sin origen declarado cuenta como simulado. corridas: corridas contadas. componentes: una fila por componente presente con llamadas, cuántas registran costo, tokens de entrada y salida y costo_usd sumado (null cuando ninguna llamada registra costo).",
       "properties": {
         "componentes": {
           "items": {
@@ -9270,7 +9270,7 @@ _TEXTOS = {
     },
     "placa": {
       "additionalProperties": false,
-      "description": "Lectura de placa del vehículo objetivo de cada reporte (conteos, nunca la placa): vehiculos_objetivo; intentadas (intento distinto de no_intentada), obtenidas, sin_resultado y en_curso por estado del intento; con_placa (lectura presente), legibles, consulta_fallida; confianza_p50 de la lectura (0 a 1, null sin lecturas con confianza) y con_confianza, las lecturas que la registran.",
+      "description": "Lectura de placa del vehículo objetivo de cada reporte (conteos, nunca la placa). La lectura es la del reporte y puede provenir de una corrida anterior del mismo reporte, no necesariamente del análisis vigente. vehiculos_objetivo; intentadas (intento distinto de no_intentada), obtenidas, sin_resultado y en_curso por estado del intento; con_placa (lectura presente), legibles (hoy coincide con con_placa), consulta_fallida; confianza_p50 de la lectura (0 a 1, null sin lecturas con confianza) y con_confianza, las lecturas que la registran. La purga de un reporte anula su placa: con_placa baja con la retención mientras obtenidas se conserva.",
       "properties": {
         "con_confianza": {
           "$ref": "#/$defs/conteo"
@@ -9327,7 +9327,7 @@ _TEXTOS = {
       "type": "object"
     },
     "senales": {
-      "description": "Salud de las señales anti-fraude en los análisis vigentes, una fila por señal del catálogo presente: familia, clave y política; mediciones (todas las filas de la señal; la diferencia con evaluadas + omitidas + fallidas son mediciones en sombra), vetos aplicados por la señal en los scores vigentes y puntaje_p50 de las evaluadas; aprobados y rechazados_fraude comparan el puntaje mínimo por reporte entre los reportes aprobados y los rechazados por fraude_sospechado.",
+      "description": "Salud de las señales anti-fraude en los análisis vigentes, una fila por señal del catálogo presente: familia, clave y política; la política es la efectiva en el perfil del score vigente más reciente del universo (antifraude.politica_senal_perfil), no la del catálogo. mediciones (todas las filas de la señal; la diferencia con evaluadas + omitidas + fallidas son mediciones en sombra); vetos: una entrada por evidencia vetada por la señal en los scores vigentes, no reportes; puntaje_p50 de las evaluadas; aprobados y rechazados_fraude comparan el puntaje mínimo por reporte entre los reportes aprobados y los rechazados por fraude_sospechado.",
       "items": {
         "additionalProperties": false,
         "properties": {
@@ -9536,7 +9536,7 @@ _TEXTOS = {
     },
     "universo": {
       "additionalProperties": false,
-      "description": "reportes: reportes del origen en el rango; con_decision: cuántos de ellos tienen al menos una decisión humana; sin_origen: reportes del rango (y de la ciudad) sin score vigente, que no entran en ningún otro bloque y son los mismos para real y simulado.",
+      "description": "reportes: reportes del origen en el rango; con_decision: cuántos de ellos tienen al menos una decisión humana, también los devueltos (una decisión no es necesariamente final); sin_origen: reportes del rango (y de la ciudad) sin score vigente, que no entran en ningún otro bloque y son los mismos para real y simulado.",
       "properties": {
         "con_decision": {
           "$ref": "#/$defs/conteo"
@@ -9632,7 +9632,7 @@ _TEXTOS = {
     },
     "ciudadania": {
       "additionalProperties": false,
-      "description": "Participación ciudadana agregada, nunca por persona: autores distintos del universo; nuevos y recurrentes (con algún reporte recibido antes de desde); anonimas y registradas según la cuenta del autor; tramos por número de reportes del autor en el rango, siempre los cuatro en el orden 1, 2-3, 4-9, 10+, con sus autores, reportes, aprobados y rechazados; con_relato: reportes con descripción del ciudadano; con_tipo_declarado: reportes con tipo de vehículo declarado; avisos: reportes por versión del aviso legal aceptado.",
+      "description": "Participación ciudadana agregada, nunca por persona: autores distintos del universo; nuevos y recurrentes (con algún reporte recibido antes de desde, de cualquier origen y ciudad: el origen describe al motor, no a la persona); anonimas y registradas según el estado actual de la cuenta del autor; tramos por número de reportes del autor en el rango, siempre los cuatro en el orden 1, 2-3, 4-9, 10+, con sus autores, reportes, aprobados y rechazados; con_relato: reportes con descripción del ciudadano (baja con la retención, porque la purga anula el relato); con_tipo_declarado: reportes con tipo de vehículo declarado; avisos: reportes por versión del aviso legal aceptado.",
       "properties": {
         "anonimas": {
           "$ref": "#/$defs/conteo"
@@ -9849,7 +9849,7 @@ _TEXTOS = {
     },
     "infracciones": {
       "additionalProperties": false,
-      "description": "Infracciones por código oficial. La propuesta principal de un reporte es la clasificación no humana de su análisis vigente con código de mayor confianza. sin_propuesta: reportes sin esa propuesta. codigos: una fila por código presente con los reportes que lo tienen como propuesta principal (propuestos) y, entre ellos, aprobados, rechazados y en_espera por su resultado; confirmados cuenta las aprobaciones cuyo código confirmado por la persona es ese código, tuvieran o no esa propuesta.",
+      "description": "Infracciones por código oficial. La propuesta principal de un reporte es la clasificación no humana de su análisis vigente con código de mayor confianza; puede diferir de la clasificación que la persona tuvo a la vista al decidir (la de clasificacion.pares en metricas_evaluacion_continua.v1). sin_propuesta: reportes sin esa propuesta. codigos: una fila por código presente con los reportes que lo tienen como propuesta principal (propuestos) y, entre ellos, aprobados, rechazados y en_espera por su resultado; confirmados cuenta las aprobaciones cuyo código confirmado por la persona es ese código, tuvieran o no esa propuesta.",
       "properties": {
         "codigos": {
           "items": {
@@ -9909,7 +9909,7 @@ _TEXTOS = {
     },
     "placas": {
       "additionalProperties": false,
-      "description": "Placas del vehículo objetivo como cantidades, nunca sus valores: vehiculos_objetivo, con_placa (lectura presente) y distintas; reincidencia por número de reportes de la misma placa en el rango, siempre los tres tramos en el orden 1, 2, 3+ con las placas de cada uno; pares_autor_placa_repetidos: pares de autor y placa con dos o más reportes.",
+      "description": "Placas del vehículo objetivo como cantidades, nunca sus valores. La lectura es la del reporte y puede provenir de una corrida anterior del mismo reporte; la purga anula la placa, así que con_placa y distintas bajan con la retención. vehiculos_objetivo, con_placa (lectura presente) y distintas; reincidencia por número de reportes de la misma placa en el rango, siempre los tres tramos en el orden 1, 2, 3+ con las placas de cada uno; pares_autor_placa_repetidos: pares de autor y placa con dos o más reportes.",
       "properties": {
         "con_placa": {
           "$ref": "#/$defs/conteo"
@@ -9961,7 +9961,7 @@ _TEXTOS = {
     },
     "universo": {
       "additionalProperties": false,
-      "description": "reportes: reportes del origen en el rango; decididos: cuántos de ellos tienen al menos una decisión humana; sin_origen: reportes del rango (y de la ciudad) sin score vigente, que no entran en ningún otro bloque y son los mismos para real y simulado.",
+      "description": "reportes: reportes del origen en el rango; decididos: cuántos de ellos tienen al menos una decisión humana, también los devueltos (una decisión no es necesariamente final); sin_origen: reportes del rango (y de la ciudad) sin score vigente, que no entran en ningún otro bloque y son los mismos para real y simulado.",
       "properties": {
         "decididos": {
           "$ref": "#/$defs/conteo"
@@ -9981,7 +9981,7 @@ _TEXTOS = {
       "type": "object"
     },
     "vehiculos": {
-      "description": "Tipo de vehículo que declara la persona (no_declarado si no lo indicó) frente al tipo del vehículo objetivo detectado (no_detectado si no hay): una fila por par presente con n reportes. Sin repetir el par; un par ausente vale 0.",
+      "description": "Tipo de vehículo que declara la persona (no_declarado si no lo indicó) frente al tipo del vehículo objetivo detectado (no_detectado si no hay); el tipo detectado es el del reporte y puede provenir de una corrida anterior del mismo reporte: una fila por par presente con n reportes. Sin repetir el par; un par ausente vale 0.",
       "items": {
         "additionalProperties": false,
         "properties": {

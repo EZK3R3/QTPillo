@@ -165,7 +165,7 @@ class MetricasImpactoV1(ContratoValidado):
     generado_en: str = Field(..., max_length=40, min_length=1)
     universo: Universo = Field(
         ...,
-        description='reportes: reportes del origen en el rango; decididos: cuántos de ellos tienen al menos una decisión humana; sin_origen: reportes del rango (y de la ciudad) sin score vigente, que no entran en ningún otro bloque y son los mismos para real y simulado.',
+        description='reportes: reportes del origen en el rango; decididos: cuántos de ellos tienen al menos una decisión humana, también los devueltos (una decisión no es necesariamente final); sin_origen: reportes del rango (y de la ciudad) sin score vigente, que no entran en ningún otro bloque y son los mismos para real y simulado.',
     )
     flujo: list[FlujoItem] = Field(
         ...,
@@ -174,20 +174,20 @@ class MetricasImpactoV1(ContratoValidado):
     )
     infracciones: Infracciones = Field(
         ...,
-        description='Infracciones por código oficial. La propuesta principal de un reporte es la clasificación no humana de su análisis vigente con código de mayor confianza. sin_propuesta: reportes sin esa propuesta. codigos: una fila por código presente con los reportes que lo tienen como propuesta principal (propuestos) y, entre ellos, aprobados, rechazados y en_espera por su resultado; confirmados cuenta las aprobaciones cuyo código confirmado por la persona es ese código, tuvieran o no esa propuesta.',
+        description='Infracciones por código oficial. La propuesta principal de un reporte es la clasificación no humana de su análisis vigente con código de mayor confianza; puede diferir de la clasificación que la persona tuvo a la vista al decidir (la de clasificacion.pares en metricas_evaluacion_continua.v1). sin_propuesta: reportes sin esa propuesta. codigos: una fila por código presente con los reportes que lo tienen como propuesta principal (propuestos) y, entre ellos, aprobados, rechazados y en_espera por su resultado; confirmados cuenta las aprobaciones cuyo código confirmado por la persona es ese código, tuvieran o no esa propuesta.',
     )
     vehiculos: list[Vehiculo] = Field(
         ...,
-        description='Tipo de vehículo que declara la persona (no_declarado si no lo indicó) frente al tipo del vehículo objetivo detectado (no_detectado si no hay): una fila por par presente con n reportes. Sin repetir el par; un par ausente vale 0.',
+        description='Tipo de vehículo que declara la persona (no_declarado si no lo indicó) frente al tipo del vehículo objetivo detectado (no_detectado si no hay); el tipo detectado es el del reporte y puede provenir de una corrida anterior del mismo reporte: una fila por par presente con n reportes. Sin repetir el par; un par ausente vale 0.',
         max_length=64,
     )
     ciudadania: Ciudadania = Field(
         ...,
-        description='Participación ciudadana agregada, nunca por persona: autores distintos del universo; nuevos y recurrentes (con algún reporte recibido antes de desde); anonimas y registradas según la cuenta del autor; tramos por número de reportes del autor en el rango, siempre los cuatro en el orden 1, 2-3, 4-9, 10+, con sus autores, reportes, aprobados y rechazados; con_relato: reportes con descripción del ciudadano; con_tipo_declarado: reportes con tipo de vehículo declarado; avisos: reportes por versión del aviso legal aceptado.',
+        description='Participación ciudadana agregada, nunca por persona: autores distintos del universo; nuevos y recurrentes (con algún reporte recibido antes de desde, de cualquier origen y ciudad: el origen describe al motor, no a la persona); anonimas y registradas según el estado actual de la cuenta del autor; tramos por número de reportes del autor en el rango, siempre los cuatro en el orden 1, 2-3, 4-9, 10+, con sus autores, reportes, aprobados y rechazados; con_relato: reportes con descripción del ciudadano (baja con la retención, porque la purga anula el relato); con_tipo_declarado: reportes con tipo de vehículo declarado; avisos: reportes por versión del aviso legal aceptado.',
     )
     placas: Placas = Field(
         ...,
-        description='Placas del vehículo objetivo como cantidades, nunca sus valores: vehiculos_objetivo, con_placa (lectura presente) y distintas; reincidencia por número de reportes de la misma placa en el rango, siempre los tres tramos en el orden 1, 2, 3+ con las placas de cada uno; pares_autor_placa_repetidos: pares de autor y placa con dos o más reportes.',
+        description='Placas del vehículo objetivo como cantidades, nunca sus valores. La lectura es la del reporte y puede provenir de una corrida anterior del mismo reporte; la purga anula la placa, así que con_placa y distintas bajan con la retención. vehiculos_objetivo, con_placa (lectura presente) y distintas; reincidencia por número de reportes de la misma placa en el rango, siempre los tres tramos en el orden 1, 2, 3+ con las placas de cada uno; pares_autor_placa_repetidos: pares de autor y placa con dos o más reportes.',
     )
     decisiones: list[Decisione] = Field(
         ...,

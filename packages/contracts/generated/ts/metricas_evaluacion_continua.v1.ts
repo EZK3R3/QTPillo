@@ -44,7 +44,7 @@ export interface MetricasEvaluacionContinuaV1 {
   ciudad_id: string | null;
   generado_en: string;
   /**
-   * reportes: reportes del origen en el rango; con_decision: cuántos de ellos tienen al menos una decisión humana; sin_origen: reportes del rango (y de la ciudad) sin score vigente, que no entran en ningún otro bloque y son los mismos para real y simulado.
+   * reportes: reportes del origen en el rango; con_decision: cuántos de ellos tienen al menos una decisión humana, también los devueltos (una decisión no es necesariamente final); sin_origen: reportes del rango (y de la ciudad) sin score vigente, que no entran en ningún otro bloque y son los mismos para real y simulado.
    */
   universo: {
     reportes: Conteo;
@@ -106,7 +106,7 @@ export interface MetricasEvaluacionContinuaV1 {
     fuera_de_catalogo: Conteo;
   }[];
   /**
-   * Consumo de modelos en todas las corridas de análisis de los reportes del origen (también las no vigentes). corridas: corridas contadas. componentes: una fila por componente presente con llamadas, cuántas registran costo, tokens de entrada y salida y costo_usd sumado (null cuando ninguna llamada registra costo).
+   * Consumo de modelos en todas las corridas de análisis de los reportes del origen (también las no vigentes); una corrida pendiente sin origen declarado cuenta como simulado. corridas: corridas contadas. componentes: una fila por componente presente con llamadas, cuántas registran costo, tokens de entrada y salida y costo_usd sumado (null cuando ninguna llamada registra costo).
    */
   costo: {
     corridas: Conteo;
@@ -176,7 +176,7 @@ export interface MetricasEvaluacionContinuaV1 {
     p95_ms: Ms;
   };
   /**
-   * Salud de las señales anti-fraude en los análisis vigentes, una fila por señal del catálogo presente: familia, clave y política; mediciones (todas las filas de la señal; la diferencia con evaluadas + omitidas + fallidas son mediciones en sombra), vetos aplicados por la señal en los scores vigentes y puntaje_p50 de las evaluadas; aprobados y rechazados_fraude comparan el puntaje mínimo por reporte entre los reportes aprobados y los rechazados por fraude_sospechado.
+   * Salud de las señales anti-fraude en los análisis vigentes, una fila por señal del catálogo presente: familia, clave y política; la política es la efectiva en el perfil del score vigente más reciente del universo (antifraude.politica_senal_perfil), no la del catálogo. mediciones (todas las filas de la señal; la diferencia con evaluadas + omitidas + fallidas son mediciones en sombra); vetos: una entrada por evidencia vetada por la señal en los scores vigentes, no reportes; puntaje_p50 de las evaluadas; aprobados y rechazados_fraude comparan el puntaje mínimo por reporte entre los reportes aprobados y los rechazados por fraude_sospechado.
    *
    * @maxItems 64
    */
@@ -205,7 +205,7 @@ export interface MetricasEvaluacionContinuaV1 {
     rechazados_fraude: GrupoDecision;
   }[];
   /**
-   * Lectura de placa del vehículo objetivo de cada reporte (conteos, nunca la placa): vehiculos_objetivo; intentadas (intento distinto de no_intentada), obtenidas, sin_resultado y en_curso por estado del intento; con_placa (lectura presente), legibles, consulta_fallida; confianza_p50 de la lectura (0 a 1, null sin lecturas con confianza) y con_confianza, las lecturas que la registran.
+   * Lectura de placa del vehículo objetivo de cada reporte (conteos, nunca la placa). La lectura es la del reporte y puede provenir de una corrida anterior del mismo reporte, no necesariamente del análisis vigente. vehiculos_objetivo; intentadas (intento distinto de no_intentada), obtenidas, sin_resultado y en_curso por estado del intento; con_placa (lectura presente), legibles (hoy coincide con con_placa), consulta_fallida; confianza_p50 de la lectura (0 a 1, null sin lecturas con confianza) y con_confianza, las lecturas que la registran. La purga de un reporte anula su placa: con_placa baja con la retención mientras obtenidas se conserva.
    */
   placa: {
     vehiculos_objetivo: Conteo;

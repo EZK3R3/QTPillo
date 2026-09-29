@@ -1,9 +1,10 @@
 -- =============================================================================
 -- QTPillo · lote 114 · métricas de evaluación continua e impacto
 -- Fuente: docs/arquitectura/modelo-datos.md (§5.4 reportes, §5.5 analisis, §5.7 decisiones,
---         §7 antifraude) · docs/arquitectura/decisiones.md (DA-12, DA-67) · decisiones del
---         usuario PD-2 (cifras exactas para validación y administración) y PD-3 (cuentas
---         anónimas y registradas) · packages/contracts/schemas/metricas_evaluacion_continua.v1.json
+--         §7 antifraude) · docs/arquitectura/decisiones.md (DA-12, DA-67, DA-79 evaluación
+--         continua con la decisión humana como referencia y sesgo de verificación, DA-80
+--         analítica de impacto sin identificables con cifras exactas para validación y
+--         administración) · packages/contracts/schemas/metricas_evaluacion_continua.v1.json
 --         y metricas_impacto.v1.json
 -- Depende de: 02 (origen_dato, estado_reporte, decision_umbral, categoria_motivo,
 --             tipo_vehiculo, accion_decision, via_decision, etapa_analisis, estado_etapa,
@@ -13,8 +14,9 @@
 --             09 (antifraude.scores, senales_antifraude), 10 (custodia_eventos),
 --             11 (decisiones), 14 y 31 (revoke por defecto y ACL de funciones),
 --             28 (neurocnt_ejecuciones, extracciones_visuales, evaluaciones_normativas),
---             62 (estado_senal shadow), 99 (guardas y mensajes de metricas_operacion),
---             102 (vehiculos_reporte.intento_estado y consulta_fallida)
+--             62 (estado_senal shadow), 97 (antifraude.politica_senal_perfil: política
+--             efectiva de una señal en un perfil), 99 (guardas y mensajes de
+--             metricas_operacion), 102 (vehiculos_reporte.intento_estado y consulta_fallida)
 -- Idempotente: sí (create index if not exists, create or replace con la misma firma,
 --              revoke y grant repetibles; sin datos)
 -- =============================================================================
@@ -27,9 +29,13 @@
 --   2. El universo de ambas lo fija metricas_universo(): reportes recibidos en
 --      [desde, hasta] (días de America/Bogota sobre recibido_en, extremos incluidos), de la
 --      ciudad si se filtra, cuyo score vigente sale de un análisis con origen_dato = p_origen
---      (DA-67). Real y simulado nunca se mezclan; los reportes del rango sin score vigente
---      solo cuentan en universo.sin_origen. Un reporte purgado cuenta con el estado que
---      tenía al purgarse (evento estado_cambiado de la custodia), como en metricas_operacion.
+--      (DA-67). Un reporte real y uno simulado nunca caen en la misma respuesta; los
+--      reportes del rango sin score vigente solo cuentan en universo.sin_origen. Los datos
+--      por corrida (señales, etapas, clasificaciones, costo) son los de corridas del mismo
+--      origen; la lectura de placa y el tipo de vehículo detectado son los del reporte
+--      (vehiculos_reporte no tiene analisis_id) y pueden venir de una corrida anterior a la
+--      del score vigente. Un reporte purgado cuenta con el estado que tenía al purgarse
+--      (evento estado_cambiado de la custodia), como en metricas_operacion.
 --   3. resultado de cada reporte: aprobado, rechazado o devuelto por su estado;
 --      duplicado_humano si la última decisión es marcar_duplicado y duplicado_ia si no;
 --      descartado_ia; en_espera (en_revision); en_proceso para el resto. motivo es la
@@ -39,7 +45,7 @@
 --      catálogo: ningún uuid, placa, coordenada, número de expediente, texto libre ni
 --      identificador de autor o validador, y ninguna lista por placa, autor o reporte. Las
 --      cifras de impacto son exactas (sin supresión k): la audiencia es validación y
---      administración, como en metricas_operacion (PD-2).
+--      administración, como en metricas_operacion (DA-80).
 --   5. Ninguna de las dos recalcula verificar_cadena(): la integridad no forma parte de
 --      estas salidas. Cada arreglo está acotado por el dominio de sus claves (los maxItems
 --      del contrato); umbrales y pares se limitan además a su maxItems.
@@ -105,7 +111,8 @@ comment on function public.metricas_guardas(public.origen_dato, date, date, text
 -- -----------------------------------------------------------------------------
 -- Una fila por reporte recibido en [p_desde, p_hasta] (días de Bogotá), de la ciudad si se
 -- filtra, cuyo score vigente sale de un análisis con origen_dato = p_origen. No aplica
--- guardas: solo la invocan las RPC después de metricas_guardas().
+-- guardas: solo la invocan las RPC después de metricas_guardas(). Es security invoker: corre
+-- con los privilegios de la RPC definer que la llama y no concentra privilegios propios.
 create or replace function public.metricas_universo(
   p_origen    public.origen_dato,
   p_desde     date,
@@ -131,7 +138,7 @@ returns table (
   motivo                  public.categoria_motivo)
 language sql
 stable
-security definer
+security invoker
 set search_path = ''
 as $$
   with base as (
@@ -229,9 +236,13 @@ comment on function public.metricas_universo(public.origen_dato, date, date, tex
 --                  no vigentes): VLM, extracción y evaluación de NeuroCNT
 --   etapas         analisis_etapas de los análisis vigentes; p50/p95 de las etapas ok
 --   total          duración de los análisis vigentes completados
---   senales        mediciones de los análisis vigentes por señal del catálogo; vetos =
+--   senales        mediciones de los análisis vigentes por señal del catálogo; politica =
+--                  antifraude.politica_senal_perfil del perfil del score vigente más
+--                  reciente del universo (la efectiva, no la del catálogo); vetos =
 --                  entradas de vetos_aplicados de los scores vigentes con esa clave
---   placa          vehículo objetivo de cada reporte (conteos, nunca la placa)
+--   placa          vehículo objetivo de cada reporte (conteos, nunca la placa); la lectura
+--                  es la del reporte y puede venir de una corrida anterior a la del score
+--                  vigente
 create or replace function public.metricas_evaluacion_continua(
   p_origen    public.origen_dato,
   p_desde     date,
@@ -415,6 +426,13 @@ begin
       from minimos mi
      group by mi.clave
   ),
+  perfil_referencia as (
+    select s.perfil_ejecucion_id as perfil_id
+      from u
+      join antifraude.scores s on s.id = u.score_id
+     order by s.calculado_en desc, s.id desc
+     limit 1
+  ),
   senales as (
     select k.clave,
            coalesce(ps.mediciones, 0) as mediciones,
@@ -521,7 +539,9 @@ begin
          and a.duracion_ms >= 0),
     'senales', coalesce((
       select jsonb_agg(jsonb_build_object(
-               'familia', sc.familia, 'clave', x.clave, 'politica', sc.politica,
+               'familia', sc.familia, 'clave', x.clave,
+               'politica', coalesce(antifraude.politica_senal_perfil(
+                             (select pr.perfil_id from perfil_referencia pr), x.clave), sc.politica),
                'mediciones', x.mediciones, 'evaluadas', x.evaluadas, 'omitidas', x.omitidas,
                'fallidas', x.fallidas, 'vetos', x.vetos, 'puntaje_p50', x.puntaje_p50,
                'aprobados', x.aprobados, 'rechazados_fraude', x.rechazados_fraude)
@@ -554,7 +574,9 @@ comment on function public.metricas_evaluacion_continua(public.origen_dato, date
   'QTPillo: metricas_evaluacion_continua.v1 de un solo origen (el origen_dato del análisis '
   'del score vigente; sin score vigente solo en universo.sin_origen): triage por bins de '
   'score frente al resultado humano, umbrales, concordancia de la clasificación, '
-  'guardrails, costo, etapas, duración total, salud de señales y lectura de placa. Solo '
+  'guardrails, costo, etapas, duración total, salud de señales (con la política efectiva '
+  'del perfil del score vigente más reciente) y lectura de placa, que es la del reporte y '
+  'puede venir de una corrida anterior a la del score vigente. Solo '
   'validador y administrador. Rango de 1 a 366 días de America/Bogota. Errores: 42501 '
   'metricas_no_autorizadas; P0001 origen_invalido | rango_fechas_invalido | ciudad_invalida.';
 
@@ -566,11 +588,14 @@ comment on function public.metricas_evaluacion_continua(public.origen_dato, date
 --   infracciones  propuesta principal = clasificación no humana del análisis vigente con
 --                 código (confianza desc, creado_en desc, id); confirmados = reportes cuya
 --                 última decisión es aprobar, por codigo_confirmado
---   vehiculos     tipo declarado (no_declarado) × tipo del objetivo (no_detectado)
+--   vehiculos     tipo declarado (no_declarado) × tipo del objetivo (no_detectado); el
+--                 objetivo es el del reporte (vehiculos_reporte no tiene analisis_id) y
+--                 puede venir de una corrida anterior a la del score vigente
 --   ciudadania    por autor, sin exponerlo: recurrente si tiene un reporte recibido antes
 --                 del inicio del rango; anónima o registrada por auth.users.is_anonymous;
 --                 tramos 1 · 2-3 · 4-9 · 10+ siempre presentes
---   placas        placas del vehículo objetivo como cantidades; reincidencia 1 · 2 · 3+
+--   placas        placas del vehículo objetivo como cantidades (la lectura del reporte,
+--                 con la misma salvedad); reincidencia 1 · 2 · 3+
 --   decisiones    todas las decisiones de los reportes del universo por acción × motivo × vía
 create or replace function public.metricas_impacto(
   p_origen    public.origen_dato,
@@ -794,7 +819,9 @@ comment on function public.metricas_impacto(public.origen_dato, date, date, text
   'QTPillo: metricas_impacto.v1 de un solo origen (el origen_dato del análisis del score '
   'vigente; sin score vigente solo en universo.sin_origen): flujo banda × resultado, '
   'infracciones por código, vehículo declarado × detectado, ciudadanía, placas y '
-  'decisiones, en conteos exactos y sin placas, identificadores ni textos. Solo validador '
+  'decisiones, en conteos exactos y sin placas, identificadores ni textos. El tipo '
+  'detectado y la placa son los del reporte y pueden venir de una corrida anterior a la '
+  'del score vigente. Solo validador '
   'y administrador. Rango de 1 a 366 días de America/Bogota. Errores: 42501 '
   'metricas_no_autorizadas; P0001 origen_invalido | rango_fechas_invalido | ciudad_invalida.';
 
@@ -827,18 +854,19 @@ begin
 
   for f in
     select * from (values
-      ('public.metricas_evaluacion_continua(public.origen_dato,date,date,text)', array['authenticated']),
-      ('public.metricas_impacto(public.origen_dato,date,date,text)',             array['authenticated']),
-      ('public.metricas_guardas(public.origen_dato,date,date,text)',             array[]::text[]),
-      ('public.metricas_universo(public.origen_dato,date,date,text)',            array[]::text[])
-    ) as v(firma, roles)
+      ('public.metricas_evaluacion_continua(public.origen_dato,date,date,text)', true,  array['authenticated']),
+      ('public.metricas_impacto(public.origen_dato,date,date,text)',             true,  array['authenticated']),
+      ('public.metricas_guardas(public.origen_dato,date,date,text)',             true,  array[]::text[]),
+      ('public.metricas_universo(public.origen_dato,date,date,text)',            false, array[]::text[])
+    ) as v(firma, definer, roles)
   loop
     if not exists (select 1 from pg_catalog.pg_proc p
                     where p.oid = f.firma::regprocedure
-                      and p.prosecdef
+                      and p.prosecdef = f.definer
                       and p.provolatile = 's'
                       and p.proconfig = array['search_path=""']) then
-      raise exception 'lote_114: % no es security definer, stable y con search_path vacio', f.firma;
+      raise exception 'lote_114: % no tiene security definer = %, stable y search_path vacio',
+        f.firma, f.definer;
     end if;
     foreach v_rol in array array['anon', 'authenticated', 'service_role', 'qtpillo_api',
                                  'qtpillo_worker', 'qtpillo_simulador'] loop
