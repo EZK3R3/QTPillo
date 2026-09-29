@@ -88,15 +88,17 @@ class TestCaminosCompuestosProductivo(unittest.TestCase):
         conexiones = []
 
         def connect(_url):
-            conexion = Conexion(fallo=len(conexiones) == 6)
+            # Señales + scores por evidencia comparten fase (D3): la séptima fase
+            # de antes pasa a ser la sexta (índice 5) del score global.
+            conexion = Conexion(fallo=len(conexiones) == 5)
             conexiones.append(conexion)
             return conexion
 
         repo = PostgresRepositorio("postgres://test", connect=connect)
         with self.assertRaises(RuntimeError):
             repo.persistir_resultado(resultado_valido(p), trabajo_base(), p)
-        self.assertEqual([c.commits for c in conexiones[:6]], [1] * 6)
-        self.assertEqual(conexiones[6].rollbacks, 1)
+        self.assertEqual([c.commits for c in conexiones[:5]], [1] * 5)
+        self.assertEqual(conexiones[5].rollbacks, 1)
 
     def test_fallo_de_persistencia_embeddings_es_transitorio_y_saneado(self):
         repo = PostgresRepositorio(
@@ -119,7 +121,8 @@ class TestCaminosCompuestosProductivo(unittest.TestCase):
         resultado = resultado_valido(p)
         repo.persistir_resultado(resultado, trabajo_base(), p)
         repo.persistir_resultado(resultado, trabajo_base(), p)
-        self.assertEqual(len(conexiones), 14)
+        # Seis fases por corrida (señales + scores por evidencia comparten una).
+        self.assertEqual(len(conexiones), 12)
         self.assertTrue(all(c.commits == 1 for c in conexiones))
 
 

@@ -267,10 +267,10 @@ def test_recaptura_productiva_hasta_postgres_y_cierre(cantidad, plano, payload_p
         repositorio_cls = PostgresRepositorio
         if payload_prohibido:
             class RepositorioPayloadProhibido(PostgresRepositorio):
-                def escribir_senales(self, analisis_id, evidencias):
+                def escribir_senales_y_scores_evidencia(self, analisis_id, evidencias):
                     adulteradas = copy.deepcopy(evidencias)
                     adulteradas[0]["senales"][0]["detalle"]["modelo_id"] = declaracion.modelo_id
-                    return super().escribir_senales(analisis_id, adulteradas)
+                    return super().escribir_senales_y_scores_evidencia(analisis_id, adulteradas)
             repositorio_cls = RepositorioPayloadProhibido
         repositorio = repositorio_cls(database_url, connect=_conexion_worker_local)
         contexto = _contexto(OBJETIVO_E2E, zona_horaria)

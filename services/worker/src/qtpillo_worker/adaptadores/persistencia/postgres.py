@@ -1148,59 +1148,84 @@ class PostgresRepositorio:
                 self._ejecutar(cur, "select 1", ())
         return "embeddings"
 
-    def escribir_senales(self, analisis_id: str, evidencias: list[dict[str, Any]]) -> str:
-        with self._fase("senales") as cur:
-            for evidencia in evidencias:
-                for senal in evidencia.get("senales", []) or []:
-                    # Frontera de persistencia: el contrato de la base
-                    # (`senales_antifraude_coherente`) prohíbe `valor`/`valor_bool`
-                    # en señales no evaluadas (incluida shadow); el indicador crudo
-                    # del modelo shadow viaja en `detalle` y nunca aporta al score
-                    # (peso 0). El resultado en memoria conserva el valor para
-                    # observabilidad; la fila persistida lo omite.
-                    estado_senal = senal.get("estado_evaluacion", "evaluada")
-                    valor = senal.get("valor")
-                    valor_bool = senal.get("valor_bool")
-                    if estado_senal == "shadow":
-                        valor = None
-                        valor_bool = None
-                    self._ejecutar(cur, """
-                        insert into antifraude.senales_antifraude
-                          (analisis_id,evidencia_id,familia,clave,estado_evaluacion,
-                           motivo_omision,valor,valor_bool,puntaje,confianza,
-                           peso_nominal,peso,umbral_aplicado,modelo_id,
-                           evidencia_salida_id,explicacion,detalle)
-                        values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb)
-                        on conflict (analisis_id,evidencia_id,clave) do nothing
-                    """, (analisis_id, evidencia["evidencia_id"], senal["familia"],
-                           senal["clave"], estado_senal,
-                           senal.get("motivo_omision"), valor,
-                           valor_bool, senal.get("puntaje"),
-                           senal.get("confianza"), senal.get("peso_nominal", senal.get("peso", 0)),
-                           senal.get("peso", 0), senal.get("umbral_aplicado"),
-                           senal.get("modelo_id"), senal.get("evidencia_salida_id"),
-                           senal.get("explicacion", "PixelGuard"), _json(senal.get("detalle", {}))))
-            if not any(e.get("senales") for e in evidencias):
-                self._ejecutar(cur, "select 1", ())
-        return "senales"
+    @staticmethod
+    def _payload_senal(senal: dict[str, Any]) -> dict[str, Any]:
+        """Proyecta una señal al payload de la RPC, respetando la frontera de la base.
 
-    def escribir_scores_evidencia(self, analisis_id: str, evidencias: list[dict[str, Any]]) -> str:
-        with self._fase("scores_evidencia") as cur:
-            for ev in evidencias:
-                self._ejecutar(cur, """
-                    insert into antifraude.scores_evidencia
-                      (analisis_id,evidencia_id,score_bruto,score,decision_umbral,
-                       probabilidad_plagio,vetos_aplicados,senales_evaluadas,
-                       senales_omitidas,confianza_media)
-                    values (%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s::jsonb,%s)
-                    on conflict (analisis_id,evidencia_id) do nothing
-                """, (analisis_id, ev["evidencia_id"], ev["score_bruto"], ev["score"],
-                       ev["decision_umbral"], ev.get("probabilidad_plagio"),
-                       _json(ev.get("vetos_aplicados", [])), ev.get("senales_evaluadas", 0),
-                       _json(ev.get("senales_omitidas", [])), ev.get("confianza_media")))
+        El contrato de `senales_antifraude_coherente` prohíbe `valor`/`valor_bool`
+        en señales no evaluadas (incluida shadow); el indicador crudo del modelo
+        shadow viaja en `detalle` y nunca aporta al score (peso 0). El resultado en
+        memoria conserva el valor para observabilidad; el payload persistido lo omite.
+        """
+        estado_senal = senal.get("estado_evaluacion", "evaluada")
+        valor = senal.get("valor")
+        valor_bool = senal.get("valor_bool")
+        if estado_senal == "shadow":
+            valor = None
+            valor_bool = None
+        return {
+            "familia": senal["familia"],
+            "clave": senal["clave"],
+            "estado_evaluacion": estado_senal,
+            "motivo_omision": senal.get("motivo_omision"),
+            "valor": valor,
+            "valor_bool": valor_bool,
+            "puntaje": senal.get("puntaje"),
+            "confianza": senal.get("confianza"),
+            "peso_nominal": senal.get("peso_nominal", senal.get("peso", 0)),
+            "peso": senal.get("peso", 0),
+            "umbral_aplicado": senal.get("umbral_aplicado"),
+            "modelo_id": senal.get("modelo_id"),
+            "evidencia_salida_id": senal.get("evidencia_salida_id"),
+            "explicacion": senal.get("explicacion", "PixelGuard"),
+            "detalle": senal.get("detalle") or {},
+        }
+
+    @staticmethod
+    def _payload_score(evidencia: dict[str, Any]) -> dict[str, Any]:
+        """Proyecta el score del par al payload `p_score` de la RPC."""
+        return {
+            "score_bruto": evidencia["score_bruto"],
+            "score": evidencia["score"],
+            "decision_umbral": evidencia["decision_umbral"],
+            "probabilidad_plagio": evidencia.get("probabilidad_plagio"),
+            "vetos_aplicados": evidencia.get("vetos_aplicados") or [],
+            "senales_evaluadas": evidencia.get("senales_evaluadas", 0),
+            "senales_omitidas": evidencia.get("senales_omitidas") or [],
+            "confianza_media": evidencia.get("confianza_media"),
+        }
+
+    def _reconciliar_senales_score(self, cur: Any, analisis_id: str,
+                                   evidencia: dict[str, Any]) -> None:
+        """Invoca la RPC por par: D1 (señales) y D2 (score) en una sola transacción.
+
+        El rol `qtpillo_worker` solo tiene SELECT, INSERT sobre las tablas del
+        resultado y RLS sin policies de DELETE/UPDATE, así que el reconcile directo
+        falla con 42501; la RPC SECURITY DEFINER concentra el privilegio de escritura
+        sin ensanchar los grants de tabla.
+        """
+        senales = [self._payload_senal(s) for s in (evidencia.get("senales") or [])]
+        self._ejecutar(cur, """
+            select antifraude.reconciliar_senales_score(%s,%s,%s::jsonb,%s::jsonb)
+        """, (analisis_id, evidencia["evidencia_id"],
+              _json(senales), _json(self._payload_score(evidencia))))
+
+    def escribir_senales_y_scores_evidencia(self, analisis_id: str,
+                                            evidencias: list[dict[str, Any]]) -> str:
+        """Reconcilia señales y score de cada par en una sola transacción (D1/D2/D3).
+
+        Una única `_fase` para todo el payload: la RPC resuelve D1 (borra claves
+        ausentes + upsert de señales) y D2 (upsert del score) por par, de modo que
+        el BEFORE INSERT de `scores_evidencia_coherente` ve el conteo ya
+        reconciliado y un reintento divergente no dispara
+        `senales_evaluadas_incoherente`.
+        """
+        with self._fase("senales_scores_evidencia") as cur:
+            for evidencia in evidencias:
+                self._reconciliar_senales_score(cur, analisis_id, evidencia)
             if not evidencias:
                 self._ejecutar(cur, "select 1", ())
-        return "scores_evidencia"
+        return "senales_scores_evidencia"
 
     def escribir_scores(self, analisis_id: str, reporte_id: str, perfil_id: str,
                         resultado: dict[str, Any], perfil: Any) -> dict[str, Any]:
@@ -1248,8 +1273,9 @@ class PostgresRepositorio:
         self.escribir_derivadas(aid, resultado.get("artefactos", []) or [])
         self.escribir_embeddings(aid, resultado.get("embeddings", []) or [],
                                  trabajo.get("perfil_ejecucion_id"))
-        self.escribir_senales(aid, resultado.get("evidencias", []) or [])
-        self.escribir_scores_evidencia(aid, resultado.get("evidencias", []) or [])
+        # Señales + scores por evidencia en una sola transacción: el BEFORE INSERT
+        # de `scores_evidencia_coherente` debe ver el conteo ya reconciliado (D3).
+        self.escribir_senales_y_scores_evidencia(aid, resultado.get("evidencias", []) or [])
         return self.escribir_scores(
             aid, trabajo["reporte_id"], trabajo["perfil_ejecucion_id"], resultado, perfil
         )
@@ -1276,8 +1302,9 @@ class PostgresRepositorio:
             if emb.get("evidencia_id") in validas
         ]
         aid = trabajo["analisis_id"]
-        self.escribir_senales(aid, evidencias)
-        self.escribir_scores_evidencia(aid, evidencias)
+        # Solo los pares de `evidencias_validas` (D7); señales y scores en una
+        # misma transacción para que el trigger vea el conteo reconciliado (D3).
+        self.escribir_senales_y_scores_evidencia(aid, evidencias)
         self.escribir_embeddings(aid, embeddings, trabajo.get("perfil_ejecucion_id"))
         return {"analisis_id": aid, "evidencias": len(evidencias), "estado": "parcial"}
 

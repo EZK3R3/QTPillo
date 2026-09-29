@@ -1,3 +1,4 @@
+import json
 import unittest
 
 from qtpillo_worker.adaptadores.persistencia.postgres import PostgresRepositorio
@@ -65,12 +66,12 @@ class TestRepositorioSQL(unittest.TestCase):
         self.repo.escribir_contexto(aid, "simulado")
         self.repo.escribir_derivadas(aid, [])
         self.repo.escribir_embeddings(aid, [])
-        self.repo.escribir_senales(aid, [])
-        self.repo.escribir_scores_evidencia(aid, [])
+        # Señales + scores por evidencia comparten fase (D3): seis fases, no siete.
+        self.repo.escribir_senales_y_scores_evidencia(aid, [])
         self.repo.escribir_etapas(aid, [])
 
-        self.assertEqual([c.commits for c in self.conexiones], [1] * 7)
-        self.assertTrue(any("on conflict" in sql.lower() for c in self.conexiones for sql, _ in c.cursor_falso.sentencias))
+        self.assertEqual([c.commits for c in self.conexiones], [1] * 6)
+        self.assertTrue(all(c.rollbacks == 0 for c in self.conexiones))
 
     def test_fallo_de_fase_hace_rollback_y_no_commit(self):
         with self.assertRaises(ValueError):
@@ -177,9 +178,9 @@ class TestRepositorioSQL(unittest.TestCase):
 
         self.repo.persistir_parcial(resultado, trabajo, object(), ["buena"])
         sql = [sql.lower() for c in self.conexiones for sql, _ in c.cursor_falso.sentencias]
-        self.assertEqual(len(self.conexiones), 3)
-        self.assertTrue(any("senales_antifraude" in statement for statement in sql))
-        self.assertTrue(any("scores_evidencia" in statement for statement in sql))
+        # Señales + `scores_evidencia` van en una sola transacción vía RPC (D3); embeddings aparte.
+        self.assertEqual(len(self.conexiones), 2)
+        self.assertTrue(any("reconciliar_senales_score" in statement for statement in sql))
         self.assertTrue(any("fijar_embedding_ca5" in statement for statement in sql))
         self.assertFalse(any("insert into antifraude.scores " in statement for statement in sql))
         self.assertFalse(any("contexto_reporte" in statement for statement in sql))
@@ -191,12 +192,17 @@ class TestRepositorioSQL(unittest.TestCase):
         trabajo = {"analisis_id": "a", "reporte_id": "r"}
         self.repo.persistir_parcial(resultado, trabajo, object(), ["e"])
         self.repo.persistir_parcial(resultado, trabajo, object(), ["e"])
-        self.assertEqual([c.commits for c in self.conexiones], [1] * 6)
-        self.assertTrue(all("on conflict" in sql.lower() or "select 1" in sql.lower()
-                            for c in self.conexiones for sql, _ in c.cursor_falso.sentencias))
+        # Dos persistencia × dos fases cada una (señales+scores juntas, embeddings).
+        self.assertEqual([c.commits for c in self.conexiones], [1] * 4)
+        self.assertTrue(all(
+            "reconciliar_senales_score" in sql.lower()
+            or "fijar_embedding_ca5" in sql.lower()
+            or "select 1" in sql.lower()
+            for c in self.conexiones for sql, _ in c.cursor_falso.sentencias
+        ))
 
     def test_senales_shadow_conservan_valor_y_confianza_y_pesos_en_cero(self):
-        """La frontera SQL omite valor/valor_bool de shadow; confianza y pesos 0.
+        """El payload de la RPC omite valor/valor_bool de shadow; confianza y pesos 0.
 
         El contrato de la base (`senales_antifraude_coherente`) prohíbe valor en
         señales no evaluadas, incluida shadow; el indicador crudo viaja en
@@ -212,17 +218,110 @@ class TestRepositorioSQL(unittest.TestCase):
                 "modelo_id": "innti-dev", "explicacion": "indicios",
                 "detalle": {"estado_detector": "evaluada"},
             }],
+            "score_bruto": 0, "score": 0, "decision_umbral": "descartar",
+            "senales_evaluadas": 0,
         }]
-        self.repo.escribir_senales("analisis", evidencias)
-        sentencias = [s for c in self.conexiones for s in c.cursor_falso.sentencias]
-        sql, params = next(s for s in sentencias if "senales_antifraude" in s[0])
-        self.assertIn("insert into antifraude.senales_antifraude", sql)
-        self.assertIsNone(params[6])           # valor (shadow: la base lo prohíbe)
-        self.assertIsNone(params[7])           # valor_bool
-        self.assertIsNone(params[8])           # puntaje
-        self.assertEqual(params[9], 0.8)       # confianza
-        self.assertEqual(params[10], 0.0)      # peso_nominal
-        self.assertEqual(params[11], 0.0)      # peso
+        self.repo.escribir_senales_y_scores_evidencia("analisis", evidencias)
+        _, params = next(
+            (s, p) for c in self.conexiones for s, p in c.cursor_falso.sentencias
+            if "reconciliar_senales_score" in s
+        )
+        senal, = json.loads(params[2])
+        self.assertIsNone(senal["valor"])        # valor (shadow: la base lo prohíbe)
+        self.assertIsNone(senal["valor_bool"])
+        self.assertIsNone(senal["puntaje"])
+        self.assertEqual(senal["confianza"], 0.8)
+        self.assertEqual(senal["peso_nominal"], 0.0)
+        self.assertEqual(senal["peso"], 0.0)
+        self.assertEqual(senal["detalle"], {"estado_detector": "evaluada"})
+
+    def test_senales_y_scores_se_reconcilian_en_una_sola_transaccion(self):
+        """D3: señales + scores del mismo payload comparten fase; una RPC por par (D1/D2)."""
+        evidencias = [{
+            "evidencia_id": "e1",
+            "senales": [
+                {"familia": "metadatos", "clave": "exif_consistente", "valor_bool": True,
+                 "puntaje": 20, "peso_nominal": 0.5, "peso": 0.5},
+                {"familia": "hash_cliente", "clave": "hash_coincide", "valor_bool": True,
+                 "puntaje": 80, "peso_nominal": 0.5, "peso": 0.5},
+            ],
+            "score_bruto": 50, "score": 50, "decision_umbral": "revisar",
+            "senales_evaluadas": 2,
+        }]
+
+        self.repo.escribir_senales_y_scores_evidencia("analisis", evidencias)
+
+        self.assertEqual(len(self.conexiones), 1)
+        conexion = self.conexiones[0]
+        self.assertEqual(conexion.commits, 1)
+        llamadas = [(s, p) for s, p in conexion.cursor_falso.sentencias
+                    if "reconciliar_senales_score" in s]
+        self.assertEqual(len(llamadas), 1)
+        _, params = llamadas[0]
+        self.assertEqual(params[0], "analisis")
+        self.assertEqual(params[1], "e1")
+        self.assertEqual([s["clave"] for s in json.loads(params[2])],
+                         ["exif_consistente", "hash_coincide"])
+        self.assertEqual(json.loads(params[3])["senales_evaluadas"], 2)
+
+    def test_reconciliacion_envia_solo_las_claves_del_intento(self):
+        evidencias = [{
+            "evidencia_id": "e1",
+            "senales": [{"familia": "metadatos", "clave": "exif_consistente",
+                         "valor_bool": True, "puntaje": 1, "peso": 1.0}],
+            "score_bruto": 1, "score": 1, "decision_umbral": "descartar",
+            "senales_evaluadas": 1,
+        }]
+
+        self.repo.escribir_senales_y_scores_evidencia("analisis", evidencias)
+
+        _, params = next(
+            (s, p) for c in self.conexiones for s, p in c.cursor_falso.sentencias
+            if "reconciliar_senales_score" in s
+        )
+        self.assertEqual(params[0], "analisis")
+        self.assertEqual(params[1], "e1")
+        # El par viaja con la clave del intento actual; la RPC borra las ausentes.
+        self.assertEqual([s["clave"] for s in json.loads(params[2])], ["exif_consistente"])
+
+    def test_reintento_divergente_reenvia_el_conteo_del_intento(self):
+        """Regresión: intento 1 con N señales, intento 2 con N-1 no queda first-write-wins.
+
+        Antes el segundo intento conservaba las señales del primero
+        (`on conflict do nothing`) y el BEFORE INSERT de
+        `scores_evidencia_coherente` comparaba el conteo recalculado contra ese
+        estado congelado. El adaptador reenvía el set completo del intento actual y
+        la RPC reconcilia el conteo persistido (verificado contra Postgres real).
+        """
+        intento_1 = [{
+            "evidencia_id": "e1",
+            "senales": [self._senal("exif_consistente", "metadatos"),
+                        self._senal("hash_coincide", "hash_cliente")],
+            "score_bruto": 50, "score": 50, "decision_umbral": "revisar",
+            "senales_evaluadas": 2,
+        }]
+        intento_2 = [{
+            "evidencia_id": "e1",
+            "senales": [self._senal("exif_consistente", "metadatos")],
+            "score_bruto": 10, "score": 10, "decision_umbral": "descartar",
+            "senales_evaluadas": 1,
+        }]
+
+        self.repo.escribir_senales_y_scores_evidencia("analisis", intento_1)
+        self.repo.escribir_senales_y_scores_evidencia("analisis", intento_2)
+
+        segunda = self.conexiones[1]
+        _, params = next(
+            (s, p) for s, p in segunda.cursor_falso.sentencias
+            if "reconciliar_senales_score" in s
+        )
+        self.assertEqual([s["clave"] for s in json.loads(params[2])], ["exif_consistente"])
+        self.assertEqual(json.loads(params[3])["senales_evaluadas"], 1)
+
+    @staticmethod
+    def _senal(clave: str, familia: str) -> dict:
+        return {"familia": familia, "clave": clave, "valor_bool": True,
+                "puntaje": 50, "peso_nominal": 0.5, "peso": 0.5}
 
 
     def test_insertar_muestra_dataset_persiste_y_conserva_la_anotacion(self):
