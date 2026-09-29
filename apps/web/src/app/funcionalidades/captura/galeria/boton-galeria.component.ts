@@ -5,8 +5,8 @@ import { lucideImagePlus } from '@ng-icons/lucide';
 import { ACEPTA_GALERIA } from './galeria.logica';
 
 /**
- * «Subir desde galería» con la insignia «Modo demo» (DA-61): botón secundario, más discreto que el disparador en vivo,
- * que abre el selector de archivos del sistema. El `<input type="file">` va oculto, sin atributo `capture` (no abre la
+ * «Subir desde galería» (DA-61): botón secundario, más discreto que el disparador en vivo, que abre el selector de
+ * archivos del sistema. El `<input type="file">` va oculto, sin atributo `capture` (no abre la
  * cámara) y con `accept` limitado a los formatos del contrato. Solo se monta con `PUBLIC_CAPTURA_GALERIA=demo`.
  */
 @Component({
@@ -18,7 +18,6 @@ import { ACEPTA_GALERIA } from './galeria.logica';
     <button type="button" class="galeria" data-testid="btn-subir-galeria" [disabled]="deshabilitado()" (click)="abrir()">
       <ng-icon name="lucideImagePlus" size="20" strokeWidth="1.5" aria-hidden="true" />
       <span>Subir desde galería</span>
-      <span class="demo" data-testid="insignia-modo-demo">Modo demo</span>
     </button>
     <input #entrada hidden type="file" [accept]="acepta" data-testid="input-galeria" (change)="elegir($event)" />
   `,
@@ -35,11 +34,6 @@ import { ACEPTA_GALERIA } from './galeria.logica';
     .galeria:not(:disabled):hover { background: var(--qx-bg-subtle); border-color: var(--qx-text-link); }
     .galeria:focus-visible { box-shadow: var(--qx-focus-ring); }
     .galeria:disabled { opacity: 0.55; cursor: not-allowed; }
-    .demo {
-      padding: 1px var(--qx-space-2); border-radius: var(--qx-radius-pill);
-      background: var(--qx-warning-bg); color: var(--qx-warning);
-      font-size: var(--qx-size-xs); line-height: var(--qx-lh-xs); letter-spacing: 0.01em;
-    }
     @media (prefers-reduced-motion: reduce) { .galeria { transition: none; } }
   `,
 })

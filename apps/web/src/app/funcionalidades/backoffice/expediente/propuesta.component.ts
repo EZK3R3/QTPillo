@@ -76,6 +76,7 @@ import { ETIQUETA_FUENTE, fraseProppuesta, hayGuardrailActivo, type PropuestaCla
     summary { cursor: pointer; font-weight: var(--qx-weight-bold); color: var(--qx-text); }
     .razonamiento { margin: var(--qx-space-1) 0 0; white-space: pre-line; }
     blockquote { margin: 4px 0 var(--qx-space-2); padding-left: var(--qx-space-2); border-left: 2px solid var(--qx-border); color: var(--qx-text-body); font-size: var(--qx-size-xs); }
+    @media (max-width: 767.98px) { summary { padding-block: var(--qx-space-3); } }
   `,
 })
 export class PropuestaComponent {

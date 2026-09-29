@@ -8,7 +8,7 @@ import { aLocalBogota, type Completado } from './galeria.logica';
 
 /**
  * T13 — «Completa lo que falta»: fecha y hora con máximo = ahora (hora de Colombia) y procedencia; ubicación desde el
- * EXIF, el GPS del teléfono (solo al elegirlo), un escenario de demostración o el centro de una ciudad del catálogo.
+ * EXIF, el GPS del teléfono (solo al elegirlo), un escenario predefinido o el centro de una ciudad del catálogo.
  */
 
 const EXIF_GPS: ExifLeido = { presente: true, datetime_original: '2026:09:20 08:42:07', gps: { lat: 6.2502, lon: -75.5685, error_m: 6 } };
@@ -100,6 +100,9 @@ describe('qx-completar-metadatos', () => {
       ubicacion: { fuente: 'escenario', lat: primero.ubicacion.lat, lon: primero.ubicacion.lon, precision_m: primero.precision_m, procedencia: 'generado', escenario: primero.clave },
     });
     expect(ultimo().instante).not.toBeNull();
+    expect(porTestid('opcion-ubicacion-escenario')?.closest('label')?.textContent?.trim()).toBe('Lugar y hora de ejemplo');
+    expect(porTestid('ayuda-fecha-galeria')?.textContent?.trim()).toBe('Fecha del ejemplo elegido: no es la de tu foto.');
+    expect(porTestid('completar-metadatos')?.textContent).not.toMatch(/demostraci/i);
 
     const otro = ESCENARIOS_DEMO[3]!;
     escribir(porTestid<HTMLSelectElement>('select-escenario')!, otro.clave, 'change');

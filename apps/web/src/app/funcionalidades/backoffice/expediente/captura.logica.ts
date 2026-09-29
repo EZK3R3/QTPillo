@@ -100,7 +100,7 @@ export function filasCaptura(reporte: ReporteExpediente, original: EvidenciaOrig
   filas.push({
     clave: 'via',
     etiqueta: 'Cómo se tomó',
-    valor: m ? (m.via === 'camara' ? 'Cámara en vivo' : 'Archivo de galería · demostración') : 'No declarado',
+    valor: m ? (m.via === 'camara' ? 'Cámara en vivo' : 'Archivo de galería') : 'No declarado',
     procedencia: null,
     nota: null,
     alerta: false,

@@ -22,7 +22,8 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideRefreshCw } from '@ng-icons/lucide';
 
 import { environment } from '../../../environments/environment';
-import { GUIA_ESTADOS, etiquetaPersonal } from '../../compartido/estados/estados-guia';
+import { ResumenCifrasComponent } from '../../compartido/cifras/resumen-cifras.component';
+import { etiquetaPersonal } from '../../compartido/estados/estados-guia';
 import { AvisoComponent } from '../../compartido/ui/aviso.component';
 import { CopiarTextoComponent } from '../../compartido/ui/copiar-texto.component';
 import { EsqueletoComponent } from '../../compartido/ui/esqueleto.component';
@@ -32,6 +33,7 @@ import { formatearFechaCorta, formatearFechaHora, formatearNumero } from '../../
 import { presentarDecisionUmbral, type PresentacionBanda } from '../../compartido/ui/score-card.logica';
 import { ATAJOS_BANDEJA, ATAJOS_GENERALES, abrirAyudaAtajos, esTeclaDeAtajo } from './ayuda-atajos.component';
 import { EstadoChipComponent } from './estado-chip.component';
+import { LeyendaEstadosComponent } from './leyenda-estados.component';
 import { NavegacionBackofficeComponent } from './navegacion-backoffice.component';
 import {
   BandejaService,
@@ -63,9 +65,12 @@ export class FilaBandejaDirective implements FocusableOption {
 }
 
 /**
- * Bandeja de validación (E8a): conteos por estado como filtros, búsqueda por expediente, orden por
- * antigüedad, paginación con `range()`, columnas densas y filas navegables por teclado. Se actualiza por
- * sondeo cada `environment.pollingMs` (`PUBLIC_POLLING_MS`) conservando la selección.
+ * Bandeja de validación (E8a): «El piloto en cifras» arriba (`qx-resumen-cifras` con `@defer (on idle)` en un espacio
+ * reservado: la bandeja pide lo suyo primero y el resumen no la desplaza), conteos por estado como filtros, búsqueda
+ * por expediente, orden por antigüedad, paginación con `range()`, columnas densas y filas navegables por teclado. Se
+ * actualiza por sondeo cada `environment.pollingMs` (`PUBLIC_POLLING_MS`) conservando la selección. En móvil (< 768 px)
+ * los controles miden 44 px, los filtros por estado forman una fila que se desplaza sola y la tabla se desplaza dentro
+ * de su envoltura, nunca la página.
  */
 @Component({
   selector: 'qx-bandeja',
@@ -76,10 +81,12 @@ export class FilaBandejaDirective implements FocusableOption {
     FilaBandejaDirective,
     NavegacionBackofficeComponent,
     EstadoChipComponent,
+    LeyendaEstadosComponent,
     AvisoComponent,
     CopiarTextoComponent,
     EsqueletoComponent,
     EstadoVacioComponent,
+    ResumenCifrasComponent,
   ],
   viewProviders: [provideIcons({ lucideRefreshCw })],
   host: { '(document:keydown)': 'alTeclaGlobal($event)' },
@@ -100,6 +107,14 @@ export class FilaBandejaDirective implements FocusableOption {
         </button>
       </header>
 
+      <div class="cifras-bandeja">
+        @defer (on idle) {
+          <qx-resumen-cifras ruta="/backoffice/metricas" etiqueta="Ver métricas" />
+        } @placeholder {
+          <div aria-hidden="true" data-testid="reserva-cifras-bandeja"></div>
+        }
+      </div>
+
       <div class="filtros" role="group" aria-label="Filtrar por estado">
         @for (estado of estados; track estado) {
           <button type="button" class="chip" [attr.aria-pressed]="bandeja.filtroEstado() === estado" (click)="filtrar(estado)" [attr.data-testid]="'filtro-' + estado">
@@ -109,23 +124,7 @@ export class FilaBandejaDirective implements FocusableOption {
         }
       </div>
 
-      <details class="leyenda" data-testid="leyenda-estados">
-        <summary>Qué significa cada estado</summary>
-        <dl>
-          @for (ficha of leyenda; track ficha.estado) {
-            <div [attr.data-testid]="'leyenda-' + ficha.estado">
-              <dt><qx-estado-chip [estado]="ficha.estado" /></dt>
-              <dd>
-                <p>{{ ficha.significado }}</p>
-                <p><strong>Qué hacer:</strong> {{ ficha.que_hacer.join(' ') }}</p>
-              </dd>
-            </div>
-          }
-        </dl>
-        <button type="button" class="guia-completa" (click)="abrirGuiaCompleta()" data-testid="btn-guia-completa-bandeja">
-          Guía completa: estados, corridas, eventos de la cadena y qué no hacer nunca
-        </button>
-      </details>
+      <qx-leyenda-estados (guiaCompleta)="abrirGuiaCompleta()" />
 
       <div class="buscar">
         <label for="buscar-expediente">Buscar por número de expediente</label>
@@ -234,23 +233,17 @@ export class FilaBandejaDirective implements FocusableOption {
     .actualizacion { margin: 0 0 0 auto; font-size: var(--qx-size-xs); color: var(--qx-text-muted); }
     .actualizar, .paginacion button { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 var(--qx-space-3); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius); background: var(--qx-bg); color: var(--qx-text-body); cursor: pointer; font-size: var(--qx-size-sm); }
     .paginacion button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .cifras-bandeja { min-block-size: 11.25rem; margin-block-start: var(--qx-space-3); }
     .filtros { display: flex; flex-wrap: wrap; gap: var(--qx-space-1); margin: var(--qx-space-3) 0; }
     .chip { display: inline-flex; align-items: center; gap: var(--qx-space-1); min-height: 32px; padding: 0 var(--qx-space-2); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius-pill); background: var(--qx-bg); cursor: pointer; }
     .chip[aria-pressed='true'] { border-color: var(--qx-text-link); box-shadow: inset 0 0 0 1px var(--qx-text-link); }
     .conteo { font: var(--qx-weight-bold) var(--qx-size-sm) / 1 var(--qx-font); color: var(--qx-text); font-variant-numeric: tabular-nums; }
     .buscar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--qx-space-2); margin-bottom: var(--qx-space-3); font-size: var(--qx-size-sm); }
     .ayuda-buscar { font-size: var(--qx-size-xs); color: var(--qx-text-muted); }
-    .leyenda { margin-bottom: var(--qx-space-3); font-size: var(--qx-size-sm); }
-    .leyenda summary { display: inline-flex; align-items: center; min-height: 32px; cursor: pointer; font-weight: var(--qx-weight-bold); color: var(--qx-text-link); }
-    .leyenda dl { display: grid; gap: var(--qx-space-2); margin: var(--qx-space-2) 0 0; padding: var(--qx-space-3); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius); background: var(--qx-bg-subtle); }
-    .leyenda dl div { display: grid; grid-template-columns: minmax(10rem, max-content) 1fr; gap: var(--qx-space-2); }
-    .leyenda dd { margin: 0; color: var(--qx-text-body); }
-    .leyenda dd p { margin: 0 0 2px; }
-    .guia-completa { min-height: 32px; margin-top: var(--qx-space-2); padding: 0; border: 0; background: none; color: var(--qx-text-link); font: inherit; text-decoration: underline; cursor: pointer; }
     .numero { display: inline-flex; align-items: center; gap: 2px; }
     .buscar label { font-weight: var(--qx-weight-bold); }
     .buscar input { min-height: 36px; width: 16rem; max-width: 100%; padding: 0 var(--qx-space-2); border: 1px solid var(--qx-border); border-radius: var(--qx-radius); background: var(--qx-bg); color: var(--qx-text); font-family: var(--qx-font-mono); font-size: var(--qx-size-sm); }
-    .envoltura { overflow-x: auto; }
+    .envoltura { position: relative; overflow-x: auto; }
     .tabla { width: 100%; border-collapse: collapse; font-size: var(--qx-size-sm); }
     th, td { height: 32px; padding: 2px var(--qx-space-2); border-bottom: 1px solid var(--qx-border-soft); text-align: left; }
     th { font-size: var(--qx-size-xs); color: var(--qx-text-muted); background: var(--qx-bg-subtle); }
@@ -271,6 +264,13 @@ export class FilaBandejaDirective implements FocusableOption {
     .sugerida { color: var(--qx-warning); font-weight: var(--qx-weight-bold); }
     .ayuda { margin: var(--qx-space-2) 0; font-size: var(--qx-size-xs); color: var(--qx-text-muted); }
     .paginacion { display: flex; align-items: center; gap: var(--qx-space-3); font-size: var(--qx-size-sm); }
+    @media (max-width: 767.98px) {
+      .actualizar, .paginacion button, .chip, .buscar input { min-height: var(--qx-tap-min); }
+      .filtros { flex-wrap: nowrap; overflow-x: auto; padding: 2px; }
+      .chip { flex: none; }
+      .buscar input { width: 100%; }
+      .cifras-bandeja { min-block-size: 17.5rem; }
+    }
   `,
 })
 export class BandejaComponent {
@@ -282,8 +282,6 @@ export class BandejaComponent {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   protected readonly estados = ESTADOS_BANDEJA;
-  /** Leyenda de estados en el orden de la bandeja, alimentada por la guía (`estados-guia.ts`). */
-  protected readonly leyenda = ESTADOS_BANDEJA.map((estado) => GUIA_ESTADOS[estado]);
   protected readonly fmt = formatearNumero;
   protected readonly fecha = formatearFechaHora;
   protected readonly fechaCorta = formatearFechaCorta;

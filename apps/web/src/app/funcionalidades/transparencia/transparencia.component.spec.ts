@@ -5,7 +5,7 @@ import type { EstadisticasPublicasV1 } from '@contratos/generated/ts/estadistica
 import { vi } from 'vitest';
 
 import { VOCABULARIO_MOTOR, volcarTextoYAtributos } from '../../compartido/institucional/vocabulario.fixtures';
-import { ErrorCifras, EstadisticasPublicasService } from './estadisticas-publicas.service';
+import { ErrorCifras, EstadisticasPublicasService } from '../../compartido/cifras/estadisticas-publicas.service';
 import { TransparenciaPublicaComponent } from './transparencia.component';
 
 /**

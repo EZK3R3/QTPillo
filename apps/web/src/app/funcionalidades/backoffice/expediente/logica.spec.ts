@@ -150,8 +150,8 @@ describe('resumen: desfase, origen y las cuatro tarjetas', () => {
     expect(duracionHumana(125 * 60_000)).toBe('2 h 5 min');
   });
 
-  it('origen: galería es modo demo; vía incoherente con el origen se marca', () => {
-    expect(origenCaptura('galeria', null)).toMatchObject({ etiqueta: 'Galería (modo demo)', demo: true, incoherente: false });
+  it('origen: galería (con su marca demo para la insignia); vía incoherente con el origen se marca', () => {
+    expect(origenCaptura('galeria', null)).toMatchObject({ etiqueta: 'Galería', demo: true, incoherente: false });
     expect(origenCaptura('live', expedienteCompleto().reporte.metadatos).incoherente).toBe(false);
     expect(origenCaptura('galeria', expedienteCompleto().reporte.metadatos).incoherente).toBe(true);
   });
@@ -391,7 +391,7 @@ describe('metadatos de la captura con procedencia', () => {
     };
     const filas = filasCaptura(reporte, { ...(d.originales[0] as NonNullable<(typeof d.originales)[0]>), distanciaExifM: 900 });
     const por = (c: string) => filas.find((f) => f.clave === c);
-    expect(por('via')?.valor).toBe('Archivo de galería · demostración');
+    expect(por('via')?.valor).toBe('Archivo de galería');
     expect(por('via')?.nota).toBeNull();
     expect(por('capturado_en')?.alerta).toBe(true);
     expect(por('ubicacion')?.alerta).toBe(true);

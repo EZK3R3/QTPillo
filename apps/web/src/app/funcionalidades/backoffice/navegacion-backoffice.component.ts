@@ -8,7 +8,11 @@ import { SalidaSesionService } from '../captura/servicios/salida-sesion.service'
 import { MENSAJE_SALIDA_OCUPADA } from '../captura/servicios/salida-sesion.service';
 import { ETIQUETA_ROL } from './admin.logica';
 
-/** Subnavegación del backoffice: bandeja, métricas, mapa, integración, verificar, administración (solo administrador), rol, atajos y salida. */
+/**
+ * Subnavegación del backoffice: bandeja, métricas, mapa, integración, verificar, administración (solo administrador), rol,
+ * atajos y salida. En móvil (< 768 px) cada enlace y botón mide 44 px de alto y los enlaces forman una sola fila que se
+ * desplaza por sí misma, nunca la página.
+ */
 @Component({
   selector: 'qx-navegacion-backoffice',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -60,6 +64,13 @@ import { ETIQUETA_ROL } from './admin.logica';
     button { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 var(--qx-space-2); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius); background: var(--qx-bg); color: var(--qx-text-body); cursor: pointer; font-size: var(--qx-size-sm); }
     .aviso { flex-basis: 100%; margin: 0; color: var(--qx-warning); }
     kbd { padding: 0 4px; border: 1px solid var(--qx-border); border-radius: var(--qx-radius-sm); font-family: var(--qx-font-mono); font-size: var(--qx-size-xs); }
+    @media (max-width: 767.98px) {
+      .subnav { gap: var(--qx-space-1) var(--qx-space-2); }
+      ul { flex: 1 1 100%; flex-wrap: nowrap; gap: 0; overflow-x: auto; padding: 2px; }
+      li { flex: none; }
+      a, button { min-height: var(--qx-tap-min); }
+      a { padding: 0 var(--qx-space-2); }
+    }
   `,
 })
 export class NavegacionBackofficeComponent {

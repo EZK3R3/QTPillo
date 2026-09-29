@@ -24,7 +24,8 @@ base o, en `roles`, por un UPDATE del campo editado; los errores se traducen a c
 | `clave-emitida.component.ts` | `qx-clave-emitida` (`clave-emitida`): la api key en `<output data-testid="output-api-key">`, `btn-copiar-clave`, casilla `chk-clave-guardada` obligatoria y `btn-cerrar-clave`. La clave vive solo en un signal del componente padre y se borra al cerrar o destruir la vista; nunca se registra, persiste ni se anuncia |
 | `claves-firma.logica.ts` | `decodificarBase64`, `normalizarClavePublica` (32 bytes crudos o SPKI de 44 con o sin PEM «PUBLIC KEY» → 32 bytes), `pareceClavePrivada` (PEM privado, OpenSSH, PKCS #8 Ed25519, semilla+pública), `huellaSha256` (WebCrypto), `validarClaveFirma` (`ADM-CLAVE-PRIVADA`, `ADM-CLAVE-INVALIDA`) |
 | `admin-claves.component.ts` | `tabla-claves` (huella con `qx-hash`, vigencias), `form-clave-firma` (`input-nombre-clave`, `input-clave-publica`, `select-reemplaza-clave` con las vigentes, `huella-clave` calculada en el navegador, `errores-clave`), `btn-registrar-clave` → `registrar_clave_firma`. Una privada se rechaza sin enviarse |
-| `admin-simulacion.component.ts` | `aviso-simulacion` fijo, `tabla-analisis-pendientes` (corridas `pendiente` del `worker` con corrida, expediente, versión y fecha, 25 por página, enlace al expediente; el autor del reporte no sale del servicio, web.md §8), `btn-reservar-simulacion` con confirmación «se procesará como simulada y el worker dejará de verla» → `reservar_analisis_simulacion`; `btn-pagina-anterior` / `btn-pagina-siguiente` |
+| `simulacion-pipeline.logica.ts` | `PASOS_PIPELINE` (las 7 fases que agrupan las 16 etapas del motor en lenguaje sencillo: `titulo`, `queHace`, `queNoHace`, `comprobaciones` con las etiquetas de `ETIQUETA_ETAPA`) y `NOTA_VIGENCIA_PIPELINE`; módulo puro, sin Angular ni red |
+| `admin-simulacion.component.ts` | explicación visual general del pipeline en 7 fases (`simulacion-pipeline.logica.ts`), sin red ni reserva; `aviso-pipeline-general` + `guia-pipeline`/`paso-pipeline-<id>` + `aviso-pipeline-no-disponible`; el fallback avisa sin bloquear el resto del Backoffice. `admin-simulacion.service.ts` se conserva sin uso por DA-31 (Opción A, limpieza diferida con aprobación de política) |
 | `auditoria.logica.ts` | `SELECT_AUDITORIA` / `COLUMNAS_AUDITORIA` (nunca `ip`, `user_agent`, `actor_id`, `detalle`: `COLUMNAS_EXCLUIDAS_AUDITORIA`), `filtroInicial` (últimos 7 días de Bogotá), `validarRangoAuditoria` (≤ 31 días), `rangoIso`, `prefijoLike`, `etiquetaAccion` |
 | `admin-auditoria.component.ts` | `form-filtros-auditoria` (`input-accion` prefijo, `select-actor-tipo`, `select-resultado`, `input-desde`, `input-hasta`, `error-rango-auditoria`, `btn-filtrar-auditoria`), `tabla-auditoria` de 25 filas y paginación |
 | `cliente-supabase.fixtures.ts`, `pruebas-admin.fixtures.ts` | dobles para specs: cliente Supabase «thenable» que registra consultas y RPC; `Dialog` que confirma o cancela sin abrir nada (`dialogoFalso` además cuenta las aperturas); `montarComponente` con `esperarA` (espera por condición) |
@@ -33,7 +34,7 @@ Servicios (en `../servicios/`): `admin.service.ts` (lectura del corpus y de regl
 `crearBorradorPerfil`, `publicarPerfil`, `publicarCorpus`), `admin-configuracion.service.ts` (`versiones`, `vigente`,
 `publicar`), `admin-integracion.service.ts`
 (`clientes`, `crearCliente`, `rotarCliente`, `cambiarActivo`, `claves`, `registrarClave`), `admin-simulacion.service.ts`
-(`pendientes`, `reservar`), `auditoria.service.ts` (`pagina`). La lógica común (`ErrorAdmin`, `traducirErrorAdmin`,
+(`pendientes`, `reservar`; sin uso desde CA-asi-funciona-analisis, conservado por DA-31), `auditoria.service.ts` (`pagina`). La lógica común (`ErrorAdmin`, `traducirErrorAdmin`,
 `resolverRespuesta`, `resolverDato`, `argumentosBorrador`, `validarBorrador`) vive en `../admin.logica.ts`.
 
 ## Reglas
@@ -47,7 +48,7 @@ Servicios (en `../servicios/`): `admin.service.ts` (lectura del corpus y de regl
   reciben. `datos_personales:leer` nunca va marcado por defecto y muestra advertencia.
 - La clave privada de firma nunca sale del navegador: se detecta y se rechaza antes de la RPC.
 - Auditoría sin `ip`, `user_agent`, `actor_id` ni `detalle` (E6.3), ni en la consulta ni en pantalla.
-- Toda corrida reservada queda como simulada: el aviso es fijo y la confirmación lo repite.
+- Simulación no reserva ni ejecuta: es una explicación general del pipeline; el simulador CLI (`services/simulador`) sigue fuera de esta ruta.
 
 ## Errores `ADM-*`
 
@@ -75,14 +76,14 @@ copiar), `ADM-TRANSICION` (`perfil_no_borrador`), `ADM-INMUTABLE`, `ADM-DATOS` (
 `btn-crear-cliente`, `btn-rotar-cliente`, `btn-activo-cliente`, `clave-emitida`, `aviso-clave-una-vez`,
 `output-api-key`, `btn-copiar-clave`, `chk-clave-guardada`, `btn-cerrar-clave`, `tabla-claves`, `form-clave-firma`,
 `aviso-solo-publica`, `input-nombre-clave`, `input-clave-publica`, `select-reemplaza-clave`, `huella-clave`,
-`errores-clave`, `btn-registrar-clave`, `aviso-simulacion`, `tabla-analisis-pendientes`, `btn-reservar-simulacion`,
-`form-filtros-auditoria`, `input-accion`, `select-actor-tipo`, `select-resultado`, `input-desde`, `input-hasta`,
+`errores-clave`, `btn-registrar-clave`, `aviso-pipeline-general`, `guia-pipeline`, `paso-pipeline-<id>`,
+`aviso-pipeline-no-disponible`, `form-filtros-auditoria`, `input-accion`, `select-actor-tipo`, `select-resultado`, `input-desde`, `input-hasta`,
 `error-rango-auditoria`, `btn-filtrar-auditoria`, `tabla-auditoria`, `btn-pagina-anterior`, `btn-pagina-siguiente`,
 `dialogo-confirmacion`, `dialogo-confirmar`, `dialogo-cancelar`.
 
 ## Pruebas
 
-- Unitarias (Vitest): un spec por lógica (`configuraciones`, `clientes`, `claves-firma`, `auditoria`), por servicio
+- Unitarias (Vitest): un spec por lógica (`configuraciones`, `clientes`, `claves-firma`, `auditoria`, `simulacion-pipeline`), por servicio
   (con `cliente-supabase.fixtures.ts`) y por componente (con `pruebas-admin.fixtures.ts`); `admin-shell.component.spec.ts`
   cubre rutas, redirección y el estado vacío honesto de cada sección. Cobertura de la capa `administracion` ≥ 80 %
   (`node scripts/umbral-cobertura.mjs --capa administracion`).

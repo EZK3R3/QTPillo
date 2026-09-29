@@ -19,7 +19,7 @@ import { MAX_DESCRIPCION, TIPOS_VEHICULO, type DatosRevision, type FotoCapturada
       <h2 id="titulo-revision">Revisa tu reporte</h2>
       <p class="ayuda">Guardamos la huella de cada foto para comprobar que no se modifique después de enviarla.</p>
       @if (deGaleria()) {
-        <p class="insignia-galeria" data-testid="insignia-galeria">Foto de galería (modo demo)</p>
+        <p class="insignia-galeria" data-testid="insignia-galeria">Foto de galería</p>
       }
 
       <ul class="fotos" data-testid="miniaturas">

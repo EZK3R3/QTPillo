@@ -6,7 +6,7 @@ import { ClienteIntegracionBrowser, leerSaludMcp, type SaludMcp } from '../../..
 import { SupabaseService } from '../../../compartido/clientes/supabase.service';
 import { environment } from '../../../../environments/environment';
 import { resolverDato, resolverRespuesta } from '../admin.logica';
-import { SELECT_AUDITORIA, TAMANO_PAGINA_AUDITORIA, rangoIso, type ResultadoAuditoria } from '../admin/auditoria.logica';
+import { SELECT_AUDITORIA, TAMANO_PAGINA_AUDITORIA_INTEGRACION, rangoIso, type ResultadoAuditoria } from '../admin/auditoria.logica';
 import { clasificarSalud, type EstadoSalud, type ModoDemo, type OpcionOcultable } from './integracion.logica';
 
 /** Solo las acciones de integración: `integracion.*` (espejo REST) y `mcp.*` (servidor MCP). */
@@ -131,7 +131,7 @@ export class IntegracionService {
    * seleccionarlo, así solo ve las llamadas en las que él decidió.
    */
   async auditoriaIntegracion(filtro: FiltroAuditoriaIntegracion, uid?: string | null, pagina = 0): Promise<{ filas: FilaAuditoriaIntegracion[]; hayMas: boolean }> {
-    const desde = pagina * TAMANO_PAGINA_AUDITORIA;
+    const desde = pagina * TAMANO_PAGINA_AUDITORIA_INTEGRACION;
     const rango = rangoIso(filtro.desde, filtro.hasta);
     let consulta = this.supabase.cliente
       .from('auditoria_log')
@@ -146,7 +146,7 @@ export class IntegracionService {
       consulta
         .order('ocurrido_en', { ascending: false })
         .order('id', { ascending: false })
-        .range(desde, desde + TAMANO_PAGINA_AUDITORIA),
+        .range(desde, desde + TAMANO_PAGINA_AUDITORIA_INTEGRACION),
     );
     const filas = (data ?? []).map((f) => ({
       id: f.id,
@@ -158,7 +158,7 @@ export class IntegracionService {
       resultado: f.resultado,
       duracionMs: f.duracion_ms,
     }));
-    return { filas: filas.slice(0, TAMANO_PAGINA_AUDITORIA), hayMas: filas.length > TAMANO_PAGINA_AUDITORIA };
+    return { filas: filas.slice(0, TAMANO_PAGINA_AUDITORIA_INTEGRACION), hayMas: filas.length > TAMANO_PAGINA_AUDITORIA_INTEGRACION };
   }
 
   /** Modo demo vigente (DA-53); `null` cuando la clave no tiene versión vigente o la sesión no puede leerla. */

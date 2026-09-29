@@ -7,7 +7,6 @@ import { SesionService } from '../../../compartido/clientes/sesion.service';
 import { SalidaSesionService } from '../../captura/servicios/salida-sesion.service';
 import { AdminConfiguracionService } from '../servicios/admin-configuracion.service';
 import { AdminIntegracionService } from '../servicios/admin-integracion.service';
-import { AdminSimulacionService } from '../servicios/admin-simulacion.service';
 import { AdminService } from '../servicios/admin.service';
 import { AuditoriaService } from '../servicios/auditoria.service';
 import { ADMIN_ROUTES, SECCIONES_ADMIN } from './admin.routes';
@@ -17,7 +16,6 @@ const vacios = [
   { provide: AdminService, useValue: { infracciones: async () => [], literales: async () => [], reglas: async () => [], perfilesUsuario: async () => [], perfilesEjecucion: async () => [] } },
   { provide: AdminConfiguracionService, useValue: { versiones: async () => [], vigente: async () => null } },
   { provide: AdminIntegracionService, useValue: { clientes: async () => [], claves: async () => [] } },
-  { provide: AdminSimulacionService, useValue: { pendientes: async () => ({ filas: [], hayMas: false }) } },
   { provide: AuditoriaService, useValue: { pagina: async () => ({ filas: [], hayMas: false }) } },
 ];
 
@@ -70,6 +68,9 @@ describe('AdminShellComponent y ADMIN_ROUTES', () => {
     expect(cuerpo?.querySelector('h2')?.textContent?.trim()).toBe(seccion.etiqueta);
     if (seccion.ruta === 'configuraciones') {
       expect(cuerpo?.textContent, seccion.ruta).toMatch(/todavía no tiene versiones/);
+    } else if (seccion.ruta === 'simulacion') {
+      // Simulación es la explicación estática del pipeline: no depende de datos ni pinta estado vacío.
+      expect(cuerpo?.querySelector('[data-testid="guia-pipeline"]'), seccion.ruta).not.toBeNull();
     } else {
       expect(cuerpo?.querySelector('[data-testid="estado-vacio"]')?.textContent, seccion.ruta).toMatch(/Sin datos/);
     }

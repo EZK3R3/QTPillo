@@ -40,6 +40,7 @@ import { lucideCheck, lucideCopy } from '@ng-icons/lucide';
     .copiar:hover { border-color: var(--qx-text-link); background: var(--qx-bg-subtle); }
     :host(.compacto) .copiar { min-width: 32px; min-height: 32px; padding: 0 6px; border-color: transparent; background: transparent; color: var(--qx-text-muted); }
     :host(.compacto) .copiar:hover { color: var(--qx-text-link); background: var(--qx-bg-subtle); }
+    @media (max-width: 767.98px) { :host(.compacto) .copiar { min-width: var(--qx-tap-min); min-height: var(--qx-tap-min); } }
   `,
 })
 export class CopiarTextoComponent {

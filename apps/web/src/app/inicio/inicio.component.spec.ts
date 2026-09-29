@@ -11,29 +11,16 @@ import { RecordatorioPicoPlacaService } from '../funcionalidades/infracciones/re
 import type { RecordatorioDigito } from '../funcionalidades/infracciones/recordatorio.logica';
 import { ReportesService } from '../funcionalidades/seguimiento/reportes.service';
 import { VOCABULARIO_MOTOR, problemasDeVocabulario, volcarTextoYAtributos } from '../compartido/institucional/vocabulario.fixtures';
+import { etiquetaAccesoCuenta } from './heroe.component';
 import { InicioComponent } from './inicio.component';
 import { PAUTAS_SEGURIDAD } from './seguridad-primero.component';
 
-/** R1 / S1–S4 / S9 — la portada es el hub: CTA dominante, accesos, panel de acceso y recordatorio diferidos. */
+/** R1 / S1–S4 / S9 — la portada es el hub: héroe con el CTA dominante, accesos, panel de acceso y recordatorio diferidos. */
 
-/**
- * jsdom no trae IntersectionObserver: el `@defer (on viewport)` del resumen de cifras lo necesita para registrar su
- * disparador. Un observador inerte basta: estas pruebas resuelven los bloques diferidos a mano.
- */
-class ObservadorInerte {
-  observe = (): void => undefined;
-  unobserve = (): void => undefined;
-  disconnect = (): void => undefined;
-  takeRecords = (): [] => [];
-}
-if (typeof globalThis.IntersectionObserver !== 'function') {
-  Object.defineProperty(globalThis, 'IntersectionObserver', { value: ObservadorInerte, configurable: true, writable: true });
-}
+type Usuario = { id: string; is_anonymous: boolean; email?: string } | null;
 
-function montar(
-  op: { usuario?: { id: string; is_anonymous: boolean; email?: string } | null; rol?: RolUsuario | null; recordatorio?: RecordatorioDigito | null; galeria?: '' | 'demo' } = {},
-) {
-  const usuario = signal(op.usuario ?? null);
+function montar(op: { usuario?: Usuario; rol?: RolUsuario | null; recordatorio?: RecordatorioDigito | null; galeria?: '' | 'demo' } = {}) {
+  const usuario = signal<Usuario>(op.usuario ?? null);
   const rol = signal<RolUsuario | null>(op.rol ?? null);
   const sesion = {
     usuario,
@@ -45,7 +32,6 @@ function montar(
     esBackoffice: computed(() => rol() === 'validador' || rol() === 'administrador'),
     listo: vi.fn(async () => undefined),
     asegurarSesion: vi.fn(async () => 'no'),
-    entrarOCrearConCorreo: vi.fn(async () => undefined),
   };
   const reportes = { contar: vi.fn(async () => 3), estados: vi.fn(async () => [{ estado: 'en_revision' }]) };
   const catalogo = {
@@ -72,10 +58,7 @@ function montar(
   fixture.detectChanges();
   const raiz = fixture.nativeElement as HTMLElement;
   const porTestid = (id: string) => raiz.querySelector<HTMLElement>(`[data-testid="${id}"]`);
-  /**
-   * Resuelve el diferido del panel de acceso y del recordatorio (el primero de la plantilla). El resumen de cifras
-   * (segundo, `qx-cifras-portada`) se queda en su reserva: su contenido y su spec son del change de métricas.
-   */
+  /** Resuelve el único diferido de la portada: el panel de acceso y el recordatorio. */
   const completarDiferidos = async () => {
     const [panel] = await fixture.getDeferBlocks();
     await panel?.render(DeferBlockState.Complete);
@@ -83,35 +66,79 @@ function montar(
     await fixture.whenStable();
     fixture.detectChanges();
   };
-  return { fixture, raiz, porTestid, sesion, reportes, catalogo, navegar, completarDiferidos };
+  return { fixture, raiz, porTestid, sesion, reportes, catalogo, navegar, completarDiferidos, usuario };
 }
 
 describe('InicioComponent (hub del ciudadano)', () => {
-  it('A-10: «Foto en vivo» sin galería; en el modo demo declarado dice que también se puede subir una foto marcada', () => {
-    const sinGaleria = montar().porTestid('garantias')?.querySelector('li');
-    expect(sinGaleria?.textContent).toContain('La evidencia nace en la cámara del teléfono');
-    expect(sinGaleria?.textContent).not.toContain('galería');
-    TestBed.resetTestingModule();
-    const demo = montar({ galeria: 'demo' }).porTestid('garantias');
-    expect(demo?.querySelectorAll('li')).toHaveLength(4);
-    expect(demo?.querySelector('li')?.textContent).toContain('en esta demostración también puedes subir una foto de galería, que queda marcada');
-  });
-
-  it('un único CTA «Reportar» que lleva a /reportar y los cuatro accesos del hub', () => {
+  it('héroe: símbolo animado decorativo, letras de QTPillo con nombre accesible, un título y un único CTA «Reportar» a /reportar', () => {
     const { raiz, porTestid, navegar } = montar();
+    const heroe = porTestid('heroe')!;
+    expect(heroe.querySelector('qx-simbolo-vivo')?.getAttribute('aria-hidden')).toBe('true');
+    expect(heroe.querySelector('qx-logo svg')?.getAttribute('aria-label')).toBe('QTPillo');
+    expect(heroe.querySelector('h1')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('¿Viste una infracción? Repórtala.');
     expect(raiz.querySelectorAll('[data-testid="btn-reportar"]')).toHaveLength(1);
+    expect(porTestid('btn-reportar')?.textContent).toContain('Reportar');
     porTestid('btn-reportar')?.click();
     expect(navegar).toHaveBeenCalledWith(['/reportar']);
+  });
+
+  it('héroe: accesos directos a «Consultar infracciones» y a la cuenta, justo después del CTA', () => {
+    const { porTestid } = montar();
+    const infracciones = porTestid('lnk-infracciones')!;
+    expect(infracciones.getAttribute('href')).toBe('/infracciones');
+    expect(infracciones.textContent?.trim()).toBe('Consultar infracciones');
+    const cuenta = porTestid('nav-mi-cuenta')!;
+    expect(cuenta.getAttribute('href')).toBe('/mi-cuenta');
+    expect(cuenta.textContent?.trim()).toBe('Iniciar sesión');
+    expect(porTestid('btn-reportar')!.compareDocumentPosition(infracciones) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(infracciones.closest('[data-testid="heroe"]')).not.toBeNull();
+  });
+
+  it('el acceso a la cuenta dice «Mi cuenta» solo con una cuenta; sin sesión o con la sesión anónima, «Iniciar sesión»', () => {
+    expect(etiquetaAccesoCuenta(false, true)).toBe('Iniciar sesión');
+    expect(etiquetaAccesoCuenta(true, true)).toBe('Iniciar sesión');
+    expect(etiquetaAccesoCuenta(true, false)).toBe('Mi cuenta');
+    const { porTestid, usuario, fixture } = montar({ usuario: { id: 'u-1', is_anonymous: true } });
+    expect(porTestid('nav-mi-cuenta')?.textContent?.trim()).toBe('Iniciar sesión');
+    usuario.set({ id: 'u-1', is_anonymous: false, email: 'c@example.com' });
+    fixture.detectChanges();
+    expect(porTestid('nav-mi-cuenta')?.textContent?.trim()).toBe('Mi cuenta');
+  });
+
+  it('con hover o foco en «Reportar» el símbolo del héroe se pone atento', () => {
+    const { porTestid, fixture } = montar();
+    const simbolo = porTestid('simbolo-vivo')!;
+    expect(simbolo.classList.contains('atento')).toBe(false);
+    porTestid('btn-reportar')!.dispatchEvent(new Event('focus'));
+    fixture.detectChanges();
+    expect(simbolo.classList.contains('atento')).toBe(true);
+    porTestid('btn-reportar')!.dispatchEvent(new Event('blur'));
+    fixture.detectChanges();
+    expect(simbolo.classList.contains('atento')).toBe(false);
+  });
+
+  it('tres accesos rápidos bajo el héroe: Mis reportes, Pico y placa hoy y Verificar', () => {
+    const { raiz } = montar();
     const accesos = [...raiz.querySelectorAll<HTMLAnchorElement>('nav.accesos a')].map((a) => [a.dataset['testid'], a.getAttribute('href')]);
     expect(accesos).toEqual([
       ['lnk-mis-reportes', '/mis-reportes'],
       ['lnk-pico-y-placa-hoy', '/infracciones/pico-y-placa'],
       ['lnk-verificar', '/verificar'],
-      ['lnk-infracciones', '/infracciones'],
     ]);
-    expect(porTestid('nav-mi-cuenta')?.getAttribute('href')).toBe('/mi-cuenta');
-    expect(porTestid('lnk-pico-y-placa-inicio')?.getAttribute('href')).toBe('/infracciones/pico-y-placa');
+  });
+
+  it('las secciones se reparten en orden bajo el héroe y la portada ya no trae las cifras del piloto', async () => {
+    const { porTestid, raiz, fixture } = montar();
+    const orden = ['heroe', 'seccion-cuenta', 'como-funciona', 'garantias', 'seguridad-primero', 'consulta-rapida'].map((id) => porTestid(id)!);
+    for (let i = 1; i < orden.length; i++) {
+      expect(orden[i - 1]!.compareDocumentPosition(orden[i]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
     expect(raiz.querySelectorAll('[data-testid="como-funciona"] li.paso')).toHaveLength(4);
+    expect(porTestid('lnk-transparencia-inicio')?.getAttribute('href')).toBe('/infracciones/transparencia');
+    expect(porTestid('lnk-pico-y-placa-inicio')?.getAttribute('href')).toBe('/infracciones/pico-y-placa');
+    expect(await fixture.getDeferBlocks()).toHaveLength(1);
+    expect(raiz.querySelector('qx-cifras-portada, [data-testid="reserva-cifras"], [data-testid="cifras-portada"]')).toBeNull();
+    expect(raiz.textContent).not.toMatch(/en cifras/i);
   });
 
   it('el panel de acceso y el recordatorio llegan diferidos; sin sesión ni recordatorio no se llama a Auth, a la base ni al catálogo (S1, S9)', async () => {
@@ -119,9 +146,7 @@ describe('InicioComponent (hub del ciudadano)', () => {
     expect(porTestid('panel-acceso')).toBeNull();
     await completarDiferidos();
     expect(porTestid('panel-acceso')?.getAttribute('data-estado')).toBe('sin_sesion');
-    expect(porTestid('input-correo-portada')).not.toBeNull();
     expect(porTestid('recordatorio-pico-placa')).toBeNull();
-    expect(sesion.entrarOCrearConCorreo).not.toHaveBeenCalled();
     expect(sesion.asegurarSesion).not.toHaveBeenCalled();
     expect(reportes.contar).not.toHaveBeenCalled();
     expect(reportes.estados).not.toHaveBeenCalled();
@@ -136,57 +161,54 @@ describe('InicioComponent (hub del ciudadano)', () => {
     });
     await completarDiferidos();
     expect(porTestid('panel-acceso')?.getAttribute('data-estado')).toBe('personal');
-    expect(porTestid('saludo-portada')?.textContent).toContain('v***r@example.com');
     expect(porTestid('btn-ir-backoffice')).not.toBeNull();
     expect(porTestid('recordatorio-pico-placa')).not.toBeNull();
     expect(catalogo.cargarPicoPlaca).toHaveBeenCalled();
+    expect(porTestid('nav-mi-cuenta')?.textContent?.trim()).toBe('Mi cuenta');
     expect(raiz.textContent).not.toMatch(/score|señal|confianza/i);
   });
 
-  it('R1.12: «Tu seguridad primero» sin botones nuevos; la Línea 123 es un enlace tel: y los botones siguen siendo dos', async () => {
+  it('R1.12: «Tu seguridad primero» sin botones; la Línea 123 es un enlace tel: y el único botón propio de la portada es «Reportar»', async () => {
     const { porTestid, completarDiferidos } = montar();
     const seguridad = porTestid('seguridad-primero')!;
     expect(seguridad.querySelector('h2')?.textContent?.trim()).toBe('Tu seguridad primero');
     expect([...seguridad.querySelectorAll('li')].map((li) => li.textContent?.trim())).toEqual(PAUTAS_SEGURIDAD);
-    const texto = seguridad.textContent ?? '';
-    expect(texto).toContain('No reportes mientras conduces');
-    expect(texto).toContain('confrontes');
-    expect(texto).toContain('espacio público');
     expect(porTestid('lnk-llamar-123-inicio')?.getAttribute('href')).toBe('tel:123');
     expect(seguridad.querySelector('button')).toBeNull();
-    // Entre la portada y «Cómo funciona».
-    expect(porTestid('como-funciona')!.compareDocumentPosition(seguridad) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
     await completarDiferidos();
-    const botones = [...(porTestid('pantalla-inicio')?.querySelectorAll('button') ?? [])].map((b) => b.getAttribute('data-testid'));
-    expect(botones).toEqual(['btn-reportar', 'btn-enviar-acceso']);
+    // Los botones del panel de acceso son del panel (su spec los cubre); fuera de él, solo «Reportar».
+    const botones = [...(porTestid('pantalla-inicio')?.querySelectorAll('button') ?? [])]
+      .filter((b) => !b.closest('qx-panel-acceso'))
+      .map((b) => b.getAttribute('data-testid'));
+    expect(botones).toEqual(['btn-reportar']);
   });
 
-  it('R1.12: el resumen de cifras es una ranura diferida al acercarse a la vista, con su espacio reservado, antes de la consulta rápida', async () => {
-    const { fixture, porTestid } = montar();
-    expect(await fixture.getDeferBlocks()).toHaveLength(2);
-    const reserva = porTestid('reserva-cifras')!;
-    expect(reserva.classList.contains('qx-reserva-cifras')).toBe(true);
-    expect(reserva.getAttribute('aria-hidden')).toBe('true');
-    expect(porTestid('garantias')!.compareDocumentPosition(reserva) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(reserva.compareDocumentPosition(porTestid('consulta-rapida')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  it('A-10: «Foto en vivo» sin galería; con la galería habilitada dice que la foto de galería queda marcada, sin hablar de demostraciones', () => {
+    const sinGaleria = montar().porTestid('garantias')?.querySelector('li');
+    expect(sinGaleria?.textContent).toContain('La evidencia nace en la cámara del teléfono');
+    expect(sinGaleria?.textContent).not.toContain('galería');
+    TestBed.resetTestingModule();
+    const conGaleria = montar({ galeria: 'demo' }).porTestid('garantias');
+    expect(conGaleria?.querySelectorAll('li')).toHaveLength(4);
+    expect(conGaleria?.querySelector('li')?.textContent).toContain('Si eliges una de la galería, queda marcada como tal.');
+    expect(conGaleria?.textContent).not.toMatch(/demostraci|demo\b/i);
   });
 
   it('veracidad: ninguna infracción se aprueba sin revisión humana, sin prometer que una persona toma cada decisión', () => {
     const { raiz, porTestid } = montar();
     const texto = (raiz.textContent ?? '').replace(/\s+/g, ' ');
     expect(texto).not.toMatch(/cada decisión la toma una persona|siempre toma una persona|toma la decisión|una persona la revisa y/i);
-    expect(texto).toContain('Ninguna infracción se aprueba sin que una persona la revise.');
-    expect(porTestid('paso-4')?.textContent).toContain('Ninguna infracción se aprueba sin que una persona del equipo de validación la revise.');
-    expect(porTestid('garantias')?.textContent).toContain('ninguna infracción se aprueba sin que una persona la revise');
-    // Mismos testids, cuatro pasos y cuatro garantías.
-    expect(raiz.querySelectorAll('[data-testid="como-funciona"] li.paso')).toHaveLength(4);
+    expect(porTestid('heroe')?.textContent).toContain('una persona revisa antes de aprobar');
+    expect(porTestid('paso-4')?.textContent).toContain('Ninguna infracción se aprueba sin revisión humana.');
+    expect(porTestid('garantias')?.textContent).toContain('ninguna infracción se aprueba sin una persona');
     expect(porTestid('garantias')?.querySelectorAll('li')).toHaveLength(4);
   });
 
-  it('sin vocabulario del motor en texto ni atributos, y sin jerga técnica ni porcentajes en el texto (como los e2e de /)', async () => {
+  it('sin vocabulario del motor en texto ni atributos, sin jerga técnica ni porcentajes, y sin mencionar demostraciones', async () => {
     const { raiz, completarDiferidos } = montar();
     await completarDiferidos();
     expect(VOCABULARIO_MOTOR.test(volcarTextoYAtributos(raiz))).toBe(false);
     expect(problemasDeVocabulario(raiz.textContent ?? '')).toEqual([]);
+    expect(raiz.textContent).not.toMatch(/demostraci/i);
   });
 });

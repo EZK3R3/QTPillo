@@ -9,17 +9,46 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="description" content="Reporta una infracción de tránsito con evidencia verificable.">
   <meta name="theme-color" content="#211C33">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="QTPillo">
+  <meta property="og:locale" content="es_CO">
+  <meta property="og:title" content="QTPillo — ¿Viste una infracción? Repórtala.">
+  <meta property="og:description" content="Reporta una infracción de tránsito con una foto en vivo y evidencia verificable. Una persona revisa antes de aprobar.">
+  <meta property="og:image" content="https://app.qtpillo.com/compartir/qtpillo.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Logo de QTPillo: la cara QT sobre las letras QTPillo">
+  <meta name="twitter:card" content="summary_large_image">
   <meta name="color-scheme" content="light dark">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="QTPillo">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" type="image/svg+xml" href="icons/isologo.svg">
+  <link rel="icon" type="image/svg+xml" href="icons/favicon.svg">
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
   <link rel="apple-touch-icon" sizes="180x180" href="icons/isologo-180.png">
+  <!-- Pantalla de arranque: la marca mientras llega el JavaScript. Angular la reemplaza al arrancar (DA-77). -->
+  <style>
+    .qx-arranque { min-height: 100dvh; display: grid; place-content: center; justify-items: center; gap: 20px; margin: 0; background: #FFFFFF; }
+    .qx-arranque svg { display: block; height: auto; }
+    .qx-arranque .simbolo { width: 128px; animation: qx-arranque-latir 1.6s ease-in-out infinite; }
+    .qx-arranque .letras { width: 150px; }
+    .qx-arranque .t { stroke: #211C33; } .qx-arranque .a { stroke: #2E13F5; } .qx-arranque .p { fill: #2E13F5; } .qx-arranque .d { fill: #211C33; }
+    @media (prefers-color-scheme: dark) {
+      .qx-arranque { background: #16121F; }
+      .qx-arranque .t { stroke: #FFFFFF; } .qx-arranque .a { stroke: #9B8CFF; } .qx-arranque .p { fill: #9B8CFF; } .qx-arranque .d { fill: #FFFFFF; }
+    }
+    @keyframes qx-arranque-latir { 50% { transform: scale(0.94); opacity: 0.7; } }
+    @media (prefers-reduced-motion: reduce) { .qx-arranque .simbolo { animation: none; } }
+  </style>
 </head>
 <body>
-  <qx-root></qx-root>
+  <qx-root>
+    <div class="qx-arranque" aria-hidden="true">
+      <svg class="simbolo" viewBox="40 40 715 452" fill="none" stroke-width="48" stroke-linecap="round" stroke-linejoin="round"><path class="t" d="M66.6 290.6a107.1 107.1 0 1 0 214.2 0a107.1 107.1 0 1 0-214.2 0M64 133.1A147.7 147.7 0 0 1 158.9 98.6H539.2A147.7 147.7 0 0 0 634.2 64M350.9 98.6V382.9M421.1 300.5A103.4 103.4 0 0 1 583.6 300.5M182.1 397.3A195.7 195.7 0 0 0 476.5 404.6"/><path class="a" d="M637.1 193.9L664.8 145.9M675.4 252.9L730.5 247.1M650.2 318.6L687.3 359.8"/><circle class="p" cx="173.7" cy="290.6" r="51.7"/></svg>
+      <svg class="letras" viewBox="879 95 1247 382" fill="none" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"><path class="t" d="M894.5 245.9a135 135 0 1 0 270 0a135 135 0 1 0-270 0M1064.5 376.3L1119.5 461.3M1224.5 110.9H1384.5M1304.5 110.9V380.9M1469.5 380.9V110.9H1544.5A70 70 0 0 1 1544.5 250.9H1469.5M1706.5 225.9V380.9M1796.5 110.9V380.9M1886.5 110.9V380.9M1948.5 299.9a81 81 0 1 0 162 0a81 81 0 1 0-162 0"/><circle class="d" cx="1706.5" cy="133.9" r="20"/></svg>
+    </div>
+  </qx-root>
   <noscript>QTPillo necesita JavaScript para capturar y verificar evidencias.</noscript>
 </body>
 </html>

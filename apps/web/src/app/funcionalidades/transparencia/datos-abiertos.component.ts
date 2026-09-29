@@ -6,7 +6,8 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideDownload } from '@ng-icons/lucide';
 import type { EstadisticasPublicasV1 } from '@contratos/generated/ts/estadisticas_publicas.v1';
 
-import { CITA_DATOS, CONDICIONES_REUTILIZACION, NOTA_DATOS_ABIERTOS, csvCifras, formatearMomento, jsonCifras, nombreArchivo } from './cifras.logica';
+import { formatearMomento } from '../../compartido/cifras/cifras.logica';
+import { CITA_DATOS, CONDICIONES_REUTILIZACION, NOTA_DATOS_ABIERTOS, csvCifras, jsonCifras, nombreArchivo } from './cifras-publicas.logica';
 
 type Formato = 'csv' | 'json';
 

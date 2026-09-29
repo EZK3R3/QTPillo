@@ -242,10 +242,10 @@ test.describe('texto «máximo» a 320 px sin desplazamiento horizontal (WCAG 1.
 
     await pintarPie(page);
     await expect(page.getByTestId('pie-portal')).toHaveAttribute('data-disposicion', 'plegable');
-    for (const seccion of ['responsable', 'canales', 'politicas', 'interes']) {
+    for (const seccion of ['atencion', 'politicas', 'interes']) {
       await page.getByTestId(`pie-seccion-${seccion}`).locator('summary').click();
     }
-    await sinDesbordeHorizontal(page, 'pie con sus cuatro secciones abiertas');
+    await sinDesbordeHorizontal(page, 'pie con sus tres secciones abiertas');
   });
 
   test('B1 /mis-reportes con sesión sintética, siete reportes y el pie', async ({ page }) => {

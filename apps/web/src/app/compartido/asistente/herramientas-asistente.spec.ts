@@ -8,7 +8,7 @@ import type { CiudadPicoPlaca, DiaNoHabil, ReglaPicoPlaca, TipoVehiculo } from '
 import type { Infraccion, LiteralInfraccion, ParametroAnual, ValorComparendo } from '../../funcionalidades/infracciones/valores';
 import { VERIFICACION_INTEGRA } from '../../funcionalidades/verificacion/verificacion.fixtures';
 import { VerificacionService } from '../../funcionalidades/verificacion/verificacion.service';
-import { EstadisticasPublicasService } from '../../funcionalidades/transparencia/estadisticas-publicas.service';
+import { EstadisticasPublicasService } from '../cifras/estadisticas-publicas.service';
 import { MapaPlacas, bytesJson, ocultarDatosPersonales } from './asistente.logica';
 import {
   HerramientasAsistente,

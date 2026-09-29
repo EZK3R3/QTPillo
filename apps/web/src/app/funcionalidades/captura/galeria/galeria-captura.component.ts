@@ -45,10 +45,7 @@ type Estado = 'leyendo' | 'error' | 'lista' | 'construyendo';
   providers: [GaleriaService, DetectorVehiculosService],
   template: `
     <section class="galeria" data-testid="paso-galeria" [attr.data-estado]="estado()" aria-labelledby="titulo-galeria">
-      <div class="cabeza">
-        <h2 id="titulo-galeria" tabindex="-1" #titulo>Foto de galería</h2>
-        <span class="demo" data-testid="insignia-galeria-demo">Modo demo</span>
-      </div>
+      <h2 id="titulo-galeria" tabindex="-1" #titulo>Foto de galería</h2>
       <qx-aviso tono="warning" testid="aviso-galeria">
         Una foto de galería se registra como tal: el análisis la trata con más cautela que una tomada en vivo con la cámara.
       </qx-aviso>
@@ -101,9 +98,7 @@ type Estado = 'leyendo' | 'error' | 'lista' | 'construyendo';
   styles: `
     :host { display: block; }
     .galeria { display: flex; flex-direction: column; gap: var(--qx-space-4); }
-    .cabeza { display: flex; flex-wrap: wrap; align-items: center; gap: var(--qx-space-2); }
     h2 { margin: 0; }
-    .demo { padding: 2px var(--qx-space-2); border-radius: var(--qx-radius-pill); background: var(--qx-warning-bg); color: var(--qx-warning); font-size: var(--qx-size-xs); line-height: var(--qx-lh-xs); font-weight: var(--qx-weight-bold); }
     .lienzo { position: relative; overflow: hidden; height: min(62dvh, 600px); min-height: 300px; border-radius: var(--qx-radius-lg); background: var(--qx-dark); }
     .lienzo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
     .instruccion { margin: 0; text-align: center; color: var(--qx-text); }

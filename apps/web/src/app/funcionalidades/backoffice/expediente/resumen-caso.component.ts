@@ -76,6 +76,7 @@ const ICONO: Readonly<Record<TarjetaResumen['clave'], string>> = {
     .detalle-alerta::before { content: ' · '; }
     @media (max-width: 1100px) { .tarjetas { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     @media (max-width: 560px) { .tarjetas { grid-template-columns: 1fr; } }
+    @media (max-width: 767.98px) { .ir { min-height: var(--qx-tap-min); } }
   `,
 })
 export class ResumenCasoComponent {

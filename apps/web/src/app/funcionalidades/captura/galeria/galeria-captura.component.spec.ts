@@ -109,11 +109,13 @@ describe('qx-captura-galeria', () => {
     Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: originales.revocar });
   });
 
-  it('abre la foto: insignia y aviso de modo demo, imagen completa, panel de paridad y formulario; sin vehículo no deja usarla', async () => {
+  it('abre la foto: título y aviso de cautela sin insignias de demostración, imagen completa, panel de paridad y formulario; sin vehículo no deja usarla', async () => {
     const { porTestid, raiz, servicio } = await montar(fotoFalsa(EXIF));
     expect(servicio.abrir).toHaveBeenCalledTimes(1);
     expect(porTestid('paso-galeria')?.getAttribute('data-estado')).toBe('lista');
-    expect(porTestid('insignia-galeria-demo')?.textContent).toContain('Modo demo');
+    expect(raiz.querySelector('#titulo-galeria')?.textContent?.trim()).toBe('Foto de galería');
+    expect(porTestid('insignia-galeria-demo')).toBeNull();
+    expect(porTestid('paso-galeria')?.textContent).not.toMatch(/demo|demostraci/i);
     expect(porTestid('aviso-galeria')?.textContent).toContain('con más cautela');
     expect(raiz.querySelector('[data-testid="galeria-imagen"] img')?.getAttribute('src')).toBe('blob:galeria-sintetica');
     expect(porTestid('seleccion-vehiculo')).not.toBeNull();

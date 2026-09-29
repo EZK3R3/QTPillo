@@ -232,7 +232,7 @@ interface OmitidaVista {
     .apilada { display: flex; height: 12px; border-radius: var(--qx-radius-sm); overflow: hidden; background: var(--qx-bg-sunken); }
     .leyenda { list-style: none; margin: var(--qx-space-2) 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--qx-space-1) var(--qx-space-3); font-size: var(--qx-size-xs); }
     .muestra { display: inline-block; width: 10px; height: 10px; margin-right: 4px; border-radius: 2px; vertical-align: middle; }
-    .envoltura { overflow-x: auto; }
+    .envoltura { position: relative; overflow-x: auto; }
     .tabla { width: 100%; border-collapse: collapse; }
     th, td { padding: var(--qx-space-1) var(--qx-space-2); border-bottom: 1px solid var(--qx-border-soft); text-align: left; vertical-align: top; }
     th { font-size: var(--qx-size-xs); color: var(--qx-text-muted); font-weight: var(--qx-weight-bold); }
@@ -250,6 +250,7 @@ interface OmitidaVista {
     .bloques { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--qx-space-3); }
     .bloque { padding: var(--qx-space-2) var(--qx-space-3); border-radius: var(--qx-radius); background: var(--qx-bg-subtle); }
     .bloque ul { margin: var(--qx-space-1) 0 0; padding-left: var(--qx-space-4); }
+    @media (max-width: 767.98px) { .selector button { min-height: var(--qx-tap-min); } }
   `,
 })
 export class ScoreCardComponent {

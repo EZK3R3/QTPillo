@@ -1,5 +1,5 @@
 {
-  "version": "2026-09-28",
+  "version": "2026-09-29",
   "rutas": [
     {
       "ruta": "/",
@@ -155,7 +155,7 @@
     {
       "ruta": "/contacto",
       "etiqueta": "Contacto y PQRSD",
-      "descripcion": "Canales de atención de demostración, plazos de respuesta, emergencias y protección de datos.",
+      "descripcion": "Canales de atención, plazos de respuesta, emergencias y protección de datos.",
       "audiencia": "publico",
       "superficies": [
         "portal",
@@ -250,10 +250,9 @@
         "fotomulta",
         "quipux",
         "autoridad de tránsito",
-        "demostración",
         "quién está detrás"
       ],
-      "contenido": "QTPillo es una aplicación web para reportar infracciones de tránsito con fotos que tomas en vivo desde tu celular.\n\n- Es un **piloto**: una prueba del servicio, con alcance y duración limitados.\n- Quipux S.A.S. desarrolla y opera su tecnología.\n- El responsable de tus datos es el Organismo de tránsito del piloto. Sus datos de contacto son de demostración y todavía no reciben mensajes ni llamadas.\n\nLo que QTPillo **no** es:\n\n- No pone multas ni comparendos. Tu reporte es información que la autoridad de tránsito valora.\n- No es un sistema de fotomultas.\n- No es un canal de emergencias. En una emergencia, llama al 123.\n\nLa inteligencia artificial no sanciona. Ninguna infracción se aprueba sin que una persona la revise. La autoridad de tránsito decide si abre un proceso, y ese proceso ocurre por fuera de QTPillo.",
+      "contenido": "QTPillo es una aplicación web para reportar infracciones de tránsito con fotos que tomas en vivo desde tu celular.\n\n- Es un **piloto**: una prueba del servicio, con alcance y duración limitados.\n- Quipux S.A.S. desarrolla y opera su tecnología.\n- El responsable de tus datos es el Organismo de tránsito del piloto. Para escribirle, usa datos.personales@qtpillo.com.\n\nLo que QTPillo **no** es:\n\n- No pone multas ni comparendos. Tu reporte es información que la autoridad de tránsito valora.\n- No es un sistema de fotomultas.\n- No es un canal de emergencias. En una emergencia, llama al 123.\n\nLa inteligencia artificial no sanciona. Ninguna infracción se aprueba sin que una persona la revise. La autoridad de tránsito decide si abre un proceso, y ese proceso ocurre por fuera de QTPillo.",
       "enlaces": [
         "/",
         "/como-funciona",
@@ -319,7 +318,7 @@
         "riesgo",
         "miedo"
       ],
-      "contenido": "Tu seguridad va primero. Ningún reporte vale más que tu integridad.\n\n- No discutas con nadie. No confrontes ni sigas a nadie.\n- Toma la foto desde la calle o el andén.\n- No entres a casas ni a parqueaderos privados.\n- No te pares en la vía.\n- Si sientes peligro, aléjate.\n- Enfoca el vehículo, no a las personas.\n- No compartas las fotos fuera de QTPillo.\n\nQTPillo no atiende emergencias. Si hay un accidente, una persona herida o un peligro inmediato, llama al **123**, el número único de emergencias y seguridad de la Policía Nacional.\n\nLos canales de atención de QTPillo son de demostración: todavía no reciben mensajes ni llamadas. No sirven para pedir ayuda.\n\nSolo son reales el **123**, para emergencias, y **Signos en Red** (601 665 1304), para interpretación en Lengua de Señas Colombiana.",
+      "contenido": "Tu seguridad va primero. Ningún reporte vale más que tu integridad.\n\n- No discutas con nadie. No confrontes ni sigas a nadie.\n- Toma la foto desde la calle o el andén.\n- No entres a casas ni a parqueaderos privados.\n- No te pares en la vía.\n- Si sientes peligro, aléjate.\n- Enfoca el vehículo, no a las personas.\n- No compartas las fotos fuera de QTPillo.\n\nQTPillo no atiende emergencias. Si hay un accidente, una persona herida o un peligro inmediato, llama al **123**, el número único de emergencias y seguridad de la Policía Nacional.\n\nLos canales de atención de QTPillo, como atencion@qtpillo.com, no atienden emergencias ni sirven para pedir ayuda inmediata.\n\nEn una emergencia, llama al **123**. Para interpretación en Lengua de Señas Colombiana está **Signos en Red** (601 665 1304).",
       "enlaces": [
         "/como-funciona",
         "/contacto"
@@ -446,7 +445,7 @@
         "android",
         "localización"
       ],
-      "contenido": "Para reportar, QTPillo necesita la cámara y tu ubicación.\n\n- La ubicación muestra dónde pasó la infracción. Espera a que QTPillo la encuentre.\n- El botón «Tomar foto» se activa cuando la cámara y la ubicación están listas y marcaste el vehículo.\n- Si la cámara está bloqueada, da el permiso en el navegador. En Android: toca el ícono junto a la dirección, luego Permisos, Cámara y Permitir. En iPhone: Ajustes, Safari, Cámara y Permitir.\n- Si otra aplicación está usando la cámara, ciérrala e inténtalo de nuevo.\n- Sin permiso de ubicación no puedes continuar. Actívalo en el navegador.\n\nSolo sirven las fotos que tomas en ese momento. No puedes subir fotos guardadas. Así protegemos la evidencia. En una instalación de demostración puede aparecer «Subir desde galería»; esa foto queda marcada como de galería.\n\nLa detección del vehículo funciona dentro de tu teléfono. El video de la cámara no se envía a ningún servidor.",
+      "contenido": "Para reportar, QTPillo necesita la cámara y tu ubicación.\n\n- La ubicación muestra dónde pasó la infracción. Espera a que QTPillo la encuentre.\n- El botón «Tomar foto» se activa cuando la cámara y la ubicación están listas y marcaste el vehículo.\n- Si la cámara está bloqueada, da el permiso en el navegador. En Android: toca el ícono junto a la dirección, luego Permisos, Cámara y Permitir. En iPhone: Ajustes, Safari, Cámara y Permitir.\n- Si otra aplicación está usando la cámara, ciérrala e inténtalo de nuevo.\n- Sin permiso de ubicación no puedes continuar. Actívalo en el navegador.\n\nLa evidencia nace en la cámara: la foto que tomas en ese momento. Así protegemos la evidencia. Si ves «Subir desde galería», esa foto queda marcada como de galería y el análisis la revisa con más cautela; si eliges «Lugar y hora de ejemplo», esos datos no son los de tu foto.\n\nLa detección del vehículo funciona dentro de tu teléfono. El video de la cámara no se envía a ningún servidor.",
       "enlaces": [
         "/reportar",
         "/accesibilidad"
@@ -642,7 +641,7 @@
         "comparendo",
         "por qué no procede"
       ],
-      "contenido": "Si tu reporte dice uno de estos estados, ya tiene un resultado:\n\n- **Aprobado:** una persona aprobó tu reporte. No tienes que hacer nada más. La autoridad de tránsito decide si abre un proceso. Puedes ver tu comprobante.\n- **No procede:** una persona revisó tu reporte y decidió que no sigue adelante. No es una acusación.\n- **Ya reportado:** el mismo hecho ya estaba reportado. Tu reporte queda unido al primero. Esto lo decide el sistema o una persona. No tienes que reportarlo otra vez.\n\nQue tu reporte se apruebe no es una multa. QTPillo no pone multas. QTPillo no envía avisos por correo; el estado se ve en «Mis reportes».\n\nSi crees que hubo un error: los canales de atención y el de protección de datos son de demostración y todavía no reciben mensajes. Cuando estén activos, podrás escribirnos.\n\nSolo son reales el **123**, para emergencias, y **Signos en Red** (601 665 1304), para interpretación en Lengua de Señas Colombiana.",
+      "contenido": "Si tu reporte dice uno de estos estados, ya tiene un resultado:\n\n- **Aprobado:** una persona aprobó tu reporte. No tienes que hacer nada más. La autoridad de tránsito decide si abre un proceso. Puedes ver tu comprobante.\n- **No procede:** una persona revisó tu reporte y decidió que no sigue adelante. No es una acusación.\n- **Ya reportado:** el mismo hecho ya estaba reportado. Tu reporte queda unido al primero. Esto lo decide el sistema o una persona. No tienes que reportarlo otra vez.\n\nQue tu reporte se apruebe no es una multa. QTPillo no pone multas. QTPillo no envía avisos por correo; el estado se ve en «Mis reportes».\n\nSi crees que hubo un error, escríbenos a atencion@qtpillo.com con el número de expediente. Si se trata de tus datos, escribe a datos.personales@qtpillo.com.\n\nEn una emergencia, llama al **123**. Para interpretación en Lengua de Señas Colombiana está **Signos en Red** (601 665 1304).",
       "enlaces": [
         "/mis-reportes",
         "/contacto"
@@ -674,7 +673,7 @@
         "reflejo",
         "por qué no verificable"
       ],
-      "contenido": "Si tu reporte dice «No verificable», la tecnología no pudo comprobar tus fotos.\n\n- Puede pasar por poca luz, una foto movida o un reflejo.\n- No es una acusación.\n- Ese reporte no pasa a una persona.\n\nQué puedes hacer:\n\n- En tu próximo reporte, busca buena luz y mantén quieto el celular.\n- Si no estás de acuerdo, la vía prevista es una consulta o un reclamo por el canal de protección de datos. Ese canal es de demostración y todavía no recibe mensajes.\n\nLa aplicación no muestra el detalle del análisis automático. Así evitamos que alguien lo use para aprender a engañar al sistema. La información que tenemos sobre tu reporte se pide con una consulta por ese canal, cuando esté activo.\n\nSolo son reales el **123**, para emergencias, y **Signos en Red** (601 665 1304), para interpretación en Lengua de Señas Colombiana.",
+      "contenido": "Si tu reporte dice «No verificable», la tecnología no pudo comprobar tus fotos.\n\n- Puede pasar por poca luz, una foto movida o un reflejo.\n- No es una acusación.\n- Ese reporte no pasa a una persona.\n\nQué puedes hacer:\n\n- En tu próximo reporte, busca buena luz y mantén quieto el celular.\n- Si no estás de acuerdo, la vía prevista es una consulta o un reclamo por el canal de protección de datos. Escribe a datos.personales@qtpillo.com.\n\nLa aplicación no muestra el detalle del análisis automático. Así evitamos que alguien lo use para aprender a engañar al sistema. La información que tenemos sobre tu reporte se pide con una consulta por ese canal.\n\nEn una emergencia, llama al **123**. Para interpretación en Lengua de Señas Colombiana está **Signos en Red** (601 665 1304).",
       "enlaces": [
         "/infracciones/transparencia",
         "/contacto",
@@ -945,7 +944,7 @@
         "borrar todo",
         "limpiar"
       ],
-      "contenido": "En el Centro de privacidad ves y borras lo que QTPillo guarda en tu teléfono.\n\nTu teléfono guarda: la sesión, la autorización que aceptaste, los reportes pendientes de envío con sus fotos, tus preferencias y tu decisión sobre la medición.\n\nPuedes:\n\n- **Descargar una copia**, sin fotos ni ubicación.\n- **Borrar tus preferencias**: tema, ajustes de accesibilidad, recordatorio de pico y placa y aviso de instalación.\n- **Borrar todo** lo de QTPillo en este teléfono. También se borran los reportes sin enviar. Si tu sesión es anónima, pierdes el acceso a tus reportes desde este teléfono. No se puede deshacer.\n\nLos reportes ya enviados siguen en QTPillo. Lo que guardamos en nuestros servidores se pide borrar por el canal de protección de datos. Ese canal es de demostración y todavía no recibe mensajes.\n\nSolo son reales el **123**, para emergencias, y **Signos en Red** (601 665 1304), para interpretación en Lengua de Señas Colombiana.\n\nQTPillo no usa cookies. La medición anónima de uso es opcional y está apagada hasta que la actives.",
+      "contenido": "En el Centro de privacidad ves y borras lo que QTPillo guarda en tu teléfono.\n\nTu teléfono guarda: la sesión, la autorización que aceptaste, los reportes pendientes de envío con sus fotos, tus preferencias y tu decisión sobre la medición.\n\nPuedes:\n\n- **Descargar una copia**, sin fotos ni ubicación.\n- **Borrar tus preferencias**: tema, ajustes de accesibilidad, recordatorio de pico y placa y aviso de instalación.\n- **Borrar todo** lo de QTPillo en este teléfono. También se borran los reportes sin enviar. Si tu sesión es anónima, pierdes el acceso a tus reportes desde este teléfono. No se puede deshacer.\n\nLos reportes ya enviados siguen en QTPillo. Lo que guardamos en nuestros servidores se pide borrar por el canal de protección de datos: datos.personales@qtpillo.com.\n\nEn una emergencia, llama al **123**. Para interpretación en Lengua de Señas Colombiana está **Signos en Red** (601 665 1304).\n\nQTPillo no usa cookies. La medición anónima de uso es opcional y está apagada hasta que la actives.",
       "enlaces": [
         "/privacidad"
       ],
@@ -1011,7 +1010,7 @@
         "protección de datos",
         "borrar mis datos del servidor"
       ],
-      "contenido": "Según la Ley 1581 de 2012, puedes:\n\n- Conocer, actualizar y rectificar tus datos.\n- Pedir prueba de la autorización que diste.\n- Saber cómo hemos usado tus datos.\n- Revocar tu autorización o pedir que suprimamos tus datos.\n- Acceder gratis a tus datos.\n- Presentar una queja ante la Superintendencia de Industria y Comercio, después de tu consulta o tu reclamo ante nosotros.\n\nCómo hacerlo:\n\n- La vía es el canal de protección de datos. Es un canal de demostración: todavía no recibe mensajes.\n- Si usas una sesión anónima, indica el número de expediente y la fecha y la hora aproximadas del reporte.\n- Respondemos las consultas en 10 días hábiles y los reclamos en 15 días hábiles.\n\nLa huella de las fotos y la cadena de custodia se conservan para que el expediente siga siendo verificable. No incluyen tu nombre, tu correo, la ubicación ni la placa.\n\nSolo son reales el **123**, para emergencias, y **Signos en Red** (601 665 1304), para interpretación en Lengua de Señas Colombiana.",
+      "contenido": "Según la Ley 1581 de 2012, puedes:\n\n- Conocer, actualizar y rectificar tus datos.\n- Pedir prueba de la autorización que diste.\n- Saber cómo hemos usado tus datos.\n- Revocar tu autorización o pedir que suprimamos tus datos.\n- Acceder gratis a tus datos.\n- Presentar una queja ante la Superintendencia de Industria y Comercio, después de tu consulta o tu reclamo ante nosotros.\n\nCómo hacerlo:\n\n- La vía es el canal de protección de datos: escribe a datos.personales@qtpillo.com.\n- Si usas una sesión anónima, indica el número de expediente y la fecha y la hora aproximadas del reporte.\n- Respondemos las consultas en 10 días hábiles y los reclamos en 15 días hábiles.\n\nLa huella de las fotos y la cadena de custodia se conservan para que el expediente siga siendo verificable. No incluyen tu nombre, tu correo, la ubicación ni la placa.\n\nEn una emergencia, llama al **123**. Para interpretación en Lengua de Señas Colombiana está **Signos en Red** (601 665 1304).",
       "enlaces": [
         "/privacidad/politica",
         "/contacto"
@@ -1104,7 +1103,7 @@
         "marca",
         "propiedad intelectual"
       ],
-      "contenido": "Lo esencial de la Política de derechos de autor:\n\n- El software, la marca y los contenidos de QTPillo tienen dueño y están protegidos.\n- Tus fotos siguen siendo tuyas. Solo autorizas su uso para tramitar tu reporte, verificarlo y producir estadísticas sin datos personales.\n- Puedes reutilizar los textos informativos y los datos abiertos de «QTPillo en cifras» si citas la fuente.\n- QTPillo usa tipografías, íconos y programas de código abierto con licencias que permiten este uso.\n- No usa modelos de inteligencia artificial con licencias que obliguen a publicar el código del servicio, como la AGPL.\n- Si ves un uso indebido de los contenidos o de una evidencia, la vía prevista son los canales de atención. Son de demostración y todavía no reciben mensajes.\n\nSolo son reales el **123**, para emergencias, y **Signos en Red** (601 665 1304), para interpretación en Lengua de Señas Colombiana.",
+      "contenido": "Lo esencial de la Política de derechos de autor:\n\n- El software, la marca y los contenidos de QTPillo tienen dueño y están protegidos.\n- Tus fotos siguen siendo tuyas. Solo autorizas su uso para tramitar tu reporte, verificarlo y producir estadísticas sin datos personales.\n- Puedes reutilizar los textos informativos y los datos abiertos de «QTPillo en cifras» si citas la fuente.\n- QTPillo usa tipografías, íconos y programas de código abierto con licencias que permiten este uso.\n- No usa modelos de inteligencia artificial con licencias que obliguen a publicar el código del servicio, como la AGPL.\n- Si ves un uso indebido de los contenidos o de una evidencia, la vía prevista son los canales de atención: escríbenos a atencion@qtpillo.com.\n\nEn una emergencia, llama al **123**. Para interpretación en Lengua de Señas Colombiana está **Signos en Red** (601 665 1304).",
       "enlaces": [
         "/derechos-de-autor",
         "/transparencia"
@@ -1341,7 +1340,7 @@
         "lectura fácil",
         "discapacidad"
       ],
-      "contenido": "Abre los ajustes con el botón de accesibilidad de arriba, desde el menú «Más», desde el pie de página o en la página de Accesibilidad. Se guardan en tu teléfono, no en nuestros servidores.\n\nPuedes:\n\n- Cambiar el tamaño del texto: normal, grande, muy grande o máximo.\n- Activar el contraste alto.\n- Dar más espacio entre líneas, palabras y letras.\n- Subrayar todos los enlaces.\n- Reducir el movimiento.\n- Activar la **lectura fácil**.\n- **Escuchar la página** con las voces de tu dispositivo, sin enviar el texto a internet.\n- Elegir tema claro u oscuro.\n\nQTPillo cumple de forma parcial el nivel AA de las pautas WCAG 2.1. Para reportar una barrera está el correo de accesibilidad, que es de demostración y todavía no recibe mensajes. El plazo previsto es de 15 días hábiles.\n\nSolo son reales el **123**, para emergencias, y **Signos en Red** (601 665 1304), para interpretación en Lengua de Señas Colombiana.",
+      "contenido": "Abre los ajustes con el botón de accesibilidad de arriba, desde el menú «Más», desde el pie de página o en la página de Accesibilidad. Se guardan en tu teléfono, no en nuestros servidores.\n\nPuedes:\n\n- Cambiar el tamaño del texto: normal, grande, muy grande o máximo.\n- Activar el contraste alto.\n- Dar más espacio entre líneas, palabras y letras.\n- Subrayar todos los enlaces.\n- Reducir el movimiento.\n- Activar la **lectura fácil**.\n- **Escuchar la página** con las voces de tu dispositivo, sin enviar el texto a internet.\n- Elegir tema claro u oscuro.\n\nQTPillo cumple de forma parcial el nivel AA de las pautas WCAG 2.1. Para reportar una barrera, escribe al correo de accesibilidad: accesibilidad@qtpillo.com. El plazo previsto es de 15 días hábiles.\n\nEn una emergencia, llama al **123**. Para interpretación en Lengua de Señas Colombiana está **Signos en Red** (601 665 1304).",
       "enlaces": [
         "/accesibilidad",
         "/mapa-del-sitio"
@@ -1373,11 +1372,11 @@
         "atención",
         "soporte",
         "ayuda",
-        "línea gratuita",
         "signos en red",
-        "canales de demostración"
+        "correo",
+        "redes sociales"
       ],
-      "contenido": "Los canales de atención de QTPillo son **de demostración** del piloto: todavía no reciben mensajes ni llamadas. Hoy no sirven para presentar una petición ni para pedir ayuda. Cuando estén activos, podrás escribirnos, llamarnos o visitarnos. Los ves en «Contacto y PQRSD».\n\nSolo dos números son reales:\n\n- **123:** emergencias y seguridad.\n- **Signos en Red (MinTIC):** 601 665 1304, interpretación en Lengua de Señas Colombiana.\n\nPQRSD son peticiones, quejas, reclamos, sugerencias y denuncias. La ley fija el plazo para responder:\n\n- Petición general, queja, reclamo, sugerencia o denuncia: 15 días hábiles.\n- Petición de documentos o de información: 10 días hábiles.\n- Consulta sobre temas a nuestro cargo: 30 días hábiles.\n\nCuando los canales estén activos, incluye el número de expediente si tu petición es sobre un reporte. Nunca incluyas el enlace ni el código de acceso que recibas por correo. El canal de protección de datos también es de demostración.",
+      "contenido": "Los canales de atención de QTPillo son del Centro de Atención QTPillo, en Medellín, de lunes a viernes, de 7:30 a. m. a 5:30 p. m., excepto festivos. Los ves en «Contacto y PQRSD».\n\n- **Atención a la ciudadanía:** atencion@qtpillo.com.\n- **Protección de datos personales:** datos.personales@qtpillo.com.\n- **Accesibilidad:** accesibilidad@qtpillo.com.\n- **Notificaciones judiciales:** notificaciones.judiciales@qtpillo.com.\n\nQTPillo no tiene una línea telefónica propia. Para emergencias y seguridad, llama al **123**. Para interpretación en Lengua de Señas Colombiana está **Signos en Red (MinTIC):** 601 665 1304. Las redes sociales del pie son las de Quipux, que opera QTPillo.\n\nPQRSD son peticiones, quejas, reclamos, sugerencias y denuncias. La ley fija el plazo para responder:\n\n- Petición general, queja, reclamo, sugerencia o denuncia: 15 días hábiles.\n- Petición de documentos o de información: 10 días hábiles.\n- Consulta sobre temas a nuestro cargo: 30 días hábiles.\n\nSi tu petición es sobre un reporte, escríbenos con el número de expediente. Nunca incluyas el enlace ni el código de acceso que recibas por correo.",
       "enlaces": [
         "/contacto",
         "/mapa-del-sitio"

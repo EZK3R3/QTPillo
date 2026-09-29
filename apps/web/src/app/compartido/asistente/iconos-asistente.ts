@@ -1,14 +1,19 @@
 /**
- * Íconos del asistente: trazados de Lucide (ISC, © Lucide Contributors; los mismos que entrega `@ng-icons/lucide`)
- * copiados sin el atributo `xmlns`. Lineales, `currentColor`; el grosor lo fija `strokeWidth="1.5"` de `ng-icon`.
+ * Íconos del asistente: el símbolo de QTPillo (`qxAsistente`, el lanzador y la cabecera del panel) y trazados de Lucide
+ * (ISC, © Lucide Contributors; los mismos que entrega `@ng-icons/lucide`) copiados sin el atributo `xmlns`. Lineales,
+ * `currentColor`; en los de Lucide el grosor lo fija `strokeWidth="1.5"` de `ng-icon`, y el símbolo conserva el trazo
+ * proporcional de la marca (48 unidades de su viewBox), sea cual sea el tamaño.
  *
  * Por qué no se importan de `@ng-icons/lucide`: ese paquete es un único módulo que también usa el bundle inicial, y todo
  * ícono que use cualquier chunk diferido acaba en el inicial (web.md §2). Aquí viven solo en los chunks diferidos del
  * lanzador y del panel. Para añadir uno, copiar su cadena de `ng-icons-lucide.mjs` sin `xmlns`.
  */
 
-/** lucideMessageCircle: el lanzador. */
-export const qxAsistente = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" style="stroke-width:var(--ng-icon__stroke-width, 2)"><path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"></path></svg>';
+/**
+ * Símbolo de QTPillo a una tinta (la cara QT de `qx-isologo`, mismo recorte `40 40 715 452`): el asistente habla con la
+ * voz de la marca. Apaisado: dentro del cuadrado de `ng-icon` queda centrado a lo ancho.
+ */
+export const qxAsistente = '<svg viewBox="40 40 715 452" fill="none" stroke="currentColor" stroke-width="48" stroke-linecap="round" stroke-linejoin="round"><path d="M66.6 290.6a107.1 107.1 0 1 0 214.2 0a107.1 107.1 0 1 0-214.2 0M64 133.1A147.7 147.7 0 0 1 158.9 98.6H539.2A147.7 147.7 0 0 0 634.2 64M350.9 98.6V382.9M421.1 300.5A103.4 103.4 0 0 1 583.6 300.5M182.1 397.3A195.7 195.7 0 0 0 476.5 404.6M637.1 193.9L664.8 145.9M675.4 252.9L730.5 247.1M650.2 318.6L687.3 359.8"></path><circle cx="173.7" cy="290.6" r="51.7" fill="currentColor" stroke="none"></circle></svg>';
 /** lucideX */
 export const qxAsistenteCerrar = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" style="stroke-width:var(--ng-icon__stroke-width, 2)"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>';
 /** lucideSendHorizontal */

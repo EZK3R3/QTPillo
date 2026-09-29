@@ -15,7 +15,7 @@ describe('describirEvento', () => {
     const ok = describirEvento(evento('reporte_creado', { origen_captura: 'galeria', ciudad_id: '05001', aviso_legal_id: 'a'.repeat(36) }, 1), {
       origenCaptura: 'galeria',
     });
-    expect(valor(ok, 'Origen de la captura')).toBe('Galería (modo demo)');
+    expect(valor(ok, 'Origen de la captura')).toBe('Galería');
     expect(valor(ok, 'Ciudad (DANE)')).toBe('05001');
     expect(ok.alarmas).toEqual([]);
     const mal = describirEvento(evento('reporte_creado', { origen_captura: 'live' }, 3), { origenCaptura: 'galeria' });

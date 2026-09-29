@@ -74,7 +74,8 @@ describe('rutasPorSuperficie', () => {
       expect(hija.canMatch ?? hija.canActivate).toBeUndefined();
       await expect((hija.loadComponent as () => Promise<unknown>)()).resolves.toBeTypeOf('function');
     }
-  });
+    // Importa en frío cada pantalla diferida de la sección: con la instrumentación de cobertura supera los 5 s por defecto.
+  }, 20_000);
 
   it.each(['todo', 'portal', 'backoffice'] as const)('%s: /verificar/** es lazy e igual en todas (el QR es compartible)', (superficie) => {
     const verificar = rutasPorSuperficie(superficie).find((r) => r.path === 'verificar');

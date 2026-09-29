@@ -6,9 +6,9 @@ import { lucideCar } from '@ng-icons/lucide';
 import { IsologoComponent } from '../compartido/ui/isologo.component';
 
 /**
- * Banda «Consulta rápida» del cierre de la portada: fondo oscuro de marca, isologo en negativo, acceso sólido a pico y
- * placa y enlace al catálogo de infracciones. Componente propio para que cada hoja de estilos quede bajo el
- * presupuesto de 4 kB por componente (`angular.json`).
+ * Banda «Consulta rápida» del cierre de la portada: fondo oscuro de marca, símbolo de QTPillo en negativo, acceso
+ * sólido a pico y placa y enlace al catálogo de infracciones. Componente propio para que cada hoja de estilos quede
+ * bajo el presupuesto de 4 kB por componente (`angular.json`).
  */
 @Component({
   selector: 'qx-consulta-rapida',
@@ -18,7 +18,7 @@ import { IsologoComponent } from '../compartido/ui/isologo.component';
   template: `
     <section class="banda" aria-labelledby="titulo-consulta" data-testid="consulta-rapida">
       <div class="qx-container banda-fila">
-        <qx-isologo variante="negativo" [tamano]="56" etiqueta="" />
+        <qx-isologo class="simbolo" variante="negativo" [tamano]="88" etiqueta="" />
         <div class="banda-texto">
           <h2 id="titulo-consulta">Consulta rápida</h2>
           <p>¿Tu vehículo tiene pico y placa hoy? Revísalo en segundos. La placa no sale de tu teléfono.</p>
@@ -36,6 +36,7 @@ import { IsologoComponent } from '../compartido/ui/isologo.component';
     :host { display: block; margin-top: var(--qx-space-8); }
     .banda { background: var(--qx-dark); color: var(--qx-white); padding-block: var(--qx-space-6); }
     .banda-fila { display: flex; flex-direction: column; gap: var(--qx-space-4); }
+    .simbolo { align-self: flex-start; }
     h2, p { color: var(--qx-white); margin: 0; }
     p { margin-top: var(--qx-space-1); }
     .banda-acciones { display: flex; flex-wrap: wrap; gap: var(--qx-space-3); }

@@ -10,8 +10,8 @@ import type { DocumentoLegal } from '../../../compartido/ui/documento-legal.logi
 export const DOCUMENTO: DocumentoLegal = {
   id: 'derechos-autor',
   titulo: 'Política de derechos de autor y autorización de uso',
-  version: '1.0',
-  vigenteDesde: '2026-09-27',
+  version: '1.1',
+  vigenteDesde: '2026-09-29',
   esencial: [
     'El software, la marca y los contenidos de QTPillo tienen dueño y están protegidos.',
     'Puedes reutilizar los textos informativos y los datos abiertos de «QTPillo en cifras» si citas la fuente.',
@@ -74,11 +74,11 @@ Esta autorización dura lo mismo que los plazos de conservación de la Política
 
 Escríbenos si ves que alguien usa contenidos de QTPillo sin autorización, se hace pasar por QTPillo o publica fotos de un reporte.
 
-- **Correo:** atencion@qtpillo.example (dato de demostración: todavía no recibe mensajes).
+- **Correo:** atencion@qtpillo.com.
 - **Incluye:** dónde lo viste (con el enlace, si lo tienes), qué contenido es, la fecha y un correo para responderte.
 - **Plazo:** te respondemos en máximo 15 días hábiles (Ley 1755 de 2015, artículo 14).
-- **Si se trata de tus datos personales,** escribe a datos.personales@qtpillo.example (dato de demostración).`,
+- **Si se trata de tus datos personales,** escribe a datos.personales@qtpillo.com.`,
 };
 
 /** SHA-256 (UTF-8, hexadecimal) de `DOCUMENTO.contenido`. */
-export const HUELLA_SHA256 = '9636842a4d26f05fc50c7586f21215affa86e94ec6ce75b55b1ca43e6a3cfdc1';
+export const HUELLA_SHA256 = 'b6468b0ba1719b56e2ceea3aa6f3b04dd83869baa0accfe776a20381a51bd8ee';

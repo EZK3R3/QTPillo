@@ -27,7 +27,7 @@ import type { Recibo } from './modelo';
         <qx-isologo variante="marca" [tamano]="28" etiqueta="" />
         <span>Recibo de tu reporte</span>
         @if (recibo().galeria) {
-          <span class="insignia-galeria" data-testid="recibo-galeria">Foto de galería (modo demo)</span>
+          <span class="insignia-galeria" data-testid="recibo-galeria">Foto de galería</span>
         }
       </div>
       @if (recibo().envio === 'enviado') {

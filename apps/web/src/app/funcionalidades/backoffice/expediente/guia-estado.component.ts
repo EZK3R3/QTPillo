@@ -135,6 +135,7 @@ function guardarAbierta(abierta: boolean): void {
     .evento[data-presente='false'] { color: var(--qx-text-muted); border-style: dashed; }
     .evento[data-presente='true'] ng-icon { color: var(--qx-success); }
     @media (max-width: 640px) { .pie div { grid-template-columns: 1fr; gap: 0; } }
+    @media (max-width: 767.98px) { button { min-height: var(--qx-tap-min); } }
   `,
 })
 export class GuiaEstadoComponent {

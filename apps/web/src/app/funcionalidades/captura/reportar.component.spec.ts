@@ -733,11 +733,11 @@ describe('ReportarComponent', () => {
       expect(raiz(fixture).querySelector('input[type="file"]')).toBeNull();
     });
 
-    it('demo: «Subir desde galería» con la insignia «Modo demo»; el input acepta solo imágenes del contrato y no lleva capture', async () => {
+    it('demo: «Subir desde galería» sin insignias; el input acepta solo imágenes del contrato y no lleva capture', async () => {
       const { fixture } = await abrirConGaleria();
       const boton = porTestid(fixture, 'btn-subir-galeria') as HTMLButtonElement;
-      expect(boton.textContent).toContain('Subir desde galería');
-      expect(porTestid(fixture, 'insignia-modo-demo')?.textContent).toContain('Modo demo');
+      expect(boton.textContent?.trim()).toBe('Subir desde galería');
+      expect(porTestid(fixture, 'insignia-modo-demo')).toBeNull();
       const entradas = raiz(fixture).querySelectorAll<HTMLInputElement>('input[type="file"]');
       expect(entradas).toHaveLength(1);
       expect(entradas[0]?.accept).toBe('image/jpeg,image/png,image/webp,image/heic,image/heif');
@@ -761,7 +761,7 @@ describe('ReportarComponent', () => {
       await esperarPaso(fixture, 'revision');
       expect(interno(fixture).fotos()).toHaveLength(1);
       expect(interno(fixture).fotos()[0]?.sha256).toMatch(/^[0-9a-f]{64}$/);
-      expect(porTestid(fixture, 'insignia-galeria')?.textContent).toContain('Foto de galería (modo demo)');
+      expect(porTestid(fixture, 'insignia-galeria')?.textContent?.trim()).toBe('Foto de galería');
       expect(interno(fixture).anuncio()).toBe(`Foto de galería añadida. Foto 1 de ${LIMITES_RESPALDO.max_fotos}`);
 
       await interno(fixture).enviar(REVISION);
@@ -770,7 +770,7 @@ describe('ReportarComponent', () => {
       expect(payload.origen_captura).toBe('galeria');
       expect(payload.metadatos_captura).toMatchObject({ via: 'galeria', archivo: { mime_origen: 'image/png', exif_presente: false, convertido: true }, escenario_demo: 'mde_centro_habil_pico' });
       expect(JSON.stringify(payload)).not.toContain('no-se-envia');
-      expect(porTestid(fixture, 'recibo-galeria')?.textContent).toContain('Foto de galería (modo demo)');
+      expect(porTestid(fixture, 'recibo-galeria')?.textContent?.trim()).toBe('Foto de galería');
     });
 
     it('si el chunk de la galería no carga (sin red) lo dice y «Volver a la cámara» regresa a la captura', async () => {

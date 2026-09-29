@@ -5,7 +5,7 @@ import { AvisoComponent } from '../../../compartido/ui/aviso.component';
 import { BotonComponent } from '../../../compartido/ui/boton.component';
 import { formatearFechaHora } from '../../../compartido/ui/formato-es-co';
 import { ErrorAdmin } from '../admin.logica';
-import { RESULTADOS_AUDITORIA, TAMANO_PAGINA_AUDITORIA, etiquetaAccion, filtroInicial, validarRangoAuditoria } from '../admin/auditoria.logica';
+import { RESULTADOS_AUDITORIA, TAMANO_PAGINA_AUDITORIA_INTEGRACION, etiquetaAccion, filtroInicial, validarRangoAuditoria } from '../admin/auditoria.logica';
 import { SeccionAdminComponent } from '../admin/seccion-admin.component';
 import { AdminIntegracionService, type ClienteIntegracion } from '../servicios/admin-integracion.service';
 import { IntegracionService, type FilaAuditoriaIntegracion, type FiltroAuditoriaIntegracion } from './integracion.service';
@@ -107,7 +107,12 @@ import { IntegracionService, type FilaAuditoriaIntegracion, type FiltroAuditoria
   styles: `
     .cabecera { display: grid; gap: var(--qx-space-3); }
     .filtros { display: grid; gap: var(--qx-space-3); grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); align-items: end; }
+    .campo { min-width: 0; }
     .campo.boton { align-self: end; }
+    input, select {
+      box-sizing: border-box; width: 100%; min-width: 0; min-height: var(--qx-tap-min); padding: var(--qx-space-2); border: 1px solid var(--qx-border);
+      border-radius: var(--qx-radius-sm); background: var(--qx-bg); color: var(--qx-text-body); font: inherit;
+    }
   `,
 })
 export class AuditoriaIntegracionComponent {
@@ -116,7 +121,7 @@ export class AuditoriaIntegracionComponent {
   private readonly sesion = inject(SesionService);
 
   protected readonly resultados = RESULTADOS_AUDITORIA;
-  protected readonly tamano = TAMANO_PAGINA_AUDITORIA;
+  protected readonly tamano = TAMANO_PAGINA_AUDITORIA_INTEGRACION;
   protected readonly filtro = signal<FiltroAuditoriaIntegracion>(filtroInicialIntegracion());
   protected readonly filas = signal<FilaAuditoriaIntegracion[]>([]);
   protected readonly clientes = signal<ClienteIntegracion[]>([]);

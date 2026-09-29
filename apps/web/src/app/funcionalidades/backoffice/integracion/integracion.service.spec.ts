@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { describe, expect, it } from 'vitest';
 
 import { SupabaseService } from '../../../compartido/clientes/supabase.service';
-import { COLUMNAS_EXCLUIDAS_AUDITORIA, TAMANO_PAGINA_AUDITORIA } from '../admin/auditoria.logica';
+import { COLUMNAS_EXCLUIDAS_AUDITORIA, TAMANO_PAGINA_AUDITORIA, TAMANO_PAGINA_AUDITORIA_INTEGRACION } from '../admin/auditoria.logica';
 import { clienteSupabaseFalso, filas, type ConsultaFalsa, type ResponderFalso } from '../admin/cliente-supabase.fixtures';
 import { CLAVE_MODO_DEMO, FILTRO_ACCIONES_INTEGRACION, IntegracionService, leerModoDemo, sondearServicio } from './integracion.service';
 
@@ -44,7 +44,7 @@ describe('auditoría de integración (E6)', () => {
   });
 
   it('aplica cliente, resultado y el rango de fechas, y dice si hay página siguiente', async () => {
-    const filasConSiguiente = Array.from({ length: TAMANO_PAGINA_AUDITORIA + 1 }, (_, i) => ({
+    const filasConSiguiente = Array.from({ length: TAMANO_PAGINA_AUDITORIA_INTEGRACION + 1 }, (_, i) => ({
       id: i,
       ocurrido_en: '2026-09-20T12:00:00Z',
       accion: 'mcp.consultar_expediente',
@@ -56,13 +56,18 @@ describe('auditoría de integración (E6)', () => {
     }));
     const { servicio, consultas } = montar(() => filas(filasConSiguiente));
     const pagina = await servicio.auditoriaIntegracion({ ...filtro, clienteId: 'c1', resultado: 'ok' }, null, 1);
-    expect(pagina.filas).toHaveLength(TAMANO_PAGINA_AUDITORIA);
+    expect(pagina.filas).toHaveLength(TAMANO_PAGINA_AUDITORIA_INTEGRACION);
     expect(pagina.hayMas).toBe(true);
     const consulta = ultima(consultas);
     expect(consulta.filtros.find((f) => f.columna === 'cliente_integracion_id')?.valor).toBe('c1');
     expect(consulta.filtros.find((f) => f.columna === 'resultado')?.valor).toBe('ok');
     expect(consulta.filtros.some((f) => f.operador === 'gte' && f.columna === 'ocurrido_en')).toBe(true);
-    expect(consulta.rango).toEqual([TAMANO_PAGINA_AUDITORIA, 2 * TAMANO_PAGINA_AUDITORIA]);
+    expect(consulta.rango).toEqual([TAMANO_PAGINA_AUDITORIA_INTEGRACION, 2 * TAMANO_PAGINA_AUDITORIA_INTEGRACION]);
+  });
+
+  it('Integración pagina de 10 en 10 y no reutiliza el tamaño de la auditoría de administración', async () => {
+    expect(TAMANO_PAGINA_AUDITORIA_INTEGRACION).toBe(10);
+    expect(TAMANO_PAGINA_AUDITORIA).toBe(25);
   });
 
   it('la última llamada degrada a null si la sesión no puede leer la auditoría', async () => {

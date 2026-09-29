@@ -102,13 +102,16 @@
 
 /*
  * Tokens compuestos (sin hex): botón sólido (§14) y su inversión en modo oscuro (§12);
- * tinta y contenedor del logo (§6.2 positivo en claro; §12 negativo sobre --qx-bg-subtle, el azul oscuro de marca).
+ * tinta, acento y contenedor del logo de QTPillo (§6.2: positivo en claro —azul oscuro con la pupila y los trazos en
+ * azul eléctrico—; en oscuro, estructura blanca con el azul eléctrico aclarado, sin contenedor).
  */
 :root {
+  /* Alto de la cabecera fija del shell (fila de 64 px + borde): lo usan los elementos fijos que van debajo de ella. */
+  --qx-alto-cabecera: 65px;
   --qx-btn-bg: var(--qx-dark);
   --qx-btn-fg: var(--qx-white);
-  --qx-logo-ink: var(--qx-blue);
-  --qx-logo-bg: transparent;
+  --qx-logo-ink: var(--qx-dark);
+  --qx-logo-acento: var(--qx-blue);
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -116,7 +119,7 @@
     --qx-btn-bg: var(--qx-text);
     --qx-btn-fg: var(--qx-text-invert);
     --qx-logo-ink: var(--qx-white);
-    --qx-logo-bg: var(--qx-bg-subtle);
+    --qx-logo-acento: var(--qx-text-link);
     color-scheme: dark;
   }
 }
@@ -124,7 +127,7 @@
   --qx-btn-bg: var(--qx-text);
   --qx-btn-fg: var(--qx-text-invert);
   --qx-logo-ink: var(--qx-white);
-  --qx-logo-bg: var(--qx-bg-subtle);
+  --qx-logo-acento: var(--qx-text-link);
   color-scheme: dark;
 }
 
@@ -175,7 +178,7 @@
 
 /*
  * Reservas de las ranuras diferidas: ocupan el sitio de lo que llega con @defer para que el contenido no salte cuando
- * aparece (franja de privacidad, botón de accesibilidad, pie institucional y resumen de cifras de la portada). Las
+ * aparece (franja de privacidad, botón de accesibilidad y pie institucional). Las
  * que se cargan al acercarse a la vista (`on viewport`) son además el elemento que se observa.
  */
 /* Alturas de la franja medidas en el build de producción con Lato: 289,8 px a 320; 240,2 px a 412; 163,4 px a 768; 107,4 px desde 1024. */
@@ -199,7 +202,6 @@
     );
   }
 }
-.qx-reserva-cifras { min-block-size: 10rem; }
 
 /* Hoja «Más»: el CDK centra el diálogo con estilos en línea; la hoja se ancla abajo, como una hoja inferior. */
 .cdk-global-overlay-wrapper:has(> .qx-hoja-inferior) { align-items: flex-end !important; }

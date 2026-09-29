@@ -82,7 +82,7 @@ export function origenCaptura(origen: string, metadatos: MetadatosCaptura | null
   const incoherente = !!via && ((origen === 'live' && via !== 'camara') || (origen === 'galeria' && via !== 'galeria'));
   const escenario = metadatos?.escenario_demo ?? null;
   if (origen === 'live') return { etiqueta: 'Cámara en vivo', demo: false, escenario, incoherente };
-  if (origen === 'galeria') return { etiqueta: 'Galería (modo demo)', demo: true, escenario, incoherente };
+  if (origen === 'galeria') return { etiqueta: 'Galería', demo: true, escenario, incoherente };
   return { etiqueta: 'Origen desconocido', demo: false, escenario, incoherente };
 }
 

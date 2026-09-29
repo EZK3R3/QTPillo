@@ -24,7 +24,6 @@ const RPC_ADMIN = new Set([
   'publicar_perfil',
   'publicar_configuracion',
   'registrar_clave_firma',
-  'reservar_analisis_simulacion',
   'publicar_corpus_cnt',
 ]);
 const UUID_SINTETICO = '0e2e0000-0000-4000-8000-00000000ad01';
@@ -107,7 +106,6 @@ function respuestaSintetica(nombre: string, objeto: boolean): { status: number; 
       return { status: 200, body: JSON.stringify(objeto ? fila : [fila]) };
     }
     case 'cambiar_activo_cliente_integracion':
-    case 'reservar_analisis_simulacion':
       return { status: 204 };
     default:
       return { status: 200, body: JSON.stringify(UUID_SINTETICO) };
@@ -365,24 +363,15 @@ test.describe('administración ampliada (E4, E5, E6)', () => {
     expect(registro.directas).toEqual([]);
   });
 
-  test('simulación: reservar avisa que la corrida será simulada y usa reservar_analisis_simulacion (E6.2)', async ({ page }) => {
+  test('simulación: explica el pipeline general en 7 fases, sin reserva operativa (E6.2)', async ({ page }) => {
     const registro = await vigilarEscrituras(page);
     await entrar(page, '/backoffice/admin/simulacion');
-    await expect(page.getByTestId('aviso-simulacion')).toContainText('simulados');
-    const cuerpo = page.getByTestId('seccion-admin-simulacion');
-    await expect(cuerpo.locator('[data-testid="esqueleto"]')).toHaveCount(0, { timeout: 20_000 });
-    const reservar = page.getByTestId('btn-reservar-simulacion');
-    if ((await reservar.count()) === 0) {
-      await expect(cuerpo.getByTestId('estado-vacio')).toBeVisible();
-      test.info().annotations.push({ type: 'simulacion', description: 'sin corridas pendientes del worker en el remoto' });
-      return;
-    }
-    await reservar.first().click();
-    await expect(page.getByTestId('dialogo-confirmacion')).toContainText('simulada');
-    await expect(page.getByTestId('dialogo-confirmacion')).toContainText('el worker dejará de verla');
-    await page.getByTestId('dialogo-confirmar').click();
-    await expect(page.getByTestId('admin-aviso')).toBeVisible();
-    expect(registro.rpc.map((r) => r.nombre)).toEqual(['reservar_analisis_simulacion']);
+    await expect(page.getByTestId('aviso-pipeline-general')).toContainText('no el estado de un expediente ni un análisis en tiempo real');
+    await expect(page.getByTestId('guia-pipeline')).toBeVisible();
+    await expect(page.locator('[data-testid^="paso-pipeline-"]')).toHaveCount(7);
+    await expect(page.getByTestId('btn-reservar-simulacion')).toHaveCount(0);
+    // La explicación es estática: no consulta ni escribe la base.
+    expect(registro.rpc).toEqual([]);
     expect(registro.directas).toEqual([]);
   });
 

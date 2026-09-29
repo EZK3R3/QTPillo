@@ -10,8 +10,8 @@ archivos de rutas de la web. Comprueba que:
 - cada fuente es un archivo del repo y, en código TypeScript o Python, el símbolo tras `#` existe en ese archivo;
 - las fichas `publico` no hablan de score, umbrales, pesos, señales, bandas, confianza ni porcentajes, ni dan montos
   en pesos; ninguna ficha nombra D.02 ni usa signos de admiración, emojis, tablas o URLs externas;
-- los hechos que el asistente no puede equivocar (casco C.24 literal e, 123, no reportar conduciendo, canales de
-  demostración, QTPillo no multa, la placa no sale del teléfono) están en sus fichas;
+- los hechos que el asistente no puede equivocar (casco C.24 literal e, 123, no reportar conduciendo, los correos de
+  atención, QTPillo no multa, la placa no sale del teléfono) están en sus fichas;
 - la recuperación léxica del dominio lleva preguntas típicas a la ficha que las responde.
 """
 
@@ -236,35 +236,35 @@ def test_enlaces_markdown_del_contenido_son_rutas_del_mapa() -> None:
                 assert mapa[destino]["audiencia"] == "publico", (ficha["id"], destino)
 
 
-INVITA_A_ESCRIBIR = re.compile(r"escribenos|escribirnos")
 REMITE_A_CANALES = re.compile(r"escribenos|escribirnos|canal(es)? de (atencion|proteccion)|correo de accesibilidad")
+CORREO_DEL_PILOTO = re.compile(r"(atencion|datos\.personales|accesibilidad|notificaciones\.judiciales)@qtpillo\.com")
 
 
-def test_toda_ficha_que_remite_a_los_canales_dice_que_son_de_demostracion_y_cuales_son_reales() -> None:
-    """Los canales de atención del piloto no reciben mensajes: solo el 123 y Signos en Red son reales."""
+def test_toda_ficha_que_remite_a_los_canales_da_el_correo_y_los_numeros_reales() -> None:
+    """Quien remite a los canales dice a qué correo escribir (DA-78) y, para emergencias o señas, el 123 y Signos en Red."""
     remiten = [f for f in fichas() if f["audiencia"] == "publico" and REMITE_A_CANALES.search(plegar(f["contenido"]))]
     assert {"contacto.pqrsd", "estados.decididos", "privacidad.derechos"} <= {f["id"] for f in remiten}
     for ficha in remiten:
         contenido = plegar(ficha["contenido"])
-        assert "demostracion" in contenido, ficha["id"]
+        assert CORREO_DEL_PILOTO.search(contenido), ficha["id"]
         assert "123" in contenido and "signos en red" in contenido, ficha["id"]
-        assert not INVITA_A_ESCRIBIR.search(contenido) or "cuando esten activos" in contenido, ficha["id"]
+        assert "demostracion" not in contenido and "qtpillo.example" not in contenido, ficha["id"]
 
 
 HECHOS_OBLIGATORIOS = [
     ("que-es", ["no pone multas", "piloto", "123", "ninguna infraccion se aprueba sin que una persona la revise"]),
-    ("seguridad.al-reportar", ["123", "no atiende emergencias", "de demostracion", "signos en red"]),
+    ("seguridad.al-reportar", ["123", "no atiende emergencias", "atencion@qtpillo.com", "signos en red"]),
     ("seguridad.conduciendo", ["no reportes mientras conduces"]),
     ("infracciones.casco", ["c.24 literal e"]),
     ("infracciones.catalogo", ["c.02", "c.03", "c.14", "c.24 literal e", "b.03", "resolucion 3027 de 2010"]),
     ("infracciones.valores", ["cambia cada ano", "no pone multas"]),
     ("pico-y-placa", ["en tu telefono", "no se guarda ni se envia", "c.14"]),
-    ("contacto.pqrsd", ["de demostracion", "123", "601 665 1304"]),
+    ("contacto.pqrsd", ["atencion@qtpillo.com", "datos.personales@qtpillo.com", "123", "601 665 1304"]),
     ("cuenta.vincular-correo", ["no envia avisos por correo", "mis reportes", "entrar con un enlace o un codigo"]),
     ("mis-reportes.sesion-anonima", ["no envia avisos por correo"]),
     ("estados.en-curso", ["no envia avisos por correo"]),
     ("estados.decididos", ["no envia avisos por correo"]),
-    ("privacidad.derechos", ["canal de demostracion", "ley 1581 de 2012"]),
+    ("privacidad.derechos", ["datos.personales@qtpillo.com", "ley 1581 de 2012"]),
     ("asistente.sobre", ["innti", "puede equivocarse", "no guarda las conversaciones", "no decide reportes"]),
     ("ia.propone-persona-decide", ["no aprueba reportes ni pone multas"]),
     ("personal.score", ["la ia sugiere, no dictamina", "no es una probabilidad"]),

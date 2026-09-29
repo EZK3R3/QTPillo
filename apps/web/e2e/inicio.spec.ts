@@ -40,7 +40,7 @@ test.describe('humo: la app arranca y es accesible', () => {
     await page.goto('/', { waitUntil: 'networkidle' });
     await expect(page).toHaveTitle(/QTPillo/);
     await expect(page.locator('html')).toHaveAttribute('lang', 'es-CO');
-    await expect(page.getByTestId('marca')).toContainText('QUIPUX');
+    await expect(page.getByTestId('marca')).toHaveAttribute('aria-label', 'QTPillo, inicio');
     await expect(page.getByTestId('btn-reportar')).toBeVisible();
 
     // Los errores de consola se evalúan ANTES de inyectar axe: axe-core intenta leer las hojas de
@@ -81,24 +81,34 @@ test.describe('humo: la app arranca y es accesible', () => {
 });
 
 test.describe('portada: propuesta de valor y accesos (E3)', () => {
-  test('un único CTA «Reportar», accesos a Mi historial, Pico y placa, Verificar e Infracciones, y cuatro pasos', async ({ page }) => {
+  test('primera impresión: símbolo y marca centrados, un único CTA «Reportar» visible sin desplazarse y los accesos directos', async ({ page }) => {
     await page.goto('/');
     const principal = page.getByTestId('pantalla-inicio');
+    const heroe = principal.getByTestId('heroe');
+    await expect(heroe.getByTestId('simbolo-vivo')).toHaveAttribute('aria-hidden', 'true');
+    await expect(heroe.getByRole('img', { name: 'QTPillo' })).toBeVisible();
+    await expect(heroe.getByRole('heading', { level: 1 })).toHaveText('¿Viste una infracción? Repórtala.');
     await expect(principal.getByTestId('btn-reportar')).toHaveText(/Reportar/);
     await expect(principal.getByTestId('btn-reportar')).toHaveCount(1);
-    // El único otro botón de la portada es el envío del panel de acceso (diferido `on idle`), que no es un CTA.
+    await expect(principal.getByTestId('btn-reportar')).toBeInViewport();
+    await expect(heroe.getByTestId('lnk-infracciones')).toHaveAttribute('href', '/infracciones');
+    await expect(heroe.getByTestId('nav-mi-cuenta')).toHaveAttribute('href', '/mi-cuenta');
+    await expect(heroe.getByTestId('nav-mi-cuenta')).toHaveText('Iniciar sesión');
+    // Fuera del panel de acceso (diferido `on idle`, con sus propios controles), el único botón es «Reportar».
     await expect(principal.getByTestId('panel-acceso')).toHaveAttribute('data-estado', 'sin_sesion');
-    const botones = await principal.locator('button').evaluateAll((bs) => bs.map((b) => b.getAttribute('data-testid')));
-    expect(botones).toEqual(['btn-reportar', 'btn-enviar-acceso']);
-    await expect(page.getByTestId('lnk-infracciones')).toHaveAttribute('href', '/infracciones');
+    const botones = await principal
+      .locator('button')
+      .evaluateAll((bs) => bs.filter((b) => !b.closest('qx-panel-acceso')).map((b) => b.getAttribute('data-testid')));
+    expect(botones).toEqual(['btn-reportar']);
     await expect(page.getByTestId('lnk-verificar')).toHaveAttribute('href', '/verificar');
     await expect(page.getByTestId('lnk-mis-reportes')).toHaveAttribute('href', '/mis-reportes');
     await expect(page.getByTestId('lnk-pico-y-placa-hoy')).toHaveAttribute('href', '/infracciones/pico-y-placa');
 
     await expect(page.getByTestId('como-funciona').locator('li.paso')).toHaveCount(4);
-    await expect(page.getByTestId('patron-convergencia')).toHaveAttribute('aria-hidden', 'true');
     await expect(page.getByTestId('garantias').locator('li')).toHaveCount(4);
     await expect(page.getByTestId('lnk-pico-y-placa-inicio')).toHaveAttribute('href', '/infracciones/pico-y-placa');
+    // Las cifras del piloto viven en el backoffice, no en la portada.
+    await expect(page.getByTestId('cifras-portada')).toHaveCount(0);
   });
 
   test('el CTA lleva a /reportar y la consulta rápida al simulador de pico y placa', async ({ page }) => {
@@ -121,7 +131,8 @@ test.describe('portada: propuesta de valor y accesos (E3)', () => {
     // El pie institucional se pinta al entrar en pantalla: se lleva a la vista para medir también su texto.
     await pintarPie(page);
     const texto = await page.locator('body').innerText();
-    expect(texto).toContain('Datos de demostración');
+    expect(texto).toContain('Síguenos en las redes de Quipux');
+    expect(texto).not.toMatch(/datos de demostración|cuentas de demostración/i);
     expect(texto.length).toBeGreaterThan(200);
     // Palabra completa y sin distinguir mayúsculas: «SHA-256» o «API» cuentan; «rápida» no contiene «api».
     const encontradas = JERGA.filter((termino) => new RegExp(`(?<![\\p{L}\\p{N}])${termino}(?![\\p{L}\\p{N}])`, 'iu').test(texto));
@@ -131,14 +142,28 @@ test.describe('portada: propuesta de valor y accesos (E3)', () => {
     expect(dom, 'ningún porcentaje en la portada ni en su pie').not.toMatch(PORCENTAJE);
   });
 
+  test('con «Movimiento reducido» de QTPillo (sin la preferencia del sistema), las secciones no se desplazan con el scroll', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByTestId('como-funciona')).toBeAttached();
+    const antes = await page.locator('.revelar').evaluateAll((els) => els.map((el) => getComputedStyle(el).animationName));
+    expect(antes.every((n) => n === 'revelar' || n === 'none')).toBe(true);
+    await page.evaluate(() => document.documentElement.setAttribute('data-movimiento', 'reducido'));
+    const despues = await page.locator('.revelar').evaluateAll((els) => els.map((el) => getComputedStyle(el).animationName));
+    expect(new Set(despues)).toEqual(new Set(['none']));
+  });
+
   test.describe('con movimiento reducido', () => {
     test.use({ reducedMotion: 'reduce' });
 
-    test('el patrón de convergencia no anima', async ({ page }) => {
+    test('el símbolo del héroe y el CTA no animan: el símbolo queda completo desde el inicio', async ({ page }) => {
       await page.goto('/');
-      const patron = page.getByTestId('patron-convergencia');
-      await expect(patron).toHaveClass(/reducido/);
-      await expect(patron).not.toHaveClass(/animado/);
+      const simbolo = page.getByTestId('simbolo-vivo');
+      await expect(simbolo).toBeVisible();
+      const animaciones = await simbolo.locator('path, g').evaluateAll((els) => els.map((el) => getComputedStyle(el).animationName));
+      expect(new Set(animaciones)).toEqual(new Set(['none']));
+      const offsets = await simbolo.locator('path.trazo').evaluateAll((els) => els.map((el) => getComputedStyle(el).strokeDashoffset));
+      expect(offsets.every((o) => o === '0' || o === '0px')).toBe(true);
+      expect(await page.getByTestId('btn-reportar').evaluate((el) => getComputedStyle(el).animationName)).toBe('none');
     });
   });
 });

@@ -47,7 +47,7 @@ const cargarCatalogo =
     : null;
 const cargarCifras =
   typeof QX_SUPERFICIE === 'undefined' || QX_SUPERFICIE !== 'backoffice'
-    ? () => import('../../funcionalidades/transparencia/estadisticas-publicas.service').then((m) => m.EstadisticasPublicasService)
+    ? () => import('../cifras/estadisticas-publicas.service').then((m) => m.EstadisticasPublicasService)
     : null;
 
 /** Resultado de una herramienta: objeto JSON sin placa ni datos personales, de 4 KiB o menos. */
