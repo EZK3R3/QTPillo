@@ -41,7 +41,7 @@ import { EstadoVacioComponent } from '../../../compartido/ui/estado-vacio.compon
     .qx-seccion-admin .envoltura { overflow-x: auto; }
     .qx-seccion-admin .tabla { width: 100%; border-collapse: collapse; font-size: var(--qx-size-sm); }
     .qx-seccion-admin .tabla th, .qx-seccion-admin .tabla td {
-      height: 32px; padding: 2px var(--qx-space-2); border-bottom: 1px solid var(--qx-border-soft); text-align: left; vertical-align: middle;
+      min-height: 32px; height: auto; padding: 2px var(--qx-space-2); border-bottom: 1px solid var(--qx-border-soft); text-align: left; vertical-align: middle;
     }
     .qx-seccion-admin .tabla th { font-size: var(--qx-size-xs); color: var(--qx-text-muted); background: var(--qx-bg-subtle); }
     .qx-seccion-admin .mono { font-family: var(--qx-font-mono); font-size: var(--qx-size-xs); white-space: nowrap; }
@@ -53,7 +53,8 @@ import { EstadoVacioComponent } from '../../../compartido/ui/estado-vacio.compon
     .qx-seccion-admin [role='switch'][aria-checked='true'] { border-color: var(--qx-success); color: var(--qx-success); font-weight: var(--qx-weight-bold); }
     .qx-seccion-admin .aplicar { border-color: var(--qx-text-link); color: var(--qx-text-link); font-weight: var(--qx-weight-bold); }
     .qx-seccion-admin .peligro { border-color: var(--qx-danger); color: var(--qx-danger); }
-    .qx-seccion-admin .acciones { display: flex; gap: var(--qx-space-1); flex-wrap: wrap; }
+    .qx-seccion-admin .tabla td.acciones { white-space: normal; }
+    .qx-seccion-admin .acciones { display: flex; gap: var(--qx-space-1); flex-wrap: wrap; align-content: center; align-items: center; }
     .qx-seccion-admin tr.vigente { background: var(--qx-success-bg); }
     .qx-seccion-admin tr.inactivo td { color: var(--qx-text-muted); }
     .qx-seccion-admin .formulario {

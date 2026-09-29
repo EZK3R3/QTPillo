@@ -48,6 +48,19 @@ const REGLAS: ReglaAdmin[] = [
   { id: 'r1', ciudad: 'Medellín', tipoVehiculo: 'particular', diaSemana: 1, posicionDigito: 'ultimo', digitos: [6, 9], horaInicio: '05:00:00', horaFin: '20:00:00', vigenteDesde: '2026-01-01', vigenteHasta: null, verificado: true },
 ];
 
+/** Siete literales del mismo código, para ejercitar el máximo visible de 5 y la expansión. */
+const LITERALES_SIETE: LiteralAdmin[] = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((literal) => ({
+  codigo_infraccion: 'C.24',
+  literal,
+  descripcion: `Descripción ${literal}`,
+  vigente: true,
+  verificado: false,
+  fuente_normativa: 'Ley 769/2002 art. 94',
+  verificado_por: null,
+  verificado_en: null,
+  verificacion_huella: null,
+}));
+
 function servicioFalso(datos = { infracciones: INFRACCIONES, literales: LITERALES, reglas: REGLAS }) {
   return {
     infracciones: vi.fn(async () => datos.infracciones),
@@ -167,6 +180,39 @@ describe('AdminCatalogosComponent', () => {
     expect(servicio.actualizarRegla).toHaveBeenCalledTimes(1);
     expect(servicio.actualizarRegla).toHaveBeenCalledWith('r1', false);
     expect(servicio.publicarCorpus).not.toHaveBeenCalled();
+  });
+
+  it('abre con 5 literales y un control que declara el total', async () => {
+    const { porTestid } = await montar(true, servicioFalso({ infracciones: INFRACCIONES, literales: LITERALES_SIETE, reglas: REGLAS }));
+    expect(porTestid('tabla-literales')?.querySelectorAll('tbody tr')).toHaveLength(5);
+    expect(porTestid<HTMLButtonElement>('btn-expandir-literales')?.textContent).toContain('Mostrar todos (7)');
+  });
+
+  it('expandir alcanza los 7 y conserva la edición; comprimir vuelve a 5', async () => {
+    const { porTestid, pulsar, cambiar } = await montar(true, servicioFalso({ infracciones: INFRACCIONES, literales: LITERALES_SIETE, reglas: REGLAS }));
+    await cambiar('descripcion-literal-C.24-a', 'Editado A');
+    await pulsar('btn-expandir-literales');
+    expect(porTestid('tabla-literales')?.querySelectorAll('tbody tr')).toHaveLength(7);
+    expect(porTestid<HTMLInputElement>('descripcion-literal-C.24-a')?.value).toBe('Editado A');
+    expect(porTestid<HTMLButtonElement>('btn-expandir-literales')?.textContent).toContain('Mostrar menos');
+    await pulsar('btn-expandir-literales');
+    expect(porTestid('tabla-literales')?.querySelectorAll('tbody tr')).toHaveLength(5);
+    expect(porTestid<HTMLInputElement>('descripcion-literal-C.24-a')?.value).toBe('Editado A');
+  });
+
+  it('Revisar incluye la edición de un literal que quedó fuera del bloque visible', async () => {
+    const { porTestid, pulsar, cambiar, revisar } = await montar(true, servicioFalso({ infracciones: INFRACCIONES, literales: LITERALES_SIETE, reglas: REGLAS }));
+    await pulsar('btn-expandir-literales');
+    await cambiar('descripcion-literal-C.24-g', 'Editado G');
+    await pulsar('btn-expandir-literales');
+    expect(porTestid('tabla-literales')?.querySelectorAll('tbody tr')).toHaveLength(5);
+    await revisar();
+    expect(porTestid('diff-corpus')?.textContent).toContain('Editado G');
+  });
+
+  it('con 5 literales o menos no ofrece el control de expansión', async () => {
+    const { porTestid } = await montar();
+    expect(porTestid('btn-expandir-literales')).toBeNull();
   });
 
   it('sin filas muestra el estado vacío y con un fallo de carga, el aviso', async () => {

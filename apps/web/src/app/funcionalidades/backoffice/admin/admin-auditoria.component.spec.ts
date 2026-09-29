@@ -3,7 +3,7 @@ import { vi } from 'vitest';
 
 import { AuditoriaService, type FilaAuditoria } from '../servicios/auditoria.service';
 import { AdminAuditoriaComponent } from './admin-auditoria.component';
-import { COLUMNAS_EXCLUIDAS_AUDITORIA, filtroInicial } from './auditoria.logica';
+import { COLUMNAS_EXCLUIDAS_AUDITORIA, TAMANO_PAGINA_AUDITORIA, filtroInicial } from './auditoria.logica';
 import { montarComponente, proveedorDialogo } from './pruebas-admin.fixtures';
 
 const fila = (id: number, extra: Partial<FilaAuditoria> = {}): FilaAuditoria => ({
@@ -21,7 +21,7 @@ const fila = (id: number, extra: Partial<FilaAuditoria> = {}): FilaAuditoria => 
 });
 
 function servicioFalso(filas = [fila(1), fila(2, { accion: 'evidencia.acceso', resultado: 'denegado', reporteId: '00000002-bbbb-4bbb-8bbb-bbbbbbbbbbbb', duracionMs: null })], hayMas = true) {
-  return { pagina: vi.fn(async () => ({ filas, hayMas })) };
+  return { pagina: vi.fn(async (_filtro: unknown, _pagina?: number) => ({ filas, hayMas })) };
 }
 
 async function montar(servicio = servicioFalso()) {
@@ -89,5 +89,33 @@ describe('AdminAuditoriaComponent', () => {
     roto.pagina.mockRejectedValue({ code: '42501', message: 'permission denied for table auditoria_log' });
     const conError = await montar(roto);
     expect(conError.porTestid('admin-aviso')?.textContent).toContain('ADM-ROL');
+  });
+
+  it('abre con 25 por página: la etiqueta lo declara y la tabla muestra 25 de 26', async () => {
+    const todas = Array.from({ length: TAMANO_PAGINA_AUDITORIA + 1 }, (_, i) => fila(i + 1));
+    const servicio = servicioFalso();
+    servicio.pagina.mockImplementation(async (_filtro, p = 0) =>
+      p === 0 ? { filas: todas.slice(0, TAMANO_PAGINA_AUDITORIA), hayMas: true } : { filas: [], hayMas: false },
+    );
+    const { porTestid } = await montar(servicio);
+    expect(porTestid('tabla-auditoria')?.querySelectorAll('tbody tr')).toHaveLength(TAMANO_PAGINA_AUDITORIA);
+    expect(porTestid('seccion-admin-auditoria')?.querySelector('.paginacion .nota')?.textContent).toContain('25 por página');
+    expect(porTestid<HTMLButtonElement>('btn-pagina-siguiente')?.disabled).toBe(false);
+    expect(porTestid<HTMLButtonElement>('btn-pagina-anterior')?.disabled).toBe(true);
+  });
+
+  it('una página avanzada sin filas deshabilita Siguiente sin error', async () => {
+    const todas = Array.from({ length: TAMANO_PAGINA_AUDITORIA + 1 }, (_, i) => fila(i + 1));
+    const servicio = servicioFalso();
+    servicio.pagina.mockImplementation(async (_filtro, p = 0) =>
+      p === 0 ? { filas: todas.slice(0, TAMANO_PAGINA_AUDITORIA), hayMas: true } : { filas: [], hayMas: false },
+    );
+    const { porTestid, pulsar } = await montar(servicio);
+    await pulsar('btn-pagina-siguiente');
+    expect(servicio.pagina).toHaveBeenLastCalledWith(filtroInicial(), 1);
+    expect(porTestid<HTMLButtonElement>('btn-pagina-siguiente')?.disabled).toBe(true);
+    expect(porTestid<HTMLButtonElement>('btn-pagina-anterior')?.disabled).toBe(false);
+    expect(porTestid('tabla-auditoria')?.textContent).toContain('No hay más filas en esta página');
+    expect(porTestid('admin-aviso')).toBeNull();
   });
 });

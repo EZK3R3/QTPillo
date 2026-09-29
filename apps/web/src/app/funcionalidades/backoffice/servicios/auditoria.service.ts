@@ -33,7 +33,7 @@ export interface PaginaAuditoria {
 /**
  * `auditoria_log` con la sesión del administrador (`auditoria_log_select_admin`), solo las columnas
  * de `SELECT_AUDITORIA` (E6.3: nunca `ip`, `user_agent`, `actor_id` ni `detalle`). Filtros por
- * prefijo de acción, tipo de actor, resultado y rango de fechas de Bogotá; páginas de 50 con una
+ * prefijo de acción, tipo de actor, resultado y rango de fechas de Bogotá; páginas de 25 con una
  * fila extra para saber si hay siguiente.
  */
 @Injectable({ providedIn: 'root' })
