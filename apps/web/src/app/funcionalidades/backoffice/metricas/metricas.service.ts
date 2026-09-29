@@ -90,7 +90,7 @@ const COLUMNAS_CORRIDA =
 export const CORRIDAS_LISTADAS = 25;
 
 /**
- * Métricas del reto con la sesión del validador o del administrador (DA-09..DA-12, DA-28). Lecturas solo
+ * Métricas de la aplicación con la sesión del validador o del administrador (DA-09..DA-12, DA-28). Lecturas solo
  * por las RPC `evaluaciones_ultima` y `evaluaciones_serie`, que exigen origen y partición y nunca mezclan
  * `real` con `simulado`; metas desde la configuración `metas_reto` vigente validada en el navegador;
  * escritura únicamente por `registrar_evaluacion_corrida` (idempotente) y `retirar_evaluacion_corrida`.

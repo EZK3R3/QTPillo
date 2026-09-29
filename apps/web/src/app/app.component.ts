@@ -17,7 +17,7 @@ import {
 } from '@angular/router';
 import { filter, map } from 'rxjs';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideBookOpen, lucideCamera, lucideHouse, lucideListChecks, lucideShieldCheck } from '@ng-icons/lucide';
+import { lucideBookOpen, lucideCamera, lucideHouse, lucideListChecks } from '@ng-icons/lucide';
 
 import { environment } from '../environments/environment';
 import { BotonAccesibilidadComponent } from './compartido/accesibilidad/boton-accesibilidad.component';
@@ -65,15 +65,14 @@ export function rutaVerificacion(enBackoffice: boolean, conRolBackoffice: boolea
 }
 
 /**
- * Navegación de la interfaz del backoffice (DA-54): sin rutas ciudadanas. Lo esencial; la navegación completa
- * (métricas, mapa, integración, verificar, administración) vive en la subnavegación lazy del backoffice. Los
- * `data-testid` llevan `cabecera` para no chocar con `nav-bandeja` y `nav-verificar` de esa subnavegación.
+ * Navegación de la interfaz del backoffice (DA-54): sin rutas ciudadanas. Devuelve `[]` por la frontera de
+ * deduplicación: «Bandeja» y «Verificar» viven una sola vez en la subnavegación del backoffice
+ * (`navegacion-backoffice.component.ts`), no en la cabecera global. Así cada destino aparece una vez por pantalla
+ * (CA-expediente-jerarquia-visual). El resto de la navegación (métricas, mapa, integración, verificar,
+ * administración) también vive en esa subnavegación lazy.
  */
-function enlacesBackoffice(rutaVerificar: string): readonly Enlace[] {
-  return [
-    { ruta: '/backoffice', etiqueta: 'Bandeja', icono: 'lucideListChecks', exacto: true, testid: 'nav-cabecera-bandeja' },
-    { ruta: rutaVerificar, etiqueta: 'Verificar', icono: 'lucideShieldCheck', testid: 'nav-cabecera-verificar' },
-  ];
+function enlacesBackoffice(): readonly Enlace[] {
+  return [];
 }
 
 /** true si la URL es del backoffice: `/backoffice`, sus hijas o `/entrar` (acceso del personal). `/verificar` no. */
@@ -152,10 +151,12 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
  *
  * Interfaz del backoffice (DA-54, `enBackoffice`): en la superficie `backoffice` siempre; en `todo`, en `/backoffice/**`
  * y `/entrar`. La cabecera dice que es el entorno del personal («Backoffice · validación», tono institucional), la
- * marca lleva a la bandeja, la navegación es Bandeja y Verificar, no hay «Ir al backoffice» ni se ofrece instalar la
+ * marca lleva a la bandeja, la cabecera global no repite «Bandeja»/«Verificar» (esos destinos viven una sola vez en la
+ * subnavegación del backoffice; CA-expediente-jerarquia-visual), no hay «Ir al backoffice» ni se ofrece instalar la
  * PWA ciudadana, y «Ir al portal ciudadano» (`qx-boton-portal` diferido, en cabecera y pie) abre `PUBLIC_PORTAL_URL`
- * en la superficie `backoffice` o navega a `/` en `todo`. «Verificar» (cabecera y pie) lleva a `/backoffice/verificar`
- * con rol de validación (`rutaVerificacion`). `/verificar` es pública y conserva la maquetación ciudadana en `todo`.
+ * en la superficie `backoffice` o navega a `/` en `todo`. «Verificar un expediente» (pie) lleva a
+ * `/backoffice/verificar` con rol de validación (`rutaVerificacion`). `/verificar` es pública y conserva la
+ * maquetación ciudadana en `todo`.
  * En el móvil (< 768 px) la cabecera del personal no cabe en una fila de 320 px: se parte en dos (marca y etiqueta del
  * entorno; debajo, las acciones alineadas a la derecha) y deja de ser fija para no tapar el foco.
  *
@@ -196,7 +197,7 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
     PiePersonalComponent,
     AsistenteLanzadorComponent,
   ],
-  viewProviders: [provideIcons({ lucideHouse, lucideCamera, lucideListChecks, lucideBookOpen, lucideShieldCheck })],
+  viewProviders: [provideIcons({ lucideHouse, lucideCamera, lucideListChecks, lucideBookOpen })],
   template: `
     <a class="saltar" href="#contenido">Ir al contenido</a>
     @if (!modoDocumento()) {
@@ -291,7 +292,7 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
     }
 
     @if (!modoDocumento()) {
-      <footer class="pie">
+      <footer class="pie" [class.con-asistente]="mostrarAsistente()">
         <div class="qx-container fila">
           @if (enBackoffice()) {
             <p class="sin-datos" data-testid="pie-sin-datos">Entorno del personal de validación. Cada acceso a una evidencia queda registrado.</p>
@@ -312,7 +313,7 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
         <!-- Pie institucional diferido: llega al acercarse a la vista y no pesa en el bundle inicial -->
         @if (enBackoffice()) {
           @defer (on viewport) {
-            <qx-pie-personal />
+            <qx-pie-personal [conAsistente]="mostrarAsistente()" />
           } @placeholder {
             <div class="qx-reserva-pie compacta" aria-hidden="true"></div>
           }
@@ -381,10 +382,11 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
     }
     /* Sin caja propia: los botones siguen siendo hijos de la fila (mismo espacio entre ellos que el resto). */
     .acciones { display: contents; }
-    .contenido { flex: 1; padding-block: var(--qx-space-5) var(--qx-space-7); }
+    .contenido { flex: 1; padding-block: var(--qx-space-5) var(--qx-space-6); }
     .contenido:focus { outline: none; }
     .pie { border-top: 1px solid var(--qx-border-soft); background: var(--qx-bg-subtle); }
-    .pie .fila { flex-wrap: wrap; justify-content: space-between; padding-block: var(--qx-space-3); }
+    /* El aviso y la banda de documentos comparten una franja compacta: sin el alto mínimo de la cabecera. */
+    .pie .fila { min-height: 0; flex-wrap: wrap; justify-content: space-between; padding-block: var(--qx-space-2) var(--qx-space-1); }
     .sin-datos { margin: 0; font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
     .verificar { min-height: var(--qx-tap-min); display: inline-flex; align-items: center; font-weight: var(--qx-weight-bold); }
     .nav-movil { display: none; }
@@ -488,9 +490,7 @@ export class AppComponent {
   /** «Verificar» de la cabecera y el pie: dentro del backoffice no se sale al portal. */
   protected readonly rutaVerificar = computed(() => rutaVerificacion(this.enBackoffice(), this.esBackoffice()));
 
-  protected readonly enlaces = computed<readonly Enlace[]>(() =>
-    this.enBackoffice() ? enlacesBackoffice(this.rutaVerificar()) : ENLACES_BASE,
-  );
+  protected readonly enlaces = computed<readonly Enlace[]>(() => (this.enBackoffice() ? enlacesBackoffice() : ENLACES_BASE));
 
   /** Sin `PUBLIC_API_URL` no hay asistente. */
   private readonly asistenteConfigurado = environment.apiUrl.trim() !== '';

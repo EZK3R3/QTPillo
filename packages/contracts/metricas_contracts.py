@@ -5,9 +5,10 @@ public.estadisticas_publicas_instantaneas.datos, y eventos_uso.v1 es el literal 
 public.registrar_eventos_uso(p_lote jsonb) valida cada lote. La migración del lote (*_metricas_y_medicion.sql) y
 su prueba pgTAP se escriben a mano porque llevan más que el contrato; este módulo vigila la parte contractual:
 
-- los cuatro contratos del lote (también metricas_operacion.v1 y metricas_uso.v1, cuyas salidas la prueba compara
-  con su contrato en pg_jsonschema real) usan solo palabras clave que pg_jsonschema aplica (DA-37), y sus ejemplos
-  válidos cumplen el esquema expandido con semántica 2020-12 y draft-7 mientras los inválidos no;
+- los contratos del lote y las salidas de métricas (metricas_operacion.v1 y metricas_uso.v1 de este lote,
+  metricas_evaluacion_continua.v1 y metricas_impacto.v1 del lote de evaluación e impacto, que las pruebas de sus lotes
+  comparan con su contrato en pg_jsonschema real) usan solo palabras clave que pg_jsonschema aplica (DA-37), y sus
+  ejemplos válidos cumplen el esquema expandido con semántica 2020-12 y draft-7 mientras los inválidos no;
 - cuando la migración existe, el CHECK y el json_matches_schema de registrar_eventos_uso son copia exacta del
   esquema expandido (`--literal` imprime el SQL que hay que copiar), y la prueba del lote, si ya existe, compara
   el CHECK con pg_constraint usando el mismo literal.
@@ -32,7 +33,7 @@ MAPPING = ("public.estadisticas_publicas_instantaneas", "datos", "estadisticas_p
 # Argumento de una función, no una columna: no entra en el export del arnés.
 FUNCION_LOTE, ARGUMENTO_LOTE, CONTRATO_LOTE = "public.registrar_eventos_uso", "p_lote", "eventos_uso.v1"
 # Salidas de funciones que la prueba del lote compara con su contrato en pg_jsonschema real.
-SALIDAS = ("metricas_operacion.v1", "metricas_uso.v1")
+SALIDAS = ("metricas_operacion.v1", "metricas_uso.v1", "metricas_evaluacion_continua.v1", "metricas_impacto.v1")
 CONTRATOS = (MAPPING[3], CONTRATO_LOTE, *SALIDAS)
 
 
@@ -86,7 +87,7 @@ def example(nombre, kind):
 
 
 def comprobar_contratos():
-    """Lint pg_jsonschema y ejemplos de los cuatro contratos del lote, con semánticas 2020-12 y draft-7."""
+    """Lint pg_jsonschema y ejemplos de los contratos del lote y de las salidas, con semánticas 2020-12 y draft-7."""
     for nombre in CONTRATOS:
         expandido = esquema(nombre)
         hallazgos = incompatibilidades_pg_jsonschema(expandido)

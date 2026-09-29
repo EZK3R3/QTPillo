@@ -40,7 +40,7 @@ import { MetadatosCapturaComponent } from './expediente/metadatos-captura.compon
 import { PicoPlacaExplicadoComponent } from './expediente/pico-placa-explicado.component';
 import { explicarPicoPlaca } from './expediente/picoplaca.logica';
 import { ResumenCasoComponent } from './expediente/resumen-caso.component';
-import { contextoCadena, resumenCaso } from './expediente/resumen.logica';
+import { alertasPrimerVistazo, contextoCadena, resumenCaso } from './expediente/resumen.logica';
 import { TrazabilidadAnalisisComponent } from './expediente/trazabilidad-analisis.component';
 import { VehiculoObjetivoComponent } from './expediente/vehiculo-objetivo.component';
 import { compararTipos, evidenciaPrincipal, hechoPorClave, objetivoDelExpediente } from './expediente/vehiculo.logica';
@@ -129,14 +129,21 @@ const SECCIONES: readonly { readonly id: string; readonly etiqueta: string }[] =
         }
         @case ('listo') {
           @if (datos(); as d) {
-            <qx-cabecera-expediente [reporte]="d.reporte" [version]="versionAnalisis()" />
-            <qx-resumen-caso [tarjetas]="resumen()" (ir)="irA($event)" />
-
-            <nav class="indice" aria-label="Secciones del expediente" data-testid="indice-expediente">
-              @for (s of secciones; track s.id) {
+            <nav class="indice" aria-label="Este expediente" data-testid="indice-expediente">
+              <span class="indice-rotulo" data-testid="etiqueta-este-expediente">Este expediente</span>
+              @for (s of seccionesDirectas; track s.id) {
                 <button type="button" (click)="irA(s.id)">{{ s.etiqueta }}</button>
               }
+              <details class="mas-secciones">
+                <summary>Más secciones</summary>
+                @for (s of seccionesRestantes; track s.id) {
+                  <button type="button" (click)="irA(s.id)">{{ s.etiqueta }}</button>
+                }
+              </details>
             </nav>
+
+            <qx-cabecera-expediente [reporte]="d.reporte" [version]="versionAnalisis()" />
+            <qx-resumen-caso [tarjetas]="resumen()" [alertas]="alertas()" />
 
             <section aria-labelledby="exp-guia" class="guia">
               <h2 id="exp-guia" class="qx-visually-hidden" tabindex="-1">Guía de este estado</h2>
@@ -336,9 +343,15 @@ const SECCIONES: readonly { readonly id: string; readonly etiqueta: string }[] =
     </div>
   `,
   styles: `
-    .indice { position: sticky; top: 0; z-index: 4; display: flex; gap: 2px; overflow-x: auto; margin: 0 0 var(--qx-space-3); padding: 4px 0; background: var(--qx-bg); border-bottom: 1px solid var(--qx-border-soft); }
+    .indice { position: sticky; top: 0; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: 0 0 var(--qx-space-3); padding: 4px 0; background: var(--qx-bg); border-bottom: 1px solid var(--qx-border-soft); }
+    .indice-rotulo { flex: none; padding-right: var(--qx-space-2); color: var(--qx-text-muted); font-size: var(--qx-size-xs); font-weight: var(--qx-weight-bold); text-transform: uppercase; letter-spacing: 0.04em; }
     .indice button { flex: none; min-height: 32px; padding: 0 var(--qx-space-2); border: 0; border-radius: var(--qx-radius-sm); background: none; color: var(--qx-text-link); font: inherit; font-size: var(--qx-size-sm); cursor: pointer; }
     .indice button:hover { background: var(--qx-bg-subtle); }
+    .mas-secciones { position: relative; }
+    .mas-secciones > summary { display: inline-flex; align-items: center; min-height: 32px; padding: 0 var(--qx-space-2); border-radius: var(--qx-radius-sm); color: var(--qx-text-link); font-size: var(--qx-size-sm); cursor: pointer; list-style: none; }
+    .mas-secciones > summary::-webkit-details-marker { display: none; }
+    .mas-secciones[open] > summary { background: var(--qx-bg-subtle); }
+    .mas-secciones button { display: block; }
     .columnas { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: var(--qx-space-5); align-items: start; }
     .columna { display: flex; flex-direction: column; gap: var(--qx-space-5); min-width: 0; }
     section { display: flex; flex-direction: column; gap: var(--qx-space-2); scroll-margin-top: 56px; }
@@ -375,7 +388,9 @@ export class ExpedienteComponent {
   protected readonly etiquetaCategoria = ETIQUETA_CATEGORIA;
   protected readonly etiquetaVerificacion = ETIQUETA_VERIFICACION;
   protected readonly esAlarma = esAlarmaFirma;
-  protected readonly secciones = SECCIONES;
+  /** Índice «Este expediente»: 6 destinos directos y el resto bajo «Más secciones» (10 en total). */
+  protected readonly seccionesDirectas = SECCIONES.slice(0, 6);
+  protected readonly seccionesRestantes = SECCIONES.slice(6);
   protected readonly sinLectura = { datos: null, disponible: false } as const;
   protected readonly sinTraza = { datos: null, disponible: false } as const;
 
@@ -434,6 +449,11 @@ export class ExpedienteComponent {
   protected readonly resumen = computed(() => {
     const d = this.datos();
     return d ? resumenCaso(d, this.firmas()) : [];
+  });
+  /** Alertas por señal del primer vistazo (causa y acción por señal, no un contador). */
+  protected readonly alertas = computed(() => {
+    const d = this.datos();
+    return d ? alertasPrimerVistazo(d, this.firmas(), this.vistas()) : [];
   });
   protected readonly principal = computed(() => evidenciaPrincipal(this.datos()?.originales ?? []));
   protected readonly objetivo = computed(() => {

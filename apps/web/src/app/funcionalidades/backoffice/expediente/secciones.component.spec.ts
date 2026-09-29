@@ -15,7 +15,7 @@ import { MetadatosCapturaComponent } from './metadatos-captura.component';
 import { PicoPlacaExplicadoComponent } from './pico-placa-explicado.component';
 import { explicarPicoPlaca } from './picoplaca.logica';
 import { ResumenCasoComponent } from './resumen-caso.component';
-import { resumenCaso } from './resumen.logica';
+import { alertasPrimerVistazo, resumenCaso } from './resumen.logica';
 import { TrazabilidadAnalisisComponent } from './trazabilidad-analisis.component';
 import { VehiculoObjetivoComponent } from './vehiculo-objetivo.component';
 import { compararTipos } from './vehiculo.logica';
@@ -44,12 +44,17 @@ async function pintar<T>(componente: Type<T>, entradas: Record<string, unknown>,
 }
 
 describe('CabeceraExpedienteComponent', () => {
-  it('número con copiar y enlace a verificar, estado del personal, origen, versión, desfase y autor «ciudadano»', async () => {
+  it('número con copiar, verificación secundaria, estado del personal, origen, versión, desfase y autor «ciudadano»', async () => {
     const d = expedienteCompleto();
     const { raiz, porTestid } = await pintar(CabeceraExpedienteComponent, { reporte: d.reporte, version: 1 });
     expect(porTestid('cabecera-numero')?.textContent).toBe('QTP-2026-000342');
     expect(porTestid('btn-copiar-expediente-cabecera')).not.toBeNull();
     expect(porTestid('lnk-verificar-cabecera')?.getAttribute('href')).toBe('/backoffice/verificar/QTP-2026-000342');
+    expect(porTestid('lnk-verificar-cabecera')?.textContent).toContain('Ver verificación pública de este expediente');
+    // La verificación es una acción secundaria, fuera de la fila de identidad/estado.
+    expect(porTestid('lnk-verificar-cabecera')?.closest('.fila')).toBeNull();
+    // Sin retorno duplicado a la bandeja en la fila del número.
+    expect(raiz.querySelector('a[href="/backoffice"]')).toBeNull();
     expect(porTestid('estado-chip')?.textContent).toContain('En revisión');
     expect(porTestid('cabecera-origen')?.textContent).toContain('Cámara en vivo');
     expect(porTestid('cabecera-origen')?.dataset['demo']).toBeUndefined();
@@ -74,13 +79,28 @@ describe('CabeceraExpedienteComponent', () => {
 });
 
 describe('ResumenCasoComponent', () => {
-  it('cuatro tarjetas con tono y «Ver detalle» que lleva a su sección', async () => {
-    const { fixture, todos } = await pintar(ResumenCasoComponent, { tarjetas: resumenCaso(expedienteCompleto(), {}) });
-    const ir = vi.fn();
-    fixture.componentInstance.ir.subscribe(ir);
+  it('cuatro tarjetas con tono, sin «Ver detalle» y sin botones de navegación', async () => {
+    const { raiz, todos } = await pintar(ResumenCasoComponent, { tarjetas: resumenCaso(expedienteCompleto(), {}) });
     expect(todos('resumen-que').length + todos('resumen-vehiculo').length + todos('resumen-respaldo').length + todos('resumen-accion').length).toBe(4);
-    todos('resumen-vehiculo')[0]?.querySelector('button')?.click();
-    expect(ir).toHaveBeenCalledWith('exp-vehiculo');
+    expect(raiz.textContent).not.toContain('Ver detalle');
+    expect(raiz.querySelectorAll('button')).toHaveLength(0);
+  });
+
+  it('la tarjeta de respaldo lista las alertas por señal: causa y acción en spans propios y referencia/detalle aparte', async () => {
+    const d = expedienteCompleto();
+    const error = 'No pudimos descargar la imagen protegida. Recarga el expediente (EXP-IMG).';
+    const alertas = alertasPrimerVistazo(d, { 7: { estado: 'invalida', kid: null, huella: null, motor: null } }, [
+      { orden: 1, redactadaUrl: null, cargando: false, error },
+    ]);
+    const { porTestid } = await pintar(ResumenCasoComponent, { tarjetas: resumenCaso(d, {}), alertas });
+    const lista = porTestid('resumen-alertas');
+    expect(lista).not.toBeNull();
+    expect([...lista!.querySelectorAll('.causa')].map((s) => s.textContent)).toEqual(alertas.map((a) => a.causa));
+    expect([...lista!.querySelectorAll('.accion')].map((s) => s.textContent)).toEqual(alertas.map((a) => a.accion));
+    expect(porTestid('alerta-referencia')?.textContent).toBe('Evidencia 1');
+    expect(porTestid('alerta-detalle')?.textContent).toBe(error);
+    // Sin truncado: el detalle verbatim viaja íntegro.
+    expect(porTestid('alerta-detalle')?.textContent).toBe(error);
   });
 });
 
@@ -107,18 +127,26 @@ describe('GuiaEstadoComponent', () => {
     expect(porTestid('guia-eventos')?.textContent).toContain('contacta con administración');
     const pendiente = eventos.find((e) => e.dataset['presente'] === 'false');
     expect(pendiente?.getAttribute('aria-label') ?? '').not.toMatch(/error|falla|alarma/i);
+    // Lectura progresiva: el significado vive fuera del colapsable; la secuencia de decisión, dentro.
+    expect(porTestid('guia-antes-decidir')?.textContent).toContain('Antes de decidir');
+    expect(porTestid('guia-que-hacer')?.querySelectorAll('li')).toHaveLength(3);
+    expect(porTestid('guia-detalle-demanda')?.textContent).toContain('Se actualizó por');
+    expect(raiz.querySelectorAll('[data-testid="btn-guia-completa"]')).toHaveLength(1);
     const abrir = vi.fn();
     fixture.componentInstance.abrirGuia.subscribe(abrir);
     porTestid('btn-guia-completa')?.click();
     expect(abrir).toHaveBeenCalled();
   });
 
-  it('se pliega y lo recuerda por sesión; un estado fuera del enum no pinta nada', async () => {
-    const { porTestid, refrescar } = await pintar(GuiaEstadoComponent, { estado: 'aprobado' });
+  it('se pliega y lo recuerda por sesión; plegada muestra el significado; un estado fuera del enum no pinta nada', async () => {
+    const { porTestid, refrescar, raiz } = await pintar(GuiaEstadoComponent, { estado: 'aprobado' });
     expect(porTestid('btn-guia-estado')?.getAttribute('aria-expanded')).toBe('true');
     porTestid('btn-guia-estado')?.click();
     await refrescar();
     expect(porTestid('btn-guia-estado')?.getAttribute('aria-expanded')).toBe('false');
+    const significado = raiz.querySelector('.significado');
+    expect(significado?.textContent).toContain('Qué está pasando');
+    expect(significado?.closest('[hidden]')).toBeNull();
     expect(sessionStorage.getItem(CLAVE_GUIA_ABIERTA)).toBe('cerrada');
     expect(porTestid('guia-acciones')?.textContent).toContain('Ninguna');
 

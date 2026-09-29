@@ -99,13 +99,20 @@ test.describe('métricas del reto con datos interceptados (E1, E2)', () => {
     await expect(page.getByTestId('tarjeta-metrica-ocr-exactitud').getByTestId('sin-meta')).toBeVisible();
     await expect(page.getByTestId('tarjeta-metrica-latencia-p95_ms')).toContainText('4.200 ms (n = 45)');
 
-    for (const grafica of ['grafica-fraude', 'grafica-clasificacion', 'grafica-latencias']) {
+    for (const grafica of ['grafica-fraude', 'grafica-clasificacion']) {
       const figura = page.getByTestId(grafica);
       await expect(figura).toBeVisible();
       await expect(figura.getByTestId('aviso-simulado')).toBeVisible();
       await expect(figura.locator('figcaption')).toContainText('(simulado)');
       await expect(figura.locator('svg').first()).toBeVisible();
     }
+    // La lista de latencias por etapa es HTML (no ECharts): cifras explícitas, badge y título con sufijo.
+    const latencias = page.getByTestId('lista-latencias');
+    await expect(latencias).toBeVisible();
+    await expect(latencias.getByTestId('aviso-simulado')).toBeVisible();
+    await expect(latencias.locator('h3')).toContainText('(simulado)');
+    await expect(latencias).toContainText('p50');
+    await expect(latencias).toContainText('p95');
     // Meta de latencia p95 · clasificacion_vlm ≤ 5.000 ms frente a 2.500 ms: cumple.
     await expect(page.getByTestId('metas-latencia').getByTestId('meta-cumple')).toContainText('2.500 ms');
     await expect(page.getByTestId('metas-fraude').getByTestId('sin-meta')).toBeVisible();

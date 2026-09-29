@@ -23,6 +23,9 @@ import { SeccionAdminComponent } from './seccion-admin.component';
 
 const DIAS = ['', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
 
+/** Máximo de literales visibles al abrir; el resto se alcanza con el control «Mostrar todos». */
+const MAX_LITERALES_VISIBLES = 5;
+
 interface RevisionCorpus {
   readonly cambios: readonly CambioCorpus[];
   readonly errores: readonly string[];
@@ -103,7 +106,7 @@ const claveLiteral = (l: Pick<LiteralAdmin, 'codigo_infraccion' | 'literal'>): s
             <tr><th scope="col">Código</th><th scope="col">Literal</th><th scope="col">Descripción</th><th scope="col">Fuente normativa</th><th scope="col">Vigente</th><th scope="col">Verificado</th><th scope="col">Procedencia</th></tr>
           </thead>
           <tbody>
-            @for (l of literales(); track claveDe(l)) {
+            @for (l of literalesVisibles(); track claveDe(l)) {
               <tr>
                 <td class="mono">{{ l.codigo_infraccion }}</td>
                 <td class="mono">{{ l.literal }}</td>
@@ -138,6 +141,13 @@ const claveLiteral = (l: Pick<LiteralAdmin, 'codigo_infraccion' | 'literal'>): s
           </tbody>
         </table>
       </div>
+      @if (literales().length > maxLiteralesVisibles) {
+        <div class="paginacion">
+          <button type="button" data-testid="btn-expandir-literales" (click)="literalesExpandidos.set(!literalesExpandidos())">
+            {{ literalesExpandidos() ? 'Mostrar menos' : 'Mostrar todos (' + literales().length + ')' }}
+          </button>
+        </div>
+      }
 
       <section class="publicacion">
         <h3>Publicación del corpus</h3>
@@ -234,12 +244,16 @@ export class AdminCatalogosComponent {
 
   protected readonly fecha = formatearFechaHora;
   protected readonly claveDe = claveLiteral;
+  protected readonly maxLiteralesVisibles = MAX_LITERALES_VISIBLES;
 
   protected readonly cargando = signal(true);
   protected readonly ocupado = signal(false);
   protected readonly aviso = signal<AvisoAdmin | null>(null);
   protected readonly infracciones = signal<InfraccionAdmin[]>([]);
   protected readonly literales = signal<LiteralAdmin[]>([]);
+  protected readonly literalesExpandidos = signal(false);
+  /** Ventana visible de literales: los cinco primeros, o todos al expandir. No filtra el array fuente. */
+  protected readonly literalesVisibles = computed(() => (this.literalesExpandidos() ? this.literales() : this.literales().slice(0, MAX_LITERALES_VISIBLES)));
   protected readonly reglas = signal<ReglaAdmin[]>([]);
   protected readonly borradoresInfraccion = signal<Record<string, BorradorCorpus>>({});
   protected readonly borradoresLiteral = signal<Record<string, BorradorCorpus>>({});

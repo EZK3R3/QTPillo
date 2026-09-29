@@ -301,16 +301,35 @@ test.describe('expediente en revisión con datos interceptados (E1, E8)', () => 
     await expect(page.getByTestId('nav-integracion')).toBeVisible();
     await expect(page.getByTestId('nav-verificar')).toBeVisible();
 
-    // Cabecera y resumen en lenguaje operativo.
-    await expect(cabecera).toContainText('Consultar verificación del expediente');
+    // Cabecera y resumen en lenguaje operativo. La verificación pública del caso es una acción secundaria.
+    await expect(page.getByTestId('lnk-verificar-cabecera')).toContainText('Ver verificación pública de este expediente');
+    await expect(page.getByTestId('lnk-verificar-cabecera')).toHaveAttribute('href', `/backoffice/verificar/${EXPEDIENTE}`);
     await expect(cabecera).toContainText('Análisis actual · versión 1');
     await expect(cabecera).toContainText('Recibido por el sistema');
     await expect(cabecera).toContainText('Fecha indicada por el dispositivo');
     await expect(cabecera).toContainText('Margen de precisión de la ubicación');
+    // Sin retorno duplicado a la bandeja en la fila del número.
+    await expect(page.locator('[data-testid="expediente-cabecera"] a[href="/backoffice"]')).toHaveCount(0);
     await expect(page.getByTestId('resumen-respaldo')).toContainText('Respaldo disponible: 2 evidencias');
     await expect(page.getByTestId('resumen-que')).toContainText('Propuesta automática; verifica el código con la evidencia');
-    await expect(page.getByTestId('indice-expediente')).toContainText('Evaluación de la evidencia');
-    await expect(page.getByTestId('indice-expediente')).toContainText('Custodia e integridad');
+
+    // Índice «Este expediente» sticky, bajo la subnavegación, con 6 destinos directos y 4 bajo «Más secciones».
+    const indice = page.getByTestId('indice-expediente');
+    await expect(indice.getByTestId('etiqueta-este-expediente')).toHaveText('Este expediente');
+    await expect(indice.locator(':scope > button')).toHaveCount(6);
+    await expect(indice.locator('details button')).toHaveCount(4);
+    await expect(indice.locator('details summary')).toContainText('Más secciones');
+    expect(await indice.evaluate((el) => getComputedStyle(el).position)).toBe('sticky');
+    await expect(page.locator('[data-testid="navegacion-backoffice"] [data-testid="nav-bandeja"]')).toHaveCount(1);
+    await expect(page.locator('[data-testid="navegacion-backoffice"] [data-testid="nav-verificar"]')).toHaveCount(1);
+    await expect(page.locator('[data-testid="nav-cabecera-bandeja"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="nav-cabecera-verificar"]')).toHaveCount(0);
+    await expect(indice).toContainText('Evaluación de la evidencia');
+    await expect(indice).toContainText('Custodia e integridad');
+
+    // Medición informativa del primer vistazo (no bloqueante): inicio de la evidencia con la guía plegada.
+    const inicioEvidencia = await page.getByTestId('evidence-viewer').evaluate((el) => Math.round(el.getBoundingClientRect().top + window.scrollY));
+    expect(inicioEvidencia).toBeGreaterThan(0);
 
     // Visor: imagen protegida activa, original deshabilitado, imagen como blob: y overlays.
     await page.locator('#exp-evidencia').scrollIntoViewIfNeeded();
@@ -322,7 +341,20 @@ test.describe('expediente en revisión con datos interceptados (E1, E8)', () => 
     await expect(page.getByTestId('tab-original')).toHaveAttribute('aria-selected', 'false');
     await expect(page.getByTestId('imagen-redactada')).toHaveAttribute('src', /^blob:/);
     await expect(page.getByTestId('deteccion').first()).toBeVisible();
-    await expect(page.getByTestId('aviso-original')).toContainText('El original contiene datos personales');
+    // Aviso del original compacto (nunca solo icono): texto breve y la instrucción completa a demanda.
+    await expect(page.getByTestId('aviso-original')).toContainText('contiene datos personales');
+    await expect(page.getByTestId('btn-detalle-original')).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.getByTestId('instruccion-original')).toHaveCount(0);
+    await page.getByTestId('btn-detalle-original').click();
+    await expect(page.getByTestId('instruccion-original')).toContainText('contactá a administración');
+    await expect(page.getByTestId('instruccion-original')).toContainText('indicá el número de expediente');
+    // Capas: apagadas, los trazos y sus interruptores se ocultan y la leyenda de hallazgos permanece, con nota.
+    await page.getByTestId('toggle-overlays').click();
+    await expect(page.getByTestId('capas-visor')).toHaveCount(0);
+    await expect(page.getByTestId('nota-capas')).toHaveText('Trazos ocultos. La lista de hallazgos permanece visible.');
+    await expect(page.getByTestId('deteccion').first()).toBeVisible();
+    await page.getByTestId('toggle-overlays').click();
+    await expect(page.getByTestId('nota-capas')).toHaveCount(0);
 
     // Vehículo objetivo y propuesta sin jerga de motor ni fuentes técnicas. La placa
     // utilizable llega a la pantalla y nunca se muestra como «sin lectura».
@@ -515,6 +547,11 @@ test.describe('expediente en revisión con datos interceptados (E1, E8)', () => 
     await expect(guia).not.toContainText('Acciones permitidas');
     await expect(guia).not.toContainText('Lo produce');
     await expect(guia).not.toContainText('Eventos esperados');
+    // Lectura progresiva: una sola entrada; la secuencia al abrir y el resto a demanda.
+    await expect(guia.getByTestId('btn-guia-completa')).toHaveCount(1);
+    await expect(guia.getByTestId('guia-antes-decidir')).toContainText('Antes de decidir');
+    await expect(guia.getByTestId('guia-que-hacer').locator('li')).toHaveCount(3);
+    await expect(guia.getByTestId('guia-detalle-demanda')).toContainText('Se actualizó por');
 
     // Hitos: uno registrado y uno pendiente; el pendiente no se anuncia como falla.
     const eventos = guia.getByTestId('guia-eventos');
@@ -567,6 +604,57 @@ test.describe('expediente en revisión con datos interceptados (E1, E8)', () => 
     expect(registro.storageNoPermitido).toEqual([]);
     expect(registro.authRed).toEqual([]);
     expect(registro.sinFixture).toEqual([]);
+  });
+
+  test('alertas por señal: desfase y alarma de evento con causa/acción en spans propios (interpolada íntegra)', async ({ page }) => {
+    test.setTimeout(120_000);
+    const clave = `sb-${new URL(URL_SUPABASE).hostname.split('.')[0]}-auth-token`;
+    await page.addInitScript(([k, v]) => localStorage.setItem(k, v), [clave, JSON.stringify(sesionSintetica())] as const);
+
+    const reporte = { ...(RESPUESTAS['reportes'] as Record<string, unknown>[])[0], capturado_en: '2026-09-06T04:00:00Z' };
+    const alarma = { secuencia: 5, accion: 'reporte_creado', actor_tipo: 'ciudadano', ocurrido_en: '2026-09-14T15:06:00Z', hash: hash('5'), firma: null, clave_firma_id: null, payload: { origen_captura: 'live', ciudad_id: '05001' } };
+    await conRespuestas({ reportes: [reporte], custodia_eventos: [...(RESPUESTAS['custodia_eventos'] as unknown[]), alarma] }, async () => {
+      const registro = await interceptar(page);
+      await page.goto(`/backoffice/${REPORTE}`);
+      await expect(page.getByTestId('expediente-cabecera')).toBeVisible();
+
+      const lista = page.getByTestId('resumen-alertas');
+      await expect(lista).toBeVisible();
+      // La desfase se toma íntegra de su productora y la alarma interpolada conserva «(es la #5)» de la fuente.
+      await expect(lista.locator('.causa')).toHaveText([
+        'Difiere de la recepción en 8 días 11 h (más de 5 min)',
+        'El nacimiento del expediente no es la secuencia 1 (es la #5).',
+      ]);
+      await expect(lista.locator('.accion')).toHaveText([
+        'Revisa la captura antes de decidir.',
+        'Si el origen declarado no coincide con los metadatos, pedir ayuda a administración para revisarlo.',
+      ]);
+      // Sin contador «alertas: N» en el párrafo del respaldo.
+      await expect(page.getByTestId('resumen-respaldo')).not.toContainText('alertas:');
+
+      expect(registro.escrituras).toEqual([]);
+      expect(registro.sinFixture).toEqual([]);
+    });
+  });
+
+  test('alerta de evidencia inaccesible: referencia de la evidencia por su orden', async ({ page }) => {
+    test.setTimeout(120_000);
+    const clave = `sb-${new URL(URL_SUPABASE).hostname.split('.')[0]}-auth-token`;
+    await page.addInitScript(([k, v]) => localStorage.setItem(k, v), [clave, JSON.stringify(sesionSintetica())] as const);
+    // La segunda evidencia no tiene derivada protegida: el primer vistazo lo dice con su referencia.
+    const evidencias = (RESPUESTAS['evidencias'] as { id: string }[]).filter((e) => e.id !== REDACTADA_2);
+    await conRespuestas({ evidencias }, async () => {
+      const registro = await interceptar(page);
+      await page.goto(`/backoffice/${REPORTE}`);
+      await expect(page.getByTestId('expediente-cabecera')).toBeVisible();
+      const lista = page.getByTestId('resumen-alertas');
+      await expect(lista).toBeVisible();
+      await expect(lista.locator('.causa')).toHaveText(['No está disponible la imagen protegida.']);
+      await expect(lista.locator('.accion')).toHaveText(['No decidas sin poder revisar la evidencia; recargá o escalá el caso.']);
+      await expect(lista.getByTestId('alerta-referencia')).toHaveText('Evidencia 2');
+      expect(registro.escrituras).toEqual([]);
+      expect(registro.sinFixture).toEqual([]);
+    });
   });
 
   const reportesBase = () => (RESPUESTAS['reportes'] as Record<string, unknown>[])[0];

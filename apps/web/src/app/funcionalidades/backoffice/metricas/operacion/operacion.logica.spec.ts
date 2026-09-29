@@ -95,6 +95,7 @@ describe('operación: volumen, embudo y tiempos', () => {
     expect(filas[2]).toMatchObject({ total: 0 });
     expect(COLUMNAS_VOLUMEN.map((c) => c.clave)).toEqual(['dia', 'total', ...ESTADOS]);
     const opcion = opcionVolumen(D) as Opcion;
+    expect(opcion['legend']).toEqual({ show: false });
     expect(opcion.series[0]?.data).toEqual([3, 5, 0, 4, 6, 2, 4]);
     expect((opcion['xAxis'] as { data: unknown[] }).data).toHaveLength(7);
   });
@@ -105,7 +106,9 @@ describe('operación: volumen, embudo y tiempos', () => {
     expect(filas[0]?.['proporcion']).toBe(1);
     expect(formatearCelda(filas[2]?.['proporcion'], 'porcentaje')).toBe('37,5 %');
     expect(filasEmbudo(con({ embudo: { ...D.embudo, recibidos: 0 } }))[0]?.['proporcion']).toBeNull();
-    expect((opcionEmbudo(D) as Opcion).series[0]?.data).toEqual(PASOS_EMBUDO.map((p) => D.embudo[p.clave]));
+    const opcion = opcionEmbudo(D) as Opcion;
+    expect(opcion['legend']).toEqual({ show: false });
+    expect(opcion.series[0]?.data).toEqual(PASOS_EMBUDO.map((p) => D.embudo[p.clave]));
   });
 
   it('tiempos p50 y p95 legibles, con los pares medidos; sin pares, «—»', () => {

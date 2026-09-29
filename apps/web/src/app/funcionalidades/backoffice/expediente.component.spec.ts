@@ -575,7 +575,12 @@ describe('ExpedienteComponent', { timeout: 20_000 }, () => {
       expect(porTestid('resumen-vehiculo')?.textContent).toContain('Automóvil');
       expect(porTestid('resumen-respaldo')?.textContent).toContain('Respaldo disponible: 1 evidencia');
       expect(porTestid('guia-estado')?.textContent).toContain('En revisión');
-      expect(todos('indice-expediente')[0]?.querySelectorAll('button')).toHaveLength(10);
+      const indice = todos('indice-expediente')[0];
+      expect(indice?.querySelector('[data-testid="etiqueta-este-expediente"]')?.textContent).toContain('Este expediente');
+      expect(indice?.querySelectorAll(':scope > button')).toHaveLength(6);
+      expect(indice?.querySelectorAll('details button')).toHaveLength(4);
+      expect(indice?.querySelectorAll('button')).toHaveLength(10);
+      expect(indice?.querySelector('details summary')?.textContent).toContain('Más secciones');
       expect(todos('ficha-infraccion').map((f) => f.dataset['codigo'])).toEqual(['C.14', 'C.02']);
       expect(porTestid('ficha-hechos')?.textContent).toContain('sobre el andén');
       expect(porTestid('pico-placa')?.textContent).toContain('Placa terminada en 7');
@@ -592,6 +597,23 @@ describe('ExpedienteComponent', { timeout: 20_000 }, () => {
       ]);
       // La lupa reutiliza la redactada ya descargada: un solo acceso registrado.
       expect(servicio.descargarDerivada).toHaveBeenCalledTimes(1);
+    });
+
+    it('las alertas por señal llegan al resumen con causa y acción, no como contador', async () => {
+      const base = expedienteCompleto();
+      const { porTestid } = await montar({
+        ...base,
+        score: null,
+        reporte: { ...base.reporte, capturadoEn: '2026-09-06T03:00:00Z' },
+      });
+      const lista = porTestid('resumen-alertas');
+      expect(lista).not.toBeNull();
+      expect([...lista!.querySelectorAll('.causa')].map((s) => s.textContent)).toEqual([
+        'Difiere de la recepción en 8 días 11 h (más de 5 min)',
+        'resultado del análisis: sin score vigente',
+      ]);
+      expect([...lista!.querySelectorAll('.accion')]).not.toHaveLength(0);
+      expect(porTestid('resumen-respaldo')?.textContent).not.toContain('alertas:');
     });
 
     it('estados vacíos honestos: sin propuestas, sin contexto, sin corridas, sin metadatos', async () => {
@@ -688,7 +710,12 @@ describe('ExpedienteComponent', { timeout: 20_000 }, () => {
     it('el validador ve la pestaña deshabilitada «solo administración con motivo» y su clic no pide nada, aunque haya API', async () => {
       const { porTestid, refrescar, original, dialog } = await montar(expediente(), { rol: 'validador', apiDisponible: true });
       expect(porTestid('tab-original')?.getAttribute('aria-disabled')).toBe('true');
-      expect(porTestid('aviso-original')?.textContent).toContain('contactá a administración');
+      // Aviso compacto, nunca solo icono: texto breve y la instrucción completa a demanda.
+      expect(porTestid('aviso-original')?.textContent).toContain('contiene datos personales');
+      expect(porTestid('instruccion-original')).toBeNull();
+      porTestid('btn-detalle-original')?.click();
+      await refrescar();
+      expect(porTestid('instruccion-original')?.textContent).toContain('contactá a administración');
       porTestid('tab-original')?.click();
       await refrescar();
       expect(dialog.open).not.toHaveBeenCalled();

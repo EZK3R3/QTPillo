@@ -35,15 +35,16 @@ import {
   normalizarFilas,
   opcionClasificacion,
   opcionFraude,
-  opcionLatencias,
   opcionSerie,
   procedenciaDe,
   seleccionarFamilia,
   sufijoOrigen,
   tarjetasEscalares,
   testidMeta,
+  textoLatencia,
   traducirErrorMetricas,
   valorGrafica,
+  vistaLatencias,
   vistaMetricas,
   type FilaEvaluacion,
   type Meta,
@@ -294,7 +295,16 @@ describe('gráficas y tablas', () => {
   });
 
   it('opcionFraude: barras de precisión, recall y F1 en % por categoría; null se conserva como hueco', () => {
-    const opcion = opcionFraude(fraude) as { xAxis: { data: string[] }; yAxis: { max: number }; series: { name: string; type: string; data: (number | null)[] }[] };
+    const opcion = opcionFraude(fraude) as {
+      xAxis: { data: string[] };
+      yAxis: { max: number };
+      series: { name: string; type: string; data: (number | null)[] }[];
+      legend: { show: boolean; top?: number };
+      grid: { top?: number };
+    };
+    // Multi-serie: leyenda visible con banda propia que no pisa el área de datos.
+    expect(opcion.legend).toEqual({ show: true, top: 0 });
+    expect(opcion.grid.top).toBe(56);
     expect(opcion.xAxis.data).toEqual(['Recaptura', 'Generada por IA']);
     expect(opcion.yAxis.max).toBe(100);
     expect(opcion.series.map((s) => s.name)).toEqual(['Precisión', 'Recall', 'F1']);
@@ -308,8 +318,9 @@ describe('gráficas y tablas', () => {
     expect(COLUMNAS_FRAUDE.map((c) => c.clave)).toEqual(['categoria', 'precision', 'recall', 'f1', 'n']);
   });
 
-  it('opcionClasificacion: una barra por código con su n en la tabla', () => {
-    const opcion = opcionClasificacion(clasificacion) as { xAxis: { data: string[] }; series: { data: (number | null)[] }[] };
+  it('opcionClasificacion: una barra por código con su n en la tabla y sin leyenda (serie única)', () => {
+    const opcion = opcionClasificacion(clasificacion) as { xAxis: { data: string[] }; series: { data: (number | null)[] }[]; legend: { show: boolean } };
+    expect(opcion.legend).toEqual({ show: false });
     expect(opcion.xAxis.data).toEqual(['C.02', 'C.14']);
     expect(opcion.series[0].data).toEqual([85, 90]);
     expect(filasTablaClasificacion(clasificacion)).toEqual([
@@ -319,18 +330,47 @@ describe('gráficas y tablas', () => {
     expect(COLUMNAS_CLASIFICACION).toHaveLength(3);
   });
 
-  it('opcionLatencias grafica solo las etapas (el total va en tarjeta) y la tabla incluye el total', () => {
-    const opcion = opcionLatencias(latencias) as { xAxis: { data: string[] }; yAxis: { max?: number }; series: { name: string; data: (number | null)[] }[] };
-    expect(opcion.xAxis.data).toEqual(['clasificacion_vlm', 'recaptura']);
-    expect(opcion.yAxis.max).toBeUndefined();
-    expect(opcion.series.map((s) => s.name)).toEqual(['p50', 'p95']);
-    expect(opcion.series[1].data).toEqual([2500, 310]);
+  it('vistaLatencias: una fila por etapa (el total va en tarjeta) con cifras explícitas y ancho intra-fila', () => {
+    const vista = vistaLatencias(latencias);
+    expect(vista.map((v) => v.etapa)).toEqual(['clasificacion_vlm', 'recaptura']);
+    expect(vista.map((v) => [v.p50, v.p95, v.n])).toEqual([
+      [900, 2500, 45],
+      [120, 310, 45],
+    ]);
+    // La referencia es el p95 de la propia fila: el p95 ocupa el 100 % y el p50 su proporción (mínimo 2 %).
+    expect(vista[0].anchoP95).toBe(100);
+    expect(vista[0].anchoP50).toBeCloseTo(36);
+    expect(vista[1].anchoP95).toBe(100);
+    expect(vista[1].anchoP50).toBeCloseTo(38.71, 1);
     expect(filasTablaLatencias(latencias)).toEqual([
       { etapa: 'clasificacion_vlm', p50_ms: 900, p95_ms: 2500, n: 45 },
       { etapa: 'recaptura', p50_ms: 120, p95_ms: 310, n: 45 },
       { etapa: 'Total', p50_ms: 1800, p95_ms: 4200, n: 45 },
     ]);
     expect(COLUMNAS_LATENCIAS.map((c) => c.formato)).toEqual([undefined, 'ms', 'ms', 'entero']);
+  });
+
+  it('vistaLatencias resiste outliers y no pinta ceros: null y no finito son «No calculable»', () => {
+    const outlier = [
+      fila({ familia: 'latencia', metrica: 'p50_ms', dimension_tipo: 'etapa', dimension_valor: 'rapida', valor: 120, n: 45 }),
+      fila({ familia: 'latencia', metrica: 'p95_ms', dimension_tipo: 'etapa', dimension_valor: 'rapida', valor: 310, n: 45 }),
+      fila({ familia: 'latencia', metrica: 'p50_ms', dimension_tipo: 'etapa', dimension_valor: 'lenta', valor: 900, n: 45 }),
+      fila({ familia: 'latencia', metrica: 'p95_ms', dimension_tipo: 'etapa', dimension_valor: 'lenta', valor: 140000, n: 45 }),
+      fila({ familia: 'latencia', metrica: 'p50_ms', dimension_tipo: 'etapa', dimension_valor: 'sin_dato', valor: null, n: 0 }),
+      fila({ familia: 'latencia', metrica: 'p95_ms', dimension_tipo: 'etapa', dimension_valor: 'sin_dato', valor: null, n: 0 }),
+    ];
+    const vista = vistaLatencias(outlier);
+    const rapida = vista.find((v) => v.etapa === 'rapida')!;
+    // El outlier de «lenta» (p95 140000) no aplasta la fila «rapida»: conserva barra visible.
+    expect(rapida.anchoP50).toBeGreaterThan(0);
+    expect(rapida.anchoP95).toBe(100);
+    const sinDato = vista.find((v) => v.etapa === 'sin_dato')!;
+    expect(sinDato.anchoP50).toBe(0);
+    expect(sinDato.anchoP95).toBe(0);
+    expect(textoLatencia(sinDato.p50)).toBe('No calculable');
+    expect(textoLatencia(rapida.p50)).toBe('120 ms');
+    expect(textoLatencia(null)).toBe('No calculable');
+    expect(textoLatencia(Number.NaN)).toBe('No calculable');
   });
 
   it('opcionSerie: una línea por dimensión sobre las corridas en orden cronológico, con la meta como línea de referencia', () => {
@@ -342,7 +382,12 @@ describe('gráficas y tablas', () => {
     const opcion = opcionSerie(serie, SELECCION_SERIE_INICIAL, metas) as {
       xAxis: { data: string[] };
       series: { name: string; type: string; data: (number | null)[]; markLine?: { data: { yAxis: number; name: string }[] } }[];
+      legend: { show: boolean; top?: number };
+      grid: { top?: number };
     };
+    // Multi-serie: leyenda visible con banda propia que no pisa el área de datos.
+    expect(opcion.legend).toEqual({ show: true, top: 0 });
+    expect(opcion.grid.top).toBe(56);
     expect(opcion.xAxis.data).toHaveLength(2);
     expect(opcion.series.map((s) => s.name)).toEqual(['Recaptura', 'Generada por IA']);
     expect(opcion.series[0].type).toBe('line');
@@ -375,7 +420,7 @@ describe('gráficas y tablas', () => {
     const sinMetas = opcionSerie(fraude, SELECCION_SERIE_INICIAL, null) as { series: { markLine?: unknown }[] };
     expect(sinMetas.series.every((s) => s.markLine === undefined)).toBe(true);
     expect((opcionFraude([]) as { series: { data: unknown[] }[] }).series.every((s) => s.data.length === 0)).toBe(true);
-    expect((opcionLatencias([]) as { xAxis: { data: unknown[] } }).xAxis.data).toEqual([]);
+    expect(vistaLatencias([])).toEqual([]);
   });
 });
 

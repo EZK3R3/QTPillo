@@ -8,16 +8,20 @@ denuncia, SOBRE QUÉ vehículo, CON QUÉ respaldo y QUÉ le toca a quien revisa,
 
 ## Orden en pantalla
 
-1. `qx-cabecera-expediente`: número en mono con copiar y «Verificar integridad» (`/backoffice/verificar/<n>`), estado
-   con la etiqueta del personal, origen de la captura (galería = modo demo, con insignia y escenario), versión del
-   análisis, recibido (servidor) y capturado (dispositivo) con su desfase (aviso > 5 min, alarma si es posterior a la
-   recepción) y autor «ciudadano».
+1. `qx-cabecera-expediente`: número en mono con copiar, estado con la etiqueta del personal, origen de la captura
+   (galería = modo demo, con insignia y escenario), versión del análisis, recibido (servidor) y capturado (dispositivo)
+   con su desfase (aviso > 5 min, alarma si es posterior a la recepción) y autor «ciudadano». La verificación pública
+   del caso (`lnk-verificar-cabecera`, `/backoffice/verificar/<n>`) es una acción secundaria bajo la identidad; el
+   regreso a la bandeja vive en la subnavegación (CA-expediente-jerarquia-visual).
 2. `qx-resumen-caso`: cuatro tarjetas —qué se denuncia (o qué se decidió), sobre qué vehículo, con qué respaldo y qué
-   te toca— con tono por borde y texto y «Ver detalle» hacia su sección.
-3. Índice de secciones fijo arriba (botones que llevan y dan el foco al encabezado).
-4. `qx-guia-estado`: la guía del estado actual (`estados-guia.ts`): significado, qué hacer, qué NO hacer, siguiente
-   paso, acciones permitidas y eventos esperados en la cadena (✓ si ya están). Plegable y recordado por sesión
-   (`sessionStorage` `qtpillo.backoffice.guia-estado`). Enlaza a la guía completa.
+   te toca— con tono por borde y texto. Sin «Ver detalle»: la navegación es del índice. La tarjeta de respaldo lista
+   las alertas por señal (`resumen-alertas`) con causa y acción.
+3. Índice «Este expediente» fijo bajo la subnavegación: 6 destinos directos + 4 en «Más secciones» (botones que llevan
+   y dan el foco al encabezado).
+4. `qx-guia-estado`: lectura progresiva en 3 niveles (`estados-guia.ts`): significado siempre visible, «Antes de
+   decidir» con la secuencia y sus límites al abrir, y el resto (actualizado por, siguiente paso, acciones posibles,
+   hitos) en `guia-detalle-demanda`. Plegable y recordado por sesión (`sessionStorage` `qtpillo.backoffice.guia-estado`).
+   Enlaza a la guía completa.
 5. Columna izquierda (evidencia y hechos): visor con capas conmutables (punto marcado por el ciudadano, caja del
    vehículo del dispositivo, hechos visuales NeuroCNT, detecciones del análisis), `qx-vehiculo-objetivo` (lupa sobre la
    redactada y cotejo del tipo por fuente), `qx-metadatos-captura` (procedencia de cada dato y huellas) y
@@ -55,9 +59,11 @@ denuncia, SOBRE QUÉ vehículo, CON QUÉ respaldo y QUÉ le toca a quien revisa,
 
 `expediente-cabecera`, `cabecera-numero`, `btn-copiar-expediente-cabecera`, `lnk-verificar-cabecera`, `cabecera-origen`
 (`data-demo`), `cabecera-version`, `cabecera-desfase` (`data-tono`), `resumen-caso`, `resumen-que`, `resumen-vehiculo`,
-`resumen-respaldo`, `resumen-accion` (`data-tono`), `indice-expediente`, `guia-estado` (`data-abierta`),
-`btn-guia-estado`, `btn-guia-completa`, `guia-que-hacer`, `guia-que-no-hacer`, `guia-siguiente-paso`, `guia-acciones`,
-`guia-eventos`, `dialogo-guia-estados`, `input-buscar-guia`, `tab-guia-<estados|analisis|eventos|nunca>`,
+`resumen-respaldo`, `resumen-accion` (`data-tono`), `resumen-alertas` (`data-requiere`), `alerta-referencia`,
+`alerta-detalle`, `indice-expediente`, `etiqueta-este-expediente`, `guia-estado` (`data-abierta`), `btn-guia-estado`,
+`btn-guia-completa`, `guia-antes-decidir`, `guia-que-hacer`, `guia-que-no-hacer`, `guia-detalle-demanda`,
+`guia-siguiente-paso`, `guia-acciones`, `guia-eventos`, `dialogo-guia-estados`, `input-buscar-guia`,
+`tab-guia-<estados|analisis|eventos|nunca>`,
 `guia-fila-<clave>` (`data-actual`), `btn-cerrar-guia`, `propuestas`, `ficha-infraccion` (`data-codigo`,
 `data-confirmada`), `ficha-confirmada`, `ficha-multa`, `ficha-pendiente-verificacion`, `ficha-hechos`, `propuesta`
 (`data-fuente`), `sin-propuestas`, `pico-placa`, `pp-frase`, `pp-dia-<1..7>` (`data-captura`, `data-restringido`),

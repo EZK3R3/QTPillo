@@ -3,8 +3,8 @@
 | campo | valor |
 |---|---|
 | Documento | Estudio de impacto de privacidad (EIP) del piloto QTPillo |
-| Versión | 1.1 |
-| Fecha | 2026-09-28 |
+| Versión | 1.2 |
+| Fecha | 2026-09-29 |
 | Estado | Borrador para aprobación del responsable del tratamiento |
 | Marco | Circular Externa SIC 002 de 2024 (instrucciones I a X, en especial la IV); Ley 1581 de 2012; Decreto 1377 de 2013, compilado en el Decreto 1074 de 2015; Circular Externa SIC 005 de 2017 y Título V de la Circular Única (versión del 29-09-2022) |
 | Responsable del tratamiento | Organismo de tránsito del piloto (demostración). Datos reales y evaluación del RNBD pendientes antes de recibir reportes de ciudadanos reales (aceptado por el usuario el 2026-09-27; [HANDOVER](../HANDOVER.md) §4) |
@@ -146,11 +146,11 @@ Escalas. Probabilidad: baja (poco probable en el piloto), media (puede ocurrir),
 
 | id | riesgo | titulares | prob. | impacto | nivel inherente | medidas implementadas | nivel residual |
 |---|---|---|---|---|---|---|---|
-| R01 | Reidentificación de quien reporta por ubicación y hora, con riesgo de represalias | Ciudadano | media | alto | alto | Verificación sin datos personales, `recibido_en` al minuto, decisión al día, sin ubicación; placa enmascarada fuera del backoffice; autor mostrado como «ciudadano»; k-anonimato en el mapa de calor | medio |
+| R01 | Reidentificación de quien reporta por ubicación y hora, con riesgo de represalias | Ciudadano | media | alto | alto | Verificación sin datos personales, `recibido_en` al minuto, decisión al día, sin ubicación; placa enmascarada fuera del backoffice; autor mostrado como «ciudadano»; k-anonimato en el mapa de calor; analítica de impacto sin identificables, con cifras exactas solo para validación y administración (riesgo aceptado para esa audiencia, DA-80) | medio |
 | R02 | Enumeración de la verificación pública: el número de expediente es secuencial (`QTP-AAAA-NNNNNN` sobre una secuencia global) y permite recorrer ciudad, minuto, estado y código de todos los expedientes | Ciudadano, terceros | alta | medio | alto | Sin datos personales en la salida; respuesta nula indistinta. Riesgo aceptado por el usuario el 2026-09-24 (HANDOVER §4, DA-62 y A-07) | medio |
 | R03 | Terceros en las fotos: rostros, placas de otros vehículos, menores de edad | Terceros | alta | medio | alto | Derivada redactada por defecto; originales privados; original solo para administración con motivo y registro; borrado del original a 90 días; sin publicación | medio (fallos del difuminado; derivadas sin plazo) |
 | R04 | Seguimiento de un dispositivo por su huella, marca, modelo y EXIF | Ciudadano | media | medio | medio | Huella truncada; Client Hints; GPS solo en el original y en `evidencias.exif_saneado`; marca y modelo eliminados de `metadatos_captura` al purgar; IP anonimizada a 90 días | medio (huella y EXIF saneado sin plazo) |
-| R05 | Uso indebido para acosar o vigilar a una persona mediante reportes de su vehículo | Terceros | media | alto | alto | Decisión humana para aprobar; límites de ingesta; duplicados; sin exposición pública de placas, ubicaciones ni fotos; términos de uso | medio |
+| R05 | Uso indebido para acosar o vigilar a una persona mediante reportes de su vehículo | Terceros | media | alto | alto | Decisión humana para aprobar; límites de ingesta; duplicados; sin exposición pública de placas, ubicaciones ni fotos; términos de uso; analítica de impacto sin listas ni rankings de placas o autores, con el indicador agregado de pares autor–placa repetidos (DA-80; riesgo aceptado para validación y administración) | medio |
 | R06 | Errores de la IA: cierre automático («No verificable») de reportes legítimos sin revisión humana y sin transición de vuelta; código mal propuesto; sesgo contra fotos nocturnas o de teléfonos de gama baja | Ciudadano, terceros | media | medio | medio | Aprobación solo humana con confirmación de código y literal; «No verificable» neutro; perfil de ejecución versionado; métricas del reto por origen explícito; la política ofrece consulta o reclamo | medio |
 | R07 | Transferencia o transmisión internacional sin contrato o hacia países sin nivel adecuado | Todos | alta | medio | alto | EE. UU. en la lista SIC; autorización expresa en el aviso para envíos a otros países (Ley 1581 art. 26 lit. a); allowlist de hosts; retención cero registrada para el original hasta 2026-12-31 | medio (contratos de transmisión pendientes) |
 | R08 | Telemetría de uso que permita reidentificar | Ciudadano | baja | bajo | bajo | Opcional; GPC; sin identificadores persistentes; `visita_id` por carga; sin IP ni JWT; topes de 3 000 eventos por día y 300 por visita; 90 días | bajo |
@@ -180,6 +180,7 @@ Escalas. Probabilidad: baja (poco probable en el piloto), media (puede ocurrir),
 | RLS deny-by-default con grants explícitos en `public` y `antifraude`; rol en tabla; `qtpillo_worker` sin BYPASSRLS | R10, R13 | Lotes 13 y 14 | implementada |
 | Retención automática diaria con eventos en la cadena | R11 | `ejecutar_retencion()` (lote 96) y jobs de pg_cron | parcial (ver R11 y SI-01) |
 | k-anonimato: supresión de celdas con n < k, k ≥ 5 | R01 | Mapa de calor (`k_minimo`); estadísticas públicas por instantánea horaria con supresión complementaria (lote 99) | implementada |
+| Analítica de impacto de infracciones y ciudadanía sin identificables: personas y placas solo como cantidades, sin listas ni rankings de placas, autores, reportes o validadores, sin coordenadas ni textos; cifras exactas, sin supresión k, solo para validación y administración, que ya leen cada reporte en el backoffice. El responsable acepta el riesgo residual de R01 y R05 para esa audiencia (DA-80). El indicador `pares_autor_placa_repetidos` cuenta los pares de autor y placa con dos o más reportes en el periodo, sin identificarlos | R01, R05 | `metricas_impacto()` (lote 114) y la vista Infracciones y ciudadanía de `/backoffice/metricas` | vigente desde el push del lote 114 (estado en HANDOVER §4) |
 | Medición opcional: GPC, sin identificadores, sin IP ni JWT, topes de 3 000 eventos por día y 300 por visita, 90 días | R08 | Centro de privacidad, franja en el flujo y tabla `eventos_uso` (lote 99) | implementada |
 | Decisión humana para aprobar, rechazar, devolver o marcar duplicado, solo por la API, con motivo, sin autoevaluación y con firma Ed25519 | R06, R10 | `decisiones`; lotes 48 y 50; `firma.pem` montado en producción | implementada |
 | Cadena de custodia append-only con hash encadenado, génesis y secuencia; sellos OpenTimestamps; verificación que sobrevive a la purga | R10 | Lote 10; `verificar_cadena()` | implementada |
@@ -220,7 +221,7 @@ Los riesgos altos deben quedar en nivel medio o bajo antes de recibir reportes d
 | A11 | Redondear las coordenadas enviadas al servicio de clima, evaluar un servicio de vías autoalojado y reflejarlo en la política | R12 | media | no |
 | A12 | Definir la revisión humana de un «No verificable» a solicitud del ciudadano y un muestreo periódico de descartes | R06 | media | no |
 | A13 | Definir el procedimiento de consulta que entregue al titular el resultado del análisis de su reporte, con explicación | R16 | media | no |
-| A14 | Alertar en el backoffice los reportes repetidos del mismo autor sobre la misma placa | R05 | baja | no |
+| A14 | Alertar en el backoffice los reportes repetidos del mismo autor sobre la misma placa. La vista Infracciones y ciudadanía da el indicador agregado (`pares_autor_placa_repetidos`, DA-80), que dice cuántos pares hay en el periodo sin señalar cuáles; la alerta en el expediente está pendiente | R05 | baja | no |
 | A15 | Fijar un plazo máximo para los reportes pendientes en el dispositivo | R14 | baja | no |
 | A16 | Antes de activar la lectura de placas en la nube, publicar otra versión de la política y del aviso que la informe | R07, R18 | media | no |
 | A17 | Inventariar modelos de IA y licencias (difuminado, detector, VLM); confirmar la licencia de los pesos de EfficientDet-Lite0, que se sirven desde el propio origen, o documentar el riesgo (SI-05) | — | media | no |

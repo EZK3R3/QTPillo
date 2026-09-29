@@ -7,7 +7,7 @@ export const METRICAS_ROUTES: Routes = [
   {
     path: '',
     pathMatch: 'full',
-    title: 'Métricas del reto — QTPillo',
+    title: 'Métricas de la aplicación — QTPillo',
     providers: proveedoresGraficas(),
     loadComponent: () => import('./metricas.component').then((m) => m.MetricasComponent),
   },

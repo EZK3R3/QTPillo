@@ -27,6 +27,9 @@ const SELECTORES: readonly SelectorConfiguracion[] = [
 
 const BORRADOR_VACIO: BorradorPerfil = { clave: '', pipelineId: null, pesosId: null, umbralesId: null, bandasId: null, notas: null };
 
+/** Máximo de perfiles visibles al abrir; el resto se alcanza con el control «Mostrar todos». */
+const MAX_PERFILES_VISIBLES = 5;
+
 /**
  * Perfiles de ejecución (E5.1, A-03). Un perfil publicado nunca se edita: se crea un borrador copiado
  * del vigente (`antifraude.crear_borrador_perfil`) eligiendo qué versiones de configuración
@@ -113,7 +116,7 @@ const BORRADOR_VACIO: BorradorPerfil = { clave: '', pipelineId: null, pesosId: n
             </tr>
           </thead>
           <tbody>
-            @for (p of perfiles(); track p.id) {
+            @for (p of perfilesVisibles(); track p.id) {
               <tr [class.vigente]="p.estado === 'vigente'">
                 <td class="mono">{{ p.clave }}</td>
                 <td><strong>{{ p.estado }}</strong></td>
@@ -139,6 +142,13 @@ const BORRADOR_VACIO: BorradorPerfil = { clave: '', pipelineId: null, pesosId: n
           </tbody>
         </table>
       </div>
+      @if (perfiles().length > maxPerfilesVisibles) {
+        <div class="paginacion">
+          <button type="button" data-testid="btn-expandir-perfiles" (click)="perfilesExpandidos.set(!perfilesExpandidos())">
+            {{ perfilesExpandidos() ? 'Mostrar menos' : 'Mostrar todos (' + perfiles().length + ')' }}
+          </button>
+        </div>
+      }
     </qx-seccion-admin>
   `,
   styles: `
@@ -153,11 +163,15 @@ export class AdminPerfilesComponent {
   protected readonly selectores = SELECTORES;
   protected readonly etiquetaClave = ETIQUETA_CLAVE;
   protected readonly fecha = formatearFechaHora;
+  protected readonly maxPerfilesVisibles = MAX_PERFILES_VISIBLES;
 
   protected readonly cargando = signal(true);
   protected readonly ocupado = signal(false);
   protected readonly aviso = signal<AvisoAdmin | null>(null);
   protected readonly perfiles = signal<PerfilEjecucionAdmin[]>([]);
+  protected readonly perfilesExpandidos = signal(false);
+  /** Ventana visible de perfiles: los cinco primeros, o todos al expandir. No filtra el array fuente. */
+  protected readonly perfilesVisibles = computed(() => (this.perfilesExpandidos() ? this.perfiles() : this.perfiles().slice(0, MAX_PERFILES_VISIBLES)));
   protected readonly versiones = signal<Readonly<Partial<Record<ClaveConfiguracion, VersionConfiguracion[]>>>>({});
   protected readonly borrador = signal<BorradorPerfil>(BORRADOR_VACIO);
   protected readonly vigente = computed(() => this.perfiles().find((p) => p.estado === 'vigente') ?? null);

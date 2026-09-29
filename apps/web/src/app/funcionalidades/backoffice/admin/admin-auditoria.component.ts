@@ -21,7 +21,7 @@ import { SeccionAdminComponent } from './seccion-admin.component';
 
 /**
  * Auditoría (E6.3): `auditoria_log` sin `ip`, `user_agent`, `actor_id` ni `detalle`. Filtros por
- * prefijo de acción, tipo de actor, resultado y rango de fechas de Bogotá (hasta 31 días); páginas de 50.
+ * prefijo de acción, tipo de actor, resultado y rango de fechas de Bogotá (hasta 31 días); páginas de 25.
  */
 @Component({
   selector: 'qx-admin-auditoria',

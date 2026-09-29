@@ -6,7 +6,7 @@ import { TablaDatosComponent, formatearCelda, type ColumnaTabla, type FilaTabla 
 import { AvisoComponent } from '../../../compartido/ui/aviso.component';
 import { EsqueletoComponent } from '../../../compartido/ui/esqueleto.component';
 import { EstadoVacioComponent } from '../../../compartido/ui/estado-vacio.component';
-import { formatearFechaHora } from '../../../compartido/ui/formato-es-co';
+import { formatearFechaHora, formatearNumero } from '../../../compartido/ui/formato-es-co';
 import { IngresoCorridaComponent } from './ingreso-corrida.component';
 import {
   AVISO_SIMULADO,
@@ -37,14 +37,15 @@ import {
   formatearValor,
   opcionClasificacion,
   opcionFraude,
-  opcionLatencias,
   opcionSerie,
   procedenciaDe,
   seleccionarFamilia,
   sufijoOrigen,
   tarjetasEscalares,
   testidMeta,
+  textoLatencia,
   traducirErrorMetricas,
+  vistaLatencias as calcularVistaLatencias,
   type Familia,
   type FilaEvaluacion,
   type MetaEvaluada,
@@ -222,12 +223,28 @@ const PESTANA_CORRIDAS: DefinicionPestana = { id: 'corridas', etiqueta: 'Corrida
 
               @if (porFamilia().latencia.length) {
                 <div class="bloque" [attr.data-origen]="origen()">
-                  <qx-grafica [opciones]="opcionLatencias()" [titulo]="'Latencias por etapa' + sufijo()" resumen="Latencias p50 y p95 por etapa del pipeline, en milisegundos" testid="grafica-latencias">
+                  <section class="latencias" data-testid="lista-latencias" aria-label="Latencias por etapa">
+                    <h3>Latencias por etapa{{ sufijo() }}</h3>
+                    <p class="resumen">p50 y p95 por etapa del pipeline, en milisegundos; el total va en su tarjeta.</p>
                     @if (simulado()) {
                       <p class="badge-simulado" data-testid="aviso-simulado">Simulado: no es evidencia del reto</p>
                     }
+                    <ul class="lista">
+                      @for (f of vistaLatencias(); track f.etapa) {
+                        <li class="fila">
+                          <span class="etapa">{{ f.etapa }}</span>
+                          <div class="detalle">
+                            <span class="cifras">p50 {{ textoLatencia(f.p50) }} · p95 {{ textoLatencia(f.p95) }} · n {{ numero(f.n, 0) }}</span>
+                            <div class="barras" aria-hidden="true">
+                              <div class="barra barra-p95" [style.width.%]="f.anchoP95"></div>
+                              <div class="barra barra-p50" [style.width.%]="f.anchoP50"></div>
+                            </div>
+                          </div>
+                        </li>
+                      }
+                    </ul>
                     <qx-tabla-datos caption="Latencias: p50, p95 y ejecuciones por etapa y total" [columnas]="columnasLatencias" [filas]="filasLatencias()" testid="tabla-latencias" />
-                  </qx-grafica>
+                  </section>
                   <ul class="metas" aria-label="Metas de latencia" data-testid="metas-latencia">
                     @for (m of metasLatencia(); track m.etiqueta) {
                       <li [attr.data-testid]="testidMeta(m.estado)" [attr.data-estado]="m.estado">{{ textoMeta(m) }}</li>
@@ -375,6 +392,18 @@ const PESTANA_CORRIDAS: DefinicionPestana = { id: 'corridas', etiqueta: 'Corrida
     .meta[data-estado='sin_dato'] { color: var(--qx-warning); }
     .badge-simulado { display: inline-block; align-self: flex-start; margin: 0; padding: 2px var(--qx-space-2); border-radius: var(--qx-radius-pill); background: var(--qx-warning-bg); color: var(--qx-warning); font-size: var(--qx-size-xs); font-weight: var(--qx-weight-bold); }
     .bloque { display: flex; flex-direction: column; gap: var(--qx-space-2); padding: var(--qx-space-3); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius); }
+    .latencias { display: flex; flex-direction: column; gap: var(--qx-space-2); }
+    .latencias h3 { margin: 0; font-size: var(--qx-size-body); color: var(--qx-text); }
+    .latencias .resumen { margin: 0; font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
+    .latencias .lista { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--qx-space-2); }
+    .fila { display: grid; grid-template-columns: minmax(8rem, 14rem) 1fr; gap: var(--qx-space-2); align-items: center; }
+    .detalle { display: flex; flex-direction: column; gap: 4px; }
+    .cifras { font-size: var(--qx-size-sm); color: var(--qx-text-body); font-variant-numeric: tabular-nums; }
+    .barras { display: flex; flex-direction: column; gap: 2px; }
+    .barra { height: 8px; border-radius: var(--qx-radius-pill); }
+    .barra-p95 { background: var(--qx-info); }
+    .barra-p50 { background: var(--qx-text-link); }
+    @media (max-width: 40rem) { .fila { grid-template-columns: 1fr; } }
     .metas { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--qx-space-2); font-size: var(--qx-size-xs); }
     .metas li { padding: 2px var(--qx-space-2); border-radius: var(--qx-radius-pill); background: var(--qx-neutral-bg); color: var(--qx-text-body); }
     .metas li[data-estado='cumple'] { background: var(--qx-success-bg); color: var(--qx-success); }
@@ -407,6 +436,8 @@ export class MetricasEvaluacionComponent {
   protected readonly columnasLatencias = COLUMNAS_LATENCIAS;
   protected readonly testidMeta = testidMeta;
   protected readonly fechaHora = formatearFechaHora;
+  protected readonly numero = formatearNumero;
+  protected readonly textoLatencia = textoLatencia;
 
   protected readonly origen = signal<OrigenDato>('real');
   protected readonly particion = signal<Particion>('test');
@@ -442,7 +473,7 @@ export class MetricasEvaluacionComponent {
   protected readonly opcionClasificacion = computed(() => opcionClasificacion(this.porFamilia().clasificacion));
   protected readonly filasClasificacion = computed(() => filasTablaClasificacion(this.porFamilia().clasificacion));
   protected readonly metasClasificacion = computed(() => evaluarMetasFamilia(this.filas(), this.metas(), 'clasificacion'));
-  protected readonly opcionLatencias = computed(() => opcionLatencias(this.porFamilia().latencia));
+  protected readonly vistaLatencias = computed(() => calcularVistaLatencias(this.porFamilia().latencia));
   protected readonly filasLatencias = computed(() => filasTablaLatencias(this.porFamilia().latencia));
   protected readonly metasLatencia = computed(() => evaluarMetasFamilia(this.filas(), this.metas(), 'latencia'));
 

@@ -209,6 +209,8 @@ export function filasVisitas(d: MetricasUso): FilaTabla[] {
 
 export function opcionVisitas(d: MetricasUso): EChartsCoreOption {
   return {
+    // Serie única: la leyenda es redundante con el figcaption y se suprime (evita el solape sobre el cero).
+    legend: { show: false },
     xAxis: { type: 'category', data: d.visitas.por_dia.map((v) => formatearDia(v.dia)) },
     yAxis: { type: 'value', minInterval: 1 },
     tooltip: { trigger: 'axis' },
@@ -264,6 +266,8 @@ export function filasVistas(d: MetricasUso): FilaTabla[] {
 export function opcionVistas(d: MetricasUso): EChartsCoreOption {
   const filas = [...d.vistas].sort((a, b) => a.n - b.n);
   return {
+    // Serie única: la leyenda es redundante con el figcaption y se suprime (evita el solape sobre el cero).
+    legend: { show: false },
     grid: { left: 8, right: 16, top: 16, bottom: 8, containLabel: true },
     xAxis: { type: 'value', minInterval: 1 },
     yAxis: { type: 'category', data: filas.map((v) => ETIQUETA_RUTA[v.ruta]) },
@@ -285,6 +289,8 @@ export function filasEmbudoCaptura(d: MetricasUso): FilaTabla[] {
 export function opcionEmbudoCaptura(d: MetricasUso): EChartsCoreOption {
   const filas = filasEmbudoCaptura(d);
   return {
+    // Serie única: la leyenda es redundante con el figcaption y se suprime (evita el solape sobre el cero).
+    legend: { show: false },
     grid: { left: 8, right: 16, top: 16, bottom: 8, containLabel: true },
     xAxis: { type: 'value', minInterval: 1 },
     yAxis: { type: 'category', inverse: true, data: filas.map((f) => f['paso']) },

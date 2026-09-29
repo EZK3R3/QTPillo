@@ -7,8 +7,23 @@ el esquema cambia antes que el código; breaking = versión mayor + archivo nuev
 
 ### Added
 
+- Dos salidas de métricas (change `reto1-metricas-evaluacion-impacto`), de las funciones de validador y administrador,
+  con un solo origen por respuesta (DA-67), pareja de ejemplos `.valido`/`.invalido` que describen el mismo caso del
+  piloto, modelo Pydantic (`PUBLICADOS_PY`, 28 modelos) y tipo TS publicado (`PUBLICADOS`, 36). Solo conteos,
+  percentiles, umbrales y códigos de catálogo: toda cadena es un enum, un patrón o una fecha; sin placas,
+  identificadores, coordenadas ni textos. `metricas_contracts.py` los añade a sus salidas (lint `pg_jsonschema`,
+  ejemplos en 2020-12 y draft-7, `--literal` para la comparación en pgTAP):
+  - `metricas_evaluacion_continua.v1`: salida de `metricas_evaluacion_continua()` con `universo`, `triage[≤ 6060]` en
+    bins enteros de score × banda × resultado × motivo (`categoria_motivo` obligatoria con `rechazado`/`devuelto` y null
+    en otro resultado), `umbrales[≤ 50]` por perfil, `clasificacion` (pares propuesto × confirmado con fuente y
+    `en_candidatas`), `guardrails[≤ 3]`, `costo`, `etapas[≤ 16]` con p50/p95 y omisiones por motivo, `total`,
+    `senales[≤ 64]` y `placa`.
+  - `metricas_impacto.v1`: salida de `metricas_impacto()` con conteos exactos sin supresión por k: `universo`,
+    `flujo[≤ 24]`, `infracciones`, `vehiculos[≤ 64]` declarado × detectado, `ciudadania` (con los cuatro tramos por
+    reportes del autor y los avisos por versión), `placas` (con los tres tramos de reincidencia) y `decisiones[≤ 96]`
+    acción × motivo × vía.
 - Dos contratos de la voz de QTPillo (change `reto1-accesibilidad-voz`, DA-74), con pareja de ejemplos
-  `.valido`/`.invalido`, modelo Pydantic (`PUBLICADOS_PY`, 28 modelos) y tipo TS publicado (`PUBLICADOS`, 36):
+  `.valido`/`.invalido`, modelo Pydantic (`PUBLICADOS_PY`, 30 modelos) y tipo TS publicado (`PUBLICADOS`, 38):
   - `voz_solicitud.v1`: cuerpo de `POST /v1/voz/audio`; objeto cerrado `{version: 1, texto, velocidad}` con `texto`
     de 1 a 300 caracteres con alguno que no sea espacio y `velocidad` `0.75 | 1 | 1.25`.
   - `voz_estado.v1`: respuesta de `GET /v1/voz`; `{version: 1, disponible, voz, idioma, max_caracteres,

@@ -8852,6 +8852,1202 @@ _TEXTOS = {
   "title": "detalle_territorial.v1",
   "type": "object"
 }""",
+    'qtpillo_contratos.metricas_evaluacion_continua_v1.MetricasEvaluacionContinuaV1': r"""{
+  "$defs": {
+    "banda": {
+      "enum": [
+        "descartar",
+        "revisar",
+        "aceptar"
+      ],
+      "type": "string"
+    },
+    "categoria_motivo": {
+      "enum": [
+        "evidencia_insuficiente",
+        "fraude_sospechado",
+        "no_es_infraccion",
+        "duplicado",
+        "datos_incompletos",
+        "fuera_de_jurisdiccion",
+        "otro"
+      ],
+      "type": "string"
+    },
+    "codigo": {
+      "maxLength": 4,
+      "minLength": 4,
+      "pattern": "^[A-H][.][0-9]{2}$",
+      "type": "string"
+    },
+    "conteo": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "conteo_positivo": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "dia": {
+      "format": "date",
+      "maxLength": 10,
+      "minLength": 10,
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "type": "string"
+    },
+    "fuente": {
+      "enum": [
+        "vlm",
+        "motor_reglas",
+        "neurocnt"
+      ],
+      "type": "string"
+    },
+    "grupo_decision": {
+      "additionalProperties": false,
+      "description": "Reportes del grupo con la señal evaluada y mediana de su puntaje mínimo por reporte (null sin reportes).",
+      "properties": {
+        "puntaje_p50": {
+          "$ref": "#/$defs/puntaje"
+        },
+        "reportes": {
+          "$ref": "#/$defs/conteo"
+        }
+      },
+      "required": [
+        "reportes",
+        "puntaje_p50"
+      ],
+      "type": "object"
+    },
+    "ms": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "puntaje": {
+      "anyOf": [
+        {
+          "maximum": 100,
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "resultado": {
+      "enum": [
+        "aprobado",
+        "rechazado",
+        "devuelto",
+        "duplicado_humano",
+        "duplicado_ia",
+        "descartado_ia",
+        "en_espera",
+        "en_proceso"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "https://qtpillo.quipux.com/schemas/metricas_evaluacion_continua.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Evaluación continua del motor frente a la decisión humana para la subpestaña Producción de /backoffice/metricas: salida de public.metricas_evaluacion_continua(p_origen, p_desde, p_hasta, p_ciudad_id), que solo ejecutan validador y administrador. Un solo origen por respuesta, nunca mezclado: el origen de un reporte es el origen_dato del análisis de su score vigente y los reportes sin score vigente se cuentan únicamente en universo.sin_origen. Cada bloque se refiere a los reportes del origen recibidos en el rango (y de la ciudad, si se filtra); días en America/Bogota sobre recibido_en; el rango [desde, hasta] incluye ambos extremos y tiene de 1 a 366 días. Solo conteos, percentiles, umbrales y códigos de catálogo: sin placas, identificadores de reportes, autores o validadores, coordenadas ni textos. La estadística (Wilson, AUC, simulador de umbrales) se calcula en la web a partir de estos conteos.",
+  "properties": {
+    "ciudad_id": {
+      "anyOf": [
+        {
+          "maxLength": 5,
+          "minLength": 5,
+          "pattern": "^[0-9]{5}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Código DANE de la ciudad filtrada; null sin filtro."
+    },
+    "clasificacion": {
+      "additionalProperties": false,
+      "description": "Concordancia de la clasificación de IA con el código que confirma la persona. aprobaciones: reportes cuya última decisión es aprobar. pares: una fila por combinación de código propuesto por la clasificación que la decisión tuvo a la vista (null si no hubo o no proponía código), su fuente (null si la decisión no tuvo clasificación a la vista), código confirmado y en_candidatas (el código confirmado aparece en alguna clasificación no humana del análisis vigente), con n aprobaciones.",
+      "properties": {
+        "aprobaciones": {
+          "$ref": "#/$defs/conteo"
+        },
+        "pares": {
+          "items": {
+            "additionalProperties": false,
+            "if": {
+              "properties": {
+                "fuente": {
+                  "type": "null"
+                }
+              }
+            },
+            "properties": {
+              "confirmado": {
+                "$ref": "#/$defs/codigo"
+              },
+              "en_candidatas": {
+                "type": "boolean"
+              },
+              "fuente": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/fuente"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "n": {
+                "$ref": "#/$defs/conteo_positivo"
+              },
+              "propuesto": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/codigo"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "propuesto",
+              "fuente",
+              "confirmado",
+              "en_candidatas",
+              "n"
+            ],
+            "then": {
+              "properties": {
+                "propuesto": {
+                  "type": "null"
+                }
+              }
+            },
+            "type": "object"
+          },
+          "maxItems": 4096,
+          "type": "array"
+        }
+      },
+      "required": [
+        "aprobaciones",
+        "pares"
+      ],
+      "type": "object"
+    },
+    "costo": {
+      "additionalProperties": false,
+      "description": "Consumo de modelos en todas las corridas de análisis de los reportes del origen (también las no vigentes); una corrida pendiente sin origen declarado cuenta como simulado. corridas: corridas contadas. componentes: una fila por componente presente con llamadas, cuántas registran costo, tokens de entrada y salida y costo_usd sumado (null cuando ninguna llamada registra costo).",
+      "properties": {
+        "componentes": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "componente": {
+                "enum": [
+                  "clasificacion_vlm",
+                  "neurocnt_extraccion",
+                  "neurocnt_evaluacion"
+                ],
+                "type": "string"
+              },
+              "con_costo": {
+                "$ref": "#/$defs/conteo"
+              },
+              "costo_usd": {
+                "anyOf": [
+                  {
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "llamadas": {
+                "$ref": "#/$defs/conteo"
+              },
+              "tokens_entrada": {
+                "$ref": "#/$defs/conteo"
+              },
+              "tokens_salida": {
+                "$ref": "#/$defs/conteo"
+              }
+            },
+            "required": [
+              "componente",
+              "llamadas",
+              "con_costo",
+              "tokens_entrada",
+              "tokens_salida",
+              "costo_usd"
+            ],
+            "type": "object"
+          },
+          "maxItems": 3,
+          "type": "array"
+        },
+        "corridas": {
+          "$ref": "#/$defs/conteo"
+        }
+      },
+      "required": [
+        "corridas",
+        "componentes"
+      ],
+      "type": "object"
+    },
+    "desde": {
+      "$ref": "#/$defs/dia"
+    },
+    "etapas": {
+      "description": "Etapas de los análisis vigentes, una fila por etapa presente: orden típico en la corrida (mediana de analisis_etapas.orden), corridas en que aparece, cuántas terminaron ok, omitidas o fallidas, p50_ms y p95_ms de duración de las ok (percentile_cont; null sin ninguna ok) y las omisiones por motivo.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "corridas": {
+            "$ref": "#/$defs/conteo"
+          },
+          "etapa": {
+            "enum": [
+              "integridad",
+              "exif_gps",
+              "contexto",
+              "duplicados",
+              "recaptura",
+              "ia_generada",
+              "splicing",
+              "redaccion",
+              "deteccion",
+              "ocr_placa",
+              "runt",
+              "motor_reglas",
+              "clasificacion_vlm",
+              "embeddings",
+              "miniatura",
+              "score"
+            ],
+            "type": "string"
+          },
+          "fallidas": {
+            "$ref": "#/$defs/conteo"
+          },
+          "ok": {
+            "$ref": "#/$defs/conteo"
+          },
+          "omisiones": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "motivo": {
+                  "enum": [
+                    "sin_sospecha_previa",
+                    "fuente_externa_no_disponible",
+                    "dato_ausente",
+                    "no_aplica",
+                    "desactivada_por_configuracion",
+                    "senal_bloqueante_no_calculable",
+                    "recurso_no_accesible"
+                  ],
+                  "type": "string"
+                },
+                "n": {
+                  "$ref": "#/$defs/conteo_positivo"
+                }
+              },
+              "required": [
+                "motivo",
+                "n"
+              ],
+              "type": "object"
+            },
+            "maxItems": 7,
+            "type": "array"
+          },
+          "omitidas": {
+            "$ref": "#/$defs/conteo"
+          },
+          "orden": {
+            "maximum": 32,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "p50_ms": {
+            "$ref": "#/$defs/ms"
+          },
+          "p95_ms": {
+            "$ref": "#/$defs/ms"
+          }
+        },
+        "required": [
+          "etapa",
+          "orden",
+          "corridas",
+          "ok",
+          "omitidas",
+          "fallidas",
+          "p50_ms",
+          "p95_ms",
+          "omisiones"
+        ],
+        "type": "object"
+      },
+      "maxItems": 16,
+      "type": "array"
+    },
+    "generado_en": {
+      "format": "date-time",
+      "maxLength": 40,
+      "minLength": 1,
+      "type": "string"
+    },
+    "guardrails": {
+      "description": "Alertas de los guardrails en las clasificaciones no humanas de los análisis vigentes, una fila por fuente presente: clasificaciones de esa fuente, cuántas tienen el esquema de salida válido y cuántas marcan cada alerta (texto en la imagen, inyección sospechada, salida truncada, código fuera del catálogo). No hay verdad de terreno: son tasas de alerta, no de acierto.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "clasificaciones": {
+            "$ref": "#/$defs/conteo"
+          },
+          "esquema_valido": {
+            "$ref": "#/$defs/conteo"
+          },
+          "fuente": {
+            "$ref": "#/$defs/fuente"
+          },
+          "fuera_de_catalogo": {
+            "$ref": "#/$defs/conteo"
+          },
+          "inyeccion_sospechosa": {
+            "$ref": "#/$defs/conteo"
+          },
+          "salida_truncada": {
+            "$ref": "#/$defs/conteo"
+          },
+          "texto_en_imagen": {
+            "$ref": "#/$defs/conteo"
+          }
+        },
+        "required": [
+          "fuente",
+          "clasificaciones",
+          "esquema_valido",
+          "texto_en_imagen",
+          "inyeccion_sospechosa",
+          "salida_truncada",
+          "fuera_de_catalogo"
+        ],
+        "type": "object"
+      },
+      "maxItems": 3,
+      "type": "array"
+    },
+    "hasta": {
+      "$ref": "#/$defs/dia"
+    },
+    "origen": {
+      "enum": [
+        "real",
+        "simulado"
+      ],
+      "type": "string"
+    },
+    "placa": {
+      "additionalProperties": false,
+      "description": "Lectura de placa del vehículo objetivo de cada reporte (conteos, nunca la placa). La lectura es la del reporte y puede provenir de una corrida anterior del mismo reporte, no necesariamente del análisis vigente. vehiculos_objetivo; intentadas (intento distinto de no_intentada), obtenidas, sin_resultado y en_curso por estado del intento; con_placa (lectura presente), legibles (hoy coincide con con_placa), consulta_fallida; confianza_p50 de la lectura (0 a 1, null sin lecturas con confianza) y con_confianza, las lecturas que la registran. La purga de un reporte anula su placa: con_placa baja con la retención mientras obtenidas se conserva.",
+      "properties": {
+        "con_confianza": {
+          "$ref": "#/$defs/conteo"
+        },
+        "con_placa": {
+          "$ref": "#/$defs/conteo"
+        },
+        "confianza_p50": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "consulta_fallida": {
+          "$ref": "#/$defs/conteo"
+        },
+        "en_curso": {
+          "$ref": "#/$defs/conteo"
+        },
+        "intentadas": {
+          "$ref": "#/$defs/conteo"
+        },
+        "legibles": {
+          "$ref": "#/$defs/conteo"
+        },
+        "obtenidas": {
+          "$ref": "#/$defs/conteo"
+        },
+        "sin_resultado": {
+          "$ref": "#/$defs/conteo"
+        },
+        "vehiculos_objetivo": {
+          "$ref": "#/$defs/conteo"
+        }
+      },
+      "required": [
+        "vehiculos_objetivo",
+        "intentadas",
+        "obtenidas",
+        "sin_resultado",
+        "en_curso",
+        "con_placa",
+        "legibles",
+        "consulta_fallida",
+        "confianza_p50",
+        "con_confianza"
+      ],
+      "type": "object"
+    },
+    "senales": {
+      "description": "Salud de las señales anti-fraude en los análisis vigentes, una fila por señal del catálogo presente: familia, clave y política; la política es la efectiva en el perfil del score vigente más reciente del universo (antifraude.politica_senal_perfil), no la del catálogo. mediciones (todas las filas de la señal; la diferencia con evaluadas + omitidas + fallidas son mediciones en sombra); vetos: una entrada por evidencia vetada por la señal en los scores vigentes, no reportes; puntaje_p50 de las evaluadas; aprobados y rechazados_fraude comparan el puntaje mínimo por reporte entre los reportes aprobados y los rechazados por fraude_sospechado.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "aprobados": {
+            "$ref": "#/$defs/grupo_decision"
+          },
+          "clave": {
+            "maxLength": 60,
+            "minLength": 2,
+            "pattern": "^[a-z][a-z0-9_]{1,59}$",
+            "type": "string"
+          },
+          "evaluadas": {
+            "$ref": "#/$defs/conteo"
+          },
+          "fallidas": {
+            "$ref": "#/$defs/conteo"
+          },
+          "familia": {
+            "enum": [
+              "metadatos",
+              "gps_hora",
+              "contexto",
+              "duplicado",
+              "recaptura",
+              "ia_generada",
+              "splicing",
+              "procedencia",
+              "hash_cliente",
+              "calidad",
+              "captura"
+            ],
+            "type": "string"
+          },
+          "mediciones": {
+            "$ref": "#/$defs/conteo"
+          },
+          "omitidas": {
+            "$ref": "#/$defs/conteo"
+          },
+          "politica": {
+            "enum": [
+              "bloqueante",
+              "degradante",
+              "informativa"
+            ],
+            "type": "string"
+          },
+          "puntaje_p50": {
+            "$ref": "#/$defs/puntaje"
+          },
+          "rechazados_fraude": {
+            "$ref": "#/$defs/grupo_decision"
+          },
+          "vetos": {
+            "$ref": "#/$defs/conteo"
+          }
+        },
+        "required": [
+          "familia",
+          "clave",
+          "politica",
+          "mediciones",
+          "evaluadas",
+          "omitidas",
+          "fallidas",
+          "vetos",
+          "puntaje_p50",
+          "aprobados",
+          "rechazados_fraude"
+        ],
+        "type": "object"
+      },
+      "maxItems": 64,
+      "type": "array"
+    },
+    "total": {
+      "additionalProperties": false,
+      "description": "Duración total de los análisis vigentes completados: corridas medidas y sus percentiles 50 y 95 en milisegundos (null sin corridas).",
+      "properties": {
+        "corridas": {
+          "$ref": "#/$defs/conteo"
+        },
+        "p50_ms": {
+          "$ref": "#/$defs/ms"
+        },
+        "p95_ms": {
+          "$ref": "#/$defs/ms"
+        }
+      },
+      "required": [
+        "corridas",
+        "p50_ms",
+        "p95_ms"
+      ],
+      "type": "object"
+    },
+    "triage": {
+      "description": "Distribución del score vigente frente al resultado: una fila por combinación presente de score entero (floor del score, 100 como máximo), banda del score, resultado y motivo, con n reportes. resultado: aprobado, rechazado o devuelto por el estado del reporte; duplicado_humano si la última decisión fue marcar_duplicado y duplicado_ia si no; descartado_ia para el descarte automático; en_espera para en_revision; en_proceso para el resto. motivo es la categoria_motivo de la última decisión cuando el resultado es rechazado o devuelto, y null en cualquier otro resultado. Sin repetir la combinación; una combinación ausente vale 0.",
+      "items": {
+        "additionalProperties": false,
+        "else": {
+          "properties": {
+            "motivo": {
+              "type": "null"
+            }
+          }
+        },
+        "if": {
+          "properties": {
+            "resultado": {
+              "enum": [
+                "rechazado",
+                "devuelto"
+              ]
+            }
+          }
+        },
+        "properties": {
+          "banda": {
+            "$ref": "#/$defs/banda"
+          },
+          "motivo": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/categoria_motivo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "n": {
+            "$ref": "#/$defs/conteo_positivo"
+          },
+          "resultado": {
+            "$ref": "#/$defs/resultado"
+          },
+          "score": {
+            "maximum": 100,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "score",
+          "banda",
+          "resultado",
+          "motivo",
+          "n"
+        ],
+        "then": {
+          "properties": {
+            "motivo": {
+              "$ref": "#/$defs/categoria_motivo"
+            }
+          }
+        },
+        "type": "object"
+      },
+      "maxItems": 6060,
+      "type": "array"
+    },
+    "umbrales": {
+      "description": "Umbrales de los perfiles de ejecución con los que se calcularon los scores vigentes del universo: una fila por perfil y par de umbrales, con los reportes que puntuó y el instante de su último cálculo. La web toma como umbral vigente el de ultimo_calculo más reciente.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "perfil_clave": {
+            "maxLength": 40,
+            "minLength": 17,
+            "pattern": "^perfil-[0-9]{4}-[0-9]{2}-v[0-9]+$",
+            "type": "string"
+          },
+          "reportes": {
+            "$ref": "#/$defs/conteo_positivo"
+          },
+          "ultimo_calculo": {
+            "format": "date-time",
+            "maxLength": 40,
+            "minLength": 1,
+            "type": "string"
+          },
+          "umbral_alto": {
+            "maximum": 100,
+            "minimum": 0,
+            "type": "number"
+          },
+          "umbral_bajo": {
+            "maximum": 100,
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "perfil_clave",
+          "umbral_bajo",
+          "umbral_alto",
+          "reportes",
+          "ultimo_calculo"
+        ],
+        "type": "object"
+      },
+      "maxItems": 50,
+      "type": "array"
+    },
+    "universo": {
+      "additionalProperties": false,
+      "description": "reportes: reportes del origen en el rango; con_decision: cuántos de ellos tienen al menos una decisión humana, también los devueltos (una decisión no es necesariamente final); sin_origen: reportes del rango (y de la ciudad) sin score vigente, que no entran en ningún otro bloque y son los mismos para real y simulado.",
+      "properties": {
+        "con_decision": {
+          "$ref": "#/$defs/conteo"
+        },
+        "reportes": {
+          "$ref": "#/$defs/conteo"
+        },
+        "sin_origen": {
+          "$ref": "#/$defs/conteo"
+        }
+      },
+      "required": [
+        "reportes",
+        "con_decision",
+        "sin_origen"
+      ],
+      "type": "object"
+    },
+    "version": {
+      "const": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "origen",
+    "desde",
+    "hasta",
+    "ciudad_id",
+    "generado_en",
+    "universo",
+    "triage",
+    "umbrales",
+    "clasificacion",
+    "guardrails",
+    "costo",
+    "etapas",
+    "total",
+    "senales",
+    "placa"
+  ],
+  "title": "metricas_evaluacion_continua.v1",
+  "type": "object"
+}""",
+    'qtpillo_contratos.metricas_impacto_v1.MetricasImpactoV1': r"""{
+  "$defs": {
+    "categoria_motivo": {
+      "enum": [
+        "evidencia_insuficiente",
+        "fraude_sospechado",
+        "no_es_infraccion",
+        "duplicado",
+        "datos_incompletos",
+        "fuera_de_jurisdiccion",
+        "otro"
+      ],
+      "type": "string"
+    },
+    "conteo": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "conteo_positivo": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "dia": {
+      "format": "date",
+      "maxLength": 10,
+      "minLength": 10,
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "type": "string"
+    }
+  },
+  "$id": "https://qtpillo.quipux.com/schemas/metricas_impacto.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Analítica de impacto del piloto para la vista Infracciones y ciudadanía de /backoffice/metricas: salida de public.metricas_impacto(p_origen, p_desde, p_hasta, p_ciudad_id), que solo ejecutan validador y administrador. Un solo origen por respuesta, nunca mezclado: el origen de un reporte es el origen_dato del análisis de su score vigente y los reportes sin score vigente se cuentan únicamente en universo.sin_origen. Cada bloque se refiere a los reportes del origen recibidos en el rango (y de la ciudad, si se filtra); días en America/Bogota sobre recibido_en; el rango [desde, hasta] incluye ambos extremos y tiene de 1 a 366 días. Conteos exactos, sin supresión por k, porque la vista es interna; aun así la respuesta no contiene placas, identificadores de reportes, autores o validadores, coordenadas ni textos: las personas y las placas aparecen solo como cantidades agregadas.",
+  "properties": {
+    "ciudad_id": {
+      "anyOf": [
+        {
+          "maxLength": 5,
+          "minLength": 5,
+          "pattern": "^[0-9]{5}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Código DANE de la ciudad filtrada; null sin filtro."
+    },
+    "ciudadania": {
+      "additionalProperties": false,
+      "description": "Participación ciudadana agregada, nunca por persona: autores distintos del universo; nuevos y recurrentes (con algún reporte recibido antes de desde, de cualquier origen y ciudad: el origen describe al motor, no a la persona); anonimas y registradas según el estado actual de la cuenta del autor; tramos por número de reportes del autor en el rango, siempre los cuatro en el orden 1, 2-3, 4-9, 10+, con sus autores, reportes, aprobados y rechazados; con_relato: reportes con descripción del ciudadano (baja con la retención, porque la purga anula el relato); con_tipo_declarado: reportes con tipo de vehículo declarado; avisos: reportes por versión del aviso legal aceptado.",
+      "properties": {
+        "anonimas": {
+          "$ref": "#/$defs/conteo"
+        },
+        "autores": {
+          "$ref": "#/$defs/conteo"
+        },
+        "avisos": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "reportes": {
+                "$ref": "#/$defs/conteo_positivo"
+              },
+              "version": {
+                "maxLength": 20,
+                "minLength": 10,
+                "pattern": "^[0-9]{4}-[0-9]{2}-v[0-9]+$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "version",
+              "reportes"
+            ],
+            "type": "object"
+          },
+          "maxItems": 20,
+          "type": "array"
+        },
+        "con_relato": {
+          "$ref": "#/$defs/conteo"
+        },
+        "con_tipo_declarado": {
+          "$ref": "#/$defs/conteo"
+        },
+        "nuevos": {
+          "$ref": "#/$defs/conteo"
+        },
+        "recurrentes": {
+          "$ref": "#/$defs/conteo"
+        },
+        "registradas": {
+          "$ref": "#/$defs/conteo"
+        },
+        "tramos": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "aprobados": {
+                "$ref": "#/$defs/conteo"
+              },
+              "autores": {
+                "$ref": "#/$defs/conteo"
+              },
+              "rechazados": {
+                "$ref": "#/$defs/conteo"
+              },
+              "reportes": {
+                "$ref": "#/$defs/conteo"
+              },
+              "tramo": {
+                "enum": [
+                  "1",
+                  "2-3",
+                  "4-9",
+                  "10+"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "tramo",
+              "autores",
+              "reportes",
+              "aprobados",
+              "rechazados"
+            ],
+            "type": "object"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        }
+      },
+      "required": [
+        "autores",
+        "nuevos",
+        "recurrentes",
+        "anonimas",
+        "registradas",
+        "tramos",
+        "con_relato",
+        "con_tipo_declarado",
+        "avisos"
+      ],
+      "type": "object"
+    },
+    "decisiones": {
+      "description": "Todas las decisiones humanas sobre los reportes del universo, una fila por combinación presente de acción, categoria_motivo (obligatoria al rechazar o devolver; null si la decisión no la lleva) y vía, con n decisiones. Sin validadores ni textos de motivo.",
+      "items": {
+        "additionalProperties": false,
+        "if": {
+          "properties": {
+            "accion": {
+              "enum": [
+                "rechazar",
+                "devolver"
+              ]
+            }
+          }
+        },
+        "properties": {
+          "accion": {
+            "enum": [
+              "aprobar",
+              "rechazar",
+              "devolver",
+              "marcar_duplicado"
+            ],
+            "type": "string"
+          },
+          "categoria_motivo": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/categoria_motivo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "n": {
+            "$ref": "#/$defs/conteo_positivo"
+          },
+          "via": {
+            "enum": [
+              "backoffice",
+              "mcp",
+              "api"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "accion",
+          "categoria_motivo",
+          "via",
+          "n"
+        ],
+        "then": {
+          "properties": {
+            "categoria_motivo": {
+              "$ref": "#/$defs/categoria_motivo"
+            }
+          }
+        },
+        "type": "object"
+      },
+      "maxItems": 96,
+      "type": "array"
+    },
+    "desde": {
+      "$ref": "#/$defs/dia"
+    },
+    "flujo": {
+      "description": "Recorrido recibidos → banda del score vigente → resultado: una fila por par presente de banda y resultado con n reportes (resultado con el mismo significado que en metricas_evaluacion_continua.v1). Sin repetir el par; un par ausente vale 0.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "banda": {
+            "enum": [
+              "descartar",
+              "revisar",
+              "aceptar"
+            ],
+            "type": "string"
+          },
+          "n": {
+            "$ref": "#/$defs/conteo_positivo"
+          },
+          "resultado": {
+            "enum": [
+              "aprobado",
+              "rechazado",
+              "devuelto",
+              "duplicado_humano",
+              "duplicado_ia",
+              "descartado_ia",
+              "en_espera",
+              "en_proceso"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "banda",
+          "resultado",
+          "n"
+        ],
+        "type": "object"
+      },
+      "maxItems": 24,
+      "type": "array"
+    },
+    "generado_en": {
+      "format": "date-time",
+      "maxLength": 40,
+      "minLength": 1,
+      "type": "string"
+    },
+    "hasta": {
+      "$ref": "#/$defs/dia"
+    },
+    "infracciones": {
+      "additionalProperties": false,
+      "description": "Infracciones por código oficial. La propuesta principal de un reporte es la clasificación no humana de su análisis vigente con código de mayor confianza; puede diferir de la clasificación que la persona tuvo a la vista al decidir (la de clasificacion.pares en metricas_evaluacion_continua.v1). sin_propuesta: reportes sin esa propuesta. codigos: una fila por código presente con los reportes que lo tienen como propuesta principal (propuestos) y, entre ellos, aprobados, rechazados y en_espera por su resultado; confirmados cuenta las aprobaciones cuyo código confirmado por la persona es ese código, tuvieran o no esa propuesta.",
+      "properties": {
+        "codigos": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "aprobados": {
+                "$ref": "#/$defs/conteo"
+              },
+              "codigo": {
+                "maxLength": 4,
+                "minLength": 4,
+                "pattern": "^[A-H][.][0-9]{2}$",
+                "type": "string"
+              },
+              "confirmados": {
+                "$ref": "#/$defs/conteo"
+              },
+              "en_espera": {
+                "$ref": "#/$defs/conteo"
+              },
+              "propuestos": {
+                "$ref": "#/$defs/conteo"
+              },
+              "rechazados": {
+                "$ref": "#/$defs/conteo"
+              }
+            },
+            "required": [
+              "codigo",
+              "propuestos",
+              "aprobados",
+              "rechazados",
+              "en_espera",
+              "confirmados"
+            ],
+            "type": "object"
+          },
+          "maxItems": 64,
+          "type": "array"
+        },
+        "sin_propuesta": {
+          "$ref": "#/$defs/conteo"
+        }
+      },
+      "required": [
+        "sin_propuesta",
+        "codigos"
+      ],
+      "type": "object"
+    },
+    "origen": {
+      "enum": [
+        "real",
+        "simulado"
+      ],
+      "type": "string"
+    },
+    "placas": {
+      "additionalProperties": false,
+      "description": "Placas del vehículo objetivo como cantidades, nunca sus valores. La lectura es la del reporte y puede provenir de una corrida anterior del mismo reporte; la purga anula la placa, así que con_placa y distintas bajan con la retención. vehiculos_objetivo, con_placa (lectura presente) y distintas; reincidencia por número de reportes de la misma placa en el rango, siempre los tres tramos en el orden 1, 2, 3+ con las placas de cada uno; pares_autor_placa_repetidos: pares de autor y placa con dos o más reportes.",
+      "properties": {
+        "con_placa": {
+          "$ref": "#/$defs/conteo"
+        },
+        "distintas": {
+          "$ref": "#/$defs/conteo"
+        },
+        "pares_autor_placa_repetidos": {
+          "$ref": "#/$defs/conteo"
+        },
+        "reincidencia": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "placas": {
+                "$ref": "#/$defs/conteo"
+              },
+              "tramo": {
+                "enum": [
+                  "1",
+                  "2",
+                  "3+"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "tramo",
+              "placas"
+            ],
+            "type": "object"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "vehiculos_objetivo": {
+          "$ref": "#/$defs/conteo"
+        }
+      },
+      "required": [
+        "vehiculos_objetivo",
+        "con_placa",
+        "distintas",
+        "reincidencia",
+        "pares_autor_placa_repetidos"
+      ],
+      "type": "object"
+    },
+    "universo": {
+      "additionalProperties": false,
+      "description": "reportes: reportes del origen en el rango; decididos: cuántos de ellos tienen al menos una decisión humana, también los devueltos (una decisión no es necesariamente final); sin_origen: reportes del rango (y de la ciudad) sin score vigente, que no entran en ningún otro bloque y son los mismos para real y simulado.",
+      "properties": {
+        "decididos": {
+          "$ref": "#/$defs/conteo"
+        },
+        "reportes": {
+          "$ref": "#/$defs/conteo"
+        },
+        "sin_origen": {
+          "$ref": "#/$defs/conteo"
+        }
+      },
+      "required": [
+        "reportes",
+        "decididos",
+        "sin_origen"
+      ],
+      "type": "object"
+    },
+    "vehiculos": {
+      "description": "Tipo de vehículo que declara la persona (no_declarado si no lo indicó) frente al tipo del vehículo objetivo detectado (no_detectado si no hay); el tipo detectado es el del reporte y puede provenir de una corrida anterior del mismo reporte: una fila por par presente con n reportes. Sin repetir el par; un par ausente vale 0.",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "declarado": {
+            "enum": [
+              "carro",
+              "moto",
+              "taxi",
+              "bus",
+              "camion",
+              "bicicleta",
+              "otro",
+              "no_declarado"
+            ],
+            "type": "string"
+          },
+          "detectado": {
+            "enum": [
+              "carro",
+              "moto",
+              "taxi",
+              "bus",
+              "camion",
+              "bicicleta",
+              "otro",
+              "no_detectado"
+            ],
+            "type": "string"
+          },
+          "n": {
+            "$ref": "#/$defs/conteo_positivo"
+          }
+        },
+        "required": [
+          "declarado",
+          "detectado",
+          "n"
+        ],
+        "type": "object"
+      },
+      "maxItems": 64,
+      "type": "array"
+    },
+    "version": {
+      "const": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "origen",
+    "desde",
+    "hasta",
+    "ciudad_id",
+    "generado_en",
+    "universo",
+    "flujo",
+    "infracciones",
+    "vehiculos",
+    "ciudadania",
+    "placas",
+    "decisiones"
+  ],
+  "title": "metricas_impacto.v1",
+  "type": "object"
+}""",
     'qtpillo_contratos.voz_solicitud_v1.VozSolicitudV1': r"""{
   "$id": "https://qtpillo.quipux.com/schemas/voz_solicitud.v1.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",

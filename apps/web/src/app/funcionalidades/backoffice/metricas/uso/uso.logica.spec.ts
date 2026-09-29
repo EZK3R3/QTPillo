@@ -72,7 +72,9 @@ describe('uso de la app', () => {
 
   it('visitas por día con su línea y reparto por plataforma, modo y pantalla', () => {
     expect(filasVisitas(D).map((f) => f['visitas'])).toEqual([18, 22, 17]);
-    expect((opcionVisitas(D) as Opcion).series[0]?.data).toEqual([18, 22, 17]);
+    const opcionDia = opcionVisitas(D) as Opcion;
+    expect(opcionDia['legend']).toEqual({ show: false });
+    expect(opcionDia.series[0]?.data).toEqual([18, 22, 17]);
     const reparto = filasReparto(D);
     expect(reparto).toHaveLength(9);
     expect(reparto[0]).toMatchObject({ dimension: 'Plataforma', valor: 'Android', visitas: 38 });
@@ -87,6 +89,7 @@ describe('uso de la app', () => {
     expect(filas.at(-1)).toEqual({ ruta: 'Otras rutas', n: 2 });
     expect(filas.some((f) => String(f['ruta']).includes('/mis-reportes/:id'))).toBe(true);
     const opcion = opcionVistas(D) as Opcion;
+    expect(opcion['legend']).toEqual({ show: false });
     expect(opcion.yAxis.data.at(-1)).toBe('Inicio');
     expect(opcion.series[0]?.data.at(-1)).toBe(61);
     expect(nombreRuta('/mis-reportes/:id')).toBe('Detalle de un reporte (/mis-reportes/:id)');
@@ -97,7 +100,9 @@ describe('uso de la app', () => {
     expect(filas.map((f) => f['paso'])).toEqual(PASOS.map((p) => ETIQUETA_PASO[p]));
     expect(filas.map((f) => f['visitas'])).toEqual([30, 27, 24, 2, 22, 14, 7, 17, 4, 20]);
     expect(filasEmbudoCaptura(con({ embudo_captura: [{ paso: 'abrir', visitas: 3 }] })).map((f) => f['visitas'])).toEqual([3, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-    expect((opcionEmbudoCaptura(D) as Opcion).series[0]?.data).toEqual([30, 27, 24, 2, 22, 14, 7, 17, 4, 20]);
+    const opcion = opcionEmbudoCaptura(D) as Opcion;
+    expect(opcion['legend']).toEqual({ show: false });
+    expect(opcion.series[0]?.data).toEqual([30, 27, 24, 2, 22, 14, 7, 17, 4, 20]);
   });
 
   it('errores por código de mayor a menor, adopción de accesibilidad (las nueve) y resultados de verificación (los cuatro)', () => {

@@ -11,7 +11,7 @@ export const SELECT_AUDITORIA = 'id, ocurrido_en, actor_tipo, rol, accion, objet
 export const COLUMNAS_AUDITORIA: readonly string[] = SELECT_AUDITORIA.split(', ');
 export const COLUMNAS_EXCLUIDAS_AUDITORIA = ['ip', 'user_agent', 'actor_id', 'detalle'] as const;
 
-export const TAMANO_PAGINA_AUDITORIA = 50;
+export const TAMANO_PAGINA_AUDITORIA = 25;
 export const MAX_DIAS_AUDITORIA = 31;
 
 export const ACTOR_TIPOS: readonly ActorTipo[] = ['ciudadano', 'validador', 'administrador', 'sistema', 'ia', 'integracion', 'anonimo'];
