@@ -77,6 +77,10 @@ LIMITE_EVIDENCIAS = 20
 #: Identidad del trabajo: una clave idempotente por análisis y versión.
 CLAVE_IDEMPOTENCIA = "neurocnt:{analisis_id}:v{version}"
 
+#: Versión del aviso que declara la finalidad IA sobre el relato del ciudadano. Solo un reporte cuyo
+#: aviso aceptado sea esta versión o posterior autoriza entregar la descripción al evaluador.
+VERSION_AVISO_RELATO = "2026-09-v3"
+
 #: Motivos de omisión del proceso (vocabulario cerrado del plan).
 FRONTERA_DESHABILITADA = "frontera_deshabilitada"
 SIN_DERIVADAS_PROCESABLES = "sin_derivadas_procesables"
@@ -519,6 +523,28 @@ def _omitir_por_evaluacion_omitida(estado: _Estado, pendientes: Sequence[str]) -
         estado.omitidas[capacidad] = SIN_SOPORTE_NORMATIVO
 
 
+def _relato_para_evaluacion(repositorio: Any, reporte_id: str) -> tuple[dict[str, Any] | None, bool]:
+    """Relato entregable y declaración de finalidad, leídos del reporte en la corrida.
+
+    La puerta se abre solo si el aviso que el ciudadano aceptó declara la finalidad IA-relato
+    (versión nueva o posterior) y la descripción no es blanco. En cualquier otro caso se evalúa por el
+    camino actual, sin relato y sin estado nuevo. Nunca copia ni registra el texto.
+    """
+    lector = getattr(repositorio, "relato_autorizado", None)
+    if not callable(lector):
+        return None, False
+    try:
+        fila = lector(reporte_id) or {}
+    except Exception:  # noqa: BLE001 — la ausencia de relato no reintenta la corrida
+        return None, False
+    aviso = fila.get("aviso_version")
+    declara = isinstance(aviso, str) and aviso >= VERSION_AVISO_RELATO
+    texto = fila.get("texto")
+    if not declara or not isinstance(texto, str) or not texto.strip():
+        return None, declara
+    return {"texto": texto, "aviso_version": aviso}, True
+
+
 def _fase_evaluacion(
     deps: Mapping[str, Any], estado: _Estado,
     observador: Callable[[Mapping[str, Any]], None] | None,
@@ -561,12 +587,14 @@ def _fase_evaluacion(
     if not _identidad_valida(identidad, "llm", PROMPT_VERSION_NEUROCNT_EVALUADOR):
         raise _FalloFase("neurocnt_worker_evaluador_identidad_invalida", False, "evaluacion")
     evaluacion_id = str(uuid4())
+    relato, aviso_declara_finalidad = _relato_para_evaluacion(repositorio, estado.reporte_id)
     solicitud = componer_solicitud_evaluacion(
         evaluacion_id=evaluacion_id, modelo_id=str(identidad["id"]),
         prompt_version=str(identidad["prompt_version"]),
         catalogo_version=CATALOGO_VERSION_NEUROCNT_EVALUADOR,
         confianza_version=CONFIANZA_VERSION_NEUROCNT_EVALUADOR,
         caso=caso, consultas=estado.consultas, catalogo_habilitado=estado.catalogo,
+        relato=relato, aviso_declara_finalidad=aviso_declara_finalidad,
     )
     repositorio.abrir_evaluacion(
         evaluacion_id=evaluacion_id, ejecucion_id=estado.ejecucion_id, token=estado.token,
@@ -589,7 +617,7 @@ def _fase_evaluacion(
         estado.fases.append({"fase": "evaluacion", "estado": "datos_insuficientes",
                              "codigo": SIN_SOPORTE_NORMATIVO})
         _emitir(observador, {"etapa": "evaluacion", "estado": "datos_insuficientes",
-                             "codigo": SIN_SOPORTE_NORMATIVO,
+                             "codigo": SIN_SOPORTE_NORMATIVO, "relato": relato is not None,
                              "hechos": len(hechos_ids), "consultas": len(consultas_ids)})
         return
     try:
@@ -638,6 +666,7 @@ def _fase_evaluacion(
         "etapa": "evaluacion", "estado": estado_evaluacion,
         "candidatas": len(candidatas), "rechazos": len(depurado.rechazos),
         "hechos": len(hechos_ids), "consultas": len(consultas_ids),
+        "relato": relato is not None,
     })
 
 
@@ -946,6 +975,7 @@ __all__ = [
     "SIN_DERIVADAS_PROCESABLES",
     "SIN_FUENTES_HABILITADAS",
     "SIN_SOPORTE_NORMATIVO",
+    "VERSION_AVISO_RELATO",
     "ResultadoOperacion",
     "construir_dependencias_neurocnt",
     "ejecutar_subtrabajo_neurocnt",

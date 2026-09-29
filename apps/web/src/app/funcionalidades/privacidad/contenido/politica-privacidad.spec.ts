@@ -6,6 +6,7 @@ import { DOCUMENTO, HUELLA_SHA256 } from './politica-privacidad';
 /** Huella de cada versión publicada: un texto nuevo exige una versión nueva, nunca reescribir una publicada. */
 const PUBLICADAS: Readonly<Record<string, string>> = {
   '1.0': '57ea1a1c847ddfa2c4c2f8dd0dca1d8af52bc904a60b4856395265937165667b',
+  '1.1': 'cd172b4bd09b62f024c02507a4850811e2909da64b3d92f69753803c05f1d8d8',
 };
 
 const TODO = [...DOCUMENTO.esencial, DOCUMENTO.contenido].join('\n');
@@ -14,14 +15,21 @@ describe('Política de tratamiento de datos personales (contenido)', () => {
   it('versión, vigencia y huella: el texto es exactamente el publicado en su versión (R2.12)', async () => {
     expect(DOCUMENTO.id).toBe('politica-privacidad');
     expect(DOCUMENTO.titulo).toBe('Política de tratamiento de datos personales de QTPillo');
-    expect(DOCUMENTO.version).toBe('1.0');
-    expect(DOCUMENTO.vigenteDesde).toBe('2026-09-27');
+    expect(DOCUMENTO.version).toBe('1.1');
+    expect(DOCUMENTO.vigenteDesde).toBe('2026-10-03');
     expect(HUELLA_SHA256).toBe(PUBLICADAS[DOCUMENTO.version]);
     expect(await huellaSha256(DOCUMENTO.contenido)).toBe(HUELLA_SHA256);
   });
 
   it('la versión es la que registra cada decisión sobre la medición anónima (R2.3)', () => {
     expect(DOCUMENTO.version).toBe(VERSION_POLITICA_PRIVACIDAD);
+  });
+
+  it('declara que la IA analiza la descripción y que el proveedor la recibe (relato del ciudadano)', () => {
+    expect(TODO).toContain('la inteligencia artificial analiza también la descripción que escribes');
+    expect(TODO).toContain('tratada siempre como una alegación tuya no verificada');
+    expect(TODO).toContain('recibe la versión difuminada de la foto, la descripción que escribes');
+    expect(TODO).not.toContain('analiza la versión difuminada de la foto y, para revisar');
   });
 
   it('«Lo esencial» y el texto en el subconjunto de qx-markdown, con enlaces solo https', () => {
@@ -66,7 +74,7 @@ describe('Política de tratamiento de datos personales (contenido)', () => {
     });
 
     it('6. vigencia de la política y de la base de datos', () => {
-      expect(TODO).toContain('Esta política rige desde el 27 de septiembre de 2026. Versión 1.0.');
+      expect(TODO).toContain('Esta política rige desde el 3 de octubre de 2026. Versión 1.1.');
       expect(TODO).toContain('La base de datos de QTPillo estará vigente');
     });
   });

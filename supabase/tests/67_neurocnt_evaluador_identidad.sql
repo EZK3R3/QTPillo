@@ -1,8 +1,9 @@
 -- =============================================================================
 -- QTPillo · test 67 · identidad del evaluador normativo NeuroCNT (CA-neurocnt-evaluador)
--- Valida la migracion 20260927000100_89_neurocnt_evaluador_identidad sobre el catalogo que
--- deja aplicada: una sola fila neurocnt-evaluador-innti-dev con tipo, proveedor, revision,
--- prompt, licencia y parametros exactos; UUID distinto de innti-dev y de la identidad VLM;
+-- Valida el estado que dejan las migraciones 20260927000100_89 (identidad v1) y
+-- 20261003000200_109 (identidad a prompt v2 con el relato del ciudadano): una sola fila
+-- neurocnt-evaluador-innti-dev con tipo, proveedor, revision, prompt v2, licencia, esquema de
+-- entrada v2 y parametros exactos; UUID distinto de innti-dev y de la identidad VLM;
 -- la unicidad de la clave que sostiene su on conflict (clave) do nothing; la lectura del
 -- worker, que la resuelve por clave; una sola identidad activa para el uso de evaluacion
 -- normativa; y la inmutabilidad de su definicion en cuanto una evaluacion normativa la
@@ -11,7 +12,7 @@
 -- no aplicaria y todo este archivo fallaria.
 -- =============================================================================
 begin;
-select plan(30);
+select plan(31);
 
 select is((select count(*)::int from public.modelos_ia where clave = 'neurocnt-evaluador-innti-dev'), 1,
           'existe una sola identidad del evaluador NeuroCNT');
@@ -19,9 +20,9 @@ select is((select tipo::text from public.modelos_ia where clave = 'neurocnt-eval
           'la identidad del evaluador es de tipo LLM');
 select is((select proveedor from public.modelos_ia where clave = 'neurocnt-evaluador-innti-dev'), 'innti',
           'el proveedor es innti');
-select is((select version from public.modelos_ia where clave = 'neurocnt-evaluador-innti-dev'), 'innti-dev+prompt:neurocnt-evaluacion.v1',
+select is((select version from public.modelos_ia where clave = 'neurocnt-evaluador-innti-dev'), 'innti-dev+prompt:neurocnt-evaluacion.v2',
           'la revisión del modelo y prompt es exacta');
-select is((select prompt_version from public.modelos_ia where clave = 'neurocnt-evaluador-innti-dev'), 'neurocnt-evaluacion.v1',
+select is((select prompt_version from public.modelos_ia where clave = 'neurocnt-evaluador-innti-dev'), 'neurocnt-evaluacion.v2',
           'la versión del prompt es exacta');
 select ok((select activo from public.modelos_ia where clave = 'neurocnt-evaluador-innti-dev'),
           'la identidad del evaluador queda activa');
@@ -33,6 +34,8 @@ select is((select parametros->>'servicio' from public.modelos_ia where clave = '
           'el servicio está fijado');
 select is((select (parametros->>'openai_compatible')::boolean from public.modelos_ia where clave = 'neurocnt-evaluador-innti-dev'), true,
           'la compatibilidad OpenAI está fijada');
+select is((select parametros->>'schema_entrada' from public.modelos_ia where clave = 'neurocnt-evaluador-innti-dev'), 'neurocnt_solicitud_evaluacion_normativa.v2',
+          'el esquema de entrada v2 (relato) está fijado');
 select is((select parametros->>'schema_salida' from public.modelos_ia where clave = 'neurocnt-evaluador-innti-dev'), 'neurocnt_resultado_normativo.v1',
           'el esquema de salida está fijado');
 select is((select (parametros->>'catalogo_version')::int from public.modelos_ia where clave = 'neurocnt-evaluador-innti-dev'), 1,
@@ -54,7 +57,7 @@ select is((select (parametros->>'sin_imagenes')::boolean from public.modelos_ia 
 select is((select (parametros->>'navegacion_libre')::boolean from public.modelos_ia where clave = 'neurocnt-evaluador-innti-dev'), false,
           'la entrega excluye navegación libre');
 select is((select parametros from public.modelos_ia where clave = 'neurocnt-evaluador-innti-dev'),
-          '{"uso":"neurocnt_evaluacion_normativa","servicio":"innti-dev","openai_compatible":true,"schema_salida":"neurocnt_resultado_normativo.v1","catalogo_version":1,"confianza_version":"confianza-informativa.v1","temperature":0,"max_candidatas":50,"timeout_s":60,"max_intentos":2,"transporte":"texto_preparado","sin_imagenes":true,"navegacion_libre":false}'::jsonb,
+          '{"uso":"neurocnt_evaluacion_normativa","servicio":"innti-dev","openai_compatible":true,"schema_entrada":"neurocnt_solicitud_evaluacion_normativa.v2","schema_salida":"neurocnt_resultado_normativo.v1","catalogo_version":1,"confianza_version":"confianza-informativa.v1","temperature":0,"max_candidatas":50,"timeout_s":60,"max_intentos":2,"transporte":"texto_preparado","sin_imagenes":true,"navegacion_libre":false}'::jsonb,
           'los parámetros completos del evaluador son exactos');
 select ok((select id <> (select id from public.modelos_ia where clave = 'innti-dev')
               from public.modelos_ia where clave = 'neurocnt-evaluador-innti-dev'),
@@ -98,7 +101,7 @@ grant qtpillo_worker to postgres;
 set local role qtpillo_worker;
 select is((select id::text || '|' || tipo::text || '|' || prompt_version || '|' || activo::text
              from public.modelos_ia where clave = 'neurocnt-evaluador-innti-dev'),
-          current_setting('qtpillo.t67_id') || '|llm|neurocnt-evaluacion.v1|true',
+          current_setting('qtpillo.t67_id') || '|llm|neurocnt-evaluacion.v2|true',
           'qtpillo_worker lee la identidad del evaluador por su clave: el mismo UUID, tipo y prompt');
 reset role;
 

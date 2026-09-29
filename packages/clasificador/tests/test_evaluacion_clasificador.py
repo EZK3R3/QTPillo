@@ -19,7 +19,7 @@ from qtpillo_clasificador import (
     insuficiencia_relevante,
     insumos_por_capacidad,
     resueltas_todas,
-    validar_contrato,
+    validar_solicitud_evaluacion,
 )
 
 HECHO_CASCO = d.hecho_canonico("conductor.casco", "ausente")
@@ -178,7 +178,9 @@ def test_helpers_de_insumos_por_capacidad() -> None:
 def test_componer_solicitud_evaluacion_entrega_todo_y_ordena_fragmentos() -> None:
     consulta = d.consulta(resultados=[d.fragmento(orden=2, snapshot="Segundo"), d.fragmento(orden=1, snapshot="Primero")])
     manifiesto = solicitud(caso(["hechos_visuales", "casco"]), consultas=[consulta])
-    validar_contrato("solicitud_evaluacion_normativa", manifiesto)
+    validar_solicitud_evaluacion(manifiesto)
+    assert manifiesto["schema_version"] == "neurocnt_solicitud_evaluacion_normativa.v2"
+    assert "relato_ciudadano" not in manifiesto
     ordenes = [fragmento["orden"] for fragmento in manifiesto["consultas"][0]["resultados"]]
     assert ordenes == [1, 2]
     assert [fragmento["fragmento_snapshot"] for fragmento in manifiesto["consultas"][0]["resultados"]] == ["Primero", "Segundo"]

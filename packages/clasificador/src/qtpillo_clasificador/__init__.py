@@ -14,9 +14,12 @@ from qtpillo_clasificador.consultas import (
 )
 from qtpillo_clasificador.contratos import (
     CLAVES_CAPACIDADES,
+    CONTRATO_SOLICITUD_EVALUACION_V2,
     CONTRATOS,
     MENSAJES_SEGUROS,
     MOTIVOS,
+    SCHEMA_VERSION_SOLICITUD_EVALUACION_V1,
+    SCHEMA_VERSION_SOLICITUD_EVALUACION_V2,
     VERSION_REGLAS,
     CapacidadesInvalidas,
     ConsultaInvalida,
@@ -36,6 +39,7 @@ from qtpillo_clasificador.contratos import (
     validador,
     validar_contrato,
     validar_particion_capacidades,
+    validar_solicitud_evaluacion,
 )
 from qtpillo_clasificador.evaluacion import componer_solicitud_evaluacion, evaluar_normativo
 from qtpillo_clasificador.percepcion import componer_solicitud_visual, extraer_hechos
@@ -45,6 +49,7 @@ from qtpillo_clasificador.puertos import (
     ProveedorPercepcion,
 )
 from qtpillo_clasificador.validacion import (
+    CITA_RELATO_NO_PERMITIDA,
     HECHO_NO_ENTREGADO,
     PAR_FUERA_CATALOGO,
     SIN_HECHO_DETERMINADO,
@@ -63,12 +68,16 @@ from qtpillo_clasificador.validacion import (
 )
 
 __all__ = [
+    "CITA_RELATO_NO_PERMITIDA",
     "CLAVES_CAPACIDADES",
+    "CONTRATO_SOLICITUD_EVALUACION_V2",
     "CONTRATOS",
     "HECHO_NO_ENTREGADO",
     "MENSAJES_SEGUROS",
     "MOTIVOS",
     "PAR_FUERA_CATALOGO",
+    "SCHEMA_VERSION_SOLICITUD_EVALUACION_V1",
+    "SCHEMA_VERSION_SOLICITUD_EVALUACION_V2",
     "SIN_HECHO_DETERMINADO",
     "SOPORTE_NO_ENTREGADO",
     "VERSION_REGLAS",
@@ -112,4 +121,5 @@ __all__ = [
     "validar_contrato",
     "validar_particion_capacidades",
     "validar_resultado_consulta",
+    "validar_solicitud_evaluacion",
 ]

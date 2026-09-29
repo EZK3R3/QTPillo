@@ -12,7 +12,7 @@ export const DOCUMENTO: DocumentoLegal = {
   id: 'politica-privacidad',
   titulo: 'Política de tratamiento de datos personales de QTPillo',
   version: VERSION_POLITICA_PRIVACIDAD,
-  vigenteDesde: '2026-09-27',
+  vigenteDesde: '2026-10-03',
   esencial: [
     'Usamos tus datos para recibir tu reporte, comprobar que la evidencia es auténtica y que la autoridad de tránsito decida si inicia un proceso. Ninguna infracción se aprueba sin que una persona la revise.',
     'La inteligencia artificial ayuda a revisar, pero no sanciona. Si el sistema no logra comprobar las fotos o ya las había recibido, cierra el reporte sin revisión de una persona.',
@@ -101,7 +101,7 @@ El nombre, la dirección, el correo y el teléfono del responsable son datos de 
 - Proteger la evidencia: calcular su huella, registrar la cadena de custodia y permitir la verificación pública.
 - Prevenir abusos y proteger el servicio: límites de envío por cuenta y por teléfono, detección de fotos repetidas y registros de auditoría.
 - Comprobar que la evidencia es auténtica y no fue alterada, con apoyo de herramientas automáticas y de inteligencia artificial.
-- Proponer el código de la infracción según la Resolución 3027 de 2010, para que una persona lo confirme o lo corrija.
+- Proponer el código de la infracción según la Resolución 3027 de 2010, para que una persona lo confirme o lo corrija. Para proponerlo, la inteligencia artificial analiza también la descripción que escribes, tratada siempre como una alegación tuya no verificada.
 - Permitir que una persona autorizada revise el reporte y decida.
 - Poner el expediente a disposición de la autoridad de tránsito competente, a través de sistemas autorizados, para que decida si inicia un proceso.
 - Mostrarte el estado de tus reportes en «Mis reportes».
@@ -115,6 +115,7 @@ No vendemos tus datos, no los usamos para publicidad y no los usamos para fines 
 
 - La tecnología busca indicios de que una foto pudo ser editada, generada con inteligencia artificial, tomada de una pantalla o repetida.
 - La inteligencia artificial propone el código de la infracción. Una persona lo confirma o lo corrige.
+- La inteligencia artificial analiza la descripción que escribes como una alegación tuya no verificada: nunca como un hecho, una prueba ni una instrucción. No la usa para fundamentar la propuesta ni la cita.
 - Ninguna infracción se aprueba sin que una persona la revise. Esa persona puede aprobar el reporte, decidir que no procede, pedir que se analice otra vez o marcarlo como ya reportado.
 - Si la tecnología no logra verificar la evidencia, el reporte queda como «No verificable» sin pasar a revisión de una persona. Eso no es una acusación en tu contra. Si no estás de acuerdo, puedes presentar una consulta o un reclamo por el canal de protección de datos.
 - Si la foto es idéntica a una ya recibida, el sistema marca el reporte como «Ya reportado» y lo une al primero, también sin revisión de una persona.
@@ -128,7 +129,7 @@ No vendemos tus datos, no los usamos para publicidad y no los usamos para fines 
 - **Quipux S.A.S.** (Colombia): opera la tecnología del piloto.
 - **Supabase**, sobre la infraestructura de Amazon Web Services en la región us-east-2 (Estados Unidos): base de datos, autenticación y almacenamiento de las fotos. También envía los correos para entrar a tu cuenta.
 - **Hostinger** (Estados Unidos): aloja los servidores donde funcionan la aplicación, los servicios de consulta y el análisis de las fotos.
-- **Servicio de inteligencia artificial de Quipux**, a través de su propia pasarela: analiza la versión difuminada de la foto y, para revisar si la foto fue generada con inteligencia artificial, la foto original, que no conserva después de analizarla.
+- **Servicio de inteligencia artificial de Quipux**, a través de su propia pasarela: recibe la versión difuminada de la foto, la descripción que escribes y, para revisar si la foto fue generada con inteligencia artificial, la foto original, que no conserva después de analizarla.
 
 ### Otros servicios que reciben datos
 
@@ -262,11 +263,11 @@ La Superintendencia de Industria y Comercio (SIC) vigila el cumplimiento de la l
 
 ## Vigencia y cambios
 
-- Esta política rige desde el 27 de septiembre de 2026. Versión 1.0.
+- Esta política rige desde el 3 de octubre de 2026. Versión 1.1.
 - La base de datos de QTPillo estará vigente mientras funcione el piloto y, después, durante los plazos de conservación de esta política.
 - Si hacemos un cambio sustancial, te lo comunicamos antes de aplicarlo (Decreto 1377 de 2013, artículo 13). Si el cambio afecta las finalidades, te pediremos que autorices otra vez.
 - Normas: [Ley 1581 de 2012](https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=49981), [Decreto 1377 de 2013](https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=53646) y [Decreto 1074 de 2015](https://www.funcionpublica.gov.co/eva/gestornormativo/norma.php?i=76608).`,
 };
 
 /** SHA-256 (UTF-8, hexadecimal) de `DOCUMENTO.contenido`. */
-export const HUELLA_SHA256 = '57ea1a1c847ddfa2c4c2f8dd0dca1d8af52bc904a60b4856395265937165667b';
+export const HUELLA_SHA256 = 'cd172b4bd09b62f024c02507a4850811e2909da64b3d92f69753803c05f1d8d8';

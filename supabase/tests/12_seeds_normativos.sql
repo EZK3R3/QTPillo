@@ -314,12 +314,12 @@ select is((select count(*)::int from public.politicas_retencion where base_legal
           'las seis llevan el marcador [DEFAULT]: los plazos aun no tienen base legal confirmada');
 select ok((select bool_and(activa) from public.politicas_retencion), 'las seis estan activas');
 
-select is((select count(*)::int from public.avisos_legales), 2,
-          'dos avisos legales sembrados: 2026-09-v1 cerrado y 2026-09-v2');
-select is((select version from public.avisos_legales where vigente_hasta is null), '2026-09-v2',
-          'el aviso vigente es 2026-09-v2');
-select ok((select vigente_hasta is not null from public.avisos_legales where version = '2026-09-v1'),
-          '2026-09-v1 esta cerrado');
+select is((select count(*)::int from public.avisos_legales), 3,
+          'tres avisos legales sembrados: 2026-09-v1 y v2 cerrados, 2026-09-v3 vigente');
+select is((select version from public.avisos_legales where vigente_hasta is null), '2026-09-v3',
+          'el aviso vigente es 2026-09-v3');
+select ok((select vigente_hasta is not null from public.avisos_legales where version = '2026-09-v2'),
+          '2026-09-v2 esta cerrado');
 select ok((select contenido_md like '%Ley 1581 de 2012%' from public.avisos_legales where vigente_hasta is null),
           'el aviso vigente cita la Ley 1581 de 2012');
 

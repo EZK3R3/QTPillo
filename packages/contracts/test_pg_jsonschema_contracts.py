@@ -34,6 +34,7 @@ CONGELADOS_SHA256 = {
     "congelados/lote65/score_card.v3.json": "d14845cbca883d1c483cda3b5878ecf84d4401cbac387524b6f857f489725091",
     "congelados/lote68/senal_detalle.v1.json": "209b0563cee54d29747c940603b8744254b85d05dc3cad94587395f9b8c10e6f",
     "congelados/lote68/score_card.v3.json": "d14845cbca883d1c483cda3b5878ecf84d4401cbac387524b6f857f489725091",
+    "congelados/lote108/neurocnt_solicitud_evaluacion_normativa.v1.json": "1862262302d27fcff606c9757c9e9f72e10e500e5234b3e08b84187bbf79fe0b",
 }
 VALORES = [-0.5, 0, 0.25, 1, 1.5, "0.5", None, True, [0.5]]
 
@@ -74,7 +75,10 @@ def test_congelados_byte_a_byte():
         "config_pipeline_esquema": PAQUETE / "congelados/lote26/pipeline.v1.json",
         "senales_detalle_esquema": PAQUETE / "congelados/lote26/senal_detalle.v1.json",
     }
-    assert neurocnt_contracts.CONGELADOS == {"neurocnt_visual_salida_esquema": PAQUETE / "congelados/lote29/neurocnt_hechos_visuales.v1.json"}
+    assert neurocnt_contracts.CONGELADOS == {
+        "neurocnt_visual_salida_esquema": PAQUETE / "congelados/lote29/neurocnt_hechos_visuales.v1.json",
+        "neurocnt_evaluacion_entrada_esquema": PAQUETE / "congelados/lote108/neurocnt_solicitud_evaluacion_normativa.v1.json",
+    }
     assert backoffice_contracts.CONGELADOS == {
         "evidencias_detecciones_esquema": PAQUETE / "congelados/lote44/detecciones.v1.json",
         "evaluaciones_corridas_payload_esquema": PAQUETE / "congelados/lote44/evaluacion_corrida.v1.json",
@@ -87,8 +91,14 @@ def test_migracion_aplicada_se_reproduce_con_su_copia_congelada(generador):
     assert generador.MIGRATION.read_text(encoding="utf-8") == sql
     for constraint in generador.CONGELADOS:
         mapping = next(m for m in generador.MAPPINGS if m[2] == constraint)
-        assert sql_literal(mapped_schema(mapping, congelado=True, congelados=generador.CONGELADOS)) in sql
-        assert sql_literal(mapped_schema(mapping)) not in sql
+        frozen = sql_literal(mapped_schema(mapping, congelado=True, congelados=generador.CONGELADOS))
+        actual = sql_literal(mapped_schema(mapping))
+        assert frozen in sql
+        # A frozen copy normally differs from the current schema (a later migration replaced it with a
+        # different contract). When a later migration replaces the constraint without changing the
+        # embedded schema (lote 108 accepts v1-or-v2 while keeping the v1 literal frozen), they match.
+        if frozen != actual:
+            assert actual not in sql
         assert constraint not in generador.render_test()
 
 

@@ -20,9 +20,12 @@ MAPPINGS = [
  ('public.neurocnt_ejecuciones','capacidades_omitidas','neurocnt_omisiones_esquema','neurocnt_completado.v1','/properties/capacidades_omitidas','',True),
  ('public.neurocnt_ejecuciones','resultado_canonico','neurocnt_resultado_esquema','neurocnt_completado.v1','','resultado_canonico is null or ',True),
 ]
-# constraint -> schema file migration 29 was generated with; migration 46 replaces the constraint.
+# constraint -> schema file migration 29 was generated with. A later migration (lote 108) replaces
+# neurocnt_evaluacion_entrada_esquema to accept the forward-only v2 request; test 20 omits it and the
+# replacing migration's own test covers the current schema.
 CONGELADOS = {
  'neurocnt_visual_salida_esquema': Path(__file__).parent/'congelados/lote29/neurocnt_hechos_visuales.v1.json',
+ 'neurocnt_evaluacion_entrada_esquema': Path(__file__).parent/'congelados/lote108/neurocnt_solicitud_evaluacion_normativa.v1.json',
 }
 
 def render():

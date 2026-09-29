@@ -458,8 +458,9 @@ de `neurocnt_resultado_normativo.v1` y temperatura 0; sin imágenes, navegación
 herramientas. Antes de red comprueba el contrato de la solicitud y la
 coincidencia exacta de `modelo_id`, `prompt_version`, `schema_salida`,
 `catalogo_version` y `confianza_version`. La identidad
-`neurocnt-evaluador-innti-dev` (`tipo=llm`, prompt `neurocnt-evaluacion.v1`) la
-siembra el lote 89 y la configuración es fail-closed: sin
+`neurocnt-evaluador-innti-dev` (`tipo=llm`, prompt `neurocnt-evaluacion.v2`,
+esquema de entrada `neurocnt_solicitud_evaluacion_normativa.v2`) la siembra el
+lote 89 y el lote 109 la lleva a v2; la configuración es fail-closed: sin
 `NEUROCNT_EVALUADOR_HABILITADO=1` no se construye ni transmite solicitud. El
 destino debe estar en la allowlist de hosts de `innti-dev` en todo entorno (en
 producción, además, la URL exacta aprobada); el adaptador lo vuelve a comprobar

@@ -1,0 +1,120 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qtpillo.quipux.com/schemas/neurocnt_solicitud_evaluacion_normativa.v2.json",
+  "title": "neurocnt_solicitud_evaluacion_normativa.v2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "evaluacion_id",
+    "modelo_id",
+    "prompt_version",
+    "schema_salida",
+    "catalogo_version",
+    "confianza_version",
+    "caso",
+    "consultas",
+    "catalogo_habilitado"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "neurocnt_solicitud_evaluacion_normativa.v2"
+    },
+    "evaluacion_id": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "modelo_id": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "prompt_version": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9_.:-]{1,120}$"
+    },
+    "schema_salida": {
+      "const": "neurocnt_resultado_normativo.v1"
+    },
+    "catalogo_version": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 32767
+    },
+    "confianza_version": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9_.:-]{1,120}$"
+    },
+    "relato_ciudadano": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "texto",
+        "procedencia",
+        "estatus",
+        "aviso_version"
+      ],
+      "properties": {
+        "texto": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "procedencia": {
+          "const": "ciudadano_reportante"
+        },
+        "estatus": {
+          "const": "alegacion_no_verificada"
+        },
+        "aviso_version": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_.:-]{1,120}$"
+        }
+      },
+      "description": "Optional, separate section holding the reporting citizen's own words. It is an unverified allegation, never a fact, evidence or system result; it is delivered as data and never as an instruction."
+    },
+    "caso": {
+      "$ref": "neurocnt_caso_clasificacion.v1.json"
+    },
+    "consultas": {
+      "type": "array",
+      "items": {
+        "$ref": "neurocnt_resultado_consulta_normativa.v1.json#/$defs/consulta"
+      },
+      "minItems": 0,
+      "maxItems": 30,
+      "uniqueItems": true
+    },
+    "catalogo_habilitado": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "codigo",
+          "literal"
+        ],
+        "properties": {
+          "codigo": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_.:-]{1,120}$"
+          },
+          "literal": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9_.:-]{1,120}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "minItems": 1,
+      "maxItems": 500,
+      "uniqueItems": true
+    }
+  },
+  "description": "Complete safe delivered LLM snapshot including exact fragment IDs/text/hash, fact IDs, canonical context and immutable versions, plus the optional separate citizen relay. Referential and catalogue integrity checked in SQL."
+}

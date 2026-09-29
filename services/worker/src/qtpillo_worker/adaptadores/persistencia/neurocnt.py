@@ -81,6 +81,8 @@ class RepositorioNeuroCNT(Protocol):
 
     def contexto_canonico(self, reporte_id: str) -> dict[str, Any]: ...
 
+    def relato_autorizado(self, reporte_id: str) -> dict[str, Any]: ...
+
     def extraccion_confirmada(
         self, ejecucion_id: str, *, paso_clave: str = "principal",
     ) -> dict[str, Any] | None: ...
@@ -389,6 +391,28 @@ class RepositorioNeuroCNTPostgres:
             "disponible": True,
             "ciudad_id": str(ciudad),
             "fecha_hora_local": local.isoformat(timespec="microseconds"),
+        }
+
+    def relato_autorizado(self, reporte_id: str) -> dict[str, Any]:
+        """Descripción del reporte y versión del aviso que el ciudadano aceptó, sin PII adicional.
+
+        La versión del aviso sale de `avisos_legales.version` (la fila que el reporte referencia con
+        `aviso_legal_id`); es lo que decide si la finalidad IA-relato quedó declarada y autorizada.
+        """
+        with self._fase("neurocnt_relato") as cur:
+            self._ejecutar(cur, """
+                select r.descripcion_ciudadano as texto, a.version as aviso_version
+                  from public.reportes r
+                  join public.avisos_legales a on a.id = r.aviso_legal_id
+                 where r.id = %s::uuid
+            """, (reporte_id,))
+            fila = _fila_cursor(cur)
+        if fila is None:
+            return {"texto": None, "aviso_version": None}
+        texto = fila.get("texto")
+        return {
+            "texto": texto if isinstance(texto, str) else None,
+            "aviso_version": fila.get("aviso_version"),
         }
 
     def extraccion_confirmada(
@@ -740,6 +764,7 @@ class RepositorioNeuroCNTMemoria:
         self._contexto: dict[str, Any] = {
             "disponible": False, "ciudad_id": None, "fecha_hora_local": None,
         }
+        self._relato: dict[str, Any] = {"texto": None, "aviso_version": None}
 
     # --- utilidades de fixture ---------------------------------------------
     def sembrar_modelo(
@@ -769,6 +794,9 @@ class RepositorioNeuroCNTMemoria:
 
     def sembrar_contexto(self, contexto: dict[str, Any]) -> None:
         self._contexto = dict(contexto)
+
+    def sembrar_relato(self, texto: str | None, aviso_version: str | None) -> None:
+        self._relato = {"texto": texto, "aviso_version": aviso_version}
 
     def sembrar_consulta(
         self, *, ejecucion_id: str, fuente_id: str, estado: str = "completada",
@@ -1001,6 +1029,9 @@ class RepositorioNeuroCNTMemoria:
 
     def contexto_canonico(self, reporte_id: str) -> dict[str, Any]:
         return dict(self._contexto)
+
+    def relato_autorizado(self, reporte_id: str) -> dict[str, Any]:
+        return dict(self._relato)
 
     def extraccion_confirmada(
         self, ejecucion_id: str, *, paso_clave: str = "principal",

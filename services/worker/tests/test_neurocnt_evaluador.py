@@ -605,7 +605,7 @@ def test_preflight_deshabilitado_no_abre_request() -> None:
 
 def test_preflight_contrato_invalido_no_abre_request() -> None:
     solicitud = dict(_solicitud())
-    solicitud["schema_version"] = "neurocnt_solicitud_evaluacion_normativa.v2"
+    solicitud["schema_version"] = "neurocnt_solicitud_evaluacion_normativa.v9"
     requests: list[httpx.Request] = []
     adaptador = _adaptador(
         transporte=httpx.MockTransport(lambda request: requests.append(request) or _respuesta(_resultado("fallida", [])))

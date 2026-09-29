@@ -259,6 +259,7 @@ def main():
     parser.add_argument("--validate-export", type=Path)
     args = parser.parse_args()
     from neurocnt_contracts import MAPPINGS as NEUROCNT_MAPPINGS, check as check_neurocnt
+    import evaluacion_relato_contracts
     import backoffice_contracts
     import pg_jsonschema_contracts
     import recaptura_contracts
@@ -328,6 +329,7 @@ def main():
     assert SQL_TEST.read_text(encoding="utf-8") == render_test(), "pgTAP contract drift"
     sync_forward_pipeline_constraint()
     check_neurocnt()
+    evaluacion_relato_contracts.check()
     generated = backoffice_contracts.check()
     pg_jsonschema_contracts.check()
     recaptura_contracts.check(write=args.write)

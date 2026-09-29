@@ -51,7 +51,7 @@ FUENTE_URL = f"https://{FUENTE_DOMINIO}/ley"
 CLAVE_EJECUCION = "t91-ejecucion"
 FRAGMENTO = "El articulo C.24 exige el uso del casco protector."
 PROMPT_VLM = "neurocnt-percepcion.v2"
-PROMPT_EVALUADOR = "neurocnt-evaluacion.v1"
+PROMPT_EVALUADOR = "neurocnt-evaluacion.v2"
 
 
 #: Hosts admitidos para la base de prueba: solo el equipo local.

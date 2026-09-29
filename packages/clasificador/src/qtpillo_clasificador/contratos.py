@@ -35,6 +35,20 @@ CONTRATOS: tuple[str, ...] = (
     "error",
 )
 
+#: Logical name of the forward-only v2 evaluation request; the v1 contract stays published beside it.
+CONTRATO_SOLICITUD_EVALUACION_V2 = "solicitud_evaluacion_normativa_v2"
+
+#: Published `schema_version` constants of the evaluation request, one per contract generation.
+SCHEMA_VERSION_SOLICITUD_EVALUACION_V1 = "neurocnt_solicitud_evaluacion_normativa.v1"
+SCHEMA_VERSION_SOLICITUD_EVALUACION_V2 = "neurocnt_solicitud_evaluacion_normativa.v2"
+
+#: Logical contract name -> published file name. Every v1 contract keeps its historical name; the
+#: v2 evaluation request is a sibling file, never a rewrite of v1.
+ARCHIVOS: dict[str, str] = {
+    **{nombre: f"neurocnt_{nombre}.v1.json" for nombre in CONTRATOS},
+    CONTRATO_SOLICITUD_EVALUACION_V2: "neurocnt_solicitud_evaluacion_normativa.v2.json",
+}
+
 #: Vocabulario cerrado de capacidades (orden estable de la partición).
 CLAVES_CAPACIDADES: tuple[str, ...] = (
     "hechos_visuales",
@@ -137,9 +151,10 @@ def ruta_esquemas() -> Path:
 
 
 def _archivo(nombre: str) -> Path:
-    if nombre not in CONTRATOS:
+    archivo = ARCHIVOS.get(nombre)
+    if archivo is None:
         raise ContratoInvalido(detalle={"contrato": nombre})
-    return ruta_esquemas() / f"neurocnt_{nombre}.v1.json"
+    return ruta_esquemas() / archivo
 
 
 @cache
@@ -150,7 +165,7 @@ def cargar_esquema(nombre: str) -> dict[str, Any]:
 
 @cache
 def _registro() -> tuple[dict[str, dict[str, Any]], Registry]:
-    esquemas = {nombre: cargar_esquema(nombre) for nombre in CONTRATOS}
+    esquemas = {nombre: cargar_esquema(nombre) for nombre in ARCHIVOS}
     registro = Registry().with_contents((esquema["$id"], esquema) for esquema in esquemas.values())
     return esquemas, registro
 
@@ -182,6 +197,20 @@ def validar_contrato(nombre: str, payload: Mapping[str, Any]) -> Mapping[str, An
     if errores:
         raise ContratoInvalido(detalle={"contrato": nombre, "errores": describir_errores(errores)})
     return payload
+
+
+def validar_solicitud_evaluacion(payload: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Valida la solicitud de evaluación por su `schema_version` declarado (v1 o v2).
+
+    v1 sigue leyéndose para las evaluaciones históricas; v2 es la generación vigente. Una versión
+    desconocida o ausente se rechaza con código de contrato, sin eco del valor.
+    """
+    version = payload.get("schema_version") if isinstance(payload, Mapping) else None
+    if version == SCHEMA_VERSION_SOLICITUD_EVALUACION_V1:
+        return validar_contrato("solicitud_evaluacion_normativa", payload)
+    if version == SCHEMA_VERSION_SOLICITUD_EVALUACION_V2:
+        return validar_contrato(CONTRATO_SOLICITUD_EVALUACION_V2, payload)
+    raise ContratoInvalido(detalle={"contrato": "solicitud_evaluacion_normativa", "campo": "schema_version"})
 
 
 def _texto(valor: object) -> str:
@@ -384,10 +413,14 @@ def componer_caso(
 
 
 __all__ = [
+    "ARCHIVOS",
     "CLAVES_CAPACIDADES",
+    "CONTRATO_SOLICITUD_EVALUACION_V2",
     "CONTRATOS",
     "MENSAJES_SEGUROS",
     "MOTIVOS",
+    "SCHEMA_VERSION_SOLICITUD_EVALUACION_V1",
+    "SCHEMA_VERSION_SOLICITUD_EVALUACION_V2",
     "VERSION_REGLAS",
     "CapacidadesInvalidas",
     "ConsultaInvalida",
@@ -407,4 +440,5 @@ __all__ = [
     "validador",
     "validar_contrato",
     "validar_particion_capacidades",
+    "validar_solicitud_evaluacion",
 ]

@@ -48,7 +48,7 @@ FUENTE_URL = f"https://{FUENTE_DOMINIO}/ley"
 CLAVE_VLM = "neurocnt-vlm-innti-dev"
 CLAVE_EVALUADOR = "neurocnt-evaluador-innti-dev"
 PROMPT_VLM = "neurocnt-percepcion.v2"
-PROMPT_EVALUADOR = "neurocnt-evaluacion.v1"
+PROMPT_EVALUADOR = "neurocnt-evaluacion.v2"
 
 
 # ---------------------------------------------------------------------------

@@ -458,3 +458,29 @@ Cierre de tres bloqueantes del arnés, sin cambios de esquema ni de contratos:
   evidencia, y exige `desvio_snapshot.iguales` y `senales_evaluadas_min ≥
   perfil.minimo_senales` en `recorrido_conforme`. Pruebas negativas en
   `test_pipeline_e2e_cli.py` (desvío de snapshot y piso de señales incumplido).
+
+## Evidencia del CA-relato-ciudadano-evaluador-neurocnt
+
+Cambio aditivo sobre el evaluador normativo: el relato del ciudadano entra como apartado
+opcional de la solicitud v2, con contrato nuevo al lado de v1 (nunca reescrito), identidad
+del evaluador a prompt v2 (misma clave) y aviso `2026-09-v3` con política 1.1.
+
+| Verificación | Comando | Resultado |
+|---|---|---|
+| Contratos (v2 registrado, migración 108 sin deriva, test 20 regenerado) | `uv run --frozen python -m pytest packages/contracts -q` | verde |
+| Núcleo (puerta, apartado, cita al relato depurada) | `uv run --frozen python -m pytest packages/clasificador -q` | verde |
+| Adaptador y smoke (entrega, inyección/PII inertes, versionado) | `uv run --frozen python -m pytest services/worker/tests/test_neurocnt_evaluador*.py -m "not integracion" -q` | verde |
+| Orquestación (puerta por aviso, persistencia v2, no-entrega a otros consumidores) | `uv run --frozen python -m pytest services/worker/tests/test_neurocnt_relato_orquestacion.py services/worker/tests/test_neurocnt_operacion.py -m "not integracion" -q` | verde |
+| Contrato de la base (v1-o-v2) | `supabase db reset` + `supabase test db` (test 98) | verde: migraciones 108/109/110 aplican limpias y el pgTAP 98 pasa |
+| Identidad v2 (idempotencia, colisión) | `supabase test db` (tests 67 y 99) | verde: 4325/4325 pgTAP, incluidos 67, 99, 77 y 12 |
+| Aviso v3 y reconsentimiento | `supabase test db` (test 77 actualizado a v3) | verde: la huella de `2026-09-v3` coincide y el reconsentimiento exige v3 |
+| Política 1.1 (huella y texto) | `pnpm --filter web test --watch=false --include src/app/funcionalidades/privacidad/contenido/politica-privacidad.spec.ts` | verde: 13/13 |
+| Reconsentimiento web | `pnpm --filter web test --watch=false --include src/app/funcionalidades/captura/servicios/cola-offline.reconsentimiento.spec.ts` | verde: 7/7 |
+| Web completa, lint y build | `pnpm --filter web test --watch=false`, `pnpm --filter web lint`, `pnpm --filter web check` | test: 85 fallas preexistentes de entorno (localStorage no disponible en este Node) idénticas a la línea base, +1 prueba nueva verde; lint y check verdes |
+| E2E legal (Playwright) | `pnpm --filter web e2e` | pendiente reproducible: exige servidor y `apps/web/.env`; el aviso v3 y el reconsentimiento ya se cubren por pgTAP 77 y las specs unitarias |
+
+Los 14 criterios del CA se mapean a los comandos de arriba. Las suites Python, las puertas de
+Supabase local y las specs web focalizadas se ejecutaron y quedaron verdes; las 85 fallas web de la
+corrida completa son de entorno (idénticas a la línea base sin este cambio). El E2E legal queda como
+pendiente reproducible con dueño (el desarrollador) y pasos exactos, sin presentar el smoke offline
+como comprobación real.

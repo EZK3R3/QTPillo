@@ -23,6 +23,22 @@ PAR_FUERA_CATALOGO = "par_fuera_del_catalogo_habilitado"
 HECHO_NO_ENTREGADO = "hecho_no_entregado"
 SIN_HECHO_DETERMINADO = "sin_hecho_determinado"
 SOPORTE_NO_ENTREGADO = "soporte_no_entregado"
+#: La candidata cita el relato del ciudadano como fundamento: nunca es hecho ni soporte.
+CITA_RELATO_NO_PERMITIDA = "cita_al_relato_como_fundamento"
+
+#: Nombre del apartado del relato; su sola mención en el texto de una candidata delata el uso indebido.
+_APARTADO_RELATO = "relato_ciudadano"
+
+
+def _cita_el_relato(candidata: Mapping[str, Any]) -> bool:
+    """`True` si el texto de la candidata nombra el apartado del relato como fundamento.
+
+    El contrato de salida no admite referencias estructurales al relato; la única forma de citarlo es
+    nombrarlo en la explicación o en una incertidumbre. Se compara solo el token del apartado, sin
+    conservar ni devolver el texto.
+    """
+    textos = [candidata.get("explicacion"), *(candidata.get("incertidumbres") or [])]
+    return any(isinstance(texto, str) and _APARTADO_RELATO in texto.lower() for texto in textos)
 
 _CLAVE_POR_CAPACIDAD: dict[str, str] = {
     "casco": "conductor.casco",
@@ -269,6 +285,7 @@ def depurar_candidatas(solicitud: Mapping[str, Any], resultado: Mapping[str, Any
     caso = solicitud["caso"]
     consultas_entregadas = solicitud.get("consultas") or []
     catalogo_habilitado = solicitud.get("catalogo_habilitado") or []
+    con_relato = isinstance(solicitud.get("relato_ciudadano"), Mapping)
 
     supervivientes: list[Mapping[str, Any]] = []
     rechazos: list[RechazoCandidata] = []
@@ -279,6 +296,8 @@ def depurar_candidatas(solicitud: Mapping[str, Any], resultado: Mapping[str, Any
             consultas_entregadas=consultas_entregadas,
             catalogo_habilitado=catalogo_habilitado,
         )
+        if con_relato and _cita_el_relato(candidata):
+            motivos.append(CITA_RELATO_NO_PERMITIDA)
         if motivos:
             rechazos.append(RechazoCandidata(codigo=str(candidata.get("codigo")), motivos=tuple(motivos)))
         else:
@@ -301,6 +320,7 @@ def depurar_candidatas(solicitud: Mapping[str, Any], resultado: Mapping[str, Any
 
 
 __all__ = [
+    "CITA_RELATO_NO_PERMITIDA",
     "HECHO_NO_ENTREGADO",
     "PAR_FUERA_CATALOGO",
     "SIN_HECHO_DETERMINADO",

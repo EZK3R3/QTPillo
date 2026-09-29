@@ -17,7 +17,7 @@ export const CLAVE_PRIVACIDAD = 'qtpillo.privacidad';
  * Versión vigente de la Política de tratamiento de datos personales: se registra con cada decisión y es la `version`
  * del documento publicado en `/privacidad/politica` (su spec lo comprueba).
  */
-export const VERSION_POLITICA_PRIVACIDAD = '1.0';
+export const VERSION_POLITICA_PRIVACIDAD = '1.1';
 
 export interface DecisionPrivacidad {
   readonly esquema: 1;

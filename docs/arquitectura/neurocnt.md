@@ -59,8 +59,9 @@ siendo responsabilidad de la posición 7.
 El worker ya dispone de `NeuroCNTEvaluadorInntiDev`, una implementación concreta
 de `ProveedorEvaluacion` que permanece separada de la orquestación durable. La
 identidad `neurocnt-evaluador-innti-dev` (`tipo=llm`, revisión
-`innti-dev+prompt:neurocnt-evaluacion.v1`, prompt `neurocnt-evaluacion.v1`,
-catálogo de hechos 1, confianza `confianza-informativa.v1`) es distinta de la
+`innti-dev+prompt:neurocnt-evaluacion.v2`, prompt `neurocnt-evaluacion.v2`,
+catálogo de hechos 1, confianza `confianza-informativa.v1`, esquema de entrada
+`neurocnt_solicitud_evaluacion_normativa.v2`) es distinta de la
 fila shadow `innti-dev` y de la identidad VLM. La configuración es fail-closed:
 sin habilitación explícita no se construye ni transmite solicitud, y habilitada
 exige URL, UUID de modelo y credencial; el host debe ser el del gateway de
@@ -83,6 +84,26 @@ registra en el evento el conteo y las referencias `(consulta_id, orden)` —nunc
 el texto— y agrega el marcador fijo `instruccion_embebida_descartada` a las
 `incertidumbres` de cada candidata (dedupe exacto; con veinte incertidumbres se
 omite el agregado). La evaluación continúa en todos los casos.
+
+### Relato del ciudadano en la evaluación (CA-relato-ciudadano-evaluador-neurocnt)
+
+El relato del ciudadano es un apartado opcional `relato_ciudadano` de la
+solicitud de evaluación v2, hermano de `caso`/`consultas`/`catalogo_habilitado`
+—nunca dentro del caso canónico—, con `texto` (1..500, entregado completo),
+`procedencia = ciudadano_reportante`, `estatus = alegacion_no_verificada` y
+`aviso_version`. La orquestación lo adjunta solo si el aviso que el reporte
+aceptó declara la finalidad IA-relato (versión `2026-09-v3` o posterior) y el
+texto no es blanco; sin relato, con aviso anterior o texto blanco, la solicitud
+sale como v2 sin el apartado y la evaluación continúa igual. El prompt v2 lo
+declara dato no confiable y nunca instrucción; la detección de instrucciones usa
+la misma lista de patrones sobre `relato_ciudadano.texto` (referencia
+`(evaluacion_id, relato)` sin copiar el texto) y el descarte de contenido por
+candidata cubre también la copia del relato a `explicacion` o `incertidumbres`.
+El relato no fundamenta: el núcleo rechaza la candidata que lo cita como hecho o
+soporte y el contrato de salida no admite referencias al apartado. El esquema de
+entrada de la base es la unión de v1 y v2 (lote 108) y la identidad pasa a
+prompt v2 (lote 109); las evaluaciones v1 históricas siguen siendo legibles y
+atribuibles.
 
 La respuesta se verifica dos veces. Un defecto de forma o contrato rechaza la
 respuesta completa (`neurocnt_evaluador_salida_invalida`); el contenido se

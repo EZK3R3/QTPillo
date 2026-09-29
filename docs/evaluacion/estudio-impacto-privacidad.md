@@ -116,7 +116,7 @@ Criterios de la Circular 002 de 2024, instrucción I: idoneidad, necesidad (no e
 | Ubicación exacta | Sitúa el hecho (estacionamiento, zona de pico y placa) | Una zona aproximada restaría valor probatorio | `reportes.ubicacion` se reduce a ≈100 m al purgar; la copia de `evidencias.exif_saneado` no | Purgar también el EXIF saneado (SI-01) y evaluar reducir la ubicación al cerrar el caso |
 | Huella del dispositivo | Permite un límite por dispositivo | Limitar por IP castigaría a quienes comparten IP (CGNAT móvil) | Truncada a 32 hex, sin valores en claro | Anularla al purgar (R11) |
 | Metadatos de la captura | Contrastan EXIF, dispositivo y cámara | Sin ellos crece el fraude por recaptura o edición | UA Client Hints en lugar del User-Agent completo; marca y modelo se eliminan de `metadatos_captura` al purgar | Eliminarlos también de `evidencias.exif_saneado` (SI-01) |
-| Descripción libre | Aporta contexto | Es opcional | Aviso de no incluir datos personales; se anula al purgar | — |
+| Descripción libre (relato del ciudadano) | Aporta contexto y la alegación de quien reporta; desde el CA-relato-ciudadano-evaluador-neurocnt la IA la analiza para proponer el código | Es opcional, y solo entra a la evaluación si el aviso aceptado declara esa finalidad (aviso `2026-09-v3`) | Apartado separado tratado como alegación no verificada, nunca como hecho ni instrucción; se entrega completo, no fundamenta la propuesta y se anula al purgar; aviso de no incluir datos personales | — |
 | Placa del vehículo reportado | La autoridad necesita identificar el vehículo | Sin placa no hay proceso posible | En claro solo en el backoffice y para integraciones con permiso expreso | Limitar su entrega por integración a expedientes aprobados |
 | VLM sobre la derivada redactada | Propone el código | Usar el original expondría a terceros | Se usa la versión difuminada | — |
 | Detección de imagen generada sobre el original | Detecta evidencia sintética | La derivada alteraría el análisis | Retención cero registrada hasta 2026-12-31 | Exigir `zdr_contrato` en la base (SI-03) y confirmar el país de los modelos |
@@ -149,6 +149,7 @@ Escalas. Probabilidad: baja (poco probable en el piloto), media (puede ocurrir),
 | R16 | Derecho de acceso frente a la reserva del resultado del análisis: la app no muestra el score; la Ley 1581 (art. 14) obliga a suministrar toda la información vinculada al titular y la Circular 002 de 2024 (instrucción VII) exige informar sobre el tratamiento «en cualquier momento y sin restricciones» | Ciudadano | media | medio | medio | La política ofrece una consulta que incluye ese resultado | medio |
 | R17 | Derechos sin procedimiento en el sistema: no existe función para suprimir o anonimizar un reporte a pedido del titular, marcar «reclamo en trámite» (Ley 1581 art. 15 num. 2) ni validar la identidad de una sesión anónima; el administrador no tiene UPDATE sobre `reportes` (`modelo-datos.md`) | Ciudadano | alta | medio | alto | Ninguna | **alto** |
 | R18 | Deriva de configuración frente a un aviso inmutable: cambiar `politicas_retencion` (el administrador puede hacerlo sin despliegue) o el modo de retención del proveedor de IA deja desactualizado el aviso ya aceptado | Todos | media | medio | medio | Regla de operación: ese cambio exige publicar otra versión del aviso y de la política (A21) | bajo (si se aplica la regla) |
+| R19 | Relato del ciudadano: manipulación del texto para orientar la propuesta, exposición de PII no redactada al proveedor de IA y uso del relato como fundamento | Ciudadano, terceros | media | medio | medio | Apartado separado tratado como dato no confiable; puerta por la versión de aviso aceptada; detección de instrucciones con la misma lista y marcador `instruccion_embebida_descartada`; inmunidad de resultado (las candidatas salen solo del catálogo y de hechos/fragmentos entregados); prohibición de citar el relato como hecho o soporte; descarte de la candidata que copia su texto; minimización (solo la fase de evaluación lo recibe) y purga con el expediente; aviso `2026-09-v3` y política 1.1 que declaran la finalidad y el proveedor | medio |
 
 ## 6. Medidas
 
@@ -156,6 +157,7 @@ Escalas. Probabilidad: baja (poco probable en el piloto), media (puede ocurrir),
 |---|---|---|---|
 | Difuminado de rostros y placas de terceros con EgoBlur Gen2; la redactada es la vista por defecto | R03 | Worker (derivada `redactada`); visor del expediente | implementada [verificar: tasa de fallos] |
 | Minimización: Client Hints en lugar del User-Agent completo, huella truncada, GPS solo en el original y en el EXIF saneado, descripción opcional con advertencia, placas enmascaradas fuera del backoffice | R01, R03, R04 | Captura web; `metadatos_captura.v1` | implementada |
+| Relato del ciudadano como dato no confiable: apartado separado `relato_ciudadano` de la solicitud v2, puerta por la versión de aviso aceptada, detección de instrucciones con marcador seguro, inmunidad de resultado, prohibición de citarlo como hecho o soporte, minimización (solo la evaluación lo recibe) y purga con el expediente | R19 | `packages/clasificador` (núcleo), `services/worker` (adaptador y orquestación), lote 108 (contrato v1-o-v2), lote 109 (identidad v2), aviso `2026-09-v3` (lote 110) y política 1.1 | implementada |
 | RLS deny-by-default con grants explícitos en `public` y `antifraude`; rol en tabla; `qtpillo_worker` sin BYPASSRLS | R10, R13 | Lotes 13 y 14 | implementada |
 | Retención automática diaria con eventos en la cadena | R11 | `ejecutar_retencion()` (lote 96) y jobs de pg_cron | parcial (ver R11 y SI-01) |
 | k-anonimato: supresión de celdas con n < k, k ≥ 5 | R01 | Mapa de calor (`k_minimo`); estadísticas públicas por instantánea horaria con supresión complementaria (lote 99) | implementada |
@@ -231,6 +233,7 @@ El tratamiento es idóneo y razonable para la finalidad de recibir reportes ciud
 | rol | nombre | fecha |
 |---|---|---|
 | Elaboró | Equipo del piloto QTPillo (contenido del programa y revisión adversaria de QTPILLO-AUDITOR) | 2026-09-27 |
+| Actualizó (relato del ciudadano en la evaluación) | CA-relato-ciudadano-evaluador-neurocnt: aviso `2026-09-v3`, política 1.1, contrato v2, identidad prompt v2 y defensas (R19) | 2026-10-03 |
 | Revisó (protección de datos) | [pendiente] | — |
 | Aprobó (responsable del tratamiento) | [pendiente] | — |
 
