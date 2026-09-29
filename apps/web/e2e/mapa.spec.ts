@@ -8,7 +8,8 @@ import { CIUDAD_SINTETICA, MAPA_CALOR_SINTETICO, MAPA_CALOR_VACIO, claveSesion, 
 import { emularEsquema } from './fixtures/esquema';
 
 /**
- * E3 — mapa de calor y series (`/backoffice/mapa`, DA-13 a DA-15) SIN datos reales y SIN iniciar sesión:
+ * E3 — mapa de calor y series (`/backoffice/mapa?vista=celdas`, pestaña «Celdas»; DA-13 a DA-15) SIN datos reales y
+ * SIN iniciar sesión (la pestaña por defecto, «Territorios», la cubre `mapa-territorial.spec.ts`):
  * la sesión del validador se inyecta en localStorage con un JWT sintético y PostgREST se responde con los
  * fixtures de `fixtures/mapa-calor.ts`. Comprueba filtros por defecto y bloqueo de filtros inválidos (sin
  * llamada a la base), argumentos exactos de las RPC, `k-minimo` de `meta`, aviso de supresión con ese k,
@@ -18,9 +19,14 @@ import { emularEsquema } from './fixtures/esquema';
  */
 
 const expect = expectBase.configure({ timeout: 20_000 });
+// Con un build de producción el service worker de Angular responde toda petición desde su propio contexto y
+// `page.route` deja de verla: bloquearlo mantiene todo interceptado (con `ng serve` no hay service worker).
+test.use({ serviceWorkers: 'block' });
 const IMPACTOS_SERIOS = new Set(['serious', 'critical']);
 /** Único host externo permitido: el proyecto Supabase (sin teselas; las fuentes salen del propio origen). */
 const HOSTS_PERMITIDOS = /(^|\.)supabase\.co$/;
+/** La vista hexagonal es la pestaña «Celdas»: sin `?vista=celdas`, `/backoffice/mapa` abre «Territorios». */
+const RUTA_CELDAS = '/backoffice/mapa?vista=celdas';
 
 function leerEnv(ruta: string): Record<string, string> {
   if (!existsSync(ruta)) return {};
@@ -34,9 +40,10 @@ function leerEnv(ruta: string): Record<string, string> {
   return valores;
 }
 
+// Como scripts/generar-environment.mjs: primero apps/web/.env y, si falta, el entorno del proceso.
 const web = leerEnv(resolve(process.cwd(), '.env'));
-const URL_SUPABASE = web['PUBLIC_SUPABASE_URL'] ?? '';
-const configurado = Boolean(URL_SUPABASE && web['PUBLIC_SUPABASE_ANON_KEY']);
+const URL_SUPABASE = web['PUBLIC_SUPABASE_URL'] || process.env['PUBLIC_SUPABASE_URL'] || '';
+const configurado = Boolean(URL_SUPABASE && (web['PUBLIC_SUPABASE_ANON_KEY'] || process.env['PUBLIC_SUPABASE_ANON_KEY']));
 const CREDENCIALES = leerEnv(resolve(process.cwd(), '..', '..', '.env.web-e2e.local'));
 const tieneValidador = Boolean(CREDENCIALES['E2E_VALIDADOR_EMAIL'] && CREDENCIALES['E2E_VALIDADOR_PASSWORD']);
 
@@ -70,7 +77,9 @@ test.describe('mapa de calor y series con datos interceptados (E3)', () => {
     await inyectarSesion(page);
     const registro = await interceptarMapa(page);
 
-    await page.goto('/backoffice/mapa');
+    await page.goto(RUTA_CELDAS);
+    await expect(page.getByTestId('pantalla-mapa-vistas')).toHaveAttribute('data-vista', 'celdas');
+    await expect(page.getByTestId('tab-mapa-celdas')).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByTestId('pantalla-mapa')).toBeVisible();
     await expect(page.getByTestId('rol-actual')).toHaveText('Validador');
     await expect(page.getByTestId('nav-mapa')).toHaveAttribute('aria-current', 'page');
@@ -170,6 +179,7 @@ test.describe('mapa de calor y series con datos interceptados (E3)', () => {
     expect(registro.escrituras).toEqual([]);
     expect(registro.authRed).toEqual([]);
     expect(registro.sinFixture).toEqual([]);
+    expect(registro.noPrevistas, 'peticiones a Supabase que ninguna ruta atiende').toEqual([]);
     expect([...registro.hostsExternos].filter((h) => !HOSTS_PERMITIDOS.test(h))).toEqual([]);
     expect(errores).toEqual([]);
 
@@ -182,7 +192,7 @@ test.describe('mapa de calor y series con datos interceptados (E3)', () => {
   test('sin celdas publicables muestra el estado vacío honesto con el k_minimo y las celdas suprimidas', async ({ page }) => {
     await inyectarSesion(page);
     const registro = await interceptarMapa(page, { mapa: MAPA_CALOR_VACIO, serie: [] });
-    await page.goto('/backoffice/mapa');
+    await page.goto(RUTA_CELDAS);
     await expect(page.getByTestId('filtro-ciudad')).toHaveValue(CIUDAD_SINTETICA.codigo_dane);
     await page.getByTestId('btn-aplicar-filtros').click();
 
@@ -194,12 +204,13 @@ test.describe('mapa de calor y series con datos interceptados (E3)', () => {
     expect(registro.mapa).toHaveLength(1);
     expect(registro.mapa[0]).not.toHaveProperty('p_estados');
     expect(registro.mapa[0]).not.toHaveProperty('p_codigos');
+    expect(registro.noPrevistas).toEqual([]);
   });
 
   test('una respuesta con forma inesperada no dibuja nada y muestra MAP-FORMA', async ({ page }) => {
     await inyectarSesion(page);
-    await interceptarMapa(page, { mapa: { ...MAPA_CALOR_SINTETICO, puntos: [[-75.58, 6.22]] } });
-    await page.goto('/backoffice/mapa');
+    const registro = await interceptarMapa(page, { mapa: { ...MAPA_CALOR_SINTETICO, puntos: [[-75.58, 6.22]] } });
+    await page.goto(RUTA_CELDAS);
     await expect(page.getByTestId('filtro-ciudad')).toHaveValue(CIUDAD_SINTETICA.codigo_dane);
     await page.getByTestId('btn-aplicar-filtros').click();
 
@@ -207,6 +218,7 @@ test.describe('mapa de calor y series con datos interceptados (E3)', () => {
     await expect(page.getByTestId('mapa-calor')).toHaveCount(0);
     await expect(page.getByTestId('k-minimo')).toHaveCount(0);
     await expect(page.getByTestId('grafica-serie')).toBeVisible();
+    expect(registro.noPrevistas).toEqual([]);
   });
 });
 
@@ -223,7 +235,7 @@ test.describe('mapa de calor contra qtpillo-development (solo con credenciales e
       if (!/^(localhost|127\.0\.0\.1)$/.test(host)) hosts.add(host);
     });
 
-    await page.goto('/entrar?volver=%2Fbackoffice%2Fmapa');
+    await page.goto(`/entrar?volver=${encodeURIComponent(RUTA_CELDAS)}`);
     await page.getByTestId('input-correo').fill(CREDENCIALES['E2E_VALIDADOR_EMAIL'] ?? '');
     await page.getByTestId('input-contrasena').fill(CREDENCIALES['E2E_VALIDADOR_PASSWORD'] ?? '');
     await page.getByTestId('btn-entrar').click();

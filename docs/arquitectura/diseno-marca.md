@@ -189,6 +189,15 @@ Fuente única de verdad. Dónde viven en el código y cómo se comprueban: §3.3
       "info":    { "fg": "#0F6C77", "bg": "#E3F4F6", "fill": "#61C7D0" },
       "neutral": { "fg": "#6B6B6B", "bg": "#F0F0F3", "fill": "#AEABAB" }
     },
+    "mapa":    {
+      "sec":       { "1": "#EDA759", "2": "#E68931", "3": "#DA6912", "4": "#C74C09", "5": "#AD3617", "6": "#8B2419" },
+      "div":       { "neg_3": "#2953A5", "neg_2": "#4C82C6", "neg_1": "#83B1E1", "cero": "#D0CFD2",
+                     "pos_1": "#E29967", "pos_2": "#CF5B28", "pos_3": "#A12D1A" },
+      "suprimido": { "fill": "#C5C2CB", "trama": "#65616D" },
+      "sin_datos": "#E8E7EB",
+      "borde":     { "default": "#FFFFFF", "seleccion": "#211C33" },
+      "resalte":   "#FFFFFF"
+    },
     "contraste_alto": {
       "claro": {
         "text":    { "default": "#211C33", "body": "#211C33", "muted": "#211C33", "link": "#2E13F5" },
@@ -200,6 +209,11 @@ Fuente única de verdad. Dónde viven en el código y cómo se comprueban: §3.3
           "danger":  { "fg": "#A20720", "bg": "#FFF4F4", "fill": "#A20720" },
           "info":    { "fg": "#005963", "bg": "#EAFBFD", "fill": "#005963" },
           "neutral": { "fg": "#4F4F4F", "bg": "#F6F6F9", "fill": "#4F4F4F" }
+        },
+        "mapa":    {
+          "suprimido": { "trama": "#4A4459" },
+          "borde":     { "default": "#FFFFFF", "seleccion": "#000000" },
+          "resalte":   "#FFFFFF"
         }
       },
       "oscuro": {
@@ -212,6 +226,11 @@ Fuente única de verdad. Dónde viven en el código y cómo se comprueban: §3.3
           "danger":  { "fg": "#FE8F97", "bg": "#2D060C", "fill": "#FE8F97" },
           "info":    { "fg": "#7FD6E0", "bg": "#001A1E", "fill": "#7FD6E0" },
           "neutral": { "fg": "#B2ADC1", "bg": "#17141F", "fill": "#B2ADC1" }
+        },
+        "mapa":    {
+          "suprimido": { "trama": "#C9C4D6" },
+          "borde":     { "default": "#000000", "seleccion": "#FFFFFF" },
+          "resalte":   "#000000"
         }
       }
     }
@@ -226,11 +245,54 @@ Fuente única de verdad. Dónde viven en el código y cómo se comprueban: §3.3
 
 | archivo | contenido |
 |---|---|
-| `apps/web/src/styles/tokens.css` | El bloque `:root` de §3.1 y el modo oscuro de §12, declarado con los mismos valores en `@media (prefers-color-scheme: dark)` y en `:root[data-theme="dark"]`; el alto contraste (`:root[data-contraste="alto"]` y su variante oscura, también en los dos bloques oscuros) y la escala de texto (`:root[data-texto]`) de §11. Única ubicación de colores hexadecimales en `apps/web/src` |
+| `apps/web/src/styles/tokens.css` | El bloque `:root` de §3.1 y el modo oscuro de §12, declarado con los mismos valores en `@media (prefers-color-scheme: dark)` y en `:root[data-theme="dark"]`; el alto contraste (`:root[data-contraste="alto"]` y su variante oscura, también en los dos bloques oscuros), la escala de texto (`:root[data-texto]`) de §11 y los tokens del mapa territorial de §3.4 en los cuatro temas. Única ubicación de colores hexadecimales en `apps/web/src` |
 | `apps/web/src/styles.css` | Tailwind CSS 4 en modo CSS-first: `@theme inline` expone cada token como utilidad (`bg-qx-bg-subtle`, `text-qx-muted`, `rounded-qx`) que emite `var(--qx-*)` y sigue el modo oscuro. No existe `tailwind.config.ts` |
 | `packages/contracts/design/quipux-tokens.json` | El JSON de §3.2 con los mismos valores que `tokens.css`; lo consume `apps/web/scripts/generar-iconos.mjs` para los íconos de la PWA |
 
-`apps/web/scripts/auditar-contraste.mjs` (`pnpm --filter web contraste`, incluido en `pnpm --filter web check`) mide los pares de texto sobre `--qx-bg`, `--qx-bg-subtle` y el `-bg` de cada estado en claro y oscuro con 4,5:1, el anillo de foco con 3:1 y el alto contraste de §11.1 (texto con 7:1; bordes, rellenos y anillo con 3:1), y comprueba que los bloques oscuros coinciden. `apps/web/scripts/comparar-tokens.mjs` (también en `check`) exige que `quipux-tokens.json` declare los mismos colores del tema claro y del alto contraste que `tokens.css`: un cambio de color actualiza este documento y los dos archivos a la vez. Ningún color se escribe a mano en un componente.
+`apps/web/scripts/auditar-contraste.mjs` (`pnpm --filter web contraste`, incluido en `pnpm --filter web check`) mide los pares de texto sobre `--qx-bg`, `--qx-bg-subtle` y el `-bg` de cada estado en claro y oscuro con 4,5:1, el anillo de foco con 3:1 y el alto contraste de §11.1 (texto con 7:1; bordes, rellenos y anillo con 3:1), y comprueba que los bloques oscuros coinciden. `apps/web/scripts/comparar-tokens.mjs` (también en `check`) exige que `quipux-tokens.json` declare los mismos colores del tema claro, del alto contraste y del mapa (§3.4) que `tokens.css`: un cambio de color actualiza este documento y los dos archivos a la vez. Ningún color se escribe a mano en un componente.
+
+### 3.4 Mapa territorial
+
+El mapa de `/backoffice/mapa` (pestaña «Territorios») colorea municipios, comunas y barrios con sus propias rampas. Son
+tokens aparte porque cumplen otra función que la paleta de estados: codifican magnitud y polaridad, nunca un estado.
+
+| token | claro | oscuro | alto contraste claro | alto contraste oscuro | uso |
+|---|---|---|---|---|---|
+| `--qx-mapa-sec-1` … `-6` | `#EDA759` `#E68931` `#DA6912` `#C74C09` `#AD3617` `#8B2419` | `#892B20` `#AC3A1D` `#CA531A` `#E16F1E` `#F39136` `#FFB96D` | como claro | como oscuro | Rampa de calor de 6 clases (reportes, densidad, tasas). La clase 1 es la más cercana al fondo |
+| `--qx-mapa-div-neg-3` … `-neg-1` | `#2953A5` `#4C82C6` `#83B1E1` | `#85B4F0` `#5286D3` `#3057A3` | como claro | como oscuro | Variación: el territorio bajó frente al periodo anterior (neg-3 = la mayor baja) |
+| `--qx-mapa-div-cero` | `#D0CFD2` | `#3D3C40` | como claro | como oscuro | Variación en torno a cero: gris neutro, sin matiz |
+| `--qx-mapa-div-pos-1` … `-pos-3` | `#E29967` `#CF5B28` `#A12D1A` | `#953922` `#D16022` `#F09C59` | como claro | como oscuro | Variación: el territorio subió (pos-3 = la mayor subida) |
+| `--qx-mapa-suprimido` | `#C5C2CB` | `#373341` | `#C5C2CB` | `#373341` | Relleno de lo oculto por privacidad (n < k) |
+| `--qx-mapa-suprimido-trama` | `#65616D` | `#A7A1B2` | `#4A4459` | `#C9C4D6` | Trama diagonal a 45° sobre ese relleno |
+| `--qx-mapa-sin-datos` | `#E8E7EB` | `#27252C` | `#E8E7EB` | `#27252C` | La métrica no se puede calcular (denominador 0 o cifra de origen oculta) |
+| `--qx-mapa-borde` | `#FFFFFF` | `#16121F` | `#FFFFFF` | `#000000` | Hueco de 1 px entre territorios, en el color de la superficie |
+| `--qx-mapa-borde-seleccion` | `#211C33` | `#FFFFFF` | `#000000` | `#FFFFFF` | Núcleo del anillo de selección (3 px) |
+| `--qx-mapa-resalte` | `#FFFFFF` | `#0F0C17` | `#FFFFFF` | `#000000` | Halo del anillo de selección, opuesto al núcleo |
+
+Reglas:
+
+- **Secuencial = calor en un solo arco de matiz.** Ámbar → rojo, con el matiz OKLCH dentro de 40° y la luminosidad
+  monótona (ΔL ≥ 0,06 entre clases). La clase 1 queda a ≥ 2:1 del fondo para que un territorio con pocos reportes siga
+  leyéndose como marca. En oscuro el ancla se invierte: la clase baja se acerca al fondo (rojo profundo) y la alta brilla
+  (ámbar), en lugar de copiar los valores del claro. Siempre va con leyenda de escala en HTML.
+- **Divergente 3 + 1 + 3.** Dos polos opuestos (azul = baja, naranja-rojo = sube) con el mismo número de pasos y un gris
+  neutro en el centro, que se lee como «sin cambio». La escala es simétrica alrededor de cero.
+- **Lo oculto nunca se confunde con un valor.** Relleno gris más trama diagonal (el `decal` de ECharts) y el texto
+  «Oculto por privacidad (n < k)» en la leyenda, el tooltip y la tabla: se distingue por trama y etiqueta, no solo por
+  color, y nunca se muestra como 0. «Sin dato» es otro gris, sin trama.
+- **Anillo doble de selección.** Ningún color único alcanza 3:1 contra todas las clases de una rampa legible, así que
+  la selección es un núcleo de 3 px (`--qx-mapa-borde-seleccion`) con un halo (`--qx-mapa-resalte`) en el tono
+  opuesto: núcleo y halo ≥ 3:1 entre sí, el núcleo ≥ 3:1 sobre la superficie y cada relleno ≥ 3:1 frente a uno de los
+  dos. La selección también se nombra en texto (migas, panel de detalle y fila del ranking).
+- **El texto nunca lleva el color de la clase.** Las etiquetas sobre el mapa usan `--qx-text` con un halo de
+  `--qx-bg`; las cifras van en la leyenda, el ranking, la tabla y el panel con los tokens de texto.
+
+Validación: las tres rampas pasan `validate_palette.js --ordinal` de la skill dataviz en claro (fondo `#FFFFFF`),
+oscuro (`#16121F`) y alto contraste oscuro (`#000000`); `scripts/auditar-contraste.mjs` mide en los cuatro temas el
+anillo doble, la trama y la clase de cada rampa más cercana al fondo (`auditarMapa`) y que cada rampa se aleje del
+fondo clase a clase (`problemasRampasMapa`); `scripts/comparar-tokens.mjs` exige los 19 tokens en
+`color.mapa` y, en `color.contraste_alto.<tema>.mapa`, los cuatro que el alto contraste redefine (trama, borde, núcleo y
+halo); las rampas del alto contraste se heredan del tema claro u oscuro.
 
 ---
 

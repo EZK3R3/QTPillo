@@ -1,6 +1,6 @@
 import { Dialog } from '@angular/cdk/dialog';
 import { DOCUMENT } from '@angular/common';
-import { ChangeDetectionStrategy, Component, afterRenderEffect, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, afterRenderEffect, computed, inject, input, signal } from '@angular/core';
 
 import { GraficaComponent } from '../../../compartido/graficas/grafica.component';
 import { TablaDatosComponent } from '../../../compartido/graficas/tabla-datos.component';
@@ -61,7 +61,8 @@ const SIN_ESTILO = { getPropertyValue: () => '' };
  * validan aquí antes de llamar a la base y un filtro inválido bloquea el botón. Las celdas agregadas de
  * `mapa_calor_reportes` se dibujan sobre el límite de la ciudad como GeoJSON objeto registrado en ECharts,
  * sin teselas ni puntos; el `k_minimo` efectivo de `meta` se muestra siempre y las celdas suprimidas se
- * avisan. La serie de `serie_reportes` acompaña con los mismos filtros. Cada gráfica lleva su tabla.
+ * avisan. La serie de `serie_reportes` acompaña con los mismos filtros. Cada gráfica lleva su tabla. Con `incrustado`
+ * (pestaña «Celdas» de `qx-mapa-vistas`) omite la navegación y el título, que ya pone la página.
  */
 @Component({
   selector: 'qx-mapa-calor',
@@ -77,8 +78,10 @@ const SIN_ESTILO = { getPropertyValue: () => '' };
   ],
   template: `
     <section class="qx-container backoffice" data-testid="pantalla-mapa">
-      <qx-navegacion-backoffice (ayuda)="abrirAyuda()" />
-      <h1>Mapa de calor</h1>
+      @if (!incrustado()) {
+        <qx-navegacion-backoffice (ayuda)="abrirAyuda()" />
+        <h1>Mapa de calor</h1>
+      }
       <p class="intro">
         Reportes agregados por celda sobre el límite de la ciudad, con el mínimo de reportes por celda que protege la ubicación de
         quienes reportan, y la serie de reportes por período. Nunca se muestran puntos individuales ni mapas de terceros.
@@ -266,6 +269,9 @@ const SIN_ESTILO = { getPropertyValue: () => '' };
   `,
 })
 export class MapaCalorComponent {
+  /** Dentro de la pestaña «Celdas»: la navegación del backoffice y el título los pone `qx-mapa-vistas`. */
+  readonly incrustado = input(false);
+
   private readonly dialog = inject(Dialog);
   private readonly servicio = inject(MapaService);
   private readonly registrarMapa = inject(REGISTRAR_MAPA);

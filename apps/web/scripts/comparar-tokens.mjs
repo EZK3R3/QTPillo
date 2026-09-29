@@ -2,7 +2,7 @@
 /**
  * E9.4: `packages/contracts/design/quipux-tokens.json` (fuente de la marca, diseno-marca.md §3.2) y
  * `src/styles/tokens.css` (§3.1) declaran los mismos colores. Este script compara token por token:
- *   - el tema claro con `MAPA_TOKENS` (color.brand, text, surface, border y state → `--qx-*`);
+ *   - el tema claro con `MAPA_TOKENS` (color.brand, text, surface, border, state y mapa → `--qx-*`);
  *   - el alto contraste (§11) con `MAPA_TOKENS_ALTO`: `color.contraste_alto.claro.*` con lo que declara
  *     `:root[data-contraste="alto"]` y `color.contraste_alto.oscuro.*` con `:root[data-theme="dark"][data-contraste="alto"]`
  *     (auditar-contraste.mjs exige que el bloque de `@media` sea idéntico). Aquí también cuenta al revés: un color
@@ -55,12 +55,31 @@ export const MAPA_TOKENS = Object.freeze({
   'color.state.neutral.fg': '--qx-neutral',
   'color.state.neutral.bg': '--qx-neutral-bg',
   'color.state.neutral.fill': '--qx-neutral-fill',
+  'color.mapa.sec.1': '--qx-mapa-sec-1',
+  'color.mapa.sec.2': '--qx-mapa-sec-2',
+  'color.mapa.sec.3': '--qx-mapa-sec-3',
+  'color.mapa.sec.4': '--qx-mapa-sec-4',
+  'color.mapa.sec.5': '--qx-mapa-sec-5',
+  'color.mapa.sec.6': '--qx-mapa-sec-6',
+  'color.mapa.div.neg_3': '--qx-mapa-div-neg-3',
+  'color.mapa.div.neg_2': '--qx-mapa-div-neg-2',
+  'color.mapa.div.neg_1': '--qx-mapa-div-neg-1',
+  'color.mapa.div.cero': '--qx-mapa-div-cero',
+  'color.mapa.div.pos_1': '--qx-mapa-div-pos-1',
+  'color.mapa.div.pos_2': '--qx-mapa-div-pos-2',
+  'color.mapa.div.pos_3': '--qx-mapa-div-pos-3',
+  'color.mapa.suprimido.fill': '--qx-mapa-suprimido',
+  'color.mapa.suprimido.trama': '--qx-mapa-suprimido-trama',
+  'color.mapa.sin_datos': '--qx-mapa-sin-datos',
+  'color.mapa.borde.default': '--qx-mapa-borde',
+  'color.mapa.borde.seleccion': '--qx-mapa-borde-seleccion',
+  'color.mapa.resalte': '--qx-mapa-resalte',
 });
 
 /** Temas del alto contraste en el JSON (`color.contraste_alto.<tema>`). */
 export const TEMAS_ALTO = Object.freeze(['claro', 'oscuro']);
 
-/** Ruta dentro de `color.contraste_alto.<tema>` → variable CSS que redefine el alto contraste. */
+/** Ruta dentro de `color.contraste_alto.<tema>` → variable CSS que redefine el alto contraste (del mapa, solo trama, borde, núcleo y halo). */
 export const MAPA_TOKENS_ALTO = Object.freeze({
   'text.default': '--qx-text',
   'text.body': '--qx-text-body',
@@ -86,6 +105,10 @@ export const MAPA_TOKENS_ALTO = Object.freeze({
   'state.neutral.fg': '--qx-neutral',
   'state.neutral.bg': '--qx-neutral-bg',
   'state.neutral.fill': '--qx-neutral-fill',
+  'mapa.suprimido.trama': '--qx-mapa-suprimido-trama',
+  'mapa.borde.default': '--qx-mapa-borde',
+  'mapa.borde.seleccion': '--qx-mapa-borde-seleccion',
+  'mapa.resalte': '--qx-mapa-resalte',
 });
 
 /** Valor en `objeto` de la ruta con puntos; `undefined` si falta un tramo. */

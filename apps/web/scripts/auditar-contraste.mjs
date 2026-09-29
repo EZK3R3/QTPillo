@@ -19,6 +19,8 @@
  *     tres superficies, cuerpo sobre cada `-bg`, texto invertido sobre `--qx-text`);
  *   - componentes ≥ 3:1: `paresComponentesAlto()` (bordes sobre las tres superficies; relleno de cada estado sobre
  *     las tres superficies y sobre su `-bg`) y el anillo de foco, que debe ser `0 0 0 3px` con un color opaco.
+ * Mapa territorial (los cuatro temas, `auditarMapa` y `problemasRampasMapa`): anillo doble de selección y trama de lo oculto
+ *   ≥ 3:1, clase de cada rampa más cercana al fondo ≥ 2:1 y rampas que se alejan del fondo clase a clase.
  * Imprime una tabla por tema y termina con exit 1 si algún par baja de su mínimo o si la estructura de bloques falla.
  */
 import { readFileSync } from 'node:fs';
@@ -257,6 +259,76 @@ export function auditarAlto(tokens, anillo) {
   ];
 }
 
+// ── Mapa territorial (diseno-marca §3.4) ──────────────────────────────────────────────────
+
+/** Piso de la clase más cercana al fondo en cada rampa del mapa (rampa ordinal de la skill dataviz). */
+export const MINIMO_RAMPA_MAPA = 2;
+
+/** Rampas del mapa, de la clase más cercana al fondo a la más lejana (en oscuro el ancla se invierte). */
+export const RAMPAS_MAPA = Object.freeze({
+  secuencial: ['--qx-mapa-sec-1', '--qx-mapa-sec-2', '--qx-mapa-sec-3', '--qx-mapa-sec-4', '--qx-mapa-sec-5', '--qx-mapa-sec-6'],
+  baja: ['--qx-mapa-div-neg-1', '--qx-mapa-div-neg-2', '--qx-mapa-div-neg-3'],
+  sube: ['--qx-mapa-div-pos-1', '--qx-mapa-div-pos-2', '--qx-mapa-div-pos-3'],
+});
+
+/** Todo relleno que puede tener un territorio: las tres rampas, el cero divergente, lo oculto y el sin dato. */
+export const RELLENOS_MAPA = Object.freeze([
+  ...RAMPAS_MAPA.secuencial,
+  ...RAMPAS_MAPA.baja,
+  '--qx-mapa-div-cero',
+  ...RAMPAS_MAPA.sube,
+  '--qx-mapa-suprimido',
+  '--qx-mapa-sin-datos',
+]);
+
+const NUCLEO = '--qx-mapa-borde-seleccion';
+const HALO = '--qx-mapa-resalte';
+
+/**
+ * Mapa territorial en un tema (WCAG 1.4.11, componentes ≥ 3:1):
+ *   - el anillo de selección es doble: núcleo (`--qx-mapa-borde-seleccion`) y halo (`--qx-mapa-resalte`) ≥ 3:1 entre sí,
+ *     el núcleo ≥ 3:1 sobre `--qx-bg` y cada relleno ≥ 3:1 frente al mejor de los dos (ninguna rampa legible cabe entera a
+ *     3:1 de un solo color);
+ *   - la trama de lo oculto ≥ 3:1 sobre su relleno (lo oculto se distingue por trama, no solo por color);
+ *   - la clase de cada rampa más cercana al fondo ≥ 2:1 sobre `--qx-bg`.
+ * Filas con la forma de `auditar()`; en la de «mejor de los dos» `texto` es el tono que gana.
+ */
+export function auditarMapa(tokens) {
+  const fila = (tipo, texto, fondo, minimo) => {
+    if (!tokens[texto] || !tokens[fondo]) throw new Error(`token ausente: ${tokens[texto] ? fondo : texto}`);
+    const ratio = contraste(tokens[texto], tokens[fondo]);
+    return { tipo, texto, fondo, colorTexto: tokens[texto], colorFondo: tokens[fondo], ratio, minimo, ok: ratio >= minimo };
+  };
+  const filas = [fila('mapa', NUCLEO, HALO, MINIMO_COMPONENTE), fila('mapa', NUCLEO, '--qx-bg', MINIMO_COMPONENTE)];
+  for (const relleno of RELLENOS_MAPA) {
+    const [mejor] = [fila('mapa', NUCLEO, relleno, MINIMO_COMPONENTE), fila('mapa', HALO, relleno, MINIMO_COMPONENTE)].sort((a, b) => b.ratio - a.ratio);
+    filas.push(mejor);
+  }
+  filas.push(fila('mapa', '--qx-mapa-suprimido-trama', '--qx-mapa-suprimido', MINIMO_COMPONENTE));
+  for (const rampa of Object.values(RAMPAS_MAPA)) filas.push(fila('rampa', rampa[0], '--qx-bg', MINIMO_RAMPA_MAPA));
+  return filas;
+}
+
+/**
+ * Cada rampa del mapa se lee como rampa: la luminancia sube o baja en un solo sentido, y en el mismo sentido en que
+ * se aleja del fondo (la clase 1 es la más cercana). Devuelve los problemas; vacío = en orden.
+ */
+export function problemasRampasMapa(tokens) {
+  const problemas = [];
+  const lum = (token) => luminancia(tokens[token]);
+  for (const [nombre, rampa] of Object.entries(RAMPAS_MAPA)) {
+    const faltan = rampa.filter((t) => !tokens[t]);
+    if (faltan.length) {
+      problemas.push(`la rampa ${nombre} del mapa no declara ${faltan.join(', ')}`);
+      continue;
+    }
+    const fondo = lum('--qx-bg');
+    const distancias = rampa.map((t) => Math.abs(lum(t) - fondo));
+    if (!distancias.every((d, i) => i === 0 || d > distancias[i - 1])) problemas.push(`la rampa ${nombre} del mapa no se aleja del fondo clase a clase`);
+  }
+  return problemas;
+}
+
 /** `7.2345` → `7,23:1`; `4.5` → `4,5:1` (mínimos con sus decimales exactos). */
 const razon = (n, exacta = false) => `${exacta ? String(n) : n.toFixed(2)}`.replace('.', ',') + ':1';
 
@@ -290,6 +362,19 @@ function principal() {
     ['alto contraste claro · texto ≥ 7:1 (AAA), componentes ≥ 3:1', auditarAlto(temas.alto.claro, temas.alto.anillo.claro)],
     ['alto contraste oscuro · texto ≥ 7:1 (AAA), componentes ≥ 3:1', auditarAlto(temas.alto.oscuro, temas.alto.anillo.oscuro)],
   ];
+  const temasMapa = [
+    ['claro', temas.claro],
+    ['oscuro', temas.oscuro],
+    ['alto contraste claro', temas.alto.claro],
+    ['alto contraste oscuro', temas.alto.oscuro],
+  ];
+  for (const [nombre, tokens] of temasMapa) {
+    tablas.push([`mapa territorial ${nombre} · anillo doble, rellenos y trama ≥ 3:1, clase cercana al fondo ≥ 2:1`, auditarMapa(tokens)]);
+    for (const p of problemasRampasMapa(tokens)) {
+      console.error(`auditar-contraste: ${nombre}: ${p}`);
+      fallos++;
+    }
+  }
   for (const [titulo, filas] of tablas) {
     imprimir(titulo, filas);
     fallos += filas.filter((f) => !f.ok).length;
@@ -304,7 +389,7 @@ function principal() {
   const texto = [...pares(), ...paresTextoAlto()].length * 2;
   const componentes = (paresComponentesAlto().length + SUPERFICIES.length) * 2;
   console.log(
-    `\nauditar-contraste: ${pares().length * 2} pares ≥ 4,5:1 y ${SUPERFICIES.length * 2} medidas del anillo de foco ≥ 3:1 en claro y oscuro; alto contraste: ${texto} pares de texto ≥ 7:1 y ${componentes} de componentes ≥ 3:1 en claro y oscuro; bloques oscuros idénticos.`,
+    `\nauditar-contraste: ${pares().length * 2} pares ≥ 4,5:1 y ${SUPERFICIES.length * 2} medidas del anillo de foco ≥ 3:1 en claro y oscuro; alto contraste: ${texto} pares de texto ≥ 7:1 y ${componentes} de componentes ≥ 3:1 en claro y oscuro; mapa territorial: ${auditarMapa(temas.claro).length * temasMapa.length} medidas en los cuatro temas; bloques oscuros idénticos.`,
   );
 }
 

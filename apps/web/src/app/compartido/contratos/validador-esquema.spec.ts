@@ -31,6 +31,12 @@ import metricasOperacionInvalida from '@contratos/examples/metricas_operacion.v1
 import metricasOperacionValida from '@contratos/examples/metricas_operacion.v1.valido.json';
 import metricasUsoInvalida from '@contratos/examples/metricas_uso.v1.invalido.json';
 import metricasUsoValida from '@contratos/examples/metricas_uso.v1.valido.json';
+import detalleTerritorialInvalido from '@contratos/examples/detalle_territorial.v1.invalido.json';
+import detalleTerritorialValido from '@contratos/examples/detalle_territorial.v1.valido.json';
+import mapaTerritorialInvalido from '@contratos/examples/mapa_territorial.v1.invalido.json';
+import mapaTerritorialValido from '@contratos/examples/mapa_territorial.v1.valido.json';
+import territoriosGeojsonInvalido from '@contratos/examples/territorios_geojson.v1.invalido.json';
+import territoriosGeojsonValido from '@contratos/examples/territorios_geojson.v1.valido.json';
 import { vi } from 'vitest';
 
 import {
@@ -46,7 +52,7 @@ import {
 } from './validador-esquema';
 
 describe('validarContraEsquema', () => {
-  it('conoce exactamente los 21 esquemas que la web valida en el navegador', () => {
+  it('conoce exactamente los 24 esquemas que la web valida en el navegador', () => {
     expect([...NOMBRES_ESQUEMA].sort()).toEqual(
       [
         'decision_integracion.v1',
@@ -70,6 +76,9 @@ describe('validarContraEsquema', () => {
         'umbrales_senales.v1',
         'url_evidencia.v1',
         'verificacion_expediente.v1',
+        'territorios_geojson.v1',
+        'mapa_territorial.v1',
+        'detalle_territorial.v1',
       ].sort(),
     );
   });
@@ -91,6 +100,18 @@ describe('validarContraEsquema', () => {
     expect(uso).toEqual(expect.arrayContaining(['/visitantes_unicos', '/visitas/por_plataforma/windows']));
     const publicas = (await validarContraEsquema('estadisticas_publicas.v1', estadisticasPublicasInvalidas.value)).errores.map((e) => e.ruta);
     expect(publicas).toEqual(expect.arrayContaining(['/k', '/score_promedio']));
+  });
+
+  it('valida los tres contratos del mapa territorial con sus ejemplos válidos e inválidos', async () => {
+    const casos: readonly [NombreEsquema, unknown, unknown][] = [
+      ['territorios_geojson.v1', territoriosGeojsonValido.value, territoriosGeojsonInvalido.value],
+      ['mapa_territorial.v1', mapaTerritorialValido.value, mapaTerritorialInvalido.value],
+      ['detalle_territorial.v1', detalleTerritorialValido.value, detalleTerritorialInvalido.value],
+    ];
+    for (const [nombre, valido, invalido] of casos) {
+      expect(await validarContraEsquema(nombre, valido), nombre).toEqual({ valido: true, errores: [] });
+      expect((await validarContraEsquema(nombre, invalido)).valido, nombre).toBe(false);
+    }
   });
 
   it('valida los seis contratos de integración con sus ejemplos válidos e inválidos', async () => {

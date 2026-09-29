@@ -6,6 +6,7 @@ import { expect as expectBase, test, type Page } from '@playwright/test';
 
 import { VERIFICACION_INTEGRA } from '../src/app/funcionalidades/verificacion/verificacion.fixtures';
 import { CIUDAD_SINTETICA, MAPA_CALOR_SINTETICO, claveSesion, interceptarMapa, sesionSintetica as sesionMapa } from './fixtures/mapa-calor';
+import { interceptarTerritorial } from './fixtures/mapa-territorial';
 import { interceptarMetricas, sesionSintetica as sesionMetricas } from './fixtures/metricas';
 import { BACKOFFICE_URL, PORTAL_URL, SUPERFICIE } from './fixtures/superficie';
 import { emularEsquema } from './fixtures/esquema';
@@ -19,8 +20,9 @@ import { emularEsquema } from './fixtures/esquema';
  *   consola y axe sin violaciones serias en claro y oscuro;
  * - `/mi-cuenta` no crea sesión (ningún `POST /auth/v1/signup`) y el CAPTCHA queda inactivo sin script del proveedor (E7, E8.1);
  * - `/` sin sesión: el panel de acceso no hace ningún `POST /auth/v1/*` hasta enviar el correo, y al enviarlo solo `/otp` (S1, S2);
- * - `/backoffice/metricas` y `/backoffice/mapa` con sesión inyectada y PostgREST interceptado: las gráficas
- *   (ECharts SVG) y el GeoJSON como objeto se dibujan bajo la CSP sin `unsafe-eval` (E1.5, E3.1, DA-15);
+ * - `/backoffice/metricas` y `/backoffice/mapa` (pestañas «Territorios», la predeterminada, y «Celdas») con sesión
+ *   inyectada y PostgREST interceptado: las gráficas (ECharts SVG) y el GeoJSON como objeto se dibujan bajo la CSP sin
+ *   `unsafe-eval` y el CSV del mapa territorial se descarga (E1.5, E3.1, DA-15, MT-67);
  * - `/backoffice/verificar/**` con la misma sesión y `rpc/verificar_expediente` interceptado: «Verificar» de la cabecera,
  *   del pie y de la subnavegación no sale del backoffice, la búsqueda termina en `/backoffice/verificar/<número>` con la
  *   interfaz del personal, al imprimir solo sale el documento y `/verificar` pública sigue igual;
@@ -479,13 +481,13 @@ test.describe('backoffice con sesión inyectada y PostgREST interceptado (sin in
     expect(errores.filter((t) => CSP.test(t)), 'violaciones CSP en consola').toEqual([]);
   });
 
-  test('/backoffice/mapa: GeoJSON como objeto y mapa SVG bajo la CSP, k_minimo de la base, sin teselas ni hosts externos (E3.1, E3.2, DA-15)', async ({ page }) => {
+  test('/backoffice/mapa?vista=celdas: GeoJSON como objeto y mapa SVG bajo la CSP, k_minimo de la base, sin teselas ni hosts externos (E3.1, E3.2, DA-15)', async ({ page }) => {
     test.setTimeout(90_000);
     const errores = capturarErrores(page);
     await page.addInitScript(([k, v]) => localStorage.setItem(k, v), [claveSesion(URL_SUPABASE), JSON.stringify(sesionMapa())] as const);
     const registro = await interceptarMapa(page);
 
-    await page.goto('/backoffice/mapa');
+    await page.goto('/backoffice/mapa?vista=celdas');
     await expect(page.getByTestId('pantalla-mapa')).toBeVisible();
     await expect(page.getByTestId('filtro-ciudad')).toHaveValue(CIUDAD_SINTETICA.codigo_dane);
     await page.getByTestId('btn-aplicar-filtros').click();
@@ -500,6 +502,43 @@ test.describe('backoffice con sesión inyectada y PostgREST interceptado (sin in
     expect(registro.mapa).toHaveLength(1);
     expect(registro.serie).toHaveLength(1);
 
+    expect(registro.noPrevistas).toEqual([]);
+    expect(registro.escrituras).toEqual([]);
+    expect(registro.authRed).toEqual([]);
+    expect(registro.sinFixture).toEqual([]);
+    expect([...registro.hostsExternos].filter((h) => !HOSTS_PERMITIDOS.test(h))).toEqual([]);
+    expect(errores.filter((t) => CSP.test(t)), 'violaciones CSP en consola').toEqual([]);
+    expect(errores).toEqual([]);
+    await axeClaroYOscuro(page);
+  });
+
+  test('/backoffice/mapa (Territorios): geometrías de la base registradas como objeto, mapa SVG y CSV bajo la CSP, sin teselas ni hosts externos (DA-15, MT-67, MT-90)', async ({ page }) => {
+    test.setTimeout(90_000);
+    const errores = capturarErrores(page);
+    await page.addInitScript(([k, v]) => localStorage.setItem(k, v), [claveSesion(URL_SUPABASE), JSON.stringify(sesionMapa())] as const);
+    const registro = await interceptarTerritorial(page);
+
+    await page.goto('/backoffice/mapa');
+    await expect(page.getByTestId('pantalla-mapa-vistas')).toHaveAttribute('data-vista', 'territorios');
+    await expect(page.getByTestId('tab-mapa-territorios')).toHaveAttribute('aria-selected', 'true');
+    const mapa = page.getByTestId('mapa-territorial');
+    await expect(mapa.locator('svg').first()).toBeVisible();
+    await expect(mapa.getByRole('img', { name: /^Mapa de / })).toHaveAttribute('aria-label', /: 8 territorios\./);
+    await expect(mapa.locator('img')).toHaveCount(0);
+    await expect(mapa.locator('canvas')).toHaveCount(0);
+    await expect(page.getByTestId('kpi-total')).toContainText('163');
+    await expect(page.getByTestId('atribucion-mapa')).toBeVisible();
+    expect(registro.geojson).toEqual([{ p_ciudad_id: '05001', p_nivel: 2 }]);
+    expect(registro.mapa).toHaveLength(1);
+    expect(registro.mapa[0]).toMatchObject({ p_ciudad_id: '05001', p_nivel: 2, p_origenes: ['real'] });
+
+    // El CSV se genera en el navegador (Blob) y se descarga bajo la CSP de producción.
+    const [descarga] = await Promise.all([page.waitForEvent('download'), page.getByTestId('btn-descargar-csv').click()]);
+    expect(descarga.suggestedFilename()).toMatch(/^mapa-territorial_05001_n2_\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}\.csv$/);
+    expect(readFileSync(await descarga.path(), 'utf8')).toContain('# Licencia del conjunto derivado: CC BY-SA 4.0');
+
+    expect(registro.detalle).toEqual([]);
+    expect(registro.noPrevistas).toEqual([]);
     expect(registro.escrituras).toEqual([]);
     expect(registro.authRed).toEqual([]);
     expect(registro.sinFixture).toEqual([]);

@@ -14,6 +14,16 @@
       "info":    { "fg": "#0F6C77", "bg": "#E3F4F6", "fill": "#61C7D0" },
       "neutral": { "fg": "#6B6B6B", "bg": "#F0F0F3", "fill": "#AEABAB" }
     },
+    "mapa":    {
+      "$comment": "Mapa territorial (diseno-marca.md §3.4): rampa de calor secuencial de 6 clases, divergente 3 + 1 + 3, lo oculto por privacidad (relleno y trama), sin dato, borde entre territorios y el anillo doble de selección (núcleo y halo).",
+      "sec":       { "1": "#EDA759", "2": "#E68931", "3": "#DA6912", "4": "#C74C09", "5": "#AD3617", "6": "#8B2419" },
+      "div":       { "neg_3": "#2953A5", "neg_2": "#4C82C6", "neg_1": "#83B1E1", "cero": "#D0CFD2",
+                     "pos_1": "#E29967", "pos_2": "#CF5B28", "pos_3": "#A12D1A" },
+      "suprimido": { "fill": "#C5C2CB", "trama": "#65616D" },
+      "sin_datos": "#E8E7EB",
+      "borde":     { "default": "#FFFFFF", "seleccion": "#211C33" },
+      "resalte":   "#FFFFFF"
+    },
     "contraste_alto": {
       "$comment": "Alto contraste (data-contraste=\"alto\"): texto ≥ 7:1 y bordes y rellenos ≥ 3:1. claro = :root[data-contraste=\"alto\"]; oscuro = los dos bloques oscuros con [data-contraste=\"alto\"] de tokens.css. El anillo de foco (0 0 0 3px en el color de text.link) no lleva hex propio.",
       "claro": {
@@ -26,6 +36,11 @@
           "danger":  { "fg": "#A20720", "bg": "#FFF4F4", "fill": "#A20720" },
           "info":    { "fg": "#005963", "bg": "#EAFBFD", "fill": "#005963" },
           "neutral": { "fg": "#4F4F4F", "bg": "#F6F6F9", "fill": "#4F4F4F" }
+        },
+        "mapa":    {
+          "suprimido": { "trama": "#4A4459" },
+          "borde":     { "default": "#FFFFFF", "seleccion": "#000000" },
+          "resalte":   "#FFFFFF"
         }
       },
       "oscuro": {
@@ -38,6 +53,11 @@
           "danger":  { "fg": "#FE8F97", "bg": "#2D060C", "fill": "#FE8F97" },
           "info":    { "fg": "#7FD6E0", "bg": "#001A1E", "fill": "#7FD6E0" },
           "neutral": { "fg": "#B2ADC1", "bg": "#17141F", "fill": "#B2ADC1" }
+        },
+        "mapa":    {
+          "suprimido": { "trama": "#C9C4D6" },
+          "borde":     { "default": "#000000", "seleccion": "#FFFFFF" },
+          "resalte":   "#000000"
         }
       }
     }

@@ -5,15 +5,21 @@ import { test } from 'node:test';
 import {
   MINIMO_AAA,
   MINIMO_COMPONENTE,
+  MINIMO_RAMPA_MAPA,
+  RAMPAS_MAPA,
+  RELLENOS_MAPA,
   auditar,
+  auditarMapa,
   auditarAlto,
   auditarAnillo,
   colorAnillo,
+  luminancia as luminanciaDe,
   leerTemas,
   pares,
   paresComponentesAlto,
   paresTextoAlto,
   problemasEstructura,
+  problemasRampasMapa,
   reglas,
   resultado,
 } from './auditar-contraste.mjs';
@@ -328,4 +334,63 @@ test('escala de texto: los bloques data-texto solo declaran tamaños (ni colores
     const declarados = [...r.cuerpo.matchAll(/(--[a-z0-9-]+)\s*:/g)].map((m) => m[1]);
     assert.deepEqual(declarados.sort(), TAMANOS.map((t) => `--qx-size-${t}`).sort(), r.selector);
   }
+});
+
+// ── Mapa territorial (diseno-marca §3.4) ──────────────────────────────────────
+
+test('mapa territorial: 19 tokens --qx-mapa-* en claro y oscuro; el alto contraste redefine solo trama, borde, núcleo y halo', () => {
+  const claro = Object.entries(MAPA_TOKENS).filter(([ruta]) => ruta.startsWith('color.mapa.'));
+  const alto = Object.entries(MAPA_TOKENS_ALTO).filter(([ruta]) => ruta.startsWith('mapa.'));
+  assert.equal(claro.length, 19);
+  for (const [, token] of claro) assert.ok(token.startsWith('--qx-mapa-'), token);
+  assert.deepEqual(
+    alto.map(([, token]) => token),
+    ['--qx-mapa-suprimido-trama', '--qx-mapa-borde', '--qx-mapa-borde-seleccion', '--qx-mapa-resalte'],
+  );
+  const { crudos } = leerTemas(css);
+  // Claro y los dos bloques oscuros declaran los 19 (el oscuro por defecto no está en el JSON y lo mide la auditoría).
+  for (const bloque of ['claro', 'oscuroManual', 'oscuroMedia']) {
+    for (const [, token] of claro) assert.match(crudos[bloque][token] ?? '', /^#[0-9A-F]{6}$/, `${token} no está en ${bloque}`);
+  }
+  // El alto contraste redefine los cuatro en sus tres bloques y hereda las rampas del tema: ningún otro --qx-mapa-*.
+  for (const bloque of ['altoClaro', 'altoOscuroManual', 'altoOscuroMedia']) {
+    const propios = Object.keys(crudos[bloque]).filter((t) => t.startsWith('--qx-mapa-')).sort();
+    assert.deepEqual(propios, alto.map(([, token]) => token).sort(), bloque);
+  }
+  const temas = leerTemas(css);
+  assert.equal(temas.alto.oscuro['--qx-mapa-sec-1'], temas.oscuro['--qx-mapa-sec-1']);
+  assert.equal(temas.alto.claro['--qx-mapa-sec-1'], temas.claro['--qx-mapa-sec-1']);
+});
+
+test('mapa territorial: anillo doble, trama y clases cercanas al fondo pasan en los cuatro temas y las rampas se alejan del fondo', () => {
+  const temas = leerTemas(css);
+  for (const [nombre, tokens] of [['claro', temas.claro], ['oscuro', temas.oscuro], ['alto claro', temas.alto.claro], ['alto oscuro', temas.alto.oscuro]]) {
+    const filas = auditarMapa(tokens);
+    assert.deepEqual(fallos(filas), [], `${nombre}: ${fallos(filas).map(resultado).join(' | ')}`);
+    assert.equal(filas.length, 2 + RELLENOS_MAPA.length + 1 + Object.keys(RAMPAS_MAPA).length);
+    assert.equal(filas.filter((f) => f.tipo === 'rampa' && f.minimo === MINIMO_RAMPA_MAPA).length, 3);
+    assert.deepEqual(problemasRampasMapa(tokens), [], nombre);
+  }
+  // En oscuro el ancla se invierte: la clase baja es la más oscura y la alta la más clara.
+  assert.ok(luminanciaDe(temas.oscuro['--qx-mapa-sec-1']) < luminanciaDe(temas.oscuro['--qx-mapa-sec-6']));
+  assert.ok(luminanciaDe(temas.claro['--qx-mapa-sec-1']) > luminanciaDe(temas.claro['--qx-mapa-sec-6']));
+});
+
+test('mapa territorial: un anillo de un solo tono, una trama sin contraste y una rampa desordenada fallan con su causa', () => {
+  const temas = leerTemas(css);
+  const unTono = { ...temas.claro, '--qx-mapa-resalte': temas.claro['--qx-mapa-borde-seleccion'] };
+  const filas = fallos(auditarMapa(unTono));
+  // Con un solo tono oscuro, las clases oscuras de las rampas y el núcleo contra el halo quedan por debajo de 3:1.
+  assert.ok(filas.some((f) => f.texto === '--qx-mapa-borde-seleccion' && f.fondo === '--qx-mapa-resalte'));
+  assert.ok(filas.some((f) => f.fondo === '--qx-mapa-sec-6'));
+
+  const tramaPlana = { ...temas.claro, '--qx-mapa-suprimido-trama': temas.claro['--qx-mapa-suprimido'] };
+  assert.deepEqual(fallos(auditarMapa(tramaPlana)).map((f) => `${f.texto}/${f.fondo}`), ['--qx-mapa-suprimido-trama/--qx-mapa-suprimido']);
+
+  const desordenada = { ...temas.claro, '--qx-mapa-sec-2': temas.claro['--qx-mapa-sec-5'] };
+  assert.deepEqual(problemasRampasMapa(desordenada), ['la rampa secuencial del mapa no se aleja del fondo clase a clase']);
+  const incompleta = { ...temas.claro };
+  delete incompleta['--qx-mapa-div-pos-3'];
+  assert.deepEqual(problemasRampasMapa(incompleta), ['la rampa sube del mapa no declara --qx-mapa-div-pos-3']);
+  assert.throws(() => auditarMapa(incompleta), /token ausente: --qx-mapa-div-pos-3/);
 });

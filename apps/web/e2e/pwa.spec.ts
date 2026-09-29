@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect as expectBase, test, type Page } from '@playwright/test';
 
+import { VERSION_POLITICA_PRIVACIDAD } from '../src/app/compartido/privacidad/privacidad.logica';
 import { SUPERFICIE } from './fixtures/superficie';
 import { emularEsquema } from './fixtures/esquema';
 
@@ -247,7 +248,11 @@ test.describe('franja de privacidad y aviso de instalación (R2.5, DA-45)', () =
     await expect(page.getByTestId('franja-privacidad')).toHaveCount(0);
     expect(await claves(page)).toEqual([...antes, CLAVE_PRIVACIDAD].sort());
     const texto = (await page.evaluate((k) => localStorage.getItem(k), CLAVE_PRIVACIDAD)) ?? '';
-    expect(texto).toMatch(/^\{"esquema":1,"version_politica":"1\.0","decidido_en":"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z","medicion":false\}$/);
+    // La versión es la de la política vigente en la app (no un literal que envejece con cada versión publicada).
+    const version = VERSION_POLITICA_PRIVACIDAD.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    expect(texto).toMatch(
+      new RegExp(`^\\{"esquema":1,"version_politica":"${version}","decidido_en":"\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z","medicion":false\\}$`),
+    );
     expect(Date.parse((JSON.parse(texto) as { decidido_en: string }).decidido_en)).toBeGreaterThanOrEqual(inicio - 1000);
 
     await page.getByTestId('btn-descartar-instalacion').click();

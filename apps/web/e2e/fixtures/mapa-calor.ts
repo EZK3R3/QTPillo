@@ -56,8 +56,22 @@ export interface RegistroMapa {
   readonly escrituras: string[];
   readonly authRed: string[];
   readonly sinFixture: string[];
+  /** Peticiones a `*.supabase.co` que ninguna ruta concreta atiende: se abortan y el spec exige que no haya. */
+  readonly noPrevistas: string[];
   /** Hosts distintos de localhost a los que la página intentó llegar. */
   readonly hostsExternos: Set<string>;
+}
+
+/**
+ * Ruta comodín de `*.supabase.co` que aborta y anota cada petición. Se registra ANTES que las rutas concretas: en
+ * Playwright la última registrada tiene prioridad, así que aquí solo cae lo que ninguna otra atiende.
+ */
+export async function registrarNoPrevistas(page: Page, noPrevistas: string[]): Promise<void> {
+  await page.route('**/*.supabase.co/**', async (route) => {
+    const peticion = route.request();
+    noPrevistas.push(`${peticion.method()} ${new URL(peticion.url()).pathname}`);
+    await route.abort('blockedbyclient');
+  });
 }
 
 export interface OpcionesIntercepcion {
@@ -82,7 +96,7 @@ function respuestasTablas(): Readonly<Record<string, unknown[]>> {
  * `*.supabase.co` (las fuentes salen del propio origen).
  */
 export async function interceptarMapa(page: Page, opciones: OpcionesIntercepcion = {}): Promise<RegistroMapa> {
-  const registro: RegistroMapa = { mapa: [], serie: [], escrituras: [], authRed: [], sinFixture: [], hostsExternos: new Set() };
+  const registro: RegistroMapa = { mapa: [], serie: [], escrituras: [], authRed: [], sinFixture: [], noPrevistas: [], hostsExternos: new Set() };
   const tablas = respuestasTablas();
   const cuerpoMapa = opciones.mapa ?? MAPA_CALOR_SINTETICO;
   const cuerpoSerie = opciones.serie ?? SERIE_SINTETICA;
@@ -91,6 +105,8 @@ export async function interceptarMapa(page: Page, opciones: OpcionesIntercepcion
     const url = new URL(peticion.url());
     if (!/^(localhost|127\.0\.0\.1)$/.test(url.hostname)) registro.hostsExternos.add(url.hostname);
   });
+
+  await registrarNoPrevistas(page, registro.noPrevistas);
 
   await page.route('**/auth/v1/**', async (route) => {
     registro.authRed.push(`${route.request().method()} ${new URL(route.request().url()).pathname}`);
