@@ -232,13 +232,14 @@ select has_function('antifraude', f, 'funcion antifraude.' || f || ' existe')
     'senales_antifraude_coherente','scores_evidencia_coherente','scores_coherente',
     'scores_emitir_custodia','scores_fijar_vigente','perfiles_ejecucion_coherente',
     'perfiles_ejecucion_modelos','embeddings_dimension_valida','publicar_perfil',
-    'perfil_por_id','crear_borrador_perfil','politica_senal_perfil','proyeccion_modelos_perfil']) as f;
+    'perfil_por_id','crear_borrador_perfil','politica_senal_perfil','proyeccion_modelos_perfil',
+    'reconciliar_senales_score']) as f;
 
 select hasnt_function('public', 'encolar_reporte', 'no queda ninguna funcion de encolado externo');
 select is(
   (select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname in ('public','antifraude')), 223,
-  'hay exactamente 223 funciones entre public y antifraude: el lote 82 sumo publicar_fuente_normativa, el 83 fuentes_normativas_habilitadas, el 86 registrar_decision_canal y registrar_decision_mcp, el 88 preparar_benchmark_splicing, el 92 tomar_neurocnt_de, el 95 las quince puertas OAuth y de confirmacion, el 96 reportes_asignar_numero, reportes_metadatos_inmutables y metadatos_captura_anonimizados, el 98 es_error_analisis_recurrente, el 99 metricas_operacion, metricas_uso, registrar_eventos_uso, estadisticas_publicas, calcular_estadisticas_publicas, estadisticas_suprimir, estadisticas_proteger_periodo, estadisticas_proteger_meses, estadisticas_cifra y retencion_eventos_uso, el 102 declarar_origen_analisis y analisis_origen_inmutable, el 108 antifraude.recaptura_confirmada, y el 111 territorios_validar_jerarquia, supresion_k, las internas mapa_territorial_parametros, mapa_territorial_universo, mapa_territorial_celdas y mapa_territorial_publicacion, y las RPC territorios_geojson, mapa_territorial_reportes y detalle_territorial_reportes');
+    where n.nspname in ('public','antifraude')), 224,
+  'hay exactamente 224 funciones entre public y antifraude: el lote 82 sumo publicar_fuente_normativa, el 83 fuentes_normativas_habilitadas, el 86 registrar_decision_canal y registrar_decision_mcp, el 88 preparar_benchmark_splicing, el 92 tomar_neurocnt_de, el 95 las quince puertas OAuth y de confirmacion, el 96 reportes_asignar_numero, reportes_metadatos_inmutables y metadatos_captura_anonimizados, el 98 es_error_analisis_recurrente, el 99 metricas_operacion, metricas_uso, registrar_eventos_uso, estadisticas_publicas, calcular_estadisticas_publicas, estadisticas_suprimir, estadisticas_proteger_periodo, estadisticas_proteger_meses, estadisticas_cifra y retencion_eventos_uso, el 102 declarar_origen_analisis y analisis_origen_inmutable, el 108 antifraude.recaptura_confirmada, y el 111 territorios_validar_jerarquia, supresion_k, las internas mapa_territorial_parametros, mapa_territorial_universo, mapa_territorial_celdas y mapa_territorial_publicacion, y las RPC territorios_geojson, mapa_territorial_reportes y detalle_territorial_reportes, el 113 antifraude.reconciliar_senales_score');
 
 -- E14 · lote 45: decisiones append-only con la unica excepcion de la retencion del motivo.
 select has_function('public', f, 'funcion public.' || f || ' existe')
