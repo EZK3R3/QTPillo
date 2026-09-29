@@ -363,12 +363,22 @@ test.describe('administración ampliada (E4, E5, E6)', () => {
     expect(registro.directas).toEqual([]);
   });
 
-  test('simulación: explica el pipeline general en 7 fases, sin reserva operativa (E6.2)', async ({ page }) => {
+  test('simulación: pinta el diagrama general del pipeline, con el texto paso a paso colapsado (E6.2)', async ({ page }) => {
     const registro = await vigilarEscrituras(page);
     await entrar(page, '/backoffice/admin/simulacion');
     await expect(page.getByTestId('aviso-pipeline-general')).toContainText('no el estado de un expediente ni un análisis en tiempo real');
-    await expect(page.getByTestId('guia-pipeline')).toBeVisible();
-    await expect(page.locator('[data-testid^="paso-pipeline-"]')).toHaveCount(7);
+    await expect(page.getByTestId('diagrama-pipeline')).toBeVisible();
+    for (const frontera of ['origen', 'ingesta', 'analisis', 'decision-cierre']) {
+      await expect(page.getByTestId(`frontera-${frontera}`)).toBeVisible();
+    }
+    await expect(page.getByTestId('nodo-ciudadano-pwa')).toBeVisible();
+    await expect(page.getByTestId('nodo-retencion')).toBeVisible();
+    await expect(page.getByTestId('leyenda-diagrama')).toBeVisible();
+    // La descripción textual queda como alternativa accesible colapsada: presente, con sus 7 pasos, pero no abierta.
+    const textual = page.getByTestId('descripcion-textual-pipeline');
+    await expect(textual).toBeVisible();
+    await expect(textual).not.toHaveAttribute('open', '');
+    await expect(textual.locator('[data-testid^="paso-pipeline-"]')).toHaveCount(7);
     await expect(page.getByTestId('btn-reservar-simulacion')).toHaveCount(0);
     // La explicación es estática: no consulta ni escribe la base.
     expect(registro.rpc).toEqual([]);
