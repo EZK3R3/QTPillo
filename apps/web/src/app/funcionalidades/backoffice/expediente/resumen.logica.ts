@@ -18,8 +18,8 @@ import { fichasInfraccion } from './infraccion.logica';
 import { compararTipos, ETIQUETA_FAMILIA, hechoPorClave, presentarLecturaPlaca } from './vehiculo.logica';
 
 /**
- * Resumen «en diez segundos» del expediente (T14): QUÉ se denuncia, SOBRE QUÉ vehículo, CON QUÉ respaldo y QUÉ le
- * toca hacer a quien revisa; más el desfase entre captura y recepción y el origen de la captura para la cabecera.
+ * Resumen «en diez segundos» del expediente (T14): QUÉ propone el análisis, SOBRE QUÉ vehículo, CON QUÉ respaldo y QUÉ
+ * le toca hacer a quien revisa; más el desfase entre captura y recepción y el origen de la captura para la cabecera.
  * La propuesta de la IA se presenta como propuesta, nunca como decisión.
  */
 
@@ -129,22 +129,22 @@ export function resumenCaso(d: ExpedienteCompleto, firmas: Readonly<Record<numbe
     : preferida
     ? {
         clave: 'que',
-        titulo: 'Qué se denuncia',
+        titulo: 'Qué propone el análisis',
         valor: codigosPropuestos.length > 1 ? codigosPropuestos.join(' · ') : codigoConLiteral(preferida.codigo, preferida.literal),
         detalle:
           codigosPropuestos.length > 1
-            ? `${codigosPropuestos.length} infracciones propuestas · Propuesta automática; verifica el código con la evidencia`
-            : `${infraccion ? `${infraccion.descripcion.slice(0, 90)}${infraccion.descripcion.length > 90 ? '…' : ''} · ` : ''}Propuesta automática; verifica el código con la evidencia`,
+            ? `${codigosPropuestos.length} infracciones propuestas · Propuesta automática; verifica el código con la evidencia · Ver fundamento completo en Infracción propuesta`
+            : `${infraccion ? `${infraccion.descripcion.slice(0, 90)}${infraccion.descripcion.length > 90 ? '…' : ''} · ` : ''}Propuesta automática; verifica el código con la evidencia · Ver fundamento completo en Infracción propuesta`,
         tono: 'neutro',
         seccion: 'exp-infraccion',
       }
     : {
         clave: 'que',
-        titulo: 'Qué se denuncia',
+        titulo: 'Qué propone el análisis',
         valor: 'Sin propuesta de código',
         detalle: d.propuestas.some((p) => p.fuente !== 'humano')
-          ? 'Ninguna propuesta cumple su esquema con un código del catálogo: clasifica tú'
-          : 'El análisis no propuso un código: clasifica tú',
+          ? 'Ninguna propuesta cumple su esquema con un código del catálogo: clasifica tú · Ver fundamento completo en Infracción propuesta'
+          : 'El análisis no propuso un código: clasifica tú · Ver fundamento completo en Infracción propuesta',
         tono: 'aviso',
         seccion: 'exp-infraccion',
       };

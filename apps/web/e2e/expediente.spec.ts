@@ -301,9 +301,12 @@ test.describe('expediente en revisión con datos interceptados (E1, E8)', () => 
     await expect(page.getByTestId('nav-integracion')).toBeVisible();
     await expect(page.getByTestId('nav-verificar')).toBeVisible();
 
-    // Cabecera y resumen en lenguaje operativo. La verificación pública del caso es una acción secundaria.
-    await expect(page.getByTestId('lnk-verificar-cabecera')).toContainText('Ver verificación pública de este expediente');
+    // Cabecera y resumen en lenguaje operativo. La verificación pública vive en la fila de identidad, a la derecha,
+    // con etiqueta corta visible y el texto completo como nombre accesible (CA-expediente-detalle-compacto).
+    await expect(page.getByTestId('lnk-verificar-cabecera')).toHaveText('Verificación pública');
+    await expect(page.getByTestId('lnk-verificar-cabecera')).toHaveAttribute('aria-label', 'Ver verificación pública de este expediente');
     await expect(page.getByTestId('lnk-verificar-cabecera')).toHaveAttribute('href', `/backoffice/verificar/${EXPEDIENTE}`);
+    await expect(page.getByTestId('expediente-cabecera').locator('.fila').getByTestId('lnk-verificar-cabecera')).toHaveCount(1);
     await expect(cabecera).toContainText('Análisis actual · versión 1');
     await expect(cabecera).toContainText('Recibido por el sistema');
     await expect(cabecera).toContainText('Fecha indicada por el dispositivo');
@@ -653,6 +656,83 @@ test.describe('expediente en revisión con datos interceptados (E1, E8)', () => 
       await expect(lista.locator('.accion')).toHaveText(['No decidas sin poder revisar la evidencia; recargá o escalá el caso.']);
       await expect(lista.getByTestId('alerta-referencia')).toHaveText('Evidencia 2');
       expect(registro.escrituras).toEqual([]);
+      expect(registro.sinFixture).toEqual([]);
+    });
+  });
+
+  test('costura productiva del detalle: verificación en la fila, alertas completas abajo y síntesis que remite al fundamento', async ({ page }) => {
+    test.setTimeout(120_000);
+    const clave = `sb-${new URL(URL_SUPABASE).hostname.split('.')[0]}-auth-token`;
+    await page.addInitScript(([k, v]) => localStorage.setItem(k, v), [clave, JSON.stringify(sesionSintetica())] as const);
+
+    // Desfase anómalo: garantiza al menos una alerta real que recorre los cuatro puntos del CA en un mismo expediente.
+    const reporte = { ...(RESPUESTAS['reportes'] as Record<string, unknown>[])[0], capturado_en: '2026-09-06T04:00:00Z' };
+    await conRespuestas({ reportes: [reporte] }, async () => {
+      const registro = await interceptar(page);
+      await page.goto(`/backoffice/${REPORTE}`);
+      await expect(page.getByTestId('expediente-cabecera')).toBeVisible();
+
+      // (1) Verificación en la fila de identidad, a la derecha, etiqueta corta + texto completo a demanda.
+      const cabecera = page.getByTestId('expediente-cabecera');
+      const fila = cabecera.locator('.fila');
+      const enlace = page.getByTestId('lnk-verificar-cabecera');
+      await expect(fila.getByTestId('lnk-verificar-cabecera')).toBeVisible();
+      await expect(enlace).toHaveText('Verificación pública');
+      await expect(enlace).toHaveAttribute('aria-label', 'Ver verificación pública de este expediente');
+      await expect(enlace).toHaveAttribute('href', `/backoffice/verificar/${EXPEDIENTE}`);
+      const tooltip = cabecera.locator('#tooltip-verificacion-fila');
+      await expect(tooltip).toBeHidden();
+      await enlace.hover();
+      await expect(tooltip).toBeVisible();
+      await expect(tooltip).toHaveText('Ver verificación pública de este expediente');
+      await page.mouse.move(0, 0);
+      await expect(tooltip).toBeHidden();
+      // El foco de teclado también revela el texto completo (no solo el mouse).
+      await enlace.focus();
+      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press('Tab');
+      await expect(tooltip).toBeVisible();
+
+      // (2) Tarjetas síntesis y bloque de alertas de ancho completo inmediatamente debajo, sin recorte ni scroll.
+      const bloque = page.getByTestId('bloque-alertas-expediente');
+      await expect(bloque).toBeVisible();
+      await expect(bloque).toContainText('Alertas de este expediente');
+      const lista = page.getByTestId('resumen-alertas');
+      await expect(lista).toBeVisible();
+      const cajaTarjetas = await page.getByTestId('resumen-caso').locator('.tarjetas').boundingBox();
+      const cajaBloque = await bloque.boundingBox();
+      expect(cajaBloque!.y).toBeGreaterThanOrEqual(cajaTarjetas!.y + cajaTarjetas!.height - 1);
+      expect(cajaBloque!.width).toBeGreaterThanOrEqual(cajaTarjetas!.width - 1);
+      const overflow = await lista.evaluate((el) => getComputedStyle(el).overflow);
+      expect(['auto', 'hidden', 'scroll']).not.toContain(overflow);
+      // La tarjeta de respaldo ya no contiene la lista de alertas.
+      await expect(page.getByTestId('resumen-respaldo')).not.toContainText('Requiere atención');
+
+      // (3) Prefijo separado del texto que sigue y guion causa—acción con espacios a ambos lados.
+      const prefijo = page.getByTestId('alerta-prefijo').first();
+      await expect(prefijo).toHaveText(/Requiere atención|A tener en cuenta/);
+      const separacion = await prefijo.evaluate((el) => {
+        const estilo = getComputedStyle(el);
+        return { display: estilo.display, flexBasis: estilo.flexBasis };
+      });
+      expect(separacion.display === 'block' || separacion.flexBasis === '100%').toBe(true);
+      const margenSeparador = await lista.locator('.separador').first().evaluate((el) => getComputedStyle(el).marginLeft);
+      expect(parseFloat(margenSeparador)).toBeGreaterThan(0);
+
+      // (4) Síntesis reetiquetada que remite al fundamento; la ficha completa sigue con su sello.
+      const que = page.getByTestId('resumen-que');
+      await expect(que).toContainText('Qué propone el análisis');
+      await expect(que).not.toContainText('Qué se denuncia');
+      await expect(que).toContainText('Ver fundamento completo en Infracción propuesta');
+      await page.locator('#exp-infraccion').scrollIntoViewIfNeeded();
+      const ficha = page.getByTestId('ficha-infraccion').first();
+      await expect(ficha).toBeVisible();
+      await expect(ficha).toContainText('Propuesta · no es una decisión');
+      await expect(ficha).toContainText('C.02');
+
+      expect(registro.escrituras).toEqual([]);
+      expect(registro.storageNoPermitido).toEqual([]);
+      expect(registro.authRed).toEqual([]);
       expect(registro.sinFixture).toEqual([]);
     });
   });

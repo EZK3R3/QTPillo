@@ -14,8 +14,9 @@ import { qxCamara, qxGaleria, qxVerificar } from '../../../compartido/ui/iconos-
  * Cabecera del expediente (T14): número en mono con copiar, estado con la etiqueta del personal, origen de la captura
  * (galería = modo demo, con insignia), versión del análisis y los tiempos: recibido por el sistema (probatorio) y la
  * fecha indicada por el dispositivo (señal) con su desfase, que resalta como hecho propio cuando es anómalo. La
- * verificación pública de este caso queda como acción secundaria bajo la identidad (CA-expediente-jerarquia-visual):
- * el regreso a la bandeja vive en la subnavegación. El autor es siempre «ciudadano». Un escenario de demostración se
+ * verificación pública de este caso vive en la propia fila de identidad/estado, pegada a la derecha, con etiqueta
+ * corta y el texto completo a demanda (hover y foco) más nombre accesible (CA-expediente-detalle-compacto): el
+ * regreso a la bandeja vive en la subnavegación. El autor es siempre «ciudadano». Un escenario de demostración se
  * nombra «Caso de demostración», nunca por su fixture técnico.
  */
 @Component({
@@ -43,12 +44,24 @@ import { qxCamara, qxGaleria, qxVerificar } from '../../../compartido/ui/iconos-
       @if (origen().escenario) {
         <span class="insignia" data-demo="true" data-testid="cabecera-demo">Caso de demostración</span>
       }
+      @if (reporte().numeroExpediente; as numero) {
+        <!-- CA-expediente-detalle-compacto T1: la verificación vive en la fila de identidad/estado, a la derecha;
+             etiqueta corta visible y el texto completo como nombre accesible + tooltip en hover y en foco. -->
+        <span class="verificacion">
+          <a
+            class="verificar"
+            [routerLink]="['/backoffice/verificar', numero]"
+            data-testid="lnk-verificar-cabecera"
+            aria-label="Ver verificación pública de este expediente"
+            aria-describedby="tooltip-verificacion-fila"
+            title="Ver verificación pública de este expediente"
+          >
+            <ng-icon name="qxVerificar" size="16" strokeWidth="1.5" aria-hidden="true" /> Verificación pública
+          </a>
+          <span id="tooltip-verificacion-fila" role="tooltip" class="tooltip">Ver verificación pública de este expediente</span>
+        </span>
+      }
     </div>
-    @if (reporte().numeroExpediente; as numero) {
-      <a class="verificar" [routerLink]="['/backoffice/verificar', numero]" data-testid="lnk-verificar-cabecera">
-        <ng-icon name="qxVerificar" size="16" strokeWidth="1.5" aria-hidden="true" /> Ver verificación pública de este expediente
-      </a>
-    }
     @if (origen().incoherente) {
       <p class="alerta" role="alert">La vía declarada en los metadatos no corresponde al origen registrado. Revisa la captura antes de decidir.</p>
     }
@@ -89,7 +102,16 @@ import { qxCamara, qxGaleria, qxVerificar } from '../../../compartido/ui/iconos-
     .titulo { margin: 0; font-size: 21px; /* CA-expediente-jerarquia-visual */ line-height: 1.25; }
     .mono { font-family: var(--qx-font-mono); }
     qx-copiar-texto, qx-estado-chip { font-size: 15px; /* CA-expediente-jerarquia-visual */ }
-    .verificar { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; min-height: 24px; font-size: var(--qx-size-sm); color: var(--qx-text-link); }
+    /* T1: la verificación cierra la fila y se pega a la derecha sin mezclarse con «Verificar» de la navegación. */
+    .verificacion { position: relative; display: inline-flex; margin-left: auto; }
+    .verificar { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; font-size: var(--qx-size-sm); color: var(--qx-text-link); }
+    .tooltip {
+      position: absolute; top: calc(100% + 4px); right: 0; z-index: 5; margin: 0; padding: 2px var(--qx-space-2);
+      border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius-sm); background: var(--qx-bg-subtle);
+      color: var(--qx-text-body); font-size: var(--qx-size-xs); white-space: nowrap; opacity: 0; visibility: hidden;
+    }
+    /* El texto completo aparece al pasar el mouse y al enfocar con teclado, nunca solo con el title nativo. */
+    .verificar:hover + .tooltip, .verificar:focus-visible + .tooltip { opacity: 1; visibility: visible; }
     .insignia {
       display: inline-flex; align-items: center; gap: 4px; padding: 2px var(--qx-space-2); border-radius: var(--qx-radius-pill);
       background: var(--qx-bg-subtle); border: 1px solid var(--qx-border-soft); color: var(--qx-text-body); font-size: var(--qx-size-xs);

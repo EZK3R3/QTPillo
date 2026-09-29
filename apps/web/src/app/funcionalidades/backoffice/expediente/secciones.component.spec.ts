@@ -44,15 +44,29 @@ async function pintar<T>(componente: Type<T>, entradas: Record<string, unknown>,
 }
 
 describe('CabeceraExpedienteComponent', () => {
-  it('número con copiar, verificación secundaria, estado del personal, origen, versión, desfase y autor «ciudadano»', async () => {
+  it('número con copiar, verificación en la fila de identidad, estado del personal, origen, versión, desfase y autor «ciudadano»', async () => {
     const d = expedienteCompleto();
     const { raiz, porTestid } = await pintar(CabeceraExpedienteComponent, { reporte: d.reporte, version: 1 });
     expect(porTestid('cabecera-numero')?.textContent).toBe('QTP-2026-000342');
     expect(porTestid('btn-copiar-expediente-cabecera')).not.toBeNull();
-    expect(porTestid('lnk-verificar-cabecera')?.getAttribute('href')).toBe('/backoffice/verificar/QTP-2026-000342');
-    expect(porTestid('lnk-verificar-cabecera')?.textContent).toContain('Ver verificación pública de este expediente');
-    // La verificación es una acción secundaria, fuera de la fila de identidad/estado.
-    expect(porTestid('lnk-verificar-cabecera')?.closest('.fila')).toBeNull();
+    const enlace = porTestid('lnk-verificar-cabecera');
+    expect(enlace?.getAttribute('href')).toBe('/backoffice/verificar/QTP-2026-000342');
+    // Etiqueta corta visible y, aparte, el texto completo como nombre accesible.
+    expect(enlace?.textContent?.trim()).toBe('Verificación pública');
+    expect(enlace?.getAttribute('aria-label')).toBe('Ver verificación pública de este expediente');
+    expect(enlace?.getAttribute('title')).toBe('Ver verificación pública de este expediente');
+    // Vive en la fila de identidad/estado, pegada a la derecha junto a la insignia de versión.
+    expect(enlace?.closest('.fila')).not.toBeNull();
+    const verificacion = enlace?.closest('.verificacion') as HTMLElement | null;
+    expect(verificacion?.parentElement?.classList.contains('fila')).toBe(true);
+    expect(getComputedStyle(verificacion as HTMLElement).marginLeft).toBe('auto');
+    expect(porTestid('cabecera-version')?.closest('.fila')).toBe(verificacion?.parentElement);
+    // Tooltip asociado por aria-describedby con el texto completo (visible en hover y en foco por estilo).
+    const tooltipId = enlace?.getAttribute('aria-describedby') ?? '';
+    expect(tooltipId).toBe('tooltip-verificacion-fila');
+    const tooltip = raiz.querySelector<HTMLElement>(`#${tooltipId}`);
+    expect(tooltip?.getAttribute('role')).toBe('tooltip');
+    expect(tooltip?.textContent).toBe('Ver verificación pública de este expediente');
     // Sin retorno duplicado a la bandeja en la fila del número.
     expect(raiz.querySelector('a[href="/backoffice"]')).toBeNull();
     expect(porTestid('estado-chip')?.textContent).toContain('En revisión');
@@ -63,6 +77,16 @@ describe('CabeceraExpedienteComponent', () => {
     expect(porTestid('cabecera-desfase')?.textContent).toContain('Difiere de la recepción en 3 min');
     expect(raiz.textContent).toContain('ciudadano');
     expect(raiz.textContent).toContain('Automóvil');
+  });
+
+  it('sin versión disponible la verificación permanece en la fila a la derecha', async () => {
+    const d = expedienteCompleto();
+    const { porTestid } = await pintar(CabeceraExpedienteComponent, { reporte: d.reporte, version: null });
+    expect(porTestid('cabecera-version')).toBeNull();
+    const enlace = porTestid('lnk-verificar-cabecera');
+    expect(enlace).not.toBeNull();
+    expect(enlace?.closest('.fila')).not.toBeNull();
+    expect(enlace?.getAttribute('href')).toBe('/backoffice/verificar/QTP-2026-000342');
   });
 
   it('galería de demostración: insignia de modo demo, «Caso de demostración» sin el fixture y alerta si la vía no cuadra con el origen', async () => {
@@ -86,21 +110,63 @@ describe('ResumenCasoComponent', () => {
     expect(raiz.querySelectorAll('button')).toHaveLength(0);
   });
 
-  it('la tarjeta de respaldo lista las alertas por señal: causa y acción en spans propios y referencia/detalle aparte', async () => {
+  it('la tarjeta de respaldo es síntesis y las alertas viven en un bloque de ancho completo, con prefijo separado', async () => {
     const d = expedienteCompleto();
     const error = 'No pudimos descargar la imagen protegida. Recarga el expediente (EXP-IMG).';
     const alertas = alertasPrimerVistazo(d, { 7: { estado: 'invalida', kid: null, huella: null, motor: null } }, [
       { orden: 1, redactadaUrl: null, cargando: false, error },
     ]);
     const { porTestid } = await pintar(ResumenCasoComponent, { tarjetas: resumenCaso(d, {}), alertas });
+    // El bloque es hermano de la grilla, no hijo de la tarjeta de respaldo: la fila de tarjetas no crece con N.
+    const bloque = porTestid('bloque-alertas-expediente');
+    expect(bloque).not.toBeNull();
+    expect(bloque?.textContent).toContain('Alertas de este expediente');
+    expect(bloque?.closest('.tarjetas')).toBeNull();
+    expect(porTestid('resumen-respaldo')?.querySelector('[data-testid="resumen-alertas"]')).toBeNull();
     const lista = porTestid('resumen-alertas');
     expect(lista).not.toBeNull();
     expect([...lista!.querySelectorAll('.causa')].map((s) => s.textContent)).toEqual(alertas.map((a) => a.causa));
     expect([...lista!.querySelectorAll('.accion')].map((s) => s.textContent)).toEqual(alertas.map((a) => a.accion));
     expect(porTestid('alerta-referencia')?.textContent).toBe('Evidencia 1');
     expect(porTestid('alerta-detalle')?.textContent).toBe(error);
-    // Sin truncado: el detalle verbatim viaja íntegro.
+    // Sin truncado ni scroll interno: el detalle verbatim viaja íntegro y el bloque no recorta.
     expect(porTestid('alerta-detalle')?.textContent).toBe(error);
+    const overflow = getComputedStyle(bloque as HTMLElement).overflow;
+    expect(['auto', 'hidden', 'scroll']).not.toContain(overflow);
+    // T3: prefijo como rótulo propio en su línea y guion causa—acción con espacios a ambos lados.
+    const prefijo = porTestid('alerta-prefijo');
+    expect(prefijo?.textContent).toBe('Requiere atención');
+    expect(getComputedStyle(prefijo as HTMLElement).display).toBe('block');
+    expect(getComputedStyle(prefijo as HTMLElement).flexBasis).toBe('100%');
+    const separador = lista!.querySelector<HTMLElement>('.separador');
+    expect(getComputedStyle(separador as HTMLElement).marginLeft).toBe('6px');
+    expect(getComputedStyle(separador as HTMLElement).marginRight).toBe('6px');
+    // Cada tramo en su span: causa, separador, acción, referencia y detalle nunca concatenados.
+    expect(lista!.querySelectorAll('li > span').length).toBeGreaterThanOrEqual(5);
+  });
+
+  it('sin alertas no hay bloque ni hueco vacío', async () => {
+    const { porTestid } = await pintar(ResumenCasoComponent, { tarjetas: resumenCaso(expedienteCompleto(), {}), alertas: [] });
+    expect(porTestid('bloque-alertas-expediente')).toBeNull();
+    expect(porTestid('resumen-alertas')).toBeNull();
+  });
+
+  it('la síntesis remite al fundamento y con decisión final se conserva «Qué se decidió»', async () => {
+    const { porTestid } = await pintar(ResumenCasoComponent, { tarjetas: resumenCaso(expedienteCompleto(), {}), alertas: [] });
+    const que = porTestid('resumen-que');
+    expect(que?.textContent).toContain('Qué propone el análisis');
+    expect(que?.textContent).not.toContain('Qué se denuncia');
+    expect(que?.textContent).toContain('Ver fundamento completo en Infracción propuesta');
+
+    TestBed.resetTestingModule();
+    const decision = { id: 'd1', categoria: null, motivo: 'm', creadoEn: '2026-09-14T16:00:00Z', via: 'api' };
+    const aprobado = expedienteCompleto({
+      reporte: { ...expedienteCompleto().reporte, estado: 'aprobado' },
+      decisiones: [{ ...decision, accion: 'aprobar', codigo: 'C.02', literal: 'a' }],
+    });
+    const decidido = await pintar(ResumenCasoComponent, { tarjetas: resumenCaso(aprobado, {}), alertas: [] });
+    expect(decidido.porTestid('resumen-que')?.textContent).toContain('Qué se decidió');
+    expect(decidido.porTestid('resumen-que')?.textContent).not.toContain('Qué propone el análisis');
   });
 });
 

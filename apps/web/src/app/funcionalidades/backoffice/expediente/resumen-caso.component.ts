@@ -12,9 +12,10 @@ const ICONO: Readonly<Record<TarjetaResumen['clave'], string>> = {
 };
 
 /**
- * «El caso en diez segundos» (T14): qué se denuncia, sobre qué vehículo, con qué respaldo y qué te toca. El tono es un
+ * «El caso en diez segundos» (T14): qué propone el análisis, sobre qué vehículo, con qué respaldo y qué te toca. El tono es un
  * borde y un texto, nunca solo color. Sin «Ver detalle» por tarjeta (CA-expediente-jerarquia-visual): la navegación
- * vive en el índice «Este expediente». La tarjeta de respaldo lista las alertas reales por señal, con causa y acción.
+ * vive en el índice «Este expediente». Las tarjetas son síntesis; las alertas reales por señal viven en un bloque de
+ * ancho completo inmediatamente debajo, con causa y acción completas (CA-expediente-detalle-compacto).
  */
 @Component({
   selector: 'qx-resumen-caso',
@@ -30,27 +31,32 @@ const ICONO: Readonly<Record<TarjetaResumen['clave'], string>> = {
           <p class="titulo"><ng-icon [name]="icono[t.clave]" size="16" strokeWidth="1.5" aria-hidden="true" />{{ t.titulo }}</p>
           <p class="valor">{{ t.valor }}</p>
           <p class="detalle">{{ t.detalle }}</p>
-          @if (t.clave === 'respaldo' && alertas().length) {
-            <ul class="alertas" data-testid="resumen-alertas" aria-label="Alertas que requieren atención">
-              @for (a of alertas(); track $index) {
-                <li [attr.data-requiere]="a.requiereAtencion ? 'true' : 'false'">
-                  <span class="prefijo">{{ a.requiereAtencion ? 'Requiere atención' : 'A tener en cuenta' }}</span>
-                  <span class="causa">{{ a.causa }}</span>
-                  <span class="separador" aria-hidden="true">—</span>
-                  <span class="accion">{{ a.accion }}</span>
-                  @if (a.referencia) {
-                    <span class="referencia" data-testid="alerta-referencia">{{ a.referencia }}</span>
-                  }
-                  @if (a.detalle) {
-                    <span class="detalle-alerta" data-testid="alerta-detalle">{{ a.detalle }}</span>
-                  }
-                </li>
-              }
-            </ul>
-          }
         </li>
       }
     </ul>
+    <!-- CA-expediente-detalle-compacto T2: las alertas completas salen de la tarjeta de respaldo a un bloque de ancho
+         completo, inmediatamente debajo de la grilla. Sin scroll interno, sin tipografía menor y sin truncado. -->
+    @if (alertas().length) {
+      <section class="bloque-alertas" data-testid="bloque-alertas-expediente" aria-labelledby="titulo-alertas-expediente">
+        <h3 id="titulo-alertas-expediente" class="titulo-bloque">Alertas de este expediente</h3>
+        <ul class="alertas" data-testid="resumen-alertas" aria-label="Alertas que requieren atención">
+          @for (a of alertas(); track $index) {
+            <li [attr.data-requiere]="a.requiereAtencion ? 'true' : 'false'">
+              <span class="prefijo" data-testid="alerta-prefijo">{{ a.requiereAtencion ? 'Requiere atención' : 'A tener en cuenta' }}</span>
+              <span class="causa">{{ a.causa }}</span>
+              <span class="separador" aria-hidden="true">—</span>
+              <span class="accion">{{ a.accion }}</span>
+              @if (a.referencia) {
+                <span class="referencia" data-testid="alerta-referencia">{{ a.referencia }}</span>
+              }
+              @if (a.detalle) {
+                <span class="detalle-alerta" data-testid="alerta-detalle">{{ a.detalle }}</span>
+              }
+            </li>
+          }
+        </ul>
+      </section>
+    }
   `,
   styles: `
     .tarjetas { list-style: none; margin: 0 0 var(--qx-space-3); padding: 0; display: grid; gap: var(--qx-space-2); grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -66,12 +72,21 @@ const ICONO: Readonly<Record<TarjetaResumen['clave'], string>> = {
     .valor { font-size: var(--qx-size-body); font-weight: var(--qx-weight-bold); color: var(--qx-text); overflow-wrap: anywhere; }
     [data-tono='alarma'] .valor { color: var(--qx-danger); }
     .detalle { flex: 1; font-size: var(--qx-size-xs); color: var(--qx-text-body); }
-    .alertas { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; }
-    .alertas > li { display: block; font-size: var(--qx-size-xs); color: var(--qx-text-body); overflow-wrap: anywhere; }
-    .prefijo { font-weight: var(--qx-weight-bold); }
+    /* Bloque de alertas: ancho completo, sin recortes ni scroll interno; solo crece con la cantidad de alertas. */
+    .bloque-alertas {
+      display: flex; flex-direction: column; gap: var(--qx-space-1); margin: 0 0 var(--qx-space-3);
+      padding: var(--qx-space-2) var(--qx-space-3); border: 1px solid var(--qx-border-soft);
+      border-radius: var(--qx-radius); background: var(--qx-bg-subtle);
+    }
+    .titulo-bloque { margin: 0; font-size: var(--qx-size-xs); font-weight: var(--qx-weight-bold); color: var(--qx-text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .alertas { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--qx-space-1); }
+    /* T3: cada tramo es un span propio sobre una fila con separación real; el prefijo abre su propia línea. */
+    .alertas > li { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; row-gap: 2px; font-size: var(--qx-size-sm); color: var(--qx-text-body); overflow-wrap: anywhere; }
+    .prefijo { display: block; flex-basis: 100%; font-weight: var(--qx-weight-bold); }
     .alertas > li[data-requiere='true'] .prefijo { color: var(--qx-danger); }
     .alertas > li[data-requiere='false'] .prefijo { color: var(--qx-text-muted); }
-    .separador { color: var(--qx-text-muted); }
+    /* Guion causa—acción con espacios visibles a ambos lados, nunca pegado. */
+    .separador { margin: 0 6px; color: var(--qx-text-muted); }
     .referencia, .detalle-alerta { color: var(--qx-text-muted); }
     .detalle-alerta::before { content: ' · '; }
     @media (max-width: 1100px) { .tarjetas { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

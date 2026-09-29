@@ -158,10 +158,15 @@ describe('resumen: desfase, origen y las cuatro tarjetas', () => {
 
   it('tarjetas: la propuesta es propuesta; el vehículo por consenso; el respaldo con cadena y huella; la acción de la guía', () => {
     const [que, vehiculo, respaldo, accion] = resumenCaso(expedienteCompleto(), {});
+    // T4: la síntesis se rotula como propuesta y remite al fundamento; nunca vuelve a «Qué se denuncia».
+    expect(que?.titulo).toBe('Qué propone el análisis');
+    expect(que?.detalle).not.toContain('Qué se denuncia');
     expect(que?.valor).toBe('C.14 · C.02 literal a');
     expect(que?.detalle).toContain('2 infracciones propuestas · Propuesta automática; verifica el código con la evidencia');
+    expect(que?.detalle).toContain('Ver fundamento completo en Infracción propuesta');
     expect(resumenCaso(expedienteCompleto({ propuestas: [propuesta()] }), {})[0]?.detalle).toContain('Estacionar un vehículo en sitios prohibidos');
     expect(resumenCaso(expedienteCompleto({ propuestas: [propuesta()] }), {})[0]?.detalle).toContain('Propuesta automática; verifica el código con la evidencia');
+    expect(resumenCaso(expedienteCompleto({ propuestas: [propuesta()] }), {})[0]?.detalle).toContain('Ver fundamento completo en Infracción propuesta');
     expect(vehiculo?.valor).toBe('Automóvil');
     expect(vehiculo?.detalle).toContain('3 fuentes coinciden');
     expect(respaldo?.valor).toBe('Respaldo disponible: 1 evidencia');
@@ -173,7 +178,9 @@ describe('resumen: desfase, origen y las cuatro tarjetas', () => {
   it('tarjetas: sin propuestas pide clasificar; reporte propio bloquea; cadena rota es alarma', () => {
     const d = expedienteCompleto({ propuestas: [], integridad: { integra: false, eventos: 2, primeraRuptura: 2, hashCabeza: null } });
     const [que, , respaldo] = resumenCaso(d, {});
+    expect(que?.titulo).toBe('Qué propone el análisis');
     expect(que?.valor).toBe('Sin propuesta de código');
+    expect(que?.detalle).toContain('Ver fundamento completo en Infracción propuesta');
     expect(respaldo?.tono).toBe('alarma');
     const propio = resumenCaso(expedienteCompleto({ reporte: { ...expedienteCompleto().reporte, esPropio: true } }), {});
     expect(propio[3]?.valor).toBe('No puedes decidir');
@@ -197,7 +204,9 @@ describe('resumen: desfase, origen y las cuatro tarjetas', () => {
     expect(rechazado[0]).toMatchObject({ valor: 'No procede' });
     expect(rechazado[0]?.detalle).toContain('No es una infracción');
     const devuelto = resumenCaso(expedienteCompleto({ decisiones: [{ ...decision, accion: 'devolver', codigo: null, literal: null }] }), {});
-    expect(devuelto[0]?.titulo).toBe('Qué se denuncia');
+    // Una devolución no es decisión final: la tarjeta vuelve a la síntesis de la propuesta.
+    expect(devuelto[0]?.titulo).toBe('Qué propone el análisis');
+    expect(devuelto[0]?.detalle).toContain('Ver fundamento completo en Infracción propuesta');
   });
 
   it('origen desconocido, huella que no coincide, placa ilegible y solo «devolver» en error de análisis', () => {
