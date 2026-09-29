@@ -14,6 +14,7 @@ import { VOZ_API_URL } from './motor-qtpillo';
 import { PanelAccesibilidadComponent } from './panel-accesibilidad.component';
 import {
   ANUNCIO_RESTABLECIDO,
+  AYUDA_ATAJOS_LECTOR,
   AYUDA_SELECCION,
   INTERRUPTORES,
   OPCIONES_MOTOR,
@@ -323,6 +324,15 @@ describe('PanelAccesibilidadComponent', () => {
       await vi.waitFor(() => expect(lector.leer).toHaveBeenCalledTimes(2));
       expect(lector.prepararAudio).toHaveBeenCalledTimes(2);
       expect(cerrar).toHaveBeenCalledTimes(1);
+    });
+
+    it('«Escuchar esta página» anuncia su atajo (aria-keyshortcuts) y el panel explica los tres atajos', () => {
+      const { el } = montar();
+      expect(q(el, 'btn-escuchar-pagina').getAttribute('aria-keyshortcuts')).toBe('Alt+Shift+L');
+      const ayuda = q(el, 'lector-atajos').textContent ?? '';
+      expect(ayuda).toBe(AYUDA_ATAJOS_LECTOR);
+      for (const teclas of ['Alt + Mayús + L', 'Alt + Mayús + P', 'Alt + Mayús + D', 'Opción']) expect(ayuda).toContain(teclas);
+      expect(ayuda).not.toMatch(/[!¡]/);
     });
 
     it('«Probar la voz» prepara el audio, pide la muestra y deja el panel abierto', async () => {

@@ -56,6 +56,16 @@ describe('BarraLectorComponent (qx-barra-lector)', () => {
     ref = null;
   }
 
+  it('Pausar/Continuar y Detener anuncian sus atajos de teclado (aria-keyshortcuts)', () => {
+    const el = montar();
+    expect(q(el, 'btn-lector-pausar')?.getAttribute('aria-keyshortcuts')).toBe('Alt+Shift+P');
+    expect(q(el, 'btn-lector-detener')?.getAttribute('aria-keyshortcuts')).toBe('Alt+Shift+D');
+    lector.estado.set('en_pausa');
+    refrescar();
+    expect(q(el, 'btn-lector-pausar')?.getAttribute('aria-keyshortcuts')).toBe('Alt+Shift+P');
+    expect(q(el, 'btn-lector-anterior')?.hasAttribute('aria-keyshortcuts')).toBe(false);
+  });
+
   it('región no modal con nombre, que el lector nunca lee', () => {
     const el = montar();
     expect(el.getAttribute('role')).toBe('region');
@@ -216,6 +226,7 @@ describe('BarraLectorComponent (qx-barra-lector)', () => {
     expect(q(el, 'btn-lector-anterior')).toBeNull();
     const cerrar = q<HTMLButtonElement>(el, 'btn-lector-detener')!;
     expect(cerrar.textContent?.trim()).toBe('Cerrar');
+    expect(cerrar.getAttribute('aria-keyshortcuts')).toBe('Alt+Shift+D');
     await vi.waitFor(() => expect(document.activeElement).toBe(cerrar));
     cerrar.click();
     expect(lector.detener).toHaveBeenCalledTimes(1);

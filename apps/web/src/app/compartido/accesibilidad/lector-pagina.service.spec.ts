@@ -9,6 +9,7 @@ import { FRASE_MUESTRA, LectorPaginaService } from './lector-pagina.service';
 import { ESPERA_INICIO_MS } from './motor-dispositivo';
 import { TOKEN_SESION_VOZ, VOZ_API_URL } from './motor-qtpillo';
 import { PreferenciasAccesibilidadService } from './preferencias-accesibilidad.service';
+import { REGISTRO_LECTOR } from './registro-lector';
 import {
   AGENTE_ANDROID,
   ContextoFalso,
@@ -469,6 +470,58 @@ describe('LectorPaginaService (R3.7, R3.8; DA-74, DA-75)', () => {
       expect(lector.modo()).toBeNull();
       await vaciar();
       expect(document.querySelector('[data-testid="barra-lector"]')).toBeNull();
+    });
+  });
+
+  describe('atajo Alt+Mayús+L: leerSeleccionOPagina y registro', () => {
+    function seleccionar(nodo: Node): void {
+      const rango = document.createRange();
+      rango.selectNodeContents(nodo);
+      document.getSelection()!.removeAllRanges();
+      document.getSelection()!.addRange(rango);
+    }
+    afterEach(() => document.getSelection()?.removeAllRanges());
+
+    it('se anota en REGISTRO_LECTOR al crearse (los atajos lo encuentran sin importarlo)', () => {
+      const { lector } = montar({ api: false });
+      expect(TestBed.inject(REGISTRO_LECTOR).lector).toBe(lector);
+    });
+
+    it('con una selección legible la lee en modo selección; sin selección, lee la página', async () => {
+      const { lector, falsa } = montar({ api: false });
+      seleccionar(main.querySelector('p')!);
+      const lectura = lector.leerSeleccionOPagina();
+      expect(lector.modo()).toBe('seleccion');
+      expect(falsa.dichos()[0]!.text).toBe('Primera frase.');
+      falsa.empezar();
+      expect(await lectura).toBe('leyendo');
+      expect(lector.leeLaSeleccion('Primera frase. Segunda frase.')).toBe(true);
+      expect(lector.leeLaSeleccion('Otro texto.')).toBe(false);
+
+      document.getSelection()!.removeAllRanges();
+      void lector.leerSeleccionOPagina();
+      expect(lector.modo()).toBe('pagina');
+      expect(falsa.dichos().at(-1)!.text).toBe('Mis reportes');
+      expect(lector.leeLaSeleccion('Primera frase. Segunda frase.')).toBe(false);
+    });
+
+    it('una selección en lo marcado data-no-leer o de un solo carácter no cuenta: lee la página', () => {
+      const { lector, falsa } = montar({ api: false });
+      const panel = document.createElement('div');
+      panel.setAttribute('data-no-leer', '');
+      panel.textContent = 'Ajustes de accesibilidad';
+      document.body.appendChild(panel);
+      seleccionar(panel);
+      void lector.leerSeleccionOPagina();
+      expect(lector.modo()).toBe('pagina');
+      const letra = document.createElement('span');
+      letra.textContent = 'a';
+      main.appendChild(letra);
+      seleccionar(letra);
+      void lector.leerSeleccionOPagina();
+      expect(lector.modo()).toBe('pagina');
+      expect(falsa.dichos().every((e) => e.text !== 'Ajustes de accesibilidad')).toBe(true);
+      panel.remove();
     });
   });
 

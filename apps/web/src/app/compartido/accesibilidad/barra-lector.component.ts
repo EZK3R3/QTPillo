@@ -12,6 +12,7 @@ import {
 } from '@angular/core';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 
+import { ARIA_ATAJOS } from './atajos-lector.logica';
 import { qxAnterior, qxContinuar, qxDetener, qxPausar, qxSiguiente } from './iconos-accesibilidad';
 import { LectorPaginaService } from './lector-pagina.service';
 import { VOZ_API_URL } from './motor-qtpillo';
@@ -77,7 +78,7 @@ const EN_MARCHA = new Set(['preparando', 'leyendo', 'en_pausa']);
     </div>
     <div class="controles">
       @if (fallo()) {
-        <button #cerrar type="button" class="con-texto" data-testid="btn-lector-detener" (click)="lector.detener()">
+        <button #cerrar type="button" class="con-texto" [attr.aria-keyshortcuts]="atajos.detener" data-testid="btn-lector-detener" (click)="lector.detener()">
           <ng-icon name="qxDetener" size="24" strokeWidth="1.5" aria-hidden="true" />
           <span>Cerrar</span>
         </button>
@@ -93,6 +94,7 @@ const EN_MARCHA = new Set(['preparando', 'leyendo', 'en_pausa']);
           type="button"
           [attr.title]="enPausa() ? 'Continuar' : 'Pausar'"
           [attr.aria-disabled]="preparando() ? 'true' : null"
+          [attr.aria-keyshortcuts]="atajos.pausar"
           data-testid="btn-lector-pausar"
           (click)="alternarPausa()"
         >
@@ -105,7 +107,7 @@ const EN_MARCHA = new Set(['preparando', 'leyendo', 'en_pausa']);
             <span class="texto">Siguiente</span>
           </button>
         }
-        <button type="button" title="Detener" data-testid="btn-lector-detener" (click)="lector.detener()">
+        <button type="button" title="Detener" [attr.aria-keyshortcuts]="atajos.detener" data-testid="btn-lector-detener" (click)="lector.detener()">
           <ng-icon name="qxDetener" size="24" strokeWidth="1.5" aria-hidden="true" />
           <span class="texto">Detener</span>
         </button>
@@ -148,6 +150,8 @@ const EN_MARCHA = new Set(['preparando', 'leyendo', 'en_pausa']);
 })
 export class BarraLectorComponent {
   protected readonly lector = inject(LectorPaginaService);
+  /** `aria-keyshortcuts` de Pausar/Continuar (Alt+Mayús+P) y Detener o Cerrar (Alt+Mayús+D). */
+  protected readonly atajos = ARIA_ATAJOS;
   private readonly documento = inject(DOCUMENT);
   private readonly anfitrion = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
   private readonly vozQtpillo = inject(VOZ_API_URL).trim() !== '';

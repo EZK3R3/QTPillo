@@ -954,7 +954,8 @@ describe('ExpedienteComponent', { timeout: 20_000 }, () => {
       const { porTestid, raiz } = await montarGuia([ATAJOS_GENERALES]);
 
       expect(porTestid('guia-confianza')).toBeNull();
-      expect([...raiz.querySelectorAll('section h3')].map((h) => h.textContent)).toEqual(['En todo el backoffice']);
+      // La ayuda siempre termina con los atajos de la lectura en voz alta.
+      expect([...raiz.querySelectorAll('section h3')].map((h) => h.textContent)).toEqual(['En todo el backoffice', 'En todas las pantallas']);
     });
   });
 
