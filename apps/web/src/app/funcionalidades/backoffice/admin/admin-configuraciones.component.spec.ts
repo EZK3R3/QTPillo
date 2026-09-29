@@ -41,6 +41,32 @@ function servicioFalso(sinVigente = false) {
   };
 }
 
+/** Historial de N versiones por clave, de la más reciente a la primera, para ejercitar el recorte de `pipeline`. */
+function servicioConHistorial(versionesPorClave: Record<string, number>) {
+  const construir = (clave: string): VersionConfiguracion[] => {
+    const total = versionesPorClave[clave] ?? 2;
+    return Array.from({ length: total }, (_, i) => {
+      const version = total - i;
+      return {
+        id: `${clave}-${version}`,
+        clave,
+        version,
+        descripcion: null,
+        vigenteDesde: '2026-09-01T00:00:00Z',
+        vigenteHasta: version === total ? null : '2026-09-02T00:00:00Z',
+      };
+    });
+  };
+  return {
+    versiones: vi.fn(async (clave: string) => construir(clave)),
+    vigente: vi.fn(async (clave: string): Promise<ConfiguracionVigente | null> => {
+      const total = versionesPorClave[clave] ?? 2;
+      return { id: `${clave}-${total}`, clave, version: total, descripcion: 'vigente', vigenteDesde: '2026-09-02T00:00:00Z', vigenteHasta: null, valor: (VALORES[clave] ?? { version: 1 }) as never };
+    }),
+    publicar: vi.fn(async () => 'cfg-3'),
+  };
+}
+
 async function montar(confirma = true, servicio = servicioFalso()) {
   const montaje = await montarComponente(AdminConfiguracionesComponent, [proveedorDialogo(confirma), { provide: AdminConfiguracionService, useValue: servicio }]);
   /** «Revisar cambios» carga el JSON Schema con `import()`: se espera al resultado (errores, diff o «sin cambios»), no al reloj. */
@@ -66,6 +92,38 @@ describe('AdminConfiguracionesComponent', () => {
     expect(servicio.vigente).toHaveBeenLastCalledWith('mapa_calor');
     expect(porTestid<HTMLTextAreaElement>('editor-configuracion')?.value).toContain('"k_minimo": 5');
     expect(porTestid<HTMLButtonElement>('btn-publicar-configuracion')?.disabled).toBe(true);
+  });
+
+  it('abre pipeline con sus 3 versiones más recientes y expande al historial completo', async () => {
+    const { porTestid, pulsar } = await montar(true, servicioConHistorial({ pipeline: 5 }));
+    expect(porTestid('tabla-versiones-configuracion')?.querySelectorAll('tbody tr')).toHaveLength(3);
+    expect(porTestid<HTMLButtonElement>('btn-expandir-versiones')?.textContent).toContain('Mostrar todas (5)');
+
+    await pulsar('btn-expandir-versiones');
+    expect(porTestid('tabla-versiones-configuracion')?.querySelectorAll('tbody tr')).toHaveLength(5);
+    expect(porTestid<HTMLButtonElement>('btn-expandir-versiones')?.textContent).toContain('Mostrar menos');
+
+    await pulsar('btn-expandir-versiones');
+    expect(porTestid('tabla-versiones-configuracion')?.querySelectorAll('tbody tr')).toHaveLength(3);
+  });
+
+  it('no limita las otras claves y al cambiar de clave vuelve a comprimido', async () => {
+    const { porTestid, escribir, pulsar } = await montar(true, servicioConHistorial({ pipeline: 5, mapa_calor: 4 }));
+    await pulsar('btn-expandir-versiones');
+    expect(porTestid('tabla-versiones-configuracion')?.querySelectorAll('tbody tr')).toHaveLength(5);
+
+    await escribir('select-clave-configuracion', 'mapa_calor', 'change');
+    expect(porTestid('tabla-versiones-configuracion')?.querySelectorAll('tbody tr')).toHaveLength(4);
+    expect(porTestid('btn-expandir-versiones')).toBeNull();
+
+    await escribir('select-clave-configuracion', 'pipeline', 'change');
+    expect(porTestid('tabla-versiones-configuracion')?.querySelectorAll('tbody tr')).toHaveLength(3);
+    expect(porTestid('btn-expandir-versiones')).not.toBeNull();
+  });
+
+  it('con 3 versiones o menos no ofrece el control de expansión', async () => {
+    const { porTestid } = await montar();
+    expect(porTestid('btn-expandir-versiones')).toBeNull();
   });
 
   it('JSON roto o fuera del contrato deja errores y no permite publicar', async () => {

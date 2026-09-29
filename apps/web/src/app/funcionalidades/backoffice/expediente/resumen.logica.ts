@@ -1,7 +1,14 @@
-import { esAlarmaFirma, resumirFirmas, type VerificacionFirma } from '../../../compartido/custodia/firma.logica';
+import {
+  ETIQUETA_VERIFICACION,
+  EXPLICACION_VERIFICACION,
+  esAlarmaFirma,
+  resumirFirmas,
+  type VerificacionFirma,
+} from '../../../compartido/custodia/firma.logica';
 import { describirEvento } from '../../../compartido/custodia/payload-custodia';
-import { ROTULO_ACCIONES_POSIBLES, guiaEstado } from '../../../compartido/estados/estados-guia';
+import { GUIA_EVENTOS_CUSTODIA, ROTULO_ACCIONES_POSIBLES, guiaEstado } from '../../../compartido/estados/estados-guia';
 import { formatearNumero } from '../../../compartido/ui/formato-es-co';
+import type { VistaEvidencia } from '../../../compartido/ui/evidence-viewer.component';
 import { presentarDecisionUmbral } from '../../../compartido/ui/score-card.logica';
 import { ETIQUETA_ACCION, ETIQUETA_CATEGORIA } from '../decision.logica';
 import { codigoConLiteral, propuestaPreferida } from '../propuestas.logica';
@@ -11,8 +18,8 @@ import { fichasInfraccion } from './infraccion.logica';
 import { compararTipos, ETIQUETA_FAMILIA, hechoPorClave, presentarLecturaPlaca } from './vehiculo.logica';
 
 /**
- * Resumen «en diez segundos» del expediente (T14): QUÉ se denuncia, SOBRE QUÉ vehículo, CON QUÉ respaldo y QUÉ le
- * toca hacer a quien revisa; más el desfase entre captura y recepción y el origen de la captura para la cabecera.
+ * Resumen «en diez segundos» del expediente (T14): QUÉ propone el análisis, SOBRE QUÉ vehículo, CON QUÉ respaldo y QUÉ
+ * le toca hacer a quien revisa; más el desfase entre captura y recepción y el origen de la captura para la cabecera.
  * La propuesta de la IA se presenta como propuesta, nunca como decisión.
  */
 
@@ -75,7 +82,7 @@ export function origenCaptura(origen: string, metadatos: MetadatosCaptura | null
   const incoherente = !!via && ((origen === 'live' && via !== 'camara') || (origen === 'galeria' && via !== 'galeria'));
   const escenario = metadatos?.escenario_demo ?? null;
   if (origen === 'live') return { etiqueta: 'Cámara en vivo', demo: false, escenario, incoherente };
-  if (origen === 'galeria') return { etiqueta: 'Galería (modo demo)', demo: true, escenario, incoherente };
+  if (origen === 'galeria') return { etiqueta: 'Galería', demo: true, escenario, incoherente };
   return { etiqueta: 'Origen desconocido', demo: false, escenario, incoherente };
 }
 
@@ -122,22 +129,22 @@ export function resumenCaso(d: ExpedienteCompleto, firmas: Readonly<Record<numbe
     : preferida
     ? {
         clave: 'que',
-        titulo: 'Qué se denuncia',
+        titulo: 'Qué propone el análisis',
         valor: codigosPropuestos.length > 1 ? codigosPropuestos.join(' · ') : codigoConLiteral(preferida.codigo, preferida.literal),
         detalle:
           codigosPropuestos.length > 1
-            ? `${codigosPropuestos.length} infracciones propuestas · Propuesta automática; verifica el código con la evidencia`
-            : `${infraccion ? `${infraccion.descripcion.slice(0, 90)}${infraccion.descripcion.length > 90 ? '…' : ''} · ` : ''}Propuesta automática; verifica el código con la evidencia`,
+            ? `${codigosPropuestos.length} infracciones propuestas · Propuesta automática; verifica el código con la evidencia · Ver fundamento completo en Infracción propuesta`
+            : `${infraccion ? `${infraccion.descripcion.slice(0, 90)}${infraccion.descripcion.length > 90 ? '…' : ''} · ` : ''}Propuesta automática; verifica el código con la evidencia · Ver fundamento completo en Infracción propuesta`,
         tono: 'neutro',
         seccion: 'exp-infraccion',
       }
     : {
         clave: 'que',
-        titulo: 'Qué se denuncia',
+        titulo: 'Qué propone el análisis',
         valor: 'Sin propuesta de código',
         detalle: d.propuestas.some((p) => p.fuente !== 'humano')
-          ? 'Ninguna propuesta cumple su esquema con un código del catálogo: clasifica tú'
-          : 'El análisis no propuso un código: clasifica tú',
+          ? 'Ninguna propuesta cumple su esquema con un código del catálogo: clasifica tú · Ver fundamento completo en Infracción propuesta'
+          : 'El análisis no propuso un código: clasifica tú · Ver fundamento completo en Infracción propuesta',
         tono: 'aviso',
         seccion: 'exp-infraccion',
       };
@@ -187,12 +194,9 @@ export function resumenCaso(d: ExpedienteCompleto, firmas: Readonly<Record<numbe
         ? 'no coincide'
         : 'sin cotejar';
   const resultadoAnalisis = card && banda ? `${banda.etiqueta} (${formatearNumero(card.score, 0)}/100)` : d.score ? 'no utilizable' : 'sin score vigente';
-  const partes = [
-    `resultado del análisis: ${resultadoAnalisis}`,
-    `integridad de la cadena ${estadoCadena}`,
-    `cotejo de archivos: ${cotejo}`,
-    `alertas: ${alarmasCadena}`,
-  ];
+  // El conteo de alertas se retira del párrafo (CA-expediente-jerarquia-visual): el detalle pedido
+  // viaja en `alertasPrimerVistazo()`, con causa y acción por señal.
+  const partes = [`resultado del análisis: ${resultadoAnalisis}`, `integridad de la cadena ${estadoCadena}`, `cotejo de archivos: ${cotejo}`];
   if (resumenFirmasCadena.firmados) partes.push(`decisiones con firma comprobada: ${resumenFirmasCadena.verificadas}/${resumenFirmasCadena.firmados}`);
   const roto = d.integridad?.integra === false || d.originales.some((o) => o.hashCoincide === false);
   const respaldo: TarjetaResumen = {
@@ -227,4 +231,169 @@ export function contextoCadena(d: ExpedienteCompleto) {
     scoreVigente: d.score?.card ? { id: d.score.id, score: d.score.card.score, banda: d.score.card.decision_umbral } : null,
     ordenEvidencia: Object.fromEntries(d.originales.map((o) => [o.id, o.orden] as const)),
   };
+}
+
+/**
+ * Alerta prioritaria del primer vistazo (CA-expediente-jerarquia-visual): una señal concreta con su causa y su
+ * acción, en lugar de un contador. `causa`/`accion` son byte-idénticas a su fuente citada: si la fuente compone en
+ * runtime (una alarma del payload, el desfase, un template), el literal es la salida íntegra de esa función, sin
+ * recortar ni descomponer. Lo único que agrega el plan (p. ej. «Evidencia N» o «#N») vive en `referencia`/`detalle`,
+ * en spans aparte, nunca concatenado dentro del copy verificado.
+ */
+export interface AlertaPrioritaria {
+  readonly categoria:
+    | 'evidencia-inaccesible'
+    | 'integridad-rota'
+    | 'firma-alarma'
+    | 'alarma-evento'
+    | 'cotejo-no-coincide'
+    | 'desfase'
+    | 'score-no-utilizable'
+    | 'origen-incoherente'
+    | 'firma-no-comprobable';
+  readonly causa: string;
+  readonly accion: string;
+  readonly requiereAtencion: boolean;
+  readonly destino: 'exp-evidencia' | 'exp-cadena' | 'exp-captura' | 'cabecera' | 'exp-score';
+  readonly referencia?: string;
+  readonly detalle?: string;
+}
+
+/** Instrucción accionable que cierra una explicación de la fuente (última frase). */
+function ultimaFrase(texto: string): string {
+  const corte = texto.lastIndexOf('. ');
+  return corte === -1 ? texto : texto.slice(corte + 2);
+}
+
+/**
+ * Alertas por señal, en orden fijo. `vistas` son las evidencias del visor (para saber si falta su derivada
+ * redactada); `firmas` son las verificaciones Ed25519 del navegador (vacío mientras verifica, y los estados
+ * transitorios se omiten). Devuelve `[]` cuando nada requiere atención.
+ */
+export function alertasPrimerVistazo(
+  d: ExpedienteCompleto,
+  firmas: Readonly<Record<number, VerificacionFirma>>,
+  vistas: readonly Pick<VistaEvidencia, 'orden' | 'redactadaUrl' | 'cargando' | 'error'>[],
+): readonly AlertaPrioritaria[] {
+  const alertas: AlertaPrioritaria[] = [];
+  const contexto = contextoCadena(d);
+
+  // Evidencia inaccesible: alguna vista sin su derivada protegida (y sin descarga en curso).
+  for (const vista of vistas) {
+    if (vista.redactadaUrl == null && !vista.cargando) {
+      alertas.push({
+        categoria: 'evidencia-inaccesible',
+        causa: 'No está disponible la imagen protegida.',
+        accion: 'No decidas sin poder revisar la evidencia; recargá o escalá el caso.',
+        requiereAtencion: true,
+        destino: 'exp-evidencia',
+        referencia: `Evidencia ${vista.orden}`,
+        ...(vista.error ? { detalle: vista.error } : {}),
+      });
+    }
+  }
+
+  // Integridad de la cadena rota.
+  if (d.integridad?.integra === false) {
+    alertas.push({
+      categoria: 'integridad-rota',
+      causa: 'integridad de la cadena rota',
+      accion: 'No decidas; contactá a administración con el número de expediente.',
+      requiereAtencion: true,
+      destino: 'exp-cadena',
+    });
+  }
+
+  // Desfase anómalo entre la hora del dispositivo (señal) y la recepción del sistema (hecho).
+  const desfase = desfaseCaptura(d.reporte.capturadoEn, d.reporte.recibidoEn);
+  if (desfase.tono === 'aviso' || desfase.tono === 'alarma') {
+    alertas.push({
+      categoria: 'desfase',
+      causa: desfase.texto,
+      accion: 'Revisa la captura antes de decidir.',
+      requiereAtencion: true,
+      destino: 'cabecera',
+    });
+  }
+
+  // Alarmas de firma (la firma existe y no cuadra): por secuencia, en orden.
+  for (const secuencia of Object.keys(firmas).map(Number).sort((a, b) => a - b)) {
+    const estado = firmas[secuencia]?.estado;
+    if (estado && esAlarmaFirma(estado)) {
+      alertas.push({
+        categoria: 'firma-alarma',
+        causa: ETIQUETA_VERIFICACION[estado],
+        accion: 'No confíes en esa decisión: escala a administración con el número y la secuencia.',
+        requiereAtencion: true,
+        destino: 'exp-cadena',
+        referencia: `#${secuencia}`,
+      });
+    }
+  }
+
+  // Alarmas comprobables de cada evento de la cadena: el string íntegro que produce `describirEvento`.
+  for (const e of d.custodia) {
+    const accion = (GUIA_EVENTOS_CUSTODIA as Readonly<Record<string, { readonly cuando_pedir_ayuda: string }>>)[e.accion]?.cuando_pedir_ayuda ?? '';
+    for (const alarma of describirEvento({ ...e, payload: e.payload ?? {} }, contexto).alarmas) {
+      alertas.push({
+        categoria: 'alarma-evento',
+        causa: alarma,
+        accion,
+        requiereAtencion: true,
+        destino: 'exp-cadena',
+      });
+    }
+  }
+
+  // Cotejo de archivos originales que no coincide.
+  if (d.originales.some((o) => o.hashCoincide === false)) {
+    alertas.push({
+      categoria: 'cotejo-no-coincide',
+      causa: 'cotejo de archivos: no coincide',
+      accion: 'Detené la revisión y escalá.',
+      requiereAtencion: true,
+      destino: 'exp-captura',
+    });
+  }
+
+  // Resultado del análisis no utilizable (una banda válida no genera entrada, aunque sea danger).
+  const card = d.score?.card ?? null;
+  const banda = card ? presentarDecisionUmbral(card.decision_umbral) : null;
+  const resultadoAnalisis = card && banda ? `${banda.etiqueta} (${formatearNumero(card.score, 0)}/100)` : d.score ? 'no utilizable' : 'sin score vigente';
+  if (resultadoAnalisis === 'no utilizable' || resultadoAnalisis === 'sin score vigente') {
+    alertas.push({
+      categoria: 'score-no-utilizable',
+      causa: `resultado del análisis: ${resultadoAnalisis}`,
+      accion: 'No registres una decisión basada en ella.',
+      requiereAtencion: true,
+      destino: 'exp-score',
+    });
+  }
+
+  // Vía declarada incoherente con el origen registrado.
+  if (origenCaptura(d.reporte.origenCaptura, d.reporte.metadatos).incoherente) {
+    alertas.push({
+      categoria: 'origen-incoherente',
+      causa: 'La vía declarada en los metadatos no corresponde al origen registrado.',
+      accion: 'Revisa la captura antes de decidir.',
+      requiereAtencion: true,
+      destino: 'exp-captura',
+    });
+  }
+
+  // Firma no comprobable en este navegador (clave desconocida o sin soporte); no bloquea decidir.
+  for (const secuencia of Object.keys(firmas).map(Number).sort((a, b) => a - b)) {
+    const estado = firmas[secuencia]?.estado;
+    if (estado === 'clave_desconocida' || estado === 'no_soportado') {
+      alertas.push({
+        categoria: 'firma-no-comprobable',
+        causa: ETIQUETA_VERIFICACION[estado],
+        accion: ultimaFrase(EXPLICACION_VERIFICACION[estado]),
+        requiereAtencion: false,
+        destino: 'exp-cadena',
+      });
+    }
+  }
+
+  return alertas;
 }

@@ -1,8 +1,11 @@
 import { signal } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
+import { DeferBlockBehavior, DeferBlockState, TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
+import publicasValidas from '@contratos/examples/estadisticas_publicas.v1.valido.json';
+import type { EstadisticasPublicasV1 } from '@contratos/generated/ts/estadisticas_publicas.v1';
 import { vi } from 'vitest';
 
+import { EstadisticasPublicasService } from '../../compartido/cifras/estadisticas-publicas.service';
 import { SesionService } from '../../compartido/clientes/sesion.service';
 import type { EstadoReporte } from '../../compartido/ui/estados';
 import { BandejaComponent } from './bandeja.component';
@@ -23,7 +26,8 @@ const fila = (n: number): FilaBandeja => ({
 
 const FILAS = [fila(1), fila(2), fila(3)];
 
-async function montar() {
+async function montar(deferBlockBehavior = DeferBlockBehavior.Playthrough) {
+  const cifras = { cargar: vi.fn(async () => publicasValidas.value as EstadisticasPublicasV1) };
   const servicio = {
     filtroEstado: signal<EstadoReporte>('en_revision'),
     busqueda: signal(''),
@@ -38,7 +42,9 @@ async function montar() {
       provideRouter([]),
       { provide: BandejaService, useValue: servicio },
       { provide: SesionService, useValue: { rol: signal('validador'), cerrarSesion: vi.fn(async () => undefined) } },
+      { provide: EstadisticasPublicasService, useValue: cifras },
     ],
+    deferBlockBehavior,
   });
   const navegar = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
   const fixture = TestBed.createComponent(BandejaComponent);
@@ -54,7 +60,7 @@ async function montar() {
     elemento.dispatchEvent(new KeyboardEvent('keydown', { key, keyCode, bubbles: true, cancelable: true }));
     await refrescar();
   };
-  return { raiz, filas, navegar, refrescar, tecla };
+  return { fixture, raiz, filas, navegar, refrescar, tecla, servicio, cifras };
 }
 
 describe('BandejaComponent — navegación por teclado accesible', () => {
@@ -93,5 +99,34 @@ describe('BandejaComponent — navegación por teclado accesible', () => {
     await refrescar();
     await tecla(filas()[1]!, 'Enter', 13);
     expect(navegar).toHaveBeenCalledWith(['/backoffice', FILAS[1]!.id]);
+  });
+});
+
+describe('BandejaComponent — «El piloto en cifras» diferido', () => {
+  it('la bandeja carga primero: el resumen espera en su espacio reservado sin pedir las cifras', async () => {
+    const { raiz, filas, servicio, cifras } = await montar(DeferBlockBehavior.Manual);
+    expect(servicio.listar).toHaveBeenCalledTimes(1);
+    expect(filas()).toHaveLength(3);
+    expect(raiz.querySelector('[data-testid="reserva-cifras-bandeja"]')).not.toBeNull();
+    expect(raiz.querySelector('[data-testid="resumen-cifras"]')).toBeNull();
+    expect(cifras.cargar).not.toHaveBeenCalled();
+    const reserva = raiz.querySelector('.cifras-bandeja');
+    expect(reserva?.nextElementSibling?.classList.contains('filtros'), 'arriba de los filtros y de la lista').toBe(true);
+  });
+
+  it('al quedar libre el navegador: una lectura de las cifras y «Ver métricas» hacia /backoffice/metricas', async () => {
+    const { fixture, raiz, cifras } = await montar(DeferBlockBehavior.Manual);
+    for (const bloque of await fixture.getDeferBlocks()) await bloque.render(DeferBlockState.Complete);
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(raiz.querySelector('[data-testid="resumen-cifras"]')?.getAttribute('data-estado')).toBe('lista');
+    });
+    expect(cifras.cargar).toHaveBeenCalledTimes(1);
+    expect(raiz.querySelector('[data-testid="reserva-cifras-bandeja"]')).toBeNull();
+    expect(raiz.querySelector('#titulo-resumen-cifras')?.textContent).toBe('El piloto en cifras');
+    expect(raiz.querySelector('[data-testid="resumen-cifra-recibidos"]')?.textContent).toContain('148');
+    const enlace = raiz.querySelector<HTMLAnchorElement>('[data-testid="lnk-resumen-cifras"]');
+    expect(enlace?.getAttribute('href')).toBe('/backoffice/metricas');
+    expect(enlace?.textContent?.trim()).toBe('Ver métricas');
   });
 });

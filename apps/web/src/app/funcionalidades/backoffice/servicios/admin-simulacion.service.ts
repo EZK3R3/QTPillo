@@ -1,3 +1,9 @@
+/** CÓDIGO MUERTO INTENCIONAL (CA-asi-funciona-analisis, Opción A):
+ * La ruta Administración › Simulación ya no reserva corridas; este servicio
+ * queda sin importadores productivos y SE CONSERVA solo porque DA-31 prohíbe
+ * perder patrones de `scripts/umbrales-cobertura.json` sin aprobación de
+ * política (capa `administracion`). Limpieza diferida: quitar archivo + patrón
+ * con propuesta de política, fuera de este CA. */
 import { Injectable, inject } from '@angular/core';
 
 import { SupabaseService } from '../../../compartido/clientes/supabase.service';

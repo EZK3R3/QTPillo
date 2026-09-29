@@ -55,6 +55,26 @@ DESCRIPCIONES_ASISTENTE: Mapping[int, str] = {
 }
 
 
+# Voz (DA-74): errores antes de sintetizar; ninguna descripción repite el texto recibido.
+DESCRIPCIONES_VOZ: Mapping[int, str] = {
+    413: "Cuerpo de mas de 65536 bytes rechazado antes de leerlo (cuerpo_demasiado_grande).",
+    422: (
+        "No cumple voz_solicitud.v1, supera max_caracteres de GET /v1/voz, no tiene nada pronunciable o lo que se leeria "
+        "ya normalizado supera el tope (contrato_invalido, con la ruta $/texto o $/velocidad en errores; mensajes "
+        "no cumple 'maxLength', sin_texto_pronunciable o lectura_demasiado_larga)."
+    ),
+    429: (
+        "Demasiado texto leido: 15000 caracteres normalizados por persona en 10 minutos o 6000 por minuto en total "
+        "(limite_voz); Retry-After en segundos."
+    ),
+    503: (
+        "La voz no esta lista, falta el modelo o esta deshabilitada (voz_no_disponible), o la cola esta llena, la "
+        "misma persona ya tiene 2 lecturas en curso o el turno no llego en la espera maxima (voz_ocupada, con "
+        "Retry-After)."
+    ),
+}
+
+
 def respuestas_problema(
     *estados: int, descripciones: Mapping[int, str] | None = None
 ) -> dict[int | str, dict[str, Any]]:
@@ -68,4 +88,11 @@ def json_contrato(modelo: BaseModel, status_code: int, cabeceras: Mapping[str, s
     return JSONResponse(modelo.model_dump(mode="json"), status_code=status_code, headers=dict(cabeceras or {}) or None)
 
 
-__all__ = ["DESCRIPCIONES", "DESCRIPCIONES_ASISTENTE", "DESCRIPCIONES_INTEGRACION", "json_contrato", "respuestas_problema"]
+__all__ = [
+    "DESCRIPCIONES",
+    "DESCRIPCIONES_ASISTENTE",
+    "DESCRIPCIONES_INTEGRACION",
+    "DESCRIPCIONES_VOZ",
+    "json_contrato",
+    "respuestas_problema",
+]

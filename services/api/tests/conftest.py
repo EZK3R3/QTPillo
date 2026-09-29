@@ -1,8 +1,9 @@
 """Fixtures de `services/api`: aplicación compuesta con dobles (sin red ni base) y cliente de pruebas.
 
 Añade a `sys.path` `services/api/src` (el servicio no es un paquete instalable) y `packages/dominio/tests`
-(`dobles_dominio`, como hace el conftest del dominio); `dobles_api` se carga por ruta y se registra en `sys.modules`
-para no poner esta carpeta (que contiene un `conftest.py`) en `sys.path`. Funciona con `--import-mode=importlib`.
+(`dobles_dominio`, como hace el conftest del dominio); `dobles_api` y `dobles_voz` se cargan por ruta y se registran en
+`sys.modules` para no poner esta carpeta (que contiene un `conftest.py`) en `sys.path`. Funciona con
+`--import-mode=importlib`.
 """
 
 from __future__ import annotations
@@ -20,12 +21,13 @@ for ruta in (RAIZ / "services/api/src", RAIZ / "packages/dominio/tests"):
     if str(ruta) not in sys.path:
         sys.path.insert(0, str(ruta))
 
-if "dobles_api" not in sys.modules:
-    _spec = importlib.util.spec_from_file_location("dobles_api", Path(__file__).resolve().parent / "dobles_api.py")
-    assert _spec is not None and _spec.loader is not None
-    _modulo = importlib.util.module_from_spec(_spec)
-    sys.modules["dobles_api"] = _modulo
-    _spec.loader.exec_module(_modulo)
+for _nombre in ("dobles_api", "dobles_voz"):
+    if _nombre not in sys.modules:
+        _spec = importlib.util.spec_from_file_location(_nombre, Path(__file__).resolve().parent / f"{_nombre}.py")
+        assert _spec is not None and _spec.loader is not None
+        _modulo = importlib.util.module_from_spec(_spec)
+        sys.modules[_nombre] = _modulo
+        _spec.loader.exec_module(_modulo)
 
 import dobles_api as da  # noqa: E402
 import dobles_dominio as d  # noqa: E402

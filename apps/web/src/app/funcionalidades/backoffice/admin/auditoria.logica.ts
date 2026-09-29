@@ -11,7 +11,9 @@ export const SELECT_AUDITORIA = 'id, ocurrido_en, actor_tipo, rol, accion, objet
 export const COLUMNAS_AUDITORIA: readonly string[] = SELECT_AUDITORIA.split(', ');
 export const COLUMNAS_EXCLUIDAS_AUDITORIA = ['ip', 'user_agent', 'actor_id', 'detalle'] as const;
 
-export const TAMANO_PAGINA_AUDITORIA = 50;
+export const TAMANO_PAGINA_AUDITORIA = 25;
+/** Página propia de la auditoría de integración: la auditoría de administración conserva 25. */
+export const TAMANO_PAGINA_AUDITORIA_INTEGRACION = 10;
 export const MAX_DIAS_AUDITORIA = 31;
 
 export const ACTOR_TIPOS: readonly ActorTipo[] = ['ciudadano', 'validador', 'administrador', 'sistema', 'ia', 'integracion', 'anonimo'];

@@ -5,6 +5,7 @@ import { DOCUMENTO, HUELLA_SHA256 } from './derechos-autor';
 /** Huella de cada versión publicada: un texto nuevo exige una versión nueva, nunca reescribir una publicada. */
 const PUBLICADAS: Readonly<Record<string, string>> = {
   '1.0': '9636842a4d26f05fc50c7586f21215affa86e94ec6ce75b55b1ca43e6a3cfdc1',
+  '1.1': 'b6468b0ba1719b56e2ceea3aa6f3b04dd83869baa0accfe776a20381a51bd8ee',
 };
 
 const TODO = [...DOCUMENTO.esencial, DOCUMENTO.contenido].join('\n');
@@ -13,8 +14,8 @@ describe('Política de derechos de autor y autorización de uso (contenido)', ()
   it('versión, vigencia y huella: el texto es exactamente el publicado en su versión (R2.12)', async () => {
     expect(DOCUMENTO.id).toBe('derechos-autor');
     expect(DOCUMENTO.titulo).toBe('Política de derechos de autor y autorización de uso');
-    expect(DOCUMENTO.version).toBe('1.0');
-    expect(DOCUMENTO.vigenteDesde).toBe('2026-09-27');
+    expect(DOCUMENTO.version).toBe('1.1');
+    expect(DOCUMENTO.vigenteDesde).toBe('2026-09-29');
     expect(HUELLA_SHA256).toBe(PUBLICADAS[DOCUMENTO.version]);
     expect(await huellaSha256(DOCUMENTO.contenido)).toBe(HUELLA_SHA256);
   });
@@ -46,8 +47,10 @@ describe('Política de derechos de autor y autorización de uso (contenido)', ()
     expect(TODO).toContain('«Fuente: QTPillo, piloto operado por Quipux»');
   });
 
-  it('canales de demostración declarados y sin admiraciones', () => {
-    expect(TODO).toContain('atencion@qtpillo.example (dato de demostración');
+  it('canales de atención @qtpillo.com, sin datos de demostración ni admiraciones', () => {
+    expect(TODO).toContain('- **Correo:** atencion@qtpillo.com.');
+    expect(TODO).toContain('escribe a datos.personales@qtpillo.com.');
+    expect(TODO).not.toMatch(/demostraci|\.example/i);
     expect(TODO).not.toMatch(/[!¡]/);
   });
 });

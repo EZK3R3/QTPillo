@@ -23,8 +23,8 @@ export const ID_PANEL_ASISTENTE = 'qx-panel-asistente';
 const SEPARACION_LECTOR_PX = 8;
 
 /**
- * Lanzador del asistente (`qx-asistente-lanzador`): botón circular de 56 px abajo a la derecha con el ícono de
- * conversación, `aria-haspopup="dialog"`, `aria-expanded` y `aria-controls`. En móvil (< 768 px) queda sobre la barra de
+ * Lanzador del asistente (`qx-asistente-lanzador`): botón circular de 56 px abajo a la derecha con el símbolo de
+ * QTPillo (la cara QT; cerrado, una X), `aria-haspopup="dialog"`, `aria-expanded` y `aria-controls`. En móvil (< 768 px) queda sobre la barra de
  * navegación inferior; si la barra del lector en voz alta (z 15) está abierta, sube por encima de ella. z-index 11: sobre
  * la navegación móvil (10) y bajo el enlace «Ir al contenido» (20) y los diálogos de la CDK (1000).
  *
@@ -52,7 +52,12 @@ const SEPARACION_LECTOR_PX = 8;
       data-testid="btn-asistente"
       (click)="alternar()"
     >
-      <ng-icon [name]="abierto() ? 'qxAsistenteCerrar' : 'qxAsistente'" size="28" strokeWidth="1.5" aria-hidden="true" />
+      <ng-icon
+        [name]="abierto() ? 'qxAsistenteCerrar' : 'qxAsistente'"
+        [size]="abierto() ? '28' : '36'"
+        strokeWidth="1.5"
+        aria-hidden="true"
+      />
     </button>
     <ng-container #ancla />
   `,
@@ -64,10 +69,13 @@ const SEPARACION_LECTOR_PX = 8;
       --qx-asistente-lado: var(--qx-space-5);
       --qx-asistente-lector: 0px;
     }
-    /* Sobre la navegación inferior del móvil: 44 px + relleno + borde + área segura + separación (como los avisos). */
+    /*
+     * Sobre la navegación inferior del móvil: su alto (44 px + relleno + borde + área segura, --qx-alto-barra-movil del
+     * layout raíz) + separación, como los avisos; donde no hay barra (backoffice), a 16 px del borde.
+     */
     @media (max-width: 767px) {
       :host {
-        --qx-asistente-base: calc(var(--qx-tap-min) + 2 * var(--qx-space-1) + 1px + env(safe-area-inset-bottom, 0px) + var(--qx-space-2));
+        --qx-asistente-base: max(var(--qx-space-4), calc(var(--qx-alto-barra-movil, 0px) + var(--qx-space-2)));
         --qx-asistente-lado: var(--qx-space-4);
       }
     }

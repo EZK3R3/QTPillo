@@ -61,7 +61,14 @@ import {
   host: { '(window:beforeprint)': 'detalleAbierto.set(true)' },
   template: `
     <qx-documento-verificacion [ocupado]="!resultado()">
-      <h1 class="titulo">Verificación pública de expediente</h1>
+      <div class="cabecera">
+        <h1 class="titulo">Verificación pública de expediente</h1>
+        @if (datos()) {
+          <div class="ayuda-lectura">
+            <qx-boton variante="secundaria" testid="btn-como-leer" (pulsado)="abrirAyuda()">¿Cómo leer esta verificación?</qx-boton>
+          </div>
+        }
+      </div>
 
       @if (resultado(); as r) {
         @if (datos(); as d) {
@@ -72,10 +79,6 @@ import {
                 <p class="veredicto">{{ d.cadena.integra ? 'Cadena íntegra' : 'Cadena rota' }}</p>
                 <p class="frase" data-testid="frase-integridad">{{ frase() }}</p>
               </div>
-            </div>
-
-            <div class="ayuda-lectura">
-              <qx-boton variante="secundaria" testid="btn-como-leer" (pulsado)="abrirAyuda()">¿Cómo leer esta verificación?</qx-boton>
             </div>
 
             <section class="bloque" aria-labelledby="titulo-expediente" data-testid="datos-expediente">
@@ -269,14 +272,16 @@ import {
   `,
   styles: `
     :host { display: block; }
-    .titulo { margin: 0 0 var(--qx-space-5); text-align: center; }
+    /* Encabezado: título a la izquierda y ayuda de lectura a la derecha; en angostas, la ayuda baja debajo. */
+    .cabecera { display: flex; align-items: center; justify-content: space-between; gap: var(--qx-space-3); flex-wrap: wrap; margin-bottom: var(--qx-space-5); }
+    .cabecera .titulo { flex: 1 1 auto; text-align: left; margin: 0; }
+    .cabecera .ayuda-lectura { margin-left: auto; display: flex; justify-content: flex-end; }
     .documento { display: flex; flex-direction: column; gap: var(--qx-space-6); }
     .resultado { display: flex; align-items: flex-start; gap: var(--qx-space-3); padding: var(--qx-space-4); border-radius: var(--qx-radius); border-left: 4px solid var(--qx-success-fill); background: var(--qx-success-bg); color: var(--qx-success); }
     .resultado[data-integra='false'] { border-left-color: var(--qx-danger-fill); background: var(--qx-danger-bg); color: var(--qx-danger); }
     .texto-resultado { min-width: 0; }
     .veredicto { margin: 0; font: var(--qx-weight-bold) var(--qx-size-h2) / var(--qx-lh-h2) var(--qx-font); color: inherit; }
     .frase { margin: var(--qx-space-1) 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--qx-space-1); color: var(--qx-text-body); }
-    .ayuda-lectura { display: flex; justify-content: flex-end; }
     .bloque h2 { margin: 0 0 var(--qx-space-2); }
     .referencia-texto { margin: 0 0 var(--qx-space-2); font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
     .nota { margin: var(--qx-space-1) 0 0; font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
@@ -295,6 +300,10 @@ import {
     .qr { margin: 0; display: flex; align-items: center; gap: var(--qx-space-3); }
     .qr figcaption { font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
     .cargando { display: flex; flex-direction: column; gap: var(--qx-space-5); }
+    @media (max-width: 40rem) {
+      .cabecera { flex-direction: column; align-items: stretch; }
+      .cabecera .ayuda-lectura { margin-left: 0; justify-content: flex-start; }
+    }
     @media print {
       .acciones, .ayuda-lectura { display: none; }
       .documento { gap: var(--qx-space-4); }

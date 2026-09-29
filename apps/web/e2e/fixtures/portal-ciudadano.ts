@@ -381,7 +381,7 @@ export interface SemillaAccesibilidad {
   readonly enlaces?: 'normal' | 'subrayados';
   readonly movimiento?: 'sistema' | 'reducido';
   readonly lectura_facil?: boolean;
-  readonly voz?: { readonly velocidad: 0.75 | 1 | 1.25 };
+  readonly voz?: { readonly velocidad: 0.75 | 1 | 1.25; readonly motor?: 'automatica' | 'dispositivo' | 'qtpillo'; readonly leer_seleccion?: boolean };
 }
 
 /** Siembra `qtpillo.accesibilidad` antes de cada carga: lo no indicado queda con su valor por defecto. */
@@ -394,8 +394,8 @@ export async function sembrarAccesibilidad(page: Page, preferencias: SemillaAcce
     enlaces: 'normal',
     movimiento: 'sistema',
     lectura_facil: false,
-    voz: { velocidad: 1 },
     ...preferencias,
+    voz: { velocidad: 1, motor: 'automatica', leer_seleccion: false, ...preferencias.voz },
   });
   await page.addInitScript((texto) => localStorage.setItem('qtpillo.accesibilidad', texto), valor);
 }

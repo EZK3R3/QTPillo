@@ -29,3 +29,5 @@ from .mapa_territorial_v1 import MapaTerritorialV1 as MapaTerritorialV1
 from .detalle_territorial_v1 import DetalleTerritorialV1 as DetalleTerritorialV1
 from .metricas_evaluacion_continua_v1 import MetricasEvaluacionContinuaV1 as MetricasEvaluacionContinuaV1
 from .metricas_impacto_v1 import MetricasImpactoV1 as MetricasImpactoV1
+from .voz_solicitud_v1 import VozSolicitudV1 as VozSolicitudV1
+from .voz_estado_v1 import VozEstadoV1 as VozEstadoV1

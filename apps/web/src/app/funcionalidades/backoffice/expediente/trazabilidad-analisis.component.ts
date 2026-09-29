@@ -122,6 +122,7 @@ import {
     .det { grid-column: 2 / -1; color: var(--qx-text-muted); overflow-wrap: anywhere; }
     .neurocnt { padding: var(--qx-space-2); border-radius: var(--qx-radius-sm); background: var(--qx-bg-subtle); }
     .neurocnt ul { margin: 4px 0 0; padding-left: var(--qx-space-4); color: var(--qx-text-body); font-size: var(--qx-size-xs); }
+    @media (max-width: 767.98px) { summary { padding-block: 14px; } }
   `,
 })
 export class TrazabilidadAnalisisComponent {

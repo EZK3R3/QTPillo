@@ -14,7 +14,7 @@ NOMBRES = ('problema', 'recibo_original', 'reporte_creado', 'url_evidencia',
            'decision_solicitud', 'decision_registrada', 'verificacion_expediente',
            'ingesta_reporte', 'evaluacion_corrida', 'expediente_integracion', 'listado_reportes',
            'estadisticas_integracion', 'decision_integracion', 'metricas_operacion', 'estadisticas_publicas',
-           'eventos_uso', 'metricas_uso', 'asistente_consulta', 'asistente_evento')
+           'eventos_uso', 'metricas_uso', 'asistente_consulta', 'asistente_evento', 'voz_solicitud', 'voz_estado')
 UUID_VALIDO = '10000000-0000-4000-8000-000000000001'
 
 

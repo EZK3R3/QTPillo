@@ -2,13 +2,9 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { CONTACTO_INSTITUCIONAL, LINEA_EMERGENCIAS, TELEFONO_SIGNOS_EN_RED } from '../../compartido/institucional/contacto-institucional';
-import {
-  canalesDeAtencion,
-  direccionCompleta,
-  enlaceCanal,
-  textoRedes,
-} from '../../compartido/institucional/contacto-institucional.logica';
+import { enlaceCanal, textoDomicilio } from '../../compartido/institucional/contacto-institucional.logica';
 import { enlaceOficial } from '../../compartido/institucional/enlaces-oficiales';
+import { RedesSocialesComponent } from '../../compartido/institucional/redes-sociales.component';
 import { EncabezadoPaginaComponent } from '../../compartido/ui/encabezado-pagina.component';
 import {
   AMPLIACION_PQRSD,
@@ -23,23 +19,22 @@ import {
 } from './contacto.contenido';
 
 /**
- * `/contacto`: canales de atención, horario y sede, PQRSD con los plazos de la Ley 1755 de 2015 (art. 14), protección de
- * datos con los de la Ley 1581 de 2012 (arts. 14 a 16), emergencias, accesibilidad, notificaciones judiciales y el
- * operador tecnológico. Los canales son de demostración y se muestran como texto: solo la Línea 123 y Signos en Red,
- * que son reales, se pueden marcar. Enlaces externos a sitios oficiales verificados, en otra pestaña.
+ * `/contacto`: canales de atención (entidad, correo, horario, domicilio, responsable del tratamiento y las redes
+ * oficiales de Quipux), PQRSD con los plazos de la Ley 1755 de 2015 (art. 14), protección de datos con los de la Ley
+ * 1581 de 2012 (arts. 14 a 16), emergencias, accesibilidad, notificaciones judiciales y el operador tecnológico. Los
+ * correos van como `mailto:`; los únicos teléfonos, la Línea 123 y Signos en Red, se pueden marcar. Enlaces externos a
+ * sitios oficiales verificados, en otra pestaña.
  */
 @Component({
   selector: 'qx-contacto',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, EncabezadoPaginaComponent],
+  imports: [RouterLink, EncabezadoPaginaComponent, RedesSocialesComponent],
   template: `
     <div class="qx-container-narrow contacto" data-testid="pantalla-contacto">
       <qx-encabezado-pagina
         titulo="Contacto y PQRSD"
         bajada="Canales de atención, horarios y cómo presentar peticiones, quejas, reclamos, sugerencias y denuncias."
-      >
-        <span class="insignia" data-testid="contacto-demostracion">Datos de demostración</span>
-      </qx-encabezado-pagina>
+      />
 
       <section class="esencial" aria-labelledby="contacto-esencial" data-testid="contacto-esencial">
         <h2 id="contacto-esencial">Lo esencial</h2>
@@ -53,20 +48,19 @@ import {
       <section aria-labelledby="contacto-canales" data-testid="contacto-canales">
         <h2 id="contacto-canales">Canales de atención</h2>
         <dl>
+          <dt>Entidad</dt>
+          <dd data-testid="contacto-entidad">{{ contacto.entidad }}</dd>
           <dt>Correo</dt>
-          <dd data-testid="contacto-correo-atencion">{{ contacto.correos.atencion }}</dd>
-          <dt>Línea gratuita nacional</dt>
-          <dd data-testid="contacto-linea-gratuita">{{ contacto.telefonos.lineaGratuita }}</dd>
-          <dt>Conmutador</dt>
-          <dd data-testid="contacto-conmutador">{{ contacto.telefonos.conmutador }}</dd>
-          <dt>Atención presencial</dt>
-          <dd>{{ direccion }}.</dd>
+          <dd data-testid="contacto-correo-atencion"><a class="tactil" [href]="correo.atencion">{{ contacto.correos.atencion }}</a></dd>
           <dt>Horario</dt>
           <dd data-testid="contacto-horario">{{ contacto.horario }}. Los plazos se cuentan en días hábiles.</dd>
-          <dt>Redes sociales</dt>
-          <dd data-testid="contacto-redes">{{ redes }}.</dd>
+          <dt>Domicilio</dt>
+          <dd data-testid="contacto-domicilio">{{ domicilio }}</dd>
+          <dt>Responsable del tratamiento de datos</dt>
+          <dd data-testid="contacto-responsable">{{ contacto.responsable }}</dd>
+          <dt>Redes sociales de Quipux, operador tecnológico de QTPillo</dt>
+          <dd><qx-redes-sociales testid="contacto-redes" prefijo="contacto-red" /></dd>
         </dl>
-        <p>Son datos de demostración del piloto: todavía no reciben mensajes ni llamadas.</p>
       </section>
 
       <section aria-labelledby="contacto-pqrsd" data-testid="contacto-pqrsd">
@@ -117,7 +111,9 @@ import {
       <section aria-labelledby="contacto-datos" data-testid="contacto-datos">
         <h2 id="contacto-datos">Protección de datos personales</h2>
         <ul>
-          <li><strong>Canal:</strong> {{ contacto.correos.datosPersonales }}</li>
+          <li data-testid="contacto-correo-datos">
+            <strong>Canal:</strong> <a class="tactil" [href]="correo.datosPersonales">{{ contacto.correos.datosPersonales }}</a>
+          </li>
           <li data-testid="contacto-plazo-consultas"><strong>Consultas:</strong> {{ plazoConsultas }}</li>
           <li data-testid="contacto-plazo-reclamos"><strong>Reclamos:</strong> {{ plazoReclamos }}</li>
         </ul>
@@ -137,7 +133,9 @@ import {
       <section aria-labelledby="contacto-accesibilidad" data-testid="contacto-accesibilidad">
         <h2 id="contacto-accesibilidad">Accesibilidad</h2>
         <ul>
-          <li><strong>Canal:</strong> {{ contacto.correos.accesibilidad }}</li>
+          <li data-testid="contacto-correo-accesibilidad">
+            <strong>Canal:</strong> <a class="tactil" [href]="correo.accesibilidad">{{ contacto.correos.accesibilidad }}</a>
+          </li>
           <li>Cuéntanos qué barrera encontraste. Te respondemos en máximo {{ plazoAccesibilidad }} días hábiles.</li>
         </ul>
         <p>
@@ -158,7 +156,10 @@ import {
 
       <section aria-labelledby="contacto-notificaciones">
         <h2 id="contacto-notificaciones">Notificaciones judiciales</h2>
-        <p><strong>Correo:</strong> {{ contacto.correos.notificacionesJudiciales }}</p>
+        <p data-testid="contacto-correo-notificaciones">
+          <strong>Correo:</strong>
+          <a class="tactil" [href]="correo.notificacionesJudiciales">{{ contacto.correos.notificacionesJudiciales }}</a>
+        </p>
       </section>
 
       <section aria-labelledby="contacto-operador" data-testid="contacto-operador">
@@ -171,40 +172,11 @@ import {
         </p>
         <p>Para peticiones sobre QTPillo, usa los canales de esta página.</p>
       </section>
-
-      <section aria-labelledby="contacto-demostracion-datos" data-testid="contacto-datos-demostracion">
-        <h2 id="contacto-demostracion-datos">Datos de contacto de demostración</h2>
-        <p>Estos son datos de demostración del piloto: no corresponden a una entidad real y no reciben mensajes ni llamadas.</p>
-        <dl>
-          <dt>Entidad</dt>
-          <dd>{{ contacto.entidad }}</dd>
-          <dt>Responsable del tratamiento de datos</dt>
-          <dd data-testid="contacto-responsable">{{ contacto.responsable }}</dd>
-          <dt>Dirección</dt>
-          <dd>{{ direccion }}</dd>
-          <dt>Código postal</dt>
-          <dd>{{ contacto.sede.codigoPostal }}</dd>
-          <dt>Horario de atención presencial y telefónica</dt>
-          <dd>{{ contacto.horario }}</dd>
-          @for (canal of canales; track canal.id) {
-            <dt>{{ canal.etiqueta }}</dt>
-            <dd [attr.data-testid]="'contacto-demo-' + canal.id">{{ canal.valor }}</dd>
-          }
-          <dt>Línea anticorrupción</dt>
-          <dd>{{ contacto.lineaAnticorrupcion }}</dd>
-          <dt>Redes sociales</dt>
-          <dd>{{ redes }}</dd>
-        </dl>
-      </section>
     </div>
   `,
   styles: `
     :host { display: block; }
     .contacto { display: grid; gap: var(--qx-space-6); }
-    .insignia {
-      display: inline-flex; align-items: center; padding: var(--qx-space-1) var(--qx-space-3); border-radius: var(--qx-radius-pill);
-      background: var(--qx-warning-bg); color: var(--qx-warning); font-weight: var(--qx-weight-bold);
-    }
     h2 { margin: 0 0 var(--qx-space-3); font-size: var(--qx-size-h3); line-height: var(--qx-lh-h3); }
     h3 { margin: var(--qx-space-4) 0 var(--qx-space-2); font-size: var(--qx-size-body); line-height: var(--qx-lh-body); }
     p { margin: var(--qx-space-2) 0 0; }
@@ -216,6 +188,8 @@ import {
     .esencial { padding: var(--qx-space-4) var(--qx-space-5); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius); background: var(--qx-bg-subtle); }
     /* Objetivo táctil de 44 px para los enlaces que no van dentro de una frase; el texto puede envolver. */
     .marcar, .tactil { display: inline-flex; align-items: center; min-height: var(--qx-tap-min); }
+    /* Un correo largo parte donde haga falta: nunca desborda a 320 px con el texto máximo. */
+    .tactil { overflow-wrap: anywhere; }
     .marcar { min-width: var(--qx-tap-min); margin-right: var(--qx-space-3); font-weight: var(--qx-weight-bold); }
     .emergencias { padding: var(--qx-space-4) var(--qx-space-5); border-radius: var(--qx-radius); background: var(--qx-danger-bg); }
     .emergencias h2, .emergencias p { color: var(--qx-danger); }
@@ -224,9 +198,14 @@ import {
 })
 export class ContactoComponent {
   protected readonly contacto = CONTACTO_INSTITUCIONAL;
-  protected readonly direccion = direccionCompleta(CONTACTO_INSTITUCIONAL.sede);
-  protected readonly redes = textoRedes(CONTACTO_INSTITUCIONAL.redes, CONTACTO_INSTITUCIONAL.demostracion);
-  protected readonly canales = canalesDeAtencion(CONTACTO_INSTITUCIONAL);
+  protected readonly domicilio = textoDomicilio(CONTACTO_INSTITUCIONAL.domicilio);
+  /** `mailto:` de cada correo (`enlaceCanal`). */
+  protected readonly correo = {
+    atencion: enlaceCanal({ tipo: 'correo', direccion: CONTACTO_INSTITUCIONAL.correos.atencion }),
+    datosPersonales: enlaceCanal({ tipo: 'correo', direccion: CONTACTO_INSTITUCIONAL.correos.datosPersonales }),
+    notificacionesJudiciales: enlaceCanal({ tipo: 'correo', direccion: CONTACTO_INSTITUCIONAL.correos.notificacionesJudiciales }),
+    accesibilidad: enlaceCanal({ tipo: 'correo', direccion: CONTACTO_INSTITUCIONAL.correos.accesibilidad }),
+  };
   protected readonly esencial = ESENCIAL_CONTACTO;
   protected readonly tipos = TIPOS_PQRSD;
   protected readonly plazos = PLAZOS_PQRSD;
@@ -237,9 +216,9 @@ export class ContactoComponent {
   protected readonly plazoAccesibilidad = PLAZO_ACCESIBILIDAD;
   protected readonly textoPlazo = textoPlazo;
 
-  protected readonly enlace123 = enlaceCanal({ tipo: 'telefono', numero: LINEA_EMERGENCIAS }, CONTACTO_INSTITUCIONAL.demostracion);
+  protected readonly enlace123 = enlaceCanal({ tipo: 'telefono', numero: LINEA_EMERGENCIAS });
   protected readonly telefonoSignos = TELEFONO_SIGNOS_EN_RED;
-  protected readonly enlaceSignos = enlaceCanal({ tipo: 'telefono', numero: TELEFONO_SIGNOS_EN_RED }, CONTACTO_INSTITUCIONAL.demostracion);
+  protected readonly enlaceSignos = enlaceCanal({ tipo: 'telefono', numero: TELEFONO_SIGNOS_EN_RED });
   protected readonly nuse = enlaceOficial('linea-123');
   protected readonly sic = enlaceOficial('sic-proteccion-datos');
   protected readonly signos = enlaceOficial('signos-en-red');

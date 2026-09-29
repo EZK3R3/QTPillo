@@ -1,0 +1,28 @@
+{
+  "nombre": "es_ES-carlfm-x_low",
+  "descripcion": "Voz de QTPillo (DA-74): Piper es_ES-carlfm-x_low, VITS exportado a ONNX (16000 Hz, un hablante, fonemas espeak es) y su configuracion. La API la sintetiza en CPU con ONNX Runtime; los pesos no entran en Git: services/api/herramientas/descargar_voz.py los descarga de la revision fijada y verifica tamano y SHA-256.",
+  "repositorio": "https://huggingface.co/rhasspy/piper-voices",
+  "revision": "c10ece1aade47bb51c153c893d14e5bf8e5b7117",
+  "licencia": "MIT (rhasspy/piper-voices) · dataset de dominio publico (carlfm01/my-speech-datasets)",
+  "licencia_confirmada": true,
+  "linaje": "Entrenada desde cero con el dataset carlfm01/my-speech-datasets (MODEL_CARD: «Trained from scratch»), sin ajuste desde otra voz: no hereda pesos ni datos de ninguna voz con licencia de solo investigacion.",
+  "fuente_licencia": [
+    "https://huggingface.co/rhasspy/piper-voices/blob/c10ece1aade47bb51c153c893d14e5bf8e5b7117/README.md (cabecera del model card del repositorio: license: mit)",
+    "https://huggingface.co/rhasspy/piper-voices/blob/c10ece1aade47bb51c153c893d14e5bf8e5b7117/es/es_ES/carlfm/x_low/MODEL_CARD (Dataset: https://github.com/carlfm01/my-speech-datasets, License: Public domain; Training: Trained from scratch)"
+  ],
+  "verificado_en": "2026-09-29",
+  "archivos": [
+    {
+      "url": "https://huggingface.co/rhasspy/piper-voices/resolve/c10ece1aade47bb51c153c893d14e5bf8e5b7117/es/es_ES/carlfm/x_low/es_ES-carlfm-x_low.onnx",
+      "sha256": "d69677323a907cd4963f42b29c20a98b5d6bfa7f3e64df339915e4650c00d125",
+      "bytes": 28130791,
+      "destino": "es_ES-carlfm-x_low.onnx"
+    },
+    {
+      "url": "https://huggingface.co/rhasspy/piper-voices/resolve/c10ece1aade47bb51c153c893d14e5bf8e5b7117/es/es_ES/carlfm/x_low/es_ES-carlfm-x_low.onnx.json",
+      "sha256": "d9bdfa9ff01eb2bc9e62e7d2593939d1e4c4d8eb7cf75f972731539d12399966",
+      "bytes": 4159,
+      "destino": "es_ES-carlfm-x_low.onnx.json"
+    }
+  ]
+}

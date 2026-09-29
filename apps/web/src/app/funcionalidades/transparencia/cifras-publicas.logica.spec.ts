@@ -1,35 +1,23 @@
 import publicasValidas from '@contratos/examples/estadisticas_publicas.v1.valido.json';
 import type { EstadisticasPublicasV1 } from '@contratos/generated/ts/estadisticas_publicas.v1';
 
-import { PORCENTAJE, VOCABULARIO_MOTOR, problemasDeVocabulario } from '../../compartido/institucional/vocabulario.fixtures';
 import {
   CITA_DATOS,
-  NOTA_DATOS_ABIERTOS,
-  NOTA_REDONDEO,
-  TEXTO_OCULTA,
   COLUMNAS_CSV,
   CONDICIONES_REUTILIZACION,
   ETIQUETA_CODIGO,
   FUENTE_DATOS,
+  NOTA_DATOS_ABIERTOS,
   barrasPorCodigo,
   campoCsv,
-  cifrasPortada,
   csvCifras,
-  esSuprimida,
-  estadoCifras,
-  formatearMomento,
   jsonCifras,
   mesLegible,
   mesesCifras,
   nombreArchivo,
   tarjetasCifras,
-  textoCifra,
-  textoDeTotal,
-  textoIntegridad,
   textoMedianaDecision,
-  traducirErrorTransparencia,
-  valorSolo,
-} from './cifras.logica';
+} from './cifras-publicas.logica';
 
 /** Formato real de la base: el ejemplo válido del contrato (k = 5, C.14 y «otros» suprimidos, julio y agosto suprimidos). */
 const D = publicasValidas.value as EstadisticasPublicasV1;
@@ -54,43 +42,12 @@ const COMO_LA_BASE: EstadisticasPublicasV1 = {
   integridad: { expedientes: { n: 150, suprimido: false }, integros: { n: 150, suprimido: false } },
 };
 
-describe('cifras públicas', () => {
-  it('una cifra suprimida se muestra como «oculta por privacidad», nunca como cero ni como «menos de k»', () => {
-    expect(textoCifra({ n: 150, suprimido: false })).toBe('150');
-    expect(textoCifra({ n: 1240, suprimido: false })).toBe('1.240');
-    expect(textoCifra(SUPRIMIDA)).toBe(TEXTO_OCULTA);
-    expect(TEXTO_OCULTA).toBe('oculta por privacidad');
-    expect(valorSolo(TEXTO_OCULTA)).toBe('Oculta por privacidad');
-    expect(valorSolo('')).toBe('');
-    expect(esSuprimida(SUPRIMIDA)).toBe(true);
-    expect(esSuprimida({ n: 7, suprimido: false })).toBe(false);
-  });
-
+describe('«QTPillo en cifras»', () => {
   it('con el formato de la base: múltiplos de 5 y decididos por una persona oculta aunque las partes no sumen su total', () => {
     const tarjetas = tarjetasCifras(COMO_LA_BASE);
     expect(tarjetas.map((t) => t.valor)).toEqual(['150', 'Oculta por privacidad', '70', '25', '30', '20']);
     expect(tarjetas[1]).toMatchObject({ testid: 'cifra-decididos-por-persona', suprimida: true });
     expect(tarjetas.some((t) => /menos de/.test(`${t.valor} ${t.detalle}`))).toBe(false);
-    expect(textoIntegridad(COMO_LA_BASE)).toBe('150 de 150');
-    expect(cifrasPortada(COMO_LA_BASE).map((c) => [c.valor, c.oculta])).toEqual([
-      ['150', false],
-      ['Oculta por privacidad', true],
-      ['150 de 150', false],
-    ]);
-    expect(NOTA_REDONDEO).toBe('Cifras aproximadas, redondeadas a múltiplos de 5.');
-  });
-
-  it('«X de Y» solo con las dos cifras publicadas', () => {
-    expect(textoDeTotal({ n: 140, suprimido: false }, { n: 148, suprimido: false })).toBe('140 de 148');
-    expect(textoDeTotal(SUPRIMIDA, { n: 148, suprimido: false })).toBeNull();
-    expect(textoDeTotal({ n: 140, suprimido: false }, SUPRIMIDA)).toBeNull();
-    expect(textoIntegridad(D)).toBe('148 de 148');
-  });
-
-  it('estado: sin instantánea, suprimida (aún no hay suficientes reportes) o lista', () => {
-    expect(estadoCifras(null)).toBe('sin_datos');
-    expect(estadoCifras(D)).toBe('lista');
-    expect(estadoCifras(con({ totales: { ...D.totales, recibidos: SUPRIMIDA } }))).toBe('suprimida');
   });
 
   it('tarjetas del piloto con el dato de los últimos 30 días', () => {
@@ -140,12 +97,6 @@ describe('cifras públicas', () => {
     expect(meses[2]?.aprobados).toMatchObject({ texto: '41', proporcion: 1 });
     expect(mesLegible('2026-13')).toBe('2026-13');
     expect(mesLegible('sin mes')).toBe('sin mes');
-  });
-
-  it('formatearMomento en la hora de Bogotá; sin fecha, «—»', () => {
-    expect(formatearMomento('2026-09-27T14:07:00.412958+00:00')).toMatch(/27 de septiembre de 2026.*9:07/);
-    expect(formatearMomento(null)).toBe('—');
-    expect(formatearMomento('no es fecha')).toBe('—');
   });
 });
 
@@ -198,40 +149,5 @@ describe('datos abiertos', () => {
   it('nombre del archivo con la fecha de cálculo', () => {
     expect(nombreArchivo(D, 'csv')).toBe('cifras-publicas-qtpillo-2026-09-27.csv');
     expect(nombreArchivo(con({ generado_en: 'sin fecha' }), 'json')).toBe('cifras-publicas-qtpillo-sin-fecha.json');
-  });
-});
-
-describe('resumen de la portada', () => {
-  it('tres conteos sin porcentajes ni vocabulario del motor; la integridad como «X de Y»', () => {
-    const cifras = cifrasPortada(D);
-    expect(cifras).toEqual([
-      { testid: 'portada-cifra-recibidos', titulo: 'reportes recibidos', valor: '148', oculta: false },
-      { testid: 'portada-cifra-decididos', titulo: 'decididos por una persona', valor: '96', oculta: false },
-      { testid: 'portada-cifra-integros', titulo: 'expedientes íntegros', valor: '148 de 148', oculta: false },
-    ]);
-    const texto = [...cifras.map((c) => `${c.testid} ${c.valor} ${c.titulo}`), NOTA_REDONDEO, TEXTO_OCULTA].join('\n');
-    expect(texto).not.toMatch(VOCABULARIO_MOTOR);
-    expect(texto).not.toMatch(PORCENTAJE);
-    expect(problemasDeVocabulario(texto)).toEqual([]);
-  });
-
-  it('suprimidas: «Oculta por privacidad», también la integridad', () => {
-    const suprimidas = cifrasPortada(con({ totales: { ...D.totales, recibidos: SUPRIMIDA }, integridad: { expedientes: SUPRIMIDA, integros: SUPRIMIDA } }));
-    expect(suprimidas.map((c) => c.valor)).toEqual(['Oculta por privacidad', '96', 'Oculta por privacidad']);
-    expect(suprimidas.map((c) => c.oculta)).toEqual([true, false, true]);
-  });
-});
-
-describe('traducirErrorTransparencia', () => {
-  it.each([
-    [{ code: 'PGRST202', message: 'Could not find the function public.estadisticas_publicas' }, 'TRA-NO-DISPONIBLE'],
-    [{ message: 'rpc_no_disponible: estadisticas_publicas' }, 'TRA-NO-DISPONIBLE'],
-    [new TypeError('Failed to fetch'), 'TRA-RED'],
-    [{ code: 'XX000', message: 'internal error' }, 'TRA-DESC'],
-    [null, 'TRA-DESC'],
-  ])('%o → %s, sin el texto de la base', (error, codigo) => {
-    const t = traducirErrorTransparencia(error);
-    expect(t.codigo).toBe(codigo);
-    expect(t.mensaje).not.toMatch(/function|internal|fetch/i);
   });
 });

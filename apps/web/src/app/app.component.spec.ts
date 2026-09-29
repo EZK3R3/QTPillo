@@ -102,8 +102,12 @@ describe('AppComponent (layout raíz)', () => {
     const fixture = TestBed.createComponent(AppComponent);
     await fixture.whenStable();
     const el = fixture.nativeElement as HTMLElement;
-    expect(el.querySelector('[data-testid="marca"]')?.textContent).toContain('QUIPUX');
-    expect(el.querySelector('[data-testid="marca"]')?.textContent).toContain('QTPillo');
+    // La marca es el logo de QTPillo (SVG decorativo); el enlace la nombra.
+    const marca = el.querySelector('[data-testid="marca"]');
+    expect(marca?.getAttribute('aria-label')).toBe('QTPillo, inicio');
+    expect(marca?.querySelector('qx-logo svg')?.getAttribute('aria-hidden')).toBe('true');
+    expect(marca?.textContent).not.toContain('QUIPUX');
+    expect(marca?.querySelector('qx-logo')?.getAttribute('data-recorte')).toBe('estrecho');
     expect(el.querySelector('[data-testid="tema-toggle"]')).not.toBeNull();
     expect(el.querySelector('main#contenido router-outlet')).not.toBeNull();
     expect(textoPie(el)).toBe(TEXTO_PIE_CIUDADANO);
@@ -279,13 +283,17 @@ describe('AppComponent (superficie backoffice, DA-54)', () => {
     return fixture.nativeElement as HTMLElement;
   }
 
-  it('cabecera del personal: etiqueta de entorno, marca a la bandeja, Bandeja y Verificar, portal ciudadano en cabecera y pie', async () => {
+  it('cabecera del personal: etiqueta de entorno, marca a la bandeja, sin Bandeja/Verificar duplicados, portal ciudadano en cabecera y pie', async () => {
     const el = await montar('https://portal.qtpillo.test');
     expect(el.querySelector('[data-testid="etiqueta-entorno"]')?.textContent).toBe('Backoffice · validación');
     expect(el.querySelector('[data-testid="marca"]')?.getAttribute('href')).toBe('/backoffice');
     expect(el.querySelector('[data-testid="marca"]')?.getAttribute('aria-label')).toContain('backoffice');
-    const navegacion = [...el.querySelectorAll('.nav-escritorio a')].map((a) => a.textContent?.trim());
-    expect(navegacion).toEqual(['Bandeja', 'Verificar']);
+    // Deduplicación (CA-expediente-jerarquia-visual): «Bandeja» y «Verificar» viven solo en la subnavegación.
+    expect([...el.querySelectorAll('.nav-escritorio a')]).toHaveLength(0);
+    expect(el.querySelector('[data-testid="nav-cabecera-bandeja"]')).toBeNull();
+    expect(el.querySelector('[data-testid="nav-cabecera-verificar"]')).toBeNull();
+    // En el móvil del backoffice la marca se reduce al símbolo: la etiqueta del entorno la acompaña.
+    expect(el.querySelector('[data-testid="marca"] qx-logo')?.getAttribute('data-recorte')).toBe('movil');
     expect(el.querySelector('[data-testid="nav-reportar"]')).toBeNull();
     expect(el.querySelector('[data-testid="lnk-ir-portal"]')?.getAttribute('href')).toBe('https://portal.qtpillo.test');
     expect(el.querySelector('[data-testid="pie-ir-portal"]')?.getAttribute('href')).toBe('https://portal.qtpillo.test');
@@ -295,6 +303,10 @@ describe('AppComponent (superficie backoffice, DA-54)', () => {
     expect(el.querySelector('footer.pie [data-testid="pie-personal-terminos"]')?.getAttribute('href')).toBe('https://portal.qtpillo.test/terminos');
     expect(el.querySelector('[data-testid="pie-portal"]')).toBeNull();
     expect(el.querySelector('[data-testid="nav-mas"]')).toBeNull();
+    // «Ajustes de accesibilidad» también en la cabecera del personal, junto al tema.
+    const accesibilidad = el.querySelector('header.cabecera.personal .acciones qx-boton-accesibilidad');
+    expect(accesibilidad?.querySelector('[data-testid="btn-accesibilidad"]')).not.toBeNull();
+    expect(accesibilidad?.nextElementSibling?.tagName).toBe('QX-TEMA-TOGGLE');
   });
 
   it('sin PUBLIC_PORTAL_URL (desarrollo) no pinta enlaces al portal', async () => {
@@ -406,11 +418,14 @@ describe('AppComponent (superficie todo: la maquetación la decide la ruta, DA-5
   }
 
   function esperarBackoffice(el: HTMLElement) {
-    expect(textos(el, '.nav-escritorio a')).toEqual(['Bandeja', 'Verificar']);
-    expect(textos(el, '.nav-movil a')).toEqual(['Bandeja', 'Verificar']);
-    // Sin choque con `nav-bandeja` de la subnavegación del backoffice.
-    expect(el.querySelector('.nav-escritorio [data-testid="nav-cabecera-bandeja"]')?.getAttribute('href')).toBe('/backoffice');
+    // Deduplicación (CA-expediente-jerarquia-visual): el shell no repite «Bandeja»/«Verificar»; viven una sola vez
+    // en la subnavegación del backoffice.
+    expect(textos(el, '.nav-escritorio a')).toEqual([]);
+    expect(textos(el, '.nav-movil a')).toEqual([]);
+    expect(el.querySelector('[data-testid="nav-cabecera-bandeja"]')).toBeNull();
+    expect(el.querySelector('[data-testid="nav-cabecera-verificar"]')).toBeNull();
     expect(el.querySelector('[data-testid="nav-bandeja"]')).toBeNull();
+    expect(el.querySelector('[data-testid="nav-verificar"]')).toBeNull();
     for (const ciudadano of ['nav-inicio', 'nav-reportar', 'nav-mis-reportes', 'nav-infracciones']) {
       expect(el.querySelector('[data-testid="' + ciudadano + '"]'), ciudadano).toBeNull();
     }
@@ -422,11 +437,8 @@ describe('AppComponent (superficie todo: la maquetación la decide la ruta, DA-5
     expect(el.querySelector('[data-testid="lnk-ir-portal"]')?.textContent).toContain('Ir al portal ciudadano');
     expect(el.querySelector('footer.pie [data-testid="pie-ir-portal"]')?.getAttribute('href')).toBe('/');
     expect(el.querySelector('[data-testid="btn-ir-backoffice"]')).toBeNull();
-    // «Verificar» no saca del backoffice: cabecera (escritorio y móvil) y pie van a /backoffice/verificar.
-    expect(el.querySelector('.nav-escritorio [data-testid="nav-cabecera-verificar"]')?.getAttribute('href')).toBe('/backoffice/verificar');
-    expect([...el.querySelectorAll('.nav-movil a')].map((a) => a.getAttribute('href'))).toEqual(['/backoffice', '/backoffice/verificar']);
+    // «Verificar» del pie sigue llevando a la verificación dentro del backoffice.
     expect(el.querySelector('footer.pie [data-testid="pie-verificar"]')?.getAttribute('href')).toBe('/backoffice/verificar');
-    expect(el.querySelector('[data-testid="nav-verificar"]')).toBeNull();
     // Sin «Más» ni pie ciudadano: el pie del personal enlaza los documentos legales con el router (superficie todo).
     expect(el.querySelector('[data-testid="nav-mas"]')).toBeNull();
     expect(el.querySelector('[data-testid="pie-portal"]')).toBeNull();
@@ -448,10 +460,11 @@ describe('AppComponent (superficie todo: la maquetación la decide la ruta, DA-5
     });
   }
 
-  it('/entrar sin rol de validación: la interfaz es la del personal, pero «Verificar» es la verificación pública', async () => {
+  it('/entrar sin rol de validación: la interfaz es la del personal, pero «Verificar» del pie es la verificación pública', async () => {
     const { el } = await montarEn('/entrar');
     expect(el.querySelector('[data-testid="etiqueta-entorno"]')).not.toBeNull();
-    expect(el.querySelector('[data-testid="nav-cabecera-verificar"]')?.getAttribute('href')).toBe('/verificar');
+    // La cabecera global ya no lleva «Verificar»; el pie conserva la verificación pública para quien no tiene rol.
+    expect(el.querySelector('[data-testid="nav-cabecera-verificar"]')).toBeNull();
     expect(el.querySelector('[data-testid="pie-verificar"]')?.getAttribute('href')).toBe('/verificar');
   });
 
@@ -643,12 +656,30 @@ describe('AppComponent (ranuras de privacidad y accesibilidad)', () => {
     expect(el.querySelector('[data-testid="pie-portal"]')).toBeNull();
   });
 
-  it('en la interfaz del backoffice no hay botón de accesibilidad ni su reserva', async () => {
-    const { fixture, el } = await montarEn('/backoffice');
-    expect(el.querySelector('.qx-reserva-boton')).toBeNull();
-    await completarDiferidos(fixture);
-    expect(el.querySelector('qx-boton-accesibilidad')).toBeNull();
-    expect(el.querySelector('[data-testid="btn-accesibilidad"]')).toBeNull();
+  for (const url of ['/backoffice', '/entrar']) {
+    it(`${url}: la cabecera del personal también lleva «Ajustes de accesibilidad», diferido con su hueco y junto al tema`, async () => {
+      const { fixture, el } = await montarEn(url);
+      expect(el.querySelector('header.cabecera')?.classList.contains('personal')).toBe(true);
+      const reserva = el.querySelector('header.cabecera .acciones .qx-reserva-boton');
+      expect(reserva?.getAttribute('aria-hidden')).toBe('true');
+      expect(reserva?.nextElementSibling?.tagName).toBe('QX-TEMA-TOGGLE');
+      // «Más» sigue siendo solo de la barra ciudadana.
+      expect(el.querySelector('nav.nav-movil .qx-reserva-boton')).toBeNull();
+
+      await completarDiferidos(fixture);
+      expect(el.querySelector('header.cabecera .qx-reserva-boton')).toBeNull();
+      const anfitrion = el.querySelector('header.cabecera .acciones qx-boton-accesibilidad')!;
+      expect(anfitrion.nextElementSibling?.tagName).toBe('QX-TEMA-TOGGLE');
+      const boton = anfitrion.querySelector<HTMLButtonElement>('[data-testid="btn-accesibilidad"]')!;
+      boton.click();
+      expect(panel.abrir).toHaveBeenCalledWith(boton);
+      expect(el.querySelector('[data-testid="etiqueta-entorno"]')).not.toBeNull();
+    });
+  }
+
+  it('en la interfaz ciudadana la cabecera no lleva la clase del personal', async () => {
+    const { el } = await montarEn('/');
+    expect(el.querySelector('header.cabecera')?.classList.contains('personal')).toBe(false);
   });
 });
 

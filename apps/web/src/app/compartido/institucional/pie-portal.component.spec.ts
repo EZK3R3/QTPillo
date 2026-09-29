@@ -47,37 +47,59 @@ describe('PiePortalComponent (pie ciudadano, R1.4 a R1.6)', () => {
     expect(franja?.querySelector('[data-testid="pie-tel-123"]')?.getAttribute('href')).toBe('tel:123');
   });
 
-  it('insignia «Datos de demostración» y aviso de que los canales no reciben mensajes ni llamadas', async () => {
+  it('bloque de marca arriba: logo de QTPillo, lema y las redes oficiales de Quipux con su título', async () => {
     const { el } = await montar();
-    expect(normalizar(el.querySelector('[data-testid="pie-demostracion"]')?.textContent)).toBe('Datos de demostración');
-    expect(el.textContent).toContain('no reciben mensajes ni llamadas');
+    const marca = el.querySelector('[data-testid="pie-marca"]');
+    expect(el.querySelector('[data-testid="pie-portal"]')?.firstElementChild).toBe(marca);
+    const logo = marca?.querySelector('qx-logo');
+    expect(logo?.getAttribute('data-variante')).toBe('marca');
+    expect(logo?.querySelector('svg')?.getAttribute('aria-label')).toBe('QTPillo');
+    expect(logo?.querySelector('svg')?.getAttribute('height')).toBe('32');
+    expect(normalizar(marca?.querySelector('[data-testid="pie-lema"]')?.textContent)).toBe(
+      'Lo viste, repórtalo: evidencia verificable para cuidar tu ciudad.',
+    );
+    const redes = marca?.querySelector('[data-testid="pie-redes"]');
+    expect(redes?.getAttribute('aria-labelledby')).toBe('pie-redes-titulo');
+    expect(normalizar(el.querySelector('#pie-redes-titulo')?.textContent)).toBe('Síguenos en las redes de Quipux');
+    expect([...(redes?.querySelectorAll('a') ?? [])].map((a) => a.getAttribute('data-testid'))).toEqual([
+      'red-linkedin',
+      'red-instagram',
+      'red-facebook',
+      'red-x',
+    ]);
   });
 
-  it('responsable, sede con municipio, departamento y código postal, horario, teléfonos con +57, correos y redes como texto', async () => {
+  it('sin avisos ni insignias de demostración ni datos ficticios', async () => {
+    const { el } = await montar();
+    expect(el.querySelector('[data-testid="pie-demostracion"]')).toBeNull();
+    expect(el.textContent).not.toMatch(/demostraci|no reciben mensajes|\.example|01 8000|000 0000|Carrera 00|@QTPilloCO/i);
+  });
+
+  it('atención: entidad, responsable, domicilio, horario y los cuatro correos como mailto:', async () => {
     const { el } = await montar();
     const texto = (id: string) => normalizar(el.querySelector(`[data-testid="${id}"]`)?.textContent);
-    expect(texto('pie-responsable')).toBe('Organismo de tránsito del piloto (demostración)');
-    expect(texto('pie-sede')).toBe('Carrera 00 n.º 00-00, Medellín, Antioquia, Colombia');
-    expect(el.textContent).toContain('000000');
+    expect(texto('pie-entidad')).toBe('Centro de Atención QTPillo');
+    expect(texto('pie-responsable')).toBe('Organismo de tránsito del piloto');
+    expect(texto('pie-domicilio')).toBe('Medellín, Antioquia, Colombia');
     expect(texto('pie-horario')).toBe('Lunes a viernes, de 7:30 a. m. a 5:30 p. m., excepto festivos');
-    expect(texto('pie-conmutador')).toBe('+57 604 000 0000');
-    expect(texto('pie-linea-gratuita')).toBe('01 8000 000 000');
-    expect(texto('pie-correo-atencion')).toBe('atencion@qtpillo.example');
-    expect(texto('pie-correo-notificaciones')).toBe('notificaciones.judiciales@qtpillo.example');
-    expect(texto('pie-correo-datos')).toBe('datos.personales@qtpillo.example');
-    expect(texto('pie-redes')).toBe('@QTPilloCO en X, Instagram, Facebook, YouTube y LinkedIn (cuentas de demostración)');
+    const correos = [...el.querySelectorAll('[data-testid^="pie-correo-"] a')].map((a) => [
+      a.closest('dd')?.getAttribute('data-testid'),
+      a.getAttribute('href'),
+      normalizar(a.textContent),
+    ]);
+    expect(correos).toEqual([
+      ['pie-correo-atencion', 'mailto:atencion@qtpillo.com', 'atencion@qtpillo.com'],
+      ['pie-correo-datos', 'mailto:datos.personales@qtpillo.com', 'datos.personales@qtpillo.com'],
+      ['pie-correo-notificaciones', 'mailto:notificaciones.judiciales@qtpillo.com', 'notificaciones.judiciales@qtpillo.com'],
+      ['pie-correo-accesibilidad', 'mailto:accesibilidad@qtpillo.com', 'accesibilidad@qtpillo.com'],
+    ]);
   });
 
-  it('ningún canal ficticio es enlace: el único tel: es el 123 y no hay mailto: ni enlaces a redes', async () => {
+  it('el único tel: es el 123: sin teléfonos propios', async () => {
     const { el } = await montar();
     const hrefs = [...el.querySelectorAll('a')].map((a) => a.getAttribute('href') ?? '');
     expect(hrefs.filter((h) => h.startsWith('tel:'))).toEqual(['tel:123']);
-    expect(hrefs.some((h) => h.startsWith('mailto:'))).toBe(false);
-    const redes = /(^|\.)(x|twitter|instagram|facebook|youtube|linkedin)\.com$/i;
-    expect([...el.querySelectorAll('a')].filter((a) => redes.test(a.hostname))).toEqual([]);
-    const correos = [...el.querySelectorAll('[data-testid^="pie-correo-"]')].map((dd) => normalizar(dd.textContent));
-    expect(correos).toHaveLength(4);
-    for (const correo of correos) expect(correo, correo).toMatch(/^[\w.-]+@qtpillo\.example$/);
+    expect(hrefs.filter((h) => h.startsWith('mailto:'))).toHaveLength(4);
   });
 
   it('políticas y ayuda en orden, con las rutas de la app', async () => {
@@ -103,11 +125,11 @@ describe('PiePortalComponent (pie ciudadano, R1.4 a R1.6)', () => {
   it('enlaces externos solo https://, en otra pestaña, con rel="noopener noreferrer" y el aviso para lectores de pantalla', async () => {
     const { el } = await montar();
     const externos = [...el.querySelectorAll<HTMLAnchorElement>('a[target="_blank"]')];
-    expect(externos.length).toBe(11); // diez enlaces de interés y el operador tecnológico
+    expect(externos.length).toBe(15); // diez enlaces de interés, cuatro redes y el operador tecnológico
     for (const a of externos) {
       expect(a.getAttribute('href')?.startsWith('https://'), a.textContent ?? '').toBe(true);
       expect(a.getAttribute('rel')).toBe('noopener noreferrer');
-      expect(a.querySelector('.qx-visually-hidden')?.textContent).toBe(' (abre en otra pestaña)');
+      expect(a.querySelector('.qx-visually-hidden')?.textContent, a.textContent ?? '').toMatch(/\(abre en otra pestaña\)$/);
     }
     expect(el.querySelector('[data-testid="pie-operador"]')?.getAttribute('href')).toBe('https://www.quipux.com/');
   });
@@ -119,6 +141,8 @@ describe('PiePortalComponent (pie ciudadano, R1.4 a R1.6)', () => {
     );
     expect(el.querySelector('img')).toBeNull();
     expect(el.textContent).not.toMatch(/escudo|marca país/i);
+    // El único logo es el de QTPillo, en SVG.
+    expect(el.querySelectorAll('qx-logo')).toHaveLength(1);
     expect([...el.querySelectorAll('a')].filter((a) => a.hostname === 'www.gov.co')).toHaveLength(1);
   });
 
@@ -126,12 +150,13 @@ describe('PiePortalComponent (pie ciudadano, R1.4 a R1.6)', () => {
     const { el } = await montar();
     expect(el.querySelector('[data-testid="pie-portal"]')?.getAttribute('data-disposicion')).toBe('plegable');
     const secciones = [...el.querySelectorAll('details')];
-    expect(secciones.map((d) => normalizar(d.querySelector('summary h2')?.textContent))).toEqual([
-      'Responsable y sede',
-      'Canales de atención',
-      'Políticas y ayuda',
-      'Enlaces de interés',
+    expect(secciones.map((d) => [d.getAttribute('data-testid'), normalizar(d.querySelector('summary h2')?.textContent)])).toEqual([
+      ['pie-seccion-atencion', 'Atención'],
+      ['pie-seccion-politicas', 'Políticas y ayuda'],
+      ['pie-seccion-interes', 'Enlaces de interés'],
     ]);
+    // La marca y las redes quedan fuera de los plegables: siempre a la vista.
+    expect(el.querySelector('details [data-testid="pie-redes"]')).toBeNull();
     expect(el.querySelector('nav')).toBeNull();
   });
 
@@ -142,12 +167,12 @@ describe('PiePortalComponent (pie ciudadano, R1.4 a R1.6)', () => {
     expect(el.querySelector('[data-testid="pie-portal"]')?.getAttribute('data-disposicion')).toBe('columnas');
     expect(el.querySelector('details')).toBeNull();
     const secciones = [...el.querySelectorAll('section')];
-    expect(secciones).toHaveLength(4);
+    expect(secciones).toHaveLength(3);
     for (const s of secciones) expect(s.getAttribute('aria-labelledby')).toBe(s.querySelector('h2')?.id);
 
     ancho.cambiar(false);
     fixture.detectChanges();
-    expect(el.querySelectorAll('details')).toHaveLength(4);
+    expect(el.querySelectorAll('details')).toHaveLength(3);
     fixture.destroy();
     expect(ancho.oyentes.size).toBe(0);
   });

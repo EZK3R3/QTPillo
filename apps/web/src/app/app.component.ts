@@ -17,7 +17,7 @@ import {
 } from '@angular/router';
 import { filter, map } from 'rxjs';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideBookOpen, lucideCamera, lucideHouse, lucideListChecks, lucideShieldCheck } from '@ng-icons/lucide';
+import { lucideBookOpen, lucideCamera, lucideHouse, lucideListChecks } from '@ng-icons/lucide';
 
 import { environment } from '../environments/environment';
 import { BotonAccesibilidadComponent } from './compartido/accesibilidad/boton-accesibilidad.component';
@@ -36,7 +36,7 @@ import { enFlujoDeCaptura } from './compartido/pwa/instalacion.logica';
 import { SUPERFICIE } from './compartido/superficie/superficie-activa';
 import { BotonBackofficeComponent } from './compartido/ui/boton-backoffice.component';
 import { BotonPortalComponent } from './compartido/ui/boton-portal.component';
-import { IsologoComponent } from './compartido/ui/isologo.component';
+import { LogoComponent } from './compartido/ui/logo.component';
 import { TemaToggleComponent } from './compartido/ui/tema-toggle.component';
 
 interface Enlace {
@@ -65,15 +65,14 @@ export function rutaVerificacion(enBackoffice: boolean, conRolBackoffice: boolea
 }
 
 /**
- * Navegación de la interfaz del backoffice (DA-54): sin rutas ciudadanas. Lo esencial; la navegación completa
- * (métricas, mapa, integración, verificar, administración) vive en la subnavegación lazy del backoffice. Los
- * `data-testid` llevan `cabecera` para no chocar con `nav-bandeja` y `nav-verificar` de esa subnavegación.
+ * Navegación de la interfaz del backoffice (DA-54): sin rutas ciudadanas. Devuelve `[]` por la frontera de
+ * deduplicación: «Bandeja» y «Verificar» viven una sola vez en la subnavegación del backoffice
+ * (`navegacion-backoffice.component.ts`), no en la cabecera global. Así cada destino aparece una vez por pantalla
+ * (CA-expediente-jerarquia-visual). El resto de la navegación (métricas, mapa, integración, verificar,
+ * administración) también vive en esa subnavegación lazy.
  */
-function enlacesBackoffice(rutaVerificar: string): readonly Enlace[] {
-  return [
-    { ruta: '/backoffice', etiqueta: 'Bandeja', icono: 'lucideListChecks', exacto: true, testid: 'nav-cabecera-bandeja' },
-    { ruta: rutaVerificar, etiqueta: 'Verificar', icono: 'lucideShieldCheck', testid: 'nav-cabecera-verificar' },
-  ];
+function enlacesBackoffice(): readonly Enlace[] {
+  return [];
 }
 
 /** true si la URL es del backoffice: `/backoffice`, sus hijas o `/entrar` (acceso del personal). `/verificar` no. */
@@ -138,8 +137,9 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
   e instanceof ResolveEnd || e instanceof NavigationEnd || e instanceof NavigationCancel || e instanceof NavigationError;
 
 /**
- * Layout raíz: cabecera con isologo + «QUIPUX» + «QTPillo», «Ir al backoffice» (solo validador o administrador,
- * rol de `perfiles.rol`; tono institucional, carga diferida), conmutador de tema, navegación
+ * Layout raíz: cabecera con el logo de QTPillo (`qx-logo`: símbolo y letras; solo el símbolo bajo 360 px, o bajo 768 px
+ * en el backoffice, donde lo acompaña la etiqueta del entorno), «Ir al backoffice» (solo validador o administrador, rol
+ * de `perfiles.rol`; tono institucional, carga diferida), conmutador de tema, navegación
  * (barra inferior de 44 px en móvil; enlaces en escritorio), <main> con el router y pie: una línea con el tratamiento
  * de datos (enlace a la Política de privacidad) y «Verificar un expediente», y debajo el pie institucional diferido
  * (`@defer (on viewport)`): `qx-pie-portal` en la interfaz ciudadana y `qx-pie-personal` en la del
@@ -152,20 +152,25 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
  *
  * Interfaz del backoffice (DA-54, `enBackoffice`): en la superficie `backoffice` siempre; en `todo`, en `/backoffice/**`
  * y `/entrar`. La cabecera dice que es el entorno del personal («Backoffice · validación», tono institucional), la
- * marca lleva a la bandeja, la navegación es Bandeja y Verificar, no hay «Ir al backoffice» ni se ofrece instalar la
+ * marca lleva a la bandeja, la cabecera global no repite «Bandeja»/«Verificar» (esos destinos viven una sola vez en la
+ * subnavegación del backoffice; CA-expediente-jerarquia-visual), no hay «Ir al backoffice» ni se ofrece instalar la
  * PWA ciudadana, y «Ir al portal ciudadano» (`qx-boton-portal` diferido, en cabecera y pie) abre `PUBLIC_PORTAL_URL`
- * en la superficie `backoffice` o navega a `/` en `todo`. «Verificar» (cabecera y pie) lleva a `/backoffice/verificar`
- * con rol de validación (`rutaVerificacion`). `/verificar` es pública y conserva la maquetación ciudadana en `todo`.
+ * en la superficie `backoffice` o navega a `/` en `todo`. «Verificar un expediente» (pie) lleva a
+ * `/backoffice/verificar` con rol de validación (`rutaVerificacion`). `/verificar` es pública y conserva la
+ * maquetación ciudadana en `todo`.
+ * En el móvil (< 768 px) la cabecera del personal no cabe en una fila de 320 px: se parte en dos (marca y etiqueta del
+ * entorno; debajo, las acciones alineadas a la derecha) y deja de ser fija para no tapar el foco.
  *
  * Modo documento: si la ruta hoja declara `data.layout = 'documento'`, no se pintan cabecera,
  * navegación ni pie (el documento aporta sus franjas). Hay un único `<router-outlet>` para que el
  * cambio de modo no vuelva a crear la pantalla activa.
  *
- * Ranuras de la interfaz ciudadana, diferidas para no pesar en el bundle inicial: «Ajustes de accesibilidad»
- * (`qx-boton-accesibilidad`, `@defer (on idle)` junto al conmutador de tema, con su hueco reservado) y la franja de
- * privacidad (`qx-franja-privacidad`, `@defer (on immediate)` entre la cabecera y `<main>`, con altura reservada)
- * mientras `PreferenciasPrivacidadService.pendiente()` sea verdadero, salvo en `/reportar`, en modo documento y en el
- * backoffice (`mostrarFranja`).
+ * Ranuras diferidas para no pesar en el bundle inicial: «Ajustes de accesibilidad» (`qx-boton-accesibilidad`,
+ * `@defer (on idle)` junto al conmutador de tema, con su hueco reservado) en la cabecera de las dos interfaces, la
+ * ciudadana y la del personal (también en `/entrar`), y la franja de privacidad (`qx-franja-privacidad`,
+ * `@defer (on immediate)` entre la cabecera y `<main>`, con altura reservada) mientras
+ * `PreferenciasPrivacidadService.pendiente()` sea verdadero, salvo en `/reportar`, en modo documento y en el backoffice
+ * (`mostrarFranja`).
  *
  * Asistente (`qx-asistente-lanzador`, `@defer (on idle)`, sin hueco reservado: es fijo abajo a la derecha): solo con
  * `PUBLIC_API_URL`, fuera del modo documento, de `/reportar`, de `/entrar` y del expediente, sin avisos de la PWA en
@@ -175,12 +180,13 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
 @Component({
   selector: 'qx-root',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '[class.sin-barra-movil]': 'enBackoffice()' },
   imports: [
     RouterOutlet,
     RouterLink,
     RouterLinkActive,
     NgIcon,
-    IsologoComponent,
+    LogoComponent,
     TemaToggleComponent,
     AvisoInstalacionComponent,
     AvisoActualizacionComponent,
@@ -193,17 +199,14 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
     PiePersonalComponent,
     AsistenteLanzadorComponent,
   ],
-  viewProviders: [provideIcons({ lucideHouse, lucideCamera, lucideListChecks, lucideBookOpen, lucideShieldCheck })],
+  viewProviders: [provideIcons({ lucideHouse, lucideCamera, lucideListChecks, lucideBookOpen })],
   template: `
     <a class="saltar" href="#contenido">Ir al contenido</a>
     @if (!modoDocumento()) {
-      <header class="cabecera">
+      <header class="cabecera" [class.personal]="enBackoffice()">
         <div class="qx-container fila">
-          <a [routerLink]="enBackoffice() ? '/backoffice' : '/'" class="marca" data-testid="marca" [attr.aria-label]="enBackoffice() ? 'QUIPUX, bandeja del backoffice de QTPillo' : 'QUIPUX, inicio de QTPillo'">
-            <qx-isologo variante="marca" [tamano]="40" etiqueta="" />
-            <!-- Wordmark PROVISIONAL: Brandon Grotesque no está disponible; se compone en Lato 700 -->
-            <span class="wordmark" aria-hidden="true">QUIPUX</span>
-            <span class="producto" aria-hidden="true">QTPillo</span>
+          <a [routerLink]="enBackoffice() ? '/backoffice' : '/'" class="marca" data-testid="marca" [attr.aria-label]="enBackoffice() ? 'QTPillo, bandeja del backoffice' : 'QTPillo, inicio'">
+            <qx-logo variante="marca" [alto]="28" [recorte]="enBackoffice() ? 'movil' : 'estrecho'" etiqueta="" />
           </a>
           @if (enBackoffice()) {
             <span class="entorno" data-testid="etiqueta-entorno">Backoffice · validación</span>
@@ -226,26 +229,38 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
               }
             </ul>
           </nav>
-          @if (enBackoffice()) {
-            <!-- Carga diferida, como «Ir al backoffice»: la vuelta al portal no entra en el bundle inicial -->
-            @defer {
-              <qx-boton-portal [compacto]="true" />
+          <!-- Acciones de la cabecera: en el móvil del backoffice bajan juntas a una segunda fila -->
+          <div class="acciones">
+            @if (enBackoffice()) {
+              <!-- Carga diferida, como «Ir al backoffice»: la vuelta al portal no entra en el bundle inicial -->
+              @defer {
+                <qx-boton-portal [compacto]="true" />
+              }
+            } @else if (esBackoffice()) {
+              <!-- Carga diferida: el botón y su navegación no entran en el bundle inicial -->
+              @defer {
+                <qx-boton-backoffice [compacto]="true" />
+              }
             }
-          } @else if (esBackoffice()) {
-            <!-- Carga diferida: el botón y su navegación no entran en el bundle inicial -->
-            @defer {
-              <qx-boton-backoffice [compacto]="true" />
+            <!--
+              Carga diferida en las dos interfaces: el botón y el panel de accesibilidad no entran en el bundle inicial.
+              Un bloque por interfaz: al cambiar de una a otra (superficie todo) se crea de nuevo, como el resto de la cabecera.
+            -->
+            @if (enBackoffice()) {
+              @defer (on idle) {
+                <qx-boton-accesibilidad />
+              } @placeholder {
+                <span class="qx-reserva-boton" aria-hidden="true"></span>
+              }
+            } @else {
+              @defer (on idle) {
+                <qx-boton-accesibilidad />
+              } @placeholder {
+                <span class="qx-reserva-boton" aria-hidden="true"></span>
+              }
             }
-          }
-          @if (!enBackoffice()) {
-            <!-- Carga diferida: el botón y el panel de accesibilidad no entran en el bundle inicial -->
-            @defer (on idle) {
-              <qx-boton-accesibilidad />
-            } @placeholder {
-              <span class="qx-reserva-boton" aria-hidden="true"></span>
-            }
-          }
-          <qx-tema-toggle />
+            <qx-tema-toggle />
+          </div>
         </div>
       </header>
     }
@@ -276,7 +291,7 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
     }
 
     @if (!modoDocumento()) {
-      <footer class="pie">
+      <footer class="pie" [class.con-asistente]="mostrarAsistente()">
         <div class="qx-container fila">
           @if (enBackoffice()) {
             <p class="sin-datos" data-testid="pie-sin-datos">Entorno del personal de validación. Cada acceso a una evidencia queda registrado.</p>
@@ -297,7 +312,7 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
         <!-- Pie institucional diferido: llega al acercarse a la vista y no pesa en el bundle inicial -->
         @if (enBackoffice()) {
           @defer (on viewport) {
-            <qx-pie-personal />
+            <qx-pie-personal [conAsistente]="mostrarAsistente()" />
           } @placeholder {
             <div class="qx-reserva-pie compacta" aria-hidden="true"></div>
           }
@@ -310,6 +325,8 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
         }
       </footer>
 
+      <!-- La interfaz del backoffice no tiene barra inferior: su navegación vive en la subnavegación del backoffice. -->
+      @if (!enBackoffice()) {
       <nav class="nav nav-movil" aria-label="Principal (móvil)">
         <ul>
           @for (enlace of enlaces(); track enlace.ruta) {
@@ -325,18 +342,17 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
               </a>
             </li>
           }
-          @if (!enBackoffice()) {
-            <!-- «Más» es un botón diferido con su hueco reservado: la barra conserva sus cuatro enlaces y la hoja se carga al pulsarlo -->
-            <li>
-              @defer (on idle) {
-                <qx-boton-mas />
-              } @placeholder {
-                <span class="qx-reserva-boton" aria-hidden="true"></span>
-              }
-            </li>
-          }
+          <!-- «Más» es un botón diferido con su hueco reservado: la barra conserva sus cuatro enlaces y la hoja se carga al pulsarlo -->
+          <li>
+            @defer (on idle) {
+              <qx-boton-mas />
+            } @placeholder {
+              <span class="qx-reserva-boton" aria-hidden="true"></span>
+            }
+          </li>
         </ul>
       </nav>
+      }
     }
 
     @if (mostrarAsistente()) {
@@ -352,9 +368,7 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
     .saltar:focus { left: var(--qx-space-2); }
     .cabecera { border-bottom: 1px solid var(--qx-border-soft); background: var(--qx-bg); position: sticky; top: 0; z-index: 10; }
     .fila { display: flex; align-items: center; gap: var(--qx-space-4); min-height: 64px; }
-    .marca { display: inline-flex; align-items: center; gap: var(--qx-space-2); text-decoration: none; color: var(--qx-text); padding: var(--qx-space-1) var(--qx-space-2); border-radius: var(--qx-radius); background: var(--qx-logo-bg); }
-    .wordmark { font: var(--qx-weight-bold) 18px / 1 var(--qx-font); letter-spacing: 0.18em; color: var(--qx-logo-ink); }
-    .producto { font: var(--qx-weight-bold) var(--qx-size-body) / 1 var(--qx-font); color: var(--qx-text); border-left: 1px solid var(--qx-border); padding-left: var(--qx-space-2); }
+    .marca { display: inline-flex; align-items: center; min-height: var(--qx-tap-min); padding-inline: var(--qx-space-1); border-radius: var(--qx-radius); text-decoration: none; }
     .nav ul { display: flex; list-style: none; margin: 0; padding: 0; gap: var(--qx-space-1); }
     .nav a { display: inline-flex; align-items: center; gap: var(--qx-space-1); min-height: var(--qx-tap-min); padding: 0 var(--qx-space-3); border-radius: var(--qx-radius); color: var(--qx-text-body); text-decoration: none; font-weight: var(--qx-weight-bold); }
     .nav a:hover { background: var(--qx-bg-subtle); color: var(--qx-text); }
@@ -364,10 +378,13 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
       display: inline-flex; align-items: center; min-height: 32px; padding: 0 var(--qx-space-3); border-radius: var(--qx-radius);
       background: var(--qx-dark); color: var(--qx-white); font: var(--qx-weight-bold) var(--qx-size-sm) / 1 var(--qx-font); white-space: nowrap;
     }
-    .contenido { flex: 1; padding-block: var(--qx-space-5) var(--qx-space-7); }
+    /* Sin caja propia: los botones siguen siendo hijos de la fila (mismo espacio entre ellos que el resto). */
+    .acciones { display: contents; }
+    .contenido { flex: 1; padding-block: var(--qx-space-5) var(--qx-space-6); }
     .contenido:focus { outline: none; }
     .pie { border-top: 1px solid var(--qx-border-soft); background: var(--qx-bg-subtle); }
-    .pie .fila { flex-wrap: wrap; justify-content: space-between; padding-block: var(--qx-space-3); }
+    /* El aviso y la banda de documentos comparten una franja compacta: sin el alto mínimo de la cabecera. */
+    .pie .fila { min-height: 0; flex-wrap: wrap; justify-content: space-between; padding-block: var(--qx-space-2) var(--qx-space-1); }
     .sin-datos { margin: 0; font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
     .verificar { min-height: var(--qx-tap-min); display: inline-flex; align-items: center; font-weight: var(--qx-weight-bold); }
     .nav-movil { display: none; }
@@ -378,8 +395,17 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
       .nav-movil a { flex-direction: column; gap: 2px; padding: var(--qx-space-1); min-width: var(--qx-tap-min); font-size: var(--qx-size-xs); font-weight: var(--qx-weight-regular); }
       .contenido { padding-bottom: calc(var(--qx-space-8) + var(--qx-tap-min)); }
       .pie { padding-bottom: calc(var(--qx-tap-min) + var(--qx-space-3)); }
-      .producto { display: none; }
       .marca { margin-right: auto; }
+      /*
+       * Cabecera del backoffice en el móvil: marca, etiqueta del entorno y tres botones no caben en una fila de 320 px.
+       * La fila se parte: la etiqueta se queda junto a la marca (su texto se divide en dos líneas si hace falta) y las
+       * acciones bajan juntas, alineadas a la derecha. Con dos filas deja de ser fija para no tapar el foco (WCAG 2.4.11);
+       * Bandeja y Verificar siguen en la barra inferior.
+       */
+      .cabecera.personal { position: static; }
+      .personal .fila { flex-wrap: wrap; gap: var(--qx-space-2) var(--qx-space-3); padding-block: var(--qx-space-2); }
+      .personal .entorno { flex: 1 1 0; max-width: max-content; justify-content: center; padding-block: var(--qx-space-1); white-space: normal; line-height: 1.2; text-align: center; }
+      .personal .acciones { display: flex; align-items: center; gap: var(--qx-space-2); margin-left: auto; }
     }
     .contenido.documento { padding: 0; }
     .avisos-pwa {
@@ -393,6 +419,17 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
         position: fixed; inset-inline: var(--qx-space-3); margin: 0; width: auto;
         bottom: calc(var(--qx-tap-min) + 2 * var(--qx-space-1) + 1px + env(safe-area-inset-bottom) + var(--qx-space-2));
       }
+    }
+    /*
+     * Alto de la barra inferior del móvil, que heredan el lanzador del asistente y los avisos: 0 en la interfaz del
+     * backoffice, que no tiene barra y tampoco reserva su espacio abajo.
+     */
+    @media (max-width: 767px) {
+      :host { --qx-alto-barra-movil: calc(var(--qx-tap-min) + 2 * var(--qx-space-1) + 1px + env(safe-area-inset-bottom)); }
+      :host(.sin-barra-movil) { --qx-alto-barra-movil: 0px; }
+      :host(.sin-barra-movil) .contenido { padding-bottom: var(--qx-space-7); }
+      :host(.sin-barra-movil) .pie { padding-bottom: 0; }
+      :host(.sin-barra-movil) .avisos-pwa { bottom: calc(env(safe-area-inset-bottom) + var(--qx-space-3)); }
     }
   `,
 })
@@ -461,9 +498,7 @@ export class AppComponent {
   /** «Verificar» de la cabecera y el pie: dentro del backoffice no se sale al portal. */
   protected readonly rutaVerificar = computed(() => rutaVerificacion(this.enBackoffice(), this.esBackoffice()));
 
-  protected readonly enlaces = computed<readonly Enlace[]>(() =>
-    this.enBackoffice() ? enlacesBackoffice(this.rutaVerificar()) : ENLACES_BASE,
-  );
+  protected readonly enlaces = computed<readonly Enlace[]>(() => (this.enBackoffice() ? enlacesBackoffice() : ENLACES_BASE));
 
   /** Sin `PUBLIC_API_URL` no hay asistente. */
   private readonly asistenteConfigurado = environment.apiUrl.trim() !== '';

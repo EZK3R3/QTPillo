@@ -37,6 +37,12 @@ interface Revision {
 
 const TEXTO_INICIAL = '{\n  "version": 1\n}';
 
+/** Clave cuyo historial se abre comprimido; las demás claves muestran sus versiones completas. */
+const CLAVE_VERSIONES_COMPRIMIDAS: ClaveConfiguracion = 'pipeline';
+
+/** Máximo de versiones de `pipeline` visibles al abrir; el resto, con el control «Mostrar todas». */
+const MAX_VERSIONES_PIPELINE = 3;
+
 /**
  * Configuraciones (E5.2): las diez claves con su historial de versiones. El editor se precarga con
  * la vigente; «Revisar cambios» valida contra el JSON Schema de la clave en el navegador y muestra
@@ -76,7 +82,7 @@ const TEXTO_INICIAL = '{\n  "version": 1\n}';
             <tr><th scope="col">Versión</th><th scope="col">Estado</th><th scope="col">Vigente desde</th><th scope="col">Vigente hasta</th><th scope="col">Descripción</th></tr>
           </thead>
           <tbody>
-            @for (v of versiones(); track v.id) {
+            @for (v of versionesVisibles(); track v.id) {
               <tr [class.vigente]="v.vigenteHasta === null">
                 <td class="mono">v{{ v.version }}</td>
                 <td>{{ v.vigenteHasta === null ? 'vigente' : 'cerrada' }}</td>
@@ -90,6 +96,13 @@ const TEXTO_INICIAL = '{\n  "version": 1\n}';
           </tbody>
         </table>
       </div>
+      @if (puedeExpandirVersiones()) {
+        <div class="paginacion">
+          <button type="button" data-testid="btn-expandir-versiones" (click)="versionesExpandidas.set(!versionesExpandidas())">
+            {{ versionesExpandidas() ? 'Mostrar menos' : 'Mostrar todas (' + versiones().length + ')' }}
+          </button>
+        </div>
+      }
 
       <form class="formulario" data-testid="form-configuracion" (submit)="publicar($event)">
         <div class="cabecera-ayuda">
@@ -196,6 +209,12 @@ export class AdminConfiguracionesComponent {
   protected readonly revisando = signal(false);
   protected readonly aviso = signal<AvisoAdmin | null>(null);
   protected readonly versiones = signal<VersionConfiguracion[]>([]);
+  protected readonly versionesExpandidas = signal(false);
+  /** Ventana visible de versiones: las tres más recientes de `pipeline`, o todas al expandir o en otras claves. */
+  protected readonly versionesVisibles = computed(() => {
+    const todas = this.versiones();
+    return this.clave() === CLAVE_VERSIONES_COMPRIMIDAS && !this.versionesExpandidas() ? todas.slice(0, MAX_VERSIONES_PIPELINE) : todas;
+  });
   protected readonly vigente = signal<ConfiguracionVigente | null>(null);
   protected readonly texto = signal(TEXTO_INICIAL);
   protected readonly descripcion = signal('');
@@ -207,6 +226,8 @@ export class AdminConfiguracionesComponent {
   protected readonly esquema = computed(() => ESQUEMA_POR_CLAVE[this.clave()]);
   protected readonly avisoClave = computed(() => avisoPublicacion(this.clave()));
   protected readonly versionSiguiente = computed(() => (this.versiones()[0]?.version ?? 0) + 1);
+  /** El control de expansión solo existe para `pipeline` cuando su historial supera el máximo visible. */
+  protected readonly puedeExpandirVersiones = computed(() => this.clave() === CLAVE_VERSIONES_COMPRIMIDAS && this.versiones().length > MAX_VERSIONES_PIPELINE);
   protected readonly kBajo = computed(() => {
     const r = this.revision();
     return r && r.errores.length === 0 ? kBajoPiso(this.clave(), r.valor) : null;
@@ -242,6 +263,7 @@ export class AdminConfiguracionesComponent {
     if (!esClaveConfiguracion(clave) || clave === this.clave()) return;
     this.clave.set(clave);
     this.descripcion.set('');
+    this.versionesExpandidas.set(false);
     void this.cargar();
   }
 

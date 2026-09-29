@@ -1,6 +1,10 @@
+import { ETIQUETA_VERIFICACION, EXPLICACION_VERIFICACION } from '../../../compartido/custodia/firma.logica';
+import { describirEvento } from '../../../compartido/custodia/payload-custodia';
+import { GUIA_EVENTOS_CUSTODIA } from '../../../compartido/estados/estados-guia';
+import { scoreCardSintetica } from '../../../compartido/ui/score-card.fixtures';
 import { filasCaptura, huellaEvidencia, tamanoHumano, umbralDistanciaM } from './captura.logica';
 import { describirClima, filasContexto, resumenFuentes, tieneRelato } from './contexto.logica';
-import { CATALOGO, CONTEXTO, HECHOS, PICO_PLACA, RELATO_500, RELATO_HOSTIL, RELATO_SIMPLE, expedienteCompleto, motorPicoPlaca, propuesta } from './expediente.fixtures';
+import { CATALOGO, CONTEXTO, HECHOS, ORIGINAL, PICO_PLACA, RELATO_500, RELATO_HOSTIL, RELATO_SIMPLE, SCORE, expedienteCompleto, motorPicoPlaca, propuesta } from './expediente.fixtures';
 import { descripcionLiteral, fichasInfraccion, multa } from './infraccion.logica';
 import {
   coordenadasExif,
@@ -14,7 +18,8 @@ import {
   leerMetadatosCaptura,
 } from './lectura';
 import { explicarPicoPlaca } from './picoplaca.logica';
-import { contextoCadena, desfaseCaptura, duracionHumana, origenCaptura, resumenCaso } from './resumen.logica';
+import { alertasPrimerVistazo, contextoCadena, desfaseCaptura, duracionHumana, origenCaptura, resumenCaso } from './resumen.logica';
+import type { ExpedienteCompleto } from '../servicios/expediente.service';
 import { capacidadLegible, duracion, motivoLegible, resumenEtapas } from './trazabilidad.logica';
 import {
   cajaDesdePunto,
@@ -145,18 +150,23 @@ describe('resumen: desfase, origen y las cuatro tarjetas', () => {
     expect(duracionHumana(125 * 60_000)).toBe('2 h 5 min');
   });
 
-  it('origen: galería es modo demo; vía incoherente con el origen se marca', () => {
-    expect(origenCaptura('galeria', null)).toMatchObject({ etiqueta: 'Galería (modo demo)', demo: true, incoherente: false });
+  it('origen: galería (con su marca demo para la insignia); vía incoherente con el origen se marca', () => {
+    expect(origenCaptura('galeria', null)).toMatchObject({ etiqueta: 'Galería', demo: true, incoherente: false });
     expect(origenCaptura('live', expedienteCompleto().reporte.metadatos).incoherente).toBe(false);
     expect(origenCaptura('galeria', expedienteCompleto().reporte.metadatos).incoherente).toBe(true);
   });
 
   it('tarjetas: la propuesta es propuesta; el vehículo por consenso; el respaldo con cadena y huella; la acción de la guía', () => {
     const [que, vehiculo, respaldo, accion] = resumenCaso(expedienteCompleto(), {});
+    // T4: la síntesis se rotula como propuesta y remite al fundamento; nunca vuelve a «Qué se denuncia».
+    expect(que?.titulo).toBe('Qué propone el análisis');
+    expect(que?.detalle).not.toContain('Qué se denuncia');
     expect(que?.valor).toBe('C.14 · C.02 literal a');
     expect(que?.detalle).toContain('2 infracciones propuestas · Propuesta automática; verifica el código con la evidencia');
+    expect(que?.detalle).toContain('Ver fundamento completo en Infracción propuesta');
     expect(resumenCaso(expedienteCompleto({ propuestas: [propuesta()] }), {})[0]?.detalle).toContain('Estacionar un vehículo en sitios prohibidos');
     expect(resumenCaso(expedienteCompleto({ propuestas: [propuesta()] }), {})[0]?.detalle).toContain('Propuesta automática; verifica el código con la evidencia');
+    expect(resumenCaso(expedienteCompleto({ propuestas: [propuesta()] }), {})[0]?.detalle).toContain('Ver fundamento completo en Infracción propuesta');
     expect(vehiculo?.valor).toBe('Automóvil');
     expect(vehiculo?.detalle).toContain('3 fuentes coinciden');
     expect(respaldo?.valor).toBe('Respaldo disponible: 1 evidencia');
@@ -168,7 +178,9 @@ describe('resumen: desfase, origen y las cuatro tarjetas', () => {
   it('tarjetas: sin propuestas pide clasificar; reporte propio bloquea; cadena rota es alarma', () => {
     const d = expedienteCompleto({ propuestas: [], integridad: { integra: false, eventos: 2, primeraRuptura: 2, hashCabeza: null } });
     const [que, , respaldo] = resumenCaso(d, {});
+    expect(que?.titulo).toBe('Qué propone el análisis');
     expect(que?.valor).toBe('Sin propuesta de código');
+    expect(que?.detalle).toContain('Ver fundamento completo en Infracción propuesta');
     expect(respaldo?.tono).toBe('alarma');
     const propio = resumenCaso(expedienteCompleto({ reporte: { ...expedienteCompleto().reporte, esPropio: true } }), {});
     expect(propio[3]?.valor).toBe('No puedes decidir');
@@ -192,7 +204,9 @@ describe('resumen: desfase, origen y las cuatro tarjetas', () => {
     expect(rechazado[0]).toMatchObject({ valor: 'No procede' });
     expect(rechazado[0]?.detalle).toContain('No es una infracción');
     const devuelto = resumenCaso(expedienteCompleto({ decisiones: [{ ...decision, accion: 'devolver', codigo: null, literal: null }] }), {});
-    expect(devuelto[0]?.titulo).toBe('Qué se denuncia');
+    // Una devolución no es decisión final: la tarjeta vuelve a la síntesis de la propuesta.
+    expect(devuelto[0]?.titulo).toBe('Qué propone el análisis');
+    expect(devuelto[0]?.detalle).toContain('Ver fundamento completo en Infracción propuesta');
   });
 
   it('origen desconocido, huella que no coincide, placa ilegible y solo «devolver» en error de análisis', () => {
@@ -386,7 +400,7 @@ describe('metadatos de la captura con procedencia', () => {
     };
     const filas = filasCaptura(reporte, { ...(d.originales[0] as NonNullable<(typeof d.originales)[0]>), distanciaExifM: 900 });
     const por = (c: string) => filas.find((f) => f.clave === c);
-    expect(por('via')?.valor).toBe('Archivo de galería · demostración');
+    expect(por('via')?.valor).toBe('Archivo de galería');
     expect(por('via')?.nota).toBeNull();
     expect(por('capturado_en')?.alerta).toBe(true);
     expect(por('ubicacion')?.alerta).toBe(true);
@@ -406,6 +420,173 @@ describe('metadatos de la captura con procedencia', () => {
     expect(huellaEvidencia(o).estado).toBe('coincide');
     expect(huellaEvidencia({ ...o, hashCoincide: false }).texto).toContain('no coincide');
     expect(huellaEvidencia({ ...o, hashCoincide: null }).estado).toBe('sin_huella');
+  });
+});
+
+describe('alertas del primer vistazo (CA-expediente-jerarquia-visual)', () => {
+  type EventoCustodia = ReturnType<typeof expedienteCompleto>['custodia'][number];
+  /** Expediente sin alertas: score vigente válido, cadena íntegra, origen coherente y sin firmas. */
+  const limpio = (parcial: Partial<ExpedienteCompleto> = {}) =>
+    expedienteCompleto({ score: { id: SCORE, card: scoreCardSintetica([ORIGINAL], [80]) }, ...parcial });
+  const evento = (parcial: Partial<EventoCustodia>): EventoCustodia => ({
+    secuencia: 1,
+    accion: 'reporte_creado',
+    actorTipo: 'ciudadano',
+    ocurridoEn: '2026-09-14T14:00:00Z',
+    hash: 'b'.repeat(64),
+    firmado: false,
+    ...parcial,
+  });
+
+  it('limpio: sin alertas', () => {
+    expect(alertasPrimerVistazo(limpio(), {}, [])).toEqual([]);
+  });
+
+  it('evidencia inaccesible: primera frase como causa, acción propia, referencia y detalle verbatim', () => {
+    const error = 'No pudimos registrar el acceso a la imagen protegida en la cadena de custodia y por eso no se muestra. Recarga el expediente (EXP-ACCESO).';
+    const [a] = alertasPrimerVistazo(limpio(), {}, [{ orden: 2, redactadaUrl: null, cargando: false, error }]);
+    expect(a).toMatchObject({
+      categoria: 'evidencia-inaccesible',
+      causa: 'No está disponible la imagen protegida.',
+      accion: 'No decidas sin poder revisar la evidencia; recargá o escalá el caso.',
+      requiereAtencion: true,
+      destino: 'exp-evidencia',
+      referencia: 'Evidencia 2',
+      detalle: error,
+    });
+  });
+
+  it('evidencia sin derivada: alerta sin detalle; con descarga en curso no alerta', () => {
+    const [sinDerivada] = alertasPrimerVistazo(limpio(), {}, [{ orden: 1, redactadaUrl: null, cargando: false, error: null }]);
+    expect(sinDerivada?.categoria).toBe('evidencia-inaccesible');
+    expect(sinDerivada?.detalle).toBeUndefined();
+    expect(alertasPrimerVistazo(limpio(), {}, [{ orden: 1, redactadaUrl: null, cargando: true, error: null }])).toEqual([]);
+  });
+
+  it('integridad rota: causa runtime del template sin dos puntos y sin referencia', () => {
+    const d = limpio({ integridad: { integra: false, eventos: 2, primeraRuptura: 2, hashCabeza: null } });
+    const [a] = alertasPrimerVistazo(d, {}, []);
+    expect(a).toMatchObject({
+      categoria: 'integridad-rota',
+      causa: 'integridad de la cadena rota',
+      accion: 'No decidas; contactá a administración con el número de expediente.',
+      destino: 'exp-cadena',
+    });
+    expect(a?.referencia).toBeUndefined();
+  });
+
+  it('firma con alarma: ETIQUETA_VERIFICACION de la fuente y referencia #secuencia', () => {
+    const firmas = { 7: { estado: 'invalida' as const, kid: null, huella: null, motor: null } };
+    const [a] = alertasPrimerVistazo(limpio(), firmas, []);
+    expect(a?.categoria).toBe('firma-alarma');
+    expect(a?.causa).toBe(ETIQUETA_VERIFICACION['invalida']);
+    expect(a?.accion).toBe('No confíes en esa decisión: escala a administración con el número y la secuencia.');
+    expect(a?.referencia).toBe('#7');
+    expect(a?.requiereAtencion).toBe(true);
+  });
+
+  it('firma no comprobable: no bloquea y usa la instrucción final de EXPLICACION_VERIFICACION', () => {
+    const firmas = { 3: { estado: 'clave_desconocida' as const, kid: null, huella: null, motor: null } };
+    const [a] = alertasPrimerVistazo(limpio(), firmas, []);
+    expect(a?.categoria).toBe('firma-no-comprobable');
+    expect(a?.causa).toBe(ETIQUETA_VERIFICACION['clave_desconocida']);
+    expect(a?.accion).toBe('Pide a administración revisarla.');
+    expect(a?.requiereAtencion).toBe(false);
+    const soportado = alertasPrimerVistazo(limpio(), { 4: { estado: 'no_soportado', kid: null, huella: null, motor: null } }, []);
+    expect(soportado[0]?.accion).toBe('Prueba con un navegador actualizado.');
+  });
+
+  it('alarma de evento (huella): string íntegro de describirEvento y acción de GUIA_EVENTOS_CUSTODIA', () => {
+    const d = limpio({
+      custodia: [evento({ secuencia: 4, accion: 'evidencia_verificada', actorTipo: 'sistema', payload: { hash_cliente_coincide: false } })],
+    });
+    const esperada = describirEvento({ ...d.custodia[0], payload: d.custodia[0]?.payload ?? {} }, contextoCadena(d)).alarmas[0];
+    const [a] = alertasPrimerVistazo(d, {}, []);
+    expect(a?.categoria).toBe('alarma-evento');
+    expect(a?.causa).toBe(esperada);
+    expect(a?.accion).toBe(GUIA_EVENTOS_CUSTODIA['evidencia_verificada'].cuando_pedir_ayuda);
+    expect(a?.referencia).toBeUndefined();
+    expect(a?.detalle).toBeUndefined();
+  });
+
+  it('alarma L169 interpolada: se toma íntegra como salida de describirEvento, con «(es la #5)»', () => {
+    const d = limpio({ custodia: [evento({ secuencia: 5 }) ] });
+    const esperada = describirEvento({ ...d.custodia[0], payload: d.custodia[0]?.payload ?? {} }, contextoCadena(d)).alarmas[0];
+    const [a] = alertasPrimerVistazo(d, {}, []);
+    expect(a?.causa).toBe(esperada);
+    expect(a?.causa).toContain('(es la #5)');
+  });
+
+  it('alarma de transición fuera del ciclo de vida', () => {
+    const d = limpio({ custodia: [evento({ secuencia: 6, accion: 'estado_cambiado', payload: { de: 'en_analisis', a: 'aprobado' } })] });
+    const [a] = alertasPrimerVistazo(d, {}, []);
+    expect(a?.causa).toBe('«En análisis → Aprobado» no está en el ciclo de vida.');
+  });
+
+  it('cotejo que no coincide y resultado del análisis no utilizable', () => {
+    const primero = expedienteCompleto().originales[0] as NonNullable<ReturnType<typeof expedienteCompleto>['originales'][number]>;
+    const cotejo = alertasPrimerVistazo(limpio({ originales: [{ ...primero, hashCoincide: false }] }), {}, []);
+    expect(cotejo.map((a) => a.categoria)).toContain('cotejo-no-coincide');
+    expect(cotejo.find((a) => a.categoria === 'cotejo-no-coincide')?.causa).toBe('cotejo de archivos: no coincide');
+    const sinScore = alertasPrimerVistazo(expedienteCompleto({ score: null }), {}, []);
+    expect(sinScore.find((a) => a.categoria === 'score-no-utilizable')?.causa).toBe('resultado del análisis: sin score vigente');
+    const noUtil = alertasPrimerVistazo(expedienteCompleto({ score: { id: SCORE, card: null } }), {}, []);
+    expect(noUtil.find((a) => a.categoria === 'score-no-utilizable')?.causa).toBe('resultado del análisis: no utilizable');
+  });
+
+  it('desfase aviso de 8 días 11 h y alarma posterior, con la causa de desfaseCaptura', () => {
+    const aviso = alertasPrimerVistazo(limpio({ reporte: { ...expedienteCompleto().reporte, capturadoEn: '2026-09-06T03:00:00Z' } }), {}, []);
+    const dAviso = aviso.find((a) => a.categoria === 'desfase');
+    expect(dAviso?.causa).toBe(desfaseCaptura('2026-09-06T03:00:00Z', '2026-09-14T14:00:00Z').texto);
+    expect(dAviso?.causa).toContain('8 días 11 h');
+    const posterior = alertasPrimerVistazo(limpio({ reporte: { ...expedienteCompleto().reporte, capturadoEn: '2026-09-14T14:30:00Z' } }), {}, []);
+    expect(posterior.find((a) => a.categoria === 'desfase')?.causa).toContain('posterior a la recepción');
+  });
+
+  it('origen incoherente: dos frases del aviso de cabecera', () => {
+    const d = limpio({ reporte: { ...expedienteCompleto().reporte, origenCaptura: 'galeria' } });
+    const a = alertasPrimerVistazo(d, {}, []).find((x) => x.categoria === 'origen-incoherente');
+    expect(a?.causa).toBe('La vía declarada en los metadatos no corresponde al origen registrado.');
+    expect(a?.accion).toBe('Revisa la captura antes de decidir.');
+  });
+
+  it('desagregadas: firma + dos alarmas de evento + score → cuatro entradas con sus acciones', () => {
+    const d = expedienteCompleto({
+      custodia: [
+        evento({ secuencia: 5 }),
+        evento({ secuencia: 6, accion: 'evidencia_verificada', payload: { hash_cliente_coincide: false } }),
+      ],
+    });
+    const alertas = alertasPrimerVistazo(d, { 7: { estado: 'invalida', kid: null, huella: null, motor: null } }, []);
+    expect(alertas.map((a) => a.categoria)).toEqual(['firma-alarma', 'alarma-evento', 'alarma-evento', 'score-no-utilizable']);
+    for (const a of alertas) expect(a.accion.length).toBeGreaterThan(0);
+  });
+
+  it('combinado #7348: desfase aviso + alarma de evento → orden exacto sin contador', () => {
+    const d = expedienteCompleto({
+      reporte: { ...expedienteCompleto().reporte, capturadoEn: '2026-09-06T03:00:00Z' },
+      score: { id: SCORE, card: scoreCardSintetica([ORIGINAL], [80]) },
+      custodia: [evento({ secuencia: 5 })],
+    });
+    const alertas = alertasPrimerVistazo(d, {}, []);
+    expect(alertas.map((a) => a.categoria)).toEqual(['desfase', 'alarma-evento']);
+    expect(alertas.some((a) => a.causa.includes('alertas:'))).toBe(false);
+  });
+
+  it('literalidad por niveles: el render no agrega copy del plan dentro de causa/acción', () => {
+    const error = 'No pudimos descargar la imagen protegida. Recarga el expediente (EXP-IMG).';
+    const firmas = { 7: { estado: 'invalida' as const, kid: null, huella: null, motor: null } };
+    const alertas = alertasPrimerVistazo(limpio(), firmas, [{ orden: 1, redactadaUrl: null, cargando: false, error }]);
+    // (a) valores importables.
+    expect(alertas.find((a) => a.categoria === 'firma-alarma')?.causa).toBe(ETIQUETA_VERIFICACION['invalida']);
+    // (b) compuestos en runtime contra su productora.
+    const desfaseTexto = desfaseCaptura(expedienteCompleto().reporte.capturadoEn, expedienteCompleto().reporte.recibidoEn).texto;
+    const conDesfase = alertasPrimerVistazo(limpio({ reporte: { ...expedienteCompleto().reporte, capturadoEn: '2026-09-06T03:00:00Z' } }), {}, []);
+    expect(conDesfase.find((a) => a.categoria === 'desfase')?.causa).toBe(desfaseCaptura('2026-09-06T03:00:00Z', '2026-09-14T14:00:00Z').texto);
+    expect(desfaseTexto).toBe('Difiere de la recepción en 3 min');
+    // (c) split a límite de frase contra el literal citado.
+    expect(alertas.find((a) => a.categoria === 'evidencia-inaccesible')?.causa).toBe('No está disponible la imagen protegida.');
+    expect(EXPLICACION_VERIFICACION['invalida']).toContain('no decidas sin escalarlo');
   });
 });
 

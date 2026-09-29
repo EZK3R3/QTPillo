@@ -59,13 +59,14 @@
 }
 
 /*
- * ── Nada con foco queda tapado por la cabecera fija, la barra inferior del móvil ni el lanzador del asistente
- *    (56 px, abajo a la derecha, sobre la barra en móvil) (WCAG 2.4.11) ──
+ * ── Nada con foco queda tapado por la cabecera fija, la barra inferior del móvil, la barra del lector en voz alta
+ *    (`--qx-lector-alto`, que la barra publica mientras existe) ni el lanzador del asistente (56 px, abajo a la derecha,
+ *    sobre las barras) (WCAG 2.4.11) ──
  */
-html { scroll-padding: calc(64px + 1px + var(--qx-space-3)) 0 calc(56px + 2 * var(--qx-space-5)); }
+html { scroll-padding: calc(64px + 1px + var(--qx-space-3)) 0 calc(56px + 2 * var(--qx-space-5) + var(--qx-lector-alto, 0px)); }
 @media (max-width: 767px) {
   html {
-    scroll-padding-bottom: calc(26px + var(--qx-size-xs) * 1.6 + 2 * var(--qx-space-1) + 1px + env(safe-area-inset-bottom, 0px) + var(--qx-space-2) + 56px + var(--qx-space-3));
+    scroll-padding-bottom: calc(26px + var(--qx-size-xs) * 1.6 + 2 * var(--qx-space-1) + 1px + env(safe-area-inset-bottom, 0px) + var(--qx-space-2) + 56px + var(--qx-space-3) + var(--qx-lector-alto, 0px));
   }
 }
 

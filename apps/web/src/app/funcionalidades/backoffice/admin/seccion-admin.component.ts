@@ -10,6 +10,9 @@ import { EstadoVacioComponent } from '../../../compartido/ui/estado-vacio.compon
  *
  * Sin encapsulación a propósito: define una sola vez, bajo `.qx-seccion-admin`, los estilos de las
  * tablas densas, los conmutadores, los formularios y los avisos que comparten las ocho secciones.
+ * La envoltura de cada tabla es su propio contenedor de desplazamiento (`position: relative`, para que
+ * el texto oculto de las cabeceras no ensanche la página) y en móvil la tabla conserva el ancho que tiene
+ * en una tableta (46rem) y se desplaza dentro de ella.
  */
 @Component({
   selector: 'qx-seccion-admin',
@@ -38,10 +41,10 @@ import { EstadoVacioComponent } from '../../../compartido/ui/estado-vacio.compon
     .qx-seccion-admin h3 { margin: var(--qx-space-3) 0 0; font-size: var(--qx-size-h3); line-height: var(--qx-lh-h3); }
     .qx-seccion-admin .descripcion { margin: 0; color: var(--qx-text-muted); font-size: var(--qx-size-sm); max-width: 80ch; }
     .qx-seccion-admin .nota { margin: 0; color: var(--qx-text-muted); font-size: var(--qx-size-xs); }
-    .qx-seccion-admin .envoltura { overflow-x: auto; }
+    .qx-seccion-admin .envoltura { position: relative; overflow-x: auto; }
     .qx-seccion-admin .tabla { width: 100%; border-collapse: collapse; font-size: var(--qx-size-sm); }
     .qx-seccion-admin .tabla th, .qx-seccion-admin .tabla td {
-      height: 32px; padding: 2px var(--qx-space-2); border-bottom: 1px solid var(--qx-border-soft); text-align: left; vertical-align: middle;
+      min-height: 32px; height: auto; padding: 2px var(--qx-space-2); border-bottom: 1px solid var(--qx-border-soft); text-align: left; vertical-align: middle;
     }
     .qx-seccion-admin .tabla th { font-size: var(--qx-size-xs); color: var(--qx-text-muted); background: var(--qx-bg-subtle); }
     .qx-seccion-admin .mono { font-family: var(--qx-font-mono); font-size: var(--qx-size-xs); white-space: nowrap; }
@@ -53,7 +56,8 @@ import { EstadoVacioComponent } from '../../../compartido/ui/estado-vacio.compon
     .qx-seccion-admin [role='switch'][aria-checked='true'] { border-color: var(--qx-success); color: var(--qx-success); font-weight: var(--qx-weight-bold); }
     .qx-seccion-admin .aplicar { border-color: var(--qx-text-link); color: var(--qx-text-link); font-weight: var(--qx-weight-bold); }
     .qx-seccion-admin .peligro { border-color: var(--qx-danger); color: var(--qx-danger); }
-    .qx-seccion-admin .acciones { display: flex; gap: var(--qx-space-1); flex-wrap: wrap; }
+    .qx-seccion-admin .tabla td.acciones { white-space: normal; }
+    .qx-seccion-admin .acciones { display: flex; gap: var(--qx-space-1); flex-wrap: wrap; align-content: center; align-items: center; }
     .qx-seccion-admin tr.vigente { background: var(--qx-success-bg); }
     .qx-seccion-admin tr.inactivo td { color: var(--qx-text-muted); }
     .qx-seccion-admin .formulario {
@@ -76,6 +80,7 @@ import { EstadoVacioComponent } from '../../../compartido/ui/estado-vacio.compon
     .qx-seccion-admin .botones { display: flex; gap: var(--qx-space-2); flex-wrap: wrap; align-items: center; }
     .qx-seccion-admin .errores { margin: 0; padding-left: var(--qx-space-4); color: var(--qx-danger); font-size: var(--qx-size-sm); }
     .qx-seccion-admin .paginacion { display: flex; gap: var(--qx-space-2); align-items: center; justify-content: flex-end; }
+    @media (max-width: 767.98px) { .qx-seccion-admin .tabla { min-width: 46rem; } }
   `,
 })
 export class SeccionAdminComponent {

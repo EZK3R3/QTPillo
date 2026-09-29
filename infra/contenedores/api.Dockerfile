@@ -2,6 +2,7 @@
 # API de custodia (services/api, FastAPI) con el entorno exacto de uv.lock (sin dependencias de desarrollo).
 # La configuración llega por variables de entorno (services/api/README.md, .env.example) y la clave privada de firma
 # como archivo montado en QTPILLO_FIRMA_PRIVADA_PATH; nada de eso entra en la imagen. Contexto: raíz del monorepo.
+# La voz de QTPillo (Piper es_ES-carlfm-x_low, DA-74) sí va dentro: se descarga al construir, verificada por SHA-256.
 
 FROM python:3.13-slim-bookworm
 COPY --from=ghcr.io/astral-sh/uv:0.12.12 /uv /uvx /bin/
@@ -9,6 +10,18 @@ ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
     UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never \
     UV_PROJECT_ENVIRONMENT=/app/.venv PATH=/app/.venv/bin:$PATH
 WORKDIR /app
+
+# Voz en su propia capa, antes de dependencias y código: la caché la conserva mientras no cambien el manifiesto ni el
+# script (solo biblioteca estándar). Con QTPILLO_VOZ_OBLIGATORIA=1 (defecto) la construcción falla si no queda
+# verificada; con 0 la imagen sale sin voz y GET /v1/voz responde disponible false. Archivos de root, legibles (0644)
+# por el usuario 10001 que ejecuta la API, que no puede modificarlos.
+ARG QTPILLO_VOZ_OBLIGATORIA=1
+COPY services/api/voz.manifiesto.json services/api/
+COPY services/api/herramientas/descargar_voz.py services/api/herramientas/
+RUN python services/api/herramientas/descargar_voz.py --destino /app/modelos/voz \
+      $(if [ "$QTPILLO_VOZ_OBLIGATORIA" = "1" ]; then echo --obligatoria; fi) \
+ && chmod 0755 /app/modelos /app/modelos/voz \
+ && find /app/modelos/voz -type f -exec chmod 0644 {} +
 
 # uv valida el workspace completo: todos los pyproject.toml de sus miembros, con el lock.
 COPY pyproject.toml uv.lock ./

@@ -15,7 +15,7 @@ import { MetadatosCapturaComponent } from './metadatos-captura.component';
 import { PicoPlacaExplicadoComponent } from './pico-placa-explicado.component';
 import { explicarPicoPlaca } from './picoplaca.logica';
 import { ResumenCasoComponent } from './resumen-caso.component';
-import { resumenCaso } from './resumen.logica';
+import { alertasPrimerVistazo, resumenCaso } from './resumen.logica';
 import { TrazabilidadAnalisisComponent } from './trazabilidad-analisis.component';
 import { VehiculoObjetivoComponent } from './vehiculo-objetivo.component';
 import { compararTipos } from './vehiculo.logica';
@@ -44,12 +44,31 @@ async function pintar<T>(componente: Type<T>, entradas: Record<string, unknown>,
 }
 
 describe('CabeceraExpedienteComponent', () => {
-  it('número con copiar y enlace a verificar, estado del personal, origen, versión, desfase y autor «ciudadano»', async () => {
+  it('número con copiar, verificación en la fila de identidad, estado del personal, origen, versión, desfase y autor «ciudadano»', async () => {
     const d = expedienteCompleto();
     const { raiz, porTestid } = await pintar(CabeceraExpedienteComponent, { reporte: d.reporte, version: 1 });
     expect(porTestid('cabecera-numero')?.textContent).toBe('QTP-2026-000342');
     expect(porTestid('btn-copiar-expediente-cabecera')).not.toBeNull();
-    expect(porTestid('lnk-verificar-cabecera')?.getAttribute('href')).toBe('/backoffice/verificar/QTP-2026-000342');
+    const enlace = porTestid('lnk-verificar-cabecera');
+    expect(enlace?.getAttribute('href')).toBe('/backoffice/verificar/QTP-2026-000342');
+    // Etiqueta corta visible y, aparte, el texto completo como nombre accesible.
+    expect(enlace?.textContent?.trim()).toBe('Verificación pública');
+    expect(enlace?.getAttribute('aria-label')).toBe('Ver verificación pública de este expediente');
+    expect(enlace?.getAttribute('title')).toBe('Ver verificación pública de este expediente');
+    // Vive en la fila de identidad/estado, pegada a la derecha junto a la insignia de versión.
+    expect(enlace?.closest('.fila')).not.toBeNull();
+    const verificacion = enlace?.closest('.verificacion') as HTMLElement | null;
+    expect(verificacion?.parentElement?.classList.contains('fila')).toBe(true);
+    expect(getComputedStyle(verificacion as HTMLElement).marginLeft).toBe('auto');
+    expect(porTestid('cabecera-version')?.closest('.fila')).toBe(verificacion?.parentElement);
+    // Tooltip asociado por aria-describedby con el texto completo (visible en hover y en foco por estilo).
+    const tooltipId = enlace?.getAttribute('aria-describedby') ?? '';
+    expect(tooltipId).toBe('tooltip-verificacion-fila');
+    const tooltip = raiz.querySelector<HTMLElement>(`#${tooltipId}`);
+    expect(tooltip?.getAttribute('role')).toBe('tooltip');
+    expect(tooltip?.textContent).toBe('Ver verificación pública de este expediente');
+    // Sin retorno duplicado a la bandeja en la fila del número.
+    expect(raiz.querySelector('a[href="/backoffice"]')).toBeNull();
     expect(porTestid('estado-chip')?.textContent).toContain('En revisión');
     expect(porTestid('cabecera-origen')?.textContent).toContain('Cámara en vivo');
     expect(porTestid('cabecera-origen')?.dataset['demo']).toBeUndefined();
@@ -58,6 +77,16 @@ describe('CabeceraExpedienteComponent', () => {
     expect(porTestid('cabecera-desfase')?.textContent).toContain('Difiere de la recepción en 3 min');
     expect(raiz.textContent).toContain('ciudadano');
     expect(raiz.textContent).toContain('Automóvil');
+  });
+
+  it('sin versión disponible la verificación permanece en la fila a la derecha', async () => {
+    const d = expedienteCompleto();
+    const { porTestid } = await pintar(CabeceraExpedienteComponent, { reporte: d.reporte, version: null });
+    expect(porTestid('cabecera-version')).toBeNull();
+    const enlace = porTestid('lnk-verificar-cabecera');
+    expect(enlace).not.toBeNull();
+    expect(enlace?.closest('.fila')).not.toBeNull();
+    expect(enlace?.getAttribute('href')).toBe('/backoffice/verificar/QTP-2026-000342');
   });
 
   it('galería de demostración: insignia de modo demo, «Caso de demostración» sin el fixture y alerta si la vía no cuadra con el origen', async () => {
@@ -74,13 +103,70 @@ describe('CabeceraExpedienteComponent', () => {
 });
 
 describe('ResumenCasoComponent', () => {
-  it('cuatro tarjetas con tono y «Ver detalle» que lleva a su sección', async () => {
-    const { fixture, todos } = await pintar(ResumenCasoComponent, { tarjetas: resumenCaso(expedienteCompleto(), {}) });
-    const ir = vi.fn();
-    fixture.componentInstance.ir.subscribe(ir);
+  it('cuatro tarjetas con tono, sin «Ver detalle» y sin botones de navegación', async () => {
+    const { raiz, todos } = await pintar(ResumenCasoComponent, { tarjetas: resumenCaso(expedienteCompleto(), {}) });
     expect(todos('resumen-que').length + todos('resumen-vehiculo').length + todos('resumen-respaldo').length + todos('resumen-accion').length).toBe(4);
-    todos('resumen-vehiculo')[0]?.querySelector('button')?.click();
-    expect(ir).toHaveBeenCalledWith('exp-vehiculo');
+    expect(raiz.textContent).not.toContain('Ver detalle');
+    expect(raiz.querySelectorAll('button')).toHaveLength(0);
+  });
+
+  it('la tarjeta de respaldo es síntesis y las alertas viven en un bloque de ancho completo, con prefijo separado', async () => {
+    const d = expedienteCompleto();
+    const error = 'No pudimos descargar la imagen protegida. Recarga el expediente (EXP-IMG).';
+    const alertas = alertasPrimerVistazo(d, { 7: { estado: 'invalida', kid: null, huella: null, motor: null } }, [
+      { orden: 1, redactadaUrl: null, cargando: false, error },
+    ]);
+    const { porTestid } = await pintar(ResumenCasoComponent, { tarjetas: resumenCaso(d, {}), alertas });
+    // El bloque es hermano de la grilla, no hijo de la tarjeta de respaldo: la fila de tarjetas no crece con N.
+    const bloque = porTestid('bloque-alertas-expediente');
+    expect(bloque).not.toBeNull();
+    expect(bloque?.textContent).toContain('Alertas de este expediente');
+    expect(bloque?.closest('.tarjetas')).toBeNull();
+    expect(porTestid('resumen-respaldo')?.querySelector('[data-testid="resumen-alertas"]')).toBeNull();
+    const lista = porTestid('resumen-alertas');
+    expect(lista).not.toBeNull();
+    expect([...lista!.querySelectorAll('.causa')].map((s) => s.textContent)).toEqual(alertas.map((a) => a.causa));
+    expect([...lista!.querySelectorAll('.accion')].map((s) => s.textContent)).toEqual(alertas.map((a) => a.accion));
+    expect(porTestid('alerta-referencia')?.textContent).toBe('Evidencia 1');
+    expect(porTestid('alerta-detalle')?.textContent).toBe(error);
+    // Sin truncado ni scroll interno: el detalle verbatim viaja íntegro y el bloque no recorta.
+    expect(porTestid('alerta-detalle')?.textContent).toBe(error);
+    const overflow = getComputedStyle(bloque as HTMLElement).overflow;
+    expect(['auto', 'hidden', 'scroll']).not.toContain(overflow);
+    // T3: prefijo como rótulo propio en su línea y guion causa—acción con espacios a ambos lados.
+    const prefijo = porTestid('alerta-prefijo');
+    expect(prefijo?.textContent).toBe('Requiere atención');
+    expect(getComputedStyle(prefijo as HTMLElement).display).toBe('block');
+    expect(getComputedStyle(prefijo as HTMLElement).flexBasis).toBe('100%');
+    const separador = lista!.querySelector<HTMLElement>('.separador');
+    expect(getComputedStyle(separador as HTMLElement).marginLeft).toBe('6px');
+    expect(getComputedStyle(separador as HTMLElement).marginRight).toBe('6px');
+    // Cada tramo en su span: causa, separador, acción, referencia y detalle nunca concatenados.
+    expect(lista!.querySelectorAll('li > span').length).toBeGreaterThanOrEqual(5);
+  });
+
+  it('sin alertas no hay bloque ni hueco vacío', async () => {
+    const { porTestid } = await pintar(ResumenCasoComponent, { tarjetas: resumenCaso(expedienteCompleto(), {}), alertas: [] });
+    expect(porTestid('bloque-alertas-expediente')).toBeNull();
+    expect(porTestid('resumen-alertas')).toBeNull();
+  });
+
+  it('la síntesis remite al fundamento y con decisión final se conserva «Qué se decidió»', async () => {
+    const { porTestid } = await pintar(ResumenCasoComponent, { tarjetas: resumenCaso(expedienteCompleto(), {}), alertas: [] });
+    const que = porTestid('resumen-que');
+    expect(que?.textContent).toContain('Qué propone el análisis');
+    expect(que?.textContent).not.toContain('Qué se denuncia');
+    expect(que?.textContent).toContain('Ver fundamento completo en Infracción propuesta');
+
+    TestBed.resetTestingModule();
+    const decision = { id: 'd1', categoria: null, motivo: 'm', creadoEn: '2026-09-14T16:00:00Z', via: 'api' };
+    const aprobado = expedienteCompleto({
+      reporte: { ...expedienteCompleto().reporte, estado: 'aprobado' },
+      decisiones: [{ ...decision, accion: 'aprobar', codigo: 'C.02', literal: 'a' }],
+    });
+    const decidido = await pintar(ResumenCasoComponent, { tarjetas: resumenCaso(aprobado, {}), alertas: [] });
+    expect(decidido.porTestid('resumen-que')?.textContent).toContain('Qué se decidió');
+    expect(decidido.porTestid('resumen-que')?.textContent).not.toContain('Qué propone el análisis');
   });
 });
 
@@ -107,18 +193,26 @@ describe('GuiaEstadoComponent', () => {
     expect(porTestid('guia-eventos')?.textContent).toContain('contacta con administración');
     const pendiente = eventos.find((e) => e.dataset['presente'] === 'false');
     expect(pendiente?.getAttribute('aria-label') ?? '').not.toMatch(/error|falla|alarma/i);
+    // Lectura progresiva: el significado vive fuera del colapsable; la secuencia de decisión, dentro.
+    expect(porTestid('guia-antes-decidir')?.textContent).toContain('Antes de decidir');
+    expect(porTestid('guia-que-hacer')?.querySelectorAll('li')).toHaveLength(3);
+    expect(porTestid('guia-detalle-demanda')?.textContent).toContain('Se actualizó por');
+    expect(raiz.querySelectorAll('[data-testid="btn-guia-completa"]')).toHaveLength(1);
     const abrir = vi.fn();
     fixture.componentInstance.abrirGuia.subscribe(abrir);
     porTestid('btn-guia-completa')?.click();
     expect(abrir).toHaveBeenCalled();
   });
 
-  it('se pliega y lo recuerda por sesión; un estado fuera del enum no pinta nada', async () => {
-    const { porTestid, refrescar } = await pintar(GuiaEstadoComponent, { estado: 'aprobado' });
+  it('se pliega y lo recuerda por sesión; plegada muestra el significado; un estado fuera del enum no pinta nada', async () => {
+    const { porTestid, refrescar, raiz } = await pintar(GuiaEstadoComponent, { estado: 'aprobado' });
     expect(porTestid('btn-guia-estado')?.getAttribute('aria-expanded')).toBe('true');
     porTestid('btn-guia-estado')?.click();
     await refrescar();
     expect(porTestid('btn-guia-estado')?.getAttribute('aria-expanded')).toBe('false');
+    const significado = raiz.querySelector('.significado');
+    expect(significado?.textContent).toContain('Qué está pasando');
+    expect(significado?.closest('[hidden]')).toBeNull();
     expect(sessionStorage.getItem(CLAVE_GUIA_ABIERTA)).toBe('cerrada');
     expect(porTestid('guia-acciones')?.textContent).toContain('Ninguna');
 

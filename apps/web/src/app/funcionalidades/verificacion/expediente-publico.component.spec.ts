@@ -67,13 +67,14 @@ describe('ExpedientePublicoComponent', () => {
     expect(porTestid('frase-integridad')?.textContent).not.toMatch(/hash|cabeza|Ed25519/i);
     expect(porTestid('frase-integridad')?.querySelector('[data-testid="hash-valor"]')).toBeNull();
 
-    // El resultado va antes que cualquier otro bloque del documento (y la referencia antes de evidencias).
+    // La secuencia del documento es encabezado → veredicto → datos → referencia → evidencias.
     const bloques = [
       ...raiz.querySelectorAll(
-        '[data-testid="resultado-integridad"], [data-testid="datos-expediente"], [data-testid="referencia-consulta"], [data-testid="evidencias-publicas"]',
+        '.cabecera, [data-testid="resultado-integridad"], [data-testid="datos-expediente"], [data-testid="referencia-consulta"], [data-testid="evidencias-publicas"]',
       ),
     ];
-    expect(bloques.map((b) => b.getAttribute('data-testid'))).toEqual([
+    expect(bloques.map((b) => (b.classList.contains('cabecera') ? 'cabecera' : b.getAttribute('data-testid')))).toEqual([
+      'cabecera',
       'resultado-integridad',
       'datos-expediente',
       'referencia-consulta',
@@ -111,6 +112,48 @@ describe('ExpedientePublicoComponent', () => {
     expect(porTestid('franja-superior')).not.toBeNull();
     expect(porTestid('lnk-ir-qtpillo')?.getAttribute('href')).toBe('/');
     expect(raiz.querySelector('nav')).toBeNull();
+  });
+
+  it('la ayuda vive en el encabezado, fuera del anuncio del veredicto y única en el DOM', async () => {
+    const { porTestid, todos, raiz } = await montar(Promise.resolve(valido(VERIFICACION_INTEGRA)));
+    const cabecera = raiz.querySelector('.cabecera');
+    const resultado = porTestid('resultado-integridad');
+    const boton = porTestid('btn-como-leer');
+    expect(cabecera).not.toBeNull();
+    expect(cabecera?.querySelector('h1.titulo')).not.toBeNull();
+    expect(cabecera?.contains(boton as Node)).toBe(true);
+    expect(resultado?.contains(boton as Node)).toBe(false);
+    expect(todos('btn-como-leer')).toHaveLength(1);
+    // El encabezado precede al veredicto, y el veredicto a los datos: la ayuda no se interpone.
+    expect((cabecera?.compareDocumentPosition(resultado as Node) ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      (resultado?.compareDocumentPosition(porTestid('datos-expediente') as Node) ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it('la secuencia encabezado → veredicto → datos se mantiene con cadena rota y en el backoffice', async () => {
+    const casos: [ResultadoVerificacion, ContextoVerificacion | undefined][] = [
+      [valido(VERIFICACION_ROTA), undefined],
+      [valido(VERIFICACION_INTEGRA), CONTEXTO_BACKOFFICE],
+    ];
+    for (const [respuesta, contexto] of casos) {
+      TestBed.resetTestingModule();
+      const { porTestid, todos, raiz } = await montar(Promise.resolve(respuesta), respuesta.numero, contexto);
+      expect(todos('btn-como-leer')).toHaveLength(1);
+      expect(raiz.querySelector('[role="status"]')?.contains(porTestid('btn-como-leer') as Node)).toBe(false);
+      const cabecera = raiz.querySelector('.cabecera');
+      expect((cabecera?.compareDocumentPosition(porTestid('resultado-integridad') as Node) ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(
+        (porTestid('resultado-integridad')?.compareDocumentPosition(porTestid('datos-expediente') as Node) ?? 0) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    }
+  });
+
+  it('la ayuda de lectura no se imprime', async () => {
+    await montar(Promise.resolve(valido(VERIFICACION_INTEGRA)));
+    const css = [...document.querySelectorAll('style')].map((s) => s.textContent ?? '').join('\n');
+    expect(css).toMatch(/@media print[\s\S]*\.ayuda-lectura[^{}]*\{[^}]*display:\s*none/);
   });
 
   it('«¿Cómo leer esta verificación?» abre el modal y el dedupe evita duplicarlo', async () => {

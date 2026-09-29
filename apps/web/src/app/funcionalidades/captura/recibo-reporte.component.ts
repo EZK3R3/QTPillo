@@ -5,7 +5,6 @@ import { lucideCheck, lucideCloudOff } from '@ng-icons/lucide';
 
 import { BotonComponent } from '../../compartido/ui/boton.component';
 import { CopiarTextoComponent } from '../../compartido/ui/copiar-texto.component';
-import { HashComponent } from '../../compartido/ui/hash.component';
 import { IsologoComponent } from '../../compartido/ui/isologo.component';
 import { StateBadgeComponent } from '../../compartido/ui/state-badge.component';
 import { formatearFechaHora } from './formato';
@@ -20,7 +19,7 @@ import type { Recibo } from './modelo';
 @Component({
   selector: 'qx-recibo-reporte',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, NgIcon, BotonComponent, CopiarTextoComponent, HashComponent, IsologoComponent, StateBadgeComponent],
+  imports: [RouterLink, NgIcon, BotonComponent, CopiarTextoComponent, IsologoComponent, StateBadgeComponent],
   viewProviders: [provideIcons({ lucideCheck, lucideCloudOff })],
   template: `
     <article class="recibo" data-testid="recibo-reporte" [attr.data-reporte-id]="recibo().reporte_id" [attr.data-envio]="recibo().envio" aria-labelledby="titulo-recibo">
@@ -28,7 +27,7 @@ import type { Recibo } from './modelo';
         <qx-isologo variante="marca" [tamano]="28" etiqueta="" />
         <span>Recibo de tu reporte</span>
         @if (recibo().galeria) {
-          <span class="insignia-galeria" data-testid="recibo-galeria">Foto de galería (modo demo)</span>
+          <span class="insignia-galeria" data-testid="recibo-galeria">Foto de galería</span>
         }
       </div>
       @if (recibo().envio === 'enviado') {
@@ -58,10 +57,6 @@ import type { Recibo } from './modelo';
         </p>
       }
       <dl class="datos">
-        <div>
-          <dt>Código de seguimiento</dt>
-          <dd><qx-hash [valor]="recibo().reporte_id" etiqueta="código de seguimiento" /></dd>
-        </div>
         <div>
           <dt>Estado</dt>
           <dd>

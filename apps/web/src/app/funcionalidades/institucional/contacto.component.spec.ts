@@ -39,44 +39,72 @@ describe('plazos de /contacto (R1.10)', () => {
 });
 
 describe('ContactoComponent', () => {
-  it('pantalla con h1, insignia de demostración y «Lo esencial» que empieza por aclarar que los canales no reciben mensajes', async () => {
+  it('pantalla con h1, sin insignia ni avisos de demostración, y «Lo esencial» que empieza por cómo escribirnos', async () => {
     const el = await montar();
     expect(el.querySelector('[data-testid="pantalla-contacto"] h1')?.textContent?.trim()).toBe('Contacto y PQRSD');
-    expect(texto(el, 'contacto-demostracion')).toBe('Datos de demostración');
+    expect(el.querySelector('[data-testid="contacto-demostracion"]')).toBeNull();
+    expect(el.querySelector('[data-testid="contacto-datos-demostracion"]')).toBeNull();
+    expect(el.textContent).not.toMatch(/demostraci|no reciben mensajes|\.example|01 8000|000 0000|Carrera 00|@QTPilloCO|código postal/i);
     const esencial = [...el.querySelectorAll('[data-testid="contacto-esencial"] li')].map((li) => normalizar(li.textContent));
-    expect(esencial[0]).toBe('Los canales de esta página son de demostración del piloto: todavía no reciben mensajes ni llamadas.');
-    expect(esencial).toContain('QTPillo no atiende emergencias: llama al 123.');
+    expect(esencial).toEqual([
+      'Escríbenos por correo para presentar peticiones, quejas, reclamos, sugerencias y denuncias.',
+      'La ley fija el plazo para responder: 15 días hábiles para una petición general.',
+      'Para temas de tus datos personales, usa el canal de protección de datos.',
+      'QTPillo no atiende emergencias: llama al 123.',
+    ]);
   });
 
-  it('canales, horario y sede como texto; correos .example con punto y teléfonos de demostración', async () => {
+  it('canales de atención: entidad, correo, horario, domicilio y responsable; sin teléfonos propios', async () => {
     const el = await montar();
-    expect(texto(el, 'contacto-correo-atencion')).toBe('atencion@qtpillo.example');
-    expect(texto(el, 'contacto-linea-gratuita')).toBe('01 8000 000 000');
-    expect(texto(el, 'contacto-conmutador')).toBe('+57 604 000 0000');
+    expect(texto(el, 'contacto-entidad')).toBe('Centro de Atención QTPillo');
+    expect(texto(el, 'contacto-correo-atencion')).toBe('atencion@qtpillo.com');
     expect(texto(el, 'contacto-horario')).toBe(
       'Lunes a viernes, de 7:30 a. m. a 5:30 p. m., excepto festivos. Los plazos se cuentan en días hábiles.',
     );
-    // La marca de demostración va pegada al dato: esas cuentas pueden existir y ser de otra persona.
-    expect(texto(el, 'contacto-redes')).toBe('@QTPilloCO en X, Instagram, Facebook, YouTube y LinkedIn (cuentas de demostración).');
-    expect(el.textContent).toContain('Carrera 00 n.º 00-00, Medellín, Antioquia, Colombia');
-    expect(texto(el, 'contacto-responsable')).toBe('Organismo de tránsito del piloto (demostración)');
-    expect(texto(el, 'contacto-demo-correo-datos')).toBe('datos.personales@qtpillo.example');
-    expect(texto(el, 'contacto-demo-correo-notificaciones')).toBe('notificaciones.judiciales@qtpillo.example');
-    const correos = [...el.querySelectorAll('[data-testid^="contacto-correo-"], [data-testid^="contacto-demo-correo-"]')].map((dd) =>
-      normalizar(dd.textContent),
-    );
-    expect(correos).toHaveLength(5);
+    expect(texto(el, 'contacto-domicilio')).toBe('Medellín, Antioquia, Colombia');
+    expect(texto(el, 'contacto-responsable')).toBe('Organismo de tránsito del piloto');
+    for (const retirado of ['contacto-linea-gratuita', 'contacto-conmutador']) {
+      expect(el.querySelector(`[data-testid="${retirado}"]`), retirado).toBeNull();
+    }
     // Ningún data-testid se repite en la página.
     const testids = [...el.querySelectorAll('[data-testid]')].map((n) => n.getAttribute('data-testid'));
     expect(new Set(testids).size).toBe(testids.length);
-    for (const correo of correos) expect(correo, correo).toMatch(/^[\w.-]+@qtpillo\.example$/);
   });
 
-  it('solo se pueden marcar la Línea 123 y Signos en Red; ningún mailto:', async () => {
+  it('los cuatro correos @qtpillo.com son mailto: con objetivo táctil de 44 px', async () => {
+    const el = await montar();
+    const correos = [...el.querySelectorAll('[data-testid^="contacto-correo-"] a')].map((a) => [
+      a.closest('[data-testid]')?.getAttribute('data-testid'),
+      a.getAttribute('href'),
+      a.className,
+    ]);
+    expect(correos).toEqual([
+      ['contacto-correo-atencion', 'mailto:atencion@qtpillo.com', 'tactil'],
+      ['contacto-correo-datos', 'mailto:datos.personales@qtpillo.com', 'tactil'],
+      ['contacto-correo-accesibilidad', 'mailto:accesibilidad@qtpillo.com', 'tactil'],
+      ['contacto-correo-notificaciones', 'mailto:notificaciones.judiciales@qtpillo.com', 'tactil'],
+    ]);
+  });
+
+  it('redes oficiales de Quipux con íconos, nombradas como tales y con testids propios de la página', async () => {
+    const el = await montar();
+    const redes = el.querySelector('[data-testid="contacto-canales"] [data-testid="contacto-redes"]');
+    expect(redes?.getAttribute('aria-label')).toBe('Redes sociales de Quipux');
+    expect([...(redes?.querySelectorAll('a') ?? [])].map((a) => [a.getAttribute('data-testid'), normalizar(a.textContent)])).toEqual([
+      ['contacto-red-linkedin', 'Quipux en LinkedIn (abre en otra pestaña)'],
+      ['contacto-red-instagram', 'Quipux en Instagram (abre en otra pestaña)'],
+      ['contacto-red-facebook', 'Quipux en Facebook (abre en otra pestaña)'],
+      ['contacto-red-x', 'Quipux en X (abre en otra pestaña)'],
+    ]);
+    expect(normalizar(el.querySelector('[data-testid="contacto-canales"]')?.textContent)).toContain(
+      'Redes sociales de Quipux, operador tecnológico de QTPillo',
+    );
+  });
+
+  it('solo se pueden marcar la Línea 123 y Signos en Red', async () => {
     const el = await montar();
     const hrefs = [...el.querySelectorAll('a')].map((a) => a.getAttribute('href') ?? '');
     expect(hrefs.filter((h) => h.startsWith('tel:'))).toEqual(['tel:123', 'tel:+576016651304']);
-    expect(hrefs.some((h) => h.startsWith('mailto:'))).toBe(false);
     expect(el.querySelector('[data-testid="contacto-tel-123"]')?.textContent?.trim()).toBe('Llamar al 123');
     expect(el.querySelector('[data-testid="contacto-tel-signos"]')?.textContent?.trim()).toBe('601 665 1304');
     // Los enlaces que no van dentro de una frase llevan objetivo táctil de 44 px (`.marcar` o `.tactil`).
@@ -108,6 +136,10 @@ describe('ContactoComponent', () => {
     const el = await montar();
     const externos = [...el.querySelectorAll<HTMLAnchorElement>('a[target="_blank"]')];
     expect(externos.map((a) => a.getAttribute('href'))).toEqual([
+      'https://www.linkedin.com/company/quipux/',
+      'https://www.instagram.com/quipux/',
+      'https://www.facebook.com/Quipux.co/',
+      'https://x.com/quipux_co',
       'https://www.policia.gov.co/index.php/directorio/oficina-del-nuse',
       'https://sedeelectronica.sic.gov.co/temas/proteccion-de-datos-personales',
       'https://mintic.gov.co/portal/inicio/Sala-de-prensa/Noticias/405731:Signos-en-Red-ya-presta-sus-servicios-a-la-comunidad-sorda-de-Colombia',

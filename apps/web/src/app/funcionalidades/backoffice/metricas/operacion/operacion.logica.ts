@@ -119,6 +119,8 @@ export function filasVolumen(d: MetricasOperacion): FilaTabla[] {
 /** Línea de reportes recibidos por día (también los días sin reportes, como los trae la base). */
 export function opcionVolumen(d: MetricasOperacion): EChartsCoreOption {
   return {
+    // Serie única: la leyenda es redundante con el figcaption y se suprime (evita el solape sobre el cero).
+    legend: { show: false },
     xAxis: { type: 'category', data: d.volumen.map((v) => formatearDia(v.dia)) },
     yAxis: { type: 'value', minInterval: 1 },
     tooltip: { trigger: 'axis' },
@@ -196,6 +198,8 @@ const RAMPA_EMBUDO = [5, 4, 3, 2] as const;
 export function opcionEmbudo(d: MetricasOperacion, paleta: Pick<PaletaGraficas, 'secuencial' | 'texto'>): EChartsCoreOption {
   const pasos = pasosEmbudo(d);
   return {
+    // Serie única: la leyenda es redundante con el figcaption y se suprime.
+    legend: { show: false },
     grid: { left: 8, right: 8, top: 8, bottom: 8, containLabel: true },
     xAxis: { type: 'value', minInterval: 1, name: 'Reportes' },
     yAxis: { type: 'category', inverse: true, data: pasos.map((p) => p.etiqueta) },

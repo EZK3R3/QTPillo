@@ -48,7 +48,7 @@ export class PestanaVistaDirective implements FocusableOption {
 }
 
 /**
- * Métricas del reto (`/backoffice/metricas`, validador y administrador) con cuatro vistas por `?vista=`: «Evaluación»
+ * Métricas de la aplicación (`/backoffice/metricas`, validador y administrador) con cuatro vistas por `?vista=`: «Evaluación»
  * (predeterminada, sin parámetro; las corridas de evaluación con metas, evolución, vistas en vivo y corridas), «Operación»
  * (`metricas_operacion.v1`), «Infracciones y ciudadanía» (`metricas_impacto.v1`) y «Uso de la app» (`metricas_uso.v1`,
  * solo visitas que permitieron la medición). Las
@@ -76,7 +76,7 @@ export class PestanaVistaDirective implements FocusableOption {
   template: `
     <section class="qx-container backoffice" data-testid="pantalla-metricas" [attr.data-origen]="origenVisible()" [attr.data-vista]="vista()">
       <qx-navegacion-backoffice (ayuda)="abrirAyuda()" />
-      <h1>Métricas del reto</h1>
+      <h1>Métricas de la aplicación</h1>
 
       <div class="vistas" role="tablist" aria-label="Vistas de las métricas">
         @for (v of vistas; track v.id; let i = $index) {

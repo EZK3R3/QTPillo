@@ -12,6 +12,8 @@ dependencies = [
   "cryptography>=50.0.1,<51",
   "psycopg[binary]>=3.3.5,<4",
   "pyyaml>=6.0.3,<7",
+  "onnxruntime>=1.30.0,<2",
+  "numpy>=2.5.3,<3",
   "qtpillo-contratos",
   "qtpillo-dominio",
   "qtpillo-adaptadores",

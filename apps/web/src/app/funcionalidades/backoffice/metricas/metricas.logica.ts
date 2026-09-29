@@ -3,6 +3,7 @@ import type { EvaluacionCorridaV1 } from '@contratos/generated/ts/evaluacion_cor
 import type { MetasRetoV1 } from '@contratos/generated/ts/metas_reto.v1';
 import type { EChartsCoreOption } from 'echarts/core';
 
+import type { FilaIntervalos } from '../../../compartido/graficas/intervalos.logica';
 import type { ColumnaTabla, FilaTabla } from '../../../compartido/graficas/tabla-datos.component';
 import { formatearFechaCorta, formatearNumero } from '../../../compartido/ui/formato-es-co';
 import type { ErrorHumano } from '../decision.logica';
@@ -412,6 +413,9 @@ export const COLUMNAS_FRAUDE: readonly ColumnaTabla[] = [
 export function opcionFraude(filas: readonly FilaEvaluacion[]): EChartsCoreOption {
   const categorias = dimensionesDe(filas);
   return {
+    // Multi-serie: leyenda visible con banda propia (`top: 0`) que no pisa la línea del cero ni las marcas.
+    legend: { show: true, top: 0 },
+    grid: { left: 8, right: 8, top: 56, bottom: 8, containLabel: true },
     xAxis: { type: 'category', data: categorias.map((c) => etiquetaDimensionValor('categoria', c)) },
     yAxis: ejePorcentaje(),
     series: METRICAS_POR_FAMILIA.fraude.map((metrica) => ({
@@ -442,6 +446,8 @@ export const COLUMNAS_CLASIFICACION: readonly ColumnaTabla[] = [
 export function opcionClasificacion(filas: readonly FilaEvaluacion[]): EChartsCoreOption {
   const codigos = dimensionesDe(filas);
   return {
+    // Serie única: la leyenda es redundante con el figcaption y se suprime (evita el solape sobre el cero).
+    legend: { show: false },
     xAxis: { type: 'category', data: codigos },
     yAxis: ejePorcentaje(),
     series: [
@@ -468,19 +474,48 @@ export const COLUMNAS_LATENCIAS: readonly ColumnaTabla[] = [
   { clave: 'n', etiqueta: 'Ejecuciones', formato: 'entero' },
 ];
 
-/** Barras p50 y p95 (ms) por etapa del pipeline; el total va aparte, en su tarjeta. */
-export function opcionLatencias(filas: readonly FilaEvaluacion[]): EChartsCoreOption {
+/** Latencias de una etapa del pipeline tal como las muestra el Benchmark: cifras explícitas, nunca un cero inventado. */
+export interface VistaLatencia {
+  /** Valor de la dimensión `etapa` (clave estable de la fila). */
+  readonly clave: string;
+  readonly etapa: string;
+  readonly p50: number | null;
+  readonly p95: number | null;
+  readonly n: number;
+}
+
+/** «1.240 ms» o «No calculable»: nunca un cero engañoso ante la ausencia de dato. */
+export function textoLatencia(valor: number | null): string {
+  return valor === null || !Number.isFinite(valor) ? 'No calculable' : `${formatearNumero(valor, 0)} ms`;
+}
+
+/** Una vista por etapa del pipeline (el total va aparte, en su tarjeta), en el orden de `dimensionesDe`, con p50, p95 y n. */
+export function vistaLatencias(filas: readonly FilaEvaluacion[]): VistaLatencia[] {
   const porEtapa = filas.filter((f) => f.dimension_tipo === 'etapa');
-  const etapas = dimensionesDe(porEtapa);
-  return {
-    xAxis: { type: 'category', data: etapas },
-    yAxis: ejeMilisegundos(),
-    series: METRICAS_POR_FAMILIA.latencia.map((metrica) => ({
-      name: ETIQUETA_METRICA[metrica],
-      type: 'bar',
-      data: etapas.map((e) => valorGrafica(metrica, valorDe(porEtapa, metrica, e)?.valor ?? null)),
-    })),
-  };
+  return dimensionesDe(porEtapa).map((e) => ({
+    clave: e,
+    etapa: etiquetaDimensionValor('etapa', e),
+    p50: valorDe(porEtapa, 'p50_ms', e)?.valor ?? null,
+    p95: valorDe(porEtapa, 'p95_ms', e)?.valor ?? null,
+    n: porEtapa.find((f) => f.dimension_valor === e)?.n ?? 0,
+  }));
+}
+
+/**
+ * Mancuernas p50 (punto lleno) – p95 (punto hueco) por etapa para `qx-grafica-intervalos` en escala logarítmica (DA-81):
+ * una etapa lenta no aplasta a las rápidas. Una sola entidad por fila, así que ambas marcas van en `--qx-grafica-1`. Las
+ * cifras quedan en texto («p50 900 ms · p95 2.500 ms · n 45»); un valor no calculable no se dibuja y se dice.
+ */
+export function intervalosLatencias(filas: readonly FilaEvaluacion[]): FilaIntervalos[] {
+  return vistaLatencias(filas).map((v) => ({
+    clave: v.clave,
+    etiqueta: v.etapa,
+    marcas: [
+      { serie: 0, punto: v.p50, desde: v.p50, hasta: v.p95 },
+      { serie: 0, punto: v.p95, hueco: true },
+    ],
+    texto: `p50 ${textoLatencia(v.p50)} · p95 ${textoLatencia(v.p95)} · n ${formatearNumero(v.n, 0)}`,
+  }));
 }
 
 export function filasTablaLatencias(filas: readonly FilaEvaluacion[]): FilaTabla[] {
@@ -525,6 +560,9 @@ export function opcionSerie(filas: readonly FilaEvaluacion[], seleccion: Selecci
   const corridas = corridasDeSerie(propias);
   const dimensiones = dimensionesDe(propias).filter((d) => seleccion.dimensionValor === null || d === seleccion.dimensionValor);
   return {
+    // Multi-serie: leyenda visible con banda propia (`top: 0`) que no pisa la línea del cero ni las marcas.
+    legend: { show: true, top: 0 },
+    grid: { left: 8, right: 8, top: 56, bottom: 8, containLabel: true },
     xAxis: { type: 'category', data: corridas.map((c) => formatearFechaCorta(c.ejecutadaEn)) },
     yAxis: esTasa(seleccion.metrica) ? ejePorcentaje() : ejeMilisegundos(),
     series: dimensiones.map((d) => {

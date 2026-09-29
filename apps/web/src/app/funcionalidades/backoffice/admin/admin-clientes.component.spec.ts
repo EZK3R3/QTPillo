@@ -41,6 +41,25 @@ describe('AdminClientesComponent', () => {
     expect(porTestid('aviso-scope-sensible')).toBeNull();
   });
 
+  it('cada fila ofrece «Rotar clave» y «Desactivar/Activar» legibles, sin altura de celda recortada (costura productiva)', async () => {
+    const { porTestid, todos } = await montar();
+    const filas = [...(porTestid('tabla-clientes')?.querySelectorAll('tbody tr') ?? [])];
+    expect(filas).toHaveLength(2);
+    for (const fila of filas) {
+      expect(fila.querySelector('[data-testid="btn-rotar-cliente"]')?.textContent).toContain('Rotar clave');
+      expect(['Desactivar', 'Activar']).toContain(fila.querySelector('[data-testid="btn-activo-cliente"]')?.textContent?.trim());
+    }
+    expect(todos('btn-rotar-cliente')).toHaveLength(2);
+    expect(todos('btn-activo-cliente')).toHaveLength(2);
+    // Causa del solape: una altura fija en las celdas. La celda de acciones ya no la fija y la fila puede crecer.
+    const celda = filas[0]?.querySelector<HTMLElement>('td.acciones');
+    expect(celda?.classList.contains('acciones')).toBe(true);
+    expect(getComputedStyle(celda!).height).not.toBe('32px');
+    const hojas = [...document.head.querySelectorAll('style')].map((s) => s.textContent ?? '').join('\n');
+    expect(hojas).toMatch(/height:\s*auto/);
+    expect(hojas).not.toMatch(/[^-]height:\s*32px/);
+  });
+
   it('marcar datos personales advierte; un nombre corto se rechaza sin llamar a la RPC', async () => {
     const { marcar, escribir, pulsar, porTestid, servicio } = await montar();
     await marcar('chk-scope-datos_personales-leer', true);

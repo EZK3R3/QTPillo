@@ -13,17 +13,19 @@ Página institucional pública de las superficies `portal` y `todo`, sin guardas
 - `h1`: el título de la declaración; bajada de la página.
 - «Tus ajustes» (`ajustes-accesibilidad`): `qx-panel-accesibilidad` incrustado (sin título propio ni «Cerrar»), antes
   del documento para cambiar los ajustes aquí mismo.
-- La declaración con `qx-documento-legal`: `contenido/declaracion.ts` (`DECLARACION_ACCESIBILIDAD`, versión `1.0`, vigente
-  desde el 27 de septiembre de 2026, «Lo esencial» en `esencial[]`). Marco (Ley 1346 de 2009 arts. 9 y 21, Ley 1618 de
+- La declaración con `qx-documento-legal`: `contenido/declaracion.ts` (`DECLARACION_ACCESIBILIDAD`, versión `1.1`, vigente
+  desde el 29 de septiembre de 2026, «Lo esencial» en `esencial[]`). Marco (Ley 1346 de 2009 arts. 9 y 21, Ley 1618 de
   2013 art. 16, Ley 1680 de 2013, Ley 1712 de 2014 art. 8, Resolución 1519 de 2020 Anexo 1 como modelo), referencia
   WCAG 2.1 AA y meta 2.2 AA, estado parcialmente conforme, método (autoevaluación, axe en claro, oscuro y contraste alto,
-  contraste medido, teclado), ajustes disponibles, uso de la captura con lector de pantalla y teclado, limitaciones
+  contraste medido, teclado), ajustes disponibles (también en el área del personal) con la lectura en voz alta (la voz
+  del dispositivo no saca el texto del equipo; la de QTPillo lo convierte en audio en nuestro servidor al momento, sin
+  guardar ni el texto ni el audio, y necesita internet; «Automática» y la lectura de lo que se selecciona), uso de la captura con lector de pantalla y teclado, limitaciones
   conocidas, canal para reportar barreras (plazo de la Ley 1755 de 2015), Signos en Red y ConVerTIC, y fecha de revisión.
 - «Páginas relacionadas» (proyectadas al final del documento): `/como-funciona`, `/mapa-del-sitio` y `/contacto`,
   porque `qx-markdown` solo enlaza `https://`.
 
-La versión y la huella SHA-256 del texto están fijadas en `accesibilidad.component.spec.ts`: cambiar una letra obliga a
-cambiar la versión y la huella. El correo de accesibilidad es de demostración y va como texto, sin `mailto:`.
+La huella SHA-256 de cada versión publicada está fijada en `accesibilidad.component.spec.ts` (`PUBLICADAS`): cambiar una
+letra obliga a publicar una versión nueva con su huella; nunca se reescribe una versión publicada. El correo de accesibilidad es de demostración y va como texto, sin `mailto:`.
 
 ## `data-testid`
 

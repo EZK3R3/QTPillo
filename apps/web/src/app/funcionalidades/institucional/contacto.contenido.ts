@@ -1,13 +1,12 @@
 /**
- * Texto de `/contacto` y plazos de respuesta (texto base auditado: `contenido/contacto.md`). Los canales y la sede
- * vienen de `compartido/institucional/contacto-institucional.ts`; aquí solo lo que se explica y los plazos que fija la
- * ley, en días hábiles.
+ * Texto de `/contacto` y plazos de respuesta. Los canales, el domicilio y las redes vienen de
+ * `compartido/institucional/contacto-institucional.ts`; aquí solo lo que se explica y los plazos que fija la ley, en
+ * días hábiles.
  */
 
-/** «Lo esencial», en lectura fácil: lo primero es que los canales son de demostración. */
+/** «Lo esencial», en lectura fácil: cómo escribirnos, el plazo de ley, el canal de datos personales y las emergencias. */
 export const ESENCIAL_CONTACTO: readonly string[] = [
-  'Los canales de esta página son de demostración del piloto: todavía no reciben mensajes ni llamadas.',
-  'Cuando los canales estén activos, podrás escribirnos, llamarnos o visitarnos para presentar peticiones, quejas, reclamos, sugerencias y denuncias.',
+  'Escríbenos por correo para presentar peticiones, quejas, reclamos, sugerencias y denuncias.',
   'La ley fija el plazo para responder: 15 días hábiles para una petición general.',
   'Para temas de tus datos personales, usa el canal de protección de datos.',
   'QTPillo no atiende emergencias: llama al 123.',

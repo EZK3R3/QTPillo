@@ -3,8 +3,8 @@ import { NavigationStart, Router } from '@angular/router';
 import type { Subscription } from 'rxjs';
 
 /**
- * Apertura del panel de ajustes de accesibilidad (contrato I4). Lo abren el botón de la cabecera ciudadana, la hoja
- * «Más» y el pie; `origen` es el control que lo abrió, al que vuelve el foco al cerrar.
+ * Apertura del panel de ajustes de accesibilidad (contrato I4). Lo abren el botón de la cabecera (ciudadana y del
+ * personal), la hoja «Más» y el pie; `origen` es el control que lo abrió, al que vuelve el foco al cerrar.
  *
  * El panel y su diálogo (`@angular/cdk/dialog`) llegan con `import()` al abrirlo por primera vez: nada de esto pesa en
  * el bundle inicial. En móvil (< 768 px) es una hoja anclada abajo y en escritorio un diálogo centrado; foco atrapado,

@@ -51,9 +51,9 @@ describe('qx-recibo-reporte — número de expediente', () => {
     expect(porTestid('lnk-verificar-recibo')).toBeNull();
   });
 
-  it('galería en modo demo: insignia discreta «Foto de galería (modo demo)»; sin ella en una captura en vivo', async () => {
+  it('galería: insignia discreta «Foto de galería»; sin ella en una captura en vivo', async () => {
     const { porTestid } = await montar({ ...BASE, galeria: true });
-    expect(porTestid('recibo-galeria')?.textContent?.trim()).toBe('Foto de galería (modo demo)');
+    expect(porTestid('recibo-galeria')?.textContent?.trim()).toBe('Foto de galería');
     TestBed.resetTestingModule();
     const vivo = await montar(BASE);
     expect(vivo.porTestid('recibo-galeria')).toBeNull();

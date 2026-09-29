@@ -1,5 +1,7 @@
+import { ViewportScroller } from '@angular/common';
+import { APP_BOOTSTRAP_LISTENER, ApplicationRef, Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Router, provideRouter } from '@angular/router';
+import { Router, provideRouter, withInMemoryScrolling } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import type { DetalleTerritorialV1 } from '@contratos/generated/ts/detalle_territorial.v1';
 import type { MapaTerritorialV1 } from '@contratos/generated/ts/mapa_territorial.v1';
@@ -88,6 +90,33 @@ function echartsFalso() {
   };
 }
 
+/** Pantalla ajena al mapa para comprobar que la navegación real sigue llevando al tope. */
+@Component({ selector: 'qx-pantalla-ajena', template: '<p data-testid="pantalla-ajena">Otra pantalla</p>' })
+class PantallaAjenaComponent {}
+
+/**
+ * `ViewportScroller` falso que imita al navegador: guarda la posición y la mueve con `scrollToPosition`. Permite
+ * reproducir la costura productiva (`withInMemoryScrolling` con `scrollPositionRestoration: 'top'`) sin depender del
+ * scroll real, que jsdom no implementa.
+ */
+function viewportFalso() {
+  let posicion: [number, number] = [0, 0];
+  const scrollToPosition = vi.fn((destino: [number, number]) => {
+    posicion = [destino[0], destino[1]];
+  });
+  return {
+    scrollToPosition,
+    getScrollPosition: () => posicion,
+    setScrollPosition: (destino: [number, number]) => {
+      posicion = [destino[0], destino[1]];
+    },
+    scrollToAnchor: vi.fn(),
+    scrollToElement: vi.fn(),
+    setOffset: vi.fn(),
+    setHistoryScrollRestoration: vi.fn(),
+  };
+}
+
 interface Dobles {
   geojson?: (a: ArgumentosGeojson) => Promise<TerritoriosGeojsonV1>;
   agregados?: (a: ArgumentosAgregados) => Promise<MapaTerritorialV1>;
@@ -95,7 +124,12 @@ interface Dobles {
   codigos?: () => Promise<readonly { codigo: string; descripcion: string }[]>;
 }
 
-async function montar(url = '/mapa', dobles: Dobles = {}) {
+/** Opciones de montaje: `scroll` reproduce la configuración de scroll de `app.config.ts`. */
+interface OpcionesMontaje {
+  scroll?: boolean;
+}
+
+async function montar(url = '/mapa', dobles: Dobles = {}, opciones: OpcionesMontaje = {}) {
   (globalThis as unknown as { ResizeObserver?: unknown }).ResizeObserver ??= class {
     observe(): void {
       /* nada */
@@ -116,17 +150,32 @@ async function montar(url = '/mapa', dobles: Dobles = {}) {
   const registrar = vi.fn();
   const descargar = vi.fn();
   const falso = echartsFalso();
+  const viewport = opciones.scroll ? viewportFalso() : null;
   TestBed.configureTestingModule({
     providers: [
-      provideRouter([{ path: 'mapa', component: MapaTerritorialComponent }]),
+      provideRouter(
+        [
+          { path: 'mapa', component: MapaTerritorialComponent },
+          { path: 'otra', component: PantallaAjenaComponent },
+        ],
+        ...(opciones.scroll ? [withInMemoryScrolling({ scrollPositionRestoration: 'top', anchorScrolling: 'enabled' })] : []),
+      ),
       provideEchartsCore({ echarts: falso.modulo }),
       { provide: PUERTO_MAPA_TERRITORIAL, useValue: puerto },
       { provide: REGISTRAR_MAPA, useValue: registrar },
       { provide: DESCARGAR_ARCHIVO, useValue: descargar },
       { provide: RETARDO_FILTROS_MS, useValue: 0 },
+      ...(viewport ? [{ provide: ViewportScroller, useValue: viewport as unknown as ViewportScroller }] : []),
     ],
   });
   const harness = await RouterTestingHarness.create();
+  if (viewport) {
+    // `RouterTestingHarness` no pasa por `ApplicationRef.bootstrap`, así que el `RouterScroller` de
+    // `withInMemoryScrolling` nunca se inicializa solo. Ejecutamos el listener de bootstrap como lo haría el arranque
+    // real: es la costura productiva de la restauración de scroll que declara `app.config.ts`.
+    const appRef = TestBed.inject(ApplicationRef);
+    for (const escucha of TestBed.inject(APP_BOOTSTRAP_LISTENER)) escucha(appRef.components[0]);
+  }
   await harness.navigateByUrl(url);
   const router = TestBed.inject(Router);
   const raiz = () => harness.routeNativeElement!;
@@ -155,7 +204,12 @@ async function montar(url = '/mapa', dobles: Dobles = {}) {
     await refrescar();
   };
   await hasta(() => por('mapa-territorial') !== null);
-  return { harness, router, raiz, por, refrescar, hasta, marcar, pulsar, puerto, registrar, descargar, falso };
+  if (viewport) {
+    // La navegación inicial sí restaura al tope: esperamos a que corra y limpiamos para medir solo el cambio siguiente.
+    await esperarA(() => viewport.scrollToPosition.mock.calls.length > 0);
+    viewport.scrollToPosition.mockClear();
+  }
+  return { harness, router, raiz, por, refrescar, hasta, marcar, pulsar, puerto, registrar, descargar, falso, viewport };
 }
 
 describe('MapaTerritorialComponent', () => {
@@ -314,6 +368,35 @@ describe('MapaTerritorialComponent', () => {
     await hasta(() => falso.manejadores.has('dblclick'));
     falso.manejadores.get('dblclick')!({ name: 'M05001-C06', dataIndex: 5, seriesIndex: 0 });
     await hasta(() => router.url.includes('padre=M05001-C06'));
+  });
+
+  it('cambiar la métrica estando desplazado conserva el scroll, sin reconsultar ni recrear el componente', { timeout: 15_000 }, async () => {
+    const { por, hasta, puerto, router, marcar, viewport, harness, refrescar } = await montar('/mapa', {}, { scroll: true });
+    const instancia = harness.routeDebugElement!.componentInstance;
+    viewport!.setScrollPosition([0, 640]);
+
+    await marcar('metrica-densidad', true);
+    await hasta(() => router.url.includes('metrica=densidad'));
+    // La restauración global se agenda en un macrotask: la esperamos para comprobar que no movió la vista.
+    await new Promise((resolver) => setTimeout(resolver, 20));
+    await refrescar();
+
+    expect(viewport!.getScrollPosition()).toEqual([0, 640]);
+    expect(viewport!.scrollToPosition).not.toHaveBeenCalled();
+    expect(puerto.agregados).toHaveBeenCalledTimes(1);
+    expect(harness.routeDebugElement!.componentInstance).toBe(instancia);
+    expect(por('leyenda-mapa')?.textContent).toContain('Reportes por km²');
+  });
+
+  it('navegar a otra pantalla sigue llevando al tope', { timeout: 15_000 }, async () => {
+    const { viewport, router } = await montar('/mapa', {}, { scroll: true });
+    viewport!.setScrollPosition([0, 900]);
+    viewport!.scrollToPosition.mockClear();
+
+    await router.navigateByUrl('/otra');
+    await esperarA(() => viewport!.scrollToPosition.mock.calls.length > 0);
+
+    expect(viewport!.getScrollPosition()).toEqual([0, 0]);
   });
 
   it('el ranking y «Ir a un territorio» seleccionan; el puntero sobre una fila enfatiza la región', { timeout: 15_000 }, async () => {

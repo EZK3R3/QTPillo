@@ -17,9 +17,9 @@ function sesion(rol: 'validador' | 'administrador') {
   return { rol: () => rol, uid: () => UID };
 }
 
-async function montar(rol: 'validador' | 'administrador' = 'administrador', filas = FILAS) {
+async function montar(rol: 'validador' | 'administrador' = 'administrador', filas = FILAS, hayMas = filas.length > 0) {
   const integracion = {
-    auditoriaIntegracion: vi.fn(async (_filtro: FiltroAuditoriaIntegracion, _uid?: string | null, _pagina?: number) => ({ filas, hayMas: filas.length > 0 })),
+    auditoriaIntegracion: vi.fn(async (_filtro: FiltroAuditoriaIntegracion, _uid?: string | null, _pagina?: number) => ({ filas, hayMas })),
   };
   const admin = { clientes: vi.fn(async () => [{ id: 'c1', nombre: 'Innti', prefijoClave: 'qtp_ab12', scopes: [], activo: true, expiraEn: null, ultimoUsoEn: null, creadoEn: 'x' }]) };
   const montaje = await montarComponente(AuditoriaIntegracionComponent, [
@@ -77,5 +77,24 @@ describe('AuditoriaIntegracionComponent', () => {
     const filtro = filtroInicialIntegracion(new Date('2026-09-22T17:00:00Z'));
     expect(filtro).toMatchObject({ clienteId: '', resultado: '' });
     expect(filtro.desde < filtro.hasta).toBe(true);
+  });
+
+  it('declara 10 por página y deshabilita Siguiente cuando no hay más', async () => {
+    const { porTestid } = await montar('administrador', FILAS, false);
+    expect(porTestid('seccion-admin-integracion-auditoria')?.textContent).toContain('10 por página');
+    expect(porTestid<HTMLButtonElement>('btn-auditoria-siguiente')?.disabled).toBe(true);
+    expect(porTestid<HTMLButtonElement>('btn-auditoria-anterior')?.disabled).toBe(true);
+  });
+
+  it('Siguiente avanza el desplazamiento de la consulta', async () => {
+    const { pulsar, integracion } = await montar('administrador', FILAS, true);
+    await pulsar('btn-auditoria-siguiente');
+    expect(integracion.auditoriaIntegracion.mock.calls.at(-1)?.[2]).toBe(1);
+  });
+
+  it('una página sin filas muestra el estado vacío sin error', async () => {
+    const { porTestid } = await montar('administrador', []);
+    expect(porTestid('estado-vacio')?.textContent).toContain('Sin datos');
+    expect(porTestid('aviso-auditoria-integracion')).toBeNull();
   });
 });

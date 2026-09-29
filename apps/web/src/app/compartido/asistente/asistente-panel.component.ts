@@ -39,6 +39,9 @@ import {
 import { AsistenteService } from './asistente.service';
 import { ICONOS_PANEL } from './iconos-asistente';
 
+/** Estados del lector en que esta respuesta se está leyendo (o por empezar a sonar). */
+const LECTURA_EN_CURSO: readonly EstadoLector[] = ['preparando', 'leyendo', 'en_pausa'];
+
 /** Por qué se cierra el panel: la persona (Esc, «Cerrar», el lanzador) o un enlace interno que navega en móvil. */
 export type MotivoCierre = 'usuario' | 'navegacion';
 
@@ -223,8 +226,9 @@ export class AsistenteRespuestaComponent {
   private plazoCopiado: ReturnType<typeof setTimeout> | undefined;
 
   constructor() {
+    // `preparando` también es una lectura en curso: la voz de QTPillo tarda en llegar y un cambio de motor pasa por él.
     effect(() => {
-      if (this.lector.estado() !== 'leyendo' && this.lector.estado() !== 'en_pausa') this.leyendo.set(false);
+      if (!LECTURA_EN_CURSO.includes(this.lector.estado())) this.leyendo.set(false);
     });
     inject(DestroyRef).onDestroy(() => {
       clearTimeout(this.plazoCopiado);
@@ -237,6 +241,8 @@ export class AsistenteRespuestaComponent {
       this.lector.detener();
       return;
     }
+    // El botón pasa a «Detener lectura» desde ya: mientras la voz se prepara también se puede detener.
+    this.leyendo.set(true);
     const estado: EstadoLector = await this.lector.leerTexto(textoPlanoDeMarkdown(this.respuesta().texto));
     this.leyendo.set(estado === 'leyendo');
     this.avisoVoz.set(mensajeLector(estado));

@@ -43,11 +43,81 @@ async function montar(qrSoportado = false, contexto?: ContextoVerificacion, leer
   return { fixture, raiz, porTestid, enviar, navegar };
 }
 
+/** Sangría inicial declarada; jsdom no resuelve `var()`, así que devuelve el token tal cual (o «0px»). */
+function sangriaInicial(elemento: Element | null): string {
+  if (!elemento) return '0';
+  const estilo = getComputedStyle(elemento as HTMLElement);
+  return (estilo.paddingInlineStart || estilo.paddingLeft || '').trim();
+}
+
+/** `true` si el elemento no tiene sangría (vacío o cero en cualquier unidad). */
+function sinSangria(elemento: Element | null): boolean {
+  const valor = sangriaInicial(elemento);
+  return valor === '' || Number.parseFloat(valor) === 0;
+}
+
 describe('BuscarComponent (/verificar)', () => {
-  it('explica qué se comprueba y qué no', async () => {
-    const { porTestid } = await montar();
+  it('explica qué se comprueba y qué no, con el sujeto «esta consulta»', async () => {
+    const { porTestid, raiz } = await montar();
+    expect(raiz.querySelector('h1')?.textContent).toContain('Verificar un expediente');
+    expect(raiz.querySelector('#expediente-formato')?.textContent).toContain('El número aparece en el recibo del reporte');
+    expect(raiz.querySelector('#expediente-formato')?.textContent).toContain('También puedes pegar aquí el enlace de verificación');
+    expect(porTestid('que-comprueba')?.querySelector('h2')?.textContent).toContain('Qué comprueba esta consulta');
+    expect(porTestid('que-no-comprueba')?.querySelector('h2')?.textContent).toContain('Qué no muestra esta consulta');
     expect(porTestid('que-comprueba')?.querySelectorAll('li').length).toBeGreaterThan(0);
-    expect(porTestid('que-no-comprueba')?.textContent).toContain('no contiene datos personales');
+    expect(porTestid('que-no-comprueba')?.textContent).toContain('no expone datos personales');
+    // Precisión (Engram #7218): quien omite datos personales es la consulta, no el expediente interno.
+    expect(raiz.textContent).not.toContain('el expediente no contiene datos personales');
+  });
+
+  it('el subtítulo separa las ideas en dos oraciones', async () => {
+    const { raiz } = await montar();
+    const subtitulo = raiz.querySelector('h1 + p')?.textContent ?? '';
+    expect(subtitulo).toContain('Comprueba que la evidencia y el historial de un expediente no se alteraron');
+    expect(subtitulo).toContain('No necesitas cuenta ni dar tus datos personales.');
+  });
+
+  it('compone la búsqueda en tres niveles con los textos de apoyo indentados respecto de su referente', async () => {
+    const { raiz } = await montar(true);
+    // Nivel mayor (h1), intermedio (subtítulo y encabezados de alcance) y apoyos subordinados.
+    expect(raiz.querySelector('h1')?.textContent).toContain('Verificar un expediente');
+    expect(raiz.querySelector('h1 + p')).not.toBeNull();
+    const encabezados = raiz.querySelectorAll('.alcance h2');
+    expect(encabezados).toHaveLength(2);
+    // Los apoyos se indentan; los referentes (título, etiqueta, encabezados) no.
+    expect(sangriaInicial(raiz.querySelector('#expediente-formato'))).toContain('var(--qx-space-4)');
+    expect(sangriaInicial(raiz.querySelector('.alcance ul'))).toContain('var(--qx-space-4)');
+    expect(sinSangria(raiz.querySelector('h1'))).toBe(true);
+    expect(sinSangria(raiz.querySelector('label'))).toBe(true);
+    expect(sinSangria(encabezados[0])).toBe(true);
+  });
+
+  it('la búsqueda conserva lo obligatorio, sin afirmar que el expediente carezca de datos personales', async () => {
+    const { porTestid, raiz } = await montar();
+    const texto = raiz.textContent ?? '';
+    for (const obligatorio of ['recibo', 'código QR', 'Ejemplo:', 'enlace de verificación', 'esta consulta pública']) {
+      expect(texto, obligatorio).toContain(obligatorio);
+    }
+    expect(porTestid('que-comprueba')?.querySelector('h2')?.textContent).toContain('Qué comprueba esta consulta');
+    expect(porTestid('que-no-comprueba')?.querySelector('h2')?.textContent).toContain('Qué no muestra esta consulta');
+    expect(texto).toContain('no expone datos personales');
+    // Precisión (Engram #7218): quien omite datos personales es la consulta, no el expediente interno.
+    expect(texto).not.toContain('el expediente no contiene datos personales');
+  });
+
+  it('la búsqueda manda y el lector QR queda subordinado tras el formulario', async () => {
+    const { porTestid, raiz } = await montar(true);
+    const formulario = raiz.querySelector('form.formulario');
+    const qr = raiz.querySelector('.qr');
+    const alcance = raiz.querySelector('.alcance');
+    expect(formulario).not.toBeNull();
+    expect(porTestid('btn-verificar')?.getAttribute('type')).toBe('submit');
+    expect(porTestid('btn-leer-qr')).not.toBeNull();
+    expect(qr).not.toBeNull();
+    expect(qr?.contains(porTestid('btn-leer-qr'))).toBe(true);
+    // Orden DOM: form.formulario → .qr → .alcance.
+    expect((formulario?.compareDocumentPosition(qr as Node) ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect((qr?.compareDocumentPosition(alcance as Node) ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('formato inválido: error anunciado y sin navegar', async () => {

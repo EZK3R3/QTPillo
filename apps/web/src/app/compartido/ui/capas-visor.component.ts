@@ -42,6 +42,7 @@ import { ETIQUETA_CAPA, type CapaOverlay } from './evidence-viewer.logica';
     [data-capa='dispositivo'] .muestra { border-color: var(--qx-purple); }
     [data-capa='hechos'] .muestra { border-color: var(--qx-orange); border-style: dashed; }
     [data-capa='analisis'] .muestra { border-color: var(--qx-blue); }
+    @media (max-width: 767.98px) { button { min-height: var(--qx-tap-min); } }
   `,
 })
 export class CapasVisorComponent {

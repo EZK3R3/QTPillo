@@ -121,7 +121,22 @@ const PASO_DESPLAZAMIENTO = 40;
       }
     </div>
     <qx-aviso id="ev-aviso-original" tono="info" testid="aviso-original">
-      El original contiene datos personales. Si es indispensable para revisar este caso, contactá a administración e indicá el número de expediente.
+      <strong>Original:</strong> contiene datos personales. <!-- CA-expediente-jerarquia-visual: aviso compacto, nunca solo icono -->
+      <button
+        type="button"
+        class="enlace"
+        data-testid="btn-detalle-original"
+        [attr.aria-expanded]="detalleOriginalAbierto()"
+        aria-controls="ev-instruccion-original"
+        (click)="detalleOriginalAbierto.set(!detalleOriginalAbierto())"
+      >
+        ¿Cuándo solicitarlo?
+      </button>
+      @if (detalleOriginalAbierto()) {
+        <p class="instruccion-original" id="ev-instruccion-original" data-testid="instruccion-original">
+          Si es indispensable para revisar este caso, contactá a administración e indicá el número de expediente.
+        </p>
+      }
     </qx-aviso>
 
     <div class="herramientas">
@@ -163,6 +178,9 @@ const PASO_DESPLAZAMIENTO = 40;
 
     @if (mostrarOverlays() && capasPresentes().length) {
       <qx-capas-visor [capas]="capasPresentes()" [ocultas]="capasOcultas()" (alternar)="alternarCapa($event)" />
+    }
+    @if (!mostrarOverlays()) {
+      <p class="ayuda" data-testid="nota-capas">Trazos ocultos. La lista de hallazgos permanece visible.</p>
     }
 
     <div id="ev-panel" class="panel" role="tabpanel" [attr.aria-labelledby]="'ev-tab-' + pestana()">
@@ -303,6 +321,7 @@ const PASO_DESPLAZAMIENTO = 40;
     .overlay { position: absolute; inset: 0; pointer-events: none; }
     .ayuda { margin: 0; font-size: var(--qx-size-xs); color: var(--qx-text-muted); }
     .enlace { margin-left: var(--qx-space-1); border: 0; background: none; color: var(--qx-text-link); text-decoration: underline; cursor: pointer; font-size: inherit; }
+    .instruccion-original { margin: 2px 0 0; }
     .leyenda, .miniaturas { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--qx-space-1); }
     .leyenda button { min-height: 32px; display: inline-flex; align-items: center; gap: 6px; padding: 0 var(--qx-space-2); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius-sm); background: var(--qx-bg); color: var(--qx-text-body); cursor: pointer; font-size: var(--qx-size-xs); }
     .leyenda button[aria-pressed='true'] { border-color: var(--qx-text); font-weight: var(--qx-weight-bold); }
@@ -315,6 +334,7 @@ const PASO_DESPLAZAMIENTO = 40;
     .miniaturas button[aria-pressed='true'] { border-color: var(--qx-text-link); }
     .miniaturas img { width: 96px; height: 64px; object-fit: contain; background: var(--qx-bg-sunken); }
     .determinante { padding: 0 4px; border-radius: var(--qx-radius-sm); background: var(--qx-info-bg); color: var(--qx-info); }
+    @media (max-width: 767.98px) { [role='tab'], .herramientas button, .herramientas select, .leyenda button { min-width: var(--qx-tap-min); min-height: var(--qx-tap-min); } }
   `,
 })
 export class EvidenceViewerComponent {
@@ -343,6 +363,8 @@ export class EvidenceViewerComponent {
   protected readonly fmt = formatearNumero;
   protected readonly pestana = signal<Pestana>('redactada');
   protected readonly mostrarOverlays = signal(true);
+  /** Aviso del original: la instrucción completa se ofrece a demanda (nunca solo icono). */
+  protected readonly detalleOriginalAbierto = signal(false);
   protected readonly resaltada = signal(-1);
   protected readonly zoom = signal(1);
   protected readonly desplazamiento = signal({ x: 0, y: 0 });

@@ -350,10 +350,11 @@ test.describe('backoffice con sesión inyectada y PostgREST interceptado (sin in
     await page.getByTestId('ev-selector-origen').selectOption('simulado');
     await expect(page.getByTestId('aviso-simulado-global')).toBeVisible();
     await expect(page.locator('[data-testid^="tarjeta-metrica-"]')).toHaveCount(7);
-    for (const grafica of ['grafica-fraude', 'grafica-clasificacion', 'grafica-latencias']) {
+    for (const grafica of ['grafica-fraude', 'grafica-clasificacion']) {
       await expect(page.getByTestId(grafica).locator('svg').first()).toBeVisible();
       await expect(page.getByTestId(grafica).locator('canvas')).toHaveCount(0);
     }
+    await expect(page.getByTestId('lista-latencias')).toBeVisible();
     await expect(page.getByTestId('tab-metricas-corridas')).toHaveCount(0);
 
     // Infracciones y ciudadanía: el Sankey se registra en su propio chunk y se dibuja en SVG bajo la CSP.

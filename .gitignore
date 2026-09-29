@@ -66,6 +66,9 @@ modelos/CAT_full_v2.pth.tar
 modelos/CAT-Net/
 # Pesos instalados fuera del manifiesto (destino de descargar_egoblur.py)
 modelos-pesos/
+# Voz de QTPillo en desarrollo local (destino de services/api/herramientas/descargar_voz.py;
+# se versiona solo services/api/voz.manifiesto.json)
+services/api/modelos/
 
 # Evaluación EgoBlur PWA (fotos, anotaciones con placas e informes locales fuera de git)
 # El script evaluar_egoblur_pwa.py consume <dataset>/anotaciones.json y emite

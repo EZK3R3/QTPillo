@@ -60,6 +60,7 @@ export const AVISO_SIN_FIRMA =
  * visual; formulario dinámico validado con las reglas de la base; resumen en un diálogo que avisa
  * que la decisión queda en la cadena y no se edita; registro por `PUERTO_DECISION` (DA-22): con `insert`
  * la pantalla dice «sin firma»; con `api` muestra el estado de la firma y del sello; errores traducidos.
+ * En móvil (< 768 px) las acciones van de dos en dos, sin la pista de su tecla, y los campos miden 44 px.
  */
 @Component({
   selector: 'qx-decision',
@@ -249,7 +250,11 @@ export const AVISO_SIN_FIRMA =
     .contador.insuficiente { color: var(--qx-warning); }
     .pendientes { margin: 0; padding-left: var(--qx-space-4); font-size: var(--qx-size-xs); color: var(--qx-text-muted); }
     .enviar { display: flex; justify-content: flex-end; }
-    @media (max-width: 767px) { .acciones { grid-template-columns: repeat(2, 1fr); } }
+    @media (max-width: 767px) {
+      .acciones { grid-template-columns: repeat(2, 1fr); }
+      kbd { display: none; }
+      select, input[type='search'], textarea, .casilla, .secundario, .enlace { min-height: var(--qx-tap-min); }
+    }
   `,
 })
 export class DecisionComponent {

@@ -8,11 +8,19 @@ Qtpillo-Recibos, Qtpillo-Validador, Qtpillo-Validador-Ref`; expone `Retry-After`
 El asistente usa `MotorInnti` solo con `QTPILLO_ASISTENTE_HABILITADO=1` e `INNTI_DEV_API_KEY` (cliente HTTP propio, sin
 redirecciones); sin ellos responde la guía sin IA. `crear_app_desde_entorno` carga el conocimiento curado al arrancar,
 para que un archivo inválido falle antes de atender.
+
+La voz (`MotorVoz`, DA-74) se crea en `crear_app` sin cargar nada; `crear_app_desde_entorno` carga el modelo en un hilo
+aparte, así que la API atiende de inmediato y `GET /v1/voz` dice `disponible: false` hasta que termina. Sin modelo en
+disco, o si la carga falla, la API sigue arrancando: la voz es un complemento. `ColaVoz` le da a la voz un ejecutor
+propio y una cola acotada, fuera del threadpool que atiende las demás rutas; `ciclo_de_vida` (el `lifespan` de la app)
+lo abre al arrancar y lo cierra al apagar.
 """
 
 from __future__ import annotations
 
 import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 import httpx
 from fastapi import FastAPI
@@ -37,7 +45,9 @@ from qtpillo_api.documentacion import DESCRIPCION, esquema_openapi
 from qtpillo_api.rutas import enrutador
 from qtpillo_api.rutas.errores import registrar_manejadores
 from qtpillo_api.seguridad.cuerpo import LimiteCuerpo
-from qtpillo_api.seguridad.limites import LimitadorAsistente, iniciar_poda
+from qtpillo_api.seguridad.limites import LimitadorAsistente, LimitadorVoz, iniciar_poda
+from qtpillo_api.voz.cola import ColaVoz
+from qtpillo_api.voz.motor import MotorVoz
 
 TITULO = "QTPillo API"
 METODOS_CORS = ("GET", "POST", "OPTIONS")
@@ -54,6 +64,18 @@ MAX_AGE_CORS = 600
 _log = logging.getLogger("qtpillo_api")
 
 
+@asynccontextmanager
+async def ciclo_de_vida(app: FastAPI) -> AsyncIterator[None]:
+    """Arranque y apagado del proceso: abre el ejecutor de la voz y, al apagar, lo cierra (lo que espera se descarta y
+    lo que corre termina)."""
+    cola: ColaVoz = app.state.cola_voz
+    cola.abrir()
+    try:
+        yield
+    finally:
+        cola.cerrar()
+
+
 def crear_app(
     config: Configuracion,
     adaptadores: Adaptadores,
@@ -61,9 +83,13 @@ def crear_app(
     verificador_jwt: VerificadorJwt | None = None,
     conocimiento_asistente: Conocimiento | None = None,
     limitador_asistente: LimitadorAsistente | None = None,
+    motor_voz: MotorVoz | None = None,
+    limitador_voz: LimitadorVoz | None = None,
+    cola_voz: ColaVoz | None = None,
 ) -> FastAPI:
     """Fábrica única de la aplicación; las pruebas pasan dobles, un `VerificadorJwt` con JWKS estático y un conocimiento
-    de prueba. Sin conocimiento, el asistente carga el del paquete en la primera petición."""
+    de prueba. Sin conocimiento, el asistente carga el del paquete en la primera petición. Sin `motor_voz`, la voz se crea
+    desde la configuración sin cargar el modelo (lo carga `crear_app_desde_entorno`)."""
     app = FastAPI(
         title=TITULO,
         version=__version__,
@@ -71,6 +97,7 @@ def crear_app(
         docs_url=None,
         redoc_url=None,
         openapi_url="/openapi.json",
+        lifespan=ciclo_de_vida,
     )
     app.state.config = config
     app.state.adaptadores = adaptadores
@@ -86,6 +113,14 @@ def crear_app(
         diario=limites.diario,
     )
     app.state.roles_asistente = CacheRoles(adaptadores.roles)
+    voz = config.voz
+    app.state.motor_voz = motor_voz or MotorVoz.desde_configuracion(voz)
+    app.state.cola_voz = cola_voz or ColaVoz.desde_configuracion(voz)
+    app.state.limitador_voz = limitador_voz or LimitadorVoz(
+        caracteres_por_ventana=voz.caracteres_por_ventana,
+        ventana_segundos=voz.ventana_segundos,
+        caracteres_por_minuto=voz.caracteres_por_minuto,
+    )
     app.state.conocimiento_asistente = conocimiento_asistente
     # `add_middleware` inserta por fuera del anterior: el tope va primero para que CORS quede por fuera y sus 413 lleven
     # las cabeceras que el navegador exige para leerlos.
@@ -156,7 +191,10 @@ def crear_app_desde_entorno() -> FastAPI:
     conocimiento = cargar_conocimiento()
     _log.info("conocimiento del asistente version=%s fichas=%d rutas=%d", conocimiento.version, len(conocimiento.fichas), len(conocimiento.rutas))
     app = crear_app(config, crear_adaptadores(config), conocimiento_asistente=conocimiento)
-    app.state.poda_asistente = iniciar_poda((app.state.limitador_asistente, app.state.roles_asistente))
+    app.state.poda_asistente = iniciar_poda(
+        (app.state.limitador_asistente, app.state.roles_asistente, app.state.limitador_voz)
+    )
+    app.state.carga_voz = app.state.motor_voz.cargar_en_segundo_plano()
     return app
 
 
@@ -177,6 +215,7 @@ __all__ = [
     "CABECERAS_EXPUESTAS",
     "METODOS_CORS",
     "TITULO",
+    "ciclo_de_vida",
     "crear_adaptadores",
     "crear_app",
     "crear_app_desde_entorno",

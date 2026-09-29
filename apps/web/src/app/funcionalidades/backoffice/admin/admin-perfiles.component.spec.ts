@@ -31,6 +31,12 @@ const version = (id: string, clave: string, n: number, vigente: boolean): Versio
   vigenteHasta: vigente ? null : '2026-09-02T00:00:00Z',
 });
 
+/** Siete perfiles (un vigente y seis borradores), para ejercitar el máximo visible de 5 y la expansión. */
+const PERFILES_SIETE: PerfilEjecucionAdmin[] = [
+  perfil('v1', 'perfil-2026-09-v1', 'vigente'),
+  ...Array.from({ length: 6 }, (_, i) => perfil(`b${i}`, `perfil-2027-${i + 1}-v1`, 'borrador')),
+];
+
 const VERSIONES: Record<string, VersionConfiguracion[]> = {
   pipeline: [version('pipe-1', 'pipeline', 1, true)],
   pesos_senales: [version('pesos-2', 'pesos_senales', 2, true), version('pesos-1', 'pesos_senales', 1, false)],
@@ -143,6 +149,34 @@ describe('AdminPerfilesComponent', () => {
     expect(sinVigente.porTestid('aviso-sin-vigente')).not.toBeNull();
     await sinVigente.escribir('input-clave-perfil', 'perfil-2026-11-v1');
     expect(sinVigente.porTestid<HTMLButtonElement>('btn-crear-borrador')?.disabled).toBe(true);
+  });
+
+  it('abre con 5 perfiles y un control que declara el total', async () => {
+    const { porTestid } = await montar(true, servicios(PERFILES_SIETE));
+    expect(porTestid('tabla-perfiles-ejecucion')?.querySelectorAll('tbody tr')).toHaveLength(5);
+    expect(porTestid<HTMLButtonElement>('btn-expandir-perfiles')?.textContent).toContain('Mostrar todos (7)');
+  });
+
+  it('expandir alcanza el borrador 7 y su Publicar opera; comprimir vuelve a 5', async () => {
+    const { porTestid, pulsar, refrescar, admin } = await montar(true, servicios(PERFILES_SIETE));
+    await pulsar('btn-expandir-perfiles');
+    const filas = porTestid('tabla-perfiles-ejecucion')?.querySelectorAll('tbody tr');
+    expect(filas).toHaveLength(7);
+    const boton = filas?.[6]?.querySelector<HTMLButtonElement>('[data-testid="btn-publicar-perfil"]');
+    expect(boton).not.toBeNull();
+    boton?.click();
+    await refrescar();
+    await refrescar();
+    expect(admin.publicarPerfil).toHaveBeenCalledWith('b5');
+    await pulsar('btn-expandir-perfiles');
+    expect(porTestid('tabla-perfiles-ejecucion')?.querySelectorAll('tbody tr')).toHaveLength(5);
+  });
+
+  it('con 5 perfiles o menos no ofrece el control y el formulario sigue intacto', async () => {
+    const { porTestid } = await montar();
+    expect(porTestid('btn-expandir-perfiles')).toBeNull();
+    expect(porTestid('form-borrador-perfil')).not.toBeNull();
+    expect(porTestid('input-clave-perfil')).not.toBeNull();
   });
 
   it('sin perfiles muestra el estado vacío y un fallo de carga deja aviso', async () => {

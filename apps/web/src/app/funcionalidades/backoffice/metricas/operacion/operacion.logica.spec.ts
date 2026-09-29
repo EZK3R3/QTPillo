@@ -97,6 +97,7 @@ describe('operación: volumen, embudo y tiempos', () => {
     expect(filas[2]).toMatchObject({ total: 0 });
     expect(COLUMNAS_VOLUMEN.map((c) => c.clave)).toEqual(['dia', 'total', ...ESTADOS]);
     const opcion = opcionVolumen(D) as Opcion;
+    expect(opcion['legend']).toEqual({ show: false });
     expect(opcion.series[0]?.data).toEqual([3, 5, 0, 4, 6, 2, 4]);
     expect((opcion['xAxis'] as { data: unknown[] }).data).toHaveLength(7);
   });
@@ -126,6 +127,7 @@ describe('operación: volumen, embudo y tiempos', () => {
   it('gráfica del embudo: barras horizontales en orden, rampa de un tono y la conversión como etiqueta directa en el color del texto', () => {
     const paleta = { secuencial: ['s1', 's2', 's3', 's4', 's5', 's6'], texto: 'texto' };
     const opcion = opcionEmbudo(D, paleta) as Opcion & { yAxis: { type: string; inverse: boolean; data: string[] } };
+    expect(opcion['legend']).toEqual({ show: false });
     expect(opcion.yAxis).toMatchObject({ type: 'category', inverse: true, data: PASOS_EMBUDO.map((p) => p.etiqueta) });
     const serie = opcion.series[0] as unknown as { label: { color: string }; data: { value: number; itemStyle: { color: string }; label: { formatter: string } }[] };
     expect(serie.data.map((d) => d.value)).toEqual([24, 24, 19, 10]);

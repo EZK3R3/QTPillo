@@ -24,13 +24,13 @@ const AYUDA_FECHA: Readonly<Record<FechaElegida['origen'], string>> = {
   exif: 'Tomada de la foto (fecha y hora originales).',
   archivo: 'La foto no trae su fecha: usamos la del archivo. Corrígela si no es la hora del hecho.',
   ahora: 'La foto no trae su fecha: pusimos este momento. Corrígela si no es la hora del hecho.',
-  escenario: 'Fecha del escenario de demostración elegido.',
+  escenario: 'Fecha del ejemplo elegido: no es la de tu foto.',
   persona: 'Escrita por ti.',
 };
 
 /**
  * «Completa lo que falta» (galería, modo demo): la fecha y hora de la foto en la hora de Colombia (máximo, ahora) y
- * dónde ocurrió —la ubicación que trae la foto, la ubicación actual del teléfono, un escenario de demostración o el
+ * dónde ocurrió —la ubicación que trae la foto, la ubicación actual del teléfono, un escenario predefinido o el
  * centro de una ciudad del catálogo—. Cada valor lleva su procedencia; el componente emite `Completado` en cada cambio.
  * El GPS del teléfono se pide solo cuando la persona elige «Mi ubicación actual».
  */
@@ -80,7 +80,7 @@ const AYUDA_FECHA: Readonly<Record<FechaElegida['origen'], string>> = {
         }
         <label class="opcion">
           <input type="radio" name="fuente-ubicacion" value="escenario" data-testid="opcion-ubicacion-escenario" [checked]="fuente() === 'escenario'" (change)="elegirFuente('escenario')" />
-          <span>Escenario de demostración</span>
+          <span>Lugar y hora de ejemplo</span>
         </label>
         @if (fuente() === 'escenario') {
           <div class="sub">

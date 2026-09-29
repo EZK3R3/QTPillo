@@ -290,6 +290,26 @@ describe('AsistentePanelComponent', () => {
     expect(texto$($(el, 'asistente-aviso-accion'))).toContain('TalkBack');
   });
 
+  it('mientras la voz se prepara (preparando) el botón ya ofrece «Detener lectura» y un cambio de motor no lo apaga', async () => {
+    const { fixture, el } = await montar();
+    guiones.push(responde(texto('Hoy aplica.'), fin()));
+    await escribir(fixture, 'Pregunta');
+    let empezar!: (estado: string) => void;
+    lector.leerTexto.mockImplementationOnce(() => new Promise((r) => (empezar = r)));
+    $(el, 'btn-asistente-escuchar')!.click();
+    lector.estado.set('preparando');
+    await fixture.whenStable();
+    expect(texto$($(el, 'btn-asistente-escuchar'))).toBe('Detener lectura');
+    empezar('leyendo');
+    lector.estado.set('leyendo');
+    await fixture.whenStable();
+    lector.estado.set('preparando');
+    await fixture.whenStable();
+    expect(texto$($(el, 'btn-asistente-escuchar'))).toBe('Detener lectura');
+    $(el, 'btn-asistente-escuchar')!.click();
+    expect(lector.detener).toHaveBeenCalledTimes(1);
+  });
+
   it('Copiar copia el texto plano y confirma; si el navegador no deja, lo dice', async () => {
     const writeText = vi.fn(async (_texto: string) => undefined);
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });

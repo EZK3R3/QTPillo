@@ -1,84 +1,94 @@
-import { provideRouter } from '@angular/router';
-import { vi } from 'vitest';
-
-import { AdminSimulacionService, type AnalisisPendiente } from '../servicios/admin-simulacion.service';
 import { AdminSimulacionComponent } from './admin-simulacion.component';
-import { montarComponente, proveedorDialogo } from './pruebas-admin.fixtures';
+import {
+  ARISTAS_DIAGRAMA,
+  FRONTERAS_DIAGRAMA,
+  LEYENDA_DIAGRAMA,
+  NODOS_DIAGRAMA,
+  ordenNodos,
+} from './simulacion-diagrama.logica';
+import { PASOS_PIPELINE } from './simulacion-pipeline.logica';
+import { montarComponente } from './pruebas-admin.fixtures';
 
-const analisis = (n: number): AnalisisPendiente => ({
-  id: `0000000${n}-aaaa-4aaa-8aaa-aaaaaaaaaaaa`,
-  reporteId: `0000000${n}-bbbb-4bbb-8bbb-bbbbbbbbbbbb`,
-  version: 1,
-  creadoEn: '2026-09-15T10:00:00Z',
-});
-
-/** Uid de un autor que viajara en la fila: la tabla nunca lo muestra. */
-const UID_AUTOR = '0000000c-cccc-4ccc-8ccc-cccccccccccc';
-
-function servicioFalso(filas = [analisis(1), analisis(2)], hayMas = true) {
-  return { pendientes: vi.fn(async () => ({ filas, hayMas })), reservar: vi.fn(async () => undefined) };
-}
-
-async function montar(confirma = true, servicio = servicioFalso()) {
-  const montaje = await montarComponente(AdminSimulacionComponent, [provideRouter([]), proveedorDialogo(confirma), { provide: AdminSimulacionService, useValue: servicio }]);
-  return { ...montaje, servicio };
-}
+/** E6.2 — diagrama general del pipeline: estático, sin red y sin la reserva operativa anterior. */
+const montar = () => montarComponente(AdminSimulacionComponent, []);
 
 describe('AdminSimulacionComponent', () => {
-  it('muestra el aviso fijo de simulación, las corridas pendientes con enlace al expediente y la paginación', async () => {
-    const { porTestid, todos, servicio } = await montar();
-    expect(porTestid('aviso-simulacion')?.textContent).toMatch(/quedan como simulados/);
-    expect(servicio.pendientes).toHaveBeenCalledWith(0);
-    expect(porTestid('tabla-analisis-pendientes')?.querySelectorAll('tbody tr')).toHaveLength(2);
-    expect(porTestid('tabla-analisis-pendientes')?.querySelector('a')?.getAttribute('href')).toBe('/backoffice/00000001-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
-    expect(todos('btn-reservar-simulacion')).toHaveLength(2);
-    expect(porTestid<HTMLButtonElement>('btn-pagina-anterior')?.disabled).toBe(true);
-    expect(porTestid<HTMLButtonElement>('btn-pagina-siguiente')?.disabled).toBe(false);
+  it('pinta el diagrama como representación principal: fronteras, nodos en orden, aristas y leyenda', async () => {
+    const { raiz, porTestid, todos } = await montar();
+    expect(porTestid('aviso-pipeline-general')?.textContent).toMatch(/no el estado de un expediente ni un análisis en tiempo real/);
+    expect(porTestid('diagrama-pipeline')).not.toBeNull();
+    expect(todos('frontera-origen')).toHaveLength(1);
+    expect(raiz.querySelectorAll('[data-testid^="frontera-"]').length).toBe(FRONTERAS_DIAGRAMA.length);
+    const nodos = [...raiz.querySelectorAll<SVGGElement>('[data-testid^="nodo-"]')];
+    expect(nodos.map((n) => n.dataset['testid'])).toEqual(ordenNodos().map((id) => `nodo-${id}`));
+    expect(raiz.querySelectorAll('[data-testid^="arista-"]').length).toBe(ARISTAS_DIAGRAMA.length);
+    expect(porTestid('leyenda-diagrama')?.querySelectorAll('li')).toHaveLength(LEYENDA_DIAGRAMA.length);
   });
 
-  it('no muestra la columna «Autor» ni el uid del autor, ni en el texto ni en atributos como title (web.md §8)', async () => {
-    const conAutor = [{ ...analisis(1), autorId: UID_AUTOR } as AnalisisPendiente];
-    const { porTestid } = await montar(true, servicioFalso(conAutor, false));
-    const tabla = porTestid('tabla-analisis-pendientes');
-    expect([...(tabla?.querySelectorAll('th') ?? [])].map((th) => th.textContent?.trim())).not.toContain('Autor');
-    expect(tabla?.outerHTML).not.toContain(UID_AUTOR);
-    expect(tabla?.outerHTML).not.toContain(UID_AUTOR.slice(0, 8));
+  it('deja el diagrama antes que la descripción textual y colapsa la alternativa paso a paso', async () => {
+    const { raiz, porTestid } = await montar();
+    const diagrama = porTestid('diagrama-pipeline');
+    const aviso = porTestid('aviso-pipeline-general');
+    const textual = porTestid('descripcion-textual-pipeline');
+    expect(aviso && diagrama && aviso.compareDocumentPosition(diagrama) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(diagrama && textual && diagrama.compareDocumentPosition(textual) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(textual?.hasAttribute('open')).toBe(false);
+    expect(textual?.querySelector('[data-testid="guia-pipeline"]')).not.toBeNull();
+    const pasos = [...(textual?.querySelectorAll<HTMLElement>('[data-testid^="paso-pipeline-"]') ?? [])];
+    expect(pasos.map((p) => p.dataset['testid'])).toEqual(PASOS_PIPELINE.map((p) => `paso-pipeline-${p.id}`));
+    for (const paso of PASOS_PIPELINE) {
+      const ficha = textual?.querySelector(`[data-testid="paso-pipeline-${paso.id}"]`);
+      expect(ficha?.textContent, paso.id).toContain(paso.titulo);
+      expect(ficha?.textContent, paso.id).toContain(paso.queHace);
+      expect(ficha?.textContent, paso.id).toContain(paso.queNoHace);
+    }
+    expect(raiz).not.toBeNull();
   });
 
-  it('reservar confirma con el aviso de simulado, llama a la RPC y recarga la página', async () => {
-    const { todos, refrescar, porTestid, servicio } = await montar();
-    todos<HTMLButtonElement>('btn-reservar-simulacion')[0]?.click();
-    await refrescar();
-    await refrescar();
-    expect(servicio.reservar).toHaveBeenCalledWith('00000001-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
-    expect(porTestid('admin-aviso')?.textContent).toContain('reservada para el simulador');
-    expect(servicio.pendientes).toHaveBeenCalledTimes(2);
+  it('los nodos del SVG son enfocables por teclado y cada uno tiene su nombre accesible', async () => {
+    const { raiz } = await montar();
+    const nodos = [...raiz.querySelectorAll<SVGGElement>('[data-testid^="nodo-"]')];
+    expect(nodos).toHaveLength(NODOS_DIAGRAMA.length);
+    for (const nodo of nodos) {
+      expect(nodo.getAttribute('tabindex'), nodo.dataset['testid']).toBe('0');
+      expect(nodo.querySelector('title')?.textContent?.trim(), nodo.dataset['testid']).not.toBe('');
+    }
   });
 
-  it('cancelar no reserva; la paginación pide la página siguiente y vuelve', async () => {
-    const { todos, refrescar, pulsar, servicio } = await montar(false);
-    todos<HTMLButtonElement>('btn-reservar-simulacion')[0]?.click();
-    await refrescar();
-    expect(servicio.reservar).not.toHaveBeenCalled();
-    await pulsar('btn-pagina-siguiente');
-    expect(servicio.pendientes).toHaveBeenLastCalledWith(1);
-    await pulsar('btn-pagina-anterior');
-    expect(servicio.pendientes).toHaveBeenLastCalledWith(0);
+  it('elimina el simulador operativo: ni tabla de pendientes, ni reserva, ni su aviso', async () => {
+    const { raiz } = await montar();
+    expect(raiz.querySelector('[data-testid="btn-reservar-simulacion"]')).toBeNull();
+    expect(raiz.querySelector('[data-testid="tabla-analisis-pendientes"]')).toBeNull();
+    expect(raiz.querySelector('[data-testid="aviso-simulacion"]')).toBeNull();
+    expect(raiz.outerHTML).not.toContain('Reservar para simulación');
   });
 
-  it('una corrida que ya no es reservable se explica (ADM-NO-RESERVABLE)', async () => {
-    const servicio = servicioFalso();
-    servicio.reservar.mockRejectedValue({ code: '22023', message: 'analisis_no_reservable: solo se reserva una corrida pendiente del worker (en_proceso, worker)' });
-    const { todos, refrescar, porTestid } = await montar(true, servicio);
-    todos<HTMLButtonElement>('btn-reservar-simulacion')[0]?.click();
-    await refrescar();
-    await refrescar();
-    expect(porTestid('admin-aviso')?.textContent).toContain('ADM-NO-RESERVABLE');
+  it('el SVG inline no trae HEX, scripts, foreignObject ni manejadores en línea (CSP)', async () => {
+    const { raiz } = await montar();
+    const html = raiz.outerHTML;
+    expect(html).not.toMatch(/#[0-9a-fA-F]{3,6}\b/);
+    expect(html).not.toMatch(/<script/i);
+    expect(html).not.toMatch(/foreignObject/i);
+    expect(html).not.toMatch(/\son[a-z]+\s*=/i);
   });
 
-  it('sin corridas pendientes muestra el estado vacío y el aviso sigue visible', async () => {
-    const { porTestid } = await montar(true, servicioFalso([], false));
-    expect(porTestid('estado-vacio')?.textContent).toContain('Sin datos');
-    expect(porTestid('aviso-simulacion')).not.toBeNull();
+  it('ordena las fases con un h3 por paso bajo el h2 de la sección', async () => {
+    const { porTestid } = await montar();
+    expect(porTestid('seccion-admin-simulacion')?.querySelectorAll('h3')).toHaveLength(PASOS_PIPELINE.length);
+  });
+
+  it('si el diagrama no está disponible, avisa sin romper el resto del Backoffice', async () => {
+    // El builder de Angular no admite `vi.mock` sobre imports relativos: se vacía el modelo exportado y se
+    // restaura, para ejercitar la rama defensiva del componente sin tocar una dependencia inyectable.
+    const original = [...NODOS_DIAGRAMA];
+    const mutable = NODOS_DIAGRAMA as unknown as unknown[];
+    try {
+      mutable.splice(0, mutable.length);
+      const { porTestid } = await montar();
+      expect(porTestid('aviso-pipeline-no-disponible')?.textContent).toMatch(/resto del Backoffice/);
+      expect(porTestid('estado-vacio')?.textContent).toContain('Sin datos');
+    } finally {
+      mutable.push(...original);
+    }
   });
 });

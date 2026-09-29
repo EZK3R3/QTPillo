@@ -1,0 +1,12 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/voz_estado.v1.json",
+  "description": "Ejemplo VALIDO: la voz de QTPillo cargada con los valores por defecto de la API.",
+  "value": {
+    "version": 1,
+    "disponible": true,
+    "voz": "es_ES-carlfm-x_low",
+    "idioma": "es-ES",
+    "max_caracteres": 300,
+    "velocidades": [0.75, 1, 1.25]
+  }
+}

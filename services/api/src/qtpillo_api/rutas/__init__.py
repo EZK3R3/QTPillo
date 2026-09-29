@@ -1,4 +1,4 @@
-"""Las doce rutas de `/v1` y el manejador global de errores `problema.v1`.
+"""Las catorce rutas de `/v1` y el manejador global de errores `problema.v1`.
 
 | ruta | identidad | caso de uso |
 |---|---|---|
@@ -14,6 +14,8 @@
 | `GET /v1/integracion/expedientes/{numero_expediente}/integridad` | api key | `verificar_integridad_integracion` |
 | `GET /v1/integracion/estadisticas` | api key | `estadisticas` |
 | `POST /v1/asistente/respuestas` | pública; JWT opcional del personal | `preparar_turno` + `responder_asistente` |
+| `GET /v1/voz` | pública | `MotorVoz` (estado) |
+| `POST /v1/voz/audio` | pública; JWT opcional (identidad del límite) | `MotorVoz.sintetizar` |
 """
 
 from __future__ import annotations
@@ -26,10 +28,10 @@ PREFIJO = "/v1"
 def enrutador() -> APIRouter:
     """Router de `/v1`. Las rutas se importan aquí y no al cargar el paquete: así `qtpillo_api.rutas.errores` se puede
     importar desde `seguridad/` sin ciclo."""
-    from qtpillo_api.rutas import asistente, evidencias, integracion, reportes, salud, verificacion
+    from qtpillo_api.rutas import asistente, evidencias, integracion, reportes, salud, verificacion, voz
 
     raiz = APIRouter(prefix=PREFIJO)
-    for modulo in (salud, reportes, evidencias, verificacion, integracion, asistente):
+    for modulo in (salud, reportes, evidencias, verificacion, integracion, asistente, voz):
         raiz.include_router(modulo.router)
     return raiz
 

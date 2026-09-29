@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 
 import { GraficaComponent } from '../../../../compartido/graficas/grafica.component';
+import { GraficaIntervalosComponent } from '../../../../compartido/graficas/intervalos.component';
 import { TablaDatosComponent } from '../../../../compartido/graficas/tabla-datos.component';
 import { AvisoComponent } from '../../../../compartido/ui/aviso.component';
 import { EsqueletoComponent } from '../../../../compartido/ui/esqueleto.component';
@@ -20,9 +21,9 @@ import {
   filasTablaFraude,
   filasTablaLatencias,
   formatearValor,
+  intervalosLatencias,
   opcionClasificacion,
   opcionFraude,
-  opcionLatencias,
   procedenciaDe,
   sufijoOrigen,
   tarjetasEscalares,
@@ -38,15 +39,16 @@ import { ErrorMetricas, MetricasService, type MetasCargadas } from '../metricas.
 /**
  * Pestaña Benchmark de Evaluación: la última corrida de evaluación del origen y la partición (`evaluaciones_ultima`),
  * cada porcentaje con su n y comparado con las metas vigentes de `metas_reto` (cumple / no cumple / sin dato / sin meta).
- * `procedencia-corrida`, tarjetas `tarjeta-metrica-<familia>-<metrica>`, gráficas `grafica-fraude|clasificacion|latencias`
- * con su tabla y listas `metas-*`. Con `simulado`, sufijo «(simulado)», `data-origen` y un badge `aviso-simulado` en cada
- * tarjeta y gráfica. Cambiar el origen o la partición vacía lo mostrado antes de pedir; `recargas` (tras registrar o retirar
+ * `procedencia-corrida`, tarjetas `tarjeta-metrica-<familia>-<metrica>`, gráficas `grafica-fraude|clasificacion` con su
+ * tabla, `lista-latencias` (mancuernas p50–p95 por etapa en escala logarítmica, `intervalos-latencias`, más `tabla-latencias`)
+ * y listas `metas-*`. Con `simulado`, sufijo «(simulado)», `data-origen` y un badge `aviso-simulado` en cada tarjeta, gráfica
+ * y en la lista de latencias. Cambiar el origen o la partición vacía lo mostrado antes de pedir; `recargas` (tras registrar o retirar
  * una corrida) vuelve a pedir. Sin filas, `estado-vacio-metricas`: nunca ceros.
  */
 @Component({
   selector: 'qx-ultima-corrida',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AvisoComponent, EsqueletoComponent, EstadoVacioComponent, GraficaComponent, TablaDatosComponent],
+  imports: [AvisoComponent, EsqueletoComponent, EstadoVacioComponent, GraficaComponent, GraficaIntervalosComponent, TablaDatosComponent],
   template: `
     <div class="ultima">
       @if (error(); as e) {
@@ -138,12 +140,24 @@ import { ErrorMetricas, MetricasService, type MetasCargadas } from '../metricas.
 
         @if (porFamilia().latencia.length) {
           <div class="bloque" [attr.data-origen]="origen()">
-            <qx-grafica [opciones]="opcionLatencias()" [titulo]="'Latencias por etapa' + sufijo()" resumen="Latencias p50 y p95 por etapa del pipeline, en milisegundos" testid="grafica-latencias">
+            <section class="latencias" data-testid="lista-latencias" aria-labelledby="uc-titulo-latencias">
+              <h3 id="uc-titulo-latencias">Latencias por etapa{{ sufijo() }}</h3>
+              <p class="resumen">p50 y p95 por etapa del pipeline; el total va en su tarjeta.</p>
               @if (simulado()) {
                 <p class="badge-simulado" data-testid="aviso-simulado">Simulado: no es evidencia del reto</p>
               }
+              <qx-grafica-intervalos
+                [caption]="'Duración p50 (punto lleno) y p95 (punto hueco) por etapa, escala logarítmica' + sufijo()"
+                [filas]="intervalosLatencias()"
+                escala="log"
+                formato="ms"
+                [rotuloIntervalo]="null"
+                columnaEtiqueta="Etapa"
+                columnaValor="p50 · p95 · n"
+                testid="intervalos-latencias"
+              />
               <qx-tabla-datos caption="Latencias: p50, p95 y ejecuciones por etapa y total" [columnas]="columnasLatencias" [filas]="filasLatencias()" testid="tabla-latencias" />
-            </qx-grafica>
+            </section>
             <ul class="metas" aria-label="Metas de latencia" data-testid="metas-latencia">
               @for (m of metasLatencia(); track m.etiqueta) {
                 <li [attr.data-testid]="testidMeta(m.estado)" [attr.data-estado]="m.estado">{{ textoMeta(m) }}</li>
@@ -171,6 +185,9 @@ import { ErrorMetricas, MetricasService, type MetasCargadas } from '../metricas.
     .meta[data-estado='sin_dato'] { color: var(--qx-warning); }
     .badge-simulado { display: inline-block; align-self: flex-start; margin: 0; padding: 2px var(--qx-space-2); border-radius: var(--qx-radius-pill); background: var(--qx-warning-bg); color: var(--qx-warning); font-size: var(--qx-size-xs); font-weight: var(--qx-weight-bold); }
     .bloque { display: flex; flex-direction: column; gap: var(--qx-space-2); padding: var(--qx-space-3); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius); }
+    .latencias { display: flex; flex-direction: column; gap: var(--qx-space-2); }
+    .latencias h3 { margin: 0; font-size: var(--qx-size-body); color: var(--qx-text); }
+    .resumen { margin: 0; font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
     .metas { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--qx-space-2); font-size: var(--qx-size-xs); }
     .metas li { padding: 2px var(--qx-space-2); border-radius: var(--qx-radius-pill); background: var(--qx-neutral-bg); color: var(--qx-text-body); }
     .metas li[data-estado='cumple'] { background: var(--qx-success-bg); color: var(--qx-success); }
@@ -212,7 +229,7 @@ export class UltimaCorridaComponent {
   protected readonly opcionClasificacion = computed(() => opcionClasificacion(this.porFamilia().clasificacion));
   protected readonly filasClasificacion = computed(() => filasTablaClasificacion(this.porFamilia().clasificacion));
   protected readonly metasClasificacion = computed(() => evaluarMetasFamilia(this.filas(), this.metas(), 'clasificacion'));
-  protected readonly opcionLatencias = computed(() => opcionLatencias(this.porFamilia().latencia));
+  protected readonly intervalosLatencias = computed(() => intervalosLatencias(this.porFamilia().latencia));
   protected readonly filasLatencias = computed(() => filasTablaLatencias(this.porFamilia().latencia));
   protected readonly metasLatencia = computed(() => evaluarMetasFamilia(this.filas(), this.metas(), 'latencia'));
   protected readonly fraseVacia = computed(

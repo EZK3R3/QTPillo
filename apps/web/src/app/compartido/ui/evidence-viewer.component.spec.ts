@@ -84,8 +84,15 @@ describe('EvidenceViewerComponent', () => {
     expect(original?.getAttribute('aria-disabled')).toBe('true');
     expect(original?.getAttribute('aria-selected')).toBe('false');
     expect(original?.getAttribute('tabindex')).toBe('-1');
-    expect(porTestid('aviso-original')?.textContent).toContain('El original contiene datos personales');
-    expect(porTestid('aviso-original')?.textContent).toContain('contactá a administración');
+    // Aviso compacto, nunca solo icono: «Original:» + texto breve; la instrucción completa, a demanda.
+    expect(porTestid('aviso-original')?.textContent).toContain('contiene datos personales');
+    expect(porTestid('btn-detalle-original')?.getAttribute('aria-expanded')).toBe('false');
+    expect(porTestid('instruccion-original')).toBeNull();
+    porTestid('btn-detalle-original')?.click();
+    await refrescar();
+    expect(porTestid('btn-detalle-original')?.getAttribute('aria-expanded')).toBe('true');
+    expect(porTestid('instruccion-original')?.textContent).toContain('contactá a administración');
+    expect(porTestid('instruccion-original')?.textContent).toContain('indicá el número de expediente');
 
     original?.click();
     await refrescar();
@@ -140,6 +147,9 @@ describe('EvidenceViewerComponent', () => {
     porTestid('toggle-overlays')?.click();
     await refrescar();
     expect(porTestid('capas-visor')).toBeNull();
+    // Capas apagadas: sin trazos ni interruptores, pero la leyenda de hallazgos permanece y la nota lo dice.
+    expect(porTestid('nota-capas')?.textContent).toBe('Trazos ocultos. La lista de hallazgos permanece visible.');
+    expect(todos('deteccion').length).toBeGreaterThan(0);
   });
 
   it('sin imagen protegida avisa y nunca cae al original', async () => {
@@ -208,7 +218,9 @@ describe('EvidenceViewerComponent', () => {
       const { fixture, porTestid, refrescar, salidas } = await pintar([vista()], { originalDisponible: true });
       const original = porTestid('tab-original');
       expect(original?.getAttribute('aria-disabled')).toBeNull();
-      expect(porTestid('aviso-original')?.textContent).toContain('Si es indispensable para revisar este caso');
+      porTestid('btn-detalle-original')?.click();
+      await refrescar();
+      expect(porTestid('instruccion-original')?.textContent).toContain('Si es indispensable para revisar este caso');
 
       original?.click();
       await refrescar();

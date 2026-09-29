@@ -3,7 +3,7 @@ import publicasInvalidas from '@contratos/examples/estadisticas_publicas.v1.inva
 import publicasValidas from '@contratos/examples/estadisticas_publicas.v1.valido.json';
 import { vi } from 'vitest';
 
-import { SupabaseService } from '../../compartido/clientes/supabase.service';
+import { SupabaseService } from '../clientes/supabase.service';
 import { ErrorCifras, EstadisticasPublicasService, FUENTE_ESTADISTICAS_PUBLICAS, VIGENCIA_LECTURA_MS, type FuenteEstadisticas } from './estadisticas-publicas.service';
 
 function montar(fuente: FuenteEstadisticas) {

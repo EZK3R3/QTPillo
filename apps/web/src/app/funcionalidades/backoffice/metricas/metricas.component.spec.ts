@@ -512,7 +512,14 @@ describe('MetricasComponent — Benchmark (la última corrida)', () => {
 
     expect(porTestid('grafica-fraude')?.querySelector('figcaption')).not.toBeNull();
     expect(porTestid('grafica-clasificacion')).not.toBeNull();
-    expect(porTestid('grafica-latencias')).not.toBeNull();
+    expect(porTestid('lista-latencias')).not.toBeNull();
+    expect(porTestid('grafica-latencias')).toBeNull();
+    // La lista expone las cifras por etapa sin hover: p50, p95 y n de clasificacion_vlm.
+    const latencias = porTestid('lista-latencias');
+    expect(latencias?.textContent).toContain('p50 900 ms');
+    expect(latencias?.textContent).toContain('p95 2.500 ms');
+    expect(latencias?.textContent).toContain('n 45');
+    expect(raiz.querySelector('h1')?.textContent?.trim()).toBe('Métricas de la aplicación');
     expect(porTestid('tabla-fraude-alternar')).not.toBeNull();
     // Meta de latencia p95 · clasificacion_vlm (5.000 ms) frente a 2.500 ms medidos: cumple.
     expect(porTestid('metas-latencia')?.querySelector('[data-testid="meta-cumple"]')).not.toBeNull();
@@ -538,7 +545,8 @@ describe('MetricasComponent — Benchmark (la última corrida)', () => {
 
     const panel = raiz.querySelector<HTMLElement>('#panel-benchmark')!;
     const tarjetas = [...panel.querySelectorAll('[data-testid^="tarjeta-metrica-"]')];
-    const graficas = ['grafica-fraude', 'grafica-clasificacion', 'grafica-latencias'].map((id) => porTestid(id));
+    const graficas = ['grafica-fraude', 'grafica-clasificacion'].map((id) => porTestid(id));
+    const latencias = porTestid('lista-latencias');
     expect(tarjetas.length).toBeGreaterThan(0);
     for (const t of tarjetas) {
       expect(t.querySelector('[data-testid="aviso-simulado"]')).not.toBeNull();
@@ -549,7 +557,10 @@ describe('MetricasComponent — Benchmark (la última corrida)', () => {
       expect(g?.querySelector('[data-testid="aviso-simulado"]')).not.toBeNull();
       expect(g?.querySelector('figcaption')?.textContent).toContain('(simulado)');
     }
-    expect(panel.querySelectorAll('[data-testid="aviso-simulado"]').length).toBe(tarjetas.length + graficas.length);
+    // La lista de latencias no es una gráfica ECharts, pero conserva su badge y su título con sufijo.
+    expect(latencias?.querySelector('[data-testid="aviso-simulado"]')).not.toBeNull();
+    expect(latencias?.querySelector('h3')?.textContent).toContain('(simulado)');
+    expect(panel.querySelectorAll('[data-testid="aviso-simulado"]').length).toBe(tarjetas.length + graficas.length + 1);
     expect(raiz.querySelectorAll('[data-origen="real"]')).toHaveLength(0);
   });
 
