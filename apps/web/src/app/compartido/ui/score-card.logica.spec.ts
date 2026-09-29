@@ -3,15 +3,21 @@ import esquema from '@contratos/schemas/score_card.v3.json';
 
 import { scoreCardSintetica } from './score-card.fixtures';
 import {
+  COMPROBACION_SIN_NOMBRE,
+  ETIQUETA_MOTIVO_OMISION,
+  NOMBRE_COMPROBACION,
   TOLERANCIA_SCORE_BRUTO,
   type EvidenciaScore,
   bandaDeScore,
   esScoreCardV3,
   evidenciaDeterminante,
   frasePrincipal,
+  nombreComprobacion,
   ordenarPorPenalizacion,
   presentarBanda,
   presentarDecisionUmbral,
+  resolverOmitidasEvidencia,
+  resolverOmitidasGlobal,
   resumirFamilias,
   variableFamilia,
   verificarAritmetica,
@@ -347,5 +353,112 @@ describe('familias, determinante y frase', () => {
     expect(esScoreCardV3({ ...fixture(), version: 2 })).toBe(false);
     expect(esScoreCardV3({ version: 3, score: 1 })).toBe(false);
     expect(esScoreCardV3(null)).toBe(false);
+  });
+});
+
+describe('comprobaciones no evaluadas (vocabulario y resolución)', () => {
+  function evidencia(
+    senales: Senal[],
+    omitidas: EvidenciaScore['omitidas'],
+    orden = 1,
+  ): EvidenciaScore {
+    return {
+      evidencia_id: EV1,
+      orden,
+      score: 50,
+      score_bruto: 50,
+      decision_umbral: 'revisar',
+      probabilidad_plagio: null,
+      senales_evaluadas: senales.filter((s) => s.estado_evaluacion === 'evaluada').length,
+      confianza_media: null,
+      senales,
+      vetos: [],
+      omitidas,
+    };
+  }
+
+  const noEvaluada = (
+    clave: string,
+    estado: 'omitida' | 'fallida',
+    motivo: Senal['motivo_omision'],
+  ): Senal =>
+    senal({
+      clave,
+      familia: 'captura',
+      estado_evaluacion: estado,
+      motivo_omision: motivo,
+      valor: null,
+      valor_bool: null,
+      puntaje: null,
+      confianza: null,
+      peso: 0,
+      contribucion: 0,
+      penalizacion: 0,
+    });
+
+  it('resuelve el nombre legible de las claves del catálogo y de los alias legacy, con fallback genérico', () => {
+    expect(nombreComprobacion('moire_fft')).toBe('Recaptura de pantalla');
+    expect(nombreComprobacion('recaptura_moire')).toBe('Recaptura de pantalla');
+    expect(nombreComprobacion('splicing_trufor')).toBe('Manipulación local (ruido)');
+    expect(nombreComprobacion('clave_inexistente_xyz')).toBe(COMPROBACION_SIN_NOMBRE);
+    expect(NOMBRE_COMPROBACION).not.toHaveProperty('clave_inexistente_xyz');
+  });
+
+  it('cubre todas las claves del catálogo vigente y `sha256_dup` (lote 35)', () => {
+    const catalogo = [
+      'ia_generada_prob', 'moire_fft', 'trufor_prob', 'splicing_prob', 'embedding_near_dup',
+      'phash_dup', 'sha256_dup', 'gps_en_ciudad', 'hora_vs_sol', 'exif_gps_desvio',
+      'clima_coherente', 'osm_coherente', 'hash_coincide', 'captura_en_vivo', 'precision_gps',
+      'exif_consistente', 'c2pa_valida', 'calidad_imagen',
+    ];
+    for (const clave of catalogo) expect(nombreComprobacion(clave)).not.toBe(COMPROBACION_SIN_NOMBRE);
+    expect(nombreComprobacion('sha256_dup')).toBe('Coincidencia exacta');
+  });
+
+  it('por evidencia: junta el estado real de cada señal, traduce el motivo y ordena por nombre (es-CO)', () => {
+    const ev = evidencia(
+      [noEvaluada('moire_fft', 'omitida', 'dato_ausente'), noEvaluada('hash_coincide', 'fallida', 'recurso_no_accesible')],
+      [{ clave: 'moire_fft', motivo: 'dato_ausente' }, { clave: 'hash_coincide', motivo: 'recurso_no_accesible' }],
+    );
+    expect(resolverOmitidasEvidencia(ev)).toEqual([
+      { nombre: 'Integridad en tránsito', motivo: 'Recurso no accesible', estado: 'fallida', orden: 1 },
+      { nombre: 'Recaptura de pantalla', motivo: 'Dato ausente', estado: 'omitida', orden: 1 },
+    ]);
+  });
+
+  it('por evidencia: sin señal asociada cae a `omitida` con nombre genérico, sin exponer la clave', () => {
+    const ev = evidencia(
+      [senal({ clave: 'ia_generada_prob', familia: 'ia_generada' })],
+      [{ clave: 'zz_nueva_99', motivo: 'dato_ausente' }],
+    );
+    const vistas = resolverOmitidasEvidencia(ev);
+    expect(vistas).toEqual([
+      { nombre: COMPROBACION_SIN_NOMBRE, motivo: ETIQUETA_MOTIVO_OMISION.dato_ausente, estado: 'omitida', orden: 1 },
+    ]);
+    expect(JSON.stringify(vistas)).not.toContain('zz_nueva_99');
+  });
+
+  it('global (GAP 1): si la misma clave está omitida en una evidencia y fallida en otra, prevalece Fallida', () => {
+    const card = fixture();
+    const ev1 = card.evidencias[0];
+    const ev2 = card.evidencias[1];
+    if (!ev1 || !ev2) throw new Error('fixture');
+    card.omitidas = [{ clave: 'hash_coincide', motivo: 'dato_ausente' }];
+    ev1.senales.push(noEvaluada('hash_coincide', 'omitida', 'dato_ausente'));
+    ev2.senales.push(noEvaluada('hash_coincide', 'fallida', 'recurso_no_accesible'));
+    expect(resolverOmitidasGlobal(card)).toEqual([
+      { nombre: 'Integridad en tránsito', motivo: 'Dato ausente', estado: 'fallida', orden: null },
+    ]);
+  });
+
+  it('global: cuatro omitidas con el mismo motivo no colapsan en un solo ítem', () => {
+    const claves = ['moire_fft', 'trufor_prob', 'phash_dup', 'hash_coincide'];
+    const card = fixture();
+    card.omitidas = claves.map((clave) => ({ clave, motivo: 'dato_ausente' as const }));
+    const vistas = resolverOmitidasGlobal(card);
+    expect(vistas).toHaveLength(4);
+    expect(new Set(vistas.map((v) => v.nombre)).size).toBe(4);
+    expect(vistas.every((v) => v.motivo === ETIQUETA_MOTIVO_OMISION.dato_ausente && v.estado === 'omitida')).toBe(true);
+    expect(JSON.stringify(vistas)).not.toContain('moire_fft');
   });
 });

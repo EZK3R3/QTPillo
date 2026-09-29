@@ -11,7 +11,10 @@ import {
   frasePrincipal,
   ordenarPorPenalizacion,
   presentarBanda,
+  resolverOmitidasEvidencia,
+  resolverOmitidasGlobal,
   resumirFamilias,
+  type OmitidaVista,
   variableFamilia,
   verificarAritmetica,
 } from './score-card.logica';
@@ -20,11 +23,6 @@ import { SignalChipComponent } from './signal-chip.component';
 interface VetoVista {
   /** Explicación humana de la comprobación que impuso el tope (nunca la clave técnica). */
   readonly explicacion: string;
-  readonly orden: number | null;
-}
-
-interface OmitidaVista {
-  readonly motivo: string;
   readonly orden: number | null;
 }
 
@@ -44,6 +42,14 @@ interface OmitidaVista {
       <div class="total">
         <span class="numero" data-testid="score-total">{{ fmt(card().score, 0) }}</span>
         <span class="sobre">/100</span>
+        <button
+          type="button"
+          class="ayuda"
+          aria-label="Qué significa la puntuación global"
+          aria-describedby="sc-ayuda-global"
+          data-testid="score-ayuda-boton"
+        >?</button>
+        <span id="sc-ayuda-global" role="tooltip" class="tooltip" data-testid="score-ayuda-tooltip">Puntuación global de la evaluación. Índice heurístico de 0 a 100 sobre las comprobaciones evaluadas, ponderado por el perfil de análisis. No es un porcentaje de acierto del análisis, ni un porcentaje de autenticidad de la imagen, ni una probabilidad de fraude.</span>
         <span class="banda" [attr.data-tono]="banda().tono" [title]="banda().detalle" data-testid="score-banda">{{ banda().etiqueta }}</span>
       </div>
       <div class="barra" role="img" [attr.aria-label]="descripcionBarra()">
@@ -191,11 +197,11 @@ interface OmitidaVista {
         }
       </section>
       <section class="bloque" data-testid="score-omitidas" aria-labelledby="sc-omitidas">
-        <h3 id="sc-omitidas" class="subtitulo">Comprobaciones que no pudieron realizarse</h3>
+        <h3 id="sc-omitidas" class="subtitulo">Comprobaciones no evaluadas</h3>
         @if (omitidas().length) {
           <ul>
             @for (o of omitidas(); track $index) {
-              <li>{{ o.motivo }}@if (o.orden !== null) { · evidencia {{ o.orden }} }</li>
+              <li>{{ o.nombre }} — {{ o.motivo }} · {{ o.estado === 'fallida' ? 'Fallida' : 'Omitida' }}@if (o.orden !== null) { · evidencia {{ o.orden }} }</li>
             }
           </ul>
         } @else {
@@ -206,9 +212,25 @@ interface OmitidaVista {
   `,
   styles: `
     :host { display: flex; flex-direction: column; gap: var(--qx-space-3); font-size: var(--qx-size-sm); }
-    .total { display: flex; align-items: baseline; gap: var(--qx-space-2); flex-wrap: wrap; }
+    .total { position: relative; display: flex; align-items: baseline; gap: var(--qx-space-2); flex-wrap: wrap; }
     .numero { font: var(--qx-weight-bold) var(--qx-size-display) / 1 var(--qx-font); color: var(--qx-text); }
     .sobre { color: var(--qx-text-muted); }
+    /* Ayuda sutil junto al número global: solo el «?» en reposo; el texto completo aparece en hover y foco. */
+    .ayuda {
+      align-self: center; width: 20px; min-width: 20px; height: 20px; min-height: 20px; padding: 0;
+      border: 1px solid var(--qx-border-soft); border-radius: 50%; background: var(--qx-bg);
+      color: var(--qx-text-muted); cursor: help; font-size: var(--qx-size-xs); line-height: 1;
+      font-weight: var(--qx-weight-bold);
+    }
+    .ayuda:hover, .ayuda:focus-visible { border-color: var(--qx-text-link); color: var(--qx-text-link); }
+    .tooltip {
+      position: absolute; top: calc(100% + 4px); left: 0; z-index: 5; max-width: 32rem; margin: 0;
+      padding: var(--qx-space-2); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius-sm);
+      background: var(--qx-bg-subtle); color: var(--qx-text-body); font-size: var(--qx-size-xs);
+      opacity: 0; visibility: hidden;
+    }
+    /* El texto completo aparece al pasar el mouse y al enfocar con teclado, nunca solo con el title nativo. */
+    .ayuda:hover + .tooltip, .ayuda:focus-visible + .tooltip { opacity: 1; visibility: visible; }
     .banda { padding: 2px var(--qx-space-2); border-radius: var(--qx-radius-pill); font-weight: var(--qx-weight-bold); font-size: var(--qx-size-xs); }
     [data-tono='danger'].banda { background: var(--qx-danger-bg); color: var(--qx-danger); }
     [data-tono='warning'].banda { background: var(--qx-warning-bg); color: var(--qx-warning); }
@@ -250,7 +272,10 @@ interface OmitidaVista {
     .bloques { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--qx-space-3); }
     .bloque { padding: var(--qx-space-2) var(--qx-space-3); border-radius: var(--qx-radius); background: var(--qx-bg-subtle); }
     .bloque ul { margin: var(--qx-space-1) 0 0; padding-left: var(--qx-space-4); }
-    @media (max-width: 767.98px) { .selector button { min-height: var(--qx-tap-min); } }
+    @media (max-width: 767.98px) {
+      .selector button { min-height: var(--qx-tap-min); }
+      .ayuda { width: var(--qx-tap-min); min-width: var(--qx-tap-min); height: var(--qx-tap-min); min-height: var(--qx-tap-min); }
+    }
   `,
 })
 export class ScoreCardComponent {
@@ -300,8 +325,7 @@ export class ScoreCardComponent {
 
   protected readonly omitidas = computed<OmitidaVista[]>(() => {
     const ev = this.evidenciaActual();
-    const lista = ev ? ev.omitidas : this.card().omitidas;
-    return lista.map((o) => ({ motivo: ETIQUETA_MOTIVO_OMISION[o.motivo] ?? o.motivo, orden: ev ? ev.orden : null }));
+    return ev ? resolverOmitidasEvidencia(ev) : resolverOmitidasGlobal(this.card());
   });
 
   protected elegir(evidenciaId: string | null): void {
