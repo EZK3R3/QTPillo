@@ -59,15 +59,24 @@ en codigo (sin env). El umbral de rostro vigente se plomea hasta el
 runtime aislado (`inferir_par(..., umbral_rostro=...)` →
 `pedido["umbral_rostro"]`) para que el hijo y la banda fail-closed del
 padre usen el MISMO umbral; el umbral y la expansion de **placas quedan
-intactos** (congelados). Sin fotos reales ni detector local no se fijan
-valores nuevos: se conservan los de arranque. El umbral de rostro del
-padre se fija en `0.67416` para re-expresar el umbral efectivo ACTUAL del
-hijo (`UMBRAL_ROSTRO_DEFAULT=0.67416`): el plomeo no cambia el
-comportamiento hasta la calibracion con evidencia (T4) y la banda
-fail-closed (`PISO_RUIDO 0.30 <= score < 0.67416`) queda inerte porque el
-hijo no emite por debajo de 0.67416. Se conservan `PISO_RUIDO 0.30 /
-EXPANSION_BBOX 0.0` y el harness emite `sin evidencia de calibración` (exit != 0,
-sin `informe.json` inventado; solo `informe.md` minimo con la causa).
+intactos** (congelados).
+
+### Decision de operador: rostro `0.404496` (HF-umbral-rostro-parciales)
+
+El umbral efectivo de rostro es hoy `0.404496`, por **decision de operador
+sin evidencia de calibracion** (hotfix `HF-umbral-rostro-parciales`): el
+detector no reconocia caras parciales / ocluidas (media cara, perfil,
+oclusion por mano u objeto) y no las difuminaba, asi que se reduce el
+umbral 40% respecto del valor previo `0.67416` para recuperarlas. **No es
+un valor calibrado con fotos** y ya NO re-expresa el default del hijo
+(`UMBRAL_ROSTRO_DEFAULT=0.67416`, camera-rgb, que sigue siendo el fallback
+oficial del runtime aislado): el plomeo manda su propio valor. La decision
+aplica solo a imagenes nuevas; no se reprocesan reportes ya procesados. La
+banda fail-closed (`PISO_RUIDO 0.30 <= score < 0.404496`) queda inerte
+porque el hijo filtra con el mismo umbral y no emite por debajo de el. Se
+conservan `PISO_RUIDO 0.30 / EXPANSION_BBOX 0.0` y el harness sigue
+emitiendo `sin evidencia de calibración` cuando no hay fotos (exit != 0, sin
+`informe.json` inventado; solo `informe.md` minimo con la causa).
 
 ### Protocolo de revision humana (mandante; conteo solo apoyo)
 
@@ -86,9 +95,10 @@ en codigo con comentario `# CALIBRADO CA-neuralmask-recall-caras-parciales
 - Recall rostros / placas: no aplica.
 - Falsos negativos: no aplica.
 - Latencia p50 / p95: no aplica.
-- `UMBRALES_VERSION` efectivo: `gen2` (`rostro 0.67416` — umbral efectivo
-  actual del hijo preservado por plomeo, `placa 0.50`); `PISO_RUIDO 0.30`;
-  `EXPANSION_BBOX 0.0` (valores de arranque, sin calibrar).
+- `UMBRALES_VERSION` efectivo: `gen2` (`rostro 0.404496` — decision de
+  operador sin evidencia de calibracion, HF-umbral-rostro-parciales, no el
+  default del hijo; `placa 0.50`); `PISO_RUIDO 0.30`; `EXPANSION_BBOX 0.0`.
 - Veredicto: **sin evidencia de calibración** — causa: sin fotos / detector
-  local no disponible. No se fijaron valores nuevos ni se relajo la
-  proteccion en silencio.
+  local no disponible. El umbral de rostro `0.404496` no es un valor
+  calibrado: es una decision de operador (HF-umbral-rostro-parciales) trazada
+  aqui, no una relajacion silenciosa.

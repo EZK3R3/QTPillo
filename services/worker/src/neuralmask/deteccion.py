@@ -51,16 +51,18 @@ MODELO_VERSION = "gen2"
 CLASES_PERMITIDAS = ("rostro", "placa")
 BACKEND_UNICO = "egoblur-jit"
 
-# Umbrales de sensibilidad por version (en codigo, no por env). En la rama sin
-# evidencia de calibracion (CA-neuralmask-recall-caras-parciales) NO se fijan
-# valores nuevos: `rostro` re-expresa el umbral efectivo ACTUAL del hijo
-# (`UMBRAL_ROSTRO_DEFAULT=0.67416`, default oficial camera-rgb) para que el
-# plomeo `_inferencia_crudos()` -> `inferir_par(umbral_rostro=...)` NO cambie
-# el comportamiento hasta que T4 calibre con evidencia. Hijo y banda
-# fail-closed de `_aplicar_umbrales()` usan el MISMO umbral (evita el gotcha
-# #6916); la banda (PISO_RUIDO <= score < 0.67416) queda inerte porque el hijo
-# no emite por debajo de 0.67416. El umbral de placa no se toca (congelado).
-UMBRALES_POR_VERSION = {"gen2": {"rostro": 0.67416, "placa": 0.50}}
+# Umbrales de sensibilidad por version (en codigo, no por env). El umbral de
+# rostro es una DECISION DE OPERADOR sin evidencia de calibracion
+# (HF-umbral-rostro-parciales): se reduce 40% respecto del default oficial del
+# hijo (`UMBRAL_ROSTRO_DEFAULT=0.67416`, camera-rgb) para recuperar caras
+# parciales / ocluidas que quedaban filtradas. NO es un valor calibrado con
+# fotos. Aplica solo a imagenes nuevas; no se reprocesan reportes ya
+# procesados. El plomeo `_inferencia_crudos()` -> `inferir_par(umbral_rostro=
+# ...)` manda este valor al hijo, que filtra con el MISMO umbral que la banda
+# fail-closed de `_aplicar_umbrales()` (evita el gotcha #6916); la banda
+# (PISO_RUIDO <= score < 0.404496) queda inerte porque el hijo no emite por
+# debajo de 0.404496. El umbral de placa no se toca (congelado).
+UMBRALES_POR_VERSION = {"gen2": {"rostro": 0.404496, "placa": 0.50}}
 PISO_RUIDO = 0.30
 EXPANSION_BBOX = 0.0
 

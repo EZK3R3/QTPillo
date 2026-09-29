@@ -1357,7 +1357,7 @@ class TestDeteccionLocal(unittest.TestCase):
         self.assertFalse(validar_detecciones([det]))
 
     def test_deteccion_dudosa_fail_closed(self):
-        """Confianza en [0.30, 0.67416): SALIDA_INVALIDA, jamas vacio exitoso."""
+        """Confianza en [0.30, 0.404496): SALIDA_INVALIDA, jamas vacio exitoso."""
         import neuralmask.deteccion as det
 
         with self.assertRaises(det.NeuralMaskError) as ctx:
@@ -1555,13 +1555,13 @@ class TestDeteccionLocal(unittest.TestCase):
                 os.environ["NEURALMASK_BACKEND"] = anterior
 
     def test_deteccion_constantes_versionadas(self):
-        """Rama sin evidencia (CA-neuralmask-recall-caras-parciales): se
-        conservan los valores de arranque; no se fijan valores calibrados sin
-        fotos/detector."""
+        """Constantes versionadas en codigo. `rostro` es decision de operador
+        (HF-umbral-rostro-parciales, -40% sin evidencia de calibracion); placa,
+        piso y expansion quedan congelados."""
         import neuralmask.deteccion as det
 
         self.assertEqual(det.UMBRALES_POR_VERSION,
-                         {"gen2": {"rostro": 0.67416, "placa": 0.50}})
+                         {"gen2": {"rostro": 0.404496, "placa": 0.50}})
         self.assertEqual(det.PISO_RUIDO, 0.30)
         self.assertEqual(det.EXPANSION_BBOX, 0.0)
         self.assertEqual(det.MODELO_CLAVE, "redaccion-egoblur-gen2")
@@ -1615,7 +1615,7 @@ class TestDeteccionLocal(unittest.TestCase):
         import neuralmask.deteccion as det
 
         umbral = det.UMBRALES_POR_VERSION["gen2"]["rostro"]
-        self.assertEqual(umbral, 0.67416)
+        self.assertEqual(umbral, 0.404496)
         with self.assertRaises(det.NeuralMaskError) as ctx:
             det._aplicar_umbrales([_crudo(confianza=umbral - 1e-4)],
                                   modelo_version="gen2", ref="ref-banda")
@@ -1625,14 +1625,16 @@ class TestDeteccionLocal(unittest.TestCase):
                                        modelo_version="gen2", ref="ref-banda-ok")
         self.assertEqual(len(supera), 1)
 
-    def test_plomeo_conserva_umbral_efectivo_actual(self):
-        """Plomeo sin evidencia: NO cambia el umbral efectivo del hijo.
+    def test_plomeo_no_re_expresa_default_del_hijo(self):
+        """Plomeo de operador: el padre manda su propio umbral, distinto del
+        default oficial del hijo.
 
-        El umbral de rostro del padre re-expresa `UMBRAL_ROSTRO_DEFAULT`
-        (0.67416), asi el plomeo `_inferencia_crudos -> inferir_par
-        (umbral_rostro=...)` conserva el comportamiento actual y la banda
-        fail-closed (`PISO_RUIDO <= score < 0.67416`) queda inerte porque el
-        hijo no emite por debajo de 0.67416.
+        `HF-umbral-rostro-parciales` fija `rostro=0.404496` (decision de
+        operador, -40% sin evidencia de calibracion): el plomeo
+        `_inferencia_crudos -> inferir_par(umbral_rostro=...)` YA NO re-expresa
+        `UMBRAL_ROSTRO_DEFAULT` (0.67416); manda su propio valor y el hijo
+        filtra con el. La banda fail-closed (`PISO_RUIDO <= score < 0.404496`)
+        queda inerte porque el hijo tampoco emite por debajo de 0.404496.
         """
         import importlib.util
 
@@ -1645,8 +1647,9 @@ class TestDeteccionLocal(unittest.TestCase):
         modulo = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(modulo)
         umbral_padre = det.UMBRALES_POR_VERSION["gen2"]["rostro"]
-        self.assertEqual(umbral_padre, 0.67416)
-        self.assertEqual(umbral_padre, modulo.UMBRAL_ROSTRO_DEFAULT)
+        self.assertEqual(umbral_padre, 0.404496)
+        self.assertNotEqual(umbral_padre, modulo.UMBRAL_ROSTRO_DEFAULT)
+        self.assertEqual(modulo.UMBRAL_ROSTRO_DEFAULT, 0.67416)
         self.assertLess(det.PISO_RUIDO, umbral_padre)
 
     def test_inferencia_crudos_plomea_umbral_rostro(self):
@@ -1671,8 +1674,8 @@ class TestDeteccionLocal(unittest.TestCase):
         self.assertEqual(
             capturado.get("umbral_rostro"),
             det.UMBRALES_POR_VERSION["gen2"]["rostro"])
-        # Sin evidencia el plomeo conserva el umbral efectivo del hijo.
-        self.assertEqual(capturado.get("umbral_rostro"), 0.67416)
+        # Decision de operador: el plomeo manda su umbral, no el default del hijo.
+        self.assertEqual(capturado.get("umbral_rostro"), 0.404496)
         self.assertNotIn("umbral_placa", capturado)
 
     def test_deteccion_sin_env_de_umbrales(self):
