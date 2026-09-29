@@ -185,7 +185,20 @@
 @media (min-width: 1024px) { .qx-reserva-franja { min-block-size: 6.75rem; } }
 .qx-reserva-boton { display: inline-block; flex: none; inline-size: var(--qx-tap-min); block-size: var(--qx-tap-min); }
 .qx-reserva-pie { min-block-size: 24rem; }
-.qx-reserva-pie.compacta { min-block-size: var(--qx-space-8); }
+/* Banda compacta del pie del personal: iguala la altura real de `qx-pie-personal` para no saltar al llegar el @defer. */
+.qx-reserva-pie.compacta { min-block-size: calc(var(--qx-tap-min) + var(--qx-space-1) + var(--qx-space-2)); }
+/* Con el asistente en pantalla la reserva crece lo mismo que `.pie-personal.con-asistente` (escritorio y móvil). */
+.pie.con-asistente .qx-reserva-pie.compacta {
+  min-block-size: calc(var(--qx-tap-min) + var(--qx-space-1) + var(--qx-space-2) + 56px + var(--qx-space-5));
+}
+@media (max-width: 767px) {
+  .pie.con-asistente .qx-reserva-pie.compacta {
+    min-block-size: calc(
+      var(--qx-tap-min) + var(--qx-space-1) + var(--qx-space-2) + var(--qx-tap-min) + 2 * var(--qx-space-1) + 1px +
+        env(safe-area-inset-bottom, 0px) + var(--qx-space-2)
+    );
+  }
+}
 .qx-reserva-cifras { min-block-size: 10rem; }
 
 /* Hoja «Más»: el CDK centra el diálogo con estilos en línea; la hoja se ancla abajo, como una hoja inferior. */

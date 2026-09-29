@@ -277,7 +277,7 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
     }
 
     @if (!modoDocumento()) {
-      <footer class="pie">
+      <footer class="pie" [class.con-asistente]="mostrarAsistente()">
         <div class="qx-container fila">
           @if (enBackoffice()) {
             <p class="sin-datos" data-testid="pie-sin-datos">Entorno del personal de validación. Cada acceso a una evidencia queda registrado.</p>
@@ -298,7 +298,7 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
         <!-- Pie institucional diferido: llega al acercarse a la vista y no pesa en el bundle inicial -->
         @if (enBackoffice()) {
           @defer (on viewport) {
-            <qx-pie-personal />
+            <qx-pie-personal [conAsistente]="mostrarAsistente()" />
           } @placeholder {
             <div class="qx-reserva-pie compacta" aria-hidden="true"></div>
           }
@@ -365,10 +365,11 @@ const esEventoConEstado = (e: EventoRouter): e is EventoConEstado =>
       display: inline-flex; align-items: center; min-height: 32px; padding: 0 var(--qx-space-3); border-radius: var(--qx-radius);
       background: var(--qx-dark); color: var(--qx-white); font: var(--qx-weight-bold) var(--qx-size-sm) / 1 var(--qx-font); white-space: nowrap;
     }
-    .contenido { flex: 1; padding-block: var(--qx-space-5) var(--qx-space-7); }
+    .contenido { flex: 1; padding-block: var(--qx-space-5) var(--qx-space-6); }
     .contenido:focus { outline: none; }
     .pie { border-top: 1px solid var(--qx-border-soft); background: var(--qx-bg-subtle); }
-    .pie .fila { flex-wrap: wrap; justify-content: space-between; padding-block: var(--qx-space-3); }
+    /* El aviso y la banda de documentos comparten una franja compacta: sin el alto mínimo de la cabecera. */
+    .pie .fila { min-height: 0; flex-wrap: wrap; justify-content: space-between; padding-block: var(--qx-space-2) var(--qx-space-1); }
     .sin-datos { margin: 0; font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
     .verificar { min-height: var(--qx-tap-min); display: inline-flex; align-items: center; font-weight: var(--qx-weight-bold); }
     .nav-movil { display: none; }
