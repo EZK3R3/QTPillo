@@ -4,6 +4,7 @@ import esquema from '@contratos/schemas/score_card.v3.json';
 import { scoreCardSintetica } from './score-card.fixtures';
 import {
   TOLERANCIA_SCORE_BRUTO,
+  type EvidenciaScore,
   bandaDeScore,
   esScoreCardV3,
   evidenciaDeterminante,
@@ -220,6 +221,58 @@ describe('verificarAritmetica (tolerancia del trigger scores_evidencia_coherente
     const r = verificarAritmetica({ ...fixture(), score: 60, score_bruto: 60 });
     expect(r.agregado.cuadra).toBe(false);
     expect(r.cuadra).toBe(false);
+  });
+});
+
+describe('verificarAritmetica — freno de recaptura confirmada', () => {
+  function senalRecaptura(confirmada: boolean): Senal {
+    return {
+      clave: 'moire_fft', familia: 'recaptura', estado_evaluacion: 'shadow', motivo_omision: null,
+      valor: null, valor_bool: null, puntaje: null, confianza: confirmada ? 0.96 : 0.5,
+      peso_nominal: 0, peso: 0, contribucion: 0, penalizacion: 0, umbral_aplicado: null,
+      modelo_id: null, explicacion: 'Heurística FFT en observación.', evidencia_salida_id: null,
+      detalle: { estado_detector: 'evaluada', categorias: ['moire'], origen_dato: 'real', modo: 'shadow' },
+    };
+  }
+
+  /** Card con el reporte capado a `scoreReporte` y la evidencia determinante en 92 (bruto intacto). */
+  function cardFreno(scoreReporte: number, confirmada: boolean): ScoreCardV3 {
+    const ev1: EvidenciaScore = {
+      evidencia_id: EV1, orden: 1, score: 92, score_bruto: 92, decision_umbral: 'aceptar',
+      probabilidad_plagio: null, senales_evaluadas: 1, confianza_media: 0.96,
+      senales: [
+        senal({ clave: 'hash_coincide', familia: 'hash_cliente', puntaje: 92, peso: 1, contribucion: 92, penalizacion: 8, confianza: 1 }),
+        senalRecaptura(confirmada),
+      ],
+      vetos: [], omitidas: [],
+    };
+    const ev2: EvidenciaScore = {
+      evidencia_id: EV2, orden: 2, score: 80, score_bruto: 80, decision_umbral: 'aceptar',
+      probabilidad_plagio: null, senales_evaluadas: 1, confianza_media: 0.9,
+      senales: [senal({ clave: 'hash_coincide', familia: 'hash_cliente', puntaje: 80, peso: 1, contribucion: 80, penalizacion: 20, confianza: 0.9 })],
+      vetos: [], omitidas: [],
+    };
+    return {
+      ...fixture(), score: scoreReporte, score_bruto: 80, revision_sugerida: true,
+      evidencia_determinante_id: EV1, evidencias: [ev1, ev2],
+    };
+  }
+
+  it('el freno confirmado cuadra aunque el reporte no sea el mínimo', () => {
+    const r = verificarAritmetica(cardFreno(69, true));
+    expect(r.agregado.cuadra).toBe(true);
+    expect(r.cuadra).toBe(true);
+  });
+
+  it('un reporte capado sin recaptura confirmada NO cuadra', () => {
+    const r = verificarAritmetica(cardFreno(69, false));
+    expect(r.agregado.cuadra).toBe(false);
+    expect(r.cuadra).toBe(false);
+  });
+
+  it('un reporte distinto del tope de revisión con confirmada tampoco cuadra', () => {
+    const r = verificarAritmetica(cardFreno(68, true));
+    expect(r.agregado.cuadra).toBe(false);
   });
 });
 

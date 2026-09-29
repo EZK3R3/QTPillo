@@ -7,6 +7,7 @@ import type {
 } from '@contratos/generated/ts/score_card.v3';
 
 import { formatearNumero } from './formato-es-co';
+import { hayFrenoRecaptura } from './recaptura.logica';
 
 export type EvidenciaScore = ScoreCardV3['evidencias'][number];
 
@@ -66,11 +67,18 @@ export function verificarAritmetica(card: ScoreCardV3): ResultadoAritmetica {
 
   const minimoBruto = card.evidencias.length ? Math.min(...card.evidencias.map((e) => e.score_bruto)) : null;
   const minimoScore = card.evidencias.length ? Math.min(...card.evidencias.map((e) => e.score)) : null;
+  const brutoCuadra = minimoBruto !== null && Math.abs(card.score_bruto - minimoBruto) <= EPSILON_AGREGADO;
+  const scoreCuadraMinimo = minimoScore !== null && Math.abs(card.score - minimoScore) <= EPSILON_AGREGADO;
+  // Freno de recaptura confirmada: el score del reporte es exactamente el tope de
+  // revisión (umbral_alto - 1) y alguna foto trae recaptura confirmada. No regala
+  // frenos: sin evidencia confirmada, la igualdad exacta sigue mandando.
+  const scoreCuadraFreno =
+    hayFrenoRecaptura(card) && Math.abs(card.score - (card.umbral_alto - 1)) <= EPSILON_AGREGADO;
   const agregadoCuadra =
     minimoBruto !== null &&
     minimoScore !== null &&
-    Math.abs(card.score_bruto - minimoBruto) <= EPSILON_AGREGADO &&
-    Math.abs(card.score - minimoScore) <= EPSILON_AGREGADO;
+    brutoCuadra &&
+    (scoreCuadraMinimo || scoreCuadraFreno);
 
   return {
     cuadra: agregadoCuadra && evidencias.every((e) => e.cuadra),

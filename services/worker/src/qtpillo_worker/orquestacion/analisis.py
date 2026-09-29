@@ -34,6 +34,11 @@ from qtpillo_pixelguard.contratos import ResultadoInvalido
 from qtpillo_pixelguard.pipeline import (
     construir_registro_etapa,
     reconciliar_etapas_ejecutadas_fuera_de_registro,
+    senal_recaptura_de,
+)
+from qtpillo_pixelguard.recaptura_freno import (
+    foto_confirmada,
+    tope_revision,
 )
 from qtpillo_pixelguard.embeddings import (
     EmbeddingError,
@@ -400,9 +405,16 @@ def validar_resultado(
     if not 1 <= len(evidencias) <= 3:
         raise _rechazo(CODIGO_RESULTADO_INVALIDO, "evidencias: 1..3")
 
+    origen_dato = str(resultado.get("origen_dato", "simulado"))
+    confirmadas: list[bool] = []
     for ev in evidencias:
         senales = ev.get("senales", []) or []
         evaluadas = [s for s in senales if s.get("estado_evaluacion") == "evaluada"]
+        # Misma conjunción que `recaptura_freno.foto_confirmada` (paridad con
+        # PixelGuard): el freno capa el score de la evidencia confirmada a
+        # `umbral_alto - 1`, así que el check de score lo tolera.
+        confirmada = foto_confirmada(senal_recaptura_de(ev), origen_dato)
+        confirmadas.append(confirmada)
         if len(evaluadas) < int(perfil.minimo_senales):
             raise _rechazo(CODIGO_PISO, "senales_insuficientes en validación")
         fams = {s.get("familia") for s in evaluadas}
@@ -423,10 +435,12 @@ def validar_resultado(
         vetos = ev.get("vetos_aplicados", []) or []
         tope = min((v["tope_score"] for v in vetos), default=None)
         esperado = min(float(ev["score_bruto"]), tope) if tope is not None else float(ev["score_bruto"])
+        if confirmada:
+            esperado = min(esperado, float(tope_revision(perfil)))
         if abs(float(ev.get("score", -1)) - esperado) > 0.001:
             raise _rechazo(
                 CODIGO_RESULTADO_INVALIDO,
-                f"score {ev.get('score')} != min(bruto, topes) {esperado}",
+                f"score {ev.get('score')} != min(bruto, topes, freno) {esperado}",
             )
         if float(ev["score"]) > float(ev["score_bruto"]) + 0.001:
             raise _rechazo(CODIGO_RESULTADO_INVALIDO, "score mayor que bruto")
@@ -444,7 +458,9 @@ def validar_resultado(
         raise _rechazo(CODIGO_RESULTADO_INVALIDO, "score_bruto_agregacion_incoherente")
     promedio = sum(scores) / len(scores)
     divergencia = promedio - min(scores)
-    revision = bool(len(scores) > 1 and divergencia > float(perfil.divergencia_max_puntos))
+    revision = bool(
+        len(scores) > 1 and divergencia > float(perfil.divergencia_max_puntos)
+    ) or any(confirmadas)
     if bool(resultado.get("revision_sugerida")) != revision:
         raise _rechazo(CODIGO_RESULTADO_INVALIDO, "revision_sugerida_incoherente")
     determinante = resultado.get("evidencia_determinante_id")

@@ -3,10 +3,13 @@ import { describe, expect, it } from 'vitest';
 import type { Omitida, ScoreCardV3, Senal } from '@contratos/generated/ts/score_card.v3';
 
 import {
+  ACLARACION_FRENO,
   ACLARACION_NO_PESA,
   CATEGORIA_LEGIBLE,
   TEXTO_NEUTRO_SIN_REGISTRO,
   causaLegible,
+  fotoRecapturaConfirmada,
+  hayFrenoRecaptura,
   leerObservacionRecaptura,
   lineasRecapturaParaTraza,
   observacionesPorEvidencia,
@@ -244,5 +247,94 @@ describe('observacionesPorEvidencia y lineasRecapturaParaTraza', () => {
     expect(CATEGORIA_LEGIBLE['cuadricula_pixeles']).toBe('cuadrícula de píxeles');
     expect(CATEGORIA_LEGIBLE['bandas_refresco']).toBe('bandas de refresco');
     expect(CATEGORIA_LEGIBLE['reflejos']).toBe('reflejos');
+  });
+});
+
+describe('freno de recaptura confirmada', () => {
+  /** Fixture QTP-2026-001430: shadow evaluada, confianza 0.96, categoría compatible, origen real. */
+  const confirmada = () =>
+    senal({
+      clave: 'moire_fft',
+      confianza: 0.96,
+      detalle: { estado_detector: 'evaluada', categorias: ['moire'], origen_dato: 'real', modo: 'shadow' },
+    });
+
+  it('la foto confirmada usa la aclaración de freno', () => {
+    const vista = leerObservacionRecaptura(confirmada());
+    expect(vista.estado).toBe('evaluada');
+    expect(vista.texto).toBe('Se evaluó: indicios compatibles con fotografía de pantalla (muaré).');
+    expect(vista.aclaracion).toBe(ACLARACION_FRENO);
+  });
+
+  it('la foto no confirmada conserva la aclaración de no-ponderación', () => {
+    const noConfirmadas = [
+      senal({ clave: 'moire_fft', confianza: 0.5, detalle: { estado_detector: 'evaluada', categorias: ['moire'], origen_dato: 'real' } }),
+      senal({ clave: 'moire_fft', confianza: 0.96, detalle: { estado_detector: 'evaluada', categorias: [], origen_dato: 'real' } }),
+      senal({ clave: 'moire_fft', confianza: 0.96, detalle: { estado_detector: 'evaluada', categorias: ['moire'], origen_dato: 'simulado' } }),
+      senal({ clave: 'moire_fft', confianza: 0.96, detalle: { estado_detector: 'evaluada', categorias: ['otra'], origen_dato: 'real' } as unknown as NonNullable<Senal['detalle']> }),
+      TIMEOUT_QTP,
+    ];
+    for (const s of noConfirmadas) {
+      expect(leerObservacionRecaptura(s).aclaracion).toBe(ACLARACION_NO_PESA);
+    }
+  });
+
+  it('fotoRecapturaConfirmada espeja la conjunción D1–D4', () => {
+    expect(fotoRecapturaConfirmada(confirmada())).toBe(true);
+    expect(fotoRecapturaConfirmada(null)).toBe(false);
+    expect(fotoRecapturaConfirmada(senal({ clave: 'moire_fft', confianza: 0.96, detalle: { estado_detector: 'no_evaluable', categorias: ['moire'] } }))).toBe(false);
+    expect(fotoRecapturaConfirmada(senal({ clave: 'moire_fft', estado_evaluacion: 'omitida', confianza: 0.96, detalle: { estado_detector: 'evaluada', categorias: ['moire'] } }))).toBe(false);
+    expect(fotoRecapturaConfirmada(senal({ clave: 'otra', familia: 'metadatos', estado_evaluacion: 'evaluada', confianza: 1, detalle: { estado_detector: 'evaluada', categorias: ['moire'] } }))).toBe(false);
+  });
+
+  it('hayFrenoRecaptura mira todas las evidencias del card', () => {
+    expect(hayFrenoRecaptura(tarjeta([evidencia(1, [confirmada()])]))).toBe(true);
+    expect(hayFrenoRecaptura(tarjeta([evidencia(1, [TIMEOUT_QTP]), evidencia(2, [confirmada()])]))).toBe(true);
+    const sinFreno = tarjeta([
+      evidencia(1, [senal({ clave: 'moire_fft', confianza: 0.5, detalle: { estado_detector: 'evaluada', categorias: ['moire'] } })]),
+    ]);
+    expect(hayFrenoRecaptura(sinFreno)).toBe(false);
+  });
+
+  it('la misma foto confirmada produce la misma línea en detalle y traza', () => {
+    const card = tarjeta([evidencia(1, [confirmada()])]);
+    const observacion = observacionesPorEvidencia(card)[0]?.observacion;
+    const linea = lineasRecapturaParaTraza(card, [1])[0];
+    expect(linea?.linea).toBe(`Evidencia 1: ${observacion?.texto} ${ACLARACION_FRENO}`);
+    expect(linea?.linea).toContain('indicios compatibles con fotografía de pantalla (muaré)');
+  });
+
+  it('la aclaración de freno no interpola numéricos, umbrales ni confianzas', () => {
+    const vista = leerObservacionRecaptura(confirmada());
+    expect(vista.aclaracion).toBe(ACLARACION_FRENO);
+    expect(`${vista.texto} ${vista.aclaracion}`).not.toMatch(/\b0[.,]\d/);
+    expect(vista.aclaracion.toLowerCase()).not.toContain('umbral');
+    expect(vista.aclaracion.toLowerCase()).not.toContain('confianza');
+    expect(vista.aclaracion.toLowerCase()).not.toContain('probabilidad');
+  });
+});
+
+// Misma tabla de 10 casos que `test_recaptura_freno.MATRIZ_CRUZADA` (D16).
+// Divergencia esperada entre py y ts: cero.
+describe('matriz cruzada py/ts (D16)', () => {
+  const casos: readonly (readonly [string, Senal, boolean])[] = [
+    ['confirma', senal({ clave: 'moire_fft', confianza: 0.96, detalle: { estado_detector: 'evaluada', categorias: ['moire'], origen_dato: 'real' } }), true],
+    ['confianza_baja', senal({ clave: 'moire_fft', confianza: 0.89, detalle: { estado_detector: 'evaluada', categorias: ['moire'], origen_dato: 'real' } }), false],
+    ['sin_categorias', senal({ clave: 'moire_fft', confianza: 0.96, detalle: { estado_detector: 'evaluada', categorias: [], origen_dato: 'real' } }), false],
+    ['origen_simulado', senal({ clave: 'moire_fft', confianza: 0.96, detalle: { estado_detector: 'evaluada', categorias: ['moire'], origen_dato: 'simulado' } }), false],
+    ['no_evaluable_timeout', senal({ clave: 'moire_fft', confianza: 0.96, detalle: { estado_detector: 'no_evaluable', causa: 'timeout', categorias: [] } }), false],
+    ['abstencion', senal({ clave: 'moire_fft', confianza: 0.96, detalle: { estado_detector: 'abstencion', categorias: [] } }), false],
+    ['omitida', senal({ clave: 'moire_fft', estado_evaluacion: 'omitida', confianza: 0.96, detalle: { estado_detector: 'evaluada', categorias: ['moire'] } }), false],
+    ['fallida', senal({ clave: 'moire_fft', estado_evaluacion: 'fallida', confianza: 0.96, detalle: { estado_detector: 'evaluada', categorias: ['moire'] } }), false],
+    ['confianza_ausente', senal({ clave: 'moire_fft', confianza: null, detalle: { estado_detector: 'evaluada', categorias: ['moire'] } }), false],
+    ['categoria_rara', senal({ clave: 'moire_fft', confianza: 0.96, detalle: { estado_detector: 'evaluada', categorias: ['otra'], origen_dato: 'real' } as unknown as NonNullable<Senal['detalle']> }), false],
+  ];
+
+  it('la tabla tiene 10 casos', () => {
+    expect(casos).toHaveLength(10);
+  });
+
+  it.each(casos)('%s coincide con la tabla py', (_id, s, esperado) => {
+    expect(hayFrenoRecaptura(tarjeta([evidencia(1, [s])]))).toBe(esperado);
   });
 });

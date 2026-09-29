@@ -27,6 +27,11 @@ from .contratos import (
     MAX_INTENTOS_GLOBAL,
 )
 from .agregacion import agregar
+from .recaptura_freno import (
+    aplicar_freno_evidencia,
+    foto_confirmada,
+    revision_con_freno,
+)
 from .score import banda_score, calcular_evidencia
 from .senales.familia import fusionar_mediciones
 
@@ -625,6 +630,22 @@ def ejecutar_pipeline(
     return registros, mediciones_por_evidencia, embeddings, artefactos
 
 
+def senal_recaptura_de(evidencia: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """Señal de la familia `recaptura` de una evidencia, preferencia a `moire_fft`.
+
+    Devuelve `None` si la evidencia no trae ninguna señal de recaptura. La
+    confirmación (`recaptura_freno.foto_confirmada`) decide después.
+    """
+    senales = [
+        s
+        for s in (evidencia.get("senales") or [])
+        if isinstance(s, dict) and s.get("familia") == "recaptura"
+    ]
+    if not senales:
+        return None
+    return next((s for s in senales if s.get("clave") == "moire_fft"), senales[0])
+
+
 def construir_resultado(
     perfil: Any,
     evidencias_calc: list[dict[str, Any]],
@@ -639,10 +660,31 @@ def construir_resultado(
     `embeddings` y `artefactos` ya no son hardcoded `[]`: se reciben del
     pipeline y se adjuntan al resultado. Si vienen vacíos o no se pasan, se
     omiten del dict conservando los defaults del schema (arrays `[]`).
+
+    Freno de recaptura (CA-recaptura-revision-humana): si alguna foto queda
+    confirmada, su score por evidencia se limita al tope de revisión
+    (`umbral_alto - 1`), se recomputa la banda y la revisión sugerida pasa a
+    `divergencia OR alguna_confirmada`. El `score_bruto` no se toca.
     """
     if origen_dato not in ("real", "simulado"):
         raise ResultadoInvalido("origen_dato: real|simulado")
     ag = agregar(evidencias_calc, perfil)
+    confirmadas = [
+        foto_confirmada(senal_recaptura_de(ev), origen_dato)
+        for ev in evidencias_calc
+    ]
+    if any(confirmadas):
+        for ev, confirmada in zip(evidencias_calc, confirmadas):
+            if not confirmada:
+                continue
+            ev["score"] = aplicar_freno_evidencia(ev["score"], True, perfil)
+            ev["decision_umbral"] = banda_score(
+                ev["score"], perfil.umbral_bajo, perfil.umbral_alto
+            )
+        ag = agregar(evidencias_calc, perfil)
+        ag["revision_sugerida"] = revision_con_freno(
+            ag["revision_sugerida"], confirmadas
+        )
     resultado = {
         "version": 1,
         "perfil_id": perfil.perfil_id,

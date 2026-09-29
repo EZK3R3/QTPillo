@@ -35,6 +35,12 @@ export interface LineaRecaptura {
 /** Aclaración obligatoria, siempre junto al resultado, en las dos superficies. */
 export const ACLARACION_NO_PESA = 'Esta observación no modifica el puntaje ni la decisión.';
 
+/**
+ * Aclaración cuando la recaptura queda confirmada: la observación ya no es inerte,
+ * limita el puntaje al tope de revisión. Literal cerrado (es-CO), sin numéricos.
+ */
+export const ACLARACION_FRENO = 'Esta observación limita el puntaje a revisión y pide revisión humana.';
+
 /** Texto neutro cuando la corrida no trae registrada la observación: no se fabrica estado ni causa. */
 export const TEXTO_NEUTRO_SIN_REGISTRO = 'Sin registro de esta evaluación en la corrida';
 
@@ -51,6 +57,9 @@ export const CATEGORIA_LEGIBLE: Readonly<Record<string, string>> = {
   bandas_refresco: 'bandas de refresco',
   reflejos: 'reflejos',
 };
+
+/** Vocabulario cerrado de categorías confirmables: mismas cuatro del contrato. */
+const CATEGORIAS_CONFIRMABLES: ReadonlySet<string> = new Set(Object.keys(CATEGORIA_LEGIBLE));
 
 /** Motivos de omisión que el contrato equipara a «desactivada»; cualquier otro es falta de resultado. */
 const MOTIVOS_DESACTIVADA: ReadonlySet<string> = new Set(['desactivada_por_configuracion', 'senal_inactiva']);
@@ -104,6 +113,31 @@ function senalOmitidaDe(omitida: Omitida): Senal {
 }
 
 /**
+ * Confirmación de recaptura por foto: misma conjunción D1–D4 que
+ * `recaptura_freno.foto_confirmada` (Python). No lee el indicador numérico.
+ */
+export function fotoRecapturaConfirmada(senal: Senal | null | undefined): boolean {
+  if (!senal) return false;
+  if (senal.familia !== 'recaptura') return false;
+  if (senal.estado_evaluacion !== 'shadow' && senal.estado_evaluacion !== 'evaluada') return false;
+  const detalle = senal.detalle;
+  if (!detalle) return false;
+  if (detalle.origen_dato === 'simulado') return false;
+  if (detalle.estado_detector !== 'evaluada') return false;
+  if (senal.confianza === null || senal.confianza === undefined) return false;
+  if (!(senal.confianza >= 0.9)) return false;
+  const categorias = detalle.categorias ?? [];
+  return categorias.some((c) => CATEGORIAS_CONFIRMABLES.has(c));
+}
+
+/** true si alguna foto del expediente tiene la recaptura confirmada (freno activo). */
+export function hayFrenoRecaptura(card: ScoreCardV3): boolean {
+  return card.evidencias.some((ev) =>
+    fotoRecapturaConfirmada(senalRecapturaDe(ev.senales, ev.omitidas)),
+  );
+}
+
+/**
  * Traduce la señal de recaptura (o su ausencia) a la observación visible. Precedencia:
  * ausencia → omitida (config o falta de resultado) → fallida → `detalle.estado_detector` (manda sobre
  * `evaluada`/`shadow`) → filas legacy sin detalle (techo: el `estado_evaluacion` ya declarado).
@@ -117,30 +151,32 @@ export function leerObservacionRecaptura(senal: Senal | null | undefined): Obser
   }
   if (estado_evaluacion === 'fallida') return fallo();
   const detector = detalle?.estado_detector;
-  if (detector === 'evaluada') return evaluada(detalle?.categorias ?? []);
+  if (detector === 'evaluada') return evaluada(senal, detalle?.categorias ?? []);
   if (detector === 'no_evaluable') return noEvaluable(causaLegible(detalle?.causa ?? null));
   if (detector === 'desactivada') return desactivada();
   if (detector === 'fallida') return fallo();
   if (detector === 'abstencion') return vista('abstencion', 'Se abstuvo: el chequeo corrió sin un resultado concluyente.', []);
   // Filas legacy sin `detalle.estado_detector`: nunca se fabrica «se evaluó» desde un shadow sin detalle.
-  if (estado_evaluacion === 'evaluada') return evaluada([]);
+  if (estado_evaluacion === 'evaluada') return evaluada(senal, []);
   return noEvaluable(causaLegible(senal.motivo_omision));
 }
 
-function vista(estado: EstadoObservacion, texto: string, categorias: readonly string[]): ObservacionRecapturaVista {
-  return { estado, texto, categorias, aclaracion: ACLARACION_NO_PESA };
+function vista(estado: EstadoObservacion, texto: string, categorias: readonly string[], aclaracion: string = ACLARACION_NO_PESA): ObservacionRecapturaVista {
+  return { estado, texto, categorias, aclaracion };
 }
 
-function evaluada(categorias: readonly string[]): ObservacionRecapturaVista {
+function evaluada(senal: Senal, categorias: readonly string[]): ObservacionRecapturaVista {
   const legibles = categorias.map((c) => CATEGORIA_LEGIBLE[c] ?? legible(c));
+  const aclaracion = fotoRecapturaConfirmada(senal) ? ACLARACION_FRENO : ACLARACION_NO_PESA;
   if (!legibles.length) {
     return vista(
       'evaluada',
       'Se evaluó sin indicios compatibles con fotografía de pantalla. Esto no confirma autenticidad ni es un resultado favorable.',
       [],
+      aclaracion,
     );
   }
-  return vista('evaluada', `Se evaluó: indicios compatibles con fotografía de pantalla (${legibles.join(', ')}).`, legibles);
+  return vista('evaluada', `Se evaluó: indicios compatibles con fotografía de pantalla (${legibles.join(', ')}).`, legibles, aclaracion);
 }
 
 function noEvaluable(causa: string): ObservacionRecapturaVista {
