@@ -33,6 +33,8 @@ import metricasOperacionInvalida from '@contratos/examples/metricas_operacion.v1
 import metricasOperacionValida from '@contratos/examples/metricas_operacion.v1.valido.json';
 import metricasUsoInvalida from '@contratos/examples/metricas_uso.v1.invalido.json';
 import metricasUsoValida from '@contratos/examples/metricas_uso.v1.valido.json';
+import metricasImpactoInvalida from '@contratos/examples/metricas_impacto.v1.invalido.json';
+import metricasImpactoValida from '@contratos/examples/metricas_impacto.v1.valido.json';
 import detalleTerritorialInvalido from '@contratos/examples/detalle_territorial.v1.invalido.json';
 import detalleTerritorialValido from '@contratos/examples/detalle_territorial.v1.valido.json';
 import mapaTerritorialInvalido from '@contratos/examples/mapa_territorial.v1.invalido.json';
@@ -60,7 +62,7 @@ import {
 } from './validador-esquema';
 
 describe('validarContraEsquema', () => {
-  it('conoce exactamente los 25 esquemas que la web valida en el navegador', () => {
+  it('conoce exactamente los 26 esquemas que la web valida en el navegador', () => {
     expect([...NOMBRES_ESQUEMA].sort()).toEqual(
       [
         'decision_integracion.v1',
@@ -79,6 +81,7 @@ describe('validarContraEsquema', () => {
         'metricas_operacion.v1',
         'metricas_evaluacion_continua.v1',
         'metricas_uso.v1',
+        'metricas_impacto.v1',
         'pesos_senales.v2',
         'pipeline.v1',
         'umbrales_score.v1',
@@ -97,6 +100,7 @@ describe('validarContraEsquema', () => {
       ['metricas_operacion.v1', metricasOperacionValida.value, metricasOperacionInvalida.value],
       ['metricas_evaluacion_continua.v1', metricasContinuaValida.value, metricasContinuaInvalida.value],
       ['metricas_uso.v1', metricasUsoValida.value, metricasUsoInvalida.value],
+      ['metricas_impacto.v1', metricasImpactoValida.value, metricasImpactoInvalida.value],
       ['estadisticas_publicas.v1', estadisticasPublicasValidas.value, estadisticasPublicasInvalidas.value],
     ];
     for (const [nombre, valido, invalido] of casos) {
@@ -108,6 +112,8 @@ describe('validarContraEsquema', () => {
     expect(operacion).toEqual(expect.arrayContaining(['/origen', '/reporte_ids', '/ciudad_id']));
     const uso = (await validarContraEsquema('metricas_uso.v1', metricasUsoInvalida.value)).errores.map((e) => e.ruta);
     expect(uso).toEqual(expect.arrayContaining(['/visitantes_unicos', '/visitas/por_plataforma/windows']));
+    const impacto = (await validarContraEsquema('metricas_impacto.v1', metricasImpactoInvalida.value)).errores.map((e) => e.ruta);
+    expect(impacto).toEqual(expect.arrayContaining(['/k', '/ciudadania/tramos', '/decisiones/1/autor_id']));
     const publicas = (await validarContraEsquema('estadisticas_publicas.v1', estadisticasPublicasInvalidas.value)).errores.map((e) => e.ruta);
     expect(publicas).toEqual(expect.arrayContaining(['/k', '/score_promedio']));
   });

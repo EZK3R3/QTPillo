@@ -176,9 +176,11 @@ packages/adaptadores/      librería qtpillo_adaptadores compartida por services
   tests/                  conexión psycopg falsa; httpx.MockTransport para el gateway; fronteras de import por AST
 
 packages/contracts/
-  schemas/                61 JSON Schema (draft 2020-12), incluidos contexto_reporte.v1, los cinco de salida de integración, escenario_integracion.v1,
-                          integracion_demo.v1, los cuatro de métricas y medición (metricas_operacion, metricas_uso, estadisticas_publicas,
-                          eventos_uso) y los tres del asistente (asistente_consulta, asistente_evento, asistente_conocimiento)
+  schemas/                67 JSON Schema (draft 2020-12), incluidos contexto_reporte.v1, los cinco de salida de integración, escenario_integracion.v1,
+                          integracion_demo.v1, los seis de métricas y medición (metricas_operacion, metricas_evaluacion_continua,
+                          metricas_impacto, metricas_uso, estadisticas_publicas, eventos_uso), los tres del mapa territorial
+                          (territorios_geojson, mapa_territorial, detalle_territorial) y los tres del asistente (asistente_consulta,
+                          asistente_evento, asistente_conocimiento)
   openapi/                qtpillo-api.yaml exportado por scripts/exportar_openapi.py y qtpillo-integracion.yaml (--integracion:
                           /v1/integracion/* y /v1/salud, contrato de SSDD y Dei y fuente del mock Prism), ambos comparados en
                           pnpm verify; README

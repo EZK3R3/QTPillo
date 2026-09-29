@@ -431,13 +431,14 @@ describe('vistas en vivo', () => {
 
 describe('vistas del tablero', () => {
   it('evaluacion por defecto; la URL solo elige entre evaluacion, operacion y uso', () => {
-    expect(VISTAS_METRICAS.map((v) => v.id)).toEqual(['evaluacion', 'operacion', 'uso']);
-    expect(VISTAS_METRICAS.map((v) => v.etiqueta)).toEqual(['Evaluación', 'Operación', 'Uso de la app']);
+    expect(VISTAS_METRICAS.map((v) => v.id)).toEqual(['evaluacion', 'operacion', 'impacto', 'uso']);
+    expect(VISTAS_METRICAS.map((v) => v.etiqueta)).toEqual(['Evaluación', 'Operación', 'Infracciones y ciudadanía', 'Uso de la app']);
     expect(vistaMetricas(null)).toBe('evaluacion');
     expect(vistaMetricas(undefined)).toBe('evaluacion');
     expect(vistaMetricas('')).toBe('evaluacion');
     expect(vistaMetricas('operacion')).toBe('operacion');
     expect(vistaMetricas('uso')).toBe('uso');
+    expect(vistaMetricas('impacto')).toBe('impacto');
     expect(vistaMetricas('corridas')).toBe('evaluacion');
     expect(vistaMetricas('toString')).toBe('evaluacion');
   });
