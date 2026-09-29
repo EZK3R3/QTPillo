@@ -26,6 +26,9 @@ const DIAS = ['', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado
 /** Máximo de literales visibles al abrir; el resto se alcanza con el control «Mostrar todos». */
 const MAX_LITERALES_VISIBLES = 5;
 
+/** Máximo de reglas de pico y placa visibles al abrir; el resto, con el control «Mostrar todos». */
+const MAX_REGLAS_VISIBLES = 5;
+
 interface RevisionCorpus {
   readonly cambios: readonly CambioCorpus[];
   readonly errores: readonly string[];
@@ -200,7 +203,7 @@ const claveLiteral = (l: Pick<LiteralAdmin, 'codigo_infraccion' | 'literal'>): s
             </tr>
           </thead>
           <tbody>
-            @for (r of reglas(); track r.id) {
+            @for (r of reglasVisibles(); track r.id) {
               <tr>
                 <td>{{ r.ciudad }}</td>
                 <td>{{ r.tipoVehiculo }}</td>
@@ -225,6 +228,13 @@ const claveLiteral = (l: Pick<LiteralAdmin, 'codigo_infraccion' | 'literal'>): s
           </tbody>
         </table>
       </div>
+      @if (reglas().length > maxReglasVisibles) {
+        <div class="paginacion">
+          <button type="button" data-testid="btn-expandir-reglas" (click)="reglasExpandidas.set(!reglasExpandidas())">
+            {{ reglasExpandidas() ? 'Mostrar menos' : 'Mostrar todos (' + reglas().length + ')' }}
+          </button>
+        </div>
+      }
     </qx-seccion-admin>
   `,
   styles: `
@@ -245,6 +255,7 @@ export class AdminCatalogosComponent {
   protected readonly fecha = formatearFechaHora;
   protected readonly claveDe = claveLiteral;
   protected readonly maxLiteralesVisibles = MAX_LITERALES_VISIBLES;
+  protected readonly maxReglasVisibles = MAX_REGLAS_VISIBLES;
 
   protected readonly cargando = signal(true);
   protected readonly ocupado = signal(false);
@@ -255,6 +266,9 @@ export class AdminCatalogosComponent {
   /** Ventana visible de literales: los cinco primeros, o todos al expandir. No filtra el array fuente. */
   protected readonly literalesVisibles = computed(() => (this.literalesExpandidos() ? this.literales() : this.literales().slice(0, MAX_LITERALES_VISIBLES)));
   protected readonly reglas = signal<ReglaAdmin[]>([]);
+  protected readonly reglasExpandidas = signal(false);
+  /** Ventana visible de reglas: las cinco primeras, o todas al expandir. No filtra el array fuente. */
+  protected readonly reglasVisibles = computed(() => (this.reglasExpandidas() ? this.reglas() : this.reglas().slice(0, MAX_REGLAS_VISIBLES)));
   protected readonly borradoresInfraccion = signal<Record<string, BorradorCorpus>>({});
   protected readonly borradoresLiteral = signal<Record<string, BorradorCorpus>>({});
   protected readonly revision = signal<RevisionCorpus | null>(null);

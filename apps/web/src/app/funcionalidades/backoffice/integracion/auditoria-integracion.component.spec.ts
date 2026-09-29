@@ -79,11 +79,17 @@ describe('AuditoriaIntegracionComponent', () => {
     expect(filtro.desde < filtro.hasta).toBe(true);
   });
 
-  it('declara 25 por página y deshabilita Siguiente cuando no hay más', async () => {
+  it('declara 10 por página y deshabilita Siguiente cuando no hay más', async () => {
     const { porTestid } = await montar('administrador', FILAS, false);
-    expect(porTestid('seccion-admin-integracion-auditoria')?.textContent).toContain('25 por página');
+    expect(porTestid('seccion-admin-integracion-auditoria')?.textContent).toContain('10 por página');
     expect(porTestid<HTMLButtonElement>('btn-auditoria-siguiente')?.disabled).toBe(true);
     expect(porTestid<HTMLButtonElement>('btn-auditoria-anterior')?.disabled).toBe(true);
+  });
+
+  it('Siguiente avanza el desplazamiento de la consulta', async () => {
+    const { pulsar, integracion } = await montar('administrador', FILAS, true);
+    await pulsar('btn-auditoria-siguiente');
+    expect(integracion.auditoriaIntegracion.mock.calls.at(-1)?.[2]).toBe(1);
   });
 
   it('una página sin filas muestra el estado vacío sin error', async () => {
