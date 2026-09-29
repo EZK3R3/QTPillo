@@ -1,0 +1,81 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/metricas_impacto.v1.json",
+  "description": "Ejemplo VALIDO con cifras sinteticas del mismo caso que metricas_evaluacion_continua.v1.valido: septiembre de 2026 (1 a 29), origen real, Medellin (05001). El flujo suma los 18 reportes del universo; 11 decididos; 12 autores repartidos en los cuatro tramos; placas y personas solo como cantidades. Dos reportes sin score vigente quedan solo en sin_origen. Sin placas, identificadores, coordenadas ni textos.",
+  "value": {
+    "version": 1,
+    "origen": "real",
+    "desde": "2026-09-01",
+    "hasta": "2026-09-29",
+    "ciudad_id": "05001",
+    "generado_en": "2026-09-29T15:42:11.037520+00:00",
+    "universo": { "reportes": 18, "decididos": 11, "sin_origen": 2 },
+    "flujo": [
+      { "banda": "descartar", "resultado": "descartado_ia", "n": 3 },
+      { "banda": "descartar", "resultado": "duplicado_ia", "n": 1 },
+      { "banda": "revisar", "resultado": "rechazado", "n": 3 },
+      { "banda": "revisar", "resultado": "devuelto", "n": 1 },
+      { "banda": "revisar", "resultado": "en_espera", "n": 2 },
+      { "banda": "revisar", "resultado": "aprobado", "n": 2 },
+      { "banda": "aceptar", "resultado": "aprobado", "n": 4 },
+      { "banda": "aceptar", "resultado": "duplicado_humano", "n": 1 },
+      { "banda": "aceptar", "resultado": "en_espera", "n": 1 }
+    ],
+    "infracciones": {
+      "sin_propuesta": 2,
+      "codigos": [
+        { "codigo": "C.02", "propuestos": 9, "aprobados": 4, "rechazados": 2, "en_espera": 2, "confirmados": 3 },
+        { "codigo": "C.03", "propuestos": 2, "aprobados": 0, "rechazados": 1, "en_espera": 0, "confirmados": 1 },
+        { "codigo": "C.14", "propuestos": 3, "aprobados": 1, "rechazados": 0, "en_espera": 1, "confirmados": 1 },
+        { "codigo": "C.24", "propuestos": 1, "aprobados": 0, "rechazados": 0, "en_espera": 0, "confirmados": 1 },
+        { "codigo": "B.03", "propuestos": 1, "aprobados": 0, "rechazados": 0, "en_espera": 0, "confirmados": 0 }
+      ]
+    },
+    "vehiculos": [
+      { "declarado": "carro", "detectado": "carro", "n": 8 },
+      { "declarado": "carro", "detectado": "taxi", "n": 1 },
+      { "declarado": "moto", "detectado": "moto", "n": 4 },
+      { "declarado": "moto", "detectado": "no_detectado", "n": 1 },
+      { "declarado": "no_declarado", "detectado": "carro", "n": 2 },
+      { "declarado": "no_declarado", "detectado": "bus", "n": 1 },
+      { "declarado": "bus", "detectado": "bus", "n": 1 }
+    ],
+    "ciudadania": {
+      "autores": 12,
+      "nuevos": 9,
+      "recurrentes": 3,
+      "anonimas": 4,
+      "registradas": 8,
+      "tramos": [
+        { "tramo": "1", "autores": 9, "reportes": 9, "aprobados": 3, "rechazados": 2 },
+        { "tramo": "2-3", "autores": 2, "reportes": 5, "aprobados": 2, "rechazados": 1 },
+        { "tramo": "4-9", "autores": 1, "reportes": 4, "aprobados": 1, "rechazados": 0 },
+        { "tramo": "10+", "autores": 0, "reportes": 0, "aprobados": 0, "rechazados": 0 }
+      ],
+      "con_relato": 7,
+      "con_tipo_declarado": 15,
+      "avisos": [
+        { "version": "2026-09-v2", "reportes": 5 },
+        { "version": "2026-09-v3", "reportes": 13 }
+      ]
+    },
+    "placas": {
+      "vehiculos_objetivo": 17,
+      "con_placa": 13,
+      "distintas": 11,
+      "reincidencia": [
+        { "tramo": "1", "placas": 10 },
+        { "tramo": "2", "placas": 0 },
+        { "tramo": "3+", "placas": 1 }
+      ],
+      "pares_autor_placa_repetidos": 1
+    },
+    "decisiones": [
+      { "accion": "aprobar", "categoria_motivo": null, "via": "backoffice", "n": 5 },
+      { "accion": "aprobar", "categoria_motivo": null, "via": "mcp", "n": 1 },
+      { "accion": "rechazar", "categoria_motivo": "fraude_sospechado", "via": "backoffice", "n": 2 },
+      { "accion": "rechazar", "categoria_motivo": "no_es_infraccion", "via": "backoffice", "n": 1 },
+      { "accion": "devolver", "categoria_motivo": "evidencia_insuficiente", "via": "backoffice", "n": 1 },
+      { "accion": "marcar_duplicado", "categoria_motivo": null, "via": "backoffice", "n": 1 }
+    ]
+  }
+}

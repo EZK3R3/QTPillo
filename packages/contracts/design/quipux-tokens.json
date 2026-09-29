@@ -1,5 +1,5 @@
 {
-  "$comment": "Tokens de diseño de QTPillo (docs/arquitectura/diseno-marca.md §3.2 y §11). Fuente compartida por apps/web y cualquier consumidor futuro; apps/web/src/styles/tokens.css es su copia CSS y apps/web/scripts/comparar-tokens.mjs exige que coincidan.",
+  "$comment": "Tokens de diseño de QTPillo (docs/arquitectura/diseno-marca.md §3.2, §3.5 y §11). Fuente compartida por apps/web y cualquier consumidor futuro; apps/web/src/styles/tokens.css es su copia CSS y apps/web/scripts/comparar-tokens.mjs exige que coincidan.",
   "color": {
     "brand":   { "dark": "#211C33", "cyan": "#61C7D0", "blue": "#2E13F5",
                  "purple": "#5B19D1", "green": "#5DC99A", "orange": "#F2A341" },
@@ -24,6 +24,12 @@
       "cero":      "#D0CFD2",
       "borde":     { "default": "#FFFFFF", "seleccion": "#211C33" },
       "resalte":   "#FFFFFF"
+    },
+    "grafica": {
+      "$comment": "Gráficas (diseno-marca.md §3.5): paleta categórica de 5 series en orden fijo (azul, naranja, turquesa, morado, verde) en claro y en oscuro; contexto = alias del texto secundario. El alto contraste hereda la del tema.",
+      "1": "#3D2BF0", "2": "#C96A12", "3": "#0E9AA0", "4": "#A044D8", "5": "#2F9C5F",
+      "contexto": "{color.text.muted}",
+      "oscuro": { "1": "#7B6CFF", "2": "#C97524", "3": "#1F9CA1", "4": "#A462DE", "5": "#379A62" }
     },
     "contraste_alto": {
       "$comment": "Alto contraste (data-contraste=\"alto\"): texto ≥ 7:1 y bordes y rellenos ≥ 3:1. claro = :root[data-contraste=\"alto\"]; oscuro = los dos bloques oscuros con [data-contraste=\"alto\"] de tokens.css. El anillo de foco (0 0 0 3px en el color de text.link) no lleva hex propio.",

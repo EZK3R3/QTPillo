@@ -34,7 +34,8 @@ import {
 } from './mapa-calor.logica';
 
 const PALETA: PaletaGraficas = {
-  categorica: ['c1', 'c2', 'c3', 'c4', 'c5', 'c6'],
+  categorica: ['c1', 'c2', 'c3', 'c4', 'c5'],
+  contexto: 'contexto',
   secuencial: ['s1', 's2', 's3'],
   texto: 'texto',
   textoSecundario: 'texto-2',

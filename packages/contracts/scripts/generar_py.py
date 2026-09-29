@@ -25,6 +25,7 @@ PUBLICADOS_PY = (
     'metricas_operacion.v1', 'estadisticas_publicas.v1', 'eventos_uso.v1', 'metricas_uso.v1',
     'asistente_consulta.v1', 'asistente_evento.v1',
     'territorios_geojson.v1', 'mapa_territorial.v1', 'detalle_territorial.v1',
+    'metricas_evaluacion_continua.v1', 'metricas_impacto.v1',
 )
 CABECERA = '"""GENERADO por generar_py.py; editar los JSON Schema, no estos modelos."""'
 MAX_ERRORES = 5

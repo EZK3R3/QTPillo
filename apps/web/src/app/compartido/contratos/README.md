@@ -13,6 +13,8 @@ su contrato completo; la base y la API siguen siendo quienes deciden.
 | `cargarEsquema(nombre): Promise<Schema>` | JSON Schema crudo, memorizado por esquema, sin armar el validador. Nombre desconocido → promesa rechazada; si la carga falla, el siguiente intento vuelve a cargar |
 | `cargarEsquemaConDependencias(nombre): Promise<EsquemaConDependencias>` | `{ principal, dependencias }`: el schema crudo y los que su `$ref` relativo necesita (`pipeline.v1` → `[senal_condicion.v1]`; los demás, `[]`), sin construir el validador. Lo usa la ayuda de restricciones de administración (`cargarAyudaConfiguracion`) |
 | `memorizarPorEsquema(memoria, nombre, crear)` | memoria de `cargarEsquema` y `validadorDe`: solo admite claves propias de `CARGADORES` (una heredada de `Object.prototype`, como `toString`, es desconocida y se rechaza como promesa sin llamar a `crear`); las llamadas simultáneas comparten la promesa pendiente y una creación fallida se olvida |
+| `validadorDeFragmento(nombre, puntero)` · `validarFragmento(nombre, puntero, valor)` | validan solo el sub-bloque de un esquema en el JSON Pointer `puntero` (RFC 6901; p. ej. `evaluacion_corrida.v1` en `/properties/resultados/properties/recaptura_shadow`), para comprobar el fragmento que se trajo de un JSON grande. Validador memorizado por esquema y puntero; nombre desconocido o puntero sin destino → promesa rechazada, y el siguiente intento vuelve a construir |
+| `extraerFragmento(esquema, puntero)` | el sub-esquema listo para validar aparte: copia los `$defs` de la raíz (los propios del fragmento encima) para que sus `$ref` `#/$defs/…` resuelvan, y toma `$schema` e `$id` de la raíz para los `$ref` relativos a otro archivo. Lanza con un puntero que no empieza por `/` (salvo `''`, la raíz) o que no llega a un objeto |
 | `traducirErrores(salida)` | conserva solo hojas (omite los envoltorios `properties`, `items`, `$ref`, `allOf`…), sitúa una propiedad no permitida en su propia ruta, quita el `#` inicial, elimina duplicados y corta en `MAXIMO_ERRORES` (20) |
 
 Cada esquema se carga con `import('@contratos/schemas/<nombre>.json')`, así viaja en un chunk propio y solo
@@ -26,7 +28,8 @@ Un esquema nuevo se añade a `CARGADORES` (y a `DEPENDENCIAS` si referencia otro
 
 Pruebas: `validador-esquema.spec.ts` con los ejemplos `*.valido.json` / `*.invalido.json` de
 `packages/contracts/examples/` para cada esquema con pareja de ejemplos, más casos de rango, tipo, `$ref` relativo y
-traducción de errores. La memoria se prueba sobre `memorizarPorEsquema` con un `Map` propio y un `crear` simulado (fallo y
+traducción de errores, y los fragmentos con el ejemplo `evaluacion_corrida_recaptura_shadow.v1` (válido e inválido, `$ref` a los
+`$defs` de la raíz, punteros RFC 6901 y reintento tras un puntero sin destino). La memoria se prueba sobre `memorizarPorEsquema` con un `Map` propio y un `crear` simulado (fallo y
 reintento, llamadas simultáneas, nombres heredados): el estado de módulo de este archivo se comparte entre specs del mismo
 worker de Vitest (`isolate: false`), así que las pruebas no dependen de qué esquema dejó memorizado otro spec. Cobertura de
 la capa `logica_pura_nueva` (DA-31, ≥ 95 % por archivo). `guardas-contrato.spec.ts` ata las

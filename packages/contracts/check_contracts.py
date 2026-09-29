@@ -338,7 +338,7 @@ def main():
     splicing_contracts.check(write=args.write)
     integracion_demo_contracts.check()
     metadatos_captura_contracts.check()
-    # Also lints eventos_uso.v1 (literal of registrar_eventos_uso) and the two metric outputs.
+    # Also lints eventos_uso.v1 (literal of registrar_eventos_uso) and the metric outputs (lots 99 and 114).
     estado_metricas = metricas_contracts.check()
     # Outputs of the territorial map RPCs: no CHECK, but lint, examples, coherence and cross-check of the examples.
     estado_mapa = mapa_territorial_contracts.check()

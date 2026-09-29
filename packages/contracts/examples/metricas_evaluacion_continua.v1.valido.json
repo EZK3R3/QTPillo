@@ -1,0 +1,71 @@
+{
+  "$schema": "https://qtpillo.quipux.com/schemas/metricas_evaluacion_continua.v1.json",
+  "description": "Ejemplo VALIDO con cifras sinteticas del tamano del piloto: septiembre de 2026 (1 a 29) de reportes de origen real en Medellin (05001), todos puntuados con perfil-2026-09-v11 (umbrales 40 y 70). Los bins de triage suman los 18 reportes del universo; 11 tienen decision humana (6 aprobados, 3 rechazados, 1 devuelto, 1 duplicado marcado por la persona) y las 6 aprobaciones se reparten en los pares de clasificacion. Dos reportes sin score vigente quedan solo en sin_origen. Sin placas, identificadores, coordenadas ni textos.",
+  "value": {
+    "version": 1,
+    "origen": "real",
+    "desde": "2026-09-01",
+    "hasta": "2026-09-29",
+    "ciudad_id": "05001",
+    "generado_en": "2026-09-29T15:42:10.482113+00:00",
+    "universo": { "reportes": 18, "con_decision": 11, "sin_origen": 2 },
+    "triage": [
+      { "score": 12, "banda": "descartar", "resultado": "descartado_ia", "motivo": null, "n": 2 },
+      { "score": 31, "banda": "descartar", "resultado": "descartado_ia", "motivo": null, "n": 1 },
+      { "score": 38, "banda": "descartar", "resultado": "duplicado_ia", "motivo": null, "n": 1 },
+      { "score": 44, "banda": "revisar", "resultado": "rechazado", "motivo": "fraude_sospechado", "n": 1 },
+      { "score": 48, "banda": "revisar", "resultado": "rechazado", "motivo": "fraude_sospechado", "n": 1 },
+      { "score": 52, "banda": "revisar", "resultado": "devuelto", "motivo": "evidencia_insuficiente", "n": 1 },
+      { "score": 55, "banda": "revisar", "resultado": "en_espera", "motivo": null, "n": 2 },
+      { "score": 61, "banda": "revisar", "resultado": "aprobado", "motivo": null, "n": 2 },
+      { "score": 66, "banda": "revisar", "resultado": "rechazado", "motivo": "no_es_infraccion", "n": 1 },
+      { "score": 72, "banda": "aceptar", "resultado": "aprobado", "motivo": null, "n": 3 },
+      { "score": 78, "banda": "aceptar", "resultado": "aprobado", "motivo": null, "n": 1 },
+      { "score": 81, "banda": "aceptar", "resultado": "duplicado_humano", "motivo": null, "n": 1 },
+      { "score": 85, "banda": "aceptar", "resultado": "en_espera", "motivo": null, "n": 1 }
+    ],
+    "umbrales": [
+      { "perfil_clave": "perfil-2026-09-v11", "umbral_bajo": 40, "umbral_alto": 70, "reportes": 18, "ultimo_calculo": "2026-09-28T21:14:03.52+00:00" }
+    ],
+    "clasificacion": {
+      "aprobaciones": 6,
+      "pares": [
+        { "propuesto": "C.02", "fuente": "vlm", "confirmado": "C.02", "en_candidatas": true, "n": 3 },
+        { "propuesto": "C.02", "fuente": "vlm", "confirmado": "C.03", "en_candidatas": true, "n": 1 },
+        { "propuesto": "C.14", "fuente": "motor_reglas", "confirmado": "C.14", "en_candidatas": true, "n": 1 },
+        { "propuesto": null, "fuente": null, "confirmado": "C.24", "en_candidatas": false, "n": 1 }
+      ]
+    },
+    "guardrails": [
+      { "fuente": "vlm", "clasificaciones": 14, "esquema_valido": 14, "texto_en_imagen": 3, "inyeccion_sospechosa": 0, "salida_truncada": 0, "fuera_de_catalogo": 1 },
+      { "fuente": "motor_reglas", "clasificaciones": 16, "esquema_valido": 16, "texto_en_imagen": 0, "inyeccion_sospechosa": 0, "salida_truncada": 0, "fuera_de_catalogo": 0 },
+      { "fuente": "neurocnt", "clasificaciones": 9, "esquema_valido": 9, "texto_en_imagen": 0, "inyeccion_sospechosa": 0, "salida_truncada": 0, "fuera_de_catalogo": 0 }
+    ],
+    "costo": {
+      "corridas": 21,
+      "componentes": [
+        { "componente": "clasificacion_vlm", "llamadas": 15, "con_costo": 15, "tokens_entrada": 41250, "tokens_salida": 3120, "costo_usd": 0.0567 },
+        { "componente": "neurocnt_extraccion", "llamadas": 9, "con_costo": 9, "tokens_entrada": 18432, "tokens_salida": 2205, "costo_usd": 0.0213 },
+        { "componente": "neurocnt_evaluacion", "llamadas": 9, "con_costo": 0, "tokens_entrada": 22110, "tokens_salida": 1980, "costo_usd": null }
+      ]
+    },
+    "etapas": [
+      { "etapa": "integridad", "orden": 1, "corridas": 18, "ok": 18, "omitidas": 0, "fallidas": 0, "p50_ms": 42, "p95_ms": 88, "omisiones": [] },
+      { "etapa": "exif_gps", "orden": 2, "corridas": 18, "ok": 18, "omitidas": 0, "fallidas": 0, "p50_ms": 115, "p95_ms": 240, "omisiones": [] },
+      { "etapa": "recaptura", "orden": 5, "corridas": 18, "ok": 6, "omitidas": 12, "fallidas": 0, "p50_ms": 820, "p95_ms": 1460, "omisiones": [{ "motivo": "sin_sospecha_previa", "n": 12 }] },
+      { "etapa": "ocr_placa", "orden": 10, "corridas": 18, "ok": 15, "omitidas": 2, "fallidas": 1, "p50_ms": 1320, "p95_ms": 2780, "omisiones": [{ "motivo": "dato_ausente", "n": 2 }] },
+      { "etapa": "runt", "orden": 11, "corridas": 18, "ok": 0, "omitidas": 18, "fallidas": 0, "p50_ms": null, "p95_ms": null, "omisiones": [{ "motivo": "desactivada_por_configuracion", "n": 18 }] },
+      { "etapa": "clasificacion_vlm", "orden": 13, "corridas": 18, "ok": 14, "omitidas": 3, "fallidas": 1, "p50_ms": 3850, "p95_ms": 7420, "omisiones": [{ "motivo": "no_aplica", "n": 2 }, { "motivo": "fuente_externa_no_disponible", "n": 1 }] },
+      { "etapa": "score", "orden": 16, "corridas": 18, "ok": 18, "omitidas": 0, "fallidas": 0, "p50_ms": 35, "p95_ms": 61, "omisiones": [] }
+    ],
+    "total": { "corridas": 18, "p50_ms": 9120, "p95_ms": 17850.5 },
+    "senales": [
+      { "familia": "hash_cliente", "clave": "hash_coincide", "politica": "bloqueante", "mediciones": 20, "evaluadas": 20, "omitidas": 0, "fallidas": 0, "vetos": 0, "puntaje_p50": 100, "aprobados": { "reportes": 6, "puntaje_p50": 100 }, "rechazados_fraude": { "reportes": 2, "puntaje_p50": 100 } },
+      { "familia": "metadatos", "clave": "exif_consistente", "politica": "degradante", "mediciones": 20, "evaluadas": 17, "omitidas": 3, "fallidas": 0, "vetos": 1, "puntaje_p50": 74.5, "aprobados": { "reportes": 6, "puntaje_p50": 82 }, "rechazados_fraude": { "reportes": 2, "puntaje_p50": 41.5 } },
+      { "familia": "recaptura", "clave": "moire_fft", "politica": "bloqueante", "mediciones": 20, "evaluadas": 6, "omitidas": 12, "fallidas": 0, "vetos": 2, "puntaje_p50": 58, "aprobados": { "reportes": 2, "puntaje_p50": 88 }, "rechazados_fraude": { "reportes": 2, "puntaje_p50": 22.5 } },
+      { "familia": "ia_generada", "clave": "ia_generada_prob", "politica": "bloqueante", "mediciones": 20, "evaluadas": 19, "omitidas": 0, "fallidas": 1, "vetos": 0, "puntaje_p50": 91, "aprobados": { "reportes": 6, "puntaje_p50": 93 }, "rechazados_fraude": { "reportes": 2, "puntaje_p50": 70 } },
+      { "familia": "splicing", "clave": "trufor_prob", "politica": "bloqueante", "mediciones": 3, "evaluadas": 0, "omitidas": 3, "fallidas": 0, "vetos": 0, "puntaje_p50": null, "aprobados": { "reportes": 0, "puntaje_p50": null }, "rechazados_fraude": { "reportes": 0, "puntaje_p50": null } }
+    ],
+    "placa": { "vehiculos_objetivo": 17, "intentadas": 16, "obtenidas": 13, "sin_resultado": 2, "en_curso": 1, "con_placa": 13, "legibles": 12, "consulta_fallida": 1, "confianza_p50": 0.87, "con_confianza": 13 }
+  }
+}

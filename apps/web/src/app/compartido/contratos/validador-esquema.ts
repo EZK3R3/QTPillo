@@ -199,3 +199,68 @@ export async function validarContraEsquema(nombre: NombreEsquema, valor: unknown
   const resultado = validador.validate(valor);
   return { valido: resultado.valid, errores: resultado.valid ? [] : traducirErrores(resultado.errors) };
 }
+
+// ── Fragmentos ───────────────────────────────────────────────────────────────────────────
+
+const desescaparPuntero = (segmento: string): string => segmento.replace(/~1/g, '/').replace(/~0/g, '~');
+
+/**
+ * Sub-esquema de `esquema` en el JSON Pointer `puntero` (RFC 6901: `''` es la raíz; `/properties/resultados/…`), listo
+ * para validar por separado: copia los `$defs` de la raíz (y los suyos propios encima) para que sus `$ref`
+ * `#/$defs/…` sigan resolviendo, y toma `$schema` e `$id` de la raíz para que un `$ref` relativo a otro archivo apunte
+ * al mismo sitio (cada validador tiene su propio registro de esquemas). Lanza si el puntero no llega a un objeto.
+ */
+export function extraerFragmento(esquema: Schema, puntero: string): Schema {
+  if (puntero !== '' && !puntero.startsWith('/')) throw new Error(`Puntero inválido: ${puntero}`);
+  const destino = puntero
+    .split('/')
+    .slice(1)
+    .map(desescaparPuntero)
+    .reduce<unknown>(
+      (actual, segmento) =>
+        actual !== null && typeof actual === 'object' && Object.hasOwn(actual, segmento) ? (actual as Record<string, unknown>)[segmento] : undefined,
+      esquema,
+    );
+  if (destino === null || typeof destino !== 'object' || Array.isArray(destino)) throw new Error(`Fragmento inexistente: ${puntero}`);
+  const raiz = esquema as Record<string, unknown>;
+  const propio = destino as Record<string, unknown>;
+  const defs = { ...((raiz['$defs'] as Record<string, unknown> | undefined) ?? {}), ...((propio['$defs'] as Record<string, unknown> | undefined) ?? {}) };
+  const fragmento: Record<string, unknown> = { ...propio, $defs: defs };
+  for (const clave of ['$schema', '$id'] as const) {
+    if (raiz[clave] !== undefined) fragmento[clave] = raiz[clave];
+  }
+  return fragmento as Schema;
+}
+
+const validadoresFragmento = new Map<string, Promise<Validator>>();
+
+/**
+ * Validador memorizado de un sub-bloque de un esquema (p. ej. `evaluacion_corrida.v1` en
+ * `/properties/resultados/properties/recaptura_shadow`): sirve para validar solo el fragmento que se trajo de un JSON
+ * grande. Nombre desconocido o puntero sin destino → promesa rechazada; si falla, el siguiente intento vuelve a construir.
+ */
+export function validadorDeFragmento(nombre: NombreEsquema, puntero: string): Promise<Validator> {
+  if (!Object.hasOwn(CARGADORES, nombre)) return Promise.reject(new Error(`Esquema desconocido: ${String(nombre)}`));
+  const clave = `${nombre}#${puntero}`;
+  let pendiente = validadoresFragmento.get(clave);
+  if (!pendiente) {
+    pendiente = cargarEsquemaConDependencias(nombre)
+      .then(({ principal, dependencias }) => {
+        const validador = new Validator(extraerFragmento(principal, puntero), DRAFT, false);
+        for (const dependencia of dependencias) validador.addSchema(dependencia);
+        return validador;
+      })
+      .catch((error: unknown) => {
+        validadoresFragmento.delete(clave);
+        throw error;
+      });
+    validadoresFragmento.set(clave, pendiente);
+  }
+  return pendiente;
+}
+
+/** Valida `valor` contra el fragmento `puntero` del esquema `nombre`. Nunca lanza por un valor inválido: lo describe. */
+export async function validarFragmento(nombre: NombreEsquema, puntero: string, valor: unknown): Promise<ResultadoEsquema> {
+  const resultado = (await validadorDeFragmento(nombre, puntero)).validate(valor);
+  return { valido: resultado.valid, errores: resultado.valid ? [] : traducirErrores(resultado.errors) };
+}

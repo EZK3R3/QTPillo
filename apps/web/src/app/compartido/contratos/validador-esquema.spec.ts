@@ -37,6 +37,9 @@ import mapaTerritorialInvalido from '@contratos/examples/mapa_territorial.v1.inv
 import mapaTerritorialValido from '@contratos/examples/mapa_territorial.v1.valido.json';
 import territoriosGeojsonInvalido from '@contratos/examples/territorios_geojson.v1.invalido.json';
 import territoriosGeojsonValido from '@contratos/examples/territorios_geojson.v1.valido.json';
+import recapturaSombraInvalida from '@contratos/examples/evaluacion_corrida_recaptura_shadow.v1.invalido.json';
+import recapturaSombraValida from '@contratos/examples/evaluacion_corrida_recaptura_shadow.v1.valido.json';
+import type { Schema } from '@cfworker/json-schema';
 import { vi } from 'vitest';
 
 import {
@@ -44,10 +47,13 @@ import {
   NOMBRES_ESQUEMA,
   cargarEsquema,
   cargarEsquemaConDependencias,
+  extraerFragmento,
   memorizarPorEsquema,
   traducirErrores,
   validadorDe,
+  validadorDeFragmento,
   validarContraEsquema,
+  validarFragmento,
   type NombreEsquema,
 } from './validador-esquema';
 
@@ -370,5 +376,62 @@ describe('traducirErrores', () => {
       { ruta: '/firma/nivel', mensaje: '0 is less than 1.' },
       { ruta: '/firma', mensaje: 'Additional properties are not allowed.' },
     ]);
+  });
+});
+
+describe('fragmentos de un esquema (validadorDeFragmento)', () => {
+  const SOMBRA = '/properties/resultados/properties/recaptura_shadow';
+
+  it('valida el bloque recaptura_shadow de evaluacion_corrida.v1 con su ejemplo válido y rechaza el inválido', async () => {
+    const valido = await validarFragmento('evaluacion_corrida.v1', SOMBRA, recapturaSombraValida.value.resultados.recaptura_shadow);
+    expect(valido).toEqual({ valido: true, errores: [] });
+    const invalido = await validarFragmento('evaluacion_corrida.v1', SOMBRA, recapturaSombraInvalida.value.resultados.recaptura_shadow);
+    expect(invalido.valido).toBe(false);
+    expect(invalido.errores.map((e) => e.ruta)).toContain('/evidencia_id');
+  });
+
+  it('los $ref #/$defs/… del fragmento resuelven contra los $defs copiados de la raíz', async () => {
+    const bloque = structuredClone(recapturaSombraValida.value.resultados.recaptura_shadow) as { cortes: { tp: number }[] };
+    bloque.cortes[0]!.tp = -1;
+    const resultado = await validarFragmento('evaluacion_corrida.v1', SOMBRA, bloque);
+    expect(resultado.valido).toBe(false);
+    expect(resultado.errores.map((e) => e.ruta)).toContain('/cortes/0/tp');
+  });
+
+  it('memoriza por esquema y puntero; un nombre desconocido o un puntero sin destino se rechazan y se reintentan', async () => {
+    expect(validadorDeFragmento('evaluacion_corrida.v1', SOMBRA)).toBe(validadorDeFragmento('evaluacion_corrida.v1', SOMBRA));
+    await expect(validadorDeFragmento('toString' as NombreEsquema, SOMBRA)).rejects.toThrow('Esquema desconocido: toString');
+    const primero = validadorDeFragmento('evaluacion_corrida.v1', '/properties/no_existe');
+    await expect(primero).rejects.toThrow('Fragmento inexistente: /properties/no_existe');
+    const segundo = validadorDeFragmento('evaluacion_corrida.v1', '/properties/no_existe');
+    expect(segundo).not.toBe(primero);
+    await expect(segundo).rejects.toThrow('Fragmento inexistente');
+  });
+
+  it('extraerFragmento: RFC 6901 (~1 y ~0), $defs de la raíz con los propios encima, $schema e $id de la raíz', () => {
+    const esquema = {
+      $schema: 'https://json-schema.org/draft/2020-12/schema',
+      $id: 'https://qtpillo.quipux.com/schemas/prueba.v1.json',
+      $defs: { a: { type: 'string' }, b: { type: 'number' } },
+      required: ['x'],
+      properties: {
+        'x/y': { type: 'object', $defs: { b: { type: 'integer' } }, properties: { v: { $ref: '#/$defs/b' } } },
+        'm~n': { type: 'string' },
+      },
+    } as unknown as Schema;
+    expect(extraerFragmento(esquema, '/properties/x~1y')).toEqual({
+      $schema: 'https://json-schema.org/draft/2020-12/schema',
+      $id: 'https://qtpillo.quipux.com/schemas/prueba.v1.json',
+      type: 'object',
+      $defs: { a: { type: 'string' }, b: { type: 'integer' } },
+      properties: { v: { $ref: '#/$defs/b' } },
+    });
+    expect(extraerFragmento(esquema, '/properties/m~0n')).toMatchObject({ type: 'string' });
+    expect(extraerFragmento(esquema, '')).toMatchObject({ required: ['x'] });
+    expect(extraerFragmento({ type: 'object' } as Schema, '')).toEqual({ type: 'object', $defs: {} });
+    expect(() => extraerFragmento(esquema, 'properties')).toThrow('Puntero inválido: properties');
+    expect(() => extraerFragmento(esquema, '/required')).toThrow('Fragmento inexistente: /required');
+    expect(() => extraerFragmento(esquema, '/constructor')).toThrow('Fragmento inexistente');
+    expect(() => extraerFragmento(esquema, '/required/0')).toThrow('Fragmento inexistente');
   });
 });
