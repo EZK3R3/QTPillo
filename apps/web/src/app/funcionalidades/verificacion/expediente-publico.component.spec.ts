@@ -1,7 +1,9 @@
+import { Dialog } from '@angular/cdk/dialog';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { vi } from 'vitest';
 
+import { AyudaVerificacionComponent } from './ayuda-verificacion.component';
 import { CONTEXTO_VERIFICACION, type ContextoVerificacion } from './contexto-verificacion';
 import { ExpedientePublicoComponent } from './expediente-publico.component';
 import { VERIFICACION_INTEGRA, VERIFICACION_PURGADA, VERIFICACION_ROTA } from './verificacion.fixtures';
@@ -17,13 +19,21 @@ const CONTEXTO_BACKOFFICE: ContextoVerificacion = {
   incrustado: true,
 };
 
+/** `Dialog` falso: registra las aperturas sin crear overlay; `openDialogs` permite probar el dedupe. */
+interface DialogEspiado {
+  readonly open: ReturnType<typeof vi.fn>;
+  readonly openDialogs: { componentInstance: unknown }[];
+}
+
 async function montar(respuesta: Promise<ResultadoVerificacion>, numero = 'QTP-2026-000342', contexto?: ContextoVerificacion) {
   const verificar = vi.fn(() => respuesta);
+  const dialogo: DialogEspiado = { open: vi.fn(), openDialogs: [] };
   TestBed.configureTestingModule({
     imports: [ExpedientePublicoComponent],
     providers: [
       provideRouter([]),
       { provide: VerificacionService, useValue: { verificar } },
+      { provide: Dialog, useValue: dialogo },
       ...(contexto ? [{ provide: CONTEXTO_VERIFICACION, useValue: contexto }] : []),
     ],
   });
@@ -35,7 +45,7 @@ async function montar(respuesta: Promise<ResultadoVerificacion>, numero = 'QTP-2
   const raiz = fixture.nativeElement as HTMLElement;
   const porTestid = (id: string) => raiz.querySelector<HTMLElement>(`[data-testid="${id}"]`);
   const todos = (id: string) => raiz.querySelectorAll<HTMLElement>(`[data-testid="${id}"]`);
-  return { fixture, raiz, porTestid, todos, verificar };
+  return { fixture, raiz, porTestid, todos, verificar, dialogo };
 }
 
 describe('ExpedientePublicoComponent', () => {
@@ -47,31 +57,53 @@ describe('ExpedientePublicoComponent', () => {
     expect(porTestid('resultado-integridad')).toBeNull();
   });
 
-  it('cadena íntegra: resultado arriba, frase técnica, datos, evidencias, cadena, sellos, firma y pie', async () => {
+  it('cadena íntegra: resultado sin hash, referencia, datos, evidencias, cadena, sellos, firma y pie', async () => {
     const { porTestid, todos, raiz } = await montar(Promise.resolve(valido(VERIFICACION_INTEGRA)));
     const resultado = porTestid('resultado-integridad');
     expect(resultado?.getAttribute('role')).toBe('status');
     expect(resultado?.getAttribute('data-integra')).toBe('true');
     expect(resultado?.textContent).toContain('Cadena íntegra');
-    expect(porTestid('frase-integridad')?.textContent).toContain('Cadena íntegra: 9 eventos, hash de cabeza');
-    expect(porTestid('frase-integridad')?.querySelector('[data-testid="hash-valor"]')?.textContent).toBe('4f7a1b2c…a9c012');
+    expect(porTestid('frase-integridad')?.textContent).toContain('Cadena íntegra: 9 movimientos revisados por el sistema.');
+    expect(porTestid('frase-integridad')?.textContent).not.toMatch(/hash|cabeza|Ed25519/i);
+    expect(porTestid('frase-integridad')?.querySelector('[data-testid="hash-valor"]')).toBeNull();
 
-    // El resultado va antes que cualquier otro bloque del documento.
-    const bloques = [...raiz.querySelectorAll('[data-testid="resultado-integridad"], [data-testid="datos-expediente"], [data-testid="evidencias-publicas"]')];
-    expect(bloques.map((b) => b.getAttribute('data-testid'))).toEqual(['resultado-integridad', 'datos-expediente', 'evidencias-publicas']);
+    // El resultado va antes que cualquier otro bloque del documento (y la referencia antes de evidencias).
+    const bloques = [
+      ...raiz.querySelectorAll(
+        '[data-testid="resultado-integridad"], [data-testid="datos-expediente"], [data-testid="referencia-consulta"], [data-testid="evidencias-publicas"]',
+      ),
+    ];
+    expect(bloques.map((b) => b.getAttribute('data-testid'))).toEqual([
+      'resultado-integridad',
+      'datos-expediente',
+      'referencia-consulta',
+      'evidencias-publicas',
+    ]);
 
     expect(porTestid('badge-estado')?.textContent).toContain('Aprobado');
     expect(porTestid('dato-ciudad')?.textContent).toContain('Medellín');
     expect(porTestid('dato-recibido')?.textContent).toContain('hora de Colombia');
     expect(porTestid('dato-infraccion')?.textContent).toContain('C.02');
+    expect(porTestid('referencia-consulta')?.textContent).toContain('4f7a1b2c…a9c012');
+    expect(porTestid('referencia-consulta')?.querySelector('[data-testid="hash-copiar"]')).not.toBeNull();
+    expect(porTestid('referencia-consulta')?.textContent).toContain('no sirve para buscarlo');
     expect(todos('evidencia-publica')).toHaveLength(3);
     expect(todos('huella-coincide')).toHaveLength(1);
+    expect(porTestid('huella-coincide')?.textContent).toContain('Coincide con lo informado por el dispositivo');
+    expect(todos('huella-sin-comparar')).toHaveLength(2);
+    expect(porTestid('huella-sin-comparar')?.textContent).toBe('Sin comparación disponible');
+    expect(porTestid('cadena-resumen')?.textContent).toContain('9 movimientos · última actualización');
+    expect(porTestid('cadena-eventos')).toBeNull();
+    expect(porTestid('cadena-custodia')?.textContent).not.toMatch(/Génesis|Cabeza/i);
     expect(todos('evento-publico')).toHaveLength(9);
+    expect(porTestid('evento-publico')?.querySelector('[data-testid="hash-valor"]')).toBeNull();
     expect(todos('sello')).toHaveLength(1);
     expect(porTestid('sello')?.textContent).toContain('Bitcoin (OpenTimestamps)');
-    expect(porTestid('firma-eventos')?.textContent).toContain('9 de 9');
+    expect(porTestid('firma-eventos')?.textContent).toContain('Hay firma registrada en 9 de 9 movimientos.');
+    expect(porTestid('firma')?.textContent).not.toContain('Ed25519');
     expect(porTestid('sin-datos-personales')?.textContent).toBe('Este expediente no contiene datos personales.');
     expect(porTestid('verificado-en')?.textContent).toContain('hora de Colombia');
+    expect(porTestid('btn-como-leer')?.textContent?.trim()).toBe('¿Cómo leer esta verificación?');
     expect(porTestid('btn-copiar-enlace')).not.toBeNull();
     expect(porTestid('btn-imprimir')).not.toBeNull();
     expect(porTestid('lnk-verificar-otro')?.getAttribute('href')).toBe('/verificar');
@@ -81,15 +113,44 @@ describe('ExpedientePublicoComponent', () => {
     expect(raiz.querySelector('nav')).toBeNull();
   });
 
-  it('cadena rota: «Cadena rota» sin inventar el punto de ruptura; pendientes explícitos', async () => {
+  it('«¿Cómo leer esta verificación?» abre el modal y el dedupe evita duplicarlo', async () => {
+    const { porTestid, raiz, dialogo } = await montar(Promise.resolve(valido(VERIFICACION_INTEGRA)));
+    porTestid('btn-como-leer')?.click();
+    expect(dialogo.open).toHaveBeenCalledTimes(1);
+    expect(dialogo.open).toHaveBeenCalledWith(
+      AyudaVerificacionComponent,
+      expect.objectContaining({ ariaLabelledBy: 'qx-como-leer-titulo', restoreFocus: true, backdropClass: 'cdk-overlay-dark-backdrop' }),
+    );
+    // Con el modal ya abierto, un segundo click no lo duplica.
+    dialogo.openDialogs.push({ componentInstance: Object.create(AyudaVerificacionComponent.prototype) as unknown });
+    porTestid('btn-como-leer')?.click();
+    expect(dialogo.open).toHaveBeenCalledTimes(1);
+    expect(raiz.querySelector('nav')).toBeNull();
+  });
+
+  it('imprimir abre el detalle de la cadena y no abre el modal de ayuda', async () => {
+    const imprimir = vi.spyOn(window, 'print').mockImplementation(() => undefined);
+    const { porTestid, fixture, dialogo } = await montar(Promise.resolve(valido(VERIFICACION_INTEGRA)));
+    porTestid('btn-imprimir')?.click();
+    await new Promise((resolver) => setTimeout(resolver, 5));
+    fixture.detectChanges();
+    expect(imprimir).toHaveBeenCalledTimes(1);
+    expect(dialogo.open).not.toHaveBeenCalled();
+    expect(porTestid('cadena-detalle')?.hasAttribute('open')).toBe(true);
+    imprimir.mockRestore();
+  });
+
+  it('cadena rota: «Cadena rota» sin inventar el punto de ruptura; faltantes en lenguaje llano', async () => {
     const { porTestid, todos } = await montar(Promise.resolve(valido(VERIFICACION_ROTA)), 'QTP-2026-000343');
     const resultado = porTestid('resultado-integridad');
     expect(resultado?.getAttribute('data-integra')).toBe('false');
     expect(resultado?.textContent).toContain('Cadena rota');
-    expect(porTestid('frase-integridad')?.textContent).not.toMatch(/#\d|ruptura/i);
-    expect(porTestid('sello-pendiente')?.textContent).toBe('Sello de tiempo pendiente');
-    expect(porTestid('firma-pendiente')?.textContent).toBe('Firma pendiente');
+    expect(porTestid('frase-integridad')?.textContent).not.toMatch(/#\d|ruptura|hash|cabeza/i);
+    expect(porTestid('sello-sin-registro')?.textContent).toBe('No hay sello de tiempo registrado');
+    expect(porTestid('sello-pendiente')).toBeNull();
+    expect(porTestid('firma-pendiente')?.textContent).toBe('Aún no hay firma registrada.');
     expect(todos('huella-no-coincide')).toHaveLength(1);
+    expect(porTestid('huella-no-coincide')?.textContent).toContain('No coincide con lo informado por el dispositivo');
     expect(porTestid('dato-decision')?.textContent).toContain('Sin decisión final');
     expect(porTestid('dato-infraccion')).toBeNull();
   });

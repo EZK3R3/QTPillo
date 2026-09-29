@@ -327,7 +327,7 @@ export const ETIQUETA_ACTOR: Readonly<Record<ActorTipo, string>> = {
 
 export const ETIQUETA_TIPO_EVIDENCIA: Readonly<Record<TipoEvidencia, string>> = {
   original: 'Original',
-  redactada: 'Redactada',
+  redactada: 'Imagen protegida',
   miniatura: 'Miniatura',
   mapa_forense: 'Mapa forense',
 };
@@ -408,21 +408,81 @@ export function contarEventos(n: number): string {
   return `${n} ${n === 1 ? 'evento' : 'eventos'}`;
 }
 
+/** «1 movimiento» / «9 movimientos». Lectura ciudadana de la actividad de la cadena. */
+export function contarMovimientos(n: number): string {
+  return `${n} ${n === 1 ? 'movimiento' : 'movimientos'}`;
+}
+
 /**
- * Frase técnica del resultado (§13), sin el hash (la vista lo añade con `qx-hash` para poder copiarlo).
- * Si la cadena está rota no se inventa el punto de ruptura: la salida pública no lo incluye.
+ * Frase del resultado (§13) para la lectura ciudadana: sin hash ni nombres de algoritmo (las
+ * referencias técnicas viven en «Referencia para consultas»). Si la cadena está rota no se inventa
+ * el punto de ruptura: la salida pública no lo incluye.
  */
 export function fraseIntegridad(cadena: Pick<CadenaPublica, 'integra' | 'eventos' | 'hash_cabeza'>): string {
-  const eventos = contarEventos(cadena.eventos);
+  const movimientos = contarMovimientos(cadena.eventos);
   if (cadena.integra) {
-    return cadena.hash_cabeza ? `Cadena íntegra: ${eventos}, hash de cabeza` : `Cadena íntegra: ${eventos}.`;
+    return `Cadena íntegra: ${movimientos} revisados por el sistema.`;
   }
-  return cadena.hash_cabeza
-    ? `Cadena rota: el recálculo de los ${eventos} no coincide con los hashes registrados. Hash de cabeza registrado`
-    : `Cadena rota: el recálculo de los ${eventos} no coincide con los hashes registrados.`;
+  return `Cadena rota: la revisión del sistema encontró que los ${movimientos} no coinciden con lo registrado.`;
 }
 
 /** URL pública de la verificación (la misma que imprime el QR del recibo). */
 export function urlVerificacion(origen: string, numero: string): string {
   return `${origen}/verificar/${encodeURIComponent(numero)}`;
 }
+
+// ---------------------------------------------------------------------------------------------
+// Explicaciones ciudadanas bajo demanda («¿Cómo leer esta verificación?»)
+// ---------------------------------------------------------------------------------------------
+
+export interface SeccionAyudaVerificacion {
+  readonly titulo: string;
+  readonly parrafos: readonly string[];
+}
+
+/**
+ * Contenido del modal de ayuda, en lenguaje ciudadano (voseo rioplatense) y sin afirmar que la
+ * consulta habilite una auditoría independiente. Es la única fuente de estos textos: el componente
+ * `AyudaVerificacionComponent` los pinta y no forman parte del documento imprimible.
+ */
+export const AYUDA_VERIFICACION: readonly SeccionAyudaVerificacion[] = [
+  {
+    titulo: 'Qué ves en esta pantalla',
+    parrafos: [
+      'Esta pantalla te informa el estado del expediente y el resultado de las comprobaciones que hizo el sistema.',
+      'No es una auditoría que puedas repetir por tu cuenta: los datos mostrados no alcanzan para recalcular las comprobaciones.',
+    ],
+  },
+  {
+    titulo: 'Estado y actividad',
+    parrafos: [
+      '«Recibido» es la fecha en que el expediente llegó al sistema.',
+      '«N movimientos · última actualización» resume cuánta actividad tuvo y cuándo fue la más reciente. No es un estado, es un conteo con fecha.',
+    ],
+  },
+  {
+    titulo: 'Evidencias y huellas',
+    parrafos: [
+      '«Original» es la imagen tal como llegó; «Imagen protegida» es una versión adaptada para su tratamiento; «Miniatura» es una vista pequeña de referencia.',
+      'La «huella» describe el archivo con un código. Si coincide con lo informado por el dispositivo, lo ves como «Coincide»; si no hay dato para comparar, ves «Sin comparación disponible», que no es una coincidencia.',
+    ],
+  },
+  {
+    titulo: 'Firma',
+    parrafos: [
+      '«Hay firma registrada» significa que el sistema guardó un registro de firma en esos movimientos. No significa que vos puedas comprobarla aquí ni que demuestre quién tomó la imagen.',
+    ],
+  },
+  {
+    titulo: 'Sellos de tiempo',
+    parrafos: [
+      'Un sello de tiempo deja constancia de que algo existía en una fecha. Si ves «No hay sello de tiempo registrado», es que no hay registro disponible, no que esté en trámite.',
+    ],
+  },
+  {
+    titulo: 'Referencia para consultas',
+    parrafos: [
+      'El código de referencia sirve para citar el expediente tal como estaba hoy. No sirve para buscarlo, ni para recuperar cómo estaba en otra fecha, ni para verificarlo por tu cuenta.',
+    ],
+  },
+];

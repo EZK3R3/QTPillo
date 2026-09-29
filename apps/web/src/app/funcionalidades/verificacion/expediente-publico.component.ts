@@ -1,4 +1,5 @@
 import { DOCUMENT } from '@angular/common';
+import { Dialog } from '@angular/cdk/dialog';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
@@ -10,6 +11,7 @@ import { EstadoVacioComponent } from '../../compartido/ui/estado-vacio.component
 import { HashComponent } from '../../compartido/ui/hash.component';
 import { QrCodigoComponent } from '../../compartido/ui/qr-codigo.component';
 import { StateBadgeComponent } from '../../compartido/ui/state-badge.component';
+import { abrirAyudaVerificacion } from './ayuda-verificacion.component';
 import { CadenaPublicaComponent } from './cadena-publica.component';
 import { CONTEXTO_VERIFICACION } from './contexto-verificacion';
 import { DocumentoVerificacionComponent } from './documento-verificacion.component';
@@ -32,8 +34,11 @@ import {
 /**
  * `/verificar/:expediente` (y `/backoffice/verificar/:expediente`) — documento público (§8.3). Sin sesión y sin
  * datos personales: pinta solo los campos del contrato de `verificar_expediente` que pasaron el validador.
- * Resultado binario arriba; «no encontrado» no distingue «no existe» de «sin permiso». «Verificar otro» vuelve a
- * la búsqueda del contexto (`CONTEXTO_VERIFICACION`); el QR y «Copiar enlace» dan siempre el enlace público.
+ * Resultado binario arriba; «no encontrado» no distingue «no existe» de «sin permiso». La lectura es
+ * ciudadana (estado + movimientos + última actualización) y las explicaciones van en el modal
+ * «¿Cómo leer esta verificación?», que no se imprime; los hashes/huellas quedan como «Referencia para
+ * consultas». «Verificar otro» vuelve a la búsqueda del contexto (`CONTEXTO_VERIFICACION`); el QR y
+ * «Copiar enlace» dan siempre el enlace público.
  */
 @Component({
   selector: 'qx-expediente-publico',
@@ -65,13 +70,12 @@ import {
               <ng-icon [name]="d.cadena.integra ? 'lucideShieldCheck' : 'lucideShieldX'" size="40" strokeWidth="1.5" aria-hidden="true" />
               <div class="texto-resultado">
                 <p class="veredicto">{{ d.cadena.integra ? 'Cadena íntegra' : 'Cadena rota' }}</p>
-                <p class="frase" data-testid="frase-integridad">
-                  {{ frase() }}
-                  @if (d.cadena.hash_cabeza; as cabeza) {
-                    <qx-hash [valor]="cabeza" etiqueta="hash de cabeza" />
-                  }
-                </p>
+                <p class="frase" data-testid="frase-integridad">{{ frase() }}</p>
               </div>
+            </div>
+
+            <div class="ayuda-lectura">
+              <qx-boton variante="secundaria" testid="btn-como-leer" (pulsado)="abrirAyuda()">¿Cómo leer esta verificación?</qx-boton>
             </div>
 
             <section class="bloque" aria-labelledby="titulo-expediente" data-testid="datos-expediente">
@@ -119,6 +123,33 @@ import {
               </dl>
             </section>
 
+            <section class="bloque" aria-labelledby="titulo-referencia" data-testid="referencia-consulta">
+              <h2 id="titulo-referencia">Referencia para consultas</h2>
+              <p class="referencia-texto">Este código identifica el expediente tal como estaba hoy. Sirve para citarlo; no sirve para buscarlo, recuperar otra fecha ni verificarlo por tu cuenta.</p>
+              <dl class="datos">
+                <div>
+                  <dt>Número</dt>
+                  <dd>{{ d.numero_expediente }}</dd>
+                </div>
+                <div>
+                  <dt>Código</dt>
+                  <dd>
+                    @if (d.cadena.hash_cabeza; as codigo) {
+                      <qx-hash [valor]="codigo" etiqueta="código de referencia" />
+                    } @else {
+                      Sin movimientos registrados
+                    }
+                  </dd>
+                </div>
+                <div>
+                  <dt>Consultado</dt>
+                  <dd>
+                    <time [attr.datetime]="d.verificado_en">{{ minuto(d.verificado_en) }}</time> ({{ zona }})
+                  </dd>
+                </div>
+              </dl>
+            </section>
+
             <qx-evidencias-publicas [evidencias]="d.evidencias" />
 
             <qx-cadena-publica [cadena]="d.cadena" [(abierto)]="detalleAbierto" />
@@ -140,19 +171,20 @@ import {
                   }
                 </ul>
               } @else {
-                <p data-testid="sello-pendiente">Sello de tiempo pendiente</p>
+                <p data-testid="sello-sin-registro">No hay sello de tiempo registrado</p>
               }
             </section>
 
             <section class="bloque" aria-labelledby="titulo-firma" data-testid="firma">
               <h2 id="titulo-firma">Firma</h2>
               @if (d.firma.eventos_firmados > 0) {
-                <p data-testid="firma-eventos">Firmado con Ed25519: {{ d.firma.eventos_firmados }} de {{ d.cadena.eventos }} eventos.</p>
+                <p data-testid="firma-eventos">Hay firma registrada en {{ d.firma.eventos_firmados }} de {{ d.cadena.eventos }} movimientos.</p>
+                <p class="nota">La pantalla informa que el sistema guardó ese registro; no muestra una comprobación independiente hecha por usted.</p>
                 @if (d.firma.huella; as huella) {
-                  <p class="con-hash">Huella de la clave <qx-hash [valor]="huella" etiqueta="huella de la clave de firma" /></p>
+                  <p class="con-hash">Referencia de la clave <qx-hash [valor]="huella" etiqueta="referencia de la clave de firma" /></p>
                 }
               } @else {
-                <p data-testid="firma-pendiente">Firma pendiente</p>
+                <p data-testid="firma-pendiente">Aún no hay firma registrada.</p>
               }
             </section>
 
@@ -244,7 +276,10 @@ import {
     .texto-resultado { min-width: 0; }
     .veredicto { margin: 0; font: var(--qx-weight-bold) var(--qx-size-h2) / var(--qx-lh-h2) var(--qx-font); color: inherit; }
     .frase { margin: var(--qx-space-1) 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--qx-space-1); color: var(--qx-text-body); }
+    .ayuda-lectura { display: flex; justify-content: flex-end; }
     .bloque h2 { margin: 0 0 var(--qx-space-2); }
+    .referencia-texto { margin: 0 0 var(--qx-space-2); font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
+    .nota { margin: var(--qx-space-1) 0 0; font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
     .datos { margin: 0; display: grid; gap: var(--qx-space-1); }
     .datos div { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--qx-space-3); min-height: var(--qx-tap-min); }
     dt { min-width: 12ch; color: var(--qx-text-muted); font-size: var(--qx-size-sm); }
@@ -261,7 +296,7 @@ import {
     .qr figcaption { font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
     .cargando { display: flex; flex-direction: column; gap: var(--qx-space-5); }
     @media print {
-      .acciones { display: none; }
+      .acciones, .ayuda-lectura { display: none; }
       .documento { gap: var(--qx-space-4); }
     }
   `,
@@ -269,6 +304,7 @@ import {
 export class ExpedientePublicoComponent {
   private readonly servicio = inject(VerificacionService);
   private readonly documento = inject(DOCUMENT);
+  private readonly dialog = inject(Dialog);
   protected readonly contexto = inject(CONTEXTO_VERIFICACION);
 
   /** Parámetro de ruta (withComponentInputBinding). */
@@ -333,5 +369,9 @@ export class ExpedientePublicoComponent {
     this.detalleAbierto.set(true);
     // El desplegable se pinta abierto antes de abrir el diálogo de impresión.
     setTimeout(() => this.documento.defaultView?.print(), 0);
+  }
+
+  protected abrirAyuda(): void {
+    abrirAyudaVerificacion(this.dialog);
   }
 }

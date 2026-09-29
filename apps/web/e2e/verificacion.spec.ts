@@ -108,8 +108,14 @@ test.describe('verificación pública: documento con respuesta interceptada', ()
     const resultado = page.getByTestId('resultado-integridad');
     await expect(resultado).toContainText('Cadena íntegra');
     await expect(resultado).toHaveAttribute('role', 'status');
-    await expect(page.getByTestId('frase-integridad')).toContainText('Cadena íntegra: 9 eventos, hash de cabeza');
-    await expect(page.getByTestId('frase-integridad').getByTestId('hash-valor')).toHaveText('4f7a1b2c…a9c012');
+    await expect(page.getByTestId('frase-integridad')).toContainText('Cadena íntegra: 9 movimientos revisados por el sistema.');
+    await expect(page.getByTestId('frase-integridad')).not.toContainText('hash');
+
+    // «Referencia para consultas» conserva el código citable; la lectura principal no lo muestra.
+    await expect(page.getByTestId('referencia-consulta')).toContainText('4f7a1b2c…a9c012');
+    await expect(page.getByTestId('cadena-custodia')).not.toContainText('Génesis');
+    await expect(page.getByTestId('cadena-custodia')).not.toContainText('Cabeza');
+    await expect(page.getByTestId('cadena-resumen')).toContainText('9 movimientos · última actualización');
 
     // Documento: sin cabecera, navegación ni pie de la app; con sus franjas.
     await expect(page.getByTestId('marca')).toHaveCount(0);
@@ -123,20 +129,30 @@ test.describe('verificación pública: documento con respuesta interceptada', ()
     await expect(page.getByTestId('dato-infraccion')).toContainText('C.02');
     await expect(page.getByTestId('evidencia-publica')).toHaveCount(3);
     await expect(page.getByTestId('huella-coincide')).toHaveCount(1);
+    await expect(page.getByTestId('huella-sin-comparar')).toHaveCount(2);
     await expect(page.getByTestId('sello')).toHaveCount(1);
-    await expect(page.getByTestId('firma-eventos')).toContainText('9 de 9');
+    await expect(page.getByTestId('firma-eventos')).toContainText('Hay firma registrada en 9 de 9 movimientos.');
+    await expect(page.getByTestId('firma')).not.toContainText('Ed25519');
     await expect(page.getByTestId('sin-datos-personales')).toHaveText('Este expediente no contiene datos personales.');
     await expect(page.getByTestId('qr-codigo')).toHaveAttribute('data-valor', /\/verificar\/QTP-2026-000342$/);
 
-    // Hashes truncados 8…6, en una línea, con copia.
+    // Hashes truncados 8…6, en una línea, con copia (número, referencia, 3 evidencias, sello y firma).
     const hashes = page.getByTestId('hash-valor');
     for (const texto of await hashes.allTextContents()) expect(texto).toMatch(/^([0-9a-f]{8}…[0-9a-f]{6}|QTP-\d{4}-\d{6})$/);
     await expect(hashes.first()).toHaveCSS('white-space', 'nowrap');
-    expect(await page.getByTestId('hash-copiar').count()).toBeGreaterThanOrEqual(6);
+    expect(await page.getByTestId('hash-copiar').count()).toBe(7);
+
+    // La ayuda ciudadana se abre a demanda y se cierra sin salir del documento.
+    await page.getByTestId('btn-como-leer').click();
+    await expect(page.getByTestId('dialogo-como-leer')).toContainText('¿Cómo leer esta verificación?');
+    await expect(page.getByTestId('dialogo-como-leer').locator('h3')).toHaveCount(6);
+    await page.getByTestId('btn-cerrar-como-leer').click();
+    await expect(page.getByTestId('dialogo-como-leer')).toHaveCount(0);
 
     await page.getByTestId('btn-ver-eventos').click();
     await expect(page.getByTestId('evento-publico')).toHaveCount(9);
     await expect(page.getByTestId('evento-publico').first()).toContainText('Reporte creado');
+    await expect(page.getByTestId('evento-publico').first().getByTestId('hash-valor')).toHaveCount(0);
 
     // Clave anon y ninguna sesión: el Authorization es la propia apikey.
     expect(peticiones.length).toBeGreaterThanOrEqual(1);
@@ -159,14 +175,14 @@ test.describe('verificación pública: documento con respuesta interceptada', ()
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${baseURL}/verificar/QTP-2026-000342`);
   });
 
-  test('cadena rota: «Cadena rota» con pendientes explícitos', async ({ page }) => {
+  test('cadena rota: «Cadena rota» con faltantes en lenguaje llano', async ({ page }) => {
     await responderRpc(page, VERIFICACION_ROTA);
     await page.goto('/verificar/QTP-2026-000343');
     const resultado = page.getByTestId('resultado-integridad');
     await expect(resultado).toContainText('Cadena rota');
     await expect(resultado).toHaveAttribute('data-integra', 'false');
-    await expect(page.getByTestId('sello-pendiente')).toHaveText('Sello de tiempo pendiente');
-    await expect(page.getByTestId('firma-pendiente')).toHaveText('Firma pendiente');
+    await expect(page.getByTestId('sello-sin-registro')).toHaveText('No hay sello de tiempo registrado');
+    await expect(page.getByTestId('firma-pendiente')).toHaveText('Aún no hay firma registrada.');
     await expect(page.getByTestId('huella-no-coincide')).toHaveCount(1);
     await expect(page.getByTestId('dato-infraccion')).toHaveCount(0);
   });

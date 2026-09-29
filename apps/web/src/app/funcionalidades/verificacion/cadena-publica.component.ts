@@ -1,58 +1,32 @@
 import { ChangeDetectionStrategy, Component, input, model } from '@angular/core';
 
-import { HashComponent } from '../../compartido/ui/hash.component';
 import { EtiquetaEnumComponent } from './etiqueta-enum.component';
 import {
   ETIQUETA_ACCION,
   ETIQUETA_ACTOR,
   ETIQUETA_ZONA,
-  contarEventos,
+  contarMovimientos,
   etiquetar,
   formatearMinuto,
   type CadenaPublica,
 } from './verificacion.logica';
 
 /**
- * Cadena de custodia pública: génesis, cabeza, primer y último evento, y un desplegable nativo
- * (`<details>`) con la línea de eventos, punto y línea (§9.3). Sin payload ni actor: acción, tipo de
- * actor, hora al minuto y hash. Con la cadena rota los puntos quedan neutros: la salida pública no
- * dice dónde se rompe.
+ * Cadena de custodia pública, en lectura ciudadana: cuánta actividad tuvo el expediente y cuándo fue
+ * la última (`N movimientos · última actualización`) y un desplegable nativo (`<details>`) con la
+ * línea de eventos, punto y línea (§9.3). Sin génesis, cabeza ni hashes: acción, tipo de actor y hora
+ * al minuto. Con la cadena rota los puntos quedan neutros: la salida pública no dice dónde se rompe.
  */
 @Component({
   selector: 'qx-cadena-publica',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [HashComponent, EtiquetaEnumComponent],
+  imports: [EtiquetaEnumComponent],
   template: `
     <section class="bloque" aria-labelledby="titulo-cadena" data-testid="cadena-custodia">
       <h2 id="titulo-cadena">Cadena de custodia</h2>
-      <dl class="datos">
-        <div>
-          <dt>Eventos</dt>
-          <dd data-testid="cadena-eventos">{{ contar(cadena().eventos) }}</dd>
-        </div>
-        <div>
-          <dt>Génesis</dt>
-          <dd><qx-hash [valor]="cadena().hash_genesis" etiqueta="hash de génesis" /></dd>
-        </div>
-        <div>
-          <dt>Cabeza</dt>
-          <dd>
-            @if (cadena().hash_cabeza; as cabeza) {
-              <qx-hash [valor]="cabeza" etiqueta="hash de cabeza" />
-            } @else {
-              Sin eventos
-            }
-          </dd>
-        </div>
-        <div>
-          <dt>Primer evento</dt>
-          <dd><time [attr.datetime]="cadena().primer_evento_en">{{ minuto(cadena().primer_evento_en) }}</time></dd>
-        </div>
-        <div>
-          <dt>Último evento</dt>
-          <dd><time [attr.datetime]="cadena().ultimo_evento_en">{{ minuto(cadena().ultimo_evento_en) }}</time></dd>
-        </div>
-      </dl>
+      <p class="resumen" data-testid="cadena-resumen">
+        {{ contar(cadena().eventos_detalle.length) }} · última actualización {{ minuto(cadena().ultimo_evento_en) }}
+      </p>
       <p class="zona">Horas en {{ zona }}, al minuto.</p>
 
       @if (cadena().eventos_detalle.length) {
@@ -71,8 +45,6 @@ import {
                     <qx-etiqueta-enum [etiqueta]="actor(e.actor_tipo)" />
                     <span aria-hidden="true">·</span>
                     <time [attr.datetime]="e.ocurrido_en">{{ minuto(e.ocurrido_en) }}</time>
-                    <span aria-hidden="true">·</span>
-                    <qx-hash [valor]="e.hash" [etiqueta]="'hash del evento ' + e.secuencia" />
                   </p>
                 </div>
               </li>
@@ -84,10 +56,7 @@ import {
   `,
   styles: `
     :host { display: block; }
-    .datos { margin: 0; display: grid; gap: var(--qx-space-1); }
-    .datos div { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--qx-space-3); min-height: var(--qx-tap-min); }
-    dt { min-width: 12ch; color: var(--qx-text-muted); font-size: var(--qx-size-sm); }
-    dd { margin: 0; color: var(--qx-text); }
+    .resumen { margin: 0; color: var(--qx-text); }
     .zona { margin: var(--qx-space-1) 0 0; font-size: var(--qx-size-sm); color: var(--qx-text-muted); }
     details { margin-top: var(--qx-space-3); border: 1px solid var(--qx-border-soft); border-radius: var(--qx-radius); }
     summary { display: flex; align-items: center; min-height: var(--qx-tap-min); padding-inline: var(--qx-space-3); cursor: pointer; font-weight: var(--qx-weight-bold); color: var(--qx-text-link); }
@@ -111,7 +80,7 @@ export class CadenaPublicaComponent {
 
   protected readonly zona = ETIQUETA_ZONA;
   protected readonly minuto = formatearMinuto;
-  protected readonly contar = contarEventos;
+  protected readonly contar = contarMovimientos;
 
   protected accion(valor: string) {
     return etiquetar(ETIQUETA_ACCION, valor);

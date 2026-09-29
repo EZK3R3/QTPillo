@@ -2,6 +2,7 @@ import { Constants } from '@contratos/generated/database.types';
 
 import { HASH_CABEZA, VERIFICACION_INTEGRA, VERIFICACION_PURGADA, VERIFICACION_ROTA } from './verificacion.fixtures';
 import {
+  AYUDA_VERIFICACION,
   ETIQUETA_ACCION,
   ETIQUETA_ACTOR,
   ETIQUETA_ESTADO_SELLO,
@@ -9,6 +10,7 @@ import {
   ETIQUETA_TIPO_EVIDENCIA,
   clasificarError,
   contarEventos,
+  contarMovimientos,
   esExpedienteValido,
   esVerificacionExpediente,
   etiquetar,
@@ -120,6 +122,10 @@ describe('etiquetas de los enums', () => {
     expect(etiquetar(ETIQUETA_ACCION, 'accion_futura')).toEqual({ texto: 'accion_futura', crudo: true });
     expect(etiquetar(ETIQUETA_ACCION, 'toString')).toEqual({ texto: 'toString', crudo: true });
   });
+
+  it('la imagen adaptada se nombra por su propósito («Imagen protegida», no «Redactada»)', () => {
+    expect(etiquetar(ETIQUETA_TIPO_EVIDENCIA, 'redactada')).toEqual({ texto: 'Imagen protegida', crudo: false });
+  });
 });
 
 describe('formatos es-CO en hora de Colombia', () => {
@@ -151,14 +157,34 @@ describe('formatos es-CO en hora de Colombia', () => {
 });
 
 describe('frase de integridad y utilidades', () => {
-  it('voz técnica precisa (§13) y sin punto de ruptura inventado', () => {
-    expect(fraseIntegridad(VERIFICACION_INTEGRA.cadena)).toBe('Cadena íntegra: 9 eventos, hash de cabeza');
-    expect(fraseIntegridad({ integra: true, eventos: 0, hash_cabeza: null })).toBe('Cadena íntegra: 0 eventos.');
+  it('voz ciudadana sin hash ni nombres de algoritmo y sin punto de ruptura inventado', () => {
+    expect(fraseIntegridad(VERIFICACION_INTEGRA.cadena)).toBe('Cadena íntegra: 9 movimientos revisados por el sistema.');
+    expect(fraseIntegridad({ integra: true, eventos: 0, hash_cabeza: null })).toBe('Cadena íntegra: 0 movimientos revisados por el sistema.');
+    expect(fraseIntegridad(VERIFICACION_INTEGRA.cadena)).not.toMatch(/hash|cabeza/i);
     const rota = fraseIntegridad(VERIFICACION_ROTA.cadena);
     expect(rota).toMatch(/^Cadena rota: /);
     expect(rota).not.toMatch(/#\d|ruptura/i);
+    expect(rota).not.toMatch(/hash|cabeza/i);
     expect(contarEventos(1)).toBe('1 evento');
     expect(HASH_CABEZA).toHaveLength(64);
+  });
+
+  it('cuenta movimientos con singular y plural', () => {
+    expect(contarMovimientos(0)).toBe('0 movimientos');
+    expect(contarMovimientos(1)).toBe('1 movimiento');
+    expect(contarMovimientos(2)).toBe('2 movimientos');
+  });
+
+  it('la ayuda ciudadana tiene las seis secciones en orden', () => {
+    expect(AYUDA_VERIFICACION.map((s) => s.titulo)).toEqual([
+      'Qué ves en esta pantalla',
+      'Estado y actividad',
+      'Evidencias y huellas',
+      'Firma',
+      'Sellos de tiempo',
+      'Referencia para consultas',
+    ]);
+    for (const seccion of AYUDA_VERIFICACION) expect(seccion.parrafos.length).toBeGreaterThan(0);
   });
 
   it('URL pública de verificación', () => {

@@ -7,8 +7,10 @@ import { EtiquetaEnumComponent } from './etiqueta-enum.component';
 import { ETIQUETA_TIPO_EVIDENCIA, etiquetar, formatearTamano, type EvidenciaVerificada } from './verificacion.logica';
 
 /**
- * Evidencias registradas: tipo y orden, huella SHA-256 del servidor, tamaño y si la huella del
- * dispositivo coincide (nada si no aplica). Las purgadas conservan la huella. Nunca hay imagen.
+ * Evidencias registradas: tipo y orden, huella SHA-256 del servidor (referencia, no prueba), tamaño y
+ * el resultado de la comparación con lo informado por el dispositivo: «coincide», «no coincide» o
+ * «sin comparación disponible» (nunca la ausencia como coincidencia). Las purgadas conservan la
+ * huella. Nunca hay imagen.
  */
 @Component({
   selector: 'qx-evidencias-publicas',
@@ -38,12 +40,14 @@ import { ETIQUETA_TIPO_EVIDENCIA, etiquetar, formatearTamano, type EvidenciaVeri
                   <td class="comprobacion">
                     @if (e.hash_cliente_coincide === true) {
                       <span class="coincide" data-testid="huella-coincide">
-                        <ng-icon name="lucideCheck" size="18" strokeWidth="1.5" aria-hidden="true" />Huella del dispositivo coincide
+                        <ng-icon name="lucideCheck" size="18" strokeWidth="1.5" aria-hidden="true" />Coincide con lo informado por el dispositivo
                       </span>
                     } @else if (e.hash_cliente_coincide === false) {
                       <span class="no-coincide" data-testid="huella-no-coincide">
-                        <ng-icon name="lucideX" size="18" strokeWidth="1.5" aria-hidden="true" />Huella del dispositivo no coincide
+                        <ng-icon name="lucideX" size="18" strokeWidth="1.5" aria-hidden="true" />No coincide con lo informado por el dispositivo
                       </span>
+                    } @else {
+                      <span class="sin-dato" data-testid="huella-sin-comparar">Sin comparación disponible</span>
                     }
                     @if (e.purgada) {
                       <span class="purgada" data-testid="evidencia-purgada">Archivo eliminado por retención, huella conservada</span>
@@ -73,6 +77,7 @@ import { ETIQUETA_TIPO_EVIDENCIA, etiquetar, formatearTamano, type EvidenciaVeri
     .comprobacion span { display: flex; align-items: center; gap: var(--qx-space-1); }
     .coincide { color: var(--qx-success); }
     .no-coincide { color: var(--qx-danger); }
+    .sin-dato { color: var(--qx-text-muted); }
     .purgada { color: var(--qx-text-muted); }
     .vacio { color: var(--qx-text-muted); }
   `,
