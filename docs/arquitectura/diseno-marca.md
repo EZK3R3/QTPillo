@@ -198,6 +198,11 @@ Fuente única de verdad. Dónde viven en el código y cómo se comprueban: §3.3
       "borde":     { "default": "#FFFFFF", "seleccion": "#211C33" },
       "resalte":   "#FFFFFF"
     },
+    "grafica": {
+      "1": "#3D2BF0", "2": "#C96A12", "3": "#0E9AA0", "4": "#A044D8", "5": "#2F9C5F",
+      "contexto": "{color.text.muted}",
+      "oscuro": { "1": "#7B6CFF", "2": "#C97524", "3": "#1F9CA1", "4": "#A462DE", "5": "#379A62" }
+    },
     "contraste_alto": {
       "claro": {
         "text":    { "default": "#211C33", "body": "#211C33", "muted": "#211C33", "link": "#2E13F5" },
@@ -245,11 +250,11 @@ Fuente única de verdad. Dónde viven en el código y cómo se comprueban: §3.3
 
 | archivo | contenido |
 |---|---|
-| `apps/web/src/styles/tokens.css` | El bloque `:root` de §3.1 y el modo oscuro de §12, declarado con los mismos valores en `@media (prefers-color-scheme: dark)` y en `:root[data-theme="dark"]`; el alto contraste (`:root[data-contraste="alto"]` y su variante oscura, también en los dos bloques oscuros), la escala de texto (`:root[data-texto]`) de §11 y los tokens del mapa territorial de §3.4 en los cuatro temas. Única ubicación de colores hexadecimales en `apps/web/src` |
+| `apps/web/src/styles/tokens.css` | El bloque `:root` de §3.1 y el modo oscuro de §12, declarado con los mismos valores en `@media (prefers-color-scheme: dark)` y en `:root[data-theme="dark"]`; el alto contraste (`:root[data-contraste="alto"]` y su variante oscura, también en los dos bloques oscuros), la escala de texto (`:root[data-texto]`) de §11, los tokens del mapa territorial de §3.4 en los cuatro temas y la paleta de gráficas de §3.5. Única ubicación de colores hexadecimales en `apps/web/src` |
 | `apps/web/src/styles.css` | Tailwind CSS 4 en modo CSS-first: `@theme inline` expone cada token como utilidad (`bg-qx-bg-subtle`, `text-qx-muted`, `rounded-qx`) que emite `var(--qx-*)` y sigue el modo oscuro. No existe `tailwind.config.ts` |
 | `packages/contracts/design/quipux-tokens.json` | El JSON de §3.2 con los mismos valores que `tokens.css`; lo consume `apps/web/scripts/generar-iconos.mjs` para los íconos de la PWA |
 
-`apps/web/scripts/auditar-contraste.mjs` (`pnpm --filter web contraste`, incluido en `pnpm --filter web check`) mide los pares de texto sobre `--qx-bg`, `--qx-bg-subtle` y el `-bg` de cada estado en claro y oscuro con 4,5:1, el anillo de foco con 3:1 y el alto contraste de §11.1 (texto con 7:1; bordes, rellenos y anillo con 3:1), y comprueba que los bloques oscuros coinciden. `apps/web/scripts/comparar-tokens.mjs` (también en `check`) exige que `quipux-tokens.json` declare los mismos colores del tema claro, del alto contraste y del mapa (§3.4) que `tokens.css`: un cambio de color actualiza este documento y los dos archivos a la vez. Ningún color se escribe a mano en un componente.
+`apps/web/scripts/auditar-contraste.mjs` (`pnpm --filter web contraste`, incluido en `pnpm --filter web check`) mide los pares de texto sobre `--qx-bg`, `--qx-bg-subtle` y el `-bg` de cada estado en claro y oscuro con 4,5:1, el anillo de foco con 3:1 y el alto contraste de §11.1 (texto con 7:1; bordes, rellenos y anillo con 3:1), y comprueba que los bloques oscuros coinciden. `apps/web/scripts/comparar-tokens.mjs` (también en `check`) exige que `quipux-tokens.json` declare los mismos colores del tema claro, del alto contraste, del mapa (§3.4) y de las gráficas en claro y en oscuro (§3.5) que `tokens.css`: un cambio de color actualiza este documento y los dos archivos a la vez. Ningún color se escribe a mano en un componente.
 
 ### 3.4 Mapa territorial
 
@@ -297,6 +302,56 @@ anillo doble, la trama y la clase de cada rampa más cercana al fondo (`auditarM
 fondo clase a clase (`problemasRampasMapa`); `scripts/comparar-tokens.mjs` exige los 20 tokens en
 `color.mapa` y, en `color.contraste_alto.<tema>.mapa`, los cuatro que el alto contraste redefine (trama, borde, núcleo y
 halo); las rampas del alto contraste se heredan del tema claro u oscuro.
+
+### 3.5 Gráficas
+
+Las gráficas del backoffice (métricas y mapas, `apps/web/src/app/compartido/graficas`) tienen su propia paleta
+categórica. Los colores de estado (§5.1) no son series: una serie pintada de verde o de rojo se leería como «bien» o
+«mal» aunque no lo sea.
+
+| token | claro | oscuro | alto contraste | uso |
+|---|---|---|---|---|
+| `--qx-grafica-1` | `#3D2BF0` azul | `#7B6CFF` | como su tema | Primera serie o entidad |
+| `--qx-grafica-2` | `#C96A12` naranja | `#C97524` | como su tema | Segunda |
+| `--qx-grafica-3` | `#0E9AA0` turquesa | `#1F9CA1` | como su tema | Tercera |
+| `--qx-grafica-4` | `#A044D8` morado | `#A462DE` | como su tema | Cuarta |
+| `--qx-grafica-5` | `#2F9C5F` verde | `#379A62` | como su tema | Quinta |
+| `--qx-grafica-contexto` | `var(--qx-text-muted)` | `var(--qx-text-muted)` | `var(--qx-text-muted)` | Series de fondo, «otros», referencia |
+
+Rampa secuencial de las gráficas (mapas de calor en tabla, calendario día × hora): la de §3.4, `--qx-mapa-sec-1` … `-6`,
+con `--qx-mapa-cero` para el 0. Divergente: la de §3.4.
+
+Reglas:
+
+- **La forma antes que el color.** Un número solo es una tarjeta (stat tile), no una gráfica; comparaciones por barras,
+  evolución por líneas, intervalos y matrices en tablas HTML.
+- **El color sigue a la entidad.** Cada entidad (una categoría, un estado, un código, un resultado) tiene su color por su
+  clave, según un orden canónico fijo de su catálogo, no según las series que se ven: la primera de ese orden es
+  `--qx-grafica-1`, y un filtro que oculta series nunca repinta las que quedan. Con más de 5 entidades en el catálogo, las
+  5 primeras llevan color y el resto va en el gris de contexto: si varias aparecen en la misma gráfica se agrupan en
+  «Otros» cuando son conteos (se suman) y, en líneas de tasas, cada una conserva su nombre en ese gris.
+- **Un color, un significado por vista.** Dentro de una misma vista, dos gráficas que comparten un color muestran la misma
+  entidad; lo que no la comparte va en el contexto con su rótulo.
+- **Estados solo con ícono y texto.** Cumplir o no una meta, lo simulado y los avisos usan los tokens de estado con su
+  ícono y su palabra, nunca como color de una serie.
+- **Marcas.** Barras de hasta 24 px con esquina de 4 px solo en el extremo del dato; líneas de 2 px; marcadores de al
+  menos 8 px con un anillo de 2 px del color de la superficie. Rejilla y ejes de 1 px, sólidos (nunca discontinuos), en
+  `--qx-border-soft`; etiquetas de eje en `--qx-text-muted`.
+- **El texto nunca lleva el color de la serie.** Etiquetas, cifras y leyendas usan los tokens de texto; el color de la
+  serie va en la muestra (punto, línea o barra) al lado del texto.
+- **Leyenda solo con dos series o más**, y etiquetas directas en los puntos que importan. El tooltip nunca es la única vía:
+  toda gráfica lleva su tabla accesible (`qx-tabla-datos`) con las cifras exactas.
+- **Superficies.** Las gráficas se dibujan sobre `--qx-bg` o `--qx-bg-subtle`, donde cada serie alcanza 3:1; la zona
+  embebida (`--qx-bg-sunken`) solo sirve de área de fondo, no de lienzo.
+- **Recarga sin salto.** Al cambiar un filtro la gráfica anterior queda a opacidad reducida hasta que llega la nueva; con
+  movimiento reducido no hay animación.
+
+Validación: la paleta pasa `validate_palette.js` de la skill dataviz en claro (fondo `#FFFFFF` y `#F7F7FA`) y en oscuro
+(`#16121F`, `#211C33` y `#000000`): luminosidad y croma dentro de banda, separación entre vecinas ≥ 10,9 de ΔE con
+daltonismo y ≥ 22 con visión normal, y 3:1 frente a la superficie. `scripts/auditar-contraste.mjs` mide cada serie ≥ 3:1
+sobre `--qx-bg` y `--qx-bg-subtle` en los cuatro temas (`auditarGraficas`) y que no falte ni se repita ninguna
+(`problemasGraficas`); `scripts/comparar-tokens.mjs` exige `color.grafica` (claro), `color.grafica.oscuro` y el alias
+`color.grafica.contexto` = `{color.text.muted}`. El alto contraste hereda la paleta del tema claro u oscuro.
 
 ---
 

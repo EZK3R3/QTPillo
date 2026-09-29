@@ -1,4 +1,3 @@
-import { DOCUMENT } from '@angular/common';
 import { InjectionToken, inject } from '@angular/core';
 import type { DetalleTerritorialV1 } from '@contratos/generated/ts/detalle_territorial.v1';
 import type { MapaTerritorialV1 } from '@contratos/generated/ts/mapa_territorial.v1';
@@ -95,25 +94,8 @@ export const PUERTO_MAPA_TERRITORIAL = new InjectionToken<PuertoMapaTerritorial>
   },
 });
 
-/** Entrega un archivo de texto al navegador (Blob + enlace con `download`); los specs lo sustituyen. */
-export type DescargarArchivo = (nombre: string, contenido: string, tipo: string) => void;
-
-export const DESCARGAR_ARCHIVO = new InjectionToken<DescargarArchivo>('DESCARGAR_ARCHIVO', {
-  providedIn: 'root',
-  factory: () => {
-    const documento = inject(DOCUMENT);
-    return (nombre, contenido, tipo) => {
-      const url = URL.createObjectURL(new Blob([contenido], { type: tipo }));
-      const enlace = documento.createElement('a');
-      enlace.href = url;
-      enlace.download = nombre;
-      documento.body.appendChild(enlace);
-      enlace.click();
-      enlace.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 0);
-    };
-  },
-});
+/** Descarga local de un archivo de texto: vive en `compartido/descargas/descargar-archivo.ts` y se reexporta aquí. */
+export { DESCARGAR_ARCHIVO, type DescargarArchivo } from '../../../../compartido/descargas/descargar-archivo';
 
 /** Retardo antes de consultar tras un cambio de filtros (los specs lo ponen en 0). */
 export const RETARDO_FILTROS_MS = new InjectionToken<number>('RETARDO_FILTROS_MS', { providedIn: 'root', factory: () => 300 });

@@ -21,6 +21,8 @@
  *     las tres superficies y sobre su `-bg`) y el anillo de foco, que debe ser `0 0 0 3px` con un color opaco.
  * Mapa territorial (los cuatro temas, `auditarMapa` y `problemasRampasMapa`): anillo doble de selección y trama de lo oculto
  *   ≥ 3:1, clase de cada rampa más cercana al fondo ≥ 2:1 y rampas que se alejan del fondo clase a clase.
+ * Gráficas (los cuatro temas, `auditarGraficas` y `problemasGraficas`): las 5 series de `--qx-grafica-*` declaradas, sin
+ *   repetir color y ≥ 3:1 sobre `--qx-bg` y `--qx-bg-subtle`; el alto contraste hereda la paleta del tema.
  * Imprime una tabla por tema y termina con exit 1 si algún par baja de su mínimo o si la estructura de bloques falla.
  */
 import { readFileSync } from 'node:fs';
@@ -330,6 +332,29 @@ export function problemasRampasMapa(tokens) {
   return problemas;
 }
 
+// ── Gráficas (diseno-marca §3.5) ─────────────────────────────────────────────────────────
+
+/** Paleta categórica de las gráficas, en su orden fijo (azul, naranja, turquesa, morado, verde). */
+export const SERIES_GRAFICAS = Object.freeze(['--qx-grafica-1', '--qx-grafica-2', '--qx-grafica-3', '--qx-grafica-4', '--qx-grafica-5']);
+
+/** Superficies sobre las que se dibuja una gráfica: la página y la tarjeta (nunca la zona embebida). */
+export const SUPERFICIES_GRAFICAS = Object.freeze(['--qx-bg', '--qx-bg-subtle']);
+
+/** Cada serie ≥ 3:1 (WCAG 1.4.11, marcas de datos) sobre las superficies de las gráficas. Filas con la forma de `auditar()`. */
+export function auditarGraficas(tokens) {
+  const lista = SERIES_GRAFICAS.flatMap((serie) => SUPERFICIES_GRAFICAS.map((fondo) => [serie, fondo]));
+  return auditar(tokens, { minimo: MINIMO_COMPONENTE, lista, tipo: 'grafica' });
+}
+
+/** Problemas de la paleta en un tema: series sin declarar o repetidas (el color identifica a la serie). Vacío = en orden. */
+export function problemasGraficas(tokens) {
+  const faltan = SERIES_GRAFICAS.filter((t) => !tokens[t]);
+  if (faltan.length) return [`la paleta de gráficas no declara ${faltan.join(', ')}`];
+  const colores = SERIES_GRAFICAS.map((t) => tokens[t]);
+  const repetidos = SERIES_GRAFICAS.filter((_, i) => colores.indexOf(colores[i]) !== i);
+  return repetidos.length ? [`la paleta de gráficas repite color en ${repetidos.join(', ')}`] : [];
+}
+
 /** `7.2345` → `7,23:1`; `4.5` → `4,5:1` (mínimos con sus decimales exactos). */
 const razon = (n, exacta = false) => `${exacta ? String(n) : n.toFixed(2)}`.replace('.', ',') + ':1';
 
@@ -376,6 +401,12 @@ function principal() {
       fallos++;
     }
   }
+  for (const [nombre, tokens] of temasMapa) {
+    const problemasPaleta = problemasGraficas(tokens);
+    for (const p of problemasPaleta) console.error(`auditar-contraste: ${nombre}: ${p}`);
+    fallos += problemasPaleta.length;
+    if (!problemasPaleta.length) tablas.push([`gráficas ${nombre} · 5 series ≥ 3:1 sobre la página y la tarjeta`, auditarGraficas(tokens)]);
+  }
   for (const [titulo, filas] of tablas) {
     imprimir(titulo, filas);
     fallos += filas.filter((f) => !f.ok).length;
@@ -390,7 +421,7 @@ function principal() {
   const texto = [...pares(), ...paresTextoAlto()].length * 2;
   const componentes = (paresComponentesAlto().length + SUPERFICIES.length) * 2;
   console.log(
-    `\nauditar-contraste: ${pares().length * 2} pares ≥ 4,5:1 y ${SUPERFICIES.length * 2} medidas del anillo de foco ≥ 3:1 en claro y oscuro; alto contraste: ${texto} pares de texto ≥ 7:1 y ${componentes} de componentes ≥ 3:1 en claro y oscuro; mapa territorial: ${auditarMapa(temas.claro).length * temasMapa.length} medidas en los cuatro temas; bloques oscuros idénticos.`,
+    `\nauditar-contraste: ${pares().length * 2} pares ≥ 4,5:1 y ${SUPERFICIES.length * 2} medidas del anillo de foco ≥ 3:1 en claro y oscuro; alto contraste: ${texto} pares de texto ≥ 7:1 y ${componentes} de componentes ≥ 3:1 en claro y oscuro; mapa territorial: ${auditarMapa(temas.claro).length * temasMapa.length} medidas en los cuatro temas; gráficas: ${SERIES_GRAFICAS.length * SUPERFICIES_GRAFICAS.length * temasMapa.length} medidas ≥ 3:1 en los cuatro temas; bloques oscuros idénticos.`,
   );
 }
 

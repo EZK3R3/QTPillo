@@ -12,6 +12,7 @@ import { Constants, type Database } from '@contratos/generated/database.types';
 import type { EChartsCoreOption } from 'echarts/core';
 
 import { validarContraEsquema, type NombreEsquema } from '../../../../compartido/contratos/validador-esquema';
+import { celdaCsv } from '../../../../compartido/descargas/csv.logica';
 import type { ColumnaTabla, FilaTabla } from '../../../../compartido/graficas/tabla-datos.component';
 import type { EstiloTokens } from '../../../../compartido/graficas/tema-graficas';
 import { presentarEstado, type EstadoReporte } from '../../../../compartido/ui/estados';
@@ -1449,13 +1450,8 @@ export interface MetadatosCsv {
   readonly generadoEn: Date;
 }
 
-/** Celda CSV (RFC 4180) a salvo de fórmulas: `=`, `+`, `-`, `@` al inicio de un texto se neutralizan. */
-export function celdaCsv(valor: string | number | null): string {
-  if (valor === null) return '';
-  if (typeof valor === 'number') return String(valor);
-  const seguro = /^[=+\-@\t\r]/.test(valor) ? `'${valor}` : valor;
-  return /[",\n\r]/.test(seguro) ? `"${seguro.replace(/"/g, '""')}"` : seguro;
-}
+/** Celda CSV (RFC 4180) a salvo de fórmulas: vive en `compartido/descargas/csv.logica.ts` y se reexporta aquí. */
+export { celdaCsv };
 
 const cifraCsv = (n: number | null, suprimido: boolean): string | number | null => (suprimido ? TEXTO_OCULTO_CSV : n);
 

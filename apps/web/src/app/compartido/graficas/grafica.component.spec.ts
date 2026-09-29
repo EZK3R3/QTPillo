@@ -184,6 +184,28 @@ describe('qx-grafica', () => {
     expect(ultimaOpcion()['aria']).toEqual({ enabled: true, decal: { show: true }, label: { enabled: true, description: RESUMEN } });
   });
 
+  it('un tooltip propio conserva el del tema, los ejes declarados reciben el estilo hairline y la leyenda sigue a las series (GR-01, GR-02)', async () => {
+    const { fixture, falso, ultimaOpcion } = await montar();
+    expect((ultimaOpcion()['legend'] as Record<string, unknown>)['show']).toBe(false);
+    fixture.componentInstance.opciones.set({
+      tooltip: { trigger: 'axis' },
+      xAxis: { type: 'category', data: ['a', 'b'] },
+      yAxis: { type: 'value' },
+      series: [
+        { type: 'bar', data: [1, 2] },
+        { type: 'bar', data: [3, 4] },
+      ],
+    });
+    fixture.detectChanges();
+    await esperarA(() => falso.setOption.mock.calls.length > 1);
+    const tooltip = ultimaOpcion()['tooltip'] as Record<string, unknown>;
+    expect(tooltip['trigger']).toBe('axis');
+    expect(Object.keys(tooltip)).toEqual(expect.arrayContaining(['backgroundColor', 'borderColor', 'textStyle']));
+    const ejeY = ultimaOpcion()['yAxis'] as Record<string, Record<string, Record<string, unknown>>>;
+    expect(ejeY['splitLine']!['lineStyle']).toMatchObject({ width: 1, type: 'solid' });
+    expect((ultimaOpcion()['legend'] as Record<string, unknown>)['show']).toBe(true);
+  });
+
   // ── Interacción (mapa territorial) ─────────────────────────────────────────
 
   it('aEventoGrafica entrega solo nombre e índices, con valores seguros si faltan', () => {

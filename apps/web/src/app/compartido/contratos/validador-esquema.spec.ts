@@ -27,16 +27,23 @@ import verificacionExpedienteInvalida from '@contratos/examples/verificacion_exp
 import verificacionExpedienteValida from '@contratos/examples/verificacion_expediente.v1.valido.json';
 import estadisticasPublicasInvalidas from '@contratos/examples/estadisticas_publicas.v1.invalido.json';
 import estadisticasPublicasValidas from '@contratos/examples/estadisticas_publicas.v1.valido.json';
+import metricasContinuaInvalida from '@contratos/examples/metricas_evaluacion_continua.v1.invalido.json';
+import metricasContinuaValida from '@contratos/examples/metricas_evaluacion_continua.v1.valido.json';
 import metricasOperacionInvalida from '@contratos/examples/metricas_operacion.v1.invalido.json';
 import metricasOperacionValida from '@contratos/examples/metricas_operacion.v1.valido.json';
 import metricasUsoInvalida from '@contratos/examples/metricas_uso.v1.invalido.json';
 import metricasUsoValida from '@contratos/examples/metricas_uso.v1.valido.json';
+import metricasImpactoInvalida from '@contratos/examples/metricas_impacto.v1.invalido.json';
+import metricasImpactoValida from '@contratos/examples/metricas_impacto.v1.valido.json';
 import detalleTerritorialInvalido from '@contratos/examples/detalle_territorial.v1.invalido.json';
 import detalleTerritorialValido from '@contratos/examples/detalle_territorial.v1.valido.json';
 import mapaTerritorialInvalido from '@contratos/examples/mapa_territorial.v1.invalido.json';
 import mapaTerritorialValido from '@contratos/examples/mapa_territorial.v1.valido.json';
 import territoriosGeojsonInvalido from '@contratos/examples/territorios_geojson.v1.invalido.json';
 import territoriosGeojsonValido from '@contratos/examples/territorios_geojson.v1.valido.json';
+import recapturaSombraInvalida from '@contratos/examples/evaluacion_corrida_recaptura_shadow.v1.invalido.json';
+import recapturaSombraValida from '@contratos/examples/evaluacion_corrida_recaptura_shadow.v1.valido.json';
+import type { Schema } from '@cfworker/json-schema';
 import { vi } from 'vitest';
 
 import {
@@ -44,15 +51,18 @@ import {
   NOMBRES_ESQUEMA,
   cargarEsquema,
   cargarEsquemaConDependencias,
+  extraerFragmento,
   memorizarPorEsquema,
   traducirErrores,
   validadorDe,
+  validadorDeFragmento,
   validarContraEsquema,
+  validarFragmento,
   type NombreEsquema,
 } from './validador-esquema';
 
 describe('validarContraEsquema', () => {
-  it('conoce exactamente los 24 esquemas que la web valida en el navegador', () => {
+  it('conoce exactamente los 26 esquemas que la web valida en el navegador', () => {
     expect([...NOMBRES_ESQUEMA].sort()).toEqual(
       [
         'decision_integracion.v1',
@@ -69,7 +79,9 @@ describe('validarContraEsquema', () => {
         'mapa_calor.v1',
         'metas_reto.v1',
         'metricas_operacion.v1',
+        'metricas_evaluacion_continua.v1',
         'metricas_uso.v1',
+        'metricas_impacto.v1',
         'pesos_senales.v2',
         'pipeline.v1',
         'umbrales_score.v1',
@@ -86,7 +98,9 @@ describe('validarContraEsquema', () => {
   it('valida las salidas de metricas_operacion, metricas_uso y estadisticas_publicas con sus ejemplos válidos e inválidos', async () => {
     const casos: readonly [NombreEsquema, unknown, unknown][] = [
       ['metricas_operacion.v1', metricasOperacionValida.value, metricasOperacionInvalida.value],
+      ['metricas_evaluacion_continua.v1', metricasContinuaValida.value, metricasContinuaInvalida.value],
       ['metricas_uso.v1', metricasUsoValida.value, metricasUsoInvalida.value],
+      ['metricas_impacto.v1', metricasImpactoValida.value, metricasImpactoInvalida.value],
       ['estadisticas_publicas.v1', estadisticasPublicasValidas.value, estadisticasPublicasInvalidas.value],
     ];
     for (const [nombre, valido, invalido] of casos) {
@@ -98,6 +112,8 @@ describe('validarContraEsquema', () => {
     expect(operacion).toEqual(expect.arrayContaining(['/origen', '/reporte_ids', '/ciudad_id']));
     const uso = (await validarContraEsquema('metricas_uso.v1', metricasUsoInvalida.value)).errores.map((e) => e.ruta);
     expect(uso).toEqual(expect.arrayContaining(['/visitantes_unicos', '/visitas/por_plataforma/windows']));
+    const impacto = (await validarContraEsquema('metricas_impacto.v1', metricasImpactoInvalida.value)).errores.map((e) => e.ruta);
+    expect(impacto).toEqual(expect.arrayContaining(['/k', '/ciudadania/tramos', '/decisiones/1/autor_id']));
     const publicas = (await validarContraEsquema('estadisticas_publicas.v1', estadisticasPublicasInvalidas.value)).errores.map((e) => e.ruta);
     expect(publicas).toEqual(expect.arrayContaining(['/k', '/score_promedio']));
   });
@@ -370,5 +386,62 @@ describe('traducirErrores', () => {
       { ruta: '/firma/nivel', mensaje: '0 is less than 1.' },
       { ruta: '/firma', mensaje: 'Additional properties are not allowed.' },
     ]);
+  });
+});
+
+describe('fragmentos de un esquema (validadorDeFragmento)', () => {
+  const SOMBRA = '/properties/resultados/properties/recaptura_shadow';
+
+  it('valida el bloque recaptura_shadow de evaluacion_corrida.v1 con su ejemplo válido y rechaza el inválido', async () => {
+    const valido = await validarFragmento('evaluacion_corrida.v1', SOMBRA, recapturaSombraValida.value.resultados.recaptura_shadow);
+    expect(valido).toEqual({ valido: true, errores: [] });
+    const invalido = await validarFragmento('evaluacion_corrida.v1', SOMBRA, recapturaSombraInvalida.value.resultados.recaptura_shadow);
+    expect(invalido.valido).toBe(false);
+    expect(invalido.errores.map((e) => e.ruta)).toContain('/evidencia_id');
+  });
+
+  it('los $ref #/$defs/… del fragmento resuelven contra los $defs copiados de la raíz', async () => {
+    const bloque = structuredClone(recapturaSombraValida.value.resultados.recaptura_shadow) as { cortes: { tp: number }[] };
+    bloque.cortes[0]!.tp = -1;
+    const resultado = await validarFragmento('evaluacion_corrida.v1', SOMBRA, bloque);
+    expect(resultado.valido).toBe(false);
+    expect(resultado.errores.map((e) => e.ruta)).toContain('/cortes/0/tp');
+  });
+
+  it('memoriza por esquema y puntero; un nombre desconocido o un puntero sin destino se rechazan y se reintentan', async () => {
+    expect(validadorDeFragmento('evaluacion_corrida.v1', SOMBRA)).toBe(validadorDeFragmento('evaluacion_corrida.v1', SOMBRA));
+    await expect(validadorDeFragmento('toString' as NombreEsquema, SOMBRA)).rejects.toThrow('Esquema desconocido: toString');
+    const primero = validadorDeFragmento('evaluacion_corrida.v1', '/properties/no_existe');
+    await expect(primero).rejects.toThrow('Fragmento inexistente: /properties/no_existe');
+    const segundo = validadorDeFragmento('evaluacion_corrida.v1', '/properties/no_existe');
+    expect(segundo).not.toBe(primero);
+    await expect(segundo).rejects.toThrow('Fragmento inexistente');
+  });
+
+  it('extraerFragmento: RFC 6901 (~1 y ~0), $defs de la raíz con los propios encima, $schema e $id de la raíz', () => {
+    const esquema = {
+      $schema: 'https://json-schema.org/draft/2020-12/schema',
+      $id: 'https://qtpillo.quipux.com/schemas/prueba.v1.json',
+      $defs: { a: { type: 'string' }, b: { type: 'number' } },
+      required: ['x'],
+      properties: {
+        'x/y': { type: 'object', $defs: { b: { type: 'integer' } }, properties: { v: { $ref: '#/$defs/b' } } },
+        'm~n': { type: 'string' },
+      },
+    } as unknown as Schema;
+    expect(extraerFragmento(esquema, '/properties/x~1y')).toEqual({
+      $schema: 'https://json-schema.org/draft/2020-12/schema',
+      $id: 'https://qtpillo.quipux.com/schemas/prueba.v1.json',
+      type: 'object',
+      $defs: { a: { type: 'string' }, b: { type: 'integer' } },
+      properties: { v: { $ref: '#/$defs/b' } },
+    });
+    expect(extraerFragmento(esquema, '/properties/m~0n')).toMatchObject({ type: 'string' });
+    expect(extraerFragmento(esquema, '')).toMatchObject({ required: ['x'] });
+    expect(extraerFragmento({ type: 'object' } as Schema, '')).toEqual({ type: 'object', $defs: {} });
+    expect(() => extraerFragmento(esquema, 'properties')).toThrow('Puntero inválido: properties');
+    expect(() => extraerFragmento(esquema, '/required')).toThrow('Fragmento inexistente: /required');
+    expect(() => extraerFragmento(esquema, '/constructor')).toThrow('Fragmento inexistente');
+    expect(() => extraerFragmento(esquema, '/required/0')).toThrow('Fragmento inexistente');
   });
 });

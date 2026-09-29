@@ -1,5 +1,7 @@
-import { ChangeDetectionStrategy, Component, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, input, signal } from '@angular/core';
 
+import { construirCsv, nombreSeguroCsv } from '../descargas/csv.logica';
+import { DESCARGAR_ARCHIVO } from '../descargas/descargar-archivo';
 import { formatearNumero } from '../ui/formato-es-co';
 
 /**
@@ -40,30 +42,61 @@ export function formatearCelda(valor: string | number | null | undefined, format
   }
 }
 
+/** Unidad que la cabecera del CSV declara según el formato (los valores del CSV van sin formatear). */
+const UNIDAD_CSV: Readonly<Partial<Record<FormatoColumna, string>>> = { porcentaje: ' (0-1)', porcentaje_100: ' (%)', ms: ' (ms)' };
+
+/**
+ * CSV de una tabla (GR-07): metadatos (título, los del consumidor y la hora de generación), cabecera con la unidad de cada
+ * columna y los valores sin formatear (una tasa 0..1 sale como `0.833`), todo por `construirCsv` (BOM, CRLF, celdas a
+ * salvo de fórmulas).
+ */
+export function csvDeTabla(
+  caption: string,
+  columnas: readonly ColumnaTabla[],
+  filas: readonly FilaTabla[],
+  metadatos: readonly string[],
+  generadoEn: Date,
+): string {
+  return construirCsv(
+    columnas.map((c) => `${c.etiqueta}${(c.formato && UNIDAD_CSV[c.formato]) ?? ''}`),
+    filas.map((f) => columnas.map((c) => f[c.clave])),
+    [caption, ...metadatos, `Generado: ${generadoEn.toISOString()}`],
+  );
+}
+
 let contador = 0;
 
 /**
  * Tabla accesible asociada a una gráfica: los mismos datos, en texto, detrás de «Ver como tabla» con
  * `aria-expanded`. Es el camino que tiene una persona con lector de pantalla (o sin ver el gráfico) para
- * leer las cifras exactas; la gráfica solo resume.
+ * leer las cifras exactas; la gráfica solo resume. Con `descargable`, «Descargar CSV» entrega esas filas
+ * (`csvDeTabla`) sin abrir la tabla ni pasar por la red. La tabla abierta se desplaza en horizontal dentro de una región
+ * con nombre y enfocable (`tabindex="0"`), para desplazarla con el teclado.
  */
 @Component({
   selector: 'qx-tabla-datos',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="tabla-datos" [attr.data-testid]="testid()">
-      <button
-        type="button"
-        class="alternar"
-        [attr.aria-expanded]="abierta()"
-        [attr.aria-controls]="id"
-        [attr.data-testid]="testid() + '-alternar'"
-        (click)="abierta.set(!abierta())"
-      >
-        {{ abierta() ? 'Ocultar tabla' : 'Ver como tabla' }}
-      </button>
+      <div class="acciones">
+        <button
+          type="button"
+          class="alternar"
+          [attr.aria-expanded]="abierta()"
+          [attr.aria-controls]="id"
+          [attr.data-testid]="testid() + '-alternar'"
+          (click)="abierta.set(!abierta())"
+        >
+          {{ abierta() ? 'Ocultar tabla' : 'Ver como tabla' }}
+        </button>
+        @if (descargable()) {
+          <button type="button" class="alternar" [attr.aria-label]="'Descargar CSV: ' + caption()" [attr.data-testid]="testid() + '-csv'" (click)="descargarCsv()">
+            Descargar CSV
+          </button>
+        }
+      </div>
       @if (abierta()) {
-        <div class="envoltura" [id]="id">
+        <div class="envoltura" role="region" tabindex="0" [attr.aria-label]="caption()" [id]="id">
           <table>
             <caption>{{ caption() }}</caption>
             <thead>
@@ -93,12 +126,14 @@ let contador = 0;
   `,
   styles: `
     :host { display: block; }
+    .acciones { display: flex; flex-wrap: wrap; gap: var(--qx-space-2); }
     .alternar {
       min-height: var(--qx-tap-min); padding: 0 var(--qx-space-3); border: 1px solid var(--qx-border-soft);
       border-radius: var(--qx-radius); background: var(--qx-bg); color: var(--qx-text-link);
       font-size: var(--qx-size-sm); font-weight: var(--qx-weight-bold); cursor: pointer;
     }
     .envoltura { overflow-x: auto; margin-top: var(--qx-space-2); }
+    .envoltura:focus-visible { outline: none; box-shadow: var(--qx-focus-ring); border-radius: var(--qx-radius-sm); }
     table { width: 100%; border-collapse: collapse; font-size: var(--qx-size-sm); line-height: var(--qx-lh-sm); }
     caption { text-align: left; padding: var(--qx-space-2) 0; color: var(--qx-text-muted); }
     th, td { padding: var(--qx-space-1) var(--qx-space-2); border-bottom: 1px solid var(--qx-border-soft); text-align: left; color: var(--qx-text-body); }
@@ -112,9 +147,21 @@ export class TablaDatosComponent {
   readonly columnas = input.required<readonly ColumnaTabla[]>();
   readonly filas = input.required<readonly FilaTabla[]>();
   readonly testid = input('tabla-datos');
+  /** Ofrece «Descargar CSV» (`<testid>-csv`) con las filas de la tabla. */
+  readonly descargable = input(false);
+  /** Nombre del archivo (se sanea y termina en `.csv`); vacío = el título de la tabla. */
+  readonly nombreArchivo = input('');
+  /** Líneas de metadatos del CSV (origen, periodo, filtros…), después del título. */
+  readonly metadatosCsv = input<readonly string[]>([]);
 
   protected readonly abierta = signal(false);
   protected readonly id = `qx-tabla-datos-${++contador}`;
+  private readonly descargar = inject(DESCARGAR_ARCHIVO);
+
+  protected descargarCsv(): void {
+    const csv = csvDeTabla(this.caption(), this.columnas(), this.filas(), this.metadatosCsv(), new Date());
+    this.descargar(nombreSeguroCsv(this.nombreArchivo() || this.caption()), csv, 'text/csv;charset=utf-8');
+  }
 
   protected celda(fila: FilaTabla, columna: ColumnaTabla): string {
     return formatearCelda(fila[columna.clave], columna.formato);

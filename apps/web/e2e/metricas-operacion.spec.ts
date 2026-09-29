@@ -20,14 +20,17 @@ import { CLAVE_PUBLICA, CLAVE_SESION, CONFIGURADO, violacionesTresModos } from '
  * se aborta (`fixtures/metricas.ts`).
  *
  * - Operación: argumentos exactos (origen explícito, últimos 30 días de Bogotá, ciudad), tarjetas, gráficas SVG con su
- *   tabla, `simulado` etiquetado y nunca mezclado con `real`, filtro de ciudad, y fallo cerrado ante otro origen o una
- *   forma inesperada (`MET-CONTRATO`).
+ *   tabla, embudo con lo que sale antes de una persona, atajos de periodo que consultan al pulsarlos, `simulado`
+ *   etiquetado y nunca mezclado con `real`, filtro de ciudad, y fallo cerrado ante otro origen o una forma inesperada
+ *   (`MET-CONTRATO`).
  * - Uso de la app: rango pedido, rutas como patrón y aviso de que solo cuenta visitas que permitieron la medición.
- * - Pestañas con `?vista=` y teclado.
+ * - Pestañas con `?vista=` y teclado (cuatro vistas: Evaluación, Operación, Infracciones y ciudadanía, Uso de la app).
  *
  */
 
 const expect = expectBase.configure({ timeout: 20_000 });
+/** Contra el build de producción el service worker despacharía las peticiones y `page.route` no las vería. */
+test.use({ serviceWorkers: 'block' });
 /** axe en cuatro combinaciones por pantalla (claro, oscuro y contraste alto en los dos) no cabe en los 30 s por defecto. */
 test.describe.configure({ timeout: 120_000 });
 
@@ -94,10 +97,31 @@ test.describe('B1 métricas: Operación (metricas_operacion.v1)', () => {
     }
     await expect(page.getByTestId('op-cola-detalle')).toContainText('pendientes');
     await expect(page.getByTestId('op-periodo')).toContainText('calculado el');
+    // Embudo en pasos sucesivos: lo que sale antes de una persona y lo que sigue esperando, en palabras.
+    await expect(page.getByTestId('op-embudo-salidas')).toContainText('Salen antes de una persona');
+    await expect(page.getByTestId('op-embudo-salidas')).toContainText('siguen esperando una decisión');
+    await expect(page.getByTestId('op-atajo-30')).toHaveAttribute('aria-pressed', 'true');
     expect(registro.escriturasNoPermitidas).toEqual([]);
     expect(registro.authRed).toEqual([]);
     expect(registro.sinFixture).toEqual([]);
     expect(await violacionesTresModos(page)).toEqual([]);
+  });
+
+  test('atajos de periodo: consultan al pulsarlos con el origen y la ciudad del formulario y marcan el elegido', async ({ page }) => {
+    const registro = await abrir(page, 'operacion');
+    await expect(page.getByTestId('op-recibidos')).toBeVisible();
+    for (const dias of [7, 30, 90, 365]) await expect(page.getByTestId(`op-atajo-${dias}`), String(dias)).toBeVisible();
+
+    await page.getByTestId('op-selector-ciudad').selectOption('05001');
+    await page.getByTestId('op-atajo-7').click();
+    const hasta = diaBogota(new Date());
+    const [a, m, d] = hasta.split('-').map(Number) as [number, number, number];
+    const desde7 = new Date(Date.UTC(a, m - 1, d - 6)).toISOString().slice(0, 10);
+    await expect.poll(() => registro.operacion.at(-1)).toEqual({ p_origen: 'real', p_desde: desde7, p_hasta: hasta, p_ciudad_id: '05001' });
+    await expect(page.getByTestId('op-atajo-7')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('op-atajo-30')).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.getByTestId('op-desde')).toHaveValue(desde7);
+    expect(registro.escriturasNoPermitidas).toEqual([]);
   });
 
   test('simulado etiquetado y nunca mezclado con real; filtro de ciudad con las activas; rango inválido no llama a la base', async ({ page }) => {
@@ -176,6 +200,9 @@ test.describe('B1 métricas: pestañas por ?vista= y teclado', () => {
     const registro = await abrir(page, 'operacion');
     await expect(page.getByTestId('op-recibidos')).toBeVisible();
     await page.getByTestId('tab-vista-operacion').focus();
+    // Orden de las cuatro vistas: Evaluación, Operación, Infracciones y ciudadanía, Uso de la app.
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByTestId('tab-vista-impacto')).toBeFocused();
     await page.keyboard.press('ArrowRight');
     await expect(page.getByTestId('tab-vista-uso')).toBeFocused();
     await page.keyboard.press('Enter');

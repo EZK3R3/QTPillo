@@ -24,10 +24,11 @@ import { ATAJOS_GENERALES, abrirAyudaAtajos } from '../ayuda-atajos.component';
 import { NavegacionBackofficeComponent } from '../navegacion-backoffice.component';
 import { MetricasEvaluacionComponent } from './evaluacion.component';
 import { VISTAS_METRICAS, vistaMetricas, type OrigenDato, type VistaMetricas } from './metricas.logica';
+import { MetricasImpactoComponent } from './impacto/impacto.component';
 import { MetricasOperacionComponent } from './operacion/operacion.component';
 import { MetricasUsoComponent } from './uso/uso.component';
 
-/** Lo que el contenedor lee de una vista con origen (Evaluación, Operación) para `data-origen`. */
+/** Lo que el contenedor lee de una vista con origen (Evaluación, Operación, Infracciones y ciudadanía) para `data-origen`. */
 interface VistaConOrigen {
   readonly origenActual: Signal<OrigenDato>;
 }
@@ -47,21 +48,31 @@ export class PestanaVistaDirective implements FocusableOption {
 }
 
 /**
- * Métricas de la aplicación (`/backoffice/metricas`, validador y administrador) con tres vistas por `?vista=`: «Evaluación»
+ * Métricas de la aplicación (`/backoffice/metricas`, validador y administrador) con cuatro vistas por `?vista=`: «Evaluación»
  * (predeterminada, sin parámetro; las corridas de evaluación con metas, evolución, vistas en vivo y corridas), «Operación»
- * (`metricas_operacion.v1`) y «Uso de la app» (`metricas_uso.v1`, solo visitas que permitieron la medición). Las
+ * (`metricas_operacion.v1`), «Infracciones y ciudadanía» (`metricas_impacto.v1`) y «Uso de la app» (`metricas_uso.v1`,
+ * solo visitas que permitieron la medición). Las
  * pestañas son un `tablist` que se recorre con flechas, Inicio y Fin (`FocusKeyManager`) y se activa con Enter o Espacio;
  * cambiar de vista reescribe `?vista=` con `queryParamsHandling: 'merge'`. Cada vista llega diferida la primera vez que se
  * elige (`@if` sobre `visitadas` con `@defer (on immediate)`) y después se conserva oculta con su estado. Siempre hay
- * un solo `role="tabpanel"` en la página: el de Operación o Uso cuando están activas, o el de la sección elegida dentro
+ * un solo `role="tabpanel"` en la página: el de Operación, Infracciones y ciudadanía o Uso cuando están activas, o el de la sección elegida dentro
  * de Evaluación (su contenedor es una región). `data-origen` de `pantalla-metricas` es el origen de lo que muestra la
  * vista activa.
  */
 @Component({
   selector: 'qx-metricas',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  // Las tres vistas solo aparecen dentro de @defer: el compilador las carga con import() la primera vez que se eligen.
-  imports: [NavegacionBackofficeComponent, EsqueletoComponent, PestanaVistaDirective, MetricasEvaluacionComponent, MetricasOperacionComponent, MetricasUsoComponent],
+  // Las cuatro vistas solo aparecen dentro de @defer: el compilador las carga con import() la primera vez que se eligen
+  // (el Sankey de Infracciones y ciudadanía se registra en su propio chunk).
+  imports: [
+    NavegacionBackofficeComponent,
+    EsqueletoComponent,
+    PestanaVistaDirective,
+    MetricasEvaluacionComponent,
+    MetricasOperacionComponent,
+    MetricasImpactoComponent,
+    MetricasUsoComponent,
+  ],
   template: `
     <section class="qx-container backoffice" data-testid="pantalla-metricas" [attr.data-origen]="origenVisible()" [attr.data-vista]="vista()">
       <qx-navegacion-backoffice (ayuda)="abrirAyuda()" />
@@ -105,6 +116,21 @@ export class PestanaVistaDirective implements FocusableOption {
         @if (visitadas().has('operacion')) {
           @defer (on immediate) {
             <qx-metricas-operacion #operacion />
+          } @loading {
+            <qx-esqueleto [lineas]="6" alto="28px" />
+          }
+        }
+      </div>
+      <div
+        id="panel-vista-impacto"
+        [attr.role]="vista() === 'impacto' ? 'tabpanel' : null"
+        [attr.aria-labelledby]="vista() === 'impacto' ? 'tab-vista-impacto' : null"
+        [hidden]="vista() !== 'impacto'"
+        data-testid="panel-vista-impacto"
+      >
+        @if (visitadas().has('impacto')) {
+          @defer (on immediate) {
+            <qx-metricas-impacto #impacto />
           } @loading {
             <qx-esqueleto [lineas]="6" alto="28px" />
           }
@@ -156,6 +182,7 @@ export class MetricasComponent {
 
   private readonly evaluacion = viewChild<VistaConOrigen>('evaluacion');
   private readonly operacion = viewChild<VistaConOrigen>('operacion');
+  private readonly impacto = viewChild<VistaConOrigen>('impacto');
   /** Origen de lo que muestra la vista activa (`real` hasta que la vista llega); la vista de uso no tiene origen. */
   protected readonly origenVisible = computed<OrigenDato | null>(() => {
     switch (this.vista()) {
@@ -163,6 +190,8 @@ export class MetricasComponent {
         return this.evaluacion()?.origenActual() ?? 'real';
       case 'operacion':
         return this.operacion()?.origenActual() ?? 'real';
+      case 'impacto':
+        return this.impacto()?.origenActual() ?? 'real';
       default:
         return null;
     }

@@ -9,7 +9,8 @@ import { Validator, type OutputUnit, type Schema } from '@cfworker/json-schema';
  * con las guardas síncronas de `compartido/clientes/api-custodia.logica.ts` y no las valida aquí; están disponibles para
  * validarlas contra el JSON Schema completo, y `guardas-contrato.spec.ts` ata esas guardas (y las de
  * `captura/ingesta/ingesta-api.logica.ts`) a los esquemas y ejemplos de `packages/contracts`. Las salidas de
- * `metricas_operacion()`, `metricas_uso()` (pestañas del backoffice), `estadisticas_publicas()` (`/transparencia`) y las tres
+ * `metricas_operacion()`, `metricas_evaluacion_continua()`, `metricas_uso()`, `metricas_impacto()` (pestañas del backoffice),
+ * `estadisticas_publicas()` (`/transparencia`) y las tres
  * del mapa territorial (`territorios_geojson()`, `mapa_territorial_reportes()`, `detalle_territorial_reportes()`) se validan
  * aquí antes de pintarlas.
  */
@@ -33,7 +34,9 @@ export type NombreEsquema =
   | 'verificacion_expediente.v1'
   | 'estadisticas_integracion.v1'
   | 'metricas_operacion.v1'
+  | 'metricas_evaluacion_continua.v1'
   | 'metricas_uso.v1'
+  | 'metricas_impacto.v1'
   | 'estadisticas_publicas.v1'
   | 'territorios_geojson.v1'
   | 'mapa_territorial.v1'
@@ -79,7 +82,9 @@ const CARGADORES: Readonly<Record<NombreEsquema, Cargador>> = {
   'verificacion_expediente.v1': () => import('@contratos/schemas/verificacion_expediente.v1.json').then(esquemaDe),
   'estadisticas_integracion.v1': () => import('@contratos/schemas/estadisticas_integracion.v1.json').then(esquemaDe),
   'metricas_operacion.v1': () => import('@contratos/schemas/metricas_operacion.v1.json').then(esquemaDe),
+  'metricas_evaluacion_continua.v1': () => import('@contratos/schemas/metricas_evaluacion_continua.v1.json').then(esquemaDe),
   'metricas_uso.v1': () => import('@contratos/schemas/metricas_uso.v1.json').then(esquemaDe),
+  'metricas_impacto.v1': () => import('@contratos/schemas/metricas_impacto.v1.json').then(esquemaDe),
   'estadisticas_publicas.v1': () => import('@contratos/schemas/estadisticas_publicas.v1.json').then(esquemaDe),
   'territorios_geojson.v1': () => import('@contratos/schemas/territorios_geojson.v1.json').then(esquemaDe),
   'mapa_territorial.v1': () => import('@contratos/schemas/mapa_territorial.v1.json').then(esquemaDe),
@@ -197,5 +202,70 @@ export function traducirErrores(errores: readonly OutputUnit[]): ErrorEsquema[] 
 export async function validarContraEsquema(nombre: NombreEsquema, valor: unknown): Promise<ResultadoEsquema> {
   const validador = await validadorDe(nombre);
   const resultado = validador.validate(valor);
+  return { valido: resultado.valid, errores: resultado.valid ? [] : traducirErrores(resultado.errors) };
+}
+
+// ── Fragmentos ───────────────────────────────────────────────────────────────────────────
+
+const desescaparPuntero = (segmento: string): string => segmento.replace(/~1/g, '/').replace(/~0/g, '~');
+
+/**
+ * Sub-esquema de `esquema` en el JSON Pointer `puntero` (RFC 6901: `''` es la raíz; `/properties/resultados/…`), listo
+ * para validar por separado: copia los `$defs` de la raíz (y los suyos propios encima) para que sus `$ref`
+ * `#/$defs/…` sigan resolviendo, y toma `$schema` e `$id` de la raíz para que un `$ref` relativo a otro archivo apunte
+ * al mismo sitio (cada validador tiene su propio registro de esquemas). Lanza si el puntero no llega a un objeto.
+ */
+export function extraerFragmento(esquema: Schema, puntero: string): Schema {
+  if (puntero !== '' && !puntero.startsWith('/')) throw new Error(`Puntero inválido: ${puntero}`);
+  const destino = puntero
+    .split('/')
+    .slice(1)
+    .map(desescaparPuntero)
+    .reduce<unknown>(
+      (actual, segmento) =>
+        actual !== null && typeof actual === 'object' && Object.hasOwn(actual, segmento) ? (actual as Record<string, unknown>)[segmento] : undefined,
+      esquema,
+    );
+  if (destino === null || typeof destino !== 'object' || Array.isArray(destino)) throw new Error(`Fragmento inexistente: ${puntero}`);
+  const raiz = esquema as Record<string, unknown>;
+  const propio = destino as Record<string, unknown>;
+  const defs = { ...((raiz['$defs'] as Record<string, unknown> | undefined) ?? {}), ...((propio['$defs'] as Record<string, unknown> | undefined) ?? {}) };
+  const fragmento: Record<string, unknown> = { ...propio, $defs: defs };
+  for (const clave of ['$schema', '$id'] as const) {
+    if (raiz[clave] !== undefined) fragmento[clave] = raiz[clave];
+  }
+  return fragmento as Schema;
+}
+
+const validadoresFragmento = new Map<string, Promise<Validator>>();
+
+/**
+ * Validador memorizado de un sub-bloque de un esquema (p. ej. `evaluacion_corrida.v1` en
+ * `/properties/resultados/properties/recaptura_shadow`): sirve para validar solo el fragmento que se trajo de un JSON
+ * grande. Nombre desconocido o puntero sin destino → promesa rechazada; si falla, el siguiente intento vuelve a construir.
+ */
+export function validadorDeFragmento(nombre: NombreEsquema, puntero: string): Promise<Validator> {
+  if (!Object.hasOwn(CARGADORES, nombre)) return Promise.reject(new Error(`Esquema desconocido: ${String(nombre)}`));
+  const clave = `${nombre}#${puntero}`;
+  let pendiente = validadoresFragmento.get(clave);
+  if (!pendiente) {
+    pendiente = cargarEsquemaConDependencias(nombre)
+      .then(({ principal, dependencias }) => {
+        const validador = new Validator(extraerFragmento(principal, puntero), DRAFT, false);
+        for (const dependencia of dependencias) validador.addSchema(dependencia);
+        return validador;
+      })
+      .catch((error: unknown) => {
+        validadoresFragmento.delete(clave);
+        throw error;
+      });
+    validadoresFragmento.set(clave, pendiente);
+  }
+  return pendiente;
+}
+
+/** Valida `valor` contra el fragmento `puntero` del esquema `nombre`. Nunca lanza por un valor inválido: lo describe. */
+export async function validarFragmento(nombre: NombreEsquema, puntero: string, valor: unknown): Promise<ResultadoEsquema> {
+  const resultado = (await validadorDeFragmento(nombre, puntero)).validate(valor);
   return { valido: resultado.valid, errores: resultado.valid ? [] : traducirErrores(resultado.errors) };
 }

@@ -1,14 +1,19 @@
 import * as echarts from 'echarts/core';
-import { BarChart, HeatmapChart, LineChart, MapChart } from 'echarts/charts';
-import {
-  AriaComponent,
-  DatasetComponent,
-  GridComponent,
-  LegendComponent,
-  MarkLineComponent,
-  TooltipComponent,
-  VisualMapComponent,
-} from 'echarts/components';
+// Cada serie y cada componente por su ruta y no por los barriles `echarts/charts` y `echarts/components`: con un
+// barril, el bundler lleva a este chunk compartido cualquier extensión que otra vista registre en su chunk diferido (el
+// Sankey de «Infracciones y ciudadanía», el `markArea` de Producción), aunque este módulo no la use (DD-7, GR-08).
+// Tipos en src/tipos/librerias-echarts.d.ts.
+import { install as BarChart } from 'echarts/lib/chart/bar/install.js';
+import { install as HeatmapChart } from 'echarts/lib/chart/heatmap/install.js';
+import { install as LineChart } from 'echarts/lib/chart/line/install.js';
+import { install as MapChart } from 'echarts/lib/chart/map/install.js';
+import { install as AriaComponent } from 'echarts/lib/component/aria/install.js';
+import { install as DatasetComponent } from 'echarts/lib/component/dataset/install.js';
+import { install as GridComponent } from 'echarts/lib/component/grid/install.js';
+import { install as LegendComponent } from 'echarts/lib/component/legend/install.js';
+import { install as MarkLineComponent } from 'echarts/lib/component/marker/installMarkLine.js';
+import { install as TooltipComponent } from 'echarts/lib/component/tooltip/install.js';
+import { install as VisualMapComponent } from 'echarts/lib/component/visualMap/install.js';
 import { SVGRenderer } from 'echarts/renderers';
 
 /**

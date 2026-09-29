@@ -8,7 +8,10 @@ import {
   MINIMO_RAMPA_MAPA,
   RAMPAS_MAPA,
   RELLENOS_MAPA,
+  SERIES_GRAFICAS,
+  SUPERFICIES_GRAFICAS,
   auditar,
+  auditarGraficas,
   auditarMapa,
   auditarAlto,
   auditarAnillo,
@@ -19,18 +22,23 @@ import {
   paresComponentesAlto,
   paresTextoAlto,
   problemasEstructura,
+  problemasGraficas,
   problemasRampasMapa,
   reglas,
   resultado,
 } from './auditar-contraste.mjs';
 import {
+  MAPA_ALIAS,
   MAPA_TOKENS,
   MAPA_TOKENS_ALTO,
+  MAPA_TOKENS_OSCURO,
   RUTA_CSS,
   RUTA_JSON,
   TEMAS_ALTO,
+  compararAlias,
   compararTokens,
   compararTokensAlto,
+  compararTokensOscuro,
   leerRuta,
   normalizarHex,
 } from './comparar-tokens.mjs';
@@ -393,4 +401,96 @@ test('mapa territorial: un anillo de un solo tono, una trama sin contraste y una
   delete incompleta['--qx-mapa-div-pos-3'];
   assert.deepEqual(problemasRampasMapa(incompleta), ['la rampa sube del mapa no declara --qx-mapa-div-pos-3']);
   assert.throws(() => auditarMapa(incompleta), /token ausente: --qx-mapa-div-pos-3/);
+});
+
+// ── Gráficas (diseno-marca §3.5) ───────────────────────────────────────────────
+
+/** Inicio literal del bloque `:root[data-theme="dark"]` de la paleta (el oscuro general usa el mismo selector). */
+const GRAFICAS_OSCURO_MANUAL = ':root[data-theme="dark"] {\n  --qx-grafica-1';
+
+/** Aplica `cambio` al cuerpo del bloque oscuro del conmutador que declara la paleta de gráficas. */
+function editarGraficasOscuro(texto, cambio) {
+  const inicio = texto.indexOf(GRAFICAS_OSCURO_MANUAL);
+  assert.ok(inicio >= 0, 'tokens.css no tiene el bloque oscuro de las gráficas');
+  const abre = texto.indexOf('{', inicio);
+  const cierre = texto.indexOf('}', abre);
+  const cuerpo = texto.slice(abre + 1, cierre);
+  const nuevo = cambio(cuerpo);
+  assert.notEqual(nuevo, cuerpo, 'el cambio no alteró el bloque oscuro de las gráficas');
+  return texto.slice(0, abre + 1) + nuevo + texto.slice(cierre);
+}
+
+test('gráficas: la paleta de 5 series y el alias del contexto coinciden entre quipux-tokens.json y tokens.css (claro y oscuro)', () => {
+  const claro = Object.entries(MAPA_TOKENS).filter(([ruta]) => ruta.startsWith('color.grafica.'));
+  assert.deepEqual(claro.map(([, token]) => token), SERIES_GRAFICAS);
+  assert.deepEqual(Object.values(MAPA_TOKENS_OSCURO), SERIES_GRAFICAS);
+  assert.deepEqual(MAPA_ALIAS, { 'color.grafica.contexto': '--qx-grafica-contexto' });
+  assert.deepEqual(compararTokensOscuro(json, css), []);
+  assert.deepEqual(compararAlias(json, css), []);
+  const { crudos } = leerTemas(css);
+  assert.equal(crudos.claro['--qx-grafica-contexto'], 'var(--qx-text-muted)');
+  // Orden fijo validado con la skill dataviz: azul, naranja, turquesa, morado, verde.
+  assert.deepEqual(SERIES_GRAFICAS.map((t) => crudos.claro[t]), ['#3D2BF0', '#C96A12', '#0E9AA0', '#A044D8', '#2F9C5F']);
+  assert.deepEqual(SERIES_GRAFICAS.map((t) => crudos.oscuroManual[t]), ['#7B6CFF', '#C97524', '#1F9CA1', '#A462DE', '#379A62']);
+});
+
+test('gráficas: un color oscuro distinto, una ruta oscura ausente y un alias roto aparecen como diferencias', () => {
+  const jsonAlterado = structuredClone(json);
+  jsonAlterado.color.grafica.oscuro['2'] = '#000000';
+  delete jsonAlterado.color.grafica.oscuro['5'];
+  assert.deepEqual(compararTokensOscuro(jsonAlterado, css), [
+    { ruta: 'color.grafica.oscuro.2', token: '--qx-grafica-2', json: '#000000', css: '#C97524' },
+    { ruta: 'color.grafica.oscuro.5', token: '--qx-grafica-5', json: null, css: '#379A62' },
+  ]);
+  const cssSinOscuro = editarGraficasOscuro(css, (cuerpo) => cuerpo.replace(/--qx-grafica-1\s*:\s*[^;]+;/, ''));
+  assert.equal(compararTokensOscuro(json, cssSinOscuro)[0].css, null);
+
+  jsonAlterado.color.grafica.contexto = '{color.text.no_existe}';
+  assert.deepEqual(compararAlias(jsonAlterado, css), [
+    { ruta: 'color.grafica.contexto', token: '--qx-grafica-contexto', json: '{color.text.no_existe}', css: 'var(--qx-text-muted)' },
+  ]);
+  jsonAlterado.color.grafica.contexto = 7;
+  assert.equal(compararAlias(jsonAlterado, css)[0].json, null);
+  const cssOtroAlias = css.replace('--qx-grafica-contexto: var(--qx-text-muted);', '--qx-grafica-contexto: var(--qx-neutral);');
+  assert.deepEqual(compararAlias(json, cssOtroAlias)[0].css, 'var(--qx-neutral)');
+  // El comparador del tema claro no mira el oscuro.
+  assert.deepEqual(compararTokens(jsonAlterado, css).filter((d) => d.ruta.startsWith('color.grafica.')), []);
+});
+
+test('gráficas: las 5 series pasan 3:1 sobre la página y la tarjeta en los cuatro temas; el alto contraste hereda la paleta', () => {
+  const temas = leerTemas(css);
+  assert.deepEqual(SUPERFICIES_GRAFICAS, ['--qx-bg', '--qx-bg-subtle']);
+  for (const [nombre, tokens] of [['claro', temas.claro], ['oscuro', temas.oscuro], ['alto claro', temas.alto.claro], ['alto oscuro', temas.alto.oscuro]]) {
+    assert.deepEqual(problemasGraficas(tokens), [], nombre);
+    const filas = auditarGraficas(tokens);
+    assert.equal(filas.length, 10, nombre);
+    assert.ok(filas.every((f) => f.tipo === 'grafica' && f.minimo === MINIMO_COMPONENTE), nombre);
+    assert.deepEqual(fallos(filas), [], `${nombre}: ${fallos(filas).map(resultado).join(' | ')}`);
+  }
+  assert.equal(temas.alto.claro['--qx-grafica-1'], temas.claro['--qx-grafica-1']);
+  assert.equal(temas.alto.oscuro['--qx-grafica-1'], temas.oscuro['--qx-grafica-1']);
+  // El alto contraste no redefine la paleta en ninguno de sus tres bloques.
+  for (const bloque of ['altoClaro', 'altoOscuroManual', 'altoOscuroMedia']) {
+    assert.deepEqual(Object.keys(temas.crudos[bloque]).filter((t) => t.startsWith('--qx-grafica-')), [], bloque);
+  }
+  // El caso más ajustado: el turquesa claro sobre la tarjeta (#0E9AA0 sobre #F7F7FA).
+  assert.equal(Math.min(...auditarGraficas(temas.claro).map((f) => f.ratio)).toFixed(2), '3.19');
+});
+
+test('gráficas: un tono de relleno sin contraste, una serie ausente y un color repetido fallan con su causa', () => {
+  const temas = leerTemas(css);
+  const conRelleno = { ...temas.claro, '--qx-grafica-3': temas.claro['--qx-cyan'] };
+  assert.deepEqual(fallos(auditarGraficas(conRelleno)).map((f) => `${f.texto}/${f.fondo}`), ['--qx-grafica-3/--qx-bg', '--qx-grafica-3/--qx-bg-subtle']);
+  assert.match(resultado(fallos(auditarGraficas(conRelleno))[0]), /^FALLA: --qx-grafica-3 sobre --qx-bg da 1,9\d:1, menos de 3:1$/);
+
+  const incompleta = { ...temas.oscuro };
+  delete incompleta['--qx-grafica-4'];
+  assert.deepEqual(problemasGraficas(incompleta), ['la paleta de gráficas no declara --qx-grafica-4']);
+  assert.throws(() => auditarGraficas(incompleta), /token ausente: --qx-grafica-4/);
+
+  const repetida = { ...temas.claro, '--qx-grafica-5': temas.claro['--qx-grafica-1'] };
+  assert.deepEqual(problemasGraficas(repetida), ['la paleta de gráficas repite color en --qx-grafica-5']);
+  // Los bloques oscuros de la paleta también deben coincidir entre sí.
+  const divergente = editarGraficasOscuro(css, (cuerpo) => cuerpo.replace('#C97524', '#C97525'));
+  assert.deepEqual(problemasEstructura(leerTemas(divergente)), ['los bloques oscuros (@media y [data-theme="dark"]) divergen en --qx-grafica-2']);
 });

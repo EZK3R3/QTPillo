@@ -14,11 +14,13 @@ import {
   etiquetaPeriodo,
   filasTablaSerie,
   opcionSerieReportes,
+  seriesColoreadas,
   resumenSerie,
 } from './serie-reportes.logica';
 
 const PALETA: PaletaGraficas = {
-  categorica: ['c1', 'c2', 'c3', 'c4', 'c5', 'c6'],
+  categorica: ['c1', 'c2', 'c3', 'c4', 'c5'],
+  contexto: 'contexto',
   secuencial: ['s1', 's2', 's3'],
   texto: 'texto',
   textoSecundario: 'texto-2',
@@ -157,10 +159,38 @@ describe('etiquetas, opciones y tabla', () => {
     expect(((opcion['yAxis'] as Record<string, unknown>)['splitLine'] as Record<string, Record<string, unknown>>)['lineStyle']!['color']).toBe('borde');
     const series = opcion['series'] as Record<string, unknown>[];
     expect(series).toHaveLength(4);
-    expect(series.map((s) => s['name'])).toEqual(['Recibido', 'En revisión', 'Aprobado', 'No procede']);
+    // Color por clave (DA-81): aprobado g1, rechazado g2, en revisión g4; «Recibido» no tiene color propio y va al final en el contexto.
+    expect(series.map((s) => s['name'])).toEqual(['En revisión', 'Aprobado', 'No procede', 'Recibido']);
+    expect(series.map((s) => (s['itemStyle'] as Record<string, unknown>)['color'])).toEqual(['c4', 'c1', 'c2', 'contexto']);
     expect(series.every((s) => s['type'] === 'bar' && s['stack'] === 'reportes')).toBe(true);
-    expect(series[2]!['data']).toEqual([4, 3, 2]);
+    expect(series[1]!['data']).toEqual([4, 3, 2]);
     expect(JSON.stringify(opcion)).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+  });
+
+  it('un filtro que deja un solo estado o código no lo repinta; varios sin color propio se suman en «Otros»', () => {
+    const soloRechazados = seriesColoreadas(agruparSerie(SERIE_SINTETICA.filter((f) => f.estado === 'rechazado'), 'estado'), PALETA);
+    expect(soloRechazados).toEqual([{ nombre: 'No procede', color: 'c2', datos: [1] }]);
+    const soloC14 = seriesColoreadas(agruparSerie(SERIE_SINTETICA.filter((f) => f.codigo_infraccion === 'C.14'), 'codigo'), PALETA);
+    expect(soloC14).toEqual([{ nombre: 'C.14', color: 'c3', datos: [3] }]);
+    const conOtros = seriesColoreadas(
+      agruparSerie(
+        [
+          ...SERIE_SINTETICA,
+          { periodo: '2026-09-13', estado: 'aprobado', codigo_infraccion: 'C.99', n: 2 },
+          { periodo: '2026-09-15', estado: 'aprobado', codigo_infraccion: 'D.01', n: 1 },
+        ],
+        'codigo',
+      ),
+      PALETA,
+    );
+    expect(conOtros.map((s) => [s.nombre, s.color])).toEqual([
+      ['C.02', 'c1'],
+      ['C.14', 'c3'],
+      ['C.24', 'c4'],
+      ['Otros', 'contexto'],
+    ]);
+    // Otros = C.99 + D.01 + Sin clasificar, periodo a periodo.
+    expect(conOtros[3]!.datos).toEqual([3, 0, 1]);
   });
 
   it('columnasTablaSerie y filasTablaSerie: periodo, un grupo por columna y total', () => {

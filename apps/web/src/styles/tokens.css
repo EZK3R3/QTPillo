@@ -1,5 +1,5 @@
 /*
- * Tokens de diseño de QTPillo — copia literal de docs/arquitectura/diseno-marca.md §3.1 (claro), §3.4 (mapa),
+ * Tokens de diseño de QTPillo — copia literal de docs/arquitectura/diseno-marca.md §3.1 (claro), §3.4 (mapa), §3.5 (gráficas),
  * §12 (oscuro) y §11 (alto contraste y escala de texto). Única ubicación permitida para colores
  * hexadecimales en apps/web/src; packages/contracts/design/quipux-tokens.json declara los mismos
  * (scripts/comparar-tokens.mjs) y scripts/auditar-contraste.mjs mide cada par.
@@ -338,4 +338,28 @@
   --qx-mapa-suprimido: #373341;  --qx-mapa-suprimido-trama: #A7A1B2;
   --qx-mapa-sin-datos: #27252C;  --qx-mapa-cero: #3D3C40;
   --qx-mapa-borde: #16121F;  --qx-mapa-borde-seleccion: #FFFFFF;  --qx-mapa-resalte: #0F0C17;
+}
+
+/*
+ * ── Gráficas (§3.5) ─────────────────────────────────────────────────────────
+ * Paleta categórica de 5 series en orden fijo (azul, naranja, turquesa, morado, verde): el color sigue a la entidad,
+ * nunca a su posición en un filtro. El contexto (series de fondo o «otros») usa el gris del texto secundario. Los
+ * colores de estado no son series. Cada tono ≥ 3:1 sobre --qx-bg y --qx-bg-subtle en los cuatro temas; el alto
+ * contraste hereda la paleta del tema. Validada con la skill dataviz y medida por scripts/auditar-contraste.mjs.
+ */
+:root {
+  --qx-grafica-1: #3D2BF0;  --qx-grafica-2: #C96A12;  --qx-grafica-3: #0E9AA0;
+  --qx-grafica-4: #A044D8;  --qx-grafica-5: #2F9C5F;
+  --qx-grafica-contexto: var(--qx-text-muted);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --qx-grafica-1: #7B6CFF;  --qx-grafica-2: #C97524;  --qx-grafica-3: #1F9CA1;
+    --qx-grafica-4: #A462DE;  --qx-grafica-5: #379A62;
+  }
+}
+:root[data-theme="dark"] {
+  --qx-grafica-1: #7B6CFF;  --qx-grafica-2: #C97524;  --qx-grafica-3: #1F9CA1;
+  --qx-grafica-4: #A462DE;  --qx-grafica-5: #379A62;
 }

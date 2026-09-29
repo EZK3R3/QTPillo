@@ -11,7 +11,7 @@ TypeScript (PWA/backoffice) y los modelos Pydantic (API, worker, MCP), y Postgre
 `pg_jsonschema` para rechazar el JSONB que no cumpla. Por eso cambiar un esquema cambia a la vez la base y el código:
 no hay dos definiciones que puedan desalinearse, y un dato personal que el esquema no admite no puede colarse por ningún lado.
 
-**Estado**: `schemas/` tiene **67 esquemas JSON** (draft 2020-12). El inventario vigente es el contenido de ese
+**Estado**: `schemas/` tiene **69 esquemas JSON** (draft 2020-12). El inventario vigente es el contenido de ese
 directorio; incluye contratos base, NeuroCNT, backoffice, frontera/dataset, API HTTP, asistente, mapa territorial y voz.
 `openapi/` contiene `qtpillo-api.yaml`, exportado desde la API con `scripts/exportar_openapi.py --write` y comparado en
 `pnpm verify` (`--check`). `examples/`
@@ -21,7 +21,7 @@ El [mapa de componentes](../../docs/arquitectura/estructura-componentes.md) dist
 
 ```
 packages/contracts/
-  schemas/        67 archivos JSON Schema. Fuente de verdad de los payloads compartidos.
+  schemas/        69 archivos JSON Schema. Fuente de verdad de los payloads compartidos.
   congelados/     copias byte a byte de esquemas con los que se generó una migración aplicada cuyo CHECK reemplaza otra
                   (lote26/detecciones.v1.json, lote29/neurocnt_hechos_visuales.v1.json, lote44/detecciones.v1.json);
                   los generadores las usan para reproducir las migraciones 26, 29 y 44
@@ -117,7 +117,7 @@ packages/contracts/
 
 `scripts/generar_py.py --write` genera el paquete uv `qtpillo-contratos` (miembro del workspace; `pydantic>=2.13.5,<3` y
 `jsonschema[format-nongpl]>=4.26,<5`, ambas MIT y sin dependencias GPL) con `datamodel-code-generator`; `--check` falla
-ante cualquier deriva, incluida una edición manual. Se publican veintiocho contratos (`PUBLICADOS_PY`): los 7 de la API,
+ante cualquier deriva, incluida una edición manual. Se publican treinta contratos (`PUBLICADOS_PY`): los 7 de la API,
 `ingesta_reporte.v1`, `evaluacion_corrida.v1`, `contexto_reporte.v1` y los 4 de integración (`expediente_integracion.v1`,
 `listado_reportes.v1`, `estadisticas_integracion.v1`, `decision_integracion.v1`), `escenario_integracion.v1`,
 `integracion_demo.v1`, `metadatos_captura.v1`, los 4 de métricas y medición (`metricas_operacion.v1`,

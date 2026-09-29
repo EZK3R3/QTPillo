@@ -11,8 +11,9 @@ import { EsqueletoComponent } from '../../../../compartido/ui/esqueleto.componen
 import { EstadoVacioComponent } from '../../../../compartido/ui/estado-vacio.component';
 import { formatearFechaHora } from '../../../../compartido/ui/formato-es-co';
 import { AVISO_SIMULADO, ETIQUETA_ORIGEN, ORIGENES, sufijoOrigen, type OrigenDato } from '../metricas.logica';
+import { ATAJOS_PERIODO } from '../filtros/filtros-metricas.component';
 import { ErrorMetricas } from '../metricas.service';
-import { MENSAJE_RANGO, rangoPorDefecto } from '../periodo.logica';
+import { MENSAJE_RANGO, diaBogota, rangoPorDefecto, sumarDias } from '../periodo.logica';
 import { TablaMetricasComponent } from '../tabla-metricas.component';
 import {
   COLUMNAS_BANDAS,
@@ -39,6 +40,7 @@ import {
   operacionVacia,
   problemaFiltro,
   resumenPeriodo,
+  salidasEmbudo,
   tarjetasOperacion,
   type FiltroOperacion,
 } from './operacion.logica';
@@ -48,7 +50,8 @@ const SIN_ESTILO = { getPropertyValue: () => '' };
 
 /**
  * Pestaña «Operación» de `/backoffice/metricas` (`?vista=operacion`): `metricas_operacion.v1` por origen explícito, rango
- * de fechas de Bogotá (los últimos 30 días al abrir) y ciudad. Tarjetas, volumen por día, embudo, tiempos p50/p95, cola,
+ * de fechas de Bogotá (los últimos 30 días al abrir, con atajos de 7, 30, 90 y 365 días que consultan al pulsarlos) y
+ * ciudad. Tarjetas, volumen por día, embudo en pasos sucesivos con la conversión entre ellos, tiempos p50/p95, cola,
  * mapa día × hora (`HeatmapChart` + `VisualMap`), bandas del score × acción, concordancia con la IA, plataformas,
  * integridad y custodia; cada gráfica con su tabla accesible. `simulado` va etiquetado en cada bloque y nunca se mezcla
  * con `real` (al cambiar el origen se vacía lo mostrado antes de pedir); los reportes sin origen van aparte (DA-12,
@@ -66,6 +69,16 @@ const SIN_ESTILO = { getPropertyValue: () => '' };
       </p>
 
       <form class="filtros" aria-label="Filtros de la operación" (submit)="consultar($event)" data-testid="filtros-operacion">
+        <div class="campo">
+          <span class="rotulo" id="op-rotulo-periodo">Periodo</span>
+          <div class="chips" role="group" aria-labelledby="op-rotulo-periodo">
+            @for (d of atajos; track d) {
+              <button type="button" class="chip" [attr.aria-pressed]="atajoActivo() === d" (click)="aplicarAtajo(d)" [attr.data-testid]="'op-atajo-' + d">
+                {{ d === 365 ? '1 año' : d + ' días' }}
+              </button>
+            }
+          </div>
+        </div>
         <div class="campo">
           <label for="op-origen">Origen de los datos</label>
           <select id="op-origen" (change)="origen.set(origenDe($event))" data-testid="op-selector-origen">
@@ -142,9 +155,16 @@ const SIN_ESTILO = { getPropertyValue: () => '' };
             </qx-grafica>
           </div>
           <div class="bloque" [attr.data-origen]="d.origen">
-            <qx-grafica [opciones]="opcionEmbudo()" [titulo]="'Embudo de los reportes' + sufijo()" resumen="Reportes recibidos, analizados y por estado actual" testid="grafica-op-embudo">
-              <qx-tabla-datos caption="Embudo: reportes por paso y proporción sobre los recibidos" [columnas]="columnasEmbudo" [filas]="filasEmbudo()" testid="tabla-op-embudo" />
+            <qx-grafica
+              [opciones]="opcionEmbudo()"
+              [titulo]="'Recorrido de los reportes' + sufijo()"
+              resumen="Reportes recibidos, analizados, que llegan a una persona y con decisión, con la conversión desde el paso anterior"
+              [alto]="220"
+              testid="grafica-op-embudo"
+            >
+              <qx-tabla-datos caption="Recorrido: reportes por paso, conversión desde el anterior y proporción sobre los recibidos" [columnas]="columnasEmbudo" [filas]="filasEmbudo()" testid="tabla-op-embudo" />
             </qx-grafica>
+            <p class="nota" data-testid="op-embudo-salidas">{{ salidas() }}</p>
           </div>
           <div class="bloque" [attr.data-origen]="d.origen">
             <qx-grafica
@@ -182,7 +202,10 @@ const SIN_ESTILO = { getPropertyValue: () => '' };
     .error-filtro:empty { display: none; }
     .filtros { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--qx-space-3); }
     .campo { display: flex; flex-direction: column; gap: 4px; min-width: 11rem; }
-    label { font-weight: var(--qx-weight-bold); color: var(--qx-text); font-size: var(--qx-size-sm); }
+    label, .rotulo { font-weight: var(--qx-weight-bold); color: var(--qx-text); font-size: var(--qx-size-sm); }
+    .chips { display: flex; flex-wrap: wrap; gap: var(--qx-space-1); }
+    .chip { min-height: var(--qx-tap-min); padding: 0 var(--qx-space-3); border: 1px solid var(--qx-border); border-radius: var(--qx-radius-pill); background: var(--qx-bg); color: var(--qx-text-body); font: inherit; font-size: var(--qx-size-sm); cursor: pointer; }
+    .chip[aria-pressed='true'] { border-color: var(--qx-text-link); box-shadow: inset 0 0 0 1px var(--qx-text-link); color: var(--qx-text); font-weight: var(--qx-weight-bold); }
     select, input, .consultar { min-height: var(--qx-tap-min); padding: 4px var(--qx-space-2); border: 1px solid var(--qx-border); border-radius: var(--qx-radius); background: var(--qx-bg); color: var(--qx-text); font: inherit; font-size: var(--qx-size-sm); }
     .consultar { padding: 0 var(--qx-space-4); background: var(--qx-btn-bg); border-color: var(--qx-btn-bg); color: var(--qx-btn-fg); font-weight: var(--qx-weight-bold); cursor: pointer; }
     .tarjetas { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: var(--qx-space-3); margin: 0; padding: 0; list-style: none; }
@@ -213,8 +236,11 @@ export class MetricasOperacionComponent {
   protected readonly columnasConcordancia = COLUMNAS_CONCORDANCIA;
   protected readonly columnasPlataformas = COLUMNAS_PLATAFORMAS;
   protected readonly columnasCustodia = COLUMNAS_CUSTODIA;
+  protected readonly atajos = ATAJOS_PERIODO;
 
   private readonly rangoInicial = rangoPorDefecto(new Date());
+  /** Día de hoy en Bogotá para los atajos de periodo. */
+  private readonly hoy = diaBogota(new Date());
 
   /** Lo elegido en el formulario (se aplica al pulsar «Consultar»). */
   protected readonly origen = signal<OrigenDato>('real');
@@ -251,8 +277,11 @@ export class MetricasOperacionComponent {
   protected readonly alterados = computed(() => (this.datos() ? expedientesAlterados(this.datos() as MetricasOperacionV1) : 0));
   protected readonly opcionVolumen = computed(() => opcionVolumen(this.datosOVacio()));
   protected readonly filasVolumen = computed(() => filasVolumen(this.datosOVacio()));
-  protected readonly opcionEmbudo = computed(() => opcionEmbudo(this.datosOVacio()));
+  protected readonly opcionEmbudo = computed(() => opcionEmbudo(this.datosOVacio(), this.paleta()));
   protected readonly filasEmbudo = computed(() => filasEmbudo(this.datosOVacio()));
+  protected readonly salidas = computed(() => salidasEmbudo(this.datosOVacio()));
+  /** Atajo que coincide con las fechas del formulario (hasta hoy), o `null`. */
+  protected readonly atajoActivo = computed(() => (this.hasta() === this.hoy ? (this.atajos.find((d) => this.desde() === sumarDias(this.hoy, -(d - 1))) ?? null) : null));
   protected readonly opcionMapa = computed(() => opcionMapaHorario(this.datosOVacio(), this.paleta()));
   protected readonly filasMapa = computed(() => filasMapaHorario(this.datosOVacio()));
   protected readonly filasTiempos = computed(() => filasTiempos(this.datosOVacio()));
@@ -284,6 +313,17 @@ export class MetricasOperacionComponent {
   /** Aplica el formulario: valida el rango antes de llamar y, si cambia el origen, vacía lo mostrado antes de pedir. */
   protected consultar(evento: Event): void {
     evento.preventDefault();
+    this.aplicar();
+  }
+
+  /** Un atajo fija los últimos N días de Bogotá (hoy incluido) y consulta con el resto del formulario. */
+  protected aplicarAtajo(dias: number): void {
+    this.desde.set(sumarDias(this.hoy, -(dias - 1)));
+    this.hasta.set(this.hoy);
+    this.aplicar();
+  }
+
+  private aplicar(): void {
     const filtro: FiltroOperacion = { origen: this.origen(), rango: { desde: this.desde(), hasta: this.hasta() }, ciudadId: this.ciudad() || null };
     const problema = problemaFiltro(filtro);
     if (problema) {

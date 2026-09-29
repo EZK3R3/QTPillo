@@ -1,7 +1,10 @@
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { vi } from 'vitest';
 
-import { TablaDatosComponent, formatearCelda, type ColumnaTabla, type FilaTabla } from './tabla-datos.component';
+import { BOM } from '../descargas/csv.logica';
+import { DESCARGAR_ARCHIVO } from '../descargas/descargar-archivo';
+import { TablaDatosComponent, csvDeTabla, formatearCelda, type ColumnaTabla, type FilaTabla } from './tabla-datos.component';
 
 @Component({
   imports: [TablaDatosComponent],
@@ -78,6 +81,9 @@ describe('qx-tabla-datos', () => {
       ['ia_generada', '—', '0', '—'],
     ]);
     expect(raiz.querySelector('[aria-controls]')?.getAttribute('aria-controls')).toBe(raiz.querySelector('.envoltura')?.id);
+    // La tabla se desplaza en una región con nombre y enfocable con el teclado (scrollable-region-focusable).
+    const region = raiz.querySelector('.envoltura')!;
+    expect([region.getAttribute('role'), region.getAttribute('tabindex'), region.getAttribute('aria-label')]).toEqual(['region', '0', raiz.querySelector('caption')?.textContent?.trim()]);
     boton.click();
     await fixture.whenStable();
     expect(raiz.querySelector('table')).toBeNull();
@@ -90,5 +96,85 @@ describe('qx-tabla-datos', () => {
     await fixture.whenStable();
     expect(raiz.querySelector('td.vacio')?.textContent?.trim()).toBe('Sin datos');
     expect(raiz.querySelector('td.vacio')?.getAttribute('colspan')).toBe('4');
+  });
+});
+
+const CRLF = '\r\n';
+
+@Component({
+  imports: [TablaDatosComponent],
+  template: `<qx-tabla-datos
+    caption="Códigos propuestos y confirmados"
+    [columnas]="columnas"
+    [filas]="filas"
+    [descargable]="true"
+    [nombreArchivo]="nombre()"
+    [metadatosCsv]="['Origen: real', 'Periodo: 2026-07-01 a 2026-09-28']"
+    testid="tabla-codigos"
+  />`,
+})
+class AnfitrionCsvComponent {
+  readonly nombre = signal('Matriz de códigos');
+  readonly columnas: readonly ColumnaTabla[] = [
+    { clave: 'codigo', etiqueta: 'Código' },
+    { clave: 'tasa', etiqueta: 'Exactitud', formato: 'porcentaje' },
+    { clave: 'pct', etiqueta: 'Real', formato: 'porcentaje_100' },
+    { clave: 'p95', etiqueta: 'p95', formato: 'ms' },
+    { clave: 'n', etiqueta: 'n', formato: 'entero' },
+  ];
+  readonly filas: readonly FilaTabla[] = [
+    { codigo: '=HYPERLINK("x")', tasa: 0.833, pct: 50, p95: 310, n: 12 },
+    { codigo: 'C.14', tasa: null, pct: undefined, p95: 0, n: 0 },
+  ];
+}
+
+describe('qx-tabla-datos: CSV (GR-07)', () => {
+  function montar() {
+    const descargar = vi.fn();
+    TestBed.configureTestingModule({ imports: [AnfitrionCsvComponent], providers: [{ provide: DESCARGAR_ARCHIVO, useValue: descargar }] });
+    const fixture = TestBed.createComponent(AnfitrionCsvComponent);
+    fixture.detectChanges();
+    const raiz: HTMLElement = fixture.nativeElement;
+    return { fixture, raiz, descargar, boton: raiz.querySelector<HTMLButtonElement>('[data-testid="tabla-codigos-csv"]')! };
+  }
+
+  it('sin descargable no hay botón de CSV', () => {
+    TestBed.configureTestingModule({ imports: [AnfitrionComponent] });
+    const fixture = TestBed.createComponent(AnfitrionComponent);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[data-testid="tabla-fraude-csv"]')).toBeNull();
+  });
+
+  it('«Descargar CSV» entrega BOM, metadatos, cabecera con unidades y valores sin formatear, con la fórmula neutralizada', () => {
+    const { boton, descargar } = montar();
+    expect(boton.textContent?.trim()).toBe('Descargar CSV');
+    expect(boton.getAttribute('aria-label')).toBe('Descargar CSV: Códigos propuestos y confirmados');
+    boton.click();
+    expect(descargar).toHaveBeenCalledTimes(1);
+    const [nombre, contenido, tipo] = descargar.mock.calls[0] as [string, string, string];
+    expect(nombre).toBe('matriz-de-codigos.csv');
+    expect(tipo).toBe('text/csv;charset=utf-8');
+    expect(contenido.startsWith(BOM)).toBe(true);
+    const lineas = contenido.slice(1).trimEnd().split(CRLF);
+    expect(lineas.slice(0, 3)).toEqual(['# Códigos propuestos y confirmados', '# Origen: real', '# Periodo: 2026-07-01 a 2026-09-28']);
+    expect(lineas[3]).toMatch(/^# Generado: \d{4}-\d{2}-\d{2}T/);
+    expect(lineas.slice(4)).toEqual([
+      'Código,Exactitud (0-1),Real (%),p95 (ms),n',
+      `"'=HYPERLINK(""x"")",0.833,50,310,12`,
+      'C.14,,,0,0',
+    ]);
+  });
+
+  it('sin nombre de archivo usa el título de la tabla', () => {
+    const { fixture, boton, descargar } = montar();
+    fixture.componentInstance.nombre.set('');
+    fixture.detectChanges();
+    boton.click();
+    expect(descargar.mock.calls[0]![0]).toBe('codigos-propuestos-y-confirmados.csv');
+  });
+
+  it('csvDeTabla sin metadatos propios deja el título y la hora de generación', () => {
+    const csv = csvDeTabla('T', [{ clave: 'a', etiqueta: 'A' }], [{ a: '@x' }], [], new Date(0));
+    expect(csv).toBe(`${BOM}${['# T', '# Generado: 1970-01-01T00:00:00.000Z', 'A', "'@x"].join(CRLF)}${CRLF}`);
   });
 });

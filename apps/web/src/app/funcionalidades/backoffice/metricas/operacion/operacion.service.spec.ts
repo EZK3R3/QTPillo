@@ -82,6 +82,11 @@ describe('OperacionService', () => {
     await expect(invalida.operacionService.cargar(FILTRO)).rejects.toMatchObject({ codigo: 'MET-CONTRATO' });
     const otroOrigen = montar(responderCon(operacionValida.value));
     await expect(otroOrigen.operacionService.cargar({ ...FILTRO, origen: 'simulado' })).rejects.toMatchObject({ codigo: 'MET-CONTRATO' });
+    // A-11: otro periodo u otra ciudad que los pedidos tampoco se pinta (Producción la usa de respaldo).
+    const mismo = montar(responderCon(operacionValida.value));
+    await expect(mismo.operacionService.cargar({ ...FILTRO, rango: { desde: '2026-09-20', hasta: '2026-09-27' } })).rejects.toMatchObject({ codigo: 'MET-CONTRATO' });
+    await expect(mismo.operacionService.cargar({ ...FILTRO, rango: { desde: '2026-09-21', hasta: '2026-09-26' } })).rejects.toMatchObject({ codigo: 'MET-CONTRATO' });
+    await expect(mismo.operacionService.cargar({ ...FILTRO, ciudadId: null })).rejects.toMatchObject({ codigo: 'MET-CONTRATO' });
   });
 
   it('errores de la base y de la red como MET-*; «no disponible» solo si la función no existe', async () => {

@@ -5,7 +5,7 @@ import { NgxEchartsDirective } from 'ngx-echarts';
 
 import { PreferenciasAccesibilidadService } from '../accesibilidad/preferencias-accesibilidad.service';
 import { TemaService } from '../tema/tema.service';
-import { combinarOpciones, describirAria, leerPaletaGraficas, opcionesBase, type PaletaGraficas } from './tema-graficas';
+import { combinarOpciones, describirAria, estiloEjes, leerPaletaGraficas, opcionesBase, type PaletaGraficas } from './tema-graficas';
 
 const SIN_ESTILO = { getPropertyValue: () => '' };
 
@@ -30,7 +30,8 @@ export function aEventoGrafica(parametros: unknown): EventoGrafica {
 
 /**
  * Envoltorio único de ECharts (`ngx-echarts`, renderizador SVG). Añade a las opciones de cada gráfica la
- * paleta de tokens `--qx-*`, la tipografía de marca y `aria.decal`; relee la paleta cuando `TemaService`
+ * paleta de tokens `--qx-*`, la tipografía de marca, `aria.decal`, el tooltip del tema, el estilo de los ejes que
+ * declare y la leyenda solo con dos series o más (`combinarOpciones`); relee la paleta cuando `TemaService`
  * cambia el tema. El `<div>` del gráfico es `role="img"` con `resumen` como etiqueta: ECharts también
  * escribe `aria-label` en ese contenedor, así que el resumen se le entrega como `aria.label.description`
  * (`describirAria`) y nunca queda su descripción automática en inglés. La lectura detallada va en un
@@ -110,9 +111,11 @@ export class GraficaComponent {
   private opcionesDelEnfasis: EChartsCoreOption | null = null;
 
   // Sin animación si la persona pide movimiento reducido en su dispositivo o en los ajustes de accesibilidad.
-  protected readonly opcionesFinales = computed(() =>
-    describirAria(combinarOpciones(opcionesBase(this.paleta(), this.ajustes.movimientoReducido()), this.opciones()), this.resumen()),
-  );
+  protected readonly opcionesFinales = computed(() => {
+    const paleta = this.paleta();
+    const base = opcionesBase(paleta, this.ajustes.movimientoReducido());
+    return describirAria(combinarOpciones(base, this.opciones(), estiloEjes(paleta)), this.resumen());
+  });
 
   constructor() {
     // Tras pintar con el tema o los ajustes nuevos (el alto contraste cambia los tokens), se releen los de <html>.

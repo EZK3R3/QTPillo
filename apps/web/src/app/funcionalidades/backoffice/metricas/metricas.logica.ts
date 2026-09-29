@@ -3,6 +3,8 @@ import type { EvaluacionCorridaV1 } from '@contratos/generated/ts/evaluacion_cor
 import type { MetasRetoV1 } from '@contratos/generated/ts/metas_reto.v1';
 import type { EChartsCoreOption } from 'echarts/core';
 
+import type { FilaIntervalos } from '../../../compartido/graficas/intervalos.logica';
+import { colorEntidad, type PaletaGraficas } from '../../../compartido/graficas/tema-graficas';
 import type { ColumnaTabla, FilaTabla } from '../../../compartido/graficas/tabla-datos.component';
 import { formatearFechaCorta, formatearNumero } from '../../../compartido/ui/formato-es-co';
 import type { ErrorHumano } from '../decision.logica';
@@ -473,19 +475,14 @@ export const COLUMNAS_LATENCIAS: readonly ColumnaTabla[] = [
   { clave: 'n', etiqueta: 'Ejecuciones', formato: 'entero' },
 ];
 
-/**
- * Fila de la lista de latencias por etapa (vista semántica, no ECharts): las cifras explícitas y una
- * referencia proporcional intra-fila para que una etapa extrema no aplaste a las demás.
- */
+/** Latencias de una etapa del pipeline tal como las muestra el Benchmark: cifras explícitas, nunca un cero inventado. */
 export interface VistaLatencia {
+  /** Valor de la dimensión `etapa` (clave estable de la fila). */
+  readonly clave: string;
   readonly etapa: string;
   readonly p50: number | null;
   readonly p95: number | null;
   readonly n: number;
-  /** Ancho de la barra del p50 sobre el p95 de la propia fila (0 sin referencia; mínimo visual 2 % si >0). */
-  readonly anchoP50: number;
-  /** 100 % cuando el p95 es calculable; 0 cuando no lo es. */
-  readonly anchoP95: number;
 }
 
 /** «1.240 ms» o «No calculable»: nunca un cero engañoso ante la ausencia de dato. */
@@ -493,23 +490,33 @@ export function textoLatencia(valor: number | null): string {
   return valor === null || !Number.isFinite(valor) ? 'No calculable' : `${formatearNumero(valor, 0)} ms`;
 }
 
-/**
- * Una vista por etapa del pipeline (el total va aparte, en su tarjeta), en el orden de `dimensionesDe`,
- * con p50/p95/n explícitos y anchos relativos intra-fila: cada fila normaliza contra su propio p95, de modo
- * que un outlier no aplasta la lectura del resto (mitigación del tradeoff del CA).
- */
+/** Una vista por etapa del pipeline (el total va aparte, en su tarjeta), en el orden de `dimensionesDe`, con p50, p95 y n. */
 export function vistaLatencias(filas: readonly FilaEvaluacion[]): VistaLatencia[] {
   const porEtapa = filas.filter((f) => f.dimension_tipo === 'etapa');
-  return dimensionesDe(porEtapa).map((e) => {
-    const p50 = valorDe(porEtapa, 'p50_ms', e)?.valor ?? null;
-    const p95 = valorDe(porEtapa, 'p95_ms', e)?.valor ?? null;
-    const n = porEtapa.find((f) => f.dimension_valor === e)?.n ?? 0;
-    const p50Calculable = p50 !== null && Number.isFinite(p50);
-    const p95Calculable = p95 !== null && Number.isFinite(p95);
-    const anchoP95 = p95Calculable ? 100 : 0;
-    const anchoP50 = p50Calculable && p95Calculable && p95 > 0 && p50 > 0 ? Math.min(100, Math.max(2, (p50 / p95) * 100)) : 0;
-    return { etapa: etiquetaDimensionValor('etapa', e), p50, p95, n, anchoP50, anchoP95 };
-  });
+  return dimensionesDe(porEtapa).map((e) => ({
+    clave: e,
+    etapa: etiquetaDimensionValor('etapa', e),
+    p50: valorDe(porEtapa, 'p50_ms', e)?.valor ?? null,
+    p95: valorDe(porEtapa, 'p95_ms', e)?.valor ?? null,
+    n: porEtapa.find((f) => f.dimension_valor === e)?.n ?? 0,
+  }));
+}
+
+/**
+ * Mancuernas p50 (punto lleno) – p95 (punto hueco) por etapa para `qx-grafica-intervalos` en escala logarítmica (DA-81):
+ * una etapa lenta no aplasta a las rápidas. Una sola entidad por fila, así que ambas marcas van en `--qx-grafica-1`. Las
+ * cifras quedan en texto («p50 900 ms · p95 2.500 ms · n 45»); un valor no calculable no se dibuja y se dice.
+ */
+export function intervalosLatencias(filas: readonly FilaEvaluacion[]): FilaIntervalos[] {
+  return vistaLatencias(filas).map((v) => ({
+    clave: v.clave,
+    etiqueta: v.etapa,
+    marcas: [
+      { serie: 0, punto: v.p50, desde: v.p50, hasta: v.p95 },
+      { serie: 0, punto: v.p95, hueco: true },
+    ],
+    texto: `p50 ${textoLatencia(v.p50)} · p95 ${textoLatencia(v.p95)} · n ${formatearNumero(v.n, 0)}`,
+  }));
 }
 
 export function filasTablaLatencias(filas: readonly FilaEvaluacion[]): FilaTabla[] {
@@ -546,12 +553,29 @@ export function corridasDeSerie(filas: readonly FilaEvaluacion[]): { id: string;
 }
 
 /**
- * Evolución de una métrica: una línea por dimensión (o solo la elegida) sobre las corridas de la serie
- * (mismo origen y partición). La meta de esa dimensión, si existe, va como línea de referencia.
+ * Orden canónico de color de las dimensiones de una métrica (DA-81): las categorías de fraude en su catálogo y el resto
+ * en el orden de `dimensionesDe` sobre TODAS las filas de la métrica. Elegir una dimensión no cambia este orden, así que
+ * no la repinta.
  */
-export function opcionSerie(filas: readonly FilaEvaluacion[], seleccion: SeleccionSerie, metas: MetasRetoV1 | null): EChartsCoreOption {
+export function ordenColorDimensiones(filas: readonly FilaEvaluacion[]): readonly string[] {
+  return filas.length > 0 && filas.every((f) => f.dimension_tipo === 'categoria') ? CATEGORIAS_FRAUDE : dimensionesDe(filas);
+}
+
+/**
+ * Evolución de una métrica: una línea por dimensión (o solo la elegida) sobre las corridas de la serie
+ * (mismo origen y partición). La meta de esa dimensión, si existe, va como línea de referencia. Cada línea lleva el color
+ * de su dimensión (`ordenColorDimensiones`); de la sexta en adelante van en el gris de contexto con su nombre (una tasa
+ * no se suma en «Otros»).
+ */
+export function opcionSerie(
+  filas: readonly FilaEvaluacion[],
+  seleccion: SeleccionSerie,
+  metas: MetasRetoV1 | null,
+  paleta: Pick<PaletaGraficas, 'categorica' | 'contexto'>,
+): EChartsCoreOption {
   const propias = filas.filter((f) => f.familia === seleccion.familia && f.metrica === seleccion.metrica);
   const corridas = corridasDeSerie(propias);
+  const orden = ordenColorDimensiones(propias);
   const dimensiones = dimensionesDe(propias).filter((d) => seleccion.dimensionValor === null || d === seleccion.dimensionValor);
   return {
     // Multi-serie: leyenda visible con banda propia (`top: 0`) que no pisa la línea del cero ni las marcas.
@@ -563,9 +587,12 @@ export function opcionSerie(filas: readonly FilaEvaluacion[], seleccion: Selecci
       const filasDimension = propias.filter((f) => f.dimension_valor === d);
       const tipo = filasDimension[0]?.dimension_tipo ?? 'total';
       const meta = metaDe(metas, seleccion.familia, seleccion.metrica, tipo, d);
+      const color = colorEntidad(d, orden, paleta);
       return {
         name: etiquetaDimensionValor(tipo, d),
         type: 'line',
+        itemStyle: { color },
+        lineStyle: { color },
         connectNulls: false,
         data: corridas.map((c) => valorGrafica(seleccion.metrica, filasDimension.find((f) => f.corrida_id === c.id)?.valor ?? null)),
         ...(meta ? { markLine: { symbol: 'none', data: [{ yAxis: valorGrafica(meta.metrica, meta.objetivo), name: `Meta ${formatearObjetivo(meta)}` }] } } : {}),
@@ -734,8 +761,8 @@ export function aFilaTabla(fila: Readonly<Record<string, unknown>>): FilaTabla {
 
 // ── Vistas del tablero ───────────────────────────────────────────────────────────────────────
 
-/** Vista de `/backoffice/metricas?vista=`: Evaluación (predeterminada), Operación y Uso de la app. */
-export type VistaMetricas = 'evaluacion' | 'operacion' | 'uso';
+/** Vista de `/backoffice/metricas?vista=`: Evaluación (predeterminada), Operación, Infracciones y ciudadanía y Uso de la app. */
+export type VistaMetricas = 'evaluacion' | 'operacion' | 'impacto' | 'uso';
 
 export interface DefinicionVistaMetricas {
   readonly id: VistaMetricas;
@@ -745,6 +772,7 @@ export interface DefinicionVistaMetricas {
 export const VISTAS_METRICAS: readonly DefinicionVistaMetricas[] = [
   { id: 'evaluacion', etiqueta: 'Evaluación' },
   { id: 'operacion', etiqueta: 'Operación' },
+  { id: 'impacto', etiqueta: 'Infracciones y ciudadanía' },
   { id: 'uso', etiqueta: 'Uso de la app' },
 ];
 
