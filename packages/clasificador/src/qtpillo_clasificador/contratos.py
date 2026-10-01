@@ -38,15 +38,20 @@ CONTRATOS: tuple[str, ...] = (
 #: Logical name of the forward-only v2 evaluation request; the v1 contract stays published beside it.
 CONTRATO_SOLICITUD_EVALUACION_V2 = "solicitud_evaluacion_normativa_v2"
 
+#: Video perception super-set contract (image facts vocabulary + clip duration + temporal facts).
+#: A sibling of the ten image-path v1 contracts: it never rewrites nor replaces them.
+CONTRATO_HECHOS_VIDEO = "hechos_video"
+
 #: Published `schema_version` constants of the evaluation request, one per contract generation.
 SCHEMA_VERSION_SOLICITUD_EVALUACION_V1 = "neurocnt_solicitud_evaluacion_normativa.v1"
 SCHEMA_VERSION_SOLICITUD_EVALUACION_V2 = "neurocnt_solicitud_evaluacion_normativa.v2"
 
 #: Logical contract name -> published file name. Every v1 contract keeps its historical name; the
-#: v2 evaluation request is a sibling file, never a rewrite of v1.
+#: v2 evaluation request and the video super-set are sibling files, never rewrites of v1.
 ARCHIVOS: dict[str, str] = {
     **{nombre: f"neurocnt_{nombre}.v1.json" for nombre in CONTRATOS},
     CONTRATO_SOLICITUD_EVALUACION_V2: "neurocnt_solicitud_evaluacion_normativa.v2.json",
+    CONTRATO_HECHOS_VIDEO: "neurocnt_hechos_video.v1.json",
 }
 
 #: Vocabulario cerrado de capacidades (orden estable de la partición).
@@ -415,6 +420,7 @@ def componer_caso(
 __all__ = [
     "ARCHIVOS",
     "CLAVES_CAPACIDADES",
+    "CONTRATO_HECHOS_VIDEO",
     "CONTRATO_SOLICITUD_EVALUACION_V2",
     "CONTRATOS",
     "MENSAJES_SEGUROS",

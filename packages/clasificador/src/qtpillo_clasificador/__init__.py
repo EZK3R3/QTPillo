@@ -14,6 +14,7 @@ from qtpillo_clasificador.consultas import (
 )
 from qtpillo_clasificador.contratos import (
     CLAVES_CAPACIDADES,
+    CONTRATO_HECHOS_VIDEO,
     CONTRATO_SOLICITUD_EVALUACION_V2,
     CONTRATOS,
     MENSAJES_SEGUROS,
@@ -42,7 +43,12 @@ from qtpillo_clasificador.contratos import (
     validar_solicitud_evaluacion,
 )
 from qtpillo_clasificador.evaluacion import componer_solicitud_evaluacion, evaluar_normativo
-from qtpillo_clasificador.percepcion import componer_solicitud_visual, extraer_hechos
+from qtpillo_clasificador.percepcion import (
+    componer_solicitud_video,
+    componer_solicitud_visual,
+    extraer_hechos,
+    extraer_hechos_video,
+)
 from qtpillo_clasificador.puertos import (
     ProveedorConsultaNormativa,
     ProveedorEvaluacion,
@@ -66,10 +72,16 @@ from qtpillo_clasificador.validacion import (
     insumos_por_capacidad,
     resueltas_todas,
 )
+from qtpillo_clasificador.video_temporal import (
+    errores_manifiesto_video,
+    errores_temporales,
+    validar_salida_video,
+)
 
 __all__ = [
     "CITA_RELATO_NO_PERMITIDA",
     "CLAVES_CAPACIDADES",
+    "CONTRATO_HECHOS_VIDEO",
     "CONTRATO_SOLICITUD_EVALUACION_V2",
     "CONTRATOS",
     "HECHO_NO_ENTREGADO",
@@ -97,6 +109,7 @@ __all__ = [
     "componer_caso",
     "componer_solicitud_consulta",
     "componer_solicitud_evaluacion",
+    "componer_solicitud_video",
     "componer_solicitud_visual",
     "construir_completado",
     "construir_error",
@@ -109,9 +122,12 @@ __all__ = [
     "errores_cardinalidad",
     "errores_catalogo",
     "errores_coherencia_estado",
+    "errores_manifiesto_video",
     "errores_soportes",
+    "errores_temporales",
     "evaluar_normativo",
     "extraer_hechos",
+    "extraer_hechos_video",
     "insuficiencia_relevante",
     "insumos_por_capacidad",
     "particionar_capacidades",
@@ -121,5 +137,6 @@ __all__ = [
     "validar_contrato",
     "validar_particion_capacidades",
     "validar_resultado_consulta",
+    "validar_salida_video",
     "validar_solicitud_evaluacion",
 ]
