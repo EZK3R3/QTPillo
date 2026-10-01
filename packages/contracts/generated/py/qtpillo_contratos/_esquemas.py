@@ -9141,7 +9141,8 @@ _TEXTOS = {
               "clasificacion_vlm",
               "embeddings",
               "miniatura",
-              "score"
+              "score",
+              "comparador_vehiculo"
             ],
             "type": "string"
           },
@@ -9208,7 +9209,7 @@ _TEXTOS = {
         ],
         "type": "object"
       },
-      "maxItems": 16,
+      "maxItems": 17,
       "type": "array"
     },
     "generado_en": {

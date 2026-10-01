@@ -139,13 +139,13 @@
     "etapas": {
       "description": "Etapas de los análisis vigentes, una fila por etapa presente: orden típico en la corrida (mediana de analisis_etapas.orden), corridas en que aparece, cuántas terminaron ok, omitidas o fallidas, p50_ms y p95_ms de duración de las ok (percentile_cont; null sin ninguna ok) y las omisiones por motivo.",
       "type": "array",
-      "maxItems": 16,
+      "maxItems": 17,
       "items": {
         "type": "object",
         "additionalProperties": false,
         "required": ["etapa", "orden", "corridas", "ok", "omitidas", "fallidas", "p50_ms", "p95_ms", "omisiones"],
         "properties": {
-          "etapa": { "type": "string", "enum": ["integridad", "exif_gps", "contexto", "duplicados", "recaptura", "ia_generada", "splicing", "redaccion", "deteccion", "ocr_placa", "runt", "motor_reglas", "clasificacion_vlm", "embeddings", "miniatura", "score"] },
+          "etapa": { "type": "string", "enum": ["integridad", "exif_gps", "contexto", "duplicados", "recaptura", "ia_generada", "splicing", "redaccion", "deteccion", "ocr_placa", "runt", "motor_reglas", "clasificacion_vlm", "embeddings", "miniatura", "score", "comparador_vehiculo"] },
           "orden": { "type": "integer", "minimum": 1, "maximum": 32 },
           "corridas": { "$ref": "#/$defs/conteo" },
           "ok": { "$ref": "#/$defs/conteo" },

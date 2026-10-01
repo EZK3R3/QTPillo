@@ -125,7 +125,7 @@ export interface MetricasEvaluacionContinuaV1 {
   /**
    * Etapas de los análisis vigentes, una fila por etapa presente: orden típico en la corrida (mediana de analisis_etapas.orden), corridas en que aparece, cuántas terminaron ok, omitidas o fallidas, p50_ms y p95_ms de duración de las ok (percentile_cont; null sin ninguna ok) y las omisiones por motivo.
    *
-   * @maxItems 16
+   * @maxItems 17
    */
   etapas: {
     etapa:
@@ -144,7 +144,8 @@ export interface MetricasEvaluacionContinuaV1 {
       | "clasificacion_vlm"
       | "embeddings"
       | "miniatura"
-      | "score";
+      | "score"
+      | "comparador_vehiculo";
     orden: number;
     corridas: Conteo;
     ok: Conteo;

@@ -34,6 +34,7 @@ ETAPAS_VALIDAS = (
     "deteccion",
     "ocr_placa",
     "runt",
+    "comparador_vehiculo",
     "motor_reglas",
     "clasificacion_vlm",
     "embeddings",
@@ -1039,8 +1040,8 @@ def validar_forma_resultado(resultado: dict[str, Any]) -> None:
         )
     if not 1 <= len(resultado["evidencias"]) <= 3:
         raise ResultadoInvalido("evidencias: 1..3")
-    if not 1 <= len(resultado["etapas"]) <= 16:
-        raise ResultadoInvalido("etapas: 1..16")
+    if not 1 <= len(resultado["etapas"]) <= 17:
+        raise ResultadoInvalido("etapas: 1..17")
     # Trazabilidad y señales fallidas por etapa: exigidos en el resultado efectivo
     # (el modelo Pydantic también los valida, pero los chequeamos aquí primero
     # para mensajes específicos de ResultadoInvalido antes del model_validate).

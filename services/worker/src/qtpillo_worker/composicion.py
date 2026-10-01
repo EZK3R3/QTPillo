@@ -437,6 +437,15 @@ def construir_dependencias_corrida(
     registrar_ficha_runt = getattr(repositorio, "registrar_ficha_runt", None)
     if callable(registrar_ficha_runt):
         deps["registrar_ficha_runt"] = registrar_ficha_runt
+    # Comparador de atributos del vehículo objetivo: la lectura de la ficha
+    # registral y la persistencia UPDATE-only de la observación + comparación.
+    # Sin los métodos, el comparador no lee ficha / no persiste (fail-closed).
+    leer_objetivo_vehiculo = getattr(repositorio, "leer_objetivo_vehiculo", None)
+    if callable(leer_objetivo_vehiculo):
+        deps["leer_objetivo_vehiculo"] = leer_objetivo_vehiculo
+    registrar_comparador = getattr(repositorio, "registrar_comparador_vehiculo", None)
+    if callable(registrar_comparador):
+        deps["registrar_comparador_vehiculo"] = registrar_comparador
     if config_runt is not None:
         deps["config_runt"] = config_runt
     # Puertos VLM: persistencia de clasificación (fuente vlm) y detecciones. Sin

@@ -13,6 +13,7 @@ import { esScoreCardV3 } from '../../../compartido/ui/score-card.logica';
 import type { DiaNoHabil, ReglaPicoPlaca } from '../../infracciones/picoplaca';
 import { seleccionarParametroVigente, valorDeInfraccion, type ParametroAnual, type ValorComparendo } from '../../infracciones/valores';
 import type { AccionDecision, CategoriaMotivo } from '../decision.logica';
+import { leerComparacionVehiculo, type ComparacionVehiculo } from '../expediente/comparacion-vehiculo.logica';
 import {
   coordenadasExif,
   distanciaMetros,
@@ -58,7 +59,7 @@ export const TAMANO_PAGINA_ACTIVIDAD = 200;
 export type EstadoIntentoPlaca = 'no_intentada' | 'en_curso' | 'sin_resultado' | 'obtenida';
 
 /** Columnas de `vehiculos_reporte` que ve el expediente; `intento_estado` distingue 2.2 de 2.3. */
-const COLUMNAS_VEHICULOS = 'id, evidencia_id, es_objetivo, bbox, tipo_vehiculo, placa, placa_legible, placa_confianza, intento_estado' as const;
+const COLUMNAS_VEHICULOS = 'id, evidencia_id, es_objetivo, bbox, tipo_vehiculo, placa, placa_legible, placa_confianza, intento_estado, color_obs, marca_obs, clase_obs, color_obs_conf, marca_obs_conf, clase_obs_conf, comparacion_vehiculo' as const;
 
 export interface ReporteExpediente {
   readonly id: string;
@@ -130,6 +131,17 @@ export interface VehiculoExpediente {
   readonly placaConfianza: number | null;
   /** Resultado del intento de lectura (`no_intentada` por defecto en la base). */
   readonly intentoEstado: EstadoIntentoPlaca;
+  /** Color/marca/clase OBSERVADOS por el VLM sobre la redactada (a ciegas de la ficha). */
+  readonly colorObs?: string | null;
+  readonly marcaObs?: string | null;
+  readonly claseObs?: string | null;
+  readonly colorObsConf?: number | null;
+  readonly marcaObsConf?: number | null;
+  readonly claseObsConf?: number | null;
+  /** `comparacion_vehiculo.v1` ya decidido por el servidor; `null` si falta o no cumple la forma. */
+  readonly comparacionVehiculo?: ComparacionVehiculo | null;
+  /** Origen de la ficha comparada (`mock` = simulada); `null` sin comparación. */
+  readonly fuenteFicha?: string | null;
 }
 
 export interface DecisionPrevia {
@@ -429,17 +441,28 @@ export class ExpedienteService {
         altoPx: d.alto_px,
       })),
       detecciones,
-      vehiculos: vehiculosRes.filas.map((v) => ({
-        id: v.id,
-        evidenciaId: v.evidencia_id,
-        esObjetivo: v.es_objetivo,
-        bbox: v.bbox,
-        tipoVehiculo: v.tipo_vehiculo,
-        placa: v.placa,
-        placaLegible: v.placa_legible,
-        placaConfianza: v.placa_confianza,
-        intentoEstado: aEstadoIntento(v.intento_estado),
-      })),
+      vehiculos: vehiculosRes.filas.map((v) => {
+        const comparacionVehiculo = leerComparacionVehiculo(v.comparacion_vehiculo);
+        return {
+          id: v.id,
+          evidenciaId: v.evidencia_id,
+          esObjetivo: v.es_objetivo,
+          bbox: v.bbox,
+          tipoVehiculo: v.tipo_vehiculo,
+          placa: v.placa,
+          placaLegible: v.placa_legible,
+          placaConfianza: v.placa_confianza,
+          intentoEstado: aEstadoIntento(v.intento_estado),
+          colorObs: v.color_obs,
+          marcaObs: v.marca_obs,
+          claseObs: v.clase_obs,
+          colorObsConf: v.color_obs_conf,
+          marcaObsConf: v.marca_obs_conf,
+          claseObsConf: v.clase_obs_conf,
+          comparacionVehiculo,
+          fuenteFicha: comparacionVehiculo?.fuente_ficha ?? null,
+        };
+      }),
       vehiculosConsultaFallida: vehiculosRes.consultaFallida,
       score: filaScore ? { id: filaScore.id, card: esScoreCardV3(filaScore.score_card) ? filaScore.score_card : null } : null,
       propuestas: propuestas.map((p) => ({ ...p, soportes: soportes.porClasificacion.get(p.id) ?? [] })),

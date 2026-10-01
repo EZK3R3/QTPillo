@@ -14,6 +14,13 @@ from .redaccion import (
     coordinar_redaccion,
     motivo_desde_envelope,
 )
+from .comparador_vehiculo import (
+    ATRIBUTOS,
+    FUENTE_FICHA_MOCK,
+    UMBRAL_CONF_OBSERVADO,
+    atributos_discrepantes,
+    comparar_atributos,
+)
 from ..adaptadores.inferencia.runt_mock import (
     CASO_DEFAULT,
     MODELO_RUNT_MOCK,
@@ -1245,6 +1252,206 @@ def _aplicar_runt(
     return lista
 
 
+def _comparador_declarado(perfil: Any) -> bool:
+    """``True`` si el perfil declara el VLM innti que alimenta la observación.
+
+    La etapa ``comparador_vehiculo`` no tiene productor de modelo propio (es
+    worker-side): su activación acompaña a la capacidad VLM, exactamente igual
+    que ``_resolver_vlm_por_evidencia``. Sin el proveedor innti no hay
+    observación que comparar, así que la etapa no se añade y los perfiles sin
+    VLM (históricos) no cambian.
+    """
+    productores = getattr(perfil, "productores_por_etapa", {}) or {}
+    for etapa in ("clasificacion_vlm", "deteccion"):
+        for prod in productores.get(etapa, ()) or ():
+            if str(getattr(prod, "modelo_clave", "") or "").startswith("vlm-innti"):
+                return True
+    return False
+
+
+def _leer_ficha_objetivo(
+    deps: dict[str, Callable[..., Any]], trabajo: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Ficha registral del vehículo objetivo vía el puerto de lectura, o ``None``.
+
+    Sin puerto, con un fallo de persistencia o con una forma inesperada la
+    corrida sigue sin ficha (el comparador queda ``indeterminado``, nunca
+    inventa valores). Nunca registra los valores leídos.
+    """
+    puerto = deps.get("leer_objetivo_vehiculo")
+    if not callable(puerto):
+        return None
+    try:
+        ficha = puerto(trabajo.get("reporte_id"))
+    except Exception as exc:  # noqa: BLE001 — un fallo de lectura no tumba la corrida
+        log.warning("ficha_objetivo_no_leida clase=%s", type(exc).__name__)
+        return None
+    return ficha if isinstance(ficha, dict) else None
+
+
+def _ficha_con_datos(ficha: dict[str, Any] | None) -> bool:
+    """``True`` si la ficha trae al menos un atributo registral no vacío."""
+    if not isinstance(ficha, dict):
+        return False
+    return any(
+        isinstance(ficha.get(clave), str) and ficha.get(clave)
+        for clave in ATRIBUTOS
+    )
+
+
+def _observado_vlm(redacciones_por_id: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
+    """Atributos observados por el VLM del vehículo objetivo, o ``None``.
+
+    Prefiere la evidencia que produjo la lectura OCR objetivo; si no, la primera
+    con una entrega de atributos. Solo lee la entrega ``entregada``: un fallo de
+    observación deja el atributo ``indeterminado`` aguas abajo, sin tumbar nada.
+    """
+    candidato: dict[str, Any] | None = None
+    for redaccion in (redacciones_por_id or {}).values():
+        if not isinstance(redaccion, dict):
+            continue
+        entrega = redaccion.get("vlm_atributos")
+        if not (isinstance(entrega, dict) and entrega.get("estado") == "entregada"):
+            continue
+        atributos = entrega.get("atributos")
+        if not isinstance(atributos, dict):
+            continue
+        ocr = redaccion.get("ocr_entrega")
+        if isinstance(ocr, dict) and ocr.get("estado") == "entregada":
+            return atributos
+        if candidato is None:
+            candidato = atributos
+    return candidato
+
+
+def _persistir_comparador(
+    deps: dict[str, Callable[..., Any]],
+    reporte_id: Any,
+    observado: dict[str, Any] | None,
+    comparacion: dict[str, Any],
+) -> str:
+    """Persiste observación+comparación (UPDATE-only); nunca interrumpe la corrida.
+
+    Devuelve el estado del puerto (``actualizada``/``sin_fila``) o un código
+    saneado (``sin_puerto``/``fallida``/``descartada``) para las métricas de la
+    etapa. Nunca registra los valores ni la comparación.
+    """
+    puerto = deps.get("registrar_comparador_vehiculo")
+    if not callable(puerto):
+        return "sin_puerto"
+    obs = observado if isinstance(observado, dict) else {}
+    try:
+        salida = puerto(
+            reporte_id,
+            obs.get("color"), obs.get("marca"), obs.get("clase"),
+            obs.get("color_conf"), obs.get("marca_conf"), obs.get("clase_conf"),
+            comparacion,
+        )
+    except Exception as exc:  # noqa: BLE001 — un fallo de persistencia no tumba la corrida
+        log.warning("comparador_vehiculo_no_persistido clase=%s", type(exc).__name__)
+        return "fallida"
+    if isinstance(salida, dict) and salida.get("estado") in {"actualizada", "sin_fila"}:
+        return str(salida.get("estado"))
+    return "descartada"
+
+
+def coordinar_comparador(
+    deps: dict[str, Callable[..., Any]],
+    trabajo: dict[str, Any],
+    redacciones_por_id: dict[str, dict[str, Any]],
+    *,
+    orden: int = 12,
+) -> dict[str, Any]:
+    """Orquesta la etapa ``comparador_vehiculo`` (orden 12, tras ``runt``).
+
+    Sin ficha ni observación emite ``omitida`` (`dato_ausente`) SIN llamadas a
+    VLM/persistencia. Con al menos un lado, compara de forma determinística
+    (coincide/discrepa/indeterminado por atributo) y persiste la observación y la
+    comparación en la fila objetivo (UPDATE-only). Un fallo de un atributo no
+    tumba la etapa: ese atributo queda ``indeterminado``. La etapa queda ``ok``
+    cuando corre; la persistencia viaja en las métricas.
+    """
+    inicio = _ahora_iso_utc()
+    metricas_base: dict[str, Any] = {
+        "fuente": FUENTE_FICHA_MOCK,
+        "simulado": True,
+        "via_ejecucion": "orquestacion_worker",
+    }
+    ficha = _leer_ficha_objetivo(deps, trabajo)
+    observado = _observado_vlm(redacciones_por_id)
+    if not _ficha_con_datos(ficha) and observado is None:
+        return construir_registro_etapa(
+            "comparador_vehiculo", orden, "omitida",
+            iniciado_en=inicio, finalizado_en=_ahora_iso_utc(),
+            motivo_omision="dato_ausente",
+            metricas={**metricas_base, "resultado": "sin_ficha_ni_observacion"},
+            senales_omitidas=[], senales_fallidas=[], trazabilidad=[],
+        )
+    comparacion = comparar_atributos(
+        observado or {}, ficha or {}, umbral_conf=UMBRAL_CONF_OBSERVADO,
+    )
+    persistencia = _persistir_comparador(
+        deps, trabajo.get("reporte_id"), observado, comparacion,
+    )
+    # `metricas` exige escalares (resultado_antifraude.v1): el desglose por
+    # atributo viaja como string determinístico, no como dict/lista.
+    resultado = ",".join(
+        f"{atributo}={comparacion[atributo].get('resultado')}"
+        for atributo in ATRIBUTOS
+        if isinstance(comparacion.get(atributo), dict)
+    )
+    metricas = {
+        **metricas_base,
+        "fuente_ficha": FUENTE_FICHA_MOCK,
+        "resultado": resultado[:200],
+        "discrepancias": ",".join(atributos_discrepantes(comparacion))[:200],
+        "persistencia": persistencia,
+    }
+    return construir_registro_etapa(
+        "comparador_vehiculo", orden, "ok",
+        iniciado_en=inicio, finalizado_en=_ahora_iso_utc(),
+        metricas=metricas, senales_omitidas=[], senales_fallidas=[], trazabilidad=[],
+    )
+
+
+def _aplicar_comparador(
+    etapas: list[dict[str, Any]] | None,
+    deps: dict[str, Callable[..., Any]],
+    trabajo: dict[str, Any],
+    redacciones_por_id: dict[str, dict[str, Any]],
+    perfil: Any = None,
+) -> list[dict[str, Any]]:
+    """Reemplaza (o añade) la etapa ``comparador_vehiculo`` tras ``runt``.
+
+    La etapa es worker-side: el pipeline no la declara, así que se añade con
+    ``orden`` 12 (o el que ya traiga un registro previo). Reemplazo, nunca
+    duplicado (``analisis_etapas_uq``).
+    """
+    lista = list(etapas or [])
+    orden = 12
+    for item in lista:
+        if isinstance(item, dict) and item.get("etapa") == "comparador_vehiculo":
+            try:
+                orden = int(item.get("orden", 12))
+            except (TypeError, ValueError):
+                orden = 12
+            break
+    else:
+        for idx, etapa in enumerate(getattr(perfil, "pipeline_etapas", None) or (), start=1):
+            if etapa == "comparador_vehiculo":
+                orden = idx
+                break
+    registro = coordinar_comparador(
+        deps, trabajo, redacciones_por_id, orden=orden,
+    )
+    for indice, item in enumerate(lista):
+        if isinstance(item, dict) and item.get("etapa") == "comparador_vehiculo":
+            lista[indice] = registro
+            return lista
+    lista.append(registro)
+    return lista
+
+
 def _reemitir_etapa_worker(
     etapa: str,
     registro: dict[str, Any],
@@ -2044,6 +2251,15 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
         # persistida); sin declaración (v10) la etapa conserva el stub omitido.
         if _runt_declarado(perfil) and _runt_modo(deps) == "mock":
             resultado["etapas"] = _aplicar_runt(
+                resultado.get("etapas"), deps, trabajo, redacciones_por_id, perfil,
+            )
+        # Comparador de atributos del vehículo objetivo (CA-runt-comparador-alerta):
+        # etapa worker-side, orden 12, activa SOLO si el perfil declara el VLM
+        # innti (misma capacidad que alimenta la observación). Sin ficha ni
+        # observación → omitida; con al menos un lado compara de forma
+        # determinística y persiste en la fila objetivo (UPDATE-only, sin crear fila).
+        if _comparador_declarado(perfil):
+            resultado["etapas"] = _aplicar_comparador(
                 resultado.get("etapas"), deps, trabajo, redacciones_por_id, perfil,
             )
         validador = deps.get("validar", validar_resultado)
