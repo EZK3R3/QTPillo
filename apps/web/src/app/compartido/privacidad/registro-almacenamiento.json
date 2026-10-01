@@ -130,6 +130,26 @@
       "conservacion": "Hasta que cierres la pestaña del navegador.",
       "superficie": ["backoffice"],
       "valor_visible": true
+    },
+    {
+      "clave": "qtpillo.vigilancia.sesiones.<fecha>",
+      "patron": true,
+      "almacen": "localStorage",
+      "categoria": "necesaria",
+      "finalidad": "Contar cuántas sesiones de vigilancia iniciaste hoy en este dispositivo para aplicar el límite de 3 sesiones por día.",
+      "conservacion": "Se guarda solo el conteo del día actual y se reemplaza cuando cambia la fecha.",
+      "superficie": ["portal"],
+      "valor_visible": false
+    },
+    {
+      "clave": "qtpillo.vigilancia.clips.<fecha>",
+      "patron": true,
+      "almacen": "localStorage",
+      "categoria": "necesaria",
+      "finalidad": "Contar cuántos clips capturaste hoy en este dispositivo para aplicar el límite diario.",
+      "conservacion": "Se guarda solo el conteo del día actual y se reemplaza cuando cambia la fecha.",
+      "superficie": ["portal"],
+      "valor_visible": false
     }
   ]
 }

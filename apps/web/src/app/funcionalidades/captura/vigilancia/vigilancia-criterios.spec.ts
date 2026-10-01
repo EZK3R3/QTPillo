@@ -1,0 +1,315 @@
+import { signal, type WritableSignal } from '@angular/core';
+import { TestBed, type ComponentFixture } from '@angular/core/testing';
+import { readFileSync, readdirSync } from 'node:fs';
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+
+import type { Deteccion, EstadoDetector } from '../deteccion/deteccion';
+import { DetectorVehiculosService } from '../deteccion/detector-vehiculos.service';
+import { CamaraService, type EstadoCamara } from '../servicios/camara.service';
+import { CREAR_MEDIARECORDER, GrabadorClipService, MEDIR_REPRODUCIBLE, MENSAJE_NO_REPRODUCIBLE, MIMES_CLIP, SOPORTA_MIME, esFalloClip } from './grabador-clip.service';
+import { MAX_CLIPS_DIA, MAX_SESIONES_DIA, type AlmacenVigilancia, claveSesiones, puedeIniciarSesion, registrarClips } from './limites-vigilancia';
+import { RevisionClipsComponent } from './revision-clips.component';
+import { ALMACEN_VIGILANCIA_KEY, DURACION_SESION_MS, SesionVigilanciaService, type EstadoVigilancia } from './sesion-vigilancia.service';
+import type { ClipLocal } from './grabador-clip.service';
+import { VigilanciaComponent } from './vigilancia.component';
+
+/**
+ * Checklist de los 11 criterios de aceptación del CA (#7739): un `it` por criterio, nombrado con su número.
+ */
+
+const DIRECTORIO = 'src/app/funcionalidades/captura/vigilancia';
+const CARRO: Deteccion = { bbox: [0.1, 0.4, 0.3, 0.3], clase: 'car', confianza: 0.87 };
+
+function almacenFalso(sesiones = 0): AlmacenVigilancia {
+  const datos = new Map<string, string>([[claveSesiones(), String(sesiones)]]);
+  return { getItem: (c) => datos.get(c) ?? null, setItem: (c, v) => void datos.set(c, v) };
+}
+
+function visibilidad(valor: 'visible' | 'hidden'): void {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: valor });
+}
+
+// --- Harness de grabador -------------------------------------------------
+class GrabadorFalso {
+  ondataavailable: ((evento: { data: Blob }) => void) | null = null;
+  state: 'inactive' | 'recording' | 'paused' = 'inactive';
+  constructor(readonly opciones: MediaRecorderOptions) {}
+  start(): void {
+    this.state = 'recording';
+  }
+  stop(): void {
+    this.state = 'inactive';
+  }
+  emitir(blob: Blob): void {
+    this.ondataavailable?.({ data: blob });
+  }
+}
+
+class RevisionFixture {
+  fixture!: ComponentFixture<RevisionClipsComponent>;
+  q<T extends Element = HTMLElement>(id: string): T | null {
+    return this.fixture.nativeElement.querySelector(`[data-testid="${id}"]`) as T | null;
+  }
+}
+
+// --- Harness de componente ----------------------------------------------
+interface DoblesComponente {
+  camara: { estado: WritableSignal<EstadoCamara>; iniciar: Mock; detener: Mock };
+  detector: { estado: WritableSignal<EstadoDetector>; detecciones: WritableSignal<readonly Deteccion[]>; iniciar: Mock; pausar: Mock; reanudar: Mock };
+  sesion: {
+    estado: WritableSignal<EstadoVigilancia>;
+    aviso: WritableSignal<string | null>;
+    limiteDiario: WritableSignal<boolean>;
+    restanteMs: WritableSignal<number>;
+    iniciar: Mock;
+    registrarClip: Mock;
+    finalizar: Mock;
+  };
+  grabador: { iniciarAnillo: Mock; dispararClip: Mock; detenerAnillo: Mock };
+}
+
+function doblesComponente(): DoblesComponente {
+  const sesionEstado = signal<EstadoVigilancia>('inactiva');
+  return {
+    camara: {
+      estado: signal<EstadoCamara>('activa'),
+      iniciar: vi.fn(async (video: HTMLVideoElement) => Object.defineProperty(video, 'srcObject', { configurable: true, value: {} })),
+      detener: vi.fn(),
+    },
+    detector: {
+      estado: signal<EstadoDetector>('listo'),
+      detecciones: signal<readonly Deteccion[]>([CARRO]),
+      iniciar: vi.fn(async () => undefined),
+      pausar: vi.fn(),
+      reanudar: vi.fn(),
+    },
+    sesion: {
+      estado: sesionEstado,
+      aviso: signal<string | null>(null),
+      limiteDiario: signal(false),
+      restanteMs: signal(15 * 60 * 1000),
+      iniciar: vi.fn(() => sesionEstado.set('vigilando')),
+      registrarClip: vi.fn(),
+      finalizar: vi.fn(),
+    },
+    grabador: {
+      iniciarAnillo: vi.fn(() => true),
+      dispararClip: vi.fn(async () => clipFalso()),
+      detenerAnillo: vi.fn(),
+    },
+  };
+}
+
+function clipFalso(n = 1): ClipLocal {
+  return {
+    id: `clip-${n}`,
+    blob: new Blob([`clip-${n}`], { type: 'video/webm' }),
+    url: `blob:clip-${n}`,
+    mime: 'video/webm',
+    duracionS: 3,
+    preRollS: 3,
+    creadoEn: new Date(2026, 9, 1, 12, n).toISOString(),
+  };
+}
+
+let fixture: ComponentFixture<VigilanciaComponent>;
+const q = <T extends Element = HTMLElement>(id: string): T | null => fixture.nativeElement.querySelector(`[data-testid="${id}"]`) as T | null;
+
+async function montarComponente(): Promise<DoblesComponente> {
+  const d = doblesComponente();
+  TestBed.configureTestingModule({});
+  TestBed.overrideComponent(VigilanciaComponent, {
+    set: {
+      providers: [
+        { provide: CamaraService, useValue: d.camara },
+        { provide: DetectorVehiculosService, useValue: d.detector },
+        { provide: SesionVigilanciaService, useValue: d.sesion },
+        { provide: GrabadorClipService, useValue: d.grabador },
+      ],
+    },
+  });
+  fixture = TestBed.createComponent(VigilanciaComponent);
+  await fixture.whenStable();
+  const zona = q<HTMLButtonElement>('zona-tap');
+  if (zona) vi.spyOn(zona, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 400, 300));
+  return d;
+}
+
+async function tocar(): Promise<void> {
+  q('zona-tap')!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1, clientX: 100, clientY: 165 }));
+  await fixture.whenStable();
+}
+
+describe('vigilancia — criterios de aceptación del CA', () => {
+  beforeEach(() => {
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: vi.fn(() => 'blob:x') });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: vi.fn() });
+  });
+
+  afterEach(() => {
+    TestBed.resetTestingModule();
+    vi.useRealTimers();
+    visibilidad('visible');
+  });
+
+  it('criterio 1 — un toque en el vehículo dispara una captura', async () => {
+    const d = await montarComponente();
+    q<HTMLButtonElement>('btn-iniciar-vigilancia')!.click();
+    await fixture.whenStable();
+    await tocar();
+    q<HTMLButtonElement>('btn-disparar-clip')!.click();
+    await fixture.whenStable();
+    expect(d.grabador.dispararClip).toHaveBeenCalledTimes(1);
+  });
+
+  it('criterio 2 — el clip incluye hasta 3 s previos y topa a 20 s posteriores', async () => {
+    vi.useFakeTimers();
+    const grabadores: GrabadorFalso[] = [];
+    TestBed.configureTestingModule({
+      providers: [
+        GrabadorClipService,
+        { provide: SOPORTA_MIME, useValue: (mime: string) => MIMES_CLIP.includes(mime) },
+        {
+          provide: CREAR_MEDIARECORDER,
+          useValue: (_stream: MediaStream, opciones: MediaRecorderOptions) => {
+            const g = new GrabadorFalso(opciones);
+            grabadores.push(g);
+            return g as unknown as MediaRecorder;
+          },
+        },
+        { provide: MEDIR_REPRODUCIBLE, useValue: async () => true },
+      ],
+    });
+    const grabador = TestBed.inject(GrabadorClipService);
+    grabador.iniciarAnillo({} as MediaStream);
+    const g = grabadores[0]!;
+    const mime = grabador.mimeElegido()!;
+    for (let i = 0; i < 8; i += 1) g.emitir(new Blob([`pre-${i}`.padEnd(50, '.')], { type: mime }));
+    const promesa = grabador.dispararClip({ preS: 3, maxPostS: 20, seguirVisible: () => true });
+    // 40 trozos = 20 s posteriores al toque (el tope del CA).
+    for (let i = 0; i < 40; i += 1) g.emitir(new Blob([`post-${i}`.padEnd(50, '.')], { type: mime }));
+    vi.advanceTimersByTime(20_500);
+    const resultado = await promesa;
+    expect(esFalloClip(resultado)).toBe(false);
+    if (esFalloClip(resultado)) return;
+    expect(resultado.preRollS).toBeCloseTo(3, 1);
+    expect(resultado.duracionS).toBeLessThanOrEqual(23.5);
+  });
+
+  it('criterio 3 — al perder el objetivo detiene la captura sin grabación indefinida', async () => {
+    vi.useFakeTimers();
+    const grabadores: GrabadorFalso[] = [];
+    TestBed.configureTestingModule({
+      providers: [
+        GrabadorClipService,
+        { provide: SOPORTA_MIME, useValue: () => true },
+        {
+          provide: CREAR_MEDIARECORDER,
+          useValue: (_stream: MediaStream, opciones: MediaRecorderOptions) => {
+            const g = new GrabadorFalso(opciones);
+            grabadores.push(g);
+            return g as unknown as MediaRecorder;
+          },
+        },
+        { provide: MEDIR_REPRODUCIBLE, useValue: async () => true },
+      ],
+    });
+    const grabador = TestBed.inject(GrabadorClipService);
+    grabador.iniciarAnillo({} as MediaStream);
+    let visible = true;
+    const promesa = grabador.dispararClip({ seguirVisible: () => visible });
+    vi.advanceTimersByTime(2000);
+    visible = false;
+    vi.advanceTimersByTime(2000);
+    const resultado = await promesa;
+    if (esFalloClip(resultado)) return;
+    expect(resultado.duracionS).toBeLessThan(23);
+  });
+
+  it('criterio 4 — a los 15 minutos la sesión se detiene', () => {
+    vi.useFakeTimers();
+    TestBed.configureTestingModule({ providers: [SesionVigilanciaService, { provide: ALMACEN_VIGILANCIA_KEY, useValue: almacenFalso() }] });
+    const sesion = TestBed.inject(SesionVigilanciaService);
+    sesion.iniciar();
+    vi.advanceTimersByTime(DURACION_SESION_MS + 1000);
+    expect(sesion.estado()).toBe('finalizada');
+    expect(sesion.motivoFin()).toBe('tiempo');
+  });
+
+  it('criterio 5 — al tercer clip la sesión termina y muestra la revisión', () => {
+    TestBed.configureTestingModule({ providers: [SesionVigilanciaService, { provide: ALMACEN_VIGILANCIA_KEY, useValue: almacenFalso() }] });
+    const sesion = TestBed.inject(SesionVigilanciaService);
+    sesion.iniciar();
+    sesion.registrarClip();
+    sesion.registrarClip();
+    sesion.registrarClip();
+    expect(sesion.estado()).toBe('finalizada');
+    expect(sesion.motivoFin()).toBe('tres_clips');
+  });
+
+  it('criterio 6 — 3 sesiones por día bloquean la cuarta y el tope diario es 9 clips', () => {
+    const almacen = almacenFalso();
+    registrarClips(3, almacen);
+    registrarClips(3, almacen);
+    expect(registrarClips(3, almacen)).toBe(MAX_CLIPS_DIA);
+    expect(MAX_SESIONES_DIA).toBe(3);
+    for (let i = 0; i < MAX_SESIONES_DIA; i += 1) almacen.setItem(claveSesiones(), String(i + 1));
+    expect(puedeIniciarSesion(almacen)).toBe(false);
+  });
+
+  it('criterio 7 — los clips se reproducen localmente con blob: sin red', async () => {
+    const revision = new RevisionFixture();
+    revision.fixture = TestBed.createComponent(RevisionClipsComponent);
+    revision.fixture.componentRef.setInput('clips', [clipFalso(1), clipFalso(2)]);
+    await revision.fixture.whenStable();
+    const videos = revision.fixture.nativeElement.querySelectorAll('video') as NodeListOf<HTMLVideoElement>;
+    expect(videos).toHaveLength(2);
+    expect(videos[0]!.getAttribute('src')).toBe('blob:clip-1');
+    expect(videos[0]!.getAttribute('src')!.startsWith('http')).toBe(false);
+  });
+
+  it('criterio 8 — un clip no reproducible se informa y no se presenta como éxito', async () => {
+    TestBed.configureTestingModule({
+      providers: [
+        GrabadorClipService,
+        { provide: SOPORTA_MIME, useValue: () => true },
+        {
+          provide: CREAR_MEDIARECORDER,
+          useValue: (_stream: MediaStream, opciones: MediaRecorderOptions) => new GrabadorFalso(opciones) as unknown as MediaRecorder,
+        },
+        { provide: MEDIR_REPRODUCIBLE, useValue: async () => false },
+      ],
+    });
+    const grabador = TestBed.inject(GrabadorClipService);
+    grabador.iniciarAnillo({} as MediaStream);
+    const resultado = await grabador.dispararClip({ maxPostS: 0, seguirVisible: () => true });
+    expect(esFalloClip(resultado)).toBe(true);
+    if (!esFalloClip(resultado)) return;
+    expect(resultado.mensaje).toBe(MENSAJE_NO_REPRODUCIBLE);
+  });
+
+  it('criterio 9 — al pasar a segundo plano la captura se pausa y avisa', () => {
+    TestBed.configureTestingModule({ providers: [SesionVigilanciaService, { provide: ALMACEN_VIGILANCIA_KEY, useValue: almacenFalso() }] });
+    const sesion = TestBed.inject(SesionVigilanciaService);
+    sesion.iniciar();
+    visibilidad('hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(sesion.estado()).toBe('pausada');
+    expect(sesion.aviso()).toBeTruthy();
+  });
+
+  it('criterio 10 — ningún archivo de vigilancia contacta backend ni servicios remotos', () => {
+    const prohibidos = /SupabaseService|SesionService|ColaOfflineService|PUERTO_INGESTA|IngestaApi|IngestaRpc|PUERTO_MEDICION|HttpClient|XMLHttpRequest|sendBeacon|\bfetch\s*\(/;
+    const archivos = readdirSync(DIRECTORIO).filter((n) => n.endsWith('.ts') && !n.endsWith('.spec.ts'));
+    for (const archivo of archivos) {
+      expect(prohibidos.test(readFileSync(`${DIRECTORIO}/${archivo}`, 'utf8')), archivo).toBe(false);
+    }
+  });
+
+  it('criterio 11 — el spike P1 queda documentado con su veredicto', () => {
+    const fuente = readFileSync(`${DIRECTORIO}/grabador-clip.service.spec.ts`, 'utf8');
+    expect(fuente).toContain('P1 buffer');
+    expect(fuente).toContain('Veredicto');
+    expect(fuente).toContain('Chrome Android 14');
+  });
+});

@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   RUTA_REGISTRO,
+  analizarFuente,
   archivosFuente,
   claveDeclarada,
   expresionDeClave,
@@ -63,6 +64,8 @@ test('registro vigente: forma válida; declara H1, qtpillo.privacidad y qtpillo.
       'qtpillo.pwa.instalacion localStorage preferencia',
       'qtpillo.picoplaca.recordatorio localStorage preferencia',
       'qtpillo.backoffice.guia-estado sessionStorage preferencia',
+      'qtpillo.vigilancia.sesiones.<fecha> localStorage necesaria',
+      'qtpillo.vigilancia.clips.<fecha> localStorage necesaria',
     ].sort(),
   );
   // La sesión, la cola (fotos y ubicación), las cachés y la coordinación nunca muestran su valor.
@@ -84,6 +87,16 @@ test('src vigente: todos los usos de almacenamiento están declarados y no hay e
   const { errores: encontrados, usos } = verificarFuentes(fuentes, registroVigente);
   assert.deepEqual(encontrados, []);
   assert.ok(usos > 0);
+});
+
+test('vigilancia: las claves qtpillo.vigilancia.* se arman por plantilla, sin `:`, y están declaradas (E1/DA-64)', () => {
+  const fuente = readFileSync(resolve(raizWeb, 'src/app/funcionalidades/captura/vigilancia/limites-vigilancia.ts'), 'utf8');
+  const { formas } = analizarFuente(fuente, 'limites-vigilancia.ts');
+  const claves = formas.map((f) => f.forma);
+  assert.ok(claves.includes('qtpillo.vigilancia.sesiones.<valor>'), `formas: ${claves.join(', ')}`);
+  assert.ok(claves.includes('qtpillo.vigilancia.clips.<valor>'), `formas: ${claves.join(', ')}`);
+  for (const forma of claves) assert.ok(claveDeclarada(registroVigente, forma), `${forma} sin patrón declarado en ${RUTA_REGISTRO}`);
+  assert.equal((fuente.match(/qtpillo:vigilancia/g) ?? []).length, 0, 'la fuente no arma claves con `:`');
 });
 
 test('patrones del registro: <nombre> es uno o más caracteres, * cualquier resto y lo demás es literal', () => {
