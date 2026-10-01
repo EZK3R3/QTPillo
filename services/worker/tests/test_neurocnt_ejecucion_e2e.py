@@ -262,7 +262,7 @@ def _proceso_a(database_url: str, ejecucion_id: str) -> None:  # pragma: no cove
 
 
 _COLUMNAS_CORPUS = ("verificado", "vigente", "verificado_por", "verificado_en",
-                    "verificacion_huella")
+                    "verificacion_huella", "aplica")
 
 
 def _capturar_corpus(url: str) -> dict[str, tuple[Any, ...] | None]:
@@ -356,18 +356,18 @@ def _preparar_fixture(url: str) -> None:
             select public.publicar_corpus_cnt(jsonb_build_array(
               jsonb_build_object('op','actualizar','objeto','infraccion','codigo','C.24',
                 'esperado',(select jsonb_build_object('descripcion',descripcion,
-                  'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',verificado)
+                  'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',verificado,'aplica',aplica)
                   from public.infracciones where codigo='C.24'),
                 'nuevo',(select jsonb_build_object('descripcion',descripcion,
-                  'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',true)
+                  'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',true,'aplica',aplica)
                   from public.infracciones where codigo='C.24')),
               jsonb_build_object('op','actualizar','objeto','literal','codigo_infraccion','C.24',
                 'literal','e',
                 'esperado',(select jsonb_build_object('descripcion',descripcion,
-                  'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',verificado)
+                  'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',verificado,'aplica',aplica)
                   from public.infraccion_literales where codigo_infraccion='C.24' and literal='e'),
                 'nuevo',(select jsonb_build_object('descripcion',descripcion,
-                  'fuente_normativa',fuente_normativa,'vigente',true,'verificado',true)
+                  'fuente_normativa',fuente_normativa,'vigente',true,'verificado',true,'aplica',aplica)
                   from public.infraccion_literales where codigo_infraccion='C.24' and literal='e'))
             ))
             """)
@@ -434,12 +434,12 @@ def _restaurar_corpus(url: str, previo: dict[str, tuple[Any, ...] | None]) -> No
                 continue
             cur.execute(
                 f"select jsonb_build_object('descripcion',descripcion,'fuente_normativa',"
-                f"fuente_normativa,'vigente',vigente,'verificado',verificado) from {tabla} "
+                f"fuente_normativa,'vigente',vigente,'verificado',verificado,'aplica',aplica) from {tabla} "
                 f"where {filtro}")
             esperado = cur.fetchone()[0]
             cambios.append({**operacion, "esperado": esperado,
                             "nuevo": {**esperado, "verificado": valores[0],
-                                      "vigente": valores[1]}})
+                                      "vigente": valores[1], "aplica": valores[5]}})
         if not cambios:
             return
         cur.execute("select set_config('request.jwt.claims', %s, true)",

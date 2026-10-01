@@ -16,6 +16,7 @@ import {
 import { BotonComponent } from '../../compartido/ui/boton.component';
 import { EsqueletoComponent } from '../../compartido/ui/esqueleto.component';
 import { EstadoVacioComponent } from '../../compartido/ui/estado-vacio.component';
+import { BadgeNoAplicaComponent } from './badge-no-aplica.component';
 import { BadgeVerificacionComponent } from './badge-verificacion.component';
 import { CatalogoService } from './catalogo.service';
 import { CUIDADOS_AL_CAPTURAR, GUIA_FOTO, type GuiaFoto } from './guia-foto';
@@ -41,7 +42,7 @@ interface Ficha {
 @Component({
   selector: 'qx-catalogo-infracciones',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, NgIcon, BotonComponent, EsqueletoComponent, EstadoVacioComponent, BadgeVerificacionComponent],
+  imports: [RouterLink, NgIcon, BotonComponent, EsqueletoComponent, EstadoVacioComponent, BadgeVerificacionComponent, BadgeNoAplicaComponent],
   viewProviders: [
     provideIcons({
       lucideArrowRight,
@@ -84,6 +85,14 @@ interface Ficha {
         <p id="que-es-pendiente">
           Significa que el dato viene de una fuente registrada, pero aún no se ha cotejado con el texto oficial.
           Tómalo como referencia: ninguna sanción se decide de forma automática.
+        </p>
+      </div>
+
+      <div class="nota" role="note" data-testid="nota-no-aplica">
+        <qx-badge-no-aplica [aplica]="false" />
+        <p id="que-no-aplica">
+          Significa que el equipo decidió no considerarla por ahora. La conservamos como referencia y no
+          puede producir un hallazgo positivo.
         </p>
       </div>
 
@@ -143,6 +152,7 @@ interface Ficha {
                     </p>
                     <div class="insignias">
                       <qx-badge-verificacion [verificado]="f.infraccion.verificado" describe="que-es-pendiente" />
+                      <qx-badge-no-aplica [aplica]="f.infraccion.aplica" describe="que-no-aplica" />
                       @if (f.infraccion.inmoviliza) {
                         <span class="chip">Puede implicar inmovilización</span>
                       }
@@ -217,6 +227,7 @@ interface Ficha {
                               <span class="letra">lit. {{ l.literal }}</span>
                               <span>{{ l.descripcion }}</span>
                               <qx-badge-verificacion [verificado]="l.verificado" describe="que-es-pendiente" />
+                              <qx-badge-no-aplica [aplica]="l.aplica" describe="que-no-aplica" />
                             </li>
                           }
                         </ul>

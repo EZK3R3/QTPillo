@@ -64,7 +64,7 @@ const claveLiteral = (l: Pick<LiteralAdmin, 'codigo_infraccion' | 'literal'>): s
 
 /**
  * Catálogos: infracciones, literales y reglas de pico y placa. El corpus CNT se edita como borrador
- * local (descripción, cita, vigencia y verificación), se revisa en un diff determinista y se publica
+ * local (descripción, cita, vigencia, verificación y aplicabilidad), se revisa en un diff determinista y se publica
  * con UNA llamada a `publicar_corpus_cnt`, que es atómica y auditada (lote 75). La vigencia se retira
  * sin borrar. Las reglas de pico y placa quedan fuera del lote y siguen su flujo por fila.
  */
@@ -89,7 +89,7 @@ const claveLiteral = (l: Pick<LiteralAdmin, 'codigo_infraccion' | 'literal'>): s
       <div class="envoltura">
         <table class="tabla" data-testid="tabla-infracciones">
           <thead>
-            <tr><th scope="col">Código</th><th scope="col">Descripción</th><th scope="col">Fuente normativa</th><th scope="col">Vigente</th><th scope="col">Verificado</th><th scope="col">Procedencia</th></tr>
+            <tr><th scope="col">Código</th><th scope="col">Descripción</th><th scope="col">Fuente normativa</th><th scope="col">Vigente</th><th scope="col">Verificado</th><th scope="col">Aplica</th><th scope="col">Procedencia</th></tr>
           </thead>
           <tbody>
             @for (i of infracciones(); track i.codigo) {
@@ -109,6 +109,19 @@ const claveLiteral = (l: Pick<LiteralAdmin, 'codigo_infraccion' | 'literal'>): s
                 <td>
                   <button type="button" role="switch" [attr.aria-checked]="bInfra(i.codigo).verificado" [attr.aria-label]="'Verificado ' + i.codigo" [disabled]="ocupado()" (click)="alternarInfra(i.codigo, 'verificado')">
                     {{ bInfra(i.codigo).verificado ? 'Sí' : 'No' }}
+                  </button>
+                </td>
+                <td>
+                  <button
+                    type="button"
+                    role="switch"
+                    [attr.aria-checked]="bInfra(i.codigo).aplica"
+                    [attr.aria-label]="'Aplica ' + i.codigo"
+                    [attr.data-testid]="'aplica-infraccion-' + i.codigo"
+                    [disabled]="ocupado()"
+                    (click)="alternarInfra(i.codigo, 'aplica')"
+                  >
+                    {{ bInfra(i.codigo).aplica ? 'Sí' : 'No' }}
                   </button>
                 </td>
                 <td [attr.data-testid]="'procedencia-infraccion-' + i.codigo">
@@ -131,7 +144,7 @@ const claveLiteral = (l: Pick<LiteralAdmin, 'codigo_infraccion' | 'literal'>): s
       <div class="envoltura">
         <table class="tabla" data-testid="tabla-literales">
           <thead>
-            <tr><th scope="col">Código</th><th scope="col">Literal</th><th scope="col">Descripción</th><th scope="col">Fuente normativa</th><th scope="col">Vigente</th><th scope="col">Verificado</th><th scope="col">Procedencia</th></tr>
+            <tr><th scope="col">Código</th><th scope="col">Literal</th><th scope="col">Descripción</th><th scope="col">Fuente normativa</th><th scope="col">Vigente</th><th scope="col">Verificado</th><th scope="col">Aplica</th><th scope="col">Procedencia</th></tr>
           </thead>
           <tbody>
             @for (l of literalesVisibles(); track claveDe(l)) {
@@ -152,6 +165,19 @@ const claveLiteral = (l: Pick<LiteralAdmin, 'codigo_infraccion' | 'literal'>): s
                 <td>
                   <button type="button" role="switch" [attr.aria-checked]="bLiteral(l).verificado" [attr.aria-label]="'Verificado ' + l.codigo_infraccion + ' literal ' + l.literal" [disabled]="ocupado()" (click)="alternarLiteral(l, 'verificado')">
                     {{ bLiteral(l).verificado ? 'Sí' : 'No' }}
+                  </button>
+                </td>
+                <td>
+                  <button
+                    type="button"
+                    role="switch"
+                    [attr.aria-checked]="bLiteral(l).aplica"
+                    [attr.aria-label]="'Aplica ' + l.codigo_infraccion + ' literal ' + l.literal"
+                    [attr.data-testid]="'aplica-literal-' + l.codigo_infraccion + '-' + l.literal"
+                    [disabled]="ocupado()"
+                    (click)="alternarLiteral(l, 'aplica')"
+                  >
+                    {{ bLiteral(l).aplica ? 'Sí' : 'No' }}
                   </button>
                 </td>
                 <td [attr.data-testid]="'procedencia-literal-' + l.codigo_infraccion + '-' + l.literal">
@@ -437,11 +463,11 @@ export class AdminCatalogosComponent {
   }
 
   protected bInfra(codigo: string): BorradorCorpus {
-    return this.borradoresInfraccion()[codigo] ?? { descripcion: '', fuenteNormativa: '', vigente: true, verificado: false };
+    return this.borradoresInfraccion()[codigo] ?? { descripcion: '', fuenteNormativa: '', vigente: true, verificado: false, aplica: true };
   }
 
   protected bLiteral(l: LiteralAdmin): BorradorCorpus {
-    return this.borradoresLiteral()[claveLiteral(l)] ?? { descripcion: '', fuenteNormativa: '', vigente: true, verificado: false };
+    return this.borradoresLiteral()[claveLiteral(l)] ?? { descripcion: '', fuenteNormativa: '', vigente: true, verificado: false, aplica: true };
   }
 
   protected editarInfra(codigo: string, campo: 'descripcion' | 'fuenteNormativa', texto: string): void {
@@ -450,7 +476,7 @@ export class AdminCatalogosComponent {
     this.revision.set(null);
   }
 
-  protected alternarInfra(codigo: string, campo: 'vigente' | 'verificado'): void {
+  protected alternarInfra(codigo: string, campo: 'vigente' | 'verificado' | 'aplica'): void {
     const actual = this.bInfra(codigo);
     this.borradoresInfraccion.update((m) => ({ ...m, [codigo]: { ...actual, [campo]: !actual[campo] } }));
     this.revision.set(null);
@@ -463,7 +489,7 @@ export class AdminCatalogosComponent {
     this.revision.set(null);
   }
 
-  protected alternarLiteral(l: LiteralAdmin, campo: 'vigente' | 'verificado'): void {
+  protected alternarLiteral(l: LiteralAdmin, campo: 'vigente' | 'verificado' | 'aplica'): void {
     const clave = claveLiteral(l);
     const actual = this.bLiteral(l);
     this.borradoresLiteral.update((m) => ({ ...m, [clave]: { ...actual, [campo]: !actual[campo] } }));
@@ -501,6 +527,7 @@ export class AdminCatalogosComponent {
         { etiqueta: 'Literales', valor: String(resumen.literales) },
         { etiqueta: 'Verificaciones', valor: String(resumen.verificaciones) },
         { etiqueta: 'Retiros', valor: String(resumen.retiros) },
+        { etiqueta: 'No aplica', valor: String(resumen.noAplica) },
       ],
       aviso: 'Una sola publicación atómica y auditada: se aplica todo el lote o nada.',
       textoConfirmar: 'Publicar',

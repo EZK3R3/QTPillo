@@ -15,7 +15,7 @@ type EstadoPerfil = Database['public']['Enums']['estado_perfil'];
 
 export type InfraccionAdmin = Pick<
   Publico['infracciones']['Row'],
-  'codigo' | 'descripcion' | 'categoria' | 'vigente' | 'verificado' | 'fuente_normativa' | 'verificado_por' | 'verificado_en' | 'verificacion_huella'
+  'codigo' | 'descripcion' | 'categoria' | 'vigente' | 'verificado' | 'aplica' | 'fuente_normativa' | 'verificado_por' | 'verificado_en' | 'verificacion_huella'
 >;
 export type LiteralAdmin = Pick<
   Publico['infraccion_literales']['Row'],
@@ -24,6 +24,7 @@ export type LiteralAdmin = Pick<
   | 'descripcion'
   | 'vigente'
   | 'verificado'
+  | 'aplica'
   | 'fuente_normativa'
   | 'verificado_por'
   | 'verificado_en'
@@ -97,7 +98,7 @@ export class AdminService {
     const data = await resolverRespuesta(
       this.supabase.cliente
         .from('infracciones')
-        .select('codigo, descripcion, categoria, vigente, verificado, fuente_normativa, verificado_por, verificado_en, verificacion_huella')
+        .select('codigo, descripcion, categoria, vigente, verificado, aplica, fuente_normativa, verificado_por, verificado_en, verificacion_huella')
         .order('codigo'),
     );
     return data ?? [];
@@ -107,7 +108,7 @@ export class AdminService {
     const data = await resolverRespuesta(
       this.supabase.cliente
         .from('infraccion_literales')
-        .select('codigo_infraccion, literal, descripcion, vigente, verificado, fuente_normativa, verificado_por, verificado_en, verificacion_huella')
+        .select('codigo_infraccion, literal, descripcion, vigente, verificado, aplica, fuente_normativa, verificado_por, verificado_en, verificacion_huella')
         .order('codigo_infraccion')
         .order('literal'),
     );
@@ -213,8 +214,8 @@ export class AdminService {
   /**
    * Única vía humana de escritura del corpus CNT (DA-17, lote 75): exactamente una llamada RPC con el
    * lote completo. `catalogos.logica.ts` ya tradujo `esperado`/`nuevo` a las claves exactas del
-   * contrato (`descripcion`, `fuente_normativa`, `vigente`, `verificado`). La base valida, audita y
-   * aplica todo o nada; devuelve la referencia del acto.
+   * contrato (`descripcion`, `fuente_normativa`, `vigente`, `verificado`, `aplica`). La base valida,
+   * audita y aplica todo o nada; devuelve la referencia del acto.
    */
   publicarCorpus(cambios: readonly CambioCorpus[]): Promise<string> {
     return resolverDato(this.supabase.cliente.rpc('publicar_corpus_cnt', { p_cambios: cambios as unknown as Json }));

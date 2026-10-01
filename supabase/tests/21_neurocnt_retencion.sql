@@ -20,8 +20,8 @@ update public.perfiles set rol='administrador' where id='21000000-0000-4000-8000
 select set_config('request.jwt.claims','{"sub":"21000000-0000-4000-8000-000000000003","role":"authenticated"}',true);
 select public.publicar_corpus_cnt(jsonb_build_array(
   jsonb_build_object('op','actualizar','objeto','infraccion','codigo','C.24',
-    'esperado',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',verificado) from public.infracciones where codigo='C.24'),
-    'nuevo',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',true,'verificado',true) from public.infracciones where codigo='C.24'))
+    'esperado',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',verificado,'aplica',aplica) from public.infracciones where codigo='C.24'),
+    'nuevo',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',true,'verificado',true,'aplica',aplica) from public.infracciones where codigo='C.24'))
 ));
 select set_config('request.jwt.claims','',true);
 insert into public.reportes(id,autor_id,ubicacion,aviso_legal_id,consentimiento_hash)

@@ -63,6 +63,10 @@ select has_column('public','infraccion_literales','verificado_por','infraccion_l
 select has_column('public','infraccion_literales','verificado_en','infraccion_literales.verificado_en');
 select has_column('public','infraccion_literales','verificacion_huella','infraccion_literales.verificacion_huella');
 select col_default_is('public','infraccion_literales','vigente','true','un literal nace vigente');
+select has_column('public','infracciones','aplica','infracciones.aplica');
+select has_column('public','infraccion_literales','aplica','infraccion_literales.aplica');
+select col_default_is('public','infracciones','aplica','true','una infraccion nace aplicable');
+select col_default_is('public','infraccion_literales','aplica','true','un literal nace aplicable');
 select has_function('public','corpus_cnt_huella', array['text','text'], 'huella exacta calculada por la base');
 select has_function('public','publicar_corpus_cnt', array['jsonb'], 'via humana unica de publicacion');
 
@@ -163,8 +167,8 @@ select is((select count(*)::int from public.auditoria_log where accion like 'cor
 select set_config('request.jwt.claims','{"sub":"51000000-0000-4000-8000-000000000001","role":"authenticated"}',true);
 select public.publicar_corpus_cnt(jsonb_build_array(
   jsonb_build_object('op','actualizar','objeto','literal','codigo_infraccion','C.03','literal','a',
-    'esperado',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',verificado) from public.infraccion_literales where codigo_infraccion='C.03' and literal='a'),
-    'nuevo',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',false,'verificado',true) from public.infraccion_literales where codigo_infraccion='C.03' and literal='a'))));
+    'esperado',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',verificado,'aplica',aplica) from public.infraccion_literales where codigo_infraccion='C.03' and literal='a'),
+    'nuevo',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',false,'verificado',true,'aplica',aplica) from public.infraccion_literales where codigo_infraccion='C.03' and literal='a'))));
 select set_config('request.jwt.claims','',true);
 insert into public.infraccion_literales (codigo_infraccion,literal,descripcion,fuente_normativa,verificado)
 values ('C.03','a','texto readverso','cita readversa',true)
@@ -245,11 +249,11 @@ select is((select string_agg(distinct detalle->>'sesion_id', ',') from public.au
 -- Cambiar texto y reverificar; desverificar; retirar y reactivar.
 select public.publicar_corpus_cnt(jsonb_build_array(
   jsonb_build_object('op','actualizar','objeto','infraccion','codigo','C.30',
-    'esperado',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',verificado) from public.infracciones where codigo='C.30'),
-    'nuevo',jsonb_build_object('descripcion','Infraccion 51 corregida','fuente_normativa','fuente 51','vigente',true,'verificado',true)),
+    'esperado',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',verificado,'aplica',aplica) from public.infracciones where codigo='C.30'),
+    'nuevo',jsonb_build_object('descripcion','Infraccion 51 corregida','fuente_normativa','fuente 51','vigente',true,'verificado',true,'aplica',true)),
   jsonb_build_object('op','actualizar','objeto','literal','codigo_infraccion','C.30','literal','a',
-    'esperado',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',verificado) from public.infraccion_literales where codigo_infraccion='C.30' and literal='a'),
-    'nuevo',jsonb_build_object('descripcion','Literal 51','fuente_normativa','fuente 51','vigente',false,'verificado',false))));
+    'esperado',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',verificado,'aplica',aplica) from public.infraccion_literales where codigo_infraccion='C.30' and literal='a'),
+    'nuevo',jsonb_build_object('descripcion','Literal 51','fuente_normativa','fuente 51','vigente',false,'verificado',false,'aplica',true))));
 select is((select verificado::text||'/'||(verificacion_huella = public.corpus_cnt_huella(descripcion,fuente_normativa))::text
             from public.infracciones where codigo='C.30'), 'true/true',
   'editar texto en el mismo acto re-verifica con la huella nueva');
@@ -257,16 +261,31 @@ select is((select verificado::text||'/'||(verificado_por is null)::text from pub
             where codigo_infraccion='C.30' and literal='a'), 'false/true',
   'desverificar limpia actor, instante y huella');
 
+-- La aplicabilidad es una dimension independiente: un lote que SOLO la cambia publica
+-- por la misma via gobernada y no toca vigencia ni verificacion.
+select public.publicar_corpus_cnt(jsonb_build_array(
+  jsonb_build_object('op','actualizar','objeto','infraccion','codigo','C.30',
+    'esperado',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',verificado,'aplica',aplica) from public.infracciones where codigo='C.30'),
+    'nuevo',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',verificado,'aplica',false) from public.infracciones where codigo='C.30'))));
+select is((select aplica::text from public.infracciones where codigo='C.30'), 'false',
+  'un lote que solo cambia aplica se publica');
+select is((select vigente::text||'/'||verificado::text from public.infracciones where codigo='C.30'), 'true/true',
+  'cambiar aplica no altera vigencia ni verificacion');
+select public.publicar_corpus_cnt(jsonb_build_array(
+  jsonb_build_object('op','actualizar','objeto','infraccion','codigo','C.30',
+    'esperado',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',verificado,'aplica',aplica) from public.infracciones where codigo='C.30'),
+    'nuevo',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',verificado,'aplica',true) from public.infracciones where codigo='C.30'))));
+
 -- No-op y estado obsoleto rechazan el lote completo.
 select throws_like($$select public.publicar_corpus_cnt(jsonb_build_array(
   jsonb_build_object('op','actualizar','objeto','infraccion','codigo','C.30',
-    'esperado',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',verificado) from public.infracciones where codigo='C.30'),
-    'nuevo',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',verificado) from public.infracciones where codigo='C.30'))))$$,
+    'esperado',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',verificado,'aplica',aplica) from public.infracciones where codigo='C.30'),
+    'nuevo',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',verificado,'aplica',aplica) from public.infracciones where codigo='C.30'))))$$,
   '%corpus_cnt_sin_cambios%','un no-op rechaza el lote');
 select throws_ok($$select public.publicar_corpus_cnt(jsonb_build_array(
   jsonb_build_object('op','actualizar','objeto','infraccion','codigo','C.30',
-    'esperado',jsonb_build_object('descripcion','estado viejo','fuente_normativa','fuente 51','vigente',true,'verificado',true),
-    'nuevo',jsonb_build_object('descripcion','otra','fuente_normativa','fuente 51','vigente',true,'verificado',true))))$$,
+    'esperado',jsonb_build_object('descripcion','estado viejo','fuente_normativa','fuente 51','vigente',true,'verificado',true,'aplica',true),
+    'nuevo',jsonb_build_object('descripcion','otra','fuente_normativa','fuente 51','vigente',true,'verificado',true,'aplica',true))))$$,
   '40001',null,'un esperado obsoleto falla 40001 sin sobrescribir');
 select is((select descripcion from public.infracciones where codigo='C.30'), 'Infraccion 51 corregida',
   'el conflicto no altera el estado');
@@ -278,7 +297,7 @@ select set_config('qtpillo.t51_aud', (select count(*)::text from public.auditori
 select set_config('request.jwt.claims','{"sub":"51000000-0000-4000-8000-000000000001","role":"authenticated"}',true);
 select throws_ok($$select public.publicar_corpus_cnt($j$[
   {"op":"insertar","objeto":"infraccion","codigo":"C.31","descripcion":"parcial","categoria":"C","cuantia_smldv":15,"articulo_cnt":"x","inmoviliza":false,"fuente_normativa":"y"},
-  {"op":"actualizar","objeto":"infraccion","codigo":"Z.99","esperado":{"descripcion":"x","fuente_normativa":"y","vigente":true,"verificado":false},"nuevo":{"descripcion":"x","fuente_normativa":"y","vigente":false,"verificado":false}}
+  {"op":"actualizar","objeto":"infraccion","codigo":"Z.99","esperado":{"descripcion":"x","fuente_normativa":"y","vigente":true,"verificado":false,"aplica":true},"nuevo":{"descripcion":"x","fuente_normativa":"y","vigente":false,"verificado":false,"aplica":true}}
 ]$j$::jsonb)$$,
   'P0002',null,'un objetivo inexistente rechaza el lote');
 select set_config('request.jwt.claims','',true);
@@ -291,7 +310,18 @@ select is((select count(*)::int from public.auditoria_log where accion like 'cor
 select set_config('request.jwt.claims','{"sub":"51000000-0000-4000-8000-000000000001","role":"authenticated"}',true);
 select throws_ok($$select public.publicar_corpus_cnt('[{"op":"insertar","objeto":"infraccion","codigo":"C.32","descripcion":"x","categoria":"C","cuantia_smldv":15,"articulo_cnt":"x","inmoviliza":false,"fuente_normativa":"y","extra":1}]'::jsonb)$$,
   '22023',null,'una clave JSON extra rechaza el lote');
-select throws_ok($$select public.publicar_corpus_cnt('[{"op":"actualizar","objeto":"infraccion","codigo":"C.30","esperado":{"descripcion":"a","fuente_normativa":"b","vigente":true,"verificado":false},"nuevo":{"descripcion":"a","fuente_normativa":"b","vigente":true,"verificado":false}},{"op":"actualizar","objeto":"infraccion","codigo":"C.30","esperado":{"descripcion":"a","fuente_normativa":"b","vigente":true,"verificado":false},"nuevo":{"descripcion":"a","fuente_normativa":"b","vigente":true,"verificado":false}}]'::jsonb)$$,
+-- El bloque esperado/nuevo es un contrato exacto de cinco claves.
+select throws_like($$select public.publicar_corpus_cnt(jsonb_build_array(
+  jsonb_build_object('op','actualizar','objeto','infraccion','codigo','C.30',
+    'esperado',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',verificado,'aplica',aplica) from public.infracciones where codigo='C.30'),
+    'nuevo',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',verificado,'aplica',aplica,'extra',1) from public.infracciones where codigo='C.30'))))$$,
+  '%corpus_cnt_clave_desconocida%','una clave extra en el bloque nuevo se rechaza');
+select throws_like($$select public.publicar_corpus_cnt(jsonb_build_array(
+  jsonb_build_object('op','actualizar','objeto','infraccion','codigo','C.30',
+    'esperado',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',verificado) from public.infracciones where codigo='C.30'),
+    'nuevo',(select jsonb_build_object('descripcion',descripcion,'fuente_normativa',fuente_normativa,'vigente',vigente,'verificado',verificado) from public.infracciones where codigo='C.30'))))$$,
+  '%corpus_cnt_cambios_invalidos%','un bloque sin aplica se rechaza');
+select throws_ok($$select public.publicar_corpus_cnt('[{"op":"actualizar","objeto":"infraccion","codigo":"C.30","esperado":{"descripcion":"a","fuente_normativa":"b","vigente":true,"verificado":false,"aplica":true},"nuevo":{"descripcion":"a","fuente_normativa":"b","vigente":true,"verificado":false,"aplica":true}},{"op":"actualizar","objeto":"infraccion","codigo":"C.30","esperado":{"descripcion":"a","fuente_normativa":"b","vigente":true,"verificado":false,"aplica":true},"nuevo":{"descripcion":"a","fuente_normativa":"b","vigente":true,"verificado":false,"aplica":true}}]'::jsonb)$$,
   '22023',null,'un objetivo duplicado rechaza el lote');
 select set_config('request.jwt.claims','',true);
 

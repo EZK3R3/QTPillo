@@ -7,13 +7,14 @@ import { dialogoFalso, montarComponente } from './pruebas-admin.fixtures';
 const ADMIN_UID = '51000000-0000-4000-8000-000000000001';
 
 const INFRACCIONES: InfraccionAdmin[] = [
-  { codigo: 'C.02', descripcion: 'Estacionar en sitios prohibidos', categoria: 'C', vigente: true, verificado: false, fuente_normativa: 'Res. 3027', verificado_por: null, verificado_en: null, verificacion_huella: null },
+  { codigo: 'C.02', descripcion: 'Estacionar en sitios prohibidos', categoria: 'C', vigente: true, verificado: false, aplica: true, fuente_normativa: 'Res. 3027', verificado_por: null, verificado_en: null, verificacion_huella: null },
   {
     codigo: 'C.24',
     descripcion: 'Conducir motocicleta sin casco',
     categoria: 'C',
     vigente: true,
     verificado: true,
+    aplica: true,
     fuente_normativa: 'Ley 769/2002 art. 94',
     verificado_por: ADMIN_UID,
     verificado_en: '2026-09-19T12:00:00Z',
@@ -27,6 +28,7 @@ const LITERALES: LiteralAdmin[] = [
     descripcion: 'Sin casco',
     vigente: true,
     verificado: false,
+    aplica: true,
     fuente_normativa: 'Ley 769/2002 art. 94',
     verificado_por: null,
     verificado_en: null,
@@ -38,6 +40,7 @@ const LITERALES: LiteralAdmin[] = [
     descripcion: 'Casco certificado',
     vigente: true,
     verificado: true,
+    aplica: true,
     fuente_normativa: 'Ley 769/2002 art. 94',
     verificado_por: ADMIN_UID,
     verificado_en: '2026-09-19T12:30:00Z',
@@ -71,6 +74,7 @@ const LITERALES_SIETE: LiteralAdmin[] = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map(
   descripcion: `Descripción ${literal}`,
   vigente: true,
   verificado: false,
+  aplica: true,
   fuente_normativa: 'Ley 769/2002 art. 94',
   verificado_por: null,
   verificado_en: null,
@@ -185,15 +189,39 @@ describe('AdminCatalogosComponent', () => {
         op: 'actualizar',
         objeto: 'infraccion',
         codigo: 'C.02',
-        esperado: { descripcion: 'Estacionar en sitios prohibidos', fuente_normativa: 'Res. 3027', vigente: true, verificado: false },
-        nuevo: { descripcion: 'Estacionar corregido', fuente_normativa: 'Res. 3027', vigente: true, verificado: true },
+        esperado: { descripcion: 'Estacionar en sitios prohibidos', fuente_normativa: 'Res. 3027', vigente: true, verificado: false, aplica: true },
+        nuevo: { descripcion: 'Estacionar corregido', fuente_normativa: 'Res. 3027', vigente: true, verificado: true, aplica: true },
       },
     ]);
     // La frontera emite EXACTAMENTE las claves del contrato SQL; nunca el camelCase de la pantalla.
-    expect(Object.keys((cambios as { esperado: object }[])[0]!.esperado).sort()).toEqual(['descripcion', 'fuente_normativa', 'verificado', 'vigente']);
+    expect(Object.keys((cambios as { esperado: object }[])[0]!.esperado).sort()).toEqual(['aplica', 'descripcion', 'fuente_normativa', 'verificado', 'vigente']);
     expect(porTestid('admin-aviso')?.getAttribute('data-tono')).toBe('success');
     expect(porTestid('admin-aviso')?.textContent).toContain('pub-123');
     expect(servicio.infracciones).toHaveBeenCalledTimes(2);
+  });
+
+  it('«Aplica» es independiente: alternarlo en una fila verificada no toca vigencia ni verificación', async () => {
+    const { porTestid, pulsar, esperarA, servicio, alternar, revisar } = await montar();
+    await alternar('Aplica C.24');
+    await revisar();
+    expect(porTestid('diff-corpus')?.textContent).toContain('aplica');
+
+    await pulsar('btn-publicar-corpus');
+    await esperarA(() => servicio.publicarCorpus.mock.calls.length > 0, 'la RPC publicar_corpus_cnt');
+    const cambios = servicio.publicarCorpus.mock.calls[0]?.[0] as { codigo: string; esperado: object; nuevo: object }[];
+    expect(cambios).toHaveLength(1);
+    expect(cambios[0]!.codigo).toBe('C.24');
+    expect(cambios[0]!.esperado).toEqual({ descripcion: 'Conducir motocicleta sin casco', fuente_normativa: 'Ley 769/2002 art. 94', vigente: true, verificado: true, aplica: true });
+    expect(cambios[0]!.nuevo).toEqual({ descripcion: 'Conducir motocicleta sin casco', fuente_normativa: 'Ley 769/2002 art. 94', vigente: true, verificado: true, aplica: false });
+  });
+
+  it('alternar «Aplica» y deshacerlo deja el corpus sin cambios publicables', async () => {
+    const { porTestid, pulsar, esperarA, servicio, alternar } = await montar();
+    await alternar('Aplica C.02');
+    await alternar('Aplica C.02');
+    await pulsar('btn-revisar-corpus');
+    await esperarA(() => porTestid('diff-sin-cambios') !== null, 'el aviso sin cambios');
+    expect(servicio.publicarCorpus).not.toHaveBeenCalled();
   });
 
   it('cancelar no publica y conserva el borrador', async () => {

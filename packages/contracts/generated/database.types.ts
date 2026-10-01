@@ -3136,6 +3136,7 @@ export type Database = {
       }
       infraccion_literales: {
         Row: {
+          aplica: boolean
           codigo_infraccion: string
           creado_en: string
           descripcion: string
@@ -3148,6 +3149,7 @@ export type Database = {
           vigente: boolean
         }
         Insert: {
+          aplica?: boolean
           codigo_infraccion: string
           creado_en?: string
           descripcion: string
@@ -3160,6 +3162,7 @@ export type Database = {
           vigente?: boolean
         }
         Update: {
+          aplica?: boolean
           codigo_infraccion?: string
           creado_en?: string
           descripcion?: string
@@ -3190,6 +3193,7 @@ export type Database = {
       }
       infracciones: {
         Row: {
+          aplica: boolean
           articulo_cnt: string
           categoria: Database["public"]["Enums"]["categoria_infraccion"]
           codigo: string
@@ -3205,6 +3209,7 @@ export type Database = {
           vigente: boolean
         }
         Insert: {
+          aplica?: boolean
           articulo_cnt: string
           categoria: Database["public"]["Enums"]["categoria_infraccion"]
           codigo: string
@@ -3220,6 +3225,7 @@ export type Database = {
           vigente?: boolean
         }
         Update: {
+          aplica?: boolean
           articulo_cnt?: string
           categoria?: Database["public"]["Enums"]["categoria_infraccion"]
           codigo?: string

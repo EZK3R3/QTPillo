@@ -60,10 +60,10 @@ export class CatalogoService {
       const [infracciones, literales, parametros, valores] = await Promise.all([
         c
           .from('infracciones')
-          .select('codigo, descripcion, categoria, cuantia_smldv, articulo_cnt, inmoviliza, fuente_normativa, verificado, vigente')
+          .select('codigo, descripcion, categoria, cuantia_smldv, articulo_cnt, inmoviliza, fuente_normativa, verificado, vigente, aplica')
           .eq('vigente', true)
           .order('codigo'),
-        c.from('infraccion_literales').select('codigo_infraccion, literal, descripcion, fuente_normativa, verificado').order('literal'),
+        c.from('infraccion_literales').select('codigo_infraccion, literal, descripcion, fuente_normativa, verificado, aplica').order('literal'),
         c.from('parametros_anuales').select('anio, smmlv, valor_smldv, decreto, fuente_url, vigente_desde').order('anio'),
         c
           .from('valores_comparendo')
