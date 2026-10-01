@@ -618,3 +618,42 @@ def cargar_configuracion_vlm_innti(
         return ConfiguracionVLMInnti(base_url=_url_innti_aprobada(valor, "VLM_INNTI_BASE_URL"))
     except ConfiguracionInvalida:
         return ConfiguracionVLMInnti(base_url=VLM_INNTI_BASE_URL_DEFAULT)
+
+
+@dataclass(frozen=True, slots=True)
+class ConfiguracionRunt:
+    """Configuración fail-closed del proveedor RUNT simulado.
+
+    ``modo`` selecciona el simulador (``mock``) o un stub omitido
+    (``desactivado``). La semilla por defecto hace reproducible cada corrida.
+    ``PLACAPI_KEY`` pertenece al adaptador real (fuera de alcance) y este loader
+    NUNCA la lee ni la loguea: en modo mock no hay credencial que exponer.
+    """
+
+    modo: str = "mock"
+    semilla_default: int = 0
+
+    def __repr__(self) -> str:  # nunca expone credenciales (no hay ninguna en mock)
+        return "ConfiguracionRunt(modo={!r}, semilla_default={!r})".format(
+            self.modo, self.semilla_default
+        )
+
+
+def cargar_configuracion_runt(
+    env: Mapping[str, str] | None = None,
+) -> ConfiguracionRunt:
+    """Carga la configuración RUNT fail-closed; nunca lanza por valor inválido.
+
+    ``RUNT_MODO`` ausente o raro → ``mock`` (el simulador es el default seguro
+    del piloto); ``desactivado`` deja la etapa en stub omitido. ``RUNT_SEMILLA``
+    es un entero tolerante: un valor no numérico se degrada a ``0`` sin abortar
+    el arranque. Nunca se lee ``PLACAPI_KEY``.
+    """
+    env = os.environ if env is None else env
+    modo_env = str(env.get("RUNT_MODO", "") or "").strip().lower()
+    modo = modo_env if modo_env in {"mock", "desactivado"} else "mock"
+    try:
+        semilla = int(str(env.get("RUNT_SEMILLA", "0")).strip())
+    except (TypeError, ValueError):
+        semilla = 0
+    return ConfiguracionRunt(modo=modo, semilla_default=semilla)

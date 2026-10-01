@@ -217,6 +217,48 @@ def _filas_afectadas(cur: Any) -> int | None:
     return valor
 
 
+class _Invalido:
+    """Centinela de validación: distingue «inválido» de un ``None`` legítimo."""
+
+
+_INVALIDO = _Invalido()
+
+
+def _texto_corto(valor: Any, *, maximo: int = 200) -> Any:
+    """``str`` no vacío ≤``maximo``, ``None`` legítimo o el centinela inválido."""
+    if valor is None:
+        return None
+    if isinstance(valor, str) and valor and len(valor) <= maximo:
+        return valor
+    return _INVALIDO
+
+
+#: Tipos admitidos por clave de ``runt_snapshot.v1`` (additionalProperties=false).
+def _runt_snapshot_valido(valor: Any) -> Any:
+    """Valida la lista blanca de ``runt_snapshot.v1``; centinela si es inválida.
+
+    No invoca jsonschema: cierra el dominio a mano (siete claves exactas y sus
+    tipos ``bool|null``/``str|null``) para no tocar la base con una clave extra
+    que el CHECK rechazaría. ``None`` es un valor legítimo (sin resultado).
+    """
+    from ..inferencia.runt_mock import CLAVES_RUNT_SNAPSHOT
+
+    if valor is None:
+        return None
+    if not isinstance(valor, dict):
+        return _INVALIDO
+    if set(valor) - set(CLAVES_RUNT_SNAPSHOT):
+        return _INVALIDO
+    for clave in ("soat_vigente", "rtm_vigente"):
+        if not isinstance(valor.get(clave), (bool, type(None))):
+            return _INVALIDO
+    for clave in ("soat_vence", "rtm_vence", "clase", "servicio", "consultado_en"):
+        item = valor.get(clave)
+        if not isinstance(item, (str, type(None))):
+            return _INVALIDO
+    return {clave: valor.get(clave) for clave in CLAVES_RUNT_SNAPSHOT}
+
+
 class PostgresRepositorio:
     """Repositorio de las seis fases, con commit y rollback por fase.
 
@@ -465,6 +507,66 @@ class PostgresRepositorio:
         log.info("lectura_placa_registrada estado=%s", estado)
         if motivo is not None:
             return {"estado": estado, "motivo": motivo}
+        return {"estado": estado}
+
+    def registrar_ficha_runt(
+        self,
+        reporte_id: Any,
+        color: Any,
+        marca: Any,
+        runt_snapshot: Any,
+        runt_fuente: Any = "mock",
+    ) -> dict[str, Any]:
+        """Registra la ficha RUNT minimizada en la fila objetivo (UPDATE-only).
+
+        Valida en Python ANTES de escribir: color/marca ≤200, ``runt_fuente`` en
+        ``{mock, None}`` y ``runt_snapshot`` con SOLO las siete claves de
+        ``runt_snapshot.v1`` y sus tipos. Un valor inválido se descarta sin tocar
+        la base. RUNT NO crea fila: la fila objetivo la materializan detección/OCR;
+        sin fila se informa ``sin_fila`` (jamás un INSERT ciego que rompa
+        ``vehiculos_objetivo_uq``). La escritura se confirma por ``rowcount``: 0
+        filas es fallo observable. El log y el retorno jamás contienen la ficha.
+        """
+        reporte_id = _normalizar_identificador(reporte_id)
+        if reporte_id is None:
+            return {"estado": "descartada", "motivo": "reporte_invalido"}
+        color = _texto_corto(color)
+        if color is _INVALIDO:
+            return {"estado": "descartada", "motivo": "color_invalido"}
+        marca = _texto_corto(marca)
+        if marca is _INVALIDO:
+            return {"estado": "descartada", "motivo": "marca_invalida"}
+        if runt_fuente not in (None, "mock"):
+            return {"estado": "descartada", "motivo": "fuente_invalida"}
+        snapshot = _runt_snapshot_valido(runt_snapshot)
+        if snapshot is _INVALIDO:
+            return {"estado": "descartada", "motivo": "snapshot_invalido"}
+        if (snapshot is None) != (runt_fuente is None):
+            return {"estado": "descartada", "motivo": "ficha_incoherente"}
+        estado = "sin_fila"
+        with self._fase("registrar_ficha_runt") as cur:
+            self._ejecutar(
+                cur,
+                "select id::text from public.vehiculos_reporte "
+                "where reporte_id = %s and es_objetivo limit 1",
+                (reporte_id,),
+            )
+            fila = cur.fetchone()
+            if fila is not None and fila[0] is not None:
+                self._ejecutar(cur, """
+                    update public.vehiculos_reporte
+                       set color = %s, marca = %s, runt_snapshot = %s::jsonb,
+                           runt_fuente = %s
+                     where id = %s
+                """, (color, marca, _json_opcional(snapshot), runt_fuente, str(fila[0])))
+                if not _filas_afectadas(cur):
+                    estado = "fallida"
+                    log.warning("ficha_runt_no_confirmada estado=%s", estado)
+                else:
+                    estado = "actualizada"
+        log.info("ficha_runt_registrada estado=%s", estado)
+        if estado == "fallida":
+            return {"estado": estado, "motivo": "escritura_sin_filas"}
         return {"estado": estado}
 
     def registrar_intento_placa(

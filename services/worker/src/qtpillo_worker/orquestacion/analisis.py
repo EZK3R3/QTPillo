@@ -14,6 +14,16 @@ from .redaccion import (
     coordinar_redaccion,
     motivo_desde_envelope,
 )
+from ..adaptadores.inferencia.runt_mock import (
+    CASO_DEFAULT,
+    MODELO_RUNT_MOCK,
+    PRODUCTOR_RUNT_MOCK,
+    SENAL_RUNT_FICHA,
+    RuntMockError,
+    generar_respuesta_cruda,
+    normalizar_ficha,
+    normalizar_placa_simulada,
+)
 from ..adaptadores.fuentes.integridad import (
     AccesoTransitorio,
     OriginalInvalido,
@@ -1039,6 +1049,202 @@ def _persistir_vlm(
     return resultado
 
 
+def _ahora_iso_utc() -> str:
+    from datetime import datetime, timezone
+
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _runt_declarado(perfil: Any) -> bool:
+    """``True`` si el perfil declara el productor RUNT simulado.
+
+    Sin declaración, la etapa conserva el stub omitido del pipeline (así el arnés
+    E2E de v10 sigue viendo ``runt: omitida``): el puente no se activa.
+    """
+    productores = getattr(perfil, "productores_por_etapa", {}) or {}
+    for prod in productores.get("runt", ()) or ():
+        claves = {
+            str(getattr(prod, "productor_id", "") or ""),
+            str(getattr(prod, "modelo_clave", "") or ""),
+        }
+        if claves & {PRODUCTOR_RUNT_MOCK, MODELO_RUNT_MOCK}:
+            return True
+    return False
+
+
+def _runt_modo(deps: dict[str, Callable[..., Any]]) -> str:
+    config = deps.get("config_runt")
+    return str(getattr(config, "modo", "mock") or "mock")
+
+
+def _placa_legible_runt(redacciones_por_id: dict[str, dict[str, Any]]) -> str | None:
+    """Placa objetivo legible de la corrida, o ``None`` (fail-closed)."""
+    for redaccion in (redacciones_por_id or {}).values():
+        if not isinstance(redaccion, dict):
+            continue
+        entrega = redaccion.get("ocr_entrega")
+        if isinstance(entrega, dict) and entrega.get("estado") == "entregada":
+            placa = normalizar_placa_simulada(entrega.get("texto"))
+            if placa is not None:
+                return placa
+    return None
+
+
+def _persistir_ficha_runt(
+    deps: dict[str, Callable[..., Any]], reporte_id: Any, ficha: dict[str, Any],
+) -> str:
+    """Persiste la ficha minimizada (UPDATE-only); nunca interrumpe la corrida.
+
+    Devuelve el estado del puerto (``actualizada``/``sin_fila``) o un código
+    saneado (``sin_puerto``/``fallida``/``descartada``) para las métricas de la
+    etapa. No registra la ficha, la placa ni ningún valor.
+    """
+    puerto = deps.get("registrar_ficha_runt")
+    if not callable(puerto):
+        return "sin_puerto"
+    try:
+        salida = puerto(
+            reporte_id, ficha.get("color"), ficha.get("marca"),
+            ficha.get("runt_snapshot"), ficha.get("runt_fuente"),
+        )
+    except Exception as exc:  # noqa: BLE001 — un fallo de persistencia no tumba la corrida
+        log.warning("ficha_runt_no_persistida clase=%s", type(exc).__name__)
+        return "fallida"
+    if isinstance(salida, dict) and salida.get("estado") in {"actualizada", "sin_fila"}:
+        return str(salida.get("estado"))
+    return "descartada"
+
+
+def coordinar_runt(
+    deps: dict[str, Callable[..., Any]],
+    reporte_id: Any,
+    placa: str | None,
+    placa_legible: bool,
+    semilla: int,
+    caso: str = CASO_DEFAULT,
+    *,
+    orden: int = 11,
+) -> dict[str, Any]:
+    """Orquesta la etapa ``runt`` con el proveedor simulado.
+
+    Sin placa legible NO consulta: emite ``omitida`` (`dato_ausente`) sin llamar
+    al generador. Con placa: genera el crudo efímero, lo normaliza (lista blanca
+    + L07) y persiste la ficha minimizada; la etapa queda ``ok`` (con o sin
+    resultado) o ``fallido`` si el proveedor simulado cae. El caso de discrepancia
+    no bifurca: la comparación visual pertenece a CA2. ``estado_registral`` vive
+    solo en las métricas/retorno, nunca en la columna.
+    """
+    inicio = _ahora_iso_utc()
+    metricas_base: dict[str, Any] = {
+        "fuente": "mock",
+        "simulado": True,
+        "via_ejecucion": "orquestacion_worker",
+    }
+    if not placa_legible or not placa:
+        return construir_registro_etapa(
+            "runt", orden, "omitida",
+            iniciado_en=inicio, finalizado_en=_ahora_iso_utc(),
+            motivo_omision="dato_ausente",
+            metricas={**metricas_base, "resultado": "sin_placa_legible"},
+            senales_omitidas=[], senales_fallidas=[], trazabilidad=[],
+        )
+    try:
+        cruda = generar_respuesta_cruda(placa, semilla, caso)
+    except RuntMockError as exc:
+        return construir_registro_etapa(
+            "runt", orden, "fallido",
+            iniciado_en=inicio, finalizado_en=_ahora_iso_utc(),
+            error=exc.causa,
+            metricas={**metricas_base, "caso": caso, "resultado": exc.causa},
+            senales_omitidas=[],
+            senales_fallidas=[SENAL_RUNT_FICHA],
+            trazabilidad=[{
+                "productor_id": PRODUCTOR_RUNT_MOCK,
+                "modelo_id": None,
+                "categoria_fallo": "fallo_productor",
+                "duracion_ms": 0.0,
+                "intento": 1,
+            }],
+        )
+    ficha = normalizar_ficha(cruda, caso=caso)
+    sin_resultado = bool(cruda.get("sin_resultado"))
+    persistencia = _persistir_ficha_runt(deps, reporte_id, ficha)
+    resultado = "placa_sin_resultado" if sin_resultado else caso
+    metricas = {
+        **metricas_base,
+        "caso": caso,
+        "resultado": resultado,
+        "persistencia": persistencia,
+    }
+    complemento = ficha.get("_etapa") if isinstance(ficha.get("_etapa"), dict) else {}
+    antiguedad = complemento.get("antiguedad_dias")
+    if isinstance(antiguedad, int) and not isinstance(antiguedad, bool):
+        metricas["antiguedad_dias"] = antiguedad
+    estado_registral = complemento.get("estado_registral")
+    if isinstance(estado_registral, dict):
+        codigo = estado_registral.get("estado")
+        if isinstance(codigo, str) and codigo:
+            # Solo el código escalar: la subestructura no entra en `metricas`.
+            metricas["estado_registral"] = codigo[:200]
+    return construir_registro_etapa(
+        "runt", orden, "ok",
+        iniciado_en=inicio, finalizado_en=_ahora_iso_utc(),
+        metricas=metricas, senales_omitidas=[], senales_fallidas=[],
+        trazabilidad=[{
+            "productor_id": PRODUCTOR_RUNT_MOCK,
+            "modelo_id": None,
+            "categoria_fallo": None,
+            "duracion_ms": 0.0,
+            "intento": 1,
+        }],
+    )
+
+
+def _aplicar_runt(
+    etapas: list[dict[str, Any]] | None,
+    deps: dict[str, Callable[..., Any]],
+    trabajo: dict[str, Any],
+    redacciones_por_id: dict[str, dict[str, Any]],
+    perfil: Any,
+) -> list[dict[str, Any]]:
+    """Reemplaza la etapa ``runt`` por la del puente simulado.
+
+    Solo se invoca con el productor RUNT declarado y en modo ``mock``; añade la
+    etapa si el perfil no la listara. Reemplazo, nunca duplicado (una etapa por
+    etapa: ``analisis_etapas_uq``).
+    """
+    lista = list(etapas or [])
+    orden = 11
+    for item in lista:
+        if isinstance(item, dict) and item.get("etapa") == "runt":
+            try:
+                orden = int(item.get("orden", 11))
+            except (TypeError, ValueError):
+                orden = 11
+            break
+    else:
+        for idx, etapa in enumerate(getattr(perfil, "pipeline_etapas", None) or (), start=1):
+            if etapa == "runt":
+                orden = idx
+                break
+    config = deps.get("config_runt")
+    try:
+        semilla = int(getattr(config, "semilla_default", 0))
+    except (TypeError, ValueError):
+        semilla = 0
+    placa = _placa_legible_runt(redacciones_por_id)
+    registro = coordinar_runt(
+        deps, trabajo.get("reporte_id"), placa, placa is not None, semilla,
+        CASO_DEFAULT, orden=orden,
+    )
+    for indice, item in enumerate(lista):
+        if isinstance(item, dict) and item.get("etapa") == "runt":
+            lista[indice] = registro
+            return lista
+    lista.append(registro)
+    return lista
+
+
 def _reemitir_etapa_worker(
     etapa: str,
     registro: dict[str, Any],
@@ -1832,6 +2038,13 @@ def procesar_corrida(deps: dict[str, Callable[..., Any]]) -> DecisionCierre:
         if isinstance(etapas_a_corregir, list):
             resultado["etapas"] = _corregir_etapas_worker(
                 etapas_a_corregir, redacciones_por_id, perfil, persistencias_vlm,
+            )
+        # RUNT simulado: solo con el productor declarado por el perfil y en modo
+        # mock. Reemplaza la etapa por la del puente (crudo efímero → ficha
+        # persistida); sin declaración (v10) la etapa conserva el stub omitido.
+        if _runt_declarado(perfil) and _runt_modo(deps) == "mock":
+            resultado["etapas"] = _aplicar_runt(
+                resultado.get("etapas"), deps, trabajo, redacciones_por_id, perfil,
             )
         validador = deps.get("validar", validar_resultado)
         try:

@@ -18,6 +18,7 @@ def construir_productores_configurados(
     proveedores_ia: Any = None,
     catnet: Any = None,
     catnet_callbacks: Any = None,
+    config_runt: Any = None,
 ) -> dict[str, list[Any]]:
     """Puente único de composición: config → fábrica → adaptador DINOv2."""
     from .adaptadores.inferencia import construir_productores_por_etapa
@@ -32,6 +33,8 @@ def construir_productores_configurados(
         kwargs["catnet"] = catnet
     if catnet_callbacks is not None:
         kwargs["catnet_callbacks"] = catnet_callbacks
+    if config_runt is not None:
+        kwargs["config_runt"] = config_runt
     return construir_productores_por_etapa(perfil, **kwargs)
 
 
@@ -217,6 +220,7 @@ def construir_dependencias_corrida(
     config_neurocnt_evaluador: Any = None,
     config_ocr: Any = None,
     config_vlm: Any = None,
+    config_runt: Any = None,
 ) -> dict[str, Callable[..., Any]]:
     """Raíz de composición reutilizable de una corrida.
 
@@ -352,6 +356,7 @@ def construir_dependencias_corrida(
         construir_productores=lambda perfil: construir_productores_configurados(
             perfil, registro=registro_inferencia, configuracion_worker=config,
             proveedores_ia=proveedores_ia,
+            config_runt=config_runt,
             catnet=FronteraCATNet(configuracion=configuracion_validada(
                 runtime_dir=getattr(config, "catnet_runtime_dir", ""),
                 runtime_python=getattr(config, "catnet_runtime_python", ""),
@@ -426,6 +431,14 @@ def construir_dependencias_corrida(
     registrar_intento = getattr(repositorio, "registrar_intento_placa", None)
     if callable(registrar_intento):
         deps["registrar_intento_placa"] = registrar_intento
+    # Ficha RUNT simulada: el puente de orquestación (`coordinar_runt`) usa este
+    # puerto para persistir la ficha minimizada (UPDATE-only). Sin el método, el
+    # puente queda sin destino y no inventa fila.
+    registrar_ficha_runt = getattr(repositorio, "registrar_ficha_runt", None)
+    if callable(registrar_ficha_runt):
+        deps["registrar_ficha_runt"] = registrar_ficha_runt
+    if config_runt is not None:
+        deps["config_runt"] = config_runt
     # Puertos VLM: persistencia de clasificación (fuente vlm) y detecciones. Sin
     # los métodos del repositorio la etapa se corrige igual a `fallido`, pero no
     # se declara persistencia (fail-closed).

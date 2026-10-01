@@ -25,6 +25,7 @@ from .config import (
     cargar_configuracion_neurocnt_vlm,
     cargar_configuracion_ocr,
     cargar_configuracion_remota,
+    cargar_configuracion_runt,
     cargar_configuracion_vlm_innti,
 )
 from .adaptadores.postgres import PostgresWorker
@@ -369,6 +370,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     # Destino del VLM innti (clasificacion_vlm/deteccion): gateway por defecto
     # validado por allowlist; el modelo lo resuelve la declaración del perfil.
     config_vlm = cargar_configuracion_vlm_innti()
+    # RUNT: el simulador local es el default (`mock`); `PLACAPI_KEY` pertenece al
+    # adaptador real futuro y no se lee en mock.
+    config_runt = cargar_configuracion_runt()
     repositorio_neurocnt = RepositorioNeuroCNTPostgres(config.database_url, entorno=entorno)
     # Provider wrappers own the process-wide LRU, semaphore and rate limiter.
     # Coordinadores remain per corrida so transient report state is not shared.
@@ -417,6 +421,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             config_neurocnt_evaluador=config_neurocnt_evaluador,
             config_ocr=config_ocr,
             config_vlm=config_vlm,
+            config_runt=config_runt,
         )
 
     def comprobar_dinov2() -> bool:
